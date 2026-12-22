@@ -91,7 +91,7 @@ beforeAll(async () => {
   `)
   for (const file of ['20261212510000_customer_legal_records.sql', '20261212520000_customer_legal_flow_gates.sql',
     '20261212530000_customer_legal_signing_notices_grid.sql', '20261212540000_grid_agreement_rejection_structured_code.sql',
-    '20261222160000_dynamic_price_consent_evidence_binding.sql']) {
+    '20261224160000_dynamic_price_consent_evidence_binding.sql']) {
     await db().exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   }
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])

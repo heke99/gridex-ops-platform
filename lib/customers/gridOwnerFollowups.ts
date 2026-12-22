@@ -2,7 +2,7 @@ import 'server-only'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 
 // Open grid-owner follow-ups of one customer (facility_data_quality_issues, issue type
-// needs_grid_owner_followup, migrations 20261222812000 and 20261222840000): a verified
+// needs_grid_owner_followup, migrations 20261224812000 and 20261224840000): a verified
 // facility value was overwritten and the grid owner has not confirmed the new one yet.
 
 type Row = Record<string, unknown>

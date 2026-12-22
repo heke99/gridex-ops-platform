@@ -1,4 +1,4 @@
-// Migration 20261222841000 makes the conflict result of the facility completion reachable. Its
+// Migration 20261224841000 makes the conflict result of the facility completion reachable. Its
 // callers must not treat it as success: the website application is not marked verified, and the
 // parsed reply does not claim that the grid owner verified the values. Synthetic rows.
 import { beforeEach, expect, it, vi } from 'vitest'

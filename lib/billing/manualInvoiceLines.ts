@@ -2,7 +2,7 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
-// Manual invoice lines (20261222965000): an extra fee, compensation or deduction on the customer's next invoice for one
+// Manual invoice lines (20261224965000): an extra fee, compensation or deduction on the customer's next invoice for one
 // contract. One person adds the line, another attests it. The database functions are the authority: service role
 // only, the actor's right in the company, four eyes, one invoice per line, audited. lib/pricing/manualInvoiceLines.ts
 // puts attested lines into the ordinary price calculation.
@@ -16,7 +16,7 @@ export const MANUAL_LINE_KINDS = { fee: 'Avgift', compensation: 'Ersättning', d
 export type ManualLineKind = keyof typeof MANUAL_LINE_KINDS
 export const MANUAL_LINE_VAT_RATES = ['0.25', '0.12', '0.06', '0'] as const
 
-/** The only fees that can be added, each with its legal ground. Twin: manual_line_fee_basis_v1 (20261222996100). */
+/** The only fees that can be added, each with its legal ground. Twin: manual_line_fee_basis_v1 (20261224996100). */
 export const MANUAL_FEE_TYPES = {
   payment_reminder: 'Skriftlig betalningspåminnelse (högst 60 kr, kräver avtal)',
   collection_demand: 'Inkassokrav (högst 180 kr, enligt lag)',

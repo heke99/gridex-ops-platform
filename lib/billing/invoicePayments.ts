@@ -7,7 +7,7 @@ import { priceNumber } from '@/lib/pricing/priceNumber'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import type { InvoicePaymentStatus } from './invoicePaymentStatus'
 
-// Payments that staff register on an invoice when the invoice provider does not report them (20261222999700). The database
+// Payments that staff register on an invoice when the invoice provider does not report them (20261224999700). The database
 // decides everything: the company, the right, what is left to pay, and what is to be paid back.
 
 export const INVOICE_PAYMENT_PERMISSION = 'billing_adjustment.full_credit_decide'

@@ -7,7 +7,7 @@ import { stockholmMonthBounds } from '@/lib/time/stockholm'
 import { object, quantityKwh, text, type JsonRecord } from './underlayIntervals'
 
 // N26: the underlay of a period without (all) metering values, once staff have approved the estimate. The approval in
-// the database is the evidence of every estimated row (20261222892000); nothing is estimated here.
+// the database is the evidence of every estimated row (20261224892000); nothing is estimated here.
 
 type Entry = { start: string; end: string; period: JsonRecord; contract: JsonRecord | null; snapshot: JsonRecord | null; priceTimeline: unknown }
 type Command = { companyId: string; billingMonth: string; createdBy?: string | null; proposeEstimates?: boolean }

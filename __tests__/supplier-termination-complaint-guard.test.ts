@@ -84,7 +84,7 @@ beforeAll(async () => {
     CREATE TABLE customer_contract_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, customer_contract_id uuid, customer_id uuid, event_type text, metadata jsonb);
     CREATE TABLE audit_logs(company_id uuid, actor_user_id uuid, entity_type text, entity_id text, action text, new_values jsonb, metadata jsonb);
     INSERT INTO customer_contracts VALUES('${contract}','${A}','${customer}','consumption'),('${second}','${A}','${customer}','consumption');`)
-  await db().exec(readFileSync('supabase/migrations/20261222921000_supplier_termination_complaint_guard.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261224921000_supplier_termination_complaint_guard.sql', 'utf8'))
 }, 30_000)
 afterAll(async () => { await db()?.close() })
 beforeEach(async () => {

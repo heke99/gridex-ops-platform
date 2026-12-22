@@ -10,13 +10,13 @@
 //   and has no ends_at until a notice is registered.
 // - One source (AVT-037): the database trigger gridex_customer_contracts_auto_renew_guard
 //   uses public.gridex_contract_binding_end_v1 and public.gridex_contract_notice_period_end_v1
-//   (migration 20261222620000); this module is their mirror. The contract store
+//   (migration 20261224620000); this module is their mirror. The contract store
 //   (lib/customer-contracts/db.ts), the notice receipt and every contract document read the
 //   term from here. __tests__/contract-term-single-source-sql.test.ts runs both on the same
 //   vectors.
 // - Binding start (QB22, owner decision 2026-12-20): the binding usually starts at the supply
 //   (delivery) start, and its length is the contract's own binding_months. A contract created
-//   from migration 20261222670000 on carries customer_contracts.binding_start_basis =
+//   from migration 20261224670000 on carries customer_contracts.binding_start_basis =
 //   'supply_start': its binding starts at the actual or confirmed supply start when one is
 //   known, otherwise at the planned or requested start, so the binding end moves when the
 //   confirmed start arrives later than planned. Existing contracts (binding_start_basis NULL)
@@ -113,7 +113,7 @@ export function contractBindingEnd(startsOn: string | null | undefined, bindingM
   return day && months ? addCalendarMonths(day, months) : null
 }
 
-/** QB22: the binding-start marker every contract created from migration 20261222670000 on carries. */
+/** QB22: the binding-start marker every contract created from migration 20261224670000 on carries. */
 export const BINDING_START_BASIS_SUPPLY_START = 'supply_start'
 
 export type BindingStartContract = ContractDateFields & {
@@ -204,7 +204,7 @@ export function isFixedTermContract(input: {
 /**
  * F2 (owner decision 2026-12-22): a fixed price or a fixed share. The supply goes on after the binding, so
  * such a contract gets no end date from it; the signed text decides the price that follows. Mirrors
- * public.gridex_contract_has_fixed_share_v1 (migration 20261222882000).
+ * public.gridex_contract_has_fixed_share_v1 (migration 20261224882000).
  */
 export function contractHasFixedShare(contractType: string | null | undefined, priceSnapshot: Record<string, unknown> | null | undefined): boolean {
   if (contractType === 'fixed') return true

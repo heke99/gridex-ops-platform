@@ -14,7 +14,7 @@
 // Declared ports: in-memory Supabase tables (unique reference index, revocation
 // stamp, write idempotency), a stubbed portal identity resolver, and stubbed
 // evidence, authorization-chain, archive and domain-event writers. The database
-// repeats the check (20261222510000, 20261222560000 and 20261222561000, proved in
+// repeats the check (20261224510000, 20261224560000 and 20261224561000, proved in
 // poa-portal-sync-validity-sql and poa-api-validity-elapsed-sql).
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -314,7 +314,7 @@ describe('customer sync without a validity keeps valid_from/valid_to', () => {
   })
 })
 
-describe('portal error mapper for the database validity check (20261222510000)', () => {
+describe('portal error mapper for the database validity check (20261224510000)', () => {
   const map = (message: string) => handleCustomerPortalRouteError({
     request: new NextRequest('https://gridex.test/api/v1/customer/sync', { method: 'POST' }),
     client: clientOf(A), startedAt: Date.now(), error: { code: '22023', message, details: 'internal detail' },

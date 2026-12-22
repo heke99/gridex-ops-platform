@@ -31,7 +31,7 @@ afterAll(() => db?.close())
 
 it('beslutet kan tas med behörighet från rollen eller personligen, bara i samma bolag', async () => {
   expect([await may(byRole), await may(byPerson)]).toEqual([false, true]) // före: rollen räckte inte
-  await db.exec(readMigration('20261222998710_full_credit_decision_by_role.sql'))
+  await db.exec(readMigration('20261224998710_full_credit_decision_by_role.sql'))
   expect([await may(byRole), await may(byPerson)]).toEqual([true, true])
   expect([await may(byRole, B), await may(byPerson, B), await may(without), await may(inactive), await may(platform)]).toEqual([false, false, false, false, false])
   await db.exec(`insert into public.user_permissions(user_id, company_id, permission_id, permission_key, effect, status, is_active) values ('${byRole}', '${A}', '${permission}', '${KEY}', 'deny', 'active', true)`)

@@ -13,7 +13,7 @@ type Row = Record<string, unknown>
 const read = (file: string) => readFileSync(file, 'utf8')
 const schema = read('supabase/schema.sql')
 const migration = (name: string) => read(`supabase/migrations/${name}.sql`)
-const TIMELINE_MIGRATION = migration('20261222985000_renewal_price_invoice_timeline')
+const TIMELINE_MIGRATION = migration('20261224985000_renewal_price_invoice_timeline')
 const uid = (n: number) => `e6000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = uid(901), B = uid(902), OWNER = uid(1), PLAN_VERSION = uid(31), VARIABLE_PLAN = uid(32)
 const PRIVATE = uid(101), BUSINESS = uid(102), OTHER = uid(103)
@@ -151,15 +151,15 @@ beforeAll(async () => {
     create unique index on public.billing_underlays (company_id, customer_id, metering_point_id, underlay_year, underlay_month, billing_period_start, billing_period_end, energy_direction);
     create function public.gridex_actor_has_company_permission(uuid, uuid, text) returns boolean language sql stable as $$select true$$;`)
   await db.exec(schema.match(/CREATE FUNCTION public\.gridex_can_read_company\(p_company_id uuid\)[\s\S]*?\n\$\$;/)![0])
-  const term = migration('20261222620000_contract_term_single_source'), binding = migration('20261222670000_contract_binding_from_supply_start')
+  const term = migration('20261224620000_contract_term_single_source'), binding = migration('20261224670000_contract_binding_from_supply_start')
   const renewalFunction = (source: string, name: string) => source.match(new RegExp(String.raw`CREATE OR REPLACE FUNCTION public\.${name}[\s\S]*?\n\$(?:body|function)\$;`, 'i'))![0]
   await db.exec(renewalFunction(term, 'gridex_contract_binding_end_v1'))
   await db.exec(renewalFunction(binding, 'gridex_contract_binding_start_v1'))
   await db.exec(renewalFunction(binding, 'gridex_contract_binding_ends_on_v1'))
   await db.exec(renewalFunction(term, 'gridex_contract_notice_period_end_v1'))
-  await db.exec(migration('20261222790000_contract_renewal_notices'))
-  await db.exec(migration('20261222820000_contract_renewal_price_decisions'))
-  await db.exec(migration('20261222880000_contract_renewal_notice_deadline_and_reason'))
+  await db.exec(migration('20261224790000_contract_renewal_notices'))
+  await db.exec(migration('20261224820000_contract_renewal_price_decisions'))
+  await db.exec(migration('20261224880000_contract_renewal_notice_deadline_and_reason'))
 
   // The billing side: the real store, binding and invoice guard over the ported facts.
   await db.exec(`create table gridex_billing_source.underlay_bindings(underlay_id uuid primary key, company_id uuid, source_basis jsonb, source_basis_hash text, exact_total_kwh numeric, actor_user_id uuid);
@@ -396,7 +396,7 @@ describe('50/50-mix som förlängs till rörligt månadspris', () => {
     expect(await spotLegs(await billed())).toEqual([['spot', 50], ['spot', 50]])
   })
   it('en ny prisversion får en spotandel med hela vikten, och en ny fast andel är oförändrad', async () => {
-    await db.exec(migration('20261222996300_mixed_price_variable_single_spot_leg'))
+    await db.exec(migration('20261224996300_mixed_price_variable_single_spot_leg'))
     expect(await spotLegs(await billed())).toEqual([['spot', 100]])
   })
 })
@@ -498,14 +498,14 @@ it('migreringen kräver exakt den kända versionen och ger ingen roll rätt att 
   }
 })
 
-describe('nytt pris efter meddelande om ändrade villkor (20261222996400)', () => {
+describe('nytt pris efter meddelande om ändrade villkor (20261224996400)', () => {
   const RIGHT = 'Vid avtal utan bindningstid, och efter bindningstidens slut, får Bolag A även justera påslaget på den rörliga prisandelen och månadsavgiften vid dokumenterade förändringar av relevanta kostnader.'
   const NOTICE = uid(700)
   const OCT = ['2026-09-30T22:00:00Z', '2026-10-31T23:00:00Z'] as const, SEP = ['2026-08-31T22:00:00Z', '2026-09-30T22:00:00Z'] as const
   beforeAll(async () => {
-    await db.exec(migration('20261222996000_one_consumer_definition').split('create or replace function gridex_invoice_groups')[0].replace(/^begin;$/m, ''))
-    await db.exec(migration('20261222891300_contract_price_change_requires_notice'))
-    await db.exec(migration('20261222996400_terms_change_price_step'))
+    await db.exec(migration('20261224996000_one_consumer_definition').split('create or replace function gridex_invoice_groups')[0].replace(/^begin;$/m, ''))
+    await db.exec(migration('20261224891300_contract_price_change_requires_notice'))
+    await db.exec(migration('20261224996400_terms_change_price_step'))
   })
   const sign = (sentences: string[]) => db.query('update public.customer_contract_signature_requests set contract_document = $1', [JSON.stringify({ blocks: sentences.map((text) => {
     const cut = text.indexOf(' ', text.length / 2) // The company's name (with a full stop in it) and bold words are segments of their own.

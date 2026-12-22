@@ -3,7 +3,7 @@ import { stockholmDateForInstant, stockholmDateTimeInputToUtc } from '@/lib/time
 /**
  * How a contract was sold and what the law asks for in each case (lag 2005:59, 2 kap. 2, 2 a, 3 a, 5
  * and 12 §§). Pure module: the form, the server actions and the texts use the same rules. The
- * database checks everything again (20261222930000_contract_sales_channel_registration.sql).
+ * database checks everything again (20261224930000_contract_sales_channel_registration.sql).
  */
 
 export const SALES_CHANNELS = ['telephone_company_initiative', 'off_premises', 'distance_customer_initiative', 'company_premises'] as const
@@ -268,7 +268,7 @@ export function withTelephoneSalesNotice<T extends { html: string; text: string 
 // What staff see afterwards.
 
 export type StoredSalesChannel = Pick<SalesChannelRegistration, 'sales_channel' | 'call_at' | 'offer_sent_at' | 'offer_sent_method' | 'information_form' | 'withdrawal_information_confirmed'>
-  // api_agreement: the customer accepted on the website or at a partner (20261222991000).
+  // api_agreement: the customer accepted on the website or at a partner (20261224991000).
   & { method: SalesChannelMethod | 'api_agreement'; customer_kind: SalesChannelCustomerKind; created_at: string }
 
 const dateTime = (value: string) => new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Stockholm' }).format(new Date(value))

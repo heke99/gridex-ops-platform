@@ -1,5 +1,5 @@
 // The price after a notice about changed terms: staff enter what the notice stated and approve it when the day has
-// come (20261222996400). Every write is a SECURITY DEFINER function that only the service role can run; it checks the
+// come (20261224996400). Every write is a SECURITY DEFINER function that only the service role can run; it checks the
 // notice, the contract, the actor's pricing.write and what has already been invoiced.
 import { supabaseService } from '@/lib/supabase/service'
 import { ContractNoticeDbError } from './db'

@@ -69,7 +69,7 @@ beforeAll(async () => {
     -- Retention custody of the event stream is outside this test.
     alter table public.domain_events disable trigger user;
   `)
-  for (const file of ['20261222911000_legal_text_version_identity_and_audit.sql', '20261222912000_legal_text_choice_per_product.sql']) {
+  for (const file of ['20261224911000_legal_text_version_identity_and_audit.sql', '20261224912000_legal_text_choice_per_product.sql']) {
     await db.exec(migration(file))
   }
 }, 300_000)

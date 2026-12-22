@@ -1,4 +1,4 @@
--- Read-only report for 20261222640000_meter_value_billed_once.sql (row 4v, FK-09).
+-- Read-only report for 20261224640000_meter_value_billed_once.sql (row 4v, FK-09).
 -- Lists source values that are in more than one finalized (bound) billing underlay for the same
 -- company and metering point, and bound items whose metering point is missing or differs from the
 -- underlay's. The migration stops with these counts instead of deleting anything.

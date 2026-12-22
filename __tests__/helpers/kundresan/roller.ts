@@ -35,8 +35,8 @@ export async function giveRolesTheirPermissions(j: Journey) {
     await j.stack.query(`insert into public.role_permissions(role_id, permission_id) select r.id, p.id from public.roles r cross join public.permissions p where r.key = $1 and p.key = any(select jsonb_array_elements_text($2::jsonb))`, [role, JSON.stringify(wanted)])
   }
   // I kedjan körs migreringarna innan riggen har rollerna; i ops-dev finns de redan. Bara raderna som ger roller behörigheter körs om.
-  await j.stack.query(readFileSync('supabase/migrations/20261222985800_switch_roles_may_prepare_messages.sql', 'utf8'))
-  for (const file of ['20261222986000_customer_contract_registration_roles', '20261222986100_owner_and_company_admin_credit_rights']) {
+  await j.stack.query(readFileSync('supabase/migrations/20261224985800_switch_roles_may_prepare_messages.sql', 'utf8'))
+  for (const file of ['20261224986000_customer_contract_registration_roles', '20261224986100_owner_and_company_admin_credit_rights']) {
     const grants = /insert into public\.role_permissions[\s\S]*?;\n/.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))?.[0]
     if (!grants) throw new Error(`rollernas behörigheter saknas i ${file}`)
     await j.stack.query(grants)

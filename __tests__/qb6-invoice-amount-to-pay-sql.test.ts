@@ -11,8 +11,8 @@ import { actor, companyA, companyB, customerA, id, item, laterInvoice, nextInvoi
 
 // QB6-4: avdraget och beloppet att betala sparas på kundfakturan i samma transaktion som avräkningen,
 // utan att fakturans eget belopp ändras, och läsfunktionen ger de avdragna kreditnotorna.
-const release = readFileSync('supabase/migrations/20261222331000_capway_credit_release_on_cancel.sql', 'utf8')
-const amountToPay = readFileSync('supabase/migrations/20261222332000_invoice_credit_deduction_amount_to_pay.sql', 'utf8')
+const release = readFileSync('supabase/migrations/20261224331000_capway_credit_release_on_cancel.sql', 'utf8')
+const amountToPay = readFileSync('supabase/migrations/20261224332000_invoice_credit_deduction_amount_to_pay.sql', 'utf8')
 
 let db: PGlite
 

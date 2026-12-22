@@ -5,7 +5,7 @@
 // more. The SQL paths' own flag expressions are read from their migrations and
 // evaluated in PostgreSQL (PGlite); the TS paths run the shared rule and the
 // real authorization-scope writer. Each resulting row is inserted for two
-// companies under the forward insert check 20261222520000, which refuses a
+// companies under the forward insert check 20261224520000, which refuses a
 // row whose flags differ from its signed scopes. Not hosted RLS or production.
 import fs from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
@@ -33,7 +33,7 @@ const A = 'a0000000-0000-4000-8000-000000000001'
 const B = 'b0000000-0000-4000-8000-000000000001'
 const read = (file: string) => fs.readFileSync(file, 'utf8')
 const schema = read('supabase/schema.sql')
-const insertCheck = read('supabase/migrations/20261222520000_authorization_scope_insert_matches_signed_scopes.sql')
+const insertCheck = read('supabase/migrations/20261224520000_authorization_scope_insert_matches_signed_scopes.sql')
 const SWITCH = ['supplier_switch']
 const BOTH = ['supplier_switch', 'facility_information_lookup']
 
@@ -136,13 +136,13 @@ describe('every grant path sets the same flags for the same signed scopes', () =
   it('online signing, fullmakt link, website, canonical onboarding, Ediel graph, upload, verification and portal sync agree', async () => {
     const online = archiveFlagExpressions('supabase/migrations/20261028091248_allow_contract_signature_before_supply_start.sql',
       'gridex_complete_online_signature_poa_archive_v1')
-    const link = archiveFlagExpressions('supabase/migrations/20261222190000_poa_signing_links.sql', 'gridex_complete_poa_signing_link_archive_v1')
+    const link = archiveFlagExpressions('supabase/migrations/20261224190000_poa_signing_links.sql', 'gridex_complete_poa_signing_link_archive_v1')
     const canonical = jsonbFlagExpressions('supabase/migrations/20260720110000_canonical_customer_onboarding_transaction.sql')
     const ediel = jsonbFlagExpressions('supabase/migrations/20261023232109_ediel_inbound_existing_graph_cas.sql')
 
     // The scopes each fixed-text path freezes.
     expect(read('lib/customer-contracts/onlineSigning.ts')).toContain("export const ONLINE_POA_SCOPES = ['supplier_switch', 'facility_information_lookup'];")
-    for (const file of ['supabase/migrations/20261222190000_poa_signing_links.sql', 'supabase/migrations/20261222260000_poa_validity_choice.sql']) {
+    for (const file of ['supabase/migrations/20261224190000_poa_signing_links.sql', 'supabase/migrations/20261224260000_poa_validity_choice.sql']) {
       expect(read(file)).toContain("v_scopes text[] := array['supplier_switch', 'facility_information_lookup'];")
     }
 
@@ -173,7 +173,7 @@ describe('every grant path sets the same flags for the same signed scopes', () =
   })
 })
 
-describe('forward insert check 20261222520000', () => {
+describe('forward insert check 20261224520000', () => {
   it('refuses a new row with more or fewer flags than its signed scopes, in either company', async () => {
     for (const company of [A, B]) {
       expect(await failure(insertScope(company, SWITCH, { grid: true, contract: true, metering: true })))

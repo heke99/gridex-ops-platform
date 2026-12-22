@@ -1,7 +1,7 @@
 import { supabaseService } from '@/lib/supabase/service'
 
 // The link between a fully credited invoice and the new invoice for the same period
-// (20261222999100_invoice_rebill_after_full_credit.sql). Read within the company; the database is the authority.
+// (20261224999100_invoice_rebill_after_full_credit.sql). Read within the company; the database is the authority.
 
 export type RebilledInvoice = { underlayId: string; month: string; invoiceId: string | null; invoiceNumber: string | null; status: string | null }
 export type InvoiceRebillLink = {

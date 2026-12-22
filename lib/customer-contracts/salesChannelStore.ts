@@ -61,7 +61,7 @@ export async function registerSalesChannelFromForm(form: SalesChannelForm, input
 
 /**
  * The statement for an uploaded signed agreement, checked but not stored: it follows the document
- * into the import, which registers it in the same transaction (20261222993000). A refused import
+ * into the import, which registers it in the same transaction (20261224993000). A refused import
  * then leaves the earlier registration, and the customer's signing link, as they were.
  */
 export async function readUploadedAgreementSalesChannel(form: SalesChannelForm, input: {
@@ -119,7 +119,7 @@ export async function loadSigningLinkSalesChannel(input: Scope): Promise<Signing
 }
 
 /**
- * Signed or active contracts without a known sales channel (signed before 20261222930000). A
+ * Signed or active contracts without a known sales channel (signed before 20261224930000). A
  * contract the customer signed on the website, in the portal or through a partner has its channel
  * on the signing request and is not listed. Nothing is changed.
  */

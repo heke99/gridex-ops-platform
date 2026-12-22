@@ -80,13 +80,13 @@ added stays published, but a new contract is refused with `mallen_behover_uppdat
 owner updates it from the starter template and publishes again (`publishedStatus.ts` lets the pages
 warn first). Documents already frozen are checked by hash only and are not affected. The tag
 `gridex-contract-document-validation-v1` names the format of the hash input, not the set of rules, and
-is unchanged. Migration `20261222910000` re-checks the phone, the website and the markers that every
+is unchanged. Migration `20261224910000` re-checks the phone, the website and the markers that every
 contract needs in the publish function; `forlangning` and `fortida_uppsagning` depend on the
 term and are checked in TypeScript only. Starter templates are read from disk, so nothing is seeded.
 
-## Data model (migration `supabase/migrations/20261222730000_contract_document_templates.sql`)
+## Data model (migration `supabase/migrations/20261224730000_contract_document_templates.sql`)
 
-`20261222780000_contract_document_templates_portfoljpris.sql` adds `portfoljpris` to the
+`20261224780000_contract_document_templates_portfoljpris.sql` adds `portfoljpris` to the
 `product_key` CHECK constraint and to the product list in `save_draft` (owner request
 2026-12-20: 100 % portfolio contracts).
 
@@ -131,7 +131,7 @@ It uses `normalizeSwedishIdentityNumber(orgnr, 'organization')` in
 - `isSoleTraderOrganizationNumber` (third digit below 2), `lib/customers/poaSigningLinkModel.ts`;
 - `readSigningWithdrawalRight`, `lib/customer-contracts/onlineSigning.ts`;
 - `ContractWithdrawalRight`, `lib/customer-contracts/contractDocumentTerms.ts`;
-- SQL: `gridex_customer_withdrawal_right_v1` and `supabase/migrations/20261222190000_poa_signing_links.sql`.
+- SQL: `gridex_customer_withdrawal_right_v1` and `supabase/migrations/20261224190000_poa_signing_links.sql`.
 
 A template cannot switch `angerratt` on or off: it follows from the customer.
 

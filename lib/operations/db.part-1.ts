@@ -297,7 +297,7 @@ export async function savePowerOfAttorney(
     // An ended fullmakt may only be saved in its own ended status (for example
     // a note on a revoked fullmakt). Anything else would put it back in force
     // or, for a revoked one, drop the time of revocation. The database refuses
-    // any status change out of an ended status as well (20261222110000).
+    // any status change out of an ended status as well (20261224110000).
     if (existingTerminal) {
       let allowedStatus: boolean;
       if (ENDED_STORED_POWER_OF_ATTORNEY_STATUSES.has(existingStatus)) {

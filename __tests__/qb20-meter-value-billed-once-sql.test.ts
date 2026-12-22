@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 // The captured tables come from supabase/schema.sql and the migration runs unchanged.
 const schema = readFileSync('supabase/schema.sql', 'utf8')
-const migration = readFileSync('supabase/migrations/20261222640000_meter_value_billed_once.sql', 'utf8')
+const migration = readFileSync('supabase/migrations/20261224640000_meter_value_billed_once.sql', 'utf8')
 const report = readFileSync('scripts/sql/meter-value-billed-once-conflicts.sql', 'utf8')
 
 function table(qualified: string) {
@@ -64,7 +64,7 @@ async function billed() {
      order by company_id, source_kind, source_value_id`)).rows
 }
 
-describe('20261222640000 meter value billed once', () => {
+describe('20261224640000 meter value billed once', () => {
   it('records each value of a finalized underlay and refuses the same value in a second finalized underlay', async () => {
     await setup()
     await db.exec(migration)

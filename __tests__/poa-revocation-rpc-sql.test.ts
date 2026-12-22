@@ -1,5 +1,5 @@
 // 6A (samlad åtgärdsplan 2026-12-19, 4.2): one revocation command for staff and
-// the customer. Runs the actual forward migration 20261222421000 in PostgreSQL
+// the customer. Runs the actual forward migration 20261224421000 in PostgreSQL
 // (PGlite) over the powers_of_attorney and audit_logs columns from
 // supabase/schema.sql, with the real gridex_poa_validity_end_v1. Two companies.
 // Not hosted RLS or production qualification.
@@ -11,7 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const MIGRATION = read('supabase/migrations/20261222421000_poa_revocation_rpc.sql')
+const MIGRATION = read('supabase/migrations/20261224421000_poa_revocation_rpc.sql')
 
 const A = 'a0000000-0000-4000-8000-000000000001', B = 'b0000000-0000-4000-8000-000000000001'
 const CUSTOMER_A = 'c0000000-0000-4000-8000-000000000001', CUSTOMER_B = 'c0000000-0000-4000-8000-000000000002'

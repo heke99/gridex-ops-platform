@@ -1,5 +1,5 @@
 // A database refusal (RAISE EXCEPTION) carries an error code, and userFacingMessage hides every text
-// that does. Each refusal in the 20261222* migrations that staff or a customer can trigger must have a
+// that does. Each refusal in the 20261224* migrations that staff or a customer can trigger must have a
 // Swedish text on its stable code, either in the shared table or where it is handled.
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -116,7 +116,7 @@ const NOT_FOR_USERS = new Set(`
 // Owned by the parallel price work: reported to the coordinator, not changed here.
 const OWNED_ELSEWHERE = /^contract_old_price_/
 
-it('no user-triggered refusal in the 20261222* migrations lacks a text', () => {
+it('no user-triggered refusal in the 20261224* migrations lacks a text', () => {
   const root = join(__dirname, '..')
   const files = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
     const path = join(dir, name)
@@ -126,7 +126,7 @@ it('no user-triggered refusal in the 20261222* migrations lacks a text', () => {
   const migrations = join(root, 'supabase/migrations')
   const missing = new Set<string>()
   let checked = 0
-  for (const name of readdirSync(migrations).filter((file) => /^20261222\d{6}_.*\.sql$/.test(file))) {
+  for (const name of readdirSync(migrations).filter((file) => /^20261224\d{6}_.*\.sql$/.test(file))) {
     const sql = readFileSync(join(migrations, name), 'utf8').replace(/--.*$/gm, '')
     for (const [, body] of sql.matchAll(/create\s+(?:or\s+replace\s+)?function[^;]*?\bas\s+(\$\w*\$[\s\S]*?\$\w*\$)/gi)) {
       for (const [, statement] of body.matchAll(/raise\s+exception\s+([^;]*)/gi)) {

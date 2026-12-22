@@ -9,7 +9,7 @@
 // handlePartnerApi (POST /powers-of-attorney and POST /contracts) and
 // handleSimplePartnerApi with two companies, and around Stockholm midnight.
 // Declared ports: API-key auth (company from a test header), an in-memory
-// PostgREST port and storage. The database repeats the check (20261222560000,
+// PostgREST port and storage. The database repeats the check (20261224560000,
 // proved in poa-api-validity-elapsed-sql).
 /* eslint-disable @typescript-eslint/no-explicit-any -- stateful PostgREST test port */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

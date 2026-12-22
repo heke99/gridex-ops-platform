@@ -1,5 +1,5 @@
 // N37: how a contract was sold (lag 2005:59 2 kap. 2, 2 a, 3 a, 5 §§). Runs the actual migration
-// 20261222930000 in PostgreSQL (PGlite) over table columns from supabase/schema.sql and the real
+// 20261224930000 in PostgreSQL (PGlite) over table columns from supabase/schema.sql and the real
 // withdrawal-right and identity functions. The permission gate is a small stand-in, and the signing
 // commands are represented by the contract update they make. Not hosted RLS qualification.
 import fs from 'node:fs'
@@ -10,9 +10,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const migration = read('supabase/migrations/20261222930000_contract_sales_channel_registration.sql')
-const importMigration = read('supabase/migrations/20261222993000_uploaded_agreement_registers_channel_with_import.sql')
-const withdrawal = read('supabase/migrations/20261222170000_withdrawal_fourteen_days_early_start.sql')
+const migration = read('supabase/migrations/20261224930000_contract_sales_channel_registration.sql')
+const importMigration = read('supabase/migrations/20261224993000_uploaded_agreement_registers_channel_with_import.sql')
+const withdrawal = read('supabase/migrations/20261224170000_withdrawal_fourteen_days_early_start.sql')
 const functionFrom = (source: string, start: string, end: string) => {
   const from = source.indexOf(start)
   return source.slice(from, source.indexOf(end, from) + end.length)
@@ -184,7 +184,7 @@ describe('uploaded agreement', () => {
   })
 })
 
-describe('uploaded agreement: registration and import in one transaction (20261222993000)', () => {
+describe('uploaded agreement: registration and import in one transaction (20261224993000)', () => {
   const upload = (registration: Row | null, input: { metadata?: Row; actor?: string; role?: string } = {}) => q(`insert into public.customer_authorization_documents(company_id, customer_id,
       customer_contract_id, document_type, status, created_by, file_path, metadata) values ($1,$2,$3,'complete_agreement','active',$4,'avtal.pdf',$5)`,
   [A, CONSUMER, PRIVATE_CONTRACT, input.actor ?? ACTOR, JSON.stringify({ source: 'customer_intake', documentRole: 'signed_agreement', declaredSignedDate: '2026-12-02',

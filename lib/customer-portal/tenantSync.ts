@@ -1127,7 +1127,7 @@ async function writePowerOfAttorney(input: {
     externally_sendable_at_capture: externallySendable,
     requires_completion: !externallySendable,
     capture_type: captureType,
-    // Read by gridex_poa_portal_sync_validity_v1 (20261222510000), which repeats the check.
+    // Read by gridex_poa_portal_sync_validity_v1 (20261224510000), which repeats the check.
     ...(validity ? { validity_choice: validity.choice } : {}),
   }
 

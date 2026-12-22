@@ -1,5 +1,5 @@
-// Gallring: saved invoice copies and approved estimates leave when their time has passed, never before (20261222892100),
-// and so does the free text of manual invoice lines (20261222998300).
+// Gallring: saved invoice copies and approved estimates leave when their time has passed, never before (20261224892100),
+// and so does the free text of manual invoice lines (20261224998300).
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { readMigration } from './helpers/canonicalPgliteSchema'
@@ -47,9 +47,9 @@ beforeAll(async () => {
   // As on the platform: the retention objects have their own owner. The schema export does not carry it.
   await db.exec(`alter schema gridex_ediel_retention owner to gridex_ediel_retention_owner;
     alter function gridex_ediel_retention.finance_guard_v1_2a0dd5ac4e9330f1c07d8aae314f6f3b() owner to gridex_ediel_retention_owner;`)
-  for (const file of ['20261222340000_store_preliminary_reconciliation_pair.sql', '20261222640000_meter_value_billed_once.sql', '20261222890200_final_invoice_watch_and_invoice_deadline_tasks.sql',
-    '20261222891200_saved_invoice_and_credit_note_copies.sql', '20261222892000_estimated_consumption_invoicing.sql', '20261222892100_invoice_copy_and_estimate_retention.sql',
-    '20261222965000_manual_invoice_lines.sql', '20261222998300_manual_invoice_line_retention.sql']) await db.exec(readMigration(file))
+  for (const file of ['20261224340000_store_preliminary_reconciliation_pair.sql', '20261224640000_meter_value_billed_once.sql', '20261224890200_final_invoice_watch_and_invoice_deadline_tasks.sql',
+    '20261224891200_saved_invoice_and_credit_note_copies.sql', '20261224892000_estimated_consumption_invoicing.sql', '20261224892100_invoice_copy_and_estimate_retention.sql',
+    '20261224965000_manual_invoice_lines.sql', '20261224998300_manual_invoice_line_retention.sql']) await db.exec(readMigration(file))
   for (const { sql } of await rows<{ sql: string }>(`select format('alter table %s alter column %I drop not null', a.attrelid::regclass, a.attname) as sql from pg_attribute a left join pg_index i on i.indrelid = a.attrelid and i.indisprimary and a.attnum = any(i.indkey)
     where a.attrelid = 'gridex_consumption_estimates.approvals'::regclass and a.attnum > 0 and a.attnotnull and i.indrelid is null`)) await db.exec(sql)
   for (const { sql } of await rows<{ sql: string }>(`select format('alter table %s drop constraint %I', conrelid::regclass, conname) as sql from pg_constraint

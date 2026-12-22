@@ -218,7 +218,7 @@ function documentPortalPoaValidity(spec) {
 }
 
 // lib/customer-portal/syncPoaValidity.ts, customerSyncContract.ts, tenantSync.ts and externalApi.ts;
-// the database repeats the check (20261222510000). The same shape as the website and partner APIs.
+// the database repeats the check (20261224510000). The same shape as the website and partner APIs.
 const SYNC_VALIDITY_INPUT = {
   ...structuredClone(VALIDITY_INPUT),
   description: 'Optional. How long the power of attorney is valid, judged against the acceptance day of accepted_at (Europe/Stockholm). '

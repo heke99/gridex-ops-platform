@@ -2,7 +2,7 @@ import 'server-only'
 import { supabaseService } from '@/lib/supabase/service'
 
 // A contract signed without a metering point gets it once. The database links it when the point becomes known
-// (20261222995600); staff choose when the site has several, and the scheduled run takes what was left waiting.
+// (20261224995600); staff choose when the site has several, and the scheduled run takes what was left waiting.
 
 const CHOICE: Record<string, { done: boolean; message: string }> = {
   linked: { done: true, message: 'Avtalet är kopplat till mätpunkten. Leverantörsbytet fortsätter av sig självt.' },

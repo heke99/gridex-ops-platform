@@ -1,4 +1,4 @@
-// Personalens beslut om en ånger (20261222992000): avtal före leveransstart, levererade avtal, uppgiften och återbetalningen.
+// Personalens beslut om en ånger (20261224992000): avtal före leveransstart, levererade avtal, uppgiften och återbetalningen.
 // Alla anrop görs som service_role, som i appen.
 // Hela schemat körs i PGlite. Leveransens kvitton läggs in som syntetiska rader; bara de innersta
 // kontrollerna av rå Ediel-text är ersatta (märkta nedan). Allt annat är databasens egna funktioner:
@@ -9,22 +9,22 @@ import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from
 import { readMigration } from './helpers/canonicalPgliteSchema'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
-const MIGRATION = '20261222980000_supply_contract_change.sql'
-const WITHDRAWAL = '20261222981000_supply_contract_change_withdrawal.sql'
-const SETTLEMENT = '20261222982000_withdrawal_after_supply_start.sql'
-const DECISION = '20261222992000_customer_withdrawal_decision.sql'
-const PREREQUISITES = ['20261222170000_withdrawal_fourteen_days_early_start.sql', '20261222340000_store_preliminary_reconciliation_pair.sql', '20261222341000_bill_supply_to_market_end.sql',
-  '20261222390000_cap_market_end_billing_at_contract_end.sql', '20261222410000_bill_open_ended_contract_to_notice_end.sql', '20261222411000_fixed_term_supply_end_bills_to_agreed_end.sql',
-  '20261222550000_contract_offer_window_stockholm_day.sql', '20261222620000_contract_term_single_source.sql',
-  '20261222670000_contract_binding_from_supply_start.sql', '20261222872000_withdrawal_information_standard_modules.sql',
-  '20261222873000_customer_withdrawal_links_and_late_review.sql', '20261222921000_supplier_termination_complaint_guard.sql', '20261222923000_withdrawal_revokes_contract_poa.sql']
-// Krediterna och återbetalningen: avdraget på fakturan och customer_refunds (20261222995100) som de är.
-const CREDITS = ['20261222282000_capway_credit_note_deduction_on_next_invoice.sql', '20261222330000_capway_credit_partial_carry_forward.sql', '20261222331000_capway_credit_release_on_cancel.sql',
-  '20261222332000_invoice_credit_deduction_amount_to_pay.sql', '20261222380000_credit_note_capped_at_amount_to_pay.sql', '20261222381000_customer_credit_balance_read.sql',
-  '20261222641000_invoice_file_credit_deduction.sql', '20261222660000_credit_deduction_all_delivery_paths.sql', '20261222690000_manual_credit_deduction_approval.sql',
-  '20261222890300_consolidated_invoice_legal_information.sql', '20261222890400_single_credit_note_preview_and_read.sql', '20261222890500_credit_guards_run_as_owner.sql', '20261222890700_group_invoice_credit_notes.sql']
-const SUPPLY_END = ['20261222412000_final_invoice_task_states_last_billing_day.sql', '20261222985950_supply_end_of_withdrawn_contract.sql']
-const REFUNDS = '20261222995100_customer_refunds.sql'
+const MIGRATION = '20261224980000_supply_contract_change.sql'
+const WITHDRAWAL = '20261224981000_supply_contract_change_withdrawal.sql'
+const SETTLEMENT = '20261224982000_withdrawal_after_supply_start.sql'
+const DECISION = '20261224992000_customer_withdrawal_decision.sql'
+const PREREQUISITES = ['20261224170000_withdrawal_fourteen_days_early_start.sql', '20261224340000_store_preliminary_reconciliation_pair.sql', '20261224341000_bill_supply_to_market_end.sql',
+  '20261224390000_cap_market_end_billing_at_contract_end.sql', '20261224410000_bill_open_ended_contract_to_notice_end.sql', '20261224411000_fixed_term_supply_end_bills_to_agreed_end.sql',
+  '20261224550000_contract_offer_window_stockholm_day.sql', '20261224620000_contract_term_single_source.sql',
+  '20261224670000_contract_binding_from_supply_start.sql', '20261224872000_withdrawal_information_standard_modules.sql',
+  '20261224873000_customer_withdrawal_links_and_late_review.sql', '20261224921000_supplier_termination_complaint_guard.sql', '20261224923000_withdrawal_revokes_contract_poa.sql']
+// Krediterna och återbetalningen: avdraget på fakturan och customer_refunds (20261224995100) som de är.
+const CREDITS = ['20261224282000_capway_credit_note_deduction_on_next_invoice.sql', '20261224330000_capway_credit_partial_carry_forward.sql', '20261224331000_capway_credit_release_on_cancel.sql',
+  '20261224332000_invoice_credit_deduction_amount_to_pay.sql', '20261224380000_credit_note_capped_at_amount_to_pay.sql', '20261224381000_customer_credit_balance_read.sql',
+  '20261224641000_invoice_file_credit_deduction.sql', '20261224660000_credit_deduction_all_delivery_paths.sql', '20261224690000_manual_credit_deduction_approval.sql',
+  '20261224890300_consolidated_invoice_legal_information.sql', '20261224890400_single_credit_note_preview_and_read.sql', '20261224890500_credit_guards_run_as_owner.sql', '20261224890700_group_invoice_credit_notes.sql']
+const SUPPLY_END = ['20261224412000_final_invoice_task_states_last_billing_day.sql', '20261224985950_supply_end_of_withdrawn_contract.sql']
+const REFUNDS = '20261224995100_customer_refunds.sql'
 const id = (n: number) => `98000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex')
 const FACTS = JSON.stringify({ syntaxDecision: 'accepted', applicationDecision: 'accepted', functionalDecision: 'accepted' })

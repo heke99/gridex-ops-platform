@@ -63,7 +63,7 @@ beforeEach(() => {
     closed_at: null, details: { riskInformationVersion: DYNAMIC_PRICE_RISK_VERSION, channel: 'online_signing', offerVersion: 'pub-1' } })
   h.rpc.mockReset().mockImplementation(async (name: string) => name === 'gridex_get_customer_contract_signature_receipt_v1'
     ? { data: pendingReceipt, error: null }
-    // No frozen contract document (20261222770000): the existing flow.
+    // No frozen contract document (20261224770000): the existing flow.
     : name === 'gridex_signature_request_contract_document_v1' ? { data: null, error: null }
     // Stop after the pre-signature evidence; the signing itself is covered elsewhere.
     : { data: null, error: new Error('synthetic_stop_before_signing') })

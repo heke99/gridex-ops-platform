@@ -1,4 +1,4 @@
-// AVT-020: a new price version on a signed contract takes effect only after a registered notice in time (20261222891300).
+// AVT-020: a new price version on a signed contract takes effect only after a registered notice in time (20261224891300).
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { isConsumerCustomerType } from '@/lib/customers/consumer'
@@ -56,7 +56,7 @@ describe('en ny prisversion på ett signerat avtal', () => {
     const c = await contract(consumer)
     await price(c, consumer, '2026-01-01')
     await price(c, consumer, '2027-01-01', 9)
-    await db.exec(readMigration('20261222891300_contract_price_change_requires_notice.sql'))
+    await db.exec(readMigration('20261224891300_contract_price_change_requires_notice.sql'))
   })
 
   it('stoppas utan besked, för tidigt och när beskedet är återkallat eller saknar referens', async () => {
@@ -92,12 +92,12 @@ describe('en ny prisversion på ett signerat avtal', () => {
     const invoiceRule = async () => (await db.query<Json>(`select customer_type, gridex_invoice_groups.customer_is_consumer_v1(company_id, id) consumer from public.customers order by customer_type`)).rows
     const cadence = async () => (await db.query<{ r: Array<{ consumer: boolean }> }>(`select public.gridex_invoice_cadence_candidates_v1($1, '2026-12-01') r`, [company])).rows[0].r.map((row) => row.consumer)
     await fixture(() => insert('public.customer_supply_periods', { id: id(next += 1), company_id: company, customer_id: association, metering_point_id: id(0x77), start_date: '2026-01-01', status: 'active', source: 'manual', metadata: {}, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }))
-    await db.exec(readMigration('20261222890200_final_invoice_watch_and_invoice_deadline_tasks.sql'))
+    await db.exec(readMigration('20261224890200_final_invoice_watch_and_invoice_deadline_tasks.sql'))
     // Before: the association was treated as a consumer.
     await refused(change())
     expect(await cadence()).toEqual([true])
     expect(await invoiceRule()).toContainEqual({ customer_type: 'association', consumer: true })
-    await db.exec(readMigration('20261222996000_one_consumer_definition.sql'))
+    await db.exec(readMigration('20261224996000_one_consumer_definition.sql'))
     await change()
     expect(await cadence()).toEqual([false])
     expect(await invoiceRule()).toEqual([{ customer_type: 'association', consumer: false }, { customer_type: 'business', consumer: false }, { customer_type: 'private', consumer: true }])

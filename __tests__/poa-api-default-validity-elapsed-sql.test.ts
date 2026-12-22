@@ -4,11 +4,11 @@
 // sync APIs: the acceptance day and 12 months from the Stockholm acceptance day
 // (or a last day sent with the row) ends before
 // (now() at time zone 'Europe/Stockholm')::date. Runs the actual forward
-// migrations 20261222420000, 20261222510000, 20261222560000 and
-// 20261222561000 in PostgreSQL (PGlite) over the powers_of_attorney columns
-// from supabase/schema.sql, with the real validity functions of 20261222260000
+// migrations 20261224420000, 20261224510000, 20261224560000 and
+// 20261224561000 in PostgreSQL (PGlite) over the powers_of_attorney columns
+// from supabase/schema.sql, with the real validity functions of 20261224260000
 // and gridex_poa_validity_end_v1. New rows only: rows stored before
-// 20261222561000, updates and other writers are not judged. Two companies. The
+// 20261224561000, updates and other writers are not judged. Two companies. The
 // trigger compares with the real now(), so dates are relative to today's
 // Stockholm date; the Stockholm acceptance-day boundary is proved with
 // acceptance times on either side of Stockholm midnight. Not hosted RLS or
@@ -24,11 +24,11 @@ import { defaultPowerOfAttorneyLastValidDay } from '@/lib/customers/poaReadiness
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const CHOICE_MIGRATION = read('supabase/migrations/20261222260000_poa_validity_choice.sql')
-const API_MIGRATION = read('supabase/migrations/20261222420000_poa_api_validity_choice.sql')
-const SYNC_MIGRATION = read('supabase/migrations/20261222510000_poa_portal_sync_validity_choice.sql')
-const ELAPSED_MIGRATION = read('supabase/migrations/20261222560000_poa_api_validity_elapsed_today.sql')
-const MIGRATION = read('supabase/migrations/20261222561000_poa_api_default_validity_elapsed.sql')
+const CHOICE_MIGRATION = read('supabase/migrations/20261224260000_poa_validity_choice.sql')
+const API_MIGRATION = read('supabase/migrations/20261224420000_poa_api_validity_choice.sql')
+const SYNC_MIGRATION = read('supabase/migrations/20261224510000_poa_portal_sync_validity_choice.sql')
+const ELAPSED_MIGRATION = read('supabase/migrations/20261224560000_poa_api_validity_elapsed_today.sql')
+const MIGRATION = read('supabase/migrations/20261224561000_poa_api_default_validity_elapsed.sql')
 
 const A = 'a0000000-0000-4000-8000-000000000001'
 const B = 'b0000000-0000-4000-8000-000000000001'
@@ -54,7 +54,7 @@ async function failure(promise: Promise<unknown>): Promise<string> {
   throw new Error('expected the database call to fail')
 }
 
-/** A database with the predecessors of 20261222561000; the caller applies it. */
+/** A database with the predecessors of 20261224561000; the caller applies it. */
 async function databaseBefore(): Promise<PGlite> {
   const db = new PGlite()
   await db.exec(`create schema auth; create role anon; create role authenticated; create role service_role;
@@ -126,7 +126,7 @@ beforeAll(async () => {
   expect(defaultPowerOfAttorneyLastValidDay(`${LAST_DAY_YESTERDAY_ON}T10:00:00Z`)).toBe(YESTERDAY)
   db = await databaseBefore()
   await db.exec(`select set_config('test.role', 'service_role', false)`)
-  // Stored before 20261222561000: a default period that has ended since is kept as it is.
+  // Stored before 20261224561000: a default period that has ended since is kept as it is.
   existing.website = (await insertPoa(A, CUSTOMER_A, { source: 'website_api', accepted_at: LONG_AGO, signed_at: LONG_AGO, evidence_payload: {} })).id
   existing.sync = (await insertPoa(B, CUSTOMER_B, { status: 'draft', signed_at: null, accepted_at: LONG_AGO })).id
   await db.exec(MIGRATION)
@@ -201,7 +201,7 @@ describe('customer-portal sync rows without a choice (gridex_poa_portal_sync_val
   })
 })
 
-describe('rows stored before 20261222561000 are not re-judged', () => {
+describe('rows stored before 20261224561000 are not re-judged', () => {
   it('status changes and evidence completion still work, in both companies', async () => {
     expect(await updatePoa(existing.website, { status: 'expired' })).toMatchObject({ status: 'expired' })
     expect(await updatePoa(existing.sync, { evidence_payload: { ...SYNC, verification_reference: 'poa_verification_y' }, status: 'expired' }))
@@ -209,7 +209,7 @@ describe('rows stored before 20261222561000 are not re-judged', () => {
   })
 })
 
-describe('the migration replaces only the exact bodies 20261222560000 left', () => {
+describe('the migration replaces only the exact bodies 20261224560000 left', () => {
   it('refuses when a trigger function was changed, and changes nothing', async () => {
     const other = await databaseBefore()
     try {

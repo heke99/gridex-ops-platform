@@ -1,6 +1,6 @@
 // Owner decisions 2026-12-19: how far a contract is billed. The database is the one rule
 // (gridex_billing_source.contract_last_billing_day_v1 / supply_billing_end_v1, migrations
-// 20261222410000 and 20261222411000); the application reads its values through
+// 20261224410000 and 20261224411000); the application reads its values through
 // public.gridex_read_contract_billing_ends_v1 (lib/billing/supplyEndCaps.ts) and interprets
 // them here, so the engine, the billing gate, the staff card and the portal never disagree
 // with the store and the gate in the database.

@@ -1,6 +1,6 @@
-// 20261222931000: the whole offer as PDFs on the invitation after a sales call (lag 2005:59
+// 20261224931000: the whole offer as PDFs on the invitation after a sales call (lag 2005:59
 // 2 kap. 3 a §), and complete withdrawal information before the signature (2 kap. 2 and 4 §§).
-// Runs the real migrations 20261222930000 and 20261222931000 in PostgreSQL (PGlite) over table
+// Runs the real migrations 20261224930000 and 20261224931000 in PostgreSQL (PGlite) over table
 // columns from supabase/schema.sql. Command v3 is a bounded fixture writing the request and the
 // queued mail the way 20261124041100 does. Not hosted RLS qualification.
 import fs from 'node:fs'
@@ -80,8 +80,8 @@ beforeAll(async () => {
   await db.exec(`create unique index on public.customer_contracts(company_id, id);
     create table public.withdrawal_information_approved_versions(content_sha256 text primary key, module_key text not null, version_label text not null);`)
   await db.exec(between(schema, 'CREATE FUNCTION public.gridex_normalize_swedish_identity(', '\n$$;'))
-  await db.exec(between(read('supabase/migrations/20261222170000_withdrawal_fourteen_days_early_start.sql'), 'CREATE OR REPLACE FUNCTION public.gridex_customer_withdrawal_right_v1(', '$body$;'))
-  await db.exec(read('supabase/migrations/20261222930000_contract_sales_channel_registration.sql'))
+  await db.exec(between(read('supabase/migrations/20261224170000_withdrawal_fourteen_days_early_start.sql'), 'CREATE OR REPLACE FUNCTION public.gridex_customer_withdrawal_right_v1(', '$body$;'))
+  await db.exec(read('supabase/migrations/20261224930000_contract_sales_channel_registration.sql'))
   await db.exec(`create function public.gridex_queue_customer_contract_signature_command_v3(p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_actor uuid, p_to text,
       p_channel text, p_hours double precision, p_command uuid, p_expected uuid, p_mail jsonb, p_poa jsonb, p_doc jsonb, p_updated timestamptz)
     returns jsonb language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
@@ -103,7 +103,7 @@ beforeAll(async () => {
     await db.query(`insert into public.legal_template_versions(title, body) values ($1, 'Standardtext')`, [key])
     await db.query(`insert into public.withdrawal_information_approved_versions values (encode(sha256(convert_to($1 || E'\\nStandardtext','UTF8')),'hex'), $1, $1)`, [key])
   }
-  await db.exec(read('supabase/migrations/20261222931000_telephone_offer_attachment_and_withdrawal_information.sql'))
+  await db.exec(read('supabase/migrations/20261224931000_telephone_offer_attachment_and_withdrawal_information.sql'))
 })
 afterAll(async () => { await db.close() })
 beforeEach(async () => {

@@ -1,11 +1,11 @@
 // masterplan-free: plan 20261219 avtalsmallar step D (company settings the contract templates print).
-// The real migration 20261222741000 is applied to a minimal companies table in PGlite. Two
+// The real migration 20261224741000 is applied to a minimal companies table in PGlite. Two
 // companies: each setting is checked per row, and a write to one company never touches the other.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-const MIGRATION = readFileSync('supabase/migrations/20261222741000_company_contract_document_settings.sql', 'utf8')
+const MIGRATION = readFileSync('supabase/migrations/20261224741000_company_contract_document_settings.sql', 'utf8')
 const companyA = 'a7410000-0000-4000-8000-00000000000a'
 const companyB = 'b7410000-0000-4000-8000-00000000000b'
 
@@ -36,7 +36,7 @@ afterAll(async () => {
   await db.close()
 })
 
-describe('20261222741000 company contract document settings', () => {
+describe('20261224741000 company contract document settings', () => {
   it('adds three nullable settings that start empty for every company', async () => {
     expect(await settings(companyA)).toEqual({ contract_withdrawal_info_url: null, contract_district_court: null, contract_payment_method: null })
     expect(await settings(companyB)).toEqual({ contract_withdrawal_info_url: null, contract_district_court: null, contract_payment_method: null })

@@ -454,7 +454,7 @@ export function handleCustomerPortalRouteError(input: {
       message: 'Fullmakten med denna referens är avslutad eller gäller ett annat dokument eller en annan omfattning. En ny fullmakt kräver en ny referens.',
     },
     {
-      // gridex_power_of_attorney_terminal_guard_v1 (20261222110000) refused the
+      // gridex_power_of_attorney_terminal_guard_v1 (20261224110000) refused the
       // write: the fullmakt has ended, or it is signed and its evidence stays.
       pattern: /^power_of_attorney_(ended|revocation_immutable|signed_evidence_immutable)$/,
       status: 409,
@@ -462,7 +462,7 @@ export function handleCustomerPortalRouteError(input: {
       message: 'Fullmakten är avslutad eller redan signerad, och dess signeringsuppgifter kan inte ändras. Skicka en ny fullmakt med en ny referens.',
     },
     {
-      // gridex_poa_portal_sync_validity_v1 (20261222510000) repeats the sync's
+      // gridex_poa_portal_sync_validity_v1 (20261224510000) repeats the sync's
       // validity check: the chosen validity does not hold for the acceptance day
       // or disagrees with the stored dates.
       pattern: /^poa_validity_(invalid|mismatch|start_in_past|months_invalid|end_before_start|too_long)$/,

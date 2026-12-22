@@ -1,5 +1,5 @@
 // A verified grid owner is ready for the customer flow, and the readiness check
-// can read whether the customer's signed details suffice (20261222990600).
+// can read whether the customer's signed details suffice (20261224990600).
 // Complete database schema, every call made as service_role. Synthetic data.
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
@@ -26,7 +26,7 @@ beforeAll(async () => {
     insert into public.grid_owners(id, name, owner_code, is_active, verified_for_customer_flow, verification_status) values
       ('${OLD_OWNER}', 'Verifierat sedan tidigare', 'OLD', true, true, 'verified'), ('${UNVERIFIED}', 'Overifierat', 'UNV', true, false, 'needs_route');`)
   expect(await technicalOnly(OLD_OWNER)).toBe(true)
-  await db.exec(readFileSync('supabase/migrations/20261222990600_verified_grid_owner_flow_and_masterdata_state.sql', 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/20261224990600_verified_grid_owner_flow_and_masterdata_state.sql', 'utf8'))
 }, 300_000)
 beforeEach(async () => {
   await db.exec('begin; set local role service_role')

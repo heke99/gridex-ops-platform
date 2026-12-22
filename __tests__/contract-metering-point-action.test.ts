@@ -33,7 +33,7 @@ it('nekar utan behörighet eller val, utan att fråga databasen', async () => {
 })
 
 it('visar en text för varje svar och varje fel', async () => {
-  const sql = readFileSync('supabase/migrations/20261222995600_signed_contract_gets_its_metering_point.sql', 'utf8')
+  const sql = readFileSync('supabase/migrations/20261224995600_signed_contract_gets_its_metering_point.sql', 'utf8')
   const link = sql.slice(sql.indexOf('FUNCTION gridex_billing_source.link_contract'), sql.indexOf('FUNCTION gridex_billing_source.resolve_contract'))
   const codes = [...new Set([...link.matchAll(/RETURN (?:CASE [^;]*?THEN )?'(\w+)'(?: ELSE '(\w+)')?/g)].flatMap(match => [match[1], match[2]]).filter(Boolean))]
   expect(codes).toHaveLength(7)

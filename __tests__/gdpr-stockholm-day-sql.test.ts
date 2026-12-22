@@ -1,4 +1,4 @@
-// Plan 13 row 19v, same bug class and method as 20261222550000/551000/580000:
+// Plan 13 row 19v, same bug class and method as 20261224550000/551000/580000:
 // the GDPR commands that are not audit19-pinned compared staff dates with
 // current_date, the UTC date of a Supabase session, and built their case
 // references from it. Between Stockholm midnight and 01:00 (winter) or 02:00
@@ -10,7 +10,7 @@
 // Runs the real migrations (helpers/gdprErasureDatabase) in PGlite with the
 // session in UTC and the database clock pinned to each instant (PGlite reads
 // Date.now when a transaction starts), then the forward migration
-// 20261222650000. Two companies. Not hosted RLS or production qualification.
+// 20261224650000. Two companies. Not hosted RLS or production qualification.
 import fs from 'node:fs'
 import path from 'node:path'
 import type { PGlite } from '@electric-sql/pglite'
@@ -22,7 +22,7 @@ import {
 } from './helpers/gdprErasureDatabase'
 
 type Row = Record<string, unknown>
-const MIGRATION_PATH = path.join(process.cwd(), 'supabase', 'migrations', '20261222650000_gdpr_staff_dates_stockholm_day.sql')
+const MIGRATION_PATH = path.join(process.cwd(), 'supabase', 'migrations', '20261224650000_gdpr_staff_dates_stockholm_day.sql')
 const FUNCTIONS = [
   'gridex_apply_customer_processing_restriction_v1', 'gridex_customer_restriction_instruction_v1',
   'gridex_customer_restriction_reassessment_v1', 'gridex_record_customer_erasure_instruction_v1',
@@ -128,7 +128,7 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { await db?.close() })
 
-describe('before 20261222650000 the GDPR staff dates followed UTC', () => {
+describe('before 20261224650000 the GDPR staff dates followed UTC', () => {
   it.each(days)('%s: at 00:30 Stockholm time the Stockholm day was refused and the reference was yesterday', async (_label, day) => {
     const instant = shift(midnight(day), 30 * 60)
     const yesterday = addCalendarDays(day, -1)
@@ -150,7 +150,7 @@ describe('before 20261222650000 the GDPR staff dates followed UTC', () => {
   })
 })
 
-describe('after 20261222650000 the GDPR staff dates follow the Stockholm day', () => {
+describe('after 20261224650000 the GDPR staff dates follow the Stockholm day', () => {
   beforeAll(async () => {
     await db.exec(fs.readFileSync(MIGRATION_PATH, 'utf8'))
   })

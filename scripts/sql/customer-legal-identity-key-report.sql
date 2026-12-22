@@ -2,7 +2,7 @@
 -- person or organisation stored in different formats (samlad åtgärdsplan
 -- 2026-12-19, plan 4.3 punkt 4.2, "read-only-rapport över ogiltiga nycklar").
 --
--- Matching on customers.legal_identity_key (migration 20261222451000 and
+-- Matching on customers.legal_identity_key (migration 20261224451000 and
 -- lib/customers/matchingService.ts) finds a customer stored as 10 or 12 digits.
 -- A customer without a key is still found by the digit-only columns, but two
 -- customers of one identity make every later match ambiguous until staff merge

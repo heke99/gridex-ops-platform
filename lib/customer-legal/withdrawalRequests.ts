@@ -5,7 +5,7 @@
 // bara när databasen kan visa att kunden fick FULLSTÄNDIG ångerinformation
 // (gridex_withdrawal_information_proof_v1), eller när ett år har gått efter den
 // ordinarie fristen. Annars registreras den, kvitteras och prövas av personal.
-// Registreringen avgörs av databasen (20261222873000); prövningen här väljer
+// Registreringen avgörs av databasen (20261224873000); prövningen här väljer
 // text och undviker ett anrop som ändå nekas.
 import { randomUUID } from 'node:crypto'
 import { scopedSelect } from '@/lib/customer-legal/db'

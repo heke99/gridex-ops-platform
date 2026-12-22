@@ -17,7 +17,7 @@ export class InvoiceFileOutcomeError extends Error {
 }
 
 type Row = Record<string, unknown>
-// Added by 20261222998600; not yet in the generated Database types.
+// Added by 20261224998600; not yet in the generated Database types.
 const outcomeRpc = supabaseService as unknown as {
   rpc(name: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: { code?: string; message?: string; details?: string | null } | null }>
 }

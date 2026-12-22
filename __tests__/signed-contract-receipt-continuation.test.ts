@@ -114,7 +114,7 @@ beforeEach(() => {
   h.requests.set('request-1', { id: 'request-1', company_id: 'tenant-a', token_hash: 'f'.repeat(64), used_at: '2026-10-07T09:00:00Z' })
   h.rpc.mockImplementation(async (name: string,args:Record<string,unknown>) => {
     if(name==='gridex_advance_contract_confirmation_v2')return advancePort(args)
-    // No frozen contract document (20261222770000): the existing agreement confirmation.
+    // No frozen contract document (20261224770000): the existing agreement confirmation.
     if (name === 'gridex_signature_request_contract_document_v1') return { data: null, error: null }
     if (name === 'gridex_finalize_customer_contract_signature_v2') {
       h.signCount++

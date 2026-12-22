@@ -1,4 +1,4 @@
-// Test stand-in for public.gridex_read_contract_billing_ends_v1 (20261222411000). It mirrors
+// Test stand-in for public.gridex_read_contract_billing_ends_v1 (20261224411000). It mirrors
 // gridex_billing_source.contract_last_billing_day_v1 on fixture rows; the SQL itself is proven
 // in __tests__/supply-end-billing-end-sql.test.ts. Receipts live in tables.notice_receipts
 // ({ company_id, customer_id, contract_id, recorded_order, planned_contract_end_on }).

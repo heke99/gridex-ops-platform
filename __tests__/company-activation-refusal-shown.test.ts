@@ -1,4 +1,4 @@
-// The database refuses to activate a company without two payment methods (20261222940000). The error
+// The database refuses to activate a company without two payment methods (20261224940000). The error
 // carries SQLSTATE 23514, so the staff only saw "Bolagsstatus kunde inte uppdateras." The cause and
 // the way to Betalsätt must be shown, and the database's own text must not.
 import React from 'react'

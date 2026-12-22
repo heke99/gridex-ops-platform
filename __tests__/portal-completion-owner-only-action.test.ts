@@ -1,6 +1,6 @@
 // H36 F013: the completion action in Mina sidor sends nothing for a billing or
 // viewer account and tells the customer who may change the data. The database
-// rule (20261222460000) is the final check; this is the friendly early answer.
+// rule (20261224460000) is the final check; this is the friendly early answer.
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({ rpc: vi.fn(), ownerIds: [] as string[] }))

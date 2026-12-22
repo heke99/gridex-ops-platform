@@ -1,4 +1,4 @@
-// The grid-owner follow-up of a verification reset (migrations 20261222812000, 20261222840000):
+// The grid-owner follow-up of a verification reset (migrations 20261224812000, 20261224840000):
 // staff see the open rows on the customer card, and a fullmakt that arrives later starts the
 // request that could not be made at the reset. Two companies in one table double; synthetic data.
 import React from 'react'

@@ -148,7 +148,7 @@ describe('TERM03.05 / OPS-1811B-15: the final debit of a qualified ended supply 
     expect(store.companyFilters.every(filter => filter.companyId === companyId)).toBe(true)
   })
 
-  // 20261222990100: the point has a new customer when the previous customer's final invoice is made.
+  // 20261224990100: the point has a new customer when the previous customer's final invoice is made.
   it('the previous customer is still billable after a new customer took over the metering point, a stranger is not', async () => {
     Object.assign(store.tables.metering_points[0], { customer_id: 'customer-new', customer_site_id: 'site-new' })
     expect(await evaluate()).toMatchObject({ status: 'ready', readyUnderlayIds: [underlayId] })

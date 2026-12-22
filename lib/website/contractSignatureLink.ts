@@ -2,7 +2,7 @@
 // because nothing shows that the customer saw the pre-contract information and pressed the binding
 // button (lib/customer-contracts/preContractInformation.ts).
 //
-// The link is sent without a staff member (20261222990000) and uses the company's published
+// The link is sent without a staff member (20261224990000) and uses the company's published
 // contract template when there is one. Sending is idempotent per contract.
 import { SalesChannelError } from '@/lib/customer-contracts/salesChannel'
 import { registerApiContractSale, signingLinkSale, signingSalesChannel, type ApiSalesStatement } from '@/lib/customer-contracts/apiSalesChannel'

@@ -4,8 +4,8 @@ import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
 // A renewed contract keeps its signed row unchanged: the price after the binding end is its own price version
-// (contract_price_snapshots, 20261222820000 and 20261222880000), and so is the price after a notice about changed terms
-// (20261222996400). Whatever shows the contract's price or type reads the
+// (contract_price_snapshots, 20261224820000 and 20261224880000), and so is the price after a notice about changed terms
+// (20261224996400). Whatever shows the contract's price or type reads the
 // version that applies: an invoice the one its underlay was priced with, My pages the one that applies today.
 
 type Row = Record<string, unknown>

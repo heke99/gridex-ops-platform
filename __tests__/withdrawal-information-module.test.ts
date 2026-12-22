@@ -36,7 +36,7 @@ describe('the withdrawal information', () => {
       insert into legal_templates (module_key, name) values ('withdrawal_right', 'x'), ('withdrawal_form', 'y');
       insert into legal_template_versions (legal_template_id, version_number, title, body, content_sha256, status)
         select id, 2, 'Gammal', 'Gammal text ' || module_key, md5(module_key), 'published' from legal_templates;`)
-    await db.exec(file('20261222872000_withdrawal_information_standard_modules.sql'))
+    await db.exec(file('20261224872000_withdrawal_information_standard_modules.sql'))
     const { rows } = await db.query<{ module_key: string; version_number: number; title: string; body: string; content_sha256: string; approved: boolean }>(
       `select t.module_key, v.version_number, v.title, v.body, v.content_sha256, a.content_sha256 is not null as approved
          from legal_template_versions v join legal_templates t on t.id = v.legal_template_id
@@ -88,10 +88,10 @@ describe('the e-mail texts', () => {
     const insert = (company: string, key: string, body: string, text: string, subject = 's') => db.query(
       `insert into company_email_templates (company_id, template_key, name, subject, body_html, body_text, language) values ($1, $2, 'n', $3, $4, $5, 'sv')`, [company, key, subject, body, text])
     const own = '10000000-0000-4000-8000-000000000001', standard = '10000000-0000-4000-8000-000000000002'
-    const old = file('20261222170000_withdrawal_fourteen_days_early_start.sql').match(/SET body_html = \$tpl\$(<p>Hej \{\{customer_name\}\},<\/p><p>Här kommer information om din ångerrätt.*?)\$tpl\$,\s*body_text = \$tpl\$(.*?)\$tpl\$/)!
+    const old = file('20261224170000_withdrawal_fourteen_days_early_start.sql').match(/SET body_html = \$tpl\$(<p>Hej \{\{customer_name\}\},<\/p><p>Här kommer information om din ångerrätt.*?)\$tpl\$,\s*body_text = \$tpl\$(.*?)\$tpl\$/)!
     await insert(standard, 'contract.cooling_off_sent', old[1], old[2])
     await insert(own, 'contract.cooling_off_sent', '<p>Vår egen text</p>', 'Vår egen text')
-    await db.exec(file('20261222875000_withdrawal_mail_default_texts.sql'))
+    await db.exec(file('20261224875000_withdrawal_mail_default_texts.sql'))
     const rows = (await db.query<{ company_id: string; body_html: string; body_text: string }>('select company_id, body_html, body_text from company_email_templates order by 1')).rows
     expect(rows).toEqual([{ company_id: own, body_html: '<p>Vår egen text</p>', body_text: 'Vår egen text' },
       { company_id: standard, body_html: template('contract.cooling_off_sent').body_html, body_text: template('contract.cooling_off_sent').body_text }])

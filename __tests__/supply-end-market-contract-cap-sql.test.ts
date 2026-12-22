@@ -1,5 +1,5 @@
 // finding: ägarbeslut 2026-12-19 — fakturering till marknadsslut, aldrig efter avtalsslut
-// Efter 20261222390000 godtar underlagsskrivaren och debiteringsgrinden förbrukning efter leveransperiodens
+// Efter 20261224390000 godtar underlagsskrivaren och debiteringsgrinden förbrukning efter leveransperiodens
 // kalenderslut bara fram till det tidigaste av marknadsslutet, avtalets slut och en lagrad utflyttning.
 // Förbrukning efter avtalets slut avvisas även när marknadsslutet ligger senare. Migreringarna 341000 och
 // 390000 körs oförändrade; ordinary_ended_supply_v1 ersätts av en stubbe som bara jämför marknadsgränserna.
@@ -8,8 +8,8 @@ import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { functionDdl, readMigration } from './helpers/canonicalPgliteSchema'
 
-const PREVIOUS = '20261222341000_bill_supply_to_market_end.sql'
-const MIGRATION = '20261222390000_cap_market_end_billing_at_contract_end.sql'
+const PREVIOUS = '20261224341000_bill_supply_to_market_end.sql'
+const MIGRATION = '20261224390000_cap_market_end_billing_at_contract_end.sql'
 const id = (value: number) => `39000000-0000-4000-8000-${value.toString(16).padStart(12, '0')}`
 // Two companies with the same supply shape: civil end 10 November 2026 (10 Nov 23:00Z), market end
 // 16 November 00:00 local (15 Nov 23:00Z). Company A's contract runs to 20 November (after the market end);
@@ -129,8 +129,8 @@ describe('market end extension capped at the contract end (two companies)', () =
   })
 })
 
-describe('20261222390000 replaces only the helper', () => {
-  it('leaves the store and gate bodies of 20261222341000 unchanged', async () => {
+describe('20261224390000 replaces only the helper', () => {
+  it('leaves the store and gate bodies of 20261224341000 unchanged', async () => {
     const reference = new PGlite()
     try {
       await reference.exec(schema)

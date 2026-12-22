@@ -63,7 +63,7 @@ export type SingleCreditCap = {
 
 /**
  * The most a new credit note may take back on an invoice with deducted credit notes: its whole amount minus what is
- * already credited, never below 0 (20261222998100). The earlier deduction was the customer's own money and stays used, so
+ * already credited, never below 0 (20261224998100). The earlier deduction was the customer's own money and stays used, so
  * nothing is given back twice. Null when the invoice has no deduction (the database's ordinary per-line and total caps
  * apply) or the credited sum is unknown.
  */

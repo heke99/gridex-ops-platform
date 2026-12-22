@@ -1,4 +1,4 @@
-// Plan §11 owner decisions 2026-12-20: migration 20261222811000 replaces
+// Plan §11 owner decisions 2026-12-20: migration 20261224811000 replaces
 // gridex_register_contract_facility_values_v1 (810000 applied first, as in production).
 // Two companies, synthetic ids and synthetic GSRNs; the permission helper is stubbed on one
 // grants table. Checked:
@@ -15,10 +15,10 @@ import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 const MIGRATIONS = [
-  'supabase/migrations/20261222810000_contract_send_facility_write_back.sql',
-  'supabase/migrations/20261222811000_contract_facility_confirmed_overwrite.sql',
+  'supabase/migrations/20261224810000_contract_send_facility_write_back.sql',
+  'supabase/migrations/20261224811000_contract_facility_confirmed_overwrite.sql',
   // 812000 replaces the function again (verification reset); the 811000 behaviour below is unchanged.
-  'supabase/migrations/20261222812000_contract_facility_overwrite_resets_verification.sql',
+  'supabase/migrations/20261224812000_contract_facility_overwrite_resets_verification.sql',
 ]
 const A = 'a4000000-0000-4000-8000-00000000000a'
 const B = 'b4000000-0000-4000-8000-00000000000b'

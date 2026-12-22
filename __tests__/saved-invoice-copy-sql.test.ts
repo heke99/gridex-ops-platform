@@ -1,4 +1,4 @@
-// FK-06: the saved, unchangeable copy of an issued invoice and credit note (20261222891200), in the complete schema.
+// FK-06: the saved, unchangeable copy of an issued invoice and credit note (20261224891200), in the complete schema.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readMigration } from './helpers/canonicalPgliteSchema'
@@ -23,7 +23,7 @@ const invoice = (invoiceId: string, more: Record<string, unknown>) => insert('pu
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await db.exec('set check_function_bodies = on')
-  await db.exec(readMigration('20261222891200_saved_invoice_and_credit_note_copies.sql'))
+  await db.exec(readMigration('20261224891200_saved_invoice_and_credit_note_copies.sql'))
   io.rpc = async (name, args) => {
     const keys = Object.keys(args)
     await db.exec(`select set_config('request.jwt.claims', '{"role":"service_role"}', false); set role service_role`)

@@ -1,5 +1,5 @@
 // finding: ägarbeslut 2026-12-19 — tillsvidareavtal faktureras enligt uppsägningstid eller bekräftelse på upphört
-// Efter 20261222410000 är ett tillsvidareavtal (utan ends_at) inte längre "okänt slut, ingen förlängning":
+// Efter 20261224410000 är ett tillsvidareavtal (utan ends_at) inte längre "okänt slut, ingen förlängning":
 //  * med registrerad uppsägning: sista dag = uppsägningstidens slut (senaste notiskvittots planned_contract_end_on);
 //    kvitto utan planerat slut (avtalet var redan avslutat) ger ingen förlängning;
 //  * utan uppsägning: inget avtalstak, fakturering till bekräftat marknadsslut.
@@ -10,9 +10,9 @@ import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { functionDdl, readMigration } from './helpers/canonicalPgliteSchema'
 
-const M341 = '20261222341000_bill_supply_to_market_end.sql'
-const M390 = '20261222390000_cap_market_end_billing_at_contract_end.sql'
-const MIGRATION = '20261222410000_bill_open_ended_contract_to_notice_end.sql'
+const M341 = '20261224341000_bill_supply_to_market_end.sql'
+const M390 = '20261224390000_cap_market_end_billing_at_contract_end.sql'
+const MIGRATION = '20261224410000_bill_open_ended_contract_to_notice_end.sql'
 const id = (value: number) => `41000000-0000-4000-8000-${value.toString(16).padStart(12, '0')}`
 // Civil end 10 Nov 2026 (10 Nov 23:00Z); market end 16 Nov 00:00 local (15 Nov 23:00Z). Both contracts are
 // tillsvidare (ends_at null) terminated with supply_end; ended_at stamps the civil end, as the supply-end follow-up does.
@@ -167,7 +167,7 @@ describe('tillsvidare contract billed by its notice period or to the confirmed m
     expect(await extension(B, day(12))).toBe(false)
   })
 
-  it('fixed-term contracts keep the 20261222390000 rule', async () => {
+  it('fixed-term contracts keep the 20261224390000 rule', async () => {
     await db.exec(`update public.customer_contracts set ends_at = '2026-11-13', ended_at = null where id = '${A.contract}'`)
     expect(await extension(A, day(13))).toBe(true)
     expect(await extension(A, day(14))).toBe(false)
@@ -188,7 +188,7 @@ describe('tillsvidare contract billed by its notice period or to the confirmed m
   })
 })
 
-describe('20261222410000 replaces only the helper', () => {
+describe('20261224410000 replaces only the helper', () => {
   it('pins the 390000 pre-image and its own post-image; store and gate unchanged', async () => {
     const reference = new PGlite()
     try {

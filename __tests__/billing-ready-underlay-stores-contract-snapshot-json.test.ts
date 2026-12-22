@@ -707,7 +707,7 @@ describe('signed addendum effective price periods in ordinary underlay generatio
     expect(JSON.stringify(commands[1].underlay.readiness_issues)).toContain('Kunden har inte fått besked om det nya priset i tid (senast två månader och minst 60 dagar före bindningstidens slut)')
   })
 
-  // F2: what gridex_continue_contract_old_price_v1 (20261222880000) writes: the signed price copied.
+  // F2: what gridex_continue_contract_old_price_v1 (20261224880000) writes: the signed price copied.
   function seedContinuedOldPrice(effectiveOn: string, lockedSuccessor: boolean) {
     const { original, successor } = seedRenewalSuccessor([zeroInvoiceFee])
     putFee(original, [zeroInvoiceFee])
@@ -767,7 +767,7 @@ describe('signed addendum effective price periods in ordinary underlay generatio
     expect(JSON.stringify([result, rpcCalls])).toContain('fixed_price_binding_ended:')
   })
 
-  // As a signed contract freezes it, and as the renewal lock writes it (migration 20261222820000).
+  // As a signed contract freezes it, and as the renewal lock writes it (migration 20261224820000).
   const signedFee = (amount: number) => ({ name: 'Månadsavgift', component_code: 'monthly_fee', component_type: 'monthly_fee',
     calculation_type: 'per_month', unit: 'sek_month', amount, status: 'active', vat_applicable: true })
   const renewalFee = (amount: number) => ({ name: 'Månadsavgift', component_code: 'monthly_fee', component_type: 'fixed_monthly_fee',

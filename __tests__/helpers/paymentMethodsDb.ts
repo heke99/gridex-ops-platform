@@ -64,8 +64,8 @@ export async function createPaymentMethodsDb(): Promise<PGlite> {
   await db.exec(read('supabase/migrations/20261004093111_staff_write_actor_guard.sql')
     .match(/CREATE (?:OR REPLACE )?FUNCTION public\.gridex_staff_assert_write_actor_v1[\s\S]*?END\s*\$[a-z]*\$;/)![0])
   await db.exec(schemaFunction(schema, 'gridex_customer_erasure_scope_v1'))
-  for (const file of ['20261222730000_contract_document_templates', '20261222741000_company_contract_document_settings',
-    '20261222750000_company_contract_document_settings_writer', '20261222940000_company_payment_methods', '20261222941000_customer_payment_methods', '20261222942000_payment_methods_customer_merge_and_erasure']) {
+  for (const file of ['20261224730000_contract_document_templates', '20261224741000_company_contract_document_settings',
+    '20261224750000_company_contract_document_settings_writer', '20261224940000_company_payment_methods', '20261224941000_customer_payment_methods', '20261224942000_payment_methods_customer_merge_and_erasure']) {
     await db.exec(read(`supabase/migrations/${file}.sql`))
   }
   await db.query(`insert into companies(id, name, status, is_active, invoice_export_target_system, billing_provider_environment) values

@@ -1,4 +1,4 @@
-// Credit of a consolidated production invoice (20261222890700), and the commit-time credit guards (20261222890500).
+// Credit of a consolidated production invoice (20261224890700), and the commit-time credit guards (20261224890500).
 // The complete schema with its own triggers and constraints; commands run and commit as service_role, as the server does.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -7,10 +7,10 @@ import { decodeFrozenGroupInvoiceDocument } from '@/lib/billing/frozenGroupInvoi
 import { readMigration } from './helpers/canonicalPgliteSchema'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
-const BEFORE = ['20261222282000_capway_credit_note_deduction_on_next_invoice.sql', '20261222330000_capway_credit_partial_carry_forward.sql', '20261222331000_capway_credit_release_on_cancel.sql',
-  '20261222332000_invoice_credit_deduction_amount_to_pay.sql', '20261222380000_credit_note_capped_at_amount_to_pay.sql', '20261222381000_customer_credit_balance_read.sql',
-  '20261222641000_invoice_file_credit_deduction.sql', '20261222660000_credit_deduction_all_delivery_paths.sql', '20261222690000_manual_credit_deduction_approval.sql',
-  '20261222890300_consolidated_invoice_legal_information.sql', '20261222890400_single_credit_note_preview_and_read.sql']
+const BEFORE = ['20261224282000_capway_credit_note_deduction_on_next_invoice.sql', '20261224330000_capway_credit_partial_carry_forward.sql', '20261224331000_capway_credit_release_on_cancel.sql',
+  '20261224332000_invoice_credit_deduction_amount_to_pay.sql', '20261224380000_credit_note_capped_at_amount_to_pay.sql', '20261224381000_customer_credit_balance_read.sql',
+  '20261224641000_invoice_file_credit_deduction.sql', '20261224660000_credit_deduction_all_delivery_paths.sql', '20261224690000_manual_credit_deduction_approval.sql',
+  '20261224890300_consolidated_invoice_legal_information.sql', '20261224890400_single_credit_note_preview_and_read.sql']
 const id = (n: number) => `89000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const [companyA, companyB, customer, customerB, finance, outsider] = [1, 2, 3, 4, 5, 6].map(id)
 const contracts = [id(0x10), id(0x11)], otherContract = id(0x12), sites = [id(0x20), id(0x21)]
@@ -132,7 +132,7 @@ describe('the guards at commit', () => {
   it('refuse every credit note for the server role until they run as their owner', async () => {
     const invoice = await singleInvoice(100, otherContract, true)
     await expect(creditSingle(invoice, 'guard-key-1')).rejects.toThrow(/permission denied/)
-    await db.exec(readMigration('20261222890500_credit_guards_run_as_owner.sql'))
+    await db.exec(readMigration('20261224890500_credit_guards_run_as_owner.sql'))
     expect(await creditSingle(invoice, 'guard-key-1')).toMatchObject({ creditNumber: 'KR-000001', amountIncVat: '-125.00', originalStatus: 'credited' })
   })
 })
@@ -143,7 +143,7 @@ describe('a consolidated production invoice', () => {
     const earlier = await draft()
     await issue(earlier, 'G-0')
     const before = await document(earlier)
-    await db.exec(readMigration('20261222890700_group_invoice_credit_notes.sql'))
+    await db.exec(readMigration('20261224890700_group_invoice_credit_notes.sql'))
     original = await draft()
     hash = await issue(original, 'G-1')
     // Without an open credit note the document is what it was.
@@ -233,7 +233,7 @@ describe('a consolidated production invoice', () => {
   })
 
   it('is refused once the preliminary invoice is settled against the measured consumption', async () => {
-    const source = readMigration('20261222998500_preliminary_invoice_reconciliation.sql')
+    const source = readMigration('20261224998500_preliminary_invoice_reconciliation.sql')
     const cut = (from: string, to: string) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)) + to.length)
     await db.exec('create schema if not exists gridex_consumption_estimates')
     await db.exec(cut('create function pg_temp.', '$patch$;') + cut('create function gridex_consumption_estimates.', '$body$;') + cut("select pg_temp.gridex_patch_v1('public.gridex_issue_group", ']);'))
@@ -271,7 +271,7 @@ describe('the customer mail about a credit note', () => {
   it('gets its template and rule in every company, without touching what a company has saved', async () => {
     await fixture(() => insert('public.company_email_templates', { id: id(0xfff0), company_id: companyB, template_key: 'invoice.credit_note_issued', name: 'Egen', subject: 'Egen', body_html: 'Egen', body_text: 'Egen', language: 'sv', is_active: false,
       created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' }))
-    await db.exec(readMigration('20261222890600_credit_note_customer_email.sql'))
+    await db.exec(readMigration('20261224890600_credit_note_customer_email.sql'))
     const { template_key, name, subject, body_html, body_text } = CREDIT_NOTE_DEFAULT_EMAIL_TEMPLATES[0]
     const read = (company: string) => rows(`select template_key, name, subject, body_html, body_text, is_active from public.company_email_templates where company_id=$1 and template_key='invoice.credit_note_issued'`, [company])
     expect(await read(companyA)).toEqual([{ template_key, name, subject, body_html, body_text, is_active: true }])
@@ -290,12 +290,12 @@ describe('the customer mail about a credit note', () => {
   })
 })
 
-describe('with a manual compensation at 0 % VAT and the whole invoice creditable (20261222998000, 20261222998100)', () => {
+describe('with a manual compensation at 0 % VAT and the whole invoice creditable (20261224998000, 20261224998100)', () => {
   const lines = [[{ label: 'Elhandel', ex: 100, vat: 25, rate: '0.25' }, { label: 'Avbrottsersättning', ex: -30, vat: 0, rate: '0' }], [{ label: 'Elhandel', ex: 60, vat: 15, rate: '0.25' }]]
   const notes = async (invoice: string) => ((await document(invoice)).creditDeductions ?? []) as Array<{ amountIncVat: string; rows: Json[] }>
   let first: string, second: string, secondHash: string
   beforeAll(async () => {
-    for (const file of ['20261222891000_mixed_invoice_file_individual_rows_and_credit.sql', '20261222998000_credit_deduction_with_mixed_vat_signs.sql', '20261222998100_full_credit_of_invoice_with_deduction.sql']) await db.exec(readMigration(file))
+    for (const file of ['20261224891000_mixed_invoice_file_individual_rows_and_credit.sql', '20261224998000_credit_deduction_with_mixed_vat_signs.sql', '20261224998100_full_credit_of_invoice_with_deduction.sql']) await db.exec(readMigration(file))
     // Takes what earlier tests left to deduct, so that only this describe's credit notes remain.
     await issue(await draft({ lines: [[{ label: 'Elhandel', ex: 4000, vat: 1000, rate: '0.25' }], [{ label: 'Elhandel', ex: 60, vat: 15, rate: '0.25' }]] }), 'M-0')
   }, 60_000)

@@ -1,5 +1,5 @@
 // One signed fullmakt document for several facilities of a customer, without
-// weakening the protection against duplicates (20261222991100). Synthetic data.
+// weakening the protection against duplicates (20261224991100). Synthetic data.
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
@@ -7,7 +7,7 @@ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDataba
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = id(1), B = id(2), CUSTOMER = id(11), OTHER = id(12), HOME = id(21), GARAGE = id(22), DOCUMENT = 'a'.repeat(64)
-const MIGRATION = readFileSync('supabase/migrations/20261222991100_one_signed_poa_document_for_several_facilities.sql', 'utf8')
+const MIGRATION = readFileSync('supabase/migrations/20261224991100_one_signed_poa_document_for_several_facilities.sql', 'utf8')
 let db: PGlite
 const rows = async <T = Record<string, unknown>>(sql: string, values: unknown[] = []) => (await db.query<T>(sql, values)).rows
 const register = (poa: number, site: string | null, more: { company?: string; customer?: string; hash?: string } = {}) => rows(

@@ -80,7 +80,7 @@ export type CanonicalOnboardingSuccess = {
   task_id: string | null
   info_request_id: string | null
   outbox_event_id: string
-  /** Website and public contract form only (20261222830000): an existing customer, site or
+  /** Website and public contract form only (20261224830000): an existing customer, site or
    * metering point was linked and left unchanged. differing_fields holds field codes, no values. */
   existing_customer_kept?: boolean
   existing_site_kept?: boolean

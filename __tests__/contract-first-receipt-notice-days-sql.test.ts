@@ -1,8 +1,8 @@
 // QB25 R9/R10 follow-up: the first price receipt of a contract without one (built when it is sent
 // for signing or when a signed agreement is imported) states the notice period in the unit the
 // contract stores. Runs the production bodies (supabase/schema.sql, the signing core from
-// 20261222530000, the day fix of 20261222551000) in PGlite and then the forward migration
-// 20261222862000. Offer storage, publication, permission, legal and event commands are finite
+// 20261224530000, the day fix of 20261224551000) in PGlite and then the forward migration
+// 20261224862000. Offer storage, publication, permission, legal and event commands are finite
 // ports; a probe on the receipt insert reports its snapshot and stops the transaction. Two
 // companies. Not hosted RLS or production qualification.
 import fs from 'node:fs'
@@ -14,11 +14,11 @@ type Row = Record<string, unknown>
 const root = process.cwd()
 const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8')
 const schema = read('supabase/schema.sql')
-const DAY_FIX = read('supabase/migrations/20261222551000_contract_first_day_stockholm_day.sql')
-const MIGRATION = read('supabase/migrations/20261222862000_first_receipt_notice_days.sql')
-const SIGNING_CORE = read('supabase/migrations/20261222530000_contract_signature_retry_event.sql')
-/** The rebind step of 20261222461000 (H20): the permission check of every caller names the company. */
-const REBIND = read('supabase/migrations/20261222461000_contract_permission_company_bound.sql').match(/do \$rebind\$[\s\S]*?end \$rebind\$;/)![0]
+const DAY_FIX = read('supabase/migrations/20261224551000_contract_first_day_stockholm_day.sql')
+const MIGRATION = read('supabase/migrations/20261224862000_first_receipt_notice_days.sql')
+const SIGNING_CORE = read('supabase/migrations/20261224530000_contract_signature_retry_event.sql')
+/** The rebind step of 20261224461000 (H20): the permission check of every caller names the company. */
+const REBIND = read('supabase/migrations/20261224461000_contract_permission_company_bound.sql').match(/do \$rebind\$[\s\S]*?end \$rebind\$;/)![0]
 const NORMALIZER = read('supabase/migrations/20260819070622_pr164_review_remediation_v2.sql')
 const REVISIONS = read('supabase/migrations/20261029105939_edit_unsigned_customer_contract_atomic.sql')
 
@@ -91,7 +91,7 @@ beforeAll(async () => {
     create function extensions.digest(text, text) returns bytea language sql immutable as $$ select sha256(convert_to($1, 'UTF8')) $$;
     create function public.canonical_json_sha256(jsonb) returns text language sql immutable as $$ select encode(sha256(convert_to($1::text, 'UTF8')), 'hex') $$;`)
   for (const name of tables) await db.exec(table(name))
-  // 20261222620000: the notice period in days, one unit per contract.
+  // 20261224620000: the notice period in days, one unit per contract.
   await db.exec('alter table public.customer_contracts add column if not exists notice_days integer')
   await db.exec(NORMALIZER.match(/create or replace function private\.gridex_normalize_fixed_area_snapshot_v1\(p_snapshot jsonb\)[\s\S]*?\$\$;/)![0])
   await db.exec('create schema gridex_unsigned_contract_revision')
@@ -209,7 +209,7 @@ const commands = [
   ['signed agreement imported', importSignedPdf],
 ] as const
 
-describe('before 20261222862000', () => {
+describe('before 20261224862000', () => {
   it.each(commands)('%s: a notice period in days was missing from the receipt', async (_label, command) => {
     const contract = await unboundContract(A, CA, 1, { days: 30 })
     const receipt = await receiptOf(() => command(A, CA, contract))
@@ -218,7 +218,7 @@ describe('before 20261222862000', () => {
   })
 })
 
-describe('after 20261222862000', () => {
+describe('after 20261224862000', () => {
   const months: Record<string, Row> = {}
   beforeAll(async () => {
     for (const [label, command] of commands) {

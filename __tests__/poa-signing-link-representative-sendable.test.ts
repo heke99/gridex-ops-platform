@@ -4,7 +4,7 @@
 // evidence gate and the manual facility-mail selection rules all accept it at
 // the moment of acceptance, also when acceptance falls just after Swedish
 // midnight. Rows mirror what gridex_accept_poa_signing_link_v1 and
-// gridex_complete_poa_signing_link_archive_v1 (20261222190000) write.
+// gridex_complete_poa_signing_link_archive_v1 (20261224190000) write.
 import { describe, expect, it, vi } from 'vitest'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 

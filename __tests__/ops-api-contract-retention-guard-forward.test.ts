@@ -21,7 +21,7 @@ vi.mock('@/lib/email/emailTemplates', () => ({ getCompanyEmailTemplate: async ()
 }) }))
 vi.mock('@/lib/website/customerApplicationCommunication', () => ({ companyEmailContext: io.company }))
 vi.mock('@/lib/auth/urls', () => ({ getBaseAppUrl: () => 'https://synthetic.invalid' }))
-// The contract template step (20261222770000) reads contract data, so it must also run after the guard.
+// The contract template step (20261224770000) reads contract data, so it must also run after the guard.
 vi.mock('@/lib/customer-contracts/contractTemplateSigning', async (original) => ({
   ...(await original<typeof import('@/lib/customer-contracts/contractTemplateSigning')>()),
   prepareContractTemplateDocument: io.template,

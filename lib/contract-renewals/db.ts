@@ -1,4 +1,4 @@
-// QB23: the database calls of the renewal and end notices (migration 20261222790000). Every
+// QB23: the database calls of the renewal and end notices (migration 20261224790000). Every
 // write goes through a SECURITY DEFINER function executable only by the service role; every
 // direct table read is scoped to one company through tenantDb.
 import { supabaseService } from '@/lib/supabase/service'
@@ -208,7 +208,7 @@ export type ContractRenewalSettings = {
   updatedAt: string | null
 }
 
-/** The defaults of migration 20261222790000 when the company has saved nothing. */
+/** The defaults of migration 20261224790000 when the company has saved nothing. */
 export const DEFAULT_CONTRACT_RENEWAL_SETTINGS: ContractRenewalSettings = {
   reminderEnabled: true,
   reminderDaysBeforeEnd: 30,

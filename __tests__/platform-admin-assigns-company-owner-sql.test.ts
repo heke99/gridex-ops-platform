@@ -5,7 +5,7 @@ import { staffCapturedIdentityAuthoritySql } from './fixtures/staff-captured-ide
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const file = (name: string) => readFileSync(`supabase/migrations/${name}`, 'utf8')
-const migration = file('20261222970000_platform_admin_assigns_company_owner.sql').replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '')
+const migration = file('20261224970000_platform_admin_assigns_company_owner.sql').replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '')
 const extract = (source: string, start: string, end: string) => {
   const first = source.indexOf(start)
   const last = source.indexOf(end, first)

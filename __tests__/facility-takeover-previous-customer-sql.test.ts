@@ -1,13 +1,13 @@
 // A new customer at a facility where the company has had a previous customer
-// (20261222990100–20261222990400), on the complete database schema and with every
+// (20261224990100–20261224990400), on the complete database schema and with every
 // call made as service_role, as the application does. Synthetic data only.
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
-const MIGRATIONS = ['20261222990100_facility_takeover_after_previous_customer.sql', '20261222990200_facility_takeover_registration_paths.sql',
-  '20261222990300_facility_takeover_before_confirmed_end.sql', '20261222990400_stored_values_follow_new_supply.sql']
+const MIGRATIONS = ['20261224990100_facility_takeover_after_previous_customer.sql', '20261224990200_facility_takeover_registration_paths.sql',
+  '20261224990300_facility_takeover_before_confirmed_end.sql', '20261224990400_stored_values_follow_new_supply.sql']
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = id(1), B = id(2), OLD = id(11), OTHER = id(12), OLD_SITE = id(21), POINT = id(31), PERIOD = id(41), OLD_CONTRACT = id(51), OWNER = id(61), ACTOR = id(71)
 const FACILITY = '735999100000000010'

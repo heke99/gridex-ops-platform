@@ -614,7 +614,7 @@ function partnerPoaTransactionType(value: unknown, field: string): PartnerPoaTra
  * The frozen scope list of a partner fullmakt (owner decision 2026-12-19): a switch
  * covers the switch, grid-owner data and the current contract; the optional
  * facility_information_lookup adds metering data. Recorded by the database as
- * declared by the partner for its uploaded document (20261222570000).
+ * declared by the partner for its uploaded document (20261224570000).
  */
 function partnerPoaScopes(transactionType: PartnerPoaTransactionType, value: unknown, field: string) {
   try {
@@ -733,7 +733,7 @@ async function createPowerOfAttorney(request: NextRequest) {
             status: 'signed',
             signed_at: normalized.acceptedAt,
             accepted_at: normalized.acceptedAt,
-            // A validity choice is applied as resolved; the database verifies it (20261222420000).
+            // A validity choice is applied as resolved; the database verifies it (20261224420000).
             ...(normalized.validity ? { valid_from: normalized.validity.validFrom, valid_to: normalized.validity.validTo,
               valid_until: normalized.validity.validTo } : {}),
             signer_name: normalized.signerName,
@@ -744,7 +744,7 @@ async function createPowerOfAttorney(request: NextRequest) {
             document_path: file?.path ?? null,
             document_hash: file?.sha256 ?? null,
             // The partner's declared scope list for its uploaded document; the database
-            // records that basis and refuses any other list (20261222570000).
+            // records that basis and refuses any other list (20261224570000).
             ...(normalized.poaScopes.scopes.length ? { signed_scope_snapshot: normalized.poaScopes.scopes } : {}),
             evidence_payload: {
               evidence_reference: normalized.evidenceReference,
@@ -947,7 +947,7 @@ async function createContract(request: NextRequest) {
         const signed = Boolean(information && !refusedReason)
         const consent = signed ? priceConsent : null
         const result = await withStoredPoaPdf(poaFile, () => sale
-          // The contract and how it was sold are stored in one transaction (20261222991000).
+          // The contract and how it was sold are stored in one transaction (20261224991000).
           ? supabaseService.rpc('gridex_create_partner_contract_with_sales_channel_v1', {
             p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: payload,
             p_poa_validity: poaValidity?.choice ?? null, p_poa_facility_lookup: poaFacilityLookup, p_price_consent: consent,
@@ -956,13 +956,13 @@ async function createContract(request: NextRequest) {
               : { p_sales_method: 'signing_link', p_sales_registration: signingLinkSale(sale).registration }),
           })
           : poaFacilityLookup
-          // The declared facility lookup is frozen with the fullmakt and read back (20261222570000).
+          // The declared facility lookup is frozen with the fullmakt and read back (20261224570000).
           ? supabaseService.rpc('gridex_create_partner_contract_with_poa_scope_v1', {
             p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: payload,
             p_poa_validity: poaValidity?.choice ?? null,
           })
           : poaValidity
-          // The chosen fullmakt validity is applied and read back in the same transaction (20261222420000).
+          // The chosen fullmakt validity is applied and read back in the same transaction (20261224420000).
           ? supabaseService.rpc('gridex_create_partner_contract_with_poa_validity_v1', {
             p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: payload,
             p_poa_validity: poaValidity.choice,
@@ -972,7 +972,7 @@ async function createContract(request: NextRequest) {
           }))
         if (result.error) throw result.error
         const created = record(result.data)
-        // What the created fullmakt covers: the frozen list the database stores for it (20261222570000).
+        // What the created fullmakt covers: the frozen list the database stores for it (20261224570000).
         if (Object.keys(record(created.power_of_attorney)).length && poaTransaction) {
           created.power_of_attorney = { ...record(created.power_of_attorney),
             purposes: partnerPoaPurposes(partnerPoaSignedScopes(poaTransaction, poaFacilityLookup)) }

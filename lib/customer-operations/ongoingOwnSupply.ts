@@ -8,7 +8,7 @@ import { planSupplyContractChange } from '@/lib/customer-contracts/supplyContrac
 type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
 
 // N7: the company already supplies this customer at the facility. A new signed
-// contract then takes over the supply (20261222980000); a supplier switch would
+// contract then takes over the supply (20261224980000); a supplier switch would
 // ask the grid owner to move the customer from the company to itself. Every entry
 // that can start a switch asks here first. The reading is the same as the
 // database's request_supply_contract_change_v1, so a supply that has ended, or has

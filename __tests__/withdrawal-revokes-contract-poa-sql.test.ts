@@ -1,4 +1,4 @@
-// Avtalsmallen 1.3: en ånger som gäller återkallar avtalets fullmakt. Kör den faktiska migreringen 20261222923000 i
+// Avtalsmallen 1.3: en ånger som gäller återkallar avtalets fullmakt. Kör den faktiska migreringen 20261224923000 i
 // PostgreSQL (PGlite) över kolumnerna i supabase/schema.sql. Två bolag. Inte prov mot den riktiga databasens RLS.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const MIGRATION = 'supabase/migrations/20261222923000_withdrawal_revokes_contract_poa.sql'
+const MIGRATION = 'supabase/migrations/20261224923000_withdrawal_revokes_contract_poa.sql'
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = id(1), B = id(2), CUSTOMER_A = id(11), CUSTOMER_B = id(12), CONTRACT = id(21), OTHER = id(22), CONTRACT_B = id(23), STAFF = id(31)
 let db: PGlite

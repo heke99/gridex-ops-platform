@@ -5,7 +5,7 @@ import { resolveSupplyStartWithdrawalFloor } from '@/lib/customer-operations/sup
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import type { WithdrawnSupplyContractDecision } from './supplyContractChange'
 
-// N7: databasen (20261222980000) avgör om och när avtalet får bytas och gör bytet i en transaktion.
+// N7: databasen (20261224980000) avgör om och när avtalet får bytas och gör bytet i en transaktion.
 // Här finns bara anropen, den schemalagda körningen och omprövningen av ofakturerade mätvärden.
 
 export type SupplyContractChangeResult = {
@@ -63,7 +63,7 @@ export async function cancelSupplyContractChange(input: { companyId: string; cha
   return result(data)
 }
 
-/** Staff's choice after the customer withdrew from a contract that already applies to the supply (20261222981000). */
+/** Staff's choice after the customer withdrew from a contract that already applies to the supply (20261224981000). */
 export async function decideWithdrawnSupplyContract(input: {
   companyId: string
   changeId: string

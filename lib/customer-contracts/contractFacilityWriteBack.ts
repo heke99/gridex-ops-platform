@@ -13,20 +13,20 @@ import {
 
 // Plan §11 phase 2: the facility values of a sent contract are written back to the
 // contract's own site and metering point (gridex_register_contract_facility_values_v1,
-// migration 20261222810000). Empty values are filled; a different stored value is a
+// migration 20261224810000). Empty values are filled; a different stored value is a
 // conflict staff confirm on the facility-values page; a grid-owner verified value, a
 // value on a signed contract, a verified metering point and a facility id of another
 // site are refused. The address goes through the existing address commit and is only
 // filled when the site has none: a changed address invalidates grid owner and open
 // requests, so it is changed on the customer card, never from the send form.
 //
-// Owner decisions 2026-12-20 (migration 20261222811000): a grid-owner verified value and a
+// Owner decisions 2026-12-20 (migration 20261224811000): a grid-owner verified value and a
 // value on a signed contract are no longer refused; they are conflicts with `protections`
 // and are overwritten only after staff confirm the exact stored value (audited with the
 // reason). The facility id is also copied into the metering point's empty meter_point_id
 // when it is a valid Swedish GSRN; a different meter_point_id follows the same confirm flow.
 //
-// Owner decision 2026-12-20 (migration 20261222812000): a confirmed overwrite of a grid-owner
+// Owner decision 2026-12-20 (migration 20261224812000): a confirmed overwrite of a grid-owner
 // verified value resets the site's / metering point's verification and opens one grid-owner
 // follow-up, unless the grid owner already confirmed the new value for this site (then it
 // stays verified). The result carries `verification`; on a reset the grid owner is asked

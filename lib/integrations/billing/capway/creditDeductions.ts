@@ -39,7 +39,7 @@ function money(value: unknown): string {
 
 /**
  * Strict reader for the RPC result: every note is a deduction, and its rows sum to exactly that amount. A row may add:
- * a credited compensation is taken back at its own VAT rate (20261222998000).
+ * a credited compensation is taken back at its own VAT rate (20261224998000).
  */
 export function parseCapwayCreditDeductions(value: unknown): CapwayCreditDeduction[] {
   if (!Array.isArray(value)) invalid()

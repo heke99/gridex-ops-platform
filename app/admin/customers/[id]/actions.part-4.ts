@@ -398,7 +398,7 @@ class ContractWithdrawalReviewError extends Error {}
 const STAFF_DATE = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", dateStyle: "long" });
 
 /**
- * The staff message for contract_withdrawal_case_already_open (20261222170000):
+ * The staff message for contract_withdrawal_case_already_open (20261224170000):
  * the contract already has an open withdrawal case, read in the same company
  * for the same contract, so staff continue there instead of registering again.
  */

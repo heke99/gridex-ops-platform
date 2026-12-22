@@ -110,7 +110,7 @@ export const COMPANY_USER_ROLE_OPTIONS: CompanyUserRoleOption[] = [
 
 /**
  * The owner is appointed only by a platform administrator, among the company's existing active
- * users (migration 20261222970000). Kept out of COMPANY_USER_ROLE_OPTIONS so that invitations,
+ * users (migration 20261224970000). Kept out of COMPANY_USER_ROLE_OPTIONS so that invitations,
  * company settings and the staff API never offer it.
  */
 export const COMPANY_OWNER_ROLE_OPTION: CompanyUserRoleOption = {

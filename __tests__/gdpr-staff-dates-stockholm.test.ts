@@ -2,7 +2,7 @@
 // max of received dates and the min of the reassessment date) and the ledger
 // download was named with the UTC date. Between Stockholm midnight and
 // 01:00/02:00 that was yesterday. The SQL commands use the Stockholm day from
-// 20261222650000 (__tests__/gdpr-stockholm-day-sql.test.ts); the forms and the
+// 20261224650000 (__tests__/gdpr-stockholm-day-sql.test.ts); the forms and the
 // file name now use the same day. Two companies for the ledger download.
 import fs from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

@@ -1,5 +1,5 @@
 // The conflict codes public.gridex_complete_facility_response returns instead of storing the
-// grid owner's answer (migration 20261222841000), in plain Swedish for staff.
+// grid owner's answer (migration 20261224841000), in plain Swedish for staff.
 const CONFLICT_MESSAGES: Record<string, string> = {
   facility_identifier_conflict: 'Anläggnings-ID i svaret skiljer sig från det som är sparat på anläggningen.',
   cross_site_identifier_conflict: 'Anläggnings-ID i svaret används redan på en annan anläggning i bolaget.',

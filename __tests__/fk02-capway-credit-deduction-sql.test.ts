@@ -12,7 +12,7 @@ import { parseCapwayCreditDeductions } from '@/lib/integrations/billing/capway/c
 // och migrationen körs oförändrad. Den kanoniska reservationen v1 är en inspelande port: den
 // prövas i sina egna tester, här prövas avdragslistan, wire-kontrollen och avräkningen.
 const schema = readFileSync('supabase/schema.sql', 'utf8')
-const forward = readFileSync('supabase/migrations/20261222282000_capway_credit_note_deduction_on_next_invoice.sql', 'utf8')
+const forward = readFileSync('supabase/migrations/20261224282000_capway_credit_note_deduction_on_next_invoice.sql', 'utf8')
 
 function table(qualified: string) {
   const escaped = qualified.replace('.', '\\.')

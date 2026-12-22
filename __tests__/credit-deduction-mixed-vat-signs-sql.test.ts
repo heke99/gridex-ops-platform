@@ -1,5 +1,5 @@
 // A credited compensation at 0 % VAT makes one VAT group of the credit note positive: the customer still gets exactly the
-// net on the next invoices, never twice (20261222998000). Complete schema; commands commit as service_role.
+// net on the next invoices, never twice (20261224998000). Complete schema; commands commit as service_role.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { invoiceFileCreditSection } from '@/lib/billing/invoiceFileExport'
@@ -9,11 +9,11 @@ import { readMigration } from './helpers/canonicalPgliteSchema'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
 vi.mock('server-only', () => ({}))
-const BEFORE = ['20261222282000_capway_credit_note_deduction_on_next_invoice.sql', '20261222330000_capway_credit_partial_carry_forward.sql', '20261222331000_capway_credit_release_on_cancel.sql',
-  '20261222332000_invoice_credit_deduction_amount_to_pay.sql', '20261222380000_credit_note_capped_at_amount_to_pay.sql', '20261222381000_customer_credit_balance_read.sql',
-  '20261222641000_invoice_file_credit_deduction.sql', '20261222660000_credit_deduction_all_delivery_paths.sql', '20261222690000_manual_credit_deduction_approval.sql',
-  '20261222890300_consolidated_invoice_legal_information.sql', '20261222890400_single_credit_note_preview_and_read.sql', '20261222890500_credit_guards_run_as_owner.sql',
-  '20261222890700_group_invoice_credit_notes.sql', '20261222891000_mixed_invoice_file_individual_rows_and_credit.sql']
+const BEFORE = ['20261224282000_capway_credit_note_deduction_on_next_invoice.sql', '20261224330000_capway_credit_partial_carry_forward.sql', '20261224331000_capway_credit_release_on_cancel.sql',
+  '20261224332000_invoice_credit_deduction_amount_to_pay.sql', '20261224380000_credit_note_capped_at_amount_to_pay.sql', '20261224381000_customer_credit_balance_read.sql',
+  '20261224641000_invoice_file_credit_deduction.sql', '20261224660000_credit_deduction_all_delivery_paths.sql', '20261224690000_manual_credit_deduction_approval.sql',
+  '20261224890300_consolidated_invoice_legal_information.sql', '20261224890400_single_credit_note_preview_and_read.sql', '20261224890500_credit_guards_run_as_owner.sql',
+  '20261224890700_group_invoice_credit_notes.sql', '20261224891000_mixed_invoice_file_individual_rows_and_credit.sql']
 const id = (n: number) => `89230000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const [company, customer, actor] = [1, 2, 3].map(id)
 type Json = Record<string, unknown>
@@ -91,7 +91,7 @@ describe('a credit note with a compensation at 0 % VAT', () => {
     const contract = contractId(), original = await invoice(contract, lines, true)
     expect((await credit(original.id)).amountIncVat).toBe('-440.00')
     expect(await derive((await invoice(contract, [[400, 0.25]])).id)).toEqual([])
-    await db.exec(readMigration('20261222998000_credit_deduction_with_mixed_vat_signs.sql'))
+    await db.exec(readMigration('20261224998000_credit_deduction_with_mixed_vat_signs.sql'))
   })
 
   it('is deducted with exactly its net, each VAT rate by itself, and only once', async () => {
@@ -204,7 +204,7 @@ describe('crediting an invoice on which earlier credit notes were deducted', () 
     const { two, sent } = await chain()
     expect(sent).toMatchObject({ deducted: 200, toPay: 300 })
     expect(await credit(two.id)).toMatchObject({ amountIncVat: '-300.00' })
-    await db.exec(readMigration('20261222998100_full_credit_of_invoice_with_deduction.sql'))
+    await db.exec(readMigration('20261224998100_full_credit_of_invoice_with_deduction.sql'))
   })
 
   it('credits the whole invoice; the customer ends at exactly what was right, once', async () => {

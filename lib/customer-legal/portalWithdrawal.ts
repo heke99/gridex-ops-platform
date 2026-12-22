@@ -16,7 +16,7 @@
 //   withdrawal.portal_late_notice med bolagets kundtjänstuppgifter
 //   (lib/email/withdrawalLateNotice.ts), högst ett per avtal och försöksdag.
 // * Tidig start: kundens uttryckliga begäran vid signeringen sparas som bevis
-//   (gridex_record_signing_early_start_choice_v1, 20261222170000) och är det enda
+//   (gridex_record_signing_early_start_choice_v1, 20261224170000) och är det enda
 //   som gör earlyStartRequested sann.
 import { createHash, randomUUID } from 'node:crypto'
 import { scopedSelect } from '@/lib/customer-legal/db'
@@ -47,7 +47,7 @@ const RECEIPT_REFERENCE = /^ANGER-[0-9A-F]{8}$/
 const OPEN_INDEXES = /customer_legal_records_open_withdrawal_uidx|customer_legal_records_identity_uidx|customer_legal_records_identity_v2_uidx/
 const CONTRACT_COLUMNS = 'id,customer_id,company_id,status,contract_name,contract_number,site_id,customer_site_id,signed_at,withdrawal_deadline_at,'
   + 'actual_start_at,actual_start_date,is_distance_agreement,agreement_channel,metadata'
-/** Evidence type of the customer's early-start choice at signing (20261222170000). */
+/** Evidence type of the customer's early-start choice at signing (20261224170000). */
 export const EARLY_START_EVIDENCE_TYPE = 'signing_early_start_choice_v1'
 
 const STOCKHOLM_TIME = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', dateStyle: 'long', timeStyle: 'short' })

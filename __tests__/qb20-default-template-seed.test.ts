@@ -1,7 +1,7 @@
 // Samlad åtgärdsplan 2026-12-19, avsnitt 13, rad 3v: the template
 // withdrawal.portal_late_notice showed as a missing optional template until each
 // company saved its templates again. Like every other default template, each
-// company now has its own row: migration 20261222611000 seeds the late notice
+// company now has its own row: migration 20261224611000 seeds the late notice
 // and the two new AVT-021 deliveries (contract.summary_sent, contract.package_sent),
 // with their event rules, for every existing company, and never overwrites a
 // template or rule a company has saved. Run on PGlite with the real table DDL
@@ -46,7 +46,7 @@ import { DEFAULT_EMAIL_EVENT_RULES } from '@/lib/email/emailEvents'
 import { evaluateCustomerApplicationAutomationReadiness } from '@/lib/website/customerApplicationAutomationReadiness'
 
 const db = () => port.db as PGlite
-const MIGRATION = fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', '20261222611000_seed_withdrawal_and_contract_delivery_templates.sql'), 'utf8')
+const MIGRATION = fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', '20261224611000_seed_withdrawal_and_contract_delivery_templates.sql'), 'utf8')
 const A = '00000000-0000-4000-8000-0000000000a1', B = '00000000-0000-4000-8000-0000000000b2'
 const NEW_KEYS = ['withdrawal.portal_late_notice', 'contract.summary_sent', 'contract.package_sent']
 
@@ -101,9 +101,9 @@ describe('row 3v: readiness before the seed', () => {
   })
 })
 
-describe('migration 20261222611000 seeds the default templates per company', () => {
-  // 20261222875000 then gives the rows that still are the seeded default the current text.
-  beforeAll(async () => { await db().exec(MIGRATION); await db().exec(fs.readFileSync('supabase/migrations/20261222875000_withdrawal_mail_default_texts.sql', 'utf8')) })
+describe('migration 20261224611000 seeds the default templates per company', () => {
+  // 20261224875000 then gives the rows that still are the seeded default the current text.
+  beforeAll(async () => { await db().exec(MIGRATION); await db().exec(fs.readFileSync('supabase/migrations/20261224875000_withdrawal_mail_default_texts.sql', 'utf8')) })
 
   it('company B gets each new template exactly as the default text, active and in Swedish, and an enabled rule', async () => {
     const stored = (await templates(B)).filter((row) => NEW_KEYS.includes(String(row.template_key)))

@@ -3,7 +3,7 @@
 // the canonical onboarding wrappers and core (legacy core + the CAS migration,
 // qualified the same way as public-intake-create-only-sql.test.ts), the existing
 // review case resolver and its validation trigger, the decision function from
-// 20261222120000, and the real table DDL of every table the flow writes.
+// 20261224120000, and the real table DDL of every table the flow writes.
 //
 // `createServiceClient` is a minimal PostgREST-shaped adapter over that database
 // for the Supabase service client: the application code under test (intake,
@@ -19,7 +19,7 @@ type Row = Record<string, unknown>
 type Result = { data: unknown; error: { code: string; message: string; details?: string } | null }
 
 const migrationDirectory = path.join(process.cwd(), 'supabase', 'migrations')
-export const DECISION_MIGRATION = '20261222120000_customer_match_review_decision.sql'
+export const DECISION_MIGRATION = '20261224120000_customer_match_review_decision.sql'
 
 // Helpers used by generated columns and defaults: created before the tables.
 const HELPER_FUNCTIONS = [

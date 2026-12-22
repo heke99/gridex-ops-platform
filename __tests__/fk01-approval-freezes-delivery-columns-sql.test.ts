@@ -1,6 +1,6 @@
 // finding: FK-01 (C1, N5)
 // The approval command compares every snapshot section with the locked rows. Migration
-// 20261222281000 adds the columns delivery is actually read from (customer billing profile and
+// 20261224281000 adds the columns delivery is actually read from (customer billing profile and
 // invoice e-mail, the contract's recipient/e-mail/reference/billing address, the site's country).
 // Real approval body from supabase/schema.sql (the post-image of 20261203100100) + the forward in PGlite.
 import fs from 'node:fs'
@@ -9,11 +9,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildInvoiceApprovalSnapshot, INVOICE_SNAPSHOT_COLUMNS } from '@/lib/billing/invoiceApprovalSnapshot'
 import { meteringPointForCustomer } from '@/lib/billing/customerMeteringPoint'
 
-const MIGRATION = 'supabase/migrations/20261222281000_freeze_invoice_delivery_columns_at_approval.sql'
+const MIGRATION = 'supabase/migrations/20261224281000_freeze_invoice_delivery_columns_at_approval.sql'
 /** QB25: the contract's notice period in days is frozen too (the application list has it). */
-const NOTICE_DAYS = 'supabase/migrations/20261222863000_freeze_contract_notice_days_at_invoice_approval.sql'
+const NOTICE_DAYS = 'supabase/migrations/20261224863000_freeze_contract_notice_days_at_invoice_approval.sql'
 /** FK-07: the optional section with the legally required information. */
-const LEGAL_INFORMATION = 'supabase/migrations/20261222890100_freeze_invoice_legal_information_at_approval.sql'
+const LEGAL_INFORMATION = 'supabase/migrations/20261224890100_freeze_invoice_legal_information_at_approval.sql'
 const PREDECESSOR_SHA256 = '38d1f68e4d72f790340886c29105b3b8be582be319b087d0cf069e3acf23c6b4'
 const SIG = `'public.gridex_approve_invoice_export_item_v1(uuid,uuid,uuid,jsonb,text)'::regprocedure`
 
@@ -207,7 +207,7 @@ describe('FK-01 approval freezes the columns delivery is read from', () => {
   })
 
   it('freezes the metering point\'s yearly consumption for its own customer only', async () => {
-    const source = fs.readFileSync('supabase/migrations/20261222998400_invoices_after_facility_takeover.sql', 'utf8')
+    const source = fs.readFileSync('supabase/migrations/20261224998400_invoices_after_facility_takeover.sql', 'utf8')
     const point = uuid(16)
     await db.exec(`${extract(source, 'create function pg_temp.', '$patch$;')} ${extract(source, "select pg_temp.gridex_patch_v1('public.gridex_approve_invoice", ']);')}
       alter table public.billing_underlays add metering_point_id uuid; alter table public.metering_points add customer_id uuid, add grid_area_code text, add estimated_annual_consumption_kwh numeric;

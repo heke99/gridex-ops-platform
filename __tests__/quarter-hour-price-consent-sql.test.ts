@@ -1,7 +1,7 @@
 // masterplan: AVT-094
 // Ägarbeslut 2026-12-20: samtycke till kvartspris samlas alltid in och står i
 // avtalen, för varje avtal vars pris eller avräkning använder kvartsvärden (eller
-// timvärden), oavsett contract_type. Databasregeln (20261222700000) körs i
+// timvärden), oavsett contract_type. Databasregeln (20261224700000) körs i
 // PGlite på riktiga migreringar; kanalernas TS-flöden anropas med
 // Supabase-transporten ersatt av samma databas. Två bolag i alla fall.
 import { readFileSync } from 'node:fs'
@@ -66,7 +66,7 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 const A = id(1), B = id(2), custA = id(6), custB = id(26), staff = id(41), clientA = id(51), clientB = id(52)
 const planA = id(301), planB = id(302), frozenA = id(311), offer1 = id(101), attempt1 = id(201)
 const today = '2027-01-05'
-const MIGRATION = '20261222700000_quarter_hour_price_consent_rule.sql'
+const MIGRATION = '20261224700000_quarter_hour_price_consent_rule.sql'
 const quarterly = { interval_resolution: 'quarterly', pricing_model: 'mixed' }
 const monthly = { interval_resolution: 'monthly', pricing_model: 'mixed' }
 
@@ -95,7 +95,7 @@ beforeAll(async () => {
   `)
   for (const file of ['20261212510000_customer_legal_records.sql', '20261212520000_customer_legal_flow_gates.sql',
     '20261212530000_customer_legal_signing_notices_grid.sql', '20261212540000_grid_agreement_rejection_structured_code.sql',
-    '20261222160000_dynamic_price_consent_evidence_binding.sql']) {
+    '20261224160000_dynamic_price_consent_evidence_binding.sql']) {
     await db().exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   }
   // Partner contract creation (stand-in for the real RPCs): the customer and the
@@ -148,7 +148,7 @@ describe('migrationen ersätter bara den exakta tidigare triggerkroppen', () => 
     await db().exec(`CREATE OR REPLACE FUNCTION public.gridex_require_dynamic_price_consent_v1() RETURNS trigger LANGUAGE plpgsql AS $b$ BEGIN RETURN NEW; END $b$`)
     await expect(db().exec(readFileSync(`supabase/migrations/${MIGRATION}`, 'utf8'))).rejects.toThrow('quarter_hour_price_consent_trigger_body_changed')
     await db().exec('ROLLBACK')
-    await db().exec(readFileSync('supabase/migrations/20261222160000_dynamic_price_consent_evidence_binding.sql', 'utf8'))
+    await db().exec(readFileSync('supabase/migrations/20261224160000_dynamic_price_consent_evidence_binding.sql', 'utf8'))
     await db().exec(readFileSync(`supabase/migrations/${MIGRATION}`, 'utf8'))
     const pinned = /v_sha is distinct from '([0-9a-f]{64})' then\s+raise exception 'quarter_hour_price_consent_trigger_body_unexpected/.exec(readFileSync(`supabase/migrations/${MIGRATION}`, 'utf8'))?.[1]
     expect(await bodySha('public.gridex_require_dynamic_price_consent_v1()')).toBe(pinned)

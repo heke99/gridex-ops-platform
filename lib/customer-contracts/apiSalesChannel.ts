@@ -1,6 +1,6 @@
 // How a contract from the website or the partner API was sold (N37, lag 2005:59 2 kap. 2, 2 a, 3 a
 // and 5 §§). The same rules as when staff register it (./salesChannel.ts); the database checks them
-// again (20261222930000 and 20261222991000). The caller states the channel; it is never assumed.
+// again (20261224930000 and 20261224991000). The caller states the channel; it is never assumed.
 import { customerWithdrawalRight } from '@/lib/customer-legal/portalWithdrawal'
 import { supabaseService } from '@/lib/supabase/service'
 import { API_ORDER_SOURCES, OFFER_SENT_METHODS, type ApiOrderSource, type OfferSentMethod, type SalesChannelCustomerKind, type SigningSalesChannel } from './salesChannel'

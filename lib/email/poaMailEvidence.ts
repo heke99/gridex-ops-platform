@@ -31,7 +31,7 @@ export function poaMailEvidence(poa: Row) {
 }
 
 /** Written only by the database at the moment of acceptance (see
- * 20261222130000_freeze_poa_acceptance_parties.sql). Never derived from today's registry. */
+ * 20261224130000_freeze_poa_acceptance_parties.sql). Never derived from today's registry. */
 export const POA_ACCEPTANCE_PARTIES_SCHEMA = 'gridex_poa_acceptance_parties_v1'
 export function poaAcceptanceParties(poa: Row): Row | null {
   const frozen = record(record(poa.evidence_payload).acceptance_parties)

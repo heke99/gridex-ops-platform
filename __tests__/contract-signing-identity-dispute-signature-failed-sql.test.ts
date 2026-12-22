@@ -1,15 +1,15 @@
 // Owner decision 2026-12-19 (samlad åtgärdsplan 8.1, 6B "Stämmer inte"): the
 // button moves the contract to signature_failed instead of leaving it pending.
-// Runs the real forward migrations 20261222480000, 20261222481000 and
-// 20261222500000 in PostgreSQL (PGlite) over table columns from
+// Runs the real forward migrations 20261224480000, 20261224481000 and
+// 20261224500000 in PostgreSQL (PGlite) over table columns from
 // supabase/schema.sql, with the real contract event command
 // (gridex_record_customer_contract_event_v1, 20261215200000 body) and the real
 // state-machine trigger (20260727167000). Two companies prove isolation. Not
 // hosted RLS or production qualification.
-// Follow-ups: 20261222530000 (a new signing link records
+// Follow-ups: 20261224530000 (a new signing link records
 // signature_retry_requested through the event command; the real send path,
 // gridex_prepare_customer_contract_signature_request_v1 and its retained core,
-// is installed from supabase/schema.sql) and 20261222531000 ("Stämmer inte" on
+// is installed from supabase/schema.sql) and 20261224531000 ("Stämmer inte" on
 // an open link of a contract that is already signature_failed).
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -20,13 +20,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const EVIDENCE = read('supabase/migrations/20261222480000_contract_signature_raw_ip_and_identity.sql')
-const DISPUTE_V1 = read('supabase/migrations/20261222481000_contract_signature_identity_dispute.sql')
-const SIGNATURE_FAILED = read('supabase/migrations/20261222500000_contract_identity_dispute_signature_failed.sql')
-/** The rebind step of 20261222461000 (H20): the permission check of every caller names the company. */
-const REBIND = read('supabase/migrations/20261222461000_contract_permission_company_bound.sql').match(/do \$rebind\$[\s\S]*?end \$rebind\$;/)![0]
-const RETRY_EVENT = read('supabase/migrations/20261222530000_contract_signature_retry_event.sql')
-const ALREADY_FAILED = read('supabase/migrations/20261222531000_contract_identity_dispute_already_failed.sql')
+const EVIDENCE = read('supabase/migrations/20261224480000_contract_signature_raw_ip_and_identity.sql')
+const DISPUTE_V1 = read('supabase/migrations/20261224481000_contract_signature_identity_dispute.sql')
+const SIGNATURE_FAILED = read('supabase/migrations/20261224500000_contract_identity_dispute_signature_failed.sql')
+/** The rebind step of 20261224461000 (H20): the permission check of every caller names the company. */
+const REBIND = read('supabase/migrations/20261224461000_contract_permission_company_bound.sql').match(/do \$rebind\$[\s\S]*?end \$rebind\$;/)![0]
+const RETRY_EVENT = read('supabase/migrations/20261224530000_contract_signature_retry_event.sql')
+const ALREADY_FAILED = read('supabase/migrations/20261224531000_contract_identity_dispute_already_failed.sql')
 const DISPUTE_SIGNATURE = 'public.gridex_dispute_contract_signature_identity_v1(text,text,text,text,text)'
 const CORE_SIGNATURE = 'public.gridex_prepare_signature_before_record_retention_v1(uuid,uuid,uuid,text,text,timestamptz,uuid,text)'
 const ENTRY_SIGNATURE = 'public.gridex_prepare_customer_contract_signature_request_v1(uuid,uuid,uuid,text,text,timestamptz,uuid,text)'
@@ -185,15 +185,15 @@ beforeAll(async () => {
   await db.exec(functionStatement('20261215200000_contract_termination_first_notice_wins.sql', 'public.gridex_record_customer_contract_event_v1'))
   await db.exec(functionStatement('20260727167000_customer_contract_state_machine_and_active_invariant.sql',
     'public.gridex_enforce_customer_contract_state_v1', /for each row execute function public\.gridex_enforce_customer_contract_state_v1\(\);/))
-  for (const file of ['20261222110000_poa_ended_state_and_signed_evidence_guard.sql', '20261222130000_freeze_poa_acceptance_parties.sql',
-    '20261222190000_poa_signing_links.sql', '20261028091248_allow_contract_signature_before_supply_start.sql']) {
+  for (const file of ['20261224110000_poa_ended_state_and_signed_evidence_guard.sql', '20261224130000_freeze_poa_acceptance_parties.sql',
+    '20261224190000_poa_signing_links.sql', '20261028091248_allow_contract_signature_before_supply_start.sql']) {
     await db.exec(read(`supabase/migrations/${file}`))
   }
   await db.exec(`create function public.gridex_queue_customer_contract_signature_command_v1(
       p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_actor_user_id uuid, p_recipient_email text,
       p_channel text, p_expires_in_hours double precision, p_command_id uuid, p_expected_request_id uuid, p_mail jsonb)
     returns jsonb language sql as $$select null::jsonb$$;`)
-  await db.exec(read('supabase/migrations/20261222260000_poa_validity_choice.sql'))
+  await db.exec(read('supabase/migrations/20261224260000_poa_validity_choice.sql'))
   await db.exec(EVIDENCE)
   await db.exec(DISPUTE_V1)
   // The current send path exactly as deployed (supabase/schema.sql), with its ACL.
@@ -211,7 +211,7 @@ beforeAll(async () => {
 })
 afterAll(async () => { await db.close() })
 
-describe('the forward migration replaces exactly the 20261222481000 dispute body', () => {
+describe('the forward migration replaces exactly the 20261224481000 dispute body', () => {
   it('starts from the pinned body, keeps profile and grants, and refuses to run twice', async () => {
     expect(await disputeSha()).toBe('ac57514e629c538f5a1a8b0894b54fac66ead0e87e31ce9b560a0bc78fb3d04f')
     const profile = async () => (await q(`select prosecdef, proconfig, proargnames, proacl::text as acl, proowner
@@ -229,7 +229,7 @@ describe('the forward migration replaces exactly the 20261222481000 dispute body
     expect(grants.map((row) => row.grantee)).not.toContain('authenticated')
   })
 
-  it('20261222530000 replaces exactly the deployed send core, keeps profile and ACL, and refuses to run twice', async () => {
+  it('20261224530000 replaces exactly the deployed send core, keeps profile and ACL, and refuses to run twice', async () => {
     const sha = async (signature: string) => (await q<{ h: string }>(
       `select encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') as h from pg_proc where oid = to_regprocedure($1)`, [signature]))[0].h
     const profile = async (signature: string) => (await q(`select prosecdef, proconfig, proargnames, proacl::text as acl, proowner
@@ -252,7 +252,7 @@ describe('the forward migration replaces exactly the 20261222481000 dispute body
       where routine_name = 'gridex_prepare_signature_before_record_retention_v1' and grantee <> 'postgres'`)).toEqual([])
   })
 
-  it('20261222531000 replaces exactly the 20261222500000 dispute body and refuses to run twice', async () => {
+  it('20261224531000 replaces exactly the 20261224500000 dispute body and refuses to run twice', async () => {
     const before = (await q(`select prosecdef, proconfig, proargnames, proacl::text as acl
       from pg_proc where oid = to_regprocedure($1)`, [DISPUTE_SIGNATURE]))[0]
     expect(await disputeSha()).toBe('5d593e98d4855542415b7724fb0df605e154e17ddcd9fe91faf6908e5478a7a1')

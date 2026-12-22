@@ -1,5 +1,5 @@
 // FK-10 / row 4v: an individual invoice in the mixed month file carries its full row and the customer's open credit
-// note (20261222891000). The complete schema with its own triggers; commands commit as service_role, as the server does.
+// note (20261224891000). The complete schema with its own triggers; commands commit as service_role, as the server does.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { invoiceFileCreditSection } from '@/lib/billing/invoiceFileExport'
@@ -8,11 +8,11 @@ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDataba
 
 vi.mock('server-only', () => ({}))
 
-const BEFORE = ['20261222282000_capway_credit_note_deduction_on_next_invoice.sql', '20261222330000_capway_credit_partial_carry_forward.sql', '20261222331000_capway_credit_release_on_cancel.sql',
-  '20261222332000_invoice_credit_deduction_amount_to_pay.sql', '20261222380000_credit_note_capped_at_amount_to_pay.sql', '20261222381000_customer_credit_balance_read.sql',
-  '20261222641000_invoice_file_credit_deduction.sql', '20261222660000_credit_deduction_all_delivery_paths.sql', '20261222690000_manual_credit_deduction_approval.sql',
-  '20261222890300_consolidated_invoice_legal_information.sql', '20261222890400_single_credit_note_preview_and_read.sql', '20261222890500_credit_guards_run_as_owner.sql',
-  '20261222890700_group_invoice_credit_notes.sql']
+const BEFORE = ['20261224282000_capway_credit_note_deduction_on_next_invoice.sql', '20261224330000_capway_credit_partial_carry_forward.sql', '20261224331000_capway_credit_release_on_cancel.sql',
+  '20261224332000_invoice_credit_deduction_amount_to_pay.sql', '20261224380000_credit_note_capped_at_amount_to_pay.sql', '20261224381000_customer_credit_balance_read.sql',
+  '20261224641000_invoice_file_credit_deduction.sql', '20261224660000_credit_deduction_all_delivery_paths.sql', '20261224690000_manual_credit_deduction_approval.sql',
+  '20261224890300_consolidated_invoice_legal_information.sql', '20261224890400_single_credit_note_preview_and_read.sql', '20261224890500_credit_guards_run_as_owner.sql',
+  '20261224890700_group_invoice_credit_notes.sql']
 const id = (n: number) => `89100000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const [company, customer, actor, outsider] = [1, 2, 3, 4].map(id)
 const contracts = [id(0x10), id(0x11)], contract = id(0x12), month = '2026-11'
@@ -125,7 +125,7 @@ describe('an individual invoice in the mixed month file', () => {
     const row = (await fileDocument(receipt.fileId)).invoices.find(value => value.kind === 'individual')!
     expect(row).toEqual({ kind: 'individual', invoice: expect.objectContaining({ amountIncVat: expect.stringMatching(/^500/) }) })
     expect(await allocated(target.invoice)).toEqual([])
-    await db.exec(readMigration('20261222891000_mixed_invoice_file_individual_rows_and_credit.sql'))
+    await db.exec(readMigration('20261224891000_mixed_invoice_file_individual_rows_and_credit.sql'))
   })
 
   it('carries its lines, customer, due date and the deducted credit note, which is settled once', async () => {
@@ -174,11 +174,11 @@ describe('an individual invoice in the mixed month file', () => {
   })
 
   it('is issued when the file is confirmed, and is free for a new file with the same deduction when the file is rejected', async () => {
-    for (const file of ['20261222340000_store_preliminary_reconciliation_pair.sql', '20261222640000_meter_value_billed_once.sql', '20261222890200_final_invoice_watch_and_invoice_deadline_tasks.sql', '20261222892000_estimated_consumption_invoicing.sql', '20261222965000_manual_invoice_lines.sql']) await db.exec(readMigration(file))
-    await db.exec(/CREATE TABLE public\.customer_withdrawal_settlements \([\s\S]*?\n\);/.exec(readMigration('20261222982000_withdrawal_after_supply_start.sql'))![0])
-    await db.exec(/create (?:or replace )?function gridex_billing_source\.withdrawal_case_of_contract_v1[\s\S]*?\$f\$;/i.exec(readMigration('20261222992000_customer_withdrawal_decision.sql'))![0])
-    for (const file of ['20261222980000_supply_contract_change.sql', '20261222995100_customer_refunds.sql', '20261222995200_credit_follows_customer_to_next_invoice.sql', '20261222995300_contract_without_metering_point_follows_site.sql', '20261222990100_facility_takeover_after_previous_customer.sql',
-      '20261222998400_invoices_after_facility_takeover.sql', '20261222998500_preliminary_invoice_reconciliation.sql', '20261222998600_invoice_file_delivery_issues_invoices.sql']) await db.exec(readMigration(file))
+    for (const file of ['20261224340000_store_preliminary_reconciliation_pair.sql', '20261224640000_meter_value_billed_once.sql', '20261224890200_final_invoice_watch_and_invoice_deadline_tasks.sql', '20261224892000_estimated_consumption_invoicing.sql', '20261224965000_manual_invoice_lines.sql']) await db.exec(readMigration(file))
+    await db.exec(/CREATE TABLE public\.customer_withdrawal_settlements \([\s\S]*?\n\);/.exec(readMigration('20261224982000_withdrawal_after_supply_start.sql'))![0])
+    await db.exec(/create (?:or replace )?function gridex_billing_source\.withdrawal_case_of_contract_v1[\s\S]*?\$f\$;/i.exec(readMigration('20261224992000_customer_withdrawal_decision.sql'))![0])
+    for (const file of ['20261224980000_supply_contract_change.sql', '20261224995100_customer_refunds.sql', '20261224995200_credit_follows_customer_to_next_invoice.sql', '20261224995300_contract_without_metering_point_follows_site.sql', '20261224990100_facility_takeover_after_previous_customer.sql',
+      '20261224998400_invoices_after_facility_takeover.sql', '20261224998500_preliminary_invoice_reconciliation.sql', '20261224998600_invoice_file_delivery_issues_invoices.sql']) await db.exec(readMigration(file))
     await db.exec(/INSERT INTO gridex_ediel_retention\.record_class_catalog[\s\S]*?;/i.exec(readMigration('20261001012305_ediel_customer_record_class_retention.sql'))![0])
     await fixture(async () => {
       await db.query(`insert into auth.users(id, email, email_confirmed_at) values ($1, 'personal@example.invalid', now()) on conflict (id) do update set email_confirmed_at = now()`, [actor])

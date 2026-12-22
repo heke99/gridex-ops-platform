@@ -2,7 +2,7 @@
 // for every writer. Runs the captured production definitions of the
 // powers_of_attorney table, its revocation stamp and verification triggers, the
 // verification RPC and the expiry sweep in PGlite, then applies the forward
-// migration 20261222110000 and proves:
+// migration 20261224110000 and proves:
 //   a. no status change out of revoked, annulled, replaced, superseded, expired
 //      or rejected;
 //   b. revoked_at is never cleared or moved once set;
@@ -18,7 +18,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 type Row = Record<string, unknown>
 
 const migrationDirectory = path.join(process.cwd(), 'supabase', 'migrations')
-const MIGRATION = '20261222110000_poa_ended_state_and_signed_evidence_guard.sql'
+const MIGRATION = '20261224110000_poa_ended_state_and_signed_evidence_guard.sql'
 
 function fixtureSql(schema: string): string {
   const statements: string[] = []

@@ -1,7 +1,7 @@
 // Plan row 22v: the database readiness view gridex_tenant_email_dispatch_readiness_v
 // did not list the two new contract deliveries, contract.summary_sent and
 // contract.package_sent (AVT-021/AVT-088), so the company card could not show
-// whether they can be sent. Migration 20261222710000 recreates the view with the
+// whether they can be sent. Migration 20261224710000 recreates the view with the
 // two events, as legal/critical mail with the variables of
 // lib/email/eventVariableContracts.ts, and keeps every column, the column order,
 // security_invoker and the grants. PGlite with company_email_settings DDL from
@@ -14,8 +14,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { EMAIL_EVENT_VARIABLE_CONTRACTS } from '@/lib/email/eventVariableContracts'
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
-const previous = readFileSync('supabase/migrations/20261222370000_legal_mail_platform_sender_readiness.sql', 'utf8')
-const migration = readFileSync('supabase/migrations/20261222710000_email_readiness_contract_delivery_mails.sql', 'utf8')
+const previous = readFileSync('supabase/migrations/20261224370000_legal_mail_platform_sender_readiness.sql', 'utf8')
+const migration = readFileSync('supabase/migrations/20261224710000_email_readiness_contract_delivery_mails.sql', 'utf8')
 const A = 'a0000000-0000-4000-8000-00000000000a'
 const B = 'b0000000-0000-4000-8000-00000000000b'
 const NEW_EVENTS = ['contract.summary_sent', 'contract.package_sent'] as const

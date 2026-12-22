@@ -1,16 +1,16 @@
 // Shared PGlite fixture for the portal withdrawal tests (avtalsgranskning
 // 2026-12-17, AVT-031/045/046/047/051). It installs the real current DDL of the
 // tables and legal-record functions from supabase/schema.sql, so the forward
-// migration 20261222100000_portal_withdrawal_case.sql runs on the production
+// migration 20261224100000_portal_withdrawal_case.sql runs on the production
 // shape it will meet.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 
-export const PORTAL_WITHDRAWAL_MIGRATION = path.join(process.cwd(), 'supabase', 'migrations', '20261222100000_portal_withdrawal_case.sql')
+export const PORTAL_WITHDRAWAL_MIGRATION = path.join(process.cwd(), 'supabase', 'migrations', '20261224100000_portal_withdrawal_case.sql')
 /** The forward migrations after it that production applies on top (dynamic-price evidence, 14 days and early start). */
-export const PORTAL_WITHDRAWAL_FOLLOW_UPS = ['20261222160000_dynamic_price_consent_evidence_binding.sql', '20261222170000_withdrawal_fourteen_days_early_start.sql']
+export const PORTAL_WITHDRAWAL_FOLLOW_UPS = ['20261224160000_dynamic_price_consent_evidence_binding.sql', '20261224170000_withdrawal_fourteen_days_early_start.sql']
   .map(file => path.join(process.cwd(), 'supabase', 'migrations', file))
 
 const HELPERS = ['gridex_new_external_tenant_reference', 'gridex_new_public_resource_reference', 'gridex_normalize_org_number',

@@ -1,6 +1,6 @@
 /**
  * The customer's payment method: the one read model and the one command used by the customer card,
- * Mina sidor and the staff API (20261222941000). The database checks the actor, the company's list,
+ * Mina sidor and the staff API (20261224941000). The database checks the actor, the company's list,
  * the version and the idempotency key; its refusals become Swedish messages here.
  *
  * The invoice provider has no confirmed payment method field (providerQuestions.ts), so a change

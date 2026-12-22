@@ -1,4 +1,4 @@
-// Manual invoice lines (20261222965000): four eyes, fee support, one invoice per line, withdraw until approval, and the
+// Manual invoice lines (20261224965000): four eyes, fee support, one invoice per line, withdraw until approval, and the
 // same stored lines for totals, issued invoice and credit note. Complete schema, commands run as service_role.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -10,7 +10,7 @@ const id = (n: number) => `96500000-0000-4000-8000-${n.toString(16).padStart(12,
 const [A, B, privateCustomer, business, foreign, clerk, attester, both, outsider] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id)
 const contractA = id(0x10), unsigned = id(0x11), contractBusiness = id(0x12), contractB = id(0x13)
 const [association, contractAssociation, successor, samePoint, over] = [0x14, 0x15, 0x16, 0x17, 0x18].map(id)
-const LATER = ['20261222980000_supply_contract_change.sql', '20261222890200_final_invoice_watch_and_invoice_deadline_tasks.sql', '20261222891300_contract_price_change_requires_notice.sql', '20261222996000_one_consumer_definition.sql', '20261222996100_manual_invoice_fee_types.sql', '20261222996200_manual_invoice_line_follows_customer.sql']
+const LATER = ['20261224980000_supply_contract_change.sql', '20261224890200_final_invoice_watch_and_invoice_deadline_tasks.sql', '20261224891300_contract_price_change_requires_notice.sql', '20261224996000_one_consumer_definition.sql', '20261224996100_manual_invoice_fee_types.sql', '20261224996200_manual_invoice_line_follows_customer.sql']
 type Json = Record<string, unknown>
 
 let db: PGlite, next = 0x1000
@@ -90,11 +90,11 @@ async function clear() { await db.exec(`update gridex_invoice_groups.manual_invo
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await db.exec('set check_function_bodies = on')
-  for (const file of ['20261222280000_issue_single_invoice_lines_at_dispatch.sql', '20261222282000_capway_credit_note_deduction_on_next_invoice.sql', '20261222330000_capway_credit_partial_carry_forward.sql', '20261222331000_capway_credit_release_on_cancel.sql',
-    '20261222332000_invoice_credit_deduction_amount_to_pay.sql', '20261222380000_credit_note_capped_at_amount_to_pay.sql', '20261222890500_credit_guards_run_as_owner.sql'])
+  for (const file of ['20261224280000_issue_single_invoice_lines_at_dispatch.sql', '20261224282000_capway_credit_note_deduction_on_next_invoice.sql', '20261224330000_capway_credit_partial_carry_forward.sql', '20261224331000_capway_credit_release_on_cancel.sql',
+    '20261224332000_invoice_credit_deduction_amount_to_pay.sql', '20261224380000_credit_note_capped_at_amount_to_pay.sql', '20261224890500_credit_guards_run_as_owner.sql'])
     await db.exec(readMigration(file))
-  await db.exec(readMigration('20261222965000_manual_invoice_lines.sql'))
-  // The shared refund task is owned by 20261222995100; here only what the manual line sends to it.
+  await db.exec(readMigration('20261224965000_manual_invoice_lines.sql'))
+  // The shared refund task is owned by 20261224995100; here only what the manual line sends to it.
   await db.exec(`create table public.fixture_refunds(source_type text, source_id uuid, amount numeric, reason text, primary key(source_type, source_id));
     create function gridex_invoice_groups.request_customer_refund_v1(p_company uuid, p_customer uuid, p_contract uuid, p_source_type text, p_source_id uuid, p_amount_inc_vat numeric, p_reason text, p_due_on date, p_actor uuid, p_invoice_ids uuid[] default '{}', p_credit_note_ids uuid[] default '{}')
     returns jsonb language sql as $$ insert into public.fixture_refunds values (p_source_type, p_source_id, p_amount_inc_vat, p_reason) returning '{}'::jsonb $$`)

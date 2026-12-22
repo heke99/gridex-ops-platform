@@ -1,5 +1,5 @@
 /**
- * Server access to company contract templates (migration 20261222730000).
+ * Server access to company contract templates (migration 20261224730000).
  *
  * Reads go through tenantSelect (company-filtered). Writes go only through the
  * SECURITY DEFINER functions, which take the acting user and refuse anyone but

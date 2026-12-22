@@ -3,9 +3,9 @@
 // with Swedish defaults, rules, labels and variable contracts, and a new default for
 // contract.end_information with the price and notice period after the end. Every default
 // renders with all its facts and never with an empty fact; a saved earlier end_information
-// text still renders. Migration 20261222791000 seeds the templates and rules per company
+// text still renders. Migration 20261224791000 seeds the templates and rules per company
 // (never over a saved one) and moves only unchanged earlier end_information rows to the new
-// default; 20261222792000 lists the three events in the dispatch readiness view. PGlite with
+// default; 20261224792000 lists the three events in the dispatch readiness view. PGlite with
 // the real DDL; two companies.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -28,11 +28,11 @@ const ALL_KEYS = [...NEW_KEYS, 'contract.end_information'] as const
 const FACTS = ['term_end_date', 'contract_form_text', 'binding_text', 'after_term_text', 'price_after_term', 'notice_period_text',
   'termination_text', 'customer_service_contact'] as const
 const read = (name: string) => fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', name), 'utf8')
-const SEED = read('20261222791000_seed_contract_renewal_mail_templates.sql')
-const NEW_TEXTS = read('20261222881000_contract_renewal_mail_templates_price_reason_summary.sql')
-const VIEW_BEFORE = [read('20261222370000_legal_mail_platform_sender_readiness.sql'), read('20261222710000_email_readiness_contract_delivery_mails.sql'),
-  read('20261222761000_email_readiness_contract_copy_mail.sql')]
-const VIEW = read('20261222792000_email_readiness_contract_renewal_mails.sql')
+const SEED = read('20261224791000_seed_contract_renewal_mail_templates.sql')
+const NEW_TEXTS = read('20261224881000_contract_renewal_mail_templates_price_reason_summary.sql')
+const VIEW_BEFORE = [read('20261224370000_legal_mail_platform_sender_readiness.sql'), read('20261224710000_email_readiness_contract_delivery_mails.sql'),
+  read('20261224761000_email_readiness_contract_copy_mail.sql')]
+const VIEW = read('20261224792000_email_readiness_contract_renewal_mails.sql')
 const schema = fs.readFileSync(path.join(process.cwd(), 'supabase', 'schema.sql'), 'utf8')
 const A = 'a0000000-0000-4000-8000-00000000000a'
 const B = 'b0000000-0000-4000-8000-00000000000b'
@@ -116,7 +116,7 @@ describe('N11/N14: the notice of a new price reads as one', () => {
   })
 })
 
-describe('migration 20261222791000 seeds the renewal templates and moves the earlier end_information default', () => {
+describe('migration 20261224791000 seeds the renewal templates and moves the earlier end_information default', () => {
   let db: PGlite
   let seeded: Row[] = []
   const templates = async (companyId: string, key: string) => (await db.query<Row>(
@@ -158,7 +158,7 @@ describe('migration 20261222791000 seeds the renewal templates and moves the ear
     const [seededInformation, seededConfirmation] = PREVIOUS_CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES
     expect(seeded).toEqual([{ ...seededInformation, language: 'sv', is_active: true },
       { ...seededConfirmation, subject: 'B egen bekräftelse', language: 'sv', is_active: true }])
-    // 20261222881000: the unchanged default gets the new text; the edited confirmation is untouched.
+    // 20261224881000: the unchanged default gets the new text; the edited confirmation is untouched.
     for (const row of [information, reminder]) expect(await templates(B, row.template_key)).toEqual([{ ...row, language: 'sv', is_active: true }])
     expect(await templates(B, 'contract.renewal_confirmation')).toEqual([seeded[1]])
     expect(await rules(B)).toEqual(NEW_KEYS.map((key) => ({ event_key: key, enabled: true })).sort((x, y) => x.event_key.localeCompare(y.event_key)))
@@ -183,7 +183,7 @@ describe('migration 20261222791000 seeds the renewal templates and moves the ear
   })
 })
 
-describe('migration 20261222792000 lists the renewal mails in the dispatch readiness view', () => {
+describe('migration 20261224792000 lists the renewal mails in the dispatch readiness view', () => {
   let db: PGlite
   let columnsBefore: Row[] = []
   let eventsBefore: string[] = []

@@ -37,7 +37,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
     if (io.resendTransport === 'recipient_not_current') io.tables.tenant_email_outbox[0].status = 'cancelled'
     return { data: io.resendTransport, error: null }
   }
-  // v3 = the v2 command plus the frozen contract document (20261222770000); no template here.
+  // v3 = the v2 command plus the frozen contract document (20261224770000); no template here.
   if (name !== 'gridex_queue_customer_contract_signature_command_v3') throw new Error('unexpected RPC')
   if (args.p_contract_document !== null || args.p_expected_contract_updated_at !== null) throw new Error('unexpected contract document')
   io.commandArgs.push(args)

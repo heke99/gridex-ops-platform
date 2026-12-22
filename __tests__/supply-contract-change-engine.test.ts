@@ -1,5 +1,5 @@
 // N7: ett nytt avtal på en pågående leverans från den 1 december 2026. Den riktiga fakturamotorn och den riktiga
-// spärren för mätvärden körs på raderna så som databasen lämnar dem efter bytet (20261222980000, provat i
+// spärren för mätvärden körs på raderna så som databasen lämnar dem efter bytet (20261224980000, provat i
 // supply-contract-change-sql.test.ts): november prissätts helt med det gamla avtalet och december helt med det nya.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { evaluateBillingGate } from '@/lib/billing/billingGate'
@@ -175,7 +175,7 @@ describe('N7: fakturering före och efter ett avtalsbyte på samma leverans', ()
   })
 
   it('ånger mitt i en månad: delen före ångern får ett eget underlag trots att dagarna efter väntar', async () => {
-    // Databasen har delat leveransen den 11 november; avtalet är fortfarande aktivt (20261222982000).
+    // Databasen har delat leveransen den 11 november; avtalet är fortfarande aktivt (20261224982000).
     const cut = '2026-11-10T23:00:00.000Z'
     const [closed, open] = tables.customer_supply_periods
     Object.assign(closed, { end_date: '2026-11-10', actual_end_date: '2026-11-10', market_end_at: cut })
@@ -199,7 +199,7 @@ describe('N7: fakturering före och efter ett avtalsbyte på samma leverans', ()
   })
 
   describe('byte den 1 juli: månadsvärden slutar en timme efter midnatt (normaltid)', () => {
-    // Så som databasen lämnar raderna (20261222995400): delade klockan 01.00 sommartid.
+    // Så som databasen lämnar raderna (20261224995400): delade klockan 01.00 sommartid.
     const july = '2026-06-30T23:00:00.000Z', midnight = '2026-06-30T22:00:00.000Z'
     const monthly = (n: number, part: typeof OLD, start: string, end: string): Row => {
       const row = value(n), basis = row.billing_source_basis as Row, gate = row.billing_gate_snapshot as Row

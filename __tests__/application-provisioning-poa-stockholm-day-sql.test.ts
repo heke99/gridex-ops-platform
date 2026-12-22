@@ -2,14 +2,14 @@
 // commit gridex_commit_customer_application_provisioning accepts the
 // application's fullmakt only while it is valid today, and compared
 // powers_of_attorney.valid_from/valid_to (Stockholm calendar days, see
-// 20261222540000) with current_date, the UTC date in a Supabase session.
+// 20261224540000) with current_date, the UTC date in a Supabase session.
 // Between 00:00 and 01:00 (winter) or 02:00 (summer) Stockholm time a fullmakt
 // valid from today was refused with power_of_attorney_not_active, and one
 // whose last day was yesterday was still accepted.
 //
 // Runs the production body from supabase/schema.sql in PGlite with the session
 // in UTC and the database clock pinned to each instant (PGlite reads
-// Date.now), then the forward migration 20261222581000. The test stops at the
+// Date.now), then the forward migration 20261224581000. The test stops at the
 // fullmakt gate: the workflow tables after it are deliberately absent, so a
 // call that passes the gate fails on customer_application_workflows. Two
 // companies. Not hosted RLS or production qualification.
@@ -22,7 +22,7 @@ import { stockholmDateForInstant, stockholmLocalToUtc } from '@/lib/time/stockho
 type Row = Record<string, unknown>
 const root = process.cwd()
 const schema = fs.readFileSync(path.join(root, 'supabase', 'schema.sql'), 'utf8')
-const MIGRATION_PATH = path.join(root, 'supabase', 'migrations', '20261222581000_application_provisioning_poa_stockholm_day.sql')
+const MIGRATION_PATH = path.join(root, 'supabase', 'migrations', '20261224581000_application_provisioning_poa_stockholm_day.sql')
 
 const A = '00000000-0000-4000-8000-0000000019a1', B = '00000000-0000-4000-8000-0000000019b1'
 const CA = '00000000-0000-4000-8000-0000000019a2', CB = '00000000-0000-4000-8000-0000000019b2'
@@ -99,7 +99,7 @@ beforeAll(async () => {
 }, 30000)
 afterAll(async () => { await db?.close() })
 
-describe('before 20261222581000 the fullmakt gate followed the UTC date', () => {
+describe('before 20261224581000 the fullmakt gate followed the UTC date', () => {
   it.each(firstHour)('%s: a fullmakt valid from today was refused', async (_label, instant) => {
     const id = await poa(A, CA, stockholmDateForInstant(instant), null)
     expect(await commit(A, APP_A, CA, id, instant)).toBe('power_of_attorney_not_active')
@@ -112,7 +112,7 @@ describe('before 20261222581000 the fullmakt gate followed the UTC date', () => 
   })
 })
 
-describe('after 20261222581000 the fullmakt gate follows the Stockholm day', () => {
+describe('after 20261224581000 the fullmakt gate follows the Stockholm day', () => {
   beforeAll(async () => {
     await db.exec(fs.readFileSync(MIGRATION_PATH, 'utf8'))
   })

@@ -14,7 +14,7 @@
 // The partner's PDF is not Gridex's signed text. The scope list is therefore
 // frozen as declared by the partner for its uploaded document, and the
 // database records that basis (gridex_partner_poa_scope_snapshot_v1,
-// 20261222570000, move-out 20261222590000). The coverage of the list is the shared rule in
+// 20261224570000, move-out 20261224590000). The coverage of the list is the shared rule in
 // lib/customers/poaPurposes. Pure: no server or database access.
 
 import { poaPurposeKeysFromScopes, poaPurposeLabel, type PoaPurposeKey } from '@/lib/customers/poaPurposes'
@@ -72,7 +72,7 @@ export function sameScopeList(stored: unknown, expected: readonly string[]): boo
 /** Staff wording for a fullmakt whose scope list the partner declared for its own uploaded document. */
 export const PARTNER_DECLARED_SCOPE_NOTE = 'Omfattningen är angiven av partnern för partnerns uppladdade dokument, inte Gridex signerade fullmaktstext. Kontrollera dokumentet.'
 
-/** True when the stored fullmakt's scope list is the partner's declaration (20261222570000). */
+/** True when the stored fullmakt's scope list is the partner's declaration (20261224570000). */
 export function isPartnerDeclaredPoaScope(poa: Record<string, unknown> | null | undefined): boolean {
   const summary = poa?.scope_summary
   return Boolean(summary && typeof summary === 'object' && !Array.isArray(summary)

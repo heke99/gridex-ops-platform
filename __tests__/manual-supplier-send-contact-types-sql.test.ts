@@ -1,10 +1,10 @@
 // Samlad åtgärdsplan 2026-12-19, avsnitt 13 (delspår 6): AVT-080 in the database.
 // Runs the real send trigger (20261018183448) and its forward replacement
-// (20261222200000) in PGlite on the real table DDL from supabase/schema.sql.
+// (20261224200000) in PGlite on the real table DDL from supabase/schema.sql.
 // The database must agree with the application rule: a fullmakt is only sent
 // to the current supplier's 'poa', 'customer_service' or 'switching' address,
 // never to a 'general' address alone. The reservation guard from
-// 20261222150000 is loaded too, to prove both triggers coexist.
+// 20261224150000 is loaded too, to prove both triggers coexist.
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { MANUAL_SUPPLIER_POA_CONTACT_TYPES } from '@/lib/customer-operations/manualGridOwnerSendGuards'
@@ -51,7 +51,7 @@ beforeAll(async () => {
   await db.exec(`create or replace trigger manual_email_outbox_verified_site_owner_tg
     before insert or update of status,external_delivery,request_id,company_id,to_email on public.manual_email_outbox
     for each row execute function public.gridex_assert_verified_site_owner_for_manual_outbox();`)
-  await db.exec(readMigration('20261222150000_manual_outbox_fullmakt_binding_guard.sql'))
+  await db.exec(readMigration('20261224150000_manual_outbox_fullmakt_binding_guard.sql'))
 }, 60_000)
 afterAll(async () => { await db?.close() })
 
@@ -103,9 +103,9 @@ describe('send trigger before the forward migration (20261018183448)', () => {
   })
 })
 
-describe('send trigger after 20261222200000', () => {
+describe('send trigger after 20261224200000', () => {
   beforeAll(async () => {
-    await db.exec(readMigration('20261222200000_manual_supplier_send_fullmakt_contact_types.sql'))
+    await db.exec(readMigration('20261224200000_manual_supplier_send_fullmakt_contact_types.sql'))
   })
   beforeEach(async () => { await db.exec('delete from public.manual_email_outbox;') })
 
@@ -129,7 +129,7 @@ describe('send trigger after 20261222200000', () => {
     expect(await queue(await seed({ contactType: 'poa' }), OTHER_CO)).toBe('manual_outbox_request_ownership')
   })
 
-  it('keeps the reservation guard from 20261222150000 working on the same row', async () => {
+  it('keeps the reservation guard from 20261224150000 working on the same row', async () => {
     expect(await queue(await seed({ contactType: 'poa' }))).toBeNull()
     await db.query(`update public.manual_email_outbox set status='sending', locked_by='w' where id=$1`, [OUT])
     const row = await db.query<{ status: string }>('select status from public.manual_email_outbox where id=$1', [OUT])
@@ -141,7 +141,7 @@ describe('send trigger after 20261222200000', () => {
 
   it('replaces the original function body except for the contact categories', () => {
     const before = sendTriggerFrom(readMigration('20261018183448_manual_mail_automatic_application.sql'))
-    const after = sendTriggerFrom(readMigration('20261222200000_manual_supplier_send_fullmakt_contact_types.sql'))
+    const after = sendTriggerFrom(readMigration('20261224200000_manual_supplier_send_fullmakt_contact_types.sql'))
     expect(after).toBe(before.replace("pc.contact_type in ('poa','customer_service','switching','general')", "pc.contact_type in ('poa','customer_service','switching')"))
     expect(after).not.toBe(before)
   })

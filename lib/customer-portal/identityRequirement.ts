@@ -1,7 +1,7 @@
 import { supabaseService } from '@/lib/supabase/service'
 
 /**
- * H22: companies created after migration 20261222972000 must prove who the customer is before the
+ * H22: companies created after migration 20261224972000 must prove who the customer is before the
  * customer portal API answers. Older companies have the value false. Before the migration is
  * applied no company has the requirement; every other read error is raised, never read as "no".
  */

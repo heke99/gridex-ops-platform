@@ -8,15 +8,15 @@ import { invoiceFileCreditSection } from '@/lib/billing/invoiceFileExport'
 
 vi.mock('server-only', () => ({}))
 
-// Tables come from supabase/schema.sql; the credit migrations run unchanged and then 20261222660000.
+// Tables come from supabase/schema.sql; the credit migrations run unchanged and then 20261224660000.
 // The canonical Capway create reservation is replaced by a recording stub that writes the dispatch entry.
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const migrations = [
-  'supabase/migrations/20261222331000_capway_credit_release_on_cancel.sql',
-  'supabase/migrations/20261222332000_invoice_credit_deduction_amount_to_pay.sql',
-  'supabase/migrations/20261222381000_customer_credit_balance_read.sql',
-  'supabase/migrations/20261222641000_invoice_file_credit_deduction.sql',
-  'supabase/migrations/20261222660000_credit_deduction_all_delivery_paths.sql',
+  'supabase/migrations/20261224331000_capway_credit_release_on_cancel.sql',
+  'supabase/migrations/20261224332000_invoice_credit_deduction_amount_to_pay.sql',
+  'supabase/migrations/20261224381000_customer_credit_balance_read.sql',
+  'supabase/migrations/20261224641000_invoice_file_credit_deduction.sql',
+  'supabase/migrations/20261224660000_credit_deduction_all_delivery_paths.sql',
 ].map(path => readFileSync(path, 'utf8'))
 const captured = (name: string) => schema.match(new RegExp(`CREATE TABLE ${name.replace('.', '\\.')} \\([\\s\\S]*?\\n\\);`))![0]
 
@@ -118,7 +118,7 @@ async function release(invoice: string, entry: string, status = 400, company = c
     [company, item(invoice), entry, lease, status, 'Capway avvisade fakturan.'])).rows[0].n
 }
 
-describe('20261222660000 credit deduction on every delivery path', () => {
+describe('20261224660000 credit deduction on every delivery path', () => {
   it('derives the same deduction for Capway, the neutral file and Nordfin, whichever path the original went', async () => {
     await setup({ [sentOriginal]: 'nordfin' })
     // The original went out in a Nordfin file; the next invoice goes via Capway.

@@ -2,7 +2,7 @@ import { isUndeployedSchemaError } from '@/lib/customer-operations/optionalCronS
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 
 /** The part of a supply before the day the customer withdrew, for which staff have approved payment
- *  (20261222982000). A failed read stops the pricing: the customer must never be charged other fees. */
+ *  (20261224982000). A failed read stops the pricing: the customer must never be charged other fees. */
 export async function isWithdrawalCompensationSupply(companyId: string, supplyPeriodId: unknown): Promise<boolean> {
   if (typeof supplyPeriodId !== 'string' || !supplyPeriodId) return false
   const { data, error } = await tenantSelect(companyId, 'customer_withdrawal_settlements', 'id')

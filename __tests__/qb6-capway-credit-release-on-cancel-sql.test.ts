@@ -11,7 +11,7 @@ import { actor, companyA, companyB, customerA, foreignNext, id, item, laterInvoi
 
 // QB6-6: när en faktura som kreditnotor drogs av på makuleras frigörs avräkningarna och delarna
 // dras av på nästa faktura igen. Avräkningar tas aldrig bort och kan bara frigöras en gång.
-const release = readFileSync('supabase/migrations/20261222331000_capway_credit_release_on_cancel.sql', 'utf8')
+const release = readFileSync('supabase/migrations/20261224331000_capway_credit_release_on_cancel.sql', 'utf8')
 
 let db: PGlite
 

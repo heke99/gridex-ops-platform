@@ -1,5 +1,5 @@
 // masterplan-free: the customer's payment methods in the real customer merge and the real anonymization
-// (newest definitions from supabase/schema.sql) with 20261222942000, in PGlite. Synthetic data only.
+// (newest definitions from supabase/schema.sql) with 20261224942000, in PGlite. Synthetic data only.
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'

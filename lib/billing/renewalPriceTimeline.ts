@@ -1,7 +1,7 @@
 // N6: which price a period of an extended contract is billed on, and how a month is split when the price
 // changes inside it. The signed price version is immutable and keeps its open end, so every later month
 // loads it together with the version that took over. The database makes the same decision when the
-// underlay is stored (gridex_billing_source.renewal_price_applies_v1, 20261222985000); this file only
+// underlay is stored (gridex_billing_source.renewal_price_applies_v1, 20261224985000); this file only
 // decides what billing asks for.
 import { RENEWAL_NOTICE_RULE } from "@/lib/contract-renewals/noticeDeadline";
 import {

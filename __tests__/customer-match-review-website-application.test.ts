@@ -1,6 +1,6 @@
 // The website application views expose the customer match review case of a public
 // contract intake. While the case is open the intake's created_case_id points at
-// it; after an operator decision (20261222120000) created_case_id points at the
+// it; after an operator decision (20261224120000) created_case_id points at the
 // operation task like any created application, and the case is still reached
 // through the intake's onboarding operation. Synthetic ids, no personal data.
 import { beforeEach, expect, it, vi } from 'vitest'

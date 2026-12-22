@@ -64,7 +64,7 @@ export type ExternalContractResult = {
 
 // Review texts recorded on an intake whose identity matched existing customers.
 // gridex_decide_customer_match_review_case_v1 (supabase/migrations/
-// 20261222120000_customer_match_review_decision.sql) removes exactly these texts
+// 20261224120000_customer_match_review_decision.sql) removes exactly these texts
 // once an operator has decided the case; change both together.
 export const AMBIGUOUS_MATCH_ISSUE_SINGLE =
   "Uppgifterna matchar en befintlig kund. Ingenting kopplades automatiskt till kunden; ansökan granskas.";

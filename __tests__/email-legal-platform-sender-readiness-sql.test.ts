@@ -1,14 +1,14 @@
 // QB7 (owner decision 2026-12-19): legal and critical mail may go from the platform sender when the
 // company's domain is not verified. The dispatch readiness view and the online-signature guard run
 // in PGlite with company_email_settings DDL from supabase/schema.sql, minimal companies, rules,
-// templates and signature-request tables, and migration 20261222370000. Two companies (A
+// templates and signature-request tables, and migration 20261224370000. Two companies (A
 // unverified, B verified) plus C whose platform sender is turned off. Not a full schema replay.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
-const migration = readFileSync('supabase/migrations/20261222370000_legal_mail_platform_sender_readiness.sql', 'utf8')
+const migration = readFileSync('supabase/migrations/20261224370000_legal_mail_platform_sender_readiness.sql', 'utf8')
 const A = 'a0000000-0000-4000-8000-00000000000a'
 const B = 'b0000000-0000-4000-8000-00000000000b'
 const C = 'c0000000-0000-4000-8000-00000000000c'

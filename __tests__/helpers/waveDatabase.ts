@@ -1,4 +1,4 @@
-// The complete captured schema with every migration of the 20261222 wave applied in order, for tests of what the
+// The complete captured schema with every migration from 20261222 on applied in order, for tests of what the
 // final functions do together and of what each role may reach.
 import { readdirSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
@@ -14,7 +14,7 @@ export async function createWaveDatabase(beforeMigrations?: (db: PGlite) => Prom
       where not exists (select from public.legal_templates t where t.module_key = m);
     insert into public.legal_template_versions (legal_template_id, version_number, title, body, content_sha256, status)
       select id, 2, 'Gammal', 'Gammal text', module_key, 'published' from public.legal_templates where module_key in ('withdrawal_right', 'withdrawal_form')`)
-  for (const file of readdirSync('supabase/migrations').filter(name => name.startsWith('20261222')).sort()) await db.exec(readMigration(file))
+  for (const file of readdirSync('supabase/migrations').filter(name => name >= '20261222').sort()) await db.exec(readMigration(file))
   // The change log only accepts tables that are registered in operation.
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid
       where t.tgname = 'e035_process_after_write' on conflict do nothing;

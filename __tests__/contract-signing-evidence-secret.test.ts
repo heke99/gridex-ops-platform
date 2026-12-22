@@ -26,7 +26,7 @@ vi.mock('@/lib/supabase/service', () => ({
           legal_bundle_version_id: 'bundle-a', contract_publication_version_id: 'publication-a', price_plan_version_id: 'plan-a',
         }, error: null }
       }
-      // A request without a frozen contract document (20261222770000): the existing flow.
+      // A request without a frozen contract document (20261224770000): the existing flow.
       if (name === 'gridex_signature_request_contract_document_v1') return { data: null, error: null }
       if (name === 'gridex_finalize_customer_contract_signature_v2') return { data: null, error: { message: 'synthetic_stop' } }
       throw new Error(`unexpected rpc ${name}`)

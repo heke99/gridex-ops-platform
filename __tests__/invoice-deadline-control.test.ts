@@ -43,9 +43,9 @@ beforeAll(async () => {
     create function public.gridex_final_invoice_watch_from_task_v1() returns trigger language plpgsql as $$ begin return new; end $$;
     create trigger customer_operation_tasks_final_invoice_watch after insert or update of status on public.customer_operation_tasks for each row execute function public.gridex_final_invoice_watch_from_task_v1();
   `)
-  await db.exec(readFileSync('supabase/migrations/20261222890200_final_invoice_watch_and_invoice_deadline_tasks.sql', 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/20261224890200_final_invoice_watch_and_invoice_deadline_tasks.sql', 'utf8'))
   await db.exec('set check_function_bodies = on')
-  await db.exec(readFileSync('supabase/migrations/20261222998200_consolidated_invoices_in_deadline_control.sql', 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/20261224998200_consolidated_invoices_in_deadline_control.sql', 'utf8'))
   await db.exec(`insert into public.customers values ('${customer}','${A}','private');
     insert into public.billing_underlays values ('${id(10)}','${A}','${point}'), ('${id(11)}','${A}','${otherPoint}');
     insert into public.invoice_export_items values ('${id(20)}','${A}','test'), ('${id(21)}','${A}','production')`)

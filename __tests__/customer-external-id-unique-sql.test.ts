@@ -1,5 +1,5 @@
 // Samlad åtgärdsplan 2026-12-19, plan 4.3 punkt 4.5 (unique external customer id
-// per company, 20261222452000) and the read-only reports for 4.2/4.5
+// per company, 20261224452000) and the read-only reports for 4.2/4.5
 // (scripts/sql/customer-*.sql). Real customers DDL from supabase/schema.sql in
 // PGlite; two companies, synthetic ids and identities, no personal data.
 import fs from 'node:fs'
@@ -10,7 +10,7 @@ import { createMatchReviewDatabase, syntheticPersonnummer } from './helpers/cust
 
 type Row = Record<string, unknown>
 
-const MIGRATION = '20261222452000_customers_external_customer_id_unique.sql'
+const MIGRATION = '20261224452000_customers_external_customer_id_unique.sql'
 const COMPANY = '00000000-0000-4000-8000-0000000452a0'
 const OTHER_COMPANY = '00000000-0000-4000-8000-0000000452b0'
 const read = (relative: string) => fs.readFileSync(path.join(process.cwd(), relative), 'utf8')

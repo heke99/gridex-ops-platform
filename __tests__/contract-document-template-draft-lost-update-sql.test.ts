@@ -1,5 +1,5 @@
 // Avtalsmallar: lost update in gridex_contract_document_template_save_draft_v1. Runs the real
-// forward migrations 20261222730000, 20261222780000 and 20261222781000 in PostgreSQL (PGlite).
+// forward migrations 20261224730000, 20261224780000 and 20261224781000 in PostgreSQL (PGlite).
 // Proves: a save without an expected draft id cannot overwrite a different existing draft; the
 // identical text stays idempotent; the expected-id path still edits; another company's draft is
 // unaffected. Not hosted RLS or production qualification.
@@ -17,9 +17,9 @@ import { COMPANY_A, COMPANY_B, starterSource } from './helpers/contractDocumentF
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const BASE_MIGRATION = read('supabase/migrations/20261222730000_contract_document_templates.sql')
-const PORTFOLJPRIS_MIGRATION = read('supabase/migrations/20261222780000_contract_document_templates_portfoljpris.sql')
-const LOST_UPDATE_MIGRATION = read('supabase/migrations/20261222781000_contract_document_template_draft_lost_update.sql')
+const BASE_MIGRATION = read('supabase/migrations/20261224730000_contract_document_templates.sql')
+const PORTFOLJPRIS_MIGRATION = read('supabase/migrations/20261224780000_contract_document_templates_portfoljpris.sql')
+const LOST_UPDATE_MIGRATION = read('supabase/migrations/20261224781000_contract_document_template_draft_lost_update.sql')
 const tables = ['companies', 'company_memberships', 'audit_logs']
 
 const uid = (n: number) => `e7810000-0000-4000-8000-${String(n).padStart(12, '0')}`

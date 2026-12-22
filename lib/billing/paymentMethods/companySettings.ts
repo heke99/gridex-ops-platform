@@ -1,6 +1,6 @@
 /**
  * The payment methods a company offers. Reads are bound to the one company; the write goes through
- * gridex_save_company_payment_methods_v1 (20261222940000), which checks the actor's right, the
+ * gridex_save_company_payment_methods_v1 (20261224940000), which checks the actor's right, the
  * two-method rule and the version, derives the contract text and writes the audit row.
  */
 import 'server-only'

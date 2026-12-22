@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 // läses ur supabase/schema.sql och migrationen körs oförändrad. Raderna på en utfärdad
 // faktura kan sedan inte ändras i belopp eller ägarskap.
 const schema = readFileSync('supabase/schema.sql', 'utf8')
-const forward = readFileSync('supabase/migrations/20261222280000_issue_single_invoice_lines_at_dispatch.sql', 'utf8')
+const forward = readFileSync('supabase/migrations/20261224280000_issue_single_invoice_lines_at_dispatch.sql', 'utf8')
 
 function table(qualified: string) {
   const escaped = qualified.replace('.', '\\.')

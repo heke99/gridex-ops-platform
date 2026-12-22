@@ -1,6 +1,6 @@
 // Calendar dates of the GDPR staff forms and downloads (plan 13 row 19v).
 // The SQL commands check received, instruction and reassessment dates against
-// the Stockholm day (migration 20261222650000); the forms offer the same day.
+// the Stockholm day (migration 20261224650000); the forms offer the same day.
 import { addCalendarDays, currentStockholmCalendarDate } from '@/lib/time/stockholm'
 
 /** Default reassessment date of a new restriction, in days from today. */

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 
-/** The saved copies of 20261222891200 for tests without a database: the first document of an id is kept. The SQL has its own test. */
+/** The saved copies of 20261224891200 for tests without a database: the first document of an id is kept. The SQL has its own test. */
 export function savedInvoiceCopyFake() {
   const saved = new Map<string, string>()
   return {

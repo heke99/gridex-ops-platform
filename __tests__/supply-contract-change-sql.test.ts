@@ -1,4 +1,4 @@
-// N7: ett nytt signerat avtal tar över en pågående leverans hos samma bolag (20261222980000).
+// N7: ett nytt signerat avtal tar över en pågående leverans hos samma bolag (20261224980000).
 // Hela schemat körs i PGlite. Leveransens kvitton läggs in som syntetiska rader; bara de innersta
 // kontrollerna av rå Ediel-text är ersatta (märkta nedan). Allt annat är databasens egna funktioner:
 // leveransunderlaget, spärren för mätvärden, fakturaunderlaget, avtalets statusregler och utlösarna.
@@ -8,15 +8,15 @@ import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from
 import { readMigration } from './helpers/canonicalPgliteSchema'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
-const MIGRATION = '20261222980000_supply_contract_change.sql'
-const WITHDRAWAL = '20261222981000_supply_contract_change_withdrawal.sql'
-const SETTLEMENT = '20261222982000_withdrawal_after_supply_start.sql'
-const LATER = ['20261222995300_contract_without_metering_point_follows_site.sql', '20261222995400_contract_change_follows_meter_month.sql']
-const PREREQUISITES = ['20261222170000_withdrawal_fourteen_days_early_start.sql', '20261222340000_store_preliminary_reconciliation_pair.sql', '20261222341000_bill_supply_to_market_end.sql',
-  '20261222390000_cap_market_end_billing_at_contract_end.sql', '20261222410000_bill_open_ended_contract_to_notice_end.sql', '20261222411000_fixed_term_supply_end_bills_to_agreed_end.sql',
-  '20261222550000_contract_offer_window_stockholm_day.sql', '20261222620000_contract_term_single_source.sql',
-  '20261222670000_contract_binding_from_supply_start.sql', '20261222872000_withdrawal_information_standard_modules.sql',
-  '20261222873000_customer_withdrawal_links_and_late_review.sql', '20261222921000_supplier_termination_complaint_guard.sql']
+const MIGRATION = '20261224980000_supply_contract_change.sql'
+const WITHDRAWAL = '20261224981000_supply_contract_change_withdrawal.sql'
+const SETTLEMENT = '20261224982000_withdrawal_after_supply_start.sql'
+const LATER = ['20261224995300_contract_without_metering_point_follows_site.sql', '20261224995400_contract_change_follows_meter_month.sql']
+const PREREQUISITES = ['20261224170000_withdrawal_fourteen_days_early_start.sql', '20261224340000_store_preliminary_reconciliation_pair.sql', '20261224341000_bill_supply_to_market_end.sql',
+  '20261224390000_cap_market_end_billing_at_contract_end.sql', '20261224410000_bill_open_ended_contract_to_notice_end.sql', '20261224411000_fixed_term_supply_end_bills_to_agreed_end.sql',
+  '20261224550000_contract_offer_window_stockholm_day.sql', '20261224620000_contract_term_single_source.sql',
+  '20261224670000_contract_binding_from_supply_start.sql', '20261224872000_withdrawal_information_standard_modules.sql',
+  '20261224873000_customer_withdrawal_links_and_late_review.sql', '20261224921000_supplier_termination_complaint_guard.sql']
 const id = (n: number) => `98000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex')
 const FACTS = JSON.stringify({ syntaxDecision: 'accepted', applicationDecision: 'accepted', functionalDecision: 'accepted' })
@@ -663,7 +663,7 @@ describe('N7: nytt avtal på en pågående leverans', { timeout: 60_000 }, () =>
     }
   })
 
-  // ---- Ånger av ett levererat avtal (20261222982000) ----
+  // ---- Ånger av ett levererat avtal (20261224982000) ----
   const settle = (t: T, contractId: string, decision: string, company = t.company) =>
     service(`select public.gridex_decide_withdrawal_settlement_v1($1,$2,$3,$4,'Prövat mot bevisen',$5) r`, [company, t.customer, contractId, decision, t.user])
   const settlement = async (t: T, contractId: string) =>
