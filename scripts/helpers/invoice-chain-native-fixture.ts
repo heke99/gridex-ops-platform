@@ -57,14 +57,14 @@ const hourQuantity = (hour: number) => String((200 + hour * 10) / 1000)
 const edifactOffset = (minutes: number) => `${minutes < 0 ? '-' : '+'}${pad2(Math.floor(Math.abs(minutes) / 60))}${pad2(Math.abs(minutes) % 60)}`
 
 /** One synthetic UTILTS E66 with one hourly value (DTM+354:1:805) per hour of the local civil day (23/24/25), issued by the fixture's grid owner. */
-function hourlyDayWire(f: Ground, year: number, month: number, day: number, custom?: (hour: number) => string, lateDelivery = false) {
+function hourlyDayWire(f: Ground, year: number, month: number, day: number, custom?: (hour: number) => string, lateDelivery = false, days = 1) {
   const quantity = custom ?? hourQuantity
   const offset = offsetAtLocalNoon(year, month, day)
   const base = energyHandoffMessage('2026-10-01', f.companyId)
   const lines = base.raw_payload!.split('\n')
   const at = lines.findIndex(entry => entry.startsWith('SEQ+'))
   // The local civil day in UTC (23, 24 or 25 hours), written in the single fixed offset of local noon.
-  const civilStart = localMidnightUtc(year, month, day), civilEnd = localMidnightUtc(year, month, day + 1)
+  const civilStart = localMidnightUtc(year, month, day), civilEnd = localMidnightUtc(year, month, day + days)
   const hours = Math.round((civilEnd - civilStart) / 3600_000)
   const stampAt = (utcMs: number) => { const d = new Date(utcMs + offset * 60000); return `${d.getUTCFullYear()}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}` }
   const startStamp = stampAt(civilStart), endStamp = stampAt(civilEnd)
@@ -175,7 +175,7 @@ type Received = { source: EdielMessageRow; outcomes: UtiltsTransactionPersistenc
 /** Optional `quantity(hour)` gives the canonical UTILTS decimal per local hour (default 0.2-0.43 kWh). */
 const dayRequests = new Map<string, string>()
 /** `correction`: a newer version (late delivery) of an already received day, answering the same data request. */
-export async function receiveHourlyE66(f: Ground, year: number, month: number, day: number, quantity?: (hour: number) => string, options: { lateDelivery?: boolean; correction?: boolean } = {}): Promise<Received> {
+export async function receiveHourlyE66(f: Ground, year: number, month: number, day: number, quantity?: (hour: number) => string, options: { lateDelivery?: boolean; correction?: boolean; /** Dygn i samma meddelande (samma UTC-tid hela perioden). */ days?: number } = {}): Promise<Received> {
   const dayKey = `${f.companyId}:${f.pointId}:${year}-${month}-${day}`
   const previousRequest = options.correction ? dayRequests.get(dayKey) : undefined
   if (options.correction && !previousRequest) throw new Error('correction_without_original_day')
@@ -185,7 +185,7 @@ export async function receiveHourlyE66(f: Ground, year: number, month: number, d
   const dataRequest = { id: dataRequestId, company_id: f.companyId, customer_id: f.customerId, site_id: f.siteId, metering_point_id: f.pointId, grid_owner_id: f.gridId, request_scope: 'billing_underlay', response_payload: {} } as GridOwnerDataRequestRow
   registerUtiltsIssuer(sql, literal, f.receiver, f.actorUserId)
   setUtiltsReceiverRole(sql, literal, f.companyId, f.actorUserId, 'E66')
-  const wire = hourlyDayWire(f, year, month, day, quantity, options.lateDelivery === true || options.correction === true)
+  const wire = hourlyDayWire(f, year, month, day, quantity, options.lateDelivery === true || options.correction === true, options.days)
   sql(`INSERT INTO public.ediel_messages(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,grid_owner_data_request_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,parsed_payload,message_received_at,execution_context_snapshot,application_reference,sender_ediel_id,receiver_ediel_id,interchange_reference,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot)
      SELECT ${literal(wire.sourceId)},${[f.companyId, f.customerId, f.siteId, f.pointId, f.gridId, dataRequestId].map(literal).join(',')},'test','inbound','edifact','UTILTS','E66','received',${literal(wire.raw)},'{}',${literal(wire.receivedAt)},'{}',${literal(wire.parsed.applicationReference)},${literal(f.receiver)},${literal(f.sender)},${literal(wire.parsed.interchangeReference)},pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile
      FROM public.ediel_message_profiles profile JOIN public.ediel_rule_packs pack ON pack.id=profile.rule_pack_id WHERE profile.message_code='E66' AND profile.direction IN ('inbound','both') AND profile.is_enabled ORDER BY profile.profile_key LIMIT 1;`)
@@ -200,7 +200,7 @@ export async function receiveHourlyE66(f: Ground, year: number, month: number, d
   // Scope the synthetic request to the requested Stockholm day, independently of the response.
   const sentRequestPeriod = {
     from: new Date(localMidnightUtc(year, month, day)).toISOString(),
-    until: new Date(localMidnightUtc(year, month, day + 1)).toISOString(),
+    until: new Date(localMidnightUtc(year, month, day + (options.days ?? 1))).toISOString(),
   }
   const contracts = await prepareUtiltsConsumptionContracts({ message: source, runtime, policy: resolveCanonicalMessagePolicy(source)!, matches, dataRequest, sentRequestPeriod, fallback: { customerId: f.customerId, siteId: f.siteId, meteringPointId: f.pointId, gridOwnerId: f.gridId }, allowConsumption: true })
   const persistInput: UtiltsBoundPersistenceInput & { actorUserId: string } = { actorUserId: f.actorUserId, companyId: f.companyId, environment: source.environment, sourceMessageId: source.id, messageCode: source.message_code!, rawPayload: source.raw_payload!, contracts,

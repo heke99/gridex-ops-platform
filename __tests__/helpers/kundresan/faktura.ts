@@ -19,7 +19,7 @@ export async function connectInvoicing(j: Journey, c: Company) {
   await j.stack.query(`update public.companies set billing_settings = jsonb_set(coalesce(billing_settings, '{}'), '{invoice_profile}', coalesce(billing_settings->'invoice_profile', '{}')
     || jsonb_build_object('consolidation', jsonb_build_object('issuer_company_id', id::text, 'environment', 'test', 'issuer_series_key', 'nordfin_issuer_test', 'issue_authority', 'internal_issuer'))) where id = $1`, [c.companyId])
   await j.stack.query(`insert into public.company_number_sequences(company_id, sequence_key, prefix, next_number, padding, metadata)
-    values ($1, 'nordfin_issuer_test', 'KR', 270001, 9, jsonb_build_object('invoice_issuer', jsonb_build_object('company_id', $1::text, 'environment', 'test')))`, [c.companyId])
+    values ($1::uuid, 'nordfin_issuer_test', 'KR', 270001, 9, jsonb_build_object('invoice_issuer', jsonb_build_object('company_id', ($1::uuid)::text, 'environment', 'test')))`, [c.companyId])
 }
 
 /** Månadens spotpriser hämtas och låses av de riktiga funktionerna. */

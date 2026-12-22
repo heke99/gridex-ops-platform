@@ -36,6 +36,7 @@ export const MIGRATED_AT = '2026-12-23T08:00:00Z'
 
 const ROOT = process.cwd()
 const REPLAY = path.join(ROOT, 'scripts', 'gridex-aud-003-clean-replay.sh')
+const READINESS = path.join(ROOT, 'scripts', 'sql', 'gridex-replay-refresh-runtime-readiness.sql')
 const BOOTSTRAP = path.join(ROOT, 'scripts', 'sql', 'gridex-supabase-compatible-bootstrap.sql')
 const PREREQUISITES: Record<string, string> = {
   '20260824140830_': '20260824_powers_of_attorney_legal_bundle_version_document_prerequisite.sql',
@@ -210,13 +211,16 @@ async function replay(): Promise<PGlite> {
       throw new Error(`migration ${name}: ${(error as Error).message}`)
     }
   }
+  // Replay-skriptets eget sista steg: plattformens beredskapsrad räknas om mot den färdiga databasen.
+  const last = path.basename(replayOrder().at(-1)!).split('_')[0]
+  await db.exec(readFileSync(READINESS, 'utf8').replace(":'replay_migration_version'", `'${last}'`))
   return db
 }
 
 function snapshotKey(): string {
   const hash = createHash('sha256')
   const add = (file: string) => { hash.update(path.relative(ROOT, file)); hash.update(readFileSync(file)) }
-  add(REPLAY); add(BOOTSTRAP); add(path.join(ROOT, '__tests__', 'helpers', 'kundresan', 'databas.ts'))
+  add(REPLAY); add(BOOTSTRAP); add(READINESS); add(path.join(ROOT, '__tests__', 'helpers', 'kundresan', 'databas.ts'))
   for (const dir of ['migrations', 'bootstrap']) {
     for (const file of readdirSync(path.join(ROOT, 'supabase', dir)).sort()) if (file.endsWith('.sql')) add(path.join(ROOT, 'supabase', dir, file))
   }

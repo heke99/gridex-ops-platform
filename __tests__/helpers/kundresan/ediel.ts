@@ -115,18 +115,52 @@ export async function sendZ03(j: Journey, c: Company, s: SwitchCase) {
 }
 export type Supply = Awaited<ReturnType<typeof sendZ03>>
 
-/** Nätägarens Z04 genom brevlådan; leveransen aktiveras av den vanliga förfallokörningen. */
-export async function confirmByGridOwner(supply: Supply): Promise<string> {
-  const { activateSeededSupply } = await import('@/scripts/helpers/invoice-chain-native-fixture')
-  return activateSeededSupply(supply, supply.requestedStartDate)
+/** Ett PRODAT-meddelande från nätägaren genom brevlådan och den vanliga mottagningen. Bara telegrammet är konstgjort. */
+async function receiveProdat(supply: Supply, raw: string, code: 'Z04' | 'Z05') {
+  const { sql, literal } = await issuers.get(supply.companyId)!
+  const { seedOriginalMailboxNative } = await import('@/scripts/helpers/originalMailboxNative')
+  const { assertEdielSmtpReadiness } = await import('@/lib/ediel/mailReadiness')
+  const { createInboundEdielMessage } = await import('@/lib/inbound-mail/inboundStatusUpdater')
+  const { matchOutboundRequestForInbound, matchMeteringPointForInbound } = await import('@/lib/inbound-mail/inboundMatcher')
+  const { processInboundEdielMessage } = await import('@/lib/ediel/flows/inboundProcessing')
+  const { companyId, actorUserId } = supply, smtp = assertEdielSmtpReadiness()
+  const mail = await seedOriginalMailboxNative(sql, literal, { companyId, reuseCompanyMailbox: true, environment: 'test', raw, receivedAt: new Date().toISOString(), smtpFrom: smtp.from })
+  // Bolagets väg för kvittenser till nätägaren.
+  const [route, profile] = [randomUUID(), randomUUID()]
+  sql(`insert into public.communication_routes(id, company_id, route_name, route_scope, grid_owner_id, environment_type, is_active, target_email)
+      select ${literal(route)}, ${literal(companyId)}, 'Mellansjö kvittenser', 'ediel_ack', ${literal(supply.gridId)}, 'bilateral_test', true, ${literal(GRID_MAIL)}
+       where not exists (select from public.communication_routes where company_id = ${literal(companyId)} and grid_owner_id = ${literal(supply.gridId)} and route_scope = 'ediel_ack');
+    insert into public.ediel_route_profiles(id, company_id, communication_route_id, route_name, environment, message_standard, payload_format, sender_ediel_id, receiver_ediel_id, application_reference, is_enabled, is_active, transport_security_mode, mailbox, smtp_host, smtp_port, smtp_to, receiver_email)
+      select ${literal(profile)}, ${literal(companyId)}, id, 'Mellansjö kvittenser', 'test', 'edifact', 'edifact', ${literal(supply.sender)}, ${literal(supply.receiver)}, '23-DDQ-PRODAT', true, true, 'unencrypted', ${literal(smtp.from)}, ${literal(smtp.host)}, ${smtp.port}, ${literal(GRID_MAIL)}, ${literal(GRID_MAIL)}
+        from public.communication_routes where id = ${literal(route)}`)
+  const outboundMatch = await matchOutboundRequestForInbound({ companyId, environment: mail.environment, parsed: mail.parsed, inboundEmailMessageId: mail.inboundEmailMessageId, parseResultId: mail.parseResultId })
+  const meteringPointMatch = await matchMeteringPointForInbound({ companyId, parsed: mail.parsed })
+  const messageId = await createInboundEdielMessage({ companyId, actorUserId, environment: 'test', inboundEmailMessageId: mail.inboundEmailMessageId, parseResultId: mail.parseResultId, parsed: mail.parsed, outboundMatch, meteringPointMatch })
+  if (!messageId) throw new Error(`${code} kopplades inte till bytet: ${JSON.stringify({ outboundMatch, meteringPointMatch })}`)
+  return { messageId, outcome: await processInboundEdielMessage({ actorUserId, edielMessageId: messageId }) }
 }
 
-/** Nätägarens timvärden (E66), ett meddelande per dygn. */
-export async function receiveMonth(j: Journey, supply: Supply, year: number, month: number) {
+const stamp = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Etc/GMT-1', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date()).replace(/\D/g, '')
+
+/** Nätägarens Z04: leveransen är bekräftad. Den blir aktiv först när den vanliga förfallokörningen gått på startdagen. */
+export async function confirmByGridOwner(supply: Supply) {
+  const { buildCancellationProspectiveZ04 } = await import('@/scripts/helpers/ediel-cancellation-prospective-source-2ea')
+  return receiveProdat(supply, buildCancellationProspectiveZ04(supply).replace(/DTM\+137:\d{12}/, `DTM+137:${stamp()}`), 'Z04')
+}
+
+/** Den dagliga förfallokörningen för leveranser (samma funktion som det schemalagda jobbet anropar). */
+export async function runSupplyDeadlines(supply: Supply) {
+  const { advanceSupplyMarketDeadlines } = await import('@/lib/ediel/flows/supplyMarketTransition')
+  return advanceSupplyMarketDeadlines({ actorUserId: supply.actorUserId, companyId: supply.companyId, limit: 10 })
+}
+export async function supplyPeriods(j: Journey, supply: Pick<Supply, 'companyId' | 'contractId'>) {
+  return j.stack.query<{ id: string; status: string; start_date: string; end_date: string | null }>(`select id, status, start_date::text, end_date::text from public.customer_supply_periods where company_id = $1 and contract_id = $2 order by start_date`, [supply.companyId, supply.contractId])
+}
+
+/** Nätägarens timvärden (E66) för en hel månad i ett meddelande, genom den vanliga mätvärdesmottagningen. */
+export async function receiveMonth(supply: Supply, year: number, month: number) {
   const { receiveHourlyE66, ingest } = await import('@/scripts/helpers/invoice-chain-native-fixture')
   const days = new Date(Date.UTC(year, month, 0)).getUTCDate()
-  for (let day = 1; day <= days; day += 1) {
-    const stored = await ingest(supply, await receiveHourlyE66(supply, year, month, day))
-    if (stored.error) throw new Error(`mätvärden ${year}-${month}-${day}: ${stored.error}`)
-  }
+  const stored = await ingest(supply, await receiveHourlyE66(supply, year, month, 1, undefined, { days }))
+  if (stored.error) throw new Error(`mätvärden ${year}-${month}: ${stored.error}`)
 }
