@@ -69,6 +69,8 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/company-actor-status': platform,
   '/admin/company-settings': key('company.settings'),
   '/admin/company-settings/avsandare-och-f-skatt': key('company.settings'),
+  // The company's payment methods: read with the page key, change with tenants.invite or users.write.
+  '/admin/company-settings/betalsatt': key('company.settings'),
   // Contract templates (avtalsmallar): everyone with the company settings reads; the page and
   // the database let only the company's active owner edit and publish.
   '/admin/company-settings/avtalsmallar': key('company.settings'),

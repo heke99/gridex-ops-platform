@@ -33,6 +33,7 @@ import type { CustomerAddressRow, CustomerContactRow } from "@/types/customers"
 import { readCustomerMeterImportOutcomes } from "@/lib/billing/readCustomerMeterImportOutcomes"
 import CustomerBillingMeteringCard from "@/components/admin/customers/CustomerBillingMeteringCard"
 import CustomerPendingCreditCard from "@/components/admin/customers/CustomerPendingCreditCard"
+import CustomerPaymentMethodCard from "@/components/admin/customers/CustomerPaymentMethodCard"
 import CustomerSwitchOperationsCard from "@/components/admin/customers/CustomerSwitchOperationsCard"
 import CustomerContractsCard from "@/components/admin/customers/CustomerContractsCard"
 import CustomerContactsAddressesCard from "@/components/admin/customers/CustomerContactsAddressesCard"
@@ -1123,6 +1124,7 @@ export async function CustomerAdminDetailPage({
               isPlatformAdmin={isPlatformAdmin}
             />
             <CustomerPendingCreditCard companyId={customerCompanyId} customerId={id} canReadBilling={canReadBilling} />
+            <CustomerPaymentMethodCard companyId={customerCompanyId} customerId={id} canEdit={isPlatformAdmin || canEditCustomer} />
           </div>
         </SectionAnchor>
       ) : null}

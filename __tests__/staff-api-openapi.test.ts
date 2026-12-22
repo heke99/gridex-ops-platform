@@ -59,7 +59,8 @@ describe('Staff API public contract', () => {
       }
     }
     expect(count).toBe(22)
-    expect(PUBLIC_API_ROUTES.filter(route => route.path.startsWith('/api/v1/staff/'))).toHaveLength(count)
+    // The independent payment method contract (staff-payment-methods-v1.json) is separate from this frozen release.
+    expect(PUBLIC_API_ROUTES.filter(route => route.path.startsWith('/api/v1/staff/') && !route.path.endsWith('/payment-method'))).toHaveLength(count)
   })
 
   it('validates masked customer projections and rejects internal customer and storage fields', () => {

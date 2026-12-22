@@ -106,6 +106,7 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
   '/admin/companies': platform,
   '/admin/company-settings': pageKey('company.settings'),
   '/admin/company-settings/avtalsmallar': pageKey('company.settings'),
+  '/admin/company-settings/betalsatt': pageKey('company.settings'),
   '/admin/contracts': anyOf('contracts.read'),
   '/admin/contracts/villkorsandring': pageKey('contracts.catalog'),
   '/admin/contracts/forlangningar': pageKey('contracts.catalog'),
@@ -314,6 +315,7 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
   '/admin/companies': row('. . . . . . . . . . . . . . . x'),
   '/admin/company-settings': row('x x . . x . x . . . x . x x . x'),
   '/admin/company-settings/avtalsmallar': row('x x . . x . x . . . x . x x . x'),
+  '/admin/company-settings/betalsatt': row('x x . . x . x . . . x . x x . x'),
   '/admin/contracts': row('x x . . x x x . x x x x x . . x'), // B14: DC, DH read contracts
   '/admin/contracts/villkorsandring': row('x x . . x x x . x x x x x . . x'),
   '/admin/contracts/forlangningar': row('x x . . x x x . x x x x x . . x'),
@@ -445,6 +447,7 @@ export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
   'contracts.forlangningar': row('x x . . x x x . x x x x x . . x'),
   'market_sources': row('x x . . . . . . x x . . . . . x'), // B1/B13
   'company_settings': row('x x . . x . x . . . x . x x . x'),
+  'payment_methods': row('x x . . x . x . . . x . x x . x'),
   'customer_login': row('x x . . x . x . . . x . x x . x'),
   'audit': row('x x x . x . . x x x x x x x . x'),
   // requiredRoles white_label_platform_admin: super_admin does not hold that role.

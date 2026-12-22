@@ -144,7 +144,7 @@ const SANDBOXED_DOWNLOAD_CSP = `default-src 'none'; sandbox; ${FRAME_ANCESTORS_N
  * /api/v1/openapi/<release>/<name>.json routes (app/api/v1/openapi/**).
  */
 const PUBLIC_OPENAPI_DOCUMENT_PATTERN =
-  'v1/openapi/(?:\\d{4}-\\d{2}-\\d{2}\\.\\d+/)?(?:customer-consumption-v1|customer-portal-v1|legacy-compatibility|poa-archive-v1|release-manifest|staff-onboarding-v1|staff-v1|website-integration-v1)\\.json|partner/v1/openapi\\.json'
+  'v1/openapi/(?:\\d{4}-\\d{2}-\\d{2}\\.\\d+/)?(?:customer-consumption-v1|customer-portal-v1|legacy-compatibility|poa-archive-v1|release-manifest|staff-onboarding-v1|staff-payment-methods-v1|staff-v1|website-integration-v1)\\.json|partner/v1/openapi\\.json'
 
 export const PUBLIC_OPENAPI_DOCUMENT_SOURCE = `/api/:path(${PUBLIC_OPENAPI_DOCUMENT_PATTERN})`
 

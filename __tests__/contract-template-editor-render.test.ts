@@ -127,11 +127,13 @@ describe('settings form', () => {
     companySettingsHref: '/admin/company-settings',
   }
 
-  it('lets the owner edit the three settings with labels, hints and uses', () => {
+  it('lets the owner edit the two written settings, and shows the derived payment text, with labels, hints and uses', () => {
     const markup = html(createElement(ContractDocumentSettingsForm, props))
     expect(markup).toContain('Avtalsinställningar')
     expect(markup).toContain('Spara avtalsinställningar')
-    expect(markup.match(/<input\b/g)).toHaveLength(3)
+    expect(markup.match(/<input\b/g)).toHaveLength(2)
+    expect(markup).toContain('Bolaget har inte valt betalsätt ännu.')
+    expect(markup).toContain('href="/admin/company-settings/betalsatt"')
     expect(markup).toContain(`value="${URL_A}"`)
     expect(markup).toContain('Används i: Rörligt månadspris, privatperson (publicerad)')
     expect(markup).toContain('Ingen av bolagets mallar använder fältet ännu.')

@@ -2,7 +2,9 @@
  * The three company settings the contract templates print (20261222741000):
  * the withdrawal information web address (bolag.angerratt_webb), the district
  * court for disputes with business customers (bolag.tingsratt) and the payment
- * method (avtal.betalningssatt). The checks are the column constraints'
+ * method (avtal.betalningssatt). The payment method text is derived from the
+ * company's list of payment methods (20261222940000,
+ * /admin/company-settings/betalsatt) and is not edited here. The checks are the column constraints'
  * conditions, so the editor can explain a refusal in Swedish before the
  * database is asked; the writer (gridex_update_company_contract_document_settings_v1)
  * checks again.
@@ -35,6 +37,8 @@ export type ContractDocumentCompanySettingDefinition = {
   maxLength: number
   inputType: 'url' | 'text'
   invalidMessage: string
+  /** Derived from another company setting: shown here, changed on that page. */
+  derivedFrom?: { href: string; linkLabel: string }
 }
 
 export const CONTRACT_DOCUMENT_COMPANY_SETTINGS: readonly ContractDocumentCompanySettingDefinition[] = Object.freeze([
@@ -66,13 +70,17 @@ export const CONTRACT_DOCUMENT_COMPANY_SETTINGS: readonly ContractDocumentCompan
     column: 'contract_payment_method',
     field: 'avtal.betalningssatt',
     label: 'Betalningssätt',
-    hint: 'Hur kunden betalar. Ett avtal med autogiro visar Autogiro i stället.',
-    example: 'Faktura via bankgiro',
+    hint: 'Skrivs automatiskt från betalsätten som bolaget erbjuder.',
+    example: 'Faktura via bankgiro med OCR-nummer eller autogiro (efter kundens medgivande)',
     maxLength: 120,
     inputType: 'text',
-    invalidMessage: 'Betalningssättet ska vara 2–120 tecken, till exempel Faktura via bankgiro.',
+    invalidMessage: 'Betalningssättet ändras under Betalsätt i bolagsinställningarna.',
+    derivedFrom: { href: '/admin/company-settings/betalsatt', linkLabel: 'Ändra bolagets betalsätt' },
   },
 ])
+
+/** The settings the owner writes in the contract settings form. */
+export const EDITABLE_CONTRACT_DOCUMENT_COMPANY_SETTINGS = CONTRACT_DOCUMENT_COMPANY_SETTINGS.filter((setting) => !setting.derivedFrom)
 
 export function contractDocumentCompanySetting(key: ContractDocumentCompanySettingKey): ContractDocumentCompanySettingDefinition {
   return CONTRACT_DOCUMENT_COMPANY_SETTINGS.find((setting) => setting.key === key)!
@@ -108,14 +116,14 @@ export type ContractDocumentCompanySettingsValidation = {
 
 /**
  * Trims each value; an empty value clears the setting (null). Every other
- * value must pass the setting's column constraint.
+ * value must pass the setting's column constraint. A derived setting is ignored.
  */
 export function validateContractDocumentCompanySettings(
   input: Partial<Record<ContractDocumentCompanySettingKey, unknown>> | null | undefined,
 ): ContractDocumentCompanySettingsValidation {
   const values: ContractDocumentCompanySettings = { ...EMPTY_CONTRACT_DOCUMENT_COMPANY_SETTINGS }
   const errors: ContractDocumentCompanySettingsValidation['errors'] = {}
-  for (const setting of CONTRACT_DOCUMENT_COMPANY_SETTINGS) {
+  for (const setting of EDITABLE_CONTRACT_DOCUMENT_COMPANY_SETTINGS) {
     const raw = input?.[setting.key]
     if (raw !== undefined && raw !== null && typeof raw !== 'string') {
       errors[setting.key] = setting.invalidMessage
