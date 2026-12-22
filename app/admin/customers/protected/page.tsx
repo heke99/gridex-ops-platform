@@ -1,19 +1,20 @@
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
-import { PROTECTED_IDENTITY_PERMISSION, readProtectedIdentityCases, type ProtectedIdentityCase } from '@/lib/customers/protectedIdentity'
+import { PROTECTED_IDENTITY_PERMISSION, PROTECTION_CLASSES, readProtectedIdentityCases, type ProtectedIdentityCase } from '@/lib/customers/protectedIdentity'
 import { formatAdminDateTime } from '@/lib/ui/format'
 import { bindProtectedIdentityAction, registerProtectedIdentityAction, revokeProtectedIdentityAction } from './actions'
-import { HISTORY_LABELS, PROTECTED_RESULTS, protectedErrorMessage } from './feedback'
+import { CLASS_LABELS, HISTORY_LABELS, PROTECTED_RESULTS, protectedErrorMessage } from './feedback'
 import RevealGridCustomerId from './RevealGridCustomerId'
 
 export const dynamic = 'force-dynamic'
 
-const TITLE = 'Skyddad folkbokföring'
+const TITLE = 'Skyddade kunder'
 const field = 'mt-1 block w-full rounded border border-slate-400 p-2'
 const one = (value: string | string[] | undefined) => typeof value === 'string' ? value : undefined
 
 function nextStep(item: ProtectedIdentityCase): string {
+  if (item.protectionClass !== 'population_registration') return 'Inget. Kundens ordinarie id används i marknadens meddelanden enligt de vanliga rutinerna.'
   if (!item.points.length) return 'Kunden saknar anläggning. Lägg till anläggningen och koppla sedan nätföretagets kund-id.'
   const missing = item.points.filter(point => !point.binding).length
   if (missing) return `Nätföretagets kund-id saknas för ${missing} av ${item.points.length} anläggningar. Hämta det direkt från kunden.`
@@ -45,16 +46,20 @@ export default async function ProtectedCustomersPage({ searchParams }: { searchP
       {error ? <p role="alert" className="rounded bg-red-50 p-3 text-red-800">{error}</p> : null}
       {ok ? <p role="status" className="rounded bg-emerald-50 p-3 text-emerald-800">{ok}</p> : null}
       <p className="text-sm">
-        Registrera bara kunder med skyddad folkbokföring. Då används nätföretagets kund-id i stället för de personuppgifter
-        kunden en gång lämnade (Elmarknadshandboken 26B, avsnitt 1.2.1). Vid sekretessmarkering används ordinarie uppgifter i
-        marknadens meddelanden, och vid nya personuppgifter gäller den nya identiteten. De fallen registreras inte här.
-        Skriv inga personuppgifter i referenser eller orsaker.
+        Välj skyddstyp. Vid skyddad folkbokföring används nätföretagets kund-id i stället för de personuppgifter kunden en
+        gång lämnade (Elmarknadshandboken 26B, avsnitt 1.2.1). Vid sekretessmarkering och fingerade uppgifter används kundens
+        ordinarie id enligt de vanliga rutinerna. För alla tre typerna visas uppgifterna bara för den som har behörigheten.
+        Skyddet gäller alla kundkort som har slagits ihop. Skriv inga personuppgifter i referenser eller orsaker.
       </p>
 
       <section aria-labelledby="registrera">
         <h2 id="registrera" className="mb-2 text-lg font-semibold">Registrera skydd</h2>
         <form action={registerProtectedIdentityAction} className="grid gap-3 text-sm sm:grid-cols-3">
           <label>Kundnummer<input name="customer_ref" required maxLength={100} autoComplete="off" className={field} /></label>
+          <label>Skyddstyp<select name="protection_class" required defaultValue="" className={field}>
+            <option value="" disabled>Välj skyddstyp</option>
+            {PROTECTION_CLASSES.map(value => <option key={value} value={value}>{CLASS_LABELS[value]}</option>)}
+          </select></label>
           <Evidence />
           <button className="justify-self-start rounded border border-emerald-700 px-3 py-2">Registrera</button>
         </form>
@@ -70,6 +75,7 @@ export default async function ProtectedCustomersPage({ searchParams }: { searchP
               <Link className="underline" href={`/admin/customers/${item.customerId}`}>Kund {item.customerNumber ?? 'utan kundnummer'}</Link>
               {item.revokedAt ? ' · avslutat' : ''}
             </h3>
+            <p>{CLASS_LABELS[item.protectionClass]}</p>
             <p>Registrerat {formatAdminDateTime(item.registeredAt, '')} · underlag {item.evidenceReference ?? 'saknas'}{item.evidenceDate ? ` (${item.evidenceDate})` : ''}</p>
             {item.revokedAt ? <p>Avslutat {formatAdminDateTime(item.revokedAt, '')}: {item.revokeReason ?? 'orsak saknas'}</p>
               : <p><strong>Nästa steg:</strong> {nextStep(item)}</p>}
