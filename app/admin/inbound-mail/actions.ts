@@ -11,6 +11,7 @@ import {
   runInboundEdielMailEngine,
   syncActiveInboundProcessingJobForMessageWithReason,
 } from "@/lib/inbound-mail/edielMailboxPoller";
+import { closeUnreadableMailCase, concludedUnreadable } from "@/lib/inbound-mail/unreadableMailCase";
 import { supabaseService } from "@/lib/supabase/service";
 import { resolveImapSecureForSave } from "@/lib/inbound-mail/imapTls";
 
@@ -331,6 +332,10 @@ export async function reprocessInboundEmailAction(formData: FormData) {
     inboundEmailMessageId: id,
     outcomeStatus: outcome.status,
   });
+  // Mejlet är färdigbehandlat. Ett ärende om att det inte gick att läsa får då inte stå kvar.
+  if (outcome.status !== "manual_review") {
+    await closeUnreadableMailCase({ mailId: id, companyId: outcome.companyId, resolution: "mail_became_readable", actorUserId: admin.userId });
+  }
   revalidatePath("/admin/inbound-mail");
   revalidatePath(`/admin/inbound-mail/${id}`);
   const feedback = new URLSearchParams({ reprocess: outcome.status, job_sync: jobSync });
@@ -356,7 +361,7 @@ export async function resolveInboundManualReviewAction(formData: FormData) {
 
   const jobLookup = await supabaseService
     .from("inbound_processing_jobs")
-    .select("id, inbound_email_message_id, status, review_resolved_at")
+    .select("id, inbound_email_message_id, status, review_resolved_at, inbound_email_messages(company_id, match_status)")
     .eq("id", jobId)
     .maybeSingle();
   if (jobLookup.error) throw jobLookup.error;
@@ -365,6 +370,17 @@ export async function resolveInboundManualReviewAction(formData: FormData) {
   }
   if (jobLookup.data.inbound_email_message_id !== inboundEmailMessageId) {
     throw new Error("inbound_processing_job_message_mismatch");
+  }
+
+  // Granskningen av ett oläsbart mejl avslutas, och då även ärendet för mejlet. Ärendet stängs först:
+  // går det inte att stänga är granskningen kvar och kan avslutas igen.
+  const mail = [jobLookup.data.inbound_email_messages].flat()[0];
+  if (nextStatus !== "queued" && jobLookup.data.status === "manual_review" && !jobLookup.data.review_resolved_at &&
+      concludedUnreadable(mail?.match_status)) {
+    await closeUnreadableMailCase({
+      mailId: inboundEmailMessageId, companyId: mail?.company_id ?? null,
+      resolution: "manual_review_resolved", actorUserId: admin.userId,
+    });
   }
 
   const { error } = await supabaseService.rpc("canonical_resolve_inbound_manual_review", {

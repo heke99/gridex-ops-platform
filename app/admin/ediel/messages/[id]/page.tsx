@@ -545,7 +545,16 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  </form>
  ) : null}
 
- {message.direction === 'inbound' ? (
+ {String(message.message_standard) === 'email' ? (
+ <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+ Mejlet innehåller inget läsbart Ediel-meddelande. Det finns ingen kvittens att räkna om.
+ {message.inbound_email_message_id ? (
+ <Link href={`/admin/inbound-mail/${message.inbound_email_message_id}`} className="mt-1 block text-sm font-semibold underline">
+ Öppna mejlet för att processa om det
+ </Link>
+ ) : null}
+ </div>
+ ) : message.direction === 'inbound' ? (
  <form action={recalculateInboundAckAction} className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
  <input type="hidden" name="edielMessageId" value={message.id} />
  <button
