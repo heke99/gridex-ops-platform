@@ -4,6 +4,7 @@ import {
   CONTRACT_RENEWAL_SAMPLE_VARIABLES,
   CONTRACT_RENEWAL_TEMPLATE_VARIABLES,
 } from './contractRenewalEmails'
+import { CREDIT_NOTE_EMAIL_VARIABLE_CONTRACTS, CREDIT_NOTE_SAMPLE_VARIABLES, CREDIT_NOTE_TEMPLATE_VARIABLES } from './creditNoteEmails'
 
 export const EMAIL_TEMPLATE_VARIABLES = [
   'customer_name',
@@ -42,6 +43,7 @@ export const EMAIL_TEMPLATE_VARIABLES = [
   'customer_service_contact',
   // QB23: the facts of renewal and end notices (lib/email/contractRenewalEmails.ts).
   ...CONTRACT_RENEWAL_TEMPLATE_VARIABLES,
+  ...CREDIT_NOTE_TEMPLATE_VARIABLES,
 ] as const
 
 export type EmailTemplateVariable = (typeof EMAIL_TEMPLATE_VARIABLES)[number]
@@ -245,6 +247,7 @@ export const EMAIL_EVENT_VARIABLE_CONTRACTS = {
   ),
   // QB23: renewal information, reminder and confirmation (lib/email/contractRenewalEmails.ts).
   ...CONTRACT_RENEWAL_EMAIL_VARIABLE_CONTRACTS,
+  ...CREDIT_NOTE_EMAIL_VARIABLE_CONTRACTS,
 } satisfies Record<string, EmailEventVariableContract>
 
 const CONTRACT_BY_TEMPLATE = new Map(
@@ -304,6 +307,7 @@ export const EMAIL_TEMPLATE_SAMPLE_VARIABLES: Record<EmailTemplateVariable, stri
   support_url: 'https://www.example.invalid/kundservice',
   customer_service_contact: 'e-post support@example.invalid, telefon +46 8 000 00 00',
   ...CONTRACT_RENEWAL_SAMPLE_VARIABLES,
+  ...CREDIT_NOTE_SAMPLE_VARIABLES,
 }
 
 export function sampleEmailVariablesForEvent(eventOrTemplateKey: string) {

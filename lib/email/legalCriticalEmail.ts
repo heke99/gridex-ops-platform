@@ -21,6 +21,8 @@ export const LEGAL_OR_CRITICAL_EMAIL_KEYS: readonly string[] = [
   'contract.renewal_information',
   'contract.renewal_confirmation',
   'withdrawal.portal_late_notice',
+  // ML 17 kap.: the credit note itself reaches the customer.
+  'invoice.credit_note_issued',
 ]
 
 export function isLegalOrCritical(input: { legalOrCritical?: boolean; eventKey?: string | null; templateKey?: string | null }) {

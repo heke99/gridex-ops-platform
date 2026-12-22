@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { isAnalyticsCronAuthorized, listAnalyticsCompanyIds } from '@/lib/analytics/cron'
 import { analyticsCronFailure, analyticsCronResponse, runAnalyticsCompanyBatch } from '@/lib/analytics/cronBatch'
+import { sendMissingCreditNoteEmails } from '@/lib/billing/creditNoteEmail'
 import { runInvoiceDeadlineControl } from '@/lib/billing/invoiceDeadlineControl'
 import { stockholmHourForInstant } from '@/lib/time/stockholm'
 
@@ -21,6 +22,7 @@ export async function GET(request: NextRequest) {
     const companies = await listAnalyticsCompanyIds()
     const { results, failed } = await runAnalyticsCompanyBatch(job, companies, async (companyId) => {
       await runInvoiceDeadlineControl({ companyId, now })
+      await sendMissingCreditNoteEmails(companyId, now)
       return {}
     })
     return analyticsCronResponse({ checked: results.length, failed })

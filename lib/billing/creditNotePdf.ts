@@ -1,6 +1,7 @@
 import { wrapPdfLines, type PdfLine } from '@/lib/customer-contracts/agreementPdf'
-import { formatCopyMoney, InvoiceCopyUnavailableError, ore, renderPdfLines, type InvoiceCopySeller } from '@/lib/billing/invoiceCopyPdf'
-import type { IssuedCreditNote } from '@/lib/billing/creditNotes'
+import { formatCopyMoney, InvoiceCopyUnavailableError, loadInvoiceCopySeller, ore, renderPdfLines, type InvoiceCopySeller } from '@/lib/billing/invoiceCopyPdf'
+import { readInvoiceCreditNotes, readInvoiceLineLabels, type IssuedCreditNote } from '@/lib/billing/creditNotes'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
 export type CreditNotePdfInput = {
@@ -18,7 +19,8 @@ function cents(value: unknown): number {
   return amount
 }
 
-function name(customer: Record<string, unknown> | null): string | null {
+/** The customer's name as documents show it. */
+export function creditNoteBuyerName(customer: Record<string, unknown> | null): string | null {
   const text = (key: string) => typeof customer?.[key] === 'string' && (customer[key] as string).trim() ? (customer[key] as string).trim() : null
   return text('company_name') ?? text('full_name') ?? ([text('first_name'), text('last_name')].filter(Boolean).join(' ') || null)
 }
@@ -48,7 +50,7 @@ export function buildCreditNoteLines({ note, originalIssuedAt, labels, seller, c
   if (seller.vatNumber) push(`Momsregistreringsnummer: ${seller.vatNumber}`)
   for (const line of seller.addressLines) push(line)
   if (seller.supportEmail) push(`E-post: ${seller.supportEmail}`)
-  const buyer = name(customer)
+  const buyer = creditNoteBuyerName(customer)
   if (buyer) {
     push('')
     push('KUND', 'heading')
@@ -61,7 +63,7 @@ export function buildCreditNoteLines({ note, originalIssuedAt, labels, seller, c
     const rate = Number(line.vatRate)
     if (!line.vatRate.trim() || !Number.isFinite(rate)) throw new InvoiceCopyUnavailableError('credit_note_vat_rate')
     const percent = `${Math.round(rate * 10000) / 100} %`.replace('.', ',')
-    push(`${labels.get(line.originalLineId) ?? 'Fakturarad'}: ${formatCopyMoney(cents(line.amountExVat))} exkl. moms (moms ${percent}: ${formatCopyMoney(cents(line.vatAmount))})`)
+    push(`${line.label ?? (line.originalLineId ? labels.get(line.originalLineId) : undefined) ?? 'Fakturarad'}: ${formatCopyMoney(cents(line.amountExVat))} exkl. moms (moms ${percent}: ${formatCopyMoney(cents(line.vatAmount))})`)
     const current = vat.get(percent) ?? { ex: 0, vat: 0 }
     vat.set(percent, { ex: current.ex + cents(line.amountExVat), vat: current.vat + cents(line.vatAmount) })
   }
@@ -74,6 +76,33 @@ export function buildCreditNoteLines({ note, originalIssuedAt, labels, seller, c
   push('')
   push('När beloppet dras av på en faktura står kreditnotans nummer på den fakturan.', 'small')
   return lines
+}
+
+type Row = Record<string, unknown>
+export type LoadedCreditNote = {
+  note: IssuedCreditNote
+  invoice: { customer_id: string; issued_at: string | null; invoice_export_item_id: string | null }
+  customer: Row | null
+  /** Null when the company's legal name is missing. */
+  pdf: Buffer | null
+}
+
+/** One issued credit note of one invoice in the company, with its document. Null when it is not there. */
+export async function loadCreditNotePdf(companyId: string, invoiceId: string, noteId: string): Promise<LoadedCreditNote | null> {
+  const found = await tenantSelect(companyId, 'customer_invoices', 'id,customer_id,issued_at,invoice_export_item_id').eq('id', invoiceId).maybeSingle()
+  if (found.error) throw found.error
+  const invoice = found.data as unknown as LoadedCreditNote['invoice'] | null
+  if (!invoice) return null
+  const [notes, labels, seller, customer] = await Promise.all([
+    readInvoiceCreditNotes(companyId, invoiceId), readInvoiceLineLabels(companyId, invoiceId), loadInvoiceCopySeller(companyId),
+    tenantSelect(companyId, 'customers', 'id,company_name,full_name,first_name,last_name,customer_number,email,invoice_email').eq('id', invoice.customer_id).maybeSingle(),
+  ])
+  if (customer.error) throw customer.error
+  const note = notes.find(entry => entry.creditNoteId.toLowerCase() === noteId.toLowerCase())
+  if (!note) return null
+  const buyer = customer.data as unknown as Row | null
+  return { note, invoice, customer: buyer, pdf: seller ? await renderCreditNotePdf({ note, originalIssuedAt: invoice.issued_at, seller,
+    labels: new Map(labels.map(line => [line.id, line.label])), customer: buyer }) : null }
 }
 
 export async function renderCreditNotePdf(input: CreditNotePdfInput): Promise<Buffer> {

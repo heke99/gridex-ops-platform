@@ -8,7 +8,9 @@ import { tenantSelect } from '@/lib/supabase/tenantQuery'
 const uuid = z.string().regex(UUID_PATTERN)
 const money = z.string().regex(/^-?[0-9]+\.[0-9]{2}$/)
 export const creditNoteReceiptLinesSchema = z.array(z.object({
-  originalLineId: uuid, vatRate: z.string(), amountExVat: money, vatAmount: money, amountIncVat: money,
+  // A line of a consolidated invoice has no stored invoice line; it carries the frozen description instead.
+  originalLineId: uuid.nullable(), label: z.string().min(1).optional(),
+  vatRate: z.string(), amountExVat: money, vatAmount: money, amountIncVat: money,
 }).strict()).min(1)
 const noteSchema = z.object({
   creditNoteId: uuid,

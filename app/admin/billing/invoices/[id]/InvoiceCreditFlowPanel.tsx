@@ -18,7 +18,7 @@ type State =
   | { kind: 'loading' }
   | { kind: 'review'; shown: Shown; message?: string }
   | { kind: 'issuing'; shown: Shown }
-  | { kind: 'issued'; number: string; noteId: string; originalNumber: string; amount: string }
+  | { kind: 'issued'; number: string; noteId: string; originalNumber: string; amount: string; customerNotice: string | null }
 
 const money = (value: string) => formatInvoiceMoney(Number(value), 'SEK')
 const unconfirmed = 'Svaret kunde inte bekräftas. Försök igen med samma knapp: kreditnotan kan inte utfärdas två gånger.'
@@ -132,7 +132,8 @@ function CreditNoteForm({ flow }: { flow: InvoiceCreditFlow }) {
         setState({ kind: 'review', shown, message: unconfirmed })
         return
       }
-      setState({ kind: 'issued', number, noteId, originalNumber: body.original_invoice_number, amount: body.amount_inc_vat })
+      setState({ kind: 'issued', number, noteId, originalNumber: body.original_invoice_number, amount: body.amount_inc_vat,
+        customerNotice: 'customer_notice' in body && typeof body.customer_notice === 'string' ? body.customer_notice : null })
       router.refresh()
     } catch {
       setState({ kind: 'review', shown, message: unconfirmed })
@@ -146,6 +147,7 @@ function CreditNoteForm({ flow }: { flow: InvoiceCreditFlow }) {
       <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
         <p className="font-semibold">Kreditnota {state.number} är utfärdad.</p>
         <p className="mt-1">Den ändrar faktura {state.originalNumber} med {money(state.amount)} inkl. moms. När fakturan är skickad dras beloppet av på kundens nästa faktura. Hur mycket som återstår att dra av syns på kundkortet.</p>
+        {state.customerNotice ? <p className="mt-1">{state.customerNotice}</p> : null}
         <a href={`/api/internal/invoices/${flow.invoiceId}/credit/${state.noteId}`} className="mt-2 inline-block font-semibold underline">Ladda ner kreditnota (PDF)</a>
       </div>
     )
