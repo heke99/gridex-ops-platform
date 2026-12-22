@@ -5,20 +5,21 @@ import { useActionState } from 'react'
 import { ESTIMATE_METHOD_LABEL } from '@/lib/billing/estimatedConsumptionText'
 import { estimatedInvoiceAction, type EstimateFormState } from './estimateActions'
 
-type Props = { companyId: string; meteringPointId: string; month: string }
+type Props = { companyId: string; customerId: string; meteringPointId: string; month: string }
 
 const day = (instant: string, lastDay = false) => new Date(Date.parse(instant) - (lastDay ? 1 : 0)).toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm' })
 const kwh = (value: number) => `${value.toLocaleString('sv-SE', { maximumFractionDigits: 1 })} kWh`
 
-export default function EstimatedInvoiceForm({ companyId, meteringPointId, month }: Props) {
+export default function EstimatedInvoiceForm({ companyId, customerId, meteringPointId, month }: Props) {
   const [state, submit, pending] = useActionState<EstimateFormState, FormData>(estimatedInvoiceAction, { kind: 'idle' })
-  const reasonId = `estimate-reason-${meteringPointId}-${month}`
+  const reasonId = `estimate-reason-${customerId}-${meteringPointId}-${month}`
   if (state.kind === 'ready') {
     return <p role="status" className="text-sm text-emerald-900">Underlaget är klart. Gå till <Link className="underline" href={`/admin/billing?month=${month}`}>Fakturor</Link> och förbered månadens fakturor. En faktura på uppskattad förbrukning märks som preliminär.</p>
   }
   return (
     <form action={submit} className="space-y-3">
       <input type="hidden" name="expected_company_id" value={companyId} />
+      <input type="hidden" name="customer_id" value={customerId} />
       <input type="hidden" name="metering_point_id" value={meteringPointId} />
       <input type="hidden" name="month" value={month} />
       {state.kind === 'unavailable' ? <p role="alert" className="text-sm text-rose-900">{state.reason}</p> : null}

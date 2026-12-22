@@ -6,10 +6,12 @@ import { offerSaleBlock } from "@/lib/pricing/offerSaleBlock";
 import { persistWebsiteQuote } from "@/lib/pricing/websiteQuotes";
 import { loadPreContractInformation, type QuoteContractTerms } from "@/lib/website/preContractInformationData";
 import { offerNoticeDays } from "@/lib/contracts/offerNotice";
+import { baseAmountsForComponents } from "@/lib/pricing/baseAmounts";
 import { calculateBasePrice } from "@/lib/pricing/basePriceCalculator";
 import { assessCanonicalInvoiceFee } from "@/lib/pricing/canonicalInvoiceFee";
 import { ELECTRICITY_INVOICE_FEE_FORBIDDEN } from "@/lib/pricing/electricityInvoiceFee";
 import { buildCanonicalContractSnapshot } from "@/lib/pricing/contractSnapshot";
+import { divideInvoiceDecimals, invoiceDecimal, invoiceSourceDecimal } from "@/lib/pricing/exactInvoiceDecimal";
 import { finalizePricingPreview } from "@/lib/pricing/pricePreviewBuilder";
 import { calculatePriceComponents } from "@/lib/pricing/priceComponentCalculator";
 import {
@@ -617,6 +619,9 @@ export async function calculateOfferQuote(input: {
     );
   }
 
+  // The quote and the invoice use one calculation (docs/billing/rounding-policy.md): percentage
+  // rows are taken from the unrounded price and every row is rounded once, as in engine.ts.
+  const rounding = "invoice_decimal_v1" as const;
   let config: Awaited<ReturnType<typeof resolvePricingConfiguration>>;
   try {
     // AVT-009: the published offer's own fees must be in the price it is sold at.
@@ -636,6 +641,7 @@ export async function calculateOfferQuote(input: {
       companyId: input.client.company_id,
       underlay,
       contract: null,
+      rounding,
     });
   } catch (error) {
     if (error instanceof UnreadableSnapshotComponentError || error instanceof FrozenFeesMissingError) {
@@ -658,6 +664,7 @@ export async function calculateOfferQuote(input: {
         billingMonth,
         pricePlanVersionId: offer.price_plan_version_id,
         fixedSekPerKwh,
+        rounding,
         purpose: "quote_preview",
         requiredResolution:
           pricingInterval === "hourly" || pricingInterval === "quarterly"
@@ -695,34 +702,20 @@ export async function calculateOfferQuote(input: {
       "offer_reference",
     );
   }
+  if (fixedOrePerKwh !== null) {
+    sourceValues.exactFixedSekPerKwh = divideInvoiceDecimals(invoiceSourceDecimal(fixedOrePerKwh, fixedOrePerKwh), invoiceDecimal(100));
+  }
   const base = calculateBasePrice({
     underlay,
     components: config.baseComponents,
     sourceValues,
+    rounding,
   });
-  const spotAmountExVat = base.lines
-    .filter((line) => line.metadata?.source_type === "spot")
-    .reduce((sum, line) => sum + line.amountExVat, 0);
-  const portfolioAmountExVat = base.lines
-    .filter((line) => line.metadata?.source_type === "portfolio")
-    .reduce((sum, line) => sum + line.amountExVat, 0);
   const components = calculatePriceComponents({
     underlay,
     components: config.priceComponents,
-    baseAmountExVat: base.lines.reduce(
-      (sum, line) => sum + line.amountExVat,
-      0,
-    ),
-    spotAmountExVat: base.lines.some(
-      (line) => line.metadata?.source_type === "spot",
-    )
-      ? spotAmountExVat
-      : null,
-    portfolioAmountExVat: base.lines.some(
-      (line) => line.metadata?.source_type === "portfolio",
-    )
-      ? portfolioAmountExVat
-      : null,
+    ...baseAmountsForComponents(base.lines),
+    rounding,
     vatRate: config.vatRate,
   });
   const preview = finalizePricingPreview({
@@ -730,6 +723,7 @@ export async function calculateOfferQuote(input: {
     warnings: [...config.warnings, ...base.warnings, ...components.warnings],
     errors: [...base.errors, ...components.errors],
     vatRate: config.vatRate,
+    rounding,
   });
 
   if (preview.status === "failed") {

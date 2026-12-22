@@ -29,6 +29,7 @@ import { listCustomerContractDocuments } from '@/lib/customer-contracts/document
 import { loadManualContractFormOptions } from '@/lib/customer-contracts/documentFields'
 import { listContractPowerOfAttorneyDocuments, type ContractPowerOfAttorneyDocument } from '@/lib/customer-contracts/signedContractAccess'
 import SendSignedContractCopyForm from './SendSignedContractCopyForm'
+import ContractMeteringPointForm from './ContractMeteringPointForm'
 import SupplyContractChangeForm from './SupplyContractChangeForm'
 import DeliveredWithdrawalForm from './DeliveredWithdrawalForm'
 import { canChangeSupplyContract } from '@/lib/customer-contracts/supplyContractChange'
@@ -593,6 +594,10 @@ export default async function CustomerContractsCard({
  )}
  </div>
 
+ {!contract.metering_point_id && contract.signed_at && ['signed', 'active'].includes(contract.status) && contract.energy_direction !== 'production' ? (
+ <ContractMeteringPointForm customerId={customerId} contractId={contract.id} canChoose={canEdit}
+ points={meteringPointOptions.filter((point) => point.siteId && point.siteId === (contract.customer_site_id ?? contract.site_id))} />
+ ) : null}
  <SupplyContractChangeForm customerId={customerId} contractId={contract.id} change={supplyContractChanges?.get(contract.id) ?? null}
  unavailable={supplyContractChanges === null} canChange={canEdit && canChangeSupplyContract(contract, contracts)} canDecide={canEdit} />
  <DeliveredWithdrawalForm customerId={customerId} contractId={contract.id} view={withdrawalSettlements?.get(contract.id) ?? null} withdrawal={contractWithdrawals?.get(contract.id) ?? null} unavailable={withdrawalSettlements === null || contractWithdrawals === null}

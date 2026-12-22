@@ -1,3 +1,4 @@
+import { meteringPointForCustomer } from '@/lib/billing/customerMeteringPoint'
 import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
 import { InvoiceApprovalSelectionChangedError, invoiceExportItemHasCompetingDraft, readInvoiceApprovalSelection, type InvoiceApprovalSelectionEntry } from '@/lib/billing/invoiceApprovalSelection'
 import {
@@ -185,7 +186,7 @@ async function loadApprovalSnapshotSources(companyId: string, context: Awaited<R
   ])
   for (const result of [site, meteringPoint, contract, distribution]) if (result?.error) throw result.error
   const row = (result: typeof site) => (result?.data ?? null) as Row | null
-  return { site: row(site), meteringPoint: row(meteringPoint), contract: row(contract), distribution: row(distribution) }
+  return { site: row(site), meteringPoint: meteringPointForCustomer(row(meteringPoint), context.item.customer_id), contract: row(contract), distribution: row(distribution) }
 }
 
 /** An approval stored before the snapshot existed reads the distribution row prepared for the item. */

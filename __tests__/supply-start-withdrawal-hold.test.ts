@@ -71,6 +71,7 @@ vi.mock('@/lib/supabase/service', () => ({
     from,
     rpc: async (name: string) => {
       if (name === 'gridex_manual_supplier_start_floor_v1') return { data: null, error: null }
+      if (name === 'gridex_supply_start_after_other_customer_v1') return { data: { open: false, earliestStartDate: null }, error: null }
       throw new Error(`undeclared service rpc ${name}`)
     },
   },

@@ -59,6 +59,7 @@ function database(currentSite: CustomerSiteRow | null, proofFloor: string | null
       snapshotProofCalls.push(args)
       return { data: snapshotProof, error: snapshotProofError ? { message: snapshotProofError } : null }
     }
+    if (name === 'gridex_supply_start_after_other_customer_v1') return { data: { open: false, earliestStartDate: null }, error: null }
     throw new Error(`Service port cannot perform caller operation: ${name}`)
   })
   const client = {

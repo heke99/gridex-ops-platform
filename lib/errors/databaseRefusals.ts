@@ -38,6 +38,7 @@ const LOGIN_CONFLICT: Entry = {
 const UNDERLAY_CHANGED: Entry = { message: 'Underlaget sparades inte: mätvärdena ändrades medan det skapades. Skapa underlaget igen.', ...UNDERLAYS }
 const METER_VALUES_OUTSIDE: Entry = { message: 'Underlaget sparades inte: ett mätvärde ligger utanför kundens leveransperiod. Kontrollera leveransens start och slut på kundkortet och skapa underlaget igen.', ...UNDERLAYS }
 const METER_VALUE_WITHOUT_SOURCE: Entry = { message: 'Underlaget sparades inte: ett mätvärde saknar koppling till meddelandet från nätägaren eller till leveransen. Hämta in mätvärdet igen och skapa underlaget på nytt.', ...UNDERLAYS }
+const ALREADY_RECONCILED = 'Fakturan krediterades inte: den är redan avstämd mot uppmätt förbrukning och krediteras i avstämningen. En kreditnota till skulle ge kunden pengarna två gånger.'
 const RECONCILE_AGAIN: Entry = { message: 'Avstämningen gjordes inte: ett underlag för samma period har ändrats eller redan skapats. Skapa månadens underlag igen, så prövas avstämningen på nytt.', ...UNDERLAYS }
 const PARTNER_NOT_SENT = 'Fakturan skickades inte: innehållet stämmer inte med den godkända fakturan. Bered och godkänn fakturan på nytt.'
 const DEDUCTION_CHANGED = 'Kreditnotornas avdrag ändrades före utskicket. Fakturan skickades inte och kan skickas igen.'
@@ -112,7 +113,7 @@ const REFUSALS: Record<string, Entry> = {
   terms_change_price_unchanged: 'Priset är detsamma som i dag. Ange det nya priset från meddelandet.',
   terms_change_price_already_applied: 'Det nya priset är redan godkänt och kan inte ändras. Skicka ett nytt meddelande om priset ska ändras igen.',
   terms_change_price_not_due: 'Dagen i meddelandet har inte kommit än. Det tidigare priset gäller tills dess.',
-  terms_change_price_lower_already_invoiced: 'Priset sänks, men tiden efter dagen i meddelandet är redan fakturerad med det tidigare priset. Kreditera de fakturorna först och godkänn sedan priset.',
+  terms_change_price_lower_already_invoiced: 'Priset sänks, men tiden efter dagen i meddelandet är redan fakturerad med det tidigare priset. Kreditera hela beloppet på de fakturorna och godkänn sedan priset. Den krediterade tiden faktureras inte om automatiskt: skapa en uppgift om rättning på fakturan.',
   terms_change_price_lower_mid_month: 'Priset sänks mitt i en månad, och avtalets prismodell kan bara byta pris vid ett månadsskifte. Skicka ett nytt meddelande där sänkningen gäller från den första i en månad.',
 
   // The facility values of a contract
@@ -177,6 +178,8 @@ const REFUSALS: Record<string, Entry> = {
   withdrawal_settlement_not_found: 'Det finns inget beslut att ta för avtalet. Ladda om kundkortet och kontrollera att ångern är registrerad.',
 
   // Refunds and credits
+  contract_metering_point_contract_missing: 'Avtalet hittades inte för kunden. Ladda om kundkortet.',
+  contract_metering_point_forbidden: 'Du saknar behörighet att ändra kundens avtal.',
   customer_refund_amount_mismatch: 'Beloppet stämmer inte med återbetalningen. Betala ut hela beloppet och ange det som det står på kundkortet.',
   customer_refund_changed: 'Det finns redan en återbetalning för samma sak med ett annat belopp. Ladda om kundkortet och kontrollera den.',
   customer_refund_credit_already_deducted: 'Kreditnotan är redan avdragen på en faktura och kan inte också betalas ut.',
@@ -207,11 +210,15 @@ const REFUSALS: Record<string, Entry> = {
   // Reconciliation of a preliminary invoice against the measured consumption
   preliminary_reconciliation_invoice_already_credited: 'Avstämningen gjordes inte: den preliminära fakturan är redan krediterad. Fakturera den uppmätta förbrukningen utan ny kreditering.',
   preliminary_reconciliation_month_open: { message: 'Avstämningen gjordes inte: månaden är inte låst. Lås månaden, eller skapa underlaget igen med mätvärdena.', ...BILLING },
-  preliminary_reconciliation_invoice_invalid: 'Avstämningen gjordes inte: den preliminära fakturan är inte utfärdad som en egen faktura. En samlingsfaktura stäms av för hand genom kreditering och ny faktura.',
+  preliminary_reconciliation_invoice_invalid: 'Avstämningen gjordes inte: den preliminära fakturan är inte utfärdad som en egen faktura. Utfärda den preliminära fakturan först och skapa sedan underlaget igen.',
   preliminary_reconciliation_invoice_lines_required: 'Avstämningen gjordes inte: raderna på den preliminära fakturan stämmer inte med fakturans summa. Kontrollera fakturan och kreditera den för hand.',
   preliminary_reconciliation_original_invalid: { message: 'Avstämningen gjordes inte: underlaget bygger inte på en uppskattad förbrukning.', ...UNDERLAYS },
   preliminary_reconciliation_charge_invalid: RECONCILE_AGAIN,
   preliminary_reconciliation_conflict: RECONCILE_AGAIN,
+
+  single_invoice_credit_already_reconciled: ALREADY_RECONCILED,
+  invoice_group_credit_already_reconciled: ALREADY_RECONCILED,
+  invoice_group_estimate_billed_separately: 'Samlingsfakturan bereddes inte: en anläggning faktureras på uppskattad förbrukning och får en egen faktura. Bered fakturorna igen.',
 
   // Issuing and sending an invoice
   single_invoice_lines_source_missing: { message: 'Fakturan utfärdades inte: den saknar koppling till sin prisberäkning, så fakturaraderna kan inte skapas. Bered fakturan på nytt.', ...BILLING },

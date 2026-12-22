@@ -118,7 +118,7 @@ Rättade fel som hittades under arbetet:
 - `notice_days` saknas i portalens API och kräver en ny OpenAPI-version. Nordfins fil är oförändrad.
 - Samma avvikande nätägarsvar skapar en ny öppen rad vid varje försök.
 
-### 3.3 Nya fel från helgranskningen 2026-12-22 (ej rättade)
+### 3.3 Nya fel från helgranskningen 2026-12-22 (resultat i 3.4)
 
 S = samordnaren har läst kodvägen själv. G = granskarens fynd, ska bekräftas med ett rött test före rättning.
 
@@ -181,6 +181,31 @@ S = samordnaren har läst kodvägen själv. G = granskarens fynd, ska bekräftas
 | **N38** | "Avtalet är mottaget" visas för en ansökan på `/teckna-avtal` | Rätta texten | G |
 | **N39** | Förbrukningshistorik: 12 månader hämtas, lagen kräver tre år (förordning 14 §) | Portalen | G |
 
+### 3.4 Resultat: rättat lokalt på `claude/lag-samla`
+
+**N1–N39 är byggda med tester, utom N28.** N28 är en rad i `app/admin/companies/[id]/page.tsx`, som #1537 låser. Inget är pushat eller kört i ops-dev. Tabellen i 3.3 är kvar som beskrivning av felen.
+
+| Område | Vad som gäller nu |
+|---|---|
+| Byte (N1–N5, §11) | Anläggnings-ID, nätområde och elområde är aldrig obligatoriska. Signerat avtal utan mätpunkt får den en gång när nätägaren svarar (`995600`). Bytet går sedan vidare |
+| Ny kund på tidigare kunds adress | Övertagande efter bekräftat slut, även anmält i förväg (`990100`–`990400`). Mätvärden, uppskattning och slutfaktura hålls isär per kund (`998400`) |
+| Avtalsbyte på pågående leverans (N7) | `980000`–`995500`. Kredit följer kunden eller betalas tillbaka |
+| Förlängning (N6, N11, N13, N14, N15, N19, N30, F2) | Avtalet säger vad som händer efter bindningstiden. Besked med nytt pris, skäl och sammanfattning i rätt tid, annars fortsätter gamla priset |
+| Ånger (N10, N12, N16, F1) | Ångerfunktion på signerade sidan, i mejl och på Mina sidor. Personalen registrerar och beslutar om ersättning. Nej ges bara när fullständig information kan visas |
+| Säljkanal (N37, F9) | Telefon- och hemförsäljning kräver kanal, uppladdat avtal och fullmakt när anläggnings-ID saknas |
+| Faktura (N8, N18, N26, N31, N32, F10) | Lagstadgad information, kreditnota, preliminär faktura med avstämning, månadsdelning, betalsätt per bolag och kund |
+| Pris (N20–N25) | Offert, avtal och faktura räknar lika öre för öre (`quote-equals-invoice.test.ts`) |
+| Övrigt (N9, N17, N27, N29, N33–N36, N38, N39) | Ägare kan utses, personnummerflödet bara för rättelse, mallkontroll, klagomålsspärr, tre års förbrukning |
+
+**Struket:** "Spärr före byte utan styrkt nätavtal" (AVT-091). Nätägarens svar på Z03 är kontrollen.
+
+**Vid driftsättning, utöver 3.1**
+
+- Migreringar och kod läggs ut tillsammans. `875000` går efter koden.
+- `postgres` är inte superanvändare i ops-dev. Migreringskedjan prövas därför med samma rättigheter i ett bestående test.
+- Alla `20261222…` numreras om efter Ediel-sessionens högsta nummer vid sammanslagning med #1607.
+- Bolagen publicerar om egna mallar och alla erbjudanden till privatkunder, fyller i telefon, webbplats, fakturainformation och minst två betalsätt. Partner skickar `sales_channel`. Bolagens egna webbplatser behöver en ångerlänk.
+
 ---
 
 ## 4. Återstår per område
@@ -198,7 +223,7 @@ Saknades helt i planen och tas nu upp:
 |---|---|---|
 | **Ånger** | AVT-031, 035, 045–047, 051, L8 | Köade marknadsmeddelanden stoppas vid ånger (Codex). Ersättning vid tidig start når ingen faktura. Ånger återkallar inte fullmakten. Webben: ruta för tidig start |
 | **Fullmakt** | F1, L1, L2, AVT-024, 026, 043, 061–070, 074–084, 093, 097, 098 | Giltighetsval i automatisk signeringslänk och i kundregistreringen. Gemensam spärr före varje användning (Codex). `scope` sparas alltid som leverantörsbyte |
-| **Signering och avtalsdokument** | AVT-021, 022, 032–034, 039, 094, 095, 6B kort sikt | Eget besked när valt slutdatum har passerat. Internt id skrivs ut när avtalsnummer saknas. Spärr före byte utan styrkt nätavtal (AVT-091). BankID är uppskjutet |
+| **Signering och avtalsdokument** | AVT-021, 022, 032–034, 039, 094, 095, 6B kort sikt | Eget besked när valt slutdatum har passerat. Internt id skrivs ut när avtalsnummer saknas. ~~Spärr före byte utan styrkt nätavtal (AVT-091)~~ (struket, se 3.4). BankID är uppskjutet |
 | **Avtalsmallar** | Steg A, B, D, E, §7–§10 (texterna rättas enligt N11, N13, N15) | §11.2 punkt 3, byte startar när allt finns (N1–N5). Webbansökan och partner-API använder inte mallen. Tredelad mix saknar mall |
 | **Villkor och bolag** | AVT-039, 041, 057 | AVT-001–008, 036, 040, 042, 050, 052. Inget är gjort. Tas efter beslut om #1537 |
 | **Pris och faktura** | FK-02–05, 09, 11, 12, 14, AVT-059, 060, F-skatt, kreditkedjan | FK-01 (kanalkoder, avvaktar), FK-06 (sparad kopia och kreditnota), **FK-07** (lagstadgad fakturainformation, ej gjord), **FK-08** (fakturor på kundkortet, ej gjord), FK-10 (rader i blandad fil, OCR), FK-13 U3 (Codex). Manuella fakturarader, enhetsspärr, brytavgift som aldrig faktureras, AVT-017, 018, 020, brutto och netto på samma mätare, portföljavgift per anläggning |

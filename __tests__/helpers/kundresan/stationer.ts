@@ -32,10 +32,10 @@ export async function activeCompany(j: Journey): Promise<{ company: Company; off
 }
 
 /** Personalen registrerar kunden med anläggnings-ID, signerat avtal och signerad fullmakt. */
-export async function registerSigned(j: Journey, company: Company, offers: Partial<Offers>, kind: CustomerKind) {
+export async function registerSigned(j: Journey, company: Company, offers: Partial<Offers>, kind: CustomerKind, start = START) {
   const customer = CUSTOMERS[kind]
   const result = await registerByStaff(j, company, { ...customer.form, ...ADDRESS, email: customer.email, invoiceEmail: customer.invoiceEmail, phone: '0701234567',
-    facilityId: customer.facilityId, meterPointId: customer.facilityId, annualConsumptionKwh: '8000', contractOfferId: offers[kind], contractStartDate: START, moveInDate: START,
+    facilityId: customer.facilityId, meterPointId: customer.facilityId, annualConsumptionKwh: '8000', contractOfferId: offers[kind], contractStartDate: start, moveInDate: start,
     contractSigningMethod: 'uploaded_signed', contractSignedDate: '2027-01-04', sales_channel: 'distance_customer_initiative', sales_withdrawal_information: 'yes',
     signedAgreementFile: pdf('Signerat avtal'), signedPowerOfAttorneyFile: pdf('Signerad fullmakt'), signedPowerOfAttorneyCoverage: 'supplier_switch', signedPowerOfAttorneySignerName: 'Anna Andersson', signedPowerOfAttorneySignedDate: '2027-01-04' })
   await afterResponse()
@@ -48,14 +48,14 @@ export async function switches(j: Journey, company: Company): Promise<SwitchRow[
 }
 
 /** Från registrerad kund till aktiv leverans: kundjobben, Z03, nätägarens Z04 och startdagens körning. */
-export async function startSupply(j: Journey, company: Company, kind: CustomerKind): Promise<Supply> {
+export async function startSupply(j: Journey, company: Company, kind: CustomerKind, start = START): Promise<Supply> {
   await runCustomerCron()
   const customer = CUSTOMERS[kind], [request] = await switches(j, company)
   if (!request) throw new Error('inget leverantörsbyte skapades')
   await j.stack.setClock('2027-01-18T08:00:00Z')
-  const supply = await sendZ03(j, company, { ...request, external: customer.facilityId, startDate: START, identity: customer.identity, qualifier: customer.qualifier, customerName: customer.name, address: ADDRESS })
+  const supply = await sendZ03(j, company, { ...request, external: customer.facilityId, startDate: start, identity: customer.identity, qualifier: customer.qualifier, customerName: customer.name, address: ADDRESS })
   await confirmByGridOwner(supply)
-  await j.stack.setClock(`${START}T06:00:00Z`)
+  await j.stack.setClock(`${start}T06:00:00Z`)
   await runSupplyDeadlines(supply)
   const [period] = await supplyPeriods(j, supply)
   if (period?.status !== 'active') throw new Error(`leveransen är inte aktiv: ${JSON.stringify(period)}`)

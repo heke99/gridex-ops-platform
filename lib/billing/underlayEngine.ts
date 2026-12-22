@@ -2,6 +2,7 @@ import {loadBillingCivilMonthAuthority} from './civilMonthAuthority'
 import { trackPreliminaryBilling } from "@/lib/customer-legal/preliminaryBilling";
 import { supabaseService } from "@/lib/supabase/service";
 import { tenantDb } from "@/lib/supabase/tenantDb";
+import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import { isPriceArea } from "@/lib/pricing/types";
 import { isFullMonthFee, type MonthlyFeeBasis } from "@/lib/pricing/monthlyFee";
 import { normalizePriceComponent } from "@/lib/pricing/snapshotComponents";
@@ -790,8 +791,9 @@ async function reviewLockedEstimateReconciliations(input: {
       const lock = await getBillingPeriodLock({ companyId: input.companyId, billingMonth: originalMonth });
       lockByMonth.set(originalMonth, isFinalPeriodLock(lock?.status));
     }
-    // An open month is simply regenerated with the final values instead.
-    if (!lockByMonth.get(originalMonth)) continue;
+    // An open and unbilled estimate is simply regenerated with the final values instead. An issued one is settled
+    // whether or not its month is locked: the month is normally still open when the values arrive.
+    if (!lockByMonth.get(originalMonth) && await isUnbilledUnderlay(input.companyId, originalId)) continue;
     if (prior.length > 0) {
       reviews.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
         sourceRows: 0,
@@ -897,6 +899,17 @@ async function reviewLockedEstimateReconciliations(input: {
     }
   }
   return reviews;
+}
+
+/** Neither price-locked nor on an invoice: the month's own run can still replace it. */
+async function isUnbilledUnderlay(companyId: string, underlayId: string): Promise<boolean> {
+  const [runs, invoices] = await Promise.all([
+    tenantSelect(companyId, "pricing_runs", "id").eq("billing_underlay_id", underlayId).eq("status", "locked").limit(1),
+    tenantSelect(companyId, "customer_invoices", "id").eq("billing_underlay_id", underlayId).neq("status", "cancelled").limit(1),
+  ]);
+  if (runs.error) throw runs.error;
+  if (invoices.error) throw invoices.error;
+  return (runs.data ?? []).length === 0 && (invoices.data ?? []).length === 0;
 }
 
 const ISSUED_INVOICE_STATUSES = ["issued", "sent", "paid", "overdue"];
@@ -1479,6 +1492,7 @@ async function generateBillingUnderlaysOnce(
             ? await estimateMissingConsumption({
                 companyId: input.companyId,
                 meteringPointId,
+                customerId,
                 windows: estimationWindows,
                 stepMs: estimateStepMs(contract, snapshotJson),
               })
@@ -1795,6 +1809,7 @@ async function generateBillingUnderlaysOnce(
           gapEstimate = await estimateMissingConsumption({
             companyId: input.companyId,
             meteringPointId,
+            customerId,
             windows: estimationWindows,
             stepMs: estimateStepMs(contract, snapshotJson),
           });

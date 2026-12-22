@@ -31,6 +31,7 @@ vi.mock('@/lib/energy/pendingExactAddressResolution', () => ({ processPendingExa
 vi.mock('@/lib/ediel/sla/checkAckDeadlines', () => ({ checkAckDeadlines: stepFn('inboundAckSla', calls.ack) }))
 vi.mock('@/lib/ediel/operations/businessExpectationSweep', () => ({ sweepEdielBusinessExpectations: stepFn('businessExpectations') }))
 vi.mock('@/lib/customer-operations/manualGridOwnerFollowUps', () => ({ runManualGridOwnerFollowUpWatchdog: stepFn('manualGridOwnerFollowUps') }))
+vi.mock('@/lib/customer-contracts/contractMeteringPoint', () => ({ linkMissingContractMeteringPoints: stepFn('contractMeteringPoints') }))
 vi.mock('@/lib/customer-contracts/supplyContractChangeStore', () => ({ processSupplyContractChanges: stepFn('supplyContractChanges') }))
 vi.mock('@/lib/customer-legal/contractEndNotices', () => ({ runContractEndNotices: stepFn('contractEndNotices') }))
 
@@ -41,7 +42,7 @@ import { POST } from '@/app/api/internal/customer-operations/cron/route'
 const ALL = [
   'exactAddressResolution', 'legacyFacilityRequestReconciliation', 'customerApplicationReconciliation', 'contractConfirmations',
   'customerOperations', 'z01ResponseSla', 'inboundAckSla', 'permissionMarketDeadlines', 'supplyMarketDeadlines',
-  'businessExpectations', 'facilityLookupDispatch', 'resumedIntents', 'poaExpiry', 'contractEndNotices', 'manualGridOwnerFollowUps', 'supplierSwitchActivations', 'supplyContractChanges', 'completedWitnessDisposition', 'completedParentDisposition',
+  'businessExpectations', 'facilityLookupDispatch', 'resumedIntents', 'poaExpiry', 'contractEndNotices', 'manualGridOwnerFollowUps', 'supplierSwitchActivations', 'contractMeteringPoints', 'supplyContractChanges', 'completedWitnessDisposition', 'completedParentDisposition',
 ]
 
 function call() {
