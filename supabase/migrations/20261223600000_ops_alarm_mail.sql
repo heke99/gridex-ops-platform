@@ -79,6 +79,12 @@ CREATE OR REPLACE FUNCTION public.gridex_ops_alarm_staff_email_v1(p_user_id uuid
 $$;
 REVOKE ALL ON FUNCTION public.gridex_ops_alarm_staff_email_v1(uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
 
+-- Samlingstiden för larmmejl: en driftsinställning, ingen marknadsfrist. Enda stället den står på.
+CREATE OR REPLACE FUNCTION public.gridex_ops_alarm_gather_window_v1() RETURNS interval
+ LANGUAGE sql IMMUTABLE SET search_path = '' AS $$ SELECT interval '5 minutes' $$;
+REVOKE ALL ON FUNCTION public.gridex_ops_alarm_gather_window_v1() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_ops_alarm_gather_window_v1() TO service_role;
+
 -- Öppna larm utan mejl. Raden bär bara typ, tider, miljö och länk: aldrig kund, adress,
 -- mätpunkt eller meddelandeinnehåll.
 CREATE OR REPLACE FUNCTION public.gridex_ops_alarm_mail_queue_v1() RETURNS TABLE(event_key text, kind text, company_id uuid, company_name text,
@@ -135,8 +141,8 @@ CREATE OR REPLACE FUNCTION public.gridex_ops_alarm_mail_queue_v1() RETURNS TABLE
       CASE WHEN a.company_id IS NOT NULL THEN public.gridex_ops_alarm_staff_email_v1(
         public.gridex_company_operations_contact_user_v1(a.company_id, coalesce(a.environment, 'production')), a.company_id) END,
       s.recipient_email),
-    -- Kritiska larm, och larm vars frist är närmare än samlingstiden (5 minuter) plus 5 minuters marginal.
-    coalesce(a.critical, false) OR coalesce(a.due_at <= now() + interval '10 minutes', false)
+    -- Kritiska larm, och larm vars frist är närmare än samlingstiden plus lika lång marginal.
+    coalesce(a.critical, false) OR coalesce(a.due_at <= now() + 2 * public.gridex_ops_alarm_gather_window_v1(), false)
     FROM alarm a LEFT JOIN public.companies c ON c.id = a.company_id LEFT JOIN public.ops_alarm_mail_settings s ON s.id
    WHERE NOT EXISTS (SELECT 1 FROM public.ops_alarm_mails m WHERE m.event_key = a.event_key)
 $$;
@@ -163,7 +169,7 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('ops_alarm_mail', 0));
   IF NOT EXISTS (SELECT 1 FROM public.gridex_ops_alarm_mail_queue_v1() q WHERE q.event_key = ANY (p_event_keys) AND q.urgent)
     AND EXISTS (SELECT 1 FROM public.tenant_email_outbox o WHERE o.company_id = p_outbox_company_id AND o.email_type = 'ops.alarm'
-      AND o.to_email = p_recipient AND o.created_at > now() - interval '5 minutes') THEN RETURN 'gathering'; END IF;
+      AND o.to_email = p_recipient AND o.created_at > now() - public.gridex_ops_alarm_gather_window_v1()) THEN RETURN 'gathering'; END IF;
   SELECT count(*) INTO v_count FROM public.gridex_ops_alarm_mail_queue_v1() q
    WHERE q.event_key = ANY (p_event_keys) AND q.recipient_email = p_recipient AND q.outbox_company_id = p_outbox_company_id;
   IF v_count <> cardinality(p_event_keys) THEN RETURN 'changed'; END IF;
