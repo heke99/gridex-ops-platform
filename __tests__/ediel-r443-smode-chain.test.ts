@@ -190,7 +190,8 @@ describe('hela kedjan ärende → utkorg → svar → Z18S → bevakning', { tim
     const end = await sMode.prepareSModeEnd(rpcAt(AFTER), { ...command, scope, tx: { at: AFTER, profile: 'Z18S', fields: z18s },
       proof: proof('Z18S', AFTER, 'godkänd relation', { termination: { reason: 'B77', time: '202705010000', status: 'A75' } }) })
     expect(end).toMatchObject({ result: 'recorded', data: { result: 'monitoring', canSend: false } })
-    const relation = (end as { data: { relation: Row } }).data.relation
+    if (end.result !== 'recorded') throw new Error('ediel_smode_test_end_not_recorded')
+    const relation = end.data.relation as Row
     // Granskning punkt 3: ett Z18-meddelande för en annan punkt, referens, slutdag eller kund binds aldrig.
     const requestRow = (await db.query<Row>(`SELECT * FROM public.ediel_energy_sharing_s_requests WHERE id = $1`, [requestId])).rows[0]
     for (const patch of [{ point: '735999999999999003' }, { reference: 'annan' }, { end: '202706010000' }]) {
