@@ -1,9 +1,11 @@
 {
- "sha": "f7544a7cb379345c53ba80061c5ceb3fd90f5cea",
+ "sha": "49cd2fa34ef6d3b50e94f90dd5d43c33ea32f785",
  "shards": 1,
  "typecheck": false,
  "files": [],
  "native": [
+  "scripts/ediel-at-z14vh-z15v-esco-native.test.ts",
+  "scripts/ediel-at-z15c-z18v-esco-native.test.ts",
   "scripts/ediel-z15-mail-intake-native.test.ts"
  ]
 }
