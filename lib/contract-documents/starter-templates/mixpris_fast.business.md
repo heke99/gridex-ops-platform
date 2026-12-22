@@ -139,7 +139,7 @@ Den fasta och den rörliga andelen ska tillsammans uppgå till 100 procent.
 
 Rabatten gäller under angiven kampanjperiod och förutsätter ett aktivt avtal.
 
-Efter kampanjperiodens slut tillämpas avtalade ordinarie priser och avgifter.
+Efter kampanjperiodens slut tillämpas avtalets priser och avgifter utan rabatt.
 
 Vid avslut upphör rätten till framtida rabatter. Redan erhållna rabatter återkrävs inte.
 

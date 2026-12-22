@@ -2,6 +2,7 @@
 // with a new fixed price or a variable monthly price, chosen by the company and told in a separate
 // notice by the earlier of two months and 60 days ahead. Without a timely notice the price is not
 // raised, no new binding arises, and the customer may leave without a fee.
+import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
@@ -130,5 +131,17 @@ describe('F2: ett avtal utan automatisk förlängning säger vad som gäller nä
     built.values.avtal.upphor_vid_slut = null
     expect(() => renderContractDocument({ template: templateInput(starterSource('fastpris', 'private'), 'fastpris', 'private'), values: built.values, issuedAt: ISSUED_AT }))
       .toThrow(/om avtalet upphör/)
+  })
+})
+
+describe('prisinformationslagen 7 a §: en rabatt beskrivs inte som en sänkning från ett ordinarie pris', () => {
+  const dir = 'lib/contract-documents/starter-templates'
+  const files = readdirSync(dir).filter((name) => /\.(private|business)\.md$/.test(name))
+
+  it.each(files)('%s', (name) => {
+    const source = readFileSync(`${dir}/${name}`, 'utf8')
+    expect(source).not.toMatch(/ordinarie/i)
+    expect(source).toContain('tillämpas avtalets priser och avgifter utan rabatt')
+    if (name.includes('.private.')) expect(source).toContain('| Månadsavgift | {{pris.manadsavgift}} kr/månad |')
   })
 })

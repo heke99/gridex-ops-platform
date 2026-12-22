@@ -99,7 +99,7 @@ Kunden beställer leverans av el enligt produkten {{bolag.kortnamn}} Rörligt M�
 | Bindningstid | Ingen |
 | Planerad leveransstart | {{avtal.leveransstart}} |
 | Fast påslag | {{pris.paslag}} öre/kWh |
-| Ordinarie månadsavgift | {{pris.manadsavgift}} kr/månad |
+| Månadsavgift | {{pris.manadsavgift}} kr/månad |
 | Rörliga inköpskostnader | Enligt avsnitt 3 |
 {{#om kampanj}}
 | Kampanj och rabatt | {{pris.kampanj}} |
@@ -115,7 +115,7 @@ Samtliga angivna kundpriser och avgifter inkluderar mervärdesskatt.
 
 Eventuella rabatter gäller under den angivna kampanjperioden och förutsätter ett aktivt elhandelsavtal för den aktuella uttagspunkten.
 
-När kampanjperioden upphör tillämpas avtalade ordinarie priser och avgifter utan att ett nytt avtal behöver ingås.
+När kampanjperioden upphör tillämpas avtalets priser och avgifter utan rabatt utan att ett nytt avtal behöver ingås.
 
 Vid avslut upphör rätten till framtida rabatter. Redan erhållna rabatter återkrävs inte på grund av uppsägningen.
 

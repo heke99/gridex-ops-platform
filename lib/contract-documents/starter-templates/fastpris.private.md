@@ -102,7 +102,7 @@ Produkten innebär att Kunden betalar samma fasta elpris för varje kilowattimme
 | Bindningstidens slut | {{avtal.slutdatum}} |
 {{/om}}
 | Fast elpris | {{pris.fast_elpris}} öre/kWh |
-| Ordinarie månadsavgift | {{pris.manadsavgift}} kr/månad |
+| Månadsavgift | {{pris.manadsavgift}} kr/månad |
 {{#om kampanj}}
 | Kampanj och rabatt | {{pris.kampanj}} |
 | Kampanjperiod | {{pris.kampanjperiod}} |
@@ -117,7 +117,7 @@ Samtliga angivna kundpriser och avgifter inkluderar mervärdesskatt.
 
 Rabatten gäller under angiven kampanjperiod och förutsätter ett aktivt avtal.
 
-Efter kampanjperiodens slut tillämpas avtalade ordinarie priser och avgifter.
+Efter kampanjperiodens slut tillämpas avtalets priser och avgifter utan rabatt.
 
 Vid avslut upphör rätten till framtida rabatter. Redan erhållna rabatter återkrävs inte.
 

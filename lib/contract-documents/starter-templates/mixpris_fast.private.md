@@ -106,7 +106,7 @@ Produkten innebär att Kundens faktiska elförbrukning fördelas mellan en fast 
 | Rörlig andel | {{pris.rorlig_andel}} %, återstående andel upp till 100 % |
 | Fast elpris | {{pris.fast_elpris}} öre/kWh |
 | Fast påslag på rörlig andel | {{pris.paslag}} öre/kWh |
-| Ordinarie månadsavgift | {{pris.manadsavgift}} kr/månad |
+| Månadsavgift | {{pris.manadsavgift}} kr/månad |
 | Rörliga inköpskostnader | Enligt avsnitt 3 |
 {{#om kampanj}}
 | Kampanj och rabatt | {{pris.kampanj}} |
@@ -124,7 +124,7 @@ Den fasta och den rörliga andelen ska tillsammans uppgå till 100 procent.
 
 Rabatten gäller under angiven kampanjperiod och förutsätter ett aktivt avtal.
 
-Efter kampanjperiodens slut tillämpas avtalade ordinarie priser och avgifter.
+Efter kampanjperiodens slut tillämpas avtalets priser och avgifter utan rabatt.
 
 Vid avslut upphör rätten till framtida rabatter. Redan erhållna rabatter återkrävs inte.
 

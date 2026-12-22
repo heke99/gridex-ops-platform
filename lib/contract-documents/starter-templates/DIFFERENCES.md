@@ -339,6 +339,7 @@ Paragraferna avser ellagen (1997:857) 9 kap. och, från 2027-01-01, elmarknadsla
 | Mixpris Fast (5 och 5.2): samma regel för den fasta andelen. | Som ovan |
 | Fastpris och Mixpris Fast utan automatisk förlängning: leveransen avbryts inte om kunden varken har bytt eller sagt upp. Avtalet gäller då tills vidare med samma prisval, besked och rätt att lämna utan avgift som ovan. Ingen ny bindningstid (ägarbeslut F2, 2026-12-22). | 9 kap. 14, 15, 17 § 7 och 18 b §§; 12 kap. 10, 11, 14 § 7 och 17 §§ |
 | Övriga avtal som upphör: avtalet säger att leveransen enligt lag fortsätter tills kunden har bytt eller slutat ta ut el. Löftet om övergång till Rörligt Månadspris i Portföljpris och företagens Mixpris Förvaltat, Kvartspris och Timpris är borttaget. | 9 kap. 14 §; 12 kap. 10 § |
+| Rabatt: "Ordinarie månadsavgift" blev "Månadsavgift", och efter kampanjperioden gäller "avtalets priser och avgifter utan rabatt". Rabatten ska inte framstå som en prissänkning. | Prisinformationslagen (2004:347) 7 a § |
 | Mixpris Fast 3.6: möjligheter, kostnader och risker med den fasta delen. | 9 kap. 23 a §; 12 kap. 23 § |
 | Ångerrätt: hur och var ångerfunktionen finns, upp till ett år längre rätt om informationen uteblivit och ångerblanketten som bilaga. Avsnittet tilltalar kunden med "du" så att orden är desamma som på webben och i mejlet. | Distansavtalslagen (2005:59) 2 kap. |
 | Ersättning, klagomål, tvistlösning och var information finns. | 9 kap. 17 och 19 §§; 12 kap. 14 och 18 §§; distansavtalslagen 2 kap. 2 § |
