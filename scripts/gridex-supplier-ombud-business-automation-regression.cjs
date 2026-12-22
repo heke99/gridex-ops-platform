@@ -150,7 +150,13 @@ function uniqueAttrs(element) {
   return new Map(props.map((node,index) => [names[index],node.initializer]))
 }
 const sectionAttrs = uniqueAttrs(actualSection?.openingElement)
-const cards = actualSection?.children.filter(node => ts.isJsxSelfClosingElement(node) && ts.isIdentifier(node.tagName) && node.tagName.text === 'CustomerBillingMeteringCard') ?? []
+// The billing cards may share one plain layout div; nothing else may stand between the section and the card.
+const meaningful = (children) => (children ?? []).filter(node => !(ts.isJsxText(node) && !node.text.trim()))
+const sectionChildren = meaningful(actualSection?.children)
+const layoutDiv = sectionChildren.length === 1 && ts.isJsxElement(sectionChildren[0]) && ts.isIdentifier(sectionChildren[0].openingElement.tagName)
+  && sectionChildren[0].openingElement.tagName.text === 'div'
+  && [...(uniqueAttrs(sectionChildren[0].openingElement)?.keys() ?? ['?'])].every(name => name === 'className') ? sectionChildren[0] : null
+const cards = (layoutDiv ? meaningful(layoutDiv.children) : sectionChildren).filter(node => ts.isJsxSelfClosingElement(node) && ts.isIdentifier(node.tagName) && node.tagName.text === 'CustomerBillingMeteringCard') ?? []
 const cardAttrs = cards.length === 1 ? uniqueAttrs(cards[0]) : null
 const expectedProps = {customerId:'id',sites:'sites',meteringPoints:'meteringPoints',gridOwners:'gridOwners',dataRequests:'dataRequests',meteringValues:'meteringValues',billingUnderlays:'billingUnderlays',outboundRequests:'outboundRequests',isPlatformAdmin:'isPlatformAdmin'}
 assert(
