@@ -223,6 +223,24 @@ function checkMaxLength(params: {
   }
 }
 
+/** TR.09: a subaddress is written in capital letters without Å, Ä and Ö. */
+function checkSubaddressCharacters(params: {
+  issues: EdielPayloadPreflightIssue[]
+  value: string | null
+  code: string
+  title: string
+  segment?: string | SourceSegment | null
+}) {
+  if (!params.value || !/[\p{Ll}ÅÄÖ]/u.test(params.value)) return
+  params.issues.push(issue({
+    severity: 'error',
+    code: params.code,
+    title: params.title,
+    description: 'Underadressen ska skrivas med versaler utan Å, Ä och Ö. Rätta underadressen på rutten.',
+    segment: params.segment ?? null,
+  }))
+}
+
 function checkIdentifierCharacters(params: {
   issues: EdielPayloadPreflightIssue[]
   value: string | null
@@ -791,6 +809,11 @@ function validateEdifactPayload(params: {
   checkMaxLength({ issues, value: segmentComposite(unb, 2, una)[2] ?? null, max: 14, code: 'UNB_SENDER_SUBADDRESS_TOO_LONG', title: 'UNB avsändar-subadress för lång', segment: unb })
   checkMaxLength({ issues, value: segmentComposite(unb, 3, una)[0] ?? null, max: 35, code: 'UNB_RECEIVER_TOO_LONG', title: 'UNB mottagare för lång', segment: unb })
   checkMaxLength({ issues, value: segmentComposite(unb, 3, una)[2] ?? null, max: 14, code: 'UNB_RECEIVER_SUBADDRESS_TOO_LONG', title: 'UNB mottagar-subadress för lång', segment: unb })
+  // A reply repeats the addresses of the received original unchanged.
+  if (params.mode === 'send' && !['CONTRL', 'APERAK', 'UTILTS_ERR'].includes(String(canonical.family))) {
+    checkSubaddressCharacters({ issues, value: segmentComposite(unb, 2, una)[2] ?? null, code: 'UNB_SENDER_SUBADDRESS_CHARACTERS_INVALID', title: 'UNB avsändar-subadress har otillåtna tecken', segment: unb })
+    checkSubaddressCharacters({ issues, value: segmentComposite(unb, 3, una)[2] ?? null, code: 'UNB_RECEIVER_SUBADDRESS_CHARACTERS_INVALID', title: 'UNB mottagar-subadress har otillåtna tecken', segment: unb })
+  }
   checkMaxLength({ issues, value: unbRef, max: 14, code: 'UNB_REFERENCE_TOO_LONG', title: 'UNB interchange reference för lång', segment: unb })
   checkMaxLength({ issues, value: element(unb, 7, una), max: 14, code: 'UNB_APPLICATION_REFERENCE_TOO_LONG', title: 'Application Reference för lång', segment: unb })
   checkMaxLength({ issues, value: messageRef, max: 14, code: 'UNH_REFERENCE_TOO_LONG', title: 'UNH message reference för lång', segment: unh })

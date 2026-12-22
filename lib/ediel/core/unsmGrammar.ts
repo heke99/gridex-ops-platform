@@ -104,15 +104,43 @@ function matchStructure(nodes: Node[], message: EdifactTokenizedSegment[]): { ok
   return { ok: sequence(nodes, 0).has(message.length), furthest }
 }
 
+/** UNTDID Part4 chapter2.2 clause8.2 specifies version3 data-element repeats
+ * as adjacent element positions, with omission/truncation for unused repeats.
+ * This is distinct from syntax4's repetition separator. Each used composite
+ * occurrence retains its own mandatory components from its selected edition. */
+function repeatedFields(definitionFields: Field[]): Field[] {
+  return definitionFields.flatMap(field => Array.from({ length: field.max }, (_, repeat) =>
+    ({ ...field, min: repeat === 0 ? field.min : 0 })))
+}
+
+/** Fields of one UNH–UNT message that are numeric with variable length (n..)
+ * and whose integer part starts with a zero followed by another digit (TR.37).
+ * Fixed-length formats and alphanumeric fields are never included. A message
+ * without a qualified directory has no known numeric fields. */
+export function numericLeadingZeroFields(
+  segments: readonly EdifactTokenizedSegment[], una: EdifactTokenizeResult['una'],
+): { segmentIndex: number; field: string }[] {
+  const key = segmentComposite(segments[0], 2, una).slice(0, 4).join(':')
+  const grammar = grammars.find(candidate => candidate.key === key)
+  if (!grammar) return []
+  const found: { segmentIndex: number; field: string }[] = []
+  for (const segment of segments) {
+    for (const [index, field] of repeatedFields(grammar.segments[segment.tag] ?? []).entries()) {
+      const components = segmentComposite(segment, index + 1, una)
+      for (const [position, component] of (grammar.composites[field.id] ?? [field]).entries()) {
+        if (component.representation?.startsWith('n..') && /^-?0\d/.test(components[position] ?? '')) {
+          found.push({ segmentIndex: segment.index, field: `${segment.tag}/${field.id}${component === field ? '' : `/${component.id}`}` })
+        }
+      }
+    }
+  }
+  return found
+}
+
 function fieldIssues(grammar: Grammar, segment: EdifactTokenizedSegment, tokens: EdifactTokenizeResult): UnsmGrammarIssue[] {
   const definitionFields = grammar.segments[segment.tag]
   if (!definitionFields) return [] // Service UNH/UNT remain separately owned by the envelope.
-  // UNTDID Part4 chapter2.2 clause8.2 specifies version3 data-element repeats
-  // as adjacent element positions, with omission/truncation for unused repeats.
-  // This is distinct from syntax4's repetition separator. Each used composite
-  // occurrence retains its own mandatory components from its selected edition.
-  const fields = definitionFields.flatMap(field => Array.from({ length: field.max }, (_, repeat) =>
-    ({ ...field, min: repeat === 0 ? field.min : 0 })))
+  const fields = repeatedFields(definitionFields)
   const issues: UnsmGrammarIssue[] = []
   const fail = (code: string, field: string, description: string) => issues.push({ severity: 'error' as const, code, field, description, segmentIndex: segment.index })
   const scalar = (value: string | undefined, field: Field, path: string) => {
