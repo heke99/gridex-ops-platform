@@ -94,7 +94,7 @@ describe('refunds on the customer card', () => {
     io.rpc = { data: null, error: { code: '40001', message: 'customer_refund_state_changed' } }
     expect((await submit()).message).toBe('Återbetalningen har redan beslutats. Läs om kundkortet.')
     io.rpc = { data: null, error: { code: '23514', message: 'manual_invoice_line_no_upcoming_invoice' } }
-    const refused = await createManualInvoiceLine({ companyId: company, customerId: customer, contractId: refundId, requestKey: other, kind: 'deduction', description: 'Goodwill', amountExVat: '100', vatRate: '0.25', supportKind: null, supportReference: null,
+    const refused = await createManualInvoiceLine({ companyId: company, customerId: customer, contractId: refundId, requestKey: other, kind: 'deduction', description: 'Goodwill', amountExVat: '100', vatRate: '0.25', feeType: null, supportReference: null,
       reason: 'Beslut', actorUserId: viewer.userId }).catch(error => error)
     expect(refused).toBeInstanceOf(ManualInvoiceLineError)
     expect(refused.message).toContain('Avtalet får ingen fler faktura')
