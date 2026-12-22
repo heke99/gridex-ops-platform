@@ -25,7 +25,7 @@ create or replace view public.gridex_company_route_readiness_v with (security_in
             eas.production_send_lock_enabled,
             eas.first_production_send_approved,
             eas.is_active
-           FROM ediel_actor_settings eas
+           FROM public.ediel_actor_settings eas
           WHERE eas.is_active = true
         ), grid_owner_actor AS (
          SELECT go.id AS grid_owner_id,
@@ -36,8 +36,8 @@ create or replace view public.gridex_company_route_readiness_v with (security_in
             pma.name AS platform_actor_name,
             pma.status AS platform_actor_status,
             pma.match_status
-           FROM grid_owners go
-             LEFT JOIN platform_market_actors pma ON pma.id = go.platform_market_actor_id
+           FROM public.grid_owners go
+             LEFT JOIN public.platform_market_actors pma ON pma.id = go.platform_market_actor_id
           WHERE COALESCE(go.is_active, true) = true
         ), platform_routes AS (
          SELECT par.id AS platform_actor_route_id,
@@ -51,7 +51,7 @@ create or replace view public.gridex_company_route_readiness_v with (security_in
             par.status,
             par.is_verified,
             par.auto_send_allowed
-           FROM platform_actor_routes par
+           FROM public.platform_actor_routes par
              CROSS JOIN LATERAL unnest(CASE
                  WHEN par.metadata ->> 'message_code'::text IS NOT NULL THEN ARRAY[par.metadata ->> 'message_code'::text]
                  WHEN par.message_family = 'PRODAT'::text THEN ARRAY['Z01'::text, 'Z03'::text]
@@ -59,7 +59,7 @@ create or replace view public.gridex_company_route_readiness_v with (security_in
              END) code(message_code)
           WHERE par.status = 'active'::text
             AND NOT (par.registry_market IS NULL AND EXISTS (
-                SELECT 1 FROM platform_actor_routes qualified
+                SELECT 1 FROM public.platform_actor_routes qualified
                  WHERE qualified.actor_id = par.actor_id AND qualified.message_family = par.message_family AND qualified.environment = par.environment
                    AND qualified.registry_market = 'EL'::text AND qualified.status = 'active'::text AND qualified.is_verified))
         ), matrix AS (
@@ -81,7 +81,7 @@ create or replace view public.gridex_company_route_readiness_v with (security_in
            FROM company_sender cs
              JOIN grid_owner_actor goa ON goa.platform_market_actor_id IS NOT NULL
              JOIN platform_routes pr ON pr.actor_id = goa.platform_market_actor_id AND pr.environment = cs.environment AND (pr.message_family = ANY (ARRAY['PRODAT'::text, 'UTILTS'::text]))
-             LEFT JOIN company_market_party_routes cmpr ON cmpr.company_id = cs.company_id AND cmpr.market_party_id = pr.actor_id AND cmpr.message_family = pr.message_family AND COALESCE(cmpr.environment, cmpr.metadata ->> 'environment'::text) = pr.environment AND COALESCE(NULLIF(cmpr.message_code, ''::text), NULLIF(cmpr.metadata ->> 'message_code'::text, ''::text),
+             LEFT JOIN public.company_market_party_routes cmpr ON cmpr.company_id = cs.company_id AND cmpr.market_party_id = pr.actor_id AND cmpr.message_family = pr.message_family AND COALESCE(cmpr.environment, cmpr.metadata ->> 'environment'::text) = pr.environment AND COALESCE(NULLIF(cmpr.message_code, ''::text), NULLIF(cmpr.metadata ->> 'message_code'::text, ''::text),
                 CASE
                     WHEN pr.message_family = 'PRODAT'::text THEN 'Z01'::text
                     ELSE ''::text
@@ -112,8 +112,8 @@ create or replace view public.gridex_company_route_readiness_v with (security_in
             erp.receiver_certificate_id,
             erp.security_policy_status
            FROM matrix m
-             LEFT JOIN communication_routes cr ON cr.id = m.cmpr_communication_route_id
-             LEFT JOIN ediel_route_profiles erp ON erp.id = m.cmpr_route_profile_id
+             LEFT JOIN public.communication_routes cr ON cr.id = m.cmpr_communication_route_id
+             LEFT JOIN public.ediel_route_profiles erp ON erp.id = m.cmpr_route_profile_id
         )
  SELECT company_id,
     grid_owner_id,
