@@ -82,40 +82,41 @@ REVOKE ALL ON FUNCTION public.gridex_ops_alarm_staff_email_v1(uuid,uuid) FROM PU
 -- Öppna larm utan mejl. Raden bär bara typ, tider, miljö och länk: aldrig kund, adress,
 -- mätpunkt eller meddelandeinnehåll.
 CREATE OR REPLACE FUNCTION public.gridex_ops_alarm_mail_queue_v1() RETURNS TABLE(event_key text, kind text, company_id uuid, company_name text,
-  environment text, occurred_at timestamptz, due_at timestamptz, link_path text, outbox_company_id uuid, recipient_email text)
+  environment text, occurred_at timestamptz, due_at timestamptz, link_path text, outbox_company_id uuid, recipient_email text, urgent boolean)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
-  WITH alarm(event_key, kind, company_id, environment, occurred_at, due_at, link_path, responsible) AS (
+  WITH alarm(event_key, kind, company_id, environment, occurred_at, due_at, link_path, responsible, critical) AS (
     -- Rad 188: hotad svarstid för CONTRL eller APERAK.
     SELECT 'task:' || t.id, CASE WHEN t.metadata ->> 'answer' = 'APERAK' THEN 'response_aperak' ELSE 'response_contrl' END, t.company_id,
       t.metadata ->> 'environment', t.created_at, t.due_at,
-      '/admin/ediel/process-watches?environment=' || (t.metadata ->> 'environment') || '&sourceId=' || (t.metadata ->> 'edielMessageId'), t.assigned_to
+      '/admin/ediel/process-watches?environment=' || (t.metadata ->> 'environment') || '&sourceId=' || (t.metadata ->> 'edielMessageId'), t.assigned_to, t.priority = 'critical'
       FROM public.customer_operation_tasks t
      WHERE t.task_type = 'ediel_response_risk' AND t.status IN ('open','in_progress','blocked') AND t.company_id IS NOT NULL
     UNION ALL
     -- Sistahandsleverans: skyndsam prövning, eller en mottagen anmälan som ska registreras.
     SELECT 'task:' || t.id, t.task_type, t.company_id, NULL, t.created_at, t.due_at,
       CASE t.task_type WHEN 'last_resort_notice' THEN '/admin/ediel/last-resort?message=' || (t.metadata ->> 'lastResortMessageId')
-        ELSE '/admin/ediel/last-resort/' || (t.metadata ->> 'lastResortCaseId') END, t.assigned_to
+        ELSE '/admin/ediel/last-resort/' || (t.metadata ->> 'lastResortCaseId') END, t.assigned_to, t.priority = 'critical'
       FROM public.customer_operation_tasks t
      WHERE t.task_type IN ('last_resort_urgent_review','last_resort_notice') AND t.status IN ('open','in_progress','blocked') AND t.company_id IS NOT NULL
     UNION ALL
     -- Rad 188: original utan bolag, med oklar part eller saknat mandat.
     SELECT 'unresolved:' || i.id, CASE WHEN i.extracted_identifiers #>> '{responseRisk,cause}' = 'mandate_missing' THEN 'mandate_missing' ELSE 'party_unclear' END,
-      NULL, i.environment, i.created_at, (i.extracted_identifiers #>> '{responseRisk,dueAt}')::timestamptz, '/admin/ediel/unresolved#original-utan-bolag', NULL
+      NULL, i.environment, i.created_at, (i.extracted_identifiers #>> '{responseRisk,dueAt}')::timestamptz, '/admin/ediel/unresolved#original-utan-bolag', NULL, i.severity = 'critical'
       FROM public.ediel_unresolved_items i
      WHERE i.company_id IS NULL AND i.status IN ('open','manual_review') AND i.extracted_identifiers #>> '{responseRisk,eventKey}' IS NOT NULL
     UNION ALL
     -- Osäker leverans: ett larm per sändningsförsök.
     SELECT 'delivery:' || coalesce(o.current_send_attempt_id, o.id), 'delivery_uncertain', o.company_id, o.environment, o.updated_at, NULL,
-      CASE WHEN o.current_send_attempt_id IS NULL THEN '/admin/ediel/outbox' ELSE '/admin/ediel/outbox/' || o.id || '/attempt/' || o.current_send_attempt_id END, NULL
+      CASE WHEN o.current_send_attempt_id IS NULL THEN '/admin/ediel/outbox' ELSE '/admin/ediel/outbox/' || o.id || '/attempt/' || o.current_send_attempt_id END, NULL, false
       FROM public.ediel_outbox o WHERE o.status = 'delivery_uncertain' AND o.company_id IS NOT NULL
     UNION ALL
     -- Egna certifikat: certifikatets egna gränser för varning och kritisk nivå. Ett mejl per nivå,
     -- och inget när förnyelsen redan är beställd. Fristen är sista beställningsdagen (C07).
     SELECT 'certificate:' || c.id || ':' || CASE WHEN c.valid_to <= now() + make_interval(days => c.critical_days_before_expiry) THEN 'critical' ELSE 'warning' END,
-      'certificate_expiring', c.company_id, c.environment, now(), c.valid_to, '/admin/ediel/certificate-trust/certificates#own', r.handler_user_id
+      'certificate_expiring', c.company_id, c.environment, now(), c.valid_to, '/admin/ediel/certificate-trust/certificates#own', r.handler_user_id,
+      c.valid_to <= now() + make_interval(days => c.critical_days_before_expiry)
       FROM (SELECT x.id, x.company_id, x.environment, x.status, x.usage, x.warning_days_before_expiry, x.critical_days_before_expiry,
           coalesce(x.valid_to, x.certificate_valid_to) AS valid_to FROM public.ediel_certificates x) c
       LEFT JOIN LATERAL (SELECT x.status, x.handler_user_id FROM public.ediel_certificate_renewal_cases x
@@ -125,7 +126,7 @@ CREATE OR REPLACE FUNCTION public.gridex_ops_alarm_mail_queue_v1() RETURNS TABLE
        AND coalesce(r.status, 'open') = 'open'
     UNION ALL
     -- Driftlarmet för sända meddelanden vars kvittens inte har kommit i tid.
-    SELECT 'drift:' || d.id, 'ack_overdue', d.company_id, d.environment, d.first_raised_at, NULL, '/admin/ediel/messages?direction=outbound', NULL
+    SELECT 'drift:' || d.id, 'ack_overdue', d.company_id, d.environment, d.first_raised_at, NULL, '/admin/ediel/messages?direction=outbound', NULL, d.severity = 'critical'
       FROM public.ediel_drift_alarms d WHERE d.alarm_kind = 'ack_deadline_overdue' AND d.status = 'open' AND d.company_id IS NOT NULL
   )
   SELECT a.event_key, a.kind, a.company_id, c.name, a.environment, a.occurred_at, a.due_at, a.link_path,
@@ -133,7 +134,9 @@ CREATE OR REPLACE FUNCTION public.gridex_ops_alarm_mail_queue_v1() RETURNS TABLE
     coalesce(public.gridex_ops_alarm_staff_email_v1(a.responsible, a.company_id),
       CASE WHEN a.company_id IS NOT NULL THEN public.gridex_ops_alarm_staff_email_v1(
         public.gridex_company_operations_contact_user_v1(a.company_id, coalesce(a.environment, 'production')), a.company_id) END,
-      s.recipient_email)
+      s.recipient_email),
+    -- Kritiska larm, och larm vars frist är närmare än samlingstiden (5 minuter) plus 5 minuters marginal.
+    coalesce(a.critical, false) OR coalesce(a.due_at <= now() + interval '10 minutes', false)
     FROM alarm a LEFT JOIN public.companies c ON c.id = a.company_id LEFT JOIN public.ops_alarm_mail_settings s ON s.id
    WHERE NOT EXISTS (SELECT 1 FROM public.ops_alarm_mails m WHERE m.event_key = a.event_key)
 $$;
@@ -141,8 +144,9 @@ REVOKE ALL ON FUNCTION public.gridex_ops_alarm_mail_queue_v1() FROM PUBLIC, anon
 GRANT EXECUTE ON FUNCTION public.gridex_ops_alarm_mail_queue_v1() TO service_role;
 
 -- Köar ett mejl för exakt de larm som texten beskriver. Mottagare och bolag kommer från
--- databasen. Har något ändrats sedan läsningen, eller har mottagaren fått ett larmmejl de
--- senaste fem minuterna, skrivs inget och nästa körning samlar larmen på nytt.
+-- databasen. Har något ändrats sedan läsningen skrivs inget, och nästa körning läser på nytt.
+-- Har mottagaren fått ett larmmejl de senaste fem minuterna samlas larmen till nästa mejl. Ett
+-- brådskande larm väntar aldrig: då går mejlet direkt, tillsammans med de larm som väntar.
 CREATE OR REPLACE FUNCTION public.gridex_queue_ops_alarm_mail_v1(p_outbox_company_id uuid, p_recipient text, p_event_keys text[],
   p_from text, p_subject text, p_html text, p_text text) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
@@ -157,7 +161,8 @@ BEGIN
     RAISE EXCEPTION 'ops_alarm_mail_invalid' USING ERRCODE = '22023';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('ops_alarm_mail', 0));
-  IF EXISTS (SELECT 1 FROM public.tenant_email_outbox o WHERE o.company_id = p_outbox_company_id AND o.email_type = 'ops.alarm'
+  IF NOT EXISTS (SELECT 1 FROM public.gridex_ops_alarm_mail_queue_v1() q WHERE q.event_key = ANY (p_event_keys) AND q.urgent)
+    AND EXISTS (SELECT 1 FROM public.tenant_email_outbox o WHERE o.company_id = p_outbox_company_id AND o.email_type = 'ops.alarm'
       AND o.to_email = p_recipient AND o.created_at > now() - interval '5 minutes') THEN RETURN 'gathering'; END IF;
   SELECT count(*) INTO v_count FROM public.gridex_ops_alarm_mail_queue_v1() q
    WHERE q.event_key = ANY (p_event_keys) AND q.recipient_email = p_recipient AND q.outbox_company_id = p_outbox_company_id;
