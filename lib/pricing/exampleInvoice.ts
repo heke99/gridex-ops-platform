@@ -192,13 +192,10 @@ function shareAmount(
   weightPercent: number | null | undefined,
 ): number | null {
   if (!typeHasShare) return null;
-  if (
-    contractType !== "mixed" ||
-    weightPercent === null ||
-    weightPercent === undefined ||
-    !Number.isFinite(weightPercent)
-  )
-    return energyExVat;
+  if (contractType !== "mixed" || weightPercent === undefined) return energyExVat;
+  // A blank share is saved as 50 % (normalizeContractPricing).
+  if (weightPercent === null || !Number.isFinite(weightPercent))
+    return Math.round(energyExVat * 50) / 100;
   if (weightPercent <= 0) return null;
   return Math.round(energyExVat * Math.min(weightPercent, 100)) / 100;
 }

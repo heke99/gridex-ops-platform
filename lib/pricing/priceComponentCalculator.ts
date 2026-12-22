@@ -14,10 +14,15 @@ import {
   sekPerKwhFromComponent,
 } from "@/lib/pricing/unitConversion";
 import { isElectricityInvoiceFeeRow, separateInvoiceFeeProblem } from "@/lib/pricing/electricityInvoiceFee";
+import { MarkupBasisError, markupSharePercent } from "@/lib/pricing/markupBasis";
 import { stockholmMonthBounds } from "@/lib/time/stockholm";
 
 function roundMoney(value: number): number {
   return roundInvoiceMoney(value);
+}
+
+function roundKwh(value: number): number {
+  return Math.round(value * 1_000_000) / 1_000_000;
 }
 
 function daysBetween(start: string, end: string): number {
@@ -323,16 +328,28 @@ export function calculatePriceComponents(input: {
         errors.push(`${component.name} kräver kWh för perioden.`);
         continue;
       }
-      quantity = quantityKwh;
+      let share: number;
+      try {
+        share = markupSharePercent(component);
+      } catch (error) {
+        if (!(error instanceof MarkupBasisError)) throw error;
+        errors.push(error.message);
+        continue;
+      }
+      quantity = share === 100 ? quantityKwh : roundKwh(quantityKwh * (share / 100));
       unit = "kWh";
       const sekPerKwh =
         type === "per_kwh_ore"
           ? component.amount / 100
           : sekPerKwhFromComponent(component);
       unitPriceExVat = sekPerKwh;
-      amountExVat = quantityKwh * sekPerKwh;
+      amountExVat = quantityKwh * (share / 100) * sekPerKwh;
       const exactUnit = exactPerKwh();
-      if (exactQuantity && exactUnit) unroundedAmountExVat = multiplyInvoiceDecimals(exactQuantity, exactUnit);
+      if (exactQuantity && exactUnit) {
+        const exactShare = share === 100 ? exactQuantity
+          : divideInvoiceDecimals(multiplyInvoiceDecimals(exactQuantity, invoiceDecimal(share)), hundred);
+        unroundedAmountExVat = multiplyInvoiceDecimals(exactShare, exactUnit);
+      }
     } else if (type === "fixed_monthly") {
       // Fixed monthly fees are charged once per billing period by default. The unit
       // conversion layer may normalize legacy `sek` rows to `sek_month`, but the

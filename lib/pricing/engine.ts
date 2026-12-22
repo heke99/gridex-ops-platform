@@ -1,3 +1,4 @@
+import { priceNumber as numberValue } from "@/lib/pricing/priceNumber";
 import { isFullMonthFee, monthlyFeeChargedInEarlierPart } from "@/lib/pricing/monthlyFee";
 import { spotIntervalResolution } from "@/lib/pricing/spotIntervalResolution";
 import { underlayIntervalPeriod } from "@/lib/billing/underlayIntervals";
@@ -38,15 +39,6 @@ import {
   buildConsumptionCorrectionLines,
   isConsumptionCorrectionVariableComponent,
 } from "@/lib/pricing/consumptionCorrectionSettlement";
-
-function numberValue(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string") {
-    const parsed = Number(value.replace(",", "."));
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
-}
 
 function stringValue(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;

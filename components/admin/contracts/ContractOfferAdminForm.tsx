@@ -569,7 +569,7 @@ export default function ContractOfferAdminForm({
           ) : (
             <WebsitePricingField
               name="spot_markup_ore_per_kwh"
-              label="Påslag, öre/kWh"
+              label="Påslag, öre/kWh exkl. moms"
               placeholder="Exempel: 4"
               visibilityName="show_spot_markup_on_website"
               defaultValue={offer?.spot_markup_ore_per_kwh}
@@ -684,7 +684,7 @@ export default function ContractOfferAdminForm({
         <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-2">
           <WebsitePricingField
             name="monthly_fee_sek"
-            label="Månadsavgift, kr/månad"
+            label="Månadsavgift, kr/månad exkl. moms"
             placeholder="Exempel: 49"
             visibilityName="show_monthly_fee_on_website"
             defaultValue={monthlyFeeDefault}
@@ -706,7 +706,7 @@ export default function ContractOfferAdminForm({
           <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
             <WebsitePricingField
               name="start_fee_sek"
-              label="Startavgift, kr per avtal"
+              label="Startavgift, kr per avtal exkl. moms"
               placeholder="Valfri engångsavgift"
               visibilityName="show_start_fee_on_website"
               defaultValue={startFeeDefault}
@@ -720,7 +720,7 @@ export default function ContractOfferAdminForm({
             />
             <WebsitePricingField
               name="admin_fee_sek"
-              label="Administrationsavgift, kr per avtal"
+              label="Administrationsavgift, kr per avtal exkl. moms"
               placeholder="Valfri engångsavgift"
               visibilityName="show_admin_fee_on_website"
               defaultValue={adminFeeDefault}
@@ -734,7 +734,7 @@ export default function ContractOfferAdminForm({
             />
             <WebsitePricingField
               name="break_fee_sek"
-              label="Brytavgift, kr vid förtida avslut"
+              label="Brytavgift, kr vid förtida avslut, exkl. moms"
               placeholder="Valfri händelseavgift"
               visibilityName="show_break_fee_on_website"
               defaultValue={breakFeeDefault}

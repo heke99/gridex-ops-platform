@@ -1,3 +1,5 @@
+import { markupBasisMetadata, markupRowName } from "@/lib/pricing/markupBasis";
+import { priceNumber } from "@/lib/pricing/priceNumber";
 import { contractCalendarDate } from "./operationalDates";
 import { createHash, randomUUID } from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
@@ -430,6 +432,7 @@ function pushPriceComponent(
     calculationType: string;
     priority: number;
     invoiceLineVisible?: boolean;
+    metadata?: Record<string, unknown>;
   },
 ) {
   if (input.amount === null || input.amount === undefined) return;
@@ -445,6 +448,7 @@ function pushPriceComponent(
     periodization_mode:
       input.unit === "sek_month" ? "monthly" : "none",
     priority: input.priority,
+    ...(input.metadata ? { metadata: input.metadata } : {}),
   });
 }
 
@@ -537,6 +541,15 @@ async function prepareManualCanonicalBinding(
   const notice = customerContractNoticeColumns(input);
   const priceAreas = await resolveContractPriceAreas(input);
   const energyDirection = resolveManualEnergyDirection(input);
+  // AVT-013: a mix freezes which kWh its markup is charged on.
+  const markupShares = {
+    spot: input.mixShares?.spotPercent ?? 0,
+    portfolio: input.mixShares?.portfolioPercent ?? 0,
+    fixed: input.mixShares?.fixedPercent ?? 0,
+  };
+  const isMix = input.contractType === "mixed";
+  const markupBasis = isMix ? { metadata: markupBasisMetadata(markupShares) } : {};
+  const markupName = (name: string) => isMix ? markupRowName(name, markupShares) : name;
   const priceComponents: Array<Record<string, unknown>> = [];
   pushPriceComponent(priceComponents, {
     code: "monthly_fee",
@@ -557,7 +570,8 @@ async function prepareManualCanonicalBinding(
   });
   pushPriceComponent(priceComponents, {
     code: "spot_markup",
-    name: "Spotpåslag",
+    name: markupName("Spotpåslag"),
+    ...markupBasis,
     amount: input.spotMarkupOrePerKwh,
     unit: "ore_per_kwh",
     calculationType: "consumption_based",
@@ -565,7 +579,8 @@ async function prepareManualCanonicalBinding(
   });
   pushPriceComponent(priceComponents, {
     code: "variable_fee",
-    name: "Rörlig avgift",
+    name: markupName("Rörlig avgift"),
+    ...markupBasis,
     amount: input.variableFeeOrePerKwh,
     unit: "ore_per_kwh",
     calculationType: "consumption_based",
@@ -587,6 +602,7 @@ async function prepareManualCanonicalBinding(
     unit: "sek_contract",
     calculationType: "fixed_once",
     priority: 60,
+    metadata: { lifecycle: "once_per_contract", event: "contract_started" },
   });
   pushPriceComponent(priceComponents, {
     code: "administration_fee",
@@ -595,6 +611,7 @@ async function prepareManualCanonicalBinding(
     unit: "sek_contract",
     calculationType: "fixed_once",
     priority: 70,
+    metadata: { lifecycle: "once_per_contract", event: "contract_started" },
   });
   pushPriceComponent(priceComponents, {
     code: "break_fee",
@@ -603,6 +620,7 @@ async function prepareManualCanonicalBinding(
     unit: "sek_event",
     calculationType: "event_only",
     priority: 80,
+    metadata: { lifecycle: "event_only", event: "early_termination" },
   });
 
   const discount = manualContractDiscountComponent({
@@ -616,9 +634,14 @@ async function prepareManualCanonicalBinding(
   if (discount) priceComponents.push(discount);
 
   for (const [index, line] of (input.optionalFeeLines ?? []).entries()) {
-    const amount = Number(line.amount ?? line.value);
+    // AVT-048: a fee without a readable amount is not 0 kr and is not dropped.
+    const amount = priceNumber(line.amount) ?? priceNumber(line.value);
     const unit = String(line.unit ?? "sek_month");
-    if (!Number.isFinite(amount)) continue;
+    if (amount === null) {
+      throw new Error(
+        `Tillägget "${String(line.name ?? line.label ?? index + 1)}" saknar belopp. Fyll i beloppet på avtalet.`,
+      );
+    }
     priceComponents.push({
       ...line,
       component_code: String(line.component_code ?? `optional_fee_${index + 1}`),

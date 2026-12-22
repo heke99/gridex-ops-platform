@@ -136,7 +136,7 @@ export function validateHistoricalMeteringPeriod(params: {
 }
 
 export function normalizeNumberOrNull(value: string | null): number | null {
-  if (!value) return null;
+  if (!value?.trim()) return null;
   const parsed = Number(value.replace(",", "."));
   return Number.isFinite(parsed) ? parsed : null;
 }
