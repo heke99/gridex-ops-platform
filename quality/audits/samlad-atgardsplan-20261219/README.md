@@ -3,9 +3,9 @@
 Den här planen samlar allt arbete från de fem Claude-sessionerna och granskningen av avtal, fullmakter och fakturering från 2026-12-17. Den ersätter inte de detaljerade planerna. Den talar om vad som gäller nu, vem som gör vad, i vilken ordning, och hur CI hålls nere.
 
 - **Samordnare:** sessionen på grenen `claude/quirky-bell-lr6qc0`. Samordnaren är ensam skrivare för den här filen. Andra agenter rapporterar till samordnaren.
-- **Grund:** main `eecc320158` (2026-12-21), inslagen i `claude/qb24-sync-main`.
+- **Grund:** vår gren `b4ecd55b7d`, granskad 2026-12-22 mot main `75b07f46e8` och ops-dev.
 - **CI:** grenen saknar PR. En push till den startar ingen körning.
-- **Börja här:** avsnitt 2 (läget), 3 (det som ska rättas först) och 6 (ordningen).
+- **Börja här:** avsnitt 2 (läget), 3.3 (nya fel som ska rättas), 6 (ordningen) och 8 (beslut).
 
 ---
 
@@ -28,29 +28,31 @@ Viktiga fakta från underlagen:
 
 ---
 
-## 2. Läget 2026-12-21 (granskat mot main `eecc320158`)
+## 2. Läget 2026-12-22 (helgranskat)
 
-Hela planen är genomläst på nytt och varje rad är prövad mot koden, inte mot loggen. Avsnitten 2–8 från 2026-12-19 finns kvar som historik i `historik-20261219.md`. Statuskolumnerna där gäller inte längre.
+Fem oberoende granskare och samordnaren har prövat hela planen mot koden, main, ops-dev och lagtexten. Tidigare lydelse finns i `historik-20261222.md`. Alla 489 kravrader från ursprungsunderlagen, med status, finns i `sparbarhet-20261222.md`.
 
 | Fråga | Läge |
 |---|---|
-| Vår gren | `claude/quirky-bell-lr6qc0` är pushad på `ec3d888670`. Den låg 493 commits efter main |
-| Synkad gren | `claude/qb24-sync-main` (lokal, inte pushad): main `eecc320158` är inslagen, migreringarna är omnumrerade, kedjan är rättad och UI-patcharna är inlagda |
-| ops-dev | Av våra migreringar är bara `20261219360000`, `20261219400000` och `20261219809000` körda. 86 väntar. 0 kunder, 0 avtal, 0 fullmakter. Mains migreringar till och med `20261221000001` är körda |
-| Öppna PR:er | 61 (113 den 20 december) |
+| Vår gren | `claude/quirky-bell-lr6qc0` på `b4ecd55b7d`, pushad. 37 commits efter main |
+| Main | `75b07f46e8`. #1606 är inne |
+| Våra migreringar | 97 väntar. De 64 befintliga funktioner de ändrar jämfördes med ops-dev. Två skiljer sig från det gamla schemat, men ingen av dem stoppar kedjan |
+| **Nummerkrock** | `20261222100000`, `20261222200000` och `20261222500000` används redan av Ediel-sessionens migreringar i ops-dev. Alla våra okörda måste numreras om till efter `20261223520000` |
+| ops-dev | 36 nya Ediel-migreringar är körda (`20261222050000`–`20261223520000`). Bara den första ligger på GitHub. Händelsen är känd och godkänd av ägaren (Ediel-sessionens handover 2026-12-22), men filerna behöver pushas innan vår kedja kan provas mot dem |
+| Data | 0 kunder, 0 avtal, 0 webbansökningar, 5 bolag. 2 bolag saknar aktiv ägare, 4 saknar verifierad avsändardomän, 2 saknar telefonnummer |
+| Nya värdelistor i ops-dev | Våra värden är jämförda med de nya CHECK-reglerna. Inget värde utanför listorna hittades (textsökning, inte körprov) |
 
 ### 2.1 Öppna PR:er som påverkar oss
 
-| PR | Läge | Följd för oss |
-|---|---|---|
-| #1606 (Claude, Ediel) | Öppen och aktiv | **Går före oss.** Rör `ContractForms.tsx`, `CustomerContractsCard.tsx`, `contracts/actions.ts`, `lib/customer-contracts/{db,types}.ts` och manifestet. Provsammanslagning ger konflikt i `actions.ts` och `db.ts`. Tar in våra tre körda migreringar oförändrade i main. Vår kedja går igenom efter dess migreringar |
-| #1468 (vår API-PR, fas 1) | Öppen, två slutgranskare godkänner med anmärkningar | Synka med main, läs de två röda Ediel-kontrollerna, rätta körboken (steg 1b, utgångna och pausade nycklar), kör körboken före och efter driftsättning |
-| #1525 | Öppen, 43 gröna och 1 röd | Felet den rättar finns kvar på main (`manualIntakeDestination.ts`) |
-| #1537 | Utkast sedan 17 december | Rör `companies/[id]/page.tsx` och `frozenPriceDisplay.ts`. Provsammanslagning med våra ändringar är konfliktfri |
-| #1174 | Utkast, orört sedan november | Enda PR:en som fortfarande stoppar en patch (05) |
-| #1544 | Vår | Innehållet finns redan i grenen. Kan stängas när grenen är i main |
-| #1529, #1531, #1534, #1536, #1522 | Codex | `obligations.ts`, `records.ts` med flera. Steg 6 och AVT-020, 053–055 väntar på dem |
-| #1499, #1505, #1469–#1471, #1513 | Öppna | Databaskö och API-plan |
+| PR | Åtgärd |
+|---|---|
+| #1607 (Ediel-sessionen) | Rör vi inte. Delar bl.a. `underlayEngine.ts`, `switch-create-actions.ts`, `types.ts` och manifestet med oss. Den som går in sist synkar |
+| #1468 | Synka och ta först. Inga konflikter. PR-texten lovar mer än koden gör om 403 och ska rättas. Sedan #1469–#1471 i ordning |
+| #1525, #1513 | Synka, läs röda kontroller och ta in. Inga konflikter |
+| #1537 | Tas in via vår gren med nytt migreringsnummer. Löser R14 |
+| #1505 | Görs om på vår gren (fel bas, gammalt nummer) |
+| #1174 | Kan stängas. Spärren finns redan i vår layout, och patch 05 går att lägga in |
+| #1544, #1499 | Kan stängas: #1544 när vår gren är i main, #1499 efter Ediel-ägarens kontroll |
 
 ### 2.2 Fel i planen som är rättade
 
@@ -107,57 +109,127 @@ Rättade fel som hittades under arbetet:
 
 ### 3.2 Kända rester
 
-- Månader med två prisversioner kan inte bli faktura. Databasen kräver granskning (`price_timeline_invoice_review_required`), och det saknas en väg att godkänna.
+- Prisversioner: större än vi trodde, se N6. Ett förlängt avtal med nytt pris kan aldrig faktureras.
 - `FK-05` i en körning med flera underlag stoppar fortfarande hela körningen.
 - En ansökan från det externa avtalsformuläret som kopplas till en befintlig kund får ingen portalbegäran att godkänna. Kunden kan koppla sig med e-post och personnummer.
 - Avtalsnumret innehåller kundnumret. Det döljs för en obevisad sökande.
 - Kvartspris, timpris och rörligt pris skriver "Tills vidare" även om avtalet har bindningstid (Ä14).
-- `CustomerContractsCard.tsx` (rad 311 och 448) visar "— mån" för avtal i dagar. Ändras när #1606 är i main.
+- `CustomerContractsCard.tsx` (rad 311 och 448) visar "— mån" för avtal i dagar. Ändras vid synken med main.
 - `notice_days` saknas i portalens API och kräver en ny OpenAPI-version. Nordfins fil är oförändrad.
 - Samma avvikande nätägarsvar skapar en ny öppen rad vid varje försök.
+
+### 3.3 Nya fel från helgranskningen 2026-12-22 (ej rättade)
+
+S = samordnaren har läst kodvägen själv. G = granskarens fynd, ska bekräftas med ett rött test före rättning.
+
+**Stoppar huvudflödet**
+
+| Nr | Fel | Rättning | Bevis |
+|---|---|---|---|
+| **N1** | Ett vanligt leverantörsbyte startar aldrig automatiskt. Saknat inflyttningsdatum räknas som hinder. Fylls datumet i blir ärendet en inflyttning med fel meddelandeorsak. "Önskat startdatum" sparas som inflyttningsdatum. Finns även på main (AVT-096, P0) | Bara blockerande fel stoppar. Bytets typ sparas som ett eget val, skilt från startdatum. Samordnas med Ediel | S |
+| **N2** | Fullmakt som laddas upp vid kundregistrering omfattar bara informationshämtning, inte byte | Samma omfattning som på kundkortet, eller uttryckligt val | S |
+| **N3** | Saknat nätområde eller elområde stoppar bytet när anläggnings-ID finns | Slå upp via adress, annars fråga nätägaren (ägarbeslut §11) | G |
+| **N4** | Anläggnings-ID utan mätpunkts-ID vid registrering ger ingen mätpunkt | Skapa mätpunkten av anläggnings-ID (ägarbeslut) | G |
+| **N5** | Stoppat byte kan visas som att vi väntar på svar, fast inget är skickat | Visa hindren, även vid registreringen | G |
+| **N6** | Förlängt fastprisavtal med nytt pris kan aldrig faktureras. Varje månad hålls, även hela månader med bara det nya priset | Räkna bara prisversioner som gäller i perioden. Bygg godkännande för delad månad | S |
+| **N7** | Nytt avtal kan inte kopplas till en pågående leverans | Kommando som byter avtal på leveransen från ett datum | G |
+| **N8** | Kreditnota på enskild faktura och rättelse efter faktura går inte att slutföra i gränssnittet | Knappar och flöde i fakturavyn, även för Capway | S (anrop saknas), G |
+| **N9** | Ingen kan utses till ägare: valet "Ägare" sparas som bolagsadmin. Mallpublicering, förlängning och prisval kräver ägare | Plattformsadmin kan utse ägare | G, bolagen utan ägare S |
+
+**Lag och kundinformation**
+
+| Nr | Fel | Rättning | Bevis |
+|---|---|---|---|
+| **N10** | Ångerfunktion saknas där avtalet tecknas. Krav sedan 2026-06-19 (distansavtalslagen 2 kap. 10 a §). Den signerade sidan har bara text och länk till Mina sidor | Ångerfunktion på den signerade sidan och länk i bekräftelsen, samma ärende och kvitto | S |
+| **N11** | Kunden intygar att avtalssammanfattningen är läst, men ingen finns. Krav redan i dag (ellagen 9 kap. 18 §) | Kort sammanfattning överst före knappen, tillgänglig under hela avtalstiden | S |
+| **N12** | Ånger efter 14 dagar nekas alltid. Saknas bevis för ångerinformationen kan rätten finnas kvar i upp till ett år till (2 kap. 12 §) | Neka automatiskt bara när bevis finns, annars manuell prövning | S |
+| **N13** | Förlängningsbeskedet anger pris utan moms även till privatkunder. Avtalet visar med moms | Visa med moms för privat | S |
+| **N14** | Prisbesked godtas 60 dagar före. Konsument ska ha två månader vid villkorsändring (ellagen 9 kap. 18 b §), och skälet ska stå. Om regeln gäller en avtalad förlängning är en tolkningsfråga; vi väljer den säkra gränsen | Den tidigaste av två månader och 60 dagar, plus skäl och uppsägningsrätt | S |
+| **N15** | Mallen för portföljpris lovar övergång till rörligt pris som systemet inte gör. Fastpris och mix som upphör saknar uppgift om följden | Text och system ska säga samma sak, se F2 i avsnitt 8 | G |
+| **N16** | Mottagningsbevis på ånger kan utebli tyst när bolaget saknar verifierad domän | Samma väg som övriga kundmejl, med uppgift till personalen | G |
+| **N17** | Byte av personnummer används även för ny avtalspart, utan identitetskontroll, prisvisning eller ångerrätt. Hela personnumret står i mejlets PDF | Flödet bara för rättelse. Ny person ger ny kund och nytt avtal. Maskera i PDF | G |
+| **N18** | Lagstadgad fakturainformation (FK-07) finns som funktion men anropas aldrig | Flyttad till före första fakturan | S |
+| **N19** | Förlängningsbesked och prisval saknar det skydd för kunder med skyddade personuppgifter som nu finns i ops-dev. Även nya sidor, mejl och PDF:er ska prövas | Samma spärr som på övriga kundtabeller | S (saknas i våra migreringar) |
+
+**Pris**
+
+| Nr | Fel | Bevis |
+|---|---|---|
+| **N20** | Baspris utan avgiftsrader ger ingen varning, så påslag och månadsavgift kan falla bort (AVT-009, P0). Inte visat att det kan uppstå i dag | S |
+| **N21** | Mina sidor visar bara ett av två påslag (AVT-038) | S |
+| **N22** | Borttagna tillval kommer tillbaka från katalogen (AVT-049) | S |
+| **N23** | Pris med bara blanksteg blir 0 kr (AVT-048) | S |
+| **N24** | Priskontrollen missar start-, administrations- och brytavgift samt tillval (AVT-012) | S |
+| **N25** | Tidsbegränsad rabatt utan startdatum tar aldrig slut (AVT-056) | S |
+| **N26** | Hela månaden hålls när avtal eller bindning slutar mitt i den, och mätvärden som saknas ger väntan utan gräns | G |
+
+**Mindre**
+
+| Nr | Fel | Bevis |
+|---|---|---|
+| **N27** | "Elleveransen är aktiv" utgår från att bytet är klart, inte från faktiskt startdatum (H42 var felaktigt markerad som klar) | S |
+| **N28** | Trasig länk på bolagskortet (H53), en rad. Filen låses av #1537 | S |
+| **N29** | Uppgiften om overifierad domän syns inte i Arbetskön, och avsändarsidan saknas i menyn | S (uppgiften saknar kund), G |
+| **N30** | Förlängningssidorna prövar behörigheten i fel bolag när `?company=` används | G |
+| **N31** | Betalningsreferensen är tom i Nordfinfilen. Måste lösas före första Nordfinfakturan | S |
+| **N32** | Ingen bevakning av slutfaktura inom sex veckor hittades | G |
 
 ---
 
 ## 4. Återstår per område
 
-Allt som inte nämns här är klart i koden eller inte längre aktuellt.
+Tabellen är en översikt. **Den tidigare meningen "allt som inte nämns här är klart" var fel:** 115 rader var kvar utan att stå i planen. `sparbarhet-20261222.md` har den fullständiga listan. "Klar" där är inte alltid omprövat mot koden; kolumnen Kontroll visar det.
+
+Saknades helt i planen och tas nu upp:
+
+- **Avtal och pris:** AVT-009, 010 (prisfälten säger inte om moms ingår), 012, 013, 019, 038, 048, 049, 056, 058, 096. "Lägg till avgift" i prismotorn, frysta prisrader på kundkortet, och att offerten räknar anläggningar medan fakturan alltid räknar en.
+- **Fullmakt och identitet:** dokumentläsning till granskning (L6), gemensam kontroll av personnummer och mätpunkts-ID (L7, 4.4), mejltolkning (5.1–5.5, Codex), dödsbo och socialnämnd registreras aldrig (J6), arkivknapp.
+- **Gränssnitt:** H07, H08, H22, H27, H34 och större delen av H80–H189, som bara står i huvudplanen.
+- **Efterhantering:** ny kontroll av att de fem bolagen är redo för drift.
 
 | Område | Klart | Återstår |
 |---|---|---|
 | **Ånger** | AVT-031, 035, 045–047, 051, L8 | Köade marknadsmeddelanden stoppas vid ånger (Codex). Ersättning vid tidig start når ingen faktura. Ånger återkallar inte fullmakten. Webben: ruta för tidig start |
 | **Fullmakt** | F1, L1, L2, AVT-024, 026, 043, 061–070, 074–084, 093, 097, 098 | Giltighetsval i automatisk signeringslänk och i kundregistreringen. Gemensam spärr före varje användning (Codex). `scope` sparas alltid som leverantörsbyte |
 | **Signering och avtalsdokument** | AVT-021, 022, 032–034, 039, 094, 095, 6B kort sikt | Eget besked när valt slutdatum har passerat. Internt id skrivs ut när avtalsnummer saknas. Spärr före byte utan styrkt nätavtal (AVT-091). BankID är uppskjutet |
-| **Avtalsmallar** | Steg A, B, D, E, §7–§11 | Webbansökan och partner-API använder inte mallen. Tredelad mix saknar mall |
+| **Avtalsmallar** | Steg A, B, D, E, §7–§10 (texterna rättas enligt N11, N13, N15) | §11.2 punkt 3, byte startar när allt finns (N1–N5). Webbansökan och partner-API använder inte mallen. Tredelad mix saknar mall |
 | **Villkor och bolag** | AVT-039, 041, 057 | AVT-001–008, 036, 040, 042, 050, 052. Inget är gjort. Tas efter beslut om #1537 |
 | **Pris och faktura** | FK-02–05, 09, 11, 12, 14, AVT-059, 060, F-skatt, kreditkedjan | FK-01 (kanalkoder, avvaktar), FK-06 (sparad kopia och kreditnota), **FK-07** (lagstadgad fakturainformation, ej gjord), **FK-08** (fakturor på kundkortet, ej gjord), FK-10 (rader i blandad fil, OCR), FK-13 U3 (Codex). Manuella fakturarader, enhetsspärr, brytavgift som aldrig faktureras, AVT-017, 018, 020, brutto och netto på samma mätare, portföljavgift per anläggning |
-| **Förlängningar** | Besked, sida, automatisk förlängning, prisval | Prisval för mixavtal (Ä11). Tidsbestämda avtal får ingen fortsättning efter slutdatum, så leverans därefter hålls ofakturerad |
+| **Förlängningar** | Besked, sida och prisval finns, men leder inte till faktura (N6) och beskedet ska rättas (N13, N14) | Prisval för mixavtal (Ä11). Tidsbestämda avtal får ingen fortsättning efter slutdatum, så leverans därefter hålls ofakturerad |
 | **Granskningsärenden** | L3, 4.2, 4.5, R2, R3 | – |
 | **Utskick, kundkort, Mina sidor** | AVT-085–090, 099, 100 (Ops), UI-patcharna för kundkort och portal | AVT-053–055 (Codex), webbens del |
-| **Gränssnitt, roller, API** | H20, H25, H29, H36, H42 och det som låg på main | H53 (trasig länk på bolagskortet), H41, H40, H43–H50, H52, H54–H76, H23, H28, H200-serien. #1468–#1471 |
+| **Gränssnitt, roller, API** | H20, H25, H29, H36 och det som låg på main | H42 (N27), H53 (N28), H41, H40, H43–H50, H52, H54–H76, H23, H28, H200-serien. #1468–#1471 |
 | **Ediel (Codex eller Ediel-sessionen)** | – | TRANSPORT-5, TRANSPORT-1 och INBOUND-1 finns kvar på main. TRANSPORT-2 och UTILTS-1 är inte avgjorda. Z01 skickar inte avtalet |
 
 ---
 
 ## 5. Krockar att hålla reda på
 
-- **De fem filerna i #1606** (2.1) ändras inte mer av oss förrän #1606 är i main.
-- **`lib/customer-contracts/agreementPdf.ts`** är ändrad i vår gren och hänvisas av Ediel-arbetsflödet `ediel-z04a-assigned-supply-native.yml`. Kontrollsummor och urval gås igenom med Ediel-sessionen innan grenen går till main.
-- **`lib/customer-legal/portalWithdrawal.ts`** ändras både av oss och av öppna Codex-PR:er.
-- **Fastlåsta funktioner i audit19** och `scripts/ediel-rule-traced-routes.json` uppdateras tillsammans med Codex.
-- **`supabase/schema.sql` och typer** genereras av databasproducenten, inte av oss.
+- **Synk med main:** konflikter i `components/admin/customers/contracts/actions.ts`, `lib/customer-contracts/db.ts` och manifestet.
+- **#1607** är aktiv. Dess filer ändras inte av oss. Efter dess merge provas dess spärr mot överlappande underlag mot delade månader.
+- **Migreringsnummer:** se 2. Krocken gör att en körning per nummer kan hoppa över våra filer.
+- **`lib/customer-contracts/agreementPdf.ts`** är ändrad i vår gren och hänvisas av ett Ediel-arbetsflöde. Kontrollsummor gås igenom med Ediel-sessionen före main.
+- **`lib/customer-legal/portalWithdrawal.ts`** ägs av Codex. N12 och N16 kräver överlämning av filen.
+- **N1** påverkar marknadsmeddelanden. Ändringen stäms av med Ediel-sessionen före skrivning.
+- **Fastlåsta funktioner i audit19**, `scripts/ediel-rule-traced-routes.json`, `supabase/schema.sql` och typer uppdateras av respektive producent.
 
 ---
 
 ## 6. Ordning framåt
 
-1. **#1606 går in i main** (Ediel-sessionen). Vi rör inte dess filer.
-2. **Synka vår gren** med den nya main, lös `actions.ts` och `db.ts`, kör hela verifieringen.
-3. ~~Rätta R1–R15.~~ Klart lokalt utom R14, se avsnitt 3.
-4. **#1468:** synka, läs röda kontroller, rätta körboken, två slutgranskare, körbok före, driftsättning, körbok efter. **#1525** synkas och tas in.
-5. **Vår gren till main i delar**, inte som en enda PR: (a) migreringar med tillhörande serverkod, (b) signering och mallar, (c) fakturakedjan, (d) UI. Varje del med två oberoende granskare. Ägaren säger till innan någon PR skapas.
-6. **Migreringarna i ops-dev** efter ägarens godkännande, i nummerordning. Dubblettrapporten för kundnummer körs före `452000`.
-7. **Före driftsättning:** `SIGNATURE_EVIDENCE_SECRET` (minst 32 tecken) i alla miljöer, bolagens domäner verifierade, grenskydd för main.
-8. **Därefter** FK-07 och FK-08, villkorspaketet, gränssnittsplanen och Capway/Nordfin när svaren finns.
+1. **Ediel-sessionen pushar de 35 körda migreringsfilerna.** Tills dess kan vår kedja inte provas mot ops-dev:s verkliga schema.
+2. **Synka vår gren** med main, numrera om de 97 migreringarna, lös konflikterna och kör hela verifieringen, även Ediel-testerna.
+3. **N1–N5, bytet.** N1 kan gå som egen liten rättning mot main.
+4. **N6–N8, faktura efter förlängning och rättelse.** N9, ägarrollen, samtidigt.
+5. **N10–N19, lag och kundinformation**, samt R14/#1537 och FK-07.
+6. **N20–N26, pris.** N27–N32 tas när respektive fil ändå är öppen, men N31 före första Nordfinfakturan.
+7. **#1468 och #1525** kan gå parallellt med 2–6 och ska vara inne före första kunden.
+8. **Vår gren till main i delar:** (a) migreringar med serverkod, (b) signering och mallar, (c) fakturakedjan, (d) gränssnitt. Två oberoende granskare per del. PR skapas bara när ägaren säger till.
+9. **Migreringar i ops-dev** efter ägarens godkännande. Dubblettrapporten för kundnummer körs först.
+10. **Före driftsättning:** `SIGNATURE_EVIDENCE_SECRET` (minst 32 tecken), verifierade domäner, ägare och telefonnummer i alla bolag, grenskydd, juridisk granskning av mallarna.
+11. **Efter första driftsättningen:** FK-08, resten av villkorspaketet, gränssnittsplanen, Capway och Nordfin när svaren finns.
+
+Före första riktiga kund ska N1–N25 och FK-07 vara klara, och varje ingång provas i ett helt flöde **utan** simulerad beredskapskontroll: ansökan → signering → byte → faktura → förlängning → faktura. Det saknades, och därför syntes inte N1 och N6.
 
 ---
 
@@ -182,27 +254,42 @@ På main är två arbetsflöden röda för att hemligheter saknas, inte för fel
 
 ## 8. Beslut som väntar på ägaren
 
-D1–D16 och B1–B8 är besvarade, se 8.1. Kvar:
+**Tre tidigare beslut krockar med lagen** (lagtexten läst 2026-12-22, bör bekräftas av jurist):
 
-| Nr | Fråga | Påverkar |
+| Nr | Beslut i dag | Problem | Förslag |
+|---|---|---|---|
+| **F1a** | Ånger alltid 14 dagar, aldrig längre | Fristen börjar inte löpa utan rätt ångerinformation | 14 dagar som regel, manuell prövning när bevis saknas |
+| **F1b** | Sammanfattningen skickas efter signering | Ska vara tillgänglig före avtalet | Före signering, och även efter |
+| **F1c** | Knappen "Teckna elavtal" med liten text under | Knappens egna ord bör säga att det kostar | "Teckna elavtal med betalningsskyldighet" |
+
+**Övriga frågor:**
+
+| Nr | Fråga | Förslag |
 |---|---|---|
-| **Ä1** | Gäller en fullmakt för alla kundens anläggningar även vid leverantörsbyte? Bytesspärren kräver i dag koppling till anläggning och avtal | R5 |
-| **Ä2** | Ska bolaget få prisfrågan även via mejl, inte bara som uppgift? | Förlängningar |
-| **Ä3** | Vad gäller när inget pris är valt 60 dagar före bindningens slut, eller när beskedet gått utan pris? Förslag: priset kan inte höjas utan nytt besked i tid, och personalen får en uppgift | R1 |
-| **Ä4** | Ska områdets fastprisprodukt föra med sig månadsavgiften? I dag blir den 0 kr från förlängningen | Förlängningar |
-| **Ä5** | Vad händer med ett tidsbestämt avtal när kunden fortsätter få leverans efter slutdatum? | Förlängningar |
-| **Ä6** | Får körboken i #1468 rättas på den PR:ens gren? | #1468 |
-| **Ä7** | Måste bolagets telefonnummer finnas i avtalet (12 kap. 14 §)? Mallen gör det frivilligt i dag | Mallarna |
-| **Ä8** | Ska signeringssidan säga att IP-adress och bevis kan skickas till nätägaren? | Integritetstext |
-| **Ä9** | Ska #1537 tas in, göras om eller stängas? | Villkorspaketet |
-| **Ä10** | Ska ett avtal som upphör sluta dagen före samma datum (28 februari) i stället för på samma datum (1 mars)? I dag blir det en dag längre än avtalade månader | Mallar, faktura |
-| **Ä11** | Hur ska mixavtalets fasta andel prissättas efter bindningstiden? Systemet håller faktureringen tills parterna kommit överens | Förlängningar |
-| **Ä12** | Vilken månadsavgift gäller när den ändras mitt i en månad? Och vem godkänner en månad med två priser? | Faktura |
-| **Ä13** | Ska erbjudanden med uppsägning i dagar kunna säljas på webb och API? | API |
-| **Ä14** | Får kvartspris, timpris och rörligt pris ha bindningstid? Om ja, vad ska avtalet säga? | Mallarna |
-| **Ä15** | Ångerfristen räknas från ansökan, även när personalen granskar den i flera dagar. Är det rätt? Och ska ett accepterat erbjudande gälla om det avpubliceras under tiden? | Webbansökan |
-| **Ä16** | Ska en fullmakt för byte också ge rätt till anläggningsuppgifter när den rutan är tom? | Fullmakt |
-| Senare | Svar från Capway och Nordfin (kanalkoder, OCR, kreditnota), BankID | FK-01, FK-10, 6B |
+| **F2** (Ä3, Ä5, Ä11) | Vilket pris gäller när inget nytt pris är valt i tid, när ett tidsbestämt avtal tar slut, och för mixavtalets fasta del? | Gammalt fastpris tills ett nytt besked löpt ut. Tidsbestämt avtal och mix går över till rörligt månadspris. Ska stå i avtalet |
+| **F3** (Ä4, Ä12) | Månadsavgift vid förlängning och ändring mitt i en månad | Produktens avgift, annars avtalets. Avgiften den första i månaden gäller hela månaden |
+| **F4** (Ä14) | Får kvartspris, timpris och rörligt pris ha bindningstid? | Nej |
+| **F5** (Ä15) | Gäller priset kunden ansökte på även om erbjudandet avpubliceras? | Ja, under en angiven svarstid |
+| **F6** | Efter hur många dagar utan mätvärden skickas en preliminär faktura? | Ägaren väljer |
+| **F7** | Vem är ägare i de två bolag som saknar en? | Ägaren väljer |
+| **F8** | Ska även företag få besked två månader före prisändring? | Ja, samma regel för alla |
+
+**Avgjorda utan ny fråga:**
+
+| Fråga | Svar | Grund |
+|---|---|---|
+| Ä1 | Ja, alla kundens anläggningar, när den signerade texten omfattar dem | Beslut i 8.1 |
+| Ä2 | Uppgift och internt mejl | Beslut "bolaget notifieras" |
+| Ä6 | Ja | "Rätta 1468 på grenen" |
+| Ä7 | Ja, telefon och webbplats är obligatoriska redan nu | Ellagen 9 kap. 17 § |
+| Ä8 | Ja, kunden informeras | Fullmakt med bevis går till nätägaren |
+| Ä9 | Tas in via vår gren | R14 kvarstår annars |
+| Ä10 | 28 februari | Samma princip som fullmaktens slutdag |
+| Ä13 | Inte nu | Webb och API kan bara visa månader |
+| Ä15, fristen | Från dagen avtalet ingås, alltså bolagets godkännande när det krävs | Distansavtalslagen 2 kap. 12 § |
+| Ä16 | Ja | Ägarens svar om fullmaktens omfattning |
+
+Senare: svar från Capway och Nordfin, BankID, och om portföljpriset ska publiceras varje period.
 
 ### 8.1 Ägarens svar 2026-12-19
 
@@ -217,7 +304,7 @@ D1–D16 och B1–B8 är besvarade, se 8.1. Kvar:
 | D15 utlämnad kopia | Syften och kanaler godkända. Utlämning till tredje part stoppas när fullmakten är ogiltig |
 | D16 omkoppling | Ja, personal får koppla om arkivet uttryckligen, med skäl och logg |
 | Behörighet "Kontrollera kund" | Godkänd |
-| Ånger | Alltid 14 dagar från tecknandet, för konsumenter och enskild firma. Ingen förlängning till ett år |
+| Ånger | Alltid 14 dagar från tecknandet, för konsumenter och enskild firma. Ingen förlängning till ett år (**krockar med lag, se F1a**) |
 | Tidig start | Ja, uttrycklig begäran vid signering |
 | D3 #1544 | Skickas när Codex är klar |
 | Fullmakt för flera anläggningar | En fullmakt inom samma bolag och kund gäller alla kundens anläggningar; varje utskick binds till sin anläggning och mätpunkt. Ingen granskning bara för flera anläggningar |
@@ -365,6 +452,7 @@ Ingen punkt är körd. Först torrkörning med rapport, sedan staging, sist prod
 | 2026-12-19 | Tredje vågen, del 1: beredskapsvyn och fullmaktslänkens uppföljning (schema varje timme, upplåsning av köade jobb), sen ånger nekas med mejl till bolagets kundtjänst (mall `withdrawal.portal_late_notice`), svensk tid i mejl, personaltext vid öppet ångerärende. Ingen migration. UI-agent: felorsaker för #1505 och #1513 dokumenterade (D11). Agenter för avtalsdelen och för giltighetsval på fullmakten startade |
 | 2026-12-19 | Andra vågen klar och sammanslagen: ånger 14 dagar för konsument och enskild firma, uttrycklig tidig start, knappen "Teckna elavtal" med text under (migration `20261222170000`); separat fullmaktslänk med företrädare (migration `20261222190000`, egen sida `/admin/customers/[id]/fullmaktslank` eftersom Codex-PR #1522/#1489 rör kundkortets sida); länkfullmakt hålls tills arkivet är bundet; kundövergripande fullmakt för manuella nätägarmejl (migration `20261222210000`). 220 testfiler, 3816 tester gröna; typkontroller gröna |
 | 2026-12-19 | (äldre) Beslut D1, D2 och D9 obesvarade. Tills vidare: kundsynken stannar lokalt, inget pushas till #1546, ingen kommentar i #840 |
+| 2026-12-22 | Helgranskning av alla områden mot kod, main `75b07f46e8`, ops-dev och lagtext. 32 nya punkter (N1–N32), planens läge, status, ordning och ägarfrågor rättade, 489 krav spårade. Ingen kod ändrad | Samordnare |
 
 ---
 

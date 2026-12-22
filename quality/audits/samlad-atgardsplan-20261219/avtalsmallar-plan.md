@@ -180,7 +180,7 @@ Steg A görs först. B–E görs parallellt med åtskilda filer. Låsta filer le
   - En varning visas i admin.
 - **Inställningen "fallback tillåten"** påverkar inte längre kundmejl.
 - **Läget i ops-dev:** Gridex El AB har verifierad domän och påverkas inte. Testbolaget "gridex el 2" (onboarding) är inte verifierat, så dess kundmejl stoppas tills domänen verifieras.
-- **Inloggnings- och inbjudningsmejl till portalen:** det kontrolleras om de skickas av Supabase Auth. I så fall byggs en "Send Email Hook" som ägaren aktiverar i Supabase.
+- **Inloggnings- och inbjudningsmejl till portalen:** går från plattformens adress (ägarbeslut). Ingen "Send Email Hook" byggs.
 - **Ändring i main (Codex #1567):** slutnotisen för tidsbestämda avtal skickas inte längre automatiskt. Varje avtal blir en uppgift för kontroll, eftersom avtalat sändsätt och pris efter avtalets slut inte kan styrkas.
   - Automatiskt utskick sker nu bara när avtalat sändsätt (e-post), produkt och pris efter slutet samt verifierad avsändare är kända. Annars blir det en uppgift med uppgifterna ifyllda.
   - En bolagsinställning anger vilken produkt som gäller efter ett tidsbestämt avtal.
