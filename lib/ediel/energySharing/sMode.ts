@@ -305,3 +305,19 @@ export async function decideSModeRetroactive(rpc: SModeRpc, input: {
     p_request_id: input.requestId, p_decision: input.decision, p_decision_ref: input.decisionRef,
   })
 }
+
+/**
+ * En persons beslut om en Z13S som hålls av 21-dagarsregeln (H s. 202 §11.3.4–6, Svk18).
+ * 'release' bortser bara från tidigare Z13 vars svar ännu inte kommit; ett avslag (aktivt eller
+ * passivt) inom perioden håller posten ändå. 'withdraw' drar tillbaka posten. Databasen avgör.
+ */
+export async function decideSModeRepeatHold(rpc: SModeRpc, input: {
+  companyId: string, actorUserId: string, environment: 'test' | 'production', requestId: string,
+  decision: 'release' | 'withdraw', decisionRef: string,
+}) {
+  if (!input.decisionRef.trim()) throw new Error('ediel_smode_invalid_command')
+  return call(rpc, 'gridex_ediel_smode_decide_repeat_hold_v1', {
+    p_company_id: input.companyId, p_actor_user_id: input.actorUserId, p_environment: input.environment,
+    p_request_id: input.requestId, p_decision: input.decision, p_decision_ref: input.decisionRef,
+  })
+}
