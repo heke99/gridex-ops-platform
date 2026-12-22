@@ -24,3 +24,19 @@ $new$);
 $new$);
  EXECUTE definition;
 END $migration$;
+
+-- Efter en lyckad sändning sparas vilket certifikat som användes. Vakten godtar samma urval som ovan. Status och
+-- tid prövas inte igen, för meddelandet är redan mottaget. Andra villkor för sparandet är oförändrade.
+DO $migration$
+DECLARE
+ target constant regprocedure:='gridex_utilts_binding.dgi_e73_guard_v1()'::regprocedure;
+ previous constant text:=$old$          JOIN public.ediel_certificates c ON c.id=rp.receiver_certificate_id
+$old$;
+BEGIN
+ IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=target)
+  IS DISTINCT FROM '633fee9951e48ab714633b21ef0e1a0eb2a62bd06fbd86e0ae1c2df7a75078f8'
+ THEN RAISE EXCEPTION 'ediel_e73_dgi_guard_prerequisite_changed' USING ERRCODE='55000'; END IF;
+ EXECUTE replace(pg_get_functiondef(target),previous,$new$          JOIN public.ediel_certificates c ON c.id=rp.receiver_certificate_id OR (c.usage='outbound_recipient'
+            AND c.purpose IN ('encryption','both') AND c.owner_ediel_id=OLD.receiver_ediel_id AND rp.receiver_certificate_id IS NOT NULL)
+$new$);
+END $migration$;

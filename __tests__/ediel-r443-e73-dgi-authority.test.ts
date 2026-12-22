@@ -429,7 +429,7 @@ describe('E73 med DGI-fullmakt när ruttens certifikat har gått ut',()=>{
   it.each<[string,Record<string,unknown>]>([['bolagets eget',{}],['ett som snart går ut',{status:'expiring'}],['plattformens delade',{company_id:null,scope:'platform_shared'}]])(
     'går vidare med ett annat giltigt certifikat: %s',(_name,change)=>attempt(()=>second(change)))
   it.each<[string,Record<string,unknown>]>([
-    ['spärrat',{status:'revoked'}],['spärrat i anteckningen',{metadata:{crlStatus:'REVOKED'}}],['avstängt',{status:'inactive'}],['avstängt för kryptering',{encryption_status:'suspended'}],
+    ['spärrat',{status:'revoked'}],['spärrat i anteckningen',{metadata:{crlStatus:'REVOKED'}}],['spärrat i den äldre anteckningen',{metadata:{crl_status:'revoked'}}],['avstängt',{status:'inactive'}],['avstängt för kryptering',{encryption_status:'suspended'}],
     ['utgånget',{valid_to:'2021-01-01T00:00:00Z'}],['ännu inte giltigt',{valid_from:'2098-01-01T00:00:00Z'}],['ett annat bolags',{company_id:id(44)}],['utan ägare',{company_id:null}],
     ['en annan mottagares',{owner_ediel_id:'99999'}],['utan mottagare',{owner_ediel_id:null}],['en annan miljös',{environment:'production'}],['för signering',{purpose:'signing'}],['vårt eget privata',{usage:'inbound_private'}],
   ])('stoppas när det andra är %s',async(_name,change)=>{await expect(attempt(()=>second(change))).rejects.toThrow(denied)})
@@ -582,6 +582,17 @@ it('records the matching S/MIME certificate once after journal repair',()=>trial
 it('cannot attach an unrelated certificate to a sent message',()=>trial(async row=>{
   await accepted(row)
   await expect(markEncrypted(29)).rejects.toThrow(denied)
+}))
+// r4456: TR.14. Ett annat av mottagarens certifikat än ruttens kan ha använts.
+it.each<[string,Record<string,unknown>,boolean]>([
+  ['bolagets andra',{},true],['plattformens delade',{company_id:null,scope:'platform_shared'},true],['spärrat efter sändningen',{status:'revoked'},true],
+  ['en annan mottagares',{owner_ediel_id:'99999'},false],['utan mottagare',{owner_ediel_id:null},false],['ett annat bolags',{company_id:id(44)},false],['en annan miljös',{environment:'production'},false],
+  ['vårt eget privata',{usage:'inbound_private'},false],['för signering',{purpose:'signing'},false],
+])('sparar använt certifikat efter sändning: %s',(_name,change,allowed)=>trial(async row=>{
+  await accepted(row)
+  await insert('ediel_certificates',{...tenant,id:id(29),status:'active',usage:'outbound_recipient',purpose:'encryption',owner_ediel_id:'54321',
+    valid_from:active.valid_from,valid_to:'2099-01-01T00:00:00Z',encryption_status:'valid',metadata:{},...change})
+  if(allowed)await markEncrypted(29);else await expect(markEncrypted(29)).rejects.toThrow(denied)
 }))
 it('cannot erase the accepted observation time',()=>trial(async row=>{
   await accepted(row)
