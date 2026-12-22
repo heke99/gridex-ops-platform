@@ -5,7 +5,8 @@
 -- bytt utgåva på alla öppna prövningar och öppnat avgjorda ärenden igen. Nu:
 --   * bara en ny rad får utgåvan som anroparen skickar. En befintlig rad behåller sin, öppen eller
 --     avgjord, också när underlaget ändras. Händelseloggen får radens egen utgåva;
---   * ett ärende som avgjordes enligt en annan utgåva lämnas orört så länge underlaget är detsamma;
+--   * ett ärende som avgjordes enligt en annan utgåva lämnas orört när bara reglernas bedömning
+--     skiljer. Ändrade fakta sparas som förut, även fakta som bara finns i utfallet;
 --   * en prövning utan giltig utgåva avvisas även när raden redan finns.
 -- I dag har alla rader samma utgåva som den aktiva, så inget ändras förrän den byts. Övrigt i
 -- funktionen är oförändrat. Inga rader skrivs om. Migreringen kan köras om.
@@ -19,6 +20,12 @@ DECLARE
   v_event text;
   v_key text;
   v_responsible uuid;
+  -- Det som reglerna eller klockan avgör i ett utfall. Allt annat i utfallet är fakta, t.ex. vilket
+  -- svar som har kommit (confirmationMessageId) eller mätpunktens avräkningsmetod. En ny nyckel
+  -- räknas därför som fakta tills den står här: ett ändrat faktum får aldrig tappas bort tyst.
+  v_verdict constant text[] := ARRAY['result', 'final', 'status', 'rule', 'question', 'route', 'externalCode', 'watch', 'standaloneChecks',
+    'date', 'at', 'before', 'target', 'nominalDate', 'advisoryDate', 'deadline', 'limitAt', 'months', 'nominalYears', 'calendar',
+    'assessment', 'missing', 'missingSteps', 'awaitsRegistration', 'alarm', 'decision', 'rulesSelected', 'regulationHeld'];
 BEGIN
   IF p_company_id IS NULL OR p_review IS NULL OR jsonb_typeof(p_review) <> 'object'
      OR EXISTS (SELECT FROM jsonb_object_keys(p_review) k WHERE k NOT IN ('environment', 'ruleId', 'subjectType', 'subjectKey',
@@ -68,11 +75,12 @@ BEGIN
     IF v_row.environment IS DISTINCT FROM v_new.environment OR v_row.metering_point_id IS DISTINCT FROM v_new.metering_point_id THEN
       RAISE EXCEPTION 'ediel_rule_review_scope_changed' USING ERRCODE = '23514';
     END IF;
-    -- Ett ärende som avgjordes enligt en annan utgåva än den aktiva prövas inte om på samma underlag:
-    -- ett annat utfall kan då bero på den nya utgåvans regler. Bara nytt underlag kan öppna det.
+    -- Ett ärende som avgjordes enligt en annan utgåva än den aktiva prövas inte om på samma fakta:
+    -- en annan bedömning kan då bero på den nya utgåvans regler. Bara nya fakta kan ändra det.
     IF v_row.review_hash = v_new.review_hash
        OR (v_row.status = 'resolved' AND v_row.rule_edition <> p_review ->> 'ruleEdition'
-         AND v_row.input_refs = v_new.input_refs AND v_row.locked_facts = v_new.locked_facts) THEN
+         AND v_row.input_refs = v_new.input_refs AND v_row.locked_facts = v_new.locked_facts
+         AND v_row.outcome - v_verdict = v_new.outcome - v_verdict) THEN
       -- Bara prövningstiden, så att nästa körning börjar med de rader som väntat längst.
       UPDATE public.ediel_rule_reviews r SET last_reviewed_at = now() WHERE r.company_id = p_company_id AND r.id = v_row.id;
       RETURN jsonb_build_object('result', 'unchanged', 'id', v_row.id, 'status', v_row.status);

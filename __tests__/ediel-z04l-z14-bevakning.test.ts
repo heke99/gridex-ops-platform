@@ -2,6 +2,7 @@
 // ediel-defect: C1-Z04-BEVAKNING
 // ediel-defect: G-Z04L-24H
 // ediel-defect: C1-HELGDAG
+// r4456: 0.3 (ett sent svar öppnar ett avgjort ärende även efter ett byte av aktiv utgåva)
 // Z04L-bevakningen räknar fristen via regelregistret (Z04L-FRIST) från
 // leveranstiden för Z03L, och Z14-påminnelsen är intern och stängs när Z14
 // kommer. Kör den riktiga övervakaren och de riktiga SQL-funktionerna i PGlite;
@@ -11,7 +12,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-const port = vi.hoisted(() => ({ db: null as PGlite | null, lage: null as null | 'logg' | 'aktiv' | 'manuell' }))
+const port = vi.hoisted(() => ({ db: null as PGlite | null, lage: null as null | 'logg' | 'aktiv' | 'manuell', edition: null as string | null, timeline: null as object | null }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (name: string, args: Row) => rpc(name, args), from: (table: string) => query(table) } }))
 // The rule file sets both Z04L periods to 'aktiv'. To prove the watch obeys
 // the mode, a test may override only the returned period's mode.
@@ -21,6 +22,11 @@ vi.mock('@/lib/ediel/rules/registry', async (original) => {
     const result = real.evaluateRule(...args)
     return port.lage ? { ...result, period: { ...result.period, lage: port.lage } } : result
   } }
+})
+// En ny version av koden med en annan aktiv utgåva, som också kan räkna fristerna annorlunda.
+vi.mock('@/lib/ediel/rulebook/r443', async (original) => {
+  const real = await original<typeof import('@/lib/ediel/rulebook/r443')>()
+  return { ...real, switchTimeline: (...args: Parameters<typeof real.switchTimeline>) => ({ ...real.switchTimeline(...args), ...port.timeline }) }
 })
 vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
@@ -36,6 +42,7 @@ const companyA = uid(1), companyB = uid(2)
 async function rpc(name: string, args: Row) {
   const keys = Object.keys(args)
   if (!/^[a-z0-9_]+$/.test(name) || keys.some((key) => !/^p_[a-z_]+$/.test(key))) throw Error(`Unexpected RPC ${name}`)
+  if (port.edition && name === 'gridex_ediel_rule_review_record_v1') args = { ...args, p_review: { ...args.p_review as Row, ruleEdition: port.edition } }
   await db().exec('SAVEPOINT port_rpc;SET ROLE service_role')
   try {
     const call = `public.${name}(${keys.map((key, i) => `${key} => $${i + 1}`).join(',')})`
@@ -103,8 +110,9 @@ beforeAll(async () => {
   await db().exec(migration('20261219000100_ediel_z04l_estimated_watch.sql'))
   await db().exec(migration('20261223200100_ediel_rule_reviews.sql'))
   await db().exec(migration('20261223200200_ediel_z03l_reception_deadlines.sql'))
+  await db().exec(migration('20261226900000_ediel_rule_review_edition_kept.sql'))
 }, 30_000)
-beforeEach(async () => { port.lage = null; await db().exec('BEGIN') })
+beforeEach(async () => { port.lage = null; port.edition = null; port.timeline = null; await db().exec('BEGIN') })
 afterEach(async () => { await db().exec('ROLLBACK;RESET ROLE') })
 afterAll(async () => { await port.db?.close(); port.db = null })
 
@@ -449,6 +457,32 @@ describe('T25, T05 och KQ7 från nätföretagets styrkta mottagning', () => {
       T05: { status: 'observed', outcome: { result: 'on_time', final: true, confirmationMessageId: z04l } },
     })
     expect(await watch('2027-01-19T01:00:00Z')).toMatchObject({ reviewed: 0 })
+  })
+
+  it('avgjorda T25, T05 och KQ7 rörs inte av ett utgåvebyte, men ett sent svar öppnar dem i sin egen utgåva', async () => {
+    const id = await sentZ03l('2027-01-12T08:00:00Z')
+    await inbound('CONTRL', null, id, '2027-01-12T08:03:30Z', '270112:0903')
+    await watch('2027-01-13T10:00:00Z')
+    // Personen avgör T25 och KQ7. T05 löper vidare, så ärendet prövas även i fortsättningen.
+    await db().query(`UPDATE ediel_rule_reviews SET status='resolved', resolved_at=now(), resolved_by=$2, resolution='Klart.' WHERE subject_key=$1 AND rule_id IN ('T25','KQ7')`, [id, uid(9)])
+    const saved = async () => (await db().query<Row>(`SELECT rule_id, status, due_at, outcome, resolution, rule_edition FROM ediel_rule_reviews WHERE subject_key=$1 AND rule_id <> 'T05' ORDER BY rule_id`, [id])).rows
+    const decided = await saved()
+    expect(decided).toMatchObject([{ rule_id: 'KQ7', status: 'resolved', outcome: { result: 'missing' } }, { rule_id: 'T25', status: 'resolved', outcome: { result: 'missing' } }])
+
+    port.edition = 'R44.5.6:d139bf090d2c9c25'
+    port.timeline = { T25: '2027-01-14T08:03:00.000Z', KQ7: '2027-01-12T10:03:00.000Z' }
+    expect(await watch('2027-01-13T10:30:00Z')).toMatchObject({ reviewed: 1, changed: 0, failed: 0 })
+    expect(await saved()).toEqual(decided)
+
+    port.timeline = null
+    const aperak = await inbound('APERAK', null, id, '2027-01-13T11:00:00Z', '270113:1159')
+    const z04l = await inbound('PRODAT', 'Z04', id, '2027-01-13T12:00:00Z', null)
+    expect(await watch('2027-01-13T12:30:00Z')).toMatchObject({ reviewed: 1, changed: 3, failed: 0 })
+    expect(await saved()).toMatchObject([
+      { rule_id: 'KQ7', status: 'late', outcome: { result: 'late', aperakMessageId: aperak }, resolution: null, rule_edition: decided[0].rule_edition },
+      { rule_id: 'T25', status: 'late', outcome: { result: 'late', confirmationMessageId: z04l }, resolution: null, rule_edition: decided[1].rule_edition },
+    ])
+    expect(String(decided[1].rule_edition)).toMatch(/^R44\.3:/)
   })
 
   it('Z04L med fel ärendereferens avslutar inte bevakningen', async () => {
