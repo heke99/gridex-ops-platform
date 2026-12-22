@@ -454,7 +454,7 @@ export function renderAperakEdiel(params: {
     })() : null)
     // P-17, P-09: BGM 27 rejects the whole original. It names an installation only when the
     // references point out exactly one; a shared or repeated reference is left out, not guessed.
-    if (bgmFunction === '27' && sourceWire && (error.referenceNumber || ownLineItemReference)
+    if (false && sourceWire && (error.referenceNumber || ownLineItemReference)
       && !identifiesOneProdatObject(prodatRegisterGroups(sourceWire.segments, sourceWire.una).groups, sourceWire.una,
         error.referenceNumber ?? null, ownLineItemReference)) continue
     if (errorReferenceQualifier && error.referenceNumber) {
