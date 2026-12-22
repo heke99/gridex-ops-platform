@@ -103,6 +103,8 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
               Period {formatPeriod(invoice.period_start, invoice.period_end)}
               {paymentClosed ? null : <> · {portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
             </p>
+            {invoice.replaces_invoice_number ? <p className="mt-1 text-sm text-slate-500">Ersätter faktura {invoice.replaces_invoice_number}, som har krediterats</p> : null}
+            {invoice.replaced_by_invoice_numbers?.length ? <p className="mt-1 text-sm text-slate-500">Krediterad och ersatt av faktura {invoice.replaced_by_invoice_numbers.join(', ')}</p> : null}
             {!paymentClosed && groupedDocument?.kind === 'ready' && groupedDocument.document.paymentReference ? (
               <p className="mt-1 text-sm text-slate-500">Betalningsreferens {groupedDocument.document.paymentReference}</p>
             ) : null}

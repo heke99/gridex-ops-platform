@@ -60,6 +60,9 @@ export type CustomerInvoiceRow = {
   credit_deducted_amount?: number | null
   amount_to_pay?: number | null
   deducted_credit_notes?: DeductedCreditNote[] | null
+  /** Set when the invoice replaces, or has been replaced after, a full credit. */
+  replaces_invoice_number?: string
+  replaced_by_invoice_numbers?: string[]
 }
 
 export type CustomerInvoiceLineRow = {

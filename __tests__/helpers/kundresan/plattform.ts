@@ -149,7 +149,7 @@ const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'on_conflict', '
 
 function logicSql(alias: string, kind: 'or' | 'and', group: string): string {
   const parts = splitTop(group.replace(/^\(/, '').replace(/\)$/, '')).map((part) => {
-    const nested = /^(not\.)?(or|and)(\(.*\))$/s.exec(part.trim())
+    const nested = /^(not\.)?(or|and)(\([\s\S]*\))$/.exec(part.trim())
     if (nested) return `${nested[1] ? 'not ' : ''}(${logicSql(alias, nested[2] as 'or' | 'and', nested[3])})`
     const match = /^("(?:[^"\\]|\\.)*"|[\w]+(?:->>?[\w]+)*)\.([\s\S]+)$/.exec(part.trim())
     if (!match) throw unsupported(`villkoret ${part}`)

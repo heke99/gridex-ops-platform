@@ -341,6 +341,9 @@ export function publicPortalInvoice(
     // this invoice never reduces it (the credit is deducted on a later invoice).
     remaining_amount: numberOrNull(row.remaining_amount),
     ...publicInvoiceCreditDeduction(row),
+    // Additive: only present when a new invoice replaces a fully credited one.
+    ...(text(row.replaces_invoice_number) ? { replaces_invoice_number: text(row.replaces_invoice_number) } : {}),
+    ...(Array.isArray(row.replaced_by_invoice_numbers) ? { replaced_by_invoice_numbers: row.replaced_by_invoice_numbers.flatMap(number => text(number) ?? []) } : {}),
     currency: text(row.currency) ?? 'SEK',
     issued_at: text(row.issued_at),
     due_date: text(row.due_date),

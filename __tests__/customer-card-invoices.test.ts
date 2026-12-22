@@ -19,6 +19,8 @@ vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: (company: string, t
   return q
 } }))
 vi.mock('@/lib/customer-portal/invoiceCreditTotals', () => ({ withInvoiceCreditTotals: io.totals }))
+vi.mock('@/lib/billing/invoiceRebillLinks', () => ({ readInvoiceRebillLinks: async () => new Map() }))
+vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentOperationalAction: async () => false }))
 vi.mock('@/lib/admin/apiGuards', () => ({ requireAdminApiAccess: io.access, requireAdminOperationalCompany: io.company }))
 vi.mock('@/lib/customer-portal/invoicePdfCopyResponse', () => ({ invoicePdfCopyResponse: io.copy }))
 import { GET } from '@/app/api/internal/invoices/[id]/pdf/route'

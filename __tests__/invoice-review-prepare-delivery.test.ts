@@ -207,6 +207,8 @@ class ProjectionQuery implements PromiseLike<QueryResult> {
             throw new Error('Unknown fixture table: ' + table);
     }
     private check(column: string) {
+        // The alias of a rebilled underlay; no fixture row is one.
+        if (this.table === 'billing_underlays' && column === 'rebill_of:payload->>rebill_of') return;
         if (!allowedColumns(this.table).includes(column)) {
             throw new Error('Unknown fixture column: ' + this.table + '.' + column);
         }
@@ -307,7 +309,7 @@ class ProjectionQuery implements PromiseLike<QueryResult> {
         });
         const projected = rows.map(row => this.columns === '*'
             ? structuredClone(row)
-            : Object.fromEntries(this.columns.split(',').map(column => column.trim())
+            : Object.fromEntries(this.columns.split(',').map(column => column.trim().split(':')[0])
                 .filter(column => Object.hasOwn(row, column)).map(column => [column, row[column]])));
         return {
             data: this.oneRow ? projected[0] ?? null : projected,
@@ -318,10 +320,12 @@ class ProjectionQuery implements PromiseLike<QueryResult> {
         return this.execute().then(onfulfilled, onrejected);
     }
 }
+const rebill = vi.hoisted(() => ({ replaced: [] as string[] }));
 vi.mock('@/lib/supabase/service', () => ({
     supabaseService: {
         from: (table: string) => new ProjectionQuery(table),
         async rpc(name: string, args: DraftRpcArgs) {
+            if (name === 'gridex_rebilled_underlay_ids_v1') return { data: rebill.replaced, error: null };
             if (name !== 'gridex_create_invoice_review_draft_v1' && name !== 'gridex_create_capway_invoice_review_draft_v1')
                 throw new Error('Unexpected RPC');
             state.calls.push({
@@ -571,6 +575,18 @@ describe('invoice review for a held price timeline', () => {
             .toMatchObject({ created: 2, failed: 0, errors: [] });
         expect(state.calls.map(call => call.args.p_run.legacy_items[0]).map(item => [item.consolidated_invoice, item.consolidated_invoice_group_key]))
             .toEqual([[false, 'underlay:underlay-A'], [false, 'underlay:underlay-B']]);
+    });
+    it('never invoices a replaced underlay again, and invoices the new one on its own', async () => {
+        const [first] = state.tables.billing_underlays;
+        Object.assign(first, { energy_direction: 'consumption', settlement_type: 'invoice', source_system: 'normalized_metering_values' });
+        state.tables.customer_contracts[0].consolidated_invoice = true;
+        state.tables.billing_underlays.push({ ...first, id: 'underlay-new', rebill_of: 'underlay-A' });
+        rebill.replaced = ['underlay-A'];
+        try {
+            expect(await prepareInvoiceDraftsForReview({ companyId: 'company-A', billingMonth: '2026-11', environment: 'test', provider: 'file_export', actorUserId: 'actor-A' }))
+                .toMatchObject({ created: 1, failed: 0, errors: [] });
+        } finally { rebill.replaced = []; }
+        expect(state.calls.map(call => call.args.p_run.legacy_items[0]).map(item => [item.billing_underlay_id, item.consolidated_invoice])).toEqual([['underlay-new', false]]);
     });
     it('keeps all members of an explicit group when one member is held for review', async () => {
         const ordinary = state.tables.billing_underlays[0];

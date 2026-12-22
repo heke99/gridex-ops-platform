@@ -13,7 +13,9 @@ import {
   syncOperationTasksFromReadiness,
 } from '@/lib/operations/db'
 import { evaluateSiteSwitchReadiness } from '@/lib/operations/readiness'
-import type { SupplierSwitchRequestRow, SupplierSwitchRequestType, SwitchReadinessResult } from '@/lib/operations/types'
+import { STAFF_HOLD_RELEASED_SOURCE, SWITCH_ON_HOLD_CODE } from '@/lib/operations/switchHoldCodes'
+import { evaluateSupplierSwitchSchedule } from '@/lib/operations/supplierSwitchScheduler'
+import type { SupplierSwitchRequestRow, SupplierSwitchRequestStatus, SupplierSwitchRequestType, SwitchReadinessResult } from '@/lib/operations/types'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import { getMeteringPointIdentity } from '@/lib/customers/meteringIdentity'
 import { emitCustomerOperationEvent } from '@/lib/customers/customerOperationEvents'
@@ -75,6 +77,8 @@ function missingSchema(error: unknown): boolean {
   return ['42P01', '42703', 'PGRST204', 'PGRST205'].includes(row?.code ?? '') || /does not exist|schema cache|column .* does not exist/i.test(row?.message ?? '')
 }
 
+const NEGATIVE_ACK_CODE = 'unresolved_negative_ack'
+
 /**
  * Readiness issues are not all equal. Some mean we cannot even create a
  * durable supplier_switch_requests row (missing legal/site/metering identity),
@@ -110,7 +114,40 @@ const MANAGED_SWITCH_REVIEW_BLOCKER_CODES = new Set<string>([
   SUPPLY_START_WITHDRAWAL_CHECK_UNAVAILABLE,
   // The other customer's confirmed end changed; released when it is confirmed again.
   FACILITY_WAITING_CODE,
+  STAFF_HOLD_RELEASED_SOURCE,
+  // Was also written for holds without any rejection; a real one is found again every time.
+  NEGATIVE_ACK_CODE,
 ])
+
+/** Holds set by a customer case, a decision or by hand. Staff release them; reconcile never does. */
+const STAFF_HOLD_SOURCES = new Set(['customer_case', 'customer_lifecycle_decision', 'customer_operation_task', 'manual_review'])
+
+/**
+ * A hold written by this file or by the creator is evaluated again on every
+ * reconcile and falls away with its reason, whichever reason it was. The codes
+ * it was set for are stored in the request's metadata.
+ */
+export function isAutomaticSwitchHold(request: SupplierSwitchRequestRow): boolean {
+  const source = clean(request.lifecycle_block_source)
+  if (!request.lifecycle_blocked || !source || STAFF_HOLD_SOURCES.has(source) || clean(request.lifecycle_block_id)) return false
+  if (MANAGED_SWITCH_REVIEW_BLOCKER_CODES.has(source)) return true
+  const metadata = (request.metadata ?? {}) as JsonRecord
+  const codes = Array.isArray(metadata.supplier_switch_blockers)
+    ? metadata.supplier_switch_blockers.map((blocker) => clean((blocker as JsonRecord | null)?.code)) : []
+  return codes.includes(source) || clean(metadata.pending_review_reason) === source
+}
+
+/** Reasons that concern the sending itself; they say nothing about a request that is already sent. */
+const SENDING_SOURCES = new Set(['scheduler', 'route_readiness', 'grid_owner_verification'])
+const SEND_WINDOW_EXPIRED_CODE = 'supplier_switch_send_window_expired'
+/** Never a reason to hold: the hold itself, and a send window that opens by itself on a known day. */
+const NOT_A_HOLD_REASON = new Set([SWITCH_ON_HOLD_CODE, 'supplier_switch_send_window_too_early'])
+
+/** The status a sent request has when its hold is released. It never goes back to the send queue. */
+function sentStatus(request: SupplierSwitchRequestRow): SupplierSwitchRequestStatus {
+  if (request.status !== 'manual_followup_required') return request.status
+  return (request as unknown as JsonRecord).inbound_z04_message_id ? 'accepted' : 'submitted'
+}
 
 /** Statuses whose start date has not been sent to the market and may still be moved. */
 const UNSENT_SWITCH_STATUSES = new Set(['draft', 'queued', 'manual_followup_required'])
@@ -577,6 +614,15 @@ export async function ensureSupplierSwitchRequestForReadySite(
   // here, staff are told to act instead. The dispatch gate's refusal for the
   // old date is then handled and does not hold the request.
   let plannedStart = existing ? existing.requested_start_date ?? requestedStartDate : requestedStartDate
+  // The last day to send the unsent request has passed: a later start that staff
+  // have saved on the facility is used.
+  let replacedExpiredStart: { previous: string; next: string } | null = null
+  const chosenStart = siteRequestedStartDate(site)?.slice(0, 10) ?? null
+  if (existing && plannedStart && chosenStart && chosenStart > plannedStart.slice(0, 10) && switchStartStillMovable(existing)
+    && canonicalReadiness.blockers.some((blocker) => blocker.code === SEND_WINDOW_EXPIRED_CODE)) {
+    replacedExpiredStart = { previous: plannedStart, next: chosenStart }
+    plannedStart = chosenStart
+  }
   let withdrawalHold: { previous: string; next: string; evidence: JsonRecord } | null = null
   let sentInsideWithdrawal: { evidence: JsonRecord; message: string } | null = null
   if (existing && plannedStart) {
@@ -600,21 +646,30 @@ export async function ensureSupplierSwitchRequestForReadySite(
   // Held because another customer's confirmed end changed (the database holds it): looked at again.
   // An unsent start never lies before the day after that end.
   let movedAfterOtherCustomer: { previous: string; next: string } | null = null
-  if (existing?.lifecycle_block_source === FACILITY_WAITING_CODE && switchStartStillMovable(existing)) {
+  if (existing?.lifecycle_block_source === FACILITY_WAITING_CODE) {
     const other = await supplyStartAfterOtherCustomer({ companyId, customerId, meteringPointId: candidate.id })
     const tooEarly = Boolean(other.earliestStartDate && plannedStart && plannedStart.slice(0, 10) < other.earliestStartDate)
-    if (other.blocked) {
+    if (other.blocked || (tooEarly && !switchStartStillMovable(existing))) {
       reviewBlockers.push({ code: FACILITY_WAITING_CODE, message: FACILITY_START_REVIEW_MESSAGE })
     } else if (tooEarly && other.earliestStartDate && plannedStart) {
       movedAfterOtherCustomer = { previous: plannedStart, next: other.earliestStartDate }
       plannedStart = other.earliestStartDate
     }
   }
+  // The dispatch check read the start the request had. A moved start is judged by its own last day to send.
+  let movedStartCanBeSent = false
+  if (existing && plannedStart !== existing.requested_start_date && canonicalReadiness.blockers.some((blocker) => blocker.code === SEND_WINDOW_EXPIRED_CODE)) {
+    const again = await evaluateSupplierSwitchSchedule({
+      switchRequestId: existing.id, companyId, requestedStartDate: plannedStart, status: existing.status, requestType: existing.request_type,
+      transactionSubtype: existing.prodat_variant ?? existing.prodat_reason ?? null, siteId, meteringPointId: existing.metering_point_id ?? null,
+    })
+    movedStartCanBeSent = !again.blockers.some((blocker) => blocker.code.startsWith('supplier_switch_send_window_') && !NOT_A_HOLD_REASON.has(blocker.code))
+  }
   for (const blocker of canonicalReadiness.blockers) {
-    if (blocker.code === SUPPLY_START_INSIDE_WITHDRAWAL_PERIOD && (withdrawalHold || sentInsideWithdrawal)) continue
-    // The scheduler reads the hold itself as a negative answer; nothing has been sent here.
-    if (blocker.code === 'unresolved_negative_ack' && existing?.lifecycle_block_source === FACILITY_WAITING_CODE
-      && switchStartStillMovable(existing) && !(existing as unknown as JsonRecord).rejection_reason_code) continue
+    if (blocker.code === SUPPLY_START_INSIDE_WITHDRAWAL_PERIOD && (withdrawalHold || sentInsideWithdrawal || replacedExpiredStart)) continue
+    if (blocker.code === SEND_WINDOW_EXPIRED_CODE && movedStartCanBeSent) continue
+    if (NOT_A_HOLD_REASON.has(blocker.code)) continue
+    if (existing && !switchStartStillMovable(existing) && SENDING_SOURCES.has(blocker.source) && blocker.code !== NEGATIVE_ACK_CODE) continue
     if (!reviewBlockers.some((item) => item.code === blocker.code)) {
       reviewBlockers.push({ code: blocker.code, message: blocker.message })
     }
@@ -653,7 +708,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
     const previousManagedBusinessReview = Array.from(previousBusinessBlockerCodes)
       .some((code) => MANAGED_SWITCH_REVIEW_BLOCKER_CODES.has(code))
     const lifecycleManagedByBusinessRule = Boolean(
-      (lifecycleBlockSource && MANAGED_SWITCH_REVIEW_BLOCKER_CODES.has(lifecycleBlockSource)) ||
+      isAutomaticSwitchHold(existing) ||
       (!existing.lifecycle_blocked && previousManagedBusinessReview),
     )
     const lifecycleBlockedByManagedBusinessRule = Boolean(
@@ -677,6 +732,8 @@ export async function ensureSupplierSwitchRequestForReadySite(
     )
     const nextStatus = unrelatedLifecycleBlock
       ? existing.status
+      : !switchStartStillMovable(existing)
+        ? shouldBlockForBusinessReview ? existing.status : sentStatus(existing)
       : shouldBlockForBusinessReview
         ? 'manual_followup_required'
         : shouldClearManagedBusinessBlock || existing.status === 'manual_followup_required'
@@ -795,6 +852,26 @@ export async function ensureSupplierSwitchRequestForReadySite(
           supply_start_withdrawal_hold: withdrawalHold.evidence,
         },
         idempotencyKey: `supplier_switch.start_held_for_withdrawal_period:${companyId}:${updated.id}:${withdrawalHold.next}`,
+      })
+    }
+    if (replacedExpiredStart) {
+      await emitCustomerOperationEvent({
+        companyId,
+        customerId,
+        actorUserId: input.actorUserId ?? null,
+        eventType: 'supplier_switch.expired_start_replaced',
+        title: 'Startdatum ändrat',
+        message: `Sista dagen att skicka bytet med start ${replacedExpiredStart.previous} har passerat. Bytet använder nu startdatumet på anläggningen, ${updated.requested_start_date ?? replacedExpiredStart.next}.`,
+        customerSiteId: siteId,
+        meteringPointId: candidate.id,
+        operationId: normalizeUuidOrNull(input.operationId, 'operation_id'),
+        status: 'queued',
+        severity: 'info',
+        actionRequired: false,
+        source: input.source,
+        actionUrl: `/admin/customers/${customerId}?tab=supplier-switch`,
+        payload: { supplier_switch_request_id: updated.id, previous_start_date: replacedExpiredStart.previous, start_date: updated.requested_start_date },
+        idempotencyKey: `supplier_switch.expired_start_replaced:${companyId}:${updated.id}:${replacedExpiredStart.next}`,
       })
     }
     if (movedAfterOtherCustomer) {

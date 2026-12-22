@@ -722,8 +722,9 @@ export async function saveCustomerSiteAction(
     site_type: formValue(formData, "site_type") ?? "consumption",
     status: formValue(formData, "status") ?? "draft",
     // Kundkortets manuella värden är kandidater. Resolver eller nätägarsvar får sätta operativ nätägare/elområde.
-    grid_owner_id: null,
-    price_area_code: null,
+    // Det som redan är satt behålls. Ändras adressen rensas det av adressbytet (gridex_commit_customer_site_address).
+    grid_owner_id: before?.grid_owner_id ?? null,
+    price_area_code: before?.price_area_code ?? null,
     move_in_date: moveInDate || undefined,
     annual_consumption_kwh: formValue(formData, "annual_consumption_kwh"),
     current_supplier_name:

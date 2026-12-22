@@ -15,6 +15,7 @@ const { calls, stepFn } = vi.hoisted(() => {
 
 vi.mock('@/lib/ediel/flows/supplyMarketTransition', () => ({ advanceSupplyMarketDeadlines: stepFn('supplyMarketDeadlines') }))
 vi.mock('@/lib/ediel/permissions/permissionMarketTransition', () => ({ advancePermissionMarketDeadlines: stepFn('permissionMarketDeadlines') }))
+vi.mock('@/lib/customer-operations/heldSwitchRecheck', () => ({ recheckHeldSupplierSwitches: stepFn('heldSwitchRecheck'), openWithdrawnSupplyEndReviews: stepFn('withdrawnSupplyEnds') }))
 vi.mock('@/lib/customer-operations/automation', () => ({ processCustomerOperationJobs: stepFn('customerOperations') }))
 vi.mock('@/lib/customer-operations/automationConfig', () => ({
   validateAutomationUserConfig: async () => calls.configOk ? ({ ok: true, issue: null, message: null, userId: '55555555-5555-4555-8555-555555555555' }) : ({ok:false,issue:'missing_automation_user',message:null,userId:null}),
@@ -41,7 +42,7 @@ import { POST } from '@/app/api/internal/customer-operations/cron/route'
 
 const ALL = [
   'exactAddressResolution', 'legacyFacilityRequestReconciliation', 'customerApplicationReconciliation', 'contractConfirmations',
-  'customerOperations', 'z01ResponseSla', 'inboundAckSla', 'permissionMarketDeadlines', 'supplyMarketDeadlines',
+  'heldSwitchRecheck', 'withdrawnSupplyEnds', 'customerOperations', 'z01ResponseSla', 'inboundAckSla', 'permissionMarketDeadlines', 'supplyMarketDeadlines',
   'businessExpectations', 'facilityLookupDispatch', 'resumedIntents', 'poaExpiry', 'contractEndNotices', 'manualGridOwnerFollowUps', 'supplierSwitchActivations', 'contractMeteringPoints', 'supplyContractChanges', 'completedWitnessDisposition', 'completedParentDisposition',
 ]
 

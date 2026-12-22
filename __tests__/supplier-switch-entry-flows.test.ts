@@ -36,6 +36,8 @@ import { createCustomerGraph, mapUnknownErrorToIntakeState } from '@/app/admin/c
 import { createSupplierSwitchRequestAction, requestSupplierSwitchAutomationAction } from '@/app/admin/customers/[id]/actions.part-2'
 import { evaluateCustomerIntake } from '@/lib/customer-operations/customerIntakeOrchestrator'
 import { ensureSupplierSwitchForReadyCustomer, reconcileSupplierSwitchAfterCustomerDataChange } from '@/lib/customer-operations/supplierSwitchOrchestration'
+import { recheckHeldSupplierSwitches } from '@/lib/customer-operations/heldSwitchRecheck'
+import { releaseStaffHold, staffHoldRelease } from '@/lib/operations/releaseStaffHold'
 import { checkSupplierSwitchReadiness } from '@/lib/customer-operations/switchReadiness'
 import { saveCustomerSiteAction } from '@/app/admin/customers/[id]/actions.part-1'
 import { ApplicationSchema } from '@/lib/website/customerApplicationSchemas'
@@ -43,6 +45,7 @@ import { assessWebsiteApplicationReadiness } from '@/lib/website/applicationRevi
 import { normalizeRawApplication } from '@/lib/website/customerApplicationCore'
 import { onboardCanonicalWebsiteCustomerGraph } from '@/lib/website/customerApplicationOnboarding'
 import { resolveManualMailboxEnvironment } from '@/lib/email/manualOperationsMailbox'
+import { openSwitchProgress } from '@/lib/operations/openSwitchProgress'
 import { intakeNextStep } from '@/lib/customers/intakeNextStep'
 import type { PublicContractOffer } from '@/lib/website/publicContracts'
 import { isValidSwedishFacilityId } from '@/lib/identity/swedish'
@@ -94,6 +97,21 @@ function applyClaim(args: MemoryRow) {
   return { applied: [] }
 }
 
+/** gridex_list_held_supplier_switches_v1 without its waiting time (held-switch-recheck-sql.test.ts). */
+function listHeld() {
+  return requests().filter((row) => !row.lifecycle_block_id && row.lifecycle_block_source !== 'customer_case' && !row.submitted_at && !row.outbound_z03_message_id
+    && ['draft', 'queued', 'manual_followup_required'].includes(String(row.status))
+    && (row.lifecycle_blocked || ['needs_review', 'blocked'].includes(String(io.db.rows('customer_operation_jobs').at(-1)?.status))))
+    .map((row) => ({ request_id: row.id, company_id: row.company_id, customer_id: row.customer_id, site_id: row.site_id }))
+}
+/** gridex_transition_supplier_switch_v1: only the sent columns are written. */
+function transitionSwitch(args: MemoryRow) {
+  const row = requests().find((candidate) => candidate.id === args.p_request_id && candidate.company_id === args.p_company_id)!
+  Object.assign(row, args.p_patch)
+  io.db.rows('supplier_switch_events').push({ ...(args.p_event as MemoryRow), switch_request_id: row.id })
+  return { request: row }
+}
+
 /** gridex_commit_customer_site_address for an address that is unchanged. */
 function commitAddress(args: MemoryRow) {
   const row = io.db.rows('customer_sites').find((candidate) => candidate.id === args.p_site_id && candidate.company_id === args.p_company_id)
@@ -118,7 +136,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   io.db = createMemorySupabase({ rpc: { canonical_onboard_customer_graph: onboard, gridex_actor_has_company_permission: () => true, gridex_refresh_customer_process_summary: () => null,
     gridex_create_supplier_switch_v1: createSwitchRow, gridex_commit_customer_site_address: commitAddress, gridex_can_write_company: () => true, gridex_register_contract_sales_channel_v1: () => ({ id: id(95), customer_kind: 'consumer' }),
-    gridex_new_public_resource_reference: (args: MemoryRow) => `${args.p_prefix}_${randomUUID()}`, gridex_assert_contract_permission: () => null, gridex_manual_supplier_start_floor_v1: () => null, gridex_apply_waiting_facility_claims_v1: applyClaim, gridex_supply_start_after_other_customer_v1: () => afterOtherCustomer } })
+    gridex_new_public_resource_reference: (args: MemoryRow) => `${args.p_prefix}_${randomUUID()}`, gridex_assert_contract_permission: () => null, gridex_manual_supplier_start_floor_v1: () => null, gridex_apply_waiting_facility_claims_v1: applyClaim, gridex_supply_start_after_other_customer_v1: () => afterOtherCustomer,
+    gridex_list_held_supplier_switches_v1: listHeld, gridex_transition_supplier_switch_v1: transitionSwitch } })
   io.db.client.auth.getUser = (async () => ({ data: { user: { id: ACTOR } }, error: null })) as never
   const row = (table: string, values: MemoryRow) => io.db.rows(table).push(values)
   row('companies', { id: COMPANY, name: 'Syntetisk Elhandel AB', org_number: '556036-0793', status: 'active', is_active: true })
@@ -383,6 +402,207 @@ describe('anläggningen har en annan kunds leverans', () => {
     expect(io.db.rows('grid_owner_information_requests')).toEqual([])
     expect(requests()).toEqual([])
     expect(io.z03).not.toHaveBeenCalled()
+  })
+})
+
+describe('ett stoppat byte går vidare när skälet är borta', () => {
+  const request = () => requests()[0]
+  const readiness = () => io.db.rows('customer_contract_lifecycle_readiness_v')[0]
+  /** A signed contract and an unsent request, before anything is sent. */
+  const prepared = async (values: Record<string, string> = {}) => {
+    await register(values)
+    const contract = io.db.rows('customer_contracts')[0]
+    Object.assign(contract, { status: 'signed', signed_at: '2026-12-22T08:00:00Z' })
+    io.db.rows('customer_contract_lifecycle_readiness_v').push({ company_id: COMPANY, customer_id: contract.customer_id, customer_site_id: contract.site_id,
+      customer_contract_id: contract.id, accepted_document_count: 4, blockers: [], switch_ready: true, agreement_ready: true, agreement_signed: true })
+    expect(await ensureSupplierSwitchForReadyCustomer({ companyId: COMPANY, customerId: String(contract.customer_id), siteId: String(site().id), applicationId: id(64), actorUserId: ACTOR, source: 'test', context: { contractId: String(contract.id) } } as never)).toMatchObject({ ok: true, blockers: [] })
+    expect(requests()).toHaveLength(1)
+  }
+  /** The worker takes the queued job and stores its outcome. */
+  const runJob = async () => {
+    const job = io.db.rows('customer_operation_jobs').filter((row) => row.job_type === 'start_supplier_switch' && row.status === 'queued').at(-1)
+    if (!job) return null
+    const outcome = await processSupplierSwitch(Object.assign(job, { status: 'running', attempts: 1, max_attempts: 5, locked_at: new Date().toISOString(), locked_by: 'worker', lock_token: randomUUID() }) as unknown as JobRow)
+    Object.assign(job, { status: outcome.status, result: outcome.result ?? {}, run_after: outcome.runAfter ?? null })
+    return outcome
+  }
+  const recheck = () => recheckHeldSupplierSwitches({ actorUserId: ACTOR })
+  let restore: () => void = () => undefined
+  afterEach(() => restore())
+
+  const cases: Array<{ reason: string; code: string; set: () => void; clear: () => void; start?: string }> = [
+    { reason: 'ångerrätten kunde inte kontrolleras', code: 'supply_start_withdrawal_check_unavailable',
+      set: () => {
+        const client = io.db.client as unknown as { from: (table: string) => { select: (columns?: string, options?: unknown) => unknown } }
+        const from = client.from
+        restore = () => { client.from = from }
+        const failed: Record<string, unknown> = { eq: () => failed, maybeSingle: async () => ({ data: null, error: { message: 'timeout' } }) }
+        client.from = (table) => {
+          const builder = from.call(client, table)
+          if (table !== 'customers') return builder
+          const select = builder.select.bind(builder)
+          return Object.assign(builder, { select: (columns?: string, options?: unknown) => columns === 'id,customer_type,org_number' ? failed : select(columns, options) })
+        }
+      }, clear: () => restore() },
+    { reason: 'fullmakt saknas för avtalet', code: 'valid_power_of_attorney_missing',
+      set: () => Object.assign(readiness(), { blockers: ['valid_power_of_attorney_missing'], switch_ready: false }), clear: () => Object.assign(readiness(), { blockers: [], switch_ready: true }) },
+    { reason: 'uppgifter saknas i avtalet', code: 'contract_start_date_missing',
+      set: () => Object.assign(readiness(), { blockers: ['contract_start_date_missing'], switch_ready: false }), clear: () => Object.assign(readiness(), { blockers: [], switch_ready: true }) },
+    { reason: 'dubblett', code: 'duplicate_active_supplier_switch',
+      set: () => { requests().push({ id: id(400), company_id: COMPANY, customer_id: id(401), site_id: id(402), metering_point_id: request().metering_point_id, status: 'submitted', submitted_at: '2026-12-01T00:00:00Z' }) },
+      clear: () => { requests().find((row) => row.id === id(400))!.status = 'failed' } },
+    { reason: 'övertagande: den tidigare kundens slut är inte bekräftat', code: 'facility_waiting_for_previous_customer', start: '2027-02-15',
+      set: () => { afterOtherCustomer = { open: true, earliestStartDate: null }; Object.assign(request(), { lifecycle_blocked: true, lifecycle_block_source: 'facility_waiting_for_previous_customer', paused_at: TODAY.toISOString(), pause_reason: 'Startdatumet kontrolleras på nytt innan bytet kan fortsätta.' }) },
+      clear: () => { afterOtherCustomer = { open: false, earliestStartDate: '2027-02-15' } } },
+    { reason: 'sista ansökningsdagen har passerat', code: 'supplier_switch_send_window_expired', start: '2027-03-01',
+      set: () => { Object.assign(io.db.rows('customer_contracts')[0], { signed_at: '2026-11-01T08:00:00Z' }); request().requested_start_date = '2026-12-22'; site().metadata = { ...(site().metadata as MemoryRow), requested_start_date: '2026-12-22' } },
+      clear: () => { site().metadata = { ...(site().metadata as MemoryRow), requested_start_date: '2027-03-01' } } },
+    { reason: 'manuell kontroll av kunden', code: 'gridex_customer_review_required',
+      set: () => { site().protected_identity = true }, clear: () => { site().protected_identity = false } },
+    { reason: 'öppen uppgift på kunden', code: 'lifecycle_blocked',
+      set: () => { io.db.rows('customer_operation_tasks').push({ id: id(410), company_id: COMPANY, customer_id: request().customer_id, site_id: site().id, metering_point_id: null, task_type: 'duplicate_review', status: 'open', title: 'Möjlig dubblett', created_at: TODAY.toISOString() }) },
+      clear: () => { io.db.rows('customer_operation_tasks').find((row) => row.id === id(410))!.status = 'done' } },
+  ]
+  it.each(cases)('$reason', async ({ code, set, clear, start }) => {
+    await prepared()
+    set()
+    await runJob()
+    await recheck()
+    expect(io.z03).not.toHaveBeenCalled()
+    expect(request()).toMatchObject({ status: 'manual_followup_required', lifecycle_blocked: true, lifecycle_block_source: code })
+    // Checked again while the reason remains: the hold keeps its own reason, and staff see it.
+    await recheck()
+    await runJob()
+    expect(request()).toMatchObject({ lifecycle_blocked: true, lifecycle_block_source: code })
+    expect(openSwitchProgress(request())).toMatchObject({ state: 'held', blockers: [{ code, message: expect.any(String) }] })
+    expect(JSON.stringify(request())).not.toContain('unresolved_negative_ack')
+    expect(io.z03).not.toHaveBeenCalled()
+
+    clear()
+    expect(await recheck()).toMatchObject({ released: 1, failed: 0 })
+    expect(request()).toMatchObject({ status: 'queued', lifecycle_blocked: false, lifecycle_block_source: null, pause_reason: null })
+    expect(await runJob()).toMatchObject({ status: 'completed' })
+    expect(io.z03).toHaveBeenCalledTimes(1)
+    expect(request().requested_start_date).toBe(start ?? '2027-02-01')
+  })
+
+  it('uppgifter som personalen ska avgöra stängs aldrig av att kunduppgifterna är kompletta', async () => {
+    await prepared()
+    const task = (n: number, task_type: string) => ({ id: id(n), company_id: COMPANY, customer_id: request().customer_id, site_id: site().id, metering_point_id: null, task_type, status: 'open', title: task_type, created_at: TODAY.toISOString() })
+    io.db.rows('customer_operation_tasks').push(task(411, 'facility_takeover_review'), task(412, 'ediel_unmatched_ack'), task(413, 'price_area_missing'))
+    await reconcileSupplierSwitchAfterCustomerDataChange({ companyId: COMPANY, customerId: String(request().customer_id), siteId: String(site().id), actorUserId: ACTOR, source: 'test' })
+    expect(io.db.rows('customer_operation_tasks').filter((row) => [id(411), id(412), id(413)].includes(String(row.id))).map((row) => row.status)).toEqual(['open', 'open', 'done'])
+  })
+
+  it('en start inom ångerfristen flyttas och stoppar inte bytet', async () => {
+    await prepared()
+    site().metadata = { ...(site().metadata as MemoryRow), requested_start_date: null }
+    Object.assign(request(), { requested_start_date: '2026-12-30', lifecycle_blocked: true, lifecycle_block_source: 'supply_start_inside_withdrawal_period', status: 'manual_followup_required' })
+    expect(await recheck()).toMatchObject({ released: 1 })
+    expect(request()).toMatchObject({ requested_start_date: '2027-01-06', lifecycle_blocked: false })
+  })
+
+  it('ansökningsfönstret har inte öppnat: bytet stoppas inte utan skickas när det öppnar', async () => {
+    await prepared()
+    request().requested_start_date = '2028-06-01'
+    const waiting = await runJob()
+    expect(waiting).toMatchObject({ status: 'queued', result: { reason_code: 'supplier_switch_send_window_not_open' } })
+    await reconcileSupplierSwitchAfterCustomerDataChange({ companyId: COMPANY, customerId: String(request().customer_id), siteId: String(site().id), actorUserId: ACTOR, source: 'test' })
+    expect(request()).toMatchObject({ status: 'queued' })
+    expect(request().lifecycle_blocked).not.toBe(true)
+    vi.setSystemTime(new Date(waiting!.runAfter!))
+    expect(await runJob()).toMatchObject({ status: 'completed' })
+    expect(io.z03).toHaveBeenCalledTimes(1)
+  })
+
+  it('ett byte som redan har fått fel stoppskäl blir fritt, eftersom ingen negativ kvittens finns', async () => {
+    await prepared()
+    Object.assign(request(), { status: 'manual_followup_required', lifecycle_blocked: true, lifecycle_block_source: 'unresolved_negative_ack', paused_at: TODAY.toISOString(), pause_reason: 'Det finns en olöst negativ kvittens/avvisning.' })
+    expect(await recheck()).toMatchObject({ released: 1 })
+    expect(await runJob()).toMatchObject({ status: 'completed' })
+  })
+
+  it.each([
+    ['avvisning registrerad på bytet', () => { request().rejection_reason_code = 'E10' }, () => { request().rejection_reason_code = null }],
+    ['negativ kvittens på det skickade meddelandet', () => {
+      Object.assign(request(), { outbound_z03_message_id: id(420) })
+      io.db.rows('ediel_messages').push({ id: id(420), company_id: COMPANY, aperak_status: 'negative' })
+    }, () => { io.db.rows('ediel_messages')[0].aperak_status = 'positive' }],
+  ])('en verklig negativ kvittens stoppar tills den är hanterad: %s', async (_name, reject, handle) => {
+    await prepared()
+    reject()
+    const reconcile = () => reconcileSupplierSwitchAfterCustomerDataChange({ companyId: COMPANY, customerId: String(request().customer_id), siteId: String(site().id), actorUserId: ACTOR, source: 'test' })
+    for (let round = 0; round < 3; round += 1) {
+      expect(await reconcile()).toMatchObject({ blockedBeforeDispatch: true, blockers: [{ code: 'unresolved_negative_ack' }] })
+      await runJob()
+      expect(request()).toMatchObject({ lifecycle_blocked: true, lifecycle_block_source: 'unresolved_negative_ack' })
+    }
+    expect(io.z03).not.toHaveBeenCalled()
+    handle()
+    expect(await reconcile()).toMatchObject({ blockers: [] })
+    expect(request()).toMatchObject({ lifecycle_blocked: false })
+  })
+
+  it('ett skickat byte stoppas inte av skäl som gäller utskicket och får aldrig tillbaka status i kö', async () => {
+    await prepared()
+    Object.assign(request(), { status: 'submitted', submitted_at: '2026-12-22T08:30:00Z', requested_start_date: '2026-12-22' })
+    const reconcile = () => reconcileSupplierSwitchAfterCustomerDataChange({ companyId: COMPANY, customerId: String(request().customer_id), siteId: String(site().id), actorUserId: ACTOR, source: 'test' })
+    await reconcile()
+    expect(request()).toMatchObject({ status: 'submitted' })
+    expect(request().lifecycle_blocked).not.toBe(true)
+    // Held by the database because the other customer's end changed, and free again.
+    afterOtherCustomer = { open: true, earliestStartDate: null }
+    Object.assign(request(), { lifecycle_blocked: true, lifecycle_block_source: 'facility_waiting_for_previous_customer', paused_at: TODAY.toISOString() })
+    await reconcile()
+    expect(request()).toMatchObject({ status: 'submitted', lifecycle_blocked: true, lifecycle_block_source: 'facility_waiting_for_previous_customer' })
+    afterOtherCustomer = { open: false, earliestStartDate: '2026-12-20' }
+    await reconcile()
+    expect(request()).toMatchObject({ status: 'submitted', lifecycle_blocked: false })
+  })
+
+  describe('stoppat av ett kundärende', () => {
+    const held = async (caseType: string, patch: MemoryRow = {}) => {
+      await prepared()
+      io.db.rows('customer_cases').push({ id: id(430), company_id: COMPANY, customer_id: request().customer_id, case_type: caseType, status: 'open' })
+      Object.assign(request(), { status: 'manual_followup_required', lifecycle_blocked: true, lifecycle_block_source: 'customer_case', lifecycle_block_id: id(430), paused_at: TODAY.toISOString(), pause_reason: 'Tvist om avtalets giltighet: tvist', ...patch })
+    }
+    const release = () => releaseStaffHold(io.db.client as never, { request: request() as never, actorUserId: ACTOR })
+
+    it('hävs aldrig automatiskt; personalen återupptar bytet när ärendet är avslutat', async () => {
+      await held('contract_validity_disputed')
+      expect(await staffHoldRelease(io.db.client as never, request() as never)).toMatchObject({ canRelease: false, caseId: id(430), message: expect.stringContaining('Avsluta kundärendet') })
+      await expect(release()).rejects.toThrow('Avsluta kundärendet')
+      io.db.rows('customer_cases')[0].status = 'closed'
+      await runJob()
+      await recheck()
+      expect(request()).toMatchObject({ lifecycle_blocked: true, lifecycle_block_source: 'customer_case' })
+      expect(io.z03).not.toHaveBeenCalled()
+      expect(await release()).toEqual({ sent: false })
+      expect(await recheck()).toMatchObject({ released: 1 })
+      expect(await runJob()).toMatchObject({ status: 'completed' })
+    })
+
+    it('andra skäl prövas även efter att personalen har hävt stoppet', async () => {
+      await held('missing_authorization')
+      io.db.rows('customer_cases')[0].status = 'resolved'
+      Object.assign(readiness(), { blockers: ['valid_power_of_attorney_missing'], switch_ready: false })
+      await release()
+      expect(await recheck()).toMatchObject({ held: 1 })
+      expect(request()).toMatchObject({ lifecycle_blocked: true, lifecycle_block_source: 'valid_power_of_attorney_missing' })
+    })
+
+    it('ett skickat byte får tillbaka sin status', async () => {
+      await held('contract_validity_disputed', { submitted_at: '2026-12-22T08:30:00Z', inbound_z04_message_id: id(440) })
+      io.db.rows('customer_cases')[0].status = 'closed'
+      expect(await release()).toEqual({ sent: true })
+      expect(request()).toMatchObject({ status: 'accepted', lifecycle_blocked: false, lifecycle_block_id: null })
+    })
+
+    it('ångrat eller avbrutet byte kan aldrig återupptas', async () => {
+      await held('withdrawal')
+      io.db.rows('customer_cases')[0].status = 'closed'
+      await expect(release()).rejects.toThrow('Kunden har ångrat sig')
+    })
   })
 })
 

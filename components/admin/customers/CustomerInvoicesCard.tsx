@@ -1,10 +1,13 @@
 // FK-08: the customer's invoices on the staff customer card: status, payment, credit, the invoice and its PDF copy.
 import Link from 'next/link'
 import { CUSTOMER_INVOICE_LIST_LIMIT, readCustomerInvoiceList, type CustomerInvoiceListRow } from '@/lib/billing/customerInvoiceList'
+import { INVOICE_REBILL_PERMISSION } from '@/lib/billing/invoiceRebill'
+import { canPresentOperationalAction } from '@/lib/admin/actionPresentation'
+import { InvoiceRebillForm, InvoiceRebillStatus } from '@/components/admin/billing/InvoiceRebill'
 import { formatSek } from '@/lib/format/money'
 import { SectionCard } from './billing-metering/shared'
 
-export function CustomerInvoicesView({ rows }: { rows: CustomerInvoiceListRow[] | null }) {
+export function CustomerInvoicesView({ rows, canRebill = false }: { rows: CustomerInvoiceListRow[] | null; canRebill?: boolean }) {
   return (
     <section data-testid="customer-invoices">
       <SectionCard title="Kundens fakturor" description="Öppna fakturan för att se hela underlaget, kreditera eller rätta den.">
@@ -37,6 +40,8 @@ export function CustomerInvoicesView({ rows }: { rows: CustomerInvoiceListRow[] 
                         {row.deductedIncVat !== null ? (
                           <div className="text-xs text-slate-600">Avdragen kredit: {formatSek(row.deductedIncVat)}{row.amountToPay !== null ? `. Att betala: ${formatSek(row.amountToPay)}` : ''}</div>
                         ) : null}
+                        {row.rebill ? <InvoiceRebillStatus link={row.rebill} /> : null}
+                        {canRebill && canBeRebilled(row) ? <InvoiceRebillForm invoiceId={row.id} /> : null}
                       </td>
                       <td className="py-2">{row.hasPdf ? <a href={`/api/internal/invoices/${row.id}/pdf`} className="font-semibold underline" aria-label={`PDF-kopia av faktura ${row.number ?? 'utan nummer'}`}>PDF</a> : '–'}</td>
                     </tr>
@@ -51,15 +56,18 @@ export function CustomerInvoicesView({ rows }: { rows: CustomerInvoiceListRow[] 
   )
 }
 
+const canBeRebilled = (row: CustomerInvoiceListRow) => row.fullyCredited && !row.rebill?.replacedBy
+
 /** Renders nothing without billing read permission or a company. */
 export default async function CustomerInvoicesCard({ companyId, customerId, canReadBilling }: { companyId: string | null | undefined; customerId: string; canReadBilling: boolean }) {
   if (!canReadBilling || !companyId) return null
-  let rows: CustomerInvoiceListRow[] | null = null
+  let rows: CustomerInvoiceListRow[] | null = null, canRebill = false
   try {
     rows = await readCustomerInvoiceList(companyId, customerId)
+    canRebill = rows.some(canBeRebilled) && await canPresentOperationalAction([INVOICE_REBILL_PERMISSION], companyId)
   } catch (error) {
     // The rest of the customer card stays usable; the failure is visible in the card and in the server log.
     console.error('customer_invoice_list_failed', { code: (error as { code?: unknown })?.code ?? null })
   }
-  return <CustomerInvoicesView rows={rows} />
+  return <CustomerInvoicesView rows={rows} canRebill={canRebill} />
 }

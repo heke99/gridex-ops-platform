@@ -96,11 +96,12 @@ export async function sendZ03(j: Journey, c: Company, s: SwitchCase) {
   const documentSha256 = await signDeclarations(j, c, s)
   // FYND (Ediel-zonen, inte rättat): Z03 kräver ett valt underlag om fakturamottagaren och fullmaktens referens
   // (RFF+ANJ), men ingen kod i appen skriver dem på bytesärendet. Här läggs de till ur resans eget avtal och egen fullmakt.
+  // Fullmakt som signeras via länk har en referens på 49 tecken. Ediel tillåter 35, så då används fullmaktens id.
   const { readContractInvoicee } = await import('@/lib/ediel/production/contractInvoicee')
   const { fact } = await readContractInvoicee({ companyId: c.companyId, customerId: s.customerId, contractId: s.contractId, meteringPointId: s.external, identityAgency: '9',
     endUser: { identity: { id: s.identity, qualifier: s.qualifier ?? 'SE2', agency: '260' }, nameParts: [s.customerName], streetParts: [s.address.street], postalCode: s.address.postalCode, city: s.address.city, country: 'SE' } })
   await j.stack.query(`update public.supplier_switch_requests set validation_snapshot = jsonb_set(validation_snapshot, '{portalData}', (validation_snapshot->'portalData') || $2::jsonb
-    || (select jsonb_build_object('powerOfAttorneyReference', p.reference) from public.powers_of_attorney p where p.id = supplier_switch_requests.power_of_attorney_id)) where id = $1`, [s.switchId, JSON.stringify({ dependentConditionFacts: { invoiceeObjects: [fact] } })])
+    || (select jsonb_build_object('powerOfAttorneyReference', case when length(p.reference) <= 35 then p.reference else replace(p.id::text, '-', '') end) from public.powers_of_attorney p where p.id = supplier_switch_requests.power_of_attorney_id)) where id = $1`, [s.switchId, JSON.stringify({ dependentConditionFacts: { invoiceeObjects: [fact] } })])
   await j.actAs(c.staff, c.companyId)
   const { prepareAndQueueEdielZ03 } = await import('@/lib/ediel/flows/prodatSwitch')
   const { sendEdielMessageViaSmtp } = await import('@/lib/ediel/transport')
@@ -111,7 +112,8 @@ export async function sendZ03(j: Journey, c: Company, s: SwitchCase) {
   const caseReference = /RFF\+LI:([^']+)'/.exec(originalZ03.raw_payload!)?.[1]
   if (!caseReference) throw new Error('Z03 saknar ärendereferens')
   return { companyId: c.companyId, actorUserId: c.staff, customerId: s.customerId, siteId: s.siteId, pointId: s.pointId, contractId: s.contractId, switchId: s.switchId, external: s.external, sender: SUPPLIER_EDIEL, receiver: GRID_EDIEL, gridId: c.gridOwnerId, routeId: c.switchRouteId, routeProfileId: '', marketActorId: c.gridMarketActorId,
-    customerIdentity: { id: s.identity, qualifier: s.qualifier ?? 'SE2' as const, agency: '260' as const }, requestedStartDate: s.startDate, brpEdielId: BRP_EDIEL, gridAreaCode: GRID_AREA, documentSha256, authorizationDocumentId: '', powerOfAttorneyId: '', caseReference, originalZ03 }
+    customerIdentity: { id: s.identity, // Z05-provets typ känner bara till personnummer (SE2). Värdet är kundens eget.
+      qualifier: (s.qualifier ?? 'SE2') as 'SE2', agency: '260' as const }, requestedStartDate: s.startDate, brpEdielId: BRP_EDIEL, gridAreaCode: GRID_AREA, documentSha256, authorizationDocumentId: '', powerOfAttorneyId: '', caseReference, originalZ03 }
 }
 export type Supply = Awaited<ReturnType<typeof sendZ03>>
 
@@ -146,6 +148,12 @@ const stamp = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Etc/GMT-1', ye
 export async function confirmByGridOwner(supply: Supply) {
   const { buildCancellationProspectiveZ04 } = await import('@/scripts/helpers/ediel-cancellation-prospective-source-2ea')
   return receiveProdat(supply, buildCancellationProspectiveZ04(supply).replace(/DTM\+137:\d{12}/, `DTM+137:${stamp()}`), 'Z04')
+}
+
+/** Nätägarens Z05: kunden byter leverantör och leveransen upphör `endDate`. */
+export async function endByGridOwner(supply: Supply, endDate: string) {
+  const { endSupplyBySwitchZ05 } = await import('@/scripts/helpers/invoice-chain-native-fixture')
+  return endSupplyBySwitchZ05(supply, endDate)
 }
 
 /** Den dagliga förfallokörningen för leveranser (samma funktion som det schemalagda jobbet anropar). */

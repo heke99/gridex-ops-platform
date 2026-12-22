@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Company } from './bolag'
 import type { Supply } from './ediel'
-import type { Journey } from './resa'
+import { form, type Journey } from './resa'
 
 const ENVIRONMENT = 'test' as const, PROVIDER = 'nordfin' as const
 const must = (ok: unknown, what: string, value: unknown) => { if (!ok) throw new Error(`${what}: ${JSON.stringify(value).slice(0, 1500)}`) }
@@ -15,6 +15,16 @@ export async function connectInvoicing(j: Journey, c: Company) {
   await registry.selectTenantInvoiceProvider({ companyId: c.companyId, provider: PROVIDER, environment: ENVIRONMENT, actorUserId: c.staff })
   await registry.saveNordfinClientId({ companyId: c.companyId, environment: ENVIRONMENT, clientId: '48', actorUserId: c.staff })
   await registry.setTenantInvoiceDispatchEnabled({ companyId: c.companyId, enabled: true, actorUserId: c.staff })
+  // Fakturans lagstadgade uppgifter, samma formulär som /admin/billing/invoice-information.
+  const information = await import('@/app/admin/billing/invoice-information/actions')
+  const lastYear = new Date().getUTCFullYear() - 1
+  for (const [action, values] of [
+    [information.saveEnergyMixAction, { energy_year: lastYear, no_sales: 'on', source: `Bolaget sålde ingen el ${lastYear}` }],
+    [information.saveInvoiceInformationAction, { average_consumer_kwh: 12000, average_business_kwh: 30000, average_user_basis: 'Medelförbrukning för bolagets kundgrupp, beräknad på årsförbrukning', other_services: 'Bolaget erbjuder inga övriga tjänster.', compensation_terms: 'Ersättning vid fel eller försening enligt avtalsvillkoren.' }],
+  ] as const) {
+    const saved = await action({ status: 'idle', message: '' }, form({ expected_company_id: c.companyId, expected_revision: 0, ...values }))
+    must(saved.status === 'saved', 'fakturainformation', saved)
+  }
   // Ägarens driftsättningssteg: ingen sida i appen skapar fakturanummerserien.
   await j.stack.query(`update public.companies set billing_settings = jsonb_set(coalesce(billing_settings, '{}'), '{invoice_profile}', coalesce(billing_settings->'invoice_profile', '{}')
     || jsonb_build_object('consolidation', jsonb_build_object('issuer_company_id', id::text, 'environment', 'test', 'issuer_series_key', 'nordfin_issuer_test', 'issue_authority', 'internal_issuer'))) where id = $1`, [c.companyId])

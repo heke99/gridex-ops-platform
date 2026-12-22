@@ -62,6 +62,7 @@ The default wire representation stays `2026-10-09.1` and the minimum stays `2026
 - Contracts carry the optional `notice_days`.
 - Documented code: `503 customer_assertion_configuration_required`. A company created after this rule must have a customer login configured before `/api/v1/customer/**` answers. Existing companies are not affected.
 - Documented code: `409 customer_identifier_conflict`, when the identifiers of a request belong to different customers.
+- An invoice that replaces an invoice credited in full carries the additive optional `replaces_invoice_number`, and the credited invoice carries `replaced_by_invoice_numbers` once the new invoices are issued. Required fields are unchanged.
 
 ### Staff and POA archive
 

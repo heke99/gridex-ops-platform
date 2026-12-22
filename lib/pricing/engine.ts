@@ -842,7 +842,7 @@ export async function calculatePricingPreviewForUnderlay(input: {
         : [
             ...calculatedLines,
             ...(underlay.settlementType === "invoice"
-              ? productionInformationLines(underlayRow, config.vatRate) : []),
+              ? [...productionInformationLines(underlayRow, config.vatRate), ...replacedInvoiceLines(underlayRow, config.vatRate)] : []),
           ],
     warnings,
     errors,
@@ -863,6 +863,17 @@ export async function calculatePricingPreviewForUnderlay(input: {
 
   const pricingRunId = await persistPreview(result, intervalEvidence, intervalInputSnapshot);
   return { ...result, pricingRunId };
+}
+
+/** The new invoice for a period whose invoice was fully credited says which invoice it replaces (0 kr, on every channel). */
+function replacedInvoiceLines(underlayRow: Record<string, unknown>, vatRate: number): UnfinalizedPricingLine[] {
+  const replaced = isObject(underlayRow.payload) ? stringValue(underlayRow.payload.replaces_invoice_number) : null;
+  if (!replaced) return [];
+  return [{
+    lineType: "replaced_invoice", description: `Fakturan ersätter faktura ${replaced}, som har krediterats`,
+    quantity: 1, unit: "st", unitPriceExVat: null, amountExVat: 0, vatRate, vatAmount: 0, amountIncVat: 0, sortOrder: 10_001,
+    metadata: { informational: true, replaces_invoice_number: replaced },
+  }];
 }
 
 export async function calculatePricingPreviewForBillingMonth(input: {

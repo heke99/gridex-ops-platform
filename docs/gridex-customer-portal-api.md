@@ -179,6 +179,8 @@ From documentation `2026-12-19.1` (owner decisions 2026-12-19, AVT-087/089/090/1
 - `GET /api/v1/customer/contracts` accepts the optional `facility_reference` query filter: only the contracts of that facility, paged the same way. Use `data[].facility_reference` of `GET /api/v1/customer/sites` or the `facility_reference` of the website application answer. A facility that is not the verified customer's returns `404 facility_not_found`. Send the same filter with the cursor.
 - In the portal bundle the references are linked only when contracts and sites were both read.
 
+From documentation `2026-12-22.1`, an invoice that replaces an invoice credited in full (for example after a wrong price) carries `replaces_invoice_number`, and the credited invoice carries `replaced_by_invoice_numbers` once the new invoices are issued. Both are optional and absent on other invoices.
+
 From documentation `2026-12-22.1`, each contract also carries `notice_days`: the notice period in days, when the contract states it in days. `notice_months` is then null or 0.
 
 If a request carries several customer identifiers, all of them must belong to the same customer. Otherwise the answer is `409 customer_identifier_conflict` and nothing is read or changed.

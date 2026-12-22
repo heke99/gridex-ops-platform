@@ -121,7 +121,7 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
   }
 
   // N8: credit notes and corrections of an issued single invoice. The database checks the same rights again.
-  let creditFlow: { flow: InvoiceCreditFlow; canCredit: boolean; canCorrect: boolean } | 'unavailable' | null = null
+  let creditFlow: { flow: InvoiceCreditFlow; canCredit: boolean; canCorrect: boolean; canRebill: boolean } | 'unavailable' | null = null
   if (invoiceId && UUID_PATTERN.test(invoiceId) && UUID_PATTERN.test(text(invoice.customer_id) ?? '') && invoice.company_id === companyId &&
     invoice.source_system !== 'invoice_group_v1' && text(invoice.invoice_number) && text(invoice.issued_at) &&
     [...CREDITABLE_INVOICE_STATUSES, 'credited'].includes(text(invoice.status) ?? '')) {
@@ -132,7 +132,7 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
         readInvoiceCreditFlow({ companyId, invoice, provider: text(detail.item.provider), underlayId }),
         allowed('billing_underlay.export'), allowed(CREDIT_DEDUCTION_APPROVAL_PERMISSION),
       ])
-      creditFlow = { flow, canCredit: canExport && canDecide, canCorrect: canExport }
+      creditFlow = { flow, canCredit: canExport && canDecide, canCorrect: canExport, canRebill: canDecide }
     } catch (error) {
       unstable_rethrow(error)
       console.error('invoice_credit_flow_failed', { code: (error as { code?: unknown })?.code ?? null })
