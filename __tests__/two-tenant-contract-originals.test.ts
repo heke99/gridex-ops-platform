@@ -12,6 +12,9 @@ const io = vi.hoisted(() => ({
   producer: vi.fn(),
 }))
 
+// Skyddad kund prövas i ediel-r443-protected-catalogue.test.ts och ediel-r443-protected-registration.test.ts.
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<typeof import('@/lib/customers/protectedIdentity')>(),
+  customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: async () => io.actor }))
 vi.mock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: io.operational }))

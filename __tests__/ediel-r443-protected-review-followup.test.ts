@@ -43,7 +43,7 @@ const GUARDED: [string, string, Record<string, string>][] = [
   ['ediel_messages', 'external_reference', { direction: 'inbound', message_family: 'PRODAT', raw_payload: 'NAD+UD+Skyddet' }],
   ['ediel_message_intents', 'message_reference', { message_family: 'PRODAT', message_code: 'Z03', business_process: 'x', sender_ediel_id: '1', receiver_ediel_id: '2', application_reference: 'a', interchange_reference: 'i' }],
   ['manual_inbound_messages', 'subject', {}],
-  ['outbound_requests', 'external_reference', { request_type: 'x', channel_type: 'manual', status: 'queued' }],
+  ['outbound_requests', 'external_reference', { request_type: 'supplier_switch', channel_type: 'email_manual', status: 'queued' }],
   ['grid_owner_data_requests', 'notes', { request_scope: 'meter_values' }],
   ['customer_events', 'event_type', {}],
   ['customer_invoice_lines', 'description', {}],
