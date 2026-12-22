@@ -149,6 +149,24 @@ it.each([
   expect(html.includes('href="/admin/customers/customer"')).toBe(layout && page)
 })
 
+// r4456: F02. En avvisad begäran visar orsaken och vägen till en ny, men kan inte förberedas igen.
+it.each([
+  { status: 'negative_aperak', permissions: ['customers.read', 'customers.write'], link: true },
+  { status: 'negative_aperak', permissions: ['customers.read', 'communication.send'], link: false },
+  { status: 'waiting_for_z02', permissions: ['customers.read', 'customers.write'], link: false },
+])('shows the refusal and the way to a new request: $status $permissions', async ({ status, permissions, link }) => {
+  io.permissions = permissions
+  io.requestRows = [{ id: 'request-0', customer_id: 'customer', site_id: 'site', metering_point_id: 'point', request_type: 'z01_customer_masterdata', target_party_type: 'grid_owner', status,
+    blocker_reason: status === 'negative_aperak' ? 'Nätföretaget avvisade begäran (felkod 40, fält 209).' : null,
+    next_required_action: status === 'negative_aperak' ? 'Kontakta kunden och rätta uppgifterna.' : null }]
+  const html = renderToStaticMarkup(await Page())
+  const refused = status === 'negative_aperak'
+  expect(html.includes('felkod 40, fält 209')).toBe(refused)
+  expect(html.includes('Nästa steg: Kontakta kunden och rätta uppgifterna.')).toBe(refused)
+  expect(html.includes('href="/admin/customer-info-requests?customer_id=customer&amp;site_id=site&amp;metering_point_id=point#create-info-request"')).toBe(link)
+  expect(html).not.toContain('Kontrollera fullmakt och förbered begäran')
+})
+
 it('associates legacy replies with the same installation while preserving exact links and site-less fallback', async () => {
   const request = (id: string, siteId: string, day: string) => ({
     id, site_id: siteId, customer_id: 'customer', created_at: `2026-10-${day}T00:00:00Z`,

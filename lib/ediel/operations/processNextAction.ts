@@ -61,6 +61,9 @@ export function deriveEdielProcessNextAction(input:{companyId:string;message:Sou
  const technicalBlockers=technicalOverdue?['technical_sender_watch_overdue']:[]
  const expectedResponse=nationalRescission?'Z05L':e.expected_code
  const qualifiedResponse=nationalRescission?'Z05L-svaret är kvalificerat.':'Affärssvaret är kvalificerat.'
+ // F02: a negative APERAK on the Z01 is the grid company's business answer.
+ if(e.status==='rejected'&&e.expected_code==='Z02')return result('business_response_rejected','tenant_operator',ackWaiting,['business_response_rejected',...technicalBlockers],
+  'Nätföretaget avvisade Z01 med negativt APERAK. Kontakta kunden, rätta uppgifterna och sänd en ny Z01 med nytt meddelande-id. Ingen automatisk omsändning.')
  if(e.status==='rejected')return result('business_response_rejected','tenant_operator',ackWaiting,['business_response_rejected',...technicalBlockers],'Granska det källkvalificerade negativa affärssvaret. Kvittensbevakning hanteras separat; ingen automatisk omsändning.')
  if(m.requires_contrl===true&&rejectedAck(m.contrl_status))return result('technical_rejection','tenant_operator',[],['technical_response_rejected'],'Granska den faktiska tekniska avvisningen och originalet. Ett nytt skick kräver en separat aktuell prövning.')
  if(m.requires_aperak===true&&rejectedAck(m.aperak_status)){

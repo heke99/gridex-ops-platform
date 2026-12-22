@@ -2,6 +2,7 @@
 
 import { qualifyInboundAckSourceCandidates, readInboundAckSourceCorrelation } from '@/lib/ediel/ack/sourceCorrelation';
 import {readCommittedInboundAck} from '@/lib/ediel/ack/committedInboundAck';
+import { readSwitchHeldAfterZ04, recordNegativeAckAfterZ04 } from '@/lib/ediel/ack/negativeAckAfterZ04';
 import { supabaseService } from "@/lib/supabase/service";
 import type {
   EdielMessageFamily,
@@ -319,6 +320,23 @@ async function syncSwitchFromInboundAck(params: {
   const supabase = supabaseService;
 
   if (params.outcome === "negative") {
+    const companyId = params.sourceMessage.company_id ?? null;
+    const heldSwitch = companyId
+      ? await readSwitchHeldAfterZ04(companyId, current.id)
+      : null;
+    if (companyId && heldSwitch) {
+      await recordNegativeAckAfterZ04({
+        companyId,
+        switchRequest: heldSwitch,
+        ackMessageId: params.ackMessage.id,
+        ackFamily: params.ackMessage.message_family as InboundAckFamily,
+        outboundRequestId: params.outboundRequest?.id ?? null,
+        inboundEmailMessageId: params.ackMessage.inbound_email_message_id ?? null,
+        actorUserId: params.actorUserId,
+      });
+      return current;
+    }
+
     const updated = await updateSupplierSwitchRequestStatus(supabase, {
       requestId: current.id,
       status: "failed",

@@ -8,6 +8,7 @@ import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
 import type { InboundEntityMatch } from '@/lib/inbound-mail/inboundMatcher'
 import { uniqueMatchedRow } from '@/lib/inbound-mail/uniqueMatchedRow'
 import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
+import { readSwitchHeldAfterZ04, recordNegativeAckAfterZ04, SWITCH_STATUSES_AFTER_Z04_FILTER, type SwitchHeldAfterZ04 } from '@/lib/ediel/ack/negativeAckAfterZ04'
 import type { InboundTenantResolution } from '@/lib/ediel/tenant/resolveInboundTenant'
 import { tenantResolutionForStorage } from '@/lib/ediel/tenant/resolveInboundTenant'
 import { supabaseService } from '@/lib/supabase/service'
@@ -284,7 +285,7 @@ const outboundRejectedStatuses = OUTBOUND_REJECTED_ACK_STATUSES
 export const OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES =
   `(${[...outboundBusinessResponseStatuses, ...outboundRejectedStatuses].map((status) => JSON.stringify(status)).join(',')})`
 
-type OutboundAckUpdate = 'applied' | 'outcome_conflict' | 'superseded_send' | 'stale_replay'
+type OutboundAckUpdate = 'applied' | 'outcome_conflict' | 'superseded_send' | 'stale_replay' | SwitchHeldAfterZ04
 
 // Generated types are captured by GEN after the forward migration; until then the
 // RPC is called through a narrow, explicitly typed port.
@@ -504,8 +505,13 @@ async function updateOutboundAck(input: {
     const source = supabaseService.from('supplier_switch_requests').update({
       status: 'rejected', failed_at: input.receivedAt, failure_reason: `${ackLabel(input.parsed)} avvisade Ediel-meddelandet.`, updated_at: nowIso(),
     }).eq('company_id', input.companyId).eq('id', sourceId)
-    const { error } = await (negativeReplay ? source.in('status', negativeReplaySwitchStatuses) : source)
+    // Atomic: once a Z04 has started the supply period the receipt never moves the switch.
+    const { error } = await (negativeReplay
+      ? source.in('status', negativeReplaySwitchStatuses)
+      : source.not('status', 'in', SWITCH_STATUSES_AFTER_Z04_FILTER))
     if (error) throw error
+    const held = await readSwitchHeldAfterZ04(input.companyId, sourceId)
+    if (held) return held
   }
   if (sourceType === 'grid_owner_data_request') {
     const source = supabaseService.from('grid_owner_data_requests').update({
@@ -699,6 +705,19 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
   if (applied === 'outcome_conflict') {
     await createAckOutcomeConflictTask({ ...input, inboundEdielMessageId })
     return { status: 'manual_review', matchStatus: 'ack_outcome_conflict', inboundEdielMessageId }
+  }
+
+  if (typeof applied === 'object') {
+    await recordNegativeAckAfterZ04({
+      companyId: input.companyId,
+      switchRequest: applied,
+      ackMessageId: inboundEdielMessageId,
+      ackFamily: classification.family === 'CONTRL' ? 'CONTRL' : 'APERAK',
+      outboundRequestId: input.outboundMatch.entityId,
+      inboundEmailMessageId: input.inboundEmailMessageId,
+      actorUserId: input.actorUserId ?? null,
+    })
+    return { status: 'manual_review', matchStatus: classification.family === 'CONTRL' ? 'negative_contrl' : 'negative_aperak', inboundEdielMessageId }
   }
 
   if (classification.outcome === 'negative') {
