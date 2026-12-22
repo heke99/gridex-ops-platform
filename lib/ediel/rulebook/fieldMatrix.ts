@@ -10,6 +10,7 @@ import {prodatComponentEvidence,type ProdatFailureEvidence} from '@/lib/ediel/pr
 import {prodatApplicationDiagnostic, prodatFieldDiagnostic, prodatLocalDiagnostic, prodatErrorOccurrence, type ProdatErrorOccurrence} from '@/lib/ediel/prodat/prodatFieldDiagnostic'
 import { prodatRegisterFieldState, prodatRegisterTokens } from '@/lib/ediel/prodat/prodatRegisterFields'
 import { prodatRegisterGroups, prodatRegisterRuleScopes, prodatRegisterMessageSegments } from '@/lib/ediel/prodat/prodatRegisterGroups'
+import { PRODAT_GREY_FIELDS } from '@/lib/ediel/prodat/prodatGreyFields'
 import { prodatDateExcludedBySubtype, prodatDateField, prodatDateIsInterval, prodatDateRuleScopes, prodatDateState, prodatDateValue, prodatDateSyntaxIssues } from '@/lib/ediel/prodat/prodatDateFields'
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { parseUna } from '@/lib/ediel/core/una'
@@ -842,7 +843,18 @@ export function validateFieldMatrixPayload(
       const shouldEvaluate = rule.requirement === 'required' || requiredByDependency
         || (rule.requirement === 'optional' && Boolean(documentState?.present))
         || Boolean(partyState?.present) || Boolean(dateState?.present)
-      if (!shouldEvaluate) continue
+      if (!shouldEvaluate) {
+        // GR.01–GR.22: a grey field that was sent but cannot be read is noted, never answered.
+        if (family === 'PRODAT' && input.direction === 'inbound' && !present && PRODAT_GREY_FIELDS.has(rule.fieldNumber ?? '')
+          && fieldRulePresentInScope({ ...rule, requirement: 'forbidden' }, scopedInput)) emit({
+          severity: 'warning',
+          code: 'FIELD_MATRIX_FIELD_FORMAT_INVALID',
+          title: `${rule.label} kan inte läsas`,
+          description: `${rule.segmentPath ?? rule.fieldKey} saknar giltigt innehåll. Fältet kontrolleras inte vid mottagning och noteras bara internt.`,
+          fieldPath: rule.segmentPath,
+        })
+        continue
+      }
       if (!present) {
         const severity = rule.severity ?? (requiredByDependency ? 'error' : rule.requirement === 'dependent' ? 'warning' : 'error')
         emit({
