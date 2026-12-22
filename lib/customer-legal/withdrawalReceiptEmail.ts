@@ -25,7 +25,8 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import { getTenantEmailBranding, renderTenantEmailLayout } from '@/lib/tenant/emailBranding'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
-export type WithdrawalChannel = 'portal' | 'signing_page'
+export type WithdrawalChannel = 'portal' | 'signing_page' | 'staff'
+const SOURCE: Record<WithdrawalChannel, string> = { portal: 'customer_portal_withdrawal', signing_page: 'customer_signing_page_withdrawal', staff: 'customer_staff_withdrawal' }
 /** held: waits for the company's verified sender; staff also have a task to send it by post. */
 export type WithdrawalReceiptEmailState = ReceiptEmailState | 'held'
 
@@ -99,12 +100,18 @@ const EVENT_TEXT = {
   failed: 'Kvittot på ångern kunde inte köas. Kunden ser kvittot på sidan; skicka det igen.',
 } as const
 
+/** Staff registered the message, so the customer has not seen the receipt on a page. */
+const STAFF_EVENT_TEXT: Partial<Record<keyof typeof EVENT_TEXT, string>> = {
+  no_email: 'Kunden saknar e-postadress. Skicka kvittot på ångern per post.',
+  failed: 'Kvittot på ångern kunde inte köas. Skicka kvittot till kunden på annat sätt.',
+}
+
 async function recordEvent(input: ReceiptEmailInput, state: keyof typeof EVENT_TEXT, error?: string) {
   if (!input.caseId) return
   try {
     const { error: insertError } = await (tenantDb(input.companyId).from('customer_case_events').insert({
       customer_case_id: input.caseId, customer_id: input.contract.customer_id, event_type: 'portal_withdrawal_receipt_email',
-      event_status: state === 'queued' ? 'success' : 'warning', message: EVENT_TEXT[state],
+      event_status: state === 'queued' ? 'success' : 'warning', message: input.channel === 'staff' && STAFF_EVENT_TEXT[state] ? STAFF_EVENT_TEXT[state] : EVENT_TEXT[state],
       payload: { receiptReference: input.receipt.reference, state, channel: input.channel, error: error ?? null }, created_by: input.actorUserId,
     }) as unknown as PromiseLike<{ error: unknown }>)
     if (insertError) console.warn('[withdrawal] receipt e-mail event not recorded', errorText(insertError))
@@ -126,7 +133,7 @@ export async function queueWithdrawalReceiptEmail(input: ReceiptEmailInput): Pro
   }
   const idempotencyKey = `portal-withdrawal-receipt:${receipt.reference}`
   const metadata = {
-    source: input.channel === 'portal' ? 'customer_portal_withdrawal' : 'customer_signing_page_withdrawal',
+    source: SOURCE[input.channel],
     receipt_reference: receipt.reference, customer_case_id: input.caseId, contract_id: contract.id, idempotency_key: idempotencyKey,
   }
   const common = {

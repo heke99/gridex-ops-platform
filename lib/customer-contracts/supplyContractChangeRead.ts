@@ -10,7 +10,7 @@ export async function listSupplyContractChanges(companyId: string | null | undef
   if (!companyId) return changes
   const [{ data, error }, withdrawn] = await Promise.all([
     tenantSelect(companyId, 'customer_supply_contract_changes', 'id,old_contract_id,new_contract_id,effective_on,status,result_code,result_message')
-      .eq('customer_id', customerId).order('created_at', { ascending: false }).limit(100),
+      .eq('customer_id', customerId).neq('origin', 'withdrawal').order('created_at', { ascending: false }).limit(100),
     tenantSelect(companyId, 'customer_supply_contract_change_withdrawals', 'change_id,decision').eq('customer_id', customerId).limit(100),
   ])
   if (error) {

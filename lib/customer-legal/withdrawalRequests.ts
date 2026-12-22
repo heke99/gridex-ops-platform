@@ -140,7 +140,19 @@ export type WithdrawalSubmission = {
   customerName: string | null
   recipientEmail: string | null
   now?: Date
-} & ({ channel: 'portal'; actorUserId: string } | { channel: 'signing_page'; actorUserId: null; tokenHash: string })
+} & ({ channel: 'portal'; actorUserId: string } | { channel: 'signing_page'; actorUserId: null; tokenHash: string }
+  /** now is the day the customer gave or sent the message (10 §), not the day staff registered it. */
+  | { channel: 'staff'; actorUserId: string; receivedChannel: StaffWithdrawalChannel; note: string | null })
+
+export type StaffWithdrawalChannel = 'phone' | 'letter' | 'email' | 'other'
+
+/** Staff entered a day after the right is shown to have ended. Nothing is registered and no e-mail is sent. */
+export class StaffWithdrawalPeriodPassedError extends Error {
+  constructor(readonly endedOn: string, readonly reason: 'informed' | 'one_year') {
+    super('staff_withdrawal_period_passed')
+    this.name = 'StaffWithdrawalPeriodPassedError'
+  }
+}
 
 /**
  * Registers the withdrawal once and sends its receipt. A second press answers
@@ -168,6 +180,7 @@ export async function submitWithdrawal(input: WithdrawalSubmission): Promise<Wit
   }
   if (assessment.kind === 'none') throw new Error('portal_withdrawal_no_withdrawal_right')
   if (assessment.kind === 'ended') {
+    if (input.channel === 'staff') throw new StaffWithdrawalPeriodPassedError(assessment.endedOn, assessment.reason)
     const notice = await queueWithdrawalLateNotice({
       companyId, contract, customer: { ...customer, email: input.recipientEmail }, customerName: input.customerName,
       lastWithdrawalDay: assessment.endedOn, attemptDay: receivedOn, actorUserId: input.actorUserId, channel: input.channel,
@@ -179,15 +192,22 @@ export async function submitWithdrawal(input: WithdrawalSubmission): Promise<Wit
   const attempt = typeof contract.metadata?.signature_request_id === 'string' ? contract.metadata.signature_request_id : null
   const earlyStart = await readEarlyStartChoice({ companyId, contractId: contract.id, signatureRequestId: attempt, signedAt: contract.signed_at })
   const details = {
-    receiptReference: reference, channel: input.channel, receivedAt: now.toISOString(), receivedOn,
+    receiptReference: reference, channel: input.channel, receivedOn,
+    // Staff know the day, not the time of day.
+    ...(input.channel === 'staff' ? {} : { receivedAt: now.toISOString() }),
     ...(assessment.lastDay ? { lastWithdrawalDay: assessment.lastDay, deadlineBasis: contract.signed_at ? 'signing_time' : 'stored_deadline' } : {}),
     earlyStartRequested: earlyStart?.requested === true,
     actualSupplyStarted: Boolean(contract.actual_start_at || contract.actual_start_date),
   }
-  const common = { p_received_at: details.receivedAt, p_details: details, p_legal_basis: CUSTOMER_LEGAL_BASIS.withdrawal_request }
+  const common = { p_received_at: now.toISOString(), p_details: details, p_legal_basis: CUSTOMER_LEGAL_BASIS.withdrawal_request }
   const { data, error } = input.channel === 'portal'
     ? await rpc('gridex_register_portal_withdrawal_v2', {
         p_company_id: companyId, p_customer_id: contract.customer_id, p_contract_id: contract.id, p_actor_user_id: input.actorUserId, ...common,
+      })
+    : input.channel === 'staff'
+    ? await rpc('gridex_register_staff_withdrawal_v1', {
+        p_company_id: companyId, p_customer_id: contract.customer_id, p_contract_id: contract.id, p_actor_user_id: input.actorUserId,
+        p_received_channel: input.receivedChannel, p_note: input.note, ...common,
       })
     : await rpc('gridex_register_signing_page_withdrawal_v1', { p_token_hash: input.tokenHash, ...common })
   if (error) {
