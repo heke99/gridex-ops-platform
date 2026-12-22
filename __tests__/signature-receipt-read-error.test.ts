@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({ receipt: vi.fn() }))
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customer-contracts/agreementSummaryData', async () => (await import('./helpers/agreementSummaryFixture')).agreementSummaryDataMock())
 vi.mock('@/lib/customer-contracts/onlineSigning', () => ({
   loadOnlineSignatureReceipt: io.receipt,
   loadOnlineSignaturePoaTerms: vi.fn(),

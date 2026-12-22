@@ -240,3 +240,14 @@ describe('signing page terms (loadSigningContractTerms)', () => {
     expect(text).toContain('Du begärde inte')
   })
 })
+
+describe('N36: the mails and the PDF show the price of the signing page', () => {
+  it.each([['private', '61,25 kr/mån inkl. moms'], ['business', '49 kr/mån exkl. moms']])('a %s customer reads %s', async (customerType, price) => {
+    seed({ signedAt: SIGNED, withdrawalDeadlineAt: null, poaGiven: false, customer: { customer_type: customerType, org_number: null },
+      // The other company's row never decides the VAT.
+      otherCompanyCustomer: { customer_type: customerType === 'private' ? 'business' : 'private', org_number: null } })
+    await deliverSignedContractReceipt(receiptFor(SIGNED))
+    expect(mailFor('contract.confirmation_sent')[0].variables.price_summary).toBe(price)
+    expect(section(generatedPdfLines(), 'PRIS')).toContain(price)
+  })
+})
