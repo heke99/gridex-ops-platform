@@ -58,6 +58,7 @@ import { buildCapwayInvoicePayload } from '@/lib/integrations/billing/capway/pay
 import { commercialModelSchema } from '@/lib/pricing/commercialModel'
 import { normalizeContractPricing } from '@/lib/pricing/contractPricingVersioning'
 import { calculatePricingPreviewForUnderlay } from '@/lib/pricing/engine'
+import { previewEnergyOnlyCharge } from '@/lib/pricing/energyOnlyPreview'
 import { calculateOfferQuote } from '@/lib/pricing/offerQuote'
 import { projectPublicWebsiteQuoteData } from '@/lib/pricing/publicWebsiteQuote'
 import type { WebsiteQuoteRecord } from '@/lib/pricing/websiteQuotes'
@@ -179,13 +180,13 @@ async function order(offer: Row, customerType: string, settlement: unknown) {
   return io.onboarded as { contract: Row; price_snapshot: Row }
 }
 
-async function invoice(graph: { contract: Row; price_snapshot: Row }, monthKwh = MONTH_KWH) {
-  io.tables.customer_contracts = [{ ...graph.contract, id: CONTRACT, company_id: COMPANY, customer_id: UUID(33), status: 'active', starts_at: START }]
+async function invoice(graph: { contract: Row; price_snapshot: Row }, monthKwh = MONTH_KWH, extra: Row = {}) {
+  io.tables.customer_contracts = [{ ...graph.contract, id: CONTRACT, company_id: COMPANY, customer_id: UUID(33), metering_point_id: UUID(34), contract_price_snapshot_id: SNAPSHOT, status: 'active', starts_at: START }]
   io.tables.contract_price_snapshots = [{ ...graph.price_snapshot, id: SNAPSHOT, company_id: COMPANY, contract_id: CONTRACT }]
   io.tables.billing_underlays = [{
     id: UNDERLAY, company_id: COMPANY, customer_id: UUID(33), contract_id: CONTRACT, metering_point_id: UUID(34), contract_price_snapshot_id: SNAPSHOT,
     price_plan_id: PLAN, price_plan_version_id: VERSION, price_area: 'SE3', total_kwh: String(monthKwh), underlay_year: 2027, underlay_month: 1,
-    billing_period_start: START, billing_period_end: '2027-02-01', energy_direction: 'consumption', settlement_type: 'invoice', payload: {},
+    billing_period_start: START, billing_period_end: '2027-02-01', energy_direction: 'consumption', settlement_type: 'invoice', payload: {}, ...extra,
   }]
   return calculatePricingPreviewForUnderlay({ companyId: COMPANY, billingUnderlayId: UNDERLAY })
 }
@@ -264,5 +265,40 @@ describe('samma avrundning i offert och faktura vid varje förbrukning', () => {
       if (offered !== billed) different.push(`${kwh} kWh: ${offered} mot ${billed}`)
     }
     expect(different).toEqual([])
+  })
+})
+
+describe('ångeravräkningens belopp är fakturans', () => {
+  it.each(CASES.filter((row) => !['tim', 'kvart'].includes(row.name)))('$name', async (contract) => {
+    const offer = publish(contract, DISCOUNTS[1].row)
+    io.offer = offer
+    io.tables = market(offer)
+    const quoted = await quote('private')
+    const graph = await order(offer, 'private', quoted.settlement)
+    io.tables.customer_withdrawal_settlements = [{ id: UUID(60), company_id: COMPANY, charge_period_id: UUID(61), status: 'charge' }]
+    const different: string[] = []
+    for (let step = 0; step < 150; step += 1) {
+      const kwh = Number((7.25 + step * 6.875).toFixed(3))
+      const priced = await invoice(graph, kwh, { supply_period_id: UUID(61) })
+      expect(priced.errors).toEqual([])
+      expect(priced.lines.some((line) => ore(line.amountExVat) === 9960 || ore(line.amountExVat) === 3920)).toBe(false)
+      const shown = await previewEnergyOnlyCharge({ companyId: COMPANY, contractId: CONTRACT, months: [{ month: '2027-01', kwh: String(kwh) }] })
+      if (ore(shown?.incVat) !== ore(priced.totalIncVat)) different.push(`${kwh} kWh: ${shown?.incVat} mot ${priced.totalIncVat}`)
+    }
+    expect(different).toEqual([])
+  })
+
+  it('räknar rabatten också när leveransen börjar mitt i månaden', async () => {
+    const offer = publish(CASES[0], DISCOUNTS[1].row)
+    io.offer = offer
+    io.tables = market(offer)
+    const quoted = await quote('private')
+    const graph = await order(offer, 'private', quoted.settlement)
+    graph.contract.actual_start_date = '2027-01-15'
+    io.tables.customer_withdrawal_settlements = [{ id: UUID(60), company_id: COMPANY, charge_period_id: UUID(61), status: 'charge' }]
+    const priced = await invoice(graph, 678.5, { supply_period_id: UUID(61), billing_period_start: '2027-01-15' })
+    expect(priced.lines.filter((line) => line.amountExVat < 0)).toHaveLength(1)
+    await expect(previewEnergyOnlyCharge({ companyId: COMPANY, contractId: CONTRACT, months: [{ month: '2027-01', kwh: '678.5' }] }))
+      .resolves.toEqual({ incVat: priced.totalIncVat, approximate: false })
   })
 })
