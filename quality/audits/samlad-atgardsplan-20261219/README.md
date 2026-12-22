@@ -203,6 +203,8 @@ S = samordnaren har läst kodvägen själv. G = granskarens fynd, ska bekräftas
 
 `lib/ediel/prodat/compatAdapter.ts:645-673` kräver tre signerade underlag per avtal (mätmetod, balansansvarig, kundens uppgifter) innan Z03 byggs. Ingen kod, migrering eller skärm skriver nyckel- och registertabellerna bakom dem (`gridex_brp_changes.registry_grounds`, `issuer_keys` och representationerna i `gridex_brp_declaration_intake`, `gridex_contract_source_intake`, `gridex_network_registry_sources`). Det gäller även grenen i #1607. **Inget skarpt byte kan skickas förrän detta är löst.** Förslag: ta uppgifterna ur det signerade avtalet och bolagets sparade balansansvariga, om Ediels regler tillåter det. Vidare: från 2027-04-01 kräver koden regelpaketet E2SE7A, som saknas i ops-dev.
 
+**Läget 2026-12-22 kväll:** underlagen, Z03-vägen, sändlåset, kvarblivna testutskick och kontrollen av automationskontot är lösta utanför Ediel-koden. Kvar i Ediel-koden är förslag 1 och 2 i [ediel-hinder-forslag.md](ediel-hinder-forslag.md) och steget för provkörning. **Ägaren: vänta med Ediel.** Förslagen är inte införda, och steget byggs inte förrän ägaren säger till. Skarpa byten kan inte skickas förrän dess.
+
 Fler punkter i Ediel-zonen, funna av kundresetestet (oförändrade av oss):
 
 1. `lib/ediel/routeProfileProductionReadiness.ts:287-292, 348-364`: en ny väg kan aldrig godkännas, eftersom "inte godkänd" i sig är ett hinder. Åtgärderna i `app/admin/ediel/route-readiness/actions.ts` används inte av någon sida.
