@@ -89,7 +89,7 @@ check(provisioning.includes('TENANT_WEBSITE_SCHEMA_NOT_READY') && !provisioning.
 const portalSchemaIndex = provisioning.indexOf('await storeTenantPortalUrl')
 const credentialRpcIndex = provisioning.indexOf("'gridex_provision_tenant_website_client_v1'")
 check(portalSchemaIndex >= 0 && credentialRpcIndex >= 0 && portalSchemaIndex < credentialRpcIndex, 'portal schema is verified before the provisioning RPC can create a one-time API credential')
-check(provisioning.includes("row.installation_state === 'failed'") && provisioning.includes('provisioning_retry_in_progress'), 'failed provisioning rotates an unrevealed credential on idempotent resume')
+check(provisioning.includes('!row.client_created && client.company_id === input.companyId && clientMetadata.credential_unrevealed === true') && provisioning.includes('provisioning_retry_in_progress'), 'failed provisioning rotates an unrevealed credential on idempotent resume')
 check(!apiClientForm.includes('defaultValue="Gridex hemsida · Mina sidor"'), 'tenant provisioning UI has no Gridex-specific client-name default')
 check(provisioning.includes('visible_contract_count') && provisioning.includes('readiness.blockers'), 'launch receipt binds contract visibility and canonical readiness blockers')
 check(apiClientActions.includes('reconcileAndPersistTenantWebsiteClientReadiness') && !apiClientActions.includes('launch_ready: missingRecommendedScopes.length === 0'), 'API client status and permission changes re-run canonical readiness')
