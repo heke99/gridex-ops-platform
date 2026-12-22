@@ -152,7 +152,7 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
             (preparation.timelineReviewsWithoutUnderlays ?? 0) + reconciliationBlockers + unsavedReviewUnderlays
           const status: MonthlyBillingAutomationStatus = blocked > 0 || preparation.failed > 0 ? 'completed_with_blockers' : 'completed'
           return {
-            terminal: { status, totalUnderlays: preparation.underlays, totalBlocked: blocked, totalPrepared: preparation.created, metadata: { source: 'monthly_billing_prepare_only_v3', approval_required: true, metering_autopilot: metering, underlay_result: underlayResult, preparation } },
+            terminal: { status, totalUnderlays: preparation.underlays, totalBlocked: blocked, totalPrepared: preparation.created, metadata: { source: 'monthly_billing_prepare_only_v3', approval_required: true, metering_autopilot: metering, held_points: underlayResult.heldPoints ?? [], underlay_result: underlayResult, preparation } },
             result: { companyId: input.companyId, billingMonth: periodMonth, status, automationRunId, metering, underlayResult, preparation, prepared: preparation.created, blocked, failed: preparation.failed },
           }
         } catch (error) {

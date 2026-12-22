@@ -8,6 +8,7 @@ export type UnderlayGenerationRow = {
   sourceRows: number
   warnings: string[]
   historyNeed?: unknown
+  heldPoint?: unknown
 }
 export type UnderlayGenerationScope = { customerId: string | null; meteringPointId: string | null }
 
@@ -35,6 +36,17 @@ function count(value: unknown): boolean {
 export function hasPendingUnderlayHistoryQualification(row: UnderlayGenerationRow): boolean {
   return row.status === 'needs_review' && row.underlayId === null &&
     object(row.historyNeed) && row.historyNeed.state === 'awaiting_qualification'
+}
+
+/** Mätpunkterna som hölls i körningen och varför, i läsbar text för den som startade den. */
+export function heldUnderlayPoints(rows: readonly UnderlayGenerationRow[]): Array<{ meteringPointId: string; text: string }> {
+  const held = new Map<string, string>()
+  for (const { heldPoint } of rows) {
+    if (object(heldPoint) && isUuid(heldPoint.meteringPointId) && typeof heldPoint.message === 'string') {
+      held.set(String(heldPoint.meteringPointId), heldPoint.message.replace(/^[a-z_]+: /, ''))
+    }
+  }
+  return [...held].map(([meteringPointId, text]) => ({ meteringPointId, text }))
 }
 
 export function parseUnderlayGenerationResult(

@@ -30,6 +30,39 @@ export function overlappingUnderlayScope(error: unknown): { meteringPointId: str
   return match ? { meteringPointId: match[1], energyDirection: match[2] } : null
 }
 
+export type HeldUnderlayPoint = {
+  meteringPointId: string
+  /** null: riktningen är okänd och hela mätpunkten hålls. */
+  energyDirection: string | null
+  reason: 'overlap' | 'invoiced' | 'exported' | 'locked' | 'not_ready' | 'direction_unknown'
+  underlayId: string | null
+  message: string
+}
+const HELD_MESSAGES: Record<Exclude<HeldUnderlayPoint['reason'], 'overlap'>, string> = {
+  invoiced: 'billing_source_finalized_underlay_requires_correction: Mätvärdena har rättats efter att perioden fakturerats. Underlaget är oförändrat tills någon har beslutat i uppgiften om rättad mätuppgift.',
+  exported: 'billing_source_finalized_underlay_requires_correction: Mätvärdena har rättats efter att underlaget exporterats. Underlaget är oförändrat tills någon har beslutat i uppgiften om rättad mätuppgift.',
+  locked: 'billing_source_finalized_underlay_requires_correction: Mätvärdena har rättats men underlaget eller perioden är låst. Underlaget är oförändrat och behöver granskas.',
+  not_ready: 'billing_source_finalized_underlay_requires_correction: Mätvärdena har rättats men mätpunkten är inte klar för ett nytt underlag. Det tidigare underlaget faktureras inte.',
+  direction_unknown: 'billing_underlay_direction_unknown: Det framgår inte om mätpunktens värden är förbrukning eller produktion. Kontrollera mätpunktens riktning.',
+}
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
+/** Mätpunkten som databasen nekade i det egna bolaget, och varför. Null för alla andra fel. */
+export function heldUnderlayScope(error: unknown, companyId: string): HeldUnderlayPoint | null {
+  const overlap = overlappingUnderlayScope(error)
+  if (overlap) return { ...overlap, reason: 'overlap', underlayId: null, message: UNDERLAY_PERIOD_OVERLAP }
+  const { code, message, details } = (error ?? {}) as WriteError
+  if (code !== '55000' || typeof details !== 'string' ||
+    (message !== 'billing_source_finalized_underlay_requires_correction' && message !== 'billing_underlay_direction_unknown')) return null
+  let scope: Record<string, unknown>
+  try { scope = JSON.parse(details) as Record<string, unknown> } catch { return null }
+  const reason = scope.reason as keyof typeof HELD_MESSAGES
+  if (scope.companyId !== companyId.toLowerCase() || typeof scope.meteringPointId !== 'string' || !UUID.test(scope.meteringPointId) ||
+    typeof HELD_MESSAGES[reason] !== 'string' || (message === 'billing_underlay_direction_unknown') !== (reason === 'direction_unknown')) return null
+  return { meteringPointId: scope.meteringPointId, energyDirection: typeof scope.energyDirection === 'string' ? scope.energyDirection : null,
+    reason, underlayId: typeof scope.underlayId === 'string' ? scope.underlayId : null, message: HELD_MESSAGES[reason] }
+}
+
 /** Skrivfelet att kasta vidare: ett begripligt fel vid överlapp, annars originalet. */
 export function underlayWriteError(error: unknown): unknown {
   return isUnderlayPeriodOverlap(error) ? new Error(UNDERLAY_PERIOD_OVERLAP, { cause: error }) : error
