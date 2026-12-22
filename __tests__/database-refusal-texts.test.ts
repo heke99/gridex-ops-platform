@@ -111,6 +111,7 @@ const NOT_FOR_USERS = new Set(`
   signature_request_expiry_invalid signature_request_retry_transition_failed signature_request_token_hash_invalid
   supplier_termination_assessment_case_mismatch supplier_termination_assessment_invalid supplier_termination_contract_not_in_company
   website_portal_access_customer_missing website_portal_identity_pair_required withdrawal_link_not_valid
+  manual_invoice_line_law_reference_invalid
 `.trim().split(/\s+/))
 // Owned by the parallel contract change work: its texts come with that work.
 const OWNED_ELSEWHERE = /^(supply_contract_|customer_refund_|contract_old_price_)/
