@@ -33,7 +33,8 @@ import SupplyContractChangeForm from './SupplyContractChangeForm'
 import DeliveredWithdrawalForm from './DeliveredWithdrawalForm'
 import { canChangeSupplyContract } from '@/lib/customer-contracts/supplyContractChange'
 import { listSupplyContractChanges } from '@/lib/customer-contracts/supplyContractChangeRead'
-import { canRegisterDeliveredWithdrawal } from '@/lib/customer-contracts/withdrawalSettlement'
+import { listContractWithdrawals } from '@/lib/customer-contracts/withdrawalDecisionStore'
+import { canRegisterContractWithdrawal } from '@/lib/customer-contracts/withdrawalSettlement'
 import { listWithdrawalSettlements } from '@/lib/customer-contracts/withdrawalSettlementStore'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
@@ -191,7 +192,10 @@ export default async function CustomerContractsCard({
  ])
  // N7: a new contract linked to an ongoing supply. null = could not be read.
  const supplyContractChanges = await listSupplyContractChanges(companyId, customerId).catch(() => null)
- const withdrawalSettlements = await listWithdrawalSettlements(companyId, customerId).catch(() => null)
+ const [withdrawalSettlements, contractWithdrawals] = await Promise.all([
+ listWithdrawalSettlements(companyId, customerId).catch(() => null),
+ listContractWithdrawals(companyId, customerId).catch(() => null),
+ ])
  const today = stockholmDateForInstant(new Date())
  const documentHashesByContractId = new Map(contracts.map((contract) => [contract.id, contract.document_sha256] as const))
  const documentsByContractId = new Map(
@@ -591,8 +595,9 @@ export default async function CustomerContractsCard({
 
  <SupplyContractChangeForm customerId={customerId} contractId={contract.id} change={supplyContractChanges?.get(contract.id) ?? null}
  unavailable={supplyContractChanges === null} canChange={canEdit && canChangeSupplyContract(contract, contracts)} canDecide={canEdit} />
- <DeliveredWithdrawalForm customerId={customerId} contractId={contract.id} view={withdrawalSettlements?.get(contract.id) ?? null} unavailable={withdrawalSettlements === null}
- canRegister={canEdit && canRegisterDeliveredWithdrawal(contract, today) && (withdrawalSettlements?.get(contract.id)?.settlement.status ?? 'released') === 'released'} canDecide={canEdit} today={today} />
+ <DeliveredWithdrawalForm customerId={customerId} contractId={contract.id} view={withdrawalSettlements?.get(contract.id) ?? null} withdrawal={contractWithdrawals?.get(contract.id) ?? null} unavailable={withdrawalSettlements === null || contractWithdrawals === null}
+ canRegister={canEdit && contractWithdrawals !== null && canRegisterContractWithdrawal(contract, today) && !contractWithdrawals.get(contract.id)?.open
+ && contractWithdrawals.get(contract.id)?.decision?.decision !== 'valid' && (withdrawalSettlements?.get(contract.id)?.settlement.status ?? 'released') === 'released'} canDecide={canEdit} today={today} />
  {canEdit ? (
  <EditContractForm
  contract={contract}

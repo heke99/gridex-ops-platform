@@ -3,6 +3,8 @@
 import { revalidatePath } from 'next/cache'
 import { unstable_rethrow } from 'next/navigation'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
+import type { WithdrawalDecision } from '@/lib/customer-contracts/withdrawalDecision'
+import { decideContractWithdrawal, sendWithdrawalDecision } from '@/lib/customer-contracts/withdrawalDecisionStore'
 import type { WithdrawalSettlementDecision } from '@/lib/customer-contracts/withdrawalSettlement'
 import { decideWithdrawalSettlement } from '@/lib/customer-contracts/withdrawalSettlementStore'
 import { portalCustomerName } from '@/lib/customer-legal/portalWithdrawal'
@@ -17,13 +19,15 @@ import { loadCustomerTenantContext } from '@/lib/tenant/entityGuards'
 import { stockholmDateForInstant, stockholmLocalToUtc } from '@/lib/time/stockholm'
 import { isUuid } from '@/lib/validation/uuid'
 
-// Ånger av ett avtal som redan levereras (lag 2005:59 2 kap. 10 § och 15 §): personalen registrerar kundens
-// meddelande och godkänner sedan vad kunden ska betala. Databasen prövar rätten, bevisen och bolaget.
+// Ånger av ett signerat avtal, före och efter leveransstarten (lag 2005:59 2 kap. 10 § och 15 §): personalen registrerar
+// kundens meddelande, beslutar om ångern gäller och godkänner vad kunden ska betala för levererad el.
+// Databasen prövar rätten, bevisen och bolaget.
 
 export type DeliveredWithdrawalState = { status: 'idle' } | { status: 'done' | 'refused'; message: string }
 
 const PERMISSION = ['contracts.write']
 const CHANNELS: readonly string[] = ['phone', 'letter', 'email', 'other'] satisfies StaffWithdrawalChannel[]
+const OUTCOMES: readonly string[] = ['valid', 'invalid'] satisfies WithdrawalDecision[]
 const DECISIONS: readonly string[] = ['charge', 'none', 'released'] satisfies WithdrawalSettlementDecision[]
 
 const field = (formData: FormData, name: string) => {
@@ -57,8 +61,35 @@ const RECEIPT: Record<string, string> = {
   no_email: 'Kunden saknar e-postadress. Skicka kvittot per post.', failed: 'Kvittot kunde inte skickas med e-post. Skicka det till kunden på annat sätt.',
 }
 
+const DECISION_MAIL: Record<string, string> = {
+  queued: 'Beskedet skickas till kundens e-post.', held: 'Beskedet kan inte skickas med e-post ännu. Skicka det per post enligt uppgiften på kunden.',
+  no_email: 'Kunden saknar e-postadress. Skicka beskedet per post.', failed: 'Beskedet kunde inte skickas med e-post. Skicka det till kunden på annat sätt.',
+}
+
+type Target = { companyId: string; customerId: string; contractId: string; actorUserId: string }
+
+/** Tells the customer about the decision that the database stored. */
+async function withDecisionMail(target: Target, outcome: { status: 'decided' | 'refused'; message: string }, includeReason: boolean): Promise<DeliveredWithdrawalState> {
+  if (outcome.status === 'refused') return refused(outcome.message)
+  const mail = await sendWithdrawalDecision({ ...target, includeReason })
+  return { status: 'done', message: mail ? `${outcome.message} ${DECISION_MAIL[mail]}` : outcome.message }
+}
+
+/** In time before the supply starts there is nothing to assess: the contract ends at once. */
+async function endContract(target: Target): Promise<string> {
+  try {
+    const state = await withDecisionMail(target, await decideContractWithdrawal({ ...target, decision: 'valid', reason: 'Kunden ångrade avtalet inom ångerfristen.' }), false)
+    if (state.status === 'done') return state.message
+    return state.status === 'refused' ? state.message : ''
+  } catch (error) {
+    console.error('[contract-withdrawal] registered but not decided', { contractId: target.contractId, error: (error as { message?: string } | null)?.message ?? String(error) })
+    return 'Avtalet kunde inte avslutas just nu. Välj Ångern gäller på avtalet, under Ånger.'
+  }
+}
+
 export async function deliveredWithdrawalAction(_previous: DeliveredWithdrawalState, formData: FormData): Promise<DeliveredWithdrawalState> {
-  const customerId = field(formData, 'customer_id'), contractId = field(formData, 'customer_contract_id'), decide = field(formData, 'intent') === 'settle'
+  const customerId = field(formData, 'customer_id'), contractId = field(formData, 'customer_contract_id'), intent = field(formData, 'intent')
+  const settle = intent === 'settle', assess = intent === 'decide', decide = settle || assess
   if (!isUuid(customerId) || !isUuid(contractId)) return refused('Begäran kunde inte kontrolleras. Ladda om kundkortet och försök igen.')
   let companyId: string
   let actorUserId: string
@@ -70,14 +101,23 @@ export async function deliveredWithdrawalAction(_previous: DeliveredWithdrawalSt
     unstable_rethrow(error)
     return refused('Du saknar behörighet att ändra kundens avtal.')
   }
+  const target: Target = { companyId, customerId, contractId, actorUserId }
   try {
-    if (decide) {
+    if (assess) {
+      const decision = field(formData, 'decision'), reason = field(formData, 'reason')
+      if (!OUTCOMES.includes(decision)) return refused('Välj om ångern gäller eller inte.')
+      if (reason.length < 3 || reason.length > 500) return refused('Ange skälet till beslutet (3 till 500 tecken). Kunden får se det.')
+      const state = await withDecisionMail(target, await decideContractWithdrawal({ ...target, decision: decision as WithdrawalDecision, reason }), true)
+      revalidatePath(`/admin/customers/${customerId}`)
+      return state
+    }
+    if (settle) {
       const decision = field(formData, 'decision'), reason = field(formData, 'reason')
       if (!DECISIONS.includes(decision)) return refused('Välj vad kunden ska betala.')
       if (reason.length < 3 || reason.length > 500) return refused('Ange skälet till beslutet (3 till 500 tecken).')
-      const outcome = await decideWithdrawalSettlement({ companyId, customerId, contractId, decision: decision as WithdrawalSettlementDecision, reason, actorUserId })
+      const state = await withDecisionMail(target, await decideWithdrawalSettlement({ ...target, decision: decision as WithdrawalSettlementDecision, reason }), false)
       revalidatePath(`/admin/customers/${customerId}`)
-      return { status: outcome.status === 'decided' ? 'done' : 'refused', message: outcome.message }
+      return state
     }
     const channel = field(formData, 'received_channel'), note = field(formData, 'note')
     const receivedAt = receivedInstant(field(formData, 'received_on'), new Date())
@@ -90,8 +130,10 @@ export async function deliveredWithdrawalAction(_previous: DeliveredWithdrawalSt
       companyId, contract, customer, customerName: portalCustomerName(customer), recipientEmail: customer.email ?? null, now: receivedAt,
       channel: 'staff', actorUserId, receivedChannel: channel as StaffWithdrawalChannel, note: note || null,
     })
+    const review = receipt.withinDeadline === true
+      ? contract.actual_start_at || contract.actual_start_date ? '' : ` ${await endContract(target)}`
+      : ' Ångern kom efter den ordinarie fristen eller så är fristen okänd. Pröva vilken ångerinformation kunden fick och besluta sedan om ångern gäller.'
     revalidatePath(`/admin/customers/${customerId}`)
-    const review = receipt.withinDeadline === true ? '' : ' Ångern kom efter den ordinarie fristen eller så är fristen okänd. Pröva vilken ångerinformation kunden fick innan du svarar kunden.'
     return { status: 'done', message: `Ångern är registrerad med dagen ${receipt.receivedOn} och kvittonummer ${receipt.reference}.${review} ${RECEIPT[receipt.receiptEmail ?? 'failed'] ?? ''}`.trim() }
   } catch (error) {
     unstable_rethrow(error)
@@ -101,6 +143,7 @@ export async function deliveredWithdrawalAction(_previous: DeliveredWithdrawalSt
         : `Ångerrätten upphörde senast ${error.endedOn}. Inget har registrerats. Svara kunden.`)
     }
     const message = (error as { message?: string } | null)?.message ?? String(error)
+    if (message === 'customer_withdrawal_not_found') return refused('Det finns ingen registrerad ånger på avtalet. Ladda om kundkortet.')
     if (Object.hasOwn(REFUSALS, message)) return refused(REFUSALS[message])
     console.error('[delivered-withdrawal] staff action failed', { contractId, decide, error: message })
     return refused(decide ? 'Beslutet kunde inte sparas just nu. Inget har ändrats. Försök igen om en stund.' : 'Ångern kunde inte registreras just nu. Försök igen om en stund.')

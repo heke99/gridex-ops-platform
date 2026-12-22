@@ -181,6 +181,17 @@ describe('support case pages enforce effective case permissions through the real
     expect(io.reads).toEqual([{ kind: 'case', companyId: 'company-a' }, { kind: 'case', companyId: 'company-a' }])
   })
 
+  it('sends a withdrawal case to the contract where it is decided, instead of 404', async () => {
+    const own = io.cases[0] as Record<string, unknown>
+    io.cases[0] = { ...own, case_type: 'withdrawal', source: 'customer_portal' } as never
+    try {
+      io.permissions = ['cases.read']
+      await expect(detail()).rejects.toThrow('NOT_FOUND')
+      io.permissions = ['cases.read', 'customers.read']
+      await expect(detail()).rejects.toThrow('REDIRECT /admin/customers/customer-a?tab=contracts#contracts')
+    } finally { io.cases[0] = own as never }
+  })
+
   it('fails closed before data access when staff have no membership or company scope', async () => {
     io.membership = false
     await expect(list()).rejects.toThrow('REDIRECT /login')
