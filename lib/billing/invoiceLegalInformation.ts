@@ -60,14 +60,8 @@ export type InvoiceInformationCompany = {
   averageUserBasis: string | null
 }
 
-export type InvoiceLegalInformationInput = {
-  invoiceDate: string
-  customerKind: 'consumer' | 'business'
-  annualConsumptionKwh: number | null
-  company: InvoiceInformationCompany
-  energyMix: CompanyEnergyMix[]
-  /** Years for which Gridex holds issued invoices, i.e. the company is known to have sold electricity. */
-  salesYears: number[]
+/** What differs between the facilities of a consolidated invoice; a single invoice has exactly one. */
+export type InvoiceSiteInformation = {
   contract: {
     name: string | null
     number: string | null
@@ -82,6 +76,20 @@ export type InvoiceLegalInformationInput = {
   previousYearKwh: number | null
   /** False for an invoice on calculated quantities; the comparisons concern actual consumption only. */
   actualConsumption: boolean
+}
+
+export type InvoiceLegalInformationInput = InvoiceSiteInformation & {
+  /** The remaining facilities of a consolidated invoice. */
+  moreSites?: InvoiceSiteInformation[]
+  invoiceDate: string
+  customerKind: 'consumer' | 'business'
+  annualConsumptionKwh: number | null
+  /** A facility below the limit shows the price comparison even when the customer's total is above it. */
+  lowestSiteAnnualKwh?: number | null
+  company: InvoiceInformationCompany
+  energyMix: CompanyEnergyMix[]
+  /** Years for which Gridex holds issued invoices, i.e. the company is known to have sold electricity. */
+  salesYears: number[]
   /** Absolute base URL of the public site, without a trailing slash. */
   baseUrl: string | null
 }
@@ -183,34 +191,41 @@ export function buildInvoiceLegalInformation(input: InvoiceLegalInformationInput
       clean(company.serviceHours) ? `öppettider ${clean(company.serviceHours)}` : null].filter(Boolean).join(', '))
   }
 
-  const facilityId = clean(input.facility.facilityId), gridArea = clean(input.facility.gridAreaCode)
-  if (!facilityId) need('facility_id', 'Anläggnings-ID', 'Kundens anläggning', null)
-  if (!gridArea) need('grid_area_code', 'Nätområdets identitet', 'Kundens anläggning eller mätpunkt', null)
-  if (facilityId && gridArea) add('Leveranspunkt', `Områdesidentitet ${gridArea}, anläggningsidentitet ${facilityId}`)
-  if (!clean(input.facility.priceArea)) need('price_area', 'Elområde', 'Kundens anläggning', null)
-  else add('Elområde', clean(input.facility.priceArea)!)
+  const sites: InvoiceSiteInformation[] = [input, ...(input.moreSites ?? [])]
+  for (const site of sites) {
+    // Only a consolidated invoice names the facility on each line.
+    const of = sites.length > 1 ? `, anläggning ${clean(site.facility.facilityId) ?? 'utan anläggnings-ID'}` : ''
+    const facilityId = clean(site.facility.facilityId), gridArea = clean(site.facility.gridAreaCode)
+    if (!facilityId) need('facility_id', `Anläggnings-ID${of}`, 'Kundens anläggning', null)
+    if (!gridArea) need('grid_area_code', `Nätområdets identitet${of}`, 'Kundens anläggning eller mätpunkt', null)
+    if (facilityId && gridArea) add(`Leveranspunkt${of}`, `Områdesidentitet ${gridArea}, anläggningsidentitet ${facilityId}`)
+    if (!clean(site.facility.priceArea)) need('price_area', `Elområde${of}`, 'Kundens anläggning', null)
+    else add(`Elområde${of}`, clean(site.facility.priceArea)!)
 
-  const contractName = clean(input.contract.name)
-  if (!contractName) need('contract_name', 'Avtalets namn', 'Kundens avtal', null)
-  else {
-    const number = clean(input.contract.number)
-    const validity = `${input.contract.startsOn ? `från ${input.contract.startsOn} ` : ''}${input.contract.endsOn ? `till ${input.contract.endsOn}` : 'tills vidare'}`
-    add('Ditt elavtal', `${contractName}${number ? ` (avtalsnummer ${number})` : ''}, gäller ${validity}. Avtalets innehåll finns på Mina sidor och hos kundtjänst.`)
-  }
-  if (input.contract.assigned) {
-    // EIFS 2024:2 3 kap. 2 § keeps the label while assigned contracts exist; the ordinance's own point ends 2026.
-    add('Anvisat elavtal', regulation.assignedContractOnInvoice
-      ? 'Du har ett anvisat elavtal. Det betyder att du inte själv har valt elleverantör eller avtal, utan att ditt elnätsföretag har anvisat oss. Du kan när som helst byta till ett annat avtal eller en annan elleverantör.'
-      : 'Du har ett anvisat elavtal, som du inte själv har valt. Du kan när som helst byta till ett annat avtal eller en annan elleverantör.')
-  }
+    const contractName = clean(site.contract.name)
+    if (!contractName) need('contract_name', `Avtalets namn${of}`, 'Kundens avtal', null)
+    else {
+      const number = clean(site.contract.number)
+      const validity = `${site.contract.startsOn ? `från ${site.contract.startsOn} ` : ''}${site.contract.endsOn ? `till ${site.contract.endsOn}` : 'tills vidare'}`
+      add(`Ditt elavtal${of}`, `${contractName}${number ? ` (avtalsnummer ${number})` : ''}, gäller ${validity}. Avtalets innehåll finns på Mina sidor och hos kundtjänst.`)
+    }
+    if (site.contract.assigned) {
+      // EIFS 2024:2 3 kap. 2 § keeps the label while assigned contracts exist; the ordinance's own point ends 2026.
+      add(`Anvisat elavtal${of}`, regulation.assignedContractOnInvoice
+        ? 'Du har ett anvisat elavtal. Det betyder att du inte själv har valt elleverantör eller avtal, utan att ditt elnätsföretag har anvisat oss. Du kan när som helst byta till ett annat avtal eller en annan elleverantör.'
+        : 'Du har ett anvisat elavtal, som du inte själv har valt. Du kan när som helst byta till ett annat avtal eller en annan elleverantör.')
+    }
 
-  const kwh = input.period.kwh
-  if (input.actualConsumption && kwh !== null && kwh > 0) {
-    if (input.previousYearKwh !== null && input.previousYearKwh > 0) {
-      const max = Math.max(kwh, input.previousYearKwh)
-      add('Din förbrukning den här perioden', `${bar(kwh, max)} ${wholeKwh(kwh)}`)
-      add('Samma period föregående år', `${bar(input.previousYearKwh, max)} ${wholeKwh(input.previousYearKwh)}`)
-    } else need('previous_year_consumption', 'Förbrukning samma period föregående år', 'Saknas i Gridex; visas när en tidigare faktura för perioden finns', null, false)
+    const kwh = site.period.kwh
+    if (site.actualConsumption && kwh !== null && kwh > 0) {
+      if (site.previousYearKwh !== null && site.previousYearKwh > 0) {
+        const max = Math.max(kwh, site.previousYearKwh)
+        add(`Din förbrukning den här perioden${of}`, `${bar(kwh, max)} ${wholeKwh(kwh)}`)
+        add(`Samma period föregående år${of}`, `${bar(site.previousYearKwh, max)} ${wholeKwh(site.previousYearKwh)}`)
+      } else need('previous_year_consumption', 'Förbrukning samma period föregående år', 'Saknas i Gridex; visas när en tidigare faktura för perioden finns', null, false)
+    }
+  }
+  if (sites.some(site => site.actualConsumption && site.period.kwh !== null && site.period.kwh > 0)) {
     const average = consumer ? company.averageConsumerKwhPerYear : company.averageBusinessKwhPerYear
     const basis = clean(company.averageUserBasis)
     if (average !== null && average > 0 && basis) {
@@ -220,7 +235,8 @@ export function buildInvoiceLegalInformation(input: InvoiceLegalInformationInput
   }
 
   add('Energirådgivning', 'Oberoende råd om energieffektivisering får du av din kommuns energi- och klimatrådgivare, se energiochklimatradgivningen.se.')
-  if (consumer || (input.annualConsumptionKwh !== null && input.annualConsumptionKwh < PRICE_COMPARISON_MAX_KWH)) {
+  const comparedKwh = input.lowestSiteAnnualKwh ?? input.annualConsumptionKwh
+  if (consumer || (comparedKwh !== null && comparedKwh < PRICE_COMPARISON_MAX_KWH)) {
     add('Jämför elavtal', 'På elpriskollen.se kan du jämföra elavtal. Det är ett oberoende jämförelseverktyg från Energimarknadsinspektionen.')
   }
   add('Flexibel elanvändning', 'Information om hur du kan anpassa din elanvändning finns på ei.se/kundflex.')

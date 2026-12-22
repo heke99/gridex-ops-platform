@@ -54,6 +54,7 @@ type PageProps = {
     still_restricted?: string | string[]
     release_error?: string | string[]
     payment_period_invoice?: string | string[]
+    information_invoice?: string | string[]
     payment_period_due?: string | string[]
     payment_period_updated?: string | string[]
   }>
@@ -656,6 +657,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           companyId={companyId} billingMonth={selectedMonth} customerId={customerFilter}
           afterInvoiceId={params.group_after} canApprove={canApproveGroupInvoices}
           paymentPeriod={readPaymentPeriodNotice(params)}
+          informationInvoiceId={typeof params.information_invoice === 'string' ? params.information_invoice : null}
           canPrepareCorrection={canApproveGroupInvoices && canDownloadFiles && user?.id === admin.userId}
         /> : null}
 

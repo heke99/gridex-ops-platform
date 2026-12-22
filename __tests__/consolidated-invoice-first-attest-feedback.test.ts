@@ -6,6 +6,9 @@ const [companyId, userId, invoiceId, customerId] = [1, 2, 3, 4].map(n => `720000
 const month = '2026-10'
 const reviewHash = 'a'.repeat(64)
 
+vi.mock('@/lib/billing/invoiceApprovalLegalInformation', () => ({
+  consolidatedInvoiceLegalInformation: async () => undefined, InvoiceLegalInformationMissingError: class extends Error {},
+}))
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: port.revalidate }))
 vi.mock('next/navigation', () => ({ redirect: port.redirect }))

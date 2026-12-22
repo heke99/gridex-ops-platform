@@ -284,7 +284,7 @@ export function buildInvoiceCopyLines(input: InvoiceCopyInput): PdfLine[] {
     push(`Att betala: ${money(totalInc)}`)
   }
   // FK-07: the legally required texts frozen at approval; an older invoice has none and its copy is unchanged.
-  const legal = readFrozenInvoiceLegalInformation(snapshot?.legal_information)
+  const legal = readFrozenInvoiceLegalInformation(input.groupDocument ? input.groupDocument.legalInformation : snapshot?.legal_information)
   if (legal) {
     push('')
     push('INFORMATION OM DITT ELAVTAL', 'heading')

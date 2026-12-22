@@ -3,22 +3,24 @@ import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CompanyInvoiceInformation } from '@/lib/billing/invoiceInformationStore'
 
-const io = vi.hoisted(() => ({ information: null as unknown, reads: 0, tables: {} as Record<string, Array<Record<string, unknown>>> }))
+const io = vi.hoisted(() => ({ information: null as unknown, reads: 0, tables: {} as Record<string, Array<Record<string, unknown>>>, sources: null as unknown, rpc: [] as unknown[] }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/billing/invoiceInformationStore', () => ({ loadCompanyInvoiceInformation: async () => { io.reads += 1; return io.information } }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => {
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: async (name: string, args: unknown) => { io.rpc.push([name, args]); return { data: io.sources, error: null } }, from: (table: string) => {
   let rows = io.tables[table] ?? []
   const query = {
     select: () => query, limit: () => query,
     eq: (column: string, value: unknown) => { rows = rows.filter(row => row[column] === value); return query },
     in: (column: string, values: unknown[]) => { rows = rows.filter(row => values.includes(row[column])); return query },
+    maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
     then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(resolve),
   }
   return query
 } } }))
 
-import { invoiceLegalInformationAtApproval, sameDayPreviousYear, type CompanyInformationReads } from '@/lib/billing/invoiceApprovalLegalInformation'
+import { consolidatedInvoiceLegalInformation, invoiceLegalInformationAtApproval, sameDayPreviousYear, type CompanyInformationReads } from '@/lib/billing/invoiceApprovalLegalInformation'
 import { buildInvoiceApprovalSnapshot, invoiceApprovalSnapshotSha256, readApprovedInvoiceSnapshot, stableSnapshotJson } from '@/lib/billing/invoiceApprovalSnapshot'
+import { decodeFrozenGroupInvoiceDocument } from '@/lib/billing/frozenGroupInvoiceDocument'
 import { buildInvoiceCopyLines, renderInvoiceCopyPdf } from '@/lib/billing/invoiceCopyPdf'
 import { renderInvoiceFile, type InvoiceFileRow } from '@/lib/billing/invoiceFileExport'
 import { renderNordfinInvoiceXml } from '@/lib/billing/nordfinInvoiceXml'
@@ -130,5 +132,53 @@ describe('in every channel', () => {
     expect(csv).toContain('Fakturainformation enligt lag')
     expect(csv).toContain('fakturainformation/testel')
     expect(renderNordfinInvoiceXml([withText])).toBe(renderNordfinInvoiceXml([row]))
+  })
+})
+
+describe('consolidated invoice', () => {
+  beforeEach(() => {
+    io.rpc = []
+    io.sources = { environment: 'production', customerId: 'k', underlayIds: ['n1', 'n2'] }
+    const underlay = { company_id: 'A', billing_period_start: '2026-11-01', billing_period_end: '2026-11-30', source_system: 'metering', price_area: 'SE3' }
+    io.tables.billing_underlays.push({ ...underlay, id: 'n1', metering_point_id: 'mp', customer_site_id: 's1', customer_contract_id: 'c1', total_kwh: 1000 },
+      { ...underlay, id: 'n2', metering_point_id: 'mp2', customer_site_id: 's2', customer_contract_id: 'c2', total_kwh: 20 })
+    io.tables.customers = [{ id: 'k', company_id: 'A', customer_type: 'private' }]
+    io.tables.customer_sites = [{ id: 's1', company_id: 'A', facility_id: '735-1' }, { id: 's2', company_id: 'A', facility_id: '735-2' }]
+    io.tables.metering_points = [{ id: 'mp', company_id: 'A', grid_area_code: 'STH' }, { id: 'mp2', company_id: 'A', grid_area_code: 'GBG' }]
+    io.tables.customer_contracts = [{ id: 'c1', company_id: 'A', contract_name: 'Rörligt' }, { id: 'c2', company_id: 'A', contract_name: 'Fast' }]
+  })
+  const read = () => consolidatedInvoiceLegalInformation({ companyId: 'A', invoiceId: 'g', now: input.now })
+
+  it('has the company texts once and the facility, contract and consumption for each facility', async () => {
+    const frozen = await read()
+    const labels = frozen!.lines.map(line => line.label)
+    expect(labels.filter(label => label === 'Kundtjänst')).toHaveLength(1)
+    expect(frozen!.lines).toContainEqual({ label: 'Leveranspunkt, anläggning 735-1', text: 'Områdesidentitet STH, anläggningsidentitet 735-1' })
+    expect(frozen!.lines).toContainEqual({ label: 'Leveranspunkt, anläggning 735-2', text: 'Områdesidentitet GBG, anläggningsidentitet 735-2' })
+    expect(frozen!.lines.find(line => line.label === 'Ditt elavtal, anläggning 735-2')?.text).toContain('Fast')
+    expect(frozen!.lines.find(line => line.label === 'Samma period föregående år, anläggning 735-1')?.text).toContain('500 kWh')
+    expect(io.rpc).toEqual([['gridex_read_consolidated_invoice_legal_sources_v1', { p_company_id: 'A', p_invoice_id: 'g' }]])
+  })
+  it('stops in production and names the facility that lacks a fact; a test invoice is not stopped', async () => {
+    io.tables.metering_points[1].grid_area_code = null
+    await expect(read()).rejects.toThrow('Nätområdets identitet, anläggning 735-2')
+    io.sources = { ...io.sources as object, environment: 'test' }
+    await expect(read()).resolves.toBeNull()
+    io.sources = null
+    await expect(read()).resolves.toBeUndefined()
+  })
+  it('prints the frozen texts in the PDF copy and rejects an unreadable section', async () => {
+    const site = (n: number) => ({ facilityReference: `735-${n}`, sourceReference: `invoice_source_${String(n).repeat(32)}`, periodStart: '2026-11-01', periodEnd: '2026-11-30', priceArea: 'SE3',
+      quantityKwh: '10', amountExVat: '50', vatAmount: '12.5', amountIncVat: '62.5', pricing: [{ description: 'Elhandel', quantity: null, unit: null, unitPriceExVat: null, exVat: '50', vat: '12.5', total: '62.5' }] })
+    const document = { format: 'gridex_customer_group_invoice_v1', invoiceReference: 'R', invoiceNumber: 'F-1', issuedDate: '2026-12-22', dueDate: '2027-01-28', currency: 'SEK', quantityKwh: '20',
+      amountExVat: '100', vatAmount: '25', amountIncVat: '125', sites: [site(1), site(2)] }
+    expect(decodeFrozenGroupInvoiceDocument(document)).not.toBeNull()
+    expect(decodeFrozenGroupInvoiceDocument({ ...document, legalInformation: { lines: [] } })).toBeNull()
+    const withLegal = decodeFrozenGroupInvoiceDocument({ ...document, legalInformation: await read() })
+    const lines = (groupDocument: typeof withLegal) => buildInvoiceCopyLines({ lines: [], groupDocument,
+      invoice: { invoice_number: 'F-1', currency: 'SEK', issued_at: '2026-12-22', due_date: '2027-01-28', amount_ex_vat: 100, vat_amount: 25, amount_inc_vat: 125, metadata: {} },
+      seller: { legalName: 'Testel AB', orgNumber: null, vatNumber: null, addressLines: [], fTaxApproved: null, supportEmail: null } }).map(line => line.text).join(' ')
+    expect(lines(withLegal)).toContain('Områdesidentitet GBG, anläggningsidentitet 735-2')
+    expect(lines(decodeFrozenGroupInvoiceDocument(document))).not.toContain('INFORMATION OM DITT ELAVTAL')
   })
 })

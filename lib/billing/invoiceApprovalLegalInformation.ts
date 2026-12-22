@@ -2,7 +2,7 @@ import { getBaseAppUrl } from '@/lib/auth/urls'
 import { loadCompanyInvoiceInformation, type CompanyInvoiceInformation } from '@/lib/billing/invoiceInformationStore'
 import {
   blockingInvoiceInformation, buildInvoiceLegalInformation, freezeInvoiceLegalInformation, missingInvoiceInformationMessage,
-  type FrozenInvoiceLegalInformation, type MissingInvoiceInformation,
+  type FrozenInvoiceLegalInformation, type InvoiceSiteInformation, type MissingInvoiceInformation,
 } from '@/lib/billing/invoiceLegalInformation'
 import { isConsumerInvoiceCustomer } from '@/lib/billing/invoicePaymentPeriod'
 import { resolveContractStartDate } from '@/lib/customer-contracts/operationalDates'
@@ -80,16 +80,22 @@ export async function invoiceLegalInformationAtApproval(input: {
   shared?: CompanyInformationReads
 }): Promise<FrozenInvoiceLegalInformation | null> {
   const { companyId, invoice, underlay, customer, site, meteringPoint, contract } = input
-  const read = input.shared?.get(companyId) ?? loadCompanyInvoiceInformation(companyId)
-  input.shared?.set(companyId, read)
-  const [company, previous] = await Promise.all([read, previousYearKwh(companyId, invoice, underlay)])
-  let baseUrl: string | null = null
-  try { baseUrl = getBaseAppUrl() } catch { /* reported as missing */ }
-  const information = buildInvoiceLegalInformation({
-    invoiceDate: stockholmDateForInstant((input.now ?? new Date()).toISOString()),
-    customerKind: isConsumerInvoiceCustomer(customer) ? 'consumer' : 'business',
+  const company = readCompany(companyId, input.shared)
+  return approvedInformation(input, customer, await company, [await siteInformation(companyId, { invoice, underlay, site, meteringPoint, contract })])
+}
+
+type SiteRows = { invoice: Row; underlay: Row; site: Row | null; meteringPoint: Row | null; contract: Row | null }
+type SiteFacts = InvoiceSiteInformation & { annualConsumptionKwh: number | null }
+
+function readCompany(companyId: string, shared?: CompanyInformationReads): Promise<CompanyInvoiceInformation> {
+  const read = shared?.get(companyId) ?? loadCompanyInvoiceInformation(companyId)
+  shared?.set(companyId, read)
+  return read
+}
+
+async function siteInformation(companyId: string, { invoice, underlay, site, meteringPoint, contract }: SiteRows): Promise<SiteFacts> {
+  return {
     annualConsumptionKwh: number(meteringPoint?.estimated_annual_consumption_kwh) ?? number(site?.annual_consumption_kwh),
-    company: company.company, energyMix: company.energyMix, salesYears: company.salesYears,
     contract: {
       name: text(contract?.contract_name), number: text(contract?.contract_number),
       startsOn: contract ? resolveContractStartDate(contract, 'planning') : null, endsOn: day(contract?.ends_at),
@@ -102,8 +108,24 @@ export async function invoiceLegalInformationAtApproval(input: {
       priceArea: text(invoice.price_area_code) ?? text(underlay.price_area),
     },
     period: { start: day(invoice.period_start), end: day(invoice.period_end), kwh: number(underlay.total_kwh) },
-    previousYearKwh: previous,
+    previousYearKwh: await previousYearKwh(companyId, invoice, underlay),
     actualConsumption: !(text(underlay.source_system) ?? '').includes('consumption_estimate'),
+  }
+}
+
+function approvedInformation(input: { environment: string | null; now?: Date }, customer: Row, company: CompanyInvoiceInformation,
+  sites: SiteFacts[]): FrozenInvoiceLegalInformation | null {
+  let baseUrl: string | null = null
+  try { baseUrl = getBaseAppUrl() } catch { /* reported as missing */ }
+  const annual = sites.map(site => site.annualConsumptionKwh)
+  const known = annual.filter((kwh): kwh is number => kwh !== null)
+  const information = buildInvoiceLegalInformation({
+    ...sites[0], moreSites: sites.slice(1),
+    invoiceDate: stockholmDateForInstant((input.now ?? new Date()).toISOString()),
+    customerKind: isConsumerInvoiceCustomer(customer) ? 'consumer' : 'business',
+    annualConsumptionKwh: known.length === annual.length ? known.reduce((sum, kwh) => sum + kwh, 0) : null,
+    lowestSiteAnnualKwh: known.length > 0 ? Math.min(...known) : null,
+    company: company.company, energyMix: company.energyMix, salesYears: company.salesYears,
     baseUrl,
   })
   const missing = blockingInvoiceInformation(information)
@@ -112,4 +134,55 @@ export async function invoiceLegalInformationAtApproval(input: {
     throw new InvoiceLegalInformationMissingError(missing)
   }
   return freezeInvoiceLegalInformation(information)
+}
+
+async function rowsById(table: 'billing_underlays' | 'customer_sites' | 'metering_points' | 'customer_contracts', companyId: string, ids: Array<string | null>) {
+  const wanted = [...new Set(ids.filter((id): id is string => id !== null))]
+  const rows = new Map<string, Row>()
+  // PostgREST puts the ids in the URL: read them in short batches.
+  for (let start = 0; start < wanted.length; start += 100) {
+    const { data, error } = await supabaseService.from(table).select('*').eq('company_id', companyId).in('id', wanted.slice(start, start + 100))
+    if (error) throw error
+    for (const row of (data ?? []) as Row[]) rows.set(String(row.id), row)
+  }
+  return rows
+}
+
+/**
+ * The same information, and the same stop in production, for a consolidated invoice (samlingsfaktura): the company's
+ * texts once and the facility, contract and consumption for each facility. Undefined when the invoice is not one.
+ */
+export async function consolidatedInvoiceLegalInformation(input: {
+  companyId: string; invoiceId: string; now?: Date
+}): Promise<FrozenInvoiceLegalInformation | null | undefined> {
+  const { companyId, invoiceId } = input
+  const sources = await supabaseService.rpc('gridex_read_consolidated_invoice_legal_sources_v1', { p_company_id: companyId, p_invoice_id: invoiceId })
+  if (sources.error) throw sources.error
+  if (sources.data === null) return undefined
+  const { environment, customerId, underlayIds } = sources.data as { environment: string; customerId: string; underlayIds: string[] }
+  const [customer, underlays] = await Promise.all([
+    supabaseService.from('customers').select('id,customer_type').eq('company_id', companyId).eq('id', customerId).maybeSingle(),
+    rowsById('billing_underlays', companyId, underlayIds),
+  ])
+  if (customer.error) throw customer.error
+  if (!customer.data || underlayIds.length === 0 || underlays.size !== underlayIds.length) throw new Error('Samlingsfakturans kund eller underlag kunde inte läsas.')
+  const siteId = (row: Row) => text(row.customer_site_id) ?? text(row.site_id)
+  const contractId = (row: Row) => text(row.customer_contract_id) ?? text(row.contract_id)
+  const rows = underlayIds.map(id => underlays.get(id)!)
+  const [sites, meteringPoints, contracts, company] = await Promise.all([
+    rowsById('customer_sites', companyId, rows.map(siteId)),
+    rowsById('metering_points', companyId, rows.map(row => text(row.metering_point_id))),
+    rowsById('customer_contracts', companyId, rows.map(contractId)),
+    readCompany(companyId),
+  ])
+  const facts: SiteFacts[] = []
+  for (const underlay of rows) {
+    facts.push(await siteInformation(companyId, {
+      invoice: { customer_id: customerId, period_start: underlay.billing_period_start, period_end: underlay.billing_period_end }, underlay,
+      site: sites.get(siteId(underlay) ?? '') ?? null,
+      meteringPoint: meteringPoints.get(text(underlay.metering_point_id) ?? '') ?? null,
+      contract: contracts.get(contractId(underlay) ?? '') ?? null,
+    }))
+  }
+  return approvedInformation({ environment, now: input.now }, customer.data as Row, company, facts)
 }
