@@ -44,6 +44,10 @@ vi.mock('@/lib/customer-legal/withdrawalRequests', () => ({
   listPortalWithdrawalOffers: io.windows,
 }))
 
+import { readdirSync, readFileSync } from 'node:fs'
+import SigningPageWithdrawal from '@/app/sign/contract/[token]/SigningPageWithdrawal'
+import { DEFAULT_EMAIL_TEMPLATES } from '@/lib/email/emailTemplates'
+import { WITHDRAWAL_RIGHT_BODY } from '@/lib/customer-legal/withdrawalInformation'
 import PortalContractsPage from '@/app/portal/avtal/page'
 import { portalWithdrawalWindow, type PortalWithdrawalWindow } from '@/lib/customer-legal/portalWithdrawal'
 import { resendPortalWithdrawalReceiptAction, submitPortalWithdrawalAction } from '@/app/portal/avtal/actions'
@@ -196,5 +200,34 @@ describe('AVT-046: the actions', () => {
     await expect(resendPortalWithdrawalReceiptAction(form({ contract_id: contractId }))).rejects.toThrow('REDIRECT:/portal/avtal?anger=fel')
     io.user = null
     await expect(resendPortalWithdrawalReceiptAction(form({ contract_id: contractId }))).rejects.toThrow('REDIRECT:/login?next=%2Fportal%2Favtal')
+  })
+})
+
+describe('10 a §: the function has the name and the places the contract promises', () => {
+  const directory = 'lib/contract-documents/starter-templates'
+  const promises = readdirSync(directory).filter((name) => /\.(private|business)\.md$/.test(name))
+    .map((name) => [name, readFileSync(`${directory}/${name}`, 'utf8').match(/med funktionen ”([^”]+)”\.([^\n]*)/)] as const)
+
+  it('all 14 templates and the terms module name the same function and the same places', () => {
+    expect(promises).toHaveLength(14)
+    for (const [name, promise] of promises) {
+      expect(promise, name).not.toBeNull()
+      for (const place of ['öppna signeringslänken igen', 'länken i mejlet med information om ångerrätt', 'på Mina sidor under Mina avtal', 'kvitto med tidpunkten']) expect(promise![2], name).toContain(place)
+    }
+    expect(new Set([...promises.map(([, promise]) => promise![1]), WITHDRAWAL_RIGHT_BODY.match(/med funktionen ”([^”]+)”/)![1]]).size).toBe(1)
+  })
+
+  it('the signed page, the e-mail and Mina avtal show exactly that name', async () => {
+    const name = promises[0][1]![1]
+    expect(renderToStaticMarkup(SigningPageWithdrawal({ token: 'a'.repeat(64), view: null })!)).toMatch(new RegExp(`href="/sign/anger/a{64}">${name}</a>`))
+    const mail = DEFAULT_EMAIL_TEMPLATES.find((row) => row.template_key === 'contract.cooling_off_sent')!
+    expect(mail.body_html).toContain(`<a href="{{withdrawal_url}}">${name}</a>`)
+    expect(mail.body_text).toContain(`${name}: {{withdrawal_url}}`)
+    for (const review of [false, true]) {
+      io.windows.mockResolvedValue(new Map([[contractId, { lastDay: '2026-12-21', review }]]))
+      const page = await render()
+      expect(page).toContain('Mina avtal')
+      expect(page).toMatch(new RegExp(`<summary[^>]*>[^<]*${name}</summary>`))
+    }
   })
 })

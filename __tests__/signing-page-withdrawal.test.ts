@@ -226,6 +226,25 @@ describe('12 §: a late withdrawal', () => {
     expect(await submitSigningPageWithdrawal(imported.link)).toBe('mottagen')
   })
 
+  it('the function stays in all three places for the whole right: to the last day with proof, to one year after it without', async () => {
+    const proven = await signed({ bundle: 'approved' }), unproven = await signed()
+    const places = async ({ contractId, link }: { contractId: string; link: string }, mailLink: string, now: string) => {
+      vi.setSystemTime(new Date(now))
+      const offers = await listPortalWithdrawalOffers({ companyId: A, customerIds: [anna], knownCustomers: [{ id: anna, customer_type: 'private' }], today: now.slice(0, 10),
+        contracts: [{ id: contractId, customer_id: anna, signed_at: '2026-12-05T10:00:00Z', withdrawal_deadline_at: null, status: 'signed' }] })
+      const signedPage = SigningPageWithdrawal({ token: link, view: await loadSigningPageWithdrawalView(link) })
+      return [signedPage !== null && renderToStaticMarkup(signedPage).includes('Ångra avtalet här'), (await page(mailLink, { steg: 'bekrafta' })).includes('Bekräfta ånger'), offers.has(contractId)]
+    }
+    for (const [contract, open, closed] of [
+      [proven, ['2026-12-05T12:00:00Z', '2026-12-21T12:00:00Z'], '2026-12-22T12:00:00Z'],
+      [unproven, ['2026-12-05T12:00:00Z', '2026-12-21T12:00:00Z', '2026-12-22T12:00:00Z', '2027-12-21T12:00:00Z'], '2027-12-22T12:00:00Z'],
+    ] as const) {
+      const mailLink = (await issueWithdrawalLink({ companyId: A, customerId: anna, contractId: contract.contractId, recipientName: 'Anna', recipientEmail: 'anna@example.test' })).split('/').at(-1)!
+      for (const now of open) expect(await places(contract, mailLink, now), now).toEqual([true, true, true])
+      expect(await places(contract, mailLink, closed), closed).toEqual([false, false, false])
+    }
+  })
+
   it('ends one year after the ordinary period without proof', async () => {
     const { link, contractId } = await signed()
     vi.setSystemTime(new Date('2027-12-22T09:00:00Z'))
