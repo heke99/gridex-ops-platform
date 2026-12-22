@@ -32,6 +32,11 @@ export function customerDeliveryStart(
   return { active: false, date: confirmed[0] ?? null }
 }
 
+/** H41: whether the customer has a contract that is signed or in force. */
+export function hasSignedCustomerContract(contracts: ReadonlyArray<{ status?: string | null; signed_at?: string | null }>): boolean {
+  return contracts.some((contract) => contract.status === 'signed' || contract.status === 'active' || Boolean(contract.signed_at))
+}
+
 const longDate = new Intl.DateTimeFormat('sv-SE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 
 function dateLabel(date: string): string {
@@ -85,6 +90,8 @@ export function buildTenantCustomerCardView(params: {
   switchCompleted?: boolean
   switchInProgress?: boolean
   deliveryActive?: boolean
+  /** Whether at least one contract is signed; leave out when it is not known. */
+  contractSigned?: boolean
   /** Calendar day (YYYY-MM-DD) of the recorded or confirmed delivery start. */
   deliveryStartDate?: string | null
   today?: string
@@ -106,7 +113,9 @@ export function buildTenantCustomerCardView(params: {
     'wait_for_grid_owner',
   ].includes(workflow.primaryAction)
 
-  const legalDone = snapshot.hasAuthorization && snapshot.hasContract
+  // H41: a draft or an unsigned contract is not a finished one.
+  const contractDone = snapshot.hasContract && params.contractSigned !== false
+  const legalDone = snapshot.hasAuthorization && contractDone
   const facilityDone = snapshot.hasFacilityId && snapshot.hasMeteringPoint && snapshot.hasGridOwner
   const switchCompleted = params.switchCompleted === true
   const switchInProgress = params.switchInProgress === true
@@ -220,8 +229,8 @@ export function buildTenantCustomerCardView(params: {
     statusCards: [
       {
         label: 'Avtal',
-        value: snapshot.hasContract ? 'Klart' : 'Saknas',
-        description: snapshot.hasContract ? 'Avtal finns på kunden.' : 'Avtal behöver finnas innan nästa steg.',
+        value: contractDone ? 'Klart' : snapshot.hasContract ? 'Inte signerat' : 'Saknas',
+        description: contractDone ? 'Avtal finns på kunden.' : snapshot.hasContract ? 'Avtalet behöver signeras innan nästa steg.' : 'Avtal behöver finnas innan nästa steg.',
         targetTab: 'legal-readiness',
       },
       {

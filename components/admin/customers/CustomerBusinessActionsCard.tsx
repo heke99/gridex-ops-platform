@@ -20,7 +20,7 @@ import {
 import { meteringPointIdentityLabel } from '@/lib/customers/meteringIdentity'
 import { buildCustomerCardWorkflow, type CustomerWorkflowStep } from '@/lib/customer-operations/customerCardWorkflow'
 import { todayInStockholm } from '@/lib/customer-contracts/commitment'
-import { buildTenantCustomerCardView, customerDeliveryStart } from '@/lib/customer-operations/customerCardTenantView'
+import { buildTenantCustomerCardView, customerDeliveryStart, hasSignedCustomerContract } from '@/lib/customer-operations/customerCardTenantView'
 import type { EdielDispatchStateResult } from '@/lib/ediel/intent/dispatchState'
 import type { EdielProcessNextAction } from '@/lib/ediel/operations/processNextAction'
 import {
@@ -239,6 +239,7 @@ export default function CustomerBusinessActionsCard({
     dispatchState,
     switchCompleted,
     switchInProgress,
+    contractSigned: hasSignedCustomerContract(contracts),
     deliveryActive: deliveryStart.active,
     deliveryStartDate: deliveryStart.date,
     today,
