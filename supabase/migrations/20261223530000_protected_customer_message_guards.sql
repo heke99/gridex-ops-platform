@@ -48,43 +48,43 @@ $$;
 REVOKE ALL ON FUNCTION gridex_protected_customers.links_v1(boolean) FROM PUBLIC, anon, authenticated, service_role;
 
 -- The permission is asked once per company, not once per customer.
-CREATE OR REPLACE FUNCTION gridex_protected_customers.hidden_links_from_caller_v1() RETURNS SETOF uuid
+CREATE OR REPLACE FUNCTION gridex_protected_customers.hidden_links_from_caller_v1(p_flagged boolean) RETURNS SETOF uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  WITH link AS MATERIALIZED (SELECT l.company_id, l.id FROM gridex_protected_customers.links_v1(true) l),
+  WITH link AS MATERIALIZED (SELECT l.company_id, l.id FROM gridex_protected_customers.links_v1(p_flagged) l),
   closed AS MATERIALIZED (
     SELECT c.company_id FROM (SELECT DISTINCT link.company_id FROM link) c
     WHERE public.gridex_actor_has_company_permission(auth.uid(), c.company_id, 'customers.protected_identity.manage') IS NOT TRUE
   )
   SELECT DISTINCT link.id FROM link JOIN closed ON closed.company_id = link.company_id
 $$;
-REVOKE ALL ON FUNCTION gridex_protected_customers.hidden_links_from_caller_v1() FROM PUBLIC, anon, service_role;
-GRANT EXECUTE ON FUNCTION gridex_protected_customers.hidden_links_from_caller_v1() TO authenticated;
+REVOKE ALL ON FUNCTION gridex_protected_customers.hidden_links_from_caller_v1(boolean) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION gridex_protected_customers.hidden_links_from_caller_v1(boolean) TO authenticated;
 
 DROP POLICY IF EXISTS protected_customer_select_guard ON public.ediel_messages;
 CREATE POLICY protected_customer_select_guard ON public.ediel_messages AS RESTRICTIVE FOR SELECT TO authenticated
-  USING (CASE WHEN customer_id IS NOT NULL THEN NOT (customer_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1()))
-    ELSE (site_id IS NULL OR NOT (site_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1())))
-      AND (metering_point_id IS NULL OR NOT (metering_point_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1())))
-      AND (switch_request_id IS NULL OR NOT (switch_request_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1())))
-      AND (grid_owner_data_request_id IS NULL OR NOT (grid_owner_data_request_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1())))
-      AND (grid_owner_information_request_id IS NULL OR NOT (grid_owner_information_request_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1())))
-      AND (outbound_request_id IS NULL OR NOT (outbound_request_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1()))) END);
+  USING (CASE WHEN customer_id IS NOT NULL THEN NOT (customer_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(true)))
+    ELSE (site_id IS NULL OR NOT (site_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(true))))
+      AND (metering_point_id IS NULL OR NOT (metering_point_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(true))))
+      AND (switch_request_id IS NULL OR NOT (switch_request_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(true))))
+      AND (grid_owner_data_request_id IS NULL OR NOT (grid_owner_data_request_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(true))))
+      AND (grid_owner_information_request_id IS NULL OR NOT (grid_owner_information_request_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(true))))
+      AND (outbound_request_id IS NULL OR NOT (outbound_request_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(true)))) END);
 
 DROP POLICY IF EXISTS protected_customer_select_guard ON public.outbound_requests;
 CREATE POLICY protected_customer_select_guard ON public.outbound_requests AS RESTRICTIVE FOR SELECT TO authenticated
-  USING (CASE WHEN customer_id IS NOT NULL THEN NOT (customer_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1()))
-    ELSE (site_id IS NULL OR NOT (site_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1())))
-      AND (customer_site_id IS NULL OR NOT (customer_site_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1())))
-      AND (metering_point_id IS NULL OR NOT (metering_point_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1())))
-      AND (customer_case_id IS NULL OR NOT (customer_case_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1())))
-      AND (grid_owner_information_request_id IS NULL OR NOT (grid_owner_information_request_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1())))
-      AND (source_id IS NULL OR NOT (source_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1()))) END);
+  USING (CASE WHEN customer_id IS NOT NULL THEN NOT (customer_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(true)))
+    ELSE (site_id IS NULL OR NOT (site_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(true))))
+      AND (customer_site_id IS NULL OR NOT (customer_site_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(true))))
+      AND (metering_point_id IS NULL OR NOT (metering_point_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(true))))
+      AND (customer_case_id IS NULL OR NOT (customer_case_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(true))))
+      AND (grid_owner_information_request_id IS NULL OR NOT (grid_owner_information_request_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(true))))
+      AND (source_id IS NULL OR NOT (source_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(true)))) END);
 
 -- The table's own checks require a customer whenever a site or a metering point is set.
 DROP POLICY IF EXISTS protected_customer_select_guard ON public.manual_inbound_messages;
 CREATE POLICY protected_customer_select_guard ON public.manual_inbound_messages AS RESTRICTIVE FOR SELECT TO authenticated
-  USING (CASE WHEN customer_id IS NOT NULL THEN NOT (customer_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1()))
-    ELSE request_id IS NULL OR NOT (request_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1())) END);
+  USING (CASE WHEN customer_id IS NOT NULL THEN NOT (customer_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(true)))
+    ELSE request_id IS NULL OR NOT (request_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(true))) END);
 
 -- One answer for the page mask: {customer id: [ids that point at the customer]}.
 CREATE OR REPLACE FUNCTION public.gridex_protected_customer_links_v1() RETURNS jsonb

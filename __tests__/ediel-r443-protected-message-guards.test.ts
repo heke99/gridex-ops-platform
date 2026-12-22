@@ -121,7 +121,7 @@ describe('radregler för meddelanden om en skyddad kund (R19)', () => {
   it('tjänstekontots flöden läser allt, och funktionerna bakom reglerna kan inte anropas direkt', async () => {
     const all = await selectAs(io.db, { role: 'service_role' }, `select count(*)::int n from public.ediel_messages where external_reference like 'M-%'`)
     expect(all.data).toEqual([{ n: ALL.length + 1 }])
-    for (const call of ['gridex_protected_customers.links_v1(true)', 'gridex_protected_customers.hidden_links_from_caller_v1()', 'public.gridex_protected_customer_links_v1()']) {
+    for (const call of ['gridex_protected_customers.links_v1(true)', 'gridex_protected_customers.hidden_links_from_caller_v1(true)', 'public.gridex_protected_customer_links_v1()']) {
       expect((await selectAs(io.db, { role: 'authenticated', userId: ordinary }, `select ${call}`)).error?.code, call).toBe('42501')
     }
   }, 30_000)

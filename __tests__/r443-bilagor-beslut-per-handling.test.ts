@@ -3,7 +3,7 @@
 // sig, varje bolag får bara sin egen fil och inget bolag når råbrevet. Riktig MIME-tolkning,
 // granskningssida, server action, rutter, vakter, klienter, databasfunktioner och RLS ur
 // supabase/schema.sql plus framåtmigreringen i PGlite. Endast syntetiska data.
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +12,8 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 
 const MIGRATION = readFileSync('supabase/migrations/20261223400100_manual_mail_attachment_decisions.sql', 'utf8')
+const migration = (version: string) => readFileSync(`supabase/migrations/${readdirSync('supabase/migrations').find(name => name.startsWith(version))}`, 'utf8')
+const SKYDDAD_KUND = ['20261222100000', '20261222200000', '20261222200100', '20261222200400', '20261223200100', '20261223200300', '20261223500000', '20261223520000', '20261223530000', '20261223540000', '20261223550000', '20261223560000']
 const stack = createNativeRestStack()
 vi.mock('server-only', () => ({}))
 vi.mock('next/headers', () => ({ cookies: async () => stack.cookieStore }))
@@ -40,6 +42,8 @@ beforeAll(async () => {
   await stack.start(async db => {
     await db.exec(MIGRATION)
     await db.exec(MIGRATION) // omkörning är tillåten
+    // R19: en bilaga är begränsad tills kunden är kopplad. Samma läsfunktioner som i drift.
+    for (const version of SKYDDAD_KUND) await db.exec(migration(version))
     await db.exec(`set session_replication_role = replica;
 insert into public.companies(id, name, status, lifecycle_status, is_active) values ('${companyA}', 'Bolag Alfa', 'active', 'active', true), ('${companyB}', 'Bolag Beta', 'active', 'active', true), ('${closed}', 'Stängt bolag', 'closed', 'closed', false);
 insert into auth.users(id, email_confirmed_at) select u::uuid, now() from unnest(array['${adminA}','${adminB}','${clerkA}','${reviewer}']) u;
@@ -53,6 +57,7 @@ insert into public.role_permissions(role_id, role_key, permission_id, permission
   join public.permissions p on (r.key, p.key) in (('company_admin','documents.read'),('company_admin','poa.read'),('syntetisk_kontorist','metering.read'));
 insert into public.user_roles(user_id, company_id, role, role_id) values ('${adminA}', '${companyA}', 'company_admin', '${roleAdmin}'),
   ('${adminB}', '${companyB}', 'company_admin', '${roleAdmin}'), ('${clerkA}', '${companyA}', 'syntetisk_kontorist', '${roleClerk}');
+insert into public.customers(company_id, customer_type, status, customer_number) values ('${companyA}', 'private', 'active', 'K-1'), ('${companyB}', 'private', 'active', 'K-1');
 set session_replication_role = origin;`)
   })
   ;({ decideMailAttachmentAction: action } = await import('@/app/admin/mail-review/[id]/actions'))
@@ -80,7 +85,10 @@ async function decide(content: string, company: string, over: Record<string, str
   const form = new FormData()
   for (const [key, value] of Object.entries({ message_id: mail, mime_part: String(part(content).mimePart), sha256: part(content).sha256, company,
     reason: 'Organisationsnumret i fullmakten', expected_decision_id: (await current(content))?.id ?? '', ...over })) form.set(key, value)
-  return action(null, form)
+  const result = await action(null, form)
+  // Granskaren kopplar kunden direkt. Vad som gäller innan dess prövas i ediel-r443-protected-review-followup.test.ts.
+  if (result.ok && company !== 'central') await stack.db().query(`select public.gridex_link_mail_attachment_customer_v1($1, $2, 'K-1')`, [reviewer, (await current(content))!.id])
+  return result
 }
 const download = (decisionId: string) => assignedGET(new Request('https://ops.example.test/d'), { params: Promise.resolve({ decisionId }) })
 const rawPart = (mimePart: unknown) => rawPartGET(new Request('https://ops.example.test/r'), { params: Promise.resolve({ id: mail, part: String(mimePart) }) })

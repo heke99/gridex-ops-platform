@@ -2,6 +2,7 @@
 // Rad 166: nekad åtkomst loggas minimerat, och databasens RLS håller uppgifter utan
 // känd ägare borta från bolagen. Riktiga rutter, riktiga vakter, riktiga klienter och
 // riktiga databasfunktioner och policyer ur supabase/schema.sql i PGlite. Syntetiska data.
+import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -26,6 +27,9 @@ let servicesGET: typeof import('@/app/api/ediel/services/commands/route').GET
 
 beforeAll(async () => {
   await stack.start(async db => {
+    // Svaren maskeras för skyddade kunder (R19), så registret måste finnas.
+    for (const file of ['20261223500000_customer_protected_identity_grid_binding.sql', '20261223520000_protected_customer_read_and_partner_hold.sql', '20261223530000_protected_customer_message_guards.sql'])
+      await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
     await db.exec(`set session_replication_role = replica;
 insert into public.companies(id, name, status) values ('${companyA}', 'Bolag A', 'active'), ('${companyB}', 'Bolag B', 'active');
 insert into auth.users(id, email, email_confirmed_at) select u::uuid, 'person-' || right(u, 2) || '@example.invalid', now() from unnest(array['${adminA}','${adminB}','${clerkB}','${reviewer}']) u;

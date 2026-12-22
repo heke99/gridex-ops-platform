@@ -611,7 +611,9 @@
     "20261223500000_customer_protected_identity_grid_binding.sql": "6cdf0b27a5ea9e75de493abf21af2804859456193560552f44cf0f98346d5894",
     "20261223510000_ediel_e66_av10_peak_decision.sql": "aaa388adfe1b49ae59b381d421dedd0ca7fcd57c631455bd5b12a7e99efde263",
     "20261223520000_protected_customer_read_and_partner_hold.sql": "fe03330720c5881b2ec7db630e57f70d375b32d8a89f20eff9f96eca90f873a0",
-    "20261223530000_protected_customer_message_guards.sql": "538ed5029feb0794f6abb0c459c2cd693b78ad59b73ca616efb734df6d7a8768",
-    "20261223540000_protected_customer_billing_partner.sql": "80b9b73efdc9c812d7da57c5adea51177a23b01f06ca556b4da06a10983e4ba0"
+    "20261223530000_protected_customer_message_guards.sql": "bacdb3727292c66c44cb7796746fb145cafbce13f4e38621e05b5ecb0bac2cc8",
+    "20261223540000_protected_customer_billing_partner.sql": "80b9b73efdc9c812d7da57c5adea51177a23b01f06ca556b4da06a10983e4ba0",
+    "20261223550000_protected_customer_session_guards.sql": "101846a58c005c247a285a2790a7704ddd176f895b8b36f02a4abc63a5961eb9",
+    "20261223560000_protected_customer_review_followup.sql": "ebbd3f9297558e8764f3c3c950c3119cf22505aec8004c9931b351c961026dc4"
   }
 }
