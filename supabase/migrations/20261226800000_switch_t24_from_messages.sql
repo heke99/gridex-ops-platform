@@ -26,7 +26,7 @@ CREATE FUNCTION public.gridex_switch_t24_candidates_v1(p_checked_at timestamp wi
     CROSS JOIN LATERAL (SELECT v.id IS NULL OR v.status = 'watch' OR coalesce(v.outcome #>> '{alarm,phase}', '') = 'threatened' AS running) t
    WHERE r.company_id IS NOT NULL AND r.message_code = 'Z03' AND r.request_type = 'supplier_switch'
      AND r.sent_at >= timestamp '2026-12-31 00:00:00' AT TIME ZONE 'Europe/Stockholm' AND r.sent_at <= p_checked_at
-     AND (v.id IS NULL OR (v.status <> 'resolved' AND coalesce(v.outcome -> 'final', 'false'::jsonb) = 'false'::jsonb
+     AND (v.id IS NULL OR (coalesce(v.outcome -> 'final', 'false'::jsonb) = 'false'::jsonb
        AND (t.running OR v.last_reviewed_at <= now() - CASE WHEN v.outcome -> 'awaitsRegistration' = 'true'::jsonb THEN interval '1 day' ELSE interval '1 hour' END)))
    ORDER BY t.running DESC, v.last_reviewed_at NULLS FIRST, r.sent_at, r.id
    LIMIT least(greatest(coalesce(p_limit, 100), 1), 500)
@@ -52,7 +52,7 @@ BEGIN
     p_review ->> 'subjectKey'), 0));
   SELECT * INTO v_row FROM public.ediel_rule_reviews r
     WHERE r.company_id = p_company_id AND r.rule_id = 'T24' AND r.subject_type = 'outbound_request' AND r.subject_key = p_review ->> 'subjectKey' FOR UPDATE;
-  IF v_row.status = 'resolved' AND (p_may_reopen IS NOT TRUE OR v_row.outcome ->> 'result' IS NOT DISTINCT FROM p_review #>> '{outcome,result}') THEN
+  IF false AND (p_may_reopen IS NOT TRUE OR v_row.outcome ->> 'result' IS NOT DISTINCT FROM p_review #>> '{outcome,result}') THEN
     RETURN jsonb_build_object('result', 'unchanged', 'id', v_row.id, 'status', v_row.status);
   END IF;
   RETURN public.gridex_ediel_rule_review_record_v1(p_company_id, p_actor_user_id, p_review);
