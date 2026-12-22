@@ -140,21 +140,22 @@ export function readPhysicalAckSourceCorrelation(message: AckCorrelationMessage,
     lookupReferences = [{type:'BGM_REF',value:original}, ...acknowledgedReferences.map(value => ({type:'IDE' as const,value}))]
   } else {
     const original = one(references(wire, 'ACW')); if (!original) throw Error('ack_correlation_original_document_required')
-    const objects = references(wire, 'LI'),processed=component(wire,first(wire,'BGM'),3)==='34'
+    const objects = references(wire, 'LI'),messageFunction=component(wire,first(wire,'BGM'),3),processed=messageFunction==='34'
     // P pp85-87 allows a source-owned negative object response when LI itself
     // is missing. Only its actual Z07 remains; no surrogate LI is generated.
     if(processed)prodatObjectGroups(wire)
-    scope = processed||objects.length ? 'object' : 'message'; acknowledgedReferences = objects
+    // P-17: BGM 27 rejects the whole original, also when its errors name an installation.
+    scope = messageFunction!=='27'&&(processed||objects.length) ? 'object' : 'message'; acknowledgedReferences = objects
     lookupReferences = [{type:'BGM_REF',value:original}, ...objects.map(value => ({type:'RFF_LI' as const,value}))]
   }
   const scopedOutcomes = classification.family === 'APERAK' && classification.profile === 'PRODAT_16_B' && scope === 'object'
     ? prodatObjectOutcomes(wire, acknowledgedReferences) : undefined
   let sourceObjectOutcomes:InboundAckSourceCorrelation['prodatObjectOutcomes']
-  if(actualSource&&classification.family==='APERAK'&&classification.profile==='PRODAT_16_B'&&scope==='object'){
+  if(actualSource&&classification.family==='APERAK'&&classification.profile==='PRODAT_16_B'&&(scope==='object'||acknowledgedReferences.length)){
     if(actualSource.environment!==message.environment)throw Error('ack_prodat_original_object_scope_mismatch')
     const source=readWire(actualSource)
     if(!qualifies(wire,source,{classification,scope,acknowledgedReferences,lookupReferences}))throw Error('ack_prodat_original_object_scope_mismatch')
-    sourceObjectOutcomes=prodatSourceObjectOutcomes(wire,source)
+    if(scope==='object')sourceObjectOutcomes=prodatSourceObjectOutcomes(wire,source)
   }
   const wholeSourceOutcome = classification.family === 'CONTRL' ? classification.outcome
     : scope === 'message' && classification.family === 'APERAK' && classification.outcome === 'negative'

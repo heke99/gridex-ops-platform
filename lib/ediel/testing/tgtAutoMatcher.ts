@@ -4,7 +4,7 @@ import { matchesTgtVariant, originalZ14Variant } from './tgtRegistry.part-4'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { getEdielTgtTestCases } from './tgtRegistry'
 import { readTgtProdatSourceColumns, sourceExpectationIndex } from './tgtProdatSource'
-import { matchProdatRegisterExpectations } from '@/lib/ediel/testing/prodatRegisterExpectation'
+import { matchProdatRegisterExpectations, prodatRegisterFaultLines } from '@/lib/ediel/testing/prodatRegisterExpectation'
 import { prodatRegisterFieldValue } from '@/lib/ediel/prodat/prodatRegisterFields'
 import { prodatRegisterFieldScope } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { prodatDateExpectation } from '@/lib/ediel/testing/prodatDateExpectation'
@@ -729,8 +729,9 @@ export function compareInboundPayloadToTgtTestData(params: {
   const gasMarket=gasWireMessages(facts.segments,una)[0]?.market??null
   const objects=testDataObjects(testData,code)
   if (!objects.length) return []
+  const registerFaults=prodatRegisterFaultLines(message.raw_payload)
   const matched=matchProdatRegisterExpectations(
-    facts.lineItems.map((line,index)=>({data:line,id:line.itemId,index:line.registerIndex,agency:line.identityAgency,first:line.firstLineIndex===index,valid:line.validRegisterChain})),
+    facts.lineItems.map((line,index)=>({data:line,id:line.itemId,index:line.registerIndex,agency:line.identityAgency,first:line.firstLineIndex===index,valid:line.validRegisterChain&&!registerFaults.has(index)})),
     objects.map(object=>({data:object,ids:expectedFacilityIdsForObject(object,code),index:object.registerIndex ?? null,agency:object.agency})),
   )
   const issues:EdielTgtPayloadComparisonIssue[]=[]

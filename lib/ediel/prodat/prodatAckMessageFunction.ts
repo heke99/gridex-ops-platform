@@ -4,6 +4,7 @@ import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenize
 import {isolatedSequenceSource,prodatRegisterGroups,prodatRegisterMessageSegments,type ProdatRegisterGroup} from './prodatRegisterGroups'
 import {isQualifiedProdatApplicationError} from './prodatDiagnosticProjection'
 import {prodatErrorOccurrence,validProdatWireDiagnostic} from './prodatFieldDiagnostic'
+import {isListedProdatDocumentCode,prodatDocumentValue} from './prodatDocumentFields'
 import {PRODAT_GREY_FIELDS} from './prodatGreyFields'
 import {prodatHeaderFieldRejection} from './prodatHeaderDateRejection'
 import {prodatEndUserWireSubtype} from '@/lib/ediel/rulebook/prodatEndUserPolicy'
@@ -37,6 +38,17 @@ export function prodatSequenceRejection(params:{
    occurrence.objectId===group.itemId&&occurrence.identityAgency===group.identityAgency&&
    occurrence.messageReference===messageReference)
  }))}
+}
+
+/** True when the metering point and case reference together belong to exactly one installation of
+ * the original, as its first LIN states them. The answer guide and the database match an answer the
+ * same way: on the case reference, or on the metering point when the original has none. */
+export function identifiesOneProdatObject(groups:readonly ProdatRegisterGroup[],una:ReturnType<typeof tokenizeEdifact>['una'],
+ objectId:string|null,lineItemReference:string|null):boolean{
+ const matches=groups.filter(group=>group.registerPosition===1).map(group=>({objectId:group.itemId,
+  references:group.segments.filter(segment=>segment.tag==='RFF'&&segmentComposite(segment,1,una)[0]==='LI').map(segment=>segmentComposite(segment,1,una)[1]||null)}))
+  .filter(own=>lineItemReference!==null?own.references.includes(lineItemReference):own.objectId===objectId)
+ return matches.length===1&&matches[0].objectId===objectId&&matches[0].references.length===(lineItemReference===null?0:1)
 }
 
 /** The existing source-owned P27/P34 selector and qualification, shared by
@@ -81,7 +93,10 @@ export function resolveProdatAckMessageFunction(params:{
     (params.outcome !== 'negative' || !header206.qualified)) {
     throw new Error('aperak_prodat_header_206_response_unqualified')
   }
-  if (sequence.defect && (params.outcome !== 'negative' || !sequence.qualified)) throw new Error('aperak_prodat_sequence_response_unqualified')
+  // Without a known message name (202) no LIN rule of that message has been run, so no 314 error
+  // can exist. The qualified 202 error above already rejects the whole message.
+  const unknownMessage = Boolean(header202?.qualified && sourceWire && !isListedProdatDocumentCode(prodatDocumentValue('202',sourceWire.segments,sourceWire.una)))
+  if (sequence.defect && !unknownMessage && (params.outcome !== 'negative' || !sequence.qualified)) throw new Error('aperak_prodat_sequence_response_unqualified')
   return sequence.defect || header311 || header202?.qualified || header313?.qualified || header205?.qualified || header206?.qualified ? '27' : '34'
 }
 
