@@ -106,6 +106,7 @@ function site(overrides: Partial<CustomerSiteRow> = {}): CustomerSiteRow {
     price_area_code: 'SE3',
     grid_area_code: 'STH',
     move_in_date: '2026-04-01',
+    metadata: { process_type: 'move_in' },
     current_supplier_name: 'Gamla Elbolaget AB',
     ...overrides,
   } as CustomerSiteRow
@@ -259,18 +260,15 @@ describe('evaluateSiteSwitchReadiness (pure)', () => {
     expect(codes).toContain('price_area_missing')
   })
 
-  it('flags missing current supplier and move-in date as normal-priority issues', () => {
+  it('is ready for an ordinary switch without a move-in date; a missing current supplier is shown but does not block', () => {
     const result = evaluateSiteSwitchReadiness({
-      site: site({ current_supplier_name: null, move_in_date: null }),
+      site: site({ current_supplier_name: null, move_in_date: null, metadata: { process_type: 'supplier_switch_existing_site' } } as never),
       meteringPoints: [meteringPoint()],
       powersOfAttorney: [signedPoa()],
       now: NOW,
     })
-    const normalIssues = result.issues.filter((issue) => issue.priority === 'normal')
-    expect(normalIssues.map((issue) => issue.code).sort()).toEqual([
-      'current_supplier_missing',
-      'move_in_date_missing',
-    ])
+    expect(result.issues.map((issue) => [issue.code, issue.priority])).toEqual([['current_supplier_missing', 'normal']])
+    expect(result.isReady).toBe(true)
   })
 })
 

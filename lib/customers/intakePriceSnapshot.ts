@@ -1,5 +1,6 @@
 // The first immutable price snapshot an admin customer intake writes for its contract (extracted unchanged from
 // app/admin/customers/actions.part-2.ts), plus OPS-1811B-16: the explicit invoice delivery method for a consolidated choice.
+import { intakeOptionalFeeComponents, resolveIntakeOptionalFeeLines } from '@/lib/customers/intakeOptionalFees'
 import { SWEDISH_STANDARD_VAT_RATE } from '@/lib/pricing/vat'
 import { consolidatedIntakePriceSnapshotFields } from '@/lib/customers/consolidatedInvoiceDelivery'
 import { removedElectricityInvoiceFee } from '@/lib/pricing/electricityInvoiceFee'
@@ -11,7 +12,8 @@ export type IntakePriceSnapshotParams = {
   fixedPriceOrePerKwh?: Amount; spotMarkupOrePerKwh?: Amount; variableFeeOrePerKwh?: Amount
   monthlyFeeSek?: Amount; invoiceFeeSek?: Amount; startFeeSek?: Amount; adminFeeSek?: Amount; breakFeeSek?: Amount
   greenFeeMode?: string | null; greenFeeValue?: Amount
-  optionalFeeLines: unknown[]
+  /** null = the field was not sent (catalog applies); [] = staff removed every fee. */
+  optionalFeeLines: unknown[] | null
   contractStartDate?: string | null; confirmedStartDate?: string | null; expectedStartDate?: string | null
 }
 export type IntakePriceSnapshotOffer = {
@@ -20,6 +22,7 @@ export type IntakePriceSnapshotOffer = {
   monthly_fee_sek?: Amount; invoice_fee_sek?: Amount; start_fee_sek?: Amount; admin_fee_sek?: Amount; break_fee_sek?: Amount
   discount_value?: Amount; discount_unit?: string | null; green_fee_mode?: string | null; green_fee_value?: Amount
   vat_rate?: Amount; optional_fee_lines?: unknown[] | null
+  commercial_snapshot?: unknown; version_snapshot?: unknown
 } | null
 
 const optional = (value: string | null | undefined) => (typeof value === 'string' && value.trim() ? value.trim() : null)
@@ -33,10 +36,19 @@ export function buildIntakePriceSnapshot(params: IntakePriceSnapshotParams, offe
   // accepted, and an offer that still stores a positive fee cannot be sold.
   removedElectricityInvoiceFee(params.invoiceFeeSek)
   removedElectricityInvoiceFee(offer?.invoice_fee_sek)
+  const components = intakeOptionalFeeComponents({
+    chosen: params.optionalFeeLines, offer,
+    prices: {
+      monthlyFeeSek: params.monthlyFeeSek, spotMarkupOrePerKwh: params.spotMarkupOrePerKwh, variableFeeOrePerKwh: params.variableFeeOrePerKwh,
+      greenFeeMode: params.greenFeeMode, greenFeeValue: params.greenFeeValue,
+      startFeeSek: params.startFeeSek, adminFeeSek: params.adminFeeSek, breakFeeSek: params.breakFeeSek,
+    },
+  })
   const delivery = consolidatedIntakePriceSnapshotFields({ consolidatedInvoice: params.consolidatedInvoice, invoiceDeliveryMethod: params.invoiceDeliveryMethod })
   return {
     pricing_model: contractType,
     ...delivery,
+    ...(components ? { price_components_snapshot: components } : {}),
     snapshot_json: {
       ...delivery,
       offerId: offer?.id ?? null,
@@ -54,7 +66,8 @@ export function buildIntakePriceSnapshot(params: IntakePriceSnapshotParams, offe
       greenFeeMode: params.greenFeeMode ?? offer?.green_fee_mode ?? 'none',
       greenFeeValue: params.greenFeeValue ?? offer?.green_fee_value ?? null,
       vatRate: offer?.vat_rate ?? SWEDISH_STANDARD_VAT_RATE,
-      optionalFeeLines: params.optionalFeeLines.length > 0 ? params.optionalFeeLines : (offer?.optional_fee_lines ?? []),
+      optionalFeeLines: resolveIntakeOptionalFeeLines(params.optionalFeeLines, offer?.optional_fee_lines),
+      ...(components ? { price_components: components } : {}),
     },
     valid_from: optional(params.contractStartDate) ?? optional(params.confirmedStartDate) ?? optional(params.expectedStartDate),
   }

@@ -1,5 +1,7 @@
 // Extracted from actions.ts; keep public imports on the facade module.
 
+import { optionalFeeLinesError, submittedOptionalFeeLines } from "@/lib/customers/intakeOptionalFees"
+import { parseSupplyStartType } from "@/lib/operations/supplyStartType"
 import { createHash } from "node:crypto"
 import { CONSOLIDATED_INVOICE_DELIVERY_REQUIRED_MESSAGE, normalizeInvoiceDeliveryMethod } from "@/lib/customers/consolidatedInvoiceDelivery"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
@@ -81,7 +83,12 @@ export type CreateCustomerGraphParams = {
   gridOwnerId: string | null;
   priceAreaCode: PriceAreaCode | null;
   gridAreaCode: string | null;
+  /** The date the entry collected: move-in day for a move, wished start for a switch. */
   moveInDate: string | null;
+  /** A wished start the entry states separately from a move-in date (import). */
+  requestedStartDate?: string | null;
+  /** The entry has a type choice; it must then be made. */
+  requireSupplyStartType?: boolean;
   annualConsumptionKwh: number | null;
   currentSupplierId: string | null;
   currentSupplierName: string | null;
@@ -131,7 +138,13 @@ export type CreateCustomerGraphParams = {
   noticeMonths: number | null;
   /** The notice period in days (customer import); never together with noticeMonths. */
   noticeDays?: number | null;
-  optionalFeeLines: Array<Record<string, unknown>>;
+  /** null = not sent (the catalog's fees apply); [] = staff removed every fee. */
+  optionalFeeLines: Array<Record<string, unknown>> | null;
+  /** What the uploaded fullmakt covers, stated by staff who have read it. */
+  signedPowerOfAttorneyCoverage?: "supplier_switch" | "information" | null;
+  /** As written on the uploaded fullmakt; the grid owner is not sent a fullmakt without them. */
+  signedPowerOfAttorneySignerName?: string | null;
+  signedPowerOfAttorneySignedDate?: string | null;
   duplicateResolution: DuplicateResolution;
   existingCustomerId: string | null;
   duplicateOverrideReason: string | null;
@@ -241,6 +254,9 @@ export const INTAKE_VALUE_FIELDS: IntakeField[] = [
   "bindingMonths",
   "noticeMonths",
   "optionalFeeLines",
+  "signedPowerOfAttorneyCoverage",
+  "signedPowerOfAttorneySignerName",
+  "signedPowerOfAttorneySignedDate",
   "duplicateResolution",
   "existingCustomerId",
   "duplicateOverrideReason",
@@ -336,26 +352,8 @@ export function parseGreenFeeMode(value: string): GreenFeeMode {
   }
 }
 
-export function parseOptionalFeeLines(value: string): Array<Record<string, unknown>> {
-  const trimmed = value.trim();
-  if (!trimmed) return [];
-
-  return trimmed
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const [label, amountRaw, unitRaw] = line
-        .split("|")
-        .map((part) => part.trim());
-      const amount = amountRaw ? Number(amountRaw.replace(",", ".")) : null;
-
-      return {
-        label: label || "",
-        amount: Number.isFinite(amount ?? NaN) ? amount : null,
-        unit: unitRaw || "sek",
-      };
-    });
+export function parsePowerOfAttorneyCoverage(value: string): "supplier_switch" | "information" | null {
+  return value === "supplier_switch" || value === "information" ? value : null;
 }
 
 export function normalizeIntakeCreateMode(
@@ -452,10 +450,7 @@ export function normalizeCustomerType(value: string | null | undefined): Custome
 export function normalizeIntakeFlowType(
   value: string | null | undefined,
 ): SupplierSwitchRequestType | null {
-  if (value === "move_in") return "move_in";
-  if (value === "move_out_takeover") return "move_out_takeover";
-  if (value === "switch") return "switch";
-  return null;
+  return parseSupplyStartType(value);
 }
 
 export function normalizeOptionalString(
@@ -829,7 +824,13 @@ export function validateCreateCustomerParams(
   }
 
   for (const [field, value, label] of [
-    ["moveInDate", params.moveInDate, "Önskat startdatum"],
+    [
+      "moveInDate",
+      params.moveInDate,
+      params.intakeFlowType === "move_in" || params.intakeFlowType === "move_out_takeover"
+        ? "Inflyttningsdatum"
+        : "Önskat startdatum",
+    ],
     [
       "authorizationValidFrom",
       params.authorizationValidFrom,
@@ -849,6 +850,29 @@ export function validateCreateCustomerParams(
       errors[field] = `${label} måste anges som YYYY-MM-DD.`;
     }
   }
+
+  if (params.requireSupplyStartType && !params.intakeFlowType) {
+    errors.intakeFlowType =
+      "Välj om kunden byter elleverantör, flyttar in eller tar över anläggningen.";
+  }
+
+  if (params.requireSupplyStartType && params.signedPowerOfAttorneyFile && !params.signedPowerOfAttorneyCoverage) {
+    errors.signedPowerOfAttorneyCoverage = "Välj vad den uppladdade fullmakten omfattar.";
+  }
+  if (params.requireSupplyStartType && params.signedPowerOfAttorneyFile) {
+    if (!params.signedPowerOfAttorneySignerName?.trim()) {
+      errors.signedPowerOfAttorneySignerName = "Skriv vem som har undertecknat fullmakten.";
+    }
+    const signedDate = params.signedPowerOfAttorneySignedDate?.trim() ?? "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(signedDate)) {
+      errors.signedPowerOfAttorneySignedDate = "Ange datumet då fullmakten undertecknades.";
+    } else if (signedDate > new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date())) {
+      errors.signedPowerOfAttorneySignedDate = "Fullmakten kan inte vara undertecknad i framtiden.";
+    }
+  }
+
+  const optionalFeeError = optionalFeeLinesError(params.optionalFeeLines);
+  if (optionalFeeError) errors.optionalFeeLines = optionalFeeError;
 
   if (normalizedCountry.length !== 2) {
     errors.country = "Land ska sparas som ISO-kod, till exempel SE.";
@@ -946,6 +970,7 @@ export function buildCreateCustomerParams(
     ) as PriceAreaCode | null,
     gridAreaCode: getNullableString(formData, "gridAreaCode"),
     moveInDate: getNullableString(formData, "moveInDate"),
+    requireSupplyStartType: true,
     annualConsumptionKwh: parseNumber(
       getString(formData, "annualConsumptionKwh"),
     ),
@@ -1014,9 +1039,11 @@ export function buildCreateCustomerParams(
     greenFeeValue: parseNumber(getString(formData, "greenFeeValue")),
     bindingMonths: parseIntOrNull(getString(formData, "bindingMonths")),
     noticeMonths: parseIntOrNull(getString(formData, "noticeMonths")),
-    optionalFeeLines: parseOptionalFeeLines(
-      getString(formData, "optionalFeeLines"),
-    ),
+    optionalFeeLines: submittedOptionalFeeLines({
+      value: getNullableString(formData, "optionalFeeLines"),
+      prefilledFromOfferId: getNullableString(formData, "optionalFeeLinesOfferId"),
+      offerId: getNullableString(formData, "contractOfferId"),
+    }),
     duplicateResolution: normalizeDuplicateResolution(
       getNullableString(formData, "duplicateResolution"),
     ),
@@ -1050,6 +1077,11 @@ export function buildCreateCustomerParams(
       formData,
       "signedPowerOfAttorneyFile",
     ),
+    signedPowerOfAttorneyCoverage: parsePowerOfAttorneyCoverage(
+      getString(formData, "signedPowerOfAttorneyCoverage"),
+    ),
+    signedPowerOfAttorneySignerName: getNullableString(formData, "signedPowerOfAttorneySignerName"),
+    signedPowerOfAttorneySignedDate: getNullableString(formData, "signedPowerOfAttorneySignedDate"),
     gridInvoiceFile: getFileValue(formData, "gridInvoiceFile"),
     postCreateAction: normalizePostCreateAction(
       getNullableString(formData, "postCreateActionOverride") ??

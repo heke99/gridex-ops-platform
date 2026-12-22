@@ -1,5 +1,6 @@
 // Extracted from automation.ts; keep public imports on the facade module.
 
+import { automaticSwitchRequestType, siteRequestedStartDate, supplyStartTypeConflict } from '@/lib/operations/supplyStartType'
 import { supabaseService } from '@/lib/supabase/service'
 
 
@@ -26,28 +27,40 @@ import { makeCustomerOperationBlocker } from '@/lib/customer-operations/blockers
 import { AUTOMATION_USER_REQUIRED_ADMIN_ACTION, isAutomationConfigurationError, missingAutomationUserJobResult } from '@/lib/customer-operations/automationConfig'
 import { CUSTOMER_PROCESSING_RESTRICTED, isCustomerProcessingRestricted } from '@/lib/gdpr/restriction'
 import type { JobOutcome, JobRow } from './automation.part-1'
-import { resolveCustomerSiteGridOwner } from './automation.part-1'
+import { prepareSiteForSwitch, siteNeedsPreparation } from '@/lib/customer-operations/siteSwitchPreparation'
 import { blockerResult, clean, missingSchema, nowIso, operationEventStatus, operationOutcomeMessage, operationTitle, projectCustomerApplicationContinuationState, record, retryAt, safeRunAfter, staleSnapshotReason, updateJob } from './automation.part-1'
 import { classifySupplierSwitchDispatch, linkOperationResources, normalizeVerifiedMeteringPointIdentity, persistSupplierSwitchBlockerMetadata, processCustomerDataRequest, processInboundResponse } from './automation.part-2'
-
-function hasCompleteSiteAddress(site: { street?: string | null; postal_code?: string | null; city?: string | null }): boolean {
-  return Boolean(clean(site.street) && /^\d{5}$/.test((clean(site.postal_code) ?? '').replace(/\D/g, '')) && clean(site.city))
-}
 
 export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
   const siteId = job.customer_site_id
   if (!siteId) return { status: 'failed', result: { reason: 'missing_site_id' } }
   const authority = await authorizeSupplierSwitchWorkerJob(job, supabaseService)
   const actorUserId = authority.actorUserId
-  const site = await findCustomerSiteById(supabaseService, siteId)
+  let site = await findCustomerSiteById(supabaseService, siteId)
   if (!site || site.company_id !== job.company_id || site.customer_id !== job.customer_id) {
     return { status: 'failed', result: { reason: 'site_not_found_or_wrong_tenant' } }
   }
   const operationId = job.operation_id ?? job.id
-  const [meteringPoints, powers] = await Promise.all([
+  const [initialPoints, powers] = await Promise.all([
     listMeteringPointsForSite(supabaseService, siteId),
     listPowersOfAttorneyByCustomerId(supabaseService, job.customer_id),
   ])
+  let meteringPoints = initialPoints
+  let sitePrepared = false
+  // What the system can find itself is filled in first: grid owner, grid area and
+  // price area from the address, the metering point from the anläggnings-ID.
+  if (payloadContractId(job.payload) && siteNeedsPreparation(site, meteringPoints)) {
+    try {
+      await prepareSiteForSwitch({ companyId: job.company_id, customerId: job.customer_id, siteId, actorUserId, operationId, customerOperationJobId: job.id })
+      sitePrepared = true
+      site = await findCustomerSiteById(supabaseService, siteId) ?? site
+      meteringPoints = await listMeteringPointsForSite(supabaseService, siteId)
+    } catch (error) {
+      console.error('[customer-operations] site preparation before supplier switch failed', {
+        companyId: job.company_id, siteId, error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
   // Plan §11 phase 2: the contract's own metering point (set on the job from the signed
   // contract) is the switch's point when it belongs to this site; the Z03 start authority
   // requires that same point. Without one the site's candidate rule applies as before.
@@ -55,8 +68,8 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     ? meteringPoints.find((point) => point.id === job.metering_point_id) ?? null
     : null
   const readiness = evaluateSiteSwitchReadiness(contractPoint
-    ? { site, meteringPoints: [contractPoint], poaMeteringPoints: meteringPoints, powersOfAttorney: powers }
-    : { site, meteringPoints, powersOfAttorney: powers })
+    ? { site, meteringPoints: [contractPoint], poaMeteringPoints: meteringPoints, powersOfAttorney: powers, requireSupplyStartType: true }
+    : { site, meteringPoints, powersOfAttorney: powers, requireSupplyStartType: true })
   await syncOperationTasksFromReadiness(supabaseService, readiness)
   let candidate = meteringPoints.find((point) => point.id === readiness.candidateMeteringPointId) ?? null
   candidate = await normalizeVerifiedMeteringPointIdentity({ companyId: job.company_id, point: candidate })
@@ -65,33 +78,16 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
   // facility gate. Resume the same scoped intake for already-claimed jobs too;
   // it verifies the contract, archived POA and recipient before queuing mail.
   // The job's contract is read by the same rule as the customer data worker.
-  if (!site.facility_id || !meteringIdentity) {
-    // Plan §11 phase 2: a manually registered customer with a signed contract and a complete
-    // site address but no grid owner gets the grid-owner lookup first, so the intake below
-    // can continue to the fullmakt-based facility request. Best effort; the intake reads
-    // the site again and reports what is still missing.
-    if (payloadContractId(job.payload) && !clean(site.grid_owner_id) && hasCompleteSiteAddress(site)) {
-      try {
-        await resolveCustomerSiteGridOwner({
-          companyId: job.company_id,
-          customerId: job.customer_id,
-          siteId,
-          actorUserId,
-          operationId,
-          customerOperationJobId: job.id,
-        })
-      } catch (error) {
-        console.error('[customer-operations] grid owner lookup before intake failed', {
-          companyId: job.company_id, siteId, error: error instanceof Error ? error.message : String(error),
-        })
-      }
-    }
+  // A known anläggnings-ID without grid area or price area is asked for the same way.
+  const gridFactsMissing = readiness.issues.some((issue) => issue.code === 'grid_area_missing' || issue.code === 'price_area_missing')
+  if (!site.facility_id || !meteringIdentity || gridFactsMissing) {
     const intakeDecision = await resumeCustomerIntake({
       companyId: job.company_id,
       customerId: job.customer_id,
       siteId,
       contractId: payloadContractId(job.payload),
       actorUserId,
+      sitePrepared,
     })
     const waiting = intakeDecision.nextAction === 'wait_for_grid_owner'
     await emitCustomerOperationEvent({
@@ -110,7 +106,7 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
       idempotencyKey: `supplier-switch-facility-intake:${job.id}:${intakeDecision.state}`,
     })
     return { status: waiting ? 'waiting_response' : 'needs_review', result: {
-      redirect: 'manual_facility_information_request', reason_code: 'facility_or_metering_point_missing',
+      redirect: 'manual_facility_information_request', reason_code: !site.facility_id || !meteringIdentity ? 'facility_or_metering_point_missing' : 'grid_area_or_price_area_missing',
       grid_owner_information_request_id: intakeDecision.references.gridOwnerInformationRequestId,
       intake_state: intakeDecision.state, next_action: intakeDecision.nextAction, blockers: intakeDecision.blockers,
     } }
@@ -146,8 +142,34 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
 
   const existing = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId: job.company_id, customerId: job.customer_id, siteId })
   const jobPayload = record(job.payload)
-  const requestedStartDate = clean(jobPayload.requested_start_date) ?? site.move_in_date ?? null
-  const requestType: SupplierSwitchRequestType = site.move_in_date ? 'move_in' : 'switch'
+  const requestedStartDate = clean(jobPayload.requested_start_date) ?? siteRequestedStartDate(site)
+  // The type is the one chosen on the site, never read from a date. A takeover,
+  // or an unsent request of another type than the chosen one, goes to staff.
+  const automaticType = automaticSwitchRequestType(site)
+  const unsent = existing && !existing.submitted_at && !record(existing).outbound_z03_message_id
+  const typeBlocker = existing ? (unsent ? supplyStartTypeConflict(site, existing) : null) : automaticType.blocker
+  if (typeBlocker || (!existing && !automaticType.requestType)) {
+    const blocker = typeBlocker ?? { code: 'supply_start_type_unclear', message: 'Välj byte, inflyttning eller övertagande på anläggningen och spara.' }
+    await emitCustomerOperationEvent({
+      companyId: job.company_id,
+      customerId: job.customer_id,
+      actorUserId,
+      eventType: 'supplier_switch.blocked',
+      title: 'Leverantörsbyte kan inte startas ännu',
+      message: blocker.message,
+      customerSiteId: siteId,
+      meteringPointId: candidate.id,
+      customerOperationJobId: job.id,
+      operationId,
+      status: 'needs_review',
+      actionRequired: true,
+      actionUrl: `/admin/customers/${job.customer_id}?tab=sites`,
+      payload: { blockers: [blocker], operation_id: operationId },
+      idempotencyKey: `supplier-switch-blocked:${job.id}:${blocker.code}`,
+    })
+    return { status: 'needs_review', result: { reason_code: blocker.code, reason: blocker.message, blockers: [blocker.message] } }
+  }
+  const requestType: SupplierSwitchRequestType = automaticType.requestType ?? 'switch'
   // Plan §11 (phase 1): a switch request in an active status must name its
   // exact contract (gridex_guard_supplier_switch_dispatch raises
   // supplier_switch_exact_contract_required otherwise). The job's contract is

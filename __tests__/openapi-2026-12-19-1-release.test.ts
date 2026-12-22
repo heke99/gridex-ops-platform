@@ -133,6 +133,11 @@ describe('Customer Portal invoice amount to pay (2026-12-19.1)', () => {
     const contracts = normalized.paths['/api/v1/customer/contracts'].get
     contracts.parameters = contracts.parameters.filter((parameter: Json) => parameter.name !== 'facility_reference')
     delete contracts.responses['404']
+    // How the supply starts (byte, inflyttning, övertagande), of the same release.
+    const facility = normalized.components.schemas.CustomerSyncRequest.properties.facility_data.items.properties
+    expect(facility.start_type.enum).toEqual(['switch', 'move_in', 'takeover'])
+    delete facility.start_type
+    delete facility.move_in_date.description
     normalized.paths['/api/v1/customer/portal-bundle'].get.description = previous.paths['/api/v1/customer/portal-bundle'].get.description
     if (normalized.paths['/api/v1/customer/portal-bundle'].get.description === undefined) delete normalized.paths['/api/v1/customer/portal-bundle'].get.description
     const list = '/api/v1/customer/powers-of-attorney'

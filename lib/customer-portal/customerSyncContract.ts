@@ -22,6 +22,7 @@ const facility = z.object({
   facility_id: optionalText(100),
   metering_point_id: optionalText(100),
   move_in_date: optionalText(10),
+  start_type: z.enum(['switch', 'move_in', 'takeover']).optional(),
   requested_start_date: optionalText(10),
   address: address.optional(),
   metadata,

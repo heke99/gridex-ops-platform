@@ -1,4 +1,5 @@
 // Extracted from actions.ts; keep public imports on the facade module.
+import { parseSupplyStartType } from '@/lib/operations/supplyStartType'
 import { randomUUID } from "node:crypto"
 import { revalidatePath } from "next/cache"
 
@@ -405,11 +406,14 @@ export function importRowMissingFields(row: Record<string, string>): string[] {
   if (!rowValue(row, "email") && !rowValue(row, "phone"))
     missing.push("e-post eller telefon");
   if (!rowValue(row, "facility_id")) missing.push("anläggnings-id");
-  if (!rowValue(row, "meter_point_id")) missing.push("mätpunkts-id");
-  if (!rowValue(row, "grid_owner_id", "grid_owner_name"))
-    missing.push("nätägare");
-  if (!rowValue(row, "grid_area_code", "grid_area_id"))
-    missing.push("nätområde");
+  // The metering point follows from the anläggnings-ID, and grid owner, grid
+  // area and price area are looked up from the address. Only the address is needed for that.
+  const gridFactsMissing = !rowValue(row, "grid_owner_id", "grid_owner_name")
+    || !rowValue(row, "grid_area_code", "grid_area_id");
+  if (gridFactsMissing && (!rowValue(row, "street") || !rowValue(row, "postal_code") || !rowValue(row, "city")))
+    missing.push("anläggningsadress (gata, postnummer och ort)");
+  if (!parseSupplyStartType(rowValue(row, "intake_flow_type")) && rowValue(row, "move_in_date"))
+    missing.push("typ av start (byte, inflyttning eller övertagande)");
   if (
     !rowValue(row, "contract_offer_id", "contract_offer_name", "campaign_name")
   )

@@ -1,5 +1,6 @@
 'use client'
 
+import { SUPPLY_START_TYPES, SUPPLY_START_TYPE_LABELS, resolveSupplyStartType, siteRequestedStartDate } from '@/lib/operations/supplyStartType'
 import { useFormStatus } from 'react-dom'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import type {
@@ -376,12 +377,14 @@ export default function CustomerOperationsCard({
  </span>
  <select
  name="request_type"
- defaultValue="switch"
+ required
+ defaultValue={resolveSupplyStartType(site).type ?? ''}
  className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 "
  >
- <option value="switch">Byte av leverantör</option>
- <option value="move_in">Inflytt</option>
- <option value="move_out_takeover">Övertag vid utflytt</option>
+ <option value="">Välj</option>
+ {SUPPLY_START_TYPES.map((type) => (
+ <option key={type} value={type}>{SUPPLY_START_TYPE_LABELS[type]}</option>
+ ))}
  </select>
  </label>
 
@@ -392,7 +395,7 @@ export default function CustomerOperationsCard({
  <input
  name="requested_start_date"
  type="date"
- defaultValue={site.move_in_date ?? ''}
+ defaultValue={siteRequestedStartDate(site) ?? ''}
  className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 "
  />
  </label>

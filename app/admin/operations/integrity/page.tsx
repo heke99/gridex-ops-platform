@@ -783,6 +783,7 @@ for (const powerOfAttorney of powersOfAttorney) {
  site,
  meteringPoints: meteringPointsBySiteId.get(site.id) ?? [],
  powersOfAttorney: customerPowers,
+ requireSupplyStartType: true,
  })
 
  if (readiness.isReady) return []

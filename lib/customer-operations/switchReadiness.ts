@@ -1,3 +1,4 @@
+import { requestTypeChosenByStaff, supplyStartTypeConflict } from '@/lib/operations/supplyStartType'
 import { supabaseService } from '@/lib/supabase/service'
 import {
   findCustomerSiteById,
@@ -103,7 +104,9 @@ const NEXT_ACTION_BY_CODE: Record<string, string> = {
   grid_area_missing: 'Fastställ nätområde för anläggningen.',
   price_area_missing: 'Fastställ elområde (SE1–SE4) för anläggningen.',
   current_supplier_missing: 'Registrera nuvarande elleverantör.',
-  move_in_date_missing: 'Registrera inflyttnings-/startdatum.',
+  move_in_date_missing: 'Registrera inflyttningsdatum på anläggningen.',
+  supply_start_type_conflict: 'Avbryt ärendet och starta ett nytt med den typ som är vald på anläggningen.',
+  supply_start_type_unclear: 'Välj byte, inflyttning eller övertagande på anläggningen och spara.',
   contract_cancelled: 'Avtalet är avslutat/annullerat – skapa nytt avtal innan byte.',
   contract_start_date_missing: 'Komplettera avtalets startdatum.',
   contract_missing: 'Koppla ett signerat canonical-avtal till anläggningen.',
@@ -170,11 +173,11 @@ export async function checkSupplierSwitchReadiness(
   let selectedSwitch: Pick<SupplierSwitchRequestRow,
     'id' | 'company_id' | 'customer_id' | 'site_id' | 'metering_point_id' |
     'requested_start_date' | 'status' | 'request_type' | 'prodat_variant' | 'prodat_reason' |
-    'contract_id' | 'customer_contract_id'> | null = null
+    'contract_id' | 'customer_contract_id'> & { automation_origin?: string | null } | null = null
   if (input.switchRequestId) {
     const selected = await supabaseService
       .from('supplier_switch_requests')
-      .select('id,company_id,customer_id,site_id,metering_point_id,requested_start_date,status,request_type,prodat_variant,prodat_reason,contract_id,customer_contract_id')
+      .select('id,company_id,customer_id,site_id,metering_point_id,requested_start_date,status,request_type,prodat_variant,prodat_reason,contract_id,customer_contract_id,automation_origin')
       .eq('id', input.switchRequestId)
       .eq('company_id', input.companyId)
       .eq('customer_id', input.customerId)
@@ -280,10 +283,21 @@ export async function checkSupplierSwitchReadiness(
     meteringPointId: targetMeteringPointId,
     contractId: effectiveContractId ?? undefined,
     poaMeteringPoints,
+    requireSupplyStartType: !requestTypeChosenByStaff(selectedSwitch),
     now: input.now,
   })
 
+  // A cancellation takes the start back, so how the supply was to start is no
+  // longer a question. An unsent request of another type than the one chosen on
+  // the site would carry the wrong reason and is stopped.
+  const cancelling = selectedSwitch?.status === 'cancellation_requested' || selectedSwitch?.prodat_variant === 'C'
+  if (selectedSwitch && ['draft', 'queued', 'manual_followup_required'].includes(String(selectedSwitch.status))) {
+    const conflict = supplyStartTypeConflict(site, selectedSwitch)
+    if (conflict) blockers.push({ ...conflict, source: 'site_readiness' })
+  }
+
   for (const issue of siteReadiness.issues) {
+    if (cancelling && (issue.code === 'supply_start_type_unclear' || issue.code === 'move_in_date_missing')) continue
     const entry: SupplierSwitchReadinessBlocker = {
       code: issue.code,
       message: issue.description,

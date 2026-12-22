@@ -1,3 +1,5 @@
+import { prepareSiteForSwitch, siteNeedsPreparation } from '@/lib/customer-operations/siteSwitchPreparation'
+import { automaticSwitchRequestType, siteRequestedStartDate, supplyStartTypeConflict } from '@/lib/operations/supplyStartType'
 import { estateGate } from '@/lib/customer-legal/gates'
 import { supabaseService } from '@/lib/supabase/service'
 import {
@@ -89,6 +91,7 @@ function missingSchema(error: unknown): boolean {
 const MANAGED_SWITCH_REVIEW_BLOCKER_CODES = new Set<string>([
   'current_supplier_missing',
   'move_in_date_missing',
+  'supply_start_type_conflict',
   'current_supplier_response_pending',
   'current_supplier_waiting_response',
   'current_supplier_manual_review',
@@ -124,6 +127,8 @@ const SUPPLIER_SWITCH_CREATION_BLOCKER_CODES = new Set<string>([
   'grid_area_missing',
   'price_area_missing',
   'facility_or_metering_point_missing',
+  'supply_start_type_unclear',
+  'supply_start_takeover_manual',
 ])
 
 /** Only Gridex's own customer review holds; waiting for or reviewing the current supplier is information. */
@@ -417,7 +422,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
   const preferredMeteringPointId = normalizeUuidOrNull(input.meteringPointId, 'metering_point_id')
   const context = input.context ?? {}
 
-  const site = await findCustomerSiteById(supabaseService, siteId)
+  let site = await findCustomerSiteById(supabaseService, siteId)
   if (!site || site.company_id !== companyId || site.customer_id !== customerId) {
     return {
       ok: false,
@@ -442,11 +447,22 @@ export async function ensureSupplierSwitchRequestForReadySite(
     }
   }
 
-  const [meteringPoints, powers] = await Promise.all([
+  const [initialPoints, powers] = await Promise.all([
     listMeteringPointsForSite(supabaseService, siteId),
     listPowersOfAttorneyByCustomerId(supabaseService, customerId, { companyId }),
   ])
-  const readiness = evaluateSiteSwitchReadiness({ site, meteringPoints, powersOfAttorney: powers })
+  let meteringPoints = initialPoints
+  let preparationBlockers: SupplierSwitchOrchestrationBlocker[] = []
+  if (siteNeedsPreparation(site, meteringPoints)) {
+    try {
+      preparationBlockers = (await prepareSiteForSwitch({ companyId, customerId, siteId, actorUserId: input.actorUserId, operationId: input.operationId })).blockers
+      site = await findCustomerSiteById(supabaseService, siteId) ?? site
+      meteringPoints = await listMeteringPointsForSite(supabaseService, siteId)
+    } catch (error) {
+      console.error('[supplier-switch-orchestration] site preparation failed', { companyId, siteId, error })
+    }
+  }
+  const readiness = evaluateSiteSwitchReadiness({ site, meteringPoints, powersOfAttorney: powers, requireSupplyStartType: true })
   await syncOperationTasksFromReadiness(supabaseService, readiness).catch(() => undefined)
 
   const candidate =
@@ -466,18 +482,19 @@ export async function ensureSupplierSwitchRequestForReadySite(
       meteringPoint: candidate,
       readiness,
       requestedStartDate: null,
-      blockers: [{
+      blockers: preparationBlockers.length > 0 ? preparationBlockers : [{
         code: 'facility_or_metering_point_missing',
         message: 'Leverantörsbyte kan inte skapas utan anläggnings-ID/mätpunktsidentitet.',
       }],
     }
   }
 
-  let requestedStartDate = clean(input.requestedStartDate) ?? clean(context.requestedStartDate) ?? clean(site.move_in_date) ?? null
+  let requestedStartDate = clean(input.requestedStartDate) ?? clean(context.requestedStartDate) ?? siteRequestedStartDate(site)
   const { creationBlockers, reviewBlockers } = splitReadinessIssuesForSwitchRequestCreation({
     readiness,
     requestedStartDate,
   })
+  const automaticType = automaticSwitchRequestType(site)
   for (const blocker of currentSupplierResponseReviewBlockers(site)) {
     if (!reviewBlockers.some((existingBlocker) => existingBlocker.code === blocker.code)) {
       reviewBlockers.push(blocker)
@@ -489,6 +506,13 @@ export async function ensureSupplierSwitchRequestForReadySite(
   // EU 2026/855 III.1 steg 1.2–1.4: a date from the current supplier no longer
   // raises an existing request's start date.
   const existing = foundExisting
+  // A type automation cannot send, or an unsent request of another type than
+  // the one chosen on the site, is handled by staff and never guessed.
+  if (!existing && automaticType.blocker && !creationBlockers.some((blocker) => blocker.code === automaticType.blocker.code)) {
+    creationBlockers.push(automaticType.blocker)
+  }
+  const typeConflict = existing && switchStartStillMovable(existing) ? supplyStartTypeConflict(site, existing) : null
+  if (typeConflict) reviewBlockers.push(typeConflict)
   const canonicalReadiness = await checkSupplierSwitchReadiness({
     companyId,
     customerId,
@@ -500,7 +524,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
   })
   const exactContractId = clean(canonicalReadiness.readinessSnapshot.contract_id)
   const commercial = canonicalReadiness.readinessSnapshot.manual_supplier_commercial
-  if (!existing && !requestedStartDate && !site.move_in_date
+  if (!existing && !requestedStartDate && automaticType.requestType === 'switch'
     && commercial && typeof commercial === 'object' && !Array.isArray(commercial)
     && 'applies' in commercial && commercial.applies === true
     // The customer's own signed start intent is Gridex's floor; whether the
@@ -792,7 +816,13 @@ export async function ensureSupplierSwitchRequestForReadySite(
     }
   }
 
-  const requestType: SupplierSwitchRequestType = site.move_in_date ? 'move_in' : 'switch'
+  if (!automaticType.requestType) {
+    return {
+      ok: false, created: false, reusedExisting: false, request: null, site, meteringPoint: candidate, readiness, requestedStartDate,
+      blockers: [automaticType.blocker],
+    }
+  }
+  const requestType: SupplierSwitchRequestType = automaticType.requestType
   const request = await createSupplierSwitchRequest(supabaseService, {
     readiness,
     site,

@@ -1,0 +1,335 @@
+// One flow per entry (registrering, kundkort, webbansökan, uppladdat avtal,
+// signeringslänk): the entry's own code saves the customer, then the real worker,
+// the real preparation and both real readiness checks run. Only the database, the
+// address lookup service, file storage and the Ediel dispatch are simulated.
+// All identities are synthetic.
+import { randomUUID } from 'node:crypto'
+import { PDFDocument } from 'pdf-lib'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemorySupabase, type MemoryRow } from './helpers/memorySupabase'
+
+const io = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof import('./helpers/memorySupabase').createMemorySupabase>, z03: vi.fn(), energy: vi.fn(), autoLink: vi.fn() }))
+vi.mock('server-only', () => ({}))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), unstable_cache: (fn: unknown) => fn }))
+vi.mock('next/server', async (original) => ({ ...await original<Record<string, unknown>>(), after: vi.fn() }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: new Proxy({}, { get: (_target, key) => (io.db.client as unknown as Record<PropertyKey, unknown>)[key] }) }))
+vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => io.db.client }))
+vi.mock('@/lib/ediel/orchestrator', () => ({ prepareAndQueueEdielZ03: io.z03 }))
+vi.mock('@/lib/energy/resolver', async (original) => ({ ...await original<Record<string, unknown>>(), resolveEnergyContext: io.energy }))
+vi.mock('@/lib/customer-contracts/autoSendSigningLink', () => ({ autoSendSigningLinkAfterCreate: io.autoLink }))
+vi.mock('@/lib/admin/guards', async (original) => ({ ...await original<Record<string, unknown>>(), requireAdminActionAccess: async () => ({ userId: ACTOR, activeCompanyId: COMPANY, companyId: COMPANY, isPlatformAdmin: false, permissions: [] }) }))
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const COMPANY = id(1), ACTOR = id(2), GRID_OWNER = id(3)
+const FACILITY = '735999100000000010'
+const TODAY = new Date('2026-12-22T09:00:00Z')
+
+import { processSupplierSwitch } from '@/lib/customer-operations/automation.part-3'
+import type { JobRow } from '@/lib/customer-operations/automation.part-1'
+import { buildCreateCustomerParams, validateCreateCustomerParams } from '@/app/admin/customers/actions.part-1'
+import { createCustomerGraph } from '@/app/admin/customers/actions.part-2'
+import { saveCustomerSiteAction } from '@/app/admin/customers/[id]/actions.part-1'
+import { ApplicationSchema } from '@/lib/website/customerApplicationSchemas'
+import { assessWebsiteApplicationReadiness } from '@/lib/website/applicationReview'
+import { normalizeRawApplication } from '@/lib/website/customerApplicationCore'
+import { onboardCanonicalWebsiteCustomerGraph } from '@/lib/website/customerApplicationOnboarding'
+import { resolveManualMailboxEnvironment } from '@/lib/email/manualOperationsMailbox'
+import { intakeNextStep } from '@/lib/customers/intakeNextStep'
+import type { PublicContractOffer } from '@/lib/website/publicContracts'
+import { isValidSwedishFacilityId } from '@/lib/identity/swedish'
+
+const ADDRESS_ANSWER = { gridOwnerId: GRID_OWNER, gridOwnerName: 'Syntetiskt Nät AB', gridAreaCode: 'SYN', gridAreaName: 'Syntetiskt nät', priceArea: 'SE3',
+  priceAreaAssurance: { status: 'verified', priceArea: 'SE3', confidence: 1, source: 'grid_area', candidateCount: 1, uniquePriceAreaCount: 1, sourceVersion: null, evidence: {} },
+  resolutionStatus: 'facility_verified', confidence: 1, sourceChain: ['address'], automationAllowed: true, nextRequiredAction: '', lookupKey: 'syn', warnings: [], gridOwnerVerificationStatus: 'verified', gridOwnerVerificationIssues: [] }
+
+/** What canonical_onboard_customer_graph writes: the command's own rows, linked. */
+function onboard(args: MemoryRow) {
+  const command = args.p_command as Record<string, MemoryRow | null | undefined> & { company_id: string; correlation_id: string }
+  const base = { company_id: command.company_id }
+  const add = (table: string, row: MemoryRow | null | undefined, extra: MemoryRow = {}) => {
+    if (!row) return null
+    const saved = JSON.parse(JSON.stringify({ id: randomUUID(), created_at: TODAY.toISOString(), ...row, ...base, ...extra })) as MemoryRow
+    io.db.rows(table).push(saved)
+    return saved.id as string
+  }
+  const customer_id = add('customers', command.customer, { customer_number: 'SYN-1' })
+  const site_id = add('customer_sites', command.site, { customer_id })
+  const metering_point_id = add('metering_points', command.metering_point, { customer_id, site_id, customer_site_id: site_id })
+  const links = { customer_id, site_id, customer_site_id: site_id, metering_point_id }
+  const contract_id = add('customer_contracts', command.contract, links)
+  const poa = command.power_of_attorney
+  const power_of_attorney_id = add('powers_of_attorney', poa, { ...links, contract_id, customer_contract_id: contract_id, signed_scope_snapshot: poa?.signed_scopes ?? [] })
+  const authorization_document_id = add('customer_authorization_documents', command.authorization_document, { ...links, power_of_attorney_id })
+  return { ok: true, code: 'customer_onboarding_committed', operation_id: randomUUID(), correlation_id: command.correlation_id, customer_number: 'SYN-1',
+    created_new_customer: true, customer_id, site_id, metering_point_id, contract_id, power_of_attorney_id, authorization_document_id, price_snapshot_id: null }
+}
+
+/** gridex_create_supplier_switch_v1 and the trigger gridex_materialize_supplier_switch_process_variant. */
+function createSwitchRow(args: MemoryRow) {
+  const request = args.p_request as MemoryRow
+  const variant = request.request_type === 'switch' ? { prodat_variant: 'L', prodat_reason: 'Z22' }
+    : request.request_type === 'move_in' ? { prodat_variant: 'LK', prodat_reason: 'Z23' } : {}
+  const row = { id: randomUUID(), created_at: new Date().toISOString(), ...request, ...variant, company_id: args.p_company_id }
+  io.db.rows('supplier_switch_requests').push(row)
+  return { request: row, existing: false }
+}
+
+/** gridex_commit_customer_site_address for an address that is unchanged. */
+function commitAddress(args: MemoryRow) {
+  const row = io.db.rows('customer_sites').find((candidate) => candidate.id === args.p_site_id && candidate.company_id === args.p_company_id)
+  Object.assign(row!, { street: args.p_street, postal_code: args.p_postal_code, city: args.p_city, address_hash: args.p_address_hash, metadata: { ...(row!.metadata as MemoryRow), ...(args.p_metadata as MemoryRow) } })
+  return null
+}
+
+/** The worker takes the jobs that the customer card queued. */
+async function runQueuedSwitchJobs() {
+  const jobs = io.db.rows('customer_operation_jobs').filter((job) => job.job_type === 'start_supplier_switch' && job.status === 'queued')
+  expect(jobs).toHaveLength(1)
+  return processSupplierSwitch(Object.assign(jobs[0], { status: 'running', attempts: 1, max_attempts: 5, locked_at: TODAY.toISOString(), locked_by: 'worker', lock_token: randomUUID() }) as unknown as JobRow)
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: TODAY, toFake: ['Date'] })
+  vi.clearAllMocks()
+  io.db = createMemorySupabase({ rpc: { canonical_onboard_customer_graph: onboard, gridex_actor_has_company_permission: () => true, gridex_refresh_customer_process_summary: () => null,
+    gridex_create_supplier_switch_v1: createSwitchRow, gridex_commit_customer_site_address: commitAddress, gridex_can_write_company: () => true, gridex_assert_contract_permission: () => null, gridex_manual_supplier_start_floor_v1: () => null } })
+  io.db.client.auth.getUser = (async () => ({ data: { user: { id: ACTOR } }, error: null })) as never
+  const row = (table: string, values: MemoryRow) => io.db.rows(table).push(values)
+  row('companies', { id: COMPANY, name: 'Syntetisk Elhandel AB', org_number: '556036-0793', status: 'active', is_active: true })
+  row('company_memberships', { company_id: COMPANY, user_id: ACTOR, status: 'active', is_active: true, accepted_at: '2026-01-01T00:00:00Z', membership_role: 'admin', companies: { id: COMPANY, name: 'Syntetisk Elhandel AB', status: 'active' } })
+  row('user_profiles', { id: ACTOR, user_status: 'active' })
+  const owner = { id: GRID_OWNER, grid_owner_id: GRID_OWNER, name: 'Syntetiskt Nät AB', verification_status: 'verified', verified_for_customer_flow: true, can_start_supplier_switch: true, supplier_switch_ready: true, can_use_for_prodat: true, is_active: true }
+  row('grid_owners', { ...owner, company_id: COMPANY })
+  row('gridex_verified_grid_owners_v', owner)
+  row('gridex_company_route_readiness_v', { company_id: COMPANY, grid_owner_id: GRID_OWNER, grid_owner_name: 'Syntetiskt Nät AB', message_family: 'PRODAT', message_code: 'Z03', environment: 'production', send_ready: true, blocker_code: null })
+  row('electricity_suppliers', { id: id(5), company_id: COMPANY, name: 'Syntetisk Elhandel AB', org_number: '556036-0793', is_active: true, is_own_supplier: true })
+  io.z03.mockResolvedValue({ id: 'queued' })
+  io.autoLink.mockResolvedValue({ status: 'sent', message: 'Skickad' })
+  // The address lookup service answers with the owner, the grid area and the price area.
+  io.energy.mockResolvedValue(ADDRESS_ANSWER)
+})
+
+/** The effect of the signed contract in the database: status, evidence and the trigger's job. */
+async function contractIsSigned() {
+  const contract = io.db.rows('customer_contracts')[0]
+  Object.assign(contract, { status: 'signed', signed_at: '2026-12-22T08:00:00Z' })
+  io.db.rows('customer_contract_lifecycle_readiness_v').push({ company_id: COMPANY, customer_id: contract.customer_id, customer_site_id: contract.site_id,
+    customer_contract_id: contract.id, accepted_document_count: 4, blockers: [], switch_ready: true, agreement_ready: true, agreement_signed: true })
+  const job = { id: randomUUID(), company_id: COMPANY, customer_id: contract.customer_id, customer_site_id: contract.site_id, metering_point_id: contract.metering_point_id ?? null,
+    job_type: 'start_supplier_switch', status: 'running', priority: 25, idempotency_key: `contract-signed:${contract.id}`,
+    payload: { trigger: 'contract_signed', contract_id: contract.id, requested_start_date: contract.requested_start_date ?? contract.expected_start_at ?? null },
+    result: {}, attempts: 1, max_attempts: 5, run_after: TODAY.toISOString(), locked_at: TODAY.toISOString(), locked_by: 'worker', lock_token: randomUUID(),
+    last_error: null, created_by: ACTOR, operation_id: null } as unknown as JobRow
+  io.db.rows('customer_operation_jobs').push(job as unknown as MemoryRow)
+  return processSupplierSwitch(job)
+}
+
+const requests = () => io.db.rows('supplier_switch_requests')
+const site = () => io.db.rows('customer_sites')[0]
+
+function form(values: Record<string, string>, files: Record<string, File> = {}) {
+  const data = new FormData()
+  for (const [key, value] of Object.entries(values)) data.set(key, value)
+  for (const [key, value] of Object.entries(files)) data.set(key, value)
+  return data
+}
+let pdfBytes: Uint8Array
+beforeAll(async () => { const document = await PDFDocument.create(); document.addPage(); pdfBytes = await document.save() })
+const pdf = (name: string) => new File([pdfBytes as BlobPart], name, { type: 'application/pdf' })
+const REGISTRATION = {
+  customerType: 'private', firstName: 'Syntetisk', lastName: 'Kund', email: 'kund@example.test', phone: '0701234567', personalNumber: '19811218-9876',
+  intakeFlowType: 'switch', moveInDate: '2027-02-01', facilityId: FACILITY, street: 'Exempelgatan 1', postalCode: '12345', city: 'Exempelstad', country: 'SE',
+  siteType: 'consumption', currentSupplierName: 'Nuvarande Elbolag', contractTypeOverride: 'variable_monthly', spotMarkupOrePerKwh: '5', monthlyFeeSek: '49',
+  overrideReason: 'Syntetiskt avtal', contractSigningMethod: 'draft', signedPowerOfAttorneyCoverage: 'supplier_switch', signedPowerOfAttorneySignerName: 'Syntetisk Kund', signedPowerOfAttorneySignedDate: '2026-12-20', postCreateRequestTarget: 'both',
+}
+async function register(values: Record<string, string> = {}, files: Record<string, File> = { signedPowerOfAttorneyFile: pdf('fullmakt.pdf') }) {
+  const params = await buildCreateCustomerParams(form({ ...REGISTRATION, ...values }, files), ACTOR, COMPANY)
+  expect(validateCreateCustomerParams(params)).toEqual({})
+  return createCustomerGraph(params)
+}
+
+function expectSwitchSent(type: 'switch' | 'move_in', date: string | null) {
+  expect(requests()).toHaveLength(1)
+  expect(requests()[0].prodat_reason).toBe(type === 'switch' ? 'Z22' : 'Z23')
+  expect(requests()[0]).toMatchObject({ company_id: COMPANY, request_type: type, requested_start_date: date, metering_point_id: io.db.rows('metering_points')[0].id })
+  expect(io.z03).toHaveBeenCalledTimes(1)
+  expect(io.z03.mock.calls[0][0]).toMatchObject({ switchRequestId: requests()[0].id })
+}
+
+it('the synthetic anläggnings-ID has a valid check digit', () => expect(isValidSwedishFacilityId(FACILITY)).toBe(true))
+
+const switchPoa = ['grid_owner_data', 'current_supplier_contract', 'metering_data', 'supplier_switch', 'facility_information_lookup']
+
+describe('registrering', () => {
+  it('starts the switch when everything is there: type, metering point and grid data are filled in', async () => {
+    await register()
+    expect(site()).toMatchObject({ move_in_date: null, metadata: { process_type: 'supplier_switch_existing_site', requested_start_date: '2027-02-01' } })
+    expect(io.db.rows('powers_of_attorney')[0].signed_scope_snapshot).toEqual(switchPoa)
+    expect(await contractIsSigned()).toMatchObject({ status: 'completed' })
+    expect(site()).toMatchObject({ grid_owner_id: GRID_OWNER, grid_area_code: 'SYN', price_area_code: 'SE3' })
+    expect(io.db.rows('metering_points')).toMatchObject([{ meter_point_id: FACILITY, site_id: site().id, company_id: COMPANY }])
+    expectSwitchSent('switch', '2027-02-01')
+  })
+
+  it('sends a move-in only when move-in was chosen', async () => {
+    await register({ intakeFlowType: 'move_in' })
+    expect(await contractIsSigned()).toMatchObject({ status: 'completed' })
+    expectSwitchSent('move_in', '2027-02-01')
+  })
+
+  it('refuses a registration without a chosen type and a fullmakt without a stated coverage', () => {
+    const errors = (values: Record<string, string>) => {
+      const params = buildCreateCustomerParams(form({ ...REGISTRATION, ...values }, { signedPowerOfAttorneyFile: pdf('fullmakt.pdf') }), ACTOR, COMPANY)
+      return validateCreateCustomerParams(params)
+    }
+    expect(errors({ intakeFlowType: '' })).toHaveProperty('intakeFlowType')
+    expect(errors({ signedPowerOfAttorneyCoverage: '' })).toHaveProperty('signedPowerOfAttorneyCoverage')
+    expect(errors({ signedPowerOfAttorneySignerName: '' })).toHaveProperty('signedPowerOfAttorneySignerName')
+    expect(errors({ signedPowerOfAttorneySignedDate: '2026-12-23' })).toHaveProperty('signedPowerOfAttorneySignedDate')
+    expect(errors({})).toEqual({})
+  })
+
+  it('a fullmakt that only covers information never starts the switch, and staff are told why at once', async () => {
+    const customer = await register({ signedPowerOfAttorneyCoverage: 'information' })
+    expect(intakeNextStep(customer.__intakeDecision)).toMatchObject({ status: 'action_needed' })
+    const outcome = await contractIsSigned()
+    expect(outcome.status).not.toBe('completed')
+    expect(io.z03).not.toHaveBeenCalled()
+  })
+
+  it('a takeover is held for staff and never sent as another type', async () => {
+    await register({ intakeFlowType: 'move_out_takeover' })
+    expect(await contractIsSigned()).toMatchObject({ status: 'needs_review' })
+    expect(requests()).toEqual([])
+    expect(io.z03).not.toHaveBeenCalled()
+  })
+})
+
+describe('saknade uppgifter', () => {
+  afterEach(() => vi.unstubAllEnvs())
+  // Nothing leaves the test: the outbox is a row in the simulated database.
+  const gridOwnerCanBeAsked = () => {
+    vi.stubEnv('GRIDEX_MANUAL_OPS_ENVIRONMENT', 'production')
+    io.db.rows('grid_owner_contact_channels').push({ id: id(6), company_id: null, grid_owner_id: GRID_OWNER, channel_type: 'facility_information_request', email: 'nat@example.test', is_enabled: true, is_verified: true, verified_at: '2026-01-01T00:00:00Z', source: 'manual_admin' })
+    io.db.rows('manual_communication_mailboxes').push({ id: id(7), company_id: COMPANY, environment: resolveManualMailboxEnvironment(), is_active: true, is_verified: true, from_email: 'drift@example.test', reply_to_email: 'drift@example.test', mailbox_type: 'general_manual_operations' })
+  }
+
+  it('without a facility id the grid owner is asked with the uploaded fullmakt, and nothing goes to the market', async () => {
+    gridOwnerCanBeAsked()
+    await register({ facilityId: '' })
+    expect(await contractIsSigned()).toMatchObject({ status: 'waiting_response' })
+    expect(io.db.rows('grid_owner_information_requests')).toMatchObject([{ company_id: COMPANY, customer_site_id: site().id, grid_owner_id: GRID_OWNER, poa_id: io.db.rows('powers_of_attorney')[0].id, status: 'manual_email_queued' }])
+    expect(io.db.rows('metering_points')).toEqual([])
+    expect(requests()).toEqual([])
+    expect(io.z03).not.toHaveBeenCalled()
+  })
+
+  it('with a facility id but no price area the grid owner is asked for it', async () => {
+    gridOwnerCanBeAsked()
+    io.energy.mockResolvedValue({ ...ADDRESS_ANSWER, priceArea: null, priceAreaAssurance: { ...ADDRESS_ANSWER.priceAreaAssurance, status: 'unresolved', priceArea: null } })
+    await register()
+    expect(await contractIsSigned()).toMatchObject({ status: 'waiting_response' })
+    expect(io.db.rows('manual_email_outbox')).toMatchObject([{ status: 'queued', to_email: 'nat@example.test', company_id: COMPANY }])
+    expect(io.db.rows('grid_owner_information_requests')).toMatchObject([{ grid_owner_id: GRID_OWNER, status: 'manual_email_queued' }])
+    expect(io.z03).not.toHaveBeenCalled()
+  })
+
+  it('without any answer from the address lookup nothing is guessed and staff are told that the grid owner is missing', async () => {
+    io.energy.mockResolvedValue({ ...ADDRESS_ANSWER, gridOwnerId: null, gridOwnerName: null, gridAreaCode: null, priceArea: null, resolutionStatus: 'unresolved', confidence: 0, automationAllowed: false,
+      priceAreaAssurance: { ...ADDRESS_ANSWER.priceAreaAssurance, status: 'unresolved', priceArea: null }, gridOwnerVerificationStatus: 'unverified' })
+    await register()
+    expect(await contractIsSigned()).toMatchObject({ status: 'needs_review', result: { blockers: [{ code: 'grid_owner_missing' }] } })
+    expect(site().price_area_code ?? null).toBeNull()
+    expect(io.z03).not.toHaveBeenCalled()
+  })
+})
+
+describe('uppladdat avtal', () => {
+  it('starts the switch when the uploaded contract is signed', async () => {
+    await register({ contractSigningMethod: 'uploaded_signed', contractSignedDate: '2026-12-21', earlyStart: 'on' },
+      { signedPowerOfAttorneyFile: pdf('fullmakt.pdf'), signedAgreementFile: pdf('avtal.pdf') })
+    expect(await contractIsSigned()).toMatchObject({ status: 'completed' })
+    expectSwitchSent('switch', '2027-02-01')
+  })
+})
+
+describe('signeringslänk', () => {
+  it('starts the switch when the customer has signed the contract and its fullmakt with the link', async () => {
+    await register({ contractSigningMethod: 'send_for_signing', signedPowerOfAttorneyCoverage: '' }, {})
+    const contract = io.db.rows('customer_contracts')[0]
+    // What the signing transaction stores with the signature: the contract's own fullmakt.
+    io.db.rows('powers_of_attorney').push({ id: id(50), company_id: COMPANY, customer_id: contract.customer_id, site_id: contract.site_id, customer_site_id: contract.site_id,
+      contract_id: contract.id, customer_contract_id: contract.id, metering_point_id: null, scope: 'supplier_switch', signed_scope_snapshot: switchPoa,
+      status: 'signed', signed_at: '2026-12-22T08:00:00Z', valid_from: '2026-12-22', valid_to: '2027-12-22', created_at: '2026-12-22T08:00:00Z' })
+    expect(await contractIsSigned()).toMatchObject({ status: 'completed' })
+    expectSwitchSent('switch', '2027-02-01')
+  })
+})
+
+describe('kundkort', () => {
+  it('an older row with only a move-in date is held until staff choose the type on the card, then the switch goes out', async () => {
+    await register()
+    // As registrations saved it before the choice existed.
+    Object.assign(site(), { move_in_date: '2027-02-01', metadata: { billing: { kept: true } } })
+    expect(await contractIsSigned()).toMatchObject({ status: 'needs_review', result: { blockers: ['Välj byte, inflyttning eller övertagande'] } })
+    expect(io.z03).not.toHaveBeenCalled()
+
+    const row = site()
+    await saveCustomerSiteAction(form({ id: row.id as string, customer_id: row.customer_id as string, site_flow_type: 'switch', move_in_date: '2027-02-01',
+      site_name: 'Bostad', facility_id: FACILITY, site_type: 'consumption', status: 'draft', current_supplier_name: 'Nuvarande Elbolag',
+      street: 'Exempelgatan 1', postal_code: '12345', city: 'Exempelstad', country: 'SE' }))
+    expect(site()).toMatchObject({ move_in_date: null, metadata: { billing: { kept: true }, process_type: 'supplier_switch_existing_site', requested_start_date: '2027-02-01' } })
+    expect(await runQueuedSwitchJobs()).toMatchObject({ status: 'completed' })
+    expectSwitchSent('switch', '2027-02-01')
+  })
+})
+
+describe('webbansökan', () => {
+  const offer = { id: id(60), company_id: COMPANY, price_plan_id: id(61), price_plan_version_id: id(62), campaign_version_id: null, product_code: 'spot',
+    public_name: 'Syntetiskt spotavtal', public_description: null, contract_type: 'hourly_spot', billing_model: 'hourly_spot', energy_direction: 'consumption', customer_type: 'private',
+    monthly_fee_sek: 0, invoice_fee_sek: 0, markup_ore_per_kwh: 0, spot_markup_ore_per_kwh: 0, variable_fee_ore_per_kwh: 0, fixed_price_ore_per_kwh: null, green_fee_mode: null,
+    green_fee_value: null, terms_version: 'v1', valid_from: null, valid_to: null, sort_order: 1, metadata: {}, canonical_offer_reference: 'syn-offer' } as unknown as PublicContractOffer
+  async function apply(siteValues: MemoryRow) {
+    const body = ApplicationSchema.parse(normalizeRawApplication({
+      customer: { customer_type: 'private', first_name: 'Syntetisk', last_name: 'Kund', personal_number: '19811218-9876', email: 'kund@example.test' },
+      site: { street: 'Exempelgatan 1', postal_code: '12345', city: 'Exempelstad', facility_id: FACILITY, current_supplier_name: 'Nuvarande Elbolag', ...siteValues },
+      contract: { requested_start_mode: 'specific_date', requested_start_date: '2027-02-01' }, price_plan_id: offer.price_plan_id,
+      consents: { terms: true, power_of_attorney: true },
+      settlement: { model: 'market_hourly', customer_accepts: 'pricing_model', energy_price_locked_at_signup: false, uses_actual_metered_consumption: true, market_data_role: 'indicative_preview_only', settlement_resolution: 'hour' },
+    }))
+    await onboardCanonicalWebsiteCustomerGraph({
+      client: { id: id(63), company_id: COMPANY, name: 'Syntetisk webb', status: 'active', key_prefix: 't', secret_hash: 'x', scopes: [], allowed_ips: [], rate_limit_per_minute: 10, expires_at: null },
+      body, rawBody: {}, externalCustomerId: 'ext-1', applicationRowId: id(64), applicationNumber: 'SYN-APP', publicOffer: offer, offerReference: 'syn-offer', websiteQuote: null,
+      readiness: assessWebsiteApplicationReadiness(body), agreementAcceptedAt: '2026-12-01T10:00:00.000Z', idempotencyKey: 'syn-app',
+      legalVersions: [{ id: id(65), type: 'power_of_attorney', module_key: 'power_of_attorney', version: 'v1', title: 'Fullmakt', body: 'text', published_at: '2026-10-01T00:00:00Z' }],
+      structuredPoa: { accepted: true, scope: ['supplier_switch'], signerName: 'Syntetisk Kund', signerIdentityNumber: '19811218-9876', method: 'bankid', acceptedAt: '2026-12-01T10:00:00.000Z', textVersionId: null, ipAddress: null, userAgent: null },
+    })
+    // Staff has verified the website's fullmakt.
+    Object.assign(io.db.rows('powers_of_attorney')[0], { status: 'signed', signed_at: '2026-12-01T10:00:00Z', signed_scope_snapshot: switchPoa })
+    Object.assign(io.db.rows('customer_authorization_documents')[0], { status: 'active' })
+  }
+
+  it.each([
+    ['a stated switch', { start_type: 'switch' }],
+    ['a wished start alone', {}],
+  ])('%s starts as a switch and never as a move-in', async (_label, values) => {
+    await apply(values)
+    expect(site().move_in_date ?? null).toBeNull()
+    expect(site().metadata).toMatchObject({ requested_start_date: '2027-02-01' })
+    expect(await contractIsSigned()).toMatchObject({ status: 'completed' })
+    expectSwitchSent('switch', '2027-02-01')
+  })
+
+  it('a stated move-in is sent as a move-in', async () => {
+    await apply({ start_type: 'move_in', move_in_date: '2027-02-01' })
+    expect(await contractIsSigned()).toMatchObject({ status: 'completed' })
+    expectSwitchSent('move_in', '2027-02-01')
+  })
+
+  it('a move-in date without a stated type waits for staff', async () => {
+    await apply({ move_in_date: '2027-02-01' })
+    expect(await contractIsSigned()).toMatchObject({ status: 'needs_review' })
+    expect(requests()).toEqual([])
+    expect(io.z03).not.toHaveBeenCalled()
+  })
+})

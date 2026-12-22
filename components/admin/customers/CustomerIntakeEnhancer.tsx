@@ -91,6 +91,7 @@ const OFFER_PREFILL_FIELDS = [
   "bindingMonths",
   "noticeMonths",
   "optionalFeeLines",
+  "optionalFeeLinesOfferId",
 ] as const;
 
 function tokenizeRules(value: string | null): string[] {
@@ -381,6 +382,9 @@ export default function CustomerIntakeEnhancer({ offers, values = {} }: Props) {
       "optionalFeeLines",
       formatOptionalFeeLines(selectedOffer.optional_fee_lines),
     );
+    // Tells the server that the offer's fees were filled in: an empty field is
+    // then a removal, not a missing value.
+    setFieldValue("optionalFeeLinesOfferId", selectedOffer.id);
   }, [selectedOffer]);
 
   useEffect(() => {

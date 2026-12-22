@@ -46,7 +46,7 @@ import { evaluateManualSupplierReadiness } from '@/lib/customer-operations/manua
 function site(patch: Row = {}): CustomerSiteRow {
   return { id: 'site-1', company_id: 'company-1', customer_id: 'customer-1', site_name: 'Synthetic site',
     facility_id: '735999000000000001', grid_owner_id: 'owner-1', price_area_code: 'SE3', grid_area_code: 'STH',
-    move_in_date: '2027-01-01', current_supplier_name: 'Synthetic previous supplier',
+    move_in_date: null, metadata: { process_type: 'supplier_switch_existing_site', requested_start_date: '2027-01-01' }, current_supplier_name: 'Synthetic previous supplier',
     current_supplier_response_status: null, current_supplier_termination_fee: null, ...patch } as CustomerSiteRow
 }
 

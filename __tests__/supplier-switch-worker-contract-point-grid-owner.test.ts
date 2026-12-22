@@ -11,9 +11,22 @@ import type { JobRow } from '@/lib/customer-operations/automation.part-1'
 
 const h = vi.hoisted(() => ({
   authorize: vi.fn(), site: vi.fn(), points: vi.fn(), resume: vi.fn(), open: vi.fn(),
-  createSwitch: vi.fn(), dispatch: vi.fn(), event: vi.fn(), readiness: vi.fn(), resolveGridOwner: vi.fn(),
+  createSwitch: vi.fn(), dispatch: vi.fn(), event: vi.fn(), readiness: vi.fn(), resolveGridOwner: vi.fn(), siteRow: vi.fn(),
 }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
+// The site is read company-, customer- and site-bound before the lookup.
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => {
+  const filters: Record<string, unknown> = {}
+  const chain: Record<string, unknown> = {
+    select: () => chain,
+    eq: (key: string, value: unknown) => { filters[key] = value; return chain },
+    maybeSingle: async () => {
+      const row = h.siteRow()
+      const match = table === 'customer_sites' && Object.entries(filters).every(([key, value]) => row[key] === value)
+      return { data: match ? row : null, error: null }
+    },
+  }
+  return chain
+} } }))
 vi.mock('@/lib/operations/businessActions/supplierSwitchWorkerAuthority', () => ({ authorizeSupplierSwitchWorkerJob: h.authorize }))
 vi.mock('@/lib/operations/businessActions/startSupplierSwitch', () => ({ startSupplierSwitchForWorker: h.dispatch }))
 vi.mock('@/lib/customer-operations/customerIntakeOrchestrator', () => ({ resumeCustomerIntake: h.resume }))
@@ -64,6 +77,7 @@ beforeEach(() => {
     street: 'Exempelgatan 1', postal_code: '123 45', city: 'Exempelstad' }
   h.authorize.mockImplementation(async (row: JobRow) => ({ actorUserId: id(7), companyId: row.company_id }))
   h.site.mockImplementation(async () => siteRow)
+  h.siteRow.mockImplementation(() => siteRow)
   h.points.mockResolvedValue([otherPoint, contractPoint])
   // Like the real rule: the first active point, else the first point it is given.
   h.readiness.mockImplementation((params: { meteringPoints: Array<{ id: string; status: string }> }) => ({
@@ -129,7 +143,7 @@ describe('grid-owner lookup for a signed contract without a grid owner', () => {
 
   it.each([
     ['no signed contract on the job', { payload: {} }, {}],
-    ['a grid owner already set', {}, { grid_owner_id: id(11) }],
+    ['grid owner, grid area and price area already set', {}, { grid_owner_id: id(11), grid_area_code: 'STH', price_area_code: 'SE3' }],
     ['an incomplete address', {}, { postal_code: '12' }],
     ['no city', {}, { city: ' ' }],
   ])('is not run with %s', async (_label, jobInput, siteChange) => {

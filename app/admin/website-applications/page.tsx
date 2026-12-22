@@ -1,3 +1,4 @@
+import { SUPPLY_START_TYPES, SUPPLY_START_TYPE_LABELS, parseSupplyStartType } from '@/lib/operations/supplyStartType'
 import { canPresentAdminLink, canPresentCompanyOperationalAction } from '@/lib/admin/actionPresentation'
 import AdminActionsMenu from "@/components/admin/ui/AdminActionsMenu";
 import Link from "next/link";
@@ -606,6 +607,19 @@ function ReviewForm({ item, showTechnicalDetails, canWrite }: { item: WebsiteApp
           >
             <option value="earliest_possible">Snarast möjligt</option>
             <option value="specific_date">Specifikt datum</option>
+          </select>
+        </label>
+        <label className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-600">
+          Hur ska leveransen starta?
+          <select
+            name="start_type"
+            defaultValue={parseSupplyStartType(firstPayloadValue(payload, ["site.start_type"])) ?? ""}
+            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900"
+          >
+            <option value="">Kunden har inte angett det</option>
+            {SUPPLY_START_TYPES.map((type) => (
+              <option key={type} value={type}>{SUPPLY_START_TYPE_LABELS[type]}</option>
+            ))}
           </select>
         </label>
         <label className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-600">

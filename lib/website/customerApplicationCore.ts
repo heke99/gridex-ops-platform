@@ -1,4 +1,5 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
+import { parseSupplyStartType, supplyStartFieldsFromEntry } from "@/lib/operations/supplyStartType";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
 import { normaliseGridAreaCode, resolveEnergyContext } from "@/lib/energy/resolver";
@@ -112,14 +113,26 @@ export function explicitMeteringGridOwnerId(input: ApplicationInput): string | n
   );
 }
 
-export function requestedSiteMoveInDate(input: ApplicationInput): string | null {
-  return (
-    clean(input.site?.move_in_date) ??
-    clean(input.contract?.requested_start_date) ??
-    clean(input.contract?.requestedStartDate) ??
-    clean(input.contract?.starts_at) ??
-    clean(input.requested_start_date)
-  );
+/**
+ * How the supply starts, as the customer stated it. A wished start is never a
+ * move-in date; without a stated type both dates are kept as sent and staff
+ * chooses when they are unclear.
+ */
+export function websiteSupplyStart(input: ApplicationInput) {
+  return supplyStartFieldsFromEntry({
+    type: parseSupplyStartType(input.site?.start_type),
+    moveInDate: clean(input.site?.move_in_date),
+    requestedStartDate:
+      clean(input.contract?.requested_start_date) ??
+      clean(input.contract?.requestedStartDate) ??
+      clean(input.contract?.starts_at) ??
+      clean(input.requested_start_date),
+  });
+}
+
+export function websiteWishedStartDate(input: ApplicationInput): string | null {
+  const fields = websiteSupplyStart(input);
+  return fields.move_in_date ?? fields.metadata.requested_start_date;
 }
 
 export function requestedAnnualConsumption(input: ApplicationInput): number | null {
@@ -147,7 +160,7 @@ export function websiteSiteCanonicalFields(
   const gridAreaCode = explicitSiteGridAreaCode(input);
   const priceAreaCode = explicitSitePriceAreaCode(input);
   const gridOwnerId = explicitSiteGridOwnerId(input);
-  const moveInDate = requestedSiteMoveInDate(input);
+  const moveInDate = websiteSupplyStart(input).move_in_date;
   const annualConsumption = requestedAnnualConsumption(input);
   const site = input.site;
   const currentSupplierId =
@@ -253,6 +266,19 @@ export async function patchWebsiteSiteCanonicalFields(
     status: "active",
   });
   if (Object.keys(patch).length <= 1) return;
+  const current = await supabaseService
+    .from("customer_sites")
+    .select("metadata")
+    .eq("company_id", companyId)
+    .eq("customer_id", customerId)
+    .eq("id", siteId)
+    .maybeSingle();
+  if (current.error) throw current.error;
+  const stored: unknown = current.data?.metadata;
+  const storedMetadata = stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {};
+  patch.metadata = { ...storedMetadata, ...websiteSupplyStart(input).metadata };
+  // A stated switch has no move-in date, also when the site had one before.
+  if (parseSupplyStartType(input.site?.start_type)) patch.move_in_date = websiteSupplyStart(input).move_in_date;
 
   const result = await supabaseService
     .from("customer_sites")
@@ -902,8 +928,12 @@ export function normalizeRawApplication(rawBody: unknown): Record<string, unknow
           nestedSite?.moveInDate,
           raw.move_in_date,
           raw.moveInDate,
-          raw.start_date,
-          raw.startDate,
+        ),
+        start_type: firstDefined(
+          nestedSite?.start_type,
+          nestedSite?.startType,
+          raw.start_type,
+          raw.startType,
         ),
         annual_consumption_kwh: firstDefined(
           nestedSite?.annual_consumption_kwh,

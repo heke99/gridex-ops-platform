@@ -2,7 +2,8 @@
 // consumed by the admin import intake (`buildCustomerParamsFromImportRow`), so
 // "Skapa kund från ansökan" reuses the canonical admin onboarding path.
 // Contract fields are intentionally omitted: the contract is created later in
-// the application review flow, not as a side effect of customer creation.
+// the application review flow, not as a side effect of customer creation. Only
+// the wished start is read from it, because it belongs to the site's switch.
 
 type JsonRecord = Record<string, unknown>
 
@@ -32,6 +33,7 @@ export function websiteApplicationPayloadToIntakeRow(
   const customer = isRecord(base.customer) ? base.customer : {}
   const site = isRecord(base.site) ? base.site : {}
   const meter = isRecord(base.metering_point) ? base.metering_point : {}
+  const contract = isRecord(base.contract) ? base.contract : {}
 
   const rawType = first(customer.customer_type, base.customer_type)?.toLowerCase() ?? null
   const companyName = first(customer.company_name, base.company_name)
@@ -74,6 +76,8 @@ export function websiteApplicationPayloadToIntakeRow(
     grid_area_code: first(application.grid_area_code, site.grid_area_code, base.grid_area_code),
     price_area_code: first(application.price_area_code, site.price_area_code, base.price_area_code)?.toUpperCase() ?? null,
     move_in_date: first(site.move_in_date),
+    intake_flow_type: first(site.start_type, site.startType),
+    start_date: first(contract.requested_start_date, contract.starts_at, base.requested_start_date),
   }
 
   return Object.fromEntries(

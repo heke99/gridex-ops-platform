@@ -41,6 +41,14 @@ export default async function PublicContractIntakePage({ searchParams }: { searc
                 <option value="business">Företag</option>
               </select>
             </label>
+            <label className="text-sm font-medium text-slate-700">Vad gäller avtalet?
+              <select name="start_type" required defaultValue="" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 bg-white px-4 text-sm">
+                <option value="">Välj</option>
+                <option value="switch">Jag bor redan här och vill byta elleverantör</option>
+                <option value="move_in">Jag ska flytta in</option>
+                <option value="takeover">Jag tar över anläggningen från någon annan</option>
+              </select>
+            </label>
             <label className="text-sm font-medium text-slate-700">Önskat startdatum
               <input name="requested_start_date" type="date" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 px-4 text-sm" />
             </label>
@@ -89,7 +97,7 @@ export default async function PublicContractIntakePage({ searchParams }: { searc
             <label className="text-sm font-medium text-slate-700">Ort
               <input name="city" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 px-4 text-sm" />
             </label>
-            <label className="text-sm font-medium text-slate-700">Inflyttsdatum
+            <label className="text-sm font-medium text-slate-700">Inflyttningsdatum (bara vid inflyttning eller övertagande)
               <input name="move_in_date" type="date" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 px-4 text-sm" />
             </label>
           </div>

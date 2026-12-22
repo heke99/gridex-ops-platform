@@ -1,3 +1,4 @@
+import { openSwitchProgress } from '@/lib/operations/openSwitchProgress'
 import { supabaseService } from '@/lib/supabase/service'
 import { findCustomerSiteById, listMeteringPointsForSite, listPowersOfAttorneyByCustomerId, findOpenSupplierSwitchRequestForSite, syncOperationTasksFromReadiness } from '@/lib/operations/db'
 import { evaluateSiteSwitchReadiness } from '@/lib/operations/readiness'
@@ -177,21 +178,45 @@ async function tryPrepareSupplierSwitch(input: {
   })
 
   if (existing) {
+    const progress = openSwitchProgress(existing)
+    if (progress.state === 'held') {
+      await emitCustomerProcessEvent({
+        companyId: input.companyId,
+        customerId: input.customerId,
+        customerSiteId: input.site.id,
+        meteringPointId: input.meteringPoint.id,
+        operationId: input.operationId ?? null,
+        eventType: 'supplier_switch.blocked',
+        title: 'Leverantörsbytet är stoppat',
+        message: progress.blockers.map((blocker) => blocker.message).join(' '),
+        actorUserId: input.actorUserId,
+        status: 'needs_review',
+        severity: 'warning',
+        actionRequired: true,
+        source: 'customer_process_next_step_engine',
+        payload: { supplier_switch_request_id: existing.id, status: existing.status, blockers: progress.blockers },
+        idempotencyKey: `supplier_switch.held:${existing.id}:${progress.blockers[0]?.code ?? 'held'}`,
+      })
+      return { decision: 'blocked', actionTaken: 'supplier_switch_already_open', blockers: progress.blockers, supplierSwitchRequestId: existing.id }
+    }
+    const sent = progress.state === 'sent'
     await emitCustomerProcessEvent({
       companyId: input.companyId,
       customerId: input.customerId,
       customerSiteId: input.site.id,
       meteringPointId: input.meteringPoint.id,
       operationId: input.operationId ?? null,
-      eventType: 'supplier_switch.waiting_ack',
+      eventType: sent ? 'supplier_switch.waiting_ack' : 'supplier_switch.not_sent',
       title: 'Leverantörsbyte finns redan',
-      message: 'Det finns redan ett öppet leverantörsbyte för anläggningen. Systemet inväntar nästa status.',
+      message: sent
+        ? 'Det finns redan ett öppet leverantörsbyte för anläggningen. Systemet inväntar nästa status.'
+        : 'Det finns redan ett förberett leverantörsbyte för anläggningen. Inget har skickats till nätägaren ännu.',
       actorUserId: input.actorUserId,
-      status: 'waiting_response',
+      status: sent ? 'waiting_response' : 'in_progress',
       severity: 'info',
       source: 'customer_process_next_step_engine',
       payload: { supplier_switch_request_id: existing.id, status: existing.status },
-      idempotencyKey: `supplier_switch.waiting_ack:${existing.id}`,
+      idempotencyKey: `supplier_switch.${sent ? 'waiting_ack' : 'not_sent'}:${existing.id}`,
     })
     return {
       decision: 'prepare_supplier_switch',
@@ -207,8 +232,9 @@ async function tryPrepareSupplierSwitch(input: {
     companyId: input.companyId,
     customerId: input.customerId,
     siteId: input.site.id,
+    treatNormalIssuesAsBlockers: false,
   })
-  const readiness = unified.siteReadiness ?? evaluateSiteSwitchReadiness({ site: input.site, meteringPoints: [input.meteringPoint], powersOfAttorney: await listPowersOfAttorneyByCustomerId(supabaseService, input.customerId, { companyId: input.companyId }) })
+  const readiness = unified.siteReadiness ?? evaluateSiteSwitchReadiness({ site: input.site, meteringPoints: [input.meteringPoint], powersOfAttorney: await listPowersOfAttorneyByCustomerId(supabaseService, input.customerId, { companyId: input.companyId }), requireSupplyStartType: true })
   await syncOperationTasksFromReadiness(supabaseService, readiness)
 
   if (!unified.ready || !readiness.candidateMeteringPointId) {

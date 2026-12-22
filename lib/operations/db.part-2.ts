@@ -352,6 +352,7 @@ export async function syncCustomerOperationsForSite(
     site,
     meteringPoints,
     powersOfAttorney,
+    requireSupplyStartType: true,
   });
 
   await syncOperationTasksFromReadiness(supabase, readiness, params.companyId);

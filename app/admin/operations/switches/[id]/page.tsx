@@ -1,3 +1,4 @@
+import { requestTypeChosenByStaff } from '@/lib/operations/supplyStartType'
 import SupplierSwitchBusinessView, { SupplierSwitchRetryFields, supplierSwitchRequestTypeLabel } from '@/components/admin/customers/SupplierSwitchBusinessView'
 import { canPresentAdminAction, canPresentAdminLink } from '@/lib/admin/actionPresentation'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
@@ -339,6 +340,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  site,
  meteringPoints,
  powersOfAttorney,
+ requireSupplyStartType: !requestTypeChosenByStaff(request),
  })
  : null
 

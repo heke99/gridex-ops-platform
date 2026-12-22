@@ -47,7 +47,7 @@ beforeEach(() => {
 it('continues the exact signed-contract worker to facility intake, then waits without creating or sending a switch', async () => {
   const outcome = await processJob(job)
   expect(h.authorize).toHaveBeenCalledWith(job, {})
-  expect(h.resume).toHaveBeenCalledExactlyOnceWith({ companyId: id(2), customerId: id(3), siteId: id(4), contractId: id(8), actorUserId: id(7) })
+  expect(h.resume).toHaveBeenCalledExactlyOnceWith({ companyId: id(2), customerId: id(3), siteId: id(4), contractId: id(8), actorUserId: id(7), sitePrepared: false })
   expect(outcome).toMatchObject({ status: 'waiting_response', result: {
     redirect: 'manual_facility_information_request', grid_owner_information_request_id: id(10),
     reason_code: 'facility_or_metering_point_missing', intake_state: 'facility_lookup_waiting_response',
