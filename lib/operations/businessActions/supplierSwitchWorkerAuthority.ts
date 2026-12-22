@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
 import { resolveAutomationActorId } from '@/lib/customer-operations/automationConfig'
 import { isCompanyWritableInTenantWorkspace } from '@/lib/tenant/lifecycle'
@@ -15,6 +16,14 @@ const uuid = (value: unknown): value is string => typeof value === 'string'
 const fields = ['id', 'company_id', 'customer_id', 'customer_site_id', 'metering_point_id', 'job_type',
   'status', 'locked_by', 'lock_token', 'created_by', 'operation_id'] as const
 const forbidden = () => new Error('supplier_switch_worker_scope_forbidden')
+
+/** The person who ordered the switch may no longer do so. Trying again does not help: someone else has to start it. */
+export class SwitchOrdererNotAuthorizedError extends Error {
+  constructor(message = 'supplier_switch_worker_scope_forbidden') {
+    super(message)
+    this.name = 'SwitchOrdererNotAuthorizedError'
+  }
+}
 
 /** Job identifiers select a current claimed row; creator identity alone grants nothing. */
 async function requireCurrentJob(client: ServiceClient, selected: ClaimedJob): Promise<ClaimedJob> {
@@ -47,12 +56,11 @@ async function hasPermission(client: ServiceClient, companyId: string, actorUser
  */
 async function requireCurrentActor(client: ServiceClient, job: ClaimedJob, expectedActor?: string): Promise<string> {
   const orderedBy = resolveAutomationActorId(job.created_by)
-  await assertEdielTenantActor({ companyId: job.company_id, actorUserId: orderedBy, permissionAnyOf: ['communication.write', 'communication.read'] })
   const { data: company, error } = await client.from('companies').select('id,status,is_active').eq('id', job.company_id).maybeSingle()
   if (error) throw error
   if (!company || company.id !== job.company_id || company.is_active === false
-    || !isCompanyWritableInTenantWorkspace(company.status)
-    || !await hasPermission(client, job.company_id, orderedBy, 'switching.write')) throw forbidden()
+    || !isCompanyWritableInTenantWorkspace(company.status)) throw forbidden()
+  await requireSwitchOrderer(client, job.company_id, orderedBy)
   let actorUserId = orderedBy
   if (!await hasPermission(client, job.company_id, orderedBy, 'communication.write')) {
     actorUserId = resolveAutomationActorId()
@@ -61,6 +69,38 @@ async function requireCurrentActor(client: ServiceClient, job: ClaimedJob, expec
   await assertEdielTenantActor({ companyId: job.company_id, actorUserId, permission: 'communication.write' })
   if (expectedActor && actorUserId !== expectedActor) throw forbidden()
   return actorUserId
+}
+
+/** The orderer's own access in the company, now. The automation account's missing access is a set-up fault, not a person's. */
+async function requireSwitchOrderer(client: ServiceClient, companyId: string, orderedBy: string): Promise<void> {
+  const refusal = (message?: string) => isSwitchPerson(orderedBy) ? new SwitchOrdererNotAuthorizedError(message) : message ? new Error(message) : forbidden()
+  try {
+    await assertEdielTenantActor({ companyId, actorUserId: orderedBy, permissionAnyOf: ['communication.write', 'communication.read'] })
+  } catch (error) {
+    throw error instanceof EdielExecutionFailure ? refusal(error.message) : error
+  }
+  if (!await hasPermission(client, companyId, orderedBy, 'switching.write')) throw refusal()
+}
+
+/** Someone other than the configured automation account. */
+export function isSwitchPerson(userId: string | null | undefined): userId is string {
+  if (!userId) return false
+  try {
+    return resolveAutomationActorId() !== userId
+  } catch {
+    return true
+  }
+}
+
+/** The same check as when the job runs, before anything is created. */
+export async function mayOrderSupplierSwitch(companyId: string, userId: string): Promise<boolean> {
+  try {
+    await requireSwitchOrderer(supabaseService, companyId, userId)
+    return true
+  } catch (error) {
+    if (error instanceof SwitchOrdererNotAuthorizedError) return false
+    throw error
+  }
 }
 
 /** Internal service capability; not an HTTP action or a serializable tenant override. */

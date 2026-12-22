@@ -29,7 +29,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
   }
   return chain
 } } }))
-vi.mock('@/lib/operations/businessActions/supplierSwitchWorkerAuthority', () => ({ authorizeSupplierSwitchWorkerJob: h.authorize }))
+vi.mock('@/lib/operations/businessActions/supplierSwitchWorkerAuthority', () => ({ authorizeSupplierSwitchWorkerJob: h.authorize, SwitchOrdererNotAuthorizedError: class extends Error {}, isSwitchPerson: () => true }))
+vi.mock('@/lib/customer-operations/switchOrderer', () => ({ closeSwitchOrdererTask: async () => undefined, openSwitchOrdererTask: async () => undefined, readSwitchOrderer: async () => null }))
 vi.mock('@/lib/operations/businessActions/startSupplierSwitch', () => ({ startSupplierSwitchForWorker: h.dispatch }))
 vi.mock('@/lib/customer-operations/customerIntakeOrchestrator', () => ({ resumeCustomerIntake: h.resume }))
 vi.mock('@/lib/grid-owners/verification', () => ({ getGridOwnerVerification: async () => ({ canStartSupplierSwitch: true }) }))

@@ -1,3 +1,4 @@
+import { isSwitchPerson } from '@/lib/operations/businessActions/supplierSwitchWorkerAuthority'
 import { takeOverOngoingOwnSupply, type OwnSupplyOutcome } from '@/lib/customer-operations/ongoingOwnSupply'
 import { FACILITY_WAITING_CODE, FACILITY_START_REVIEW_MESSAGE, supplyStartAfterOtherCustomer } from '@/lib/customers/facilityHolder'
 import { prepareSiteForSwitch, siteNeedsPreparation } from '@/lib/customer-operations/siteSwitchPreparation'
@@ -984,6 +985,8 @@ export async function ensureSupplierSwitchRequestForReadySite(
         requestedStartDate,
       }),
       supplier_switch_information: currentSupplierInformation,
+      // Who ordered it, so that a hold can be checked against the same person. Empty when nobody in the staff did.
+      ...(isSwitchPerson(input.actorUserId) ? { ordered_by: input.actorUserId } : {}),
     },
   })
 
