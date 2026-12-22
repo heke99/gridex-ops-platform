@@ -1,23 +1,12 @@
 {
- "sha": "f58d898cf25ac5a41735ac8fa644ed1ca8462a68",
- "shards": 2,
+ "sha": "5e1b9eda0fad4d655fd16286670e05195bac3282",
+ "shards": 1,
  "typecheck": true,
  "files": [
-  "__tests__/ediel-company-scope.test.ts",
-  "__tests__/ediel-inbound-same-reference-changed-content.test.ts",
-  "__tests__/ediel-r443-r16-retry.test.ts",
-  "__tests__/ediel-r443-response-risk-notice.test.ts",
-  "__tests__/ediel-r443-withdrawal-watch.test.ts",
-  "__tests__/ediel-r4456-resend-proof-of-loss.test.ts",
-  "__tests__/ediel-s4-fingerprint-gates-sql.test.ts",
-  "__tests__/ediel-s4-grindar.test.ts",
-  "__tests__/migration-inventory-runtime.test.ts",
-  "__tests__/migration-manifest-conflict.test.ts",
-  "__tests__/proof-ops-ediel-outbox-send-button.test.ts",
-  "__tests__/r443-prodobj-group32.test.ts",
-  "__tests__/restore-service-only-grants.test.ts",
-  "__tests__/role-contract/pathRegistry.test.ts",
-  "__tests__/upsert-targets-full-unique-indexes.test.ts"
+  "__tests__/ediel-r443-disconnect-assessment.test.ts",
+  "__tests__/ediel-t26-supplier-termination-action.test.ts",
+  "__tests__/r4456-supplier-termination-same-day.test.ts",
+  "__tests__/r4456-supplier-termination-z08h-ui.test.ts"
  ],
  "native": []
 }
