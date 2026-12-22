@@ -1,5 +1,6 @@
 import { stockholmLocalToUtc, strictIsoDate } from "@/lib/time/stockholm";
 import { isCanonicalUtiltsDecimal } from '@/lib/ediel/utilts/exactDecimal';
+import { endedByContractChange, persistedContractChangeBasis } from '@/lib/customer-contracts/supplyContractChange';
 import type { BillingSourceBasis } from './sourceBasis';
 
 export type BillingGateStatus =
@@ -138,7 +139,8 @@ function persistedEndedSupplyBasis(
   const version = basis.marketStateVersion;
   return basis.currentSourceMessageId === supply.source_message_id && Boolean(text(supply.source_message_id))
     && basis.marketEndAt === null && exactInstant(basis.marketStartAt) !== null
-    && exactInstant(basis.marketStartAt) === exactInstant(supply.market_start_at)
+    // N7: after a contract change the period starts at the change; the proof carries both starts.
+    && exactInstant(basis.contractStartAt ?? basis.marketStartAt) === exactInstant(supply.market_start_at)
     && typeof version === 'number' && Number.isSafeInteger(version) && version >= 1
     && version < supply.market_state_version;
 }
@@ -468,7 +470,10 @@ export function evaluateBillingGate(input: {
     // proof authorizes a later read through the ordinary underlay generator.
     const movedOutContract = moveOut !== null && (provisional ||
       persistedAdministrativeMoveOut(value, supply, contract, moveOut, periodStart, periodEnd, revisionNumber));
-    if (!endedContract && !movedOutContract &&
+    // N7: the supply continued under a new contract; the closed part keeps the old one.
+    const changedContract = supplyCount === 1 && endedByContractChange(supply, contract)
+      && (provisional || persistedContractChangeBasis(value, supply, contract));
+    if (!endedContract && !movedOutContract && !changedContract &&
       !ACTIVE_CONTRACT_STATES.has((text(contract.status) ?? "").toLowerCase())
     ) {
       reasons.push(
