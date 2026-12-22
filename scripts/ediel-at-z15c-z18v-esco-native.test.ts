@@ -126,7 +126,7 @@ it('unsolicited received Z15 then exact Z15C keeps the permission closed after a
  expect(restored.sites).toEqual(closed.sites)
  expect(restored.grants).toEqual(before.grants);expect(z18Count(f)).toBe(0)
  const reviews=()=>sql(`SELECT coalesce(jsonb_agg(jsonb_build_object('company',company_id,'status',status,'result',outcome->>'result')),'[]') FROM public.ediel_rule_reviews WHERE rule_id='NY.44' AND input_refs->>'edielMessageId'=${lit(cancellation.id)}`)
- expect(reviews()).toEqual([{company:f.ids.company,status:'action_required',result:'z15c_customer_revoked'}])
+ expect(reviews()).toEqual([{company:f.ids.company,status:'action_required',result:'z15c_consent_revoked'}])
  await process(f,cancellation)
  expect(market(f,a.permissionId)).toEqual(restored);expect(reviews()).toHaveLength(1)
  expect(await ownAcks(f,cancellation,profile)).toEqual(acks)

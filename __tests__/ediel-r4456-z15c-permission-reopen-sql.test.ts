@@ -27,6 +27,10 @@ type State = { status: string, data_erase_at: Date | null, data_erased_at: Date 
   sites: { facility_id: string, status: string, end_at: string | null, permission_end_at: string | null }[] }
 type Review = { company_id: string, environment: string, status: string, subject_key: string, metering_point_id: string | null, input_refs: Record<string, unknown>, outcome: { result: string } }
 
+// Under hög last tar ett prov längre än standardgränsen på 5 sekunder. Ett avbrutet prov fortsätter
+// i bakgrunden mot samma databas och stör nästa, så gränsen är väl tilltagen.
+vi.setConfig({ testTimeout: 120_000 })
+
 let db: PGlite, serial = 0
 const query = async <T>(sql: string, args: unknown[] = []) => (await db.query<T>(sql, args)).rows
 const at = (iso: string) => { vi.setSystemTime(new Date(iso)) }
@@ -99,8 +103,8 @@ async function openPermission(input: { mode?: string, points?: number, end?: str
 const ENDING = '202701200000'
 const ends = (permission: Permission, points = permission.points, permissionEnd = ENDING, endReason = 'E37') => receive('Z15', permission,
   points.map(point => ({ point, reason: permission.mode, end: permission.end, status: 'A75', permissionEnd, endReason })))
-const withdraws = (permission: Permission, points = permission.points, permissionEnd = ENDING, endReason = 'E37') => receive('Z15', permission,
-  points.map(point => ({ point, reason: 'Z24', end: permission.end, status: 'A74', permissionEnd, endReason })))
+const withdraws = (permission: Permission, points = permission.points, permissionEnd = ENDING, endReason = 'E37', status = 'A74') => receive('Z15', permission,
+  points.map(point => ({ point, reason: 'Z24', end: permission.end, status, permissionEnd, endReason })))
 
 async function state(permission: Permission): Promise<State> {
   const [row] = await query<State>(`select p.status,p.data_erase_at,p.data_erased_at,p.approved_end_at,p.market_state_version::int market_state_version,
@@ -112,17 +116,27 @@ const reviews = (message: string) => query<Review>(`select company_id,environmen
 /** Underlaget för positiv APERAK: skrivarens eget, beständiga kvitto per anläggning. */
 const answerBasis = async (message: string, company = A) => (await query<{ r: unknown[] }>('select gridex_received_sources.committed_permission_effects_v1($1,$2,null) r', [company, message]))[0].r
 
-/** Ett uppdrag hos oss med ett aktivt medgivande för de angivna anläggningarna. */
-async function consent(permission: Permission, points = permission.points) {
+/** Ett uppdrag hos oss. Uppdragets anläggningar, dess läge och medgivandet väljs var för sig:
+ *  nätföretaget kan ha godkänt fler anläggningar än uppdraget nämner. */
+async function consent(permission: Permission, points = permission.points, own: { assigned?: string[], status?: string, grant?: string | null } = {}) {
   const assignment = randomUUID(), link = randomUUID(), grant = randomUUID()
   await seed(`insert into ediel_service_assignments(id,company_id,beneficiary_company_id,provider_actor_id,actor_profile_id,customer_id,dso_actor_id,environment,mode,purpose,object_ids,product_ids,field_sets,data_start,valid_from,status,scope_basis_version)
-    values($1,$2,$3,$4,$5,$6,$7,'test',$8,'analys',$9,$10,array['quantity'],'2026-01-01Z','2026-01-01Z','active',1)`,
-  [assignment, permission.company, READER_COMPANY, randomUUID(), randomUUID(), CUSTOMER[permission.company], randomUUID(), permission.mode === 'S18' ? 'VH' : 'V', permission.points, [PRODUCT]])
+    values($1,$2,$3,$4,$5,$6,$7,'test',$8,'analys',$9,$10,array['quantity'],'2026-01-01Z','2026-01-01Z',$11,1)`,
+  [assignment, permission.company, READER_COMPANY, randomUUID(), randomUUID(), CUSTOMER[permission.company], randomUUID(), permission.mode === 'S18' ? 'VH' : 'V', own.assigned ?? permission.points, [PRODUCT], own.status ?? 'active'])
   await seed('insert into ediel_assignment_permission_links(id,company_id,assignment_id,permission_id) values($1,$2,$3,$4)', [link, permission.company, assignment, permission.id])
-  await seed(`insert into ediel_data_access_grants(id,company_id,beneficiary_company_id,assignment_id,permission_link_id,object_ids,product_ids,fields,purpose,data_start,valid_from,status)
-    values($1,$2,$3,$4,$5,$6,$7,array['quantity'],'analys','2026-01-01Z','2026-01-01Z','active')`, [grant, permission.company, READER_COMPANY, assignment, link, points, [PRODUCT]])
+  if (own.grant !== null) await seed(`insert into ediel_data_access_grants(id,company_id,beneficiary_company_id,assignment_id,permission_link_id,object_ids,product_ids,fields,purpose,data_start,valid_from,status)
+    values($1,$2,$3,$4,$5,$6,$7,array['quantity'],'analys','2026-01-01Z','2026-01-01Z',$8)`, [grant, permission.company, READER_COMPANY, assignment, link, points, [PRODUCT], own.grant ?? 'active'])
   return { assignment, link, grant }
 }
+/** Uppsägning av uppdraget: det verkliga kommandot. */
+const endAssignment = async (permission: Permission, given: { assignment: string }, status = 'market_termination_required') => {
+  const [{ r }] = await query<{ r: { status: string } }>(`select gridex_service_administration.coordinate_before_manual_resolution_v1($1,$2,$3,(select version from ediel_service_assignments where id=$2),'end_assignment') r`,
+    [permission.company, given.assignment, ACTOR[permission.company]])
+  expect(r.status).toBe(status)
+}
+/** Styrkt grund för uppsägningen hos oss, t.ex. B79 när kunden har återkallat. */
+const terminationEvidence = (given: { assignment: string }, reason: string, own: { status?: string, version?: number, at?: string } = {}) => seed(`insert into ediel_service_evidence(company_id,assignment_id,kind,source_reference,source_sha256,source_version,valid_from,status,approved_by,approved_at,approved_assignment_version,permission_termination_reason,permission_termination_at)
+  values($1,$2,'service_contract','uppsagning',$3,'1','2026-01-01Z',$6,$4,now(),$7,$5,$8)`, [A, given.assignment, hash('uppsagning'), ACTOR_A, reason, own.status ?? 'verified', own.version ?? 1, own.at ?? new Date().toISOString()])
 /** Kunden återkallar hos oss: det verkliga kommandot från administrationen. */
 const revoke = async (permission: Permission, given: { assignment: string, grant: string }) => {
   const [{ v }] = await query<{ v: { a: number, g: number } }>(`select jsonb_build_object('a',(select version from ediel_service_assignments where id=$1),'g',(select version from ediel_data_access_grants where id=$2)) v`, [given.assignment, given.grant])
@@ -193,7 +207,7 @@ async function expectStaysClosed(permission: Permission, reason: string) {
   expect(await answerBasis(message)).toHaveLength(1)
   const alarms = await reviews(message)
   expect(alarms).toEqual([{ company_id: permission.company, environment: 'test', status: 'action_required', subject_key: expect.stringContaining(message),
-    metering_point_id: expect.any(String), input_refs: { edielMessageId: message, permissionId: permission.id, segmentIndex: expect.any(Number) }, outcome: { result: reason } }])
+    metering_point_id: expect.any(String), input_refs: { edielMessageId: message, permissionId: permission.id, segmentIndex: expect.any(Number), caseReference: permission.li }, outcome: { result: reason } }])
   expect(RULE_REVIEW_RESULTS[reason]).toMatch(/\S/)
   expect(RULE_REVIEW_LABELS['NY.44']).toMatch(/\S/)
   // Larmet bär inga kunduppgifter och ingen anläggnings-id i klartext.
@@ -206,26 +220,24 @@ describe('NY.44: tillståndet förblir stängt', () => {
     const permission = await openPermission(), given = await consent(permission)
     await ends(permission)
     await revoke(permission, given)
-    await expectStaysClosed(permission, 'z15c_customer_revoked')
+    await expectStaysClosed(permission, 'z15c_consent_revoked')
   })
   it('när kunden återkallade före avslutet', async () => {
     const permission = await openPermission(), given = await consent(permission)
     await revoke(permission, given)
     await ends(permission)
-    await expectStaysClosed(permission, 'z15c_customer_revoked')
+    await expectStaysClosed(permission, 'z15c_consent_revoked')
   })
   it('när återkallelsen är styrkt hos oss men uppdraget ännu inte är avslutat', async () => {
     const permission = await openPermission(), given = await consent(permission)
     await ends(permission)
-    await seed(`insert into ediel_service_evidence(company_id,assignment_id,kind,source_reference,source_sha256,source_version,valid_from,status,approved_by,approved_at,approved_assignment_version,permission_termination_reason,permission_termination_at)
-      values($1,$2,'service_contract','aterkallelse',$3,'1','2026-01-01Z','verified',$4,now(),1,'B79',now())`, [A, given.assignment, hash('aterkallelse'), ACTOR_A])
-    await expectStaysClosed(permission, 'z15c_customer_revoked')
+    await terminationEvidence(given, 'B79')
+    await expectStaysClosed(permission, 'z15c_consent_revoked')
   })
   it('när tjänsteavtalet har upphört', async () => {
     const permission = await openPermission(), given = await consent(permission)
     await ends(permission)
-    const [{ r }] = await query<{ r: { status: string } }>(`select gridex_service_administration.coordinate_before_manual_resolution_v1($1,$2,$3,1,'end_assignment') r`, [A, given.assignment, ACTOR_A])
-    expect(r.status).toBe('market_termination_required')
+    await endAssignment(permission, given)
     await expectStaysClosed(permission, 'z15c_service_ended')
   })
   it.each(['sent', 'draft'])('när vi har en egen Z18V med läget %s', async status => {
@@ -241,6 +253,46 @@ describe('NY.44: tillståndet förblir stängt', () => {
     await seed('update metering_permissions set outbound_z18_message_id=$1 where id=$2', [never, cancelled.id])
     await ends(cancelled)
     expect((await withdraws(cancelled)).result).toMatchObject({ applied: true, status: 'active' })
+  })
+  it('en egen Z18V för en av två anläggningar stänger bara den', async () => {
+    const permission = await openPermission({ points: 2 }), [kept, open] = permission.points
+    const z18 = await outbound('Z18', permission, [{ point: kept, permissionEnd: ENDING, endReason: 'B80' }])
+    await seed('update metering_permissions set outbound_z18_message_id=$1 where id=$2', [z18, permission.id])
+    await ends(permission)
+    const { message, result } = await withdraws(permission)
+    expect(result).toMatchObject({ applied: true, status: 'active' })
+    expect((await state(permission)).sites.map(site => [site.facility_id, site.status])).toEqual([[kept, 'ended'], [open, 'approved']])
+    expect((await reviews(message)).map(review => review.outcome.result)).toEqual(['z15c_own_termination'])
+  })
+  it('en egen Z18V som inte går att läsa gäller hela tillståndet', async () => {
+    const permission = await openPermission()
+    const z18 = await outbound('Z18', permission, [{ point: permission.points[0], permissionEnd: ENDING, endReason: 'B80' }])
+    await seed('update ediel_messages set raw_payload=$1 where id=$2', ['oläsligt', z18])
+    await seed('update metering_permissions set outbound_z18_message_id=$1 where id=$2', [z18, permission.id])
+    await ends(permission)
+    await expectStaysClosed(permission, 'z15c_own_termination')
+  })
+  it('en egen Z18V utan anläggning gäller hela tillståndet', async () => {
+    const permission = await openPermission()
+    const z18 = await outbound('Z18', permission, [{ point: permission.points[0], permissionEnd: ENDING, endReason: 'B80' }])
+    await seed(`update ediel_messages set raw_payload=replace(raw_payload,$1,'LIN+1') where id=$2`, [`LIN+1++${permission.points[0]}:::9`, z18])
+    expect(await query(`select o->>'point' point from ediel_messages m, jsonb_array_elements(gridex_received_sources.permission_wire_v1(m.raw_payload)->'objects') o where m.id=$1`, [z18])).toEqual([{ point: null }])
+    await seed('update metering_permissions set outbound_z18_message_id=$1 where id=$2', [z18, permission.id])
+    await ends(permission)
+    await expectStaysClosed(permission, 'z15c_own_termination')
+  })
+  it.each([['gäller först senare', { at: '2027-01-21T09:00:00.001Z' }], ['inte är styrkt', { status: 'pending' }], ['gäller en äldre version av uppdraget', { version: 2 }]])('en uppsägning som %s hindrar inte att tillståndet öppnas', async (_name, own) => {
+    const permission = await openPermission(), given = await consent(permission)
+    await ends(permission)
+    await terminationEvidence(given, 'B79', own)
+    expect((await withdraws(permission)).result).toMatchObject({ applied: true, status: 'active' })
+  })
+  it('ett annat utgående meddelande på Z18V:s plats räknas inte som en egen Z18V', async () => {
+    const permission = await openPermission()
+    const other = await outbound('Z13', permission, [{ point: permission.points[0] }])
+    await seed('update metering_permissions set outbound_z18_message_id=$1 where id=$2', [other, permission.id])
+    await ends(permission)
+    expect((await withdraws(permission)).result).toMatchObject({ applied: true, status: 'active' })
   })
   // Slutdatumet i Z14 är 1 februari 2027 kl. 00.00 svensk tid = 31 januari kl. 23.00 UTC.
   it.each([
@@ -269,6 +321,19 @@ describe('NY.44: tillståndet förblir stängt', () => {
     await seed('update ediel_data_access_grants set valid_to=now() where id=$1', [given.grant])
     await expectStaysClosed(permission, 'z15c_time_limit_reached')
   })
+  it('när medgivandet är markerat som utgånget', async () => {
+    const permission = await openPermission(), given = await consent(permission)
+    await ends(permission)
+    await seed(`update ediel_data_access_grants set status='expired' where id=$1`, [given.grant])
+    await expectStaysClosed(permission, 'z15c_time_limit_reached')
+  })
+  it.each([['har gått ut', '2027-01-21T09:00:00Z', false], ['gäller en millisekund till', '2027-01-21T09:00:00.001Z', true]])('när uppdragets egen giltighet %s', async (_name, until, opens) => {
+    const permission = await openPermission(), given = await consent(permission)
+    await ends(permission)
+    await seed('update ediel_service_assignments set valid_to=$1 where id=$2', [until, given.assignment])
+    if (opens) expect((await withdraws(permission)).result).toMatchObject({ applied: true, status: 'active' })
+    else await expectStaysClosed(permission, 'z15c_time_limit_reached')
+  })
   it('ett kommande avslut står kvar: tillståndet är öppet till dagen avslutet gäller och stängs då', async () => {
     const permission = await openPermission(), given = await consent(permission)
     await ends(permission, permission.points, '202702010000')
@@ -276,7 +341,7 @@ describe('NY.44: tillståndet förblir stängt', () => {
     const pending = await state(permission), { message, result } = await withdraws(permission, permission.points, '202702010000')
     expect(result).toMatchObject({ applied: true, status: 'active' })
     expect(await state(permission)).toEqual({ ...pending, market_state_version: pending.market_state_version + 1 })
-    expect(await reviews(message)).toMatchObject([{ outcome: { result: 'z15c_customer_revoked' } }])
+    expect(await reviews(message)).toMatchObject([{ outcome: { result: 'z15c_consent_revoked' } }])
     at('2027-01-31T23:00:00Z')
     await query('select public.gridex_close_permissions_at_day_boundary_v1($1,now())', [A])
     expect(await state(permission)).toMatchObject({ status: 'ended', sites: [{ status: 'ended' }] })
@@ -293,6 +358,141 @@ describe('NY.44: tillståndet förblir stängt', () => {
   })
 })
 
+describe('NY.44: godkända anläggningar som uppdraget inte nämner', () => {
+  const closedFor = async (permission: Permission, reason: string) => {
+    const { message, result } = await withdraws(permission)
+    expect(result).toMatchObject({ applied: true, status: 'ended' })
+    const after = await state(permission)
+    expect(after.sites.map(site => site.status)).toEqual(permission.points.map(() => 'ended'))
+    expect((await reviews(message)).map(review => review.outcome.result)).toEqual(permission.points.map(() => reason))
+  }
+  it('två godkända, en i uppdraget, uppdraget avslutat med B79: båda förblir stängda', async () => {
+    const permission = await openPermission({ points: 2 }), given = await consent(permission, [permission.points[0]], { assigned: [permission.points[0]] })
+    await terminationEvidence(given, 'B79')
+    await ends(permission)
+    await endAssignment(permission, given)
+    await closedFor(permission, 'z15c_consent_revoked')
+  })
+  it('en godkänd utanför uppdraget, uppdraget avslutat: stängt och larm', async () => {
+    const permission = await openPermission(), given = await consent(permission, ['735999000099999999'], { assigned: ['735999000099999999'] })
+    await ends(permission)
+    await endAssignment(permission, given)
+    await expectStaysClosed(permission, 'z15c_service_ended')
+  })
+  it('kunden har återkallat det enda medgivandet: även anläggningen utanför det förblir stängd', async () => {
+    const permission = await openPermission({ points: 2 }), given = await consent(permission, [permission.points[0]], { assigned: [permission.points[0]] })
+    await ends(permission)
+    await revoke(permission, given)
+    await closedFor(permission, 'z15c_consent_revoked')
+    // Samma utfall när uppdraget nämner båda men medgivandet bara den ena.
+    const listed = await openPermission({ points: 2 }), partial = await consent(listed, [listed.points[0]])
+    await ends(listed)
+    await revoke(listed, partial)
+    await closedFor(listed, 'z15c_consent_revoked')
+  })
+  it('ett gällande uppdrag räcker för att öppna även den anläggning som inget uppdrag nämner', async () => {
+    const permission = await openPermission({ points: 2 }), [listed] = permission.points
+    await consent(permission, [listed], { assigned: [listed] })
+    await endAssignment(permission, await consent(permission, ['735999000099999999'], { assigned: ['735999000099999999'] }), 'assignment_ended')
+    await ends(permission)
+    const { message, result } = await withdraws(permission)
+    expect(result).toMatchObject({ applied: true, status: 'active' })
+    expect((await state(permission)).sites.map(site => site.status)).toEqual(['approved', 'approved'])
+    expect(await reviews(message)).toEqual([])
+  })
+  it('nämner ett avslutat uppdrag anläggningen räcker inte ett gällande uppdrag för en annan', async () => {
+    const permission = await openPermission(), other = ['735999000099999999']
+    const ended = await consent(permission, permission.points, { grant: null })
+    await ends(permission)
+    await endAssignment(permission, ended)
+    await consent(permission, other, { assigned: other })
+    await expectStaysClosed(permission, 'z15c_service_ended')
+  })
+  it('ett medgivande som ännu inte är godkänt räknas inte som ett gällande', async () => {
+    const permission = await openPermission(), revoked = await consent(permission)
+    await consent(permission, permission.points, { grant: 'held' })
+    await ends(permission)
+    await revoke(permission, revoked)
+    await expectStaysClosed(permission, 'z15c_consent_revoked')
+  })
+  it('ett vilande uppdrag hindrar inte, men ett återkallat medgivande under det gör det', async () => {
+    const waiting = await openPermission()
+    await consent(waiting, waiting.points, { status: 'held', grant: null })
+    await ends(waiting)
+    expect((await withdraws(waiting)).result).toMatchObject({ applied: true, status: 'active' })
+    const permission = await openPermission(), given = await consent(permission, permission.points, { status: 'held' })
+    await ends(permission)
+    await revoke(permission, given)
+    await expectStaysClosed(permission, 'z15c_consent_revoked')
+  })
+})
+
+describe('NY.44: avvikande orsak och status', () => {
+  it('en annan orsak än avslutets: meddelandet tas emot och öppnar, men en handläggare larmas', async () => {
+    const permission = await openPermission()
+    await ends(permission, permission.points, ENDING, 'B78')
+    const { message, result } = await withdraws(permission, permission.points, ENDING, 'E37')
+    expect(result).toMatchObject({ applied: true, status: 'active' })
+    expect(await answerBasis(message)).toHaveLength(1)
+    expect(await reviews(message)).toMatchObject([{ company_id: A, status: 'action_required', outcome: { result: 'z15c_end_reason_differs' } }])
+    expect(RULE_REVIEW_RESULTS.z15c_end_reason_differs).toMatch(/\S/)
+    // Samma orsak som avslutet är ingen avvikelse, även när den inte är E37.
+    const same = await openPermission()
+    await ends(same, same.points, ENDING, 'B78')
+    const matched = await withdraws(same, same.points, ENDING, 'B78')
+    expect(matched.result).toMatchObject({ applied: true, status: 'active' })
+    expect(await reviews(matched.message)).toEqual([])
+  })
+  it.each([['E37', 'B79'], ['B80', 'E37']])('avslut %s återtaget med %s, utan egen Z18V: öppnat med larm', async (ending, withdrawal) => {
+    const permission = await openPermission()
+    await ends(permission, permission.points, ENDING, ending)
+    const { message, result } = await withdraws(permission, permission.points, ENDING, withdrawal)
+    expect(result).toMatchObject({ applied: true, status: 'active' })
+    expect((await reviews(message)).map(review => review.outcome.result)).toEqual(['z15c_end_reason_differs'])
+  })
+  it('förblir anläggningen stängd är det skälet i larmet, även när orsaken avviker', async () => {
+    const permission = await openPermission(), given = await consent(permission)
+    await ends(permission, permission.points, ENDING, 'B78')
+    await revoke(permission, given)
+    await expectStaysClosed(permission, 'z15c_consent_revoked')
+  })
+  it.each(['före', 'efter'])('ett tillstånd som ett kundärende stoppade %s avslutet öppnas inte, och larmet säger det', async order => {
+    const permission = await openPermission()
+    // Samma ändring som applyCustomerCaseOperationalStops gör, med samma databasroll.
+    const stop = () => asService(`update metering_permissions set status='cancelled',last_blocker='Stoppat av kundärende',updated_at=now() where id=$1`, [permission.id])
+    if (order === 'före') await stop()
+    await ends(permission)
+    if (order === 'efter') await stop()
+    const stopped = await state(permission), { message, result } = await withdraws(permission)
+    expect(stopped.status).toBe('cancelled')
+    expect(result).toMatchObject({ applied: false, manifest: [{ status: 'held', permissionId: permission.id, reason: 'permission_current_approved_source_required' }] })
+    expect(await state(permission)).toEqual(stopped)
+    expect(await reviews(message)).toMatchObject([{ outcome: { result: 'z15c_permission_stopped' } }])
+  })
+  it('status A75 i en Z15C öppnar inte och larmar med rätt skäl', async () => {
+    const permission = await openPermission()
+    await ends(permission)
+    const closed = await state(permission), { message } = await withdraws(permission, permission.points, ENDING, 'E37', 'A75')
+    expect(await state(permission)).toEqual(closed)
+    expect(await reviews(message)).toMatchObject([{ outcome: { result: 'z15c_status_differs' } }])
+    expect(RULE_REVIEW_RESULTS.z15c_status_differs).toMatch(/\S/)
+  })
+})
+
+describe('larmtexterna', () => {
+  it('gäller den enskilda anläggningen, eftersom en annan i gruppen kan ha öppnats', () => {
+    const texts = Object.entries(RULE_REVIEW_RESULTS).filter(([code]) => code.startsWith('z15c_'))
+    expect(texts.map(([code]) => code).sort()).toEqual(['consent_revoked', 'earlier_ending', 'end_date_differs', 'end_reason_differs', 'ending_not_matched', 'not_applied',
+      'own_termination', 'permission_stopped', 'repeated', 'service_ended', 'status_differs', 'time_limit_reached'].map(code => `z15c_${code}`))
+    for (const [code, text] of texts) {
+      expect(text, code).toMatch(/anläggningen/)
+      expect(text, code).not.toMatch(/Tillståndet (öppnades inte|är stängt)|Inget tillstånd öppnades|Det öppnades inte|kunden har återkallat/)
+      // Varje text säger också vad handläggaren ska göra.
+      expect(text, code).toMatch(/\b(Kontrollera|Fråga)\b/)
+    }
+  })
+})
+
 describe('NY.44: grupper, upprepning och bolag', () => {
   it('stänger bara anläggningen vars medgivande är återkallat', async () => {
     const permission = await openPermission({ points: 2 }), [kept, revoked] = permission.points
@@ -306,7 +506,7 @@ describe('NY.44: grupper, upprepning och bolag', () => {
     expect(after.sites[1].permission_end_at).not.toBeNull()
     expect(await answerBasis(message)).toHaveLength(2)
     const alarms = await reviews(message), [point] = await query<{ id: string }>('select id from metering_points where metering_point_id=$1', [revoked])
-    expect(alarms).toMatchObject([{ metering_point_id: point.id, outcome: { result: 'z15c_customer_revoked' } }])
+    expect(alarms).toMatchObject([{ metering_point_id: point.id, outcome: { result: 'z15c_consent_revoked' } }])
   })
   it('ett av flera medgivanden för samma anläggning är återkallat: tillståndet behövs fortfarande och öppnas', async () => {
     const permission = await openPermission()
@@ -321,7 +521,7 @@ describe('NY.44: grupper, upprepning och bolag', () => {
     const permission = await openPermission(), given = await consent(permission)
     await ends(permission)
     await revoke(permission, given)
-    const message = await expectStaysClosed(permission, 'z15c_customer_revoked'), before = await state(permission)
+    const message = await expectStaysClosed(permission, 'z15c_consent_revoked'), before = await state(permission)
     expect(await apply(message)).toMatchObject({ applied: true, idempotent: true, status: 'ended' })
     expect(await state(permission)).toEqual(before)
     expect(await reviews(message)).toHaveLength(1)
@@ -335,7 +535,20 @@ describe('NY.44: grupper, upprepning och bolag', () => {
     expect(again.result).toMatchObject({ applied: false, manifest: [{ status: 'held' }] })
     expect(await state(permission)).toEqual(opened)
     expect(await reviews(first.message)).toEqual([])
-    expect(await reviews(again.message)).toMatchObject([{ status: 'action_required', outcome: { result: 'z15c_ending_not_matched' } }])
+    expect(await reviews(again.message)).toMatchObject([{ status: 'action_required', outcome: { result: 'z15c_repeated' } }])
+  })
+  it('en ny Z15C med ett annat datum än den som öppnade är inte en upprepning', async () => {
+    const permission = await openPermission()
+    await ends(permission)
+    await withdraws(permission)
+    const { message } = await withdraws(permission, permission.points, '202701210000')
+    expect((await reviews(message)).map(review => review.outcome.result)).toEqual(['z15c_ending_not_matched'])
+  })
+  it('en Z15C utan något tidigare avslut öppnar inget och larmar', async () => {
+    const permission = await openPermission(), before = await state(permission), { message, result } = await withdraws(permission)
+    expect(result).toMatchObject({ applied: false, manifest: [{ status: 'held', reason: 'z15c_original_ending_not_bound' }] })
+    expect(await state(permission)).toEqual(before)
+    expect(await reviews(message)).toMatchObject([{ outcome: { result: 'z15c_ending_not_matched' } }])
   })
   it('en Z15C med ett annat datum än avslutet öppnar inget och larmar', async () => {
     const permission = await openPermission()
@@ -343,7 +556,7 @@ describe('NY.44: grupper, upprepning och bolag', () => {
     const closed = await state(permission), { message, result } = await withdraws(permission, permission.points, '202701210000')
     expect(result).toMatchObject({ applied: false, manifest: [{ status: 'held', reason: 'z15c_original_ending_not_bound' }] })
     expect(await state(permission)).toEqual(closed)
-    expect(await reviews(message)).toMatchObject([{ company_id: A, outcome: { result: 'z15c_ending_not_matched' } }])
+    expect(await reviews(message)).toMatchObject([{ company_id: A, outcome: { result: 'z15c_end_date_differs' } }])
   })
   it('Z15C för ett annat bolags tillstånd rör varken tillståndet eller det bolaget', async () => {
     const permission = await openPermission()
@@ -379,7 +592,7 @@ describe('NY.44: historik (VH) och energidelning (S)', () => {
     const permission = await openPermission({ mode: 'S18', end: '202612010000' }), given = await consent(permission)
     await ends(permission)
     await revoke(permission, given)
-    await expectStaysClosed(permission, 'z15c_customer_revoked')
+    await expectStaysClosed(permission, 'z15c_consent_revoked')
     expect(await delivery(permission)).toEqual({ state: 'historical_delivery_closed', restored: 0 })
   })
   it('S: ett tillstånd för energidelning öppnas inte av Z15C utan går till en handläggare', async () => {
@@ -389,7 +602,7 @@ describe('NY.44: historik (VH) och energidelning (S)', () => {
     const { message, result } = await withdraws(permission)
     expect(result).toMatchObject({ applied: false, manifest: [{ status: 'held', reason: 'permission_original_customer_scope_unavailable' }] })
     expect((await state(permission)).status).toBe('ended')
-    expect(await reviews(message)).toMatchObject([{ outcome: { result: 'z15c_ending_not_matched' } }])
+    expect(await reviews(message)).toMatchObject([{ outcome: { result: 'z15c_not_applied' } }])
   })
 })
 
@@ -420,7 +633,7 @@ describe('radering vid Z15C', () => {
     await ends(permission)
     await revoke(permission, given)
     const planned = (await state(permission)).data_erase_at
-    await expectStaysClosed(permission, 'z15c_customer_revoked')
+    await expectStaysClosed(permission, 'z15c_consent_revoked')
     expect((await state(permission)).data_erase_at).toEqual(planned)
   })
   it('nya mätvärden kan raderas igen när de gamla redan var raderade', async () => {
@@ -442,6 +655,79 @@ describe('radering vid Z15C', () => {
     expect(await state(stale)).toMatchObject({ status: 'active', data_erase_at: null })
     expect((await state(agreed)).data_erase_at).toEqual(new Date('2027-09-01Z'))
     expect(await state(closed)).toEqual(kept)
+  })
+  it('migreringen rättar även tillstånd som fått ett nytt avslut efter en gammal Z15C', async () => {
+    const closed = await openPermission(), pending = await openPermission(), agreed = await openPermission(), erased = await openPermission()
+    await seed(`update metering_permissions set data_erase_at='2027-09-01Z' where id=$1`, [agreed.id])
+    for (const permission of [closed, pending, agreed, erased]) await ends(permission)
+    const stale = (await state(closed)).data_erase_at!
+    // Den gamla koden: Z15C lämnade raderingstiden kvar, i raden och i kvittot.
+    const oldReopen = async (permission: Permission) => {
+      const { message } = await withdraws(permission)
+      if (permission !== agreed) {
+        await seed('update metering_permissions set data_erase_at=$1 where id=$2', [stale, permission.id])
+        await seed(`update gridex_received_sources.permission_effect_receipts set resulting_state=resulting_state||jsonb_build_object('data_erase_at',$1::timestamptz) where source_message_id=$2`, [stale, message])
+      }
+    }
+    await seed('update metering_permissions set data_erased_at=now() where id=$1', [erased.id])
+    at('2027-01-22T09:00:00Z')
+    for (const permission of [closed, pending, agreed, erased]) await oldReopen(permission)
+    await seed(`update metering_permissions set data_erased_at='2027-01-21T09:00:00Z' where id=$1`, [erased.id])
+    at('2027-03-10T09:00:00Z')
+    for (const permission of [closed, agreed, erased]) await ends(permission, permission.points, '202703100000')
+    await ends(pending, pending.points, '202703200000')
+    expect((await state(closed)).data_erase_at).toEqual(stale)
+    expect(stale.getTime()).toBeLessThan(Date.now())
+    const fresh = await openPermission()
+    await ends(fresh, fresh.points, '202703100000')
+    const expected = (await state(fresh)).data_erase_at!
+    expect(expected.getTime()).toBeGreaterThan(Date.now())
+
+    await db.exec(readFileSync(MIGRATION, 'utf8'))
+    expect(await state(closed)).toMatchObject({ status: 'ended', data_erase_at: expected })
+    expect(await state(erased)).toMatchObject({ status: 'ended', data_erase_at: expected, data_erased_at: null })
+    expect(await state(pending)).toMatchObject({ status: 'active', data_erase_at: null })
+    expect((await state(agreed)).data_erase_at).toEqual(new Date('2027-09-01Z'))
+    // En ny Z15C läser det gamla kvittot. Den passerade tiden där får inte räknas som en gräns.
+    const { message, result } = await withdraws(closed, closed.points, '202703100000')
+    expect(result).toMatchObject({ applied: true, status: 'active' })
+    expect(await reviews(message)).toEqual([])
+    expect((await state(closed)).data_erase_at).toBeNull()
+  })
+})
+
+describe('radering som den kvarlämnade tiden redan har utlöst', () => {
+  // Raderas ett öppet tillstånd för tidigt ska det som kommer in efteråt ändå raderas efter nästa avslut.
+  type Case = { mode?: string, end?: string, next?: string, received?: string, erasedAt: string, kept?: true }
+  it.each<[string, Case]>([
+    ['öppet tillstånd', { erasedAt: '2027-02-25T00:00:00Z' }],
+    ['öppet tillstånd för historik, vars period redan är slut', { mode: 'S18', end: '202612010000', erasedAt: '2027-02-25T00:00:00Z' }],
+    ['nytt avslut efter raderingen', { next: '202703100000', erasedAt: '2027-02-25T00:00:00Z' }],
+    ['nytt avslut som kom före raderingen men gäller efter den', { next: '202703100000', received: '2027-02-01T09:00:00Z', erasedAt: '2027-02-25T00:00:00Z' }],
+    ['nytt avslut som kom efter raderingen men gäller före den', { next: '202703010000', erasedAt: '2027-03-05T00:00:00Z' }],
+    ['radering efter det nya avslutet', { next: '202703100000', erasedAt: '2027-03-11T00:00:00Z', kept: true }],
+  ])('%s', async (_name, { mode, end, next, received, erasedAt, kept }) => {
+    const permission = await openPermission({ mode, end })
+    await ends(permission)
+    const stale = (await state(permission)).data_erase_at!
+    at('2027-01-22T09:00:00Z')
+    const { message } = await withdraws(permission)
+    await seed('update metering_permissions set data_erase_at=$1 where id=$2', [stale, permission.id])
+    await seed(`update gridex_received_sources.permission_effect_receipts set resulting_state=resulting_state||jsonb_build_object('data_erase_at',$1::timestamptz) where source_message_id=$2`, [stale, message])
+    at(received ?? '2027-03-10T09:00:00Z')
+    if (next) await ends(permission, permission.points, next)
+    at('2027-03-10T09:00:00Z')
+    if (next) await query('select public.gridex_close_permissions_at_day_boundary_v1($1,now())', [A])
+    expect((await state(permission)).status).toBe(next ? 'ended' : 'active')
+    await seed('update metering_permissions set data_erased_at=$1 where id=$2', [erasedAt, permission.id])
+    at('2027-03-12T09:00:00Z')
+    await db.exec(readFileSync(MIGRATION, 'utf8'))
+    const repaired = await state(permission)
+    expect(repaired.data_erased_at).toEqual(kept ? new Date(erasedAt) : null)
+    if (next) expect(repaired.data_erase_at!.getTime()).toBeGreaterThan(Date.now())
+    else expect(repaired).toMatchObject({ status: 'active', data_erase_at: null })
+    await db.exec(readFileSync(MIGRATION, 'utf8'))
+    expect(await state(permission)).toEqual(repaired)
   })
 })
 
@@ -472,7 +758,7 @@ describe('migreringen', () => {
   it('ingen klientroll får köra de nya funktionerna', async () => {
     expect(await query(`select p.proname,r.rolname from pg_proc p join pg_namespace n on n.oid=p.pronamespace cross join (values('anon'),('authenticated'),('service_role')) r(rolname)
       where n.nspname='gridex_received_sources' and p.proname like 'z15c_%' and has_function_privilege(r.rolname,p.oid,'execute')`)).toEqual([])
-    expect(await query<{ n: number }>(`select count(*)::int n from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='gridex_received_sources' and p.proname like 'z15c_%' and p.proconfig::text like '%search_path=pg_catalog%'`)).toEqual([{ n: 2 }])
+    expect(await query<{ n: number }>(`select count(*)::int n from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='gridex_received_sources' and p.proname like 'z15c_%' and p.proconfig::text like '%search_path=pg_catalog%'`)).toEqual([{ n: 3 }])
   })
   it('kan köras igen utan att ändra skrivaren och vägrar en okänd föregångare', async () => {
     const body = async () => (await query<{ definition: string, prosrc: string, metadata: unknown }>(`select pg_get_functiondef(oid) definition,prosrc,to_jsonb(p)-'prosrc' metadata from pg_proc p where oid=$1::regprocedure`, [signature]))[0]
