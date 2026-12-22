@@ -273,15 +273,29 @@ På main är två arbetsflöden röda för att hemligheter saknas, inte för fel
 
 | Nr | Fråga | Förslag |
 |---|---|---|
-| **F2** (Ä3, Ä5, Ä11) | Vilket pris gäller när inget nytt pris är valt i tid, när ett tidsbestämt avtal tar slut, och för mixavtalets fasta del? | Gammalt fastpris tills ett nytt besked löpt ut. Tidsbestämt avtal och mix går över till rörligt månadspris. Ska stå i avtalet |
+| **F2** (Ä3, Ä5, Ä11) | **Besvarad 2026-12-22.** Fastprisavtal förlängs automatiskt. Varje bolag väljer: nytt fast pris (bolagets pris för den perioden) eller rörligt månadspris | Lagens villkor går först, se nedan |
 | **F3** (Ä4, Ä12) | Månadsavgift vid förlängning och ändring mitt i en månad | Produktens avgift, annars avtalets. Avgiften den första i månaden gäller hela månaden |
 | **F4** (Ä14) | Får kvartspris, timpris och rörligt pris ha bindningstid? | Nej |
 | **F5** (Ä15) | Gäller priset kunden ansökte på även om erbjudandet avpubliceras? | Ja, under en angiven svarstid |
 | **F6** | Efter hur många dagar utan mätvärden skickas en preliminär faktura? Lagen kräver faktura minst kvartalsvis | 45 dagar |
 | **F7** | Vem är ägare i de två bolag som saknar en? | Ägaren väljer |
-| **F9** | Säljer bolagen via telefon eller på plats hos kunden? Då krävs skriftlig bekräftelse respektive papper | Ägaren svarar |
+| **F9** | **Besvarad 2026-12-22.** Bolagen kan sälja via telefon och hemma hos kunden. Avtalet laddas upp på kundkortet, och fullmakt om anläggnings-ID saknas | Lagens villkor går först, se nedan |
 | **F10** | Vilka betalningssätt erbjuds, och vilken energimix har varje bolag? Båda ska kunna visas enligt lag | Ägaren svarar |
 | **F8** | Ska även företag få besked två månader före prisändring? | Ja, samma regel för alla |
+
+**F2, så gäller lagen:**
+
+- Förlängningen och valet ska stå i avtalet när kunden tecknar (ellagen 9 kap. 17 § p. 7).
+- Besked med nytt pris, skäl och uppsägningsrätt senast den tidigaste av två månader och 60 dagar före (15 och 18 b §§), med sammanfattning (18 §).
+- Går beskedet inte i tid gäller inte det nya priset. Gamla priset fortsätter tills ett nytt besked har löpt ut.
+- Ingen **ny bindningstid** eller brytavgift enbart för att kunden varit tyst. Lagtexten som lästs förbjuder det inte uttryckligen, men det är en osäker och möjligen oskälig klausul. Ny bindningstid kräver att kunden godkänner den. Bör bekräftas av jurist.
+- Rörligt månadspris är inte dynamiskt pris, så särskilt samtycke krävs inte. Tim- och kvartspris får inte väljas som automatisk fortsättning.
+
+**F9, så gäller lagen** (distansavtalslagen 2 kap.):
+
+- Telefon på bolagets initiativ: anbudet bekräftas skriftligt efter samtalet, och kunden accepterar skriftligt därefter. Annars är avtalet ogiltigt och kunden inte betalningsskyldig (3 a §). Kunden ska upplysas om det.
+- Hemma hos kunden: information och kopia på papper, eller digitalt om kunden samtycker (5 §).
+- Ångerrätt 14 dagar i båda fallen. Säljkanal och dessa uppgifter registreras när avtalet laddas upp eller skickas.
 
 **Avgjorda utan ny fråga:**
 
