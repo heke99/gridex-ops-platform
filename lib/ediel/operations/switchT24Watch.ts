@@ -103,7 +103,7 @@ export function assessSwitchT24(facts: SwitchT24Facts, checkedAt: string): Switc
   // En begärd återkallelse kan nekas. Bytet bevakas då vidare.
   if (evidence.withdrawn || ['cancellation_requested', 'cancellation_sent'].includes(facts.switchStatus ?? '')) return outcome('withdrawn', 'watch')
   const answered = time(15) !== null
-  if (!answered && evidence.receipts.some(row => row.outcome === 'negative' && micros(row.receivedAt) <= now)) return closed('rejected')
+  if (evidence.receipts.some(row => row.outcome === 'negative' && micros(row.receivedAt) <= now)) return closed('rejected')
   if (!process) return outcome('process_unclear', 'action_required')
   if (!limitAt) {
     // Utan styrkt mottagning finns ingen starttid att räkna från. Kvittensen bevakas för sig.
