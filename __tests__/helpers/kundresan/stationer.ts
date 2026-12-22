@@ -26,7 +26,8 @@ export async function activeCompany(j: Journey): Promise<{ company: Company; off
   await connectWebsite(j, company)
   await requestActivation(j, company)
   await activateCompany(j, company)
-  await connectWebsite(j, company)
+  const connected = await connectWebsite(j, company)
+  company.websiteKey = connected.token
   await afterResponse()
   return { company, offers }
 }
@@ -57,15 +58,15 @@ export async function closeDuplicateReview(j: Journey, company: Company) {
 }
 
 /** Från registrerad kund till aktiv leverans: kundjobben, Z03, nätägarens Z04 och startdagens körning. */
-export async function startSupply(j: Journey, company: Company, kind: CustomerKind, start = START): Promise<Supply> {
-  return (await startSupplies(j, company, [{ kind, external: CUSTOMERS[kind].facilityId }], start))[0]
+export async function startSupply(j: Journey, company: Company, kind: CustomerKind, start = START, sendAt = '2027-01-18T08:00:00Z'): Promise<Supply> {
+  return (await startSupplies(j, company, [{ kind, external: CUSTOMERS[kind].facilityId }], start, sendAt))[0]
 }
 
 /** Samma sak för flera anläggningar, som startar samma dag. */
-export async function startSupplies(j: Journey, company: Company, facilities: Array<{ kind: CustomerKind; external: string }>, start = START): Promise<Supply[]> {
+export async function startSupplies(j: Journey, company: Company, facilities: Array<{ kind: CustomerKind; external: string }>, start = START, sendAt = '2027-01-18T08:00:00Z'): Promise<Supply[]> {
   await runCustomerCron()
   const requests = await switches(j, company), supplies: Supply[] = []
-  await j.stack.setClock('2027-01-18T08:00:00Z')
+  await j.stack.setClock(sendAt)
   for (const { kind, external } of facilities) {
     const customer = CUSTOMERS[kind]
     const [found] = facilities.length === 1 ? requests : await j.stack.query<{ id: string }>('select id from public.metering_points where company_id = $1 and ediel_metering_point_id = $2', [company.companyId, external])
@@ -111,7 +112,7 @@ export async function sendQueuedMail() {
 }
 
 /** Kunden öppnar signeringslänken i mejlet, fyller i sidans eget formulär och signerar avtal och fullmakt. Svarar med sidans adress efteråt. */
-export async function signByLink(j: Journey): Promise<string> {
+export async function signByLink(j: Journey, { earlyStart = false } = {}): Promise<string> {
   const link = j.mail.flatMap((mail) => mail.html.match(/https?:[^"<> ]+\/sign\/contract\/[a-f0-9]+/g) ?? []).at(-1)
   if (!link) throw new Error('kunden fick ingen signeringslänk')
   const token = link.split('/').at(-1)!
@@ -123,11 +124,25 @@ export async function signByLink(j: Journey): Promise<string> {
   const data = new FormData()
   for (const tag of signing.match(/<input[^>]*>/g) ?? []) {
     const attribute = (name: string) => tag.match(new RegExp(`${name}="([^"]*)"`))?.[1]
-    // Kunden kryssar i allt som krävs, men begär inte tidig start.
-    if (attribute('type') === 'hidden' || (attribute('type') === 'checkbox' && attribute('name') !== 'early_start_requested')) data.append(attribute('name')!, attribute('value')!)
+    // Kunden kryssar i allt som krävs, och tidig start bara när resan säger det.
+    if (attribute('type') === 'hidden' || (attribute('type') === 'checkbox' && (earlyStart || attribute('name') !== 'early_start_requested'))) data.append(attribute('name')!, attribute('value')!)
   }
   const { signContractAction } = await import('@/app/sign/contract/[token]/actions')
   const address = await go(signContractAction(data))
   await afterResponse()
   return address
 }
+
+/** Kunden öppnar ångerlänken i mejlet om ångerrätten och bekräftar (ångerfunktionen utan inloggning). */
+export async function withdrawByLink(j: Journey): Promise<string> {
+  const link = j.mail.flatMap((mail) => mail.html.match(/https?:[^"<> ]+\/sign\/anger\/[a-f0-9]+/g) ?? []).at(-1)
+  if (!link) throw new Error('kunden fick ingen ångerlänk')
+  const { confirmWithdrawalAction } = await import('@/app/sign/anger/[token]/actions')
+  const address = await go(confirmWithdrawalAction(form({ token: link.split('/').at(-1)!, confirm: 'ja' })))
+  await afterResponse()
+  return address
+}
+
+/** Databasens nekade anrop. En händelse som redan finns under samma nyckel är inget fel: den sparas en gång. */
+export const unexpectedFailures = async (j: Journey) =>
+  (await j.stack.failures()).filter((failure) => !(failure.status === 409 && failure.body.includes('customer_operation_events_company_idempotency_uidx')))

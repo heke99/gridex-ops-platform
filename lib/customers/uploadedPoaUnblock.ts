@@ -33,7 +33,8 @@ import { powerOfAttorneyValidityHasEnded, stockholmToday } from './poaReadiness'
 // running; the worker reuses an open switch request and requestMissingFacilityInformation
 // reuses an open request, so there are never two switch requests or two open lookups.
 //
-// The fullmakt must be the card upload (method pdf_upload), signed, not revoked, inside its
+// The fullmakt must be the card upload (method pdf_upload) or a website fullmakt that staff have
+// verified on the card, signed, not revoked, inside its
 // validity, covering at least one of the purposes, bound to exactly this facility, with an
 // active authorization document for the same fullmakt and facility. A fullmakt that starts on
 // a later day queues the job for the start of that Stockholm day and resumes nothing early; a
@@ -109,12 +110,14 @@ export async function unblockWorkWaitingForUploadedPoa(
   }
 
   const poa = await tenantSelect(input.companyId, 'powers_of_attorney',
-    'id,customer_id,customer_site_id,site_id,customer_contract_id,contract_id,status,revoked_at,method,scope,scope_summary,signed_scope_snapshot,valid_from,valid_to,valid_until,expires_at')
+    'id,customer_id,customer_site_id,site_id,customer_contract_id,contract_id,status,revoked_at,method,metadata,scope,scope_summary,signed_scope_snapshot,valid_from,valid_to,valid_until,expires_at')
     .eq('customer_id', input.customerId).eq('id', input.powerOfAttorneyId).maybeSingle()
   if (poa.error) throw poa.error
   const row = record(poa.data)
   if (!poa.data) return { status: 'not_usable', reason: 'poa_not_found' }
-  if (clean(row.method) !== 'pdf_upload') return { status: 'not_usable', reason: 'poa_not_card_upload' }
+  // A website fullmakt counts from the moment staff have verified it on the card (gridex_verify_power_of_attorney_v1).
+  const verifiedByStaff = record(record(row.metadata).poa_verification).status === 'verified'
+  if (clean(row.method) !== 'pdf_upload' && !verifiedByStaff) return { status: 'not_usable', reason: 'poa_not_card_upload' }
   if (clean(row.status)?.toLowerCase() !== 'signed' || clean(row.revoked_at)) return { status: 'not_usable', reason: 'poa_not_signed' }
   const poaSite = clean(row.customer_site_id) ?? clean(row.site_id)
   if (!same(poaSite, input.siteId) || (clean(row.customer_site_id) && clean(row.site_id) && !same(row.customer_site_id, row.site_id))) {

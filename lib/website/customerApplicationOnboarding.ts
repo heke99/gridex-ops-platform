@@ -623,7 +623,7 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
           status: "open",
           priority: "high",
           title: "Granska webbansökan",
-          description: [...input.readiness.blockingReasons, ...input.readiness.missingFields].join("; "),
+          description: input.readiness.blockingReasons.map((issue) => `${issue.label}. ${issue.action}`).join("\n"),
           metadata: { website_application_id: input.applicationRowId },
         }
       : null,

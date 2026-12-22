@@ -32,7 +32,7 @@ describe('admin customer intake', () => {
 
   it('refuses an invoice fee from the removed intake field or a stored offer', () => {
     const params = buildCreateCustomerParams(intakeForm({ invoiceDeliveryMethod: 'email' }), actor, company)
-    expect(() => buildIntakePriceSnapshot({ ...params, invoiceFeeSek: 19 }, offer, 'variable_monthly')).toThrow(/avgift för fakturan.*9 kap\. 27 § ellagen/)
+    expect(() => buildIntakePriceSnapshot({ ...params, invoiceFeeSek: 19 }, offer, 'variable_monthly')).toThrow(/avgift för fakturan enligt lag/)
     expect(() => buildIntakePriceSnapshot(params, { ...offer, invoice_fee_sek: 19 }, 'variable_monthly')).toThrow(/avgift för fakturan/)
     expect(() => buildIntakePriceSnapshot({ ...params, invoiceFeeSek: 0 }, offer, 'variable_monthly')).not.toThrow()
   })

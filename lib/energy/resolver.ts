@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { recordCanonicalEnergyEvent } from '@/lib/energy/canonicalEnergyEvents'
 import { normaliseSwedishAddress } from '@/lib/energy/address'
 import type {
@@ -1212,6 +1213,14 @@ async function freshPartnerAddressResolution(
   return cached
 }
 
+async function resolutionChosenByStaff(companyId: string, siteId: string, resolutionId: string): Promise<boolean> {
+  const { data, error } = await tenantSelect(companyId, 'customer_site_resolution', 'verified_by,source_claims')
+    .eq('customer_site_id', siteId).eq('id', resolutionId).maybeSingle()
+  if (error) throw error
+  const row = data as unknown as Record<string, unknown> | null
+  return Boolean(clean(row?.verified_by)) && isRecord(row?.source_claims) && row.source_claims.manual_grid_owner_confirmation === true
+}
+
 async function saveResolution(
   input: EnergyResolverInput,
   resolved: EnergyResolverResult,
@@ -1318,7 +1327,7 @@ async function saveResolution(
   if (input.customerSiteId) {
     const current = await supabaseService
       .from('customer_sites')
-      .select('resolution_status,address_status,facility_data_status,grid_owner_id,grid_area_code,price_area_code,address_hash,metadata')
+      .select('resolution_id,resolution_status,address_status,facility_data_status,grid_owner_id,grid_area_code,price_area_code,address_hash,metadata')
       .eq('id', input.customerSiteId)
       .eq('company_id', input.companyId)
       .maybeSingle()
@@ -1352,7 +1361,12 @@ async function saveResolution(
       !resolvedGridOwnerId &&
       !resolvedGridAreaCode
 
-    if ((!protectedManualVerification || fullyVerifiedResolution) && !skipSiteResolutionRebind) {
+    // A grid owner chosen by staff is never replaced by a lookup (owner decision).
+    const chosenByStaff = clean(currentRow?.grid_owner_id) && clean(currentRow?.resolution_id)
+      ? await resolutionChosenByStaff(input.companyId, input.customerSiteId, String(currentRow?.resolution_id))
+      : false
+
+    if (!chosenByStaff && (!protectedManualVerification || fullyVerifiedResolution) && !skipSiteResolutionRebind) {
       const siteUpdate: Record<string, unknown> = {
         grid_owner_id: resolvedGridOwnerId,
         grid_area_code: resolvedGridAreaCode,

@@ -1,9 +1,10 @@
 // Kundresan utan anläggnings-ID: registrering → signeringslänk med fullmakt → uppgifterna från nätägaren registreras
 // → avtalet får sin mätpunkt → komplett byte som väntar på produktionsgodkännande. Simuleringarna står överst i kundresan.e2e.test.ts.
-//  - Extra här: nätägarens svar lämnas per telefon och personalen skriver in det i kundkortets formulär (FYND F24, se nedan).
+//  - Extra här: brevlådans IMAP-server, nätägarens DKIM-nyckel och nätägarens handläggare (helpers/kundresan/natagarpost.ts).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { afterResponse, form, runCustomerCron, startJourney, type Journey } from './helpers/kundresan/resa'
+import { afterResponse, runCustomerCron, startJourney, type Journey } from './helpers/kundresan/resa'
 import type { Company } from './helpers/kundresan/bolag'
+import { gridOwnerReplies, openGridOwnerMailRoute, sendGridOwnerMail, GRID_DESK } from './helpers/kundresan/natagarpost'
 import { registerByStaff } from './helpers/kundresan/kund'
 import { activeCompany, ADDRESS, CUSTOMERS, sendQueuedMail, signByLink, START, switches, type Offers } from './helpers/kundresan/stationer'
 
@@ -13,6 +14,7 @@ describe('kundresan utan anläggnings-ID', () => {
   beforeAll(async () => {
     j = await startJourney('2027-01-04T08:00:00Z');
     ({ company, offers } = await activeCompany(j))
+    await openGridOwnerMailRoute(j, company)
     await j.stack.failures()
     j.mail.length = 0
   }, 400_000)
@@ -33,38 +35,41 @@ describe('kundresan utan anläggnings-ID', () => {
     expect(await j.stack.failures()).toEqual([])
   }, 60_000)
 
-  // FYND F24: för en kund som personalen registrerar blir nätägaren aldrig "verifierad" på anläggningen, trots att personalen har valt
-  // nätägare och nätområde. Begäran om anläggnings-ID skickas därför aldrig, varken av jobben eller från en skärm
-  // (lib/customer-operations/requestMissingFacilityInformation.ts). Blir testet rött är felet rättat: vänd det till ett vanligt it.
-  it.fails('nätägaren får en begäran om anläggnings-ID med fullmakten', async () => {
-    const requests = await j.stack.query(`select id from public.grid_owner_information_requests where company_id = $1`, [company.companyId])
-    expect(requests).toHaveLength(1)
-  })
+  // F24: personalens val av nätägare räcker. Begäran går i väg när kunden har signerat, utan att någon trycker på något.
+  it('nätägaren får en begäran om anläggnings-ID med fullmakten', async () => {
+    const [chosen] = await j.stack.query<Record<string, unknown>>(`select r.verified_by, r.source_claims->>'source' as source, r.resolved_at is not null as dated, s.grid_owner_id, s.grid_area_code, s.price_area_code
+      from public.customer_sites s join public.customer_site_resolution r on r.id = s.resolution_id where s.company_id = $1`, [company.companyId])
+    expect(chosen).toEqual({ verified_by: company.staff, source: 'admin_customer_intake', dated: true, grid_owner_id: company.gridOwnerId, grid_area_code: 'TES', price_area_code: 'SE3' })
+    const [request, ...more] = await sendGridOwnerMail(j)
+    expect(more).toEqual([])
+    expect(request.to).toEqual([GRID_DESK])
+    expect(request.text).toContain('GX-FIR-')
+    expect(request.attachments.map((file) => file.filename)).toEqual([expect.stringMatching(/^fullmakt-.*\.pdf$/)])
+    expect(await j.stack.query(`select status from public.grid_owner_information_requests where company_id = $1`, [company.companyId])).toEqual([{ status: 'waiting_manual_response' }])
+    expect(await j.stack.failures()).toEqual([])
+  }, 60_000)
 
-  it('när anläggnings-ID:t är registrerat får avtalet sin mätpunkt och bytet skapas', async () => {
-    const [site] = await j.stack.query<{ id: string; customer_id: string }>(`select id, customer_id from public.customer_sites where company_id = $1`, [company.companyId])
-    await j.actAs(company.staff, company.companyId)
-    const { saveCustomerSiteAction, saveMeteringPointAction } = await import('@/app/admin/customers/[id]/actions')
-    await saveCustomerSiteAction(form({ id: site.id, customer_id: site.customer_id, site_name: 'Hemmet', facility_id: customer.facilityId, site_type: 'consumption', status: 'active', site_flow_type: 'switch', move_in_date: START,
-      grid_owner_id: company.gridOwnerId, price_area_code: 'SE3', annual_consumption_kwh: '8000', street: ADDRESS.street, postal_code: ADDRESS.postalCode, city: ADDRESS.city, country: 'SE' }))
-    await saveMeteringPointAction(form({ customer_id: site.customer_id, site_id: site.id, meter_point_id: customer.facilityId, site_facility_id: customer.facilityId, status: 'active', measurement_type: 'consumption', reading_frequency: 'hourly',
-      ediel_metering_method: 'Z04', grid_owner_id: company.gridOwnerId, price_area_code: 'SE3', is_settlement_relevant: 'on' }))
+  it('när nätägaren svarar med anläggnings-ID:t får avtalet sin mätpunkt och bytet skapas', async () => {
+    const request = j.mail.find((mail) => mail.to.includes(GRID_DESK))!
+    const result = await gridOwnerReplies(request, ['Hej,', '', `Ärende: ${request.text.match(/GX-FIR-[0-9A-F]+/)![0]}`, `Anläggnings-ID: ${customer.facilityId}`, `Mätpunkts-ID: ${customer.facilityId}`, 'Nätområde: TES', 'Elområde: SE3', '', 'Mellansjö Elnät'])
+    expect(result, JSON.stringify(result)).toMatchObject({ ok: true })
     await afterResponse()
     await runCustomerCron()
     const [point] = await j.stack.query<Record<string, unknown>>(`select id, ediel_metering_point_id, grid_owner_ediel_id, grid_area_code from public.metering_points where company_id = $1`, [company.companyId])
-    // F25: nätområdet följer med från anläggningen. F26: uppgiften skapas med bolaget. F27: nätägaren finns kvar när anläggningen sparas.
     expect(point).toMatchObject({ ediel_metering_point_id: customer.facilityId, grid_owner_ediel_id: '61234', grid_area_code: 'TES' })
     expect(await contracts()).toMatchObject([{ status: 'signed', metering_point_id: point.id }])
     expect(await switches(j, company)).toHaveLength(1)
     expect(await j.stack.failures()).toEqual([])
   }, 60_000)
 
-  // Här stannar resan: bytet väntar på plattformens godkännande av bolagets produktionsutskick, som ligger utanför systemet.
+  // Här stannar resan: bytet väntar på att bolaget aktiveras för skarp Ediel-trafik, vilket ligger utanför systemet.
   // Spärren öppnas inte för hand här. Z03 till slutfaktura prövas i kundresan.e2e.test.ts.
-  it('bytet är komplett och väntar bara på godkännandet för produktionsutskick', async () => {
-    const [request] = await j.stack.query<{ lifecycle_block_source: string; codes: string[]; same_contract: boolean; requested_start_date: string }>(`select s.lifecycle_block_source, s.requested_start_date::text, s.contract_id = c.id and s.metering_point_id = c.metering_point_id as same_contract,
-      array(select b->>'code' from jsonb_array_elements(s.metadata->'supplier_switch_blockers') b order by 1) as codes from public.supplier_switch_requests s join public.customer_contracts c on c.company_id = s.company_id where s.company_id = $1`, [company.companyId])
-    expect(request).toEqual({ lifecycle_block_source: 'production_send_locked', same_contract: true, requested_start_date: START,
-      codes: ['production_route_profile_not_ready', 'production_send_locked', 'receiver_certificate_missing', 'route_not_send_ready', 'security_policy_not_approved'] })
+  it('bytet är komplett och väntar bara på att bolaget aktiveras för skarp trafik', async () => {
+    const [request] = await j.stack.query<{ reason: string; codes: string[]; same_contract: boolean; requested_start_date: string; checked_again: boolean }>(`select s.metadata->'dispatch_blocker'->>'reason_code' as reason, s.requested_start_date::text, s.contract_id = c.id and s.metering_point_id = c.metering_point_id as same_contract,
+      exists(select 1 from public.gridex_list_held_supplier_switches_v1(20, now() + interval '1 day') h where h.request_id = s.id) as checked_again,
+      array(select distinct b->>'code' from jsonb_array_elements(s.metadata->'dispatch_blocker'->'blockers') b order by 1) as codes from public.supplier_switch_requests s join public.customer_contracts c on c.company_id = s.company_id where s.company_id = $1`, [company.companyId])
+    // checked_again: systemets återkommande kontroll tar bytet vidare av sig själv när bolaget är aktiverat.
+    expect(request).toEqual({ reason: 'production_not_activated', same_contract: true, requested_start_date: START, checked_again: true,
+      codes: ['production_not_activated'] })
   })
 })

@@ -7,6 +7,7 @@ import { ensureManualSupplierInformationForSite } from '@/lib/customer-operation
 import { GRIDEX_OWN_REVIEW_REASONS } from '@/lib/customer-operations/manualSupplierReadiness'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
+import { tenantUpdate } from '@/lib/supabase/tenantQuery'
 
 type JsonRecord = Record<string, unknown>
 type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
@@ -35,6 +36,22 @@ async function informationRequestContractId(input: {
   return typeof contractId === 'string' && contractId.trim() ? contractId.trim() : null
 }
 
+/**
+ * The signed contract's switch job was parked until the grid owner answered,
+ * and nothing else wakes it. When only the way out is closed, the job goes on:
+ * it creates the switch and holds it for the same reason, and the held switch
+ * is then checked again by itself until it can be sent.
+ */
+async function resumeParkedSwitchJob(input: { companyId: string; customerId: string; siteId: string; contractId: string | null }) {
+  const now = new Date().toISOString()
+  let query = tenantUpdate(input.companyId, 'customer_operation_jobs', { status: 'queued', attempts: 0, run_after: now, updated_at: now })
+    .eq('customer_id', input.customerId).eq('customer_site_id', input.siteId)
+    .eq('job_type', 'start_supplier_switch').eq('status', 'waiting_response')
+    .eq('result->>redirect', 'manual_facility_information_request')
+  if (input.contractId) query = query.eq('payload->>contract_id', input.contractId)
+  const { error } = await query
+  if (error) throw error
+}
 
 export type FacilityResponseOrchestratorResult = Awaited<ReturnType<typeof completeFacilityLookup>> & {
   intakeDecision: Awaited<ReturnType<typeof evaluateCustomerIntake>> | null
@@ -93,16 +110,17 @@ export async function completeFacilityLookupAndRunNextSteps(input: CompleteFacil
       }
 
       if (!supplierSwitchResult) {
+        const contractId = await informationRequestContractId({
+          companyId: input.companyId,
+          requestId: input.requestId,
+          customerId: completion.customerId,
+          siteId: completion.customerSiteId,
+        })
         intakeDecision = await evaluateCustomerIntake({
           companyId: input.companyId,
           customerId: completion.customerId,
           siteId: completion.customerSiteId,
-          contractId: await informationRequestContractId({
-            companyId: input.companyId,
-            requestId: input.requestId,
-            customerId: completion.customerId,
-            siteId: completion.customerSiteId,
-          }),
+          contractId,
           actorUserId,
           apply: true,
           autoEnsureFacilityLookup: false,
@@ -119,6 +137,9 @@ export async function completeFacilityLookupAndRunNextSteps(input: CompleteFacil
             source: input.source === 'ediel_inbound' ? 'ediel_inbound' : input.source === 'manual' ? 'manual' : 'system',
             skipZ01Finalization: true,
           })
+        } else if (completion.meteringPointRecordId && intakeDecision.blockers.length > 0
+          && intakeDecision.blockers.every((blocker) => blocker.source === 'route_readiness')) {
+          await resumeParkedSwitchJob({ companyId: input.companyId, customerId: completion.customerId, siteId: completion.customerSiteId, contractId })
         }
       }
 

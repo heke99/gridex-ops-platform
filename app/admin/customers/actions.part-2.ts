@@ -1064,6 +1064,8 @@ export async function createCustomerGraph(
           metadata: {
             billing: billingSnapshot,
             addressSource: "admin_customer_intake",
+            // Staff's choice counts as verified by staff; recorded with who and when at the first site preparation.
+            ...(normalizedGridOwnerId ? { gridOwnerSource: "staff_choice" } : {}),
             ...supplyStart.metadata,
           },
           created_by: params.actorUserId,

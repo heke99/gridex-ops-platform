@@ -625,26 +625,31 @@ export function assessWebsiteApplicationReadiness(
     "power_of_attorney_accepted",
     "fullmakt_accepted",
   ]);
-  const termsAccepted = firstBoolean(input, [
+  // The published API carries the customer's acceptances per document in legal_acceptances; consents is the older form.
+  // The package is matched document by document before anything is stored, so it is accepted as a whole or not at all.
+  const acceptances = readPath(input, "legal_acceptances") ?? readPath(input, "legalAcceptances");
+  const legalPackageAccepted = Array.isArray(acceptances) && acceptances.length > 0
+    && acceptances.every((row) => readPath(row, "accepted") === true);
+  const termsAccepted = legalPackageAccepted || firstBoolean(input, [
     "consents.terms",
     "consents.terms_accepted",
     "consents.customer_terms",
     "terms_accepted",
     "accepted_terms",
   ]);
-  const privacyAccepted = firstBoolean(input, [
+  const privacyAccepted = legalPackageAccepted || firstBoolean(input, [
     "consents.privacy_policy",
     "consents.privacy_policy_accepted",
     "consents.privacy_accepted",
     "consents.gdpr_accepted",
   ]);
-  const withdrawalAccepted = firstBoolean(input, [
+  const withdrawalAccepted = legalPackageAccepted || firstBoolean(input, [
     "consents.withdrawal",
     "consents.withdrawal_info",
     "consents.withdrawal_accepted",
     "consents.cooling_off_accepted",
   ]);
-  const priceTermsAccepted = firstBoolean(input, [
+  const priceTermsAccepted = legalPackageAccepted || firstBoolean(input, [
     "consents.price_terms",
     "consents.price_snapshot",
     "consents.price_terms_accepted",

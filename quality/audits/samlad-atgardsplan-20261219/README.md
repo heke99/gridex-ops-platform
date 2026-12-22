@@ -214,6 +214,12 @@ Fler punkter i Ediel-zonen, funna av kundresetestet (oförändrade av oss):
 7. `app/admin/platform/go-live/[companyId]/route-wizard/actions.ts` skapar vägen med "PRODAT", men `routeDecisionEngine` väntar "23-DDQ-PRODAT".
 8. `__tests__/ediel-z03-dispatch-window.test.ts` (låst för oss) behöver tre mockar för de nya kontrollerna, annars är tre fall röda: `resolveSwitchEnvironment` → `{ ok: true, environment: input.requested ?? 'production' }`, `ensureSwitchSendBasis` → `{ ok: true, written: false }`, `missingSwitchSignedSources` → `[]`. Med dem är filen grön, 33 av 33.
 
+**Vid sammanslagning med #1607** (uppgifter från Ediel-sessionen 2026-12-22, prövas vid sammanslagningen)
+
+- `20261223820000` ersätter `gridex_store_billing_underlay`. Vår `20261222341000` kräver den gamla kroppens hash och behöver en ny migrering som behåller båda ändringarna.
+- Interna larmmejl köas utan `email_audience`. De får inte räknas som kundmejl och hållas av `verifiedSenderRule`.
+- Kontrollen för skyddade kunder (`protectedCustomerAccess`) i `app/api/admin/powers-of-attorney/[powerOfAttorneyId]/document/route.ts` och `app/api/admin/customer-documents/[documentId]/route.ts` ska finnas kvar.
+
 **Vid driftsättning, utöver 3.1**
 
 - Migreringar och kod läggs ut tillsammans. `875000` går efter koden.

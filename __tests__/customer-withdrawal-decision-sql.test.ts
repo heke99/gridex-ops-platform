@@ -23,6 +23,7 @@ const CREDITS = ['20261222282000_capway_credit_note_deduction_on_next_invoice.sq
   '20261222332000_invoice_credit_deduction_amount_to_pay.sql', '20261222380000_credit_note_capped_at_amount_to_pay.sql', '20261222381000_customer_credit_balance_read.sql',
   '20261222641000_invoice_file_credit_deduction.sql', '20261222660000_credit_deduction_all_delivery_paths.sql', '20261222690000_manual_credit_deduction_approval.sql',
   '20261222890300_consolidated_invoice_legal_information.sql', '20261222890400_single_credit_note_preview_and_read.sql', '20261222890500_credit_guards_run_as_owner.sql', '20261222890700_group_invoice_credit_notes.sql']
+const SUPPLY_END = ['20261222412000_final_invoice_task_states_last_billing_day.sql', '20261222985950_supply_end_of_withdrawn_contract.sql']
 const REFUNDS = '20261222995100_customer_refunds.sql'
 const id = (n: number) => `98000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex')
@@ -167,6 +168,7 @@ beforeAll(async () => {
   for (const file of CREDITS) await db.exec(readMigration(file))
   if (process.env.WITHOUT_DECISION !== '1') await db.exec(readMigration(DECISION))
   await db.exec(readMigration(REFUNDS))
+  for (const file of SUPPLY_END) await db.exec(readMigration(file))
   // Ersatta innersta kontroller: läsning av rå Ediel-text och transportkvitto (oförändrade av migreringen).
   await db.exec(`set check_function_bodies = off;
     create or replace function gridex_bilateral_prodat.lock_supply_v1() returns void language sql as 'select null::void';
@@ -339,6 +341,46 @@ describe('ånger av ett levererat avtal', { timeout: 60_000 }, () => {
     expect(await settle(decision)).toMatchObject({ status: 'decided' })
     expect(await caseRow(A)).toEqual({ status: 'resolved', decision: expected })
     expect((await tasks(A))[0].status).toBe('done')
+  })
+
+  /** Leveransen upphör. Bara utlösaren för leveransslutet körs; tidigare kvitton på slutet hör till andra prov. */
+  const endSupply = async () => {
+    await db.exec(`alter table public.customer_supply_periods enable always trigger trg_supply_end_followup`)
+    await replica(async () => {
+      await db.query(`update public.customer_contracts set binding_months = 24 where id = $1`, [A.old])
+      await db.query(`update public.customer_supply_periods set status = 'ended', end_date = $2::date where id = $1`, [A.period, current])
+    })
+    return (await rows<{ task_type: string; description: string }>(`select task_type, description from public.customer_operation_tasks where company_id = $1 and customer_id = $2
+      and status in ('open', 'in_progress', 'blocked') and task_type in ('break_fee_review', 'final_invoice_pending', 'withdrawal_supply_end') order by task_type`, [A.company, A.customer]))
+  }
+
+  it('leveransslut utan ånger: brytavgiften bedöms och perioden slutfaktureras, som förut', async () => {
+    const open = await endSupply()
+    expect(open.map((row) => row.task_type)).toEqual(['break_fee_review', 'final_invoice_pending'])
+    expect(open[1].description).not.toContain('ångrat')
+  })
+
+  it('leveransslut efter en ånger som gäller: ingen brytavgift, och leveransen är avslutad', async () => {
+    await register(A, A.old)
+    await decide(A, A.old, 'valid')
+    const [final, ...rest] = await endSupply()
+    expect(rest).toEqual([])
+    const day = await plus(previous, 5), before = await plus(previous, 4)
+    expect(final).toMatchObject({ task_type: 'final_invoice_pending', description: expect.stringContaining(`Besluta först om ersättningen, under Ånger på avtalet. Fakturera högst elen till och med ${before}`) })
+    expect(final.description).toContain(`Elen från och med ${day} faktureras inte.`)
+  })
+
+  it('leveransslut när kunden inte ska betala något: ingen slutfaktura begärs', async () => {
+    await register(A, A.old)
+    await settle('none')
+    expect(await endSupply()).toEqual([])
+  })
+
+  it.each([['valid', []], ['invalid', ['break_fee_review']]])('beslutet %s efter leveransslutet avgör om brytavgiften ska bedömas', async (decision, left) => {
+    await register(A, A.old)
+    expect((await endSupply()).map((row) => row.task_type)).toContain('break_fee_review')
+    await decide(A, A.old, decision)
+    expect((await tasks(A, 'break_fee_review')).filter((row) => row.status === 'open').map(() => 'break_fee_review')).toEqual(left)
   })
 
   it('betalda fakturor återbetalas när ersättningen är beslutad, senast 14 dagar efter ångern', async () => {
