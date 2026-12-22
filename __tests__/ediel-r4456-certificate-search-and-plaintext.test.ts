@@ -2,7 +2,7 @@
 // Klartext när mottagaren bara har utgångna certifikat, och en katalogsökning per adress och timme.
 // Migreringarna körs i PGlite. Koden läser och skriver samma databas; bara LDAP-svaret är låtsat.
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, X509Certificate } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,6 +21,7 @@ import { refreshExpiringRecipientCertificates, selectExpiringRecipients, supabas
 import { getEdielOutboundReadinessBlocker } from '@/lib/ediel/outbox/readinessGuard'
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 import { fetchReceiverCertificatesFromExpisoft } from '@/lib/ediel/security/expisoftCertificateDirectory'
+import { resolveOutboundRecipientCertificate } from '@/lib/ediel/security/outboundRecipientCertificate'
 import { recipientCertificatePresent } from '@/lib/ediel/security/recipientCertificatePlaintext'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 
@@ -33,7 +34,7 @@ const TRUST = ['20260930163734_ediel_versioned_certificate_trust_authority_v1.sq
 const refusal = 'transport_exception_actual_approved_plaintext_source_required'
 const past = new Date(Date.now() - 86_400_000).toISOString(), future = new Date(Date.now() + 90 * 86_400_000).toISOString()
 let db: PGlite, dir: string, authority: Row | null = null
-let trust: { anchors: string[]; crls: string[] }
+let trust: { anchors: string[]; crls: string[] }, staleCrl: string
 const certs = {} as Record<'long' | 'short' | 'other' | 'old' | 'withdrawn', { pem: string; der: Buffer }>
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
@@ -95,6 +96,9 @@ beforeAll(async () => {
   }
   execFileSync('openssl', ['ca', '-config', 'ca.cnf', '-revoke', 'withdrawn.pem'], { stdio: 'ignore', cwd: dir })
   execFileSync('openssl', ['ca', '-config', 'ca.cnf', '-gencrl', '-crldays', '3', '-out', 'crl.pem'], { stdio: 'ignore', cwd: dir })
+  // The newest list there is has run out: one day old, its next was due an hour ago.
+  execFileSync('openssl', ['ca', '-config', 'ca.cnf', '-gencrl', '-crl_lastupdate', stamp(-1), '-crl_nextupdate', stamp(-1 / 24), '-out', 'stale.pem'], { stdio: 'ignore', cwd: dir })
+  staleCrl = readFileSync(p('stale.pem'), 'utf8')
   trust = { anchors: [readFileSync(p('ca.pem'), 'utf8')], crls: [readFileSync(p('crl.pem'), 'utf8')] }
   db = new PGlite()
   await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
@@ -119,6 +123,8 @@ beforeAll(async () => {
   for (const name of TRUST) await db.exec(migration(name))
   for (const name of ['20261006205324_ediel_production_all_family_smime.sql', '20261208580000_ediel_ack_plaintext_tls_stage.sql',
     '20261208830000_ediel_prodat_plaintext_without_recipient_certificate_stage.sql', SUBJECT]) await db.exec(migration(name))
+  const ended = migration('20261228800000_ediel_ended_route_certificate_uses_other_valid.sql')
+  await db.exec(ended.slice(ended.indexOf('CREATE FUNCTION'), ended.indexOf('DO $migration$')))
 }, 180_000)
 afterAll(async () => { await db?.close(); if (dir) rmSync(dir, { recursive: true, force: true }) })
 
@@ -470,5 +476,43 @@ describe('TR.15 one directory search per address and hour', () => {
     await db.exec(`ALTER TABLE gridex_certificate_trust.directory_searches DISABLE TRIGGER USER; UPDATE gridex_certificate_trust.directory_searches SET requested_at=requested_at-interval '6 minutes'; ALTER TABLE gridex_certificate_trust.directory_searches ENABLE TRIGGER USER`)
     expect(claim.search).toBe(true)
     await expect(lookup()).rejects.toThrow('misslyckades'); expect(io.search).not.toHaveBeenCalled()
+  })
+})
+
+describe('TR.14 the database and the code agree when the certificate on the route has ended', () => {
+  const print = (name: keyof typeof certs) => createHash('sha256').update(certs[name].der).digest('hex')
+  async function stored(name: keyof typeof certs, change: Row = {}) {
+    const x509 = new X509Certificate(certs[name].pem), from = new Date(x509.validFrom).toISOString(), to = new Date(x509.validTo).toISOString()
+    return certificate({ public_certificate_pem: certs[name].pem, valid_from: from, certificate_valid_from: from, valid_to: to, certificate_valid_to: to, ...change })
+  }
+  async function both(routeCertificate: string, names: Array<keyof typeof certs>, crl: string) {
+    authority = { registrationId: 'synthetic', companyId: A, environment: 'production', receiverEdielId: RECEIVER, registerVersion: 'v1', originalReference: 'synthetic://o', originalSha256: 'a'.repeat(64),
+      authorizationReference: 'synthetic://a', validFrom: past, validTo: future, recipientFingerprints: names.map(print), anchors: trust.anchors, intermediates: [], crls: [crl] }
+    const code = await resolveOutboundRecipientCertificate({ companyId: A, environment: 'production', certificateId: routeCertificate, receiverEdielId: RECEIVER, messageFamily: 'UTILTS', businessCode: 'E66', smtpTo: EMAIL })
+      .then(result => result.recipientCertificates.map(leaf => leaf.id), () => 'held' as const)
+    const database = (await q<{ pass: boolean }>('SELECT gridex_certificate_trust.ended_route_certificate_may_pass_v1($1,$2,$3,$4) pass', [A, routeCertificate, 'UTILTS', RECEIVER]))[0].pass
+      ? (await q<{ id: string }>('SELECT gridex_certificate_trust.valid_recipient_certificates_v1($1,$2,$3) id', [A, 'production', RECEIVER])).map(row => row.id) : 'held' as const
+    return { code, database }
+  }
+  describe.each([['a fresh list', () => trust.crls[0]], ['the previous list', () => staleCrl]] as const)('with %s', (_name, crl) => {
+    it('ended and valid: both choose the valid one', async () => {
+      const ended = await stored('old'), valid = await stored('long')
+      expect(await both(ended, ['old', 'long'], crl())).toEqual({ code: [valid], database: [valid] })
+    })
+    it('ended and revoked: both hold', async () => {
+      const ended = await stored('old'); await stored('withdrawn', { status: 'revoked' })
+      expect(await both(ended, ['old', 'withdrawn'], crl())).toEqual({ code: 'held', database: 'held' })
+    })
+    it('ended, valid and one revoked only in the list: the code reads the list and leaves the revoked one out', async () => {
+      const ended = await stored('old'), valid = await stored('long'), revoked = await stored('withdrawn')
+      const result = await both(ended, ['old', 'long', 'withdrawn'], crl())
+      expect(result.code).toEqual([valid]); expect([...result.database].sort()).toEqual([valid, revoked].sort())
+    })
+    it('only ended, or only company B has a valid one: both hold', async () => {
+      const ended = await stored('old')
+      expect(await both(ended, ['old'], crl())).toEqual({ code: 'held', database: 'held' })
+      await stored('long', { company_id: B })
+      expect(await both(ended, ['old', 'long'], crl())).toEqual({ code: 'held', database: 'held' })
+    })
   })
 })

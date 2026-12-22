@@ -638,6 +638,7 @@
     "20261228300000_ediel_recipient_certificate_expired_and_directory_searches.sql": "41c7e569f58280ab13e51fa9ecbce3ae6d75741cdd663b1d4837ba42d77eb665",
     "20261228400000_ediel_certificate_affected_companies.sql": "09680a55097d9f2aa6a20f26329ba03a3efa6c43a5a70736c473a7165dcf5131",
     "20261228600000_ediel_leading_zero_rejection_and_saved_syntax_decision.sql": "de7a2e86b008813fffd92381724d5ae5e1a16f3b14a26355da278b46766f76f0",
-    "20261228700000_ediel_e73_dgi_any_valid_recipient_certificate.sql": "d8ee6f2506c2069d608b630c43337a52c666cd2883d1baecf28265502edc427f"
+    "20261228700000_ediel_e73_dgi_any_valid_recipient_certificate.sql": "d8ee6f2506c2069d608b630c43337a52c666cd2883d1baecf28265502edc427f",
+    "20261228800000_ediel_ended_route_certificate_uses_other_valid.sql": "dac4167645ed06af32ab5c9816927fc9e63619429401dafc2caf1e48cbdad192"
   }
 }
