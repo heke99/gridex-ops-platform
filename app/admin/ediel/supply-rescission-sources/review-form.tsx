@@ -23,8 +23,9 @@ export default function RescissionReviewForm({artifact,userId,busy,onSubmit}:{ar
   <label className="block">Motivering<textarea aria-label="Motivering" name="reason" required maxLength={2000} className={control}/></label>
   <label className="block">Var finns det rättsliga stödet?<input aria-label="Var finns det rättsliga stödet?" name="locator" maxLength={2000} className={control}/></label>
   <label className="block">Ordagrant utdrag ur originalet<textarea aria-label="Ordagrant utdrag ur originalet" name="quote" maxLength={2000} className={control}/></label>
-  {artifact.mimeType==='application/pdf'&&<fieldset className="space-y-2 rounded border border-gray-400 p-3"><legend>Intyg när utdraget inte går att läsa maskinellt i PDF-filen</legend>
-   <p>Systemet söker först efter utdraget i filen. I många PDF-filer går texten inte att läsa så. Öppna då originalet, kontrollera utdraget själv och intyga på vilken sida det står. Intyget sparas med ditt namn, tidpunkten, sidan och filens kontrollsumma.</p>
+  {artifact.mimeType==='application/pdf'&&<fieldset className="space-y-2 rounded border border-gray-400 p-3"><legend>Intyg om utdraget</legend>
+   <p>Originalet är en PDF. För att godkänna behöver du öppna det, kontrollera utdraget själv och intyga på vilken sida det står. Intyget sparas med ditt namn, tidpunkten, sidan och filens kontrollsumma.</p>
+   <p>Ett sidnummer efter filens sista sida stoppas. I en del PDF-filer går sidantalet inte att läsa, och då kontrolleras inte sidnumret. Kontrollera det därför alltid själv.</p>
    <label className="block">Sida i originalet<input aria-label="Sida i originalet" type="number" name="attestedPage" min={1} max={9999} step={1} className={control}/></label>
    <label className="flex items-start gap-2"><input type="checkbox" name="attested" value="yes" className="mt-1"/><span>Jag har läst originalet och intygar att utdraget står ordagrant på den angivna sidan.</span></label></fieldset>}
   <button className={button} disabled={busy}>Registrera granskning</button></form>
