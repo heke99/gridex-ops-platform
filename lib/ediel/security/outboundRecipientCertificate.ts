@@ -259,7 +259,8 @@ export function recipientCertificateTrustBlocker(): string {
  * latest-row or explicit-id shortcut may silently discard a required leaf.
  * TR.12, TR.14: every certificate valid now is used. One that has expired, is not
  * yet valid or is revoked in the CRL is skipped with its reason; without a valid
- * one the set is held. Any other fault in any of them still holds the whole set. */
+ * one the set is held. Nothing is encrypted to a skipped one, so its other faults are not judged. Any other
+ * fault in a certificate that is valid now holds the whole set. */
 export async function selectRecipientCertificateSet(input: {
   rows: readonly CertificateRow[]; scope: EdielCertificateTrustScope & {
     receiverSubaddress?: string | null; messageFamily?: string | null; businessCode?: string | null; certificateEnvironment?: string | null; smtpTo?: string | null

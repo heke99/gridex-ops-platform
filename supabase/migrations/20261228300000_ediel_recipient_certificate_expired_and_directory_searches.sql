@@ -1,7 +1,8 @@
 -- r4456 TR.12, TR.15.
 -- 1) Klartextregeln räknar bara mottagarcertifikat som inte har gått ut. Okänt slutdatum räknas som
 --    att certifikat finns. Ett certifikat som rutten pekar ut hindrar klartext så länge det inte är
---    ett utgånget mottagarcertifikat för samma mottagare. Alla andra villkor är oförändrade.
+--    ett utgånget mottagarcertifikat för samma mottagare. Saknas certifikat helt krävs dessutom ett
+--    färskt svar från katalogen att inget finns. Alla andra villkor är oförändrade.
 -- 2) Klartextlarmet får en orsak: missing (inget certifikat) eller expired (bara utgångna).
 -- 3) Logg över sökningar i certifikatkatalogen. Databasen släpper fram högst en sökning per adress
 --    och timme för hela plattformen. Övriga får det publika svaret ur loggen.
@@ -35,34 +36,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   AND x.purpose IN ('encryption','both') AND x.status NOT IN ('archived','deleted')
 $$;
 REVOKE ALL ON FUNCTION gridex_certificate_trust.recipient_certificates_v1(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
-
-CREATE OR REPLACE FUNCTION gridex_transport_exception.prodat_plaintext_without_certificate_v1(c uuid, m public.ediel_messages) RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
- SELECT coalesce(
-  c IS NOT NULL AND m.id IS NOT NULL AND m.company_id = c
-  AND m.direction = 'outbound' AND m.environment = 'production'
-  AND upper(btrim(m.message_family, E' \t\r\n\x0B\f')) = 'PRODAT'
-  AND m.communication_route_id IS NOT NULL
-  AND EXISTS (SELECT FROM public.ediel_route_profiles p WHERE p.company_id = c AND p.communication_route_id = m.communication_route_id)
-  AND NOT EXISTS (
-   SELECT FROM public.ediel_route_profiles p
-    WHERE p.company_id = c AND p.communication_route_id = m.communication_route_id
-      AND (p.tls_required IS NOT TRUE
-        OR lower(coalesce(btrim(p.transport_security_mode, E' \t\r\n\x0B\f'), '')) = 'needs_verification'
-        OR nullif(btrim(coalesce(p.receiver_ediel_id, m.receiver_ediel_id)), '') IS NULL
-        OR EXISTS (SELECT FROM unnest(ARRAY[p.receiver_certificate_id, p.certificate_id]) r(id)
-             WHERE r.id IS NOT NULL AND NOT EXISTS (
-               SELECT FROM gridex_certificate_trust.recipient_certificates_v1(c, coalesce(p.receiver_ediel_id, m.receiver_ediel_id)) x
-                WHERE x.certificate_id = r.id AND x.ended))
-        OR EXISTS (SELECT FROM gridex_certificate_trust.recipient_certificates_v1(c, coalesce(p.receiver_ediel_id, m.receiver_ediel_id)) x
-             WHERE NOT x.ended)
-        OR NOT EXISTS (SELECT FROM gridex_certificate_trust.plaintext_no_certificate_alarms a
-             WHERE a.company_id = c AND a.message_id = m.id AND a.environment = 'production'
-               AND a.receiver_ediel_id = coalesce(p.receiver_ediel_id, m.receiver_ediel_id)
-               AND a.message_family = 'PRODAT' AND a.mandatory_tls))
-  ), false)
-$$;
-REVOKE ALL ON FUNCTION gridex_transport_exception.prodat_plaintext_without_certificate_v1(uuid, public.ediel_messages) FROM PUBLIC, anon, authenticated, service_role;
 
 -- Äldre larmrader saknar orsak och visas utan den.
 ALTER TABLE gridex_certificate_trust.plaintext_no_certificate_alarms
@@ -115,6 +88,47 @@ CREATE INDEX directory_searches_address_time ON gridex_certificate_trust.directo
 ALTER TABLE gridex_certificate_trust.directory_searches ENABLE ROW LEVEL SECURITY;
 ALTER TABLE gridex_certificate_trust.directory_searches FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON gridex_certificate_trust.directory_searches FROM PUBLIC,anon,authenticated,service_role;
+
+-- Saknas certifikat helt krävs att katalogens senaste svar för adressen är att inget certifikat finns.
+-- Koden söker om svaret är äldre än en timme. Den andra timmen är marginal fram till sändningen.
+CREATE FUNCTION gridex_certificate_trust.directory_has_no_certificate_v1(p_address text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT coalesce((SELECT s.result='not_found' AND s.requested_at>clock_timestamp()-interval '2 hours'
+  FROM gridex_certificate_trust.directory_searches s
+  WHERE s.address=lower(btrim(p_address)) AND s.answered_by IS NULL AND s.result<>'pending'
+  ORDER BY s.requested_at DESC LIMIT 1),false)
+$$;
+REVOKE ALL ON FUNCTION gridex_certificate_trust.directory_has_no_certificate_v1(text) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION gridex_transport_exception.prodat_plaintext_without_certificate_v1(c uuid, m public.ediel_messages) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ SELECT coalesce(
+  c IS NOT NULL AND m.id IS NOT NULL AND m.company_id = c
+  AND m.direction = 'outbound' AND m.environment = 'production'
+  AND upper(btrim(m.message_family, E' \t\r\n\x0B\f')) = 'PRODAT'
+  AND m.communication_route_id IS NOT NULL
+  AND EXISTS (SELECT FROM public.ediel_route_profiles p WHERE p.company_id = c AND p.communication_route_id = m.communication_route_id)
+  AND NOT EXISTS (
+   SELECT FROM public.ediel_route_profiles p
+    WHERE p.company_id = c AND p.communication_route_id = m.communication_route_id
+      AND (p.tls_required IS NOT TRUE
+        OR lower(coalesce(btrim(p.transport_security_mode, E' \t\r\n\x0B\f'), '')) = 'needs_verification'
+        OR nullif(btrim(coalesce(p.receiver_ediel_id, m.receiver_ediel_id)), '') IS NULL
+        OR EXISTS (SELECT FROM unnest(ARRAY[p.receiver_certificate_id, p.certificate_id]) r(id)
+             WHERE r.id IS NOT NULL AND NOT EXISTS (
+               SELECT FROM gridex_certificate_trust.recipient_certificates_v1(c, coalesce(p.receiver_ediel_id, m.receiver_ediel_id)) x
+                WHERE x.certificate_id = r.id AND x.ended))
+        OR EXISTS (SELECT FROM gridex_certificate_trust.recipient_certificates_v1(c, coalesce(p.receiver_ediel_id, m.receiver_ediel_id)) x
+             WHERE NOT x.ended)
+        OR (NOT EXISTS (SELECT FROM gridex_certificate_trust.recipient_certificates_v1(c, coalesce(p.receiver_ediel_id, m.receiver_ediel_id)))
+             AND NOT gridex_certificate_trust.directory_has_no_certificate_v1(m.receiver_email))
+        OR NOT EXISTS (SELECT FROM gridex_certificate_trust.plaintext_no_certificate_alarms a
+             WHERE a.company_id = c AND a.message_id = m.id AND a.environment = 'production'
+               AND a.receiver_ediel_id = coalesce(p.receiver_ediel_id, m.receiver_ediel_id)
+               AND a.message_family = 'PRODAT' AND a.mandatory_tls))
+  ), false)
+$$;
+REVOKE ALL ON FUNCTION gridex_transport_exception.prodat_plaintext_without_certificate_v1(uuid, public.ediel_messages) FROM PUBLIC, anon, authenticated, service_role;
 
 -- Bara en pågående sökning får ett svar, en gång. Allt annat är oföränderligt.
 CREATE FUNCTION gridex_certificate_trust.directory_search_guard_v1() RETURNS trigger

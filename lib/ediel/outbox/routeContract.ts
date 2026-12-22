@@ -9,7 +9,7 @@ import {
   type EdielRouteRuntimeRow,
 } from '@/lib/ediel/config'
 import { outboundRecipientCertificateScopeBlocker, recipientCertificateHasEnded, recipientCertificateRowStatus, RECIPIENT_CERTIFICATE_READ_STATUSES } from '@/lib/ediel/security/outboundRecipientCertificate'
-import { missingRecipientCertificatePlaintextApplies, recipientCertificatePresent } from '@/lib/ediel/security/recipientCertificatePlaintext'
+import { directoryCertificateAnswer, missingRecipientCertificatePlaintextApplies, recipientCertificateState } from '@/lib/ediel/security/recipientCertificatePlaintext'
 import { supabaseService } from '@/lib/supabase/service'
 import { expectedApplicationReference } from '@/lib/routes/routeReadiness'
 
@@ -44,6 +44,8 @@ export type EdielRouteContract = {
   certificateId: string | null
   certificateFingerprint: string | null
   checks: string[]
+  /** TR.12: the receiver has no certificate that can be used, and this PRODAT goes in plaintext with an alarm. */
+  certificatePlaintext?: true
 }
 
 function clean(value: unknown): string | null {
@@ -139,20 +141,24 @@ async function anotherCertificateUsable(row: CertificateRow, message: EdielMessa
   if (!companyId || !receiverEdielId || !recipientCertificateHasEnded(row) || certificateScopeBlocker(row, message, runtime, certificateEnvironment)) return false
   const { data, error } = await supabaseService.from('ediel_certificates').select(CERTIFICATE_COLUMNS)
     .or(`company_id.eq.${companyId},and(company_id.is.null,scope.eq.platform_shared)`)
-    .eq('usage', 'outbound_recipient').eq('owner_ediel_id', receiverEdielId).in('purpose', ['encryption', 'both'])
+    .eq('environment', certificateEnvironment).eq('usage', 'outbound_recipient').eq('owner_ediel_id', receiverEdielId).in('purpose', ['encryption', 'both'])
     .in('status', RECIPIENT_CERTIFICATE_READ_STATUSES).order('valid_to', { ascending: false, nullsFirst: false }).limit(100)
   if (error) throw error
   return (data ?? []).some(other => other.id !== row.id && certificateUsable(other as CertificateRow, message, runtime, certificateEnvironment) === null)
 }
 
-/** TR.12: every certificate of the receiver has ended. A production PRODAT then goes in plaintext over the verified
- * TLS route with an alarm. The transport and the database make the same decision again before anything is sent. */
-async function endedCertificatesAllowPlaintext(message: EdielMessageRow, runtime: EdielRouteRuntimeRow, routeCertificateId: string): Promise<boolean> {
-  const companyId = clean(message.company_id)
-  if (!companyId || runtime.tls_required !== true || clean(runtime.transport_security_mode)?.toLowerCase() === 'needs_verification') return false
+/** TR.12: every certificate of the receiver has ended, or the directory says that there is none. A production PRODAT
+ * then goes in plaintext over the verified TLS route with an alarm. The transport and the database make the same
+ * decision again before anything is sent. */
+async function certificatePlaintext(message: EdielMessageRow, runtime: EdielRouteRuntimeRow, routeCertificateId: string | null): Promise<boolean | 'directory_unavailable'> {
+  const companyId = clean(message.company_id), receiverEdielId = clean(runtime.receiver_ediel_id), smtpEmail = clean(runtime.target_email)
+  if (!companyId || !receiverEdielId || !smtpEmail || runtime.tls_required !== true || clean(runtime.transport_security_mode)?.toLowerCase() === 'needs_verification') return false
   const input = { environment: message.environment, messageFamily: message.message_family, hasTransportException: false, hasControlledBinding: false }
-  return missingRecipientCertificatePlaintextApplies({ ...input, certificatePresent: false }) &&
-    !(await recipientCertificatePresent({ companyId, receiverEdielId: clean(runtime.receiver_ediel_id), routeCertificateId }))
+  if (!missingRecipientCertificatePlaintextApplies({ ...input, certificatePresent: false })) return false
+  const state = await recipientCertificateState({ companyId, receiverEdielId, routeCertificateId })
+  if (state !== 'missing') return state === 'expired'
+  const answer = await directoryCertificateAnswer({ companyId, receiverEdielId, receiverSubaddress: effectiveRuntimeSubaddress(runtime), smtpEmail })
+  return answer === 'unavailable' ? 'directory_unavailable' : answer === 'none'
 }
 
 async function loadCertificate(id: string, companyId: string | null): Promise<CertificateRow | null> {
@@ -251,23 +257,31 @@ export async function evaluateEdielRouteContract(message: EdielMessageRow): Prom
   }
 
   const transport = evaluateProductionTransportSecurity({ runtime, messageFamily: message.message_family })
-  const transportFailure = transport.issues.find((issue) => issue.severity === 'error')
+  const certId = clean(runtime.receiver_certificate_id) ?? clean(runtime.certificate_id)
+  let plaintext = false
+  const otherFailure = transport.issues.find((issue) => issue.severity === 'error' && (certId || issue.key !== 'certificate_missing'))
+  if (!certId && !otherFailure && certificateRequired(runtime, message)) {
+    const decision = await certificatePlaintext(message, runtime, null)
+    if (decision === 'directory_unavailable') return { ok: false, blocker: 'receiver_certificate_directory_unavailable', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: null, certificateFingerprint: null, checks: [] }
+    plaintext = decision
+  }
+  const transportFailure = plaintext ? undefined : transport.issues.find((issue) => issue.severity === 'error')
   if (transportFailure) return { ok: false, blocker: transportFailure.key, fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: null, certificateFingerprint: null, checks: transport.issues.map((issue) => issue.key) }
 
-  const certId = clean(runtime.receiver_certificate_id) ?? clean(runtime.certificate_id)
   let certificateFingerprint: string | null = null
   const certificateEnvironment = recipientCertificateEnvironment(message, runtime)
   if (!certificateEnvironment) {
     return { ok:false, blocker:'route_certificate_environment_unresolved', fingerprint:null, routeId,
       receiverEdielId, receiverSubaddress, receiverEmail:null, certificateId:null, certificateFingerprint:null, checks:[] }
   }
-  if (certificateRequired(runtime, message)) {
+  if (!plaintext && certificateRequired(runtime, message)) {
     if (!certId) return { ok: false, blocker: 'receiver_certificate_missing', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: null, certificateFingerprint: null, checks: [] }
     const cert = await loadCertificate(certId, clean(message.company_id))
     if (!cert) return { ok: false, blocker: 'receiver_certificate_not_found', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: certId, certificateFingerprint: null, checks: [] }
     const certificateBlocker = certificateUsable(cert, message, runtime, certificateEnvironment)
-    if (certificateBlocker && !(await anotherCertificateUsable(cert, message, runtime, certificateEnvironment)) &&
-      !(await endedCertificatesAllowPlaintext(message, runtime, certId))) return { ok: false, blocker: certificateBlocker, fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: certId, certificateFingerprint: null, checks: [] }
+    const held = certificateBlocker !== null && !(await anotherCertificateUsable(cert, message, runtime, certificateEnvironment))
+    if (held) plaintext = await certificatePlaintext(message, runtime, certId) === true
+    if (held && !plaintext) return { ok: false, blocker: certificateBlocker, fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: certId, certificateFingerprint: null, checks: [] }
     certificateFingerprint = clean(cert.fingerprint_sha256) ?? clean(cert.certificate_fingerprint)
   }
 
@@ -275,5 +289,5 @@ export async function evaluateEdielRouteContract(message: EdielMessageRow): Prom
     message.company_id ?? 'platform', routeId, message.environment, message.message_family, message.message_code,
     receiverEdielId, receiverSubaddress ?? '-', `smtp:${encodeURIComponent(receiverEmail.toLowerCase())}`, expectedReference ?? clean(runtime.application_reference) ?? '-', certId ?? '-', certificateFingerprint ?? '-',
   ].join('|')
-  return { ok: true, blocker: null, fingerprint, routeId, receiverEdielId, receiverSubaddress, receiverEmail, certificateId: certId, certificateFingerprint, checks: ['route', 'environment', 'receiver', 'subaddress', 'smtp_destination', 'message', 'application_reference', 'transport', 'certificate'] }
+  return { ok: true, blocker: null, fingerprint, routeId, receiverEdielId, receiverSubaddress, receiverEmail, certificateId: certId, certificateFingerprint, checks: ['route', 'environment', 'receiver', 'subaddress', 'smtp_destination', 'message', 'application_reference', 'transport', 'certificate'], ...(plaintext ? { certificatePlaintext: true as const } : {}) }
 }

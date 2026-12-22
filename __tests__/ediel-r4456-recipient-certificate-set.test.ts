@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, authorities: {} as Record<string, unknown>, events: [] as Row[] }))
+const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, authorities: {} as Record<string, unknown>, events: [] as Row[], eventError: false }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   rpc: async (name: string, args: Record<string, string>) => {
@@ -35,8 +35,9 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     return query
   },
 } }))
-vi.mock('@/lib/ediel/db', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/ediel/db')>(), createEdielMessageEvent: async (input: Row) => { io.events.push(input); return input } }))
+vi.mock('@/lib/ediel/db', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/ediel/db')>(), createEdielMessageEvent: async (input: Row) => { if (io.eventError) throw Error('event store unavailable'); io.events.push(input); return input } }))
 
+import { createSyntheticEdielRecipientFixture } from './helpers/syntheticEdielRecipientFixture'
 import { refreshExpiringRecipientCertificates, supabaseProactiveRefreshPorts } from '@/lib/ediel/certificates/proactiveRecipientRefresh'
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 import type { EdielCertificateTrustAuthority } from '@/lib/ediel/security/certificateTrust'
@@ -68,7 +69,7 @@ beforeAll(() => {
   anchor = readFileSync(p('ca.pem'), 'utf8'); crl = readFileSync(p('list.pem'), 'utf8')
 }, 60_000)
 afterAll(() => { if (dir) rmSync(dir, { recursive: true, force: true }) })
-beforeEach(() => { io.tables = {}; io.authorities = {}; io.events = [] })
+beforeEach(() => { io.tables = {}; io.authorities = {}; io.events = []; io.eventError = false })
 
 type Name = keyof typeof pems
 const uuid = (n: number) => `51000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -135,6 +136,14 @@ describe.each([['the route certificate', true], ['a search', false]] as const)('
     given(rows(), names)
     await expect(resolve(start('first'))).rejects.toMatchObject({ disposition: { code: HELD } })
   })
+  it('holds the whole set for a certificate that is valid in time but issued by another CA', async () => {
+    const other = createSyntheticEdielRecipientFixture({ subjectEmail: EMAIL })
+    try {
+      given([row('first'), row('second', { public_certificate_pem: other.leafPem })], ['first'])
+      io.authorities[companyA] = { ...edition(['first']), recipientFingerprints: [fingerprint(pems.first), other.fingerprint] }
+      await expect(resolve(start('first'))).rejects.toMatchObject({ disposition: { code: HELD } })
+    } finally { other.dispose() }
+  })
   it('company A never uses company B certificates', async () => {
     given([row('first', { id: uuid(30), company_id: companyB }), row('second', { id: uuid(31), company_id: companyB })], ['first', 'second'], companyB)
     given([row('expired'), row('first')], ['expired', 'first'])
@@ -183,6 +192,10 @@ describe('TR.14 the checks before the recipient set', () => {
     expect(await contract(ids.second)).toMatchObject({ ok: false, blocker: 'receiver_certificate_status_inactive' })
     io.tables.ediel_certificates = [row('expired', { owner_ediel_id: '88888' }), row('first')]
     expect(await contract(ids.expired)).toMatchObject({ ok: false, blocker: 'receiver_certificate_expired' })
+    for (const change of [{ environment: 'production' }, { valid_to: new Date(started - DAY).toISOString() }, { status: 'revoked' }]) {
+      io.tables.ediel_certificates = [row('expired'), row('first', change)]
+      expect(await contract(ids.expired)).toMatchObject({ ok: false, blocker: 'receiver_certificate_expired' })
+    }
     for (const change of [{ status: 'expiring' }, { status: 'validation_failed', created_at: new Date(started - 9 * DAY).toISOString() }]) {
       io.tables.ediel_certificates = [row('first', change)]
       expect(await contract(ids.first)).toMatchObject({ ok: true })
@@ -221,6 +234,10 @@ describe('TR.15 the last check counts used and skipped certificates against the 
     await decision!.assertStillCurrent!()
     expect(io.events).toEqual([expect.objectContaining({ eventStatus: 'warning', payload: { recipientCertificateResult: 'recipient_certificates_skipped', receiverEdielId: RECEIVER,
       usedFingerprints: [fingerprint(pems.first)], skipped: [skipped('expired', 'expired'), skipped('revoked', 'revoked')] } })])
+  })
+  it('sends with the valid ones also when the event cannot be saved', async () => {
+    given([row('expired'), row('first')], ['expired', 'first']); io.eventError = true
+    expect((await gate())?.action).toBe('encrypt')
   })
   it('logs nothing when all are used', async () => {
     given([row('first'), row('second')], ['first', 'second'])

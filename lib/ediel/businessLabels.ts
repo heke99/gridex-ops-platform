@@ -182,6 +182,7 @@ export function gridexBlockerLabel(code: string | null | undefined, audience: Gr
     route_profile_disabled: 'Nätägarens tekniska väg är avstängd.',
     route_profile_missing: 'Nätägarens tekniska väg saknas.',
     certificate_missing: 'Mottagarens certifikat saknas.',
+    receiver_certificate_directory_unavailable: 'Certifikatkatalogen svarade inte. Försök sända igen om en timme.',
     missing_power_of_attorney: 'Fullmakt saknas.',
     grid_area_not_verified: 'Nätområde eller nätägare behöver verifieras.',
     invalid_customer_site_snapshot: 'Anläggningsuppgifterna behöver kompletteras.',

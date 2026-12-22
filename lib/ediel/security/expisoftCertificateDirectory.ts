@@ -515,13 +515,22 @@ async function searchDirectoryOnce(input: { smtpEmail: string; reason: SearchRea
   const claim = await searchLog<{ search: true; searchId: string } | ({ search: false } & LoggedAnswer)>('claim',
     { p_address: input.smtpEmail, p_reason: input.reason, p_company_id: input.companyId })
   if (claim.search) {
+    // The directory has answered and will not be asked again this hour, so one lost save must not lose the answer.
+    const complete = async (result: string, found: Buffer[]) => {
+      const args = { p_search_id: claim.searchId, p_result: result, p_certificates: found.map(raw => raw.toString('base64')) }
+      try { await searchLog('complete', args) } catch {
+        try { await searchLog('complete', args) } catch (error) {
+          // The first save went through and only its reply was lost.
+          if (!String((error as { message?: unknown } | null)?.message).includes('ediel_directory_search_not_pending')) throw error
+        }
+      }
+    }
     let certificates: Buffer[]
     try { certificates = await search() } catch (error) {
-      await searchLog('complete', { p_search_id: claim.searchId, p_result: 'failed', p_certificates: [] })
+      await complete('failed', []).catch(() => undefined) // An unfinished search counts as failed after five minutes.
       throw error
     }
-    await searchLog('complete', { p_search_id: claim.searchId, p_result: certificates.length > 0 ? 'found' : 'not_found',
-      p_certificates: certificates.map(raw => raw.toString('base64')) })
+    await complete(certificates.length > 0 ? 'found' : 'not_found', certificates)
     return { certificates, searchedAt: null }
   }
   let answer: LoggedAnswer = claim
@@ -623,9 +632,10 @@ export async function fetchReceiverCertificatesFromExpisoft(input: {
   })
 
   const certs: ExpisoftCertificateLookupResult['certificates'] = []
-  let held: RecipientCertificateNeedsReview | null = null
+  let held: RecipientCertificateNeedsReview | null = null, unreadable = 0
   for (const rawDer of answer.certificates) {
-    const cert = new X509Certificate(rawDer)
+    let cert: X509Certificate
+    try { cert = new X509Certificate(rawDer) } catch { unreadable++; continue }
     const pem = derToPem(rawDer)
     const status = certStatus(cert)
     // A directory may publish overlapping rotations. Show all validity
@@ -681,6 +691,8 @@ export async function fetchReceiverCertificatesFromExpisoft(input: {
     })
   }
 
+  // An answer that cannot be read is not the answer that there is no certificate.
+  if (unreadable > 0 && certs.length === 0 && !held) throw new Error('Certifikatkatalogens svar gick inte att läsa.')
   if (held && !certs.some(cert => cert.certificateId)) throw held
 
   return {
