@@ -1120,6 +1120,11 @@ BEGIN
   IF to_jsonb(NEW)->'billing_underlay_id'=to_jsonb(OLD)->'billing_underlay_id' AND to_jsonb(OLD)->>'status' IS DISTINCT FROM 'cancelled'
    AND NOT (TG_TABLE_NAME='partner_exports' AND v_status='queued' AND to_jsonb(OLD)->>'status' IS DISTINCT FROM 'queued') THEN RETURN NEW; END IF;
  END IF;
+ -- INSERT ... ON CONFLICT DO UPDATE prövas först som INSERT. Finns fakturan redan på samma underlag
+ -- blir raden en statusändring, och den prövas som UPDATE ovan. De unika nycklarna hindrar en ny rad.
+ IF TG_OP='INSERT' AND TG_TABLE_NAME='customer_invoices' AND EXISTS(SELECT FROM public.customer_invoices i
+  WHERE i.company_id=NEW.company_id AND i.billing_underlay_id=NEW.billing_underlay_id
+   AND (i.invoice_export_item_id::text=to_jsonb(NEW)->>'invoice_export_item_id' OR i.partner_invoice_reference=to_jsonb(NEW)->>'partner_invoice_reference')) THEN RETURN NEW; END IF;
  SELECT b.billing_block_reason INTO v_reason FROM public.billing_underlays b WHERE b.id=NEW.billing_underlay_id FOR KEY SHARE;
  IF v_reason IN ('billing_underlay_replaced','billing_underlay_awaiting_month','billing_underlay_correction_review_required') THEN
   RAISE EXCEPTION '%',v_reason USING ERRCODE='23514',DETAIL='Underlaget är ersatt eller väntar på månadens underlag och får inte faktureras.'; END IF;

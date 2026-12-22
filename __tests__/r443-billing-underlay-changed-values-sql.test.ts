@@ -196,6 +196,33 @@ describe('personens beslut', () => {
     })
   }, LIMIT)
 
+  it('fakturapartnerns status når den krediterade fakturan, men en ny faktura på det ersatta underlaget nekas', async () => {
+    const { ready, task } = await held()
+    const item = '50000000-0000-4000-8000-000000000001', run = '50000000-0000-4000-8000-000000000002'
+    await seed(`insert into public.invoice_export_items(id, company_id, export_run_id, billing_underlay_id, customer_id, customer_contract_id, status, status_payload) values ($1, $2, $3, $4, $5, $6, 'sent', '{"last_provider_event_id":"E1"}')`, [item, A, run, ready, own.id, own.contract])
+    await seed(`update public.customer_invoices set invoice_export_item_id = $1, partner_invoice_reference = 'P-1' where billing_underlay_id = $2`, [item, ready])
+    // Raden läggs in av 20261001071000 och läses av fakturans filspärr.
+    await seed(`insert into gridex_ediel_retention.invoice_file_catalog values ('customer_invoice_pdf_bytes', 'customer_invoices', 'pdf_path') on conflict do nothing`)
+    const mirror = (status: string) => rows<{ r: string }>(`select public.gridex_mirror_invoice_provider_portal_status($1, $2, 'E1', $3::jsonb) r`,
+      [A, item, JSON.stringify({ customer_id: own.id, billing_underlay_id: ready, partner_invoice_reference: 'P-1', status })]).then(([row]) => row.r)
+    // Appens egen uppdatering: samma upsert på partnerns fakturareferens som upsertPartnerCustomerInvoice.
+    const upsert = (reference: string, status: string) => rows<{ status: string }>(`insert into public.customer_invoices(company_id, customer_id, billing_underlay_id, invoice_reference, partner_invoice_reference, status)
+      values ($1, $2, $3::uuid, $4, $4, $5) on conflict (company_id, partner_invoice_reference) do update set status = excluded.status returning status`, [A, own.id, ready, reference, status])
+    const status = () => rows<{ status: string }>('select status from public.customer_invoices where billing_underlay_id = $1', [ready])
+    // Alla triggrar är på: det är hela kedjan som ska släppa igenom partnerns status.
+    expect(await mirror('overdue')).toBe('applied')
+    await decide(task, 'credited', { reference: 'KR-1008' })
+    expect((await underlay(ready)).billing_block_reason).toBe('billing_underlay_replaced')
+    expect(await upsert('P-1', 'paid')).toEqual([{ status: 'paid' }])
+    expect(await mirror('credited')).toBe('applied')
+    expect(await status()).toEqual([{ status: 'credited' }])
+    await expect(upsert('P-2', 'issued')).rejects.toThrow('billing_underlay_replaced')
+    await rows(`update public.customer_invoices set status = 'cancelled' where billing_underlay_id = $1`, [ready])
+    expect(await mirror('overdue')).toBe('superseded')
+    await expect(upsert('P-1', 'issued')).rejects.toThrow('billing_underlay_replaced')
+    expect(await status()).toEqual([{ status: 'cancelled' }])
+  }, LIMIT)
+
   it.each([
     ['ett annat bolags personal', { actor: OUTSIDER }, 'billing_correction_decision_forbidden'],
     ['uppgiften under ett annat bolag', { actor: OUTSIDER, company: B }, 'billing_correction_task_not_found'],
