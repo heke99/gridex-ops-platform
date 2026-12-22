@@ -50,6 +50,13 @@ export async function readProductionSettings(companyId: string, actorUserId: str
     offerGaps: parseProductionGaps(value.offerGaps), supplyStartGaps: parseProductionGaps(value.supplyStartGaps) }
 }
 
+export type CompensationSettings = { exemptionWarningDistanceSek: string | null; feeVatPercent: string | null; feeVatConfirmedBy: string | null; feeVatConfirmedOn: string | null }
+export async function readCompensationSettings(companyId: string, actorUserId: string): Promise<CompensationSettings> {
+  const { data, error } = await supabaseService.rpc('ediel_read_compensation_settings_v1' as never, { p_company_id: companyId, p_actor_user_id: actorUserId } as never)
+  if (error) throw error
+  return (data as unknown as CompensationSettings | null) ?? { exemptionWarningDistanceSek: null, feeVatPercent: null, feeVatConfirmedBy: null, feeVatConfirmedOn: null }
+}
+
 export function missingFlowText(flows: readonly string[]): string {
   return flows.map(flow => FLOWS[flow] ?? flow).join(', ')
 }
@@ -62,6 +69,7 @@ export function productionSettingsErrorText(error: unknown): string {
     case 'production_settings_forbidden': return 'Du saknar behörighet att ändra bolagets produktionsavtal.'
     case 'production_settings_invalid': return 'Uppgifterna är ofullständiga eller felaktiga. Kontrollera datum, skäl och text.'
     case 'production_origin_guarantees_terms_missing': return 'Ange villkor för ursprungsgarantier när de ingår.'
+    case 'production_price_model_incomplete': return `Prismodellen är inte sparad. Fyll i: ${Array.isArray(detail) ? detail.join(', ') : 'alla fält'}.`
     case 'production_mandate_incomplete': return 'Varje steg i ombudets uppdrag ska antingen ingå eller ha en namngiven ansvarig.'
     case 'production_shutdown_counts_changed': return 'Antalen har ändrats sedan sidan visades. Ingenting är ändrat. Läs in sidan igen och bekräfta de nya antalen.'
     case 'production_shutdown_not_plannable':

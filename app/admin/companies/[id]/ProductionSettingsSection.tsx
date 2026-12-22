@@ -1,5 +1,6 @@
 import { MANDATE_STEPS, SHUTDOWN_COUNTS, missingFlowText, type ProductionSettings, type TermKind } from '@/lib/production/companySettings'
 import { productionGapText, type ProductionGap } from '@/lib/production/supplyStartRequirements'
+import PriceModelFields from './PriceModelFields'
 import { saveProductionTermsAction, setProductionOfferAction } from './production-actions'
 
 const field = 'w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm'
@@ -25,7 +26,7 @@ function TermsForm({ companyId, kind, title, settings }: { companyId: string; ki
         <input type="hidden" name="company_id" value={companyId} />
         <input type="hidden" name="kind" value={kind} />
         <label className="grid gap-1"><span className={label}>Villkor</span><textarea name="terms_text" rows={5} defaultValue={current?.terms_text ?? ''} className={field} /></label>
-        <p className="text-sm text-slate-700">Prismodell: {current?.price_model ? 'ifylld' : 'måste fyllas i'}</p>
+        <PriceModelFields current={current?.price_model ?? null} />
         {kind === 'production_contract' ? (
           <>
             <label className="grid gap-1"><span className={label}>Villkor för självfakturering</span><textarea name="self_billing_terms" rows={3} defaultValue={current?.self_billing_terms ?? ''} className={field} /></label>

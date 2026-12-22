@@ -2,6 +2,7 @@ import { includeRequestedCaseSite } from "@/lib/customer-portal/caseProjection";
 import { CustomerNewContractLink } from "@/components/admin/customers/CustomerContractCreatePanel";
 // Extracted from page.tsx; keep public imports on the facade module.
 import { platformWorkspaceGroups, tenantWorkspaceGroups } from "./workspaceGroups";
+import CustomerVatStatusSection from "@/components/admin/customers/CustomerVatStatusSection";
 import CustomerWorkspaceNav from "@/components/admin/customers/CustomerWorkspaceNav";
 import { CUSTOMER_DETAIL_PAGE_READ, CUSTOMER_EMAIL_RESEND, getAdminPageRequirement, hasPermissionRequirement } from "@/lib/admin/accessModel";
 import Link from "next/link"
@@ -959,6 +960,7 @@ export async function CustomerAdminDetailPage({
                 <p className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Uppgifter om ändringar av personnummer och organisationsnummer kunde inte hämtas. Försök igen.</p>
               )}
               {billingRevisions ? <CustomerBillingProfileHistory revisions={billingRevisions} /> : null}
+              {customerCompanyId ? <CustomerVatStatusSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} canWrite={canEditCustomer} /> : null}
               {isPlatformAdmin ? (
                 <CustomerContractOfferEligibilityCard
                   customerId={id}
