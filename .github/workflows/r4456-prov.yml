@@ -93,7 +93,7 @@ jobs:
       - name: Type check
         run: |
           set -uo pipefail
-          code=0; for s in typecheck typecheck:tests; do npm run -s "$s" > "../$s.txt" 2>&1 || code=1; echo "PROV-RESULTAT-START"; echo "PROV $s: $(grep -c 'error TS' "../$s.txt" || true) fel"; grep 'error TS' "../$s.txt" | head -40 | sed 's/^/PROV   - /' || true; done
+          code=0; for s in typecheck typecheck:tests; do k=0; npm run -s "$s" > "../$s.txt" 2>&1 || { k=$?; code=1; }; echo "PROV-RESULTAT-START"; echo "PROV $s: $(grep -c 'error TS' "../$s.txt" || true) fel, kod $k"; grep 'error TS' "../$s.txt" | head -40 | sed 's/^/PROV   - /' || true; done
           exit "$code"
   native:
     needs: plan
