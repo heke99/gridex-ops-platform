@@ -1,4 +1,5 @@
 // masterplan: AT-Z15C-ESCO, AT-Z18V-ESCO
+// r4456: GR.20, R5.22
 // Actual native evidence includes the frozen negative/field matrix, physical
 // ACK consumers and durable effects; executed receipts retain their own head.
 // Only upstream legal/issuer/mail input and SMTP provider are synthetic.
@@ -26,6 +27,7 @@ import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenize
 import {buildReceivedSourceValidationEvidence} from '@/lib/ediel/core/receivedSourceValidationEvidence'
 import {supabaseService} from '@/lib/supabase/service'
 import type {EdielMessageRow} from '@/lib/ediel/types'
+import {expectGreyNote,expectStoredGreyNote} from '../__tests__/helpers/greyNote'
 
 beforeEach(resetNativeEscoFixture)
 afterEach(()=>{vi.unstubAllEnvs();vi.restoreAllMocks()})
@@ -165,7 +167,8 @@ it('every required common/own/UD Z15C omission reaches its actual syntax/guide/f
  const before=market(f,a.permissionId);expect(before.permission.status).toBe('ended')
  const processingFailures:string[]=[]
  // ediel-defect: V2-313 — ett utelämnat 313 i ett mottaget Z15 är inget fel (PRODAT-MOTT-313-KRAV, steg 6c).
- for(const field of permissionRequiredFields.filter(field=>field!=='313')){
+ // GR.20: a missing 316 is a grey field and never rejects; its accepted path is proven in the test after this one.
+ for(const field of permissionRequiredFields.filter(field=>field!=='313'&&field!=='316')){
   reportOmissionPhase('field_enter',field)
   if(field==='202'){
    // A physical message without BGM code has no selectable guide. The actual
@@ -406,6 +409,23 @@ it('every required common/own/UD Z15C omission reaches its actual syntax/guide/f
 // The 21-field real-processing matrix needs more than the shared 120 s budget
 // under clean-replay load (observed 122-125 s with every assertion passing).
 },300000)
+
+it('Z15C without the grey field 316 restores the permission like a complete original and keeps an internal note',async()=>{
+ const f=await seed(),a=await qualify(f),profile=ackRoute(f),before=market(f,a.permissionId)
+ await process(f,await receive(f,z15(f,a,false),'PRODAT','Z15','PRODAT:Z15:V:26.A:r3'))
+ expect(market(f,a.permissionId).permission.status).toBe('ended')
+ const source=await receive(f,omitPermissionField(z15(f,a,true),'316'),'PRODAT','Z15','PRODAT:Z15:C:26.A:r3')
+ const decision=await resolveCanonicalRuntimeDecisionWithRegistry(source)
+ expect([decision.syntaxDecision,decision.applicationDecision,decision.functionalDecision],JSON.stringify(decision.issues)).toEqual(['accepted','accepted','accepted'])
+ expectGreyNote(decision.issues,'316')
+ const stored=await process(f,source),acks=await ownAcks(f,source,profile),restored=market(f,a.permissionId)
+ expectStoredGreyNote(stored.validation_report,'316')
+ expect(restored.permission.status).toBe('active')
+ expect(restored.sites.map(({updated_at,...s})=>s)).toEqual(before.sites.map(({updated_at,...s})=>s))
+ expect(restored.grants).toEqual(before.grants);expect(z18Count(f)).toBe(0)
+ await process(f,source)
+ expect(market(f,a.permissionId)).toEqual(restored);expect(await ownAcks(f,source,profile)).toEqual(acks)
+})
 
 it('actual Z15C consumer refuses foreign tenant/actor selectors and native source raw/direction mutation before restoring the unchanged qualified original',async()=>{
  const f=await seed(),a=await qualify(f),foreign=await seed(),profile=ackRoute(f)

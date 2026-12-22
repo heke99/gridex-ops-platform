@@ -1,4 +1,5 @@
 // SC-034 (complete-first-lin-two, complete-global-order-132): whole-message P-17 rejection with no partial effect.
+// r4456: GR.01, R5.22
 import {execFileSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {expect,it,vi} from 'vitest'
@@ -13,6 +14,7 @@ import {normalizeEdifactMessageCode} from '@/lib/inbound-mail/edielEmailParser'
 import {readPersistedProdatCommonHeaderNegativeAckBasis} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
 import {resolveCanonicalRuntimeDecisionWithRegistry} from '@/lib/ediel/core/runtimeDecision'
 import {supabaseService} from '@/lib/supabase/service'
+import {expectGreyNote,expectStoredGreyNote} from '../__tests__/helpers/greyNote'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 
 const DB='postgresql://postgres:postgres@127.0.0.1:54322/postgres'
@@ -128,7 +130,9 @@ for (const variant of ['missing-own-quantity','gas-unit-on-electric-register','w
   // Production reception records the interchange's technical syntax decision first.
   await recordUtiltsTechnicalReception(source,ids.actor)
   const decision=await resolveCanonicalRuntimeDecisionWithRegistry(source)
-  expect([decision.syntaxDecision,decision.applicationDecision],JSON.stringify(decision.issues)).toEqual(['accepted','rejected'])
+  // GR.01: a wrong 204 is a grey field. It never rejects the message; the finding is an internal note.
+  const greyHeader=variant==='invalid-header-function'
+  expect([decision.syntaxDecision,decision.applicationDecision],JSON.stringify(decision.issues)).toEqual(['accepted',greyHeader?'accepted':'rejected'])
   const input={actorUserId:ids.actor,edielMessageId:ids.source}
   await processInboundEdielMessage(input)
   const persisted=()=>sql<{messages:{id:string;family:string;outcome:string;wire:string;company:string;route:string;profile:string}[];outbox:{message:string;status:string;company:string;source:string;profile:string;hash:string}[];cases:number;switches:number;supply:number}>(`SELECT jsonb_build_object(
@@ -139,6 +143,19 @@ for (const variant of ['missing-own-quantity','gas-unit-on-electric-register','w
     'supply',(SELECT count(*) FROM public.customer_supply_periods WHERE source_message_id=${literal(ids.source)}))`)
   const first=persisted()
   const blocked=sql<{message:string;payload:unknown}[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('message',message,'payload',payload) ORDER BY created_at),'[]') FROM public.ediel_message_events WHERE ediel_message_id=${literal(ids.source)} AND event_status='warning'`)
+  if (greyHeader) {
+    expectGreyNote(decision.issues,'204',{code:'FIELD_MATRIX_CODE_LIST_INVALID'})
+    expect(decision.responsePlan.filter(plan=>plan.family==='APERAK').map(plan=>[plan.outcome,plan.applicationErrors??[]])).toEqual([['positive',[]]])
+    // The positive answer waits for a committed supply effect, which this unmatched source has not.
+    // No negative APERAK exists and nothing but the technical answer is queued.
+    expect(first.messages.map(row=>[row.family,row.outcome]),JSON.stringify(blocked)).toEqual([['CONTRL','positive']])
+    expect(first.outbox.map(row=>[row.company,row.source,row.status])).toEqual([[ids.company,ids.source,'queued']])
+    expect([first.cases,first.switches,first.supply]).toEqual([1,0,0])
+    expectStoredGreyNote(sql(`SELECT validation_report FROM public.ediel_messages WHERE id=${literal(ids.source)} AND company_id=${literal(ids.company)}`),'204')
+    await processInboundEdielMessage(input)
+    expect(persisted()).toEqual(first)
+    return
+  }
   if (policyOnly) {
     // The actual common-header owner qualifies only a field 202 negative;
     // it supplies neither a code-specific profile nor business authorization.
@@ -176,10 +193,10 @@ for (const variant of ['missing-own-quantity','gas-unit-on-electric-register','w
     expect(aperak).toContain('FTX+AAO++314::260')
     expect(aperak).toContain('RFF+ACW:D')
     expect(aperak).not.toContain('BGM+++34')
-  } else if (variant === 'missing-header-date' || variant === 'invalid-header-date' || variant === 'missing-header-offset' || variant === 'invalid-header-offset' || variant === 'invalid-header-ack-request' || variant === 'lowercase-header-ack-request' || variant === 'invalid-header-function' || variant === 'invalid-header-code-metadata' || policyOnly) {
+  } else if (variant === 'missing-header-date' || variant === 'invalid-header-date' || variant === 'missing-header-offset' || variant === 'invalid-header-offset' || variant === 'invalid-header-ack-request' || variant === 'lowercase-header-ack-request' || variant === 'invalid-header-code-metadata' || policyOnly) {
     expect(aperak).toContain('BGM+++27')
     expect(aperak).toContain(variant.startsWith('missing-') ? 'ERC+41::260' : 'ERC+42::260')
-    expect(aperak).toContain(variant.endsWith('ack-request') ? 'FTX+AAO++313::260' : variant.endsWith('offset') ? 'FTX+AAO++206::260' : variant === 'invalid-header-function' ? 'FTX+AAO++204::260' : variant === 'invalid-header-code-metadata' || policyOnly ? 'FTX+AAO++202::260' : 'FTX+AAO++205::260')
+    expect(aperak).toContain(variant.endsWith('ack-request') ? 'FTX+AAO++313::260' : variant.endsWith('offset') ? 'FTX+AAO++206::260' : variant === 'invalid-header-code-metadata' || policyOnly ? 'FTX+AAO++202::260' : 'FTX+AAO++205::260')
     expect(aperak).toContain('RFF+ACW:D')
     expect(aperak).not.toContain('BGM+++34')
     expect(aperak).not.toContain('RFF+Z07:')

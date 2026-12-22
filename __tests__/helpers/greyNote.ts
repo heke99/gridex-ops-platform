@@ -10,3 +10,11 @@ export function expectGreyNote(issues:readonly EdielRulebookIssue[],field:string
   expect(own.filter(issue=>issue.blocking||issue.severity==='error')).toEqual([])
   expect(projectProdatDiagnostics(issues).applicationErrors.filter(error=>error.fieldCode===field)).toEqual([])
 }
+
+/** The same note read back from the validation report stored on the received message. */
+export function expectStoredGreyNote(report:unknown,field:string):void {
+  const issues=(report as {canonicalRuntime?:{issues?:{severity?:string;prodatDiagnostic?:{fieldNumber?:string}}[]}}|null)?.canonicalRuntime?.issues??[]
+  const own=issues.filter(issue=>issue.prodatDiagnostic?.fieldNumber===field)
+  expect(own.length,`stored note for field ${field}`).toBeGreaterThan(0)
+  expect(new Set(own.map(issue=>issue.severity))).toEqual(new Set(['warning']))
+}
