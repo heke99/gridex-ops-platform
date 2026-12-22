@@ -811,7 +811,7 @@ END;
 $function$;
 
 -- Registrerad utflytt: punktens läge hos den utflyttade kunden, också efter att en ny kund tagit över.
-CREATE OR REPLACE FUNCTION gridex_received_sources.planned_move_out_supply_window_v1(period customer_supply_periods, contract customer_contracts, start_at timestamp with time zone, end_at timestamp with time zone)
+CREATE OR REPLACE FUNCTION gridex_received_sources.planned_move_out_supply_window_v1(period public.customer_supply_periods, contract public.customer_contracts, start_at timestamp with time zone, end_at timestamp with time zone)
  RETURNS boolean
  LANGUAGE sql
  STABLE
