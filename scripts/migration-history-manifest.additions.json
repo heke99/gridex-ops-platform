@@ -692,6 +692,8 @@
     "20261222981000_supply_contract_change_withdrawal.sql": "5f42612051668f636b87308a2346a9c3f2b204ed7a998169b79c7fb9c2a2c26f",
     "20261222985000_renewal_price_invoice_timeline.sql": "bafc77fee7b00bb685b2eadea87dc53cff2039709a355f912799c17d367b6585",
     "20261222991000_api_contract_sales_channel.sql": "b34ec3b4a74b4d8a4932f8d9d41a6aa8008ce10a523ccce44b146bae822c3958",
-    "20261222982000_withdrawal_after_supply_start.sql": "f9a8ad31982817d1e6bf09fd925c21d515cccbee3d6354b25dcc1e324be34b15"
+    "20261222982000_withdrawal_after_supply_start.sql": "f9a8ad31982817d1e6bf09fd925c21d515cccbee3d6354b25dcc1e324be34b15",
+    "20261222923000_withdrawal_revokes_contract_poa.sql": "a61975725759a0b24fb191f50a661134f7964b84d2c93ceac3865c25aaac7369",
+    "20261222924000_staff_estate_and_social_services_cases.sql": "2e94269cd51f6842308f5ef68c9f226601ecb3f0a42ae434d54997127549fdb1"
   }
 }
