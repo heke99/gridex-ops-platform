@@ -31,6 +31,9 @@ const LOGIN_CONFLICT: Entry = {
 }
 
 const REFUSALS: Record<string, Entry> = {
+  customer_withdrawal_decision_invalid: 'Beslutet om ångern kunde inte sparas. Välj om ångern gäller eller inte och skriv ett skäl. Skälet skickas till kunden.',
+  withdrawal_case_requires_decision: 'Ärendet kan inte stängas innan ångern är avgjord. Öppna kundens avtal och välj "Ångern gäller" eller "Ångern gäller inte" i avsnittet Ånger.',
+  withdrawal_followup_requires_decision: 'Uppgiften kan inte markeras som klar innan ångern är avgjord. Öppna kundens avtal och välj "Ångern gäller" eller "Ångern gäller inte" i avsnittet Ånger.',
   // Company activation
   company_payment_methods_two_required: {
     message: 'Bolaget kan inte aktiveras: det har inte valt minst två betalsätt. Välj bolaget och sedan minst två betalsätt under Bolagsinställningar, Betalsätt. Enligt lag ska kunden erbjudas flera betalsätt.',
