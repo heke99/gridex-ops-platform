@@ -249,6 +249,7 @@ const CASE_ID_LIMIT = 1000
  * kunden skapats, ändrats eller fått en ny händelse (customer_case_events, och ärendets
  * revisionsrader i audit_logs), krävs en ny prövning. Kundärenden har ingen egen typ för
  * klagomål eller tvist, så varje sådan ändring räknas. En läsning som misslyckas spärrar.
+ * Samma tidpunkt som prövningen räknas som efter (samma i gridex_complaint_block_gaps_v1).
  */
 async function changedSinceReview(companyId: string, row: ReviewRow): Promise<string[]> {
   const since = row.created_at
@@ -258,15 +259,15 @@ async function changedSinceReview(companyId: string, row: ReviewRow): Promise<st
     if (typeof since !== 'string' || !Number.isFinite(Date.parse(since))) return failed
     const [exports, exportStates, invoices, cases, caseEvents] = await Promise.all([
       scopedSelect(companyId, 'invoice_export_items', 'customer_contract_id')
-        .eq('customer_id', row.customer_id).in('provider_status', [...DEBT_CHANGING_PROVIDER_STATES]).gt('updated_at', since).limit(50),
+        .eq('customer_id', row.customer_id).in('provider_status', [...DEBT_CHANGING_PROVIDER_STATES]).gte('updated_at', since).limit(50),
       scopedSelect(companyId, 'invoice_export_items', 'customer_contract_id')
-        .eq('customer_id', row.customer_id).in('status', [...DEBT_CHANGING_EXPORT_STATES]).gt('updated_at', since).limit(50),
+        .eq('customer_id', row.customer_id).in('status', [...DEBT_CHANGING_EXPORT_STATES]).gte('updated_at', since).limit(50),
       scopedSelect(companyId, 'customer_invoices', 'customer_contract_id,contract_id')
-        .eq('customer_id', row.customer_id).in('status', [...DEBT_CHANGING_INVOICE_STATES]).gt('updated_at', since).limit(50),
+        .eq('customer_id', row.customer_id).in('status', [...DEBT_CHANGING_INVOICE_STATES]).gte('updated_at', since).limit(50),
       scopedSelect(companyId, 'customer_cases', 'id,created_at,updated_at')
         .eq('customer_id', row.customer_id).limit(CASE_ID_LIMIT),
       scopedSelect(companyId, 'customer_case_events', 'id')
-        .eq('customer_id', row.customer_id).gt('created_at', since).limit(1),
+        .eq('customer_id', row.customer_id).gte('created_at', since).limit(1),
     ])
     if (exports.error || exportStates.error || invoices.error || cases.error || caseEvents.error) return failed
     const gaps: string[] = []
@@ -277,12 +278,12 @@ async function changedSinceReview(companyId: string, row: ReviewRow): Promise<st
     const caseRows = (cases.data ?? []) as unknown as Array<{ id: string; created_at: string; updated_at: string | null }>
     // Fler ärenden än gränsen kan inte prövas fullständigt.
     if (caseRows.length >= CASE_ID_LIMIT) return failed
-    const after = (value: string | null | undefined) => typeof value === 'string' && Date.parse(value) > Date.parse(since)
+    const after = (value: string | null | undefined) => typeof value === 'string' && Date.parse(value) >= Date.parse(since)
     let caseChanged = caseRows.some(r => after(r.created_at) || after(r.updated_at)) || (caseEvents.data ?? []).length > 0
     if (!caseChanged && caseRows.length) {
       // Ändringar som inte rör updated_at syns i ärendets revisionsrader.
       const audit = await scopedSelect(companyId, 'audit_logs', 'id').eq('entity_type', 'customer_cases')
-        .in('entity_id', caseRows.map(r => r.id)).gt('created_at', since).limit(1)
+        .in('entity_id', caseRows.map(r => r.id)).gte('created_at', since).limit(1)
       if (audit.error) return failed
       caseChanged = (audit.data ?? []).length > 0
     }
