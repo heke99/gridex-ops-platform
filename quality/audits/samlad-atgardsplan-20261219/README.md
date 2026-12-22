@@ -128,27 +128,27 @@ S = samordnaren har läst kodvägen själv. G = granskarens fynd, ska bekräftas
 |---|---|---|---|
 | **N1** | Ett vanligt leverantörsbyte startar aldrig automatiskt. Saknat inflyttningsdatum räknas som hinder. Fylls datumet i blir ärendet en inflyttning med fel meddelandeorsak. "Önskat startdatum" sparas som inflyttningsdatum. Finns även på main (AVT-096, P0) | Bara blockerande fel stoppar. Bytets typ sparas som ett eget val, skilt från startdatum. Samordnas med Ediel | S |
 | **N2** | Fullmakt som laddas upp vid kundregistrering omfattar bara informationshämtning, inte byte | Samma omfattning som på kundkortet, eller uttryckligt val | S |
-| **N3** | Saknat nätområde eller elområde stoppar bytet när anläggnings-ID finns | Slå upp via adress, annars fråga nätägaren (ägarbeslut §11) | G |
-| **N4** | Anläggnings-ID utan mätpunkts-ID vid registrering ger ingen mätpunkt | Skapa mätpunkten av anläggnings-ID (ägarbeslut) | G |
-| **N5** | Stoppat byte kan visas som att vi väntar på svar, fast inget är skickat | Visa hindren, även vid registreringen | G |
-| **N6** | Förlängt fastprisavtal med nytt pris kan aldrig faktureras. Varje månad hålls, även hela månader med bara det nya priset | Räkna bara prisversioner som gäller i perioden. Bygg godkännande för delad månad | S |
-| **N7** | Nytt avtal kan inte kopplas till en pågående leverans | Kommando som byter avtal på leveransen från ett datum | G |
-| **N8** | Kreditnota på enskild faktura och rättelse efter faktura går inte att slutföra i gränssnittet | Knappar och flöde i fakturavyn, även för Capway | S (anrop saknas), G |
-| **N9** | Ingen kan utses till ägare: valet "Ägare" sparas som bolagsadmin. Mallpublicering, förlängning och prisval kräver ägare | Plattformsadmin kan utse ägare | G, bolagen utan ägare S |
+| **N3** | Saknat nätområde eller elområde stoppar bytet när anläggnings-ID finns | Slå upp via adress, annars fråga nätägaren (ägarbeslut §11) | S (test eller kodläst två gånger) |
+| **N4** | Anläggnings-ID utan mätpunkts-ID vid registrering ger ingen mätpunkt | Skapa mätpunkten av anläggnings-ID (ägarbeslut) | S (test eller kodläst två gånger) |
+| **N5** | Stoppat byte kan visas som att vi väntar på svar, fast inget är skickat | Visa hindren, även vid registreringen | S (test eller kodläst två gånger) |
+| **N6** | Förlängt fastprisavtal med nytt pris kan aldrig faktureras. Varje månad hålls, även hela månader med bara det nya priset | Räkna bara prisversioner som gäller i perioden, i både kod och databas (ny migrering). Filen delas med #1607. Godkännande för delad månad | S (test) |
+| **N7** | Nytt avtal kan inte kopplas till en pågående leverans | Kommando som byter avtal på leveransen från ett datum | S (test eller kodläst två gånger) |
+| **N8** | Kreditnota på enskild faktura och rättelse efter faktura går inte att slutföra i gränssnittet | Knappar och flöde i fakturavyn, även för Capway | S (test eller kodläst två gånger) |
+| **N9** | Ingen kan utses till ägare, även databasen nekar: valet "Ägare" sparas som bolagsadmin. Mallpublicering, förlängning och prisval kräver ägare | Plattformsadmin kan utse ägare | G, bolagen utan ägare S |
 
 **Lag och kundinformation**
 
 | Nr | Fel | Rättning | Bevis |
 |---|---|---|---|
 | **N10** | Ångerfunktion saknas där avtalet tecknas. Krav sedan 2026-06-19 (distansavtalslagen 2 kap. 10 a §). Den signerade sidan har bara text och länk till Mina sidor | Ångerfunktion på den signerade sidan och länk i bekräftelsen, samma ärende och kvitto | S |
-| **N11** | Kunden intygar att avtalssammanfattningen är läst, men ingen finns. Krav redan i dag (ellagen 9 kap. 18 §) | Kort sammanfattning överst före knappen, tillgänglig under hela avtalstiden | S |
-| **N12** | Ånger efter 14 dagar nekas alltid. Saknas bevis för ångerinformationen kan rätten finnas kvar i upp till ett år till (2 kap. 12 §) | Neka automatiskt bara när bevis finns, annars manuell prövning | S |
+| **N11** | Avtalssammanfattning saknas före signering, före förlängning och på Mina sidor. Gäller **även företag** (ellagen 9 kap. 18 §, EIFS 2024:2 3 kap. 8 §) | Gemensam sammanfattning, skild från villkoren | S |
+| **N12** | Ångerinformationen är ofullständig i alla texter: den säger inte var ångerfunktionen finns. Då börjar fristen kanske aldrig löpa (2 kap. 2 § p. 10 och 12 §). Sen ånger nekas ändå alltid | Komplett text i mallar, villkorsmodul och mejl. Automatiskt nej bara när **fullständig** information kan visas, annars registreras ångern och prövas av personal | S |
 | **N13** | Förlängningsbeskedet anger pris utan moms även till privatkunder. Avtalet visar med moms | Visa med moms för privat | S |
-| **N14** | Prisbesked godtas 60 dagar före. Konsument ska ha två månader vid villkorsändring (ellagen 9 kap. 18 b §), och skälet ska stå. Om regeln gäller en avtalad förlängning är en tolkningsfråga; vi väljer den säkra gränsen | Den tidigaste av två månader och 60 dagar, plus skäl och uppsägningsrätt | S |
-| **N15** | Mallen för portföljpris lovar övergång till rörligt pris som systemet inte gör. Fastpris och mix som upphör saknar uppgift om följden | Text och system ska säga samma sak, se F2 i avsnitt 8 | G |
-| **N16** | Mottagningsbevis på ånger kan utebli tyst när bolaget saknar verifierad domän | Samma väg som övriga kundmejl, med uppgift till personalen | G |
-| **N17** | Byte av personnummer används även för ny avtalspart, utan identitetskontroll, prisvisning eller ångerrätt. Hela personnumret står i mejlets PDF | Flödet bara för rättelse. Ny person ger ny kund och nytt avtal. Maskera i PDF | G |
-| **N18** | Lagstadgad fakturainformation (FK-07) finns som funktion men anropas aldrig | Flyttad till före första fakturan | S |
+| **N14** | Prisbesked godtas 60 dagar före och saknar skäl. Fastpriset löper tills vidare, så 9 kap. 18 b § gäller | Senast den tidigaste av två kalendermånader och 60 dagar, tidigast 90 dagar. Skäl, villkor och uppsägningsrätt | S |
+| **N15** | Portföljpris (båda) och förvaltat mixpris för företag lovar en övergång som systemet inte gör. Fastpris och mix som upphör säger inte vad som händer om leveransen fortsätter | Kräver beslut F2 | S (test) |
+| **N16** | Mottagningsbeviset på ånger skickas inte utan verifierad domän och hålls inte för senare utskick. Kunden ser det på sidan och ärendet får en varning | Hållen utkorg och uppgift. Låst fil (Codex) | S (test) |
+| **N17** | Byte av personnummer används även för ny avtalspart, utan identitetskontroll, prisvisning eller ångerrätt. Hela personnumret står i mejlets PDF | Flödet bara för rättelse. Ny person ger ny kund och nytt avtal. Maskera i PDF | S (test eller kodläst två gånger) |
+| **N18** | Fakturan uppfyller ungefär 3 av 25 krav på information (förordning 2023:242 9–10 §§, EIFS 2024:2, från 2027 förordning 2026:1522). Lagbrott från första skickade faktura | FK-07: gemensam funktion, publik informationssida, energimix per bolag, alla kanaler, stopp när något saknas | S |
 | **N19** | Förlängningsbesked och prisval saknar det skydd för kunder med skyddade personuppgifter som nu finns i ops-dev. Även nya sidor, mejl och PDF:er ska prövas | Samma spärr som på övriga kundtabeller | S (saknas i våra migreringar) |
 
 **Pris**
@@ -161,7 +161,7 @@ S = samordnaren har läst kodvägen själv. G = granskarens fynd, ska bekräftas
 | **N23** | Pris med bara blanksteg blir 0 kr (AVT-048) | S |
 | **N24** | Priskontrollen missar start-, administrations- och brytavgift samt tillval (AVT-012) | S |
 | **N25** | Tidsbegränsad rabatt utan startdatum tar aldrig slut (AVT-056) | S |
-| **N26** | Hela månaden hålls när avtal eller bindning slutar mitt i den, och mätvärden som saknas ger väntan utan gräns | G |
+| **N26** | Bundna dagar hålls när nytt pris saknas. Försenade mätvärden ger ingen uppgift till personalen. Uppskattad förbrukning stoppas, fast lagen tillåter den och kräver faktura minst kvartalsvis | Dela månaden, larma, preliminär faktura före kvartalsgränsen | S (test) |
 
 **Mindre**
 
@@ -169,10 +169,17 @@ S = samordnaren har läst kodvägen själv. G = granskarens fynd, ska bekräftas
 |---|---|---|
 | **N27** | "Elleveransen är aktiv" utgår från att bytet är klart, inte från faktiskt startdatum (H42 var felaktigt markerad som klar) | S |
 | **N28** | Trasig länk på bolagskortet (H53), en rad. Filen låses av #1537 | S |
-| **N29** | Uppgiften om overifierad domän syns inte i Arbetskön, och avsändarsidan saknas i menyn | S (uppgiften saknar kund), G |
-| **N30** | Förlängningssidorna prövar behörigheten i fel bolag när `?company=` används | G |
+| **N29** | Uppgiften om overifierad domän syns i Driftuppgifter men inte i Arbetskön | Visa den i Arbetskön, länk i menyn | S |
+| **N30** | Förlängningssidorna prövar behörigheten i fel bolag när `?company=` används | S (test eller kodläst två gånger) |
 | **N31** | Betalningsreferensen är tom i Nordfinfilen. Måste lösas före första Nordfinfakturan | S |
-| **N32** | Ingen bevakning av slutfaktura inom sex veckor hittades | G |
+| **N32** | *Tidigare fel i planen:* bevakning av slutfaktura finns (slutdag + 42 dagar). Kvar: förfallodagen syns inte, och bevakningen kan stängas utan utfärdad faktura | Visa, larma och kräv faktura | S (test) |
+| **N33** | Telefon och webbplats är frivilliga i avtalet, och egna mallar kontrolleras inte för klagomål, tvist, ersättning och förlängning (ellagen 9 kap. 17 §) | Obligatoriskt i fält och mallkontroll | S |
+| **N34** | Företagsmallar säger att prisändring framgår av nästa faktura. Lagen kräver särskilt meddelande minst två veckor före (9 kap. 18 b §) | Rätta mallarna | S |
+| **N35** | Bolaget kan säga upp avtal medan ett klagomål om grunden är obesvarat (9 kap. 23 c §) | Spärr vid leverantörens uppsägning | G |
+| **N36** | Avtal utan mall visar pris utan moms för privat, och saknar bolagsuppgifter, bindning och uppsägning före knappen | Rätta signeringssidan | S |
+| **N37** | Telefon- och fältförsäljning: anbudet ska bekräftas skriftligt respektive lämnas på papper (2 kap. 3 a och 5 §§). Säljkanal registreras inte | Beror på om bolagen säljer så, F9 | G |
+| **N38** | "Avtalet är mottaget" visas för en ansökan på `/teckna-avtal` | Rätta texten | G |
+| **N39** | Förbrukningshistorik: 12 månader hämtas, lagen kräver tre år (förordning 14 §) | Portalen | G |
 
 ---
 
@@ -270,8 +277,10 @@ På main är två arbetsflöden röda för att hemligheter saknas, inte för fel
 | **F3** (Ä4, Ä12) | Månadsavgift vid förlängning och ändring mitt i en månad | Produktens avgift, annars avtalets. Avgiften den första i månaden gäller hela månaden |
 | **F4** (Ä14) | Får kvartspris, timpris och rörligt pris ha bindningstid? | Nej |
 | **F5** (Ä15) | Gäller priset kunden ansökte på även om erbjudandet avpubliceras? | Ja, under en angiven svarstid |
-| **F6** | Efter hur många dagar utan mätvärden skickas en preliminär faktura? | Ägaren väljer |
+| **F6** | Efter hur många dagar utan mätvärden skickas en preliminär faktura? Lagen kräver faktura minst kvartalsvis | 45 dagar |
 | **F7** | Vem är ägare i de två bolag som saknar en? | Ägaren väljer |
+| **F9** | Säljer bolagen via telefon eller på plats hos kunden? Då krävs skriftlig bekräftelse respektive papper | Ägaren svarar |
+| **F10** | Vilka betalningssätt erbjuds, och vilken energimix har varje bolag? Båda ska kunna visas enligt lag | Ägaren svarar |
 | **F8** | Ska även företag få besked två månader före prisändring? | Ja, samma regel för alla |
 
 **Avgjorda utan ny fråga:**
@@ -300,7 +309,7 @@ Senare: svar från Capway och Nordfin, BankID, och om portföljpriset ska public
 | D4 fullmakt efter signerat avtal | Separat signeringslänk till kunden |
 | D5 fullmakt utan slutdatum | Gäller 12 månader från godkännandet |
 | D7 företagskund | Fullmakten skickas direkt till behörig företrädare |
-| D8 köpknapp | Ägaren vill ha "Teckna elavtal"/"Teckna avtal". Samordnaren har föreslagit "Teckna elavtal med betalningsskyldighet" på grund av 3 kap. 2 § distansavtalslagen. **Avgjort, se F1c** |
+| D8 köpknapp | Ägaren vill ha "Teckna elavtal"/"Teckna avtal". Samordnaren har föreslagit "Teckna elavtal med betalningsskyldighet" på grund av 2 kap. 9 § distansavtalslagen. **Avgjort, se F1c** |
 | D15 utlämnad kopia | Syften och kanaler godkända. Utlämning till tredje part stoppas när fullmakten är ogiltig |
 | D16 omkoppling | Ja, personal får koppla om arkivet uttryckligen, med skäl och logg |
 | Behörighet "Kontrollera kund" | Godkänd |
