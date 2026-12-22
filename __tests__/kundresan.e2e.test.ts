@@ -2,6 +2,7 @@
 // → mätvärden → underlag → godkänd faktura → uppsägning → nätägarens Z05 → slutfaktura. Alla migreringar, riktiga serverfunktioner.
 // Databasen nås som authenticator → service_role/authenticated, aldrig som superanvändare.
 // Förlängning, nytt pris: kundresan-forlangning.e2e.test.ts. Utan anläggnings-ID: kundresan-utan-id.e2e.test.ts.
+// Oklar nätägare: kundresan-valj-natagare.e2e.test.ts.
 //
 // SIMULERAT, med skäl (inget annat; ingen beredskap, spärr eller "klar"-flagga är mockad):
 //  - Klockan: resan går över månader. Migreringarna körs vid en fast tidpunkt.
@@ -16,6 +17,8 @@
 //    De hämtas ur resans eget avtal och egen fullmakt, se helpers/kundresan/ediel.ts.
 //  - Spotpriserna: börsens svar. Import och låsning är riktiga.
 //  - Bolagets fakturanummerserie: driftsättningssteg utan skärm, se helpers/kundresan/faktura.ts.
+//  - Brevlådan mot nätägaren (IMAP), nätägarens DKIM-nyckel i DNS och dess handläggare, se helpers/kundresan/natagarpost.ts.
+//    Mejlet signeras på riktigt och hämtas, kontrolleras och tillämpas av systemets egen körning.
 //  - PGlites avvikelser från Postgres (pgcrypto, PostGIS, LATIN1, stack): se helpers/kundresan/databas.ts.
 import { journeyWithFacilityId } from './helpers/kundresan/resaMedId'
 

@@ -526,17 +526,20 @@ export async function resolveGridOwnerIdForImport(params: {
   try {
     const query = supabaseService
       .from("grid_owners")
-      .select("id")
+      .select("id,name")
       .ilike("name", `%${name}%`)
-      .limit(1);
+      .limit(50);
 
-    const { data, error } = await query.maybeSingle();
+    const { data, error } = await query;
     if (error) {
       if (databaseObjectMissing(error)) return null;
       throw error;
     }
 
-    return data?.id ?? null;
+    // Several grid owners can share a part of the name. Only an exact or a single match counts as the file's choice.
+    const rows = (data ?? []) as Array<{ id: string; name: string | null }>;
+    const exact = rows.filter((row) => row.name?.trim().toLowerCase() === name.trim().toLowerCase());
+    return exact.length === 1 ? exact[0].id : rows.length === 1 ? rows[0].id : null;
   } catch (error) {
     if (databaseObjectMissing(error)) return null;
     throw error;

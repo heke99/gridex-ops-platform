@@ -147,6 +147,9 @@ export type CustomerSiteRow = {
   site_type: SiteType;
   status: SiteStatus;
   grid_owner_id: string | null;
+  /** A suggestion only; never used to send anything. */
+  selected_grid_owner_id?: string | null;
+  resolution_status?: string | null;
   price_area_code: PriceAreaCode | null;
   grid_area_code?: string | null;
   move_in_date: string | null;

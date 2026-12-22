@@ -927,6 +927,8 @@ export async function enqueueInboundGridOwnerResponseAutomation(input: {
   return job
 }
 
+const SETTLED_RESOLUTION_STATUSES = new Set(['grid_area_master_validated', 'facility_data_requested', 'facility_data_received', 'facility_verified', 'manual_verified'])
+
 export async function resolveCustomerSiteGridOwner(input: {
   companyId: string
   customerId: string
@@ -941,7 +943,7 @@ export async function resolveCustomerSiteGridOwner(input: {
 }): Promise<{ state: 'verified' | 'suggested' | 'needs_review'; result: EnergyResolverResult }> {
   const { data, error } = await supabaseService
     .from('customer_sites')
-    .select('id,company_id,customer_id,street,postal_code,city,country,address_status,address_verified_at,grid_area_code,facility_id,price_area_code,grid_owner_id')
+    .select('id,company_id,customer_id,street,postal_code,city,country,address_status,address_verified_at,grid_area_code,facility_id,price_area_code,grid_owner_id,resolution_id,resolution_status')
     .eq('id', input.siteId)
     .eq('company_id', input.companyId)
     .eq('customer_id', input.customerId)
@@ -1108,11 +1110,23 @@ export async function resolveCustomerSiteGridOwner(input: {
   }
 
   const now = nowIso()
+  // A grid owner chosen by staff keeps its own record; the lookup only completes it.
+  const staffChoice = Boolean(clean(site.resolution_id) && clean(site.grid_owner_id) && resolved.gridOwnerId === clean(site.grid_owner_id))
+    && await (await import('@/lib/customer-operations/siteGridOwnerChoice')).completeStaffChosenGridOwner({
+      companyId: input.companyId, customerId: input.customerId, siteId: input.siteId,
+      gridOwnerId: String(resolved.gridOwnerId), gridAreaCode: resolved.gridAreaCode, priceArea: resolved.priceArea,
+    })
+  // An owner that an uncertain lookup left on the site is not verified by being read again.
+  const uncertainStatus = clean(site.resolution_id) && clean(site.grid_owner_id) && !clean(input.knownGridOwnerId)
+    && resolved.sourceChain[0] === 'customer_sites.grid_owner_id' && !SETTLED_RESOLUTION_STATUSES.has(clean(site.resolution_status) ?? '')
+    ? clean(site.resolution_status) ?? 'needs_review' : null
   const sitePatch = {
-    grid_owner_id: resolved.gridOwnerId,
-    grid_area_code: resolved.gridAreaCode,
-    price_area_code: resolved.priceArea,
-    resolution_status: resolved.resolutionStatus,
+    ...(staffChoice ? {} : {
+      grid_owner_id: resolved.gridOwnerId,
+      grid_area_code: resolved.gridAreaCode,
+      price_area_code: resolved.priceArea,
+      resolution_status: uncertainStatus ?? resolved.resolutionStatus,
+    }),
     resolution_confidence: resolved.confidence,
     data_quality_status: resolved.gridAreaCode && resolved.priceArea ? 'complete' : 'needs_review',
     updated_at: now,

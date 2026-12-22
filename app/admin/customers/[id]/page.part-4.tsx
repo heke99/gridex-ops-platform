@@ -54,6 +54,7 @@ import CustomerPortalDataChainCard from "@/components/admin/customers/CustomerPo
 import CustomerLegalCasesCard from "@/components/admin/customers/CustomerLegalCasesCard"
 import CustomerLegalReadinessCard from "@/components/admin/customers/CustomerLegalReadinessCard"
 import { uploadContractOptions } from "@/components/admin/customers/document-card/uploadContractOptions"
+import GridOwnerChoiceForm, { sitesNeedingGridOwnerChoice } from "@/components/admin/customers/GridOwnerChoiceForm"
 import CustomerFacilityWorkflowCard from "@/components/admin/customers/CustomerFacilityWorkflowCard"
 import CustomerBusinessActionsCard from "@/components/admin/customers/CustomerBusinessActionsCard"
 import CustomerAuthorizationDocumentsCard from "@/components/admin/customers/CustomerAuthorizationDocumentsCard"
@@ -1322,6 +1323,9 @@ export async function CustomerAdminDetailPage({
                 <p className="font-semibold">Saknas innan nästa steg</p>
                 <p className="mt-2">{customerCardSnapshot.switchBlockerLabels.join(", ")}</p>
               </div>
+            ) : null}
+            {isPlatformAdmin || access.permissions.includes("masterdata.write") ? (
+              <GridOwnerChoiceForm customerId={id} sites={sitesNeedingGridOwnerChoice(sites, meteringPoints)} gridOwners={gridOwners} />
             ) : null}
             {isPlatformAdmin ? (
               <details className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">

@@ -503,11 +503,16 @@ export async function evaluateCustomerIntake(input: {
   }
 
   if (!context.gridOwnerId) {
+    // The signed customer waits for this: staff get a task with the choice.
+    if (input.apply && !context.facilityReady) {
+      const { ensureGridOwnerChoiceTask } = await import('@/lib/customer-operations/siteGridOwnerChoice')
+      await ensureGridOwnerChoiceTask({ companyId: input.companyId, customerId: input.customerId, siteId, actorUserId: input.actorUserId ?? null })
+    }
     const result = decision({
       state: 'needs_grid_owner_resolution',
       nextAction: 'resolve_grid_owner',
       customerMessage: 'Vi hanterar de uppgifter som behövs för att föra ärendet vidare.',
-      adminMessage: 'Verifierad nätägare saknas på exakt customer_site_id.',
+      adminMessage: 'Nätägaren kunde inte avgöras från adressen. Välj nätägare på kundkortet.',
       blockers: [{ code: 'grid_owner_missing', message: 'Nätägare saknas för anläggningen.', source: 'grid_owner' }],
       warnings: intakeBlockers(context.warnings),
       references: referencesBase,

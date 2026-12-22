@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { ensureGridOwnerChoiceTask, recordRegisteredGridOwnerChoice, siteGridOwnerChosenByStaff } from '@/lib/customer-operations/siteGridOwnerChoice'
 import { requestMissingFacilityInformation as requestMissingFacilityInformationCore } from '@/lib/customer-operations/requestMissingFacilityInformationCore'
 
 type RequestInput = Parameters<typeof requestMissingFacilityInformationCore>[0]
@@ -16,7 +17,7 @@ function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
-async function blockForUnverifiedCanonicalGridOwner(input: RequestInput, message: string): Promise<RequestResult> {
+async function blockForUnverifiedCanonicalGridOwner(input: RequestInput, message: string, choiceProblem: string | null): Promise<RequestResult> {
   const now = new Date().toISOString()
   const latest = await supabaseService
     .from('grid_owner_information_requests')
@@ -73,6 +74,7 @@ async function blockForUnverifiedCanonicalGridOwner(input: RequestInput, message
     .select('id')
   if (siteUpdate.error) throw siteUpdate.error
   if (!siteUpdate.data?.length) throw new Error('customer_site_not_found_or_wrong_tenant')
+  await ensureGridOwnerChoiceTask({ companyId: input.companyId, customerId: input.customerId, siteId: input.siteId, reason: choiceProblem, actorUserId: input.actorUserId })
 
   return {
     status: 'needs_review',
@@ -114,6 +116,10 @@ function hasCanonicalGeographicGridOwner(site: JsonRecord): boolean {
  * and a lifecycle state that can only exist after grid-area master validation
  * (or later facility-data states). The database outbox trigger enforces the
  * same facility-specific invariant again at queue/send time.
+ *
+ * Owner decision: a grid owner chosen by staff counts as verified by staff and is
+ * accepted as well. An owner the system merely suggested never is; staff then get
+ * a task to choose one.
  */
 export async function requestMissingFacilityInformation(input: RequestInput): Promise<RequestResult> {
   const siteResult = await supabaseService
@@ -128,9 +134,15 @@ export async function requestMissingFacilityInformation(input: RequestInput): Pr
 
   const site = siteResult.data as JsonRecord
   if (!hasCanonicalGeographicGridOwner(site)) {
+    const scope = { companyId: input.companyId, customerId: input.customerId, siteId: input.siteId }
+    const registered = await recordRegisteredGridOwnerChoice(scope)
+    if (registered?.ok || (clean(site.grid_owner_id) && clean(site.resolution_id) && await siteGridOwnerChosenByStaff(scope))) {
+      return requestMissingFacilityInformationCore(input)
+    }
     return blockForUnverifiedCanonicalGridOwner(
       input,
       'Exakt geografisk nätägare är ännu inte kanoniskt verifierad för anläggningen. Verifiera nätområde/nätägare innan fullmakt eller kunduppgifter skickas externt.',
+      registered && !registered.ok ? registered.message : null,
     )
   }
 
