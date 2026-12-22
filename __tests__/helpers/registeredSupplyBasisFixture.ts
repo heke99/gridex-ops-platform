@@ -171,13 +171,16 @@ export const brpFieldSource = (db: PGlite, t: Tenant, day: string, changes: Reco
     p_company_id: t.company, p_contract_id: t.contract, p_actor_user_id: t.registrar, p_environment: 'test', p_customer_id: t.customer, p_site_id: t.site, p_point_id: t.point,
     p_at: marketMidnight(day), p_period_id: null, ...changes })
 
+/** Bolagets återkallelse av en registrerad uppgift. En person räcker; den får bara stoppa. */
+export const revokeBrp = (db: PGlite, t: Tenant, registrationId: string) =>
+  must(call(db, 'service_role', 'ediel_revoke_company_brp_v1', { p_company_id: t.company, p_actor_user_id: t.registrar, p_registration_id: registrationId, p_reason: 'Avtalet är uppsagt' }))
+
 /** supabaseService mot samma databas och samma transaktion som provet. Bara databasanrop, inga tabelläsningar. */
 export const serviceBridge = (db: () => PGlite) => ({
   rpc: async (name: string, args: Record<string, unknown>) => call<unknown>(db(), 'service_role', name, args),
   from: (table: string) => { throw Error(`oväntad tabelläsning ${table}`) },
 })
 
-export type Rescission = { effectiveAt: string; period: string; rulePack: string }
 /** En pågående leverans som en gång anmäldes med Z03. Kedjan bakåt till nätägarens svar är ersatt:
  * den prövas i proven för leveransens källa. Avtal, punkt, aktörer, regelpaket och period är riktiga rader. */
 export async function seedRunningSupply(db: PGlite, t: Tenant, brp = BRP.ediel) {
@@ -207,7 +210,7 @@ export async function registerTermination(db: PGlite, t: Tenant, supplyEndOn: st
   await db.exec('set local session_replication_role = replica')
   await db.query(`insert into public.customer_contract_events(company_id, customer_contract_id, customer_id, event_type, happened_at, actor_user_id, metadata)
     values ($1, $2, $3, 'supplier_termination_withdrawal', now() - interval '1 hour', $4, $5::jsonb)`,
-  [t.company, t.contract, t.customer, actor, JSON.stringify({ supplyEndOn, ground: 'Väsentligt kontraktsbrott', energyDirection: 'consumption', meteringPointId: t.point, ...changes })])
+  [t.company, t.contract, t.customer, actor, JSON.stringify({ termination_kind: 'rescission', supplyEndOn, ground: 'Väsentligt kontraktsbrott', energyDirection: 'consumption', meteringPointId: t.point, ...changes })])
   await db.exec('set local session_replication_role = origin')
 }
 
