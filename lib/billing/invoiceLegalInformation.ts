@@ -1,0 +1,266 @@
+import { disclosureYearMatches } from '@/lib/customer-legal/disclosureYear'
+
+/**
+ * FK-07 / N18: the information an electricity invoice must carry. Pure: the caller reads the company, the
+ * contract, the facility and the energy mix; this module selects the rulebook by invoice date, returns the
+ * printed facts and texts, and names everything that is missing together with where it is filled in.
+ * Nothing is invented: a missing fact is reported, never replaced by a guess.
+ *
+ * - until 2026-12-31: ellagen 9 kap. and förordning (2023:242) 9, 10 and 16 §§
+ * - from  2027-01-01: elmarknadslagen (2026:1281) 12 kap. and förordning (2026:1522) 12, 13 and 19 §§
+ * - EIFS 2024:2 3 kap. and EIFS 2025:4 2 kap. are applied under both.
+ *
+ * The ordinances let points 8–16 (7–15 from 2027) be given on a website when the invoice clearly refers to the
+ * page; that page is /fakturainformation/[bolag].
+ */
+export const INVOICE_LEGAL_INFORMATION_SCHEMA = 'gridex_invoice_legal_information_v1'
+export const ELECTRICITY_MARKET_ACT_EFFECTIVE = '2027-01-01'
+/** EIFS 2024:2 3 kap. 3 §: Elpriskollen is shown to consumers and to users below this yearly use. */
+export const PRICE_COMPARISON_MAX_KWH = 100_000
+
+export const ADMIN_INVOICE_INFORMATION_PATH = '/admin/billing/invoice-information'
+const COMPANY_SETTINGS_PATH = '/admin/company-settings'
+
+export type InvoiceRegulationId = 'ellagen_2023_242' | 'elmarknadslagen_2026_1522'
+
+export function invoiceRegulation(invoiceDate: string): { id: InvoiceRegulationId; assignedContractOnInvoice: boolean } {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate)) throw new Error('Fakturadatum saknas eller är ogiltigt.')
+  return invoiceDate < ELECTRICITY_MARKET_ACT_EFFECTIVE
+    ? { id: 'ellagen_2023_242', assignedContractOnInvoice: true }
+    : { id: 'elmarknadslagen_2026_1522', assignedContractOnInvoice: false }
+}
+
+export type CompanyEnergyMix = {
+  year: number
+  /** The company sold no electricity that year, so there is no mix to report. */
+  noSales: boolean
+  fossilPercent: number | null
+  renewablePercent: number | null
+  nuclearPercent: number | null
+  co2GramsPerKwh: number | null
+  /** Three decimals, EIFS 2025:4 2 kap. */
+  nuclearWasteGramsPerKwh: number | null
+  source: string | null
+}
+
+export type InvoiceInformationCompany = {
+  legalName: string | null
+  slug: string | null
+  phone: string | null
+  email: string | null
+  serviceHours: string | null
+  otherServices: string | null
+  compensationTerms: string | null
+  averageConsumerKwhPerYear: number | null
+  averageBusinessKwhPerYear: number | null
+  averageUserBasis: string | null
+}
+
+export type InvoiceLegalInformationInput = {
+  invoiceDate: string
+  customerKind: 'consumer' | 'business'
+  annualConsumptionKwh: number | null
+  company: InvoiceInformationCompany
+  energyMix: CompanyEnergyMix[]
+  contract: {
+    name: string | null
+    number: string | null
+    startsOn: string | null
+    endsOn: string | null
+    /** True only when the contract is recorded as an assigned one (anvisat elavtal). */
+    assigned: boolean
+  }
+  facility: { facilityId: string | null; gridAreaCode: string | null; priceArea: string | null }
+  period: { start: string | null; end: string | null; kwh: number | null }
+  /** The same period the previous year, when an issued invoice for the same facility and customer has it. */
+  previousYearKwh: number | null
+  /** False for an invoice on calculated quantities; the comparisons concern actual consumption only. */
+  actualConsumption: boolean
+  /** Absolute base URL of the public site, without a trailing slash. */
+  baseUrl: string | null
+}
+
+export type MissingInvoiceInformation = {
+  key: string
+  label: string
+  /** Where staff fill it in, in words, and the page when there is one. */
+  where: string
+  href: string | null
+  /** A blocking fact stops the invoice before it is issued; others are only reported. */
+  blocking: boolean
+}
+
+export type InvoiceLegalLine = { label: string; text: string }
+
+export type InvoiceLegalInformation = {
+  regulation: InvoiceRegulationId
+  pageUrl: string | null
+  lines: InvoiceLegalLine[]
+  missing: MissingInvoiceInformation[]
+}
+
+function clean(value: string | null | undefined): string | null {
+  const text = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : ''
+  return text || null
+}
+
+function decimal(value: number, digits: number, fixed = false): string {
+  const text = value.toFixed(digits)
+  return (fixed || digits === 0 ? text : text.replace(/\.?0+$/, '')).replace('.', ',')
+}
+
+export function wholeKwh(value: number): string {
+  return `${Math.round(value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} kWh`
+}
+
+export function publicInvoiceInformationPath(slug: string): string {
+  return `/fakturainformation/${encodeURIComponent(slug)}`
+}
+
+/** The energy year that may be shown on this date: the previous year, or the year before it until 1 July. */
+export function energyMixForInvoice(rows: CompanyEnergyMix[], invoiceDate: string): CompanyEnergyMix | null {
+  const invoiceYear = Number(invoiceDate.slice(0, 4))
+  return rows
+    .filter(row => energyMixIsComplete(row) && disclosureYearMatches(row.year, invoiceYear, invoiceDate))
+    .sort((a, b) => b.year - a.year)[0] ?? null
+}
+
+export function energyMixIsComplete(row: CompanyEnergyMix): boolean {
+  if (row.noSales) return true
+  const parts = [row.fossilPercent, row.renewablePercent, row.nuclearPercent]
+  if (parts.some(part => part === null || !Number.isFinite(part) || part < 0 || part > 100)) return false
+  const total = parts.reduce<number>((sum, part) => sum + (part ?? 0), 0)
+  return Math.abs(total - 100) <= 0.1
+    && row.co2GramsPerKwh !== null && row.co2GramsPerKwh >= 0
+    && row.nuclearWasteGramsPerKwh !== null && row.nuclearWasteGramsPerKwh >= 0
+}
+
+export function energyMixText(row: CompanyEnergyMix): string {
+  if (row.noSales) return `Bolaget sålde ingen el under ${row.year}. Uppgifter om energikällor lämnas när ett helt försäljningsår finns.`
+  return `Elen vi sålde ${row.year} kom från förnybara energikällor ${decimal(row.renewablePercent!, 1)} %, `
+    + `kärnkraft ${decimal(row.nuclearPercent!, 1)} % och fossila energikällor ${decimal(row.fossilPercent!, 1)} %. `
+    + `Miljöpåverkan: koldioxid ${decimal(row.co2GramsPerKwh!, 1)} g/kWh och använt kärnbränsle ${decimal(row.nuclearWasteGramsPerKwh!, 3, true)} g/kWh.`
+}
+
+/** A bar of characters every channel can print; the ordinance asks for the comparison in graphic form. */
+function bar(value: number, max: number): string {
+  return '|'.repeat(Math.max(1, Math.round((value / max) * 40)))
+}
+
+export function buildInvoiceLegalInformation(input: InvoiceLegalInformationInput): InvoiceLegalInformation {
+  const regulation = invoiceRegulation(input.invoiceDate)
+  const consumer = input.customerKind === 'consumer'
+  const company = input.company
+  const lines: InvoiceLegalLine[] = []
+  const missing: MissingInvoiceInformation[] = []
+  const need = (key: string, label: string, where: string, href: string | null, blocking = true) =>
+    missing.push({ key, label, where, href, blocking })
+  const add = (label: string, text: string) => lines.push({ label, text })
+
+  const legalName = clean(company.legalName)
+  const phone = clean(company.phone), email = clean(company.email), slug = clean(company.slug)
+  if (!legalName) need('company_legal_name', 'Bolagets juridiska namn', 'Bolagsinställningar', COMPANY_SETTINGS_PATH)
+  if (!phone) need('customer_service_phone', 'Kundtjänstens telefonnummer', 'Bolagsinställningar', COMPANY_SETTINGS_PATH)
+  if (!email) need('customer_service_email', 'Kundtjänstens e-postadress', 'Bolagsinställningar', COMPANY_SETTINGS_PATH)
+  if (legalName && (phone || email)) {
+    add('Kundtjänst', [legalName, phone ? `telefon ${phone}` : null, email ? `e-post ${email}` : null,
+      clean(company.serviceHours) ? `öppettider ${clean(company.serviceHours)}` : null].filter(Boolean).join(', '))
+  }
+
+  const facilityId = clean(input.facility.facilityId), gridArea = clean(input.facility.gridAreaCode)
+  if (!facilityId) need('facility_id', 'Anläggnings-ID', 'Kundens anläggning', null)
+  if (!gridArea) need('grid_area_code', 'Nätområdets identitet', 'Kundens anläggning eller mätpunkt', null)
+  if (facilityId && gridArea) add('Leveranspunkt', `Områdesidentitet ${gridArea}, anläggningsidentitet ${facilityId}`)
+  if (!clean(input.facility.priceArea)) need('price_area', 'Elområde', 'Kundens anläggning', null)
+  else add('Elområde', clean(input.facility.priceArea)!)
+
+  const contractName = clean(input.contract.name)
+  if (!contractName) need('contract_name', 'Avtalets namn', 'Kundens avtal', null)
+  else {
+    const number = clean(input.contract.number)
+    const validity = `${input.contract.startsOn ? `från ${input.contract.startsOn} ` : ''}${input.contract.endsOn ? `till ${input.contract.endsOn}` : 'tills vidare'}`
+    add('Ditt elavtal', `${contractName}${number ? ` (avtalsnummer ${number})` : ''}, gäller ${validity}. Avtalets innehåll finns på Mina sidor och hos kundtjänst.`)
+  }
+  if (input.contract.assigned) {
+    // EIFS 2024:2 3 kap. 2 § keeps the label while assigned contracts exist; the ordinance's own point ends 2026.
+    add('Anvisat elavtal', regulation.assignedContractOnInvoice
+      ? 'Du har ett anvisat elavtal. Det betyder att du inte själv har valt elleverantör eller avtal, utan att ditt elnätsföretag har anvisat oss. Du kan när som helst byta till ett annat avtal eller en annan elleverantör.'
+      : 'Du har ett anvisat elavtal, som du inte själv har valt. Du kan när som helst byta till ett annat avtal eller en annan elleverantör.')
+  }
+
+  const kwh = input.period.kwh
+  if (input.actualConsumption && kwh !== null && kwh > 0) {
+    if (input.previousYearKwh !== null && input.previousYearKwh > 0) {
+      const max = Math.max(kwh, input.previousYearKwh)
+      add('Din förbrukning den här perioden', `${bar(kwh, max)} ${wholeKwh(kwh)}`)
+      add('Samma period föregående år', `${bar(input.previousYearKwh, max)} ${wholeKwh(input.previousYearKwh)}`)
+    } else need('previous_year_consumption', 'Förbrukning samma period föregående år', 'Saknas i Gridex; visas när en tidigare faktura för perioden finns', null, false)
+    const average = consumer ? company.averageConsumerKwhPerYear : company.averageBusinessKwhPerYear
+    const basis = clean(company.averageUserBasis)
+    if (average !== null && average > 0 && basis) {
+      add('Jämförelse med genomsnittlig elanvändare', `En genomsnittlig elanvändare i din kategori använder ${wholeKwh(average)} per år (${basis}).`
+        + (input.annualConsumptionKwh !== null && input.annualConsumptionKwh > 0 ? ` Din beräknade årsförbrukning är ${wholeKwh(input.annualConsumptionKwh)}.` : ''))
+    } else need('average_user', 'Genomsnittlig elanvändares förbrukning och hur den är beräknad', 'Fakturainformation', ADMIN_INVOICE_INFORMATION_PATH, false)
+  }
+
+  add('Energirådgivning', 'Oberoende råd om energieffektivisering får du av din kommuns energi- och klimatrådgivare, se energiochklimatradgivningen.se.')
+  if (consumer || (input.annualConsumptionKwh !== null && input.annualConsumptionKwh < PRICE_COMPARISON_MAX_KWH)) {
+    add('Jämför elavtal', 'På elpriskollen.se kan du jämföra elavtal. Det är ett oberoende jämförelseverktyg från Energimarknadsinspektionen.')
+  }
+  add('Flexibel elanvändning', 'Information om hur du kan anpassa din elanvändning finns på ei.se/kundflex.')
+
+  const mix = energyMixForInvoice(input.energyMix, input.invoiceDate)
+  if (mix) add('Energikällor och miljöpåverkan', energyMixText(mix))
+  else need('energy_mix', `Energikällor och miljöpåverkan för ${Number(input.invoiceDate.slice(0, 4)) - 1}`, 'Fakturainformation', ADMIN_INVOICE_INFORMATION_PATH)
+  if (!clean(company.otherServices)) need('other_services', 'Övriga tjänster som bolaget erbjuder (eller att inga erbjuds)', 'Fakturainformation', ADMIN_INVOICE_INFORMATION_PATH)
+  if (!clean(company.compensationTerms)) need('compensation_terms', 'Villkor för ersättning och återbetalning', 'Fakturainformation', ADMIN_INVOICE_INFORMATION_PATH)
+
+  const base = clean(input.baseUrl)?.replace(/\/+$/, '') ?? null
+  if (!slug) need('company_slug', 'Bolagets webbadress i Gridex (kortnamn)', 'Bolagsinställningar', COMPANY_SETTINGS_PATH)
+  if (!base) need('public_base_url', 'Gridex publika webbadress', 'Driftens miljöinställningar', null)
+  const pageUrl = slug && base ? `${base}${publicInvoiceInformationPath(slug)}` : null
+  if (pageUrl) {
+    add('Mer information om ditt elavtal', 'På sidan "Fakturainformation" finns uppgifter om uppsägning, byte av elleverantör, energikällor och miljöpåverkan, '
+      + `övriga tjänster, ersättning, klagomål, ${consumer ? 'dina rättigheter som konsument' : 'dina rättigheter'} och tvistlösning: ${pageUrl}`)
+  }
+  return { regulation: regulation.id, pageUrl, lines, missing }
+}
+
+/** The frozen form stored in the approval snapshot and printed by every channel. */
+export type FrozenInvoiceLegalInformation = {
+  schema: typeof INVOICE_LEGAL_INFORMATION_SCHEMA
+  regulation: InvoiceRegulationId
+  page_url: string
+  lines: InvoiceLegalLine[]
+}
+
+export function blockingInvoiceInformation(information: InvoiceLegalInformation): MissingInvoiceInformation[] {
+  return information.missing.filter(item => item.blocking)
+}
+
+export function freezeInvoiceLegalInformation(information: InvoiceLegalInformation): FrozenInvoiceLegalInformation {
+  if (blockingInvoiceInformation(information).length > 0 || !information.pageUrl) throw new Error('Fakturans obligatoriska uppgifter är inte kompletta.')
+  return { schema: INVOICE_LEGAL_INFORMATION_SCHEMA, regulation: information.regulation, page_url: information.pageUrl, lines: information.lines }
+}
+
+/** Null for approvals made before the information was frozen: they are rendered exactly as before. */
+export function readFrozenInvoiceLegalInformation(value: unknown): FrozenInvoiceLegalInformation | null {
+  if (value === undefined || value === null) return null
+  const row = value as Partial<FrozenInvoiceLegalInformation>
+  if (typeof row !== 'object' || row.schema !== INVOICE_LEGAL_INFORMATION_SCHEMA || typeof row.page_url !== 'string'
+    || !Array.isArray(row.lines) || row.lines.length === 0
+    || row.lines.some(line => !line || typeof line.label !== 'string' || typeof line.text !== 'string')) {
+    throw new Error('Fakturans sparade lagstadgade uppgifter kan inte läsas.')
+  }
+  return row as FrozenInvoiceLegalInformation
+}
+
+export function invoiceLegalInformationText(information: FrozenInvoiceLegalInformation): string {
+  return information.lines.map(line => `${line.label}: ${line.text}`).join('\n')
+}
+
+/** What staff read when the invoice is stopped: every missing fact and where it is filled in. */
+export function missingInvoiceInformationMessage(missing: MissingInvoiceInformation[]): string {
+  return `Fakturan kan inte utfärdas eftersom uppgifter som enligt lag ska lämnas saknas: ${missing.map(item =>
+    `${item.label} (fylls i under ${item.where})`).join('; ')}.`
+}
