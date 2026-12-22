@@ -827,7 +827,7 @@ export async function createCustomerGraph(
     const breakFeeError = breakFeeProblem({
       breakFeeSek: params.breakFeeSek,
       contractType: params.contractTypeOverride ?? offer?.contract_type ?? null,
-      fixedPercent: contractDocumentMixShares(offer?.version_snapshot?.pricing_snapshot).fixedPercent ?? contractDocumentMixShares(offer?.commercial_snapshot).fixedPercent,
+      fixedPercent: contractDocumentMixShares(offer?.version_snapshot?.pricing_snapshot as Record<string, unknown> | null | undefined).fixedPercent ?? contractDocumentMixShares(offer?.commercial_snapshot).fixedPercent,
       bindingMonths: params.bindingMonths ?? offer?.default_binding_months,
     });
     if (breakFeeError) throw createValidationErrorFromFieldErrors({ breakFeeSek: breakFeeError });
