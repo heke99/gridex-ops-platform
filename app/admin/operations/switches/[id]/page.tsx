@@ -392,7 +392,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
 
  // J01: T24-stegen för bolagets eget byte, med registrering för switching.write.
  const hasOwnZ03 = Boolean(request.outbound_z03_message_id)
- const t24Panel = <SwitchT24Panel companyId={requestCompanyId} switchRequestId={request.id} hasOwnZ03={hasOwnZ03}
+ const t24Panel = <SwitchT24Panel companyId={requestCompanyId} switchRequestId={request.id} originalMessageId={request.outbound_z03_message_id ?? null}
    canRecord={access.permissions.includes('switching.write')} observed={await readSwitchT24Observation(requestCompanyId, request.id, hasOwnZ03)}
    timeline={hasOwnZ03 ? await readSwitchT24Timeline(requestCompanyId, request.id) : null} />
 
