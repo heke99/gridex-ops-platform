@@ -65,6 +65,8 @@ export async function confirmSiteGridOwnerChoice(input: SiteRef & {
     })
   }
   await closeGridOwnerChoiceTask(input)
+  await giveMeteringPointsTheChosenOwner(input, clean(row.priceArea))
+  await resumeSwitchJobHeldForGridOwner(input)
   return { ok: true, resolutionId, gridAreaCode: clean(row.gridAreaCode), priceArea: clean(row.priceArea), changed }
 }
 
@@ -127,6 +129,22 @@ export async function ensureGridOwnerChoiceTask(input: SiteRef & { reason?: stri
     metadata: { source: 'facility_information_request', actionUrl: `/admin/customers/${input.customerId}?tab=sites` },
     created_by: clean(input.actorUserId), updated_by: clean(input.actorUserId),
   })
+  if (error) throw error
+}
+
+/** A metering point registered before the choice has no grid owner. One that already has an owner is left as it is. */
+async function giveMeteringPointsTheChosenOwner(input: SiteRef & { gridOwnerId: string }, priceArea: string | null): Promise<void> {
+  const { error } = await tenantUpdate(input.companyId, 'metering_points', { grid_owner_id: input.gridOwnerId, ...(priceArea ? { price_area_code: priceArea } : {}), updated_at: new Date().toISOString() })
+    .eq('customer_id', input.customerId).eq('site_id', input.siteId).is('grid_owner_id', null)
+  if (error) throw error
+}
+
+/** The switch job that stopped only because the grid owner was missing runs again; it checks everything anew. */
+async function resumeSwitchJobHeldForGridOwner(input: SiteRef): Promise<void> {
+  const now = new Date().toISOString()
+  const { error } = await tenantUpdate(input.companyId, 'customer_operation_jobs', { status: 'queued', attempts: 0, run_after: now, completed_at: null, updated_at: now })
+    .eq('customer_id', input.customerId).eq('customer_site_id', input.siteId).eq('job_type', 'start_supplier_switch').eq('status', 'needs_review')
+    .eq('result->>redirect', 'manual_facility_information_request').eq('result->>intake_state', 'needs_grid_owner_resolution')
   if (error) throw error
 }
 

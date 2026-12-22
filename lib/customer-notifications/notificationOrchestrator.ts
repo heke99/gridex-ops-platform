@@ -213,6 +213,8 @@ export async function notifyCustomerForLifecycleEvent(input: {
     }
     return own.order('created_at', { ascending: false }).limit(1).maybeSingle()
   }
+  const readPoint = (id: string) => supabaseService.from('metering_points').select('id,metering_point_id,ediel_metering_point_id,meter_point_id')
+    .eq('company_id', input.companyId).eq('customer_id', input.customerId).eq('id', id).maybeSingle()
   // Site and metering point must belong to this company and this customer; a
   // reference to another customer's site or point resolves to nothing.
   const [companyResult, siteResult, pointResult, contractResult] = await Promise.all([
@@ -221,10 +223,7 @@ export async function notifyCustomerForLifecycleEvent(input: {
       ? supabaseService.from('customer_sites').select('id,facility_id,street,postal_code,city')
         .eq('company_id', input.companyId).eq('customer_id', input.customerId).eq('id', siteId).maybeSingle()
       : Promise.resolve(none),
-    meteringPointId
-      ? supabaseService.from('metering_points').select('id,metering_point_id,ediel_metering_point_id,meter_point_id')
-        .eq('company_id', input.companyId).eq('customer_id', input.customerId).eq('id', meteringPointId).maybeSingle()
-      : Promise.resolve(none),
+    meteringPointId ? readPoint(meteringPointId) : Promise.resolve(none),
     contractQuery(),
   ])
   // The supply period follows the event's metering point, else the agreement's.
@@ -248,13 +247,17 @@ export async function notifyCustomerForLifecycleEvent(input: {
     ? none
     : await (periodPointIds ? periodBase.in('metering_point_id', periodPointIds) : periodBase)
       .order('start_date', { ascending: false }).limit(1).maybeSingle()
-  for (const result of [companyResult, siteResult, pointResult, contractResult, sitePointResult, periodResult]) {
+  // The grid owner's confirmation can name the site only. The site's or agreement's single
+  // metering point is then the event's own; with several points nothing is guessed.
+  const knownPointId = !meteringPointId && (clean(record(siteResult.data).id) || input.contractId) && periodPointIds?.length === 1 ? periodPointIds[0] : null
+  const eventPointResult = knownPointId ? await readPoint(knownPointId) : pointResult
+  for (const result of [companyResult, siteResult, eventPointResult, contractResult, sitePointResult, periodResult]) {
     if (result.error && !['42P01', '42703', 'PGRST204', 'PGRST205'].includes(result.error.code ?? '')) throw result.error
   }
 
   const company = record(companyResult.data)
   const site = record(siteResult.data)
-  const point = record(pointResult.data)
+  const point = record(eventPointResult.data)
   const contract = record(contractResult.data)
   const period = record(periodResult.data)
   const payload = input.payload ?? {}

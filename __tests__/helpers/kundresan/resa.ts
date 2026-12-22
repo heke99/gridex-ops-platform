@@ -43,6 +43,8 @@ export async function startJourney(now: string): Promise<Journey> {
   const domains = new Map<string, string>()
   const stack = await startStack({ now, async external(request) {
     const url = new URL(request.url)
+    // Börsens priser, samma svar som elprisetjustnu.se ger för en dag.
+    if (url.host === 'www.elprisetjustnu.se') return (await import('@/scripts/helpers/native-spot-provider')).syntheticSpotProvider(url.pathname.replace(/_SE\d\.json$/, '_SE3.json'))
     if (url.host !== 'api.resend.com') return null
     if (url.pathname === '/emails' && request.method === 'POST') {
       const body = await request.json() as Record<string, unknown>

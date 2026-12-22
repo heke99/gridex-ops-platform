@@ -1,6 +1,6 @@
 // Resans gemensamma stationer, så att varje testfil kan börja där den ska pröva något.
 import { NextRequest } from 'next/server'
-import { afterResponse, go, runCustomerCron, type Journey } from './resa'
+import { afterResponse, form, go, runCustomerCron, type Journey } from './resa'
 import { activateCompany, connectCompany, connectWebsite, preparePlatformOperations, publishOffers, requestActivation, setupCompany, type Company } from './bolag'
 import { pdf, registerByStaff } from './kund'
 import { confirmByGridOwner, runSupplyDeadlines, sendZ03, supplyPeriods, type Supply } from './ediel'
@@ -26,7 +26,8 @@ export async function activeCompany(j: Journey): Promise<{ company: Company; off
   await connectWebsite(j, company)
   await requestActivation(j, company)
   await activateCompany(j, company)
-  await connectWebsite(j, company)
+  const connected = await connectWebsite(j, company)
+  company.websiteKey = connected.token
   await afterResponse()
   return { company, offers }
 }
@@ -48,11 +49,11 @@ export async function switches(j: Journey, company: Company): Promise<SwitchRow[
 }
 
 /** Från registrerad kund till aktiv leverans: kundjobben, Z03, nätägarens Z04 och startdagens körning. */
-export async function startSupply(j: Journey, company: Company, kind: CustomerKind, start = START): Promise<Supply> {
+export async function startSupply(j: Journey, company: Company, kind: CustomerKind, start = START, sendAt = '2027-01-18T08:00:00Z'): Promise<Supply> {
   await runCustomerCron()
   const customer = CUSTOMERS[kind], [request] = await switches(j, company)
   if (!request) throw new Error('inget leverantörsbyte skapades')
-  await j.stack.setClock('2027-01-18T08:00:00Z')
+  await j.stack.setClock(sendAt)
   const supply = await sendZ03(j, company, { ...request, external: customer.facilityId, startDate: start, identity: customer.identity, qualifier: customer.qualifier, customerName: customer.name, address: ADDRESS })
   await confirmByGridOwner(supply)
   await j.stack.setClock(`${start}T06:00:00Z`)
@@ -89,7 +90,7 @@ export async function sendQueuedMail() {
 }
 
 /** Kunden öppnar signeringslänken i mejlet, fyller i sidans eget formulär och signerar avtal och fullmakt. Svarar med sidans adress efteråt. */
-export async function signByLink(j: Journey): Promise<string> {
+export async function signByLink(j: Journey, { earlyStart = false } = {}): Promise<string> {
   const link = j.mail.flatMap((mail) => mail.html.match(/https?:[^"<> ]+\/sign\/contract\/[a-f0-9]+/g) ?? []).at(-1)
   if (!link) throw new Error('kunden fick ingen signeringslänk')
   const token = link.split('/').at(-1)!
@@ -101,11 +102,21 @@ export async function signByLink(j: Journey): Promise<string> {
   const data = new FormData()
   for (const tag of signing.match(/<input[^>]*>/g) ?? []) {
     const attribute = (name: string) => tag.match(new RegExp(`${name}="([^"]*)"`))?.[1]
-    // Kunden kryssar i allt som krävs, men begär inte tidig start.
-    if (attribute('type') === 'hidden' || (attribute('type') === 'checkbox' && attribute('name') !== 'early_start_requested')) data.append(attribute('name')!, attribute('value')!)
+    // Kunden kryssar i allt som krävs, och tidig start bara när resan säger det.
+    if (attribute('type') === 'hidden' || (attribute('type') === 'checkbox' && (earlyStart || attribute('name') !== 'early_start_requested'))) data.append(attribute('name')!, attribute('value')!)
   }
   const { signContractAction } = await import('@/app/sign/contract/[token]/actions')
   const address = await go(signContractAction(data))
+  await afterResponse()
+  return address
+}
+
+/** Kunden öppnar ångerlänken i mejlet om ångerrätten och bekräftar (ångerfunktionen utan inloggning). */
+export async function withdrawByLink(j: Journey): Promise<string> {
+  const link = j.mail.flatMap((mail) => mail.html.match(/https?:[^"<> ]+\/sign\/anger\/[a-f0-9]+/g) ?? []).at(-1)
+  if (!link) throw new Error('kunden fick ingen ångerlänk')
+  const { confirmWithdrawalAction } = await import('@/app/sign/anger/[token]/actions')
+  const address = await go(confirmWithdrawalAction(form({ token: link.split('/').at(-1)!, confirm: 'ja' })))
   await afterResponse()
   return address
 }

@@ -3,12 +3,21 @@ import { form, go, type Journey } from './resa'
 
 export const SUPPLIER_EDIEL = '41234', BRP_EDIEL = '99876', GRID_EDIEL = '61234', GRID_AREA = 'TES', GRID_MAIL = 'recipient@example.invalid'
 
-export type Company = { companyId: string; admin: string; staff: string; pricing: string; gridOwnerId: string; gridMarketActorId: string; switchRouteId: string }
+export type Company = { companyId: string; admin: string; staff: string; pricing: string; gridOwnerId: string; gridMarketActorId: string; switchRouteId: string; websiteKey?: string }
 
 async function account(j: Journey, email: string, name: string) {
   const [{ id }] = await j.stack.query<{ id: string }>(`insert into auth.users(id, aud, role, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
     values (gen_random_uuid(), 'authenticated', 'authenticated', $1, now(), '{}', '{}', now(), now()) returning id`, [email])
   await j.stack.query(`insert into public.user_profiles(id, email, full_name, user_status) values ($1, $2, $3, 'active') on conflict (id) do update set full_name = excluded.full_name, user_status = 'active'`, [id, email, name])
+  return id
+}
+
+/** Kontot får sin roll i bolaget, som när plattformen bjuder in en användare. */
+async function employ(j: Journey, companyId: string, email: string, name: string, role: string) {
+  const id = await account(j, email, name)
+  await j.stack.query(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active, accepted_at, joined_at)
+    select $1, $2, membership_role, membership_role, role_key, 'active', true, now(), now() from public.canonical_tenant_access_role_mapping where role_key = $3`, [companyId, id, role])
+  await j.stack.query(`insert into public.user_roles(user_id, company_id, role_id, role, status, is_active) select $2, $1, id, key, 'active', true from public.roles where key = $3`, [companyId, id, role])
   return id
 }
 
@@ -18,8 +27,8 @@ export async function setupCompany(j: Journey): Promise<Company> {
   const { ROLE_CATALOG } = await import('@/lib/rbac/catalog')
   await j.stack.query(`insert into public.roles(key, name, description, scope, is_system_role) select key, label, description, 'company', true from jsonb_to_recordset($1::jsonb) as r(key text, label text, description text, audience text)
     where audience = 'internal' on conflict do nothing`, [JSON.stringify(ROLE_CATALOG)])
-  await j.stack.query(`insert into public.role_permissions(role_id, permission_id) select r.id, p.id from public.roles r cross join public.permissions p
-    where r.key in ('company_admin', 'pricing_manager') and p.key !~ '^(tenants|permissions|roles|ediel)' on conflict do nothing`)
+  const { giveRolesTheirPermissions } = await import('./roller')
+  await giveRolesTheirPermissions(j)
 
   await j.actAs(admin)
   const companies = await import('@/app/admin/companies/actions')
@@ -58,15 +67,10 @@ export async function setupCompany(j: Journey): Promise<Company> {
 
   await j.stack.query(`update public.company_capabilities set enabled = true, readiness_status = 'ready' where company_id = $1 and capability_code = 'ediel_test'`, [companyId])
 
-  const employ = async (email: string, name: string, role: string) => {
-    const id = await account(j, email, name)
-    await j.stack.query(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active, accepted_at, joined_at)
-      select $1, $2, membership_role, membership_role, role_key, 'active', true, now(), now() from public.canonical_tenant_access_role_mapping where role_key = $3`, [companyId, id, role])
-    await j.stack.query(`insert into public.user_roles(user_id, company_id, role_id, role, status, is_active) select $2, $1, id, key, 'active', true from public.roles where key = $3`, [companyId, id, role])
-    return id
-  }
-  const staff = await employ('handlaggare@kundresan.example', 'Hanna Handläggare', 'company_admin')
-  const pricing = await employ('pris@kundresan.example', 'Pia Prisansvarig', 'pricing_manager')
+  const staff = await employ(j, companyId, 'handlaggare@kundresan.example', 'Hanna Handläggare', 'company_admin')
+  // Rollen company_admin saknar contracts.create i ops-dev (bara prisansvarig och plattformen har den), så personen får den som personlig behörighet.
+  await j.stack.query(`insert into public.user_permissions(user_id, company_id, permission_id, permission_key, effect, status, is_active) select $1, $2, id, key, 'allow', 'active', true from public.permissions where key = 'contracts.create'`, [staff, companyId])
+  const pricing = await employ(j, companyId, 'pris@kundresan.example', 'Pia Prisansvarig', 'pricing_manager')
   return { companyId, admin, staff, pricing, ...await registerGridOwner(j, companyId) }
 }
 
@@ -89,7 +93,7 @@ export async function connectCompany(j: Journey, c: Company) {
 
 /** Plattformens drift: automationens konto och hemlighet samt den manuella brevlådan mot nätägare. */
 export async function preparePlatformOperations(j: Journey, c: Company) {
-  process.env.GRIDEX_AUTOMATION_USER_ID = await account(j, 'automation@example.invalid', 'Automation')
+  process.env.GRIDEX_AUTOMATION_USER_ID = await employ(j, c.companyId, 'automation@example.invalid', 'Automation', 'operations_manager')
   process.env.CRON_SECRET = 'kundresan-cron'
   await j.actAs(c.admin, c.companyId)
   const { saveManualMailboxAction } = await import('@/app/admin/manual-mailboxes/actions')
@@ -163,6 +167,8 @@ export async function publishOffer(j: Journey, c: Company, offer: Offer): Promis
       area_prices: offer.fixedPrice ? [{ price_row_reference: `${reference}_se3`, price_area: 'SE3', amount: offer.fixedPrice, unit: 'ore_per_kwh' }] : [] }]),
     commercial_components_json: '[]', invoice_delivery_methods_json: '["email"]' })))
   const id = new URL(target, 'https://x.invalid').searchParams.get('edit_offer')!
+  // I ops-dev har bara plattformens administratör contracts.publish; prisansvarig förbereder.
+  await j.actAs(c.admin, c.companyId)
   await go(contracts.publishContractVersionAction(form({ company_id: c.companyId, id })))
   for (const channel of ['internal', 'website']) await go(contracts.publishContractChannelAction(form({ company_id: c.companyId, id, channel })))
   return id
