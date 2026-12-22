@@ -238,6 +238,9 @@ READER_SCOPE_BY_SCHEMA = {
     # differs; the policies dropped by 20261223920100 are on tables outside it.
     '3f59de29ef803d344613edebbdfabf8732f677c60ad2d538f7e324ca1a996099':
         'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
+    # Capture 51156461620: owner in the staff role normalizer, OPS user management unchanged (20261222060000). Same reader scope.
+    'f2446e817a3a874499fede8d83125d00c77e40ca71352a8ac413beb2b41f13af':
+        'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
