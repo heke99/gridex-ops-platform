@@ -420,7 +420,7 @@ BEGIN
   v_day := (e.happened_at AT TIME ZONE 'Europe/Stockholm')::date;
   IF v_day >= DATE '2027-01-01' AND v_today > v_day AND NOT EXISTS (SELECT 1 FROM public.customer_operation_tasks t WHERE t.company_id = a.company_id
       AND t.task_type = 'grid_termination_notice' AND t.metadata ->> 'eventId' = e.id::text AND nullif(t.metadata #>> '{lateSendApproval,reason}', '') IS NOT NULL) THEN
-    RETURN 'z08h_late_send_requires_reason';
+    RETURN NULL;
   END IF;
   RETURN NULL;
 END;
