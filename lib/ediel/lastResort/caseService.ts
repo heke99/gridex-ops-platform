@@ -9,7 +9,7 @@ import {
   type LastResortState, type LastResortStateInput, type LastResortSteps,
 } from '@/lib/ediel/lastResort/caseModel'
 import { supabaseService } from '@/lib/supabase/service'
-import { stockholmDateForInstant } from '@/lib/time/stockholm'
+import { stockholmDateForInstant, stockholmDayEndUtc } from '@/lib/time/stockholm'
 
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>
 const rpc: Rpc = (name, args) => (supabaseService.rpc as unknown as Rpc)(name, args)
@@ -54,6 +54,9 @@ const scope = (actor: LastResortActor) => {
   return { p_company_id: actor.companyId, p_actor_user_id: actor.actorUserId }
 }
 const today = () => stockholmDateForInstant(new Date())
+/** Måldagens slut i svensk tid. Databasen tar emot tiden och räknar inte om den. */
+const dueAt = (day: string) => stockholmDayEndUtc(day).toISOString()
+const plannedTasks = (state: LastResortState, context: LastResortContext) => planTasks(state, context).map(task => ({ ...task, dueAt: dueAt(task.dueOn) }))
 
 export const readLastResortOptions = (actor: LastResortActor) => call<LastResortOptions>('gridex_last_resort_read_v1', scope(actor))
 export const readLastResortCase = (actor: LastResortActor, caseId: string) =>
@@ -104,7 +107,7 @@ export async function openLastResortCase(actor: LastResortActor, input: OpenLast
     ...scope(actor),
     p_case: {
       caseId, meteringPointId: context.point.id, sourceMessageId: input.sourceMessageId, state,
-      tasks: planTasks(state, context), nextAction: nextAction(state.review),
+      tasks: plannedTasks(state, context), nextAction: nextAction(state.review), nextActionDueAt: dueAt(state.dueOn),
     },
   })
 }
@@ -129,7 +132,7 @@ async function change(actor: LastResortActor, caseId: string, revision: number |
   verify?.(state)
   await call('gridex_last_resort_update_case_v1', {
     ...scope(actor), p_case_id: caseId, p_expected_revision: current,
-    p_change: { state, tasks: planTasks(state, bundle), event, message, nextAction: nextAction(state.review) },
+    p_change: { state, tasks: plannedTasks(state, bundle), event, message, nextAction: nextAction(state.review), nextActionDueAt: dueAt(state.dueOn) },
   })
   return state
 }
