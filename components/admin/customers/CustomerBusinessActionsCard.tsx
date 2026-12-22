@@ -19,7 +19,8 @@ import {
 } from '@/lib/customers/customerCardSnapshot'
 import { meteringPointIdentityLabel } from '@/lib/customers/meteringIdentity'
 import { buildCustomerCardWorkflow, type CustomerWorkflowStep } from '@/lib/customer-operations/customerCardWorkflow'
-import { buildTenantCustomerCardView } from '@/lib/customer-operations/customerCardTenantView'
+import { todayInStockholm } from '@/lib/customer-contracts/commitment'
+import { buildTenantCustomerCardView, customerDeliveryStart } from '@/lib/customer-operations/customerCardTenantView'
 import type { EdielDispatchStateResult } from '@/lib/ediel/intent/dispatchState'
 import type { EdielProcessNextAction } from '@/lib/ediel/operations/processNextAction'
 import {
@@ -230,13 +231,17 @@ export default function CustomerBusinessActionsCard({
   const billingInProgress = billingUnderlays.some((row) =>
     ['draft', 'collecting', 'validated', 'ready', 'price_preview_ready'].includes(String(row.status ?? '')),
   )
+  const today = todayInStockholm()
+  const deliveryStart = customerDeliveryStart(contracts, today)
   const tenantView = buildTenantCustomerCardView({
     snapshot,
     workflow,
     dispatchState,
     switchCompleted,
     switchInProgress,
-    deliveryActive: switchCompleted && contracts.some((contract) => contract.status === 'active'),
+    deliveryActive: deliveryStart.active,
+    deliveryStartDate: deliveryStart.date,
+    today,
     billingReady,
     billingInProgress,
   })
