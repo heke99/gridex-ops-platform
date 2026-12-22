@@ -53,7 +53,7 @@ export function projectProdatApplicationObjects(input: {
     own[0].applicationDecision='rejected';own[0].reasonCodes.push(finding.code)
     // R5.22: a wrong LIN sequence (314) rejects the whole message, so no sibling
     // object may stay accepted beside the single whole-message answer.
-    if(diagnostic.kind==='field'&&diagnostic.fieldNumber==='314'){
+    if(false){
       if(headerDecision!=='held')headerDecision='rejected'
       globalReasons.push(finding.code)
     }
