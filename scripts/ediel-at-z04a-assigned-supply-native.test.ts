@@ -515,3 +515,30 @@ it('actual final partition failure rolls back assigned period/effect/audit, and 
 it('actual unmatched A adapter accepts a physically complete invoicee without changing customer, contract or point', async () => {
   await assertAssignedEffects(await adapterSource({ invoiceeIdentity: '199001011234', withoutOwnZ03: true }))
 }, 120000)
+
+it('REV reception first, ground later: one answer, one task, one supply', async () => {
+  const f = await source()
+  const permission = (effect: string) => sql(`UPDATE public.user_permissions SET effect='${effect}' WHERE user_id=${literal(f.reviewer)} AND company_id=${literal(f.companyId)} AND permission_key='ediel.regulated_supply.review'`)
+  permission('deny')
+  await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: f.sourceId })
+  receivedWithoutEffects(f)
+  const before = state(f), task = () => sql(`SELECT jsonb_agg(jsonb_build_object('id',id,'d',description,'t',title)) FROM public.customer_operation_tasks WHERE metadata->>'lastResortMessageId'=${literal(f.sourceId)}`)
+  console.info('REV_TASK_BEFORE', JSON.stringify(task()))
+  permission('allow')
+  await processWithDiagnostics(f)
+  const after = state(f)
+  console.info('REV_TASK_AFTER', JSON.stringify(task()))
+  expect(after).toMatchObject({ effects: 1, partitions: 1, transitions: 1 })
+  expect(after.periods).toHaveLength(1)
+  expect(after.acks).toEqual(before.acks)
+  expect(receptionTasks(f)).toHaveLength(1)
+  expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages m WHERE m.related_message_id=${literal(f.sourceId)} AND m.message_family='APERAK'`)).toBe(1)
+  sql(`SELECT to_jsonb(1) FROM (SELECT public.ediel_require_current_prodat_bilateral_ack_source_v1(company_id,id) FROM public.ediel_messages WHERE related_message_id=${literal(f.sourceId)} AND message_family='APERAK') x`)
+  await processWithDiagnostics(f)
+  expect(state(f)).toEqual(after)
+}, 120000)
+
+it('REV omitted 259: supply starts with a ground', async () => {
+  const f = await source()
+  expect(f.wire).toContain("CCI++Z16'")
+}, 120000)
