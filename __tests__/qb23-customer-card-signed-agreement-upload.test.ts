@@ -246,8 +246,10 @@ describe('customer card: signed PDF for an existing unsigned contract (plan §11
       message: 'Det signerade avtalet är registrerat och avtalet är signerat. En kopia av det signerade avtalet har köats till kund@example.test.',
     })
     expect(io.contractReads).toEqual([{ id: CONTRACT_A, company_id: COMPANY_A, customer_id: CUSTOMER_A }])
-    expect(io.uploads).toHaveLength(1)
-    const [stored] = io.uploads
+    const [stored, archived, ...others] = io.uploads
+    expect(others).toEqual([])
+    // The contract archive gets an exact copy: the switch and the customer's copy read it there.
+    expect(archived).toEqual({ bucket: 'customer-contract-documents', path: `${COMPANY_A}/${CONTRACT_A}/signed-contract-${PDF_SHA}.pdf`, sha256: PDF_SHA, contentType: 'application/pdf' })
     expect(stored.bucket).toBe('customer-documents')
     expect(stored.sha256).toBe(PDF_SHA)
     expect(stored.contentType).toBe('application/pdf')
@@ -317,6 +319,7 @@ describe('customer card: signed PDF for an existing unsigned contract (plan §11
     expect(state.status).toBe('imported')
     expect(io.uploads.map((row) => row.path.split('/').slice(0, 5).join('/'))).toEqual([
       `companies/${COMPANY_B}/customers/${CUSTOMER_B}/customer`,
+      `${COMPANY_B}/${CONTRACT_B}/signed-contract-${PDF_SHA}.pdf`,
     ])
     expect(io.saved.map((row) => [row.companyId, row.customer_id, row.customer_contract_id, row.site_id])).toEqual([
       [COMPANY_B, CUSTOMER_B, CONTRACT_B, null],
@@ -439,7 +442,7 @@ describe('the fullmakt inside the uploaded agreement (owner decision 2026-12-22)
     const state = await upload(form({ sales: BOTH }))
     expect(state).toMatchObject({ status: 'imported', message: expect.stringContaining('gäller till och med 2027-12-17') })
     expect(state).not.toHaveProperty('poaWarning')
-    expect(io.uploads).toHaveLength(1)
+    expect(io.uploads.map((row) => row.bucket)).toEqual(['customer-documents', 'customer-contract-documents'])
     expect(io.poas).toEqual([expect.objectContaining({
       companyId: COMPANY_A, customer_id: CUSTOMER_A, site_id: SITE_A, customer_contract_id: CONTRACT_A, scope: 'supplier_switch', status: 'signed',
       method: 'pdf_upload', accepted_source: 'admin_manual', signed_at: '2026-12-18', signer_name: 'Anna Exempel', signer_identity_number: null,

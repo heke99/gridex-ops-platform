@@ -2,13 +2,15 @@ import 'server-only'
 
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
-import { isUuid } from '@/lib/validation/uuid'
+
+// One path segment: an id can never point outside its own company's folder.
+const SEGMENT = /^[A-Za-z0-9-]+$/
 
 export const CONTRACT_ARCHIVE_BUCKET = 'customer-contract-documents'
 
 /** The contract archive's own place for a signed PDF: the same path as an online signature gets. */
 export function signedAgreementArchivePath(input: { companyId: string; contractId: string; sha256: string }): string {
-  if (!isUuid(input.companyId) || !isUuid(input.contractId) || !/^[a-f0-9]{64}$/.test(input.sha256)) {
+  if (!SEGMENT.test(input.companyId) || !SEGMENT.test(input.contractId) || !/^[a-f0-9]{64}$/.test(input.sha256)) {
     throw new Error('signed_agreement_archive_scope_invalid')
   }
   return `${input.companyId}/${input.contractId}/signed-contract-${input.sha256}.pdf`

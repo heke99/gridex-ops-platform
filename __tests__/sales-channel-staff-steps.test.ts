@@ -154,7 +154,7 @@ describe('the intake once the customer exists', () => {
   it('registers the channel after the customer is saved and before the signed agreement is imported', async () => {
     io.choice = uploaded
     await create(pdf())
-    expect(names()).toEqual(['core', 'register', 'upload', 'document', 'orchestrate'])
+    expect(names()).toEqual(['core', 'register', 'upload', 'upload', 'document', 'orchestrate'])
     expect(io.steps[1]).toEqual(registration('uploaded_agreement', '2026-12-18'))
   })
 
