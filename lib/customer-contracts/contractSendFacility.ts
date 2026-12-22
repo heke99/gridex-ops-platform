@@ -25,8 +25,9 @@
  *   plan §11.1); the document then says they are requested from the grid owner.
  *   The facility street, postnummer and ort are required to send.
  */
+import { facilityIdFromInput, facilityIdInputIssue } from '@/lib/identity/gsrn'
 import {
-  isValidFacilityId,
+  
   isValidSwedishPostalCode,
   normalizeSwedishPostalCode,
 } from '@/lib/validation/customerFields'
@@ -106,9 +107,11 @@ function normalise(field: ContractSendFacilityField, raw: string | null): { valu
   if (CONTROL.test(raw)) return { issue: `${CONTRACT_SEND_FACILITY_LABELS[field]} får inte innehålla radbrytningar eller styrtecken.` }
   if (raw.length > MAX_TEXT) return { issue: `${CONTRACT_SEND_FACILITY_LABELS[field]} får vara högst ${MAX_TEXT} tecken.` }
   switch (field) {
-    case 'facilityId':
-      return isValidFacilityId(raw) ? { value: raw }
-        : { issue: 'Anläggnings-ID får bara innehålla bokstäver, siffror och bindestreck (6–35 tecken).' }
+    case 'facilityId': {
+      const value = facilityIdFromInput(raw)
+      const issue = facilityIdInputIssue(value)
+      return issue ? { issue } : { value }
+    }
     case 'gridAreaId': {
       const value = raw.toUpperCase()
       return /^[A-Z0-9]{3,8}$/.test(value) ? { value } : { issue: 'Områdes-ID ska vara 3–8 bokstäver eller siffror, till exempel STH.' }

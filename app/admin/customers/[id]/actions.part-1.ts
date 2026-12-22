@@ -8,6 +8,7 @@ import { requireAdminActionAccess } from "@/lib/admin/guards"
 import { assertCustomerSiteTenant, assertPowerOfAttorneyTenant } from "@/lib/tenant/entityGuards"
 import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 import { getCustomerSiteById, getMeteringPointById, saveCustomerSite, saveMeteringPoint } from "@/lib/masterdata/db"
+import { changedFacilityIdIssue, facilityIdFromInput } from "@/lib/identity/gsrn"
 import { customerSiteInputSchema, meteringPointInputSchema, parseCheckbox } from "@/lib/masterdata/validators"
 import { supabaseService } from "@/lib/supabase/service"
 
@@ -655,6 +656,9 @@ export async function saveCustomerSiteAction(
   if (siteId && (!before || before.customer_id !== customerId)) {
     throw new Error("Anläggningen tillhör inte kunden eller bolaget.");
   }
+  const facilityIdentifier = facilityIdFromInput(formValue(formData, "facility_id"));
+  const facilityIssue = changedFacilityIdIssue(facilityIdentifier, before?.facility_id);
+  if (facilityIssue) throw new Error(facilityIssue);
 
   const startDate = normalizeDateOrNull(formValue(formData, "move_in_date"));
   const supplyStart = supplyStartFieldsFromEntry({
@@ -714,7 +718,7 @@ export async function saveCustomerSiteAction(
     company_id: companyId,
     customer_id: customerId,
     site_name: formValue(formData, "site_name") ?? "",
-    facility_id: formValue(formData, "facility_id") || undefined,
+    facility_id: facilityIdentifier ?? undefined,
     site_type: formValue(formData, "site_type") ?? "consumption",
     status: formValue(formData, "status") ?? "draft",
     // Kundkortets manuella värden är kandidater. Resolver eller nätägarsvar får sätta operativ nätägare/elområde.
@@ -839,9 +843,14 @@ export async function saveMeteringPointAction(
   }
 
   const meterPointIdentifier =
-    formValue(formData, "meter_point_id")?.trim() ||
-    formValue(formData, "metering_point_id")?.trim() ||
+    facilityIdFromInput(formValue(formData, "meter_point_id")) ??
+    facilityIdFromInput(formValue(formData, "metering_point_id")) ??
     "";
+  const siteFacilityIdentifier = facilityIdFromInput(formValue(formData, "site_facility_id"));
+  const identifierIssue =
+    changedFacilityIdIssue(meterPointIdentifier, before?.meter_point_id, "Mätpunkts-ID") ??
+    changedFacilityIdIssue(siteFacilityIdentifier, before?.site_facility_id);
+  if (identifierIssue) throw new Error(identifierIssue);
 
   const siteId = formValue(formData, "site_id") || before?.site_id || "";
   const site = siteId
@@ -862,7 +871,7 @@ export async function saveMeteringPointAction(
     customer_id: customerId,
     site_id: siteId,
     meter_point_id: meterPointIdentifier,
-    site_facility_id: formValue(formData, "site_facility_id") || undefined,
+    site_facility_id: siteFacilityIdentifier ?? undefined,
     ediel_reference: formValue(formData, "ediel_reference") || undefined,
     status: formValue(formData, "status") ?? "draft",
     measurement_type: formValue(formData, "measurement_type") ?? "consumption",

@@ -19,6 +19,7 @@ type ExtractionRow = {
   detected_authorizations: Array<Record<string, unknown>> | null
   detected_sites: Array<Record<string, unknown>> | null
   detected_invoice_address: Record<string, unknown> | null
+  parser_warnings: Array<Record<string, unknown>> | null
   review_notes: string | null
   created_at: string
 }
@@ -27,6 +28,12 @@ function tone(status: string) {
   if (status === 'approved_for_manual_create') return 'border-emerald-200 bg-emerald-50 text-emerald-800'
   if (status === 'rejected') return 'border-red-200 bg-red-50 text-red-800'
   return 'border-amber-200 bg-amber-50 text-amber-900'
+}
+
+/** The reasons a read value is probably wrong, in words, so the reviewer sees what to compare with the document. */
+function warningMessages(warnings: ExtractionRow['parser_warnings']): string[] {
+  const messages = (Array.isArray(warnings) ? warnings : []).map((warning) => warning?.message)
+  return [...new Set(messages.filter((message): message is string => typeof message === 'string' && Boolean(message.trim())))]
 }
 
 function asJson(value: unknown) {
@@ -45,7 +52,7 @@ export default async function BillingAiParserPage() {
   const { data, error } = companyId
     ? await supabase
         .from('document_ai_extractions')
-        .select('id, customer_id, source_file_name, status, extracted_fields, field_confidence, detected_signatures, detected_authorizations, detected_sites, detected_invoice_address, review_notes, created_at')
+        .select('id, customer_id, source_file_name, status, extracted_fields, field_confidence, detected_signatures, detected_authorizations, detected_sites, detected_invoice_address, parser_warnings, review_notes, created_at')
         .eq('company_id', companyId)
         .order('created_at', { ascending: false })
         .limit(40)
@@ -90,6 +97,10 @@ export default async function BillingAiParserPage() {
                 </div>
                 <div className="mt-3 text-sm font-semibold text-slate-950">{row.source_file_name ?? 'Dokument utan filnamn'}</div>
                 <div className="mt-1 text-xs text-slate-600">Kund: {row.customer_id ?? 'Ej kopplad'}</div>
+                {warningMessages(row.parser_warnings).length ? <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                  <p className="font-semibold">Kontrollera mot dokumentet</p>
+                  <ul className="mt-1 list-disc pl-5">{warningMessages(row.parser_warnings).map((message) => <li key={message}>{message}</li>)}</ul>
+                </div> : null}
                 <div className="mt-4 grid gap-3 lg:grid-cols-2">
                   <pre className="max-h-52 overflow-auto rounded-2xl bg-slate-50 p-3 text-xs text-slate-700">{asJson(row.extracted_fields)}</pre>
                   <pre className="max-h-52 overflow-auto rounded-2xl bg-slate-50 p-3 text-xs text-slate-700">{asJson({ confidence: row.field_confidence, signatures: row.detected_signatures, authorizations: row.detected_authorizations, sites: row.detected_sites, invoiceAddress: row.detected_invoice_address })}</pre>

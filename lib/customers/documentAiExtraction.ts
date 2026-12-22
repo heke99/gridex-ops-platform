@@ -2,7 +2,7 @@ import { createHash } from 'crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
-import { canonicalSwedishOrganizationNumber, canonicalSwedishPersonalNumber, isValidSwedishFacilityId } from '@/lib/identity/swedish'
+import { canonicalSwedishOrganizationNumber, canonicalSwedishPersonalNumber, facilityIdInputIssue, isValidSwedishFacilityId } from '@/lib/identity/swedish'
 
 export type DocumentExtractionResult = {
   extractedFields: Record<string, unknown>
@@ -40,6 +40,7 @@ export function extractContractOrAuthorizationFields(rawText: string): DocumentE
     ? Boolean(canonicalSwedishPersonalNumber(personalOrOrg) ?? canonicalSwedishOrganizationNumber(personalOrOrg))
     : true
   const facilityValid = facilityId ? isValidSwedishFacilityId(facilityId) : true
+  const meteringPointValid = facilityIdInputIssue(meteringPointId, 'Mätpunkts-ID') === null
 
   return {
     extractedFields: {
@@ -56,7 +57,7 @@ export function extractContractOrAuthorizationFields(rawText: string): DocumentE
       email: confidence(email, 0.9),
       phone: confidence(phone, 0.72),
       facilityId: confidence(facilityId, facilityValid ? 0.74 : 0.2),
-      meteringPointId: confidence(meteringPointId, 0.82),
+      meteringPointId: confidence(meteringPointId, meteringPointValid ? 0.82 : 0.2),
       invoiceAddress: confidence(invoiceAddress, 0.6),
     },
     detectedSignatures: signatureDetected ? [{ type: 'signature_or_bankid_marker', confidence: 0.64 }] : [],
@@ -66,6 +67,7 @@ export function extractContractOrAuthorizationFields(rawText: string): DocumentE
     parserWarnings: [
       ...(identityValid ? [] : [{ field: 'personalOrOrgNumber', code: 'identity_check_digit_invalid', message: 'Person- eller organisationsnumret har ingen giltig kontrollsiffra och är troligen feltolkat.' }]),
       ...(facilityValid ? [] : [{ field: 'facilityId', code: 'facility_id_invalid', message: 'Anläggnings-ID:t är inte ett giltigt svenskt GSRN (18 siffror, 735999, kontrollsiffra) och är troligen feltolkat.' }]),
+      ...(meteringPointValid ? [] : [{ field: 'meteringPointId', code: 'metering_point_id_invalid', message: 'Mätpunkts-ID:t är inte 18 siffror med rätt kontrollsiffra och är troligen feltolkat.' }]),
     ],
   }
 }
