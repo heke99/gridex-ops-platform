@@ -18,6 +18,13 @@ const TEXT: Record<string, string> = {
   registered_rescission_separate_reviewer: 'Den som registrerade hävningen får inte godkänna underlaget. En annan behörig person måste granska.',
   registered_rescission_separate_review: 'En annan behörig person måste granska originalet och den registrerade hävningen.',
   registered_rescission_consumption_only: 'Hävning med Z08H gäller bara uttag. Kontrollera anläggningens och avtalets riktning.',
+  registered_rescission_kind_missing: 'Uppsägningen saknar uppgift om den är en hävning och om frånkoppling har begärts. Rätta den registrerade uppsägningen på avtalet.',
+  registered_rescission_other_termination: 'Uppsägningen är registrerad som en annan uppsägning än hävning. Då används inte Z08H. Anmäl den skriftligt till nätföretaget på sidan Lagkrav.',
+  registered_rescission_assigned_supply: 'Kunden har en anvisad leverans. Ett anvisat avtal får inte hävas.',
+  registered_rescission_disconnection_under_six_months: 'Det har gått mindre än sex månader sedan frånkoppling begärdes. Avtalet får inte hävas än.',
+  z08h_late_send_requires_reason: 'Avtalet hävdes en tidigare dag. Z08H skulle ha sänts samma dag och sänds inte automatiskt. En behörig person kan sända den för sent och skriva varför.',
+  national_z08h_effective_calendar_day_cutoff_passed: 'Hävningsdagen har passerat. Z08H kan inte sändas för en dag som har varit.',
+  z08h_rescission_day_passed: 'Hävningsdagen har passerat. Z08H kan inte sändas för en dag som har varit.',
   unique_authentic_new_agreement_requested_method_declaration: 'Begärd mätmetod enligt kundens avtal är inte registrerad och godkänd.',
   current_unpurged_signed_method_declaration: 'Den godkända mätmetoden gäller inte längre. Kontrollera avtalet, nätägaren och balansansvarig och registrera uppgiften på nytt.',
 }

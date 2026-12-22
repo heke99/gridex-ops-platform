@@ -117,6 +117,11 @@ function LastResortNoticeLink({ task }: { task: CustomerOperationTaskRow }) {
  return <Link href={`/admin/ediel/last-resort?message=${encodeURIComponent(id)}`} className="inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 ">Registrera ärende</Link>
 }
 
+// Bolagets egen uppsägning stängs av bevis på sidan Lagkrav, inte med ett statusbyte.
+function TerminationNoticeLink() {
+ return <Link href="/admin/operations/lagkrav#uppsagning" className="inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 ">Öppna uppsägningen</Link>
+}
+
 function ActionButton({
  taskId,
  status,
@@ -501,7 +506,7 @@ export default async function AdminOperationsTasksPage({
  />
  ) : null}
  <LastResortNoticeLink task={task} />
- {lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && !needsUnderlayCorrectionDecision(task) ? (
+ {task.task_type === 'grid_termination_notice' ? <TerminationNoticeLink /> : lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && !needsUnderlayCorrectionDecision(task) ? (
  <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label={reviewCopy ? "Markera uppgiften som klar" : "Klar"} />
  ) : null}
  </div>
@@ -730,7 +735,7 @@ export default async function AdminOperationsTasksPage({
  />
  ) : null}
  <LastResortNoticeLink task={task} />
- {lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && !needsUnderlayCorrectionDecision(task) ? (
+ {task.task_type === 'grid_termination_notice' ? <TerminationNoticeLink /> : lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && !needsUnderlayCorrectionDecision(task) ? (
  <ActionButton canWrite={canWriteTask(task)}
  taskId={task.id}
  status="done"
