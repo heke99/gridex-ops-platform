@@ -822,7 +822,7 @@ jobs:
               if schema=='c34f39dfe3d5287866fa8e45f3d9e8a38eae46d383753c07681bbb2b36eef0aa':
                   profile.update(canonical_definitions_sha256='e1536396c325c00516755e50770285425d8087a986afbf27e575f75768d1fea0',
                       projection_successor_body='410c86cf697b244b26dafa38e4a886a06b3916f51c992ab83c3af545b9e30032')
-              # 3f59de29 (20261222100000 to 20261223920100, capture run 51070891090) keeps the same 259 names and
+              # 3f59de29 (20261222100000 to 20261223920100, capture run 51127144195) keeps the same 259 names and
               # ACLs and the projection successor above. One writer definition changes: gridex_unattributed_intake.
               # selection_v1 (20261223340000). It is also a guard body, so the guard donor phase installs it before
               # this preimage is read. The preimage is the 258 actual rows of DB01 run 50943050474 (artifact
