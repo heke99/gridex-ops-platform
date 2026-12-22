@@ -67,9 +67,10 @@ async function approvedMethod() {
   const archived = await must(archiveContractSource(db, A, 'contract_requested_method', methodClaims))
   return must(reviewContractSource(db, A, archived))
 }
-async function approvedMasterdata() {
-  const archived = await must(archiveContractSource(db, A, 'masterdata_declaration', masterdataClaims))
-  return must(reviewContractSource(db, A, archived))
+async function approvedMasterdata(claims: Record<string, unknown> = masterdataClaims) {
+  const archived = await must(archiveContractSource(db, A, 'masterdata_declaration', claims))
+  expect(await must(reviewContractSource(db, A, archived))).toMatchObject({ status: 'authorized' })
+  return archived
 }
 async function buildZ03() {
   const { buildProdatZ03FromSwitch } = await import('@/lib/ediel/prodat/compatAdapter')
@@ -435,6 +436,27 @@ describe('Z03', () => {
     await expect(buildZ03()).rejects.toThrow('prodat_new_agreement_brp_held:registered_brp_not_approved Balansansvarig är registrerad men inte godkänd.')
   })
 
+  it('bär den rättade adressen, och stoppas med skälet när den är återkallad', async () => {
+    await approvedBrp(db, A)
+    await approvedMethod()
+    await approvedMasterdata()
+    const corrected = await approvedMasterdata({ ...masterdataClaims, sourceVersion: '2', endUserMasterdata: { ...masterdataClaims.endUserMasterdata, streetParts: ['Rättgatan 2'] } })
+    const customer = (await buildZ03()).rawPayload!.split("'").find(segment => segment.startsWith('NAD+UD+'))
+    expect(customer).toContain('Rättgatan 2')
+    expect(customer).not.toContain('Provgatan')
+    await must(call(db, 'service_role', 'ediel_revoke_customer_masterdata_source_v1', { p_company_id: A.company, p_actor_user_id: A.registrar, p_artifact_id: corrected.artifactId, p_reason: 'Fel adress' }))
+    await expect(buildZ03()).rejects.toThrow('customer_masterdata_source_held:registered_masterdata_revoked Kunduppgifterna ur avtalet är återkallade.')
+  })
+
+  it('för förbrukning stoppas inte när produktionens balansansvariga har ändrats', async () => {
+    await approvedBrp(db, A)
+    await approvedBrp(db, A, { direction: 'production', brpEdielId: OTHER_BRP.ediel, validFrom: stockholmDay(-5) })
+    await tamper(`update public.platform_actor_roles set is_active = false where actor_id = $1`, [OTHER_BRP.actor])
+    await approvedMethod()
+    await approvedMasterdata()
+    expect((await buildZ03()).rawPayload).toContain(`NAD+Z02+${BRP.ediel}:160:SVK`)
+  })
+
   it('stoppas när mätmetoden saknas', async () => {
     await approvedBrp(db, A)
     await approvedMasterdata()
@@ -568,11 +590,12 @@ describe('Z08H', () => {
       expect(await attested()).toEqual([{ actor_user_id: A.reviewer, metadata: expect.objectContaining({ artifactId: artifact.artifactId, reviewId: expect.any(String), sourceHash: artifact.sourceHash, page: 2 }) }])
     })
 
-    it('som går att läsa i filen prövas maskinellt som förut, utan intyg', async () => {
+    it('som går att läsa i en PDF måste intygas ändå', async () => {
       const artifact = await archived(pdf(ORIGINAL, false), 'application/pdf')
+      expect(await must(reviewRescission(db, A, artifact))).toMatchObject({ status: 'held', missing: ['registered_rescission_clause_attestation_required'] })
       expect(await must(reviewRescission(db, A, artifact, A.reviewer, { sourceClauseAttestation: attestation }))).toMatchObject({ status: 'authorized' })
-      expect(await reviews()).toMatchObject([{ decision: 'approved', clause_attested_page: null, clause_attested_source_hash: null }])
-      expect(await attested()).toEqual([])
+      expect(await reviews()).toMatchObject([{ decision: 'held', clause_attested_page: null }, { decision: 'approved', clause_attested_page: 2, clause_attested_source_hash: artifact.sourceHash }])
+      expect(await attested()).toHaveLength(1)
     })
 
     it.each<[string, Buffer, string]>([

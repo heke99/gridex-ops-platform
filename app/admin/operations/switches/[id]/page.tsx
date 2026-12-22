@@ -1,6 +1,7 @@
 import SupplierSwitchBusinessView, { SupplierSwitchRetryFields, supplierSwitchRequestTypeLabel } from '@/components/admin/customers/SupplierSwitchBusinessView'
 import { canPresentAdminAction, canPresentAdminLink } from '@/lib/admin/actionPresentation'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
+import PrepareSwitchOutboundForm from '@/components/admin/customers/PrepareSwitchOutboundForm'
 import CustomerName from '@/components/admin/CustomerName'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -29,7 +30,6 @@ import {
 import { ManualOutboundDeliveryForm } from '@/components/admin/outbound/ManualOutboundDeliveryForm'
 import { listOutboundDispatchEventsByRequestIds } from '@/lib/cis/db'
 import {
- queueSupplierSwitchOutboundAction,
  updateOutboundRequestStatusAction,
 } from '@/app/admin/cis/actions'
 import {
@@ -803,12 +803,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  <div className="mt-5 rounded-2xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-700 ">
  Inget utskick finns ännu för det här leverantörsbytet.
  <div className="mt-4">
- <form action={queueSupplierSwitchOutboundAction}>
- <input type="hidden" name="request_id" value={request.id} />
- <button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white ">
- Förbered utskick nu
- </button>
- </form>
+ <PrepareSwitchOutboundForm requestId={request.id} label="Förbered utskick nu" className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white" />
  </div>
  </div>
  ) : (

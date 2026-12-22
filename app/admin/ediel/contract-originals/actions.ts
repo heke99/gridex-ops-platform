@@ -2,7 +2,7 @@
 import {revalidatePath} from 'next/cache'
 import {redirect} from 'next/navigation'
 import {registerContractSource,RegisteredContractError,withContractErrors,type RegisteredContractSourceInput} from '@/lib/ediel/production/registeredContractSource'
-import {archiveContractOriginalSource,CONTRACT_ORIGINAL_KINDS,CONTRACT_ORIGINAL_MAX_BYTES,prepareContractOriginalSource,reviewContractOriginalSource,type ContractOriginalKind} from '@/lib/ediel/production/contractOriginalSourceIntake'
+import {archiveContractOriginalSource,CONTRACT_ORIGINAL_KINDS,CONTRACT_ORIGINAL_MAX_BYTES,prepareContractOriginalSource,reviewContractOriginalSource,revokeCustomerMasterdataSource,type ContractOriginalKind} from '@/lib/ediel/production/contractOriginalSourceIntake'
 const text=(f:FormData,k:string)=>{const all=f.getAll(k);if(all.length!==1||typeof all[0]!=='string')throw Error('contract_original_form_invalid');return all[0]}
 const optional=(f:FormData,k:string)=>{const v=text(f,k);return v===''?null:v}
 const file=async(form:FormData,k:string)=>{const all=form.getAll(k);if(all.length!==1||!(all[0] instanceof File)||all[0].size<1||all[0].size>CONTRACT_ORIGINAL_MAX_BYTES)throw Error('contract_original_file_required');return Buffer.from(await all[0].arrayBuffer()).toString('base64')}
@@ -22,6 +22,11 @@ export async function archiveContractOriginalAction(form:FormData){
 export async function reviewContractOriginalAction(form:FormData){const decision=text(form,'decision');if(!['approve','hold','reject'].includes(decision))throw Error('contract_original_review_invalid')
  const artifactId=text(form,'artifactId');let target='artifactId='+encodeURIComponent(artifactId)
  try{await withContractErrors(()=>reviewContractOriginalSource({artifactId,sourceHash:text(form,'sourceHash'),agreementHash:text(form,'agreementHash'),claimsHash:text(form,'claimsHash'),decision:decision as 'approve'|'hold'|'reject',reason:text(form,'reason')}))}
+ catch(error){if(!(error instanceof RegisteredContractError))throw error;target+='&error='+encodeURIComponent(error.code)}
+ revalidatePath('/admin/ediel/contract-originals');redirect('/admin/ediel/contract-originals?'+target)
+}
+export async function revokeCustomerMasterdataAction(form:FormData){const artifactId=text(form,'artifactId');let target='artifactId='+encodeURIComponent(artifactId)
+ try{await withContractErrors(()=>revokeCustomerMasterdataSource({artifactId,reason:text(form,'reason').trim()}))}
  catch(error){if(!(error instanceof RegisteredContractError))throw error;target+='&error='+encodeURIComponent(error.code)}
  revalidatePath('/admin/ediel/contract-originals');redirect('/admin/ediel/contract-originals?'+target)
 }
