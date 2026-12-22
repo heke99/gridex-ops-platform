@@ -209,19 +209,19 @@ describe('R21 två utgåvor vid svensk midnatt, köposter och 21-dagarsspärr', 
     expect(events.map(event => event.outcome)).toEqual(['claimed', 'ready', 'sent'])
   })
 
-  it('ny ej godkänd upprepning hålls till sändningsdagen + 21 i svensk tid och släpps först då', async () => {
+  it('ny upprepning under obesvarad begäran hålls till och med sändningsdagen + 21 i svensk tid och släpps först dag 22', async () => {
     const first = request(await prepare(db, MIDNIGHT, z13s('R-1', '202704010000')))
     await markSent(db, MIDNIGHT, String(first.id)) // 00:00 CEST 1 april (UTC-datum vore 31 mars)
     const repeat = request(await prepare(db, '2027-04-05T08:00:00Z', z13s('R-2', '202704250000')))
-    expect(repeat).toMatchObject({ status: 'held', hold_reason: 'repeat_21_days', hold_until: '2027-04-22' })
+    expect(repeat).toMatchObject({ status: 'held', hold_reason: 'repeat_answer_pending', hold_until: '2027-04-23' })
     // Annan kund (annat bolag/ärende) och annan motpart påverkas inte.
     expect(request(await prepare(db, '2027-04-05T08:00:00Z', z13s('R-3', '202704060000', { 208: '44444' }))).status).toBe('ready')
     await activate(db, companyB, '11111')
     expect(request(await prepare(db, '2027-04-05T08:00:00Z', z13s('R-1', '202704060000'), companyB, operatorB, caseB)).status).toBe('ready')
     await expect(markSent(db, '2027-04-05T08:00:00Z', String(repeat.id))).rejects.toThrow('ediel_smode_request_not_ready')
-    expect(await releaseHolds(db, '2027-04-21T21:59:59Z')).toBe(0) // 23:59:59 CEST 21 april
-    expect(await releaseHolds(db, '2027-04-21T22:00:00Z')).toBe(1) // 00:00 CEST 22 april
-    expect(request(await markSent(db, '2027-04-21T22:00:00Z', String(repeat.id))).status).toBe('sent')
+    expect(await releaseHolds(db, '2027-04-22T21:59:59Z')).toBe(0) // 23:59:59 CEST 22 april, periodens sista dag
+    expect(await releaseHolds(db, '2027-04-22T22:00:00Z')).toBe(1) // 00:00 CEST 23 april
+    expect(request(await markSent(db, '2027-04-22T22:00:00Z', String(repeat.id))).status).toBe('sent')
   })
 
   it('en godkänd tidigare begäran spärrar inte en ny', async () => {

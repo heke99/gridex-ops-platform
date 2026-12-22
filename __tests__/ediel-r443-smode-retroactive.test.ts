@@ -57,12 +57,15 @@ describe('D43.6 beslut om bakåtdaterad S19', { timeout: 30_000 }, () => {
     const entry = await retro('R-1')
     // Utan beslut kan posten inte reserveras.
     await expect(claim(db, AFTER, String(entry.id), await preparedMessage(db))).rejects.toThrow('ediel_smode_request_not_ready')
-    // En tidigare VH (historik, S18) för samma kund och motpart räknas inte i S19:s 21 dagar.
+    // En tidigare VH (historik, S18) för samma kund och motpart räknas också (H s. 202 gäller PRODAT Z13);
+    // dess utfall är okänt, så posten hålls för en person, som släpper den.
     await priorZ13('2027-04-05T08:00:00Z', 'history')
     const before = await state(entry.id)
     const decided = await decide(entry.id, 'approved')
-    expect(decided).toMatchObject({ result: 'approved', request: { status: 'ready', hold_reason: null, retro_decision: 'approved',
-      retro_decision_ref: 'besked-2027-04-09-punkt-1', retro_decided_by: operatorA } })
+    expect(decided).toMatchObject({ result: 'approved', request: { status: 'held', hold_reason: 'repeat_answer_pending', hold_until: '2027-04-27',
+      retro_decision: 'approved', retro_decision_ref: 'besked-2027-04-09-punkt-1', retro_decided_by: operatorA } })
+    expect(await at(db, AFTER, `SELECT public.gridex_ediel_smode_decide_repeat_hold_v1($1,$2,'test',$3,'release','vh-annan-fraga') result`,
+      [companyA, operatorA, entry.id])).toMatchObject({ result: 'release', request: { status: 'ready', hold_reason: null, repeat_decision: 'release' } })
     const after = await state(entry.id)
     expect({ fields: after.fields, type: after.transaction_type, start: after.requested_start })
       .toEqual({ fields: before.fields, type: 'S19', start: '202704010000' })
@@ -70,17 +73,18 @@ describe('D43.6 beslut om bakåtdaterad S19', { timeout: 30_000 }, () => {
     const message = await preparedMessage(db, companyA, {}, { requestId: String(entry.id) })
     expect(await claim(db, AFTER, String(entry.id), message)).toMatchObject({ result: 'claimed', request: { status: 'ready', outbox_message_id: message } })
     const events = (await rows(db, 'ediel_energy_sharing_s_events')).map(event => `${event.outcome}:${event.reason}`)
-    expect(events).toEqual(expect.arrayContaining(['released:retroactive_decision:approved', 'claimed:outbox_message']))
+    expect(events).toEqual(expect.arrayContaining(['held:retroactive_decision:approved', 'released:repeat_person:release', 'claimed:outbox_message']))
   })
 
   it('godkänd bakåtdaterad S19 hålls av 21-dagarsregeln efter en tidigare energidelnings-Z13', async () => {
     const entry = await retro('R-2')
     await priorZ13('2027-04-05T08:00:00Z', 'energy_sharing')
     expect(await decide(entry.id, 'approved')).toMatchObject({ result: 'approved',
-      request: { status: 'held', hold_reason: 'repeat_21_days', hold_until: '2027-04-26', retro_decision: 'approved' } })
-    // Släppet på dag 21 sker genom den vanliga bevakningen; F302 håller den inte igen.
-    expect(await at(db, '2027-04-26T08:00:00Z', `SELECT public.gridex_ediel_smode_release_holds_v1($1,$2,'test') result`, [companyA, operatorA])).toBe(1)
-    expect(await claim(db, '2027-04-26T08:00:00Z', String(entry.id), await preparedMessage(db, companyA, {}, { requestId: String(entry.id) }))).toMatchObject({ result: 'claimed' })
+      request: { status: 'held', hold_reason: 'repeat_answer_pending', hold_until: '2027-04-27', retro_decision: 'approved' } })
+    // Släppet dag 22 sker genom den vanliga bevakningen; F302 håller den inte igen.
+    expect(await at(db, '2027-04-26T21:59:59Z', `SELECT public.gridex_ediel_smode_release_holds_v1($1,$2,'test') result`, [companyA, operatorA])).toBe(0)
+    expect(await at(db, '2027-04-26T22:00:00Z', `SELECT public.gridex_ediel_smode_release_holds_v1($1,$2,'test') result`, [companyA, operatorA])).toBe(1)
+    expect(await claim(db, '2027-04-26T22:00:00Z', String(entry.id), await preparedMessage(db, companyA, {}, { requestId: String(entry.id) }))).toMatchObject({ result: 'claimed' })
   })
 
   it('avslag skickas aldrig; beslutet är slutligt och idempotent', async () => {

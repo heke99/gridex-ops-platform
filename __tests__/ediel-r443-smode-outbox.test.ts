@@ -203,7 +203,7 @@ describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
     expect(results.map(result => result.result).sort()).toEqual(['held', 'sent'])
     expect(await rows(db, 'ediel_outbox')).toHaveLength(1)
     const held = results.find(result => result.result === 'held')!
-    expect(held.request).toMatchObject({ status: 'held', hold_reason: 'repeat_21_days', outbox_message_id: null })
+    expect(held.request).toMatchObject({ status: 'held', hold_reason: 'repeat_answer_pending', outbox_message_id: null })
     // Den hållna posten nådde aldrig förmågespärren eller utkorgen; omkörning avvisas.
     expect(approvingGate).toHaveBeenCalledOnce()
     await expect(handOff(now, String(held.request.id), messages[1], approvingGate)).rejects.toThrow('ediel_smode_request_not_ready')

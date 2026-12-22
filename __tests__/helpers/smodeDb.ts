@@ -23,6 +23,7 @@ export const SMODE_MIGRATIONS = [
   'supabase/migrations/20261222100500_ediel_smode_inbound_review.sql',
   'supabase/migrations/20261223700000_ediel_smode_claim_binding.sql',
   'supabase/migrations/20261223700100_ediel_smode_retention.sql',
+  'supabase/migrations/20261223700200_ediel_smode_repeat_scope.sql',
 ] as const
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
@@ -77,6 +78,10 @@ export async function createSmodeDb(migrations: readonly string[] = SMODE_MIGRAT
     if (!schema.includes(`ADD CONSTRAINT ${key} PRIMARY KEY (id);`)) throw Error(key)
     await db.exec(`ALTER TABLE public.${table} ADD CONSTRAINT ${key} PRIMARY KEY (id)`)
   }
+  // V-flödets tillstånd och mätpunkter (21-dagarsregeln räknar alla utgående Z13).
+  await db.exec(slice('CREATE FUNCTION public.gridex_normalize_metering_point_id(p_value text)', '\n$$;'))
+  await db.exec(slice('CREATE TABLE public.metering_points (', '\n);'))
+  await db.exec(slice('CREATE TABLE public.metering_permissions (', '\n);'))
   // Gallringens mål: lagringsbeslutens gravstenar (ur schema.sql) och revisionsloggen. Den riktiga
   // audit_logs fyller aktörs-/korrelationsfälten i en trigger; här bara kolumnerna gallringen skriver.
   await db.exec('CREATE SCHEMA gridex_ediel_retention')
