@@ -152,6 +152,10 @@ beforeAll(async () => {
   at('2027-07-02')
   io.db = await createFullCanonicalDatabase()
   await io.db.exec(readMigration('20261223100000_last_resort_supply_cases.sql'))
+  const before = await all(`select oid::text, proname, proacl::text from pg_proc where proname like 'gridex_last_resort_%' order by oid`)
+  await io.db.exec(readMigration('20261223110000_last_resort_due_day_end.sql'))
+  // Den senare migreringen ersätter funktionerna utan att röra signaturer eller körrättigheter.
+  expect(await all(`select oid::text, proname, proacl::text from pg_proc where proname like 'gridex_last_resort_%' order by oid`)).toEqual(before)
   await io.db.exec('alter role service_role with bypassrls')
   // Migreringsdata som inte ingår i schemaexporten: tabellerna vars ändringar bokförs.
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name)
