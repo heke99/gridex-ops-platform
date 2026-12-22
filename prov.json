@@ -1,12 +1,12 @@
 {
- "sha": "5e1b9eda0fad4d655fd16286670e05195bac3282",
+ "sha": "d72aab9214bb9bd811dea68377f342a859c43442",
  "shards": 1,
- "typecheck": true,
+ "typecheck": false,
  "files": [
-  "__tests__/ediel-r443-disconnect-assessment.test.ts",
-  "__tests__/ediel-t26-supplier-termination-action.test.ts",
-  "__tests__/r4456-supplier-termination-same-day.test.ts",
-  "__tests__/r4456-supplier-termination-z08h-ui.test.ts"
+  "__tests__/ediel-prodat-grey-fields.test.ts",
+  "__tests__/ediel-prodat-register-validation-evidence.test.ts",
+  "__tests__/ediel-prodat-sequence-rejection.test.ts",
+  "__tests__/ediel-prodat-z04-persisted-ack.test.ts"
  ],
  "native": []
 }
