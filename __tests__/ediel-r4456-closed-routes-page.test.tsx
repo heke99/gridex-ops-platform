@@ -1,0 +1,76 @@
+// r4456: TR.11
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeEach, expect, it, vi } from 'vitest'
+
+const io = vi.hoisted(() => ({
+  admin: true, failRead: false, failLog: false,
+  routes: [] as Record<string, unknown>[], logs: [] as Record<string, unknown>[], filters: [] as unknown[][],
+  approve: vi.fn(),
+}))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error(`redirect:${url}`) } }))
+vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => {
+  if (!io.admin) throw new Error('action denied')
+  return { userId: 'synthetic-admin' }
+} }))
+vi.mock('@/lib/ediel/routeProfileProductionReadiness', () => ({ approveRouteProfileForProduction: io.approve }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string) {
+  const rows = table === 'companies' ? [{ id: 'company-a', name: 'Bolag A' }, { id: 'company-b', name: 'Bolag B' }] : io.routes
+  const query: Record<string, unknown> = {
+    insert: async (row: Record<string, unknown>) => { io.logs.push(row); return { error: io.failLog ? { code: 'XX000' } : null } },
+    then: (resolve: (value: unknown) => unknown) => Promise.resolve(io.failRead ? { data: null, error: { code: 'XX000' } } : { data: rows, error: null }).then(resolve),
+  }
+  for (const name of ['select', 'eq', 'or', 'in', 'order', 'limit']) query[name] = (...args: unknown[]) => { io.filters.push([table, name, ...args]); return query }
+  return query
+} } }))
+
+import { ClosedRoutes } from '@/app/admin/ediel/route-readiness/ClosedRoutes'
+import { approveRouteProfileProductionAction } from '@/app/admin/ediel/route-readiness/actions'
+
+const routeId = '10000000-0000-4000-8000-000000000001'
+const route = (id: string, company: string, message: string) => ({
+  id, company_id: company, message_family: 'UTILTS', message_code: 'E66', receiver_ediel_id: '91100', updated_at: null,
+  metadata: { production_readiness_blockers: [{ code: 'x', message }] },
+})
+const approve = async () => {
+  const form = new FormData(); form.set('routeProfileId', routeId)
+  return approveRouteProfileProductionAction(form).then(() => '', (error: Error) => error.message)
+}
+const page = async () => { const element = await ClosedRoutes(); return element ? renderToStaticMarkup(element) : null }
+
+beforeEach(() => {
+  Object.assign(io, { admin: true, failRead: false, failLog: false, routes: [], logs: [], filters: [] })
+  io.approve.mockReset().mockResolvedValue({ ready: true, blockers: [] })
+})
+
+it('shows each closed route with its own company and reason, and a button for that route', async () => {
+  io.routes = [route(routeId, 'company-a', 'Orsak A'), route('10000000-0000-4000-8000-000000000002', 'company-b', 'Orsak B')]
+  const [first, second] = (await page())!.split('<form').map((part, index, all) => part + (all[index + 1]?.split('</form>')[0] ?? ''))
+  expect(first).toContain('Bolag A'); expect(first).toContain('Orsak A'); expect(first).toContain(`value="${routeId}"`)
+  expect(first).not.toContain('Bolag B'); expect(second).toContain('Bolag B'); expect(second).toContain('Orsak B')
+  expect(io.filters).toContainEqual(['ediel_route_profiles', 'eq', 'environment', 'production'])
+  expect(io.filters).toContainEqual(['ediel_route_profiles', 'eq', 'is_enabled', true])
+})
+it('shows nothing without closed routes, and says so when they cannot be read', async () => {
+  expect(await page()).toBeNull()
+  io.failRead = true
+  expect(await page()).toContain('kunde inte läsas')
+})
+it('approves as the platform admin and logs the route', async () => {
+  expect(await approve()).toContain('code=route_profile_production_approved')
+  expect(io.approve).toHaveBeenCalledWith({ routeProfileId: routeId, actorUserId: 'synthetic-admin' })
+  expect(io.logs).toEqual([expect.objectContaining({ action: 'route_profile.production_approved', entity_type: 'ediel_route_profiles', entity_id: routeId, actor_user_id: 'synthetic-admin' })])
+})
+it('refuses anyone else before anything is read or changed', async () => {
+  io.admin = false
+  expect(await approve()).toBe('action denied')
+  expect(io.approve).not.toHaveBeenCalled(); expect(io.logs).toEqual([])
+})
+it('says why a route stays closed, that a save failed, and that the log is missing', async () => {
+  io.approve.mockResolvedValueOnce({ ready: false, blockers: [{ code: 'production_send_locked' }] })
+  expect(await approve()).toContain('status=error&code=production_send_locked')
+  io.approve.mockRejectedValueOnce(new Error('synthetic'))
+  expect(await approve()).toContain('status=error&code=route_profile_approval_failed')
+  io.failLog = true
+  expect(await approve()).toContain('status=error&code=route_profile_approved_without_log')
+})

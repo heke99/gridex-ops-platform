@@ -9,6 +9,8 @@ const database = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   authority: null as EdielCertificateTrustAuthority | null,
   updates: [] as Row[],
+  writeError: null as Error | null,
+  onRouteRead: null as (() => void) | null,
 }))
 
 // Only the external database is substituted. Readiness selection calls the
@@ -23,6 +25,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   },
   from(table: string) {
     if (!(table in database.tables)) throw new Error(`unexpected_table:${table}`)
+    if (table === 'communication_routes') database.onRouteRead?.()
     const filters: Array<(row: Row) => boolean> = []
     let maximum = Infinity
     let payload: Row | null = null
@@ -42,7 +45,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       return { data: affected, error: null }
     }
     const query = {
-      select() { return query },
+      select() { if (payload && database.writeError) throw database.writeError; return query },
       eq(column: string, value: unknown) { filters.push(row => row[column] === value); return query },
       in(column: string, values: unknown[]) { filters.push(row => values.includes(row[column])); return query },
       or(expression: string) {
@@ -56,7 +59,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       update(value: Row) { payload = value; return query },
       async maybeSingle() {
         const result = execute()
-        return { data: result.data[0] ?? null, error: result.data.length > 1 ? new Error('ambiguous_read') : null }
+        return { data: result.data[0] ? { ...result.data[0] } : null, error: result.data.length > 1 ? new Error('ambiguous_read') : null }
       },
       then(resolve: (value: { data: Row[]; error: null }) => unknown, reject: (reason: unknown) => unknown) {
         return Promise.resolve(execute()).then(resolve, reject)
@@ -88,7 +91,7 @@ function authority(): EdielCertificateTrustAuthority {
 
 beforeEach(() => {
   database.authority = authority()
-  database.updates = []
+  database.updates = []; database.writeError = null; database.onRouteRead = null
   database.tables = { ediel_route_profiles: [], communication_routes: [], ediel_certificates: [] }
 })
 
@@ -231,10 +234,27 @@ describe.each(['PRODAT', 'UTILTS'])('a closed %s route', family => {
     expect(profile).toMatchObject({ is_production_ready: true, production_mode: 'live', security_policy_status: 'approved', updated_by: 'synthetic-admin', metadata: { production_readiness_blockers: [] } })
     expect((await refreshProductionRouteProfileReadiness()).ready).toBe(1)
   })
+  it('is opened when only one of the two fields says closed', async () => {
+    const profile = await closed(); profile.is_production_ready = true
+    expect((await evaluate(false)).ready).toBe(false)
+    await approve(); expect(profile.production_mode).toBe('live')
+  })
+  it('is not opened when the route changed during the check, or when the save fails', async () => {
+    const profile = await closed(); profile.route_version = 4
+    database.onRouteRead = () => { Object.assign(profile, { route_version: 5, metadata: { production_send_lock_status: 'locked' } }) }
+    await expect(approve()).rejects.toThrow('route_profile_changed_during_check')
+    expect(profile).toMatchObject({ production_mode: 'disabled', metadata: { production_send_lock_status: 'locked' } })
+    database.onRouteRead = null; profile.metadata = { production_send_lock_status: 'approved' }; database.writeError = new Error('synthetic_write_error')
+    await expect(approve()).rejects.toThrow('synthetic_write_error')
+    expect(profile.production_mode).toBe('disabled')
+  })
   it.each<[string, (profile: Row) => void, string]>([
     ['the certificate is not trusted', () => { database.authority = null }, 'receiver_certificate_missing'],
     ['the certificate belongs to another company', () => { database.tables.ediel_certificates[0].company_id = otherCompanyId }, 'receiver_certificate_missing'],
     ['sending is not released', profile => { profile.metadata = { production_send_lock_status: 'locked' } }, 'production_send_locked'],
+    ['the route is not encrypted', profile => { profile.encryption_mode = 'none' }, family === 'PRODAT' ? 'production_prodat_smime_required' : 'production_smime_required'],
+    ['an old plaintext permission remains', profile => { Object.assign(profile, { encryption_mode: 'none', allow_unencrypted_production: true }) }, family === 'PRODAT' ? 'production_prodat_smime_required' : 'production_smime_required'],
+    ['the transport is not verified', profile => { profile.transport_security_mode = 'needs_verification' }, 'transport_security_needs_verification'],
     ['the route is switched off by hand', profile => { profile.is_enabled = false }, 'route_profile_disabled'],
     ['the route is inactive', profile => { profile.is_active = false }, 'route_profile_inactive'],
     ['the communication route is inactive', () => { database.tables.communication_routes[0].is_active = false }, 'communication_route_inactive'],

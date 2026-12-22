@@ -44,6 +44,7 @@ async function auditLaunchAction(input: {
   action: string
   actorId?: string | null
   routeId?: string | null
+  entityType?: string
   metadata?: Record<string, unknown>
 }) {
   await supabaseService
@@ -51,7 +52,7 @@ async function auditLaunchAction(input: {
     .insert({
       action: input.action,
       actor_user_id: input.actorUserId,
-      entity_type: input.routeId ? 'platform_actor_routes' : 'platform_market_actors',
+      entity_type: input.entityType ?? (input.routeId ? 'platform_actor_routes' : 'platform_market_actors'),
       entity_id: input.routeId ?? input.actorId ?? 'unknown',
       metadata: input.metadata ?? {},
       created_at: new Date().toISOString(),
@@ -823,13 +824,19 @@ export async function approveRouteProfileProductionAction(formData: FormData) {
   if (!routeProfileId) redirectWithStatus('error', 'missing_route_profile_id')
 
   const { approveRouteProfileForProduction } = await import('@/lib/ediel/routeProfileProductionReadiness')
-  const result = await approveRouteProfileForProduction({ routeProfileId, actorUserId: context.userId })
-  await auditLaunchAction({
+  const result = await approveRouteProfileForProduction({ routeProfileId, actorUserId: context.userId }).catch((error: unknown) => {
+    console.error('[route-readiness] route approval failed', error)
+    return null
+  })
+  if (!result) redirectWithStatus('error', 'route_profile_approval_failed')
+  const audited = await auditLaunchAction({
+    entityType: 'ediel_route_profiles',
     actorUserId: context.userId,
     action: result.ready ? 'route_profile.production_approved' : 'route_profile.production_approval_blocked',
     routeId: routeProfileId,
     metadata: { result },
-  }).catch(() => undefined)
+  }).then(() => true, () => false)
   revalidateRouteReadiness()
+  if (result.ready && !audited) redirectWithStatus('error', 'route_profile_approved_without_log')
   redirectWithStatus(result.ready ? 'ok' : 'error', result.ready ? 'route_profile_production_approved' : (result.blockers[0]?.code ?? 'route_profile_not_ready'))
 }

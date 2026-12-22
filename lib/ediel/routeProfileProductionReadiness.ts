@@ -1,4 +1,5 @@
 import { certificateMessageScopeBlocker } from '@/lib/ediel/certificateScope'
+import { evaluateProductionTransportSecurity } from '@/lib/ediel/config'
 import { supabaseService } from '@/lib/supabase/service'
 import { describeCertificate, resolveOutboundRecipientCertificate, routeReceiverSubaddress } from '@/lib/ediel/security/outboundRecipientCertificate'
 import type { EdielEnvironment } from '@/lib/ediel/types'
@@ -248,11 +249,12 @@ async function applyRouteProfileUpdates(input: {
   }
   if (input.actorUserId) payload.updated_by = input.actorUserId
 
-  const { error } = await supabaseService
-    .from('ediel_route_profiles')
-    .update(payload)
-    .eq('id', input.profile.id)
+  // The decision holds for the row that was read. A route changed or removed meanwhile is not overwritten.
+  let query = supabaseService.from('ediel_route_profiles').update(payload).eq('id', input.profile.id)
+  if (typeof input.profile.route_version === 'number') query = query.eq('route_version', input.profile.route_version)
+  const { data, error } = await query.select('id')
   if (error) throw error
+  if (data?.length !== 1) throw new Error('route_profile_changed_during_check')
 }
 
 export async function evaluateRouteProfileProductionReadiness(
@@ -292,6 +294,12 @@ export async function evaluateRouteProfileProductionReadiness(
       isProductionReady: profile.is_production_ready ?? null,
       productionMode: profile.production_mode ?? null,
     })
+  }
+  // Approval requires what sending requires: S/MIME, except for the receipts. The certificate is checked below.
+  if (production && input.approveProduction) {
+    const { issues } = evaluateProductionTransportSecurity({ messageFamily: family === 'UTILTS' && text(profile.message_code) === 'ERR' ? 'UTILTS-ERR' : family,
+      runtime: { ...profile, environment: 'production', allow_unencrypted_production: false } as never })
+    for (const issue of issues) if (issue.key !== 'certificate_missing') addIssue(blockers, issue.key, issue.label)
   }
   if (!route) addIssue(blockers, 'communication_route_missing', 'Communication route saknas för profilen.')
   if (route?.is_active === false) addIssue(blockers, 'communication_route_inactive', 'Communication route är inte aktiv.')

@@ -14,6 +14,7 @@ import {
   approveFirstProductionSendAction,
   bulkMaterializeOperationalRoutesAction,
 } from './actions'
+import { ClosedRoutes } from './ClosedRoutes'
 
 export const dynamic = 'force-dynamic'
 
@@ -220,6 +221,13 @@ function renderCompanyRouteCard(row: CompanyRouteReadinessRow) {
 }
 
 const STATUS_BANNERS: Record<string, string> = {
+  route_profile_production_approved: 'Rutten är godkänd och öppen för sändning.',
+  route_profile_approval_failed: 'Rutten kunde inte godkännas. Den kan ha ändrats under tiden. Läs om sidan och försök igen.',
+  route_profile_approved_without_log: 'Rutten är godkänd, men händelsen kunde inte sparas i loggen. Meddela driften.',
+  receiver_certificate_missing: 'Rutten är fortfarande stängd: mottagarens certifikat saknas eller kan inte användas.',
+  production_send_locked: 'Rutten är fortfarande stängd: produktionssändning är inte frisläppt för bolaget.',
+  production_smime_required: 'Rutten är fortfarande stängd: den är inte inställd på kryptering.',
+  production_prodat_smime_required: 'Rutten är fortfarande stängd: den är inte inställd på kryptering.',
   materialized: 'Operativ route materialiserades.',
   production_approved: 'Första produktionssändningen godkändes.',
   platform_route_missing: 'Verifierad global route saknas för nätägaren.',
@@ -422,6 +430,8 @@ export default async function EdielRouteReadinessPage(props: {
           </div>
         </section>
       ) : null}
+
+      <ClosedRoutes />
 
       {testCompanyRows.length > 0 ? (
         <section className="rounded-2xl border border-sky-200 bg-sky-50 p-4 shadow-sm">
