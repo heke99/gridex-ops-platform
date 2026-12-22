@@ -1,4 +1,4 @@
-import { supabaseService } from "@/lib/supabase/service";
+import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import { assertFrozenFeesComplete } from "@/lib/pricing/frozenFeeCompleteness";
 
 type Row = Record<string, unknown>;
@@ -18,12 +18,11 @@ export async function requireFrozenFeesForSigning(input: {
   customerId: string;
   contractId: string;
 }): Promise<void> {
-  const { data, error } = await supabaseService
-    .from("customer_contracts")
-    .select(
-      "id,energy_direction,contract_price_snapshot_id,price_snapshot,spot_markup_ore_per_kwh,variable_fee_ore_per_kwh,monthly_fee_sek,start_fee_sek,admin_fee_sek,break_fee_sek,green_fee_mode,green_fee_value,discount_value,optional_fee_lines",
-    )
-    .eq("company_id", input.companyId)
+  const { data, error } = await tenantSelect(
+    input.companyId,
+    "customer_contracts",
+    "id,energy_direction,contract_price_snapshot_id,price_snapshot,spot_markup_ore_per_kwh,variable_fee_ore_per_kwh,monthly_fee_sek,start_fee_sek,admin_fee_sek,break_fee_sek,green_fee_mode,green_fee_value,discount_value,optional_fee_lines",
+  )
     .eq("customer_id", input.customerId)
     .eq("id", input.contractId)
     .maybeSingle();
@@ -32,10 +31,7 @@ export async function requireFrozenFeesForSigning(input: {
   if (contract.energy_direction === "production") return;
   let snapshot = record(contract.price_snapshot);
   if (typeof contract.contract_price_snapshot_id === "string") {
-    const bound = await supabaseService
-      .from("contract_price_snapshots")
-      .select("base_price_components_snapshot,price_components_snapshot,snapshot_json")
-      .eq("company_id", input.companyId)
+    const bound = await tenantSelect(input.companyId, "contract_price_snapshots", "base_price_components_snapshot,price_components_snapshot,snapshot_json")
       .eq("contract_id", input.contractId)
       .eq("id", contract.contract_price_snapshot_id)
       .maybeSingle();

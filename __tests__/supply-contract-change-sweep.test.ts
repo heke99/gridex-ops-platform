@@ -7,6 +7,7 @@ const calls: Array<{ fn: string; args: Row }> = []
 const regated: string[] = []
 let answer: (fn: string, args: Row) => { data: unknown; error: unknown }
 let floor: Row
+let rechecks: Row[]
 let actionAccess: () => Promise<{ userId: string }>
 
 function builder(table: string) {
@@ -22,7 +23,7 @@ function builder(table: string) {
   chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: (tables[table] ?? []).filter((row) => filters.every((f) => f(row))).slice(0, max), error: null }).then(resolve)
   return chain
 }
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: builder, rpc: async (fn: string, args: Row) => { calls.push({ fn, args }); return answer(fn, args) } } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: builder, rpc: async (fn: string, args: Row) => { if (fn === 'gridex_list_supply_contract_rechecks_v1') return { data: rechecks, error: null }; calls.push({ fn, args }); return answer(fn, args) } } }))
 vi.mock('@/lib/billing/meterValueBillingMatcher', () => ({ updateMeterValueBillingReadiness: async ({ meterValue }: { meterValue: Row }) => { regated.push(String(meterValue.id)); return 'billable' } }))
 vi.mock('@/lib/customer-operations/supplyStartWithdrawalHold', () => ({ resolveSupplyStartWithdrawalFloor: async () => floor }))
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
@@ -37,6 +38,7 @@ beforeEach(() => {
   calls.length = 0; regated.length = 0
   for (const key of Object.keys(tables)) delete tables[key]
   floor = { unavailable: false, earliestStartDay: '2026-12-15' }
+  rechecks = []
   answer = () => ({ data: { status: 'planned', effectiveOn: '2027-01-01' }, error: null })
   actionAccess = async () => ({ userId: uuid(1) })
 })
@@ -63,7 +65,7 @@ describe('N7: schemalagd körning', () => {
 
   it('prövar om ofakturerade mätvärden i det egna bolaget, en gång och inom körningens gräns', async () => {
     const { processSupplyContractChanges } = await import('@/lib/customer-contracts/supplyContractChangeStore')
-    tables.customer_supply_contract_changes = [change(1, { status: 'applied', applied_at: '2026-12-01T07:00:00Z', closed_period_id: 'closed' })]
+    rechecks = [{ company_id: 'company-a', change_id: uuid(1), closed_period_id: 'closed', supply_period_id: 'supply' }]
     const normalized = (n: number, over: Row = {}) => ({ source_metering_value_id: `value-${n}`, company_id: 'company-a', supply_period_id: 'closed', revision_status: 'current', billing_gate_status: 'pending_match', billing_gate_snapshot: {}, ...over })
     tables.normalized_metering_values = [normalized(1), normalized(2, { supply_period_id: 'supply' }), normalized(3, { company_id: 'company-b' }), normalized(4, { billing_gate_snapshot: { status: 'pending_match' } }), ...[5, 6, 7, 8].map((n) => normalized(n))]
     tables.metering_values = tables.normalized_metering_values.map((row) => ({ id: row.source_metering_value_id, company_id: row.company_id }))
@@ -82,6 +84,17 @@ describe('N7: personalens åtgärd på kundkortet', () => {
     expect(calls[0].args).toMatchObject({ p_company_id: 'company-a', p_new_contract_id: uuid(11), p_effective_on: '2027-01-01', p_origin: 'staff', p_actor_user_id: uuid(1) })
     expect(state).toMatchObject({ status: 'done' })
     expect((state as { message: string }).message).toMatch(/2027-01-01.*2026-12-16 till 2026-12-31 saknar avtal/)
+  })
+
+  it('sparar valet efter ånger i kundens bolag, och kräver val och skäl', async () => {
+    answer = () => ({ data: { status: 'decided', message: 'Det tidigare avtalet gäller åter från och med 2026-12-01.' }, error: null })
+    const values = { intent: 'withdrawal', change_id: uuid(12), decision: 'restore_old', reason: 'Kunden vill ha kvar det gamla' }
+    expect(await run(values)).toEqual({ status: 'done', message: 'Det tidigare avtalet gäller åter från och med 2026-12-01.' })
+    expect(calls).toEqual([{ fn: 'gridex_decide_withdrawn_supply_contract_v1', args: { p_company_id: 'company-a', p_change_id: uuid(12), p_decision: 'restore_old', p_reason: values.reason, p_actor_user_id: uuid(1) } }])
+    calls.length = 0
+    expect(await run({ ...values, decision: 'annat' })).toMatchObject({ status: 'refused' })
+    expect(await run({ ...values, reason: '' })).toMatchObject({ status: 'refused' })
+    expect(calls).toEqual([])
   })
 
   it('visar databasens skäl vid nekande, och ändrar inget utan behörighet eller med ogiltig begäran', async () => {

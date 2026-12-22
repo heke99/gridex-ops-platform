@@ -2,7 +2,7 @@
 
 import { useActionState } from 'react'
 import { changeSupplyContractAction, type SupplyContractChangeState } from '@/app/admin/customers/[id]/contracts/[contractId]/supply-contract-change-actions'
-import { supplyContractChangeText, type SupplyContractChange } from '@/lib/customer-contracts/supplyContractChange'
+import { supplyContractChangeText, withdrawnSupplyContractOpen, type SupplyContractChange } from '@/lib/customer-contracts/supplyContractChange'
 
 // N7: ett signerat avtal kopplas till kundens pågående leverans från ett månadsskifte.
 
@@ -10,13 +10,15 @@ const initialState: SupplyContractChangeState = { status: 'idle' }
 const button = 'w-fit rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60'
 const input = 'rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900'
 
-export default function SupplyContractChangeForm({ customerId, contractId, change, unavailable, canChange }: {
+export default function SupplyContractChangeForm({ customerId, contractId, change, unavailable, canChange, canDecide }: {
   customerId: string
   contractId: string
   change: SupplyContractChange | null
   /** The change could not be read; nothing is shown as known. */
   unavailable: boolean
   canChange: boolean
+  /** May choose what applies after the customer withdrew from a contract already in use. */
+  canDecide: boolean
 }) {
   const [state, formAction, pending] = useActionState(changeSupplyContractAction, initialState)
   if (!change && !canChange) return null
@@ -51,6 +53,26 @@ export default function SupplyContractChangeForm({ customerId, contractId, chang
             <input type="text" name="reason" required minLength={3} maxLength={500} className={input} />
           </label>
           <button type="submit" disabled={pending} className={button}>Avbryt bytet</button>
+        </form>
+      ) : null}
+      {canDecide && change && withdrawnSupplyContractOpen(change) ? (
+        <form action={formAction} className="grid gap-3">
+          <input type="hidden" name="intent" value="withdrawal" />
+          <input type="hidden" name="customer_id" value={customerId} />
+          <input type="hidden" name="customer_contract_id" value={contractId} />
+          <input type="hidden" name="change_id" value={change.id} />
+          <fieldset className="grid gap-2">
+            <legend className="mb-1 font-semibold text-slate-900">Vad ska gälla nu?</legend>
+            {([['restore_old', 'Det tidigare avtalet gäller åter från bytesdagen'], ['new_contract', 'Kunden ska teckna ett nytt avtal'],
+              ['end_supply', 'Leveransen ska avslutas'], ['withdrawal_invalid', 'Kunden hade inte rätt att ångra avtalet, eller har tagit tillbaka ångern']] as const).map(([value, label]) => (
+              <label key={value} className="flex items-center gap-2"><input type="radio" name="decision" value={value} required />{label}</label>
+            ))}
+          </fieldset>
+          <label className="grid gap-1">
+            Skäl till valet
+            <input type="text" name="reason" required minLength={3} maxLength={500} className={input} />
+          </label>
+          <button type="submit" disabled={pending} className={button}>Spara valet</button>
         </form>
       ) : null}
       {state.status !== 'idle' ? (
