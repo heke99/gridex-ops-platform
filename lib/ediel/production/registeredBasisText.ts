@@ -3,6 +3,7 @@
 const TEXT: Record<string, string> = {
   registered_brp_missing: 'Bolaget har ingen godkänd balansansvarig. Registrera balansansvarig för nätområdet och låt en annan person godkänna.',
   registered_brp_not_approved: 'Balansansvarig är registrerad men inte godkänd. En annan behörig person måste godkänna uppgiften.',
+  registered_brp_revoked: 'Balansansvarig för datumet är återkallad. Registrera rätt balansansvarig på nytt och låt en annan person godkänna.',
   registered_brp_outside_period: 'Den godkända balansansvariga gäller inte det datum meddelandet avser. Registrera rätt giltighetstid.',
   registered_brp_wrong_grid_area: 'Den godkända balansansvariga gäller ett annat nätområde. Registrera balansansvarig för anläggningens nätområde.',
   registered_brp_wrong_direction: 'Den godkända balansansvariga gäller den andra riktningen. Förbrukning och produktion registreras var för sig.',
@@ -13,6 +14,8 @@ const TEXT: Record<string, string> = {
   registered_brp_differs_from_supply: 'Godkänd balansansvarig är en annan än den leveransen anmäldes med. Utred skillnaden innan hävningen skickas.',
   registered_rescission_original_unavailable: 'Originalet är ändrat, borttaget eller återkallat. Arkivera det på nytt.',
   registered_rescission_termination_missing: 'Avtalet saknar registrerad hävning med angiven grund. Registrera hävningen på avtalet först.',
+  registered_rescission_kind_missing: 'Den registrerade uppsägningen saknar uppgift om den är en hävning. Z08H används bara vid hävning.',
+  registered_rescission_other_termination: 'Uppsägningen är registrerad som en annan uppsägning än hävning. Då används inte Z08H.',
   registered_rescission_termination_other_supply: 'Den registrerade hävningen gäller en annan kund, anläggning eller riktning.',
   registered_rescission_termination_other_end: 'Hävningstiden stämmer inte med den registrerade hävningen. Den ska vara klockan 00.00 dygnet efter sista leveransdagen.',
   registered_rescission_separate_reviewer: 'Den som registrerade hävningen får inte godkänna underlaget. En annan behörig person måste granska.',
