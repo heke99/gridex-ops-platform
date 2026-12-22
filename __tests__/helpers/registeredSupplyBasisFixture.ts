@@ -4,6 +4,7 @@
 // och inloggning som appen har. Alla namn, nummer och adresser är påhittade.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { deflateSync } from 'node:zlib'
 import type { PGlite } from '@electric-sql/pglite'
 import { createFullCanonicalDatabase } from './fullCanonicalSchemaDatabase'
 import { applyForwardMigration } from './forwardMigration'
@@ -91,6 +92,9 @@ export async function createRegisteredSupplyDatabase(withMigration = true): Prom
   await db.exec(`insert into gridex_contract_source_intake.kinds values
     ('masterdata_declaration', 'gridex_customer_masterdata', 'signed_declarations', 'signed_contract_customer_masterdata'),
     ('contract_requested_method', 'gridex_metering_method_changes', 'contract_request_declarations', 'signed_contract_requested_metering_method')`)
+  await db.exec(`insert into gridex_ediel_retention.process_class_catalog values
+    ('correction_process_fact_body', 'facts', 'redact_process_fact_body'), ('correction_process_readset_body', 'readsets', 'redact_process_readset_body'),
+    ('correction_process_combined_readset_body', 'combined_snapshots', 'redact_process_combined_readset_body') on conflict do nothing`)
   // Rättelseprocessen vägrar rader i tabeller den inte har registrerat; registreringen är också grunddata.
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid
     where t.tgname = 'e035_process_after_write' on conflict do nothing`)
@@ -184,13 +188,16 @@ export const brpFieldSource = (db: PGlite, t: Tenant, day: string, changes: Reco
     p_company_id: t.company, p_contract_id: t.contract, p_actor_user_id: t.registrar, p_environment: 'test', p_customer_id: t.customer, p_site_id: t.site, p_point_id: t.point,
     p_at: marketMidnight(day), p_period_id: null, ...changes })
 
+/** Bolagets återkallelse av en registrerad uppgift. En person räcker; den får bara stoppa. */
+export const revokeBrp = (db: PGlite, t: Tenant, registrationId: string) =>
+  must(call(db, 'service_role', 'ediel_revoke_company_brp_v1', { p_company_id: t.company, p_actor_user_id: t.registrar, p_registration_id: registrationId, p_reason: 'Avtalet är uppsagt' }))
+
 /** supabaseService mot samma databas och samma transaktion som provet. Bara databasanrop, inga tabelläsningar. */
 export const serviceBridge = (db: () => PGlite) => ({
   rpc: async (name: string, args: Record<string, unknown>) => call<unknown>(db(), 'service_role', name, args),
   from: (table: string) => { throw Error(`oväntad tabelläsning ${table}`) },
 })
 
-export type Rescission = { effectiveAt: string; period: string; rulePack: string }
 /** En pågående leverans som en gång anmäldes med Z03. Kedjan bakåt till nätägarens svar är ersatt:
  * den prövas i proven för leveransens källa. Avtal, punkt, aktörer, regelpaket och period är riktiga rader. */
 export async function seedRunningSupply(db: PGlite, t: Tenant, brp = BRP.ediel) {
@@ -219,12 +226,33 @@ export async function seedRunningSupply(db: PGlite, t: Tenant, brp = BRP.ediel) 
 export async function registerTermination(db: PGlite, t: Tenant, supplyEndOn: string, changes: Record<string, unknown> = {}, actor = t.registrar) {
   await db.exec('set local session_replication_role = replica')
   await db.query(`insert into public.customer_contract_events(company_id, customer_contract_id, customer_id, event_type, happened_at, actor_user_id, metadata)
-    values ($1, $2, $3, 'supplier_termination_withdrawal', now() - interval '1 hour', $4, $5::jsonb)`,
+    values ($1, $2, $3, 'supplier_termination_withdrawal', greatest(now() - interval '1 hour', date_trunc('day', now(), 'Europe/Stockholm')), $4, $5::jsonb)`,
   [t.company, t.contract, t.customer, actor, JSON.stringify({ termination_kind: 'rescission', disconnectionRequested: false, supplyEndOn, ground: 'Väsentligt kontraktsbrott', energyDirection: 'consumption', meteringPointId: t.point, ...changes })])
   await db.exec('set local session_replication_role = origin')
 }
 
-const ORIGINAL = 'Beslut om hävning. Avtalet hävs på grund av väsentligt kontraktsbrott.'
+/** Samma registrering som handläggaren gör på avtalet: prövningen av omständigheten och därefter den riktiga databasfunktionen. */
+export async function recordTermination(db: PGlite, t: Tenant, supplyEndOn: string | null, kind = 'rescission') {
+  const ground = 'Väsentligt kontraktsbrott'
+  await db.exec('set local session_replication_role = replica')
+  await db.query(`insert into public.customer_disconnection_reviews(company_id, customer_id, contract_id, metering_point_id, matter, action_on, assessed_on, source, applicable_law_reviewed, complaint, resolution, decision, created_by)
+    select $1, $2, $3, $4, $5, d.day, d.day, 'syntetisk prövning', true, 'none', 'none', 'proceed', $6 from (select (now() at time zone 'Europe/Stockholm')::date as day) d`, [t.company, t.customer, t.contract, t.point, ground, t.registrar])
+  await db.exec('set local session_replication_role = origin')
+  const { at, day } = (await db.query<{ at: string; day: string }>(`select now()::text as at, ((now() at time zone 'Europe/Stockholm')::date)::text as day`)).rows[0]
+  return must(call<{ event: { id: string } }>(db, 'service_role', 'gridex_record_supplier_termination_withdrawal_v3', {
+    p_company_id: t.company, p_customer_contract_id: t.contract, p_customer_id: t.customer, p_terminated_at: at, p_registered_at: at, p_due_at: at, p_rule_id: 'UPPSAGNING-ANMALAN-FRIST',
+    p_edition_hash: 'a'.repeat(64), p_period_from: day, p_period_mode: 'logg', p_supply_end_on: supplyEndOn, p_note: null, p_ground: ground, p_actor_user_id: t.registrar,
+    p_kind: kind, p_disconnection_requested: kind === 'rescission' ? false : null, p_disconnection_requested_on: null }))
+}
+
+/** En PDF med texten i en komprimerad ström, så som vanliga program skriver den, eller i klartext. */
+export function pdf(text: string, compressed: boolean): Buffer {
+  const content = Buffer.from(`BT /F1 12 Tf 72 720 Td (${text}) Tj ET`)
+  const stream = compressed ? deflateSync(content) : content
+  return Buffer.concat([Buffer.from(`%PDF-1.4\n1 0 obj\n<< /Length ${stream.length}${compressed ? ' /Filter /FlateDecode' : ''} >>\nstream\n`), stream, Buffer.from('\nendstream\nendobj\n%%EOF\n')])
+}
+
+export const ORIGINAL = 'Beslut om hävning. Avtalet hävs på grund av väsentligt kontraktsbrott.'
 export type RescissionArtifact = { status: string; artifactId: string; sourceHash: string; scopeHash: string; missing: string[] }
 export const archiveRescission = (db: PGlite, t: Tenant, supply: { period: string; rulePack: string }, supplyEndOn: string, issuerReceipt?: Record<string, unknown>, source: { bytesBase64?: string; mimeType?: string } = {}) => {
   const end = new Date(`${supplyEndOn}T00:00:00Z`); end.setUTCDate(end.getUTCDate() + 1)
@@ -232,6 +260,6 @@ export const archiveRescission = (db: PGlite, t: Tenant, supply: { period: strin
     environment: 'test', supplyPeriodId: supply.period, rulePackId: supply.rulePack, effectiveAt: marketMidnight(end.toISOString().slice(0, 10)),
     source: { bytesBase64: base64(ORIGINAL), mimeType: 'text/plain', reference: 'Hävningsbeslut 1', version: '1', ...source }, ...(issuerReceipt ? { issuerReceipt } : {}) } })
 }
-export const reviewRescission = (db: PGlite, t: Tenant, artifact: RescissionArtifact, actor = t.reviewer) =>
+export const reviewRescission = (db: PGlite, t: Tenant, artifact: RescissionArtifact, actor = t.reviewer, changes: Record<string, unknown> = {}) =>
   call<{ status: string; mandateId?: string; missing: string[] }>(db, { user: actor }, 'ediel_review_supply_rescission_v1', { p_company_id: t.company, p_actor_user_id: actor, p_artifact_id: artifact.artifactId,
-    p_review: { sourceHash: artifact.sourceHash, scopeHash: artifact.scopeHash, decision: 'approve', reason: 'Syntetisk granskning', sourceClauseLocator: 'Första stycket', sourceClauseQuote: 'Avtalet hävs på grund av väsentligt kontraktsbrott.' } })
+    p_review: { sourceHash: artifact.sourceHash, scopeHash: artifact.scopeHash, decision: 'approve', reason: 'Syntetisk granskning', sourceClauseLocator: 'Första stycket', sourceClauseQuote: 'Avtalet hävs på grund av väsentligt kontraktsbrott.', ...changes } })

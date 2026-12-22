@@ -275,6 +275,18 @@ describe('rättelse av fel vald uppsägning', () => {
       .toEqual([{ actor_user_id: A.registrar, old: 'rescission', new: 'other', reason: 'Fel val i formuläret' }])
   })
 
+  it('en rättad slutdag efter godkännandet kräver ett nytt underlag och en ny granskning', async () => {
+    await terminate()
+    const { review } = await approved()
+    await correct({ supplyEndOn: '2027-01-25' }, 'Fel slutdag')
+    expect(await mandate(review.mandateId!)).toBeNull()
+    const [supply] = await rows<{ period: string; rulePack: string }>(`select selector ->> 'supplyPeriodId' as period, selector ->> 'rulePackId' as "rulePack" from gridex_supply_rescission.artifacts`)
+    const next = await must(reviewRescission(db, A, await must(archiveRescission(db, A, supply, '2027-01-25'))))
+    expect(next).toMatchObject({ status: 'authorized', missing: [] })
+    expect(await mandate(next.mandateId!)).toMatchObject({ effectiveAt: expect.stringContaining('2027-01-25T23:00:00') })
+    expect(await mandate(review.mandateId!)).toBeNull()
+  })
+
   it('den som rättade uppsägningen kan inte själv godkänna Z08H', async () => {
     await terminate({ kind: 'other', disconnectionRequested: null })
     await correct({}, 'Det var en hävning', A.reviewer)

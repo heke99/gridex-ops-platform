@@ -447,25 +447,33 @@ BEGIN
   END IF;
   SELECT * INTO contract FROM public.customer_contracts WHERE id = (a.scope ->> 'contractId')::uuid AND company_id = a.company_id FOR SHARE;
   SELECT * INTO mp FROM public.metering_points WHERE id = (a.scope ->> 'pointId')::uuid AND company_id = a.company_id FOR SHARE;
-  -- Registret har högst en hävning per avtal. Den skrivs bara av bolagets egen registrering av hävning.
+  -- Registret har högst en uppsägning från bolaget per avtal. Den skrivs bara av bolagets egen registrering.
   SELECT * INTO e FROM public.customer_contract_events x WHERE x.company_id = a.company_id AND x.customer_contract_id = contract.id
     AND x.event_type = 'supplier_termination_withdrawal' ORDER BY x.created_at, x.id LIMIT 1 FOR SHARE;
   IF e.id IS NULL OR e.actor_user_id IS NULL OR nullif(btrim(e.metadata ->> 'ground'), '') IS NULL OR e.happened_at > clock_timestamp() THEN
     missing := array_append(missing, 'registered_rescission_termination_missing');
   ELSE
+    -- NY.13, NY.47: Z08H är till för hävning. En annan uppsägning räcker inte, och inte heller en utan angivet slag.
+    IF e.metadata ->> 'termination_kind' = 'other' THEN
+      missing := array_append(missing, 'registered_rescission_other_termination');
+    ELSIF e.metadata ->> 'termination_kind' IS DISTINCT FROM 'rescission' THEN
+      missing := array_append(missing, 'registered_rescission_kind_missing');
+    END IF;
     IF e.customer_id::text IS DISTINCT FROM a.scope ->> 'customerId' OR e.metadata ->> 'meteringPointId' IS DISTINCT FROM a.scope ->> 'pointId'
        OR e.metadata ->> 'energyDirection' IS DISTINCT FROM 'consumption' THEN
       missing := array_append(missing, 'registered_rescission_termination_other_supply');
     END IF;
     -- Leveransen upphör när den sista leveransdagen är slut, räknat i Ediels marknadstid (UTC+1).
-    IF ((e.metadata ->> 'supplyEndOn')::date + 1)::timestamp AT TIME ZONE 'Etc/GMT-1' IS DISTINCT FROM effective THEN
+    IF nullif(btrim(e.metadata ->> 'supplyEndOn'), '') IS NULL THEN
+      missing := array_append(missing, 'registered_rescission_end_day_missing');
+    ELSIF ((e.metadata ->> 'supplyEndOn')::date + 1)::timestamp AT TIME ZONE 'Etc/GMT-1' IS DISTINCT FROM effective THEN
       missing := array_append(missing, 'registered_rescission_termination_other_end');
     END IF;
     IF reviewer IS NOT NULL AND (reviewer = e.actor_user_id OR reviewer::text = e.metadata ->> 'terminationKindSetBy') THEN
       missing := array_append(missing, 'registered_rescission_separate_reviewer');
     END IF;
   END IF;
-  missing := missing || gridex_supply_rescission.termination_blocks_v1(a);
+  missing := missing || ARRAY(SELECT b FROM unnest(gridex_supply_rescission.termination_blocks_v1(a)) b WHERE b <> ALL (missing));
   -- NY.13: hävning med Z08H gäller bara uttag.
   IF gridex_brp_changes.registered_point_direction_v1(mp, contract) IS DISTINCT FROM 'consumption' THEN
     missing := array_append(missing, 'registered_rescission_consumption_only');
@@ -480,7 +488,7 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('status', CASE WHEN cardinality(missing) = 0 THEN 'authorized' ELSE 'held' END, 'missing', to_jsonb(missing),
     'sourceKind', 'registered_supplier_termination', 'registryGroundId', own ->> 'registryGroundId',
-    'termination', CASE WHEN e.id IS NOT NULL THEN jsonb_build_object('eventId', e.id, 'terminatedAt', e.happened_at,
+    'termination', CASE WHEN e.id IS NOT NULL THEN jsonb_build_object('eventId', e.id, 'kind', e.metadata ->> 'termination_kind', 'terminatedAt', e.happened_at,
       'supplyEndOn', e.metadata ->> 'supplyEndOn', 'ground', e.metadata ->> 'ground', 'registeredBy', e.actor_user_id) END);
 EXCEPTION WHEN invalid_text_representation OR invalid_datetime_format OR datetime_field_overflow THEN
   RETURN jsonb_build_object('status', 'held', 'missing', jsonb_build_array('registered_rescission_original_unavailable'));
@@ -506,7 +514,7 @@ CREATE OR REPLACE FUNCTION gridex_supply_rescission.mandate_current_v1(c uuid, m
     AS $$
 DECLARE m gridex_supply_rescission.mandates%rowtype;a gridex_supply_rescission.artifacts%rowtype;r gridex_supply_rescission.reviews%rowtype;current_scope jsonb;BEGIN
  PERFORM gridex_supply_rescission.lock_v1();SELECT * INTO m FROM gridex_supply_rescission.mandates WHERE id=mandate AND company_id=c;SELECT * INTO a FROM gridex_supply_rescission.artifacts WHERE id=m.artifact_id AND company_id=c;SELECT * INTO r FROM gridex_supply_rescission.reviews WHERE id=m.review_id AND artifact_id=a.id AND company_id=c;
- IF m.id IS NULL OR a.id IS NULL OR r.id IS NULL OR r.decision IS DISTINCT FROM 'approved' OR r.reviewer_user_id=a.submitted_by OR gridex_supply_rescission.actor_v1(c,a.submitted_by,'archive') IS NOT TRUE OR gridex_supply_rescission.actor_v1(c,r.reviewer_user_id,'review') IS NOT TRUE OR gridex_supply_rescission.source_basis_v1(a,r.reviewer_user_id)->>'status' IS DISTINCT FROM 'authorized' OR m.source_hash IS DISTINCT FROM a.source_hash OR m.scope IS DISTINCT FROM a.scope THEN RETURN false;END IF;
+ IF m.id IS NULL OR a.id IS NULL OR r.id IS NULL OR r.decision IS DISTINCT FROM 'approved' OR r.reviewer_user_id=a.submitted_by OR gridex_supply_rescission.actor_v1(c,a.submitted_by,'archive') IS NOT TRUE OR gridex_supply_rescission.actor_v1(c,r.reviewer_user_id,'review') IS NOT TRUE OR (SELECT basis->>'status' IS DISTINCT FROM 'authorized' OR basis->'termination' IS DISTINCT FROM m.registered_termination FROM gridex_supply_rescission.source_basis_v1(a,r.reviewer_user_id) basis) OR m.source_hash IS DISTINCT FROM a.source_hash OR m.scope IS DISTINCT FROM a.scope THEN RETURN false;END IF;
  IF NOT EXISTS(SELECT FROM public.tenant_ediel_profiles WHERE company_id=c AND environment=m.environment AND market='electricity' AND is_enabled AND valid_from<=clock_timestamp() AND(valid_to IS NULL OR clock_timestamp()<valid_to)) OR NOT EXISTS(SELECT FROM public.tenant_actor_roles WHERE company_id=c AND environment=m.environment AND actor_id::text=m.scope->>'legalActorId' AND role_code='electricity_supplier' AND valid_from<=clock_timestamp() AND(valid_to IS NULL OR clock_timestamp()<valid_to)) OR (SELECT count(DISTINCT(company_id,actor_id)) FROM public.tenant_actor_identifiers WHERE environment=m.environment AND identifier_type='EdielId' AND identifier_value=m.scope->>'legalSenderId' AND valid_from<=clock_timestamp() AND(valid_to IS NULL OR clock_timestamp()<valid_to))<>1 OR NOT EXISTS(SELECT FROM public.tenant_actor_identifiers WHERE company_id=c AND environment=m.environment AND actor_id::text=m.scope->>'legalActorId' AND identifier_type='EdielId' AND identifier_value=m.scope->>'legalSenderId' AND valid_from<=clock_timestamp() AND(valid_to IS NULL OR clock_timestamp()<valid_to)) OR (SELECT count(DISTINCT actor_id) FROM public.platform_actor_identifiers WHERE identifier_value=m.scope->>'legalReceiverId' AND lower(identifier_type) IN('edielid','ediel_id') AND is_verified AND(valid_from IS NULL OR valid_from<=(clock_timestamp()::date)) AND(valid_to IS NULL OR (clock_timestamp()::date)<=valid_to))<>1 OR NOT EXISTS(SELECT FROM public.platform_actor_identifiers WHERE actor_id::text=m.scope->>'dsoActorId' AND identifier_value=m.scope->>'legalReceiverId' AND lower(identifier_type) IN('edielid','ediel_id') AND is_verified AND(valid_from IS NULL OR valid_from<=(clock_timestamp()::date)) AND(valid_to IS NULL OR (clock_timestamp()::date)<=valid_to)) OR NOT EXISTS(SELECT FROM public.customer_contracts contract WHERE contract.id::text=m.scope->>'contractId' AND contract.company_id=c AND contract.customer_id::text=m.scope->>'customerId' AND contract.metering_point_id::text=m.scope->>'pointId' AND gridex_received_sources.production_contract_hash_v1(contract)=m.scope->>'contractHash') THEN RETURN false;END IF;
  IF fresh THEN current_scope:=gridex_supply_rescission.scope_v1(c,a.selector);IF current_scope IS DISTINCT FROM m.scope OR gridex_supply_rescission.send_day_block_v1(a,clock_timestamp()) IS NOT NULL THEN RETURN false;END IF;END IF;
  RETURN true;
@@ -517,11 +525,11 @@ CREATE OR REPLACE FUNCTION public.ediel_review_supply_rescission_v1(p_company_id
     SET search_path TO 'pg_catalog'
     SET "TimeZone" TO 'UTC'
     AS $$
-DECLARE gridex_intake_session_result_v1 jsonb; a gridex_supply_rescission.artifacts%rowtype;m gridex_supply_rescission.mandates%rowtype;rid uuid;missing jsonb:='[]';scope jsonb;source jsonb;BEGIN PERFORM gridex_supply_rescission.require_intake_session_v1(p_company_id,p_actor_user_id,'review');
+DECLARE gridex_intake_session_result_v1 jsonb; a gridex_supply_rescission.artifacts%rowtype;m gridex_supply_rescission.mandates%rowtype;rid uuid;missing jsonb:='[]';scope jsonb;source jsonb;clause text;BEGIN PERFORM gridex_supply_rescission.require_intake_session_v1(p_company_id,p_actor_user_id,'review');
  IF gridex_supply_rescission.actor_v1(p_company_id,p_actor_user_id,'review') IS NOT TRUE THEN RAISE EXCEPTION 'supply_rescission_reviewer_forbidden' USING ERRCODE='42501';END IF;
  SELECT * INTO a FROM gridex_supply_rescission.artifacts WHERE id=p_artifact_id AND company_id=p_company_id;
  IF a.id IS NULL OR a.submitted_by=p_actor_user_id THEN RAISE EXCEPTION 'supply_rescission_independent_reviewer_required';END IF;
- IF jsonb_typeof(p_review) IS DISTINCT FROM 'object' OR p_review-ARRAY['sourceHash','scopeHash','decision','reason','sourceClauseLocator','sourceClauseQuote']<>'{}'::jsonb OR p_review->>'sourceHash' IS DISTINCT FROM a.source_hash OR p_review->>'scopeHash' IS DISTINCT FROM a.scope_hash OR p_review->>'decision' NOT IN('approve','hold','reject') OR nullif(btrim(p_review->>'reason'),'') IS NULL OR length(p_review->>'reason')>2000 THEN RAISE EXCEPTION 'supply_rescission_review_binding_required';END IF;
+ IF jsonb_typeof(p_review) IS DISTINCT FROM 'object' OR p_review-ARRAY['sourceHash','scopeHash','decision','reason','sourceClauseLocator','sourceClauseQuote','sourceClauseAttestation']<>'{}'::jsonb OR p_review ? 'sourceClauseAttestation' AND gridex_supply_rescission.clause_attested_page_v1(p_review) IS NULL OR p_review->>'sourceHash' IS DISTINCT FROM a.source_hash OR p_review->>'scopeHash' IS DISTINCT FROM a.scope_hash OR p_review->>'decision' NOT IN('approve','hold','reject') OR nullif(btrim(p_review->>'reason'),'') IS NULL OR length(p_review->>'reason')>2000 THEN RAISE EXCEPTION 'supply_rescission_review_binding_required';END IF;
  SELECT * INTO m FROM gridex_supply_rescission.mandates WHERE artifact_id=a.id AND company_id=p_company_id;
  IF m.id IS NOT NULL THEN gridex_intake_session_result_v1 := jsonb_build_object('status',CASE WHEN gridex_supply_rescission.mandate_current_v1(p_company_id,m.id) THEN 'authorized' ELSE 'held' END,'companyId',p_company_id,'artifactId',a.id,'mandateId',m.id,'missing',CASE WHEN gridex_supply_rescission.mandate_current_v1(p_company_id,m.id) THEN '[]'::jsonb ELSE '["current_legal_source_or_scope_held"]'::jsonb END); PERFORM gridex_supply_rescission.require_intake_session_v1(p_company_id,p_actor_user_id,'review'); RETURN gridex_intake_session_result_v1;END IF;
  scope:=gridex_supply_rescission.scope_v1(p_company_id,a.selector);
@@ -530,10 +538,11 @@ DECLARE gridex_intake_session_result_v1 jsonb; a gridex_supply_rescission.artifa
  ELSIF scope IS DISTINCT FROM a.scope THEN missing:='["actual_current_own_supply_contract_and_national_source_grammar"]';
  ELSIF source->>'status' IS DISTINCT FROM 'authorized' THEN missing:=source->'missing';
  ELSIF gridex_supply_rescission.send_day_block_v1(a,clock_timestamp()) IS NOT NULL THEN missing:=jsonb_build_array(gridex_supply_rescission.send_day_block_v1(a,clock_timestamp()));
- ELSIF nullif(btrim(p_review->>'sourceClauseLocator'),'') IS NULL OR length(p_review->>'sourceClauseLocator')>2000 OR nullif(btrim(p_review->>'sourceClauseQuote'),'') IS NULL OR length(p_review->>'sourceClauseQuote')>2000 OR position(convert_to(p_review->>'sourceClauseQuote','UTF8') IN a.source_bytes)=0 THEN missing:='["actual_original_legal_source_clause_required"]';END IF;
- INSERT INTO gridex_supply_rescission.reviews(company_id,artifact_id,reviewer_user_id,decision,reason,source_clause_locator,source_clause_quote,missing) VALUES(p_company_id,a.id,p_actor_user_id,CASE WHEN missing='[]'::jsonb THEN 'approved' WHEN p_review->>'decision'='reject' THEN 'rejected' ELSE 'held' END,p_review->>'reason',p_review->>'sourceClauseLocator',p_review->>'sourceClauseQuote',missing) RETURNING id INTO rid;
+ ELSE clause:=gridex_supply_rescission.clause_basis_v1(a,p_review);IF (clause IN('found','attested')) IS NOT TRUE THEN missing:=jsonb_build_array(clause);END IF;END IF;
+ INSERT INTO gridex_supply_rescission.reviews(company_id,artifact_id,reviewer_user_id,decision,reason,source_clause_locator,source_clause_quote,missing,clause_attested_page,clause_attested_source_hash) VALUES(p_company_id,a.id,p_actor_user_id,CASE WHEN missing='[]'::jsonb THEN 'approved' WHEN p_review->>'decision'='reject' THEN 'rejected' ELSE 'held' END,p_review->>'reason',p_review->>'sourceClauseLocator',p_review->>'sourceClauseQuote',missing,CASE WHEN clause='attested' THEN gridex_supply_rescission.clause_attested_page_v1(p_review) END,CASE WHEN clause='attested' THEN a.source_hash END) RETURNING id INTO rid;
+ IF clause='attested' THEN INSERT INTO public.audit_logs(company_id,actor_user_id,action,entity_type,entity_id,metadata) VALUES(p_company_id,p_actor_user_id,'ediel.supply_rescission.clause_attested','supply_rescission',rid,jsonb_build_object('artifactId',a.id,'reviewId',rid,'sourceHash',a.source_hash,'page',gridex_supply_rescission.clause_attested_page_v1(p_review)));END IF;
  IF missing<>'[]'::jsonb THEN gridex_intake_session_result_v1 := jsonb_build_object('status',CASE WHEN p_review->>'decision'='reject' THEN 'rejected' ELSE 'held' END,'companyId',p_company_id,'artifactId',a.id,'missing',missing); PERFORM gridex_supply_rescission.require_intake_session_v1(p_company_id,p_actor_user_id,'review'); RETURN gridex_intake_session_result_v1;END IF;
- INSERT INTO gridex_supply_rescission.mandates(company_id,environment,artifact_id,review_id,scope,source_hash) VALUES(p_company_id,a.environment,a.id,rid,a.scope,a.source_hash) RETURNING * INTO m;
+ INSERT INTO gridex_supply_rescission.mandates(company_id,environment,artifact_id,review_id,scope,source_hash,registered_termination) VALUES(p_company_id,a.environment,a.id,rid,a.scope,a.source_hash,source->'termination') RETURNING * INTO m;
  IF gridex_supply_rescission.mandate_current_v1(p_company_id,m.id) IS NOT TRUE THEN RAISE EXCEPTION 'supply_rescission_postcommit_current_mandate_required';END IF;
  INSERT INTO public.audit_logs(company_id,actor_user_id,action,entity_type,entity_id,metadata) VALUES(p_company_id,p_actor_user_id,'ediel.supply_rescission.mandate_created','supply_rescission',m.id,jsonb_build_object('artifactId',a.id,'sourceHash',a.source_hash,'scopeHash',a.scope_hash,'reviewId',rid,'sourceBasis',source));
  IF gridex_supply_rescission.actor_v1(p_company_id,p_actor_user_id,'review') IS NOT TRUE THEN RAISE EXCEPTION 'supply_rescission_post_write_reviewer_forbidden' USING ERRCODE='42501';END IF;
@@ -554,7 +563,7 @@ DECLARE gridex_intake_session_result_v1 jsonb; a gridex_supply_rescission.artifa
  SELECT * INTO r FROM gridex_supply_rescission.reviews WHERE artifact_id=a.id AND company_id=p_company_id ORDER BY reviewed_at DESC,id DESC LIMIT 1;
  IF coalesce(jsonb_typeof(a.issuer_receipt),'null')='null' THEN registered:=gridex_supply_rescission.registered_source_v1(a,NULL);END IF;
  current:=m.id IS NOT NULL AND gridex_supply_rescission.mandate_current_v1(p_company_id,m.id);
- out:=jsonb_build_object('status',CASE WHEN current THEN 'authorized' WHEN m.id IS NOT NULL THEN 'held' WHEN r.decision='rejected' THEN 'rejected' WHEN r.id IS NOT NULL THEN 'held' ELSE 'archived' END,'companyId',p_company_id,'artifactId',a.id,'mandateId',m.id,'sourceHash',a.source_hash,'scopeHash',a.scope_hash,'scope',a.scope,'sourceReference',a.source_reference,'sourceVersion',a.source_version,'mimeType',a.mime_type,'byteLength',octet_length(a.source_bytes),'missing',CASE WHEN current THEN '[]'::jsonb WHEN m.id IS NOT NULL THEN jsonb_build_array(coalesce(gridex_supply_rescission.send_day_block_v1(a,clock_timestamp()),'current_legal_source_or_scope_held')) WHEN registered IS NOT NULL AND (r.id IS NULL OR r.missing ? 'z08h_late_send_requires_reason' AND gridex_supply_rescission.send_day_block_v1(a,clock_timestamp()) IS NULL) THEN registered->'missing'||'["registered_rescission_separate_review"]'::jsonb ELSE coalesce(r.missing,'["authentic_legal_rescission_issuer_and_separate_qualified_review"]'::jsonb) END,'registeredBasis',registered,'sendBlock',gridex_supply_rescission.send_day_block_v1(a,clock_timestamp()));
+ out:=jsonb_build_object('status',CASE WHEN current THEN 'authorized' WHEN m.id IS NOT NULL THEN 'held' WHEN r.decision='rejected' THEN 'rejected' WHEN r.id IS NOT NULL THEN 'held' ELSE 'archived' END,'companyId',p_company_id,'artifactId',a.id,'mandateId',m.id,'sourceHash',a.source_hash,'scopeHash',a.scope_hash,'scope',a.scope,'sourceReference',a.source_reference,'sourceVersion',a.source_version,'mimeType',a.mime_type,'byteLength',octet_length(a.source_bytes),'missing',CASE WHEN current THEN '[]'::jsonb WHEN m.id IS NOT NULL THEN jsonb_build_array(coalesce(gridex_supply_rescission.send_day_block_v1(a,clock_timestamp()),'current_legal_source_or_scope_held')) WHEN registered IS NOT NULL AND (r.id IS NULL OR r.missing ? 'z08h_late_send_requires_reason' AND gridex_supply_rescission.send_day_block_v1(a,clock_timestamp()) IS NULL) THEN registered->'missing'||'["registered_rescission_separate_review"]'::jsonb ELSE coalesce(r.missing,'["authentic_legal_rescission_issuer_and_separate_qualified_review"]'::jsonb) END,'registeredBasis',registered,'submittedBy',a.submitted_by,'sendBlock',gridex_supply_rescission.send_day_block_v1(a,clock_timestamp()));
  IF p_include_bytes THEN IF a.source_bytes IS NULL OR encode(sha256(a.source_bytes),'hex') IS DISTINCT FROM a.source_hash THEN RAISE EXCEPTION 'supply_rescission_original_bytes_unavailable';END IF;out:=out||jsonb_build_object('bytesBase64',encode(a.source_bytes,'base64'));END IF;gridex_intake_session_result_v1 := out; PERFORM gridex_supply_rescission.require_intake_session_v1(p_company_id,p_actor_user_id,'read'); RETURN gridex_intake_session_result_v1;
 END$$;
 
@@ -741,75 +750,26 @@ CREATE FUNCTION public.gridex_termination_notice_alarms_v1() RETURNS TABLE(event
    WHERE t.task_type = 'grid_termination_notice' AND t.status IN ('open','in_progress','blocked','action_required') AND t.company_id IS NOT NULL AND s.state IS NOT NULL
 $$;
 
--- Larmkällorna från 20261226800000 är oförändrade. Tillagt: den sista delen, för uppsägningar.
-CREATE OR REPLACE FUNCTION public.gridex_ops_alarm_mail_queue_v1() RETURNS TABLE(event_key text, kind text, company_id uuid, company_name text,
+-- Larmkällorna som redan finns lämnas orörda under eget namn. Kön är de och uppsägningarna.
+ALTER FUNCTION public.gridex_ops_alarm_mail_queue_v1() RENAME TO gridex_ops_alarm_mail_queue_sources_v1;
+
+CREATE FUNCTION public.gridex_ops_alarm_mail_queue_v1() RETURNS TABLE(event_key text, kind text, company_id uuid, company_name text,
   environment text, occurred_at timestamptz, due_at timestamptz, link_path text, outbox_company_id uuid, recipient_email text, urgent boolean)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
-  WITH alarm(event_key, kind, company_id, environment, occurred_at, due_at, link_path, responsible, critical) AS (
-    -- Rad 188: hotad svarstid för CONTRL eller APERAK.
-    SELECT 'task:' || t.id, CASE WHEN t.metadata ->> 'answer' = 'APERAK' THEN 'response_aperak' ELSE 'response_contrl' END, t.company_id,
-      t.metadata ->> 'environment', t.created_at, t.due_at,
-      '/admin/ediel/process-watches?environment=' || (t.metadata ->> 'environment') || '&sourceId=' || (t.metadata ->> 'edielMessageId'), t.assigned_to, t.priority = 'critical'
-      FROM public.customer_operation_tasks t
-     WHERE t.task_type = 'ediel_response_risk' AND t.status IN ('open','in_progress','blocked') AND t.company_id IS NOT NULL
-    UNION ALL
-    -- Sistahandsleverans: skyndsam prövning, eller en mottagen anmälan som ska registreras.
-    SELECT 'task:' || t.id, t.task_type, t.company_id, NULL, t.created_at, t.due_at,
-      CASE t.task_type WHEN 'last_resort_notice' THEN '/admin/ediel/last-resort?message=' || (t.metadata ->> 'lastResortMessageId')
-        ELSE '/admin/ediel/last-resort/' || (t.metadata ->> 'lastResortCaseId') END, t.assigned_to, t.priority = 'critical'
-      FROM public.customer_operation_tasks t
-     WHERE t.task_type IN ('last_resort_urgent_review','last_resort_notice') AND t.status IN ('open','in_progress','blocked') AND t.company_id IS NOT NULL
-    UNION ALL
-    -- Rad 188: original utan bolag, med oklar part eller saknat mandat.
-    SELECT 'unresolved:' || i.id, CASE WHEN i.extracted_identifiers #>> '{responseRisk,cause}' = 'mandate_missing' THEN 'mandate_missing' ELSE 'party_unclear' END,
-      NULL, i.environment, i.created_at, (i.extracted_identifiers #>> '{responseRisk,dueAt}')::timestamptz, '/admin/ediel/unresolved#original-utan-bolag', NULL, i.severity = 'critical'
-      FROM public.ediel_unresolved_items i
-     WHERE i.company_id IS NULL AND i.status IN ('open','manual_review') AND i.extracted_identifiers #>> '{responseRisk,eventKey}' IS NOT NULL
-    UNION ALL
-    -- Osäker leverans: ett larm per sändningsförsök.
-    SELECT 'delivery:' || coalesce(o.current_send_attempt_id, o.id), 'delivery_uncertain', o.company_id, o.environment, o.updated_at, NULL,
-      CASE WHEN o.current_send_attempt_id IS NULL THEN '/admin/ediel/outbox' ELSE '/admin/ediel/outbox/' || o.id || '/attempt/' || o.current_send_attempt_id END, NULL, false
-      FROM public.ediel_outbox o WHERE o.status = 'delivery_uncertain' AND o.company_id IS NOT NULL
-    UNION ALL
-    -- Egna certifikat: certifikatets egna gränser för varning och kritisk nivå. Ett mejl per nivå,
-    -- och inget när förnyelsen redan är beställd. Fristen är sista beställningsdagen (C07).
-    SELECT 'certificate:' || c.id || ':' || CASE WHEN c.valid_to <= now() + make_interval(days => c.critical_days_before_expiry) THEN 'critical' ELSE 'warning' END,
-      'certificate_expiring', c.company_id, c.environment, now(), c.valid_to, '/admin/ediel/certificate-trust/certificates#own', r.handler_user_id,
-      c.valid_to <= now() + make_interval(days => c.critical_days_before_expiry)
-      FROM (SELECT x.id, x.company_id, x.environment, x.status, x.usage, x.warning_days_before_expiry, x.critical_days_before_expiry,
-          coalesce(x.valid_to, x.certificate_valid_to) AS valid_to FROM public.ediel_certificates x) c
-      LEFT JOIN LATERAL (SELECT x.status, x.handler_user_id FROM public.ediel_certificate_renewal_cases x
-        WHERE x.certificate_id = c.id ORDER BY x.opened_at DESC, x.id LIMIT 1) r ON true
-     WHERE c.status IN ('active','renewal_available','expiring','critical') AND c.usage IN ('inbound_private','sender_signing') AND c.valid_to > now()
-       AND c.valid_to <= now() + make_interval(days => greatest(c.warning_days_before_expiry, c.critical_days_before_expiry))
-       AND coalesce(r.status, 'open') = 'open'
-    UNION ALL
-    -- Driftlarmet för sända meddelanden vars kvittens inte har kommit i tid.
-    SELECT 'drift:' || d.id, 'ack_overdue', d.company_id, d.environment, d.first_raised_at, NULL, '/admin/ediel/messages?direction=outbound', NULL, d.severity = 'critical'
-      FROM public.ediel_drift_alarms d WHERE d.alarm_kind = 'ack_deadline_overdue' AND d.status = 'open' AND d.company_id IS NOT NULL
-    UNION ALL
-    -- T24: 24 timmar för de tekniska stegen i ett byte är hotade eller har passerat. Ett mejl per
-    -- byte och steg: varningen och den passerade fristen för samma steg har samma nyckel.
-    SELECT 'switch24h:' || v.id || ':' || (v.outcome #>> '{alarm,step}'), 'switch_24h', v.company_id, v.environment, v.last_reviewed_at,
-      (v.outcome ->> 'limitAt')::timestamptz, '/admin/operations/switches/' || s.id, v.responsible_user_id, v.outcome #>> '{alarm,phase}' = 'passed'
-      FROM public.ediel_rule_reviews v
-      JOIN public.supplier_switch_requests s ON s.company_id = v.company_id AND s.id::text = v.input_refs ->> 'switchRequestId'
-     WHERE v.rule_id = 'T24' AND v.status IN ('action_required','late') AND v.outcome #>> '{alarm,step}' IS NOT NULL
-    UNION ALL
-    -- Bolagets egen uppsägning av ett uttagsavtal: Z08H eller skriftlig anmälan samma dag.
-    SELECT * FROM public.gridex_termination_notice_alarms_v1()
-  )
-  SELECT a.event_key, a.kind, a.company_id, c.name, a.environment, a.occurred_at, a.due_at, a.link_path,
-    coalesce(a.company_id, s.sending_company_id),
+  SELECT * FROM public.gridex_ops_alarm_mail_queue_sources_v1()
+  UNION ALL
+  -- Bolagets egen uppsägning av ett uttagsavtal: Z08H eller skriftlig anmälan samma dag.
+  -- Mottagaren väljs som för övriga larm: den ansvariga, bolagets driftkontakt, driftens adress.
+  SELECT a.event_key, a.kind, a.company_id, c.name, a.environment, a.occurred_at, a.due_at, a.link_path, a.company_id,
     coalesce(public.gridex_ops_alarm_staff_email_v1(a.responsible, a.company_id),
-      CASE WHEN a.company_id IS NOT NULL THEN public.gridex_ops_alarm_staff_email_v1(
-        public.gridex_company_operations_contact_user_v1(a.company_id, coalesce(a.environment, 'production')), a.company_id) END,
+      public.gridex_ops_alarm_staff_email_v1(public.gridex_company_operations_contact_user_v1(a.company_id, coalesce(a.environment, 'production')), a.company_id),
       s.recipient_email),
-    -- Kritiska larm, och larm vars frist är närmare än samlingstiden plus lika lång marginal.
     coalesce(a.critical, false) OR coalesce(a.due_at <= now() + 2 * public.gridex_ops_alarm_gather_window_v1(), false)
-    FROM alarm a LEFT JOIN public.companies c ON c.id = a.company_id LEFT JOIN public.ops_alarm_mail_settings s ON s.id
+    FROM public.gridex_termination_notice_alarms_v1() a
+    JOIN public.companies c ON c.id = a.company_id
+    LEFT JOIN public.ops_alarm_mail_settings s ON s.id
    WHERE NOT EXISTS (SELECT 1 FROM public.ops_alarm_mails m WHERE m.event_key = a.event_key)
 $$;
 
@@ -877,6 +837,7 @@ BEGIN
     'public.gridex_company_handler_eligible_v1(uuid,uuid,text,uuid)',
     'public.gridex_termination_notice_responsible_v1(uuid,uuid,uuid)',
     'public.gridex_set_termination_notice_responsible_v1(uuid,uuid)',
+    'public.gridex_ops_alarm_mail_queue_sources_v1()',
     'public.gridex_termination_notice_alarms_v1()',
     'public.gridex_guard_termination_notice_task_v1()',
     'gridex_supply_rescission.termination_blocks_v1(gridex_supply_rescission.artifacts)',

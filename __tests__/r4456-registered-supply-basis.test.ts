@@ -1,11 +1,11 @@
-// r4456: PB.03, NY.13, NY.53, NY.63
+// r4456: PB.03, NY.13, NY.47, NY.53, NY.63, SV.07
 // Registrerat och av en andra person godkänt underlag räcker för Z03 och Z08H utan signerat
 // kvitto. Proven går mot hela databasen i PGlite, med appens roller och inloggning. Inget sänds.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   A, approvedBrp, archiveContractSource, archiveRescission, B, base64, BRP, brpFieldSource, call, createRegisteredSupplyDatabase, GRID, marketMidnight, masterdataClaims,
-  methodClaims, must, OTHER_BRP, OTHER_GRID, registerBrp, registerTermination, registration, reviewBrp, reviewContractSource, reviewRescission, seedRunningSupply, sha256, stockholmDay,
+  methodClaims, must, ORIGINAL, OTHER_BRP, OTHER_GRID, pdf, recordTermination, registerBrp, registerTermination, registration, reviewBrp, reviewContractSource, reviewRescission, revokeBrp, seedRunningSupply, sha256, stockholmDay,
   type Registration,
 } from './helpers/registeredSupplyBasisFixture'
 import { selectedInvoiceeFact } from './fixtures/prodat-ud'
@@ -45,10 +45,23 @@ afterEach(async () => { await db.exec('rollback') })
 
 const start = stockholmDay(14)
 const held = (missing: string) => ({ data: { status: 'held', missing: [missing] }, error: null })
+/** Ändrar en rad som appen aldrig ändrar så här, utan att starta tabellens regler. */
+async function tamper(statement: string, params: unknown[] = []) {
+  await db.exec('set local session_replication_role = replica')
+  await db.query(statement, params)
+  await db.exec('set local session_replication_role = origin')
+}
 async function productionPoint() {
   await db.exec('set local session_replication_role = replica')
   await db.query(`update public.metering_points set product_direction = 'production' where id = $1`, [A.point])
   await db.exec('set local session_replication_role = origin')
+}
+/** Ett väntat fel får inte avbryta provets transaktion. */
+async function rejected(work: () => Promise<unknown>): Promise<string> {
+  await db.exec('savepoint rejected')
+  const outcome = await work().then(() => 'gick igenom', (error: Error) => error.message)
+  await db.exec('rollback to savepoint rejected')
+  return outcome
 }
 async function approvedMethod() {
   const archived = await must(archiveContractSource(db, A, 'contract_requested_method', methodClaims))
@@ -113,6 +126,24 @@ describe('balansansvarig för ny leverans (fält 262)', () => {
     expect((await reviewBrp(db, A, row)).error).toEqual({ code: '42501', message: 'company_brp_reviewer_forbidden' })
   })
 
+  it('granskaren måste godkänna just den fil som registrerades', async () => {
+    const row = await must(registerBrp(db, A))
+    expect((await reviewBrp(db, A, { ...row, sourceSha256: sha256('annan fil') })).error?.message).toBe('company_brp_review_invalid')
+    expect(await brpFieldSource(db, A, start)).toEqual(held('registered_brp_not_approved'))
+  })
+
+  it.each([
+    ['nätägaren inte längre är verifierad', `update public.platform_market_actors set match_status = 'needs_review' where id = '${GRID.actor}'`, 'company_brp_grid_owner_not_verified'],
+    ['nätägarens Ediel-id har flyttats', `update public.platform_actor_identifiers set actor_id = '${OTHER_GRID.actor}' where identifier_value = '${GRID.ediel}'`, 'company_brp_grid_owner_not_verified'],
+    ['den balansansvariga har förlorat sin roll', `update public.platform_actor_roles set is_active = false where actor_id = '${BRP.actor}'`, 'company_brp_balance_responsible_not_verified'],
+    ['balansansvarigs Ediel-id har flyttats', `update public.platform_actor_identifiers set actor_id = '${OTHER_BRP.actor}' where identifier_value = '${BRP.ediel}'`, 'company_brp_balance_responsible_not_verified'],
+  ])('uppgiften kan inte godkännas när %s efter registreringen', async (_name, change, error) => {
+    const row = await must(registerBrp(db, A))
+    await tamper(change)
+    expect((await reviewBrp(db, A, row)).error?.message).toBe(error)
+    expect((await db.query(`select 1 from gridex_brp_changes.registry_grounds`)).rows).toEqual([])
+  })
+
   it('en avvisad uppgift gäller inte och kan inte godkännas efteråt', async () => {
     const row = await must(registerBrp(db, A))
     expect(await must(reviewBrp(db, A, row, 'reject'))).toMatchObject({ status: 'rejected', registryGroundId: null })
@@ -168,10 +199,75 @@ describe('balansansvarig för ny leverans (fält 262)', () => {
     const row = await approvedBrp(db, A)
     const again = await must(registerBrp(db, A, { brpEdielId: OTHER_BRP.ediel }))
     expect((await reviewBrp(db, A, again)).error?.message).toBe('company_brp_period_already_registered')
-    await must(call(db, 'service_role', 'ediel_revoke_company_brp_v1', { p_company_id: A.company, p_actor_user_id: A.registrar, p_registration_id: row.registrationId, p_reason: 'Avtalet är uppsagt' }))
+    await revokeBrp(db, A, row.registrationId)
     expect(await brpFieldSource(db, A, start)).toEqual(held('registered_brp_not_approved'))
     await must(reviewBrp(db, A, again))
     expect(await must(brpFieldSource(db, A, start))).toMatchObject({ brpEdielId: OTHER_BRP.ediel })
+  })
+
+  it('när den nyare uppgiften återkallas tar den äldre inte över, men en ny uppgift som godkänns efteråt gäller', async () => {
+    await approvedBrp(db, A, { validFrom: stockholmDay(-300) })
+    const newer = await approvedBrp(db, A, { validFrom: stockholmDay(-10), brpEdielId: OTHER_BRP.ediel })
+    await approvedMethod()
+    const method = async () => (await must(call<{ status: string }>(db, 'service_role', 'ediel_contract_metering_request_source_v1', { p_company_id: A.company, p_contract_id: A.contract, p_actor_user_id: A.registrar, p_environment: 'test' }))).status
+    expect(await must(brpFieldSource(db, A, start))).toMatchObject({ status: 'authorized', brpEdielId: OTHER_BRP.ediel })
+    expect(await method()).toBe('authorized')
+    await revokeBrp(db, A, newer.registrationId)
+    expect(await brpFieldSource(db, A, start)).toEqual(held('registered_brp_revoked'))
+    expect(await method()).toBe('held')
+    const again = await must(registerBrp(db, A, { validFrom: stockholmDay(-10) }))
+    expect(await brpFieldSource(db, A, start)).toEqual(held('registered_brp_not_approved'))
+    await must(reviewBrp(db, A, again))
+    expect(await must(brpFieldSource(db, A, start))).toMatchObject({ status: 'authorized', brpEdielId: BRP.ediel, registrationId: again.registrationId })
+    expect(await method()).toBe('authorized')
+  })
+
+  it('en återkallelse öppnar inget även när den återkallade uppgiften redan har gått ut', async () => {
+    await approvedBrp(db, A, { validFrom: stockholmDay(-300) })
+    const newer = await approvedBrp(db, A, { validFrom: stockholmDay(-10), validThrough: stockholmDay(5), brpEdielId: OTHER_BRP.ediel })
+    expect(await brpFieldSource(db, A, start)).toEqual(held('registered_brp_outside_period'))
+    await revokeBrp(db, A, newer.registrationId)
+    expect(await brpFieldSource(db, A, start)).toEqual(held('registered_brp_revoked'))
+  })
+
+  it('en återkallad uppgift som ännu inte har börjat gälla stoppar bara dagarna från dess start', async () => {
+    await approvedBrp(db, A, { validFrom: stockholmDay(-300) })
+    const future = await approvedBrp(db, A, { validFrom: stockholmDay(10), brpEdielId: OTHER_BRP.ediel })
+    await approvedMethod()
+    await revokeBrp(db, A, future.registrationId)
+    expect(await must(brpFieldSource(db, A, stockholmDay(5)))).toMatchObject({ status: 'authorized', brpEdielId: BRP.ediel })
+    expect(await brpFieldSource(db, A, start)).toEqual(held('registered_brp_revoked'))
+  })
+
+  it.each(['production', 'mixed'])('en punkt som är förbrukning i ett fält och %s i ett annat har okänd riktning', async measurementType => {
+    await approvedBrp(db, A)
+    await db.exec('set local session_replication_role = replica')
+    await db.query(`update public.metering_points set product_direction = 'consumption', measurement_type = $2 where id = $1`, [A.point, measurementType])
+    await db.exec('set local session_replication_role = origin')
+    expect(await brpFieldSource(db, A, start)).toEqual(held('registered_brp_point_direction_unknown'))
+  })
+
+  // Avtalets prövning i den registrerade vägen, utan den signerade källans egen prövning framför.
+  const contractBasis = async () => (await db.query<{ basis: { status: string; missing?: string[] } }>(`select gridex_brp_changes.registered_contract_brp_v1($1, $2, 'test', $3, $4, $5, $6) as basis`,
+    [A.company, A.contract, A.customer, A.site, A.point, marketMidnight(start)])).rows[0].basis
+
+  it.each([
+    ['är uppsagt', `update public.customer_contracts set status = 'terminated' where id = $1`],
+    ['inte är signerat', `update public.customer_contracts set signed_at = null where id = $1`],
+    ['är signerat i framtiden', `update public.customer_contracts set signed_at = now() + interval '1 day' where id = $1`],
+    ['är signerat i en annan version', `update public.customer_contracts set signed_version = 'v0' where id = $1`],
+    ['har en signatur som inte stämmer', `update public.customer_contracts set signature_snapshot_sha256 = repeat('a', 64) where id = $1`],
+    ['är signerat för en annan kund', `update public.customer_contracts c set signature_snapshot = s.v, signature_snapshot_sha256 = encode(sha256(convert_to(s.v::text, 'UTF8')), 'hex')
+      from (select signature_snapshot || '{"customer_id":"${B.customer}"}' as v from public.customer_contracts where id = $1) s where c.id = $1`],
+    ['saknar arkiverad PDF', `delete from public.customer_contract_documents where customer_contract_id = $1`],
+    ['har en PDF som inte är kontrollerad', `update public.customer_contract_documents set verified_at = null where customer_contract_id = $1`],
+    ['har en annan PDF i arkivet', `update public.customer_contract_documents set document_sha256 = repeat('b', 64) where customer_contract_id = $1`],
+  ])('stoppas när kundens avtal %s', async (_name, change) => {
+    await approvedBrp(db, A)
+    expect(await contractBasis()).toMatchObject({ status: 'authorized' })
+    await tamper(change, [A.contract])
+    expect(await contractBasis()).toEqual({ status: 'held', missing: ['registered_brp_signed_contract_scope'] })
+    expect((await must(brpFieldSource(db, A, start))).status).toBe('held')
   })
 
   it('bara verifierade aktörer med rätt roll kan registreras, och uppgiften faller om aktören ändras', async () => {
@@ -231,16 +327,37 @@ describe('balansansvarig för ny leverans (fält 262)', () => {
     expect(production.rows[0].basis).toEqual({ status: 'held', missing: ['unique_authentic_signed_contract_brp_declaration'] })
   })
 
+  /** Den signerade källan för avtalet, med uppgifter som inte längre stämmer med avtalet. */
+  const signedDeclaration = (ground: string | null, reference: string) => tamper(`insert into gridex_brp_sources.contract_declarations(company_id, environment, contract_id, contract_revision, protected_contract_hash, customer_id, site_id, metering_point_id, legal_actor_id, legal_sender_id, legal_receiver_id, point_id, identity_agency, grid_area_code, registry_ground_id, brp_ediel_id, agreement_original, agreement_sha256, source_original, source_sha256, source_reference, source_version, approved_by, approved_at)
+      values ($1, 'test', $2, 'v0', $3, $4, $5, $6, $7, $8, $9, $10, '9', $11, $12, $13, 'x', encode(sha256('x'), 'hex'), 'y', encode(sha256('y'), 'hex'), $15, '1', $14, now() - interval '1 hour')`,
+    [A.company, A.contract, 'c'.repeat(64), A.customer, A.site, A.point, A.legalActor, A.supplier, GRID.ediel, A.pointId, GRID.area, ground, BRP.ediel, A.reviewer, reference])
+
   it('en signerad deklaration som inte håller ersätts aldrig av registreringen', async () => {
     const row = await approvedBrp(db, A)
-    await db.exec('set local session_replication_role = replica')
-    await db.query(`insert into gridex_brp_sources.contract_declarations(company_id, environment, contract_id, contract_revision, protected_contract_hash, customer_id, site_id, metering_point_id, legal_actor_id, legal_sender_id, legal_receiver_id, point_id, identity_agency, grid_area_code, registry_ground_id, brp_ediel_id, agreement_original, agreement_sha256, source_original, source_sha256, source_reference, source_version, approved_by, approved_at)
-      values ($1, 'test', $2, 'v0', $3, $4, $5, $6, $7, $8, $9, $10, '9', $11, $12, $13, 'x', encode(sha256('x'), 'hex'), 'y', encode(sha256('y'), 'hex'), 'ref', '1', $14, now() - interval '1 hour')`,
-    [A.company, A.contract, 'c'.repeat(64), A.customer, A.site, A.point, A.legalActor, A.supplier, GRID.ediel, A.pointId, GRID.area, row.registryGroundId, BRP.ediel, A.reviewer])
-    await db.exec('set local session_replication_role = origin')
+    await signedDeclaration(row.registryGroundId, 'ref')
     const source = await must(brpFieldSource(db, A, start))
     expect(source.status).toBe('held')
     expect(source.missing?.join()).not.toContain('registered_')
+    // En person som återkallar deklarationen gör inte att en annan källa tar över.
+    await db.query(`insert into gridex_brp_sources.contract_revocations(declaration_id, source_reference, source_sha256, actor_user_id, revoked_at) select id, 'återkallad', repeat('a', 64), $1, clock_timestamp() from gridex_brp_sources.contract_declarations where contract_id = $2`, [A.registrar, A.contract])
+    expect(await brpFieldSource(db, A, start)).toEqual(held('registered_brp_revoked'))
+    await approvedBrp(db, A, { validFrom: stockholmDay(0) })
+    expect(await must(brpFieldSource(db, A, start))).toMatchObject({ status: 'authorized', sourceKind: 'registered_company_brp' })
+  })
+
+  it('två signerade deklarationer som säger emot varandra stoppar, registreringen får inte välja', async () => {
+    const row = await approvedBrp(db, A)
+    await signedDeclaration(row.registryGroundId, 'ref')
+    await signedDeclaration(row.registryGroundId, 'ref 2')
+    expect(await brpFieldSource(db, A, start)).toEqual(held('unique_authentic_signed_contract_brp_declaration'))
+  })
+
+  it('en gällande signerad deklaration avgör ensam', async () => {
+    await approvedBrp(db, A)
+    // Den signerade källans egen prövning har egna prov; här är den ersatt av ett godkänt svar.
+    await db.exec(`create or replace function gridex_brp_sources.require_source_v1(c uuid, ct uuid, actor uuid, phase text, env text, customer uuid, site uuid, point uuid, p_at timestamptz, period uuid default null) returns jsonb language sql as
+      $f$ select jsonb_build_object('status', 'authorized', 'sourceKind', 'signed_contract_brp_declaration', 'brpEdielId', '${OTHER_BRP.ediel}') $f$`)
+    expect(await must(brpFieldSource(db, A, start))).toEqual({ status: 'authorized', sourceKind: 'signed_contract_brp_declaration', brpEdielId: OTHER_BRP.ediel })
   })
 })
 
@@ -258,6 +375,14 @@ describe('uppgifter ur kundens signerade avtal', () => {
   })
 
   it('utan godkänd balansansvarig är nätägaren inte styrkt och uppgiften tas inte emot', async () => {
+    expect((await archiveContractSource(db, A, 'contract_requested_method', methodClaims)).error?.message).toBe('contract_intake_current_company_network_source_required')
+  })
+
+  it('ett annat bolags godkända uppgift styrker inte nätägaren för vårt bolag', async () => {
+    const network = async (company: string) => (await db.query<{ network: { status: string; basis?: Record<string, unknown> } }>(`select gridex_brp_changes.supply_network_v1($1, 'test', $2, $3) as network`, [company, GRID.ediel, GRID.area])).rows[0].network
+    await approvedBrp(db, B)
+    expect(await network(B.company)).toMatchObject({ status: 'authorized', basis: { companyId: B.company, networkEdielId: GRID.ediel, gridArea: GRID.area } })
+    expect((await network(A.company)).status).toBe('held')
     expect((await archiveContractSource(db, A, 'contract_requested_method', methodClaims)).error?.message).toBe('contract_intake_current_company_network_source_required')
   })
 
@@ -285,7 +410,7 @@ describe('uppgifter ur kundens signerade avtal', () => {
   it('en återkallad balansansvarig stoppar även den godkända mätmetoden', async () => {
     const row = await approvedBrp(db, A)
     await approvedMethod()
-    await must(call(db, 'service_role', 'ediel_revoke_company_brp_v1', { p_company_id: A.company, p_actor_user_id: A.registrar, p_registration_id: row.registrationId, p_reason: 'Avtalet är uppsagt' }))
+    await revokeBrp(db, A, row.registrationId)
     expect((await must(method())).status).toBe('held')
   })
 })
@@ -329,10 +454,15 @@ describe('Z03', () => {
     await db.query(`insert into gridex_received_sources.switch_originals(message_id, company_id, switch_id, intent_id, outbound_request_id, payload_hash, contract_id, contract_hash, original_object, previous_switch, resulting_switch, actor_user_id)
       select $1, $2, $1, $1, $1, $3, $4, $3, gridex_received_sources.switch_origin_wire_v1($5) #> '{objects,0}', '{}', '{}', $6`, [message, A.company, sha256(draft.rawPayload!), A.contract, draft.rawPayload, A.registrar])
     await db.exec('set local session_replication_role = origin')
-    const basis = async (actor = A.registrar) => (await db.query<{ basis: Record<string, unknown> }>(`select gridex_received_sources.switch_brp_source_basis_v1($1, $2, $3, 'send') as basis`, [A.company, message, actor])).rows[0].basis
+    const basis = async () => (await db.query<{ basis: Record<string, unknown> }>(`select gridex_received_sources.switch_brp_source_basis_v1($1, $2, $3, 'send') as basis`, [A.company, message, A.registrar])).rows[0].basis
     expect(await basis()).toMatchObject({ status: 'authorized', sourceKind: 'registered_company_brp', brpEdielId: BRP.ediel })
-    await must(call(db, 'service_role', 'ediel_revoke_company_brp_v1', { p_company_id: A.company, p_actor_user_id: A.registrar, p_registration_id: row.registrationId, p_reason: 'Avtalet är uppsagt' }))
-    await expect(basis()).rejects.toThrow('switch_signed_source_brp_required')
+    // En nyare uppgift tar över, och när den återkallas går det gamla meddelandet inte igenom igen.
+    const newer = await approvedBrp(db, A, { validFrom: stockholmDay(-10), brpEdielId: OTHER_BRP.ediel })
+    expect(await rejected(basis)).toContain('switch_signed_source_brp_required')
+    await revokeBrp(db, A, newer.registrationId)
+    expect(await rejected(basis)).toContain('switch_signed_source_brp_required')
+    await revokeBrp(db, A, row.registrationId)
+    expect(await rejected(basis)).toContain('switch_signed_source_brp_required')
   })
 })
 
@@ -382,6 +512,10 @@ describe('Z08H', () => {
   it.each<[string, () => Promise<unknown>, string[], { brp?: string; receipt?: Record<string, unknown> }?]>([
     ['utan registrerad hävning', consumptionGround, ['registered_rescission_termination_missing']],
     ['utan grund för hävningen', async () => { await consumptionGround(); await termination({ ground: ' ' }) }, ['registered_rescission_termination_missing']],
+    ['när uppsägningen är en annan än hävning', async () => { await consumptionGround(); await termination({ termination_kind: 'other', ground: 'Avtalstiden löper ut' }) }, ['registered_rescission_other_termination']],
+    ['när uppsägningens slag saknas', async () => { await consumptionGround(); await termination({ termination_kind: null }) }, ['registered_rescission_kind_missing']],
+    ['när uppsägningens slag är okänt', async () => { await consumptionGround(); await termination({ termination_kind: 'Rescission' }) }, ['registered_rescission_kind_missing']],
+    ['utan sista leveransdag', async () => { await consumptionGround(); await termination({ supplyEndOn: null }) }, ['registered_rescission_end_day_missing']],
     ['med annan sista leveransdag', async () => { await consumptionGround(); await termination({}, undefined, stockholmDay(19)) }, ['registered_rescission_termination_other_end']],
     ['med hävning av en annan anläggning', async () => { await consumptionGround(); await termination({ meteringPointId: B.point }) }, ['registered_rescission_termination_other_supply']],
     ['utan balansansvarig', () => termination(), ['registered_brp_missing']],
@@ -394,6 +528,82 @@ describe('Z08H', () => {
     ['med ett ogiltigt kvitto, även när registreringen är komplett', async () => { await consumptionGround(); await termination() }, ['authentic_current_legal_rescission_issuer_and_prerequisites'], { receipt: { keyId: A.point, representationId: A.point, payloadBase64: base64('{}'), signatureHex: 'a'.repeat(64) } }],
   ])('%s stoppas', async (_name, prepare, missing, options) => {
     expect(await reviewed(prepare, options)).toEqual({ status: 'held', companyId: A.company, artifactId: expect.any(String), missing })
+  })
+
+  it('den riktiga registreringen på avtalet räcker bara för en hävning med slutdag', async () => {
+    const supply = await seedRunningSupply(db, A)
+    await consumptionGround()
+    await db.exec('savepoint recorded')
+    await expect(recordTermination(db, A, null)).rejects.toThrow('supplier_termination_end_required')
+    await db.exec('rollback to savepoint recorded')
+    await recordTermination(db, A, lastDay, 'other')
+    const artifact = await must(archiveRescission(db, A, supply, lastDay))
+    expect(await must(reviewRescission(db, A, artifact))).toMatchObject({ status: 'held', missing: ['registered_rescission_other_termination'] })
+    await db.exec('rollback to savepoint recorded')
+    await recordTermination(db, A, lastDay)
+    const second = await must(archiveRescission(db, A, supply, lastDay))
+    expect(await must(reviewRescission(db, A, second))).toMatchObject({ status: 'authorized', missing: [] })
+  })
+
+  describe('citatet ur originalet', () => {
+    const attestation = { page: 2, confirmed: true }
+    async function archived(bytes: Buffer, mimeType: string) {
+      const supply = await seedRunningSupply(db, A)
+      await consumptionGround()
+      await termination()
+      return must(archiveRescission(db, A, supply, lastDay, undefined, { bytesBase64: base64(bytes), mimeType }))
+    }
+    const reviews = async () => (await db.query(`select decision, reviewer_user_id, clause_attested_page, clause_attested_source_hash, reviewed_at is not null as timed from gridex_supply_rescission.reviews order by reviewed_at`)).rows
+    const attested = async () => (await db.query<{ actor_user_id: string; metadata: Record<string, unknown> }>(`select actor_user_id, metadata from public.audit_logs where action = 'ediel.supply_rescission.clause_attested'`)).rows
+
+    it('i en komprimerad PDF intygas av granskaren med sida, och intyget sparas och loggas', async () => {
+      const artifact = await archived(pdf(ORIGINAL, true), 'application/pdf')
+      expect(await must(reviewRescission(db, A, artifact))).toMatchObject({ status: 'held', missing: ['registered_rescission_clause_attestation_required'] })
+      expect(await attested()).toEqual([])
+      expect(await must(reviewRescission(db, A, artifact, A.reviewer, { sourceClauseAttestation: attestation }))).toMatchObject({ status: 'authorized', missing: [] })
+      expect(await reviews()).toEqual([
+        { decision: 'held', reviewer_user_id: A.reviewer, clause_attested_page: null, clause_attested_source_hash: null, timed: true },
+        { decision: 'approved', reviewer_user_id: A.reviewer, clause_attested_page: 2, clause_attested_source_hash: artifact.sourceHash, timed: true }])
+      expect(await attested()).toEqual([{ actor_user_id: A.reviewer, metadata: expect.objectContaining({ artifactId: artifact.artifactId, reviewId: expect.any(String), sourceHash: artifact.sourceHash, page: 2 }) }])
+    })
+
+    it('som går att läsa i filen prövas maskinellt som förut, utan intyg', async () => {
+      const artifact = await archived(pdf(ORIGINAL, false), 'application/pdf')
+      expect(await must(reviewRescission(db, A, artifact, A.reviewer, { sourceClauseAttestation: attestation }))).toMatchObject({ status: 'authorized' })
+      expect(await reviews()).toMatchObject([{ decision: 'approved', clause_attested_page: null, clause_attested_source_hash: null }])
+      expect(await attested()).toEqual([])
+    })
+
+    it.each<[string, Buffer, string]>([
+      ['en textfil', Buffer.from('Beslut om hävning.'), 'text/plain'], ['en textfil som kallas PDF', Buffer.from('Beslut om hävning. %PDF-1.4'), 'application/pdf'], ['en PDF som kallas text', pdf(ORIGINAL, true), 'text/plain'],
+    ])('kan inte intygas i %s', async (_name, bytes, mimeType) => {
+      const artifact = await archived(bytes, mimeType)
+      expect(await must(reviewRescission(db, A, artifact, A.reviewer, { sourceClauseAttestation: attestation }))).toMatchObject({ status: 'held', missing: ['actual_original_legal_source_clause_required'] })
+      expect(await attested()).toEqual([])
+    })
+
+    it('intygas aldrig av den som lämnade in originalet', async () => {
+      const artifact = await archived(pdf(ORIGINAL, true), 'application/pdf')
+      expect((await reviewRescission(db, A, artifact, A.registrar, { sourceClauseAttestation: attestation })).error?.message).toBe('supply_rescission_independent_reviewer_required')
+      expect(await reviews()).toEqual([])
+    })
+
+    it('ersätter inget annat som saknas i underlaget', async () => {
+      const artifact = await archived(pdf(ORIGINAL, true), 'application/pdf')
+      await tamper(`update public.customer_contract_events set metadata = metadata || '{"termination_kind":"other"}' where customer_contract_id = $1`, [A.contract])
+      expect(await must(reviewRescission(db, A, artifact, A.reviewer, { sourceClauseAttestation: attestation }))).toMatchObject({ status: 'held', missing: ['registered_rescission_other_termination'] })
+      expect(await reviews()).toMatchObject([{ decision: 'held', clause_attested_page: null }])
+      await tamper(`update public.customer_contract_events set metadata = metadata || '{"termination_kind":"rescission"}' where customer_contract_id = $1`, [A.contract])
+      expect(await must(reviewRescission(db, A, artifact, A.reviewer, { sourceClauseAttestation: attestation, sourceClauseQuote: ' ' }))).toMatchObject({ status: 'held', missing: ['actual_original_legal_source_clause_required'] })
+    })
+
+    it.each<[string, unknown]>([
+      ['utan sida', { confirmed: true }], ['med sidan noll', { page: 0, confirmed: true }], ['med sidan som text', { page: '2', confirmed: true }], ['med del av en sida', { page: 1.5, confirmed: true }],
+      ['utan bekräftelse', { page: 2 }], ['med nekad bekräftelse', { page: 2, confirmed: false }], ['med okända uppgifter', { ...attestation, extra: 1 }], ['som bara är ett ja', true], ['som är tomt', null],
+    ])('ett intyg %s tas inte emot', async (_name, value) => {
+      const artifact = await archived(pdf(ORIGINAL, true), 'application/pdf')
+      expect((await reviewRescission(db, A, artifact, A.reviewer, { sourceClauseAttestation: value })).error?.message).toBe('supply_rescission_review_binding_required')
+    })
   })
 
   it('den som registrerade hävningen eller arkiverade originalet kan inte godkänna', async () => {
@@ -416,7 +626,7 @@ describe('Z08H', () => {
     })).missing).toEqual(['registered_rescission_consumption_only'])
   })
 
-  it('ett godkänt underlag slutar gälla när balansansvarig återkallas', async () => {
+  async function mandate() {
     const supply = await seedRunningSupply(db, A)
     const row = await consumptionGround()
     await termination()
@@ -424,7 +634,31 @@ describe('Z08H', () => {
     const { mandateId } = await must(reviewRescission(db, A, artifact))
     const read = () => must(call(db, 'service_role', 'ediel_read_supply_rescission_mandate_v1', { p_company_id: A.company, p_actor_user_id: A.registrar, p_mandate_id: mandateId }))
     expect(await read()).toMatchObject({ status: 'authorized' })
-    await must(call(db, 'service_role', 'ediel_revoke_company_brp_v1', { p_company_id: A.company, p_actor_user_id: A.registrar, p_registration_id: row.registrationId, p_reason: 'Avtalet är uppsagt' }))
+    return { row, read }
+  }
+
+  it('ett godkänt underlag slutar gälla när balansansvarig återkallas', async () => {
+    const { row, read } = await mandate()
+    await revokeBrp(db, A, row.registrationId)
+    expect(await read()).toBeNull()
+  })
+
+  it('ett godkänt underlag blir inte giltigt igen när en nyare balansansvarig återkallas', async () => {
+    const { read } = await mandate()
+    const newer = await approvedBrp(db, A, { validFrom: stockholmDay(-10), brpEdielId: OTHER_BRP.ediel })
+    expect(await read()).toBeNull()
+    await revokeBrp(db, A, newer.registrationId)
+    expect(await read()).toBeNull()
+  })
+
+  it.each([
+    ['grunden', `metadata = metadata || '{"ground":"Avtalstiden löper ut"}'`], ['slaget', `metadata = metadata || '{"termination_kind":"other"}'`],
+    ['tidpunkten', `happened_at = happened_at - interval '1 day'`], ['vem som registrerade', `actor_user_id = '${B.registrar}'`],
+  ])('ett godkänt underlag slutar gälla när %s för hävningen ändras', async (_name, change) => {
+    const { read } = await mandate()
+    await db.exec('set local session_replication_role = replica')
+    await db.exec(`update public.customer_contract_events set ${change} where customer_contract_id = '${A.contract}' and event_type = 'supplier_termination_withdrawal'`)
+    await db.exec('set local session_replication_role = origin')
     expect(await read()).toBeNull()
   })
 
@@ -433,6 +667,6 @@ describe('Z08H', () => {
     await termination()
     const artifact = await must(archiveRescission(db, A, supply, lastDay))
     expect(await must(call(db, { user: A.reviewer }, 'ediel_read_supply_rescission_artifact_v1', { p_company_id: A.company, p_actor_user_id: A.reviewer, p_artifact_id: artifact.artifactId }))).toMatchObject({
-      status: 'archived', missing: ['registered_brp_missing', 'registered_rescission_separate_review'], registeredBasis: { termination: { supplyEndOn: lastDay, ground: 'Väsentligt kontraktsbrott' } } })
+      status: 'archived', submittedBy: A.registrar, mimeType: 'text/plain', missing: ['registered_brp_missing', 'registered_rescission_separate_review'], registeredBasis: { termination: { kind: 'rescission', supplyEndOn: lastDay, ground: 'Väsentligt kontraktsbrott', registeredBy: A.registrar } } })
   })
 })

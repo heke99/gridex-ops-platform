@@ -18,9 +18,40 @@ export const REGISTERED_CONTRACT_ERRORS: Record<string, string> = {
   contract_intake_actual_signed_pdf_custody_required: 'Det signerade avtalets PDF är inte arkiverad och kontrollerad.',
   contract_intake_unique_legal_supplier_required: 'Bolagets eget Ediel-id saknas eller är inte entydigt i vald miljö.',
   contract_intake_idempotency_scope_conflict: 'Samma uppgift finns redan med ett tidigare underlag. Ange en ny version.',
+  contract_intake_independent_exact_hash_bound_review_required: 'Den som registrerade uppgiften får inte granska den. Ladda om sidan om uppgiften har ändrats.',
+  contract_intake_qualified_original_requires_explicit_revocation: 'Uppgiften är redan godkänd och kan inte avvisas eller avvaktas.',
+  contract_intake_policy_changed_at_native_approval: 'Underlaget ändrades medan det godkändes. Ladda om sidan och försök igen.',
+  contract_intake_current_legal_supplier_required: 'Bolagets elhandlarroll eller Ediel-id är inte giltigt i vald miljö.',
+  contract_intake_current_reviewer_required: 'Du saknar behörighet att granska uppgiften.',
+  contract_intake_current_explicit_permission_required: 'Du saknar behörighet för åtgärden i valt bolag.',
+}
+/** Vad som återstår för en arkiverad uppgift. Koderna kommer från databasen. */
+const REMAINING: Record<string, string> = {
+  independent_current_source_review: 'En annan behörig person måste granska uppgiften.',
+  independent_source_review_rejected: 'Granskaren har avvisat uppgiften.',
+  independent_source_review_held: 'Granskaren avvaktar.',
+  current_exact_signed_contract_actor_network_scope: 'Avtalet, anläggningen eller nätägaren har ändrats sedan uppgiften lämnades. Lämna den på nytt.',
+  current_authentic_issuer_receipt_and_legal_representation: 'Utgivarens intyg saknas eller är inte giltigt, och uppgiften är inte registrerad mot avtalets PDF.',
+  exact_signed_native_domain_claims: 'Uppgifterna är ofullständiga eller ogiltiga. Kontrollera dem, och att första dagen inte ligger i framtiden.',
+  current_exact_native_domain_relation: 'Uppgiften kunde inte läggas in. Kontrollera om en godkänd uppgift redan gäller för samma tid.',
+  current_qualified_contract_original: 'Den godkända uppgiften gäller inte nu. Kontrollera avtalet, nätägaren, balansansvarig och granskarens behörighet.',
+}
+export const CONTRACT_SOURCE_STATUS: Record<ContractOriginalArtifact['status'], string> = { archived: 'Väntar på granskning', held: 'Behöver kompletteras', rejected: 'Avvisad', authorized: 'Godkänd' }
+export function remainingText(missing: readonly string[]): string {
+  return [...new Set(missing.map(code => Object.hasOwn(REMAINING, code) ? REMAINING[code] : 'Underlaget behöver kompletteras.'))].join(' ')
 }
 export class RegisteredContractError extends Error {
   constructor(readonly code: string) { super(REGISTERED_CONTRACT_ERRORS[code] ?? code); this.name = 'RegisteredContractError' }
+}
+/** Databasens kända skäl som ett fel handläggaren kan få se. Ett okänt fel lämnas oförändrat. */
+export async function withContractErrors<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work()
+  } catch (error) {
+    const code = (error as { message?: unknown } | null)?.message
+    if (typeof code === 'string' && Object.hasOwn(REGISTERED_CONTRACT_ERRORS, code)) throw new RegisteredContractError(code)
+    throw error
+  }
 }
 
 const text = (max: number) => z.string().trim().min(1).max(max)
@@ -62,14 +93,8 @@ export async function registerContractSource(raw: RegisteredContractSourceInput)
     agreementHash: createHash('sha256').update(Buffer.from(input.agreementBase64, 'base64')).digest('hex'),
     claims: { ...claims, sourceReference: input.sourceReference, sourceVersion: input.sourceVersion },
   }
-  try {
-    return await archiveContractOriginalSource({
-      contractId: input.contractId, environment: input.environment, kind: input.kind, agreementBase64: input.agreementBase64,
-      sourceBase64: Buffer.from(JSON.stringify(packet)).toString('base64'), issuerKeyId: null, representationId: null, signatureHex: null,
-    })
-  } catch (error) {
-    const code = (error as { message?: unknown } | null)?.message
-    if (typeof code === 'string' && Object.hasOwn(REGISTERED_CONTRACT_ERRORS, code)) throw new RegisteredContractError(code)
-    throw error
-  }
+  return withContractErrors(() => archiveContractOriginalSource({
+    contractId: input.contractId, environment: input.environment, kind: input.kind, agreementBase64: input.agreementBase64,
+    sourceBase64: Buffer.from(JSON.stringify(packet)).toString('base64'), issuerKeyId: null, representationId: null, signatureHex: null,
+  }))
 }

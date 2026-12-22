@@ -64,6 +64,9 @@ import {assertRegistryRulebookAllowsSend} from '@/lib/ediel/rulebook/sendGuards'
 import {recordReceivedSourceValidation} from '@/lib/ediel/core/receivedSourceValidationLedger'
 import {captureFreshEdielSourceRulePackEvidence,requireEdielSourceRulePackEvidence} from '@/lib/ediel/core/sourceRulePackEvidence'
 import {SmtpDeliveryUncertainError} from '@/lib/ediel/transport/smtpOutcome'
+import {registerSupplierTerminationWithdrawal,watchGridTerminationNotices} from '@/lib/customer-contracts/terminationGridNotice'
+import {recordDisconnectionReview} from '@/lib/customer-legal/disconnectionReview'
+import {registerCompanyBrp,reviewCompanyBrp} from '@/lib/ediel/production/brpRegister'
 import {readSupplyRescissionMandate} from '@/lib/ediel/production/supplyRescissionOperation'
 import {processPendingInvoiceProviderEvents} from '@/lib/billing/providerEventProcessor'
 import {supabaseService} from '@/lib/supabase/service'
@@ -899,6 +902,55 @@ for(const field of [...h08Required,'207country','208country','229','250','251','
  expect(provider).toHaveBeenCalledTimes(calls);expect(graph()).toEqual(before);expect(effects(f.companyId)).toEqual(saved);expect(protectedOriginals()).toEqual(privateSaved);expect(custody(actual.id)).toEqual(input)
 },120000)
 
+// r4456: SV.07, NY.47, NY.13, PB.03
+it('SV.07/NY.47: the registered rescission alone, approved by a second person, queues and sends Z08H the same day, and the positive APERAK closes the task',async()=>{
+ const f=await publicHStart({customerType:'business'}),ground='SYNTHETIC NATIONAL RESCISSION GROUND'
+ const archiverSession=await actualNationalSourceSession(f.actorUserId),reviewerSession=await actualNationalSourceSession(f.reviewer)
+ sql(`INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,is_active,status) SELECT ${literal(f.reviewer)},${literal(f.companyId)},id,key,'allow',true,'active' FROM public.permissions WHERE key='ediel.supply_rescission.review'`)
+ // The last supply day is today; the supply ends at 00.00 the day after, in Ediel market time.
+ const lastDay=sql<string>(`SELECT to_jsonb((clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date)`),nextDay=new Date(Date.parse(lastDay)+86400000).toISOString().slice(0,10),effectiveAt=new Date(`${nextDay}T00:00:00+01:00`).toISOString()
+ // 1. The company's own balance responsible party, registered and approved by two people.
+ const brpPermissions=['communication.read','communication.write','customers.read','customers.write','contracts.read','contracts.write']
+ const clerk=nationalNativeOperator(f.companyId,brpPermissions),approver=nationalNativeOperator(f.companyId,[...brpPermissions,'ediel.source.review'])
+ const brp=await registerCompanyBrp({companyId:f.companyId,actorUserId:clerk},{environment:'test',gridAreaCode:f.gridAreaCode,direction:'consumption',dsoEdielId:f.receiver,brpEdielId:f.brpEdielId,validFrom:'2026-01-01',validThrough:null,
+  sourceReference:'SYNTHETIC BRP AGREEMENT',sourceVersion:'1',sourceMimeType:'text/plain',sourceBase64:Buffer.from('SYNTHETIC BRP AGREEMENT').toString('base64')})
+ expect(await reviewCompanyBrp({companyId:f.companyId,actorUserId:approver},{registrationId:brp.registrationId,sourceSha256:brp.sourceSha256,decision:'approve',reason:'Synthetic independent approval'})).toEqual({status:'approved'})
+ // 2. The rescission is registered on the contract through the ordinary registration.
+ const legalReviewer=nationalNativeOperator(f.companyId,['contracts.write','customers.read']),reviewDay=(actionOn:string)=>recordDisconnectionReview({companyId:f.companyId,customerId:f.customerId,contractId:f.contractId,meteringPointId:f.pointId,
+  matter:ground,actionOn,assessedOn:lastDay,source:'SYNTHETIC native review; not a real legal assessment',applicableLawReviewed:true,complaint:'none',resolution:'none',decision:'proceed',actorUserId:legalReviewer})
+ await reviewDay(lastDay)
+ const termination={companyId:f.companyId,customerContractId:f.contractId,customerId:f.customerId,terminatedAt:clock(),ground,actorUserId:f.actorUserId,kind:'rescission' as const,disconnectionRequested:false}
+ await expect(registerSupplierTerminationWithdrawal({...termination,supplyEndOn:null})).rejects.toThrow('supplier_termination_end_required')
+ const {taskId}=await registerSupplierTerminationWithdrawal({...termination,supplyEndOn:lastDay})
+ const task=()=>sql<Row>(`SELECT to_jsonb(x) FROM public.customer_operation_tasks x WHERE id=${literal(taskId)}`)
+ expect(task()).toMatchObject({status:'open',metadata:{termination_kind:'rescission',supplyEndOn:lastDay}})
+ // 3. The original is archived without an issuer receipt; the one who registered cannot approve it.
+ sourceSession.client=archiverSession
+ const rulePackId=sql<string>(`SELECT to_jsonb(pack.id) FROM public.ediel_rule_packs pack WHERE pack.family='PRODAT' AND pack.guide_version='26.A' AND pack.guide_revision='3' AND pack.status='active' AND(SELECT count(*) FROM public.ediel_message_profiles profile WHERE profile.rule_pack_id=pack.id AND profile.is_enabled AND profile.profile_key IN('PRODAT:Z08:H:26.A:r3','PRODAT:Z05:L:26.A:r3'))=2`)
+ const quote='the company rescinds its own supply contract',artifact=await archiveSupplyRescission({companyId:f.companyId,actorUserId:f.actorUserId,environment:'test',supplyPeriodId:f.periodId,effectiveAt,rulePackId,
+  source:{bytesBase64:Buffer.from(`SYNTHETIC ORIGINAL: ${quote}.`).toString('base64'),mimeType:'text/plain',reference:'SYNTHETIC REGISTERED RESCISSION',version:'1'}})
+ expect(artifact.status,JSON.stringify(artifact)).toBe('archived')
+ const review={artifactId:String(artifact.artifactId),sourceHash:String(artifact.sourceHash),scopeHash:String(artifact.scopeHash),decision:'approve' as const,reason:'Synthetic independent approval',sourceClauseLocator:'Sentence 1',sourceClauseQuote:quote}
+ await expect(reviewSupplyRescission({companyId:f.companyId,actorUserId:f.actorUserId,...review})).rejects.toThrow()
+ sourceSession.client=reviewerSession
+ const approved=await reviewSupplyRescission({companyId:f.companyId,actorUserId:f.reviewer,...review})
+ expect(approved.status,JSON.stringify(approved)).toBe('authorized')
+ // 4. Z08H is queued and sent the same day with the day after the last supply day in field 211.
+ await reviewDay(stockholmDateForInstant(effectiveAt))
+ const queued=await prepareAndQueueSupplyRescissionZ08({companyId:f.companyId,actorUserId:f.actorUserId,mandateId:String(approved.mandateId),preferredRouteId:f.routeId})
+ expect(queued.status,JSON.stringify(queued)).toBe('queued');if(!('message'in queued))throw Error('registered rescission held')
+ expect(queued.message.raw_payload).toContain(`${nextDay.replaceAll('-','')}0000:203`)
+ expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_outbox WHERE company_id=${literal(f.companyId)} AND ediel_message_id=${literal(queued.message.id)}`)).toBe(1)
+ const own={...f,original:queued.message,currentExecutor:f.actorUserId} as unknown as National,sentMessage=await sendNational(own)
+ // 5. The task waits for the answer and closes on the positive APERAK, with the evidence kept.
+ await watchGridTerminationNotices({checkedAt:clock()})
+ expect(task()).toMatchObject({status:'open',metadata:{z08hMessageId:queued.message.id,onTime:true}})
+ const counterpart={...sentMessage,direction:'inbound' as const}
+ await incomingAck(own,buildContrlDraft({sourceMessage:counterpart,outcome:'positive'}).rawPayload!)
+ await incomingAck(own,buildAperakDraft({sourceMessage:counterpart,outcome:'positive'}).rawPayload!)
+ await watchGridTerminationNotices({checkedAt:clock()})
+ expect(task()).toMatchObject({status:'completed',metadata:{z08hMessageId:queued.message.id,aperakOutcome:'positive'}})
+},120000)
 it('actual H08 current SEND withdrawal denies the provider and leaves the unsent original, supply and untimed expectation unchanged',async()=>{
  const f=await nationalOperation(true),before=graph(),saved=effects(f.companyId),input=custody(f.original.id),privateSaved=protectedOriginals(),calls=provider.mock.calls.length
  const globalBefore=rejectedIdentityEffects()
