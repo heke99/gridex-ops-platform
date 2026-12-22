@@ -39,6 +39,8 @@ import { ContractTemplateSendBlockedError, loadOnlineSignatureContractDocument, 
 import type { ContractSendFacility, ContractSendFacilityValues } from './contractSendFacility';
 import { signedTemplateCheckboxStates, templateContractPdfNote, templateSignatureEvidence, templateSigningChoices, TemplateSigningChoiceError, TEMPLATE_DOCUMENT_CHANGED_TEXT } from './templateSigningChoices';
 
+export { ContractTemplateSendBlockedError };
+
 const SIGNATURE_TEMPLATE_KEY = "contract.signature_requested";
 const SIGNATURE_EVENT_KEY = "contract.signature_requested";
 const SIGNATURE_TOKEN_PATTERN = /^[0-9a-f]{64}$/;

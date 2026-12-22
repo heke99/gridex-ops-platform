@@ -689,6 +689,6 @@
     "20261222890600_credit_note_customer_email.sql": "6cdda8a387348082862c08d160c4b2525802fff2b63fed82f82fbe9b7a0f82d6",
     "20261222890700_group_invoice_credit_notes.sql": "bf5e962579a99a9e24d272840486e737bffdaf5544a53e9243440b0ca28c41e5",
     "20261222931000_telephone_offer_attachment_and_withdrawal_information.sql": "586da9ff59af6ef9114dce6c5ef939964e564f9d309d6226f540649f6343a4c5",
-    "20261222981000_supply_contract_change_withdrawal.sql": "80d32e54601041328113602017baf500171a73a5b71bb779786e316b3551f542"
+    "20261222981000_supply_contract_change_withdrawal.sql": "5f42612051668f636b87308a2346a9c3f2b204ed7a998169b79c7fb9c2a2c26f"
   }
 }

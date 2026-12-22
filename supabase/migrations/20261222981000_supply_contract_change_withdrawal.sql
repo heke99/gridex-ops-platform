@@ -80,10 +80,13 @@ BEGIN
     $a$IF new_c.withdrawal_requested_at IS NOT NULL OR EXISTS (SELECT FROM public.customer_cases w WHERE w.company_id=p_company_id
       AND w.customer_contract_id=new_c.id AND w.case_type='withdrawal' AND w.status NOT IN ('resolved','cancelled','closed')) THEN$a$,1);
   -- Ett ångrat avtal binder inte kunden.
+  -- De två delarna är giltiga först tillsammans; kroppen kontrolleras när den andra är på plats.
+  PERFORM set_config('check_function_bodies','off',true);
   PERFORM pg_temp.n7_withdrawal_patch(assess,$a$    (greatest(CASE WHEN coalesce(old_c.binding_months,0)>0 THEN$a$,
     $a$    (CASE WHEN NOT EXISTS (SELECT FROM public.customer_supply_contract_changes x JOIN public.customer_supply_contract_change_withdrawals w ON w.change_id=x.id
       WHERE x.company_id=p_company_id AND x.new_contract_id=old_c.id AND x.status='applied' AND w.decision IS DISTINCT FROM 'withdrawal_invalid')
       THEN greatest(CASE WHEN coalesce(old_c.binding_months,0)>0 THEN$a$,1);
+  PERFORM set_config('check_function_bodies','on',true);
   PERFORM pg_temp.n7_withdrawal_patch(assess,$a$old_c.ends_at+1),'old_contract_bound',4)$a$,$a$old_c.ends_at+1) END,'old_contract_bound',4)$a$,1);
   -- Själva bytet prövas mot leveransens underlag utan hänsyn till fakturastoppet vid ånger.
   PERFORM pg_temp.n7_withdrawal_patch('gridex_billing_source.apply_supply_contract_change_v1(uuid,uuid,uuid)',
