@@ -72,3 +72,27 @@ index e3d72b1d9a..323160486a 100644
  
  import CustomerDuplicatesPage from '@/app/admin/customers/duplicates/page'
  import InvoiceReviewDetailPage from '@/app/admin/billing/invoices/[id]/page'
+diff --git a/__tests__/ediel-z03-dispatch-window.test.ts b/__tests__/ediel-z03-dispatch-window.test.ts
+index f0ccc73eb9..55364894ed 100644
+--- a/__tests__/ediel-z03-dispatch-window.test.ts
++++ b/__tests__/ediel-z03-dispatch-window.test.ts
+@@ -68,6 +68,19 @@ vi.mock('@/lib/operations/switchLifecycleBlocks', async importOriginal => ({
+ vi.mock('@/lib/customer-operations/customerProcessRouteReadiness', () => ({
+   evaluateCustomerProcessRouteReadiness: ports.routeReadiness,
+ }))
++// Bolaget är aktiverat och underlaget komplett. De spärrarna har egna tester; här prövas sändfönstret.
++vi.mock('@/lib/operations/switchEnvironment', async importOriginal => ({
++  ...await importOriginal<typeof import('@/lib/operations/switchEnvironment')>(),
++  resolveSwitchEnvironment: vi.fn(async (input: { requested?: string | null }) => ({ ok: true, environment: input.requested ?? 'production' })),
++}))
++vi.mock('@/lib/operations/switchSignedSources', async importOriginal => ({
++  ...await importOriginal<typeof import('@/lib/operations/switchSignedSources')>(),
++  missingSwitchSignedSources: vi.fn().mockResolvedValue([]),
++}))
++vi.mock('@/lib/operations/switchSendBasis', async importOriginal => ({
++  ...await importOriginal<typeof import('@/lib/operations/switchSendBasis')>(),
++  ensureSwitchSendBasis: vi.fn().mockResolvedValue({ ok: true, written: false }),
++}))
+ vi.mock('@/lib/grid-owners/verification', () => ({
+   getGridOwnerVerification: vi.fn().mockResolvedValue({ canStartSupplierSwitch: true }),
+ }))
