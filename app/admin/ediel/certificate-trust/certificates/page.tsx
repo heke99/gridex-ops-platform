@@ -1,5 +1,6 @@
 import { renewalOrderWindow } from '@/lib/ediel/operations/transitions166'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
+import { IN_USE_STATUSES, readCertificateImpact, type CertificateImpact } from '@/lib/ediel/certificates/affectedCompanies'
 import { readCertificateInventory, type CertificateInventory, type InventoryRow, type OwnCertificateRow } from '@/lib/ediel/security/certificateInventory'
 import { crlDistributionPointValid } from '@/lib/ediel/security/crl/crlFetch'
 import { readPendingCrlSourceProposals, type PendingCrlSourceProposal } from '@/lib/ediel/security/crlSourceProposals'
@@ -35,7 +36,7 @@ function CertificateList({ rows, label }: { rows: InventoryRow[]; label: string 
 
 function RenewalDate({ row, reviewedAt }: { row: OwnCertificateRow; reviewedAt: string }) {
   if (row.usage !== 'inbound_private' && row.usage !== 'sender_signing') return null
-  if (!row.status || !['active', 'renewal_available', 'expiring', 'critical', 'expired'].includes(row.status)) return null
+  if (!row.status || !IN_USE_STATUSES.includes(row.status)) return null
   const cert = row.parsed
   if (!cert || (row.fingerprint && cert.fingerprintSha256 !== row.fingerprint)) {
     return <p>Kontrollera det publika certifikatet innan du planerar förnyelsen.</p>
@@ -53,7 +54,22 @@ function RenewalDate({ row, reviewedAt }: { row: OwnCertificateRow; reviewedAt: 
   )
 }
 
-type RenewalContext = { cases: ReviewedRenewalCase[] | null; candidates: OwnCertificateRow[]; userEmail: string | null }
+/** NY.55: berörda bolag, ansvarig och om adressen i certifikatet är den som används. */
+function Impact({ row, impact }: { row: OwnCertificateRow; impact: Map<string, CertificateImpact> | null }) {
+  if (!row.usage || !RENEWABLE.includes(row.usage) || !row.status || !IN_USE_STATUSES.includes(row.status)) return null
+  if (impact === null) return <p role="alert">Berörda bolag kunde inte läsas.</p>
+  const found = impact.get(row.id)
+  if (!found) return null
+  return <>
+    {found.addressMismatch.length > 0 ? <p role="alert"><strong>Certifikatet är inte utfärdat till adressen som används: {found.addressMismatch.join(', ')}.</strong></p> : null}
+    {found.companies.length === 0 ? <p>Berörda bolag: inga.</p> : <>
+      <p>Berörda bolag ({found.companies.length}):</p>
+      <ul className="list-disc pl-5">{found.companies.map(company => <li key={company.companyId}>{company.name} · {company.responsible ? `ansvarig: ${company.responsible}` : <strong>ansvarig saknas</strong>}</li>)}</ul>
+    </>}
+  </>
+}
+
+type RenewalContext = { impact: Map<string, CertificateImpact> | null; cases: ReviewedRenewalCase[] | null; candidates: OwnCertificateRow[]; userEmail: string | null }
 const FIELD = 'mt-1 block w-full rounded border px-2 py-1'
 const RENEWABLE = ['inbound_private', 'sender_signing']
 
@@ -136,6 +152,7 @@ function OwnCertificateList({ rows, label, empty, reviewedAt, renewals }: {
           <p>Issuer: {o.issuer ?? '–'} · Subject: {o.subject ?? '–'}</p>
           <p className="break-all">Fingeravtryck: {o.fingerprint ?? '–'} · giltig {o.validFrom ?? '–'} – {o.validTo ?? '–'}</p>
           <RenewalDate row={o} reviewedAt={reviewedAt} />
+          <Impact row={o} impact={renewals.impact} />
           <RenewalCase row={o} context={renewals} />
           {o.publicPartMissing ? <p><strong>Publik del saknas i DB</strong></p> : <p className="break-all">CDP: {o.parsed!.crlDistributionPoints.join(' · ') || 'saknas'}</p>}
         </li>
@@ -167,8 +184,10 @@ export default async function CertificateInventoryPage({ searchParams }: { searc
   try { proposals = await readPendingCrlSourceProposals({ companyId: guard.companyId, actorUserId: guard.userId }) } catch { proposals = null }
   let cases: ReviewedRenewalCase[] | null = null
   try { cases = await readCertificateRenewals({ companyId: guard.companyId, now }) } catch { cases = null }
+  let impact: Map<string, CertificateImpact> | null = null
+  try { impact = await readCertificateImpact(guard.companyId) } catch { impact = null }
   if (!data) return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p role="alert">Certifikaten kunde inte läsas med aktuell behörighet.</p></main>
-  const renewals: RenewalContext = { cases, candidates: [...data.own, ...data.sharedOwn], userEmail: guard.email ?? null }
+  const renewals: RenewalContext = { impact, cases, candidates: [...data.own, ...data.sharedOwn], userEmail: guard.email ?? null }
   return (
     <main className="mx-auto max-w-5xl space-y-8 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{title}</h1>

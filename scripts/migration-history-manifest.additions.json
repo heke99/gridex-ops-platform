@@ -636,6 +636,7 @@
     "20261226600000_protected_person_across_merged_cards.sql": "523c3cc8af12169663d0836be9eebd3bfc316f22385c4bdad62669bb903bdcce",
     "20261228200000_ediel_crl_refresh_due_times.sql": "341fbcfcd3f40fdda5b735cd5c6543033d04e9f0fa87e96d591ed817c0baa5b1",
     "20261228300000_ediel_recipient_certificate_expired_and_directory_searches.sql": "09b30a46838cc5a7c1de2c5e1bf6cb76d0c591787ac51066c890203c5cca91f8",
+    "20261228400000_ediel_certificate_affected_companies.sql": "09680a55097d9f2aa6a20f26329ba03a3efa6c43a5a70736c473a7165dcf5131",
     "20261228600000_ediel_leading_zero_rejection_and_saved_syntax_decision.sql": "de7a2e86b008813fffd92381724d5ae5e1a16f3b14a26355da278b46766f76f0"
   }
 }
