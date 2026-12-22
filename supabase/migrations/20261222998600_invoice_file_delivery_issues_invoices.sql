@@ -91,6 +91,63 @@ language sql stable set search_path = pg_catalog as $body$
 $body$;
 revoke all on function gridex_invoice_file_archive.individual_file_rows_v1(public.invoice_export_files) from public, anon, authenticated, service_role;
 
+-- En faktura som skickas med fil får aldrig betalstatus i systemet. Efter en ånger syns den därför varken som betald eller som
+-- något att återbetala: personalen får samma uppgift som för en betald samlingsfaktura, att kreditera det kunden inte ska betala.
+create function gridex_billing_source.open_withdrawn_file_invoice_tasks_v1(p_company uuid, p_contract uuid) returns void
+language plpgsql set search_path = pg_catalog as $body$
+declare
+  v_case public.customer_cases%rowtype;
+  v_settlement text;
+  v_decided timestamptz;
+  v_actor uuid;
+  v_due date;
+  v_invoice record;
+begin
+  select * into v_case from public.customer_cases where id = gridex_billing_source.withdrawal_case_of_contract_v1(p_company, p_contract);
+  if v_case.id is null or v_case.metadata->'withdrawalDecision'->>'decision' is distinct from 'valid' then return; end if;
+  select s.status, s.decided_at into v_settlement, v_decided from public.customer_withdrawal_settlements s where (s.company_id, s.contract_id) = (p_company, p_contract);
+  if v_settlement = 'open' then return; end if;
+  v_actor := (v_case.metadata->'withdrawalDecision'->>'decidedBy')::uuid;
+  v_due := (coalesce(v_case.withdrawal_requested_at, v_case.created_at) at time zone 'Europe/Stockholm')::date + 14;
+  for v_invoice in
+    select x.id, x.invoice_number from public.customer_invoices x
+    join public.invoice_export_items e on (e.company_id, e.id) = (x.company_id, x.invoice_export_item_id)
+    where x.company_id = p_company and x.customer_id = v_case.customer_id and e.provider in ('file_export', 'nordfin') and x.amount_inc_vat > 0
+      and x.status in ('issued', 'sent', 'overdue') and x.paid_at is null
+      and (v_settlement is distinct from 'charge' or x.created_at <= v_decided)
+      and exists (select from gridex_invoice_groups.credit_invoice_contracts_v1(p_company, x.id) k where k.contract_id = p_contract)
+      and not exists (select from gridex_invoice_groups.single_credit_notes n where (n.company_id, n.original_invoice_id) = (p_company, x.id))
+      and not exists (select from public.customer_operation_tasks t where t.company_id = p_company and t.customer_id = v_case.customer_id
+        and t.task_type = 'invoice_correction_manual' and t.status in ('open', 'in_progress', 'blocked') and t.metadata->>'sourceId' = x.id::text)
+    order by x.id
+  loop
+    insert into public.customer_operation_tasks (company_id, customer_id, task_type, status, priority, title, description, due_at, metadata, created_by, updated_by)
+    values (p_company, v_case.customer_id, 'invoice_correction_manual', 'open', 'high', 'Kreditera efter ånger: faktura ' || coalesce(v_invoice.invoice_number, 'utan nummer'),
+      'Kunden har ångrat avtalet. Fakturan är skickad med fakturafil, så systemet vet inte om den är betald. Kreditera det som kunden inte ska betala. '
+        || 'Kontrollera hos fakturaleverantören om kunden har betalat. I så fall ska pengarna vara tillbaka hos kunden senast ' || v_due || '.',
+      (v_due + 1)::timestamp at time zone 'Europe/Stockholm',
+      jsonb_build_object('sourceId', v_invoice.id, 'source', 'withdrawal_decision', 'invoiceNumber', v_invoice.invoice_number, 'contractId', p_contract), v_actor, v_actor);
+  end loop;
+end
+$body$;
+
+create function gridex_billing_source.withdrawn_file_invoices_v1() returns trigger
+language plpgsql security definer set search_path = pg_catalog as $body$
+begin
+  perform gridex_billing_source.open_withdrawn_file_invoice_tasks_v1(new.company_id,
+    case when tg_table_name = 'customer_cases' then to_jsonb(new)->>'customer_contract_id' else to_jsonb(new)->>'contract_id' end::uuid);
+  return new;
+end
+$body$;
+revoke all on function gridex_billing_source.open_withdrawn_file_invoice_tasks_v1(uuid, uuid), gridex_billing_source.withdrawn_file_invoices_v1()
+  from public, anon, authenticated, service_role;
+create trigger customer_cases_withdrawn_file_invoices_v1 after update of metadata on public.customer_cases for each row
+  when (new.case_type = 'withdrawal' and new.customer_contract_id is not null and new.metadata->'withdrawalDecision'->>'decision' = 'valid'
+    and old.metadata->'withdrawalDecision'->>'decision' is distinct from 'valid')
+  execute function gridex_billing_source.withdrawn_file_invoices_v1();
+create trigger customer_withdrawal_settlements_withdrawn_file_invoices_v1 after update of status on public.customer_withdrawal_settlements for each row
+  when (old.status = 'open' and new.status in ('charge', 'none')) execute function gridex_billing_source.withdrawn_file_invoices_v1();
+
 create function gridex_invoice_file_archive.issue_file_invoices_v1(p_file public.invoice_export_files, p_actor uuid, p_sent_at timestamptz)
 returns uuid[]
 language plpgsql set search_path = pg_catalog as $body$
@@ -192,6 +249,8 @@ begin
       values (p_file.company_id, v_event, 'webhook', 'webhook_fanout_v1', 'queued', 12,
         jsonb_build_object('event_type', 'invoice.sent', 'aggregate_type', 'invoice_export_item', 'aggregate_id', v_item.id::text));
     end if;
+    -- Kunden kan ha ångrat avtalet medan filen låg hos leverantören.
+    perform gridex_billing_source.open_withdrawn_file_invoice_tasks_v1(p_file.company_id, v_invoice.customer_contract_id);
     v_issued := v_issued || v_invoice.id;
     if not v_run.id = any (v_runs) then v_runs := v_runs || v_run.id; end if;
   end loop;
@@ -314,12 +373,16 @@ begin
   if exists (select from public.invoice_export_file_stops s where (s.company_id, s.file_id) = (p_company_id, p_file_id)) then
     raise exception 'invoice_file_stopped' using errcode = '55000';
   end if;
+  perform from public.invoice_export_items i where i.company_id = p_company_id
+    and i.id in (select m.item_id from gridex_invoice_file_archive.individual_file_rows_v1(v_file) m) order by i.id for update;
+  perform from public.customer_invoices c where c.company_id = p_company_id
+    and c.invoice_export_item_id in (select m.item_id from gridex_invoice_file_archive.individual_file_rows_v1(v_file) m) order by c.id for update;
   for v_member in
     select m.item_id, i.status, i.export_file_id, c.status as invoice_status, c.issued_at
     from gridex_invoice_file_archive.individual_file_rows_v1(v_file) m
     left join public.invoice_export_items i on (i.company_id, i.id) = (p_company_id, m.item_id)
     left join public.customer_invoices c on (c.company_id, c.invoice_export_item_id) = (p_company_id, m.item_id)
-    order by m.item_id for update of i, c
+    order by m.item_id
   loop
     -- En makulerad faktura ligger kvar som makulerad. En utfärdad faktura får aldrig gå tillbaka till utkast.
     if v_member.invoice_status = 'cancelled' or v_member.status = 'cancelled' then continue; end if;
@@ -459,17 +522,6 @@ select pg_temp.gridex_patch_v1('public.gridex_reconcile_invoice_dispatch_period_
          AND u.underlay_year = year_number AND u.underlay_month = month_number)
 $r$],
   array[$r$    ELSIF NOT gridex_billing_source.month_may_lock_automatically_v1(p_company, p_month)
-$r$]);
-
--- Portföljens månadsavräkning gäller leveransmånaden. En omfakturering eller avstämning ligger i en senare fakturamånad.
-select pg_temp.gridex_patch_v1('public.gridex_bind_locked_portfolio_settlement_to_underlay(uuid,uuid,uuid,uuid,text)',
-  array[$r$     or extract(year from v_settlement.delivery_month)::integer<>v_underlay.underlay_year
-     or extract(month from v_settlement.delivery_month)::integer<>v_underlay.underlay_month
-$r$, $r$      and c.status in('signed','active')
-$r$],
-  array[$r$     or to_char(v_settlement.delivery_month,'YYYY-MM') is distinct from coalesce(v_underlay.payload->>'rebilled_month',v_underlay.payload->>'reconciled_month',
-       lpad(v_underlay.underlay_year::text,4,'0')||'-'||lpad(v_underlay.underlay_month::text,2,'0'))
-$r$, $r$      and (c.status in('signed','active') or (c.status='terminated' and gridex_billing_source.ordinary_ended_pricing_v1(v_underlay)))
 $r$]);
 
 drop function pg_temp.gridex_patch_v1(text, text[], text[]);

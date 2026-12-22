@@ -60,7 +60,6 @@ export async function invoiceUnderlays(j: Journey, c: Company, month: string, re
   const { prepareInvoiceDraftsForReview } = await import('@/lib/billing/invoiceReviewPrepare')
   const { readInvoiceApprovalSelection } = await import('@/lib/billing/invoiceApprovalSelection')
   const { approveAndSendReadyInvoicesForMonth } = await import('@/lib/billing/invoiceApprovedDispatch')
-  const { previewInvoiceFileSelection, createInvoiceFile } = await import('@/lib/billing/invoiceFileExport')
   for (const billingUnderlayId of ready) {
     const priced = await calculatePricingPreviewForUnderlay({ companyId: c.companyId, billingUnderlayId, persist: true })
     must(priced.pricingRunId && !priced.errors.length, `prissättning ${month}`, priced.errors)
@@ -71,8 +70,14 @@ export async function invoiceUnderlays(j: Journey, c: Company, month: string, re
   const reviewed = await readInvoiceApprovalSelection({ companyId: c.companyId, billingMonth: month, provider: PROVIDER, environment: ENVIRONMENT })
   const approved = await approveAndSendReadyInvoicesForMonth({ companyId: c.companyId, billingMonth: month, actorUserId: c.staff, reviewedSelectionSha256: reviewed.sha256 })
   must(approved.approved === ready.length && !approved.failed, `godkännande ${month}`, approved)
+  return createFile(j, c, month, ready.length)
+}
+
+/** Fakturafilen med månadens godkända fakturor. */
+export async function createFile(j: Journey, c: Company, month: string, expected: number) {
+  const { previewInvoiceFileSelection, createInvoiceFile } = await import('@/lib/billing/invoiceFileExport')
   const selection = await previewInvoiceFileSelection({ companyId: c.companyId, billingMonth: month, provider: PROVIDER, environment: ENVIRONMENT })
-  must(selection.length === ready.length, `fakturafil ${month}`, selection)
+  must(selection.length === expected, `fakturafil ${month}`, selection)
   const file = await createInvoiceFile({ companyId: c.companyId, billingMonth: month, actorUserId: c.staff, exportIntentId: randomUUID(), exportIntentScope: { provider: PROVIDER, environment: ENVIRONMENT, selection } })
   const [{ xml }] = await j.stack.query<{ xml: string }>(`select convert_from(body, 'UTF8') as xml from gridex_invoice_file_archive.artifacts where company_id = $1 and file_id = $2 and format = 'nordfin_xml'`, [c.companyId, file.fileId])
   return { xml, fileId: file.fileId }
@@ -80,13 +85,23 @@ export async function invoiceUnderlays(j: Journey, c: Company, month: string, re
 
 /** Personalen laddar ner filen, skickar den till Nordfin och bekräftar på fakturasidan. Samma rutt och samma åtgärd som sidan. */
 export async function deliverFile(j: Journey, c: Company, fileId: string) {
+  const download = await downloadFile(j, c, fileId)
+  must(download.status === 200, 'nedladdning av fakturafil', download)
+  return answerFile(j, c, fileId, { decision: 'delivered', delivered_on: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(new Date()) })
+}
+
+/** Knapparna "Filen är skickad till Nordfin" och "Nordfin avvisade filen". */
+export async function answerFile(j: Journey, c: Company, fileId: string, answer: { decision: 'delivered'; delivered_on: string } | { decision: 'rejected'; reason: string }) {
+  await j.actAs(c.staff, c.companyId)
+  const { invoiceFileOutcomeAction } = await import('@/app/admin/billing/invoice-files/outcome-actions')
+  return invoiceFileOutcomeAction({ status: 'idle', message: '' }, form({ file_id: fileId, ...answer }))
+}
+
+export async function downloadFile(j: Journey, c: Company, fileId: string) {
   await j.actAs(c.staff, c.companyId)
   const { GET } = await import('@/app/admin/billing/invoice-files/[id]/route')
   const download = await GET(new NextRequest(`https://ops.example.invalid/admin/billing/invoice-files/${fileId}?format=nordfin_xml`), { params: Promise.resolve({ id: fileId }) })
-  must(download.status === 200, 'nedladdning av fakturafil', { status: download.status, body: download.status === 200 ? '' : await download.text() })
-  const { invoiceFileOutcomeAction } = await import('@/app/admin/billing/invoice-files/outcome-actions')
-  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(new Date())
-  return invoiceFileOutcomeAction({ status: 'idle', message: '' }, form({ file_id: fileId, decision: 'delivered', delivered_on: today }))
+  return { status: download.status, body: await download.text() }
 }
 
 /** "Fakturera om" på en helt krediterad faktura. Svarar med det nya underlaget och månaden det faktureras i. */

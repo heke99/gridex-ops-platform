@@ -304,7 +304,7 @@ export async function listInvoiceReviewRows(input: {
   const itemIds = activeItems.map((row) => text(row.id)).filter((value): value is string => Boolean(value))
   const invoices = await loadByIds({
     table: 'customer_invoices',
-    select: 'id,invoice_export_item_id,status,total_kwh,consumption_kwh,amount_inc_vat,partner_invoice_reference',
+    select: 'id,invoice_export_item_id,status,issued_at,total_kwh,consumption_kwh,amount_inc_vat,partner_invoice_reference',
     companyId: input.companyId,
     column: 'invoice_export_item_id',
     ids: itemIds,
