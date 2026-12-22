@@ -1,6 +1,7 @@
 // Extracted from actions.ts; keep public imports on the facade module.
 import { parseSupplyStartType } from "@/lib/operations/supplyStartType"
 import { saveSupplyStartChoice } from "@/lib/customers/supplyStartChoice"
+import { FACILITY_WAITING_CODE } from "@/lib/customers/facilityHolder"
 import { prepareSiteForSwitch } from "@/lib/customer-operations/siteSwitchPreparation"
 import { revalidatePath } from "next/cache"
 import { randomUUID } from "node:crypto"
@@ -335,7 +336,23 @@ export async function createSupplierSwitchRequestAction(
   // The choice is saved on the site, where every process reads it, and what the
   // system can find itself is filled in before the switch is judged.
   await saveSupplyStartChoice({ companyId, customerId, siteId, type: requestType, startDate: requestedStartDate, actorUserId: actor.id });
-  await prepareSiteForSwitch({ companyId, customerId, siteId, actorUserId: actor.id });
+  const prepared = await prepareSiteForSwitch({ companyId, customerId, siteId, actorUserId: actor.id });
+  const waiting = prepared.blockers.find((item) => item.code === FACILITY_WAITING_CODE);
+  if (waiting) {
+    await recordCustomerActionResult({
+      actorUserId: actor.id,
+      companyId,
+      customerId,
+      siteId,
+      eventType: "supplier_switch.blocked",
+      title: "Leverantörsbyte kan inte startas ännu",
+      message: waiting.message,
+      payload: { blockers: prepared.blockers },
+      idempotencyKey: `supplier_switch.blocked:${customerId}:${siteId}:${waiting.code}`,
+    });
+    revalidatePath(`/admin/customers/${customerId}`);
+    return;
+  }
   site = await findCustomerSiteById(supabase, siteId) ?? site;
 
   const [meteringPoints, powersOfAttorney] = await Promise.all([

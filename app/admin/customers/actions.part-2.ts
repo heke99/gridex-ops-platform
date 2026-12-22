@@ -44,6 +44,7 @@ import { missingIntakeFrozenFees } from '@/lib/customers/intakeFrozenPrices'
 import { FrozenFeesMissingError } from '@/lib/pricing/frozenFeeCompleteness'
 import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { requiresQuarterHourPriceConsent } from '@/lib/pricing/quarterHourPriceConsent'
+import { readFacilityHolderStatus } from '@/lib/customers/facilityHolder'
 import { breakFeeProblem } from '@/lib/pricing/breakFeePolicy'
 import { contractDocumentMixShares } from '@/lib/customer-contracts/documentProduct'
 
@@ -465,13 +466,14 @@ export async function findMatchingSites(params: {
       throw error;
     }
 
+    if ((data ?? []).length > 0 && await readFacilityHolderStatus({ companyId: params.companyId, facilityId }) === "free") return [];
     return ((data ?? []) as Array<Record<string, unknown>>).map((row) => ({
       field: "facilityId",
       severity: "critical",
       customerId: typeof row.customer_id === "string" ? row.customer_id : null,
       siteId: typeof row.id === "string" ? row.id : null,
       matchType: "facility_id",
-      message: `Anläggnings-id ${facilityId} finns redan i detta bolag och kräver manuell kontroll innan dubbel koppling används.`,
+      message: `Anläggnings-ID ${facilityId} finns redan på en kund i bolaget. Flyttar den nya kunden in eller tar över väntar bytet tills den andra leveransen har slutat.`,
     }));
   } catch (error) {
     if (databaseObjectMissing(error)) return [];
@@ -499,6 +501,7 @@ export async function findMatchingMeteringPoints(params: {
       throw error;
     }
 
+    if ((data ?? []).length > 0 && await readFacilityHolderStatus({ companyId: params.companyId, facilityId: meterPointId }) === "free") return [];
     const siteIds = ((data ?? []) as Array<Record<string, unknown>>)
       .map((row) => (typeof row.site_id === "string" ? row.site_id : null))
       .filter((value): value is string => Boolean(value));
@@ -530,7 +533,7 @@ export async function findMatchingMeteringPoints(params: {
       siteId: typeof row.site_id === "string" ? row.site_id : null,
       meteringPointId: typeof row.id === "string" ? row.id : null,
       matchType: "meter_point_id",
-      message: `Mätpunkts-id ${meterPointId} finns redan i detta bolag och kräver manuell kontroll innan dubbel koppling används.`,
+      message: `Mätpunkts-ID ${meterPointId} finns redan på en kund i bolaget. Flyttar den nya kunden in eller tar över väntar bytet tills den andra leveransen har slutat.`,
     }));
   } catch (error) {
     if (databaseObjectMissing(error)) return [];

@@ -169,7 +169,8 @@ const fixtureSchema: Record<string, string[]> = {
         "id",
         "metering_point_id",
         "site_id"
-    ]
+    ],
+    "customer_supply_periods": ["company_id", "customer_id", "id", "metering_point_id", "status"]
 };
 function allowedColumns(table: string) {
     return fixtureSchema[table];
@@ -662,6 +663,14 @@ describe('DELIVERY01.04 public prepare with projection-correct reads and real sh
             customer_contract_id: 'contract-A'
         });
         expect(args.p_enrichment.invoice_export_item_id).toBe(args.p_items[0].id);
+    });
+    it('keeps the previous customer\'s own site address when the point has a new customer, and refuses without an own supply', async () => {
+        Object.assign(state.tables.metering_points[0], { customer_id: 'customer-new', customer_site_id: 'site-new', site_id: 'site-new' });
+        state.tables.customer_supply_periods = [];
+        expect((await run()).created).toBe(0);
+        state.tables.customer_supply_periods = [{ id: 'period-A', company_id: 'company-A', customer_id: 'customer-A', metering_point_id: 'meter-A', status: 'ended' }];
+        expect((await run()).created).toBe(1);
+        expect(snapshot()).toMatchObject({ street: 'Exact site street' });
     });
     // QB6-7 owner decision 2026-12-19 (supersedes OPS-1811B-01): the contact email never reaches the invoice.
     it('never freezes the tenant contact email as the legacy invoice email', async () => {

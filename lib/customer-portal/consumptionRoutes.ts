@@ -55,7 +55,7 @@ async function sitesHandler(request: NextRequest) {
     const pageInput = publicPageInput(request.nextUrl.searchParams), limit = portalPageLimit(pageInput.limit)
     const resource = 'consumption-sites-v1'
     const cursor = decodePortalCursor({ ...scope, resource, cursor: pageInput.cursor })
-    let query = select(scope, 'customer_sites', 'id,company_id,customer_id,facility_reference,facility_id,status,site_name,site_type,street,postal_code,city,country,price_area_code,grid_area_code,created_at').eq('customer_id', scope.customerId).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit + 1)
+    let query = select(scope, 'customer_sites', 'id,company_id,customer_id,facility_reference,facility_id,former_facility_id,status,site_name,site_type,street,postal_code,city,country,price_area_code,grid_area_code,created_at').eq('customer_id', scope.customerId).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit + 1)
     if (cursor) query = query.or(`created_at.lt.${cursor.orderValue},and(created_at.eq.${cursor.orderValue},id.lt.${cursor.id})`)
     const result = await readConsumptionQuery(query, request.signal)
     if (result.error || !Array.isArray(result.data)) throw new PlatformSchemaNotReadyError('Consumption sites are unavailable.')
@@ -88,7 +88,10 @@ async function valuesHandler(request: NextRequest) {
     const facility = request.nextUrl.searchParams.get('facility_id')
     if (!facility || !/^[A-Za-z0-9_-]{1,64}$/.test(facility)) throw new ApiInputError('Ogiltigt anläggnings-ID.', 'invalid_facility', 400)
     const scope = { companyId: context.client.company_id, customerId: context.identity.customer_id }
-    const siteResult = await readConsumptionQuery(select(scope, 'customer_sites', 'id,company_id,customer_id,facility_id,facility_reference', { count: 'exact' }).eq('customer_id', scope.customerId).eq('facility_id', facility).limit(2), request.signal)
+    const readSite = (column: 'facility_id' | 'former_facility_id') => readConsumptionQuery(select(scope, 'customer_sites', 'id,company_id,customer_id,facility_id,facility_reference', { count: 'exact' }).eq('customer_id', scope.customerId).eq(column, facility).limit(2), request.signal)
+    let siteResult = await readSite('facility_id')
+    // A customer who has moved out still reads the values of the own supply after a new customer took over the ID.
+    if (!siteResult.error && siteResult.count === 0) siteResult = await readSite('former_facility_id')
     if (siteResult.error) throw new PlatformSchemaNotReadyError('Consumption facility is unavailable.')
     if (siteResult.count !== 1 || !siteResult.data || siteResult.data.length !== 1) throw new ApiInputError('Anläggningen saknas.', 'facility_not_found', 404)
     const sites = siteResult.data as ConsumptionRow[]

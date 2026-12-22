@@ -216,7 +216,7 @@ export function publicPortalSite(
     facility_reference:
       text(row.facility_reference) ??
       publicReference('facility', companyId, row.id),
-    facility_id: text(row.facility_id),
+    facility_id: text(row.facility_id) ?? text(row.former_facility_id),
     status: text(row.status),
     name: text(row.site_name),
     facility_type: text(row.site_type),

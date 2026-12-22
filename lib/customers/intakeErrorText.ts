@@ -8,8 +8,8 @@ const NOT_SAVED = 'Kunden har inte sparats'
 const DATABASE_CODE = /^(PGRST\d+|[0-9A-Z]{5})$/
 
 const ONBOARDING: Record<string, { message: string; field?: IntakeErrorText['field'] }> = {
-  facility_identity_conflict: { message: 'Anläggnings-ID:t hör redan till en annan kund i bolaget. Sök fram den kunden eller kontrollera numret.', field: 'facilityId' },
-  metering_point_identity_conflict: { message: 'Mätpunkts-ID:t hör redan till en annan kund i bolaget. Sök fram den kunden eller kontrollera numret.', field: 'meterPointId' },
+  facility_identity_conflict: { message: 'Anläggnings-ID:t finns hos en annan kund i bolaget. Kontrollera numret. Flyttar kunden in eller tar över: registrera utflytt eller avslut på den andra kunden och försök igen.', field: 'facilityId' },
+  metering_point_identity_conflict: { message: 'Mätpunkts-ID:t finns hos en annan kund i bolaget. Kontrollera numret. Flyttar kunden in eller tar över: registrera utflytt eller avslut på den andra kunden och försök igen.', field: 'meterPointId' },
   customer_number_assignment_failed: { message: 'Kunden kunde inte få ett kundnummer. Försök igen.' },
 }
 
