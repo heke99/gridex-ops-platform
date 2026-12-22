@@ -861,8 +861,8 @@ it('SC046 a reading for an exported underlay is stored with its positive APERAK,
   const f = await seedSc046('E66-512')
   await sc046RealSinks()
   const exported = sc046Import(f)
-  sql(`INSERT INTO public.partner_exports(company_id,customer_id,site_id,metering_point_id,billing_underlay_id,export_kind,target_system)
-    VALUES(${literal(f.ids.company)},${literal(f.ids.customer)},${literal(f.ids.site)},${literal(f.ids.point)},${literal(exported)},'billing_underlay','billing_partner')`)
+  sql(`INSERT INTO public.partner_exports(company_id,customer_id,site_id,metering_point_id,billing_underlay_id,export_kind,target_system,adapter_key,payload_version)
+    VALUES(${literal(f.ids.company)},${literal(f.ids.customer)},${literal(f.ids.site)},${literal(f.ids.point)},${literal(exported)},'billing_underlay','billing_partner','gridex_billing_partner_v1','billing_export_item_v4c')`)
   const before = sql(`SELECT to_jsonb(b) FROM public.billing_underlays b WHERE id=${literal(exported)}`)
   const newer = await f.insert('NEWER', '202607010040', '11')
   const result = await sc046Consume('E66-512', 'NEWER_AFTER_EXPORT', () => f.consume(newer.source))
@@ -901,8 +901,8 @@ it.each(['export first', 'correction first'] as const)('SC046 a correction durin
   // The whole-month import is only partly covered by the received quarter, so
   // without an export it is held for review; with one it is never changed.
   const newer = await sc046Received(f, 'NEWER', '202607010040', '11')
-  const exporting = `INSERT INTO public.partner_exports(company_id,customer_id,site_id,metering_point_id,billing_underlay_id,export_kind,target_system)
-    VALUES(${literal(f.ids.company)},${literal(f.ids.customer)},${literal(f.ids.site)},${literal(f.ids.point)},${literal(imported)},'billing_underlay','billing_partner');`
+  const exporting = `INSERT INTO public.partner_exports(company_id,customer_id,site_id,metering_point_id,billing_underlay_id,export_kind,target_system,adapter_key,payload_version)
+    VALUES(${literal(f.ids.company)},${literal(f.ids.customer)},${literal(f.ids.site)},${literal(f.ids.point)},${literal(imported)},'billing_underlay','billing_partner','gridex_billing_partner_v1','billing_export_item_v4c');`
   const pause = () => new Promise(resolve => setTimeout(resolve, 500))
   if (order === 'export first') {
     const session = sc046Session(`BEGIN;${exporting}SELECT pg_sleep(2);COMMIT;`)
