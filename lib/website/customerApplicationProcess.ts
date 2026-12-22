@@ -17,6 +17,7 @@ import { buildPublicLegalUrl, loadCompanySlugById } from "@/lib/legal/publicLega
 import { validateWebsiteQuote, WebsiteQuoteValidationError, type WebsiteQuoteRecord } from "@/lib/pricing/websiteQuotes";
 import { websiteSettlementForContract, type WebsiteSettlement } from "@/lib/pricing/websiteSettlement";
 import { SIGN_CONTRACT_NEXT_STEP } from "@/lib/website/publicCheckoutResult";
+import { acceptedSale, registerApiContractSale, WEBSITE_ORDER } from "@/lib/customer-contracts/apiSalesChannel";
 import { finalizeWebsiteContractSignature, loadExistingIdentity, upsertPortalIdentity } from "./customerApplicationCommunication";
 import type { WebsiteContractCreateResult } from "./customerApplicationCommunication";
 import { websitePortalAccess } from "./portalAccess";
@@ -1413,6 +1414,16 @@ export async function processWebsiteCustomerApplication(input: {
           meteringPointId: meteringPoint?.id ?? null,
           declared: websiteApplicationLegalInputs(input.rawBody).gridAgreementHolder,
           today: legalDay,
+        }),
+      );
+      // The customer's own order on the website, after the withdrawal information was shown (N37).
+      await stage("legal_acceptance", () =>
+        registerApiContractSale({
+          companyId: input.client.company_id,
+          customerId: resolvedCustomerResult.customer.id,
+          contractId: signingContractId,
+          apiClientId: input.client.id,
+          sale: acceptedSale(WEBSITE_ORDER, agreementAcceptedAt),
         }),
       );
       const signatureResult = await stage("legal_acceptance", () =>

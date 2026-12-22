@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildPreContractInformation, ORDER_BUTTON_TEXT } from '@/lib/customer-contracts/preContractInformation'
 
 type Row = Record<string, any>
-const m = vi.hoisted(() => ({ client: {} as Row, rows: {} as Record<string, Row[]>, rpc: [] as Row[], links: [] as Row[], linkError: false }))
+const m = vi.hoisted(() => ({ client: {} as Row, rows: {} as Record<string, Row[]>, rpc: [] as Row[], links: [] as Row[], sales: [] as Row[], linkError: false }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/integrations/apiAuth', () => ({
   requireIntegrationApiAccess: vi.fn(async () => ({ ok: true, client: m.client })),
@@ -17,7 +17,7 @@ vi.mock('@/lib/integrations/apiAuth', () => ({
   integrationCredential: () => ({ ok: false, malformedAuthorization: false }),
 }))
 vi.mock('@/lib/customer-contracts/onlineSigning', () => ({
-  ContractTemplateSendBlockedError: class extends Error {}, SIGNATURE_SENDER_HELD_MESSAGE: 'held',
+  SIGNATURE_SENDER_HELD_MESSAGE: 'held',
   sendOnlineContractSignatureRequest: async (input: Row) => {
     if (m.linkError) throw new Error('mail down')
     m.links.push(input)
@@ -53,6 +53,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   },
   async rpc(name: string, args: Row) {
     if (name === 'gridex_resolve_partner_api_offer_v1') return { data: { offer_reference: 'offer_public', energy_direction: 'consumption' }, error: null }
+    if (name === 'gridex_register_api_contract_sales_channel_v1') { m.sales.push(args); return { data: { id: 'sale', customer_kind: 'consumer' }, error: null } }
     m.rpc.push({ name, ...args })
     return { data: { contract_reference: `contract-${m.client.company_id}`, status: args.p_payload.agreement?.accepted_at ? 'signed' : 'pending_signature',
       customer: { customer_reference: 'customer_public' }, site: { site_reference: 'site_public' } }, error: null }
@@ -72,7 +73,9 @@ let key = 0
 const post = (path: string, body: Row) => POST(new NextRequest(`https://example.invalid/api/partner/v1/${path}`, { method: 'POST',
   headers: { 'content-type': 'application/json', 'idempotency-key': `pre-contract-${String(key += 1).padStart(4, '0')}` }, body: JSON.stringify(body) }), { params: Promise.resolve({ path: [path] }) })
 const statement = (extra: Row = {}) => ({ quote_reference: 'QUOTE-A', shown: true, sha256: INFORMATION.sha256, button_text: ORDER_BUTTON_TEXT, shown_at: '2026-12-22T09:59:00Z', ...extra })
-const contract = (information?: Row, acceptedAt = '2026-12-22T10:00:00Z') => post('contracts', {
+const WEB = { channel: 'web' }
+const contract = (information?: Row, acceptedAt = '2026-12-22T10:00:00Z', sale: Row | null = WEB) => post('contracts', {
+  ...(sale ? { sales_channel: sale } : {}),
   offer_reference: 'offer_public',
   customer: { external_customer_id: 'external_public', type: 'private', first_name: 'Synthetic', last_name: 'Person', identity_number: '199001011234', email: 'synthetic@example.invalid' },
   site: { electricity_type: 'consumption', street: 'Synthetic address', postal_code: '12345', city: 'Synthetic' },
@@ -80,7 +83,7 @@ const contract = (information?: Row, acceptedAt = '2026-12-22T10:00:00Z') => pos
 })
 
 beforeEach(() => {
-  Object.assign(m, { client: { id: 'client_a', company_id: 'company_a', metadata: {} }, rpc: [], links: [], linkError: false, rows: {
+  Object.assign(m, { client: { id: 'client_a', company_id: 'company_a', metadata: {} }, rpc: [], links: [], sales: [], linkError: false, rows: {
     canonical_public_contract_diagnostics_v: ['company_a', 'company_b'].map((company_id) => ({ company_id, channel: 'api', visible: true, offer_reference: 'offer_public', customer_type: 'private' })),
     website_contract_quotes: [{ company_id: 'company_a', quote_reference: 'QUOTE-A', offer_reference: 'offer_public', quote_snapshot: { pre_contract_information: INFORMATION } },
       { company_id: 'company_a', quote_reference: 'QUOTE-OTHER-OFFER', offer_reference: 'offer_other', quote_snapshot: { pre_contract_information: INFORMATION } }],
@@ -98,6 +101,9 @@ describe('a signed contract from a partner', () => {
     expect(m.rpc[0].p_payload.metadata.pre_contract_information).toEqual({ version: INFORMATION.version, sha256: INFORMATION.sha256,
       button_text: ORDER_BUTTON_TEXT, shown_at: '2026-12-22T09:59:00.000Z', quote_reference: 'QUOTE-A' })
     expect((await response.json()).data).not.toHaveProperty('contract_signature')
+    expect(m.rpc[0]).toMatchObject({ name: 'gridex_create_partner_contract_with_sales_channel_v1', p_sales_method: 'api_agreement',
+      p_sales_registration: { order_source: 'web', withdrawal_information_confirmed: true, customer_signed_at: '2026-12-22T10:00:00.000Z' } })
+    expect(m.rpc[0].p_payload).not.toHaveProperty('sales_channel')
     expect(m.links).toEqual([])
   })
 
@@ -135,6 +141,54 @@ describe('a signed contract from a partner', () => {
   })
 })
 
+// Lag (2005:59) 2 kap. 3 a and 5 §§, for contracts a partner sold.
+describe('how the partner sold the contract', () => {
+  const CALL = { channel: 'telephone_company_initiative', call_at: '2026-12-22T08:00:00Z' }
+  const OFFER = { offer_sent_at: '2026-12-22T09:00:00Z', offer_sent_method: 'email', invalidity_notice_confirmed: true }
+
+  it.each([
+    ['is missing', null, 'sales_channel_required', 'sales_channel'],
+    ['is unknown', { channel: 'other' }, 'sales_channel_required', 'sales_channel.channel'],
+    ['is a call without its time', { channel: 'telephone_company_initiative' }, 'sales_channel_call_time_required', 'sales_channel.call_at'],
+    ['has an offer before the call', { ...CALL, ...OFFER, offer_sent_at: '2026-12-22T07:00:00Z' }, 'sales_channel_offer_before_call', 'sales_channel.offer_sent_at'],
+    ['has a time without time zone', { ...CALL, call_at: '2026-12-22T08:00:00' }, 'sales_channel_time_invalid', 'sales_channel.call_at'],
+    ['has a time in the future', { ...CALL, call_at: '2999-01-01T08:00:00Z' }, 'sales_channel_time_in_future', 'sales_channel.call_at'],
+    ['has evidence for another channel', { channel: 'web', call_at: CALL.call_at }, 'sales_channel_invalid', 'sales_channel.call_at'],
+  ])('is refused when the statement %s, and nothing is created', async (_label, sale, code, field) => {
+    const response = await contract(statement(), undefined, sale)
+    expect(response.status).toBe(422)
+    expect((await response.json()).error).toMatchObject({ code, field })
+    expect(m.rpc).toEqual([])
+    expect(m.links).toEqual([])
+  })
+
+  it.each([
+    ['a call with a written offer the customer then accepted', { ...CALL, ...OFFER }],
+    ['a visit with the information on paper', { channel: 'off_premises', information_form: 'paper' }],
+    ['a call from the customer', { channel: 'telephone_customer_initiative' }],
+    ['a sale in a shop', { channel: 'business_premises' }],
+  ])('binds the customer after %s', async (_label, sale) => {
+    const response = await contract(statement(), undefined, sale)
+    expect(response.status).toBe(201)
+    expect((await response.json()).data.status).toBe('signed')
+    expect(m.rpc[0]).toMatchObject({ p_sales_method: 'api_agreement', p_sales_registration: { order_source: sale.channel } })
+  })
+
+  it.each([
+    ['a call without a written offer', CALL, 'sales_channel_offer_required'],
+    ['an offer without the notice', { ...CALL, ...OFFER, invalidity_notice_confirmed: false }, 'sales_channel_invalidity_notice_required'],
+    ['an acceptance before the offer', { ...CALL, ...OFFER, offer_sent_at: '2026-12-22T10:30:00Z' }, 'sales_channel_signed_before_offer'],
+    ['a visit without paper or consent', { channel: 'off_premises' }, 'sales_channel_information_form_required'],
+  ])('lets the customer sign on the link after %s', async (_label, sale, reason) => {
+    const response = await contract(statement(), undefined, sale)
+    expect((await response.json()).data).toMatchObject({ status: 'pending_signature', contract_signature: { status: 'customer_signature_required', reason, signing_link: { status: 'sent' } } })
+    expect(m.rpc[0]).toMatchObject({ p_sales_method: 'signing_link', p_price_consent: null, p_payload: { agreement: {} } })
+    // The mail carries the notice of a company call; the registration precedes the link.
+    expect(m.sales).toEqual([expect.objectContaining({ p_method: 'signing_link', p_api_client_id: 'client_a', p_registration: { order_source: sale.channel, call_at: 'call_at' in sale ? '2026-12-22T08:00:00.000Z' : null } })])
+    expect(m.links[0].salesChannel).toMatchObject({ sales_channel: sale.channel, customer_kind: 'consumer' })
+  })
+})
+
 describe('POST /contract with send_signing_link', () => {
   const simple = (extra: Row = {}) => post('contract', {
     customer: { first_name: 'Synthetic', last_name: 'Person', soc_id: '199001011234', customer_type: 'PRIVATE', email: 'synthetic@example.invalid' },
@@ -144,10 +198,17 @@ describe('POST /contract with send_signing_link', () => {
     const without = await (await simple()).json()
     expect(without).not.toHaveProperty('signing_link')
     expect(m.links).toEqual([])
-    const body = await (await simple({ send_signing_link: true })).json()
+    const body = await (await simple({ send_signing_link: true, sales_channel: WEB })).json()
     expect(body.signing_link).toEqual({ status: 'sent', expires_at: '2027-01-05T12:00:00Z' })
     const document = await (await GET(new NextRequest('https://example.invalid/api/partner/v1/openapi.json'), { params: Promise.resolve({ path: ['openapi.json'] }) })).json()
     expect(validateResponse(document, '/contract', body, 'post', '201')).toEqual([])
+  })
+
+  it('needs to know how the contract was sold before the link is sent', async () => {
+    const response = await simple({ send_signing_link: true })
+    expect(response.status).toBe(422)
+    expect((await response.json()).error.code).toBe('sales_channel_required')
+    expect(m.rpc).toEqual([])
   })
 
   it('refuses a value that is not a boolean', async () => {

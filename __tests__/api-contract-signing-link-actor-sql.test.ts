@@ -165,3 +165,131 @@ describe('signing link without a staff member', () => {
     expect(await call('command_api_v1', input)).toBe(message)
   })
 })
+
+// N37: the two migrations together. A website or partner contract says how it was sold, and the same
+// rules apply as when staff register it. The base function that creates a partner contract is a small
+// stand-in; the registration, guards, signing command and constraints are the real ones.
+describe('together with the sales channel registration', () => {
+  const NOW = Date.now()
+  const ago = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString()
+  const register = async (n: number, method: string, registration: Row, input: { company?: string; client?: string } = {}) => {
+    try {
+      return (await q<{ r: Row }>('select public.gridex_register_api_contract_sales_channel_v1($1,$2,$3,$4,$5,$6) r',
+        [input.company ?? A, customer(n), contract(n), input.client ?? CLIENT_A, method, JSON.stringify(registration)]))[0].r
+    } catch (error) { return (error as Error).message }
+  }
+  const createPartner = async (n: number, method: string, registration: Row | null, acceptedAt: string | null, customerType = 'private') => {
+    try {
+      return (await q<{ r: Row }>('select public.gridex_create_partner_contract_with_sales_channel_v1($1,$2,$3,null,false,null,$4,$5) r', [A, CLIENT_A,
+        JSON.stringify({ n, customer_id: customer(n), contract_id: contract(n), customer_type: customerType, agreement: acceptedAt ? { accepted_at: acceptedAt } : {} }), method, JSON.stringify(registration)]))[0].r
+    } catch (error) { return (error as Error).message }
+  }
+  const sign = async (n: number, set: string) => {
+    try { await q(`update public.customer_contracts set status = 'signed', ${set} where id = $1`, [contract(n)]); return 'signed' } catch (error) { return (error as Error).message }
+  }
+  const signOnLink = async (n: number) => {
+    const [row] = await q<{ id: string }>('select id from public.customer_contract_signature_requests where customer_contract_id = $1', [contract(n)])
+    return sign(n, `signed_at = clock_timestamp(), signature_snapshot = '{"signature_request_id":"${row.id}"}'`)
+  }
+  const stored = (n: number) => q('select method, sales_channel, order_source, customer_kind, created_by, created_by_api_client_id from public.customer_contract_sales_channels where customer_contract_id = $1 order by seq', [contract(n)])
+  const phone = { order_source: 'telephone_company_initiative', call_at: ago(5), offer_sent_at: ago(4), offer_sent_method: 'email', invalidity_notice_confirmed: true,
+    withdrawal_information_confirmed: true, customer_signed_at: ago(3) }
+
+  beforeAll(async () => {
+    await db.exec('create unique index on public.customer_contracts(company_id, id); create function public.gridex_contract_actor_has_permission(uuid, uuid, text) returns boolean language sql as $$select true$$;')
+    await db.exec(between(schema, 'CREATE FUNCTION public.gridex_normalize_swedish_identity(', '\n$$;'))
+    await db.exec(between(read('migrations/20261222170000_withdrawal_fourteen_days_early_start.sql'), 'CREATE OR REPLACE FUNCTION public.gridex_customer_withdrawal_right_v1(', '$body$;'))
+    await db.exec(read('migrations/20261222930000_contract_sales_channel_registration.sql'))
+    await db.exec(read('migrations/20261222991000_api_contract_sales_channel.sql'))
+    await db.exec(`create function public.gridex_create_partner_contract_v1(p_company_id uuid, p_client uuid, p jsonb) returns jsonb language plpgsql as $f$
+      begin
+        insert into public.customers(id, company_id, customer_type) values ((p->>'customer_id')::uuid, p_company_id, p->>'customer_type');
+        insert into public.customer_contracts(id, company_id, customer_id, agreement_channel, status, signed_at, customer_contract_reference)
+          values ((p->>'contract_id')::uuid, p_company_id, (p->>'customer_id')::uuid, 'api',
+            case when p#>>'{agreement,accepted_at}' is null then 'pending_signature' else 'signed' end, (p#>>'{agreement,accepted_at}')::timestamptz, 'ref-' || (p->>'n'));
+        return jsonb_build_object('contract_reference', 'ref-' || (p->>'n'));
+      end $f$;`)
+    for (const n of [11, 12, 13]) await seedContract(A, n, 'external_website')
+    for (const n of [21, 22, 23]) await seedContract(A, n, 'api')
+    await seedContract(B, 31, 'api')
+  })
+
+  it('refuses the link until the channel is stated, then sends it and the customer can sign', async () => {
+    expect(await call('command_api_v1', { n: 11, caller: CLIENT_A })).toBe('sales_channel_required')
+    expect(await requests(11)).toEqual([])
+    expect(await register(11, 'signing_link', { order_source: 'web' })).toMatchObject({ created: true, customer_kind: 'consumer' })
+    expect(await register(11, 'signing_link', { order_source: 'web' })).toMatchObject({ created: false })
+    expect(await call('command_api_v1', { n: 11, caller: CLIENT_A })).toMatchObject({ replayed: false })
+    expect(await signOnLink(11)).toBe('signed')
+    expect(await stored(11)).toEqual([{ method: 'signing_link', sales_channel: 'distance_customer_initiative', order_source: 'web',
+      customer_kind: 'consumer', created_by: null, created_by_api_client_id: CLIENT_A }])
+    expect(await q(`select actor_type, actor_user_id, system_actor from public.audit_logs where entity_id = $1 and action = 'customer_contract.sales_channel_registered'`, [contract(11)]))
+      .toEqual([{ actor_type: 'system', actor_user_id: null, system_actor: `api_client:${CLIENT_A}` }])
+  })
+
+  it('lets the website order be signed at exactly the registered time, and a repeated application changes nothing', async () => {
+    const at = ago(1)
+    const sale = { order_source: 'web', withdrawal_information_confirmed: true, customer_signed_at: at }
+    expect(await register(12, 'api_agreement', sale)).toMatchObject({ created: true })
+    expect(await sign(12, `signed_at = '${ago(2)}'`)).toBe('sales_channel_signed_day_mismatch')
+    expect(await sign(12, `signed_at = '${at}'`)).toBe('signed')
+    expect(await register(12, 'api_agreement', { ...sale, customer_signed_at: ago(0.5) })).toMatchObject({ created: false })
+    expect(await stored(12)).toHaveLength(1)
+  })
+
+  it('needs the notice on the signing page when the partner called the consumer', async () => {
+    expect(await register(21, 'signing_link', { order_source: 'telephone_company_initiative' })).toBe('sales_channel_evidence_incomplete')
+    expect(await register(21, 'signing_link', { order_source: 'telephone_company_initiative', call_at: ago(2) })).toMatchObject({ created: true })
+    expect(await call('command_api_v1', { n: 21, caller: CLIENT_A, channel: 'partner_api' })).toMatchObject({ replayed: false })
+    expect(await signOnLink(21)).toBe('sales_channel_acknowledgement_missing')
+    const [row] = await q<{ token_hash: string }>('select token_hash from public.customer_contract_signature_requests where customer_contract_id = $1', [contract(21)])
+    await q('select public.gridex_acknowledge_signing_sales_channel_v1($1, $2, false)', [row.token_hash, 'v1'])
+    expect(await signOnLink(21)).toBe('signed')
+  })
+
+  it('needs the consent to a digital form when the contract was sold at the customer\'s home', async () => {
+    await register(22, 'signing_link', { order_source: 'off_premises' })
+    await call('command_api_v1', { n: 22, caller: CLIENT_A, channel: 'partner_api' })
+    const [row] = await q<{ token_hash: string }>('select token_hash from public.customer_contract_signature_requests where customer_contract_id = $1', [contract(22)])
+    await expect(q('select public.gridex_acknowledge_signing_sales_channel_v1($1, $2, false)', [row.token_hash, 'v1'])).rejects.toThrow('sales_channel_digital_consent_required')
+    await q('select public.gridex_acknowledge_signing_sales_channel_v1($1, $2, true)', [row.token_hash, 'v1'])
+    expect(await signOnLink(22)).toBe('signed')
+  })
+
+  it.each([
+    ['nothing stated', 41, {}, 'sales_channel_required'],
+    ['a call without a written offer', 42, { ...phone, offer_sent_at: null }, 'sales_channel_evidence_incomplete'],
+    ['a call without the notice that the contract is otherwise void', 43, { ...phone, invalidity_notice_confirmed: false }, 'sales_channel_evidence_incomplete'],
+    ['an acceptance before the written offer', 44, { ...phone, offer_sent_at: ago(2) }, 'sales_channel_evidence_incomplete'],
+    ['a sale at home without paper or consent', 45, { order_source: 'off_premises', withdrawal_information_confirmed: true, customer_signed_at: phone.customer_signed_at }, 'sales_channel_evidence_incomplete'],
+    ['another signing time than the contract', 46, { ...phone, customer_signed_at: ago(1) }, 'sales_channel_signed_day_mismatch'],
+  ])('creates no signed partner contract with %s', async (_label, n, registration, message) => {
+    expect(await createPartner(n, 'api_agreement', registration, phone.customer_signed_at)).toBe(message)
+    expect(await q('select id from public.customer_contracts where id = $1', [contract(n)])).toEqual([])
+    expect(await q('select id from public.customers where id = $1', [customer(n)])).toEqual([])
+  })
+
+  it.each([
+    ['phone, with all evidence', 51, phone, 'private', 'telephone_company_initiative'],
+    ['at home, on paper', 52, { order_source: 'off_premises', information_form: 'paper', withdrawal_information_confirmed: true, customer_signed_at: phone.customer_signed_at }, 'private', 'off_premises'],
+    ['a call from the customer', 53, { order_source: 'telephone_customer_initiative', withdrawal_information_confirmed: true, customer_signed_at: phone.customer_signed_at }, 'private', 'distance_customer_initiative'],
+    ['a shop', 54, { order_source: 'business_premises', customer_signed_at: phone.customer_signed_at }, 'private', 'company_premises'],
+    ['a call to a company', 55, { order_source: 'telephone_company_initiative', customer_signed_at: phone.customer_signed_at }, 'business', 'telephone_company_initiative'],
+  ])('creates a signed partner contract sold by %s', async (_label, n, registration, type, channel) => {
+    expect(await createPartner(n, 'api_agreement', registration, phone.customer_signed_at, type)).toEqual({ contract_reference: `ref-${n}` })
+    expect(await stored(n)).toEqual([expect.objectContaining({ method: 'api_agreement', sales_channel: channel, order_source: registration.order_source })])
+  })
+
+  it('keeps the companies apart and leaves staff contracts to staff', async () => {
+    expect(await register(31, 'signing_link', { order_source: 'web' })).toBe('sales_channel_contract_not_found')
+    expect(await register(31, 'signing_link', { order_source: 'web' }, { company: B })).toBe('sales_channel_api_client_not_active')
+    expect(await register(13, 'signing_link', { order_source: 'web' }, { client: CLIENT_OFF })).toBe('sales_channel_api_client_not_active')
+    expect(await register(3, 'signing_link', { order_source: 'web' })).toBe('sales_channel_contract_not_found')
+  })
+
+  it('is only for the service role', async () => {
+    const grants = (await q<{ grantee: string }>(`select grantee from information_schema.routine_privileges where routine_name in
+      ('gridex_register_api_contract_sales_channel_v1', 'gridex_create_partner_contract_with_sales_channel_v1')`)).map((row) => row.grantee)
+    for (const role of ['anon', 'authenticated', 'PUBLIC']) expect(grants).not.toContain(role)
+  })
+})

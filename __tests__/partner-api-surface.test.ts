@@ -82,7 +82,7 @@ describe('Partner API v1 simple public surface', () => {
     expect(defaultOffer).toContain(".eq('channel', 'api')")
     expect(defaultOffer).toContain(".eq('visible', true)")
     expect(simple).toContain('default_offer_not_configured')
-    expect(simple).toContain("ensureKeys(body, ['customer', 'site', 'power_of_attorney', 'send_signing_link'])")
+    expect(simple).toContain("ensureKeys(body, ['customer', 'site', 'power_of_attorney', 'send_signing_link', 'sales_channel'])")
     expect(openApi).not.toContain("offer_reference: { type: 'string'")
     expect(businessOpenApi).not.toContain("offer_reference: { type: 'string'")
   })

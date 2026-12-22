@@ -2,6 +2,7 @@
 import { websitePoaCompletionPlan } from "@/lib/website/poaCompletionRequest";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
+import { tenantUpdate } from "@/lib/supabase/tenantQuery";
 import { emitDomainEvent } from "@/lib/events/domainEvents";
 import { triggerEmailEvent } from "@/lib/email/emailEvents";
 import { processWebsiteApplicationIntake } from "@/lib/customer-operations/customerIntakeOrchestrator";
@@ -10,6 +11,7 @@ import { evaluateAndRunNextCustomerStep } from "@/lib/customer-operations/custom
 import { transitionCustomerApplicationWorkflow } from "@/lib/website/applicationWorkflow";
 import { buildPublicLegalUrl, loadCompanySlugById } from "@/lib/legal/publicLegalDocuments";
 import { applicationMailRecipient, communicationStatusSnapshot, companyEmailContext, dispatchInitialWebsiteApplicationEmails, eventVariables } from "./customerApplicationCommunication";
+import { WEBSITE_ORDER } from "@/lib/customer-contracts/apiSalesChannel";
 import { sendContractSignatureLink } from "./contractSignatureLink";
 import { SIGN_CONTRACT_NEXT_STEP } from "./publicCheckoutResult";
 import { applicationDetailsWithheld } from "./portalAccess";
@@ -372,6 +374,8 @@ async function requestCustomerSignature(input: {
         apiClientId: input.apiClientId,
         recipientEmail: input.recipientEmail,
         channel: "website",
+        // The customer ordered on the company's own website.
+        sale: WEBSITE_ORDER,
       })
     : { status: "blocked" as const, message: "Kunden saknar e-postadress. Lägg till den på kundkortet och skicka signeringslänken därifrån." };
   const sent = link.status !== "blocked";
@@ -395,9 +399,7 @@ async function requestCustomerSignature(input: {
     contract_id: input.contractId,
     ...(link.status === "blocked" ? { message: link.message } : { signature_link_status: link.status, signature_link_expires_at: link.expires_at }),
   };
-  const { error } = await supabaseService
-    .from("website_customer_applications")
-    .update({
+  const { error } = await tenantUpdate(input.companyId, "website_customer_applications", {
       status: sent ? "needs_information" : "pending_review",
       next_step: SIGN_CONTRACT_NEXT_STEP,
       response_payload: {
@@ -408,8 +410,7 @@ async function requestCustomerSignature(input: {
       },
       updated_at: new Date().toISOString(),
     })
-    .eq("id", input.applicationId)
-    .eq("company_id", input.companyId);
+    .eq("id", input.applicationId);
   if (error) throw error;
   await emitDomainEvent({
     companyId: input.companyId,

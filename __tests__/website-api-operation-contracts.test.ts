@@ -157,6 +157,7 @@ vi.mock('@/lib/supabase/service', () => {
       // The fixture's onboarding receipt above says that the application created the customer.
       if (name === 'gridex_website_portal_access_v1') return { data: { state: 'new_customer', account_id: null, identity_id: null, claim_id: null }, error: null }
       if (name === 'gridex_retry_website_contract_signature') return { data: null, error: null }
+      if (name === 'gridex_register_api_contract_sales_channel_v1') return { data: { id: id(94), created: true, customer_kind: 'consumer' }, error: null }
       if (name === 'gridex_finalize_website_contract_signature') {
         const versions = args.p_legal_versions as Row[]
         const acceptanceIds = Object.fromEntries(versions.map((version, index) => [String(version.id), id(120 + index)]))
@@ -949,6 +950,7 @@ describe('Website operations: mounted routes against published contracts', () =>
       created_contract_id: CONTRACT,
       payload: { external_customer_id: 'synthetic-customer', website_application_id: application.id, quote_reference: quote.quote_reference },
     })
+    expect(io.rpcs.find(call => call.name === 'gridex_register_api_contract_sales_channel_v1')?.args).toMatchObject({ p_company_id: COMPANY, p_contract_id: CONTRACT, p_api_client_id: CLIENT, p_method: 'api_agreement', p_registration: { order_source: 'web' } })
     expect(io.rpcs.find(call => call.name === 'gridex_commit_customer_application_provisioning')?.args).toMatchObject({ p_company_id: COMPANY, p_customer_id: CUSTOMER, p_contract_id: CONTRACT })
   })
   it('quote idempotency replays the accepted commercial selection and rejects a different count without another quote', async () => {

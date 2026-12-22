@@ -82,7 +82,7 @@ function signedContract(consent: unknown, key = 'qh-consent-0001') {
   const agreement: Record<string, unknown> = { accepted_at: '2026-12-20T10:14:00Z', signer_name: 'Synthetic Person', evidence_reference: 'evidence_public', pre_contract_information: SHOWN }
   if (consent !== undefined) agreement.dynamic_price_consent = consent
   const body = {
-    offer_reference: 'offer_public',
+    offer_reference: 'offer_public', sales_channel: { channel: 'web' },
     customer: { external_customer_id: 'external_public', type: 'private', first_name: 'Synthetic', last_name: 'Person', identity_number: '199001011234', email: 'synthetic@example.invalid' },
     site: { electricity_type: 'consumption', street: 'Synthetic address', postal_code: '12345', city: 'Synthetic' },
     power_of_attorney: { accepted: true, signer_name: 'Synthetic Person', evidence_reference: 'evidence_public', file_base64: minimalPdf().toString('base64'), file_extension: 'pdf' },
@@ -101,7 +101,7 @@ describe('partner API: samtycke till kvartspris för ett signerat avtal', () => 
     m.client = { id: client, company_id: company, metadata: {} }
     expect((await signedContract(CONSENT)).status).toBe(201)
     expect(m.calls).toHaveLength(1)
-    expect(m.calls[0].name).toBe('gridex_create_partner_contract_with_price_consent_v1')
+    expect(m.calls[0].name).toBe('gridex_create_partner_contract_with_sales_channel_v1')
     expect(m.calls[0].args).toMatchObject({
       p_company_id: company, p_api_client_id: client,
       p_price_consent: { accepted: true, risk_information_version: DYNAMIC_PRICE_RISK_VERSION, consented_on: '2026-12-20' },
@@ -127,7 +127,7 @@ describe('partner API: samtycke till kvartspris för ett signerat avtal', () => 
     const body = await response.json()
     expect(body.error.code).toBe('dynamic_price_consent_required')
     expect(body.error.message).toContain(DYNAMIC_PRICE_RISK_VERSION)
-    expect(m.calls[0].name).toBe('gridex_create_partner_contract_v1')
+    expect(m.calls[0]).toMatchObject({ name: 'gridex_create_partner_contract_with_sales_channel_v1', args: { p_price_consent: null } })
     expect(m.ledger).toMatchObject({ status: 'failed' })
   })
 })

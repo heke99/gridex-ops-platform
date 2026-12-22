@@ -12,6 +12,16 @@ export type SalesChannelMethod = 'signing_link' | 'uploaded_agreement' | 'record
 /** consumer: all rules. sole_trader: withdrawal right only (owner decision 2026-12-19). business: channel only. */
 export type SalesChannelCustomerKind = 'consumer' | 'sole_trader' | 'business'
 
+/** What the API caller states, and the legal channel it belongs to. */
+export const API_ORDER_SOURCES = {
+  web: 'distance_customer_initiative',
+  telephone_customer_initiative: 'distance_customer_initiative',
+  telephone_company_initiative: 'telephone_company_initiative',
+  off_premises: 'off_premises',
+  business_premises: 'company_premises',
+} as const satisfies Record<string, SalesChannel>
+export type ApiOrderSource = keyof typeof API_ORDER_SOURCES
+
 export const SALES_CHANNEL_LABELS: Record<SalesChannel, string> = {
   telephone_company_initiative: 'Telefon, bolaget ringde upp kunden',
   off_premises: 'Hemma hos kunden eller på annan plats utanför bolagets lokal',
@@ -244,7 +254,8 @@ export function withTelephoneSalesNotice<T extends { html: string; text: string 
 // What staff see afterwards.
 
 export type StoredSalesChannel = Pick<SalesChannelRegistration, 'sales_channel' | 'call_at' | 'offer_sent_at' | 'offer_sent_method' | 'information_form' | 'withdrawal_information_confirmed'>
-  & { method: SalesChannelMethod; customer_kind: SalesChannelCustomerKind; created_at: string }
+  // api_agreement: the customer accepted on the website or at a partner (20261222991000).
+  & { method: SalesChannelMethod | 'api_agreement'; customer_kind: SalesChannelCustomerKind; created_at: string }
 
 const dateTime = (value: string) => new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Stockholm' }).format(new Date(value))
 
