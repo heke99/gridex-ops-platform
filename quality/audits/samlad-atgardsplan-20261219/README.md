@@ -280,7 +280,7 @@ På main är två arbetsflöden röda för att hemligheter saknas, inte för fel
 | **F6** | Efter hur många dagar utan mätvärden skickas en preliminär faktura? Lagen kräver faktura minst kvartalsvis | 45 dagar |
 | **F7** | Vem är ägare i de två bolag som saknar en? | Ägaren väljer |
 | **F9** | **Besvarad 2026-12-22.** Bolagen kan sälja via telefon och hemma hos kunden. Avtalet laddas upp på kundkortet, och fullmakt om anläggnings-ID saknas | Lagens villkor går först, se nedan |
-| **F10** | Vilka betalningssätt erbjuds, och vilken energimix har varje bolag? Båda ska kunna visas enligt lag | Ägaren svarar |
+| **F10** | **Besvarad 2026-12-22.** Varje bolag väljer själv ursprungsgarantier eller residualmix och vilka betalsätt kunden erbjuds. Byter kunden betalsätt ska det synas hos fakturaleverantören, på kundkortet och via API för supporten | Minst två betalsätt, ingen kund missgynnas och högst faktisk kostnad som avgift (ellagen 9 kap. 29 §). Vilket fält Capway och Nordfin använder för betalsätt är inte bekräftat |
 | **F8** | Ska även företag få besked två månader före prisändring? | Ja, samma regel för alla |
 
 **F2, så gäller lagen:**
