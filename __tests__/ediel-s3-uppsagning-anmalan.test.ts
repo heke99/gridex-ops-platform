@@ -142,9 +142,11 @@ beforeAll(async () => {
     '20261222200400_customer_disconnection_assessment.sql',
     '20261223800000_complaint_block_review_all_users.sql',
     '20261223800100_supplier_termination_complaint_block.sql',
+    '20261223810000_contract_terminated_initiator.sql',
   ]) await db().exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   // De nya framåtmigreringarna är omkörbara mot redan tillämpat läge.
-  for (const file of ['20261223800000_complaint_block_review_all_users.sql', '20261223800100_supplier_termination_complaint_block.sql'])
+  for (const file of ['20261223800000_complaint_block_review_all_users.sql', '20261223800100_supplier_termination_complaint_block.sql',
+    '20261223810000_contract_terminated_initiator.sql'])
     await db().exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   await db().query(`INSERT INTO grid_owners VALUES ($1,NULL,'Nätägare A',$2),($3,NULL,'Annan nätägare',$4),($5,$6,'Privat nätägare B',$7)`,
     [ownerA, OWNER_A_EDIEL, ownerOther, OTHER_EDIEL, ownerPrivateB, companyB, PRIVATE_B_EDIEL])
@@ -498,6 +500,30 @@ describe('C01/C05: leverantören säger inte upp på en omständighet med obesva
       await complaintReview(contractA, '2027-01-04')
       await expect(register(C05_AT, { review: false })).resolves.toMatchObject({ result: 'created' })
     } finally { await db().exec(clean); await db().exec(`DELETE FROM audit_logs WHERE entity_type = 'customer_cases'`) }
+  }, 30_000)
+
+  it('avslut med leverantören som initiativtagare kräver registrerad leverantörsuppsägning; kund och byte spärras inte', async () => {
+    const terminated = (contract: string, company: string, endedBy: unknown) => db().query(`INSERT INTO customer_contract_events
+      (company_id, customer_contract_id, customer_id, event_type, metadata) VALUES ($1,$2,$3,'terminated',$4)`,
+      [company, contract, customerA, endedBy === undefined ? {} : { ended_by: endedBy }])
+    await expect(terminated(contractA, companyA, 'supplier')).rejects.toThrow('contract_terminated_by_supplier_requires_termination')
+    for (const value of ['Supplier', '', null, 'grid_owner']) {
+      await expect(terminated(contractA, companyA, value)).rejects.toThrow('contract_terminated_initiator_invalid')
+    }
+    expect(await events()).toEqual([])
+    await terminated(contractA, companyA, 'customer')
+    await terminated(contractA, companyA, 'switch')
+    await terminated(contractA, companyA, undefined)
+    // En registrerad uppsägning i ett annat avtal räcker inte.
+    await register({ ...R10, customerContractId: contractOther })
+    await expect(terminated(contractA, companyA, 'supplier')).rejects.toThrow('contract_terminated_by_supplier_requires_termination')
+    // En senare ändring till leverantör prövas på samma sätt.
+    await expect(db().query(`UPDATE customer_contract_events SET metadata = '{"ended_by":"supplier"}' WHERE customer_contract_id=$1
+      AND metadata->>'ended_by' = 'customer'`, [contractA])).rejects.toThrow('contract_terminated_by_supplier_requires_termination')
+    await register(R10)
+    await terminated(contractA, companyA, 'supplier')
+    expect((await events()).filter(e => e.event_type === 'terminated').map(e => String((e.metadata as Row).ended_by ?? '-')).sort())
+      .toEqual(['-', 'customer', 'supplier', 'switch'])
   }, 30_000)
 
   it('årsgränsen: C01 för uppsägning 31 december, C05 från svensk midnatt', async () => {
