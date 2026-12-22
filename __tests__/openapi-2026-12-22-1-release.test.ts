@@ -100,7 +100,9 @@ describe('the documentation against the code', () => {
   it('documents every reason the customer must sign on a link', () => {
     const reasons = website.components.schemas.WebsiteCustomerApplicationData.properties.contract_signature.properties.reason.enum as Array<string | null>
     const type = /reason: ((?:'[a-z_]+'(?: \| )?)+)/.exec(read('lib/customer-contracts/preContractInformation.ts'))?.[1] ?? ''
-    expect(reasons.filter(Boolean).sort()).toEqual([...type.matchAll(/'([a-z_]+)'/g)].map((match) => match[1]).sort())
+    // The website route adds its own reason when an existing customer's identity is not confirmed.
+    expect(read('lib/website/customerApplicationProcess.ts')).toContain('"identity_not_confirmed"')
+    expect(reasons.filter(Boolean).sort()).toEqual([...[...type.matchAll(/'([a-z_]+)'/g)].map((match) => match[1]), 'identity_not_confirmed'].sort())
   })
 
   it('has a route for every documented path', () => {

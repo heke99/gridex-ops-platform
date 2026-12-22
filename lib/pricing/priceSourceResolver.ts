@@ -432,8 +432,15 @@ async function filterComponentsForBillingLifecycle(input: {
 function dedupeBaseComponents(
   components: BasePriceComponent[],
 ): BasePriceComponent[] {
+  // The legs of one price add up to 100 %. Two equal legs within that sum are both real (an extended 50/50 mix where
+  // both shares follow the spot price); only legs beyond it can be copies.
+  const windowOf = (component: BasePriceComponent) => `${component.validFrom ?? ""}|${component.validTo ?? ""}`;
+  const weights = new Map<string, number>();
+  for (const component of components)
+    weights.set(windowOf(component), (weights.get(windowOf(component)) ?? 0) + component.weightPercent);
   const seen = new Set<string>();
   return components.filter((component) => {
+    if ((weights.get(windowOf(component)) ?? 0) <= 100) return true;
     // Legacy snapshots could contain the same spot/portfolio leg once for
     // every price area, while an older publication serializer omitted the
     // area marker. Treat byte-equivalent commercial legs as one leg; distinct

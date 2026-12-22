@@ -5,7 +5,7 @@
 // decides what billing asks for.
 import { RENEWAL_NOTICE_RULE } from "@/lib/contract-renewals/noticeDeadline";
 import {
-  OLD_PRICE_CONTINUED_SNAPSHOT_SOURCE, renewalEffectivePriceVersions, RENEWAL_PRICE_SNAPSHOT_SOURCE,
+  OLD_PRICE_CONTINUED_SNAPSHOT_SOURCE, renewalEffectivePriceVersions, RENEWAL_PRICE_SNAPSHOT_SOURCE, TERMS_CHANGE_PRICE_SNAPSHOT_SOURCE,
 } from "@/lib/contract-renewals/renewalPrice";
 import { priceNumber } from "@/lib/pricing/priceNumber";
 import { normalizePriceComponent } from "@/lib/pricing/snapshotComponents";
@@ -39,7 +39,7 @@ export function renewalPriceVersions(snapshots: JsonRecord[], segment: { start: 
 export function renewalPriceTimelines(snapshots: JsonRecord[], windows: Window[] | null) {
   if (!windows?.length) return null;
   const isRenewal = (row: JsonRecord) =>
-    row.source === RENEWAL_PRICE_SNAPSHOT_SOURCE || row.source === OLD_PRICE_CONTINUED_SNAPSHOT_SOURCE;
+    [RENEWAL_PRICE_SNAPSHOT_SOURCE, OLD_PRICE_CONTINUED_SNAPSHOT_SOURCE, TERMS_CHANGE_PRICE_SNAPSHOT_SOURCE].includes(String(row.source));
   const timelines = windows.map(({ start, end, snapshot }) => {
     const first = stockholmCivilDate(start), last = lastIncludedBillingDate(end);
     const others = snapshots.filter((row) => !isRenewal(row) && (text(row.valid_from) ?? "") <= last &&

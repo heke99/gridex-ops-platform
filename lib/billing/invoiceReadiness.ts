@@ -646,7 +646,13 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
     const customer = customerId ? customersById.get(customerId) ?? null : null
     const siteId = String(contract?.customer_site_id ?? contract?.site_id ?? '')
     const site = siteId ? sitesById.get(siteId) ?? null : null
-    const meter = meterId ? metersById.get(meterId) ?? null : null
+    const currentMeter = meterId ? metersById.get(meterId) ?? null : null
+    // The point may have a new customer since: for this invoice it is the period customer's own.
+    const formerOwn = Boolean(currentMeter && customerId && String(currentMeter.customer_id ?? '') !== customerId
+      && (supplyPeriodsByMeter.get(meterId) ?? []).some((period) => period.company_id === input.companyId && period.customer_id === customerId))
+    const meter = currentMeter && formerOwn
+      ? { ...currentMeter, customer_id: customerId, customer_site_id: siteId || null, site_id: siteId || null }
+      : currentMeter
     const meterPointIdentity = String(meter?.meter_point_id ?? meter?.metering_point_id ?? '') || null
     const snapshotId = String(
       underlay.contract_price_snapshot_id ??

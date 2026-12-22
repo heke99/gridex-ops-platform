@@ -14,6 +14,7 @@ type Row = Record<string, unknown>
 const harness = vi.hoisted(() => ({ client: null as null | { from: (table: string) => unknown; rpc: (name: string, args?: Record<string, unknown>) => Promise<unknown> } }))
 
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/external-contracts/publicFormRateLimit', () => ({ assertExternalContractRateLimit: async () => undefined }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     from: (table: string) => harness.client!.from(table),

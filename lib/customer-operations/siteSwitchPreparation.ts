@@ -1,6 +1,7 @@
 import type { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { isValidSwedishFacilityId, normalizeGsrn } from '@/lib/identity/swedish'
+import { FACILITY_WAITING_CODE, FACILITY_WAITING_MESSAGE, applyWaitingFacilityClaim } from '@/lib/customers/facilityHolder'
 import { getMeteringPointIdentity } from '@/lib/customers/meteringIdentity'
 import { transferMeteringPointToNewCustomer } from '@/lib/metering/meteringPointTransfer'
 import { resolveSupplyStartType } from '@/lib/operations/supplyStartType'
@@ -35,7 +36,8 @@ export type FacilityMeteringPointResult = {
 
 const TRANSFER_MESSAGES: Record<string, string> = {
   previous_supply_period_not_ended: 'Anläggnings-ID:t är redan en mätpunkt hos en annan kund i bolaget vars leverans inte har slutat. Avsluta den leveransen eller kontrollera anläggnings-ID:t.',
-  metering_point_transfer_effective_date_in_future: 'Mätpunkten finns hos en tidigare kund och flyttas till den nya kunden först på inflyttningsdagen.',
+  previous_registration_not_closed: 'Anläggnings-ID:t är redan en mätpunkt hos en annan kund i bolaget vars registrering inte är avslutad. Avsluta den registreringen eller kontrollera anläggnings-ID:t.',
+  metering_point_transfer_before_previous_end: 'Mätpunkten kan inte flyttas till en dag före den tidigare kundens leveransslut.',
 }
 
 /**
@@ -122,6 +124,7 @@ export async function ensureFacilityMeteringPoint(input: {
 /** True when prepareSiteForSwitch has something to fill in. */
 export function siteNeedsPreparation(site: unknown, meteringPoints: readonly unknown[]): boolean {
   const row = record(site)
+  if (clean(row.claimed_facility_id)) return true
   const point = record(meteringPoints.find((item) => hasPointIdentity(record(item))))
   if (clean(row.facility_id) && !clean(point.id)) return true
   // The grid owner can only be asked about an address with a stored version.
@@ -191,6 +194,14 @@ export async function prepareSiteForSwitch(input: {
   }
   let site = await read()
   if (!site) return { blockers: [] }
+
+  // The facility waits for another customer's supply to end. It is taken over as soon
+  // as it is free; until then nothing is asked for and no switch is judged.
+  if (clean(site.claimed_facility_id)) {
+    await applyWaitingFacilityClaim(input)
+    site = await read() ?? site
+    if (clean(site.claimed_facility_id)) return { blockers: [{ code: FACILITY_WAITING_CODE, message: FACILITY_WAITING_MESSAGE }] }
+  }
 
   try {
     if (await ensureAddressVersion(input, site)) site = await read() ?? site

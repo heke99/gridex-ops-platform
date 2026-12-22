@@ -459,9 +459,10 @@ export async function readInvoiceReviewCreditDeduction(companyId: string, invoic
   if (!invoiceId || deducted === null || amountToPay === null) return null
   const totals = await readInvoiceCreditTotalsV2(companyId, [invoiceId])
   const found = totals?.get(invoiceId)
-  // QB8-3: a credit note on this invoice is capped at the amount to pay; null while credits cannot be read.
+  // The whole invoice can be credited, also the part paid with earlier credit notes; null while it cannot be read.
   const credited = found ? found.credited_amount : null
-  const maxCreditable = credited === null ? null : Math.max(Math.round((amountToPay - credited) * 100) / 100, 0)
+  const total = num(invoice?.amount_inc_vat)
+  const maxCreditable = credited === null || total === null ? null : Math.max(Math.round((total - credited) * 100) / 100, 0)
   return { deducted, amountToPay, notes: found?.deducted_credit_notes ?? [], credited, maxCreditable }
 }
 

@@ -15,14 +15,14 @@ export function AgreementTermList({ items, inverse = false }: { items: Agreement
   )
 }
 
-/** The statutory agreement summary (ellagen 9 kap. 18 §), apart from the full terms. */
+/** The statutory agreement summary (ellagen 9 kap. 18 §, from 2027-01-01 elmarknadslagen 12 kap. 15 §), apart from the full terms. */
 export function AgreementSummarySection({ summary }: { summary: AgreementSummary }) {
   return (
     <section aria-labelledby="avtalssammanfattning" className="rounded-3xl border border-slate-300 bg-white p-6 shadow-sm">
       <h2 id="avtalssammanfattning" className="text-lg font-semibold">{AGREEMENT_SUMMARY_HEADING}</h2>
       <p className="mt-2 text-sm leading-6 text-slate-700">Det här är de viktigaste villkoren i korthet. De fullständiga villkoren finns för sig.</p>
       <AgreementTermList items={summary.items} />
-      <h3 className="mt-6 font-semibold">Dina rättigheter enligt ellagen</h3>
+      <h3 className="mt-6 font-semibold">Dina rättigheter enligt lag</h3>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-slate-700">
         {summary.rights.map((line) => <li key={line}>{line}</li>)}
       </ul>
@@ -30,7 +30,7 @@ export function AgreementSummarySection({ summary }: { summary: AgreementSummary
   )
 }
 
-/** Ellagen 9 kap. 23 a §: before a contract with a fixed price and term. */
+/** Ellagen 9 kap. 23 a §, from 2027-01-01 elmarknadslagen 12 kap. 23 §: before a contract with a fixed price and term. */
 export function FixedPriceInformationSection({ lines }: { lines: string[] }) {
   return (
     <section className="rounded-3xl border border-amber-300 bg-amber-50 p-6 text-sm leading-6 text-amber-950">

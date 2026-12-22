@@ -69,6 +69,15 @@ describe('invoice copy PDF (FK-06)', () => {
     expect(lines.join('\n')).not.toMatch(/[Ff]akturaavgift/)
   })
 
+  it('N26: says at the top that the consumption is estimated, only when a stored line does', () => {
+    const lines = input().lines.map((line, i) => i === 0 ? { ...line, description: 'Preliminär – uppskattad förbrukning 2026-11-01 – 2026-11-30 – Elenergi' } : line)
+    const marked = textOf(input({ lines }))
+    expect(marked.indexOf('PRELIMINÄR FAKTURA – UPPSKATTAD FÖRBRUKNING')).toBeGreaterThan(0)
+    expect(marked.indexOf('PRELIMINÄR FAKTURA – UPPSKATTAD FÖRBRUKNING')).toBeLessThan(marked.indexOf('SÄLJARE'))
+    expect(marked.join(' ')).toContain('krediterar vi den här fakturan och fakturerar den uppmätta förbrukningen')
+    expect(textOf(input()).join(' ')).not.toMatch(/uppskattad/i)
+  })
+
   it('shows credit notes deducted on this invoice with the stored amount to pay', () => {
     const lines = textOf(input({
       deductions: [{ creditNumber: 'KR-000001', originalInvoiceNumber: 'F-0900', amountIncVat: 200, released: false }],

@@ -1,3 +1,4 @@
+import { databaseRefusal } from '@/lib/errors/databaseRefusals'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 
@@ -110,7 +111,9 @@ const RPC_ERRORS: Record<string, string> = {
 
 export function rpcError(error: { message?: string } | null) {
   const code = Object.keys(RPC_ERRORS).find((key) => error?.message?.includes(key))
-  return code ? new InvoiceProviderConfigError(code, RPC_ERRORS[code]) : new Error(error?.message ?? 'Okänt fel')
+  if (code) return new InvoiceProviderConfigError(code, RPC_ERRORS[code])
+  const refusal = databaseRefusal(error)
+  return refusal ? new InvoiceProviderConfigError(refusal.code, refusal.message) : new Error(error?.message ?? 'Okänt fel')
 }
 
 export async function selectTenantInvoiceProvider(input: {

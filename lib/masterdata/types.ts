@@ -141,6 +141,8 @@ export type CustomerSiteRow = {
   customer_id: string;
   site_name: string;
   facility_id: string | null;
+  /** Waits for another customer's supply at the facility to end. */
+  claimed_facility_id?: string | null;
   normalized_facility_id?: string | null;
   site_type: SiteType;
   status: SiteStatus;

@@ -42,7 +42,6 @@ const io = vi.hoisted(() => ({
   contractReads: [] as Array<Record<string, unknown>>,
   rows: {} as Record<string, Array<Record<string, unknown>>>,
   registrations: [] as Array<Record<string, unknown>>,
-  registerError: null as { message: string } | null,
   denied: [] as string[],
   switchPoa: 'poa-stored' as string | null,
   poas: [] as Array<Record<string, unknown>>,
@@ -103,7 +102,6 @@ vi.mock('@/lib/supabase/service', () => ({
     },
     rpc: async (name: string, args: Record<string, unknown>) => {
       if (name === 'gridex_supplier_switch_power_of_attorney_v1') return { data: io.switchPoa, error: null }
-      if (io.registerError) return { data: null, error: io.registerError }
       io.registrations.push({ name, uploadsBefore: io.uploads.length, ...args })
       return { data: { id: 'registration-1', customer_kind: 'consumer' }, error: null }
     },
@@ -176,6 +174,7 @@ import {
   signedAgreementObjectPath,
 } from '@/lib/customer-contracts/importSignedAgreement'
 import SignedAgreementUploadPanel, { unsignedContractsForUpload } from '@/components/admin/customers/contracts/SignedAgreementUploadPanel'
+import { UPLOADED_SALE } from './helpers/salesChannelFixture'
 import type { CustomerContractRow } from '@/lib/customer-contracts/types'
 
 const PDF_BYTES = '%PDF-1.4\n% synthetic signed agreement, no customer data\n%%EOF'
@@ -224,7 +223,7 @@ beforeEach(() => {
   ]
   io.customerCompany = { [CUSTOMER_A]: COMPANY_A, [CUSTOMER_B]: COMPANY_B }
   io.staffCompanies = [COMPANY_A]
-  io.registrations = []; io.registerError = null
+  io.registrations = []
   io.denied = []; io.switchPoa = 'poa-stored'; io.poas = []; io.poaError = null; io.poaSteps = []; io.archiveError = null
   io.rows = {
     customers: [{ id: CUSTOMER_A, company_id: COMPANY_A, customer_type: 'private', org_number: null }, { id: CUSTOMER_B, company_id: COMPANY_B, customer_type: 'private', org_number: null }],
@@ -396,13 +395,13 @@ describe('N37: how the contract was sold, and the fullmakt for a missing facilit
   const PHONE = { sales_channel: 'telephone_company_initiative', sales_call_at: '2026-12-16T10:00', sales_offer_sent_at: '2026-12-17T09:00', sales_offer_sent_method: 'email',
     sales_invalidity_notice: 'yes', sales_withdrawal_information: 'yes' }
 
-  it('registers the evidence, bound to the company and contract, before the PDF is stored', async () => {
+  it('sends the evidence with the document, so that a refused import never replaces the registration behind the customer\'s link', async () => {
     expect((await upload(form({ sales: PHONE }))).status).toBe('imported')
-    expect(io.registrations).toMatchObject([{
-      name: 'gridex_register_contract_sales_channel_v1', uploadsBefore: 0, p_company_id: COMPANY_A, p_customer_id: CUSTOMER_A, p_contract_id: CONTRACT_A,
-      p_actor_user_id: 'staff-a', p_method: 'uploaded_agreement',
-      p_registration: { sales_channel: 'telephone_company_initiative', offer_sent_method: 'email', customer_signed_on: '2026-12-18' },
-    }])
+    expect(io.saved[0]).toMatchObject({ companyId: COMPANY_A, customer_id: CUSTOMER_A, customer_contract_id: CONTRACT_A,
+      metadata: { salesChannelRegistration: { sales_channel: 'telephone_company_initiative', offer_sent_method: 'email', customer_signed_on: '2026-12-18' } } })
+    io.saved = []; io.saveError = new Error('admin_signed_contract_import_manual_binding_requires_reconciliation')
+    expect((await upload(form({ sales: PHONE }))).status).toBe('refused')
+    expect(io.registrations).toEqual([])
   })
 
   it.each([
@@ -416,9 +415,8 @@ describe('N37: how the contract was sold, and the fullmakt for a missing facilit
   })
 
   it('shows the text of a refusal from the database', async () => {
-    io.registerError = { message: 'sales_channel_signed_before_offer' }
+    io.saveError = new Error('sales_channel_signed_before_offer')
     expect(await upload(form({ sales: PHONE }))).toMatchObject({ status: 'refused', message: expect.stringContaining('Avtalet är då ogiltigt') })
-    expect(io.uploads).toEqual([])
   })
 
   it('needs a fullmakt only when the facility id is missing, and only the customer\'s own valid one counts', async () => {
@@ -543,7 +541,7 @@ describe('object keys of the signed-agreement import', () => {
     const result = await importSignedAgreementForContract({
       companyId: COMPANY_A, customerId: CUSTOMER_A, contractId: CONTRACT_A, siteId: SITE_A, meteringPointId: null,
       file: new File([PDF_BYTES], 'avtal.pdf', { type: 'application/pdf' }),
-      declaredSignedDate: null, dynamicPriceConsentConfirmed: false, actorUserId: 'staff-a',
+      declaredSignedDate: null, dynamicPriceConsentConfirmed: false, actorUserId: 'staff-a', salesChannel: UPLOADED_SALE,
     })
     expect(result).toEqual({ documentId: 'authorization-1' })
     expect(io.uploads[0].path).toMatch(new RegExp(`^${CUSTOMER_A}/site-${SITE_A}/complete_agreement/[0-9TZ-]+_avtal\\.pdf$`))

@@ -169,7 +169,8 @@ const fixtureSchema: Record<string, string[]> = {
         "id",
         "metering_point_id",
         "site_id"
-    ]
+    ],
+    "customer_supply_periods": ["company_id", "customer_id", "id", "metering_point_id", "status"]
 };
 function allowedColumns(table: string) {
     return fixtureSchema[table];
@@ -663,6 +664,14 @@ describe('DELIVERY01.04 public prepare with projection-correct reads and real sh
         });
         expect(args.p_enrichment.invoice_export_item_id).toBe(args.p_items[0].id);
     });
+    it('keeps the previous customer\'s own site address when the point has a new customer, and refuses without an own supply', async () => {
+        Object.assign(state.tables.metering_points[0], { customer_id: 'customer-new', customer_site_id: 'site-new', site_id: 'site-new' });
+        state.tables.customer_supply_periods = [];
+        expect((await run()).created).toBe(0);
+        state.tables.customer_supply_periods = [{ id: 'period-A', company_id: 'company-A', customer_id: 'customer-A', metering_point_id: 'meter-A', status: 'ended' }];
+        expect((await run()).created).toBe(1);
+        expect(snapshot()).toMatchObject({ street: 'Exact site street' });
+    });
     // QB6-7 owner decision 2026-12-19 (supersedes OPS-1811B-01): the contact email never reaches the invoice.
     it('never freezes the tenant contact email as the legacy invoice email', async () => {
         vi.stubEnv('GRIDEX_INVOICE_DELIVERY_RESOLVER', '');
@@ -1089,5 +1098,29 @@ describe('the payment terms the customer signed (AVT-017)', () => {
             signed('20', { used_at: null }), signed('25', { revoked_at: '2026-10-02T10:00:00Z' })];
         await expect(run()).resolves.toMatchObject({ created: 1, failed: 0 });
         expect(draftCalculation().payment_terms).toMatchObject({ due_days: 30 });
+    });
+});
+
+describe('two invoices of the same contract in one run', () => {
+    it('are priced and locked one after the other, so an attested manual line is counted on one of them only', async () => {
+        const [first] = state.tables.billing_underlays;
+        state.tables.billing_underlays.push({ ...first, id: 'underlay-A2' });
+        const locked = vi.mocked(loadLockedUnderlayPricingWithCore);
+        locked.mockClear();
+        const ordinary = locked.getMockImplementation()!;
+        let running = 0, most = 0;
+        locked.mockImplementation(async (input) => {
+            most = Math.max(most, running += 1);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            running -= 1;
+            return ordinary(input);
+        });
+        try {
+            await prepareInvoiceDraftsForReview({ companyId: 'company-A', billingMonth: '2026-11', environment: 'test', provider: 'file_export', actorUserId: 'actor-A' });
+            expect(locked.mock.calls.map(([input]) => input.billingUnderlayId)).toEqual(expect.arrayContaining(['underlay-A', 'underlay-A2']));
+            expect(most).toBe(1);
+        } finally {
+            locked.mockImplementation(ordinary);
+        }
     });
 });

@@ -208,7 +208,7 @@ export default function CustomerSiteForm({
  <Input
  name="facility_id"
  label="Anläggnings-ID"
- defaultValue={site?.facility_id}
+ defaultValue={site?.facility_id ?? site?.claimed_facility_id}
  />
 
  <label className="grid gap-2">

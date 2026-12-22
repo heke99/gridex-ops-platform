@@ -1,6 +1,8 @@
 import 'server-only'
 
 import { requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
+import { saveInvoiceCopiesAfterIssue } from '@/lib/billing/issuedInvoiceCopies'
+import { databaseRefusal, DatabaseRefusalError } from '@/lib/errors/databaseRefusals'
 import { requirePermissionServer } from '@/lib/auth/requirePermissionServer'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
@@ -245,6 +247,7 @@ export async function issueConsolidatedInvoiceForAdmin(input: { invoiceId: strin
     if (recorded.error?.message === 'invoice_group_review_changed') throw new Error('Samlingsfakturans underlag har ändrats. Läs om och granska fakturan igen.')
     if (recorded.error) throw new Error('Samlingsfakturans obligatoriska uppgifter kunde inte sparas. Fakturan är inte utfärdad.')
   }
+  saveInvoiceCopiesAfterIssue(companyId)
   const { data, error } = await supabaseService.rpc('gridex_finish_consolidated_invoice_v1', {
     p_company_id: companyId, p_invoice_id: invoiceId, p_actor_user_id: user.id,
     p_review_hash: reviewHash, p_outcome: 'issued',
@@ -273,6 +276,8 @@ export async function issueConsolidatedInvoiceForAdmin(input: { invoiceId: strin
     }
     const groupError = readInvoiceGroupMutationErrorCode(error)
     if (groupError) return { success: false, groupError } as const
+    const refusal = databaseRefusal(error)
+    if (refusal) throw new DatabaseRefusalError(refusal, error)
     throw new Error('Utfärdandekvittot kunde inte bekräftas. Läs om fakturans status.')
   }
   return { success: true } as const

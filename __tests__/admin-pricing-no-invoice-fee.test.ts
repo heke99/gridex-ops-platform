@@ -16,7 +16,7 @@ describe('price-engine page units', () => {
 
   it('the help text gives no kr/faktura example and says there is no invoice fee', () => {
     expect(PRICE_UNIT_HELP_TEXT).not.toContain('kr/faktura')
-    expect(PRICE_UNIT_HELP_TEXT).toContain('ingen fakturaavgift')
+    expect(PRICE_UNIT_HELP_TEXT).toContain('får enligt lag inte ha någon fakturaavgift')
     expect(PRICE_UNIT_HELP_TEXT).toContain('förvaltningsavgift per faktura för portföljavtal')
   })
 

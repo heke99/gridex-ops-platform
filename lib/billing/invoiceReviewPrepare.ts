@@ -20,6 +20,7 @@ import { FROZEN_PAYMENT_TERMS_SOURCE } from '@/lib/billing/invoiceApprovalSnapsh
 import { allowedPaymentTermsDays, billingSettingsMissingFields } from '@/lib/billing/billingSettingsModel'
 
 type Row = Record<string, unknown>
+type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -143,6 +144,15 @@ function requireMatchingIdentity(row: Row, keys: string[], expected: string) {
   }
 }
 
+/** A point that has a new customer still belongs to the previous customer's own supply, at that customer's site. */
+async function meterForPeriodCustomer(companyId: string, customerId: string, siteId: string, meter: Row | null): Promise<Row | null> {
+  if (!meter || text(meter.customer_id) === customerId || text(meter.company_id) !== companyId) return meter
+  const { data, error } = await (tenantDb(companyId).from('customer_supply_periods').select('id') as ScopedSelect)
+    .eq('customer_id', customerId).eq('metering_point_id', String(meter.id)).in('status', ['active', 'confirmed_by_grid_owner', 'ending', 'ended']).limit(1)
+  if (error) throw error
+  return (data ?? []).length > 0 ? { ...meter, customer_id: customerId, customer_site_id: siteId, site_id: siteId } : null
+}
+
 async function loadSharedDraftDelivery(input: {
   companyId: string
   customerId: string
@@ -175,12 +185,12 @@ async function loadSharedDraftDelivery(input: {
         .eq('company_id', companyId).eq('customer_id', customerId).eq('id', siteId).maybeSingle(),
       supabaseService.from('metering_points')
         .select('id,company_id,customer_id,customer_site_id,site_id')
-        .eq('company_id', companyId).eq('customer_id', customerId).eq('id', meteringPointId).maybeSingle(),
+        .eq('company_id', companyId).eq('id', meteringPointId).maybeSingle(),
     ])
     if (siteResult.error) throw siteResult.error
     if (meterResult.error) throw meterResult.error
     const site = siteResult.data as Row | null
-    const meter = meterResult.data as Row | null
+    const meter = await meterForPeriodCustomer(companyId, customerId, siteId, meterResult.data as Row | null)
     if (!site || !meter || text(site.id) !== siteId || text(meter.id) !== meteringPointId ||
         text(site.company_id) !== companyId || text(meter.company_id) !== companyId ||
         text(site.customer_id) !== customerId || text(meter.customer_id) !== customerId ||
@@ -862,7 +872,8 @@ export async function prepareInvoiceDraftsForReview(input: {
       }
     }
   }
-  const jobs = ready.filter(underlay => !groupUnderlayIds.has(String(underlay.id))).map((underlay) => async () => {
+  const single = ready.filter(underlay => !groupUnderlayIds.has(String(underlay.id)))
+  const jobs = single.map((underlay) => async () => {
     const underlayId = text(underlay.id) ?? 'unknown'
     try {
       const contractId = text(underlay.customer_contract_id) ?? text(underlay.contract_id)
@@ -886,8 +897,15 @@ export async function prepareInvoiceDraftsForReview(input: {
       errors.push({ billingUnderlayId: underlayId, error: error instanceof Error ? error.message : 'Draftfakturan kunde inte skapas.' })
     }
   })
-  for (let offset = 0; offset < jobs.length; offset += 10) {
-    await Promise.all(jobs.slice(offset, offset + 10).map((run) => run()))
+  const jobsByCustomer = new Map<string, typeof jobs>()
+  jobs.forEach((job, index) => {
+    const customer = String(single[index].customer_id)
+    jobsByCustomer.set(customer, [...(jobsByCustomer.get(customer) ?? []), job])
+  })
+  const customerJobs = [...jobsByCustomer.values()]
+  // One customer's invoices are prepared one at a time: an attested manual line fits any of them and is used by the first.
+  for (let offset = 0; offset < customerJobs.length; offset += 10) {
+    await Promise.all(customerJobs.slice(offset, offset + 10).map(async (runs) => { for (const run of runs) await run() }))
   }
   const blocked = underlays.filter(row => row.status !== 'validated' || row.readiness_status !== 'ready' ||
     invoiceReviewHolds.has(String(row.id))).length

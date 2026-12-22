@@ -15,6 +15,8 @@ export const EXTERNAL_CONTRACT_COMPANY_CLOSED_MESSAGE =
   'Bolaget tar inte emot nya ansökningar just nu.'
 export const EXTERNAL_CONTRACT_COMPANY_UNKNOWN_MESSAGE =
   'Det gick inte att hämta uppgifter om bolaget just nu. Försök igen om en stund.'
+export const EXTERNAL_CONTRACT_TOO_MANY_MESSAGE =
+  'Det har kommit många ansökningar från samma nätverk den senaste timmen. Vänta en stund och försök igen, eller kontakta bolaget.'
 
 const ALLOWED_SUCCESS = new Set([
   EXTERNAL_CONTRACT_SUCCESS_CREATED_MESSAGE,
@@ -27,6 +29,7 @@ const ALLOWED_ERROR = new Set([
   EXTERNAL_CONTRACT_OFFER_UNAVAILABLE_MESSAGE,
   EXTERNAL_CONTRACT_COMPANY_NOT_FOUND_MESSAGE,
   EXTERNAL_CONTRACT_COMPANY_CLOSED_MESSAGE,
+  EXTERNAL_CONTRACT_TOO_MANY_MESSAGE,
   ...FACILITY_ID_INPUT_MESSAGES,
 ])
 

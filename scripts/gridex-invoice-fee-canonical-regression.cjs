@@ -80,7 +80,7 @@ must(
 )
 must(
   /isReservedStandardComponentCode/.test(adminUi) &&
-    /9 kap\. 27 § ellagen/.test(adminUi) &&
+    /inte tas ut enligt lag/.test(adminUi) &&
     !/pappersfakturaavgift/.test(adminUi),
   'standard fees cannot be duplicated as advanced conditional components and no invoice fee is suggested',
 )

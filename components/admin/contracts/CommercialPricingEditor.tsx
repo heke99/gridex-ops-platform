@@ -880,7 +880,7 @@ export default function CommercialPricingEditor({
         brytavgift hanteras i de avtalsgemensamma fälten ovan. Här lägger du
         till egna avgifter eller rabatter med valfritt namn, till exempel ett
         kundvalbart tillägg. Avgift för fakturan eller för pappersfaktura får
-        inte tas ut (9 kap. 27 § ellagen). Namnet syns på kundens faktura. En
+        inte tas ut enligt lag. Namnet syns på kundens faktura. En
         rabatt sänker aldrig fakturan under
         0 kr, och en månadsrad debiteras alltid för hel månad.
       </p>

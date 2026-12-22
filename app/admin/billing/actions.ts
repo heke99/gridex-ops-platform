@@ -1,6 +1,7 @@
 'use server'
 
 import { InvoiceProviderConfigError, requireTenantInvoiceProvider } from '@/lib/billing/providers/registry'
+import { saveInvoiceCopiesAfterIssue } from '@/lib/billing/issuedInvoiceCopies'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -94,6 +95,7 @@ export async function approveAndSendReadyInvoicesAction(formData: FormData) {
   const reviewedSelectionSha256 = shown.length === 1 && typeof shown[0] === 'string' && /^[0-9a-f]{64}$/.test(shown[0]) ? shown[0] : null
   if (!reviewedSelectionSha256) redirectToChangedApprovalSelection(billingMonth)
 
+  saveInvoiceCopiesAfterIssue(companyId)
   const result = await approveAndSendReadyInvoicesForMonth({
     companyId,
     billingMonth,

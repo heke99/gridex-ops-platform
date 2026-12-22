@@ -1407,10 +1407,16 @@ export async function processWebsiteCustomerApplication(input: {
       statement: body.pre_contract_information,
       acceptedAt: agreementAcceptedAt,
     });
-    const customerSignatureRequired = Boolean(contract && publicOffer && selectedOfferReference) && !preContractInformation.shown;
+    // Nor may an applicant who only wrote an existing customer's personnummer bind that customer:
+    // the signing link goes to the address stored on the customer, never the one in the application.
+    // Staff who linked the application to the customer confirmed the identity in the review.
+    const identityConfirmed = Boolean(input.reviewed) || portalAccess.identityConfirmed;
+    const signatureRefusedReason = !preContractInformation.shown ? preContractInformation.reason
+      : identityConfirmed ? null : "identity_not_confirmed";
+    const customerSignatureRequired = Boolean(contract && publicOffer && selectedOfferReference) && signatureRefusedReason !== null;
     if (customerSignatureRequired) {
       responsePayload.contract_status = contract?.status ?? null;
-      responsePayload.contract_signature = { status: "customer_signature_required", reason: preContractInformation.shown ? null : preContractInformation.reason };
+      responsePayload.contract_signature = { status: "customer_signature_required", reason: signatureRefusedReason };
     } else if (contract && publicOffer && selectedOfferReference) {
       responsePayload.contract_signature = { status: "signed", reason: null };
       // AVT-094 and AVT-091: the separate dynamic-price consent and the
@@ -1635,6 +1641,7 @@ export async function processWebsiteCustomerApplication(input: {
           legal_acceptance_ids: legalAcceptanceIds,
           agreement_confirmation_eligible: agreementConfirmationEligible,
           customer_signature_required: customerSignatureRequired,
+          customer_identity_confirmed: identityConfirmed,
           portal_identity_submission_mode: portalIdentitySubmissionMode,
           portal_identity_id: effectivePortalIdentityId,
           customer_portal_linked: Boolean(portalLink?.accountId && portalLink.identityId),

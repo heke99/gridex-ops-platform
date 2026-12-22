@@ -20,6 +20,7 @@ import {
   type ConsumptionEstimate,
 } from "@/lib/billing/consumptionEstimate";
 import { meteringResolutionForContract } from "@/lib/metering/contractMeteringResolution";
+import { approvedEstimateResult, estimateProposal, type EstimateProposal } from "@/lib/billing/estimatedUnderlay";
 import { ensureHistoricalMeteringRequest } from "@/lib/billing/historyRequest";
 import { storeUnderlayGenerationReceipt } from "@/lib/billing/underlayGenerationReceipt";
 import { isUuid } from "@/lib/validation/uuid";
@@ -30,6 +31,7 @@ import {
   edielNormalTimeMonth,
   instantMicros,
   localDateBoundary,
+  contractSegmentEnd,
   marketEndExtensionEnd,
   monthBoundaryWindows,
   object,
@@ -72,6 +74,7 @@ type UnderlayResult = {
     start: string;
     end: string;
   };
+  estimateProposal?: EstimateProposal;
 };
 
 const PAGE_SIZE = 1_000;
@@ -834,13 +837,16 @@ async function reviewLockedEstimateReconciliations(input: {
 
     const itemsResult = await supabaseService
       .from("billing_underlay_items")
-      .select("source_normalized_metering_value_id")
+      .select("source_normalized_metering_value_id,source_table")
       .eq("company_id", input.companyId)
       .eq("billing_underlay_id", originalId)
       .order("source_normalized_metering_value_id", { ascending: true, nullsFirst: true })
       .limit(1);
     if (itemsResult.error) throw itemsResult.error;
-    const missingSource = !itemsResult.data?.[0]?.source_normalized_metering_value_id;
+    const firstItem = itemsResult.data?.[0];
+    // N26: an approved estimate has its own evidence instead of a metering value.
+    const missingSource = !firstItem?.source_normalized_metering_value_id &&
+      !(firstItem?.source_table === "consumption_estimate" && text(object(payload.estimate).approval_id));
     if (missingSource) {
       reviews.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
         sourceRows: finalRows.length,
@@ -1075,6 +1081,8 @@ type GenerateUnderlaysInput = {
   meteringPointId?: string | null;
   automationRun?: { id: string; lockToken: string };
   intentKey?: string;
+  /** N26: also return the estimates staff can approve for periods without metering values. */
+  proposeEstimates?: boolean;
 };
 
 function isPriceTimelineConflict(issue: JsonRecord): boolean {
@@ -1455,6 +1463,9 @@ async function generateBillingUnderlaysOnce(
           });
           continue;
         }
+        const approvedEstimate = estimationEnabled && canonicalContractDirection === "consumption"
+          ? await approvedEstimateResult({ command: input, entry, meteringPointId, priceArea: contractAreaContext.priceArea, rows: [], warnings: [] }) : null;
+        if (approvedEstimate) { results.push(approvedEstimate); continue; }
         // History can describe missing consumption, but does not supply a
         // normalized source value that can be used for a billing item.
         const estimationWindows = [{ start: Date.parse(entry.start), end: Date.parse(entry.end) }];
@@ -1482,6 +1493,7 @@ async function generateBillingUnderlaysOnce(
               "estimated_source_missing: Uppskattad förbrukning saknar kvalificerade mätvärden för perioden. Fakturaunderlaget väntar på mätvärden.",
               "missing_meter_values: Mätvärden saknas i fakturasegmentet.",
             ],
+            ...estimateProposal(input, entry, estimate),
           });
           continue;
         }
@@ -1650,7 +1662,7 @@ async function generateBillingUnderlaysOnce(
         }
         // A segment extended to the confirmed market end is capped at the
         // contract end, so the contract must cover all of it.
-        if (!contractCoversSegment(contract, entry.start, entry.end)) {
+        if (!contractCoversSegment(contract, entry.start, contractSegmentEnd(period, entry.end))) {
           warnings.push(
             "Avtalets giltighet täcker inte hela fakturasegmentet.",
           );
@@ -1766,6 +1778,9 @@ async function generateBillingUnderlaysOnce(
           entry.start,
           entry.end,
         );
+        const approvedEstimate = coverage.missing > 0 && estimationEnabled && energyDirection === "consumption"
+          ? await approvedEstimateResult({ command: input, entry, meteringPointId, priceArea: contractAreaContext.priceArea, rows: segmentRows, warnings }) : null;
+        if (approvedEstimate) { results.push(approvedEstimate); continue; }
         // A history estimate does not establish a source for missing intervals.
         let gapEstimate: ConsumptionEstimate | null = null;
         const estimationWindows = coverage.missing > 0 && estimationEnabled && energyDirection === "consumption" && contract
@@ -1818,6 +1833,7 @@ async function generateBillingUnderlaysOnce(
               "estimated_source_missing: Uppskattad förbrukning saknar kvalificerade mätvärden för perioden. Fakturaunderlaget väntar på mätvärden.",
               ...(preliminary?.warning ? [preliminary.warning] : []),
             ])],
+            ...(warnings.length === 0 ? estimateProposal(input, entry, gapEstimate) : {}),
           });
           continue;
         }

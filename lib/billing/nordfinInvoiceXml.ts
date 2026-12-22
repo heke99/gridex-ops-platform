@@ -209,7 +209,7 @@ export function renderNordfinInvoiceXml(rows: InvoiceFileRow[], options: Nordfin
       out.push(el('Total', amount(total), '        '))
       out.push('      </InvoiceRowsSpecification>')
     }
-    // QB21: one row per deducted credit note and VAT rate, negative, as the database derived and allocated it.
+    // QB21: one row per deducted credit note and VAT rate, as the database derived and allocated it.
     for (const note of row.credit_deductions ?? []) {
       for (const credit of note.rows) {
         const vatPercent = Number(credit.vatRate) * 100

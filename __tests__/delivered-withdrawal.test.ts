@@ -8,6 +8,7 @@ type Row = Record<string, unknown>
 const tables: Record<string, Row[]> = {}
 const calls: Array<{ fn: string; args: Row }> = []
 const mails: Row[] = []
+const decisionMails: Row[] = []
 let answer: (fn: string, args: Row) => { data: unknown; error: unknown }
 let failing: string | null = null
 let actionAccess: () => Promise<{ userId: string }>
@@ -33,6 +34,7 @@ vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: async () => ({}), requireCompanyOperationalActionAccess: () => actionAccess() }))
 vi.mock('@/lib/tenant/entityGuards', () => ({ loadCustomerTenantContext: async () => ({ companyId: 'company-a' }) }))
 vi.mock('@/lib/customer-legal/withdrawalReceiptEmail', () => ({ queueWithdrawalReceiptEmail: async (input: Row) => { mails.push(input); return 'queued' } }))
+vi.mock('@/lib/customer-legal/withdrawalEmail', async (original) => ({ ...await original<object>(), queueWithdrawalEmail: async (input: Row) => { decisionMails.push(input); return 'queued' } }))
 vi.mock('@/lib/email/withdrawalLateNotice', () => ({ queueWithdrawalLateNotice: async () => { throw new Error('staff never triggers the late notice') } }))
 vi.mock('@/lib/billing/invoiceReadiness', () => ({ assertBillingPeriodOpen: async () => undefined }))
 vi.mock('@/lib/pricing/priceSourceResolver', () => ({
@@ -44,7 +46,9 @@ vi.mock('@/lib/pricing/priceSourceResolver', () => ({
 
 import DeliveredWithdrawalForm from '@/components/admin/customers/contracts/DeliveredWithdrawalForm'
 import { deliveredWithdrawalAction } from '@/app/admin/customers/[id]/contracts/[contractId]/delivered-withdrawal-actions'
-import { canRegisterDeliveredWithdrawal, type WithdrawalSettlement } from '@/lib/customer-contracts/withdrawalSettlement'
+import { canRegisterContractWithdrawal, type WithdrawalSettlement } from '@/lib/customer-contracts/withdrawalSettlement'
+import type { ContractWithdrawal } from '@/lib/customer-contracts/withdrawalDecision'
+import { listContractWithdrawals } from '@/lib/customer-contracts/withdrawalDecisionStore'
 import { listWithdrawalSettlements } from '@/lib/customer-contracts/withdrawalSettlementStore'
 import { calculatePricingPreviewForUnderlay } from '@/lib/pricing/engine'
 
@@ -60,7 +64,7 @@ const message = async (values: Row) => (await run(values) as { message: string }
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-12-14T09:00:00Z'), toFake: ['Date'] })
-  calls.length = 0; mails.length = 0; failing = null
+  calls.length = 0; mails.length = 0; decisionMails.length = 0; failing = null
   for (const key of Object.keys(tables)) delete tables[key]
   tables.customers = [{ id: CUSTOMER, company_id: 'company-a', customer_type: 'private', full_name: 'Test Kund', email: 'kund@example.test' }]
   tables.customer_contracts = [{ id: CONTRACT, company_id: 'company-a', customer_id: CUSTOMER, metering_point_id: uuid(4), status: 'active', contract_name: 'Elavtal', signed_at: '2026-12-01T08:00:00Z', actual_start_date: '2026-12-03',
@@ -126,8 +130,8 @@ describe('beslut om ersättning', () => {
   const settlement = (over: Partial<WithdrawalSettlement> = {}, assessment: Row = {}): WithdrawalSettlement => ({ contractId: CONTRACT, status: 'open', receivedOn: '2026-12-10', reason: null, choiceRequired: false, releasable: true,
     assessment: { entitled: true, reasons: [], earlyStartRequestedAt: '2026-12-01T07:59:00Z', informationVersion: 'v3', deliveredFrom: '2026-12-03', deliveredTo: '2026-12-09', deliveredKwh: '100', months: [{ month: '2026-12', kwh: '100' }],
       issuedInvoices: [], ...assessment } as WithdrawalSettlement['assessment'], ...over })
-  const card = (view: Parameters<typeof DeliveredWithdrawalForm>[0]['view'], canRegister = false) =>
-    renderToStaticMarkup(createElement(DeliveredWithdrawalForm, { customerId: CUSTOMER, contractId: CONTRACT, view, unavailable: false, canRegister, canDecide: true, today: '2026-12-14' }))
+  const card = (view: Parameters<typeof DeliveredWithdrawalForm>[0]['view'], canRegister = false, withdrawal: ContractWithdrawal | null = null) =>
+    renderToStaticMarkup(createElement(DeliveredWithdrawalForm, { customerId: CUSTOMER, contractId: CONTRACT, withdrawal, view, unavailable: false, canRegister, canDecide: true, today: '2026-12-14' }))
 
   it('räknar beloppet på avtalets elpris och påslag för levererad mängd, utan månadsavgift', async () => {
     answer = () => ({ data: [settlement()], error: null })
@@ -150,15 +154,99 @@ describe('beslut om ersättning', () => {
     expect(html).not.toMatch(/information_not_proven|early_start/)
   })
 
-  it('efter ett avtalsbyte väljs leveransens avtal först, och registreringen visas bara för levererade avtal', () => {
+  it('efter ett avtalsbyte väljs leveransens avtal först, och registreringen visas från signeringen, även före leveransstarten', () => {
     expect(card({ settlement: settlement({ choiceRequired: true }), amount: null })).not.toContain('Godkänn beslutet')
     expect(card(null, true)).toContain('name="received_on"')
     expect(card(null)).toBe('')
     const contract = { status: 'active', signed_at: '2026-12-01T08:00:00Z', actual_start_date: '2026-12-03' }
-    expect(canRegisterDeliveredWithdrawal(contract, '2026-12-14')).toBe(true)
-    expect(canRegisterDeliveredWithdrawal({ ...contract, status: 'signed' }, '2026-12-14')).toBe(false)
-    expect(canRegisterDeliveredWithdrawal({ ...contract, actual_start_date: null }, '2026-12-14')).toBe(false)
-    expect(canRegisterDeliveredWithdrawal({ ...contract, signed_at: '2025-01-01T08:00:00Z' }, '2026-12-14')).toBe(false)
+    expect(canRegisterContractWithdrawal(contract, '2026-12-14')).toBe(true)
+    expect(canRegisterContractWithdrawal({ ...contract, status: 'signed' }, '2026-12-14')).toBe(true)
+    for (const status of ['draft', 'pending_signature', 'cancelled']) expect(canRegisterContractWithdrawal({ ...contract, status }, '2026-12-14')).toBe(false)
+    expect(canRegisterContractWithdrawal({ ...contract, signed_at: '2025-01-01T08:00:00Z' }, '2026-12-14')).toBe(false)
+  })
+})
+
+describe('ånger före leveransstart och prövning av en sen ånger', () => {
+  const DECISION = { id: uuid(50), decision: 'valid', reason: 'Informationen saknades', decidedAt: '2026-12-14T09:00:00Z', decidedBy: ACTOR }
+  /** Databasens beslut: ärendet är stängt med beslutet och avtalet är avslutat. */
+  const decides = (metadata: Row = DECISION, contractStatus = 'cancelled') => {
+    const register = answer
+    answer = (fn, args) => {
+      if (fn !== 'gridex_decide_customer_withdrawal_v1' && fn !== 'gridex_decide_withdrawal_settlement_v1') return register(fn, args)
+      tables.customer_cases = [{ id: uuid(20), company_id: 'company-a', customer_id: CUSTOMER, case_type: 'withdrawal', customer_contract_id: CONTRACT, status: 'resolved', withdrawal_requested_at: '2026-12-10T11:00:00Z',
+        metadata: { withdrawalDecision: metadata } }]
+      tables.customer_contracts[0].status = contractStatus
+      return { data: { status: 'decided', message: 'Beslutet är sparat.' }, error: null }
+    }
+  }
+  beforeEach(() => { Object.assign(tables.customer_contracts[0], { status: 'signed', actual_start_date: null, metering_point_id: null }) })
+
+  it('en ånger inom fristen före leveransstart avslutar avtalet direkt och kunden får kvitto och besked', async () => {
+    decides()
+    const state = await run({ received_on: '2026-12-10', received_channel: 'phone' })
+    expect(state).toMatchObject({ status: 'done', message: expect.stringMatching(/Kvittot|Beslutet är sparat/) })
+    expect(calls.map((call) => call.fn)).toEqual(['gridex_register_staff_withdrawal_v1', 'gridex_decide_customer_withdrawal_v1'])
+    expect(calls[1].args).toMatchObject({ p_company_id: 'company-a', p_customer_id: CUSTOMER, p_contract_id: CONTRACT, p_decision: 'valid', p_actor_user_id: ACTOR })
+    expect(mails).toHaveLength(1)
+    expect(decisionMails).toEqual([expect.objectContaining({ to: 'kund@example.test', idempotencyKey: `withdrawal-decision:${uuid(50)}`, emailType: 'withdrawal.decision' })])
+  })
+
+  it('misslyckas avslutet är ångern ändå registrerad och personalen får veta vad som återstår', async () => {
+    const register = answer
+    answer = (fn, args) => fn === 'gridex_decide_customer_withdrawal_v1' ? { data: null, error: { message: 'deadlock detected' } } : register(fn, args)
+    expect(await message({ received_on: '2026-12-10', received_channel: 'phone' })).toMatch(/Ångern är registrerad.*Välj Ångern gäller/)
+  })
+
+  it('en sen ånger registreras för prövning utan att avtalet avslutas', async () => {
+    const register = answer
+    answer = (fn, args) => {
+      const result = register(fn, args)
+      if (fn === 'gridex_register_staff_withdrawal_v1') ((result.data as Row).details as Row).withinDeadline = false
+      return result
+    }
+    vi.setSystemTime(new Date('2026-12-28T09:00:00Z'))
+    expect(await message({ received_on: '2026-12-20', received_channel: 'phone' })).toMatch(/Pröva vilken ångerinformation/)
+    expect(calls.map((call) => call.fn)).not.toContain('gridex_decide_customer_withdrawal_v1')
+  })
+
+  it('beslutet kräver ett val och ett skäl, och kunden får skälet', async () => {
+    expect(await message({ intent: 'decide', decision: 'kanske', reason: 'Prövat' })).toMatch(/Välj om ångern gäller/)
+    expect(await message({ intent: 'decide', decision: 'invalid', reason: ' ' })).toMatch(/Ange skälet/)
+    expect(calls).toEqual([])
+    decides({ ...DECISION, decision: 'invalid', reason: 'Du fick informationen den 1 december' }, 'signed')
+    expect(await message({ intent: 'decide', decision: 'invalid', reason: 'Du fick informationen den 1 december' })).toMatch(/Beslutet är sparat\. Beskedet skickas/)
+    const { text } = await (decisionMails[0].content as () => Promise<{ text: string }>)()
+    expect(text).toMatch(/Ångern gäller inte\. Avtalet fortsätter att gälla\./)
+    expect(text).toContain('Skäl: Du fick informationen den 1 december')
+  })
+
+  it('beskedet säger att fullmakten är återkallad och när pengarna betalas tillbaka', async () => {
+    decides()
+    tables.customer_refunds = [{ company_id: 'company-a', customer_id: CUSTOMER, source_type: 'withdrawal', contract_id: CONTRACT, amount_inc_vat: 500, due_on: '2026-12-24', status: 'open' }]
+    await run({ intent: 'decide', decision: 'valid', reason: 'Informationen saknades' })
+    const { text } = await (decisionMails[0].content as () => Promise<{ text: string }>)()
+    for (const part of ['ångern gäller. Avtalet är avslutat.', 'Vi fortsätter inte med bytet', 'Fullmakten som du lämnade med avtalet är återkallad.', 'tillbaka senast 2026-12-24']) expect(text).toContain(part)
+  })
+
+  const html = (withdrawal: ContractWithdrawal, view: Parameters<typeof DeliveredWithdrawalForm>[0]['view'] = null, canDecide = true) =>
+    renderToStaticMarkup(createElement(DeliveredWithdrawalForm, { customerId: CUSTOMER, contractId: CONTRACT, withdrawal, view, unavailable: false, canRegister: false, canDecide, today: '2026-12-14' })).replace(/\u00a0/g, ' ')
+  const open: ContractWithdrawal = { caseId: uuid(20), receivedOn: '2026-12-20', open: true, withinDeadline: false, decision: null, refunds: [] }
+
+  it('kortet visar valet, beslutet och återbetalningen med belopp och sista dag', async () => {
+    expect(html(open)).toMatch(/value="valid"[\s\S]*value="invalid"/)
+    expect(html({ ...open, withinDeadline: true })).not.toContain('value="invalid"')
+    expect(html(open, null, false)).not.toContain('name="decision"')
+    const decided = html({ ...open, open: false, decision: { id: uuid(50), decision: 'valid', reason: 'Informationen saknades', decidedOn: '2026-12-21' }, refunds: [{ amountIncVat: '500.00', dueOn: '2027-01-03', status: 'open' }] })
+    expect(decided).toContain('Beslut 2026-12-21: ångern gäller.')
+    expect(decided).toContain('Betala tillbaka 500,00 kr till kunden senast 2027-01-03')
+    expect(decided).not.toContain('name="decision"')
+  })
+
+  it('kortet läser det ärende som gäller, i kundens bolag', async () => {
+    const row = { company_id: 'company-a', customer_id: CUSTOMER, case_type: 'withdrawal', customer_contract_id: CONTRACT, withdrawal_requested_at: '2026-12-10T11:00:00Z' }
+    tables.customer_cases = [{ ...row, id: uuid(21), status: 'resolved', metadata: { withdrawalDecision: { ...DECISION, decision: 'invalid' } } },
+      { ...row, id: uuid(22), status: 'action_required', metadata: { informationReviewRequired: true } }, { ...row, id: uuid(23), company_id: 'company-b', status: 'action_required', metadata: {} }]
+    expect((await listContractWithdrawals('company-a', CUSTOMER)).get(CONTRACT)).toMatchObject({ caseId: uuid(22), open: true, withinDeadline: false, receivedOn: '2026-12-10' })
   })
 })
 

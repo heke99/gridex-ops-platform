@@ -142,7 +142,7 @@ function sellerExtraFields(seller: CapwaySeller) {
 
 /**
  * FK-02 / QB21: the Capway request shape of deducted credit notes, on the direct and the sale (purchase) path
- * alike: one negative debt row per credit note and VAT rate, ex. VAT, in the same debt as the invoice's own
+ * alike: one debt row per credit note and VAT rate (negative, except a credited compensation), ex. VAT, in the same debt as the invoice's own
  * rows, so the debt's originalPrincipal + originalVat is the amount to pay. The reservations (v3 and
  * gridex_reserve_purchase_capway_invoice_v1) check exactly rowReference, itemNetAmount, rowPrincipalAmount,
  * vatAmount and includingVAT of the rows whose rowReference starts with KR-; everything else here (texts,

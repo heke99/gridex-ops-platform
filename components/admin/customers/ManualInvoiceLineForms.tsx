@@ -34,8 +34,8 @@ function Hidden({ target, lineId }: { target: Target; lineId?: string }) {
 }
 
 /** requestKey is new for every rendered card, so the same form sent twice gives one line. */
-export function ManualInvoiceLineCreateForm({ target, contracts, requestKey, feeRequirement }: {
-  target: Target; contracts: Array<{ id: string; label: string }>; requestKey: string; feeRequirement: string
+export function ManualInvoiceLineCreateForm({ target, contracts, requestKey, feeRequirement, feeTypes }: {
+  target: Target; contracts: Array<{ id: string; label: string }>; requestKey: string; feeRequirement: string; feeTypes: Record<string, string>
 }) {
   const [state, formAction, pending] = useActionState(createManualInvoiceLineAction, initialState)
   return (
@@ -74,14 +74,13 @@ export function ManualInvoiceLineCreateForm({ target, contracts, requestKey, fee
           <textarea name="reason" required maxLength={1000} rows={2} className={input} />
         </label>
         <p className="text-xs text-slate-700 sm:col-span-2">{feeRequirement}</p>
-        <label className="grid gap-1 text-xs font-medium text-slate-900">Avgiftens stöd
-          <select name="support_kind" className={input} defaultValue="">
-            <option value="">Inget (ersättning eller avdrag)</option>
-            <option value="contract">Det signerade avtalet</option>
-            <option value="law">Lag</option>
+        <label className="grid gap-1 text-xs font-medium text-slate-900">Typ av avgift
+          <select name="fee_type" className={input} defaultValue="">
+            <option value="">Ingen (ersättning eller avdrag)</option>
+            {Object.entries(feeTypes).map(([type, label]) => <option key={type} value={type}>{label}</option>)}
           </select>
         </label>
-        <label className="grid gap-1 text-xs font-medium text-slate-900">Var stödet finns (avtalspunkt eller lagparagraf)
+        <label className="grid gap-1 text-xs font-medium text-slate-900">Var i avtalet avgiften står
           <input name="support_reference" maxLength={300} className={input} />
         </label>
         <button type="submit" disabled={pending} className={primary}>{pending ? 'Sparar…' : 'Spara för attest'}</button>

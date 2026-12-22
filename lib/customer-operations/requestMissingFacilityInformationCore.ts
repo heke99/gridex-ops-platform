@@ -20,6 +20,7 @@
 //
 // Manual e-mail is NOT Ediel: this never creates an ediel_outbox row.
 
+import { FACILITY_WAITING_CODE, FACILITY_WAITING_MESSAGE } from '@/lib/customers/facilityHolder'
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantInsert, tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
@@ -765,6 +766,7 @@ export async function requestMissingFacilityInformation(
   }
 
   // facility_id present -> manual facility request is not needed.
+  if (clean(site.claimed_facility_id)) return blocked('blocked', FACILITY_WAITING_CODE, FACILITY_WAITING_MESSAGE)
   const facilityId = clean(site.facility_id) ?? clean(site.normalized_facility_id)
   const gridFactsMissing = !clean(site.grid_area_code) || !clean(site.price_area_code)
   if (facilityId && !(input.gridFactsRequired && gridFactsMissing)) {

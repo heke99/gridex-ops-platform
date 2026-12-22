@@ -137,6 +137,25 @@ export type SegmentEndCaps = {
 const civilDatePattern = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
+ * The exact end of the closed part of a supply that continued under a new contract, when that part ends with the
+ * grid owner's metered month (Swedish normal time) instead of Swedish midnight; otherwise null. In summer the month's
+ * last hour then belongs to the replaced contract (gridex_billing_source.supply_change_at_v1).
+ */
+export function contractChangeMonthEnd(period: JsonRecord): string | null {
+  const endDate = text(period.end_date), marketEnd = text(period.market_end_at);
+  if (period.source_process !== "contract_change" || period.status !== "ended" || !endDate || !civilDatePattern.test(endDate) || !marketEnd) return null;
+  const meterMonthEnd = Date.parse(`${addDays(endDate, 1)}T00:00:00+01:00`);
+  return Date.parse(marketEnd) === meterMonthEnd && meterMonthEnd > Date.parse(localDateBoundary(addDays(endDate, 1)))
+    ? new Date(meterMonthEnd).toISOString() : null;
+}
+
+/** The end the contract itself must cover: without the metered month's last hour after a contract change. */
+export function contractSegmentEnd(period: JsonRecord, segmentEnd: string): string {
+  const changeEnd = contractChangeMonthEnd(period);
+  return changeEnd !== null && Date.parse(changeEnd) === Date.parse(segmentEnd) ? localDateBoundary(addDays(String(period.end_date), 1)) : segmentEnd;
+}
+
+/**
  * Owner decision 2026-12-19: an ended supply is billed up to the
  * Ediel-confirmed market end when that is later than the civil end, but never
  * past the contract's end (billing end = min(market end, contract end)), and
@@ -154,7 +173,15 @@ export function segmentBounds(
 ): SegmentBounds {
   const contractEnd = caps.contractEndDate && civilDatePattern.test(caps.contractEndDate)
     ? localDateBoundary(addDays(caps.contractEndDate, 1)) : null;
-  const raw = segmentBoundsBeforeMoveOut(period, monthStart, monthEnd, normalTime, contractEnd,
+  // Billed in the same metered months as before the change.
+  const changeEnd = contractChangeMonthEnd(period), changeStart = text(period.market_start_at);
+  // Nothing of the closed part is left in this month: an empty segment that no value touches.
+  if (changeEnd !== null && Date.parse(changeEnd) <= Date.parse(normalTime.start)) return { start: monthEnd, end: monthEnd, missingMarketEnd: false };
+  const raw = changeEnd !== null && changeStart !== null ? {
+    start: new Date(Math.max(Date.parse(normalTime.start), Date.parse(changeStart))).toISOString(),
+    end: new Date(Math.min(Date.parse(normalTime.end), Date.parse(changeEnd))).toISOString(),
+    missingMarketEnd: false,
+  } : segmentBoundsBeforeMoveOut(period, monthStart, monthEnd, normalTime, contractEnd,
     contractEnd === null && caps.openEndedContract === true);
   // A period loaded for a later month only because of its market end, but not
   // extended into it (contract or civil end earlier), has an empty segment.
@@ -173,6 +200,11 @@ export function segmentBounds(
  * Used by the billing gate so the values of the extra days can be billed.
  */
 export function marketEndExtensionEnd(period: JsonRecord, caps: SegmentEndCaps | null | undefined): string | null {
+  const changeEnd = contractChangeMonthEnd(period);
+  if (changeEnd !== null) {
+    const moveOut = caps?.moveOutDate && civilDatePattern.test(caps.moveOutDate) ? localDateBoundary(addDays(caps.moveOutDate, 1)) : null;
+    return moveOut !== null && Date.parse(moveOut) < Date.parse(changeEnd) ? null : changeEnd;
+  }
   if (!caps || period.status !== "ended") return null;
   const endDate = text(period.end_date);
   const marketEnd = text(period.market_end_at);

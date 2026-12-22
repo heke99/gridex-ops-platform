@@ -3,6 +3,7 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { CREDIT_NOTE_DEFAULT_EMAIL_TEMPLATES } from '@/lib/email/creditNoteEmails'
+import { decodeFrozenGroupInvoiceDocument } from '@/lib/billing/frozenGroupInvoiceDocument'
 import { readMigration } from './helpers/canonicalPgliteSchema'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
@@ -266,5 +267,45 @@ describe('the customer mail about a credit note', () => {
       created_at: '2026-11-01T00:00:00Z' }))
     expect((await list(companyA)).map(row => row.creditNoteId)).toEqual(missing.slice(1).map(row => row.creditNoteId))
     await expect(rows(`select public.gridex_list_credit_notes_without_customer_email_v1($1, now(), now())`, [companyA])).rejects.toThrow('credit_note_email_forbidden')
+  })
+})
+
+describe('with a manual compensation at 0 % VAT and the whole invoice creditable (20261222998000, 20261222998100)', () => {
+  const lines = [[{ label: 'Elhandel', ex: 100, vat: 25, rate: '0.25' }, { label: 'Avbrottsersättning', ex: -30, vat: 0, rate: '0' }], [{ label: 'Elhandel', ex: 60, vat: 15, rate: '0.25' }]]
+  const notes = async (invoice: string) => ((await document(invoice)).creditDeductions ?? []) as Array<{ amountIncVat: string; rows: Json[] }>
+  let first: string, second: string, secondHash: string
+  beforeAll(async () => {
+    for (const file of ['20261222891000_mixed_invoice_file_individual_rows_and_credit.sql', '20261222998000_credit_deduction_with_mixed_vat_signs.sql', '20261222998100_full_credit_of_invoice_with_deduction.sql']) await db.exec(readMigration(file))
+    // Takes what earlier tests left to deduct, so that only this describe's credit notes remain.
+    await issue(await draft({ lines: [[{ label: 'Elhandel', ex: 4000, vat: 1000, rate: '0.25' }], [{ label: 'Elhandel', ex: 60, vat: 15, rate: '0.25' }]] }), 'M-0')
+  }, 60_000)
+
+  it('shows the compensation on the document, credits it and deducts exactly the net on the next one', async () => {
+    first = await draft({ lines })
+    const hash = await issue(first, 'M-1')
+    expect(await notes(first)).toEqual([])
+    const shown = decodeFrozenGroupInvoiceDocument(await document(first))
+    expect(shown).toMatchObject({ amountIncVat: '170.00' })
+    expect(shown!.sites[0].pricing[1]).toMatchObject({ description: 'Avbrottsersättning', exVat: '-30.00', vat: '0.00', total: '-30.00' })
+    await deliver(first, hash)
+    const receipt = await credit(await approve(first, hash))
+    expect(receipt).toMatchObject({ amountIncVat: '-170.00', remainingAmountIncVat: '0.00' })
+    expect(receipt.lines[1]).toMatchObject({ label: 'Avbrottsersättning (anläggning 735999100000000000)', amountExVat: '30.00', vatAmount: '0.00' })
+    second = await draft()
+    secondHash = await issue(second, 'M-2')
+    expect(await invoiceRow(second)).toMatchObject({ deducted: '170.00', to_pay: '80.00' })
+    expect((await notes(second)).map(note => note.amountIncVat)).toEqual(['-170.00'])
+    expect((await notes(second))[0].rows).toHaveLength(2)
+  })
+
+  it('credits the whole invoice although 170 kr was deducted on it: the customer paid 170 + 80 and gets 250 back, once', async () => {
+    await deliver(second, secondHash)
+    expect(await credit(await approve(second, secondHash))).toMatchObject({ amountIncVat: '-250.00', remainingAmountIncVat: '0.00' })
+    const third = await draft({ lines: [[{ label: 'Elhandel', ex: 400, vat: 100, rate: '0.25' }], [{ label: 'Elhandel', ex: 60, vat: 15, rate: '0.25' }]] })
+    await issue(third, 'M-3')
+    expect((await notes(third)).map(note => note.amountIncVat)).toEqual(['-250.00'])
+    const fourth = await draft()
+    await issue(fourth, 'M-4')
+    expect(await notes(fourth)).toEqual([])
   })
 })

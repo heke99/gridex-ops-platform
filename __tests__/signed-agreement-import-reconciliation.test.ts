@@ -30,11 +30,12 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
   },
 }) }))
 
+import { UPLOADED_SALE } from './helpers/salesChannelFixture'
 import { importSignedAgreementForContract } from '@/lib/customer-contracts/importSignedAgreement'
 
 const file = new File(['%PDF-1.4\nunit fixture\n%%EOF'], 'signed.pdf', { type: 'application/pdf' })
 const checksum = createHash('sha256').update(Buffer.from('%PDF-1.4\nunit fixture\n%%EOF')).digest('hex')
-const input = { companyId: 'company-a', customerId: 'customer-a', contractId: 'contract-a', siteId: 'site-a', meteringPointId: 'point-a', file, declaredSignedDate: null, dynamicPriceConsentConfirmed: true, actorUserId: 'staff-a' }
+const input = { companyId: 'company-a', customerId: 'customer-a', contractId: 'contract-a', siteId: 'site-a', meteringPointId: 'point-a', file, declaredSignedDate: null, dynamicPriceConsentConfirmed: true, actorUserId: 'staff-a', salesChannel: UPLOADED_SALE }
 const lost = new TypeError('connection lost after commit')
 
 beforeEach(() => {

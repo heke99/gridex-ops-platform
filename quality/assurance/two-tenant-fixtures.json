@@ -777,9 +777,9 @@
    "table": "communication_logs",
    "expected": "error_page",
    "evidence": [
-    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:155#const access = await requireAdminPageAccess({ anyOf: ['contr",
-    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:156#const { companyId } = await loadCustomerTenantContext(custom",
-    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:81#.eq('company_id', scope.companyId)"
+    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:159#const access = await requireAdminPageAccess({ anyOf: ['contr",
+    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:160#const { companyId } = await loadCustomerTenantContext(custom",
+    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:85#.eq('company_id', scope.companyId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -837,7 +837,7 @@
    "table": "manual_inbound_messages",
    "expected": "allow",
    "evidence": [
-    "app/api/admin/mail-review/[id]/attachments/[part]/route.ts:14#const { data, error } = await supabaseService.from('manual_i"
+    "app/api/admin/mail-review/[id]/attachments/[part]/route.ts:15#const { data, error } = await supabaseService.from('manual_i"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1078,8 +1078,8 @@
    "table": "powers_of_attorney",
    "expected": "deny_404",
    "evidence": [
-    "lib/partner-api/core.ts:154#const result = await requireIntegrationApiAccess(request, sc",
-    "lib/partner-api/core.ts:1093#.eq('company_id', context.client.company_id)"
+    "lib/partner-api/core.ts:156#const result = await requireIntegrationApiAccess(request, sc",
+    "lib/partner-api/core.ts:1097#.eq('company_id', context.client.company_id)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1098,8 +1098,8 @@
    "table": "customer_invoice_documents",
    "expected": "deny_404",
    "evidence": [
-    "lib/partner-api/simple.ts:512#async function resolveInvoicePdf(companyId: string, document",
-    "lib/partner-api/simple.ts:539#if (scoped.length === 0) throw new SimplePartnerApiError('In"
+    "lib/partner-api/simple.ts:514#async function resolveInvoicePdf(companyId: string, document",
+    "lib/partner-api/simple.ts:541#if (scoped.length === 0) throw new SimplePartnerApiError('In"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1138,7 +1138,7 @@
    "table": "integration_api_clients",
    "expected": "deny_401",
    "evidence": [
-    "lib/partner-api/core.ts:154#const result = await requireIntegrationApiAccess(request, sc",
+    "lib/partner-api/core.ts:156#const result = await requireIntegrationApiAccess(request, sc",
     "lib/integrations/apiAuth.ts:512#export async function requireIntegrationApiAccess("
    ],
    "coverage": "COVERED",
@@ -1178,8 +1178,8 @@
    "table": "customers",
    "expected": "deny_404",
    "evidence": [
-    "lib/partner-api/core.ts:154#const result = await requireIntegrationApiAccess(request, sc",
-    "lib/partner-api/core.ts:304#.eq('company_id', companyId)"
+    "lib/partner-api/core.ts:156#const result = await requireIntegrationApiAccess(request, sc",
+    "lib/partner-api/core.ts:306#.eq('company_id', companyId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1239,7 +1239,7 @@
    "table": "companies",
    "expected": "redirect_away",
    "evidence": [
-    "app/admin/companies/page.tsx:148#const admin = await requirePlatformAdminAccess()",
+    "app/admin/companies/page.tsx:153#const admin = await requirePlatformAdminAccess()",
     "lib/admin/guards.ts:243#export async function requirePlatformAdminAccess(): Promise<"
    ],
    "coverage": "COVERED",
@@ -1338,8 +1338,8 @@
    "table": "customers",
    "expected": "deny_404",
    "evidence": [
-    "lib/partner-api/simple.ts:381#async function resolveCustomer(companyId: string, reference:",
-    "lib/partner-api/simple.ts:385#.eq('company_id', companyId)"
+    "lib/partner-api/simple.ts:383#async function resolveCustomer(companyId: string, reference:",
+    "lib/partner-api/simple.ts:387#.eq('company_id', companyId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1421,8 +1421,8 @@
    "table": "customer_invoices",
    "expected": "deny_403",
    "evidence": [
-    "app/api/internal/invoices/[id]/credit/route.ts:143#const companyId = await requireAdminOperationalCompany(acces",
-    "app/api/internal/invoices/[id]/credit/route.ts:257#const companyId = await requireAdminOperationalCompany(acces"
+    "app/api/internal/invoices/[id]/credit/route.ts:144#const companyId = await requireAdminOperationalCompany(acces",
+    "app/api/internal/invoices/[id]/credit/route.ts:260#const companyId = await requireAdminOperationalCompany(acces"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1462,9 +1462,9 @@
    "table": "invoice_export_items",
    "expected": "deny_500",
    "evidence": [
-    "app/api/internal/invoices/[id]/provider-status/route.ts:24#const access = await requireAdminApiAccess(['billing_underla",
-    "app/api/internal/invoices/[id]/provider-status/route.ts:26#const companyId = await requireAdminReadableCompany(access.g",
-    "app/api/internal/invoices/[id]/provider-status/route.ts:27#const { data: item, error } = await supabaseService.from('in"
+    "app/api/internal/invoices/[id]/provider-status/route.ts:27#const access = await requireAdminApiAccess(['billing_underla",
+    "app/api/internal/invoices/[id]/provider-status/route.ts:29#const companyId = await requireAdminReadableCompany(access.g",
+    "app/api/internal/invoices/[id]/provider-status/route.ts:30#const { data: item, error } = await supabaseService.from('in"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1610,7 +1610,7 @@
    "table": "customer_sites",
    "expected": "own_only",
    "evidence": [
-    "app/api/v1/customer/portal-bundle/route.ts:360#const context = await requireCustomerPortalApiContext(reques",
+    "app/api/v1/customer/portal-bundle/route.ts:363#const context = await requireCustomerPortalApiContext(reques",
     "app/api/v1/customer/portal-bundle/route.ts:236#companyId: portalContext.companyId, customerIds: [portalCont"
    ],
    "coverage": "COVERED",
@@ -1773,7 +1773,7 @@
    "expected": "own_only",
    "evidence": [
     "app/api/v1/customer-portal/sync/route.ts:273#const auth = await requireIntegrationApiAccess(request, ['cu",
-    "app/api/v1/customer-portal/sync/route.ts:127#.eq('company_id', companyId)"
+    "app/api/v1/customer-portal/sync/route.ts:128#.eq('company_id', companyId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1844,7 +1844,7 @@
     "app/admin/whitelabel/portfolio/scope.ts:29#const tenants = await getWhiteLabelPortfolioOverview(platform.id, range.month)",
     "app/admin/whitelabel/portfolio/scope.ts:39#const selected = companyId ? tenants.find(row => row.companyId === companyId) : null",
     "app/admin/whitelabel/portfolio/scope.ts:40#if (companyId && !selected) {",
-    "lib/analytics/customerPortfolio.ts:151#const { count, data, error } = await supabase.rpc('gridex_whitelabel_portfolio_overview', {"
+    "lib/analytics/customerPortfolio.ts:152#const { count, data, error } = await supabase.rpc('gridex_whitelabel_portfolio_overview', {"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1864,8 +1864,8 @@
    "table": "customer_erasure_ledger",
    "expected": "deny_403",
    "evidence": [
-    "app/admin/gdpr/ledger/route.ts:14#const access = await requireAdminActionAccess({ allOf: [CUST",
-    "app/admin/gdpr/ledger/route.ts:17#companyId = await assertUserCanOperateCompany(access.userId,"
+    "app/admin/gdpr/ledger/route.ts:15#const access = await requireAdminActionAccess({ allOf: [CUST",
+    "app/admin/gdpr/ledger/route.ts:18#companyId = await assertUserCanOperateCompany(access.userId,"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1945,8 +1945,8 @@
    "table": "actor_test_results",
    "expected": "redirect_away",
    "evidence": [
-    "app/admin/platform/actor-testing/[companyId]/evidence/csv/route.ts:11#await requirePlatformAdminAccess()",
-    "app/admin/platform/actor-testing/[companyId]/evidence/csv/route.ts:13#const pkg = await buildActorTestingEvidencePackage(companyId"
+    "app/admin/platform/actor-testing/[companyId]/evidence/csv/route.ts:12#await requirePlatformAdminAccess()",
+    "app/admin/platform/actor-testing/[companyId]/evidence/csv/route.ts:14#const pkg = await buildActorTestingEvidencePackage(companyId"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1965,8 +1965,8 @@
    "table": "actor_test_results",
    "expected": "redirect_away",
    "evidence": [
-    "app/admin/platform/actor-testing/[companyId]/evidence/pdf/route.ts:17#await requirePlatformAdminAccess()",
-    "app/admin/platform/actor-testing/[companyId]/evidence/pdf/route.ts:19#const pkg = await buildActorTestingEvidencePackage(companyId"
+    "app/admin/platform/actor-testing/[companyId]/evidence/pdf/route.ts:18#await requirePlatformAdminAccess()",
+    "app/admin/platform/actor-testing/[companyId]/evidence/pdf/route.ts:20#const pkg = await buildActorTestingEvidencePackage(companyId"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1985,9 +1985,9 @@
    "table": "actor_test_results",
    "expected": "deny_403",
    "evidence": [
-    "app/admin/whitelabel/actor-testing/[companyId]/evidence/csv/route.ts:12#const admin = await requireAdminAccess()",
-    "app/admin/whitelabel/actor-testing/[companyId]/evidence/csv/route.ts:14#const allowed = await userCanManageActorTestingForCompany(ad",
-    "app/admin/whitelabel/actor-testing/[companyId]/evidence/csv/route.ts:15#if (!allowed) return new Response('Forbidden', { status: 403",
+    "app/admin/whitelabel/actor-testing/[companyId]/evidence/csv/route.ts:13#const admin = await requireAdminAccess()",
+    "app/admin/whitelabel/actor-testing/[companyId]/evidence/csv/route.ts:15#const allowed = await userCanManageActorTestingForCompany(ad",
+    "app/admin/whitelabel/actor-testing/[companyId]/evidence/csv/route.ts:16#if (!allowed) return new Response('Forbidden', { status: 403",
     "lib/ediel/actorTesting.ts:886#const platformIds = await listWhiteLabelPlatformIdsForUser(u",
     "lib/ediel/actorTesting.ts:897#return nonEmpty(platformId) && platformIds.includes(platform"
    ],
@@ -2008,9 +2008,9 @@
    "table": "actor_test_results",
    "expected": "deny_403",
    "evidence": [
-    "app/admin/whitelabel/actor-testing/[companyId]/evidence/pdf/route.ts:18#const admin = await requireAdminAccess()",
-    "app/admin/whitelabel/actor-testing/[companyId]/evidence/pdf/route.ts:20#const allowed = await userCanManageActorTestingForCompany(ad",
-    "app/admin/whitelabel/actor-testing/[companyId]/evidence/pdf/route.ts:21#if (!allowed) return new Response('Forbidden', { status: 403"
+    "app/admin/whitelabel/actor-testing/[companyId]/evidence/pdf/route.ts:19#const admin = await requireAdminAccess()",
+    "app/admin/whitelabel/actor-testing/[companyId]/evidence/pdf/route.ts:21#const allowed = await userCanManageActorTestingForCompany(ad",
+    "app/admin/whitelabel/actor-testing/[companyId]/evidence/pdf/route.ts:22#if (!allowed) return new Response('Forbidden', { status: 403"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2293,9 +2293,9 @@
    "table": "actor_test_results",
    "expected": "deny_403",
    "evidence": [
-    "app/admin/whitelabel/actor-testing/[companyId]/evidence/raw/route.ts:12#const admin = await requireAdminAccess()",
-    "app/admin/whitelabel/actor-testing/[companyId]/evidence/raw/route.ts:14#const allowed = await userCanManageActorTestingForCompany(admin.userId, companyId",
-    "app/admin/whitelabel/actor-testing/[companyId]/evidence/raw/route.ts:15#if (!allowed) return new Response('Forbidden', { status: 403 })"
+    "app/admin/whitelabel/actor-testing/[companyId]/evidence/raw/route.ts:13#const admin = await requireAdminAccess()",
+    "app/admin/whitelabel/actor-testing/[companyId]/evidence/raw/route.ts:15#const allowed = await userCanManageActorTestingForCompany(admin.userId, companyId",
+    "app/admin/whitelabel/actor-testing/[companyId]/evidence/raw/route.ts:16#if (!allowed) return new Response('Forbidden', { status: 403 })"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2314,8 +2314,8 @@
    "table": "actor_test_results",
    "expected": "redirect_away",
    "evidence": [
-    "app/admin/platform/actor-testing/[companyId]/evidence/raw/route.ts:11#await requirePlatformAdminAccess()",
-    "app/admin/platform/actor-testing/[companyId]/evidence/raw/route.ts:13#const pkg = await buildActorTestingEvidencePackage(companyId)"
+    "app/admin/platform/actor-testing/[companyId]/evidence/raw/route.ts:12#await requirePlatformAdminAccess()",
+    "app/admin/platform/actor-testing/[companyId]/evidence/raw/route.ts:14#const pkg = await buildActorTestingEvidencePackage(companyId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2402,7 +2402,7 @@
    "expected": "deny_404",
    "evidence": [
     "app/api/v1/website/customer-applications/[applicationId]/route.ts:37#companyId: auth.context.companyId",
-    "lib/website/customerApplicationStatus.ts:364#.eq('company_id', input.companyId)"
+    "lib/website/customerApplicationStatus.ts:365#.eq('company_id', input.companyId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2443,7 +2443,7 @@
    "expected": "own_only",
    "evidence": [
     "app/api/v1/customer/powers-of-attorney/route.ts:24#companyId: context.client.company_id,",
-    "lib/customer-portal/apiData.ts:237#.eq('customer_id', input.context.customerId)"
+    "lib/customer-portal/apiData.ts:238#.eq('customer_id', input.context.customerId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2463,7 +2463,7 @@
    "expected": "own_only",
    "evidence": [
     "app/api/v1/customer/legal-acceptances/route.ts:56#requireCustomerPortalApiContext(request, ['customer_legal.read'])",
-    "lib/customer-portal/apiData.ts:237#.eq('customer_id', input.context.customerId)"
+    "lib/customer-portal/apiData.ts:238#.eq('customer_id', input.context.customerId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2559,7 +2559,7 @@
     "app/api/cron/data-quality/scan/route.ts:12#if (!isAnalyticsCronAuthorized(request)) return NextResponse",
     "app/api/cron/ediel/actor-readiness/route.ts:12#function isAuthorized(request: NextRequest): boolean {",
     "app/api/cron/ediel/crl-refresh/route.ts:16#if (!authorizeScheduledRequest({ request, dedicatedSecretEnv",
-    "app/api/cron/ediel/drift-alarms/route.ts:10#function isAuthorized(request: NextRequest): boolean {",
+    "app/api/cron/ediel/drift-alarms/route.ts:12#function isAuthorized(request: NextRequest): boolean {",
     "app/api/cron/ediel/recipient-certificate-refresh/route.ts:11#if (!authorizeScheduledRequest({ request, dedicatedSecretEnv",
     "app/api/cron/forecast/run/route.ts:12#if (!isAnalyticsCronAuthorized(request)) return NextResponse",
     "app/api/cron/gdpr/customer-data-purge/route.ts:26#if (!authorizeScheduledRequest({ request, dedicatedSecretEnv",
@@ -2569,7 +2569,7 @@
     "app/api/cron/pricing/spot-settlement/route.ts:10#function isAuthorized(request: NextRequest): boolean {",
     "app/api/cron/reconciliation/daily/route.ts:69#if (!authorizeScheduledRequest({",
     "app/api/cron/reconciliation/end-to-end/route.ts:17#if (!authorizeScheduledRequest({",
-    "app/api/internal/customer-operations/cron/route.ts:31#function authorized(request: NextRequest) {",
+    "app/api/internal/customer-operations/cron/route.ts:32#function authorized(request: NextRequest) {",
     "app/api/internal/ediel/release-receipt/route.ts:13#function authorized(request: NextRequest): boolean {",
     "app/api/internal/email/outbox/process/route.ts:29#const authorization = request.headers.get('authorization') ?",
     "app/api/internal/inbound-mail/cron/route.ts:12#function isAuthorized(request: NextRequest): boolean {",
@@ -2577,7 +2577,7 @@
     "app/api/internal/manual-inbound/cron/route.ts:38#const authorization = request.headers.get('authorization') ?",
     "app/api/internal/platform/grid-areas/import/cron/route.ts:23#function authorized(request: NextRequest) {",
     "app/api/internal/system/health/route.ts:21#const authorization = request.headers.get('authorization') ?",
-    "app/api/internal/tenant-provisioning/cron/route.ts:13#function authorized(request: NextRequest) {",
+    "app/api/internal/tenant-provisioning/cron/route.ts:14#function authorized(request: NextRequest) {",
     "app/api/internal/webhooks/dispatch/route.ts:23#function authorized(request: NextRequest): boolean {"
    ],
    "coverage": "COVERED",
@@ -2730,7 +2730,7 @@
    "table": "customers",
    "expected": "own_only",
    "evidence": [
-    "app/api/v1/customer/sync/route.ts:29#requireCustomerPortalApiContextForIdentifiers(request, portalIdentifiersFromPayload(body)",
+    "app/api/v1/customer/sync/route.ts:31#requireCustomerPortalApiContextForIdentifiers(request, portalIdentifiersFromPayload(body)",
     "lib/customer-portal/customerResolver.ts:172#.eq('company_id', input.companyId)",
     "lib/customer-portal/customerLifecycle.ts:21#String(customer.company_id) !== input.companyId"
    ],
@@ -2875,7 +2875,7 @@
    "expected": "deny_404",
    "evidence": [
     "app/portal/fakturor/[id]/pdf/route.ts:9#invoicePdfCopyResponse(getCustomerPortalContext,",
-    "lib/customer-portal/invoicePdfCopyResponse.ts:72#await getPortalInvoiceDetail(context, id, { loadLines: false })",
+    "lib/customer-portal/invoicePdfCopyResponse.ts:82#await getPortalInvoiceDetail(context, id, { loadLines: false })",
     "app/portal/fakturor/[id]/underlag/route.ts:12#const result = await readIssuedInvoiceUnderlay(context, id)",
     "lib/customer-portal/db.ts:233#.eq('company_id', context.companyId)"
    ],
@@ -2897,7 +2897,7 @@
    "table": "customer_erasure_ledger",
    "expected": "deny_403",
    "evidence": [
-    "app/admin/gdpr/ledger/route.ts:17#companyId = await assertUserCanOperateCompany(access.userId, access.companyId)"
+    "app/admin/gdpr/ledger/route.ts:18#companyId = await assertUserCanOperateCompany(access.userId, access.companyId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2916,9 +2916,9 @@
    "table": "actor_test_results",
    "expected": "redirect_away",
    "evidence": [
-    "app/admin/platform/actor-testing/[companyId]/evidence/csv/route.ts:11#await requirePlatformAdminAccess()",
-    "app/admin/platform/actor-testing/[companyId]/evidence/pdf/route.ts:17#await requirePlatformAdminAccess()",
-    "app/admin/platform/actor-testing/[companyId]/evidence/raw/route.ts:11#await requirePlatformAdminAccess()"
+    "app/admin/platform/actor-testing/[companyId]/evidence/csv/route.ts:12#await requirePlatformAdminAccess()",
+    "app/admin/platform/actor-testing/[companyId]/evidence/pdf/route.ts:18#await requirePlatformAdminAccess()",
+    "app/admin/platform/actor-testing/[companyId]/evidence/raw/route.ts:12#await requirePlatformAdminAccess()"
    ],
    "coverage": "COVERED",
    "tests": [

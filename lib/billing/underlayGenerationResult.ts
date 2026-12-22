@@ -1,3 +1,4 @@
+import type { EstimateProposal } from '@/lib/billing/estimatedUnderlay'
 import { isUuid } from '@/lib/validation/uuid'
 
 type RecordValue = Record<string, unknown>
@@ -8,6 +9,7 @@ export type UnderlayGenerationRow = {
   sourceRows: number
   warnings: string[]
   historyNeed?: unknown
+  estimateProposal?: EstimateProposal
 }
 export type UnderlayGenerationScope = { customerId: string | null; meteringPointId: string | null }
 

@@ -107,8 +107,8 @@ const CONTRACT_SIGNATURE = {
     status: { type: 'string', enum: ['signed', 'customer_signature_required'] },
     reason: {
       type: ['string', 'null'],
-      enum: ['not_available', 'not_stated', 'other_information', 'other_button', 'invalid_time', null],
-      description: 'Why the customer must sign: the quote has no pre-contract information (not_available), no statement was sent (not_stated), the sha256 (other_information) or button text (other_button) is another one, or shown_at is missing or after the acceptance (invalid_time). Null when signed.',
+      enum: ['not_available', 'not_stated', 'other_information', 'other_button', 'invalid_time', 'identity_not_confirmed', null],
+      description: 'Why the customer must sign: the quote has no pre-contract information (not_available), no statement was sent (not_stated), the sha256 (other_information) or button text (other_button) is another one, or shown_at is missing or after the acceptance (invalid_time), or the application matched an existing customer without the customer\'s own linked login (identity_not_confirmed; the link goes to the e-mail address stored on the customer). Null when signed.',
     },
   },
 }

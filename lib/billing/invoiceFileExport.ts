@@ -1,4 +1,5 @@
 import { readFrozenInvoiceDelivery } from '@/lib/billing/invoiceDistribution'
+import { contractWithPeriodPrice } from '@/lib/billing/renewedContractTerms'
 import type { InvoiceLegalLine } from '@/lib/billing/invoiceLegalInformation'
 import { createHash, randomUUID } from 'node:crypto'
 import {
@@ -518,7 +519,8 @@ function buildElectricity(input: {
     reconciliation: buildReconciliation(input.underlay),
     facility_count: facilities.length,
     facilities,
-    contract: buildContract(input.contract ?? null, input.invoiceDate),
+    // A renewed contract is shown with the price and type this period was priced with.
+    contract: buildContract(input.contract ? contractWithPeriodPrice(input.contract, input.underlay.pricing_snapshot) : null, input.invoiceDate),
     average_price_ore_per_kwh: kwh !== 0 ? Math.round((amountExVat / kwh) * 10000) / 100 : null,
   }
 }
@@ -1248,6 +1250,13 @@ const PAYMENT_COLUMNS: Array<[string, (row: InvoiceFileRow) => unknown]> = [
   ['Betalningsreferens', row => row.payment_reference ?? null],
 ]
 
+/** N26: only in files with an invoice on estimated consumption (older files render unchanged). */
+const ESTIMATE_COLUMNS: Array<[string, (row: InvoiceFileRow) => unknown]> = [
+  ['Uppskattad förbrukning', row => row.electricity?.consumption_basis === 'estimated' ? 'Ja, preliminär faktura'
+    : row.electricity?.consumption_basis === 'measured_with_estimate' ? 'Delvis, preliminär faktura' : 'Nej'],
+]
+const isEstimatedRow = (row: InvoiceFileRow) => row.electricity?.consumption_basis === 'estimated' || row.electricity?.consumption_basis === 'measured_with_estimate'
+
 function csvCell(value: unknown) {
   if (value === null || value === undefined) return ''
   const raw = typeof value === 'number' ? plainNumber(value) : String(value)
@@ -1296,6 +1305,7 @@ export function renderInvoiceFile(
     ...(neutral && file.rows.some(row => row.seller) ? SELLER_COLUMNS : []),
     ...(file.rows.some(row => row.legal_information) ? LEGAL_COLUMNS : []),
     ...(file.rows.some(row => row.payment_reference) ? PAYMENT_COLUMNS : []),
+    ...(file.rows.some(isEstimatedRow) ? ESTIMATE_COLUMNS : []),
   ]
   if (format === 'xlsx') {
     const headers = columns.map(([label]) => label)

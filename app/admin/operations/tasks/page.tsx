@@ -1,3 +1,4 @@
+import { customerRefundsPath, WITHDRAWAL_FOLLOWUP_TASK_TYPE, withdrawalDecisionHref } from '@/lib/customer-contracts/withdrawalDecision'
 import {
  ACTIVE_SUPPLY_END_TASK_STATUSES, SUPPLY_END_REVIEW_READ, SUPPLY_END_TASK_CONFIRMATION_COPY,
  SUPPLY_END_TASK_REVIEW_COPY, SUPPLY_END_TASK_TYPE, SUPPLY_END_TASK_UNVERIFIED_COPY,
@@ -49,7 +50,7 @@ function taskTypeLabel(value: string): string {
    power_of_attorney_missing: 'Fullmakt saknas', power_of_attorney_not_signed: 'Fullmakt behöver signeras',
    metering_point_missing: 'Mätpunkt saknas', meter_point_id_missing: 'Mätpunktsnummer saknas',
    grid_owner_missing: 'Nätägare saknas', grid_area_missing: 'Nätområde saknas', price_area_missing: 'Elområde saknas',
-   final_invoice_pending: 'Slutfaktura', invoice_deadline: 'Sista dag för faktura',
+   final_invoice_pending: 'Slutfaktura', invoice_deadline: 'Sista dag för faktura', manual_invoice_line_left: 'Manuell avgift utan faktura', customer_refund: 'Återbetalning till kund',
    current_supplier_missing: 'Nuvarande elhandlare saknas', move_in_date_missing: 'Inflyttningsdatum saknas', supply_start_type_unclear: 'Välj byte, inflyttning eller övertagande',
  }
  return labels[value] ?? 'Uppgift att följa upp'
@@ -95,6 +96,10 @@ function priorityStyle(priority: string): string {
 
  return 'bg-slate-100 text-slate-700 '
 }
+
+/** The task closes through the decision on the contract, never by hand. */
+const waitsForWithdrawalDecision = (task: { task_type: string; status: string }) =>
+  task.task_type === WITHDRAWAL_FOLLOWUP_TASK_TYPE && !['done', 'cancelled'].includes(task.status)
 
 function ActionButton({
  taskId,
@@ -464,7 +469,9 @@ export default async function AdminOperationsTasksPage({
  label="Blockerad"
  />
  ) : null}
- {task.status !== 'done' ? (
+ {waitsForWithdrawalDecision(task) ? (
+ <Link href={withdrawalDecisionHref(task.customer_id)} className="text-sm font-semibold text-slate-900 underline">Besluta om ångern på avtalet</Link>
+ ) : task.status !== 'done' ? (
  <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label={reviewCopy ? "Markera uppgiften som klar" : "Klar"} />
  ) : null}
  </div>
@@ -527,7 +534,9 @@ export default async function AdminOperationsTasksPage({
  </div>
 
  <div className="mt-4 flex flex-wrap gap-2">
- <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label="Markera klar" />
+ {waitsForWithdrawalDecision(task) ? (
+ <Link href={withdrawalDecisionHref(task.customer_id)} className="text-sm font-semibold text-slate-900 underline">Besluta om ångern på avtalet</Link>
+ ) : <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label="Markera klar" />}
  {task.status !== 'in_progress' ? (
  <ActionButton canWrite={canWriteTask(task)}
  taskId={task.id}
@@ -649,10 +658,10 @@ export default async function AdminOperationsTasksPage({
 
  <td className="px-6 py-4">
  {canReadCustomer ? <Link
- href={`/admin/customers/${task.customer_id}`}
+ href={task.task_type === 'customer_refund' ? customerRefundsPath(task.customer_id) : `/admin/customers/${task.customer_id}`}
  className="text-sm font-medium text-slate-700 underline-offset-4 hover:underline "
  >
- Öppna kundkort
+ {task.task_type === 'customer_refund' ? 'Registrera utbetalningen' : 'Öppna kundkort'}
  </Link> : <span className="text-xs text-slate-600">Kundkortet kräver läsbehörighet.</span>}
  </td>
 
@@ -690,7 +699,9 @@ export default async function AdminOperationsTasksPage({
  label="Blockerad"
  />
  ) : null}
- {task.status !== 'done' ? (
+ {waitsForWithdrawalDecision(task) ? (
+ <Link href={withdrawalDecisionHref(task.customer_id)} className="text-sm font-semibold text-slate-900 underline">Besluta om ångern på avtalet</Link>
+ ) : task.status !== 'done' ? (
  <ActionButton canWrite={canWriteTask(task)}
  taskId={task.id}
  status="done"

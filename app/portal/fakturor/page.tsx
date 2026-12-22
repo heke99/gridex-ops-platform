@@ -4,6 +4,8 @@ import Link from 'next/link'
 import { getCustomerPortalContext } from '@/lib/customer-portal/db'
 import { readPortalFirstInvoicePeriod } from '@/lib/customer-portal/firstInvoicePeriod'
 import { listPortalInvoiceHistory } from '@/lib/customer-portal/invoiceHistory'
+import { ESTIMATED_LINE_PREFIX } from '@/lib/billing/estimatedConsumptionText'
+import { readEstimatedInvoiceIds } from '@/lib/customer-portal/estimatedInvoices'
 import { PortalCursorError } from '@/lib/customer-portal/keysetPagination'
 import {
   formatDate,
@@ -34,6 +36,10 @@ export default async function PortalInvoicesPage({
     readPortalInvoiceReviewMonths(context.companyId, context.customerIds),
   ])
   const invoices = page?.invoices ?? []
+  const estimated = await readEstimatedInvoiceIds(context.companyId, invoices.map(invoice => invoice.id)).catch(error => {
+    console.error('portal_estimated_invoices_failed', { code: (error as { code?: unknown })?.code ?? null })
+    return new Set<string>()
+  })
   const firstPeriod = page && !page.continued && invoices.length === 0
     ? await readPortalFirstInvoicePeriod(context.companyId, context.customerIds)
     : null
@@ -71,6 +77,7 @@ export default async function PortalInvoicesPage({
                   <div className="font-semibold text-slate-950">
                     {portalInvoiceTitle(invoice)}
                   </div>
+                  {estimated.has(invoice.id) ? <div className="mt-1 text-xs font-medium text-amber-900">{ESTIMATED_LINE_PREFIX}</div> : null}
                   {invoice.partner_invoice_reference ? (
                     <div className="mt-1 text-xs text-slate-500">
                       Referens: {invoice.partner_invoice_reference}

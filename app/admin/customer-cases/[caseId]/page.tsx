@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { withdrawalDecisionHref } from '@/lib/customer-contracts/withdrawalDecision'
 import { canPresentAdminLink } from '@/lib/admin/actionPresentation'
 import { isPortalCompletionCase, readLinkedPortalCompletion, readPortalCaseSite } from '@/lib/customer-portal/caseProjection'
 import { PortalCursorError } from '@/lib/customer-portal/keysetPagination'
@@ -47,6 +48,10 @@ export default async function SupportCaseDetailPage({ params, searchParams }: {
     if (supportCase.source === EDIEL_OPERATIONAL_CASE_SOURCE
       && hasPermissionRequirement(context.permissions, getAdminPageRequirement('customer.cases'))) {
       redirect(`/admin/ediel/operational-cases?caseId=${encodeURIComponent(supportCase.id)}`)
+    }
+    // A withdrawal is decided on the contract, on the customer card.
+    if (supportCase.case_type === 'withdrawal' && canPresentAdminLink(context, { anyOf: ['customers.read', 'contracts.read', 'contracts.write'] })) {
+      redirect(withdrawalDecisionHref(supportCase.customer_id))
     }
     notFound()
   }

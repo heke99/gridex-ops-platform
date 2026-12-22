@@ -9,10 +9,12 @@ import { supabaseService } from '@/lib/supabase/service'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import { redirect, unstable_rethrow } from 'next/navigation'
+import { isConsumerCustomerType } from '@/lib/customers/consumer'
 import { breakFeeProblem } from '@/lib/pricing/breakFeePolicy'
 import { checkSupplierTermination, supplierTerminationRefusal } from '@/lib/customer-contracts/supplierTermination'
+import { databaseRefusal, DatabaseRefusalError } from '@/lib/errors/databaseRefusals'
 import { toInternalContractCreateError } from '@/lib/customer-contracts/internalPublicationRpcError'
-import { registerSalesChannelFromForm, salesChannelFormProblem } from '@/lib/customer-contracts/salesChannelStore'
+import { readUploadedAgreementSalesChannel, registerSalesChannelFromForm, salesChannelFormProblem } from '@/lib/customer-contracts/salesChannelStore'
 import { salesChannelErrorFrom } from '@/lib/customer-contracts/salesChannel'
 import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
 import { importSignedAgreementForContractWithCopy } from '@/lib/customer-contracts/importSignedAgreement'
@@ -370,7 +372,7 @@ async function completeContractSigningChoice(input: {
     let message = SIGNED_AGREEMENT_IMPORTED_MESSAGE
     let imported: Awaited<ReturnType<typeof importSignedAgreementForContractWithCopy>> | null = null
     try {
-      await registerSalesChannelFromForm(input.form, { ...input, method: 'uploaded_agreement', signedOn: input.choice.signedDate })
+      const salesChannel = await readUploadedAgreementSalesChannel(input.form, { ...input, signedOn: input.choice.signedDate })
       imported = await importSignedAgreementForContractWithCopy({
         companyId: input.companyId,
         customerId: input.customerId,
@@ -381,6 +383,7 @@ async function completeContractSigningChoice(input: {
         declaredSignedDate: input.choice.signedDate,
         dynamicPriceConsentConfirmed: input.dynamicPriceConsentConfirmed,
         actorUserId: input.actorUserId,
+        salesChannel,
       })
     } catch (error) {
       console.error('[contracts] signed agreement import failed', {
@@ -389,7 +392,7 @@ async function completeContractSigningChoice(input: {
         error: error instanceof Error ? error.message : String(error),
       })
       param = 'warning'
-      message = salesChannelErrorFrom(error)?.message ?? (error instanceof FrozenFeesMissingError ? error.message : null) ?? SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE
+      message = salesChannelErrorFrom(error)?.message ?? (error instanceof FrozenFeesMissingError ? error.message : null) ?? databaseRefusal(error)?.message ?? SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE
     }
     if (imported) {
       // The agreement is signed; the fullmakt inside it never undoes that.
@@ -604,7 +607,7 @@ export async function createContractFromOfferAction(formData: FormData) {
       .maybeSingle()
     if (customerError) throw customerError
     const customerType =
-      customerRow?.customer_type === 'business' ? 'business' : 'private'
+      isConsumerCustomerType(customerRow?.customer_type) ? 'private' : 'business'
     const { data: consumptionRow, error: consumptionError } = siteId
       ? await supabaseService
           .from('customer_sites')
@@ -786,7 +789,7 @@ export async function createContractFromOfferAction(formData: FormData) {
         p_actor_user_id: user.id,
       })
     : null
-  if (canonicalCommand?.error) throw toInternalContractCreateError(canonicalCommand.error)
+  if (canonicalCommand?.error) return refusedContractCreate(toInternalContractCreateError(canonicalCommand.error))
   const canonicalContract = canonicalCommand?.data
     ? ((canonicalCommand.data as Record<string, unknown>)
         .contract as CustomerContractRow | undefined)
@@ -843,7 +846,8 @@ export async function createContractFromOfferAction(formData: FormData) {
     autoRenewTermMonths,
     overrideReason,
     actorUserId: user.id,
-  })
+  }).catch(refusedContractCreate)
+  if (!('id' in contract)) return contract
 
   await addCustomerContractEvent({
     companyId,
@@ -1071,7 +1075,8 @@ export async function createContractAction(formData: FormData) {
     autoRenewTermMonths,
     overrideReason,
     actorUserId: user.id,
-  })
+  }).catch(refusedContractCreate)
+  if (!('id' in contract)) return contract
 
   await addCustomerContractEvent({
     companyId,
@@ -1149,7 +1154,15 @@ function controlledContractUpdateError(error: unknown): unknown {
   if (message.startsWith('customer_contract_transition_not_allowed:')) {
     return new Error(SEALED_CONTRACT_TRANSITION_REFUSED_MESSAGE)
   }
-  return error
+  const refusal = databaseRefusal(error)
+  return refusal ? new DatabaseRefusalError(refusal, error) : error
+}
+
+/** The answer when the database refused the contract row itself, so no contract exists. Anything else is still unknown. */
+function refusedContractCreate(error: unknown): { status: 'invalid'; message: string } {
+  const refusal = databaseRefusal(error)
+  if (!refusal) throw error
+  return { status: 'invalid', message: refusal.message }
 }
 
 const SEALED_TEXT_FIELDS = ['site_id', 'metering_point_id', 'contract_name', 'contract_type', 'green_fee_mode', 'discount_unit', 'terms_version'] as const

@@ -64,13 +64,13 @@ function submit(json: Row) {
   }), { params: Promise.resolve({ id: invoiceId }) })
 }
 
-describe('QB8-3 kredit i rutten: aldrig mer än kunden debiterades', () => {
+describe('QB8-3 kredit i rutten: aldrig mer än fakturans belopp', () => {
   it('nekar en beloppskredit över det som högst kan krediteras, med beloppet i meddelandet, utan att utfärda', async () => {
     const response = await submit({ idempotency_key: 'qb8-route-0001', reason: 'Fel pris',
-      lines: [{ line_id: lineId, amount_ex_vat: '250.01' }] })
+      lines: [{ line_id: lineId, amount_ex_vat: '450.01' }] })
     expect(response.status).toBe(409)
-    expect(plain(await response.json())).toEqual({ code: 'single_credit_exceeds_amount_to_pay', max_creditable_inc_vat: '250.00',
-      error: 'Krediten överstiger beloppet kunden debiterades på fakturan efter avdragna kreditnotor. Högst 250,00 kr kan krediteras.' })
+    expect(plain(await response.json())).toEqual({ code: 'single_credit_exceeds_amount_to_pay', max_creditable_inc_vat: '450.00',
+      error: 'Krediten överstiger det som återstår att kreditera på fakturan. Högst 450,00 kr kan krediteras.' })
     expect(io.rpc.mock.calls.map(call => call[0])).toEqual(['gridex_invoice_credit_totals_v2'])
     expect(io.rpc.mock.calls[0][1]).toEqual({ p_company_id: companyA, p_invoice_ids: [invoiceId] })
     // Läsningen är bunden till den operativa tenantens bolag.
@@ -87,12 +87,12 @@ describe('QB8-3 kredit i rutten: aldrig mer än kunden debiterades', () => {
     expect(io.rpc.mock.calls[1][1]).toMatchObject({ p_company_id: companyA, p_lines: [] })
   })
 
-  it('säger att inget mer kan krediteras när beloppet att betala redan är krediterat', async () => {
-    io.invoices[0] = { ...io.invoices[0], amount_to_pay_inc_vat: '50.00' }
+  it('säger att inget mer kan krediteras när hela fakturan redan är krediterad', async () => {
+    io.invoices[0] = { ...io.invoices[0], amount_inc_vat: '50.00' }
     const response = await submit({ idempotency_key: 'qb8-route-0004', reason: 'Fel kund' })
     expect(response.status).toBe(409)
     expect(await response.json()).toMatchObject({ max_creditable_inc_vat: '0.00',
-      error: 'Krediten överstiger beloppet kunden debiterades på fakturan efter avdragna kreditnotor. Inget mer kan krediteras på fakturan.' })
+      error: 'Krediten överstiger det som återstår att kreditera på fakturan. Inget mer kan krediteras på fakturan.' })
     expect(io.rpc.mock.calls.map(call => call[0])).toEqual(['gridex_invoice_credit_totals_v2'])
   })
 
@@ -107,23 +107,23 @@ describe('QB8-3 kredit i rutten: aldrig mer än kunden debiterades', () => {
     expect(io.rpc.mock.calls[0][1]).toMatchObject({ p_company_id: companyB })
   })
 
-  it('beslutar bara de fall som säkert överstiger beloppet att betala', () => {
+  it('beslutar bara de fall som säkert överstiger det som är kvar av fakturan', () => {
     const deducted = { amount_inc_vat: 500, amount_to_pay_inc_vat: '300.00' }
-    expect(singleCreditExceedsAmountToPay(deducted, [{ amount_ex_vat: '300.01' }])).toBe(true)
-    expect(singleCreditExceedsAmountToPay(deducted, [{ amount_ex_vat: '150' }, { amount_ex_vat: '150.01' }])).toBe(true)
-    expect(singleCreditExceedsAmountToPay(deducted, [{ amount_ex_vat: '300' }])).toBe(false)
+    expect(singleCreditExceedsAmountToPay(deducted, [{ amount_ex_vat: '500.01' }])).toBe(true)
+    expect(singleCreditExceedsAmountToPay(deducted, [{ amount_ex_vat: '350' }, { amount_ex_vat: '150.01' }])).toBe(true)
+    expect(singleCreditExceedsAmountToPay(deducted, [{ amount_ex_vat: '500' }])).toBe(false)
     // Hela rader och helkredit avgörs av databasen.
     expect(singleCreditExceedsAmountToPay(deducted, [{}])).toBe(false)
     expect(singleCreditExceedsAmountToPay(deducted, undefined)).toBe(false)
-    // Inget att betala: inget att kreditera.
-    expect(singleCreditExceedsAmountToPay({ amount_inc_vat: 500, amount_to_pay_inc_vat: '0.00' }, undefined)).toBe(true)
+    // Avdraget täckte hela fakturan: den kan ändå krediteras, avdraget var kundens egna pengar.
+    expect(singleCreditExceedsAmountToPay({ amount_inc_vat: 500, amount_to_pay_inc_vat: '0.00' }, undefined)).toBe(false)
     // Utan avdrag eller utan faktura i bolaget: databasen avgör (och svarar 404 för en okänd faktura).
     expect(singleCreditExceedsAmountToPay({ amount_inc_vat: 500, amount_to_pay_inc_vat: null }, [{ amount_ex_vat: '9999' }])).toBe(false)
     expect(singleCreditExceedsAmountToPay(null, [{ amount_ex_vat: '9999' }])).toBe(false)
     // Redan krediterat räknas av när det är känt.
-    expect(singleCreditExceedsAmountToPay({ ...deducted, credited_amount_inc_vat: 100 }, [{ amount_ex_vat: '200.01' }])).toBe(true)
-    expect(singleCreditMaxCreditable({ ...deducted, credited_amount_inc_vat: 100 })).toBe(200)
-    expect(singleCreditMaxCreditable({ ...deducted, credited_amount_inc_vat: 400 })).toBe(0)
+    expect(singleCreditExceedsAmountToPay({ ...deducted, credited_amount_inc_vat: 100 }, [{ amount_ex_vat: '400.01' }])).toBe(true)
+    expect(singleCreditMaxCreditable({ ...deducted, credited_amount_inc_vat: 100 })).toBe(400)
+    expect(singleCreditMaxCreditable({ ...deducted, credited_amount_inc_vat: 500 })).toBe(0)
     expect(singleCreditMaxCreditable(deducted)).toBeNull()
     expect(singleCreditMaxCreditable({ amount_inc_vat: 500, amount_to_pay_inc_vat: null })).toBeNull()
   })

@@ -67,6 +67,12 @@ beforeEach(() => {
     expect(request?.method).toBe('GET')
     expect(url.origin).toBe('http://127.0.0.1:49152')
     expect(url.searchParams.get('company_id')).toBe('eq.' + companyId)
+    // Renewal prices are read by the contracts already found for the customer; none here.
+    if (url.pathname.endsWith('/contract_price_snapshots')) {
+      const own = contractRows.filter(row => row.company_id === companyId && row.customer_id === customerId).map(row => row.id)
+      expect(own).toEqual(expect.arrayContaining(membership(url.searchParams.get('contract_id'))))
+      return Response.json([])
+    }
     expect(membership(url.searchParams.getAll('customer_id')[0])).toEqual([customerId])
     if (url.pathname.endsWith('/customer_sites')) {
       const ids = membership(url.searchParams.get('id'))

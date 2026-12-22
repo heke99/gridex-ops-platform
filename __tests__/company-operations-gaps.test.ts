@@ -62,6 +62,12 @@ describe('vad varje bolag saknar för drift', () => {
     expect(a.gaps.map((gap) => [gap.area, gap.text])).toEqual([['Publicerade avtal', expect.stringMatching(/^Trippel: Mixen kan inte säljas/)], ['Publicerade avtal', expect.stringMatching(/^Rörligt: villkoren har ändrats/)]])
     expect(b.gaps).toEqual([])
   })
+  it('ett gammalt villkorspaket som stoppar signeringslänkar visas med orsaken', async () => {
+    io.facts = [complete('a', 'A')]
+    io.offers = [{ company_id: 'a', offer_name: 'Rörligt', outdated_modules: [], withdrawal_problem: 'missing' }, { company_id: 'a', offer_name: 'Rörligt', outdated_modules: ['withdrawal_right'], withdrawal_problem: 'own_text' }]
+    expect((await listCompanyOperationsGaps())[0].gaps.map((gap) => gap.text)).toEqual([
+      expect.stringMatching(/^Rörligt: Signeringslänkar kan inte skickas, eftersom villkoren saknar/), expect.stringMatching(/^Rörligt: .*bolagets egen hela text/)])
+  })
 })
 
 describe('sidan Juridik per bolag', () => {

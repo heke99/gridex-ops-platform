@@ -97,6 +97,8 @@ export type JobOutcome = {
   status: Exclude<CustomerOperationJobStatus, 'running'>
   result?: JsonRecord
   runAfter?: string | null
+  /** The job waits for something outside it: the wait never uses up its attempts. */
+  resetAttempts?: boolean
 }
 
 export function clean(value: unknown): string | null {

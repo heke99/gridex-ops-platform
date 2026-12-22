@@ -7,6 +7,7 @@ import { readConsolidatedInvoiceDocument } from '@/lib/customer-portal/consolida
 import { PRICE_SERIES_TEST_INVOICE_SOURCE, type CustomerPortalContext, type CustomerPortalCustomerRow } from '@/lib/customer-portal/types'
 import { InvoiceCopyUnavailableError, loadInvoiceCopySeller, renderInvoiceCopyPdf } from '@/lib/billing/invoiceCopyPdf'
 import { listMissingInvoiceCopies, readSavedInvoiceCopy, saveInvoiceCopy } from '@/lib/billing/savedInvoiceCopy'
+import { readInvoicePeriodPricing } from '@/lib/billing/renewedContractTerms'
 import { loadCreditNotePdf } from '@/lib/billing/creditNotePdf'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { supabaseService } from '@/lib/supabase/service'
@@ -59,6 +60,7 @@ async function generatedCopy(context: CopyContext, id: string) {
     const pdf = await renderInvoiceCopyPdf({
       invoice, lines, groupDocument: grouped?.kind === 'ready' ? grouped.document : null, seller,
       customer: context.customers.find(customer => customer.id === invoice.customer_id) ?? null,
+      periodPricing: grouped ? null : await readInvoicePeriodPricing(context.companyId, invoice.id),
       deductions: invoice.deducted_credit_notes ?? [],
       creditDeductedIncVat: stored.credit_deducted_inc_vat ?? null,
       amountToPayIncVat: stored.amount_to_pay_inc_vat ?? null,
@@ -113,9 +115,10 @@ export async function invoicePdfCopyResponse(readContext: () => Promise<CopyCont
  * The daily job: invoices and credit notes issued during the last week get their copy saved, with the company's details as
  * they were then, also when nobody has opened them. One that cannot be made is counted and tried again the next day.
  */
-export async function saveMissingInvoiceCopies(companyId: string, now: Date): Promise<{ saved: number; failed: number }> {
+export async function saveMissingInvoiceCopies(companyId: string, now: Date, stopAt = Infinity): Promise<{ saved: number; failed: number }> {
   const missing = await listMissingInvoiceCopies(companyId, new Date(now.getTime() - 7 * 86_400_000))
   const results = await mapWithConcurrency(missing, 4, async (entry): Promise<boolean> => {
+    if (Date.now() >= stopAt) return false
     try {
       if (entry.kind === 'credit_note') {
         return Boolean((await loadCreditNotePdf(companyId, entry.invoiceId, entry.documentId))?.pdf)

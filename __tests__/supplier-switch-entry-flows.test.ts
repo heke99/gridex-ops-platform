@@ -84,6 +84,14 @@ function createSwitchRow(args: MemoryRow) {
   return { request: row, existing: false }
 }
 
+/** gridex_apply_waiting_facility_claims_v1: the claim is met when the other customer's supply has ended. */
+let otherSupplyEnded = false
+function applyClaim(args: MemoryRow) {
+  const row = io.db.rows('customer_sites').find((candidate) => candidate.id === args.p_site_id && candidate.company_id === args.p_company_id)
+  if (row && otherSupplyEnded) Object.assign(row, { facility_id: row.claimed_facility_id, claimed_facility_id: null })
+  return { applied: [] }
+}
+
 /** gridex_commit_customer_site_address for an address that is unchanged. */
 function commitAddress(args: MemoryRow) {
   const row = io.db.rows('customer_sites').find((candidate) => candidate.id === args.p_site_id && candidate.company_id === args.p_company_id)
@@ -107,7 +115,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   io.db = createMemorySupabase({ rpc: { canonical_onboard_customer_graph: onboard, gridex_actor_has_company_permission: () => true, gridex_refresh_customer_process_summary: () => null,
     gridex_create_supplier_switch_v1: createSwitchRow, gridex_commit_customer_site_address: commitAddress, gridex_can_write_company: () => true, gridex_register_contract_sales_channel_v1: () => ({ id: id(95), customer_kind: 'consumer' }),
-    gridex_new_public_resource_reference: (args: MemoryRow) => `${args.p_prefix}_${randomUUID()}`, gridex_assert_contract_permission: () => null, gridex_manual_supplier_start_floor_v1: () => null } })
+    gridex_new_public_resource_reference: (args: MemoryRow) => `${args.p_prefix}_${randomUUID()}`, gridex_assert_contract_permission: () => null, gridex_manual_supplier_start_floor_v1: () => null, gridex_apply_waiting_facility_claims_v1: applyClaim } })
   io.db.client.auth.getUser = (async () => ({ data: { user: { id: ACTOR } }, error: null })) as never
   const row = (table: string, values: MemoryRow) => io.db.rows(table).push(values)
   row('companies', { id: COMPANY, name: 'Syntetisk Elhandel AB', org_number: '556036-0793', status: 'active', is_active: true })
@@ -281,7 +289,7 @@ describe('kundformuläret', () => {
   it.each([
     ['a missing choice', () => validationError(), 'Kontrollera uppgifterna i formuläret', /Hur ska leveransen starta|Välj/, false],
     ['a business stop', () => new Error('Det valda avtalet finns inte för bolaget. Välj avtal igen.'), 'Kunden har inte sparats', /^Det valda avtalet finns inte för bolaget\. Välj avtal igen\.$/, false],
-    ['a taken facility id', () => new CanonicalOnboardingError({ code: 'facility_identity_conflict', message: 'facility_id_owned_by_another_customer Referens: x.', correlationId: 'x' }), 'Kunden har inte sparats', /hör redan till en annan kund/, false],
+    ['a taken facility id', () => new CanonicalOnboardingError({ code: 'facility_identity_conflict', message: 'facility_id_owned_by_another_customer Referens: x.', correlationId: 'x' }), 'Kunden har inte sparats', /finns hos en annan kund.*registrera utflytt eller avslut på den andra kunden/, false],
     ['missing permission', () => ({ code: '42501', message: 'permission denied for table customers' }), 'Du saknar behörighet', /behörighet/, false],
     ['no answer', () => new TypeError('fetch failed'), 'Ingen kontakt med systemet', /Kontrollera kundlistan.*Referens: /, true],
     ['a database error', () => ({ code: '23514', message: 'new row violates check constraint "customers_status_check"' }), 'Tekniskt fel', /Felet ligger inte i det du har fyllt i.*Referens: /, true],
@@ -307,6 +315,51 @@ const gridOwnerCanBeAsked = () => {
   io.db.rows('grid_owner_contact_channels').push({ id: id(6), company_id: null, grid_owner_id: GRID_OWNER, channel_type: 'facility_information_request', email: 'nat@example.test', is_enabled: true, is_verified: true, verified_at: '2026-01-01T00:00:00Z', source: 'manual_admin' })
   io.db.rows('manual_communication_mailboxes').push({ id: id(7), company_id: COMPANY, environment: resolveManualMailboxEnvironment(), is_active: true, is_verified: true, from_email: 'drift@example.test', reply_to_email: 'drift@example.test', mailbox_type: 'general_manual_operations' })
 }
+
+describe('anläggningen har en annan kunds leverans', () => {
+  // The database stores the ID as a claim and opens the review task (facility-takeover-previous-customer-sql.test.ts).
+  const occupied = async () => {
+    otherSupplyEnded = false
+    gridOwnerCanBeAsked()
+    await register()
+    Object.assign(site(), { facility_id: null, claimed_facility_id: FACILITY })
+    io.db.rows('metering_points').length = 0
+  }
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('the switch waits without using up its attempts, nobody is asked for the ID, and it is sent when the supply has ended', async () => {
+    await occupied()
+    const waiting = await contractIsSigned()
+    expect(waiting).toMatchObject({ status: 'queued', resetAttempts: true, result: { reason_code: 'facility_waiting_for_previous_customer' } })
+    expect(Date.parse(String(waiting.runAfter))).toBeGreaterThan(Date.now())
+    expect(io.db.rows('grid_owner_information_requests')).toEqual([])
+    expect(io.db.rows('manual_email_outbox')).toEqual([])
+    expect(requests()).toEqual([])
+
+    otherSupplyEnded = true
+    expect(await runQueuedAgain()).toMatchObject({ status: 'completed' })
+    expect(site()).toMatchObject({ facility_id: FACILITY, claimed_facility_id: null })
+    expectSwitchSent('switch', '2027-02-01')
+  })
+
+  it('every other entry stops with the same advice', async () => {
+    await occupied()
+    await contractIsSigned()
+    const customerId = String(io.db.rows('customers')[0].id), siteId = String(site().id)
+    const contractId = String(io.db.rows('customer_contracts')[0].id)
+    const intake = await evaluateCustomerIntake({ companyId: COMPANY, customerId, siteId, contractId, actorUserId: ACTOR, apply: true })
+    expect(intake).toMatchObject({ state: 'needs_admin_review', blockers: [{ code: 'facility_waiting_for_previous_customer' }] })
+    expect(intake.adminMessage).toContain('registrera utflytt eller avslut på den andra kunden')
+    // The applicant is never told about the other customer.
+    expect(intake.customerMessage).not.toContain('annan kund')
+    expect(await ensureSupplierSwitchForReadyCustomer({ companyId: COMPANY, customerId, siteId, applicationId: id(64), actorUserId: ACTOR, source: 'test', context: { contractId } } as never)).toMatchObject({ ok: false, blockers: [{ code: 'facility_waiting_for_previous_customer' }] })
+    await createSupplierSwitchRequestAction(form({ customer_id: customerId, site_id: siteId, request_type: 'switch', requested_start_date: '2027-02-01' }))
+    expect(JSON.stringify(io.db.rows('customer_operation_events'))).toContain('registrera utflytt eller avslut på den andra kunden')
+    expect(io.db.rows('grid_owner_information_requests')).toEqual([])
+    expect(requests()).toEqual([])
+    expect(io.z03).not.toHaveBeenCalled()
+  })
+})
 
 describe('saknade uppgifter', () => {
   afterEach(() => vi.unstubAllEnvs())
@@ -417,7 +470,7 @@ describe('fullmakten i det uppladdade avtalet', () => {
       expect(createHash('sha256').update(attached()).digest('hex')).not.toBe(agreementSha())
       for (const part of ['Fullmaktsintyg', 'Syntetisk Kund', '19811218-9876', 'Exempelgatan 1', 'Syntetisk Elhandel AB', '556036-0793', 'Byta elleverantör', 'Hämta dina kunduppgifter',
         'Signeringsdatum: 2026-12-21', 'Sista giltighetsdag: 2027-12-20', 'skrivit under fullmakten i ett avtal', agreementSha()]) expect(text, part).toContain(part)
-      expect(text).not.toMatch(/49 |SEK|öre\/kWh|kr\/mån|pdf_upload|admin_manual/)
+      expect(text.replace(agreementSha(), '')).not.toMatch(/49 |SEK|öre\/kWh|kr\/mån|pdf_upload|admin_manual/)
       expect(io.db.rows('powers_of_attorney')[0]).toMatchObject({ document_path: attachment().poa_document_path, scope_summary: { grid_owner_document: 'certificate', agreement_sha256: agreementSha() } })
     })
 

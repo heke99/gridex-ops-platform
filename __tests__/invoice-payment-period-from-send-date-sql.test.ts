@@ -73,6 +73,8 @@ beforeAll(async () => {
   await db.exec(readFileSync('supabase/migrations/20261203100100_invoice_approval_company_payment_terms.sql', 'utf8')
     .replace(/DO \$change\$[\s\S]*END \$change\$;/, ''))
   if (process.env.PAYMENT_PERIOD_BASELINE !== '1') await db.exec(migration)
+  // One consumer definition (20261222996000); the rest of that migration changes functions outside this schema.
+  await db.exec(readFileSync('supabase/migrations/20261222996000_one_consumer_definition.sql', 'utf8').split('-- The two bodies')[0] + 'commit;')
 }, 60_000)
 afterAll(async () => { await db?.close() })
 
@@ -188,7 +190,7 @@ describe('migration 20261203100400: payment period counted from the send date', 
 
   it('issues consumer and business invoices with their own rule and treats a missing customer as consumer', async () => {
     const sendToday = await today()
-    for (const [customerType, consumer] of [['private', true], ['association', true], ['business', false], [null, true]] as const) {
+    for (const [customerType, consumer] of [['private', true], ['association', false], ['business', false], [null, true]] as const) {
       await seed({ days: 20, customerType })
       await approve()
       expect((await issue()).rows[0].r.dueDate, String(customerType)).toBe(await sqlDue(sendToday, 20, consumer))

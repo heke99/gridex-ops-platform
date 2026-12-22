@@ -169,6 +169,7 @@ export async function resolveVerifiedSenderCompanyTask(companyId: string, now = 
 
 const OTHER_EMAIL_LABELS: Record<string, string> = {
   'withdrawal.portal_receipt': 'Bekräftelse på ånger',
+  'withdrawal.decision': 'Besked om ångern gäller',
   customer_identity_change_approval: 'Godkännande av ändrade kunduppgifter',
 }
 
