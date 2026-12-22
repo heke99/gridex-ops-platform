@@ -13,6 +13,10 @@
 //    kartuppslag hittar aldrig något. Resan slår upp elområde utan karta.
 //  - Supabase auth/storage: samma tabeller, ägare och rättigheter som plattformen har;
 //    migreringarna kontrollerar själva ägare och rättigheter på dem.
+//  - LATIN1: PGlites teckenkodningsmodul går inte att anropa ("r is not a function"). convert_to och
+//    convert_from gör samma sak i SQL för LATIN1 (tecken 0–255), allt annat går till Postgres egen kod.
+//  - PGlites C-stack är 64 kB och skrivs över utan felmeddelande när Ediels sändningsfunktioner (över
+//    trettio nivåer) anropar varandra. Databasen får därför en stack på 16 MB, som en vanlig Postgres.
 //  - CREATE INDEX CONCURRENTLY körs utan CONCURRENTLY (PGlite har en enda session).
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -242,9 +246,36 @@ async function snapshot(): Promise<Buffer> {
   return readFileSync(file)
 }
 
+const LATIN1 = `
+alter function pg_catalog.convert_to(text, name) rename to gridex_pg_convert_to;
+alter function pg_catalog.convert_from(bytea, name) rename to gridex_pg_convert_from;
+create function pg_catalog.convert_to(text, name) returns bytea language plpgsql immutable strict as $f$
+declare worst integer;
+begin
+  if upper($2::text) not in ('LATIN1', 'ISO_8859_1', 'ISO88591') then return pg_catalog.gridex_pg_convert_to($1, $2); end if;
+  select max(ascii(c)) into worst from regexp_split_to_table($1, '') c;
+  if worst > 255 then raise exception 'character with byte sequence in encoding "UTF8" has no equivalent in encoding "LATIN1"' using errcode = '22P05'; end if;
+  return coalesce((select decode(string_agg(lpad(to_hex(ascii(c)), 2, '0'), '' order by n), 'hex')
+    from regexp_split_to_table($1, '') with ordinality x(c, n) where c <> ''), ''::bytea);
+end $f$;
+create function pg_catalog.convert_from(bytea, name) returns text language plpgsql immutable strict as $f$
+begin
+  if upper($2::text) not in ('LATIN1', 'ISO_8859_1', 'ISO88591') then return pg_catalog.gridex_pg_convert_from($1, $2); end if;
+  return coalesce((select string_agg(chr(get_byte($1, n)), '' order by n) from generate_series(0, length($1) - 1) n), '');
+end $f$;`
+
+type Internals = { _malloc(size: number): number; ___stack_pointer: { value: number } }
+function growStack(db: PGlite) {
+  const module = db.Module as unknown as Internals
+  const size = 16 * 1024 * 1024
+  module.___stack_pointer.value = (module._malloc(size) + size - 1024) & ~15
+}
+
 /** En ny, egen databas med alla migreringar. Ansluten som plattformens supabase_admin. */
 export async function openJourneyDatabase(): Promise<PGlite> {
   const db = new PGlite({ username: 'supabase_admin', database: 'postgres', loadDataDir: new Blob([new Uint8Array(await snapshot())]), extensions: extensions() })
-  await db.exec(`set search_path to "$user", public, extensions; set timezone to 'UTC'`)
+  await db.waitReady
+  growStack(db)
+  await db.exec(`${LATIN1}; set search_path to "$user", public, extensions; set timezone to 'UTC'`)
   return db
 }

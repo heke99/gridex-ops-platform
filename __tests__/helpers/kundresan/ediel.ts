@@ -43,7 +43,7 @@ async function prepareIssuers(c: Company) {
   return { sql, literal, groundId, uploader, reviewer, key: randomUUID(), representation: randomUUID(), secret: Buffer.from(randomUUID()), registered: { done: false } }
 }
 
-export type SwitchCase = { switchId: string; customerId: string; siteId: string; pointId: string; contractId: string; external: string; startDate: string; identity: string; customerName: string; address: { street: string; postalCode: string; city: string } }
+export type SwitchCase = { switchId: string; customerId: string; siteId: string; pointId: string; contractId: string; external: string; startDate: string; identity: string; qualifier?: 'SE1' | 'SE2'; customerName: string; address: { street: string; postalCode: string; city: string } }
 
 /** Undertecknade uppgifter som hör till det här avtalet: balansansvarig, kundens uppgifter och mätmetod. */
 async function signDeclarations(j: Journey, c: Company, s: SwitchCase) {
@@ -80,7 +80,7 @@ async function signDeclarations(j: Journey, c: Company, s: SwitchCase) {
   const declared = Buffer.from(`Kundens uppgifter ${s.contractId}`), method = Buffer.from(`Mätmetod ${s.contractId}`)
   sql(`INSERT INTO gridex_customer_masterdata.signed_declarations(company_id,customer_id,environment,contract_id,contract_revision,contract_hash,agreement_original,agreement_sha256,valid_from,customer_identity,end_user_masterdata,source_reference,source_version,source_original,source_sha256,approved_by,approved_at)
     SELECT c.company_id,c.customer_id,'test',c.id,c.signed_version,gridex_received_sources.production_contract_hash_v1(c),decode(${literal(agreement.toString('hex'))},'hex'),${literal(agreementHash)},'2026-01-01T00:00:00Z',
-      ${literal({ id: s.identity, qualifier: 'SE2', agency: '260' })}::jsonb,${literal({ nameParts: [s.customerName], streetParts: [s.address.street], postalCode: s.address.postalCode, city: s.address.city, country: 'SE' })}::jsonb,
+      ${literal({ id: s.identity, qualifier: s.qualifier ?? 'SE2', agency: '260' })}::jsonb,${literal({ nameParts: [s.customerName], streetParts: [s.address.street], postalCode: s.address.postalCode, city: s.address.city, country: 'SE' })}::jsonb,
       ${literal(`kundresan-kund-${s.contractId}`)},'1',decode(${literal(declared.toString('hex'))},'hex'),${literal(hash(declared))},${literal(c.admin)},clock_timestamp()
     FROM public.customer_contracts c WHERE c.id=${literal(s.contractId)};
     INSERT INTO gridex_metering_method_changes.contract_request_declarations(company_id,environment,contract_id,contract_revision,protected_contract_hash,customer_id,site_id,metering_point_id,legal_actor_id,legal_sender_id,legal_receiver_id,point_id,identity_agency,grid_area_code,requested_method,agreement_original,agreement_sha256,source_reference,source_version,source_original,source_sha256,approved_by,approved_at)
@@ -94,17 +94,24 @@ async function signDeclarations(j: Journey, c: Company, s: SwitchCase) {
 /** Z03 för resans eget bytesärende, byggt och skickat av Ediels riktiga funktioner. */
 export async function sendZ03(j: Journey, c: Company, s: SwitchCase) {
   const documentSha256 = await signDeclarations(j, c, s)
-  await j.actAs(c.admin, c.companyId)
+  // FYND (Ediel-zonen, inte rättat): Z03 kräver ett valt underlag om fakturamottagaren och fullmaktens referens
+  // (RFF+ANJ), men ingen kod i appen skriver dem på bytesärendet. Här läggs de till ur resans eget avtal och egen fullmakt.
+  const { readContractInvoicee } = await import('@/lib/ediel/production/contractInvoicee')
+  const { fact } = await readContractInvoicee({ companyId: c.companyId, customerId: s.customerId, contractId: s.contractId, meteringPointId: s.external, identityAgency: '9',
+    endUser: { identity: { id: s.identity, qualifier: s.qualifier ?? 'SE2', agency: '260' }, nameParts: [s.customerName], streetParts: [s.address.street], postalCode: s.address.postalCode, city: s.address.city, country: 'SE' } })
+  await j.stack.query(`update public.supplier_switch_requests set validation_snapshot = jsonb_set(validation_snapshot, '{portalData}', (validation_snapshot->'portalData') || $2::jsonb
+    || (select jsonb_build_object('powerOfAttorneyReference', p.reference) from public.powers_of_attorney p where p.id = supplier_switch_requests.power_of_attorney_id)) where id = $1`, [s.switchId, JSON.stringify({ dependentConditionFacts: { invoiceeObjects: [fact] } })])
+  await j.actAs(c.staff, c.companyId)
   const { prepareAndQueueEdielZ03 } = await import('@/lib/ediel/flows/prodatSwitch')
   const { sendEdielMessageViaSmtp } = await import('@/lib/ediel/transport')
   const { getEdielMessageById } = await import('@/lib/ediel/db')
-  const queued = await prepareAndQueueEdielZ03({ actorUserId: c.admin, switchRequestId: s.switchId, communicationRouteId: c.switchRouteId, environment: 'test' })
-  await sendEdielMessageViaSmtp(queued, { actorUserId: c.admin, smtpMimeMode: 'nodemailer-attachment' })
+  const queued = await prepareAndQueueEdielZ03({ actorUserId: c.staff, switchRequestId: s.switchId, communicationRouteId: c.switchRouteId, environment: 'test' })
+  await sendEdielMessageViaSmtp(queued, { actorUserId: c.staff, smtpMimeMode: 'nodemailer-attachment' })
   const originalZ03 = (await getEdielMessageById(queued.id))!
   const caseReference = /RFF\+LI:([^']+)'/.exec(originalZ03.raw_payload!)?.[1]
   if (!caseReference) throw new Error('Z03 saknar ärendereferens')
-  return { companyId: c.companyId, actorUserId: c.admin, customerId: s.customerId, siteId: s.siteId, pointId: s.pointId, contractId: s.contractId, switchId: s.switchId, external: s.external, sender: SUPPLIER_EDIEL, receiver: GRID_EDIEL, gridId: c.gridOwnerId, routeId: c.switchRouteId, routeProfileId: '', marketActorId: c.gridMarketActorId,
-    customerIdentity: { id: s.identity, qualifier: 'SE2' as const, agency: '260' as const }, requestedStartDate: s.startDate, brpEdielId: BRP_EDIEL, gridAreaCode: GRID_AREA, documentSha256, authorizationDocumentId: '', powerOfAttorneyId: '', caseReference, originalZ03 }
+  return { companyId: c.companyId, actorUserId: c.staff, customerId: s.customerId, siteId: s.siteId, pointId: s.pointId, contractId: s.contractId, switchId: s.switchId, external: s.external, sender: SUPPLIER_EDIEL, receiver: GRID_EDIEL, gridId: c.gridOwnerId, routeId: c.switchRouteId, routeProfileId: '', marketActorId: c.gridMarketActorId,
+    customerIdentity: { id: s.identity, qualifier: s.qualifier ?? 'SE2' as const, agency: '260' as const }, requestedStartDate: s.startDate, brpEdielId: BRP_EDIEL, gridAreaCode: GRID_AREA, documentSha256, authorizationDocumentId: '', powerOfAttorneyId: '', caseReference, originalZ03 }
 }
 export type Supply = Awaited<ReturnType<typeof sendZ03>>
 

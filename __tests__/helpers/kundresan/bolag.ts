@@ -56,6 +56,8 @@ export async function setupCompany(j: Journey): Promise<Company> {
   await j.stack.query(`insert into public.tenant_actor_roles(company_id, environment, actor_id, role_code, valid_from) values ($1, 'test', $2, 'electricity_supplier', '2027-01-01T00:00:00Z')`, [companyId, supplierActor])
   await j.stack.query(`insert into public.tenant_actor_identifiers(company_id, environment, actor_id, identifier_type, identifier_value, valid_from) values ($1, 'test', $2, 'EdielId', $3, '2027-01-01T00:00:00Z')`, [companyId, supplierActor, SUPPLIER_EDIEL])
 
+  await j.stack.query(`update public.company_capabilities set enabled = true, readiness_status = 'ready' where company_id = $1 and capability_code = 'ediel_test'`, [companyId])
+
   const employ = async (email: string, name: string, role: string) => {
     const id = await account(j, email, name)
     await j.stack.query(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active, accepted_at, joined_at)
