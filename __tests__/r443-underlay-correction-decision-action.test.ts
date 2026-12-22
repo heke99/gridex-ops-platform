@@ -1,10 +1,10 @@
 // r4456: E37, SYS-30
-// r443: beslutet om en rättad mätuppgift, från formulär till databasanrop
+// r443: beslutet om en rättad mätuppgift eller en avvisad exportrad, från formulär till databasanrop
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const TASK = '84000000-0000-4000-8000-000000000001', OWN = '84000000-0000-4000-8000-00000000000a', USER = '84000000-0000-4000-8000-000000000002'
-const io = vi.hoisted(() => ({ permitted: [] as string[], companies: [] as string[], scope: null as string | null, tasks: [] as Record<string, unknown>[], rpc: vi.fn() }))
+const io = vi.hoisted(() => ({ permitted: [] as string[], companies: [] as string[], scope: null as string | null, tasks: [] as Record<string, unknown>[], exports: [] as Record<string, unknown>[], rpc: vi.fn() }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw Object.assign(new Error('NEXT_REDIRECT'), { url }) } }))
@@ -14,15 +14,16 @@ vi.mock('@/lib/admin/guards', () => ({
 }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminTenantReadScope: async () => ({ companyId: io.scope }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
-vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ from: () => {
+vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ from: (table: string) => {
   const filters: [string, unknown][] = []
   const query = { select: () => query, eq: (column: string, value: unknown) => { filters.push([column, value]); return query },
-    maybeSingle: async () => ({ data: io.tasks.find((task) => filters.every(([column, value]) => task[column] === value)) ?? null, error: null }) }
+    maybeSingle: async () => ({ data: (table === 'partner_exports' ? io.exports : io.tasks).find((task) => filters.every(([column, value]) => task[column] === value)) ?? null, error: null }) }
   return query
 } }) }))
 
 import CorrectedInvoiceHolds from '@/app/admin/billing/CorrectedInvoiceHolds'
 import { decideUnderlayCorrectionAction, releaseCorrectedUnderlayAction } from '@/app/admin/operations/tasks/correctionActions'
+import { settleRejectedPartnerExportAction } from '@/app/admin/partner-exports/actions'
 import UnderlayCorrectionDecision from '@/app/admin/operations/tasks/UnderlayCorrectionDecision'
 import { listCorrectedInvoiceHolds, readCorrectedUnderlayExits } from '@/lib/billing/correctedInvoiceHolds'
 import { assertItemStillReady } from '@/lib/billing/invoiceApprovedDispatch'
@@ -103,6 +104,32 @@ it('makulering och avbrott nekas utan behörighet, i ett annat bolag, för en an
   expect(await release({ action: 'delete' })).toBe('corrected_release_invalid')
   io.scope = FOREIGN
   expect(await release()).toBe('billing_correction_task_not_found')
+  expect(io.rpc).not.toHaveBeenCalled()
+})
+const EXPORT = '84000000-0000-4000-8000-000000000004'
+const settle = (values: Record<string, string> = {}) => submit({ action: 'release', export_id: EXPORT, ...values }, settleRejectedPartnerExportAction)
+it('beslutet om en avvisad rad skickar exportens bolag, den inloggade personen, motiveringen och intyget', async () => {
+  io.permitted = ['partner_exports.write']; io.exports = [{ id: EXPORT, company_id: OWN }]
+  expect(await settle({ company_id: FOREIGN, actor: 'annan' })).toBe('release')
+  expect(await settle({ action: 'cancel', partner_checked: 'yes' })).toBe('cancel')
+  expect(io.rpc.mock.calls).toEqual([['release', false], ['cancel', true]].map(([action, checked]) => ['gridex_settle_rejected_partner_export_v1',
+    { p_company_id: OWN, p_export_id: EXPORT, p_actor_user_id: USER, p_action: action, p_reason: 'Kunden är informerad', p_partner_checked: checked }]))
+  io.rpc.mockResolvedValue({ data: null, error: { message: 'rejected_export_confirmation_required' } })
+  expect(await settle({ action: 'cancel' })).toBe('rejected_export_confirmation_required')
+  io.rpc.mockResolvedValue({ data: null, error: { message: 'constructor' } })
+  await expect(settle()).rejects.toEqual({ message: 'constructor' })
+})
+it('beslutet om en avvisad rad nekas utan behörighet, i ett annat bolag och för en okänd åtgärd, utan databasanrop', async () => {
+  io.exports = [{ id: EXPORT, company_id: OWN }]
+  // Behörigheten för rättade mätvärden räcker inte.
+  await expect(settle()).rejects.toThrow('denied')
+  io.permitted = ['partner_exports.write']; io.companies = []
+  await expect(settle()).rejects.toThrow('company denied')
+  io.companies = [OWN]
+  expect(await settle({ action: 'send' })).toBe('rejected_export_invalid')
+  expect(await settle({ export_id: 'annat' })).toBe('rejected_export_invalid')
+  io.scope = FOREIGN
+  expect(await settle()).toBe('rejected_export_not_found')
   expect(io.rpc).not.toHaveBeenCalled()
 })
 it('uppgiften visar det som går att göra: makulera ett utkast, eller avbryta exporten med intyg bara när den kan ha nått partnern', () => {

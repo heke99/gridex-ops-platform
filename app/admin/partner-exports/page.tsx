@@ -9,7 +9,9 @@ import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { listAllBillingUnderlays, listAllPartnerExports } from '@/lib/cis/db'
 import { updatePartnerExportStatusAction } from '@/app/admin/cis/actions'
 import { canChangePartnerExportHandling } from '@/lib/cis/partnerExportHandling'
+import { REJECTED_EXPORT_MESSAGES, REJECTED_EXPORT_SAVED } from '@/lib/billing/rejectedPartnerExport'
 import { formatStatusLabel } from '@/lib/ui/format'
+import { settleRejectedPartnerExportAction } from './actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,7 +20,43 @@ type PageProps = {
  status?: string
  exportKind?: string
  q?: string
+ decision?: string
  }>
+}
+
+const REASON = 'mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm'
+const DECIDE = 'mt-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50'
+
+/** En rad som fakturapartnern inte har tagit emot: ett avslag släpps eller makuleras av en person. */
+function RejectedExportDecision({ exportId, rejected }: { exportId: string; rejected: boolean }) {
+  const reason = <label className="mt-2 block text-xs font-semibold text-slate-800">Motivering
+    <textarea name="reason" required minLength={5} maxLength={1000} rows={2} className={REASON} />
+  </label>
+  return (
+    <details className="min-w-0 rounded-xl border border-amber-200 p-3">
+      <summary className="cursor-pointer font-semibold text-slate-800">{rejected ? 'Avvisad av fakturapartnern – släpp eller makulera' : 'Ej mottagen av fakturapartnern – makulera'}</summary>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {rejected ? <form action={settleRejectedPartnerExportAction} className="rounded-xl border border-slate-200 p-3">
+          <input type="hidden" name="export_id" value={exportId} />
+          <input type="hidden" name="action" value="release" />
+          <p className="text-xs text-slate-600">Raden skickas inte igen förrän du släpper den. Åtgärda först det som partnern avvisade. Samma rad skickas då på nytt.</p>
+          {reason}
+          <button className={DECIDE}>Släpp för ny sändning</button>
+        </form> : null}
+        <form action={settleRejectedPartnerExportAction} className="rounded-xl border border-slate-200 p-3">
+          <input type="hidden" name="export_id" value={exportId} />
+          <input type="hidden" name="action" value="cancel" />
+          <p className="text-xs text-slate-600">Raden makuleras och skickas aldrig igen. Underlaget kan sedan faktureras på nytt.</p>
+          <label className="mt-2 flex items-start gap-2 text-xs font-semibold text-slate-800">
+            <input type="checkbox" name="partner_checked" value="yes" required={!rejected} className="mt-0.5" />
+            Jag har kontrollerat med partnern att raden inte är mottagen. Krävs när ett försök kan ha gått fram.
+          </label>
+          {reason}
+          <button className={DECIDE}>Makulera raden</button>
+        </form>
+      </div>
+    </details>
+  )
 }
 
 function tone(status: string): string {
@@ -65,6 +103,14 @@ export default async function AdminPartnerExportsPage({
  const canReadBilling = canPresentAdminLink(context, { anyOf: ['billing_underlay.read'] })
  const canReadSource = canPresentAdminLink(context, { anyOf: ['metering.read', 'billing_underlay.read', 'communication.read', 'switching.read'] })
  const labelClient = await createSupabaseServerClient()
+ // Bara en rad som väntar på ett nytt försök kan avgöras här; databasen prövar resten.
+ const failedIds = writableCompanies.size ? exports.filter(row => row.status === 'failed' && row.export_kind === 'billing_underlay').map(row => row.id) : []
+ const waitingRows = failedIds.length
+   ? await labelClient.from('billing_export_run_items').select('partner_export_id,partner_result_type').in('company_id', exportCompanies).in('partner_export_id', failedIds).eq('status', 'ready_for_retry')
+   : { data: [], error: null }
+ if (waitingRows.error) throw waitingRows.error
+ const waiting = new Map((waitingRows.data ?? []).map(row => [row.partner_export_id, row.partner_result_type === 'rejected']))
+ const decision = params.decision && Object.hasOwn(REJECTED_EXPORT_MESSAGES, params.decision) ? params.decision : null
  const customerIds = [...new Set(exports.map(row => row.customer_id))]
  const siteIds = [...new Set(exports.flatMap(row => row.site_id ? [row.site_id] : []))]
  // The page's export rows already select the company. Names remain subject to
@@ -94,6 +140,7 @@ export default async function AdminPartnerExportsPage({
  />
 
  <div className="min-w-0 space-y-4 p-4 lg:p-6">
+ {decision ? <p role={REJECTED_EXPORT_SAVED.includes(decision) ? 'status' : 'alert'} className={`rounded-2xl border p-4 text-sm ${REJECTED_EXPORT_SAVED.includes(decision) ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>{REJECTED_EXPORT_MESSAGES[decision]}</p> : null}
  <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
  <form className="grid gap-4 xl:grid-cols-[1.3fr_220px_220px_auto]">
  <input
@@ -196,6 +243,7 @@ export default async function AdminPartnerExportsPage({
  {showTechnicalDetails ? <details className="mt-3 rounded-xl border border-slate-200 p-3 text-xs"><summary className="cursor-pointer font-semibold">Tekniska uppgifter</summary><p className="mt-2 break-all">Export: {exportRow.id} · Kund: {exportRow.customer_id} · Anläggning: {exportRow.site_id} · Mätpunkt: {exportRow.metering_point_id} · Underlag: {exportRow.billing_underlay_id} · Källbegäran: {relatedUnderlay?.source_request_id} · System: {exportRow.target_system} · Typ: {exportRow.export_kind}</p><p className="mt-2 break-words">{exportRow.failure_reason}</p></details> : null}
  </div>
 
+ {waiting.has(exportRow.id) && writableCompanies.get(exportRow.company_id ?? companyId ?? '') ? <RejectedExportDecision exportId={exportRow.id} rejected={waiting.get(exportRow.id) === true} /> : null}
  {canWrite && writableCompanies.get(exportRow.company_id ?? companyId ?? '') ? <details className="min-w-0 rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer font-semibold text-slate-800">{canChangeHandling ? 'Uppdatera exportstatus' : 'Spara notering'}</summary><form
  action={updatePartnerExportStatusAction}
  className="rounded-2xl border border-slate-200 p-4"

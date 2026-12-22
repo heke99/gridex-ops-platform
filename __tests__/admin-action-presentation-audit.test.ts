@@ -201,6 +201,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/operations/actionableStatus') return new Proxy({}, { get: () => (v: string) => v })
     if (name === '@/components/admin/outbound/BillingExportQueueForm') return load('components/admin/outbound/BillingExportQueueForm.tsx')
     if (name === '@/components/admin/outbound/ManualOutboundDeliveryForm') return load('components/admin/outbound/ManualOutboundDeliveryForm.tsx')
+    if (name === '@/lib/billing/rejectedPartnerExport') return load('lib/billing/rejectedPartnerExport.ts')
     if (name === '@/lib/cis/partnerExportHandling') return load('lib/cis/partnerExportHandling.ts')
     if (name === '@/lib/admin/masterdataPermissions') return load('lib/admin/masterdataPermissions.ts')
     if (name === '@/lib/admin/hrefAccess') return load('lib/admin/hrefAccess.ts')
@@ -509,6 +510,24 @@ it('keeps partner exports compact, labelled and free of raw diagnostic identifie
   expect(html).not.toContain('billing_underlay</span>')
   platform = true
   expect(await render('partner-exports')).toContain('customer-a')
+})
+// r4456: E37, SYS-30
+it('offers release and cancellation only for a row the invoice partner did not accept, and only to a writer', async () => {
+  permissions = ['partner_exports.write', 'partner_exports.read']
+  records.exports[0].status = 'failed'
+  expect(await render('partner-exports')).not.toContain('Makulera raden')
+  records.billing_export_run_items = [{ partner_export_id: 'export-a', partner_result_type: 'rejected' }]
+  const html = await render('partner-exports')
+  expect(html).toContain('Släpp för ny sändning')
+  expect(html).toContain('Makulera raden')
+  records.billing_export_run_items[0].partner_result_type = 'transport_failed'
+  const unanswered = await render('partner-exports')
+  expect(unanswered).not.toContain('Släpp för ny sändning')
+  expect(unanswered).toMatch(/<input[^>]*name="partner_checked"[^>]*required|<input[^>]*required[^>]*name="partner_checked"/)
+  expect(await render('partner-exports', { decision: 'cancel' })).toMatch(/role="status"[^>]*>Raden är makulerad/)
+  expect(await render('partner-exports', { decision: 'constructor' })).not.toContain('role="status"')
+  permissions = ['partner_exports.read']
+  expect(await render('partner-exports')).not.toContain('Makulera raden')
 })
 it('uses authorized company-scoped customer and facility labels without displaying another customer site', async () => {
   permissions = ['customers.read', 'partner_exports.read']
