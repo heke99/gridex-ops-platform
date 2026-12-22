@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server'
 import { isAnalyticsCronAuthorized, listAnalyticsCompanyIds } from '@/lib/analytics/cron'
 import { analyticsCronFailure, analyticsCronResponse, runAnalyticsCompanyBatch } from '@/lib/analytics/cronBatch'
 import { sendMissingCreditNoteEmails } from '@/lib/billing/creditNoteEmail'
+import { openCreditRefundTasks } from '@/lib/billing/customerRefunds'
 import { runInvoiceDeadlineControl } from '@/lib/billing/invoiceDeadlineControl'
 import { settleLeftManualInvoiceLines } from '@/lib/billing/manualInvoiceLines'
 import { saveMissingInvoiceCopies } from '@/lib/customer-portal/invoicePdfCopyResponse'
@@ -37,6 +38,7 @@ export async function GET(request: NextRequest) {
     let invoiceCopiesNotSaved = 0
     const steps = [
       ['manual-lines', async (companyId: string) => { await settleLeftManualInvoiceLines(companyId, now) }],
+      ['refunds', async (companyId: string) => { await openCreditRefundTasks(companyId) }],
       ['mail', async (companyId: string) => { await sendMissingCreditNoteEmails(companyId, now, stopAt) }],
       ['copies', async (companyId: string) => { invoiceCopiesNotSaved += (await saveMissingInvoiceCopies(companyId, now, stopAt)).failed }],
     ] as const

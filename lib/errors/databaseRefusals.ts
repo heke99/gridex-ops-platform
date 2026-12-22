@@ -170,6 +170,25 @@ const REFUSALS: Record<string, Entry> = {
   contract_renewal_settings_value_required: 'Ange alla inställningar och spara igen.',
   withdrawal_link_contract_not_signed: 'Ångerlänken kan inte skapas: avtalet är inte signerat.',
 
+  // Contract change on an ongoing supply, and what the customer pays after a withdrawal
+  supply_contract_change_contract_not_found: 'Avtalet hittades inte i valt bolag. Ladda om kundkortet och välj avtalet igen.',
+  supply_contract_change_not_found: 'Avtalsbytet hittades inte i valt bolag. Ladda om kundkortet.',
+  supply_contract_change_supply_basis_lost: 'Avtalet byttes inte: leveransen saknar nätägarens bekräftelse för hela perioden. Ingenting ändrades. Kontrollera leveransens start och slut på kundkortet innan du försöker igen.',
+  supply_contract_withdrawal_not_found: 'Ångern av det nya avtalet hittades inte. Ladda om kundkortet.',
+  withdrawal_settlement_already_decided: 'Beslutet om vad kunden ska betala efter ångern är redan sparat och kan inte ändras.',
+  withdrawal_settlement_not_found: 'Det finns inget beslut att ta för avtalet. Ladda om kundkortet och kontrollera att ångern är registrerad.',
+
+  // Refunds and credits
+  customer_refund_amount_mismatch: 'Beloppet stämmer inte med återbetalningen. Betala ut hela beloppet och ange det som det står på kundkortet.',
+  customer_refund_changed: 'Det finns redan en återbetalning för samma sak med ett annat belopp. Ladda om kundkortet och kontrollera den.',
+  customer_refund_credit_already_deducted: 'Kreditnotan är redan avdragen på en faktura och kan inte också betalas ut.',
+  customer_refund_credit_in_other_refund: 'Kreditnotan ingår redan i en annan återbetalning till kunden.',
+  customer_refund_forbidden: 'Du saknar behörighet att besluta om återbetalningar i bolaget.',
+  customer_refund_paid_on_in_future: 'Ange dagen då pengarna betalades ut. Den kan inte ligga framåt i tiden.',
+  customer_refund_source_missing: 'Det som ska betalas tillbaka hittades inte för kunden. Ladda om kundkortet.',
+  customer_refund_state_changed: 'Återbetalningen har redan beslutats. Ladda om kundkortet.',
+  manual_invoice_line_no_upcoming_invoice: 'Avtalet får ingen fler faktura, så raden skulle aldrig komma med. Välj kundens nuvarande avtal.',
+
   // Billing underlays
   billing_meter_value_scope_mismatch: { message: 'Underlaget sparades inte: ett av mätvärdena hör till en annan kund eller mätpunkt. Kontrollera anläggningens mätpunkt och leveransperiod och skapa underlaget igen.', ...UNDERLAYS },
   billing_underlay_supply_period_mismatch: METER_VALUES_OUTSIDE,

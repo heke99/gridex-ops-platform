@@ -181,6 +181,7 @@ describe('the daily job', () => {
   beforeEach(() => { vi.stubEnv('CRON_SECRET', 'synthetic'); vi.useFakeTimers(); port.roster.mockResolvedValue([A, B]) })
   afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); vi.restoreAllMocks() })
   const call = (authorization = 'Bearer synthetic') => GET(new NextRequest('https://example.test/api/cron/billing/invoice-deadlines', { headers: { authorization } }))
+  const COUNTS = ['gridex_open_invoice_deadline_tasks_v1', 'gridex_settle_left_manual_invoice_lines_v1', 'gridex_open_credit_refund_tasks_v1']
   const companies = () => port.rpc.mock.calls.filter(([name]) => name === 'gridex_open_invoice_deadline_tasks_v1').map(([, args]) => args.p_company_id)
 
   it('runs every company once at nine Swedish time and refuses other callers', async () => {
@@ -202,7 +203,7 @@ describe('the daily job', () => {
     port.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
       order.push(`${name}:${args.p_company_id === A ? 'A' : 'B'}`)
       if (args.p_company_id === A && name === 'gridex_invoice_cadence_candidates_v1') return { error: new Error('synthetic failure'), data: null }
-      return { error: null, data: name === 'gridex_open_invoice_deadline_tasks_v1' ? 0 : [] }
+      return { error: null, data: COUNTS.includes(name) ? 0 : [] }
     })
     const response = await call()
     expect(response.status).toBe(500)
@@ -215,11 +216,11 @@ describe('the daily job', () => {
     vi.setSystemTime(new Date('2026-12-10T08:12:00Z'))
     port.rpc.mockImplementation(async (name: string) => {
       if (name === 'gridex_open_invoice_deadline_tasks_v1') vi.setSystemTime(Date.now() + 150_000)
-      return { error: null, data: name === 'gridex_open_invoice_deadline_tasks_v1' ? 0 : [] }
+      return { error: null, data: COUNTS.includes(name) ? 0 : [] }
     })
     const response = await call()
     expect(companies()).toEqual([A, B])
-    expect(await response.json()).toMatchObject({ ok: true, postponed: 4 })
+    expect(await response.json()).toMatchObject({ ok: true, postponed: 8 })
     expect(port.rpc.mock.calls.map(([name]) => name)).not.toContain('gridex_list_missing_invoice_copies_v1')
   })
   it('continues with the next company and reports the failure', async () => {

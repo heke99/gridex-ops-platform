@@ -102,7 +102,7 @@ const NOT_FOR_USERS = new Set(`
   contract_document_checkboxes_required contract_document_invalid contract_document_scope_conflict contract_document_template_publish_requires_rpc contract_document_template_version_must_start_as_draft
   contract_old_price_customer_notified contract_old_price_later_version_exists contract_old_price_not_in_contract contract_old_price_unknown
   contract_renewal_notice_details_invalid contract_renewal_notice_kind_invalid contract_renewal_notice_sent_evidence_required contract_renewal_notice_status_invalid contract_renewal_price_snapshot_origin_required
-  contract_signature_failed_transition_failed customer_legal_details_not_minimal customer_match_review_company_mismatch
+  manual_invoice_line_law_reference_invalid contract_signature_failed_transition_failed customer_legal_details_not_minimal customer_match_review_company_mismatch
   partner_api_company_required partner_poa_facility_lookup_requires_switch partner_poa_move_out_scope_mismatch partner_poa_scope_declaration_invalid partner_poa_scope_snapshot_mismatch partner_poa_switch_scope_mismatch
   poa_explicit_scopes_invalid poa_revocation_actor_invalid poa_signer_ip_invalid poa_signer_ip_required poa_validity_mismatch
   poa_signing_link_archive_binding_invalid poa_signing_link_archive_document_invalid poa_signing_link_archive_pdf_invalid poa_signing_link_archive_scope_invalid poa_signing_link_delivery_outcome_invalid
@@ -113,8 +113,8 @@ const NOT_FOR_USERS = new Set(`
   website_portal_access_customer_missing website_portal_identity_pair_required withdrawal_link_not_valid
   manual_invoice_line_law_reference_invalid
 `.trim().split(/\s+/))
-// Owned by the parallel contract change work: its texts come with that work.
-const OWNED_ELSEWHERE = /^(supply_contract_|customer_refund_|contract_old_price_)/
+// Owned by the parallel price work: reported to the coordinator, not changed here.
+const OWNED_ELSEWHERE = /^contract_old_price_/
 
 it('no user-triggered refusal in the 20261222* migrations lacks a text', () => {
   const root = join(__dirname, '..')

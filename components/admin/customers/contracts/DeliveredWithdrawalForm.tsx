@@ -1,8 +1,9 @@
 'use client'
 
+import Link from 'next/link'
 import { useActionState } from 'react'
 import { deliveredWithdrawalAction, type DeliveredWithdrawalState } from '@/app/admin/customers/[id]/contracts/[contractId]/delivered-withdrawal-actions'
-import { contractWithdrawalSummary, withdrawalRefundText, type ContractWithdrawal } from '@/lib/customer-contracts/withdrawalDecision'
+import { contractWithdrawalSummary, customerRefundsPath, withdrawalRefundText, type ContractWithdrawal } from '@/lib/customer-contracts/withdrawalDecision'
 import { withdrawalSettlementReasons, withdrawalSettlementSummary } from '@/lib/customer-contracts/withdrawalSettlement'
 import type { WithdrawalSettlementView } from '@/lib/customer-contracts/withdrawalSettlementStore'
 
@@ -49,7 +50,8 @@ export default function DeliveredWithdrawalForm({ customerId, contractId, withdr
           : 'Har kunden ångrat avtalet per telefon, brev eller e-post? Registrera det här. Rätten att ångra prövas på samma sätt som i kundportalen.'}</p>
         {withdrawal?.decision?.reason ? <p className="mt-1">Skäl: {withdrawal.decision.reason}</p> : null}
         {!unavailable && withdrawal && view && settlement?.status !== 'released' ? <p className="mt-1">{withdrawalSettlementSummary(view.settlement, view.amount)}</p> : null}
-        {withdrawal?.refunds.map((refund, index) => <p key={index} className="mt-1 font-semibold text-slate-900">{withdrawalRefundText(refund)}</p>)}
+        {withdrawal?.refunds.map((refund, index) => <p key={index} className="mt-1 font-semibold text-slate-900">{withdrawalRefundText(refund)}
+          {refund.status === 'open' ? <> <Link href={customerRefundsPath(customerId)} className="underline">Öppna Återbetalningar</Link></> : null}</p>)}
       </div>
       {showDecision ? (
         <form action={formAction} className="grid gap-3">

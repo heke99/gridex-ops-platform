@@ -626,7 +626,7 @@ function CoreContractFields({
             defaultValue={contract.metering_point_id ?? ""}
             className={inputClassName()}
           >
-            <option value="">Ingen specifik mätpunkt</option>
+            <option value="">Anläggningens enda mätpunkt (välj om det finns flera)</option>
             {meteringPointOptions.map((point) => (
               <option key={point.id} value={point.id}>
                 {point.label}
@@ -792,10 +792,10 @@ function ManualCoreFields({
         <Field label="Mätpunkt">
           <select
             name="metering_point_id"
-            defaultValue=""
+            defaultValue={siteOptions.length === 1 && meteringPointOptions.length === 1 ? meteringPointOptions[0].id : ""}
             className={inputClassName()}
           >
-            <option value="">Ingen specifik mätpunkt</option>
+            <option value="">Anläggningens enda mätpunkt (välj om det finns flera)</option>
             {meteringPointOptions.map((point) => (
               <option key={point.id} value={point.id}>
                 {point.label}
@@ -1190,10 +1190,10 @@ export function CreateFromOfferForm({
             <Field label="Mätpunkt">
               <select
                 name="metering_point_id"
-                defaultValue=""
+                defaultValue={siteOptions.length === 1 && meteringPointOptions.length === 1 ? meteringPointOptions[0].id : ""}
                 className={inputClassName()}
               >
-                <option value="">Ingen specifik mätpunkt</option>
+                <option value="">Anläggningens enda mätpunkt (välj om det finns flera)</option>
                 {meteringPointOptions.map((point) => (
                   <option key={point.id} value={point.id}>
                     {point.label}

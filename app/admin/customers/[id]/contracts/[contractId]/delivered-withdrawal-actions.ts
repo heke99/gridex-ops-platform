@@ -15,6 +15,7 @@ import {
   submitWithdrawal,
   type StaffWithdrawalChannel,
 } from '@/lib/customer-legal/withdrawalRequests'
+import { databaseRefusal } from '@/lib/errors/databaseRefusals'
 import { loadCustomerTenantContext } from '@/lib/tenant/entityGuards'
 import { stockholmDateForInstant, stockholmLocalToUtc } from '@/lib/time/stockholm'
 import { isUuid } from '@/lib/validation/uuid'
@@ -145,6 +146,8 @@ export async function deliveredWithdrawalAction(_previous: DeliveredWithdrawalSt
     const message = (error as { message?: string } | null)?.message ?? String(error)
     if (message === 'customer_withdrawal_not_found') return refused('Det finns ingen registrerad ånger på avtalet. Ladda om kundkortet.')
     if (Object.hasOwn(REFUSALS, message)) return refused(REFUSALS[message])
+    const refusal = databaseRefusal(error)
+    if (refusal) return refused(refusal.message)
     console.error('[delivered-withdrawal] staff action failed', { contractId, decide, error: message })
     return refused(decide ? 'Beslutet kunde inte sparas just nu. Inget har ändrats. Försök igen om en stund.' : 'Ångern kunde inte registreras just nu. Försök igen om en stund.')
   }

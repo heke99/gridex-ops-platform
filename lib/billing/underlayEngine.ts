@@ -31,6 +31,7 @@ import {
   edielNormalTimeMonth,
   instantMicros,
   localDateBoundary,
+  contractSegmentEnd,
   marketEndExtensionEnd,
   monthBoundaryWindows,
   object,
@@ -1661,7 +1662,7 @@ async function generateBillingUnderlaysOnce(
         }
         // A segment extended to the confirmed market end is capped at the
         // contract end, so the contract must cover all of it.
-        if (!contractCoversSegment(contract, entry.start, entry.end)) {
+        if (!contractCoversSegment(contract, entry.start, contractSegmentEnd(period, entry.end))) {
           warnings.push(
             "Avtalets giltighet täcker inte hela fakturasegmentet.",
           );

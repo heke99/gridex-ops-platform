@@ -3,6 +3,7 @@
 // supply-contract-change-sql.test.ts): november prissätts helt med det gamla avtalet och december helt med det nya.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { evaluateBillingGate } from '@/lib/billing/billingGate'
+import { contractChangeMonthEnd, marketEndExtensionEnd } from '@/lib/billing/underlayIntervals'
 import { canChangeSupplyContract, endedByContractChange, supplyContractChangeText } from '@/lib/customer-contracts/supplyContractChange'
 import { contractBillingEndsRpc } from './helpers/contractBillingEndsRpc'
 
@@ -42,6 +43,7 @@ vi.mock('@/lib/supabase/service', () => ({
     rpc: async (fn: string, args: Row) => {
       if (fn === 'gridex_read_effective_contract_price_timeline_v1') return { data: { kind: 'legacy' }, error: null }
       if (fn === 'gridex_read_contract_billing_ends_v1') return { data: contractBillingEndsRpc(tables, args), error: null }
+      if (fn === 'gridex_read_billing_civil_month_authority_v1') return { data: [], error: null }
       if (fn === 'gridex_store_billing_underlay_batch') {
         const commands = args.p_commands as Array<{ underlay: Row; items: Row[] }>
         stored.push(...commands)
@@ -162,6 +164,11 @@ describe('N7: fakturering före och efter ett avtalsbyte på samma leverans', ()
     expect(canChangeSupplyContract(signed, [signed, { id: OLD.contract, status: 'active', metering_point_id: MP }])).toBe(true)
     expect(canChangeSupplyContract(signed, [signed, { id: OLD.contract, status: 'active', metering_point_id: uuid(99) }])).toBe(false)
     expect(canChangeSupplyContract(signed, [signed])).toBe(false)
+    // Utan mätpunkt följer avtalet anläggningen.
+    const open = { id: NEW.contract, status: 'signed', metering_point_id: null, site_id: SITE }
+    expect(canChangeSupplyContract(open, [open, { id: OLD.contract, status: 'active', metering_point_id: MP, customer_site_id: SITE }])).toBe(true)
+    expect(canChangeSupplyContract(open, [open, { id: OLD.contract, status: 'active', metering_point_id: MP, customer_site_id: uuid(99) }])).toBe(false)
+    expect(canChangeSupplyContract({ ...open, site_id: null }, [{ id: OLD.contract, status: 'active', metering_point_id: MP }])).toBe(false)
     const change = { id: uuid(50), newContractId: NEW.contract, oldContractId: OLD.contract, effectiveOn: '2026-12-01', status: 'planned' as const, code: null, message: null }
     expect(supplyContractChangeText(change)).toBe('Avtalet börjar gälla den pågående leveransen 1 december 2026. Leveransen fortsätter utan avbrott.')
     expect(supplyContractChangeText({ ...change, status: 'applied' })).toBe('Avtalet gäller den pågående leveransen från och med 1 december 2026.')
@@ -189,5 +196,60 @@ describe('N7: fakturering före och efter ett avtalsbyte på samma leverans', ()
     // Månaden därefter får inget färdigt underlag.
     stored.length = 0
     expect((await bill('2026-12')).result.readyForPricing).toBe(0)
+  })
+
+  describe('byte den 1 juli: månadsvärden slutar en timme efter midnatt (normaltid)', () => {
+    // Så som databasen lämnar raderna (20261222995400): delade klockan 01.00 sommartid.
+    const july = '2026-06-30T23:00:00.000Z', midnight = '2026-06-30T22:00:00.000Z'
+    const monthly = (n: number, part: typeof OLD, start: string, end: string): Row => {
+      const row = value(n), basis = row.billing_source_basis as Row, gate = row.billing_gate_snapshot as Row
+      return { ...row, supply_period_id: part.supply, period_start: start, period_end: end, quantity_kwh: '700', billing_source_basis: { ...basis, quantityKwh: '700' },
+        billing_gate_snapshot: { ...gate, contract_id: part.contract, supply_source_basis: { ...(gate.supply_source_basis as Row), periodId: part.supply, ...(part === NEW ? { contractStartAt: july } : {}) } } }
+    }
+    beforeEach(() => {
+      const [closed, open] = tables.customer_supply_periods
+      Object.assign(closed, { end_date: '2026-06-30', actual_end_date: '2026-06-30', market_end_at: july })
+      Object.assign(open, { start_date: '2026-07-01', actual_start_date: '2026-07-01', market_start_at: july })
+      Object.assign(tables.customer_contracts[0], { ended_at: '2026-06-30T00:00:00Z', ends_at: '2026-06-30' })
+      Object.assign(tables.customer_contracts[1], { starts_at: '2026-06-15', actual_start_date: '2026-07-01', confirmed_start_date: '2026-07-01' })
+      tables.contract_price_snapshots[1].valid_from = '2026-06-15'
+      tables.normalized_metering_values = [monthly(0, OLD, '2026-05-31T23:00:00.000Z', july), monthly(40, NEW, july, '2026-07-31T23:00:00.000Z')]
+      // Maj är fakturerad till samma gräns.
+      tables.billing_underlays = [{ id: uuid(9001), company_id: C, underlay_year: 2026, underlay_month: 5 }]
+      tables.billing_underlay_items = [{ company_id: C, billing_underlay_id: uuid(9001), metering_point_id: MP, source_normalized_metering_value_id: uuid(9002), period_start: '2026-05-31T22:00:00.000Z', period_end: '2026-05-31T23:00:00.000Z' }]
+    })
+    it.each([
+      ['2026-06', OLD, '2026-05-31T23:00:00.000Z', july],
+      ['2026-07', NEW, july, '2026-07-31T23:00:00.000Z'],
+    ] as const)('%s faktureras helt och med rätt avtal', async (month, part, start, end) => {
+      const { result, warnings } = await bill(month)
+      expect(warnings).toEqual([])
+      expect(result.readyForPricing).toBe(1)
+      expect(stored.map(({ underlay }) => [underlay.contract_id, underlay.billing_period_start, underlay.billing_period_end, Number(underlay.total_kwh)])).toEqual([[part.contract, start, end, 700]])
+    })
+    it('undantaget gäller bara den avslutade delen och bara timmen till månadens slut i normaltid', () => {
+      const [closed, open] = tables.customer_supply_periods
+      expect(contractChangeMonthEnd(closed)).toBe(july)
+      expect(contractChangeMonthEnd(open)).toBeNull()
+      for (const other of [{ market_end_at: midnight }, { market_end_at: '2026-07-01T01:00:00Z' }, { source_process: 'supplier_switch_confirmation' }, { end_date: '2026-11-30', market_end_at: CHANGE }]) {
+        expect(contractChangeMonthEnd({ ...closed, ...other })).toBeNull()
+      }
+      expect(marketEndExtensionEnd(closed, { moveOutDate: '2026-06-30' })).toBeNull()
+      const normalizedValue = tables.normalized_metering_values[0]
+      const codes = (over: Row, extension: string | null = july) => evaluateBillingGate({ normalizedValue, supplyPeriod: closed, contract: { ...tables.customer_contracts[0], ...over },
+        sourceMessage: normalizedValue.billing_source_message as Row, marketEndExtensionEnd: extension }).reasons.map((reason) => reason.code)
+      expect(codes({})).toEqual([])
+      expect(codes({}, null)).toEqual(['supply_period_does_not_cover_value', 'contract_does_not_cover_value'])
+    })
+  })
+
+  it('ett avtal utan mätpunkt godtas bara för leveransen det tog över', () => {
+    const normalizedValue = value(35), supplyPeriod = tables.customer_supply_periods[1]
+    const codes = (over: Row, supply: Row = supplyPeriod) => evaluateBillingGate({ normalizedValue, supplyPeriod: supply, contract: { ...tables.customer_contracts[1], ...over },
+      sourceMessage: normalizedValue.billing_source_message as Row }).reasons.map((reason) => reason.code)
+    expect(codes({ metering_point_id: null, metadata: { supply_contract_change_id: uuid(50) } })).toEqual([])
+    expect(codes({ metering_point_id: null, metadata: {} })).toEqual(['contract_meter_mismatch'])
+    expect(codes({ metering_point_id: uuid(99), metadata: { supply_contract_change_id: uuid(50) } })).toEqual(['contract_meter_mismatch'])
+    expect(codes({ metering_point_id: null, metadata: { supply_contract_change_id: uuid(50) } }, { ...supplyPeriod, contract_id: OLD.contract })).toEqual(['contract_meter_mismatch'])
   })
 })

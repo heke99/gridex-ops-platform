@@ -222,7 +222,8 @@ export async function updateMeterValueBillingReadiness(params: {
       .eq('id', contractId)
       .eq('company_id', companyId)
       .eq('customer_id', customerId)
-      .eq('metering_point_id', meteringPointId)
+      // A contract without a metering point follows the supply it took over; the gate and the database check it.
+      .or(`metering_point_id.eq.${meteringPointId},metering_point_id.is.null`)
       .limit(2)
     if (contractResponse.error) throw contractResponse.error
     contracts = (contractResponse.data ?? []) as Array<Record<string, unknown>>
