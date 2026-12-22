@@ -35,7 +35,7 @@ vi.mock('@/app/sign/contract/[token]/identityDisputeAction', () => ({ disputeSig
 vi.mock('@/lib/customer-contracts/confirmationDelivery', () => ({ loadContractConfirmationState: io.state }))
 vi.mock('@/lib/customer-contracts/signingPageContractDocument', () => ({ loadSigningPageContractDocument: io.document }))
 vi.mock('@/app/sign/contract/[token]/actions', () => ({ signContractAction: vi.fn() }))
-vi.mock('@/app/sign/contract/[token]/SignSubmitButton', () => ({ default: () => React.createElement('button', { type: 'submit' }, 'Teckna elavtal') }))
+vi.mock('@/app/sign/contract/[token]/SignSubmitButton', () => ({ default: () => React.createElement('button', { type: 'submit' }, 'Teckna elavtal med betalningsskyldighet') }))
 
 // Staff page.
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement('a', { href }, children) }))
@@ -102,7 +102,7 @@ describe('the customer signing page with a frozen contract document', () => {
     expect(form).toContain(`<input type="hidden" name="contract_document_sha256" value="${DOCUMENT_SHA}"/>`)
     expect(form).toContain('name="contract_checkbox" value="villkor.accept"')
     expect(form.indexOf('Elavtal Kvartspris')).toBeLessThan(form.indexOf('Villkor och juridiska dokument'))
-    expect(form.indexOf('Villkor och juridiska dokument')).toBeLessThan(form.indexOf('>Teckna elavtal</button>'))
+    expect(form.indexOf('Villkor och juridiska dokument')).toBeLessThan(form.indexOf('>Teckna elavtal med betalningsskyldighet</button>'))
     // The risk information is shown with the document's consent box; the old form fields are gone.
     expect(form).toContain(DYNAMIC_PRICE_RISK_INFORMATION[0])
     for (const name of ['power_of_attorney_accepted', 'dynamic_price_consent', 'early_start_requested', 'power_of_attorney_terms_version']) {
@@ -144,7 +144,7 @@ describe('the customer signing page with a frozen contract document', () => {
     for (const result of [Promise.resolve({ status: 'unverifiable' }), Promise.reject(new Error('read failed'))]) {
       io.document.mockReturnValue(result)
       const html = await signingPage()
-      expect(html).not.toContain('>Teckna elavtal</button>')
+      expect(html).not.toContain('>Teckna elavtal med betalningsskyldighet</button>')
       expect(html).not.toContain('name="contract_checkbox"')
       expect(html).not.toContain('name="power_of_attorney_accepted"')
       expect(html).toContain('Avtalet kunde inte hämtas eller kontrolleras just nu, så det kan inte signeras.')
@@ -155,7 +155,7 @@ describe('the customer signing page with a frozen contract document', () => {
     io.document.mockResolvedValue({ status: 'unsigned', html: DOCUMENT_HTML, documentSha256: DOCUMENT_SHA, dynamicPriceConsent: false })
     io.poa.mockResolvedValue({ available: false, required: true, siteAddress: '', facilityId: null })
     const html = await signingPage()
-    expect(html).not.toContain('>Teckna elavtal</button>')
+    expect(html).not.toContain('>Teckna elavtal med betalningsskyldighet</button>')
     expect(html).toContain('Fullmaktsvillkoren kunde inte verifieras.')
   })
 

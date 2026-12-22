@@ -41,7 +41,7 @@
 --    fortfarande är exakt en tidigare standardtext får den nya texten (ingen
 --    teknisk referens, rubriken "Villkor och information:", 14 dagar). Egna
 --    texter ändras inte. Samma sak för inbjudan till signering
---    (contract.signature_requested): knappen heter "Teckna elavtal" (AVT-095).
+--    (contract.signature_requested): knappen heter "Teckna elavtal med betalningsskyldighet" (AVT-095).
 
 SET lock_timeout = '5s';
 SET statement_timeout = '60s';
@@ -223,11 +223,11 @@ UPDATE public.company_email_templates t
      OR (t.body_html = $tpl$<p>Hej {{customer_name}},</p><p>Här kommer information om ångerrätten för ditt avtal hos {{company_name}}.</p><p>Ångerfristen gäller till {{cancellation_deadline}}.</p><p>Frågor: {{support_email}}.</p>$tpl$ AND t.body_text IS NOT DISTINCT FROM $tpl$Hej {{customer_name}}, ångerfristen för ditt avtal hos {{company_name}} gäller till {{cancellation_deadline}}.$tpl$));
 
 -- AVT-095 (lag 2005:59 2 kap. 9 §): the signing invitation names the button
--- "Teckna elavtal" and says that the customer then pays for the electricity.
+-- "Teckna elavtal med betalningsskyldighet" and says that the customer then pays for the electricity.
 -- Only a stored row that is still exactly the earlier default is updated.
 UPDATE public.company_email_templates t
-   SET body_html = $tpl$<p>Hej {{customer_name}},</p><p>Ditt avtal {{contract_name}} är redo att signeras hos {{company_name}}.</p><p>Avtalsnummer: {{contract_number}}.</p><p><a href="{{portal_url}}">Öppna avtalet och signera online</a></p><p>På sidan ser du den frysta pris- och villkorsversionen. För att teckna avtalet trycker du på knappen <strong>Teckna elavtal</strong>. Då ingår du ett avtal som innebär att du betalar för elen enligt priset och villkoren på sidan.</p><p>Har du frågor når du oss på {{support_email}}.</p>$tpl$,
-       body_text = $tpl$Hej {{customer_name}}, ditt avtal {{contract_name}} hos {{company_name}} är redo att signeras. Avtalsnummer: {{contract_number}}. Öppna {{portal_url}} och tryck Teckna elavtal. Då ingår du ett avtal som innebär att du betalar för elen enligt priset och villkoren på sidan. Frågor: {{support_email}}.$tpl$,
+   SET body_html = $tpl$<p>Hej {{customer_name}},</p><p>Ditt avtal {{contract_name}} är redo att signeras hos {{company_name}}.</p><p>Avtalsnummer: {{contract_number}}.</p><p><a href="{{portal_url}}">Öppna avtalet och signera online</a></p><p>På sidan ser du den frysta pris- och villkorsversionen. För att teckna avtalet trycker du på knappen <strong>Teckna elavtal med betalningsskyldighet</strong>. Då ingår du ett avtal som innebär att du betalar för elen enligt priset och villkoren på sidan.</p><p>Har du frågor når du oss på {{support_email}}.</p>$tpl$,
+       body_text = $tpl$Hej {{customer_name}}, ditt avtal {{contract_name}} hos {{company_name}} är redo att signeras. Avtalsnummer: {{contract_number}}. Öppna {{portal_url}} och tryck Teckna elavtal med betalningsskyldighet. Då ingår du ett avtal som innebär att du betalar för elen enligt priset och villkoren på sidan. Frågor: {{support_email}}.$tpl$,
        updated_at = now()
  WHERE t.template_key = 'contract.signature_requested'
    AND t.body_html = $tpl$<p>Hej {{customer_name}},</p><p>Ditt avtal {{contract_name}} är redo att signeras hos {{company_name}}.</p><p>Avtalsnummer: {{contract_number}}.</p><p><a href="{{portal_url}}">Öppna avtalet och signera online</a></p><p>På sidan ser du den frysta pris- och villkorsversionen. För att signera behöver du bara trycka på knappen <strong>Signera avtal</strong>.</p><p>Har du frågor når du oss på {{support_email}}.</p>$tpl$

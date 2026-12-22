@@ -278,9 +278,9 @@ export const SIGNATURE_REQUEST_TEMPLATE_DEFAULT = {
   name: "Online-signering av elavtal",
   subject: "Signera ditt avtal hos {{company_name}}",
   body_html:
-    "<p>Hej {{customer_name}},</p><p>Ditt avtal {{contract_name}} är redo att signeras hos {{company_name}}.</p><p>Avtalsnummer: {{contract_number}}.</p><p><a href=\"{{portal_url}}\">Öppna avtalet och signera online</a></p><p>På sidan ser du den frysta pris- och villkorsversionen. För att teckna avtalet trycker du på knappen <strong>Teckna elavtal</strong>. Då ingår du ett avtal som innebär att du betalar för elen enligt priset och villkoren på sidan.</p><p>Har du frågor når du oss på {{support_email}}.</p>",
+    "<p>Hej {{customer_name}},</p><p>Ditt avtal {{contract_name}} är redo att signeras hos {{company_name}}.</p><p>Avtalsnummer: {{contract_number}}.</p><p><a href=\"{{portal_url}}\">Öppna avtalet och signera online</a></p><p>På sidan ser du den frysta pris- och villkorsversionen. För att teckna avtalet trycker du på knappen <strong>Teckna elavtal med betalningsskyldighet</strong>. Då ingår du ett avtal som innebär att du betalar för elen enligt priset och villkoren på sidan.</p><p>Har du frågor når du oss på {{support_email}}.</p>",
   body_text:
-    "Hej {{customer_name}}, ditt avtal {{contract_name}} hos {{company_name}} är redo att signeras. Avtalsnummer: {{contract_number}}. Öppna {{portal_url}} och tryck Teckna elavtal. Då ingår du ett avtal som innebär att du betalar för elen enligt priset och villkoren på sidan. Frågor: {{support_email}}.",
+    "Hej {{customer_name}}, ditt avtal {{contract_name}} hos {{company_name}} är redo att signeras. Avtalsnummer: {{contract_number}}. Öppna {{portal_url}} och tryck Teckna elavtal med betalningsskyldighet. Då ingår du ett avtal som innebär att du betalar för elen enligt priset och villkoren på sidan. Frågor: {{support_email}}.",
 } as const;
 
 async function ensureSignatureRequestTemplate(companyId: string) {

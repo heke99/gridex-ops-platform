@@ -230,7 +230,7 @@ export default async function ContractSigningPage({
           <p className="mt-3 text-sm leading-6 text-slate-700">
             {signed
               ? `Signeringen registrerades ${dateTime(receipt.signed_at)}.`
-              : 'Här ser du avtalet, priset och villkoren som gäller när du trycker på Teckna elavtal.'}
+              : 'Här ser du avtalet, priset och villkoren som gäller när du trycker på Teckna elavtal med betalningsskyldighet.'}
           </p>
         </header>
 
@@ -363,7 +363,7 @@ export default async function ContractSigningPage({
             <section className="rounded-3xl border border-slate-900 bg-slate-950 p-6 text-white shadow-sm">
               {contractDocument.status === 'unsigned' ? (
                 <p className="text-sm leading-6 text-slate-200">
-                  När du trycker på Teckna elavtal ingår du avtalet ovan och betalar för elen enligt det pris och de villkor som står i det, med de val du har gjort i kryssrutorna. Vi sparar signeringens tidpunkt, IP-adress, webbläsaruppgifter, dina val och kontrollkoder som bevis.
+                  När du trycker på Teckna elavtal med betalningsskyldighet ingår du avtalet ovan och betalar för elen enligt det pris och de villkor som står i det, med de val du har gjort i kryssrutorna. Vi sparar signeringens tidpunkt, IP-adress, webbläsaruppgifter, dina val och kontrollkoder som bevis.
                 </p>
               ) : null}
               {checkboxError ? (
@@ -397,7 +397,7 @@ export default async function ContractSigningPage({
         ) : (
           <section className="rounded-3xl border border-slate-900 bg-slate-950 p-6 text-white shadow-sm">
             <p className="text-sm leading-6 text-slate-200">
-              När du trycker på Teckna elavtal ingår du avtalet och betalar för elen enligt det pris och de villkor som visas ovan. Vi sparar signeringens tidpunkt, IP-adress, webbläsaruppgifter och kontrollkoder som bevis.
+              När du trycker på Teckna elavtal med betalningsskyldighet ingår du avtalet och betalar för elen enligt det pris och de villkor som visas ovan. Vi sparar signeringens tidpunkt, IP-adress, webbläsaruppgifter och kontrollkoder som bevis.
             </p>
             {signError ? (
               <p role="alert" className="mt-4 rounded-2xl bg-red-100 p-3 text-sm text-red-900">

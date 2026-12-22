@@ -1,6 +1,6 @@
 // masterplan: AVT-095
 // Ägarbeslut 2026-12-19 (lag 2005:59 2 kap. 9 §): the binding button reads
-// "Teckna elavtal" and the payment obligation is stated directly under it and
+// "Teckna elavtal med betalningsskyldighet" and the payment obligation is stated directly under it and
 // before it, for fixed and dynamic-price contracts alike; the signing
 // invitation names the same button.
 import fs from 'node:fs'
@@ -54,9 +54,9 @@ beforeEach(() => {
 const render = async () => renderToStaticMarkup(await ContractSigningPage({ params: Promise.resolve({ token: 'tok' }) }))
 
 describe('AVT-095: the binding button', () => {
-  it('reads "Teckna elavtal" with the payment obligation directly under it', () => {
+  it('reads "Teckna elavtal med betalningsskyldighet" with the payment obligation directly under it', () => {
     const html = renderToStaticMarkup(React.createElement(SignSubmitButton))
-    expect(html).toMatch(/<button type="submit"[^>]*aria-describedby="sign-payment-obligation"[^>]*>Teckna elavtal<\/button><p id="sign-payment-obligation"[^>]*>Genom att trycka på Teckna elavtal ingår du ett avtal som innebär att du betalar för elen enligt priset och villkoren ovan\.<\/p>/)
+    expect(html).toMatch(/<button type="submit"[^>]*aria-describedby="sign-payment-obligation"[^>]*>Teckna elavtal med betalningsskyldighet<\/button><p id="sign-payment-obligation"[^>]*>Genom att trycka på Teckna elavtal med betalningsskyldighet ingår du ett avtal som innebär att du betalar för elen enligt priset och villkoren ovan\.<\/p>/)
     expect(html).not.toContain('Signera avtal')
   })
 
@@ -64,22 +64,22 @@ describe('AVT-095: the binding button', () => {
     it(`the page states the payment obligation before and under the button (${contractType})`, async () => {
       io.receipt.mockResolvedValue(receipt(contractType))
       const html = await render()
-      const button = html.indexOf('>Teckna elavtal</button>')
+      const button = html.indexOf('>Teckna elavtal med betalningsskyldighet</button>')
       expect(button).toBeGreaterThan(0)
-      expect(html.indexOf('När du trycker på Teckna elavtal ingår du avtalet och betalar för elen')).toBeGreaterThan(0)
-      expect(html.indexOf('När du trycker på Teckna elavtal ingår du avtalet och betalar för elen')).toBeLessThan(button)
+      expect(html.indexOf('När du trycker på Teckna elavtal med betalningsskyldighet ingår du avtalet och betalar för elen')).toBeGreaterThan(0)
+      expect(html.indexOf('När du trycker på Teckna elavtal med betalningsskyldighet ingår du avtalet och betalar för elen')).toBeLessThan(button)
       expect(html.slice(button)).toContain(SIGN_PAYMENT_OBLIGATION_TEXT)
-      expect(html).toContain('som gäller när du trycker på Teckna elavtal.')
+      expect(html).toContain('som gäller när du trycker på Teckna elavtal med betalningsskyldighet.')
       expect(html).not.toContain('Signera avtal')
     })
   }
 })
 
 describe('AVT-095: the signing invitation', () => {
-  it('names the "Teckna elavtal" button and the payment obligation', async () => {
+  it('names the "Teckna elavtal med betalningsskyldighet" button and the payment obligation', async () => {
     const { SIGNATURE_REQUEST_TEMPLATE_DEFAULT: invitation } = await vi.importActual<typeof import('@/lib/customer-contracts/onlineSigning')>('@/lib/customer-contracts/onlineSigning')
-    expect(invitation.body_html).toContain('<strong>Teckna elavtal</strong>')
-    expect(invitation.body_text).toContain('tryck Teckna elavtal')
+    expect(invitation.body_html).toContain('<strong>Teckna elavtal med betalningsskyldighet</strong>')
+    expect(invitation.body_text).toContain('tryck Teckna elavtal med betalningsskyldighet')
     for (const body of [invitation.body_html, invitation.body_text]) {
       expect(body).toContain('betalar för elen')
       expect(body).not.toContain('Signera avtal')

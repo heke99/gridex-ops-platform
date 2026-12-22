@@ -254,13 +254,13 @@ På main är två arbetsflöden röda för att hemligheter saknas, inte för fel
 
 ## 8. Beslut som väntar på ägaren
 
-**Tre tidigare beslut krockar med lagen** (lagtexten läst 2026-12-22, bör bekräftas av jurist):
+**Ägarens besked 2026-12-22: det som krockar med lagen ändras till lagen.** Det gäller före alla äldre svar i 8.1.
 
-| Nr | Beslut i dag | Problem | Förslag |
-|---|---|---|---|
-| **F1a** | Ånger alltid 14 dagar, aldrig längre | Fristen börjar inte löpa utan rätt ångerinformation | 14 dagar som regel, manuell prövning när bevis saknas |
-| **F1b** | Sammanfattningen skickas efter signering | Ska vara tillgänglig före avtalet | Före signering, och även efter |
-| **F1c** | Knappen "Teckna elavtal" med liten text under | Knappens egna ord bör säga att det kostar | "Teckna elavtal med betalningsskyldighet" |
+| Nr | Gäller nu | Grund |
+|---|---|---|
+| **F1a** | Ånger 14 dagar som regel. Saknas bevis för att kunden fått ångerinformationen nekas inte ånger automatiskt, utan prövas av personal | Distansavtalslagen 2 kap. 12 § |
+| **F1b** | Avtalssammanfattningen visas före signering och följer även med efteråt | Ellagen 9 kap. 18 § |
+| **F1c** | Knappen heter "Teckna elavtal med betalningsskyldighet" | Distansavtalslagen, beställning med betalningsskyldighet |
 
 **Övriga frågor:**
 
@@ -300,11 +300,11 @@ Senare: svar från Capway och Nordfin, BankID, och om portföljpriset ska public
 | D4 fullmakt efter signerat avtal | Separat signeringslänk till kunden |
 | D5 fullmakt utan slutdatum | Gäller 12 månader från godkännandet |
 | D7 företagskund | Fullmakten skickas direkt till behörig företrädare |
-| D8 köpknapp | Ägaren vill ha "Teckna elavtal"/"Teckna avtal". Samordnaren har föreslagit "Teckna elavtal med betalningsskyldighet" på grund av 3 kap. 2 § distansavtalslagen. Väntar på bekräftelse |
+| D8 köpknapp | Ägaren vill ha "Teckna elavtal"/"Teckna avtal". Samordnaren har föreslagit "Teckna elavtal med betalningsskyldighet" på grund av 3 kap. 2 § distansavtalslagen. **Avgjort, se F1c** |
 | D15 utlämnad kopia | Syften och kanaler godkända. Utlämning till tredje part stoppas när fullmakten är ogiltig |
 | D16 omkoppling | Ja, personal får koppla om arkivet uttryckligen, med skäl och logg |
 | Behörighet "Kontrollera kund" | Godkänd |
-| Ånger | Alltid 14 dagar från tecknandet, för konsumenter och enskild firma. Ingen förlängning till ett år (**krockar med lag, se F1a**) |
+| Ånger | Alltid 14 dagar från tecknandet, för konsumenter och enskild firma. Ingen förlängning till ett år (**ersatt av F1a**) |
 | Tidig start | Ja, uttrycklig begäran vid signering |
 | D3 #1544 | Skickas när Codex är klar |
 | Fullmakt för flera anläggningar | En fullmakt inom samma bolag och kund gäller alla kundens anläggningar; varje utskick binds till sin anläggning och mätpunkt. Ingen granskning bara för flera anläggningar |
@@ -326,7 +326,7 @@ Senare: svar från Capway och Nordfin, BankID, och om portföljpriset ska public
 | Fullmaktens 12 månader (2026-12-19) | En standard: från startdagen till och med dagen före samma datum 12 månader senare (2027-01-15 → 2028-01-14), både som standard och vid uttryckligt val. Signering efter vald startdag: gäller från signeringsdagen med samma slutdag. Platsbunden fullmakt behåller sin nuvarande regel |
 | Svar 3v (2026-12-19) | 1) Fakturaavgiften tas bort helt (fast månadsavgift kvar). 2) Kanalkoder för papper och e-faktura: avvakta. 3) F-skatt som bolagsuppgift: ja. 4) Kreditavdrag syns i portal och betalningsmatchning: ja. 5) Faktura som blir 0 kr skickas, överskott flyttas till nästa: ja. 6) Makulerad faktura släpper kreditnotor: ja. 7) Kontaktens e-post aldrig reserv för faktura: ja. 8) Avstämning krediterar sparade rader exakt, rabatttak räknas om: ja. 9) Produktion ska synas på fakturan (hur mycket kunden producerat). 10) Fakturera till marknadens slutdag, men inte efter kundens utflytt. 11) Körboken i ops-dev före och efter driftsättning av #1468: ja; nyckeln "Gridex hemsida · Mina sidor" får tappa partnerläsningen. 12) Prisböcker: förklarade (15 prislistor från juli–augusti 2026, 10 publicerade och kopplade till var sitt avtalserbjudande, 5 utkast utan koppling); beslut väntar. 13) Be Codex om typer för #1505: ja (#840). 14) Egen avsändare per bolag: ja. 15) De 43 Ediel-mejlen raderas inte |
 | Codex | Frågor om kundövergripande fullmakt i Z03, Ediel-testkrocken (AVT-102) och testkund-seeden ställda i #840: https://github.com/heke99/gridex-ops-platform/issues/840#issuecomment-7869183538 |
-| Köpknappens text | Ägarens beslut: "Teckna elavtal" med liten text direkt under om betalningsskyldigheten. Samordnaren har påpekat att EU-praxis (art. 8.2, C-249/21) ser till knappens egna ord; ägaren valde ändå liten text under. Läggs in av spåret för ånger och tidig start |
+| Köpknappens text | **Ersatt av F1c.** Tidigare beslut: "Teckna elavtal" med liten text direkt under om betalningsskyldigheten. Samordnaren har påpekat att EU-praxis (art. 8.2, C-249/21) ser till knappens egna ord; ägaren valde ändå liten text under. Läggs in av spåret för ånger och tidig start |
 
 ---
 

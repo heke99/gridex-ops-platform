@@ -50,7 +50,7 @@ vi.mock('@/lib/customer-contracts/confirmationDelivery', () => ({ loadContractCo
 vi.mock('@/lib/customer-contracts/signingPageContractDocument', () => ({ loadSigningPageContractDocument: async () => ({ status: 'none' }) }))
 vi.mock('@/app/sign/contract/[token]/actions', () => ({ signContractAction: vi.fn() }))
 vi.mock('@/app/sign/contract/[token]/identityDisputeAction', () => ({ disputeSigningIdentityAction: vi.fn() }))
-vi.mock('@/app/sign/contract/[token]/SignSubmitButton', () => ({ default: () => React.createElement('button', { type: 'submit' }, 'Teckna elavtal') }))
+vi.mock('@/app/sign/contract/[token]/SignSubmitButton', () => ({ default: () => React.createElement('button', { type: 'submit' }, 'Teckna elavtal med betalningsskyldighet') }))
 
 import ContractSigningPage from '@/app/sign/contract/[token]/page'
 import { DYNAMIC_PRICE_RISK_VERSION } from '@/lib/customer-legal/dynamicPriceConsent'
@@ -125,13 +125,13 @@ describe('patch 11: the signing page shows only the masked personal number', () 
     let html = await render()
     expect(html).not.toContain('Personnummer')
     expect(html).not.toContain('Stämmer inte')
-    expect(form(html)).toContain('Teckna elavtal')
+    expect(form(html)).toContain('Teckna elavtal med betalningsskyldighet')
     io.identityError = null
     io.customers.set(`${COMPANY_A}/customer-1`, { customer_type: 'business', personal_number: null, identity_number: '5560000001' })
     html = await render()
     expect(html).not.toContain('Personnummer')
     expect(html).not.toContain('5560000001')
-    expect(form(html)).toContain('Teckna elavtal')
+    expect(form(html)).toContain('Teckna elavtal med betalningsskyldighet')
   })
 })
 
@@ -148,7 +148,7 @@ describe('patch 24: the quarter-hour price consent', () => {
     expect(box).not.toContain('checked')
     expect(html).toContain(`<input type="hidden" name="dynamic_price_risk_version" value="${text(DYNAMIC_PRICE_RISK_VERSION)}"/>`)
     expect(html).toContain(text(QUARTER_HOUR_PRICE_CONSENT_LABEL))
-    expect(html.indexOf('name="dynamic_price_consent"')).toBeLessThan(html.indexOf('Teckna elavtal'))
+    expect(html.indexOf('name="dynamic_price_consent"')).toBeLessThan(html.indexOf('Teckna elavtal med betalningsskyldighet'))
     expect(io.priceConsent).toHaveBeenCalledWith(expect.objectContaining({ company_id: COMPANY_A, request_id: 'r', signed_at: null }))
   })
 
@@ -158,7 +158,7 @@ describe('patch 24: the quarter-hour price consent', () => {
     const html = await render()
     expect(html).not.toContain('dynamic_price_consent')
     expect(html).not.toContain(text(QUARTER_HOUR_PRICE_CONSENT_LABEL))
-    expect(form(html)).toContain('Teckna elavtal')
+    expect(form(html)).toContain('Teckna elavtal med betalningsskyldighet')
   })
 
   it('an unreadable requirement does not render a signing form without the checkbox', async () => {
