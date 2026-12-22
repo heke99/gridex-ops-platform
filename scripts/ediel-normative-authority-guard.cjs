@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict'
 
+const { createHash } = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -52,6 +53,8 @@ const NORMATIVE_LITERAL_ALLOWLIST = new Set([
 // owners. A projection must read them from a profile/guide, never repeat them.
 const VALIDITY_AUTHORITY_ALLOWLIST = new Set([
   'lib/ediel/rulebook/deadlinePolicy.ts',
+  // The one owner of the validity of the regulation EIFS 2025:1 (not an Ediel guide).
+  'lib/ediel/rulebook/eifs20251.ts',
   'lib/ediel/rulebook/guideRegistry.ts',
   'lib/ediel/rulebook/prodatRulebook.ts',
   'lib/ediel/rulebook/prodatSubtypeRegistry.ts',
@@ -537,6 +540,12 @@ function scanNormativeAuthority(root = process.cwd()) {
 const LITERAL_BASELINE_FILE = 'scripts/ediel-normative-literal-baseline.json'
 const NEW_MIGRATION_FROM = '20261210000000'
 const MIGRATIONS_DIR = 'supabase/migrations'
+// Applied after the cut-off and therefore immutable. Exempt only as these exact bytes; any edit is
+// scanned again. The replacing migration is scanned as usual.
+const APPLIED_MIGRATION_SHA256 = Object.freeze({
+  // Applied 2026-12-21; superseded by 20261223110000_last_resort_due_day_end.sql, which has no literal.
+  '20261223100000_last_resort_supply_cases.sql': '9e1fed76e31bc1eda4f0d16d795817ae5b2d546ca73a7583909aa332822be461',
+})
 const RULE_REGISTRY_PREFIX = 'lib/ediel/rules/'
 const { BLOCK: RULE_EDITION_BLOCK, dataHashOfPublished } = require('./generate-ediel-rule-edition-sql.cjs')
 const RULE_EDITION_SCHEMA = 'gridex-ediel-rule-edition-v1'
@@ -613,7 +622,9 @@ function scanNewMigrationLiterals(root = process.cwd()) {
   for (const name of fs.readdirSync(dir).sort()) {
     const stamp = /^(\d{14})_.*\.sql$/.exec(name)?.[1]
     if (!stamp || stamp < NEW_MIGRATION_FROM) continue
-    const counts = countLiterals(migrationStatements(fs.readFileSync(path.join(dir, name), 'utf8')))
+    const bytes = fs.readFileSync(path.join(dir, name))
+    if (APPLIED_MIGRATION_SHA256[name] === createHash('sha256').update(bytes).digest('hex')) continue
+    const counts = countLiterals(migrationStatements(bytes.toString('utf8')))
     for (const category of LITERAL_CATEGORY_NAMES) {
       if (counts[category]) {
         violations.push(`${MIGRATIONS_DIR}/${name}: ${counts[category]} normative ${category} literal(s) outside a generated rule-edition block; read them from the rule edition (param())`)

@@ -160,6 +160,15 @@ describe('new migrations', () => {
     expect(scan({ [migration('20261209235959')]: literals, 'supabase/migrations/batch 3.sql': literals, 'supabase/schema.sql': literals })).toEqual([])
   })
 
+  it('skips an applied migration only as its exact bytes and under its own name', () => {
+    const file = 'supabase/migrations/20261223100000_last_resort_supply_cases.sql'
+    const applied = readFileSync(file, 'utf8')
+    const refused = (name: string) => [`${name}: 3 normative deadlineInterval literal(s) outside a generated rule-edition block; read them from the rule edition (param())`]
+    expect(scan({ [file]: applied })).toEqual([])
+    expect(scan({ [file]: `${applied}\n` })).toEqual(refused(file))
+    expect(scan({ [migration('20261223100000')]: applied })).toEqual(refused(migration('20261223100000')))
+  })
+
   it('accepts literals inside a generated rule-edition block and in comment lines', () => {
     const file = migration('20261211000000')
     expect(scan({ [file]: `-- E2SE6A and 23-DDQ-PRODAT are read through param()\n${edition(normative)}\nSELECT gridex_ediel_rules.param('ACK-FRIST-30MIN', 'minuter', now());` })).toEqual([])
