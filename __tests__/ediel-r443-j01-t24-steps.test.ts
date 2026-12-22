@@ -87,6 +87,8 @@ beforeAll(async () => {
     CREATE TABLE public.companies (id uuid PRIMARY KEY, archived_at timestamptz);
   `)
   await db().exec(readFileSync('supabase/migrations/20261222200200_ediel_switch_t24_step_evidence.sql', 'utf8'))
+  // r4456: tabelldelen av T24-migreringen (rättelser och en process per Z03).
+  await db().exec(readFileSync('supabase/migrations/20261226800000_switch_t24_from_messages.sql', 'utf8').split('-- KANDIDATER.')[0])
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
 }, 60_000)
 afterAll(async () => { await db().close() })
@@ -110,7 +112,7 @@ async function process(stepsAt: string[], patch: Partial<SwitchT24ProcessInput> 
 const ordinary = times('2027-01-04T08:00:00Z', [0, 10, 60, 120, 300, 600, 900])
 
 describe('J01 faktiska tider för T24-stegen i samma normala byte', () => {
-  it('prövar sju ordnade steg från ursprungliga tider och behåller varje klockslag', async () => {
+  it('prövar 1.13–1.15 från ursprungliga tider och behåller varje klockslag', async () => {
     const original = ['2027-01-04T09:00:00.123456+01:00', ...ordinary.slice(1)]
     const processId = await process(original)
     const result = await observeSwitchT24(A, processId)
@@ -121,15 +123,16 @@ describe('J01 faktiska tider för T24-stegen i samma normala byte', () => {
 
   it('tidsgränsen är 24 timmar inklusive; en mikrosekund efter är försenat slut', async () => {
     const start = '2027-01-04T08:00:00.000000Z'
-    const at = (last: string) => [start, ...ordinary.slice(1, 6), last]
+    // (EU) 2026/855 tabell III.1: de 24 timmarna gäller 1.13–1.15. Ett senare 1.16–1.19 påverkar dem inte.
+    const at = (last: string) => [start, ordinary[1], last, '2027-01-06T08:00:00Z', '2027-01-06T09:00:00Z', '2027-01-19T08:00:00Z', '2027-01-19T09:00:00Z']
     expect((await observeSwitchT24(A, await process(at('2027-01-05T08:00:00.000000Z')))).status).toBe('within')
     expect((await observeSwitchT24(A, await process(at('2027-01-05T08:00:00.000001Z')))).status).toBe('late')
   })
 
   it('saknat steg, fel ordning och saknad process hålls för utredning', async () => {
-    const missing = await observeSwitchT24(A, await process(ordinary, {}, [13, 14, 15, 16, 17, 19]))
-    expect(missing).toMatchObject({ status: 'investigate', missingSteps: [18] })
-    const swapped = [...ordinary]; [swapped[2], swapped[3]] = [swapped[3], swapped[2]]
+    const missing = await observeSwitchT24(A, await process(ordinary, {}, [13, 15, 16, 17, 18, 19]))
+    expect(missing).toMatchObject({ status: 'investigate', missingSteps: [14] })
+    const swapped = [...ordinary]; [swapped[1], swapped[2]] = [swapped[2], swapped[1]]
     expect((await observeSwitchT24(A, await process(swapped))).status).toBe('investigate')
     expect(await observeSwitchT24(A, id(999))).toMatchObject({ status: 'investigate', missingSteps: [13, 14, 15, 16, 17, 18, 19], steps: [] })
   })
@@ -154,14 +157,14 @@ describe('J01 faktiska tider för T24-stegen i samma normala byte', () => {
   })
 
   it('isolerar bolag: steg hör bara till samma bolags process och läses bara där', async () => {
-    const processA = await process(ordinary.slice(0, 6), {}, [13, 14, 15, 16, 17, 18])
+    const processA = await process(ordinary.slice(0, 2), {}, [13, 14])
     // Ett annat bolag kan inte fästa steg 1.19 på A:s byte.
     await expect(recordSwitchT24Step({ companyId: B, processId: processA, step: 19, occurredAt: ordinary[6], reference: 'REF-19',
       source: 'driftlogg B', actorUserId: actor })).rejects.toThrow(/ediel_switch_t24_steps_process_fk/)
     // B:s egna kompletta byte med samma bytesbegäran syns inte för A.
     const switchRequestId = (await db().query<{ switch_request_id: string }>('SELECT switch_request_id FROM ediel_switch_t24_processes WHERE id=$1', [processA])).rows[0].switch_request_id
     const processB = await process(ordinary, { companyId: B, switchRequestId })
-    expect(await observeSwitchT24(A, processA)).toMatchObject({ status: 'investigate', missingSteps: [19] })
+    expect(await observeSwitchT24(A, processA)).toMatchObject({ status: 'investigate', missingSteps: [15, 16, 17, 18, 19] })
     expect(await observeSwitchT24(A, processB)).toMatchObject({ status: 'investigate', steps: [] })
     expect((await observeSwitchT24(B, processB)).status).toBe('within')
     await db().exec(`BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('test.company', '${B}', true)`)
