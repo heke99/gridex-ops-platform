@@ -71,11 +71,13 @@ export function supplyContractChangeText(change: SupplyContractChange): string {
   return change.message ?? 'Avtalet väntar på att kopplas till den pågående leveransen. Det sker automatiskt.'
 }
 
-/** Whether staff may link this contract: signed, and another contract supplies the same metering point. */
-export function canChangeSupplyContract(
-  contract: { id: string; status: string; metering_point_id?: string | null; energy_direction?: string | null },
-  contracts: ReadonlyArray<{ id: string; status: string; metering_point_id?: string | null }>,
-): boolean {
-  return contract.status === 'signed' && Boolean(contract.metering_point_id) && (contract.energy_direction ?? 'consumption') === 'consumption'
-    && contracts.some((other) => other.id !== contract.id && other.status === 'active' && other.metering_point_id === contract.metering_point_id)
+type SupplyContractScope = { id: string; status: string; metering_point_id?: string | null; customer_site_id?: string | null; site_id?: string | null }
+
+/** Whether staff may link this contract: signed, and another contract supplies the same metering point. A contract without a
+ *  metering point follows its site; the database requires that the site has exactly one. */
+export function canChangeSupplyContract(contract: SupplyContractScope & { energy_direction?: string | null }, contracts: readonly SupplyContractScope[]): boolean {
+  const site = (row: SupplyContractScope) => row.customer_site_id ?? row.site_id ?? null
+  return contract.status === 'signed' && (contract.energy_direction ?? 'consumption') === 'consumption'
+    && contracts.some((other) => other.id !== contract.id && other.status === 'active'
+      && (contract.metering_point_id ? other.metering_point_id === contract.metering_point_id : site(contract) !== null && site(other) === site(contract)))
 }

@@ -11,6 +11,7 @@ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDataba
 const MIGRATION = '20261222980000_supply_contract_change.sql'
 const WITHDRAWAL = '20261222981000_supply_contract_change_withdrawal.sql'
 const SETTLEMENT = '20261222982000_withdrawal_after_supply_start.sql'
+const LATER = ['20261222995300_contract_without_metering_point_follows_site.sql', '20261222995400_contract_change_follows_meter_month.sql']
 const PREREQUISITES = ['20261222170000_withdrawal_fourteen_days_early_start.sql', '20261222340000_store_preliminary_reconciliation_pair.sql', '20261222341000_bill_supply_to_market_end.sql',
   '20261222390000_cap_market_end_billing_at_contract_end.sql', '20261222410000_bill_open_ended_contract_to_notice_end.sql', '20261222411000_fixed_term_supply_end_bills_to_agreed_end.sql',
   '20261222550000_contract_offer_window_stockholm_day.sql', '20261222620000_contract_term_single_source.sql',
@@ -156,6 +157,7 @@ beforeAll(async () => {
   await db.exec(readMigration(MIGRATION))
   await db.exec(readMigration(WITHDRAWAL))
   await db.exec(readMigration(SETTLEMENT))
+  for (const file of LATER) await db.exec(readMigration(file))
   // Ersatta innersta kontroller: läsning av rå Ediel-text och transportkvitto (oförändrade av migreringen).
   await db.exec(`set check_function_bodies = off;
     create or replace function gridex_bilateral_prodat.lock_supply_v1() returns void language sql as 'select null::void';
@@ -176,14 +178,13 @@ beforeAll(async () => {
   }
   first = await monthStart(-14); previous = await monthStart(-1); current = await monthStart(0); next = await monthStart(1)
 }, 600_000)
-beforeEach(async () => { await db.exec('begin')
-  await replica(async () => {
+const seedVersions = () => replica(async () => {
     await insert('public.contract_product_versions', { id: id(1), contract_product_id: id(6), version_number: 1, customer_type: 'private', contract_type: 'fixed', pricing_model: 'fixed',
       content_sha256: 'c'.repeat(64), energy_direction: 'consumption', status: 'approved', locked_at: `${first}T00:00:00Z` })
     await insert('public.legal_bundle_versions', { id: id(3), company_id: A.company, contract_product_version_id: id(1), version_number: 1, legal_mode: 'ops_standard', content_sha256: 'c'.repeat(64),
       status: 'published', locked_at: `${first}T00:00:00Z` })
   })
-  await seed(A); await seed(B) }, 60_000)
+beforeEach(async () => { await db.exec('begin'); await seedVersions(); await seed(A); await seed(B) }, 60_000)
 afterEach(async () => { await db.exec('rollback; reset role; set session_replication_role = origin') })
 afterAll(async () => { await db?.close() })
 
@@ -416,6 +417,115 @@ describe('N7: nytt avtal på en pågående leverans', { timeout: 60_000 }, () =>
     await signNow(B)
     expect(await rows(`select job_type from public.customer_operation_jobs where company_id = $1`, [B.company])).toEqual([{ job_type: 'start_supplier_switch' }])
     expect(await rows(`select id from public.customer_supply_contract_changes where company_id = $1`, [B.company])).toEqual([])
+  })
+
+  it('ett signerat avtal utan mätpunkt tar över leveransen på anläggningens enda mätpunkt och kan faktureras', async () => {
+    const gate = (v: { raw: string; normalized: string }, period: unknown) => service(`select public.gridex_set_metering_billing_gate($1,$2,$3,$4::jsonb) r`, [A.company, v.raw, v.normalized,
+      JSON.stringify({ supply_period_id: period, customer_id: A.customer, source_message_id: id(5), billing_status: 'billable', billing_gate_status: 'eligible' })])
+    const covers = async (contractId: string, point: string) => (await rows<{ ok: boolean }>(`select gridex_billing_source.contract_covers_point_v1(c, $2) ok from public.customer_contracts c where id = $1`, [contractId, point]))[0].ok
+    await patchContract(A.next, { metering_point_id: null })
+    expect(await covers(A.next, A.meter)).toBe(false)
+    await db.exec('savepoint several')
+    // Två mätpunkter på anläggningen, eller ingen angiven anläggning: avtalet säger inte vilken det gäller.
+    await replica(async () => insert('public.metering_points', { id: id(0x901), company_id: A.company, customer_id: A.customer, site_id: A.site, status: 'active' }))
+    expect(await plan(A, current)).toMatchObject({ status: 'refused', code: 'new_contract_scope' })
+    await db.exec('rollback to several')
+    await patchContract(A.next, { site_id: null, customer_site_id: null })
+    expect(await plan(A, current)).toMatchObject({ status: 'refused', code: 'new_contract_scope' })
+    await db.exec('rollback to several')
+    await replica(async () => { await db.query(`update public.metering_points set customer_id = $1 where id = $2`, [B.customer, A.meter]) })
+    expect(await plan(A, current)).toMatchObject({ status: 'refused', code: 'new_contract_scope' })
+    await db.exec('rollback to several')
+
+    const result = await plan(A, current)
+    expect(result).toMatchObject({ status: 'applied', effectiveOn: current })
+    // Avtalet är oförändrat; bytesraden visar mätpunkten.
+    expect(await rows(`select metering_point_id from public.customer_contracts where id = $1`, [A.next])).toEqual([{ metering_point_id: null }])
+    expect([await covers(A.next, A.meter), await covers(A.next, B.meter), await covers(A.old, A.meter), await covers(A.old, B.meter)]).toEqual([true, false, true, false])
+    const change = await midnight(current)
+    const inCurrent = await value(A, 2, change, (await rows<{ t: string }>(`select to_jsonb($1::timestamptz + interval '1 hour')#>>'{}' t`, [change]))[0].t, A.period)
+    expect(await gate(inCurrent, A.period)).toMatchObject({ status: 'billable' })
+    // En mätpunkt som läggs till senare ändrar inget.
+    await replica(async () => insert('public.metering_points', { id: id(0x901), company_id: A.company, customer_id: A.customer, site_id: A.site, status: 'active' }))
+    expect(await gate(inCurrent, A.period)).toMatchObject({ status: 'billable' })
+  })
+
+  it('mätpunkten fylls i före signering när anläggningen har exakt en, aldrig efter', async () => {
+    await db.exec(`alter table public.customer_contracts disable trigger user; alter table public.customer_contracts enable trigger aa_customer_contracts_single_metering_point_v1`)
+    const create = async (n: number, over: Json) => { await insert('public.customer_contracts', { id: id(n), company_id: A.company, customer_id: A.customer, site_id: A.site, customer_site_id: A.site, status: 'pending_signature',
+      contract_name: 'Elavtal', contract_type: 'fixed', energy_direction: 'consumption', customer_contract_reference: `ny-${n}`, auto_renew_enabled: true, auto_renew_term_months: 12, is_distance_agreement: false,
+      metadata: {}, created_at: `${current}T00:00:00Z`, updated_at: `${current}T00:00:00Z`, ...over }) }
+    // Flera prov på samma anläggning; indexen för ett avtal per anläggning har egna test.
+    for (const { i } of await rows<{ i: string }>(`select indexrelid::regclass::text i from pg_index where indrelid = 'public.customer_contracts'::regclass and indisunique and indexrelid::regclass::text ~ 'customer_contracts_one_'`)) await db.exec(`drop index ${i}`)
+    const point = async (n: number) => (await rows<{ p: string | null }>(`select metering_point_id p from public.customer_contracts where id = $1`, [id(n)]))[0].p
+    await create(0x910, {})
+    await create(0x911, { energy_direction: 'production' })
+    await create(0x912, { site_id: null, customer_site_id: null })
+    await create(0x914, { status: 'signed', signed_at: `${current}T00:00:00Z` })
+    expect([await point(0x910), await point(0x911), await point(0x912), await point(0x914)]).toEqual([A.meter, null, null, null])
+    // Anläggningen kopplas medan avtalet väntar på signering.
+    await db.query(`update public.customer_contracts set site_id = $1, customer_site_id = $1 where id = $2`, [A.site, id(0x912)])
+    expect(await point(0x912)).toBe(A.meter)
+    await db.query(`update public.customer_contracts set contract_name = 'Ändrat' where id = $1`, [id(0x914)])
+    expect(await point(0x914)).toBeNull()
+    await replica(async () => insert('public.metering_points', { id: id(0x901), company_id: A.company, customer_id: A.customer, site_id: A.site, status: 'active' }))
+    await create(0x915, {})
+    expect(await point(0x915)).toBeNull()
+  })
+
+  describe('byte den 1 juli med månadsvärden till klockan 01.00 sommartid', () => {
+    let june = '', july = '', august = '', midnightJuly = ''
+    const meterMonth = async (day: string) => (await rows<{ t: string }>(`select to_jsonb($1::date::timestamp at time zone 'Etc/GMT-1')#>>'{}' t`, [day]))[0].t
+    const iso = (at: unknown) => (at as Date).toISOString()
+    beforeEach(async () => {
+      const [{ y }] = await rows<{ y: number }>(`select extract(year from (now() at time zone 'Europe/Stockholm') - interval '7 months')::int y`)
+      june = `${y}-06-01`; july = `${y}-07-01`; august = `${y}-08-01`; midnightJuly = await midnight(july)
+      await patchContract(A.next, { signed_at: `${june}T08:00:00Z`, locked_at: `${june}T08:00:00Z`, starts_at: july })
+      await replica(async () => { await db.query(`update public.contract_price_snapshots set valid_from = $1 where id = $2`, [july, A.nextPrice]) })
+    })
+
+    it('månadsvärdet hör till det gamla avtalet, gränsen flyttas lika på båda raderna och båda kan godkännas', async () => {
+      const gate = (v: { raw: string; normalized: string }, period: unknown) => service(`select public.gridex_set_metering_billing_gate($1,$2,$3,$4::jsonb) r`, [A.company, v.raw, v.normalized,
+        JSON.stringify({ supply_period_id: period, customer_id: A.customer, source_message_id: id(5), billing_status: 'billable', billing_gate_status: 'eligible' })])
+      const start = await meterMonth(june), split = await meterMonth(july), end = await meterMonth(august)
+      expect(split).not.toBe(midnightJuly)
+      const inJune = await value(A, 1, start, split), inJuly = await value(A, 2, split, end)
+      const result = await plan(A, july)
+      expect(result).toMatchObject({ status: 'applied', effectiveOn: july })
+      const [closed, open] = await supplies(A)
+      expect([iso(closed.market_end_at), iso(open.market_start_at)]).toEqual([new Date(split).toISOString(), new Date(split).toISOString()])
+      expect(closed).toMatchObject({ id: result.closedPeriodId, end_date: `${july.slice(0, 5)}06-30` })
+      expect(open).toMatchObject({ start_date: july })
+      expect(await rows(`select id, supply_period_id p from public.normalized_metering_values where company_id = $1 order by period_start`, [A.company]))
+        .toEqual([{ id: inJune.normalized, p: closed.id }, { id: inJuly.normalized, p: open.id }])
+      expect(await gate(inJune, closed.id)).toMatchObject({ status: 'billable' })
+      expect(await gate(inJuly, open.id)).toMatchObject({ status: 'billable' })
+      expect(await basis(A.company, closed.id, split, end)).toBeNull()
+    })
+
+    it('timvärden och månadsvärden till midnatt delas vid midnatt som förut', async () => {
+      await value(A, 1, midnightJuly, await meterMonth(july))
+      await plan(A, july)
+      expect(iso((await supplies(A))[1].market_start_at)).toBe(new Date(midnightJuly).toISOString())
+      await db.exec('rollback; begin'); await seedVersions(); await seed(A)
+      await patchContract(A.next, { signed_at: `${june}T08:00:00Z`, locked_at: `${june}T08:00:00Z`, starts_at: july })
+      await replica(async () => { await db.query(`update public.contract_price_snapshots set valid_from = $1 where id = $2`, [july, A.nextPrice]) })
+      await value(A, 1, await midnight(june), midnightJuly)
+      await plan(A, july)
+      expect(iso((await supplies(A))[1].market_start_at)).toBe(new Date(midnightJuly).toISOString())
+    })
+
+    it('juni fakturerad till månadens slut i normaltid hindrar inte bytet den 1 juli', async () => {
+      const underlay = id(0x7003), split = await meterMonth(july)
+      await replica(async () => {
+        await insert('public.billing_underlays', { id: underlay, company_id: A.company, customer_id: A.customer, metering_point_id: A.meter, supply_period_id: A.period, contract_id: A.old, status: 'validated',
+          invoice_export_locked_at: `${july}T08:00:00Z` })
+        await db.query(`insert into gridex_billing_source.underlay_bindings(underlay_id, company_id, source_basis, source_basis_hash, exact_total_kwh) values ($1, $2, $3::jsonb, 'x', 1)`,
+          [underlay, A.company, JSON.stringify({ start: await meterMonth(june), end: split })])
+      })
+      expect(await plan(A, july)).toMatchObject({ status: 'applied', effectiveOn: july })
+      expect(iso((await supplies(A))[1].market_start_at)).toBe(new Date(split).toISOString())
+    })
   })
 
   const withdraw = (t: T, contractId: string | null) => insert('public.customer_cases', { company_id: t.company, customer_id: t.customer, customer_contract_id: contractId, metering_point_id: contractId ? null : t.meter, case_type: 'withdrawal',

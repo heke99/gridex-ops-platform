@@ -393,9 +393,11 @@ export function evaluateBillingGate(input: {
     );
   // A consumption value after the civil end of an ordinary ended supply, inside
   // the market-end extension, is covered by the supply period.
+  // N7: the closed part of a supply that continued under a new contract may end with the metered month.
+  const closedByChange = supply.source_process === 'contract_change' && Boolean(text(contract.id)) && supply.contract_id === contract.id;
   const extensionEnd = supplyCount === 1 && contractCount === 1 ? exactInstant(input.marketEndExtensionEnd) : null;
   const extendedPastCivilEnd = extensionEnd !== null && periodEnd !== null && periodEnd <= extensionEnd
-    && plannedEndedContract(supply, contract)
+    && (plannedEndedContract(supply, contract) || closedByChange)
     && (text(value.direction) ?? "consumption").toLowerCase() === "consumption"
     && isCanonicalUtiltsDecimal(value.quantity_kwh) && !value.quantity_kwh.startsWith("-");
   if (supplyCount === 1) {
@@ -488,7 +490,10 @@ export function evaluateBillingGate(input: {
       reasons.push(
         reason("contract_customer_mismatch", "Avtalet tillhör en annan kund."),
       );
-    if (text(contract.metering_point_id) !== meteringPointId)
+    // N7: a contract signed without a metering point took over this supply; the database checks the recorded change.
+    const pointFromChange = !text(contract.metering_point_id) && supplyCount === 1 && supply.contract_id === contract.id
+      && Boolean(text((contract.metadata as RecordLike)?.supply_contract_change_id));
+    if (text(contract.metering_point_id) !== meteringPointId && !pointFromChange)
       reasons.push(
         reason("contract_meter_mismatch", "Avtalet avser en annan mätpunkt."),
       );
@@ -497,7 +502,7 @@ export function evaluateBillingGate(input: {
       periodEnd !== null &&
       !covers(
         contractCivilDate(contract.starts_at ?? contract.start_date),
-        contractCivilDate(contract.ends_at ?? contract.end_date),
+        extendedPastCivilEnd && closedByChange ? null : contractCivilDate(contract.ends_at ?? contract.end_date),
         periodStart,
         periodEnd,
       )
