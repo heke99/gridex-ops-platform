@@ -21,6 +21,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string
   Object.assign(q, {
     select: () => q,
     eq: (key: string, value: unknown) => { filters.push((row) => row[key] === value); return q },
+    in: (key: string, values: unknown[]) => { filters.push((row) => values.includes(row[key])); return q },
     maybeSingle: async () => io.fail === table ? { data: null, error: { message: 'x' } }
       : { data: (io.tables[table] ?? []).find((row) => filters.every((f) => f(row))) ?? null, error: null },
   })
@@ -44,6 +45,7 @@ vi.mock('@/lib/customer-portal/db', () => ({ getCustomerPortalContext: async () 
 
 import SigningPage from '@/app/sign/contract/[token]/page'
 import PortalSummaryPage from '@/app/portal/avtal/[contractId]/sammanfattning/page'
+import { paymentMethodsContractText } from '@/lib/billing/paymentMethods/catalog'
 import { PRICE_ROWS } from './helpers/agreementSummaryFixture'
 
 function seed(customerType: string, contract: Row = {}, snapshot: Row = { vat_rate: 25, price_components: PRICE_ROWS }) {
@@ -117,6 +119,27 @@ describe('the signing page', () => {
 
 describe('Mina sidor', () => {
   const render = async (id = CONTRACT) => renderToStaticMarkup(await PortalSummaryPage({ params: Promise.resolve({ contractId: id }) }))
+  it('shows the list of payment methods the company has saved', async () => {
+    seed('private')
+    io.tables.companies = [{ id: COMPANY, contract_payment_method: paymentMethodsContractText(['bankgiro_ocr', 'e_invoice_bank', 'swish']) }]
+    expect(await render()).toContain('Faktura via bankgiro med OCR-nummer, e-faktura i internetbanken eller Swish')
+  })
+  it('says Autogiro only when the customer has a registered consent', async () => {
+    const consent = { id: 'pm', company_id: COMPANY, customer_id: CUSTOMER, method: 'direct_debit', status: 'active', consent_status: 'confirmed' }
+    for (const [rows, printed] of [[[], false], [[{ ...consent, status: 'awaiting_consent', consent_status: 'awaiting' }], false],
+      [[{ ...consent, customer_id: 'someone-else' }], false], [[consent], true]] as Array<[Row[], boolean]>) {
+      seed('private', {}, { vat_rate: 25, price_components: PRICE_ROWS, invoice_delivery_method: 'direct_debit' })
+      io.tables.customer_payment_method_changes = rows
+      const html = await render()
+      expect(html.includes('Autogiro')).toBe(printed)
+      expect(html.includes('E-faktura')).toBe(!printed)
+    }
+  })
+  it('gives no summary when the consent cannot be read', async () => {
+    seed('private', {}, { vat_rate: 25, price_components: PRICE_ROWS, invoice_delivery_method: 'direct_debit' })
+    io.fail = 'customer_payment_method_changes'
+    expect(await render()).toContain('Sammanfattningen kunde inte hämtas just nu.')
+  })
   it('shows the same summary for the customer\'s own contract, also when it has ended', async () => {
     for (const status of ['active', 'terminated']) {
       seed('private', { status })

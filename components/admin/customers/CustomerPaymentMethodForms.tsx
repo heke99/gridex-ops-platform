@@ -1,6 +1,6 @@
 'use client'
 
-import { useActionState, useId } from 'react'
+import { startTransition, useActionState, useId, type FormEvent } from 'react'
 import {
   acknowledgePaymentMethodAction,
   changeCustomerPaymentMethodAction,
@@ -15,6 +15,17 @@ import { PAYMENT_METHOD_LABELS, type PaymentMethod } from '@/lib/billing/payment
 const initialState: PaymentMethodActionState = { status: 'idle', message: '' }
 const INPUT = 'rounded-lg border border-slate-300 px-2 py-1 text-sm'
 const BUTTON = 'justify-self-start rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60'
+
+/** Sends the form without React's reset afterwards: after an error the date, note and checkbox stay filled in. */
+function submitKeepingFields(action: (data: FormData) => void, pending: boolean) {
+  return (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (pending) return
+    // The pressed button carries the outcome.
+    const data = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter)
+    startTransition(() => action(data))
+  }
+}
 
 export type PaymentMethodTarget = { companyId: string; customerId: string; version: number }
 
@@ -47,7 +58,7 @@ export function PaymentMethodChangeForm({ target, methods, requestId }: {
   const [state, action, pending] = useActionState(changeCustomerPaymentMethodAction, initialState)
   const id = useId()
   return (
-    <form action={action} className="grid gap-2" data-testid="payment-method-change">
+    <form action={action} onSubmit={submitKeepingFields(action, pending)} className="grid gap-2" data-testid="payment-method-change">
       <Target target={target} />
       <input type="hidden" name="request_id" value={requestId} />
       <label htmlFor={id} className="text-xs font-medium text-slate-900">Byt betalsätt enligt kundens önskemål</label>
@@ -65,7 +76,7 @@ export function PaymentMethodConsentForm({ target, changeId }: { target: Payment
   const [state, action, pending] = useActionState(recordPaymentMethodConsentAction, initialState)
   const id = useId()
   return (
-    <form action={action} className="grid gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3" data-testid="payment-method-consent">
+    <form action={action} onSubmit={submitKeepingFields(action, pending)} className="grid gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3" data-testid="payment-method-consent">
       <Target target={target} changeId={changeId} />
       <p className="text-xs text-slate-800">
         Autogiro kräver kundens skriftliga eller elektroniska medgivande. Medgivandet och kontonumret finns hos den som hanterar
@@ -98,7 +109,7 @@ export function PaymentMethodAcknowledgeForm({ target, changeId, providerLabel }
   const [state, action, pending] = useActionState(acknowledgePaymentMethodAction, initialState)
   const id = useId()
   return (
-    <form action={action} className="grid gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3" data-testid="payment-method-acknowledge">
+    <form action={action} onSubmit={submitKeepingFields(action, pending)} className="grid gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3" data-testid="payment-method-acknowledge">
       <Target target={target} changeId={changeId} />
       <p className="text-xs text-slate-800">
         Ändringen skickas inte automatiskt. Ändra hos fakturaleverantören ({providerLabel}) och kvittera sedan här.

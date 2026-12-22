@@ -110,7 +110,7 @@ Grindar (återanvända från `gridex_anonymize_customer_v1`):
 
 | Kategori | Källor | Regel | Åtgärd |
 | --- | --- | --- | --- |
-| `identity_master` | `customers` (namn, person-/orgnr, adress, fri metadata), `customer_addresses` | Behålls under lagringstiden (fakturor måste kunna knytas till köparen). | Efter lagringstiden: `gridex_anonymize_customer_v1`. Annars `retain` med `retain_until`. |
+| `identity_master` | `customers` (namn, person-/orgnr, adress, fri metadata), `customer_addresses`, `customer_payment_method_changes` och `customer_payment_method_syncs` (maskerad medgivandereferens, fritext och öppet val; tas bort av en utlösare när `anonymized_at` sätts, betalsätt och datum behålls) | Behålls under lagringstiden (fakturor måste kunna knytas till köparen). | Efter lagringstiden: `gridex_anonymize_customer_v1`. Annars `retain` med `retain_until`. |
 | `contact_channels` | `customers.email/invoice_email/phone`, `customer_contacts` | Ingen lagringsplikt när relationen är avslutad. | Rensas. |
 | `portal_access` | `customer_portal_accounts`, `customer_portal_identities` | Som ovan. | E-post, identitetsunderlag och metadata rensas, konton/identiteter inaktiveras. |
 | `internal_notes` | `customer_internal_notes` | Som ovan. | Text och metadata ersätts. |

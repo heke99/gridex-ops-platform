@@ -14,7 +14,19 @@ export const IDS = {
   PORTAL_OWNER: uid(31), PORTAL_VIEWER: uid(32), CLIENT_A: uid(41), CLIENT_B: uid(42),
 }
 const TABLES = ['companies', 'company_memberships', 'user_profiles', 'integration_api_clients', 'audit_logs', 'customers',
-  'customer_portal_accounts', 'customer_operation_tasks', 'domain_events', 'event_outbox', 'platform_table_classification']
+  'customer_portal_accounts', 'customer_operation_tasks', 'domain_events', 'event_outbox', 'platform_table_classification',
+  // The merge, anonymization and erasure functions read or write these.
+  'customer_portal_identities', 'tenant_portal_customer_links', 'customer_merge_events', 'customer_documents', 'powers_of_attorney',
+  'customer_contacts', 'customer_addresses', 'customer_internal_notes', 'customer_supply_periods', 'customer_invoices',
+  'customer_case_attachments', 'customer_readiness_snapshots', 'customer_contracts']
+
+/** A function's newest definition, as exported after every earlier migration. */
+export function schemaFunction(schema: string, name: string): string {
+  const start = schema.indexOf(`CREATE FUNCTION public.${name}(`)
+  const tag = /\bAS (\$[a-z_]*\$)/.exec(schema.slice(start))![1]
+  const body = schema.indexOf(tag, start) + tag.length
+  return schema.slice(start, schema.indexOf(`${tag};`, body) + tag.length + 1)
+}
 
 export async function createPaymentMethodsDb(): Promise<PGlite> {
   const db = new PGlite()
@@ -51,8 +63,9 @@ export async function createPaymentMethodsDb(): Promise<PGlite> {
   await db.exec(schema.match(/CREATE FUNCTION public\.gridex_can_read_company\(p_company_id uuid\)[\s\S]*?\n\$\$;/)![0])
   await db.exec(read('supabase/migrations/20261004093111_staff_write_actor_guard.sql')
     .match(/CREATE (?:OR REPLACE )?FUNCTION public\.gridex_staff_assert_write_actor_v1[\s\S]*?END\s*\$[a-z]*\$;/)![0])
+  await db.exec(schemaFunction(schema, 'gridex_customer_erasure_scope_v1'))
   for (const file of ['20261222730000_contract_document_templates', '20261222741000_company_contract_document_settings',
-    '20261222750000_company_contract_document_settings_writer', '20261222940000_company_payment_methods', '20261222941000_customer_payment_methods']) {
+    '20261222750000_company_contract_document_settings_writer', '20261222940000_company_payment_methods', '20261222941000_customer_payment_methods', '20261222942000_payment_methods_customer_merge_and_erasure']) {
     await db.exec(read(`supabase/migrations/${file}.sql`))
   }
   await db.query(`insert into companies(id, name, status, is_active, invoice_export_target_system, billing_provider_environment) values

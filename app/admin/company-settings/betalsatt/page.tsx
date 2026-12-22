@@ -65,7 +65,7 @@ export default async function CompanyPaymentMethodsPage() {
                   {view.customersOnWithdrawnMethods} kunder använder ett betalsätt som bolaget inte längre erbjuder. Kontakta dem om ett nytt val.
                 </p>
               ) : null}
-              <CompanySettingsActionForm key={view.version} action={saveCompanyPaymentMethodsAction} canWrite={canWrite} className="mt-4 grid gap-3">
+              <CompanySettingsActionForm action={saveCompanyPaymentMethodsAction} canWrite={canWrite} className="mt-4 grid gap-3">
                 <input type="hidden" name="company_id" value={companyId} />
                 <input type="hidden" name="expected_version" value={view.version} />
                 {rows.map((method) => (

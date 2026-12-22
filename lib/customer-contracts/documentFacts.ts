@@ -14,6 +14,7 @@
  * Product keys, customer kinds and the VAT check are the template step's own
  * (lib/contract-documents/registry.ts and fields.ts), so the facts always fit its fields.
  */
+import { contractPaymentMethodText } from '@/lib/billing/paymentMethods/contractPaymentMethod'
 import { contractCalendarDate, resolveContractStartDate } from '@/lib/customer-contracts/operationalDates'
 import {
   contractNoticePeriod,
@@ -29,7 +30,6 @@ import {
 import { customerWithdrawalRight } from '@/lib/customer-legal/portalWithdrawal'
 import { loadCompanyBillingSettings } from '@/lib/billing/billingSettings'
 import { resolveEffectiveInvoiceDelivery } from '@/lib/billing/effectiveInvoiceDelivery'
-import { DELIVERY_METHOD_LABELS } from '@/lib/pricing/commercialComponentLabels'
 import { quarterHourPriceConsentRequirement, type QuarterHourPriceConsentRequirement } from '@/lib/pricing/quarterHourPriceConsent'
 import { poaValidityCustomerText, poaValidityPeriodText, storedPoaValidityChoice, type PoaValidityChoice } from '@/lib/customers/poaValidity'
 import { poaPurposeLabels, storedPoaScopes } from '@/lib/customers/poaPurposes'
@@ -70,7 +70,7 @@ export type ContractDocumentFacts = {
     angerrattWebb: string | null
     /** bolag.tingsratt: companies.contract_district_court. */
     tingsratt: string | null
-    /** avtal.betalningssatt: Autogiro for a contract paid by direct debit, else companies.contract_payment_method. */
+    /** avtal.betalningssatt: Autogiro only with the customer's registered consent, else the company's list (companies.contract_payment_method). */
     betalningssatt: string | null
   }
   customer: {
@@ -454,7 +454,9 @@ export async function loadContractDocumentFacts(input: { companyId: string; cont
   if (!tingsratt) missing['company.tingsratt'] = 'Bolaget har ingen tingsrätt för tvister med företagskunder.'
   const deliveryMethod = text(snapshotRow?.invoice_delivery_method) ?? text(bound?.invoice_delivery_method)
     ?? text(frozen?.invoice_delivery_method) ?? text(contract.invoice_delivery_method)
-  const betalningssatt = deliveryMethod === 'direct_debit' ? DELIVERY_METHOD_LABELS.direct_debit : text(companyRow?.contract_payment_method)
+  const betalningssatt = await contractPaymentMethodText({
+    companyId, customerId: text(contract.customer_id), deliveryMethod, companyText: companyRow?.contract_payment_method,
+  })
   if (!betalningssatt) missing['company.betalningssatt'] = 'Bolaget har inget betalningssätt för avtalen.'
 
   // Customer.

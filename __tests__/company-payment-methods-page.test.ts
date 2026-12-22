@@ -23,6 +23,7 @@ vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/navigation', () => ({ unstable_rethrow: () => undefined }))
 
+import CompanySettingsActionForm from '@/components/admin/companies/CompanySettingsActionForm'
 import Page from '@/app/admin/company-settings/betalsatt/page'
 import { saveCompanyPaymentMethodsAction } from '@/app/admin/company-settings/betalsatt/actions'
 
@@ -68,6 +69,23 @@ describe('the company’s payment methods page', () => {
 })
 
 describe('saving', () => {
+  it('keeps the form mounted when the version grows, so the confirmation stays on the page', async () => {
+    const formKey = async () => {
+      const find = (node: unknown): { key: string | null } | null => {
+        if (Array.isArray(node)) return node.map(find).find(Boolean) ?? null
+        if (!node || typeof node !== 'object') return null
+        const element = node as { key: string | null; type?: unknown; props?: { children?: unknown } }
+        return element.type === CompanySettingsActionForm ? element : find(element.props?.children)
+      }
+      const form = find(await Page())
+      expect(form).not.toBeNull()
+      return form!.key
+    }
+    const before = await formKey()
+    h.settings = { ...h.settings, version: 2 }
+    expect(await formKey()).toBe(before)
+  })
+
   it('sends the ordered list and the version for the selected company', async () => {
     expect(await save(['swish', 'card'])).toEqual({ ok: true, message: 'Betalsätten är sparade. Nya avtal skriver: ”Swish eller kort”.' })
     expect(h.access).toHaveBeenCalledWith(A, { anyOf: ['tenants.invite', 'users.write'] })
