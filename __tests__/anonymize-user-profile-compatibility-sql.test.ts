@@ -87,7 +87,7 @@ async function fixture(shape: Shape = 'canonical16', invitation: 'nullable' | 'r
     create function public.account_closure_test_update_count() returns trigger language plpgsql as $$
       begin insert into public.account_closure_test_profile_updates values(new.id);return new;end$$;`)
   for (const table of ['user_profiles', 'company_memberships', 'user_roles', 'user_permission_overrides', 'company_invitations']) await db.exec(ddl(table))
-  // PR #1607 registers the ten selected OPS columns in the capture. Each historical shape is therefore built from
+  // PR #1607 brings four of the selected OPS columns into the capture. Each historical shape is therefore built from
   // the sixteen original columns, with only that shape's extras added back below.
   for (const [name] of extraColumns) await db.exec(`alter table public.user_profiles drop column if exists ${name}`)
   const extras = extraColumns.filter(([name]) => shape === 'selectedOps26' || shape === 'phoneOnly' && name === 'phone' || shape === 'activeCompanyOnly' && name === 'active_company_id')

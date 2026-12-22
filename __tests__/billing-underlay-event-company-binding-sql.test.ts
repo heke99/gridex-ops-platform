@@ -99,6 +99,11 @@ describe('billing underlay event company binding', () => {
   afterEach(async () => { await db.exec('rollback') })
   afterAll(async () => { await db.close() })
 
+  it('refuses a signed-in user a direct read of the events once the fixture grant is withdrawn', async () => {
+    await db.exec('revoke select on public.billing_underlay_events from authenticated')
+    await expect(asTenant(tx => tx.query('select id from public.billing_underlay_events'))).rejects.toMatchObject({ code: '42501' })
+  })
+
   it('allows owned and unattached events while the caller cannot select a foreign parent', async () => {
     expect((await asTenant(tx => tx.query('select id from public.billing_underlays order by id'))).rows)
       .toEqual([{ id: underlay }])
