@@ -160,7 +160,7 @@ BEGIN
  SELECT jsonb_build_object(
   'messages',(SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM public.ediel_messages m WHERE m.id IN(original,contrl,aperak)),
   'outbox',(SELECT jsonb_agg(to_jsonb(o) ORDER BY o.id) FROM public.ediel_outbox o WHERE o.source_message_id=original),
-  'reservations',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.reference_kind,r.wire_reference) FROM gridex_ediel_wire_namespace.reservations r WHERE r.source_message_id IN(contrl,aperak)),
+  'reservations',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.reference_kind,r.wire_reference,r.source_message_id) FROM gridex_ediel_wire_namespace.reservations r WHERE r.source_message_id IN(contrl,aperak)),
   'coverage',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.source_message_id) FROM gridex_ediel_wire_namespace.coverage r WHERE r.source_message_id IN(contrl,aperak)),
   'identifiers',(SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) FROM public.tenant_actor_identifiers i WHERE i.company_id=c),
   'identity',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.source_message_id) FROM gridex_ediel_inbound_context.receipts r WHERE r.source_message_id IN(original,contrl,aperak))) INTO before_retry;
@@ -196,7 +196,7 @@ BEGIN
  SELECT jsonb_build_object(
   'messages',(SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM public.ediel_messages m WHERE m.id IN(original,contrl,aperak)),
   'outbox',(SELECT jsonb_agg(to_jsonb(o) ORDER BY o.id) FROM public.ediel_outbox o WHERE o.source_message_id=original),
-  'reservations',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.reference_kind,r.wire_reference) FROM gridex_ediel_wire_namespace.reservations r WHERE r.company_id=c),
+  'reservations',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.reference_kind,r.wire_reference,r.source_message_id) FROM gridex_ediel_wire_namespace.reservations r WHERE r.company_id=c),
   'coverage',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.source_message_id) FROM gridex_ediel_wire_namespace.coverage r WHERE r.company_id=c),
   'identifiers',(SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) FROM public.tenant_actor_identifiers i WHERE i.company_id=c),
   'identity',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.source_message_id) FROM gridex_ediel_inbound_context.receipts r WHERE r.company_id=c)) INTO after_retry;

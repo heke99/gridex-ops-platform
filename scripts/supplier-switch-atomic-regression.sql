@@ -29,10 +29,20 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
 
+  -- A switch always names its new supplier; nothing fills it in.
+  BEGIN
+    PERFORM public.gridex_create_supplier_switch_v1(c,
+      jsonb_build_object('customer_id',cust,'site_id',site,'metering_point_id',mp,'request_type','switch','status','draft'),
+      '{}'::jsonb);
+    RAISE EXCEPTION 'switch without a new supplier created';
+  EXCEPTION WHEN not_null_violation THEN
+    IF SQLERRM <> 'supplier_switch_incoming_supplier_required' THEN RAISE; END IF;
+  END;
+
   -- The tenant always comes from the parameter, never from the payload.
   res := public.gridex_create_supplier_switch_v1(c,
     jsonb_build_object('company_id',other_c,'customer_id',cust,'site_id',site,'metering_point_id',mp,
-      'request_type','switch','status','draft','automation_key','synthetic-key'),
+      'request_type','switch','status','draft','automation_key','synthetic-key','incoming_supplier_name','Switch A'),
     jsonb_build_object('message','created'));
   req := (res->'request'->>'id')::uuid;
   IF (SELECT company_id FROM public.supplier_switch_requests WHERE id = req) <> c THEN

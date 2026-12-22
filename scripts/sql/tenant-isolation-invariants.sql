@@ -40,6 +40,7 @@ begin
   -- F-6: a tenant table a client role can actually reach must carry a
   -- restrictive company guard for every command. Reachability is measured, not
   -- assumed: service-role-only tables are closed by grants and need no policy.
+  -- A column grant reaches the table just as a table grant does.
   ------------------------------------------------------------------
   for v_row in
     select c.relname, cmd
@@ -58,7 +59,8 @@ begin
       and exists (
         select 1 from pg_roles r
         where r.rolname in ('anon', 'authenticated')
-          and has_table_privilege(r.rolname, c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+          and (has_table_privilege(r.rolname, c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+            or has_any_column_privilege(r.rolname, c.oid, 'SELECT, INSERT, UPDATE'))
       )
       and not exists (
         select 1 from pg_policy p
@@ -131,7 +133,16 @@ begin
           select 1 from public.ediel_messages m
           where m.id = u.source_message_id and m.company_id is null
             and m.id = any($1)
-            and u.environment is not distinct from m.environment)'
+            and u.environment is not distinct from m.environment)
+        -- The platform-only notice about a retained original whose company is not decided
+        -- (20261223310000). It names that original, and it keeps NULL when it is resolved
+        -- because the original got its company. Any other NULL row is still a breach.
+        and not exists (
+          select 1 from public.inbound_email_messages i
+          where i.id = u.inbound_email_message_id
+            and u.extracted_identifiers #>> ''{responseRisk,eventKey}'' = i.id::text
+            and u.environment is not distinct from i.environment
+            and (i.company_id is null or u.status = ''resolved''))'
         into v_count using v_technical_originals;
     else
       execute format('select count(*) from public.%I where company_id is null', v_row.relname)
@@ -178,7 +189,13 @@ begin
         'customer_contract_documents_storage_uidx',
         -- public event reference: database-generated random 128-bit opaque token
         -- (20261202060600, format-checked); global uniqueness is the point, like a token
-        'domain_events_public_event_id_uidx'
+        'domain_events_public_event_id_uidx',
+        -- one notice per retained original while its company is undecided: the key is the
+        -- id of that original and company_id is NULL, so it could not separate anything
+        'ediel_unresolved_items_response_risk_uidx',
+        -- one current decision per part of a centrally held mail. The key must span
+        -- companies: with company_id in it the same part could go to two of them
+        'manual_inbound_attachment_decisions_current_uidx'
       )
       and pg_get_indexdef(x.indexrelid) !~ '\((customer_id|contract_id|customer_contract_id|contract_offer_id|price_plan_id|price_plan_version_id|contract_product_version_id|contract_publication_version_id|invoice_id|series_id|session_id|test_run_id|run_id|campaign_id|billing_underlay_id|pricing_run_id|domain_event_id|ediel_message_id|source_message_id|message_id|inbound_email_message_id|mailbox_id|attempt_id|import_id|import_run_id|import_batch_id|webhook_subscription_id|api_client_id|onboarding_operation_id|portfolio_price_id|forecast_run_id|communication_route_id|route_profile_id|certificate_id|email_setting_id|contract_price_option_id|outbound_request_id|related_message_id|profile_id|rule_profile_id|user_id|source_type|source_id|source_table|legacy_legal_bundle_id|repair_key|remediation_type|conflict_fingerprint|source_hash|lock_key|idempotency_key|accept_token_hash|token|token_hash|key_prefix|quote_reference|reference|batch_key|profile_key|upload_idempotency_key|automation_key|case_reference|platform_grid_owner_id|provider|environment|message_family|test_suite|smtp_email)'
   loop
@@ -215,6 +232,7 @@ begin
       select 1 from unnest(pol.polroles) as role_oid
       join pg_roles r on r.oid = role_oid
       where has_table_privilege(r.rolname, c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+        or has_any_column_privilege(r.rolname, c.oid, 'SELECT, INSERT, UPDATE')
     );
 
   if v_count > 0 then

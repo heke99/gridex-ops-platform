@@ -128,9 +128,9 @@ const capturedTerminationNoticeReceivedSchema = '3b8caacc6cb8392632c424c0d1a66c5
 const capturedNoticeReceivedGuardSchema = '162c523ca597492fee615c5ea08a177cc1fbd21fadfa582de7611e8c0890f546'
 // Capture 50924853406: production value constraints, billing period exclusion and ACK answer guards (20261222050000).
 const capturedValueConstraintsSchema = 'c34f39dfe3d5287866fa8e45f3d9e8a38eae46d383753c07681bbb2b36eef0aa'
-// Capture 51070891090: the combined R44.3 delivery (20261222100000 to 20261223910000).
-const capturedCombinedDeliverySchema = 'd5b89821270e8587cd0fd47b686acf3a1ce3b6db34f7341d53be2c856cf3f0e5'
-const combinedDelivery = JSON.parse(readFileSync('__tests__/fixtures/db01-capture-d5b89821-changed-objects.json', 'utf8')) as { changed: string[][]; modified: string[][] }
+// Capture 51070891090: the combined R44.3 delivery (20261222100000 to 20261223920100).
+const capturedCombinedDeliverySchema = '3f59de29ef803d344613edebbdfabf8732f677c60ad2d538f7e324ca1a996099'
+const combinedDelivery = JSON.parse(readFileSync('__tests__/fixtures/db01-capture-3f59de29-changed-objects.json', 'utf8')) as { changed: string[][]; modified: string[][]; removed: string[][] }
 const capturedR15Schema = '5b9d8af4245cefe443c7c59529426ae73d202c0e8a49abf0f335f14dfbbe812e'
 const capturedApprovalSchema = 'd29add1353ca888def181dad565ccd4aca97a2f65e84052b5bb22511a2800a83'
 const capturedE66SeparateSchema = '23fa2488e4dda2f94e17e66542dfb505a1790d08afe3a4d20d84d35c6365b2f2'
@@ -364,7 +364,7 @@ describe('DB01 closed current write API source projection', () => {
     await expect(db.exec(block)).rejects.toThrow('db01_write_projection_unreviewed_preimage')
     await db.close()
   }, 30_000)
-  it('installs the same successor for the combined delivery capture d5b89821', () => {
+  it('installs the same successor for the combined delivery capture 3f59de29', () => {
     expect(installProbe({ builder: true, schema: capturedCombinedDeliverySchema }).sql).toBe(installProbe({ builder: true, schema: capturedValueConstraintsSchema }).sql)
   })
   it.each([capturedValueConstraintsSchema, capturedCombinedDeliverySchema])('qualifies capture %s only when the successor body is the installed one', (schema) => {
@@ -2932,13 +2932,14 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
       canonical_definitions_sha256: 'e1536396c325c00516755e50770285425d8087a986afbf27e575f75768d1fea0',
       projection_successor_body: '410c86cf697b244b26dafa38e4a886a06b3916f51c992ab83c3af545b9e30032',
     } },
-    // 20261222100000 to 20261223910000: every changed identity is in the fixture. Only the unattributed intake
+    // 20261222100000 to 20261223920100: every changed identity is in the fixture. Only the unattributed intake
     // selector is in the writer closure, and it is also a guard body, so the replay preimage has the new body.
     s39Schema: capturedCombinedDeliverySchema,
     s39ChangedList: combinedDelivery.changed,
     s39Modified: combinedDelivery.modified,
     // 20261223500000 replaces it with one unique index for the protection and one for the grid binding.
-    s39Removed: [['public', 'INDEX', 'customer_protected_identities_current_uidx']],
+    // 20261223920100 drops policies that can no longer reach anyone.
+    s39Removed: combinedDelivery.removed,
     s39WriterNamesAndAclUnchanged: true,
     s39WriterDefinitionsChanged: [['gridex_unattributed_intake', 'FUNCTION', 'selection_v1(public.inbound_ediel_parse_results)']],
     s39SelectionBodies: ['b8b113b8cb037fdaf8db2c27ea69668b27ef330b67ddc99785e71e7846a64b36', '09f5698871efb3e3a9ff8afb0b0d557898357ccb28acb3e427c9be1244383334'],

@@ -4617,7 +4617,7 @@ CREATE TABLE public.ediel_messages (
     CONSTRAINT ediel_messages_environment_chk CHECK ((environment = ANY (ARRAY['test'::text, 'production'::text]))),
     CONSTRAINT ediel_messages_functional_check_status_check CHECK (((functional_check_status IS NULL) OR (functional_check_status = ANY (ARRAY['not_checked'::text, 'pending'::text, 'ok'::text, 'warning'::text, 'failed'::text])))),
     CONSTRAINT ediel_messages_message_family_check CHECK ((message_family = ANY (ARRAY['PRODAT'::text, 'UTILTS'::text, 'APERAK'::text, 'CONTRL'::text, 'UTILTS_ERR'::text, 'DELFOR'::text, 'QUOTES'::text, 'AI_LIST'::text, 'NBS_XML'::text, 'OTHER'::text]))),
-    CONSTRAINT ediel_messages_message_standard_chk CHECK ((message_standard = ANY (ARRAY['edifact'::text, 'xml'::text, 'ai_list'::text]))),
+    CONSTRAINT ediel_messages_message_standard_chk CHECK ((message_standard = ANY (ARRAY['edifact'::text, 'xml'::text, 'ai_list'::text, 'email'::text]))),
     CONSTRAINT ediel_messages_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'prepared'::text, 'queued'::text, 'sent'::text, 'received'::text, 'parsed'::text, 'validated'::text, 'acknowledged'::text, 'failed'::text, 'cancelled'::text, 'dispatching'::text, 'provider_accepted'::text, 'delivered'::text, 'validation_failed'::text]))),
     CONSTRAINT ediel_messages_syntax_check_status_check CHECK (((syntax_check_status IS NULL) OR (syntax_check_status = ANY (ARRAY['not_checked'::text, 'pending'::text, 'ok'::text, 'warning'::text, 'failed'::text])))),
     CONSTRAINT ediel_messages_transport_type_check CHECK ((transport_type = ANY (ARRAY['email'::text, 'smtp'::text, 'imap'::text, 'manual_upload'::text, 'api'::text, 'sftp'::text, 'unknown'::text]))),
@@ -242107,12 +242107,6 @@ ALTER TABLE public.actor_test_attempt_evidence ENABLE ROW LEVEL SECURITY;
 CREATE POLICY actor_test_attempt_evidence_service_role_all_v2 ON public.actor_test_attempt_evidence TO service_role USING (true) WITH CHECK (true);
 
 --
--- Name: actor_test_attempt_evidence actor_test_attempt_evidence_tenant_read_v2; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY actor_test_attempt_evidence_tenant_read_v2 ON public.actor_test_attempt_evidence FOR SELECT TO authenticated USING (public.gridex_can_read_company(company_id));
-
---
 -- Name: actor_test_attempts; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -242473,12 +242467,6 @@ ALTER TABLE public.canonical_audit_events ENABLE ROW LEVEL SECURITY;
 CREATE POLICY canonical_audit_events_service_role_all ON public.canonical_audit_events TO service_role USING (true) WITH CHECK (true);
 
 --
--- Name: canonical_audit_events canonical_audit_events_tenant_read; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY canonical_audit_events_tenant_read ON public.canonical_audit_events FOR SELECT TO authenticated USING (public.gridex_can_read_company(company_id));
-
---
 -- Name: canonical_command_results; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -242513,12 +242501,6 @@ ALTER TABLE public.canonical_domain_events ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY canonical_domain_events_service_role_all ON public.canonical_domain_events TO service_role USING (true) WITH CHECK (true);
-
---
--- Name: canonical_domain_events canonical_domain_events_tenant_read; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY canonical_domain_events_tenant_read ON public.canonical_domain_events FOR SELECT TO authenticated USING (public.gridex_can_read_company(company_id));
 
 --
 -- Name: canonical_ediel_profile_identities; Type: ROW SECURITY; Schema: public; Owner: -
@@ -242647,22 +242629,10 @@ CREATE POLICY canonical_platform_access_command_results_service_role_all ON publ
 ALTER TABLE public.canonical_provisioning_requests ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: canonical_provisioning_requests canonical_provisioning_requests_platform_read; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY canonical_provisioning_requests_platform_read ON public.canonical_provisioning_requests FOR SELECT TO authenticated USING (public.gridex_user_is_platform_admin());
-
---
 -- Name: canonical_readiness_shadow_comparisons; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.canonical_readiness_shadow_comparisons ENABLE ROW LEVEL SECURITY;
-
---
--- Name: canonical_readiness_shadow_comparisons canonical_readiness_shadow_platform_read; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY canonical_readiness_shadow_platform_read ON public.canonical_readiness_shadow_comparisons FOR SELECT TO authenticated USING (public.gridex_user_is_platform_admin());
 
 --
 -- Name: canonical_readiness_shadow_comparisons canonical_readiness_shadow_service_role_all; Type: POLICY; Schema: public; Owner: -
@@ -242951,12 +242921,6 @@ ALTER TABLE public.consumption_profiles ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.contract_charge_ledger ENABLE ROW LEVEL SECURITY;
-
---
--- Name: contract_charge_ledger contract_charge_ledger_tenant_select; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY contract_charge_ledger_tenant_select ON public.contract_charge_ledger FOR SELECT USING ((public.gridex_user_is_platform_admin() OR public.gridex_can_read_company(company_id)));
 
 --
 -- Name: contract_invoice_fee_remediation_tasks contract_invoice_fee_remediation_service_role_all; Type: POLICY; Schema: public; Owner: -
@@ -244125,18 +244089,6 @@ ALTER TABLE public.dashboard_alerts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.data_attribution_anomalies ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: data_attribution_anomalies data_attribution_anomalies_company_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY data_attribution_anomalies_company_guard ON public.data_attribution_anomalies AS RESTRICTIVE TO authenticated USING (((company_id IS NOT NULL) AND public.gridex_can_read_company(company_id))) WITH CHECK (((company_id IS NOT NULL) AND public.gridex_can_read_company(company_id)));
-
---
--- Name: data_attribution_anomalies data_attribution_anomalies_company_read; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY data_attribution_anomalies_company_read ON public.data_attribution_anomalies FOR SELECT TO authenticated USING (((company_id IS NOT NULL) AND public.gridex_can_read_company(company_id)));
-
---
 -- Name: data_attribution_anomalies data_attribution_anomalies_service; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -244797,24 +244749,6 @@ CREATE POLICY ediel_energy_sharing_s_activations_permission_fence ON public.edie
 ALTER TABLE public.ediel_energy_sharing_s_events ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: ediel_energy_sharing_s_events ediel_energy_sharing_s_events_company_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_energy_sharing_s_events_company_guard ON public.ediel_energy_sharing_s_events AS RESTRICTIVE TO authenticated USING (public.gridex_can_read_company(company_id)) WITH CHECK (public.gridex_can_read_company(company_id));
-
---
--- Name: ediel_energy_sharing_s_events ediel_energy_sharing_s_events_company_read; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_energy_sharing_s_events_company_read ON public.ediel_energy_sharing_s_events FOR SELECT TO authenticated USING (public.gridex_can_read_company(company_id));
-
---
--- Name: ediel_energy_sharing_s_events ediel_energy_sharing_s_events_permission_fence; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_energy_sharing_s_events_permission_fence ON public.ediel_energy_sharing_s_events AS RESTRICTIVE FOR SELECT TO authenticated USING (public.gridex_actor_has_company_permission(( SELECT auth.uid() AS uid), company_id, 'ediel.energy_sharing.manage'::text));
-
---
 -- Name: ediel_energy_sharing_s_inbound; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -245005,12 +244939,6 @@ ALTER TABLE public.ediel_go_live_events ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.ediel_grant_revocation_bases ENABLE ROW LEVEL SECURITY;
-
---
--- Name: ediel_grant_revocation_bases ediel_grant_revocation_bases_company_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_grant_revocation_bases_company_guard ON public.ediel_grant_revocation_bases AS RESTRICTIVE TO authenticated USING (public.gridex_can_read_company(company_id)) WITH CHECK (public.gridex_can_read_company(company_id));
 
 --
 -- Name: ediel_grant_revocation_bases ediel_grant_revocation_bases_service; Type: POLICY; Schema: public; Owner: -
@@ -245331,18 +245259,6 @@ CREATE POLICY ediel_outbound_queue_tenant_update ON public.ediel_outbound_queue 
 ALTER TABLE public.ediel_outbound_requeues ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: ediel_outbound_requeues ediel_outbound_requeues_company_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_outbound_requeues_company_guard ON public.ediel_outbound_requeues AS RESTRICTIVE TO authenticated USING (public.gridex_can_read_company(company_id)) WITH CHECK (public.gridex_can_read_company(company_id));
-
---
--- Name: ediel_outbound_requeues ediel_outbound_requeues_company_read; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_outbound_requeues_company_read ON public.ediel_outbound_requeues FOR SELECT TO authenticated USING ((public.gridex_can_read_company(company_id) AND public.gridex_actor_has_company_permission(( SELECT auth.uid() AS uid), company_id, 'communication.read'::text)));
-
---
 -- Name: ediel_outbound_requeues ediel_outbound_requeues_service_read; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -245377,12 +245293,6 @@ CREATE POLICY ediel_outbox_tenant_update ON public.ediel_outbox FOR UPDATE USING
 --
 
 ALTER TABLE public.ediel_packaging_contrl_releases ENABLE ROW LEVEL SECURITY;
-
---
--- Name: ediel_packaging_contrl_releases ediel_packaging_contrl_releases_platform_read; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_packaging_contrl_releases_platform_read ON public.ediel_packaging_contrl_releases FOR SELECT TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: ediel_packaging_contrl_releases ediel_packaging_contrl_releases_service_role_read; Type: POLICY; Schema: public; Owner: -
@@ -245637,18 +245547,6 @@ ALTER TABLE public.ediel_rule_compile_results ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ediel_rule_log_measurements ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: ediel_rule_log_measurements ediel_rule_log_measurements_company_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_rule_log_measurements_company_guard ON public.ediel_rule_log_measurements AS RESTRICTIVE TO authenticated USING (( SELECT public.gridex_can_read_company(ediel_rule_log_measurements.company_id) AS gridex_can_read_company)) WITH CHECK (( SELECT public.gridex_can_read_company(ediel_rule_log_measurements.company_id) AS gridex_can_read_company));
-
---
--- Name: ediel_rule_log_measurements ediel_rule_log_measurements_company_read; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_rule_log_measurements_company_read ON public.ediel_rule_log_measurements FOR SELECT TO authenticated USING (( SELECT public.gridex_can_read_company(ediel_rule_log_measurements.company_id) AS gridex_can_read_company));
-
---
 -- Name: ediel_rule_log_measurements ediel_rule_log_measurements_service_role_all; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -245743,18 +245641,6 @@ CREATE POLICY ediel_rule_profiles_tenant_update ON public.ediel_rule_profiles FO
 --
 
 ALTER TABLE public.ediel_rule_review_events ENABLE ROW LEVEL SECURITY;
-
---
--- Name: ediel_rule_review_events ediel_rule_review_events_company_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_rule_review_events_company_guard ON public.ediel_rule_review_events AS RESTRICTIVE TO authenticated USING (public.gridex_can_read_company(company_id)) WITH CHECK (public.gridex_can_read_company(company_id));
-
---
--- Name: ediel_rule_review_events ediel_rule_review_events_company_read; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_rule_review_events_company_read ON public.ediel_rule_review_events FOR SELECT TO authenticated USING (public.gridex_can_read_company(company_id));
 
 --
 -- Name: ediel_rule_reviews; Type: ROW SECURITY; Schema: public; Owner: -
@@ -245949,18 +245835,6 @@ CREATE POLICY ediel_smtp_throttle_waits_service_role_all ON public.ediel_smtp_th
 ALTER TABLE public.ediel_switch_t24_processes ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: ediel_switch_t24_processes ediel_switch_t24_processes_company_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_switch_t24_processes_company_guard ON public.ediel_switch_t24_processes AS RESTRICTIVE TO authenticated USING (( SELECT public.gridex_can_read_company(ediel_switch_t24_processes.company_id) AS gridex_can_read_company)) WITH CHECK (( SELECT public.gridex_can_read_company(ediel_switch_t24_processes.company_id) AS gridex_can_read_company));
-
---
--- Name: ediel_switch_t24_processes ediel_switch_t24_processes_company_read; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_switch_t24_processes_company_read ON public.ediel_switch_t24_processes FOR SELECT TO authenticated USING (( SELECT public.gridex_can_read_company(ediel_switch_t24_processes.company_id) AS gridex_can_read_company));
-
---
 -- Name: ediel_switch_t24_processes ediel_switch_t24_processes_service; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -245971,18 +245845,6 @@ CREATE POLICY ediel_switch_t24_processes_service ON public.ediel_switch_t24_proc
 --
 
 ALTER TABLE public.ediel_switch_t24_steps ENABLE ROW LEVEL SECURITY;
-
---
--- Name: ediel_switch_t24_steps ediel_switch_t24_steps_company_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_switch_t24_steps_company_guard ON public.ediel_switch_t24_steps AS RESTRICTIVE TO authenticated USING (( SELECT public.gridex_can_read_company(ediel_switch_t24_steps.company_id) AS gridex_can_read_company)) WITH CHECK (( SELECT public.gridex_can_read_company(ediel_switch_t24_steps.company_id) AS gridex_can_read_company));
-
---
--- Name: ediel_switch_t24_steps ediel_switch_t24_steps_company_read; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_switch_t24_steps_company_read ON public.ediel_switch_t24_steps FOR SELECT TO authenticated USING (( SELECT public.gridex_can_read_company(ediel_switch_t24_steps.company_id) AS gridex_can_read_company));
 
 --
 -- Name: ediel_switch_t24_steps ediel_switch_t24_steps_service; Type: POLICY; Schema: public; Owner: -
@@ -246025,12 +245887,6 @@ ALTER TABLE public.ediel_test_artifacts ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY ediel_test_artifacts_service_role_all_v2 ON public.ediel_test_artifacts TO service_role USING (true) WITH CHECK (true);
-
---
--- Name: ediel_test_artifacts ediel_test_artifacts_tenant_read_v2; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_test_artifacts_tenant_read_v2 ON public.ediel_test_artifacts FOR SELECT TO authenticated USING (public.gridex_can_read_company(company_id));
 
 --
 -- Name: ediel_test_cases; Type: ROW SECURITY; Schema: public; Owner: -
@@ -246105,12 +245961,6 @@ ALTER TABLE public.ediel_test_run_messages ENABLE ROW LEVEL SECURITY;
 CREATE POLICY ediel_test_run_messages_service_role_all_v2 ON public.ediel_test_run_messages TO service_role USING (true) WITH CHECK (true);
 
 --
--- Name: ediel_test_run_messages ediel_test_run_messages_tenant_read_v2; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_test_run_messages_tenant_read_v2 ON public.ediel_test_run_messages FOR SELECT TO authenticated USING (public.gridex_can_read_company(company_id));
-
---
 -- Name: ediel_test_run_snapshots; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -246127,12 +245977,6 @@ ALTER TABLE public.ediel_test_run_steps ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY ediel_test_run_steps_service_role_all_v2 ON public.ediel_test_run_steps TO service_role USING (true) WITH CHECK (true);
-
---
--- Name: ediel_test_run_steps ediel_test_run_steps_tenant_read_v2; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_test_run_steps_tenant_read_v2 ON public.ediel_test_run_steps FOR SELECT TO authenticated USING (public.gridex_can_read_company(company_id));
 
 --
 -- Name: ediel_test_runs; Type: ROW SECURITY; Schema: public; Owner: -
@@ -246739,24 +246583,6 @@ CREATE POLICY gridex_analytics_customer_monthly_metrics_select ON public.custome
 --
 
 CREATE POLICY gridex_analytics_customer_monthly_metrics_update ON public.customer_monthly_metrics FOR UPDATE USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id))) WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id)));
-
---
--- Name: dashboard_alerts gridex_analytics_dashboard_alerts_insert; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_analytics_dashboard_alerts_insert ON public.dashboard_alerts FOR INSERT WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id)));
-
---
--- Name: dashboard_alerts gridex_analytics_dashboard_alerts_select; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_analytics_dashboard_alerts_select ON public.dashboard_alerts FOR SELECT USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id)));
-
---
--- Name: dashboard_alerts gridex_analytics_dashboard_alerts_update; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_analytics_dashboard_alerts_update ON public.dashboard_alerts FOR UPDATE USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id))) WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id)));
 
 --
 -- Name: data_quality_issues gridex_analytics_data_quality_issues_insert; Type: POLICY; Schema: public; Owner: -
@@ -250117,12 +249943,6 @@ CREATE POLICY gridex_mp_7252e8ad8d908b9e05d4 ON public.customer_correction_reque
 CREATE POLICY gridex_mp_72ab0a207a765a21cbc9 ON public.pricing_runs FOR SELECT TO service_role USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id)) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id))));
 
 --
--- Name: base_price_components gridex_mp_72f42d1238ab44039329; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_72f42d1238ab44039329 ON public.base_price_components FOR INSERT TO authenticated WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id) OR (( SELECT auth.role() AS role) = 'service_role'::text)));
-
---
 -- Name: company_market_party_routes gridex_mp_737106dc2626e7584a09; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -250963,12 +250783,6 @@ CREATE POLICY gridex_mp_a8f80ec6c4bc3259a23e ON public.pricing_preview_lines FOR
 CREATE POLICY gridex_mp_a92d95caf038f235ad0d ON public.billing_export_runs FOR UPDATE TO service_role USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_read_company(company_id))))) WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_write_company(company_id)))));
 
 --
--- Name: base_price_components gridex_mp_a9370d8f118b1ca1b5e5; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_a9370d8f118b1ca1b5e5 ON public.base_price_components FOR UPDATE TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id) OR (( SELECT auth.role() AS role) = 'service_role'::text))) WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id) OR (( SELECT auth.role() AS role) = 'service_role'::text)));
-
---
 -- Name: metering_points gridex_mp_a98f13fb311cdd9153b7; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -251687,12 +251501,6 @@ CREATE POLICY gridex_mp_d0a23b23406fc12abc0a ON public.billing_underlays FOR INS
 --
 
 CREATE POLICY gridex_mp_d0c9a07ecac649803e70 ON public.price_components FOR DELETE TO service_role USING ((( SELECT auth.role() AS role) = 'service_role'::text));
-
---
--- Name: base_price_components gridex_mp_d0f0b6281328957ce158; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_d0f0b6281328957ce158 ON public.base_price_components FOR DELETE TO authenticated USING ((( SELECT auth.role() AS role) = 'service_role'::text));
 
 --
 -- Name: billing_import_rows gridex_mp_d1465ee870d93d91a417; Type: POLICY; Schema: public; Owner: -
@@ -252438,12 +252246,6 @@ CREATE POLICY gridex_mp_fe1e1361eed51f133c2d ON public.production_route_wizard_r
 --
 
 CREATE POLICY gridex_mp_fe48f5e50207a46cc0c5 ON public.ediel_message_events FOR UPDATE TO service_role USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_read_company(company_id)))) WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_write_company(company_id))));
-
---
--- Name: base_price_components gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.base_price_components FOR SELECT TO authenticated USING (true);
 
 --
 -- Name: billing_export_run_items gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
@@ -253474,18 +253276,6 @@ CREATE POLICY metering_value_errors_tenant_update ON public.metering_value_error
 ALTER TABLE public.metering_value_report_times ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: metering_value_report_times metering_value_report_times_company_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY metering_value_report_times_company_guard ON public.metering_value_report_times AS RESTRICTIVE TO authenticated USING (( SELECT public.gridex_can_read_company(metering_value_report_times.company_id) AS gridex_can_read_company)) WITH CHECK (( SELECT public.gridex_can_read_company(metering_value_report_times.company_id) AS gridex_can_read_company));
-
---
--- Name: metering_value_report_times metering_value_report_times_company_read; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY metering_value_report_times_company_read ON public.metering_value_report_times FOR SELECT TO authenticated USING (( SELECT public.gridex_can_read_company(metering_value_report_times.company_id) AS gridex_can_read_company));
-
---
 -- Name: metering_value_report_times metering_value_report_times_service; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -254362,12 +254152,6 @@ ALTER TABLE public.pricing_component_rules ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.pricing_interval_evidence ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: pricing_interval_evidence pricing_interval_evidence_tenant_select; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY pricing_interval_evidence_tenant_select ON public.pricing_interval_evidence FOR SELECT USING ((public.gridex_user_is_platform_admin() OR public.gridex_can_read_company(company_id)));
-
---
 -- Name: pricing_preview_lines; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -254502,12 +254286,6 @@ END);
 --
 
 CREATE POLICY protected_customer_select_guard ON public.customer_blockers AS RESTRICTIVE FOR SELECT TO authenticated USING ((NOT (customer_id IN ( SELECT gridex_protected_customers.hidden_links_from_caller_v1(false) AS hidden_links_from_caller_v1))));
-
---
--- Name: customer_case_events protected_customer_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY protected_customer_select_guard ON public.customer_case_events AS RESTRICTIVE FOR SELECT TO authenticated USING (((customer_id IS NULL) OR (NOT (customer_id IN ( SELECT gridex_protected_customers.hidden_from_caller_v1() AS hidden_from_caller_v1)))));
 
 --
 -- Name: customer_cases protected_customer_select_guard; Type: POLICY; Schema: public; Owner: -
@@ -255410,12 +255188,6 @@ END) WITH CHECK (true);
 --
 
 CREATE POLICY protected_customer_update_guard ON public.customer_blockers AS RESTRICTIVE FOR UPDATE TO authenticated USING ((NOT (customer_id IN ( SELECT gridex_protected_customers.hidden_links_from_caller_v1(false) AS hidden_links_from_caller_v1)))) WITH CHECK (true);
-
---
--- Name: customer_case_events protected_customer_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY protected_customer_update_guard ON public.customer_case_events AS RESTRICTIVE FOR UPDATE TO authenticated USING (((customer_id IS NULL) OR (NOT (customer_id IN ( SELECT gridex_protected_customers.hidden_from_caller_v1() AS hidden_from_caller_v1))))) WITH CHECK (true);
 
 --
 -- Name: customer_cases protected_customer_update_guard; Type: POLICY; Schema: public; Owner: -
@@ -256810,12 +256582,6 @@ CREATE POLICY tenant_lifecycle_delete_guard ON public.actor_registry_import_item
 CREATE POLICY tenant_lifecycle_delete_guard ON public.actor_registry_import_runs AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
 
 --
--- Name: actor_test_attempt_evidence tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_delete_guard ON public.actor_test_attempt_evidence AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
-
---
 -- Name: actor_test_attempts tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -256868,12 +256634,6 @@ CREATE POLICY tenant_lifecycle_delete_guard ON public.auth_email_events AS RESTR
 --
 
 CREATE POLICY tenant_lifecycle_delete_guard ON public.authorization_scopes AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
-
---
--- Name: base_price_components tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_delete_guard ON public.base_price_components AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
 
 --
 -- Name: batch4c_security_checks tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
@@ -256966,18 +256726,6 @@ CREATE POLICY tenant_lifecycle_delete_guard ON public.campaign_versions AS RESTR
 CREATE POLICY tenant_lifecycle_delete_guard ON public.campaigns AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
 
 --
--- Name: canonical_audit_events tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_delete_guard ON public.canonical_audit_events AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
-
---
--- Name: canonical_domain_events tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_delete_guard ON public.canonical_domain_events AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
-
---
 -- Name: canonical_ediel_profile_identities tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -256994,18 +256742,6 @@ CREATE POLICY tenant_lifecycle_delete_guard ON public.canonical_energy_flow_even
 --
 
 CREATE POLICY tenant_lifecycle_delete_guard ON public.canonical_energy_remediation_queue AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
-
---
--- Name: canonical_provisioning_requests tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_delete_guard ON public.canonical_provisioning_requests AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
-
---
--- Name: canonical_readiness_shadow_comparisons tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_delete_guard ON public.canonical_readiness_shadow_comparisons AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
 
 --
 -- Name: canonical_record_links tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
@@ -257126,12 +256862,6 @@ CREATE POLICY tenant_lifecycle_delete_guard ON public.company_provisioning_jobs 
 --
 
 CREATE POLICY tenant_lifecycle_delete_guard ON public.consumption_profiles AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
-
---
--- Name: contract_charge_ledger tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_delete_guard ON public.contract_charge_ledger AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
 
 --
 -- Name: contract_invoice_fee_remediation_tasks tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
@@ -257518,12 +257248,6 @@ CREATE POLICY tenant_lifecycle_delete_guard ON public.customer_supply_periods AS
 CREATE POLICY tenant_lifecycle_delete_guard ON public.customers AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
 
 --
--- Name: dashboard_alerts tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_delete_guard ON public.dashboard_alerts AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
-
---
 -- Name: data_quality_issues tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -257830,12 +257554,6 @@ CREATE POLICY tenant_lifecycle_delete_guard ON public.ediel_outbound_queue AS RE
 CREATE POLICY tenant_lifecycle_delete_guard ON public.ediel_outbox AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
 
 --
--- Name: ediel_packaging_contrl_releases tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_delete_guard ON public.ediel_packaging_contrl_releases AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
-
---
 -- Name: ediel_permission_cases tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -257930,24 +257648,6 @@ CREATE POLICY tenant_lifecycle_delete_guard ON public.ediel_sla_timers AS RESTRI
 --
 
 CREATE POLICY tenant_lifecycle_delete_guard ON public.ediel_system_test_settings AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
-
---
--- Name: ediel_test_artifacts tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_delete_guard ON public.ediel_test_artifacts AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
-
---
--- Name: ediel_test_run_messages tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_delete_guard ON public.ediel_test_run_messages AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
-
---
--- Name: ediel_test_run_steps tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_delete_guard ON public.ediel_test_run_steps AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
 
 --
 -- Name: ediel_test_runs tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
@@ -258346,12 +258046,6 @@ CREATE POLICY tenant_lifecycle_delete_guard ON public.pricing_audit_logs AS REST
 CREATE POLICY tenant_lifecycle_delete_guard ON public.pricing_component_rules AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
 
 --
--- Name: pricing_interval_evidence tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_delete_guard ON public.pricing_interval_evidence AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
-
---
 -- Name: pricing_preview_lines tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -258520,12 +258214,6 @@ CREATE POLICY tenant_lifecycle_insert_guard ON public.actor_registry_import_item
 CREATE POLICY tenant_lifecycle_insert_guard ON public.actor_registry_import_runs AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
--- Name: actor_test_attempt_evidence tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_insert_guard ON public.actor_test_attempt_evidence AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
-
---
 -- Name: actor_test_attempts tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -258578,12 +258266,6 @@ CREATE POLICY tenant_lifecycle_insert_guard ON public.auth_email_events AS RESTR
 --
 
 CREATE POLICY tenant_lifecycle_insert_guard ON public.authorization_scopes AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: base_price_components tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_insert_guard ON public.base_price_components AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
 -- Name: batch4c_security_checks tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
@@ -258676,18 +258358,6 @@ CREATE POLICY tenant_lifecycle_insert_guard ON public.campaign_versions AS RESTR
 CREATE POLICY tenant_lifecycle_insert_guard ON public.campaigns AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
--- Name: canonical_audit_events tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_insert_guard ON public.canonical_audit_events AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: canonical_domain_events tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_insert_guard ON public.canonical_domain_events AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
-
---
 -- Name: canonical_ediel_profile_identities tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -258704,18 +258374,6 @@ CREATE POLICY tenant_lifecycle_insert_guard ON public.canonical_energy_flow_even
 --
 
 CREATE POLICY tenant_lifecycle_insert_guard ON public.canonical_energy_remediation_queue AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: canonical_provisioning_requests tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_insert_guard ON public.canonical_provisioning_requests AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: canonical_readiness_shadow_comparisons tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_insert_guard ON public.canonical_readiness_shadow_comparisons AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
 -- Name: canonical_record_links tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
@@ -258836,12 +258494,6 @@ CREATE POLICY tenant_lifecycle_insert_guard ON public.company_provisioning_jobs 
 --
 
 CREATE POLICY tenant_lifecycle_insert_guard ON public.consumption_profiles AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: contract_charge_ledger tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_insert_guard ON public.contract_charge_ledger AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
 -- Name: contract_invoice_fee_remediation_tasks tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
@@ -259228,12 +258880,6 @@ CREATE POLICY tenant_lifecycle_insert_guard ON public.customer_supply_periods AS
 CREATE POLICY tenant_lifecycle_insert_guard ON public.customers AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
--- Name: dashboard_alerts tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_insert_guard ON public.dashboard_alerts AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
-
---
 -- Name: data_quality_issues tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -259540,12 +259186,6 @@ CREATE POLICY tenant_lifecycle_insert_guard ON public.ediel_outbound_queue AS RE
 CREATE POLICY tenant_lifecycle_insert_guard ON public.ediel_outbox AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
--- Name: ediel_packaging_contrl_releases tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_insert_guard ON public.ediel_packaging_contrl_releases AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
-
---
 -- Name: ediel_permission_cases tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -259640,24 +259280,6 @@ CREATE POLICY tenant_lifecycle_insert_guard ON public.ediel_sla_timers AS RESTRI
 --
 
 CREATE POLICY tenant_lifecycle_insert_guard ON public.ediel_system_test_settings AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: ediel_test_artifacts tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_insert_guard ON public.ediel_test_artifacts AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: ediel_test_run_messages tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_insert_guard ON public.ediel_test_run_messages AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: ediel_test_run_steps tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_insert_guard ON public.ediel_test_run_steps AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
 -- Name: ediel_test_runs tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
@@ -260056,12 +259678,6 @@ CREATE POLICY tenant_lifecycle_insert_guard ON public.pricing_audit_logs AS REST
 CREATE POLICY tenant_lifecycle_insert_guard ON public.pricing_component_rules AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
--- Name: pricing_interval_evidence tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_insert_guard ON public.pricing_interval_evidence AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
-
---
 -- Name: pricing_preview_lines tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -260230,12 +259846,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.actor_registry_import_item
 CREATE POLICY tenant_lifecycle_select_guard ON public.actor_registry_import_runs AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
--- Name: actor_test_attempt_evidence tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.actor_test_attempt_evidence AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
 -- Name: actor_test_attempts tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -260288,12 +259898,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.auth_email_events AS RESTR
 --
 
 CREATE POLICY tenant_lifecycle_select_guard ON public.authorization_scopes AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: base_price_components tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.base_price_components AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: batch4c_security_checks tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
@@ -260386,18 +259990,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.campaign_versions AS RESTR
 CREATE POLICY tenant_lifecycle_select_guard ON public.campaigns AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
--- Name: canonical_audit_events tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.canonical_audit_events AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: canonical_domain_events tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.canonical_domain_events AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
 -- Name: canonical_ediel_profile_identities tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -260414,18 +260006,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.canonical_energy_flow_even
 --
 
 CREATE POLICY tenant_lifecycle_select_guard ON public.canonical_energy_remediation_queue AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: canonical_provisioning_requests tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.canonical_provisioning_requests AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: canonical_readiness_shadow_comparisons tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.canonical_readiness_shadow_comparisons AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: canonical_record_links tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
@@ -260546,12 +260126,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.company_provisioning_jobs 
 --
 
 CREATE POLICY tenant_lifecycle_select_guard ON public.consumption_profiles AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: contract_charge_ledger tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.contract_charge_ledger AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: contract_invoice_fee_remediation_tasks tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
@@ -260938,12 +260512,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.customer_supply_periods AS
 CREATE POLICY tenant_lifecycle_select_guard ON public.customers AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
--- Name: dashboard_alerts tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.dashboard_alerts AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
 -- Name: data_quality_issues tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -261250,12 +260818,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_outbound_queue AS RE
 CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_outbox AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
--- Name: ediel_packaging_contrl_releases tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_packaging_contrl_releases AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
 -- Name: ediel_permission_cases tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -261350,24 +260912,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_sla_timers AS RESTRI
 --
 
 CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_system_test_settings AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: ediel_test_artifacts tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_test_artifacts AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: ediel_test_run_messages tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_test_run_messages AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: ediel_test_run_steps tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_test_run_steps AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: ediel_test_runs tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
@@ -261766,12 +261310,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.pricing_audit_logs AS REST
 CREATE POLICY tenant_lifecycle_select_guard ON public.pricing_component_rules AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
--- Name: pricing_interval_evidence tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.pricing_interval_evidence AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
 -- Name: pricing_preview_lines tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -261940,12 +261478,6 @@ CREATE POLICY tenant_lifecycle_update_guard ON public.actor_registry_import_item
 CREATE POLICY tenant_lifecycle_update_guard ON public.actor_registry_import_runs AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
--- Name: actor_test_attempt_evidence tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_update_guard ON public.actor_test_attempt_evidence AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
-
---
 -- Name: actor_test_attempts tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -261998,12 +261530,6 @@ CREATE POLICY tenant_lifecycle_update_guard ON public.auth_email_events AS RESTR
 --
 
 CREATE POLICY tenant_lifecycle_update_guard ON public.authorization_scopes AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: base_price_components tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_update_guard ON public.base_price_components AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
 -- Name: batch4c_security_checks tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
@@ -262096,18 +261622,6 @@ CREATE POLICY tenant_lifecycle_update_guard ON public.campaign_versions AS RESTR
 CREATE POLICY tenant_lifecycle_update_guard ON public.campaigns AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
--- Name: canonical_audit_events tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_update_guard ON public.canonical_audit_events AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: canonical_domain_events tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_update_guard ON public.canonical_domain_events AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
-
---
 -- Name: canonical_ediel_profile_identities tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -262124,18 +261638,6 @@ CREATE POLICY tenant_lifecycle_update_guard ON public.canonical_energy_flow_even
 --
 
 CREATE POLICY tenant_lifecycle_update_guard ON public.canonical_energy_remediation_queue AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: canonical_provisioning_requests tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_update_guard ON public.canonical_provisioning_requests AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: canonical_readiness_shadow_comparisons tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_update_guard ON public.canonical_readiness_shadow_comparisons AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
 -- Name: canonical_record_links tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
@@ -262256,12 +261758,6 @@ CREATE POLICY tenant_lifecycle_update_guard ON public.company_provisioning_jobs 
 --
 
 CREATE POLICY tenant_lifecycle_update_guard ON public.consumption_profiles AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: contract_charge_ledger tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_update_guard ON public.contract_charge_ledger AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
 -- Name: contract_invoice_fee_remediation_tasks tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
@@ -262648,12 +262144,6 @@ CREATE POLICY tenant_lifecycle_update_guard ON public.customer_supply_periods AS
 CREATE POLICY tenant_lifecycle_update_guard ON public.customers AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
--- Name: dashboard_alerts tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_update_guard ON public.dashboard_alerts AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
-
---
 -- Name: data_quality_issues tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -262960,12 +262450,6 @@ CREATE POLICY tenant_lifecycle_update_guard ON public.ediel_outbound_queue AS RE
 CREATE POLICY tenant_lifecycle_update_guard ON public.ediel_outbox AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
--- Name: ediel_packaging_contrl_releases tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_update_guard ON public.ediel_packaging_contrl_releases AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
-
---
 -- Name: ediel_permission_cases tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -263060,24 +262544,6 @@ CREATE POLICY tenant_lifecycle_update_guard ON public.ediel_sla_timers AS RESTRI
 --
 
 CREATE POLICY tenant_lifecycle_update_guard ON public.ediel_system_test_settings AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: ediel_test_artifacts tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_update_guard ON public.ediel_test_artifacts AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: ediel_test_run_messages tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_update_guard ON public.ediel_test_run_messages AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: ediel_test_run_steps tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_update_guard ON public.ediel_test_run_steps AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
 -- Name: ediel_test_runs tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
@@ -263474,12 +262940,6 @@ CREATE POLICY tenant_lifecycle_update_guard ON public.pricing_audit_logs AS REST
 --
 
 CREATE POLICY tenant_lifecycle_update_guard ON public.pricing_component_rules AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: pricing_interval_evidence tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_update_guard ON public.pricing_interval_evidence AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
 -- Name: pricing_preview_lines tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -

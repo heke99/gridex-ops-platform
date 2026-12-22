@@ -24,7 +24,7 @@ begin
  end if;
  insert into public.ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,message_received_at,execution_context_snapshot,
  canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot)
- values(requested_id,company,env,'inbound',standard,family,case when family='PRODAT' then 'Z04' when family='UTILTS' then 'E66' else null end,'received',payload,stamp,snapshot,
+ values(requested_id,company,env,'inbound',standard,family,case when family='PRODAT' then 'Z04' when family='UTILTS' then 'E66' else family end,'received',payload,stamp,snapshot,
  pack.id,profile.profile_key,profile.id,case when family in ('PRODAT','UTILTS') then pack.guide_version||':r'||pack.guide_revision else null end,pack.source_hash,coalesce(profile.profile,'{}'::jsonb))
  returning id into result;
  return result;
@@ -179,6 +179,15 @@ INSERT INTO public.company_memberships(company_id,user_id,membership_role,status
  VALUES('00000000-0000-4000-8000-00000000e001','00000000-0000-4000-8000-00000000e010','member','active',now(),'{}','member',true,now(),'member');
 DO $$ DECLARE tab text; visible bigint; foreign_rows bigint; blocked boolean; BEGIN
  PERFORM set_config('request.jwt.claim.sub','00000000-0000-4000-8000-00000000e010',true);
+ -- 20261223570000: the ledger holds raw messages, so a signed-in user has no read right at all.
+ FOREACH tab IN ARRAY ARRAY['sources','snapshots','discovery_attempts','validation_assessments'] LOOP
+  blocked:=false;BEGIN EXECUTE 'SET LOCAL ROLE authenticated';EXECUTE format('SELECT count(*) FROM gridex_received_sources.%I',tab) INTO visible;EXECUTE 'RESET ROLE';
+  EXCEPTION WHEN insufficient_privilege THEN blocked:=true;END;
+  PERFORM pg_temp.ledger_check(tab||'/human-has-no-read-right',blocked);
+  -- The right is lent inside this rolled-back transaction only, to prove that the retained
+  -- company policy still separates companies if a read right is ever granted again.
+  EXECUTE format('GRANT SELECT ON TABLE gridex_received_sources.%I TO authenticated',tab);
+ END LOOP;
  RAISE NOTICE 'E035_HUMAN_PROBE starting; version=%',version();
  FOREACH tab IN ARRAY ARRAY['sources','snapshots','discovery_attempts','validation_assessments'] LOOP
   RAISE NOTICE 'E035_HUMAN_PROBE own-scope table=%',tab;
