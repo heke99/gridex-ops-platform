@@ -4,9 +4,29 @@
 // mottagningstid ersätter ett steg, och Z03LK prövas aldrig automatiskt.
 import { randomUUID } from 'node:crypto'
 import { observeSwitch, type SwitchScope } from '@/lib/ediel/operations/switchDeadlines'
+import { isBusinessDay, KALENDER_FORSTA_AR, KALENDER_SISTA_AR } from '@/lib/ediel/rules/calendar/sfs1930_173'
 import { tenantInsert, tenantSelect } from '@/lib/supabase/tenantQuery'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
 export const T24_STEPS = [13, 14, 15, 16, 17, 18, 19] as const
+
+/**
+ * Arbetsdagskällan som processen sparar: registrets enda vardagskalender (lag 1930:173 2 §,
+ * helgdagar enligt lag 1989:253), samma som Ediel-fristerna använder. Den avgör bara dagar
+ * inom tabellens år; en dag utanför tabellen är inte styrkt och bytet utreds.
+ */
+export const T24_WORKING_DAY_SOURCE =
+  `Lag (1930:173) 2 § och lag (1989:253); lib/ediel/rules/calendar/sfs1930_173 ${KALENDER_FORSTA_AR}-${KALENDER_SISTA_AR}`
+
+/** Varje stegs svenska kalenderdag är en vardag enligt den sparade källan. Annars, eller vid okänd källa, ej styrkt. */
+function stepsOnWorkingDays(source: string | null, steps: ReadonlyArray<{ occurred_at: string }>): boolean {
+  if (source !== T24_WORKING_DAY_SOURCE || !steps.length) return false
+  try {
+    return steps.every(step => isBusinessDay(stockholmDateForInstant(step.occurred_at)))
+  } catch {
+    return false
+  }
+}
 
 export type SwitchT24ProcessInput = {
   companyId: string
@@ -58,8 +78,8 @@ type StepRow = { step: number; occurred_at: string; reference: string }
 
 /**
  * T24 för en sparad process i bolaget. Stegen läses bara ur samma bolag och process.
- * Saknad process, saknat steg, fel ordning, ej styrkt arbetsdag, onormalt byte och Z03LK
- * ger status investigate. Resultatet är en intern observation som aldrig skickar något.
+ * Saknad process, saknat steg, fel ordning, onormalt byte, Z03LK och ett steg som inte ligger
+ * på en vardag enligt den sparade kalenderkällan (eller utanför kalenderns år) ger investigate. Resultatet är en intern observation som aldrig skickar något.
  */
 export async function observeSwitchT24(companyId: string, processId: string) {
   const process = await tenantSelect(companyId, 'ediel_switch_t24_processes',
@@ -68,7 +88,7 @@ export async function observeSwitchT24(companyId: string, processId: string) {
   if (process.error) throw process.error
   const row = process.data as unknown as ProcessRow | null
   if (!row) return { rule: 'T24' as const, status: 'investigate' as const, date: null, canSend: false as const,
-    grantAccess: false as const, externalCode: null, missingSteps: [...T24_STEPS], steps: [] as StepRow[] }
+    grantAccess: false as const, externalCode: null, workingDayVerified: false, missingSteps: [...T24_STEPS], steps: [] as StepRow[] }
   const steps = await tenantSelect(companyId, 'ediel_switch_t24_steps', 'step,occurred_at,reference')
     .eq('process_id', processId).order('step', { ascending: true })
   if (steps.error) throw steps.error
@@ -79,13 +99,15 @@ export async function observeSwitchT24(companyId: string, processId: string) {
     pointId: row.point_id, legalSenderId: row.legal_sender_id, legalReceiverId: row.legal_receiver_id,
     originalMessageId: row.original_message_id, li: row.li, role: 'DDQ',
   }
+  const workingDayVerified = stepsOnWorkingDays(row.working_day_source, recorded)
   const observation = observeSwitch(scope, {
     rule: 'T24', request: row.request as 'Z03L' | 'Z03LK', normal: row.normal_process === true,
-    workingDayVerified: typeof row.working_day_source === 'string' && row.working_day_source.trim().length > 0,
+    workingDayVerified,
     steps: recorded.map(step => ({ ...scope, step: step.step, at: step.occurred_at, reference: step.reference })),
   })
   return {
     ...observation,
+    workingDayVerified,
     missingSteps: T24_STEPS.filter(step => !recorded.some(row => row.step === step)),
     // Klockslaget för varje händelse visas som det sparades.
     steps: recorded,
@@ -103,7 +125,8 @@ type IntentRow = { id: string; supplier_switch_request_id: string | null; ediel_
  * ärendet, originalmeddelandet och dess intent i samma bolag och skapas en gång per ärende.
  * Ingen tid för något steg härleds: källan anger inte vilken händelse i det svenska flödet som
  * är steg 1.13–1.19 (VD01-113, Z03-EU-MAPPING-SCOPE), så stegen registreras med egen källa.
- * Arbetsdagen lämnas ostyrkt. Returnerar null när inget eget Z03L/Z03LK finns.
+ * Arbetsdagen avgörs av T24_WORKING_DAY_SOURCE, som sparas på processen. Returnerar null när
+ * inget eget Z03L/Z03LK finns.
  */
 export async function ensureSwitchT24Process(companyId: string, switchRequestId: string, actorUserId: string | null): Promise<string | null> {
   const found = await tenantSelect(companyId, 'supplier_switch_requests', 'id,request_type,metering_point_id,outbound_z03_message_id')
@@ -136,7 +159,7 @@ export async function ensureSwitchT24Process(companyId: string, switchRequestId:
       companyId, environment: message.environment as 'test' | 'production', switchRequestId: request.id, pointId: request.metering_point_id,
       legalSenderId: message.sender_ediel_id, legalReceiverId: message.receiver_ediel_id, originalMessageId: message.id,
       li: intent.transaction_reference, request: request_, normalProcess: request_ === 'Z03L' && request.request_type === 'switch',
-      workingDaySource: null, actorUserId,
+      workingDaySource: T24_WORKING_DAY_SOURCE, actorUserId,
     })
   } catch (error) {
     // Samtidig registrering: den första processen gäller.
