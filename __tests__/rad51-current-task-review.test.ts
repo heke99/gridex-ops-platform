@@ -151,7 +151,8 @@ vi.mock('@/lib/admin/guards', () => ({
     return { companyId: io.company, isPlatformAdmin: io.platform, userId: id(900), roles: [], permissions: io.canReadCustomer ? ['metering.read', 'customers.read'] : ['metering.read'] }
   },
   requireAdminActionAccess: async (permissions: string[]) => {
-    expect(permissions).toEqual(['masterdata.write'])
+    // Uppgifterna ändras med masterdata.write; beslutet om en fakturerad rättelse kräver en egen behörighet.
+    expect([['masterdata.write'], ['billing_underlay.write']]).toContainEqual(permissions)
     if (!io.canWrite) throw new Error('Forbidden')
   },
   isPlatformAdminContext: (context: { isPlatformAdmin: boolean }) => context.isPlatformAdmin,

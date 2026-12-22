@@ -22,7 +22,7 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
 
 import { decideUnderlayCorrectionAction } from '@/app/admin/operations/tasks/correctionActions'
 import UnderlayCorrectionDecision from '@/app/admin/operations/tasks/UnderlayCorrectionDecision'
-import { needsUnderlayCorrectionDecision } from '@/lib/billing/underlayCorrectionDecision'
+import { needsUnderlayCorrectionDecision } from '@/lib/billing/underlayCorrectionTask'
 
 const submit = async (values: Record<string, string>) => {
   const data = new FormData()

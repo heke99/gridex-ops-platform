@@ -21,7 +21,7 @@ import {
  updateOperationTaskStatusFromAdminAction,
 } from '@/app/admin/operations/actions'
 import { isTaskLikelyResolved } from '@/lib/operations/taskResolution'
-import { needsUnderlayCorrectionDecision, UNDERLAY_DECISION_MESSAGES } from '@/lib/billing/underlayCorrectionDecision'
+import { needsUnderlayCorrectionDecision, UNDERLAY_DECISION_MESSAGES } from '@/lib/billing/underlayCorrectionTask'
 import UnderlayCorrectionDecision from './UnderlayCorrectionDecision'
 import type {
  CustomerSiteRow,
