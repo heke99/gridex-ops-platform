@@ -4,6 +4,7 @@ import { archiveUploadedSignedAgreement, CONTRACT_ARCHIVE_BUCKET } from './impor
 import { createHash } from "node:crypto";
 
 import { signedAgreementDocumentTiming } from "@/lib/customer-contracts/signingMethod";
+import { requireFrozenFeesForSigning } from "@/lib/customer-contracts/frozenFeeGate";
 import { saveCustomerAuthorizationDocument } from "@/lib/operations/db";
 import { confirmStaffDynamicPriceConsentForImport } from "@/lib/customer-legal/dynamicPriceConsent";
 import { sendSignedContractCopy } from "@/lib/customer-contracts/signedContractCopy";
@@ -157,6 +158,7 @@ async function importAndConfirmSignedAgreement(input: SignedAgreementImportInput
     channel, companyId: input.companyId, customerId: input.customerId, siteId: input.siteId,
     fileName: input.file.name || "avtal.pdf", stamp,
   });
+  await requireFrozenFeesForSigning(input, "import");
   // G2-DYNPRIS-SAMTYCKE: recorded with the staff actor before the import insert
   // fires the signing trigger; unconfirmed hourly/quarter contracts are refused.
   await confirmStaffDynamicPriceConsentForImport({

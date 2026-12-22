@@ -63,6 +63,7 @@ vi.mock('@/lib/customers/canonicalOnboarding', () => ({
   },
 }))
 
+import { externalContractErrorFlash, sanitizeExternalContractFlash } from '@/lib/external-contracts/publicIntakeFlash'
 import { createExternalContractIntake } from '@/lib/external-contracts/intake'
 
 const input = (overrides: Record<string, unknown> = {}) => ({
@@ -126,10 +127,31 @@ describe('public intake validates identity numbers', () => {
     expect(state.intakeInserts[0]?.issues).toContain('Organisationsnumret är inte giltigt.')
   })
 
-  it('a facility ID without a valid check digit is recorded as an issue', async () => {
-    await createExternalContractIntake(input({ facilityId: '735999000000000001' }))
+  it.each([['facilityId', 'Anläggnings-ID'], ['meterPointId', 'Mätpunkts-ID']])('a wrong check digit in %s is told to the customer and nothing is saved', async (field, label) => {
+    const error = await createExternalContractIntake(input({ [field]: '735999000000000001' })).catch((caught) => caught)
 
-    expect(state.intakeInserts[0]?.issues).toContain('Anläggnings-ID ska vara 18 siffror som börjar med 735999 och har en giltig kontrollsiffra.')
+    expect(externalContractErrorFlash(error)).toMatch(new RegExp(`^${label} ska ha 18 siffror`))
+    expect(sanitizeExternalContractFlash('error', externalContractErrorFlash(error))?.message).toBe(error.message)
+    expect([state.intakeInserts, state.commands]).toEqual([[], []])
+  })
+
+  it('without any id, grid area or price area the address is enough', async () => {
+    await createExternalContractIntake(input({ facilityId: null, priceAreaCode: null }))
+
+    expect(state.intakeInserts[0]?.issues).toEqual([])
+    expect(state.commands[0]).toMatchObject({
+      site: { facility_id: null, street: 'Gata 1', postal_code: '11111', city: 'Stad', price_area_code: null }, metering_point: null,
+      task: { priority: 'normal', description: expect.stringContaining('hämtas från nätägaren med kundens fullmakt') },
+    })
+  })
+
+  it('neither id nor address is told to staff, and two homes without id are two applications', async () => {
+    await createExternalContractIntake(input({ facilityId: null, street: null }))
+    await createExternalContractIntake(input({ facilityId: null }))
+    await createExternalContractIntake(input({ facilityId: null, street: 'Gata 2' }))
+
+    expect(state.intakeInserts[0]?.issues).toEqual(['Adress, postnummer och ort behövs när anläggnings-ID saknas.'])
+    expect(new Set(state.intakeInserts.map((row) => row.idempotency_key)).size).toBe(3)
   })
 
   it('valid numbers give no identity issue', async () => {

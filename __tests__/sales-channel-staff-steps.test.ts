@@ -33,7 +33,7 @@ vi.mock('@/lib/tenant/entityGuards', () => ({
 vi.mock('@/lib/tenant/governance', () => ({ canSendSignatureForCompany: async () => true, requireCompanyOperationalForWrites: async () => undefined }))
 vi.mock('@/components/admin/customers/contracts/actions', () => ({ updateContractAction: async () => undefined }))
 vi.mock('@/lib/customer-contracts/onlineSigning', () => ({ sendOnlineContractSignatureRequest: async () => ({}) }))
-vi.mock('@/lib/customer-contracts/db', () => ({ getCustomerContractById: async () => io.contract, getContractOfferById: async () => null }))
+vi.mock('@/lib/customer-contracts/db', () => ({ getCustomerContractById: async () => io.contract, getContractOfferById: async () => (io as { offer?: unknown }).offer ?? null }))
 vi.mock('@/lib/customer-contracts/salesChannelStore', async () => ({
   ...(await import('./helpers/salesChannelFixture')).salesChannelStoreMock(),
   FACILITY_ID_OR_POA_REQUIRED_MESSAGE: 'Anläggnings-ID saknas.',
@@ -156,6 +156,17 @@ describe('the intake once the customer exists', () => {
     await create(pdf())
     expect(names()).toEqual(['core', 'register', 'upload', 'upload', 'document', 'orchestrate'])
     expect(io.steps[1]).toEqual(registration('uploaded_agreement', '2026-12-18'))
+  })
+
+  it('stoppar ett avtal vars mix saknar avtalsmall innan kunden sparas', async () => {
+    io.choice = link
+    ;(io as { offer?: unknown }).offer = { id: 'offer-a', contract_type: 'mixed', commercial_snapshot: { spot_weight_percent: 40, portfolio_weight_percent: 30, fixed_weight_percent: 30 } }
+    try {
+      const refused = await createCustomerGraph({ companyId: 'company-a', actorUserId: 'staff-a', customerType: 'private', country: 'SE', optionalFeeLines: [], contractOfferId: 'offer-a',
+      } as unknown as Parameters<typeof createCustomerGraph>[0], { onCoreCommitted: async () => { io.steps.push({ step: 'core' }) } }).catch((error: unknown) => error)
+      expect(JSON.stringify(refused, Object.getOwnPropertyNames(refused as object)) + JSON.stringify(refused)).toMatch(/ingen avtalsmall/)
+      expect(names()).toEqual([])
+    } finally { delete (io as { offer?: unknown }).offer }
   })
 
   it('a refused registration stops the import and leaves the saved customer for review', async () => {

@@ -85,6 +85,17 @@ const defaultTemplate = (key: string) => {
 }
 const render = (mail: Row) => renderEmailTemplate(defaultTemplate(String(mail.templateKey)), mail.variables as Row as Record<string, string>, { eventKey: String(mail.eventKey) })
 
+describe('saknat avtalsnummer', () => {
+  it('skriver aldrig ut internt avtals-id eller kund-id till kunden', async () => {
+    await deliverSignedContractReceipt({ ...receipt('company-a'), contract_number: null, customer_number: null })
+    expect(io.mail).toHaveLength(3)
+    for (const mail of io.mail) {
+      expect(mail.variables).toMatchObject({ contract_number: 'saknas', customer_number: 'saknas' })
+      expect(JSON.stringify([render(mail), (mail.attachments as Row[] | undefined)?.map((file) => file.filename)])).not.toMatch(/contract-A|customer-A/)
+    }
+  })
+})
+
 describe('AVT-021: a signed contract reaches the customer as three separate deliveries', () => {
   it('queues summary, package and confirmation in that order, each with its own key; only the package carries the files', async () => {
     await expect(deliverSignedContractReceipt(receipt('company-a'))).resolves.toMatchObject({ documentSha256: hash('company-a'), confirmationQueued: true })

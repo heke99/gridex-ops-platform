@@ -166,4 +166,28 @@ describe('N7: fakturering före och efter ett avtalsbyte på samma leverans', ()
     expect(supplyContractChangeText(change)).toBe('Avtalet börjar gälla den pågående leveransen 1 december 2026. Leveransen fortsätter utan avbrott.')
     expect(supplyContractChangeText({ ...change, status: 'applied' })).toBe('Avtalet gäller den pågående leveransen från och med 1 december 2026.')
   })
+
+  it('ånger mitt i en månad: delen före ångern får ett eget underlag trots att dagarna efter väntar', async () => {
+    // Databasen har delat leveransen den 11 november; avtalet är fortfarande aktivt (20261222982000).
+    const cut = '2026-11-10T23:00:00.000Z'
+    const [closed, open] = tables.customer_supply_periods
+    Object.assign(closed, { end_date: '2026-11-10', actual_end_date: '2026-11-10', market_end_at: cut })
+    Object.assign(open, { contract_id: OLD.contract, customer_contract_id: OLD.contract, start_date: '2026-11-11', actual_start_date: '2026-11-11', market_start_at: cut })
+    tables.customer_contracts = [{ ...tables.customer_contracts[0], status: 'active', status_reason_code: null, termination_reason: null, ended_at: null }]
+    tables.contract_price_snapshots = [tables.contract_price_snapshots[0]]
+    for (const row of tables.normalized_metering_values) {
+      const before = String(row.period_start) < cut
+      row.supply_period_id = before ? OLD.supply : NEW.supply
+      const gate = row.billing_gate_snapshot as Row
+      gate.contract_id = OLD.contract
+      gate.supply_source_basis = { ...(gate.supply_source_basis as Row), periodId: row.supply_period_id, contractStartAt: undefined }
+      if (!before) Object.assign(row, { billing_status: 'pending_match', billing_gate_status: 'pending_match', billing_gate_snapshot: { status: 'pending_match' } })
+    }
+    const { result, warnings } = await bill('2026-11')
+    expect({ warnings, ready: result.readyForPricing, stored: stored.map(({ underlay }) => [underlay.supply_period_id, underlay.billing_period_start, underlay.billing_period_end, Number(underlay.total_kwh), underlay.readiness_status]) })
+      .toEqual({ warnings: expect.anything(), ready: 1, stored: expect.arrayContaining([[OLD.supply, '2026-10-31T23:00:00.000Z', cut, 100, expect.anything()]]) })
+    // Månaden därefter får inget färdigt underlag.
+    stored.length = 0
+    expect((await bill('2026-12')).result.readyForPricing).toBe(0)
+  })
 })

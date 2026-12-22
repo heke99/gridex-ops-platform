@@ -34,6 +34,7 @@ vi.mock('@/lib/supabase/service', () => ({
         eq(key: string, value: unknown) { filters.push(row => row[key] === value); return query },
         in(key: string, values: unknown[]) { filters.push(row => values.includes(row[key])); return query },
         is(key: string, value: unknown) { filters.push(row => row[key] === value); return query },
+        not(key: string, _operator: 'is', value: unknown) { filters.push(row => (row[key] ?? null) !== value); return query },
         update(value: Row) { patch = value; return query },
         maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
         then: (resolve: (value: unknown) => unknown) => result().then(resolve),

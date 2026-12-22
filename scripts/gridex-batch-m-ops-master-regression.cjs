@@ -65,7 +65,6 @@ assertContains('app/admin/companies/[id]/page.tsx', [
 ])
 
 assertContains('lib/website/publicContracts.ts', [
-  'listPublishedLegalVersions',
   'offerWithLegalVersions',
   'legal_versions',
 ])

@@ -5,6 +5,7 @@ import { NextRequest } from 'next/server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const port = vi.hoisted(() => ({ rpc: vi.fn(), roster: vi.fn() }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: port.rpc } }))
 vi.mock('@/lib/analytics/cron', async original => ({ ...await original<object>(), listAnalyticsCompanyIds: port.roster }))
 import { GET } from '@/app/api/cron/billing/invoice-deadlines/route'
@@ -145,21 +146,22 @@ describe('the daily job', () => {
   const companies = () => port.rpc.mock.calls.filter(([name]) => name === 'gridex_open_invoice_deadline_tasks_v1').map(([, args]) => args.p_company_id)
 
   it('runs every company once at nine Swedish time and refuses other callers', async () => {
-    port.rpc.mockImplementation(async (name: string) => ({ error: null, data: ['gridex_invoice_cadence_candidates_v1', 'gridex_list_credit_notes_without_customer_email_v1'].includes(name) ? [] : 0 }))
+    port.rpc.mockImplementation(async (name: string) => ({ error: null, data: ['gridex_invoice_cadence_candidates_v1', 'gridex_list_credit_notes_without_customer_email_v1', 'gridex_list_missing_invoice_copies_v1'].includes(name) ? [] : 0 }))
     expect((await call('Bearer wrong')).status).toBe(401)
     for (const [time, expected] of [['2026-12-10T07:12:00Z', []], ['2026-12-10T08:12:00Z', [A, B]], ['2026-07-10T07:12:00Z', [A, B]], ['2026-07-10T08:12:00Z', []]] as const) {
       port.rpc.mockClear()
       vi.setSystemTime(new Date(time))
       expect((await call()).status).toBe(200)
       expect(companies()).toEqual(expected)
-      expect(port.rpc.mock.calls.filter(([name]) => name === 'gridex_list_credit_notes_without_customer_email_v1').map(([, args]) => args.p_company_id)).toEqual(expected)
+      for (const list of ['gridex_list_credit_notes_without_customer_email_v1', 'gridex_list_missing_invoice_copies_v1'])
+        expect(port.rpc.mock.calls.filter(([name]) => name === list).map(([, args]) => args.p_company_id)).toEqual(expected)
     }
   })
   it('continues with the next company and reports the failure', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.setSystemTime(new Date('2026-12-10T08:12:00Z'))
     port.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => args.p_company_id === A ? { error: new Error('synthetic failure'), data: null }
-      : { error: null, data: ['gridex_invoice_cadence_candidates_v1', 'gridex_list_credit_notes_without_customer_email_v1'].includes(name) ? [] : 0 })
+      : { error: null, data: ['gridex_invoice_cadence_candidates_v1', 'gridex_list_credit_notes_without_customer_email_v1', 'gridex_list_missing_invoice_copies_v1'].includes(name) ? [] : 0 })
     expect((await call()).status).toBe(500)
     expect(companies()).toEqual([B])
   })

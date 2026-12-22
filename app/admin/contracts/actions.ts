@@ -1,5 +1,7 @@
 "use server";
 
+import { getContractOfferById } from "@/lib/customer-contracts/db";
+import { catalogueOfferSaleBlock, OfferSaleBlockedError } from "@/lib/pricing/offerSaleBlock";
 import { unstable_rethrow } from 'next/navigation'
 import { randomUUID } from "node:crypto";
 
@@ -858,6 +860,9 @@ export async function publishContractVersionAction(formData: FormData) {
     }
     const offerId = getString(formData, "id");
     if (!offerId) throw new Error("Avtal saknas.");
+    const offer = await getContractOfferById(offerId, companyId);
+    const saleBlock = offer ? catalogueOfferSaleBlock(offer) : null;
+    if (saleBlock) throw new OfferSaleBlockedError(saleBlock);
 
     const { data, error } = await contractMutationServiceClient().rpc(
       "gridex_publish_internal_contract_version",

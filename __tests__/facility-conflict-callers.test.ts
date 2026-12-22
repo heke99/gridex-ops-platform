@@ -30,7 +30,7 @@ vi.mock('@/lib/grid-owners/platformGridOwnerResolver', async (original) => ({
 import { markWebsiteApplicationFacilityDataReceivedAction } from '@/app/admin/website-applications/actions'
 import { applyManualFacilityResponse } from '@/lib/customer-operations/manualFacilityResponseParser'
 
-const FACILITY = '735999100000000001'
+const FACILITY = '735999100000000003'
 const conflict = { ok: false, requestId: 'request-a', status: 'needs_review', blockerCode: 'facility_identifier_conflict',
   customerId: 'customer-a', customerSiteId: 'site-a', intakeDecision: null, supplierSwitchResult: null }
 const request = { id: 'request-a', company_id: 'tenant-a', customer_id: 'customer-a', customer_site_id: 'site-a', grid_owner_id: 'owner-a',

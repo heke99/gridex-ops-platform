@@ -267,6 +267,7 @@ describe('villkorsändring', () => {
     await expect(registerTermsChangeNotice({ ...base, noticeWasSent: false })).rejects.toThrow('terms_change_notice_not_sent')
     await expect(registerTermsChangeNotice({ ...base, noticeSentOn: '2126-10-01', effectiveOn: '2126-12-01' })).rejects.toThrow('terms_change_notice_date_in_future')
     await expect(registerTermsChangeNotice({ ...base, reason: ' ', terminationRightStated: false })).rejects.toThrow('skal_saknas,uppsagningsratt_saknas')
+    await expect(registerTermsChangeNotice({ ...base, noticeReference: '  ' })).rejects.toThrow('terms_change_notice_invalid:referens_saknas')
     await expect(registerTermsChangeNotice({ ...base, companyId: A })).rejects.toThrow('terms_change_contract_not_found')
     expect(await registerTermsChangeNotice(base)).toMatch(/^[0-9a-f-]{36}$/)
   })

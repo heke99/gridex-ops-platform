@@ -1,6 +1,6 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
 import { quoteContractTerms } from "./preContractInformationData";
-import { hasOutdatedMarkupRule } from "@/lib/pricing/markupBasis";
+import { offerSaleBlock } from "@/lib/pricing/offerSaleBlock";
 import { missingFrozenFees } from "@/lib/pricing/frozenFeeCompleteness";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
@@ -176,7 +176,7 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
     ? input.websiteQuote!.resolved_price_components
     : exactCatalogPriceComponents ?? compatibilitySnapshot.priceComponents;
   // AVT-013: also a quote made before the rule changed is stopped here.
-  if (hasOutdatedMarkupRule({
+  if (offerSaleBlock({
     contractType: selected.contractType,
     snapshot: { base_components: frozenBaseComponents, price_components: frozenPriceComponents },
   })) {

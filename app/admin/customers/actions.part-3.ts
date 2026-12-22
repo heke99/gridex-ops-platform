@@ -4,7 +4,9 @@ import { intakeNextStep } from "@/lib/customers/intakeNextStep"
 import { revalidatePath } from "next/cache"
 import { createHash } from "node:crypto"
 
-import { isPlatformAdminContext, type GuardResult } from "@/lib/admin/guards"
+import { unstable_rethrow } from "next/navigation"
+import { isPlatformAdminContext, requireCompanyOperationalActionAccess, type GuardResult } from "@/lib/admin/guards"
+import { AGREEMENT_POA_FORBIDDEN_MESSAGE } from "@/lib/customer-contracts/agreementPowerOfAttorneyForm"
 import { hasPermissionRequirement } from "@/lib/admin/accessModel"
 import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 
@@ -30,7 +32,7 @@ import type { CustomerImportPreviewRowStatus, IntakeActionState } from "./action
 
 
 import type { ContractStatus, CreateCustomerGraphParams, PriceAreaCode, SiteType } from './actions.part-1'
-import { buildCreateCustomerParams, getFormValues, getString, insertAuditLog, normalizeBillingLevel, normalizeCustomerType, normalizeDuplicateResolution, normalizeIntakeFlowType, parseContractType, parseGreenFeeMode, parseIntOrNull, parseNumber, resolveOrCreateCurrentSupplierForIntake, resolveOrCreateGridOwnerForIntake } from './actions.part-1'
+import { buildCreateCustomerParams, createValidationErrorFromFieldErrors, getFormValues, getString, insertAuditLog, normalizeBillingLevel, normalizeCustomerType, normalizeDuplicateResolution, normalizeIntakeFlowType, parseContractType, parseGreenFeeMode, parseIntOrNull, parseNumber, resolveOrCreateCurrentSupplierForIntake, resolveOrCreateGridOwnerForIntake } from './actions.part-1'
 import type { CustomerGraphResult } from './actions.part-2'
 import { CustomerGraphCommittedReviewError, ADMIN_INTAKE_IN_PROGRESS_STALE_MS, ADMIN_INTAKE_ROUTE, createCustomerGraph, databaseObjectMissing, mapUnknownErrorToIntakeState } from './actions.part-2'
 import { rowValue } from './actions.part-4'
@@ -89,6 +91,7 @@ export function buildAdminIntakeIdempotencyKey(
     // Only when stated, so an unchanged submission keeps its key.
     ...(params.optionalFeeLines?.length === 0 ? ["optional_fees:none"] : []),
     ...(params.requestedStartDate ? [`requested_start:${params.requestedStartDate}`] : []),
+    ...(Object.keys(params.agreementPoaValues ?? {}).length ? [`agreement_poa:${JSON.stringify(params.agreementPoaValues)}`] : []),
     ...(params.signedPowerOfAttorneyCoverage ? [`poa:${params.signedPowerOfAttorneyCoverage}`] : []),
   ].join("|");
   const digest = createHash("sha256").update(identity).digest("hex");
@@ -107,6 +110,14 @@ export async function createCustomerAction(
       || hasPermissionRequirement(guard.permissions, { allOf: [MASTERDATA_PERMISSIONS.WRITE] });
     if (params.postCreateAction === "request_data" && !canRequestData) {
       throw new Error("Direkt uppgiftsbegäran kräver behörighet att ändra masterdata. Välj ett annat nästa steg.");
+    }
+    // The same permission as registering a fullmakt on the customer card, in the intake's own company.
+    if (params.contractSigningMethod === "uploaded_signed"
+      && (params.agreementPoaValues?.poa_in_agreement_switch || params.agreementPoaValues?.poa_in_agreement_information)) {
+      await requireCompanyOperationalActionAccess(companyId, [MASTERDATA_PERMISSIONS.WRITE]).catch((error) => {
+        unstable_rethrow(error);
+        throw createValidationErrorFromFieldErrors({ poa_in_agreement_switch: AGREEMENT_POA_FORBIDDEN_MESSAGE });
+      });
     }
 
     const idempotencyKey = buildAdminIntakeIdempotencyKey(params);
@@ -326,6 +337,8 @@ export async function createCustomerAction(
       signingLinkStatus: signingLink?.status ?? null,
       signingLinkSkipReason: signingLink?.status === "skipped" ? signingLink.reason : null,
       signingLinkMessage: signingLink?.message ?? null,
+      agreementPoaMessage: customer.__agreementPoa?.message ?? null,
+      agreementPoaProblem: customer.__agreementPoa?.problem ?? null,
       nextStepStatus: nextStep?.status ?? null,
       nextStepMessages: nextStep?.messages ?? [],
       createdSiteId: customer.__createdSiteId ?? null,

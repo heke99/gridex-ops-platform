@@ -177,6 +177,13 @@ vi.mock('@/lib/supabase/service', () => ({
                 return { data: state.creditDeductions[String(read.p_invoice)] ?? [], error: null };
             }
             if (name === 'gridex_issue_nordfin_invoice_numbers_v1') return { data: null, error: null };
+            if (name === 'gridex_prepare_mixed_invoice_month_file_v2') {
+                state.calls.push({ name, args: structuredClone(args) });
+                const { p_environment, p_selection } = args as unknown as { p_environment: string; p_selection: unknown[] };
+                return { data: { fileId: '33000000-0000-4000-8000-0000000000f1', rowCount: p_selection.length, rowsSha256: 'd'.repeat(64), replayed: false,
+                    provider: 'file_export', environment: p_environment, createdAt: '2026-11-01T12:00:00.000Z',
+                    artifacts: [{ format: 'json', fileName: 'a.json', contentType: 'application/json; charset=utf-8', rendererVersion: 'gridex_mixed_neutral_invoice_file_v2', byteLength: 2, sha256: 'e'.repeat(64) }] }, error: null };
+            }
             if (name !== 'gridex_write_invoice_file_intent_v2')
                 throw new Error('Unexpected RPC ' + name);
             state.calls.push({
@@ -495,5 +502,22 @@ describe('QB21: credit notes are deducted in every file', () => {
         // No deduction section at all: the database allocates nothing for it, so the file is not stopped.
         expect(Object.hasOwn(rows[1], 'credit_deductions')).toBe(false);
         expect(rows[2]).toMatchObject({ credit_deducted_inc_vat: 10, amount_to_pay_inc_vat: 115 });
+    });
+
+    it('sends the full row and the deduction for an individual invoice in a file with consolidated invoices', async () => {
+        const [first] = multiply(1);
+        useContracts(['contract-A']);
+        state.creditDeductions['invoice-0'] = deduction('KR-000001', '-25.00');
+        await createInvoiceFile({
+            companyId: 'company-A', billingMonth: '2026-11', actorUserId: approverId, exportIntentId: '33000000-0000-4000-8000-000000000003',
+            exportIntentScope: { provider: 'file_export', environment: 'test', selection: [{ itemId: first, approvedBy: approverId, approvedAt, reviewHash }],
+                groups: [{ invoiceId: '33000000-0000-4000-8000-0000000000e1', reviewHash }] },
+            now: new Date('2026-11-01T12:00:00Z'),
+        });
+        expect(state.calls.map(call => call.name)).toEqual(['gridex_prepare_mixed_invoice_month_file_v2']);
+        const [row] = state.calls[0].args.p_rows;
+        expect(row).toMatchObject({ invoice_export_item_id: first, credit_deducted_inc_vat: 25, amount_to_pay_inc_vat: 100, seller: { name: 'Testbolag A AB' } });
+        expect((row as unknown as { lines: unknown[] }).lines.length).toBeGreaterThan(0);
+        expect((row as unknown as { due_date: string }).due_date).toMatch(/^2026-/);
     });
 });

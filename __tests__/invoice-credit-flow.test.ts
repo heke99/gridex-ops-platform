@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { savedInvoiceCopyFake } from './helpers/savedInvoiceCopyFake'
 
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({
@@ -58,7 +59,8 @@ beforeEach(() => {
   vi.resetAllMocks()
   io.inserted = []
   io.tables = { customer_invoices: [invoice], customer_invoice_lines: [{ id: lineId, company_id: A, invoice_id: invoiceId, description: 'Månadsavgift' }], customers: [{ id: customerId, company_id: A, full_name: 'Test Kund' }] }
-  io.rpc.mockImplementation(async (_name: string, args: Row) => ({ data: args.p_company_id === A && args.p_original_invoice_id === invoiceId ? [note] : [], error: null }))
+  const copies = savedInvoiceCopyFake()
+  io.rpc.mockImplementation(async (name: string, args: Row) => ({ data: copies.answer(name, args) !== undefined ? copies.answer(name, args) : args.p_company_id === A && args.p_original_invoice_id === invoiceId ? [note] : [], error: null }))
   io.balance.mockResolvedValue({ notes: [{ creditNoteId: noteId, remainingIncVat: 125, deductedIncVat: 0, deductible: true, deductionState: 'automatic', approval: null }], pendingIncVat: 125 })
   io.access.mockResolvedValue({ guard: { userId: actor } })
   io.company.mockResolvedValue(A)

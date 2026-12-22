@@ -5,8 +5,9 @@ import { unstable_rethrow } from 'next/navigation'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
-import { contractHasSupplierSwitchPoa, registerAgreementPowerOfAttorney } from '@/lib/customer-contracts/agreementPowerOfAttorney'
-import { AgreementPoaError, parseAgreementPoaForm, type AgreementPoaChoice, type AgreementPoaField } from '@/lib/customer-contracts/agreementPowerOfAttorneyForm'
+import { FrozenFeesMissingError } from '@/lib/pricing/frozenFeeCompleteness'
+import { completeAgreementPowerOfAttorney } from '@/lib/customer-contracts/agreementPowerOfAttorney'
+import { AGREEMENT_POA_FORBIDDEN_MESSAGE, AGREEMENT_POA_SITE_REQUIRED_MESSAGE, AgreementPoaError, parseAgreementPoaForm, type AgreementPoaChoice, type AgreementPoaField } from '@/lib/customer-contracts/agreementPowerOfAttorneyForm'
 import {
   importSignedAgreementForContractWithCopy,
   type SignedAgreementCopyOutcome,
@@ -40,10 +41,6 @@ const UPLOADABLE_STATUSES = new Set(['draft', 'pending_signature', 'signature_fa
 
 const INVALID = 'Begäran kunde inte kontrolleras. Ladda om kundkortet och försök igen.'
 const FORBIDDEN = 'Du saknar behörighet att registrera ett signerat avtal för den här kunden.'
-const POA_FORBIDDEN = 'Du saknar behörighet att registrera fullmakter. Ta bort kryssen för fullmakten, eller be en kollega med behörighet att registrera avtalet.'
-const POA_SITE_REQUIRED = 'Avtalet behöver en anläggning innan fullmakten kan registreras. Välj anläggning på avtalet och försök igen.'
-const POA_NOT_REGISTERED = 'Avtalet är signerat, men fullmakten i avtalet kunde inte registreras. Kontrollera under Dokument om den finns där. Ladda annars upp den signerade PDF-filen som fullmakt, eller skicka en fullmaktslänk till kunden.'
-const SWITCH_POA_MISSING = 'Avtalet gäller, men leverantörsbytet kan inte starta utan kundens fullmakt att byta elleverantör. Skicka en fullmaktslänk till kunden.'
 const NOT_FOUND = 'Avtalet hittades inte för den här kunden.'
 const ALREADY_SIGNED = 'Avtalet är redan signerat. Ett annat signerat avtal kan inte registreras på det.'
 const STATE_INVALID = 'Ett signerat avtal kan bara registreras på ett utkast eller ett avtal som väntar på signering.'
@@ -65,6 +62,7 @@ function errorText(error: unknown): string {
 function refusalFor(error: unknown): { message: string; code: string; field?: UploadSignedAgreementField } {
   const sales = salesChannelErrorFrom(error)
   if (sales) return { message: sales.message, code: `sales_channel_${sales.key}`, field: sales.field }
+  if (error instanceof FrozenFeesMissingError) return { message: error.message, code: error.code }
   const text = errorText(error)
   if (text.includes(FACILITY_ID_OR_POA_REQUIRED_MESSAGE)) return { message: FACILITY_ID_OR_POA_REQUIRED_MESSAGE, code: 'facility_id_or_poa_required' }
   if (text.includes('dynamic_price_consent_required')) {
@@ -163,13 +161,13 @@ export async function uploadSignedAgreementForContractAction(
     throw error
   }
   if (poa) {
-    if (!siteId) return { status: 'refused', message: POA_SITE_REQUIRED }
+    if (!siteId) return { status: 'refused', message: AGREEMENT_POA_SITE_REQUIRED_MESSAGE }
     try {
       // The same permission as uploading a fullmakt on the card, in the customer's own company.
       await requireCompanyOperationalActionAccess(companyId, [MASTERDATA_PERMISSIONS.WRITE])
     } catch (error) {
       unstable_rethrow(error)
-      return { status: 'refused', message: POA_FORBIDDEN }
+      return { status: 'refused', message: AGREEMENT_POA_FORBIDDEN_MESSAGE }
     }
   }
   const auditBase = {
@@ -234,32 +232,17 @@ export async function uploadSignedAgreementForContractAction(
   }
 
   // The agreement is signed; nothing below undoes it.
-  let poaMessage = ''
-  let poaProblem: string | null = null
-  if (poa && siteId) {
-    try {
-      const registered = await registerAgreementPowerOfAttorney(supabase, {
-        companyId, customerId, contractId, siteId, actorUserId, choice: poa,
-        document: { storagePath: imported.storagePath, sha256: imported.documentSha256, authorizationDocumentId: imported.documentId, fileName: file.name, sizeBytes: file.size },
-      })
-      poaMessage = [` Fullmakten i avtalet är registrerad och gäller till och med ${poa.validTo}.`, ...registered.warnings].join(' ')
-    } catch (error) {
-      console.error('[contracts] fullmakt in signed agreement not registered', { companyId, contractId, error: errorText(error) })
-      poaProblem = POA_NOT_REGISTERED
-    }
-  }
-  if (!poaProblem) {
-    // The switch's own database rule answers; when it cannot be read, what staff stated does.
-    const covered = await contractHasSupplierSwitchPoa(companyId, contractId) ?? poa?.scopes.includes('supplier_switch') ?? false
-    if (!covered) poaProblem = SWITCH_POA_MISSING
-  }
+  const poaOutcome = await completeAgreementPowerOfAttorney(supabase, {
+    companyId, customerId, contractId, siteId, actorUserId, choice: poa,
+    document: { storagePath: imported.storagePath, sha256: imported.documentSha256, authorizationDocumentId: imported.documentId, fileName: file.name, sizeBytes: file.size },
+  })
 
   revalidatePath(`/admin/customers/${customerId}`)
   revalidatePath(`/admin/customers/${customerId}/contracts/${contractId}/signature`)
   return {
     status: 'imported',
     copy: imported.copy.status,
-    message: `Det signerade avtalet är registrerat och avtalet är signerat. ${copyText(imported.copy)}${poaMessage}`,
-    ...(poaProblem ? { poaWarning: { message: poaProblem, href: `/admin/customers/${customerId}/fullmaktslank` } } : {}),
+    message: `Det signerade avtalet är registrerat och avtalet är signerat. ${copyText(imported.copy)}${poaOutcome.message ? ` ${poaOutcome.message}` : ''}`,
+    ...(poaOutcome.problem ? { poaWarning: { message: poaOutcome.problem, href: `/admin/customers/${customerId}/fullmaktslank` } } : {}),
   }
 }

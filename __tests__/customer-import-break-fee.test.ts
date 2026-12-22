@@ -43,7 +43,7 @@ import { commitCustomerImportAction } from '@/app/admin/customers/actions'
 import { initialCustomerImportActionState } from '@/app/admin/customers/actionState'
 
 const HEADERS = 'customer_type;first_name;last_name;personal_number;email;facility_id;meter_point_id;grid_owner_name;grid_area_code;contract_offer_id;expected_start_date;fullmakt;kundbekraftelse'
-const values = (offer: string) => `private;Test;Kund;19121212-1212;kund@example.invalid;735999260744000002;735999260744000003;Syntetiska nät;STH;${offer};2027-03-01;signed;confirmed`
+const values = (offer: string) => `private;Test;Kund;19121212-1212;kund@example.invalid;735999260744000001;735999260744000018;Syntetiska nät;STH;${offer};2027-03-01;signed;confirmed`
 const form = (header: string, value: string, offer = OFFER_A) => {
   const data = new FormData()
   data.set('bulkPayload', `${HEADERS};${header}\n${values(offer)};${value}`)
@@ -63,9 +63,9 @@ describe('the break fee in the bulk import', () => {
   const run = (header: string, value: string) => commitCustomerImportAction(initialCustomerImportActionState, form(header, value))
 
   it.each<[string, Record<string, unknown>, string, string]>([
-    ['a variable price offer', { default_binding_months: 12 }, 'break_fee_sek', '500'],
-    ['a fixed price offer without a term', { contract_type: 'fixed' }, 'break_fee_sek', '500'],
-    ['a mixed offer without a fixed share', { contract_type: 'mixed', default_binding_months: 12, commercial_snapshot: { portfolio_method: { mix_shares: { spot_percent: 50, portfolio_percent: 50, fixed_percent: 0 } } } }, 'break_fee_sek', '500'],
+    ['a variable price offer', { default_binding_months: 12 }, 'break_fee_sek;override_reason', '500;Enligt offert'],
+    ['a fixed price offer without a term', { contract_type: 'fixed' }, 'break_fee_sek;override_reason', '500;Enligt offert'],
+    ['a mixed offer without a fixed share', { contract_type: 'mixed', default_binding_months: 12, commercial_snapshot: { portfolio_method: { mix_shares: { spot_percent: 50, portfolio_percent: 50, fixed_percent: 0 } } } }, 'break_fee_sek;override_reason', '500;Enligt offert'],
     ['a variable type in the row over a fixed offer', { contract_type: 'fixed', default_binding_months: 12 }, 'break_fee_sek;contract_type_override;override_reason', '500;variable_monthly;Test av annan typ'],
   ])('refuses the amount for %s and creates nothing', async (_name, offer, header, value) => {
     io.offer = offer
@@ -75,11 +75,18 @@ describe('the break fee in the bulk import', () => {
     expect(JSON.stringify([result, io.inserted])).toMatch(/Brytavgift får bara finnas/)
   })
 
+  it('asks for a reason when the amount differs from the offer', async () => {
+    io.offer = { contract_type: 'fixed', default_binding_months: 12 }
+    await run('break_fee_sek', '500')
+    expect(io.onboard).not.toHaveBeenCalled()
+    expect(JSON.stringify(io.inserted)).toMatch(/Ange orsak när katalogpriser ändras/)
+  })
+
   it.each<[string, Record<string, unknown>, string, string, number | null]>([
-    ['fixed price with the term of the offer', { contract_type: 'fixed', default_binding_months: 12 }, 'break_fee_sek', '500', 500],
-    ['fixed price with the term of the row', { contract_type: 'fixed' }, 'break_fee_sek;binding_months', '500;24', 500],
+    ['fixed price with the term of the offer', { contract_type: 'fixed', default_binding_months: 12 }, 'break_fee_sek;override_reason', '500;Enligt offert', 500],
+    ['fixed price with the term of the row', { contract_type: 'fixed' }, 'break_fee_sek;binding_months;override_reason', '500;24;Enligt offert', 500],
     ['no amount', {}, 'break_fee_sek', '', null],
-    ['zero', {}, 'break_fee_sek', '0', 0],
+    ['zero', {}, 'break_fee_sek;override_reason', '0;Enligt offert', 0],
   ])('keeps it for %s', async (_name, offer, header, value, expected) => {
     io.offer = offer
     await run(header, value)

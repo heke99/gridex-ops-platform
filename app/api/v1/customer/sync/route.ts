@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { withApiContractRepresentation } from '@/lib/integrations/apiResponseProfile'
 import { executeIdempotentPortalWrite, readJsonObject } from '@/lib/api/strictRequest'
+import { facilityIdRequestError } from '@/lib/api/facilityIdInput'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
 import {
   customerPortalJson,
@@ -44,7 +45,11 @@ async function syncCustomer(request: NextRequest) {
       payload: body,
       // A fullmakt period that has already ended (owner decision 2026-12-19) is
       // refused for a new request only: a completed request with this key replays.
-      invalidRequest: body.power_of_attorney ? syncPoaPeriodEndedError(body.power_of_attorney) ?? undefined : undefined,
+      // The same for a facility or metering point id with a wrong check digit.
+      invalidRequest: facilityIdRequestError((body.facility_data ?? []).flatMap((facility, index) => [
+        { value: facility.facility_id, field: `facility_data.${index}.facility_id` },
+        { value: facility.metering_point_id, field: `facility_data.${index}.metering_point_id`, label: 'Mätpunkts-ID' as const },
+      ])) ?? (body.power_of_attorney ? syncPoaPeriodEndedError(body.power_of_attorney) ?? undefined : undefined),
       execute: async () => {
         const result = await syncTenantCustomerRecords({ client: context.client, identity: context.identity, payload: body })
         return {

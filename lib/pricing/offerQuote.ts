@@ -2,7 +2,7 @@ import { firstYearEstimate } from "@/lib/pricing/annualEstimate";
 import { assertFrozenFeesComplete, FrozenFeesMissingError } from "@/lib/pricing/frozenFeeCompleteness";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { normalizeExternalCustomerType } from "@/lib/customers/externalCustomerType";
-import { hasOutdatedMarkupRule } from "@/lib/pricing/markupBasis";
+import { offerSaleBlock } from "@/lib/pricing/offerSaleBlock";
 import { persistWebsiteQuote } from "@/lib/pricing/websiteQuotes";
 import { loadPreContractInformation, type QuoteContractTerms } from "@/lib/website/preContractInformationData";
 import { offerNoticeDays } from "@/lib/contracts/offerNotice";
@@ -608,7 +608,7 @@ export async function calculateOfferQuote(input: {
   };
 
   // AVT-013: the offer must be published again before it can be sold.
-  if (hasOutdatedMarkupRule({ contractType: offer.contract_type, snapshot: pricingSnapshot })) {
+  if (offerSaleBlock({ contractType: offer.contract_type, snapshot: pricingSnapshot })) {
     throw new OfferQuoteError(
       "Avtalet kan inte väljas just nu. Elbolaget behöver publicera en ny version av erbjudandet.",
       "offer_republish_required",

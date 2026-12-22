@@ -1,26 +1,34 @@
 'use server'
 
-import { offerHasOutdatedMarkupRule, OUTDATED_MARKUP_RULE_MESSAGE } from '@/lib/pricing/markupBasis'
+import { catalogueOfferSaleBlock } from '@/lib/pricing/offerSaleBlock'
 import { assertFrozenFeesComplete } from '@/lib/pricing/frozenFeeCompleteness'
 import { catalogPricesOverridden, firstContractPricingError, validateContractPricing } from '@/lib/customer-contracts/pricingValidation'
 import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
-import { requireAdminActionAccess } from '@/lib/admin/guards'
-import { redirect } from 'next/navigation'
+import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
+import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
+import { redirect, unstable_rethrow } from 'next/navigation'
 import { breakFeeProblem } from '@/lib/pricing/breakFeePolicy'
 import { checkSupplierTermination, supplierTerminationRefusal } from '@/lib/customer-contracts/supplierTermination'
 import { toInternalContractCreateError } from '@/lib/customer-contracts/internalPublicationRpcError'
 import { registerSalesChannelFromForm, salesChannelFormProblem } from '@/lib/customer-contracts/salesChannelStore'
 import { salesChannelErrorFrom } from '@/lib/customer-contracts/salesChannel'
 import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
-import { importSignedAgreementForContract } from '@/lib/customer-contracts/importSignedAgreement'
+import { importSignedAgreementForContractWithCopy } from '@/lib/customer-contracts/importSignedAgreement'
+import { FrozenFeesMissingError } from '@/lib/pricing/frozenFeeCompleteness'
+import { PoaValidityInputError, normalizePoaValidityChoice, poaValidityInputFromForm, type PoaValidityInput } from '@/lib/customers/poaValidity'
+import { completeAgreementPowerOfAttorney } from '@/lib/customer-contracts/agreementPowerOfAttorney'
+import {
+  AGREEMENT_POA_FORBIDDEN_MESSAGE, AGREEMENT_POA_SITE_REQUIRED_MESSAGE, AgreementPoaError, parseAgreementPoaForm, type AgreementPoaChoice,
+} from '@/lib/customer-contracts/agreementPowerOfAttorneyForm'
 import { STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { requiresQuarterHourPriceConsent } from '@/lib/pricing/quarterHourPriceConsent'
 import {
   SIGNED_AGREEMENT_IMPORTED_MESSAGE,
   SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE,
   resolveContractSigningChoice,
+  todayInStockholm,
   type ResolvedSigningChoice,
 } from '@/lib/customer-contracts/signingMethod'
 import {
@@ -312,6 +320,34 @@ function staffDynamicPriceConsentError(formData: FormData, choice: ResolvedCreat
   return { status: 'invalid' as const, message: STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE, field: 'dynamic_price_consent' }
 }
 
+// The validity of the fullmakt on a signing link, and the fullmakt inside an uploaded agreement as staff stated it, checked before the contract is
+// created: the values, a facility to bind it to and masterdata.write in the customer's company.
+async function staffAgreementPoa(formData: FormData, input: { companyId: string; siteId: string | null; choice: ResolvedCreateSigningChoice }): Promise<
+  { ok: true; choice: AgreementPoaChoice | null } | { ok: false; problem: { status: 'invalid'; message: string; field: string } }
+> {
+  const refuse = (message: string, field: string) => ({ ok: false as const, problem: { status: 'invalid' as const, message, field } })
+  if (input.choice.sendSigningLink) {
+    try {
+      normalizePoaValidityChoice(poaValidityInputFromForm(formData))
+    } catch (error) {
+      if (error instanceof PoaValidityInputError) return refuse(error.message, 'poa_validity_starts')
+      throw error
+    }
+  }
+  if (!input.choice.importSignedAgreement) return { ok: true, choice: null }
+  try {
+    const choice = parseAgreementPoaForm(formData, { signedOn: input.choice.signedDate ?? todayInStockholm() })
+    if (!choice) return { ok: true, choice }
+    if (!input.siteId) return refuse(AGREEMENT_POA_SITE_REQUIRED_MESSAGE, 'site_id')
+    await requireCompanyOperationalActionAccess(input.companyId, [MASTERDATA_PERMISSIONS.WRITE])
+    return { ok: true, choice }
+  } catch (error) {
+    if (error instanceof AgreementPoaError) return refuse(error.message, error.field)
+    unstable_rethrow(error)
+    return refuse(AGREEMENT_POA_FORBIDDEN_MESSAGE, 'poa_in_agreement_switch')
+  }
+}
+
 // Runs after the contract (and its events) are committed: imports the signed
 // agreement or sends the signing link, then shows the outcome on the
 // signature page. Never throws for an import/send failure.
@@ -326,14 +362,16 @@ async function completeContractSigningChoice(input: {
   file: File | null
   dynamicPriceConsentConfirmed: boolean
   form: FormData
+  agreementPoa: AgreementPoaChoice | null
 }) {
   const signaturePath = `/admin/customers/${input.customerId}/contracts/${input.contractId}/signature`
   if (input.choice.importSignedAgreement && input.file) {
     let param: 'notice' | 'warning' = 'notice'
     let message = SIGNED_AGREEMENT_IMPORTED_MESSAGE
+    let imported: Awaited<ReturnType<typeof importSignedAgreementForContractWithCopy>> | null = null
     try {
       await registerSalesChannelFromForm(input.form, { ...input, method: 'uploaded_agreement', signedOn: input.choice.signedDate })
-      await importSignedAgreementForContract({
+      imported = await importSignedAgreementForContractWithCopy({
         companyId: input.companyId,
         customerId: input.customerId,
         contractId: input.contractId,
@@ -351,7 +389,17 @@ async function completeContractSigningChoice(input: {
         error: error instanceof Error ? error.message : String(error),
       })
       param = 'warning'
-      message = salesChannelErrorFrom(error)?.message ?? SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE
+      message = salesChannelErrorFrom(error)?.message ?? (error instanceof FrozenFeesMissingError ? error.message : null) ?? SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE
+    }
+    if (imported) {
+      // The agreement is signed; the fullmakt inside it never undoes that.
+      const poa = await completeAgreementPowerOfAttorney(await createSupabaseServerClient(), {
+        companyId: input.companyId, customerId: input.customerId, contractId: input.contractId, siteId: input.siteId, actorUserId: input.actorUserId,
+        choice: input.agreementPoa,
+        document: { storagePath: imported.storagePath, sha256: imported.documentSha256, authorizationDocumentId: imported.documentId, fileName: input.file.name, sizeBytes: input.file.size },
+      })
+      if (poa.problem) param = 'warning'
+      message = [message, poa.message, poa.problem].filter(Boolean).join(' ')
     }
     revalidatePath(`/admin/customers/${input.customerId}`)
     revalidatePath(signaturePath)
@@ -368,6 +416,7 @@ async function completeContractSigningChoice(input: {
       contractId: input.contractId,
       actorUserId: input.actorUserId,
       status: input.choice.createStatus,
+      poaValidity: poaValidityInputFromForm(input.form),
     })
   }
 }
@@ -380,6 +429,7 @@ async function autoSendSigningLinkAndRedirect(input: {
   contractId: string
   actorUserId: string
   status: string
+  poaValidity: PoaValidityInput
 }) {
   if (input.status !== 'pending_signature') return
   const result = await autoSendSigningLinkAfterCreate({
@@ -389,6 +439,7 @@ async function autoSendSigningLinkAndRedirect(input: {
     actorUserId: input.actorUserId,
     // Both create actions already require contracts.write via the guard.
     actorCanWriteContracts: true,
+    poaValidity: input.poaValidity,
   })
   if (!result.message) return
   const signaturePath = `/admin/customers/${input.customerId}/contracts/${input.contractId}/signature`
@@ -465,8 +516,9 @@ export async function createContractFromOfferAction(formData: FormData) {
   if (!offer || !offer.is_active || offer.status !== 'active') {
     throw new Error('Avtalsmallen är inte aktiv eller tillhör inte valt bolag.')
   }
-  if (offerHasOutdatedMarkupRule(offer)) {
-    return { status: 'invalid' as const, message: OUTDATED_MARKUP_RULE_MESSAGE, field: 'contract_offer_id' }
+  const saleBlock = catalogueOfferSaleBlock(offer)
+  if (saleBlock) {
+    return { status: 'invalid' as const, message: saleBlock.message, field: 'contract_offer_id' }
   }
 
   const { choice: signingChoice, file: signedAgreementFile } = parseCreateSigningChoice(formData, 'pending_signature')
@@ -484,7 +536,10 @@ export async function createContractFromOfferAction(formData: FormData) {
   const meteringPointId = parseStringOrNull(formData.get('metering_point_id'))
   await assertCustomerSiteTenant({ companyId, customerId, siteId })
   await assertMeteringPointTenant({ companyId, customerId, siteId, meteringPointId })
-  const salesProblem = await salesChannelFormProblem(formData, { companyId, customerId, siteId, choice: signingChoice })
+  const agreementPoa = await staffAgreementPoa(formData, { companyId, siteId, choice: signingChoice })
+  if (!agreementPoa.ok) return agreementPoa.problem
+  const salesProblem = await salesChannelFormProblem(formData, { companyId, customerId, siteId, choice: signingChoice,
+    agreementPoaCoversInformation: agreementPoa.choice?.scopes.includes('facility_information_lookup') })
   if (salesProblem) return salesProblem
 
   const startsAt = parseStringOrNull(formData.get('starts_at'))
@@ -838,6 +893,7 @@ export async function createContractFromOfferAction(formData: FormData) {
     file: signedAgreementFile,
     dynamicPriceConsentConfirmed: formData.get('dynamic_price_consent') === 'yes',
     form: formData,
+    agreementPoa: agreementPoa.choice,
   })
   redirect(`/admin/customers/${customerId}/contracts/${contract.id}/signature`)
 }
@@ -890,7 +946,10 @@ export async function createContractAction(formData: FormData) {
   const meteringPointId = parseStringOrNull(formData.get('metering_point_id'))
   await assertCustomerSiteTenant({ companyId, customerId, siteId })
   await assertMeteringPointTenant({ companyId, customerId, siteId, meteringPointId })
-  const salesProblem = await salesChannelFormProblem(formData, { companyId, customerId, siteId, choice: signingChoice })
+  const agreementPoa = await staffAgreementPoa(formData, { companyId, siteId, choice: signingChoice })
+  if (!agreementPoa.ok) return agreementPoa.problem
+  const salesProblem = await salesChannelFormProblem(formData, { companyId, customerId, siteId, choice: signingChoice,
+    agreementPoaCoversInformation: agreementPoa.choice?.scopes.includes('facility_information_lookup') })
   if (salesProblem) return salesProblem
 
   const contractType = parseContractType(formData.get('contract_type'))
@@ -1059,6 +1118,7 @@ export async function createContractAction(formData: FormData) {
     file: signedAgreementFile,
     dynamicPriceConsentConfirmed: formData.get('dynamic_price_consent') === 'yes',
     form: formData,
+    agreementPoa: agreementPoa.choice,
   })
   redirect(`/admin/customers/${customerId}/contracts/${contract.id}/signature`)
 }

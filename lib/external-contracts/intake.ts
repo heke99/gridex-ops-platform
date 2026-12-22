@@ -28,7 +28,8 @@ import {
 import {
   canonicalSwedishOrganizationNumber,
   canonicalSwedishPersonalNumber,
-  isValidSwedishFacilityId,
+  facilityIdFromInput,
+  facilityIdInputIssue,
 } from "@/lib/identity/swedish";
 
 type ExternalContractInput = {
@@ -87,6 +88,10 @@ function isIsoDate(value: string | null): boolean {
     parsed.toISOString().slice(0, 10) === value;
 }
 
+function facilityIdMissing(input: ExternalContractInput): boolean {
+  return !input.facilityId && !input.meterPointId;
+}
+
 function validate(input: ExternalContractInput): string[] {
   const issues: string[] = [];
   if (!input.companySlug) issues.push("Bolag saknas.");
@@ -104,11 +109,10 @@ function validate(input: ExternalContractInput): string[] {
   if (input.orgNumber && !canonicalSwedishOrganizationNumber(input.orgNumber)) {
     issues.push("Organisationsnumret är inte giltigt.");
   }
-  if (input.facilityId && !isValidSwedishFacilityId(input.facilityId)) {
-    issues.push("Anläggnings-ID ska vara 18 siffror som börjar med 735999 och har en giltig kontrollsiffra.");
-  }
-  if (!input.facilityId && !input.meterPointId) {
-    issues.push("Anläggnings-ID eller mätpunkts-ID krävs för att starta flödet säkert.");
+  // Owner decision: the facility id, grid area and price area are never required. Without an id the
+  // address is enough; the grid owner is asked with the customer's fullmakt.
+  if (facilityIdMissing(input) && !(input.street && input.postalCode && input.city)) {
+    issues.push("Adress, postnummer och ort behövs när anläggnings-ID saknas.");
   }
   if (!input.startType) issues.push("Välj om det gäller byte av elleverantör, inflyttning eller övertagande.");
   if (input.startType && input.startType !== "switch" && !input.moveInDate) issues.push("Ange datum för inflyttningen eller övertagandet.");
@@ -128,6 +132,10 @@ function hashKey(input: ExternalContractInput): string {
     input.meterPointId?.replace(/\s+/g, "").toUpperCase(),
     input.requestedStartDate,
     input.startType,
+    // Without an id the address tells two homes of the same customer apart.
+    ...(facilityIdMissing(input)
+      ? [input.street, input.postalCode?.replace(/\s+/g, ""), input.city].map((value) => value?.toLowerCase())
+      : []),
   ]
     .map((value) => value ?? "")
     .join("|");
@@ -195,8 +203,8 @@ export function parseExternalContractFormData(
         : null,
     orgNumber:
       customerType === "business" ? clean(formData.get("org_number")) : null,
-    facilityId: clean(formData.get("facility_id")),
-    meterPointId: clean(formData.get("meter_point_id")),
+    facilityId: facilityIdFromInput(clean(formData.get("facility_id"))),
+    meterPointId: facilityIdFromInput(clean(formData.get("meter_point_id"))),
     street: clean(formData.get("street")),
     postalCode: clean(formData.get("postal_code")),
     city: clean(formData.get("city")),
@@ -275,6 +283,10 @@ async function resolveCanonicalPublicOffer(input: {
 export async function createExternalContractIntake(
   input: ExternalContractInput,
 ): Promise<ExternalContractResult> {
+  // A slip of the finger is told to the customer before anything is saved.
+  const idIssue = facilityIdInputIssue(input.facilityId) ?? facilityIdInputIssue(input.meterPointId, "Mätpunkts-ID");
+  if (idIssue) throw new Error(idIssue);
+
   const { data: company, error: companyError } = await supabaseService
     .from("companies")
     .select("id, name, status, production_status, live_approved_at")
@@ -503,9 +515,14 @@ export async function createExternalContractIntake(
         status: "open",
         priority: issues.length > 0 ? "high" : "normal",
         title: `Ansökan för ${offer.public_name} mottagen`,
-        description: issues.length > 0
-          ? `Ansökan behöver kompletteras: ${issues.join(" ")}`
-          : "Granska kund, anläggning, mätpunkt och avtal innan operativt flöde fortsätter.",
+        description: [
+          issues.length > 0
+            ? `Ansökan behöver kompletteras: ${issues.join(" ")}`
+            : "Granska kund, anläggning, mätpunkt och avtal innan operativt flöde fortsätter.",
+          facilityIdMissing(input)
+            ? "Kunden har inte angett anläggnings-ID. Det hämtas från nätägaren med kundens fullmakt."
+            : null,
+        ].filter(Boolean).join(" "),
         metadata: {
           externalContractIntakeId: intakeId,
           issues,

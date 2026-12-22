@@ -20,7 +20,8 @@ import type { CustomerAuthorizationDocumentRow } from '@/lib/operations/types'
 import { assertPoaStatusChangeAllowed, requirePoaVerificationDecision, reviewPoaVerification } from '@/lib/customers/poaVerificationReview'
 import { powerOfAttorneyEndedState } from '@/lib/customers/poaReadiness'
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
-import { checkPostedPoaScopes } from '@/lib/customers/poaPurposes'
+import { requireFrozenFeesForSigning } from '@/lib/customer-contracts/frozenFeeGate'
+import { checkPostedPoaScopes, poaStoredScope } from '@/lib/customers/poaPurposes'
 
 import type { CustomerDocumentActionContext, UploadCustomerAuthorizationDocumentActionState } from './document-actions.part-1'
 import { buildCustomerDocumentPath, buildFileChecksum, ensureSwitchRequestAndOutboundFromDocument, formValue, formatMessageLines, handleArchivedDocumentLinkedRecords, isIsoDateBefore, normalizeDateOrNull, normalizeSwitchRequestType, queueGridOwnerRequestsFromDocument, requireCustomerDocumentActionContext, resolveUploadAutomationDecision, toBoolean } from './document-actions.part-1'
@@ -181,6 +182,10 @@ export async function uploadCustomerAuthorizationDocumentAction(
       throw new Error('Från kundkortet kan bolagets handläggare ladda upp fullmakter.')
     }
     contractId = await verifiedUploadContract({ companyId: actionContext.companyId, customerId, siteId, contractId: requestedContractId })
+    // AVT-009: an agreement whose frozen price lacks a stated fee is not kept as the signed one.
+    if (documentType === 'complete_agreement' && contractId) {
+      await requireFrozenFeesForSigning({ companyId: actionContext.companyId, customerId, contractId }, 'import')
+    }
   } catch (error) {
     return {
       status: 'error',
@@ -314,7 +319,8 @@ export async function uploadCustomerAuthorizationDocumentAction(
     const savedPowerOfAttorney = await savePowerOfAttorney(supabase, {
       customer_id: customerId,
       site_id: siteId,
-      scope: 'supplier_switch',
+      // The column type in lib/operations/db predates the move-out and information scopes.
+      scope: poaStoredScope(poaScopes) as 'supplier_switch',
       status: markAsSigned ? 'signed' : 'sent',
       signed_at: signedAtIso,
       accepted_at: signedAtIso,
@@ -743,7 +749,7 @@ export async function verifyCustomerAuthorizationDocumentAndRequestDataAction(
     linkedPowerOfAttorney = await savePowerOfAttorney(supabase, {
       customer_id: customerId,
       site_id: existingDocument.site_id,
-      scope: 'supplier_switch',
+      scope: poaStoredScope(metadataScopes) as 'supplier_switch',
       status: 'signed',
       signed_at: new Date().toISOString(),
       valid_from: null,

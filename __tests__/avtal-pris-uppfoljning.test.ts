@@ -125,6 +125,26 @@ function catalogueRow(offer: Row): Row {
 
 beforeEach(() => { io.offer = null; io.rows = []; io.onboarded = 0 })
 
+const application = (extra: Row = {}) => ({
+  customer: { customer_type: 'private', first_name: 'Test', last_name: 'Kund', email: 'kund@example.test', personal_number: '811218-9876' },
+  metering_point: { site_facility_id: '735999225000000005', metering_point_id: 'mp-0001' },
+  grid_area_code: 'ABC', price_area_code: 'SE3', grid_owner_id: UUID(15), grid_owner_verification_status: 'verified',
+  resolution_status: 'grid_area_master_validated', consents: { terms: true, power_of_attorney: true },
+  requested_start_mode: 'earliest_possible', calculated_earliest_start_date: '2027-01-15',
+  settlement: { model: 'market_hourly', customer_accepts: 'pricing_model', energy_price_locked_at_signup: false,
+    uses_actual_metered_consumption: true, market_data_role: 'indicative_preview_only', settlement_resolution: 'hour' },
+  ...extra,
+})
+
+async function onboard(offer: Row) {
+  const body = ApplicationSchema.parse(normalizeRawApplication(application({ price_plan_id: UUID(13) })))
+  return onboardCanonicalWebsiteCustomerGraph({
+    client, body, rawBody: {}, externalCustomerId: 'extern', applicationRowId: 'ansokan', applicationNumber: 'A-1',
+    publicOffer: offer as never, offerReference: 'erbjudande', websiteQuote: null, readiness: assessWebsiteApplicationReadiness(body),
+    legalVersions: [], structuredPoa: null, agreementAcceptedAt: '2026-12-22T10:00:00.000Z', idempotencyKey: 'nyckel',
+  })
+}
+
 describe('AVT-013: mixavtal publicerade med den äldre påslagsregeln', () => {
   const fastMix: Shares = [40, 0, 60]
 
@@ -175,6 +195,39 @@ describe('AVT-013: mixavtal publicerade med den äldre påslagsregeln', () => {
   })
 })
 
+describe('mix som ingen avtalsmall stödjer', () => {
+  const threeParts: Shares = [40, 30, 30]
+  it('kan inte prissättas, säljas av personalen, publiceras eller tecknas på webben', async () => {
+    io.offer = publish('mixed', threeParts)
+    await expect(quote()).rejects.toMatchObject({ code: 'offer_republish_required', status: 409 })
+    await expect(onboard(publish('mixed', threeParts))).rejects.toMatchObject({ code: 'offer_republish_required', status: 409 })
+    expect(io.onboarded).toBe(0)
+    const row = catalogueRow(publish('mixed', threeParts))
+    const mapped = mapCanonicalContractOfferRow(row)
+    expect(mapped).toMatchObject({ currently_sellable: false, internally_sellable_now: false, website_available_now: false, api_available_now: false })
+    expect(mapped.internal_readiness.blockers.map((blocker) => blocker.message).join()).toMatch(/rörligt, förvaltat och fast pris.*ingen avtalsmall/)
+    io.rows = [row]
+    const form = new FormData()
+    form.set('customer_id', 'kund')
+    form.set('contract_offer_id', UUID(11))
+    await expect(createContractFromOfferAction(form)).resolves.toMatchObject({ status: 'invalid', field: 'contract_offer_id' })
+    const refused = await publishContractChannel({ companyId: 'bolag-a', offerId: UUID(11), channel: 'website', actorUserId: 'personal' }).catch((error) => error)
+    expect(toSafeContractError(refused, { action: 'publish' })).toMatch(/ingen avtalsmall/)
+  })
+
+  it('gäller också förvaltat och fast pris utan rörlig del, men inte de två mixar som har mall', () => {
+    const sellable = (shares: Shares) => mapCanonicalContractOfferRow(catalogueRow(publish('mixed', shares))).currently_sellable
+    expect(sellable([0, 50, 50])).toBe(false)
+    expect(sellable([40, 60, 0])).toBe(true)
+    expect(sellable([40, 0, 60])).toBe(true)
+  })
+
+  it('syns som hinder i webbkatalogens diagnos', async () => {
+    io.rows = [{ offer_reference: 'erbjudande', visible: true, blockers: [], contract_type: 'mixed', customer_type: 'both', pricing_snapshot: publish('mixed', threeParts).pricing_snapshot }]
+    await expect(diagnosePublicContractOffers({ client })).resolves.toMatchObject({ visible: 0, offers: [{ blockers: ['CONTRACT_TEMPLATE_UNSUPPORTED_MIX'] }] })
+  })
+})
+
 describe('rad 16: flera anläggningar', () => {
   it('räknar månadsavgift, startavgift och kronrabatt en gång per anläggning', async () => {
     io.offer = publish('variable_monthly', null)
@@ -188,17 +241,6 @@ describe('rad 16: flera anläggningar', () => {
   })
 })
 
-const application = (extra: Row = {}) => ({
-  customer: { customer_type: 'private', first_name: 'Test', last_name: 'Kund', email: 'kund@example.test', personal_number: '811218-9876' },
-  metering_point: { site_facility_id: '735999225000000005', metering_point_id: 'mp-0001' },
-  grid_area_code: 'ABC', price_area_code: 'SE3', grid_owner_id: UUID(15), grid_owner_verification_status: 'verified',
-  resolution_status: 'grid_area_master_validated', consents: { terms: true, power_of_attorney: true },
-  requested_start_mode: 'earliest_possible', calculated_earliest_start_date: '2027-01-15',
-  settlement: { model: 'market_hourly', customer_accepts: 'pricing_model', energy_price_locked_at_signup: false,
-    uses_actual_metered_consumption: true, market_data_role: 'indicative_preview_only', settlement_resolution: 'hour' },
-  ...extra,
-})
-
 describe('webbansökans stopp', () => {
   it('tar inte emot en ansökan för flera anläggningar, som bara skulle ge ett avtal', async () => {
     const result = await processWebsiteCustomerApplication({
@@ -209,15 +251,6 @@ describe('webbansökans stopp', () => {
     expect(JSON.stringify(result)).toMatch(/varje anläggning behöver ett eget avtal/)
     expect(io.onboarded).toBe(0)
   })
-
-  async function onboard(offer: Row) {
-    const body = ApplicationSchema.parse(normalizeRawApplication(application({ price_plan_id: UUID(13) })))
-    return onboardCanonicalWebsiteCustomerGraph({
-      client, body, rawBody: {}, externalCustomerId: 'extern', applicationRowId: 'ansokan', applicationNumber: 'A-1',
-      publicOffer: offer as never, offerReference: 'erbjudande', websiteQuote: null, readiness: assessWebsiteApplicationReadiness(body),
-      legalVersions: [], structuredPoa: null, agreementAcceptedAt: '2026-12-22T10:00:00.000Z', idempotencyKey: 'nyckel',
-    })
-  }
 
   it('skapar ingen kund och inget avtal när priset saknar en avgift', async () => {
     const offer = publish('variable_monthly', null)

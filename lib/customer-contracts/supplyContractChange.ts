@@ -28,10 +28,11 @@ export function withdrawnSupplyContractOpen(change: SupplyContractChange | null)
 const filled = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
 const time = (value: unknown): number => (filled(value) ? Date.parse(value) : Number.NaN)
 
-/** The closed part of a supply that continued under a new contract, with the contract that applied to that part. */
+/** The closed part of a supply that continued, with the contract that applied to that part. That contract has since
+ *  been replaced or has ended with the supply; after a withdrawal it can also still be active, which needs no exception. */
 export function endedByContractChange(supply: Record<string, unknown>, contract: Record<string, unknown>): boolean {
   return supply.status === 'ended' && supply.source_process === 'contract_change'
-    && contract.status === 'terminated' && contract.status_reason_code === 'contract_change'
+    && contract.status === 'terminated' && (contract.status_reason_code === 'contract_change' || contract.termination_reason === 'supply_end')
     && filled(contract.id) && supply.contract_id === contract.id
     && filled(supply.end_date) && (supply.actual_end_date ?? supply.end_date) === supply.end_date
     && Number.isFinite(time(supply.market_start_at)) && Number.isFinite(time(supply.market_end_at))
@@ -61,7 +62,7 @@ export function supplyContractChangeText(change: SupplyContractChange): string {
   }
   if (change.status === 'applied') return `Avtalet gäller den pågående leveransen från och med ${from}.`
   if (change.status === 'planned') {
-    return change.code === 'waiting_for_invoice'
+    return change.code === 'waiting_for_invoice' || change.code === 'waiting_for_withdrawal'
       ? `Avtalet ska gälla den pågående leveransen från och med ${from}. ${change.message ?? ''}`.trim()
       : `Avtalet börjar gälla den pågående leveransen ${from}. Leveransen fortsätter utan avbrott.`
   }

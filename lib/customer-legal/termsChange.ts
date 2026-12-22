@@ -35,6 +35,8 @@ export async function registerTermsChangeNotice(input: {
   // En okänd kundtyp får konsumentens längre tid.
   const consumer = String((customer.data as { customer_type?: string | null } | null)?.customer_type ?? 'private') !== 'business'
   const gaps = termsChangeNoticeGaps({ noticeSentOn: input.noticeSentOn, effectiveOn: input.effectiveOn, consumer, reason: input.reason, terminationRightStated: input.terminationRightStated })
+  // Ett meddelande som inte går att peka ut är inget bevis: utan referens styr det inget pris (20261222891300).
+  if (!input.noticeReference.trim()) gaps.push('referens_saknas')
   // Efter luckorna: första möjliga dag och kundens tid, så att felet kan säga vad som krävs.
   if (gaps.length) {
     throw new Error(`terms_change_notice_invalid:${gaps.join(',')};${earliestTermsChangeDate(input.noticeSentOn, consumer)};${consumer ? 'consumer' : 'business'}`)
@@ -42,7 +44,7 @@ export async function registerTermsChangeNotice(input: {
   return recordCustomerLegalEvent({
     companyId: input.companyId, kind: 'terms_change_notice', customerId: contract.customer_id, contractId: contract.id,
     occurredOn: input.noticeSentOn, dueBy: input.effectiveOn,
-    details: { effectiveOn: input.effectiveOn, consumer, noticeReference: input.noticeReference, channel: input.channel },
+    details: { effectiveOn: input.effectiveOn, consumer, noticeReference: input.noticeReference.trim(), channel: input.channel },
     actorUserId: input.actorUserId,
   })
 }

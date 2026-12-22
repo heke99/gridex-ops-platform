@@ -3,7 +3,7 @@
 // the real preparation and both real readiness checks run. Only the database, the
 // address lookup service, file storage and the Ediel dispatch are simulated.
 // All identities are synthetic.
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { PDFDocument } from 'pdf-lib'
@@ -106,7 +106,8 @@ beforeEach(() => {
   vi.useFakeTimers({ now: TODAY, toFake: ['Date'] })
   vi.clearAllMocks()
   io.db = createMemorySupabase({ rpc: { canonical_onboard_customer_graph: onboard, gridex_actor_has_company_permission: () => true, gridex_refresh_customer_process_summary: () => null,
-    gridex_create_supplier_switch_v1: createSwitchRow, gridex_commit_customer_site_address: commitAddress, gridex_can_write_company: () => true, gridex_register_contract_sales_channel_v1: () => ({ id: id(95), customer_kind: 'consumer' }), gridex_assert_contract_permission: () => null, gridex_manual_supplier_start_floor_v1: () => null } })
+    gridex_create_supplier_switch_v1: createSwitchRow, gridex_commit_customer_site_address: commitAddress, gridex_can_write_company: () => true, gridex_register_contract_sales_channel_v1: () => ({ id: id(95), customer_kind: 'consumer' }),
+    gridex_new_public_resource_reference: (args: MemoryRow) => `${args.p_prefix}_${randomUUID()}`, gridex_assert_contract_permission: () => null, gridex_manual_supplier_start_floor_v1: () => null } })
   io.db.client.auth.getUser = (async () => ({ data: { user: { id: ACTOR } }, error: null })) as never
   const row = (table: string, values: MemoryRow) => io.db.rows(table).push(values)
   row('companies', { id: COMPANY, name: 'Syntetisk Elhandel AB', org_number: '556036-0793', status: 'active', is_active: true })
@@ -300,15 +301,15 @@ describe('kundformuläret', () => {
   }
 })
 
+// Nothing leaves the test: the outbox is a row in the simulated database.
+const gridOwnerCanBeAsked = () => {
+  vi.stubEnv('GRIDEX_MANUAL_OPS_ENVIRONMENT', 'production')
+  io.db.rows('grid_owner_contact_channels').push({ id: id(6), company_id: null, grid_owner_id: GRID_OWNER, channel_type: 'facility_information_request', email: 'nat@example.test', is_enabled: true, is_verified: true, verified_at: '2026-01-01T00:00:00Z', source: 'manual_admin' })
+  io.db.rows('manual_communication_mailboxes').push({ id: id(7), company_id: COMPANY, environment: resolveManualMailboxEnvironment(), is_active: true, is_verified: true, from_email: 'drift@example.test', reply_to_email: 'drift@example.test', mailbox_type: 'general_manual_operations' })
+}
+
 describe('saknade uppgifter', () => {
   afterEach(() => vi.unstubAllEnvs())
-  // Nothing leaves the test: the outbox is a row in the simulated database.
-  const gridOwnerCanBeAsked = () => {
-    vi.stubEnv('GRIDEX_MANUAL_OPS_ENVIRONMENT', 'production')
-    io.db.rows('grid_owner_contact_channels').push({ id: id(6), company_id: null, grid_owner_id: GRID_OWNER, channel_type: 'facility_information_request', email: 'nat@example.test', is_enabled: true, is_verified: true, verified_at: '2026-01-01T00:00:00Z', source: 'manual_admin' })
-    io.db.rows('manual_communication_mailboxes').push({ id: id(7), company_id: COMPANY, environment: resolveManualMailboxEnvironment(), is_active: true, is_verified: true, from_email: 'drift@example.test', reply_to_email: 'drift@example.test', mailbox_type: 'general_manual_operations' })
-  }
-
   it('without a facility id the grid owner is asked with the uploaded fullmakt, and nothing goes to the market', async () => {
     gridOwnerCanBeAsked()
     await register({ facilityId: '' })
@@ -345,6 +346,86 @@ describe('uppladdat avtal', () => {
       { signedPowerOfAttorneyFile: pdf('fullmakt.pdf'), signedAgreementFile: pdf('avtal.pdf') })
     expect(await contractIsSigned()).toMatchObject({ status: 'completed' })
     expectSwitchSent('switch', '2027-02-01')
+  })
+})
+
+describe('fullmakten i det uppladdade avtalet', () => {
+  const upload = (values: Record<string, string> = {}) => register({ contractSigningMethod: 'uploaded_signed', contractSignedDate: '2026-12-21', earlyStart: 'on',
+    signedPowerOfAttorneyCoverage: '', ...values }, { signedAgreementFile: pdf('avtal.pdf') })
+  const SWITCH = { poa_in_agreement_switch: 'yes', poa_in_agreement_signer: 'Syntetisk Kund' }
+  const attachment = () => (io.db.rows('manual_email_outbox')[0].attachments as MemoryRow[])[0]
+  const attached = () => Buffer.from(attachment().content as string, 'base64')
+
+  it('a ticked switch fullmakt (1.2) and a known facility id: the switch goes out', async () => {
+    const customer = await upload(SWITCH)
+    expect(customer.__agreementPoa).toEqual({ message: expect.stringContaining('till och med 2027-12-20'), problem: null, registered: true })
+    expect(io.db.rows('powers_of_attorney')).toMatchObject([{ company_id: COMPANY, customer_contract_id: io.db.rows('customer_contracts')[0].id,
+      signed_scope_snapshot: ['supplier_switch'], signer_name: 'Syntetisk Kund', valid_from: '2026-12-21', valid_to: '2027-12-20' }])
+    expect(await contractIsSigned()).toMatchObject({ status: 'completed' })
+    expectSwitchSent('switch', '2027-02-01')
+  })
+
+  it.each([['nothing ticked', {}], ['only information (1.1)', { poa_in_agreement_information: 'yes', poa_in_agreement_signer: 'Syntetisk Kund' }]])(
+    '%s: the agreement is kept, the switch is stopped and staff are told what to do', async (_label, values) => {
+      const customer = await upload(values as Record<string, string>)
+      expect(customer.__agreementPoa?.problem).toContain('leverantörsbytet kan inte starta utan kundens fullmakt att byta elleverantör')
+      expect(io.db.rows('customer_authorization_documents').filter((row) => row.document_type === 'complete_agreement')).toHaveLength(1)
+      expect((await contractIsSigned()).status).not.toBe('completed')
+      expect(requests()).toEqual([])
+      expect(io.z03).not.toHaveBeenCalled()
+    })
+
+  it('the values are checked before anything is saved', () => {
+    const errors = (values: Record<string, string>) => validateCreateCustomerParams(buildCreateCustomerParams(form({ ...REGISTRATION, contractSigningMethod: 'uploaded_signed',
+      contractSignedDate: '2026-12-21', signedPowerOfAttorneyCoverage: '', ...values }, { signedAgreementFile: pdf('avtal.pdf') }), ACTOR, COMPANY))
+    expect(errors({ poa_in_agreement_switch: 'yes' })).toHaveProperty('poa_in_agreement_signer')
+    expect(errors({ facilityId: '' })).toHaveProperty('facilityId')
+    expect(errors({ facilityId: '', ...SWITCH })).toHaveProperty('facilityId')
+    expect(errors({ facilityId: '', ...SWITCH, poa_in_agreement_information: 'yes' })).toEqual({})
+    // Another signing method never reads them.
+    expect(errors({ contractSigningMethod: 'draft', poa_in_agreement_switch: 'yes' })).not.toHaveProperty('poa_in_agreement_signer')
+  })
+
+  it('a separate fullmakt that does not cover the switch is never stored as a switch fullmakt', async () => {
+    await register({ signedPowerOfAttorneyCoverage: 'information' })
+    expect(io.db.rows('powers_of_attorney')).toMatchObject([{ scope: 'facility_information_lookup' }])
+    expect(io.db.rows('powers_of_attorney')[0].signed_scope_snapshot).not.toContain('supplier_switch')
+  })
+
+  it('the validity of the fullmakt on a signing link is read and checked before anything is saved', () => {
+    const params = (values: Record<string, string>) => buildCreateCustomerParams(form({ ...REGISTRATION, signedPowerOfAttorneyCoverage: '',
+      poa_validity_starts: 'on_signing', poa_validity_ends: 'months', poa_validity_months: '24', ...values }), ACTOR, COMPANY)
+    const errors = (values: Record<string, string>) => validateCreateCustomerParams(params(values))
+    expect(params({}).poaValidity).toMatchObject({ starts: 'on_signing', ends: 'months', months: '24' })
+    expect(errors({ contractSigningMethod: 'send_for_signing' })).not.toHaveProperty('poa_validity_starts')
+    expect(errors({ contractSigningMethod: 'send_for_signing', poa_validity_months: '37' })).toHaveProperty('poa_validity_starts')
+    expect(errors({ contractSigningMethod: 'draft', poa_validity_months: '37' })).not.toHaveProperty('poa_validity_starts')
+  })
+
+  describe('the mail to the grid owner', () => {
+    beforeEach(gridOwnerCanBeAsked)
+    afterEach(() => vi.unstubAllEnvs())
+    const BOTH = { ...SWITCH, facilityId: '', poa_in_agreement_information: 'yes' }
+    const agreementSha = () => createHash('sha256').update(pdfBytes).digest('hex')
+
+    it('carries a generated certificate, never the agreement with its price', async () => {
+      await upload(BOTH)
+      expect(await contractIsSigned()).toMatchObject({ status: 'waiting_response' })
+      expect(io.db.rows('manual_email_outbox')).toHaveLength(1)
+      expect(io.db.rows('manual_email_outbox')[0].attachments).toHaveLength(1)
+      const text = [...attached().toString('latin1').matchAll(/\((.*)\) Tj/g)].map((match) => match[1]).join(' ').replace(/\s+/g, ' ')
+      expect(createHash('sha256').update(attached()).digest('hex')).not.toBe(agreementSha())
+      for (const part of ['Fullmaktsintyg', 'Syntetisk Kund', '19811218-9876', 'Exempelgatan 1', 'Syntetisk Elhandel AB', '556036-0793', 'Byta elleverantör', 'Hämta dina kunduppgifter',
+        'Signeringsdatum: 2026-12-21', 'Sista giltighetsdag: 2027-12-20', 'skrivit under fullmakten i ett avtal', agreementSha()]) expect(text, part).toContain(part)
+      expect(text).not.toMatch(/49 |SEK|öre\/kWh|kr\/mån|pdf_upload|admin_manual/)
+      expect(io.db.rows('powers_of_attorney')[0]).toMatchObject({ document_path: attachment().poa_document_path, scope_summary: { grid_owner_document: 'certificate', agreement_sha256: agreementSha() } })
+    })
+
+    it('carries the whole agreement only when staff expressly chose it', async () => {
+      await upload({ ...BOTH, poa_in_agreement_send_whole: 'yes' })
+      expect(await contractIsSigned()).toMatchObject({ status: 'waiting_response' })
+      expect(createHash('sha256').update(attached()).digest('hex')).toBe(agreementSha())
+    })
   })
 })
 
@@ -452,7 +533,7 @@ describe('pågående egen leverans', () => {
     io.db.rows('customer_contracts').push({ ...contract, id: OLD_CONTRACT, status: 'active', signed_at: '2025-01-01T08:00:00Z' })
     io.db.rows('customer_supply_periods').push({ id: id(82), ...base, contract_id: OLD_CONTRACT, status: 'active', start_date: '2025-02-01', end_date: null, actual_end_date: null, market_end_at: null, source_end_message_id: null, ...supply })
     // 20261222980000: the signature's trigger has asked for the change.
-    io.db.rows('customer_supply_contract_changes').push({ id: CHANGE, company_id: COMPANY, customer_id: contract.customer_id, old_contract_id: OLD_CONTRACT, new_contract_id: contract.id, status: 'requested', effective_on: null, result_code: null, result_message: null })
+    io.db.rows('customer_supply_contract_changes').push({ id: CHANGE, company_id: COMPANY, customer_id: contract.customer_id, old_contract_id: OLD_CONTRACT, new_contract_id: contract.id, origin: 'contract_signed', status: 'requested', effective_on: null, result_code: null, result_message: null })
     io.db.rows('customer_contract_lifecycle_readiness_v').push({ company_id: COMPANY, customer_id: contract.customer_id, customer_site_id: contract.site_id,
       customer_contract_id: contract.id, accepted_document_count: 4, blockers: [], switch_ready: true, agreement_ready: true, agreement_signed: true })
     io.db.rows('customer_legal_acceptances').push({ id: id(84), company_id: COMPANY, customer_id: contract.customer_id, accepted_at: '2026-12-22T08:00:00Z' })

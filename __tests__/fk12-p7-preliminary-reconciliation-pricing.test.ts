@@ -36,7 +36,10 @@ vi.mock("@/lib/supabase/service", () => ({
       };
       return query;
     },
-    rpc: async () => { throw new Error("Unexpected unit command"); },
+    rpc: async (name: string) => {
+      if (name === "gridex_manual_invoice_lines_for_pricing_v1") return { data: [], error: null };
+      throw new Error("Unexpected unit command");
+    },
   },
 }));
 vi.mock("@/lib/billing/invoiceReadiness", () => ({ assertBillingPeriodOpen: async () => undefined }));

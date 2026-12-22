@@ -71,6 +71,7 @@ function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     fixture.calls.push({ name, args })
     expect(args.p_company_id).toBe(companyId)
     switch (name) {
+      case 'gridex_manual_invoice_lines_for_pricing_v1': return Promise.resolve(json([]))
       case 'gridex_read_billing_underlay_source_basis_v1':
         return Promise.resolve(json((args.p_underlay_ids as string[]).map(id => ({
           id, qualified: true, correctionRequired: false, sourceBasisHash: 'f'.repeat(64),

@@ -9,6 +9,7 @@ import {
   PORTAL_COMPLETION_FAILED_MESSAGE,
   PORTAL_COMPLETION_OWNER_ONLY_MESSAGE,
 } from "@/lib/customer-portal/completionFlash";
+import { facilityIdFromInput, facilityIdInputIssue } from "@/lib/identity/gsrn";
 import { supabaseService } from "@/lib/supabase/service";
 import { isUuid } from "@/lib/validation/uuid";
 
@@ -60,12 +61,14 @@ export async function submitPortalCompletionAction(formData: FormData) {
   if (!COMPLETION_TYPES.includes(completionType)) blocked(PORTAL_COMPLETION_FAILED_MESSAGE);
   const payload = {
     message: text(formData, "message"),
-    facilityId: text(formData, "facility_id"),
-    meterPointId: text(formData, "meter_point_id"),
+    facilityId: facilityIdFromInput(text(formData, "facility_id")) ?? "",
+    meterPointId: facilityIdFromInput(text(formData, "meter_point_id")) ?? "",
     phone: text(formData, "phone"),
     email: text(formData, "email"),
   };
   if (!Object.values(payload).some(Boolean)) blocked(PORTAL_COMPLETION_EMPTY_MESSAGE);
+  const facilityIssue = facilityIdInputIssue(payload.facilityId) ?? facilityIdInputIssue(payload.meterPointId, "Mätpunkts-ID");
+  if (facilityIssue) blocked(facilityIssue);
 
   let caseId: string | undefined;
   let ownerRequired = false;

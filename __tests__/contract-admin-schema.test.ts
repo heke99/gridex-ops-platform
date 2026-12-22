@@ -350,6 +350,11 @@ describe("admin contract canonical form", () => {
         baseForm({ spot_weight_percent: "60", portfolio_weight_percent: "30", fixed_weight_percent: "0" }),
       ),
     ).toThrow(/100 procent/i);
+    // No contract template covers these mixes, so the product can never be created.
+    for (const [spot, portfolio, fixed] of [["40", "30", "30"], ["0", "50", "50"]]) {
+      expect(() => parseAdminContractForm(baseForm({ contract_type: "mixed", spot_weight_percent: spot, portfolio_weight_percent: portfolio, fixed_weight_percent: fixed })))
+        .toThrow(/ingen avtalsmall/i);
+    }
     expect(() => parseAdminContractForm(baseForm({ valid_from: "2026-09-01", valid_to: "2026-08-31" }))).toThrow(/slutdatum/i);
     expect(() => parseAdminContractForm(baseForm({ max_customers: "0" }))).toThrow(/minst 1/i);
   });

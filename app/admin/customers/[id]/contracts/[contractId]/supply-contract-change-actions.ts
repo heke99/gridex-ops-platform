@@ -62,7 +62,7 @@ export async function changeSupplyContractAction(_previous: SupplyContractChange
       ? ` Observera: det tidigare avtalet slutar innan dess. Dagarna ${outcome.uncoveredFrom} till ${outcome.uncoveredTo} saknar avtal och faktureras inte automatiskt.` : ''
     if (outcome.status === 'applied') return { status: 'done', message: `Avtalet gäller leveransen från och med ${outcome.effectiveOn}.${gap}` }
     if (outcome.status === 'planned') {
-      return { status: 'done', message: outcome.code === 'waiting_for_invoice' ? outcome.message ?? '' : `Avtalet börjar gälla leveransen ${outcome.effectiveOn}.${gap}` }
+      return { status: 'done', message: outcome.code === 'waiting_for_invoice' || outcome.code === 'waiting_for_withdrawal' ? outcome.message ?? '' : `Avtalet börjar gälla leveransen ${outcome.effectiveOn}.${gap}` }
     }
     return { status: 'refused', message: outcome.message ?? 'Avtalet kunde inte bytas. Granska avtalen.' }
   } catch (error) {

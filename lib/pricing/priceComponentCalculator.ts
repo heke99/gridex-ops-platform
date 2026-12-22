@@ -11,6 +11,7 @@ import {
 import {
   displayPricingUnit,
   normalizePricingUnitForComponent,
+  pricingUnitProblem,
   sekPerKwhFromComponent,
 } from "@/lib/pricing/unitConversion";
 import { isElectricityInvoiceFeeRow, separateInvoiceFeeProblem } from "@/lib/pricing/electricityInvoiceFee";
@@ -313,6 +314,11 @@ export function calculatePriceComponents(input: {
     // Owner decision 2026-12-19: the invoice fee is removed. The 0 kr marker
     // the database keeps for publication never becomes an invoice row.
     if (isElectricityInvoiceFeeRow(component)) continue;
+    const unitProblem = component.amount === 0 ? null : pricingUnitProblem(component);
+    if (unitProblem) {
+      errors.push(`${component.name}: ${unitProblem}`);
+      continue;
+    }
     const type = normalizedCalculationType(component);
     let quantity: number | null = 1;
     let unit = component.unit ?? "st";

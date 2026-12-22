@@ -11,6 +11,7 @@ import { assertPlatformSchemaReady } from "@/lib/platform/schemaReadiness";
 import { stockholmMonthBounds } from "@/lib/time/stockholm";
 import { evaluateBillingGate } from "@/lib/billing/billingGate";
 import { loadQualifiedBillingValues } from './sourceBasis';
+import { mixedConsumptionSeriesReview } from './consumptionSeries';
 import { retainedV1NumberDecimal, sumUtiltsDecimals } from '@/lib/ediel/utilts/exactDecimal';
 import {
   companyEstimatesMissingConsumption,
@@ -1671,6 +1672,8 @@ async function generateBillingUnderlaysOnce(
             "energy_direction_net_series_unsupported: Nettoproduktion (net_production) är inte en bruttokvantitet och faktureras inte. Underlaget behöver granskas.",
           );
         }
+        const mixedSeriesReview = mixedConsumptionSeriesReview(segmentRows);
+        if (mixedSeriesReview) warnings.push(mixedSeriesReview);
         const bindingReview = fixedPriceBindingEndedReview(contract, snapshot, entry.end);
         if (bindingReview) warnings.push(bindingReview);
         if (renewalNoticeReview) warnings.push(renewalNoticeReview);

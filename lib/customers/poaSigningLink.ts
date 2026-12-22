@@ -1,4 +1,5 @@
 import 'server-only'
+import { numberText } from '@/lib/customer-contracts/numberText'
 import { createHash, randomBytes } from 'node:crypto'
 import { getBaseAppUrl } from '@/lib/auth/urls'
 import { evidenceIpHash } from '@/lib/customer-contracts/onlineSigning'
@@ -135,7 +136,7 @@ export async function createAndSendPoaSigningLink(input: {
         customer_name: terms.signer?.name ?? terms.customer?.name ?? recipientEmail,
         company_name: company.name,
         contract_name: terms.contract_name ?? 'Elavtal',
-        contract_number: terms.contract_number ?? input.contractId,
+        contract_number: numberText(terms.contract_number),
         power_of_attorney_url: poaSigningLinkUrl(token),
         support_email: customerSupportContactText(customerFacingSupportEmail({
           companyContacts: [company.supportEmail, company.replyTo], recipientEmails: [recipientEmail],
@@ -405,7 +406,7 @@ export async function completePoaSigningLinkFollowUp(view: PoaSigningLinkView): 
         customer_name: clean(record(record(poa?.fullmakt_snapshot).signer).name) ?? terms.signer?.name ?? terms.customer?.name ?? to,
         company_name: company.name,
         contract_name: terms.contract_name ?? 'Elavtal',
-        contract_number: terms.contract_number ?? view.contractId,
+        contract_number: numberText(terms.contract_number),
         signed_at: stockholmDateTime(view.acceptedAt),
         poa_validity_text: poaValidityConfirmationText(poa),
         facility_id: terms.facility?.facility_id ?? '',

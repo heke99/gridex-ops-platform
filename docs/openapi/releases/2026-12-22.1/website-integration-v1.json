@@ -2633,7 +2633,7 @@
             }
           },
           "422": {
-            "description": "Application validation error power_of_attorney_validity_invalid: powerOfAttorney.validity is not a valid choice (unknown key, wrong type, start before the acceptance day, more than 36 months). power_of_attorney_validity_elapsed: the period has already ended, its last valid day is before today (Europe/Stockholm); a period ending today is accepted. field is powerOfAttorney.validity, or powerOfAttorney.acceptedAt when no validity was sent and the default 12-month period from the acceptance day has ended; nothing is stored. A retry with the same Idempotency-Key replays its original answer. dynamic_price_consent_required: the offer's price or settlement uses quarter-hour (or hourly) values, whatever its contract type, and dynamic_price_consent is missing or not accepted. dynamic_price_consent_outdated: dynamic_price_consent names another risk text version or text than the current one. field is dynamic_price_consent; details carries risk_information_version, risk_text_sha256 and risk_information (the lines to show, in order). Nothing is signed. one_application_per_site_required: the quote is for several sites. Create one quote with site_count 1 and send one application per site. power_of_attorney_missing: no facility id was sent and there is no signed power of attorney. Nothing is stored for either.",
+            "description": "Application validation error power_of_attorney_validity_invalid: powerOfAttorney.validity is not a valid choice (unknown key, wrong type, start before the acceptance day, more than 36 months). power_of_attorney_validity_elapsed: the period has already ended, its last valid day is before today (Europe/Stockholm); a period ending today is accepted. field is powerOfAttorney.validity, or powerOfAttorney.acceptedAt when no validity was sent and the default 12-month period from the acceptance day has ended; nothing is stored. A retry with the same Idempotency-Key replays its original answer. dynamic_price_consent_required: the offer's price or settlement uses quarter-hour (or hourly) values, whatever its contract type, and dynamic_price_consent is missing or not accepted. dynamic_price_consent_outdated: dynamic_price_consent names another risk text version or text than the current one. field is dynamic_price_consent; details carries risk_information_version, risk_text_sha256 and risk_information (the lines to show, in order). Nothing is signed. one_application_per_site_required: the quote is for several sites. Create one quote with site_count 1 and send one application per site. power_of_attorney_missing: no facility id was sent and there is no signed power of attorney. Nothing is stored for either. invalid_facility_id and invalid_metering_point_id: the id has a wrong length or check digit; field names it. Correct the id or leave it out, the grid owner then supplies it. Nothing is stored.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -3012,7 +3012,7 @@
             }
           },
           "422": {
-            "description": "Resolution failed energy_area_address_required: the request contained only facility_id/metering_point_id; error.details.required_fields lists the accepted inputs.",
+            "description": "Resolution failed energy_area_address_required: the request contained only facility_id/metering_point_id; error.details.required_fields lists the accepted inputs. invalid_facility_id and invalid_metering_point_id: the id has a wrong length or check digit; field names it. Correct the id or leave it out, the grid owner then supplies it. Nothing is stored.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -12018,7 +12018,7 @@
             "properties": {
               "facility_id": {
                 "type": "string",
-                "description": "Optional. Without site.facility_id and metering_point.metering_point_id a signed powerOfAttorney is required, so that the facility details can be fetched from the grid owner; otherwise 422 power_of_attorney_missing."
+                "description": "Optional. Without site.facility_id and metering_point.metering_point_id a signed powerOfAttorney is required, so that the facility details can be fetched from the grid owner; otherwise 422 power_of_attorney_missing. An id of digits only must have 18 digits and a correct GS1 check digit; a grid owner's own reference with letters is 6-35 letters, digits and hyphens. Leave it out when it is not known."
               },
               "site_name": {
                 "type": "string"
@@ -12090,10 +12090,12 @@
             "type": "object",
             "properties": {
               "metering_point_id": {
-                "type": "string"
+                "type": "string",
+                "description": "An id of digits only must have 18 digits and a correct GS1 check digit; a grid owner's own reference with letters is 6-35 letters, digits and hyphens. Leave it out when it is not known."
               },
               "site_facility_id": {
-                "type": "string"
+                "type": "string",
+                "description": "An id of digits only must have 18 digits and a correct GS1 check digit; a grid owner's own reference with letters is 6-35 letters, digits and hyphens. Leave it out when it is not known."
               },
               "reading_frequency": {
                 "type": "string"
@@ -13190,13 +13192,15 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "An id of digits only must have 18 digits and a correct GS1 check digit; a grid owner's own reference with letters is 6-35 letters, digits and hyphens. Leave it out when it is not known."
           },
           "metering_point_id": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "An id of digits only must have 18 digits and a correct GS1 check digit; a grid owner's own reference with letters is 6-35 letters, digits and hyphens. Leave it out when it is not known."
           },
           "requested_start_mode": {
             "type": [
@@ -14174,13 +14178,15 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "An id of digits only must have 18 digits and a correct GS1 check digit; a grid owner's own reference with letters is 6-35 letters, digits and hyphens. Leave it out when it is not known."
           },
           "metering_point_id": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "An id of digits only must have 18 digits and a correct GS1 check digit; a grid owner's own reference with letters is 6-35 letters, digits and hyphens. Leave it out when it is not known."
           },
           "requested_start_mode": {
             "type": [

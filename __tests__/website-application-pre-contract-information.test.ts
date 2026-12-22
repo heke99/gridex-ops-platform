@@ -73,6 +73,9 @@ describe('a website application and the pre-contract information', () => {
     expect(result.status).toBe(200)
     expect(harness.portCalls('signature')).toEqual([expect.objectContaining({
       preContractInformation: { version: INFORMATION.version, sha256: INFORMATION.sha256, button_text: ORDER_BUTTON_TEXT, shown_at: expect.any(String) } })])
+    // How it was sold: the customer's own order on the website, registered before the signature.
+    expect(harness.portCalls('sale')).toEqual([expect.objectContaining({ p_method: 'api_agreement', p_registration: expect.objectContaining({
+      order_source: 'web', withdrawal_information_confirmed: true, customer_signed_at: expect.any(String) }) })])
     expect((result.body as { data: Row }).data).toMatchObject({ contract_signature: { status: 'signed' }, next_step: 'automatic_processing' })
     expect(harness.portCalls('commit')).toEqual([expect.objectContaining({ snapshot: expect.objectContaining({ customer_signature_required: false }) })])
   })

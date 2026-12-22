@@ -23,14 +23,18 @@ import {
   validateSignedAgreementFile,
   type ContractSigningMethod,
   type ResolvedSigningChoice,
+  todayInStockholm,
 } from "@/lib/customer-contracts/signingMethod"
 
+import { POA_VALIDITY_FIELDS, PoaValidityInputError, normalizePoaValidityChoice, poaValidityInputFromForm, type PoaValidityInput } from "@/lib/customers/poaValidity"
+import { AGREEMENT_POA_FIELDS, AgreementPoaError, agreementPoaFormFrom, parseAgreementPoaForm, type AgreementPoaValues } from "@/lib/customer-contracts/agreementPowerOfAttorneyForm";
 import { FACILITY_ID_OR_POA_AT_INTAKE_MESSAGE, SALES_CHANNEL_FIELDS, SalesChannelError, parseSalesChannelForm, salesChannelFormFrom, type SalesChannelValues } from "@/lib/customer-contracts/salesChannel"
 import { customerWithdrawalRight } from "@/lib/customer-legal/portalWithdrawal"
 import type { SupplierSwitchRequestType } from "@/lib/operations/types"
 import { BREAK_FEE_NOT_ALLOWED, hasFixedPriceShare } from "@/lib/pricing/breakFeePolicy"
 import { ELECTRICITY_INVOICE_FEE_FORBIDDEN } from "@/lib/pricing/electricityInvoiceFee"
-import { isValidEmailAddress, isValidFacilityId, isValidMeterPointId, isValidSwedishOrganizationNumber, isValidSwedishPersonalNumber, isValidSwedishPhoneNumber, isValidSwedishPostalCode } from "@/lib/validation/customerFields"
+import { facilityIdInputIssue } from "@/lib/identity/gsrn"
+import { canonicalSwedishOrganizationNumber, isValidEmailAddress, isValidSwedishPersonalNumber, isValidSwedishPhoneNumber, isValidSwedishPostalCode } from "@/lib/validation/customerFields"
 
 
 
@@ -125,6 +129,10 @@ export type CreateCustomerGraphParams = {
   requireContractSigningChoice?: boolean;
   /** N37: how the contract was sold and its evidence, as posted. */
   salesChannelValues?: SalesChannelValues;
+  /** The fullmakt inside the uploaded signed agreement, as staff stated it. */
+  agreementPoaValues?: AgreementPoaValues;
+  /** How long the fullmakt on the signing link is valid, as staff chose it. */
+  poaValidity?: PoaValidityInput;
   overrideReason: string | null;
   contractTypeOverride: ContractType | null;
   fixedPriceOrePerKwh: number | null;
@@ -241,6 +249,8 @@ export const INTAKE_VALUE_FIELDS: IntakeField[] = [
   "contractSigningMethod",
   "contractSignedDate",
   ...SALES_CHANNEL_FIELDS,
+  ...AGREEMENT_POA_FIELDS,
+  ...POA_VALIDITY_FIELDS,
   "overrideReason",
   "contractTypeOverride",
   "fixedPriceOrePerKwh",
@@ -299,7 +309,8 @@ export function isSwedishIdentityNumber(value: string | null | undefined): boole
 }
 
 export function isSwedishOrgNumber(value: string | null | undefined): boolean {
-  return isValidSwedishOrganizationNumber(value);
+  // A sole trader (enskild firma) has the owner's personnummer as organisation number.
+  return !value?.trim() || canonicalSwedishOrganizationNumber(value) !== null;
 }
 
 export function isSwedishPhone(value: string | null | undefined): boolean {
@@ -739,11 +750,32 @@ export function validateContractSigningChoice(
       errors[error.field] = error.message;
     }
   }
-  // Owner decision F9: the fullmakt is needed only to fetch a missing facility id.
+  if (choice?.ok && choice.sendSigningLink) {
+    try {
+      normalizePoaValidityChoice(params.poaValidity);
+    } catch (error) {
+      if (!(error instanceof PoaValidityInputError)) throw error;
+      errors.poa_validity_starts = error.message;
+    }
+  }
+  let agreementPoaCoversInformation = false;
+  if (choice?.ok && choice.importSignedAgreement) {
+    try {
+      agreementPoaCoversInformation = parseAgreementPoaForm(agreementPoaFormFrom(params.agreementPoaValues), {
+        signedOn: choice.signedDate ?? todayInStockholm(),
+      })?.scopes.includes("facility_information_lookup") ?? false;
+    } catch (error) {
+      if (!(error instanceof AgreementPoaError)) throw error;
+      errors[error.field] = error.message;
+    }
+  }
+  // Owner decision F9: the fullmakt is needed only to fetch a missing facility id. The fullmakt
+  // for information in the agreement itself counts.
   if (
     choice?.ok && choice.importSignedAgreement &&
     !EXISTING_CUSTOMER_RESOLUTIONS.has(params.duplicateResolution) &&
-    !normalizeOptionalString(params.facilityId) && !normalizeOptionalString(params.meterPointId) && !params.signedPowerOfAttorneyFile
+    !normalizeOptionalString(params.facilityId) && !normalizeOptionalString(params.meterPointId) && !params.signedPowerOfAttorneyFile &&
+    !agreementPoaCoversInformation
   ) {
     errors.facilityId = FACILITY_ID_OR_POA_AT_INTAKE_MESSAGE;
   }
@@ -810,21 +842,11 @@ export function validateCreateCustomerParams(
       "Organisationsnummer ska vara ett giltigt svenskt organisationsnummer med kontrollsiffra.";
   }
 
-  if (
-    normalizeOptionalString(params.facilityId) &&
-    !isValidFacilityId(params.facilityId)
-  ) {
-    errors.facilityId =
-      "Anläggnings-id får bara innehålla bokstäver, siffror och bindestreck.";
-  }
+  const facilityIssue = facilityIdInputIssue(params.facilityId);
+  if (facilityIssue) errors.facilityId = facilityIssue;
 
-  if (
-    normalizeOptionalString(params.meterPointId) &&
-    !isValidMeterPointId(params.meterPointId)
-  ) {
-    errors.meterPointId =
-      "Mätpunkts-id får bara innehålla bokstäver, siffror och bindestreck.";
-  }
+  const meterPointIssue = facilityIdInputIssue(params.meterPointId, "Mätpunkts-ID");
+  if (meterPointIssue) errors.meterPointId = meterPointIssue;
 
   if (!isEmail(params.email)) {
     errors.email = "E-postadressen har ogiltigt format.";
@@ -1045,6 +1067,11 @@ export function buildCreateCustomerParams(
       const value = getString(formData, name);
       return value ? [[name, value]] : [];
     })),
+    poaValidity: poaValidityInputFromForm(formData),
+    agreementPoaValues: Object.fromEntries(AGREEMENT_POA_FIELDS.flatMap((name) => {
+      const value = getString(formData, name);
+      return value ? [[name, value]] : [];
+    })),
     overrideReason: getNullableString(formData, "overrideReason"),
     contractTypeOverride: getString(formData, "contractTypeOverride")
       ? parseContractType(getString(formData, "contractTypeOverride"))
@@ -1192,4 +1219,6 @@ export type IntakeDocumentUploadResult = {
   uploadedDocumentIds: string[];
   powerOfAttorneyId: string | null;
   uploadedLabels: string[];
+  /** The stored signed agreement: what a fullmakt inside it refers to. */
+  signedAgreement?: { storagePath: string; sha256: string; authorizationDocumentId: string; fileName: string; sizeBytes: number };
 };

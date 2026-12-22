@@ -183,6 +183,8 @@ From documentation `2026-12-22.1`, each contract also carries `notice_days`: the
 
 If a request carries several customer identifiers, all of them must belong to the same customer. Otherwise the answer is `409 customer_identifier_conflict` and nothing is read or changed.
 
+**Kundinloggning krävs för nya bolag.** Nya bolag måste ha ställt in kundinloggning innan kundens uppgifter kan läsas. Saknas den blir svaret `503 customer_assertion_configuration_required`. Försök inte igen. Be bolaget att ställa in kundinloggningen först.
+
 **Kundens betalsätt finns inte i kundens API.** Kunden väljer betalsätt inloggad på Mina sidor, och personal ändrar det via personalens API. Ett val av betalsätt är kundens eget beslut och autogiro kräver kundens medgivande. En API-nyckel visar vilket bolag som anropar, men inte att det är kunden själv som har valt. Länka därför till Mina sidor.
 
 From documentation `2026-12-01.2`, `GET /api/v1/customer/metering-values` accepts an optional `direction` filter (`consumption`, `production`, `net_consumption` or `net_production`). Without it every stored direction is returned, exactly as before; send `direction=consumption` to read the gross consumption series that the month cards use. Keep the same `direction` for every page; a cursor from another direction returns 400, and any other value returns 422 `invalid_direction`. `facility_id` must contain 18 digits (422 `invalid_facility_id`), and `from`/`to` must be valid ISO dates or timestamps in order (422 `invalid_date` / `invalid_date_range`).

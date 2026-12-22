@@ -125,14 +125,14 @@ describe('§11 seam: the facility values staff enter or confirm when sending', (
   it('parses the send form into one typed object; no facility fields means null', () => {
     expect(parseContractSendFacilityForm(form({ request_id: 'x' }))).toBeNull()
     expect(parseContractSendFacilityForm(form({
-      [CONTRACT_SEND_FACILITY_FORM_FIELDS.facilityId]: ' 735999000000000024 ',
+      [CONTRACT_SEND_FACILITY_FORM_FIELDS.facilityId]: ' 735999000000000020 ',
       [CONTRACT_SEND_FACILITY_FORM_FIELDS.gridAreaId]: 'sth',
       [CONTRACT_SEND_FACILITY_FORM_FIELDS.priceArea]: 'se4',
       [CONTRACT_SEND_FACILITY_FORM_FIELDS.street]: ' Nygatan 5 ',
       [CONTRACT_SEND_FACILITY_FORM_FIELDS.postalCode]: '21122',
       [CONTRACT_SEND_FACILITY_FORM_FIELDS.city]: 'Malmö',
     }))).toEqual({
-      facilityId: '735999000000000024', gridAreaId: 'STH', priceArea: 'SE4',
+      facilityId: '735999000000000020', gridAreaId: 'STH', priceArea: 'SE4',
       address: { street: 'Nygatan 5', postalCode: '211 22', city: 'Malmö' },
     })
     expect(parseContractSendFacilityForm(form({ [CONTRACT_SEND_FACILITY_FORM_FIELDS.facilityId]: '' }))).toEqual({
@@ -167,19 +167,19 @@ describe('§11 seam: the facility values staff enter or confirm when sending', (
     expect(buildContractDocumentValues(incomplete, { issuedAt: ISSUED_AT }).missing.map((item) => item.key)).toEqual(['anlaggning.adress'])
 
     const { facts: effective, facility } = applyContractSendFacility(incomplete, {
-      facilityId: '735999000000000024', gridAreaId: null, priceArea: 'SE4',
+      facilityId: '735999000000000020', gridAreaId: null, priceArea: 'SE4',
       address: { street: null, postalCode: '234 56', city: 'Provby' },
     })
     expect(effective.site).toMatchObject({
-      facilityId: '735999000000000024', gridAreaId: null, priceArea: 'SE4',
+      facilityId: '735999000000000020', gridAreaId: null, priceArea: 'SE4',
       address: { street: 'Kundvägen 2', postalCode: '234 56', city: 'Provby', country: 'SE' },
       addressParts: { street: 'Kundvägen 2', postalCode: '234 56', city: 'Provby' },
     })
     expect(facility).toEqual({
       siteId: facts.site.siteId,
-      values: { facilityId: '735999000000000024', gridAreaId: null, priceArea: 'SE4', address: { street: 'Kundvägen 2', postalCode: '234 56', city: 'Provby' } },
+      values: { facilityId: '735999000000000020', gridAreaId: null, priceArea: 'SE4', address: { street: 'Kundvägen 2', postalCode: '234 56', city: 'Provby' } },
       changes: [
-        { field: 'facilityId', stored: null, entered: '735999000000000024' },
+        { field: 'facilityId', stored: null, entered: '735999000000000020' },
         { field: 'priceArea', stored: null, entered: 'SE4' },
         { field: 'postalCode', stored: null, entered: '234 56' },
         { field: 'city', stored: null, entered: 'Provby' },
@@ -187,7 +187,7 @@ describe('§11 seam: the facility values staff enter or confirm when sending', (
     })
     const built = buildContractDocumentValues(effective, { issuedAt: ISSUED_AT })
     expect(built.missing).toEqual([])
-    expect(built.values.anlaggning).toMatchObject({ id: '735999000000000024', omrades_id: null, elomrade: 'SE4', adress: 'Kundvägen 2, 234 56 Provby' })
+    expect(built.values.anlaggning).toMatchObject({ id: '735999000000000020', omrades_id: null, elomrade: 'SE4', adress: 'Kundvägen 2, 234 56 Provby' })
   })
 
   it('a blank entry keeps the stored value and is never a change; the same value written differently is no change', () => {

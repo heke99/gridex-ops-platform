@@ -24,7 +24,8 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
  * carry no invoice fee; the copy shows only the lines that were issued.
  *
  * The seller's legal details are the issuing company's current registration (legal name, organisation and VAT
- * number, address, F-tax), as the Capway export reads them; they are not part of the frozen invoice.
+ * number, address, F-tax), as the Capway export reads them. The finished copy is saved the first time it is made
+ * (savedInvoiceCopy.ts), so a later change of them does not change it.
  */
 
 type Row = Record<string, unknown>

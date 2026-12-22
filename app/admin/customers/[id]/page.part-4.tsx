@@ -35,6 +35,7 @@ import { readCustomerMeterImportOutcomes } from "@/lib/billing/readCustomerMeter
 import CustomerBillingMeteringCard from "@/components/admin/customers/CustomerBillingMeteringCard"
 import CustomerInvoicesCard from "@/components/admin/customers/CustomerInvoicesCard"
 import CustomerPendingCreditCard from "@/components/admin/customers/CustomerPendingCreditCard"
+import CustomerManualInvoiceLinesCard from "@/components/admin/customers/CustomerManualInvoiceLinesCard"
 import CustomerPaymentMethodCard from "@/components/admin/customers/CustomerPaymentMethodCard"
 import CustomerSwitchOperationsCard from "@/components/admin/customers/CustomerSwitchOperationsCard"
 import CustomerContractsCard from "@/components/admin/customers/CustomerContractsCard"
@@ -49,6 +50,7 @@ import CustomerGridOwnerFileImportCard from "@/components/admin/customers/Custom
 import CustomerContractOfferEligibilityCard from "@/components/admin/customers/CustomerContractOfferEligibilityCard"
 import CustomerOperationsReadinessStrip from "@/components/admin/customers/CustomerOperationsReadinessStrip"
 import CustomerPortalDataChainCard from "@/components/admin/customers/CustomerPortalDataChainCard"
+import CustomerLegalCasesCard from "@/components/admin/customers/CustomerLegalCasesCard"
 import CustomerLegalReadinessCard from "@/components/admin/customers/CustomerLegalReadinessCard"
 import { uploadContractOptions } from "@/components/admin/customers/document-card/uploadContractOptions"
 import CustomerFacilityWorkflowCard from "@/components/admin/customers/CustomerFacilityWorkflowCard"
@@ -937,6 +939,13 @@ export async function CustomerAdminDetailPage({
             canUploadPowerOfAttorney={canUploadAuthorizationDocuments}
             customerIdentity={customer.personal_number ?? customer.org_number ?? null}
           />
+          <CustomerLegalCasesCard
+            companyId={customerCompanyId}
+            customerId={id}
+            canEdit={canUploadAuthorizationDocuments}
+            consumer={customer.customer_type === "private"}
+            contracts={uploadContractOptions(customerContracts as CustomerContractRow[])}
+          />
         </SectionAnchor>
       ) : null}
 
@@ -1129,6 +1138,7 @@ export async function CustomerAdminDetailPage({
             />
             <CustomerInvoicesCard companyId={customerCompanyId} customerId={id} canReadBilling={canReadBilling} />
             <CustomerPendingCreditCard companyId={customerCompanyId} customerId={id} canReadBilling={canReadBilling} />
+            <CustomerManualInvoiceLinesCard companyId={customerCompanyId} customerId={id} canReadBilling={canReadBilling} />
             <CustomerPaymentMethodCard companyId={customerCompanyId} customerId={id} canEdit={isPlatformAdmin || canEditCustomer} />
           </div>
         </SectionAnchor>

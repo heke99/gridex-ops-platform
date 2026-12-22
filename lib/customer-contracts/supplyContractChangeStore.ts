@@ -131,7 +131,7 @@ export async function processSupplyContractChanges(input: { limit: number; now?:
       const companyId = String(row.company_id)
       // The change clears the stored check of every unbilled value; an empty check has not been repeated yet.
       const { data, error } = await tenantSelect(companyId, 'normalized_metering_values', 'source_metering_value_id')
-        .in('supply_period_id', [row.closed_period_id, row.supply_period_id])
+        .in('supply_period_id', [row.closed_period_id, row.supply_period_id].filter(Boolean))
         .eq('revision_status', 'current').eq('billing_gate_status', 'pending_match').eq('billing_gate_snapshot', '{}').order('period_start').limit(budget)
       if (error) throw error
       const ids = ((data ?? []) as unknown as Array<Record<string, unknown>>).map((value) => value.source_metering_value_id).filter(Boolean) as string[]

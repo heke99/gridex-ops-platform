@@ -14,6 +14,10 @@
 // archive re-renders to the same bytes. Only a character that Noto Sans lacks
 // is refused with FullmaktPdfUnsupportedCharactersError.
 //
+// A fullmakt inside a signed agreement (input.agreement) gets a certificate instead: the same
+// parties, facility, validity and purposes, then the fullmakt text, the signature and a reference
+// to the original. Without input.agreement every byte is as before.
+//
 // The bytes record the approval only: parties, facility, approved validity,
 // text and consent proof. Today's lifecycle status never enters the document.
 //
@@ -93,6 +97,8 @@ export type FullmaktPdfInput = {
   signerIpAddress?: string | null
   bankidVerified?: boolean
   bankidReference?: string | null
+  /** The fullmakt is a section of a signed agreement: the document is a certificate that refers to it. */
+  agreement?: { documentId: string; sha256: string; signedOn: string; clauses: string | null } | null
 }
 
 /** Neither the standard font nor the embedded Noto Sans can show these
@@ -108,6 +114,30 @@ export class FullmaktPdfUnsupportedCharactersError extends Error {
 }
 
 const TITLE = 'Fullmakt och godkännandeverifikat'
+const CERTIFICATE_TITLE = 'Fullmaktsintyg'
+
+/** The certificate's own part: what the agreement says, how it was signed and where the original is. */
+function agreementLines(input: FullmaktPdfInput, agreement: NonNullable<FullmaktPdfInput['agreement']>): string[] {
+  const company = val(input.executorName?.trim() || input.representativeName)
+  return [
+    'Fullmaktens text:',
+    ...(agreement.clauses ? [
+      `Ur ${company}s avtalsdokument för detta avtal. Ordalydelsen i det signerade originalet gäller.`, '', ...agreement.clauses.split(/\r?\n/),
+    ] : ['  Fullmaktens ordalydelse finns i det signerade avtalet. Omfattningen ovan är registrerad av bolagets handläggare, som har kontrollerat avtalet.']),
+    '',
+    'Underskrift:',
+    `  Signeringsdatum: ${val(agreement.signedOn)}`,
+    `  Undertecknare: ${val(input.signerName)}`,
+    `  Så signerades fullmakten: Kunden har godkänt och skrivit under fullmakten i ett avtal. Det signerade avtalet har laddats upp av ${company}, och bolagets handläggare har kontrollerat kundens kryss och underskrift.`,
+    `  Verifikatsnummer: ${val(input.verificationReference)}`,
+    '',
+    'Original:',
+    `  Det signerade avtalet är sparat hos ${company}. Det innehåller även pris och andra villkor och bifogas därför inte.`,
+    `  Originalets referens: ${val(agreement.documentId)}`,
+    '  Originalets kontrollsumma (SHA-256):',
+    `  ${val(agreement.sha256)}`,
+  ]
+}
 
 function val(value: string | null | undefined): string {
   const trimmed = typeof value === 'string' ? value.trim() : ''
@@ -203,7 +233,7 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
     .filter((section) => input.provenance?.[section] === 'registry').map((section) => SECTION_NAMES[section])
 
   const lines = [
-    TITLE,
+    input.agreement ? CERTIFICATE_TITLE : TITLE,
     '',
     `Ärendenummer: ${val(input.caseReference)}`,
     `Fullmakt-ID: ${val(input.powerOfAttorneyId)}`,
@@ -241,6 +271,7 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
         : scope === 'supplier_switch' ? 'Hantering av leverantörsbyte' : 'Ytterligare behörighet enligt godkänd fullmaktstext'}`)
       : ['  Omfattning framgår av den godkända fullmaktstexten.']),
     '',
+    ...(input.agreement ? agreementLines(input, input.agreement) : [
     'Juridisk text:',
     `  Titel: ${val(input.legalTextTitle)}`,
     `  Version: ${val(input.legalTextVersion)}`,
@@ -259,6 +290,7 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
     `  BankID-signatur: ${input.bankidVerified ? 'verifierad' : 'inte verifierad'}`,
     ...(input.bankidVerified && input.bankidReference ? [`  BankID-referens: ${input.bankidReference}`] : []),
     '  Ett registrerat formulärgodkännande innebär inte i sig BankID-signering.',
+    ]),
     ...(unfrozen.length ? ['', 'Uppgifternas ursprung:',
       `  Uppgifter om ${unfrozen.join(', ')} frystes inte vid godkännandet. De lästes ur registret när dokumentet skapades och ska kontrolleras mot den godkända texten.`] : []),
   ]

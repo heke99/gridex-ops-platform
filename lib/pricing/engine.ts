@@ -1,5 +1,10 @@
 import { priceNumber as numberValue } from "@/lib/pricing/priceNumber";
 import { isFullMonthFee, monthlyFeeChargedInEarlierPart } from "@/lib/pricing/monthlyFee";
+import { isWithdrawalCompensationSupply } from "@/lib/customer-contracts/withdrawalSettlementRead";
+import { withoutFeesChargedElsewhere } from "@/lib/pricing/feeChargedOnce";
+import {
+  isManualLinesChangedError, MANUAL_LINES_CHANGED_MESSAGE, withManualInvoiceLines,
+} from "@/lib/pricing/manualInvoiceLines";
 import { spotIntervalResolution } from "@/lib/pricing/spotIntervalResolution";
 import { underlayIntervalPeriod } from "@/lib/billing/underlayIntervals";
 import { isCanonicalUtiltsDecimal } from "@/lib/ediel/utilts/exactDecimal";
@@ -262,7 +267,7 @@ async function loadContract(
   return isObject(endedContract) && stringValue(endedContract.id) === contractId ? endedContract : null;
 }
 
-async function loadContractPriceSnapshot(
+export async function loadContractPriceSnapshot(
   companyId: string,
   underlay: Record<string, unknown>,
 ): Promise<Record<string, unknown> | null> {
@@ -281,7 +286,7 @@ async function loadContractPriceSnapshot(
   return (data as Record<string, unknown> | null) ?? null;
 }
 
-function normalizePricingSnapshot(
+export function normalizePricingSnapshot(
   underlay: Record<string, unknown>,
   snapshot: Record<string, unknown> | null,
 ): Record<string, unknown> | null {
@@ -613,6 +618,8 @@ export async function calculatePricingPreviewForUnderlay(input: {
   // Fixed monthly/invoice fees were charged on the preliminary invoice.
   const energyComponentsOnly =
     underlay.energyDirection === "consumption_correction" ||
+    // Lag 2005:59 2 kap. 15 §: el före en ånger betalas med elpriset, utan andra avgifter.
+    await isWithdrawalCompensationSupply(input.companyId, underlayRow.supply_period_id) ||
     (Boolean(underlay.reconciliationOf) && !chargeFinal);
 
   if (underlay.energyDirection === "production") {
@@ -783,15 +790,22 @@ export async function calculatePricingPreviewForUnderlay(input: {
       sum, line.unroundedAmountExVat ?? invoiceDecimal(line.amountExVat),
     ), invoiceDecimal(0));
 
+  const chargedComponents = energyComponentsOnly
+    ? config.priceComponents.filter(isConsumptionCorrectionVariableComponent)
+    : await withoutFeesChargedElsewhere({
+        companyId: input.companyId,
+        underlay,
+        underlayRow,
+        contract,
+        components: monthlyFeeChargedInEarlierPart(underlayRow.payload)
+          ? config.priceComponents.filter((row) => !isFullMonthFee(row))
+          : config.priceComponents,
+      });
   const component = calculatePriceComponents({
     // A final invoice caps its own discounts again (priceComponentCalculator
     // skips the cap for runs that mirror earlier lines).
     underlay: chargeFinal ? { ...underlay, reconciliationOf: null } : underlay,
-    components: energyComponentsOnly
-      ? config.priceComponents.filter(isConsumptionCorrectionVariableComponent)
-      : monthlyFeeChargedInEarlierPart(underlayRow.payload)
-        ? config.priceComponents.filter((row) => !isFullMonthFee(row))
-        : config.priceComponents,
+    components: chargedComponents,
     baseAmountExVat: sumNet(base.lines),
     spotAmountExVat: zeroEnergy || spotLines.length ? sumNet(spotLines) : null,
     portfolioAmountExVat: zeroEnergy || portfolioLines.length ? sumNet(portfolioLines) : null,
@@ -835,6 +849,14 @@ export async function calculatePricingPreviewForUnderlay(input: {
   });
   if (zeroEnergy && !result.lines.some((line) => line.amountExVat !== 0)) {
     result = { ...result, status: "failed", errors: [...result.errors, zeroEnergyMessage] };
+  }
+  // Attested manual lines go on the ordinary invoice. A preliminary invoice is later credited line by line, so
+  // the line would be taken back there; it waits for the final invoice of the period.
+  if (underlay.energyDirection !== "consumption_correction" && underlay.settlementType === "invoice" &&
+      !underlay.preliminary && (!underlay.reconciliationOf || chargeFinal)) {
+    result = await withManualInvoiceLines({
+      companyId: input.companyId, billingUnderlayId: input.billingUnderlayId, result, allowFees: !energyComponentsOnly,
+    });
   }
 
   const pricingRunId = await persistPreview(result, intervalEvidence, intervalInputSnapshot);
@@ -946,6 +968,7 @@ export async function lockPricingPreview(input: {
     p_pricing_run_id: input.pricingRunId,
     p_actor_user_id: input.actorUserId ?? null,
   });
+  if (isManualLinesChangedError(error)) throw new Error(MANUAL_LINES_CHANGED_MESSAGE);
   if (error) throw error;
   return data;
 }

@@ -51,6 +51,7 @@ function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     fixture.calls.push({ name, args })
     expect(args.p_company_id).toBe(companyId)
     switch (name) {
+      case 'gridex_manual_invoice_lines_for_pricing_v1': return Promise.resolve(json([]))
       case 'gridex_read_billing_underlay_source_basis_v1':
         return Promise.resolve(json((args.p_underlay_ids as string[]).map(id => ({
           id, qualified: true, correctionRequired: false, sourceBasisHash: 'f'.repeat(64),
@@ -172,7 +173,7 @@ describe('consolidated invoice pricing area', () => {
     await calculateAndLock('underlay-A', 80, 100)
     await calculateAndLock('underlay-B', 95, 118.75)
     expect(await prepare()).toMatchObject({ underlays: 2, candidates: 2, created: 1, failed: 0, errors: [] })
-    const writes = fixture.calls.filter(call => call.name.includes('invoice'))
+    const writes = fixture.calls.filter(call => call.name.includes('invoice') && !call.name.startsWith('gridex_manual_'))
     expect(writes).toEqual([{
       name: 'gridex_prepare_consolidated_invoice_v1',
       args: expect.objectContaining({
@@ -219,7 +220,7 @@ describe('consolidated invoice pricing area', () => {
       },
       invalidLockId: invalidLock?.pricingRunId ?? null,
       prepared,
-      invoiceCalls: fixture.calls.filter(call => call.name.includes('invoice')).map(call => call.name),
+      invoiceCalls: fixture.calls.filter(call => call.name.includes('invoice') && !call.name.startsWith('gridex_manual_')).map(call => call.name),
     }).toMatchObject({
       pricing: {
         status: 'failed', pricingRunId: null, locked: false, totalSekIncVat: 0,
@@ -233,6 +234,7 @@ describe('consolidated invoice pricing area', () => {
       invoiceCalls: [],
     })
     expect(fixture.calls.map(call => call.name)).toEqual([
+      'gridex_manual_invoice_lines_for_pricing_v1',
       'gridex_read_billing_underlay_source_basis_v1',
       'gridex_persist_pricing_run',
       'gridex_lock_pricing_run',
