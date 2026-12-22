@@ -1,10 +1,9 @@
 {
- "sha": "7bf67915aa77709b2a4ab319cc335c67428066a5",
- "shards": 2,
+ "sha": "94fb0fe0c0560ade06fd0e711487b9809c36ec56",
+ "shards": 1,
  "typecheck": false,
- "files": [
-  "__tests__/gr17-probe.test.ts",
-  "__tests__/gr17-v1probe.test.ts"
- ],
- "native": []
+ "files": [],
+ "native": [
+  "scripts/ediel-at-z15c-z18v-esco-native.test.ts"
+ ]
 }
