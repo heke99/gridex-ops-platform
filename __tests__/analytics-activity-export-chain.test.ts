@@ -128,7 +128,7 @@ async function screen(mode: Mode, params: Record<string, string>) {
   const page = await pages[mode]({ searchParams: Promise.resolve(params) })
   const report = page.type as (props: unknown) => Promise<ReactElement>
   const html = renderToStaticMarkup(await report(page.props))
-  const text = (value: string) => value.replace(/<[^>]*>/g, '').replaceAll('&amp;', '&').trim()
+  const text = (value: string) => value.split(/<[^>]*>/).join('').replaceAll('&amp;', '&').trim()
   const rows = [...html.split('<tbody>')[1].split('</tbody>')[0].matchAll(/<tr[^>]*>(.*?)<\/tr>/g)]
     .map(match => [...match[1].matchAll(/<t[dh][^>]*>(.*?)<\/t[dh]>/g)].map(cell => text(cell[1])))
   const links = [...html.matchAll(/href="([^"]*\/export\?[^"]*)"/g)].map(match => new URL(match[1].replaceAll('&amp;', '&'), 'https://ops.example.test'))

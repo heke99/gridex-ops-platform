@@ -3,7 +3,7 @@
 // boundary, never real market/issuer authority. Approved declarations, events,
 // supply and originals are created only by their actual public owners.
 import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto'
-import {chmodSync,existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
+import {chmodSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {dirname,resolve,sep} from 'node:path'
 import {createClient} from '@supabase/supabase-js'
 import type {SupabaseClient} from '@supabase/supabase-js'
@@ -495,12 +495,12 @@ it('prepares fresh SYNTHETIC F/G original inputs through authenticated public ow
  try{
   initialize()
   referenceCatalog()
-  const manifestPath=tempPath('GRIDEX_Z09FG_COMPOSITION_INPUTS');expect(existsSync(manifestPath)).toBe(false)
+  const manifestPath=tempPath('GRIDEX_Z09FG_COMPOSITION_INPUTS')
   const F=await profile('F'),G=await profile('G'),backend=sql<CompositionInputs['backend']>(backendIdentitySql)
   expect(backend.engineSchemaVersion).toBeTruthy();expect(backend.migrationVersion).toBeTruthy();expect(backend.functionDefinitionsSha256).toMatch(/^[a-f0-9]{64}$/)
   const inputs:CompositionInputs={schema:'ediel_z09fg_composition_inputs_v1',apiUrl:'http://127.0.0.1:54321',backend,profiles:[F,G]}
   expect(F.companyId).not.toBe(G.companyId);expect(F.eventId).not.toBe(G.eventId);expect(F.expected.meteringPointId).not.toBe(G.expected.meteringPointId)
-  const raw=JSON.stringify(inputs)+'\n';writeFileSync(manifestPath,raw,{mode:0o600,flag:'wx'});chmodSync(manifestPath,0o600)
+  const raw=JSON.stringify(inputs)+'\n';writeFileSync(manifestPath,raw,{mode:0o600,flag:'wx'}) // 'wx' refuses an existing file in the same step
   stage='READY_FOR_IMMUTABLE_CONSUMER'
   writeFileSync(proofPath,JSON.stringify({purpose:'synthetic_preparation_through_actual_public_ports',stage,backend,manifestSHA256:digest(raw),profiles:inputs.profiles.map(p=>({subtype:p.subtype,companyId:p.companyId,eventId:p.eventId,declaration:p.declaration,event:p.event,baselineSourceMessageId:p.baselineSourceMessageId,supplyPeriodId:p.supplyPeriodId})),nativeConsumer:'NOT_RUN_BY_PREPARATION',authenticMarketEvidence:'NOT_PROVIDED'})+'\n',{mode:0o600});chmodSync(proofPath,0o600)
  }catch(error){
