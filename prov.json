@@ -1,12 +1,9 @@
 {
- "sha": "73b290ed7de350e3cfc54636ca66b749a0487a37",
+ "sha": "2941e6f920cf5d1b39827e24c888b982550ae859",
  "shards": 1,
  "typecheck": false,
  "files": [
-  "__tests__/ediel-r443-mime-attempt.test.ts",
-  "__tests__/r4456-protected-classes.test.ts",
-  "__tests__/r4456-protected-merged-cards.test.ts",
-  "__tests__/r4456-protected-supplier-switch.test.ts"
+  "__tests__/r443-corrected-underlay-exits-sql.test.ts"
  ],
  "native": []
 }
