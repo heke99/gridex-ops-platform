@@ -5,7 +5,7 @@ export const SUPPLIER_EDIEL = '41234', BRP_EDIEL = '99876', GRID_EDIEL = '61234'
 
 export type Company = { companyId: string; admin: string; staff: string; seller: string; pricing: string; gridOwnerId: string; gridMarketActorId: string; switchRouteId: string; websiteKey?: string }
 
-async function account(j: Journey, email: string, name: string) {
+export async function account(j: Journey, email: string, name: string) {
   const [{ id }] = await j.stack.query<{ id: string }>(`insert into auth.users(id, aud, role, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
     values (gen_random_uuid(), 'authenticated', 'authenticated', $1, now(), '{}', '{}', now(), now()) returning id`, [email])
   await j.stack.query(`insert into public.user_profiles(id, email, full_name, user_status) values ($1, $2, $3, 'active') on conflict (id) do update set full_name = excluded.full_name, user_status = 'active'`, [id, email, name])

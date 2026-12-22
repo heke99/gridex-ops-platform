@@ -8,6 +8,7 @@ import { createSupplierSwitchEvent, getSupplierSwitchRequestById } from '@/lib/o
 import { getCustomerSiteById, getGridOwnerById, getMeteringPointById } from '@/lib/masterdata/db'
 import { prepareAndQueueEdielZ03, prepareAndQueueEdielZ05, prepareAndQueueEdielZ09 } from '@/lib/ediel/orchestrator'
 import { resolveSwitchEnvironment } from '@/lib/operations/switchEnvironment'
+import { closeLeftoverTestOutbound } from '@/lib/operations/leftoverTestOutbound'
 import { ensureSwitchSendBasis } from '@/lib/operations/switchSendBasis'
 import { evaluateSupplierSwitchSchedule } from '@/lib/operations/supplierSwitchScheduler'
 import {
@@ -238,6 +239,7 @@ export async function ensureInitialSwitchEdielAutomation(
     })
   }
 
+  await closeLeftoverTestOutbound({ companyId, switchRequestId: context.switchRequest.id, actorUserId: input.actorUserId, environment })
   const existingOutbound = await findOpenOutboundBySource({
     sourceType: 'supplier_switch_request',
     sourceId: context.switchRequest.id,
