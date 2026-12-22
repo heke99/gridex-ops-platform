@@ -16,6 +16,7 @@ import {
   type BillingReadinessContract,
   type BillingReadinessCustomer,
 } from '@/lib/billing/billingReadiness'
+import { loadAgreedPaymentDays, paymentTermsDeviation } from '@/lib/billing/agreedPaymentTerms'
 import { resolveBillingTermsAndProfile } from '@/lib/billing/billingSettingsModel'
 
 export type InvoiceReadinessStatus = 'ready' | 'blocked'
@@ -632,6 +633,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
   }
 
   if (captureIds && (paymentTerms.dueDays === null || !/^[0-9]{1,9}$/.test(String(paymentTerms.dueDays)))) return false
+  const agreedPaymentDays = contractIds.length ? await loadAgreedPaymentDays(input.companyId, contractIds) : new Map<string, number>()
   const resolutionByUnderlay = new Map<string, ReturnType<typeof evaluateMeteringResolutionRequirement>>()
   const pendingFreezes: Array<{ underlayId: string; hash: string; snapshot: JsonRecord }> = []
   const candidateConfigurations: Array<{ hash: string; snapshot: JsonRecord }> = []
@@ -674,6 +676,11 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
       site,
     })
     const priceArea = canonicalArea.priceArea
+    // AVT-017: stopped before the terms are frozen, so a corrected setting reaches the invoice.
+    const termsDeviation = paymentTermsDeviation(agreedPaymentDays.get(contractId), paymentTerms.dueDays)
+    const termsBlockers = termsDeviation
+      ? [{ code: 'payment_terms_differ_from_contract', message: termsDeviation }]
+      : []
     const snapshotBlockers = [
       ...(snapshotId && !snapshot
         ? [{ code: 'contract_price_snapshot_missing', message: `Avtalets prissnapshot ${snapshotId} kunde inte läsas.` }]
@@ -744,7 +751,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
           city: typeof site.city === 'string' ? site.city : null,
         } : null,
       },
-      externalBlockers: [...providerBlockers, ...snapshotBlockers, ...areaBlockers],
+      externalBlockers: [...providerBlockers, ...termsBlockers, ...snapshotBlockers, ...areaBlockers],
     })
     for (const blocker of readiness.blockers) {
       blockedUnderlayIds.add(underlayId)
