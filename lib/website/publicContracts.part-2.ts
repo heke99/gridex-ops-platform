@@ -611,58 +611,6 @@ export function hasExactCanonicalLegalVersions(
   return bundleIds.size === 1;
 }
 
-export async function listPublishedLegalVersions(
-  companyId: string,
-): Promise<PublicLegalTextVersion[] | null> {
-  const latestPublication = await supabaseService
-    .from("canonical_visible_public_contracts_v")
-    .select("legal_bundle_version_id")
-    .eq("company_id", companyId)
-    .eq("is_archived", false)
-    .eq("publication_status", "published")
-    .not("legal_bundle_version_id", "is", null)
-    .order("published_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (
-    !latestPublication.error &&
-    latestPublication.data?.legal_bundle_version_id
-  ) {
-    return listBundleLegalVersions({
-      companyId,
-      legalBundleVersionId: String(
-        latestPublication.data.legal_bundle_version_id,
-      ),
-    });
-  }
-  if (latestPublication.error && !missingSchema(latestPublication.error)) {
-    throw latestPublication.error;
-  }
-
-  const overrides = await supabaseService
-    .from("canonical_tenant_legal_overrides_v")
-    .select("id,type,version,title,published_at,metadata")
-    .eq("company_id", companyId)
-    .eq("status", "published")
-    .order("type", { ascending: true });
-
-  if (overrides.error) {
-    if (missingSchema(overrides.error)) return null;
-    throw overrides.error;
-  }
-
-  return (overrides.data ?? []).map((row) => ({
-    id: String(row.id),
-    type: String(row.type),
-    version: String(row.version),
-    title: String(row.title),
-    published_at: clean(row.published_at),
-    content_sha256: clean(objectValue(row.metadata).content_sha256),
-    origin: "tenant_override",
-  }));
-}
-
 export async function listBundleLegalVersions(input: {
   companyId: string;
   legalBundleVersionId: string | null | undefined;
