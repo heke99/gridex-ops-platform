@@ -26,6 +26,7 @@ import { companyEmailContext } from "@/lib/website/customerApplicationCommunicat
 import { customerFacingSupportEmail, customerSupportContactText } from '@/lib/tenant/customerFacingSupport';
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
 import { poaArchiveFailureIssue } from '@/lib/customer-operations/manualGridOwnerSendGuards';
+import { withdrawalInformationMail } from '@/lib/customer-legal/withdrawalLinks';
 import { customerWithdrawalRight, readEarlyStartChoice, recordSigningEarlyStartChoice } from '@/lib/customer-legal/portalWithdrawal';
 import { poaMailEvidenceFingerprint, poaMailEvidenceIssues } from '@/lib/email/poaMailEvidence';
 import { normalizePoaValidityChoice, poaValidityErrorMessage, storedPoaValidityChoice, type PoaValidityChoice, type PoaValidityInput } from '@/lib/customers/poaValidity';
@@ -963,7 +964,13 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     }
   }
   // Sent to every holder of the right, a sole trader included (no stored deadline).
-  const coolingOffQueued = !withdrawalLastDayValue || await legalEmailQueued(() => sendCompanyEmail({
+  // Its link to the withdrawal function and the information with the form (PDF) are made for this contract.
+  const coolingOffQueued = !withdrawalLastDayValue || await legalEmailQueued(async () => {
+   const information = await withdrawalInformationMail({
+    companyId: receipt.company_id, customerId: receipt.customer_id, contractId: receipt.contract_id, company, customerName,
+    recipientEmail: customerEmail, contractName: receipt.contract_name, contractNumber, signedAt: receipt.signed_at, lastDay: withdrawalLastDayValue,
+   });
+   return sendCompanyEmail({
     companyId: receipt.company_id,
     customerId: receipt.customer_id,
     eventKey: "contract.cooling_off_sent",
@@ -971,7 +978,8 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     to: customerEmail,
     legalOrCritical: true,
     idempotencyKey: `online_signature:${receipt.request_id}:cooling_off`,
-    variables: context.variables,
+    variables: { ...context.variables, withdrawal_url: information.withdrawalUrl },
+    attachments: information.attachments,
     metadata: {
       contract_id: receipt.contract_id,
       customer_number: customerNumber,
@@ -980,7 +988,8 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
       source: "canonical_online_signature",
       ...assignmentMetadata(receipt, contractNumber, "withdrawal_information"),
     },
-  }));
+   });
+  });
   if (!documents) {
     if (coolingOffQueued) throw documentsError;
     const message = documentsError instanceof Error ? documentsError.message : String(documentsError);

@@ -47,5 +47,12 @@ describe('sign contract page E04', () => {
     const html = await render()
     expect(html).toContain('href="/portal"')
     expect(html).toContain('Mina sidor')
+    // Lag 2005:59 2 kap. 10 a §: the withdrawal function is on the signed page, without signing in.
+    expect(html).toMatch(/href="\/sign\/anger\/[^"]+"[^>]*>Ångra avtalet här/)
+  })
+
+  it('the unsigned page has no withdrawal function', async () => {
+    io.receipt.mockResolvedValue(receipt(false))
+    expect(await render()).not.toContain('/sign/anger/')
   })
 })

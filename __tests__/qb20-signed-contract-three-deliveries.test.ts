@@ -8,8 +8,11 @@ import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-const io = vi.hoisted(() => ({ rows: {} as Record<string, Row[]>, blobs: new Map<string, Uint8Array>(), mail: [] as Row[], fail: new Set<string>() }))
+const io = vi.hoisted(() => ({ rows: {} as Record<string, Row[]>, blobs: new Map<string, Uint8Array>(), mail: [] as Row[], fail: new Set<string>(), information: [] as Row[], informationFails: false }))
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customer-legal/withdrawalLinks', () => ({ withdrawalInformationMail: async (input: Record<string, unknown>) => { io.information.push(input); if (io.informationFails) throw new Error('withdrawal_link_issue_failed'); return ({
+  withdrawalUrl: 'https://sign.example.test/sign/anger/link', attachments: [{ filename: 'angerratt-och-angerblankett.pdf', content: 'JVBERg==', contentType: 'application/pdf' }] }) },
+}))
 vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requireContractRecordsAvailable: vi.fn().mockResolvedValue(undefined), requireCustomerRecordAvailable: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('@/lib/website/customerApplicationCommunication', () => ({
   companyEmailContext: async (companyId: string) => ({ legalName: `${companyId} AB`, name: companyId === 'company-a' ? 'Elbolaget A' : 'Elbolaget B',
@@ -61,6 +64,8 @@ function receipt(company: 'company-a' | 'company-b'): OnlineSignatureReceipt {
 beforeEach(() => {
   io.mail = []
   io.fail = new Set()
+  io.information = []
+  io.informationFails = false
   io.rows = { customer_contracts: [], customer_contract_evidence: [], customer_contract_documents: [] }
   for (const company of ['company-a', 'company-b'] as const) {
     const r = receipt(company)
@@ -145,6 +150,23 @@ describe('AVT-088: each delivery names its assignment', () => {
     await deliverSignedContractReceipt(receipt('company-a'))
     const coolingOff = io.mail.find((mail) => mail.eventKey === 'contract.cooling_off_sent')!
     expect(coolingOff.metadata).toMatchObject({ delivery: 'withdrawal_information', assignment_id: 'contract-A', assignment_heading: 'Rörligt elpris A (AVT-A1)' })
+  })
+
+  // Lag 2005:59 2 kap. 4 och 10 a §§: varaktig ångerinformation med blankett och kundens länk.
+  it('the withdrawal information carries the PDF and the link made for this contract', async () => {
+    io.rows.customer_contracts[0].withdrawal_deadline_at = '2026-12-21T22:59:59Z'
+    await deliverSignedContractReceipt(receipt('company-a'))
+    const coolingOff = io.mail.find((mail) => mail.eventKey === 'contract.cooling_off_sent')!
+    expect(coolingOff.variables).toMatchObject({ withdrawal_url: 'https://sign.example.test/sign/anger/link' })
+    expect((coolingOff.attachments as Array<{ filename: string }>).map((file) => file.filename)).toEqual(['angerratt-och-angerblankett.pdf'])
+    expect(io.information).toMatchObject([{ companyId: 'company-a', contractId: 'contract-A', contractNumber: 'AVT-A1' }])
+  })
+
+  it('without the information no incomplete e-mail is sent and the delivery is retried', async () => {
+    io.informationFails = true
+    io.rows.customer_contracts[0].withdrawal_deadline_at = '2026-12-21T22:59:59Z'
+    await expect(deliverSignedContractReceipt(receipt('company-a'))).rejects.toThrow('signed_contract_cooling_off_queue_failed')
+    expect(io.mail.some((mail) => mail.eventKey === 'contract.cooling_off_sent')).toBe(false)
   })
 })
 

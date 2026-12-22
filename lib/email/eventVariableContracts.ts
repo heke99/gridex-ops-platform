@@ -31,6 +31,8 @@ export const EMAIL_TEMPLATE_VARIABLES = [
   'review_reason',
   'completion_deadline',
   'power_of_attorney_url',
+  // The customer's own link to the withdrawal function (lib/customer-legal/withdrawalLinks.ts).
+  'withdrawal_url',
   'case_message',
   'case_subject',
   'access_closure_date',
@@ -104,7 +106,7 @@ export const EMAIL_EVENT_VARIABLE_CONTRACTS = {
   'contract.cooling_off_sent': contract(
     'contract.cooling_off_sent',
     ['customer_name', 'company_name', 'cancellation_deadline', 'support_email'],
-    ['first_name', 'contract_name', 'contract_number', 'portal_url'],
+    ['first_name', 'contract_name', 'contract_number', 'portal_url', 'withdrawal_url'],
   ),
   'contract.power_of_attorney_required': contract(
     'contract.power_of_attorney_required',
@@ -293,6 +295,7 @@ export const EMAIL_TEMPLATE_SAMPLE_VARIABLES: Record<EmailTemplateVariable, stri
   review_reason: 'Uppgift behöver verifieras.',
   completion_deadline: '2026-08-26',
   power_of_attorney_url: 'https://portal.example.invalid/fullmakt',
+  withdrawal_url: 'https://portal.example.invalid/sign/anger/exempel',
   case_message: 'Vi behöver verifiera en uppgift innan leverantörsbytet kan fortsätta.',
   case_subject: 'Komplettering krävs',
   access_closure_date: '2026-12-19',

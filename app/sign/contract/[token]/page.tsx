@@ -17,6 +17,8 @@ import { isRejectedSignatureLink } from '@/lib/customer-contracts/signatureRecei
 import { loadVerifiedCompanySupportMailto } from './companyContact'
 import { signContractAction } from './actions'
 import SignSubmitButton from './SignSubmitButton'
+import SigningPageWithdrawal from './SigningPageWithdrawal'
+import { loadSigningPageWithdrawalView } from '@/lib/customer-legal/signingPageWithdrawal'
 import SigningIdentityCheck, { showsSigningIdentityStop, signingIdentityNotice, SigningIdentityStopped } from './SigningIdentityCheck'
 import { loadSigningIdentityView } from '@/lib/customer-contracts/signingIdentity'
 import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
@@ -153,6 +155,7 @@ export default async function ContractSigningPage({
   const poaValidity = signed ? null : await loadOnlineSignaturePoaValidity(token).then(
     (value) => ({ read: true as const, value }), () => ({ read: false as const, value: null }))
   const poaTerms = signed || !poaValidity?.read ? null : await loadOnlineSignaturePoaTerms(receipt).catch(() => null)
+  const withdrawalView = signed ? await optional(() => loadSigningPageWithdrawalView(token)) : null
   const signedChoices = signed ? await optional(() => loadSignedReceiptChoices(receipt)) : null
   const earlyStartOffer = signed ? null : await optional(() => loadSigningEarlyStartOffer(receipt))
   // 6B: only the masked personal number reaches the page; unreadable shows nothing.
@@ -301,6 +304,8 @@ export default async function ContractSigningPage({
 
         {/* An unsigned template document is shown first, inside the signing form, with the terms after it. */}
         {contractDocument.status === 'unsigned' ? null : legalSection}
+
+        {signed ? <SigningPageWithdrawal token={token} view={withdrawalView} /> : null}
 
         {signed ? (
           <section className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6">

@@ -11,6 +11,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 type Row = Record<string, any>
 const io = vi.hoisted(() => ({ rows: {} as Record<string, Row[]>, triggered: [] as Row[] }))
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customer-legal/withdrawalLinks', () => ({ withdrawalInformationMail: async () => ({
+  withdrawalUrl: 'https://sign.example.test/sign/anger/link', attachments: [{ filename: 'angerratt-och-angerblankett.pdf', content: 'JVBERg==', contentType: 'application/pdf' }] }),
+}))
 vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requireContractRecordsAvailable: vi.fn().mockResolvedValue(undefined), requireCustomerRecordAvailable: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('@/lib/email/emailEvents', () => ({ triggerEmailEvent: async (input: Row) => { io.triggered.push(input); return [{ ok: true, log: { status: 'queued' } }] } }))
 vi.mock('@/lib/customer-contracts/agreementPdf', () => ({
@@ -85,7 +88,10 @@ describe('AVT-021: the website flow sends the three deliveries of a signed contr
     const by = (event: string) => io.triggered.find((input) => input.eventKey === event)!
     expect(by('contract.package_sent').attachments.map((file: Row) => file.filename)).toEqual(['avtalsbekraftelse-AVT-A1.pdf'])
     expect(Buffer.from(by('contract.package_sent').attachments[0].content, 'base64').toString()).toBe(`pdf-of-${companies.A}`)
-    for (const event of ['contract.application_received', 'contract.summary_sent', 'contract.confirmation_sent', 'contract.cooling_off_sent']) expect(by(event).attachments).toEqual([])
+    for (const event of ['contract.application_received', 'contract.summary_sent', 'contract.confirmation_sent']) expect(by(event).attachments).toEqual([])
+    // Lag 2005:59 2 kap. 4 och 10 a §§: the withdrawal information carries its own PDF and the customer's link.
+    expect(by('contract.cooling_off_sent').attachments.map((file: Row) => file.filename)).toEqual(['angerratt-och-angerblankett.pdf'])
+    expect(by('contract.cooling_off_sent').variables.withdrawal_url).toBe('https://sign.example.test/sign/anger/link')
     expect(by('contract.confirmation_sent').variables.agreement_pdf_note).toBe(SIGNED_CONTRACT_CONFIRMATION_DOCUMENT_NOTE)
     expect(by('contract.package_sent').variables.agreement_pdf_note).toBe('Din avtalsbekräftelse bifogas som PDF.')
   })

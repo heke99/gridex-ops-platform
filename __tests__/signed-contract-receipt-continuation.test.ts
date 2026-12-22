@@ -13,6 +13,9 @@ const h = vi.hoisted(() => ({
   signCount: 0,
 }))
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customer-legal/withdrawalLinks', () => ({ withdrawalInformationMail: async () => ({
+  withdrawalUrl: 'https://sign.example.test/sign/anger/link', attachments: [{ filename: 'angerratt-och-angerblankett.pdf', content: 'JVBERg==', contentType: 'application/pdf' }] }),
+}))
 vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requireContractRecordsAvailable: vi.fn() }))
 vi.mock('@/lib/customer-contracts/documents', () => ({
   archiveSignedCustomerContractPdf: h.archive,

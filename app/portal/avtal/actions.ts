@@ -4,7 +4,7 @@
 import { redirect } from 'next/navigation'
 import { getCustomerPortalContext } from '@/lib/customer-portal/db'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
-import { resendPortalWithdrawalReceipt, submitPortalWithdrawal } from '@/lib/customer-legal/portalWithdrawal'
+import { resendPortalWithdrawalRequestReceipt, submitPortalWithdrawalRequest } from '@/lib/customer-legal/withdrawalRequests'
 import { isUuid } from '@/lib/validation/uuid'
 
 function outcomeForError(error: unknown, contractId: string): string {
@@ -35,7 +35,7 @@ export async function submitPortalWithdrawalAction(formData: FormData): Promise<
     const context = await getCustomerPortalContext()
     // Withdrawing is a legal act for the customer: only an active owner
     // account may do it, as for move-out and other requests (F005).
-    const receipt = await submitPortalWithdrawal({
+    const receipt = await submitPortalWithdrawalRequest({
       companyId: context.companyId, customerIds: context.requestResponseCustomerIds ?? [], contractId, actorUserId: user.id,
     })
     // The page reads the stored receipt; the outcome in the link decides nothing.
@@ -56,7 +56,7 @@ export async function resendPortalWithdrawalReceiptAction(formData: FormData): P
   if (!user || userError) redirect('/login?next=%2Fportal%2Favtal')
   try {
     const context = await getCustomerPortalContext()
-    const receipt = await resendPortalWithdrawalReceipt({
+    const receipt = await resendPortalWithdrawalRequestReceipt({
       companyId: context.companyId, customerIds: context.requestResponseCustomerIds ?? [], contractId, actorUserId: user.id,
     })
     target = `/portal/avtal?anger=mottagen&kvitto=${encodeURIComponent(receipt.reference)}`

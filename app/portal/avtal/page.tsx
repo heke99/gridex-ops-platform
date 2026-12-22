@@ -1,7 +1,6 @@
 import {
   formatStockholmTime,
   listPortalOpenWithdrawals,
-  listPortalWithdrawalWindows,
   portalCustomerName,
   readPortalWithdrawalReceipt,
   type PortalWithdrawalOpenRequest,
@@ -27,6 +26,7 @@ import { listPortalContractNoticeDates } from "@/lib/customer-portal/contractNot
 import { formatSek } from "@/lib/customer-portal/format";
 import { PortalCursorError } from "@/lib/customer-portal/keysetPagination";
 import type { CustomerPortalSiteRow } from "@/lib/customer-portal/types";
+import { listPortalWithdrawalOffers } from "@/lib/customer-legal/withdrawalRequests";
 import { resendPortalWithdrawalReceiptAction, submitPortalWithdrawalAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -77,7 +77,8 @@ function receiptEmailText(state: ReceiptEmailState | null): string {
  * only when it is stored for this customer; the URL alone never proves one.
  */
 /**
- * Owner decision 2026-12-19: a late attempt is refused. The page says an e-mail
+ * A late attempt is refused only when the right is shown to have ended (lag
+ * 2005:59 2 kap. 12 §). The page says an e-mail
  * with the customer service contact was sent only when that e-mail is stored
  * for one of the customer's own customers, this contract and this day.
  */
@@ -86,7 +87,7 @@ async function lateWithdrawalNotice(
   contractId: string | string[] | undefined,
   day: string | string[] | undefined,
 ): Promise<WithdrawalNotice> {
-  const passed = "Ångerfristen på 14 dagar från att du tecknade avtalet har gått ut, så avtalet kan inte ångras här.";
+  const passed = "Rätten att ångra avtalet har upphört, så din ånger har inte registrerats.";
   let stored: Awaited<ReturnType<typeof readWithdrawalLateNotice>> = null;
   if (typeof contractId === "string" && isUuid(contractId) && typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
     stored = await readWithdrawalLateNotice({
@@ -94,7 +95,7 @@ async function lateWithdrawalNotice(
     }).catch(() => null);
   }
   const lastDay = stored?.lastWithdrawalDay
-    ? `Ångerfristen på 14 dagar från att du tecknade avtalet gick ut ${stored.lastWithdrawalDay}, så avtalet kan inte ångras här.`
+    ? `Rätten att ångra avtalet gällde till och med ${stored.lastWithdrawalDay}, så din ånger har inte registrerats.`
     : passed;
   if (stored?.state === "sent") {
     return { tone: "warning", message: `${lastDay} Vi har skickat ett mejl till dig med kundtjänstens kontaktuppgifter. Kontakta kundtjänst om du vill avsluta avtalet eller har frågor.` };
@@ -154,17 +155,20 @@ const fieldClass = "grid gap-1 sm:grid-cols-[10rem_1fr]";
  * the withdrawal is about and where the receipt goes, and confirms explicitly.
  * An open request shows its receipt instead of a new form.
  */
-function WithdrawalSection({ contract, lastDay, owner, customerName, customerEmail, siteText, open }: {
+function WithdrawalSection({ contract, lastDay, review, owner, customerName, customerEmail, siteText, open }: {
   contract: { id: string; contract_name: string | null; signed_at: string | null };
   lastDay: string | null;
+  /** After the ordinary period, without proof that the right has ended: staff assess it. */
+  review: boolean;
   owner: boolean;
   customerName: string | null;
   customerEmail: string | null;
   siteText: string | null;
   open: PortalWithdrawalOpenRequest | null;
 }) {
-  // Owner decision 2026-12-19: always 14 days from signing, never longer.
-  const period = lastDay
+  const period = review
+    ? `${lastDay ? `Den ordinarie ångerfristen gällde till och med ${lastDay}. ` : ""}Har du inte fått fullständig information om ångerrätten kan du ha rätt att ångra avtalet även senare. Skicka din ånger, så går vi igenom den och kontaktar dig.`
+    : lastDay
     ? `Du kan ångra avtalet inom 14 dagar från att du tecknade det, till och med ${lastDay}.`
     : "Du kan ångra avtalet inom 14 dagar från att du tecknade det.";
   if (!owner) {
@@ -253,7 +257,7 @@ export default async function PortalContractsPage({
   const today = stockholmDateForInstant(new Date());
   // AVT-031: the same shifted last day as the receipt, PDF and e-mails; only
   // consumers and sole traders have the right (owner decision 2026-12-19).
-  const withdrawalWindows = await listPortalWithdrawalWindows({
+  const withdrawalWindows = await listPortalWithdrawalOffers({
     companyId: context.companyId, customerIds: context.customerIds ?? [], knownCustomers: context.customers ?? [], contracts, today,
   }).catch(() => null);
   const cards = contracts.map((contract) => {
@@ -370,6 +374,7 @@ export default async function PortalContractsPage({
               <WithdrawalSection
                 contract={contract}
                 lastDay={right.lastDay}
+                review={right.review}
                 owner={owner}
                 customerName={portalCustomerName(customer)}
                 customerEmail={customer?.email?.trim() || null}

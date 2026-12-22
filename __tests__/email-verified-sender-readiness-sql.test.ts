@@ -89,6 +89,8 @@ beforeAll(async () => {
   eventsBefore = (await db.query<{ event_key: string }>('select event_key from public.gridex_tenant_email_dispatch_readiness_v order by event_key')).rows.map((r) => r.event_key)
   await db.exec('delete from public.companies')
   await db.exec(migration)
+  // The latest definition: only {{withdrawal_url}} in the withdrawal information is added.
+  await db.exec(readFileSync('supabase/migrations/20261222874000_email_readiness_withdrawal_link.sql', 'utf8'))
 })
 afterAll(async () => { await db?.close() })
 
@@ -185,6 +187,18 @@ describe('tenant_event_mail_readiness_v kräver verifierad avsändare', () => {
 })
 
 describe('onlinesignering', () => {
+  it('the withdrawal information may use the customer link, other mails may not', async () => {
+    for (const key of ['contract.cooling_off_sent', 'contract.confirmation_sent']) {
+      await db.query(`delete from public.company_email_templates where company_id = $1 and template_key = $2`, [A, key])
+      await db.query(`delete from public.email_event_rules where company_id = $1 and event_key = $2`, [A, key])
+      await db.query(`insert into public.company_email_templates(company_id, template_key, language, name, subject, body_html, body_text, is_active)
+        values ($1, $2, 'sv', $2, 'Ämne', '<p>{{withdrawal_url}}</p>', '{{withdrawal_url}}', true)`, [A, key])
+      await db.query(`insert into public.email_event_rules(company_id, event_key, template_key, enabled, is_active) values ($1, $2, $2, true, true)`, [A, key])
+    }
+    expect((await dispatch(A, 'contract.cooling_off_sent')).issues.join()).not.toContain('variabelkontrakt')
+    expect((await dispatch(A, 'contract.confirmation_sent')).issues.join()).toContain('withdrawal_url')
+  })
+
   it('kräver bolagets verifierade avsändare; det andra bolaget påverkas inte', async () => {
     expect(await signatureInsert(B)).toMatch(/online_signature_tenant_legal_email_not_ready/)
     expect(await signatureInsert(A)).toBeNull()

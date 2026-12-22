@@ -36,9 +36,12 @@ vi.mock('@/lib/customer-legal/portalWithdrawal', async (original) => ({
   ...await original<typeof import('@/lib/customer-legal/portalWithdrawal')>(),
   listPortalOpenWithdrawals: io.open,
   readPortalWithdrawalReceipt: io.read,
-  submitPortalWithdrawal: io.submit,
-  resendPortalWithdrawalReceipt: io.resend,
-  listPortalWithdrawalWindows: io.windows,
+}))
+// The portal's withdrawal goes through the late-review flow (lag 2005:59 2 kap. 12 §).
+vi.mock('@/lib/customer-legal/withdrawalRequests', () => ({
+  submitPortalWithdrawalRequest: io.submit,
+  resendPortalWithdrawalRequestReceipt: io.resend,
+  listPortalWithdrawalOffers: io.windows,
 }))
 
 import PortalContractsPage from '@/app/portal/avtal/page'

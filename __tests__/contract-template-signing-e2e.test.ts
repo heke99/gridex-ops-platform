@@ -52,6 +52,9 @@ function query(table: string) {
 }
 
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customer-legal/withdrawalLinks', () => ({ withdrawalInformationMail: async () => ({
+  withdrawalUrl: 'https://sign.example.test/sign/anger/link', attachments: [{ filename: 'angerratt-och-angerblankett.pdf', content: 'JVBERg==', contentType: 'application/pdf' }] }),
+}))
 vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requireContractRecordsAvailable: async () => undefined }))
 vi.mock('@/lib/customer-contracts/documentFacts', async (original) => ({
   ...(await original<typeof import('@/lib/customer-contracts/documentFacts')>()),
@@ -336,7 +339,9 @@ describe.each(CASES)('$productKey / $kind: send → sign → archived PDF', ({ p
     const attachments = packageMail.attachments as Array<{ filename: string; content: string }>
     expect(attachments.map((file) => file.filename)).toEqual(['avtal-AVT-2027-0001.pdf', 'fullmakt-FM-1.pdf'])
     expect(Buffer.from(attachments[0].content, 'base64').equals(archive.pdfBuffer)).toBe(true)
-    expect(h.mails.filter((mail) => mail.attachments)).toHaveLength(1)
+    // The withdrawal information has only its own PDF, never the agreement.
+    expect(h.mails.filter((mail) => mail.attachments).map((mail) => mail.eventKey).sort()).toEqual(
+      [...h.mails.some((mail) => mail.eventKey === 'contract.cooling_off_sent') ? ['contract.cooling_off_sent'] : [], 'contract.package_sent'])
     expect((packageMail.variables as Row).agreement_pdf_note).toContain('Ditt signerade avtal och din fullmakt bifogas som PDF-filer.')
 
     // pdftotext: the customer, the prices with or without VAT, the facility fallback and the ticks.
