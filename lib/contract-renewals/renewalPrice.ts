@@ -315,8 +315,8 @@ export const RENEWAL_PRICE_DECIDED_BY_LABELS: Record<RenewalPriceDecidedBy, stri
 // The lock writes the successor (source 'contract_renewal_price_v1', valid_from = E, valid_to
 // open) without changing the earlier version, which is immutable and keeps valid_to open. For a
 // billing segment the earlier version therefore stops pricing at E: its effective end is E - 1.
-// This adjusts the in-memory validity only; the database rows and their ids are unchanged (the
-// billing price-timeline check compares the ids of every loaded row).
+// This adjusts the in-memory validity only; the database rows and their ids are unchanged (the billing
+// price-timeline check makes the same decision from the rows, gridex_billing_source.renewal_price_applies_v1).
 
 export const RENEWAL_PRICE_SNAPSHOT_SOURCE = 'contract_renewal_price_v1'
 // F2: the version that keeps the old price from E when the customer was not told in time

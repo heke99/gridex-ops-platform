@@ -681,9 +681,10 @@ describe('signed addendum effective price periods in ordinary underlay generatio
       [SNAP, meteringValue.period_start, cutover, '336', 'ready'],
       [laterPriceId, cutover, meteringValue.period_end, '384', 'ready'],
     ])
-    for (const command of commands) {
-      expect(command.underlay).toMatchObject({ billing_block_reason: 'price_timeline_invoice_review_required',
-        payload: { contract_price_timeline: { snapshotIds: [SNAP, laterPriceId] } } })
+    // N6: each part names the one price that applies to it, so it can be invoiced; the database checks it.
+    for (const { underlay } of commands) {
+      expect(underlay).toMatchObject({ billing_block_reason: null, payload: { contract_price_timeline: {
+        from: underlay.billing_period_start, until: underlay.billing_period_end, snapshotIds: [underlay.contract_price_snapshot_id] } } })
     }
     expect(original).toStrictEqual(frozen)
   })
@@ -703,7 +704,7 @@ describe('signed addendum effective price periods in ordinary underlay generatio
     const store = rpcCalls.find(({ fn }) => fn === 'gridex_store_billing_underlay_batch')
     const commands = store?.args.p_commands as Array<{ underlay: Row }>
     expect(commands.map(({ underlay }) => [underlay.contract_price_snapshot_id, underlay.readiness_status])).toEqual([[SNAP, 'ready'], [laterPriceId, 'blocked']])
-    expect(JSON.stringify(commands[1].underlay.readiness_issues)).toContain('Kunden har inte fått besked om det nya priset')
+    expect(JSON.stringify(commands[1].underlay.readiness_issues)).toContain('Kunden har inte fått besked om det nya priset i tid (senast två månader och minst 60 dagar före bindningstidens slut)')
   })
 
   // F2: what gridex_continue_contract_old_price_v1 (20261222880000) writes: the signed price copied.
@@ -788,18 +789,28 @@ describe('signed addendum effective price periods in ordinary underlay generatio
   })
 
   it.each([
-    ['49,5 kr före och 39 kr efter', [signedFee(49.5), zeroInvoiceFee], [renewalFee(39)]],
-    ['49 kr före och 0 kr efter', [signedFee(49), zeroInvoiceFee], [zeroInvoiceFee]],
-    ['0 kr före och 39 kr efter', [zeroInvoiceFee], [renewalFee(39)]],
-  ])('QB25: different monthly fees (%s) keep the month under review and say why', async (text, before, after) => {
+    ['49,5 kr före och 39 kr efter', [signedFee(49.5), zeroInvoiceFee], [renewalFee(39)], 1],
+    ['49 kr före och 0 kr efter', [signedFee(49), zeroInvoiceFee], [zeroInvoiceFee], 1],
+    ['0 kr före och 39 kr efter', [zeroInvoiceFee], [renewalFee(39)], 0],
+  ])('N6: different monthly fees (%s) are charged once, the lower one', async (_text, before, after, charged) => {
     const { original } = seedRenewalSuccessor(after)
     putFee(original, before)
     const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
     const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
+    expect(result).toMatchObject({ readyForPricing: 2, needsReview: 0 })
+    const store = rpcCalls.find(({ fn }) => fn === 'gridex_store_billing_underlay_batch')
+    const parts = (store?.args.p_commands as Array<{ underlay: Row }>).map(({ underlay }) => underlay)
+    expect(parts[charged].payload).not.toHaveProperty('monthly_fee_basis')
+    expect(parts[1 - charged].payload).toMatchObject({ monthly_fee_basis: { rule: 'full_month_once', charged_in_period_from: parts[charged].billing_period_start } })
+  })
+
+  it('N6: monthly fees with different VAT keep the month under review', async () => {
+    const { original } = seedRenewalSuccessor([{ ...renewalFee(39), vat_applicable: false }])
+    putFee(original, [signedFee(39), zeroInvoiceFee])
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
     expect(result).toMatchObject({ readyForPricing: 0, needsReview: 1 })
-    expect(result.results[0].warnings).toEqual([expect.stringMatching(/^billing_price_version_monthly_fee_differs: Priset ändras 2026-09-15/)])
-    expect(result.results[0].warnings[0]).toContain(text)
-    expect(rpcCalls.some(({ fn }) => fn === 'gridex_store_billing_underlay_batch')).toBe(false)
+    expect(result.results[0].warnings).toEqual([expect.stringMatching(/^billing_price_version_period_charges_require_review:/)])
   })
 
   it.each([

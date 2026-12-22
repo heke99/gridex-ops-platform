@@ -10,6 +10,15 @@ export function lastIncludedBillingDate(exclusiveEnd: string): string {
   return instantMicros(exclusiveEnd) === instantMicros(localDateBoundary(date)) ? addDays(date, -1) : date;
 }
 
+/**
+ * The last day whose price the period needs. An Ediel month ends at normal-time midnight, 01:00 summer
+ * time on the first of the next month; that hour belongs to the month that ends.
+ */
+export function lastPricedDate(exclusiveEnd: string): string {
+  const date = lastIncludedBillingDate(exclusiveEnd);
+  return Date.parse(exclusiveEnd) === Date.parse(`${date}T00:00:00+01:00`) ? addDays(date, -1) : date;
+}
+
 export function stockholmCivilDate(value: string): string {
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
   const instant = new Date(value);
@@ -99,7 +108,7 @@ export function fixedPriceBindingEndedReview(
   if (!bindingEnd) return null;
   const priceFrom = text(snapshot?.valid_from);
   if (priceFrom && priceFrom >= bindingEnd) return null;
-  if (lastIncludedBillingDate(segmentEnd) < bindingEnd) return null;
+  if (lastPricedDate(segmentEnd) < bindingEnd) return null;
   const lastBoundDay = lastBindingDay(bindingEnd);
   return `fixed_price_binding_ended: Bindningstiden för ${mixedFixedShare ? "den fasta andelen i mixavtalet" : "det fasta priset"} löpte ut ${lastBoundDay}. ` +
     "Kunden har inte fått besked om ett nytt pris i tid, så inget nytt pris gäller. " +
