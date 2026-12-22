@@ -101,6 +101,7 @@
     "/api/admin/ediel/recovery",
     "/api/cron/billing/monthly",
     "/api/cron/ediel/ack-deadlines",
+    "/api/cron/ediel/alarm-mail",
     "/api/cron/ediel/drift-alarms",
     "/api/ediel/ai-purpose-sources",
     "/api/ediel/ai-purpose-sources/[artifactId]",
