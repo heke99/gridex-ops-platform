@@ -27,7 +27,7 @@ export function prodatSequenceRejection(params:{
  if(!problems.length)return {defect:false,qualified:false}
  const unh=sourceWire.segments.find(token=>token.tag==='UNH')
  const messageReference=unh?segmentComposite(unh,1,sourceWire.una)[0]||null:null
- return {defect:true,qualified:problems.every(problem=>params.errors?.some(error=>{
+ return {defect:true,qualified:problems.some(problem=>params.errors?.some(error=>{
   const group=owner.groups.find(row=>row.lineIndex===problem.lineIndex),occurrence=error.prodatOccurrence
   return Boolean(group&&error.fieldCode==='314'&&
    validProdatWireDiagnostic(error.prodatFieldDiagnostic)&&error.prodatFieldDiagnostic.kind==='field'&&
