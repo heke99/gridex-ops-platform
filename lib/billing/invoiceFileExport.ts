@@ -20,6 +20,7 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { addCalendarDays } from '@/lib/time/stockholm'
+import { invoicePaymentReference } from '@/lib/billing/invoicePaymentReference'
 import { describedInvoiceRows } from '@/lib/billing/consumerPriceDisplay'
 import { isConsumerInvoiceCustomer, requiredInvoiceDueDate } from '@/lib/billing/invoicePaymentPeriod'
 import { recordInvoiceDueDateAtSend } from '@/lib/billing/invoiceDueDateRecord'
@@ -89,6 +90,11 @@ export type InvoiceFileRow = {
    * invoices approved before the freeze. Not written to Nordfin XML: no element for it is confirmed.
    */
   legal_information?: InvoiceLegalLine[]
+  /**
+   * FK-10 N4: what the customer states when paying (invoicePaymentReference). Absent when the partner makes the
+   * OCR, on credits and in older files.
+   */
+  payment_reference?: string
   /** Deducted credit notes inc. VAT (positive); present only when something is deducted. */
   credit_deducted_inc_vat?: number
   /** The invoice's own total minus the deduction; what the customer is asked to pay. */
@@ -359,6 +365,8 @@ export function buildInvoiceFileRow(input: {
     throw nordfinNumberRequired()
   }
   const identity = approvedCustomerIdentity(input.item, input.invoice, input.customer)
+  const electricity = buildElectricity({ ...input, invoiceDate })
+  const paymentReference = electricity.invoice_type === 'credit' ? null : invoicePaymentReference(input.underlay, invoiceNumber)
   return {
     invoice_export_item_id: itemId,
     // OPS-1811-11: no file-local reserve number; the row carries only the invoice's own stored number.
@@ -400,7 +408,8 @@ export function buildInvoiceFileRow(input: {
         vat_amount: num(line.vat_amount) === null ? null : money(line.vat_amount),
         amount_inc_vat: num(line.amount_inc_vat) === null ? null : money(line.amount_inc_vat),
       })),
-    electricity: buildElectricity({ ...input, invoiceDate }),
+    ...(paymentReference ? { payment_reference: paymentReference } : {}),
+    electricity,
     nordfin_client_id: input.nordfinClientId ?? null,
   }
 }
@@ -1234,6 +1243,11 @@ const LEGAL_COLUMNS: Array<[string, (row: InvoiceFileRow) => unknown]> = [
   ['Fakturainformation enligt lag', row => row.legal_information?.map(line => `${line.label}: ${line.text}`).join('\n') ?? null],
 ]
 
+/** FK-10 N4: only in files with an invoice that carries a payment reference (older files render unchanged). */
+const PAYMENT_COLUMNS: Array<[string, (row: InvoiceFileRow) => unknown]> = [
+  ['Betalningsreferens', row => row.payment_reference ?? null],
+]
+
 function csvCell(value: unknown) {
   if (value === null || value === undefined) return ''
   const raw = typeof value === 'number' ? plainNumber(value) : String(value)
@@ -1281,6 +1295,7 @@ export function renderInvoiceFile(
     ...(file.rows.some(row => row.credit_deducted_inc_vat !== undefined) ? CREDIT_COLUMNS : []),
     ...(neutral && file.rows.some(row => row.seller) ? SELLER_COLUMNS : []),
     ...(file.rows.some(row => row.legal_information) ? LEGAL_COLUMNS : []),
+    ...(file.rows.some(row => row.payment_reference) ? PAYMENT_COLUMNS : []),
   ]
   if (format === 'xlsx') {
     const headers = columns.map(([label]) => label)
