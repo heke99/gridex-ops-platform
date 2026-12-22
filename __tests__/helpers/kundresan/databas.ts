@@ -203,10 +203,6 @@ async function replay(): Promise<PGlite> {
       .replace(/^\s*create extension[^;]*postgis[^;]*;/gim, '')
       .replace(/^(\s*geometry\s+)(?:extensions\.)?geometry\(\s*MultiPolygon\s*,\s*3006\s*\)/gim, `$1${GEO}`)
       .replace(/\b(index)\s+concurrently\b/gi, '$1')
-    // Tillfälligt undantag: migreringen saknar rätt till vaktfunktionen som den kopplar (samma sak i ops-dev). Tas bort när filen är rättad.
-    const guard = 'on function gridex_ediel_retention.finance_guard_v1_2a0dd5ac4e9330f1c07d8aae314f6f3b()'
-    if (name.startsWith('20261222892000_')) await asAdmin(`grant execute ${guard} to postgres`)
-    if (name.startsWith('20261222892100_')) await asAdmin(`revoke execute ${guard} from postgres`)
     try {
       if (prerequisite) await db.exec(readFileSync(path.join(ROOT, 'supabase', 'bootstrap', prerequisite), 'utf8'))
       await db.exec(sql)
