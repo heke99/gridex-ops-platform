@@ -163,6 +163,7 @@ beforeEach(() => {
     customer_sites: [{ id: site, company_id: company, customer_id: customer, facility_id: '735999000000000001', grid_owner_id: gridOwner, status: 'active', created_at: timestamp }],
     metering_points: [{ id: point, site_id: site, meter_point_id: '735999000000000001', grid_owner_id: gridOwner, status: 'active', created_at: timestamp }],
     metering_values: rawRows(250),
+    contract_price_snapshots: [],
     customer_contracts: [{ id: uuid(11), company_id: company, customer_id: customer, site_id: site, status: 'signed', contract_name: 'Elavtal', contract_type: 'spot', created_at: timestamp }],
     powers_of_attorney: [{ id: uuid(12), company_id: company, customer_id: customer, site_id: site, status: 'signed', scope: 'supplier_switch', signed_at: timestamp, created_at: timestamp }],
     customer_legal_acceptances: ['terms', 'privacy_policy', 'withdrawal_info'].map((acceptance, n) => ({ id: uuid(20 + n), company_id: company, customer_id: customer, acceptance_type: acceptance, accepted_at: timestamp, created_at: timestamp })),

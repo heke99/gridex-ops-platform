@@ -7,6 +7,7 @@ import {
 import { invoiceLegalInformationAtApproval, type CompanyInformationReads } from '@/lib/billing/invoiceApprovalLegalInformation'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
 import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSelection, requireTenantInvoiceProvider, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
+import { databaseRefusal, DatabaseRefusalError } from '@/lib/errors/databaseRefusals'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
@@ -292,6 +293,8 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
   ].includes(result.error.message)) {
     throw new Error('Fakturaunderlagets leveranskälla har ändrats. Kontrollera det aktuella underlaget innan du godkänner fakturan.')
   }
+  const refusal = databaseRefusal(result.error)
+  if (refusal) throw new DatabaseRefusalError(refusal, result.error)
   if (result.error) throw result.error
   const receipt = objectValue(result.data)
   const storedApproval = objectValue(receipt.approval)
@@ -582,7 +585,8 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
         if (error?.code === '23514' && error.message === OUTBOUND_FREEZE_ERROR) {
           throw new CapwayEntryUnavailable(OUTBOUND_FREEZE_ERROR)
         }
-        if (error?.message?.startsWith('capway_credit_deduction_')) throw new CapwayEntryUnavailable(error.message)
+        const refusal = databaseRefusal(error)
+        if (refusal) throw new CapwayEntryUnavailable(refusal.code)
         if (error || !text(data)) throw new CapwayEntryUnavailable('capway_dispatch_entry_unconfirmed')
         return String(data)
       }
@@ -714,13 +718,9 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
             error: 'Ett aktivt kundärende blockerar utskicket för det valda avtalet.',
           }
         }
-        if (error instanceof CapwayEntryUnavailable && error.code.startsWith('capway_credit_deduction_') && !createEntry) {
-          return {
-            ...createReview,
-            errorCode: error.code,
-            error: 'Kreditnotornas avdrag ändrades före utskicket. Fakturan skickades inte och kan skickas igen.',
-          }
-        }
+        // The database refused the reservation, so nothing was sent.
+        const refusal = error instanceof CapwayEntryUnavailable && !createEntry ? databaseRefusal({ message: error.code }) : null
+        if (refusal) return { ...createReview, errorCode: refusal.code, error: refusal.message }
         if (error instanceof CapwayEntryUnavailable && error.code === OUTBOUND_FREEZE_ERROR) {
           return purchaseReserved ? {
             ...purchaseReview,

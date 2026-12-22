@@ -205,6 +205,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/admin/hrefAccess') return load('lib/admin/hrefAccess.ts')
     if (name === '@/lib/admin/adminPathAccess') return load('lib/admin/adminPathAccess.ts')
     if (name.endsWith('/actions') || name.endsWith('/control-actions') || name === './actions' || name === '../actions') return actions
+    if (name === '@/lib/errors/databaseRefusals') return load('lib/errors/databaseRefusals.ts')
     throw new Error(`Unexpected page dependency ${name}`)
   }
   vm.runInNewContext(js, { module: loadedModule, exports: loadedModule.exports, require: requireModule, React, Buffer, Date, Intl, URLSearchParams, console, Error }, { filename: relative })

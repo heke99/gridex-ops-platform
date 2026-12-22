@@ -2,6 +2,7 @@ import 'server-only'
 
 import { requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { saveInvoiceCopiesAfterIssue } from '@/lib/billing/issuedInvoiceCopies'
+import { databaseRefusal, DatabaseRefusalError } from '@/lib/errors/databaseRefusals'
 import { requirePermissionServer } from '@/lib/auth/requirePermissionServer'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
@@ -275,6 +276,8 @@ export async function issueConsolidatedInvoiceForAdmin(input: { invoiceId: strin
     }
     const groupError = readInvoiceGroupMutationErrorCode(error)
     if (groupError) return { success: false, groupError } as const
+    const refusal = databaseRefusal(error)
+    if (refusal) throw new DatabaseRefusalError(refusal, error)
     throw new Error('Utfärdandekvittot kunde inte bekräftas. Läs om fakturans status.')
   }
   return { success: true } as const

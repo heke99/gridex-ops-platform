@@ -2,7 +2,7 @@
 // or a customer can trigger. The code is the message up to the first ':', or the DETAIL when the
 // message is a sentence. Only these texts are shown; the database's own text never is.
 // A code that already has a text where it is handled (sales channel, fullmakt, renewal prices,
-// payment methods, contract templates) is not repeated here.
+// payment methods, contract templates, manual invoice lines) is not repeated here.
 
 export type DatabaseRefusal = {
   code: string
@@ -20,6 +20,11 @@ const OFFERS = { href: '/admin/contracts', label: 'Öppna Avtal' }
 const TERMS_CHANGE = { href: '/admin/contracts/villkorsandring', label: 'Öppna Villkorsändring' }
 const MATCH_REVIEWS = { href: '/admin/customers/match-reviews', label: 'Öppna Kontrollera kund' }
 
+const BILLING = { href: '/admin/billing', label: 'Öppna Fakturor' }
+const UNDERLAYS = { href: '/admin/billing/underlays', label: 'Öppna Faktureringsunderlag' }
+const INVOICE_INFORMATION = { href: '/admin/billing/invoice-information', label: 'Öppna Fakturainformation' }
+const BILLING_INTEGRATION = { href: '/admin/billing/integrations', label: 'Öppna Fakturapartner' }
+
 const REPUBLISH_OFFER: Entry = {
   message: 'Avtalet saknar en låst version av pris och villkor och kan därför inte signeras. Kontrollera och publicera erbjudandet igen under Avtal, och skapa sedan avtalet på nytt.', ...OFFERS,
 }
@@ -29,6 +34,15 @@ const COVERAGE_LOCKED = 'Fullmaktens omfattning är låst eftersom den är signe
 const LOGIN_CONFLICT: Entry = {
   message: 'Webbkontot eller inloggningen är redan kopplad till en annan kund. Avgör vilken kund som är rätt under Kontrollera kund.', ...MATCH_REVIEWS,
 }
+
+const UNDERLAY_CHANGED: Entry = { message: 'Underlaget sparades inte: mätvärdena ändrades medan det skapades. Skapa underlaget igen.', ...UNDERLAYS }
+const METER_VALUES_OUTSIDE: Entry = { message: 'Underlaget sparades inte: ett mätvärde ligger utanför kundens leveransperiod. Kontrollera leveransens start och slut på kundkortet och skapa underlaget igen.', ...UNDERLAYS }
+const METER_VALUE_WITHOUT_SOURCE: Entry = { message: 'Underlaget sparades inte: ett mätvärde saknar koppling till meddelandet från nätägaren eller till leveransen. Hämta in mätvärdet igen och skapa underlaget på nytt.', ...UNDERLAYS }
+const RECONCILE_AGAIN: Entry = { message: 'Avstämningen gjordes inte: ett underlag för samma period har ändrats eller redan skapats. Skapa månadens underlag igen, så prövas avstämningen på nytt.', ...UNDERLAYS }
+const PARTNER_NOT_SENT = 'Fakturan skickades inte: innehållet stämmer inte med den godkända fakturan. Bered och godkänn fakturan på nytt.'
+const DEDUCTION_CHANGED = 'Kreditnotornas avdrag ändrades före utskicket. Fakturan skickades inte och kan skickas igen.'
+const PURCHASE_NOT_RELEASED = 'Kreditnotornas avdrag kunde inte återföras efter att fakturapartnern nekade fakturan. Stäm av fakturan med fakturapartnern innan den skickas igen.'
+const FILE_CHANGED: Entry = { message: 'Ingen fil skapades: fakturorna i urvalet ändrades medan filen skapades. Ladda om sidan och skapa filen igen.', ...BILLING }
 
 const REFUSALS: Record<string, Entry> = {
   // Company activation
@@ -129,6 +143,57 @@ const REFUSALS: Record<string, Entry> = {
   contract_renewal_price_not_due: 'Priset kan inte låsas ännu: bindningstiden har inte löpt ut.',
   contract_renewal_settings_value_required: 'Ange alla inställningar och spara igen.',
   withdrawal_link_contract_not_signed: 'Ångerlänken kan inte skapas: avtalet är inte signerat.',
+
+  // Billing underlays
+  billing_meter_value_scope_mismatch: { message: 'Underlaget sparades inte: ett av mätvärdena hör till en annan kund eller mätpunkt. Kontrollera anläggningens mätpunkt och leveransperiod och skapa underlaget igen.', ...UNDERLAYS },
+  billing_underlay_supply_period_mismatch: METER_VALUES_OUTSIDE,
+  billing_underlay_period_outside_segment: METER_VALUES_OUTSIDE,
+  billing_underlay_value_not_gate_eligible: { message: 'Underlaget sparades inte: ett mätvärde är inte godkänt för fakturering eller har ersatts av ett nyare. Skapa underlaget igen.', ...UNDERLAYS },
+  billing_underlay_lineage_incomplete: METER_VALUE_WITHOUT_SOURCE,
+  billing_underlay_source_normalized_value_required: METER_VALUE_WITHOUT_SOURCE,
+  billing_underlay_lineage_tenant_mismatch: METER_VALUE_WITHOUT_SOURCE,
+  billing_underlay_normalized_value_missing: UNDERLAY_CHANGED,
+  billing_underlay_missing: UNDERLAY_CHANGED,
+  billing_underlay_unique_sources_required: UNDERLAY_CHANGED,
+  billing_underlay_exact_total_mismatch: UNDERLAY_CHANGED,
+  billing_underlay_exact_period_required: UNDERLAY_CHANGED,
+  ended_supply_pricing_sources_required: { message: 'Slutfakturan kan inte prissättas: underlaget saknar mätvärden för leveransens sista period. Hämta in mätvärdena och skapa underlaget igen.', ...UNDERLAYS },
+  billing_estimate_underlay_invalid: { message: 'Den preliminära fakturan kan inte skapas: perioden har mer än ett pris eller är inte klar för fakturering. Vänta på mätvärdena eller dela perioden vid prisändringen.', ...UNDERLAYS },
+  consumption_estimate_intervals_invalid: 'Den uppskattade förbrukningen kan inte godkännas: tiderna eller mängderna i den stämmer inte. Ladda om sidan så att uppskattningen räknas om.',
+
+  // Reconciliation of a preliminary invoice against the measured consumption
+  preliminary_reconciliation_invoice_already_credited: 'Avstämningen gjordes inte: den preliminära fakturan är redan krediterad. Fakturera den uppmätta förbrukningen utan ny kreditering.',
+  preliminary_reconciliation_month_open: { message: 'Avstämningen gjordes inte: månaden är inte låst. Lås månaden, eller skapa underlaget igen med mätvärdena.', ...BILLING },
+  preliminary_reconciliation_invoice_invalid: 'Avstämningen gjordes inte: den preliminära fakturan är inte utfärdad som en egen faktura. En samlingsfaktura stäms av för hand genom kreditering och ny faktura.',
+  preliminary_reconciliation_invoice_lines_required: 'Avstämningen gjordes inte: raderna på den preliminära fakturan stämmer inte med fakturans summa. Kontrollera fakturan och kreditera den för hand.',
+  preliminary_reconciliation_original_invalid: { message: 'Avstämningen gjordes inte: underlaget bygger inte på en uppskattad förbrukning.', ...UNDERLAYS },
+  preliminary_reconciliation_charge_invalid: RECONCILE_AGAIN,
+  preliminary_reconciliation_conflict: RECONCILE_AGAIN,
+
+  // Issuing and sending an invoice
+  single_invoice_lines_source_missing: { message: 'Fakturan utfärdades inte: den saknar koppling till sin prisberäkning, så fakturaraderna kan inte skapas. Bered fakturan på nytt.', ...BILLING },
+  invoice_group_legal_information_required: { message: 'Samlingsfakturan utfärdades inte: de uppgifter som lagen kräver på fakturan är inte sparade. Komplettera dem under Fakturainformation och utfärda igen.', ...INVOICE_INFORMATION },
+  invoice_group_issue_forbidden: 'Du saknar behörighet att utfärda samlingsfakturor i bolaget. Be bolagets administratör om behörigheten att exportera fakturor.',
+  invoice_group_credit_input_invalid: 'Samlingsfakturan krediterades inte: begäran var ofullständig. Ladda om sidan och försök igen.',
+  invoice_copy_document_not_issued: 'Kopian sparades inte: fakturan eller kreditnotan är inte utfärdad ännu. Kopian sparas när den är utfärdad.',
+  capway_direct_invoice_wire_unverified: PARTNER_NOT_SENT,
+  capway_purchase_invoice_wire_unverified: PARTNER_NOT_SENT,
+  capway_credit_deduction_wire_invalid: PARTNER_NOT_SENT,
+  capway_purchase_invoice_mode_invalid: { message: 'Fakturan skickades inte: den är inte inställd för fakturaköp. Kontrollera finansieringsformen under Fakturapartner och bered fakturan på nytt.', ...BILLING_INTEGRATION },
+  capway_credit_deduction_changed: DEDUCTION_CHANGED,
+  capway_credit_deduction_already_settled: DEDUCTION_CHANGED,
+  capway_credit_allocation_exceeds_note: DEDUCTION_CHANGED,
+  credit_allocation_must_reduce_invoice: DEDUCTION_CHANGED,
+  capway_purchase_credit_release_not_allowed: PURCHASE_NOT_RELEASED,
+  capway_purchase_credit_release_invalid: PURCHASE_NOT_RELEASED,
+
+  // Invoice files
+  invoice_file_selection_invalid: { message: 'Ingen fil skapades: urvalet innehåller ingen faktura, samma faktura två gånger eller en faktura från en annan månad. Ladda om sidan och välj fakturorna igen.', ...BILLING },
+  invoice_file_group_selection_changed: FILE_CHANGED,
+  invoice_file_credit_deduction_changed: { message: 'Ingen fil skapades: kreditnotornas avdrag ändrades medan filen skapades. Skapa filen igen.', ...BILLING },
+  invoice_file_rows_invalid: FILE_CHANGED,
+  invoice_file_invoice_mirror_missing: { message: 'Ingen fil skapades: en faktura i urvalet saknas eller är återkallad. Ladda om sidan och bered fakturan på nytt.', ...BILLING },
+  invoice_file_prepare_forbidden: 'Du saknar behörighet att skapa fakturafiler i bolaget. Be bolagets administratör om behörigheten att exportera fakturor.',
 }
 
 function entry(code: string): DatabaseRefusal | null {
