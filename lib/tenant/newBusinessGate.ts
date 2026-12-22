@@ -9,10 +9,11 @@
 // eller, där ett fel ska avbryta:
 //   await assertCompanyNewBusinessAllowed({ companyId, actorRole: 'supplier', action: 'contract_sign' })
 //
-// Tre saker att veta:
+// Fyra saker att veta:
 // - `proceed` avgör om anroparen får gå vidare. `outcome` är alltid det rätta svaret, även när spärren är av.
 //   Spärren är av tills en plattformsadministratör slår på den på /admin/ediel/readiness.
 // - `handlägg` betyder att en handläggare ska ta ärendet. Det är inte ett ja, och det får inte stoppas i tysthet.
+// - Ett felaktigt anrop ger alltid ett fel, även när spärren är av: okänd åtgärd, kod eller bolag, eller ett avtal med meddelande.
 // - Fråga inte när kunden själv ångrar sig, säger upp eller flyttar. Det ska alltid tas emot.
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -20,16 +21,21 @@ import { supabaseService } from '@/lib/supabase/service'
 export type NewBusinessRole = 'supplier' | 'esco' | 'electricity_supplier' | 'energy_service_company'
 
 /** Vad bolaget vill göra. Kundens egna åtgärder finns inte här, eftersom de aldrig spärras. */
-export type NewBusinessAction = 'contract_sign' | 'contract_terminate_by_company' | 'contract_rescind_by_company' | 'ediel_send'
+export type NewBusinessContractAction = 'contract_sign' | 'contract_terminate_by_company' | 'contract_rescind_by_company'
+export type NewBusinessAction = NewBusinessContractAction | 'ediel_send'
 
 export type NewBusinessMessage = {
-  /** Z03, Z08, Z09, Z13 eller Z18. Andra koder är inga nya affärer och tillåts. */
-  code: string
-  /** Till exempel L, LK, C, H, D eller B. Utelämnad variant behandlas som det fall som har en egen frist. */
-  variant?: string | null
-  /** För Z09B: om den följer på en mottagen Z04D för samma mätpunkt. */
+  /** Koden utan variant. Andra koder är inga nya affärer och ska inte frågas om. */
+  code: 'Z03' | 'Z08' | 'Z09' | 'Z13' | 'Z18'
+  /** Utelämnad eller okänd variant ger handlägg när bolaget inte är godkänt. */
+  variant?: 'L' | 'LK' | 'C' | 'H' | 'B' | 'D' | 'E' | 'F' | 'G' | 'V' | 'VH' | 'S' | null
+  /** För Z09B: om den följer på en mottagen Z04D för samma mätpunkt. Utelämnad betyder att det inte går att avgöra. */
   followsZ04d?: boolean | null
 }
+
+/** Ett meddelande hör till ediel_send och bara dit. Nya affärer avgörs av PRODAT; UTILTS (E66) har en egen status på adminsidan. */
+export type NewBusinessQuestion = { companyId: string; actorRole: NewBusinessRole; messageFamily?: 'PRODAT' }
+  & ({ action: NewBusinessContractAction; message?: null } | { action: 'ediel_send'; message: NewBusinessMessage })
 
 export type NewBusinessDecision = {
   rule: 'NY.68'
@@ -73,9 +79,9 @@ type DecisionRpc = 'company_new_business_decision_v1' | 'ediel_new_business_mess
 
 async function decide(name: DecisionRpc, args: Record<string, unknown>): Promise<NewBusinessDecision> {
   const call = supabaseService.rpc.bind(supabaseService) as unknown as
-    (name: DecisionRpc, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
+    (name: DecisionRpc, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>
   const { data, error } = await call(name, args)
-  if (error) throw error
+  if (error) throw Object.assign(new Error(error.message, { cause: error }), { code: error.code })
   const decision = data as NewBusinessDecision | null
   // Ett svar som inte går att läsa är aldrig ett ja.
   if (!decision || typeof decision.proceed !== 'boolean' || !['tillåt', 'stoppa', 'handlägg'].includes(decision.outcome)) {
@@ -84,27 +90,20 @@ async function decide(name: DecisionRpc, args: Record<string, unknown>): Promise
   return decision
 }
 
-export async function getCompanyNewBusinessDecision(input: {
-  companyId: string
-  actorRole: NewBusinessRole
-  action: NewBusinessAction
-  /** PRODAT avgör nya affärer. UTILTS (E66) har en egen status som inte påverkar PRODAT. */
-  messageFamily?: 'PRODAT' | 'UTILTS'
-  /** Krävs för ediel_send. Lämnas tom för avtal. */
-  message?: NewBusinessMessage | null
-}): Promise<NewBusinessDecision> {
+export async function getCompanyNewBusinessDecision(input: NewBusinessQuestion): Promise<NewBusinessDecision> {
   if (!input.companyId) throw new Error('company_new_business_company_required')
-  if (input.action === 'ediel_send' && !input.message?.code) throw new Error('company_new_business_message_required')
+  // Databasen prövar åtgärden, koden, rollen och bolaget. Familjen är inte ett val där, så den prövas här.
+  if ((input.messageFamily ?? 'PRODAT') !== 'PRODAT') throw new Error('company_new_business_family_invalid')
   return decide('company_new_business_decision_v1', {
     p_company_id: input.companyId,
     p_actor_role: input.actorRole,
-    p_message_family: input.messageFamily ?? 'PRODAT',
+    p_action: input.action,
     p_message: input.message ?? null,
   })
 }
 
 /** Avbryter med ett läsbart fel när spärren är på och svaret inte är tillåt. */
-export async function assertCompanyNewBusinessAllowed(input: Parameters<typeof getCompanyNewBusinessDecision>[0]): Promise<NewBusinessDecision> {
+export async function assertCompanyNewBusinessAllowed(input: NewBusinessQuestion): Promise<NewBusinessDecision> {
   const decision = await getCompanyNewBusinessDecision(input)
   if (!decision.proceed) throw new CompanyNewBusinessBlockedError(decision, input.action)
   return decision

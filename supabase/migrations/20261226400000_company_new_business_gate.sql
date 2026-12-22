@@ -60,6 +60,7 @@ ALTER TABLE public.ediel_agt_readiness
   ADD COLUMN evidence_approved_by uuid,
   ADD COLUMN evidence_approved_at timestamptz,
   ADD COLUMN previously_approved_at timestamptz,
+  ADD COLUMN evidence_links jsonb NOT NULL DEFAULT '{}'::jsonb,
   ADD COLUMN identity_snapshot jsonb NOT NULL DEFAULT '{}'::jsonb,
   ADD CONSTRAINT ediel_agt_readiness_portal_status_check CHECK (portal_status IS NULL OR portal_status IN ('approved','under_test','not_approved')),
   ADD CONSTRAINT ediel_agt_readiness_portal_registered_check CHECK ((portal_status IS NULL) = (portal_status_at IS NULL)
@@ -79,6 +80,7 @@ ALTER TABLE public.ediel_agt_readiness
 COMMENT ON COLUMN public.ediel_agt_readiness.portal_unb_ediel_id IS 'Avsändarens id i UNB som beviset gäller. Subadress står efter kolon när en sådan används.';
 COMMENT ON COLUMN public.ediel_agt_readiness.portal_transport_agent_ediel_id IS 'Ombudets Ediel-id som beviset gäller. NULL betyder att bolaget sänder utan ombud.';
 COMMENT ON COLUMN public.ediel_agt_readiness.identity_snapshot IS 'Senast kända uppgifter i drift. Triggrarna jämför med dem för att se en ändring.';
+COMMENT ON COLUMN public.ediel_agt_readiness.evidence_links IS 'När varje bevislänk registrerades första gången. En länk från före den senaste ändringen eller det senaste godkännandet är ett gammalt bevis och kan inte användas igen. Bara triggern skriver.';
 
 -- Rollen skrivs på flera sätt i databasen. Registret använder supplier och esco.
 CREATE FUNCTION gridex_ediel_readiness.new_business_role_v1(p_role text) RETURNS text
@@ -87,32 +89,58 @@ LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
   WHEN 'esco' THEN 'esco' WHEN 'energy_service_company' THEN 'esco' WHEN 'dgi' THEN 'esco' END
 $$;
 
--- Bolagets uppgifter i drift just nu. En uppgift som inte går att avgöra utelämnas.
--- Ombudet är NULL när bolaget sänder själv. edielAddresses är alla adresser som kan gälla.
-CREATE FUNCTION gridex_ediel_readiness.current_portal_identity_v1(p_company_id uuid, p_actor_role text, p_message_family text) RETURNS jsonb
+-- Bolagets uppgifter i drift vid en tidpunkt. En uppgift som inte går att avgöra utelämnas.
+-- Ombudet är NULL när bolaget sänder själv. unbEdielIds och edielAddresses är alla som kan gälla.
+CREATE FUNCTION gridex_ediel_readiness.current_portal_identity_v1(p_company_id uuid, p_actor_role text, p_message_family text, p_at timestamptz DEFAULT clock_timestamp()) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE
- result jsonb:='{}'; legal text[]; legal_since timestamptz; agents uuid[]; agent_since timestamptz; agent_ids text[]; addresses text[]; own_unb text;
- s public.ediel_new_business_gate_settings%rowtype; system_name text; system_version text;
+ result jsonb:=jsonb_build_object('takenAt',p_at); v_role text:=gridex_ediel_readiness.new_business_role_v1(p_actor_role); legal text[]; agents uuid[]; agent_ids text[]; unb text;
+ setting_in_use boolean; subaddresses text[]; addresses text[]; s public.ediel_new_business_gate_settings%rowtype; system_name text; system_version text;
 BEGIN
- SELECT array_agg(DISTINCT btrim(i.identifier_value)||coalesce(':'||nullif(btrim(i.subaddress),''),'')),max(i.valid_from) INTO legal,legal_since
+ SELECT array_agg(DISTINCT btrim(i.identifier_value)) INTO legal
  FROM public.tenant_actor_identifiers i WHERE i.company_id=p_company_id AND i.environment='production' AND i.identifier_type='EdielId'
-  AND i.valid_from<=now() AND (i.valid_to IS NULL OR i.valid_to>now());
- IF cardinality(legal)=1 THEN own_unb:=legal[1];result:=jsonb_build_object('legalEdielId',split_part(own_unb,':',1)); END IF;
+  AND i.valid_from<=p_at AND (i.valid_to IS NULL OR i.valid_to>p_at);
+ IF cardinality(legal)=1 THEN result:=result||jsonb_build_object('legalEdielId',legal[1]); END IF;
 
- SELECT array_agg(DISTINCT r.counterparty_actor_id),max(r.valid_from) INTO agents,agent_since FROM public.tenant_counterparty_relations r
+ SELECT array_agg(DISTINCT r.counterparty_actor_id) INTO agents FROM public.tenant_counterparty_relations r
  WHERE r.company_id=p_company_id AND r.environment='production' AND r.relation_type='ediel_transport_agent' AND r.is_enabled
-  AND r.valid_from<=now() AND (r.valid_to IS NULL OR r.valid_to>now())
-  AND EXISTS(SELECT FROM unnest(r.mandate_roles) m(role) WHERE gridex_ediel_readiness.new_business_role_v1(m.role)=gridex_ediel_readiness.new_business_role_v1(p_actor_role));
+  AND r.valid_from<=p_at AND (r.valid_to IS NULL OR r.valid_to>p_at)
+  AND EXISTS(SELECT FROM unnest(r.mandate_roles) m(role) WHERE gridex_ediel_readiness.new_business_role_v1(m.role)=v_role);
  IF agents IS NULL THEN
   result:=result||jsonb_build_object('transportAgentEdielId',NULL);
-  IF own_unb IS NOT NULL THEN result:=result||jsonb_build_object('unbEdielId',own_unb); END IF;
+  unb:=result->>'legalEdielId';
  ELSIF cardinality(agents)=1 THEN
   SELECT array_agg(DISTINCT btrim(i.identifier_value)) INTO agent_ids FROM public.platform_actor_identifiers i
-  WHERE i.actor_id=agents[1] AND i.identifier_type='EdielId' AND (i.valid_from IS NULL OR i.valid_from<=current_date) AND (i.valid_to IS NULL OR i.valid_to>=current_date);
-  IF cardinality(agent_ids)=1 THEN result:=result||jsonb_build_object('transportAgentEdielId',agent_ids[1],'unbEdielId',agent_ids[1]); END IF;
+  WHERE i.actor_id=agents[1] AND i.identifier_type='EdielId' AND (i.valid_from IS NULL OR i.valid_from<=p_at::date) AND (i.valid_to IS NULL OR i.valid_to>=p_at::date);
+  IF cardinality(agent_ids)=1 THEN unb:=agent_ids[1];result:=result||jsonb_build_object('transportAgentEdielId',unb); END IF;
  END IF;
- IF greatest(legal_since,agent_since) IS NOT NULL THEN result:=result||jsonb_build_object('identitySince',greatest(legal_since,agent_since)); END IF;
+
+ -- Alla subadresser som sändningen kan använda. Z08, Z09, Z13 och Z18 läser ruttens först och annars avsändarinställningens
+ -- (routeRegistry.ts, actorRegistry.ts). Z03 läser inställningens först (routeDecisionEngine.ts). Därför räknas inställningens
+ -- alltid och ruttens när den har en egen. Kolumnerna läses i samma ordning som där.
+ SELECT coalesce(bool_or(x.in_use),true),array_agg(DISTINCT x.subaddress) FILTER (WHERE x.in_use AND x.subaddress IS NOT NULL) INTO setting_in_use,subaddresses FROM (
+  SELECT a.is_active AND (a.valid_from IS NULL OR a.valid_from<=p_at::date) AND (a.valid_to IS NULL OR a.valid_to>=p_at::date) AS in_use,
+   coalesce(nullif(btrim(CASE p_message_family WHEN 'PRODAT' THEN a.sender_subaddress_prodat WHEN 'UTILTS' THEN a.sender_subaddress_utilts END),''),
+    nullif(btrim(a.sender_subaddress),''),nullif(btrim(a.sender_sub_address),'')) AS subaddress
+  FROM public.ediel_actor_settings a WHERE a.company_id=p_company_id AND a.environment='production' AND gridex_ediel_readiness.new_business_role_v1(a.actor_role)=v_role) x;
+ IF setting_in_use THEN
+  SELECT array_agg(y.item) INTO subaddresses FROM (
+   SELECT unnest(subaddresses) AS item
+   UNION SELECT coalesce(x.own,'') FROM (SELECT coalesce(nullif(btrim(p.sender_subaddress),''),nullif(btrim(p.sender_sub_address),'')) AS own
+     FROM public.ediel_route_profiles p WHERE p.company_id=p_company_id AND p.environment='production' AND p.is_enabled AND p.is_active IS NOT FALSE
+      AND (p.message_family IS NULL OR p.message_family=p_message_family)
+      AND NOT (p.application_reference LIKE '23-DDQ-%' AND v_role='esco' OR p.application_reference LIKE '23-DGI-%' AND v_role='supplier') IS TRUE) x
+    WHERE x.own IS NOT NULL OR subaddresses IS NULL) y;
+ END IF;
+ -- En avstängd inställning eller rutt säger inget om subadressen. Den senast kända gäller tills en ny används.
+ IF subaddresses IS NOT NULL THEN result:=result||jsonb_build_object('unbSubaddresses',to_jsonb(subaddresses));
+ ELSE
+  SELECT array_agg(DISTINCT k.item) INTO subaddresses FROM public.ediel_agt_readiness r CROSS JOIN LATERAL jsonb_array_elements_text(r.identity_snapshot->'unbSubaddresses') k(item)
+  WHERE r.company_id=p_company_id AND gridex_ediel_readiness.new_business_role_v1(r.actor_role)=v_role AND r.message_family=p_message_family;
+ END IF;
+ IF unb IS NOT NULL THEN
+  result:=result||jsonb_build_object('unbEdielIds',(SELECT jsonb_agg(unb||coalesce(':'||nullif(x.item,''),'') ORDER BY x.item) FROM unnest(coalesce(subaddresses,ARRAY[''])) x(item)));
+ END IF;
 
  -- Samma urval som avsändaren vid sändning: bolagets egen brevlåda, annars den delade.
  SELECT coalesce(array_agg(DISTINCT lower(btrim(b.email_address)) ORDER BY lower(btrim(b.email_address))) FILTER (WHERE b.company_id=p_company_id),
@@ -120,7 +148,6 @@ BEGIN
  FROM public.ediel_mailboxes b WHERE b.environment='production' AND b.is_active AND nullif(btrim(b.email_address),'') IS NOT NULL
   AND (b.company_id=p_company_id OR (b.company_id IS NULL AND b.is_shared_platform_mailbox));
  IF addresses IS NOT NULL THEN result:=result||jsonb_build_object('edielAddresses',to_jsonb(addresses)); END IF;
- IF cardinality(addresses)=1 THEN result:=result||jsonb_build_object('edielAddress',addresses[1]); END IF;
 
  SELECT * INTO s FROM public.ediel_new_business_gate_settings;
  IF p_message_family='PRODAT' THEN system_name:=s.prodat_system_name;system_version:=s.prodat_system_version;
@@ -137,23 +164,58 @@ LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
 $$;
 
 -- Uppgifter i beviset som inte stämmer med driften, och uppgifter som inte går att avgöra.
+-- Id i UNB och Ediel-adress kan vara flera. Beviset ska gälla en av dem.
 CREATE FUNCTION gridex_ediel_readiness.portal_identity_gaps_v1(p_evidence jsonb, p_current jsonb) RETURNS jsonb
 LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
  SELECT jsonb_build_object(
   'unresolved',coalesce(jsonb_agg(k ORDER BY k) FILTER (WHERE NOT known),'[]'),
   'different',coalesce(jsonb_agg(k ORDER BY k) FILTER (WHERE known AND NOT same),'[]'))
- FROM (SELECT k,CASE k WHEN 'edielAddress' THEN p_current ? 'edielAddresses' ELSE p_current ? k END AS known,
-   CASE k WHEN 'edielAddress' THEN coalesce(p_current->'edielAddresses' ? lower(p_evidence->>k),false)
-    ELSE p_evidence->>k IS NOT DISTINCT FROM p_current->>k END AS same
-  FROM unnest(ARRAY['legalEdielId','unbEdielId','transportAgentEdielId','edielAddress','systemName','systemVersion']) k) x
+ FROM (SELECT k,p_current ? coalesce(candidates,k) AS known,
+   CASE WHEN candidates IS NULL THEN p_evidence->>k IS NOT DISTINCT FROM p_current->>k ELSE coalesce(p_current->candidates ? (p_evidence->>k),false) END AS same
+  FROM (VALUES ('legalEdielId',NULL),('unbEdielId','unbEdielIds'),('transportAgentEdielId',NULL),('edielAddress','edielAddresses'),('systemName',NULL),('systemVersion',NULL)) v(k,candidates)) x
 $$;
+
+-- Vad som har ändrats mellan två tidpunkter. En uppgift som är okänd vid någon av dem räknas inte.
+-- Ett nytt id i UNB är en ändring även om det gamla finns kvar. Ediel-adressen har ändrats när ingen av de gamla finns kvar.
+-- Att just bevisets id eller adress försvinner är alltid en ändring.
+CREATE FUNCTION gridex_ediel_readiness.portal_identity_changes_v1(p_previous jsonb, p_present jsonb, p_evidence jsonb) RETURNS text[]
+LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
+ SELECT array_agg(k) FROM (
+  SELECT k FROM unnest(ARRAY['legalEdielId','transportAgentEdielId','systemName','systemVersion']) k
+   WHERE p_previous ? k AND p_present ? k AND p_previous->k IS DISTINCT FROM p_present->k
+  UNION SELECT 'unbEdielId' WHERE NOT (p_previous->'unbEdielIds') @> (p_present->'unbEdielIds')
+  UNION SELECT 'edielAddress' WHERE NOT (p_previous->'edielAddresses') ?| ARRAY(SELECT jsonb_array_elements_text(p_present->'edielAddresses')) AND p_present ? 'edielAddresses'
+  UNION SELECT k FROM (VALUES ('unbEdielId','unbEdielIds'),('edielAddress','edielAddresses')) v(k,candidates)
+   WHERE (p_previous->candidates) ? (p_evidence->>k) AND NOT (p_present->candidates) ? (p_evidence->>k)) x
+$$;
+
+-- Tidpunkter då bolagets id eller ombud byttes för att ett datum passerade. Ingen skriver något då.
+CREATE FUNCTION gridex_ediel_readiness.scheduled_identity_changes_v1(r public.ediel_agt_readiness) RETURNS SETOF timestamptz
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE boundary timestamptz; known jsonb:='{}'; present jsonb;
+BEGIN
+ FOR boundary IN
+  WITH agents AS (SELECT t.* FROM public.tenant_counterparty_relations t WHERE t.company_id=r.company_id AND t.environment='production' AND t.relation_type='ediel_transport_agent' AND t.is_enabled)
+  SELECT DISTINCT x.at FROM (
+   SELECT unnest(ARRAY[i.valid_from,i.valid_to]) FROM public.tenant_actor_identifiers i WHERE i.company_id=r.company_id AND i.environment='production' AND i.identifier_type='EdielId'
+   UNION ALL SELECT unnest(ARRAY[t.valid_from,t.valid_to]) FROM agents t
+   -- De här är hela dagar. Den sista dagen räknas in, så bytet sker dagen efter.
+   UNION ALL SELECT unnest(ARRAY[i.valid_from,i.valid_to+1])::timestamptz FROM public.platform_actor_identifiers i WHERE i.identifier_type='EdielId' AND i.actor_id IN (SELECT t.counterparty_actor_id FROM agents t)
+   UNION ALL SELECT unnest(ARRAY[a.valid_from,a.valid_to+1])::timestamptz FROM public.ediel_actor_settings a WHERE a.company_id=r.company_id AND a.environment='production' AND a.is_active) x(at)
+  WHERE isfinite(x.at) AND x.at<=clock_timestamp() ORDER BY x.at
+ LOOP
+  present:=gridex_ediel_readiness.current_portal_identity_v1(r.company_id,r.actor_role,r.message_family,boundary);
+  IF gridex_ediel_readiness.portal_identity_changes_v1(known,present,gridex_ediel_readiness.portal_evidence_identity_v1(r)) IS NOT NULL THEN RETURN NEXT boundary; END IF;
+  known:=known||present;
+ END LOOP;
+END $$;
 
 CREATE FUNCTION gridex_ediel_readiness.is_portal_lapse_source_v1(p_source_type text) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
  SELECT p_source_type IN ('production_transport_agent_change','production_unb_identity_change','production_ediel_address_change','portal_system_change','portal_status_change')
 $$;
 
--- Alla tidpunkter då ett godkännande föll bort: händelser, en satt flagga och ombudets schemalagda start och slut.
+-- Alla tidpunkter då ett godkännande föll bort: händelser, en satt flagga, ombudets start och slut och byten på ett bestämt datum.
 -- known_change är falskt när vi bara vet vad portalen visade, inte vad som ändrades.
 CREATE FUNCTION gridex_ediel_readiness.portal_lapses_v1(p_company_id uuid, p_actor_role text, p_message_family text) RETURNS TABLE(at timestamptz, known_change boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
@@ -169,6 +231,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
  SELECT b.at,true FROM public.tenant_counterparty_relations t CROSS JOIN wanted w CROSS JOIN LATERAL (VALUES (t.valid_from),(t.valid_to)) b(at)
  WHERE t.company_id=p_company_id AND t.environment='production' AND t.relation_type='ediel_transport_agent' AND t.is_enabled AND b.at<=now()
   AND EXISTS(SELECT FROM unnest(t.mandate_roles) m(role) WHERE gridex_ediel_readiness.new_business_role_v1(m.role)=w.role)
+ UNION ALL
+ SELECT c.at,true FROM public.ediel_agt_readiness r CROSS JOIN wanted w CROSS JOIN LATERAL gridex_ediel_readiness.scheduled_identity_changes_v1(r) c(at)
+ WHERE r.company_id=p_company_id AND gridex_ediel_readiness.new_business_role_v1(r.actor_role)=w.role AND r.message_family=p_message_family
 $$;
 -- Ett nytt bevis måste vara nyare än den senaste.
 CREATE FUNCTION gridex_ediel_readiness.last_portal_lapse_v1(p_company_id uuid, p_actor_role text, p_message_family text) RETURNS timestamptz
@@ -179,11 +244,12 @@ $$;
 -- Reglerna gäller varje skrivning, även från tjänsterollen.
 CREATE FUNCTION gridex_ediel_readiness.guard_portal_status_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
-DECLARE evidence_changed boolean; approving boolean; lapsed timestamptz;
+DECLARE evidence_changed boolean; approving boolean; lapsed timestamptz; first_registered timestamptz;
 BEGIN
  IF TG_OP='INSERT' THEN
   IF NEW.evidence_approved_by IS NOT NULL THEN RAISE EXCEPTION 'ediel_portal_approval_requires_second_step' USING ERRCODE='23514'; END IF;
-  NEW.identity_snapshot:=gridex_ediel_readiness.current_portal_identity_v1(NEW.company_id,NEW.actor_role,NEW.message_family)||jsonb_build_object('takenAt',clock_timestamp());
+  NEW.identity_snapshot:=gridex_ediel_readiness.current_portal_identity_v1(NEW.company_id,NEW.actor_role,NEW.message_family);
+  NEW.evidence_links:=CASE WHEN NEW.evidence_reference IS NULL THEN '{}' ELSE jsonb_build_object(NEW.evidence_reference,clock_timestamp()) END;
   RETURN NEW;
  END IF;
  IF OLD.portal_status IS NOT NULL AND (OLD.company_id,OLD.actor_role,OLD.message_family) IS DISTINCT FROM (NEW.company_id,NEW.actor_role,NEW.message_family) THEN
@@ -196,6 +262,16 @@ BEGIN
  IF NEW.evidence_approved_by IS NOT NULL AND (evidence_changed
    OR NOT approving AND (OLD.evidence_approved_by,OLD.evidence_approved_at) IS DISTINCT FROM (NEW.evidence_approved_by,NEW.evidence_approved_at)) THEN
   RAISE EXCEPTION 'ediel_portal_evidence_changed_after_approval' USING ERRCODE='23514';
+ END IF;
+ -- Datumet på beviset skriver person 1 själv. Därför räknas också när länken först registrerades hos bolaget.
+ NEW.evidence_links:=OLD.evidence_links;
+ IF evidence_changed AND NEW.evidence_reference IS NOT NULL THEN
+  SELECT min((x.evidence_links->>NEW.evidence_reference)::timestamptz) INTO first_registered FROM public.ediel_agt_readiness x WHERE x.company_id=NEW.company_id;
+  IF NEW.portal_status='approved' AND first_registered<=greatest(OLD.evidence_approved_at,OLD.previously_approved_at,
+    gridex_ediel_readiness.last_portal_lapse_v1(OLD.company_id,OLD.actor_role,OLD.message_family)) THEN
+   RAISE EXCEPTION 'ediel_portal_evidence_already_used' USING ERRCODE='23514';
+  END IF;
+  NEW.evidence_links:=jsonb_build_object(NEW.evidence_reference,clock_timestamp())||OLD.evidence_links;
  END IF;
  IF approving THEN
   lapsed:=gridex_ediel_readiness.last_portal_lapse_v1(OLD.company_id,OLD.actor_role,OLD.message_family);
@@ -219,7 +295,7 @@ BEGIN
  IF NOT gridex_ediel_readiness.is_portal_lapse_source_v1(NEW.source_type) THEN RETURN NULL; END IF;
  UPDATE public.ediel_agt_readiness r SET needs_retest=true,retest_reason=NEW.reason,invalidated_at=greatest(r.invalidated_at,NEW.created_at),
   invalidated_by=NEW.created_by,invalidation_source=NEW.source_type,updated_at=clock_timestamp(),
-  identity_snapshot=r.identity_snapshot||gridex_ediel_readiness.current_portal_identity_v1(r.company_id,r.actor_role,r.message_family)||jsonb_build_object('takenAt',clock_timestamp())
+  identity_snapshot=r.identity_snapshot||gridex_ediel_readiness.current_portal_identity_v1(r.company_id,r.actor_role,r.message_family)
  WHERE r.company_id=NEW.company_id
   AND (NEW.actor_role IS NULL OR gridex_ediel_readiness.new_business_role_v1(NEW.actor_role)=gridex_ediel_readiness.new_business_role_v1(r.actor_role))
   AND (NEW.message_family IS NULL OR NEW.message_family=r.message_family)
@@ -230,37 +306,32 @@ CREATE TRIGGER ediel_retest_invalidations_portal_lapse AFTER INSERT ON public.ed
  FOR EACH ROW EXECUTE FUNCTION gridex_ediel_readiness.apply_portal_lapse_v1();
 
 -- Jämför driften med senast kända uppgifter och skriver en händelse per ändring. p_company_id NULL: alla bolag.
+-- p_written: anropet kommer av en skrivning som just gjordes. Då räknas ändringen också från nu.
 -- En uppgift som tillfälligt inte går att avgöra är ingen ändring; den gamla ligger kvar tills en ny finns.
-CREATE FUNCTION gridex_ediel_readiness.reconcile_portal_identity_v1(p_company_id uuid) RETURNS integer
+CREATE FUNCTION gridex_ediel_readiness.reconcile_portal_identity_v1(p_company_id uuid, p_written boolean) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
-DECLARE r public.ediel_agt_readiness%rowtype; present jsonb; previous jsonb; changed text[]; kind record; lapsed integer:=0; since timestamptz;
+DECLARE r public.ediel_agt_readiness%rowtype; present jsonb; changed text[]; lapsed integer:=0;
 BEGIN
  FOR r IN SELECT x.* FROM public.ediel_agt_readiness x WHERE (p_company_id IS NULL OR x.company_id=p_company_id)
    AND EXISTS(SELECT FROM public.companies c WHERE c.id=x.company_id) ORDER BY x.company_id,x.actor_role,x.message_family FOR UPDATE LOOP
   present:=gridex_ediel_readiness.current_portal_identity_v1(r.company_id,r.actor_role,r.message_family);
-  previous:=r.identity_snapshot;
-  SELECT array_agg(k) INTO changed FROM unnest(ARRAY['legalEdielId','unbEdielId','transportAgentEdielId','edielAddress','systemName','systemVersion']) k
-   WHERE previous ? k AND present ? k AND previous->k IS DISTINCT FROM present->k;
-  IF changed IS NULL OR r.portal_status IS NULL THEN
-   IF previous||present IS DISTINCT FROM previous THEN
-    UPDATE public.ediel_agt_readiness SET identity_snapshot=previous||present||jsonb_build_object('takenAt',clock_timestamp()) WHERE id=r.id;
-   END IF;
-   CONTINUE;
-  END IF;
-  since:=(present->>'identitySince')::timestamptz;
-  FOR kind IN SELECT * FROM (VALUES
-    ('production_unb_identity_change',ARRAY['legalEdielId','unbEdielId','transportAgentEdielId'],'Bolagets Ediel-id, ombud eller id i UNB har ändrats. Nytt aktörstest krävs.'),
-    ('production_ediel_address_change',ARRAY['edielAddress'],'Ediel-adressen har ändrats. Nytt aktörstest krävs.'),
-    ('portal_system_change',ARRAY['systemName','systemVersion'],'Systemet eller versionen i Edielportalen har ändrats. Nytt aktörstest krävs.')) v(source_type,keys,reason)
-   WHERE v.keys && changed LOOP
+  changed:=gridex_ediel_readiness.portal_identity_changes_v1(r.identity_snapshot,present,gridex_ediel_readiness.portal_evidence_identity_v1(r));
+  IF r.portal_status IS NOT NULL AND changed IS NOT NULL THEN
+   -- En ändring på ett bestämt datum räknas från det datumet, inte från när den upptäcktes. Annars blir varje nytt bevis för gammalt.
    INSERT INTO public.ediel_retest_invalidations(company_id,actor_role,message_family,source_type,source_id,reason,created_at)
-   VALUES(r.company_id,r.actor_role,r.message_family,kind.source_type,r.id,kind.reason,
-    -- En schemalagd ändring räknas från dagen den började gälla, inte från när den upptäcktes.
-    CASE WHEN kind.source_type='production_unb_identity_change' AND since>(previous->>'takenAt')::timestamptz AND since<=clock_timestamp() THEN since ELSE clock_timestamp() END);
-  END LOOP;
-  -- Beviset kan vara nyare än en schemalagd ändring. Uppgifterna ska ändå följa med.
-  UPDATE public.ediel_agt_readiness SET identity_snapshot=previous||present||jsonb_build_object('takenAt',clock_timestamp()) WHERE id=r.id;
-  lapsed:=lapsed+1;
+   SELECT r.company_id,r.actor_role,r.message_family,v.source_type,r.id,v.reason,coalesce(c.at,clock_timestamp()) FROM (VALUES
+     ('production_unb_identity_change',ARRAY['legalEdielId','unbEdielId','transportAgentEdielId'],'Bolagets Ediel-id, ombud eller id i UNB har ändrats. Nytt aktörstest krävs.'),
+     ('production_ediel_address_change',ARRAY['edielAddress'],'Ediel-adressen har ändrats. Nytt aktörstest krävs.'),
+     ('portal_system_change',ARRAY['systemName','systemVersion'],'Systemet eller versionen i Edielportalen har ändrats. Nytt aktörstest krävs.')) v(source_type,keys,reason)
+    LEFT JOIN LATERAL (SELECT x.at FROM gridex_ediel_readiness.scheduled_identity_changes_v1(r) x(at) WHERE v.source_type='production_unb_identity_change' AND x.at>(r.identity_snapshot->>'takenAt')::timestamptz
+     UNION ALL SELECT clock_timestamp() WHERE p_written) c ON true
+    WHERE v.keys && changed;
+   lapsed:=lapsed+1;
+  END IF;
+  -- Beviset kan vara nyare än en ändring på ett bestämt datum. Uppgifterna ska ändå följa med.
+  IF r.identity_snapshot||(present-'takenAt') IS DISTINCT FROM r.identity_snapshot THEN
+   UPDATE public.ediel_agt_readiness SET identity_snapshot=r.identity_snapshot||present WHERE id=r.id;
+  END IF;
  END LOOP;
  RETURN lapsed;
 END $$;
@@ -280,8 +351,8 @@ BEGIN
    coalesce(bool_or(x.item->>'company_id' IS NULL AND TG_TABLE_NAME='ediel_mailboxes' AND x.item->>'is_shared_platform_mailbox'='true'),false)
    INTO companies,everyone FROM (VALUES (before_row),(after_row)) x(item) WHERE x.item->>'environment'='production';
  END IF;
- IF everyone THEN PERFORM gridex_ediel_readiness.reconcile_portal_identity_v1(NULL);RETURN NULL; END IF;
- FOREACH company IN ARRAY coalesce(companies,ARRAY[]::uuid[]) LOOP PERFORM gridex_ediel_readiness.reconcile_portal_identity_v1(company); END LOOP;
+ IF everyone THEN PERFORM gridex_ediel_readiness.reconcile_portal_identity_v1(NULL,true);RETURN NULL; END IF;
+ FOREACH company IN ARRAY coalesce(companies,ARRAY[]::uuid[]) LOOP PERFORM gridex_ediel_readiness.reconcile_portal_identity_v1(company,true); END LOOP;
  RETURN NULL;
 END $$;
 CREATE TRIGGER ediel_portal_identity_changed AFTER INSERT OR DELETE OR UPDATE ON public.tenant_actor_identifiers
@@ -292,20 +363,11 @@ CREATE TRIGGER ediel_portal_identity_changed AFTER INSERT OR DELETE OR UPDATE OF
 CREATE TRIGGER ediel_portal_identity_changed AFTER INSERT OR DELETE OR UPDATE OF company_id,environment,email_address,is_active,is_shared_platform_mailbox ON public.ediel_mailboxes
  FOR EACH ROW EXECUTE FUNCTION gridex_ediel_readiness.portal_identity_changed_v1();
 
--- Ändrad egen subadress på en rutt i drift ändrar avsändaren i UNB.
-CREATE FUNCTION gridex_ediel_readiness.portal_route_subaddress_changed_v1() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
-BEGIN
- INSERT INTO public.ediel_retest_invalidations(company_id,message_family,source_type,source_id,reason,created_by,created_at)
- SELECT NEW.company_id,f.family,'production_unb_identity_change',NEW.id,'Bolagets subadress i UNB har ändrats. Nytt aktörstest krävs.',NEW.updated_by,clock_timestamp()
- FROM unnest(ARRAY['PRODAT','UTILTS']) f(family) WHERE NEW.message_family IS NULL OR NEW.message_family=f.family;
- RETURN NULL;
-END $$;
-CREATE TRIGGER ediel_portal_route_subaddress_changed AFTER UPDATE OF sender_sub_address,sender_subaddress,own_subaddress ON public.ediel_route_profiles
- FOR EACH ROW WHEN (OLD.environment='production' AND NEW.environment='production' AND OLD.is_enabled AND NEW.is_enabled AND NEW.company_id IS NOT NULL
-  AND coalesce(nullif(btrim(OLD.sender_sub_address),''),nullif(btrim(OLD.sender_subaddress),''),nullif(btrim(OLD.own_subaddress),''))
-   IS DISTINCT FROM coalesce(nullif(btrim(NEW.sender_sub_address),''),nullif(btrim(NEW.sender_subaddress),''),nullif(btrim(NEW.own_subaddress),'')))
- EXECUTE FUNCTION gridex_ediel_readiness.portal_route_subaddress_changed_v1();
+-- Bolagets subadress i UNB kommer från avsändarinställningen eller rutten. Även en ny rutt och en rutt som slås på räknas.
+CREATE TRIGGER ediel_portal_identity_changed AFTER INSERT OR DELETE OR UPDATE OF company_id,environment,is_enabled,is_active,message_family,application_reference,sender_subaddress,sender_sub_address
+ ON public.ediel_route_profiles FOR EACH ROW EXECUTE FUNCTION gridex_ediel_readiness.portal_identity_changed_v1();
+CREATE TRIGGER ediel_portal_identity_changed AFTER INSERT OR DELETE OR UPDATE OF company_id,environment,is_active,actor_role,valid_from,valid_to,sender_subaddress,sender_sub_address,sender_subaddress_prodat,sender_subaddress_utilts
+ ON public.ediel_actor_settings FOR EACH ROW EXECUTE FUNCTION gridex_ediel_readiness.portal_identity_changed_v1();
 
 CREATE FUNCTION gridex_ediel_readiness.new_business_gate_enabled_v1() RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
@@ -330,40 +392,34 @@ BEGIN
  RETURN ((p_from AT TIME ZONE 'Europe/Stockholm')::date+(gridex_ediel_rules.param('AGT-OMTEST-FRIST','langd',p_from)#>>'{}')::integer+time '23:59:59.999') AT TIME ZONE 'Europe/Stockholm';
 END $$;
 
--- Den gemensamma frågan. Alla kanaler frågar här, ingen räknar själv.
---   p_actor_role      supplier (elhandlare) eller esco (energitjänst). Övriga skrivsätt för samma roller går också.
---   p_message_family  PRODAT (nya affärer) eller UTILTS (E66). De har var sin status och påverkar inte varandra.
---   p_message         NULL för avtal. För ett meddelande: {"code":"Z09","variant":"B","followsZ04d":true}.
--- Svaret:
+-- Svaret för en roll och en meddelandetyp. Bara den här migreringens egna funktioner anropar den; kanalerna frågar
+-- company_new_business_decision_v1. PRODAT (nya affärer) och UTILTS (E66) har var sin status och påverkar inte varandra.
+--   p_message   NULL för avtal. Annars code, variant, followsZ04d och unbSender: filens avsändare i UNB (id, och subadress
+--               efter kolon), som ska vara bevisets.
 --   outcome     tillåt | stoppa | handlägg. Alltid det rätta svaret, även när spärren är av.
 --   enforced    om spärren är på.
 --   proceed     om anroparen får gå vidare: outcome är tillåt eller spärren är av.
 --   deadlineAt  slutet av den dag då ett nytt aktörstest senast ska vara godkänt, två veckor efter ändringen.
 --               Finns bara när ett tidigare godkännande har fallit bort.
 --   evidenceAfter  ett nytt bevis måste vara daterat efter den här tidpunkten.
-CREATE FUNCTION public.company_new_business_decision_v1(p_company_id uuid, p_actor_role text, p_message_family text DEFAULT 'PRODAT', p_message jsonb DEFAULT NULL) RETURNS jsonb
+CREATE FUNCTION gridex_ediel_readiness.new_business_status_v1(p_company_id uuid, p_actor_role text, p_message_family text, p_message jsonb DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE
- v_role text:=gridex_ediel_readiness.new_business_role_v1(p_actor_role); v_family text:=upper(btrim(p_message_family)); v_code text:=upper(p_message->>'code'); v_variant text:=upper(p_message->>'variant');
+ v_role text:=gridex_ediel_readiness.new_business_role_v1(p_actor_role); v_family text:=p_message_family; v_code text:=p_message->>'code'; v_variant text:=upper(btrim(p_message->>'variant'));
  r public.ediel_agt_readiness%rowtype; gaps jsonb:='{"unresolved":[],"different":[]}'; v_status text; v_reason text; v_text text; v_outcome text; lapsed timestamptz;
- missing text[]:=ARRAY[]::text[]; enforced boolean; present jsonb; since timestamptz; lapse_start timestamptz;
+ missing text[]:=ARRAY[]::text[]; enforced boolean; lapse_start timestamptz;
 BEGIN
- IF p_company_id IS NULL OR v_role IS NULL OR v_family IS NULL OR v_family NOT IN ('PRODAT','UTILTS') OR (p_message IS NOT NULL AND v_code IS NULL) THEN
+ IF p_company_id IS NULL OR v_role IS NULL OR v_family IS NULL OR v_family NOT IN ('PRODAT','UTILTS') THEN
   RAISE EXCEPTION 'company_new_business_input_invalid' USING ERRCODE='22023';
- END IF;
- IF p_message IS NOT NULL AND (v_family<>'PRODAT' OR v_code NOT IN ('Z03','Z08','Z09','Z13','Z18')) THEN
-  RETURN gridex_ediel_readiness.not_new_business_v1(p_company_id,v_role,v_family);
  END IF;
  enforced:=gridex_ediel_readiness.new_business_gate_enabled_v1();
  SELECT x.* INTO r FROM public.ediel_agt_readiness x WHERE x.company_id=p_company_id AND x.message_family=v_family
   AND gridex_ediel_readiness.new_business_role_v1(x.actor_role)=v_role ORDER BY (x.portal_status IS NOT NULL) DESC,(x.actor_role=v_role) DESC,x.id LIMIT 1;
  lapsed:=gridex_ediel_readiness.last_portal_lapse_v1(p_company_id,v_role,v_family);
  IF r.portal_status='approved' THEN
-  present:=gridex_ediel_readiness.current_portal_identity_v1(p_company_id,v_role,v_family);
-  gaps:=gridex_ediel_readiness.portal_identity_gaps_v1(gridex_ediel_readiness.portal_evidence_identity_v1(r),present);
-  -- En schemalagd ändring av id gäller från sin startdag, även innan någon skrivning har noterat den.
-  since:=(present->>'identitySince')::timestamptz;
-  IF jsonb_array_length(gaps->'different')>0 AND since>r.portal_status_at THEN lapsed:=greatest(lapsed,since); ELSE since:=NULL; END IF;
+  gaps:=gridex_ediel_readiness.portal_identity_gaps_v1(gridex_ediel_readiness.portal_evidence_identity_v1(r),gridex_ediel_readiness.current_portal_identity_v1(p_company_id,r.actor_role,v_family));
+  -- Bolaget kan ha flera rutter. En fil med en annan avsändare än bevisets omfattas inte av godkännandet.
+  IF p_message->>'unbSender'<>r.portal_unb_ediel_id AND NOT (gaps->'different') ? 'unbEdielId' THEN gaps:=jsonb_set(gaps,'{different}',(gaps->'different')||'["unbEdielId"]'); END IF;
  END IF;
  IF r.portal_status IS NULL THEN
   v_status:=CASE WHEN r.needs_retest THEN 'under_test' ELSE 'not_approved' END;v_reason:='portal_status_missing';
@@ -390,22 +446,42 @@ BEGIN
  -- eller av att någon registrerar något. Saknas ett godkännande hos oss räknas den senast kända ändringen, annars portalens datum.
  IF v_status='under_test' THEN
   IF coalesce(r.evidence_approved_at,r.previously_approved_at) IS NOT NULL THEN
-   SELECT least(min(l.at),since) INTO lapse_start FROM gridex_ediel_readiness.portal_lapses_v1(p_company_id,v_role,v_family) l
+   SELECT min(l.at) INTO lapse_start FROM gridex_ediel_readiness.portal_lapses_v1(p_company_id,v_role,v_family) l
     WHERE l.at>=CASE WHEN r.evidence_approved_at IS NOT NULL THEN r.portal_status_at ELSE r.previously_approved_at END;
   ELSIF r.portal_status='under_test' THEN
    SELECT coalesce(max(l.at) FILTER (WHERE l.known_change AND l.at<=r.portal_status_at),r.portal_status_at) INTO lapse_start FROM gridex_ediel_readiness.portal_lapses_v1(p_company_id,v_role,v_family) l;
   END IF;
  END IF;
- -- Avslut, hävning och mottagningsplikt har egna frister. De går till en handläggare i stället för att bara stoppas.
- -- Ett okänt undantag behandlas som ett undantag, så att ingen frist passerar i tysthet.
+ -- Ett avtal stoppas, och det gör de varianter som står här. Återtagande (Z03C), hävning och uppsägning (Z08) och mottagningsplikt
+ -- (Z09D, och Z09B efter Z04D) har egna frister och går till en handläggare. Dit går också en tom eller okänd kod eller variant,
+ -- och Z09B när det inte går att avgöra om en Z04D har kommit, så att ingen frist passerar i tysthet.
  v_outcome:=CASE WHEN v_status='approved' THEN 'tillåt'
-  WHEN (v_code='Z03' AND coalesce(v_variant,'C')='C') OR (v_code='Z08' AND coalesce(v_variant,'H')='H')
-   OR (v_code='Z09' AND (coalesce(v_variant,'D')='D' OR (v_variant='B' AND coalesce((p_message->>'followsZ04d')::boolean,true)))) THEN 'handlägg'
-  ELSE 'stoppa' END;
+  WHEN p_message IS NULL OR v_code||':'||v_variant IN ('Z03:L','Z03:LK','Z03:H','Z09:E','Z09:F','Z09:G','Z13:V','Z13:VH','Z13:S','Z18:V','Z18:S')
+   OR (v_code='Z09' AND v_variant='B' AND NOT (p_message->>'followsZ04d')::boolean) THEN 'stoppa'
+  ELSE 'handlägg' END;
  RETURN jsonb_build_object('rule','NY.68','companyId',p_company_id,'actorRole',v_role,'messageFamily',v_family,'outcome',v_outcome,'enforced',enforced,
   'proceed',v_outcome='tillåt' OR NOT enforced,'status',v_status,'reasonCode',v_reason,'message',v_text,'approvedAt',CASE WHEN v_status='approved' THEN r.portal_status_at END,
   'lapsedAt',lapse_start,'deadlineAt',gridex_ediel_readiness.portal_retest_until_v1(lapse_start),
   'evidenceAfter',CASE WHEN v_status<>'approved' THEN lapsed END,'evidenceReference',r.evidence_reference,'missing',to_jsonb(missing),'differs',gaps->'different','unresolved',gaps->'unresolved');
+END $$;
+
+-- Den gemensamma frågan. Avtal, kundportal, API, kundtjänst och Ediel frågar här, ingen räknar själv.
+--   p_actor_role  supplier (elhandlare) eller esco (energitjänst). Övriga skrivsätt för samma roller går också.
+--   p_action      contract_sign, contract_terminate_by_company, contract_rescind_by_company eller ediel_send.
+--   p_message     bara för ediel_send: {"code":"Z09","variant":"B","followsZ04d":true}. Koden är Z03, Z08, Z09, Z13 eller Z18.
+-- Ett felaktigt anrop ger ett fel, aldrig ett ja, även när spärren är av. Övriga koder är inga nya affärer och ska inte frågas om;
+-- sändningen släpper dem själv i ediel_new_business_message_decision_v1.
+CREATE FUNCTION public.company_new_business_decision_v1(p_company_id uuid, p_actor_role text, p_action text, p_message jsonb DEFAULT NULL) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE v_code text:=upper(btrim(p_message->>'code'));
+BEGIN
+ IF p_action='ediel_send' THEN
+  IF v_code IS NULL OR v_code NOT IN ('Z03','Z08','Z09','Z13','Z18') THEN RAISE EXCEPTION 'company_new_business_message_code_invalid' USING ERRCODE='22023'; END IF;
+ ELSIF p_action IN ('contract_sign','contract_terminate_by_company','contract_rescind_by_company') THEN
+  IF p_message IS NOT NULL THEN RAISE EXCEPTION 'company_new_business_message_not_allowed' USING ERRCODE='22023'; END IF;
+ ELSE RAISE EXCEPTION 'company_new_business_action_unknown' USING ERRCODE='22023'; END IF;
+ IF NOT EXISTS(SELECT FROM public.companies c WHERE c.id=p_company_id) THEN RAISE EXCEPTION 'company_new_business_company_unknown' USING ERRCODE='P0002'; END IF;
+ RETURN gridex_ediel_readiness.new_business_status_v1(p_company_id,p_actor_role,'PRODAT',p_message||jsonb_build_object('code',v_code));
 END $$;
 
 -- Samma fråga för ett färdigt meddelande. Koden, varianten och mottagaren läses i filen som ska sändas.
@@ -413,23 +489,30 @@ END $$;
 CREATE FUNCTION public.ediel_new_business_message_decision_v1(p_company_id uuid, p_message_id uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE
- m public.ediel_messages%rowtype; tokens jsonb; wire_code text; wire_receiver text; wire_reason text; code text; variant text; follows boolean; roles text[]; candidate text; found_decision jsonb; decision jsonb;
+ m public.ediel_messages%rowtype; tokens jsonb; wire_code text; wire_receiver text; wire_sender text; wire_reasons text[]; code text; variant text; follows boolean; roles text[]; candidate text; found_decision jsonb; decision jsonb;
 BEGIN
  SELECT x.* INTO m FROM public.ediel_messages x WHERE x.id=p_message_id AND x.company_id=p_company_id;
  IF NOT FOUND THEN RAISE EXCEPTION 'company_new_business_message_unknown' USING ERRCODE='P0002'; END IF;
+ -- Kvittenser, UTILTS-ERR, inkommande och testmiljön avgörs på raden. Filen behöver inte läsas.
+ IF m.direction<>'outbound' OR m.environment<>'production' OR m.message_family<>'PRODAT' THEN
+  RETURN gridex_ediel_readiness.not_new_business_v1(p_company_id,NULL,m.message_family)||jsonb_build_object('messageCode',m.message_code,'variant',NULL);
+ END IF;
  IF m.message_standard='edifact' THEN tokens:=gridex_utilts_binding.wire_tokens_v1(m.raw_payload); END IF;
- SELECT max(t#>>'{elements,1,0}') FILTER (WHERE t->>'tag'='BGM'),max(t#>>'{elements,3,0}') FILTER (WHERE t->>'tag'='UNB') INTO wire_code,wire_receiver
+ SELECT max(upper(btrim(t#>>'{elements,1,0}'))) FILTER (WHERE t->>'tag'='BGM'),max(t#>>'{elements,3,0}') FILTER (WHERE t->>'tag'='UNB'),
+  max((t#>>'{elements,2,0}')||coalesce(':'||nullif(t#>>'{elements,2,2}',''),'')) FILTER (WHERE t->>'tag'='UNB') INTO wire_code,wire_receiver,wire_sender
  FROM jsonb_array_elements(coalesce(tokens,'[]')) t;
- code:=CASE WHEN wire_code IN ('Z03','Z08','Z09','Z13','Z18') THEN wire_code ELSE m.message_code END;
- IF m.direction<>'outbound' OR m.environment<>'production' OR m.message_family<>'PRODAT' OR coalesce(code,'') NOT IN ('Z03','Z08','Z09','Z13','Z18')
-  OR coalesce(wire_receiver,m.receiver_ediel_id)='91100' THEN
+ code:=CASE WHEN wire_code IN ('Z03','Z08','Z09','Z13','Z18') THEN wire_code ELSE upper(btrim(m.message_code)) END;
+ -- Övriga PRODAT är inga nya affärer. En tom eller okänd kod är inte en av dem, och prövas.
+ IF code IN ('Z01','Z02','Z04','Z05','Z06','Z10','Z14','Z15') OR coalesce(wire_receiver,m.receiver_ediel_id)='91100' THEN
   RETURN gridex_ediel_readiness.not_new_business_v1(p_company_id,NULL,m.message_family)||jsonb_build_object('messageCode',code,'variant',NULL);
  END IF;
- SELECT max(cav.token#>>'{elements,1,0}') INTO wire_reason FROM jsonb_array_elements(tokens) WITH ORDINALITY cci(token,n)
+ SELECT array_agg(DISTINCT cav.token#>>'{elements,1,0}') INTO wire_reasons FROM jsonb_array_elements(tokens) WITH ORDINALITY cci(token,n)
   JOIN jsonb_array_elements(tokens) WITH ORDINALITY cav(token,n) ON cav.n=cci.n+1
   WHERE cci.token->>'tag'='CCI' AND cci.token#>>'{elements,2,0}'='Z13' AND cav.token->>'tag'='CAV';
- variant:=coalesce(CASE wire_reason WHEN 'Z22' THEN 'L' WHEN 'Z23' THEN 'LK' WHEN 'Z24' THEN 'C' WHEN 'Z25' THEN 'H' WHEN 'Z27' THEN 'B' WHEN 'Z70' THEN 'D' WHEN 'E34' THEN 'E' WHEN 'E64' THEN 'F' WHEN 'E32' THEN 'G' END,
-  CASE WHEN split_part(m.rule_profile_key,':',2)=code THEN nullif(split_part(m.rule_profile_key,':',3),'') END);
+ -- Raden används bara när filen saknar transaktionstyp. En okänd typ, eller flera olika, ger ingen variant.
+ variant:=CASE WHEN wire_reasons IS NULL THEN CASE WHEN split_part(m.rule_profile_key,':',2)=code THEN nullif(split_part(m.rule_profile_key,':',3),'') END
+  WHEN cardinality(wire_reasons)=1 THEN CASE wire_reasons[1] WHEN 'Z22' THEN 'L' WHEN 'Z23' THEN 'LK' WHEN 'Z24' THEN 'C' WHEN 'Z25' THEN 'H' WHEN 'Z27' THEN 'B' WHEN 'Z70' THEN 'D'
+   WHEN 'E34' THEN 'E' WHEN 'E64' THEN 'F' WHEN 'E32' THEN 'G' WHEN 'S17' THEN 'V' WHEN 'S18' THEN 'VH' WHEN 'S19' THEN 'S' END END;
  IF code='Z09' AND variant='B' AND m.metering_point_id IS NOT NULL THEN
   follows:=EXISTS(SELECT FROM public.ediel_messages i WHERE i.company_id=p_company_id AND i.metering_point_id=m.metering_point_id AND i.environment='production'
    AND i.direction='inbound' AND i.message_family='PRODAT' AND i.message_code='Z04' AND (i.rule_profile_key LIKE 'PRODAT:Z04:D:%'
@@ -443,7 +526,7 @@ BEGIN
  END IF;
  -- Går rollen inte att avgöra måste alla bolagets roller vara godkända.
  FOREACH candidate IN ARRAY coalesce(roles,ARRAY['supplier']) LOOP
-  found_decision:=public.company_new_business_decision_v1(p_company_id,candidate,'PRODAT',jsonb_build_object('code',code,'variant',variant,'followsZ04d',follows));
+  found_decision:=gridex_ediel_readiness.new_business_status_v1(p_company_id,candidate,'PRODAT',jsonb_build_object('code',code,'variant',variant,'followsZ04d',follows,'unbSender',wire_sender));
   IF decision IS NULL OR decision->>'outcome'='tillåt' THEN decision:=found_decision; END IF;
  END LOOP;
  RETURN decision||jsonb_build_object('messageCode',code,'variant',variant);
@@ -455,6 +538,8 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE d jsonb;
 BEGIN
  IF NOT gridex_ediel_readiness.new_business_gate_enabled_v1() THEN RETURN; END IF;
+ -- Trafik som inte är en ny affär passerar utan att låsa registret.
+ IF public.ediel_new_business_message_decision_v1(p_company_id,p_message_id)->>'reasonCode'='not_new_business' THEN RETURN; END IF;
  -- En pågående ändring av samma bolag blir klar före prövningen.
  PERFORM FROM public.ediel_agt_readiness r WHERE r.company_id=p_company_id FOR SHARE;
  d:=public.ediel_new_business_message_decision_v1(p_company_id,p_message_id);
@@ -518,7 +603,7 @@ BEGIN
   FROM unnest(ARRAY['legalEdielId','unbEdielId','transportAgentEdielId','edielAddress','systemName','systemVersion']) k;
 
  -- En schemalagd ändring som har börjat gälla noteras först. Annars kunde ett äldre bevis godtas.
- PERFORM gridex_ediel_readiness.reconcile_portal_identity_v1(p_company_id);
+ PERFORM gridex_ediel_readiness.reconcile_portal_identity_v1(p_company_id,false);
  -- Raden skapas en gång och låses sedan. Bolagets andra roller och meddelandetyper rörs inte.
  INSERT INTO public.ediel_agt_readiness(company_id,actor_role,message_family,created_by) SELECT p_company_id,v_role,p_message_family,p_actor_user_id
   WHERE NOT EXISTS(SELECT FROM public.ediel_agt_readiness x WHERE x.company_id=p_company_id AND x.message_family=p_message_family AND gridex_ediel_readiness.new_business_role_v1(x.actor_role)=v_role)
@@ -528,7 +613,7 @@ BEGIN
  IF v_at<r.portal_status_at THEN RAISE EXCEPTION 'ediel_portal_status_older_than_registered' USING ERRCODE='23514'; END IF;
  present:=gridex_ediel_readiness.current_portal_identity_v1(p_company_id,r.actor_role,p_message_family);
  IF v_status='approved' THEN
-  IF public.company_new_business_decision_v1(p_company_id,v_role,p_message_family)->>'outcome'='tillåt' THEN RAISE EXCEPTION 'ediel_portal_status_already_approved' USING ERRCODE='23514'; END IF;
+  IF gridex_ediel_readiness.new_business_status_v1(p_company_id,v_role,p_message_family)->>'outcome'='tillåt' THEN RAISE EXCEPTION 'ediel_portal_status_already_approved' USING ERRCODE='23514'; END IF;
   gaps:=gridex_ediel_readiness.portal_identity_gaps_v1(given,present);
   IF jsonb_array_length(gaps->'unresolved')>0 THEN RAISE EXCEPTION 'ediel_portal_identity_unresolved' USING ERRCODE='23514',DETAIL=(gaps->'unresolved')::text; END IF;
   IF jsonb_array_length(gaps->'different')>0 THEN RAISE EXCEPTION 'ediel_portal_evidence_identity_mismatch' USING ERRCODE='23514',DETAIL=(gaps->'different')::text; END IF;
@@ -539,7 +624,7 @@ BEGIN
    portal_unb_ediel_id=given->>'unbEdielId',portal_transport_agent_ediel_id=given->>'transportAgentEdielId',portal_ediel_address=given->>'edielAddress',
    portal_system_name=given->>'systemName',portal_system_version=given->>'systemVersion',evidence_registered_by=p_actor_user_id,evidence_registered_at=clock_timestamp(),
    previously_approved_at=coalesce(x.evidence_approved_at,x.previously_approved_at),evidence_approved_by=NULL,evidence_approved_at=NULL,
-   identity_snapshot=x.identity_snapshot||present||jsonb_build_object('takenAt',clock_timestamp()),updated_by=p_actor_user_id,updated_at=clock_timestamp()
+   identity_snapshot=x.identity_snapshot||present,updated_by=p_actor_user_id,updated_at=clock_timestamp()
   WHERE x.id=r.id;
  EXCEPTION WHEN exclusion_violation THEN RAISE EXCEPTION 'ediel_portal_evidence_belongs_to_other_company' USING ERRCODE='23514'; END;
  v_id:=r.id;
@@ -550,7 +635,7 @@ BEGIN
  INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,old_values,new_values,metadata)
  SELECT p_company_id,p_actor_user_id,'ediel_agt_readiness',v_id::text,'ediel_portal_status_registered',gridex_ediel_readiness.portal_status_log_v1(r),gridex_ediel_readiness.portal_status_log_v1(x),jsonb_build_object('rule','NY.68')
  FROM public.ediel_agt_readiness x WHERE x.id=v_id;
- RETURN public.company_new_business_decision_v1(p_company_id,v_role,p_message_family);
+ RETURN gridex_ediel_readiness.new_business_status_v1(p_company_id,v_role,p_message_family);
 END $$;
 
 -- Person 2 godkänner det bevis som visades. Har beviset bytts sedan dess nekas godkännandet.
@@ -561,7 +646,7 @@ BEGIN
  IF p_company_id IS NULL OR public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'ediel_testing.attest') IS NOT TRUE THEN
   RAISE EXCEPTION 'ediel_portal_status_forbidden' USING ERRCODE='42501';
  END IF;
- PERFORM gridex_ediel_readiness.reconcile_portal_identity_v1(p_company_id);
+ PERFORM gridex_ediel_readiness.reconcile_portal_identity_v1(p_company_id,false);
  SELECT x.* INTO r FROM public.ediel_agt_readiness x WHERE x.company_id=p_company_id AND x.message_family=p_message_family AND x.portal_status IS NOT NULL
   AND gridex_ediel_readiness.new_business_role_v1(x.actor_role)=v_role ORDER BY (x.actor_role=v_role) DESC,x.id LIMIT 1 FOR UPDATE;
  IF NOT FOUND OR r.portal_status<>'approved' OR r.evidence_approved_by IS NOT NULL OR r.evidence_registered_at IS DISTINCT FROM p_evidence_registered_at THEN
@@ -573,12 +658,12 @@ BEGIN
  IF jsonb_array_length(gaps->'unresolved')>0 THEN RAISE EXCEPTION 'ediel_portal_identity_unresolved' USING ERRCODE='23514',DETAIL=(gaps->'unresolved')::text; END IF;
  IF jsonb_array_length(gaps->'different')>0 THEN RAISE EXCEPTION 'ediel_portal_evidence_identity_mismatch' USING ERRCODE='23514',DETAIL=(gaps->'different')::text; END IF;
  UPDATE public.ediel_agt_readiness x SET evidence_approved_by=p_actor_user_id,evidence_approved_at=clock_timestamp(),needs_retest=false,retest_reason=NULL,invalidated_at=NULL,
-  invalidated_by=NULL,invalidation_source=NULL,identity_snapshot=x.identity_snapshot||present||jsonb_build_object('takenAt',clock_timestamp()),updated_by=p_actor_user_id,updated_at=clock_timestamp()
+  invalidated_by=NULL,invalidation_source=NULL,identity_snapshot=x.identity_snapshot||present,updated_by=p_actor_user_id,updated_at=clock_timestamp()
  WHERE x.id=r.id;
  INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,old_values,new_values,metadata)
  SELECT p_company_id,p_actor_user_id,'ediel_agt_readiness',r.id::text,'ediel_portal_status_approved',gridex_ediel_readiness.portal_status_log_v1(r),
   gridex_ediel_readiness.portal_status_log_v1(x),jsonb_build_object('rule','NY.68') FROM public.ediel_agt_readiness x WHERE x.id=r.id;
- RETURN public.company_new_business_decision_v1(p_company_id,v_role,p_message_family);
+ RETURN gridex_ediel_readiness.new_business_status_v1(p_company_id,v_role,p_message_family);
 END $$;
 
 -- System och version som de står i Edielportalen. Den första registreringen är ingen ändring.
@@ -598,7 +683,7 @@ BEGIN
  UPDATE public.ediel_new_business_gate_settings SET system_changed_by=p_actor_user_id,system_changed_at=clock_timestamp(),
   prodat_system_name=CASE p_message_family WHEN 'PRODAT' THEN v_name ELSE prodat_system_name END,prodat_system_version=CASE p_message_family WHEN 'PRODAT' THEN v_version ELSE prodat_system_version END,
   utilts_system_name=CASE p_message_family WHEN 'UTILTS' THEN v_name ELSE utilts_system_name END,utilts_system_version=CASE p_message_family WHEN 'UTILTS' THEN v_version ELSE utilts_system_version END;
- affected:=gridex_ediel_readiness.reconcile_portal_identity_v1(NULL);
+ affected:=gridex_ediel_readiness.reconcile_portal_identity_v1(NULL,true);
  INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,old_values,new_values,metadata)
  VALUES(NULL,p_actor_user_id,'ediel_new_business_gate_settings','platform','ediel_portal_system_saved',jsonb_build_object('messageFamily',p_message_family,'systemName',before_name,'systemVersion',before_version),
   jsonb_build_object('messageFamily',p_message_family,'systemName',v_name,'systemVersion',v_version),jsonb_build_object('rule','NY.68','putUnderTest',affected));
@@ -608,7 +693,7 @@ END $$;
 -- Aktiva bolag med en marknadsroll i drift, och deras svar per roll.
 CREATE FUNCTION gridex_ediel_readiness.new_business_companies_v1() RETURNS TABLE(company_id uuid, company_name text, actor_role text, decision jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
- SELECT c.id,c.name,x.role,public.company_new_business_decision_v1(c.id,x.role,'PRODAT') FROM public.companies c
+ SELECT c.id,c.name,x.role,gridex_ediel_readiness.new_business_status_v1(c.id,x.role,'PRODAT') FROM public.companies c
  CROSS JOIN LATERAL (SELECT DISTINCT gridex_ediel_readiness.new_business_role_v1(t.role_code) AS role FROM public.tenant_actor_roles t WHERE t.company_id=c.id AND t.environment='production'
    AND t.valid_from<=now() AND (t.valid_to IS NULL OR t.valid_to>now())
   UNION SELECT 'supplier' WHERE NOT EXISTS(SELECT FROM public.tenant_actor_roles t WHERE t.company_id=c.id AND t.environment='production' AND t.valid_from<=now() AND (t.valid_to IS NULL OR t.valid_to>now()))
@@ -647,9 +732,9 @@ BEGIN
     'systems',jsonb_build_object('PRODAT',jsonb_build_object('name',s.prodat_system_name,'version',s.prodat_system_version),'UTILTS',jsonb_build_object('name',s.utilts_system_name,'version',s.utilts_system_version)))
    FROM public.ediel_new_business_gate_settings s),
   'companies',(SELECT coalesce(jsonb_agg(jsonb_build_object('companyId',x.company_id,'companyName',x.company_name,'actorRole',x.actor_role,
-     'current',gridex_ediel_readiness.current_portal_identity_v1(x.company_id,x.actor_role,'PRODAT')-'systemName'-'systemVersion','families',f.items) ORDER BY x.company_name,x.actor_role),'[]')
+     'current',gridex_ediel_readiness.current_portal_identity_v1(x.company_id,x.actor_role,'PRODAT')-'systemName'-'systemVersion'-'takenAt','families',f.items) ORDER BY x.company_name,x.actor_role),'[]')
    FROM gridex_ediel_readiness.new_business_companies_v1() x CROSS JOIN LATERAL (
-    SELECT jsonb_agg(jsonb_build_object('decision',public.company_new_business_decision_v1(x.company_id,x.actor_role,fam.family),'portalStatus',r.portal_status,'portalStatusAt',r.portal_status_at,
+    SELECT jsonb_agg(jsonb_build_object('decision',gridex_ediel_readiness.new_business_status_v1(x.company_id,x.actor_role,fam.family),'portalStatus',r.portal_status,'portalStatusAt',r.portal_status_at,
       'evidenceReference',r.evidence_reference,'evidence',CASE WHEN r.portal_status IS NOT NULL THEN gridex_ediel_readiness.portal_evidence_identity_v1(r) END,
       'registeredBy',r.evidence_registered_by,'registeredByName',(SELECT coalesce(nullif(btrim(u.full_name),''),u.email) FROM public.user_profiles u WHERE u.id=r.evidence_registered_by),'registeredAt',r.evidence_registered_at,
       'approvedBy',r.evidence_approved_by,'approvedByName',(SELECT coalesce(nullif(btrim(u.full_name),''),u.email) FROM public.user_profiles u WHERE u.id=r.evidence_approved_by),'approvedAt',r.evidence_approved_at) ORDER BY fam.family) AS items
@@ -658,16 +743,16 @@ BEGIN
 END $$;
 
 -- Rader som redan finns får dagens uppgifter att jämföra med. Inget godkännande skapas.
-UPDATE public.ediel_agt_readiness r SET identity_snapshot=gridex_ediel_readiness.current_portal_identity_v1(r.company_id,r.actor_role,r.message_family)||jsonb_build_object('takenAt',clock_timestamp());
+UPDATE public.ediel_agt_readiness r SET identity_snapshot=gridex_ediel_readiness.current_portal_identity_v1(r.company_id,r.actor_role,r.message_family);
 
 DO $$
 DECLARE f regprocedure;
 BEGIN
- FOREACH f IN ARRAY ARRAY['gridex_ediel_readiness.new_business_role_v1(text)','gridex_ediel_readiness.current_portal_identity_v1(uuid,text,text)',
-  'gridex_ediel_readiness.portal_evidence_identity_v1(public.ediel_agt_readiness)','gridex_ediel_readiness.portal_identity_gaps_v1(jsonb,jsonb)','gridex_ediel_readiness.is_portal_lapse_source_v1(text)',
+ FOREACH f IN ARRAY ARRAY['gridex_ediel_readiness.new_business_role_v1(text)','gridex_ediel_readiness.current_portal_identity_v1(uuid,text,text,timestamptz)',
+  'gridex_ediel_readiness.portal_evidence_identity_v1(public.ediel_agt_readiness)','gridex_ediel_readiness.portal_identity_gaps_v1(jsonb,jsonb)','gridex_ediel_readiness.portal_identity_changes_v1(jsonb,jsonb,jsonb)','gridex_ediel_readiness.scheduled_identity_changes_v1(public.ediel_agt_readiness)','gridex_ediel_readiness.is_portal_lapse_source_v1(text)',
   'gridex_ediel_readiness.portal_lapses_v1(uuid,text,text)','gridex_ediel_readiness.last_portal_lapse_v1(uuid,text,text)','gridex_ediel_readiness.portal_retest_until_v1(timestamptz)','gridex_ediel_readiness.guard_portal_status_v1()','gridex_ediel_readiness.apply_portal_lapse_v1()',
-  'gridex_ediel_readiness.reconcile_portal_identity_v1(uuid)','gridex_ediel_readiness.portal_identity_changed_v1()','gridex_ediel_readiness.portal_route_subaddress_changed_v1()',
-  'gridex_ediel_readiness.new_business_gate_enabled_v1()','gridex_ediel_readiness.not_new_business_v1(uuid,text,text)','gridex_ediel_readiness.portal_status_log_v1(public.ediel_agt_readiness)','gridex_ediel_readiness.require_new_business_v1(uuid,uuid)','gridex_ediel_readiness.new_business_companies_v1()','gridex_ediel_transport.mutate_before_new_business_v1(jsonb)',
+  'gridex_ediel_readiness.reconcile_portal_identity_v1(uuid,boolean)','gridex_ediel_readiness.portal_identity_changed_v1()',
+  'gridex_ediel_readiness.new_business_gate_enabled_v1()','gridex_ediel_readiness.new_business_status_v1(uuid,text,text,jsonb)','gridex_ediel_readiness.not_new_business_v1(uuid,text,text)','gridex_ediel_readiness.portal_status_log_v1(public.ediel_agt_readiness)','gridex_ediel_readiness.require_new_business_v1(uuid,uuid)','gridex_ediel_readiness.new_business_companies_v1()','gridex_ediel_transport.mutate_before_new_business_v1(jsonb)',
   'gridex_outbound_dispatch.mutate_before_new_business_v1(jsonb)']::regprocedure[] LOOP
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,anon,authenticated,service_role',f);
  END LOOP;
