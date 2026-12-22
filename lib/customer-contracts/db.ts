@@ -1,10 +1,5 @@
-import {
-  offerHasOutdatedMarkupRule,
-  markupBasisMetadata,
-  markupRowName,
-  OUTDATED_MARKUP_RULE_CODE,
-  OUTDATED_MARKUP_RULE_MESSAGE,
-} from "@/lib/pricing/markupBasis";
+import { markupBasisMetadata, markupRowName } from "@/lib/pricing/markupBasis";
+import { catalogueOfferSaleBlock } from "@/lib/pricing/offerSaleBlock";
 import { priceNumber } from "@/lib/pricing/priceNumber";
 import { contractCalendarDate } from "./operationalDates";
 import { createHash, randomUUID } from "node:crypto";
@@ -168,7 +163,7 @@ export function mapCanonicalContractOfferRow(
   ] as const;
   for (const field of mandatoryStrings) requiredString(row, field);
 
-  return withoutOutdatedMarkupSale({
+  return withoutBlockedSale({
     ...(row as ContractOfferRow),
     id: requiredString(row, "id"),
     contract_offer_id: requiredString(row, "contract_offer_id"),
@@ -221,10 +216,10 @@ export function mapCanonicalContractOfferRow(
   });
 }
 
-/** AVT-013: an offer with the older mix markup rule is shown but not sellable. */
-function withoutOutdatedMarkupSale(offer: ContractOfferRow): ContractOfferRow {
-  if (!offerHasOutdatedMarkupRule(offer)) return offer;
-  const blocker = { code: OUTDATED_MARKUP_RULE_CODE, message: OUTDATED_MARKUP_RULE_MESSAGE };
+/** An offer with the older mix markup rule (AVT-013) or a mix without a contract template is shown but not sellable. */
+function withoutBlockedSale(offer: ContractOfferRow): ContractOfferRow {
+  const blocker = catalogueOfferSaleBlock(offer);
+  if (!blocker) return offer;
   const blocked = (readiness: ContractOfferRow["internal_readiness"]) => ({
     ready: false,
     blockers: [...readiness.blockers, blocker],

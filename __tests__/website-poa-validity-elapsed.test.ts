@@ -161,6 +161,21 @@ describe('website application with a chosen fullmakt period that has already end
   })
 })
 
+describe('the start date the customer chose has already passed', () => {
+  const start = (tenant: Tenant, extra: Row) => processWebsiteCustomerApplication({
+    client: client(tenant), idempotencyKey: nextKey(), portalIdentitySubmissionMode: 'post_auth_allowed',
+    rawBody: { ...application({ ends: 'end_date', end_date: '2027-05-31' }), ...extra },
+  })
+  it('is refused in Swedish before anything is stored; today, a later day and earliest possible are accepted', async () => {
+    const refused = await start(A, { requested_start_mode: 'specific_date', requested_start_date: '2026-12-18' })
+    expect(refused).toMatchObject({ ok: false, status: 422, body: { code: 'date_invalid', field: 'requested_start_date' } })
+    expect(JSON.stringify(refused.body)).toMatch(/startdatumet har redan passerat/i)
+    expectNoWrites()
+    expectPastPoaCheck(await start(B, { requested_start_mode: 'specific_date', requested_start_date: '2026-12-19' }), B)
+    expectPastPoaCheck(await start(A, { requested_start_mode: 'earliest_possible', requested_start_date: '2026-12-01' }), A)
+  })
+})
+
 describe('website application without a choice: the default period (acceptance day and 12 months)', () => {
   it('accepted more than 12 months ago: 422 on powerOfAttorney.acceptedAt, no writes, in each company', async () => {
     expectElapsed(await submit(A, undefined, { acceptedAt: '2025-12-01T10:00:00Z' }), 'powerOfAttorney.acceptedAt')

@@ -41,7 +41,7 @@ vi.mock('@/lib/website/customerApplicationCommunication', () => ({
 }))
 vi.mock('@/lib/audit/actionLogger', () => ({ logAdminActionAndUsage: async (input: Record<string, unknown>) => { io.audits.push(input) } }))
 
-import { readVerifiedSignedContractArchive, SignedContractArchiveError } from '@/lib/customer-contracts/signedContractArchive'
+import { readVerifiedSignedContractArchive, signedContractFilename, SignedContractArchiveError } from '@/lib/customer-contracts/signedContractArchive'
 import { sendSignedContractCopy } from '@/lib/customer-contracts/signedContractCopy'
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -212,4 +212,8 @@ describe('sending a copy of the signed contract', () => {
     expect(io.outbox).toHaveLength(1)
     expect(String(fake.tables.communication_logs[0].idempotency_key)).toContain(`signed_contract_copy_${contractA}_${sha(bytesA)}`)
   })
+})
+
+it('filnamnet innehåller aldrig avtalets interna id', () => {
+  expect(signedContractFilename({ id: contractA, contract_number: null } as never)).toBe('avtal-signerat.pdf')
 })

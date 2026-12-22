@@ -5,6 +5,7 @@ import {
   listFailedWebsiteApplications,
   listTenantLegalReadiness,
 } from '@/lib/legal/legalReadinessOverview'
+import { listCompanyOperationsGaps, type CompanyOperationsGaps } from '@/lib/legal/companyOperationsGaps'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,11 +18,46 @@ function StatusDot({ ok }: { ok: boolean }) {
   )
 }
 
+function OperationsGapsSection({ companies }: { companies: CompanyOperationsGaps[] | null }) {
+  return (
+    <section aria-labelledby="drift-per-bolag" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+      <h2 id="drift-per-bolag" className="text-lg font-black text-slate-950">Vad varje bolag saknar för drift</h2>
+      <p className="mt-1 text-sm font-semibold text-slate-600">
+        Ägare, e-postdomän, telefon, webbplats, betalsätt, fakturainformation, avtalsmallar och avtal som måste publiceras på nytt. Aktiva bolag och bolag under uppstart visas. Välj bolaget först när platsen saknar länk.
+      </p>
+      {companies === null ? (
+        <p role="alert" className="mt-4 rounded-2xl bg-red-50 p-3 text-sm font-semibold text-red-900">Uppgifterna kunde inte läsas. Ladda om sidan.</p>
+      ) : companies.length === 0 ? (
+        <p className="mt-4 text-sm font-semibold text-slate-600">Inga bolag hittades.</p>
+      ) : (
+        <ul className="mt-4 space-y-3">
+          {companies.map((company) => (
+            <li key={company.companyId} className={`rounded-2xl border p-4 text-sm ${company.gaps.length ? 'border-amber-200 bg-amber-50/40' : 'border-emerald-200 bg-emerald-50/40'}`}>
+              <h3 className="font-black text-slate-950">{company.companyName}</h3>
+              {company.gaps.length === 0 ? <p className="mt-1 text-emerald-900">Inget saknas av det som kontrolleras här.</p> : (
+                <ul className="mt-2 space-y-1.5">
+                  {company.gaps.map((gap) => (
+                    <li key={`${gap.area}:${gap.text}`} className="text-slate-800">
+                      <span className="font-bold">{gap.area}:</span> {gap.text}{' '}
+                      {gap.href ? <Link href={gap.href} className="font-semibold underline">{gap.where}</Link> : <span className="text-slate-600">Fylls i under {gap.where}.</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
 export default async function PlatformLegalReadinessPage() {
   const admin = await requireAdminPageKeyAccess('platform.legal_readiness')
-  const [tenants, failed] = await Promise.all([
+  const [tenants, failed, operations] = await Promise.all([
     listTenantLegalReadiness(),
     listFailedWebsiteApplications(),
+    listCompanyOperationsGaps().catch(() => null),
   ])
 
   const notReady = tenants.filter((tenant) => !tenant.isReady)
@@ -30,7 +66,7 @@ export default async function PlatformLegalReadinessPage() {
     <div className="min-h-screen">
       <AdminHeader
         title="Juridik per bolag"
-        subtitle="Superadmin-vy: vilka bolag som har komplett juridik och fullmakt, samt misslyckade kundansökningar per felkod och felsteg."
+        subtitle="Superadmin-vy: vad varje bolag saknar för drift, vilka bolag som har komplett juridik och fullmakt, samt misslyckade kundansökningar per felkod och felsteg."
         userEmail={admin.email}
         workspaceMode="platform"
       />
@@ -59,6 +95,8 @@ export default async function PlatformLegalReadinessPage() {
             <p className="mt-2 text-3xl font-black text-red-950">{failed.total}</p>
           </div>
         </section>
+
+        <OperationsGapsSection companies={operations} />
 
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 className="text-lg font-black text-slate-950">Juridisk status per bolag</h2>

@@ -571,6 +571,14 @@ export async function processWebsiteCustomerApplication(input: {
       }
 
       if (poaPeriodEnded) return failureResponse(poaPeriodEnded);
+      // Judged for a new application only, like the fullmakt period: a retry keeps its stored answer.
+      if (readiness.requestedStartMode === "specific_date" && readiness.requestedStartDate && readiness.requestedStartDate < stockholmDateForInstant(new Date().toISOString())) {
+        return failureResponse(new WebsiteApplicationError({
+          message: "Det valda startdatumet har redan passerat.",
+          status: 422, code: "date_invalid", field: "requested_start_date", stage: "validation",
+          hint: "Välj en dag från och med i dag, eller skicka requested_start_mode earliest_possible.",
+        }));
+      }
 
       const reservation = await stage("idempotency", () =>
         reserveWebsiteApplicationIdempotency({

@@ -89,20 +89,28 @@ create trigger tenant_legal_module_choices_append_only before update or delete o
 create trigger tenant_legal_originals_append_only before update or delete on public.tenant_legal_originals
   for each row execute function public.gridex_reject_legal_choice_mutation_v1();
 
-do $rls$
-declare
-  t text;
-begin
-  foreach t in array array['tenant_legal_originals', 'tenant_legal_module_choices'] loop
-    execute format('alter table public.%I enable row level security', t);
-    execute format('alter table public.%I force row level security', t);
-    execute format('create policy %I on public.%I for select to authenticated using (public.gridex_can_read_company(company_id))', t || '_company_read', t);
-    execute format('create policy %I on public.%I as restrictive for all to authenticated using (public.gridex_can_read_company(company_id)) with check (false)', t || '_company_guard', t);
-    execute format('create policy %I on public.%I for select to service_role using (true)', t || '_service_read', t);
-    execute format('revoke all on public.%I from public, anon, authenticated, service_role', t);
-    execute format('grant select on public.%I to authenticated, service_role', t);
-  end loop;
-end $rls$;
+alter table public.tenant_legal_originals enable row level security;
+alter table public.tenant_legal_originals force row level security;
+create policy tenant_legal_originals_company_read on public.tenant_legal_originals
+  for select to authenticated using (public.gridex_can_read_company(company_id));
+create policy tenant_legal_originals_company_guard on public.tenant_legal_originals
+  as restrictive for all to authenticated
+  using (public.gridex_can_read_company(company_id)) with check (false);
+create policy tenant_legal_originals_service_read on public.tenant_legal_originals
+  for select to service_role using (true);
+revoke all on public.tenant_legal_originals from public, anon, authenticated, service_role;
+grant select on public.tenant_legal_originals to authenticated, service_role;
+alter table public.tenant_legal_module_choices enable row level security;
+alter table public.tenant_legal_module_choices force row level security;
+create policy tenant_legal_module_choices_company_read on public.tenant_legal_module_choices
+  for select to authenticated using (public.gridex_can_read_company(company_id));
+create policy tenant_legal_module_choices_company_guard on public.tenant_legal_module_choices
+  as restrictive for all to authenticated
+  using (public.gridex_can_read_company(company_id)) with check (false);
+create policy tenant_legal_module_choices_service_read on public.tenant_legal_module_choices
+  for select to service_role using (true);
+revoke all on public.tenant_legal_module_choices from public, anon, authenticated, service_role;
+grant select on public.tenant_legal_module_choices to authenticated, service_role;
 
 insert into public.platform_table_classification(table_name, kind, rationale, null_company_meaning, classified_by)
 values

@@ -1,3 +1,5 @@
+import { numberText } from '@/lib/customer-contracts/numberText';
+import { passedSigningDate } from '@/lib/customer-contracts/signingDates';
 import { requireFrozenFeesForSigning } from "@/lib/customer-contracts/frozenFeeGate";
 import { contractQuarterHourPriceConsentRequirement, DYNAMIC_PRICE_RISK_VERSION, ensureDynamicPriceConsentForSigning, readQuarterHourPriceConsentEvidence } from "@/lib/customer-legal/dynamicPriceConsent";
 import { contractStartDateForEmail } from "@/lib/email/contractStartDate";
@@ -275,7 +277,7 @@ function signingUrl(token: string): string {
 export function onlineSignatureFailureCode(error: unknown): string {
   const message = error instanceof Error ? error.message : asObject(error).message;
   if (message === 'starts_at is required when status is signed, active, or terminated') return 'delivery_start_date_required';
-  const known = ['signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid', 'signature_evidence_secret_missing'];
+  const known = ['signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid', 'signature_evidence_secret_missing', 'signature_contract_end_date_passed'];
   return typeof message === 'string' && known.includes(message) ? message : 'signature_finalization_failed';
 }
 
@@ -517,7 +519,7 @@ export async function sendOnlineContractSignatureRequest(input: {
       customer_number: customer.customer_number ?? '',
       company_name: company.name,
       contract_name: contract.contract_name,
-      contract_number: contract.contract_number ?? input.contractId,
+      contract_number: numberText(contract.contract_number),
       portal_url: url,
       support_email: customerSupportContactText(customerFacingSupportEmail({
         companyContacts: [company.supportEmail, company.replyTo], recipientEmails: [args.p_recipient_email],
@@ -527,7 +529,7 @@ export async function sendOnlineContractSignatureRequest(input: {
     const offerAttachments = await telephoneOfferAttachments({
       companyId: input.companyId, customerId: input.customerId, contractId: input.contractId,
       companyName: company.legalName, customerName: customerName || args.p_recipient_email,
-      contractName: contract.contract_name, contractNumber: contract.contract_number ?? input.contractId,
+      contractName: contract.contract_name, contractNumber: numberText(contract.contract_number),
       contractDocument: frozen?.document ?? null, salesChannel: input.salesChannel,
     });
     const branding = {
@@ -960,8 +962,8 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     asObject(asObject(contractState.signature_snapshot).customer_identity_snapshot).full_name,
   ) ?? receipt.customer_name;
   const customerNumber =
-    receipt.customer_number ?? receipt.customer_id;
-  const contractNumber = receipt.contract_number ?? receipt.contract_id;
+    numberText(receipt.customer_number);
+  const contractNumber = numberText(receipt.contract_number);
   const withdrawalDeadline = contractState.withdrawal_deadline_at ?? receipt.withdrawal_deadline_at;
   const withdrawalLastDayValue = signingWithdrawalLastDay(withdrawalRight, withdrawalDeadline, receipt.signed_at);
   const context: SignedReceiptContext = {
@@ -1025,7 +1027,7 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     attachments: information.attachments,
     metadata: {
       contract_id: receipt.contract_id,
-      customer_number: customerNumber,
+      customer_number: receipt.customer_number,
       signature_request_id: receipt.request_id,
       signature_snapshot_sha256: receipt.signature_snapshot_sha256,
       source: "canonical_online_signature",
@@ -1098,7 +1100,7 @@ function signedContractDeliveryEmail(
     ...(delivery === "package" ? { attachments: documents.attachments } : {}),
     metadata: {
       contract_id: receipt.contract_id,
-      customer_number: context.customerNumber,
+      customer_number: receipt.customer_number,
       signature_request_id: receipt.request_id,
       pricing_snapshot_sha256: receipt.pricing_snapshot_sha256,
       signature_snapshot_sha256: receipt.signature_snapshot_sha256,
@@ -1429,6 +1431,8 @@ export async function finalizeOnlineContractSignature(input: {
   // 6B: without its own evidence secret production signs nothing and stores nothing.
   assertSignatureEvidenceReady();
   const pending = await loadOnlineSignatureReceipt(input.token);
+  // The page explains this to the customer; an old open page must not sign it either.
+  if (passedSigningDate(pending)?.kind === 'end') throw new Error('signature_contract_end_date_passed');
   const tokenHash = hashOnlineSignatureToken(input.token);
   const frozen = await loadOnlineSignatureContractDocument(tokenHash);
   if (frozen.status === 'unverifiable') throw new Error('contract_document_unverifiable');
