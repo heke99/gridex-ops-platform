@@ -1,4 +1,5 @@
-// Hourly CRL refresh (A-CRL-HAMTNING). Fetches each CDP of a current trust edition
+// CRL refresh every minute (A-CRL-HAMTNING, SV.15). Fetches a CDP of a current trust edition
+// from three minutes before the saved list's nextUpdate
 // (https, or LDAP for EDIEL CA v2/v3 with the signature bound to the named CA)
 // with host allowlist, size/time limits and CA signature check; on failure the
 // previous snapshot stays current and an alarm event is written. Also reports
@@ -9,7 +10,7 @@ import { internalApiError } from '@/lib/http/apiError'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-// Per source: fetch timeout 10 s; 16 sources per edition stay well inside this.
+// Per address: fetch timeout 10 s, and one request per address and run.
 export const maxDuration = 300
 
 export async function GET(request: NextRequest) {

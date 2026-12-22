@@ -1,8 +1,10 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
-import { type CrlInterval, fetchVerifiedCrl, type CrlFetchFailureCode, type CrlFetchPort, type CrlLdapPort, type CrlSnapshot } from '@/lib/ediel/security/crl/crlFetch'
+import { CRL_DEFAULT_MAX_BYTES, type CrlInterval, fetchVerifiedCrl, ldaptsCrlPort, type CrlFetchFailureCode, type CrlFetchPort, type CrlLdapPort, type CrlSnapshot } from '@/lib/ediel/security/crl/crlFetch'
 
-export type CrlSource = { sourceId: string; url: string; caPems: string[] }
+/** nextUpdate: of the newest saved list, null when none is saved. lastFailureAt: the
+ * newest saved fetch failure while that list has been the newest. */
+export type CrlSource = { sourceId: string; url: string; caPems: string[]; nextUpdate?: string | null; lastFailureAt?: string | null }
 export interface CrlSnapshotStore {
   listSources(): Promise<CrlSource[]>
   saveSnapshot(sourceId: string, snapshot: CrlSnapshot): Promise<void>
@@ -10,20 +12,90 @@ export interface CrlSnapshotStore {
   recordFailure(sourceId: string, code: CrlFetchFailureCode | 'crl_store_failed', at: string): Promise<void>
 }
 
-/** Cron body: every source is attempted independently; one failing CDP never
- * blocks another, and a failure never deletes the previous snapshot. */
-export async function refreshCrlSources(input: { store: CrlSnapshotStore; allowedHosts: readonly string[]; fetch: CrlFetchPort; ldap?: CrlLdapPort; now?: Date; maxBytes?: number; timeoutMs?: number }) {
-  const failureTime = () => (input.now && Number.isFinite(input.now.getTime()) ? input.now : new Date()).toISOString()
-  let refreshed = 0, failed = 0
-  for (const source of await input.store.listSources()) {
-    const result = await fetchVerifiedCrl({ url: source.url, allowedHosts: input.allowedHosts, caPems: source.caPems, fetch: input.fetch, ldap: input.ldap, now: input.now, maxBytes: input.maxBytes, timeoutMs: input.timeoutMs })
-    if (result.ok) {
-      try { await input.store.saveSnapshot(source.sourceId, result.snapshot); refreshed++; continue }
-      catch { await input.store.recordFailure(source.sourceId, 'crl_store_failed', failureTime()); failed++; continue }
-    }
-    await input.store.recordFailure(source.sourceId, result.code, failureTime()); failed++
+const MINUTE = 60_000
+/** SV.15: fetching starts three minutes before nextUpdate. */
+export const CRL_FETCH_LEAD_MS = 3 * MINUTE
+/** Own operating choice, not a rule: after nextUpdate every minute for a quarter, then every tenth minute. */
+const RETRY_EVERY_MINUTE_MS = 15 * MINUTE, RETRY_INTERVAL_MINUTES = 10
+/** Own operating choice: at most one saved failure per source and hour. The rows cannot be removed. */
+const FAILURE_RECORD_INTERVAL_MS = 60 * MINUTE
+
+/** Decides from the saved list's nextUpdate whether this minute's run fetches the
+ * source. No saved list, or an unreadable time, always fetches. */
+export function crlFetchDue(source: Pick<CrlSource, 'nextUpdate'>, now: Date): boolean {
+  const nextUpdate = Date.parse(source.nextUpdate ?? ''), at = now.getTime()
+  if (!Number.isFinite(nextUpdate) || !Number.isFinite(at)) return true
+  const overdue = at - nextUpdate
+  if (overdue < -CRL_FETCH_LEAD_MS) return false
+  return overdue < RETRY_EVERY_MINUTE_MS || Math.floor(overdue / MINUTE) % RETRY_INTERVAL_MINUTES === 0
+}
+
+type Answer = { status: number; headers: Headers; body: Buffer | null }
+/** Reads the answer once. It stops just past maxBytes, so that every source still sees it as too large. */
+async function readAnswer(request: Promise<Response>, maxBytes: number): Promise<Answer> {
+  const response = await request, { status, headers } = response
+  if (status !== 200 || !response.body) { await response.body?.cancel().catch(() => undefined); return { status, headers, body: null } }
+  const reader = response.body.getReader(), parts: Uint8Array[] = []
+  let total = 0
+  while (total <= maxBytes) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    parts.push(value)
   }
-  return { refreshed, failed }
+  if (total > maxBytes) await reader.cancel().catch(() => undefined)
+  return { status, headers, body: Buffer.concat(parts) }
+}
+
+/** One request per address and run: many sources share the same CA list. Every
+ * source still checks signature, CA and time on its own. */
+function oncePerAddress(ports: { fetch: CrlFetchPort; ldap: CrlLdapPort }, maxBytes: number): { fetch: CrlFetchPort; ldap: CrlLdapPort } {
+  const answers = new Map<string, Promise<Answer>>(), entries = new Map<string, ReturnType<CrlLdapPort>>()
+  const fetch: CrlFetchPort = async (url, init) => {
+    const answer = answers.get(url) ?? readAnswer(ports.fetch(url, init), maxBytes)
+    answers.set(url, answer)
+    const { status, headers, body } = await answer
+    return new Response(body && new Uint8Array(body), { status, headers })
+  }
+  const ldap: CrlLdapPort = query => {
+    const key = JSON.stringify([query.host, query.port, query.dn, query.attribute]), known = entries.get(key)
+    if (known) return known
+    // A directory that never answers ends with the first caller's time limit, for everyone.
+    const request = Promise.race([ports.ldap(query), new Promise<never>((_, reject) =>
+      query.signal.addEventListener('abort', () => reject(new Error('crl_ldap_timeout')), { once: true }))])
+    entries.set(key, request)
+    return request
+  }
+  return { fetch, ldap }
+}
+
+/** Cron body: every due source is attempted independently; one failing CDP never
+ * blocks another, and a failure never deletes the previous snapshot. A list whose
+ * nextUpdate has not moved is unchanged, not refreshed, and is asked for again. */
+export async function refreshCrlSources(input: { store: CrlSnapshotStore; allowedHosts: readonly string[]; fetch: CrlFetchPort; ldap?: CrlLdapPort; now?: Date; maxBytes?: number; timeoutMs?: number }) {
+  const clock = () => (input.now && Number.isFinite(input.now.getTime()) ? input.now : new Date())
+  let refreshed = 0, failed = 0, unchanged = 0, notDue = 0
+  const unsaved: unknown[] = []
+  const ports = oncePerAddress({ fetch: input.fetch, ldap: input.ldap ?? ldaptsCrlPort }, input.maxBytes ?? CRL_DEFAULT_MAX_BYTES)
+  const fail = async (source: CrlSource, code: CrlFetchFailureCode | 'crl_store_failed') => {
+    failed++
+    const at = clock(), last = Date.parse(source.lastFailureAt ?? '')
+    if (!(at.getTime() - last < FAILURE_RECORD_INTERVAL_MS)) {
+      try { await input.store.recordFailure(source.sourceId, code, at.toISOString()) } catch (error) { unsaved.push(error) }
+    }
+  }
+  for (const source of await input.store.listSources()) {
+    if (!crlFetchDue(source, clock())) { notDue++; continue }
+    const result = await fetchVerifiedCrl({ url: source.url, allowedHosts: input.allowedHosts, caPems: source.caPems, ...ports, now: input.now, maxBytes: input.maxBytes, timeoutMs: input.timeoutMs })
+    if (!result.ok) { await fail(source, result.code); continue }
+    try { await input.store.saveSnapshot(source.sourceId, result.snapshot) }
+    catch { await fail(source, 'crl_store_failed'); continue }
+    if (Date.parse(result.snapshot.nextUpdate) <= Date.parse(source.nextUpdate ?? '')) unchanged++
+    else refreshed++
+  }
+  // Every source has had its attempt. A failure that could not be saved still fails the run.
+  if (unsaved.length) throw unsaved[0]
+  return { refreshed, failed, ...(unchanged ? { unchanged } : {}), ...(notDue ? { notDue } : {}) }
 }
 
 export type CrlStopCode = 'crl_missing_encrypted_send_stopped'
@@ -51,7 +123,8 @@ export function supabaseCrlSnapshotStore(): CrlSnapshotStore {
       return data.flatMap(row => {
         const r = row as Record<string, unknown>
         return typeof r.sourceId === 'string' && typeof r.url === 'string' && Array.isArray(r.caPems) && r.caPems.every(p => typeof p === 'string')
-          ? [{ sourceId: r.sourceId, url: r.url, caPems: r.caPems as string[] }] : []
+          ? [{ sourceId: r.sourceId, url: r.url, caPems: r.caPems as string[],
+            nextUpdate: typeof r.nextUpdate === 'string' ? r.nextUpdate : null, lastFailureAt: typeof r.lastFailureAt === 'string' ? r.lastFailureAt : null }] : []
       })
     },
     async saveSnapshot(sourceId, s) {
