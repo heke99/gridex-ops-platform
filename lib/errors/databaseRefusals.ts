@@ -125,6 +125,8 @@ const REFUSALS: Record<string, Entry> = {
   // Fullmakt
   power_of_attorney_signed_evidence_immutable: 'Fullmakten är signerad och kan inte ändras. Återkalla den och hämta in en ny om uppgifterna är fel.',
   power_of_attorney_revocation_immutable: 'Fullmakten är återkallad och kan inte ändras. Hämta in en ny fullmakt.',
+  power_of_attorney_document_already_registered: 'Fullmakten är redan registrerad för kunden. Använd den som finns på kundkortet.',
+  power_of_attorney_document_ended: 'Fullmakten har upphört och kan inte användas igen. Hämta in en ny fullmakt från kunden.',
   power_of_attorney_ended: 'Fullmakten har upphört och kan inte användas eller ändras. Hämta in en ny fullmakt.',
   authorization_scope_coverage_must_match_signed_scopes: COVERAGE_LOCKED,
   'Authorization coverage cannot be widened after signing.': COVERAGE_LOCKED,

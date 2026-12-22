@@ -70,6 +70,8 @@ export const journeyFromWebsite = (withFacilityId: boolean) => describe(`kundres
     expect(await switches(j, company)).toMatchObject([{ pointId: point.id }])
     const [request] = await j.stack.query(`select metadata->'dispatch_blocker'->>'reason_code' as reason, requested_start_date::text from public.supplier_switch_requests where company_id = $1`, [company.companyId])
     expect(request).toEqual({ reason: 'production_not_activated', requested_start_date: START })
+    // Allt som granskningen räknade upp är på plats: uppgiften stängs av sig själv.
+    expect((await tasks()).find((task) => task.title === 'Granska webbansökan')?.status).toBe('done')
     expect(await failures()).toEqual([])
   }, 90_000)
 })
