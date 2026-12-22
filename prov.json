@@ -1,9 +1,7 @@
 {
- "sha": "ac0ac45919b362927b6ad166b228cc76835215f4",
+ "sha": "94fb0fe0c0560ade06fd0e711487b9809c36ec56",
  "shards": 1,
- "typecheck": false,
- "files": [
-  "__tests__/ediel-r4456-switch-t24-watch.test.ts"
- ],
+ "typecheck": true,
+ "files": [],
  "native": []
 }
