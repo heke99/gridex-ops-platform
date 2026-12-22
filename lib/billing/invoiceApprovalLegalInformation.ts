@@ -1,3 +1,4 @@
+import { meteringPointForCustomer } from '@/lib/billing/customerMeteringPoint'
 import { pricedIntervals } from '@/lib/billing/invoiceIntervalSpecification'
 import { priceNumber } from '@/lib/pricing/priceNumber'
 import { getBaseAppUrl } from '@/lib/auth/urls'
@@ -42,7 +43,8 @@ export function sameDayPreviousYear(date: string): string {
 
 /**
  * The customer's use in the same period last year, only when exactly one issued invoice of this company and customer
- * covers exactly that period for the same metering point. Several invoices (e.g. a correction) give no comparison.
+ * covers exactly that period for the same metering point with metered consumption: a preliminary invoice and its credit
+ * are not the use, the final one after them is. Several such invoices (e.g. a correction) give no comparison.
  */
 async function previousYearKwh(companyId: string, invoice: Row, underlay: Row): Promise<number | null> {
   const customerId = text(invoice.customer_id), meteringPointId = text(underlay.metering_point_id)
@@ -55,9 +57,9 @@ async function previousYearKwh(companyId: string, invoice: Row, underlay: Row): 
   const candidates = (data ?? []) as unknown as Row[]
   const underlayIds = candidates.map(row => text(row.billing_underlay_id)).filter((id): id is string => id !== null)
   if (underlayIds.length === 0) return null
-  const underlays = await tenantSelect(companyId, 'billing_underlays', 'id').eq('metering_point_id', meteringPointId).in('id', underlayIds)
+  const underlays = await tenantSelect(companyId, 'billing_underlays', 'id,source_system,payload').eq('metering_point_id', meteringPointId).in('id', underlayIds)
   if (underlays.error) throw underlays.error
-  const matching = new Set(((underlays.data ?? []) as unknown as Row[]).map(row => String(row.id)))
+  const matching = new Set(((underlays.data ?? []) as unknown as Row[]).filter(isActualConsumption).map(row => String(row.id)))
   const same = candidates.filter(row => matching.has(String(row.billing_underlay_id)))
   return same.length === 1 ? priceNumber(same[0].total_kwh) ?? priceNumber(same[0].consumption_kwh) : null
 }
@@ -90,7 +92,15 @@ function readCompany(companyId: string, shared?: CompanyInformationReads): Promi
   return read
 }
 
-async function siteInformation(companyId: string, { invoice, underlay, site, meteringPoint, contract }: SiteRows): Promise<SiteFacts> {
+/** The final invoice after a preliminary one bills metered consumption, although the pair shares one source name. */
+function isActualConsumption(underlay: Row): boolean {
+  const source = text(underlay.source_system) ?? ''
+  if (source !== 'consumption_estimate_reconciliation') return !source.includes('consumption_estimate')
+  return (underlay.payload as Row | null | undefined)?.reconciliation_role === 'charge_final'
+}
+
+async function siteInformation(companyId: string, { invoice, underlay, site, contract, ...rows }: SiteRows): Promise<SiteFacts> {
+  const meteringPoint = meteringPointForCustomer(rows.meteringPoint, invoice.customer_id)
   const underlayId = text(underlay.id)
   return {
     priceInterval: underlayId ? (await pricedIntervals(companyId, [underlayId])).get(underlayId) ?? null : null,
@@ -108,7 +118,7 @@ async function siteInformation(companyId: string, { invoice, underlay, site, met
     },
     period: { start: day(invoice.period_start), end: day(invoice.period_end), kwh: priceNumber(underlay.total_kwh) },
     previousYearKwh: await previousYearKwh(companyId, invoice, underlay),
-    actualConsumption: !(text(underlay.source_system) ?? '').includes('consumption_estimate'),
+    actualConsumption: isActualConsumption(underlay),
   }
 }
 

@@ -1,3 +1,4 @@
+import { meteringPointForCustomer } from '@/lib/billing/customerMeteringPoint'
 import { readFrozenInvoiceDelivery } from '@/lib/billing/invoiceDistribution'
 import { contractWithPeriodPrice } from '@/lib/billing/renewedContractTerms'
 import type { InvoiceLegalLine } from '@/lib/billing/invoiceLegalInformation'
@@ -531,13 +532,13 @@ async function loadFacility(companyId: string, underlay: Row) {
   const contractId = text(underlay.customer_contract_id) ?? text(underlay.contract_id)
   const [site, mp, contract] = await Promise.all([
     siteId ? tenantSelect(companyId, 'customer_sites', 'facility_id,street,postal_code,city,grid_area_code,annual_consumption_kwh').eq('id', siteId).maybeSingle() : null,
-    mpId ? tenantSelect(companyId, 'metering_points', 'metering_point_id,ediel_metering_point_id,site_facility_id,grid_area_code,grid_owner_name,estimated_annual_consumption_kwh').eq('id', mpId).maybeSingle() : null,
+    mpId ? tenantSelect(companyId, 'metering_points', 'metering_point_id,ediel_metering_point_id,site_facility_id,grid_area_code,grid_owner_name,estimated_annual_consumption_kwh,customer_id').eq('id', mpId).maybeSingle() : null,
     contractId ? tenantSelect(companyId, 'customer_contracts', 'contract_name,contract_number,contract_type,actual_start_date,actual_start_at,confirmed_start_date,confirmed_start_at,starts_at,expected_start_at,ends_at,binding_months,notice_months,notice_days,auto_renew_enabled,fixed_price_ore_per_kwh,spot_markup_ore_per_kwh,markup_ore_per_kwh,monthly_fee_sek').eq('id', contractId).maybeSingle() : null,
   ])
   for (const result of [site, mp, contract]) if (result?.error) throw result.error
   return {
     site: (site?.data ?? null) as Row | null,
-    meteringPoint: (mp?.data ?? null) as Row | null,
+    meteringPoint: meteringPointForCustomer((mp?.data ?? null) as Row | null, underlay.customer_id),
     contract: (contract?.data ?? null) as Row | null,
   }
 }

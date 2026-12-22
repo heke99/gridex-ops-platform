@@ -59,7 +59,7 @@ function monthParts(value: string) {
 async function loadUnderlays(companyId: string, billingMonth: string, includeSeriesBasis: boolean,
   scope: { customerId: string | null; underlayId: string | null } = { customerId: null, underlayId: null }) {
   const { year, month } = monthParts(billingMonth)
-  const columns = 'id,company_id,customer_id,site_id,customer_site_id,metering_point_id,contract_id,customer_contract_id,underlay_year,underlay_month,status,readiness_status,total_kwh,currency,billing_period_start,billing_period_end,missing_values_count,source_meter_value_count,price_area,pricing_snapshot_id,contract_price_snapshot_id,price_plan_id,price_plan_version_id,billing_block_reason,billing_configuration_snapshot_sha256,portfolio_id,portfolio_monthly_settlement_id,portfolio_settlement_revision,portfolio_settlement_sha256,vat_rate,energy_direction,settlement_type'
+  const columns = 'id,company_id,customer_id,site_id,customer_site_id,metering_point_id,contract_id,customer_contract_id,underlay_year,underlay_month,status,readiness_status,total_kwh,currency,billing_period_start,billing_period_end,missing_values_count,source_meter_value_count,price_area,pricing_snapshot_id,contract_price_snapshot_id,price_plan_id,price_plan_version_id,billing_block_reason,billing_configuration_snapshot_sha256,portfolio_id,portfolio_monthly_settlement_id,portfolio_settlement_revision,portfolio_settlement_sha256,vat_rate,energy_direction,settlement_type,source_system'
   return readInvoiceReviewPages(afterId => {
     const source = supabaseService.from('billing_underlays')
     const select = includeSeriesBasis
@@ -759,6 +759,8 @@ export async function prepareInvoiceDraftsForReview(input: {
   const contracts = await loadContracts(input.companyId, contractIds)
   const groupedByCustomer = new Map<string, Row[]>()
   const groupUnderlayIds = new Set<string>()
+  // A preliminary invoice and its settlement are invoices of their own: the credit takes the whole preliminary invoice.
+  const separateCustomers = new Set<string>()
   for (const underlay of underlays) {
     const contractId = text(underlay.customer_contract_id) ?? text(underlay.contract_id)
     const customerId = text(underlay.customer_id)
@@ -766,10 +768,22 @@ export async function prepareInvoiceDraftsForReview(input: {
     if (!contractId || !customerId || !underlayId || contracts.get(contractId)?.consolidated_invoice !== true ||
       (text(underlay.energy_direction) ?? 'consumption') !== 'consumption' ||
       (text(underlay.settlement_type) ?? 'invoice') !== 'invoice') continue
+    if ((text(underlay.source_system) ?? '').includes('consumption_estimate')) {
+      separateCustomers.add(customerId)
+      continue
+    }
     const grouped = groupedByCustomer.get(customerId) ?? []
     grouped.push(underlay)
     groupedByCustomer.set(customerId, grouped)
     groupUnderlayIds.add(underlayId)
+  }
+
+  for (const customerId of separateCustomers) {
+    // One facility left is no consolidated invoice; it is invoiced on its own like the preliminary one.
+    const group = groupedByCustomer.get(customerId)
+    if (group?.length !== 1) continue
+    groupedByCustomer.delete(customerId)
+    groupUnderlayIds.delete(String(group[0].id))
   }
 
   for (const group of groupedByCustomer.values()) {

@@ -22,10 +22,11 @@ export async function estimatedInvoiceAction(_previous: EstimateFormState, formD
   if (!companyId || formData.get('expected_company_id') !== companyId) return { kind: 'unavailable', reason: 'Valt bolag har ändrats. Ladda om sidan.' }
   await requireCompanyOperationalForWrites(companyId)
   const meteringPointId = String(formData.get('metering_point_id') ?? '')
+  const customerId = String(formData.get('customer_id') ?? '')
   let month: string
   try { month = parseBillingMonth(String(formData.get('month') ?? '')).value } catch { return { kind: 'unavailable', reason: 'Månaden är ogiltig.' } }
-  if (!isUuid(meteringPointId)) return { kind: 'unavailable', reason: 'Anläggningen är ogiltig.' }
-  const scope = { companyId, actorUserId: actor.userId, meteringPointId, month }
+  if (!isUuid(meteringPointId) || !isUuid(customerId)) return { kind: 'unavailable', reason: 'Anläggningen är ogiltig.' }
+  const scope = { companyId, actorUserId: actor.userId, customerId, meteringPointId, month }
   if (formData.get('step') !== 'approve') return present(await proposeEstimatedInvoice(scope))
   const outcome = await approveEstimatedInvoice({ ...scope, shown: formData.getAll('shown').map(String), reason: String(formData.get('reason') ?? '') })
   revalidatePath('/admin/billing')

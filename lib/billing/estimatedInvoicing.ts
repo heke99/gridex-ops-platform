@@ -31,9 +31,10 @@ async function nearDeadlines(companyId: string, today: string): Promise<Deadline
   const candidates = (Array.isArray(cadence.data) ? cadence.data : []) as InvoiceCadenceCandidate[]
   const lastEndedMonthDay = addCalendarDays(`${today.slice(0, 7)}-01`, -1)
   return [
+    // The day the supply ended is the last delivery day.
     ...((watches.data ?? []) as unknown as Array<{ customer_id: string; metering_point_id: string | null; occurred_on: string; due_by: string }>)
       .flatMap(row => row.metering_point_id ? [{ meteringPointId: row.metering_point_id, customerId: row.customer_id, deadlineKind: 'final_invoice' as const, deadlineOn: row.due_by,
-        from: addCalendarDays(row.occurred_on, -92), until: minimum(addCalendarDays(row.occurred_on, -1), today) }] : []),
+        from: addCalendarDays(row.occurred_on, -92), until: minimum(row.occurred_on, addCalendarDays(today, -1)) }] : []),
     ...invoiceCadenceDeadlines(companyId, today, candidates).flatMap(deadline => {
       const row = candidates.find(candidate => candidate.supply_period_id === deadline.supply_period_id)!
       return [{ meteringPointId: row.metering_point_id, customerId: row.customer_id, deadlineKind: 'invoice_cadence' as const, deadlineOn: deadline.last_day,
@@ -49,32 +50,33 @@ export async function listEstimateCandidates(companyId: string, today = currentS
   const points = [...new Set(deadlines.map(row => row.meteringPointId))], customers = [...new Set(deadlines.map(row => row.customerId))]
   const earliest = deadlines.reduce((first, row) => minimum(first, row.from), today)
   const [underlays, customerRows, supplies, pointRows] = await Promise.all([
-    tenantSelect(companyId, 'billing_underlays', 'metering_point_id,underlay_year,underlay_month').in('metering_point_id', points).eq('status', 'validated').eq('energy_direction', 'consumption')
+    tenantSelect(companyId, 'billing_underlays', 'customer_id,metering_point_id,underlay_year,underlay_month').in('metering_point_id', points).eq('status', 'validated').eq('energy_direction', 'consumption')
       .gte('underlay_year', Number(earliest.slice(0, 4))).limit(1000),
     tenantSelect(companyId, 'customers', 'id,customer_number').in('id', customers).limit(MAX_DEADLINES),
-    tenantSelect(companyId, 'customer_supply_periods', 'metering_point_id,start_date,actual_start_date').in('metering_point_id', points).limit(1000),
+    tenantSelect(companyId, 'customer_supply_periods', 'customer_id,metering_point_id,start_date,actual_start_date').in('metering_point_id', points).limit(1000),
     tenantSelect(companyId, 'metering_points', 'id,metering_point_id,ediel_metering_point_id').in('id', points).limit(MAX_DEADLINES),
   ])
   for (const result of [underlays, customerRows, supplies, pointRows]) if (result.error) throw result.error
   type Row = Record<string, string | number | null>
   const rows = (result: { data: unknown }) => (result.data ?? []) as Row[]
-  const done = new Set(rows(underlays).map(row => `${row.metering_point_id}:${row.underlay_year}-${String(row.underlay_month).padStart(2, '0')}`))
+  const done = new Set(rows(underlays).map(row => `${row.customer_id}:${row.metering_point_id}:${row.underlay_year}-${String(row.underlay_month).padStart(2, '0')}`))
   const number = new Map(rows(customerRows).map(row => [row.id, row.customer_number]))
   const facility = new Map(rows(pointRows).map(row => [row.id, row.ediel_metering_point_id ?? row.metering_point_id]))
-  const started = (point: string) => rows(supplies).filter(row => row.metering_point_id === point).map(row => String(row.actual_start_date ?? row.start_date ?? '')).filter(Boolean).sort()[0]
+  const started = (customer: string, point: string) => rows(supplies).filter(row => row.customer_id === customer && row.metering_point_id === point).map(row => String(row.actual_start_date ?? row.start_date ?? '')).filter(Boolean).sort()[0]
   return deadlines.flatMap(row => {
-    const start = started(row.meteringPointId)
+    const start = started(row.customerId, row.meteringPointId)
     const from = start && start > row.from ? start : row.from
     const label = `${number.get(row.customerId) ? `Kund ${number.get(row.customerId)}` : 'Kund utan kundnummer'}, anläggning ${facility.get(row.meteringPointId) ?? 'utan anläggnings-id'}`
     const months: EstimateCandidate[] = []
     for (let month = from.slice(0, 7); month <= row.until.slice(0, 7); month = nextMonth(month)) {
-      if (!done.has(`${row.meteringPointId}:${month}`)) months.push({ meteringPointId: row.meteringPointId, customerId: row.customerId, deadlineKind: row.deadlineKind, deadlineOn: row.deadlineOn, label, month })
+      if (!done.has(`${row.customerId}:${row.meteringPointId}:${month}`)) months.push({ meteringPointId: row.meteringPointId, customerId: row.customerId, deadlineKind: row.deadlineKind, deadlineOn: row.deadlineOn, label, month })
     }
     return months
   })
 }
 
-type Scope = { companyId: string; actorUserId: string; meteringPointId: string; month: string }
+/** Two customers can have the same metering point in one month: a takeover. */
+type Scope = { companyId: string; actorUserId: string; customerId: string; meteringPointId: string; month: string }
 
 async function generate(scope: Scope, candidate: EstimateCandidate, proposeEstimates: boolean) {
   return generateBillingUnderlaysForMonth({ companyId: scope.companyId, billingMonth: scope.month, customerId: candidate.customerId, meteringPointId: scope.meteringPointId,
@@ -89,7 +91,7 @@ export type EstimateOutcome =
 const fingerprint = (estimates: readonly EstimateProposal[]) => createHash('sha256').update(JSON.stringify(estimates)).digest('hex')
 
 async function candidateFor(scope: Scope): Promise<EstimateCandidate | null> {
-  return (await listEstimateCandidates(scope.companyId)).find(row => row.meteringPointId === scope.meteringPointId && row.month === scope.month) ?? null
+  return (await listEstimateCandidates(scope.companyId)).find(row => row.customerId === scope.customerId && row.meteringPointId === scope.meteringPointId && row.month === scope.month) ?? null
 }
 
 /** Runs the ordinary underlay run first: meter values that have arrived are always used. The rest is estimated. */

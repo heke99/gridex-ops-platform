@@ -6,6 +6,7 @@ export const invoiceGroupPreparationMessages = {
   invoice_group_issuer_terms_missing: 'Bekräftade betalvillkor saknas för samlingsfakturan.',
   invoice_group_terms_conflict: 'Samlingsfakturan kan inte skapas eftersom betalvillkoren skiljer sig.',
   invoice_group_selection_changed: 'De valda faktureringsunderlagen eller faktureringscykeln har ändrats. Läs om urvalet.',
+  invoice_group_estimate_billed_separately: 'En anläggning faktureras på uppskattad förbrukning. Den fakturan och avstämningen av den görs separat och kan inte ingå i en samlingsfaktura. Läs om urvalet och bered fakturorna igen.',
   invoice_group_source_not_ready: 'Alla valda anläggningar behöver färdiga faktureringsunderlag.',
   invoice_group_customer_choice_changed: 'Kundens val eller fakturauppgifter har ändrats. Kontrollera de berörda avtalen.',
   invoice_group_site_mismatch: 'Kund, anläggning och mätpunkt stämmer inte för alla underlag.',

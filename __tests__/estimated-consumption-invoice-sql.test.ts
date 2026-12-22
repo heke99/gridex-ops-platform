@@ -21,6 +21,7 @@ import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { calculatePricingPreviewForUnderlay } from '@/lib/pricing/engine'
 import { hasEstimatedConsumption } from '@/lib/billing/estimatedConsumptionText'
 import { approveEstimatedInvoice, listEstimateCandidates, proposeEstimatedInvoice } from '@/lib/billing/estimatedInvoicing'
+import { estimateMissingConsumption } from '@/lib/billing/consumptionEstimate'
 import type { EstimateProposal } from '@/lib/billing/estimatedUnderlay'
 
 const id = (n: number) => `89200000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
@@ -74,10 +75,14 @@ async function rpc<T>(name: string, args: Row): Promise<T> {
   } finally { await db.exec(`reset role; select set_config('request.jwt.claims', '', false)`) }
 }
 
+// The supply contract change and the takeover of a facility, which the last two build on.
+const LATER = ['20261222980000_supply_contract_change.sql', '20261222995300_contract_without_metering_point_follows_site.sql', '20261222990100_facility_takeover_after_previous_customer.sql',
+  '20261222998400_invoices_after_facility_takeover.sql', '20261222998500_preliminary_invoice_reconciliation.sql']
+
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await db.exec('set check_function_bodies = on')
-  for (const file of ['20261222340000_store_preliminary_reconciliation_pair.sql', '20261222640000_meter_value_billed_once.sql', '20261222890200_final_invoice_watch_and_invoice_deadline_tasks.sql', '20261222892000_estimated_consumption_invoicing.sql', '20261222965000_manual_invoice_lines.sql']) await db.exec(readMigration(file))
+  for (const file of ['20261222340000_store_preliminary_reconciliation_pair.sql', '20261222640000_meter_value_billed_once.sql', '20261222890200_final_invoice_watch_and_invoice_deadline_tasks.sql', '20261222892000_estimated_consumption_invoicing.sql', '20261222965000_manual_invoice_lines.sql', ...LATER]) await db.exec(readMigration(file))
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid
     where p.proname = 'capture_v1' and p.pronamespace = 'gridex_correction_process'::regnamespace`)
   for (const [file, table] of [['20261001070000_ediel_finance_copy_class_retention.sql', 'finance_class_catalog'], ['20261001071000_ediel_invoice_file_copy_class_retention.sql', 'invoice_file_catalog']]) {
@@ -161,6 +166,17 @@ async function estimated() {
   return { proposal, underlay: (await underlays())[0] }
 }
 
+/** The preliminary invoice of the underlay is issued, with the month locked or still open. */
+async function invoiced(underlayId: string, priced: Awaited<ReturnType<typeof price>>, locked: boolean) {
+  await fixture(async () => {
+    await insert('public.customer_invoices', { id: invoiceId, company_id: A, customer_id: customer, billing_underlay_id: underlayId, invoice_number: 'F-1', invoice_reference: 'R-1', status: 'sent', currency: 'SEK', amount_ex_vat: priced.totalExVat, vat_amount: priced.vatAmount,
+      amount_inc_vat: priced.totalIncVat, source_system: 'canonical_invoice_export', issued_at: now.toISOString(), metadata: {}, created_at: now.toISOString(), updated_at: now.toISOString() })
+    for (const [i, line] of priced.lines.entries()) await insert('public.customer_invoice_lines', { id: id(100 + i), company_id: A, invoice_id: invoiceId, customer_id: customer, line_type: line.lineType, description: line.description, quantity: line.quantity, unit: line.unit,
+      unit_price: line.unitPriceExVat, amount_ex_vat: line.amountExVat, vat_rate: line.vatRate, vat_amount: line.vatAmount, amount_inc_vat: line.amountIncVat, sort_order: i, metadata: {}, created_at: now.toISOString() })
+    if (locked) await insert('public.billing_period_locks', { id: id(90), company_id: A, billing_year: Number(MONTH.slice(0, 4)), billing_month: Number(MONTH.slice(5)), status: 'locked', created_at: now.toISOString(), updated_at: now.toISOString() })
+  })
+}
+
 describe('estimated consumption, from approval to reconciliation', () => {
   it('without an approval the period waits; with it the invoice is marked and later settled against the meter values', async () => {
     const proposal = await propose()
@@ -185,13 +201,7 @@ describe('estimated consumption, from approval to reconciliation', () => {
     await lock(priced.pricingRunId!)
 
     // Invoiced; the values arrive. The month is locked, so they are settled on the next one.
-    await fixture(async () => {
-      await insert('public.customer_invoices', { id: invoiceId, company_id: A, customer_id: customer, billing_underlay_id: underlay.id, invoice_number: 'F-1', invoice_reference: 'R-1', status: 'sent', currency: 'SEK', amount_ex_vat: priced.totalExVat, vat_amount: priced.vatAmount,
-        amount_inc_vat: priced.totalIncVat, source_system: 'canonical_invoice_export', issued_at: now.toISOString(), metadata: {}, created_at: now.toISOString(), updated_at: now.toISOString() })
-      for (const [i, line] of priced.lines.entries()) await insert('public.customer_invoice_lines', { id: id(100 + i), company_id: A, invoice_id: invoiceId, customer_id: customer, line_type: line.lineType, description: line.description, quantity: line.quantity, unit: line.unit,
-        unit_price: line.unitPriceExVat, amount_ex_vat: line.amountExVat, vat_rate: line.vatRate, vat_amount: line.vatAmount, amount_inc_vat: line.amountIncVat, sort_order: i, metadata: {}, created_at: now.toISOString() })
-      await insert('public.billing_period_locks', { id: id(90), company_id: A, billing_year: Number(MONTH.slice(0, 4)), billing_month: Number(MONTH.slice(5)), status: 'locked', created_at: now.toISOString(), updated_at: now.toISOString() })
-    })
+    await invoiced(underlay.id, priced, true)
     await meter(proposal, 2)
     const settled = await bill(CURRENT)
     expect(settled.results.flatMap(row => row.warnings).filter(w => /reconcil/.test(w)), JSON.stringify(settled).slice(0, 900)).toEqual([])
@@ -245,7 +255,7 @@ describe('what staff see and approve', () => {
     expect(candidates[2]).toMatchObject({ meteringPointId: point, deadlineKind: 'invoice_cadence', deadlineOn: DEADLINE, label: expect.stringContaining('735999000000000001') })
     expect(candidates[2].label).not.toContain('Testkund')
     expect(await listEstimateCandidates(B)).toEqual([])
-    const scope = { companyId: A, actorUserId: staff, meteringPointId: point, month: MONTH }
+    const scope = { companyId: A, actorUserId: staff, customerId: customer, meteringPointId: point, month: MONTH }
     const shown = await proposeEstimatedInvoice(scope)
     if (shown.kind !== 'proposal') throw new Error(JSON.stringify(shown))
     const reason = 'Nätägaren har inte skickat mätvärden.', sha = shown.estimates.map(row => row.sha256)
@@ -310,5 +320,109 @@ describe('the approval', () => {
     expect(underlay.company_id).toBe(A)
     for (const role of ['anon', 'authenticated', 'service_role']) expect((await rows(`select has_schema_privilege($1,'gridex_consumption_estimates','usage') s, has_table_privilege($1,'gridex_consumption_estimates.approvals','select') t`, [role]))[0]).toEqual({ s: false, t: false })
     for (const role of ['anon', 'authenticated']) expect((await rows(`select has_function_privilege($1,'public.gridex_approve_consumption_estimate_v1(uuid,uuid,jsonb)','execute') f`, [role]))[0]).toEqual({ f: false })
+  }, 60_000)
+})
+
+describe('a month that is still open when the values arrive', () => {
+  it('settles the issued preliminary invoice on the next month, once, and it can not be credited as well', async () => {
+    const { proposal, underlay } = await estimated()
+    const priced = await price(underlay.id)
+    await lock(priced.pricingRunId!)
+    await invoiced(underlay.id, priced, false)
+    await meter(proposal, 2)
+    const settled = await bill(CURRENT)
+    expect(settled.results.filter(row => row.underlayId), JSON.stringify(settled.results).slice(0, 900)).toHaveLength(2)
+    await bill(CURRENT)
+    expect((await underlays()).map(row => [row.source_system, (row.payload as Row).reconciliation_role ?? null])).toEqual(expect.arrayContaining([
+      ['consumption_estimate', null], ['consumption_estimate_reconciliation', 'charge_final'], ['consumption_estimate_reconciliation', 'credit_preliminary']]))
+    expect(await underlays()).toHaveLength(3)
+    await credit(async run => { await expect(run('avstamd-0001')).rejects.toThrow('single_invoice_credit_already_reconciled') })
+    expect(await rows('select 1 from gridex_invoice_groups.single_credit_notes')).toEqual([])
+  }, 60_000)
+
+  it('leaves an estimate without an invoice to the run of its own month', async () => {
+    const { proposal } = await estimated()
+    await meter(proposal, 2)
+    const next = await bill(CURRENT)
+    expect(next.results.filter(row => row.underlayId)).toEqual([])
+    expect(next.results.flatMap(row => row.warnings).filter(warning => /reconciliation/.test(warning))).toEqual([])
+    expect(await bill()).toMatchObject({ readyForPricing: 1 })
+  }, 60_000)
+
+  it('can still be credited before it is settled', async () => {
+    const { underlay } = await estimated()
+    const priced = await price(underlay.id)
+    await lock(priced.pricingRunId!)
+    await invoiced(underlay.id, priced, false)
+    await credit(async run => { expect(await run('fore-avstamning-1')).toMatchObject({ amountIncVat: expect.anything() }) })
+  }, 60_000)
+})
+
+/** The credit of the whole invoice by a person with that right; everything is rolled back. */
+async function credit(check: (run: (key: string) => Promise<unknown>) => Promise<void>) {
+  const [{ definition }] = await rows<{ definition: string }>(`select pg_get_functiondef('public.gridex_actor_has_company_permission(uuid,uuid,text)'::regprocedure) as definition`)
+  await db.exec(`create or replace function public.gridex_actor_has_company_permission(p_actor_user_id uuid, p_company_id uuid, p_permission text) returns boolean language sql stable as $$ select p_company_id = '${A}' $$`)
+  try {
+    await check(key => rpc('gridex_issue_single_invoice_credit_v1', { p_company_id: A, p_original_invoice_id: invoiceId, p_actor_user_id: staff, p_idempotency_key: key, p_reason: 'Fel faktura', p_lines: null }))
+  } finally { await db.exec(definition) }
+}
+
+describe('a metering point with a new customer', () => {
+  const [newcomer, newSite] = [id(60), id(61)]
+  it('keeps each household to its own consumption, months and last day', async () => {
+    const day = (offset: number) => new Date(now.getTime() + offset * 86_400_000).toISOString().slice(0, 10)
+    const first = `${MONTH}-01`, second = `${MONTH}-02`
+    await fixture(async () => {
+      await insert('public.customers', { id: newcomer, company_id: A, customer_type: 'private', full_name: 'Ny Boende', status: 'active', metadata: {} })
+      await insert('public.customer_sites', { id: newSite, company_id: A, customer_id: newcomer, annual_consumption_kwh: 3000, created_at: now.toISOString(), updated_at: now.toISOString() })
+      await db.exec(`update public.customer_sites set annual_consumption_kwh = 9000 where id = '${site}';
+        update public.metering_points set customer_id = '${newcomer}', site_id = '${newSite}', customer_site_id = '${newSite}', estimated_annual_consumption_kwh = 1200 where id = '${point}';
+        update public.customer_supply_periods set status = 'ended', end_date = '${first}', actual_end_date = '${first}' where id = '${supply}'`)
+      await insert('public.metering_point_handovers', { id: id(62), company_id: A, metering_point_id: point, previous_customer_id: customer, previous_site_id: site, new_customer_id: newcomer, new_site_id: newSite, effective_date: second, created_at: now.toISOString() })
+      await insert('public.customer_supply_periods', { id: id(63), company_id: A, customer_id: newcomer, metering_point_id: point, status: 'active', start_date: second, source: 'manual', created_at: now.toISOString(), updated_at: now.toISOString() })
+      for (const [n, owner] of [customer, newcomer].entries()) await insert('public.customer_legal_records', { id: id(64 + n), company_id: A, customer_id: owner, metering_point_id: point, kind: 'final_invoice_watch', occurred_on: n ? day(-1) : first, due_by: day(10), details: {}, legal_basis: 'ellagen', created_at: now.toISOString() })
+      // The previous household's last four weeks before the takeover.
+      await db.query(`insert into public.normalized_metering_values(id, company_id, customer_id, metering_point_id, supply_period_id, period_start, period_end, quantity_kwh, unit, direction, revision_status, status, quality_status)
+        select gen_random_uuid(), $1, $2, $3, $4, h, h + interval '1 hour', 7, 'kWh', 'consumption', 'current', 'valid', 'measured' from generate_series($5::date::timestamp at time zone 'Europe/Stockholm' - interval '28 days', $5::date::timestamp at time zone 'Europe/Stockholm' - interval '1 hour', interval '1 hour') h`, [A, customer, point, supply, second])
+    })
+    try {
+      const start = Date.parse(new Date(`${second}T00:00:00+01:00`).toISOString())
+      const estimate = (customerId: string) => estimateMissingConsumption({ companyId: A, meteringPointId: point, customerId, windows: [{ start, end: start + 86_400_000 }], stepMs: 3_600_000 })
+      expect(await estimate(customer)).toMatchObject({ method: 'recent_four_weeks', estimatedKwh: 168 })
+      expect(await estimate(newcomer)).toMatchObject({ method: 'annual_consumption_profile', annualKwh: 1200 })
+      await fixture(() => db.exec('delete from public.normalized_metering_values'))
+      // The earlier customer's own site, never the new customer's figure on the metering point.
+      expect(await estimate(customer)).toMatchObject({ method: 'annual_consumption_profile', annualKwh: 9000 })
+
+      const months = async (owner: string) => (await listEstimateCandidates(A)).filter(row => row.customerId === owner && row.deadlineKind === 'final_invoice').map(row => row.month)
+      expect((await months(customer)).at(-1)).toBe(MONTH) // The delivery ended on the 1st, and that day is delivered.
+      expect((await months(newcomer))[0]).toBe(MONTH)
+      // One household's finished month does not hide the other's.
+      await fixture(() => insert('public.billing_underlays', { id: id(66), company_id: A, customer_id: newcomer, metering_point_id: point, underlay_year: Number(MONTH.slice(0, 4)), underlay_month: Number(MONTH.slice(5)), status: 'validated', readiness_status: 'ready', energy_direction: 'consumption', settlement_type: 'invoice', payload: {}, currency: 'SEK', source_system: 'x', created_at: now.toISOString(), updated_at: now.toISOString() }))
+      expect((await months(customer)).at(-1)).toBe(MONTH)
+      expect(await months(newcomer)).not.toContain(MONTH)
+      const scope = { companyId: A, actorUserId: staff, meteringPointId: point, month: MONTH }
+      expect(await proposeEstimatedInvoice({ ...scope, customerId: newcomer })).toMatchObject({ kind: 'unavailable', reason: expect.stringContaining('Fristen') })
+      expect(await proposeEstimatedInvoice({ ...scope, customerId: customer })).toMatchObject({ kind: 'proposal', estimates: [{ supplyPeriodId: supply, annualKwh: 9000 }] })
+    } finally {
+      await fixture(() => db.exec(`delete from public.customer_legal_records where id in ('${id(64)}','${id(65)}'); delete from public.billing_underlays; delete from public.customer_supply_periods where id = '${id(63)}'; delete from public.metering_point_handovers;
+        update public.metering_points set customer_id = '${customer}', site_id = '${site}', customer_site_id = '${site}', estimated_annual_consumption_kwh = 12000 where id = '${point}';
+        update public.customer_supply_periods set status = 'active', end_date = null, actual_end_date = null where id = '${supply}'; delete from public.customer_sites where id = '${newSite}'; delete from public.customers where id = '${newcomer}'`))
+    }
+  }, 60_000)
+
+  it('stores the estimate for a contract without a metering point when a completed change names it', async () => {
+    const proposal = await propose()
+    await approve(proposal)
+    await fixture(() => db.exec(`update public.customer_contracts set metering_point_id = null where id = '${contract}'`))
+    try {
+      expect((await bill().catch((error: Error) => error)) as object).not.toMatchObject({ readyForPricing: 1 })
+      await fixture(async () => {
+        await db.exec('alter table public.customer_supply_contract_changes disable trigger all')
+        for (const { sql } of await rows<{ sql: string }>(`select format('alter table public.customer_supply_contract_changes alter column %I drop not null', attname) as sql from pg_attribute where attrelid = 'public.customer_supply_contract_changes'::regclass and attnum > 0 and attnotnull and attname <> 'id'`)) await db.exec(sql)
+        await insert('public.customer_supply_contract_changes', { id: id(70), company_id: A, customer_id: customer, new_contract_id: contract, metering_point_id: point, status: 'applied', created_at: now.toISOString(), updated_at: now.toISOString() })
+      })
+      expect(await bill()).toMatchObject({ readyForPricing: 1 })
+    } finally { await fixture(() => db.exec(`delete from public.customer_supply_contract_changes; update public.customer_contracts set metering_point_id = '${point}' where id = '${contract}'`)) }
   }, 60_000)
 })

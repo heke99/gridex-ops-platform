@@ -1,6 +1,8 @@
+import { meteringPointForCustomer } from "@/lib/billing/customerMeteringPoint";
 import { priceNumber } from "@/lib/pricing/priceNumber";
 import { normalizedEstimateKind } from "@/lib/metering/normalizedQuality";
 import { supabaseService } from "@/lib/supabase/service";
+import { tenantSelect } from "@/lib/supabase/tenantQuery";
 
 /**
  * Preliminary consumption for billing periods without (complete) metering
@@ -279,7 +281,7 @@ function estimateHistoryCursorTime(timestamp: string) {
   return milliseconds * 1_000 + Number(fraction?.padEnd(6, "0").slice(3) ?? 0);
 }
 
-async function loadEstimateHistoryWindow(companyId: string, pointId: string, window: TimeWindow) {
+async function loadEstimateHistoryWindow(companyId: string, pointId: string, customerId: string, window: TimeWindow) {
   const start = new Date(window.start).toISOString();
   const end = new Date(window.end).toISOString();
   const rows: EstimateHistoryRow[] = [];
@@ -290,6 +292,7 @@ async function loadEstimateHistoryWindow(companyId: string, pointId: string, win
       .select("id,period_start,period_end,quantity_kwh,status,source_type,quality_status,direction")
       .eq("company_id", companyId)
       .eq("metering_point_id", pointId)
+      .eq("customer_id", customerId)
       .eq("revision_status", "current")
       .in("direction", ["consumption", "net_consumption"])
       .gte("quantity_kwh", 0)
@@ -319,24 +322,46 @@ async function loadEstimateHistoryWindow(companyId: string, pointId: string, win
   throw new Error("billing_estimate_history_limit_exceeded");
 }
 
-/** Loads the meter's history and annual consumption, then estimates the missing windows. */
+/** The site of a customer on the metering point: the current one, or the one before the point got a new customer. */
+async function siteOfCustomer(companyId: string, pointId: string, customerId: string, point: EstimatePoint | null) {
+  if (point?.customer_id === customerId) return point.customer_site_id ?? point.site_id ?? null;
+  const { data, error } = await tenantSelect(companyId, "metering_point_handovers", "previous_site_id")
+    .eq("metering_point_id", pointId).eq("previous_customer_id", customerId)
+    .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1);
+  if (error) throw error;
+  return (data as unknown as Array<{ previous_site_id: string | null }> | null)?.[0]?.previous_site_id ?? null;
+}
+
+type EstimatePoint = {
+  customer_id?: string | null;
+  estimated_annual_consumption_kwh?: number | string | null;
+  customer_site_id?: string | null;
+  site_id?: string | null;
+};
+
+/**
+ * Loads the period customer's own history and annual consumption, then estimates the missing windows. Another
+ * household's consumption on the same metering point is personal data of its own and says nothing about this one.
+ */
 export async function estimateMissingConsumption(input: {
   companyId: string;
   meteringPointId: string;
+  customerId: string | null;
   windows: TimeWindow[];
   stepMs: number;
 }): Promise<ConsumptionEstimate | null> {
-  if (input.windows.length === 0) return null;
+  const { customerId } = input;
+  if (input.windows.length === 0 || !customerId) return null;
   const first = input.windows[0].start;
   const last = input.windows[input.windows.length - 1].end;
   const { lastYear, recent } = estimateHistoryReferenceWindows(first, last);
 
   const [lastYearHistory, recentHistory, pointResult] = await Promise.all([
-    loadEstimateHistoryWindow(input.companyId, input.meteringPointId, lastYear),
-    loadEstimateHistoryWindow(input.companyId, input.meteringPointId, recent),
+    loadEstimateHistoryWindow(input.companyId, input.meteringPointId, customerId, lastYear),
+    loadEstimateHistoryWindow(input.companyId, input.meteringPointId, customerId, recent),
     supabaseService
       .from("metering_points")
-      .select("estimated_annual_consumption_kwh, customer_site_id, site_id")
+      .select("customer_id, estimated_annual_consumption_kwh, customer_site_id, site_id")
       .eq("company_id", input.companyId)
       .eq("id", input.meteringPointId)
       .maybeSingle(),
@@ -350,18 +375,15 @@ export async function estimateMissingConsumption(input: {
     (row) => row.status !== "quarantined" && normalizedEstimateKind(row) === null,
   );
 
-  const point = (pointResult.data ?? null) as {
-    estimated_annual_consumption_kwh?: number | string | null;
-    customer_site_id?: string | null;
-    site_id?: string | null;
-  } | null;
+  const point = meteringPointForCustomer((pointResult.data ?? null) as EstimatePoint | null, customerId);
   let annualKwh = Number(point?.estimated_annual_consumption_kwh ?? Number.NaN);
-  const siteId = point?.customer_site_id ?? point?.site_id ?? null;
-  if (!(annualKwh > 0) && siteId) {
+  const siteId = annualKwh > 0 ? null : await siteOfCustomer(input.companyId, input.meteringPointId, customerId, point);
+  if (siteId) {
     const site = await supabaseService
       .from("customer_sites")
       .select("annual_consumption_kwh")
       .eq("company_id", input.companyId)
+      .eq("customer_id", customerId)
       .eq("id", siteId)
       .maybeSingle();
     if (site.error) throw site.error;

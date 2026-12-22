@@ -24,6 +24,7 @@ const faults = new Map<string, readonly [number, string]>([
   ['40001:invoice_group_credit_original_changed', changed],
   ['23514:invoice_group_file_source_invalid', changed],
   ['23514:invoice_group_credit_approval_required', [409, 'Ett godkännande från ekonomi krävs först.']],
+  ['23505:invoice_group_credit_already_reconciled', [409, 'Fakturan är redan avstämd mot uppmätt förbrukning och krediteras i avstämningen. En kreditnota till skulle ge kunden pengarna två gånger.']],
   ['23505:invoice_group_credit_already_issued', [409, 'Samlingsfakturan är redan krediterad.']],
   ['23514:invoice_group_credit_nothing_charged', [409, 'Fakturan hade 0 kr att betala efter avdragna kreditnotor. Det finns inget att kreditera.']],
   ['23514:invoice_group_credit_rows_unusable', [409, 'Den utfärdade fakturans rader saknar momssats eller hela ören. Kontakta supporten.']],
