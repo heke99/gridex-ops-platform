@@ -19,6 +19,7 @@ import { isUuid } from '@/lib/validation/uuid'
 import { ELECTRICITY_INVOICE_FEE_FORBIDDEN, ELECTRICITY_INVOICE_FEE_INVALID } from '@/lib/pricing/electricityInvoiceFee'
 import { getCustomerContractById } from '@/lib/customer-contracts/db'
 import type { CustomerContractRow } from '@/lib/customer-contracts/types'
+import { databaseRefusal, DatabaseRefusalError } from '@/lib/errors/databaseRefusals'
 import { updateContractAction } from '@/components/admin/customers/contracts/actions'
 import {prepareUnsignedContractEdit, usesAtomicUnsignedEdit} from '@/lib/customer-contracts/revision'
 import {
@@ -57,9 +58,11 @@ export async function saveContractWithFeedbackAction(formData: FormData): Promis
     })
     if (error) {
       if (error.code === '42501') return {status:'invalid', message:'Du saknar behörighet för den här avtalsändringen. En ny prisversion kräver även behörighet att skapa avtal och ändra priser.'}
-      if (['22023','23514','55000','PT409'].includes(error.code) && error.message.startsWith('unsigned_contract_edit_')) {
+      if (['22023','23514','55000','PT409'].includes(error.code) && error.message.startsWith('unsigned_contract_edit_') && !databaseRefusal(error)) {
         return {status:'invalid', message:'Avtalet kunde inte ändras med detta underlag. Kontrollera att det fortfarande är osignerat och att priser, villkor och anläggning stämmer. Ladda om om någon annan har ändrat avtalet.'}
       }
+      const refusal = databaseRefusal(error)
+      if (refusal) return {status:'invalid', message:refusal.message}
       // Do not claim rollback or retry an unknown network/provider outcome.
       return {status:'unconfirmed', message:'Sparningen kunde inte bekräftas. Ladda om kundkortet och kontrollera de sparade uppgifterna innan du försöker igen.'}
     }
@@ -130,6 +133,7 @@ export async function saveContractWithFeedbackAction(formData: FormData): Promis
     if (error instanceof Error && ['Uppsägningsdatum är redan registrerat och kan inte ändras här – använd avtalsåtgärder.', 'Uppsägningsdatum kan inte vara före avtalets startdatum.'].includes(error.message)) {
       return {status: 'invalid', field: 'termination_notice_date', message: error.message}
     }
+    if (error instanceof DatabaseRefusalError) return {status: 'invalid', message: error.message}
     const problem = error && typeof error === 'object' ? error as {code?: unknown; message?: unknown} : null
     if (problem?.code === '55000' && typeof problem.message === 'string' && /^signed_customer_contract_immutable:[a-z_]+$/.test(problem.message)) {
       return {status: 'invalid', message: 'Avtalet är signerat och dess priser och signeringsunderlag är låsta. Skapa en ny avtalsversion för att ändra villkoren.'}

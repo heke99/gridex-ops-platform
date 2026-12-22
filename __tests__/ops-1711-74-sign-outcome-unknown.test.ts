@@ -67,6 +67,15 @@ describe('OPS-1711-74 unknown signing outcome', () => {
     expect(await redirectOf()).toBe('/sign/contract/tok?error=not_signed')
   })
 
+  it('a refusal the customer can act on is explained on the page, without the database code', async () => {
+    io.receipt.mockResolvedValue(receipt(false))
+    io.finalize.mockRejectedValue({ code: '55000', message: 'signature_tenant_not_operational' })
+    expect(await redirectOf()).toBe('/sign/contract/tok?error=not_signed&reason=elhandlaren')
+    const html = renderToStaticMarkup(await ContractSigningPage({ params: Promise.resolve({ token: 'tok' }), searchParams: Promise.resolve({ error: 'not_signed', reason: 'elhandlaren' }) }))
+    expect(html).toContain('Din elhandlare behöver rätta avtalet först')
+    expect(html).not.toContain('Försök igen, eller')
+  })
+
   it('a stored signature is reported as signed', async () => {
     io.receipt.mockResolvedValue(receipt(true))
     expect(await redirectOf()).toBe('/sign/contract/tok?signed=1')

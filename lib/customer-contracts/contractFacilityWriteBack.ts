@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { databaseRefusalText } from '@/lib/errors/databaseRefusals'
 import { applyCustomerSiteAddressCandidate } from '@/lib/customer-sites/addressIntake'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
@@ -294,7 +295,7 @@ export function contractFacilityWriteBackNotice(result: ContractFacilityWriteBac
       : 'Anläggningsuppgifterna sparades inte eftersom avtalet saknar en anläggning. Koppla avtalet till anläggningen på kundkortet.'
   }
   if (result.status === 'failed') {
-    return 'Anläggningsuppgifterna kunde inte sparas på anläggningen. Kontrollera och uppdatera anläggningen på kundkortet.'
+    return `Anläggningsuppgifterna kunde inte sparas på anläggningen. ${databaseRefusalText(result.code) ?? 'Kontrollera och uppdatera anläggningen på kundkortet.'}`
   }
   const parts: string[] = []
   const saved = [...new Set(result.changed.filter((change) => change.target === 'site').map((change) => WRITE_BACK_FIELD_LABELS[change.field].toLocaleLowerCase('sv-SE')))]

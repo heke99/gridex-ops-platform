@@ -1,5 +1,6 @@
 'use server'
 
+import { databaseRefusal } from '@/lib/errors/databaseRefusals'
 import { revalidatePath } from 'next/cache'
 import { unstable_rethrow } from 'next/navigation'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
@@ -78,6 +79,8 @@ function refusalFor(error: unknown): { message: string; code: string; field?: Up
     return { message: FORBIDDEN, code: 'permission_denied' }
   }
   if (text.includes('admin_signed_contract_import_contract_not_found_for_tenant')) return { message: NOT_FOUND, code: 'contract_not_found' }
+  const refusal = databaseRefusal(error)
+  if (refusal) return { message: refusal.message, code: refusal.code }
   return { message: FAILED, code: 'import_failed' }
 }
 
