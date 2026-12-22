@@ -435,9 +435,9 @@
    "table": "customer_invoices",
    "expected": "error_page",
    "evidence": [
-    "app/admin/billing/invoices/[id]/page.tsx:82#const companyId = scope.companyId",
-    "app/admin/billing/invoices/[id]/page.tsx:84#const detail = await getInvoiceReviewDetail({ companyId, inv",
-    "app/admin/billing/invoices/[id]/page.tsx:106#invoice.company_id === companyId && detail.item.company_id ="
+    "app/admin/billing/invoices/[id]/page.tsx:87#const companyId = scope.companyId",
+    "app/admin/billing/invoices/[id]/page.tsx:89#const detail = await getInvoiceReviewDetail({ companyId, inv",
+    "app/admin/billing/invoices/[id]/page.tsx:111#invoice.company_id === companyId && detail.item.company_id ="
    ],
    "coverage": "COVERED",
    "tests": [
@@ -629,9 +629,9 @@
    "table": "customer_cases",
    "expected": "not_found_page",
    "evidence": [
-    "app/admin/customer-cases/[caseId]/page.tsx:32#const context = await requireAdminPageKeyAccess('support.cas",
-    "app/admin/customer-cases/[caseId]/page.tsx:38#const supportCase = await getCustomerCaseById(caseId, scope.",
-    "app/admin/customer-cases/[caseId]/page.tsx:39#if (!supportCase || supportCase.id !== caseId || supportCase"
+    "app/admin/customer-cases/[caseId]/page.tsx:33#const context = await requireAdminPageKeyAccess('support.cas",
+    "app/admin/customer-cases/[caseId]/page.tsx:39#const supportCase = await getCustomerCaseById(caseId, scope.",
+    "app/admin/customer-cases/[caseId]/page.tsx:40#if (!supportCase || supportCase.id !== caseId || supportCase"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1421,8 +1421,8 @@
    "table": "customer_invoices",
    "expected": "deny_403",
    "evidence": [
-    "app/api/internal/invoices/[id]/credit/route.ts:144#const companyId = await requireAdminOperationalCompany(acces",
-    "app/api/internal/invoices/[id]/credit/route.ts:260#const companyId = await requireAdminOperationalCompany(acces"
+    "app/api/internal/invoices/[id]/credit/route.ts:146#const companyId = await requireAdminOperationalCompany(acces",
+    "app/api/internal/invoices/[id]/credit/route.ts:262#const companyId = await requireAdminOperationalCompany(acces"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1569,8 +1569,8 @@
    "table": "invoice_export_runs",
    "expected": "deny_500",
    "evidence": [
-    "app/api/internal/invoice-exports/[id]/send/route.ts:27#const access = await requireAdminApiAccess(['billing_underla",
-    "app/api/internal/invoice-exports/[id]/send/route.ts:29#const companyId = requestedCompanyId?.trim()"
+    "app/api/internal/invoice-exports/[id]/send/route.ts:28#const access = await requireAdminApiAccess(['billing_underla",
+    "app/api/internal/invoice-exports/[id]/send/route.ts:30#const companyId = requestedCompanyId?.trim()"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2443,7 +2443,7 @@
    "expected": "own_only",
    "evidence": [
     "app/api/v1/customer/powers-of-attorney/route.ts:24#companyId: context.client.company_id,",
-    "lib/customer-portal/apiData.ts:238#.eq('customer_id', input.context.customerId)"
+    "lib/customer-portal/apiData.ts:240#.eq('customer_id', input.context.customerId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2463,7 +2463,7 @@
    "expected": "own_only",
    "evidence": [
     "app/api/v1/customer/legal-acceptances/route.ts:56#requireCustomerPortalApiContext(request, ['customer_legal.read'])",
-    "lib/customer-portal/apiData.ts:238#.eq('customer_id', input.context.customerId)"
+    "lib/customer-portal/apiData.ts:240#.eq('customer_id', input.context.customerId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2569,7 +2569,7 @@
     "app/api/cron/pricing/spot-settlement/route.ts:10#function isAuthorized(request: NextRequest): boolean {",
     "app/api/cron/reconciliation/daily/route.ts:69#if (!authorizeScheduledRequest({",
     "app/api/cron/reconciliation/end-to-end/route.ts:17#if (!authorizeScheduledRequest({",
-    "app/api/internal/customer-operations/cron/route.ts:32#function authorized(request: NextRequest) {",
+    "app/api/internal/customer-operations/cron/route.ts:34#function authorized(request: NextRequest) {",
     "app/api/internal/ediel/release-receipt/route.ts:13#function authorized(request: NextRequest): boolean {",
     "app/api/internal/email/outbox/process/route.ts:29#const authorization = request.headers.get('authorization') ?",
     "app/api/internal/inbound-mail/cron/route.ts:12#function isAuthorized(request: NextRequest): boolean {",
@@ -2817,7 +2817,7 @@
    "table": "billing_underlays",
    "expected": "deny_409",
    "evidence": [
-    "app/api/internal/billing/generate-underlay/route.ts:104#(body.expected_company_id !== companyId || body.expected_actor_user_id !== access.guard.userId)"
+    "app/api/internal/billing/generate-underlay/route.ts:105#(body.expected_company_id !== companyId || body.expected_actor_user_id !== access.guard.userId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2875,9 +2875,9 @@
    "expected": "deny_404",
    "evidence": [
     "app/portal/fakturor/[id]/pdf/route.ts:9#invoicePdfCopyResponse(getCustomerPortalContext,",
-    "lib/customer-portal/invoicePdfCopyResponse.ts:82#await getPortalInvoiceDetail(context, id, { loadLines: false })",
+    "lib/customer-portal/invoicePdfCopyResponse.ts:84#await getPortalInvoiceDetail(context, id, { loadLines: false })",
     "app/portal/fakturor/[id]/underlag/route.ts:12#const result = await readIssuedInvoiceUnderlay(context, id)",
-    "lib/customer-portal/db.ts:233#.eq('company_id', context.companyId)"
+    "lib/customer-portal/db.ts:235#.eq('company_id', context.companyId)"
    ],
    "coverage": "COVERED",
    "tests": [
