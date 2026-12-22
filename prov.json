@@ -1,10 +1,9 @@
 {
- "sha": "f4d94eeee0612362465bb5eb43277344d0d1f8f2",
+ "sha": "33bd4a3b9499259e3687312124bf798d8a898852",
  "shards": 1,
  "typecheck": false,
  "files": [
-  "__tests__/ediel-prodat-z04-persisted-ack.test.ts",
-  "__tests__/r4456-inbound-aperak-27-whole-message.test.ts"
+  "__tests__/ediel-prodat-z04-persisted-ack.test.ts"
  ],
  "native": []
 }
