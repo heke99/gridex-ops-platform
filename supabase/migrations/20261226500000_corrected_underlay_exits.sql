@@ -168,8 +168,7 @@ BEGIN
  ELSE
   v_old:=to_jsonb(OLD);
   -- En lös rad kan inte heller kopplas till ett underlag i efterhand.
-  IF NOT v_run AND coalesce(v_old->>'billing_underlay_id',v_old->>'invoice_export_item_id',v_old->>'partner_export_id',
-   v_new->>'billing_underlay_id',v_new->>'invoice_export_item_id',v_new->>'partner_export_id') IS NULL THEN RETURN NEW; END IF;
+  IF NOT v_run AND coalesce(v_old->>'billing_underlay_id',v_old->>'invoice_export_item_id',v_old->>'partner_export_id') IS NULL THEN RETURN NEW; END IF;
   v_refused:=EXISTS(SELECT FROM unnest(TG_ARGV) k WHERE v_new->k IS DISTINCT FROM v_old->k)
    OR (TG_TABLE_NAME='billing_export_run_items' AND (v_new->'status',v_new->'export_status') IS DISTINCT FROM (v_old->'status',v_old->'export_status')
     AND (v_out ? (v_new->>'status') OR v_out ? (v_new->>'export_status') OR v_out ? (v_old->>'status') OR v_out ? (v_old->>'export_status')));
