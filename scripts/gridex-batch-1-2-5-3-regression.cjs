@@ -39,7 +39,13 @@ function assertBefore(source, first, second, failure) {
 assert(unit.includes('Explicit unit from admin/customer price setup is source of truth'), 'Batch 1 must make explicit unit source of truth')
 assert(unit.includes("normalizeSingleUnit(input.unit)"), 'Batch 1 must evaluate unit before component type')
 assert(unit.includes("if (unit === 'ore_per_kwh') return component.amount / 100"), 'Batch 1 must convert öre/kWh to SEK/kWh')
-assert(options.includes('sek_invoice') && options.includes('kr/faktura'), 'Batch 1 UI unit options must include kr/faktura')
+// Owner decision 2026-12-19: electricity has no invoice fee (9 kap. 27 § ellagen), so a per-invoice unit is
+// neither offered nor suggested, and the other units stay.
+const unitList = options.match(/export const PRICE_UNIT_OPTIONS[^=]*= \[([\s\S]*?)\n\]/)?.[1] ?? ''
+assert(['ore_per_kwh', 'sek_per_kwh', 'sek_month', 'percentage', 'sek_once'].every((value) => unitList.includes(`value: '${value}'`)),
+  'Batch 1 UI unit options must include every allowed unit')
+assert(!unitList.includes('sek_invoice') && !unitList.includes('kr/faktura') && !/return 'sek_invoice'/.test(options),
+  'Batch 1 UI must not offer or suggest a fee per invoice')
 assert(!pricingPage.includes('<form'), 'Fees are set on the contract product: rules saved on the pricing page never reach an invoice')
 
 assert(invoiceReadiness.includes('evaluateBillingMonthInvoiceReadiness'), 'Batch 2 invoice readiness evaluator missing')
@@ -51,7 +57,11 @@ assert(capwayAuth.includes('CAPWAY_APTIC_TEST_TOKEN_URL'), 'Batch 5 Capway test 
 assert(capwayClient.includes('/v1/Invoices'), 'Batch 5 Capway invoices endpoint missing')
 assert(payload.includes('purchasableValue(financingMode)'), 'Batch 5 Capway factoring mapping missing')
 assert(payload.includes('assertCapwayDebtRowsAreExVat'), 'Batch 5 Capway VAT/ex VAT payload guard missing')
-assert(payload.includes("vatCode: vatCodeForRate(vatRate)"), 'Batch 5 Capway debtRows must include vatCode')
+// FK-14: every row, also a deducted credit note, has the code of a Swedish rate; an unknown rate stops the export.
+assert((payload.match(/\bvatCode: /g) ?? []).length === 2 &&
+  payload.includes('vatCode: vatCodeForRate(vatRate, vatOre, ') && payload.includes('vatCode: vatCodeForRate(row.vatRate, amountInOre(row.vatAmount), ') &&
+  /if \(percent === 0 && vatOre === 0\) return 'SE0'\s*throw new Error\(/.test(payload) && payload.includes('if (!row.vatCode) throw new Error('),
+  'Batch 5 Capway debtRows must include a verified vatCode')
 assert(payload.includes('includingVAT: false'), 'Batch 5 Capway debtRows must be ex VAT')
 assert(approvedDispatch.includes('export async function sendApprovedInvoiceExportRun('), 'Batch 5 approved invoice export send flow missing')
 assert(migration.includes('billing_provider_connections'), 'Batch 5 provider connection table missing')
