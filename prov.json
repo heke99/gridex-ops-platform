@@ -1,13 +1,10 @@
 {
- "sha": "499c140faa04c9458a59965ece3dd54829e894fd",
+ "sha": "6b44159d93c88876b043bf3ca0aa648ad770d5ec",
  "shards": 1,
  "typecheck": false,
- "files": [],
- "native": [
-  "scripts/ediel-at-z13v-z13vh-esco-native.test.ts",
-  "scripts/ediel-at-z14vh-z15v-esco-native.test.ts",
-  "scripts/ediel-at-z15c-z18v-esco-native.test.ts",
-  "scripts/ediel-service-evidence-native.test.ts",
-  "scripts/ediel-tr-05-recovery-native.test.ts"
- ]
+ "files": [
+  "__tests__/ediel-prodat-grey-fields.test.ts",
+  "__tests__/ediel-prodat-z04-persisted-ack.test.ts"
+ ],
+ "native": []
 }
