@@ -402,7 +402,7 @@ export async function cancelHeldOutboxRow(companyId: string, rowId: string, now 
   return Boolean(data)
 }
 
-async function countHeld(companyId: string, reason = VERIFIED_SENDER_REQUIRED) {
+async function countHeld(companyId: string, reason: string = VERIFIED_SENDER_REQUIRED) {
   const { count, error } = await select(companyId, 'tenant_email_outbox', 'id', { count: 'exact', head: true })
     .eq('status', HELD_OUTBOX_STATUS).eq('blocked_reason', reason)
   if (error) throw error
