@@ -1,9 +1,9 @@
 {
- "sha": "6c927582d1b6b112a4907538668d8e49306fb07e",
+ "sha": "ff59414d5413b22fdb1e5c7c4b86e2f7c5dfeca0",
  "shards": 1,
  "typecheck": false,
  "files": [],
  "native": [
-  "scripts/ediel-at-z04a-assigned-supply-native.test.ts"
+  "scripts/ediel-z15-mail-intake-native.test.ts"
  ]
 }
