@@ -57,6 +57,11 @@ async function seedTenant(db: PGlite, t: Tenant) {
   await db.query(`insert into public.customer_sites(id, company_id, customer_id) values ($1, $2, $3)`, [t.site, t.company, t.customer])
   await db.query(`insert into public.metering_points(id, company_id, customer_id, site_id, metering_point_id, ediel_metering_point_id, meter_point_id, grid_owner_ediel_id, grid_area_code)
     values ($1, $2, $3, $4, $5, $5, $5, $6, $7)`, [t.point, t.company, t.customer, t.site, t.pointId, GRID.ediel, GRID.area])
+  await seedContract(db, t)
+}
+
+/** Kundens signerade avtal med arkiverad PDF. */
+export async function seedContract(db: PGlite, t: Tenant) {
   const document = sha256(t.agreement)
   const snapshot = JSON.stringify({ company_id: t.company, customer_id: t.customer, contract_id: t.contract })
   await db.query(`insert into public.customer_contracts(id, company_id, customer_id, site_id, metering_point_id, status, signed_at, contract_version, signed_version, document_sha256, signature_snapshot, signature_snapshot_sha256)
@@ -67,6 +72,9 @@ async function seedTenant(db: PGlite, t: Tenant) {
     values ($1, $2, 'signed_contract_pdf', $3, 'application/pdf', 'customer-contract-documents', $4, now() - interval '1 day')`, [t.company, t.contract, document, path])
   await db.query(`insert into storage.objects(bucket_id, name) values ('customer-contract-documents', $1)`, [path])
 }
+
+/** Rätta, förnya och återkalla kunduppgifter, och intyga utdrag ur PDF. */
+export const CORRECTION_MIGRATION = '20261230000000_correct_customer_sources.sql'
 
 /** Fyra användare: en som registrerar och en som granskar i vardera bolaget. */
 export async function createRegisteredSupplyDatabase(withMigration = true): Promise<PGlite> {
@@ -101,6 +109,7 @@ export async function createRegisteredSupplyDatabase(withMigration = true): Prom
   await loadRetentionCatalogs(db)
   for (const t of [A, B]) await seedTenant(db, t)
   await db.exec('set session_replication_role = origin')
+  if (withMigration) await applyForwardMigration(db, CORRECTION_MIGRATION)
   await db.exec('alter role service_role with bypassrls')
   return db
 }
@@ -250,6 +259,13 @@ export function pdf(text: string, compressed: boolean): Buffer {
   const content = Buffer.from(`BT /F1 12 Tf 72 720 Td (${text}) Tj ET`)
   const stream = compressed ? deflateSync(content) : content
   return Buffer.concat([Buffer.from(`%PDF-1.4\n1 0 obj\n<< /Length ${stream.length}${compressed ? ' /Filter /FlateDecode' : ''} >>\nstream\n`), stream, Buffer.from('\nendstream\nendobj\n%%EOF\n')])
+}
+
+/** En enkel PDF med sidträd, så att antalet sidor går att läsa. Texten står i klartext på första sidan. */
+export function pagedPdf(text: string, pages: number, extra = ''): Buffer {
+  const kids = Array.from({ length: pages }, (_, n) => `${n + 3} 0 R`).join(' ')
+  return Buffer.from(`%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [${kids}] /Count ${pages} >>\nendobj\n${
+    Array.from({ length: pages }, (_, n) => `${n + 3} 0 obj\n<< /Type /Page /Parent 2 0 R >>\nendobj\n`).join('')}% ${text}\n${extra}%%EOF\n`)
 }
 
 export const ORIGINAL = 'Beslut om hävning. Avtalet hävs på grund av väsentligt kontraktsbrott.'
