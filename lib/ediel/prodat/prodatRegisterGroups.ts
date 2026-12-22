@@ -1,4 +1,4 @@
-import { segmentComposite, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
+import { segmentComposite, tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import { parseUna } from '@/lib/ediel/core/una'
 import { prodatRegisterFieldState, prodatRegisterLocalSegments, prodatRegisterTokens, type ProdatRegisterSegment } from '@/lib/ediel/prodat/prodatRegisterFields'
 import { prodatRegisterFieldScope } from '@/lib/ediel/prodat/prodatFaltPlacering'
@@ -154,6 +154,17 @@ export function prodatLaterRegistersWithWrongSequence(source: readonly ProdatReg
     && groups.filter(row => row.messageIndex === group.messageIndex && row.itemId === group.itemId && row.identityAgency === group.identityAgency)
       .every(row => problems.every(problem => problem.lineIndex !== row.lineIndex || ['314','258'].includes(problem.fieldNumber))))
     .map(group => group.lineIndex))
+}
+
+/** GR.15: a received register number (258) never rejects a message by itself, so its lines keep their
+ * chain. A test comparison and a manual choice of one object still have to see every register fault.
+ * Returns all lines, by lineIndex, of the objects that have one. */
+export function prodatRegisterFaultLines(rawPayload: string | null | undefined): ReadonlySet<number> {
+  const wire = tokenizeEdifact(rawPayload ?? '')
+  const {groups,problems} = prodatRegisterGroups(wire.segments,wire.una)
+  const objectKey = (group: ProdatRegisterGroup) => JSON.stringify([group.messageIndex,group.itemId,group.identityAgency,group.itemId ? null : group.lineIndex])
+  const faulty = new Set(groups.filter(group => problems.some(problem => problem.lineIndex === group.lineIndex)).map(objectKey))
+  return new Set(groups.filter(group => faulty.has(objectKey(group))).map(group => group.lineIndex))
 }
 
 /** Pick actual wire scopes; first-register-only fields are not revalidated in

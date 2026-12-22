@@ -3,6 +3,7 @@ import {existsSync,readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import type {PGlite} from '@electric-sql/pglite'
+import {CANONICAL_ACK_GUIDE_CONSTRAINTS} from '@/lib/ediel/rulebook/ackGuidePolicy'
 
 type Fixture={db:PGlite;run:(args:(string|null)[])=>Promise<Record<string,unknown>>;forward:string}
 const hash=(value:string)=>createHash('sha256').update(value,'utf8').digest('hex')
@@ -11,6 +12,10 @@ const hash=(value:string)=>createHash('sha256').update(value,'utf8').digest('hex
 // so the helper replaces them with the captured current schema.
 const CURRENT_VALIDATORS=['public.gridex_record_prodat_object_validation_v1','gridex_received_sources.validate_prodat_responses_v1',
  'gridex_received_sources.wire_tokens_bounded_v1','gridex_utilts_binding.wire_tokens_v1','gridex_customer_life_events.wire_partition_v1']
+// The rules that check the answer against its original when the outgoing APERAK row is written.
+const CURRENT_ANSWER_RULES=['gridex_ack_authority.wire_v1','gridex_ack_authority.source_match_v1','gridex_ack_authority.prodat_physical_source_objects_v1',
+ 'gridex_ack_authority.prodat_physical_scoped_outcomes_v1','gridex_ediel_ack_guide.tail_populated_v1','gridex_ediel_ack_guide.date_time_v1',
+ 'gridex_ediel_ack_guide.validate_prodat_planned_v1','gridex_ediel_ack_guide.prodat_wire_responses_v1','gridex_ediel_ack_guide.prodat_outcomes_v2']
 function currentDefinition(schema:string,name:string):string{
  const start=schema.indexOf('CREATE FUNCTION '+name+'(')
  const rest=schema.slice(start),tag=/\bAS (\$[a-zA-Z0-9_]*\$)/.exec(rest)
@@ -28,8 +33,26 @@ export async function createProdatSourceValidationSql(){
  if(existsSync(forward))await db.exec(readFileSync(forward,'utf8'))
  const schema=readFileSync('supabase/schema.sql','utf8')
  for(const name of CURRENT_VALIDATORS)await db.exec(currentDefinition(schema,name))
+ await db.exec('CREATE SCHEMA IF NOT EXISTS gridex_ack_authority;CREATE SCHEMA IF NOT EXISTS gridex_ediel_ack_guide')
+ for(const name of CURRENT_ANSWER_RULES)await db.exec(currentDefinition(schema,name))
  return {
   close:()=>db.close(),
+  /** The scope and outcome the database reads from an APERAK for this original. */
+  async scopes(aperak:string,raw:string){
+   return (await db.query<{scopes:Array<{scope:string;reference:string;physicalReference:unknown;outcome:string}>}>(
+    'SELECT gridex_ack_authority.prodat_physical_scoped_outcomes_v1($1,$2) scopes',[aperak,raw])).rows[0].scopes
+  },
+  /** What the outgoing row checks say about one APERAK: the guide, the recorded plan and the scope. */
+  async answer(aperak:string,raw:string,facet:{objects:unknown;responses:unknown}){
+   const text=JSON.stringify
+   const {rows}=await db.query<{planned:boolean;recorded:boolean;outcomes:unknown;physical:unknown}>(`WITH a AS(SELECT gridex_ediel_ack_guide.prodat_wire_responses_v1($1,$4::text::jsonb) responses)
+    SELECT gridex_ediel_ack_guide.validate_prodat_planned_v1($1,$2,$3::text::jsonb,$4::text::jsonb) planned,
+     (SELECT jsonb_agg(x ORDER BY x::text) FROM a,jsonb_array_elements(a.responses)x)=
+     (SELECT jsonb_agg(x ORDER BY x::text) FROM jsonb_array_elements($5::text::jsonb)x) recorded,
+     gridex_ediel_ack_guide.prodat_outcomes_v2($1,$2,$4::text::jsonb) outcomes,gridex_ack_authority.prodat_physical_scoped_outcomes_v1($1,$2) physical`,
+    [aperak,raw,text({constraints:CANONICAL_ACK_GUIDE_CONSTRAINTS}),text(facet.objects),text(facet.responses)])
+   return rows[0]
+  },
   /** The receipt, or the exact refusal the database raises. */
   async record(args:Record<string,unknown>,raw:string,code:string,company=String(args.p_company_id)):Promise<Record<string,unknown>|{refused:string}>{
    await db.exec('BEGIN')

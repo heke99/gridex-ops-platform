@@ -28,12 +28,12 @@ function sql<T>(statement:string):T {
 // An omitted 313 is not a refusal case: PRODAT-MOTT-313-KRAV (P 26.A r4 §2.6 s. 44, V2-313,
 // active for received Z04) accepts it; asserted in __tests__/ediel-prodat-z04-persisted-ack.test.ts
 // ('accepts an omitted header 313 and may answer it positively'). Invalid/lowercase 313 stay refused.
-for (const variant of ['missing-own-quantity','gas-unit-on-electric-register','whole-message-lin-sequence','complete-first-lin-two','complete-global-order-132','missing-header-date','invalid-header-date','missing-header-offset','invalid-header-offset','invalid-header-ack-request','lowercase-header-ack-request','invalid-header-function','invalid-header-code-metadata','missing-header-code','unlisted-header-code'] as const) it(`real inbound Z04 ${variant} holds unowned physical codes and persists only qualified ACK intent, retry-stable without business state`,async()=>{
+for (const variant of ['missing-own-quantity','gas-unit-on-electric-register','whole-message-lin-sequence','complete-first-lin-two','complete-global-order-132','lin-gap-and-unknown-offset','lin-gap-and-shared-case','lin-gap-and-unlisted-name','missing-header-date','invalid-header-date','missing-header-offset','invalid-header-offset','invalid-header-ack-request','lowercase-header-ack-request','faultless-header','invalid-header-function','invalid-header-code-metadata','missing-header-code','unlisted-header-code'] as const) it(`real inbound Z04 ${variant} holds unowned physical codes and persists only qualified ACK intent, retry-stable without business state`,async()=>{
   const ids={company:randomUUID(),source:randomUUID(),actor:randomUUID(),route:randomUUID(),profile:randomUUID()}
   // Synthetic local mail settings: the ACK owner checks SMTP readiness before queueing.
   vi.stubEnv('EDIEL_SMTP_FROM','synthetic@example.invalid');vi.stubEnv('EDIEL_SMTP_USER','synthetic@example.invalid')
   vi.stubEnv('EDIEL_SMTP_PASS','synthetic-only');vi.stubEnv('EDIEL_EMAIL_PROVIDER','strato');vi.stubEnv('EDIEL_SHARED_MAILBOX_ADDRESS','synthetic@example.invalid')
-  const policyOnly=variant==='missing-header-code'||variant==='unlisted-header-code'
+  const policyOnly=variant==='missing-header-code'||variant==='unlisted-header-code'||variant==='lin-gap-and-unlisted-name'
   // The active legal actor identifier is unique across tenants in the native database.
   const actorEdielId=sql<string>(`BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('native_z04_ack_receiver',0));
    SELECT to_jsonb(min(n)::text) FROM generate_series(55000,59999) n WHERE NOT EXISTS(SELECT FROM public.tenant_actor_identifiers i WHERE i.identifier_type='EdielId' AND i.identifier_value=n::text)
@@ -59,13 +59,15 @@ for (const variant of ['missing-own-quantity','gas-unit-on-electric-register','w
   }
   // SC-034: every object is otherwise complete and actionable; only the national
   // LIN sequence is wrong (first LIN 2, or global order 1,3,2).
-  if (variant === 'complete-first-lin-two' || variant === 'complete-global-order-132') {
+  // R5.22: a second fault, or a case reference shared by two meters, must not stop the answer.
+  const linGap=variant.startsWith('lin-gap-')
+  if (variant === 'complete-first-lin-two' || variant === 'complete-global-order-132' || linGap) {
     const second=parts.findIndex(part=>part[0]==='LIN'&&part[1]==='2')
     parts.splice(second+1,0,qty('20'))
-    const numbers=variant==='complete-first-lin-two'?['2','3','4']:['1','3','2']
+    const numbers=variant==='complete-first-lin-two'?['2','3','4']:variant==='lin-gap-and-shared-case'?['1','2','4']:linGap?['1','3','4']:['1','3','2']
     parts.map((part,i)=>part[0]==='LIN'?i:-1).filter(i=>i>=0).forEach((at,n)=>{parts[at]=[...parts[at].slice(0,1),numbers[n],...parts[at].slice(2)]})
   }
-  if (variant === 'missing-header-date' || variant === 'invalid-header-date' || variant === 'missing-header-offset' || variant === 'invalid-header-offset' || variant === 'invalid-header-ack-request' || variant === 'lowercase-header-ack-request' || variant === 'invalid-header-function' || variant === 'invalid-header-code-metadata' || policyOnly) {
+  if (variant === 'missing-header-date' || variant === 'invalid-header-date' || variant === 'missing-header-offset' || variant === 'invalid-header-offset' || variant === 'invalid-header-ack-request' || variant === 'lowercase-header-ack-request' || variant === 'invalid-header-function' || variant === 'invalid-header-code-metadata' || variant === 'faultless-header' || policyOnly && !linGap) {
     const second=parts.findIndex(part=>part[0]==='LIN'&&part[1]==='2')
     parts.splice(second+1,0,qty('20'))
   }
@@ -84,7 +86,9 @@ for (const variant of ['missing-own-quantity','gas-unit-on-electric-register','w
   // Syntactically valid C002/1131 (an..3) that the national field 202 forbids.
   if (variant === 'invalid-header-code-metadata') wire=wire.replace('BGM+Z04+D+9+AB','BGM+Z04:ZZZ+D+9+AB')
   if (variant === 'missing-header-code') wire=wire.replace('BGM+Z04+D+9+AB','BGM++D+9+AB')
-  if (variant === 'unlisted-header-code') wire=wire.replace('BGM+Z04+D+9+AB','BGM+Z99+D+9+AB')
+  if (variant === 'lin-gap-and-unknown-offset') wire=wire.replace('DTM+ZZZ:1:805','DTM+ZZZ:2:805')
+  if (variant === 'lin-gap-and-shared-case') wire=wire.replace('RFF+LI:CASE-735123456789012352','RFF+LI:CASE-735123456789012345')
+  if (variant === 'unlisted-header-code' || variant === 'lin-gap-and-unlisted-name') wire=wire.replace('BGM+Z04+D+9+AB','BGM+Z99+D+9+AB')
   const receivedAt=new Date().toISOString()
   const smtp=assertEdielSmtpReadiness()
   // Isolated test tenant, legal actor, route and canonical source. No transport
@@ -131,8 +135,9 @@ for (const variant of ['missing-own-quantity','gas-unit-on-electric-register','w
   await recordUtiltsTechnicalReception(source,ids.actor)
   const decision=await resolveCanonicalRuntimeDecisionWithRegistry(source)
   // GR.01: a wrong 204 is a grey field. It never rejects the message; the finding is an internal note.
-  const greyHeader=variant==='invalid-header-function'
-  expect([decision.syntaxDecision,decision.applicationDecision],JSON.stringify(decision.issues)).toEqual(['accepted',greyHeader?'accepted':'rejected'])
+  // The faultless message is the control: with a grey fault everything else must be the same.
+  const greyHeader=variant==='invalid-header-function',accepted=greyHeader||variant==='faultless-header'
+  expect([decision.syntaxDecision,decision.applicationDecision],JSON.stringify(decision.issues)).toEqual(['accepted',accepted?'accepted':'rejected'])
   const input={actorUserId:ids.actor,edielMessageId:ids.source}
   await processInboundEdielMessage(input)
   const persisted=()=>sql<{messages:{id:string;family:string;outcome:string;wire:string;company:string;route:string;profile:string}[];outbox:{message:string;status:string;company:string;source:string;profile:string;hash:string}[];cases:number;switches:number;supply:number}>(`SELECT jsonb_build_object(
@@ -143,15 +148,15 @@ for (const variant of ['missing-own-quantity','gas-unit-on-electric-register','w
     'supply',(SELECT count(*) FROM public.customer_supply_periods WHERE source_message_id=${literal(ids.source)}))`)
   const first=persisted()
   const blocked=sql<{message:string;payload:unknown}[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('message',message,'payload',payload) ORDER BY created_at),'[]') FROM public.ediel_message_events WHERE ediel_message_id=${literal(ids.source)} AND event_status='warning'`)
-  if (greyHeader) {
-    expectGreyNote(decision.issues,'204',{code:'FIELD_MATRIX_CODE_LIST_INVALID'})
+  if (accepted) {
+    if(greyHeader)expectGreyNote(decision.issues,'204',{code:'FIELD_MATRIX_CODE_LIST_INVALID'})
     expect(decision.responsePlan.filter(plan=>plan.family==='APERAK').map(plan=>[plan.outcome,plan.applicationErrors??[]])).toEqual([['positive',[]]])
     // The positive answer waits for a committed supply effect, which this unmatched source has not.
     // No negative APERAK exists and nothing but the technical answer is queued.
     expect(first.messages.map(row=>[row.family,row.outcome]),JSON.stringify(blocked)).toEqual([['CONTRL','positive']])
     expect(first.outbox.map(row=>[row.company,row.source,row.status])).toEqual([[ids.company,ids.source,'queued']])
-    expect([first.cases,first.switches,first.supply]).toEqual([1,0,0])
-    expectStoredGreyNote(sql(`SELECT validation_report FROM public.ediel_messages WHERE id=${literal(ids.source)} AND company_id=${literal(ids.company)}`),'204')
+    expect([first.cases,first.switches,first.supply]).toEqual([0,0,0])
+    if(greyHeader)expectStoredGreyNote(sql(`SELECT validation_report FROM public.ediel_messages WHERE id=${literal(ids.source)} AND company_id=${literal(ids.company)}`),'204')
     await processInboundEdielMessage(input)
     expect(persisted()).toEqual(first)
     return
@@ -188,6 +193,21 @@ for (const variant of ['missing-own-quantity','gas-unit-on-electric-register','w
   expect(first.messages.map(row=>[row.family,row.outcome]),JSON.stringify(blocked)).toEqual([['APERAK','negative'],['CONTRL','positive']])
   expect(first.messages.every(row=>row.company===ids.company&&row.route===ids.route&&row.profile===ids.profile)).toBe(true)
   const aperak=first.messages[0].wire
+  if (linGap) {
+    // One answer for the whole message. It names a meter only when its references are unambiguous.
+    expect(aperak).toContain('BGM+++27')
+    expect(aperak).toContain('RFF+ACW:D')
+    expect(new Set([...aperak.matchAll(/ERC\+(\d+)::260'FTX\+AAO\+\+(\d+)::260/g)].map(match=>`${match[1]}/${match[2]}`)))
+      .toEqual(new Set(variant==='lin-gap-and-unlisted-name'?['42/202']:variant==='lin-gap-and-unknown-offset'?['42/206','42/314']:['42/314']))
+    const named=[...aperak.matchAll(/RFF\+Z07:([^']+)'RFF\+LI:([^']+)'/g)].map(match=>[match[1],match[2]])
+    expect(named).toEqual(variant==='lin-gap-and-unknown-offset'?[['735123456789012345','CASE-735123456789012345'],['735123456789012352','CASE-735123456789012352']]:[])
+    expect(aperak.match(/RFF\+(?:Z07|LI):/g)?.length??0).toBe(named.length*2)
+    expect(first.outbox.map(row=>[row.company,row.source,row.status])).toEqual([[ids.company,ids.source,'queued'],[ids.company,ids.source,'queued']])
+    expect([first.cases,first.switches,first.supply]).toEqual([0,0,0])
+    await processInboundEdielMessage(input)
+    expect(persisted()).toEqual(first)
+    return
+  }
   if (variant === 'whole-message-lin-sequence' || variant === 'complete-first-lin-two' || variant === 'complete-global-order-132') {
     expect(aperak).toContain('BGM+++27')
     expect(aperak).toContain('FTX+AAO++314::260')

@@ -1,5 +1,5 @@
 // masterplan: ACK-10, AT-ACK-10, P-17, AT-P-17, SC-034
-// r4456: F03, GR.01, GR.14, R5.22
+// r4456: F03, GR.01, GR.14, GR.15, R5.22
 import {expectOwnReferencePair} from './helpers/p16bHold'
 import {afterAll,afterEach,beforeAll,beforeEach,expect,it,vi} from 'vitest'
 import {qty} from './fixtures/prodat-register'
@@ -7,6 +7,8 @@ import {msg as permissionMessage,object as permissionObject} from './fixtures/pr
 import {guideOrderedFixtureRaw as rawFixture} from './helpers/prodatGuideOrderedFixture'
 import {source} from './fixtures/prodat-identity'
 import {mixedZ04Parts} from './helpers/mixedZ04Fixture'
+import {expectGreyNote} from './helpers/greyNote'
+import {closureFixture} from './helpers/closureWireFixtures'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {createHash} from 'node:crypto'
 import {contrlSourceEnvelope} from '@/lib/ediel/contrlEngine'
@@ -953,7 +955,7 @@ const recordedFacets=()=>{
  return {application:read('p_application_facts_text'),own:read('p_object_facts_text'),response:read('p_response_facts_text')}
 }
 const receiveSequence=async(code:string,wire:string)=>{
- state.source={...state.source!,message_code:code,application_reference:code==='Z04'?'23-DDQ-PRODAT':'23-DGI-PRODAT',raw_payload:wire} as EdielMessageRow
+ state.source={...state.source!,message_code:code,application_reference:code==='Z04'||code==='Z05'?'23-DDQ-PRODAT':'23-DGI-PRODAT',raw_payload:wire} as EdielMessageRow
  await processInboundEdielMessage({actorUserId:fixtureActor,edielMessageId:state.source.id})
 }
 it.each([
@@ -962,7 +964,7 @@ it.each([
  ['1, 2','Z14',()=>permissionWire('Z14','S17',['1','2'])],
  ['1, 2','Z14',()=>permissionWire('Z14','Z96',['1','2'])],
  ['1, 2','Z15',()=>permissionWire('Z15','S17',['1','2'])],
-])('accepts LIN numbers %s in %s (case %#) and records no rejection',async(_name,code,wire)=>{
+] as ReadonlyArray<readonly [string,string,()=>string]>)('accepts LIN numbers %s in %s (case %#) and records no rejection',async(_name,code,wire)=>{
  await receiveSequence(code,wire())
  const decision=resolveCanonicalRuntimeDecision(state.source!)
  expect(decision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'accepted'})
@@ -973,7 +975,7 @@ it.each([
  expect((response?.responses??[]).filter((row:{ercCode:string})=>row.ercCode!=='100')).toEqual([])
  expect(state.messages.filter(row=>row.ack_outcome==='negative')).toEqual([])
 })
-it.each([
+it.each(([
  ['skips a number','Z04',()=>threeLines(['1','3','4'])],
  ['skips a number at the last object','Z04',()=>threeLines(['1','2','4'])],
  ['is reversed','Z04',()=>threeLines(['2','1','3'])],
@@ -991,7 +993,7 @@ it.each([
  ['is missing for the second meter','Z04',()=>twoMeters(['1','']),'41'],
  ['is missing in a denied permission','Z14',()=>permissionWire('Z14','Z96',['']),'41'],
  ['is missing when a service ends','Z15',()=>permissionWire('Z15','S17',['']),'41'],
-] as ReadonlyArray<readonly [string,string,()=>string,string?]>)('answers the whole message with field 314 and BGM 27 when the LIN number %s (%s)',async(_name,code,wire,erc='42')=>{
+] as ReadonlyArray<readonly [string,string,()=>string,string?]>).map(([name,code,wire,erc='42'])=>[name,code,wire,erc] as const))('answers the whole message with field 314 and BGM 27 when the LIN number %s (%s)',async(_name,code,wire,erc)=>{
  await receiveSequence(code,wire())
  // The real database rules accept the evidence, so the answer is not lost.
  expect(await recordInDatabase(undefined,code)).toMatchObject({version:6,companyId:fixtureCompany})
@@ -1015,6 +1017,86 @@ it.each([
  const retained=structuredClone({messages:state.messages,outbox:state.outbox})
  await processInboundEdielMessage({actorUserId:fixtureActor,edielMessageId:state.source!.id})
  expect({messages:state.messages,outbox:state.outbox}).toEqual(retained)
+})
+/** One meter, another meter, and then the first meter again. */
+const returningMeter=(numbers:readonly string[])=>{
+ const parts=mixedZ04Parts(),at=parts.findIndex(part=>part[0]==='LIN'&&part[1]==='2'),[again]=parts.splice(at,1)
+ parts.push([...again.slice(0,4)],qty('20'));const first=parts.findIndex(part=>part[0]==='LIN');parts[first]=parts[first].slice(0,4)
+ return numbered(parts,numbers)
+}
+const fieldsOf=(aperak:string)=>[...aperak.matchAll(/ERC\+(\d+)::260'FTX\+AAO\+\+(\d+)::260/g)].map(match=>`${match[1]}/${match[2]}`)
+/** Two Z05L lines, or two permission lines, for one and the same metering point. */
+const sameMeter=(wire:string)=>wire.replaceAll('735123456789012352','735123456789012345')
+const twoEnds=(numbers:readonly string[],references:readonly string[]=['END-1','END-2'])=>{
+ const [first,...rest]=closureFixture({minute:'202610150000',count:2,li:'END'}).wire
+  .replace(/UNB\+[^']*'/,"UNB+UNOC:3+S:ZZ+R:ZZ+260917:1200+I++23-DDQ-PRODAT++1++1'").replaceAll("RFF+Z05:NET-1'","RFF+Z05:NET'").replaceAll('735123456789012341','735123456789012345').split("LIN+")
+ return [first,...rest.map((part,index)=>part.replace(/^\d+/,numbers[index]).replace("RFF+LI:END'",`RFF+LI:${references[index]}'`))].join('LIN+')
+}
+// R5.22: BGM 27 rejects the whole message, so neither another faulty field nor a repeated
+// installation or case reference may stop the answer.
+it.each([
+ ['field 205 is a period','Z04',()=>threeLines(['1','3','4']).replace('DTM+137:202609171200:203','DTM+137:20260917:102'),['42/205']],
+ ['field 205 is missing','Z04',()=>twoMeters(['1','3']).replace("DTM+137:202609171200:203'",'').replace(/UNT\+(\d+)/,(_all,count:string)=>`UNT+${Number(count)-1}`),['41/205']],
+ ['the second meter lacks its agency','Z04',()=>twoMeters(['1','3']).replace("LIN+3++735123456789012352:::9'","LIN+3++735123456789012352'"),['42/209']],
+ ['one meter returns after another','Z04',()=>returningMeter(['1','2','4']),[]],
+ ['field 313 is unknown','Z04',()=>threeLines(['1','3','4']).replace('BGM+Z04+D+9+AB','BGM+Z04+D+9+XX'),['42/313']],
+ ['field 206 is unknown','Z04',()=>threeLines(['1','3','4']).replace('DTM+ZZZ:1:805','DTM+ZZZ:9:805'),['42/206']],
+ ['Z05L repeats number and meter','Z05',()=>twoEnds(['1','1']),[]],
+ ['Z05L skips a number and repeats the meter','Z05',()=>twoEnds(['1','3']),[]],
+ ['Z05L repeats number, meter and case','Z05',()=>twoEnds(['1','1'],['END-1','END-1']),[]],
+ ['Z15V repeats the meter with its own cases','Z15',()=>sameMeter(permissionWire('Z15','S17',['1','3'])),[]],
+ ['Z14N repeats number and case','Z14',()=>permissionWire('Z14','Z96',['1','1']).replace('CASE-1','CASE-0'),[]],
+ ['Z04 has one case for two meters','Z04',()=>threeLines(['1','2','4']).replace('CASE-735123456789012352','CASE-735123456789012345'),[]],
+ ['Z14V has one case for two meters','Z14',()=>permissionWire('Z14','S17',['1','3']).replace('CASE-1','CASE-0'),[]],
+] as ReadonlyArray<readonly [string,string,()=>string,readonly string[]]>)('answers a wrong LIN number once with BGM 27 also when %s (%s)',async(_name,code,build,others)=>{
+ const wire=build()
+ await receiveSequence(code,wire)
+ expect(state.messages.map(row=>[row.message_family,row.ack_outcome]),JSON.stringify(state.events.map(row=>row.message))).toEqual([['CONTRL','positive'],['APERAK','negative']])
+ const aperak=String(state.messages[1].raw_payload)
+ expect(aperak).toContain('BGM+++27')
+ expect(new Set(fieldsOf(aperak))).toEqual(new Set([...others,'42/314']))
+ expect(aperak).not.toContain('ERC+100')
+ expect(readPhysicalAckSourceCorrelation(state.messages[1] as never,state.source as never)).toMatchObject({scope:'message',wholeSourceOutcome:'negative'})
+ // The real database rules accept both the evidence and the answer, as one whole-message rejection.
+ expect(await recordInDatabase(undefined,code)).toMatchObject({version:6,companyId:fixtureCompany})
+ const whole=[{scope:'message',reference:expect.any(String),physicalReference:{documentId:expect.any(String)},outcome:'negative'}]
+ expect(await sourceValidationSql.answer(aperak,wire,recordedFacets().response)).toEqual({planned:true,recorded:true,outcomes:whole,physical:whole})
+ expect(state.outbox.map(row=>[row.message_family,row.ack_outcome,row.status,row.company_id])).toEqual([
+  ['CONTRL','positive','queued',fixtureCompany],['APERAK','negative','queued',fixtureCompany]])
+ expect(state.effects).toEqual([])
+ expect(state.mutationPorts).not.toContain('linkEdielMessage')
+ const retained=structuredClone({messages:state.messages,outbox:state.outbox})
+ await processInboundEdielMessage({actorUserId:fixtureActor,edielMessageId:state.source!.id})
+ expect({messages:state.messages,outbox:state.outbox}).toEqual(retained)
+})
+it.each([
+ ['a trailing blank in the right number',['1','2 ','3'],['42/314']],
+ ['a leading blank in a wrong number',['1',' 3','4'],['42/314']],
+ ['only a blank',['1',' ','3'],['41/314']],
+] as const)('answers a LIN number with %s instead of stopping the reception',async(_name,numbers,expected)=>{
+ await receiveSequence('Z04',threeLines(numbers))
+ expect(await recordInDatabase()).toMatchObject({version:6,companyId:fixtureCompany})
+ expect(state.messages.map(row=>[row.message_family,row.ack_outcome]),JSON.stringify(state.events.map(row=>row.message))).toEqual([['CONTRL','positive'],['APERAK','negative']])
+ expect(String(state.messages[1].raw_payload)).toContain('BGM+++27')
+ expect(new Set(fieldsOf(String(state.messages[1].raw_payload)))).toEqual(new Set(expected))
+ expect(state.effects).toEqual([])
+})
+it('notes a register number with a blank (GR.15) instead of stopping the reception',async()=>{
+ await receiveSequence('Z04',threeLines(['1','2','3']).replace('735123456789012345:::9+1:2','735123456789012345:::9+1: 2'))
+ expect(await recordInDatabase()).toMatchObject({version:6,companyId:fixtureCompany})
+ const decision=resolveCanonicalRuntimeDecision(state.source!)
+ expect(decision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'accepted'})
+ expectGreyNote(decision.issues,'258')
+ expect(state.messages.filter(row=>row.ack_outcome==='negative')).toEqual([])
+})
+it.each([['missing','BGM++D+9+AB','41/202'],['unlisted','BGM+Z99+D+9+AB','42/202']])('a %s message name rejects the whole message although the LIN numbers are wrong too',(_name,bgm,expected)=>{
+ const sourceMessage={...state.source!,raw_payload:threeLines(['1','3','4']).replace('BGM+Z04+D+9+AB',bgm)} as EdielMessageRow
+ const errors=resolveCanonicalRuntimeDecision(sourceMessage).responsePlan.find(item=>item.family==='APERAK')?.applicationErrors
+ const wire=String(buildAperakDraft({sourceMessage,outcome:'negative',applicationErrors:errors}).rawPayload)
+ // Without a known message name no LIN rule applies; field 202 alone rejects the whole message.
+ expect(wire).toContain('BGM+++27');expect(fieldsOf(wire)).toEqual([expected])
+ expect(()=>buildAperakDraft({sourceMessage,outcome:'positive'})).toThrow('aperak_prodat_header_202_response_unqualified')
+ expect(()=>buildAperakDraft({sourceMessage,outcome:'negative',applicationErrors:[]})).toThrow()
 })
 it('the database refuses the sequence evidence for another company',async()=>{
  await receiveSequence('Z04',threeLines(['1','3','4']))
