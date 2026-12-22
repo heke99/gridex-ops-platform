@@ -1,5 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
+import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
 import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } from '@/lib/gdpr/restriction'
 
@@ -51,6 +52,18 @@ async function blockClaimedOutboxItem(input: {
   }
 }
 
+/** NY.53, NY.58, NY.68: ett svar till motparten stoppas inte av bolagets status. Det sparade meddelandet avgör,
+ * aldrig utkorgens egna fält. Databasen prövar före utskick att svaret hör till ett inkommande original. */
+async function isStoredEdielResponse(item: ClaimedEdielOutboxItem): Promise<boolean> {
+  const messageId = clean(item.ediel_message_id)
+  if (!messageId) return false
+  const { data, error } = await (tenantDb(item.company_id).from('ediel_messages')
+    .select('message_family,message_code') as ReturnType<ReturnType<typeof supabaseService.from>['select']>)
+    .eq('id', messageId).eq('direction', 'outbound').eq('environment', item.environment ?? '').maybeSingle()
+  if (error) throw error
+  return data !== null && isPrescribedEdielResponse(data as unknown as Parameters<typeof isPrescribedEdielResponse>[0])
+}
+
 export async function claimEdielOutboxItemsWithProgress(params: {
   workerId: string
   companyId?: string | null
@@ -93,7 +106,8 @@ export async function claimEdielOutboxItemsWithProgress(params: {
       continue
     }
     const operation = item.environment === 'production' ? 'ediel.production.send' : 'ediel.test.process'
-    const decision = await getTenantOperationDecision(item.company_id, operation)
+    let decision = await getTenantOperationDecision(item.company_id, operation)
+    if (!decision.allowed && await isStoredEdielResponse(item)) decision = await getTenantOperationDecision(item.company_id, 'ediel.response.send')
     if (!decision.allowed) {
       await blockClaimedOutboxItem({
         outboxItemId: item.id,
@@ -164,7 +178,8 @@ export async function claimEdielOutboxItem(params: {
     return null
   }
   const operation = claimed.environment === 'production' ? 'ediel.production.send' : 'ediel.test.process'
-  const decision = await getTenantOperationDecision(claimed.company_id, operation)
+  let decision = await getTenantOperationDecision(claimed.company_id, operation)
+  if (!decision.allowed && await isStoredEdielResponse(claimed)) decision = await getTenantOperationDecision(claimed.company_id, 'ediel.response.send')
   if (!decision.allowed) {
     await blockClaimedOutboxItem({
       outboxItemId: claimed.id,
