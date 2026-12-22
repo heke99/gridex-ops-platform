@@ -19,6 +19,7 @@ import {
   matchCustomerIdentity,
   type CustomerMatchDecision,
 } from "@/lib/customers/matchingService";
+import { assertExternalContractRateLimit } from "@/lib/external-contracts/publicFormRateLimit";
 import {
   EXTERNAL_CONTRACT_COMPANY_CLOSED_MESSAGE,
   EXTERNAL_CONTRACT_COMPANY_NOT_FOUND_MESSAGE,
@@ -282,6 +283,7 @@ async function resolveCanonicalPublicOffer(input: {
 
 export async function createExternalContractIntake(
   input: ExternalContractInput,
+  source: { clientIp: string | null } = { clientIp: null },
 ): Promise<ExternalContractResult> {
   // A slip of the finger is told to the customer before anything is saved.
   const idIssue = facilityIdInputIssue(input.facilityId) ?? facilityIdInputIssue(input.meterPointId, "Mätpunkts-ID");
@@ -306,6 +308,7 @@ export async function createExternalContractIntake(
   }
 
   const companyId = String(company.id);
+  await assertExternalContractRateLimit({ companyId, clientIp: source.clientIp });
   const offer = await resolveCanonicalPublicOffer({
     companyId,
     offerReference: input.offerReference,

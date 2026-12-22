@@ -55,6 +55,13 @@ function ipValue(ip: string): { version: 4 | 6; value: bigint; bits: number } | 
   return null
 }
 
+/** The address one visitor controls: the IPv4 address, or the /64 network of an IPv6 address. */
+export function ipNetworkKey(ip: string | null | undefined): string | null {
+  const address = ip ? ipValue(ip) : null
+  if (!address) return null
+  return address.version === 4 ? `4:${address.value}` : `6:${address.value >> BigInt(64)}`
+}
+
 export function ipMatchesRule(ip: string, rule: string): boolean {
   const candidate = ipValue(ip)
   if (!candidate) return false

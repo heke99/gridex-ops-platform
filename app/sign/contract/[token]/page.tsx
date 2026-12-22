@@ -13,6 +13,7 @@ import {
 import { EARLY_START_REQUEST_TEXT, EARLY_START_TEXT_VERSION } from '@/lib/customer-legal/portalWithdrawal'
 import { loadContractConfirmationState } from '@/lib/customer-contracts/confirmationDelivery'
 import { passedSigningDate } from '@/lib/customer-contracts/signingDates'
+import { signingRefusalText } from '@/lib/customer-contracts/signingRefusal'
 import { isRejectedSignatureLink } from '@/lib/customer-contracts/signatureReceiptReadError'
 import { loadVerifiedCompanySupportMailto } from './companyContact'
 import { signContractAction } from './actions'
@@ -110,6 +111,8 @@ export default async function ContractSigningPage({
   const errorParam = first(query.error)
   const identityParam = first(query.identity)
   const signError = errorParam === 'not_signed'
+  const signErrorText = signingRefusalText(first(query.reason))
+    ?? 'Avtalet kunde inte signeras. Försök igen, eller kontakta din elhandlare om felet kvarstår. Du behöver inte begära en ny länk för ett tillfälligt fel.'
   const outcomeUnknown = errorParam === 'outcome_unknown'
   // A box the customer must tick, or a changed document (the sign action stored nothing).
   const checkboxError = errorParam === 'contract_checkbox'
@@ -419,7 +422,7 @@ export default async function ContractSigningPage({
               ) : null}
               {signError ? (
                 <p role="alert" className="mt-4 rounded-2xl bg-red-100 p-3 text-sm text-red-900">
-                  Avtalet kunde inte signeras. Försök igen, eller kontakta din elhandlare om felet kvarstår. Du behöver inte begära en ny länk för ett tillfälligt fel.
+                  {signErrorText}
                 </p>
               ) : null}
               {outcomeUnknown ? (
@@ -449,7 +452,7 @@ export default async function ContractSigningPage({
             </p>
             {signError ? (
               <p role="alert" className="mt-4 rounded-2xl bg-red-100 p-3 text-sm text-red-900">
-                Avtalet kunde inte signeras. Försök igen, eller kontakta din elhandlare om felet kvarstår. Du behöver inte begära en ny länk för ett tillfälligt fel.
+                {signErrorText}
               </p>
             ) : null}
             {outcomeUnknown ? (

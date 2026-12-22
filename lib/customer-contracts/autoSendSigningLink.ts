@@ -1,3 +1,4 @@
+import { DatabaseRefusalError } from "@/lib/errors/databaseRefusals";
 import { tenantSelect } from '@/lib/supabase/tenantQuery';
 import "server-only";
 
@@ -216,6 +217,10 @@ export async function autoSendSigningLinkAfterCreate(
     }
     if (error instanceof SalesChannelError) {
       // Lag 2005:59 2 kap.: the offer or the withdrawal information is not complete; nothing was sent.
+      return { status: "needs_review", email: recipient, message: `Avtalet skapades. ${error.message}` };
+    }
+    if (error instanceof DatabaseRefusalError) {
+      // The database refused the link; nothing was sent and the text says what to correct.
       return { status: "needs_review", email: recipient, message: `Avtalet skapades. ${error.message}` };
     }
     if (error instanceof PoaValidityInputError) {

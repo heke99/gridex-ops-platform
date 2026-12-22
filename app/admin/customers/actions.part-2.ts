@@ -27,7 +27,7 @@ import { catalogueOfferSaleBlock } from "@/lib/pricing/offerSaleBlock"
 import { SWEDISH_STANDARD_VAT_RATE } from "@/lib/pricing/vat"
 
 import { saveCustomerAuthorizationDocument } from "@/lib/operations/db"
-import { salesChannelFormFrom } from "@/lib/customer-contracts/salesChannel"
+import { salesChannelFormFrom, type SalesChannelRegistration } from "@/lib/customer-contracts/salesChannel"
 import { agreementPoaFormFrom, parseAgreementPoaForm } from "@/lib/customer-contracts/agreementPowerOfAttorneyForm"
 import { signedAgreementDocumentTiming, todayInStockholm } from "@/lib/customer-contracts/signingMethod"
 
@@ -59,6 +59,8 @@ export async function uploadCustomerIntakeDocuments(params: {
   signedScopes: string[];
   signedAgreementFile: File | null;
   signedAgreementDeclaredDate?: string | null;
+  /** How the signed agreement was sold; the import registers it in its own transaction. */
+  signedAgreementSalesChannel?: SalesChannelRegistration | null;
   /** Staff confirmation that the signed agreement contains the dynamic-price consent. */
   dynamicPriceConsentConfirmed?: boolean;
   signedPowerOfAttorneyFile: File | null;
@@ -257,6 +259,7 @@ export async function uploadCustomerIntakeDocuments(params: {
       metadata: {
         source: "customer_intake",
         documentRole: "signed_agreement",
+        ...(params.signedAgreementSalesChannel ? { salesChannelRegistration: params.signedAgreementSalesChannel } : {}),
         ...signedAgreementTiming.metadata,
       },
     });
@@ -1210,21 +1213,26 @@ export async function createCustomerGraph(
   const agreementPoa = resolvedChoice?.importSignedAgreement
     ? parseAgreementPoaForm(agreementPoaFormFrom(params.agreementPoaValues), { signedOn: resolvedChoice.signedDate ?? todayInStockholm() })
     : null;
-  // N37: registered before the signed agreement is imported or the link is sent; both need it.
-  // An unsent link is reported by the automatic send, an upload goes to the committed review.
+  // N37: an uploaded agreement's import registers this in its own transaction; a link needs it stored
+  // first. An unsent link is reported by the automatic send, an upload goes to the committed review.
+  let signedAgreementSalesChannel: SalesChannelRegistration | null = null;
   if (result.contract_id && resolvedChoice && resolvedChoice.method !== "draft") {
-    const { FACILITY_ID_OR_POA_REQUIRED_MESSAGE, facilityIdKnownOrPoaCovers, registerSalesChannelFromForm } = await import("@/lib/customer-contracts/salesChannelStore");
+    const { FACILITY_ID_OR_POA_REQUIRED_MESSAGE, facilityIdKnownOrPoaCovers, readUploadedAgreementSalesChannel, registerSalesChannelFromForm } = await import("@/lib/customer-contracts/salesChannelStore");
     // An existing customer's stored facility id or fullmakt counts; a new customer's form was checked before.
     if (resolvedChoice.importSignedAgreement && !params.facilityId && !params.meterPointId && !params.signedPowerOfAttorneyFile
       && !agreementPoa?.scopes.includes("facility_information_lookup")
       && !await facilityIdKnownOrPoaCovers({ companyId: params.companyId, customerId: result.customer_id, siteId: result.site_id })) {
       throw new Error(FACILITY_ID_OR_POA_REQUIRED_MESSAGE);
     }
-    await registerSalesChannelFromForm(salesChannelFormFrom(params.salesChannelValues), {
+    const salesForm = salesChannelFormFrom(params.salesChannelValues);
+    if (resolvedChoice.importSignedAgreement) {
+      signedAgreementSalesChannel = await readUploadedAgreementSalesChannel(salesForm, {
+        companyId: params.companyId, customerId: result.customer_id, signedOn: resolvedChoice.signedDate,
+      });
+    } else await registerSalesChannelFromForm(salesForm, {
       companyId: params.companyId, customerId: result.customer_id, contractId: result.contract_id, actorUserId: params.actorUserId,
-      method: resolvedChoice.importSignedAgreement ? "uploaded_agreement" : "signing_link", signedOn: resolvedChoice.signedDate,
+      method: "signing_link", signedOn: resolvedChoice.signedDate,
     }).catch((error) => {
-      if (resolvedChoice.importSignedAgreement) throw error;
       console.error("[customer-intake] sales channel registration failed", { contractId: result.contract_id, error: error instanceof Error ? error.message : String(error) });
     });
   }
@@ -1240,6 +1248,7 @@ export async function createCustomerGraph(
     signedScopes,
     signedAgreementFile: params.signedAgreementFile,
     signedAgreementDeclaredDate: resolvedChoice?.signedDate ?? null,
+    signedAgreementSalesChannel,
     dynamicPriceConsentConfirmed: params.dynamicPriceConsentConfirmed === true,
     signedPowerOfAttorneyFile: params.signedPowerOfAttorneyFile,
     signedPowerOfAttorneySignerName: params.signedPowerOfAttorneySignerName,

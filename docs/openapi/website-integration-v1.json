@@ -12887,9 +12887,10 @@
                   "other_information",
                   "other_button",
                   "invalid_time",
+                  "identity_not_confirmed",
                   null
                 ],
-                "description": "Why the customer must sign: the quote has no pre-contract information (not_available), no statement was sent (not_stated), the sha256 (other_information) or button text (other_button) is another one, or shown_at is missing or after the acceptance (invalid_time). Null when signed."
+                "description": "Why the customer must sign: the quote has no pre-contract information (not_available), no statement was sent (not_stated), the sha256 (other_information) or button text (other_button) is another one, or shown_at is missing or after the acceptance (invalid_time), or the application matched an existing customer without the customer's own linked login (identity_not_confirmed; the link goes to the e-mail address stored on the customer). Null when signed."
               }
             }
           },
@@ -13921,7 +13922,7 @@
                   "required": [
                     "text"
                   ],
-                  "description": "AVT-060: rabattens längd och kampanj. En quote görs före leveransstart, så perioden anges som regel (i N månader räknat från den månad leveransen startar), aldrig som datum. Elavtal har ingen fakturaavgift (9 kap. 27 § ellagen), så ingen sådan rad förekommer.",
+                  "description": "AVT-060: rabattens längd och kampanj. En quote görs före leveransstart, så perioden anges som regel (i N månader räknat från den månad leveransen startar), aldrig som datum. Elavtal får enligt lag inte ha någon fakturaavgift, så ingen sådan rad förekommer.",
                   "properties": {
                     "duration_months": {
                       "type": "integer",

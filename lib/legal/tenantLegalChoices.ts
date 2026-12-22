@@ -2,6 +2,7 @@ import { canonicalLegalModuleLabel, isCanonicalLegalModule } from '@/lib/legal/c
 import { legalTextErrorMessage } from '@/lib/legal/legalTextErrors'
 import { listPublishedPlatformLegalTemplates } from '@/lib/legal/platformLegalTemplates'
 import { unknownLegalFields } from '@/lib/legal/textComparison'
+import { isWithdrawalTextModule, WITHDRAWAL_STANDARD_REQUIRED, type WithdrawalTextProblem } from '@/lib/legal/withdrawalText'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 
@@ -44,6 +45,8 @@ export type OfferLegalStatus = {
   required_modules: string[]
   legal_bundle_version_id: string
   outdated_modules: string[]
+  /** Why signing links for the offer are refused; null when they are not. */
+  withdrawal_problem: WithdrawalTextProblem | null
 }
 
 type Read<T> = PromiseLike<{ data: T[] | null; error: unknown }>
@@ -85,6 +88,7 @@ const KNOWN_ERRORS: Record<string, string> = {
   tenant_legal_version_not_reusable: 'Versionen är redan publicerad eller arkiverad. Ange ett nytt versionsnamn.',
   tenant_legal_version_required: 'Ange ett versionsnamn.',
   legal_choice_standard_missing: 'Avtalsdelen saknar publicerad standardtext. Publicera standardtexten först eller välj en egen hel text.',
+  withdrawal_standard_required: WITHDRAWAL_STANDARD_REQUIRED,
   legal_choice_product_not_in_company: 'En vald produkt hör inte till bolaget. Ladda om sidan.',
   legal_choice_original_not_in_company: 'Originalet hör inte till bolaget och avtalsdelen. Välj ett annat original.',
   legal_original_received_date_invalid: 'Ange dagen då originalet togs emot. Den kan inte ligga framåt i tiden.',
@@ -114,6 +118,7 @@ export async function applyCompanyLegalChoice(input: LegalChoiceInput): Promise<
   if (!isCanonicalLegalModule(input.moduleKey)) throw new Error('Välj avtalsdel.')
   const choice = LEGAL_CHOICES.find((value) => value === input.choice)
   if (!choice) throw new Error('Välj om standardtexten, standardtexten med tillägg eller en egen hel text ska gälla.')
+  if (choice === 'own_replacement' && isWithdrawalTextModule(input.moduleKey)) throw new Error(WITHDRAWAL_STANDARD_REQUIRED)
   if (input.customerType && !['private', 'business'].includes(input.customerType)) throw new Error('Välj kundslag.')
   const withText = choice !== 'standard'
   if (withText) {

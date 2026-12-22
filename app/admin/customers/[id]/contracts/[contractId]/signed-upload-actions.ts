@@ -1,5 +1,6 @@
 'use server'
 
+import { databaseRefusal } from '@/lib/errors/databaseRefusals'
 import { revalidatePath } from 'next/cache'
 import { unstable_rethrow } from 'next/navigation'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
@@ -13,7 +14,7 @@ import {
   type SignedAgreementCopyOutcome,
 } from '@/lib/customer-contracts/importSignedAgreement'
 import { salesChannelErrorFrom, type SalesChannelField } from '@/lib/customer-contracts/salesChannel'
-import { FACILITY_ID_OR_POA_REQUIRED_MESSAGE, facilityIdKnownOrPoaCovers, registerSalesChannelFromForm } from '@/lib/customer-contracts/salesChannelStore'
+import { FACILITY_ID_OR_POA_REQUIRED_MESSAGE, facilityIdKnownOrPoaCovers, readUploadedAgreementSalesChannel } from '@/lib/customer-contracts/salesChannelStore'
 import { resolveContractSigningChoice, todayInStockholm } from '@/lib/customer-contracts/signingMethod'
 import { STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -78,6 +79,8 @@ function refusalFor(error: unknown): { message: string; code: string; field?: Up
     return { message: FORBIDDEN, code: 'permission_denied' }
   }
   if (text.includes('admin_signed_contract_import_contract_not_found_for_tenant')) return { message: NOT_FOUND, code: 'contract_not_found' }
+  const refusal = databaseRefusal(error)
+  if (refusal) return { message: refusal.message, code: refusal.code }
   return { message: FAILED, code: 'import_failed' }
 }
 
@@ -180,15 +183,14 @@ export async function uploadSignedAgreementForContractAction(
     // Owner decision F9: the fullmakt is needed only to fetch a missing facility id from the grid owner.
     // The fullmakt for information in the agreement itself counts.
     if (!poa?.scopes.includes('facility_information_lookup') && !await facilityIdKnownOrPoaCovers({ companyId, customerId, siteId })) throw new Error(FACILITY_ID_OR_POA_REQUIRED_MESSAGE)
-    // N37: the database refuses the import without the registration and its evidence.
-    await registerSalesChannelFromForm(formData, {
-      companyId, customerId, contractId, actorUserId, method: 'uploaded_agreement', signedOn: choice.signedDate,
-    })
+    // N37: the import registers this in its own transaction and is refused without it.
+    const salesChannel = await readUploadedAgreementSalesChannel(formData, { companyId, customerId, signedOn: choice.signedDate })
     imported = await importSignedAgreementForContractWithCopy({
       companyId, customerId, contractId, siteId, meteringPointId, file,
       declaredSignedDate: choice.signedDate,
       dynamicPriceConsentConfirmed: formData.get('dynamic_price_consent') === 'yes',
       actorUserId,
+      salesChannel,
       channel: 'customer_card_signed_upload',
     })
   } catch (error) {

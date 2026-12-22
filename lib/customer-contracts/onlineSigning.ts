@@ -24,6 +24,7 @@ import { sendContractSignatureEmailNow } from "@/lib/email/emailOutbox";
 import { getSupabaseServiceEnv } from "@/lib/env/supabaseServer";
 import { supabaseService } from "@/lib/supabase/service";
 import { withdrawalLastDay, withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
+import { databaseRefusal, DatabaseRefusalError } from '@/lib/errors/databaseRefusals';
 import { salesChannelErrorFrom, withTelephoneSalesNotice, type SigningSalesChannel } from "./salesChannel";
 import { telephoneOfferAttachments } from "./telephoneOffer";
 import { frozenPriceLines, frozenPriceSummary, priceCustomerKind, pricingFacts, type FrozenPriceTextOptions } from "./customerPriceText";
@@ -473,6 +474,8 @@ export async function sendOnlineContractSignatureRequest(input: {
     if (error?.message === 'signature_command_stale' || error?.message === 'signature_command_scope_conflict') {
       throw new Error('Signeringsläget har ändrats. Ladda om sidan innan du skapar en ny länk.');
     }
+    const refusal = databaseRefusal(error);
+    if (refusal) throw new DatabaseRefusalError(refusal, error);
     if (error) throw new Error('Signeringslänkens läge kunde inte bekräftas. Kontrollera befintliga länkar och utskick innan du skapar en ny länk.');
     return data;
   }

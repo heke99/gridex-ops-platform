@@ -99,6 +99,36 @@ describe('a website application and the pre-contract information', () => {
     expect(harness.portCalls('commit')).toEqual([expect.objectContaining({ snapshot: expect.objectContaining({ customer_signature_required: true, agreement_confirmation_eligible: false }) })])
   })
 
+  it('never binds a stored customer because the applicant wrote its personnummer: the link goes to the stored address', async () => {
+    const personalNumber = syntheticPersonnummer('19790909', '901')
+    const customer = String((await db.query<Row>(`INSERT INTO public.customers(company_id, status, customer_type, first_name, last_name, full_name, email, personal_number, customer_number)
+      VALUES ($1, 'active', 'private', 'Sparad', 'Kund', 'Sparad Kund', 'sparad@example.invalid', $2, 'K-901') RETURNING id`, [COMPANY, personalNumber])).rows[0].id)
+    const result = await application({ customer: { customer_type: 'private', first_name: 'Annan', last_name: 'Person', email: 'annan@example.invalid', personal_number: personalNumber }, pre_contract_information: shown() })
+    expect(result.status).toBe(200)
+    expect((result.body as { data: Row }).data).toMatchObject({ customer_id: customer, contract_status: 'pending_signature', next_step: 'sign_contract',
+      contract_signature: { status: 'customer_signature_required', reason: 'identity_not_confirmed' }, can_send_agreement_confirmation: false })
+    expect([harness.portCalls('signature'), harness.portCalls('sale')]).toEqual([[], []])
+    expect(await contractOf(result)).toMatchObject({ status: 'pending_signature', signed_at: null })
+    expect(harness.portCalls('commit')).toEqual([expect.objectContaining({ snapshot: expect.objectContaining({ customer_signature_required: true, customer_identity_confirmed: false }) })])
+  })
+
+  it('a website account without a login is no proof either; the customer\'s own linked login is', async () => {
+    const personalNumber = syntheticPersonnummer('19790909', '902'), login = '00000000-0000-4000-8000-0000000084f1'
+    const customer = String((await db.query<Row>(`INSERT INTO public.customers(company_id, status, customer_type, full_name, email, personal_number, customer_number, created_at)
+      VALUES ($1, 'active', 'private', 'Sparad Kund', 'sparad2@example.invalid', $2, 'K-902', now() - interval '1 year') RETURNING id`, [COMPANY, personalNumber])).rows[0].id)
+    await db.query(`INSERT INTO public.customer_portal_identities(company_id, customer_id, provider, external_customer_id, status) VALUES ($1, $2, 'gridex_website', 'account-902', 'active')`, [COMPANY, customer])
+    const applicant = { external_customer_id: 'account-902', customer: { customer_type: 'private', first_name: 'Sparad', last_name: 'Kund', email: 'sparad2@example.invalid', personal_number: personalNumber } }
+    const account = await application({ ...applicant, pre_contract_information: shown() })
+    expect((account.body as { data: Row }).data).toMatchObject({ customer_id: customer, contract_signature: { reason: 'identity_not_confirmed' } })
+    expect(harness.portCalls('signature')).toEqual([])
+
+    await db.query(`INSERT INTO public.customer_portal_accounts(company_id, customer_id, portal_user_id, user_id, is_active, status) VALUES ($1, $2, $3, $3, true, 'active')`, [COMPANY, customer, login])
+    await db.query(`UPDATE public.customer_portal_identities SET auth_user_id = $2, customer_portal_user_id = $2 WHERE customer_id = $1`, [customer, login])
+    const loggedIn = await application({ ...applicant, auth_user_id: login, customer_portal_user_id: login, pre_contract_information: shown() })
+    expect(loggedIn.body).toMatchObject({ data: { customer_id: customer, contract_signature: { status: 'signed', reason: null } } })
+    expect(harness.portCalls('signature')).toHaveLength(1)
+  })
+
   it('stores the terms of the quoted price option on the contract, not what the browser sends', async () => {
     const result = await application({ pre_contract_information: shown(), contract: { binding_months: 0, notice_months: 0 } })
     expect(await contractOf(result)).toMatchObject({ binding_months: 12, notice_months: 1, auto_renew_enabled: true, auto_renew_term_months: 12 })

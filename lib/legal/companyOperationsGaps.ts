@@ -7,6 +7,7 @@ import { CONTRACT_DOCUMENT_PRODUCT_LABELS, type ContractDocumentProductKey } fro
 import { contractDocumentProductKey } from '@/lib/customer-contracts/documentProduct'
 import { hasVerifiedSenderIdentity, type CompanyEmailSenderConfiguration } from '@/lib/email/companyEmailSettings'
 import { listPublishedOfferLegalStatus, type OfferLegalStatus } from '@/lib/legal/tenantLegalChoices'
+import { withdrawalProblemMessage } from '@/lib/legal/withdrawalText'
 import { offerSaleBlock } from '@/lib/pricing/offerSaleBlock'
 import { supabaseService } from '@/lib/supabase/service'
 import { stockholmToday } from '@/lib/customers/poaReadiness'
@@ -94,7 +95,10 @@ export function companyOperationsGaps(facts: Facts, extra: {
   }
   for (const offer of extra.outdatedOffers) {
     const name = offer.offer_name?.trim() || 'Avtal utan namn'
-    if (!republish.has(name)) republish.set(name, `${name}: villkoren har ändrats sedan avtalet publicerades. Publicera avtalet på nytt.`)
+    const problem = withdrawalProblemMessage(offer.withdrawal_problem)
+    // Two offers may share a name, and each reason must be shown.
+    if (problem) republish.set(`${name}:${offer.withdrawal_problem}`, `${name}: ${problem}`)
+    else if (!republish.has(name)) republish.set(name, `${name}: villkoren har ändrats sedan avtalet publicerades. Avtalet måste publiceras om.`)
   }
   for (const text of republish.values()) gaps.push({ area: 'Publicerade avtal', text, where: 'Avtal' })
   return gaps
@@ -130,7 +134,7 @@ export async function listCompanyOperationsGaps(): Promise<CompanyOperationsGaps
         Promise.all(facts.templates.map(async ({ product_key, customer_kind, version_id }) => ({
           product_key, customer_kind, errors: await publishedTemplateErrorCount(facts.company_id, version_id) }))),
       ])
-      const outdatedOffers = offers.filter((offer) => offer.company_id === facts.company_id && offer.outdated_modules.length > 0)
+      const outdatedOffers = offers.filter((offer) => offer.company_id === facts.company_id && (offer.outdated_modules.length > 0 || Boolean(offer.withdrawal_problem)))
       return { companyId: facts.company_id, companyName: facts.company_name?.trim() || 'Bolag utan namn', gaps: companyOperationsGaps(facts, { invoice, templateErrors, outdatedOffers }) }
     })))
   }

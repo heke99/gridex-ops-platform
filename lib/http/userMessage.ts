@@ -1,4 +1,5 @@
 import { ApiInputError } from '@/lib/api/strictRequest'
+import { databaseRefusal } from '@/lib/errors/databaseRefusals'
 import { errorCode, traceApiError } from '@/lib/http/apiError'
 
 // Text from the database, the Supabase client or a provider must never reach
@@ -36,8 +37,12 @@ export function isSafeUserMessage(message: string): boolean {
 
 export function userFacingMessage(error: unknown, options: UserMessageOptions): string {
   const message = error instanceof Error ? error.message.trim() : ''
-  const code = message.split(':', 1)[0]
+  // supabase-js answers with a plain object, not an Error; only its code is matched, its text is never shown.
+  const raw = error && typeof error === 'object' && 'message' in error ? String((error as { message?: unknown }).message ?? '').trim() : ''
+  const code = raw.split(':', 1)[0]
   if (options.known && Object.hasOwn(options.known, code)) return options.known[code]
+  const refusal = databaseRefusal(error)
+  if (refusal) return refusal.message
   // A database or client error carries a code; its message is never ours.
   if ((!errorCode(error) || isOwnCodedError(error)) && isSafeUserMessage(message)) return message
   traceApiError(options.context, error)
