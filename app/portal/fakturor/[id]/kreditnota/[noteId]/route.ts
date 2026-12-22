@@ -1,4 +1,4 @@
-import { creditNotePdfResponse, renderCreditNotePdf } from '@/lib/billing/creditNotePdf'
+import { creditNotePdfResponse, savedCreditNotePdf } from '@/lib/billing/creditNotePdf'
 import { readInvoiceCreditNotes } from '@/lib/billing/creditNotes'
 import { InvoiceCopyUnavailableError, loadInvoiceCopySeller } from '@/lib/billing/invoiceCopyPdf'
 import { getCustomerPortalContext, getPortalInvoiceDetail } from '@/lib/customer-portal/db'
@@ -18,11 +18,12 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!invoice || !context.companyId) return unavailable()
   const [notes, seller] = await Promise.all([readInvoiceCreditNotes(context.companyId, invoice.id), loadInvoiceCopySeller(context.companyId)])
   const note = notes.find(entry => entry.creditNoteId === noteId)
-  if (!note || !seller) return unavailable()
+  if (!note) return unavailable()
   try {
-    const pdf = await renderCreditNotePdf({ note, originalIssuedAt: invoice.issued_at ?? null, seller,
+    const pdf = await savedCreditNotePdf(context.companyId, note.creditNoteId, () => seller ? { note, originalIssuedAt: invoice.issued_at ?? null, seller,
       labels: new Map(lines.map(line => [line.id, line.description?.trim() || 'Fakturarad'])),
-      customer: (context.customers.find(customer => customer.id === invoice.customer_id) ?? null) as Record<string, unknown> | null })
+      customer: (context.customers.find(customer => customer.id === invoice.customer_id) ?? null) as Record<string, unknown> | null } : null)
+    if (!pdf) return unavailable()
     return creditNotePdfResponse(pdf, note.creditNumber)
   } catch (error) {
     if (error instanceof InvoiceCopyUnavailableError) return unavailable()

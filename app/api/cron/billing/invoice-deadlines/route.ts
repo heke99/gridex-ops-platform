@@ -3,6 +3,7 @@ import { isAnalyticsCronAuthorized, listAnalyticsCompanyIds } from '@/lib/analyt
 import { analyticsCronFailure, analyticsCronResponse, runAnalyticsCompanyBatch } from '@/lib/analytics/cronBatch'
 import { sendMissingCreditNoteEmails } from '@/lib/billing/creditNoteEmail'
 import { runInvoiceDeadlineControl } from '@/lib/billing/invoiceDeadlineControl'
+import { saveMissingInvoiceCopies } from '@/lib/customer-portal/invoicePdfCopyResponse'
 import { stockholmHourForInstant } from '@/lib/time/stockholm'
 
 export const runtime = 'nodejs'
@@ -23,7 +24,8 @@ export async function GET(request: NextRequest) {
     const { results, failed } = await runAnalyticsCompanyBatch(job, companies, async (companyId) => {
       await runInvoiceDeadlineControl({ companyId, now })
       await sendMissingCreditNoteEmails(companyId, now)
-      return {}
+      const copies = await saveMissingInvoiceCopies(companyId, now)
+      return { invoiceCopiesNotSaved: copies.failed }
     })
     return analyticsCronResponse({ checked: results.length, failed })
   } catch (error) {
