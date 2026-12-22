@@ -65,6 +65,17 @@ describe('recoverable contract fee save with existing authorized business comman
   io.error={code:'55000',message:'signed_customer_contract_immutable:price_snapshot'};expect(await saveContractWithFeedbackAction(form())).toMatchObject({status:'invalid'})
   io.error={code:'55000',message:'other_failure:price_snapshot'};await expect(saveContractWithFeedbackAction(form())).rejects.toBe(io.error)
  })
+ // The database's own rule stopped the write: the staff see the cause, not "kunde inte bekräftas".
+ it('explains a database refusal of an unsigned revision instead of calling the outcome unknown',async()=>{
+  io.row={...base(),status:'pending_signature',energy_direction:'consumption',contract_offer_id:'offer-a',contract_price_snapshot_id:'snapshot-a',updated_at:'2026-10-29T10:00:00.123456+00:00',start_fee_sek:19}
+  const send=()=>{const f=form();f.set('edit_request_id','b91a82ea-a790-4623-b759-3aa9be558cac');f.set('expected_updated_at','2026-10-29T10:00:00.123456+00:00');f.set('start_fee_sek','25,50');f.set('override_reason','Customer-specific fee proposal');f.set('acknowledge_current_terms','on');return saveContractWithFeedbackAction(f)}
+  io.rpcError={code:'23514',message:'contract_notice_period_conflict'}
+  expect(await send()).toEqual({status:'invalid',message:expect.stringMatching(/uppsägningstiden i dagar/)})
+  io.rpcError={code:'22023',message:'unsigned_contract_edit_notice_units_conflict'}
+  expect(await send()).toEqual({status:'invalid',message:expect.stringMatching(/antingen i dagar eller i månader/)})
+  io.rpcError={code:'08006',message:'connection failure'}
+  expect(await send()).toMatchObject({status:'unconfirmed'})
+ })
  it('treats absent green surcharge mode consistently with the normal command',async()=>{
   io.row.status='signed';io.row.contract_offer_id='offer-a';io.row.green_fee_mode=null;const f=form();f.set('green_fee_mode','none');expect(await saveContractWithFeedbackAction(f)).toEqual({status:'saved'})
  })

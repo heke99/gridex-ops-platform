@@ -2,6 +2,8 @@
 // kind of problem and the text names the cause. Database texts and codes are never
 // shown; they are logged with the reference that staff see.
 
+import { databaseRefusal } from '@/lib/errors/databaseRefusals'
+
 export type IntakeErrorText = { title: string; message: string; technical: boolean; field?: 'facilityId' | 'meterPointId' }
 
 const NOT_SAVED = 'Kunden har inte sparats'
@@ -19,6 +21,8 @@ export function intakeErrorText(error: unknown, reference: string): IntakeErrorT
   const message = typeof row.message === 'string' ? row.message.trim() : ''
   const known = ONBOARDING[code]
   if (known) return { title: NOT_SAVED, technical: false, ...known }
+  const refusal = databaseRefusal(error)
+  if (refusal) return { title: NOT_SAVED, message: refusal.message, technical: false }
   if (code === '42501') return { title: 'Du saknar behörighet', message: 'Din roll får inte registrera kunden så här. Be bolagets administratör om behörighet.', technical: false }
   if (code === '57014' || /fetch failed|timeout|timed out|ECONN/i.test(message)) {
     return { title: 'Ingen kontakt med systemet', message: `Svaret dröjde för länge. Kontrollera kundlistan innan du försöker igen, så att kunden inte registreras två gånger. Referens: ${reference}.`, technical: true }
