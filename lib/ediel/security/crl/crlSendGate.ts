@@ -10,6 +10,7 @@ import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { resolveEdielCertificateTrustAuthority, type EdielCertificateTrustResult } from '@/lib/ediel/security/certificateTrust'
 import { crlTransportDecision, type CrlStopCode, type CrlTransportDecision } from '@/lib/ediel/security/crl/crlRefresh'
 import type { CrlInterval } from '@/lib/ediel/security/crl/crlFetch'
+import type { SkippedRecipientCertificate } from '@/lib/ediel/security/outboundRecipientCertificate'
 import { newestCrlPerIssuer, readCrlTimes } from '@/lib/ediel/security/crl/crlTimes'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -75,6 +76,8 @@ export async function assertCrlAllowsEncryptedSend(input: {
   now?: Date
   requireAuthority?: boolean
   verifiedRecipients?: readonly VerifiedLeaf[]
+  /** TR.14: certificates of the edition that the recipient set skipped. Left out, every one must be used. */
+  skippedRecipients?: readonly SkippedRecipientCertificate[]
 }): Promise<SendDecision | null> {
   const { message } = input
   const family = String(message.message_family ?? ''), messageCode = message.message_code == null ? null : String(message.message_code)
@@ -105,7 +108,7 @@ export async function assertCrlAllowsEncryptedSend(input: {
       `Sändning stoppad: ${code}. Krypterad sändning hålls tills en läsbar CRL har hämtats.`)
   }
   if (decision.action === 'hold') return stop(decision.code, now)
-  const proofs = input.verifiedRecipients
+  const proofs = input.verifiedRecipients, skipped = input.skippedRecipients ?? []
   if (!proofs) return decision
   // The lists this recipient's own chain uses; without that detail, every list.
   const used = proofs.every(proof => proof?.crlTimes)
@@ -128,7 +131,7 @@ export async function assertCrlAllowsEncryptedSend(input: {
   if (!authority || authority.companyId !== companyId || authority.environment !== environment ||
       authority.receiverEdielId !== receiverEdielId || !authority.registrationId || !authority.registerVersion ||
       !Array.isArray(authority.recipientFingerprints) || !proofs.length ||
-      proofs.length !== authority.recipientFingerprints.length) trustChanged()
+      proofs.length + skipped.length !== authority.recipientFingerprints.length) trustChanged()
   const hashes = authority.crls.map(pem => createHash('sha256').update(pem, 'utf8').digest('hex')).sort()
   const remaining = new Set(authority.recipientFingerprints)
   for (const proof of proofs) {
@@ -137,8 +140,15 @@ export async function assertCrlAllowsEncryptedSend(input: {
         proof.crlSha256.length !== hashes.length ||
         [...proof.crlSha256].sort().some((hash, index) => hash !== hashes[index])) trustChanged()
   }
+  if (skipped.some(certificate => !remaining.delete(certificate.fingerprintSha256)) || remaining.size) trustChanged()
   const start = Date.parse(authority.validFrom), end = Date.parse(authority.validTo)
   if (!(start <= now.getTime() && now.getTime() < end)) trustChanged()
+  if (skipped.length) await createEdielMessageEvent({
+    actorUserId: input.actorUserId, edielMessageId: message.id, eventType: 'manual_note', eventStatus: 'warning',
+    message: 'Ett eller flera av mottagarens certifikat används inte: de har gått ut, har inte börjat gälla eller är spärrade. Meddelandet krypteras med de övriga.',
+    payload: { recipientCertificateResult: 'recipient_certificates_skipped', receiverEdielId, usedFingerprints: proofs.map(proof => proof.leafFingerprint),
+      skipped: skipped.map(({ id, fingerprintSha256, reason }) => ({ id, fingerprintSha256, reason })) },
+  }).catch(error => { console.warn('[ediel-transport] Händelsen om överhoppade certifikat kunde inte sparas', error) })
   await notePreviousCrl(now)
   return { ...decision, assertStillCurrent: async () => {
     const last = new Date()

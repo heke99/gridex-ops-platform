@@ -8,7 +8,7 @@ import {
   getEdielRouteRuntimeByCommunicationRouteId,
   type EdielRouteRuntimeRow,
 } from '@/lib/ediel/config'
-import { outboundRecipientCertificateScopeBlocker } from '@/lib/ediel/security/outboundRecipientCertificate'
+import { outboundRecipientCertificateScopeBlocker, recipientCertificateHasEnded, RECIPIENT_CERTIFICATE_READ_STATUSES } from '@/lib/ediel/security/outboundRecipientCertificate'
 import { supabaseService } from '@/lib/supabase/service'
 import { expectedApplicationReference } from '@/lib/routes/routeReadiness'
 
@@ -101,14 +101,20 @@ function recipientCertificateEnvironment(message: EdielMessageRow, runtime: Edie
   return registered?.certificateEnvironment ?? null
 }
 
+const USABLE_STATUSES = ['valid', 'active', 'renewal_available', 'expiring', 'expires_soon', 'critical']
+
 function certificateUsable(row: CertificateRow, message: EdielMessageRow, runtime: EdielRouteRuntimeRow, certificateEnvironment: string): string | null {
   const now = Date.now()
   const status = clean(row.status)?.toLowerCase()
-  if (status && !['valid', 'active', 'renewal_available'].includes(status)) return `receiver_certificate_status_${status}`
+  if (status && !USABLE_STATUSES.includes(status)) return `receiver_certificate_status_${status}`
   const validFrom = clean(row.valid_from)
   if (validFrom && new Date(validFrom).getTime() > now) return 'receiver_certificate_not_yet_valid'
   const validTo = clean(row.valid_to)
   if (validTo && new Date(validTo).getTime() <= now) return 'receiver_certificate_expired'
+  return certificateScopeBlocker(row, message, runtime, certificateEnvironment)
+}
+
+function certificateScopeBlocker(row: CertificateRow, message: EdielMessageRow, runtime: EdielRouteRuntimeRow, certificateEnvironment: string): string | null {
   return outboundRecipientCertificateScopeBlocker(row, {
     companyId: clean(message.company_id) ?? '',
     receiverEdielId: clean(runtime.receiver_ediel_id) ?? '',
@@ -119,11 +125,26 @@ function certificateUsable(row: CertificateRow, message: EdielMessageRow, runtim
   })
 }
 
+const CERTIFICATE_COLUMNS = 'id,company_id,scope,environment,owner_ediel_id,owner_subaddress,message_family,message_type,usage,purpose,subject,metadata,status,valid_from,valid_to,fingerprint_sha256,certificate_fingerprint'
+
+/** TR.14: the route's own certificate has ended. Another usable one for the same receiver is enough here;
+ * the recipient set decides from the certificates and the CRL when the message is encrypted. */
+async function anotherCertificateUsable(row: CertificateRow, message: EdielMessageRow, runtime: EdielRouteRuntimeRow, certificateEnvironment: string): Promise<boolean> {
+  const companyId = clean(message.company_id)?.toLowerCase(), receiverEdielId = clean(runtime.receiver_ediel_id)
+  if (!companyId || !receiverEdielId || !recipientCertificateHasEnded(row) || certificateScopeBlocker(row, message, runtime, certificateEnvironment)) return false
+  const { data, error } = await supabaseService.from('ediel_certificates').select(CERTIFICATE_COLUMNS)
+    .or(`company_id.eq.${companyId},and(company_id.is.null,scope.eq.platform_shared)`)
+    .eq('usage', 'outbound_recipient').eq('owner_ediel_id', receiverEdielId).in('purpose', ['encryption', 'both'])
+    .in('status', RECIPIENT_CERTIFICATE_READ_STATUSES).order('valid_to', { ascending: false, nullsFirst: false }).limit(100)
+  if (error) throw error
+  return (data ?? []).some(other => other.id !== row.id && certificateUsable(other as CertificateRow, message, runtime, certificateEnvironment) === null)
+}
+
 async function loadCertificate(id: string, companyId: string | null): Promise<CertificateRow | null> {
   if (!companyId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(companyId)) return null
   const byId = () => supabaseService
     .from('ediel_certificates')
-    .select('id,company_id,scope,environment,owner_ediel_id,owner_subaddress,message_family,message_type,usage,purpose,subject,metadata,status,valid_from,valid_to,fingerprint_sha256,certificate_fingerprint')
+    .select(CERTIFICATE_COLUMNS)
     .eq('id', id)
   const own = await byId().eq('company_id', companyId).maybeSingle()
   if (own.error) throw own.error
@@ -230,7 +251,7 @@ export async function evaluateEdielRouteContract(message: EdielMessageRow): Prom
     const cert = await loadCertificate(certId, clean(message.company_id))
     if (!cert) return { ok: false, blocker: 'receiver_certificate_not_found', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: certId, certificateFingerprint: null, checks: [] }
     const certificateBlocker = certificateUsable(cert, message, runtime, certificateEnvironment)
-    if (certificateBlocker) return { ok: false, blocker: certificateBlocker, fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: certId, certificateFingerprint: null, checks: [] }
+    if (certificateBlocker && !(await anotherCertificateUsable(cert, message, runtime, certificateEnvironment))) return { ok: false, blocker: certificateBlocker, fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: certId, certificateFingerprint: null, checks: [] }
     certificateFingerprint = clean(cert.fingerprint_sha256) ?? clean(cert.certificate_fingerprint)
   }
 

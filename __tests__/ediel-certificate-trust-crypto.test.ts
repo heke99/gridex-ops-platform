@@ -119,8 +119,11 @@ describe('protected source-owner required recipient set', () => {
   it('holds a required leaf from a different legal receiver scope',async()=>{
     await expect(verifyRequiredRecipientCertificateSet({scope:recipientScope,authority,rows:[{...row('first',leaf),owner_ediel_id:'different'}]})).rejects.toThrow(/owner_mismatch/)
   })
-  it('holds all recipients when any required leaf is actually revoked',async()=>{
-    await expect(verifyRequiredRecipientCertificateSet({scope:recipientScope,authority:{...setAuthority(),crls:[revokedCrl]},rows:[row('first',leaf),row('second',secondLeaf)]})).rejects.toThrow(/pkix_or_fresh_authenticated_crl_failed/)
+  // TR.14: a revoked certificate no longer stops the valid one. Alone it still holds.
+  it('skips an actually revoked leaf, and holds when no other is valid',async()=>{
+    const result=await verifyRequiredRecipientCertificateSet({scope:recipientScope,authority:{...setAuthority(),crls:[revokedCrl]},rows:[row('first',leaf),row('second',secondLeaf)]})
+    expect(result.map(certificate=>certificate.id)).toEqual(['second'])
+    await expect(verifyRequiredRecipientCertificateSet({scope:recipientScope,authority:{...authority,crls:[revokedCrl]},rows:[row('first',leaf)]})).rejects.toThrow(/pkix_or_fresh_authenticated_crl_failed/)
   })
 })
 

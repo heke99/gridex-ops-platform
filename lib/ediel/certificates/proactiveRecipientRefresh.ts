@@ -1,8 +1,12 @@
 // Steg 4 spår B: mottagarcertifikat uppdateras proaktivt, innan de går ut.
+import { RECIPIENT_CERTIFICATE_READ_STATUSES } from '@/lib/ediel/security/outboundRecipientCertificate'
 import { supabaseService } from '@/lib/supabase/service'
 
-export type RecipientCertificateRow = { company_id: string | null; owner_ediel_id: string | null; valid_to: string | null; environment: string | null }
+export type RecipientCertificateRow = { company_id: string | null; owner_ediel_id: string | null; valid_to: string | null; environment: string | null; status?: string | null }
 export type ExpiringRecipient = { companyId: string; edielId: string; environment: string | null; validTo: string }
+
+/** TR.14: these cannot be used however late they end, so they never hide a certificate that is running out. */
+const UNUSABLE_STATUSES = ['revoked', 'suspended', 'inactive', 'invalid', 'validation_failed', 'pending_identifier']
 
 /** Pure selection: a receiver (company × Ediel id × environment) needs a refresh
  * when its latest usable certificate expires within the window. A receiver that
@@ -12,6 +16,7 @@ export function selectExpiringRecipients(rows: readonly RecipientCertificateRow[
   const latest = new Map<string, ExpiringRecipient>()
   for (const row of rows) {
     if (!row.company_id || !row.owner_ediel_id || !row.valid_to || !Number.isFinite(Date.parse(row.valid_to))) continue
+    if (UNUSABLE_STATUSES.includes(String(row.status ?? '').toLowerCase())) continue
     const key = `${row.company_id}|${row.owner_ediel_id}|${row.environment ?? ''}`
     const current = latest.get(key)
     if (!current || Date.parse(row.valid_to) > Date.parse(current.validTo))
@@ -48,8 +53,8 @@ export function supabaseProactiveRefreshPorts(): ProactiveRefreshPorts {
   return {
     async listRecipientCertificates() {
       // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: den dagliga förnyelsen listar alla bolags mottagarcertifikat; varje rad förnyas sedan per bolag och nätägare.
-      const { data, error } = await supabaseService.from('ediel_certificates').select('company_id,owner_ediel_id,valid_to,environment')
-        .eq('usage', 'outbound_recipient').in('purpose', ['encryption', 'both']).in('status', ['active', 'renewal_available']).limit(5000)
+      const { data, error } = await supabaseService.from('ediel_certificates').select('company_id,owner_ediel_id,valid_to,environment,status')
+        .eq('usage', 'outbound_recipient').in('purpose', ['encryption', 'both']).in('status', RECIPIENT_CERTIFICATE_READ_STATUSES).limit(5000)
       if (error) throw error
       return (data ?? []) as RecipientCertificateRow[]
     },
