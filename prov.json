@@ -1,16 +1,7 @@
 {
- "sha": "d62cd02fbfac85f6dc5b81200f9e43b06753d576",
- "shards": 2,
- "typecheck": false,
- "files": [
-  "__tests__/zz-muta-unit.test.ts",
-  "__tests__/zz-mutb-unit.test.ts",
-  "__tests__/zz-mutc-unit.test.ts",
-  "__tests__/zz-mutd-unit.test.ts",
-  "__tests__/zz-mute-unit.test.ts",
-  "__tests__/zz-red-klass.test.ts",
-  "__tests__/zz-red-unit.test.ts",
-  "__tests__/zz-red-z03l.test.ts"
- ],
+ "sha": "73b290ed7de350e3cfc54636ca66b749a0487a37",
+ "shards": 1,
+ "typecheck": true,
+ "files": [],
  "native": []
 }
