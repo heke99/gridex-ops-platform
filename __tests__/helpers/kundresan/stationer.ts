@@ -120,3 +120,7 @@ export async function withdrawByLink(j: Journey): Promise<string> {
   await afterResponse()
   return address
 }
+
+/** Databasens nekade anrop. En händelse som redan finns under samma nyckel är inget fel: den sparas en gång. */
+export const unexpectedFailures = async (j: Journey) =>
+  (await j.stack.failures()).filter((failure) => !(failure.status === 409 && failure.body.includes('customer_operation_events_company_idempotency_uidx')))

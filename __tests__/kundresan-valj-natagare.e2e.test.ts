@@ -8,7 +8,7 @@ import { afterResponse, form, runCustomerCron, startJourney, type Journey } from
 import type { Company } from './helpers/kundresan/bolag'
 import { GRID_DESK, openGridOwnerMailRoute, sendGridOwnerMail } from './helpers/kundresan/natagarpost'
 import { pdf, registerByStaff } from './helpers/kundresan/kund'
-import { activeCompany, ADDRESS, CUSTOMERS, START, type Offers } from './helpers/kundresan/stationer'
+import { activeCompany, ADDRESS, CUSTOMERS, START, type Offers, unexpectedFailures } from './helpers/kundresan/stationer'
 
 describe('kundresan när nätägaren är oklar', () => {
   let j: Journey, company: Company, offers: Offers, site: { id: string; customer_id: string }
@@ -90,6 +90,6 @@ describe('kundresan när nätägaren är oklar', () => {
     expect(chosen).toEqual({ verified_by: company.staff, source: 'customer_card', grid_area_code: 'TES', price_area_code: 'SE3' })
     const sent = await sendGridOwnerMail(j)
     expect(sent.map((mail) => [mail.to, mail.attachments.length])).toEqual([[[GRID_DESK], 1]])
-    expect(await j.stack.failures()).toEqual([])
+    expect(await unexpectedFailures(j)).toEqual([])
   }, 60_000)
 })

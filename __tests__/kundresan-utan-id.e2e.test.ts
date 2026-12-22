@@ -62,14 +62,14 @@ describe('kundresan utan anläggnings-ID', () => {
     expect(await j.stack.failures()).toEqual([])
   }, 60_000)
 
-  // Här stannar resan: bytet väntar på plattformens godkännande av bolagets produktionsutskick, som ligger utanför systemet.
+  // Här stannar resan: bytet väntar på att bolaget aktiveras för skarp Ediel-trafik, vilket ligger utanför systemet.
   // Spärren öppnas inte för hand här. Z03 till slutfaktura prövas i kundresan.e2e.test.ts.
-  it('bytet är komplett och väntar bara på godkännandet för produktionsutskick', async () => {
+  it('bytet är komplett och väntar bara på att bolaget aktiveras för skarp trafik', async () => {
     const [request] = await j.stack.query<{ reason: string; codes: string[]; same_contract: boolean; requested_start_date: string; checked_again: boolean }>(`select s.metadata->'dispatch_blocker'->>'reason_code' as reason, s.requested_start_date::text, s.contract_id = c.id and s.metering_point_id = c.metering_point_id as same_contract,
       exists(select 1 from public.gridex_list_held_supplier_switches_v1(20, now() + interval '1 day') h where h.request_id = s.id) as checked_again,
       array(select distinct b->>'code' from jsonb_array_elements(s.metadata->'dispatch_blocker'->'blockers') b order by 1) as codes from public.supplier_switch_requests s join public.customer_contracts c on c.company_id = s.company_id where s.company_id = $1`, [company.companyId])
-    // checked_again: systemets återkommande kontroll tar bytet vidare av sig själv när godkännandet finns.
-    expect(request).toEqual({ reason: 'production_send_locked', same_contract: true, requested_start_date: START, checked_again: true,
-      codes: ['production_route_profile_not_ready', 'production_send_locked', 'receiver_certificate_missing', 'route_not_send_ready', 'security_policy_not_approved'] })
+    // checked_again: systemets återkommande kontroll tar bytet vidare av sig själv när bolaget är aktiverat.
+    expect(request).toEqual({ reason: 'production_not_activated', same_contract: true, requested_start_date: START, checked_again: true,
+      codes: ['production_not_activated'] })
   })
 })

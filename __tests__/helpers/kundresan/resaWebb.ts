@@ -5,7 +5,7 @@ import { afterResponse, form, runCustomerCron, startJourney, type Journey } from
 import type { Company } from './bolag'
 import { openWebsite, verifyWebsitePowerOfAttorney, website } from './hemsida'
 import { GRID_DESK, gridOwnerReplies, openGridOwnerMailRoute, sendGridOwnerMail } from './natagarpost'
-import { activeCompany, CUSTOMERS, sendQueuedMail, START, switches } from './stationer'
+import { activeCompany, CUSTOMERS, sendQueuedMail, START, switches, unexpectedFailures } from './stationer'
 
 export const journeyFromWebsite = (withFacilityId: boolean) => describe(`kundresan från hemsidan ${withFacilityId ? 'med' : 'utan'} anläggnings-ID`, () => {
   const customer = CUSTOMERS.private
@@ -21,7 +21,7 @@ export const journeyFromWebsite = (withFacilityId: boolean) => describe(`kundres
   afterAll(async () => { await j?.stack.close() })
   const tasks = () => j.stack.query<{ task_type: string; title: string; status: string; description: string }>(`select task_type, title, status, description from public.customer_operation_tasks where company_id = $1`, [company.companyId])
   // Samma händelse skrivs bara en gång i kundens historik. Databasen nekar dubbletten, och det är meningen.
-  const failures = async () => (await j.stack.failures()).filter((failure) => !(failure.status === 409 && failure.body.includes('customer_operation_events_company_idempotency_uidx')))
+  const failures = () => unexpectedFailures(j)
 
   it('kunden får avtalet, bekräftelsen och ångerinformationen direkt, och nätägaren får ingenting än', async () => {
     const { answer } = await website(company)(customer, { withFacilityId })
@@ -69,7 +69,7 @@ export const journeyFromWebsite = (withFacilityId: boolean) => describe(`kundres
     expect(point).toMatchObject({ ediel_metering_point_id: customer.facilityId, grid_owner_ediel_id: '61234', grid_area_code: 'TES' })
     expect(await switches(j, company)).toMatchObject([{ pointId: point.id }])
     const [request] = await j.stack.query(`select metadata->'dispatch_blocker'->>'reason_code' as reason, requested_start_date::text from public.supplier_switch_requests where company_id = $1`, [company.companyId])
-    expect(request).toEqual({ reason: 'production_send_locked', requested_start_date: START })
+    expect(request).toEqual({ reason: 'production_not_activated', requested_start_date: START })
     expect(await failures()).toEqual([])
   }, 90_000)
 })

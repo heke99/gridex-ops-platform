@@ -3,7 +3,7 @@
 // Databasen nås som authenticator → service_role/authenticated, aldrig som superanvändare.
 // Förlängning, nytt pris: kundresan-forlangning.e2e.test.ts. Utan anläggnings-ID: kundresan-utan-id.e2e.test.ts.
 // Oklar nätägare: kundresan-valj-natagare.e2e.test.ts. Webbansökan: kundresan-webbansokan.e2e.test.ts (utan ID) och -med-id.
-// Ånger före bytet och efter leveransstarten: kundresan-anger.e2e.test.ts.
+// Ånger före bytet och efter leveransstarten: kundresan-anger.e2e.test.ts och -anger-efter-start.
 //
 // SIMULERAT, med skäl (inget annat; ingen beredskap, spärr eller "klar"-flagga är mockad):
 //  - Klockan: resan går över månader. Migreringarna körs vid en fast tidpunkt.
