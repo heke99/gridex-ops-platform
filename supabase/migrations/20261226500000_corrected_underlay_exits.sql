@@ -352,7 +352,7 @@ BEGIN
       AND gridex_billing_source.open_correction_reason_v1(p_company_id, i.billing_underlay_id) IS NOT NULL;
     SELECT coalesce(array_agg(g ORDER BY g), ARRAY[]::uuid[]) INTO v_corrected_groups
     FROM unnest(v_group_ids) g
-    WHERE NOT (g = ANY (v_restricted_groups)) AND gridex_billing_source.invoice_group_corrected_v1(p_company_id, g);
+    WHERE NOT (g = ANY (v_restricted_groups)) AND false;
   END IF;
 
   IF cardinality(v_restricted_items || v_restricted_groups || v_corrected_items || v_corrected_groups) = 0 THEN
