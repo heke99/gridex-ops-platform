@@ -76,7 +76,7 @@ function instant(value: unknown): string | null {
   return typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null
 }
 
-const DEDUCTION_STATES: readonly CreditDeductionState[] = ['automatic', 'approved', 'awaiting_review', 'not_sent', 'no_upcoming_invoice', 'refund_open', 'refund_paid']
+const DEDUCTION_STATES: readonly CreditDeductionState[] = ['automatic', 'approved', 'awaiting_review', 'not_sent', 'no_upcoming_invoice', 'refund_open', 'refund_paid', 'awaiting_payment']
 
 function parseApproval(value: unknown): CustomerCreditDeductionApproval | null | undefined {
   if (value === null || value === undefined) return null

@@ -5,7 +5,7 @@ import type { ReactElement } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-const io = vi.hoisted(() => ({ tables: {} as Record<string, Array<Record<string, unknown>>>, fail: false, totals: vi.fn(), access: vi.fn(), company: vi.fn(), copy: vi.fn() }))
+const io = vi.hoisted(() => ({ tables: {} as Record<string, Array<Record<string, unknown>>>, fail: false, totals: vi.fn(), access: vi.fn(), company: vi.fn(), copy: vi.fn(), payments: vi.fn(), may: vi.fn() }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: (company: string, table: string) => {
   let rows = (io.tables[table] ?? []).filter(row => row.company_id === company)
@@ -20,7 +20,9 @@ vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: (company: string, t
 } }))
 vi.mock('@/lib/customer-portal/invoiceCreditTotals', () => ({ withInvoiceCreditTotals: io.totals }))
 vi.mock('@/lib/billing/invoiceRebillLinks', () => ({ readInvoiceRebillLinks: async () => new Map() }))
-vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentOperationalAction: async () => false }))
+vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentOperationalAction: io.may }))
+vi.mock('@/lib/billing/invoicePayments', () => ({ INVOICE_PAYMENT_PERMISSION: 'billing_adjustment.full_credit_decide', readInvoicePayments: io.payments }))
+vi.mock('@/app/admin/billing/invoice-payment-actions', () => ({ invoicePaymentAction: vi.fn() }))
 vi.mock('@/lib/admin/apiGuards', () => ({ requireAdminApiAccess: io.access, requireAdminOperationalCompany: io.company }))
 vi.mock('@/lib/customer-portal/invoicePdfCopyResponse', () => ({ invoicePdfCopyResponse: io.copy }))
 import { GET } from '@/app/api/internal/invoices/[id]/pdf/route'
@@ -43,6 +45,8 @@ beforeEach(() => {
     ? { ...entry, credited_amount: 100, credit_deducted_amount: 50, amount_to_pay: 450 } : { ...entry, credited_amount: 0 }))
   io.access.mockResolvedValue({ guard: { userId: id(9) } })
   io.company.mockResolvedValue(A)
+  io.payments.mockResolvedValue(new Map())
+  io.may.mockResolvedValue(false)
   io.copy.mockResolvedValue(new Response('%PDF'))
 })
 const card = async (canReadBilling = true) => {
@@ -59,6 +63,18 @@ it('lists the invoices of the customer in the own company with payment, credit a
   expect(html).toContain(`/api/internal/invoices/${open}/pdf`)
   expect(html).not.toContain(`/api/internal/invoices/${id(8)}/pdf`)
   expect(html).not.toContain('F-ANNAN')
+})
+it('tells the partial payment that staff registered, with the form only for staff with the right', async () => {
+  const payment = { id: id(10), paidOn: '2026-12-10', amount: 200, reference: null, reversesId: null, reason: null, reversed: false, registeredByLabel: 'Anna', registeredAt: '2026-12-11T08:00:00Z' }
+  io.payments.mockResolvedValue(new Map([[open, { takesPayments: true, toPay: 450, registered: 200, paid: 200, known: true, payments: [payment] }]]))
+  const read = (await card())!
+  expect(io.payments).toHaveBeenCalledWith(A, expect.arrayContaining([paid, open]))
+  expect(read).toContain('Delvis betald: 200,00 kr av 450,00 kr')
+  expect(read).toContain('Betald 2026-12-20')
+  expect(read).not.toContain('Registrera betalning')
+  io.may.mockResolvedValue(true)
+  expect(await card()).toContain('Kvar att betala: 250,00 kr')
+  expect(io.may).toHaveBeenCalledWith(['billing_adjustment.full_credit_decide'], A)
 })
 it('shows nothing without the read right, and says so when the invoices cannot be read', async () => {
   expect(await card(false)).toBeNull()

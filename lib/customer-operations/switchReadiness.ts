@@ -44,6 +44,8 @@ import {
  *     lib/operations/switchLifecycleBlocks.ts
  *  5. Scheduler guards (send window, duplicate active switch, unresolved
  *     negative ACK) — lib/operations/supplierSwitchScheduler.ts
+ *  6. The signed sources the Z03 builder requires, when a request is checked
+ *     for a named user — lib/operations/switchSignedSources.ts
  *
  * Both the automated customer-process engine and the manual/admin dispatch path
  * must call this before creating or dispatching a supplier switch.
@@ -73,6 +75,11 @@ export type SupplierSwitchReadinessInput = {
   requestedStartDate?: string | null
   /** Explicit dispatch environment; ordinary customer readiness defaults to production. */
   environment?: EdielEnvironment | null
+  /**
+   * The user the Z03 will be built for. With an existing request, the signed
+   * sources the Z03 requires are then checked with that user's authority.
+   */
+  actorUserId?: string | null
   /**
    * When true (default) low-priority site issues (missing current supplier,
    * missing move-in date) block the switch, matching the historical behavior
@@ -124,6 +131,10 @@ const NEXT_ACTION_BY_CODE: Record<string, string> = {
   supplier_switch_send_window_expired: 'Ange ett nytt startdatum på anläggningen.',
   unresolved_negative_ack: 'Hantera den negativa kvittensen innan nytt utskick.',
   supplier_switch_on_hold: 'Åtgärda orsaken till pausen. Bytet fortsätter sedan av sig självt.',
+  requested_method_source_missing: 'Registrera det undertecknade underlaget om mätmetod för avtalet.',
+  brp_source_missing: 'Lägg in och granska avtalets underlag om balansansvarig under Ediel, Signerade BRP-deklarationer.',
+  customer_masterdata_source_missing: 'Registrera kundens undertecknade uppgifter för startdagen.',
+  signed_sources_check_unavailable: 'Kontrollera behörigheten och försök igen.',
   lifecycle_blocked: 'Hantera kundens ånger/blockering innan byte.',
   route_not_ready: 'Färdigställ Ediel-rutten (PRODAT Z03) för nätägaren.',
   [SUPPLY_START_INSIDE_WITHDRAWAL_PERIOD]: 'Flytta startdatumet till efter kundens ångerfrist, eller registrera kundens uttryckliga begäran om tidig start.',
@@ -626,6 +637,31 @@ export async function checkSupplierSwitchReadiness(
     }
   }
 
+  // 8. The signed sources the Z03 builder requires -----------------------------------
+  // Checked last and only when nothing else stops the switch: the reads lock the
+  // permission tables, and a hold here must show as itself instead of as "ready".
+  let signedSourcesSnapshot: Record<string, unknown> | null = null
+  if (selectedSwitch && input.actorUserId && !cancelling && blockers.length === 0 && effectiveContractId && selectedSwitch.metering_point_id) {
+    try {
+      // Loaded here: only a check for a named user reads Ediel's source readers.
+      const { missingSwitchSignedSources } = await import('@/lib/operations/switchSignedSources')
+      const missing = await missingSwitchSignedSources({
+        companyId: input.companyId, customerId: input.customerId, siteId: input.siteId, contractId: effectiveContractId,
+        meteringPointId: selectedSwitch.metering_point_id, requestedStartDate: selectedSwitch.requested_start_date,
+        actorUserId: input.actorUserId, environment: input.environment ?? 'production',
+      })
+      signedSourcesSnapshot = { checked: true, missing: missing.map((entry) => entry.code) }
+      for (const entry of missing) blockers.push({ ...entry, source: 'contract' })
+    } catch (error) {
+      signedSourcesSnapshot = { checked: false, error: error instanceof Error ? error.message : String((error as { message?: unknown } | null)?.message ?? 'unknown') }
+      blockers.push({
+        code: 'signed_sources_check_unavailable',
+        message: 'Det gick inte att kontrollera avtalets undertecknade underlag för Ediel. Inget har skickats. Försök igen, och kontrollera annars att användaren får arbeta med bolagets kommunikation.',
+        source: 'contract',
+      })
+    }
+  }
+
   const ready = blockers.length === 0
 
   const readinessSnapshot: Record<string, unknown> = {
@@ -655,6 +691,7 @@ export async function checkSupplierSwitchReadiness(
     grid_owner_verification: gridOwnerVerification,
     route_readiness: routeReadinessSnapshot,
     schedule: scheduleSnapshot,
+    signed_sources: signedSourcesSnapshot,
     supply_start_withdrawal_hold: supplyStartWithdrawalSnapshot,
     open_switch_request_id: openSwitchRequestId,
   }

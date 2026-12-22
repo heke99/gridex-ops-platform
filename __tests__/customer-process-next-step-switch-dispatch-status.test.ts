@@ -18,6 +18,8 @@ const io = vi.hoisted(() => ({
   request: vi.fn(),
   route: vi.fn(),
   z01: vi.fn(),
+  environment: vi.fn(),
+  basis: vi.fn(),
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from } }))
 vi.mock('@/lib/operations/db', () => ({
@@ -31,6 +33,8 @@ vi.mock('@/lib/operations/db', () => ({
 }))
 vi.mock('@/lib/operations/readiness', () => ({ evaluateSiteSwitchReadiness: vi.fn() }))
 vi.mock('@/lib/operations/supplierSwitchScheduler', () => ({ evaluateSupplierSwitchSchedule: io.schedule }))
+vi.mock('@/lib/operations/switchEnvironment', () => ({ resolveSwitchEnvironment: io.environment }))
+vi.mock('@/lib/operations/switchSendBasis', () => ({ ensureSwitchSendBasis: io.basis }))
 vi.mock('@/lib/cis/db', () => ({ findOpenOutboundBySource: io.findOutbound }))
 vi.mock('@/lib/masterdata/db', () => ({
   getCustomerSiteById: vi.fn(),
@@ -87,6 +91,8 @@ beforeEach(() => {
     metering_point_id: 'point-a', grid_owner_id: 'owner-a',
   })
   io.findOutbound.mockResolvedValue(null)
+  io.environment.mockResolvedValue({ ok: true, environment: 'production' })
+  io.basis.mockResolvedValue({ ok: true, written: true })
   io.readiness.mockResolvedValue({
     ready: true, siteReadiness: { candidateMeteringPointId: 'point-a' }, readinessSnapshot: {}, blockers: [],
   })
@@ -117,7 +123,20 @@ it('keeps the prepared result after the dispatch owner accepts Z03', async () =>
   expect(await evaluateAndRunNextCustomerStep(command)).toEqual({
     decision: 'prepare_supplier_switch', actionTaken: 'supplier_switch_requested', blockers: [], supplierSwitchRequestId: 'switch-a',
   })
-  expect(io.prepare).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: actor, switchRequestId: 'switch-a' }))
+  expect(io.prepare).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: actor, switchRequestId: 'switch-a', environment: 'production' }))
+  for (const call of [io.schedule, io.readiness, io.basis]) expect(call).toHaveBeenCalledWith(expect.objectContaining({ environment: 'production' }))
+})
+
+it.each([
+  ['the company is not live', () => io.environment.mockResolvedValue({ ok: false, blockers: [blockers[0]] })],
+  ['the invoicee cannot be stated', () => io.basis.mockResolvedValue({ ok: false, blockers: [blockers[0]] })],
+])('stops with the reason when %s, and prepares nothing', async (_name, change) => {
+  io.schedule.mockResolvedValue({ ok: true, blockers: [] })
+  change()
+  expect(await evaluateAndRunNextCustomerStep(command)).toEqual({
+    decision: 'blocked', actionTaken: 'supplier_switch_dispatch_blocked', blockers: [blockers[0]], supplierSwitchRequestId: 'switch-a',
+  })
+  expect(io.prepare).not.toHaveBeenCalled()
 })
 
 it.each([{ company_id: 'company-b' }, { customer_id: 'customer-b' }])('rejects a foreign site before preparation when %j', async mismatch => {

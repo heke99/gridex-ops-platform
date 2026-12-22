@@ -186,11 +186,26 @@ const REFUSALS: Record<string, Entry> = {
   customer_refund_credit_already_deducted: 'Kreditnotan är redan avdragen på en faktura och kan inte också betalas ut.',
   customer_refund_credit_in_other_refund: 'Kreditnotan ingår redan i en annan återbetalning till kunden.',
   customer_refund_forbidden: 'Du saknar behörighet att besluta om återbetalningar i bolaget.',
+  customer_refund_invoice_not_paid: 'Beloppet kan inte betalas ut: ingen betalning är registrerad som ger kunden pengar tillbaka. Registrera kundens betalning på fakturan först.',
   customer_refund_nothing_left: 'Det finns inget kvar att betala tillbaka: beloppet är redan avdraget på en faktura eller återbetalat.',
   customer_refund_paid_on_in_future: 'Ange dagen då pengarna betalades ut. Den kan inte ligga framåt i tiden.',
   customer_refund_source_missing: 'Det som ska betalas tillbaka hittades inte för kunden. Ladda om kundkortet.',
   customer_refund_state_changed: 'Återbetalningen har redan beslutats. Ladda om kundkortet.',
   manual_invoice_line_no_upcoming_invoice: 'Avtalet får ingen fler faktura, så raden skulle aldrig komma med. Välj kundens nuvarande avtal.',
+
+  // Payments registered on an invoice
+  invoice_payment_already_paid: 'Fakturan är redan markerad som betald. Ingen betalning registrerades.',
+  invoice_payment_forbidden: 'Du saknar behörighet att registrera betalningar i bolaget.',
+  invoice_payment_immutable: 'En registrerad betalning kan inte ändras. Rätta den med en motpost.',
+  invoice_payment_input_invalid: 'Ange dagen, ett belopp i kronor med högst två decimaler och en referens på högst 140 tecken. En rättelse kräver ett skäl.',
+  invoice_payment_invoice_missing: 'Fakturan hittades inte i bolaget. Ladda om sidan.',
+  invoice_payment_invoice_not_issued: 'Fakturan är inte utfärdad. En betalning kan registreras först när den är det.',
+  invoice_payment_missing: 'Betalningen hittades inte på fakturan. Ladda om sidan.',
+  invoice_payment_over_amount: 'Beloppet är högre än det som är kvar att betala. Kontrollera beloppet. Har kunden betalat för mycket kryssar du i det: då läggs det som är för mycket upp för återbetalning.',
+  invoice_payment_paid_on_in_future: 'Ange dagen då kunden betalade. Den kan inte ligga framåt i tiden.',
+  invoice_payment_registered_on_cancelled_invoice: 'Fakturan har en registrerad betalning och kan inte makuleras. Kreditera den i stället.',
+  invoice_payment_reported_by_provider: 'Fakturaleverantören rapporterar betalningen av den här fakturan. Den kan inte registreras här.',
+  invoice_payment_request_changed: 'Betalningen är redan registrerad med andra uppgifter. Ladda om sidan och kontrollera den.',
 
   // Billing underlays
   billing_meter_value_scope_mismatch: { message: 'Underlaget sparades inte: ett av mätvärdena hör till en annan kund eller mätpunkt. Kontrollera anläggningens mätpunkt och leveransperiod och skapa underlaget igen.', ...UNDERLAYS },

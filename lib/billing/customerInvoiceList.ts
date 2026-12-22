@@ -1,6 +1,8 @@
 import 'server-only'
 
 import { readInvoiceRebillLinks, type InvoiceRebillLink } from '@/lib/billing/invoiceRebillLinks'
+import { registeredPaymentText, type InvoicePaymentStatus } from '@/lib/billing/invoicePaymentStatus'
+import { readInvoicePayments } from '@/lib/billing/invoicePayments'
 import { withInvoiceCreditTotals } from '@/lib/customer-portal/invoiceCreditTotals'
 import { invoiceStatusLabel, PORTAL_PUBLISHED_INVOICE_STATUSES } from '@/lib/customer-portal/format'
 import { PRICE_SERIES_TEST_INVOICE_SOURCE } from '@/lib/customer-portal/types'
@@ -21,6 +23,8 @@ export type CustomerInvoiceListRow = {
   /** Credit notes issued against this invoice. */
   creditedIncVat: number | null
   payment: string
+  /** Payments staff register. Null while they cannot be read. */
+  payments: InvoicePaymentStatus | null
   hasPdf: boolean
   /** The whole invoice is credited, so staff may invoice the period again unless it is already replaced. */
   fullyCredited: boolean
@@ -54,10 +58,11 @@ export async function readCustomerInvoiceList(companyId: string, customerId: str
   if (rows.length === 0) return []
   const itemId = (row: Row) => text(row.canonical_export_item_id) ?? text(row.invoice_export_item_id)
   const itemIds = [...new Set(rows.flatMap(row => itemId(row) ?? []))]
-  const [items, credited, rebills] = await Promise.all([
+  const [items, credited, rebills, payments] = await Promise.all([
     itemIds.length === 0 ? { data: [], error: null } : tenantSelect(companyId, 'invoice_export_items', 'id,provider_status').in('id', itemIds),
     withInvoiceCreditTotals(companyId, rows),
     readInvoiceRebillLinks(companyId, rows.map(row => String(row.id))),
+    readInvoicePayments(companyId, rows.map(row => String(row.id))),
   ])
   if (items.error) throw items.error
   const provider = new Map(((items.data ?? []) as unknown as Row[]).map(item => [String(item.id), item.provider_status]))
@@ -68,7 +73,8 @@ export async function readCustomerInvoiceList(companyId: string, customerId: str
       statusLabel: invoiceStatusLabel(String(row.status)), amountIncVat: priceNumber(row.amount_inc_vat),
       deductedIncVat: deducted ? deducted : null, amountToPay: priceNumber(row.amount_to_pay),
       creditedIncVat: creditedAmount ? creditedAmount : null,
-      payment: invoicePaymentText({ status: row.status, paidAt: row.paid_at, providerStatus: provider.get(itemId(row) ?? '') }),
+      payment: registeredPaymentText(payments.get(String(row.id))) ?? invoicePaymentText({ status: row.status, paidAt: row.paid_at, providerStatus: provider.get(itemId(row) ?? '') }),
+      payments: payments.get(String(row.id)) ?? null,
       hasPdf: (PORTAL_PUBLISHED_INVOICE_STATUSES as readonly unknown[]).includes(row.status) && row.source_system !== PRICE_SERIES_TEST_INVOICE_SOURCE,
       fullyCredited: row.status === 'credited' && row.source_system !== PRICE_SERIES_TEST_INVOICE_SOURCE,
       rebill: rebills.get(String(row.id)) ?? null,

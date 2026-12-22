@@ -68,7 +68,7 @@ describe('what staff see', () => {
     expect(panel({ rebill: link })).toContain('Ersatt av faktura')
   })
   it('has it on the customer card too, where consolidated invoices are found', () => {
-    const row: CustomerInvoiceListRow = { id: old, number: 'S-1', periodStart: null, periodEnd: null, dueDate: null, statusLabel: 'Krediterad', amountIncVat: 1, deductedIncVat: null, amountToPay: null, creditedIncVat: 1, payment: '–', hasPdf: false, fullyCredited: true, rebill: null }
+    const row: CustomerInvoiceListRow = { id: old, number: 'S-1', periodStart: null, periodEnd: null, dueDate: null, statusLabel: 'Krediterad', amountIncVat: 1, deductedIncVat: null, amountToPay: null, creditedIncVat: 1, payment: '–', hasPdf: false, fullyCredited: true, rebill: null, payments: null }
     const card = (over: Partial<CustomerInvoiceListRow>, canRebill = true) => renderToStaticMarkup(createElement(CustomerInvoicesView, { rows: [{ ...row, ...over }], canRebill }))
     expect(card({})).toContain('Fakturera om</button>')
     expect(card({}, false)).not.toContain('Fakturera om</button>')

@@ -74,7 +74,7 @@ function database(currentSite: CustomerSiteRow | null, proofFloor: string | null
           operations.push('caller:scoped-site-read')
           return { data: errors.siteRead ? null : currentSite, error: errors.siteRead ? { code: '42501', message: errors.siteRead } : null }
         }
-        if (table === 'customer_lifecycle_decisions' || table === 'customer_operation_tasks') return { data: [], error: null }
+        if (table === 'customer_contracts' || table === 'customer_lifecycle_decisions' || table === 'customer_operation_tasks') return { data: [], error: null }
         throw new Error(`Undeclared database table: ${table}`)
       }
       const query = {

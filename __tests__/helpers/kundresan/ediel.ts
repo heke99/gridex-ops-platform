@@ -95,18 +95,14 @@ async function signDeclarations(j: Journey, c: Company, s: SwitchCase) {
 /** Z03 för resans eget bytesärende, byggt och skickat av Ediels riktiga funktioner. */
 export async function sendZ03(j: Journey, c: Company, s: SwitchCase) {
   const documentSha256 = await signDeclarations(j, c, s)
-  // FYND (Ediel-zonen, inte rättat): Z03 kräver ett valt underlag om fakturamottagaren och fullmaktens referens
-  // (RFF+ANJ), men ingen kod i appen skriver dem på bytesärendet. Här läggs de till ur resans eget avtal och egen fullmakt.
-  // Fullmakt som signeras via länk har en referens på 49 tecken. Ediel tillåter 35, så då används fullmaktens id.
-  const { readContractInvoicee } = await import('@/lib/ediel/production/contractInvoicee')
-  const { fact } = await readContractInvoicee({ companyId: c.companyId, customerId: s.customerId, contractId: s.contractId, meteringPointId: s.external, identityAgency: '9',
-    endUser: { identity: { id: s.identity, qualifier: s.qualifier ?? 'SE2', agency: '260' }, nameParts: [s.customerName], streetParts: [s.address.street], postalCode: s.address.postalCode, city: s.address.city, country: 'SE' } })
-  await j.stack.query(`update public.supplier_switch_requests set validation_snapshot = jsonb_set(validation_snapshot, '{portalData}', (validation_snapshot->'portalData') || $2::jsonb
-    || (select jsonb_build_object('powerOfAttorneyReference', case when length(p.reference) <= 35 then p.reference else replace(p.id::text, '-', '') end) from public.powers_of_attorney p where p.id = supplier_switch_requests.power_of_attorney_id)) where id = $1`, [s.switchId, JSON.stringify({ dependentConditionFacts: { invoiceeObjects: [fact] } })])
   await j.actAs(c.staff, c.companyId)
   const { prepareAndQueueEdielZ03 } = await import('@/lib/ediel/flows/prodatSwitch')
   const { sendEdielMessageViaSmtp } = await import('@/lib/ediel/transport')
   const { getEdielMessageById } = await import('@/lib/ediel/db')
+  // Fakturamottagaren och fullmaktens referens skrivs av appen ur kundens eget avtal och egen fullmakt, som före varje sändning.
+  const { ensureSwitchSendBasis } = await import('@/lib/operations/switchSendBasis')
+  const basis = await ensureSwitchSendBasis({ companyId: c.companyId, switchRequestId: s.switchId, actorUserId: c.staff, environment: 'test' })
+  if (!basis.ok) throw new Error(`uppgifterna till Z03: ${JSON.stringify(basis.blockers)}`)
   const queued = await prepareAndQueueEdielZ03({ actorUserId: c.staff, switchRequestId: s.switchId, communicationRouteId: c.switchRouteId, environment: 'test' })
   await sendEdielMessageViaSmtp(queued, { actorUserId: c.staff, smtpMimeMode: 'nodemailer-attachment' })
   const originalZ03 = (await getEdielMessageById(queued.id))!

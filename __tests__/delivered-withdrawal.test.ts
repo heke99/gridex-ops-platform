@@ -230,7 +230,7 @@ describe('ånger före leveransstart och prövning av en sen ånger', () => {
 
   const html = (withdrawal: ContractWithdrawal, view: Parameters<typeof DeliveredWithdrawalForm>[0]['view'] = null, canDecide = true) =>
     renderToStaticMarkup(createElement(DeliveredWithdrawalForm, { customerId: CUSTOMER, contractId: CONTRACT, withdrawal, view, unavailable: false, canRegister: false, canDecide, today: '2026-12-14' })).replace(/\u00a0/g, ' ')
-  const open: ContractWithdrawal = { caseId: uuid(20), receivedOn: '2026-12-20', open: true, withinDeadline: false, decision: null, refunds: [] }
+  const open: ContractWithdrawal = { caseId: uuid(20), receivedOn: '2026-12-20', open: true, withinDeadline: false, decision: null, refunds: [], paymentChecks: [] }
 
   it('kortet visar valet, beslutet och återbetalningen med belopp och sista dag', async () => {
     expect(html(open)).toMatch(/value="valid"[\s\S]*value="invalid"/)
