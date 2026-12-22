@@ -49,7 +49,7 @@ BEGIN
     JOIN public.ediel_messages m ON m.company_id = tr.company_id AND m.id = tr.source_message_id
     WHERE tr.company_id = p_message.company_id AND tr.permission_id = p_permission_id AND tr.qualified_expected_message_code = 'Z15'
       AND EXISTS (SELECT FROM jsonb_array_elements(tr.resulting_state #> '{metadata,z15,objects}') x
-        WHERE x ->> 'reason' = 'Z24' AND x ->> 'point' = p_own ->> 'point');
+        WHERE x ->> 'reason' = 'Z24');
   -- Tillståndet pekar bara på den Z18V som senast kopplades. En rättad kan sakna koppling, så kundens
   -- övriga söks också. Anläggningen och ärendereferensen i meddelandet avgör. Datumet får skilja.
   FOR v_sent IN SELECT m.* FROM public.ediel_messages m
