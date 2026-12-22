@@ -1,3 +1,4 @@
+import { markupBasisForShares, markupBasisMetadata, markupRowName } from "@/lib/pricing/markupBasis";
 import { requiredProductionVatPercent, standardConsumptionVatPercent } from "@/lib/pricing/vat";
 
 // AVT-059: the same texts as ELECTRICITY_INVOICE_FEE_FORBIDDEN and
@@ -996,6 +997,9 @@ export function normalizeContractPricing(
     }
   }
 
+  // AVT-013: a mix states which kWh its markup is charged on.
+  const shares = { spot: spotWeight, portfolio: portfolioWeight, fixed: fixedWeight };
+  const markupBasis = input.contractType === "mixed" ? markupBasisMetadata(shares) : {};
   const components: PricingComponent[] = [];
   if (monthlyFeeSek !== null)
     addComponent(components, {
@@ -1029,24 +1033,25 @@ export function normalizeContractPricing(
     addComponent(components, {
       component_code: "spot_markup",
       component_type: "spot_markup",
-      name: "Spotpåslag",
+      name: markupRowName("Spotpåslag", shares),
       amount: effectiveSpotMarkupOrePerKwh,
       calculation_type: "per_kwh",
       unit: "ore_per_kwh",
       priority: 130,
       website_card_visible: websiteVisibility.spot_markup,
-      metadata: { replaces_legacy_markup: true },
+      metadata: { replaces_legacy_markup: true, ...markupBasis },
     });
   if (variableFeeOrePerKwh !== null)
     addComponent(components, {
       component_code: "variable_fee",
       component_type: "variable_fee",
-      name: "Rörlig avgift",
+      name: markupRowName("Rörlig avgift", shares),
       amount: variableFeeOrePerKwh,
       calculation_type: "per_kwh",
       unit: "ore_per_kwh",
       priority: 140,
       website_card_visible: websiteVisibility.variable_fee,
+      metadata: { ...markupBasis },
     });
   if (greenFeeValue !== null)
     addComponent(components, {
@@ -1209,13 +1214,17 @@ export function normalizeContractPricing(
             ? "Rörligt kvartspris"
             : "Rörligt spotpris",
     );
+  const markupShareText =
+    input.contractType === "mixed" && markupBasisForShares(shares) === "spot_share_kwh"
+      ? " på den rörliga andelen"
+      : "";
   if (effectiveSpotMarkupOrePerKwh !== null && websiteVisibility.spot_markup)
     priceParts.push(
-      `påslag ${formatNumber(effectiveSpotMarkupOrePerKwh)} öre/kWh`,
+      `påslag ${formatNumber(effectiveSpotMarkupOrePerKwh)} öre/kWh${markupShareText}`,
     );
   if (variableFeeOrePerKwh !== null && websiteVisibility.variable_fee)
     priceParts.push(
-      `rörlig avgift ${formatNumber(variableFeeOrePerKwh)} öre/kWh`,
+      `rörlig avgift ${formatNumber(variableFeeOrePerKwh)} öre/kWh${markupShareText}`,
     );
   if (monthlyFeeSek !== null && websiteVisibility.monthly_fee)
     priceParts.push(`månadsavgift ${formatNumber(monthlyFeeSek)} kr`);

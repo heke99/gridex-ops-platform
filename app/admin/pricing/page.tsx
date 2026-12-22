@@ -1,5 +1,4 @@
 import AdminActionsMenu from "@/components/admin/ui/AdminActionsMenu"
-import AdminDisclosurePanel from "@/components/admin/ui/AdminDisclosurePanel"
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -10,8 +9,6 @@ import {
   listContractOffersForPricing,
   listPricingComponentRules,
 } from '@/lib/billing/pricingEngine'
-import { createPricingComponentRuleAction } from './actions'
-import { PRICE_UNIT_HELP_TEXT, PRICE_UNIT_OPTIONS } from '@/lib/pricing/unitOptions'
 import { displayPricingUnit, normalizePricingUnit } from '@/lib/pricing/unitConversion'
 
 export const dynamic = 'force-dynamic'
@@ -41,7 +38,7 @@ export default async function PricingPage() {
     <div className="min-h-screen">
       <AdminHeader
         title="Prismotor – platformstyrd"
-        subtitle="Endast platform admin får skapa, ändra och publicera pris- och avtalslogik. Styr fasta avgifter, påslag, elcertifikat, grön el och kund-/avtalsspecifika komponenter som ska användas i faktureringsunderlaget."
+        subtitle="Prisunderlag, marknadspriser och prislåsning. Avgifter och påslag anges på avtalsprodukten."
         userEmail={admin.email}
       />
 
@@ -93,66 +90,16 @@ export default async function PricingPage() {
         ) : null}
 
         <section className="space-y-4">
-          <AdminDisclosurePanel id="pricing-create-component" title="Lägg till avgift eller påslag" className="rounded-2xl border border-slate-200 bg-white p-4"><form action={createPricingComponentRuleAction} className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-800">Ny komponent</p>
-            <p className="mt-2 text-sm leading-6 text-slate-700">Komponenter kan gälla alla avtal, en avtalsmall, kund, anläggning eller kampanj. Faktureringen ska validera komponenterna innan export.</p>
-            <div className="mt-4 grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
-              <select name="contract_offer_id" aria-label="Avtalsmall" className="h-11 rounded-2xl border border-slate-300 bg-white px-4 text-sm">
-                <option value="">Gäller alla avtalsmallar</option>
-                {offers.map((offer) => (
-                  <option key={offer.id} value={offer.id}>{offer.name}</option>
-                ))}
-              </select>
-              <input name="component_label" aria-label="Komponentens namn" required placeholder="Namn, t.ex. Fast månadsavgift 49 kr" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
-              <input name="component_code" aria-label="Komponentkod" required placeholder="Kod, t.ex. monthly_fee_49" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
-              <select name="component_type" aria-label="Komponenttyp" defaultValue="fixed_monthly_fee" className="h-11 rounded-2xl border border-slate-300 bg-white px-4 text-sm">
-                <option value="fixed_monthly_fee">Fast månadsavgift</option>
-                <option value="spot_markup">Spotpåslag</option>
-                <option value="fixed_markup">Fast påslag</option>
-                <option value="fixed_price">Fast pris</option>
-                <option value="variable_fee">Rörlig avgift</option>
-                <option value="green_electricity_fee">Grön el-avgift</option>
-                <option value="el_certificate">Elcertifikat</option>
-                <option value="custom_addon">Kundanpassad tilläggsavgift</option>
-                <option value="portfolio_price">Portföljpris</option>
-                <option value="mixed_price">Mixpris</option>
-                <option value="campaign_discount">Kampanjrabatt</option>
-                <option value="start_fee">Startavgift</option>
-                <option value="admin_fee">Administrativ avgift</option>
-                <option value="break_fee">Brytavgift</option>
-              </select>
-              <div className="grid gap-3 md:grid-cols-2">
-                <input name="value_amount" aria-label="Värde" placeholder="Värde" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
-                <select name="calculation_unit" defaultValue="ore_per_kwh" className="h-11 rounded-2xl border border-slate-300 bg-white px-4 text-sm" aria-label="Enhet för priskomponent">
-                  {PRICE_UNIT_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
-              </div>
-              <select name="applies_to" aria-label="Gäller för" defaultValue="contract" className="h-11 rounded-2xl border border-slate-300 bg-white px-4 text-sm">
-                <option value="contract">Avtal</option>
-                <option value="customer">Kund</option>
-                <option value="site">Anläggning</option>
-                <option value="campaign">Kampanj</option>
-              </select>
-              <div className="grid gap-3 md:grid-cols-2">
-                <input name="valid_from" aria-label="Giltig från" type="date" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
-                <input name="valid_to" aria-label="Giltig till" type="date" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
-              </div>
-              <input name="priority" aria-label="Prioritet" placeholder="Prioritet, t.ex. 100" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
-              <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4 text-xs leading-5 text-emerald-900">
-                <div className="font-semibold">Enheten styr beräkningen</div>
-                <p className="mt-1">{PRICE_UNIT_HELP_TEXT}</p>
-              </div>
-              <textarea name="note" aria-label="Intern notering" rows={3} placeholder="Intern notering" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
-              <button className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800">Spara komponent</button>
-            </div>
-          </form></AdminDisclosurePanel>
+          <div className="rounded-3xl border border-slate-200 bg-white p-6 text-sm leading-6 text-slate-700 shadow-sm">
+            <h2 className="text-lg font-semibold text-slate-950">Avgifter och påslag läggs på avtalet</h2>
+            <p className="mt-1">En avgift faktureras bara om den finns i avtalets låsta pris. Lägg därför till avgifter och påslag på avtalsprodukten och publicera en ny version. Avtal som redan är ingångna ändras inte.</p>
+            <Link href="/admin/contracts" className="mt-3 inline-block font-semibold text-emerald-800 underline">Öppna avtalsprodukter</Link>
+          </div>
 
           <div className="rounded-3xl border border-slate-200 bg-white shadow-sm">
             <div className="border-b border-slate-200 px-6 py-5">
-              <h2 className="text-lg font-semibold text-slate-950">Aktiva prisregler</h2>
-              <p className="mt-1 text-sm text-slate-700">Reglerna används som underlag för validering och framtida faktureringsberäkning.</p>
+              <h2 className="text-lg font-semibold text-slate-950">Äldre prisregler</h2>
+              <p className="mt-1 text-sm text-slate-700">Reglerna visas som historik. De läggs aldrig på en faktura; avtalets låsta pris gäller.</p>
             </div>
             <div className="grid min-w-0 grid-cols-1 gap-3 p-4 lg:grid-cols-2">
               {rules.length === 0 ? (

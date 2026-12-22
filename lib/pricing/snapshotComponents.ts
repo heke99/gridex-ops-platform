@@ -1,17 +1,9 @@
+import { priceNumber as numberValue } from "@/lib/pricing/priceNumber";
 import type { PriceComponent } from "@/lib/pricing/types";
 
 // Shared unchanged billing normalization for accepted snapshot components.
 function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
-}
-
-function numberValue(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string") {
-    const parsed = Number(value.replace(",", "."));
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
 }
 
 function stringValue(value: unknown): string | null {
@@ -74,6 +66,29 @@ function legacyComponentShape(row: Record<string, unknown>): {
 }
 
 /**
+ * "sek_contract" means once per contract and "sek_event" only when the event
+ * happens. Manual contracts were frozen without saying so, which would charge
+ * the start fee on every invoice and the break fee every month.
+ */
+function withContractUnitLifecycle(
+  row: Record<string, unknown>,
+  metadata: Record<string, unknown>,
+): Record<string, unknown> {
+  if (stringValue(row.lifecycle) ?? stringValue(metadata.lifecycle)) return metadata;
+  if (row.unit === "sek_contract")
+    return { ...metadata, lifecycle: "once_per_contract" };
+  if (row.unit === "sek_event") {
+    const code = stringValue(row.component_code) ?? stringValue(row.componentCode) ?? stringValue(row.component_type);
+    return {
+      ...metadata,
+      lifecycle: "event_only",
+      ...(code === "break_fee" && !stringValue(metadata.event) ? { event: "early_termination" } : {}),
+    };
+  }
+  return metadata;
+}
+
+/**
  * Reads one frozen snapshot price component. Snapshot rows are stored as
  * snake_case database rows, but rows chosen from the commercial model are
  * frozen as PriceComponent objects (camelCase). Both shapes describe the same
@@ -84,7 +99,10 @@ export function normalizePriceComponent(
   row: Record<string, unknown>,
 ): PriceComponent | null {
   const legacy = legacyComponentShape(row);
-  const metadata = isObject(row.metadata) ? row.metadata : {};
+  const metadata = withContractUnitLifecycle(
+    row,
+    isObject(row.metadata) ? row.metadata : {},
+  );
   const text = (snake: string, camel: string): string | null =>
     stringValue(row[snake]) ?? stringValue(row[camel]);
   const flag = (snake: string, camel: string): boolean | undefined =>

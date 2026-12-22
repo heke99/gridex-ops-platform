@@ -317,7 +317,7 @@ function ExtraPriceFields({ contract }: { contract?: CustomerContractRow }) {
           </span>
         </Field>
 
-        <Field label="Startavgift (SEK)">
+        <Field label="Startavgift (kr exkl. moms)">
           <input
             name="start_fee_sek"
             readOnly={readOnly}
@@ -326,7 +326,7 @@ function ExtraPriceFields({ contract }: { contract?: CustomerContractRow }) {
           />
         </Field>
 
-        <Field label="Administrationsavgift (SEK)">
+        <Field label="Administrationsavgift (kr exkl. moms)">
           <input
             name="admin_fee_sek"
             readOnly={readOnly}
@@ -335,7 +335,7 @@ function ExtraPriceFields({ contract }: { contract?: CustomerContractRow }) {
           />
         </Field>
 
-        <Field label="Brytavgift (SEK)">
+        <Field label="Brytavgift (kr exkl. moms)">
           <input
             name="break_fee_sek"
             readOnly={readOnly}
@@ -712,7 +712,7 @@ function PriceFields({ contract }: { contract: CustomerContractRow }) {
   return (
     <SectionCard title="Pris och avgifter" description={readOnly ? "Priset används av signering och fakturering. Ändrade priser och avgifter kräver en ny avtalsversion." : undefined}>
       <div className="grid gap-4 md:grid-cols-2">
-        <Field label="Fast pris (öre/kWh)">
+        <Field label="Fast pris (öre/kWh exkl. moms)">
           <input
             readOnly={readOnly || usesAtomicUnsignedEdit(contract)}
             name="fixed_price_ore_per_kwh"
@@ -721,7 +721,7 @@ function PriceFields({ contract }: { contract: CustomerContractRow }) {
           />
         </Field>
 
-        <Field label="Påslag (öre/kWh)">
+        <Field label="Påslag (öre/kWh exkl. moms)">
           <input
             readOnly={readOnly}
             name="spot_markup_ore_per_kwh"
@@ -730,7 +730,7 @@ function PriceFields({ contract }: { contract: CustomerContractRow }) {
           />
         </Field>
 
-        <Field label="Rörlig avgift (öre/kWh)">
+        <Field label="Rörlig avgift (öre/kWh exkl. moms)">
           <input
             readOnly={readOnly}
             name="variable_fee_ore_per_kwh"
@@ -739,7 +739,7 @@ function PriceFields({ contract }: { contract: CustomerContractRow }) {
           />
         </Field>
 
-        <Field label="Månadsavgift (SEK)">
+        <Field label="Månadsavgift (kr exkl. moms)">
           <input
             readOnly={readOnly}
             name="monthly_fee_sek"
@@ -845,19 +845,19 @@ function ManualPriceFields() {
   return (
     <SectionCard title="Pris och avgifter">
       <div className="grid gap-4 md:grid-cols-2">
-        <Field label="Fast pris (öre/kWh)">
+        <Field label="Fast pris (öre/kWh exkl. moms)">
           <input name="fixed_price_ore_per_kwh" className={inputClassName()} />
         </Field>
 
-        <Field label="Påslag (öre/kWh)">
+        <Field label="Påslag (öre/kWh exkl. moms)">
           <input name="spot_markup_ore_per_kwh" className={inputClassName()} />
         </Field>
 
-        <Field label="Rörlig avgift (öre/kWh)">
+        <Field label="Rörlig avgift (öre/kWh exkl. moms)">
           <input name="variable_fee_ore_per_kwh" className={inputClassName()} />
         </Field>
 
-        <Field label="Månadsavgift (SEK)">
+        <Field label="Månadsavgift (kr exkl. moms)">
           <input name="monthly_fee_sek" className={inputClassName()} />
         </Field>
 

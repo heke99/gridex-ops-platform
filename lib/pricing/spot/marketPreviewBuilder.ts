@@ -1,3 +1,4 @@
+import { priceNumber as numberValue } from '@/lib/pricing/priceNumber'
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import type { PriceArea } from '@/lib/pricing/types'
@@ -44,11 +45,6 @@ type MarketPreviewBuildInput = {
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
-}
-
-function numberValue(value: unknown): number | null {
-  const parsed = typeof value === 'number' ? value : Number(value)
-  return Number.isFinite(parsed) ? parsed : null
 }
 
 function timestamp(value: unknown): number {

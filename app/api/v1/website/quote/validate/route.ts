@@ -1,3 +1,4 @@
+import { priceNumber } from '@/lib/pricing/priceNumber'
 import { randomUUID } from 'node:crypto'
 import { withApiContractRepresentation } from '@/lib/integrations/apiResponseProfile'
 import { NextRequest } from 'next/server'
@@ -43,10 +44,7 @@ function text(body: Record<string, unknown>, key: string): string | null {
 }
 
 function numeric(body: Record<string, unknown>, key: string): number | null {
-  const value = body[key]
-  if (value === null || value === undefined || value === '') return null
-  const parsed = typeof value === 'number' ? value : Number(String(value).replace(',', '.'))
-  return Number.isFinite(parsed) ? parsed : null
+  return priceNumber(body[key])
 }
 
 function stringArray(

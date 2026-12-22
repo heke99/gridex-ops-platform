@@ -40,7 +40,7 @@ assert(unit.includes('Explicit unit from admin/customer price setup is source of
 assert(unit.includes("normalizeSingleUnit(input.unit)"), 'Batch 1 must evaluate unit before component type')
 assert(unit.includes("if (unit === 'ore_per_kwh') return component.amount / 100"), 'Batch 1 must convert öre/kWh to SEK/kWh')
 assert(options.includes('sek_invoice') && options.includes('kr/faktura'), 'Batch 1 UI unit options must include kr/faktura')
-assert(pricingPage.includes('PRICE_UNIT_OPTIONS'), 'Batch 1 pricing UI must render central unit options')
+assert(!pricingPage.includes('<form'), 'Fees are set on the contract product: rules saved on the pricing page never reach an invoice')
 
 assert(invoiceReadiness.includes('evaluateBillingMonthInvoiceReadiness'), 'Batch 2 invoice readiness evaluator missing')
 assert(invoiceReadiness.includes('lockBillingPeriodForInvoiceExport'), 'Batch 2 invoice period lock missing')

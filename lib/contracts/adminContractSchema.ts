@@ -84,8 +84,8 @@ function raw(formData: FormData, key: string): string {
 }
 
 function nullableNumber(value: string, label: string): number | null {
-  if (!value) return null;
-  const parsed = Number(value.replace(",", "."));
+  if (!value.trim()) return null;
+  const parsed = Number(value.trim().replace(",", "."));
   if (!Number.isFinite(parsed)) throw new Error(`${label} måste vara ett giltigt tal.`);
   return parsed;
 }

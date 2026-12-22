@@ -1249,13 +1249,13 @@ export default function CustomerIntakeForm({
               </label>
 
               <LabeledInput state={state} name="overrideReason" label="Orsak till avvikelse" placeholder="Ex. Kampanjpris enligt offert" />
-              <LabeledInput state={state} name="fixedPriceOrePerKwh" label="Fast pris (öre/kWh)" inputMode="decimal" />
-              <LabeledInput state={state} name="spotMarkupOrePerKwh" label="Påslag på spotpris (öre/kWh)" inputMode="decimal" />
-              <LabeledInput state={state} name="variableFeeOrePerKwh" label="Rörlig avgift (öre/kWh)" inputMode="decimal" />
-              <LabeledInput state={state} name="monthlyFeeSek" label="Månadsavgift (kr)" inputMode="decimal" />
-              <LabeledInput state={state} name="startFeeSek" label="Startavgift (kr)" type="number" placeholder="0" />
-              <LabeledInput state={state} name="adminFeeSek" label="Administrationsavgift (kr)" type="number" placeholder="0" />
-              <LabeledInput state={state} name="breakFeeSek" label="Brytavgift (kr)" type="number" placeholder="0" />
+              <LabeledInput state={state} name="fixedPriceOrePerKwh" label="Fast pris (öre/kWh exkl. moms)" inputMode="decimal" />
+              <LabeledInput state={state} name="spotMarkupOrePerKwh" label="Påslag på spotpris (öre/kWh exkl. moms)" inputMode="decimal" />
+              <LabeledInput state={state} name="variableFeeOrePerKwh" label="Rörlig avgift (öre/kWh exkl. moms)" inputMode="decimal" />
+              <LabeledInput state={state} name="monthlyFeeSek" label="Månadsavgift (kr exkl. moms)" inputMode="decimal" />
+              <LabeledInput state={state} name="startFeeSek" label="Startavgift (kr exkl. moms)" type="number" placeholder="0" />
+              <LabeledInput state={state} name="adminFeeSek" label="Administrationsavgift (kr exkl. moms)" type="number" placeholder="0" />
+              <LabeledInput state={state} name="breakFeeSek" label="Brytavgift (kr exkl. moms)" type="number" placeholder="0" />
 
               <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
                 <span className="text-slate-700">Grön el-avgift</span>
@@ -1271,7 +1271,7 @@ export default function CustomerIntakeForm({
                 </select>
                 <FieldError state={state} name="greenFeeMode" />
               </label>
-              <LabeledInput state={state} name="greenFeeValue" label="Grön el-avgift (belopp)" inputMode="decimal" />
+              <LabeledInput state={state} name="greenFeeValue" label="Grön el-avgift (belopp exkl. moms)" inputMode="decimal" />
               <LabeledInput state={state} name="bindingMonths" label="Bindningstid (månader)" inputMode="numeric" />
               <LabeledInput state={state} name="noticeMonths" label="Uppsägningstid (månader)" inputMode="numeric" />
 
@@ -1285,7 +1285,7 @@ export default function CustomerIntakeForm({
                   className={inputClassName(state, "optionalFeeLines", "full")}
                 />
                 <input type="hidden" name="optionalFeeLinesOfferId" defaultValue="" />
-                <span className="text-xs text-slate-600">En avgift per rad: namn | belopp | enhet. Enheten är kr (engångsavgift), kr/mån eller öre/kWh. Ta bort en rad för att ta bort avgiften ur kundens avtal.</span>
+                <span className="text-xs text-slate-600">En avgift per rad: namn | belopp exkl. moms | enhet. Enheten är kr (engångsavgift), kr/mån eller öre/kWh. Ta bort en rad för att ta bort avgiften ur kundens avtal.</span>
                 <FieldError state={state} name="optionalFeeLines" />
               </label>
             </div>

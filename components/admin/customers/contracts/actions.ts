@@ -1,5 +1,6 @@
 'use server'
 
+import { assertFrozenFeesComplete } from '@/lib/pricing/frozenFeeCompleteness'
 import { catalogPricesOverridden, firstContractPricingError, validateContractPricing } from '@/lib/customer-contracts/pricingValidation'
 import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -679,6 +680,12 @@ export async function createContractFromOfferAction(formData: FormData) {
     offer,
   })
 
+  // AVT-009: never create a contract for signing whose frozen price lacks a fee
+  // the offer states. The offer's add-ons are choices and are not required.
+  if (status !== 'draft' && offer.energy_direction !== 'production') {
+    assertFrozenFeesComplete({ contract: { ...offer, optional_fee_lines: null }, snapshot: priceSnapshot }, 'signing')
+  }
+
   const canonicalCommand = resolvedSelection
     ? await supabaseService.rpc('gridex_create_internal_customer_contract_v1', {
         p_company_id: companyId,
@@ -1289,7 +1296,10 @@ export async function updateContractAction(formData: FormData) {
     contractType: parseContractType(formData.get('contract_type')),
     customPricing: false,
     catalogOverridden: before.contract_offer_id
-      ? catalogPricesOverridden(before, { fixedPriceOrePerKwh, spotMarkupOrePerKwh, variableFeeOrePerKwh, monthlyFeeSek, invoiceFeeSek })
+      ? catalogPricesOverridden(before, {
+        fixedPriceOrePerKwh, spotMarkupOrePerKwh, variableFeeOrePerKwh, monthlyFeeSek, invoiceFeeSek,
+        startFeeSek, adminFeeSek, breakFeeSek, greenFeeMode, greenFeeValue, discountValue, discountUnit, discountMonths,
+      })
       : false,
     overrideReason: getString(formData, 'override_reason') || null,
     startsAt,

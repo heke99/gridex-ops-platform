@@ -17,7 +17,7 @@ function text(value: unknown): string | null {
 }
 
 function numberOrNull(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null
+  if (value === null || value === undefined || (typeof value === 'string' && !value.trim())) return null
   const parsed = typeof value === 'number' ? value : Number(value)
   return Number.isFinite(parsed) ? parsed : null
 }
