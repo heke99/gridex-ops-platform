@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { buildLinesPdfBuffer, customerContractTypeLabel, wrapPdfLines, type PdfLine } from '@/lib/customer-contracts/agreementPdf'
 import type { FrozenGroupInvoiceDocument } from '@/lib/billing/frozenGroupInvoiceDocument'
 import { stableSnapshotJson } from '@/lib/billing/invoiceApprovalSnapshot'
+import { consumerPriceLines, describedWithTerm, orePerKwh } from '@/lib/billing/consumerPriceDisplay'
+import { isConsumerInvoiceCustomer } from '@/lib/billing/invoicePaymentPeriod'
 import { readFrozenInvoiceLegalInformation } from '@/lib/billing/invoiceLegalInformation'
 import { readFrozenInvoiceDelivery } from '@/lib/billing/invoiceDistribution'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -235,8 +237,10 @@ export function buildInvoiceCopyLines(input: InvoiceCopyInput): PdfLine[] {
   } else {
     if (input.lines.length === 0) unavailable('lines_missing')
     push('FAKTURARADER', 'heading')
-    for (const line of input.lines) {
-      const description = text(line.description) ?? LINE_TYPE_LABELS[String(line.line_type)] ?? 'Fakturarad'
+    // EIFS 2024:2 4 kap. 1 §: regulated terms, order and öre/kWh on a consumer's invoice approved with the FK-07 texts.
+    const consumerPrices = Boolean(snapshot?.legal_information) && isConsumerInvoiceCustomer(snapshot?.customer)
+    for (const { line, term } of consumerPrices ? consumerPriceLines(input.lines) : input.lines.map(line => ({ line, term: null }))) {
+      const description = describedWithTerm(term, text(line.description) ?? LINE_TYPE_LABELS[String(line.line_type)] ?? 'Fakturarad')
       const ex = requireOre(line.amount_ex_vat, 'line_amount')
       const vat = requireOre(line.vat_amount, 'line_vat')
       const inc = requireOre(line.amount_inc_vat, 'line_total')
@@ -248,7 +252,7 @@ export function buildInvoiceCopyLines(input: InvoiceCopyInput): PdfLine[] {
       const quantity = formatDecimal(line.quantity)
       const unitPrice = formatDecimal(line.unit_price)
       const detail = [quantity ? `${quantity}${text(line.unit) ? ` ${text(line.unit)}` : ''}` : null,
-        unitPrice ? `à ${unitPrice} ${currency === 'SEK' ? 'kr' : currency}${text(line.unit) ? `/${text(line.unit)}` : ''}` : null,
+        consumerPrices && orePerKwh(line, currency) ? `à ${orePerKwh(line, currency)}` : unitPrice ? `à ${unitPrice} ${currency === 'SEK' ? 'kr' : currency}${text(line.unit) ? `/${text(line.unit)}` : ''}` : null,
         `moms ${formatRate(rate)}`].filter(Boolean).join(', ')
       push(`${description}: ${money(ex)} exkl. moms (${detail})`)
     }

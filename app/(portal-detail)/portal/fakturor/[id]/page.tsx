@@ -15,7 +15,8 @@ import {
   isCancelledOrCreditedInvoice,
 } from '@/lib/customer-portal/format'
 import PortalInvoiceCreditDeduction from '@/app/portal/fakturor/_components/PortalInvoiceCreditDeduction'
-import { portalInvoiceLegalInformation } from '@/lib/billing/portalInvoiceLegalInformation'
+import { consumerPriceLines, describedWithTerm, orePerKwh } from '@/lib/billing/consumerPriceDisplay'
+import { portalInvoiceIsConsumer, portalInvoiceLegalInformation } from '@/lib/billing/portalInvoiceLegalInformation'
 import { AMOUNT_TO_PAY_LABEL, INVOICE_AMOUNT_LABEL, invoiceAmountDue } from '@/lib/billing/creditDisplay'
 
 export const dynamic = 'force-dynamic'
@@ -62,6 +63,9 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
     || documents.some((document) => document.fileAvailability === 'retired')
 
   const legalInformation = portalInvoiceLegalInformation(invoice)
+  // EIFS 2024:2 4 kap. 1 §: a consumer sees the regulated price terms in order, and prices in öre per kWh.
+  const consumer = portalInvoiceIsConsumer(invoice)
+  const priceLines = consumer ? consumerPriceLines(lines) : lines.map(line => ({ line, term: null }))
 
   return (
     <div className="space-y-6">
@@ -153,15 +157,15 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
                 ? 'Fakturaunderlaget är inte längre tillgängligt.'
                 : 'Prisperiodernas fakturaunderlag kan inte visas här just nu.'}</p>
             ) : null}
-            {!groupedDocument && !priceSeriesDocument && lines.map((line) => (
+            {!groupedDocument && !priceSeriesDocument && priceLines.map(({ line, term }) => (
               <div key={line.id} className="grid gap-3 py-4 md:grid-cols-[1fr_140px_140px] md:items-center">
                 <div>
-                  <div className="font-medium text-slate-950">{line.description}</div>
+                  <div className="font-medium text-slate-950">{describedWithTerm(term, line.description ?? portalInvoiceLineTypeLabel(line.line_type))}</div>
                   <div className="mt-1 text-xs text-slate-500">
                     {line.quantity ?? '—'} {line.unit ?? ''} · {portalInvoiceLineTypeLabel(line.line_type)}
                   </div>
                 </div>
-                <div className="text-sm text-slate-600">Pris per enhet {invoiceMoney(line.unit_price)}</div>
+                <div className="text-sm text-slate-600">Pris per enhet {(consumer ? orePerKwh(line, invoice.currency) : null) ?? invoiceMoney(line.unit_price)}</div>
                 <div className="text-right text-sm font-semibold text-slate-950">{invoiceMoney(line.amount_ex_vat)}</div>
               </div>
             ))}
