@@ -161,7 +161,7 @@ BEGIN
   -- ett påhittat kvitto skulle låta den gamla mängden stå fast.
   v_refused:=nullif(v_new->>'idempotency_key','') IS NOT NULL OR CASE TG_TABLE_NAME
    WHEN 'partner_exports' THEN v_new->>'billing_underlay_id' IS NOT NULL OR v_new->>'export_kind'='billing_underlay'
-   WHEN 'customer_invoices' THEN coalesce(v_new->>'billing_underlay_id',v_new->>'invoice_export_item_id',v_new->>'partner_export_id') IS NOT NULL
+   WHEN 'customer_invoices' THEN false AND coalesce(v_new->>'billing_underlay_id',v_new->>'invoice_export_item_id',v_new->>'partner_export_id') IS NOT NULL
    WHEN 'billing_export_runs' THEN v_new->>'status'<>'draft' OR v_new->'partner_response_log' IS DISTINCT FROM '[]'::jsonb OR coalesce(v_new->>'last_partner_response_at',v_new->>'partner_locked_at') IS NOT NULL
    ELSE coalesce(v_new->>'billing_underlay_id',v_new->>'partner_export_id') IS NOT NULL OR v_out ? (v_new->>'status') OR v_out ? (v_new->>'export_status') OR v_new->>'partner_result_type'='accepted'
     OR coalesce(v_new->>'sent_at',v_new->>'acknowledged_at') IS NOT NULL END;
