@@ -99,10 +99,10 @@ describe('the supplier may not terminate while a complaint or dispute is open', 
     expect(await events()).toEqual([])
   })
 
-  it.each([{ termination_initiator: 'customer' }, { termination_reason: 'move_out' }, { event_type: 'termination_notice_received' }])('never stops the customer: %o', async (values) => {
+  it.each<Record<string, string>>([{ termination_initiator: 'customer' }, { termination_reason: 'move_out' }, { event_type: 'termination_notice_received' }])('never stops the customer: %o', async (values) => {
     await openCase()
     await openCase({ reason_category: 'ARN-tvist' })
-    await logContractEventAction(event(values as Record<string, string>))
+    await logContractEventAction(event(values))
     expect(await events()).toHaveLength(1)
   })
 

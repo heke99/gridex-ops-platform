@@ -1,3 +1,4 @@
+import { billableBreakFee } from "@/lib/pricing/breakFeePolicy";
 import { divideInvoiceDecimals, invoiceDecimal, invoiceSourceDecimal } from "@/lib/pricing/exactInvoiceDecimal";
 import {
   isSkippableLegacySnapshotComponent,
@@ -319,9 +320,25 @@ function billingEvents(underlay: BillingUnderlayInput): Set<string> {
   return result;
 }
 
+/** The documented direct loss of an early termination, or null when none is recorded. */
+function earlyTerminationLossSek(underlay: BillingUnderlayInput): number | null {
+  const snapshot = isObject(underlay.pricingSnapshot) ? underlay.pricingSnapshot : {};
+  for (const candidate of [snapshot.billing_events, snapshot.events]) {
+    if (!Array.isArray(candidate)) continue;
+    for (const entry of candidate) {
+      if (!isObject(entry)) continue;
+      const key = stringValue(entry.event_key) ?? stringValue(entry.type) ?? stringValue(entry.event);
+      if (key === "early_termination") return numberValue(entry.direct_loss_sek);
+    }
+  }
+  return null;
+}
+
 async function filterComponentsForBillingLifecycle(input: {
   companyId: string;
   underlay: BillingUnderlayInput;
+  baseComponents: BasePriceComponent[];
+  contract: Record<string, unknown> | null | undefined;
   components: PriceComponent[];
 }): Promise<PriceComponent[]> {
   const events = billingEvents(input.underlay);
@@ -346,7 +363,26 @@ async function filterComponentsForBillingLifecycle(input: {
     }
   }
 
-  return input.components.filter((component) => {
+  const breakFeeTerms = {
+    fixedPriceShare: input.baseComponents.some(
+      (base) => base.sourceType === "fixed" && Number(base.weightPercent) > 0,
+    ),
+    timeLimited:
+      (numberValue(input.contract?.binding_months) ?? 0) > 0 ||
+      Boolean(stringValue(input.contract?.ends_at)),
+    directLossSek: earlyTerminationLossSek(input.underlay),
+  };
+
+  return input.components.flatMap((component) => {
+    // 9 kap. 12 § ellagen: the stored amount is a cap, never charged without a documented loss.
+    const isBreakFee =
+      component.componentType === "break_fee" ||
+      componentKey(component) === "break_fee" ||
+      stringValue(component.metadata?.event) === "early_termination";
+    if (!isBreakFee) return [component];
+    const billable = billableBreakFee(component, breakFeeTerms);
+    return billable ? [billable] : [];
+  }).filter((component) => {
     if (
       !periodOverlaps(
         component.validFrom,
@@ -1166,6 +1202,8 @@ export async function resolvePricingConfiguration(input: {
       priceComponents: await filterComponentsForBillingLifecycle({
         companyId: input.companyId,
         underlay: input.underlay,
+        baseComponents,
+        contract: input.contract,
         components: priceComponents,
       }),
       vatRate: normalizedVatRate(
@@ -1220,6 +1258,8 @@ export async function resolvePricingConfiguration(input: {
     priceComponents: await filterComponentsForBillingLifecycle({
       companyId: input.companyId,
       underlay: input.underlay,
+      baseComponents,
+      contract: input.contract,
       components: [
         ...contractPriceComponents,
         ...dbComponents,

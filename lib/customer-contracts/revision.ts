@@ -1,3 +1,4 @@
+import { breakFeeProblem } from '@/lib/pricing/breakFeePolicy'
 import type {CustomerContractRow} from './types'
 import {MAX_NOTICE_DAYS} from './contractTerm'
 import {ELECTRICITY_INVOICE_FEE_FORBIDDEN} from '@/lib/pricing/electricityInvoiceFee'
@@ -125,6 +126,13 @@ export function prepareUnsignedContractEdit(contract: EditableContract, form: Fo
   if (form.has('auto_renew_present')) {
     patch.auto_renew_enabled = autoRenew
     if (autoRenew !== Boolean(contract.auto_renew_enabled)) commercialChange = true
+  }
+  if (commercialChange) {
+    const value = (field: 'break_fee_sek' | 'contract_type' | 'binding_months' | 'ends_at') =>
+      (Object.hasOwn(patch, field) ? patch[field] : contract[field] ?? null) as string | number | null
+    const problem = breakFeeProblem({breakFeeSek: value('break_fee_sek'), contractType: value('contract_type') as string | null,
+      bindingMonths: value('binding_months'), endsAt: value('ends_at') as string | null})
+    if (problem) return {ok:false, field:'break_fee_sek', message:problem}
   }
   if (patch.contract_name === null) return {ok:false, field:'contract_name', message:'Avtalsnamn krävs.'}
   for (const field of ['campaign_name','campaign_code','campaign_version','price_version','terms_version'] as const) {

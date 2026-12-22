@@ -22,6 +22,7 @@ import PortfolioPricingEditor, {
 } from "@/components/admin/contracts/PortfolioPricingEditor";
 import PricingCalculationBaseField from "@/components/admin/contracts/PricingCalculationBaseField";
 import CommercialPricingEditor from "@/components/admin/contracts/CommercialPricingEditor";
+import { BREAK_FEE_HELP, BREAK_FEE_LABEL, hasFixedPriceShare } from "@/lib/pricing/breakFeePolicy";
 import { readProductionVatRate, SWEDISH_STANDARD_VAT_PERCENT } from "@/lib/pricing/vat";
 
 const ALL_PRICE_AREAS = ["SE1", "SE2", "SE3", "SE4"] as const;
@@ -732,10 +733,11 @@ export default function ContractOfferAdminForm({
               min={0}
               step={0.01}
             />
-            <WebsitePricingField
+            {hasFixedPriceShare(contractType, fixedSharePercent) ? <WebsitePricingField
               name="break_fee_sek"
-              label="Brytavgift, kr vid förtida avslut"
-              placeholder="Valfri händelseavgift"
+              label={BREAK_FEE_LABEL}
+              placeholder="Lämna tomt om ni inte tar ut någon"
+              helpText={`${BREAK_FEE_HELP} Kräver bindningstid.`}
               visibilityName="show_break_fee_on_website"
               defaultValue={breakFeeDefault}
               defaultVisible={asBoolean(
@@ -745,7 +747,11 @@ export default function ContractOfferAdminForm({
               type="number"
               min={0}
               step={0.01}
-            />
+            /> : (
+              <p className="rounded-2xl border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-600">
+                Brytavgift får bara finnas i tidsbestämda avtal där elen helt eller delvis har fast pris.
+              </p>
+            )}
             <div className="min-w-0 overflow-hidden rounded-2xl border border-sky-200 bg-white p-3">
               <label className="grid min-w-0 gap-2 text-xs font-semibold text-slate-700">
                 Miljöavgiftens modell

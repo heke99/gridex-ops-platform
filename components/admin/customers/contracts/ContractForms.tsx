@@ -48,6 +48,7 @@ import {
 import { saveContractWithFeedbackAction } from "@/app/admin/customers/[id]/contracts/[contractId]/signature/actions";
 
 import { ContractEditFeedbackForm } from "./ContractEditFeedbackForm";
+import { BREAK_FEE_HELP, BREAK_FEE_LABEL } from "@/lib/pricing/breakFeePolicy";
 import { SupplierTerminationFields } from "./SupplierTerminationFields";
 import {usesAtomicUnsignedEdit, unsignedRevisionBlocker} from "@/lib/customer-contracts/revision";
 
@@ -336,13 +337,15 @@ function ExtraPriceFields({ contract }: { contract?: CustomerContractRow }) {
           />
         </Field>
 
-        <Field label="Brytavgift (SEK)">
+        <Field label={BREAK_FEE_LABEL}>
           <input
             name="break_fee_sek"
+            aria-describedby="break-fee-help"
             readOnly={readOnly}
             defaultValue={contract?.break_fee_sek ?? ""}
             className={inputClassName()}
           />
+          <span id="break-fee-help" className="mt-1 block text-xs text-slate-600">{BREAK_FEE_HELP} Lämna tomt för avtal utan fast pris.</span>
         </Field>
 
         <Field label="Moms (%)">
