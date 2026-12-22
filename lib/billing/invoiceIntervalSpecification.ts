@@ -1,3 +1,4 @@
+import { describedWithTerm, regulatedPriceTerm } from '@/lib/billing/consumerPriceDisplay'
 import { priceNumber } from '@/lib/pricing/priceNumber'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
@@ -25,6 +26,10 @@ export type InvoiceIntervalSpecification = {
   days: SpecificationDay[]
   kwh: number
   costSek: number
+  /** VAT rate of the interval price, as a fraction. */
+  vatRate: number
+  /** Markups, variable costs and discounts charged per kWh on the same invoice. */
+  surcharges: Array<{ label: string; sekPerKwhIncVat: number }>
 }
 
 /** The interval each billing underlay was priced by; an underlay that was not priced per interval is left out. */
@@ -107,14 +112,21 @@ export async function readInvoiceIntervalSpecification(companyId: string, invoic
 
   const [evidence, priceLines] = await Promise.all([
     evidenceRows(companyId, runId),
-    tenantSelect(companyId, 'pricing_preview_lines', 'metadata').eq('pricing_run_id', runId),
+    tenantSelect(companyId, 'pricing_preview_lines', 'line_type,description,unit,unit_price_ex_vat,vat_rate,metadata')
+      .eq('pricing_run_id', runId),
   ])
   if (priceLines.error) throw priceLines.error
-  const shares = ((priceLines.data ?? []) as unknown as Row[]).flatMap(line => {
-    const metadata = (line.metadata ?? {}) as Row
-    return metadata.source_type === 'spot' ? [priceNumber(metadata.weight_percent)] : []
-  })
-  const sharePercent = shares.reduce<number>((sum, share) => sum + (share ?? Number.NaN), 0)
+  const lines = (priceLines.data ?? []) as unknown as Row[]
+  const sourceType = (line: Row) => ((line.metadata ?? {}) as Row).source_type
+  const spot = lines.filter(line => sourceType(line) === 'spot')
+  const sharePercent = spot.reduce<number>((sum, line) => sum + (priceNumber((line.metadata as Row).weight_percent) ?? Number.NaN), 0)
+  const vatRate = priceNumber(spot[0]?.vat_rate)
+  if (vatRate === null || vatRate < 0 || vatRate > 1 || spot.some(line => priceNumber(line.vat_rate) !== vatRate)) throw new Error('invoice_interval_specification_vat_invalid')
+  const surcharges = lines.filter(line => line.line_type !== 'base_price' && !sourceType(line) && String(line.unit ?? '').toLowerCase() === 'kwh').map(line => {
+    const price = priceNumber(line.unit_price_ex_vat), rate = priceNumber(line.vat_rate)
+    if (price === null || rate === null) throw new Error('invoice_interval_specification_surcharge_invalid')
+    return { label: describedWithTerm(regulatedPriceTerm(line), text(line.description) ?? 'Påslag'), sekPerKwhIncVat: price * (1 + rate) }
+  }).filter(line => line.sekPerKwhIncVat !== 0)
   if (!(sharePercent > 0 && sharePercent <= 100)) throw new Error('invoice_interval_specification_share_invalid')
 
   const days = new Map<string, SpecificationDay>()
@@ -135,8 +147,25 @@ export async function readInvoiceIntervalSpecification(companyId: string, invoic
   if (days.size === 0 || invoiced === null || Math.abs(Math.abs(invoiced) - Math.abs(kwh)) > 0.001) throw new Error('invoice_interval_specification_incomplete')
   return {
     sites: priced.map(id => ({ underlayId: id, label: label(id) })), selected: { underlayId: selectedId, label: label(selectedId) },
-    interval: intervals.get(selectedId)!, sharePercent, days: [...days.values()], kwh, costSek,
+    interval: intervals.get(selectedId)!, sharePercent, days: [...days.values()], kwh, costSek, vatRate, surcharges,
   }
+}
+
+export type ConsumerIntervalPrice = { energySekPerKwh: number; surchargeSekPerKwh: number; sekPerKwh: number }
+
+export function surchargePerKwh(specification: InvoiceIntervalSpecification): number {
+  return specification.surcharges.reduce((sum, line) => sum + line.sekPerKwhIncVat, 0)
+}
+
+/** What a consumer pays per kWh in one interval: electricity price and per-kWh markup, both including VAT. */
+export function consumerIntervalPrice(specification: InvoiceIntervalSpecification, row: SpecificationRow): ConsumerIntervalPrice {
+  const energySekPerKwh = row.sekPerKwh * (1 + specification.vatRate), surchargeSekPerKwh = surchargePerKwh(specification)
+  return { energySekPerKwh, surchargeSekPerKwh, sekPerKwh: energySekPerKwh + surchargeSekPerKwh }
+}
+
+/** Cost including VAT and per-kWh markup for a row, a day or the whole period, for the share priced per interval. */
+export function consumerIntervalCost(specification: InvoiceIntervalSpecification, part: { kwh: number; costSek: number }): number {
+  return part.costSek * (1 + specification.vatRate) + part.kwh * specification.sharePercent / 100 * surchargePerKwh(specification)
 }
 
 const clock = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -156,11 +185,18 @@ export function swedishDecimal(value: number, digits: number, minimum = 0): stri
 }
 
 /** Semicolon separated with decimal comma and a byte order mark, as Swedish spreadsheet programs expect. */
-export function intervalSpecificationCsv(specification: InvoiceIntervalSpecification): string {
-  const lines = ['Datum;Tid;Tidsförskjutning mot UTC;Förbrukning (kWh);Pris exkl. moms (öre/kWh);Kostnad exkl. moms (kr)']
+export function intervalSpecificationCsv(specification: InvoiceIntervalSpecification, consumer: boolean): string {
+  const lines = [`Datum;Tid;Tidsförskjutning mot UTC;Förbrukning (kWh);${consumer
+    ? 'Elpris inkl. moms (öre/kWh);Påslag inkl. moms (öre/kWh);Pris inkl. påslag och moms (öre/kWh);Kostnad inkl. påslag och moms (kr)'
+    : 'Elpris exkl. påslag och moms (öre/kWh);Kostnad exkl. påslag och moms (kr)'}`]
+  const amounts = (row: SpecificationRow) => {
+    if (!consumer) return [row.sekPerKwh * 100, row.costSek]
+    const price = consumerIntervalPrice(specification, row)
+    return [price.energySekPerKwh * 100, price.surchargeSekPerKwh * 100, price.sekPerKwh * 100, consumerIntervalCost(specification, row)]
+  }
   for (const day of specification.days) {
     for (const row of day.rows) {
-      lines.push([day.date, intervalLabel(row), intervalOffset(row), swedishDecimal(row.kwh, 6), swedishDecimal(row.sekPerKwh * 100, 6), swedishDecimal(row.costSek, 6)].join(';'))
+      lines.push([day.date, intervalLabel(row), intervalOffset(row), swedishDecimal(row.kwh, 6), ...amounts(row).map(value => swedishDecimal(value, 6))].join(';'))
     }
   }
   return `\ufeff${lines.join('\r\n')}\r\n`
