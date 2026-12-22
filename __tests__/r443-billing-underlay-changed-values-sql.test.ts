@@ -196,6 +196,26 @@ describe('personens beslut', () => {
     })
   }, LIMIT)
 
+  it('ett beslut som skrivs direkt i uppgiften gäller inte, och inloggade når inte det riktiga beslutet', async () => {
+    const { ready, task } = await held()
+    const table = 'gridex_billing_source.correction_decisions'
+    const forged = { kind: 'invoice_stands', actorUserId: ACTOR, decidedAt: '2099-01-01T00:00:00Z', billingUnderlayId: ready }
+    await rows(`update public.customer_operation_tasks set metadata = metadata || jsonb_build_object('decision', $2::jsonb) where id = $1`, [task, JSON.stringify(forged)])
+    for (const state of [month, { ...month, ready: false }]) await expect(calculate([state])).rejects.toThrow('billing_source_finalized_underlay_requires_correction')
+    for (const role of ['anon', 'authenticated', 'service_role']) for (const privilege of ['select', 'insert', 'update', 'delete', 'truncate']) {
+      expect(await one('select has_table_privilege($1, $2, $3) allowed', [role, table, privilege])).toEqual({ allowed: false })
+    }
+    await db.exec('set role authenticated')
+    try {
+      await expect(rows(`insert into ${table} values ($1, $2, $3, 'invoice_stands', $4, now())`, [task, A, ready, ACTOR])).rejects.toThrow('permission denied')
+    } finally { await db.exec('reset role') }
+    // Den behöriga personens beslut gäller ändå, och kan sedan varken ändras eller tas bort.
+    expect(await decide(task, 'invoice_stands')).toMatchObject({ replayed: false })
+    expect(await calculate([month])).toEqual([ready])
+    expect(await rows(`select decision, actor_user_id actor, underlay_id underlay from ${table} where task_id = $1`, [task])).toEqual([{ decision: 'invoice_stands', actor: ACTOR, underlay: ready }])
+    for (const change of [`update ${table} set decided_at = now()`, `delete from ${table}`, `truncate ${table}`]) await expect(db.exec(change)).rejects.toThrow('received_source_evidence_is_append_only')
+  }, LIMIT)
+
   it('fakturapartnerns status når den krediterade fakturan, men en ny faktura på det ersatta underlaget nekas', async () => {
     const { ready, task } = await held()
     const item = '50000000-0000-4000-8000-000000000001', run = '50000000-0000-4000-8000-000000000002'

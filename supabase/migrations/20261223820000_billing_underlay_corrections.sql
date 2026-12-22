@@ -1145,14 +1145,23 @@ CREATE TRIGGER billing_underlay_replaced_guard BEFORE INSERT OR UPDATE OF billin
 CREATE TRIGGER billing_underlay_replaced_guard BEFORE INSERT OR UPDATE OF billing_underlay_id,status ON public.pricing_runs FOR EACH ROW EXECUTE FUNCTION gridex_billing_source.refuse_replaced_underlay_v1();
 CREATE TRIGGER billing_underlay_replaced_guard BEFORE INSERT OR UPDATE OF billing_underlay_id ON gridex_invoice_groups.sources FOR EACH ROW EXECUTE FUNCTION gridex_billing_source.refuse_replaced_underlay_v1();
 
+-- Personens beslut, skrivet bara av beslutsfunktionen nedan. Uppgiften och revisionsloggen kan inloggade
+-- ändra direkt, så de visar beslutet men avgör inget. Ingen fritext här: motiveringen finns i loggen.
+CREATE TABLE gridex_billing_source.correction_decisions(
+ task_id uuid PRIMARY KEY,company_id uuid NOT NULL,underlay_id uuid NOT NULL,
+ decision text NOT NULL CHECK(decision IN ('invoice_stands','credited')),actor_user_id uuid NOT NULL,decided_at timestamptz NOT NULL);
+CREATE INDEX correction_decisions_underlay_idx ON gridex_billing_source.correction_decisions(company_id,underlay_id);
+ALTER TABLE gridex_billing_source.correction_decisions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gridex_billing_source.correction_decisions FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE gridex_billing_source.correction_decisions FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER immutable_update_delete BEFORE UPDATE OR DELETE ON gridex_billing_source.correction_decisions FOR EACH ROW EXECUTE FUNCTION gridex_received_sources.reject_mutation();
+CREATE TRIGGER immutable_truncate BEFORE TRUNCATE ON gridex_billing_source.correction_decisions FOR EACH STATEMENT EXECUTE FUNCTION gridex_received_sources.reject_mutation();
 -- Beslutet att fakturan står fast gäller tills mätvärdena ändras igen, och bara så länge det finns
 -- en faktura, export eller låsning att stå fast vid. Annars ersätts underlaget som vanligt.
 CREATE FUNCTION gridex_billing_source.invoice_stands_v1(p_company uuid,p_underlay uuid) RETURNS boolean
 LANGUAGE sql VOLATILE SET search_path TO 'pg_catalog' AS $$
- SELECT EXISTS(SELECT FROM public.customer_operation_tasks t WHERE t.company_id=p_company AND t.task_type='billing_underlay_correction_review'
-  AND t.metadata->>'billingUnderlayId'=p_underlay::text AND t.metadata#>>'{decision,kind}'='invoice_stands'
-  AND NOT EXISTS(SELECT FROM gridex_billing_source.correction_journal j WHERE j.company_id=p_company AND j.underlay_id=p_underlay
-   AND j.created_at>(t.metadata#>>'{decision,decidedAt}')::timestamptz))
+ SELECT EXISTS(SELECT FROM gridex_billing_source.correction_decisions d WHERE d.company_id=p_company AND d.underlay_id=p_underlay AND d.decision='invoice_stands'
+  AND NOT EXISTS(SELECT FROM gridex_billing_source.correction_journal j WHERE j.company_id=p_company AND j.underlay_id=p_underlay AND j.created_at>d.decided_at))
   AND gridex_billing_source.underlay_finance_hold_v1(p_company,p_underlay) IS NOT NULL
 $$;
 -- Nekar en ändring av ett låst underlag och anger mätpunkt och riktning, så att körningen kan
@@ -1172,6 +1181,7 @@ CREATE FUNCTION public.gridex_decide_billing_underlay_correction_v1(p_company_id
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' SET lock_timeout TO '5s' AS $$
 DECLARE t public.customer_operation_tasks%rowtype; u public.billing_underlays%rowtype; n public.billing_underlays%rowtype;
  v_reason text:=nullif(btrim(p_reason),''); v_reference text:=nullif(btrim(p_credit_reference),''); v_hold text; v_issued boolean; v_draft boolean; v_decision jsonb; v_count integer:=0;
+ v_prior gridex_billing_source.correction_decisions%rowtype; v_at timestamptz;
 BEGIN
  IF coalesce(current_setting('role',true),'')<>'service_role' THEN RAISE EXCEPTION 'service_role_required' USING ERRCODE='42501'; END IF;
  IF p_company_id IS NULL OR p_task_id IS NULL OR p_actor_user_id IS NULL OR p_decision IS NULL OR p_decision NOT IN ('invoice_stands','credited')
@@ -1185,8 +1195,10 @@ BEGIN
  WHERE (x.company_id,x.id,x.task_type)=(p_company_id,p_task_id,'billing_underlay_correction_review') FOR UPDATE OF b;
  IF NOT FOUND THEN RAISE EXCEPTION 'billing_correction_task_not_found' USING ERRCODE='P0002'; END IF;
  SELECT * INTO STRICT t FROM public.customer_operation_tasks x WHERE (x.company_id,x.id)=(p_company_id,p_task_id) FOR UPDATE;
- IF t.metadata ? 'decision' THEN
-  IF (t.metadata#>>'{decision,kind}',t.metadata#>>'{decision,actorUserId}')=(p_decision,p_actor_user_id::text) THEN RETURN t.metadata->'decision'||jsonb_build_object('taskId',t.id,'replayed',true); END IF;
+ SELECT * INTO v_prior FROM gridex_billing_source.correction_decisions d WHERE d.task_id=t.id;
+ IF FOUND THEN
+  IF (v_prior.decision,v_prior.actor_user_id)=(p_decision,p_actor_user_id) THEN
+   RETURN jsonb_build_object('kind',v_prior.decision,'actorUserId',v_prior.actor_user_id,'decidedAt',v_prior.decided_at,'billingUnderlayId',v_prior.underlay_id,'taskId',t.id,'replayed',true); END IF;
   RAISE EXCEPTION 'billing_correction_already_decided' USING ERRCODE='55000';
  END IF;
  v_hold:=gridex_billing_source.underlay_finance_hold_v1(p_company_id,u.id);
@@ -1203,7 +1215,9 @@ BEGIN
   OR EXISTS(SELECT FROM public.billing_export_run_items i WHERE (i.company_id,i.billing_underlay_id)=(p_company_id,u.id) AND (i.export_status IN ('sent','acknowledged') OR i.partner_result_type='accepted'));
  -- Ett utkast med den gamla mängden kan varken stå fast eller krediteras.
  IF v_draft OR (NOT v_issued AND (p_decision='credited' OR v_hold<>'locked')) THEN RAISE EXCEPTION 'billing_correction_invoice_not_issued' USING ERRCODE='55000'; END IF;
- v_decision:=jsonb_build_object('kind',p_decision,'reason',v_reason,'creditReference',v_reference,'actorUserId',p_actor_user_id,'decidedAt',clock_timestamp(),
+ v_at:=clock_timestamp();
+ INSERT INTO gridex_billing_source.correction_decisions(task_id,company_id,underlay_id,decision,actor_user_id,decided_at) VALUES(t.id,p_company_id,u.id,p_decision,p_actor_user_id,v_at);
+ v_decision:=jsonb_build_object('kind',p_decision,'reason',v_reason,'creditReference',v_reference,'actorUserId',p_actor_user_id,'decidedAt',v_at,
   'billingUnderlayId',u.id,'existingKwh',u.total_kwh,'correctedUnderlayId',t.metadata->'correctedUnderlayId','correctedKwh',t.metadata->'correctedKwh');
  IF p_decision='credited' THEN PERFORM gridex_billing_source.replace_underlay_v1(p_company_id,u.id,NULL,'invoice_credited',p_actor_user_id); END IF;
  FOR n IN SELECT b.* FROM public.billing_underlays b WHERE b.company_id=p_company_id AND b.metering_point_id=u.metering_point_id AND b.status='failed'
