@@ -131,14 +131,29 @@ function assertOwnedAckOutputs(f: Awaited<ReturnType<typeof source>>, result: Re
   }
 }
 
-function noEffects(f: Awaited<ReturnType<typeof source>>) {
+const receptionTasks = (f: Awaited<ReturnType<typeof source>>) => sql<{ company: string; type: string; status: string; periods: string[] }[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object(
+  'company',company_id,'type',task_type,'status',status,'periods',metadata->'receptionPeriods')),'[]') FROM public.customer_operation_tasks WHERE metadata->>'lastResortMessageId'=${literal(f.sourceId)}`)
+
+/** NY.60: a valid D that cannot be executed is still answered in time and left to a person. */
+function receivedWithoutEffects(f: Awaited<ReturnType<typeof source>>) {
+  const result = noEffects(f, true), answers = result.acks.filter(ack => ack.family === 'APERAK')
+  expect(answers).toHaveLength(1)
+  expect(answers[0]).toMatchObject({ company: f.companyId, route: f.ackRoute, profile: f.ackProfile })
+  expect(answers[0].wire).toContain('ERC+100::260')
+  expect(answers[0].wire).toContain(`RFF+LI:${f.reference}`)
+  expect(answers[0].wire).toContain(`RFF+Z07:${f.productionExternal}`)
+  return result
+}
+
+function noEffects(f: Awaited<ReturnType<typeof source>>, received = false) {
   assertSourceGuard(f)
   const result = effects(f)
   expect(result).toMatchObject({ periods: [], effects: 0, partitions: 0, transitions: 0, normalConfirmations: 0 })
   assertOwnedAckOutputs(f, result)
   expect(result.companyPeriodCount).toBe(f.companyPeriodCountBeforeBirth)
   if (!f.sameCompanyContrast) expect(result.companyPeriodCount).toBe(1)
-  expect(result.acks.some(ack => ack.family === 'APERAK' && ack.wire.includes('ERC+100'))).toBe(false)
+  expect(result.acks.some(ack => ack.family === 'APERAK' && ack.wire.includes('ERC+100'))).toBe(received)
+  expect(receptionTasks(f)).toEqual(received ? [{ company: f.companyId, type: 'ediel_supply_reception', status: 'open', periods: ['mandatory_purchase'] }] : [])
   return result
 }
 
@@ -162,6 +177,7 @@ async function assertProductionEffects(f: Fixture) {
   expect(productionZ03Count()).toBe(0)
   expect(Date.parse(first.periods[0].start)).toBe(Date.parse(f.selector.startAt))
   expect(first.acks.map(ack => ack.family)).toEqual(['APERAK', 'CONTRL'])
+  expect(receptionTasks(input)).toHaveLength(1)
   expect(first.acks.every(ack => ack.company === f.companyId && ack.route === f.ackRoute && ack.profile === f.ackProfile)).toBe(true)
   expect(first.acks[0].wire).toContain('ERC+100::260')
   expect(first.acks[0].wire).toContain(`RFF+LI:${input.reference}`)
@@ -222,7 +238,7 @@ it.each([
   expect(graph(f, f)).toEqual(before)
 }, 120000)
 
-it('actual D intake cannot borrow another customer and company consumption319; both genuine graphs stay unchanged', async () => {
+it('actual D intake cannot borrow another customer and company consumption319; it is answered and both genuine graphs stay unchanged', async () => {
   const provider = externalTransport(), f = await createProductionReceiptNativeFixture(provider)
   // The unchanged normal producer owns a new company each time. This is an
   // explicit cross-company/customer contrast, not isolated same-company proof.
@@ -235,12 +251,13 @@ it('actual D intake cannot borrow another customer and company consumption319; b
     'created',created_at,'document',message_created_at,'context',execution_context_snapshot)
     FROM public.ediel_messages WHERE id=${literal(input.sourceId)} AND company_id=${literal(f.companyId)}`)
   const originalBefore = original()
+  // The borrowed 319 leaves this source without a ground. NY.60 still requires its answer and task.
   expect(await readSourceQualifiedProdatBilateralCapability(input.original)).toBeNull()
   expect(input.decision.policy).toMatchObject({ family: 'PRODAT', code: 'Z04', subtype: 'D', semantics: { direction: 'inbound' } })
   expect([input.decision.syntaxDecision, input.decision.applicationDecision, input.decision.functionalDecision])
     .toEqual(['accepted', 'accepted', 'accepted'])
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
-  const first = noEffects(input)
+  const first = receivedWithoutEffects(input)
   expect(graph(f, f)).toEqual(before)
   expect(graph(other)).toEqual(otherBefore)
   expect(original()).toEqual(originalBefore)
@@ -292,9 +309,9 @@ it('actual D intake cannot borrow another customer and company consumption319; b
   expect(original()).toEqual(originalBefore)
   expect(smtp.provider).toHaveBeenCalledTimes(providerCalls)
   console.info('D_FOREIGN_SOURCE_OBSERVATION', JSON.stringify({ stage: 'public_apply_and_retry_effects_and_both_graphs_preserved' }))
-  // D's ordinary canonical policy may accept while its real source owner
-  // refuses the unqualified application/function before any ground partition.
-  expect(applied.data).toEqual({ applied: false, reason: 'supply_complete_own_application_and_function_required' })
+  // The accepted reception grants no execution: the real source owner holds
+  // the object because its own reviewed ground is missing.
+  expect(applied.data).toMatchObject({ applied: false, reason: 'no_qualified_supply_objects', partition: [{ disposition: 'held' }] })
 }, 120000)
 
 it('dated supplier role loss before actual D birth holds its genuine ground without consumption or production effects', async () => {
@@ -327,7 +344,7 @@ it('dated supplier role loss before actual D birth holds its genuine ground with
   expect(smtp.provider).toHaveBeenCalledTimes(providerCalls)
 }, 120000)
 
-it('revoked separate D reviewer permission holds an accepted genuine source with no consumption or production effects', async () => {
+it('revoked separate D reviewer permission answers the genuine source without consumption or production effects', async () => {
   const f = await createProductionReceiptNativeFixture(externalTransport()), before = graph(f, f), input = await source(f)
   expect([input.decision.syntaxDecision, input.decision.applicationDecision, input.decision.functionalDecision]).toEqual(['accepted', 'accepted', 'accepted'])
   const providerCalls = smtp.provider.mock.calls.length
@@ -335,7 +352,7 @@ it('revoked separate D reviewer permission holds an accepted genuine source with
     AND company_id=${literal(f.companyId)} AND permission_key='ediel.regulated_supply.review'`)
   expect(sql(`SELECT to_jsonb(gridex_regulated_supply.ground_current_v1(${literal(f.authorized.groundId)},${literal(f.companyId)},${literal(f.productionPointId)},${literal(f.selector.startAt)}))`)).toBe(false)
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
-  const first = noEffects(input)
+  const first = receivedWithoutEffects(input)
   expect(graph(f, f)).toEqual(before)
   expect(sql(`SELECT to_jsonb(raw_payload) FROM public.ediel_messages WHERE id=${literal(input.sourceId)}`)).toBe(input.wire)
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
@@ -448,7 +465,7 @@ it.each(['raw_payload', 'direction', 'message_received_at'] as const)(
   }, 120000,
 )
 
-it('actual healthy D intake preserves unknown reading applicability and holds own effects when original259 is absent', async () => {
+it('actual healthy D intake without259 declares that no readings follow and commits its own production relation', async () => {
   const f = await createProductionReceiptNativeFixture(externalTransport()), before = graph(f, f)
   const input = await source(f, { omitReadingDeclaration: true }), physical = tokenizeEdifact(input.wire)
   expect(physical.segments.filter(token => token.tag === 'LIN')).toHaveLength(1)
@@ -463,34 +480,36 @@ it('actual healthy D intake preserves unknown reading applicability and holds ow
   expect(capability?.objects).toHaveLength(1)
   expect(input.decision.policy).toMatchObject({ family: 'PRODAT', code: 'Z04', subtype: 'D' })
   expect(input.decision.policy?.prodatDependentFacts?.registerObjects).toEqual([
-    { meteringPointId: f.productionExternal, identityAgency: '9', meterReadingsSentInUtilts: null },
+    { meteringPointId: f.productionExternal, identityAgency: '9', meterReadingsSentInUtilts: false },
   ])
   const conditions = input.decision.policy?.prodatDependentConditions.filter(condition => ['214', '218', '259'].includes(condition.fieldNumber))
   expect(conditions).toHaveLength(3)
-  expect(conditions?.every(condition => condition.status === 'undetermined')).toBe(true)
-  // UNKNOWN is a local observation. Aggregate acceptance does not grant the
-  // complete own APP authority required by the real downstream effect owner.
+  // NY.19, NY.60: field 259 is left out exactly when no readings follow.
+  expect(conditions?.map(condition => condition.status)).toEqual(['not_required', 'not_required', 'not_required'])
   expect([input.decision.syntaxDecision, input.decision.applicationDecision, input.decision.functionalDecision]).toEqual(['accepted', 'accepted', 'accepted'])
   expect(input.decision.prodatProcessingDisposition?.kind).toBe('continue')
-  const unknowns = input.decision.issues.filter(issue => issue.code === 'PRODAT_DEPENDENT_CONDITION_UNDETERMINED')
-  expect(unknowns).toHaveLength(3)
-  expect(unknowns.every(issue => issue.severity === 'warning' && issue.prodatDiagnostic?.kind === 'local_unknown')).toBe(true)
+  expect(input.decision.issues.filter(issue => issue.code === 'PRODAT_DEPENDENT_CONDITION_UNDETERMINED')).toEqual([])
   expect(input.decision.issues.some(issue => issue.prodatDiagnostic?.kind === 'field' && issue.prodatDiagnostic.fieldNumber === '259')).toBe(false)
   expect(input.decision.prodatRegisterValidation?.objects).toHaveLength(1)
-  expect(input.decision.prodatRegisterValidation?.objects[0]).toMatchObject({ disposition: 'unavailable', reasons: ['PRODAT_DEPENDENT_CONDITION_UNDETERMINED'] })
-  expect(input.decision.prodatApplicationValidation).toMatchObject({ headerDecision: 'held', objects: [{ applicationDecision: 'held' }] })
-  expect(readReceivedCanonicalProdatResponseValidation(input.decision, input.original)).toMatchObject({ objects: [{ outcome: 'held' }], responses: [] })
+  expect(input.decision.prodatRegisterValidation?.objects[0]).toMatchObject({ disposition: 'accepted', reasons: [] })
+  expect(input.decision.prodatApplicationValidation).toMatchObject({ headerDecision: 'accepted', objects: [{ applicationDecision: 'accepted' }] })
+  expect(readReceivedCanonicalProdatResponseValidation(input.decision, input.original)).toMatchObject({ objects: [{ outcome: 'positive' }] })
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
   const application = await supabaseService.rpc('ediel_read_prodat_application_objects_v1', {
     p_company_id: f.companyId, p_source_message_id: input.sourceId,
   })
   expect(application.error).toBeNull()
-  expect(application.data).toMatchObject({ headerDecision: 'held', sourcePayloadHash: capability!.sourcePayloadHash,
-    assessmentId: expect.any(String), objects: [{ applicationDecision: 'held', reasonCodes: ['PRODAT_DEPENDENT_CONDITION_UNDETERMINED'] }] })
-  const first = noEffects(input)
-  expect(first.acks.map(ack => ack.family)).toEqual(['CONTRL'])
-  expect(first.acks[0]).toMatchObject({ company: f.companyId, route: f.ackRoute, profile: f.ackProfile })
-  expect(first.outbox).toHaveLength(1)
+  expect(application.data).toMatchObject({ headerDecision: 'accepted', sourcePayloadHash: capability!.sourcePayloadHash,
+    assessmentId: expect.any(String), objects: [{ applicationDecision: 'accepted', reasonCodes: [] }] })
+  const first = effects(input)
+  expect(first).toMatchObject({ effects: 1, partitions: 1, transitions: 1, normalConfirmations: 0 })
+  expect(first.periods).toHaveLength(1)
+  expect(first.periods[0]).toMatchObject({ company: f.companyId, customer: f.customerId, point: f.productionPointId, ground: f.authorized.groundId })
+  expect(first.acks.map(ack => ack.family)).toEqual(['APERAK', 'CONTRL'])
+  expect(first.acks.every(ack => ack.company === f.companyId && ack.route === f.ackRoute && ack.profile === f.ackProfile)).toBe(true)
+  expect(first.acks[0].wire).toContain('ERC+100::260')
+  expect(first.outbox).toHaveLength(2)
+  expect(receptionTasks(input)).toHaveLength(1)
   expect(graph(f, f)).toEqual(before)
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
   expect(effects(input)).toEqual(first)
@@ -499,7 +518,7 @@ it('actual healthy D intake preserves unknown reading applicability and holds ow
   expect(graph(f, f)).toEqual(before)
 }, 120000)
 
-it('actual D final partition failure rolls back production and preserves consumption before any positive own APERAK', async () => {
+it('actual D final partition failure rolls back production and preserves consumption, and the source is answered and left to a person', async () => {
   const f = await createProductionReceiptNativeFixture(externalTransport()), before = graph(f, f)
   const input = await source(f), constraint = `synthetic_production_partition_${randomUUID().replaceAll('-', '')}`
   sql(`ALTER TABLE gridex_received_sources.supply_object_partitions ADD CONSTRAINT ${constraint} CHECK(source_message_id<>${literal(input.sourceId)}::uuid) NOT VALID`)
@@ -509,7 +528,7 @@ it('actual D final partition failure rolls back production and preserves consump
       WHERE ediel_message_id=${literal(input.sourceId)} AND payload->>'supplySourceApply'='rolled_back'`)
     expect(rollbacks).toHaveLength(1)
     expect(rollbacks[0].reason).toContain(constraint)
-    const first = noEffects(input)
+    const first = receivedWithoutEffects(input)
     expect(first.acks.filter(ack => ack.family === 'CONTRL')).toHaveLength(1)
     expect(graph(f, f)).toEqual(before)
     await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
@@ -540,22 +559,22 @@ it('actual D intake cannot borrow another customer consumption319 within the sam
   expect(await readSourceQualifiedProdatBilateralCapability(input.original)).toBeNull()
   expect(input.decision.policy).toMatchObject({ family: 'PRODAT', code: 'Z04', subtype: 'D', semantics: { direction: 'inbound' } })
   expect([input.decision.syntaxDecision, input.decision.applicationDecision, input.decision.functionalDecision]).toEqual(['accepted', 'accepted', 'accepted'])
-  expect(input.decision.prodatApplicationValidation).toMatchObject({ headerDecision: 'held', objects: [{ applicationDecision: 'held' }] })
-  expect(readReceivedCanonicalProdatResponseValidation(input.decision, input.original)).toMatchObject({ objects: [{ outcome: 'held' }], responses: [] })
+  expect(input.decision.prodatApplicationValidation).toMatchObject({ headerDecision: 'accepted', objects: [{ applicationDecision: 'accepted' }] })
+  expect(readReceivedCanonicalProdatResponseValidation(input.decision, input.original)).toMatchObject({ objects: [{ outcome: 'positive' }] })
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
   const application = await supabaseService.rpc('ediel_read_prodat_application_objects_v1', {
     p_company_id: f.companyId, p_source_message_id: input.sourceId,
   })
   expect(application.error).toBeNull()
-  expect(application.data).toMatchObject({ headerDecision: 'held',
+  expect(application.data).toMatchObject({ headerDecision: 'accepted',
     sourcePayloadHash: createHash('sha256').update(input.wire, 'utf8').digest('hex'),
-    assessmentId: expect.any(String), objects: [{ applicationDecision: 'held', reasonCodes: ['PRODAT_DEPENDENT_CONDITION_UNDETERMINED'] }] })
-  const first = noEffects(input)
-  expect(first.acks.map(ack => ack.family)).toEqual(['CONTRL'])
+    assessmentId: expect.any(String), objects: [{ applicationDecision: 'accepted', reasonCodes: [] }] })
+  const first = receivedWithoutEffects(input)
+  expect(first.acks.map(ack => ack.family)).toEqual(['APERAK', 'CONTRL'])
   expect(first.acks.every(ack => ack.company === f.companyId && ack.route === f.ackRoute && ack.profile === f.ackProfile)).toBe(true)
   const applied = await supabaseService.rpc('ediel_apply_supply_source_v1', { p_company_id: f.companyId, p_source_message_id: input.sourceId, p_actor_user_id: f.actorUserId })
   expect(applied.error).toBeNull()
-  expect(applied.data).toMatchObject({ applied: false, reason: 'supply_complete_own_application_and_function_required' })
+  expect(applied.data).toMatchObject({ applied: false, reason: 'no_qualified_supply_objects', partition: [{ disposition: 'held' }] })
   expect(effects(input)).toEqual(first)
   assertSourceGuard(input)
   assertOwnedAckOutputs(input, effects(input))
@@ -564,7 +583,7 @@ it('actual D intake cannot borrow another customer consumption319 within the sam
   expect(consumptionSources()).toEqual(sourcesBefore)
   expect(ground()).toBe(true)
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
-  expect(noEffects(input)).toEqual(first)
+  expect(receivedWithoutEffects(input)).toEqual(first)
   expect(graph(f, f)).toEqual(before)
   expect(graph(other)).toEqual(otherBefore)
   expect(consumptionSources()).toEqual(sourcesBefore)
