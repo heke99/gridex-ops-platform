@@ -81,7 +81,7 @@ function buildSteps(facts: SwitchT24Facts, sent: bigint, now: bigint): SwitchT24
 }
 
 const confirmationOf = (evidence: Z03lEvidence) =>
-  evidence.confirmations.find(row => evidence.sentAt !== null && micros(row.receivedAt) >= micros(evidence.sentAt)) ?? null
+  evidence.confirmations.at(0) ?? null
 
 /** Utfallet vid en given tidpunkt. Null när Z03L inte är skickad. */
 export function assessSwitchT24(facts: SwitchT24Facts, checkedAt: string): SwitchT24Assessment | null {
