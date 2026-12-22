@@ -1,3 +1,4 @@
+import { WITHDRAWAL_FOLLOWUP_TASK_TYPE, withdrawalDecisionHref } from '@/lib/customer-contracts/withdrawalDecision'
 import {
  ACTIVE_SUPPLY_END_TASK_STATUSES, SUPPLY_END_REVIEW_READ, SUPPLY_END_TASK_CONFIRMATION_COPY,
  SUPPLY_END_TASK_REVIEW_COPY, SUPPLY_END_TASK_TYPE, SUPPLY_END_TASK_UNVERIFIED_COPY,
@@ -95,6 +96,10 @@ function priorityStyle(priority: string): string {
 
  return 'bg-slate-100 text-slate-700 '
 }
+
+/** The task closes through the decision on the contract, never by hand. */
+const waitsForWithdrawalDecision = (task: { task_type: string; status: string }) =>
+  task.task_type === WITHDRAWAL_FOLLOWUP_TASK_TYPE && !['done', 'cancelled'].includes(task.status)
 
 function ActionButton({
  taskId,
@@ -464,7 +469,9 @@ export default async function AdminOperationsTasksPage({
  label="Blockerad"
  />
  ) : null}
- {task.status !== 'done' ? (
+ {waitsForWithdrawalDecision(task) ? (
+ <Link href={withdrawalDecisionHref(task.customer_id)} className="text-sm font-semibold text-slate-900 underline">Besluta om ångern på avtalet</Link>
+ ) : task.status !== 'done' ? (
  <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label={reviewCopy ? "Markera uppgiften som klar" : "Klar"} />
  ) : null}
  </div>
@@ -527,7 +534,9 @@ export default async function AdminOperationsTasksPage({
  </div>
 
  <div className="mt-4 flex flex-wrap gap-2">
- <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label="Markera klar" />
+ {waitsForWithdrawalDecision(task) ? (
+ <Link href={withdrawalDecisionHref(task.customer_id)} className="text-sm font-semibold text-slate-900 underline">Besluta om ångern på avtalet</Link>
+ ) : <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label="Markera klar" />}
  {task.status !== 'in_progress' ? (
  <ActionButton canWrite={canWriteTask(task)}
  taskId={task.id}
@@ -690,7 +699,9 @@ export default async function AdminOperationsTasksPage({
  label="Blockerad"
  />
  ) : null}
- {task.status !== 'done' ? (
+ {waitsForWithdrawalDecision(task) ? (
+ <Link href={withdrawalDecisionHref(task.customer_id)} className="text-sm font-semibold text-slate-900 underline">Besluta om ångern på avtalet</Link>
+ ) : task.status !== 'done' ? (
  <ActionButton canWrite={canWriteTask(task)}
  taskId={task.id}
  status="done"
