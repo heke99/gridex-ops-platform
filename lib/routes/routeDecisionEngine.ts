@@ -31,6 +31,7 @@ type RouteRow = {
   grid_owner_id: string | null;
   target_system: string | null;
   target_email: string | null;
+  environment_type?: string | null;
 };
 
 type RouteProfileRow = {
@@ -120,7 +121,21 @@ function addTrace(
   target.push(entry);
 }
 
+const TEST_ROUTE_TYPES = ["tgt_test", "agt_test", "bilateral_test"];
+
+/**
+ * A company has both its test route and its production route to the same grid owner. Only a route
+ * that says it belongs to the other environment is left out; one that does not say is kept, and the
+ * profile lookup for the environment decides. Same reading as resolveOutboundRuntimeEnvironment.
+ */
+function routeServesEnvironment(row: RouteRow, environment: string): boolean {
+  const declared = String(row.environment_type ?? "").trim().toLowerCase();
+  if (isProduction(environment)) return !TEST_ROUTE_TYPES.includes(declared);
+  return declared !== "production";
+}
+
 async function findRoute(params: {
+  environment: string;
   companyId?: string | null;
   routeScope: RouteScope;
   gridOwnerId?: string | null;
@@ -168,7 +183,7 @@ async function findRoute(params: {
       : query.is("company_id", null);
     const result = await query.order("updated_at", { ascending: false }).limit(20);
     if (result.error) throw result.error;
-    return (result.data ?? []) as RouteRow[];
+    return ((result.data ?? []) as RouteRow[]).filter((row) => routeServesEnvironment(row, params.environment));
   };
 
   if (params.gridOwnerId) {
@@ -615,6 +630,7 @@ export async function decideCommunicationRoute(
   }
 
   const routeResult = await findRoute({
+    environment,
     companyId: input.companyId ?? null,
     routeScope,
     gridOwnerId: selectedGridOwnerId,

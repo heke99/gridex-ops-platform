@@ -29,6 +29,7 @@ import { TenantWebsiteGoLivePanel } from "@/components/admin/go-live/TenantWebsi
 import { CertificationEvidencePanel } from "@/components/admin/go-live/CertificationEvidencePanel";
 import { EdielGateAdminForms } from "@/components/admin/go-live/EdielGateAdminForms";
 import { approveCompanyProductionAction } from "@/app/admin/platform/go-live/approval-actions";
+import { automationAccountStatus, type AutomationAccountStatus } from '@/lib/customer-operations/automationAccountInCompany'
 import { formatStatusLabel } from '@/lib/ui/format'
 
 export const dynamic = "force-dynamic";
@@ -97,7 +98,7 @@ export default async function PlatformGoLiveCompanyPage({
     return <div className="p-8">Bolaget hittades inte.</div>;
   }
 
-  const [readinessLoad, setupLoad, websiteLoad, evidenceLoad] = await Promise.all([
+  const [readinessLoad, setupLoad, websiteLoad, evidenceLoad, automationLoad] = await Promise.all([
     safeLoad<ProductionReadinessResult>("production readiness", () =>
       getCompanyProductionReadiness(companyId, { checkedBy: admin.userId }),
     ),
@@ -110,6 +111,7 @@ export default async function PlatformGoLiveCompanyPage({
     safeLoad<EdielCertificationEvidenceSnapshot>("certification evidence", () =>
       getEdielCertificationEvidenceSnapshot(companyId),
     ),
+    safeLoad<AutomationAccountStatus>("automation account", () => automationAccountStatus(companyId)),
   ]);
 
   const readiness = readinessLoad.ok ? readinessLoad.data : null;
@@ -219,6 +221,16 @@ export default async function PlatformGoLiveCompanyPage({
         </section>
 
         <ActorCompanyIdentityCard summary={summary} />
+
+        {automationLoad.ok ? (
+          <section className={`rounded-3xl border p-6 shadow-sm ${automationLoad.data.ok ? "border-emerald-200 bg-emerald-50 text-emerald-950" : "border-red-200 bg-red-50 text-red-950"}`}>
+            <h2 className="text-lg font-black">Automationskonto för leverantörsbyten: {automationLoad.data.ok ? "klart" : "saknas"}</h2>
+            <p className="mt-2 max-w-3xl text-sm font-semibold leading-6">{automationLoad.data.message}</p>
+            {automationLoad.data.nextStep ? <p className="mt-1 max-w-3xl text-sm leading-6">{automationLoad.data.nextStep}</p> : null}
+          </section>
+        ) : (
+          <LoadFailure title="Automationskontot kunde inte kontrolleras" companyId={companyId} />
+        )}
 
         {setupSummary ? <CompanyGoLiveSetupPanel summary={setupSummary} /> : null}
         {!setupLoad.ok ? (

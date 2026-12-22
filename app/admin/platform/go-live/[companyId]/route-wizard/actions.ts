@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { requirePlatformAdminActionAccess } from "@/lib/admin/guards";
 import type { Tables } from "@/supabase/database.types"
 import { tenantSelect } from "@/lib/supabase/tenantQuery"
+import { resolveProdatApplicationReferenceForProcess } from "@/lib/ediel/core/applicationReferenceResolver";
 import { supabaseService } from "@/lib/supabase/service";
 import { selectProductionMailboxes, productionMailboxOwner } from "@/lib/ediel/productionMailboxScope";
 import { z } from "zod";
@@ -31,7 +32,7 @@ const FAMILY_CONFIG: Record<
   PRODAT: {
     routeName: "PRODAT produktion",
     routeScope: "supplier_switch",
-    applicationReference: "PRODAT",
+    applicationReference: resolveProdatApplicationReferenceForProcess("supplier_switch"),
     defaultMessageVersion: "26A",
     ackMode: "contrl_and_aperak",
     encryptionMode: "smime",
@@ -323,11 +324,9 @@ async function applyWizardReplacement(
 }
 
 function validateProductionRoute(input: {
-  family: MessageFamily;
   senderEdielId: string | null;
   receiverEdielId: string | null;
   targetEmail: string | null;
-  applicationReference: string | null;
   receiverSource: string | null;
 }) {
   const blockers: string[] = [];
@@ -366,28 +365,12 @@ function validateProductionRoute(input: {
   )
     blockers.push("Ogiltig receiver_source för production route.");
   if (
-    String(input.applicationReference ?? "")
-      .toUpperCase()
-      .startsWith("23-DDQ")
-  )
-    blockers.push(
-      "Application Reference 23-DDQ är test/portal-referens och får inte användas i production route.",
-    );
-  if (
     String(input.targetEmail ?? "")
       .toLowerCase()
       .endsWith("@ediel.se")
   )
     blockers.push(
       "Mottagaradressen ser ut som Edielportal/testmiljö. Ange riktig produktionsmailbox.",
-    );
-  if (input.family === "PRODAT" && input.applicationReference !== "PRODAT")
-    blockers.push(
-      "PRODAT production route måste använda Application Reference PRODAT.",
-    );
-  if (input.family === "UTILTS" && input.applicationReference !== "UTILTS")
-    blockers.push(
-      "UTILTS production route måste använda Application Reference UTILTS.",
     );
   return blockers;
 }
@@ -450,11 +433,9 @@ export async function createProductionRouteFromWizardAction(
             const receiverSource = config.receiverSource;
             const receiverEdielId = null;
             const blockers = validateProductionRoute({
-              family,
               senderEdielId,
               receiverEdielId,
               targetEmail,
-              applicationReference: config.applicationReference,
               receiverSource,
             });
             const wizardPayload = {

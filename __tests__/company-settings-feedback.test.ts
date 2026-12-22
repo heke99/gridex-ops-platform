@@ -30,6 +30,7 @@ vi.mock('@/lib/tenant/governance', () => ({
   }],
 }))
 vi.mock('@/lib/contracts/canonical', () => ({ getTenantLegalProfile: async () => null }))
+vi.mock('@/components/admin/companies/SourceStatementsSection', () => ({ default: () => null }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/components/admin/companies/CompanyUserInviteForm', () => ({ default: () => 'SYNTHETIC_INVITE_CONTROL' }))
 vi.mock('@/app/admin/company-settings/actions', () => ({

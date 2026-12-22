@@ -56,6 +56,7 @@ vi.mock('@/lib/tenant/governance', () => ({
 vi.mock('@/lib/tenant/companyProductionStatus', () => ({ getCompanyProductionStatus: vi.fn() }))
 vi.mock('@/lib/tenant/companyLegalProfile', () => ({ updateCompanyAndRebuildLegalProfile: vi.fn(), legalProfileMissingFieldDetail: vi.fn() }))
 vi.mock('@/lib/contracts/canonical', () => ({ getTenantLegalProfile: async () => null }))
+vi.mock('@/components/admin/companies/SourceStatementsSection', () => ({ default: () => null }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/components/admin/companies/CompanyUserInviteForm', () => ({ default: () => null }))
 vi.mock('@/lib/tenant/roleChangeGuard', () => ({ assertCompanyRoleChangeAllowed: vi.fn() }))

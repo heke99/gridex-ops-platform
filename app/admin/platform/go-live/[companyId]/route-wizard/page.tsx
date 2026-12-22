@@ -290,7 +290,7 @@ export default async function ProductionRouteWizardPage({
                 Visa tekniska detaljer
               </summary>
               <div className="mt-4 grid gap-3 md:grid-cols-2">
-                <InfoCard label="PRODAT Application Reference" value="PRODAT" />
+                <InfoCard label="PRODAT Application Reference" value="23-DDQ-PRODAT" />
                 <InfoCard label="UTILTS Application Reference" value="UTILTS" />
                 <InfoCard
                   label="Receiver strategy"

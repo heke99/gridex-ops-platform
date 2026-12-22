@@ -36,6 +36,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   rpc: async (name: string, args?: { p_actor_user_id?: string; p_permission?: string }) => ({ data: name === 'gridex_get_user_roles' ? [] : name === 'gridex_actor_has_company_permission' ? !io.deny && !(io.lacks[args?.p_actor_user_id ?? ''] ?? []).includes(args?.p_permission ?? '') : null, error: io.rpcError }),
 } }))
 import { processSupplierSwitch } from '@/lib/customer-operations/automation.part-3'
+import { isAutomationConfigurationError } from '@/lib/customer-operations/automationConfig'
+import { automationAccountGap } from '@/lib/customer-operations/automationAccountInCompany'
 import type { JobRow } from '@/lib/customer-operations/automation.part-1'
 import { supabaseService } from '@/lib/supabase/service'
 import { authorizeSupplierSwitchWorkerJob, consumeSupplierSwitchWorkerAuthority } from '@/lib/operations/businessActions/supplierSwitchWorkerAuthority'
@@ -186,6 +188,24 @@ it.each([
   arrange()
   await expect(processSupplierSwitch(job)).rejects.toThrow()
   expect(io.writes).toEqual([])
+})
+it.each([
+  ['is not a member of the company', () => { hireAutomation(id(20)) }, 'inte en aktiv användare i bolaget'],
+  ['lacks communication.write', () => { hireAutomation(); io.lacks[automation] = ['communication.write'] }, 'communication.write'],
+  ['lacks switching.write', () => { hireAutomation(); io.lacks[automation] = ['switching.write'] }, 'switching.write'],
+])('says what is missing when the automation account %s, in the job and in the go-live checklist', async (_name, arrange, missing) => {
+  io.lacks[id(7)] = ['communication.write']; arrange()
+  const error = await processSupplierSwitch(job).catch((reason: unknown) => reason)
+  expect(isAutomationConfigurationError(error)).toBe(true)
+  expect((error as Error).message).toContain(missing)
+  expect(await automationAccountGap(id(2), automation)).toContain(missing)
+  expect(io.writes).toEqual([])
+})
+it('says the same when the account carries out a web application of its own and is missing in the company', async () => {
+  job.created_by = null; io.tables.customer_operation_jobs[0].created_by = null; hireAutomation(id(20))
+  const error = await processSupplierSwitch(job).catch((reason: unknown) => reason)
+  expect(isAutomationConfigurationError(error)).toBe(true)
+  expect((error as Error).message).toContain('inte en aktiv användare i bolaget')
 })
 it('stops the automation account when the orderer loses switching.write before the switch starts', async () => {
   io.lacks[id(7)] = ['communication.write']; hireAutomation()
