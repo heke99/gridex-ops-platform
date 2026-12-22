@@ -6,12 +6,12 @@ import { canOpenCustomerDetail } from '@/lib/admin/accessModel'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import {
-  EDIEL_TERMINATION_NOTICE_CHANNEL, GRID_TERMINATION_NOTICE_TASK_TYPE, listTerminationNoticeChannels, type TerminationNoticeChannel,
+  GRID_TERMINATION_NOTICE_TASK_TYPE, listTerminationNoticeChannels, listTerminationNoticePeople, type TerminationNoticeChannel, type TerminationNoticePeople,
 } from '@/lib/customer-contracts/terminationGridNotice'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { formatAdminDateTime } from '@/lib/ui/format'
 import { ASSIGNED_SUPPLY_INFO_TASK_TYPE } from '@/lib/customer-notifications/assignedSupplyInformation'
-import { registerGridTerminationNoticeReceiptAction, sendAssignedSupplyQuarterlyInformationAction } from './actions'
+import { assignGridTerminationNoticeAction, registerGridTerminationNoticeReceiptAction, sendAssignedSupplyQuarterlyInformationAction } from './actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,6 +38,15 @@ const CHANNEL_TYPE_LABELS: Record<string, string> = { email: 'E-post', portal: '
 /** Uppgifter utan uppsägningstid skapades av den äldre vägen som ankrade i registreringen. */
 const hasTerminationTime = (task: Task) => textOf(task.metadata, 'anchor') === 'UPPSAGNING_GJORD' && !!textOf(task.metadata, 'terminatedAt')
 
+/** Vad som är styrkt om Z08H. Bevakningen fyller i uppgiften från de verkliga meddelandena. */
+function z08hState(metadata: Record<string, unknown> | null): string {
+  const sentAt = textOf(metadata, 'z08hSentAt')
+  if (!sentAt) return 'Inte sänd'
+  const sent = `Sänd ${formatAdminDateTime(sentAt, 'tid saknas')}`
+  if (textOf(metadata, 'aperakOutcome') === 'negative') return `${sent} · avvisad av nätföretaget. Rätta felet i dag.`
+  return `${sent} · inget positivt APERAK ännu`
+}
+
 export default async function LagkravPage({ searchParams }: { searchParams: Promise<{ status?: string; message?: string }> }) {
   const access = await requireAdminPageKeyAccess('operations.tasks')
   const params = await searchParams
@@ -59,14 +68,16 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
   const tasks = (data ?? []) as Task[]
   const terminations = tasks.filter((task) => task.task_type === GRID_TERMINATION_NOTICE_TASK_TYPE)
   const assigned = tasks.filter((task) => task.task_type === ASSIGNED_SUPPLY_INFO_TASK_TYPE)
-  // Godkända alternativa kanaler läses bara för nätägare som bolagets egna uppgifter pekar på.
-  // Vid läsfel erbjuds bara Ediel; databasen prövar ändå varje kvitto.
+  // Godkända kontaktvägar läses bara för nätföretag som bolagets egna uppgifter pekar på.
   const ownerIds = terminations.filter(hasTerminationTime).map((task) => textOf(task.metadata, 'gridOwnerId')).filter((id): id is string => !!id)
   const channelRead: TerminationNoticeChannel[] | null = canWrite
     ? await listTerminationNoticeChannels(ownerIds).catch(() => null)
     : []
   const channels = channelRead ?? []
   const channelsUnavailable = channelRead === null
+  const people: TerminationNoticePeople[] | null = await listTerminationNoticePeople({
+    companyId: access.companyId, actorUserId: access.userId, taskIds: terminations.map((task) => task.id),
+  }).catch(() => null)
 
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
@@ -79,60 +90,92 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
       {error && <p role="alert">Uppgifterna kunde inte läsas med aktuell behörighet.</p>}
 
       <section aria-labelledby="uppsagning" className="space-y-3">
-        <h2 id="uppsagning" className="text-lg font-semibold">Kontrollera uppsägningar i uttagspunkter</h2>
+        <h2 id="uppsagning" className="text-lg font-semibold">Bolagets egna uppsägningar av uttagsavtal</h2>
         <p className="text-sm">
-          Från den 1 januari 2027 ska elleverantören anmäla uppsägningen till den systemansvariga
-          samma dag som leverantören säger upp avtalet (12 kap. 12 § elmarknadslagen).
+          Från den 1 januari 2027 ska elleverantören anmäla uppsägningen till nätföretaget samma dag som leverantören säger upp avtalet
+          (12 kap. 12 § elmarknadslagen). Kundens egen uppsägning hanteras inte här.
         </p>
-        <ol className="list-decimal space-y-1 pl-5 text-sm">
-          <li>Utse en ansvarig direkt. Kontrollera vilken juridisk part som sade upp avtalet, anläggningens uttagspunkt och nätägaren.</li>
-          <li>Styrk när uppsägningen faktiskt gjordes. Håll isär uppsägningstid, registreringstid och leveransens slutdag.</li>
-          <li>Bekräfta rätt systemansvarig och mottagningsväg. <strong>Eskalera genast om mottagaren eller kanalen är oklar.</strong> Vänta inte på nästa körning.</li>
-          <li>Spara leveransbeviset med mottagare, tid och använd kanal. Ett internt köbesked räcker inte. Pröva hävning separat.</li>
-        </ol>
+        <ul className="list-disc space-y-1 pl-5 text-sm">
+          <li><strong>Hävning:</strong> Z08H sänds samma dag. En annan person än den som registrerade hävningen granskar underlaget. Uppgiften stängs när nätföretaget har svarat med positivt APERAK.</li>
+          <li><strong>Annan uppsägning:</strong> anmäl den skriftligt till nätföretaget samma dag. Spara tid, mottagare och innehåll. Ett internt köbesked räcker inte.</li>
+          <li>Uppgiften ska ha en ansvarig. Systemet utser handläggaren i kundens öppna ärende eller bolagets driftkontakt och skickar ett larm. Saknas ansvarig går larmet till bolagets driftkontakt, annars till larmadressen.</li>
+          <li>Är mottagaren eller kontaktvägen oklar: ta upp det genast. Vänta inte till nästa dag.</li>
+        </ul>
         <p className="text-sm text-slate-700">
-          Fristen räknas från den faktiska uppsägningstiden, inte från registreringen. Ediel är standardkanal. En annan kanal
-          godtas för en systemansvarig först när plattformsadministratören uttryckligen har godkänt den för just den nätägaren,
-          och godkännandet måste ha gällt vid anmälningstiden. Varje uppgift är eskalerad tills ett kvitto med rätt mottagare är registrerat.
-          Systemet skickar ingen anmälan och väljer ingen Z-kod.
+          Fristen räknas från den faktiska uppsägningstiden, inte från registreringen. En kontaktväg kan väljas när plattformsadministratören
+          har godkänt den för just det nätföretaget, och godkännandet måste ha gällt vid anmälningstiden.
         </p>
         {!error && !terminations.length && <p className="text-sm text-slate-600">Inga öppna uppsägningar i det visade urvalet.</p>}
         {terminations.map((task) => {
           const metadata = task.metadata
           const withTime = hasTerminationTime(task)
+          const kind = textOf(metadata, 'termination_kind')
           const ownerEdielId = textOf(metadata, 'gridOwnerEdielId')
-          const escalatedAt = textOf(metadata, 'escalatedAt')
           const ownerId = textOf(metadata, 'gridOwnerId')
           const ownerChannels = ownerId ? channels.filter((channel) => channel.grid_owner_id === ownerId) : []
+          const person = people?.find((entry) => entry.taskId === task.id)
+          const writtenNotice = withTime && kind === 'other'
           return (
           <article key={task.id} className="rounded border border-slate-300 p-4">
-            <h3 className="font-medium">Anmäl uppsägningen till systemansvarig{task.priority === 'urgent' ? ' · brådskande' : ''}</h3>
+            <h3 className="font-medium">
+              {kind === 'rescission' ? 'Hävning: sänd Z08H till nätföretaget' : kind === 'other' ? 'Anmäl uppsägningen skriftligt till nätföretaget' : 'Anmäl uppsägningen till nätföretaget'}
+              {metadata?.overdue === true ? ' · fristen har passerat' : task.priority === 'urgent' ? ' · brådskande' : ''}
+            </h3>
             <dl className="mt-1 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
+              <dt className="font-medium">Slag av uppsägning</dt>
+              <dd>{kind === 'rescission' ? 'Hävning' : kind === 'other' ? 'Annan uppsägning' : 'Uppgift saknas – rätta den registrerade uppsägningen på avtalet'}</dd>
+              <dt className="font-medium">Ansvarig</dt>
+              <dd>{!person ? 'Kunde inte läsas' : !person.responsible ? <strong className="text-red-800">Ingen ansvarig är utsedd</strong>
+                : `${person.responsible.name ?? 'Namn saknas'}${person.responsible.eligible ? '' : ' · kan inte längre sköta uppgiften, utse en annan person'}`}</dd>
               <dt className="font-medium">Uppsägning gjord</dt>
               <dd>{withTime ? formatAdminDateTime(textOf(metadata, 'terminatedAt'), 'uppgift saknas') : 'Uppsägningstid saknas (äldre uppgift)'}</dd>
               <dt className="font-medium">Registrerad i systemet</dt>
               <dd>{formatAdminDateTime(textOf(metadata, 'registeredAt'), 'uppgift saknas')}</dd>
               <dt className="font-medium">Frist</dt>
               <dd>{formatAdminDateTime(task.due_at, 'uppgift saknas')}</dd>
-              <dt className="font-medium">Systemansvarig</dt>
-              <dd>{textOf(metadata, 'gridOwnerName') ?? 'Nätägare saknas'} · Ediel-ID {ownerEdielId ?? 'saknas – komplettera mätpunktens nätägare'}</dd>
+              <dt className="font-medium">Sista leveransdag</dt>
+              <dd>{textOf(metadata, 'supplyEndOn') ?? 'uppgift saknas'}</dd>
+              <dt className="font-medium">Nätföretag</dt>
+              <dd>{textOf(metadata, 'gridOwnerName') ?? 'Nätföretag saknas'} · Ediel-ID {ownerEdielId ?? 'saknas – komplettera mätpunktens nätföretag'}</dd>
               <dt className="font-medium">Mätpunkt</dt>
               <dd>{textOf(metadata, 'meteringPointReference') ?? textOf(metadata, 'meteringPointId') ?? 'saknas'}</dd>
-              <dt className="font-medium">Kanalstatus</dt>
-              <dd>{textOf(metadata, 'channelStatus') === 'unverified'
-                ? `Mottagningsvägen är inte verifierad · eskalerad ${formatAdminDateTime(escalatedAt, 'uppgift saknas')}`
-                : 'Okänd · eskalera'}</dd>
+              {kind === 'rescission' && <>
+                <dt className="font-medium">Z08H</dt>
+                <dd>{z08hState(metadata)}</dd>
+              </>}
+              {kind === 'other' && !channelsUnavailable && !ownerChannels.length && <>
+                <dt className="font-medium">Kontaktväg</dt>
+                <dd>Ingen kontaktväg är godkänd för nätföretaget. Be plattformsadministratören att godkänna en i dag.</dd>
+              </>}
             </dl>
-            {canWrite && withTime && (
-              <p id={`kvitto-${task.id}`} className="mt-2 text-sm text-slate-700">
-                Registrera kvittot först när du har kontrollerat leveransbeviset. Formuläret stänger uppgiften utan att skicka någon anmälan.
-                Ange den systemansvariga som faktiskt tog emot anmälan. En anmälan efter uppsägningen men före registreringen registreras med sin verkliga tid.
+            {canWrite && person ? person.candidates.length ? (
+              <form action={assignGridTerminationNoticeAction} className="mt-3 flex flex-wrap items-end gap-3">
+                <input type="hidden" name="task_id" value={task.id} />
+                <label className="text-sm">{person.responsible ? 'Byt ansvarig' : 'Utse ansvarig'}
+                  <select required name="responsible_user_id" defaultValue="" className="mt-1 block rounded border border-slate-400 p-2">
+                    <option value="" disabled>Välj person</option>
+                    {person.candidates.filter((candidate) => candidate.id !== person.responsible?.id).map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
+                  </select>
+                </label>
+                <button type="submit" className="rounded border border-slate-900 px-4 py-2">Spara ansvarig</button>
+              </form>
+            ) : <p className="mt-2 text-sm text-slate-700">Ingen i bolaget kan väljas som ansvarig. Ge en person rätt behörighet först.</p> : null}
+            {kind === 'rescission' && (
+              <p className="mt-2 text-sm">
+                <Link href="/admin/ediel/supply-rescission-sources" className="font-semibold text-emerald-800 underline">Granska underlaget och sänd Z08H</Link>
               </p>
             )}
             {canWrite && !withTime && (
               <p className="mt-2 text-sm text-slate-700">Uppgiften saknar uppsägningstid. Registrera leverantörens uppsägning på avtalet och eskalera.</p>
             )}
-            {canWrite && withTime ? <form action={registerGridTerminationNoticeReceiptAction} aria-describedby={`kvitto-${task.id}`} className="mt-3 grid gap-3 sm:grid-cols-2">
+            {canWrite && writtenNotice && (
+              <p id={`kvitto-${task.id}`} className="mt-2 text-sm text-slate-700">
+                Registrera kvittot först när anmälan är gjord och du har kontrollerat leveransbeviset. Formuläret stänger uppgiften utan att skicka någon anmälan.
+                En anmälan efter uppsägningen men före registreringen registreras med sin verkliga tid.
+              </p>
+            )}
+            {canWrite && writtenNotice && channelsUnavailable && <p role="alert" className="mt-2 text-sm text-red-800">Godkända kontaktvägar kunde inte läsas. Läs sidan på nytt.</p>}
+            {canWrite && writtenNotice && ownerChannels.length ? <form action={registerGridTerminationNoticeReceiptAction} aria-describedby={`kvitto-${task.id}`} className="mt-3 grid gap-3 sm:grid-cols-2">
               <input type="hidden" name="task_id" value={task.id} />
               <label className="text-sm">Faktisk anmälningstid (svensk tid)
                 <input required type="datetime-local" name="notified_at" className="mt-1 block w-full rounded border border-slate-400 p-2" />
@@ -144,27 +187,23 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
                   <option value="60">Vintertid (UTC+1)</option>
                 </select>
               </label>
-              <label className="text-sm">Mottagare (systemansvarigs Ediel-ID)
+              <label className="text-sm">Mottagare (nätföretagets Ediel-ID)
                 <input required name="recipient_ediel_id" maxLength={35} autoComplete="off" className="mt-1 block w-full rounded border border-slate-400 p-2" />
               </label>
-              <label className="text-sm">Använd kanal
-                <select required name="channel" defaultValue={EDIEL_TERMINATION_NOTICE_CHANNEL} aria-describedby={`kanal-${task.id}`} className="mt-1 block w-full rounded border border-slate-400 p-2">
-                  <option value={EDIEL_TERMINATION_NOTICE_CHANNEL}>Ediel (standardkanal)</option>
+              <label className="text-sm">Använd kontaktväg
+                <select required name="channel_id" defaultValue="" className="mt-1 block w-full rounded border border-slate-400 p-2">
+                  <option value="" disabled>Välj kontaktväg</option>
                   {ownerChannels.map((channel) => (
                     <option key={channel.id} value={channel.id}>
                       {`${CHANNEL_TYPE_LABELS[channel.channel_type] ?? 'Annan kanal'}: ${channel.address} (godkänd ${formatAdminDateTime(channel.approved_at, 'tid saknas')})`}
                     </option>
                   ))}
                 </select>
-                <span id={`kanal-${task.id}`} className="mt-1 block text-xs text-slate-600">
-                  {channelsUnavailable
-                    ? 'Godkända kanaler kunde inte läsas. Bara Ediel kan väljas just nu.'
-                    : ownerChannels.length
-                      ? 'Andra kanaler visas bara när de är godkända för den här nätägaren. Ett godkännande efter anmälningstiden godtas inte.'
-                      : 'Ingen annan kanal är godkänd för den här nätägaren. Använd Ediel eller eskalera.'}
-                </span>
               </label>
-              <label className="text-sm sm:col-span-2">Kvittoreferens från systemansvarig
+              <label className="text-sm sm:col-span-2">Vad anmälan innehöll (klistra in den sända texten)
+                <textarea required name="content" maxLength={4000} rows={5} className="mt-1 block w-full rounded border border-slate-400 p-2" />
+              </label>
+              <label className="text-sm sm:col-span-2">Kvittoreferens från nätföretaget
                 <input required name="receipt_reference" maxLength={500} className="mt-1 block w-full rounded border border-slate-400 p-2" />
               </label>
               <div className="sm:col-span-2"><button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Registrera kvitto och stäng uppgiften</button></div>

@@ -481,7 +481,9 @@ export default function CustomerOperationsCard({
  </div>
 
  <div className="mt-3 flex flex-wrap gap-2">
- {task.status !== 'done' ? (
+ {task.task_type === 'grid_termination_notice' ? (
+ <a href="/admin/operations/lagkrav#uppsagning" className="text-sm font-semibold text-emerald-800 underline">Öppna uppsägningen på sidan Lagkrav</a>
+ ) : task.status !== 'done' ? (
  <form action={updateOperationTaskStatusAction}>
  <input type="hidden" name="customer_id" value={customerId} />
  <input type="hidden" name="task_id" value={task.id} />
