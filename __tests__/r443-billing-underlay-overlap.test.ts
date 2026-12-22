@@ -66,8 +66,9 @@ describe.each(['main', 'production'] as const)('överlappande fakturaunderlag, %
     db = await bootConstraintDatabase(form)
     await db.exec(ALIGNMENT)
     await db.exec(ALIGNMENT)
+    // Mätpunkten har anläggning och mätpunkts-id (NOT NULL i produktionen).
     for (const [company, s] of [[A, first], [A, second], [B, foreign]] as const) {
-      await db.exec(`insert into public.customers(id, company_id) values ('${s.customer}', '${company}'); insert into public.metering_points(id, company_id, customer_id) values ('${s.point}', '${company}', '${s.customer}')`)
+      await db.exec(`insert into public.customers(id, company_id) values ('${s.customer}', '${company}'); insert into public.metering_points(id, company_id, customer_id, site_id, metering_point_id) values ('${s.point}', '${company}', '${s.customer}', '${s.site}', '7359990000000${s.point.slice(-5)}')`)
     }
   }, LIMIT * 2)
   beforeEach(async () => { state.db = db; batches.length = 0; await db.exec('truncate public.billing_underlays, public.billing_import_batches, public.billing_import_rows') })

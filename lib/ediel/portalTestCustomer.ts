@@ -924,7 +924,7 @@ async function ensureSite(
   return inserted as AnyRow
 }
 
-async function ensureMeteringPoint(
+export async function ensureMeteringPoint(
   supabase: SupabaseClient,
   data: PortalTestCustomerData,
   companyId: string,
@@ -984,6 +984,8 @@ async function ensureMeteringPoint(
       ...payload,
       site_id: siteId,
       meter_point_id: data.facilityId,
+      // r443: prod håller metering_point_id NOT NULL; samma anläggnings-id som meter_point_id.
+      metering_point_id: data.facilityId,
       created_by: actorUserId,
     })
     .select('*')

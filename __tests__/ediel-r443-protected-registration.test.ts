@@ -113,7 +113,7 @@ beforeAll(async () => {
     ($1,$2,'private','active','K-1',$3,$4,$5,$6),($7,$2,'private','active','K-2','Vanlig Granne','198001011230','granne@example.test','0700000002'),
     ($8,$9,'private','active','K-1','Annan Kund','197001011230','annan@example.test','0700000003')`,
   [person, alfa, PERSONAL[0], PERSONAL[1], PERSONAL[2], PERSONAL[3], neighbour, foreignPerson, beta])
-  await db.query(`insert into public.grid_owners(id,company_id,name,ediel_id,environment) values($1,$2,'Nätbolag Nord','91100','production'),($3,$2,'Nätbolag Syd','91200','production'),($4,$5,'Nätbolag Beta','91300','production')`,
+  await db.query(`insert into public.grid_owners(id,company_id,name,ediel_id,environment,owner_code) values($1,$2,'Nätbolag Nord','91100','production','91100'),($3,$2,'Nätbolag Syd','91200','production','91200'),($4,$5,'Nätbolag Beta','91300','production','91300')`,
     [north, alfa, south, foreignGrid, beta])
   // Site "open" was already flagged by hand before the registration.
   await db.query(`insert into public.customer_sites(id,company_id,customer_id,site_name,street,postal_code,city,grid_owner_id,protected_identity) values

@@ -71,8 +71,8 @@ export function seedSupplyAckRoute(
  const routeId=randomUUID(),profileId=randomUUID(),smtp=assertEdielSmtpReadiness()
  // Only prospective GIVEN routing. The production parser/birth chooses source
  // custody and the current profile; no canonical source/catalog INSERT occurs.
- sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,is_active,target_email)
-  VALUES(${literal(routeId)},${literal(f.companyId)},'Synthetic supply ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test',true,'recipient@example.invalid');
+ sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email)
+  VALUES(${literal(routeId)},${literal(f.companyId)},'Synthetic supply ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test','ediel',true,'recipient@example.invalid');
   INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,
    sender_ediel_id,receiver_ediel_id,sender_sub_address,receiver_sub_address,application_reference,is_enabled,is_active,transport_security_mode,
    smtp_to,receiver_email,mailbox,smtp_host,smtp_port)

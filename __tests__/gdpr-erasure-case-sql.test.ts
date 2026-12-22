@@ -46,8 +46,8 @@ async function seedCustomer(customer: string, companyId: string, number: string,
     values($1, $2, 'primary', 'Eva Ek', 'eva@example.test', '0707654321')`, [companyId, customer])
   await db.query(`insert into public.customer_addresses(company_id, customer_id, type, street_1, postal_code, city)
     values($1, $2, 'billing', 'Vägen 2', '22233', 'Lund')`, [companyId, customer])
-  await db.query(`insert into public.customer_portal_accounts(company_id, customer_id, email, user_email)
-    values($1, $2, 'eva@example.test', 'eva@example.test')`, [companyId, customer])
+  await db.query(`insert into public.customer_portal_accounts(company_id, customer_id, email, user_email, match_method)
+    values($1, $2, 'eva@example.test', 'eva@example.test', 'gridex_web_auth_user_auto_link')`, [companyId, customer])
   await db.query(`insert into public.customer_portal_identities(company_id, customer_id, email, status)
     values($1, $2, 'eva@example.test', 'active')`, [companyId, customer])
   await db.query(`insert into public.customer_internal_notes(company_id, customer_id, body) values($1, $2, 'Eva ringde')`, [companyId, customer])
@@ -58,8 +58,9 @@ async function seedCustomer(customer: string, companyId: string, number: string,
   await db.query(`insert into public.customer_documents(company_id, customer_id, document_type, file_path)
     values($1, $2, 'grid_invoice_suggested', $3), ($1, $2, 'power_of_attorney', $4)`,
   [companyId, customer, `uploads/${customer}/natfaktura.pdf`, `poa/${customer}/fullmakt.pdf`])
-  await db.query(`insert into public.customer_invoices(company_id, customer_id, invoice_reference, invoice_number, status, amount_ex_vat, issued_at, paid_at)
-    values($1, $2, $3, $4, 'paid', 1234.50, $5::timestamptz, $5::timestamptz)`, [companyId, customer, `INV-${number}`, `F-${number}`, archivedAt])
+  // Egen fakturagrupp (invoice_group_v1) utan partnerexport: det enda tillstånd där partnerreferensen saknas.
+  await db.query(`insert into public.customer_invoices(company_id, customer_id, invoice_reference, invoice_number, status, amount_ex_vat, issued_at, paid_at, source_system)
+    values($1, $2, $3, $4, 'paid', 1234.50, $5::timestamptz, $5::timestamptz, 'invoice_group_v1')`, [companyId, customer, `INV-${number}`, `F-${number}`, archivedAt])
   await db.query(`insert into public.customer_readiness_snapshots(company_id, customer_id, source_payload)
     values($1, $2, '{"name":"Eva Ek"}')`, [companyId, customer])
 }

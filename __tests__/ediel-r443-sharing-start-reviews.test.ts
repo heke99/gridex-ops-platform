@@ -63,7 +63,8 @@ beforeAll(async () => {
   await db.exec(migration('20261223200500_sharing_start_reviews.sql'))
   await db.query('INSERT INTO grid_owners VALUES ($1, $2)', [uid(60), '91100'])
   await db.query('INSERT INTO customers VALUES ($1, $2)', [customer, companyA])
-  await db.query(`INSERT INTO metering_points (id, company_id, metering_point_id, metering_method, grid_owner_id) VALUES ($1,$2,$3,'Z04',$4)`, [uid(31), companyA, point, uid(60)])
+  // Mätpunkten hör till en anläggning (site_id är NOT NULL i produktionen).
+  await db.query(`INSERT INTO metering_points (id, company_id, metering_point_id, metering_method, grid_owner_id, site_id) VALUES ($1,$2,$3,'Z04',$4,$5)`, [uid(31), companyA, point, uid(60), uid(41)])
   await db.query(`INSERT INTO test_permissions VALUES ($1,$2,'ediel.energy_sharing.manage'), ($3,$4,'ediel.energy_sharing.manage')`, [operatorA, companyA, operatorB, companyB])
 }, 60_000)
 afterAll(async () => { await db.close() })

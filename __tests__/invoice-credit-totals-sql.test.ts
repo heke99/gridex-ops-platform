@@ -57,10 +57,10 @@ beforeEach(async () => {
   await db.exec(`
     insert into public.companies(id) values ('${companyA}'),('${companyB}');
     insert into public.customer_invoices(id,company_id,customer_id,source_system,status,currency,issued_at,invoice_number,invoice_reference,
-      amount_ex_vat,vat_amount,amount_inc_vat,due_date)
-    values ('${invoiceA}','${companyA}','${customerA}','manual','sent','SEK','2026-11-02T08:00:00Z','F-100','ref-a',300.00,75.00,375.00,'2026-11-30'),
-           ('${invoiceA2}','${companyA}','${customerA}','manual','sent','SEK','2026-11-02T08:00:00Z','F-101','ref-a2',80.00,20.00,100.00,'2026-11-30'),
-           ('${invoiceB}','${companyB}','${customerB}','manual','issued','SEK','2026-11-02T08:00:00Z','F-200','ref-b',100.00,25.00,125.00,'2026-11-30');
+      amount_ex_vat,vat_amount,amount_inc_vat,due_date,partner_invoice_reference)
+    values ('${invoiceA}','${companyA}','${customerA}','manual','sent','SEK','2026-11-02T08:00:00Z','F-100','ref-a',300.00,75.00,375.00,'2026-11-30','ref-a'),
+           ('${invoiceA2}','${companyA}','${customerA}','manual','sent','SEK','2026-11-02T08:00:00Z','F-101','ref-a2',80.00,20.00,100.00,'2026-11-30','ref-a2'),
+           ('${invoiceB}','${companyB}','${customerB}','manual','issued','SEK','2026-11-02T08:00:00Z','F-200','ref-b',100.00,25.00,125.00,'2026-11-30','ref-b');
     insert into public.customer_invoice_lines(id,company_id,invoice_id,description,amount_ex_vat,vat_amount,amount_inc_vat,vat_rate,sort_order)
     values ('${lineEnergy}','${companyA}','${invoiceA}','El',200.00,50.00,250.00,0.25,1),
            ('${lineFee}','${companyA}','${invoiceA}','Fast avgift',100.00,25.00,125.00,0.25,2),

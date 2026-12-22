@@ -11,7 +11,7 @@ import {updateCustomerCaseStatus} from '@/lib/customer-cases/db'
 import {enqueue} from '@/lib/customer-operations/automation.part-1'
 import {emitCustomerOperationEvent} from '@/lib/customers/customerOperationEvents'
 import {createSupplierSwitchEvent} from '@/lib/operations/db'
-import {literal,sql,raw,project,seed,seedCorrectionSource} from './helpers/correctionContextNative'
+import {literal,sql,raw,project,seed,seedCorrectionSource,seedSwitchParties} from './helpers/correctionContextNative'
 import {seedOriginalMailboxNative,recordOriginalMailboxNativeReception} from './helpers/originalMailboxNative'
 import {nationalRescissionNativeChain} from './helpers/nationalRescissionNative'
 import {publishSyntheticRecipientTrust} from './helpers/syntheticCertificateTrust'
@@ -855,7 +855,7 @@ it('outbound accepted projection repair with a changed route and MIME invokes no
  const {getEdielMessageById}=await import('@/lib/ediel/db'),{sendEdielMessageViaSmtp}=await import('@/lib/ediel/transport')
  try{
   await directOutbound(f);expect(provider).toHaveBeenCalledTimes(1)
-  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,environment_type,is_active,target_email) VALUES(${literal(newRoute)},${literal(f.companyId)},'Changed synthetic route','bilateral_test',true,'recipient@example.invalid');
+  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,environment_type,target_system,is_active,target_email) VALUES(${literal(newRoute)},${literal(f.companyId)},'Changed synthetic route','bilateral_test','ediel',true,'recipient@example.invalid');
   INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,transport_security_mode,smtp_to,receiver_email,message_family,business_code)
   SELECT ${literal(newProfile)},company_id,${literal(newRoute)},'Changed synthetic profile',environment,message_standard,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,transport_security_mode,smtp_to,receiver_email,message_family,business_code FROM public.ediel_route_profiles WHERE communication_route_id=${literal(f.routeId)};
   UPDATE public.ediel_messages SET status='queued',message_sent_at=NULL,communication_route_id=${literal(newRoute)},route_profile_id=${literal(newProfile)} WHERE id=${literal(f.messageId)};`)
@@ -1436,9 +1436,11 @@ it('scoped overflow retains an exact witness count without disclosing the oversi
 })
 
 it('switch-event inserts, updates and deletes leave separate immutable facts', async () => {
- const {companyId}=await seed(),eventId=randomUUID()
- sql(`INSERT INTO public.supplier_switch_events(id,company_id,event_type,event_status,message)
-  VALUES(${literal(eventId)},${literal(companyId)},'review','info','Synthetic event');
+ const {companyId}=await seed(),eventId=randomUUID(),requestId=randomUUID(),parties=seedSwitchParties(companyId)
+ sql(`INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,incoming_supplier_name,status)
+  VALUES(${literal(requestId)},${literal(companyId)},${literal(parties.customerId)},${literal(parties.siteId)},${literal(parties.pointId)},${parties.incomingSupplierSql},'draft');
+  INSERT INTO public.supplier_switch_events(id,company_id,switch_request_id,event_type,event_status,message)
+  VALUES(${literal(eventId)},${literal(companyId)},${literal(requestId)},'review','info','Synthetic event');
   UPDATE public.supplier_switch_events SET event_status='success' WHERE id=${literal(eventId)};
   DELETE FROM public.supplier_switch_events WHERE id=${literal(eventId)};`)
  expect(sql(`SELECT jsonb_agg(jsonb_build_object('op',operation,'companyId',company_id,
@@ -1452,9 +1454,9 @@ it('switch-event inserts, updates and deletes leave separate immutable facts', a
 })
 
 it('the real switch-event writer binds the request tenant before E035 capture',async()=>{
- const f=await seed(),other=await seed(),requestId=randomUUID()
- sql(`INSERT INTO public.supplier_switch_requests(id,company_id,status)
-  VALUES(${literal(requestId)},${literal(f.companyId)},'draft');`)
+ const f=await seed(),other=await seed(),requestId=randomUUID(),parties=seedSwitchParties(f.companyId)
+ sql(`INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,incoming_supplier_name,status)
+  VALUES(${literal(requestId)},${literal(f.companyId)},${literal(parties.customerId)},${literal(parties.siteId)},${literal(parties.pointId)},${parties.incomingSupplierSql},'draft');`)
  const event=await createSupplierSwitchEvent(supabaseService,{
   switchRequestId:requestId,eventType:'review',eventStatus:'info',message:'Synthetic owner probe',
  })
@@ -1483,9 +1485,9 @@ it('the real switch-event writer binds the request tenant before E035 capture',a
 })
 
 it('a restrictive switch-event link rolls back a rejected request tombstone', async () => {
- const {companyId}=await seed(),requestId=randomUUID(),eventId=randomUUID()
- sql(`INSERT INTO public.supplier_switch_requests(id,company_id,status)
-  VALUES(${literal(requestId)},${literal(companyId)},'draft');
+ const {companyId}=await seed(),requestId=randomUUID(),eventId=randomUUID(),parties=seedSwitchParties(companyId)
+ sql(`INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,incoming_supplier_name,status)
+  VALUES(${literal(requestId)},${literal(companyId)},${literal(parties.customerId)},${literal(parties.siteId)},${literal(parties.pointId)},${parties.incomingSupplierSql},'draft');
   INSERT INTO public.supplier_switch_events(id,company_id,switch_request_id,event_type)
   VALUES(${literal(eventId)},${literal(companyId)},${literal(requestId)},'review');`)
  expect(()=>sql(`DELETE FROM public.supplier_switch_requests WHERE id=${literal(requestId)}`))
@@ -1558,8 +1560,8 @@ it('customer, site, point, contract and supply graph writes retain process links
   VALUES(${literal(periodId)},${literal(companyId)},${literal(customerId)},${literal(pointId)},${literal(contractId)},'2026-09-20','active');
   INSERT INTO public.customer_contract_events(id,company_id,customer_id,customer_contract_id,event_type)
   VALUES(${literal(contractEventId)},${literal(companyId)},${literal(customerId)},${literal(contractId)},'created');
-  INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,status)
-  VALUES(${literal(switchId)},${literal(companyId)},${literal(customerId)},${literal(siteId)},${literal(pointId)},'draft');
+  INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,incoming_supplier_name,status)
+  VALUES(${literal(switchId)},${literal(companyId)},${literal(customerId)},${literal(siteId)},${literal(pointId)},(SELECT name FROM public.companies WHERE id=${literal(companyId)}),'draft');
   INSERT INTO public.customer_cases(id,company_id,customer_id,site_id,metering_point_id,customer_contract_id,case_type,title)
   VALUES(${literal(caseId)},${literal(companyId)},${literal(customerId)},${literal(siteId)},${literal(pointId)},${literal(contractId)},'other','Synthetic case');
   INSERT INTO public.customer_case_events(id,company_id,customer_case_id,customer_id,event_type,message)
@@ -1662,9 +1664,10 @@ it('customer, site, point, contract and supply graph writes retain process links
   FROM gridex_correction_process.facts WHERE row_id=${literal(pointId)} AND operation='DELETE'`))
   .toEqual({customerId,siteId:nextSiteId,pointId:'735123456789012345'})
 
- const blockedRequest=randomUUID(),blockingEvent=randomUUID()
- sql(`INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,status)
-  VALUES(${literal(blockedRequest)},${literal(companyId)},${literal(customerId)},'draft');
+ // The removed site and point are gone; the blocked request gets its own (NOT NULL in production).
+ const blockedRequest=randomUUID(),blockingEvent=randomUUID(),blockedParties=seedSwitchParties(companyId,customerId)
+ sql(`INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,incoming_supplier_name,status)
+  VALUES(${literal(blockedRequest)},${literal(companyId)},${literal(customerId)},${literal(blockedParties.siteId)},${literal(blockedParties.pointId)},${blockedParties.incomingSupplierSql},'draft');
   INSERT INTO public.supplier_switch_events(id,company_id,switch_request_id,event_type)
   VALUES(${literal(blockingEvent)},${literal(companyId)},${literal(blockedRequest)},'review');`)
  expect(()=>sql(`DELETE FROM public.supplier_switch_requests WHERE id=${literal(blockedRequest)}`))
@@ -1682,8 +1685,8 @@ it('separately committed archive dates retain OLD scope and a rejected sibling l
   VALUES(${literal(customerId)},${literal(companyId)},'Synthetic','Archive');
   INSERT INTO public.customer_sites(id,company_id,customer_id,site_name,facility_id)
   VALUES(${literal(siteId)},${literal(companyId)},${literal(customerId)},'Archive site','735123456789012345');
-  INSERT INTO public.metering_points(id,company_id,customer_id,site_id,meter_point_id)
-  VALUES(${literal(pointId)},${literal(companyId)},${literal(customerId)},${literal(siteId)},'735123456789012345');`)
+  INSERT INTO public.metering_points(id,company_id,customer_id,site_id,meter_point_id,metering_point_id)
+  VALUES(${literal(pointId)},${literal(companyId)},${literal(customerId)},${literal(siteId)},'735123456789012345','735123456789012345');`)
  const archivedAt=sql<string>('SELECT to_jsonb(clock_timestamp())')
  sql(`UPDATE public.customer_sites SET archived_at=${literal(archivedAt)} WHERE id=${literal(siteId)};`)
  expect(()=>sql(`UPDATE public.metering_points SET site_id=${literal(randomUUID())} WHERE id=${literal(pointId)};`))

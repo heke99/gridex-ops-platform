@@ -33,8 +33,8 @@ function wire(input:{sender:string;receiver:string;reference:string;bgm?:string;
 // source, receipt or effect fact is seeded.
 function ackRoute(t:{companyId:string;receiver:string;sender:string}){
  const smtp=assertEdielSmtpReadiness(),route=randomUUID(),profile=randomUUID()
- sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,is_active,target_email)
-  VALUES(${literal(route)},${literal(t.companyId)},'Synthetic missing-BGM ACK route','ediel_ack','bilateral_test',true,'recipient@example.invalid');
+ sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,target_system,is_active,target_email)
+  VALUES(${literal(route)},${literal(t.companyId)},'Synthetic missing-BGM ACK route','ediel_ack','bilateral_test','ediel',true,'recipient@example.invalid');
   INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,sender_ediel_id,receiver_ediel_id,sender_sub_address,receiver_sub_address,application_reference,is_enabled,is_active,transport_security_mode,smtp_to,receiver_email,message_family,business_code,mailbox,smtp_host,smtp_port)
   VALUES(${literal(profile)},${literal(t.companyId)},${literal(route)},'Synthetic missing-BGM ACK profile','test','edifact','edifact',${literal(t.receiver)},${literal(t.sender)},NULL,NULL,'23-DDQ-E66-T',true,true,'unencrypted','recipient@example.invalid','recipient@example.invalid',NULL,NULL,${literal(smtp.from)},${literal(smtp.host)},${literal(smtp.port)})`)
 }

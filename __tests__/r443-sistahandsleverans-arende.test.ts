@@ -16,7 +16,7 @@ import { seedTwoTenants } from './helpers/twoTenantNativeSql'
 const id = (n: number) => `44300000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = id(0xa), B = id(0xb), handlerA = id(0xa1), reviewerA = id(0xa2), readerA = id(0xa3), handlerB = id(0xb1)
 const customerA = id(0xc1), customerB = id(0xc2), gridA = id(0xd1), otherGridA = id(0xd2), gridB = id(0xd3)
-const pointA = id(0xe1), producerA = id(0xe2), pointB = id(0xe3), blankPoint = id(0xe4)
+const pointA = id(0xe1), producerA = id(0xe2), pointB = id(0xe3), blankPoint = id(0xe4), siteA = id(0x5a1), siteB = id(0x5b1)
 const offerSpot = id(0xf1), offerFixed = id(0xf2), contractA = id(0xf3), messageA = id(0xf4), newCustomer = id(0xc3), juneMessage = id(0xf5)
 const ref = { pointA: '735999000000000011', producerA: '735999000000000028', pointB: '735999000000000035', blank: '735999000000000042' }
 const READ = ['switching.read', 'metering.read', 'customers.read'], WRITE = [...READ, 'switching.write', 'metering.write']
@@ -173,13 +173,15 @@ beforeAll(async () => {
   await io.db.exec(`
     update public.companies set org_number='556016-0680', production_ediel_id='11111', test_ediel_id='99999', operating_environment='production' where id='${A}';
     update public.companies set org_number='556036-0793', production_ediel_id='22222', operating_environment='production' where id='${B}';
-    insert into public.grid_owners(id,company_id,name,ediel_id) values ('${gridA}','${A}','Nätbolaget AB','33333'),('${otherGridA}','${A}','Grannätet AB','44444'),('${gridB}','${B}','Nät B','33333');
+    insert into public.grid_owners(id,company_id,name,ediel_id,owner_code) values ('${gridA}','${A}','Nätbolaget AB','33333','33333'),('${otherGridA}','${A}','Grannätet AB','44444','44444'),('${gridB}','${B}','Nät B','33333','33333');
     insert into public.customers(id,company_id,customer_type,full_name) values ('${customerA}','${A}','private','Kund A'),('${newCustomer}','${A}','private','Ny kund'),('${customerB}','${B}','private','Kund B');
-    insert into public.metering_points(id,company_id,customer_id,ediel_metering_point_id,grid_area_code,grid_owner_id,product_direction) values
-      ('${pointA}','${A}','${customerA}','${ref.pointA}','ABC','${gridA}','consumption'),
-      ('${producerA}','${A}','${customerA}','${ref.producerA}','ABC','${gridA}','production'),
-      ('${blankPoint}','${A}','${customerA}','${ref.blank}','ABC','${gridA}',null),
-      ('${pointB}','${B}','${customerB}','${ref.pointB}','ABC','${gridB}','consumption');
+    -- Mätpunkten hör till kundens anläggning och bär sitt mätpunkts-id (NOT NULL i produktionen).
+    insert into public.customer_sites(id,company_id,customer_id,site_name) values ('${siteA}','${A}','${customerA}','Anläggning A'),('${siteB}','${B}','${customerB}','Anläggning B');
+    insert into public.metering_points(id,company_id,customer_id,site_id,metering_point_id,ediel_metering_point_id,grid_area_code,grid_owner_id,product_direction) values
+      ('${pointA}','${A}','${customerA}','${siteA}','${ref.pointA}','${ref.pointA}','ABC','${gridA}','consumption'),
+      ('${producerA}','${A}','${customerA}','${siteA}','${ref.producerA}','${ref.producerA}','ABC','${gridA}','production'),
+      ('${blankPoint}','${A}','${customerA}','${siteA}','${ref.blank}','${ref.blank}','ABC','${gridA}',null),
+      ('${pointB}','${B}','${customerB}','${siteB}','${ref.pointB}','${ref.pointB}','ABC','${gridB}','consumption');
     insert into public.public_contract_offers(id,company_id,public_name,contract_type,energy_direction,is_public,published_at,valid_from,notice_months) values
       ('${offerSpot}','${A}','Rörligt','variable','consumption',true,'2027-06-01T10:00:00Z','2027-06-01',null),
       ('${offerFixed}','${A}','Fast 1 år','fixed','consumption',true,'2027-06-01T10:00:00Z','2027-06-01',null);

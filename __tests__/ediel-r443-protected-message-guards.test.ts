@@ -69,14 +69,14 @@ beforeAll(async () => {
   await db.query(`insert into public.customer_sites(id,company_id,customer_id,site_name,facility_id,protected_identity) values
     ($1,$2,$3,'A','735999260731000007',false),($4,$2,$5,'B','735999260731000014',false),($6,$2,$7,'C','735999260731000021',true)`,
   [site, alfa, person, openSite, neighbour, flaggedSite, flagged])
-  await db.query(`insert into public.metering_points(id,company_id,customer_id,site_id) values($1,$2,$3,$4),($5,$2,$6,$7),($8,$2,$6,$7)`,
+  await db.query(`insert into public.metering_points(id,company_id,customer_id,site_id,metering_point_id) values($1,$2,$3,$4,'735999000000007001'),($5,$2,$6,$7,'735999000000007002'),($8,$2,$6,$7,'735999000000007003')`,
     [point, alfa, person, site, openPoint, neighbour, openSite, leftPoint])
   await db.query(`insert into public.customer_supply_periods(company_id,customer_id,metering_point_id,start_date,end_date) values($1,$2,$3,'2025-01-01','2025-12-31')`, [alfa, person, leftPoint])
-  await db.query(`insert into public.supplier_switch_requests(id,company_id,customer_id) values($1,$2,$3)`, [switchRequest, alfa, person])
+  await db.query(`insert into public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,incoming_supplier_name) values($1,$2,$3,$4,$5,'ALFA')`, [switchRequest, alfa, person, site, point])
   await db.query(`insert into public.grid_owner_data_requests(id,company_id,customer_id,request_scope) values($1,$2,$3,'meter_values')`, [dataRequest, alfa, person])
   await db.query(`insert into public.grid_owner_information_requests(id,company_id,customer_id) values($1,$2,$3)`, [infoRequest, alfa, person])
-  const message = (reference: string, links: Record<string, string>, company = alfa) => db.query(`insert into public.ediel_messages(company_id,direction,message_family,external_reference,raw_payload${
-    Object.keys(links).map(key => `,${key}`).join('')}) values($1,'inbound','PRODAT',$2,'NAD+UD+199001011239+++Skyddet Testperson'${Object.keys(links).map((_, i) => `,$${i + 3}`).join('')})`, [company, reference, ...Object.values(links)])
+  const message = (reference: string, links: Record<string, string>, company = alfa) => db.query(`insert into public.ediel_messages(company_id,direction,message_family,message_code,external_reference,raw_payload${
+    Object.keys(links).map(key => `,${key}`).join('')}) values($1,'inbound','PRODAT','Z04',$2,'NAD+UD+199001011239+++Skyddet Testperson'${Object.keys(links).map((_, i) => `,$${i + 3}`).join('')})`, [company, reference, ...Object.values(links)])
   await message('M-customer', { customer_id: person })
   await message('M-site', { site_id: site })
   await message('M-point', { metering_point_id: point })
@@ -89,11 +89,13 @@ beforeAll(async () => {
   await message('M-open-point', { metering_point_id: openPoint })
   await message('M-unlinked', {})
   await message('M-beta', { customer_id: foreignPerson }, beta)
-  await db.query(`insert into public.ediel_messages(company_id,direction,message_family,external_reference,customer_id,metering_point_id)
-    select $1,'inbound','UTILTS','stor-'||n,case when n%2=0 then $2::uuid end,case when n%2=1 then $3::uuid end from generate_series(1,${BIG}) n`, [alfa, neighbour, openPoint])
+  await db.query(`insert into public.ediel_messages(company_id,direction,message_family,message_code,external_reference,customer_id,metering_point_id)
+    select $1,'inbound','UTILTS','E66','stor-'||n,case when n%2=0 then $2::uuid end,case when n%2=1 then $3::uuid end from generate_series(1,${BIG}) n`, [alfa, neighbour, openPoint])
+  // En begäran har alltid en kund (customer_id är NOT NULL i produktionen): appen skriver anläggningens,
+  // mätpunktens och bytets kund, så M-site, M-point och M-source bär den skyddade kunden.
   await db.query(`insert into public.outbound_requests(company_id,request_type,channel_type,status,external_reference,customer_id,customer_site_id,metering_point_id,source_type,source_id) values
-    ($1,'supplier_switch','email_manual','queued','M-customer',$2,null,null,null,null),($1,'supplier_switch','email_manual','queued','M-site',null,$3,null,null,null),($1,'supplier_switch','email_manual','queued','M-point',null,null,$4,null,null),
-    ($1,'supplier_switch','email_manual','queued','M-source',null,null,null,'supplier_switch_request',$5),($1,'supplier_switch','email_manual','queued','M-open',$6,null,null,null,null)`, [alfa, person, site, point, switchRequest, neighbour])
+    ($1,'supplier_switch','email_manual','queued','M-customer',$2,null,null,null,null),($1,'supplier_switch','email_manual','queued','M-site',$2,$3,null,null,null),($1,'supplier_switch','email_manual','queued','M-point',$2,null,$4,null,null),
+    ($1,'supplier_switch','email_manual','queued','M-source',$2,null,null,'supplier_switch_request',$5),($1,'supplier_switch','email_manual','queued','M-open',$6,null,null,null,null)`, [alfa, person, site, point, switchRequest, neighbour])
   await db.query(`insert into public.manual_inbound_messages(company_id,subject,customer_id,request_id) values($1,'M-customer',$2,null),($1,'M-request',null,$3),($1,'M-open',$4,null)`, [alfa, person, infoRequest, neighbour])
   await db.exec('set session_replication_role = origin; analyze public.ediel_messages')
   const { committedServiceFetch } = await import('./helpers/committedServiceBridge')

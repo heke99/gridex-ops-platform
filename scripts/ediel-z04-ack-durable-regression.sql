@@ -43,8 +43,8 @@ BEGIN
  INSERT INTO public.tenant_ediel_profiles(company_id,environment,market,is_enabled) VALUES(c,'test','electricity',true);
  INSERT INTO public.tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value) VALUES(c,'test',actor,'EdielId',own_ediel_id);
  INSERT INTO public.tenant_actor_roles(company_id,environment,actor_id,role_code) VALUES(c,'test',actor,'electricity_supplier');
- INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,is_active)
- VALUES(route,c,'Synthetic ACK route','ediel_ack','bilateral_test',true);
+ INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,target_system,is_active)
+ VALUES(route,c,'Synthetic ACK route','ediel_ack','bilateral_test','ediel',true);
  INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled)
  VALUES(profile,c,route,'Synthetic ACK profile','test','edifact',own_ediel_id,'12345','23-DDQ-PRODAT',true);
  -- Same physically scoped source as mixedZ04Parts: only LIN2 lacks its own

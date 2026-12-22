@@ -31,8 +31,8 @@ BEGIN
     VALUES(provider,company,'tenant_key','Synthetic staff provider','https://support123.gridex.se','staff-audience',NULL,'{"kty":"RSA","kid":"synthetic","n":"AQAB","e":"AQAB"}'::jsonb,'sub','enforce','staff',true);
   -- The acceptance fixture begins with a committed, delivered canonical intent;
   -- creation/role ceiling and leased delivery are separately tested at their own boundaries.
-  INSERT INTO public.company_invitations(id,company_id,email,invited_user_id,status,expires_at,role_key,membership_role,metadata)
-    VALUES(invitation,company,invitee::text||'@example.invalid',invitee,'pending',now()+interval '1 day','customer_service_agent','support','{}');
+  INSERT INTO public.company_invitations(id,company_id,email,invited_user_id,status,expires_at,role_key,membership_role,metadata,token)
+    VALUES(invitation,company,invitee::text||'@example.invalid',invitee,'pending',now()+interval '1 day','customer_service_agent','support','{}',gen_random_uuid());
   original:=jsonb_build_object('company_id',company,'channel','staff_api','api_client_id',client,'staff_operation','invite');
   INSERT INTO public.canonical_command_results(company_id,command_type,idempotency_key,request_hash,request_payload,result_payload,actor_user_id)
     VALUES(company,'tenant.invitation.create','onboarding-delivered-intent',public.canonical_json_sha256(original),original,jsonb_build_object('invitation_id',invitation),invitee);

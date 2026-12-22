@@ -82,7 +82,7 @@ beforeAll(async () => {
     await insert('customers', { id: customer, company_id: alfa, customer_type: 'private', status: 'active', customer_number: `K-${index + 1}`, full_name: name,
       personal_number: own ? '199001011239' : '198001011230', email: own ? 'hemlig@example.test' : 'granne@example.test', billing_street: street, billing_postal_code: DETAILS[2], billing_city: DETAILS[3] })
     await insert('customer_sites', { id: sites[index], company_id: alfa, customer_id: customer, site_name: street, street, postal_code: DETAILS[2], city: DETAILS[3] })
-    await insert('metering_points', { id: points[index], company_id: alfa, customer_id: customer, site_id: sites[index], customer_site_id: sites[index] })
+    await insert('metering_points', { id: points[index], company_id: alfa, customer_id: customer, site_id: sites[index], customer_site_id: sites[index], metering_point_id: `73599900000000881${index}` })
     await insert('customer_contracts', { id: contract, company_id: alfa, customer_id: customer, contract_name: 'Avtal',
       invoice_recipient: name, billing_street: street, billing_postal_code: DETAILS[2], billing_city: DETAILS[3], billing_country: 'SE' })
     await insert('billing_underlays', { id: underlay, company_id: alfa, customer_id: customer, customer_contract_id: contract, customer_site_id: sites[index], site_id: sites[index],
@@ -93,7 +93,8 @@ beforeAll(async () => {
     // The frozen invoice address of the approved draft.
     await insert('billing_export_run_items', { id: items[index], company_id: alfa, billing_export_run_id: uid(0x12), customer_id: customer, invoice_recipient: name,
       invoice_address_snapshot: { recipient: name, email: null, street, postal_code: DETAILS[2], city: DETAILS[3], country: 'SE' } })
-    await insert('customer_invoices', { id: invoice, company_id: alfa, customer_id: customer, invoice_export_item_id: items[index], invoice_reference: `REF-${index + 1}`, price_area_code: 'SE3',
+    await insert('customer_invoices', { id: invoice, company_id: alfa, customer_id: customer, invoice_export_item_id: items[index], invoice_reference: `REF-${index + 1}`,
+      partner_invoice_reference: `pending:${items[index]}`, price_area_code: 'SE3',
       calculation_snapshot: {}, calculation_snapshot_sha256: calculation, total_kwh: 10, amount_inc_vat: 125, status: 'draft', metadata: { approval } })
   }
   await db.exec(`alter table public.customer_sites enable trigger customer_sites_protected_identity_flag;
@@ -109,8 +110,8 @@ beforeAll(async () => {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method !== 'POST' || !/\/partner_exports(\?|$)/.test(String(input))) return bridge(input, init)
     try {
-      await io.db.query(`insert into public.partner_exports(company_id,customer_id,site_id,export_kind,target_system,status,payload,created_by,updated_by)
-        select r.company_id,r.customer_id,r.site_id,r.export_kind,r.target_system,r.status,r.payload,r.created_by,r.updated_by from jsonb_populate_record(null::public.partner_exports,$1) r`, [String(init.body)])
+      await io.db.query(`insert into public.partner_exports(company_id,customer_id,site_id,export_kind,target_system,status,payload,created_by,updated_by,adapter_key,payload_version)
+        select r.company_id,r.customer_id,r.site_id,r.export_kind,r.target_system,r.status,r.payload,r.created_by,r.updated_by,r.adapter_key,r.payload_version from jsonb_populate_record(null::public.partner_exports,$1) r`, [String(init.body)])
     } catch (error) { return Response.json({ code: (error as { code?: string }).code, message: (error as Error).message }, { status: 400 }) }
     return Response.json((await io.db.query('select * from public.partner_exports order by created_at desc limit 1')).rows[0], { status: 201 })
   })
@@ -157,7 +158,7 @@ describe('fakturering av en skyddad kund (R19, ägarbeslut 2026-12-22)', () => {
     const base = { actorUserId: ordinary, customerId: person, siteId: sites[0], exportKind: 'customer_snapshot' as const }
     const other = createPartnerExport({ ...base, targetSystem: 'annat_system' })
     await expect(other).rejects.toThrow('Exporten kan bara lämnas till faktureringspartnern.')
-    await expect(io.db.query(`insert into public.partner_exports(company_id,customer_id,export_kind,target_system,status) values($1,$2,'customer_snapshot','annat_system','queued')`, [alfa, person])).rejects.toThrow('customer_processing_restricted')
+    await expect(io.db.query(`insert into public.partner_exports(company_id,customer_id,export_kind,target_system,status,adapter_key,payload_version) values($1,$2,'customer_snapshot','annat_system','queued','gridex_billing_partner_v1','partner_export_v4c')`, [alfa, person])).rejects.toThrow('customer_processing_restricted')
     expect(await rows('select 1 from public.partner_exports')).toEqual([])
     const sent = await createPartnerExport({ ...base, targetSystem: 'billing_partner' })
     const [stored] = await rows<{ payload: unknown }>('select payload from public.partner_exports where id=$1', [sent.id])
@@ -198,6 +199,6 @@ describe('fakturering av en skyddad kund (R19, ägarbeslut 2026-12-22)', () => {
       values($1,$2,'GDPR18-20261222-ABCDEF01','controller','customer','accuracy_contested','Kunden bestrider uppgifterna.','{identity_master}','{invoice_export,partner_export}',now()-interval '1 day',$3,'2027-01-31',$3)`, [alfa, person, handler])
     await io.db.exec('set session_replication_role = origin')
     expect([await restricted(person), await restricted(neighbour)]).toEqual([true, false])
-    await expect(io.db.query(`insert into public.partner_exports(company_id,customer_id,export_kind,target_system,status) values($1,$2,'customer_snapshot','billing_partner','queued')`, [alfa, person])).rejects.toThrow('customer_processing_restricted')
+    await expect(io.db.query(`insert into public.partner_exports(company_id,customer_id,export_kind,target_system,status,adapter_key,payload_version) values($1,$2,'customer_snapshot','billing_partner','queued','gridex_billing_partner_v1','partner_export_v4c')`, [alfa, person])).rejects.toThrow('customer_processing_restricted')
   }, 30_000)
 })

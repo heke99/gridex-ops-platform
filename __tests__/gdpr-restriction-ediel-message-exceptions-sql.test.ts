@@ -20,7 +20,7 @@ const id = (n: number) => `38000000-0000-4000-8000-${n.toString(16).padStart(12,
 const company = id(1), otherCompany = id(2)
 const handler = id(3), foreignHandler = id(4)
 const eva = id(10), foreignCustomer = id(13)
-const contract = id(30), site = id(31)
+const contract = id(30), site = id(31), meteringPoint = id(32)
 const GRID = '7359991000001', SUPPLIER = '7359992000001'
 const Z03_PAYLOAD = `UNH+1+PRODAT:D:97A:UN:E5SE1B'BGM+Z03'NAD+UD+++Eva Ek'NAD+DP++++Gatan 1+Ort++12345+SE'UNT+5+1'`
 
@@ -73,10 +73,11 @@ async function sendAttempt(itemId: string, companyId = company): Promise<'held' 
 
 async function switchRequest(input: { processType: string; start: string; contractId?: string | null; variant?: string }, companyId = company, customerId = eva) {
   const requestId = id(seq++)
-  await db.query(`insert into public.supplier_switch_requests(id, company_id, customer_id, customer_site_id, requested_start_date,
-      process_type, z03_variant, prodat_variant, customer_contract_id, contract_id)
-    values($1, $2, $3, $4, $5, $6, $7, $7, $8, $8)`,
-  [requestId, companyId, customerId, site, input.start, input.processType, input.variant ?? null, input.contractId ?? null])
+  // Ett bytesärende har alltid anläggning, mätpunkt och ny leverantör (NOT NULL i produktionen).
+  await db.query(`insert into public.supplier_switch_requests(id, company_id, customer_id, site_id, customer_site_id, metering_point_id,
+      incoming_supplier_name, requested_start_date, process_type, z03_variant, prodat_variant, customer_contract_id, contract_id)
+    values($1, $2, $3, $4, $4, $9, 'Syntetisk Elhandel AB', $5, $6, $7, $7, $8, $8)`,
+  [requestId, companyId, customerId, site, input.start, input.processType, input.variant ?? null, input.contractId ?? null, meteringPoint])
   return requestId
 }
 

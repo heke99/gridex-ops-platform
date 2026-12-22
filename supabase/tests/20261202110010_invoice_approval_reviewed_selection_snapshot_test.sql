@@ -48,9 +48,9 @@ insert into auth.users(id,email_confirmed_at) values ('a2000000-0000-4000-8000-0
 insert into public.user_profiles(id,user_status) values ('a2000000-0000-4000-8000-000000000010','active');
 insert into public.customers(id,company_id,customer_number,name,customer_type,personal_number) values
   ('a2000000-0000-4000-8000-000000000020','a2000000-0000-4000-8000-000000000001','A-1','Reviewed customer','private','19900101-1234');
-insert into public.customer_contracts(id,company_id,contract_name,starts_at,binding_months) values
-  ('a2000000-0000-4000-8000-000000000030','a2000000-0000-4000-8000-000000000001','Reviewed contract','2026-01-01',12),
-  ('a2000000-0000-4000-8000-000000000031','a2000000-0000-4000-8000-000000000002','Foreign contract','2026-01-01',36);
+insert into public.customer_contracts(id,company_id,customer_id,contract_name,starts_at,binding_months) values
+  ('a2000000-0000-4000-8000-000000000030','a2000000-0000-4000-8000-000000000001','a2000000-0000-4000-8000-000000000020','Reviewed contract','2026-01-01',12),
+  ('a2000000-0000-4000-8000-000000000031','a2000000-0000-4000-8000-000000000002','a2000000-0000-4000-8000-000000000021','Foreign contract','2026-01-01',36);
 insert into public.billing_underlays(id,company_id,customer_id,customer_contract_id,status,readiness_status,missing_values_count,total_kwh,price_area) values
   ('a2000000-0000-4000-8000-000000000040','a2000000-0000-4000-8000-000000000001','a2000000-0000-4000-8000-000000000020',
    'a2000000-0000-4000-8000-000000000030','validated','ready',0,10,'SE3');

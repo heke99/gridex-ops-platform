@@ -123,8 +123,8 @@ async function fixture(shape: Shape = 'canonical16', invitation: 'nullable' | 'r
     await db.query('insert into auth.sessions values($1)', [id])
     await db.query('insert into auth.refresh_tokens values($1)', [id])
     await db.query("insert into public.account_closure_test_history values($1,'Retained history')", [id])
-    if (invitation === 'noColumn') await db.query("insert into public.company_invitations(company_id,email) values($1,'synthetic@example.invalid')", [company])
-    else await db.query("insert into public.company_invitations(company_id,email,invited_user_id) values($1,'synthetic@example.invalid',$2)", [company, id])
+    if (invitation === 'noColumn') await db.query("insert into public.company_invitations(company_id,email,membership_role,token) values($1,'synthetic@example.invalid','member',gen_random_uuid())", [company])
+    else await db.query("insert into public.company_invitations(company_id,email,membership_role,token,invited_user_id) values($1,'synthetic@example.invalid','member',gen_random_uuid(),$2)", [company, id])
   }
   await db.exec('delete from public.account_closure_test_profile_updates')
   return { db, beforeContract, beforeColumns, beforeImage }
@@ -207,7 +207,10 @@ describe('actual account closure across profile generations', () => {
 
   it.each(['membership_role', 'role', 'role_key'] as const)('keeps the active owner blocker through %s', async field => {
     const { db } = await fixture('selectedOps26')
-    await db.query('update public.company_memberships set membership_role=null,role=null,role_key=null where user_id=$1', [target])
+    // membership_role är NOT NULL (prod, r443). Reservkedjan role/role_key gäller den historiska formen där
+    // membership_role saknades, så den formen återskapas uttryckligen, som status-vakten nedan.
+    if (field !== 'membership_role') await db.exec('alter table public.company_memberships alter column membership_role drop not null')
+    await db.query(`update public.company_memberships set membership_role=${field === 'membership_role' ? "'owner'" : 'null'},role=null,role_key=null where user_id=$1`, [target])
     await db.query(`update public.company_memberships set ${field}='owner' where user_id=$1`, [target])
     const before = await state(db)
     await expect(invoke(db)).rejects.toMatchObject({ code: 'P0001', message: 'Active companies must be transferred or archived first' })

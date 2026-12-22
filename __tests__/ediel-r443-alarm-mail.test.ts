@@ -43,8 +43,9 @@ const outbox = () => rows<{ company_id: string; to_email: string; status: string
   `select company_id, to_email, status, attempts, blocked_reason from tenant_email_outbox order by created_at, to_email`)
 const age = () => seed(`update tenant_email_outbox set created_at = created_at - interval '6 minutes'`)
 
-const task = (n: number, type = 'ediel_response_risk', company = COMPANY, extra = '') => seed(`insert into customer_operation_tasks(id,company_id,task_type,status,priority,title,description,due_at,metadata)
-  values ('${id(n)}','${company}','${type}','open','critical','${CUSTOMER} ${PERSONAL}','${ADDRESS} ${POINT}','2026-11-18T10:34:00Z',
+// Uppgiften gäller en kund i bolaget (customer_id krävs utanför routebeslutets uppgifter).
+const task = (n: number, type = 'ediel_response_risk', company = COMPANY, extra = '') => seed(`insert into customer_operation_tasks(id,company_id,customer_id,task_type,status,priority,title,description,due_at,metadata)
+  values ('${id(n)}','${company}','${company === COMPANY ? id(21) : id(22)}','${type}','open','critical','${CUSTOMER} ${PERSONAL}','${ADDRESS} ${POINT}','2026-11-18T10:34:00Z',
   '{"eventKey":"${n}","lastResortTaskKey":"${n}","answer":"APERAK","environment":"production","edielMessageId":"${id(500 + n)}","lastResortCaseId":"${id(600 + n)}","draft":"${CUSTOMER}"}'${extra})`)
 const unresolved = (n: number, cause = 'party_unclear') => seed(`insert into ediel_unresolved_items(id,company_id,issue_type,severity,status,environment,reason,raw_payload,extracted_identifiers)
   values ('${id(n)}',null,'ediel_response_risk','critical','open','production','${CUSTOMER}','${POINT}','{"responseRisk":{"eventKey":"${id(n)}","cause":"${cause}","dueAt":"2026-11-18T10:34:00Z"}}')`)
@@ -63,6 +64,7 @@ beforeAll(async () => {
   const users = [[CONTACT, 'drift@bolag.test'], [HANDLER, 'cert@bolag.test'], [ADMIN, 'admin@plattform.test']]
   await seed(`${users.map(([user, email]) => `insert into auth.users(id,email) values ('${user}','${email}'); insert into user_profiles(id,email,user_status) values ('${user}','${email}','active')`).join(';')};
     insert into companies(id,name,status,operations_contact) values ('${COMPANY}','Bolag A','active','{"email":"Drift@bolag.test"}'),('${OTHER}','Bolag B','active','{}'),('${PLATFORM}','Plattformsbolaget','active','{}');
+    insert into customers(id,company_id,full_name,status) values ('${id(21)}','${COMPANY}','${CUSTOMER}','active'),('${id(22)}','${OTHER}','Kund B','active');
     insert into company_memberships(company_id,user_id,status,is_active,accepted_at,role_key) values ('${COMPANY}','${CONTACT}','active',true,now(),'operations'),('${COMPANY}','${HANDLER}','active',true,now(),'operations');
     insert into company_capabilities(company_id,capability_code,enabled,readiness_status) select c, 'email_outbound', true, 'ready' from unnest(array['${COMPANY}','${OTHER}','${PLATFORM}']::uuid[]) c;
     insert into admin_users(user_id,role,is_active) values ('${ADMIN}','super_admin',true)`)
