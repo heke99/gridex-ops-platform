@@ -231,7 +231,7 @@ function cases():Case[]{
  }
  {
   const sender=s()
-  const bad=row(a,'test',mscons({sender,env:'test',interchange:i()}),'MSCONS')
+  const bad=row(a,'test',mscons({sender,env:'test',interchange:i()}),'OTHER')
   const testRow=row(b,'test',utilts({sender,env:'test',interchange:i(),document:d(),ide:t()}))
   const prodRow=row(b,'production',utilts({sender,env:'production',interchange:i(),document:d(),ide:t()}))
   list.push({name:'an unqualified legacy row blocks its environment until it is gone',legacy:[bad],
@@ -447,7 +447,7 @@ INSERT INTO public.ediel_business_references(company_id,reference_type,reference
  SELECT CASE WHEN n%2=0 THEN ${lit(first)}::uuid ELSE ${lit(second)}::uuid END,CASE WHEN n%2=0 THEN 'UNB' ELSE 'BGM' END,${lit(`${run}-BR`)}||n,'UTILTS','synthetic',gen_random_uuid()
  FROM generate_series(1,${n}) n;
 INSERT INTO public.outbound_requests(company_id,request_type,external_reference,dispatch_batch_key)
- SELECT CASE WHEN n%2=0 THEN ${lit(first)}::uuid ELSE ${lit(second)}::uuid END,'synthetic_query_plan',${lit(`${run}-OX`)}||n,${lit(`${run}-DB`)}||(n/10)
+ SELECT CASE WHEN n%2=0 THEN ${lit(first)}::uuid ELSE ${lit(second)}::uuid END,'switch_information_request',${lit(`${run}-OX`)}||n,${lit(`${run}-DB`)}||(n/10)
  FROM generate_series(1,${n}) n;
 SET LOCAL session_replication_role=origin;
 ANALYZE public.ediel_messages;ANALYZE public.ediel_business_references;ANALYZE public.outbound_requests;
