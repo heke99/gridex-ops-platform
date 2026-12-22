@@ -32,6 +32,7 @@ import type { PowerOfAttorneyRow, CustomerAuthorizationDocumentRow, CustomerBloc
 import type { CustomerAddressRow, CustomerContactRow } from "@/types/customers"
 import { readCustomerMeterImportOutcomes } from "@/lib/billing/readCustomerMeterImportOutcomes"
 import CustomerBillingMeteringCard from "@/components/admin/customers/CustomerBillingMeteringCard"
+import CustomerInvoicesCard from "@/components/admin/customers/CustomerInvoicesCard"
 import CustomerPendingCreditCard from "@/components/admin/customers/CustomerPendingCreditCard"
 import CustomerSwitchOperationsCard from "@/components/admin/customers/CustomerSwitchOperationsCard"
 import CustomerContractsCard from "@/components/admin/customers/CustomerContractsCard"
@@ -1122,6 +1123,7 @@ export async function CustomerAdminDetailPage({
               outboundRequests={outboundRequests}
               isPlatformAdmin={isPlatformAdmin}
             />
+            <CustomerInvoicesCard companyId={customerCompanyId} customerId={id} canReadBilling={canReadBilling} />
             <CustomerPendingCreditCard companyId={customerCompanyId} customerId={id} canReadBilling={canReadBilling} />
           </div>
         </SectionAnchor>

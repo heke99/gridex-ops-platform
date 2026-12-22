@@ -242,7 +242,7 @@ export async function listPortalInvoices(
 }
 
 export async function getPortalInvoiceDetail(
-  context: CustomerPortalContext,
+  context: Pick<CustomerPortalContext, 'companyId' | 'customerIds'>,
   invoiceId: string,
   options: { loadLines?: boolean } = {},
 ): Promise<{
