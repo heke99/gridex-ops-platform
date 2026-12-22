@@ -332,11 +332,13 @@ async function loadNeighbourMonthClaims(
   const otherMonth = new Set<string>();
   for (let index = 0; index < underlayIds.length; index += RECONCILIATION_PAGE_SIZE) {
     const response = await (tenantDb(companyId).from("billing_underlays")
-      .select("id,underlay_year,underlay_month") as ReturnType<ReturnType<typeof supabaseService.from>["select"]>)
+      .select("id,underlay_year,underlay_month,rebilled_month:payload->>rebilled_month") as ReturnType<ReturnType<typeof supabaseService.from>["select"]>)
       .in("id", underlayIds.slice(index, index + RECONCILIATION_PAGE_SIZE));
     if (response.error) throw response.error;
     for (const row of (response.data ?? []) as JsonRecord[]) {
-      if (Number(row.underlay_year) !== year || Number(row.underlay_month) !== month) otherMonth.add(String(row.id));
+      // A rebilled period is stored in a later month but still covers its own.
+      const own = text(row.rebilled_month) ?? `${row.underlay_year}-${String(row.underlay_month).padStart(2, "0")}`;
+      if (own !== `${year}-${String(month).padStart(2, "0")}`) otherMonth.add(String(row.id));
     }
   }
   for (const { side, item } of found) {
@@ -859,6 +861,8 @@ async function reviewLockedEstimateReconciliations(input: {
     // its stored lines are the credit authority. The pair is stored at once:
     // the credit takes exactly those lines, the final invoice is recalculated.
     const issued = await issuedPreliminaryInvoice(input.companyId, originalId, customerId);
+    // Invoiced again after a full credit: the new invoice already has the metered values.
+    if (issued.kind === "missing" && await isRebilled(input.companyId, originalId)) continue;
     if (issued.kind !== "found") {
       reviews.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
         sourceRows: finalRows.length,
@@ -910,6 +914,28 @@ async function isUnbilledUnderlay(companyId: string, underlayId: string): Promis
   if (runs.error) throw runs.error;
   if (invoices.error) throw invoices.error;
   return (runs.data ?? []).length === 0 && (invoices.data ?? []).length === 0;
+}
+
+async function isRebilled(companyId: string, underlayId: string): Promise<boolean> {
+  const { data, error } = await tenantSelect(companyId, "billing_underlays", "id").eq("payload->>rebill_of", underlayId).limit(1);
+  if (error) throw error;
+  return (data ?? []).length > 0;
+}
+
+/** The planned underlays without the periods that have been invoiced again on an underlay of their own (invoiceRebill.ts). */
+async function withoutRebilledPeriods<T extends { underlay: JsonRecord }>(companyId: string, billingMonth: string, stores: T[]): Promise<T[]> {
+  if (stores.length === 0) return stores;
+  const rebilled = await paginatedRows<JsonRecord>(async (from, to) => {
+    const { data, error } = await tenantSelect(companyId, "billing_underlays", "customer_id,metering_point_id,energy_direction,payload")
+      .eq("payload->>rebilled_month", billingMonth).order("id", { ascending: true }).range(from, to);
+    return { data: (data ?? []) as unknown as JsonRecord[], error };
+  });
+  return stores.filter(({ underlay }) => !rebilled.some((row) => {
+    const payload = object(row.payload);
+    return payload.rebilled_month === billingMonth && row.customer_id === underlay.customer_id && row.metering_point_id === underlay.metering_point_id && row.energy_direction === underlay.energy_direction &&
+      Date.parse(String(payload.billing_period_start_instant)) < Date.parse(String(underlay.billing_period_end)) &&
+      Date.parse(String(payload.billing_period_end_instant)) > Date.parse(String(underlay.billing_period_start));
+  }));
 }
 
 const ISSUED_INVOICE_STATUSES = ["issued", "sent", "paid", "overdue"];
@@ -1096,7 +1122,11 @@ type GenerateUnderlaysInput = {
   intentKey?: string;
   /** N26: also return the estimates staff can approve for periods without metering values. */
   proposeEstimates?: boolean;
+  /** Only plan: the commands are put here and nothing is stored (invoiceRebill.ts). */
+  plan?: UnderlayPlan;
 };
+
+export type UnderlayPlan = { stores: Array<{ underlay: JsonRecord; items: JsonRecord[]; result: Omit<UnderlayResult, "underlayId"> }>; warnings: string[] };
 
 function isPriceTimelineConflict(issue: JsonRecord): boolean {
   return issue.code === "PT409" && issue.message === "billing_price_timeline_changed";
@@ -1165,6 +1195,13 @@ export async function generateBillingUnderlaysForMonth(input: GenerateUnderlaysI
   }
 }
 
+/** The month's underlays as they would be calculated now, without storing anything. */
+export async function planBillingUnderlays(input: Omit<GenerateUnderlaysInput, "plan" | "automationRun" | "intentKey">): Promise<UnderlayPlan> {
+  const plan: UnderlayPlan = { stores: [], warnings: [] };
+  await generateBillingUnderlaysOnce({ ...input, plan });
+  return plan;
+}
+
 async function generateBillingUnderlaysOnce(
   input: GenerateUnderlaysInput,
   isolateTimelineConflicts = false,
@@ -1173,7 +1210,8 @@ async function generateBillingUnderlaysOnce(
     throw new Error("billing_underlay_intent_scope_invalid");
   }
   await assertPlatformSchemaReady();
-  await assertBillingPeriodOpen({
+  // A plan is stored in another, open month.
+  if (!input.plan) await assertBillingPeriodOpen({
     companyId: input.companyId,
     billingMonth: input.billingMonth,
   });
@@ -1202,7 +1240,7 @@ async function generateBillingUnderlaysOnce(
 
   const bounds = stockholmMonthBounds(input.billingMonth);
   const normalTime = edielNormalTimeMonth(input.billingMonth);
-  const estimationEnabled = await companyEstimatesMissingConsumption(input.companyId);
+  const estimationEnabled = !input.plan && await companyEstimatesMissingConsumption(input.companyId);
   const allPeriods = await loadSupplyPeriods(
     input.companyId,
     bounds.start.slice(0, 10),
@@ -2067,6 +2105,13 @@ async function generateBillingUnderlaysOnce(
     }
   }
 
+  if (input.plan) {
+    input.plan.stores.push(...pendingStores);
+    input.plan.warnings.push(...results.flatMap((row) => row.warnings));
+    return { billingMonth: input.billingMonth, scope: { customerId: customerScope, meteringPointId: meteringPointScope },
+      sourceTable: "normalized_metering_values" as const, sourceRows: values.length, underlays: 0, readyForPricing: 0, needsReview: 0, results: [] };
+  }
+
   // The preference controls new estimates. Locked estimates still need review when final values arrive.
   const reviews = await reviewLockedEstimateReconciliations({
     companyId: input.companyId,
@@ -2094,7 +2139,7 @@ async function generateBillingUnderlaysOnce(
   // After one full replan, omit only contracts named by the transactional writer;
   // source corrections are isolated per command below (FK-05).
   // Each refusal rolls back the whole attempt and removes at least one planned command.
-  let eligibleStores = pendingStores;
+  let eligibleStores = await withoutRebilledPeriods(input.companyId, input.billingMonth, pendingStores);
   type PendingStore = (typeof pendingStores)[number];
   const settledStores = new Set<PendingStore>();
 

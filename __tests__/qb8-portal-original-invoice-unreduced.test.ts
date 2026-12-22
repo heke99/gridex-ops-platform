@@ -46,8 +46,8 @@ describe('QB8-1 originalfakturan visar alltid hela beloppet att betala', () => {
       { id: ORIGINAL, amount_inc_vat: 1000, currency: 'SEK' },
       { id: NEXT, amount_inc_vat: 500, currency: 'SEK' },
     ])
-    expect(rpc.calls).toEqual([{ name: 'gridex_invoice_credit_totals_v2',
-      args: { p_company_id: COMPANY, p_invoice_ids: [ORIGINAL, NEXT] } }])
+    expect(rpc.calls).toEqual(['gridex_invoice_credit_totals_v2', 'gridex_invoice_rebill_links_v1'].map(name => ({ name,
+      args: { p_company_id: COMPANY, p_invoice_ids: [ORIGINAL, NEXT] } })))
     expect(original).toMatchObject({ amount_inc_vat: 1000, remaining_amount: 1000 })
     expect(original).not.toHaveProperty('amount_to_pay')
     expect(portalInvoiceCreditLine(original)).toBeNull()
@@ -80,7 +80,7 @@ describe('QB8-1 originalfakturan visar alltid hela beloppet att betala', () => {
     const [original, unknown] = await withInvoiceCreditTotals(COMPANY, [
       { id: ORIGINAL, amount_inc_vat: 1000 }, { id: NEXT, amount_inc_vat: 500 },
     ])
-    expect(rpc.calls.map(call => call.name)).toEqual(['gridex_invoice_credit_totals_v2', 'gridex_invoice_credit_totals_v1'])
+    expect(rpc.calls.map(call => call.name)).toEqual(['gridex_invoice_credit_totals_v2', 'gridex_invoice_credit_totals_v1', 'gridex_invoice_rebill_links_v1'])
     expect(original).toMatchObject({ credited_amount: 200, remaining_amount: 1000 })
     expect(unknown).toMatchObject({ credited_amount: null, remaining_amount: null })
   })

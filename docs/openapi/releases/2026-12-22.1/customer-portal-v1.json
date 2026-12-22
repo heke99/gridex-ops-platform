@@ -15631,6 +15631,17 @@
               }
             }
           },
+          "replaces_invoice_number": {
+            "type": "string",
+            "description": "Present only when this invoice replaces an invoice that was credited in full: the number of the credited invoice."
+          },
+          "replaced_by_invoice_numbers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Present only when this invoice was credited in full and invoiced again: the numbers of the issued invoices that replace it (one per facility for a consolidated invoice)."
+          },
           "currency": {
             "type": "string"
           },

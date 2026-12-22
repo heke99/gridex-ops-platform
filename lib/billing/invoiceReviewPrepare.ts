@@ -8,6 +8,7 @@ import { invoiceDeliveryMode, resolveInvoiceDeliveryFor, type InvoiceDeliveryCon
 import { createHash, randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
+import { readRebilledUnderlayIds } from '@/lib/billing/invoiceRebillLinks'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import {
   calculateUnderlayPricingWithCore,
@@ -59,7 +60,7 @@ function monthParts(value: string) {
 async function loadUnderlays(companyId: string, billingMonth: string, includeSeriesBasis: boolean,
   scope: { customerId: string | null; underlayId: string | null } = { customerId: null, underlayId: null }) {
   const { year, month } = monthParts(billingMonth)
-  const columns = 'id,company_id,customer_id,site_id,customer_site_id,metering_point_id,contract_id,customer_contract_id,underlay_year,underlay_month,status,readiness_status,total_kwh,currency,billing_period_start,billing_period_end,missing_values_count,source_meter_value_count,price_area,pricing_snapshot_id,contract_price_snapshot_id,price_plan_id,price_plan_version_id,billing_block_reason,billing_configuration_snapshot_sha256,portfolio_id,portfolio_monthly_settlement_id,portfolio_settlement_revision,portfolio_settlement_sha256,vat_rate,energy_direction,settlement_type,source_system'
+  const columns = 'id,company_id,customer_id,site_id,customer_site_id,metering_point_id,contract_id,customer_contract_id,underlay_year,underlay_month,status,readiness_status,total_kwh,currency,billing_period_start,billing_period_end,missing_values_count,source_meter_value_count,price_area,pricing_snapshot_id,contract_price_snapshot_id,price_plan_id,price_plan_version_id,billing_block_reason,billing_configuration_snapshot_sha256,portfolio_id,portfolio_monthly_settlement_id,portfolio_settlement_revision,portfolio_settlement_sha256,vat_rate,energy_direction,settlement_type,source_system,rebill_of:payload->>rebill_of'
   return readInvoiceReviewPages(afterId => {
     const source = supabaseService.from('billing_underlays')
     const select = includeSeriesBasis
@@ -735,7 +736,9 @@ export async function prepareInvoiceDraftsForReview(input: {
   const includeSeriesBasis = Boolean(input.freshPriceableUnderlayIds?.length && input.priceTimelineReviewContractIds?.length)
   const allUnderlays = await loadUnderlays(input.companyId, input.billingMonth, includeSeriesBasis,
     { customerId: customerScope, underlayId: underlayScope })
-  const underlays = allUnderlays.filter((row) =>
+  // An underlay that was replaced by a new one is never invoiced (invoiceRebill.ts).
+  const replacedUnderlays = await readRebilledUnderlayIds(input.companyId, allUnderlays.map((row) => String(row.id)))
+  const underlays = allUnderlays.filter((row) => !replacedUnderlays.has(String(row.id)) &&
     (!customerScope || text(row.customer_id) === customerScope) &&
     (!underlayScope || text(row.id) === underlayScope),
   )
@@ -762,7 +765,8 @@ export async function prepareInvoiceDraftsForReview(input: {
   const groupedByCustomer = new Map<string, Row[]>()
   const groupUnderlayIds = new Set<string>()
   // A preliminary invoice and its settlement are invoices of their own: the credit takes the whole preliminary invoice.
-  const separateCustomers = new Set<string>()
+  // So is a new invoice for a credited period.
+  const separateCustomers = new Set<string>(allUnderlays.filter((row) => replacedUnderlays.has(String(row.id))).map((row) => String(row.customer_id)))
   const separateUnderlayIds = new Set<string>()
   for (const underlay of underlays) {
     const contractId = text(underlay.customer_contract_id) ?? text(underlay.contract_id)
@@ -771,7 +775,7 @@ export async function prepareInvoiceDraftsForReview(input: {
     if (!contractId || !customerId || !underlayId || contracts.get(contractId)?.consolidated_invoice !== true ||
       (text(underlay.energy_direction) ?? 'consumption') !== 'consumption' ||
       (text(underlay.settlement_type) ?? 'invoice') !== 'invoice') continue
-    if ((text(underlay.source_system) ?? '').includes('consumption_estimate')) {
+    if ((text(underlay.source_system) ?? '').includes('consumption_estimate') || text(underlay.rebill_of)) {
       separateCustomers.add(customerId)
       separateUnderlayIds.add(underlayId)
       continue

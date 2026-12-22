@@ -100,6 +100,8 @@ async function db(input: RequestInfo | URL, init?: RequestInit) {
     rows = issuedInvoices
   } else if (table === 'customer_invoice_lines') {
     rows = storedLines.filter(row => `eq.${row.invoice_id}` === url.searchParams.get('invoice_id'))
+  } else if (table === 'billing_underlays' && (url.searchParams.has('payload->>rebill_of') || url.searchParams.has('payload->>rebilled_month'))) {
+    rows = [] // nothing is invoiced again here
   } else if (table === 'billing_underlays') {
     if (url.searchParams.has('payload->>reconciliation_of')) {
       const originals = url.searchParams.get('payload->>reconciliation_of')?.slice(4, -1).split(',')

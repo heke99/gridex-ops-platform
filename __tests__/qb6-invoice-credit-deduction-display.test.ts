@@ -43,7 +43,7 @@ beforeEach(() => {
 describe('QB6-4 avdragna kreditnotor och belopp att betala visas', () => {
   it('kundportalen får avdragen och beloppet att betala med en bolagsavgränsad läsning', async () => {
     const [invoice] = await withInvoiceCreditTotals(COMPANY, [{ id: INVOICE, amount_inc_vat: 500, currency: 'SEK' }])
-    expect(rpc.calls).toEqual([{ name: 'gridex_invoice_credit_totals_v2', args: { p_company_id: COMPANY, p_invoice_ids: [INVOICE] } }])
+    expect(rpc.calls).toEqual(['gridex_invoice_credit_totals_v2', 'gridex_invoice_rebill_links_v1'].map(name => ({ name, args: { p_company_id: COMPANY, p_invoice_ids: [INVOICE] } })))
     // QB8-1: remaining_amount is what this invoice asks the customer to pay, after the deduction.
     expect(invoice).toMatchObject({ amount_inc_vat: 500, credited_amount: 0, remaining_amount: 145,
       credit_deducted_amount: 355, amount_to_pay: 145 })
@@ -72,7 +72,7 @@ describe('QB6-4 avdragna kreditnotor och belopp att betala visas', () => {
     rpc.v2Missing = true
     rpc.calls = []
     const [legacy] = await withInvoiceCreditTotals(COMPANY, [{ id: INVOICE, currency: 'SEK' }])
-    expect(rpc.calls.map(call => call.name)).toEqual(['gridex_invoice_credit_totals_v2', 'gridex_invoice_credit_totals_v1'])
+    expect(rpc.calls.map(call => call.name)).toEqual(['gridex_invoice_credit_totals_v2', 'gridex_invoice_credit_totals_v1', 'gridex_invoice_rebill_links_v1'])
     expect(legacy).toEqual({ id: INVOICE, currency: 'SEK', credited_amount: 0, remaining_amount: 500 })
   })
 

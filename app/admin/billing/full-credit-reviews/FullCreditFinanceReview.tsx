@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { z } from 'zod'
+import { InvoiceRebillForm } from '@/components/admin/billing/InvoiceRebill'
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 
 const uuid = z.string().regex(UUID_PATTERN)
@@ -284,6 +285,8 @@ export function CreditIssue({ test, url, decisionId, intentSha256, invoiceId, in
       <p>Den ändrar samlingsfaktura {invoiceNumber}{state.amount ? ` med ${frozenAmount(state.amount, 'SEK')} inkl. moms` : ''}. När samlingsfakturans fil är skapad dras beloppet av på kundens nästa faktura. Hur mycket som återstår att dra av syns på kundkortet.</p>
       {state.customerNotice ? <p>{state.customerNotice}</p> : null}
       {state.noteId ? <a href={`/api/internal/invoices/${invoiceId}/credit/${state.noteId}`} className="inline-block font-semibold underline">Ladda ner kreditnota (PDF)</a> : null}
+      <InvoiceRebillForm invoiceId={invoiceId} />
+      <p>Du kan också fakturera om senare, från kundens fakturor på kundkortet.</p>
     </div>
   )
   return (
