@@ -285,7 +285,9 @@ export async function evaluateRouteProfileProductionReadiness(
 
   if (profile.is_enabled === false) addIssue(blockers, 'route_profile_disabled', 'Route profile är avstängd.')
   if (profile.is_active === false) addIssue(blockers, 'route_profile_inactive', 'Route profile är inte aktiv.')
-  if (production && (profile.is_production_ready === false || lower(profile.production_mode) === 'disabled')) {
+  // Switched off is what an approval changes, so it cannot be a reason against that approval. Every other requirement is the
+  // same each time. Checks and the nightly job never switch a route on.
+  if (production && !input.approveProduction && (profile.is_production_ready === false || lower(profile.production_mode) === 'disabled')) {
     addIssue(blockers, 'production_route_profile_not_ready', 'Route profile finns och är kopplad till routen men är inte produktionsklar.', {
       isProductionReady: profile.is_production_ready ?? null,
       productionMode: profile.production_mode ?? null,
@@ -355,6 +357,7 @@ export async function evaluateRouteProfileProductionReadiness(
       updates.is_production_ready = true
       updates.production_mode = 'live'
       metaUpdates.production_ready_approved_at = new Date().toISOString()
+      metaUpdates.production_readiness_blockers = []
       metaUpdates.production_ready_reason = 'Route profile production readiness approved by guarded engine.'
     } else {
       updates.is_production_ready = false

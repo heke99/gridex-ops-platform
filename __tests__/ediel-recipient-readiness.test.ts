@@ -66,7 +66,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   },
 } }))
 
-import { evaluateRouteProfileProductionReadiness } from '@/lib/ediel/routeProfileProductionReadiness'
+import { approveRouteProfileForProduction, evaluateRouteProfileProductionReadiness, refreshProductionRouteProfileReadiness } from '@/lib/ediel/routeProfileProductionReadiness'
 
 const companyId = '10000000-0000-4000-8000-000000000001'
 const otherCompanyId = '20000000-0000-4000-8000-000000000002'
@@ -208,4 +208,40 @@ describe('UTILTS readiness with the certificate registered as PRODAT', () => {
   })
   it.each([['of another company', { company_id: otherCompanyId }], ['limited to one PRODAT code', { message_type: 'Z01' }], ['for another subaddress', { owner_subaddress: 'OTHER' }], ['of another receiver', { owner_ediel_id: '99999' }]])(
     'is held with a certificate %s', async (_name, changes) => { expect((await utilts(changes)).ready).toBe(false) })
+})
+
+// r4456: TR.11. En rutt som nattjobbet har stängt kan godkännas igen, med samma krav som första gången.
+describe.each(['PRODAT', 'UTILTS'])('a closed %s route', family => {
+  const closed = async () => {
+    const profile = arrange('explicit', { business_code: null })
+    if (family === 'UTILTS') Object.assign(profile, { message_family: 'UTILTS', message_code: 'E66', business_code: 'E66', receiver_message_subaddress: null })
+    database.authority = null
+    expect(await refreshProductionRouteProfileReadiness()).toMatchObject({ checked: 1, ready: 0, blocked: 1, errors: [] })
+    expect(profile).toMatchObject({ is_production_ready: false, production_mode: 'disabled', security_policy_status: 'blocked' })
+    database.authority = authority()
+    return profile
+  }
+  const approve = () => approveRouteProfileForProduction({ routeProfileId: 'profile', actorUserId: 'synthetic-admin' })
+  it('stays closed in the nightly job and in a check, and is opened by an approval', async () => {
+    const profile = await closed()
+    expect((await refreshProductionRouteProfileReadiness()).ready).toBe(0)
+    expect((await evaluate(false)).blockers.map(blocker => blocker.code)).toEqual(['production_route_profile_not_ready'])
+    expect(profile).toMatchObject({ is_production_ready: false, production_mode: 'disabled' })
+    expect(await approve()).toMatchObject({ ready: true, blockers: [] })
+    expect(profile).toMatchObject({ is_production_ready: true, production_mode: 'live', security_policy_status: 'approved', updated_by: 'synthetic-admin', metadata: { production_readiness_blockers: [] } })
+    expect((await refreshProductionRouteProfileReadiness()).ready).toBe(1)
+  })
+  it.each<[string, (profile: Row) => void, string]>([
+    ['the certificate is not trusted', () => { database.authority = null }, 'receiver_certificate_missing'],
+    ['the certificate belongs to another company', () => { database.tables.ediel_certificates[0].company_id = otherCompanyId }, 'receiver_certificate_missing'],
+    ['sending is not released', profile => { profile.metadata = { production_send_lock_status: 'locked' } }, 'production_send_locked'],
+    ['the route is switched off by hand', profile => { profile.is_enabled = false }, 'route_profile_disabled'],
+    ['the route is inactive', profile => { profile.is_active = false }, 'route_profile_inactive'],
+    ['the communication route is inactive', () => { database.tables.communication_routes[0].is_active = false }, 'communication_route_inactive'],
+  ])('is not opened when %s', async (_name, change, code) => {
+    const profile = await closed(); change(profile)
+    const result = await approve()
+    expect(result.ready).toBe(false); expect(result.blockers.map(blocker => blocker.code)).toContain(code)
+    expect(profile).toMatchObject({ is_production_ready: false, production_mode: 'disabled' })
+  })
 })
