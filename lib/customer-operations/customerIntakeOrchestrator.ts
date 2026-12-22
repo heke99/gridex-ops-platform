@@ -1,3 +1,4 @@
+import { isSendWindowNotOpen } from '@/lib/operations/switchHoldCodes'
 import { ONGOING_SUPPLY_BLOCKER_CODE, ONGOING_SUPPLY_CONTRACT_MESSAGE, findOngoingOwnSupply, takeOverOngoingOwnSupply } from '@/lib/customer-operations/ongoingOwnSupply'
 import { openSwitchProgress } from '@/lib/operations/openSwitchProgress'
 import { FACILITY_WAITING_CODE, FACILITY_WAITING_CUSTOMER_MESSAGE, FACILITY_WAITING_MESSAGE } from '@/lib/customers/facilityHolder'
@@ -612,7 +613,7 @@ export async function evaluateCustomerIntake(input: {
     treatNormalIssuesAsBlockers: false,
   })
   // A window that has not opened yet is a schedule, not an obstacle.
-  const scheduledOnly = readiness.blockers.length > 0 && readiness.blockers.every((item) => item.code === 'supplier_switch_send_window_not_open')
+  const scheduledOnly = readiness.blockers.length > 0 && readiness.blockers.every((item) => isSendWindowNotOpen(item.code))
   const switchReady = readiness.ready || scheduledOnly
   referencesBase.communicationRouteId = clean((readiness.readinessSnapshot as JsonRecord).communication_route_id) ?? referencesBase.communicationRouteId
   referencesBase.edielRouteProfileId = clean((readiness.readinessSnapshot as JsonRecord).ediel_route_profile_id) ?? referencesBase.edielRouteProfileId

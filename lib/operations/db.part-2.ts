@@ -1,5 +1,5 @@
 // Extracted from db.ts; keep public imports on the facade module.
-import { isWithdrawalDecisionRequiredError, WITHDRAWAL_FOLLOWUP_DONE_MESSAGE, WITHDRAWAL_FOLLOWUP_TASK_TYPE } from '@/lib/customer-contracts/withdrawalDecision'
+import { isWithdrawalDecisionRequiredError, WITHDRAWAL_FOLLOWUP_DONE_MESSAGE } from '@/lib/customer-contracts/withdrawalDecision'
 import { ONGOING_SUPPLY_MESSAGE, findOngoingOwnSupply } from "@/lib/customer-operations/ongoingOwnSupply";
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { CustomerSiteRow, MeteringPointRow } from "@/lib/masterdata/types"
@@ -257,6 +257,17 @@ export async function findExistingOpenTask(
   return (data as CustomerOperationTaskRow | null) ?? null;
 }
 
+/**
+ * Tasks that only say that customer data is missing; complete data settles them.
+ * Every other task (possible duplicate, facility takeover, an answer from the
+ * grid owner, an invoice) waits for staff and is never closed by readiness.
+ */
+const TASKS_SETTLED_BY_READINESS = new Set<string>([
+  "power_of_attorney_missing", "power_of_attorney_not_signed", "metering_point_missing", "meter_point_id_missing",
+  "grid_owner_missing", "grid_area_missing", "price_area_missing", "current_supplier_missing", "supply_start_type_unclear",
+  "move_in_date_missing", "missing_facility_id", "missing_grid_owner", "missing_authorization", "customer_intake_missing_data",
+]);
+
 export async function syncOperationTasksFromReadiness(
   supabase: SupabaseClient,
   readiness: SwitchReadinessResult,
@@ -313,8 +324,7 @@ export async function syncOperationTasksFromReadiness(
   const tasks = (existingOpenTasks ?? []) as CustomerOperationTaskRow[];
 
   for (const task of tasks) {
-    // A withdrawal waits for the decision of staff; readiness never closes it.
-    if (activeTaskTypes.has(task.task_type) || task.task_type === WITHDRAWAL_FOLLOWUP_TASK_TYPE) {
+    if (activeTaskTypes.has(task.task_type) || !TASKS_SETTLED_BY_READINESS.has(task.task_type)) {
       continue;
     }
 

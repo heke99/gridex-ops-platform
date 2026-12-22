@@ -14,7 +14,7 @@ const client = () => ({
     let id = '', writes = false
     const query: Record<string, unknown> = {}
     const result = () => {
-      if (!writes) return { data: [{ id: 'hold', task_type: 'customer_withdrawal_followup' }, { id: 'old', task_type: 'missing_meter' }], error: null }
+      if (!writes) return { data: [{ id: 'hold', task_type: 'customer_withdrawal_followup' }, { id: 'old', task_type: 'grid_owner_missing' }], error: null }
       if (!failure) updated.push(id)
       return { data: failure ? null : { id }, error: failure }
     }

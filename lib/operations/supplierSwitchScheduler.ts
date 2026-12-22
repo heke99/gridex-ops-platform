@@ -1,3 +1,4 @@
+import { SWITCH_ON_HOLD_CODE } from '@/lib/operations/switchHoldCodes'
 import { supabaseService } from '@/lib/supabase/service'
 import { OPEN_SUPPLIER_SWITCH_STATUSES } from '@/lib/operations/switchLifecycleBlocks'
 import { stockholmLocalToUtc, strictIsoDate } from '@/lib/time/stockholm'
@@ -210,19 +211,22 @@ async function findDuplicateActiveSwitch(input: SupplierSwitchScheduleInput): Pr
   return (data ?? []).length > 0
 }
 
-async function hasUnresolvedNegativeAck(input: SupplierSwitchScheduleInput): Promise<boolean> {
+/** Whether the request is on hold, and whether the grid owner has rejected it. Two separate facts. */
+async function readRequestStops(input: SupplierSwitchScheduleInput): Promise<{ hold: string | null; negativeAck: boolean }> {
   if (!input.companyId) throw new Error('supplier_switch_company_missing')
   const { data, error } = await supabaseService
     .from('supplier_switch_requests')
-    .select('rejection_reason_code,lifecycle_blocked,outbound_z03_message_id')
+    .select('rejection_reason_code,lifecycle_blocked,paused_at,pause_reason,outbound_z03_message_id')
     .eq('id', input.switchRequestId)
     .eq('company_id', input.companyId)
     .limit(2)
   if (error) throw error
   if ((data ?? []).length !== 1) throw new Error('supplier_switch_request_missing_or_ambiguous')
-  const row = data[0] as { rejection_reason_code?: string | null; lifecycle_blocked?: boolean | null; outbound_z03_message_id?: string | null }
-  if (row.lifecycle_blocked || row.rejection_reason_code) return true
-  if (!row.outbound_z03_message_id) return false
+  const row = data[0] as { rejection_reason_code?: string | null; lifecycle_blocked?: boolean | null; paused_at?: string | null; pause_reason?: string | null; outbound_z03_message_id?: string | null }
+  const hold = row.lifecycle_blocked || row.paused_at
+    ? row.pause_reason?.trim() || 'Leverantörsbytet är pausat och behöver granskas innan det skickas.' : null
+  if (row.rejection_reason_code) return { hold, negativeAck: true }
+  if (!row.outbound_z03_message_id) return { hold, negativeAck: false }
   const message = await supabaseService
     .from('ediel_messages')
     .select('ack_outcome,aperak_status,contrl_status,utilts_err_status')
@@ -232,8 +236,8 @@ async function hasUnresolvedNegativeAck(input: SupplierSwitchScheduleInput): Pro
   if (message.error) throw message.error
   if ((message.data ?? []).length !== 1) throw new Error('supplier_switch_outbound_message_missing_or_ambiguous')
   const current = message.data[0] as Record<string, unknown>
-  return [current.ack_outcome, current.aperak_status, current.contrl_status, current.utilts_err_status]
-    .some((value) => String(value ?? '').toLowerCase() === 'negative')
+  return { hold, negativeAck: [current.ack_outcome, current.aperak_status, current.contrl_status, current.utilts_err_status]
+    .some((value) => String(value ?? '').toLowerCase() === 'negative') }
 }
 
 export async function evaluateSupplierSwitchSchedule(input: SupplierSwitchScheduleInput): Promise<SupplierSwitchScheduleResult> {
@@ -283,7 +287,9 @@ export async function evaluateSupplierSwitchSchedule(input: SupplierSwitchSchedu
     blockers.push({ code: 'duplicate_switch_check_failed', message: error instanceof Error ? error.message : 'Dublettkontrollen misslyckades.' })
   }
   try {
-    if (await hasUnresolvedNegativeAck(input)) blockers.push({ code: 'unresolved_negative_ack', message: 'Det finns en olöst negativ kvittens/avvisning.' })
+    const stops = await readRequestStops(input)
+    if (stops.hold) blockers.push({ code: SWITCH_ON_HOLD_CODE, message: stops.hold })
+    if (stops.negativeAck) blockers.push({ code: 'unresolved_negative_ack', message: 'Det finns en olöst negativ kvittens/avvisning.' })
   } catch (error) {
     blockers.push({ code: 'negative_ack_check_failed', message: error instanceof Error ? error.message : 'Kvittensläget kunde inte verifieras.' })
   }
