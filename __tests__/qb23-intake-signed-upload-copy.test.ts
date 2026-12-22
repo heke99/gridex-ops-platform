@@ -50,7 +50,8 @@ describe('the customer copy after a signed PDF uploaded in the intake', () => {
   })
 
   it('is not requested without a contract or when the upload fails', async () => {
-    await uploadCustomerIntakeDocuments(params('a', null))
+    await expect(uploadCustomerIntakeDocuments(params('a', null))).rejects.toThrow('kan bara laddas upp tillsammans med ett avtal')
+    expect(io.upload).not.toHaveBeenCalled()
     io.upload.mockResolvedValueOnce({ error: new Error('upload failed') })
     await expect(uploadCustomerIntakeDocuments(params('a', 'contract-a'))).rejects.toThrow('upload failed')
     expect(io.copy).not.toHaveBeenCalled()
