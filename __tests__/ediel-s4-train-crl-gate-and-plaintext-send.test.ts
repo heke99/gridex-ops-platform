@@ -25,6 +25,7 @@ const io = vi.hoisted(() => ({
   dispatches: [] as Array<{ input: Record<string, unknown>; mimeMode: string; transportException: unknown }>,
   order: [] as string[],
   recipients: [] as Array<ReturnType<typeof leaf>>,
+  skipped: [] as Array<{ id: string; fingerprintSha256: string; reason: string }>,
   enter: null as ((input: Record<string, unknown>) => void) | null,
   onAgreementRead: null as (() => void) | null,
   onTrustRead: null as (() => void) | null,
@@ -136,7 +137,7 @@ vi.mock('@/lib/ediel/security/outboundRecipientCertificate', async importOrigina
         registrationId: uid(30), registerVersion: 'first', crlSha256: [createHash('sha256').update(crlPem).digest('hex')],
         ...(io.usedCrl === null ? {} : { crlTimes: [{ sha256: createHash('sha256').update(crlPem).digest('hex'), usedForRecipient: io.usedCrl }] }) },
     }))
-    return { ...recipientCertificates.find(item => item.id.endsWith('020')), raw: {}, recipientCertificates }
+    return { ...(recipientCertificates.find(item => item.id.endsWith('020')) ?? recipientCertificates[0]), raw: {}, recipientCertificates, skippedCertificates: io.skipped }
   },
 }))
 vi.mock('@/lib/ediel/transport/cmsRecipientSet', () => ({ inspectCmsRecipientCertificateSet: () => ({ expectedReceiverPresent: true }) }))
@@ -232,7 +233,7 @@ function configure(family: Family, mode: 'none' | 'smime', routeCertificateId: s
 const authority = (crls: unknown[]) => ({
   registrationId: uid(30), registerVersion: 'first', companyId: uid(2), environment: 'production', receiverEdielId: '22222', crls,
   validFrom: thisUpdate.toISOString(), validTo: new Date(nextUpdate.getTime() + 30 * 86_400_000).toISOString(),
-  recipientFingerprints: io.recipients.map(item => item.fingerprintSha256),
+  recipientFingerprints: [...io.recipients, ...io.skipped].map(item => item.fingerprintSha256),
 })
 const rpc = (name: string) => io.rpcCalls.filter(call => call.name === name)
 const crlAlarms = () => rpc('gridex_raise_ediel_drift_alarm_v1').filter(call => call.args.p_alarm_kind === 'crl_send_stopped')
@@ -242,7 +243,7 @@ const afterLimit = () => new Date(nextUpdate.getTime() + 1000), beforeLimit = ()
 
 beforeEach(() => {
   io.onAgreementRead = null
-  io.recipients = []; io.enter = null; io.onTrustRead = null
+  io.recipients = []; io.skipped = []; io.enter = null; io.onTrustRead = null
   io.message = null; io.route = null; io.certificates = []; io.authority = null; io.authorityReads = []
   io.rpcCalls = []; io.events = []; io.dispatches = []; io.order = []; io.realRouteSecurity = false; io.rpcError = null; io.usedCrl = true; io.failPreviousEvent = false; io.onPreviousEvent = null
 })
@@ -515,6 +516,23 @@ describe('CRL-tidsgränsen i sändvägen (A-CRL-HAMTNING, TR-09)', () => {
     expect(io.dispatches).toHaveLength(1)
     expect(previousEvents()).toHaveLength(1)
     expect(crlAlarms()).toEqual([])
+  })
+
+  it.each(['PRODAT', 'UTILTS'] as const)('TR.14 %s sänds till de giltiga certifikaten när ruttens eget har gått ut, och det loggas', async family => {
+    configure(family, 'smime', uid(20))
+    io.recipients = [leaf(21, 'b'), leaf(22, 'c')]; io.skipped = [{ id: uid(20), fingerprintSha256: 'a'.repeat(64), reason: 'expired' }]
+    io.authority = authority([crlPem]); atTime(beforeLimit())
+    await expect(sendEdielMessageViaSmtp(io.message!, { actorUserId: actor })).resolves.toMatchObject({ delivery: 'new_acceptance' })
+    expect(io.dispatches).toHaveLength(1)
+    expect(io.events.filter(event => (event.payload as Record<string, unknown> | undefined)?.recipientCertificateResult === 'recipient_certificates_skipped')).toHaveLength(1)
+  })
+
+  it('TR.14 ett certifikat i utgåvan som varken används eller är överhoppat stoppar sändningen', async () => {
+    configure('UTILTS', 'smime', uid(20))
+    io.recipients = [leaf(20, 'a')]; io.skipped = [{ id: uid(21), fingerprintSha256: 'b'.repeat(64), reason: 'expired' }]
+    io.authority = { ...authority([crlPem]), recipientFingerprints: ['a', 'b', 'c'].map(hex => hex.repeat(64)) }; atTime(beforeLimit())
+    await expect(sendEdielMessageViaSmtp(io.message!, { actorUserId: actor })).rejects.toMatchObject({ disposition: { code: 'EDIEL_RECIPIENT_CERTIFICATE_TRUST_HELD' } })
+    expect(io.dispatches).toEqual([])
   })
 
   it('R26 prövar listan och utgåvans tid igen efter sista asynkrona kontrollen utan en ny källäsning', async () => {

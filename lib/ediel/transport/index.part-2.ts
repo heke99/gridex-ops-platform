@@ -684,7 +684,7 @@ export async function sendEdielMessageViaSmtp(
       fresh.profileId !== e73Evidence.profileId || message.raw_payload !== e73Original.raw_payload ||
       message.id !== e73Original.id || message.receiver_email !== e73Original.receiver_email ||
       JSON.stringify(fresh.fingerprints) !== JSON.stringify(e73Evidence.fingerprints) ||
-      (mimeMode === 'ediel-smime-enveloped' && (usedReceiverCertificateId !== fresh.certificateId ||
+      (mimeMode === 'ediel-smime-enveloped' && (!fresh.fingerprints.some(value => value.startsWith(`${usedReceiverCertificateId}:`)) ||
         JSON.stringify(encryptedRecipients) !== JSON.stringify(fresh.fingerprints)))) {
       throw new Error('utilts_e73_agreement_required')
     }
@@ -931,6 +931,7 @@ export async function sendEdielMessageViaSmtp(
       }
       const decision = await assertCrlAllowsEncryptedSend({
         ...crlInput, verifiedRecipients: current.recipientCertificates.map(leaf => leaf.trustEvidence),
+        skippedRecipients: current.skippedCertificates,
       })
       if (!decision?.assertStillCurrent || !isDeepStrictEqual(transportIdentity(), original)) throw hold()
       return decision.assertStillCurrent
