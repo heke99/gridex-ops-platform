@@ -33,6 +33,7 @@ const OTHER_PERSON = 'En annan person måste godkänna. Den som registrerade upp
 const RIGHTS = 'Du saknar behörigheten som krävs i bolaget. Plattformens administratör ger behörigheten.'
 const DECIDED = 'Det är redan avgjort. Ladda om sidan.'
 const REFUSALS: Record<string, string> = {
+  protected_customer_handler_required: 'Kunden har skyddade uppgifter. Bara en medarbetare med den behörigheten kan lämna uppgiften.',
   source_statement_member_required: 'Du måste vara inloggad som aktiv medlem i bolaget. Plattformens administratör kan inte lämna uppgifter åt bolaget.',
   source_statement_permission_required: RIGHTS,
   source_statement_platform_admin_required: 'Bara plattformens administratör kan utse granskare.',

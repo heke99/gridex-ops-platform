@@ -29,6 +29,10 @@ const sources = files.map((file) => [file, readFileSync(file, 'utf8')] as const)
 function linked(path: string): boolean {
   const own = `app${path}/`
   const target = new RegExp(`['"\`]${path.replaceAll('/', '\\/')}['"\`?#$]`)
+  // En undersida som länkas från sin översida med en konstant för översidans adress.
+  const parent = `app${path.slice(0, path.lastIndexOf('/'))}/page.tsx`
+  const viaConstant = new RegExp(`href=\\{\`\\$\\{\\w+\\}${path.slice(path.lastIndexOf('/'))}[\`?#]`)
+  if (sources.some(([file, text]) => file === parent && viaConstant.test(text))) return true
   return sources.some(([file, text]) => !file.startsWith(own) && text.split('\n').some((line) => target.test(line) && !/revalidatePath|redirect\(/.test(line)))
 }
 

@@ -660,7 +660,7 @@
     "20261224862000_first_receipt_notice_days.sql": "36a81408c2b709ec4945d8c2449e13d9a79de71b53c44acc06b1e5b8c6d5ed6b",
     "20261224863000_freeze_contract_notice_days_at_invoice_approval.sql": "0191ac0d482b13cd475d784bf59f08c99277a1d20601dea7dbbf566970d0ee8e",
     "20261224834000_portal_access_tables_server_write_only.sql": "1471e0775d5ac9429f348995327f127845fb3d1d2ca0664964acf89e39603071",
-    "20261224872000_withdrawal_information_standard_modules.sql": "04712ba9f8869a3178eb8e79e82ac8f6fd6ebde33c0ab829b57523be9e976947",
+    "20261224872000_withdrawal_information_standard_modules.sql": "4d2716c00850092ec8b31b513c1b09d5c6328db55bb7144a04a41356d7cf12b2",
     "20261224873000_customer_withdrawal_links_and_late_review.sql": "0e6d2d6f801ee88dd762bbc6d2e23c0e6385bb7c46fe6e9acc4964ce1c834f07",
     "20261224874000_email_readiness_withdrawal_link.sql": "430a7fda9049b90a5101b0abeaeff3e2586262d666639e40017caca243d3e420",
     "20261224875000_withdrawal_mail_default_texts.sql": "697395f6b37cf8e9ae3c67d71b553a9f56ffe82987fe4e13f0322fd46a19cb2d",
@@ -836,6 +836,6 @@
     "20261224992100_company_source_statements.sql": "66a4616fab18d8e745cffbafa79004dfe1d9a5cc92b114ac6d5cbd5186225a80",
     "20261224992200_switch_route_and_send_lock.sql": "80d792e7a243aae3c18d69c260686944a139bbf1ddd73a773510bba82cdc034c",
     "20261224999720_withdrawal_after_invoiced_supply.sql": "4af79a6ba0e2c900803465dc58eea03fb54029cd9192c6d3d0ca5164986653ec",
-    "20261224999995_new_tables_follow_tenant_invariants.sql": "f326b84466bd49e8e5a54a84c624ecaf1587077f9e264dcb3f0def1b5c35a0c7"
+    "20261224999995_new_tables_follow_tenant_invariants.sql": "b718e17604d4a44b854c76215011b60f4e634706d3963cdabb1c20709f95b37b"
   }
 }

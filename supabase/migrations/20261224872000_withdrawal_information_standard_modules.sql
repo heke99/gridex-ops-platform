@@ -82,6 +82,8 @@ Datum: ____________________
   ) as seed(module_key, title, body, expected_sha256)
   loop
     select t.id into v_template_id from public.legal_templates t where t.module_key = r.module_key;
+    -- En databas helt utan textbibliotek har inget att uppdatera; saknas bara den här texten är det fel.
+    exit when v_template_id is null and not exists (select from public.legal_templates);
     if v_template_id is null then raise exception 'withdrawal_module_missing: %', r.module_key; end if;
     v_hash := encode(sha256(convert_to(r.title || E'\n' || r.body, 'UTF8')), 'hex');
     if v_hash is distinct from r.expected_sha256 then raise exception 'withdrawal_module_text_changed: %', r.module_key; end if;

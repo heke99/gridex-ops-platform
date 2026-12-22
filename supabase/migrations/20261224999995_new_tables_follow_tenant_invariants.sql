@@ -37,4 +37,17 @@ DROP POLICY contract_renewal_price_decisions_company_guard ON public.contract_re
 DROP POLICY protected_customer_select_guard ON public.contract_renewal_price_decisions;
 DROP POLICY customer_payment_method_changes_no_client ON public.customer_payment_method_changes;
 DROP POLICY customer_payment_method_syncs_no_client ON public.customer_payment_method_syncs;
+
+-- Den som inte får se en skyddad kund får inte heller lämna bolagets uppgift om kundens avtal (20261223580000).
+DO $patch$
+DECLARE
+  definition text := pg_get_functiondef('public.gridex_submit_own_source_statement_v1(uuid,uuid,uuid,text,jsonb)'::regprocedure);
+  anchor constant text := 'if v_contract.id is null then raise exception ''source_statement_contract_missing'' using errcode = ''P0002''; end if;';
+BEGIN
+  IF (length(definition) - length(replace(definition, anchor, ''))) IS DISTINCT FROM length(anchor) THEN
+    RAISE EXCEPTION 'source_statement_anchor_missing' USING ERRCODE = '55000';
+  END IF;
+  EXECUTE replace(definition, anchor, anchor || E'\n  perform gridex_protected_customers.assert_caller_v1(p_company_id, v_contract.customer_id);');
+END
+$patch$;
 COMMIT;
