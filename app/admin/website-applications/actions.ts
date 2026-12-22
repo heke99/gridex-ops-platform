@@ -1220,13 +1220,20 @@ export async function createCustomerFromWebsiteApplicationAction(formData: FormD
     redirect(withErrorMessage(detailPath, 'Ansökan är redan kopplad till en kund.'))
   }
 
-  let customerId: string
+  let matchesSeveralCustomers: boolean
   try {
     await requireCompanyOperationalForWrites(application.company_id)
-    // The application matches several customers: that decision is made on one page only.
-    if (await hasOpenWebsiteMatchReviewCase(application.company_id, application.id)) {
-      redirect(withErrorMessage(detailPath, 'Uppgifterna matchar flera kunder. Välj kund eller skapa en ny under Kontrollera kund.'))
-    }
+    matchesSeveralCustomers = await hasOpenWebsiteMatchReviewCase(application.company_id, application.id)
+  } catch (error) {
+    refuseCustomerCreation(detailPath, error)
+  }
+  // The application matches several customers: that decision is made on one page only.
+  if (matchesSeveralCustomers) {
+    redirect(withErrorMessage(detailPath, 'Uppgifterna matchar flera kunder. Välj kund eller skapa en ny under Kontrollera kund.'))
+  }
+
+  let customerId: string
+  try {
     const params = await buildCustomerParamsFromImportRow({
       actorUserId: admin.userId,
       companyId: application.company_id,
@@ -1255,9 +1262,7 @@ export async function createCustomerFromWebsiteApplicationAction(formData: FormD
       throw new Error('Ansökan kopplades till en annan kund samtidigt. Ladda om sidan och kontrollera kundkopplingen.')
     }
   } catch (error) {
-    if (isRedirectLikeError(error)) throw error
-    const message = userFacingMessage(error, { fallback: 'Ett tekniskt fel uppstod. Försök igen.', context: 'website-application' })
-    redirect(withErrorMessage(detailPath, `Kunden kunde inte skapas: ${message}`))
+    refuseCustomerCreation(detailPath, error)
   }
 
   await logAdminActionAndUsage({
@@ -1275,6 +1280,12 @@ export async function createCustomerFromWebsiteApplicationAction(formData: FormD
 
   revalidateWebsiteApplicationPaths({ id: application.id, customer_id: customerId })
   redirect(`${detailPath}?success=${encodeURIComponent('Kunden skapades och kopplades till ansökan.')}`)
+}
+
+function refuseCustomerCreation(detailPath: string, error: unknown): never {
+  if (isRedirectLikeError(error)) throw error
+  const message = userFacingMessage(error, { fallback: 'Ett tekniskt fel uppstod. Försök igen.', context: 'website-application' })
+  redirect(withErrorMessage(detailPath, `Kunden kunde inte skapas: ${message}`))
 }
 
 function isRedirectLikeError(error: unknown): boolean {
