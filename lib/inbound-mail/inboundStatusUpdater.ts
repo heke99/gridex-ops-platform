@@ -574,7 +574,7 @@ export async function createInboundEdielMessage(input: {
       applicationReference: insertPayload.application_reference, environment: insertPayload.environment })
     if (birthProfile) Object.assign(insertPayload, birthProfile)
   }
-  if (input.parsed.messageFamily === 'PRODAT' && insertPayload.message_code === 'Z14') {
+  if (input.parsed.messageFamily === 'PRODAT' && (insertPayload.message_code === 'Z14' || insertPayload.message_code === 'Z15')) {
     const { resolvePermissionReportingBirthProfile } = await import('@/lib/inbound-mail/permissionReportingBirthProfile')
     const birthProfile = await resolvePermissionReportingBirthProfile({ rawPayload: insertPayload.raw_payload, receivedAt: mailSource.received_at })
     if (birthProfile) Object.assign(insertPayload, birthProfile)
