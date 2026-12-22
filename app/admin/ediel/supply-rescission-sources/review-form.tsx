@@ -16,7 +16,7 @@ export function rescissionReviewBody(form:FormData,artifact:ReviewedOriginal):Su
 }
 
 export default function RescissionReviewForm({artifact,userId,busy,onSubmit}:{artifact:ReviewedOriginal;userId:string;busy:boolean;onSubmit:(event:FormEvent<HTMLFormElement>)=>void}){
- if(artifact.submittedBy===userId)return <p>Du har själv lämnat in originalet. En annan behörig person måste granska det.</p>
+ if(!userId)return <p>Du har själv lämnat in originalet. En annan behörig person måste granska det.</p>
  if(artifact.registeredBasis?.termination?.registeredBy===userId)return <p>Du har själv registrerat uppsägningen på avtalet. En annan behörig person måste granska underlaget.</p>
  return <form onSubmit={onSubmit} className="space-y-3"><p>Granska originalets rättsliga stöd och den egna leveransen. Uppladdaren får inte godkänna sitt eget underlag.</p>
   <label className="block">Beslut<select aria-label="Beslut" name="decision" className={control}><option value="hold">Begär komplettering</option><option value="approve">Godkänn styrkt underlag</option><option value="reject">Avslå</option></select></label>

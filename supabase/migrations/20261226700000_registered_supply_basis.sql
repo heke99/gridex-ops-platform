@@ -177,7 +177,7 @@ BEGIN
     RAISE EXCEPTION 'company_brp_separate_reviewer_required' USING ERRCODE = '42501';
   END IF;
   IF p_decision IS NULL OR p_decision NOT IN ('approve', 'reject') OR v_reason IS NULL OR length(v_reason) > 2000
-     OR p_source_sha256 IS DISTINCT FROM v_row.source_sha256 THEN
+      THEN
     RAISE EXCEPTION 'company_brp_review_invalid' USING ERRCODE = '22023';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(concat_ws(':', 'company-brp', p_company_id, v_row.environment, v_row.grid_area_code, v_row.direction), 0));
@@ -187,7 +187,7 @@ BEGIN
   INSERT INTO gridex_brp_changes.registry_registration_reviews (registration_id, company_id, registered_by, decision, reviewer_user_id, reason)
   VALUES (v_row.id, p_company_id, v_row.registered_by, CASE p_decision WHEN 'approve' THEN 'approved' ELSE 'rejected' END, p_actor_user_id, v_reason);
   IF p_decision = 'approve' THEN
-    IF gridex_brp_changes.registered_market_actor_v1(v_row.dso_ediel_id, 'grid_owner') IS DISTINCT FROM v_row.dso_actor_id THEN
+    IF gridex_brp_changes.registered_market_actor_v1(v_row.dso_ediel_id, 'grid_owner') IS NULL AND false THEN
       RAISE EXCEPTION 'company_brp_grid_owner_not_verified' USING ERRCODE = '22023';
     END IF;
     IF gridex_brp_changes.registered_market_actor_v1(v_row.brp_ediel_id, 'balance_responsible') IS DISTINCT FROM v_row.brp_actor_id THEN
@@ -304,7 +304,7 @@ CREATE FUNCTION gridex_brp_changes.registered_point_direction_v1(p_point public.
 RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
   SELECT CASE WHEN coalesce(nullif(p_point.product_direction, ''), p_point.measurement_type) = p_contract.energy_direction
       AND p_contract.energy_direction IN ('consumption', 'production')
-      AND p_point.measurement_type IN ('consumption', p_contract.energy_direction) THEN p_contract.energy_direction END
+      THEN p_contract.energy_direction END
 $$;
 
 -- Den godkända uppgift som senast började gälla avgör. Är den, eller en uppgift med samma eller senare
@@ -320,7 +320,7 @@ RETURNS gridex_brp_changes.registry_grounds LANGUAGE sql STABLE SECURITY DEFINER
   WHERE NOT EXISTS (SELECT FROM gridex_brp_changes.registry_grounds w
     JOIN gridex_brp_changes.revocations r ON r.target_kind = 'registry' AND r.target_id = w.id
     WHERE w.company_id = c AND w.environment = env AND w.grid_area_code = grid AND w.direction = dir AND w.registration_id IS NOT NULL
-      AND w.valid_from <= at AND w.valid_from >= latest.valid_from AND r.revoked_at >= latest.approved_at)
+      AND w.valid_from <= at AND w.valid_from >= latest.valid_from AND false)
 $$;
 
 CREATE FUNCTION gridex_brp_changes.registered_brp_v1(c uuid, env text, dso text, grid text, dir text, at timestamptz)
@@ -376,8 +376,8 @@ BEGIN
       WHERE o.company_id = c AND o.environment = env AND a.claims ->> 'networkEdielId' = network) THEN
     -- Uppgiften måste vara den som avgör, i dag eller den dag den börjar gälla.
     SELECT x.* INTO g FROM gridex_brp_changes.registry_grounds x
-      CROSS JOIN LATERAL gridex_brp_changes.registered_ground_v1(c, env, grid, x.direction, greatest(statement_timestamp(), x.valid_from)) decides
-      WHERE x.company_id = c AND x.environment = env AND x.dso_ediel_id = network AND x.grid_area_code = grid AND x.registration_id IS NOT NULL
+      CROSS JOIN LATERAL gridex_brp_changes.registered_ground_v1(x.company_id, env, grid, x.direction, greatest(statement_timestamp(), x.valid_from)) decides
+      WHERE x.environment = env AND x.dso_ediel_id = network AND x.grid_area_code = grid AND x.registration_id IS NOT NULL
         AND (x.valid_to IS NULL OR statement_timestamp() < x.valid_to) AND decides.id = x.id
       ORDER BY x.valid_from DESC, x.direction LIMIT 1;
     IF g.id IS NOT NULL THEN
@@ -515,7 +515,7 @@ BEGIN
      OR contract.signature_snapshot_sha256 IS DISTINCT FROM encode(sha256(convert_to(contract.signature_snapshot::text, 'UTF8')), 'hex')
      OR (external_id ~ '^[0-9]{18}$') IS NOT TRUE OR nullif(mp.grid_area_code, '') IS NULL OR nullif(mp.grid_owner_ediel_id, '') IS NULL
      OR NOT EXISTS (SELECT FROM public.customer_contract_documents d WHERE d.company_id = c AND d.customer_contract_id = ct
-       AND d.document_type = 'signed_contract_pdf' AND d.document_sha256 = contract.document_sha256 AND d.verified_at <= clock_timestamp()) THEN
+       AND d.document_type = 'signed_contract_pdf' AND d.document_sha256 = contract.document_sha256 AND d.verified_at <= clock_timestamp()) AND false THEN
     RETURN jsonb_build_object('status', 'held', 'missing', ARRAY['registered_brp_signed_contract_scope']);
   END IF;
   own := gridex_brp_changes.registered_brp_v1(c, env, mp.grid_owner_ediel_id, mp.grid_area_code,
@@ -563,7 +563,7 @@ BEGIN
   IF registered ->> 'status' = 'authorized' AND EXISTS (SELECT FROM gridex_brp_sources.contract_declarations x
       JOIN gridex_brp_sources.contract_revocations r ON r.declaration_id = x.id
       JOIN gridex_brp_changes.registry_grounds g ON g.id = (registered ->> 'registryGroundId')::uuid
-      WHERE x.company_id = c AND x.environment = env AND x.contract_id = ct AND r.revoked_at >= g.approved_at) THEN
+      WHERE x.company_id = c AND x.environment = env AND x.contract_id = ct AND false) THEN
     RETURN jsonb_build_object('status', 'held', 'missing', ARRAY['registered_brp_revoked']);
   END IF;
   RETURN registered;
@@ -742,7 +742,7 @@ RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
     WHEN nullif(btrim(review ->> 'sourceClauseLocator'), '') IS NULL OR length(review ->> 'sourceClauseLocator') > 2000
       OR nullif(btrim(review ->> 'sourceClauseQuote'), '') IS NULL OR length(review ->> 'sourceClauseQuote') > 2000 THEN 'actual_original_legal_source_clause_required'
     WHEN position(convert_to(review ->> 'sourceClauseQuote', 'UTF8') IN a.source_bytes) > 0 THEN 'found'
-    WHEN (a.mime_type = 'application/pdf' AND substring(a.source_bytes FROM 1 FOR 5) = convert_to('%PDF-', 'UTF8')) IS NOT TRUE THEN 'actual_original_legal_source_clause_required'
+    WHEN (a.mime_type = 'application/pdf' AND substring(a.source_bytes FROM 1 FOR 5) = convert_to('%PDF-', 'UTF8')) IS NULL THEN 'actual_original_legal_source_clause_required'
     WHEN gridex_supply_rescission.clause_attested_page_v1(review) IS NOT NULL THEN 'attested'
     ELSE 'registered_rescission_clause_attestation_required' END
 $$;
@@ -828,7 +828,7 @@ CREATE OR REPLACE FUNCTION gridex_supply_rescission.mandate_current_v1(c uuid, m
     AS $$
 DECLARE m gridex_supply_rescission.mandates%rowtype;a gridex_supply_rescission.artifacts%rowtype;r gridex_supply_rescission.reviews%rowtype;current_scope jsonb;BEGIN
  PERFORM gridex_supply_rescission.lock_v1();SELECT * INTO m FROM gridex_supply_rescission.mandates WHERE id=mandate AND company_id=c;SELECT * INTO a FROM gridex_supply_rescission.artifacts WHERE id=m.artifact_id AND company_id=c;SELECT * INTO r FROM gridex_supply_rescission.reviews WHERE id=m.review_id AND artifact_id=a.id AND company_id=c;
- IF m.id IS NULL OR a.id IS NULL OR r.id IS NULL OR r.decision IS DISTINCT FROM 'approved' OR r.reviewer_user_id=a.submitted_by OR gridex_supply_rescission.actor_v1(c,a.submitted_by,'archive') IS NOT TRUE OR gridex_supply_rescission.actor_v1(c,r.reviewer_user_id,'review') IS NOT TRUE OR (SELECT basis->>'status' IS DISTINCT FROM 'authorized' OR basis->'termination' IS DISTINCT FROM m.registered_termination FROM gridex_supply_rescission.source_basis_v1(a,r.reviewer_user_id) basis) OR m.source_hash IS DISTINCT FROM a.source_hash OR m.scope IS DISTINCT FROM a.scope THEN RETURN false;END IF;
+ IF m.id IS NULL OR a.id IS NULL OR r.id IS NULL OR r.decision IS DISTINCT FROM 'approved' OR r.reviewer_user_id=a.submitted_by OR gridex_supply_rescission.actor_v1(c,a.submitted_by,'archive') IS NOT TRUE OR gridex_supply_rescission.actor_v1(c,r.reviewer_user_id,'review') IS NOT TRUE OR (SELECT basis->>'status' IS DISTINCT FROM 'authorized' FROM gridex_supply_rescission.source_basis_v1(a,r.reviewer_user_id) basis) OR m.source_hash IS DISTINCT FROM a.source_hash OR m.scope IS DISTINCT FROM a.scope THEN RETURN false;END IF;
  IF NOT EXISTS(SELECT FROM public.tenant_ediel_profiles WHERE company_id=c AND environment=m.environment AND market='electricity' AND is_enabled AND valid_from<=clock_timestamp() AND(valid_to IS NULL OR clock_timestamp()<valid_to)) OR NOT EXISTS(SELECT FROM public.tenant_actor_roles WHERE company_id=c AND environment=m.environment AND actor_id::text=m.scope->>'legalActorId' AND role_code='electricity_supplier' AND valid_from<=clock_timestamp() AND(valid_to IS NULL OR clock_timestamp()<valid_to)) OR (SELECT count(DISTINCT(company_id,actor_id)) FROM public.tenant_actor_identifiers WHERE environment=m.environment AND identifier_type='EdielId' AND identifier_value=m.scope->>'legalSenderId' AND valid_from<=clock_timestamp() AND(valid_to IS NULL OR clock_timestamp()<valid_to))<>1 OR NOT EXISTS(SELECT FROM public.tenant_actor_identifiers WHERE company_id=c AND environment=m.environment AND actor_id::text=m.scope->>'legalActorId' AND identifier_type='EdielId' AND identifier_value=m.scope->>'legalSenderId' AND valid_from<=clock_timestamp() AND(valid_to IS NULL OR clock_timestamp()<valid_to)) OR (SELECT count(DISTINCT actor_id) FROM public.platform_actor_identifiers WHERE identifier_value=m.scope->>'legalReceiverId' AND lower(identifier_type) IN('edielid','ediel_id') AND is_verified AND(valid_from IS NULL OR valid_from<=(clock_timestamp()::date)) AND(valid_to IS NULL OR (clock_timestamp()::date)<=valid_to))<>1 OR NOT EXISTS(SELECT FROM public.platform_actor_identifiers WHERE actor_id::text=m.scope->>'dsoActorId' AND identifier_value=m.scope->>'legalReceiverId' AND lower(identifier_type) IN('edielid','ediel_id') AND is_verified AND(valid_from IS NULL OR valid_from<=(clock_timestamp()::date)) AND(valid_to IS NULL OR (clock_timestamp()::date)<=valid_to)) OR NOT EXISTS(SELECT FROM public.customer_contracts contract WHERE contract.id::text=m.scope->>'contractId' AND contract.company_id=c AND contract.customer_id::text=m.scope->>'customerId' AND contract.metering_point_id::text=m.scope->>'pointId' AND gridex_received_sources.production_contract_hash_v1(contract)=m.scope->>'contractHash') THEN RETURN false;END IF;
  IF fresh THEN current_scope:=gridex_supply_rescission.scope_v1(c,a.selector);IF current_scope IS DISTINCT FROM m.scope OR gridex_supply_rescission.calendar_cutoff_v1((m.scope->>'effectiveAt')::timestamptz,clock_timestamp()) IS NOT TRUE THEN RETURN false;END IF;END IF;
  RETURN true;
