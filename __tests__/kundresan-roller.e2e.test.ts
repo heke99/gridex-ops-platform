@@ -1,0 +1,145 @@
+import { randomUUID } from 'node:crypto'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterResponse, form, go, runCustomerCron, startJourney, type Journey } from './helpers/kundresan/resa'
+import { employ, type Company } from './helpers/kundresan/bolag'
+import { registerByStaff } from './helpers/kundresan/kund'
+import { activeCompany, ADDRESS, CUSTOMERS, registerSigned, START, type Offers } from './helpers/kundresan/stationer'
+
+/** Ägarbeslut 2026-12-22, kört i den riktiga databasen med rollernas behörigheter i ops-dev och ingen personlig behörighet. */
+const SELLERS = ['sales_manager', 'customer_service_agent', 'customer_service_manager', 'owner', 'company_admin']
+const FINANCE = ['owner', 'company_admin']
+const PRIVATE = ['198112189876', '197001011118', '198103122225', '198204133337', '198305144449']
+const BUSINESS = ['556036-0793', '556012-5790', '556074-3212', '556056-6258', '556016-0680']
+const FACILITIES = ['735123456789000105', '735123456789000112', '735123456789000129', '735123456789000136', '735123456789000143']
+const FORBIDDEN = ['communication.write', 'ediel.production.activate', 'contracts.create', 'pricing.write', 'pricing.approve', 'contracts.publish', 'billing_adjustment.full_credit_decide', 'billing_underlay.write', 'users.write', 'roles.write']
+type Refusal = { status: string; message?: string; fieldErrors?: Record<string, string>; createdCustomerId?: string }
+
+describe('rollerna i kundresan', () => {
+  let j: Journey, company: Company, offers: Offers, otherCompany: string
+  const people: Record<string, string> = {}
+  const contracts: Record<string, { customerId: string; contractId: string }> = {}, signedContracts: typeof contracts = {}
+  beforeAll(async () => {
+    j = await startJourney('2027-01-04T08:00:00Z')
+    ;({ company, offers } = await activeCompany(j))
+    for (const role of [...SELLERS, 'finance_readonly']) people[role] = await employ(j, company.companyId, `${role}@kundresan.example`, role, role)
+    ;[{ id: otherCompany }] = await j.stack.query<{ id: string }>(`insert into public.companies(name, slug, status, is_active) values ('Annat El AB', 'annat-el', 'active', true) returning id`)
+    await j.stack.failures()
+  }, 400_000)
+  afterAll(async () => { await j?.stack.close() })
+
+  const may = async (actor: string, permission: string, companyId = company.companyId) =>
+    (await j.stack.query<{ ok: boolean }>('select public.gridex_actor_has_company_permission($1,$2,$3) as ok', [actor, companyId, permission]))[0].ok
+  const refused = async (sql: string, values: unknown[]) => j.stack.query(sql, values).then(() => 'tilläts', (error: Error) => error.message)
+  /** Som personens egen inloggning mot tabellerna, med radskyddet på. */
+  const asPerson = async (role: string) => {
+    await j.actAs(people[role], company.companyId)
+    return (await import('@/lib/supabase/server')).createSupabaseServerClient()
+  }
+
+  it.each(SELLERS.map((role, n) => [role, n] as const))('%s registrerar signerat avtal, skickar länk två gånger och startar bytet', async (role, n) => {
+    const seller = { ...company, seller: people[role] }
+    const signed = await registerSigned(j, seller, offers, 'business', START, { orgNumber: BUSINESS[n], phone: `070123410${n}`, facilityId: FACILITIES[n], meterPointId: FACILITIES[n], companyName: `Firma ${n}`, email: `f${n}@kund.example` }) as unknown as Refusal & { createdContractId: string }
+    expect(signed).toMatchObject({ status: 'success', message: expect.stringContaining('Dokument sparade: signerad fullmakt, signerat avtal') })
+    const [contract] = await j.stack.query(`select status, created_by, signed_at is not null as signed from public.customer_contracts where id = $1`, [signed.createdContractId])
+    expect(contract).toMatchObject({ signed: true })
+    expect(await j.stack.query(`select distinct created_by from public.customer_authorization_documents where customer_id = $1`, [signed.createdCustomerId])).toEqual([{ created_by: people[role] }])
+
+    signedContracts[role] = { customerId: signed.createdCustomerId!, contractId: signed.createdContractId }
+
+    const link = await registerByStaff(j, seller, { ...CUSTOMERS.private.form, personalNumber: PRIVATE[n], ...ADDRESS, street: `Väg ${n}`, email: `p${n}@kund.example`, invoiceEmail: `p${n}@kund.example`, phone: `070123420${n}`,
+      annualConsumptionKwh: '8000', contractOfferId: offers.private, contractStartDate: START, moveInDate: START, contractSigningMethod: 'send_for_signing', sales_channel: 'distance_customer_initiative', sales_withdrawal_information: 'yes' }) as unknown as Refusal & { createdContractId: string }
+    await afterResponse()
+    expect(link).toMatchObject({ status: 'success', signingLinkStatus: 'sent' })
+    contracts[role] = { customerId: link.createdCustomerId!, contractId: link.createdContractId }
+    const requests = () => j.stack.query<{ id: string }>(`select id from public.customer_contract_signature_requests where customer_contract_id = $1 order by created_at desc`, [link.createdContractId])
+    const [first] = await requests()
+    const { sendContractSignatureLinkAction } = await import('@/app/admin/customers/[id]/contracts/[contractId]/signature/actions')
+    await j.actAs(people[role], company.companyId)
+    const again = await go(sendContractSignatureLinkAction(form({ customer_id: link.createdCustomerId!, contract_id: link.createdContractId, recipient_email: `p${n}@kund.example`, signature_command_id: randomUUID(), expected_signature_request_id: first.id,
+      sales_channel: 'distance_customer_initiative', sales_withdrawal_information: 'yes' })))
+    expect(again).toContain('sent=1')
+    expect((await requests()).length).toBe(2)
+
+    await runCustomerCron()
+    const jobs = await j.stack.query<{ job_type: string; last_error: string | null; result: { reason_code?: string; switch_request_id?: string } }>(`select job_type, last_error, result from public.customer_operation_jobs where created_by = $1 and job_type = 'start_supplier_switch'`, [people[role]])
+    expect(jobs).toHaveLength(1)
+    // Riggens bolag är inte aktiverat för skarp Ediel; bytesärendet skapas ändå och stannar där, inte på behörighet.
+    expect(jobs[0]).toMatchObject({ last_error: null, result: { reason_code: 'production_not_activated', switch_request_id: expect.any(String) } })
+    const db = await asPerson(role)
+    const seen = await db.from('supplier_switch_requests').select('id').eq('id', jobs[0].result.switch_request_id!)
+    expect(seen.data).toHaveLength(1)
+  }, 200_000)
+
+  it('anläggningsuppgifterna följer med när en kundtjänsthandläggare fyller i dem', async () => {
+    const { customerId, contractId } = contracts.customer_service_agent
+    const call = (actor: string, companyId = company.companyId) => refused(`select public.gridex_register_contract_facility_values_v1($1,$2,$3,$4,'{"facility_id":"735123456789000150"}'::jsonb,null)`, [companyId, customerId, contractId, actor])
+    expect(await call(people.finance_readonly)).toBe('contract_facility_permission_denied')
+    expect(await call(people.customer_service_agent, otherCompany)).toBe('contract_facility_permission_denied')
+    expect(await call(people.customer_service_agent)).toBe('tilläts')
+  })
+
+  it.each(['sales_manager', 'customer_service_agent', 'customer_service_manager'])('%s får inget utöver flödet', async (role) => {
+    for (const permission of FORBIDDEN) expect([permission, await may(people[role], permission)]).toEqual([permission, false])
+    expect(await may(people[role], 'customer_contracts.register', otherCompany)).toBe(false)
+    const allowed = 'select public.gridex_customer_contract_registration_allowed_v1($1,$2,$3) as ok'
+    expect(await j.stack.query(allowed, [people[role], company.companyId, contracts[role].contractId])).toEqual([{ ok: true }])
+    expect(await j.stack.query(allowed, [people[role], otherCompany, contracts[role].contractId])).toEqual([{ ok: false }])
+
+    // Eget pris: nekas innan något sparas.
+    const before = await j.stack.query(`select count(*)::int as n from public.customers`)
+    const own = await registerByStaff(j, { ...company, seller: people[role] }, { ...CUSTOMERS.private.form, personalNumber: '198406155559', ...ADDRESS, street: 'Egen väg 1', email: `eget-${role}@kund.example`, invoiceEmail: `eget-${role}@kund.example`, phone: '0701234399',
+      annualConsumptionKwh: '8000', contractOfferId: offers.private, contractOverrideReason: 'Rabatt', overrideReason: 'Rabatt', contractStartDate: START, moveInDate: START, contractSigningMethod: 'send_for_signing', sales_channel: 'distance_customer_initiative', sales_withdrawal_information: 'yes' }).catch((error: Error) => ({ status: 'error', message: error.message })) as Refusal
+    expect(JSON.stringify(own)).toContain('inte sätta ett eget pris')
+    expect(await j.stack.query(`select count(*)::int as n from public.customers`)).toEqual(before)
+
+    const db = await asPerson(role)
+    const [target] = await j.stack.query<{ id: string }>('select id from public.contract_offers where id = $1', [offers.private])
+    expect((await db.from('contract_offers').update({ name: 'Ändrat' }).eq('id', target.id).select('id')).data ?? []).toEqual([])
+    expect((await db.from('user_roles').insert({ user_id: people[role], company_id: company.companyId, role: 'owner' })).error).toBeTruthy()
+    const poa = (companyId: string) => db.from('powers_of_attorney').insert({ company_id: companyId, customer_id: contracts[role].customerId, status: 'draft' }).select('id')
+    expect((await poa(otherCompany)).error).toBeTruthy()
+  }, 200_000)
+
+  it('sälj och kundtjänst nekas certifikat, transportlarm och manuella fakturarader i sidvakt och åtgärd', async () => {
+    const { requireAdminActionAccess } = await import('@/lib/admin/guards')
+    const { EDIEL_TRUST_ADMIN_REQUIREMENT } = await import('@/lib/admin/accessModel')
+    const { createManualInvoiceLineAction } = await import('@/app/admin/customers/[id]/manual-invoice-line-actions')
+    for (const role of SELLERS) {
+      await j.actAs(people[role], company.companyId)
+      await expect(requireAdminActionAccess(EDIEL_TRUST_ADMIN_REQUIREMENT), role).rejects.toThrow()
+      if (FINANCE.includes(role)) continue
+      expect(await createManualInvoiceLineAction({ status: 'idle' } as never, form({ customer_id: contracts[role].customerId, company_id: company.companyId })), role)
+        .toEqual({ status: 'error', message: 'Du saknar behörighet till manuella fakturarader i bolaget.' })
+    }
+  })
+
+  it('ägaren lägger till en manuell fakturarad och bolagsadministratören godkänner den', async () => {
+    const { createManualInvoiceLineAction, decideManualInvoiceLineAction } = await import('@/app/admin/customers/[id]/manual-invoice-line-actions')
+    const { customerId, contractId } = signedContracts.sales_manager
+    const target = { customer_id: customerId, company_id: company.companyId }
+    await j.actAs(people.owner, company.companyId)
+    expect(await createManualInvoiceLineAction({ status: 'idle' } as never, form({ ...target, contract_id: contractId, request_key: randomUUID(), kind: 'deduction', description: 'Prisavdrag', amount_ex_vat: '100', vat_rate: '0.25', reason: 'Överenskommet med kunden' })))
+      .toEqual({ status: 'success', message: 'Raden är sparad och väntar på att en annan person attesterar den.' })
+    const [{ id }] = await j.stack.query<{ id: string }>('select id from gridex_invoice_groups.manual_invoice_lines where customer_id = $1', [customerId])
+    const approve = () => decideManualInvoiceLineAction({ status: 'idle' } as never, form({ ...target, line_id: id, decision: 'approved' }))
+    expect(await approve(), 'den som lade till raden får inte godkänna den').toMatchObject({ status: 'error' })
+    await j.actAs(people.company_admin, company.companyId)
+    expect(await approve()).toMatchObject({ status: 'success' })
+  })
+
+  it('bara ägare och bolagsadministratör får kreditera; en personlig behörighet fungerar fortfarande', async () => {
+    const finance = async (actor: string, companyId = company.companyId) => (await j.stack.query<{ ok: boolean }>('select gridex_invoice_groups.full_credit_finance_actor_v1($1,$2) as ok', [companyId, actor]))[0].ok
+    for (const role of [...SELLERS, 'finance_readonly']) {
+      const allowed = FINANCE.includes(role)
+      expect([role, await finance(people[role]), await may(people[role], 'billing_adjustment.full_credit_decide'), await may(people[role], 'billing_underlay.write')]).toEqual([role, allowed, allowed, allowed])
+      expect([role, await finance(people[role], otherCompany), await may(people[role], 'billing_underlay.write', otherCompany)]).toEqual([role, false, false])
+    }
+    // Plattformens administratör saknar roll i bolaget och får inte fatta ekonomibeslutet.
+    expect(await finance(company.admin)).toBe(false)
+    const personal = (effect: string, actor: string) => j.stack.query(`insert into public.user_permissions(user_id, company_id, permission_id, effect, status, is_active) select $1, $2, id, $3, 'active', true from public.permissions where key = 'billing_adjustment.full_credit_decide'`, [actor, company.companyId, effect])
+    await personal('allow', people.finance_readonly)
+    expect(await finance(people.finance_readonly)).toBe(true)
+    await personal('deny', people.owner)
+    expect(await finance(people.owner)).toBe(false)
+  })
+})

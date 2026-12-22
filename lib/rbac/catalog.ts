@@ -269,6 +269,13 @@ const PERMISSION_CATALOG: BehörighetCatalogItem[] = [
     risk: 'high',
   },
   {
+    key: 'customer_contracts.register',
+    label: 'Registrera kundavtal',
+    description: 'Kan registrera signerade avtal och skicka signeringslänkar för avtal med publicerat pris. Ger inte rätt att ändra priser eller avtalsmallar.',
+    area: 'Avtal',
+    risk: 'high',
+  },
+  {
     key: 'contracts.create',
     label: 'Skapa avtalsutkast',
     description: 'Kan skapa nya avtalsutkast i den canonical avtalsmodellen.',

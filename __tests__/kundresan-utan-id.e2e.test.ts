@@ -39,7 +39,7 @@ describe('kundresan utan anläggnings-ID', () => {
   it('nätägaren får en begäran om anläggnings-ID med fullmakten', async () => {
     const [chosen] = await j.stack.query<Record<string, unknown>>(`select r.verified_by, r.source_claims->>'source' as source, r.resolved_at is not null as dated, s.grid_owner_id, s.grid_area_code, s.price_area_code
       from public.customer_sites s join public.customer_site_resolution r on r.id = s.resolution_id where s.company_id = $1`, [company.companyId])
-    expect(chosen).toEqual({ verified_by: company.staff, source: 'admin_customer_intake', dated: true, grid_owner_id: company.gridOwnerId, grid_area_code: 'TES', price_area_code: 'SE3' })
+    expect(chosen).toEqual({ verified_by: company.seller, source: 'admin_customer_intake', dated: true, grid_owner_id: company.gridOwnerId, grid_area_code: 'TES', price_area_code: 'SE3' })
     const [request, ...more] = await sendGridOwnerMail(j)
     expect(more).toEqual([])
     expect(request.to).toEqual([GRID_DESK])

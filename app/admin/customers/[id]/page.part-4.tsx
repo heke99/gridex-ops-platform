@@ -4,13 +4,13 @@ import { CustomerNewContractLink } from "@/components/admin/customers/CustomerCo
 // Extracted from page.tsx; keep public imports on the facade module.
 import { platformWorkspaceGroups, tenantWorkspaceGroups } from "./workspaceGroups";
 import CustomerWorkspaceNav from "@/components/admin/customers/CustomerWorkspaceNav";
-import { CUSTOMER_DETAIL_PAGE_READ, CUSTOMER_EMAIL_RESEND, getAdminPageRequirement, hasPermissionRequirement } from "@/lib/admin/accessModel";
+import { CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT, CUSTOMER_DETAIL_PAGE_READ, CUSTOMER_EMAIL_RESEND, getAdminPageRequirement, hasPermissionRequirement } from "@/lib/admin/accessModel";
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { resolveCustomerCardLookup } from "./customer-lookup-outcome"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 import { isPlatformAdminContext, requireAdminPageAccess } from "@/lib/admin/guards"
-import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
+import { MASTERDATA_PERMISSIONS, REGISTER_POA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 import { resolveAdminTenantReadScope } from "@/lib/tenant/adminScope"
 import { assertUserCanOperateCompany } from "@/lib/tenant/scope"
 import { readResult } from "@/lib/read-models/readResult"
@@ -97,9 +97,11 @@ export async function CustomerAdminDetailPage({
   const canReadContracts = isPlatformAdmin || access.permissions.includes("contracts.read");
   const canResendCustomerEmail = isPlatformAdmin || hasPermissionRequirement(access.permissions, CUSTOMER_EMAIL_RESEND);
   const canWriteContracts = isPlatformAdmin || access.permissions.includes("contracts.write");
-  // Plan §11 decision 4: company staff with masterdata.write upload fullmakter on the card;
+  // Skicka signeringslänk och ladda upp signerat avtal: samma krav som åtgärderna och databasen.
+  const canRegisterContracts = isPlatformAdmin || hasPermissionRequirement(access.permissions, CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT);
+  // Plan §11 decision 4: company staff who may register a fullmakt upload it on the card;
   // the upload action checks the permission again in the customer's own company.
-  const canUploadAuthorizationDocuments = isPlatformAdmin || access.permissions.includes(MASTERDATA_PERMISSIONS.WRITE);
+  const canUploadAuthorizationDocuments = isPlatformAdmin || hasPermissionRequirement(access.permissions, { anyOf: [...REGISTER_POA_PERMISSIONS] });
 
   const { id } = await params;
   const resolvedSearchParams = await searchParams;
@@ -944,7 +946,7 @@ export async function CustomerAdminDetailPage({
           <CustomerLegalCasesCard
             companyId={customerCompanyId}
             customerId={id}
-            canEdit={canUploadAuthorizationDocuments}
+            canEdit={isPlatformAdmin || access.permissions.includes(MASTERDATA_PERMISSIONS.WRITE)}
             consumer={customer.customer_type === "private"}
             contracts={uploadContractOptions(customerContracts as CustomerContractRow[])}
           />
@@ -1247,6 +1249,7 @@ export async function CustomerAdminDetailPage({
             customerId={id}
             companyId={customerCompanyId}
             canEdit={canWriteContracts}
+            canRegister={canRegisterContracts}
           />
         </SectionAnchor>
       ) : null}
