@@ -51,32 +51,52 @@ BEGIN
     END IF;
   END IF;
 
-  -- Medgivandena och uppdragen hos oss. Det som ligger närmast anläggningen avgör: medgivanden för
-  -- den, annars uppdrag som nämner den, annars alla uppdrag som är kopplade till tillståndet.
-  -- Nätföretaget kan ha godkänt fler anläggningar än uppdraget nämner. Ett enda gällande räcker för
-  -- att tillståndet fortfarande behövs. Vilande uppdrag och medgivanden är varken eller.
-  WITH consent AS (
-    SELECT a.status = 'active' AS active,
-      CASE WHEN g.id IS NOT NULL AND p_point = ANY (g.object_ids) THEN 1 WHEN p_point = ANY (a.object_ids) THEN 2 ELSE 3 END AS distance,
-      CASE WHEN a.status = 'revoked' OR e.reason = 'B79' OR (g.status = 'revoked' AND a.status <> 'ended') THEN 'consent_revoked'
+  -- Uppdragen hos oss, vart och ett för sig. De som nämner anläggningen avgör, annars alla som är
+  -- kopplade till tillståndet: nätföretaget kan ha godkänt fler än uppdraget nämner. Uppdrag som
+  -- vilar eller ännu inte har börjat gälla avgör inget. Ett gällande uppdrag räcker för att
+  -- tillståndet behövs, även utan eget medgivande. Är ett medgivande för anläggningen återkallat
+  -- krävs däremot att ett annat gällande uppdrag har ett eget giltigt medgivande för den.
+  WITH assignment AS (
+    SELECT p_point = ANY (a.object_ids) AS named, own.valid AS own_valid,
+      a.status = 'active' AND a.valid_from <= now() AS started,
+      a.status = 'revoked' OR e.reason = 'B79' OR (own.withdrawn AND NOT own.valid) AS withdrawn,
+      CASE WHEN a.status = 'revoked' OR e.reason = 'B79' OR (own.withdrawn AND NOT own.valid)
+          OR (own.any_withdrawn AND NOT own.any_valid) THEN 'consent_revoked'
         WHEN a.status = 'ended' OR e.reason IS NOT NULL THEN 'service_ended'
-        WHEN a.valid_to <= now() OR g.status = 'expired' OR g.valid_to <= now() THEN 'time_limit_reached' END AS stop
+        WHEN a.valid_to <= now() OR (own.expired AND NOT own.valid) THEN 'time_limit_reached' END AS stop
     FROM public.ediel_assignment_permission_links l
     JOIN public.ediel_service_assignments a ON a.company_id = l.company_id AND a.id = l.assignment_id
-    LEFT JOIN public.ediel_data_access_grants g ON g.company_id = l.company_id AND g.permission_link_id = l.id
-      AND g.assignment_id = a.id AND g.status <> 'held'
+    CROSS JOIN LATERAL (
+      SELECT coalesce(bool_or(k.valid AND k.covers), false) AS valid, coalesce(bool_or(k.valid), false) AS any_valid,
+        coalesce(bool_or(k.withdrawn AND k.covers), false) AS withdrawn, coalesce(bool_or(k.withdrawn), false) AS any_withdrawn,
+        coalesce(bool_or(k.expired AND k.covers), false) AS expired
+      FROM (SELECT p_point = ANY (g.object_ids) AS covers,
+          g.status = 'active' AND g.valid_from <= now() AND (g.valid_to IS NULL OR g.valid_to > now()) AS valid,
+          g.status = 'expired' OR (g.status = 'active' AND g.valid_to <= now()) AS expired,
+          -- När ett uppdrag avslutas återkallas dess medgivanden i samma transaktion. Bara en
+          -- återkallelse före det, eller en med registrerad grund, är en återkallelse i sig.
+          g.status = 'revoked' AND (a.status <> 'ended' OR g.revoked_at < a.updated_at OR EXISTS (
+            SELECT FROM public.ediel_grant_revocation_bases b WHERE b.company_id = g.company_id AND b.grant_id = g.id)) AS withdrawn
+        FROM public.ediel_data_access_grants g
+        WHERE g.company_id = l.company_id AND g.permission_link_id = l.id AND g.assignment_id = a.id) k
+    ) own
     LEFT JOIN LATERAL (SELECT x.permission_termination_reason AS reason FROM public.ediel_service_evidence x
       WHERE x.company_id = a.company_id AND x.assignment_id = a.id AND x.kind = 'service_contract' AND x.status = 'verified'
         AND x.approved_assignment_version = a.scope_basis_version
         AND x.permission_termination_reason IS NOT NULL AND x.permission_termination_at <= now()
       ORDER BY x.permission_termination_reason = 'B79' DESC LIMIT 1) e ON true
     WHERE l.company_id = p_company_id AND l.permission_id = p_permission_id
-  ), decisive AS (
-    SELECT active, stop FROM consent WHERE distance = (SELECT min(distance) FROM consent)
+  ), deciding AS (
+    SELECT named, own_valid, withdrawn, stop, started AND stop IS NULL AS live FROM assignment WHERE started OR stop IS NOT NULL
   )
-  SELECT stop INTO v_reason FROM decisive
-    WHERE stop IS NOT NULL AND NOT EXISTS (SELECT FROM decisive WHERE active AND stop IS NULL)
-    ORDER BY array_position(ARRAY['consent_revoked', 'service_ended', 'time_limit_reached'], stop) LIMIT 1;
+  SELECT CASE
+      WHEN bool_or(withdrawn) AND NOT bool_or(live AND own_valid)
+        THEN CASE WHEN bool_or(live) THEN 'consent_revoked_other_assignment' ELSE 'consent_revoked' END
+      WHEN bool_or(live) THEN NULL
+      WHEN bool_or(stop = 'consent_revoked') THEN 'consent_revoked'
+      WHEN bool_or(stop = 'service_ended') THEN 'service_ended'
+      WHEN bool_or(stop = 'time_limit_reached') THEN 'time_limit_reached' END
+    INTO v_reason FROM deciding WHERE named OR NOT EXISTS (SELECT FROM deciding WHERE named);
   IF v_reason IS NOT NULL THEN RETURN v_reason; END IF;
 
   -- Tillståndets egen tid (S17) och en gräns för mottagna uppgifter som gällde före avslutet.
@@ -244,13 +264,13 @@ CREATE TRIGGER z15c_handler_review_tg AFTER INSERT ON gridex_received_sources.pe
 
 -- Tidigare Z15C lämnade raderingstiden från det återtagna avslutet kvar. En avtalad tid behålls.
 -- Är tillståndet öppet tas den gamla tiden bort. Har det stängts igen av ett nytt avslut får det
--- standardtiden för det avslutet. En radering som gjordes medan uppgifter ännu kunde komma in
--- gäller inte dem som kom efteråt, så de ska raderas på nytt.
+-- standardtiden för det avslutet. En radering före den nya tiden gäller inte uppgifter som kom in
+-- efteråt, så de ska raderas på nytt. En radering efter den nya tiden står kvar.
 UPDATE public.metering_permissions p SET
   data_erase_at = CASE WHEN NOT stale.found THEN p.data_erase_at
     WHEN p.status = 'ended' THEN ending.ended_at + interval '30 days' END,
   data_erased_at = CASE WHEN p.data_erased_at < reopened.last_at
-      OR (stale.found AND (p.status <> 'ended' OR p.data_erased_at < greatest(reopened.changed_at, ending.ended_at))) THEN NULL
+      OR (stale.found AND (p.status <> 'ended' OR p.data_erased_at < greatest(reopened.changed_at, ending.ended_at + interval '30 days'))) THEN NULL
     ELSE p.data_erased_at END
 FROM (SELECT tr.company_id, tr.permission_id, max(tr.applied_at) AS changed_at,
         max(tr.applied_at) FILTER (WHERE tr.resulting_state #>> '{metadata,z15,reason}' = 'Z24' AND tr.resulting_state ->> 'status' <> 'ended') AS last_at
