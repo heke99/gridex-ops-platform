@@ -8,6 +8,7 @@ const io = vi.hoisted(() => ({
   filters: [] as Array<[string, string, unknown]>,
 }))
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customer-contracts/frozenFeeGate', () => ({ requireFrozenFeesForSigning: async () => undefined }))
 vi.mock('next/cache', () => ({revalidatePath: vi.fn()}))
 vi.mock('next/navigation', () => ({redirect: (url: string) => {throw new Error('REDIRECT:'+url)}}))
 vi.mock('@/lib/admin/guards', () => ({requireAdminActionAccess: async () => {if(io.deny)throw new Error('denied');return {userId:'staff-a'}}}))

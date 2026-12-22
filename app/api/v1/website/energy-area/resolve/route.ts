@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { withApiContractRepresentation } from '@/lib/integrations/apiResponseProfile'
 import { NextRequest } from 'next/server'
+import { facilityIdRequestError } from '@/lib/api/facilityIdInput'
 import { customerPortalJson } from '@/lib/customer-portal/externalApi'
 import { deriveEnergyResolutionReadiness } from '@/lib/energy/resolutionBinding'
 import { resolveWebsiteEnergyContext } from '@/lib/energy/websiteResolutionCache'
@@ -126,6 +127,24 @@ async function resolveEnergyArea(request: NextRequest) {
           correlation_id: requestId,
           retryable: false,
           details: { required_fields: ['postal_code', 'street', 'city', 'grid_area_code'] },
+        },
+        request_id: requestId,
+        correlation_id: requestId,
+      }, { status: 422 })
+    }
+    const idError = facilityIdRequestError([
+      { value: text(body, 'facility_id'), field: 'facility_id' },
+      { value: text(body, 'metering_point_id'), field: 'metering_point_id', label: 'Mätpunkts-ID' },
+    ])
+    if (idError) {
+      return customerPortalJson({
+        error: {
+          code: idError.code,
+          message: idError.message,
+          field: idError.field,
+          request_id: requestId,
+          correlation_id: requestId,
+          retryable: false,
         },
         request_id: requestId,
         correlation_id: requestId,

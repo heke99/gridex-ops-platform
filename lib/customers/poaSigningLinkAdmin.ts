@@ -94,7 +94,7 @@ export async function loadPoaSigningLinkCard(companyId: string, customerId: stri
       const siteId = clean(contract.customer_site_id) ?? clean(contract.site_id)
       return {
         id: String(contract.id),
-        label: [clean(contract.contract_number), clean(contract.contract_name)].filter(Boolean).join(' · ') || String(contract.id),
+        label: [clean(contract.contract_number), clean(contract.contract_name)].filter(Boolean).join(' · ') || 'Avtal utan nummer och namn',
         siteId,
         ...contractPoa(contract, siteId),
       }

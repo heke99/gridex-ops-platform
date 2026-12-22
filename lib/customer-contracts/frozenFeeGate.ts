@@ -8,7 +8,7 @@ function record(value: unknown): Row {
 }
 
 /**
- * AVT-009: stops a signing link when the contract states fees its frozen price
+ * AVT-009: stops a signing link, or the import of an uploaded signed agreement, when the contract states fees its frozen price
  * lacks. Reads the same frozen price as billing: the bound contract price
  * snapshot, otherwise the snapshot stored on the contract row. A contract
  * without any frozen price is left to the signature command, which refuses it.
@@ -17,7 +17,7 @@ export async function requireFrozenFeesForSigning(input: {
   companyId: string;
   customerId: string;
   contractId: string;
-}): Promise<void> {
+}, action: "signing" | "import" = "signing"): Promise<void> {
   const { data, error } = await tenantSelect(
     input.companyId,
     "customer_contracts",
@@ -46,5 +46,7 @@ export async function requireFrozenFeesForSigning(input: {
     }
   }
   if (Object.keys(snapshot).length === 0) return;
-  assertFrozenFeesComplete({ contract, snapshot }, "signing");
+  // A one-off contract without any price rows: the import itself makes the rows from the contract's own fees.
+  if (action === "import" && !(snapshot.price_components_snapshot ?? snapshot.price_components)) return;
+  assertFrozenFeesComplete({ contract, snapshot }, action);
 }

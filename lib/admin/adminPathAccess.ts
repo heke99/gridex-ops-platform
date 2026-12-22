@@ -66,6 +66,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/companies': platform,
   '/admin/companies/[id]': platform,
   '/admin/companies/[id]/users': platform,
+  '/admin/companies/[id]/villkor': platform,
   // requireAdminPageAccess, then every company role is redirected to /admin.
   '/admin/company-actor-status': platform,
   '/admin/company-settings': key('company.settings'),

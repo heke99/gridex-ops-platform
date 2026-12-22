@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import 'server-only'
 import { createHash } from 'node:crypto'
 import { getPortalInvoiceDetail } from '@/lib/customer-portal/db'
@@ -114,21 +115,21 @@ export async function invoicePdfCopyResponse(readContext: () => Promise<CopyCont
  */
 export async function saveMissingInvoiceCopies(companyId: string, now: Date): Promise<{ saved: number; failed: number }> {
   const missing = await listMissingInvoiceCopies(companyId, new Date(now.getTime() - 7 * 86_400_000))
-  let saved = 0
-  for (const entry of missing) {
+  const results = await mapWithConcurrency(missing, 4, async (entry): Promise<boolean> => {
     try {
       if (entry.kind === 'credit_note') {
-        if ((await loadCreditNotePdf(companyId, entry.invoiceId, entry.documentId))?.pdf) saved += 1
-        continue
+        return Boolean((await loadCreditNotePdf(companyId, entry.invoiceId, entry.documentId))?.pdf)
       }
       const customer = await tenantSelect(companyId, 'customers', '*').eq('id', entry.customerId).maybeSingle()
       if (customer.error) throw customer.error
-      if (!customer.data) continue
+      if (!customer.data) return false
       const row = customer.data as unknown as CustomerPortalCustomerRow
-      if ((await generatedCopy({ companyId, customerIds: [entry.customerId], customers: [row] }, entry.invoiceId)).ok) saved += 1
+      return (await generatedCopy({ companyId, customerIds: [entry.customerId], customers: [row] }, entry.invoiceId)).ok
     } catch (error) {
       console.warn('[invoice-copy] not saved', entry.kind, entry.documentId, error instanceof Error ? error.message : 'unknown')
+      return false
     }
-  }
+  })
+  const saved = results.filter(Boolean).length
   return { saved, failed: missing.length - saved }
 }

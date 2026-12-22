@@ -85,25 +85,6 @@ export function hasOutdatedMarkupRule(input: {
   });
 }
 
-/** The same check for a catalogue row, whichever of its frozen prices is used. */
-export function offerHasOutdatedMarkupRule(offer: {
-  contract_type: unknown;
-  commercial_snapshot?: unknown;
-  version_snapshot?: { pricing_snapshot?: unknown } | null;
-}): boolean {
-  return [offer.commercial_snapshot, offer.version_snapshot?.pricing_snapshot].some((snapshot) =>
-    hasOutdatedMarkupRule({ contractType: offer.contract_type, snapshot }));
-}
-
 export const OUTDATED_MARKUP_RULE_CODE = "MARKUP_RULE_OUTDATED";
 export const OUTDATED_MARKUP_RULE_MESSAGE =
   "Påslaget följer en äldre regel och skulle tas ut på hela förbrukningen i stället för på den rörliga andelen. En ny version av avtalet krävs: skapa och publicera den innan avtalet säljs.";
-
-/** Stops a sale or publication of an offer with the older markup rule. */
-export class OutdatedMarkupRuleError extends Error {
-  readonly code = "offer_republish_required";
-  constructor() {
-    super(OUTDATED_MARKUP_RULE_MESSAGE);
-    this.name = "OutdatedMarkupRuleError";
-  }
-}

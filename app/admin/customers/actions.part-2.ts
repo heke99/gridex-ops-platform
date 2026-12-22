@@ -12,6 +12,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server"
 import { supabaseService } from "@/lib/supabase/service"
 import { ensureAuthorizationScopeFromPowerOfAttorney, powerOfAttorneyCoverageFromScopes } from "@/lib/operations/powerOfAttorneyWorkflow"
 import { ensurePoaPdfArchive } from "@/lib/customers/poaDocuments"
+import { poaStoredScope } from "@/lib/customers/poaPurposes"
 import { autoSendSigningLinkAfterCreate, type AutoSendSigningLinkResult } from "@/lib/customer-contracts/autoSendSigningLink"
 
 
@@ -22,6 +23,7 @@ import { matchCustomerIdentity, type CustomerMatchSignal } from "@/lib/customers
 
 import type { IntakeActionState, IntakeField, IntakeFieldErrors, IntakeFormValues } from "./actionState"
 import { getContractOfferById } from "@/lib/customer-contracts/db"
+import { catalogueOfferSaleBlock } from "@/lib/pricing/offerSaleBlock"
 import { SWEDISH_STANDARD_VAT_RATE } from "@/lib/pricing/vat"
 
 import { saveCustomerAuthorizationDocument } from "@/lib/operations/db"
@@ -831,6 +833,9 @@ export async function createCustomerGraph(
   if (params.contractOfferId && !offer) {
     throw new Error("Det valda avtalet finns inte för bolaget. Välj avtal igen.");
   }
+  // The same stop as every other sale: an older markup rule or a mix without a contract template.
+  const saleBlock = offer ? catalogueOfferSaleBlock(offer) : null;
+  if (saleBlock) throw createValidationErrorFromFieldErrors({ contractOfferId: saleBlock.message });
   const offerDays = offerNoticeDays(offer);
   if (offerDays !== null && (params.noticeMonths ?? 0) > 0) {
     throw new Error(
@@ -1138,7 +1143,8 @@ export async function createCustomerGraph(
       : null,
     power_of_attorney: signedScopes.length > 0
       ? {
-          scope: "supplier_switch",
+          // What the document covers, never more: a fullmakt for information only is not a switch fullmakt.
+          scope: poaStoredScope(signedScopes),
           status: "signed",
           signed_at: normalizeOptionalString(params.signedPowerOfAttorneySignedDate) ?? new Date().toISOString(),
           valid_from: normalizeOptionalString(params.authorizationValidFrom),
@@ -1289,6 +1295,7 @@ export async function createCustomerGraph(
         contractId: result.contract_id,
         actorUserId: params.actorUserId,
         actorCanWriteContracts: options.autoSendSigningLink.actorCanWriteContracts,
+        poaValidity: params.poaValidity,
       })
     : null;
 

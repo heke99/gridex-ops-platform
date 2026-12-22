@@ -115,6 +115,11 @@ export function normalizePoaValidityChoice(input: PoaValidityInput | null | unde
   return { schema: POA_VALIDITY_SCHEMA, starts: value.starts, start_date: startDate, ends: 'end_date', months: null, end_date: value.end_date }
 }
 
+export const POA_VALIDITY_FIELDS = [
+  'poa_validity_starts', 'poa_validity_start_date', 'poa_validity_ends', 'poa_validity_months', 'poa_validity_end_date',
+] as const
+export type PoaValidityField = (typeof POA_VALIDITY_FIELDS)[number]
+
 /** Reads FormData fields poa_validity_starts, _start_date, _ends, _months, _end_date. */
 export function poaValidityInputFromForm(formData: FormData): PoaValidityInput {
   const field = (name: string) => {

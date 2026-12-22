@@ -454,6 +454,11 @@ async function loadPublishedTenantOverride(input: {
   const row = result.data as Record<string, unknown>;
   const type = String(row.type ?? "");
   if (!moduleMatchesRequestedType(type, input.requestedType)) return null;
+  // Only a complete text can be shared on its own. An addendum without its
+  // standard text, or a text with unfilled fields, is not what the customer
+  // agreed to: the finished document is the one in the published bundle.
+  if (recordValue(row.metadata).legal_mode === "addendum") return null;
+  if (/\{\{/.test(`${String(row.title ?? "")}\n${String(row.body ?? "")}`)) return null;
   const publishedAt = (row.published_at as string | null) ?? null;
   return {
     id: String(row.id),

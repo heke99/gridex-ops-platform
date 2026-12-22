@@ -85,6 +85,15 @@ describe('N20/AVT-009: avgifter får inte tyst försvinna', () => {
     io.rows.contract_price_snapshots = { base_price_components_snapshot: base, snapshot_json: {}, price_components_snapshot: [monthly, { component_code: 'spot_markup', name: 'Påslag', amount: 5, unit: 'ore_per_kwh' }] }
     await expect(requireFrozenFeesForSigning(ids)).resolves.toBeUndefined()
   })
+
+  it('stoppar ett uppladdat signerat avtal på samma sätt, men inte ett där importen själv gör prisraderna', async () => {
+    const ids = { companyId: 'bolag-a', customerId: 'kund', contractId: 'avtal' }
+    io.rows.customer_contracts = { ...contract, contract_price_snapshot_id: null, price_snapshot: { base_price_components_snapshot: base, price_components_snapshot: [] } }
+    await expect(requireFrozenFeesForSigning(ids, 'import')).rejects.toThrow(/signerade avtalet kan inte registreras.*Månadsavgift, Påslag/)
+    io.rows.customer_contracts = { ...contract, contract_price_snapshot_id: null, price_snapshot: { contract_type: 'variable_monthly' } }
+    await expect(requireFrozenFeesForSigning(ids, 'import')).resolves.toBeUndefined()
+    await expect(requireFrozenFeesForSigning(ids)).rejects.toThrow(/kan inte skickas för signering/)
+  })
 })
 
 describe('N23/AVT-048: blanksteg är inget belopp', () => {

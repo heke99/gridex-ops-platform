@@ -2,7 +2,7 @@
 import { supabaseService } from "@/lib/supabase/service"
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth"
 import { assessCanonicalInvoiceFee, type CanonicalInvoiceFeeReadiness } from "@/lib/pricing/canonicalInvoiceFee"
-import { hasOutdatedMarkupRule, OUTDATED_MARKUP_RULE_CODE } from "@/lib/pricing/markupBasis"
+import { offerSaleBlock } from "@/lib/pricing/offerSaleBlock"
 import { loadCompanySlugById } from "@/lib/legal/publicLegalDocuments"
 
 
@@ -720,11 +720,12 @@ export async function listPublicContractOffers(input: {
     }
     // AVT-013: one offer that must be published again is left out; the rest of
     // the catalogue is still shown. The diagnosis names it as a blocker.
-    if (hasOutdatedMarkupRule({ contractType: offer.contract_type, snapshot: offer.pricing_snapshot })) {
+    const saleBlock = offerSaleBlock({ contractType: offer.contract_type, snapshot: offer.pricing_snapshot });
+    if (saleBlock) {
       console.warn("[public-contracts] offer must be published again", {
         companyId: input.client.company_id,
         publicationVersionId,
-        diagnosticCode: OUTDATED_MARKUP_RULE_CODE,
+        diagnosticCode: saleBlock.code,
       });
       continue;
     }
@@ -896,8 +897,8 @@ export async function diagnosePublicContractOffers(input: {
     const blockers = Array.isArray(row.blockers)
       ? row.blockers.map(clean).filter((value): value is string => Boolean(value))
       : [];
-    if (hasOutdatedMarkupRule({ contractType: clean(row.contract_type), snapshot: row.pricing_snapshot }))
-      blockers.push(OUTDATED_MARKUP_RULE_CODE);
+    const saleBlock = offerSaleBlock({ contractType: clean(row.contract_type), snapshot: row.pricing_snapshot });
+    if (saleBlock) blockers.push(saleBlock.code);
     const visible = row.visible === true && blockers.length === 0;
     const publicationVersionExists = Boolean(clean(row.publication_version_id));
     const tenantReady = clean(row.company_status) === "active";

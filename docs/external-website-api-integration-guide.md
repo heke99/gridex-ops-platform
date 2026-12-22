@@ -164,7 +164,7 @@ Från dokumentation `2026-12-22.1`. Lagen kräver att kunden får tydlig informa
 
 ### Kunden vet inte sitt anläggnings-id
 
-`site.facility_id`, `metering_point.metering_point_id` och `site.grid_area_code` är frivilliga. Skickar du varken anläggnings-id eller mätpunkts-id måste kunden signera en fullmakt (`powerOfAttorney`). Gridex hämtar då uppgifterna från nätägaren och ansökan går vidare. Utan fullmakt blir svaret `422 power_of_attorney_missing`.
+`site.facility_id`, `metering_point.metering_point_id` och `site.grid_area_code` är frivilliga. Skickar du varken anläggnings-id eller mätpunkts-id måste kunden signera en fullmakt (`powerOfAttorney`). Gridex hämtar då uppgifterna från nätägaren och ansökan går vidare. Utan fullmakt blir svaret `422 power_of_attorney_missing`. Skickar du ett id kontrolleras längd och kontrollsiffra: fel ger `422 invalid_facility_id` eller `422 invalid_metering_point_id` och `field` visar vilket fält det gäller. Rätta numret eller utelämna fältet.
 
 Gridex behöver ändå kunna ta fram elområdet från adressen. Utan elområde går det inte att räkna ut ett pris.
 

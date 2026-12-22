@@ -386,6 +386,22 @@ describe('fullmakten i det uppladdade avtalet', () => {
     expect(errors({ contractSigningMethod: 'draft', poa_in_agreement_switch: 'yes' })).not.toHaveProperty('poa_in_agreement_signer')
   })
 
+  it('a separate fullmakt that does not cover the switch is never stored as a switch fullmakt', async () => {
+    await register({ signedPowerOfAttorneyCoverage: 'information' })
+    expect(io.db.rows('powers_of_attorney')).toMatchObject([{ scope: 'facility_information_lookup' }])
+    expect(io.db.rows('powers_of_attorney')[0].signed_scope_snapshot).not.toContain('supplier_switch')
+  })
+
+  it('the validity of the fullmakt on a signing link is read and checked before anything is saved', () => {
+    const params = (values: Record<string, string>) => buildCreateCustomerParams(form({ ...REGISTRATION, signedPowerOfAttorneyCoverage: '',
+      poa_validity_starts: 'on_signing', poa_validity_ends: 'months', poa_validity_months: '24', ...values }), ACTOR, COMPANY)
+    const errors = (values: Record<string, string>) => validateCreateCustomerParams(params(values))
+    expect(params({}).poaValidity).toMatchObject({ starts: 'on_signing', ends: 'months', months: '24' })
+    expect(errors({ contractSigningMethod: 'send_for_signing' })).not.toHaveProperty('poa_validity_starts')
+    expect(errors({ contractSigningMethod: 'send_for_signing', poa_validity_months: '37' })).toHaveProperty('poa_validity_starts')
+    expect(errors({ contractSigningMethod: 'draft', poa_validity_months: '37' })).not.toHaveProperty('poa_validity_starts')
+  })
+
   describe('the mail to the grid owner', () => {
     beforeEach(gridOwnerCanBeAsked)
     afterEach(() => vi.unstubAllEnvs())
@@ -517,7 +533,7 @@ describe('pågående egen leverans', () => {
     io.db.rows('customer_contracts').push({ ...contract, id: OLD_CONTRACT, status: 'active', signed_at: '2025-01-01T08:00:00Z' })
     io.db.rows('customer_supply_periods').push({ id: id(82), ...base, contract_id: OLD_CONTRACT, status: 'active', start_date: '2025-02-01', end_date: null, actual_end_date: null, market_end_at: null, source_end_message_id: null, ...supply })
     // 20261222980000: the signature's trigger has asked for the change.
-    io.db.rows('customer_supply_contract_changes').push({ id: CHANGE, company_id: COMPANY, customer_id: contract.customer_id, old_contract_id: OLD_CONTRACT, new_contract_id: contract.id, status: 'requested', effective_on: null, result_code: null, result_message: null })
+    io.db.rows('customer_supply_contract_changes').push({ id: CHANGE, company_id: COMPANY, customer_id: contract.customer_id, old_contract_id: OLD_CONTRACT, new_contract_id: contract.id, origin: 'contract_signed', status: 'requested', effective_on: null, result_code: null, result_message: null })
     io.db.rows('customer_contract_lifecycle_readiness_v').push({ company_id: COMPANY, customer_id: contract.customer_id, customer_site_id: contract.site_id,
       customer_contract_id: contract.id, accepted_document_count: 4, blockers: [], switch_ready: true, agreement_ready: true, agreement_signed: true })
     io.db.rows('customer_legal_acceptances').push({ id: id(84), company_id: COMPANY, customer_id: contract.customer_id, accepted_at: '2026-12-22T08:00:00Z' })

@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const guards = vi.hoisted(() => ({ requirePlatformAdminAccess: vi.fn(), requireAdminPageKeyAccess: vi.fn() }))
 const overview = vi.hoisted(() => ({ listTenantLegalReadiness: vi.fn(async () => []), listFailedWebsiteApplications: vi.fn(async () => []) }))
 vi.mock('@/lib/admin/guards', () => guards)
+const operations = vi.hoisted(() => ({ listCompanyOperationsGaps: vi.fn(async () => []) }))
 vi.mock('@/lib/legal/legalReadinessOverview', () => overview)
+vi.mock('@/lib/legal/companyOperationsGaps', () => operations)
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 
 import { ADMIN_PAGE_ACCESS, ROLE_PERMISSION_PROFILES } from '@/lib/admin/accessModel'
@@ -34,6 +36,7 @@ describe('platform.legal_readiness access', () => {
     expect(guards.requireAdminPageKeyAccess).toHaveBeenCalledWith('platform.legal_readiness')
     expect(overview.listTenantLegalReadiness).not.toHaveBeenCalled()
     expect(overview.listFailedWebsiteApplications).not.toHaveBeenCalled()
+    expect(operations.listCompanyOperationsGaps).not.toHaveBeenCalled()
   })
 
   it('no non-platform role profile sees the link', () => {

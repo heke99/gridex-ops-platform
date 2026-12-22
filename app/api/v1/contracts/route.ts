@@ -8,7 +8,7 @@ import { logIntegrationApiRequest, requireIntegrationApiAccess } from '@/lib/int
 import { loadExternalTenantContext } from '@/lib/integrations/tenantContext'
 import { classifyPublicContractsError } from '@/lib/integrations/publicApiErrors'
 import { publicOrganizationReference } from '@/lib/integrations/publicReferences'
-import { hasOutdatedMarkupRule } from '@/lib/pricing/markupBasis'
+import { offerSaleBlock } from '@/lib/pricing/offerSaleBlock'
 import { supabaseService } from '@/lib/supabase/service'
 import { diagnosePublicContractOffers, PublicContractFeedConsistencyError } from '@/lib/website/publicContracts'
 import {
@@ -48,10 +48,10 @@ function unwrapContractPublication(value: unknown): Record<string, unknown> {
 }
 
 
-/** AVT-013: the offer can no longer be quoted or sold until it is published again. */
+/** AVT-013 or a mix without a contract template: the offer can no longer be quoted or sold until it is published again. */
 function mustBePublishedAgain(publication: Record<string, unknown>): boolean {
   return [publication.pricing, publication.pricing_snapshot, publication.commercial_snapshot].some((snapshot) =>
-    hasOutdatedMarkupRule({ contractType: publication.contract_type, snapshot }))
+    offerSaleBlock({ contractType: publication.contract_type, snapshot }) !== null)
 }
 
 function contractHeaders(requestId: string): Record<string, string> {

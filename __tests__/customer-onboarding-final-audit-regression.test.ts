@@ -92,6 +92,7 @@ function load(file: string) {
     // N37: a link without a registered sales channel; its own tests cover the fields.
     if (name === '@/components/admin/customers/SalesChannelFields' || name === './SalesChannelFields') return { default: () => null }
     if (name === '@/components/admin/customers/AgreementPowerOfAttorneyFields' || name === './AgreementPowerOfAttorneyFields') return { default: () => null }
+    if (name === './PoaValidityFields' || name === '@/components/admin/customers/SigningMethodOnly') return { default: () => null }
     if (name === '@/lib/customer-contracts/agreementPowerOfAttorneyForm') return agreementPoaFormModule
     if (name === '@/lib/customer-contracts/salesChannel') return salesChannelModule
     if (name === '@/lib/customer-contracts/salesChannelStore') return salesChannelStoreMock()

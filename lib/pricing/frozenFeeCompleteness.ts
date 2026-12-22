@@ -104,9 +104,10 @@ export class FrozenFeesMissingError extends Error {
   readonly code = "frozen_fees_missing";
   readonly missing: string[];
 
-  constructor(missing: string[], action: "signing" | "billing" | "quote") {
+  constructor(missing: string[], action: "signing" | "import" | "billing" | "quote") {
     const stop = action === "signing"
       ? "Avtalet kan inte skickas för signering"
+      : action === "import" ? "Det signerade avtalet kan inte registreras"
       : action === "billing" ? "Fakturan stoppas" : "Priset kan inte beräknas";
     super(
       `${stop}: det låsta priset saknar ${missing.join(", ")} som finns på avtalet. Rätta avgifterna i avtalets priser så att de kommer med i det låsta priset.`,
@@ -118,7 +119,7 @@ export class FrozenFeesMissingError extends Error {
 
 export function assertFrozenFeesComplete(
   input: { contract?: Row | null; snapshot: Row },
-  action: "signing" | "billing" | "quote",
+  action: "signing" | "import" | "billing" | "quote",
 ): void {
   const missing = missingFrozenFees(input);
   if (missing.length > 0) throw new FrozenFeesMissingError(missing, action);

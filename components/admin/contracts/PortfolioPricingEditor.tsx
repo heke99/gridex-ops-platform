@@ -133,7 +133,7 @@ export default function PortfolioPricingEditor({
         </label>
       </div>
       <p className="mt-2 text-xs font-semibold text-indigo-900">
-        Andelarna valideras till 0–100 % och måste tillsammans vara exakt 100 %.
+        Andelarna valideras till 0–100 % och måste tillsammans vara exakt 100 %. En mix kan ha rörligt pris och antingen fast pris eller portfölj. För rörligt, fast och portfölj samtidigt finns ingen avtalsmall.
       </p>
 
       <div className={`grid min-w-0 ${compact ? "mt-3 gap-2 xl:grid-cols-[1fr_0.85fr_1.35fr]" : "mt-4 gap-3 xl:grid-cols-[1fr_1fr_1.4fr]"}`}>

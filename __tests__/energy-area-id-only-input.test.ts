@@ -40,8 +40,18 @@ it.each([
 })
 
 it('IDs together with a postal code are accepted as references and resolution uses the postal code', async () => {
-  const r = await post({ facility_id: 'FAC-1', postal_code: '12345' })
+  const r = await post({ facility_id: '735999000000000006', postal_code: '12345' })
   expect(r.status).not.toBe(422)
   expect(m.calls).toHaveLength(1)
-  expect(m.calls[0]).toMatchObject({ postalCode: '12345', facilityId: 'FAC-1' })
+  expect(m.calls[0]).toMatchObject({ postalCode: '12345', facilityId: '735999000000000006' })
+})
+
+it.each([
+  ['facility_id', 'invalid_facility_id'],
+  ['metering_point_id', 'invalid_metering_point_id'],
+])('a wrong check digit in %s is told with 422 and never resolved', async (field, code) => {
+  const r = await post({ [field]: '735999000000000001', postal_code: '12345' })
+  expect(r.status).toBe(422)
+  expect((await r.json()).error).toMatchObject({ code, field, message: expect.stringContaining('rätt kontrollsiffra') })
+  expect(m.calls).toHaveLength(0)
 })

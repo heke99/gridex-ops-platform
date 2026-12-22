@@ -35,6 +35,7 @@ import { readCustomerMeterImportOutcomes } from "@/lib/billing/readCustomerMeter
 import CustomerBillingMeteringCard from "@/components/admin/customers/CustomerBillingMeteringCard"
 import CustomerInvoicesCard from "@/components/admin/customers/CustomerInvoicesCard"
 import CustomerPendingCreditCard from "@/components/admin/customers/CustomerPendingCreditCard"
+import CustomerManualInvoiceLinesCard from "@/components/admin/customers/CustomerManualInvoiceLinesCard"
 import CustomerPaymentMethodCard from "@/components/admin/customers/CustomerPaymentMethodCard"
 import CustomerSwitchOperationsCard from "@/components/admin/customers/CustomerSwitchOperationsCard"
 import CustomerContractsCard from "@/components/admin/customers/CustomerContractsCard"
@@ -1137,6 +1138,7 @@ export async function CustomerAdminDetailPage({
             />
             <CustomerInvoicesCard companyId={customerCompanyId} customerId={id} canReadBilling={canReadBilling} />
             <CustomerPendingCreditCard companyId={customerCompanyId} customerId={id} canReadBilling={canReadBilling} />
+            <CustomerManualInvoiceLinesCard companyId={customerCompanyId} customerId={id} canReadBilling={canReadBilling} />
             <CustomerPaymentMethodCard companyId={customerCompanyId} customerId={id} canEdit={isPlatformAdmin || canEditCustomer} />
           </div>
         </SectionAnchor>

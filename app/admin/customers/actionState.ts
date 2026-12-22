@@ -1,9 +1,11 @@
 import type { AgreementPoaField } from '@/lib/customer-contracts/agreementPowerOfAttorneyForm'
+import type { PoaValidityField } from '@/lib/customers/poaValidity'
 import type { SalesChannelField } from '@/lib/customer-contracts/salesChannel'
 
 export type IntakeField =
   | SalesChannelField
   | AgreementPoaField
+  | PoaValidityField
   | 'customerType'
   | 'intakeFlowType'
   | 'firstName'

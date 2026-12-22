@@ -2,6 +2,9 @@ import { priceNumber as numberValue } from "@/lib/pricing/priceNumber";
 import { isFullMonthFee, monthlyFeeChargedInEarlierPart } from "@/lib/pricing/monthlyFee";
 import { isWithdrawalCompensationSupply } from "@/lib/customer-contracts/withdrawalSettlementRead";
 import { withoutFeesChargedElsewhere } from "@/lib/pricing/feeChargedOnce";
+import {
+  isManualLinesChangedError, MANUAL_LINES_CHANGED_MESSAGE, withManualInvoiceLines,
+} from "@/lib/pricing/manualInvoiceLines";
 import { spotIntervalResolution } from "@/lib/pricing/spotIntervalResolution";
 import { ESTIMATED_LINE_PREFIX } from "@/lib/billing/estimatedConsumptionText";
 import { underlayIntervalPeriod } from "@/lib/billing/underlayIntervals";
@@ -849,6 +852,14 @@ export async function calculatePricingPreviewForUnderlay(input: {
   if (zeroEnergy && !result.lines.some((line) => line.amountExVat !== 0)) {
     result = { ...result, status: "failed", errors: [...result.errors, zeroEnergyMessage] };
   }
+  // Attested manual lines go on the ordinary invoice. A preliminary invoice is later credited line by line, so
+  // the line would be taken back there; it waits for the final invoice of the period.
+  if (underlay.energyDirection !== "consumption_correction" && underlay.settlementType === "invoice" &&
+      !underlay.preliminary && (!underlay.reconciliationOf || chargeFinal)) {
+    result = await withManualInvoiceLines({
+      companyId: input.companyId, billingUnderlayId: input.billingUnderlayId, result, allowFees: !energyComponentsOnly,
+    });
+  }
 
   const pricingRunId = await persistPreview(result, intervalEvidence, intervalInputSnapshot);
   return { ...result, pricingRunId };
@@ -959,6 +970,7 @@ export async function lockPricingPreview(input: {
     p_pricing_run_id: input.pricingRunId,
     p_actor_user_id: input.actorUserId ?? null,
   });
+  if (isManualLinesChangedError(error)) throw new Error(MANUAL_LINES_CHANGED_MESSAGE);
   if (error) throw error;
   return data;
 }

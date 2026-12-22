@@ -29,6 +29,10 @@ vi.mock('@/lib/customer-contracts/importSignedAgreement', () => ({ importSignedA
 } }))
 vi.mock('@/lib/customer-contracts/agreementPowerOfAttorney', () => ({ completeAgreementPowerOfAttorney: async (_client: unknown, input: Row) => { io.steps.push({ step: 'fullmakt', ...input }); return io.outcome } }))
 
+const autoSend = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/customer-contracts/autoSendSigningLink', () => ({ autoSendSigningLinkAfterCreate: autoSend }))
+
+import { FrozenFeesMissingError } from '@/lib/pricing/frozenFeeCompleteness'
 import { createContractAction } from '@/components/admin/customers/contracts/actions'
 import { STARTER_CONTRACT_TEMPLATE_KEYS, loadStarterContractTemplate } from '@/lib/contract-documents/starterTemplates'
 import { renderContractTemplatePreviewDocument } from '@/lib/contract-template-editor/preview'
@@ -89,7 +93,7 @@ describe('"skapa avtal" with an uploaded agreement', () => {
     const form = new FormData()
     for (const [name, value] of Object.entries({ customer_id: 'customer-a', site_id: 'site-a', contract_name: 'Avtal', spot_markup_ore_per_kwh: '0', override_reason: 'Syntetiskt', contract_type: 'variable_monthly',
       signing_method: 'uploaded_signed', signed_date: '2026-12-20', ...values })) form.set(name, value)
-    form.set('signed_agreement_file', new File(['%PDF-1.4 fixture'], 'avtal.pdf', { type: 'application/pdf' }))
+    if (form.get('signing_method') === 'uploaded_signed') form.set('signed_agreement_file', new File(['%PDF-1.4 fixture'], 'avtal.pdf', { type: 'application/pdf' }))
     try { return await createContractAction(form) } catch (error) { return new URL((error as Error).message.replace('REDIRECT:', 'http://ops')).searchParams }
   }
   const SWITCH = { poa_in_agreement_switch: 'yes', poa_in_agreement_signer: 'Anna Exempel' }
@@ -131,6 +135,20 @@ describe('"skapa avtal" with an uploaded agreement', () => {
     io.facilityKnown = false
     expect(await create(SWITCH)).toMatchObject({ status: 'invalid', field: 'site_id' })
     expect(await create({ ...SWITCH, poa_in_agreement_information: 'yes' })).toBeInstanceOf(URLSearchParams)
+  })
+
+  it('the chosen validity of the fullmakt follows the signing link; a wrong one stops before the contract is created', async () => {
+    autoSend.mockReset().mockResolvedValue({ status: 'sent', email: 'kund@example.invalid', message: 'Skickad' })
+    const LINK = { signing_method: 'send_for_signing', poa_validity_starts: 'on_signing', poa_validity_ends: 'months' }
+    expect(await create({ ...LINK, poa_validity_months: '37' })).toMatchObject({ status: 'invalid', message: expect.stringContaining('mellan 1 och 36') })
+    expect(steps()).toEqual([])
+    await create({ ...LINK, poa_validity_months: '24' })
+    expect(autoSend).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'company-a', contractId: 'contract-a', poaValidity: expect.objectContaining({ ends: 'months', months: '24' }) }))
+  })
+
+  it('a missing fee in the frozen price is told by name', async () => {
+    io.importError = new FrozenFeesMissingError(['Månadsavgift'], 'import')
+    expect((await create() as URLSearchParams).get('warning')).toMatch(/kan inte registreras.*Månadsavgift/)
   })
 
   it('a refused import registers no fullmakt', async () => {
