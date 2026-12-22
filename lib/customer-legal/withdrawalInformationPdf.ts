@@ -64,6 +64,6 @@ export async function renderWithdrawalInformationAttachment(input: WithdrawalInf
     title: 'Ångerrätt och ångerblankett', companyName: input.company.legalName, contractNumber: input.contractNumber,
     customerName: input.customerName, blocks: withdrawalInformationBlocks(input), checkboxes: [],
   } as unknown as RenderedContractDocument
-  const pdf = await renderContractDocumentPdf(doc, {})
+  const pdf = await renderContractDocumentPdf(doc, { checkboxes: {} })
   return { filename: WITHDRAWAL_INFORMATION_FILENAME, content: pdf.toString('base64'), contentType: 'application/pdf' }
 }

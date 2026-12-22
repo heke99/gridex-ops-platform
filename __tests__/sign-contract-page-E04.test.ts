@@ -53,6 +53,7 @@ describe('sign contract page E04', () => {
   })
 
   it('the unsigned page has no withdrawal function', async () => {
+    io.poa.mockResolvedValue(null)
     io.receipt.mockResolvedValue(receipt(false))
     expect(await render()).not.toContain('/sign/anger/')
   })
