@@ -1,14 +1,8 @@
 {
- "sha": "81d80224a4b0ebb4fbfa1e6b9aec154e8685fbe9",
+ "sha": "25008efa64bb2be121200545826409112ac476f0",
  "shards": 1,
- "typecheck": true,
+ "typecheck": false,
  "files": [
-  "__tests__/ediel-at-z03l-z03lk-supplier-profile.test.ts",
-  "__tests__/ediel-r443-alarm-mail.test.ts",
-  "__tests__/ediel-r443-j01-t24-record.test.ts",
-  "__tests__/ediel-r443-j01-t24-steps.test.ts",
-  "__tests__/ediel-r443-rule-reviews.test.ts",
-  "__tests__/ediel-r443-switch-deadlines.test.ts",
   "__tests__/ediel-r4456-switch-t24-watch.test.ts"
  ],
  "native": []
