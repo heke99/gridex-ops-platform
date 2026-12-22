@@ -1,8 +1,28 @@
 {
- "sha": "323f7916f06f0d1d76ad6822d912ddf015263a82",
- "shards": 1,
+ "sha": "a3169e270bbc3d6b5b6fc4ec090a000ee9e9ae72",
+ "shards": 2,
  "typecheck": false,
  "files": [
-  "__tests__/ediel-r4456-switch-t24-watch.test.ts"
+  "__tests__/customer-legal-flow-wiring.test.ts",
+  "__tests__/ediel-at-z08lk-supplier-acceptance.test.ts",
+  "__tests__/ediel-bilateral-prodat-outbound-draft.test.ts",
+  "__tests__/ediel-customer-masterdata-original-read-boundary.test.ts",
+  "__tests__/ediel-national-supply-rescission-operation.test.ts",
+  "__tests__/ediel-r443-company-mail-engine.test.ts",
+  "__tests__/ediel-r443-disconnect-assessment.test.ts",
+  "__tests__/ediel-r443-disconnect-flow.test.ts",
+  "__tests__/ediel-r443-disconnect-purge.test.ts",
+  "__tests__/ediel-r443-disconnect-review-gate.test.ts",
+  "__tests__/ediel-r443-disconnect-review-send.test.ts",
+  "__tests__/ediel-r443-disconnect-review-year-end.test.ts",
+  "__tests__/ediel-r443-notice-registration.test.ts",
+  "__tests__/ediel-r443-protected-review-followup.test.ts",
+  "__tests__/ediel-r443-z08h-final-gate.test.ts",
+  "__tests__/ediel-s3-uppsagning-anmalan.test.ts",
+  "__tests__/ediel-z02-atomic-refusal-issue-severity.test.ts",
+  "__tests__/gridex-aud-003-clean-replay-cleanup.test.ts",
+  "__tests__/manual-inbound-tenant-graph-and-billing-lifecycle.test.ts",
+  "__tests__/migration-inventory-runtime.test.ts",
+  "__tests__/migration-manifest-conflict.test.ts"
  ]
 }
