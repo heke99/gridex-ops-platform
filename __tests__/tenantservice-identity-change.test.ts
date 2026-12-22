@@ -302,6 +302,28 @@ describe('F12 takeover of binding contracts, PDF and recipient', () => {
     expect(html).toContain('uppsägningstid 30 dagar')
   })
 
+  it('shows the last bound day for a contract that runs on, and the stored end for one that ends', async () => {
+    const ending = { ...binding, id: 'k2', contract_number: 'AV-2', contract_type: 'fixed', ends_at: '2028-09-01' }
+    db.customer_contracts = [binding, ending, { ...binding, id: 'k9', company_id: B, contract_number: 'AV-B' }]
+    const mod = await import('@/lib/customer-service/identityChange')
+    await mod.requestCustomerIdentityChange({ ...base, newValue: '811218-9876' })
+    const request = db.customer_identity_change_requests[0]
+    const snapshot = request.takeover_snapshot as { contracts: Row[] }
+    // The recorded binding end is unchanged.
+    expect(snapshot.contracts.map((contract) => contract.binding_ends_on)).toEqual(['2028-09-01', '2028-09-01'])
+    const pdfText = Buffer.from((sent[0].attachments as Array<{ content: string }>)[0].content, 'base64').toString('latin1')
+    expect(pdfText).toContain('bindningstid till och med 2028-08-31')
+    expect(pdfText).toContain('bindningstid till 2028-09-01')
+    const token = /\/confirm\/identity\/([0-9a-f]{64})/.exec(String(sent[0].htmlBody))?.[1] as string
+    const { default: Page } = await import('@/app/confirm/identity/[token]/page')
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const page = async () => renderToStaticMarkup(await Page({ params: Promise.resolve({ token }), searchParams: Promise.resolve({}) }))
+    expect(await page()).toMatch(/AV-1.*bindningstid till och med 2028-08-31.*AV-2.*bindningstid till 2028-09-01/)
+    // A request sent before this change has no last day and keeps its text.
+    delete snapshot.contracts[0].binding_last_day
+    expect(await page()).toMatch(/AV-1.*bindningstid till 2028-09-01/)
+  })
+
   it.each([
     ['grid_owner_confirmed_start_at', '2026-10-15T00:00:00Z'],
     ['ediel_confirmed_start_at', '2026-10-15T00:00:00Z'],

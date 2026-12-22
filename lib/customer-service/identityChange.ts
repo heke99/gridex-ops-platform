@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { getBaseAppUrl } from '@/lib/auth/urls'
 import { buildLinesPdfBuffer, customerContractTypeLabel, wrapPdfLines, type PdfLine } from '@/lib/customer-contracts/agreementPdf'
 import { contractCommitment, todayInStockholm, type CommitmentContract } from '@/lib/customer-contracts/commitment'
+import { renewingLastBindingDay } from '@/lib/customer-contracts/contractDocumentTerms'
 import { noticePeriodLabel } from '@/lib/customer-contracts/contractTerm'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -139,6 +140,8 @@ export type TakeoverSnapshot = {
     contract_type: string | null
     status: string | null
     binding_ends_on: string | null
+    /** The last bound day, shown to people; only for a contract that runs on (older snapshots lack it). */
+    binding_last_day?: string
     notice_months: number | null
     /** Only present when the contract states its notice period in days (older snapshots lack it). */
     notice_days?: number
@@ -182,6 +185,12 @@ export function takeoverNoticeText(contract: Pick<TakeoverSnapshot['contracts'][
   return contract.notice_months ? `uppsägningstid ${contract.notice_months} mån` : null
 }
 
+/** "bindningstid till och med …" for a contract that runs on, else its stored end; null without a binding. */
+export function takeoverBindingText(contract: Pick<TakeoverSnapshot['contracts'][number], 'binding_ends_on' | 'binding_last_day'>): string | null {
+  if (contract.binding_last_day) return `bindningstid till och med ${contract.binding_last_day}`
+  return contract.binding_ends_on ? `bindningstid till ${contract.binding_ends_on}` : null
+}
+
 /** The PDF sent to the customer: what is requested, from the customer card. */
 export function buildIdentityChangePdf(input: {
   companyName: string
@@ -218,7 +227,7 @@ export function buildIdentityChangePdf(input: {
     for (const contract of input.takeover.contracts) {
       const parts = [
         `Avtal ${contract.contract_number ?? contract.contract_id} (${contractTypeText(contract.contract_type)})`,
-        contract.binding_ends_on ? `bindningstid till ${contract.binding_ends_on}` : null,
+        takeoverBindingText(contract),
         takeoverNoticeText(contract),
         contract.termination_pending ? 'uppsägning pågår' : null,
       ].filter(Boolean)
@@ -294,17 +303,21 @@ export async function requestCustomerIdentityChange(input: {
   if (takeoverRequired) {
     const bundleIds = [...new Set(committed.map((entry) => entry.contract.legal_bundle_version_id).filter((id): id is string => Boolean(id)))].sort()
     takeover = {
-      contracts: committed.map(({ contract, commitment }) => ({
-        contract_id: contract.id,
-        contract_number: contract.contract_number ?? null,
-        contract_type: contract.contract_type ?? null,
-        status: contract.status ?? null,
-        binding_ends_on: commitment.bindingEndsOn,
-        notice_months: commitment.noticeMonths,
-        ...(commitment.noticeDays === null ? {} : { notice_days: commitment.noticeDays }),
-        termination_pending: commitment.terminationPending,
-        legal_bundle_version_id: contract.legal_bundle_version_id ?? null,
-      })),
+      contracts: committed.map(({ contract, commitment }) => {
+        const lastBoundDay = renewingLastBindingDay(contract, commitment.bindingEndsOn)
+        return {
+          contract_id: contract.id,
+          contract_number: contract.contract_number ?? null,
+          contract_type: contract.contract_type ?? null,
+          status: contract.status ?? null,
+          binding_ends_on: commitment.bindingEndsOn,
+          ...(lastBoundDay ? { binding_last_day: lastBoundDay } : {}),
+          notice_months: commitment.noticeMonths,
+          ...(commitment.noticeDays === null ? {} : { notice_days: commitment.noticeDays }),
+          termination_pending: commitment.terminationPending,
+          legal_bundle_version_id: contract.legal_bundle_version_id ?? null,
+        }
+      }),
       terms: await loadTakeoverTerms(input.companyId, bundleIds),
     }
   }

@@ -23,12 +23,19 @@ async function render() {
   return renderToStaticMarkup(await PortalContractsPage({ searchParams: Promise.resolve({}) }))
 }
 
-it('shows the computed binding end next to the binding period', async () => {
+it('shows the last bound day next to the binding period of a contract that runs on', async () => {
   rows.list = [{ ...base, binding_months: 12 }]
   const html = await render()
   expect(html).toContain('12 mån')
-  expect(html).toContain('Bindning till')
-  expect(html).toContain('2100-01-15')
+  expect(html).toMatch(/Bindning till och med <strong>2100-01-14</)
+  expect(html).not.toContain('2100-01-15')
+})
+
+it('keeps the stored end date for a contract that ends', async () => {
+  rows.list = [{ ...base, binding_months: 12, ends_at: '2100-01-15' } as unknown as typeof base]
+  const html = await render()
+  expect(html).toMatch(/Bindning till <strong>2100-01-15</)
+  expect(html).not.toContain('2100-01-14')
 })
 
 it('shows no binding end for a contract without binding', async () => {
