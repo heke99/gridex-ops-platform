@@ -4,8 +4,7 @@ import { creditDeductionApprovedText, pendingCreditStatusText } from '@/lib/bill
 import { readInvoiceCreditNotes, readInvoiceLineLabels } from '@/lib/billing/creditNotes'
 import { readCustomerCreditBalance } from '@/lib/billing/customerCreditBalance'
 import { isFileProvider } from '@/lib/billing/providers/registry'
-import { supabaseService } from '@/lib/supabase/service'
-import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { tenantInsert, tenantSelect } from '@/lib/supabase/tenantQuery'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
 // N8: everything staff need to credit or correct one issued invoice, read within the invoice's company.
@@ -40,17 +39,16 @@ export type InvoiceCreditFlow = {
 
 async function readCorrection(companyId: string, invoiceId: string, underlayId: string, provider: string | null): Promise<InvoiceCorrection> {
   const [underlays, cases] = await Promise.all([
-    supabaseService.from('billing_underlays')
-      .select('id,payload,status,readiness_status,total_kwh,underlay_year,underlay_month,invoice_export_locked_at,energy_direction,settlement_type')
-      .eq('company_id', companyId).eq('source_system', 'consumption_estimate_reconciliation')
+    tenantSelect(companyId, 'billing_underlays', 'id,payload,status,readiness_status,total_kwh,underlay_year,underlay_month,invoice_export_locked_at,energy_direction,settlement_type')
+      .eq('source_system', 'consumption_estimate_reconciliation')
       .eq('payload->>reconciliation_of', underlayId).limit(20),
-    supabaseService.from('billing_adjustment_cases').select('id,reason,created_at,corrected_billing_underlay_id')
-      .eq('company_id', companyId).eq('original_invoice_id', invoiceId).eq('original_billing_underlay_id', underlayId)
+    tenantSelect(companyId, 'billing_adjustment_cases', 'id,reason,created_at,corrected_billing_underlay_id')
+      .eq('original_invoice_id', invoiceId).eq('original_billing_underlay_id', underlayId)
       .order('created_at', { ascending: false }).limit(1),
   ])
   if (underlays.error) throw underlays.error
   if (cases.error) throw cases.error
-  const rows = (underlays.data ?? []) as Row[]
+  const rows = (underlays.data ?? []) as unknown as Row[]
   const byRole = (role: string) => rows.filter(row => ((row.payload ?? {}) as Row).reconciliation_role === role)
   const charges = byRole('charge_final'), credits = byRole('credit_preliminary')
   const registered = (cases.data?.[0] ?? null) as Row | null
@@ -58,13 +56,13 @@ async function readCorrection(companyId: string, invoiceId: string, underlayId: 
   if (!charge && !credit && !registered) return { kind: 'none' }
 
   const ids = [charge, credit].flatMap(row => row ? [String(row.id)] : [])
-  const invoices = ids.length === 0 ? { data: [], error: null } : await supabaseService.from('customer_invoices')
-    .select('billing_underlay_id,invoice_number,status').eq('company_id', companyId).in('billing_underlay_id', ids).limit(20)
+  const invoices = ids.length === 0 ? { data: [], error: null } : await tenantSelect(companyId, 'customer_invoices', 'billing_underlay_id,invoice_number,status')
+    .in('billing_underlay_id', ids).limit(20)
   if (invoices.error) throw invoices.error
   const leg = (row: Row | null): CorrectionLeg | null => row ? {
     underlayId: String(row.id), month: `${row.underlay_year}-${String(row.underlay_month).padStart(2, '0')}`,
     quantityKwh: row.total_kwh === null || row.total_kwh === undefined ? null : String(row.total_kwh),
-    invoiceNumber: text(((invoices.data ?? []) as Row[]).find(invoice => invoice.billing_underlay_id === row.id && invoice.status !== 'cancelled')?.invoice_number),
+    invoiceNumber: text(((invoices.data ?? []) as unknown as Row[]).find(invoice => invoice.billing_underlay_id === row.id && invoice.status !== 'cancelled')?.invoice_number),
   } : null
   if (registered) {
     return { kind: 'registered', charge: leg(charge), credit: leg(credit), reason: String(registered.reason), registeredOn: stockholmDateForInstant(String(registered.created_at)) }
@@ -72,11 +70,11 @@ async function readCorrection(companyId: string, invoiceId: string, underlayId: 
   let registration: { underlayId: string; sourceValueId: string } | null = null
   // The registration binds the invoice file that was issued; a Capway invoice has no such file.
   if (charge && isFileProvider(provider) && charge.status === 'validated' && charge.readiness_status === 'ready' && !charge.invoice_export_locked_at) {
-    const items = await supabaseService.from('billing_underlay_items').select('source_normalized_metering_value_id')
-      .eq('company_id', companyId).eq('billing_underlay_id', String(charge.id)).eq('source_table', 'normalized_metering_values')
+    const items = await tenantSelect(companyId, 'billing_underlay_items', 'source_normalized_metering_value_id')
+      .eq('billing_underlay_id', String(charge.id)).eq('source_table', 'normalized_metering_values')
       .not('source_normalized_metering_value_id', 'is', null).order('period_start', { ascending: true }).order('id', { ascending: true }).limit(1)
     if (items.error) throw items.error
-    const source = text((items.data?.[0] as Row | undefined)?.source_normalized_metering_value_id)
+    const source = text((items.data?.[0] as unknown as Row | undefined)?.source_normalized_metering_value_id)
     if (source) registration = { underlayId: String(charge.id), sourceValueId: source }
   }
   return { kind: 'prepared', charge: leg(charge), credit: leg(credit), registration }
@@ -92,7 +90,7 @@ export async function readInvoiceCreditFlow(input: {
     readInvoiceCreditNotes(companyId, invoiceId),
     readCustomerCreditBalance(companyId, customerId),
     underlayId ? readCorrection(companyId, invoiceId, underlayId, provider) : { kind: 'none' } as const,
-    supabaseService.from('customer_operation_tasks').select('id').eq('company_id', companyId).eq('customer_id', customerId)
+    tenantSelect(companyId, 'customer_operation_tasks', 'id').eq('customer_id', customerId)
       .eq('task_type', INVOICE_CORRECTION_TASK_TYPE).in('status', ['open', 'in_progress', 'blocked']).contains('metadata', { sourceId: invoiceId }).limit(1),
   ])
   if (task.error) throw task.error
@@ -121,12 +119,12 @@ export async function createInvoiceCorrectionTask(input: { companyId: string; in
   const invoice = found.data as unknown as Row | null
   const customerId = text(invoice?.customer_id), number = text(invoice?.invoice_number)
   if (!invoice || !customerId || !number) throw new Error('invoice_correction_task_invoice_missing')
-  const existing = await supabaseService.from('customer_operation_tasks').select('id').eq('company_id', input.companyId).eq('customer_id', customerId)
+  const existing = await tenantSelect(input.companyId, 'customer_operation_tasks', 'id').eq('customer_id', customerId)
     .eq('task_type', INVOICE_CORRECTION_TASK_TYPE).in('status', ['open', 'in_progress', 'blocked']).contains('metadata', { sourceId: input.invoiceId }).limit(1)
   if (existing.error) throw existing.error
   if (existing.data?.length) return { created: false }
-  const { error } = await supabaseService.from('customer_operation_tasks').insert({
-    company_id: input.companyId, customer_id: customerId, task_type: INVOICE_CORRECTION_TASK_TYPE, status: 'open', priority: 'high',
+  const { error } = await tenantInsert(input.companyId, 'customer_operation_tasks', {
+    customer_id: customerId, task_type: INVOICE_CORRECTION_TASK_TYPE, status: 'open', priority: 'high',
     title: `Rätta faktura ${number}`,
     description: `${input.reason}\n\nKontrollera att det rätta beloppet kommer med på en ny faktura, och att den felaktiga delen av faktura ${number} har krediterats. Stäng uppgiften när båda är klara.`,
     metadata: { sourceId: input.invoiceId, source: 'invoice_correction', invoiceNumber: number },
