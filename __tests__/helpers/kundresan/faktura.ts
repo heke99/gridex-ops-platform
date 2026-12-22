@@ -11,9 +11,20 @@ const PROVIDER = 'nordfin' as const
 let ENVIRONMENT: 'test' | 'production' = 'test'
 const must = (ok: unknown, what: string, value: unknown) => { if (!ok) throw new Error(`${what}: ${JSON.stringify(value).slice(0, 1500)}`) }
 
+/**
+ * Ägarens beslut 2026-12-22: ägare och bolagsadmin får kreditera och lägga till fakturarader genom sin roll.
+ * Migreringen skrivs i lag-roller; tills den finns i kedjan ges rollen samma behörigheter här. (En personlig
+ * behörighet räcker inte: sidornas behörighetskontroll läser bara rollernas behörigheter.)
+ */
+async function letCompanyAdminCredit(j: Journey) {
+  await j.stack.query(`insert into public.role_permissions(role_id, permission_id) select r.id, p.id from public.roles r cross join public.permissions p
+    where r.key in ('owner', 'company_admin') and p.key in ('billing_adjustment.full_credit_decide', 'billing_underlay.write') on conflict do nothing`)
+}
+
 /** Leverantören av fakturautskick, vald av bolaget, och bolagets egen fakturanummerserie. */
 export async function connectInvoicing(j: Journey, c: Company, environment: typeof ENVIRONMENT = 'test') {
   ENVIRONMENT = environment
+  await letCompanyAdminCredit(j)
   await j.actAs(c.staff, c.companyId)
   const registry = await import('@/lib/billing/providers/registry')
   await registry.selectTenantInvoiceProvider({ companyId: c.companyId, provider: PROVIDER, environment: ENVIRONMENT, actorUserId: c.staff })
@@ -145,8 +156,6 @@ export async function issueConsolidated(j: Journey, c: Company, month: string, c
 
 /** Helkredit av en samlingsfaktura: begäran, ekonomins beslut och kreditnotan, genom samma adresser som sidorna. */
 export async function creditConsolidated(j: Journey, c: Company, invoiceId: string) {
-  // Ägarens driftsättningssteg: rätten att besluta om helkredit ges till en person, inte till en roll.
-  await j.stack.query(`insert into public.user_permissions(user_id, company_id, permission_id, effect, status, is_active) select $1, $2, id, 'allow', 'active', true from public.permissions where key = 'billing_adjustment.full_credit_decide'`, [c.staff, c.companyId])
   await j.actAs(c.staff, c.companyId)
   const post = async (path: string, handler: (request: NextRequest, props: { params: Promise<{ id: string }> }) => Promise<Response>, id: string, body: unknown) => {
     const response = await handler(new NextRequest(`https://ops.example.invalid${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) })
