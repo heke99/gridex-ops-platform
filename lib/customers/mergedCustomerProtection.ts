@@ -7,10 +7,10 @@ type ProtectionQuery = { in(column: 'customer_id', ids: string[]): { is(column: 
 const LIMIT = 500
 const incomplete = () => new Error('customer_protected_identity_read_invalid')
 
-/** R19. Merging customer cards moves the messages but leaves the protection on the merged card. The database counts all
- * merged cards of one company as the same person (gridex_protected_customers.person_v1); this is the same rule for the
- * server's own reads. Returns the active protection rows of the other cards. A read that may be incomplete is an error. */
-export async function mergedCustomerProtection(companyId: string, customerId: string, columns: string): Promise<unknown[]> {
+/** R19. The database counts all merged cards of one company as the same person (gridex_protected_customers.person_cards_v1);
+ * this is the same rule for the server's own reads. Returns every card, the asked one included. A read that may be
+ * incomplete is an error. */
+export async function personCustomerCards(companyId: string, customerId: string): Promise<ReadonlySet<string>> {
   const person = new Set([customerId])
   for (let added = [customerId]; added.length > 0;) {
     const ids = added.join(',')
@@ -26,10 +26,16 @@ export async function mergedCustomerProtection(companyId: string, customerId: st
     }
     if (person.size >= LIMIT) throw incomplete()
   }
-  person.delete(customerId)
-  if (person.size === 0) return []
+  return person
+}
+
+/** Merging customer cards moves the messages but leaves the protection on the card it was registered on. Returns the
+ * active protection rows of the person's other cards. */
+export async function mergedCustomerProtection(companyId: string, customerId: string, columns: string): Promise<unknown[]> {
+  const others = [...await personCustomerCards(companyId, customerId)].filter(card => card !== customerId)
+  if (others.length === 0) return []
   const query = tenantDb(companyId).from('customer_protected_identities').select(columns) as ProtectionQuery
-  const { data, error } = await query.in('customer_id', [...person]).is('revoked_at', null).limit(LIMIT)
+  const { data, error } = await query.in('customer_id', others).is('revoked_at', null).limit(LIMIT)
   if (error) throw error
   if (!Array.isArray(data) || data.length >= LIMIT) throw incomplete()
   return data

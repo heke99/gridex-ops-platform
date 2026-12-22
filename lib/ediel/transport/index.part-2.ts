@@ -17,6 +17,7 @@ import {assertNoConfiguredPortalRecipient} from './productionRecipient'
 import {edielAckPlaintextOverTlsAllowed,isEdielAckPlaintextTlsFamily} from '@/lib/ediel/partyRegistry'
 import {loadRecoveryReportingValidationContext} from '@/lib/ediel/recovery/reportingContext'
 import { mergedCustomerProtection } from '@/lib/customers/mergedCustomerProtection'
+import { replacesOrdinaryIdentity, type ProtectedIdentityRow } from '@/lib/ediel/prodat/protectedGridIdentity'
 import {assertRequestedChangeSendSource} from '@/lib/ediel/production/requestedChangeSource'
 import {assertBrpChangeSendSource} from '@/lib/ediel/production/brpChangeSource'
 import {assertMeteringMethodChangeSendSource} from '@/lib/ediel/production/meteringMethodChangeSource'
@@ -290,18 +291,18 @@ function assertQueuedProdatExport(message: EdielMessageRow, { segments, una }: R
 }
 
 // The ordinary SE1/SE2 basis can remain unchanged when protection is
-// activated after queueing. Read only presence, scoped by the bound source.
+// activated after queueing. Read only the type (F12), scoped by the bound source.
 async function assertOrdinaryExportStillAllowed(context: Pick<CustomerMasterdataValidationContext, 'companyId' | 'customerId'>): Promise<void> {
   type ProtectionQuery = {
     eq(column: 'customer_id', value: string): ProtectionQuery
     is(column: 'revoked_at', value: null): ProtectionQuery
     limit(count: number): PromiseLike<{ data: unknown; error: unknown }>
   }
-  const query = tenantDb(context.companyId).from('customer_protected_identities').select('revoked_at') as ProtectionQuery
-  const { data, error } = await query.eq('customer_id', context.customerId).is('revoked_at', null).limit(1)
-  const merged = error || !Array.isArray(data) || data.length !== 0 ? null
-    : await mergedCustomerProtection(context.companyId, context.customerId, 'revoked_at').catch(() => null)
-  if (merged === null || merged.length !== 0) throw new Error('prodat_protected_identity_source_required')
+  const query = tenantDb(context.companyId).from('customer_protected_identities').select('revoked_at,protection_class') as ProtectionQuery
+  const { data, error } = await query.eq('customer_id', context.customerId).is('revoked_at', null).limit(500)
+  const own = error || !Array.isArray(data) || data.length >= 500 || data.some(replacesOrdinaryIdentity) ? null : data
+  const merged = own && await mergedCustomerProtection(context.companyId, context.customerId, 'revoked_at,protection_class').catch(() => null)
+  if (!merged || merged.some(row => replacesOrdinaryIdentity(row as ProtectedIdentityRow))) throw new Error('prodat_protected_identity_source_required')
 }
 
 // R19. An AI list and every PRODAT with an end user party carry the ordinary number, name or address, also when no
