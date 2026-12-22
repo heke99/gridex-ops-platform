@@ -4,6 +4,7 @@ import type { CustomerContractRow } from '@/lib/customer-contracts/types'
 import { todayInStockholm } from '@/lib/customer-contracts/signingMethod'
 import { contractQuarterHourPriceConsentRequirement } from '@/lib/customer-legal/dynamicPriceConsent'
 import { SALES_CHANNEL_MISSING_TEXT } from '@/lib/customer-contracts/salesChannel'
+import { FACILITY_CONFLICT_LINK_TEXT, openContractFacilityConflictLinks } from '@/lib/customer-contracts/openFacilityConflicts'
 import { contractsMissingSalesChannel, facilityIdKnownOrPoaCovers, readSalesChannelCustomerKind } from '@/lib/customer-contracts/salesChannelStore'
 import UploadSignedAgreementForm, { type UnsignedContractOption } from './UploadSignedAgreementForm'
 
@@ -60,10 +61,12 @@ export default async function SignedAgreementUploadPanel({
   const contracts = await listCustomerContractsByCustomerId(customerId, { companyId })
   const unsigned = unsignedContractsForUpload(contracts, { companyId, customerId })
   // Display only: the action and the database decide. Unread values never claim anything.
-  const [customerKind, missingChannel] = await Promise.all([
+  const [customerKind, missingChannel, facilityConflicts] = await Promise.all([
     readSalesChannelCustomerKind(companyId, customerId).catch(() => null),
     contractsMissingSalesChannel(companyId, contracts.filter((contract) => contract.company_id === companyId && contract.customer_id === customerId)).catch(() => []),
+    openContractFacilityConflictLinks(companyId, customerId).catch(() => new Map<string, string>()),
   ])
+  const conflicting = contracts.filter((contract) => contract.company_id === companyId && facilityConflicts.has(contract.id))
   const options: UnsignedContractOption[] = await Promise.all(
     unsigned.map(async (contract) => ({
       id: contract.id,
@@ -85,6 +88,19 @@ export default async function SignedAgreementUploadPanel({
       </div>
       <div className="px-6 py-5">
         <UploadSignedAgreementForm customerId={customerId} contracts={options} today={todayInStockholm()} customerKind={customerKind} />
+        {conflicting.length > 0 ? (
+          <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+            <p className="font-medium">Uppgifter från avtalet skiljer sig från anläggningens och väntar på beslut.</p>
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              {conflicting.map((contract) => (
+                <li key={contract.id}>
+                  {contract.contract_name || 'Elavtal'}:{' '}
+                  <Link href={facilityConflicts.get(contract.id) ?? ''} className="underline">{FACILITY_CONFLICT_LINK_TEXT}</Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {missingChannel.length > 0 ? (
           <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
             <p className="font-medium">{SALES_CHANNEL_MISSING_TEXT}</p>

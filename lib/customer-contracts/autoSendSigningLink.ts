@@ -2,7 +2,7 @@ import { tenantSelect } from '@/lib/supabase/tenantQuery';
 import "server-only";
 
 import { sendOnlineContractSignatureRequest } from "@/lib/customer-contracts/onlineSigning";
-import type { SigningSalesChannel } from "@/lib/customer-contracts/salesChannel";
+import { SalesChannelError, type SigningSalesChannel } from "@/lib/customer-contracts/salesChannel";
 import { loadSigningLinkSalesChannel } from "@/lib/customer-contracts/salesChannelStore";
 import { isVerifiedSenderRequiredError } from "@/lib/email/verifiedSenderRule";
 import { supabaseService } from "@/lib/supabase/service";
@@ -209,6 +209,10 @@ export async function autoSendSigningLinkAfterCreate(
     if (isSenderUnverified(error)) {
       // Not a failure: nothing was queued and the contract stays pending until the domain is verified.
       return { status: "needs_review", email: recipient, message: SIGNING_LINK_SENDER_UNVERIFIED_MESSAGE };
+    }
+    if (error instanceof SalesChannelError) {
+      // Lag 2005:59 2 kap.: the offer or the withdrawal information is not complete; nothing was sent.
+      return { status: "needs_review", email: recipient, message: `Avtalet skapades. ${error.message}` };
     }
     const message = error instanceof Error ? error.message : String(error);
     d.logError("[contracts] automatic signing link send failed", {

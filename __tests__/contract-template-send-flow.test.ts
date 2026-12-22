@@ -11,6 +11,8 @@ const io = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   log: [] as FakeRead[],
   commands: [] as Row[],
+  commandNames: [] as string[],
+  commandError: null as string | null,
   facts: null as unknown,
   templates: {} as Record<string, unknown>,
   senderHeld: false,
@@ -24,8 +26,10 @@ vi.mock('@/lib/supabase/service', async () => {
     supabaseService: {
       from: twoTenantFrom(() => io.tables, io.log),
       rpc: async (name: string, args: Row) => {
-        if (name !== 'gridex_queue_customer_contract_signature_command_v3') throw new Error(`unexpected RPC ${name}`)
+        if (!/^gridex_queue_customer_contract_signature_command_v[34]$/.test(name)) throw new Error(`unexpected RPC ${name}`)
+        io.commandNames.push(name)
         io.commands.push(args)
+        if (io.commandError && args.p_mail) return { data: null, error: { message: io.commandError } }
         const mail = args.p_mail as Row | null
         if (!mail) return { data: null, error: null }
         const document = args.p_contract_document as { documentSha256: string; templateVersionId: string } | null
@@ -54,6 +58,7 @@ vi.mock('@/lib/customer-contracts/documentFacts', async (original) => ({
     return facts && facts.companyId === input.companyId && facts.contractId === input.contractId ? facts : null
   },
 }))
+vi.mock('@/lib/customer-contracts/agreementSummaryData', async () => (await import('./helpers/agreementSummaryFixture')).agreementSummaryDataMock())
 vi.mock('@/lib/contract-documents/db', () => ({
   getPublishedContractDocumentTemplate: async (companyId: string, productKey: string, kind: string) => io.templates[`${companyId}:${productKey}:${kind}`] ?? null,
 }))
@@ -116,6 +121,8 @@ const send = (facility?: Parameters<typeof sendOnlineContractSignatureRequest>[0
 beforeEach(() => {
   io.log.length = 0
   io.commands = []
+  io.commandNames = []
+  io.commandError = null
   io.emails = 0
   io.senderHeld = false
   io.delivery = { status: 'sent' }
@@ -242,5 +249,43 @@ describe('template send flow (staff signing link)', () => {
     expect(text).toContain('Bertil Exempel')
     expect(text).toContain('exklusive mervärdesskatt')
     expect(prepared.expectedContractUpdatedAt).toBe(UPDATED_AT)
+  })
+})
+
+describe('a sales call to a consumer: the mail carries the whole offer (lag 2005:59 2 kap. 3 a §)', () => {
+  const phone = { sales_channel: 'telephone_company_initiative', customer_kind: 'consumer', call_at: '2027-01-10T09:00:00Z' } as const
+  const sendAfterCall = (customer_kind: 'consumer' | 'business' = 'consumer') => sendOnlineContractSignatureRequest({
+    companyId: A, customerId: CUSTOMER, contractId: CONTRACT, recipientEmail: 'kund@exempel.example', actorUserId: 'staff-1',
+    command: { id: '33333333-3333-4333-8333-333333333333', expectedRequestId: null }, salesChannel: { ...phone, customer_kind },
+  })
+  beforeEach(() => {
+    io.tables.customer_contracts[0].legal_bundle_version_id = 'bundle-a'
+    io.tables.legal_bundle_versions = [{ id: 'bundle-a', company_id: A }]
+    io.tables.legal_bundle_version_documents = ['terms', 'withdrawal_right', 'withdrawal_form'].map((module_key, sort_order) =>
+      ({ id: module_key, legal_bundle_version_id: 'bundle-a', module_key, title: module_key, rendered_body: 'Text.', unresolved_variables: [], sort_order }))
+  })
+
+  it('sends the offer, the contract to sign and the withdrawal information in one command', async () => {
+    await sendAfterCall()
+    expect(io.commandNames).toEqual(['gridex_queue_customer_contract_signature_command_v3', 'gridex_queue_customer_contract_signature_command_v4'])
+    const files = io.commands[1].p_offer_attachments as Array<{ filename: string; content: string; contentType: string }>
+    expect(files.map((file) => file.filename)).toEqual(['anbud-elavtal.pdf', 'avtal-att-signera.pdf', 'angerratt-och-angerblankett.pdf'])
+    for (const file of files) expect(Buffer.from(file.content, 'base64').subarray(0, 5).toString()).toBe('%PDF-')
+    expect(String((io.commands[1].p_mail as Row).html)).toContain('bifogade PDF-filerna')
+    expect(io.emails).toBe(1)
+  })
+
+  it('no offer is sent when the attachment cannot be made; staff get the reason', async () => {
+    io.tables.legal_bundle_version_documents = []
+    await expect(sendAfterCall()).rejects.toMatchObject({ name: 'SalesChannelError', key: 'withdrawal_information_incomplete' })
+    expect(io.commands.filter((command) => command.p_mail !== null)).toEqual([])
+    expect(io.emails).toBe(0)
+  })
+
+  it('a company customer gets the ordinary invitation, and a database refusal is told in plain text', async () => {
+    await sendAfterCall('business')
+    expect(new Set(io.commandNames)).toEqual(new Set(['gridex_queue_customer_contract_signature_command_v3']))
+    io.commandError = 'sales_channel_withdrawal_information_incomplete'
+    await expect(sendAfterCall('business')).rejects.toThrow(/ångerblanketten/)
   })
 })

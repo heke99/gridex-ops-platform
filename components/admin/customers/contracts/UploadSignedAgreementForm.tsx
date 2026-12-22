@@ -1,11 +1,13 @@
 'use client'
 
+import Link from 'next/link'
 import { useActionState, useState } from 'react'
 import {
   uploadSignedAgreementForContractAction,
   type UploadSignedAgreementState,
 } from '@/app/admin/customers/[id]/contracts/[contractId]/signed-upload-actions'
 import { STAFF_DYNAMIC_PRICE_CONSENT_LABEL } from '@/components/admin/customers/DynamicPriceConsentField'
+import AgreementPowerOfAttorneyFields from '@/components/admin/customers/AgreementPowerOfAttorneyFields'
 import SalesChannelFields from '@/components/admin/customers/SalesChannelFields'
 import type { SalesChannelCustomerKind } from '@/lib/customer-contracts/salesChannel'
 import { SIGNED_AGREEMENT_ACCEPT } from '@/lib/customer-contracts/signingMethod'
@@ -96,9 +98,10 @@ export default function UploadSignedAgreementForm({
           </label>
           <SalesChannelFields key={selectedId} mode="uploaded_agreement" customerKind={customerKind}
             errorField={state.status === 'refused' ? state.field : null} />
+          <AgreementPowerOfAttorneyFields key={`poa-${selectedId}`} errorField={state.status === 'refused' ? state.field : null} />
           {selected?.facilityMissing ? (
             <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 md:col-span-2">
-              Anläggnings-ID saknas på avtalets anläggning. Fyll i det, eller ladda upp kundens signerade fullmakt under Dokument, innan du registrerar avtalet. Med fullmakten kan uppgiften hämtas från nätägaren.
+              Anläggnings-ID saknas på avtalets anläggning. Fyll i det, kryssa i fullmakten att hämta uppgifter om kunden har skrivit under den i avtalet, eller ladda upp kundens signerade fullmakt under Dokument, innan du registrerar avtalet. Med fullmakten kan uppgiften hämtas från nätägaren.
             </p>
           ) : null}
           {selected?.consentRequired ? (
@@ -132,6 +135,14 @@ export default function UploadSignedAgreementForm({
         >
           {state.message}
         </p>
+      ) : null}
+      {state.status === 'imported' && state.poaWarning ? (
+        <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-950">
+          <p>{state.poaWarning.message}</p>
+          <Link href={state.poaWarning.href} className="mt-3 inline-block rounded-xl bg-slate-900 px-4 py-2 font-semibold text-white hover:bg-slate-800">
+            Skicka fullmaktslänk
+          </Link>
+        </div>
       ) : null}
     </div>
   )

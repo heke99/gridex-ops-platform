@@ -92,6 +92,7 @@ function load(file: string) {
     if (name === '@/components/admin/customers/SalesChannelFields' || name === './SalesChannelFields') return { default: () => null }
     if (name === '@/lib/customer-contracts/salesChannel') return salesChannelModule
     if (name === '@/lib/customer-contracts/salesChannelStore') return salesChannelStoreMock()
+    if (name === '@/lib/customer-contracts/openFacilityConflicts') return { FACILITY_CONFLICT_LINK_TEXT: '', openContractFacilityConflictLinks: async () => new Map() }
     if (name === './actions') return { registerSalesChannelAfterwardsAction: inertAction, sendContractSignatureLinkAction: inertAction }
     if (name === './policy') return load('app/admin/customers/[id]/contracts/[contractId]/signature/policy.ts')
     if (name === '@/components/admin/customers/PoaValidityFields') return { default: () => null }

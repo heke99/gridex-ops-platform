@@ -3,14 +3,17 @@
 import { revalidatePath } from 'next/cache'
 import { unstable_rethrow } from 'next/navigation'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
+import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
+import { contractHasSupplierSwitchPoa, registerAgreementPowerOfAttorney } from '@/lib/customer-contracts/agreementPowerOfAttorney'
+import { AgreementPoaError, parseAgreementPoaForm, type AgreementPoaChoice, type AgreementPoaField } from '@/lib/customer-contracts/agreementPowerOfAttorneyForm'
 import {
   importSignedAgreementForContractWithCopy,
   type SignedAgreementCopyOutcome,
 } from '@/lib/customer-contracts/importSignedAgreement'
 import { salesChannelErrorFrom, type SalesChannelField } from '@/lib/customer-contracts/salesChannel'
 import { FACILITY_ID_OR_POA_REQUIRED_MESSAGE, facilityIdKnownOrPoaCovers, registerSalesChannelFromForm } from '@/lib/customer-contracts/salesChannelStore'
-import { resolveContractSigningChoice } from '@/lib/customer-contracts/signingMethod'
+import { resolveContractSigningChoice, todayInStockholm } from '@/lib/customer-contracts/signingMethod'
 import { STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { loadCustomerTenantContext } from '@/lib/tenant/entityGuards'
@@ -25,11 +28,11 @@ import { isUuid } from '@/lib/validation/uuid'
 // (customer_contracts_signed_operation_v1) and the customer gets one copy of
 // the archived PDF (QB23). Each upload is written to audit_logs.
 
-export type UploadSignedAgreementField = 'signed_agreement_file' | 'signed_date' | 'dynamic_price_consent' | SalesChannelField
+export type UploadSignedAgreementField = 'signed_agreement_file' | 'signed_date' | 'dynamic_price_consent' | SalesChannelField | AgreementPoaField
 
 export type UploadSignedAgreementState =
   | { status: 'idle' }
-  | { status: 'imported'; message: string; copy: SignedAgreementCopyOutcome['status'] }
+  | { status: 'imported'; message: string; copy: SignedAgreementCopyOutcome['status']; poaWarning?: { message: string; href: string } }
   | { status: 'refused'; message: string; field?: UploadSignedAgreementField }
 
 const PERMISSION = ['contracts.write']
@@ -37,6 +40,10 @@ const UPLOADABLE_STATUSES = new Set(['draft', 'pending_signature', 'signature_fa
 
 const INVALID = 'Begäran kunde inte kontrolleras. Ladda om kundkortet och försök igen.'
 const FORBIDDEN = 'Du saknar behörighet att registrera ett signerat avtal för den här kunden.'
+const POA_FORBIDDEN = 'Du saknar behörighet att registrera fullmakter. Ta bort kryssen för fullmakten, eller be en kollega med behörighet att registrera avtalet.'
+const POA_SITE_REQUIRED = 'Avtalet behöver en anläggning innan fullmakten kan registreras. Välj anläggning på avtalet och försök igen.'
+const POA_NOT_REGISTERED = 'Avtalet är signerat, men fullmakten i avtalet kunde inte registreras. Kontrollera under Dokument om den finns där. Ladda annars upp den signerade PDF-filen som fullmakt, eller skicka en fullmaktslänk till kunden.'
+const SWITCH_POA_MISSING = 'Avtalet gäller, men leverantörsbytet kan inte starta utan kundens fullmakt att byta elleverantör. Skicka en fullmaktslänk till kunden.'
 const NOT_FOUND = 'Avtalet hittades inte för den här kunden.'
 const ALREADY_SIGNED = 'Avtalet är redan signerat. Ett annat signerat avtal kan inte registreras på det.'
 const STATE_INVALID = 'Ett signerat avtal kan bara registreras på ett utkast eller ett avtal som väntar på signering.'
@@ -147,6 +154,24 @@ export async function uploadSignedAgreementForContractAction(
 
   const siteId = (contract.customer_site_id as string | null) ?? (contract.site_id as string | null) ?? null
   const meteringPointId = (contract.metering_point_id as string | null) ?? null
+  // The fullmakt sections of the agreement, as staff state they found them; checked before anything is written.
+  let poa: AgreementPoaChoice | null
+  try {
+    poa = parseAgreementPoaForm(formData, { signedOn: choice.signedDate ?? todayInStockholm() })
+  } catch (error) {
+    if (error instanceof AgreementPoaError) return { status: 'refused', message: error.message, field: error.field }
+    throw error
+  }
+  if (poa) {
+    if (!siteId) return { status: 'refused', message: POA_SITE_REQUIRED }
+    try {
+      // The same permission as uploading a fullmakt on the card, in the customer's own company.
+      await requireCompanyOperationalActionAccess(companyId, [MASTERDATA_PERMISSIONS.WRITE])
+    } catch (error) {
+      unstable_rethrow(error)
+      return { status: 'refused', message: POA_FORBIDDEN }
+    }
+  }
   const auditBase = {
     customerId, contractId, siteId, meteringPointId, previousStatus: contract.status,
     channel: 'customer_card_signed_upload', declaredSignedDate: choice.signedDate,
@@ -155,7 +180,8 @@ export async function uploadSignedAgreementForContractAction(
   let imported: Awaited<ReturnType<typeof importSignedAgreementForContractWithCopy>>
   try {
     // Owner decision F9: the fullmakt is needed only to fetch a missing facility id from the grid owner.
-    if (!await facilityIdKnownOrPoaCovers({ companyId, customerId, siteId })) throw new Error(FACILITY_ID_OR_POA_REQUIRED_MESSAGE)
+    // The fullmakt for information in the agreement itself counts.
+    if (!poa?.scopes.includes('facility_information_lookup') && !await facilityIdKnownOrPoaCovers({ companyId, customerId, siteId })) throw new Error(FACILITY_ID_OR_POA_REQUIRED_MESSAGE)
     // N37: the database refuses the import without the registration and its evidence.
     await registerSalesChannelFromForm(formData, {
       companyId, customerId, contractId, actorUserId, method: 'uploaded_agreement', signedOn: choice.signedDate,
@@ -198,6 +224,7 @@ export async function uploadSignedAgreementForContractAction(
         storageBucket: 'customer-documents',
         storagePath: imported.storagePath,
         customerCopy: imported.copy.status,
+        powerOfAttorneyInAgreement: poa?.scopes ?? [],
       },
     })
   } catch (auditError) {
@@ -206,11 +233,33 @@ export async function uploadSignedAgreementForContractAction(
     console.error('[contracts] signed upload audit failed after import', { contractId, error: errorText(auditError) })
   }
 
+  // The agreement is signed; nothing below undoes it.
+  let poaMessage = ''
+  let poaProblem: string | null = null
+  if (poa && siteId) {
+    try {
+      const registered = await registerAgreementPowerOfAttorney(supabase, {
+        companyId, customerId, contractId, siteId, actorUserId, choice: poa,
+        document: { storagePath: imported.storagePath, sha256: imported.documentSha256, authorizationDocumentId: imported.documentId, fileName: file.name, sizeBytes: file.size },
+      })
+      poaMessage = [` Fullmakten i avtalet är registrerad och gäller till och med ${poa.validTo}.`, ...registered.warnings].join(' ')
+    } catch (error) {
+      console.error('[contracts] fullmakt in signed agreement not registered', { companyId, contractId, error: errorText(error) })
+      poaProblem = POA_NOT_REGISTERED
+    }
+  }
+  if (!poaProblem) {
+    // The switch's own database rule answers; when it cannot be read, what staff stated does.
+    const covered = await contractHasSupplierSwitchPoa(companyId, contractId) ?? poa?.scopes.includes('supplier_switch') ?? false
+    if (!covered) poaProblem = SWITCH_POA_MISSING
+  }
+
   revalidatePath(`/admin/customers/${customerId}`)
   revalidatePath(`/admin/customers/${customerId}/contracts/${contractId}/signature`)
   return {
     status: 'imported',
     copy: imported.copy.status,
-    message: `Det signerade avtalet är registrerat och avtalet är signerat. ${copyText(imported.copy)}`,
+    message: `Det signerade avtalet är registrerat och avtalet är signerat. ${copyText(imported.copy)}${poaMessage}`,
+    ...(poaProblem ? { poaWarning: { message: poaProblem, href: `/admin/customers/${customerId}/fullmaktslank` } } : {}),
   }
 }

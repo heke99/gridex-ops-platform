@@ -4,6 +4,8 @@
 //
 // The link is sent without a staff member (20261222990000) and uses the company's published
 // contract template when there is one. Sending is idempotent per contract.
+import { SalesChannelError } from '@/lib/customer-contracts/salesChannel'
+
 /** The customer has 14 days to sign, the longest a signing link is valid. */
 const SIGNING_LINK_HOURS = 14 * 24
 
@@ -28,6 +30,8 @@ export async function sendContractSignatureLink(input: {
     return { status: sent.held ? 'held' : 'sent', expires_at: sent.request.expires_at }
   } catch (error) {
     if (error instanceof ContractTemplateSendBlockedError) return { status: 'blocked', message: error.message }
+    // The contract's terms lack the withdrawal information the customer must get before signing.
+    if (error instanceof SalesChannelError) return { status: 'blocked', message: error.message }
     if (error instanceof Error && error.message === SIGNATURE_SENDER_HELD_MESSAGE) return { status: 'blocked', message: error.message }
     throw error
   }

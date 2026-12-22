@@ -17,7 +17,8 @@ export const WITHDRAWAL_INFORMATION_FILENAME = 'angerratt-och-angerblankett.pdf'
 
 const inline = (text: string) => [{ text, bold: false }]
 
-function blocks(title: string, body: string): RenderedContractBlock[] {
+/** A legal text as document blocks: title, numbered headings and paragraphs. */
+export function legalTextBlocks(title: string, body: string): RenderedContractBlock[] {
   return [
     { type: 'heading', level: 1, content: inline(title) },
     ...body.split('\n\n').flatMap((section): RenderedContractBlock[] => {
@@ -46,7 +47,7 @@ export type WithdrawalInformationPdfInput = {
 
 export function withdrawalInformationBlocks(input: WithdrawalInformationPdfInput): RenderedContractBlock[] {
   return [
-    ...blocks(WITHDRAWAL_RIGHT_TITLE, renderWithdrawalInformationText(WITHDRAWAL_RIGHT_BODY, input.company)),
+    ...legalTextBlocks(WITHDRAWAL_RIGHT_TITLE, renderWithdrawalInformationText(WITHDRAWAL_RIGHT_BODY, input.company)),
     { type: 'heading', level: 3, content: inline('Ditt avtal') },
     { type: 'paragraph', lines: [
       `Avtal: ${input.contractName} (${input.contractNumber})`,
@@ -55,7 +56,7 @@ export function withdrawalInformationBlocks(input: WithdrawalInformationPdfInput
     ].map(inline) },
     { type: 'heading', level: 3, content: inline(WITHDRAWAL_FUNCTION_LABEL) },
     { type: 'paragraph', lines: [inline(input.withdrawalUrl)] },
-    ...blocks(WITHDRAWAL_FORM_TITLE, renderWithdrawalInformationText(WITHDRAWAL_FORM_BODY, input.company)),
+    ...legalTextBlocks(WITHDRAWAL_FORM_TITLE, renderWithdrawalInformationText(WITHDRAWAL_FORM_BODY, input.company)),
   ]
 }
 
