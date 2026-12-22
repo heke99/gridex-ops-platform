@@ -253,8 +253,8 @@ describe('AVT-047: the portal registration stores the request with an open withd
     const started = await newContract({ actualStartAt: '2026-12-15T23:00:00Z' })
     expect((await register(db, { contract: started, receivedAt: '2026-12-21T08:30:00Z' })).result.caseId).toBeTruthy()
     const sent = await newContract({ meter: null })
-    await db.query(`INSERT INTO supplier_switch_requests (company_id, customer_id, site_id, customer_contract_id, request_type, status, submitted_at)
-      VALUES ($1, $2, $3, $4, 'switch', 'submitted', '2026-12-10T10:00:00Z')`, [A, owner, site, sent])
+    await db.query(`INSERT INTO supplier_switch_requests (company_id, customer_id, site_id, metering_point_id, incoming_supplier_name, customer_contract_id, request_type, status, submitted_at)
+      VALUES ($1, $2, $3, $5, 'Bolag A', $4, 'switch', 'submitted', '2026-12-10T10:00:00Z')`, [A, owner, site, sent, point])
     expect((await register(db, { contract: sent, receivedAt: '2026-12-21T08:30:00Z' })).result.caseId).toBeTruthy()
     const rows = (await db.query<Row>(`SELECT customer_contract_id, withdrawal_scenario, switch_can_be_stopped, cancellation_status FROM customer_cases
       WHERE customer_contract_id = ANY($1) ORDER BY withdrawal_scenario`, [[started, sent]])).rows

@@ -68,10 +68,10 @@ beforeEach(async () => {
     insert into public.invoice_export_items(id, company_id, export_run_id, customer_id, billing_underlay_id, pricing_run_id, status)
     values ('${itemA}','${companyA}','${exportRun}','${customerA}','${underlayA}','${runA}','pending'),
            ('${itemB}','${companyB}','${exportRun}','${customerB}','${underlayB}','${runB}','pending');
-    insert into public.customer_invoices(id, company_id, customer_id, billing_underlay_id, invoice_export_item_id, invoice_reference,
+    insert into public.customer_invoices(id, company_id, customer_id, billing_underlay_id, invoice_export_item_id, partner_invoice_reference, invoice_reference,
       status, currency, amount_ex_vat, vat_amount, amount_inc_vat, source_system)
-    values ('${invoiceA}','${companyA}','${customerA}','${underlayA}','${itemA}','ref-a','draft','SEK',412.50,103.13,515.63,'canonical_invoice_export'),
-           ('${invoiceB}','${companyB}','${customerB}','${underlayB}','${itemB}','ref-b','draft','SEK',100.00,25.00,125.00,'canonical_invoice_export');
+    values ('${invoiceA}','${companyA}','${customerA}','${underlayA}','${itemA}','P-a','ref-a','draft','SEK',412.50,103.13,515.63,'canonical_invoice_export'),
+           ('${invoiceB}','${companyB}','${customerB}','${underlayB}','${itemB}','P-b','ref-b','draft','SEK',100.00,25.00,125.00,'canonical_invoice_export');
   `)
 })
 

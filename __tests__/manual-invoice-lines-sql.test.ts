@@ -78,7 +78,7 @@ async function draft(under: string, p: { run: string; ex: number; vat: number })
     await insert('public.invoice_export_items', { id: item, company_id: A, customer_id: privateCustomer, customer_contract_id: contractA, export_run_id: id(next += 1), billing_underlay_id: under, billing_export_run_item_id: item,
       pricing_run_id: p.run, provider: 'file_export', environment: 'production', status: 'pending', attempt_count: 0, amount_ex_vat: p.ex, vat_amount: p.vat, amount_inc_vat: p.ex + p.vat, metadata: { approval: { status: 'pending_review' } }, ...at })
     await insert('public.customer_invoices', { id: invoice, company_id: A, customer_id: privateCustomer, customer_contract_id: contractA, billing_underlay_id: under, invoice_export_item_id: item, source_system: 'canonical_invoice_export',
-      status: 'draft', invoice_reference: `R-${invoice.slice(-6)}`, currency: 'SEK', amount_ex_vat: p.ex, vat_amount: p.vat, amount_inc_vat: p.ex + p.vat, metadata: { approval: { status: 'pending_review' } }, ...at })
+      status: 'draft', invoice_reference: `R-${invoice.slice(-6)}`, partner_invoice_reference: `P-${invoice}`, currency: 'SEK', amount_ex_vat: p.ex, vat_amount: p.vat, amount_inc_vat: p.ex + p.vat, metadata: { approval: { status: 'pending_review' } }, ...at })
   })
   return { item, invoice }
 }
@@ -332,7 +332,7 @@ describe('when the contract is replaced or ends', () => {
     // The contract is over, but its final invoice is not issued.
     expect(await settle()).toBe(0)
     const invoice = id(next += 1)
-    await fixture(() => insert('public.customer_invoices', { id: invoice, company_id: A, customer_id: privateCustomer, customer_contract_id: over, invoice_reference: 'R-over', status: 'draft', period_start: '2026-11-01', period_end: last, currency: 'SEK', metadata: {}, created_at: '2026-12-02T00:00:00Z', updated_at: '2026-12-02T00:00:00Z' }))
+    await fixture(() => insert('public.customer_invoices', { id: invoice, company_id: A, customer_id: privateCustomer, customer_contract_id: over, invoice_reference: 'R-over', partner_invoice_reference: 'P-over', status: 'draft', period_start: '2026-11-01', period_end: last, currency: 'SEK', metadata: {}, created_at: '2026-12-02T00:00:00Z', updated_at: '2026-12-02T00:00:00Z' }))
     expect(await settle()).toBe(0)
     await fixture(async () => { await db.query(`update public.customer_invoices set status='issued' where id=$1`, [invoice]) })
     expect(await settle(B)).toBe(0)

@@ -45,7 +45,7 @@ async function invoice(contract: string, lines: Line[], sent = false) {
   await fixture(async () => {
     await insert('public.invoice_export_items', { id: item, company_id: company, customer_id: customer, export_run_id: id(4), provider: 'file_export', environment: 'production', status: sent ? 'sent' : 'pending', metadata: {}, ...stamps })
     await insert('public.customer_invoices', { id: key, company_id: company, customer_id: customer, customer_contract_id: contract, invoice_export_item_id: item, source_system: 'manual', currency: 'SEK', status: sent ? 'sent' : 'draft',
-      invoice_reference: `S-${next}`, ...(sent ? { invoice_number: `S-${next}`, issued_at: '2026-11-02T08:00:00Z', due_date: '2026-11-30' } : {}), amount_ex_vat: ex, vat_amount: vat, amount_inc_vat: (ore(ex) + ore(vat)) / 100, metadata: {}, ...stamps })
+      invoice_reference: `S-${next}`, partner_invoice_reference: `P-${next}`, ...(sent ? { invoice_number: `S-${next}`, issued_at: '2026-11-02T08:00:00Z', due_date: '2026-11-30' } : {}), amount_ex_vat: ex, vat_amount: vat, amount_inc_vat: (ore(ex) + ore(vat)) / 100, metadata: {}, ...stamps })
     for (const [index, line] of lines.entries()) await insert('public.customer_invoice_lines', { id: id(next += 1), company_id: company, customer_id: customer, invoice_id: key, line_type: line[0] < 0 ? 'manual_compensation' : 'energy',
       description: line[0] < 0 ? 'Ersättning' : 'Elhandel', sort_order: index, vat_rate: line[1], amount_ex_vat: line[0], vat_amount: vatOf(line), amount_inc_vat: (ore(line[0]) + ore(vatOf(line))) / 100, metadata: {}, created_at: stamps.created_at })
   })

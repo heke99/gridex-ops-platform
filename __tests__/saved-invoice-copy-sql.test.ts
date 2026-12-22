@@ -18,7 +18,7 @@ async function insert(table: string, value: Record<string, unknown>) {
   await db.query(`insert into ${table}(${columns}) select ${columns} from jsonb_populate_record(null::${table}, $1::jsonb)`, [JSON.stringify(value)])
 }
 const invoice = (invoiceId: string, more: Record<string, unknown>) => insert('public.customer_invoices', { id: invoiceId, company_id: companyA, customer_id: customer, source_system: 'manual', status: 'issued',
-  currency: 'SEK', invoice_number: `F-${invoiceId.slice(-2)}`, invoice_reference: `R-${invoiceId.slice(-2)}`, issued_at: '2026-12-20T08:00:00Z', due_date: '2027-01-19', metadata: {}, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', ...more })
+  currency: 'SEK', invoice_number: `F-${invoiceId.slice(-2)}`, invoice_reference: `R-${invoiceId.slice(-2)}`, partner_invoice_reference: `P-${invoiceId}`, issued_at: '2026-12-20T08:00:00Z', due_date: '2027-01-19', metadata: {}, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', ...more })
 
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
