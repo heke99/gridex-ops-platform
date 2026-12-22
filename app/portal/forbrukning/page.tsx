@@ -53,7 +53,7 @@ export default async function PortalConsumptionPage() {
       </section>
 
       <section className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
-        {months.slice(0, 4).map((month) => (
+        {months.map((month) => (
           <article key={month.monthKey} className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <p className="text-sm font-medium text-slate-500">{month.label}</p>
             <p className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">{month.totalKwh === null ? 'Summan kan inte visas ännu' : formatKwh(month.totalKwh)}</p>
@@ -78,7 +78,7 @@ export default async function PortalConsumptionPage() {
               <div key={entry.siteId}>
                 <h3 className="text-sm font-semibold text-slate-900">{entry.address}</h3>
                 <ul className="mt-2 grid gap-2 text-sm text-slate-700 sm:grid-cols-2 xl:grid-cols-4">
-                  {entry.months.slice(0, 4).map(month => (
+                  {entry.months.map(month => (
                     <li key={month.monthKey} className="rounded-2xl border border-slate-200 px-3 py-2">
                       <span className="font-medium">{month.label}</span>{' · '}
                       {month.totalKwh === null ? 'Summan kan inte visas ännu' : formatKwh(month.totalKwh)}
