@@ -141,9 +141,9 @@ export default function MeteringPointForm({
             defaultValue={meteringPoint?.status ?? "draft"}
             className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 "
           >
-            <option value="draft">Draft</option>
+            <option value="draft">Utkast</option>
             <option value="active">Aktiv</option>
-            <option value="pending_validation">Pending validation</option>
+            <option value="pending_validation">Väntar på kontroll</option>
             <option value="inactive">Inaktiv</option>
             <option value="closed">Stängd</option>
           </select>
@@ -158,7 +158,7 @@ export default function MeteringPointForm({
           >
             <option value="consumption">Förbrukning</option>
             <option value="production">Produktion</option>
-            <option value="mixed">Mixed</option>
+            <option value="mixed">Förbrukning och produktion</option>
           </select>
         </label>
 

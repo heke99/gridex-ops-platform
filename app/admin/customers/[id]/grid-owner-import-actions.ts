@@ -6,6 +6,7 @@ import { loadCustomerTenantContext } from '@/lib/tenant/entityGuards'
 import { assertUserCanOperateCompany } from '@/lib/tenant/scope'
 import { ingestBillingUnderlay, ingestMeteringValue } from '@/lib/cis/db'
 import { supabaseService } from '@/lib/supabase/service'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 type ImportMode = 'meter_values' | 'billing_underlay'
 
@@ -320,7 +321,7 @@ export async function importGridOwnerFileAction(formData: FormData): Promise<voi
       imported += 1
     } catch (error) {
       errors.push(
-        `Rad ${index + 2}: ${error instanceof Error ? error.message : 'Okänt fel'}`
+        `Rad ${index + 2}: ${userFacingMessage(error, { fallback: 'Raden kunde inte sparas. Kontrollera uppgifterna.', context: 'grid-owner-import' })}`
       )
     }
   }

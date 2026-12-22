@@ -22,6 +22,7 @@ import {
   assertContractTenant,
   loadCustomerTenantContext,
 } from '@/lib/tenant/entityGuards'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 function text(value: FormDataEntryValue | null) {
   return String(value ?? '').trim()
@@ -236,7 +237,7 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
     revalidatePath(`/admin/customers/${customerId}/contracts/${contractId}/signature`)
   } catch (error) {
     unstable_rethrow(error)
-    const message = error instanceof Error ? error.message : 'Signeringslänken kunde inte skickas.'
+    const message = userFacingMessage(error, { fallback: 'Signeringslänken kunde inte skickas. Kontrollera om en länk redan finns innan du försöker igen.', context: 'contract-signing-link' })
     redirect(
       `/admin/customers/${customerId}/contracts/${contractId}/signature?error=${encodeURIComponent(message)}`,
     )

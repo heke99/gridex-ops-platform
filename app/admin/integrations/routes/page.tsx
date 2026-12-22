@@ -94,8 +94,8 @@ export default async function CommunicationRoutesPage({
  >
  <option value="partner_api">Partner API</option>
  <option value="ediel_partner">Ediel partner</option>
- <option value="file_export">File export</option>
- <option value="email_manual">Email manual</option>
+ <option value="file_export">Filexport</option>
+ <option value="email_manual">Manuell e-post</option>
  </select>
 
  <select aria-label="Nätägare"
@@ -103,7 +103,7 @@ export default async function CommunicationRoutesPage({
  defaultValue=""
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  >
- <option value="">Global default route</option>
+ <option value="">Gemensam standardväg</option>
  {gridOwners.map((owner) => (
  <option key={owner.id} value={owner.id}>
  {owner.name}

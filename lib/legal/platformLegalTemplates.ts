@@ -354,11 +354,11 @@ export function summarizeCopyResults(results: CopyTemplateResult[]): string {
     new Set(results.flatMap((row) => row.missingTemplates)),
   );
   const parts = [
-    `${results.length} tenant(s) validated`,
-    `${available} canonical module binding(s) available`,
+    `${results.length} bolag kontrollerade`,
+    `${available} avtalsdelar har en publicerad mall`,
   ];
   if (missing.length > 0) {
-    parts.push(`missing master templates: ${missing.join(", ")}`);
+    parts.push(`mallar saknas: ${missing.join(", ")}`);
   }
   return parts.join(" · ");
 }

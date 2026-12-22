@@ -179,7 +179,7 @@ export default async function AuditPage({
  <th className="px-6 py-4 text-left font-semibold text-slate-700">{isPlatformAdmin ? 'Entity' : 'Berörd uppgift'}</th>
  {showCustomer ? <th className="px-6 py-4 text-left font-semibold text-slate-700">Kund</th> : null}
  {isPlatformAdmin ? <th className="px-6 py-4 text-left font-semibold text-slate-700">Entity ID</th> : null}
- {isPlatformAdmin ? <th className="px-6 py-4 text-left font-semibold text-slate-700">Company</th> : null}
+ {isPlatformAdmin ? <th className="px-6 py-4 text-left font-semibold text-slate-700">Bolag</th> : null}
  </tr>
  </thead>
  <tbody>

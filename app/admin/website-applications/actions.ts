@@ -25,6 +25,7 @@ import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { websiteApplicationPayloadToIntakeRow } from '@/lib/website/applicationCustomerIntakeRow'
 import { buildCustomerParamsFromImportRow } from '@/app/admin/customers/actions.part-3'
 import { createCustomerGraph } from '@/app/admin/customers/actions.part-2'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 const WRITE_PERMISSIONS = { anyOf: ['customers.write', 'switching.write', 'metering.write', 'poa.write'] }
 
@@ -1215,7 +1216,7 @@ export async function createCustomerFromWebsiteApplicationAction(formData: FormD
     }
   } catch (error) {
     if (isRedirectLikeError(error)) throw error
-    const message = error instanceof Error && error.message ? error.message : 'Kunden kunde inte skapas från ansökan.'
+    const message = userFacingMessage(error, { fallback: 'Ett tekniskt fel uppstod. Försök igen.', context: 'website-application' })
     redirect(withErrorMessage(detailPath, `Kunden kunde inte skapas: ${message}`))
   }
 

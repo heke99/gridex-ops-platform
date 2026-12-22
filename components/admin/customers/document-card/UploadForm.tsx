@@ -212,13 +212,13 @@ export default function UploadForm({
  </label>
 
  <label className="space-y-1 text-sm text-slate-700 ">
- <span className="font-medium">Switchtyp</span>
+ <span className="font-medium">Typ av byte</span>
  <select
  name="request_type"
  className="w-full rounded-2xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-emerald-700 "
  defaultValue="switch"
  >
- <option value="switch">Switch</option>
+ <option value="switch">Leverantörsbyte</option>
  <option value="move_in">Inflytt</option>
  <option value="move_out_takeover">Övertag</option>
  </select>

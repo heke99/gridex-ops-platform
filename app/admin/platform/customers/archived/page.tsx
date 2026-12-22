@@ -209,7 +209,7 @@ export default async function PlatformArchivedCustomersPage({
               <thead className="bg-slate-50 text-left text-xs uppercase tracking-[0.14em] text-slate-600">
                 <tr>
                   <th className="px-6 py-4">Kund</th>
-                  <th className="px-6 py-4">Tenant</th>
+                  <th className="px-6 py-4">Bolag</th>
                   <th className="px-6 py-4">Arkiverad</th>
                   <th className="px-6 py-4">Arkiverad av</th>
                   <th className="px-6 py-4">Orsak</th>
