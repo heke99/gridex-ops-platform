@@ -33,7 +33,7 @@ describe('presence-aware unsigned agreement edit preparation',()=>{
  // Owner decision 2026-12-19: the electricity invoice fee is removed (9 kap. 27 § ellagen).
  it('refuses a new invoice fee but keeps 0 and an unchanged stored one',()=>{
   const raise=proposal();raise.set('invoice_fee_sek','25,50')
-  expect(prepareUnsignedContractEdit(row(),raise)).toMatchObject({ok:false,field:'invoice_fee_sek',message:expect.stringMatching(/avgift för fakturan.*9 kap\. 27 § ellagen/)})
+  expect(prepareUnsignedContractEdit(row(),raise)).toMatchObject({ok:false,field:'invoice_fee_sek',message:expect.stringMatching(/avgift för fakturan enligt lag/)})
   const zero=proposal();zero.set('invoice_fee_sek','0')
   expect(prepareUnsignedContractEdit(row(),zero)).toMatchObject({ok:true,patch:{invoice_fee_sek:0}})
   const unchanged=proposal();unchanged.set('invoice_fee_sek','19')

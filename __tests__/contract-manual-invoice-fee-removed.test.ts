@@ -63,7 +63,7 @@ describe("manual contract without an invoice fee", () => {
   });
 
   it("refuses a positive invoice fee before anything is written", async () => {
-    await expect(manualContract(19)).rejects.toThrow(/avgift för fakturan.*9 kap\. 27 § ellagen/);
+    await expect(manualContract(19)).rejects.toThrow(/avgift för fakturan enligt lag/);
     expect(rpcCalls).toHaveLength(0);
   });
 

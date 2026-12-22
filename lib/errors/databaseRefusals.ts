@@ -48,6 +48,8 @@ const FILE_CHANGED: Entry = { message: 'Ingen fil skapades: fakturorna i urvalet
 
 const REFUSALS: Record<string, Entry> = {
   supply_period_overlaps_other_customer: 'En annan kund har leverans på anläggningen under samma tid. Registrera först utflytt eller avslut på den kunden, och försök sedan igen.',
+  signed_agreement_document_invalid: 'Det signerade avtalet kunde inte sparas. Öppna avtalet på kundkortet och ladda upp filen igen.',
+  signed_agreement_document_tenant_mismatch: 'Filen hör inte till kundens avtal, anläggning eller mätpunkt. Kontrollera att rätt kund och avtal är valt och ladda upp filen igen.',
   customer_withdrawal_decision_invalid: 'Beslutet om ångern kunde inte sparas. Välj om ångern gäller eller inte och skriv ett skäl. Skälet skickas till kunden.',
   withdrawal_case_requires_decision: 'Ärendet kan inte stängas innan ångern är avgjord. Öppna kundens avtal och välj "Ångern gäller" eller "Ångern gäller inte" i avsnittet Ånger.',
   withdrawal_followup_requires_decision: 'Uppgiften kan inte markeras som klar innan ångern är avgjord. Öppna kundens avtal och välj "Ångern gäller" eller "Ångern gäller inte" i avsnittet Ånger.',

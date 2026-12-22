@@ -73,9 +73,13 @@ describe('kundresan när nätägaren är oklar', () => {
     expect(await choose({ p_grid_area_code: 'ANN' })).toBe('grid_area_has_another_owner')
     expect(await choose({ p_grid_area_code: 'XXX' })).toBe('grid_area_unknown')
     expect(await choose({ p_grid_area_code: 'TES', p_price_area: 'SE4' })).toBe('price_area_conflict')
-    const [rights] = await j.stack.query(`select bool_or(has_function_privilege(r, p.oid, 'execute')) as browser, bool_and(has_function_privilege('service_role', p.oid, 'execute')) as server
-      from pg_proc p, unnest(array['anon', 'authenticated']) r where p.proname in ('gridex_confirm_site_grid_owner_v1', 'gridex_site_grid_owner_chosen_by_staff_v1')`)
-    expect(rights).toEqual({ browser: false, server: true })
+    const rights = await j.stack.query(`select p.proname as name, has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as staff,
+      has_function_privilege('service_role', p.oid, 'execute') as server from pg_proc p where p.proname in ('gridex_confirm_site_grid_owner_v1', 'gridex_site_grid_owner_chosen_by_staff_v1') order by 1`)
+    // Bara servern sparar ett val. Utskicksspärren körs med personalens rättigheter och får läsa valet genom radskyddet.
+    expect(rights).toEqual([
+      { name: 'gridex_confirm_site_grid_owner_v1', anon: false, staff: false, server: true },
+      { name: 'gridex_site_grid_owner_chosen_by_staff_v1', anon: false, staff: true, server: true },
+    ])
     expect(await choiceTasks()).toMatchObject([{ status: 'open' }])
   }, 60_000)
 

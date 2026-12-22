@@ -1,5 +1,3 @@
-import { facilityIdInputIssue } from '@/lib/identity/gsrn'
-
 export type CustomerValidationIssue = {
   field: string
   message: string
@@ -212,63 +210,4 @@ export function isValidSwedishPhoneNumber(value: string | null | undefined): boo
 export function isValidEmailAddress(value: string | null | undefined): boolean {
   if (!value) return true
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
-}
-
-/** Kept for the callers that ask yes or no; the rule and its text are facilityIdInputIssue. */
-export function isValidFacilityId(value: string | null | undefined): boolean {
-  return facilityIdInputIssue(value) === null
-}
-
-export function isValidMeterPointId(value: string | null | undefined): boolean {
-  return facilityIdInputIssue(value, 'Mätpunkts-ID') === null
-}
-
-export function validateCustomerCoreFields(input: {
-  personalNumber?: string | null
-  orgNumber?: string | null
-  postalCode?: string | null
-  billingPostalCode?: string | null
-  email?: string | null
-  invoiceEmail?: string | null
-  phone?: string | null
-  facilityId?: string | null
-  meterPointId?: string | null
-}): CustomerValidationIssue[] {
-  const issues: CustomerValidationIssue[] = []
-
-  if (!isValidSwedishPersonalNumber(input.personalNumber)) {
-    issues.push({ field: 'personalNumber', message: 'Personnummer ska vara ett giltigt svenskt personnummer med kontrollsiffra.' })
-  }
-
-  if (!isValidSwedishOrganizationNumber(input.orgNumber)) {
-    issues.push({ field: 'orgNumber', message: 'Organisationsnummer ska vara ett giltigt svenskt organisationsnummer med kontrollsiffra.' })
-  }
-
-  if (!isValidSwedishPostalCode(input.postalCode)) {
-    issues.push({ field: 'postalCode', message: 'Postnummer ska anges som 12345 eller 123 45.' })
-  }
-
-  if (!isValidSwedishPostalCode(input.billingPostalCode)) {
-    issues.push({ field: 'billingPostalCode', message: 'Fakturapostnummer ska anges som 12345 eller 123 45.' })
-  }
-
-  if (!isValidEmailAddress(input.email)) {
-    issues.push({ field: 'email', message: 'E-postadressen har ogiltigt format.' })
-  }
-
-  if (!isValidEmailAddress(input.invoiceEmail)) {
-    issues.push({ field: 'invoiceEmail', message: 'Faktura-e-post har ogiltigt format.' })
-  }
-
-  if (!isValidSwedishPhoneNumber(input.phone)) {
-    issues.push({ field: 'phone', message: 'Telefonnummer ska vara ett svenskt nummer, till exempel 0701234567 eller +46701234567.' })
-  }
-
-  const facilityIssue = facilityIdInputIssue(input.facilityId)
-  if (facilityIssue) issues.push({ field: 'facilityId', message: facilityIssue })
-
-  const meterPointIssue = facilityIdInputIssue(input.meterPointId, 'Mätpunkts-ID')
-  if (meterPointIssue) issues.push({ field: 'meterPointId', message: meterPointIssue })
-
-  return issues
 }

@@ -12,7 +12,7 @@ import { normalizeIdentityNumber } from '@/lib/customer-service/identityChange'
 import { sanitizePortalCompletionBlockedFlash } from '@/lib/customer-portal/completionFlash'
 import { changedFacilityIdIssue, facilityIdFromInput, facilityIdInputIssue } from '@/lib/identity/swedish'
 import { normalizeSwedishOrganizationNumber } from '@/lib/legal/tenantLegalProfile'
-import { isValidFacilityId, isValidMeterPointId, isValidSwedishPersonalNumber } from '@/lib/validation/customerFields'
+import { isValidSwedishPersonalNumber } from '@/lib/validation/customerFields'
 
 const VALID = '735999000000000006'
 const MISTYPED = '735999000000000007'
@@ -21,17 +21,16 @@ describe('anläggnings- and mätpunkts-ID', () => {
   it('is never required', () => {
     for (const empty of [null, undefined, '', '  ']) {
       expect(facilityIdInputIssue(empty)).toBeNull()
-      expect(isValidFacilityId(empty)).toBe(true)
-      expect(isValidMeterPointId(empty)).toBe(true)
+      expect(facilityIdInputIssue(empty, 'Mätpunkts-ID')).toBeNull()
     }
   })
 
   it('a number must have 18 digits and the right check digit; a reference with letters is kept', () => {
-    expect(isValidFacilityId(VALID)).toBe(true)
-    expect(isValidFacilityId('GRID-REF-1')).toBe(true)
+    expect(facilityIdInputIssue(VALID)).toBeNull()
+    expect(facilityIdInputIssue('GRID-REF-1')).toBeNull()
     for (const wrong of [MISTYPED, VALID.slice(1), `${VALID}0`, '12345678']) {
-      expect(isValidFacilityId(wrong)).toBe(false)
-      expect(isValidMeterPointId(wrong)).toBe(false)
+      expect(facilityIdInputIssue(wrong)).not.toBeNull()
+      expect(facilityIdInputIssue(wrong, 'Mätpunkts-ID')).not.toBeNull()
     }
     expect(facilityIdInputIssue(MISTYPED)).toMatch(/18 siffror.*kontrollsiffra.*lämna fältet tomt/)
   })
