@@ -48,6 +48,14 @@ export async function setupCompany(j: Journey): Promise<Company> {
     await go(ediel.saveCompanyBrpAction(form({ company_id: companyId, environment, brp_ediel_id: BRP_EDIEL, brp_name: 'Balansansvarig AB', is_default: 'on' })))
   }
 
+  // Bolagets registrerade identitet i Ediels testmiljö (i drift: Svenska kraftnäts registrering, sedan "Ny elhandlare").
+  const [{ id: supplierActor }] = await j.stack.query<{ id: string }>(`insert into public.platform_market_actors(name, status, match_status, visible_to_tenants) values ('Kundresan El AB', 'active', 'verified', true) returning id`)
+  await j.stack.query(`insert into public.platform_actor_identifiers(actor_id, identifier_type, identifier_value, is_verified) values ($1, 'EdielId', $2, true)`, [supplierActor, SUPPLIER_EDIEL])
+  await j.stack.query(`insert into public.platform_actor_roles(actor_id, actor_role, is_active) values ($1, 'electricity_supplier', true)`, [supplierActor])
+  await j.stack.query(`insert into public.tenant_ediel_profiles(company_id, environment, market, is_enabled, valid_from) values ($1, 'test', 'electricity', true, '2027-01-01T00:00:00Z')`, [companyId])
+  await j.stack.query(`insert into public.tenant_actor_roles(company_id, environment, actor_id, role_code, valid_from) values ($1, 'test', $2, 'electricity_supplier', '2027-01-01T00:00:00Z')`, [companyId, supplierActor])
+  await j.stack.query(`insert into public.tenant_actor_identifiers(company_id, environment, actor_id, identifier_type, identifier_value, valid_from) values ($1, 'test', $2, 'EdielId', $3, '2027-01-01T00:00:00Z')`, [companyId, supplierActor, SUPPLIER_EDIEL])
+
   const employ = async (email: string, name: string, role: string) => {
     const id = await account(j, email, name)
     await j.stack.query(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active, accepted_at, joined_at)

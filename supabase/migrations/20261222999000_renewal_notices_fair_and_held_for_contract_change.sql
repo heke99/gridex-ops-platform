@@ -95,6 +95,7 @@ begin
   ), stopped_tasks as (
     update public.customer_operation_tasks t
        set status = 'blocked', updated_at = statement_timestamp(),
+           metadata = coalesce(t.metadata, '{}'::jsonb) || jsonb_build_object('stopped_by', x.held_reason),
            description = case x.held_reason
              when 'contract_changing' then 'Skicka inte beskedet: kunden har ett planerat avtalsbyte. Uppgiften uppdateras om bytet inte blir av.'
              else 'Skicka inte beskedet: kunden har ångrat avtalet. Uppgiften uppdateras om ångern inte gäller.' end

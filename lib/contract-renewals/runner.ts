@@ -285,7 +285,7 @@ export async function runContractRenewalNotices(input: { today: string; limit: n
           error: error instanceof Error ? error.message : 'unknown',
         })
         // The attempt is kept, so tomorrow's list takes the company's untried notices before this one.
-        await deps.recordNotice({ ...base(row), status: 'failed', heldReason: null, details: {} }).catch(() => undefined)
+        await deps.recordNotice({ ...base(row), status: 'failed', heldReason: 'unexpected_error', operatorTaskId: row.operator_task_id, details: {} }).catch(() => undefined)
       }
     }
     return []

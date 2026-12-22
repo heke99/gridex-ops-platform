@@ -75,7 +75,7 @@ describe('runner: send, hold, task or skip', () => {
   it('sends from the verified company sender with the agreed address and records the log, closing an open task', async () => {
     const { d, recorded, sent, closed } = deps([dueRow({ operator_task_id: 'task-old' })])
     const result = await runContractRenewalNotices({ today: TODAY, limit: 50 }, d)
-    expect(result).toEqual({ scanned: 1, sent: 1, held: 0, manual: 0, cancelled: 2, failed: 0, receipts: 0 })
+    expect(result).toEqual({ scanned: 1, sent: 1, held: 0, manual: 0, cancelled: 2, failed: 0, receipts: 0, notReached: 0 })
     expect(sent).toHaveLength(1)
     expect(sent[0]).toMatchObject({ kind: 'binding_end_notice', to: 'faktura.anna@example.invalid', termEndOn: '2027-03-01', actorUserId: null })
     expect(sent[0].variables.term_end_date).toBe('28 februari 2027')
