@@ -1,12 +1,13 @@
 {
- "sha": "94fb0fe0c0560ade06fd0e711487b9809c36ec56",
+ "sha": "c79901b90beab394fc982613b59adc8530099e6e",
  "shards": 1,
- "typecheck": true,
+ "typecheck": false,
  "files": [
-  "__tests__/ediel-r443-protected-review-followup.test.ts",
-  "__tests__/ediel-r443-rule-reviews.test.ts",
-  "__tests__/ediel-r4456-z15c-permission-reopen-sql.test.ts",
-  "__tests__/ediel-r4456-z15c-rule-review-page.test.ts",
-  "__tests__/permission-day-boundary-and-erasure-sql.test.ts"
+  "__tests__/admin-remaining-pages-canonical-scope.test.ts",
+  "__tests__/gdpr-invoice-export-handoff-routes.test.ts",
+  "__tests__/gdpr-invoice-file-restriction.test.ts",
+  "__tests__/invoice-file-delivery-snapshot.test.ts",
+  "__tests__/invoice-file-distribution-feedback.test.ts",
+  "__tests__/partner-api-route-ownership.test.ts"
  ]
 }
