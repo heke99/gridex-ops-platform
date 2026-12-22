@@ -326,7 +326,8 @@ BEGIN
   -- Tre dagar före den sista dagen, och efter den, ligger uppgifterna överst.
   UPDATE public.customer_operation_tasks t SET priority = 'critical', updated_at = now()
     WHERE t.company_id = p_company_id AND t.task_type IN ('invoice_payment_check', 'customer_refund') AND t.status IN ('open', 'in_progress', 'blocked')
-      AND t.priority <> 'critical' AND t.due_at <= now() + interval '4 days';
+      AND t.priority <> 'critical' AND t.due_at <= now()
+        + interval '4 days';  -- intern påminnelse om återbetalning, ingen marknadsfrist
   RETURN created;
 END
 $f$;

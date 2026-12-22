@@ -747,6 +747,6 @@
     "20261222985600_metering_point_gets_grid_area_from_its_site.sql": "bab636225d785c2c537f71ef28be027b675f461dc443806fdfbbbb202af087ea",
     "20261222999600_reopen_cancelled_refund.sql": "5be3be3054afbbd8297d1fdcbcb7c9d1cc13d648b76a449f4992930926ed9f0d",
     "20261222999650_rebill_with_withdrawal_and_credit.sql": "aa5a4a5b44a5c333d1e566cd5300b7e4b4b54ddf68e2d2243eafd180c07bed67",
-    "20261222999700_invoice_payments.sql": "ce1bcded16929c92bd081a66c66badcf660e320ceeee99feca729327927005e6"
+    "20261222999700_invoice_payments.sql": "aeae40b8dbb52da35ff77f65aa8f170d7ccd5da375438fb2e45ce2bc356ac55b"
   }
 }
