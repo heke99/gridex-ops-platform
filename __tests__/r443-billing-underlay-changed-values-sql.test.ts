@@ -182,7 +182,11 @@ describe('personens beslut', () => {
     expect(await billed()).toBe(500)
   }, LIMIT)
 
-  it('är bara anropbart av tjänsten', async () => {
+  it('är bara anropbart av tjänsten, och de inre funktionerna inte ens av den', async () => {
+    const inner = (await rows<{ f: string; open: string[] }>(`select p.oid::regprocedure::text f, array(select r from unnest(array['anon','authenticated','service_role']) r where has_function_privilege(r, p.oid, 'execute')) open
+      from pg_proc p where p.pronamespace = 'gridex_billing_source'::regnamespace and p.proname ~ 'underlay_|value_versions|energy_direction|invoice_stands|refuse_finalized|replace_before_batch|name_replacements|correction_task'`))
+    expect(inner.length).toBeGreaterThanOrEqual(21)
+    expect(inner.filter((row) => row.open.length && !row.f.includes('assert_'))).toEqual([])
     expect(await rows(`select r.name, p.proname from pg_proc p, unnest(array['anon','authenticated']) r(name) where p.proname in ('gridex_decide_billing_underlay_correction_v1','gridex_read_metering_value_versions_v1') and has_function_privilege(r.name, p.oid, 'execute')`)).toEqual([])
   }, LIMIT)
 })

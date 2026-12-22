@@ -1213,17 +1213,27 @@ END $$;
 REVOKE ALL ON FUNCTION public.gridex_decide_billing_underlay_correction_v1(uuid,uuid,uuid,text,text,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_decide_billing_underlay_correction_v1(uuid,uuid,uuid,text,text,text) TO service_role;
 
-DO $acl$
-DECLARE f regprocedure;
-BEGIN
- FOR f IN SELECT p.oid::regprocedure FROM pg_catalog.pg_proc p WHERE p.pronamespace='gridex_billing_source'::regnamespace AND p.proname IN (
-  'is_live_underlay_v1','underlay_days_v1','underlay_contributions_v1','underlay_coverage_v1','underlay_time_v1','underlay_covers_v1',
-  'source_underlay_is_current_v1','underlay_finance_hold_v1','replace_underlay_v1','open_correction_task_v1','settle_source_underlay_v1',
-  'replace_before_batch_v1','name_replacements_v1','value_versions_v1','underlay_version_v1','underlay_has_exact_values_v1',
-  'source_energy_direction_v1','invoice_stands_v1','refuse_finalized_v1','refuse_replaced_underlay_v1','keep_underlay_replaced_v1') LOOP
-  EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,anon,authenticated,service_role',f);
- END LOOP;
-END $acl$;
+REVOKE ALL ON FUNCTION gridex_billing_source.invoice_stands_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.is_live_underlay_v1(public.billing_underlays) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.keep_underlay_replaced_v1() FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.name_replacements_v1(uuid,uuid[],uuid[],uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.open_correction_task_v1(public.billing_underlays,public.billing_underlays,text) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.refuse_finalized_v1(uuid,public.billing_underlays) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.refuse_replaced_underlay_v1() FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.replace_before_batch_v1(uuid,jsonb,uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.replace_underlay_v1(uuid,uuid,uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.settle_source_underlay_v1(uuid,uuid,text,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.source_energy_direction_v1(uuid,uuid,uuid,text[]) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.source_underlay_is_current_v1(public.billing_underlays) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.underlay_contributions_v1(public.billing_underlays) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.underlay_coverage_v1(public.billing_underlays) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.underlay_covers_v1(public.billing_underlays,public.billing_underlays) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.underlay_days_v1(public.billing_underlays) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.underlay_finance_hold_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.underlay_has_exact_values_v1(public.billing_underlays,public.billing_underlays) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.underlay_time_v1(public.billing_underlays) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.underlay_version_v1(public.billing_underlays) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.value_versions_v1(uuid,uuid[]) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Månadsunderlagets lagring. Endast indexvillkoret i ON CONFLICT är ändrat.
 CREATE OR REPLACE FUNCTION gridex_billing_source.gridex_store_billing_underlay_before_source_v2(p_company_id uuid, p_underlay jsonb, p_items jsonb, p_actor_user_id uuid DEFAULT NULL::uuid) RETURNS uuid
