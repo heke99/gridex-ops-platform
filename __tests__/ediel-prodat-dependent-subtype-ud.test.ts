@@ -1,4 +1,5 @@
 // masterplan: SC-030, P-09, AT-P-09, GOV-02, AT-GOV-02
+// r4456: GR.15
 import { describe, expect, it } from 'vitest'
 import { ud } from './fixtures/prodat-ud'
 import { readFileSync } from 'node:fs'
@@ -153,9 +154,14 @@ describe('UD retained parent source and envelope boundaries', () => {
       expect(validateProdatSubtypePayload({...fragment,rawSegments:fragment.rawSegments.filter(s=>s.startsWith('NAD'))}).filter(protectedUd).length).toBeGreaterThan(0)
     })
     it(`${code}/${alphabet.join('')}: an invalid register chain cannot inherit a sibling E/UD parent`, () => {
-      // Duplicated register index is invalid; each actual scope must stand alone.
-      expect(check([line('1','A','1'),...reason(),ud(),line('2','A','1')],code,alphabet).length).toBeGreaterThan(0)
-      expect(check([line('1','A','1'),...reason(),line('2','A','1'),ud()],code,alphabet).length).toBeGreaterThan(0)
+      // A broken LIN sequence (314) is invalid; each actual scope must stand alone.
+      expect(check([line('1','A','1'),...reason(),ud(),line('3','A','2')],code,alphabet).length).toBeGreaterThan(0)
+      expect(check([line('1','A','1'),...reason(),line('3','A','2'),ud()],code,alphabet).length).toBeGreaterThan(0)
+      // r4456 GR.15: a wrong register number (258) does not split one identified object.
+      // Z09 has no registers, so a repeated object there is still two scopes.
+      const repeated = check([line('1','A','1'),...reason(),ud(),line('2','A','1')],code,alphabet)
+      if (code === 'Z06') expect(repeated).toEqual([])
+      else expect(repeated.length).toBeGreaterThan(0)
     })
     it(`${code}/${alphabet.join('')}: released syntax-looking name text is data, while reason extras are not authority`, () => {
       const [,element,,terminator] = alphabet

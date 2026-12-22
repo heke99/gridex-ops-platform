@@ -10,6 +10,7 @@ import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInvent
 import {segmentComposite,segmentElementCount,segmentUntrimmedRaw,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {bindReceivedRegisterValidation} from '@/lib/ediel/core/receivedRegisterValidationBinding'
 import {prodatRegisterGroups} from './prodatRegisterGroups'
+import {greyFindingsAsInternalNotes} from './prodatGreyFields'
 import {validateFieldMatrixPayload} from '@/lib/ediel/rulebook/fieldMatrix'
 import {canonicalProdat26AFieldRules,prodatRegisterFieldScope} from './prodatFaltPlacering'
 import {validateProdatRegisterPolicy} from '@/lib/ediel/rulebook/prodatRegisterPolicy'
@@ -136,8 +137,9 @@ export function hasReceivedZ04HRegisterRejection(decision:object,source:unknown,
 }
 
 type Input={rawSegments:readonly string[];una?:EdifactServiceStringAdvice}
-/** Exact physical second-register defect only. Never inherit first-register
- * common fields across this invalid chain or infer an operational H policy. */
+/** Exact physical second-register defect only; no operational H policy is inferred.
+ * GR.15: field 258 is grey, so the observation is an internal note. It carries no
+ * application error and therefore never opens the protected rejection below. */
 export function observeReceivedZ04HRegister(input:Input):EdielRulebookIssue[] {
  const una=input.una??DEFAULT_UNA,{groups,problems,tokens}=prodatRegisterGroups(input.rawSegments,una,'Z04')
  if(groups.length!==2)return []
@@ -163,7 +165,7 @@ export function observeReceivedZ04HRegister(input:Input):EdielRulebookIssue[] {
  if(segmentElementCount(cav,una)!==1||reason.length>5||reason[0]!=='Z25'||reason.slice(1).some(value=>value!=='')
   ||segmentUntrimmedRaw(cav)!==`CAV${una.dataElementSeparator}Z25${una.componentDataElementSeparator.repeat(reason.length-1)}`)return []
  const rule=canonicalProdat26AFieldRules('Z04').filter(rule=>rule.fieldNumber==='258')
- return validateFieldMatrixPayload({family:'PRODAT',code:'Z04',direction:'inbound',mode:'parse',rawSegments:input.rawSegments,una},rule)
+ return greyFindingsAsInternalNotes(validateFieldMatrixPayload({family:'PRODAT',code:'Z04',direction:'inbound',mode:'parse',rawSegments:input.rawSegments,una},rule))
   .filter(issue=>issue.prodatDiagnostic?.kind==='field'&&issue.prodatDiagnostic.fieldNumber==='258'&&issue.prodatDiagnostic.errorKind==='invalid')
 }
 /** Negative ACK object selection only: recompute the entire qualified national

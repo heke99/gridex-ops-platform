@@ -1,7 +1,9 @@
 // masterplan: ACK-10, AT-ACK-10, P-17, AT-P-17, SC-034
+// r4456: F03, GR.01, GR.14, R5.22
 import {expectOwnReferencePair} from './helpers/p16bHold'
-import {afterEach,beforeEach,expect,it,vi} from 'vitest'
+import {afterAll,afterEach,beforeAll,beforeEach,expect,it,vi} from 'vitest'
 import {qty} from './fixtures/prodat-register'
+import {msg as permissionMessage,object as permissionObject} from './fixtures/prodat-prior-flow'
 import {guideOrderedFixtureRaw as rawFixture} from './helpers/prodatGuideOrderedFixture'
 import {source} from './fixtures/prodat-identity'
 import {mixedZ04Parts} from './helpers/mixedZ04Fixture'
@@ -10,6 +12,7 @@ import {createHash} from 'node:crypto'
 import {contrlSourceEnvelope} from '@/lib/ediel/contrlEngine'
 import {originalRuleWitnessFixture} from './helpers/originalRuleWitnessFixture'
 import {withProdatFixtureInsertContext,prodatFixtureSourceRpc} from './helpers/prodatInboundSourceFixture'
+import {createProdatSourceValidationSql} from './helpers/prodatSourceValidationSql'
 import {validateEdifactSyntax} from '@/lib/ediel/core/syntaxValidator'
 import {readPhysicalAckSourceCorrelation} from '@/lib/ediel/ack/sourceCorrelation'
 import {EdielExecutionFailure} from '@/lib/ediel/core/failureDisposition'
@@ -405,58 +408,114 @@ it('accepts an ordinary field 202 code and holds a malformed header when the ten
  expect(state.effects).toEqual([])
 })
 
-it('rejects invalid optional header 204 as one routed whole-message ACK with stable retry and no business effect',async()=>{
+// R44.5.6 GR.01: field 204 is grey. These two tests used to require 42/204 with BGM 27 for the whole
+// message; a wrong function code is now noted internally and the message is accepted.
+it('accepts a message with an unlisted field 204 and keeps the error as an internal note',async()=>{
  const parts=mixedZ04Parts()
  const second=parts.findIndex(part=>part[0]==='LIN'&&part[1]==='2')
  parts.splice(second+1,0,qty('20'))
  state.source={...state.source!,raw_payload:raw(parts,'Z04').replace('BGM+Z04+D+9+AB','BGM+Z04+D+7+AB')} as EdielMessageRow
  const decision=resolveCanonicalRuntimeDecision(state.source)
- expect(decision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'rejected'})
- const plan=decision.responsePlan.find(row=>row.family==='APERAK')!
- expect(plan).toMatchObject({outcome:'negative',applicationErrors:expect.arrayContaining([expect.objectContaining({fieldCode:'204',ercCode:'42',prodatOccurrence:expect.objectContaining({scope:'header'})})])})
- expect(()=>buildAperakDraft({sourceMessage:state.source!,outcome:'positive'})).toThrow('aperak_prodat_header_204_response_unqualified')
+ expect(decision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'accepted'})
+ expect(decision.responsePlan.find(row=>row.family==='APERAK')).toMatchObject({outcome:'positive'})
+ expect(decision.issues.filter(row=>row.prodatDiagnostic?.kind==='field'&&row.prodatDiagnostic.fieldNumber==='204').map(row=>row.severity)).toEqual(['warning'])
+ expect(buildAperakDraft({sourceMessage:state.source!,outcome:'positive'}).rawPayload).toContain('ERC+100::260')
  expect(()=>buildAperakDraft({sourceMessage:state.source!,outcome:'negative',applicationErrors:[{ercCode:'42',fieldCode:'204',text:'invented'}]}))
-  .toThrow('aperak_prodat_header_204_response_unqualified')
- const other={...state.source,raw_payload:state.source.raw_payload!.replace('UNH+M+','UNH+OTHER+').replace('+M\'UNZ','+OTHER\'UNZ')} as EdielMessageRow
- const foreign=resolveCanonicalRuntimeDecision(other).responsePlan.find(row=>row.family==='APERAK')!.applicationErrors!
- expect(()=>buildAperakDraft({sourceMessage:state.source!,outcome:'negative',applicationErrors:foreign})).toThrow('aperak_prodat_header_204_response_unqualified')
- const input={actorUserId:'00000000-0000-4000-8000-000000000009',edielMessageId:state.source.id}
- await processInboundEdielMessage(input)
- expect(state.effects).toEqual([])
- expect(state.messages.map(row=>[row.message_family,row.ack_outcome]),JSON.stringify(state.events)).toEqual([['CONTRL','positive'],['APERAK','negative']])
- expect(state.messages.every(row=>row.company_id===state.source!.company_id&&row.related_message_id===state.source!.id&&row.communication_route_id==='00000000-0000-4000-8000-000000000030')).toBe(true)
- const aperak=String(state.messages[1].raw_payload)
- expect(aperak).toContain('BGM+++27')
- expect(aperak).toContain('ERC+42::260')
- expect(aperak).toContain('FTX+AAO++204::260')
- expect(aperak).toContain('RFF+ACW:D')
- expect(aperak).not.toContain('RFF+Z07:')
- expect(state.outbox).toHaveLength(2)
- expect(state.outbox.every(row=>row.company_id===state.source!.company_id)).toBe(true)
- const before={ids:state.messages.map(row=>row.id),locks:state.outbox.map(row=>row.lock_key)}
- await processInboundEdielMessage(input)
- expect({ids:state.messages.map(row=>row.id),locks:state.outbox.map(row=>row.lock_key)}).toEqual(before)
- expect(state.effects).toEqual([])
+  .toThrow('aperak_prodat_grey_field_rejection_forbidden')
 })
 
-it('keeps optional missing 204 and documented 9/5 outside header rejection, and holds no-route invalid 204',async()=>{
+it('accepts a missing field 204 and the documented values 9 and 5',()=>{
  const parts=mixedZ04Parts()
  const second=parts.findIndex(part=>part[0]==='LIN'&&part[1]==='2')
  parts.splice(second+1,0,qty('20'))
  const wire=raw(parts,'Z04')
  for(const value of ['', '9','5']){
-  const candidate=wire.replace('BGM+Z04+D+9+AB',`BGM+Z04+D+${value}+AB`)
-  expect(prodatHeaderFieldRejection({field:'204',sourceWire:tokenizeEdifact(candidate),errors:[]})).toMatchObject({defect:null,qualified:false})
-  const message={...state.source!,raw_payload:candidate} as EdielMessageRow
-  expect(resolveCanonicalRuntimeDecision(message).applicationDecision).toBe('accepted')
+  const message={...state.source!,raw_payload:wire.replace('BGM+Z04+D+9+AB',`BGM+Z04+D+${value}+AB`)} as EdielMessageRow
+  const decision=resolveCanonicalRuntimeDecision(message)
+  expect(decision.applicationDecision).toBe('accepted')
+  expect(decision.issues.filter(row=>row.prodatDiagnostic?.kind==='field'&&row.prodatDiagnostic.fieldNumber==='204')).toEqual([])
   expectOwnReferencePair([String((buildAperakDraft({sourceMessage:message,outcome:'positive'})).rawPayload)])
  }
- state.source={...state.source!,raw_payload:wire.replace('BGM+Z04+D+9+AB','BGM+Z04+D+7+AB')} as EdielMessageRow
- state.routeAvailable=false
- await processInboundEdielMessage({actorUserId:'00000000-0000-4000-8000-000000000009',edielMessageId:state.source.id})
- expect(state.messages).toEqual([])
- expect(state.outbox).toEqual([])
- expect(state.effects).toEqual([])
+})
+
+const withInvoicee=(postalCode:string)=>{
+ const parts=mixedZ04Parts()
+ parts.splice(parts.findIndex(part=>part[0]==='LIN'&&part[1]==='2')+1,0,qty('20'))
+ parts.splice(parts.findIndex(part=>part[0]==='NAD'&&part[1]==='Z02'),0,['NAD','IV',['199001011234','','SVK'],'','Payer','Street','City','',postalCode,'SE'])
+ return raw(parts,'Z04')
+}
+it('answers a wrong invoicee postal code positively and stores the note on the received message (GR.14)',async()=>{
+ state.source={...state.source!,raw_payload:withInvoicee('123 45')} as EdielMessageRow
+ const input={actorUserId:fixtureActor,edielMessageId:state.source.id}
+ await processInboundEdielMessage(input)
+ // No negative answer leaves the reception. A positive Z04 answer waits for the committed supply
+ // effect, which this lane does not have, so the persisted source is answered here directly.
+ expect(state.messages.map(row=>[row.message_family,row.ack_outcome]),JSON.stringify(state.events)).toEqual([['CONTRL','positive']])
+ const draft=buildAperakDraft({sourceMessage:state.source!,outcome:'positive'})
+ const ack=await createCanonicalAckMessage({actorUserId:fixtureActor,sourceMessage:state.source!,ackFamily:'APERAK',outcome:'positive',draft})
+ expect(ack).toMatchObject({message_family:'APERAK',ack_outcome:'positive',company_id:fixtureCompany})
+ expect(String(ack.raw_payload)).toContain('ERC+100::260')
+ expect(String(ack.raw_payload)).not.toMatch(/ERC\+4\d::260|FTX\+AAO\+\+253/)
+ // The existing validation report on the source keeps the finding.
+ const report=(state.source.validation_report as {canonicalRuntime:{issues?:{code:string;severity:string;prodatDiagnostic?:{fieldNumber?:string}}[]}}).canonicalRuntime
+ expect(report.issues?.filter(row=>row.prodatDiagnostic?.fieldNumber==='253').map(row=>row.severity)).toEqual(expect.arrayContaining(['warning']))
+ expect(report.issues?.filter(row=>row.prodatDiagnostic?.fieldNumber==='253').some(row=>row.severity==='error')).toBe(false)
+})
+let sourceValidationSql:Awaited<ReturnType<typeof createProdatSourceValidationSql>>
+beforeAll(async()=>{sourceValidationSql=await createProdatSourceValidationSql()},60000)
+afterAll(async()=>{await sourceValidationSql?.close()})
+/** The arguments this reception handed to the database, answered by the real SQL. */
+const recordInDatabase=(company?:string,code='Z04')=>{
+ const calls=state.authorityCalls.filter(call=>call.name==='gridex_record_prodat_source_validation_v6')
+ expect(calls.length).toBeGreaterThan(0)
+ return sourceValidationSql.record(calls.at(-1)!.args,String(state.source!.raw_payload),code,company)
+}
+it.each([
+ ['invoicee postal code',()=>withInvoicee('123 45')],
+ ['register number',()=>withInvoicee('12345').replace('735123456789012345:::9+1:2','735123456789012345:::9+1:3')],
+ ['message function',()=>withInvoicee('12345').replace('BGM+Z04+D+9+AB','BGM+Z04+D+7+AB')],
+])('the database accepts the recorded evidence when only the %s is wrong',async(_name,wire)=>{
+ state.source={...state.source!,raw_payload:wire()} as EdielMessageRow
+ await processInboundEdielMessage({actorUserId:fixtureActor,edielMessageId:state.source.id})
+ expect(await recordInDatabase()).toMatchObject({version:6,companyId:fixtureCompany,responseFactsHash:expect.any(String),applicationFactsHash:expect.any(String)})
+ const application=JSON.parse(String(state.authorityCalls.filter(call=>call.name==='gridex_record_prodat_source_validation_v6').at(-1)!.args.p_application_facts_text))
+ expect(application.objects.map((object:{applicationDecision:string;registers:{lineNumber:string}[]})=>object.registers.map(register=>register.lineNumber))).toEqual([['1','2'],['3']])
+ expect(application.objects.some((object:{applicationDecision:string})=>object.applicationDecision==='rejected')).toBe(false)
+})
+it('still rejects field 209 when the invoicee postal code is wrong in the same message',async()=>{
+ const parts=mixedZ04Parts().slice(0,mixedZ04Parts().findIndex(part=>part[0]==='LIN'&&part[1]==='2'))
+ parts[parts.findIndex(part=>part[0]==='LIN')]=['LIN','1','',['735123456789012345','','','77']]
+ parts.splice(parts.findIndex(part=>part[0]==='NAD'&&part[1]==='Z02'),0,['NAD','IV',['199001011234','','SVK'],'','Payer','Street','City','','123 45','SE'])
+ state.source={...state.source!,raw_payload:raw(parts,'Z04')} as EdielMessageRow
+ const decision=resolveCanonicalRuntimeDecision(state.source)
+ const plan=decision.responsePlan.find(item=>item.family==='APERAK')!
+ expect(plan.outcome).toBe('negative')
+ expect([...new Set(plan.applicationErrors?.map(error=>error.fieldCode))]).toEqual(['209'])
+ await processInboundEdielMessage({actorUserId:fixtureActor,edielMessageId:state.source.id})
+ expect(state.messages.map(row=>[row.message_family,row.ack_outcome]),JSON.stringify(state.events.map(row=>row.message))).toEqual([['CONTRL','positive'],['APERAK','negative']])
+ expect(String(state.messages[1].raw_payload)).toContain('FTX+AAO++209::260')
+ expect(String(state.messages[1].raw_payload)).not.toContain('FTX+AAO++253')
+ expect(state.outbox.map(row=>[row.message_family,row.ack_outcome,row.status])).toEqual([['CONTRL','positive','queued'],['APERAK','negative','queued']])
+ // Only the test-run coordinator is asked; no business adapter runs.
+ expect(state.effects.filter(effect=>effect!=='actor')).toEqual([])
+})
+
+it.each([
+ ['a period','202610010000202610020000:719','40','109'],
+ ['a broken point in time','202613010000:203','42','327'],
+])('answers %s in field 327 of Z15 with its own code and the database accepts it',async(_name,value,erc,field)=>{
+ const wire=String(permissionMessage('Z15','S17','CASE-ALPHA',permissionObject('Z15','S17')).raw_payload)
+ const changed=wire.replace(/DTM\+164:[^']+/,`DTM+164:${value}`).replace('+S+R+','+S:ZZ+R:ZZ+').replace("23-DGI-PRODAT'","23-DGI-PRODAT++1++1'")
+ expect(changed).toContain(`DTM+164:${value}`)
+ state.source={...state.source!,message_code:'Z15',application_reference:'23-DGI-PRODAT',raw_payload:changed} as EdielMessageRow
+ await processInboundEdielMessage({actorUserId:fixtureActor,edielMessageId:state.source.id})
+ expect(await recordInDatabase(undefined,'Z15')).toMatchObject({version:6,companyId:fixtureCompany})
+ expect(state.messages.map(row=>[row.message_family,row.ack_outcome]),JSON.stringify(state.events.map(row=>row.message))).toEqual([['CONTRL','positive'],['APERAK','negative']])
+ const aperak=String(state.messages[1].raw_payload)
+ expect(aperak.match(/ERC\+\d+::260/g)).toEqual([`ERC+${erc}::260`])
+ expect(aperak).toContain(`FTX+AAO++${field}::260`)
+ expect(state.outbox.map(row=>[row.message_family,row.ack_outcome,row.status])).toEqual([['CONTRL','positive','queued'],['APERAK','negative','queued']])
+ expect(state.effects.filter(effect=>effect!=='actor')).toEqual([])
 })
 
 it('holds an incomplete two-object BGM34 response without inventing a sibling outcome or changing the physical original',async()=>{
@@ -798,7 +857,8 @@ it('holds a header rejection without a qualified tenant ACK route and never ente
 it('rechecks current tenant membership before any retained ACK/outbox replay effect',async()=>{
  const parts=mixedZ04Parts(),second=parts.findIndex(part=>part[0]==='LIN'&&part[1]==='2')
  parts.splice(second+1,0,qty('20'))
- state.source={...state.source!,raw_payload:raw(parts,'Z04').replace('BGM+Z04+D+9+AB','BGM+Z04+D+7+AB')} as EdielMessageRow
+ // Field 204 can no longer be rejected (GR.01); field 313 is the header defect that gives the retained answer.
+ state.source={...state.source!,raw_payload:raw(parts,'Z04').replace('BGM+Z04+D+9+AB','BGM+Z04+D+9+XX')} as EdielMessageRow
  const input={actorUserId:fixtureActor,edielMessageId:state.source.id}
  await processInboundEdielMessage(input)
  expect(state.messages.map(row=>row.message_family)).toEqual(['CONTRL','APERAK'])

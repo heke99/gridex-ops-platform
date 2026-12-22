@@ -1,0 +1,12 @@
+import {expect} from 'vitest'
+import type {EdielRulebookIssue} from '@/lib/ediel/rulebook/rulebook'
+import {projectProdatDiagnostics} from '@/lib/ediel/prodat/prodatDiagnosticProjection'
+
+/** R44.5.6 R5.22, GR.01–GR.22: a wrong or missing grey field stays in the validation report as a
+ * non-blocking warning and never becomes an application error in the answer. */
+export function expectGreyNote(issues:readonly EdielRulebookIssue[],field:string,expected:Record<string,unknown>={}):void {
+  const own=issues.filter(issue=>issue.prodatDiagnostic?.kind==='field'&&issue.prodatDiagnostic.fieldNumber===field)
+  expect(own,`note for field ${field}`).toContainEqual(expect.objectContaining({severity:'warning',...expected}))
+  expect(own.filter(issue=>issue.blocking||issue.severity==='error')).toEqual([])
+  expect(projectProdatDiagnostics(issues).applicationErrors.filter(error=>error.fieldCode===field)).toEqual([])
+}

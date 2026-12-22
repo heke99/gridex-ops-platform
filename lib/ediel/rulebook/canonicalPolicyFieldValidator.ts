@@ -57,6 +57,7 @@ import {
   type ProdatIgnoredField,
 } from '@/lib/ediel/rulebook/fieldMatrix'
 import type { EdielRulebookIssue } from '@/lib/ediel/rulebook/rulebook'
+import { greyFindingsAsInternalNotes } from '@/lib/ediel/prodat/prodatGreyFields'
 import { evaluateProdatFaltregler, mottagningskrav, type RegelUtfall } from '@/lib/ediel/prodat/mottagning/registerregler'
 
 function asRulebookFieldRule(value: unknown): RulebookFieldRule {
@@ -88,13 +89,14 @@ export function observeReceivedZ04RequiredStart(input:{rawSegments:readonly stri
  * inventory, APP or source-function projection is selected or manufactured. */
 export function validateReceivedZ04RequiredStartStructure(input:{rawSegments:readonly string[];una?:EdifactServiceStringAdvice}) {
  const una=input.una??DEFAULT_UNA,rules=canonicalProdat26AFieldRules('Z04').filter(rule=>prodatRegisterFieldScope(rule.fieldNumber??'')==='local')
- const base=validateFieldMatrixPayload({family:'PRODAT',code:'Z04',direction:'inbound',mode:'parse',rawSegments:input.rawSegments,una},rules)
+ const base=greyFindingsAsInternalNotes(validateFieldMatrixPayload({family:'PRODAT',code:'Z04',direction:'inbound',mode:'parse',rawSegments:input.rawSegments,una},rules))
  const register=validateProdatRegisterPolicy({code:'Z04',direction:'inbound',rawSegments:input.rawSegments,una,rules,requireIndependentInventory:false})
- const evidence=projectProdatRegisterValidation({code:'Z04',rawSegments:input.rawSegments,una,registerIssues:register.issues,fieldIssues:base,
+ const registerIssues=greyFindingsAsInternalNotes(register.issues)
+ const evidence=projectProdatRegisterValidation({code:'Z04',rawSegments:input.rawSegments,una,registerIssues,fieldIssues:base,
   handledFields:register.handledFields,completeRuleSelection:canonicalProdat26AFieldRules('Z04')
    .filter(rule=>prodatRegisterFieldScope(rule.fieldNumber??'')==='local').every(expected=>rules.some(rule=>rule.fieldNumber===expected.fieldNumber))})
  requiredStartStructures.set(evidence,{wire:requiredStartStructureWire(input.rawSegments,una),facts:evidenceHash(JSON.stringify(evidence)),at:Date.now()})
- return {evidence,issues:[...base,...register.issues]}
+ return {evidence,issues:[...base,...registerIssues]}
 }
 const requiredStartStructures=new WeakMap<object,{wire:string;facts:string;at:number}>()
 const requiredStartStructureWire=(segments:readonly string[],una:EdifactServiceStringAdvice)=>evidenceHash(JSON.stringify([segments,serializeUna(una)]))
@@ -340,15 +342,20 @@ export function validateCanonicalPolicyFields(input: {
     requireIndependentInventory:input.policy.direction === 'outbound',
     applicationReference:input.policy.applicationReference,
   })
+  // R5.22, GR.01–GR.22: a received grey field is noted, never rejected. Settle this before every
+  // projection, so no register, object or header decision is taken from such a finding.
+  const received = input.policy.direction === 'inbound'
+  const settled = (found: readonly EdielRulebookIssue[]) => received ? greyFindingsAsInternalNotes(found) : [...found]
+  const registerIssues = settled(register.issues)
   const registerEvidence=projectProdatRegisterValidation({
     code: input.policy.code, rawSegments: input.rawSegments ?? [], una: input.una,
-    registerIssues: register.issues, fieldIssues: issues, handledFields: register.handledFields,
+    registerIssues, fieldIssues: settled(issues), handledFields: register.handledFields,
     completeRuleSelection: input.scope !== 'dependent_only' && canonicalProdat26AFieldRules(input.policy.code)
       .filter(rule => prodatRegisterFieldScope(rule.fieldNumber ?? '') === 'local')
       .every(expected => rules.some(rule => rule.fieldNumber === expected.fieldNumber)),
   })
   input.onRegisterValidation?.(registerEvidence)
-  issues.push(...register.issues)
+  issues.push(...registerIssues)
   if(input.policy.direction==='inbound'&&input.policy.code==='Z04'&&input.policy.subtype==='H')
     issues.push(...validateReceivedZ04HAddressPresence({policy:input.policy,rawPayload:input.rawPayload,rawSegments:input.rawSegments??[],una:input.una}))
   issues.push(...receivedZ02AddressIssues(input))
@@ -434,6 +441,7 @@ export function validateCanonicalPolicyFields(input: {
 
   if(input.policy.direction==='inbound')issues.push(...validateReceivedZ14ReportingContext({code:input.policy.code,
     rawPayload:input.rawPayload,rawSegments:input.rawSegments,una:input.una,context:input.receivedReportingContext}))
+  issues.splice(0,issues.length,...settled(issues))
   input.onApplicationObjects?.(projectProdatApplicationObjects({register:registerEvidence,issues,
     completeInvocation:input.scope!=='dependent_only' && input.policy.direction==='inbound'
       && canonicalProdat26AFieldRules(input.policy.code).every(expected=>input.policy.fieldRules.map(asRulebookFieldRule).some(rule=>rule.fieldNumber===expected.fieldNumber)),
@@ -446,7 +454,7 @@ export function validateCanonicalPolicyFields(input: {
   if(input.scope!=='dependent_only'&&tidpunkt&&(input.policy.direction==='inbound'||input.policy.direction==='outbound')){
     const regelutfall=evaluateProdatFaltregler({code:input.policy.code,subtype:input.policy.subtype,rawSegments:input.rawSegments??[],una:input.una,at:tidpunkt,
       riktning:input.policy.direction==='inbound'?'tar_emot':'skickar'})
-    issues.push(...regelutfall.issues)
+    issues.push(...settled(regelutfall.issues))
     input.onRegelutfall?.(regelutfall.utfall)
   }
   return issues

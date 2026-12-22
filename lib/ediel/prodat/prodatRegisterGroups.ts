@@ -94,7 +94,11 @@ export function prodatRegisterGroups(source: readonly ProdatRegisterSegment[], u
         problems.push({fieldNumber:'209',lineIndex:current.lineIndex,segmentIndex:current.segments[0].index,reason:'register_requires_explicit_object_identity'})
       }
     }
-    const invalid = siblings.some(row => problems.some(problem => problem.lineIndex === row.lineIndex))
+    // GR.15: a wrong register number stays in `problems` and still blocks sending, but it does not
+    // turn the lines of one explicitly identified object into separate objects. Where registers
+    // are not used, a repeated identity is no register chain at all.
+    const invalid = siblings.some(row => problems.some(problem => problem.lineIndex === row.lineIndex
+      && (problem.fieldNumber !== '258' || (multi && !supported))))
     const firstLocal = prodatRegisterLocalSegments(first.segments,una)
     const firstNonLocal = first.segments.filter(token => !firstLocal.has(token))
     for (const current of siblings) {

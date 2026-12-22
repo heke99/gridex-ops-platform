@@ -1,4 +1,6 @@
+// r4456: GR.11, GR.12, GR.14, GR.21, GR.22, R5.22
 import {expectOwnReferencePair} from './helpers/p16bHold'
+import {expectGreyNote} from './helpers/greyNote'
 import {it,expect,vi} from 'vitest'
 import {resolveCanonicalRuntimeDecisionWithRegistry} from '@/lib/ediel/core/runtimeDecision'
 import {buildAperakDraft} from '@/lib/ediel/ack'
@@ -7,6 +9,7 @@ import {raw,line,characteristic,type Parts} from '@/__tests__/fixtures/prodat-re
 import {head,own,source} from '@/__tests__/fixtures/prodat-identity'
 vi.mock('@/lib/ediel/rulebook/canonicalRulePackRegistry',()=>({resolveCanonicalRulePack:async()=>({profileKey:'synthetic',sourceHash:'evidence',messageProfileId:'profile',rulePackId:'pack'})}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:()=>{throw Error('UNEXPECTED_DB')}}}))
+// r4456 R5.22, GR.11–GR.14: the invoicee fields are grey. They used to give 41/251 here.
 it('observes source-owned missing invoicee child in qualified actual Z03',async()=>{
  for(const name of ['Invoicee','']){
  const body:Parts[]=[...head(),...own('1','735123456789012345','CASE-A')];body.splice(6,0,...characteristic('Z04','Z01'));body.push(['NAD','Z02',['54321','160','SVK'],'','','','','','','SE'],['NAD','IV',['IVID','','89'],'',name,'Street','City','','12345','SE'])
@@ -14,7 +17,8 @@ it('observes source-owned missing invoicee child in qualified actual Z03',async(
  const params={sourceMessage:msg,outcome:p?.outcome === 'negative' ? 'negative' as const : 'positive' as const,applicationErrors:p?.applicationErrors}
  expectOwnReferencePair([String(buildAperakDraft(params).rawPayload)])
  const diagnostic=renderProdatAperakDiagnosticRaw(params)
- if(name){expect(d.applicationDecision).toBe('accepted');expect(diagnostic).toContain('ERC+100::260')}else {expect(p?.applicationErrors?.map(e=>[e.ercCode,e.fieldCode])).toEqual([['41','251']]);expect(diagnostic).toContain('FTX+AAO++251::260')}
+ expect(d.applicationDecision).toBe('accepted');expect(p?.applicationErrors).toBeUndefined();expect(diagnostic).toContain('ERC+100::260')
+ if(!name)expectGreyNote(d.issues,'251')
  }
 })
 it('observes subtype owner metadata for error only in second physical LIN',async()=>{
@@ -31,7 +35,7 @@ it('observes subtype owner metadata for error only in second physical LIN',async
 
 for(const [field,element,invalid] of [['250',2,['ID','','BAD']],['251',4,'N'.repeat(36)],['253',8,'1'.repeat(10)],['317',6,'C'.repeat(36)],['318',9,'se']] as const){
  it(`distinguishes supplied IV child ${field} absence from invalid content`,async()=>{
-  for(const [value,kind,erc] of [['','missing','41'],[invalid,'invalid','42']] as const){
+  for(const [value,kind] of [['','missing'],[invalid,'invalid']] as const){
    const party:Array<Parts[number]>=['NAD','IV',['IVID','','89'],'','Invoicee','Street','City','','12345','SE'];party[element]=value;
    const body:Parts[]=[...head(),...own('1','735123456789012345','CASE-A')];body.splice(6,0,...characteristic('Z04','Z01'));body.push(['NAD','Z02',['54321','160','SVK'],'','','','','','','SE'],party);
    const d=await resolveCanonicalRuntimeDecisionWithRegistry(source(raw(body,'Z03'),'Z03'));
@@ -43,7 +47,9 @@ for(const [field,element,invalid] of [['250',2,['ID','','BAD']],['251',4,'N'.rep
     continue;
    }
    expect(d.issues.some(i=>i.prodatDiagnostic?.kind==='field'&&i.prodatDiagnostic.fieldNumber===field&&i.prodatDiagnostic.errorKind===kind), JSON.stringify({field,kind,syntax:d.syntaxDecision,issues:d.issues,responsePlan:d.responsePlan})).toBe(true);
-   expect(d.responsePlan.find(p=>p.family==='APERAK')?.applicationErrors).toEqual(expect.arrayContaining([expect.objectContaining({fieldCode:field,ercCode:erc})]));
+   // r4456 GR.11, GR.12, GR.14, GR.21, GR.22: noted, never 41/42.
+   expectGreyNote(d.issues,field);
+   expect(d.responsePlan.find(p=>p.family==='APERAK')).toMatchObject({outcome:'positive'});
   }
  });
 }

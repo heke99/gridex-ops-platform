@@ -1,5 +1,7 @@
 // masterplan: SC-029
+// r4456: GR.15
 import {expectOwnReferencePair} from './helpers/p16bHold'
+import {expectGreyNote} from './helpers/greyNote'
 import {guideOrderedFixtureRaw as raw} from './helpers/prodatGuideOrderedFixture'
 import {beforeEach,it,expect,vi} from 'vitest'
 import {line,qty,common,characteristic,type Parts} from './fixtures/prodat-register'
@@ -121,6 +123,15 @@ it('rejects an explicitly gas volume unit on the electricity PRODAT field 213',a
  await run()
  expectHeldOwnField('213','735123456789012345','42')
 })
+// r4456 GR.15: field 258 is grey. This case used to require 42/258; it is now an internal note.
+it('notes a malformed Z10 object register without rejecting the message',()=>{
+ const rows=z10(),index=rows.findIndex(item=>item[0]==='LIN')
+ rows[index]=['LIN','1','',['735123456789012345','','','9'],['1','1']];rows.push(['LIN','2','',['735123456789012345','','','9'],['1','1']])
+ const decision=resolveCanonicalRuntimeDecision(source(raw(rows,'Z10'),'Z10'))
+ expect(decision).toMatchObject({applicationDecision:'accepted',prodatRegisterValidation:{objects:[{registers:[{lineNumber:'1'},{lineNumber:'2'}]}]}})
+ expect(decision.responsePlan.find(plan=>plan.family==='APERAK')).toMatchObject({outcome:'positive'})
+ expectGreyNote(decision.issues,'258')
+})
 it('keeps the electricity QTY+31 without an optional unit eligible for the existing positive path',()=>{
  const parts=z04TwoObjects()
  const second=parts.findIndex(part=>part[0]==='LIN'&&part[1]==='2')
@@ -131,7 +142,6 @@ it('keeps the electricity QTY+31 without an optional unit eligible for the exist
 })
 for(const [name,invalid,field] of [
  ['global LIN',z10().map(item=>item[0]==='LIN'?['LIN','2',...item.slice(2)]:item),'314'],
- ['object register',(()=>{const rows=z10();const i=rows.findIndex(item=>item[0]==='LIN');rows[i]=['LIN','1','',['735123456789012345','','','9'],['1','1']];rows.push(['LIN','2','',['735123456789012345','','','9'],['1','1']]);return rows})(),'258'],
 ] as const)it(`retains malformed ${name} diagnosis while the real source-qualified case writer holds`,async()=>{
  state.realRegisterConsumer=true
  state.message={...state.message,...source(raw(invalid,'Z10'),'Z10')}

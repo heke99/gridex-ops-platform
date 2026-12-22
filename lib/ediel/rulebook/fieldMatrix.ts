@@ -7,10 +7,10 @@ import {prodatProductMarket} from '@/lib/ediel/prodat/prodatProductMarket'
 import { canonicalProdat26AFieldRules, prodatRegisterFieldScope } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { prodatFreeTextField, prodatFreeTextPresent } from '@/lib/ediel/prodat/prodatFreeText'
 import {prodatComponentEvidence,type ProdatFailureEvidence} from '@/lib/ediel/prodat/prodatFailureEvidence'
-import {prodatFieldDiagnostic, prodatErrorOccurrence, type ProdatErrorOccurrence} from '@/lib/ediel/prodat/prodatFieldDiagnostic'
+import {prodatApplicationDiagnostic, prodatFieldDiagnostic, prodatLocalDiagnostic, prodatErrorOccurrence, type ProdatErrorOccurrence} from '@/lib/ediel/prodat/prodatFieldDiagnostic'
 import { prodatRegisterFieldState, prodatRegisterTokens } from '@/lib/ediel/prodat/prodatRegisterFields'
 import { prodatRegisterGroups, prodatRegisterRuleScopes, prodatRegisterMessageSegments } from '@/lib/ediel/prodat/prodatRegisterGroups'
-import { prodatDateExcludedBySubtype, prodatDateField, prodatDateRuleScopes, prodatDateState, prodatDateValue, prodatDateSyntaxIssues } from '@/lib/ediel/prodat/prodatDateFields'
+import { prodatDateExcludedBySubtype, prodatDateField, prodatDateIsInterval, prodatDateRuleScopes, prodatDateState, prodatDateValue, prodatDateSyntaxIssues } from '@/lib/ediel/prodat/prodatDateFields'
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { parseUna } from '@/lib/ediel/core/una'
 import { prodatPartyField, prodatPartyRuleScopes, prodatPartyState, prodatPartySegmentFromSource } from '@/lib/ediel/prodat/prodatPartyFields'
@@ -689,8 +689,12 @@ export function validateFieldMatrixPayload(
         continue
       }
       const rule = rules.find(rule => rule.fieldNumber === problem.fieldNumber)
+      // GR.15: outside Z04, Z06 and Z10 a repeated identity is no register number error. The guide
+      // names no response for it, so a received message is held for review instead of rejected.
+      const repeatedObject = input.direction === 'inbound' && problem.fieldNumber === '258'
+        && !['Z04','Z06','Z10'].includes(code) && (groups[problem.lineIndex]?.registerCount ?? 1) > 1
       if (rule) issues.push(issue({scope:'prodat_register', severity:'error', code:'PRODAT_REGISTER_STRUCTURE_INVALID', title:'Ogiltig PRODAT-registerstruktur',
-        prodatDiagnostic: prodatFieldDiagnostic(problem.fieldNumber, prodatRegisterFieldState(problem.fieldNumber, prodatRegisterGroups(prodatRegisterMessageSegments(rawSegments,input.una),input.una,code).groups[problem.lineIndex]?.segments ?? [],input.una)?.present ? 'invalid' : 'missing', input, [], 'PRODAT26A:P47/114–116', problem.lineIndex),
+        prodatDiagnostic: repeatedObject ? prodatLocalDiagnostic('internal', 'PRODAT26A:P47/114–116', 'The same object identity is repeated in a message without registers') : prodatFieldDiagnostic(problem.fieldNumber, prodatRegisterFieldState(problem.fieldNumber, prodatRegisterGroups(prodatRegisterMessageSegments(rawSegments,input.una),input.una,code).groups[problem.lineIndex]?.segments ?? [],input.una)?.present ? 'invalid' : 'missing', input, [], 'PRODAT26A:P47/114–116', problem.lineIndex),
         description:`Fält ${problem.fieldNumber}, LIN ${problem.lineIndex + 1}: ${problem.reason} (P26.A s.47,114–116).`, fieldPath:rule.segmentPath}))
     }
     // Scope errors cannot disappear just because an optional field is sought
@@ -766,6 +770,13 @@ export function validateFieldMatrixPayload(
         continue
       }
       const dateState = date ? prodatDateState(date.fieldNumber, scopedSegments, input.una) : null
+      if (dateState?.malformed && input.direction === 'inbound' && rule.fieldNumber === '327' && prodatDateIsInterval('327', scopedSegments, input.una)) {
+        // R5.22: a period where field 327 expects one point in time is application error 40/109.
+        issues.push(issue({ severity: 'error', code: 'PRODAT_PERIOD_WHERE_POINT_EXPECTED', title: `${rule.label} anger en period`,
+          description: `${rule.segmentPath}: en period anges där en tidpunkt förväntas (P26.A §3.3).`, fieldPath: rule.segmentPath,
+          prodatDiagnostic: prodatApplicationDiagnostic('109', input, scopedSegments, `PRODAT26A:§3.3:${code}:327`) }))
+        continue
+      }
       if (dateState?.malformed) {
         emit({ severity: 'error', code: rule.errorCodeIfInvalid ?? 'FIELD_MATRIX_FIELD_FORMAT_INVALID',
           title: `${rule.label} har ogiltigt datum eller format`,

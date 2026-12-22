@@ -1305,8 +1305,6 @@ export async function processInboundEdielMessage(params: {
       ? tokenizeEdifact(runtimeMessage.raw_payload) : null;
   const header202 = headerWire ? prodatHeaderFieldRejection({field:'202',sourceWire:headerWire,
     errors:headerPlan?.applicationErrors}) : null;
-  const header204 = headerWire ? prodatHeaderFieldRejection({field:'204',sourceWire:headerWire,
-    errors:headerPlan?.applicationErrors}) : null;
   const header313 = headerWire ? prodatHeaderFieldRejection({field:'313',sourceWire:headerWire,
     errors:headerPlan?.applicationErrors}) : null;
   const header205 = headerWire ? prodatHeaderFieldRejection({field:'205',sourceWire:headerWire,
@@ -1314,7 +1312,7 @@ export async function processInboundEdielMessage(params: {
   const header206 = headerWire ? prodatHeaderFieldRejection({field:'206',sourceWire:headerWire,
     errors:headerPlan?.applicationErrors}) : null;
   if (runtimeMessage.message_family === "PRODAT" &&
-      (header202?.defect || header204?.defect || header313?.defect || header205?.defect || header206?.defect)) {
+      (header202?.defect || header313?.defect || header205?.defect || header206?.defect)) {
     try {
       const negative = canonicalRuntime.decision.responsePlan.some(item =>
         item.family === "APERAK" && item.outcome === "negative" && Boolean(item.applicationErrors?.length));
