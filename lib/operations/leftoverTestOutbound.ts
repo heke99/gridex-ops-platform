@@ -1,4 +1,4 @@
-import { createOutboundDispatchEvent, findOpenOutboundBySource } from '@/lib/cis/db-outbound'
+import { createOutboundDispatchEvent, findOpenOutboundBySource } from '@/lib/cis/db'
 import type { OutboundRequestRow } from '@/lib/cis/types'
 import { tenantUpdate } from '@/lib/supabase/tenantQuery'
 
@@ -15,9 +15,11 @@ export async function closeLeftoverTestOutbound(input: {
   switchRequestId: string
   actorUserId: string
   environment: 'production' | 'test'
+  /** The open dispatch, when the caller has already read it. */
+  open?: OutboundRequestRow | null
 }): Promise<OutboundRequestRow | null> {
   if (input.environment !== 'production') return null
-  const open = await findOpenOutboundBySource({ sourceType: 'supplier_switch_request', sourceId: input.switchRequestId, requestType: 'supplier_switch' })
+  const open = input.open !== undefined ? input.open : await findOpenOutboundBySource({ sourceType: 'supplier_switch_request', sourceId: input.switchRequestId, requestType: 'supplier_switch' })
   if (!open || open.company_id !== input.companyId) return null
   const payload = open.payload as Record<string, unknown> | null
   if (payload?.environment !== 'test') return null

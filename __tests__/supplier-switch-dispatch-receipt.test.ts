@@ -25,6 +25,7 @@ vi.mock('@/lib/ediel/orchestrator', () => ({ prepareAndQueueEdielZ03: (...args: 
 vi.mock('@/lib/operations/supplierSwitchScheduler', () => ({ evaluateSupplierSwitchSchedule: (...args: unknown[]) => io.schedule(...args) }))
 vi.mock('@/lib/customer-operations/switchReadiness', () => ({ checkSupplierSwitchReadiness: (...args: unknown[]) => io.readiness(...args), persistSwitchReadinessSnapshot: async () => undefined }))
 vi.mock('@/lib/operations/switchEnvironment', () => ({ resolveSwitchEnvironment: (...args: unknown[]) => io.environment(...args) }))
+vi.mock('@/lib/operations/leftoverTestOutbound', () => ({ closeLeftoverTestOutbound: async () => null }))
 vi.mock('@/lib/operations/switchSendBasis', () => ({ ensureSwitchSendBasis: (...args: unknown[]) => io.basis(...args) }))
 
 import { startSupplierSwitch } from '@/lib/operations/businessActions/startSupplierSwitch'

@@ -239,12 +239,13 @@ export async function ensureInitialSwitchEdielAutomation(
     })
   }
 
-  await closeLeftoverTestOutbound({ companyId, switchRequestId: context.switchRequest.id, actorUserId: input.actorUserId, environment })
-  const existingOutbound = await findOpenOutboundBySource({
+  let existingOutbound = await findOpenOutboundBySource({
     sourceType: 'supplier_switch_request',
     sourceId: context.switchRequest.id,
     requestType: 'supplier_switch',
   })
+  // A dispatch made in the test environment is never the customer's real switch.
+  if (await closeLeftoverTestOutbound({ companyId, switchRequestId: context.switchRequest.id, actorUserId: input.actorUserId, environment, open: existingOutbound })) existingOutbound = null
 
   if (existingOutbound) {
     const { data: existingMessages, error: existingMessageError } = await supabaseService

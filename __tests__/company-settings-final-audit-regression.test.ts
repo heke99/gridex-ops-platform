@@ -8,6 +8,7 @@ vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope
 vi.mock('@/lib/tenant/governance', () => ({ getCompanyById: async () => ({ id: 'company-a', name: 'Syntetiskt bolag', branding: null }), listCompanyUsersForGovernance: async () => [] }))
 vi.mock('@/lib/contracts/canonical', () => ({ getTenantLegalProfile: async () => io.profile }))
 vi.mock('@/app/admin/company-settings/actions', () => ({ updateCompanySettingsAction: vi.fn(), updateCompanyResponsibleUserAction: vi.fn() }))
+vi.mock('@/components/admin/companies/SourceStatementsSection', () => ({ default: () => null }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/components/admin/companies/CompanyUserInviteForm', () => ({ default: () => null }))
 vi.mock('@/components/admin/companies/CompanySettingsActionForm', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children) }))
