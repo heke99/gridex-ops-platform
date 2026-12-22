@@ -23,7 +23,10 @@ beforeAll(async () => {
     create table public.customers (id uuid primary key, company_id uuid, customer_type text);
     create table public.customer_supply_periods (id uuid primary key, company_id uuid, customer_id uuid, metering_point_id uuid, contract_id uuid, customer_contract_id uuid,
       start_date date, end_date date, actual_start_date date, actual_end_date date, status text);
-    create table public.billing_underlays (id uuid primary key, company_id uuid, metering_point_id uuid);
+    create table public.billing_underlays (id uuid primary key, company_id uuid, metering_point_id uuid, contract_id uuid);
+    create schema gridex_billing_source; create schema gridex_invoice_groups;
+    create table gridex_invoice_groups.drafts (company_id uuid, invoice_id uuid, environment text);
+    create table gridex_invoice_groups.sources (company_id uuid, invoice_id uuid, billing_underlay_id uuid, snapshot jsonb);
     create table public.invoice_export_items (id uuid primary key, company_id uuid, environment text);
     create table public.customer_invoices (id uuid primary key default gen_random_uuid(), company_id uuid, customer_id uuid, contract_id uuid, customer_contract_id uuid, billing_underlay_id uuid,
       invoice_export_item_id uuid, period_start date, period_end date, issued_at timestamptz, status text);
@@ -37,13 +40,15 @@ beforeAll(async () => {
     create trigger customer_operation_tasks_final_invoice_watch after insert or update of status on public.customer_operation_tasks for each row execute function public.gridex_final_invoice_watch_from_task_v1();
   `)
   await db.exec(readFileSync('supabase/migrations/20261222890200_final_invoice_watch_and_invoice_deadline_tasks.sql', 'utf8'))
+  await db.exec('set check_function_bodies = on')
+  await db.exec(readFileSync('supabase/migrations/20261222998200_consolidated_invoices_in_deadline_control.sql', 'utf8'))
   await db.exec(`insert into public.customers values ('${customer}','${A}','private');
     insert into public.billing_underlays values ('${id(10)}','${A}','${point}'), ('${id(11)}','${A}','${otherPoint}');
     insert into public.invoice_export_items values ('${id(20)}','${A}','test'), ('${id(21)}','${A}','production')`)
 }, 60_000)
 afterAll(() => db?.close())
 beforeEach(async () => {
-  await db.exec('delete from public.customer_operation_tasks; delete from public.customer_legal_records; delete from public.customer_invoices; delete from public.customer_supply_periods')
+  await db.exec('delete from public.customer_operation_tasks; delete from public.customer_legal_records; delete from public.customer_invoices; delete from public.customer_supply_periods; delete from gridex_invoice_groups.drafts; delete from gridex_invoice_groups.sources')
   port.rpc.mockReset()
 })
 
@@ -55,7 +60,31 @@ const invoice = (values: Record<string, unknown> = {}) => {
   return db.query(`insert into public.customer_invoices (${Object.keys(row).join(',')}) values (${Object.keys(row).map((_, i) => `$${i + 1}`).join(',')})`, Object.values(row))
 }
 
+/** A consolidated invoice: no underlay, contract or export item of its own; two facilities in its sources. */
+async function consolidated(environment = 'production', company = A) {
+  const key = id(500 + (await rows('select from public.customer_invoices')).length)
+  await invoice({ id: key, company_id: company, billing_underlay_id: null, invoice_export_item_id: null, status: 'draft' })
+  await db.query('insert into gridex_invoice_groups.drafts values ($1,$2,$3)', [company, key, environment])
+  for (const [underlay, end] of [[id(10), '2026-10-30'], [id(11), '2026-10-15']]) await db.query('insert into gridex_invoice_groups.sources values ($1,$2,$3,$4)',
+    [company, key, underlay, { contractId: contract, periodStart: '2026-10-01', periodEnd: end }])
+  await db.query(`update public.customer_invoices set status='issued' where id=$1`, [key])
+}
+
 describe('final invoice watch', () => {
+  it('is closed by a consolidated invoice with the facility, not by one in the test environment or for another facility', async () => {
+    await openTask()
+    await consolidated('test')
+    expect(await closed()).toEqual([false])
+    await openTask({ last_billing_day: '2026-10-30' })
+    await db.query('update public.customer_legal_records set metering_point_id=$1', [otherPoint])
+    await consolidated()
+    // The other facility was only billed until 15 October.
+    expect(await closed()).toEqual([false])
+    await db.query('update public.customer_legal_records set metering_point_id=$1', [point])
+    expect(await rows('select public.gridex_open_invoice_deadline_tasks_v1($1,$2,$3) n', [A, '2026-12-01', '[]'])).toEqual([{ n: 0 }])
+    await consolidated()
+    expect(await closed()).toEqual([true])
+  })
   it('stays open when the task is marked done without an issued invoice, and closes when it is issued', async () => {
     const task = await openTask()
     await db.query(`update public.customer_operation_tasks set status='done' where id=$1`, [task])
@@ -116,6 +145,15 @@ describe('invoice at least quarterly', () => {
     const foreign = JSON.stringify([{ supply_period_id: period, window_start: '2026-01-01', last_day: '2026-03-31' }])
     expect(await rows('select public.gridex_open_invoice_deadline_tasks_v1($1,$2,$3) n', [B, '2026-12-11', foreign])).toEqual([{ n: 0 }])
   })
+  it('counts a consolidated invoice as the latest invoice', async () => {
+    await supply('2026-06-01')
+    expect(await candidates(A, '2026-12-10')).toMatchObject([{ last_issued_on: null }])
+    await consolidated('test')
+    expect(await candidates(A, '2026-12-10')).toMatchObject([{ last_issued_on: null }])
+    await consolidated()
+    await db.exec(`update public.customer_invoices set issued_at='2026-12-01T08:00:00Z'`)
+    expect(await candidates(A, '2026-12-10')).toEqual([])
+  })
   it('leaves an ended delivery to the final invoice', async () => {
     await supply('2026-06-01', A, '2026-10-31')
     expect(await candidates(A, '2026-12-10')).toEqual([])
@@ -154,8 +192,35 @@ describe('the daily job', () => {
       expect((await call()).status).toBe(200)
       expect(companies()).toEqual(expected)
       for (const list of ['gridex_list_credit_notes_without_customer_email_v1', 'gridex_list_missing_invoice_copies_v1'])
-        expect(port.rpc.mock.calls.filter(([name]) => name === list).map(([, args]) => args.p_company_id)).toEqual(expected)
+        expect(port.rpc.mock.calls.filter(([name]) => name === list).map(([, args]) => args.p_company_id).sort()).toEqual(expected)
     }
+  })
+  it('checks the deadlines of every company before any mail or copy, and a failed step stops no other step', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.setSystemTime(new Date('2026-12-10T08:12:00Z'))
+    const order: string[] = []
+    port.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+      order.push(`${name}:${args.p_company_id === A ? 'A' : 'B'}`)
+      if (args.p_company_id === A && name === 'gridex_invoice_cadence_candidates_v1') return { error: new Error('synthetic failure'), data: null }
+      return { error: null, data: name === 'gridex_open_invoice_deadline_tasks_v1' ? 0 : [] }
+    })
+    const response = await call()
+    expect(response.status).toBe(500)
+    expect((await response.json()).failed).toHaveLength(1)
+    expect(order.slice(0, 3)).toEqual(['gridex_invoice_cadence_candidates_v1:A', 'gridex_invoice_cadence_candidates_v1:B', 'gridex_open_invoice_deadline_tasks_v1:B'])
+    for (const list of ['gridex_list_credit_notes_without_customer_email_v1', 'gridex_list_missing_invoice_copies_v1'])
+      expect(order.filter(entry => entry.startsWith(list)).sort()).toEqual([`${list}:A`, `${list}:B`])
+  })
+  it('starts no mail or copy when the time is used, but has checked every deadline', async () => {
+    vi.setSystemTime(new Date('2026-12-10T08:12:00Z'))
+    port.rpc.mockImplementation(async (name: string) => {
+      if (name === 'gridex_open_invoice_deadline_tasks_v1') vi.setSystemTime(Date.now() + 150_000)
+      return { error: null, data: name === 'gridex_open_invoice_deadline_tasks_v1' ? 0 : [] }
+    })
+    const response = await call()
+    expect(companies()).toEqual([A, B])
+    expect(await response.json()).toMatchObject({ ok: true, postponed: 4 })
+    expect(port.rpc.mock.calls.map(([name]) => name)).not.toContain('gridex_list_missing_invoice_copies_v1')
   })
   it('continues with the next company and reports the failure', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})

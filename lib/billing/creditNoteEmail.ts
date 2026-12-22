@@ -75,7 +75,7 @@ type PendingRpc = (name: 'gridex_list_credit_notes_without_customer_email_v1', a
   PromiseLike<{ data: unknown; error: { message?: string } | null }>
 
 /** Credit notes of the last two days whose mail was never queued: the issuing request was interrupted. */
-export async function sendMissingCreditNoteEmails(companyId: string, now: Date): Promise<number> {
+export async function sendMissingCreditNoteEmails(companyId: string, now: Date, stopAt = Infinity): Promise<number> {
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as PendingRpc
   const { data, error } = await rpc('gridex_list_credit_notes_without_customer_email_v1', {
     p_company_id: companyId, p_issued_after: new Date(now.getTime() - 48 * 3_600_000).toISOString(), p_issued_before: new Date(now.getTime() - 10 * 60_000).toISOString(),
@@ -83,6 +83,7 @@ export async function sendMissingCreditNoteEmails(companyId: string, now: Date):
   if (error) throw error
   let sent = 0
   for (const row of (data ?? []) as Array<{ creditNoteId: string; invoiceId: string }>) {
+    if (Date.now() >= stopAt) break
     if (await sendCreditNoteEmail({ companyId, invoiceId: row.invoiceId, creditNoteId: row.creditNoteId, actorUserId: null }) === 'sent') sent += 1
   }
   return sent

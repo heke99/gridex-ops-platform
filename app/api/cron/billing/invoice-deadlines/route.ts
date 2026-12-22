@@ -8,6 +8,10 @@ import { stockholmHourForInstant } from '@/lib/time/stockholm'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+export const maxDuration = 300
+
+/** No new mail or copy is started after this long, so that the run fits in maxDuration. What is left is taken the next day. */
+const EXTRA_WORK_BUDGET_MS = 240_000
 
 export async function GET(request: NextRequest) {
   if (!isAnalyticsCronAuthorized(request)) {
@@ -21,13 +25,28 @@ export async function GET(request: NextRequest) {
   const job = 'billing/invoice-deadlines'
   try {
     const companies = await listAnalyticsCompanyIds()
-    const { results, failed } = await runAnalyticsCompanyBatch(job, companies, async (companyId) => {
-      await runInvoiceDeadlineControl({ companyId, now })
-      await sendMissingCreditNoteEmails(companyId, now)
-      const copies = await saveMissingInvoiceCopies(companyId, now)
-      return { invoiceCopiesNotSaved: copies.failed }
-    })
-    return analyticsCronResponse({ checked: results.length, failed })
+    // The statutory deadlines of every company come first; nothing slower may keep one of them from being checked.
+    const deadlines = await runAnalyticsCompanyBatch(job, companies, async (companyId) => { await runInvoiceDeadlineControl({ companyId, now }); return {} })
+    const failed = [...deadlines.failed]
+    const stopAt = now.getTime() + EXTRA_WORK_BUDGET_MS
+    // A new company starts each day, so that the same ones are not always last when the time runs out.
+    const first = companies.length ? Math.floor(now.getTime() / 86_400_000) % companies.length : 0
+    const order = [...companies.slice(first), ...companies.slice(0, first)]
+    let postponed = 0
+    let invoiceCopiesNotSaved = 0
+    const steps = [
+      ['mail', async (companyId: string) => { await sendMissingCreditNoteEmails(companyId, now, stopAt) }],
+      ['copies', async (companyId: string) => { invoiceCopiesNotSaved += (await saveMissingInvoiceCopies(companyId, now, stopAt)).failed }],
+    ] as const
+    for (const [name, step] of steps) {
+      const run = await runAnalyticsCompanyBatch(`${job}/${name}`, order, async (companyId) => {
+        if (Date.now() >= stopAt) postponed += 1
+        else await step(companyId)
+        return {}
+      })
+      failed.push(...run.failed)
+    }
+    return analyticsCronResponse({ checked: deadlines.results.length, postponed, invoiceCopiesNotSaved, failed })
   } catch (error) {
     return analyticsCronFailure(job, error)
   }
