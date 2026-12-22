@@ -38,15 +38,15 @@ DECLARE
   v_oid oid := to_regprocedure('gridex_invoice_groups.freeze_customer_document()');
   v_body text;
   v_new text;
-  v_anchor text := $a$AND l.review_hash=scoped_issue.review_hash),'{}'::jsonb))::text,'UTF8');$a$;
+  v_anchor text := $a$|| gridex_invoice_groups.deduct_credits_on_group_invoice_v1(NEW.company_id,NEW.id))::text,'UTF8');$a$;
 BEGIN
   SELECT p.prosrc INTO v_body FROM pg_proc p WHERE p.oid = v_oid;
-  IF encode(sha256(convert_to(v_body, 'UTF8')), 'hex') IS DISTINCT FROM '62678ae60f56264f156d85178ede155c626844036cb6c069db221358cfb2b37a' THEN
+  IF encode(sha256(convert_to(v_body, 'UTF8')), 'hex') IS DISTINCT FROM '50607334e45e51984302793ccaaba2b02b7cc0658eaac62c95609cfab44e5642' THEN
     RAISE EXCEPTION 'consolidated_payment_reference_preimage_changed' USING ERRCODE = '55000';
   END IF;
-  v_new := replace(v_body, v_anchor, $r$AND l.review_hash=scoped_issue.review_hash),'{}'::jsonb)
+  v_new := replace(v_body, v_anchor, $r$|| gridex_invoice_groups.deduct_credits_on_group_invoice_v1(NEW.company_id,NEW.id)
    || jsonb_strip_nulls(jsonb_build_object('paymentReference',gridex_invoice_groups.payment_reference_v1(NEW.company_id,NEW.id,NEW.invoice_number))))::text,'UTF8');$r$);
-  IF encode(sha256(convert_to(v_new, 'UTF8')), 'hex') IS DISTINCT FROM 'f761f92229676ddcfb0ab57036e985d56ef409cce8e9351f42589d645309013e' THEN
+  IF encode(sha256(convert_to(v_new, 'UTF8')), 'hex') IS DISTINCT FROM '62050a817c69b06c0d8b5e4c6c66a95d51acf961aaf8c97f5e9e7e01ecbc160a' THEN
     RAISE EXCEPTION 'consolidated_payment_reference_postimage_mismatch' USING ERRCODE = '55000';
   END IF;
   EXECUTE replace(pg_get_functiondef(v_oid), v_body, v_new);
