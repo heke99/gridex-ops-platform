@@ -20,9 +20,10 @@ const auditB = '02000000-0000-4000-8000-0000000000b3'
 
 let db: PGlite
 
-async function asUser<T>(userId: string, read: () => Promise<T>): Promise<T> {
+async function asUser<T>(userId: string, read: () => Promise<T>, before = ''): Promise<T> {
   await db.exec('begin')
   try {
+    await db.exec(before)
     await db.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: userId, role: 'authenticated' })])
     await db.exec('set local row_security = on; set local role authenticated')
     return await read()
@@ -68,13 +69,22 @@ describe('COM-02 communication_logs RLS', () => {
   })
 })
 
+// PR #1607 withdraws direct SELECT on audit_logs from signed-in users (protected customers). The policies stay as a
+// second layer, so they are proven with the privilege granted back inside the rolled-back transaction only.
+const grantAuditRead = 'grant select on public.audit_logs to authenticated'
+
 describe('AUD-03 audit_logs RLS', () => {
+  it.each([['a member', memberB], ['a platform admin', platformAdmin]])('refuses %s a direct read of audit_logs', async (_who, user) => {
+    await expect(asUser(user, () => ids('audit_logs'))).rejects.toMatchObject({ code: '42501' })
+  })
+
   it('shows an authenticated member of company B no audit row of company A', async () => {
-    expect(await asUser(memberB, () => ids('audit_logs'))).not.toContain(auditA)
-    expect(await asUser(memberB, () => ids('audit_logs'))).toEqual([])
+    const visible = await asUser(memberB, () => ids('audit_logs'), grantAuditRead)
+    expect(visible).not.toContain(auditA)
+    expect(visible).toEqual([])
   })
 
   it('shows a platform admin the audit rows of both companies (positive control)', async () => {
-    expect(await asUser(platformAdmin, () => ids('audit_logs'))).toEqual([auditA, auditB])
+    expect(await asUser(platformAdmin, () => ids('audit_logs'), grantAuditRead)).toEqual([auditA, auditB])
   })
 })

@@ -51,6 +51,9 @@ beforeEach(async () => {
       event_type text, event_status text, message text, payload jsonb, company_id uuid, created_by uuid);
     -- Skrivarkontrollen testas på annat håll; här prövas bara index och insert.
     create function public.gridex_assert_switch_writer_v1(p_company_id uuid) returns void language sql as 'select';
+    -- Behörigheten till skyddade kunder (PR #1607) prövas i r443-proven; kunden här är inte skyddad.
+    create schema gridex_protected_customers;
+    create function gridex_protected_customers.assert_caller_v1(p_company_id uuid, p_customer_id uuid) returns void language sql as 'select';
   `)
   await db.exec(indexDdl('ux_switch_company_meter_start_contract'))
   await db.exec(functionDdl('gridex_create_supplier_switch_v1'))
