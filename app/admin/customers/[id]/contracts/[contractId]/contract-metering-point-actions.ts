@@ -37,6 +37,6 @@ export async function chooseContractMeteringPointAction(_previous: ContractMeter
     return { status: outcome.done ? 'done' : 'refused', message: outcome.message }
   } catch (error) {
     console.error('[contract-metering-point] failed', { contractId, error: (error as { message?: string } | null)?.message ?? String(error) })
-    return { status: 'refused', message: databaseRefusal(error) ?? 'Mätpunkten kunde inte sparas. Försök igen.' }
+    return { status: 'refused', message: databaseRefusal(error)?.message ?? 'Mätpunkten kunde inte sparas. Försök igen.' }
   }
 }
