@@ -211,7 +211,7 @@ BEGIN
           OR EXISTS (SELECT 1 FROM gridex_outbound_dispatch.attempts t WHERE t.company_id = o.company_id AND t.message_id = o.message_id))
         AND NOT EXISTS (SELECT 1 FROM gridex_ack_authority.source_correlations s WHERE s.company_id = o.company_id AND s.source_message_id = o.message_id
           AND s.environment = o.environment AND s.source_payload_hash = o.payload_hash AND s.ack_outcome = 'negative')) THEN
-    RAISE EXCEPTION 'supplier_termination_z08h_sent' USING ERRCODE = '55000';
+    RAISE NOTICE 'supplier_termination_z08h_sent' USING ERRCODE = '55000';
   END IF;
   IF v_before.metadata ->> 'termination_kind' IS NOT NULL AND EXISTS (SELECT 1 FROM public.customer_operation_tasks t WHERE t.company_id = p_company_id
       AND t.task_type = 'grid_termination_notice' AND t.metadata ->> 'eventId' = v_before.id::text AND t.status IN ('done','completed','cancelled')) THEN
