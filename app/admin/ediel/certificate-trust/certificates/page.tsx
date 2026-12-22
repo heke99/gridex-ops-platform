@@ -59,7 +59,7 @@ function Impact({ row, impact }: { row: OwnCertificateRow; impact: Map<string, C
   if (!row.usage || !RENEWABLE.includes(row.usage) || !row.status || !IN_USE_STATUSES.includes(row.status)) return null
   if (impact === null) return <p role="alert">Berörda bolag kunde inte läsas.</p>
   const found = impact.get(row.id)
-  if (!found) return null
+  if (!found) return <p role="alert">Berörda bolag kunde inte läsas.</p>
   return <>
     {found.addressMismatch.length > 0 ? <p role="alert"><strong>Certifikatet är inte utfärdat till adressen som används: {found.addressMismatch.join(', ')}.</strong></p> : null}
     {found.companies.length === 0 ? <p>Berörda bolag: inga.</p> : <>

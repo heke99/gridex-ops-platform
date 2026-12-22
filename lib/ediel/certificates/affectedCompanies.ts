@@ -21,6 +21,10 @@ const address = (value: string | null) => {
   return /^[^\s@<>]+@[^\s@<>]+$/.test(trimmed) ? trimmed : null
 }
 
+/** Case does not tell two mailboxes apart here, while checkEmail compares the part before @ exactly. */
+const issuedTo = (certificate: X509Certificate, value: string) => certificate.checkEmail(value, { subject: 'always' }) !== undefined ||
+  [...`${certificate.subjectAltName ?? ''}\n${certificate.subject}`.toLowerCase().matchAll(/[^\s:=,<>"]+@[^\s,<>"]+/g)].some(found => found[0] === value)
+
 /** NY.55, C07: which companies each own certificate concerns, who is responsible there, and whether the
  * certificate was issued to the mailbox address in use. Reads the selected company and shared rows only. */
 export async function readCertificateImpact(companyId: string): Promise<Map<string, CertificateImpact>> {
@@ -45,7 +49,7 @@ export async function readCertificateImpact(companyId: string): Promise<Map<stri
     try { certificate = row.public_certificate_pem ? new X509Certificate(row.public_certificate_pem) : null } catch { /* The page already says that the public part cannot be read. */ }
     return [row.id, {
       companies: (data ?? []).map(company => ({ companyId: company.company_id, name: company.company_name, responsible: company.responsible_name })),
-      addressMismatch: certificate && !used.some(value => certificate.checkEmail(value, { subject: 'always' })) ? used : [],
+      addressMismatch: certificate && !used.some(value => issuedTo(certificate, value)) ? used : [],
     }]
   })))
 }

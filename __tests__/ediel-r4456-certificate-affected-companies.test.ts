@@ -43,7 +43,7 @@ const page = async () => renderToStaticMarkup(await CertificateInventoryPage())
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'ediel-affected-'))
-  for (const [name, email] of [['shared', SHARED], ['own', OWN]]) {
+  for (const [name, email] of [['shared', SHARED], ['own', OWN], ['capital', 'Egen@Example.invalid'], ['longer', `x${OWN}`]]) {
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(dir, 'k'), '-out', join(dir, name), '-days', '40', '-subj', `/CN=${name}`, '-addext', `subjectAltName=email:${email}`], { stdio: 'ignore' })
     pem[name] = readFileSync(join(dir, name), 'utf8')
   }
@@ -117,6 +117,11 @@ describe('NY.55 certifikatsidan', () => {
     expect((await readCertificateImpact(C)).get(own)).toMatchObject({ addressMismatch: [], companies: [{ name: 'Bolag C' }] })
     await seed('delete from ediel_mailboxes where company_id is not null')
     expect((await readCertificateImpact(C)).get(own)).toMatchObject({ addressMismatch: [SHARED] })
+  })
+  it('skiljer inte på stora och små bokstäver i adressen, men på olika adresser', async () => {
+    const [capital, longer] = [await certificate(63, { company_id: C, scope: 'tenant_owned', public_certificate_pem: pem.capital }), await certificate(64, { company_id: C, scope: 'tenant_owned', public_certificate_pem: pem.longer })]
+    const impact = await readCertificateImpact(C)
+    expect([impact.get(capital)?.addressMismatch, impact.get(longer)?.addressMismatch]).toEqual([[], [OWN]])
   })
   it('bolag A ser aldrig certifikat eller adress som tillhör bolag C', async () => {
     await certificate(61, { company_id: C, scope: 'tenant_owned', public_certificate_pem: pem.own })
