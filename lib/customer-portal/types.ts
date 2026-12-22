@@ -111,6 +111,8 @@ export type CustomerPortalSiteRow = {
   customer_id: string
   site_name: string | null
   facility_id: string | null
+  /** Present only when a later customer has taken over the facility ID; facility_id then holds the same value. */
+  former_facility_id?: string | null
   street: string | null
   postal_code: string | null
   city: string | null

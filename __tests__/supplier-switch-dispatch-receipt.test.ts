@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFakeDb } from './helpers/poaMailFakeDb'
 import { createHash } from 'node:crypto'
 
-const io = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof createFakeDb>, prepare: vi.fn(), projection: vi.fn() }))
+const io = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof createFakeDb>, prepare: vi.fn(), projection: vi.fn(), environment: vi.fn(), basis: vi.fn(), schedule: vi.fn(), readiness: vi.fn() }))
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const scope = { companyId: id(1), customerId: id(2), siteId: id(3), meteringPointId: id(4), switchRequestId: id(5), actorUserId: id(6) }
 const messageId = id(7), intentId = id(8), outboundId = id(9), raw = 'Synthetic immutable original', hash = createHash('sha256').update(raw).digest('hex')
@@ -22,8 +22,10 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
 vi.mock('@/lib/operations/businessActions/actionPreflight', () => ({ actionPreflight: async () => ({ ok: true, ...scope }), actionPreflightForSupplierSwitchWorker: async () => ({ ok: true, ...scope }) }))
 vi.mock('@/lib/operations/businessActions/actionDecisionEngine', () => ({ decideBusinessAction: () => ({ operation: 'start_supplier_switch' }) }))
 vi.mock('@/lib/ediel/orchestrator', () => ({ prepareAndQueueEdielZ03: (...args: unknown[]) => io.prepare(...args) }))
-vi.mock('@/lib/operations/supplierSwitchScheduler', () => ({ evaluateSupplierSwitchSchedule: async () => ({ ok: true }) }))
-vi.mock('@/lib/customer-operations/switchReadiness', () => ({ checkSupplierSwitchReadiness: async () => ({ ready: true, readinessSnapshot: {} }), persistSwitchReadinessSnapshot: async () => undefined }))
+vi.mock('@/lib/operations/supplierSwitchScheduler', () => ({ evaluateSupplierSwitchSchedule: (...args: unknown[]) => io.schedule(...args) }))
+vi.mock('@/lib/customer-operations/switchReadiness', () => ({ checkSupplierSwitchReadiness: (...args: unknown[]) => io.readiness(...args), persistSwitchReadinessSnapshot: async () => undefined }))
+vi.mock('@/lib/operations/switchEnvironment', () => ({ resolveSwitchEnvironment: (...args: unknown[]) => io.environment(...args) }))
+vi.mock('@/lib/operations/switchSendBasis', () => ({ ensureSwitchSendBasis: (...args: unknown[]) => io.basis(...args) }))
 
 import { startSupplierSwitch } from '@/lib/operations/businessActions/startSupplierSwitch'
 const input = { actorUserId: scope.actorUserId, customerId: scope.customerId, siteId: scope.siteId,
@@ -39,6 +41,10 @@ beforeEach(() => {
   io.db.unique.ediel_dedupe_keys = ['dedupe_key']
   io.prepare.mockResolvedValue({ id: messageId, status: 'queued' })
   io.projection.mockResolvedValue({ data: null, error: null })
+  io.environment.mockResolvedValue({ ok: true, environment: 'production' })
+  io.basis.mockResolvedValue({ ok: true, written: false })
+  io.schedule.mockResolvedValue({ ok: true })
+  io.readiness.mockResolvedValue({ ready: true, blockers: [], readinessSnapshot: {} })
 })
 function deduped() { io.db.tables.ediel_dedupe_keys = [{ company_id: scope.companyId, dedupe_key: `business-action:${scope.companyId}:receipt-test`, status: 'active' }] }
 function durable(status = 'queued') {
@@ -63,18 +69,66 @@ function durable(status = 'queued') {
 }
 
 describe('durable dispatch rather than an acquired idempotency key', () => {
-  it('does not claim queued after prepare failed before any durable outbound, and never clears the key or prepares again', async () => {
-    io.db.tables.supplier_switch_requests[0].outbound_z03_message_id = null
+  const unsent = () => { io.db.tables.supplier_switch_requests[0].outbound_z03_message_id = null }
+  const key = () => io.db.tables.ediel_dedupe_keys[0]
+  it('continues a switch whose Z03 failed to build, with the same key', async () => {
+    unsent()
     io.prepare.mockRejectedValueOnce(new Error('Synthetic prepare failure'))
     await expect(startSupplierSwitch(input)).rejects.toThrow('Synthetic prepare failure')
-    await expect(startSupplierSwitch(input)).rejects.toThrow('supplier_switch_queue_commit_unconfirmed')
-    expect(io.prepare).toHaveBeenCalledTimes(1)
-    expect(io.db.tables.ediel_dedupe_keys).toHaveLength(1)
-    expect(io.db.writes.every(write => write.table === 'ediel_dedupe_keys')).toBe(true)
-  })
-  it('preserves the original nonduplicate dispatch and its native preparation path', async () => {
     expect(await startSupplierSwitch(input)).toMatchObject({ ok: true, message: { id: messageId } })
-    expect(io.prepare).toHaveBeenCalledExactlyOnceWith({ actorUserId: scope.actorUserId, switchRequestId: scope.switchRequestId })
+    expect(io.prepare).toHaveBeenCalledTimes(2)
+    expect(io.db.tables.ediel_dedupe_keys).toHaveLength(1)
+    expect(key()).toMatchObject({ status: 'active' })
+  })
+  it('lets only one of two concurrent runs build the Z03, and the other never claims it is queued', async () => {
+    unsent()
+    let release: (() => void) | undefined
+    io.prepare.mockImplementation(() => new Promise((resolve) => { release = () => resolve({ id: messageId, status: 'queued' }) }))
+    const runs = [startSupplierSwitch(input), startSupplierSwitch(input)]
+    const settled = Promise.allSettled(runs)
+    await vi.waitFor(() => expect(io.prepare).toHaveBeenCalledTimes(1))
+    await Promise.race(runs.map(run => run.catch(() => undefined)))
+    release?.()
+    expect((await settled).map(result => result.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect(io.prepare).toHaveBeenCalledTimes(1)
+  })
+  it('lets only one of two concurrent runs continue after a failure', async () => {
+    unsent()
+    io.prepare.mockRejectedValueOnce(new Error('Synthetic prepare failure'))
+    await expect(startSupplierSwitch(input)).rejects.toThrow('Synthetic prepare failure')
+    const settled = await Promise.allSettled([startSupplierSwitch(input), startSupplierSwitch(input)])
+    expect(settled.map(result => result.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect(io.prepare).toHaveBeenCalledTimes(2)
+  })
+  it('continues after a run that disappeared, but not while it may still be working', async () => {
+    unsent(); deduped(); Object.assign(key(), { id: id(20), metadata: {}, last_seen_at: new Date(Date.now() - 9 * 60_000).toISOString() })
+    await expect(startSupplierSwitch(input)).rejects.toThrow('supplier_switch_queue_commit_unconfirmed')
+    expect(io.prepare).not.toHaveBeenCalled()
+    key().last_seen_at = new Date(Date.now() - 11 * 60_000).toISOString()
+    expect(await startSupplierSwitch(input)).toMatchObject({ ok: true })
+    expect(io.prepare).toHaveBeenCalledTimes(1)
+  })
+  it('never builds again when the request already has its message', async () => {
+    deduped(); Object.assign(key(), { id: id(20), metadata: {}, status: 'failed', last_seen_at: new Date(0).toISOString() }); durable()
+    expect(await startSupplierSwitch(input)).toMatchObject({ ok: true, duplicate: true })
+    expect(io.prepare).not.toHaveBeenCalled()
+  })
+  it('checks the send window, the readiness and the Z03 for the same environment', async () => {
+    expect(await startSupplierSwitch(input)).toMatchObject({ ok: true, message: { id: messageId } })
+    expect(io.prepare).toHaveBeenCalledExactlyOnceWith({ actorUserId: scope.actorUserId, switchRequestId: scope.switchRequestId, environment: 'production' })
+    for (const call of [io.schedule, io.readiness, io.basis]) expect(call).toHaveBeenCalledWith(expect.objectContaining({ environment: 'production' }))
+  })
+  it('stops with the staff text when the company is not live, and leaves no key behind', async () => {
+    const blockers = [{ code: 'production_not_activated', message: 'Bolaget är inte aktiverat.', source: 'route_readiness' }]
+    io.environment.mockResolvedValue({ ok: false, blockers })
+    expect(await startSupplierSwitch(input)).toMatchObject({ ok: false, message: 'Bolaget är inte aktiverat.', readiness: { ready: false, blockers } })
+    expect(io.prepare).not.toHaveBeenCalled(); expect(io.db.tables.ediel_dedupe_keys ?? []).toHaveLength(0)
+  })
+  it('stops when the invoicee or the fullmakt cannot be stated', async () => {
+    const blockers = [{ code: 'billing_address_incomplete', message: 'Fakturaadressen är ofullständig.', source: 'contract' }]
+    io.basis.mockResolvedValue({ ok: false, blockers })
+    expect(await startSupplierSwitch(input)).toMatchObject({ ok: false, readiness: { ready: false, blockers } })
+    expect(io.prepare).not.toHaveBeenCalled(); expect(io.db.tables.ediel_dedupe_keys ?? []).toHaveLength(0)
   })
   it('returns confirmed queued for the same fully bound durable original without queueing again', async () => {
     deduped(); durable()

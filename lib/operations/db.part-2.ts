@@ -6,6 +6,7 @@ import type { CustomerSiteRow, MeteringPointRow } from "@/lib/masterdata/types"
 import { evaluateSiteSwitchReadiness } from "@/lib/operations/readiness"
 import { registerOwnElectricitySupplierFromCompany, resolveOwnElectricitySupplier } from "@/lib/masterdata/selfSupplier"
 import { calculateEarliestSwitchStartDate } from "@/lib/operations/switchStartDate"
+import { soleSignedContractId } from "@/lib/operations/soleSignedContract"
 import {
   resolveSupplyStartWithdrawalFloor, supplyStartWithdrawalEvidence, SUPPLY_START_WITHDRAWAL_CHECK_UNAVAILABLE,
 } from "@/lib/customer-operations/supplyStartWithdrawalHold"
@@ -541,12 +542,15 @@ export async function createSupplierSwitchRequest(
     params.site.company_id ??
     params.meteringPoint.company_id ??
     null;
+  const contractId = params.contractId ?? (switchCompanyId
+    ? await soleSignedContractId(supabase, { companyId: switchCompanyId, customerId: params.readiness.customerId, siteId: params.site.id })
+    : null);
 
   // N7: the fence for every entry, also an uploaded document: a customer the
   // company already supplies here is never switched from the company to itself.
   if (switchCompanyId && await findOngoingOwnSupply({
     companyId: switchCompanyId, customerId: params.readiness.customerId, siteId: params.site.id,
-    contractId: params.contractId, meteringPointId: params.meteringPoint.id,
+    contractId, meteringPointId: params.meteringPoint.id,
   })) throw new Error(ONGOING_SUPPLY_MESSAGE);
 
   await assertNoActiveSwitchLifecycleBlock(supabase, {
@@ -554,7 +558,7 @@ export async function createSupplierSwitchRequest(
     customerId: params.readiness.customerId,
     siteId: params.site.id,
     meteringPointId: params.meteringPoint.id,
-    contractId: params.contractId,
+    contractId,
   });
 
   // F-9: the incoming supplier on a switch to us is the operating tenant, never a
@@ -684,7 +688,7 @@ export async function createSupplierSwitchRequest(
     companyId: switchCompanyId,
     customerId: params.readiness.customerId,
     siteId: params.site.id,
-    contractId: params.contractId ?? null,
+    contractId,
   });
   // Another customer's supply at the point: its confirmed end is a floor, so the
   // switch can be sent in advance and never overlaps. Without one it is held.
@@ -740,8 +744,8 @@ export async function createSupplierSwitchRequest(
 
   const insertPayload = {
     customer_id: params.readiness.customerId,
-    contract_id: params.contractId ?? null,
-    customer_contract_id: params.contractId ?? null,
+    contract_id: contractId,
+    customer_contract_id: contractId,
     site_id: params.site.id,
     // Keep the legacy alias column coherent: several read paths (e.g. the
     // customer intake orchestrator's open-switch detection) filter on

@@ -28,7 +28,7 @@ import {
 import type { CustomerSiteRow } from '@/lib/masterdata/types'
 import type { OutboundRequestRow } from '@/lib/cis/types'
 import type { SupplierSwitchRequestRow } from '@/lib/operations/types'
-import { prepareAndQueueEdielZ03 } from '@/lib/ediel/orchestrator'
+import { ensureInitialSwitchEdielAutomation } from '@/lib/operations/edielAutomation'
 import { ensureAndPrepareUtiltsFromDataRequest } from '@/lib/cis/edielAutomation'
 import { bulkQueueReadyBillingExportsAction } from '@/app/admin/operations/control-actions'
 import { assertUserCanOperateCompany, getOperationalCompanyScope } from '@/lib/tenant/scope'
@@ -810,25 +810,32 @@ export async function queueSupplierSwitchOutboundAction(
 
   await assertUserCanOperateCompany(actor.id, companyId)
 
-  const message = await prepareAndQueueEdielZ03({
+  // Same gate, environment and send basis as every other way to send the switch.
+  const automation = await ensureInitialSwitchEdielAutomation({
     actorUserId: actor.id,
     switchRequestId: request.id,
     communicationRouteId,
   })
+  if (automation.blocked) {
+    throw new Error(automation.blockers[0]?.message ?? 'Bytet kan inte skickas än. Det är för tidigt, eller så saknas uppgifter.')
+  }
 
-  await insertAuditLog({
-    actorUserId: actor.id,
-    companyId,
-    entityType: 'ediel_message',
-    entityId: message.id,
-    action: 'supplier_switch_ediel_prepared',
-    newValues: message,
-    metadata: {
-      customerId: request.customer_id,
-      switchRequestId: request.id,
-      queuedFrom: 'operations_switches_manual',
-    },
-  })
+  const { message } = automation
+  if (message) {
+    await insertAuditLog({
+      actorUserId: actor.id,
+      companyId,
+      entityType: 'ediel_message',
+      entityId: message.id,
+      action: 'supplier_switch_ediel_prepared',
+      newValues: message,
+      metadata: {
+        customerId: request.customer_id,
+        switchRequestId: request.id,
+        queuedFrom: 'operations_switches_manual',
+      },
+    })
+  }
 
   await syncCustomerOperationsAfterCisChange(request.customer_id)
 

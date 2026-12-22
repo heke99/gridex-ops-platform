@@ -2,6 +2,7 @@ import { ApiInputError } from '@/lib/api/strictRequest'
 import { withCurrentRenewalPrice } from '@/lib/billing/renewedContractTerms'
 import { supabaseService } from '@/lib/supabase/service'
 import { meterValueWithinSupply, readCustomerSupplyWindows, supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
+import { listFormerSupplyPoints, takenOverSiteIds } from '@/lib/customer-portal/formerSupplyPoints'
 import { requirePortalRetentionAccess } from '@/lib/ediel/retention/customerRecordClasses'
 import { isMissingPortalSchemaError } from '@/lib/customer-portal/customerResolver'
 import { PlatformSchemaNotReadyError } from '@/lib/platform/schemaReadiness'
@@ -362,8 +363,9 @@ const SITE_SELECT = 'id,facility_reference,customer_id,status,site_name,facility
 const SITE_LEGACY_SELECT = 'id,customer_id,status,site_name,facility_id,site_type,street,postal_code,city,country,price_area_code,grid_owner_id,move_in_date,move_out_date,annual_consumption_kwh,created_at'
 const SITE_MINIMAL_SELECT = 'id,customer_id,status,site_name,facility_id,street,postal_code,city,country,price_area_code,created_at'
 // Keep the richest compatible projection when only care_of is missing.
+// former_facility_id: a customer whose facility has been taken over keeps the ID of the own facility.
 const SITE_SELECTS = [SITE_SELECT, SITE_LEGACY_SELECT, SITE_MINIMAL_SELECT]
-  .flatMap((select) => [`${select},care_of`, select])
+  .flatMap((select) => [`${select},former_facility_id,care_of`, `${select},former_facility_id`, `${select},care_of`, select])
 
 export async function listPortalSites(context: PortalCustomerContext, route = '/api/v1/customer/sites') {
   await logPortalAccess({ context, route, action: 'read_sites' })
@@ -842,6 +844,13 @@ function listMeteringPointsByCustomer(context: PortalCustomerContext) {
   ])
 }
 
+/** Points the customer still has a supply on although they are registered on the customer who takes over. */
+async function withFormerSupplyPoints(context: PortalCustomerContext, sites: Array<Record<string, unknown>>, points: Array<Record<string, unknown>>) {
+  const former = await listFormerSupplyPoints({ companyId: context.companyId, customerIds: [context.customerId], siteIds: takenOverSiteIds(sites), columns: METERING_POINT_SELECT })
+  const seen = new Set(points.map((point) => point.id))
+  return [...points, ...former.filter((point) => !seen.has(point.id))]
+}
+
 function incompleteMeteringPointsError(error: unknown): unknown {
   return error instanceof SiteMeteringPointsIncompleteError
     ? new ApiInputError('Mätpunkterna kunde inte hämtas fullständigt. Försök igen.', 'site_metering_points_read_incomplete', 503)
@@ -855,7 +864,7 @@ export async function listPortalMeteringPoints(context: PortalCustomerContext, s
   try {
     return siteIds.length === 0
       ? await listMeteringPointsByCustomer(context)
-      : await listMeteringPointsBySites(context, siteIds)
+      : await withFormerSupplyPoints(context, sites, await listMeteringPointsBySites(context, siteIds))
   } catch (error) {
     throw incompleteMeteringPointsError(error)
   }
@@ -871,7 +880,7 @@ export async function listPortalMeteringPointsForSites(
   if (siteIds.length === 0) return []
   return readWithPortalAccessOutcome({ context, route, action: 'read_metering_points_for_site_page' }, async () => {
     try {
-      return await listMeteringPointsBySites(context, siteIds)
+      return await withFormerSupplyPoints(context, sites, await listMeteringPointsBySites(context, siteIds))
     } catch (error) {
       if (!(error instanceof SiteMeteringPointsIncompleteError)) throw error
       // API-154: never return a silently truncated metering point list for a complete site page.
