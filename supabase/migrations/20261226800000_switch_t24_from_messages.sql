@@ -27,7 +27,7 @@ CREATE FUNCTION public.gridex_switch_t24_candidates_v1(p_checked_at timestamp wi
    WHERE r.company_id IS NOT NULL AND r.message_code = 'Z03' AND r.request_type = 'supplier_switch'
      AND r.sent_at >= timestamp '2026-12-31 00:00:00' AT TIME ZONE 'Europe/Stockholm' AND r.sent_at <= p_checked_at
      AND (v.id IS NULL OR (v.status <> 'resolved' AND coalesce(v.outcome -> 'final', 'false'::jsonb) = 'false'::jsonb
-       AND (t.running OR v.last_reviewed_at <= now() - CASE WHEN v.outcome -> 'awaitsRegistration' = 'true'::jsonb THEN interval '1 day' ELSE interval '1 hour' END)))
+       AND (t.running OR v.last_reviewed_at <= now() - CASE WHEN v.outcome -> 'awaitsRegistration' = 'true'::jsonb THEN interval '1 day' ELSE interval '1 day' END)))
    ORDER BY t.running DESC, v.last_reviewed_at NULLS FIRST, r.sent_at, r.id
    LIMIT least(greatest(coalesce(p_limit, 100), 1), 500)
 $$;
