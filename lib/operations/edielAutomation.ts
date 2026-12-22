@@ -7,6 +7,8 @@ import { findOpenOutboundBySource } from '@/lib/cis/db'
 import { createSupplierSwitchEvent, getSupplierSwitchRequestById } from '@/lib/operations/db'
 import { getCustomerSiteById, getGridOwnerById, getMeteringPointById } from '@/lib/masterdata/db'
 import { prepareAndQueueEdielZ03, prepareAndQueueEdielZ05, prepareAndQueueEdielZ09 } from '@/lib/ediel/orchestrator'
+import { resolveSwitchEnvironment } from '@/lib/operations/switchEnvironment'
+import { ensureSwitchSendBasis } from '@/lib/operations/switchSendBasis'
 import { evaluateSupplierSwitchSchedule } from '@/lib/operations/supplierSwitchScheduler'
 import {
   checkSupplierSwitchReadiness,
@@ -17,7 +19,10 @@ export type EnsureSwitchAutomationInput = {
   actorUserId: string
   switchRequestId: string
   communicationRouteId?: string | null
-  /** Explicit server-selected environment for both validation and origination. */
+  /**
+   * Set only by a server-side caller that means a named environment. Otherwise
+   * the company's activation and the selected route decide (resolveSwitchEnvironment).
+   */
   environment?: EdielEnvironment | null
   /**
    * Skips the schedule + readiness gate when the SAME operation AND environment already ran it
@@ -169,11 +174,24 @@ export async function ensureInitialSwitchEdielAutomation(
 
   await ensureSwitchAutomationReadiness(input)
 
+  // Never skipped, also when the gate below was run by the caller: the
+  // environment is decided once and used for the gate and for the Z03.
+  const companyId = context.switchRequest.company_id
+  if (!companyId) throw new Error('Leverantörsbytet saknar bolag.')
+  const dispatch = await resolveSwitchEnvironment({
+    companyId, communicationRouteId: input.communicationRouteId, requested: input.environment,
+  })
+  const environment = dispatch.ok ? dispatch.environment : 'production'
+  const stopWith = async (blockers: SwitchDispatchBlocker[], message: string) => {
+    await createAutomationEvent({ actorUserId: input.actorUserId, switchRequestId: context.switchRequest.id, message, payload: { blockers } })
+    return { alreadyQueued: false, blocked: true as const, blockers, outboundRequestId: null, message: null }
+  }
+
   // Single dispatch policy: every Z03 path (admin "Prepare Z03", POA-upload
   // automation, next-step engine) passes the same send-window + readiness gate
   // that startSupplierSwitch enforces. Previously this path was ungated.
   if (!input.gateAlreadyChecked) {
-    const blockers: SwitchDispatchBlocker[] = []
+    const blockers: SwitchDispatchBlocker[] = dispatch.ok ? [] : [...dispatch.blockers]
 
     const schedule = await evaluateSupplierSwitchSchedule({
       switchRequestId: context.switchRequest.id,
@@ -182,7 +200,7 @@ export async function ensureInitialSwitchEdielAutomation(
       status: context.switchRequest.status ?? null,
       requestType: context.switchRequest.request_type,
       transactionSubtype: context.switchRequest.prodat_variant ?? context.switchRequest.prodat_reason ?? null,
-      environment: input.environment ?? undefined,
+      environment,
       siteId: context.switchRequest.site_id ?? null,
       meteringPointId: context.switchRequest.metering_point_id ?? null,
     })
@@ -197,7 +215,8 @@ export async function ensureInitialSwitchEdielAutomation(
         siteId: readinessSiteId,
         switchRequestId: context.switchRequest.id,
         requestedStartDate: context.switchRequest.requested_start_date ?? null,
-        environment: input.environment,
+        environment,
+        actorUserId: input.actorUserId,
         treatNormalIssuesAsBlockers: false,
       })
       await persistSwitchReadinessSnapshot({
@@ -208,22 +227,9 @@ export async function ensureInitialSwitchEdielAutomation(
       if (!readiness.ready) blockers.push(...readiness.blockers)
     }
 
-    if (blockers.length > 0) {
-      await createAutomationEvent({
-        actorUserId: input.actorUserId,
-        switchRequestId: context.switchRequest.id,
-        message: 'Z03 blockerades av sändfönster/readiness-kontrollen.',
-        payload: { blockers },
-      })
-      return {
-        alreadyQueued: false,
-        blocked: true as const,
-        blockers,
-        outboundRequestId: null,
-        message: null,
-      }
-    }
+    if (blockers.length > 0) return stopWith(blockers, 'Z03 blockerades av sändfönster/readiness-kontrollen.')
   } else {
+    if (!dispatch.ok) return stopWith(dispatch.blockers, 'Z03 stoppades: bolaget eller vägen är inte klar för skarp sändning.')
     await createAutomationEvent({
       actorUserId: input.actorUserId,
       switchRequestId: context.switchRequest.id,
@@ -282,11 +288,14 @@ export async function ensureInitialSwitchEdielAutomation(
     })
   }
 
+  const basis = await ensureSwitchSendBasis({ companyId, switchRequestId: context.switchRequest.id, actorUserId: input.actorUserId, environment })
+  if (!basis.ok) return stopWith(basis.blockers, 'Z03 stoppades: uppgifter om fakturamottagare eller fullmakt saknas.')
+
   const message = await prepareAndQueueEdielZ03({
     actorUserId: input.actorUserId,
     switchRequestId: context.switchRequest.id,
     communicationRouteId: input.communicationRouteId ?? null,
-    environment: input.environment ?? undefined,
+    environment,
   })
 
   await createAutomationEvent({
@@ -313,6 +322,13 @@ export async function ensureInitialSwitchEdielAutomation(
 export async function continueSwitchEdielAutomation(
   input: ContinueSwitchAutomationInput
 ) {
+  // Z03 has one way out: the gate, the environment and the send basis above.
+  if (input.step === 'Z03') {
+    const automation = await ensureInitialSwitchEdielAutomation(input)
+    if (automation.blocked) throw new Error(automation.blockers[0]?.message ?? 'Bytet kan inte skickas än.')
+    return automation.message
+  }
+
   const context = await loadSwitchContext(input.switchRequestId)
 
   await ensureSwitchAutomationReadiness({
@@ -321,38 +337,9 @@ export async function continueSwitchEdielAutomation(
     communicationRouteId: input.communicationRouteId ?? null,
   })
 
-  const message =
-    input.step === 'Z03'
-      ? await prepareAndQueueEdielZ03({
-          actorUserId: input.actorUserId,
-          switchRequestId: context.switchRequest.id,
-          communicationRouteId: input.communicationRouteId ?? null,
-        })
-      : input.step === 'Z05'
-        ? await prepareAndQueueEdielZ05({
-            actorUserId: input.actorUserId,
-            switchRequestId: context.switchRequest.id,
-            communicationRouteId: input.communicationRouteId ?? null,
-          })
-        : await prepareAndQueueEdielZ09({
-            actorUserId: input.actorUserId,
-            switchRequestId: context.switchRequest.id,
-            communicationRouteId: input.communicationRouteId ?? null,
-          })
-
-  await createAutomationEvent({
-    actorUserId: input.actorUserId,
-    switchRequestId: context.switchRequest.id,
-    message: `Switch automation fortsatte med ${input.step}.`,
-    payload: {
-      edielMessageId: message.id,
-      messageCode: message.message_code,
-      outboundRequestId: message.outbound_request_id,
-      communicationRouteId: message.communication_route_id,
-    },
-  })
-
-  return message
+  // Z05 and Z09 come from the grid owner; Ediel refuses to send them.
+  const params = { actorUserId: input.actorUserId, switchRequestId: context.switchRequest.id, communicationRouteId: input.communicationRouteId ?? null }
+  return input.step === 'Z05' ? prepareAndQueueEdielZ05(params) : prepareAndQueueEdielZ09(params)
 }
 
 // The legacy syncInboundProdatToSwitchStatus helper was removed. Inbound PRODAT

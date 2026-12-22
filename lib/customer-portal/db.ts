@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { withCurrentRenewalPrice } from '@/lib/billing/renewedContractTerms'
 import { supabaseService } from '@/lib/supabase/service'
+import { listFormerSupplyPoints, takenOverSiteIds, withOwnFacilityId } from '@/lib/customer-portal/formerSupplyPoints'
 import { publicSupportStatus } from '@/lib/customer-service/supportConversation'
 import { customerMayReadPortalRecords, isPortalCompletionCase } from '@/lib/customer-portal/caseProjection'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
@@ -353,9 +354,7 @@ export async function listPortalSites(
 
   const { data, error } = await query.order('created_at', { ascending: false }).limit(100)
   if (error) throw error
-  // A customer who has moved out keeps seeing the ID of the own facility.
-  return ((data ?? []) as Array<CustomerPortalSiteRow & { former_facility_id?: string | null }>)
-    .map(({ former_facility_id: former, ...site }) => ({ ...site, facility_id: site.facility_id ?? former ?? null }))
+  return ((data ?? []) as CustomerPortalSiteRow[]).map(withOwnFacilityId)
 }
 
 export async function getPortalSelectedSite(
@@ -369,8 +368,10 @@ export async function getPortalSelectedSite(
 }
 
 export async function listPortalMeteringPoints(
-  siteIds: string[]
+  sites: CustomerPortalSiteRow[],
+  context: Pick<CustomerPortalContext, 'companyId' | 'customerIds'>,
 ): Promise<CustomerPortalMeteringPointRow[]> {
+  const siteIds = sites.map((site) => site.id)
   if (siteIds.length === 0) return []
 
   const { data, error } = await supabaseService
@@ -381,7 +382,12 @@ export async function listPortalMeteringPoints(
     .limit(250)
 
   if (error) throw error
-  return (data ?? []) as CustomerPortalMeteringPointRow[]
+  const points = (data ?? []) as CustomerPortalMeteringPointRow[]
+  if (!context.companyId) return points
+  const former = await listFormerSupplyPoints<CustomerPortalMeteringPointRow & Record<string, unknown>>({
+    companyId: context.companyId, customerIds: context.customerIds, siteIds: takenOverSiteIds(sites), columns: 'id,customer_id,site_id,meter_point_id,grid_owner_id,price_area_code,status',
+  })
+  return [...points, ...former.filter((point) => !points.some((own) => own.id === point.id))]
 }
 
 export async function listPortalMeteringValues(
@@ -661,8 +667,7 @@ async function loadPortalDashboardBasis(context: CustomerPortalContext) {
     listPortalMonthlyConsumption(context),
   ])
 
-  const siteIds = sites.map((site) => site.id)
-  const meteringPoints = await listPortalMeteringPoints(siteIds)
+  const meteringPoints = await listPortalMeteringPoints(sites, context)
   const primaryCustomer = context.customers[0] ?? null
   const customerStatus = await readPortalCustomerStatus(context, {
     customer: primaryCustomer as Record<string, unknown> | null,

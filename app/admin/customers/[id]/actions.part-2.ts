@@ -558,7 +558,7 @@ export async function createSupplierSwitchRequestAction(
     },
   });
 
-  await startSupplierSwitch({
+  const started = await startSupplierSwitch({
     actorUserId: actor.id,
     customerId,
     switchRequestId: savedRequest.id,
@@ -572,14 +572,23 @@ export async function createSupplierSwitchRequestAction(
     companyId,
     customerId,
     siteId,
-    eventType: "supplier_switch.requested",
-    title: "Leverantörsbyte begärt",
-    message: "Leverantörsbyte har skapats och teknisk sändning startas.",
+    ...(started.ok
+      ? {
+          eventType: "supplier_switch.requested",
+          title: "Leverantörsbyte begärt",
+          message: "Leverantörsbyte har skapats och teknisk sändning startas.",
+          idempotencyKey: `supplier_switch.requested:${savedRequest.id}`,
+        }
+      : {
+          eventType: "supplier_switch.blocked",
+          title: "Leverantörsbyte skapat men inte skickat",
+          message: typeof started.message === "string" ? started.message : "Bytet är skapat men kan inte skickas än. Se vad som saknas på bytet.",
+          idempotencyKey: `supplier_switch.blocked:${savedRequest.id}:dispatch`,
+        }),
     payload: {
       supplier_switch_request_id: savedRequest.id,
       metering_point_id: meteringPoint.id,
     },
-    idempotencyKey: `supplier_switch.requested:${savedRequest.id}`,
   });
 
   revalidatePath(`/admin/customers/${customerId}`);

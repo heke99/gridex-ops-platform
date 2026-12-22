@@ -7,6 +7,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 const port = vi.hoisted(() => ({ rpc: vi.fn(), roster: vi.fn() }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: port.rpc } }))
+vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: () => {
+  const q = { in: () => q, lte: () => q, limit: async () => ({ data: [], error: null }) }
+  return q
+} }))
 vi.mock('@/lib/analytics/cron', async original => ({ ...await original<object>(), listAnalyticsCompanyIds: port.roster }))
 import { GET } from '@/app/api/cron/billing/invoice-deadlines/route'
 import { alertOverdueMeterValues, invoiceCadenceDeadlines, runInvoiceDeadlineControl } from '@/lib/billing/invoiceDeadlineControl'

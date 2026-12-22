@@ -10,7 +10,7 @@ import { PDFDocument } from 'pdf-lib'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemorySupabase, type MemoryRow } from './helpers/memorySupabase'
 
-const io = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof import('./helpers/memorySupabase').createMemorySupabase>, z03: vi.fn(), energy: vi.fn(), autoLink: vi.fn() }))
+const io = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof import('./helpers/memorySupabase').createMemorySupabase>, z03: vi.fn(), energy: vi.fn(), autoLink: vi.fn(), method: vi.fn(), brp: vi.fn(), masterdata: vi.fn(), masterdataState: vi.fn() }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }), headers: async () => new Headers() }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), unstable_cache: (fn: unknown) => fn }))
@@ -18,6 +18,10 @@ vi.mock('next/server', async (original) => ({ ...await original<Record<string, u
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: new Proxy({}, { get: (_target, key) => (io.db.client as unknown as Record<PropertyKey, unknown>)[key] }) }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => io.db.client }))
 vi.mock('@/lib/ediel/orchestrator', () => ({ prepareAndQueueEdielZ03: io.z03 }))
+// The signed sources are Ediel's own readers; they answer that everything is in place.
+vi.mock('@/lib/ediel/production/contractRequestedMethodSource', () => ({ readContractRequestedMethodSource: io.method }))
+vi.mock('@/lib/ediel/production/brpFieldSource', async (original) => ({ ...await original<Record<string, unknown>>(), prepareQualifiedBrpSource: io.brp }))
+vi.mock('@/lib/ediel/production/customerMasterdataSource', async (original) => ({ ...await original<Record<string, unknown>>(), prepareCustomerMasterdataSource: io.masterdata }))
 vi.mock('@/lib/energy/resolver', async (original) => ({ ...await original<Record<string, unknown>>(), resolveEnergyContext: io.energy }))
 vi.mock('@/lib/routes/routeDecisionEngine', async (original) => ({ ...await original<Record<string, unknown>>(), decideCommunicationRoute: async () => ({ decisionStatus: 'allowed', blockingReasons: [], warnings: [] }) }))
 vi.mock('@/lib/customer-contracts/autoSendSigningLink', () => ({ autoSendSigningLinkAfterCreate: io.autoLink }))
@@ -45,6 +49,7 @@ import { assessWebsiteApplicationReadiness } from '@/lib/website/applicationRevi
 import { normalizeRawApplication } from '@/lib/website/customerApplicationCore'
 import { onboardCanonicalWebsiteCustomerGraph } from '@/lib/website/customerApplicationOnboarding'
 import { resolveManualMailboxEnvironment } from '@/lib/email/manualOperationsMailbox'
+import { soleSignedContractId } from '@/lib/operations/soleSignedContract'
 import { openSwitchProgress } from '@/lib/operations/openSwitchProgress'
 import { intakeNextStep } from '@/lib/customers/intakeNextStep'
 import type { PublicContractOffer } from '@/lib/website/publicContracts'
@@ -137,11 +142,13 @@ beforeEach(() => {
   io.db = createMemorySupabase({ rpc: { canonical_onboard_customer_graph: onboard, gridex_actor_has_company_permission: () => true, gridex_refresh_customer_process_summary: () => null,
     gridex_create_supplier_switch_v1: createSwitchRow, gridex_commit_customer_site_address: commitAddress, gridex_can_write_company: () => true, gridex_register_contract_sales_channel_v1: () => ({ id: id(95), customer_kind: 'consumer' }),
     gridex_new_public_resource_reference: (args: MemoryRow) => `${args.p_prefix}_${randomUUID()}`, gridex_assert_contract_permission: () => null, gridex_manual_supplier_start_floor_v1: () => null, gridex_apply_waiting_facility_claims_v1: applyClaim, gridex_supply_start_after_other_customer_v1: () => afterOtherCustomer,
+    canonical_tenant_operation_decision: () => [{ allowed: true, reason_code: 'allowed' }], gridex_customer_masterdata_state_v1: io.masterdataState,
     gridex_list_held_supplier_switches_v1: listHeld, gridex_transition_supplier_switch_v1: transitionSwitch } })
   io.db.client.auth.getUser = (async () => ({ data: { user: { id: ACTOR } }, error: null })) as never
   const row = (table: string, values: MemoryRow) => io.db.rows(table).push(values)
   row('companies', { id: COMPANY, name: 'Syntetisk Elhandel AB', org_number: '556036-0793', status: 'active', is_active: true })
   row('company_memberships', { company_id: COMPANY, user_id: ACTOR, status: 'active', is_active: true, accepted_at: '2026-01-01T00:00:00Z', membership_role: 'admin', companies: { id: COMPANY, name: 'Syntetisk Elhandel AB', status: 'active' } })
+  row('ediel_production_state', { company_id: COMPANY, state: 'live', first_live_send_approved_at: '2026-12-01T00:00:00Z' })
   row('user_profiles', { id: ACTOR, user_status: 'active' })
   const owner = { id: GRID_OWNER, grid_owner_id: GRID_OWNER, name: 'Syntetiskt Nät AB', verification_status: 'verified', verified_for_customer_flow: true, can_start_supplier_switch: true, supplier_switch_ready: true, can_use_for_prodat: true, is_active: true }
   row('grid_owners', { ...owner, company_id: COMPANY })
@@ -149,6 +156,11 @@ beforeEach(() => {
   row('gridex_company_route_readiness_v', { company_id: COMPANY, grid_owner_id: GRID_OWNER, grid_owner_name: 'Syntetiskt Nät AB', message_family: 'PRODAT', message_code: 'Z03', environment: 'production', send_ready: true, blocker_code: null })
   row('electricity_suppliers', { id: id(5), company_id: COMPANY, name: 'Syntetisk Elhandel AB', org_number: '556036-0793', is_active: true, is_own_supplier: true })
   io.z03.mockResolvedValue({ id: 'queued' })
+  io.method.mockResolvedValue({ status: 'authorized' })
+  io.brp.mockResolvedValue({ status: 'authorized' })
+  io.masterdataState.mockReturnValue('authorized')
+  io.masterdata.mockResolvedValue({ customerIdentity: { id: '198112189876', qualifier: 'SE2', agency: '260' }, sourceKind: 'signed_contract_masterdata', sourceReference: 'syn', sourceDigest: 'syn',
+    endUserMasterdata: { nameParts: ['Syntetisk Kund'], streetParts: ['Exempelgatan 1'], postalCode: '12345', city: 'Exempelstad', country: 'SE' } })
   io.autoLink.mockResolvedValue({ status: 'sent', message: 'Skickad' })
   // The address lookup service answers with the owner, the grid area and the price area.
   io.energy.mockResolvedValue(ADDRESS_ANSWER)
@@ -270,6 +282,61 @@ describe('registrering', () => {
     expect(await contractIsSigned()).toMatchObject({ status: 'needs_review' })
     expect(requests()).toEqual([])
     expect(io.z03).not.toHaveBeenCalled()
+  })
+})
+
+// The company's activation, the signed sources and what the Z03 states.
+describe('sändningen av bytet', () => {
+  const state = () => io.db.rows('ediel_production_state')[0]
+  it('is built for production, with the invoicee and the fullmakt already on the request', async () => {
+    await register()
+    let stated: MemoryRow = {}
+    io.z03.mockImplementation(async () => { stated = JSON.parse(JSON.stringify((requests()[0].validation_snapshot as MemoryRow).portalData)); return { id: 'queued' } })
+    expect(await contractIsSigned()).toMatchObject({ status: 'completed' })
+    expect(io.z03.mock.calls[0][0]).toMatchObject({ environment: 'production' })
+    const poa = io.db.rows('powers_of_attorney')[0]
+    expect(stated).toMatchObject({ dependentConditionFacts: { invoiceeObjects: [{ source: { reference: `customer_contract:${io.db.rows('customer_contracts')[0].id}` } }] } })
+    expect(String(stated.powerOfAttorneyReference).length).toBeLessThanOrEqual(35)
+    expect(requests()[0].power_of_attorney_id).toBe(poa.id)
+  })
+  it.each<[string, () => void, string]>([
+    ['the company is not live', () => { state().state = 'test' }, 'production_not_activated'],
+    ['the first live send is not approved', () => { state().first_live_send_approved_at = null }, 'production_send_locked'],
+  ])('is stopped with the reason when %s, never sent as a test message, and continues by itself afterwards', async (_name, change, code) => {
+    await register(); change()
+    const outcome = await contractIsSigned()
+    expect(outcome.status).not.toBe('completed')
+    expect(JSON.stringify(outcome)).toContain(code)
+    expect(io.z03).not.toHaveBeenCalled()
+    Object.assign(state(), { state: 'live', first_live_send_approved_at: '2026-12-22T09:30:00Z' })
+    expect(await recheckHeldSupplierSwitches({ actorUserId: null })).toBeDefined()
+    expect(await runQueuedAgain()).toMatchObject({ status: 'completed' })
+    expectSwitchSent('switch', '2027-02-01')
+  })
+  it.each<[string, () => void, string]>([
+    ['measurement method', () => io.method.mockResolvedValue({ status: 'held', missing: ['x'] }), 'requested_method_source_missing'],
+    ['balance responsible party', () => io.brp.mockResolvedValue({ status: 'held', missing: ['x'] }), 'brp_source_missing'],
+    ['customer details', () => io.masterdataState.mockReturnValue('held'), 'customer_masterdata_source_missing'],
+  ])('shows the missing signed source for %s instead of "klart"', async (_name, change, code) => {
+    await register(); change()
+    const outcome = await contractIsSigned()
+    expect(outcome.status).not.toBe('completed'); expect(JSON.stringify(outcome)).toContain(code)
+    expect(io.z03).not.toHaveBeenCalled()
+  })
+  it('names the facility\'s only signed contract, and chooses none between two', async () => {
+    const contract = (n: number, more: MemoryRow = {}) => io.db.rows('customer_contracts').push({ id: id(n), company_id: COMPANY, customer_id: id(90), customer_site_id: id(91), site_id: id(91), status: 'signed', ...more })
+    const read = () => soleSignedContractId(io.db.client as never, { companyId: COMPANY, customerId: id(90), siteId: id(91) })
+    contract(70, { company_id: id(99) }); contract(71, { status: 'draft' }); contract(72, { customer_site_id: id(92), site_id: id(92) })
+    expect(await read()).toBeNull()
+    contract(73); expect(await read()).toBe(id(73))
+    contract(74); expect(await read()).toBeNull()
+  })
+  it('a Z03 that fails to build once is sent at the next attempt', async () => {
+    await register()
+    io.z03.mockRejectedValueOnce(new Error('Synthetic build failure'))
+    await contractIsSigned().catch(() => undefined)
+    expect(await runQueuedAgain()).toMatchObject({ status: 'completed' })
+    expect(io.z03).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -876,7 +943,8 @@ describe('pågående egen leverans', () => {
     await start()
     if (label.includes('automatiken')) expect(await runQueuedSwitchJobs()).toMatchObject({ status: 'completed' })
     expect(plans()).toEqual([])
-    expect(requests()).toMatchObject([{ request_type: 'switch' }])
+    // The database refuses an active request without its exact contract.
+    expect(requests()).toMatchObject([{ request_type: 'switch', customer_contract_id: newContract().id }])
   })
 
   it('uppladdat signerat avtal: the contract takes over the supply', async () => {

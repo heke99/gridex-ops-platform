@@ -20,6 +20,7 @@ import PortalInvoiceCreditDeduction from '@/app/portal/fakturor/_components/Port
 import { consumerPriceLines, describedWithTerm, orePerKwh } from '@/lib/billing/consumerPriceDisplay'
 import { portalInvoiceIsConsumer, portalInvoiceLegalInformation } from '@/lib/billing/portalInvoiceLegalInformation'
 import { ESTIMATED_INVOICE_NOTICE, ESTIMATED_INVOICE_TITLE, hasEstimatedConsumption } from '@/lib/billing/estimatedConsumptionText'
+import { readInvoicePayments } from '@/lib/billing/invoicePayments'
 import { AMOUNT_TO_PAY_LABEL, INVOICE_AMOUNT_LABEL, invoiceAmountDue } from '@/lib/billing/creditDisplay'
 
 export const dynamic = 'force-dynamic'
@@ -68,7 +69,15 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
     && invoicedTotal > 0
   // QB8-1 (owner decision 2026-12-19): the amount to pay after credit notes deducted on this invoice; a credit
   // note issued against this invoice never reduces it (it is deducted on a later invoice).
-  const amountDue = invoiceAmountDue(invoice)
+  // Payments the company has registered. Without an answer the amount to pay is the invoice's own.
+  const registered = context.companyId && !isPriceSeries ? await readInvoicePayments(context.companyId, [invoice.id]).catch(error => {
+    console.error('portal_invoice_payments_failed', { code: (error as { code?: unknown })?.code ?? null })
+    return null
+  }) : null
+  const partlyPaid = registered?.get(invoice.id)
+  const paidPart = partlyPaid && partlyPaid.paid > 0 && partlyPaid.paid < partlyPaid.toPay ? partlyPaid.paid : 0
+  const ownAmountDue = invoiceAmountDue(invoice)
+  const amountDue = ownAmountDue === null ? null : Math.round((ownAmountDue - paidPart) * 100) / 100
   const paymentDueAfterCredit = paymentDue && amountDue !== null && amountDue > 0
   const headlineAmount = paymentDueAfterCredit ? amountDue : invoice.amount_inc_vat
   const amountLabel = isPriceSeries ? 'Fakturabelopp (TEST)' : paymentDueAfterCredit ? AMOUNT_TO_PAY_LABEL : INVOICE_AMOUNT_LABEL
@@ -213,6 +222,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
               <div className="flex justify-between gap-4 border-t border-slate-200 pt-3"><span>Totalt</span><strong>{invoiceMoney(invoice.amount_inc_vat)}</strong></div>
               <PortalInvoiceCreditDeduction invoice={invoice} className="text-right text-slate-700" />
               <div className="flex justify-between gap-4"><span>Utfärdad</span><strong>{formatDate(invoice.issued_at)}</strong></div>
+              {paidPart > 0 ? <div className="flex justify-between gap-4"><span>Betalt hittills</span><strong>{invoiceMoney(paidPart)}</strong></div> : null}
               <div className="flex justify-between gap-4"><span>Betald</span><strong>{formatDate(invoice.paid_at)}</strong></div>
             </div>
           </div>

@@ -14,6 +14,11 @@ import InvoiceCorrectionPreparationPanel from './InvoiceCorrectionPreparationPan
 import InvoiceCreditFlowPanel from './InvoiceCreditFlowPanel'
 import { CREDITABLE_INVOICE_STATUSES, readInvoiceCreditFlow, type InvoiceCreditFlow } from '@/lib/billing/invoiceCreditFlow'
 import { CREDIT_DEDUCTION_APPROVAL_PERMISSION } from '@/lib/billing/creditDeductionApproval'
+import { InvoicePayments } from '@/components/admin/billing/InvoicePayments'
+import { INVOICE_PAYMENT_PERMISSION, readInvoicePayments } from '@/lib/billing/invoicePayments'
+import { registeredPaymentText, type InvoicePaymentStatus } from '@/lib/billing/invoicePaymentStatus'
+import { invoicePaymentText } from '@/lib/billing/customerInvoiceList'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import InvoiceCreditDeductionRows from '@/components/admin/billing/InvoiceCreditDeductionRows'
 
 export const dynamic = 'force-dynamic'
@@ -140,6 +145,19 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
     }
   }
 
+  // Payments that staff register when the provider does not report them.
+  let payments: { status: InvoicePaymentStatus | null; canRegister: boolean } | 'unavailable' | null = null
+  if (invoiceId && UUID_PATTERN.test(invoiceId) && invoice.company_id === companyId && text(invoice.invoice_number) && invoice.status !== 'draft') {
+    try {
+      const status = (await readInvoicePayments(companyId, [invoiceId])).get(invoiceId) ?? null
+      payments = { status, canRegister: Boolean(status?.takesPayments) && await canPresentOperationalAction([INVOICE_PAYMENT_PERMISSION], companyId) }
+    } catch (error) {
+      unstable_rethrow(error)
+      console.error('invoice_payments_failed', { code: (error as { code?: unknown })?.code ?? null })
+      payments = 'unavailable'
+    }
+  }
+
   return (
     <div className="min-h-screen bg-slate-50/60">
       <AdminHeader
@@ -219,6 +237,15 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
           <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
             Behörigheten för rättelseunderlaget kunde inte kontrolleras. Läs om sidan.
           </p>
+        ) : null}
+        {payments && invoiceId ? (
+          <section aria-labelledby="invoice-payments" className="space-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
+            <h2 id="invoice-payments" className="font-semibold text-slate-950">Betalning</h2>
+            {payments === 'unavailable' ? <p role="status" className="text-amber-950">Betalningarna kunde inte läsas. Läs om sidan.</p> : <>
+              <p>{registeredPaymentText(payments.status) ?? invoicePaymentText({ status: invoice.status, paidAt: invoice.paid_at, providerStatus: detail.item.provider_status })}</p>
+              <InvoicePayments invoiceId={invoiceId} status={payments.status} canRegister={payments.canRegister} today={currentStockholmCalendarDate()} />
+            </>}
+          </section>
         ) : null}
         {creditFlow === 'unavailable' ? (
           <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Kreditnotor och rättelser kunde inte läsas. Läs om sidan.</p>

@@ -3,13 +3,16 @@ import Link from 'next/link'
 import { CUSTOMER_INVOICE_LIST_LIMIT, readCustomerInvoiceList, type CustomerInvoiceListRow } from '@/lib/billing/customerInvoiceList'
 import { INVOICE_REBILL_PERMISSION } from '@/lib/billing/invoiceRebill'
 import { canPresentOperationalAction } from '@/lib/admin/actionPresentation'
+import { InvoicePayments } from '@/components/admin/billing/InvoicePayments'
+import { INVOICE_PAYMENT_PERMISSION } from '@/lib/billing/invoicePayments'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { InvoiceRebillForm, InvoiceRebillStatus } from '@/components/admin/billing/InvoiceRebill'
 import { formatSek } from '@/lib/format/money'
 import { SectionCard } from './billing-metering/shared'
 
-export function CustomerInvoicesView({ rows, canRebill = false }: { rows: CustomerInvoiceListRow[] | null; canRebill?: boolean }) {
+export function CustomerInvoicesView({ rows, canRebill = false, canRegisterPayment = false }: { rows: CustomerInvoiceListRow[] | null; canRebill?: boolean; canRegisterPayment?: boolean }) {
   return (
-    <section data-testid="customer-invoices">
+    <section id="fakturor" data-testid="customer-invoices" className="scroll-mt-36">
       <SectionCard title="Kundens fakturor" description="Öppna fakturan för att se hela underlaget, kreditera eller rätta den.">
         {rows === null ? <p role="status" className="text-sm text-slate-700">Fakturorna kunde inte läsas just nu. Läs om sidan.</p>
           : rows.length === 0 ? <p className="text-sm text-slate-700">Kunden har inga fakturor.</p> : (
@@ -36,6 +39,7 @@ export function CustomerInvoicesView({ rows, canRebill = false }: { rows: Custom
                       <td className="py-2 pr-4 text-right tabular-nums">{row.amountIncVat === null ? '–' : formatSek(row.amountIncVat)}</td>
                       <td className="py-2 pr-4">
                         <div>{row.payment}</div>
+                        <InvoicePayments invoiceId={row.id} status={row.payments} canRegister={canRegisterPayment} today={currentStockholmCalendarDate()} />
                         {row.creditedIncVat !== null ? <div className="text-xs text-slate-600">Krediterat med kreditnota: {formatSek(row.creditedIncVat)}</div> : null}
                         {row.deductedIncVat !== null ? (
                           <div className="text-xs text-slate-600">Avdragen kredit: {formatSek(row.deductedIncVat)}{row.amountToPay !== null ? `. Att betala: ${formatSek(row.amountToPay)}` : ''}</div>
@@ -61,13 +65,14 @@ const canBeRebilled = (row: CustomerInvoiceListRow) => row.fullyCredited && !row
 /** Renders nothing without billing read permission or a company. */
 export default async function CustomerInvoicesCard({ companyId, customerId, canReadBilling }: { companyId: string | null | undefined; customerId: string; canReadBilling: boolean }) {
   if (!canReadBilling || !companyId) return null
-  let rows: CustomerInvoiceListRow[] | null = null, canRebill = false
+  let rows: CustomerInvoiceListRow[] | null = null, canRebill = false, canRegisterPayment = false
   try {
     rows = await readCustomerInvoiceList(companyId, customerId)
     canRebill = rows.some(canBeRebilled) && await canPresentOperationalAction([INVOICE_REBILL_PERMISSION], companyId)
+    canRegisterPayment = rows.some(row => row.payments?.takesPayments) && await canPresentOperationalAction([INVOICE_PAYMENT_PERMISSION], companyId)
   } catch (error) {
     // The rest of the customer card stays usable; the failure is visible in the card and in the server log.
     console.error('customer_invoice_list_failed', { code: (error as { code?: unknown })?.code ?? null })
   }
-  return <CustomerInvoicesView rows={rows} canRebill={canRebill} />
+  return <CustomerInvoicesView rows={rows} canRebill={canRebill} canRegisterPayment={canRegisterPayment} />
 }

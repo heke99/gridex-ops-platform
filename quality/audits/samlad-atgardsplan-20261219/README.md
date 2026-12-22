@@ -199,6 +199,21 @@ S = samordnaren har läst kodvägen själv. G = granskarens fynd, ska bekräftas
 
 **Struket:** "Spärr före byte utan styrkt nätavtal" (AVT-091). Nätägarens svar på Z03 är kontrollen.
 
+**Öppet hinder i Ediel-zonen (ägaren 2026-12-22: vänta med överlämningen)**
+
+`lib/ediel/prodat/compatAdapter.ts:645-673` kräver tre signerade underlag per avtal (mätmetod, balansansvarig, kundens uppgifter) innan Z03 byggs. Ingen kod, migrering eller skärm skriver nyckel- och registertabellerna bakom dem (`gridex_brp_changes.registry_grounds`, `issuer_keys` och representationerna i `gridex_brp_declaration_intake`, `gridex_contract_source_intake`, `gridex_network_registry_sources`). Det gäller även grenen i #1607. **Inget skarpt byte kan skickas förrän detta är löst.** Förslag: ta uppgifterna ur det signerade avtalet och bolagets sparade balansansvariga, om Ediels regler tillåter det. Vidare: från 2027-04-01 kräver koden regelpaketet E2SE7A, som saknas i ops-dev.
+
+Fler punkter i Ediel-zonen, funna av kundresetestet (oförändrade av oss):
+
+1. `lib/ediel/routeProfileProductionReadiness.ts:287-292, 348-364`: en ny väg kan aldrig godkännas, eftersom "inte godkänd" i sig är ett hinder. Åtgärderna i `app/admin/ediel/route-readiness/actions.ts` används inte av någon sida.
+2. Samma fil, `228-229, 301`: låsstatus läses ur en kopia som inte uppdateras efter godkänd första sändning.
+3. `lib/ediel/routeMaterializer.ts:130`, `route-readiness/actions.ts:22`, vyn `gridex_company_route_readiness_v` och `gridex_materialize_company_operational_routes`: PRODAT utan kod blir Z01, och indexet `ediel_route_profiles_platform_actor_route_uidx` tillåter bara en kod per väg. Inget skriver Z03.
+4. `lib/ediel/flows/prodatSwitch.ts:142, 188` och `compatAdapter.ts` ca 639: det tysta standardvärdet "test" bör bli ett fel. Vår kod skickar nu alltid miljön.
+5. `lib/ediel/flows/shared.ts:138`: en kvarbliven testbegäran utan meddelande stoppar samma byte i produktion.
+6. `lib/ediel/production/contractInvoicee.ts`: postnummer och land normaliseras inte.
+7. `app/admin/platform/go-live/[companyId]/route-wizard/actions.ts` skapar vägen med "PRODAT", men `routeDecisionEngine` väntar "23-DDQ-PRODAT".
+8. `__tests__/ediel-z03-dispatch-window.test.ts` (låst för oss) behöver tre mockar för de nya kontrollerna, annars är tre fall röda: `resolveSwitchEnvironment` → `{ ok: true, environment: input.requested ?? 'production' }`, `ensureSwitchSendBasis` → `{ ok: true, written: false }`, `missingSwitchSignedSources` → `[]`. Med dem är filen grön, 33 av 33.
+
 **Vid driftsättning, utöver 3.1**
 
 - Migreringar och kod läggs ut tillsammans. `875000` går efter koden.

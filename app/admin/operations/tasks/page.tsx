@@ -1,4 +1,4 @@
-import { customerRefundsPath, WITHDRAWAL_FOLLOWUP_TASK_TYPE, withdrawalDecisionHref } from '@/lib/customer-contracts/withdrawalDecision'
+import { customerInvoicesPath, customerRefundsPath, WITHDRAWAL_FOLLOWUP_TASK_TYPE, withdrawalDecisionHref } from '@/lib/customer-contracts/withdrawalDecision'
 import {
  ACTIVE_SUPPLY_END_TASK_STATUSES, SUPPLY_END_REVIEW_READ, SUPPLY_END_TASK_CONFIRMATION_COPY,
  SUPPLY_END_TASK_REVIEW_COPY, SUPPLY_END_TASK_TYPE, SUPPLY_END_TASK_UNVERIFIED_COPY,
@@ -43,14 +43,16 @@ type TasksPageProps = {
  }>
 }
 
-const LAST_DAY_TASK_TYPES = new Set([SUPPLY_END_TASK_TYPE, 'invoice_deadline'])
+/** The text before the last day the law allows. */
+const LAST_DAY_TASK_TYPES = new Map([[SUPPLY_END_TASK_TYPE, 'Sista dag för fakturan enligt lag'], ['invoice_deadline', 'Sista dag för fakturan enligt lag'],
+  ['customer_refund', 'Pengarna ska vara tillbaka hos kunden senast'], ['invoice_payment_check', 'Pengarna ska vara tillbaka hos kunden senast']])
 
 function taskTypeLabel(value: string): string {
  const labels: Record<string, string> = {
    power_of_attorney_missing: 'Fullmakt saknas', power_of_attorney_not_signed: 'Fullmakt behöver signeras',
    metering_point_missing: 'Mätpunkt saknas', meter_point_id_missing: 'Mätpunktsnummer saknas',
    grid_owner_missing: 'Nätägare saknas', grid_area_missing: 'Nätområde saknas', price_area_missing: 'Elområde saknas',
-   final_invoice_pending: 'Slutfaktura', invoice_deadline: 'Sista dag för faktura', manual_invoice_line_left: 'Manuell avgift utan faktura', customer_refund: 'Återbetalning till kund', contract_metering_point: 'Mätpunkt för signerat avtal',
+   final_invoice_pending: 'Slutfaktura', invoice_deadline: 'Sista dag för faktura', manual_invoice_line_left: 'Manuell avgift utan faktura', customer_refund: 'Återbetalning till kund', invoice_payment_check: 'Kontrollera kundens betalning', invoice_payment_reversed: 'Rättad betalning', invoice_correction_manual: 'Kreditera eller rätta faktura', contract_metering_point: 'Mätpunkt för signerat avtal',
    current_supplier_missing: 'Nuvarande elhandlare saknas', move_in_date_missing: 'Inflyttningsdatum saknas', supply_start_type_unclear: 'Välj byte, inflyttning eller övertagande',
  }
  return labels[value] ?? 'Uppgift att följa upp'
@@ -63,10 +65,11 @@ function lastDayLabel(task: CustomerOperationTaskRow): string | null {
 }
 
 function LastDay({ task }: { task: CustomerOperationTaskRow }) {
- const day = LAST_DAY_TASK_TYPES.has(task.task_type) && ACTIVE_SUPPLY_END_TASK_STATUSES.includes(task.status) ? lastDayLabel(task) : null
+ const label = LAST_DAY_TASK_TYPES.get(task.task_type)
+ const day = label && ACTIVE_SUPPLY_END_TASK_STATUSES.includes(task.status) ? lastDayLabel(task) : null
  if (!day) return null
  const passed = day < stockholmDateForInstant(new Date().toISOString())
- return <p className={`mt-1 text-sm font-semibold ${passed ? 'text-red-700' : 'text-slate-900'}`}>Sista dag för fakturan enligt lag: {day}{passed ? ' (har passerat)' : ''}</p>
+ return <p className={`mt-1 text-sm font-semibold ${passed ? 'text-red-700' : 'text-slate-900'}`}>{label}: {day}{passed ? ' (har passerat)' : ''}</p>
 }
 
 function statusStyle(status: string): string {
@@ -658,10 +661,10 @@ export default async function AdminOperationsTasksPage({
 
  <td className="px-6 py-4">
  {canReadCustomer ? <Link
- href={task.task_type === 'customer_refund' ? customerRefundsPath(task.customer_id) : `/admin/customers/${task.customer_id}`}
+ href={task.task_type === 'customer_refund' ? customerRefundsPath(task.customer_id) : task.task_type === 'invoice_payment_check' ? customerInvoicesPath(task.customer_id) : `/admin/customers/${task.customer_id}`}
  className="text-sm font-medium text-slate-700 underline-offset-4 hover:underline "
  >
- {task.task_type === 'customer_refund' ? 'Registrera utbetalningen' : 'Öppna kundkort'}
+ {task.task_type === 'customer_refund' ? 'Registrera utbetalningen' : task.task_type === 'invoice_payment_check' ? 'Öppna kundens fakturor' : 'Öppna kundkort'}
  </Link> : <span className="text-xs text-slate-600">Kundkortet kräver läsbehörighet.</span>}
  </td>
 

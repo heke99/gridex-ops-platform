@@ -2,6 +2,7 @@
 // paid back when no invoice can come. Never both. Complete schema, commands run as service_role.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest'
+import { readMigration } from './helpers/canonicalPgliteSchema'
 import { asRole, createWaveDatabase, insertFixture } from './helpers/waveDatabase'
 
 const id = (n: number) => `99510000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
@@ -49,6 +50,9 @@ const endContracts = async () => {
 
 beforeAll(async () => {
   db = await createWaveDatabase()
+  for (const [file, table] of [['20261001070000_ediel_finance_copy_class_retention.sql', 'finance_class_catalog'], ['20261001071000_ediel_invoice_file_copy_class_retention.sql', 'invoice_file_catalog']]) {
+    await db.exec(new RegExp(`INSERT INTO gridex_ediel_retention\\.${table} VALUES[\\s\\S]*?;`).exec(readMigration(file))![0])
+  }
   for (const [company, slug] of [[A, 'a'], [B, 'b']]) await insertFixture(db, 'public.companies', { id: company, name: `Bolag ${slug}`, slug: `bolag-${slug}`, status: 'active', is_active: true, is_paused: false })
   for (const [key, company] of [[customer, A], [stranger, A], [foreign, B]]) await insertFixture(db, 'public.customers', { id: key, company_id: company, customer_type: 'private', status: 'active' })
   for (const [key, company, owner, status] of [[oldContract, A, customer, 'terminated'], [newContract, A, customer, 'active'], [strangerContract, A, stranger, 'active'], [foreignContract, B, foreign, 'active']]) {
@@ -65,6 +69,8 @@ beforeAll(async () => {
   await insertFixture(db, 'public.user_profiles', { id: staff, full_name: 'Anna Andersson' })
   await db.exec(`create or replace function public.gridex_actor_has_company_permission(p_actor_user_id uuid, p_company_id uuid, p_permission text) returns boolean language sql stable security definer set search_path = pg_catalog as
     $$ select p_company_id = '${A}' and (p_actor_user_id = '${staff}' and p_permission = 'billing_adjustment.full_credit_decide' or p_actor_user_id = '${clerk}' and p_permission = 'billing_underlay.write') $$`)
+  // Only what the customer has paid is paid back.
+  await service<Json>('public.gridex_register_invoice_payment_v1($1,$2,$3,$4,$5::date,$6,$7)', [A, original, staff, id(77), '2026-12-05', 1000, 'BG 1'])
 }, 300000)
 afterAll(async () => { await db?.close() })
 beforeEach(async () => { await db.exec('begin') })

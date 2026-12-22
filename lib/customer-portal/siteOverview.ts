@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { listFormerSupplyPoints, takenOverSiteIds, withOwnFacilityId } from '@/lib/customer-portal/formerSupplyPoints'
 import { decodePortalCursor, encodePortalCursor, PortalCursorError, type PortalCursorTuple } from '@/lib/customer-portal/keysetPagination'
 import type { CustomerPortalContext, CustomerPortalMeteringPointRow, CustomerPortalSiteRow } from '@/lib/customer-portal/types'
 import { InvalidReadModelResponseError } from '@/lib/read-models/readResult'
@@ -7,7 +8,7 @@ import { isUuid } from '@/lib/validation/uuid'
 
 const SITE_PAGE_SIZE = 24
 const POINT_BATCH_SIZE = 250
-const SITE_COLUMNS = 'id,company_id,customer_id,created_at,site_name,facility_id,street,postal_code,city,grid_owner_id,price_area_code,status,annual_consumption_kwh'
+const SITE_COLUMNS = 'id,company_id,customer_id,created_at,site_name,facility_id,former_facility_id,street,postal_code,city,grid_owner_id,price_area_code,status,annual_consumption_kwh'
 const POINT_COLUMNS = 'id,company_id,customer_id,site_id,created_at,meter_point_id,grid_owner_id,price_area_code,status'
 
 function tuple(row: { id: string; created_at: string }): PortalCursorTuple {
@@ -55,7 +56,8 @@ export async function listPortalSiteOverviewPage(context: CustomerPortalContext,
     last = tuple(row)
     seen.add(row.id)
   }
-  return { sites: data as CustomerPortalSiteRow[], nextCursor: last && total > data.length ? encodePortalCursor({ ...scope, tuple: last }) : null }
+  const sites = (data as CustomerPortalSiteRow[]).map(withOwnFacilityId)
+  return { sites, nextCursor: last && total > data.length ? encodePortalCursor({ ...scope, tuple: last }) : null }
 }
 
 export async function listPortalSiteOverviewMeteringPoints(
@@ -89,8 +91,12 @@ export async function listPortalSiteOverviewMeteringPoints(
       seen.add(row.id)
       points.push(row)
     }
-    if (total === data.length) return points
+    if (total === data.length) break
   }
+  const former = await listFormerSupplyPoints<CustomerPortalMeteringPointRow & { customer_id: string }>({
+    companyId, customerIds: [...new Set(siteCustomers.values())], siteIds: takenOverSiteIds(sites), columns: POINT_COLUMNS,
+  })
+  return [...points, ...former.filter(point => !seen.has(point.id) && point.site_id !== null && siteCustomers.get(point.site_id) === point.customer_id)]
 }
 
 /** Tenant-scoped display names of the grid owners referenced by the given sites. Unreadable or foreign rows are omitted. */

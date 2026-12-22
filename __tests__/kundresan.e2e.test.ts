@@ -14,8 +14,6 @@
 //  - Ediels externa godkännande: bytet skickas i Ediels testmiljö, eftersom produktion kräver ett godkännande utanför systemet.
 //    Därför läggs bolagets Ediel-identitet och förmågan ediel_test in av plattformen.
 //  - Plattformens personal, bolagets första användare, rollernas behörigheter och hemligheter för schemalagda jobb: driftsättning.
-//  - Underlaget om fakturamottagare och fullmaktens referens på bytet (FYND F17/F18, Ediel-zonen): ingen kod skriver dem, Z03 kräver dem.
-//    De hämtas ur resans eget avtal och egen fullmakt, se helpers/kundresan/ediel.ts.
 //  - Spotpriserna: börsens svar. Import och låsning är riktiga.
 //  - Bolagets fakturanummerserie: driftsättningssteg utan skärm, se helpers/kundresan/faktura.ts.
 //  - Rollernas behörigheter är de som ops-dev har, se helpers/kundresan/roller.ts. Bara plattformens administratör får publicera
