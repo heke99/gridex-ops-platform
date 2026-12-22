@@ -1,5 +1,6 @@
 'use server'
 
+import { databaseRefusal } from '@/lib/errors/databaseRefusals'
 import { revalidatePath } from 'next/cache'
 import { unstable_rethrow } from 'next/navigation'
 import { isPlatformAdminContext, requireCompanyScopedActionAccess } from '@/lib/admin/guards'
@@ -35,7 +36,7 @@ function failure(error: unknown, fallback: string): CompanySenderTaxActionState 
   if (error instanceof Error && /behörighet|Forbidden|Unauthorized|pausat/.test(error.message)) {
     return { ok: false, message: 'Du saknar behörighet att ändra bolagets inställningar.' }
   }
-  return { ok: false, message: fallback }
+  return { ok: false, message: databaseRefusal(error)?.message ?? fallback }
 }
 
 export async function saveCompanyFTaxAction(

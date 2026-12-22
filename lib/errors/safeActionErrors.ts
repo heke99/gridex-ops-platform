@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { contractDatabaseErrorMessage } from '@/lib/contracts/lifecycleErrors'
+import { databaseRefusal } from '@/lib/errors/databaseRefusals'
 import { redactLogText, safeLogError, sanitizeLogMetadata } from '@/lib/logging/redaction'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -109,6 +110,8 @@ function safeContractErrorWithReference(
   if (isDeploymentMigrationDrift(error)) {
     return withReference('Avtalet kunde inte behandlas eftersom databasen inte är synkroniserad med den här versionen.', reference)
   }
+  const refusal = databaseRefusal(error)
+  if (refusal) return withReference(refusal.message, reference)
   const lifecycleMessage = contractDatabaseErrorMessage(error)
   if (lifecycleMessage) return withReference(lifecycleMessage, reference)
   if (/contract_permission_denied|Du saknar behörigheten|\bForbidden\b|\bUnauthorized\b/i.test(message)) {

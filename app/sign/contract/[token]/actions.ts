@@ -4,6 +4,7 @@ import { headers } from 'next/headers'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { finalizeOnlineContractSignature, loadOnlineSignatureReceipt, onlineSignatureFailureCode } from '@/lib/customer-contracts/onlineSigning'
 import { acknowledgeSigningSalesChannel } from '@/lib/customer-contracts/salesChannelStore'
+import { signingRefusalReason } from '@/lib/customer-contracts/signingRefusal'
 import { TemplateSigningChoiceError } from '@/lib/customer-contracts/templateSigningChoices'
 
 function firstForwardedIp(value: string | null): string | null {
@@ -63,7 +64,8 @@ export async function signContractAction(formData: FormData) {
         code: onlineSignatureFailureCode(error),
         receiptRead: receipt.read,
       })
-      redirect(`/sign/contract/${token}?error=${receipt.read ? 'not_signed' : 'outcome_unknown'}`)
+      const reason = receipt.read ? signingRefusalReason(error) : null
+      redirect(`/sign/contract/${token}?error=${receipt.read ? 'not_signed' : 'outcome_unknown'}${reason ? `&reason=${reason}` : ''}`)
     }
   }
 

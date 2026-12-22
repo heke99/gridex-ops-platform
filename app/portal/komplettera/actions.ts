@@ -8,6 +8,7 @@ import {
   PORTAL_COMPLETION_EMPTY_MESSAGE,
   PORTAL_COMPLETION_FAILED_MESSAGE,
   PORTAL_COMPLETION_OWNER_ONLY_MESSAGE,
+  portalCompletionRefusalMessage,
 } from "@/lib/customer-portal/completionFlash";
 import { facilityIdFromInput, facilityIdInputIssue } from "@/lib/identity/gsrn";
 import { supabaseService } from "@/lib/supabase/service";
@@ -71,7 +72,7 @@ export async function submitPortalCompletionAction(formData: FormData) {
   if (facilityIssue) blocked(facilityIssue);
 
   let caseId: string | undefined;
-  let ownerRequired = false;
+  let refusal = PORTAL_COMPLETION_FAILED_MESSAGE;
   try {
     const { data, error } = await (supabaseService as unknown as PortalCompletionRpc)
       .rpc("gridex_submit_portal_completion_v1", {
@@ -79,11 +80,10 @@ export async function submitPortalCompletionAction(formData: FormData) {
         p_attempt_id: attempt, p_site_id: siteId || null, p_type: completionType, p_payload: payload,
       });
     if (!error) caseId = data?.caseId;
-    else ownerRequired = /portal_intake_owner_required/.test(String((error as { message?: unknown }).message ?? ""));
+    else refusal = portalCompletionRefusalMessage(error);
   } catch (error) {
     unstable_rethrow(error);
   }
-  if (ownerRequired) blocked(PORTAL_COMPLETION_OWNER_ONLY_MESSAGE);
-  if (!caseId || !isUuid(caseId)) blocked(PORTAL_COMPLETION_FAILED_MESSAGE);
+  if (!caseId || !isUuid(caseId)) blocked(refusal);
   redirect(`/portal/arenden/${caseId}`);
 }

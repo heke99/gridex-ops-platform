@@ -19,6 +19,7 @@ function outcomeForError(error: unknown, contractId: string): string {
   if (message === 'portal_withdrawal_period_passed') return 'forsent'
   if (message === 'portal_withdrawal_already_registered') return 'finns'
   if (message === 'portal_withdrawal_no_withdrawal_right') return 'saknas'
+  if (message === 'portal_withdrawal_contract_ended') return 'avslutat'
   return 'fel'
 }
 

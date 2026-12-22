@@ -10,6 +10,7 @@ import {
   readOpenContractFacilityConflict,
   registerContractSendFacility,
 } from '@/lib/customer-contracts/contractFacilityWriteBack'
+import { databaseRefusal } from '@/lib/errors/databaseRefusals'
 import { assertContractTenant, loadCustomerTenantContext } from '@/lib/tenant/entityGuards'
 import { isUuid } from '@/lib/validation/uuid'
 
@@ -82,7 +83,7 @@ export async function confirmContractFacilityValuesAction(formData: FormData) {
   } catch (error) {
     unstable_rethrow(error)
     console.error('[contracts] facility confirm failed', { companyId: s.companyId, contractId: s.contractId })
-    target = signaturePage(s.customerId, s.contractId, 'warning', FAILED)
+    target = signaturePage(s.customerId, s.contractId, 'warning', databaseRefusal(error)?.message ?? FAILED)
   }
   redirect(target)
 }
@@ -99,7 +100,7 @@ export async function keepContractFacilityValuesAction(formData: FormData) {
   } catch (error) {
     unstable_rethrow(error)
     console.error('[contracts] facility keep failed', { companyId: s.companyId, contractId: s.contractId })
-    target = signaturePage(s.customerId, s.contractId, 'warning', FAILED)
+    target = signaturePage(s.customerId, s.contractId, 'warning', databaseRefusal(error)?.message ?? FAILED)
   }
   redirect(target)
 }

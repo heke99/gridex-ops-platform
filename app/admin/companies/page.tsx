@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+import { databaseRefusalLink } from '@/lib/errors/databaseRefusals'
 import {
   getCompanyStatusCopy,
   listCompanyGovernanceSummaries,
@@ -30,14 +31,15 @@ function firstSearchValue(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value
 }
 
-function buildCompaniesActionRedirect(result: { ok: boolean; message: string }) {
+function buildCompaniesActionRedirect(result: { ok: boolean; message: string; refusalCode?: string }) {
   const key = result.ok ? 'success' : 'error'
   const message = result.message || (result.ok ? 'Åtgärden sparades.' : 'Åtgärden kunde inte sparas.')
-  return `/admin/companies?${key}=${encodeURIComponent(message)}`
+  return `/admin/companies?${key}=${encodeURIComponent(message)}${result.refusalCode ? `&orsak=${encodeURIComponent(result.refusalCode)}` : ''}`
 }
 
-function ActionBanner({ success, error }: { success?: string; error?: string }) {
+function ActionBanner({ success, error, refusalCode }: { success?: string; error?: string; refusalCode?: string }) {
   if (!success && !error) return null
+  const link = success ? null : databaseRefusalLink(refusalCode)
 
   return (
     <div
@@ -48,6 +50,7 @@ function ActionBanner({ success, error }: { success?: string; error?: string }) 
       }
     >
       {success ?? error}
+      {link ? <Link href={link.href} className="mt-2 block underline">{link.label}</Link> : null}
     </div>
   )
 }
@@ -167,7 +170,7 @@ export default async function CompaniesPage({
       />
 
       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
-        <ActionBanner success={actionSuccess} error={actionError} />
+        <ActionBanner success={actionSuccess} error={actionError} refusalCode={firstSearchValue(resolvedSearchParams.orsak)} />
 
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatBox label="Bolag" value={companies.length} />
