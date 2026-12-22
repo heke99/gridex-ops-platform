@@ -62,16 +62,16 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
               </p>
               {row.status !== 'resolved' && typeof row.outcome.result === 'string' && RULE_REVIEW_RESULTS[row.outcome.result] ? <p className="text-sm">{RULE_REVIEW_RESULTS[row.outcome.result]}</p> : null}
               {row.resolution ? <p className="text-sm">Beslut: {row.resolution}{row.resolution_reference ? ` (${row.resolution_reference})` : ''}</p> : null}
-              {row.status !== 'resolved' && (isDocumentableRule(row.rule_id) || ['Sak.S07', 'J13'].includes(row.rule_id)) && row.subject_type !== 'supply_settlement_class' ? <FactForm reviewId={row.id} ruleId={row.rule_id} documentation={row.documentation} reports={reports} /> : null}
+              {row.status !== 'resolved' && (isDocumentableRule(row.rule_id) || ['Sak.S07', 'J13', 'J12'].includes(row.rule_id)) && row.subject_type !== 'supply_settlement_class' ? <FactForm reviewId={row.id} ruleId={row.rule_id} documentation={row.documentation} reports={reports} /> : null}
               {row.status !== 'resolved' ? (
                 <div className="flex flex-wrap items-end gap-3 text-sm">
                   {row.responsible_user_id !== guard.userId ? <form action={takeRuleReviewAction}><input type="hidden" name="review_id" value={row.id} /><button type="submit" className="rounded border px-3 py-1">Ta ansvar</button></form> : null}
-                  <form action={resolveRuleReviewAction} className="flex flex-wrap items-end gap-2">
+                  {row.rule_id === 'J12' ? null : <form action={resolveRuleReviewAction} className="flex flex-wrap items-end gap-2">
                     <input type="hidden" name="review_id" value={row.id} />
                     <label>Beslut och skäl (inga personuppgifter)<input name="note" required maxLength={1000} className={field} /></label>
                     <label>Referens till beskedet<input name="reference" maxLength={300} className={field} /></label>
                     <button type="submit" className="rounded border px-3 py-1">Avgör</button>
-                  </form>
+                  </form>}
                 </div>
               ) : null}
             </li>

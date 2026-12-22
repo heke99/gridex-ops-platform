@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { ZodError } from 'zod'
 import { formText, requireRuleReviewActor, ruleReviewErrorCode } from '@/lib/ediel/reviews/ruleReviewAccess'
 import { actOnRuleReview, readRuleReview, type OpenRuleReview, type RuleReviewAction } from '@/lib/ediel/reviews/ruleReviewStore'
+import { documentRegulationRecheck, REGULATION_SOURCE_RULE } from '@/lib/ediel/operations/regulationSourceReview'
 import { documentSharingStartReceipt } from '@/lib/ediel/operations/sharingStartReviews'
 import { recordSystemCertificateIssue, SYSTEM_CERTIFICATE_RULE } from '@/lib/ediel/operations/systemCertificateReviews'
 import { documentMeteringReview } from '@/lib/metering/meteringDeadlineReviews'
@@ -32,7 +33,12 @@ export async function takeRuleReviewAction(form: FormData) {
 }
 
 export async function resolveRuleReviewAction(form: FormData) {
-  await act(form, () => ({ action: 'resolve', input: { note: formText(form, 'note') ?? '', reference: formText(form, 'reference') } }))
+  await run(async ({ companyId, actorUserId }) => {
+    const reviewId = formText(form, 'review_id') ?? ''
+    // Ett beslut i fritext styrker inte föreskriften. Där krävs en registrerad kontroll mot Ei.
+    if ((await readRuleReview(companyId, reviewId))?.rule_id === REGULATION_SOURCE_RULE) throw new Error('ediel_rule_review_recheck_required')
+    await actOnRuleReview(companyId, actorUserId, reviewId, { action: 'resolve', input: { note: formText(form, 'note') ?? '', reference: formText(form, 'reference') } })
+  })
 }
 
 const lines = (form: FormData, key: string) => (formText(form, key) ?? '').split('\n').map(line => line.trim()).filter(Boolean)
@@ -48,6 +54,8 @@ function documentation(form: FormData, ruleId: string): unknown {
     case 'M03': return { reading: formText(form, 'reading'), missedAt: at(formText(form, 'missed_at')), occasions: lines(form, 'occasions').map(at),
       calendarComplete: form.get('calendar_complete') === 'yes', reference }
     case 'M13': return { preliminaryAt: at(formText(form, 'preliminary_at')), reference }
+    case REGULATION_SOURCE_RULE: return { checkedAt: at(formText(form, 'checked_at')), transfer: formText(form, 'transfer'),
+      applicable: { yes: true, no: false }[formText(form, 'applicable') ?? ''], amendment: formText(form, 'amendment'), reference }
     case SYSTEM_CERTIFICATE_RULE: return { issuedOn: formText(form, 'issued_on'), reference }
     case 'Sak.S07': return { k02: at(formText(form, 'k02')), reference }
     case 'M08': {
@@ -69,6 +77,10 @@ export async function documentRuleReviewAction(form: FormData) {
     try { facts = documentation(form, review.rule_id) } catch { throw new Error('ediel_rule_review_invalid') }
     if (review.rule_id === SYSTEM_CERTIFICATE_RULE) {
       await recordSystemCertificateIssue({ ...actor, certificateId: review.subject_key.split(':')[0], issue: facts })
+      return
+    }
+    if (review.rule_id === REGULATION_SOURCE_RULE) {
+      await documentRegulationRecheck({ ...actor, review, documentation: facts })
       return
     }
     await (review.rule_id === 'Sak.S07' ? documentSharingStartReceipt : documentMeteringReview)({ ...actor, review, documentation: facts })

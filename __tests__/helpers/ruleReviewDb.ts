@@ -82,3 +82,21 @@ export async function asUser<T>(db: PGlite, user: string, run: () => Promise<T>)
   await db.exec(`SAVEPOINT as_user; SET LOCAL ROLE authenticated; SELECT set_config('test.uid', '${user}', true)`)
   try { return await run() } finally { await db.exec('ROLLBACK TO SAVEPOINT as_user; RELEASE SAVEPOINT as_user') }
 }
+
+/** Läsning av en tabell som service_role genom tenantSelect: select, eq och maybeSingle. */
+export function tableReader(db: () => PGlite, allowed: readonly string[]) {
+  return (table: string) => {
+    if (!allowed.includes(table)) throw Error(`oväntad tabelläsning: ${table}`)
+    const where: [string, unknown][] = []
+    let columns = ''
+    const query = {
+      select: (list: string) => { columns = list; return query },
+      eq: (column: string, value: unknown) => { where.push([column, value]); return query },
+      maybeSingle: async () => {
+        const { rows } = await db().query(`SELECT ${columns} FROM ${table} WHERE ${where.map(([column], i) => `${column} = $${i + 1}`).join(' AND ')}`, where.map(([, value]) => value))
+        return { data: JSON.parse(JSON.stringify(rows[0] ?? null)) as unknown, error: null }
+      },
+    }
+    return query
+  }
+}

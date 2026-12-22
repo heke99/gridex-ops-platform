@@ -29,6 +29,12 @@ A lower source never overrides a higher source. Missing or ambiguous authoritati
 | UTILTS-ERR | 24.A | E5SE5A transport family | guide-effective | current UTILTS technical profile | UTILTS functional/processability ACK path |
 | CONTRL | 2:2 / technical rules 24-A-6 | n/a | 2024-04-01 onward | `260220_Ediel-anvisning-generella_tekniska_regler_version_24-A-6` | `lib/ediel/contrlEngine.ts`, canonical ACK classifier |
 
+## Regulations
+
+| Regulation | Decided | Effective | Original (SHA-256) | Transfer and amendment status | Runtime owner |
+|---|---|---|---|---|---|
+| EIFS 2025:1 | 2025-04-08 | 2025-06-01 | [ei.se](https://ei.se/om-oss/publikationer/publikationer/foreskrifter-el/2025/foreskrift-eifs-20251) `492066416bea739ba15e291a060b882b2add85cb6b53e377f45b43a533d4c4ce`, retrieved 2026-12-21 | Ei states that its regulations apply unchanged when its authority moves to 2026:1522 on 2027-01-01. No amendment in Ei's register of 2026-11-13. A new check against Ei is required from 2027-01-01. | `lib/ediel/rulebook/eifs20251.ts` (quotations, URLs, register hash), `lib/ediel/operations/regulationSourceReview.ts` (metering rules M01–M13) |
+
 ## Effective-date rule
 
 Association-assigned code is not sufficient to select a Swedish guide revision. UTILTS 25-A-3 and 25-A-4 both use E5SE5A. Runtime therefore resolves by family + association code + business/reference date. A future guide is never selected merely because it exists in the repository.
