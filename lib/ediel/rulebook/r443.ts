@@ -300,3 +300,9 @@ export function switchTimeline(input: { received: string; available: string; acc
     separateReview: ['T05', 'T24'],
   }
 }
+
+/** J01/T24 from 2026-12-31: 24 elapsed hours from step 1.13, no pause. Null for an earlier switch. */
+export function switchProcessLimit(started: string): string | null {
+  const start = instant(started)
+  return stockholmDatum(start) >= '2026-12-31' ? deadlineIso(new Date(start.epochMs + 24 * 3600_000), started) : null
+}

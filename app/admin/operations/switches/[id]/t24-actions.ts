@@ -1,14 +1,15 @@
 'use server'
 // r443: J01, T24
 // J01 (R44.3 rad 119): registrering av ett tekniskt steg 1.13–1.19 i bolagets eget byte.
-// Systemet kan inte observera stegen i sitt eget flöde (VD01-113: det exakta 1.13-ankaret
-// är öppet; Z03-EU-MAPPING-SCOPE: ingen svensk stegmappning deklareras; Z04L-bevakning och
-// KQ7 ersätter inget steg). Därför anges tiden manuellt med referens och källa. Behörighet
-// switching.write, bolaget prövas mot användaren och varje steg ger en revisionsrad.
+// Systemet hämtar själv de tider det kan se i bytets meddelanden (switchT24Watch). Övriga steg
+// görs hos nätföretaget och anges med referens och källa. En registrerad tid kompletterar och
+// ersätter aldrig en tid som systemet har sett. Behörighet switching.write, bolaget prövas mot
+// användaren och varje steg ger en revisionsrad.
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { assertCompanyAccessForGuard } from '@/lib/tenant/entityGuards'
 import { ensureSwitchT24Process, recordSwitchT24Step, T24_STEPS } from '@/lib/ediel/operations/switchT24Evidence'
+import { reviewSwitchT24 } from '@/lib/ediel/operations/switchT24Watch'
 
 const ORIGINAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/
 const text = (form: FormData, key: string, max: number) => {
@@ -33,5 +34,9 @@ export async function recordSwitchT24StepAction(form: FormData): Promise<void> {
   if (!processId) throw new Error('Bytet har inget eget utskickat Z03L eller Z03LK i bolaget.')
   await recordSwitchT24Step({ companyId, processId, step, occurredAt, reference: text(form, 'reference', 128),
     source: text(form, 'source', 300), actorUserId: guard.userId })
+  // Steget är sparat. Går prövningen inte att spara nu gör bevakningen om den, och sidan räknar alltid själv.
+  await reviewSwitchT24(companyId, switchRequestId, guard.userId).catch((cause: unknown) => {
+    console.warn('[switch-t24] Prövningen kunde inte sparas efter registreringen', switchRequestId, cause instanceof Error ? cause.message : (cause as { code?: string } | null)?.code)
+  })
   revalidatePath(`/admin/operations/switches/${switchRequestId}`)
 }
