@@ -22,6 +22,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     return query
   },
   rpc: async (name: string, args: Row) => {
+    if (name === 'gridex_manual_invoice_lines_for_pricing_v1') return { data: [], error: null }
     if (name === 'gridex_read_billing_underlay_source_basis_v1') {
       return { data: [{ id: (args.p_underlay_ids as string[])[0], qualified: false, correctionRequired: false, sourceBasisHash: null }], error: null }
     }
