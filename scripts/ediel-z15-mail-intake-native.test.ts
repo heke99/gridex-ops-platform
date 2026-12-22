@@ -92,6 +92,11 @@ const state=(company:string)=>sql<State>(`SELECT jsonb_build_object(
  'outbox',(SELECT count(*) FROM public.ediel_outbox o JOIN public.ediel_messages s ON s.id=o.source_message_id WHERE o.company_id=${lit(company)} AND s.message_code='Z15'),
  'jobs',(SELECT coalesce(jsonb_agg(jsonb_build_object('status',status,'error',error_message) ORDER BY created_at),'[]') FROM public.inbound_processing_jobs WHERE company_id=${lit(company)}),
  'blocked',(SELECT coalesce(jsonb_agg(message ORDER BY created_at),'[]') FROM public.ediel_message_events WHERE company_id=${lit(company)} AND payload->>'blockedBy'='canonical_inbound_ack_guard'))`)
+/** Jobs, inbound messages and their events, for the failure text only. */
+const trail=(company:string)=>JSON.stringify(sql(`SELECT jsonb_build_object(
+ 'jobs',(SELECT jsonb_agg(jsonb_build_object('status',status,'error',error_message)) FROM public.inbound_processing_jobs WHERE company_id=${lit(company)}),
+ 'inbound',(SELECT jsonb_agg(jsonb_build_object('code',message_code,'status',status)) FROM public.ediel_messages WHERE company_id=${lit(company)} AND direction='inbound'),
+ 'events',(SELECT jsonb_agg(jsonb_build_object('message',e.message,'reason',e.payload->'reason','error',e.payload->'error') ORDER BY e.created_at) FROM public.ediel_message_events e JOIN public.ediel_messages m ON m.id=e.ediel_message_id WHERE m.company_id=${lit(company)} AND m.direction='inbound'))`))
 /** Everything a mail to another company must leave alone. */
 const everything=(f:Fixture)=>sql<Row>(`SELECT jsonb_build_object(
  'messages',(SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY id),'[]') FROM public.ediel_messages m WHERE company_id=${lit(f.ids.company)}),
@@ -111,7 +116,7 @@ function expectAnswered(company:string,raws:string[],variants:Variant[]){
 it.each([['V',activeV],['VH',activeVH]] as const)('a correct Z15%s by mail is stored, answered once with CONTRL and APERAK and ends its permission; the same mail again gives no second answer',async(variant,active)=>{
  const other=await activeV(),otherBefore=everything(other.f)
  const a=await active(),{f}=a
- expect(permission(f,a.permissionId).status).toBe('active')
+ expect(permission(f,a.permissionId).status,trail(f.ids.company)).toBe('active')
  const raw=z15(a,variant)
  const run=await mail(a,raw)
  expect(run.storedEmails).toBe(1)
