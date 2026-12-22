@@ -15,6 +15,7 @@ vi.mock('@/lib/external-contracts/intake', () => ({
   parseExternalContractFormData: () => ({ companySlug: 'bolag-a', offerReference: 'O1' }),
   createExternalContractIntake: async () => io.result,
 }))
+vi.mock('next/headers', () => ({ headers: async () => new Headers() }))
 vi.mock('next/navigation', () => ({ redirect: (url: string) => { io.redirect = url; throw Error('REDIRECT') } }))
 
 import Page from '@/app/teckna-avtal/page'

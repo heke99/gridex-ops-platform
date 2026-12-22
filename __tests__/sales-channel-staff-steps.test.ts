@@ -38,6 +38,11 @@ vi.mock('@/lib/customer-contracts/salesChannelStore', async () => ({
   ...(await import('./helpers/salesChannelFixture')).salesChannelStoreMock(),
   FACILITY_ID_OR_POA_REQUIRED_MESSAGE: 'Anläggnings-ID saknas.',
   facilityIdKnownOrPoaCovers: async () => io.facilityKnown,
+  readUploadedAgreementSalesChannel: async (form: { get(name: string): unknown }, input: Row) => {
+    io.steps.push({ step: 'read', channel: form.get('sales_channel'), ...input })
+    if (io.registerError) throw io.registerError
+    return { sales_channel: form.get('sales_channel'), customer_signed_on: input.signedOn }
+  },
   registerSalesChannelFromForm: async (form: { get(name: string): unknown }, input: Row) => {
     io.steps.push({ step: 'register', channel: form.get('sales_channel'), ...input })
     if (io.registerError) throw io.registerError
@@ -151,11 +156,12 @@ describe('the intake once the customer exists', () => {
   const pdf = () => new File(['%PDF-1.4 fixture'], 'avtal.pdf', { type: 'application/pdf' })
   const registration = (method: string, signedOn: string | null) => ({ step: 'register', channel: 'company_premises', companyId: 'company-a', customerId: 'customer-a', contractId: 'contract-a', actorUserId: 'staff-a', method, signedOn })
 
-  it('registers the channel after the customer is saved and before the signed agreement is imported', async () => {
+  it('checks the channel after the customer is saved and sends it with the signed agreement; the import registers it', async () => {
     io.choice = uploaded
     await create(pdf())
-    expect(names()).toEqual(['core', 'register', 'upload', 'document', 'orchestrate'])
-    expect(io.steps[1]).toEqual(registration('uploaded_agreement', '2026-12-18'))
+    expect(names()).toEqual(['core', 'read', 'upload', 'document', 'orchestrate'])
+    expect(io.steps[1]).toEqual({ step: 'read', channel: 'company_premises', companyId: 'company-a', customerId: 'customer-a', signedOn: '2026-12-18' })
+    expect(io.steps[3]).toMatchObject({ metadata: { documentRole: 'signed_agreement', salesChannelRegistration: { sales_channel: 'company_premises', customer_signed_on: '2026-12-18' } } })
   })
 
   it('stoppar ett avtal vars mix saknar avtalsmall innan kunden sparas', async () => {
@@ -172,7 +178,7 @@ describe('the intake once the customer exists', () => {
   it('a refused registration stops the import and leaves the saved customer for review', async () => {
     io.choice = uploaded; io.registerError = new SalesChannelError('required')
     await expect(create(pdf())).rejects.toMatchObject({ name: 'CustomerGraphCommittedReviewError', receipt: { customer_id: 'customer-a', contract_id: 'contract-a' } })
-    expect(names()).toEqual(['core', 'register'])
+    expect(names()).toEqual(['core', 'read'])
   })
 
   it('a missing facility id without a fullmakt stops the import before the registration', async () => {

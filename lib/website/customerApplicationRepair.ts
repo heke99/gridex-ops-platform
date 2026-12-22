@@ -569,7 +569,7 @@ export async function continueWebsiteCustomerApplication(input: {
       contractId,
       apiClientId: clean(application.api_client_id),
       // Never a stored customer's contract to an applicant who is not proven to be that customer.
-      recipientEmail: storedDetailsWithheld
+      recipientEmail: storedDetailsWithheld || snapshot.customer_identity_confirmed === false
         ? normalizedEmail(customer.email)
         : normalizedEmail(body.customer.email) ?? normalizedEmail(customer.email),
       responsePayload,

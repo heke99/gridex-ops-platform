@@ -7,6 +7,12 @@ export type WebsitePortalAccess = {
   /** The link that already is active on the customer; it is left as it is. */
   linked: { accountId: string; identityId: string } | null
   linkedIdentityId: string | null
+  /**
+   * Whether the application may bind the customer directly: the application created the customer, or
+   * the applicant's own login already is linked to it. A personnummer, or a website account without a
+   * login, is no proof that the applicant is a customer that already existed.
+   */
+  identityConfirmed: boolean
 }
 
 /**
@@ -25,10 +31,10 @@ export async function websitePortalAccess(input: { companyId: string; applicatio
   const id = (value: unknown) => (typeof value === 'string' && value ? value : null)
   const accountId = id(row?.account_id)
   const identityId = id(row?.identity_id)
-  if (row?.state === 'new_customer') return { review: null, linked: null, linkedIdentityId: null }
-  if (row?.state === 'linked') return { review: null, linked: accountId && identityId ? { accountId, identityId } : null, linkedIdentityId: identityId }
-  if (row?.state === 'pending') return { review: 'pending_review', linked: null, linkedIdentityId: null }
-  if (row?.state === 'rejected') return { review: 'rejected', linked: null, linkedIdentityId: null }
+  if (row?.state === 'new_customer') return { review: null, linked: null, linkedIdentityId: null, identityConfirmed: true }
+  if (row?.state === 'linked') return { review: null, linked: accountId && identityId ? { accountId, identityId } : null, linkedIdentityId: identityId, identityConfirmed: Boolean(accountId) }
+  if (row?.state === 'pending') return { review: 'pending_review', linked: null, linkedIdentityId: null, identityConfirmed: false }
+  if (row?.state === 'rejected') return { review: 'rejected', linked: null, linkedIdentityId: null, identityConfirmed: false }
   throw new Error('website_portal_access_state_unknown')
 }
 

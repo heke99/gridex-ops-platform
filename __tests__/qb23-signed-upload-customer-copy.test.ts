@@ -23,11 +23,12 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
 }) }))
 vi.mock('@/lib/customer-contracts/signedContractCopy', () => ({ sendSignedContractCopy: io.copy }))
 
+import { UPLOADED_SALE } from './helpers/salesChannelFixture'
 import { importSignedAgreementForContract } from '@/lib/customer-contracts/importSignedAgreement'
 
 const file = new File(['%PDF-1.4\nunit\n%%EOF'], 'signed.pdf', { type: 'application/pdf' })
 const input = { companyId: 'company-a', customerId: 'customer-a', contractId: 'contract-a', siteId: null, meteringPointId: null, file,
-  declaredSignedDate: null, dynamicPriceConsentConfirmed: true, actorUserId: 'staff-a' }
+  declaredSignedDate: null, dynamicPriceConsentConfirmed: true, actorUserId: 'staff-a', salesChannel: UPLOADED_SALE }
 
 beforeEach(() => {
   io.save.mockReset(); io.upload.mockReset(); io.consent.mockReset(); io.copy.mockReset()

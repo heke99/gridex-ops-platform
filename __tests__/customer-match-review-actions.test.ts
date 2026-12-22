@@ -92,6 +92,7 @@ vi.mock('@/lib/tenant/scope', async (importOriginal) => ({
     status: 'active',
   })),
 }))
+vi.mock('@/lib/external-contracts/publicFormRateLimit', () => ({ assertExternalContractRateLimit: async () => undefined }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     from: (table: string) => io.client!.from(table),

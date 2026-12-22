@@ -11,6 +11,7 @@ type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
 const migration = read('supabase/migrations/20261222930000_contract_sales_channel_registration.sql')
+const importMigration = read('supabase/migrations/20261222993000_uploaded_agreement_registers_channel_with_import.sql')
 const withdrawal = read('supabase/migrations/20261222170000_withdrawal_fourteen_days_early_start.sql')
 const functionFrom = (source: string, start: string, end: string) => {
   const from = source.indexOf(start)
@@ -58,7 +59,7 @@ beforeAll(async () => {
     create function auth.role() returns text language sql as $$select current_setting('test.role', true)$$;
     create function public.gridex_contract_actor_has_permission(p_actor_user_id uuid, p_company_id uuid, p_permission text) returns boolean
       language sql as $$select p_actor_user_id = '${ACTOR}' and p_company_id = '${A}' and p_permission = 'contracts.write'$$;`)
-  for (const name of ['companies', 'customers', 'customer_contracts', 'customer_contract_signature_requests', 'audit_logs']) {
+  for (const name of ['companies', 'customers', 'customer_contracts', 'customer_contract_signature_requests', 'customer_authorization_documents', 'audit_logs']) {
     const ddl = schema.match(new RegExp(String.raw`CREATE TABLE public\.${name} \([\s\S]*?\n\);`))![0]
     const columns = ddl.split('\n').slice(1, -1).filter((line) => /^    [a-z_][a-z0-9_]* /.test(line)).map((line) => {
       let column = line.trim().replace(/,$/, '').replace(/ NOT NULL/g, '')
@@ -78,6 +79,15 @@ beforeAll(async () => {
   // Signed before the rule: applied migration leaves it alone.
   await db.query(`insert into public.customer_contracts(id, company_id, customer_id, status, signed_at) values ($1,$2,$3,'signed','2026-11-01T10:00:00Z')`, [LEGACY, A, CONSUMER])
   await db.exec(migration)
+  // Stand-in for the import command, with its real trigger name: refuses, or signs the contract.
+  await db.exec(`create function public.stand_in_import() returns trigger language plpgsql as $$ begin
+      if new.metadata ? 'refuse' then raise exception '%', new.metadata->>'refuse'; end if;
+      update public.customer_contracts set status = 'signed', signed_at = (new.metadata->>'declaredSignedDate' || 'T12:00:00Z')::timestamptz,
+        signature_snapshot = '{"schema":"gridex_imported_signed_contract_v1"}' where id = new.customer_contract_id;
+      return new; end $$;
+    create trigger zz_customer_authorization_documents_finalize_signed_agreement_v after insert on public.customer_authorization_documents
+      for each row execute function public.stand_in_import();`)
+  await db.exec(importMigration)
 })
 afterAll(async () => { await db.close() })
 beforeEach(async () => {
@@ -171,6 +181,42 @@ describe('uploaded agreement', () => {
     await register({ sales_channel: 'telephone_company_initiative', customer_signed_on: '2026-12-02' }, { customer: BUSINESS })
     await db.query(`update public.customers set customer_type = 'private' where id = $1`, [BUSINESS])
     expect(await failure(signByImport(undefined, BUSINESS_CONTRACT))).toBe('sales_channel_customer_kind_changed')
+  })
+})
+
+describe('uploaded agreement: registration and import in one transaction (20261222993000)', () => {
+  const upload = (registration: Row | null, input: { metadata?: Row; actor?: string; role?: string } = {}) => q(`insert into public.customer_authorization_documents(company_id, customer_id,
+      customer_contract_id, document_type, status, created_by, file_path, metadata) values ($1,$2,$3,'complete_agreement','active',$4,'avtal.pdf',$5)`,
+  [A, CONSUMER, PRIVATE_CONTRACT, input.actor ?? ACTOR, JSON.stringify({ source: 'customer_intake', documentRole: 'signed_agreement', declaredSignedDate: '2026-12-02',
+    ...(registration ? { salesChannelRegistration: registration } : {}), ...input.metadata })])
+  const methods = async () => (await q<{ method: string }>('select method from public.customer_contract_sales_channels order by seq')).map((row) => row.method)
+
+  it('a refused import leaves the earlier registration in force and the customer\'s link can still be signed', async () => {
+    await register({ sales_channel: 'company_premises' }, { method: 'signing_link' })
+    const { id: requestId } = await link()
+    const refusal = 'admin_signed_contract_import_manual_binding_requires_reconciliation'
+    expect(await failure(upload(PHONE, { metadata: { refuse: refusal } }))).toBe(refusal)
+    expect(await failure(upload(PHONE, { metadata: { declaredSignedDate: '2026-12-01' } }))).toBe('sales_channel_signed_day_mismatch')
+    expect(await failure(upload({ ...PHONE, offer_sent_at: null }))).toBe('sales_channel_offer_required')
+    expect(await methods()).toEqual(['signing_link'])
+    await signByLink(requestId)
+    expect(await q('select status from public.customer_contracts where id=$1', [PRIVATE_CONTRACT])).toEqual([{ status: 'signed' }])
+  })
+
+  it('an accepted import registers the channel, audited with the staff member, and signs the contract', async () => {
+    await register({ sales_channel: 'company_premises' }, { method: 'signing_link' })
+    await upload(PHONE)
+    expect(await methods()).toEqual(['signing_link', 'uploaded_agreement'])
+    expect(await q('select status from public.customer_contracts where id=$1', [PRIVATE_CONTRACT])).toEqual([{ status: 'signed' }])
+    expect(await q(`select actor_user_id from public.audit_logs where metadata->>'method' = 'uploaded_agreement'`)).toEqual([{ actor_user_id: ACTOR }])
+  })
+
+  it('still needs the statement, the permission and the server', async () => {
+    expect(await failure(upload(null))).toBe('sales_channel_required')
+    expect(await failure(upload(PHONE, { actor: READER }))).toContain('contract_permission_denied')
+    await db.query(`select set_config('test.role', 'authenticated', false)`)
+    expect(await failure(upload(PHONE))).toBe('sales_channel_service_role_required')
+    expect(await methods()).toEqual([])
   })
 })
 
