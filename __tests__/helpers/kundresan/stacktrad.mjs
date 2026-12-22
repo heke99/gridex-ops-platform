@@ -5,8 +5,8 @@ import { setJourneyClock } from './klocka.mjs'
 import { openJourneyDatabase } from './databas.ts'
 import { createJourneyPlatform } from './plattform.ts'
 
-setJourneyClock(workerData.now)
 const db = await openJourneyDatabase()
+setJourneyClock(workerData.now)
 const platform = createJourneyPlatform(db, workerData.keys)
 
 const JSON_TYPES = new Set([114, 3802])

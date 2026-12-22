@@ -187,7 +187,8 @@ export async function ensureAuthorizationScopeFromPowerOfAttorney(params: {
           covers_grid_owner_data: immutableCoverage.coversGridOwnerData,
           covers_current_supplier_contract: immutableCoverage.coversCurrentSupplierContract,
           covers_metering_data: immutableCoverage.coversMeteringData,
-          signed_scope_snapshot: immutableScopes,
+          // Den signerade listan är oföränderlig, även ordningen: skriv tillbaka den exakt som lagrad.
+          signed_scope_snapshot: existingSignedScopes.length > 0 ? existing.signed_scope_snapshot : immutableScopes,
           // Läkningen behåller den lagrade giltigheten när anroparen inte anger
           // någon; den får aldrig göra en tidsbegränsad omfattning tillsvidare.
           valid_from: params.validFrom ?? existing.valid_from ?? null,

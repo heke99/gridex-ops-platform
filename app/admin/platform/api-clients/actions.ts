@@ -246,7 +246,14 @@ export async function createIntegrationApiClientAction(
       readinessWarnings,
     }
   } catch (error) {
-    return { ok: false, message: userFacingMessage(error, { fallback: 'Åtgärden kunde inte utföras. Försök igen.', context: 'api-clients' }) }
+    return { ok: false, message: userFacingMessage(error, {
+      fallback: 'Åtgärden kunde inte utföras. Försök igen.',
+      context: 'api-clients',
+      known: {
+        tenant_not_activated:
+          'Anslutningen är sparad, men bolaget är inte aktiverat än. Aktivera bolaget och skapa klienten igen här, så visas token.',
+      },
+    }) }
   }
 }
 
@@ -471,6 +478,7 @@ export async function rotateIntegrationApiClientTokenAction(formData: FormData) 
         ...metadata,
         rotated_from_prefix: current.key_prefix,
         token_display: 'shown_once_on_rotate',
+        credential_unrevealed: false,
       },
     })
     .eq('id', clientId)

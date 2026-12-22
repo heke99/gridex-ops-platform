@@ -55,6 +55,8 @@ export const API_CLIENT_PROFILES: Record<ApiClientProfileKey, ApiClientProfile> 
     defaultScopes: [
       'integration_context.read',
       'website_contracts.read',
+      // Aktiveringen av bolaget kräver den (gridex_tenant_activation_readiness).
+      'website_contracts.diagnostics',
       'website_energy_area.resolve',
       'website_market_prices.read',
       'website_quotes.write',

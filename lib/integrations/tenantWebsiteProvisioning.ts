@@ -310,6 +310,12 @@ export async function runTenantIntegrationSmokeTest(input: {
     })
     if (error) throw error
     const row = (Array.isArray(data) ? data[0] : data) as { auth_outcome?: string; error_code?: string | null } | null
+    if (row?.error_code === 'tenant_onboarding') {
+      throw new TenantWebsiteProvisioningError(
+        'TENANT_NOT_ACTIVATED',
+        'tenant_not_activated: The API refuses a company that is still being set up.',
+      )
+    }
     if (row?.auth_outcome !== 'allowed') {
       throw new TenantWebsiteProvisioningError(
         'TENANT_INTEGRATION_SMOKE_FAILED',
@@ -402,10 +408,12 @@ export async function provisionTenantWebsiteIntegration(
     : null
 
   try {
-    // A normal caught failure marks the receipt failed. Retrying that exact
-    // receipt rotates the unrevealed one-time secret so the integration can be
-    // recovered without deleting or duplicating the tenant API client.
-    if (!row.client_created && row.installation_state === 'failed') {
+    let client = await loadClient(row.api_client_id)
+    // A failed first run never showed its one-time token (the catch below records that). Running it
+    // again replaces that unrevealed secret, so the client is recovered without a delete or a
+    // duplicate. A token that was shown is never replaced here.
+    const clientMetadata = (client.metadata ?? {}) as Record<string, unknown>
+    if (!row.client_created && client.company_id === input.companyId && clientMetadata.credential_unrevealed === true) {
       const rotateResult = await supabaseService
         .from('integration_api_clients')
         .update({
@@ -419,9 +427,9 @@ export async function provisionTenantWebsiteIntegration(
         .eq('company_id', input.companyId)
       if (rotateResult.error) throw rotateResult.error
       credential = { token: generated.token, keyPrefix: generated.keyPrefix }
+      client = await loadClient(row.api_client_id)
     }
 
-    const client = await loadClient(row.api_client_id)
     const webhookSubscriptionId = await ensureTenantWebhook({
       companyId: input.companyId,
       apiClientId: row.api_client_id,
@@ -503,6 +511,7 @@ export async function provisionTenantWebsiteIntegration(
       .update({
         launch_ready: launchReady,
         launch_blockers: readiness.blockers,
+        ...(credential ? { metadata: { ...client.metadata, credential_unrevealed: false } } : {}),
         updated_at: new Date().toISOString(),
       })
       .eq('company_id', input.companyId)
@@ -540,9 +549,11 @@ export async function provisionTenantWebsiteIntegration(
       failure_message: message.slice(0, 500),
       readiness_blockers: [{ code }],
     }).catch(() => undefined)
+    const failedClient = credential ? await loadClient(row.api_client_id).catch(() => null) : null
     const clientFailureResult = await supabaseService
       .from('integration_api_clients')
       .update({
+        ...(failedClient ? { metadata: { ...failedClient.metadata, credential_unrevealed: true } } : {}),
         launch_ready: false,
         launch_blockers: [{ code }],
         updated_at: new Date().toISOString(),

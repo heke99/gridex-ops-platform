@@ -25,6 +25,10 @@ import { PGlite } from '@electric-sql/pglite'
 import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist'
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm'
 import { uuid_ossp } from '@electric-sql/pglite/contrib/uuid_ossp'
+import { setJourneyClock } from './klocka.mjs'
+
+/** Migreringarna körs alltid vid samma tidpunkt, så att resan ger samma svar vilken dag testet än körs. */
+export const MIGRATED_AT = '2026-12-23T08:00:00Z'
 
 const ROOT = process.cwd()
 const REPLAY = path.join(ROOT, 'scripts', 'gridex-aud-003-clean-replay.sh')
@@ -172,6 +176,7 @@ function replayOrder(): string[] {
 const extensions = () => ({ btree_gist, pg_trgm, uuid_ossp, pgcrypto: pgcrypto() })
 
 async function replay(): Promise<PGlite> {
+  setJourneyClock(Date.parse(MIGRATED_AT))
   const empty = new PGlite()
   const initial = await empty.dumpDataDir('none')
   await empty.close()
@@ -222,7 +227,7 @@ async function snapshot(): Promise<Buffer> {
   while (!existsSync(file)) {
     try { mkdirSync(lock) } catch {
       // En annan testfil bygger redan. Ett lås som blivit kvar efter ett avbrott tas över.
-      if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs > 10 * 60_000) rmSync(lock, { recursive: true, force: true })
+      if (existsSync(lock) && performance.timeOrigin + performance.now() - statSync(lock).mtimeMs > 10 * 60_000) rmSync(lock, { recursive: true, force: true })
       await wait(500)
       continue
     }
