@@ -211,7 +211,7 @@ describe('registrering', () => {
       commercial_snapshot: { base_components: [{ source_type: 'spot', weight_percent: 100 }], price_components: [price('monthly_fee', 49, 'sek_month'), { ...price('elbil', 20, 'sek_month'), component_type: 'optional_fee', name: 'Elbil' }] },
     })
     const values = { contractOfferId: id(70), spotMarkupOrePerKwh: '', optionalFeeLinesOfferId: id(70), optionalFeeLines: 'Elbil | 20 | kr/mån' }
-    for (const change of [{ monthlyFeeSek: '59' }, { startFeeSek: '100' }, { greenFeeMode: 'sek_month', greenFeeValue: '15' }, { optionalFeeLines: '' }]) {
+    for (const change of [{ monthlyFeeSek: '59' }, { startFeeSek: '100' }, { greenFeeMode: 'sek_month', greenFeeValue: '15' }, { optionalFeeLines: '' }] as Record<string, string>[]) {
       await expect(register({ ...values, ...change, overrideReason: '' }), JSON.stringify(change)).rejects.toThrow('Ange orsak när katalogpriser ändras.')
     }
     expect(io.db.rows('customer_contracts')).toEqual([])

@@ -17,7 +17,7 @@ describe('current supplier unknown switch semantics', () => {
       metadata: { process_type: 'move_in' },
       current_supplier_name: null,
       current_supplier_unknown: true,
-    } as CustomerSiteRow
+    } as unknown as CustomerSiteRow
 
     const point = {
       id: 'mp-1',
@@ -73,7 +73,7 @@ describe('current supplier unknown switch semantics', () => {
       metadata: { process_type: 'move_in' },
       current_supplier_name: null,
       current_supplier_unknown: false,
-    } as CustomerSiteRow
+    } as unknown as CustomerSiteRow
 
     const point = {
       id: 'mp-2',
