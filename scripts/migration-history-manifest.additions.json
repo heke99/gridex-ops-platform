@@ -701,7 +701,7 @@
     "20261222891300_contract_price_change_requires_notice.sql": "c8ebec18f26434c72b43fd7dd1d1702f2085b564aea6f26d1a9cd09f30e79f77",
     "20261222911000_legal_text_version_identity_and_audit.sql": "fd86b4fd6e21b00da7ed45b73aec84c2d71f10cd1e5bab59f3e0b2250d0135e3",
     "20261222912000_legal_text_choice_per_product.sql": "3adc5ba189b14fdd2a33e75a7add2385cbea7d7c552fa14bcf7db0f70ef099ce",
-    "20261222913000_company_operations_facts.sql": "bbe3c775f7be890b3679a8f431d7263a237780548dd1c9ed0041f55b43b029c0",
-    "20261222965000_manual_invoice_lines.sql": "4ab033acf5ca54172b52e6a3f5f24a2707cc0dd57c5f350a70caab8335ac21f4"
+    "20261222965000_manual_invoice_lines.sql": "4ab033acf5ca54172b52e6a3f5f24a2707cc0dd57c5f350a70caab8335ac21f4",
+    "20261222943500_company_operations_facts.sql": "bbe3c775f7be890b3679a8f431d7263a237780548dd1c9ed0041f55b43b029c0"
   }
 }
