@@ -91,7 +91,7 @@ export function validateReceivedZ04RequiredStartStructure(input:{rawSegments:rea
  const una=input.una??DEFAULT_UNA,rules=canonicalProdat26AFieldRules('Z04').filter(rule=>prodatRegisterFieldScope(rule.fieldNumber??'')==='local')
  const base=greyFindingsAsInternalNotes(validateFieldMatrixPayload({family:'PRODAT',code:'Z04',direction:'inbound',mode:'parse',rawSegments:input.rawSegments,una},rules))
  const register=validateProdatRegisterPolicy({code:'Z04',direction:'inbound',rawSegments:input.rawSegments,una,rules,requireIndependentInventory:false})
- const registerIssues=greyFindingsAsInternalNotes(register.issues)
+ const registerIssues=register.issues
  const evidence=projectProdatRegisterValidation({code:'Z04',rawSegments:input.rawSegments,una,registerIssues,fieldIssues:base,
   handledFields:register.handledFields,completeRuleSelection:canonicalProdat26AFieldRules('Z04')
    .filter(rule=>prodatRegisterFieldScope(rule.fieldNumber??'')==='local').every(expected=>rules.some(rule=>rule.fieldNumber===expected.fieldNumber))})
@@ -351,7 +351,7 @@ export function validateCanonicalPolicyFields(input: {
     && prodatRegisterFieldScope(issue.prodatDiagnostic.fieldNumber) === 'first' && laterRegisters.has(issue.prodatDiagnostic.occurrence.lineIndex ?? -1)
   const settled = (found: readonly EdielRulebookIssue[]) => received
     ? greyFindingsAsInternalNotes(found.filter(issue => !owedByFirstRegister(issue))) : [...found]
-  const registerIssues = settled(register.issues)
+  const registerIssues = [...register.issues]
   const registerEvidence=projectProdatRegisterValidation({
     code: input.policy.code, rawSegments: input.rawSegments ?? [], una: input.una,
     registerIssues, fieldIssues: settled(issues), handledFields: register.handledFields,
