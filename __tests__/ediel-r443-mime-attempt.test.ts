@@ -18,11 +18,16 @@ vi.mock('@/lib/supabase/service', () => {
       download: async (path: string) => ({ data: originals.get(path) }),
     }) },
     from: (table: string) => {
+      if (table === 'customers') return { select: () => ({ eq: (tenantKey: string, company: string) => ({
+        or: (filter: string) => ({ limit: async () => cards(tenantKey, company, filter) }),
+      }) }) }
       if (table === 'customer_protected_identities') {
         return { select: (column: string) => ({
           eq: (tenantKey: string, company: string) => {
             expect(tenantKey).toBe('company_id')
-            return { eq: (key: string, customer: string) => ({
+            return { in: (key: string, ids: string[]) => ({
+              is: (state: string, value: null) => ({ limit: () => protection(company,table,column,key,ids,state,value) }),
+            }), eq: (key: string, customer: string) => ({
               is: (state: string, value: null) => ({
                 limit: (cap: number) => protection(company,table,column,key,customer,state,value,cap),
               }),
@@ -203,7 +208,40 @@ it.each(['test','production'] as const)('checks queued PRODAT F249 in %s', async
 })
 
 vi.mock('@/lib/ediel/transport/sendLock', () => ({assertEdielSendLock:vi.fn()}))
+// Only the final gate tests below stand in for the message's own source checks; every other test runs the real ones.
+const ownSources = vi.hoisted(() => ({qualified:false}))
+vi.mock('@/lib/ediel/production/meteringMethodChangeSource', async importOriginal => {
+  const real = await importOriginal<typeof import('@/lib/ediel/production/meteringMethodChangeSource')>()
+  return {...real, assertMeteringMethodChangeSendSource:async (...args: Parameters<typeof real.assertMeteringMethodChangeSendSource>) =>
+    ownSources.qualified ? null : real.assertMeteringMethodChangeSendSource(...args)}
+})
+vi.mock('@/lib/ediel/production/requestedChangeSource', async importOriginal => {
+  const real = await importOriginal<typeof import('@/lib/ediel/production/requestedChangeSource')>()
+  return {...real, assertRequestedChangeSendSource:async (...args: Parameters<typeof real.assertRequestedChangeSendSource>) =>
+    ownSources.qualified ? null : real.assertRequestedChangeSendSource(...args)}
+})
+vi.mock('@/lib/ediel/testing/tgtReportingPermissionContext', async importOriginal => {
+  const real = await importOriginal<typeof import('@/lib/ediel/testing/tgtReportingPermissionContext')>()
+  return {...real, loadTgtReportingValidationContext:async (...args: Parameters<typeof real.loadTgtReportingValidationContext>) =>
+    ownSources.qualified ? undefined : real.loadTgtReportingValidationContext(...args)}
+})
+vi.mock('@/lib/ediel/production/dateEventContext', async importOriginal => {
+  const real = await importOriginal<typeof import('@/lib/ediel/production/dateEventContext')>()
+  return {...real, loadProdatDateEventValidationContext:async (...args: Parameters<typeof real.loadProdatDateEventValidationContext>) =>
+    ownSources.qualified ? undefined : real.loadProdatDateEventValidationContext(...args)}
+})
+vi.mock('@/lib/ediel/recovery/reportingContext', async importOriginal => {
+  const real = await importOriginal<typeof import('@/lib/ediel/recovery/reportingContext')>()
+  return {...real, loadRecoveryReportingValidationContext:async (...args: Parameters<typeof real.loadRecoveryReportingValidationContext>) =>
+    ownSources.qualified ? undefined : real.loadRecoveryReportingValidationContext(...args)}
+})
+vi.mock('@/lib/ediel/prodat/prodatDeathStatusAuthority', async importOriginal => {
+  const real = await importOriginal<typeof import('@/lib/ediel/prodat/prodatDeathStatusAuthority')>()
+  return {...real, deathStatusSendIssue:(...args: Parameters<typeof real.deathStatusSendIssue>) =>
+    ownSources.qualified ? null : real.deathStatusSendIssue(...args)}
+})
 const protection = vi.hoisted(() => vi.fn())
+const cards = vi.hoisted(() => vi.fn<(...scope: string[]) => { data: unknown; error: unknown }>(() => ({data:[],error:null})))
 const queuedSwitch = {switch_request_id:'switch',source_operation_id:'switch',customer_id:'customer',
   site_id:'site',metering_point_id:'point',grid_owner_id:'owner'}
 
@@ -230,7 +268,8 @@ it.each(['active','activated','unavailable','clear'])('rechecks ordinary custome
 })
 
 // R19. Z13, Z18 and the AI list carry the ordinary number and name but have no masterdata context.
-it.each([['Z13','active'],['Z18','active'],['Z18','unavailable'],['Z13','clear'],['AI','active'],['AI','clear']] as const)('holds a queued %s for a protected customer: %s', async (code, fault) => {
+// Z09 at a death (E34) also carries them, and has no masterdata context either.
+it.each([['Z13','active'],['Z18','active'],['Z18','unavailable'],['Z13','clear'],['Z09','active'],['Z09','clear'],['Z08','active'],['AI','active'],['AI','clear']] as const)('holds a queued %s for a protected customer: %s', async (code, fault) => {
   attempt.accepted.mockReset().mockResolvedValue(null)
   attempt.route.mockReset().mockResolvedValue({})
   protection.mockReset().mockResolvedValue(fault === 'active' ? {data:[{}]} : fault === 'unavailable' ? {data:null,error:{}} : {data:[],error:null})
@@ -246,9 +285,21 @@ it.each([['Z13','active'],['Z18','active'],['Z18','unavailable'],['Z13','clear']
   expect(av07.fence).not.toHaveBeenCalled()
 })
 
+it('refuses an end user message in production that names no customer, and reads nothing for a Z09 without end user data', async () => {
+  attempt.accepted.mockReset().mockResolvedValue(null)
+  attempt.route.mockReset().mockResolvedValue({})
+  protection.mockReset().mockResolvedValue({data:[{}]})
+  const send = (environment: string, party: string) => sendEdielMessageViaSmtp({ id:'m',company_id:'a',customer_id:null,environment,direction:'outbound',
+    receiver_email:'one@example.invalid',message_standard:'edifact',message_family:'PRODAT',message_code:'Z09',
+    raw_payload:`UNB+UNOC:3+1+2+261214:1200+I'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z09+M'LIN+1'${party}UNT+5+1'UNZ+1+I'` } as unknown as Parameters<typeof sendEdielMessageViaSmtp>[0],{actorUserId:'staff'})
+  await expect(send('production', "NAD+UD+199001011239:SE2:260++X'")).rejects.toThrow('ediel_end_user_customer_required')
+  await expect(send('production', '')).rejects.not.toThrow('ediel_end_user_customer_required')
+  expect(protection).not.toHaveBeenCalled()
+})
+
 // R19. The hold above is read before the send is prepared. Protection registered after that, but before the provider
 // is reached, must also stop a message whose only customer source is its own customer_id.
-it.each(['activated','clear'] as const)('rechecks a queued AI list inside the final provider gate: %s', async fault => {
+it.each((['AI','Z09','Z13','Z18'] as const).flatMap(code => [[code,'activated'],[code,'clear']] as const))('rechecks a queued %s inside the final provider gate: %s', async (code, fault) => {
   attempt.accepted.mockReset().mockResolvedValue(null)
   attempt.route.mockReset().mockResolvedValue({})
   protection.mockReset().mockResolvedValue({data:[],error:null})
@@ -260,13 +311,57 @@ it.each(['activated','clear'] as const)('rechecks a queued AI list inside the fi
     throw Error('synthetic provider boundary')
   })
   const row = { id:'m',company_id:'a',customer_id:'customer',environment:'test',direction:'outbound',receiver_email:'one@example.invalid',
-    message_standard:'ai_list',message_family:'AI_LIST',message_code:'AI',sender_ediel_id:'12345',receiver_ediel_id:'54321',
-    file_name:'AI.csv',mime_type:'text/csv',raw_payload:'AI;54321;Grid;12345;Supplier;202612141200;;20261201;20270101;AI_LIST_VERSION\r\n' }
-  row.raw_payload = row.raw_payload.replace('AI_LIST_VERSION', AI_LIST_FORMAT_VERSION)
-  await expect(sendEdielMessageViaSmtp(row as Parameters<typeof sendEdielMessageViaSmtp>[0],{actorUserId:'staff'}))
-    .rejects.toThrow(fault === 'clear' ? 'synthetic provider boundary' : 'prodat_protected_identity_source_required')
+    ...(code === 'AI' ? { message_standard:'ai_list',message_family:'AI_LIST',message_code:'AI',sender_ediel_id:'12345',receiver_ediel_id:'54321',
+      file_name:'AI.csv',mime_type:'text/csv',raw_payload:`AI;54321;Grid;12345;Supplier;202612141200;;20261201;20270101;${AI_LIST_FORMAT_VERSION}\r\n` }
+      : { message_standard:'edifact',message_family:'PRODAT',message_code:code,
+        raw_payload:`UNB+UNOC:3+1+2+261214:1200+I'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+${code}+M'LIN+1++735123456789012345:::9'${code === 'Z09' ? "CCI++Z13'CAV+E34'" : ''}NAD+UD+199001011239:SE2:260++X'UNT+${code === 'Z09' ? 7 : 5}+1'UNZ+1+I'` }) }
+  ownSources.qualified = true
+  try {
+    await expect(sendEdielMessageViaSmtp(row as Parameters<typeof sendEdielMessageViaSmtp>[0],{actorUserId:'staff'}))
+      .rejects.toThrow(fault === 'clear' ? 'synthetic provider boundary' : 'prodat_protected_identity_source_required')
+  } finally { ownSources.qualified = false }
   expect(av07.fence).toHaveBeenCalledOnce()
   expect(provider).toHaveBeenCalledTimes(fault === 'clear' ? 1 : 0)
+})
+
+// R19. Merging customer cards moves the message to the main card but leaves the protection on the merged one.
+describe('a protected customer card merged with the customer of the message', () => {
+  afterEach(() => { cards.mockReset().mockImplementation(() => ({data:[],error:null})); ownSources.qualified = false })
+  const merge = { id:'protected',merged_into_customer_id:'customer' }
+  const older = { id:'older',merged_into_customer_id:'protected' }
+  const chain = (_key: string, _company: string, filter: string) => ({ error:null, data:
+    [{id:'customer',merged_into_customer_id:null},merge,older].filter(card => filter.includes(card.id) || filter.includes(card.merged_into_customer_id ?? '-')) })
+  const send = async (merged: () => unknown, before: 'queued'|'activated') => {
+    attempt.accepted.mockReset().mockResolvedValue(null)
+    attempt.route.mockReset().mockResolvedValue({})
+    let active = before === 'queued'
+    protection.mockReset().mockImplementation(async (...scope: unknown[]) => Array.isArray(scope[4]) && active ? merged() : {data:[],error:null})
+    ownSources.qualified = true
+    const provider = vi.fn()
+    av07.fence.mockReset().mockImplementation(async input => { active = true; await input.finalProviderGate?.({}); provider(); throw Error('synthetic provider boundary') })
+    const row = { id:'m',company_id:'a',customer_id:'customer',environment:'test',direction:'outbound',receiver_email:'one@example.invalid',
+      message_standard:'edifact',message_family:'PRODAT',message_code:'Z13',
+      raw_payload:"UNB+UNOC:3+1+2+261214:1200+I'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z13+M'LIN+1++735123456789012345:::9'NAD+UD+199001011239:SE2:260++X'UNT+5+1'UNZ+1+I'" }
+    const error = await sendEdielMessageViaSmtp(row as unknown as Parameters<typeof sendEdielMessageViaSmtp>[0],{actorUserId:'staff'}).catch((e: Error) => e)
+    return { message:(error as Error).message, provider:provider.mock.calls.length, entered:av07.fence.mock.calls.length }
+  }
+  it.each([['queued',0],['activated',1]] as const)('holds the message through the whole chain, %s', async (before, entered) => {
+    cards.mockImplementation(chain)
+    expect(await send(() => ({data:[{}],error:null}), before)).toEqual({ message:'prodat_protected_identity_source_required', provider:0, entered })
+    expect(protection).toHaveBeenCalledWith('a','customer_protected_identities','revoked_at','customer_id',['protected','older'],'revoked_at',null)
+    expect(cards.mock.calls.every(([key,company]) => key === 'company_id' && company === 'a')).toBe(true)
+  })
+  it('sends when no merged card is protected', async () => {
+    cards.mockImplementation(chain)
+    expect(await send(() => ({data:[],error:null}), 'queued')).toMatchObject({ message:'synthetic provider boundary', provider:1 })
+  })
+  it.each([
+    ['the merged cards cannot be read', () => ({data:null,error:new Error('x')})],
+    ['the list may be cut off', () => ({data:Array.from({length:500},(_, i) => ({id:`c${i}`,merged_into_customer_id:null})),error:null})],
+  ])('holds the message when %s', async (_name, read) => {
+    cards.mockImplementation(read)
+    expect(await send(() => ({data:[],error:null}), 'queued')).toMatchObject({ message:'prodat_protected_identity_source_required', provider:0 })
+  })
 })
 
 describe('E48 outbound attempt names', () => {

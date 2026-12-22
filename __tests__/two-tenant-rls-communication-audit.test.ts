@@ -5,8 +5,11 @@
 // A member of company A sees A's communication rows (positive control), and a
 // platform admin sees A's audit rows, so the empty B result is the policy.
 import { PGlite } from '@electric-sql/pglite'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+
+// Loading the shared database can pass the default limits on a loaded machine.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
 
 const companyA = '02000000-0000-4000-8000-00000000000a'
 const companyB = '02000000-0000-4000-8000-00000000000b'

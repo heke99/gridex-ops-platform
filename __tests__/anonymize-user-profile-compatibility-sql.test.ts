@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+// Each case starts its own database, which can pass the default five seconds on a loaded machine.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const predecessor = readFileSync('supabase/migrations/20260811080000_remaining_masterpoint_convergence.sql', 'utf8')

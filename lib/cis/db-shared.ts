@@ -1,3 +1,4 @@
+import { mergedCustomerProtection } from '@/lib/customers/mergedCustomerProtection'
 import type {QualifiedCustomerStructure} from '@/lib/ediel/sources/qualifiedCustomerStructure'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -131,7 +132,10 @@ async function getCustomerRow(customerId:string,companyId?:string):Promise<{row:
  if (!Array.isArray(active) || active.length >= 500 || active.some(entry => entry?.revoked_at !== null)) {
    throw new Error('customer_protected_identity_read_invalid')
  }
- return { row, protection: active as ProtectedIdentityRow[] }
+ if (active.length > 0) return { row, protection: active as ProtectedIdentityRow[] }
+ // The protection stays on the card it was registered on when customer cards are merged.
+ return { row, protection: await mergedCustomerProtection(row.company_id, row.id,
+   'grid_owner_customer_id,birth_date,revoked_at,grid_owner_id,metering_point_id') as ProtectedIdentityRow[] }
 }
 async function getCustomerContacts(customerId:string,companyId?:string):Promise<CustomerContactRow[]>{
  let q=supabaseService.from('customer_contacts').select('*').eq('customer_id',customerId)

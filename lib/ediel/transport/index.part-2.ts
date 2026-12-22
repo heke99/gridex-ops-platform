@@ -16,6 +16,7 @@ import {assertNoTgtLeakageInProductionMessage} from '@/lib/ediel/core/production
 import {assertNoConfiguredPortalRecipient} from './productionRecipient'
 import {edielAckPlaintextOverTlsAllowed,isEdielAckPlaintextTlsFamily} from '@/lib/ediel/partyRegistry'
 import {loadRecoveryReportingValidationContext} from '@/lib/ediel/recovery/reportingContext'
+import { mergedCustomerProtection } from '@/lib/customers/mergedCustomerProtection'
 import {assertRequestedChangeSendSource} from '@/lib/ediel/production/requestedChangeSource'
 import {assertBrpChangeSendSource} from '@/lib/ediel/production/brpChangeSource'
 import {assertMeteringMethodChangeSendSource} from '@/lib/ediel/production/meteringMethodChangeSource'
@@ -298,18 +299,26 @@ async function assertOrdinaryExportStillAllowed(context: Pick<CustomerMasterdata
   }
   const query = tenantDb(context.companyId).from('customer_protected_identities').select('revoked_at') as ProtectionQuery
   const { data, error } = await query.eq('customer_id', context.customerId).is('revoked_at', null).limit(1)
-  if (error || !Array.isArray(data) || data.length !== 0) {
-    throw new Error('prodat_protected_identity_source_required')
-  }
+  const merged = error || !Array.isArray(data) || data.length !== 0 ? null
+    : await mergedCustomerProtection(context.companyId, context.customerId, 'revoked_at').catch(() => null)
+  if (merged === null || merged.length !== 0) throw new Error('prodat_protected_identity_source_required')
 }
 
-// R19. Z13, Z18 and the AI list also carry the ordinary number, name and address
-// but have no masterdata context. The message's own customer decides the hold.
+// R19. An AI list and every PRODAT with an end user party carry the ordinary number, name or address, also when no
+// masterdata context exists (Z09 for a changed customer, Z13, Z18). The wire decides, not a list of codes, and the message's own
+// customer decides the hold. In production such a message without a customer cannot be checked, so it is refused.
 function endUserMessageCustomer(message: EdielMessageRow): Pick<CustomerMasterdataValidationContext, 'companyId' | 'customerId'> | null {
-  const carriesEndUser = message.message_family === 'PRODAT' ? ['Z13', 'Z18'].includes(String(message.message_code))
-    : ['AI_LIST', 'BI_LIST'].includes(String(message.message_family))
-  return carriesEndUser && message.company_id && message.customer_id
-    ? { companyId: message.company_id, customerId: message.customer_id } : null
+  if (!['AI_LIST', 'BI_LIST'].includes(String(message.message_family)) && !carriesProdatEndUser(message)) return null
+  if (message.company_id && message.customer_id) return { companyId: message.company_id, customerId: message.customer_id }
+  if (message.environment === 'production') throw new Error('ediel_end_user_customer_required')
+  return null
+}
+
+function carriesProdatEndUser(message: EdielMessageRow): boolean {
+  if (message.message_family !== 'PRODAT') return false
+  if (['Z13', 'Z18'].includes(String(message.message_code))) return true
+  const { segments, una } = tokenizeEdifact(message.raw_payload ?? '')
+  return segments.some(segment => segment.tag === 'NAD' && segmentComposite(segment, 1, una)[0]?.trim().toUpperCase() === 'UD')
 }
 
 export async function resolveSmtpRouteProfile(message: EdielMessageRow) {
