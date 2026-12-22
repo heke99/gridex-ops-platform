@@ -52,6 +52,14 @@ export function lastBindingDay(bindingEndsOn: string | null | undefined): string
   return day ? addCalendarDays(day, -1) : null
 }
 
+/**
+ * The last bound day to show for a contract that runs on after its binding. Null for a contract
+ * with an end date: it ends on that stored day, which is shown as it is.
+ */
+export function renewingLastBindingDay(contract: { ends_at?: string | null }, bindingEndsOn: string | null | undefined): string | null {
+  return contract.ends_at ? null : lastBindingDay(bindingEndsOn)
+}
+
 function months(value: number): string {
   return `${value} ${value === 1 ? 'månad' : 'månader'}`
 }

@@ -497,13 +497,11 @@ function bestEffortPdfText(buffer: Buffer): string {
 }
 
 function normalizePdfExtractedText(text: string): string {
+  // One pass over each gap: patterns such as /\s+\n/ take quadratic time on a long run of spaces.
   return text
     .replace(/\r/g, '\n')
     .replace(/\u0000/g, '')
-    .replace(/\s+\n/g, '\n')
-    .replace(/\n\s+/g, '\n')
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
+    .replace(/\s+/g, (gap) => gap.includes('\n') ? '\n' : gap.length > 1 ? ' ' : gap)
     .trim()
 }
 
@@ -594,7 +592,8 @@ function extractLabeledNotice(text: string): Record<string, string> {
   const row: Record<string, string> = {}
   const seen = new Set<string>()
   // More words only before a colon and without digits, so "Uppsägningstid 1-3 månader" is no label.
-  for (const match of text.matchAll(/upps[äa]gningstid(?:((?: ?[^\s:\d]+){1,4})\s*:|\s*[:-])[^\S\n\r]*([^\n\r]+)/gi)) {
+  // Bounded words, each after a space: linear also on a long unbroken run ("Uppsägningstid.....").
+  for (const match of text.matchAll(/upps[äa]gningstid[._]*(?:([^\s:\d]{0,30}(?: [^\s:\d]{1,30}){0,4})\s*:|\s*[:-])[^\S\n\r]*([^\n\r]+)/gi)) {
     // As extractLabeledValue: the value ends at the first wide gap.
     const value = match[2].replace(/\s{2,}.*/, '').trim()
     const column = normalizeHeader(`Uppsägningstid ${match[1] ?? ''}`)
@@ -685,7 +684,7 @@ export function parsePdfCustomerRows(buffer: Buffer): ParsedCustomerImport {
     }
   }
 
-  const email = extractLabeledValue(text, ['E-post', 'Email', 'Mail']) || text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] || ''
+  const email = extractLabeledValue(text, ['E-post', 'Email', 'Mail']) || text.match(/[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,255}\.[A-Z]{2,63}/i)?.[0] || ''
   const phone = extractLabeledValue(text, ['Telefon', 'Mobil', 'Phone']) || text.match(/\b(?:\+46|0)\d[\d\s-]{6,}\b/)?.[0] || ''
   const identityNumber = extractLabeledValue(text, ['Personnummer', 'Personnr', 'Orgnummer', 'Organisationsnummer']) || text.match(/\b\d{6}[- ]?\d{4}\b/)?.[0] || ''
   const facilityId = extractLabeledValue(text, ['Anläggnings-ID', 'Anläggningsid', 'Facility ID']) || text.match(/\b735\d{15}\b/)?.[0] || ''

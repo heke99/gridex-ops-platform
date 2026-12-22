@@ -12,6 +12,7 @@ import { stockholmDateForInstant } from "@/lib/time/stockholm";
 import { isUuid } from "@/lib/validation/uuid";
 import Link from "next/link";
 import { contractCommitment, isVariableOrSpotContractType } from "@/lib/customer-contracts/commitment";
+import { renewingLastBindingDay } from "@/lib/customer-contracts/contractDocumentTerms";
 import { contractNoticePeriod, noticePeriodLabel } from "@/lib/customer-contracts/contractTerm";
 import { contractCalendarDate } from "@/lib/customer-contracts/operationalDates";
 import { listPortalContractDeliveryEnds } from "@/lib/customer-portal/contractDeliveryEnds";
@@ -259,9 +260,10 @@ export default async function PortalContractsPage({
     const site = contract.site_id ? siteById.get(contract.site_id) : undefined;
     const rolling = isVariableOrSpotContractType(contract.contract_type) && (contract.binding_months ?? 0) <= 0;
     const customer = customerById.get(contract.customer_id) ?? null;
+    const bindingEndsOn = rolling ? null : contractCommitment(contract).bindingEndsOn;
     return {
       contract, site: site?.customer_id === contract.customer_id ? site : null, notice: noticeDates?.get(contract.id), rolling,
-      bindingEndsOn: rolling ? null : contractCommitment(contract).bindingEndsOn,
+      bindingEndsOn, lastBoundDay: renewingLastBindingDay(contract, bindingEndsOn),
       withdrawal: withdrawalWindows?.get(contract.id) ?? null,
       owner: ownerIds.includes(contract.customer_id),
       customer,
@@ -320,7 +322,7 @@ export default async function PortalContractsPage({
         {deliveryEnds === null ? (
           <p role="status" className="text-sm text-slate-600">Verifierade leveransslut kunde inte hämtas. Försök igen.</p>
         ) : null}
-        {cards.map(({ contract, site, notice, rolling, bindingEndsOn, withdrawal: right, owner, customer }) => (
+        {cards.map(({ contract, site, notice, rolling, bindingEndsOn, lastBoundDay, withdrawal: right, owner, customer }) => (
           <article
             key={contract.id}
             className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
@@ -423,7 +425,9 @@ export default async function PortalContractsPage({
                 <div>
                   Bindningstid:{" "}
                   <strong>{contract.binding_months ?? "—"} mån</strong>
-                  {bindingEndsOn ? <> · Bindning till <strong>{bindingEndsOn}</strong></> : null}
+                  {lastBoundDay
+                    ? <> · Bindning till och med <strong>{lastBoundDay}</strong></>
+                    : bindingEndsOn ? <> · Bindning till <strong>{bindingEndsOn}</strong></> : null}
                 </div>
               ) : null}
               <div>

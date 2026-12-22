@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { loadIdentityChangeForApproval, takeoverNoticeText } from '@/lib/customer-service/identityChange'
+import { loadIdentityChangeForApproval, takeoverBindingText, takeoverNoticeText } from '@/lib/customer-service/identityChange'
 import { decideIdentityChangeAction } from './actions'
 
 export const dynamic = 'force-dynamic'
@@ -100,7 +100,7 @@ export default async function IdentityChangeApprovalPage({
               {takeover.contracts.map((contract) => (
                 <li key={contract.contract_id} className="rounded-xl border border-amber-200 bg-white p-3">
                   <span className="font-semibold">Avtal {contract.contract_number ?? contract.contract_id}</span>
-                  {contract.binding_ends_on ? <span> · bindningstid till {contract.binding_ends_on}</span> : null}
+                  {takeoverBindingText(contract) ? <span> · {takeoverBindingText(contract)}</span> : null}
                   {takeoverNoticeText(contract) ? <span> · {takeoverNoticeText(contract)}</span> : null}
                   {contract.termination_pending ? <span> · uppsägning pågår</span> : null}
                 </li>

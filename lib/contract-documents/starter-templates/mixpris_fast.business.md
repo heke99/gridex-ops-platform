@@ -258,15 +258,13 @@ Kostnader hänförliga till Kundens tidigare elhandelsavtal belastar Kunden.
 {{#om loper_vidare}}
 Avtalet gäller tills vidare. Det kan tecknas utan bindningstid eller med en bindningstid på 12 eller 24 månader, som då anges i avsnitt 2. Styckena nedan gäller avtal med bindningstid.
 
-{{bolag.kortnamn}} lämnar ett särskilt meddelande tidigast 90 dagar och senast 60 dagar innan bindningstiden går ut. Meddelandet anger vilken dag bindningstiden går ut, det nya fasta elpriset för den fasta andelen och Kundens rätt att avsluta avtalet utan avgift.
+{{bolag.kortnamn}} lämnar ett särskilt meddelande tidigast 90 dagar och senast 60 dagar innan bindningstiden går ut. Meddelandet anger vilken dag bindningstiden går ut, att det tidigare fasta elpriset inte gäller därefter och Kundens rätt att avsluta avtalet utan avgift.
 
-Om Kunden inte säger upp avtalet fortsätter avtalet automatiskt att gälla tills vidare med ett nytt fast elpris för den fasta andelen. Det nya fasta elpriset är antingen ett pris som {{bolag.kortnamn}} bestämmer för avtalet eller priset i {{bolag.kortnamn}} fastprisprodukt för Kundens elområde. Det tillämpas från det att bindningstiden har gått ut.
-
-Det tidigare fasta elpriset gäller inte efter bindningstidens slut.
+Det tidigare fasta elpriset gäller inte efter bindningstidens slut, som är den sista bundna dagen. Ett nytt fast elpris för den fasta andelen väljs inte automatiskt. Det gäller först när {{bolag.kortnamn}} och Kunden har kommit överens om det.
 
 Den fasta och den rörliga andelen, påslaget och månadsavgiften ändras inte av att bindningstiden går ut.
 
-Ingen ny bindningstid uppstår. Kunden får avsluta avtalet till bindningstidens slut och får därefter när som helst säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}}, utan avgift.
+Ingen ny bindningstid uppstår utan att Kunden har godkänt den. Kunden får avsluta avtalet till bindningstidens slut och får därefter när som helst säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}}, utan avgift.
 {{/om}}
 {{#om upphor_vid_slutdatum}}
 Avtalet gäller från leveransstart till och med bindningstidens slut enligt avsnitt 2.
