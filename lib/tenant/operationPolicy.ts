@@ -5,6 +5,8 @@ export type TenantOperation =
   | 'webhook.deliver'
   | 'ediel.production.send'
   | 'ediel.test.process'
+  // NY.53, NY.58, NY.68: CONTRL, APERAK och UTILTS-ERR. Styrs inte av bolagets status.
+  | 'ediel.response.send'
   | 'customer_automation.execute'
   | 'facility_lookup.execute'
   | 'invitation.accept'
