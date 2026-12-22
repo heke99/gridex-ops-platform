@@ -95,9 +95,6 @@ export async function createRegisteredSupplyDatabase(withMigration = true): Prom
   await db.exec(`insert into gridex_contract_source_intake.kinds values
     ('masterdata_declaration', 'gridex_customer_masterdata', 'signed_declarations', 'signed_contract_customer_masterdata'),
     ('contract_requested_method', 'gridex_metering_method_changes', 'contract_request_declarations', 'signed_contract_requested_metering_method')`)
-  await db.exec(`insert into gridex_ediel_retention.process_class_catalog values
-    ('correction_process_fact_body', 'facts', 'redact_process_fact_body'), ('correction_process_readset_body', 'readsets', 'redact_process_readset_body'),
-    ('correction_process_combined_readset_body', 'combined_snapshots', 'redact_process_combined_readset_body') on conflict do nothing`)
   // Rättelseprocessen vägrar rader i tabeller den inte har registrerat; registreringen är också grunddata.
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid
     where t.tgname = 'e035_process_after_write' on conflict do nothing`)

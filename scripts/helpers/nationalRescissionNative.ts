@@ -358,7 +358,7 @@ async function nationalRescissionOperation(separatePrincipals=false){
  if(separatePrincipals)sql(`UPDATE public.company_memberships SET is_active=false WHERE company_id=${literal(f.companyId)} AND user_id=${literal(creator)};UPDATE public.user_permissions SET effect='deny' WHERE company_id=${literal(f.companyId)} AND user_id=${literal(creator)};`)
  return{...f,creator,currentExecutor,mandateId,original:result.message,li:own.li}
 }
- return {stage,authorized,originate,receivedHStart,actualNationalSourceSession,nationalRescissionArtifact,nationalNativeOperator,nationalRescissionOperation}
+ return {stage,authorized,originate,receivedHStart,supplyStart,actualNationalSourceSession,nationalRescissionArtifact,nationalNativeOperator,nationalRescissionOperation}
 }
 
 // Keep caller-selected data ahead of bilateral review in both H variants.
