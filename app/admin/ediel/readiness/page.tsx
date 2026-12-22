@@ -45,6 +45,14 @@ function formatDate(value: string | null | undefined): string {
   return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
 
+// Databasens koder visas aldrig för användaren.
+const READINESS_STATUS: Readonly<Record<string, string>> = {
+  needs_retest: 'Under test', portal_ready: 'Förberedelserna är klara', not_ready: 'Förberedelserna är inte klara',
+}
+const ACTOR_ROLE: Readonly<Record<string, string>> = {
+  supplier: 'elhandlare', electricity_supplier: 'elhandlare', esco: 'energitjänst', energy_service_company: 'energitjänst',
+}
+
 function tone(status: string): string {
   if (status === 'critical' || status === 'blocked' || status === 'not_ready') return 'border-red-200 bg-red-50 text-red-800'
   if (status === 'warning' || status === 'needs_retest') return 'border-amber-200 bg-amber-50 text-amber-800'
@@ -143,14 +151,17 @@ export default async function EdielReadinessPage({ searchParams }: { searchParam
             <h2 className="text-lg font-black text-slate-950">Aktuell AGT-status</h2>
             <div className="mt-4 space-y-3">
               {readiness.length === 0 ? <p className="text-sm text-slate-500">Ingen AGT-readiness registrerad ännu.</p> : null}
-              {readiness.map((row) => (
-                <div key={row.id} className={`rounded-2xl border p-4 ${tone(row.needs_retest ? 'needs_retest' : row.readiness_status)}`}>
-                  <div className="font-bold">{row.actor_role} · {row.message_family}</div>
-                  <div className="mt-1 text-sm">Status: {row.needs_retest ? 'needs_retest' : row.readiness_status}</div>
-                  <div className="mt-1 text-xs">Testresurs: {row.test_resource_name ?? '—'} · {row.test_resource_email ?? '—'}</div>
-                  {row.retest_reason ? <div className="mt-2 text-sm">{row.retest_reason}</div> : null}
-                </div>
-              ))}
+              {readiness.map((row) => {
+                const status = row.needs_retest ? 'needs_retest' : row.readiness_status
+                return (
+                  <div key={row.id} className={`rounded-2xl border p-4 ${tone(status)}`}>
+                    <div className="font-bold">{ACTOR_ROLE[row.actor_role] ?? row.actor_role} · {row.message_family}</div>
+                    <div className="mt-1 text-sm">Status: {READINESS_STATUS[status] ?? 'okänd'}</div>
+                    <div className="mt-1 text-xs">Testresurs: {row.test_resource_name ?? '—'} · {row.test_resource_email ?? '—'}</div>
+                    {row.retest_reason ? <div className="mt-2 text-sm">{row.retest_reason}</div> : null}
+                  </div>
+                )
+              })}
             </div>
           </div>
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
