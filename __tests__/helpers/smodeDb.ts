@@ -91,6 +91,10 @@ export async function createSmodeDb(migrations: readonly string[] = SMODE_MIGRAT
   // audit_logs fyller aktörs-/korrelationsfälten i en trigger; här bara kolumnerna gallringen skriver.
   await db.exec('CREATE SCHEMA gridex_ediel_retention')
   await db.exec(slice('CREATE TABLE gridex_ediel_retention.blob_tombstones (', '\n);'))
+  // Tabellen ägs av retentionsrollen, som i databasen; 20261223700100 skapar triggern som den.
+  await db.exec(`DO $r$ BEGIN CREATE ROLE gridex_ediel_retention_owner; EXCEPTION WHEN duplicate_object THEN NULL; END $r$;
+    GRANT USAGE ON SCHEMA gridex_ediel_retention, public TO gridex_ediel_retention_owner;
+    ALTER TABLE gridex_ediel_retention.blob_tombstones OWNER TO gridex_ediel_retention_owner`)
   await db.exec(`CREATE TABLE public.audit_logs (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, company_id uuid, actor_user_id uuid,
     entity_type text NOT NULL, entity_id text NOT NULL, action text NOT NULL, new_values jsonb, metadata jsonb, created_at timestamptz DEFAULT now() NOT NULL)`)
   const lockIndex = 'CREATE UNIQUE INDEX ediel_outbox_lock_key_uidx ON public.ediel_outbox USING btree (lock_key);'
