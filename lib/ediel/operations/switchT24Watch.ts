@@ -98,7 +98,7 @@ export function assessSwitchT24(facts: SwitchT24Facts, checkedAt: string): Switc
 
   if (!switchProcessLimit(evidence.sentAt)) return closed('not_applicable')
   // Ett byte vid inflyttning (Z03LK) prövas aldrig automatiskt.
-  if (process && (process.request !== 'Z03L' || !process.normal)) return closed('not_applicable')
+  if (process && (process.request !== 'Z03L')) return closed('not_applicable')
   if (['cancelled', 'cancelled_before_start'].includes(facts.switchStatus ?? '')) return closed('withdrawn')
   // En begärd återkallelse kan nekas. Bytet bevakas då vidare.
   if (evidence.withdrawn || ['cancellation_requested', 'cancellation_sent'].includes(facts.switchStatus ?? '')) return outcome('withdrawn', 'watch')
