@@ -7,6 +7,8 @@ export type ExpisoftCertificateLookupResult = {
   ldapUrl: string
   fetchedFromLdap: boolean
   verifiedCacheHit?: true
+  /** TR.15: the public answer of an earlier search for the same address, taken from the log. */
+  answeredFromLog?: true
   throttled: boolean
   certificatesFound: number
   certificates: Array<{
@@ -76,38 +78,6 @@ async function withTimeout<T>(promise: Promise<T>, label: string, timeoutMs = ld
 
 export function expisoftLdapUrlForMail(email: string): string {
   return `ldap://${ldapHost()}:${ldapPort()}/${ldapBaseDn()}?userCertificate?sub?mail=${email}`
-}
-
-function uniq(values: Array<string | null | undefined>): string[] {
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const value of values) {
-    const cleaned = clean(value)?.toLowerCase()
-    if (!cleaned || seen.has(cleaned)) continue
-    seen.add(cleaned)
-    out.push(cleaned)
-  }
-  return out
-}
-
-function candidateLookupEmails(input: { smtpEmail: string; edielId?: string | null; subaddress?: string | null }): string[] {
-  const smtpEmail = clean(input.smtpEmail)?.toLowerCase()
-  const edielId = clean(input.edielId)
-  const subaddress = clean(input.subaddress)
-  const candidates: Array<string | null | undefined> = [smtpEmail]
-
-  // Ediel directory entries are not always indexed only by the route SMTP address.
-  // Try common Ediel addressing variants as secondary lookup keys.
-  if (edielId) {
-    candidates.push(`${edielId}@ediel.se`)
-    candidates.push(`${edielId}.ediel@ediel.se`)
-    if (subaddress) {
-      candidates.push(`${edielId}.${subaddress}.ediel@ediel.se`)
-      candidates.push(`${edielId}.${subaddress}@ediel.se`)
-    }
-  }
-
-  return uniq(candidates)
 }
 
 function escapeLdapFilter(value: string): string {
@@ -465,6 +435,91 @@ async function upsertOutboundRecipientCertificate(input: {
   return raced
 }
 
+/** TR.15: a search may start this many days before the certificate ends. Internal routine, 30 days unless set. */
+export function directorySearchLeadDays(): number {
+  const parsed = Number(process.env.EDIEL_CERTIFICATE_SEARCH_LEAD_DAYS ?? '30')
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 30
+}
+
+type SearchReason = 'missing' | 'expired' | 'expires_soon' | 'manual'
+type RegisteredCertificate = { id: string; pem: string; cert: X509Certificate }
+
+/** The certificate that makes a search unnecessary: issued to this address, valid now and beyond the lead time,
+ * registered for the same receiver by the company itself or shared by the platform. Otherwise the reason to search. */
+async function searchReason(input: DirectoryScope, smtpEmail: string): Promise<{ registered: RegisteredCertificate } | { reason: SearchReason }> {
+  const edielId = clean(input.edielId), subaddress = clean(input.subaddress), companyId = clean(input.companyId)
+  if (!edielId) return { reason: 'missing' }
+  const select = () => {
+    const query = supabaseService.from('ediel_certificates')
+      .select('id,status,encryption_status,needs_verification,message_family,metadata,public_certificate_pem')
+      .eq('owner_ediel_id', edielId).eq('environment', 'production').eq('usage', 'outbound_recipient').eq('purpose', 'encryption')
+    return subaddress === null ? query.is('owner_subaddress', null) : query.eq('owner_subaddress', subaddress)
+  }
+  const results = await Promise.all([
+    select().is('company_id', null).eq('scope', 'platform_shared').limit(100),
+    ...(companyId === null ? [] : [select().eq('company_id', companyId).limit(100)]),
+  ])
+  const now = Date.now(), horizon = now + directorySearchLeadDays() * 86_400_000
+  let reason: SearchReason = 'missing'
+  for (const result of results) {
+    if (result.error) throw result.error
+    for (const row of result.data ?? []) {
+      const metadata = row.metadata as Record<string, unknown> | null
+      let cert: X509Certificate, issuedTo: boolean
+      try {
+        cert = new X509Certificate(row.public_certificate_pem ?? '')
+        issuedTo = cert.checkEmail(smtpEmail) !== undefined
+      } catch { continue }
+      const from = Date.parse(cert.validFrom), to = Date.parse(cert.validTo)
+      if (!issuedTo || !['', 'PRODAT'].includes(clean(row.message_family)?.toUpperCase() ?? '')) continue
+      if (to <= now) { if (reason === 'missing') reason = 'expired'; continue }
+      if (!(from <= now) || row.needs_verification || !['valid', 'active', 'renewal_available', 'expiring', 'expires_soon', 'critical'].includes(row.status) ||
+        ['revoked', 'invalid', 'expired'].includes(row.encryption_status) ||
+        [metadata?.crl_status, metadata?.crlStatus].some(value => text(value)?.toLowerCase() === 'revoked')) continue
+      if (to > horizon) return { registered: { id: row.id, pem: row.public_certificate_pem!, cert } }
+      reason = 'expires_soon'
+    }
+  }
+  return { reason }
+}
+
+type LoggedAnswer = { searchId: string; searchedAt: string; result: 'pending' | 'found' | 'not_found' | 'failed'; certificates: string[] }
+
+async function searchLog<T>(name: 'claim' | 'answer' | 'complete', args: Record<string, unknown>): Promise<T> {
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
+  const { data, error } = await rpc(`gridex_ediel_directory_search_${name}_v1`, args)
+  if (error) throw error
+  return data as T
+}
+
+/** TR.15: at most one search per address and hour, for the whole platform and also when an administrator asks.
+ * The database hands out the search. Everyone else gets its public answer, waiting while it is running. */
+async function searchDirectoryOnce(input: { smtpEmail: string; reason: SearchReason; companyId: string | null; timeoutMs: number },
+  search: () => Promise<Buffer[]>): Promise<{ certificates: Buffer[]; searchedAt: string | null }> {
+  const claim = await searchLog<{ search: true; searchId: string } | ({ search: false } & LoggedAnswer)>('claim',
+    { p_address: input.smtpEmail, p_reason: input.reason, p_company_id: input.companyId })
+  if (claim.search) {
+    let certificates: Buffer[]
+    try { certificates = await search() } catch (error) {
+      await searchLog('complete', { p_search_id: claim.searchId, p_result: 'failed', p_certificates: [] })
+      throw error
+    }
+    await searchLog('complete', { p_search_id: claim.searchId, p_result: certificates.length > 0 ? 'found' : 'not_found',
+      p_certificates: certificates.map(raw => raw.toString('base64')) })
+    return { certificates, searchedAt: null }
+  }
+  let answer: LoggedAnswer = claim
+  for (const deadline = Date.now() + input.timeoutMs; answer.result === 'pending' && Date.now() < deadline;) {
+    await new Promise(resolve => setTimeout(resolve, 250))
+    answer = await searchLog<LoggedAnswer>('answer', { p_search_id: answer.searchId })
+  }
+  if (answer.result === 'pending') throw new Error('En sökning på adressen pågår redan i certifikatkatalogen. Försök igen om en stund.')
+  if (answer.result === 'failed') {
+    throw new Error(`Sökningen i certifikatkatalogen misslyckades ${answer.searchedAt}. Adressen kan sökas igen en timme senare.`)
+  }
+  return { certificates: answer.certificates.map(value => Buffer.from(value, 'base64')), searchedAt: answer.searchedAt }
+}
+
 export async function fetchReceiverCertificatesFromExpisoft(input: {
   smtpEmail: string
   edielId?: string | null
@@ -476,10 +531,8 @@ export async function fetchReceiverCertificatesFromExpisoft(input: {
 }): Promise<ExpisoftCertificateLookupResult> {
   const smtpEmail = clean(input.smtpEmail)?.toLowerCase()
   if (!smtpEmail) throw new Error('SMTP email krävs för Expisoft certificate lookup.')
-  const lookupEmails = candidateLookupEmails({ smtpEmail, edielId: input.edielId, subaddress: input.subaddress })
-  const primaryLookupEmail = lookupEmails[0] ?? smtpEmail
-  const ldapUrl = expisoftLdapUrlForMail(primaryLookupEmail)
-  const previous = input.forceRefresh ? null : await cachedLookup(primaryLookupEmail, input)
+  const ldapUrl = expisoftLdapUrlForMail(smtpEmail)
+  const previous = input.forceRefresh ? null : await cachedLookup(smtpEmail, input)
   const fetchedAt = text(previous?.fetched_at)
   const now = Date.now()
   const age = now - Date.parse(fetchedAt ?? '')
@@ -492,9 +545,9 @@ export async function fetchReceiverCertificatesFromExpisoft(input: {
   const cachedId = text(previous?.certificate_id)
   const cachedHash = text(previous?.sha256_fingerprint)
   if (throttled && previous && cachedId && cachedHash &&
-    await registeredRecipientId(input, primaryLookupEmail, cachedHash) === cachedId) {
+    await registeredRecipientId(input, smtpEmail, cachedHash) === cachedId) {
     return {
-      lookupEmail: primaryLookupEmail,
+      lookupEmail: smtpEmail,
       ldapUrl,
       fetchedFromLdap: false,
       throttled: true,
@@ -518,129 +571,115 @@ export async function fetchReceiverCertificatesFromExpisoft(input: {
     }
   }
 
-  const client = new Client({ url: `ldap://${ldapHost()}:${ldapPort()}` })
-  const timeoutMs = ldapTimeoutMs()
-  try {
-    const attributes = [
-      'userCertificate',
-      'userCertificate;binary',
-      'userSMIMECertificate',
-      'userSMIMECertificate;binary',
-      'mail',
-      'cn',
-      'uid',
-    ]
-    const filters: string[] = []
-    for (const email of lookupEmails) filters.push(`(mail=${escapeLdapFilter(email)})`)
-    if (input.edielId) {
-      const ediel = escapeLdapFilter(input.edielId)
-      filters.push(`(uid=${ediel})`, `(cn=*${ediel}*)`, `(o=${ediel})`, `(serialNumber=${ediel})`)
+  const decision = await searchReason(input, smtpEmail)
+  if ('registered' in decision) {
+    const { id, pem, cert } = decision.registered
+    return {
+      lookupEmail: smtpEmail, ldapUrl, fetchedFromLdap: false, throttled: true, verifiedCacheHit: true, certificatesFound: 1,
+      certificates: [{ certificateId: id, fingerprintSha256: createHash('sha256').update(cert.raw).digest('hex').toUpperCase(), pem,
+        subject: cert.subject, issuer: cert.issuer, serialNumber: cert.serialNumber, validFrom: cert.validFrom, validTo: cert.validTo,
+        status: 'valid', crlStatus: 'unknown', subjectAltNames: cert.subjectAltName ?? null, crlDistributionPoints: extractCrlDistributionPoints(cert) }],
+      diagnostics: { source: 'registered', leadDays: directorySearchLeadDays() },
     }
+  }
 
-    const entries: Record<string, unknown>[] = []
-    const seenEntryKeys = new Set<string>()
-    const attemptedFilters: string[] = []
-    let rawCertificates: Buffer[] = []
-    for (const filter of filters) {
-      attemptedFilters.push(filter)
+  const timeoutMs = ldapTimeoutMs()
+  // TR.15: only the attribute mail, only the receiver's own address.
+  const filter = `(mail=${escapeLdapFilter(smtpEmail)})`
+  let entries: Record<string, unknown>[] = []
+  const answer = await searchDirectoryOnce({ smtpEmail, reason: input.forceRefresh ? 'manual' : decision.reason, companyId: clean(input.companyId), timeoutMs: timeoutMs + 5000 }, async () => {
+    const client = new Client({ url: `ldap://${ldapHost()}:${ldapPort()}` })
+    try {
       const search = await withTimeout(
         client.search(ldapBaseDn(), {
           scope: 'sub',
           filter,
-          attributes,
+          attributes: ['userCertificate', 'userCertificate;binary', 'userSMIMECertificate', 'userSMIMECertificate;binary', 'mail', 'cn', 'uid'],
         }) as Promise<{ searchEntries: unknown[] }>,
         `Expisoft LDAP search ${filter}`,
         timeoutMs,
       )
-      for (const entry of search.searchEntries as Record<string, unknown>[]) {
-        const key = JSON.stringify(entry)
-        if (seenEntryKeys.has(key)) continue
-        seenEntryKeys.add(key)
-        entries.push(entry)
-      }
-      rawCertificates = entries.flatMap((entry) =>
-        extractCertificateValuesFromLdapEntry(entry as Record<string, unknown>),
-      )
-      // Continue through alternate filters if entries exist but no certificate attributes were returned.
-      // A directory person/party entry without userCertificate is not a usable receiver certificate.
-      if (rawCertificates.length > 0) break
+      entries = search.searchEntries as Record<string, unknown>[]
+      return entries.flatMap(extractCertificateValuesFromLdapEntry)
+    } finally {
+      await client.unbind().catch(() => undefined)
     }
+  })
 
-    const certs: ExpisoftCertificateLookupResult['certificates'] = []
-    for (const rawDer of rawCertificates) {
-      const cert = new X509Certificate(rawDer)
-      const pem = derToPem(rawDer)
-      const status = certStatus(cert)
-      // A directory may publish overlapping rotations. Show all validity
-      // states to inventory, but register and cache only current candidates.
-      let certificateId: string | null = null
-      if (status === 'valid') {
-        certificateId = await upsertOutboundRecipientCertificate({
-          partyId: input.partyId,
-          companyId: input.companyId,
-          smtpEmail,
-          edielId: input.edielId,
-          subaddress: input.subaddress,
-          pem,
-          rawDer,
-          cert,
-          status,
-        })
-        await upsertCacheRow({
-          partyId: input.partyId,
-          companyId: input.companyId,
-          smtpEmail,
-          edielId: input.edielId,
-          subaddress: input.subaddress,
-          platformMarketActorId: input.platformMarketActorId,
-          certificateId,
-          pem,
-          rawDer,
-          cert,
-          status,
-          diagnostics: {
-            ldapUrl,
-            ldapTimeoutMs: timeoutMs,
-            crlStatus: 'not_checked',
-            note: 'CRL URL extraction is stored for admin diagnostics; revoked status requires CRL fetch support in deployment.',
-          },
-        })
-      }
-      certs.push({
-        certificateId,
-        fingerprintSha256: createHash('sha256').update(rawDer).digest('hex').toUpperCase(),
+  const certs: ExpisoftCertificateLookupResult['certificates'] = []
+  for (const rawDer of answer.certificates) {
+    const cert = new X509Certificate(rawDer)
+    const pem = derToPem(rawDer)
+    const status = certStatus(cert)
+    // A directory may publish overlapping rotations. Show all validity
+    // states to inventory, but register and cache only current candidates.
+    let certificateId: string | null = null
+    if (status === 'valid') {
+      certificateId = await upsertOutboundRecipientCertificate({
+        partyId: input.partyId,
+        companyId: input.companyId,
+        smtpEmail,
+        edielId: input.edielId,
+        subaddress: input.subaddress,
         pem,
-        subject: cert.subject,
-        issuer: cert.issuer,
-        serialNumber: cert.serialNumber,
-        validFrom: cert.validFrom,
-        validTo: cert.validTo,
+        rawDer,
+        cert,
         status,
-        crlStatus: 'not_checked',
-        subjectAltNames: cert.subjectAltName ?? null,
-        crlDistributionPoints: extractCrlDistributionPoints(cert),
+      })
+      await upsertCacheRow({
+        partyId: input.partyId,
+        companyId: input.companyId,
+        smtpEmail,
+        edielId: input.edielId,
+        subaddress: input.subaddress,
+        platformMarketActorId: input.platformMarketActorId,
+        certificateId,
+        pem,
+        rawDer,
+        cert,
+        status,
+        diagnostics: {
+          ldapUrl,
+          ldapTimeoutMs: timeoutMs,
+          crlStatus: 'not_checked',
+          note: 'CRL URL extraction is stored for admin diagnostics; revoked status requires CRL fetch support in deployment.',
+        },
       })
     }
+    certs.push({
+      certificateId,
+      fingerprintSha256: createHash('sha256').update(rawDer).digest('hex').toUpperCase(),
+      pem,
+      subject: cert.subject,
+      issuer: cert.issuer,
+      serialNumber: cert.serialNumber,
+      validFrom: cert.validFrom,
+      validTo: cert.validTo,
+      status,
+      crlStatus: 'not_checked',
+      subjectAltNames: cert.subjectAltName ?? null,
+      crlDistributionPoints: extractCrlDistributionPoints(cert),
+    })
+  }
 
-    return {
-      lookupEmail: primaryLookupEmail,
-      ldapUrl,
-      fetchedFromLdap: true,
-      throttled: false,
-      certificatesFound: certs.length,
-      certificates: certs,
-      diagnostics: {
-        entries: entries.length,
-        attemptedFilters,
-        lookupEmails,
-        ldapTimeoutMs: timeoutMs,
-        ldapHost: ldapHost(),
-        ldapPort: ldapPort(),
-        ldapBaseDn: ldapBaseDn(),
-        ldapAttributeKeys: entries.map((entry) => Object.keys(entry as Record<string, unknown>)),
-      },
-    }
-  } finally {
-    await client.unbind().catch(() => undefined)
+  return {
+    lookupEmail: smtpEmail,
+    ldapUrl,
+    fetchedFromLdap: answer.searchedAt === null,
+    throttled: answer.searchedAt !== null,
+    ...(answer.searchedAt === null ? {} : { answeredFromLog: true as const }),
+    certificatesFound: certs.length,
+    certificates: certs,
+    diagnostics: {
+      source: answer.searchedAt === null ? 'directory' : 'search_log',
+      searchedAt: answer.searchedAt,
+      entries: entries.length,
+      attemptedFilters: answer.searchedAt === null ? [filter] : [],
+      ldapTimeoutMs: timeoutMs,
+      ldapHost: ldapHost(),
+      ldapPort: ldapPort(),
+      ldapBaseDn: ldapBaseDn(),
+      ldapAttributeKeys: entries.map((entry) => Object.keys(entry)),
+    },
   }
 }

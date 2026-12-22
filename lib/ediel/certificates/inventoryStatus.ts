@@ -122,6 +122,8 @@ export function matchesSharedCertificate(cert: ExistingEdielCertificateRow, rout
 
 export function checkedLookup(lookup: import('../security/expisoftCertificateDirectory').ExpisoftCertificateLookupResult) {
   if (lookup.fetchedFromLdap && !lookup.throttled) return true
+  // TR.15: the logged answer of the same search is registered in this scope exactly like a new one.
+  if (lookup.answeredFromLog === true && lookup.throttled && !lookup.fetchedFromLdap) return true
   const [cert] = lookup.certificates
   return lookup.verifiedCacheHit === true && lookup.throttled && !lookup.fetchedFromLdap &&
     lookup.certificatesFound === 1 && lookup.certificates.length === 1 &&

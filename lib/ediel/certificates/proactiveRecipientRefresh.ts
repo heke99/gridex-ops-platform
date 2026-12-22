@@ -1,5 +1,6 @@
 // Steg 4 spår B: mottagarcertifikat uppdateras proaktivt, innan de går ut.
 import { RECIPIENT_CERTIFICATE_READ_STATUSES } from '@/lib/ediel/security/outboundRecipientCertificate'
+import { directorySearchLeadDays } from '@/lib/ediel/security/expisoftCertificateDirectory'
 import { supabaseService } from '@/lib/supabase/service'
 
 export type RecipientCertificateRow = { company_id: string | null; owner_ediel_id: string | null; valid_to: string | null; environment: string | null; status?: string | null }
@@ -11,7 +12,7 @@ const UNUSABLE_STATUSES = ['revoked', 'suspended', 'inactive', 'invalid', 'valid
 /** Pure selection: a receiver (company × Ediel id × environment) needs a refresh
  * when its latest usable certificate expires within the window. A receiver that
  * already holds a later certificate beyond the window is left alone. */
-export function selectExpiringRecipients(rows: readonly RecipientCertificateRow[], now: Date, windowDays = 30): ExpiringRecipient[] {
+export function selectExpiringRecipients(rows: readonly RecipientCertificateRow[], now: Date, windowDays = directorySearchLeadDays()): ExpiringRecipient[] {
   const horizon = now.getTime() + windowDays * 86400_000
   const latest = new Map<string, ExpiringRecipient>()
   for (const row of rows) {

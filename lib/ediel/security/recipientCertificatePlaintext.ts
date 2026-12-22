@@ -1,8 +1,8 @@
-// Fel-ID: G2-TLS-KLARTEXT (T 24.A r7 Bil. A.3.2.1 s. 44, §3.1 s. 20; E53/Svk34).
+// Fel-ID: G2-TLS-KLARTEXT (T 24.A r7 Bil. A.3.2.1 s. 44, §3.1 s. 20; E53/Svk34). r4456: TR.12.
 import { supabaseService } from '@/lib/supabase/service'
 
-/** Pure rule: a production PRODAT whose receiver has no registered encryption
- * certificate is sent in plaintext over mandatory TLS with an administrator
+/** Pure rule: a production PRODAT whose receiver has no encryption certificate
+ * that is still running is sent in plaintext over mandatory TLS with an administrator
  * alarm. A present but unusable/untrusted certificate never qualifies: that
  * stays an S/MIME hold. Pausing is a separate owner decision, not this rule. */
 export function missingRecipientCertificatePlaintextApplies(input: {
@@ -12,21 +12,28 @@ export function missingRecipientCertificatePlaintextApplies(input: {
     && !input.hasControlledBinding && !input.certificatePresent
 }
 
-/** Any receiver certificate row (own tenant or platform-shared) for this Ediel id,
- * in any environment and of any validity, or a route-bound certificate, counts
- * as present. The same predicate decides in the database
- * (gridex_transport_exception.prodat_plaintext_without_certificate_v1, 20261208830000). */
+const LISTED = 1000
+
+/** Any receiver certificate (own tenant or platform-shared) for this Ediel id that has not ended counts as
+ * present, in any environment. An unknown end date counts as not ended, and so does a route certificate that is
+ * not an ended receiver certificate of this receiver. The same selection decides in the database
+ * (gridex_certificate_trust.recipient_certificates_v1, 20261228300000). */
 export async function recipientCertificatePresent(input: {
-  companyId: string; receiverEdielId: string | null; routeCertificateId: string | null
+  companyId: string; receiverEdielId: string | null; routeCertificateId: string | null; now?: Date
 }): Promise<boolean> {
-  if (input.routeCertificateId) return true
   if (!input.receiverEdielId) return true // unknown receiver: never downgrade
-  const { data, error } = await supabaseService.from('ediel_certificates').select('id')
+  const { data, error } = await supabaseService.from('ediel_certificates').select('id,valid_to,certificate_valid_to')
     .or(`company_id.eq.${input.companyId},and(company_id.is.null,scope.eq.platform_shared)`)
     .eq('usage', 'outbound_recipient').eq('owner_ediel_id', input.receiverEdielId)
-    .in('purpose', ['encryption', 'both']).not('status', 'in', '(archived,deleted)').limit(1)
+    .in('purpose', ['encryption', 'both']).not('status', 'in', '(archived,deleted)').limit(LISTED)
   if (error) throw error
-  return (data ?? []).length > 0
+  const rows = data ?? [], now = (input.now ?? new Date()).getTime()
+  const ended = (row: (typeof rows)[number]) => {
+    const ends = [row.valid_to, row.certificate_valid_to].filter(Boolean).map(value => Date.parse(String(value)))
+    return ends.length > 0 && Math.max(...ends) <= now // an unreadable date gives NaN: not ended
+  }
+  if (rows.length >= LISTED || rows.some(row => !ended(row))) return true
+  return Boolean(input.routeCertificateId) && !rows.some(row => row.id === input.routeCertificateId)
 }
 
 export async function recordPlaintextNoCertificateAlarm(input: { companyId: string; environment: string; messageId: string; receiverEdielId: string }): Promise<string> {

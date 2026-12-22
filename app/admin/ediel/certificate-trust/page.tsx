@@ -54,10 +54,10 @@ export default async function CertificateTrustPage() {
       </section>
 
       <section className="space-y-2" aria-labelledby="plaintext-alarms">
-        <h2 id="plaintext-alarms" className="text-xl font-semibold">Larm: PRODAT i klartext över TLS (mottagarcertifikat saknas)</h2>
+        <h2 id="plaintext-alarms" className="text-xl font-semibold">Larm: PRODAT i klartext över TLS (mottagaren saknar giltigt certifikat)</h2>
         {data.plaintextAlarms.length === 0 ? <p>Inga klartextlarm.</p> : (
           <ul className="divide-y rounded border" aria-label="Klartextlarm">
-            {data.plaintextAlarms.map(a => <li key={a.id} className="p-3 text-sm">{a.createdAt} · {a.environment} · mottagare {a.receiverEdielId} · meddelande {a.messageId}</li>)}
+            {data.plaintextAlarms.map(a => <li key={a.id} className="p-3 text-sm">{a.createdAt} · {a.environment} · mottagare {a.receiverEdielId} · meddelande {a.messageId}{a.reason ? ` · orsak: ${a.reason === 'expired' ? 'certifikatet är utgånget' : 'certifikat saknas'}` : ''}</li>)}
           </ul>
         )}
       </section>

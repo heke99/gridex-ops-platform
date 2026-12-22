@@ -1,0 +1,188 @@
+-- r4456 TR.12, TR.15.
+-- 1) Klartextregeln räknar bara mottagarcertifikat som inte har gått ut. Okänt slutdatum räknas som
+--    att certifikat finns. Ett certifikat som rutten pekar ut hindrar klartext så länge det inte är
+--    ett utgånget mottagarcertifikat för samma mottagare. Alla andra villkor är oförändrade.
+-- 2) Klartextlarmet får en orsak: missing (inget certifikat) eller expired (bara utgångna).
+-- 3) Logg över sökningar i certifikatkatalogen. Databasen släpper fram högst en sökning per adress
+--    och timme för hela plattformen. Övriga får det publika svaret ur loggen.
+-- Funktioner ersätts bara från exakt känd förbild. Sparade rader ändras inte.
+BEGIN;
+SET LOCAL lock_timeout='5s';
+SET LOCAL statement_timeout='60s';
+
+DO $pin$
+DECLARE target record;
+BEGIN
+ FOR target IN SELECT * FROM (VALUES
+  ('gridex_transport_exception.prodat_plaintext_without_certificate_v1(uuid,public.ediel_messages)','f9bd45154f376e7a8ca9ea2254d7ab9d80bbd890e406c172db95baa42f9e6b16'),
+  ('gridex_certificate_trust.plaintext_alarm_record_v1(uuid,text,uuid,text)','f383d8ca90efb67c6f0544a101e07558829820f068b2bb5b95f048623cc76a4b'),
+  ('gridex_certificate_trust.admin_overview_v1(uuid,uuid)','acd4b15fff1574557a129f97000eac6fab17be9c01753b6df1af8fea05ee9146')) v(name,sha) LOOP
+  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=target.name::regprocedure) IS DISTINCT FROM target.sha
+  THEN RAISE EXCEPTION 'ediel_recipient_certificate_expired_prerequisite_changed:%',target.name USING ERRCODE='55000'; END IF;
+ END LOOP;
+END $pin$;
+
+-- Bolagets och plattformens delade mottagarcertifikat för en mottagare. ended är sant först när
+-- radens senaste kända slutdatum har passerat. Samma urval som recipientCertificatePresent i koden.
+CREATE FUNCTION gridex_certificate_trust.recipient_certificates_v1(p_company_id uuid,p_receiver_ediel_id text) RETURNS TABLE(certificate_id uuid,ended boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT x.id,coalesce(greatest(x.valid_to,x.certificate_valid_to)<=now(),false) FROM public.ediel_certificates x
+ WHERE (x.company_id=p_company_id OR (x.company_id IS NULL AND x.scope='platform_shared'))
+  AND x.usage='outbound_recipient' AND x.owner_ediel_id=p_receiver_ediel_id
+  AND x.purpose IN ('encryption','both') AND x.status NOT IN ('archived','deleted')
+$$;
+REVOKE ALL ON FUNCTION gridex_certificate_trust.recipient_certificates_v1(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION gridex_transport_exception.prodat_plaintext_without_certificate_v1(c uuid, m public.ediel_messages) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ SELECT coalesce(
+  c IS NOT NULL AND m.id IS NOT NULL AND m.company_id = c
+  AND m.direction = 'outbound' AND m.environment = 'production'
+  AND upper(btrim(m.message_family, E' \t\r\n\x0B\f')) = 'PRODAT'
+  AND m.communication_route_id IS NOT NULL
+  AND EXISTS (SELECT FROM public.ediel_route_profiles p WHERE p.company_id = c AND p.communication_route_id = m.communication_route_id)
+  AND NOT EXISTS (
+   SELECT FROM public.ediel_route_profiles p
+    WHERE p.company_id = c AND p.communication_route_id = m.communication_route_id
+      AND (p.tls_required IS NOT TRUE
+        OR lower(coalesce(btrim(p.transport_security_mode, E' \t\r\n\x0B\f'), '')) = 'needs_verification'
+        OR nullif(btrim(coalesce(p.receiver_ediel_id, m.receiver_ediel_id)), '') IS NULL
+        OR EXISTS (SELECT FROM unnest(ARRAY[p.receiver_certificate_id, p.certificate_id]) r(id)
+             WHERE r.id IS NOT NULL AND NOT EXISTS (
+               SELECT FROM gridex_certificate_trust.recipient_certificates_v1(c, coalesce(p.receiver_ediel_id, m.receiver_ediel_id)) x
+                WHERE x.certificate_id = r.id AND x.ended))
+        OR EXISTS (SELECT FROM gridex_certificate_trust.recipient_certificates_v1(c, coalesce(p.receiver_ediel_id, m.receiver_ediel_id)) x
+             WHERE NOT x.ended)
+        OR NOT EXISTS (SELECT FROM gridex_certificate_trust.plaintext_no_certificate_alarms a
+             WHERE a.company_id = c AND a.message_id = m.id AND a.environment = 'production'
+               AND a.receiver_ediel_id = coalesce(p.receiver_ediel_id, m.receiver_ediel_id)
+               AND a.message_family = 'PRODAT' AND a.mandatory_tls))
+  ), false)
+$$;
+REVOKE ALL ON FUNCTION gridex_transport_exception.prodat_plaintext_without_certificate_v1(uuid, public.ediel_messages) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Äldre larmrader saknar orsak och visas utan den.
+ALTER TABLE gridex_certificate_trust.plaintext_no_certificate_alarms
+ ADD COLUMN reason text CHECK(reason IN ('missing','expired'));
+
+CREATE OR REPLACE FUNCTION gridex_certificate_trust.plaintext_alarm_record_v1(p_company_id uuid,p_environment text,p_message_id uuid,p_receiver_ediel_id text) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE result uuid;
+BEGIN
+ IF p_company_id IS NULL OR p_message_id IS NULL THEN RAISE EXCEPTION 'ediel_plaintext_alarm_scope_required'; END IF;
+ INSERT INTO gridex_certificate_trust.plaintext_no_certificate_alarms(company_id,environment,message_id,receiver_ediel_id,message_family,mandatory_tls,reason)
+ VALUES(p_company_id,p_environment,p_message_id,p_receiver_ediel_id,'PRODAT',true,
+  CASE WHEN EXISTS(SELECT FROM gridex_certificate_trust.recipient_certificates_v1(p_company_id,p_receiver_ediel_id)) THEN 'expired' ELSE 'missing' END)
+ ON CONFLICT(company_id,message_id) DO NOTHING RETURNING id INTO result;
+ IF result IS NULL THEN SELECT id INTO result FROM gridex_certificate_trust.plaintext_no_certificate_alarms WHERE company_id=p_company_id AND message_id=p_message_id; END IF;
+ RETURN result;
+END $$;
+
+CREATE OR REPLACE FUNCTION gridex_certificate_trust.admin_overview_v1(p_actor uuid,p_company_id uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+ IF NOT gridex_certificate_trust.actor_authorized_v2(p_actor,p_company_id) THEN RAISE EXCEPTION 'ediel_certificate_trust_config_actor_not_authorized' USING ERRCODE='42501'; END IF;
+ RETURN jsonb_build_object(
+  'proposals',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'environment',p.environment,'receiverEdielId',p.receiver_ediel_id,'registerVersion',p.register_version,
+     'proposedBy',p.proposed_by,'proposedAt',p.proposed_at,'validFrom',p.scope->>'validFrom','validTo',p.scope->>'validTo') ORDER BY p.proposed_at DESC),'[]'::jsonb)
+   FROM gridex_certificate_trust.publication_proposals p WHERE p.company_id=p_company_id AND p.status='proposed'),
+  'crlAlarms',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',a.id,'code',a.code,'failedAt',a.failed_at,'url',s.url,'previousNextUpdate',a.previous_next_update) ORDER BY a.failed_at DESC),'[]'::jsonb)
+   FROM (SELECT * FROM gridex_certificate_trust.crl_fetch_alarms WHERE company_id=p_company_id ORDER BY failed_at DESC LIMIT 200) a JOIN gridex_certificate_trust.crl_sources s ON s.id=a.source_id),
+  'plaintextAlarms',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',x.id,'messageId',x.message_id,'environment',x.environment,'receiverEdielId',x.receiver_ediel_id,'createdAt',x.created_at,'reason',x.reason) ORDER BY x.created_at DESC),'[]'::jsonb)
+   FROM (SELECT * FROM gridex_certificate_trust.plaintext_no_certificate_alarms WHERE company_id=p_company_id ORDER BY created_at DESC LIMIT 200) x));
+END $$;
+
+-- En rad per begärd sökning. answered_by är satt när svaret togs från en tidigare sökning på samma
+-- adress. certificates är katalogens publika certifikat (DER i base64), aldrig nyckelmaterial.
+CREATE TABLE gridex_certificate_trust.directory_searches (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ address text NOT NULL CHECK(address=lower(btrim(address)) AND position('@' IN address)>1 AND length(address)<=320),
+ reason text NOT NULL CHECK(reason IN ('missing','expired','expires_soon','manual')),
+ company_id uuid REFERENCES public.companies(id),
+ requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ answered_by uuid REFERENCES gridex_certificate_trust.directory_searches(id),
+ result text NOT NULL CHECK(result IN ('pending','found','not_found','failed','reused')),
+ completed_at timestamptz,
+ certificates jsonb NOT NULL DEFAULT '[]'::jsonb CHECK(jsonb_typeof(certificates)='array'),
+ CHECK((result='reused')=(answered_by IS NOT NULL)),
+ CHECK((result='pending')=(completed_at IS NULL)),
+ CHECK((result='found')=(jsonb_array_length(certificates)>0))
+);
+CREATE INDEX directory_searches_address_time ON gridex_certificate_trust.directory_searches(address,requested_at DESC) WHERE answered_by IS NULL;
+ALTER TABLE gridex_certificate_trust.directory_searches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gridex_certificate_trust.directory_searches FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON gridex_certificate_trust.directory_searches FROM PUBLIC,anon,authenticated,service_role;
+
+-- Bara en pågående sökning får ett svar, en gång. Allt annat är oföränderligt.
+CREATE FUNCTION gridex_certificate_trust.directory_search_guard_v1() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN
+ IF TG_OP='UPDATE' AND OLD.result='pending' AND NEW.result IN ('found','not_found','failed')
+  AND (to_jsonb(NEW)-ARRAY['result','completed_at','certificates'])=(to_jsonb(OLD)-ARRAY['result','completed_at','certificates']) THEN RETURN NEW; END IF;
+ RAISE EXCEPTION 'ediel_directory_search_immutable' USING ERRCODE='55000';
+END $$;
+REVOKE ALL ON FUNCTION gridex_certificate_trust.directory_search_guard_v1() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER directory_searches_guard BEFORE UPDATE OR DELETE ON gridex_certificate_trust.directory_searches
+ FOR EACH ROW EXECUTE FUNCTION gridex_certificate_trust.directory_search_guard_v1();
+
+-- Svaret utan uppgift om vilket bolag som sökte. En sökning som inte har svarat inom fem minuter är avbruten.
+CREATE FUNCTION gridex_certificate_trust.directory_search_answer_v1(p_search_id uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT jsonb_build_object('searchId',s.id,'searchedAt',s.requested_at,'certificates',s.certificates,
+  'result',CASE WHEN s.result='pending' AND s.requested_at<clock_timestamp()-interval '5 minutes' THEN 'failed' ELSE s.result END)
+ FROM gridex_certificate_trust.directory_searches s WHERE s.id=p_search_id AND s.answered_by IS NULL
+$$;
+
+CREATE FUNCTION gridex_certificate_trust.directory_search_claim_v1(p_address text,p_reason text,p_company_id uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE v_address text:=lower(btrim(p_address)); v_source uuid; v_id uuid;
+BEGIN
+ IF v_address IS NULL THEN RAISE EXCEPTION 'ediel_directory_search_address_required'; END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('gridex.directory_search:'||v_address,0));
+ SELECT s.id INTO v_source FROM gridex_certificate_trust.directory_searches s
+  WHERE s.address=v_address AND s.answered_by IS NULL AND s.requested_at>clock_timestamp()-interval '1 hour'
+  ORDER BY s.requested_at DESC LIMIT 1;
+ IF v_source IS NULL THEN
+  INSERT INTO gridex_certificate_trust.directory_searches(address,reason,company_id,result) VALUES(v_address,p_reason,p_company_id,'pending') RETURNING id INTO v_id;
+  RETURN jsonb_build_object('search',true,'searchId',v_id);
+ END IF;
+ INSERT INTO gridex_certificate_trust.directory_searches(address,reason,company_id,result,answered_by,completed_at)
+  VALUES(v_address,p_reason,p_company_id,'reused',v_source,clock_timestamp());
+ RETURN gridex_certificate_trust.directory_search_answer_v1(v_source)||jsonb_build_object('search',false);
+END $$;
+
+CREATE FUNCTION gridex_certificate_trust.directory_search_complete_v1(p_search_id uuid,p_result text,p_certificates jsonb) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+ IF p_result IS NULL OR p_result NOT IN ('found','not_found','failed') THEN RAISE EXCEPTION 'ediel_directory_search_result_invalid'; END IF;
+ UPDATE gridex_certificate_trust.directory_searches SET result=p_result,certificates=coalesce(p_certificates,'[]'::jsonb),completed_at=clock_timestamp()
+  WHERE id=p_search_id AND result='pending';
+ IF NOT FOUND THEN RAISE EXCEPTION 'ediel_directory_search_not_pending' USING ERRCODE='55000'; END IF;
+END $$;
+
+REVOKE ALL ON FUNCTION gridex_certificate_trust.directory_search_answer_v1(uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION gridex_certificate_trust.directory_search_claim_v1(text,text,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION gridex_certificate_trust.directory_search_complete_v1(uuid,text,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION gridex_certificate_trust.directory_search_answer_v1(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION gridex_certificate_trust.directory_search_claim_v1(text,text,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION gridex_certificate_trust.directory_search_complete_v1(uuid,text,jsonb) TO service_role;
+
+CREATE FUNCTION public.gridex_ediel_directory_search_claim_v1(p_address text,p_reason text,p_company_id uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
+BEGIN IF current_user<>'service_role' THEN RAISE EXCEPTION 'ediel_certificate_trust_service_required' USING ERRCODE='42501'; END IF;
+ RETURN gridex_certificate_trust.directory_search_claim_v1(p_address,p_reason,p_company_id); END $$;
+CREATE FUNCTION public.gridex_ediel_directory_search_answer_v1(p_search_id uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
+BEGIN IF current_user<>'service_role' THEN RAISE EXCEPTION 'ediel_certificate_trust_service_required' USING ERRCODE='42501'; END IF;
+ RETURN gridex_certificate_trust.directory_search_answer_v1(p_search_id); END $$;
+CREATE FUNCTION public.gridex_ediel_directory_search_complete_v1(p_search_id uuid,p_result text,p_certificates jsonb) RETURNS void
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
+BEGIN IF current_user<>'service_role' THEN RAISE EXCEPTION 'ediel_certificate_trust_service_required' USING ERRCODE='42501'; END IF;
+ PERFORM gridex_certificate_trust.directory_search_complete_v1(p_search_id,p_result,p_certificates); END $$;
+REVOKE ALL ON FUNCTION public.gridex_ediel_directory_search_claim_v1(text,text,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.gridex_ediel_directory_search_answer_v1(uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.gridex_ediel_directory_search_complete_v1(uuid,text,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_ediel_directory_search_claim_v1(text,text,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.gridex_ediel_directory_search_answer_v1(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.gridex_ediel_directory_search_complete_v1(uuid,text,jsonb) TO service_role;
+COMMIT;

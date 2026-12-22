@@ -9,6 +9,7 @@ import {
   type EdielRouteRuntimeRow,
 } from '@/lib/ediel/config'
 import { outboundRecipientCertificateScopeBlocker, recipientCertificateHasEnded, RECIPIENT_CERTIFICATE_READ_STATUSES } from '@/lib/ediel/security/outboundRecipientCertificate'
+import { missingRecipientCertificatePlaintextApplies, recipientCertificatePresent } from '@/lib/ediel/security/recipientCertificatePlaintext'
 import { supabaseService } from '@/lib/supabase/service'
 import { expectedApplicationReference } from '@/lib/routes/routeReadiness'
 
@@ -140,6 +141,16 @@ async function anotherCertificateUsable(row: CertificateRow, message: EdielMessa
   return (data ?? []).some(other => other.id !== row.id && certificateUsable(other as CertificateRow, message, runtime, certificateEnvironment) === null)
 }
 
+/** TR.12: every certificate of the receiver has ended. A production PRODAT then goes in plaintext over the verified
+ * TLS route with an alarm. The transport and the database make the same decision again before anything is sent. */
+async function endedCertificatesAllowPlaintext(message: EdielMessageRow, runtime: EdielRouteRuntimeRow, routeCertificateId: string): Promise<boolean> {
+  const companyId = clean(message.company_id)
+  if (!companyId || runtime.tls_required !== true || clean(runtime.transport_security_mode)?.toLowerCase() === 'needs_verification') return false
+  const input = { environment: message.environment, messageFamily: message.message_family, hasTransportException: false, hasControlledBinding: false }
+  return missingRecipientCertificatePlaintextApplies({ ...input, certificatePresent: false }) &&
+    !(await recipientCertificatePresent({ companyId, receiverEdielId: clean(runtime.receiver_ediel_id), routeCertificateId }))
+}
+
 async function loadCertificate(id: string, companyId: string | null): Promise<CertificateRow | null> {
   if (!companyId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(companyId)) return null
   const byId = () => supabaseService
@@ -251,7 +262,8 @@ export async function evaluateEdielRouteContract(message: EdielMessageRow): Prom
     const cert = await loadCertificate(certId, clean(message.company_id))
     if (!cert) return { ok: false, blocker: 'receiver_certificate_not_found', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: certId, certificateFingerprint: null, checks: [] }
     const certificateBlocker = certificateUsable(cert, message, runtime, certificateEnvironment)
-    if (certificateBlocker && !(await anotherCertificateUsable(cert, message, runtime, certificateEnvironment))) return { ok: false, blocker: certificateBlocker, fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: certId, certificateFingerprint: null, checks: [] }
+    if (certificateBlocker && !(await anotherCertificateUsable(cert, message, runtime, certificateEnvironment)) &&
+      !(await endedCertificatesAllowPlaintext(message, runtime, certId))) return { ok: false, blocker: certificateBlocker, fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: certId, certificateFingerprint: null, checks: [] }
     certificateFingerprint = clean(cert.fingerprint_sha256) ?? clean(cert.certificate_fingerprint)
   }
 

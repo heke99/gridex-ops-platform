@@ -1,0 +1,333 @@
+// r4456: TR.12, TR.15
+// Klartext när mottagaren bara har utgångna certifikat, och en katalogsökning per adress och timme.
+// Migreringarna körs i PGlite. Koden läser och skriver samma databas; bara LDAP-svaret är låtsat.
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PGlite } from '@electric-sql/pglite'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+type Row = Record<string, unknown>
+const io = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), search: vi.fn(), clients: 0 }))
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
+vi.mock('ldapts', () => ({ Client: class { constructor() { io.clients += 1 } search = io.search; async unbind() {} } }))
+
+import { checkedLookup } from '@/lib/ediel/certificates/inventoryStatus'
+import { selectExpiringRecipients } from '@/lib/ediel/certificates/proactiveRecipientRefresh'
+import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
+import { fetchReceiverCertificatesFromExpisoft } from '@/lib/ediel/security/expisoftCertificateDirectory'
+import { recipientCertificatePresent } from '@/lib/ediel/security/recipientCertificatePlaintext'
+import type { EdielMessageRow } from '@/lib/ediel/types'
+
+const migration = (name: string) => readFileSync(`supabase/migrations/${name}`, 'utf8')
+const SUBJECT = '20261228300000_ediel_recipient_certificate_expired_and_directory_searches.sql'
+const uid = (n: number) => `52000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const A = uid(1), B = uid(2), actor = uid(3), outsider = uid(4), message = uid(5), route = uid(6), RECEIVER = '22222', EMAIL = 'receiver@example.invalid'
+const TRUST = ['20260930163734_ediel_versioned_certificate_trust_authority_v1.sql', '20261208810000_ediel_trust_four_eyes_and_crl_snapshots.sql',
+  '20261208810100_ediel_plaintext_alarm_and_trust_admin_reads.sql']
+const refusal = 'transport_exception_actual_approved_plaintext_source_required'
+const past = new Date(Date.now() - 86_400_000).toISOString(), future = new Date(Date.now() + 90 * 86_400_000).toISOString()
+let db: PGlite, dir: string
+const certs = {} as Record<'long' | 'short' | 'other' | 'old', { pem: string; der: Buffer }>
+
+const schema = readFileSync('supabase/schema.sql', 'utf8')
+const table = (name: string) => new RegExp(`CREATE TABLE public\\.${name} \\([\\s\\S]*?\\n\\);`).exec(schema)![0]
+const q = async <T = Row>(sql: string, values: unknown[] = []) => (await db.query<T>(sql, values)).rows
+const asService = <T = Row>(sql: string, values: unknown[] = []) => db.transaction(async tx => {
+  await tx.exec('SET LOCAL ROLE service_role')
+  return (await tx.query<T>(sql, values)).rows
+})
+
+const json = (rows: Row[]) => JSON.parse(JSON.stringify(rows)) as Row[] // dates as text, like PostgREST
+
+/** The few PostgREST calls this code makes, run as real SQL. */
+function from(name: string) {
+  const where: string[] = [], values: unknown[] = []
+  let limit = '', write: { kind: 'update' | 'upsert'; row: Row } | null = null
+  const bind = (value: unknown) => `$${values.push(typeof value === 'string' && value.startsWith('\\x') ? Buffer.from(value.slice(2), 'hex')
+    : value !== null && typeof value === 'object' ? JSON.stringify(value) : value)}`
+  const run = async () => {
+    const filter = where.length ? ` WHERE ${where.join(' AND ')}` : ''
+    try {
+      if (!write) return { data: json(await q(`SELECT * FROM public.${name}${filter}${limit}`, values)), error: null }
+      const keys = Object.keys(write.row).filter(key => write!.row[key] !== undefined)
+      const slots = keys.map(key => bind(write!.row[key]))
+      return { error: null, data: await q(write.kind === 'update'
+        ? `UPDATE public.${name} SET ${keys.map((key, i) => `${key}=${slots[i]}`).join(',')}${filter} RETURNING *`
+        : `INSERT INTO public.${name}(${keys.join(',')}) VALUES(${slots.join(',')}) ON CONFLICT DO NOTHING RETURNING *`, values) }
+    } catch (error) { return { data: null, error } }
+  }
+  const query = {
+    select: () => query, order: () => query,
+    limit: (n: number) => { limit = ` LIMIT ${n}`; return query },
+    eq: (key: string, value: unknown) => { where.push(`${key}=${bind(value)}`); return query },
+    is: (key: string, value: null) => { where.push(`${key} IS ${value}`); return query },
+    in: (key: string, list: unknown[]) => { where.push(`${key} IN (${list.map(bind).join(',')})`); return query },
+    not: (key: string, _in: string, list: string) => { where.push(`${key} NOT IN (${list.slice(1, -1).split(',').map(bind).join(',')})`); return query },
+    or: (expression: string) => {
+      const company = /^company_id\.eq\.([0-9a-f-]+),and\(company_id\.is\.null,scope\.eq\.platform_shared\)$/.exec(expression)
+      if (!company) throw Error(`undeclared filter ${expression}`)
+      where.push(`(company_id=${bind(company[1])} OR (company_id IS NULL AND scope='platform_shared'))`); return query
+    },
+    update: (row: Row) => { write = { kind: 'update', row }; return query },
+    upsert: (row: Row) => { write = { kind: 'upsert', row }; return query },
+    maybeSingle: async () => { const { data, error } = await run(); return { data: data?.[0] ?? null, error } },
+    then: (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) => run().then(resolve, reject),
+  }
+  return query
+}
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'ediel-search-'))
+  const p = (name: string) => join(dir, name), stamp = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().replace(/\D/g, '').slice(0, 14) + 'Z'
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', p('ca.key'), '-out', p('ca.pem'), '-days', '900', '-subj', '/CN=Synthetic search CA'], { stdio: 'ignore' })
+  execFileSync('bash', ['-c', `cd ${dir} && touch index.txt && echo 1000 > serial && printf '[ca]\\ndefault_ca=m\\n[m]\\ndatabase=index.txt\\nnew_certs_dir=.\\ncertificate=ca.pem\\nprivate_key=ca.key\\nserial=serial\\ndefault_md=sha256\\npolicy=y\\ncopy_extensions=copy\\nunique_subject=no\\n[y]\\ncommonName=supplied\\n' > ca.cnf`])
+  for (const [name, start, end, email] of [['long', -5, 200, EMAIL], ['short', -5, 20, EMAIL], ['other', -5, 200, 'someone@example.invalid'], ['old', -9, -1, EMAIL]] as const) {
+    execFileSync('openssl', ['req', '-new', '-newkey', 'rsa:2048', '-nodes', '-keyout', p(`${name}.key`), '-out', p(`${name}.csr`), '-subj', `/CN=${name}`, '-addext', `subjectAltName=email:${email}`], { stdio: 'ignore' })
+    execFileSync('openssl', ['ca', '-config', 'ca.cnf', '-batch', '-startdate', stamp(start), '-enddate', stamp(end), '-in', p(`${name}.csr`), '-out', p(`${name}.pem`), '-notext'], { stdio: 'ignore', cwd: dir })
+    certs[name] = { pem: readFileSync(p(`${name}.pem`), 'utf8'), der: execFileSync('openssl', ['x509', '-in', p(`${name}.pem`), '-outform', 'DER']) }
+  }
+  db = new PGlite()
+  await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+    CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY); CREATE SCHEMA gridex_transport_exception;
+    CREATE TABLE public.companies(id uuid PRIMARY KEY);
+    CREATE TABLE public.company_memberships(company_id uuid,user_id uuid,status text,is_active boolean,accepted_at timestamptz);
+    CREATE TABLE public.user_profiles(id uuid PRIMARY KEY,user_status text);
+    CREATE FUNCTION public.gridex_actor_has_company_permission(a uuid,c uuid,p text) RETURNS boolean LANGUAGE sql AS $$ SELECT a<>'${outsider}'::uuid $$;
+    CREATE TABLE public.ediel_messages(id uuid PRIMARY KEY,company_id uuid NOT NULL,direction text NOT NULL,message_standard text NOT NULL,
+      message_family text NOT NULL,environment text NOT NULL,raw_payload text NOT NULL,communication_route_id uuid,receiver_ediel_id text);
+    CREATE TABLE public.ediel_route_profiles(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid,communication_route_id uuid,tls_required boolean DEFAULT true NOT NULL,
+      transport_security_mode text,encryption_mode text DEFAULT 'none',receiver_ediel_id text,receiver_certificate_id uuid,certificate_id uuid);
+    ${table('ediel_certificates')} ALTER TABLE public.ediel_certificates ADD PRIMARY KEY(id);
+    ${table('ediel_certificate_directory_cache')}
+    GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+    INSERT INTO auth.users VALUES('${actor}'),('${outsider}'); INSERT INTO public.companies VALUES('${A}'),('${B}'); INSERT INTO public.user_profiles VALUES('${actor}','active'),('${outsider}','active');
+    INSERT INTO public.company_memberships VALUES('${A}','${actor}','active',true,now()),('${A}','${outsider}','active',true,now());`)
+  const historical = migration('20261001000609_ediel_source_owned_temporary_transport_exceptions.sql')
+  const declaration = (start: string, end: string) => { const first = historical.indexOf(start); return historical.slice(first, historical.indexOf(end, first) + end.length) }
+  for (const name of ['approvals', 'revocations', 'operations', 'events', 'alarms']) await db.exec(declaration(`CREATE TABLE gridex_transport_exception.${name}(`, ');'))
+  await db.exec(declaration('CREATE FUNCTION gridex_transport_exception.stage_v1(', 'END$$;'))
+  for (const name of TRUST) await db.exec(migration(name))
+  for (const name of ['20261006205324_ediel_production_all_family_smime.sql', '20261208580000_ediel_ack_plaintext_tls_stage.sql',
+    '20261208830000_ediel_prodat_plaintext_without_recipient_certificate_stage.sql', SUBJECT]) await db.exec(migration(name))
+}, 180_000)
+afterAll(async () => { await db?.close(); if (dir) rmSync(dir, { recursive: true, force: true }) })
+
+beforeEach(async () => {
+  await db.exec(`DELETE FROM public.ediel_messages; DELETE FROM public.ediel_route_profiles; DELETE FROM public.ediel_certificates; DELETE FROM public.ediel_certificate_directory_cache;
+    TRUNCATE gridex_certificate_trust.directory_searches, gridex_certificate_trust.plaintext_no_certificate_alarms`)
+  io.clients = 0
+  io.search.mockReset().mockResolvedValue({ searchEntries: [] })
+  io.from.mockImplementation(from)
+  io.rpc.mockImplementation(async (name: string, args: Row) => {
+    const keys = Object.keys(args)
+    try {
+      const rows = await asService<{ r: unknown }>(`SELECT public.${name}(${keys.map((key, i) => `${key}=>$${i + 1}`).join(',')}) r`, keys.map(key => Array.isArray(args[key]) ? JSON.stringify(args[key]) : args[key]))
+      return { data: rows[0].r, error: null }
+    } catch (error) { return { data: null, error } }
+  })
+})
+
+let next = 100
+async function certificate(values: Row = {}) {
+  const row: Row = { id: uid(next += 1), company_id: A, scope: 'tenant_owned', certificate_fingerprint: `f${next}`, secret_reference: 'public://synthetic', usage: 'outbound_recipient',
+    owner_ediel_id: RECEIVER, purpose: 'encryption', status: 'active', environment: 'production', valid_to: future, ...values }
+  await q(`INSERT INTO public.ediel_certificates(${Object.keys(row).join(',')}) VALUES(${Object.keys(row).map((_, i) => `$${i + 1}`).join(',')})`, Object.values(row).map(value => value !== null && typeof value === 'object' ? JSON.stringify(value) : value))
+  return String(row.id)
+}
+
+describe('TR.12 production PRODAT in plaintext when every recipient certificate has ended', () => {
+  async function outcome(setup: { family?: string; routeCertificate?: string | null; tls?: boolean; mode?: string; company?: string } = {}) {
+    const company = setup.company ?? A
+    await q(`INSERT INTO public.ediel_messages VALUES($1,$2,'outbound','edifact',$3,'production','synthetic',$4,$5)`, [message, company, setup.family ?? 'PRODAT', route, RECEIVER])
+    await q(`INSERT INTO public.ediel_route_profiles(company_id,communication_route_id,tls_required,transport_security_mode,encryption_mode,receiver_ediel_id,receiver_certificate_id) VALUES($1,$2,$3,$4,'smime',$5,$6)`,
+      [company, route, setup.tls ?? true, setup.mode ?? 'required_encrypted', RECEIVER, setup.routeCertificate ?? null])
+    await asService(`SELECT public.gridex_ediel_plaintext_alarm_record_v1($1,'production',$2,$3)`, [company, message, RECEIVER])
+    const code = await recipientCertificatePresent({ companyId: company, receiverEdielId: RECEIVER, routeCertificateId: setup.routeCertificate ?? null })
+    const stage = await q('SELECT gridex_transport_exception.stage_v1($1::jsonb,$2::jsonb)', [JSON.stringify({ action: 'prepare', companyId: company, messageId: message, actorUserId: actor, attemptId: uid(7), environment: 'production', binding: { mimeMode: 'ediel-singlepart-base64' } }), '{"proceed":true}'])
+      .then(() => 'admitted', (error: Error) => error.message)
+    return { code: code ? 'present' : 'absent', stage, reason: (await q('SELECT reason FROM gridex_certificate_trust.plaintext_no_certificate_alarms'))[0].reason }
+  }
+  const plaintext = (reason: string) => ({ code: 'absent', stage: 'admitted', reason }), held = { code: 'present', stage: refusal }
+
+  it('no certificate at all: plaintext, reason missing', async () => { expect(await outcome()).toEqual(plaintext('missing')) })
+  it('only ended certificates, also the one on the route: plaintext, reason expired', async () => {
+    const own = await certificate({ valid_to: past })
+    await certificate({ company_id: null, scope: 'platform_shared', valid_to: null, certificate_valid_to: past, status: 'expired' })
+    expect(await outcome({ routeCertificate: own })).toEqual(plaintext('expired'))
+  })
+  it.each<[string, Row]>([
+    ['one that is still running', {}],
+    ['a running one shared by the platform', { company_id: null, scope: 'platform_shared' }],
+    ['a revoked one that has not ended', { status: 'revoked' }],
+    ['one without a known end date', { valid_to: null }],
+    ['one marked expired without an end date', { valid_to: null, status: 'expired' }],
+    ['one whose two end dates disagree', { valid_to: past, certificate_valid_to: future }],
+    ['one for the test environment', { environment: 'test' }],
+  ])('%s next to an ended one still stops plaintext', async (_name, values) => {
+    await certificate({ valid_to: past }); await certificate(values)
+    expect(await outcome()).toMatchObject(held)
+  })
+  it('a route certificate that is not an ended certificate of this receiver stops plaintext', async () => {
+    for (const values of [{ owner_ediel_id: '33333', valid_to: past }, { company_id: B, valid_to: past }, { usage: 'inbound_private', valid_to: past }]) {
+      const id = await certificate(values)
+      expect(await outcome({ routeCertificate: id })).toMatchObject(held)
+      await db.exec('DELETE FROM public.ediel_messages; DELETE FROM public.ediel_route_profiles')
+    }
+    expect(await outcome({ routeCertificate: uid(99) })).toMatchObject(held)
+  })
+  it('without a verified TLS route nothing goes, and UTILTS never goes in plaintext', async () => {
+    await certificate({ valid_to: past })
+    for (const setup of [{ tls: false }, { mode: 'needs_verification' }, { family: 'UTILTS' }]) {
+      expect((await outcome(setup)).stage).toBe(refusal)
+      await db.exec('DELETE FROM public.ediel_messages; DELETE FROM public.ediel_route_profiles')
+    }
+  })
+  it('company A only sees its own ended certificate, never the running one of company B', async () => {
+    await certificate({ valid_to: past }); await certificate({ company_id: B })
+    expect(await outcome()).toEqual(plaintext('expired'))
+    await db.exec('DELETE FROM public.ediel_messages; DELETE FROM public.ediel_route_profiles; TRUNCATE gridex_certificate_trust.plaintext_no_certificate_alarms')
+    expect(await outcome({ company: B })).toMatchObject(held)
+  })
+  it('the reason is shown to an authorized administrator of the company only', async () => {
+    await certificate({ valid_to: past }); await outcome()
+    const read = (user: string, company: string) => asService<{ o: { plaintextAlarms: Row[] } }>('SELECT public.gridex_ediel_certificate_trust_admin_overview_v1($1,$2) o', [user, company])
+    expect((await read(actor, A))[0].o.plaintextAlarms).toEqual([expect.objectContaining({ messageId: message, reason: 'expired' })])
+    await expect(read(outsider, A)).rejects.toThrow(/not_authorized/)
+    await expect(read(actor, B)).rejects.toThrow(/not_authorized/)
+  })
+  it('no role can call the selection or the predicate directly', async () => {
+    expect(await q(`SELECT f FROM unnest(ARRAY['gridex_certificate_trust.recipient_certificates_v1(uuid,text)','gridex_transport_exception.prodat_plaintext_without_certificate_v1(uuid,public.ediel_messages)']) f,
+      unnest(ARRAY['anon','authenticated','service_role']) r WHERE has_function_privilege(r,f,'EXECUTE')`)).toEqual([])
+  })
+  it('the migration refuses to run on another body', async () => {
+    await expect(db.exec(migration(SUBJECT))).rejects.toThrow(/ediel_recipient_certificate_expired_prerequisite_changed/)
+    await db.exec('ROLLBACK')
+  })
+})
+
+describe('TR.12 the outbox check before the transport', () => {
+  const outbound = { id: message, company_id: A, direction: 'outbound', environment: 'production', communication_route_id: route, message_family: 'PRODAT', message_code: 'Z03',
+    receiver_ediel_id: RECEIVER, receiver_email: EMAIL } as unknown as EdielMessageRow
+  async function contract(certificateId: string | null, changes: Row = {}, override: Row = {}) {
+    const profile = { id: uid(8), company_id: A, communication_route_id: route, environment: 'production', is_active: true, is_enabled: true, message_family: null, business_code: null }
+    const runtime = { ...profile, route_profile_id: profile.id, communication_route_active: true, receiver_ediel_id: RECEIVER, target_email: EMAIL, encryption_mode: 'smime', transport_security_mode: 'required_encrypted',
+      certificate_required: true, tls_required: true, receiver_certificate_id: certificateId, certificate_id: certificateId, ...changes }
+    io.from.mockImplementation((name: string) => {
+      if (name === 'ediel_certificates') return from(name)
+      const rows = name === 'ediel_route_profiles' ? [profile] : name === 'ediel_route_runtime_v' ? [runtime] : []
+      const query: Row = { maybeSingle: async () => ({ data: rows[0] ?? null, error: null }), then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(resolve) }
+      for (const method of ['select', 'eq', 'is', 'in', 'or', 'order', 'limit', 'not']) query[method] = () => query
+      return query
+    })
+    return evaluateEdielRouteContract({ ...outbound, ...override } as EdielMessageRow)
+  }
+  it('lets PRODAT continue to the plaintext rule only when every certificate has ended', async () => {
+    const own = await certificate({ valid_to: past })
+    expect(await contract(own)).toMatchObject({ ok: true, blocker: null, certificateId: own })
+    const revoked = await certificate({ status: 'revoked' })
+    expect(await contract(own)).toMatchObject({ ok: false, blocker: 'receiver_certificate_expired' })
+    expect(await contract(revoked)).toMatchObject({ ok: false, blocker: 'receiver_certificate_status_revoked' })
+  })
+  it('holds UTILTS, the test environment and a route without required TLS', async () => {
+    const own = await certificate({ valid_to: past })
+    expect(await contract(own, {}, { message_family: 'UTILTS', message_code: 'E66' })).toMatchObject({ ok: false, blocker: 'receiver_certificate_expired' })
+    expect(await contract(own, { tls_required: false })).toMatchObject({ ok: false, blocker: 'receiver_certificate_expired' })
+    expect(await contract(own, { transport_security_mode: 'needs_verification' })).toMatchObject({ ok: false })
+  })
+})
+
+describe('TR.15 one directory search per address and hour', () => {
+  const lookup = (changes: Row = {}) => fetchReceiverCertificatesFromExpisoft({ smtpEmail: EMAIL, edielId: RECEIVER, subaddress: 'PRODAT', companyId: A, ...changes })
+  const log = () => q('SELECT address,reason,company_id,result,answered_by IS NOT NULL AS reused FROM gridex_certificate_trust.directory_searches ORDER BY requested_at')
+  const hit = (...found: Array<{ der: Buffer }>) => io.search.mockResolvedValue({ searchEntries: [{ mail: EMAIL, userCertificate: found.map(item => item.der) }] })
+  const registered = (name: keyof typeof certs, values: Row = {}) => certificate({ owner_subaddress: 'PRODAT', message_family: 'PRODAT', public_certificate_pem: certs[name].pem, encryption_status: 'valid', ...values })
+
+  it('asks only for the attribute mail and only for the receiver address', async () => {
+    await lookup({ smtpEmail: 'A*(b)@Example.invalid' })
+    expect(io.search.mock.calls.map(call => call[1].filter)).toEqual(['(mail=a\\2a\\28b\\29@example.invalid)'])
+  })
+  it('two requests within the hour, the first without a hit: one search and two log rows with a reason, also for a manual one', async () => {
+    expect(await lookup()).toMatchObject({ fetchedFromLdap: true, certificatesFound: 0 })
+    expect(await lookup({ smtpEmail: ` ${EMAIL.toUpperCase()} `, forceRefresh: true })).toMatchObject({ fetchedFromLdap: false, throttled: true, certificatesFound: 0 })
+    expect(io.search).toHaveBeenCalledTimes(1)
+    expect(await log()).toEqual([{ address: EMAIL, reason: 'missing', company_id: A, result: 'not_found', reused: false }, { address: EMAIL, reason: 'manual', company_id: A, result: 'reused', reused: true }])
+  })
+  it('after an hour the address is searched again', async () => {
+    await lookup()
+    await db.exec(`ALTER TABLE gridex_certificate_trust.directory_searches DISABLE TRIGGER USER; UPDATE gridex_certificate_trust.directory_searches SET requested_at=requested_at-interval '61 minutes'; ALTER TABLE gridex_certificate_trust.directory_searches ENABLE TRIGGER USER`)
+    await lookup()
+    expect(io.search).toHaveBeenCalledTimes(2)
+  })
+  it('a second company gets the public answer from the log and registers its own row', async () => {
+    hit(certs.long)
+    const first = await lookup(), second = await lookup({ companyId: B })
+    expect(io.search).toHaveBeenCalledTimes(1)
+    expect(second).toMatchObject({ answeredFromLog: true, certificatesFound: 1, certificates: [{ status: 'valid', fingerprintSha256: first.certificates[0].fingerprintSha256 }] })
+    expect(checkedLookup(second)).toBe(true)
+    expect(second.certificates[0].certificateId).not.toBe(first.certificates[0].certificateId)
+    expect((await q('SELECT company_id FROM public.ediel_certificates ORDER BY company_id')).map(row => row.company_id)).toEqual([A, B])
+    expect(JSON.stringify(second)).not.toContain(A)
+  })
+  it('two companies at the same time: one search, both get the answer', async () => {
+    let answer: (value: unknown) => void = () => {}
+    io.search.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    const both = Promise.all([lookup(), lookup({ companyId: B })])
+    await vi.waitFor(async () => { expect(await log()).toHaveLength(2) }, { timeout: 10_000 })
+    answer({ searchEntries: [{ mail: EMAIL, userCertificate: [certs.long.der] }] })
+    expect((await both).map(result => result.certificatesFound)).toEqual([1, 1])
+    expect(io.clients).toBe(1)
+  })
+  it('a failed search is logged, uses the hour and is never shown as no hit', async () => {
+    io.search.mockRejectedValue(Error('synthetic outage'))
+    await expect(lookup()).rejects.toThrow('synthetic outage')
+    await expect(lookup({ companyId: B })).rejects.toThrow('misslyckades')
+    expect(io.search).toHaveBeenCalledTimes(1)
+    expect((await log()).map(row => row.result)).toEqual(['failed', 'reused'])
+  })
+  it('no search and no log row when a valid certificate for the address is registered, own or shared', async () => {
+    for (const owner of [{}, { company_id: null, scope: 'platform_shared' }]) {
+      const id = await registered('long', owner), result = await lookup({ forceRefresh: true })
+      expect(result).toMatchObject({ fetchedFromLdap: false, certificates: [{ certificateId: id }] }); expect(checkedLookup(result)).toBe(true)
+      await db.exec('DELETE FROM public.ediel_certificates')
+    }
+    expect(io.search).not.toHaveBeenCalled(); expect(await log()).toEqual([])
+  })
+  it.each<[string, keyof typeof certs, Row, string]>([
+    ['ends within 30 days', 'short', {}, 'expires_soon'],
+    ['has ended', 'old', { valid_to: past }, 'expired'],
+    ['is issued to another address', 'other', {}, 'missing'],
+    ['is revoked', 'long', { status: 'revoked' }, 'missing'],
+    ['belongs to another company', 'long', { company_id: B }, 'missing'],
+    ['belongs to another receiver', 'long', { owner_ediel_id: '33333' }, 'missing'],
+  ])('searches when the registered certificate %s', async (_name, name, values, reason) => {
+    await registered(name, values); await lookup()
+    expect(await log()).toEqual([expect.objectContaining({ reason, result: 'not_found' })])
+  })
+  it('the lead time is a setting with 30 days as default, the same in the daily job', async () => {
+    const rows = [{ company_id: A, owner_ediel_id: RECEIVER, valid_to: new Date(Date.now() + 20 * 86_400_000).toISOString(), environment: 'production', status: 'active' }]
+    expect(selectExpiringRecipients(rows, new Date())).toHaveLength(1)
+    vi.stubEnv('EDIEL_CERTIFICATE_SEARCH_LEAD_DAYS', '10')
+    try {
+      expect(selectExpiringRecipients(rows, new Date())).toEqual([])
+      await registered('short'); await lookup(); expect(io.search).not.toHaveBeenCalled()
+    } finally { vi.unstubAllEnvs() }
+  })
+  it('the log cannot be read, changed or claimed by a client, and an answer is written once', async () => {
+    await lookup()
+    const id = (await q('SELECT id FROM gridex_certificate_trust.directory_searches'))[0].id
+    await expect(asService('SELECT * FROM gridex_certificate_trust.directory_searches')).rejects.toThrow(/permission denied/)
+    await expect(asService(`SELECT public.gridex_ediel_directory_search_complete_v1($1,'not_found','[]')`, [id])).rejects.toThrow(/not_pending/)
+    await expect(q(`UPDATE gridex_certificate_trust.directory_searches SET reason='manual'`)).rejects.toThrow(/immutable/)
+    await expect(q('DELETE FROM gridex_certificate_trust.directory_searches')).rejects.toThrow(/immutable/)
+    expect(await q(`SELECT p.proname FROM pg_proc p, unnest(ARRAY['anon','authenticated']) r WHERE p.proname LIKE '%directory_search%' AND has_function_privilege(r,p.oid,'EXECUTE')`)).toEqual([])
+  })
+  it('a search that never answered is reported as failed after five minutes', async () => {
+    const claim = (await asService<{ c: Row }>(`SELECT public.gridex_ediel_directory_search_claim_v1($1,'missing',$2) c`, [EMAIL, A]))[0].c
+    await db.exec(`ALTER TABLE gridex_certificate_trust.directory_searches DISABLE TRIGGER USER; UPDATE gridex_certificate_trust.directory_searches SET requested_at=requested_at-interval '6 minutes'; ALTER TABLE gridex_certificate_trust.directory_searches ENABLE TRIGGER USER`)
+    expect(claim.search).toBe(true)
+    await expect(lookup()).rejects.toThrow('misslyckades'); expect(io.search).not.toHaveBeenCalled()
+  })
+})
