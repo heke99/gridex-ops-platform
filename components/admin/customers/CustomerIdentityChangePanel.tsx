@@ -61,7 +61,10 @@ export default function CustomerIdentityChangePanel({
 
   return (
     <section aria-labelledby="identity-change-heading" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-      <h3 id="identity-change-heading" className="text-lg font-semibold text-slate-950">Ändra {label}</h3>
+      <h3 id="identity-change-heading" className="text-lg font-semibold text-slate-950">Rätta {label}</h3>
+      <p className="mt-1 text-sm text-slate-600">
+        Används bara när numret är felregistrerat för samma {fieldName === 'personal_number' ? 'person' : 'företag'}. Ska någon annan stå för avtalet: registrera en ny kund och teckna ett nytt avtal.
+      </p>
       <p className="mt-1 text-sm text-slate-600">
         Varje ändring loggas. Har kunden avtal skickas ett mejl där kunden godkänner ändringen. Numret ändras först då och gäller sedan kundens alla avtal. Redan signerade avtalsdokument ändras inte.
       </p>
@@ -97,9 +100,17 @@ export default function CustomerIdentityChangePanel({
             <span className="font-medium text-slate-700">Varför ändras numret?</span>
             <input name="reason" required minLength={3} maxLength={500} placeholder="t.ex. felregistrerat vid avtal" className="rounded-xl border border-slate-300 px-3 py-2" />
           </label>
+          <label className="flex gap-3 text-sm text-slate-800 md:col-span-2">
+            <input type="checkbox" name="same_party_confirmed" value="yes" required className="mt-1" />
+            <span>
+              {fieldName === 'personal_number'
+                ? 'Det är samma person som tidigare. Det gamla personnumret var felregistrerat.'
+                : 'Det är samma företag som tidigare. Det gamla organisationsnumret var felregistrerat.'}
+            </span>
+          </label>
           <div className="md:col-span-2">
             <button type="submit" disabled={requestPending} className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
-              {requestPending ? 'Skickar…' : `Ändra ${label}`}
+              {requestPending ? 'Skickar…' : `Rätta ${label}`}
             </button>
           </div>
         </form>
