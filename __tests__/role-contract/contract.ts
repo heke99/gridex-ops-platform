@@ -134,6 +134,7 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
   '/admin/ediel/energy-sharing': allOf('ediel.energy_sharing.manage'),
   '/admin/ediel/last-resort': allOf('switching.read', 'metering.read', 'customers.read'),
   '/admin/ediel/messages': platform,
+  '/admin/ediel/metering-retention': allOf('metering.read'),
   '/admin/ediel/network-registry-sources': allOf('communication.read', 'customers.read', 'contracts.read'),
   '/admin/ediel/ny-elhandlare': platform,
   '/admin/ediel/ombud': platform,
@@ -344,6 +345,7 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
   '/admin/ediel/energy-sharing': row('x x x x . . . . . . . . . . . x'),
   '/admin/ediel/last-resort': row('x x x x x x . x . . x . x . . x'),
   '/admin/ediel/messages': row('. . . . . . . . . . . . . . . x'),
+  '/admin/ediel/metering-retention': row('x x x x x x . x . . x . x . . x'),
   '/admin/ediel/network-registry-sources': row('x x . . x x x . . . x . x . . x'), // B4
   '/admin/ediel/ny-elhandlare': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/ombud': row('. . . . . . . . . . . . . . . x'),
@@ -438,6 +440,7 @@ export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
   'switches': row('x x x x x x . x . . x . x . . x'), // B18: SÄ
   'metering': row('x x x x x x . x . . x . x . . x'),
   'e66_peak_reviews': row('x x x x x x . x . . x . x . . x'),
+  'metering_retention': row('x x x x x x . x . . x . x . . x'),
   'analytics': row('x x x x x x x x x x x x x x . x'),
   'outbound': row('x x x x x x x x . . x x x x . x'), // B10: TI shut out (H26)
   'data_quality': row('x x x x x x x x . . x x x . . x'), // B10: TI shut out (H26)

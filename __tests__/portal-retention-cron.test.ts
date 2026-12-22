@@ -114,7 +114,11 @@ describe('portal retention cron route', () => {
         'gridex_purge_energy_sharing_cases_v1', 'gridex_purge_data_attribution_records_v1', 'gridex_purge_permission_data_v1',
         'gridex_purge_customer_legal_records_v1'])
     }
-    // Steg 9 (ägarbeslut 2026-12-10): avvikelser, bevakning och DGI-värden gallras i samma körning, per bolag.
+    // SV.09, R5.14: raderingen av mätvärden är inte påslagen. Det skarpa jobbet räknar dem bara.
+    const dryRun = (fn: string) => rpcMock.mock.calls.filter(c => c[0] === fn).map(c => c[1].p_dry_run)
+    expect(dryRun('gridex_purge_permission_data_v1')).toEqual([true, true])
+    expect(dryRun('gridex_purge_customer_legal_records_v1')).toEqual([false, false])
+    // Steg 9 (ägarbeslut 2026-12-10): avvikelser och bevakning gallras i samma körning, per bolag.
     expect(body.data_attribution).toEqual([A, B].map(companyId => ({ companyId, ok: true,
       records: { mode: 'execute', deletedAnomalies: 0, deletedWatch: 0 }, permissionData: { mode: 'execute', due: 0 },
       customerLegal: { mode: 'execute', deletedRecords: 0, deletedOnboardingAudit: 0 } })))
