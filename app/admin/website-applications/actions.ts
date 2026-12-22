@@ -305,8 +305,6 @@ function mergePayload(current: Record<string, unknown> | null, formData: FormDat
   const priceAreaCode = text(formData, 'price_area_code')
   const resolutionStatus = text(formData, 'resolution_status')
   const facilityDataVerified = checkbox(formData, 'facility_data_verified')
-  const powerOfAttorney = checkbox(formData, 'power_of_attorney_accepted')
-  const termsAccepted = checkbox(formData, 'terms_accepted')
 
   if (gridOwnerId) {
     base.grid_owner_id = gridOwnerId
@@ -331,14 +329,8 @@ function mergePayload(current: Record<string, unknown> | null, formData: FormDat
   if (priceAreaCode) base.price_area_code = priceAreaCode
   if (resolutionStatus) base.resolution_status = resolutionStatus
   if (facilityDataVerified !== null) base.facility_data_verified = facilityDataVerified
-  if (powerOfAttorney !== null) {
-    consents.power_of_attorney = powerOfAttorney
-    consents.fullmakt_accepted = powerOfAttorney
-  }
-  if (termsAccepted !== null) {
-    consents.terms_accepted = termsAccepted
-    consents.terms = termsAccepted
-  }
+  // H50: the consents are the customer's own. Staff can neither give nor withdraw them here, also
+  // not with a hand-made form; a signed document is uploaded on the customer card instead.
 
   base.customer = customer
   base.site = site
