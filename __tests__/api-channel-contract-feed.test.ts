@@ -152,4 +152,33 @@ describe('mounted API contract feed business/schema integrity', () => {
     expect(response.status).toBe(503)
     expect((await response.json()).error.code).toBe('PUBLIC_CONTRACT_FEED_INCONSISTENT')
   })
+
+  const share = (source_type: string, weight_percent: number) => ({ source_type, weight_percent })
+  const mixed = (markup: Record<string, unknown>) => ({ ...fixture.data[0], id: undefined, offer_reference: 'offer_mix', contract_type: 'mixed',
+    pricing: { base_components: [share('spot', 50), share('fixed', 50)],
+      price_components: [{ component_code: 'spot_markup', name: 'Påslag', amount: 10, metadata: markup }] } })
+  it('AVT-013: leaves out a mix that must be published again, without failing the feed', async () => {
+    ports.rpc.mockResolvedValue({ data: [fixture.data[0], mixed({})], error: null })
+    const response = await GET(request())
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.data.map((offer: { offer_reference: string }) => offer.offer_reference)).toEqual([fixture.data[0].offer_reference])
+    expect(body.meta.count).toBe(1)
+  })
+  it('AVT-013: keeps a mix whose markup rule is stated', async () => {
+    ports.rpc.mockResolvedValue({ data: [mixed({ markup_basis: 'spot_share_kwh', markup_share_percent: 50 })], error: null })
+    expect((await (await GET(request())).json()).data).toHaveLength(1)
+  })
+  it('states the notice period in days and that prices are excluding VAT', async () => {
+    const [offer] = fixture.data
+    ports.rpc.mockResolvedValue({ data: [offer, { ...offer, offer_reference: 'offer_days', pricing: { ...offer.pricing, vat_rate: 0.25, notice_days: 14 },
+      price_options: offer.price_options.map(option => ({ ...option, notice_months: 0 })) }], error: null })
+    const body = await (await GET(request())).json()
+    expect(validate(document, body, schema)).toEqual([])
+    expect(body.data[0].notice_days).toBeNull()
+    expect(body.data[1].notice_days).toBe(14)
+    expect(body.data[1].price_options[0]).toMatchObject({ prices_include_vat: false, vat_rate: 0.25 })
+    expect(body.data[0].price_options[0]).toMatchObject({ prices_include_vat: false })
+    expect(body.data[0].price_options[0]).not.toHaveProperty('vat_rate')
+  })
 })

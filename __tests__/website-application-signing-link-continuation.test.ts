@@ -1,0 +1,103 @@
+// The continuation of a website application whose contract the customer must sign: it sends the
+// signing link and nothing else (no confirmation, facility lookup, switch or accepted event), and
+// the status answer follows the contract. Declared ports: the Data API, the mail and signing-link
+// senders, the workflow transition and the event writer. Two companies.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+type Row = Record<string, unknown>
+const io = vi.hoisted(() => ({
+  rows: {} as Record<string, Row[]>, links: [] as Row[], mails: 0, events: [] as Row[], transitions: [] as Row[], sendError: null as Error | null, withheld: false,
+}))
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string) {
+  const filters: Row = {}
+  let patch: Row | null = null
+  const run = () => {
+    const rows = (io.rows[table] ?? []).filter((row) => Object.entries(filters).every(([key, value]) => row[key] === value))
+    if (patch) rows.forEach((row) => Object.assign(row, patch))
+    return rows
+  }
+  const query: Row = {}
+  Object.assign(query, {
+    select: () => query, order: () => query, limit: () => query, or: () => query, in: () => query, contains: () => query, range: () => query,
+    eq: (key: string, value: unknown) => { if (!key.includes('.') && !key.includes('>')) filters[key] = value; return query },
+    update: (row: Row) => { patch = row; return query },
+    maybeSingle: async () => ({ data: run()[0] ?? null, error: null }),
+    then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: run(), error: null }).then(resolve),
+  })
+  return query
+} } }))
+vi.mock('@/lib/customer-contracts/onlineSigning', () => {
+  class ContractTemplateSendBlockedError extends Error {}
+  return { ContractTemplateSendBlockedError, SIGNATURE_SENDER_HELD_MESSAGE: 'held', sendOnlineContractSignatureRequest: async (input: Row) => {
+    if (io.sendError) throw io.sendError
+    io.links.push(input)
+    return { held: false, request: { expires_at: '2027-01-05T12:00:00Z' } }
+  } }
+})
+vi.mock('@/lib/website/customerApplicationCommunication', async (original) => ({ ...await original<Row>(),
+  dispatchInitialWebsiteApplicationEmails: async () => { io.mails += 1; return { events: [], results: [] } } }))
+vi.mock('@/lib/website/applicationWorkflow', () => ({ transitionCustomerApplicationWorkflow: async (input: Row) => { io.transitions.push(input) } }))
+vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: async (input: Row) => { io.events.push(input) } }))
+vi.mock('@/lib/website/portalAccess', () => ({ applicationDetailsWithheld: async () => io.withheld }))
+vi.mock('@/lib/website/switchStatus', () => ({ loadLinkedWebsiteSwitch: async () => null }))
+
+import { ContractTemplateSendBlockedError } from '@/lib/customer-contracts/onlineSigning'
+import { continueWebsiteCustomerApplication } from '@/lib/website/customerApplicationRepair'
+import { loadWebsiteCustomerApplicationStatus } from '@/lib/website/customerApplicationStatus'
+
+const company = (n: number) => `00000000-0000-4000-8000-0000000096a${n}`
+function seed(n: number) {
+  const company_id = company(n)
+  const add = (table: string, row: Row) => { (io.rows[table] ??= []).push({ company_id, ...row }) }
+  add('website_customer_applications', { id: `app-${n}`, application_number: `ANS-${n}`, customer_id: `customer-${n}`, contract_id: `contract-${n}`, api_client_id: `client-${n}`,
+    status: 'processing', next_step: 'sign_contract', response_payload: {}, workflow: [{ id: `workflow-${n}`, company_id, state: 'pending_customer_data', next_action: 'sign_contract' }],
+    payload: { customer: { customer_type: 'private', first_name: 'Ny', last_name: 'Kund', email: 'Sokande@example.invalid' }, settlement: { model: 'market_monthly', customer_accepts: 'pricing_model',
+      energy_price_locked_at_signup: false, uses_actual_metered_consumption: true, market_data_role: 'indicative_preview_only', settlement_resolution: 'month' } } })
+  add('customer_application_workflows', { id: `workflow-${n}`, customer_application_id: `app-${n}`, operation_id: `op-${n}`, contract_id: `contract-${n}`, snapshot: { customer_signature_required: true } })
+  add('customers', { id: `customer-${n}`, customer_number: `K-${n}`, email: 'sparad@example.invalid' })
+  add('customer_contracts', { id: `contract-${n}`, status: 'pending_signature', signed_at: null, contract_number: `AV-${n}` })
+}
+const run = (n: number) => continueWebsiteCustomerApplication({ companyId: company(n), applicationId: `app-${n}`, operationId: `op-${n}` })
+const status = (n: number) => loadWebsiteCustomerApplicationStatus({ companyId: company(n), applicationNumber: `ANS-${n}`, includeWebhookDiagnostics: false })
+
+beforeEach(() => {
+  Object.assign(io, { rows: {}, links: [], mails: 0, events: [], transitions: [], sendError: null, withheld: false })
+  seed(1); seed(2)
+})
+
+describe('an application that waits for the customer to sign', () => {
+  it.each([1, 2])('company %i: sends the link to the applicant for its own contract and nothing else', async (n) => {
+    const outcome = await run(n)
+    expect(outcome).toMatchObject({ status: 'completed', result: { reason_code: 'contract_signature_required' } })
+    expect(io.links).toEqual([expect.objectContaining({ companyId: company(n), contractId: `contract-${n}`, customerId: `customer-${n}`, apiClientId: `client-${n}`, channel: 'website', recipientEmail: 'sokande@example.invalid' })])
+    expect(io.links[0]).not.toHaveProperty('actorUserId')
+    expect(io.mails).toBe(0)
+    expect(io.events.map((event) => event.eventType)).toEqual(['customer_application.needs_information'])
+  })
+
+  it('never sends an existing customer\'s contract to an applicant who is not proven to be the customer', async () => {
+    io.withheld = true
+    await run(1)
+    expect(io.links.map((link) => link.recipientEmail)).toEqual(['sparad@example.invalid'])
+  })
+
+  it('goes to staff with what is missing when the contract template cannot be filled', async () => {
+    io.sendError = Object.assign(new (ContractTemplateSendBlockedError as unknown as new (text: string) => Error)('Fyll i bolagets adress.'))
+    expect(await run(1)).toMatchObject({ status: 'needs_review', result: { reason_code: 'contract_signature_link_not_sent', message: 'Fyll i bolagets adress.' } })
+    expect(io.transitions).toEqual([expect.objectContaining({ state: 'manual_review' })])
+  })
+
+  it('lets the worker retry a temporary failure', async () => {
+    io.sendError = new Error('network')
+    await expect(run(1)).rejects.toThrow('network')
+    expect(io.events).toEqual([])
+  })
+
+  it('answers sign_contract until the contract is signed, then goes on', async () => {
+    expect(await status(1)).toMatchObject({ status: 'needs_customer_information', missing_customer_action: true, next_step: 'sign_contract', contract_status: 'pending_signature' })
+    Object.assign(io.rows.customer_contracts[0], { status: 'signed', signed_at: '2026-12-22T10:00:00Z' })
+    expect(await status(1)).toMatchObject({ status: 'processing', missing_customer_action: false, next_step: 'automatic_processing', signed_at: '2026-12-22T10:00:00Z' })
+    expect(await status(2)).toMatchObject({ next_step: 'sign_contract' })
+  })
+})

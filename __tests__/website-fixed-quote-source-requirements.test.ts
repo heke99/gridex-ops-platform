@@ -74,6 +74,8 @@ async function pricingTransport(input: RequestInfo | URL, init?: RequestInit) {
   const url = new URL(input instanceof Request ? input.url : String(input))
   const table = url.pathname.split('/').at(-1)!
   if (init?.method !== 'GET') throw new Error(`Unexpected synthetic write: ${table}`)
+  // The company details of the pre-contract information are not a price source.
+  if (['companies', 'company_email_settings', 'tenant_legal_profiles'].includes(table)) return Response.json([])
   io.queries.push(table)
   if (table === io.failTable) {
     return Response.json({ code: '08006', message: 'Synthetic pricing dependency unavailable' }, { status: 500 })

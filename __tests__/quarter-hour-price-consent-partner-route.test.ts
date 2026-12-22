@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { minimalPdf } from './helpers/minimalPdf'
 import { DYNAMIC_PRICE_RISK_VERSION } from '@/lib/customer-legal/dynamicPriceConsent'
+import { buildPreContractInformation, ORDER_BUTTON_TEXT } from '@/lib/customer-contracts/preContractInformation'
+import { summaryInput } from './helpers/agreementSummaryFixture'
 
 // Owner decision 2026-12-20: a partner contract created already signed
 // (agreement.accepted_at) must carry the customer's consent to quarter-hour
@@ -30,6 +32,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
         const offer = { company_id: m.client.company_id, channel: 'api', visible: true, offer_reference: 'offer_public', customer_type: 'private' }
         return { data: predicates.every((predicate) => predicate(offer)) ? [offer] : [], error: null }
       }
+      if (table === 'website_contract_quotes') return { data: { quote_snapshot: { pre_contract_information: INFORMATION } }, error: null }
       if (table !== 'customer_portal_write_idempotency') throw new Error(`Unexpected business table: ${table}`)
       if (inserted) {
         if (m.ledger) return { data: null, error: { code: '23505' } }
@@ -65,6 +68,10 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
 } }))
 import { POST } from '@/app/api/partner/v1/[[...path]]/route'
 
+// The partner states that the customer saw the pre-contract information; without it the contract is created unsigned.
+const INFORMATION = buildPreContractInformation(summaryInput())
+const SHOWN = { quote_reference: 'QUOTE-1', shown: true, sha256: INFORMATION.sha256, button_text: ORDER_BUTTON_TEXT, shown_at: '2026-12-20T10:13:00Z' }
+
 beforeEach(() => {
   m.client = { id: 'client_a', company_id: 'company_a', metadata: {} }
   m.rpcError = null; m.calls = []; m.ledger = null
@@ -72,7 +79,7 @@ beforeEach(() => {
 })
 
 function signedContract(consent: unknown, key = 'qh-consent-0001') {
-  const agreement: Record<string, unknown> = { accepted_at: '2026-12-20T10:14:00Z', signer_name: 'Synthetic Person', evidence_reference: 'evidence_public' }
+  const agreement: Record<string, unknown> = { accepted_at: '2026-12-20T10:14:00Z', signer_name: 'Synthetic Person', evidence_reference: 'evidence_public', pre_contract_information: SHOWN }
   if (consent !== undefined) agreement.dynamic_price_consent = consent
   const body = {
     offer_reference: 'offer_public',

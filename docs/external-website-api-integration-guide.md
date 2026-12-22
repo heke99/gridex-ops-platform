@@ -1,8 +1,8 @@
 # Gridex Website Integration API
 
-Current documentation: **2026-12-19.1**. Default response contract: **2026-10-09.1**.
+Current documentation: **2026-12-22.1**. Default response contract: **2026-10-09.1**.
 
-For strict OpenAPI 3.1 tooling, use the current document or pin `2026-12-19.1`. Earlier immutable releases may describe the legacy API key with an unsupported `deprecated` field; from `2026-12-01.1` the documents use `x-deprecated` with the same authentication requirements. Earlier immutable releases are never rewritten.
+For strict OpenAPI 3.1 tooling, use the current document or pin `2026-12-22.1`. Earlier immutable releases may describe the legacy API key with an unsupported `deprecated` field; from `2026-12-01.1` the documents use `x-deprecated` with the same authentication requirements. Earlier immutable releases are never rewritten.
 
 Documentation revisions describe the API and never require matching version headers on business requests. A newer documentation copy does not change the supported V1 response representation. Gridex can pin an older supported representation on the credential; see [API compatibility policy](api-compatibility-policy.md).
 
@@ -135,6 +135,48 @@ Transitional public aliases may remain documented for migration compatibility, b
 Swedish identity numbers are validated before anything is stored. `customer.personal_number` must be a real personnummer or samordningsnummer (valid date and check digit) as 10 or 12 digits, with or without `-` or `+`; otherwise the request is rejected with `422` and error code `personal_number_invalid`. `customer.org_number` must be a valid organisationsnummer (a sole trader may send the owner's personnummer); otherwise the request is rejected with `422` and error code `org_number_invalid`. Both errors name the field in `field` and are not retryable: correct the value and submit again. Accepted values are normalized, so `811218-9876` and `198112189876` identify the same customer; a 10-digit personnummer gets its century from the birth date, and the `+` separator marks a person aged 100 or more.
 
 For newly signed qualifying private distance agreements, Gridex stores `withdrawal_deadline_at` at the end of the fourteenth calendar day after the acceptance date in Europe/Stockholm. Use the returned stored timestamp; previously frozen agreements retain their recorded deadline. Confirmation delivery does not change that deadline.
+
+## Före avtalet: vad kunden ska se (på svenska)
+
+Från dokumentation `2026-12-22.1`. Lagen kräver att kunden får tydlig information innan hen beställer. Gridex skickar därför färdiga texter i offerten.
+
+1. **Skapa offerten.** Svaret från `POST /api/v1/website/quote` har fältet `pre_contract_information`. Där finns bolagets uppgifter (`company`), sammanfattningen av avtalet (`summary`), information om fast pris (`fixed_price_information`), ångerrätten med blankett (`withdrawal`) och knappens text (`button_text`).
+2. **Visa allt för kunden.** Visa `summary.key_terms` precis ovanför knappen. För privatkunder är alla priser inklusive moms (`prices_include_vat: true`). För företag är de exklusive moms.
+3. **Använda rätt knapptext.** Knappen ska ha exakt texten i `button_text`: "Teckna elavtal med betalningsskyldighet".
+4. **Intyga att kunden såg informationen.** Skicka detta i `POST /api/v1/website/customer-applications`:
+
+```json
+{
+  "pre_contract_information": {
+    "shown": true,
+    "sha256": "<pre_contract_information.sha256 från offerten>",
+    "button_text": "Teckna elavtal med betalningsskyldighet",
+    "shown_at": "2026-12-22T10:15:00+01:00"
+  }
+}
+```
+
+**Saknas intyget blir avtalet inte bindande.** Ansökan tas ändå emot. Svaret har `contract_signature.status: customer_signature_required` och `next_step: sign_contract`. Gridex mejlar kunden en länk där kunden läser och signerar avtalet. Länken gäller i 14 dagar. Inget leverantörsbyte startar innan kunden har signerat.
+
+`contract_signature.reason` säger varför: `not_available` (offerten saknar informationen), `not_stated` (inget intyg skickades), `other_information` (fel `sha256`), `other_button` (fel knapptext) eller `invalid_time` (`shown_at` saknas eller ligger efter kundens godkännande).
+
+Är listan `missing_company_details` inte tom saknar elbolaget uppgifter om sig självt, till exempel telefonnummer. Elbolaget fyller i dem i Gridex under bolagets inställningar.
+
+### Kunden vet inte sitt anläggnings-id
+
+`site.facility_id`, `metering_point.metering_point_id` och `site.grid_area_code` är frivilliga. Skickar du varken anläggnings-id eller mätpunkts-id måste kunden signera en fullmakt (`powerOfAttorney`). Gridex hämtar då uppgifterna från nätägaren och ansökan går vidare. Utan fullmakt blir svaret `422 power_of_attorney_missing`.
+
+Gridex behöver ändå kunna ta fram elområdet från adressen. Utan elområde går det inte att räkna ut ett pris.
+
+### Ångerlänk på bolagets egen webbplats
+
+Den som tecknar avtal på nätet ska kunna ångra avtalet på nätet. Lägg en tydlig länk med texten "Ångra avtalet här" på webbplatsen och låt den gå till Mina sidor, där kunden loggar in och ångrar under Avtal. Kunden får också en personlig ångerlänk i mejlet efter signeringen. Den länken gäller bara kundens eget avtal och kan inte skapas via API. Skriv aldrig in den på webbplatsen.
+
+### Prisfält som är lätta att blanda ihop
+
+- Priserna i avtalslistan (`price_options`) är alltid exklusive moms: `prices_include_vat: false`. `vat_rate` är momsen som decimaltal, `0.25` är 25 %.
+- `notice_days` är uppsägningstiden i dagar när erbjudandet anger dagar. Annars är fältet `null` och `notice_months` gäller.
+- `pricing.price_per_kwh_ore` i offerten är alltid exklusive moms. `price_per_kwh_scope` säger vad som ingår och `price_per_kwh_description` säger samma sak i klartext.
 
 ## Asynchronous processing
 

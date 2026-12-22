@@ -3,6 +3,7 @@ import {
   serializePublicContractPriceOptions,
 } from '@/lib/external-contracts/publicContractModel'
 import { WEBSITE_INTEGRATION_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
+import { offerNoticeDays } from '@/lib/contracts/offerNotice'
 import { priceTextWithoutInvoiceFee, withoutInvoiceFeeRows } from '@/lib/pricing/electricityInvoiceFee'
 
 export const API_CONTRACT_RESPONSE_SCHEMA_VERSION =
@@ -289,9 +290,19 @@ export function mapContractPublicationToPublicDto(input: {
     throw new Error('contract_external_dto_offer_reference_missing')
   }
 
+  const pricing = pricingFrom(publication, commercial, input.channel === 'api')
+  // Prices are stored and listed excluding VAT; the option says so next to its
+  // own amounts, so nobody shows them to a consumer as the final price.
+  const vatRate = [publication.vat_rate, pricing.vat_rate]
+    .map(number)
+    .find((rate) => rate !== null && rate >= 0 && rate < 1)
   const priceOptions = serializePublicContractPriceOptions(
     publication.price_options,
-  )
+  ).map((option) => ({
+    ...option,
+    prices_include_vat: false as const,
+    ...(vatRate === undefined ? {} : { vat_rate: vatRate }),
+  }))
   const legalSource = publication.legal ?? publication.legal_snapshot
   const legal = serializePublicContractLegal({
     value: legalSource,
@@ -322,7 +333,11 @@ export function mapContractPublicationToPublicDto(input: {
     customer_type:
       text(publication.customer_type, commercial.customer_type) ?? 'both',
     price_options: priceOptions,
-    pricing: pricingFrom(publication, commercial, input.channel === 'api'),
+    // Set when the offer states its notice period in days; price_options[].notice_months is then 0.
+    notice_days: [publication, publication.pricing, publication.pricing_snapshot, commercial]
+      .map((snapshot) => offerNoticeDays({ commercial_snapshot: record(snapshot) }))
+      .find((days) => days !== null) ?? null,
+    pricing,
     legal,
     valid_from: text(publication.valid_from, commercial.valid_from),
     valid_to: text(publication.valid_to, commercial.valid_to),

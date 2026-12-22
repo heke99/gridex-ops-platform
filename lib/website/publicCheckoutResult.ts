@@ -12,6 +12,9 @@ export type TenantCheckoutPageState =
   | 'action_required'
   | 'processing'
 
+/** The customer must sign the contract on the signing link before anything is binding. */
+export const SIGN_CONTRACT_NEXT_STEP = 'sign_contract'
+
 type JsonRecord = Record<string, unknown>
 
 function record(value: unknown): JsonRecord | null {
@@ -104,6 +107,7 @@ export function buildTenantCheckoutResult(input: {
     explicitCustomerAction ||
     missingFields.length > 0 ||
     [
+      SIGN_CONTRACT_NEXT_STEP,
       'complete_power_of_attorney',
       'provide_customer_information',
       'provide_facility_information',

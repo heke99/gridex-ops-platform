@@ -1,4 +1,5 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
+import { quoteContractTerms } from "./preContractInformationData";
 import { hasOutdatedMarkupRule } from "@/lib/pricing/markupBasis";
 import { missingFrozenFees } from "@/lib/pricing/frozenFeeCompleteness";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
@@ -22,6 +23,25 @@ import type { WebsiteLegalAcceptanceVersion } from "./customerApplicationLegal";
 import { assessWebsitePoaVerification, websitePoaVerificationMetadata, type ApplicationInput, type NormalizedStructuredPoa } from "./customerApplicationSchemas";
 import { WEBSITE_APPLICATION_CONTRACT_CHANNEL, WEBSITE_APPLICATION_CONTRACT_SOURCE_TYPE, WEBSITE_APPLICATION_READY_CONTRACT_STATUS, WebsiteApplicationError, clean, digits, isUuid, normalizedEmail } from "./customerApplicationShared";
 import type { CustomerRow, RequestAuditMetadata } from "./customerApplicationShared";
+
+function quotedContractTerms(input: { body: ApplicationInput; websiteQuote: WebsiteQuoteRecord | null }) {
+  const terms = quoteContractTerms(input.websiteQuote?.quote_snapshot);
+  if (!terms || terms.binding_months === null) {
+    return {
+      binding_months: input.body.contract?.binding_months ?? null,
+      notice_months: input.body.contract?.notice_months ?? null,
+    };
+  }
+  return {
+    binding_months: terms.binding_months,
+    notice_months: terms.notice_days === null ? terms.notice_months : null,
+    ...(terms.notice_days === null ? {} : { notice_days: terms.notice_days }),
+    ...(terms.automatic_renewal === null ? {} : {
+      auto_renew_enabled: terms.automatic_renewal,
+      auto_renew_term_months: terms.automatic_renewal ? terms.renewal_term_months : null,
+    }),
+  };
+}
 
 export async function onboardCanonicalWebsiteCustomerGraph(input: {
   client: IntegrationApiClient;
@@ -391,8 +411,8 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
       fixed_price_ore_per_kwh: selected.fixedPriceOrePerKwh,
       green_fee_mode: selected.greenFeeMode,
       green_fee_value: selected.greenFeeValue,
-      binding_months: input.body.contract?.binding_months ?? null,
-      notice_months: input.body.contract?.notice_months ?? null,
+      // The terms of the quoted price option; what the browser sends is used only for older quotes.
+      ...quotedContractTerms(input),
       terms_version: selected.termsVersion,
       agreement_channel: WEBSITE_APPLICATION_CONTRACT_CHANNEL,
       metadata: {

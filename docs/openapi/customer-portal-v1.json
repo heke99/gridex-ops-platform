@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gridex Customer Portal API",
-    "version": "2026-12-19.1",
+    "version": "2026-12-22.1",
     "description": "Production API for customer portals. Access is organization-scoped by the server-side API credential and customer data is limited to the verified linked customer identity."
   },
   "servers": [
@@ -677,7 +677,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -1037,7 +1037,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -1383,7 +1383,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -1729,7 +1729,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -2109,7 +2109,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -2455,7 +2455,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -2795,7 +2795,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -3183,7 +3183,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -3644,7 +3644,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. move_out_already_active: another move-out for the same supply point (facility) of this customer is already active (submitted, in review or accepted), whether it was sent through this API or the customer portal. Nothing is stored. An identical retry with the original Idempotency-Key still returns the earlier receipt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. move_out_already_active: another move-out for the same supply point (facility) of this customer is already active (submitted, in review or accepted), whether it was sent through this API or the customer portal. Nothing is stored. An identical retry with the original Idempotency-Key still returns the earlier receipt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -4029,7 +4029,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -4436,7 +4436,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -4886,7 +4886,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -5312,7 +5312,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -5665,7 +5665,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -6078,7 +6078,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -6473,7 +6473,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -6880,7 +6880,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. POWER_OF_ATTORNEY_REFERENCE_CONFLICT: the power_of_attorney_reference belongs to a power of attorney that has ended or covers another document or scope; a new power of attorney needs a new reference. POWER_OF_ATTORNEY_IMMUTABLE: the power of attorney has ended, or it is signed and its signing evidence cannot change; send a new power of attorney with a new reference. POA_ACCEPTANCE_IDENTITY_UNCERTAIN and POA_PDF_UNSUPPORTED_CHARACTERS (field power_of_attorney): the signed power of attorney is stored, but its PDF cannot be archived until staff resolve the signer identity or the characters no font can draw; an identical retry cannot succeed before that.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. POWER_OF_ATTORNEY_REFERENCE_CONFLICT: the power_of_attorney_reference belongs to a power of attorney that has ended or covers another document or scope; a new power of attorney needs a new reference. POWER_OF_ATTORNEY_IMMUTABLE: the power of attorney has ended, or it is signed and its signing evidence cannot change; send a new power of attorney with a new reference. POA_ACCEPTANCE_IDENTITY_UNCERTAIN and POA_PDF_UNSUPPORTED_CHARACTERS (field power_of_attorney): the signed power of attorney is stored, but its PDF cannot be archived until staff resolve the signer identity or the characters no font can draw; an identical retry cannot succeed before that. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -9903,7 +9903,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -10288,7 +10288,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. idempotency_conflict is also returned when the Idempotency-Key already identifies a support case of this customer opened by another API client or with other content.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. idempotency_conflict is also returned when the Idempotency-Key already identifies a support case of this customer opened by another API client or with other content. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -10737,7 +10737,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -11159,7 +11159,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -11584,7 +11584,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -12045,7 +12045,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -12496,7 +12496,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -12970,7 +12970,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -13540,6 +13540,90 @@
         },
         "x-required-scopes": [],
         "operationId": "getApiV1Openapi202611101CustomerPortalV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
+    "/api/v1/openapi/2026-12-22.1/customer-portal-v1.json": {
+      "get": {
+        "summary": "Immutable Customer Portal OpenAPI release 2026-12-22.1",
+        "description": "Immutable Customer Portal OpenAPI release 2026-12-22.1.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-22.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-22.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202612221CustomerPortalV1Json",
         "x-scope-mode": "all",
         "x-rate-limit-class": "read",
         "x-idempotency-required": false,
@@ -15105,6 +15189,13 @@
               "number",
               "null"
             ]
+          },
+          "notice_days": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The notice period in days, when the contract states it in days; notice_months is then null or 0."
           },
           "auto_renew_enabled": {
             "type": "boolean"
@@ -17438,19 +17529,19 @@
         "properties": {
           "release_version": {
             "type": "string",
-            "const": "2026-12-19.1"
+            "const": "2026-12-22.1"
           },
           "website_openapi_version": {
             "type": "string",
-            "const": "2026-12-19.1"
+            "const": "2026-12-22.1"
           },
           "customer_portal_openapi_version": {
             "type": "string",
-            "const": "2026-12-19.1"
+            "const": "2026-12-22.1"
           },
           "staff_openapi_version": {
             "type": "string",
-            "const": "2026-12-19.1"
+            "const": "2026-12-22.1"
           },
           "runtime_contract_version": {
             "type": "string",
@@ -17458,7 +17549,7 @@
           },
           "guide_version": {
             "type": "string",
-            "const": "2026-12-19.1"
+            "const": "2026-12-22.1"
           },
           "released_at": {
             "type": "string",
@@ -17546,7 +17637,7 @@
           },
           "contract_version": {
             "type": "string",
-            "const": "2026-12-19.1"
+            "const": "2026-12-22.1"
           },
           "url": {
             "type": "string",
@@ -17950,7 +18041,7 @@
       "description": "Verifiera API-nyckelns tenantkontext, fasta base URL och one-secret readiness."
     }
   ],
-  "x-gridex-release-version": "2026-12-19.1",
+  "x-gridex-release-version": "2026-12-22.1",
   "x-error-codes": [
     "missing_api_token",
     "api_key_header_retired",

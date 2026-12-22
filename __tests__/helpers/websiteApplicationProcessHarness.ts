@@ -5,6 +5,8 @@
 // reservation, the onboarding command, linking, statuses and errors are real.
 import type { PGlite } from '@electric-sql/pglite'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
+import { buildPreContractInformation, ORDER_BUTTON_TEXT } from '@/lib/customer-contracts/preContractInformation'
+import { PRICE_ROWS, summaryInput } from './agreementSummaryFixture'
 import { createServiceClient, syntheticFacilityId } from './customerMatchReviewDatabase'
 import { WEBSITE_OFFER } from './websiteOnboardingDatabase'
 
@@ -83,7 +85,15 @@ export const apiClient = (companyId: string) => ({
 
 let sequence = 0
 
-/** A complete website application payload with a fresh quote. */
+/** What the quote says the customer must see before ordering. */
+export const PRE_CONTRACT_INFORMATION = buildPreContractInformation(summaryInput({
+  contract: { bindingMonths: 12, automaticRenewal: true }, pricingSnapshot: { vat_rate: 0.25, price_components: PRICE_ROWS },
+}))
+/** The website's statement that the customer saw it, one minute ago. */
+export const shownStatement = (extra: Row = {}) => ({
+  shown: true, sha256: PRE_CONTRACT_INFORMATION.sha256, button_text: ORDER_BUTTON_TEXT, shown_at: new Date(Date.now() - 60_000).toISOString(), ...extra })
+
+/** A complete website application payload with a fresh quote, where the customer saw the pre-contract information. */
 export async function websitePayload(db: PGlite, companyId: string, customer: Row, overrides: Row = {}) {
   sequence += 1
   const quoteReference = `QUOTE-PROCESS-${sequence}`
@@ -92,7 +102,7 @@ export async function websitePayload(db: PGlite, companyId: string, customer: Ro
       pricing_snapshot_schema_version, quote_snapshot, valid_until, quote_hash, energy_direction, price_option_reference, invoice_delivery_method)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'private','SE3',5000,'2027-02-01','test',$10,now() + interval '1 day','hash','consumption','option-1','email')`,
   [companyId, quoteReference, WEBSITE_OFFER.reference, WEBSITE_OFFER.product, WEBSITE_OFFER.productVersion, WEBSITE_OFFER.publicationVersion,
-    WEBSITE_OFFER.pricePlan, WEBSITE_OFFER.pricePlanVersion, WEBSITE_OFFER.legalBundleVersion, JSON.stringify({ settlement })])
+    WEBSITE_OFFER.pricePlan, WEBSITE_OFFER.pricePlanVersion, WEBSITE_OFFER.legalBundleVersion, JSON.stringify({ settlement, pre_contract_information: PRE_CONTRACT_INFORMATION })])
   return {
     external_customer_id: `external-${sequence}`,
     customer: { customer_type: 'private', ...customer },
@@ -100,7 +110,7 @@ export async function websitePayload(db: PGlite, companyId: string, customer: Ro
     grid_area_code: 'ABC', price_area_code: 'SE3', resolution_status: 'grid_area_master_validated',
     offer_reference: WEBSITE_OFFER.reference, quote_reference: quoteReference,
     price_option_reference: 'option-1', invoice_delivery_method: 'email', selected_component_references: [], site_count: 1,
-    consents: { terms: true }, requested_start_mode: 'earliest_possible', settlement, ...overrides,
+    consents: { terms: true }, requested_start_mode: 'earliest_possible', settlement, pre_contract_information: shownStatement(), ...overrides,
   }
 }
 

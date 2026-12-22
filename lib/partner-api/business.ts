@@ -1,3 +1,4 @@
+import { readPreContractInformation } from '@/lib/customer-contracts/preContractInformation'
 import { priceNumber as numberValue } from '@/lib/pricing/priceNumber'
 import { clientOrServerRequestId } from '@/lib/api/requestId'
 import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
@@ -647,6 +648,8 @@ async function createPrice(request: NextRequest) {
       is_binding: false,
       warnings: quote.warnings,
       assumptions: quote.assumptions,
+      // What the partner must show the customer before the customer orders.
+      pre_contract_information: readPreContractInformation(quote.pre_contract_information),
     }
     await successLog({
       request,

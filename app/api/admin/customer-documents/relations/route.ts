@@ -95,7 +95,7 @@ async function loadManualMailChain(companyId: string, customerId: string): Promi
       }),
     }
   } catch (error) {
-    console.error('[customer-document-relations] manual mail chain failed', { code: 'customer_document_manual_mail_failed', error: error instanceof Error ? error.message : 'unknown' })
+    console.error('[customer-document-relations] manual mail chain failed', { code: 'customer_document_manual_mail_failed', reason: error instanceof Error ? error.message : 'unknown' })
     return { visible: true, complete: false, attempts: [], error: 'Manuella utskick kunde inte hämtas.' }
   }
 }
