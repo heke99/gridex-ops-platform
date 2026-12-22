@@ -223,6 +223,18 @@ describe('independent Staff server reference mounted contract', () => {
     expect(h.effects).toHaveLength(2)
   })
 
+  it('refuses a case for a protected customer without any write, and works again when the protection is revoked', async () => {
+    const h = mounted(), client = (await factory())(h.options)
+    await client.resolveIdentity()
+    db.customer_protected_identities = [{ company_id: TENANT_A, customer_id: CUSTOMER_A1, revoked_at: null }]
+    await expect(client.createCase(payload, 'protected-operation')).rejects.toMatchObject({ status: 403 })
+    expect(h.effects).toHaveLength(0)
+    db.customer_protected_identities = [{ company_id: TENANT_A, customer_id: CUSTOMER_A1, revoked_at: '2026-12-01T00:00:00Z' }]
+    await client.createCase(payload, 'unprotected-operation')
+    expect(h.effects).toHaveLength(1)
+    db.customer_protected_identities = []
+  })
+
   it('does not resend a committed write after lost acknowledgement; explicit same-operation retry replays', async () => {
     const h = mounted()
     let loseAcknowledgement = true
