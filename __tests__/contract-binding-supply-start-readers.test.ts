@@ -68,6 +68,18 @@ describe('QB25 P1: the fixed share of a mixed contract ends with the binding too
     }
   })
 
+  it('says that the whole period waits, also the days before the binding end, for fixed and mixed', () => {
+    const fixed = { pricing_model: 'fixed', valid_from: '2027-03-15' }
+    const midMonth = { starts_at: '2027-03-15', confirmed_start_date: '2027-03-15' }
+    for (const review of [
+      fixedPriceBindingEndedReview(contract(companyA, null, { contract_type: 'fixed', ...midMonth }), fixed, AFTER),
+      fixedPriceBindingEndedReview(mixed(companyB, midMonth), price({ spot: 40, fixed: 60 }, { valid_from: '2027-03-15' }), AFTER),
+    ]) {
+      expect(review).toMatch(/Hela perioden väntar, även dagar till och med 2028-03-14/)
+      expect(review).toMatch(/tills ett nytt (pris|avtal).* från och med 2028-03-15 är registrerat/)
+    }
+  })
+
   it('reads the fixed share from the frozen snapshot JSON too', () => {
     const json = { pricing_model: 'mixed', valid_from: '2027-03-01',
       snapshot_json: { portfolio_method: { mix_shares: { spot_weight_percent: 50, portfolio_weight_percent: 0, fixed_weight_percent: 50 } } } }

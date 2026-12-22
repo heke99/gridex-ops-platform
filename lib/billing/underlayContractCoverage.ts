@@ -76,6 +76,7 @@ function hasFixedShare(snapshot: JsonRecord | null): boolean {
  * for a case handler. A fixed-term contract with ends_at is bounded by coverage.
  * QB25: the fixed share of a mixed contract follows the same rule. No price choice exists for
  * it, so the reason tells staff to agree a new contract. A mix without a fixed share is unaffected.
+ * A period that spans the binding end is held whole, never split; the reason says so.
  */
 export function fixedPriceBindingEndedReview(
   contract: JsonRecord | null,
@@ -96,11 +97,16 @@ export function fixedPriceBindingEndedReview(
   const priceFrom = text(snapshot?.valid_from);
   if (priceFrom && priceFrom >= bindingEnd) return null;
   if (lastIncludedBillingDate(segmentEnd) < bindingEnd) return null;
+  const lastBoundDay = lastBindingDay(bindingEnd);
+  const waits = (what: string) =>
+    `Hela perioden väntar, även dagar till och med ${lastBoundDay}, tills ${what} från och med ${bindingEnd} är registrerat.`;
   if (mixedFixedShare) {
-    return `fixed_price_binding_ended: Bindningstiden för den fasta andelen i mixavtalet löpte ut ${lastBindingDay(bindingEnd)}. ` +
+    return `fixed_price_binding_ended: Bindningstiden för den fasta andelen i mixavtalet löpte ut ${lastBoundDay}. ` +
       "Det gamla fasta priset används inte efter bindningen och ett nytt pris för den fasta andelen väljs inte automatiskt. " +
-      "Kom överens med kunden om ett nytt avtal, eller låt ansvarig på bolaget besluta vad som ska gälla. Övriga avtal påverkas inte.";
+      "Kom överens med kunden om ett nytt avtal, eller låt ansvarig på bolaget besluta vad som ska gälla. " +
+      `${waits("ett nytt avtal eller pris")} Övriga avtal påverkas inte.`;
   }
-  return `fixed_price_binding_ended: Bindningstiden för det fasta priset löpte ut ${lastBindingDay(bindingEnd)}. ` +
-    "Det gamla fasta priset används inte efter bindningen; erbjud kunden det aktuella avtalet för prisområdet eller låt en handläggare granska avtalet.";
+  return `fixed_price_binding_ended: Bindningstiden för det fasta priset löpte ut ${lastBoundDay}. ` +
+    "Det gamla fasta priset används inte efter bindningen; erbjud kunden det aktuella avtalet för prisområdet eller låt en handläggare granska avtalet. " +
+    waits("ett nytt pris");
 }
