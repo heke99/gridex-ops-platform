@@ -1,9 +1,15 @@
 {
- "sha": "ff59414d5413b22fdb1e5c7c4b86e2f7c5dfeca0",
+ "sha": "56b69eaf2f567ecc5288df4fc6666ac6f4dc6037",
  "shards": 1,
  "typecheck": false,
  "files": [],
  "native": [
-  "scripts/ediel-z15-mail-intake-native.test.ts"
+  "scripts/ediel-fresh-business-incident-native.test.ts",
+  "scripts/ediel-ops04-controlled-send-native.test.ts",
+  "scripts/ediel-sc-010-beneficiary-export-native.test.ts",
+  "scripts/ediel-sc-053-null-zero-native.test.ts",
+  "scripts/ediel-sc-071-projection-revocation-native.test.ts",
+  "scripts/ediel-ten-09-service-coordination-native.test.ts",
+  "scripts/ediel-tr-05-recovery-native.test.ts"
  ]
 }
