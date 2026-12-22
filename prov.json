@@ -1,14 +1,17 @@
 {
- "sha": "19a12130f3f4c16de3bf2a19d40d971089bf10a3",
- "shards": 3,
- "typecheck": false,
+ "sha": "076518f807674c7276316777997a69c51b8e0e24",
+ "shards": 1,
+ "typecheck": true,
  "files": [
-  "__tests__/gr17-m1.test.ts",
-  "__tests__/gr17-m2.test.ts",
-  "__tests__/gr17-m3.test.ts",
-  "__tests__/gr17-m4.test.ts",
-  "__tests__/gr17-m5.test.ts",
-  "__tests__/gr17-m6.test.ts",
-  "__tests__/gr17-probe.test.ts"
+  "__tests__/ediel-at-z15c-z18v-esco-profile.test.ts",
+  "__tests__/ediel-permission-market-consumers.test.ts",
+  "__tests__/ediel-permission-own-partition.test.ts",
+  "__tests__/ediel-r443-g05-revocation.test.ts",
+  "__tests__/ediel-r443-rule-reviews.test.ts",
+  "__tests__/ediel-r4456-z15c-permission-reopen-sql.test.ts",
+  "__tests__/ediel-r4456-z15c-rule-review-page.test.ts",
+  "__tests__/ediel-s10-korrelation-z15c-693.test.ts",
+  "__tests__/granskning-1-7-motprov.test.ts",
+  "__tests__/permission-day-boundary-and-erasure-sql.test.ts"
  ]
 }
