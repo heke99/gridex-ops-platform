@@ -156,6 +156,22 @@ describe('SV.15 the fetch starts three minutes before nextUpdate', () => {
     expect((await alarms()).map(alarm => alarm.failed_at)).toEqual([at('13:57'), at('14:07')])
   })
 
+  it('every tenth minute holds also when the runs start at different seconds', () => {
+    const nextUpdate = '2027-01-15T14:00:30.000Z', from = at('14:20').getTime()
+    const due = Array.from({ length: 60 }, (_, minute) => new Date(from + minute * 60_000 + (minute * 37 % 60) * 1000)).filter(now => crlFetchDue({ nextUpdate }, now))
+    expect(due.map(now => now.toISOString().slice(11, 16))).toEqual(['14:20', '14:30', '14:40', '14:50', '15:00', '15:10'])
+  })
+
+  it('one failure row per hour also when two saved lists start at the same time', async () => {
+    await publish(companyA, '11111', [one.pem], [ONE])
+    const twins = [one.crl(at('02:00'), at('13:00')), one.crl(at('02:00'), at('13:30'))]
+    const d = directory((_url, now) => now < at('12:57') ? twins[0] : now < at('13:10') ? twins[1] : null)
+    await d.run('06:00'); await d.run('12:58')
+    expect(await saved()).toHaveLength(2)
+    for (const now of minutes('13:27', 10)) await d.run(now)
+    expect(await alarms()).toHaveLength(1)
+  })
+
   it('an unreadable saved time fetches rather than waits', () => {
     for (const nextUpdate of [null, undefined, 'not a time']) expect(crlFetchDue({ nextUpdate }, at('08:00'))).toBe(true)
   })
