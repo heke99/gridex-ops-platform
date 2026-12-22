@@ -137,7 +137,7 @@ beforeEach(async () => {
   io.clients = 0; io.otherField = null; authority = null
   io.search.mockReset().mockResolvedValue({ searchEntries: [] })
   io.from.mockImplementation(from)
-  io.rpc.mockImplementation(async (name: string, args: Row) => {
+  io.rpc.mockImplementation(async (name: string, args: Row = {}) => {
     if (name === 'gridex_ediel_certificate_trust_read_v1') return { data: args.p_company_id === authority?.companyId ? authority : null, error: null }
     const keys = Object.keys(args)
     try {
@@ -498,7 +498,7 @@ describe('TR.15 one directory search per address and hour', () => {
     const remembered = () => q('SELECT company_id FROM gridex_certificate_trust.recipient_revocations')
     try {
       await refreshExpiringRecipientCertificates({ ports }); expect(await remembered()).toEqual([])
-      await q(`INSERT INTO public.ediel_route_profiles(company_id,receiver_ediel_id,environment) VALUES($1,$2,'production'),($1,$2,'production'),($1,'33333','production')`, [A, RECEIVER])
+      await q(`INSERT INTO public.ediel_route_profiles(company_id,receiver_ediel_id,environment) VALUES($1,$2,'production'),($1,$2,'production'),($1,'33333','production'),($3,$2,'test')`, [A, RECEIVER, B])
       expect((await refreshExpiringRecipientCertificates({ ports })).errors).toEqual([]); expect(await remembered()).toEqual([{ company_id: A }])
       await q("UPDATE public.ediel_certificates SET valid_to=$1,certificate_valid_to=$1 WHERE company_id IS NULL", [past])
       const decision = (companyId: string) => recipientPlaintextDecision({ companyId, receiverEdielId: RECEIVER, routeCertificateId: null, receiverSubaddress: null, smtpEmail: EMAIL })

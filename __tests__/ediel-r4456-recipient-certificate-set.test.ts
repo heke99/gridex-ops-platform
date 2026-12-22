@@ -14,6 +14,7 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   rpc: async (name: string, args: Record<string, string>) => {
     if (name === 'gridex_ediel_certificate_trust_read_v1') return { data: io.authorities[args.p_company_id] ?? null, error: null }
+    if (name === 'gridex_ediel_shared_recipient_certificates_v1') return { data: [], error: null }
     throw Error(`undeclared rpc ${name}`)
   },
   from: (table: string) => {

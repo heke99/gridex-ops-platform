@@ -265,6 +265,19 @@ REVOKE ALL ON FUNCTION public.gridex_ediel_recipient_revocation_remembered_v1(uu
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_recipient_revocations_record_v1(uuid,jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_recipient_revocation_remembered_v1(uuid,text) TO service_role;
 
+-- Plattformens delade mottagarcertifikat, en gång per bolag som har en rutt till mottagaren i samma miljö.
+-- Dagjobbet prövar dem mot varje bolags spärrlista, så att en spärr minns före slutdatum.
+CREATE FUNCTION public.gridex_ediel_shared_recipient_certificates_v1() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
+BEGIN IF current_user<>'service_role' THEN RAISE EXCEPTION 'ediel_certificate_trust_service_required' USING ERRCODE='42501'; END IF;
+ RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('company_id',c.company_id,'owner_ediel_id',c.owner_ediel_id,'valid_to',c.valid_to,'environment',c.environment,'status',c.status)),'[]')
+  FROM (SELECT DISTINCT p.company_id,x.owner_ediel_id,x.valid_to,x.environment,x.status
+   FROM public.ediel_certificates x JOIN public.ediel_route_profiles p ON p.receiver_ediel_id=x.owner_ediel_id AND p.environment=x.environment
+   WHERE x.company_id IS NULL AND x.scope='platform_shared' AND x.usage='outbound_recipient' AND x.purpose IN ('encryption','both')
+    AND p.company_id IS NOT NULL) c); END $$;
+REVOKE ALL ON FUNCTION public.gridex_ediel_shared_recipient_certificates_v1() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_ediel_shared_recipient_certificates_v1() TO service_role;
+
 CREATE FUNCTION public.gridex_ediel_directory_search_claim_v1(p_address text,p_reason text,p_company_id uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
 BEGIN IF current_user<>'service_role' THEN RAISE EXCEPTION 'ediel_certificate_trust_service_required' USING ERRCODE='42501'; END IF;
