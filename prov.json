@@ -1,15 +1,14 @@
 {
- "sha": "56b69eaf2f567ecc5288df4fc6666ac6f4dc6037",
+ "sha": "42904af640e5c94ca1c2141f6789dbcb39f38b9c",
  "shards": 1,
- "typecheck": false,
+ "typecheck": true,
  "files": [],
  "native": [
-  "scripts/ediel-fresh-business-incident-native.test.ts",
-  "scripts/ediel-ops04-controlled-send-native.test.ts",
-  "scripts/ediel-sc-010-beneficiary-export-native.test.ts",
-  "scripts/ediel-sc-053-null-zero-native.test.ts",
-  "scripts/ediel-sc-071-projection-revocation-native.test.ts",
-  "scripts/ediel-ten-09-service-coordination-native.test.ts",
-  "scripts/ediel-tr-05-recovery-native.test.ts"
+  "scripts/ediel-at-z04d-production-native.test.ts",
+  "scripts/ediel-at-z06f-supplier-acceptance-native.test.ts",
+  "scripts/ediel-at-z06g-supplier-acceptance-native.test.ts",
+  "scripts/ediel-at-z10m-supplier-acceptance-native.test.ts",
+  "scripts/ediel-at-z14vh-z15v-esco-native.test.ts",
+  "scripts/ediel-prodat-object-batch-current-source-native.test.ts"
  ]
 }
