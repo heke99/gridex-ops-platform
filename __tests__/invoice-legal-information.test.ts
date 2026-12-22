@@ -7,13 +7,13 @@ import {
 } from '@/lib/billing/invoiceLegalInformation'
 
 const mix = (year: number): CompanyEnergyMix => ({ year, noSales: false, fossilPercent: 20.5, renewablePercent: 49.5, nuclearPercent: 30,
-  co2GramsPerKwh: 150.4, nuclearWasteGramsPerKwh: 0.8, source: 'Annullerade ursprungsgarantier' })
+  co2GramsPerKwh: 150.4, nuclearWasteGramsPerKwh: 0.8, guaranteesOfOriginPercent: 60, source: 'Annullerade ursprungsgarantier' })
 const base: InvoiceLegalInformationInput = {
   invoiceDate: '2026-12-22', customerKind: 'consumer', annualConsumptionKwh: 15000,
   company: { legalName: 'Testel AB', slug: 'testel', phone: '010-000 00 00', email: 'kund@example.invalid', serviceHours: 'vardagar 9-16',
     otherServices: 'Vi erbjuder inga övriga tjänster.', compensationTerms: 'Du får tillbaka det du har betalat för mycket.',
     averageConsumerKwhPerYear: 20000, averageBusinessKwhPerYear: null, averageUserBasis: 'villa med elvärme, bolagets kunder 2025' },
-  energyMix: [mix(2025)],
+  energyMix: [mix(2025)], salesYears: [2025],
   contract: { name: 'Rörligt elpris', number: 'A-1', startsOn: '2026-01-01', endsOn: null, assigned: false },
   facility: { facilityId: '735999100000000001', gridAreaCode: 'STH', priceArea: 'SE3' },
   period: { start: '2026-11-01', end: '2026-11-30', kwh: 1000 }, previousYearKwh: 500, actualConsumption: true, baseUrl: 'https://ops.example.invalid/',
@@ -63,6 +63,19 @@ describe('invoice legal information', () => {
     expect(energyMixForInvoice([mix(2025)], '2027-07-02')).toBeNull()
     expect(energyMixForInvoice([mix(2025), mix(2026)], '2027-05-01')?.year).toBe(2026)
     expect(energyMixForInvoice([{ ...mix(2025), fossilPercent: 40 }], '2026-12-22')).toBeNull()
+  })
+
+  it('does not stop a new company that sold nothing the year the mix concerns', () => {
+    const missingFor = (invoiceDate: string, salesYears: number[]) => buildInvoiceLegalInformation({ ...base, invoiceDate, energyMix: [], salesYears })
+      .missing.find(item => item.key === 'energy_mix')
+    expect(missingFor('2026-12-22', [])).toMatchObject({ blocking: false })
+    expect(missingFor('2026-12-22', [2026])).toMatchObject({ blocking: false })
+    expect(missingFor('2026-12-22', [2025])).toMatchObject({ blocking: true })
+    // Until 1 July the previous year's figures are not due yet; the year before them is.
+    expect(missingFor('2027-07-01', [2026])).toMatchObject({ blocking: false })
+    expect(missingFor('2027-07-02', [2026])).toMatchObject({ blocking: true })
+    const none = { ...mix(2025), noSales: true, renewablePercent: null, nuclearPercent: null, fossilPercent: null, co2GramsPerKwh: null, nuclearWasteGramsPerKwh: null, guaranteesOfOriginPercent: null }
+    expect(text({ ...base, energyMix: [none] })).toContain('sålde ingen el under 2025')
   })
 
   it('shows Elpriskollen to consumers and small users only, and explains an assigned contract', () => {

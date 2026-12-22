@@ -40,6 +40,8 @@ export type CompanyEnergyMix = {
   co2GramsPerKwh: number | null
   /** Three decimals, EIFS 2025:4 2 kap. */
   nuclearWasteGramsPerKwh: number | null
+  /** Share of the sold electricity based on cancelled guarantees of origin, EIFS 2025:4 2 kap. 2 §. */
+  guaranteesOfOriginPercent: number | null
   source: string | null
 }
 
@@ -62,6 +64,8 @@ export type InvoiceLegalInformationInput = {
   annualConsumptionKwh: number | null
   company: InvoiceInformationCompany
   energyMix: CompanyEnergyMix[]
+  /** Years for which Gridex holds issued invoices, i.e. the company is known to have sold electricity. */
+  salesYears: number[]
   contract: {
     name: string | null
     number: string | null
@@ -125,6 +129,12 @@ export function energyMixForInvoice(rows: CompanyEnergyMix[], invoiceDate: strin
     .sort((a, b) => b.year - a.year)[0] ?? null
 }
 
+/** The latest year that must be published on this date: updated by 1 July the year after (EIFS 2025:4 2 kap. 1 §). */
+export function requiredEnergyYear(invoiceDate: string): number {
+  const year = Number(invoiceDate.slice(0, 4))
+  return invoiceDate > `${year}-07-01` ? year - 1 : year - 2
+}
+
 export function energyMixIsComplete(row: CompanyEnergyMix): boolean {
   if (row.noSales) return true
   const parts = [row.fossilPercent, row.renewablePercent, row.nuclearPercent]
@@ -133,12 +143,14 @@ export function energyMixIsComplete(row: CompanyEnergyMix): boolean {
   return Math.abs(total - 100) <= 0.1
     && row.co2GramsPerKwh !== null && row.co2GramsPerKwh >= 0
     && row.nuclearWasteGramsPerKwh !== null && row.nuclearWasteGramsPerKwh >= 0
+    && row.guaranteesOfOriginPercent !== null && row.guaranteesOfOriginPercent >= 0 && row.guaranteesOfOriginPercent <= 100
 }
 
 export function energyMixText(row: CompanyEnergyMix): string {
   if (row.noSales) return `Bolaget sålde ingen el under ${row.year}. Uppgifter om energikällor lämnas när ett helt försäljningsår finns.`
   return `Elen vi sålde ${row.year} kom från förnybara energikällor ${decimal(row.renewablePercent!, 1)} %, `
     + `kärnkraft ${decimal(row.nuclearPercent!, 1)} % och fossila energikällor ${decimal(row.fossilPercent!, 1)} %. `
+    + `${decimal(row.guaranteesOfOriginPercent!, 1)} % av den sålda elen bygger på annullerade ursprungsgarantier. `
     + `Miljöpåverkan: koldioxid ${decimal(row.co2GramsPerKwh!, 1)} g/kWh och använt kärnbränsle ${decimal(row.nuclearWasteGramsPerKwh!, 3, true)} g/kWh.`
 }
 
@@ -211,7 +223,12 @@ export function buildInvoiceLegalInformation(input: InvoiceLegalInformationInput
 
   const mix = energyMixForInvoice(input.energyMix, input.invoiceDate)
   if (mix) add('Energikällor och miljöpåverkan', energyMixText(mix))
-  else need('energy_mix', `Energikällor och miljöpåverkan för ${Number(input.invoiceDate.slice(0, 4)) - 1}`, 'Fakturainformation', ADMIN_INVOICE_INFORMATION_PATH)
+  else {
+    // "Energimix" is the electricity the supplier sold during the previous calendar year (EIFS 2025:4 1 kap. 2 §). A company
+    // that sold none has nothing to report, so only a year with known sales stops the invoice; otherwise staff are reminded.
+    const year = requiredEnergyYear(input.invoiceDate)
+    need('energy_mix', `Varifrån elen som bolaget sålde ${year} kom, och dess miljöpåverkan`, 'Fakturainformation', ADMIN_INVOICE_INFORMATION_PATH, input.salesYears.includes(year))
+  }
   if (!clean(company.otherServices)) need('other_services', 'Övriga tjänster som bolaget erbjuder (eller att inga erbjuds)', 'Fakturainformation', ADMIN_INVOICE_INFORMATION_PATH)
   if (!clean(company.compensationTerms)) need('compensation_terms', 'Villkor för ersättning och återbetalning', 'Fakturainformation', ADMIN_INVOICE_INFORMATION_PATH)
 
@@ -257,6 +274,13 @@ export function readFrozenInvoiceLegalInformation(value: unknown): FrozenInvoice
 
 export function invoiceLegalInformationText(information: FrozenInvoiceLegalInformation): string {
   return information.lines.map(line => `${line.label}: ${line.text}`).join('\n')
+}
+
+/** The gaps that concern the company itself, whatever the invoice; shown on the admin page. */
+export function companyInvoiceInformationGaps(input: Pick<InvoiceLegalInformationInput, 'company' | 'energyMix' | 'salesYears' | 'invoiceDate'>): MissingInvoiceInformation[] {
+  const complete = { contract: { name: '-', number: null, startsOn: null, endsOn: null, assigned: false }, facility: { facilityId: '-', gridAreaCode: '-', priceArea: '-' },
+    period: { start: null, end: null, kwh: 1 }, previousYearKwh: 1, actualConsumption: true, annualConsumptionKwh: null, baseUrl: 'https://x' }
+  return buildInvoiceLegalInformation({ ...input, ...complete, customerKind: 'consumer' }).missing
 }
 
 /** What staff read when the invoice is stopped: every missing fact and where it is filled in. */
