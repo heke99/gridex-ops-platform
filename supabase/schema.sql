@@ -4602,7 +4602,19 @@ CREATE TABLE public.ediel_messages (
     business_response_due_at timestamp with time zone,
     response_overdue_at timestamp with time zone,
     inbound_email_message_id uuid,
-    requeue_of_message_id uuid
+    requeue_of_message_id uuid,
+    CONSTRAINT ediel_messages_ack_outcome_chk CHECK (((ack_outcome IS NULL) OR (ack_outcome = ANY (ARRAY['positive'::text, 'negative'::text])))),
+    CONSTRAINT ediel_messages_aperak_status_check CHECK ((aperak_status = ANY (ARRAY['not_required'::text, 'pending'::text, 'sent'::text, 'received'::text, 'failed'::text, 'accepted'::text, 'rejected'::text]))),
+    CONSTRAINT ediel_messages_contrl_status_check CHECK ((contrl_status = ANY (ARRAY['not_required'::text, 'pending'::text, 'sent'::text, 'received'::text, 'failed'::text, 'accepted'::text, 'rejected'::text]))),
+    CONSTRAINT ediel_messages_direction_check CHECK ((direction = ANY (ARRAY['inbound'::text, 'outbound'::text]))),
+    CONSTRAINT ediel_messages_environment_chk CHECK ((environment = ANY (ARRAY['test'::text, 'production'::text]))),
+    CONSTRAINT ediel_messages_functional_check_status_check CHECK (((functional_check_status IS NULL) OR (functional_check_status = ANY (ARRAY['not_checked'::text, 'pending'::text, 'ok'::text, 'warning'::text, 'failed'::text])))),
+    CONSTRAINT ediel_messages_message_family_check CHECK ((message_family = ANY (ARRAY['PRODAT'::text, 'UTILTS'::text, 'APERAK'::text, 'CONTRL'::text, 'UTILTS_ERR'::text, 'DELFOR'::text, 'QUOTES'::text, 'AI_LIST'::text, 'NBS_XML'::text, 'OTHER'::text]))),
+    CONSTRAINT ediel_messages_message_standard_chk CHECK ((message_standard = ANY (ARRAY['edifact'::text, 'xml'::text, 'ai_list'::text]))),
+    CONSTRAINT ediel_messages_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'prepared'::text, 'queued'::text, 'sent'::text, 'received'::text, 'parsed'::text, 'validated'::text, 'acknowledged'::text, 'failed'::text, 'cancelled'::text, 'dispatching'::text, 'provider_accepted'::text, 'delivered'::text, 'validation_failed'::text]))),
+    CONSTRAINT ediel_messages_syntax_check_status_check CHECK (((syntax_check_status IS NULL) OR (syntax_check_status = ANY (ARRAY['not_checked'::text, 'pending'::text, 'ok'::text, 'warning'::text, 'failed'::text])))),
+    CONSTRAINT ediel_messages_transport_type_check CHECK ((transport_type = ANY (ARRAY['email'::text, 'smtp'::text, 'imap'::text, 'manual_upload'::text, 'api'::text, 'sftp'::text, 'unknown'::text]))),
+    CONSTRAINT ediel_messages_utilts_err_status_check CHECK ((utilts_err_status = ANY (ARRAY['not_required'::text, 'pending'::text, 'sent'::text, 'received'::text, 'failed'::text])))
 );
 
 --
@@ -6333,6 +6345,7 @@ CREATE TABLE public.billing_underlays (
     CONSTRAINT billing_underlays_period_order_check CHECK (((billing_period_start IS NULL) OR (billing_period_end IS NULL) OR (billing_period_end > billing_period_start))),
     CONSTRAINT billing_underlays_price_area_check CHECK (((price_area IS NULL) OR (price_area = ANY (ARRAY['SE1'::text, 'SE2'::text, 'SE3'::text, 'SE4'::text])))),
     CONSTRAINT billing_underlays_settlement_type_check CHECK ((settlement_type = ANY (ARRAY['invoice'::text, 'credit_invoice'::text, 'self_billing'::text]))),
+    CONSTRAINT billing_underlays_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'received'::text, 'validated'::text, 'exported'::text, 'failed'::text]))),
     CONSTRAINT billing_underlays_vat_rate_fraction_check CHECK (((vat_rate IS NULL) OR ((vat_rate >= (0)::numeric) AND (vat_rate <= (1)::numeric)))),
     CONSTRAINT billing_underlays_vat_rate_fraction_contract CHECK (((vat_rate IS NULL) OR ((vat_rate >= (0)::numeric) AND (vat_rate <= (1)::numeric))))
 );
@@ -7079,11 +7092,13 @@ CREATE TABLE public.customer_contracts (
     CONSTRAINT customer_contracts_billing_identity_check CHECK (((billing_eligible_at IS NULL) OR ((contract_price_snapshot_id IS NOT NULL) AND (contract_product_version_id IS NOT NULL) AND (contract_publication_version_id IS NOT NULL) AND (price_area_used = ANY (ARRAY['SE1'::text, 'SE2'::text, 'SE3'::text, 'SE4'::text])) AND (NULLIF(snapshot_hash, ''::text) IS NOT NULL)))),
     CONSTRAINT customer_contracts_contract_type_check CHECK ((contract_type = ANY (ARRAY['fixed'::text, 'variable'::text, 'variable_spot'::text, 'variable_monthly'::text, 'variable_hourly'::text, 'variable_quarterly'::text, 'hourly_spot'::text, 'spot'::text, 'portfolio'::text, 'mixed'::text, 'manual_override'::text]))),
     CONSTRAINT customer_contracts_energy_direction_check CHECK ((energy_direction = ANY (ARRAY['consumption'::text, 'production'::text]))),
+    CONSTRAINT customer_contracts_green_fee_mode_check CHECK ((green_fee_mode = ANY (ARRAY['none'::text, 'sek_month'::text, 'ore_per_kwh'::text]))),
     CONSTRAINT customer_contracts_invoice_fee_nonnegative CHECK (((invoice_fee_sek IS NULL) OR (invoice_fee_sek >= (0)::numeric))),
     CONSTRAINT customer_contracts_lifecycle_stage_check CHECK ((lifecycle_stage = ANY (ARRAY['agreement_ready'::text, 'agreement_signed'::text, 'facility_data_ready'::text, 'switch_data_ready'::text, 'switch_ready'::text, 'billing_ready'::text, 'active'::text]))),
     CONSTRAINT customer_contracts_requested_start_mode_check CHECK ((requested_start_mode = ANY (ARRAY['earliest_possible'::text, 'specific_date'::text]))),
     CONSTRAINT customer_contracts_source_type_check CHECK (((source_type IS NULL) OR (source_type = ANY (ARRAY['catalog'::text, 'manual_override'::text, 'manual'::text, 'admin'::text, 'api'::text, 'external_website'::text, 'website_application'::text, 'website_application_review'::text, 'customer_portal'::text, 'import'::text, 'migration'::text, 'system'::text])))),
-    CONSTRAINT customer_contracts_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'pending_signature'::text, 'signature_failed'::text, 'signed'::text, 'active'::text, 'terminated'::text, 'cancelled'::text, 'expired'::text])))
+    CONSTRAINT customer_contracts_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'pending_signature'::text, 'signature_failed'::text, 'signed'::text, 'active'::text, 'terminated'::text, 'cancelled'::text, 'expired'::text]))),
+    CONSTRAINT customer_contracts_termination_reason_check CHECK (((termination_reason IS NULL) OR (termination_reason = ANY (ARRAY['switch_supplier'::text, 'stop_supply'::text, 'move_out'::text, 'manual_override'::text, 'other'::text, 'supplier_switch'::text, 'supply_end'::text, 'customer_withdrawal'::text, 'customer_request'::text]))))
 );
 
 --
@@ -8691,7 +8706,11 @@ CREATE TABLE public.outbound_requests (
     receiver_sub_address text,
     ack_policy jsonb DEFAULT '{}'::jsonb NOT NULL,
     blocking_reasons jsonb DEFAULT '[]'::jsonb NOT NULL,
-    required_admin_actions jsonb DEFAULT '[]'::jsonb NOT NULL
+    required_admin_actions jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT outbound_requests_channel_type_check CHECK ((channel_type = ANY (ARRAY['partner_api'::text, 'ediel_partner'::text, 'file_export'::text, 'email_manual'::text, 'unresolved'::text]))),
+    CONSTRAINT outbound_requests_request_type_check CHECK ((request_type = ANY (ARRAY['supplier_switch'::text, 'customer_masterdata'::text, 'meter_values'::text, 'billing_underlay'::text, 'metering_access'::text, 'partner_export'::text, 'ediel_ack'::text, 'grid_owner_metering_access_agreement'::text, 'switch_information_request'::text, 'current_supplier_contract_information_request'::text, 'customer_masterdata_request'::text, 'supplier_switch_cancellation'::text, 'metering_access_request'::text, 'metering_access_termination'::text, 'meter_values_request'::text, 'billing_underlay_request'::text]))),
+    CONSTRAINT outbound_requests_source_type_check CHECK ((source_type = ANY (ARRAY['supplier_switch_request'::text, 'grid_owner_data_request'::text, 'bulk_generation'::text, 'manual'::text]))),
+    CONSTRAINT outbound_requests_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'prepared'::text, 'sent'::text, 'acknowledged'::text, 'failed'::text, 'cancelled'::text, 'waiting_attention'::text, 'syntax_accepted'::text, 'syntax_rejected'::text, 'application_accepted'::text, 'application_rejected'::text, 'functional_rejected'::text, 'confirmed'::text, 'business_response_received'::text])))
 );
 
 --
@@ -13283,6 +13302,7 @@ CREATE TABLE public.metering_values (
     supply_period_id uuid,
     CONSTRAINT metering_values_billing_gate_status_check CHECK ((billing_gate_status = ANY (ARRAY['pending_match'::text, 'eligible'::text, 'blocked'::text, 'conflict'::text]))),
     CONSTRAINT metering_values_billing_status_check CHECK ((billing_status = ANY (ARRAY['pending_match'::text, 'billable'::text, 'blocked'::text, 'conflict'::text, 'invoiced'::text, 'credited'::text]))),
+    CONSTRAINT metering_values_reading_type_check CHECK ((reading_type = ANY (ARRAY['consumption'::text, 'production'::text, 'estimated'::text, 'adjustment'::text]))),
     CONSTRAINT metering_values_revision_status_check CHECK ((revision_status = ANY (ARRAY['current'::text, 'replaced'::text, 'superseded'::text, 'void'::text])))
 );
 
@@ -37629,7 +37649,7 @@ CREATE TABLE public.ediel_inbound_cases (
     company_id uuid,
     ediel_message_id uuid,
     case_type text DEFAULT 'unresolved'::text NOT NULL,
-    status text DEFAULT 'open'::text NOT NULL,
+    status text DEFAULT 'pending_review'::text NOT NULL,
     customer_id uuid,
     site_id uuid,
     metering_point_id uuid,
@@ -37657,7 +37677,8 @@ CREATE TABLE public.ediel_inbound_cases (
     applied_at timestamp with time zone,
     failure_reason text,
     CONSTRAINT ediel_inbound_cases_match_confidence_range CHECK (((match_confidence IS NULL) OR ((match_confidence >= (0)::numeric) AND (match_confidence <= (100)::numeric)))),
-    CONSTRAINT ediel_inbound_cases_review_pair CHECK (((reviewed_at IS NULL) = (reviewed_by IS NULL)))
+    CONSTRAINT ediel_inbound_cases_review_pair CHECK (((reviewed_at IS NULL) = (reviewed_by IS NULL))),
+    CONSTRAINT ediel_inbound_cases_status_check CHECK ((status = ANY (ARRAY['pending_review'::text, 'approved'::text, 'rejected'::text, 'applied'::text, 'failed'::text])))
 );
 
 --
@@ -40577,7 +40598,7 @@ BEGIN
   SELECT * INTO attempt FROM gridex_ediel_transport.attempts WHERE id=p_previous_attempt_id AND message_id=m.id AND company_id=m.company_id AND environment=m.environment FOR SHARE;
   IF NOT FOUND OR (attempt.classification IN ('pre_connect_negative','explicit_negative','all_rejected')) IS NOT TRUE OR attempt.observed_at IS NULL OR attempt.binding->>'originalHash' IS DISTINCT FROM m.immutable_payload_hash
    OR EXISTS(SELECT FROM gridex_ediel_transport.attempts a WHERE a.message_id=m.id AND (a.classification IN ('accepted','partial','unknown') OR a.entered_at IS NOT NULL AND a.observed_at IS NULL))
-   OR (m.contrl_status='received') IS TRUE OR (m.aperak_status='received') IS TRUE OR EXISTS(SELECT FROM public.ediel_messages a WHERE a.company_id=m.company_id AND a.environment=m.environment AND a.direction='inbound' AND a.original_message_id=m.id::text AND a.ack_outcome='positive') THEN RETURN jsonb_build_object('status','held','reason','verified_transfer_loss_required');END IF;
+   OR (m.contrl_status IN ('received','accepted','rejected','failed')) IS TRUE OR (m.aperak_status IN ('received','accepted','rejected','failed')) IS TRUE OR EXISTS(SELECT FROM public.ediel_messages a WHERE a.company_id=m.company_id AND a.environment=m.environment AND a.direction='inbound' AND a.original_message_id=m.id::text AND a.ack_outcome='positive') THEN RETURN jsonb_build_object('status','held','reason','verified_transfer_loss_required');END IF;
   recovery_kind:='verified_transfer_loss';
  ELSE
   IF p_source_ack_message_id IS NULL OR p_corrected_raw_payload IS NULL OR octet_length(p_corrected_raw_payload)>262144 THEN RAISE EXCEPTION 'prodat_correction_source_required';END IF;
@@ -51982,6 +52003,8 @@ CREATE TABLE public.grid_owner_data_requests (
     operation_id uuid,
     partner_response_log jsonb DEFAULT '[]'::jsonb NOT NULL,
     last_partner_response_at timestamp with time zone,
+    CONSTRAINT grid_owner_data_requests_request_scope_check CHECK ((request_scope = ANY (ARRAY['meter_values'::text, 'billing_underlay'::text, 'customer_masterdata'::text, 'metering_access'::text, 'supplier_switch'::text, 'partner_export'::text, 'ediel_ack'::text]))),
+    CONSTRAINT grid_owner_data_requests_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'sent'::text, 'received'::text, 'failed'::text, 'cancelled'::text]))),
     CONSTRAINT grid_owner_monthly_source_check CHECK (
 CASE
     WHEN ((automation_key ~~ 'meter-values:%'::text) OR (automation_origin = ANY (ARRAY['metering_market_data_autopilot_v1'::text, 'staff_bulk_metering_v1'::text]))) THEN (((automation_origin = ANY (ARRAY['metering_market_data_autopilot_v1'::text, 'staff_bulk_metering_v1'::text])) AND (request_scope = 'meter_values'::text) AND (automation_key = ((((('meter-values:'::text || (company_id)::text) || ':'::text) || (metering_point_id)::text) || ':'::text) || (request_payload ->> 'billing_month'::text))) AND ((request_payload ->> 'time_zone'::text) = 'Europe/Stockholm'::text) AND ((requested_period_start >= '1999-12-31'::date) AND (requested_period_start <= '2200-11-30'::date)) AND (EXTRACT(day FROM (requested_period_start + 1)) = (1)::numeric) AND (requested_period_end = ((((requested_period_start + 1) + '1 mon'::interval))::date - 1)) AND ((request_payload ->> 'billing_month'::text) = to_char(((requested_period_start + 1))::timestamp without time zone, 'YYYY-MM'::text)) AND ((request_payload ->> 'requested_period_start'::text) = to_char(((((requested_period_start + 1))::timestamp without time zone AT TIME ZONE 'Europe/Stockholm'::text) AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'::text)) AND ((request_payload ->> 'requested_period_end'::text) = to_char(((((requested_period_end + 1))::timestamp without time zone AT TIME ZONE 'Europe/Stockholm'::text) AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'::text))) IS TRUE)
@@ -64683,7 +64706,7 @@ BEGIN
  SELECT * INTO op FROM gridex_received_sources.prodat_recovery_operations WHERE id=p_operation_id AND company_id=p_company_id AND original_message_id=m.id AND kind='verified_transfer_loss' AND previous_attempt_id=p_previous_attempt_id;
  SELECT * INTO a FROM gridex_ediel_transport.attempts WHERE id=p_previous_attempt_id AND company_id=p_company_id AND message_id=m.id AND environment=m.environment FOR SHARE;
  IF op.id IS NULL OR op.environment IS DISTINCT FROM m.environment OR m.direction IS DISTINCT FROM 'outbound' OR m.message_family IS DISTINCT FROM 'PRODAT' OR m.immutable_rendered_at IS NULL OR a.id IS NULL OR p_new_attempt_id IS NULL OR p_new_attempt_id=p_previous_attempt_id OR op.original_payload_hash IS DISTINCT FROM m.immutable_payload_hash OR m.immutable_payload_hash IS DISTINCT FROM encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex') OR (a.classification IN ('pre_connect_negative','explicit_negative','all_rejected')) IS NOT TRUE OR a.observed_at IS NULL
- OR NOT EXISTS(SELECT FROM gridex_ediel_transport.reservations r WHERE r.message_id=m.id AND r.attempt_id=p_previous_attempt_id AND r.state='observed') OR (m.contrl_status='received') IS TRUE OR (m.aperak_status='received') IS TRUE OR EXISTS(SELECT FROM public.ediel_messages ack WHERE ack.company_id=m.company_id AND ack.environment=m.environment AND ack.direction='inbound' AND ack.original_message_id=m.id::text AND ack.ack_outcome='positive')
+ OR NOT EXISTS(SELECT FROM gridex_ediel_transport.reservations r WHERE r.message_id=m.id AND r.attempt_id=p_previous_attempt_id AND r.state='observed') OR (m.contrl_status IN ('received','accepted','rejected','failed')) IS TRUE OR (m.aperak_status IN ('received','accepted','rejected','failed')) IS TRUE OR EXISTS(SELECT FROM public.ediel_messages ack WHERE ack.company_id=m.company_id AND ack.environment=m.environment AND ack.direction='inbound' AND ack.original_message_id=m.id::text AND ack.ack_outcome='positive')
  OR EXISTS(SELECT FROM gridex_ediel_transport.attempts prior WHERE prior.message_id=m.id AND (prior.classification IN ('accepted','partial','unknown') OR prior.entered_at IS NOT NULL AND prior.observed_at IS NULL)) THEN RETURN false;END IF;
  PERFORM gridex_received_sources.require_established_recovery_source_v1(p_company_id,op.id);
  INSERT INTO gridex_received_sources.prodat_recovery_attempts(operation_id,attempt_id) VALUES(op.id,p_new_attempt_id) ON CONFLICT DO NOTHING;
@@ -66010,7 +66033,7 @@ BEGIN
  INSERT INTO public.ediel_message_intents(company_id,environment,market,message_family,message_code,business_process,direction,sender_ediel_id,sender_subaddress,receiver_ediel_id,receiver_subaddress,application_reference,route_profile_id,communication_route_id,customer_id,customer_site_id,operation_id,metering_point_id,facility_id,grid_area_code,interchange_reference,message_reference,transaction_reference,payload,idempotency_key,created_by,updated_by)
  VALUES(p_company_id,e.environment,'electricity','PRODAT','Z09','customer_masterdata','outbound',route.sender_ediel_id,nullif(route.sender_sub_address,''),route.receiver_ediel_id,nullif(route.receiver_sub_address,''),'23-DDQ-PRODAT',route.id,(p_route->>'communicationRouteId')::uuid,e.customer_id,owned_site,e.id,e.point_id,e.point_id,e.grid_area_code,ref,'1',ref,jsonb_build_object('actorRole','supplier','requestedChangeEventId',e.id,'variant',e.variant),'requested-change:'||e.id::text,p_actor_user_id,p_actor_user_id) RETURNING * INTO i;
  INSERT INTO public.outbound_requests(company_id,customer_id,site_id,metering_point_id,communication_route_id,request_type,source_type,source_id,status,channel_type,payload,created_by,updated_by,operation_id)
- VALUES(p_company_id,e.customer_id,owned_site,e.metering_point_id,i.communication_route_id,'customer_masterdata','manual',i.id,'prepared','smtp',jsonb_build_object('requestedChangeEventId',e.id,'intentId',i.id),p_actor_user_id,p_actor_user_id,e.id) RETURNING * INTO r;
+ VALUES(p_company_id,e.customer_id,owned_site,e.metering_point_id,i.communication_route_id,'customer_masterdata','manual',i.id,'prepared','ediel_partner',jsonb_build_object('requestedChangeEventId',e.id,'intentId',i.id),p_actor_user_id,p_actor_user_id,e.id) RETURNING * INTO r;
  INSERT INTO gridex_requested_changes.origins(event_id,company_id,actor_user_id,intent_id,outbound_request_id,basis,intent_binding,request_binding) VALUES(e.id,p_company_id,p_actor_user_id,i.id,r.id,b,to_jsonb(i)-ARRAY['validation_result','blocking_reasons','validation_status','render_status','outbox_status','updated_by','updated_at','ediel_message_id','outbound_request_id'],to_jsonb(r)-ARRAY['status','payload','response_payload','attempts_count','queued_at','prepared_at','sent_at','acknowledged_at','failed_at','failure_reason','updated_at','updated_by']);
  RETURN jsonb_build_object('status','originated','intentId',i.id,'outboundRequestId',r.id,'messageId',null);
 END$$;
@@ -66524,7 +66547,7 @@ BEGIN
  IF attempt_binding IS NULL OR attempt_binding->>'originalHash' IS DISTINCT FROM m.immutable_payload_hash THEN RAISE EXCEPTION 'ediel_source_projection_accepted_binding_required';END IF;
  source_bound_ack:=CASE WHEN (m.message_standard='edifact' AND m.message_family IN('CONTRL','APERAK') AND m.related_message_id IS NOT NULL) IS TRUE THEN (gridex_ack_authority.wire_v1(m.raw_payload)->>'family'=m.message_family) IS TRUE ELSE false END;
  technical_plan:=attempt_binding->'technicalExpectationPlan';
- IF NOT terminal AND m.requires_contrl IS TRUE AND m.contrl_status IS DISTINCT FROM 'received' THEN
+ IF NOT terminal AND m.requires_contrl IS TRUE AND (m.contrl_status IN ('received','accepted','rejected')) IS NOT TRUE THEN
   IF technical_plan IS NULL OR technical_plan='null'::jsonb THEN
    IF m.contrl_due_at IS NULL OR m.ack_due_at IS NULL THEN RAISE EXCEPTION 'ediel_source_projection_frozen_technical_plan_required';END IF;
    technical_basis:='retained_legacy_projection_not_reverified';
@@ -72065,7 +72088,9 @@ CREATE TABLE public.customer_operation_tasks (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by uuid,
-    updated_by uuid
+    updated_by uuid,
+    CONSTRAINT customer_operation_tasks_priority_check CHECK ((priority = ANY (ARRAY['low'::text, 'normal'::text, 'high'::text, 'critical'::text, 'urgent'::text]))),
+    CONSTRAINT customer_operation_tasks_status_check CHECK ((status = ANY (ARRAY['open'::text, 'in_progress'::text, 'blocked'::text, 'done'::text, 'cancelled'::text, 'action_required'::text, 'completed'::text])))
 );
 
 --
@@ -72158,7 +72183,9 @@ CREATE TABLE public.customer_sites (
     current_supplier_contract_end_date date,
     current_supplier_notice_period text,
     current_supplier_termination_fee numeric,
-    current_supplier_response_status text
+    current_supplier_response_status text,
+    CONSTRAINT customer_sites_site_type_check CHECK ((site_type = ANY (ARRAY['consumption'::text, 'production'::text, 'mixed'::text]))),
+    CONSTRAINT customer_sites_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'active'::text, 'pending_move'::text, 'inactive'::text, 'closed'::text])))
 );
 
 --
@@ -72394,7 +72421,10 @@ CREATE TABLE public.metering_points (
     resolution_status text,
     resolved_at timestamp with time zone,
     geodata_version text,
-    CONSTRAINT metering_points_price_area_check CHECK (((price_area IS NULL) OR (price_area = ANY (ARRAY['SE1'::text, 'SE2'::text, 'SE3'::text, 'SE4'::text]))))
+    CONSTRAINT metering_points_measurement_type_check CHECK ((measurement_type = ANY (ARRAY['consumption'::text, 'production'::text, 'mixed'::text]))),
+    CONSTRAINT metering_points_price_area_check CHECK (((price_area IS NULL) OR (price_area = ANY (ARRAY['SE1'::text, 'SE2'::text, 'SE3'::text, 'SE4'::text])))),
+    CONSTRAINT metering_points_reading_frequency_check CHECK ((reading_frequency = ANY (ARRAY['hourly'::text, 'daily'::text, 'monthly'::text, 'manual'::text]))),
+    CONSTRAINT metering_points_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'pending_validation'::text, 'active'::text, 'inactive'::text, 'ended'::text, 'pending_verification'::text, 'closed'::text])))
 );
 
 --
@@ -72469,6 +72499,8 @@ CREATE TABLE public.supplier_switch_requests (
     CONSTRAINT supplier_switch_requests_expected_z02_variant_check CHECK (((expected_z02_variant IS NULL) OR (expected_z02_variant = ANY (ARRAY['L'::text, 'LK'::text])))),
     CONSTRAINT supplier_switch_requests_process_type_check CHECK (((process_type IS NULL) OR (process_type = ANY (ARRAY['supplier_switch_existing_site'::text, 'move_in'::text, 'move_out'::text, 'takeover'::text, 'unknown'::text])))),
     CONSTRAINT supplier_switch_requests_prodat_variant_check CHECK (((prodat_variant IS NULL) OR (prodat_variant = ANY (ARRAY['L'::text, 'LK'::text, 'H'::text])))),
+    CONSTRAINT supplier_switch_requests_request_type_check CHECK ((request_type = ANY (ARRAY['switch'::text, 'move_in'::text, 'move_out_takeover'::text]))),
+    CONSTRAINT supplier_switch_requests_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'queued'::text, 'submitted'::text, 'accepted'::text, 'rejected'::text, 'completed'::text, 'failed'::text, 'cancellation_requested'::text, 'cancellation_sent'::text, 'cancelled_before_start'::text, 'manual_followup_required'::text, 'prepared'::text]))),
     CONSTRAINT supplier_switch_requests_z03_variant_check CHECK (((z03_variant IS NULL) OR (z03_variant = ANY (ARRAY['L'::text, 'LK'::text, 'H'::text]))))
 );
 
@@ -98261,9 +98293,9 @@ begin
           and m.contrl_due_at is not null
           and m.contrl_due_at <= now()
           and (
-            coalesce(m.contrl_status, 'pending') not in ('received','sent')
+            coalesce(m.contrl_status, 'pending') not in ('received','sent','accepted','rejected','failed')
             or (
-              coalesce(m.contrl_status, 'pending') in ('received','sent')
+              coalesce(m.contrl_status, 'pending') in ('received','sent','accepted','rejected','failed')
               and exists (
                 select 1
                 from public.ediel_ack_sla_events technical_sla
@@ -98320,7 +98352,7 @@ begin
     if rec.requires_contrl = true
        and rec.contrl_due_at is not null
        and rec.contrl_due_at <= now()
-       and coalesce(rec.contrl_status, 'pending') not in ('received','sent') then
+       and coalesce(rec.contrl_status, 'pending') not in ('received','sent','accepted','rejected','failed') then
 
       insert into public.ediel_ack_sla_events (
         company_id, ediel_message_id, ack_family, due_at, breached_at,
@@ -98364,7 +98396,7 @@ begin
     end if;
 
     if rec.requires_contrl = true
-       and coalesce(rec.contrl_status, 'pending') in ('received','sent') then
+       and coalesce(rec.contrl_status, 'pending') in ('received','sent','accepted','rejected','failed') then
       update public.ediel_ack_sla_events
       set
         status = 'resolved',
@@ -103602,7 +103634,7 @@ CREATE TABLE public.customer_info_requests (
     next_required_action text,
     automation_origin text,
     automation_key text,
-    CONSTRAINT customer_info_requests_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'missing_authorization'::text, 'ready_to_send'::text, 'z01_prepared'::text, 'route_missing'::text, 'sent_to_grid_owner'::text, 'waiting_for_contrl'::text, 'waiting_for_aperak'::text, 'waiting_for_z02'::text, 'z02_received'::text, 'negative_aperak'::text, 'manual_review_required'::text, 'missing_binding_info'::text, 'missing_termination_info'::text, 'ready_for_switch'::text, 'cancelled'::text, 'rejected'::text, 'completed'::text, 'blocked'::text])))
+    CONSTRAINT customer_info_requests_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'ready_to_send'::text, 'sent'::text, 'waiting_response'::text, 'received'::text, 'partially_received'::text, 'rejected'::text, 'failed'::text, 'cancelled'::text, 'missing_authorization'::text, 'z01_prepared'::text, 'route_missing'::text, 'sent_to_grid_owner'::text, 'waiting_for_contrl'::text, 'waiting_for_aperak'::text, 'waiting_for_z02'::text, 'z02_received'::text, 'negative_aperak'::text, 'manual_review_required'::text, 'missing_binding_info'::text, 'missing_termination_info'::text, 'ready_for_switch'::text, 'completed'::text, 'blocked'::text])))
 );
 
 --
@@ -103740,7 +103772,9 @@ CREATE TABLE public.powers_of_attorney (
     legal_snapshot_id uuid,
     power_of_attorney_reference text DEFAULT public.gridex_new_public_resource_reference('poa'::text) NOT NULL,
     legal_bundle_version_document_id uuid,
-    expires_at timestamp with time zone
+    expires_at timestamp with time zone,
+    CONSTRAINT powers_of_attorney_scope_check CHECK ((scope = ANY (ARRAY['supplier_switch'::text, 'meter_data'::text, 'billing_handoff'::text, 'move_out'::text]))),
+    CONSTRAINT powers_of_attorney_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'sent'::text, 'signed'::text, 'expired'::text, 'revoked'::text, 'pending_verification'::text])))
 );
 
 --
@@ -106226,7 +106260,7 @@ begin
           'code', 'db_insert_failed',
           'severity', 'error',
           'title', 'Raden kunde inte importeras',
-          'description', sqlerrm
+          'description', case when sqlstate = '23P01' then 'Mätpunkten har redan ett levande underlag för hela eller delar av perioden. Raden importerades inte.' else sqlerrm end
         ));
       end;
     elsif v_status = 'imported' then
@@ -140296,6 +140330,7 @@ CREATE TABLE public.company_invitations (
     invited_user_id uuid,
     revoked_at timestamp with time zone,
     invited_email text,
+    CONSTRAINT company_invitations_membership_role_check CHECK ((membership_role = ANY (ARRAY['owner'::text, 'admin'::text, 'company_admin'::text, 'operations'::text, 'support'::text, 'member'::text, 'viewer'::text]))),
     CONSTRAINT company_invitations_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'sending'::text, 'sent'::text, 'delivery_uncertain'::text, 'accepted'::text, 'revoked'::text, 'expired'::text, 'invitation_revoked'::text, 'invited'::text, 'failed'::text])))
 );
 
@@ -160755,7 +160790,9 @@ CREATE TABLE public.auth_email_events (
     status text NOT NULL,
     source text DEFAULT 'application'::text NOT NULL,
     metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT auth_email_events_event_type_check CHECK ((event_type = ANY (ARRAY['unknown'::text, 'invite_sent'::text, 'password_reset_sent'::text, 'confirmation_sent'::text, 'email_action_verified'::text, 'password_updated'::text, 'company_invitation_accepted'::text, 'direct_user_created'::text, 'direct_user_linked'::text, 'company_invite_sent'::text, 'company_invitation_sent'::text, 'reset_password_sent'::text, 'recovery_sent'::text, 'signup_confirmation_sent'::text, 'magic_link_sent'::text, 'email_change_sent'::text, 'reauthentication_sent'::text]))),
+    CONSTRAINT auth_email_events_status_check CHECK ((status = ANY (ARRAY['sent'::text, 'verified'::text, 'accepted'::text, 'failed'::text, 'created'::text, 'queued'::text, 'pending'::text, 'delivered'::text, 'skipped'::text, 'blocked'::text, 'expired'::text, 'revoked'::text, 'opened'::text, 'clicked'::text, 'bounced'::text, 'error'::text, 'unknown'::text])))
 );
 
 --
@@ -161774,6 +161811,7 @@ CREATE TABLE public.contract_offers (
     CONSTRAINT contract_offers_discount_period_consistency_check CHECK (((discount_value IS NULL) OR (discount_months IS NOT NULL))),
     CONSTRAINT contract_offers_discount_value_check CHECK (((discount_value IS NULL) OR (discount_value >= (0)::numeric))),
     CONSTRAINT contract_offers_energy_direction_check CHECK ((energy_direction = ANY (ARRAY['consumption'::text, 'production'::text]))),
+    CONSTRAINT contract_offers_green_fee_mode_check CHECK ((green_fee_mode = ANY (ARRAY['none'::text, 'sek_month'::text, 'ore_per_kwh'::text]))),
     CONSTRAINT contract_offers_invoice_fee_nonnegative CHECK (((invoice_fee_sek IS NULL) OR (invoice_fee_sek >= (0)::numeric))),
     CONSTRAINT contract_offers_lifecycle_status_check CHECK ((lifecycle_status = ANY (ARRAY['draft'::text, 'ready'::text, 'published'::text, 'paused'::text, 'expired'::text, 'closed'::text, 'archived'::text, 'superseded'::text]))),
     CONSTRAINT contract_offers_max_customers_check CHECK (((max_customers IS NULL) OR (max_customers > 0))),
@@ -161781,6 +161819,7 @@ CREATE TABLE public.contract_offers (
     CONSTRAINT contract_offers_nonnegative_fees_check CHECK ((((start_fee_sek IS NULL) OR (start_fee_sek >= (0)::numeric)) AND ((admin_fee_sek IS NULL) OR (admin_fee_sek >= (0)::numeric)) AND ((break_fee_sek IS NULL) OR (break_fee_sek >= (0)::numeric)) AND ((monthly_fee_sek IS NULL) OR (monthly_fee_sek >= (0)::numeric)) AND ((invoice_fee_sek IS NULL) OR (invoice_fee_sek >= (0)::numeric)))),
     CONSTRAINT contract_offers_poa_mode_check CHECK ((power_of_attorney_mode = ANY (ARRAY['always_required'::text, 'required_when_information_missing'::text, 'not_required'::text]))),
     CONSTRAINT contract_offers_renewal_consistency_check CHECK (((NOT COALESCE(automatic_renewal, false)) OR (automatic_renewal_term_months IS NOT NULL))),
+    CONSTRAINT contract_offers_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'active'::text, 'inactive'::text]))),
     CONSTRAINT contract_offers_valid_window_check CHECK (((valid_to IS NULL) OR (valid_from IS NULL) OR (valid_to >= valid_from))),
     CONSTRAINT contract_offers_vat_rate_fraction_contract CHECK (((vat_rate IS NULL) OR ((vat_rate >= (0)::numeric) AND (vat_rate <= (1)::numeric)))),
     CONSTRAINT contract_offers_vat_rate_range_check CHECK (((vat_rate IS NULL) OR ((vat_rate >= (0)::numeric) AND (vat_rate <= (1)::numeric))))
@@ -162108,6 +162147,7 @@ CREATE TABLE public.integration_api_clients (
     last_legacy_api_key_used_at timestamp with time zone,
     last_legacy_api_key_route text,
     legacy_api_key_migration_status text DEFAULT 'unknown'::text NOT NULL,
+    CONSTRAINT integration_api_clients_legacy_api_key_migration_status_check CHECK ((legacy_api_key_migration_status = ANY (ARRAY['unknown'::text, 'not_started'::text, 'in_progress'::text, 'migrated'::text, 'exempt'::text]))),
     CONSTRAINT integration_api_clients_rate_limit_check CHECK (((rate_limit_per_minute >= 1) AND (rate_limit_per_minute <= 5000))),
     CONSTRAINT integration_api_clients_status_check CHECK ((status = ANY (ARRAY['active'::text, 'paused'::text, 'disabled'::text, 'revoked'::text, 'expired'::text])))
 );
@@ -163877,7 +163917,8 @@ CREATE TABLE public.communication_routes (
     supported_message_families jsonb DEFAULT '[]'::jsonb NOT NULL,
     supported_message_codes jsonb DEFAULT '[]'::jsonb NOT NULL,
     CONSTRAINT communication_routes_ediel_ack_environment_required CHECK (((route_scope <> 'ediel_ack'::text) OR (environment_type IS NOT NULL))),
-    CONSTRAINT communication_routes_route_scope_check CHECK ((route_scope = ANY (ARRAY['supplier_switch'::text, 'customer_masterdata'::text, 'meter_values'::text, 'metering_values'::text, 'billing_underlay'::text, 'metering_access'::text, 'ediel_ack'::text])))
+    CONSTRAINT communication_routes_route_scope_check CHECK ((route_scope = ANY (ARRAY['supplier_switch'::text, 'customer_masterdata'::text, 'meter_values'::text, 'metering_values'::text, 'billing_underlay'::text, 'metering_access'::text, 'ediel_ack'::text, 'partner_export'::text]))),
+    CONSTRAINT communication_routes_route_type_check CHECK ((route_type = ANY (ARRAY['partner_api'::text, 'ediel_partner'::text, 'file_export'::text, 'email_manual'::text])))
 );
 
 --
@@ -164205,7 +164246,8 @@ CREATE TABLE public.company_onboarding_tasks (
     next_required_action text,
     metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT company_onboarding_tasks_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'in_progress'::text, 'blocked'::text, 'complete'::text, 'skipped'::text])))
 );
 
 --
@@ -164857,7 +164899,8 @@ CREATE TABLE public.customer_addresses (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by uuid,
-    updated_by uuid
+    updated_by uuid,
+    CONSTRAINT customer_addresses_type_check CHECK ((type = ANY (ARRAY['registered'::text, 'billing'::text, 'facility'::text, 'other'::text])))
 );
 
 --
@@ -164990,7 +165033,9 @@ CREATE TABLE public.customer_authorization_documents (
     created_by uuid,
     updated_by uuid,
     metadata jsonb DEFAULT '{}'::jsonb,
-    customer_contract_id uuid
+    customer_contract_id uuid,
+    CONSTRAINT customer_authorization_documents_document_type_check CHECK ((document_type = ANY (ARRAY['power_of_attorney'::text, 'complete_agreement'::text, 'grid_invoice_suggested'::text]))),
+    CONSTRAINT customer_authorization_documents_status_check CHECK ((status = ANY (ARRAY['uploaded'::text, 'active'::text, 'archived'::text, 'suggested'::text])))
 );
 
 --
@@ -165181,7 +165226,7 @@ CREATE TABLE public.customer_cases (
     CONSTRAINT customer_cases_cancellation_status_check CHECK ((cancellation_status = ANY (ARRAY['not_required'::text, 'draft_required'::text, 'draft_created'::text, 'sent'::text, 'accepted'::text, 'rejected'::text, 'not_possible'::text, 'manual_review'::text]))),
     CONSTRAINT customer_cases_priority_check CHECK ((priority = ANY (ARRAY['low'::text, 'normal'::text, 'high'::text, 'urgent'::text]))),
     CONSTRAINT customer_cases_status_check CHECK ((status = ANY (ARRAY['open'::text, 'action_required'::text, 'awaiting_external_response'::text, 'billing_blocked'::text, 'manual_follow_up'::text, 'resolved'::text, 'cancelled'::text, 'closed'::text]))),
-    CONSTRAINT customer_cases_type_check CHECK ((case_type = ANY (ARRAY['withdrawal'::text, 'rejected_customer'::text, 'onboarding_aborted'::text, 'supplier_switch_aborted'::text, 'sales_misunderstanding'::text, 'dual_invoice_concern'::text, 'binding_period_too_long'::text, 'incorrect_identity'::text, 'incorrect_site_data'::text, 'missing_authorization'::text, 'credit_risk'::text, 'technical_blocker'::text, 'business_rejection'::text, 'technical_rejection'::text, 'metering_values_error'::text, 'supplier_switch_review'::text, 'other'::text]))),
+    CONSTRAINT customer_cases_type_check CHECK ((case_type = ANY (ARRAY['withdrawal'::text, 'rejected_customer'::text, 'onboarding_aborted'::text, 'supplier_switch_aborted'::text, 'sales_misunderstanding'::text, 'dual_invoice_concern'::text, 'binding_period_too_long'::text, 'incorrect_identity'::text, 'incorrect_site_data'::text, 'missing_authorization'::text, 'credit_risk'::text, 'technical_blocker'::text, 'business_rejection'::text, 'technical_rejection'::text, 'metering_values_error'::text, 'supplier_switch_review'::text, 'other'::text, 'contract_validity_disputed'::text]))),
     CONSTRAINT customer_cases_withdrawal_scenario_check CHECK ((withdrawal_scenario = ANY (ARRAY['not_withdrawal'::text, 'before_prodat_sent'::text, 'after_prodat_before_start'::text, 'cannot_stop_switch'::text])))
 );
 
@@ -165277,7 +165322,8 @@ CREATE TABLE public.customer_contacts (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by uuid,
-    updated_by uuid
+    updated_by uuid,
+    CONSTRAINT customer_contacts_type_check CHECK ((type = ANY (ARRAY['primary'::text, 'billing'::text, 'technical'::text, 'other'::text, 'operations'::text])))
 );
 
 --
@@ -166470,7 +166516,7 @@ CREATE TABLE public.customer_lifecycle_decisions (
     billing_blocked boolean DEFAULT true NOT NULL,
     created_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT customer_lifecycle_decisions_decision_type_check CHECK ((decision_type = ANY (ARRAY['withdrawal'::text, 'rejected'::text]))),
+    CONSTRAINT customer_lifecycle_decisions_decision_type_check CHECK ((decision_type = ANY (ARRAY['withdrawal'::text, 'cancelled'::text, 'rejected'::text]))),
     CONSTRAINT customer_lifecycle_decisions_scope_type_check CHECK ((scope_type = ANY (ARRAY['customer'::text, 'contract'::text, 'site'::text, 'metering_point'::text])))
 );
 
@@ -166821,6 +166867,10 @@ CREATE TABLE public.ediel_route_profiles (
     is_production_ready boolean DEFAULT false NOT NULL,
     environment_type public.ediel_environment_type,
     CONSTRAINT ediel_route_profiles_ack_mode_check CHECK ((ack_mode = ANY (ARRAY['default'::text, 'none'::text, 'contrl_only'::text, 'contrl_and_aperak'::text]))),
+    CONSTRAINT ediel_route_profiles_encryption_mode_check CHECK ((encryption_mode = ANY (ARRAY['none'::text, 'smime'::text, 'pgp'::text]))),
+    CONSTRAINT ediel_route_profiles_environment_chk CHECK ((environment = ANY (ARRAY['test'::text, 'production'::text]))),
+    CONSTRAINT ediel_route_profiles_message_standard_chk CHECK ((message_standard = ANY (ARRAY['edifact'::text, 'xml'::text, 'ai_list'::text]))),
+    CONSTRAINT ediel_route_profiles_payload_format_check CHECK ((payload_format = ANY (ARRAY['edifact'::text, 'xml'::text, 'raw'::text]))),
     CONSTRAINT ediel_route_profiles_production_mode_check CHECK ((production_mode = ANY (ARRAY['disabled'::text, 'shadow'::text, 'dry_run'::text, 'live'::text, 'active'::text]))),
     CONSTRAINT ediel_route_profiles_receiver_source_check CHECK (((receiver_source IS NULL) OR (receiver_source = ANY (ARRAY['fixed_counterparty'::text, 'selected_metering_point_grid_owner'::text, 'selected_customer_site_grid_owner'::text, 'selected_supplier_switch_grid_owner'::text, 'selected_data_request_grid_owner'::text, 'original_inbound_sender'::text, 'original_inbound_receiver'::text, 'explicit_counterparty_role'::text, 'manual_superadmin_only'::text]))))
 );
@@ -168442,7 +168492,7 @@ CREATE TABLE public.ediel_certificate_refresh_jobs (
     metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ediel_certificate_refresh_jobs_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'completed'::text, 'failed'::text, 'skipped'::text]))),
+    CONSTRAINT ediel_certificate_refresh_jobs_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'completed'::text, 'failed'::text, 'skipped'::text, 'not_found'::text]))),
     CONSTRAINT ediel_certificate_refresh_jobs_triggered_by_check CHECK ((triggered_by = ANY (ARRAY['manual'::text, 'scheduled_30_day'::text, 'xml_import'::text, 'backfill'::text, 'certificate_refresh'::text])))
 );
 
@@ -169485,10 +169535,10 @@ CREATE VIEW public.ediel_message_ack_state_v WITH (security_invoker='true') AS
         CASE
             WHEN (status = 'failed'::text) THEN 'failed'::text
             WHEN (COALESCE(requires_contrl, false) AND (COALESCE(contrl_status, 'pending'::text) = 'pending'::text)) THEN 'awaiting_contrl'::text
-            WHEN (COALESCE(contrl_status, ''::text) = 'failed'::text) THEN 'contrl_failed'::text
+            WHEN (COALESCE(contrl_status, ''::text) = ANY (ARRAY['failed'::text, 'rejected'::text])) THEN 'contrl_failed'::text
             WHEN (COALESCE(requires_aperak, false) AND (COALESCE(aperak_status, 'pending'::text) = 'pending'::text)) THEN 'awaiting_aperak'::text
-            WHEN ((aperak_status = 'received'::text) AND (ack_outcome = 'negative'::text)) THEN 'aperak_received_negative'::text
-            WHEN ((aperak_status = 'received'::text) AND (ack_outcome = 'positive'::text)) THEN 'aperak_received_positive'::text
+            WHEN ((aperak_status = ANY (ARRAY['received'::text, 'rejected'::text])) AND (ack_outcome = 'negative'::text)) THEN 'aperak_received_negative'::text
+            WHEN ((aperak_status = ANY (ARRAY['received'::text, 'accepted'::text])) AND (ack_outcome = 'positive'::text)) THEN 'aperak_received_positive'::text
             WHEN (COALESCE(utilts_err_status, ''::text) = 'received'::text) THEN 'utilts_err_received'::text
             WHEN ((ack_due_at IS NOT NULL) AND (ack_due_at < now()) AND (acknowledged_at IS NULL)) THEN 'ack_overdue'::text
             WHEN ((NOT COALESCE(requires_contrl, false)) AND (NOT COALESCE(requires_aperak, false))) THEN 'no_ack_required'::text
@@ -169559,7 +169609,8 @@ CREATE TABLE public.ediel_message_events (
     updated_at timestamp with time zone DEFAULT now(),
     message_id uuid,
     event_payload jsonb,
-    CONSTRAINT ediel_message_events_event_type_check CHECK ((event_type = ANY (ARRAY['created'::text, 'prepared'::text, 'queued'::text, 'sent'::text, 'received'::text, 'parsed'::text, 'validated'::text, 'acknowledged'::text, 'linked'::text, 'retry'::text, 'contrl_sent'::text, 'contrl_received'::text, 'aperak_sent'::text, 'aperak_received'::text, 'utilts_err_sent'::text, 'utilts_err_received'::text, 'inbound_mail_processed'::text, 'ack_received_via_inbound_mail'::text, 'ack_sla_breached'::text, 'failed'::text, 'cancelled'::text, 'manual_note'::text])))
+    CONSTRAINT ediel_message_events_event_status_check CHECK ((event_status = ANY (ARRAY['info'::text, 'success'::text, 'warning'::text, 'error'::text]))),
+    CONSTRAINT ediel_message_events_event_type_check CHECK ((event_type = ANY (ARRAY['created'::text, 'prepared'::text, 'queued'::text, 'sent'::text, 'received'::text, 'parsed'::text, 'validated'::text, 'acknowledged'::text, 'linked'::text, 'retry'::text, 'contrl_sent'::text, 'contrl_received'::text, 'aperak_sent'::text, 'aperak_received'::text, 'utilts_err_sent'::text, 'utilts_err_received'::text, 'inbound_mail_processed'::text, 'ack_received_via_inbound_mail'::text, 'ack_sla_breached'::text, 'failed'::text, 'cancelled'::text, 'manual_note'::text, 'dispatching'::text, 'provider_accepted'::text, 'delivered'::text])))
 );
 
 --
@@ -169646,7 +169697,9 @@ CREATE TABLE public.ediel_message_rules (
     default_outbound_version text,
     ack_policy jsonb DEFAULT '{}'::jsonb NOT NULL,
     ack_deadline_minutes integer,
-    automatic_processing_enabled boolean DEFAULT true NOT NULL
+    automatic_processing_enabled boolean DEFAULT true NOT NULL,
+    CONSTRAINT ediel_message_rules_direction_check CHECK ((direction = ANY (ARRAY['inbound'::text, 'outbound'::text, 'both'::text]))),
+    CONSTRAINT ediel_message_rules_message_standard_check CHECK ((message_standard = ANY (ARRAY['edifact'::text, 'xml'::text, 'ai_list'::text])))
 );
 
 --
@@ -169711,7 +169764,8 @@ CREATE TABLE public.ediel_message_validation_issues (
     payload jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     metadata jsonb DEFAULT '{}'::jsonb,
-    updated_at timestamp with time zone DEFAULT now()
+    updated_at timestamp with time zone DEFAULT now(),
+    CONSTRAINT ediel_message_validation_issues_severity_check CHECK ((severity = ANY (ARRAY['info'::text, 'warning'::text, 'error'::text])))
 );
 
 --
@@ -171000,7 +171054,8 @@ CREATE TABLE public.ediel_test_run_messages (
     expected_code text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     company_id uuid NOT NULL,
-    CONSTRAINT ediel_test_run_messages_company_id_required_v2 CHECK ((company_id IS NOT NULL))
+    CONSTRAINT ediel_test_run_messages_company_id_required_v2 CHECK ((company_id IS NOT NULL)),
+    CONSTRAINT ediel_test_run_messages_expected_direction_check CHECK ((expected_direction = ANY (ARRAY['inbound'::text, 'outbound'::text])))
 );
 
 --
@@ -171094,7 +171149,9 @@ CREATE TABLE public.ediel_test_runs (
     stale_at timestamp with time zone,
     environment_type public.ediel_environment_type DEFAULT 'agt_test'::public.ediel_environment_type NOT NULL,
     CONSTRAINT ediel_test_runs_company_id_required_v2 CHECK ((company_id IS NOT NULL)),
-    CONSTRAINT ediel_test_runs_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'running'::text, 'completed'::text, 'passed'::text, 'failed'::text, 'cancelled'::text])))
+    CONSTRAINT ediel_test_runs_role_code_check CHECK ((role_code = ANY (ARRAY['supplier'::text, 'grid_owner'::text, 'balance_responsible'::text, 'esco'::text, 'system'::text, 'platform'::text, 'energy_service_company'::text]))),
+    CONSTRAINT ediel_test_runs_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'running'::text, 'completed'::text, 'passed'::text, 'failed'::text, 'cancelled'::text]))),
+    CONSTRAINT ediel_test_runs_test_suite_check CHECK ((test_suite = ANY (ARRAY['PRODAT'::text, 'UTILTS'::text, 'APERAK'::text, 'CONTRL'::text, 'AI_LIST'::text, 'DELFOR'::text, 'QUOTES'::text, 'NBS_XML'::text, 'OTHER'::text, 'AGT_PRODAT_SUPPLIER'::text, 'AGT_UTILTS_SUPPLIER'::text, 'AGT_PRODAT_ESCO'::text, 'AGT_UTILTS_ESCO'::text, 'LEGACY_TGT_ESCO_REGRESSION'::text, 'RULEBOOK_REGRESSION'::text, 'RULEBOOK_PARSER'::text])))
 );
 
 --
@@ -171611,7 +171668,7 @@ CREATE TABLE public.facility_data_quality_issues (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     resolved_at timestamp with time zone,
     resolved_by uuid,
-    CONSTRAINT facility_data_quality_issues_severity_check CHECK ((severity = ANY (ARRAY['info'::text, 'warning'::text, 'blocking'::text]))),
+    CONSTRAINT facility_data_quality_issues_severity_check CHECK ((severity = ANY (ARRAY['info'::text, 'warning'::text, 'blocking'::text, 'critical'::text]))),
     CONSTRAINT facility_data_quality_issues_status_check CHECK ((status = ANY (ARRAY['open'::text, 'waiting_customer'::text, 'waiting_grid_owner'::text, 'waiting_superadmin'::text, 'resolved'::text, 'ignored'::text])))
 );
 
@@ -172217,7 +172274,9 @@ CREATE TABLE public.partner_exports (
     created_by uuid,
     updated_by uuid,
     metadata jsonb DEFAULT '{}'::jsonb,
-    customer_case_id uuid
+    customer_case_id uuid,
+    CONSTRAINT partner_exports_export_kind_check CHECK ((export_kind = ANY (ARRAY['billing_underlay'::text, 'meter_values'::text, 'customer_snapshot'::text]))),
+    CONSTRAINT partner_exports_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'sent'::text, 'acknowledged'::text, 'failed'::text, 'cancelled'::text, 'restricted_review'::text])))
 );
 
 --
@@ -177410,7 +177469,7 @@ CREATE TABLE public.manual_email_outbox (
     blocked_at timestamp with time zone,
     company_status_snapshot text,
     operation_decision_snapshot jsonb,
-    CONSTRAINT manual_email_outbox_delivery_status_check CHECK (((delivery_status IS NULL) OR (delivery_status = ANY (ARRAY['queued'::text, 'sent'::text, 'delivered'::text, 'delivery_delayed'::text, 'bounced'::text, 'complained'::text, 'failed'::text, 'suppressed'::text])))),
+    CONSTRAINT manual_email_outbox_delivery_status_check CHECK (((delivery_status IS NULL) OR (delivery_status = ANY (ARRAY['queued'::text, 'sent'::text, 'delivered'::text, 'delivery_delayed'::text, 'bounced'::text, 'complained'::text, 'failed'::text, 'suppressed'::text, 'delivery_uncertain'::text, 'blocked_tenant_state'::text])))),
     CONSTRAINT manual_email_outbox_external_recipient_check CHECK (((external_delivery = false) OR ((actual_recipient_email IS NOT NULL) AND (lower(actual_recipient_email) = lower(to_email))))),
     CONSTRAINT manual_email_outbox_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'sending'::text, 'sent'::text, 'failed'::text, 'delivery_uncertain'::text, 'blocked_tenant_state'::text])))
 );
@@ -177771,7 +177830,8 @@ CREATE TABLE public.outbound_dispatch_events (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by uuid,
     metadata jsonb DEFAULT '{}'::jsonb,
-    updated_at timestamp with time zone DEFAULT now()
+    updated_at timestamp with time zone DEFAULT now(),
+    CONSTRAINT outbound_dispatch_events_event_type_check CHECK ((event_type = ANY (ARRAY['queued'::text, 'prepared'::text, 'sent'::text, 'acknowledged'::text, 'failed'::text, 'cancelled'::text])))
 );
 
 --
@@ -179157,7 +179217,8 @@ CREATE TABLE public.price_areas (
     code text NOT NULL,
     name text NOT NULL,
     sort_order integer DEFAULT 0 NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT price_areas_code_check CHECK ((code = ANY (ARRAY['SE1'::text, 'SE2'::text, 'SE3'::text, 'SE4'::text])))
 );
 
 --
@@ -180675,6 +180736,7 @@ CREATE TABLE public.user_permission_overrides (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by uuid,
     updated_by uuid,
+    CONSTRAINT user_permission_overrides_effect_check CHECK ((effect = ANY (ARRAY['allow'::text, 'deny'::text]))),
     CONSTRAINT user_permission_overrides_global_deny_only CHECK (((company_id IS NOT NULL) OR (effect = 'deny'::text)))
 );
 
@@ -180716,7 +180778,8 @@ CREATE TABLE public.user_profiles (
     last_auth_email_action_at timestamp with time zone,
     last_auth_email_action_by uuid,
     last_auth_email_message text,
-    CONSTRAINT user_profiles_last_auth_email_action_check CHECK (((last_auth_email_action IS NULL) OR (last_auth_email_action = ANY (ARRAY['invite_sent'::text, 'password_reset_sent'::text, 'confirmation_sent'::text, 'email_confirmed'::text, 'password_updated'::text, 'auth_callback_completed'::text, 'auth_callback_failed'::text]))))
+    CONSTRAINT user_profiles_last_auth_email_action_check CHECK (((last_auth_email_action IS NULL) OR ((length(last_auth_email_action) <= 120) AND (last_auth_email_action ~ '^[a-z0-9_:.]+$'::text)))),
+    CONSTRAINT user_profiles_user_status_check CHECK ((user_status = ANY (ARRAY['active'::text, 'disabled'::text, 'removed_from_company'::text, 'invitation_revoked'::text, 'locked_security'::text])))
 );
 
 --
@@ -180732,7 +180795,8 @@ CREATE TABLE public.user_roles (
     status text DEFAULT 'active'::text NOT NULL,
     is_active boolean DEFAULT true NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT user_roles_status_check CHECK ((status = ANY (ARRAY['active'::text, 'disabled'::text, 'removed_from_company'::text, 'invitation_revoked'::text, 'locked_security'::text])))
 );
 
 --
@@ -186512,6 +186576,18 @@ ALTER TABLE ONLY public.billing_underlay_events
 
 ALTER TABLE ONLY public.billing_underlay_items
     ADD CONSTRAINT billing_underlay_items_pkey PRIMARY KEY (id);
+
+--
+-- Name: billing_underlays billing_underlays_live_period_excl; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.billing_underlays
+    ADD CONSTRAINT billing_underlays_live_period_excl EXCLUDE USING gist (metering_point_id WITH =, energy_direction WITH =, (
+CASE
+    WHEN ((billing_period_start IS NOT NULL) AND (billing_period_end IS NOT NULL)) THEN daterange(billing_period_start, billing_period_end)
+    WHEN ((underlay_year IS NOT NULL) AND (underlay_month IS NOT NULL)) THEN daterange(make_date(underlay_year, underlay_month, 1), ((make_date(underlay_year, underlay_month, 1) + '1 mon'::interval))::date)
+    ELSE NULL::daterange
+END) WITH &&) WHERE (((status = ANY (ARRAY['pending'::text, 'received'::text, 'validated'::text, 'exported'::text])) AND (billing_block_reason IS DISTINCT FROM 'mixed_e66_multisource_pricing_unqualified'::text) AND (NOT ((source_system = 'consumption_estimate_reconciliation'::text) AND (payload ? 'reconciliation_of'::text)))));
 
 --
 -- Name: billing_underlays billing_underlays_pkey; Type: CONSTRAINT; Schema: public; Owner: -

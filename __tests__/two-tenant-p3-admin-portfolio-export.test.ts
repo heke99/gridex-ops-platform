@@ -44,8 +44,8 @@ beforeAll(async () => {
   await seedTwoTenants(io.db, { companyA, companyB, adminA, adminB }, [])
   await io.db.exec(`set session_replication_role = replica;
 insert into public.powers_of_attorney(id, company_id, status, created_at)
-  values ('${id(201)}', '${companyA}', 'requested', '2026-11-05T10:00:00Z'), ('${id(202)}', '${companyA}', 'requested', '2026-11-06T10:00:00Z'),
-         ('${id(203)}', '${companyA}', 'requested', '2026-11-07T10:00:00Z'), ('${id(211)}', '${companyB}', 'requested', '2026-11-05T10:00:00Z');
+  values ('${id(201)}', '${companyA}', 'sent', '2026-11-05T10:00:00Z'), ('${id(202)}', '${companyA}', 'sent', '2026-11-06T10:00:00Z'),
+         ('${id(203)}', '${companyA}', 'sent', '2026-11-07T10:00:00Z'), ('${id(211)}', '${companyB}', 'sent', '2026-11-05T10:00:00Z');
 set session_replication_role = origin;`)
   ;({ GET } = await import('@/app/admin/analytics/portfolio/export/route'))
 }, 300_000)
