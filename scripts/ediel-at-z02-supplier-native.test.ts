@@ -1240,6 +1240,9 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
       // D229 is conditioned by the actually accepted own Z01 C059, not a
       // fixture address or a detached policy. A fresh complete reply proves
       // this real source can qualify even when its incoming address changes.
+      // It has its own fixture: a second registration of the same mailbox address
+      // would make the sending mailbox of the replies below ambiguous.
+      const { f, original } = await sent(variant)
       const originalTokens = tokenizeEdifact(original.originalZ01.raw_payload!)
       const originalUd = originalTokens.segments.filter(s => s.tag === 'NAD' && segmentComposite(s, 1, originalTokens.una)[0] === 'UD')
       expect(originalUd).toHaveLength(1)
