@@ -738,6 +738,8 @@
     "20261222999410_terms_change_price_after_full_credit.sql": "2619cbeb97337d2ecbe0642dad52594448c98c8d88d3bfd9913ed4040a4e9396",
     "20261222999490_consumer_definition_in_deadline_control.sql": "52cd7d8fc3b1fb971c9f12345a3f1f428e4cb9a524d09f71e4f8f06329c172e4",
     "20261222998400_invoices_after_facility_takeover.sql": "5a44c50f9b7c3ae84f3dc205183b9c206a4f997483ea288d956d1906031b4c63",
-    "20261222998500_preliminary_invoice_reconciliation.sql": "68887fe01725a6419cc89e1f4c6a6e91b2772db349687ab69353655f0c569f64"
+    "20261222998500_preliminary_invoice_reconciliation.sql": "68887fe01725a6419cc89e1f4c6a6e91b2772db349687ab69353655f0c569f64",
+    "20261222990300_facility_takeover_before_confirmed_end.sql": "091965afef5126e0742049aec05ad8c6d472d0f96720f256726f165a17d72e76",
+    "20261222990400_stored_values_follow_new_supply.sql": "90fa19e1183d31678e3ccdf52d6ce1d2a3c8f790193c545865570522e04e6b8a"
   }
 }
