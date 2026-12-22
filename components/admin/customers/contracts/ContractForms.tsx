@@ -1003,6 +1003,19 @@ export function EditContractForm({
               className={inputClassName()}
             />
           </Field>
+          <Field label="Omständighet som uppsägningen grundas på">
+            <input
+              type="text"
+              name="termination_ground"
+              maxLength={64}
+              defaultValue=""
+              className={inputClassName()}
+            />
+          </Field>
+          <p className="text-sm text-slate-600 md:col-span-3">
+            Avtalet får inte sägas upp på en omständighet som är föremål för ett obesvarat klagomål eller tvistlösning utanför domstol.
+            Registrera prövningen av omständigheten samma dag under Hävningsunderlag; ange samma omständighet här.
+          </p>
         </fieldset>
 
         <Field label="Notering">

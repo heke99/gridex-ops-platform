@@ -65,6 +65,9 @@ const GAP_TEXT: [RegExp, string][] = [
   [/_underrattelse_avviker|socialnamnd/, 'Underrättelsen till socialnämnden är inte styrkt.'],
   [/K08_sista_dag/, 'Ange hur fristens sista dag ska bestämmas.'],
   [/avbrott_manuellt_beslut_saknas/, 'Den som prövar avbrottet har inte beslutat att gå vidare.'],
+  [/betalningsstatus_andrad_efter_provning/, 'En faktura har betalats, krediterats eller bestridits efter prövningen. Gör en ny prövning.'],
+  [/kundarende_efter_provning/, 'Ett nytt kundärende har skapats efter prövningen. Gör en ny prövning.'],
+  [/efterhandskontroll_kunde_inte_lasas/, 'Fakturor och kundärenden efter prövningen kunde inte läsas. Avbrottet hålls.'],
 ]
 /** Klartext för avbrottsprövningens luckor i kön. Tom när ingen lucka gäller prövningen. */
 export function disconnectionGapText(missing: string[]): string {
@@ -102,21 +105,21 @@ export default function DisconnectionAssessmentForms({ choices }: { choices: Dis
   const scope = <label className="block">Kund, avtal och anläggning<select aria-label="Kund, avtal och anläggning" name="scope" required defaultValue={choices[0]?.key ?? ''} className={control}>
     <option value="">Välj anläggning</option>{choices.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
   return <section aria-labelledby="disconnection-title" className="space-y-6" aria-busy={busy}>
-    <h2 id="disconnection-title" className="text-xl font-semibold">Avbrottsprövning för konsument</h2>
-    <p>Prövningen görs samma dag som åtgärden och gäller kunden, avtalet och anläggningen. Kön går vidare först när alla villkor är styrkta och du uttryckligen har beslutat att gå vidare.</p>
+    <h2 id="disconnection-title" className="text-xl font-semibold">Prövning före avbrott eller uppsägning</h2>
+    <p>Prövningen görs samma dag som åtgärden och gäller kunden, avtalet och anläggningen. Klagomål och tvistlösning prövas för alla kunder, även företag, före begäran om avbrott och före leverantörens uppsägning. Bedömningen, betalningsuppmaningen och socialnämnden gäller konsumenter. Kön går vidare först när alla villkor är styrkta och du uttryckligen har beslutat att gå vidare.</p>
     <p role="status" aria-live="polite" className="break-words">{feedback}</p>
     <form onSubmit={event => void submit('review', event)} className="space-y-3">
       <h3 className="text-lg font-semibold">Prövning och bedömning</h3>
       {scope}
-      <Text name="matter" label="Betalningsuppmaningens eller ärendets referens" max={64}/>
-      <label className="block">Kommunkod<input aria-label="Kommunkod" name="municipalityCode" required pattern="\d{4}" inputMode="numeric" className={control}/></label>
+      <Text name="matter" label="Omständighet: betalningsuppmaningens eller ärendets referens" max={64}/>
+      <label className="block">Kommunkod (konsument)<input aria-label="Kommunkod (konsument)" name="municipalityCode" pattern="\d{4}" inputMode="numeric" className={control}/></label>
       <Day name="actionOn" label="Åtgärdsdag" required/><Day name="assessedOn" label="Prövningsdag" required/>
       <Text name="source" label="Underlag för prövningen" max={300}/>
       <YesNo name="applicableLawReviewed" label="Tillämplig lag är prövad"/>
       <label className="block">Klagomål<select aria-label="Klagomål" name="complaint" required defaultValue="" className={control}><option value="" disabled>Välj</option><option value="none">Inget klagomål</option><option value="answered">Besvarat</option><option value="unanswered">Obesvarat</option></select></label>
-      <YesNo name="complaintAbuseEstablished" label="Klagomålet är uppenbart ogrundat eller missbruk"/>
+      <YesNo name="complaintAbuseEstablished" label="Klagomålet framförs i otillbörligt syfte"/>
       <label className="block">Tvistlösning<select aria-label="Tvistlösning" name="resolution" required defaultValue="" className={control}><option value="" disabled>Välj</option><option value="none">Ingen</option><option value="closed">Avslutad</option><option value="pending">Pågår</option></select></label>
-      <YesNo name="resolutionAbuseEstablished" label="Tvisten är uppenbart ogrundad eller missbruk"/>
+      <YesNo name="resolutionAbuseEstablished" label="Tvistlösningen har inletts i otillbörligt syfte"/>
       <label className="block">Orsak till avbrottet<select aria-label="Orsak till avbrottet" name="cause" value={cause} onChange={e => setCause(e.target.value)} className={control}><option value="">Ej bedömt</option><option value="payment">Utebliven betalning</option><option value="other">Annat avtalsbrott</option></select></label>
       <YesNo name="material" label="Avtalsbrottet är väsentligt"/>
       <Day name="requestedOn" label="Uppmaningen att vidta rättelse skickades"/><Day name="remedyBy" label="Sista dag för rättelse"/>

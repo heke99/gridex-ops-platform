@@ -12,7 +12,7 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const text = (max: number) => z.string().trim().min(1).max(max)
 const scope = { customerId: uuid, contractId: uuid, meteringPointId: uuid }
 const body = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('review'), ...scope, matter: text(64), municipalityCode: z.string().regex(/^\d{4}$/),
+  z.object({ kind: z.literal('review'), ...scope, matter: text(64), municipalityCode: z.string().regex(/^\d{4}$/).optional(),
     actionOn: day, assessedOn: day, source: text(300), applicableLawReviewed: z.boolean(),
     complaint: z.enum(['none', 'answered', 'unanswered']), resolution: z.enum(['none', 'closed', 'pending']),
     complaintAbuseEstablished: z.boolean().optional(), resolutionAbuseEstablished: z.boolean().optional(),

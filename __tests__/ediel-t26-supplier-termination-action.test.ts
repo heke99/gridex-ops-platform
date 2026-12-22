@@ -63,11 +63,11 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('registrering av leverantörens uppsägning av uttagsavtal', () => {
   it('R10 tolkar lördag 23.50 som svensk tid och skickar faktisk uppsägningstid och slutdag', async () => {
-    await logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-02T23:50', supply_end_on: '2027-02-28', note: 'Syntetisk' }))
+    await logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-02T23:50', supply_end_on: '2027-02-28', note: 'Syntetisk', termination_ground: 'Flytt FL-3' }))
     expect(io.tenantChecks).toBe(1)
     expect(io.events).toEqual([expect.objectContaining({
       companyId: 'company-a', customerContractId: 'contract-a', customerId: 'customer-a', actorUserId: 'staff-a',
-      eventType: 'supplier_termination_withdrawal', happenedAt: '2027-01-02T22:50:00.000Z', metadata: { supply_end_on: '2027-02-28' },
+      eventType: 'supplier_termination_withdrawal', happenedAt: '2027-01-02T22:50:00.000Z', metadata: { supply_end_on: '2027-02-28', termination_ground: 'Flytt FL-3' },
     })])
   })
 
@@ -83,12 +83,29 @@ describe('registrering av leverantörens uppsägning av uttagsavtal', () => {
 
   it('visar avslag för produktionsavtal och avtal utan mätpunkt på svenska', async () => {
     io.error = Error('supplier_termination_failed:supplier_termination_requires_withdrawal_contract')
-    await expect(logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-04T09:00' })))
+    await expect(logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-04T09:00', termination_ground: 'G' })))
       .rejects.toThrow('gäller bara avtal om uttag')
     io.error = Error('supplier_termination_failed:supplier_termination_metering_point_required')
-    await expect(logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-04T09:00' })))
+    await expect(logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-04T09:00', termination_ground: 'G' })))
       .rejects.toThrow('Avtalet saknar mätpunkt')
   })
+
+  // r443: C01, C05
+  it('kräver omständigheten och visar varje C01/C05-hinder på svenska', async () => {
+    for (const ground of [undefined, '   ', 'x'.repeat(65)]) {
+      await expect(logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-04T09:00',
+        ...(ground === undefined ? {} : { termination_ground: ground }) }))).rejects.toThrow('Ange den omständighet som uppsägningen grundas på')
+    }
+    expect(io.events).toEqual([])
+    io.error = Error('supplier_termination_failed:supplier_termination_blocked:C05_klagomal_obesvarat,C05_tvistlosning_pagar')
+    const error = await logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-04T09:00',
+      termination_ground: 'Faktura F-9' })).then(() => null, (e: Error) => e)
+    expect(error?.message).toContain('obesvarat klagomål')
+    expect(error?.message).toContain('tvistlösning utanför domstol')
+    io.error = Error('supplier_termination_failed:supplier_termination_blocked:C01_provning_saknas')
+    await expect(logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-04T09:00', termination_ground: 'G' })))
+      .rejects.toThrow('Registrera dagens prövning')
+  }, 30_000)
 
   it('formuläret erbjuder leverantörens uppsägning med datum och klockslag', () => {
     const contract = { id: 'contract-a', customer_id: 'customer-a', company_id: 'company-a', status: 'active', metadata: {}, price_snapshot: {},
@@ -98,6 +115,7 @@ describe('registrering av leverantörens uppsägning av uttagsavtal', () => {
     expect(html).toMatch(/<input[^>]*type="datetime-local"[^>]*name="terminated_at"/)
     expect(html).toContain('name="terminated_at_offset"')
     expect(html).toContain('name="supply_end_on"')
+    expect(html).toMatch(/<input[^>]*name="termination_ground"[^>]*maxLength="64"|<input[^>]*maxLength="64"[^>]*name="termination_ground"/i)
   })
 })
 

@@ -8,6 +8,9 @@ const scopedSelect=vi.hoisted(()=>vi.fn())
 vi.mock('@/lib/customer-legal/db',()=>({scopedSelect}))
 // C01/C05 review gate is proven in ediel-r443-disconnect-review-gate.test.ts.
 vi.mock('@/lib/customer-legal/gates',()=>({socialServicesGaps:noticeGaps,isConsumer:async()=>false,openNoticeMatter:async()=>null}))
+// The queue and the send both call z08hLegalGaps; here it carries only the notice gate.
+vi.mock('@/lib/customer-legal/disconnectionReview',()=>({z08hLegalGaps:(companyId:string,scope:{customerId:string;contractId:string;pointId:string})=>
+ noticeGaps(companyId,scope.customerId,{contractId:scope.contractId,pointId:scope.pointId})}))
 import {readSupplyRescissionMandate,isQualifiedSupplyRescissionBasis} from '@/lib/ediel/production/supplyRescissionOperation'
 import {requiresNationalSupplyRescissionOwner,qualifyBilateralProdatOutboundDraft,bilateralProdatOutboundDraftQualified,createAtomicBilateralProdatOriginal,qualifyPersistedBilateralProdatOutboundOriginal} from '@/lib/ediel/production/bilateralProdatOutboundDraft'
 import type {CreateEdielMessageInput} from '@/lib/ediel/types'

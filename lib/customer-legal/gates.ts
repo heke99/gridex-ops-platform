@@ -119,3 +119,16 @@ export async function openNotice(companyId: string, customerId: string): Promise
     chosenMeasure: (d.chosenMeasure as SocialServicesNotice['chosenMeasure']) ?? 'annan',
   } }
 }
+
+/**
+ * C02/C06: en öppen underrättelse om betalningsuppmaning för samma avtal och mätpunkt (eller
+ * utan avtal eller mätpunkt, alltså kundgemensam). Då får en bedömning med annan orsak inte
+ * gå förbi socialnämndsspärren och ärendejämförelsen.
+ */
+export async function openPaymentNoticeCovers(companyId: string, customerId: string, scope: {
+  contractId: string; pointId: string
+}): Promise<boolean> {
+  const rows = await openRecords(companyId, customerId, 'social_services_notice')
+  return rows.some(row => (row.contract_id === null || row.contract_id === scope.contractId)
+    && (row.metering_point_id === null || row.metering_point_id === scope.pointId))
+}

@@ -453,7 +453,8 @@ export default async function AdminEdielMessageDetailPage({
  {message.direction === 'outbound' && message.company_id ? <EdielTransportCopiesPanel key={message.id} messageId={message.id} /> : null}
  {message.direction === 'outbound' && message.company_id ? <EdielDeliveryReportsPanel key={`delivery-${message.id}`} messageId={message.id} /> : null}
  {inboundReview ? <EdielInboundCasesPanel cases={[inboundReview]} /> : null}
- {message.company_id && message.direction === 'inbound' && message.message_standard === 'edifact' && message.message_family === 'PRODAT' && ['Z04','Z05','Z06','Z10'].includes(message.message_code ?? '') ? <ReceivedStructureReview closure={message.message_code === 'Z05'} companyId={message.company_id} sourceMessageId={message.id} environment={message.environment}/> : null}
+ {message.company_id && message.direction === 'inbound' && message.message_family === 'UTILTS' ? <p className="text-sm"><Link href={`/admin/metering?rapporttider=${message.id}`} className="font-semibold text-slate-900 underline">Rapporttider för mottagna kvartar</Link></p> : null}
+{message.company_id && message.direction === 'inbound' && message.message_standard === 'edifact' && message.message_family === 'PRODAT' && ['Z04','Z05','Z06','Z10'].includes(message.message_code ?? '') ? <ReceivedStructureReview closure={message.message_code === 'Z05'} companyId={message.company_id} sourceMessageId={message.id} environment={message.environment}/> : null}
  <section className="rounded-3xl border border-slate-200 bg-white p-6">
  <div className="flex flex-wrap items-start justify-between gap-4">
  <div>

@@ -1,5 +1,7 @@
 // C01–C08 (R44.3 rad 97, 98, 101 och 102). Persisterad, dokumenterad prövning före
-// avbrott och spärren i Z08H-kön och sändningskontrollen. Källor (r443/fristprovning.jsonl
+// avbrott och spärren i Z08H-kön och sändningskontrollen. C01/C05 gäller varje
+// elanvändare, även företagskunder (källa och ordalydelse i complaintBlock.ts); övriga
+// regler gäller konsumenter. Källor (r443/fristprovning.jsonl
 // :112–:119): C01 EL 9 kap. 23 c §, C02 EL 11 kap. 2 §, C05 L 12 kap. 25 §, C06 L 16 kap.
 // 2 §, C03/C04 EL 11 kap. 3 §, C07/C08 L 16 kap. 3 §. reviewDisconnection gör själva
 // bedömningen; den ger högst manuell prövning. Kön går vidare först när bedömningen ger
@@ -7,7 +9,7 @@
 // Varje läsning går genom tenantDb med bolagsfilter.
 import { scopedSelect } from '@/lib/customer-legal/db'
 import { disputeExceptions, remedyFailures, reviewDisconnection, type ConsumerReview } from '@/lib/customer-legal/disconnection'
-import { openNotice, paymentDemandEvidence } from '@/lib/customer-legal/gates'
+import { isConsumer, openNotice, openNoticeMatter, openPaymentNoticeCovers, paymentDemandEvidence, socialServicesGaps } from '@/lib/customer-legal/gates'
 import { currentStockholmCalendarDate, strictIsoDate } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -20,7 +22,8 @@ export type DisconnectionReviewInput = {
   contractId: string
   meteringPointId: string
   matter: string
-  municipalityCode: string
+  /** Kommunkod för socialnämnden; krävs bara för konsumenter. */
+  municipalityCode?: string
   actionOn: string
   assessedOn: string
   source: string
@@ -94,19 +97,20 @@ export async function recordPaymentDemandService(input: {
 
 type ReviewRow = {
   id: string; customer_id: string; contract_id: string; metering_point_id: string; matter: string
-  municipality_code: string; action_on: string; action_rule: string; assessed_on: string; source: string
+  municipality_code: string | null; action_on: string; action_rule: string; assessed_on: string; source: string
   applicable_law_reviewed: boolean; complaint: string; resolution: string
   complaint_abuse_established: boolean; resolution_abuse_established: boolean
   cause: ConsumerReview['cause'] | null; material: boolean | null; requested_on: string | null; remedy_by: string | null
   individual_period_verified: boolean | null; remedied: boolean | null; serious_harm_risk: boolean | null
   harm_exception_established: boolean; first_warning: boolean | null; unpaid: boolean | null; disputed: boolean | null
   last_day_rule: string | null; municipal_response: string | null; decision: string | null; created_by: string | null
+  created_at: string
 }
 const columns = ['id', 'customer_id', 'contract_id', 'metering_point_id', 'matter', 'municipality_code', 'action_on', 'action_rule',
   'assessed_on', 'source', 'applicable_law_reviewed', 'complaint', 'resolution', 'complaint_abuse_established',
   'resolution_abuse_established', 'cause', 'material', 'requested_on', 'remedy_by', 'individual_period_verified', 'remedied',
   'serious_harm_risk', 'harm_exception_established', 'first_warning', 'unpaid', 'disputed', 'last_day_rule',
-  'municipal_response', 'decision', 'created_by'].join(',')
+  'municipal_response', 'decision', 'created_by', 'created_at'].join(',')
 // PostgreSQL DATE may be serialized at UTC midnight by the local driver.
 const day = (value: unknown) => typeof value === 'string' ? value.replace(/T00:00:00(\.000)?Z$/, '') : ''
 
@@ -120,7 +124,10 @@ const day = (value: unknown) => typeof value === 'string' ? value.replace(/T00:0
  */
 export async function disconnectionReviewGaps(companyId: string, scope: {
   customerId: string; contractId: string; pointId: string; actionAt: string; matter: string | null
+  /** C01/C05 gäller varje elanvändare; C02–C08 bara konsumenter. Utelämnat: konsument. */
+  consumer?: boolean
 }, now = new Date()): Promise<string[]> {
+  const consumer = scope.consumer !== false
   const { data, error } = await scopedSelect(companyId, 'customer_disconnection_reviews', columns)
     .eq('customer_id', scope.customerId).eq('contract_id', scope.contractId).eq('metering_point_id', scope.pointId)
     .is('superseded_at', null).limit(2)
@@ -137,10 +144,14 @@ export async function disconnectionReviewGaps(companyId: string, scope: {
   // database derives the rule from the reviewed action day; both must agree.
   if (day(row.action_on) !== actionOn || row.action_rule !== rule) return [`${rule}_provning_avser_annan_atgardsdag`]
   if (day(row.assessed_on) !== today) return [`${rule}_provning_inaktuell`]
-  if (row.applicable_law_reviewed !== true || !row.source?.trim() || !/^\d{4}$/.test(row.municipality_code ?? '')
+  // Kommunkoden hör till socialnämndsreglerna och krävs bara för konsumenter.
+  if (row.applicable_law_reviewed !== true || !row.source?.trim() || (consumer && !/^\d{4}$/.test(row.municipality_code ?? ''))
     || typeof row.created_by !== 'string' || !row.created_by) {
     return [`${rule}_provning_ofullstandig`]
   }
+  // Prövningen gäller bara så länge kundens fakta inte ändrats efter den (läses vid varje kö och sändning).
+  const changed = await changedSinceReview(companyId, row)
+  if (changed.length) return changed
   // Samma omständighet: en öppen underrättelse om en annan betalningsuppmaning är ett annat ärende.
   if (scope.matter !== null && scope.matter !== row.matter) return [`${rule}_provning_avser_annat_arende`]
   const exceptions = disputeExceptions({
@@ -151,6 +162,8 @@ export async function disconnectionReviewGaps(companyId: string, scope: {
   if (!exceptions.complaintClear) gaps.push(`${rule}_klagomal_obesvarat`)
   if (!exceptions.resolutionClear) gaps.push(`${rule}_tvistlosning_pagar`)
   if (gaps.length) return gaps
+  // Företagskund: bara 9 kap. 23 c § / 12 kap. 25 §. Prövningens uttryckliga beslut krävs.
+  if (!consumer) return row.decision === 'proceed' ? [] : ['avbrott_manuellt_beslut_saknas']
 
   // C02/C06: the rule follows the day of the request for correction.
   const requestedOn = day(row.requested_on)
@@ -158,7 +171,7 @@ export async function disconnectionReviewGaps(companyId: string, scope: {
   if (row.cause !== 'payment' && row.cause !== 'other') return [`${remedyRule}_bedomning_saknas`]
   const facts: ConsumerReview = {
     scope: { company: companyId, customer: row.customer_id, contract: row.contract_id, point: row.metering_point_id,
-      matter: row.matter, municipality: row.municipality_code },
+      matter: row.matter, municipality: row.municipality_code ?? '' },
     source: row.source, assessedOn: today, applicableLawReviewed: true,
     complaint: row.complaint as ConsumerReview['complaint'], resolution: row.resolution as ConsumerReview['resolution'],
     complaintAbuseEstablished: row.complaint_abuse_established, resolutionAbuseEstablished: row.resolution_abuse_established,
@@ -214,6 +227,66 @@ export async function disconnectionReviewGaps(companyId: string, scope: {
   }
   // manual_review: the documented assessment exists. Only its explicit decision opens the queue.
   return row.decision === 'proceed' ? [] : ['avbrott_manuellt_beslut_saknas']
+}
+
+// Fakturastatus som visar att fordran betalats, delvis betalats, krediterats eller bestridits.
+const SETTLED_PROVIDER_STATES = ['paid', 'partially_paid', 'credited', 'disputed']
+const SETTLED_EXPORT_STATES = ['credited', 'disputed']
+const SETTLED_INVOICE_STATES = ['paid', 'credited']
+
+/**
+ * Prövningen bygger på granskarens bedömning vid created_at. Om kundens fakturor för avtalet
+ * (eller utan avtal) därefter blivit betalda, delvis betalda, krediterade eller bestridda, eller
+ * om ett nytt kundärende skapats för kunden, krävs en ny prövning. Kundärenden har ingen egen
+ * typ för klagomål eller tvist, så varje nytt ärende räknas. En läsning som misslyckas spärrar.
+ */
+async function changedSinceReview(companyId: string, row: ReviewRow): Promise<string[]> {
+  const since = row.created_at
+  const covered = (contract: unknown) => contract === null || contract === undefined || contract === row.contract_id
+  try {
+    if (typeof since !== 'string' || !Number.isFinite(Date.parse(since))) return ['efterhandskontroll_kunde_inte_lasas']
+    const [exports, exportStates, invoices, cases] = await Promise.all([
+      scopedSelect(companyId, 'invoice_export_items', 'customer_contract_id')
+        .eq('customer_id', row.customer_id).in('provider_status', SETTLED_PROVIDER_STATES).gt('updated_at', since).limit(50),
+      scopedSelect(companyId, 'invoice_export_items', 'customer_contract_id')
+        .eq('customer_id', row.customer_id).in('status', SETTLED_EXPORT_STATES).gt('updated_at', since).limit(50),
+      scopedSelect(companyId, 'customer_invoices', 'customer_contract_id,contract_id')
+        .eq('customer_id', row.customer_id).in('status', SETTLED_INVOICE_STATES).gt('updated_at', since).limit(50),
+      scopedSelect(companyId, 'customer_cases', 'id')
+        .eq('customer_id', row.customer_id).gt('created_at', since).limit(1),
+    ])
+    if (exports.error || exportStates.error || invoices.error || cases.error) return ['efterhandskontroll_kunde_inte_lasas']
+    const gaps: string[] = []
+    const exportRows = [...(exports.data ?? []), ...(exportStates.data ?? [])] as unknown as Array<{ customer_contract_id: string | null }>
+    const invoiceRows = (invoices.data ?? []) as unknown as Array<{ customer_contract_id: string | null; contract_id: string | null }>
+    if (exportRows.some(r => covered(r.customer_contract_id))
+      || invoiceRows.some(r => covered(r.customer_contract_id ?? r.contract_id))) gaps.push('betalningsstatus_andrad_efter_provning')
+    if ((cases.data ?? []).length) gaps.push('kundarende_efter_provning')
+    return gaps
+  } catch {
+    return ['efterhandskontroll_kunde_inte_lasas']
+  }
+}
+
+/**
+ * Z08H-spärren, samma för kön och sändningskontrollen. C01/C05 gäller varje elanvändare;
+ * socialnämnden och C02–C08 bara konsumenter. En bedömning med annan orsak än utebliven
+ * betalning går förbi underrättelsen bara när ingen underrättelse om betalningsuppmaning är
+ * öppen för samma avtal och mätpunkt; annars prövas både socialnämndsspärren och ärendet.
+ */
+export async function z08hLegalGaps(companyId: string, scope: {
+  customerId: string; contractId: string; pointId: string; actionAt: string
+}, now = new Date()): Promise<string[]> {
+  const consumer = await isConsumer(companyId, scope.customerId)
+  if (!consumer) return disconnectionReviewGaps(companyId, { ...scope, matter: null, consumer: false }, now)
+  const cause = await documentedDisconnectionCause(companyId, scope)
+  const noticeOpen = await openPaymentNoticeCovers(companyId, scope.customerId, scope)
+  const withoutNotice = cause === 'other' && !noticeOpen
+  const social = withoutNotice ? [] : await socialServicesGaps(companyId, scope.customerId, scope)
+  const review = await disconnectionReviewGaps(companyId, {
+    ...scope, consumer: true, matter: withoutNotice ? null : await openNoticeMatter(companyId, scope.customerId),
+  }, now)
+  return [...new Set([...social, ...review])]
 }
 
 /**

@@ -399,6 +399,11 @@ export async function logContractEventAction(formData: FormData) {
     const terminatedAt = stockholmDateTimeInputToUtc(terminatedAtInput, getString(formData, 'terminated_at_offset') || null)
     const supplyEndOn = getString(formData, 'supply_end_on')
     if (supplyEndOn) strictIsoDate(supplyEndOn, 'Leveransens slutdag')
+    // C01/C05: omständigheten som uppsägningen grundas på prövas mot klagomål och tvistlösning.
+    const terminationGround = getString(formData, 'termination_ground')
+    if (!terminationGround || terminationGround.length > 64) {
+      throw new Error('Ange den omständighet som uppsägningen grundas på (högst 64 tecken).')
+    }
     try {
       await addCustomerContractEvent({
         companyId,
@@ -407,7 +412,7 @@ export async function logContractEventAction(formData: FormData) {
         eventType,
         note,
         happenedAt: terminatedAt,
-        metadata: supplyEndOn ? { supply_end_on: supplyEndOn } : null,
+        metadata: { termination_ground: terminationGround, ...(supplyEndOn ? { supply_end_on: supplyEndOn } : {}) },
         actorUserId: user.id,
       })
     } catch (error) {
@@ -437,10 +442,27 @@ const SUPPLIER_TERMINATION_MESSAGES: ReadonlyArray<readonly [string, string]> = 
   ['supplier_termination_already_recorded', 'En annan uppsägningstid är redan registrerad för avtalet. Kontrollera den befintliga uppgiften.'],
   ['supplier_termination_after_registration', 'Uppsägningstiden kan inte ligga efter registreringen.'],
   ['supplier_termination_contract_not_in_company', 'Kundavtalet hittades inte för valt bolag.'],
+  ['supplier_termination_ground_required', 'Ange den omständighet som uppsägningen grundas på.'],
+  ['_klagomal_obesvarat', 'Omständigheten är föremål för ett obesvarat klagomål. Avtalet får inte sägas upp på den grunden.'],
+  ['_tvistlosning_pagar', 'Omständigheten är föremål för tvistlösning utanför domstol. Avtalet får inte sägas upp på den grunden.'],
+  ['_provning_saknas', 'Registrera dagens prövning av klagomål och tvistlösning för omständigheten innan uppsägningen.'],
+  ['flera_oppna_avbrottsprovningar', 'Registrera dagens prövning av klagomål och tvistlösning för omständigheten innan uppsägningen.'],
+  ['_provning_avser_annan_atgardsdag', 'Prövningen ska gälla uppsägningsdagen.'],
+  ['_provning_inaktuell', 'Prövningen ska vara gjord på uppsägningsdagen.'],
+  ['_provning_ofullstandig', 'Prövningen saknar underlag eller prövning av tillämplig lag.'],
+  ['_provning_avser_annan_omstandighet', 'Prövningen gäller en annan omständighet än den uppsägningen grundas på.'],
+  ['manuellt_beslut_saknas', 'Den som prövat omständigheten har inte beslutat att gå vidare.'],
 ]
 
 function supplierTerminationMessage(error: unknown): string {
   const text = error instanceof Error ? error.message : ''
+  // C01/C05-spärren kan ange flera hinder samtidigt; alla visas.
+  const blocked = /supplier_termination_blocked:([A-Za-z0-9_,]+)/.exec(text)?.[1].split(',')
+  if (blocked) {
+    const messages = blocked.map(gap => SUPPLIER_TERMINATION_MESSAGES.find(([code]) => gap.endsWith(code))?.[1])
+    if (messages.every(Boolean)) return [...new Set(messages)].join(' ')
+    return 'Uppsägningen är spärrad tills omständigheten har prövats mot klagomål och tvistlösning.'
+  }
   return SUPPLIER_TERMINATION_MESSAGES.find(([code]) => text.includes(code))?.[1]
     ?? 'Uppsägningen kunde inte registreras. Kontrollera avtalet och försök igen.'
 }

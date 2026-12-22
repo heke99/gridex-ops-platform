@@ -1,4 +1,4 @@
-// r443: C02, C06, C03, C04, C07, C08
+// r443: C01, C05, C02, C06, C03, C04, C07, C08
 // R44.3 rad 98 (C02, EL 11 kap. 2 §) och 102 (C06, L 16 kap. 2 §). Den dokumenterade
 // bedömningen (väsentlighet, skälig tid, rättelse, varning, skaderisk, uppmaningens dag)
 // och betalningsuppmaningens egna bevis registreras av en behörig användare genom
@@ -7,6 +7,7 @@
 // kvalificerings-RPC:n och routningen efter den rättsliga spärren är testersättningar.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
+import { DISCONNECTION_FRESHNESS_TABLES_SQL } from './helpers/disconnectionFreshnessTables'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
@@ -26,6 +27,7 @@ function from(table: string) {
     const where = filters.map(([col, op, value]) => {
       if (op === 'is') return `${col} IS NULL`
       if (op === 'in') { params.push(value); return `${col} = ANY($${params.length})` }
+      if (op === 'gt') { params.push(value); return `${col} > $${params.length}` }
       params.push(value); return `${col} = $${params.length}`
     }).join(' AND ')
     if (mode === 'insert') {
@@ -39,7 +41,10 @@ function from(table: string) {
       await db.query(`UPDATE public.${table} SET ${sets}${where ? ` WHERE ${where}` : ''}`, params)
       return { data: null, error: null }
     }
-    const rows = (await db.query<Row>(`SELECT ${columns} FROM public.${table}${where ? ` WHERE ${where}` : ''}${limit ? ` LIMIT ${limit}` : ''}`, params)).rows
+    let rows: Row[]
+    try {
+      rows = (await db.query<Row>(`SELECT ${columns} FROM public.${table}${where ? ` WHERE ${where}` : ''}${limit ? ` LIMIT ${limit}` : ''}`, params)).rows
+    } catch (error) { return { data: null, error: { message: error instanceof Error ? error.message : String(error) } } }
     const json = JSON.parse(JSON.stringify(rows)) as Row[]
     return { data: single ? json[0] ?? null : json, error: null }
   }
@@ -49,6 +54,7 @@ function from(table: string) {
     insert: (value: Row) => { mode = 'insert'; patch = value; return q },
     eq: (col: string, value: unknown) => { filters.push([col, 'eq', value]); return q },
     in: (col: string, value: unknown) => { filters.push([col, 'in', value]); return q },
+    gt: (col: string, value: unknown) => { filters.push([col, 'gt', value]); return q },
     is: (col: string) => { filters.push([col, 'is', null]); return q },
     order: () => q,
     limit: (n: number) => { limit = n; return q },
@@ -108,6 +114,7 @@ beforeAll(async () => {
     CREATE TABLE public.customers (id uuid PRIMARY KEY, company_id uuid NOT NULL, customer_type text DEFAULT 'private', email text, full_name text, company_name text);
     CREATE TABLE public.audit_logs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, actor_user_id uuid, entity_type text NOT NULL,
       entity_id text NOT NULL, action text NOT NULL, old_values jsonb, new_values jsonb, metadata jsonb);
+    ${DISCONNECTION_FRESHNESS_TABLES_SQL}
   `)
   for (const file of ['20261212510000_customer_legal_records', '20261222200000_customer_disconnection_reviews',
     '20261222200100_customer_disconnection_review_rule', '20261222200400_customer_disconnection_assessment']) {
@@ -393,6 +400,99 @@ describe('C06/C07/C08 från 2027-01-01 och över årsskiftet', () => {
       companyId: A, environment: 'test', messageRow: queued, executionActorUserId: executor, admissionAt: '2026-12-10T09:00:00Z' } as never))
       .rejects.toThrow('C02_vasentlighet_ej_styrkt')
   })
+})
+
+describe('C01/C02 annan orsak medan en underrättelse om betalningsuppmaning är öppen', () => {
+  const day = '2026-12-10'
+  async function protectedNotice(reference = 'D1', contractId: string | null = contract) {
+    return recordCustomerLegalEvent({ companyId: A, kind: 'social_services_notice', customerId: cust, contractId, meteringPointId: point,
+      occurredOn: '2026-11-08', actorUserId: actor, details: { municipalityCode: '0180', paymentDemandReference: reference,
+        paymentDemandSentOn: '2026-11-08', protectedCustomer: true, chosenMeasure: 'avbrott' } })
+  }
+  it('orsaken annan går inte förbi skyddad kund eller ärendet när underrättelsen gäller samma avtal', async () => {
+    await protectedNotice()
+    await review(day, payment())
+    const [paymentQueue, paymentSend] = await both(day)
+    expect(paymentQueue).toContain('avbrott_for_skyddad_kund')
+    expect(paymentSend).toContain('avbrott_for_skyddad_kund')
+    await review(day)
+    const [otherQueue, otherSend] = await both(day)
+    expect(otherQueue).toContain('avbrott_for_skyddad_kund')
+    expect(otherSend).toEqual(otherQueue)
+    // Ärendet jämförs också: en prövning av ett annat ärende än underrättelsens spärrar.
+    await review(day, { matter: 'D9' })
+    const [queueOther] = await both(day)
+    expect(queueOther).toEqual(expect.arrayContaining(['avbrott_for_skyddad_kund', 'C01_provning_avser_annat_arende']))
+  }, 30_000)
+
+  it('underrättelse utan avtal täcker avtalet; utan öppen underrättelse prövas bara bedömningen', async () => {
+    await protectedNotice('D1', null)
+    await review(day)
+    const [queueNull] = await both(day)
+    expect(queueNull).toContain('avbrott_for_skyddad_kund')
+    await db().exec(`UPDATE customer_legal_records SET closed_at = now()`)
+    expect(await both(day)).toEqual(['queued', 'qualified'])
+  }, 30_000)
+})
+
+describe('C01/C05 betalning, kreditering, bestridande eller nytt ärende efter prövningen', () => {
+  const day = '2026-12-10'
+  // Ändringen sker efter prövningen och före nästa prövning (verklig tid i databasen).
+  const after = `clock_timestamp()`
+  const before = `(SELECT created_at - interval '1 second' FROM customer_disconnection_reviews WHERE superseded_at IS NULL)`
+  beforeEach(async () => { await db().exec('DELETE FROM invoice_export_items; DELETE FROM customer_invoices; DELETE FROM customer_cases') })
+
+  it('en faktura som betalas, krediteras eller bestrids efter prövningen håller kö och sändning', async () => {
+    for (const insert of [
+      `INSERT INTO invoice_export_items (company_id, customer_id, customer_contract_id, status, provider_status, updated_at) VALUES ('${A}','${cust}','${contract}','sent','paid',${after})`,
+      `INSERT INTO invoice_export_items (company_id, customer_id, customer_contract_id, status, provider_status, updated_at) VALUES ('${A}','${cust}','${contract}','sent','partially_paid',${after})`,
+      `INSERT INTO invoice_export_items (company_id, customer_id, customer_contract_id, status, provider_status, updated_at) VALUES ('${A}','${cust}',NULL,'disputed','unpaid',${after})`,
+      `INSERT INTO invoice_export_items (company_id, customer_id, customer_contract_id, status, provider_status, updated_at) VALUES ('${A}','${cust}','${contract}','credited',NULL,${after})`,
+      `INSERT INTO customer_invoices (company_id, customer_id, customer_contract_id, status, updated_at) VALUES ('${A}','${cust}','${contract}','paid',${after})`,
+      `INSERT INTO customer_invoices (company_id, customer_id, contract_id, status, updated_at) VALUES ('${A}','${cust}','${contract}','credited',${after})`,
+    ]) {
+      await review(day)
+      expect(await both(day)).toEqual(['queued', 'qualified'])
+      await db().exec(insert)
+      expect(await both(day)).toEqual([['betalningsstatus_andrad_efter_provning'], ['betalningsstatus_andrad_efter_provning']])
+      // En ny prövning efter ändringen krävs och räcker.
+      await new Promise(resolve => setTimeout(resolve, 5))
+      await review(day)
+      expect(await both(day)).toEqual(['queued', 'qualified'])
+      await db().exec('DELETE FROM invoice_export_items; DELETE FROM customer_invoices')
+    }
+  }, 30_000)
+
+  it('ändringar före prövningen, i annat avtal, annat bolag eller utan betalningsstatus håller inte', async () => {
+    await review(day)
+    await db().exec(`
+      INSERT INTO invoice_export_items (company_id, customer_id, customer_contract_id, status, provider_status, updated_at) VALUES
+        ('${A}','${cust}','${contract}','sent','paid',${before}),
+        ('${A}','${cust}','${id(99)}','sent','paid',${after}),
+        ('${A}','${cust}','${contract}','sent','overdue',${after}),
+        ('${B}','${cust}','${contract}','sent','paid',${after});
+      INSERT INTO customer_invoices (company_id, customer_id, customer_contract_id, status, updated_at) VALUES
+        ('${A}','${cust}','${contract}','overdue',${after}), ('${B}','${cust}','${contract}','paid',${after});
+      INSERT INTO customer_cases (company_id, customer_id, created_at) VALUES ('${A}','${cust}',${before}), ('${B}','${cust}',${after});`)
+    expect(await both(day)).toEqual(['queued', 'qualified'])
+  }, 30_000)
+
+  it('ett nytt kundärende efter prövningen håller kö och sändning tills en ny prövning gjorts', async () => {
+    await review(day)
+    await db().exec(`INSERT INTO customer_cases (company_id, customer_id, created_at) VALUES ('${A}','${cust}',${after})`)
+    expect(await both(day)).toEqual([['kundarende_efter_provning'], ['kundarende_efter_provning']])
+    await new Promise(resolve => setTimeout(resolve, 5))
+    await review(day)
+    expect(await both(day)).toEqual(['queued', 'qualified'])
+  }, 30_000)
+
+  it.each(['invoice_export_items', 'customer_invoices', 'customer_cases'])('håller när %s inte kan läsas', async table => {
+    await review(day)
+    await db().exec(`ALTER TABLE ${table} RENAME TO ${table}_unavailable`)
+    try {
+      expect(await both(day)).toEqual([['efterhandskontroll_kunde_inte_lasas'], ['efterhandskontroll_kunde_inte_lasas']])
+    } finally { await db().exec(`ALTER TABLE ${table}_unavailable RENAME TO ${table}`) }
+  }, 30_000)
 })
 
 describe('formuläret på sidan för hävningsunderlag till kön', () => {

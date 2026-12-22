@@ -25,7 +25,9 @@ export default function SwitchT24Panel({ companyId, switchRequestId, hasOwnZ03, 
   const reasons = !observed ? [] : [
     ...(observed.request !== 'Z03L' ? ['Byte vid inflyttning prövas inte automatiskt.'] : []),
     ...(!observed.normalProcess ? ['Bytet är inte registrerat som ett normalt byte.'] : []),
-    ...(!observed.workingDaySource ? ['Att bytet gjordes på en normal arbetsdag är inte styrkt.'] : []),
+    ...(!observed.workingDaySource ? ['Att bytet gjordes på en normal arbetsdag är inte styrkt.']
+      : observed.steps.length && !observed.workingDayVerified
+        ? ['Minst ett steg ligger inte på en vardag enligt kalendern, eller utanför kalenderns år. Bytet utreds.'] : []),
     ...(missing.length ? [`Steg saknas: ${missing.map(step => `1.${step}`).join(', ')}.`] : []),
   ]
   return <section aria-labelledby="t24-title" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -34,6 +36,7 @@ export default function SwitchT24Panel({ companyId, switchRequestId, hasOwnZ03, 
       <p className="mt-2 text-sm text-slate-700">
         {observed && STATUS[observed.status] ? STATUS[observed.status] : 'Utfallet kan inte bedömas ännu.'} Bevakningen av nätägarens bekräftelse och kvittenser ersätter inget steg.
       </p>
+      {observed?.workingDaySource && <p className="mt-2 text-sm text-slate-700">Arbetsdag enligt: {observed.workingDaySource}</p>}
       {reasons.length > 0 && <ul className="mt-2 list-disc pl-5 text-sm text-slate-700">{reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}
       {observed && observed.steps.length > 0 && <table className="mt-4 w-full text-left text-sm">
         <caption className="sr-only">Registrerade steg</caption>

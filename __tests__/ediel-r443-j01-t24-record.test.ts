@@ -2,6 +2,7 @@
 // R44.3 rad 119 (J01). Stegen 1.13–1.19 registreras genom den ordinarie serveråtgärden på
 // bytessidan för bolagets eget utskickade Z03. Processen härleds ur det sparade ärendet,
 // originalmeddelandet och dess intent i samma bolag; varje rad ger en revisionsrad.
+// Arbetsdagen avgörs av registrets vardagskalender (lag 1930:173), vars källa sparas på processen.
 // Migreringarna 20261222200200 och 200500 körs i PGlite; bara inloggningen och
 // bolagsprövningen mot användaren är testersättningar.
 import { readFileSync } from 'node:fs'
@@ -83,7 +84,7 @@ vi.mock('@/lib/tenant/entityGuards', () => ({ assertCompanyAccessForGuard: async
 import { renderToStaticMarkup } from 'react-dom/server'
 import { recordSwitchT24StepAction } from '@/app/admin/operations/switches/[id]/t24-actions'
 import SwitchT24Panel, { readSwitchT24Observation } from '@/components/admin/operations/SwitchT24Panel'
-import { ensureSwitchT24Process, observeSwitchT24ForSwitch } from '@/lib/ediel/operations/switchT24Evidence'
+import { ensureSwitchT24Process, observeSwitchT24ForSwitch, T24_WORKING_DAY_SOURCE } from '@/lib/ediel/operations/switchT24Evidence'
 
 vi.setConfig({ testTimeout: 30_000 })
 const db = () => port.db as PGlite
@@ -133,33 +134,64 @@ const seven = ['2027-01-12T09:00:00+01:00', '2027-01-12T09:10:00.5+01:00', '2027
   '2027-01-12T15:00:00+01:00', '2027-01-12T20:00:00+01:00', '2027-01-13T08:59:59.999999+01:00']
 
 describe('J01 registrering av tekniska steg på bytessidan', () => {
-  it('stegen sparas med ursprunglig tid för bolagets eget byte och visas på sidan; utan styrkt arbetsdag utreds bytet', async () => {
+  it('stegen sparas med ursprunglig tid för bolagets eget byte och visas på sidan med arbetsdagens källa', async () => {
     as(A, actor)
     const switchId = await ownSwitch()
     for (const [i, at] of seven.entries()) await step(switchId, 13 + i, at)
     const observed = await observeSwitchT24ForSwitch(A, switchId)
-    expect(observed).toMatchObject({ request: 'Z03L', normalProcess: true, workingDaySource: null, status: 'investigate', missingSteps: [] })
+    expect(observed).toMatchObject({ request: 'Z03L', normalProcess: true, workingDaySource: T24_WORKING_DAY_SOURCE,
+      workingDayVerified: true, status: 'within', missingSteps: [] })
+    expect(T24_WORKING_DAY_SOURCE).toContain('1930:173')
     expect(observed!.steps.map(s => s.occurred_at)).toEqual(seven)
     const html = renderToStaticMarkup(SwitchT24Panel({ companyId: A, switchRequestId: switchId, hasOwnZ03: true, canRecord: true, observed: await readSwitchT24Observation(A, switchId, true) }))
     expect(html).toContain('2027-01-13T08:59:59.999999+01:00')
-    expect(html).toContain('Att bytet gjordes på en normal arbetsdag är inte styrkt.')
+    expect(html).toContain('Arbetsdag enligt: Lag (1930:173) 2 §')
+    expect(html).toContain('Stegen 1.13–1.19 slutfördes inom 24 timmar.')
     expect(html).not.toContain('Registrera steg')
     const audit = (await db().query<{ entity_type: string; actor_user_id: string }>(
       `SELECT entity_type, actor_user_id FROM audit_logs WHERE company_id=$1 ORDER BY entity_type`, [A])).rows
     expect(audit.filter(row => row.entity_type === 'ediel_switch_t24_step')).toHaveLength(7)
     expect(audit.filter(row => row.entity_type === 'ediel_switch_t24_process')).toHaveLength(1)
     expect(new Set(audit.map(row => row.actor_user_id))).toEqual(new Set([actor]))
-  })
+  }, 30_000)
 
-  it('med styrkt arbetsdag ger samma steg inom eller över 24 timmar', async () => {
+  it('arbetsdagen avgörs av kalendern: inom eller över 24 timmar på vardagar, utreds på helg, helgdag och utanför kalendern', async () => {
     as(A, actor)
-    const within = await ownSwitch(), late = await ownSwitch()
-    for (const [i, at] of seven.entries()) await step(within, 13 + i, at)
-    for (const [i, at] of [...seven.slice(0, 6), '2027-01-13T09:00:00.000001+01:00'].entries()) await step(late, 13 + i, at)
-    await db().exec(`UPDATE ediel_switch_t24_processes SET working_day_source = 'arbetsdagskalender 2027 v.2' WHERE company_id = '${A}'`)
-    expect((await observeSwitchT24ForSwitch(A, within))?.status).toBe('within')
-    expect((await observeSwitchT24ForSwitch(A, late))?.status).toBe('late')
-  })
+    const run = async (times: string[]) => {
+      const switchId = await ownSwitch()
+      for (const [i, at] of times.entries()) await step(switchId, 13 + i, at)
+      return observeSwitchT24ForSwitch(A, switchId)
+    }
+    expect((await run(seven))?.status).toBe('within')
+    expect((await run([...seven.slice(0, 6), '2027-01-13T09:00:00.000001+01:00']))?.status).toBe('late')
+    // Fredag 15 januari till lördag 16 januari 2027: sista steget på en lördag.
+    const weekend = ['2027-01-15T12:00:00+01:00', '2027-01-15T12:10:00+01:00', '2027-01-15T13:00:00+01:00', '2027-01-15T14:00:00+01:00',
+      '2027-01-15T15:00:00+01:00', '2027-01-15T20:00:00+01:00', '2027-01-16T08:00:00+01:00']
+    expect(await run(weekend)).toMatchObject({ status: 'investigate', workingDayVerified: false })
+    // Trettondedag jul 2027 (onsdag) är en helgdag.
+    expect(await run(seven.map(at => at.replace('2027-01-12', '2027-01-06').replace('2027-01-13', '2027-01-07'))))
+      .toMatchObject({ status: 'investigate', workingDayVerified: false })
+    // 2031 ligger utanför kalenderns år: ingen källa avgör dagen.
+    expect(await run(seven.map(at => at.replace('2027-01-12', '2031-01-14').replace('2027-01-13', '2031-01-15'))))
+      .toMatchObject({ status: 'investigate', workingDayVerified: false })
+    const html = renderToStaticMarkup(SwitchT24Panel({ companyId: A, switchRequestId: 'x', hasOwnZ03: true, canRecord: false,
+      observed: await run(weekend.map(at => at.replace('2027-01-15', '2027-02-19').replace('2027-01-16', '2027-02-20'))) }))
+    expect(html).toContain('Minst ett steg ligger inte på en vardag enligt kalendern')
+  }, 30_000)
+
+  it('en process utan sparad eller med annan arbetsdagskälla utreds', async () => {
+    as(A, actor)
+    // Processer sparade före kalenderkällan saknar källa; en okänd källa godtas inte heller.
+    for (const source of [null, 'arbetsdagskalender 2027 v.2']) {
+      const switchId = await ownSwitch()
+      await db().query(`INSERT INTO ediel_switch_t24_processes (id, company_id, environment, switch_request_id, point_id, legal_sender_id,
+        legal_receiver_id, original_message_id, li, request, normal_process, working_day_source)
+        SELECT gen_random_uuid(), s.company_id, 'test', s.id::text, s.metering_point_id::text, '12345', '54321', s.outbound_z03_message_id::text,
+          'LI-ALT', 'Z03L', true, $2 FROM supplier_switch_requests s WHERE s.id = $1`, [switchId, source])
+      for (const [i, at] of seven.entries()) await step(switchId, 13 + i, at)
+      expect(await observeSwitchT24ForSwitch(A, switchId)).toMatchObject({ workingDaySource: source, status: 'investigate', workingDayVerified: false })
+    }
+  }, 30_000)
 
   it('saknat steg visas och kan registreras; samma steg en gång; omkörning ger samma process', async () => {
     as(A, actor)
@@ -180,7 +212,6 @@ describe('J01 registrering av tekniska steg på bytessidan', () => {
     as(A, actor)
     const moveIn = await ownSwitch(A, 'LK', 'move_in')
     for (const [i, at] of seven.entries()) await step(moveIn, 13 + i, at)
-    await db().exec(`UPDATE ediel_switch_t24_processes SET working_day_source = 'arbetsdagskalender' WHERE company_id = '${A}'`)
     const observed = await observeSwitchT24ForSwitch(A, moveIn)
     expect(observed).toMatchObject({ request: 'Z03LK', normalProcess: false, status: 'investigate' })
     // Ett byte utan eget Z03 får ingen process.
