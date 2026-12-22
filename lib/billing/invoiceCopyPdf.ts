@@ -6,6 +6,7 @@ import { buildLinesPdfBuffer, customerContractTypeLabel, wrapPdfLines, type PdfL
 import type { FrozenGroupInvoiceDocument } from '@/lib/billing/frozenGroupInvoiceDocument'
 import { stableSnapshotJson } from '@/lib/billing/invoiceApprovalSnapshot'
 import { consumerPriceLines, describedWithTerm, orePerKwh } from '@/lib/billing/consumerPriceDisplay'
+import { ESTIMATED_INVOICE_NOTICE, ESTIMATED_INVOICE_TITLE, hasEstimatedConsumption } from '@/lib/billing/estimatedConsumptionText'
 import { isConsumerInvoiceCustomer } from '@/lib/billing/invoicePaymentPeriod'
 import { readFrozenInvoiceLegalInformation } from '@/lib/billing/invoiceLegalInformation'
 import { readFrozenInvoiceDelivery } from '@/lib/billing/invoiceDistribution'
@@ -183,6 +184,11 @@ export function buildInvoiceCopyLines(input: InvoiceCopyInput): PdfLine[] {
   push(invoiceTitle(invoice), 'title')
   push('Kopia av utfärdad faktura', 'small')
   push('')
+  if (hasEstimatedConsumption(input.groupDocument ? input.groupDocument.sites.flatMap(documentSite => documentSite.pricing) : input.lines)) {
+    push(ESTIMATED_INVOICE_TITLE.toUpperCase(), 'heading')
+    lines.push(...wrapPdfLines(ESTIMATED_INVOICE_NOTICE))
+    push('')
+  }
   push('SÄLJARE', 'heading')
   push(seller.legalName)
   for (const line of seller.addressLines) push(line)
@@ -204,6 +210,7 @@ export function buildInvoiceCopyLines(input: InvoiceCopyInput): PdfLine[] {
   if (text(invoice.invoice_reference)) push(`Fakturareferens: ${text(invoice.invoice_reference)}`)
   push(`Fakturadatum: ${issued}`)
   push(`Förfallodag: ${due}`)
+  if (input.groupDocument?.paymentReference) push(`Betalningsreferens: ${input.groupDocument.paymentReference}`)
   const periodStart = isoDate(invoice.period_start), periodEnd = isoDate(invoice.period_end)
   if (periodStart && periodEnd) push(`Period: ${periodStart} - ${periodEnd}`)
   const facility = text(site?.facility_id) ?? text(meteringPoint?.ediel_metering_point_id) ?? text(meteringPoint?.metering_point_id)

@@ -33,6 +33,8 @@ export type ConsumptionEstimate = {
   referenceEnd: string | null;
   intervals: EstimatedInterval[];
   estimatedKwh: number;
+  /** The annual consumption the profile was spread from; only for annual_consumption_profile. */
+  annualKwh?: number;
 };
 
 type SourceRow = { start: number; end: number; kwh: number };
@@ -240,7 +242,7 @@ export function estimateFromHistory(input: {
   // 3. Annual consumption from intake with a monthly profile.
   if (input.annualKwh && input.annualKwh > 0) {
     const annual = input.annualKwh;
-    return finish(
+    return { ...finish(
       "annual_consumption_profile",
       slots,
       (slot) => {
@@ -251,7 +253,7 @@ export function estimateFromHistory(input: {
         return annual * MONTHLY_CONSUMPTION_SHARE[month] * ((slot.end - slot.start) / monthMs);
       },
       null,
-    );
+    ), annualKwh: annual };
   }
   return null;
 }
