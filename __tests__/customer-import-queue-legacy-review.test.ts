@@ -25,6 +25,11 @@ vi.mock('@/lib/tenant/scope', () => ({
 vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: ports.audit }))
 vi.mock('@/lib/supabase/server', () => ({
   createSupabaseServerClient: async () => ({
+    // The list for a reader who may not import: the same batches, without the file name.
+    rpc: (name: string, args: { p_company_id: string }) => {
+      expect(name).toBe('gridex_customer_import_batches_v1')
+      return ports.read('customer_import_batches', '*', { companyId: args.p_company_id, batchIds: [] }, 25)
+    },
     from: (table: string) => ({
       select: (columns: string) => ({
         eq: (key: string, companyId: string) => {
@@ -133,4 +138,12 @@ it('shows company selection to a tenant reader with no active selection', async 
   expect(await renderPage()).toContain('Välj bolag för att visa importgranskning')
   expect(ports.read).not.toHaveBeenCalled()
   expect(ports.audit).not.toHaveBeenCalled()
+})
+
+it('visar filnamnet bara för den som får importera', async () => {
+  setupRows([legacyRow])
+  expect(await renderPage()).not.toContain('Syntetisk import')
+  ports.context.mockResolvedValue({ companyId: 'company-a', isPlatformAdmin: false, roles: [], permissions: ['customers.read', 'customers.write'] })
+  setupRows([{ ...legacyRow, status: 'created' }])
+  expect(await renderPage()).toContain('Syntetisk import')
 })

@@ -239,11 +239,14 @@ describe('r443 main align prod NOT NULL', () => {
     const ddl = migration.slice(start, migration.indexOf('$_$;', start) + '$_$;'.length)
     const guard = /\n  -- r443: ett byte har alltid en ny leverantör[^\n]*\n  if nullif\(btrim\(p_request->>'incoming_supplier_name'\), ''\) is null then\n    raise exception 'supplier_switch_incoming_supplier_required' using errcode = '23502';\n  end if;\n/
     expect(ddl).toMatch(guard)
+    // R19: prövningen av en skyddad kund (20261223570000) följer med, för begäran och för ett befintligt byte.
+    const customerChecks = /\n(  -- R19 \(20261223570000\)[^\n]*\n)? +perform gridex_protected_customers\.assert_caller_v1\(p_company_id, [^\n]*\);/g
+    expect(ddl.match(customerChecks)).toHaveLength(2)
     const schemaStart = schema.indexOf('CREATE FUNCTION public.gridex_create_supplier_switch_v1(')
     const schemaDdl = schema.slice(schemaStart, schema.indexOf('$_$;', schemaStart) + '$_$;'.length)
     // Efter regenerering av schema.sql bär schemats funktion redan kravet; mains funktion är
     // densamma utan det.
-    expect(ddl.replace(guard, '').replace('CREATE OR REPLACE FUNCTION', 'CREATE FUNCTION')).toBe(schemaDdl.replace(guard, ''))
+    expect(ddl.replace(guard, '').replace(customerChecks, '').replace('CREATE OR REPLACE FUNCTION', 'CREATE FUNCTION')).toBe(schemaDdl.replace(guard, '').replace(customerChecks, ''))
 
     const pg = new PGlite()
     db = pg
@@ -251,7 +254,9 @@ describe('r443 main align prod NOT NULL', () => {
         automation_key text, status text not null default 'draft', customer_id uuid not null, incoming_supplier_name text not null);
       create table public.supplier_switch_events (id serial primary key, switch_request_id uuid not null, event_type text,
         event_status text, message text, payload jsonb, company_id uuid, created_by uuid);
-      create function public.gridex_assert_switch_writer_v1(p_company_id uuid) returns void language sql as $$ select $$;`)
+      create function public.gridex_assert_switch_writer_v1(p_company_id uuid) returns void language sql as $$ select $$;
+      create schema gridex_protected_customers;
+      create function gridex_protected_customers.assert_caller_v1(uuid, uuid) returns void language sql as $$ select $$;`)
     await pg.exec(ddl)
     const call = (request: Record<string, unknown>) => pg.query<{ r: { request: Record<string, unknown>; existing: boolean } }>(
       `select public.gridex_create_supplier_switch_v1($1, $2, '{}') r`, [COMPANY, JSON.stringify(request)])

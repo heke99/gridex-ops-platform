@@ -11,7 +11,7 @@ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDataba
 import reviewed from './fixtures/protected-customer-catalogue.json'
 
 const names = (groups: { reason: string; names: string[] }[]) => groups.flatMap(group => group.names.map(name => name.includes('.') && !name.includes('(') || /^\w+\.\w+\(/.test(name) ? name : `public.${name}`)).sort()
-const TABLES = names(reviewed.tables), FUNCTIONS = names(reviewed.functions)
+const TABLES = names(reviewed.tables), FUNCTIONS = names(reviewed.functions), UNANSWERED = names(reviewed.unanswered)
 let db: PGlite
 const column = async (sql: string) => (await db.query<{ name: string }>(sql)).rows.map(row => row.name)
 const READABLE = `pg_class c join pg_namespace n on n.oid = c.relnamespace where (n.nspname = 'public' or n.nspname like 'gridex%') and has_schema_privilege('authenticated', n.oid, 'usage')
@@ -21,7 +21,7 @@ beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   const migrations = fs.readdirSync('supabase/migrations').filter(name => /^\d{14}_.*\.sql$/.test(name) && name >= '20261222').sort()
   for (const name of migrations) await db.exec(fs.readFileSync(`supabase/migrations/${name}`, 'utf8'))
-  await db.exec(fs.readFileSync(`supabase/migrations/${migrations.find(name => name.startsWith('20261223570000'))}`, 'utf8'))
+  await db.exec(fs.readFileSync(`supabase/migrations/${migrations.find(name => name.startsWith('20261223580000'))}`, 'utf8'))
 }, 600_000)
 afterAll(async () => { await db.close() })
 
@@ -49,13 +49,13 @@ describe('varje läsbar tabell, vy och funktion är prövad (R19)', { timeout: 6
   })
 
   it('varje undantag har ett skäl och står en gång', () => {
-    for (const group of [...reviewed.tables, ...reviewed.functions]) expect(group.reason.length).toBeGreaterThan(20)
-    expect([new Set(TABLES).size, new Set(FUNCTIONS).size]).toEqual([TABLES.length, FUNCTIONS.length])
+    for (const group of [...reviewed.tables, ...reviewed.functions, ...reviewed.unanswered]) expect(group.reason.length).toBeGreaterThan(20)
+    expect([new Set(TABLES).size, new Set(FUNCTIONS).size, new Set(UNANSWERED).size]).toEqual([TABLES.length, FUNCTIONS.length, UNANSWERED.length])
   })
 })
 
 describe('svepning med en märkt skyddad kund (R19)', { timeout: 300_000 }, () => {
-  type Result = { reader: string; kind: string; name: string; protected_hit: boolean; neighbour_hit: boolean; error: string | null }
+  type Result = { reader: string; kind: string; name: string; protected_hit: boolean; neighbour_hit: boolean; error: string | null; answered: boolean }
   let results: Result[] = []
   const seen = (reader: string, kind: string, key: 'protected_hit' | 'neighbour_hit') => results.filter(row => row.reader === reader && row.kind === kind && row[key]).map(row => row.name).sort()
 
@@ -81,12 +81,26 @@ describe('svepning med en märkt skyddad kund (R19)', { timeout: 300_000 }, () =
   })
 
   it('en vanlig medarbetare ser inte märkningen någonstans', () => {
-    const allowed = (name: string) => TABLES.includes(name) || FUNCTIONS.includes(name)
+    // Importens rad läses av den som får importera, och det får den här medarbetaren.
+    const allowed = (name: string) => name === 'public.customer_import_batches' || TABLES.includes(name) || FUNCTIONS.includes(name)
     expect(seen('ordinary', 'table', 'protected_hit').filter(name => !allowed(name))).toEqual([])
     expect(seen('ordinary', 'function', 'protected_hit').filter(name => !allowed(name))).toEqual([])
     // Vyer över företagsuppgifter: marknadens aktörer, avtalsutbud och bolagets egna texter.
     expect(seen('ordinary', 'view', 'protected_hit').filter(name => !/actor|grid_owner|tenant_|spot_|contract_catalog/.test(name))).toEqual([])
     expect(results.filter(row => row.reader === 'anon' && row.protected_hit).map(row => row.name).filter(name => !allowed(name) && !/actor|grid_owner|tenant_|spot_|public_contract/.test(name))).toEqual([])
+  })
+
+  it('en funktion som aldrig svarade räknas inte som godkänd: den står i listan med vad som är prövat i stället', () => {
+    const called = results.filter(row => row.kind === 'function' && row.reader !== 'anon'), short = (name: string) => name.replace(/^(\w+)\.\1\./, '$1.')
+    const never = [...new Set(called.map(row => short(row.name)))].filter(name => !called.some(row => short(row.name) === name && row.answered)).sort()
+    expect(never.filter(name => !UNANSWERED.includes(name)), 'Ge svepningen argument som funktionen svarar på, eller för in den under unanswered med vad som är prövat').toEqual([])
+    expect(UNANSWERED.filter(name => !never.includes(name)), 'Svarar nu; ta bort ur unanswered').toEqual([])
+    // En nekad funktion som prövar kunden nekar just för kunden, inte av något annat skäl.
+    const gated = ['gridex_verify_power_of_attorney_v1', 'gridex_transfer_metering_point_customer_v1', 'gridex_energy_sharing_register_v1', 'gridex_energy_sharing_add_point_v1', 'gridex_energy_sharing_transition_v1',
+      'gridex_create_supplier_switch_v1', 'gridex_transition_supplier_switch_v1', 'gridex_finalize_supplier_switch_v1', 'ediel_contract_intake_scope_v1', 'ediel_list_contract_original_sources_v1',
+      'ediel_read_contract_original_source_v1', 'ediel_read_signed_brp_declaration_v1', 'ediel_signed_brp_declaration_scope_v1', 'ediel_read_supply_rescission_artifact_v1', 'ediel_supply_rescission_scope_v1']
+    const refused = (reader: string, name: string) => /skyddad: protected_customer_handler_required/.test(called.find(row => row.reader === reader && row.name.includes(`.${name}(`))?.error ?? '')
+    for (const name of gated) expect([name, refused('ordinary', name), refused('handler', name)]).toEqual([name, true, false])
   })
 
   it('en vanlig kund syns som förut, och den behöriga handläggaren ser båda', () => {
@@ -130,5 +144,95 @@ describe('svepning med en märkt skyddad kund (R19)', { timeout: 300_000 }, () =
     }
     expect(await customers('ordinary')).toEqual([neighbour])
     expect(await customers('handler')).toHaveLength(3)
+  })
+
+  describe('meddelanden utan koppling till en kund', () => {
+    const text = (id: string) => `(select ${id})`
+    const as = async <T>(reader: string, sql: string) => {
+      await db.exec(`select sweep.sign_in('${reader}'); set role authenticated`)
+      try { return (await db.query<T>(sql)).rows } finally { await db.exec('reset role') }
+    }
+    const loose = (who: string) => text(`sweep.id('${who}', 'ediel_messages-3')`), looseMail = text(`sweep.id('granne', 'manual_inbound_messages-3')`)
+    const visible = async (reader: string, table: string, id: string) => (await as(reader, `select id from public.${table} where id = ${id}`)).length === 1
+
+    it('är dolda utan behörigheten, med allt som lästs ur dem; tid och referens lämnas ut', async () => {
+      for (const who of ['skyddad', 'granne']) expect([await visible('ordinary', 'ediel_messages', loose(who)), await visible('handler', 'ediel_messages', loose(who))]).toEqual([false, true])
+      expect([await visible('ordinary', 'manual_inbound_messages', looseMail), await visible('handler', 'manual_inbound_messages', looseMail)]).toEqual([false, true])
+      for (const table of ['ediel_inbound_cases', 'ediel_business_errors', 'ediel_business_references', 'ediel_masterdata_reconciliation_items', 'ediel_message_intents', 'ediel_energy_sharing_s_inbound']) {
+        const id = text(`sweep.id('granne', '${table}-3')`)
+        expect([table, await visible('ordinary', table, id), await visible('handler', table, id)]).toEqual([table, false, true])
+      }
+      for (const table of ['ediel_messages', 'manual_inbound_messages']) {
+        const waiting = await as<Record<string, unknown>>('ordinary', `select * from public.gridex_protected_customer_undecided_v1('${table}')`)
+        expect(waiting.length).toBeGreaterThanOrEqual(2)
+        expect(Object.keys(waiting[0]).sort()).toEqual(['company_id', 'id', 'received_at'])
+        expect(await as('handler', `select * from public.gridex_protected_customer_undecided_v1('${table}')`)).toEqual([])
+      }
+      const hidden = (reader: string, table: string, id: string) => as(reader, `select * from public.gridex_protected_customer_hidden_rows_v1('${table}', array[${id}])`).then(rows => rows.length)
+      expect([await hidden('ordinary', 'ediel_messages', loose('granne')), await hidden('handler', 'ediel_messages', loose('granne')), await hidden('ordinary', 'manual_inbound_messages', looseMail)]).toEqual([1, 0, 1])
+      const file = async (reader: string, id: string) => (await db.query<{ a: string }>(`select public.gridex_protected_file_access_v1(sweep.id('x','company'), sweep.id('x','${reader}'), ${id}) ->> 'access' as a`)).rows[0].a
+      expect([await file('ordinary', loose('granne')), await file('handler', loose('granne')), await file('ordinary', looseMail)]).toEqual(['denied', 'none', 'denied'])
+    })
+
+    it('syns när kopplingen är avgjord, och en kvittens följer meddelandet den svarar på', async () => {
+      await db.exec('begin')
+      try {
+        await db.exec(`set local session_replication_role = replica;
+          insert into public.ediel_messages(id, company_id, direction, message_family, message_code, related_message_id) select '7c000000-0000-4000-8000-000000000001', sweep.id('x', 'company'), 'inbound', 'CONTRL', 'CONTRL', sweep.id('granne', 'ediel_messages-3');
+          insert into public.ediel_messages(id, company_id, direction, message_family, message_code, related_message_id) select '7c000000-0000-4000-8000-000000000002', sweep.id('x', 'company'), 'inbound', 'CONTRL', 'CONTRL', sweep.id('granne', 'ediel_messages')`)
+        const [ack, ownAck] = [`'7c000000-0000-4000-8000-000000000001'`, `'7c000000-0000-4000-8000-000000000002'`]
+        expect([await visible('ordinary', 'ediel_messages', ack), await visible('ordinary', 'ediel_messages', ownAck)]).toEqual([false, true])
+        // Ett ärende kopplar meddelandet: först till den skyddade kunden, sedan till grannen.
+        const decide = (who: string) => db.exec(`update public.ediel_inbound_cases set customer_id = sweep.id('${who}', 'customers') where id = sweep.id('granne', 'ediel_inbound_cases-3')`)
+        await decide('skyddad')
+        expect(await visible('ordinary', 'ediel_messages', loose('granne'))).toBe(false)
+        await decide('granne')
+        expect([await visible('ordinary', 'ediel_messages', loose('granne')), await visible('ordinary', 'ediel_messages', ack)]).toEqual([true, true])
+      } finally { await db.exec('rollback') }
+    })
+
+    it('syns som förut i ett bolag utan skyddad kund', async () => {
+      await db.exec('begin')
+      try {
+        await db.exec('set local session_replication_role = replica; update public.customer_protected_identities set revoked_at = now() where revoked_at is null')
+        for (const [table, id] of [['ediel_messages', loose('granne')], ['manual_inbound_messages', looseMail], ['ediel_inbound_cases', text(`sweep.id('granne', 'ediel_inbound_cases-3')`)]]) expect([table, await visible('ordinary', table, id)]).toEqual([table, true])
+        expect(await as('ordinary', `select * from public.gridex_protected_customer_undecided_v1('ediel_messages')`)).toEqual([])
+      } finally { await db.exec('rollback') }
+    })
+
+    it('importens filnamn läses av den som får importera; övriga får listan utan filnamn', async () => {
+      const batches = () => as<{ file_name: string }>('ordinary', 'select file_name from public.customer_import_batches')
+      expect((await batches()).length).toBeGreaterThan(0)
+      await db.exec('begin')
+      try {
+        await db.exec(`delete from public.role_permissions where role_key = 'svep_ordinary' and permission_key = 'customers.write'`)
+        expect(await batches()).toEqual([])
+        const list = await as<Record<string, unknown>>('ordinary', `select * from public.gridex_customer_import_batches_v1(sweep.id('x', 'company'))`)
+        expect(list.length).toBeGreaterThan(0)
+        expect(JSON.stringify(list)).not.toMatch(/ZQ|file_name/)
+      } finally { await db.exec('rollback') }
+    })
+
+    it('originalet till en kunds livshändelse i gallringsarkivet kräver behörigheten', async () => {
+      await db.exec('begin')
+      try {
+        // Rollprövningen för gallring har egna prov. Här prövas bara kunden.
+        await db.exec(`set local session_replication_role = replica;
+          create or replace function gridex_ediel_retention.decision_evidence_read_actor_v1(c uuid, actor uuid, k text) returns void language sql as 'select';
+          create or replace function gridex_ediel_retention.decision_evidence_actor_v1(c uuid, actor uuid, k text, operation text) returns void language sql as 'select';
+          update gridex_customer_life_events.inbound_classifications set source_sha256 = encode(sha256(source_original), 'hex')`)
+        const read = async (reader: string, who: string) => {
+          await db.exec('savepoint s')
+          try {
+            await db.exec(`select sweep.sign_in('${reader}'); set role authenticated`)
+            const { rows: [row] } = await db.query<{ d: { documentBase64: string } }>(`select public.ediel_read_retention_decision_original_v1(sweep.id('x','company'), sweep.id('x','${reader}'), 'life_event_classification_source_original_bytes',
+              sweep.id('${who}', 'inbound_classifications'), true) as d`)
+            await db.exec('reset role')
+            return Buffer.from(row.d.documentBase64, 'base64').toString().includes(`ZQ${who}-namn`)
+          } catch (error) { await db.exec('rollback to savepoint s; reset role'); return (error as Error).message }
+        }
+        expect([await read('ordinary', 'skyddad'), await read('ordinary', 'granne'), await read('handler', 'skyddad')]).toEqual(['protected_customer_handler_required', true, true])
+      } finally { await db.exec('rollback') }
+    })
   })
 })

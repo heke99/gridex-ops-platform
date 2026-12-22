@@ -151,6 +151,31 @@ const LINKS: Record<string, readonly string[]> = {
   outbound_requests: ['site_id', 'customer_site_id', 'metering_point_id', 'customer_case_id', 'grid_owner_information_request_id', 'source_id'],
   manual_inbound_messages: ['request_id'],
 }
+/**
+ * A message or mail nobody has linked to a customer may concern a protected one. In a company with a
+ * registered protected customer it is hidden until it is linked, unless the reader has the permission.
+ * The database decides (20261223580000); a row that names its customer is never asked about.
+ */
+const UNDECIDED = new Set(['ediel_messages', 'manual_inbound_messages', 'ediel_unresolved_items', 'inbound_email_messages'])
+const ROW_ID = `${OWNER}_row`
+
+async function undecidedRows(table: string, ids: string[]): Promise<ReadonlySet<string>> {
+  const { url, serviceRoleKey } = getSupabaseServiceEnv()
+  const args = { p_table: table, p_ids: ids }
+  try {
+    // The reader's own session, so the database sees whose permission it is.
+    const { createSupabaseServerClient } = await import('@/lib/supabase/server')
+    const { data, error } = await (await createSupabaseServerClient() as unknown as { rpc: (name: string, args: object) => PromiseLike<{ data: unknown; error: unknown }> })
+      .rpc('gridex_protected_customer_hidden_rows_v1', args)
+    if (!error && Array.isArray(data)) return new Set(data.map(String))
+  } catch { /* No signed-in reader: asked below as nobody, who has no permission. */ }
+  const response = await fetch(new URL('/rest/v1/rpc/gridex_protected_customer_hidden_rows_v1', url), { method: 'POST', body: JSON.stringify(args),
+    headers: { apikey: serviceRoleKey, authorization: `Bearer ${serviceRoleKey}`, 'content-type': 'application/json' } })
+  const hidden = response.ok ? await response.json() as unknown : null
+  if (!Array.isArray(hidden)) throw new Error('protected_customer_scope_unavailable')
+  return new Set(hidden.map(String))
+}
+
 const CONTROL = new Set(['select', 'order', 'limit', 'offset', 'columns', 'on_conflict'])
 const COMPARES = /^(not\.)?(eq|neq|gt|gte|lt|lte|like|ilike|match|imatch|in|fts|plfts|phfts|wfts)[.(]/
 /** Published texts and the companies themselves hold no customers. Public pages that read them stay cacheable. */
@@ -185,12 +210,17 @@ export async function protectedCustomerFetch(input: RequestInfo | URL, init?: Re
   if (restricted.size === 0) return fetch(input, init)
 
   const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
+  const undecided = !isFunction && UNDECIDED.has(table)
   let added = false
+  if (undecided && !CUSTOMER_OWNED_TABLES.has(table)) {
+    const select = url.searchParams.get('select')
+    if (select && !/(^|,)\*(,|$)/.test(select) && !/\.(sum|avg|min|max|count)\(\)|(^|,)count\(\)/.test(select)) { url.searchParams.set('select', `${select},${ROW_ID}:id`); added = true }
+  }
   if (!isFunction && (table === 'customers' || CUSTOMER_OWNED_TABLES.has(table))) {
     const column = table === 'customers' ? 'id' : 'customer_id'
     const select = url.searchParams.get('select')
     if (select && !/(^|,)\*(,|$)/.test(select) && !/\.(sum|avg|min|max|count)\(\)|(^|,)count\(\)/.test(select)) {
-      url.searchParams.set('select', [select, `${OWNER}:${column}`, ...(LINKS[table] ?? []).map((link, index) => `${OWNER}_${index}:${link}`)].join(','))
+      url.searchParams.set('select', [select, `${OWNER}:${column}`, ...(LINKS[table] ?? []).map((link, index) => `${OWNER}_${index}:${link}`), ...(undecided ? [`${ROW_ID}:id`] : [])].join(','))
       added = true
     }
     // A name, number or address never finds the row, and the row does not count.
@@ -208,7 +238,19 @@ export async function protectedCustomerFetch(input: RequestInfo | URL, init?: Re
   headers.delete('content-encoding')
   const reply = (body: string) => new Response(body || null, { status: response.status, statusText: response.statusText, headers })
   if (!text) return reply(text)
-  const masked = maskProtectedCustomers(JSON.parse(text) as unknown, restricted, { page: scope.page, links, ...(isFunction ? {} : { table }) })
+  let answer = JSON.parse(text) as unknown
+  if (undecided) {
+    const rows = (Array.isArray(answer) ? answer : [answer]).filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object')
+    const idOf = (row: Record<string, unknown>) => String(row[ROW_ID] ?? row.id ?? '')
+    const linked = (row: Record<string, unknown>) => Boolean(row.customer_id ?? row[OWNER]) || (LINKS[table] ?? []).some((link, index) => row[`${OWNER}_${index}`] ?? row[link])
+    const ids = [...new Set(rows.filter(row => !linked(row)).map(idOf).filter(id => UUID.test(id)))]
+    const hidden = ids.length ? await undecidedRows(table, ids) : new Set<string>()
+    if (hidden.size) {
+      const hide = (row: unknown) => row && typeof row === 'object' && hidden.has(idOf(row as Record<string, unknown>)) ? maskRow(row as Record<string, unknown>, { page: scope.page, nameIsPersonal: true }) : row
+      answer = Array.isArray(answer) ? answer.map(hide) : hide(answer)
+    }
+  }
+  const masked = maskProtectedCustomers(answer, restricted, { page: scope.page, links, ...(isFunction ? {} : { table }) })
   if (added) for (const row of Array.isArray(masked) ? masked : [masked]) if (row && typeof row === 'object') {
     for (const key of Object.keys(row)) if (key.startsWith(OWNER)) delete (row as Record<string, unknown>)[key]
   }

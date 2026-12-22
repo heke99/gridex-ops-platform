@@ -109,6 +109,8 @@ vi.mock('@/lib/supabase/service', () => ({
 }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
   from, auth: { getUser: async () => ({ data: { user: { id: 'operator', email: 'operator@example.invalid' } } }) },
+  // The import list for a reader who may not import comes from a function that takes the company.
+  rpc: async (name: string, args: { p_company_id: string }) => { io.reads.push({ table: name, filters: [['company_id', args.p_company_id]] } as never); return { data: [], error: null } },
 }) }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => React.createElement('header') }))
 vi.mock('next/link', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement('span', null, children) }))

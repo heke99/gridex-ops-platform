@@ -1,3 +1,4 @@
+import { undecidedMessages } from '@/components/admin/undecidedMessages'
 import { readFacilityRequestDiagnostics } from '@/lib/customers/facilityRequestDiagnostics'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -148,6 +149,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
     inboundByRequest.set(row.request_id, list)
   }
 
+  const undecided = await undecidedMessages({ table: 'manual_inbound_messages' })
   const unresolvedCount = recentInbound.filter((row) => row.resolution_status !== 'matched').length
 
   return (
@@ -324,6 +326,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
             </table>
           </div>
         </section>
+        {undecided}
       </main>
     </div>
   )

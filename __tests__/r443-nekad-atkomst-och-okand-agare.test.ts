@@ -2,13 +2,13 @@
 // Rad 166: nekad åtkomst loggas minimerat, och databasens RLS håller uppgifter utan
 // känd ägare borta från bolagen. Riktiga rutter, riktiga vakter, riktiga klienter och
 // riktiga databasfunktioner och policyer ur supabase/schema.sql i PGlite. Syntetiska data.
-import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { getManualMailReviewDetail, getManualMailReviewQueue } from '@/lib/inbound-mail/manualMailReviewQueue'
 import { createNativeRestStack } from './helpers/nativeRestStack'
+import { applyProtectedCustomerRegister } from './helpers/protectedCustomerRegister'
 
 const stack = createNativeRestStack()
 vi.mock('server-only', () => ({}))
@@ -28,8 +28,7 @@ let servicesGET: typeof import('@/app/api/ediel/services/commands/route').GET
 beforeAll(async () => {
   await stack.start(async db => {
     // Svaren maskeras för skyddade kunder (R19), så registret måste finnas.
-    for (const file of ['20261223500000_customer_protected_identity_grid_binding.sql', '20261223520000_protected_customer_read_and_partner_hold.sql', '20261223530000_protected_customer_message_guards.sql'])
-      await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
+    await applyProtectedCustomerRegister(db)
     await db.exec(`set session_replication_role = replica;
 insert into public.companies(id, name, status) values ('${companyA}', 'Bolag A', 'active'), ('${companyB}', 'Bolag B', 'active');
 insert into auth.users(id, email, email_confirmed_at) select u::uuid, 'person-' || right(u, 2) || '@example.invalid', now() from unnest(array['${adminA}','${adminB}','${clerkB}','${reviewer}']) u;
@@ -116,15 +115,17 @@ describe('IN.16 nekad åtkomst loggas minimerat', { timeout: 30_000 }, () => {
     expect((await denials()).map(row => row.entity_id)).toEqual(['invalid_reference'])
   })
 
-  it('bolagen läser inte loggen över nekanden; plattformsadministratören gör det', async () => {
+  it('loggen över nekanden läses inte med en egen session, bara genom tjänsten', async () => {
     stack.signIn(adminB, companyB)
     expect((await readExport()).status).toBe(403)
-    const visible = async () => (await (await createSupabaseServerClient()).from('audit_logs').select('id').eq('action', 'access_denied')).data?.length
-    expect(await visible()).toBe(0)
+    const visible = async () => (await (await createSupabaseServerClient()).from('audit_logs').select('id').eq('action', 'access_denied')).error?.code
+    // 20261223570000: tabellen är stängd för egna sessioner; appen läser den genom tjänsten.
+    expect(await visible()).toBe('42501')
     stack.signIn(adminA, companyA)
-    expect(await visible()).toBe(0)
+    expect(await visible()).toBe('42501')
     stack.signIn(reviewer)
-    expect(await visible()).toBe(1)
+    expect(await visible()).toBe('42501')
+    expect(await denials()).toHaveLength(1)
   })
 })
 
@@ -140,7 +141,7 @@ describe('IN.16 uppgifter utan känd ägare syns inte för något bolag', { time
     expect(await getManualMailReviewDetail(client, user === adminA ? mailB : mailA)).toBeNull()
     // Räkning och filter på NULL-ägare avslöjar inte heller att brevet finns.
     expect((await client.from('manual_inbound_messages').select('id', { count: 'exact', head: true }).is('company_id', null)).count).toBe(0)
-    expect((await client.from('audit_logs').select('id').in('id', [auditUnknown, auditA])).data).toEqual([])
+    expect((await client.from('audit_logs').select('id').in('id', [auditUnknown, auditA])).error?.code).toBe('42501')
     expect(stack.calls.at(-1)?.role).toBe('authenticated')
     expect(stack.unsupported).toEqual([])
   })

@@ -3,17 +3,16 @@
 // sig, varje bolag får bara sin egen fil och inget bolag når råbrevet. Riktig MIME-tolkning,
 // granskningssida, server action, rutter, vakter, klienter, databasfunktioner och RLS ur
 // supabase/schema.sql plus framåtmigreringen i PGlite. Endast syntetiska data.
-import { readdirSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseMimeSource } from '@/lib/inbound-mail/manualMailboxPoller'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { createNativeRestStack } from './helpers/nativeRestStack'
+import { applyProtectedCustomerRegister } from './helpers/protectedCustomerRegister'
 
 const MIGRATION = readFileSync('supabase/migrations/20261223400100_manual_mail_attachment_decisions.sql', 'utf8')
-const migration = (version: string) => readFileSync(`supabase/migrations/${readdirSync('supabase/migrations').find(name => name.startsWith(version))}`, 'utf8')
-const SKYDDAD_KUND = ['20261222100000', '20261222200000', '20261222200100', '20261222200400', '20261223200100', '20261223200300', '20261223500000', '20261223520000', '20261223530000', '20261223540000', '20261223550000', '20261223560000']
 const stack = createNativeRestStack()
 vi.mock('server-only', () => ({}))
 vi.mock('next/headers', () => ({ cookies: async () => stack.cookieStore }))
@@ -43,7 +42,7 @@ beforeAll(async () => {
     await db.exec(MIGRATION)
     await db.exec(MIGRATION) // omkörning är tillåten
     // R19: en bilaga är begränsad tills kunden är kopplad. Samma läsfunktioner som i drift.
-    for (const version of SKYDDAD_KUND) await db.exec(migration(version))
+    await applyProtectedCustomerRegister(db, ['20261223400100'])
     await db.exec(`set session_replication_role = replica;
 insert into public.companies(id, name, status, lifecycle_status, is_active) values ('${companyA}', 'Bolag Alfa', 'active', 'active', true), ('${companyB}', 'Bolag Beta', 'active', 'active', true), ('${closed}', 'Stängt bolag', 'closed', 'closed', false);
 insert into auth.users(id, email_confirmed_at) select u::uuid, now() from unnest(array['${adminA}','${adminB}','${clerkA}','${reviewer}']) u;

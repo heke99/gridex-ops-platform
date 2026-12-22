@@ -4,12 +4,12 @@
 // SQL-funktionerna (supabase/schema.sql plus radens migrationer i PGlite).
 // Utbytt gräns: inloggningen, Reacts anropsminne per sidvisning, PDF-lagringen och nätet mot Capway.
 import { AsyncLocalStorage } from 'node:async_hooks'
-import fs from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ReactElement } from 'react'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { applyProtectedCustomerRegister } from './helpers/protectedCustomerRegister'
 import { selectAs } from './helpers/twoTenantNativeSql'
 
 const io = vi.hoisted(() => {
@@ -88,10 +88,7 @@ const audited = async (action: string, user: string) => (await rows(`select 1 fr
 beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   const db = io.db
-  for (const file of ['20261223500000_customer_protected_identity_grid_binding.sql', '20261223520000_protected_customer_read_and_partner_hold.sql',
-    '20261223530000_protected_customer_message_guards.sql', '20261223540000_protected_customer_billing_partner.sql']) {
-    await db.exec(fs.readFileSync(`supabase/migrations/${file}`, 'utf8'))
-  }
+  await applyProtectedCustomerRegister(db)
   await db.exec('alter role service_role with bypassrls; grant usage on schema extensions to service_role; grant execute on all functions in schema extensions to service_role')
   // The seed rows of the correction and retention journals are not part of the schema export.
   await db.exec('alter table public.customer_sites disable trigger e035_process_after_write')

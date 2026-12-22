@@ -1,4 +1,5 @@
 // app/admin/ediel/ai-list/page.tsx
+import { undecidedMessages } from '@/components/admin/undecidedMessages'
 import Link from 'next/link'
 import { randomUUID } from 'node:crypto'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -259,6 +260,7 @@ export default async function AdminEdielAiListPage({searchParams}: {searchParams
      .order('created_at', {ascending: false}).limit(100),
    canPrepare ? readSelection(supabase, companyId, await searchParams ?? {}) : null,
  ])
+ const undecided = await undecidedMessages({ table: 'ediel_messages', companyId, family: 'AI_LIST' })
  const aiMessages = ((readData(messagesResult) ?? []) as EdielMessageRow[]).filter(row => row.message_family === 'AI_LIST')
 
  return (
@@ -464,6 +466,7 @@ export default async function AdminEdielAiListPage({searchParams}: {searchParams
  </table>
  </div>
  </section>
+ {undecided}
  </div>
  </div>
  )

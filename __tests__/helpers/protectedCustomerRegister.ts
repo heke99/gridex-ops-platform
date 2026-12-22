@@ -4,11 +4,11 @@
 import fs from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 
-const VERSIONS = ['20261222100000', '20261222200000', '20261222200100', '20261222200400', '20261223200100', '20261223200300', '20261223400100',
-  '20261223500000', '20261223520000', '20261223530000', '20261223540000', '20261223550000', '20261223560000']
+/** The chain up to the last migration of the register. The later ones build on tables from the whole of it. */
+const FIRST = '20261222100000', LAST = '20261223580000'
 
 /** `applied`: versions the test has already run itself. */
 export async function applyProtectedCustomerRegister(db: PGlite, applied: readonly string[] = []): Promise<void> {
-  const names = fs.readdirSync('supabase/migrations')
-  for (const version of VERSIONS) if (!applied.includes(version)) await db.exec(fs.readFileSync(`supabase/migrations/${names.find(name => name.startsWith(version))}`, 'utf8'))
+  const names = fs.readdirSync('supabase/migrations').filter(name => /^\d{14}_.*\.sql$/.test(name) && name.slice(0, 14) >= FIRST && name.slice(0, 14) <= LAST && !applied.includes(name.slice(0, 14)))
+  for (const name of names.sort()) await db.exec(fs.readFileSync(`supabase/migrations/${name}`, 'utf8'))
 }

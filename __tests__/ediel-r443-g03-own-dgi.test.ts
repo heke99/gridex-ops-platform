@@ -49,8 +49,8 @@ vi.mock('@/lib/supabase/service', () => ({
       select: (columns: string) => ({
         eq: (column: string, value: unknown) => ({
           maybeSingle: async () => {
-            if (table !== 'manual_inbound_messages' || columns !== 'id,attachments' || column !== 'id') throw Error(table)
-            const { rows } = await ports.db!.query('SELECT id,attachments FROM manual_inbound_messages WHERE id=$1', [value])
+            if (table !== 'manual_inbound_messages' || columns !== 'id,company_id,attachments' || column !== 'id') throw Error(table)
+            const { rows } = await ports.db!.query('SELECT id,company_id,attachments FROM manual_inbound_messages WHERE id=$1', [value])
             return { data: rows[0] ?? null, error: null }
           },
         }),

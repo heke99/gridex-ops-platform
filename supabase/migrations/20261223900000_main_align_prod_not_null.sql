@@ -25,7 +25,8 @@
 -- kolumner; finns någon NULL-rad stoppas migreringen. Saknad tabell eller kolumn stoppar
 -- också. Hela DO-blocket är en sats, så ett stopp lämnar även del 1 och 2 ogjorda. Idempotent.
 -- Del 4, efter blocket: gridex_create_supplier_switch_v1 kräver en ny leverantör
--- (supplier_switch_incoming_supplier_required) i stället för att lita på en default.
+-- (supplier_switch_incoming_supplier_required) i stället för att lita på en default. Prövningen
+--- av en skyddad kund (20261223570000) behålls.
 --
 -- Prod: del 1-3 är en no-op utom att prods vilseledande default 'Gridex' på
 -- supplier_switch_requests.incoming_supplier_name tas bort (den tillskrev varje tenants byte
@@ -277,6 +278,8 @@ declare
   v_columns text;
 begin
   perform public.gridex_assert_switch_writer_v1(p_company_id);
+  -- R19 (20261223570000): en skyddad kunds byte kräver behörig handläggare.
+  perform gridex_protected_customers.assert_caller_v1(p_company_id, (p_request->>'customer_id')::uuid);
 
   if v_key is not null then
     select * into v_existing
@@ -288,6 +291,7 @@ begin
         'in_progress', 'sent', 'waiting_response', 'awaiting_confirmation', 'confirmed')
     limit 1;
     if found then
+      perform gridex_protected_customers.assert_caller_v1(p_company_id, v_existing.customer_id);
       return jsonb_build_object('request', to_jsonb(v_existing), 'existing', true);
     end if;
   end if;

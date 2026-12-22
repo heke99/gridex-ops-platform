@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
 import { createNativeRestStack } from './helpers/nativeRestStack'
+import { applyProtectedCustomerRegister } from './helpers/protectedCustomerRegister'
 
 const stack = createNativeRestStack()
 vi.mock('server-only', () => ({}))
@@ -21,8 +22,7 @@ const alfa = uid(0xa), beta = uid(0xb), handler = uid(0xa1), ordinary = uid(0xa2
 const person = uid(0xc1), neighbour = uid(0xc2), foreignPerson = uid(0xc3)
 const site = uid(0xf1), openSite = uid(0xf2), foreignSite = uid(0xf3), point = uid(0xe1), openPoint = uid(0xe2), foreignPoint = uid(0xe3)
 const contract = uid(0x51), openContract = uid(0x52), foreignContract = uid(0x53), mail = uid(0x61), document = uid(0x71)
-const MIGRATIONS = ['20261222100000', '20261222200000', '20261222200100', '20261222200400', '20261223200100', '20261223200300', '20261223400100',
-  '20261223500000', '20261223520000', '20261223530000', '20261223540000', '20261223550000', '20261223560000']
+const REPEATED = ['20261223530000', '20261223540000', '20261223550000', '20261223560000', '20261223570000', '20261223580000']
 const file = (version: string) => fs.readFileSync(`supabase/migrations/${fs.readdirSync('supabase/migrations').find(name => name.startsWith(version))}`, 'utf8')
 const PDF = '%PDF-1.7 Fullmakt Skyddet Testperson'
 const attachment = { mimePart: 1, filename: 'fullmakt-skyddet-testperson.pdf', contentType: 'application/pdf', contentBase64: Buffer.from(PDF).toString('base64'),
@@ -53,9 +53,9 @@ const GUARDED: [string, string, Record<string, string>][] = [
 
 beforeAll(async () => {
   await stack.start(async db => {
-    for (const version of MIGRATIONS) await db.exec(file(version))
+    await applyProtectedCustomerRegister(db)
     // The new ones can be run again.
-    for (const version of MIGRATIONS.slice(-4)) await db.exec(file(version))
+    for (const version of REPEATED) await db.exec(file(version))
     // Journal triggers that also run in replica mode need seed rows outside the schema export.
     for (const table of ['customer_sites', 'metering_points', 'customer_contracts', ...GUARDED.map(([name]) => name)]) await db.exec(`alter table public.${table} disable trigger user`)
     await db.exec(`alter role service_role with bypassrls; set session_replication_role = replica`)

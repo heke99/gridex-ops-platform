@@ -174,10 +174,32 @@ describe('den gemensamma maskningen (R19)', () => {
     await get('customers?select=full_name&customer_number=eq.K-1&email=not.is.null')
     expect(asked.at(-1)!.searchParams.get('id')).toBeNull()
     await get('manual_inbound_messages?select=subject')
-    expect(asked.at(-1)!.searchParams.get('select')).toBe('subject,gx_protected_owner:customer_id,gx_protected_owner_0:request_id')
+    expect(asked.at(-1)!.searchParams.get('select')).toBe('subject,gx_protected_owner:customer_id,gx_protected_owner_0:request_id,gx_protected_owner_row:id')
     // Outside a page and outside the mask the request is untouched.
     await protectedCustomerFetch('https://db.example.test/rest/v1/customers?select=full_name')
     expect(asked.at(-1)!.search).toBe('?select=full_name')
     vi.unstubAllEnvs()
+  })
+
+  it('ett meddelande utan koppling döljs när databasen säger det; tid och referens är kvar', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://db.example.test'); vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'a'); vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 's')
+    const loose = '30000000-0000-4000-8000-000000000001', decided = '30000000-0000-4000-8000-000000000002', linked = '30000000-0000-4000-8000-000000000003'
+    const rows = [{ id: loose, created_at: '2026-12-22', raw_payload: "NAD+UD+++Anna'", customer_id: null, site_id: null }, { id: decided, raw_payload: 'x', customer_id: null, site_id: null },
+      { id: linked, raw_payload: 'y', customer_id: other, site_id: null }]
+    let session: { data: string[] | null; error: unknown } = { data: null, error: 'ingen inloggning' }, asked: unknown = null
+    vi.doMock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ rpc: async (_: string, args: unknown) => { asked = args; return session } }) }))
+    vi.stubGlobal('fetch', async (input: URL) => Response.json(String(input).includes('links_v1') ? { [hidden]: [hidden] } : String(input).includes('hidden_rows_v1') ? [loose, decided] : rows))
+    const get = withProtectedCustomerMask((query: string) => protectedCustomerFetch(`https://db.example.test/rest/v1/${query}`).then(response => response.json()))
+    const L = 'Begränsade uppgifter'
+    try {
+      // Utan inloggad läsare finns ingen behörighet: båda okopplade är dolda.
+      expect(await get('ediel_messages?select=*')).toEqual([{ ...rows[0], raw_payload: L }, { ...rows[1], raw_payload: L }, rows[2]])
+      session = { data: [loose], error: null }
+      expect(await get('ediel_messages?select=*')).toEqual([{ ...rows[0], raw_payload: L }, rows[1], rows[2]])
+      expect(asked).toEqual({ p_table: 'ediel_messages', p_ids: [loose, decided] })
+      // En behörig handläggare får ett tomt svar från databasen.
+      session = { data: [], error: null }
+      expect(await get('ediel_messages?select=*')).toEqual(rows)
+    } finally { vi.doUnmock('@/lib/supabase/server') }
   })
 })

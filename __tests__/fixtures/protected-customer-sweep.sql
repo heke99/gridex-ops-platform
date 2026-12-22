@@ -8,7 +8,7 @@
 SET row_security = on;
 SET session_replication_role = replica;
 CREATE SCHEMA sweep;
-CREATE TABLE sweep.result (reader text, kind text, name text, protected_hit boolean, neighbour_hit boolean, error text);
+CREATE TABLE sweep.result (reader text, kind text, name text, protected_hit boolean, neighbour_hit boolean, error text, answered boolean);
 CREATE TABLE sweep.fill_error (name text, who text, error text);
 CREATE TABLE sweep.allowed (rel oid, col text, value text, PRIMARY KEY (rel, col));
 
@@ -61,13 +61,16 @@ BEGIN
   END LOOP;
 END $$;
 
+/** With p_loose only messages and what is read out of them, without any link at all. */
 /** One row per table. With p_unowned the customer columns are empty and only the other links lead to the customer. */
-CREATE FUNCTION sweep.fill(who text, p_unowned boolean) RETURNS void LANGUAGE plpgsql AS $$
+CREATE FUNCTION sweep.fill(who text, p_unowned boolean, p_loose boolean DEFAULT false) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE t record; c record; cols text; vals text; v text; goal text; linked boolean; owned boolean;
 BEGIN
   FOR t IN SELECT k.oid, n.nspname, k.relname FROM pg_class k JOIN pg_namespace n ON n.oid = k.relnamespace
     WHERE k.relkind = 'r' AND (n.nspname = 'public' OR n.nspname LIKE 'gridex%')
       AND k.relname NOT IN ('customer_protected_identities', 'companies', 'user_profiles', 'company_memberships', 'admin_users', 'roles', 'permissions', 'role_permissions', 'user_roles', 'user_permissions', 'user_permission_overrides')
+      AND (NOT p_loose OR n.nspname = 'public' AND k.relname IN ('ediel_messages', 'manual_inbound_messages', 'ediel_inbound_cases', 'ediel_business_errors', 'ediel_business_references',
+        'ediel_masterdata_reconciliation_items', 'ediel_message_intents', 'ediel_energy_sharing_s_inbound', 'ediel_unresolved_items'))
     ORDER BY 2, 3 LOOP
     cols := ''; vals := ''; linked := false; owned := false;
     FOR c IN SELECT a.attname, a.attnotnull, a.atttypid, ty.typtype, ty.typcategory, format_type(a.atttypid, NULL) AS typ, a.atthasdef, a.attidentity,
@@ -78,10 +81,13 @@ BEGIN
       v := NULL; goal := coalesce(c.fk, sweep.target(c.attname));
       IF c.attidentity <> '' THEN CONTINUE; END IF;
       IF c.attname IN ('company_id', 'company', 'candidate_company_id', 'suggested_company_id', 'resolved_company_id', 'source_company_id', 'target_company_id') THEN v := quote_literal(sweep.id('x', 'company'));
-      ELSIF c.typ = 'uuid' AND c.attname = 'id' THEN v := quote_literal(sweep.id(who, t.relname || CASE WHEN p_unowned THEN '-2' ELSE '' END));
+      ELSIF c.typ = 'uuid' AND c.attname = 'id' THEN v := quote_literal(sweep.id(who, t.relname || CASE WHEN p_loose THEN '-3' WHEN p_unowned THEN '-2' ELSE '' END));
       ELSIF c.typ = 'uuid' AND c.attname ~ '(user_id|_by|actor_id|^user)$' THEN v := CASE WHEN c.attnotnull THEN quote_literal(sweep.id('x', 'other')) END;
       ELSIF goal = 'customers' AND c.attname ~ 'customer_id$' AND p_unowned THEN
-        owned := true; IF c.attnotnull THEN linked := false; EXIT; END IF;
+        owned := true; IF c.attnotnull AND NOT p_loose THEN linked := false; EXIT; END IF;
+      ELSIF p_loose AND c.typ = 'uuid' AND goal IS NOT NULL THEN
+        v := CASE WHEN goal = 'ediel_messages' AND t.relname <> 'ediel_messages' AND c.attname IN ('ediel_message_id', 'source_message_id') THEN quote_literal(sweep.id(who, 'ediel_messages-3'))
+          WHEN c.attnotnull THEN quote_literal(sweep.id(who, t.relname || c.attname || '-3')) END;
       ELSIF c.typ = 'uuid' AND goal IS NOT NULL AND NOT (goal = t.relname) THEN
         v := quote_literal(sweep.id(who, goal));
         linked := linked OR goal IN ('customer_sites', 'metering_points', 'customer_contracts', 'powers_of_attorney', 'supplier_switch_requests', 'grid_owner_data_requests', 'grid_owner_information_requests',
@@ -92,8 +98,8 @@ BEGIN
       ELSIF c.typ = 'text' AND c.attname ~ '^(entity|resource|subject|aggregate)_id$' THEN v := quote_literal(sweep.id(who, 'customers'));
       ELSIF c.allowed IS NOT NULL AND c.typ = 'text' THEN v := CASE WHEN c.attnotnull AND NOT c.atthasdef THEN quote_literal(c.allowed) END;
       ELSIF c.typ IN ('text', 'character varying') AND c.attname ~ '(_id|_status|_hash|_sha256|_type|_code|_key|_source|_version|_method|_by|_at|_kind)$|^(status|environment|direction|key|kind|locale|currency|version|priority|severity|channel|provider)$' THEN
-        v := CASE WHEN c.attnotnull AND NOT c.atthasdef THEN quote_literal('x' || who || p_unowned) END;
-      ELSIF c.typ IN ('text', 'character varying') THEN v := quote_literal(sweep.marker(who) || CASE WHEN p_unowned THEN ' 2' ELSE '' END);
+        v := CASE WHEN c.attnotnull AND NOT c.atthasdef THEN quote_literal('x' || who || CASE WHEN p_loose THEN 'loose' ELSE p_unowned::text END) END;
+      ELSIF c.typ IN ('text', 'character varying') THEN v := quote_literal(sweep.marker(who) || CASE WHEN p_loose THEN ' 3' WHEN p_unowned THEN ' 2' ELSE '' END);
       ELSIF c.typ = 'text[]' THEN v := format('ARRAY[%L]', sweep.marker(who));
       ELSIF c.typ IN ('jsonb', 'json') THEN v := quote_literal(jsonb_build_object('customer_name', sweep.marker(who), 'personal_number', sweep.marker(who), 'details', sweep.marker(who), 'technicalMessage', sweep.marker(who)));
       ELSIF c.typ = 'bytea' THEN v := format('convert_to(%L, ''UTF8'')', sweep.marker(who));
@@ -103,7 +109,7 @@ BEGIN
       END IF;
       IF v IS NOT NULL THEN cols := cols || ', ' || quote_ident(c.attname); vals := vals || ', ' || v || CASE WHEN c.typcategory IN ('D', 'N', 'E', 'A', 'I', 'R', 'U') AND c.typ NOT IN ('uuid[]', 'text[]', 'bytea') THEN '::' || c.typ ELSE '' END; END IF;
     END LOOP;
-    IF cols = '' OR (p_unowned AND NOT (owned AND linked)) THEN CONTINUE; END IF;
+    IF cols = '' OR (p_unowned AND NOT p_loose AND NOT (owned AND linked)) THEN CONTINUE; END IF;
     BEGIN EXECUTE format('INSERT INTO %I.%I (%s) VALUES (%s)', t.nspname, t.relname, substr(cols, 3), substr(vals, 3));
     EXCEPTION WHEN OTHERS THEN INSERT INTO sweep.fill_error VALUES (t.nspname || '.' || t.relname, who, SQLERRM); END;
   END LOOP;
@@ -119,8 +125,8 @@ BEGIN
       AND has_schema_privilege(n.oid, 'USAGE') AND has_any_column_privilege(c.oid, 'SELECT') ORDER BY 2, 3 LOOP
     BEGIN
       EXECUTE format('SELECT coalesce(bool_or(x::text ~* ''ZQskyddad''), false), coalesce(bool_or(x::text ~* ''ZQgranne''), false) FROM (SELECT %s FROM %I.%I) x', t.cols, t.nspname, t.relname) INTO s, g;
-      INSERT INTO sweep.result VALUES (reader, CASE WHEN t.relkind = 'v' THEN 'view' ELSE 'table' END, t.nspname || '.' || t.relname, s, g, NULL);
-    EXCEPTION WHEN OTHERS THEN INSERT INTO sweep.result VALUES (reader, CASE WHEN t.relkind = 'v' THEN 'view' ELSE 'table' END, t.nspname || '.' || t.relname, false, false, SQLERRM); END;
+      INSERT INTO sweep.result VALUES (reader, CASE WHEN t.relkind = 'v' THEN 'view' ELSE 'table' END, t.nspname || '.' || t.relname, s, g, NULL, true);
+    EXCEPTION WHEN OTHERS THEN INSERT INTO sweep.result VALUES (reader, CASE WHEN t.relkind = 'v' THEN 'view' ELSE 'table' END, t.nspname || '.' || t.relname, false, false, SQLERRM, false); END;
   END LOOP;
 END $$;
 
@@ -139,12 +145,13 @@ BEGIN
         SELECT format_type(f.types[i], NULL) AS typ, coalesce(f.proargnames[i + 1], '') AS name INTO a;
         IF a.typ = 'uuid' THEN v := quote_literal(CASE WHEN a.name ~ 'company|tenant' THEN sweep.id('x', 'company') WHEN a.name ~ 'actor|user' THEN sweep.id('x', reader)
             WHEN a.name = 'p_request_id' AND f.proname ~ 'switch' THEN sweep.id(who, 'supplier_switch_requests')
+            WHEN a.name = 'p_case_id' AND f.proname ~ 'energy_sharing' THEN sweep.id(who, 'energy_sharing_cases')
             ELSE sweep.id(who, coalesce(sweep.target(a.name), sweep.target(regexp_replace(a.name, '^p_', '')), 'customers')) END) || '::uuid';
         ELSIF i < f.pronargs - f.pronargdefaults THEN
           v := CASE WHEN a.typ = 'uuid[]' THEN format('ARRAY[%L, %L]::uuid[]', sweep.id(who, 'customers'), sweep.id(who, 'grid_owner_information_requests'))
             WHEN a.typ = 'jsonb' THEN quote_literal(jsonb_build_object('customer_id', sweep.id(who, 'customers'), 'contractId', sweep.id(who, 'customer_contracts'), 'supplyPeriodId', sweep.id(who, 'customer_supply_periods'), 'automation_key', who)) || '::jsonb'
-            WHEN a.typ = 'text' THEN CASE WHEN a.name ~ 'environment' THEN '''test''' WHEN a.name ~ 'kind' THEN '''masterdata_declaration''' ELSE '''x''' END || '::text'
-            WHEN a.typ ~ 'int|numeric|double' THEN '10::' || a.typ WHEN a.typ = 'boolean' THEN 'true' WHEN a.typ ~ 'date|timestamp' THEN 'now()::' || a.typ
+            WHEN a.typ = 'text' THEN CASE WHEN a.name ~ 'environment' THEN '''test''' WHEN a.name ~ 'kind' THEN '''masterdata_declaration''' WHEN a.name = 'p_metering_point_id' THEN '''735999000000000001''' WHEN a.name = 'p_point_type' THEN '''uttag''' ELSE '''x''' END || '::text'
+            WHEN a.typ = 'interval' THEN '''1 hour''::interval' WHEN a.name = 'p_share' THEN '0.5::numeric' WHEN a.typ ~ 'int|numeric|double' THEN '10::' || a.typ WHEN a.typ = 'boolean' THEN 'true' WHEN a.typ ~ 'date|timestamp' THEN 'now()::' || a.typ
             WHEN a.typ ~ '\[\]$' THEN '''{}''::' || a.typ ELSE 'NULL::' || a.typ END;
         END IF;
         IF v IS NULL THEN EXIT; END IF;
@@ -154,11 +161,11 @@ BEGIN
         EXECUTE format('SELECT string_agg(x::text, '' '') FROM %I.%I(%s) x', f.nspname, f.proname, substr(args, 3)) INTO answer;
         RAISE EXCEPTION USING ERRCODE = 'ZQ001', MESSAGE = coalesce(answer, '');
       EXCEPTION WHEN SQLSTATE 'ZQ001' THEN
-        hit := hit || jsonb_build_object('s' || who, SQLERRM ~* 'ZQskyddad', 'g' || who, SQLERRM ~* 'ZQgranne');
+        hit := hit || jsonb_build_object('answered', true, 's' || who, SQLERRM ~* 'ZQskyddad', 'g' || who, SQLERRM ~* 'ZQgranne');
       WHEN OTHERS THEN failure := coalesce(failure || ' / ', '') || who || ': ' || SQLERRM; hit := hit || jsonb_build_object('s' || who, SQLERRM ~* 'ZQskyddad'); END;
     END LOOP;
     INSERT INTO sweep.result VALUES (reader, 'function', f.nspname || '.' || f.sig,
-      coalesce((hit ->> 'sskyddad')::boolean, false) OR coalesce((hit ->> 'sgranne')::boolean, false), coalesce((hit ->> 'ggranne')::boolean, false) OR coalesce((hit ->> 'gskyddad')::boolean, false), left(failure, 400));
+      coalesce((hit ->> 'sskyddad')::boolean, false) OR coalesce((hit ->> 'sgranne')::boolean, false), coalesce((hit ->> 'ggranne')::boolean, false) OR coalesce((hit ->> 'gskyddad')::boolean, false), left(failure, 400), coalesce((hit ->> 'answered')::boolean, false));
   END LOOP;
 END $$;
 
@@ -181,6 +188,7 @@ INSERT INTO public.role_permissions (role_id, role_key, permission_id, permissio
   JOIN public.permissions p ON u = 'handler' OR p.key <> 'customers.protected_identity.manage';
 INSERT INTO public.user_roles (user_id, company_id, role, role_id) SELECT sweep.id('x', u), sweep.id('x', 'company'), 'svep_' || u, sweep.id('role', u) FROM unnest(ARRAY['ordinary', 'handler']) u;
 SELECT sweep.fill(who, unowned) FROM unnest(ARRAY['skyddad', 'granne']) who, unnest(ARRAY[false, true]) unowned;
+SELECT sweep.fill(who, true, true) FROM unnest(ARRAY['skyddad', 'granne']) who;
 INSERT INTO public.customer_protected_identities (company_id, customer_id, evidence_reference, evidence_date, registered_by)
   VALUES (sweep.id('x', 'company'), sweep.id('skyddad', 'customers'), 'U-1', '2026-12-01', sweep.id('x', 'handler'));
 -- States some functions ask for before they answer.
