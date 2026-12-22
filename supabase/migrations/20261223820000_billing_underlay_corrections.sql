@@ -1116,7 +1116,9 @@ BEGIN
   OR (TG_TABLE_NAME='pricing_runs' AND v_status IS DISTINCT FROM 'locked') THEN RETURN NEW; END IF;
  -- En redan skapad faktura eller export får fortsätta få ny status, till exempel krediterad.
  IF TG_OP='UPDATE' AND TG_TABLE_NAME IN ('customer_invoices','invoice_export_items','partner_exports','sources') THEN
-  IF to_jsonb(NEW)->'billing_underlay_id'=to_jsonb(OLD)->'billing_underlay_id' THEN RETURN NEW; END IF;
+  -- Men en makulerad rad kan inte bli levande igen, och en misslyckad export kan inte köas om.
+  IF to_jsonb(NEW)->'billing_underlay_id'=to_jsonb(OLD)->'billing_underlay_id' AND to_jsonb(OLD)->>'status' IS DISTINCT FROM 'cancelled'
+   AND NOT (TG_TABLE_NAME='partner_exports' AND v_status='queued' AND to_jsonb(OLD)->>'status' IS DISTINCT FROM 'queued') THEN RETURN NEW; END IF;
  END IF;
  SELECT b.billing_block_reason INTO v_reason FROM public.billing_underlays b WHERE b.id=NEW.billing_underlay_id FOR KEY SHARE;
  IF v_reason IN ('billing_underlay_replaced','billing_underlay_awaiting_month','billing_underlay_correction_review_required') THEN
@@ -1138,13 +1140,15 @@ CREATE TRIGGER billing_underlay_replaced_guard BEFORE INSERT OR UPDATE OF billin
 CREATE TRIGGER billing_underlay_replaced_guard BEFORE INSERT OR UPDATE OF billing_underlay_id,status ON public.pricing_runs FOR EACH ROW EXECUTE FUNCTION gridex_billing_source.refuse_replaced_underlay_v1();
 CREATE TRIGGER billing_underlay_replaced_guard BEFORE INSERT OR UPDATE OF billing_underlay_id ON gridex_invoice_groups.sources FOR EACH ROW EXECUTE FUNCTION gridex_billing_source.refuse_replaced_underlay_v1();
 
--- Beslutet att fakturan står fast gäller tills mätvärdena ändras igen.
+-- Beslutet att fakturan står fast gäller tills mätvärdena ändras igen, och bara så länge det finns
+-- en faktura, export eller låsning att stå fast vid. Annars ersätts underlaget som vanligt.
 CREATE FUNCTION gridex_billing_source.invoice_stands_v1(p_company uuid,p_underlay uuid) RETURNS boolean
-LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $$
+LANGUAGE sql VOLATILE SET search_path TO 'pg_catalog' AS $$
  SELECT EXISTS(SELECT FROM public.customer_operation_tasks t WHERE t.company_id=p_company AND t.task_type='billing_underlay_correction_review'
   AND t.metadata->>'billingUnderlayId'=p_underlay::text AND t.metadata#>>'{decision,kind}'='invoice_stands'
   AND NOT EXISTS(SELECT FROM gridex_billing_source.correction_journal j WHERE j.company_id=p_company AND j.underlay_id=p_underlay
    AND j.created_at>(t.metadata#>>'{decision,decidedAt}')::timestamptz))
+  AND gridex_billing_source.underlay_finance_hold_v1(p_company,p_underlay) IS NOT NULL
 $$;
 -- Nekar en ändring av ett låst underlag och anger mätpunkt och riktning, så att körningen kan
 -- hålla just den mätpunkten och spara resten.

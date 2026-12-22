@@ -24,6 +24,11 @@ afterAll(closeUnderlayDatabase)
 beforeEach(async () => { await resetUnderlays(); await seed('delete from public.audit_logs'); await seed(`update public.metering_points set product_direction = null, measurement_type = 'consumption' where id = $1`, [own.point]) })
 
 const invoice = (id: string, status = 'issued') => seed(`insert into public.customer_invoices(company_id, customer_id, billing_underlay_id, invoice_reference, status) values ($1, $2, $3::uuid, $3::uuid::text, $4)`, [A, own.id, id, status])
+/** Kör med enbart spärren mot ersatta underlag påslagen, så att det är den som svarar. */
+const onlyGuard = async (table: string, run: () => Promise<unknown>) => {
+  await db.exec(`alter table public.${table} disable trigger user; alter table public.${table} enable trigger billing_underlay_replaced_guard`)
+  try { await run() } finally { await db.exec(`alter table public.${table} enable trigger user`) }
+}
 const journal = (id: string) => one<{ n: number }>('select count(*)::int n from gridex_billing_source.correction_journal where underlay_id = $1', [id]).then((row) => row.n)
 const moved = (): Reading[] => daily(1, 30, 10).map((reading, i) => ({ ...reading, kwh: i === 0 ? 15 : i === 1 ? 5 : 10 }))
 
@@ -65,7 +70,7 @@ describe('ändrade värden på ett fakturerat underlag', () => {
     const [ready] = await calculate([month])
     await receive(daily(1, 30, 10))
     expect(await journal(ready)).toBe(30)
-    await expect(service('select gridex_billing_source.assert_invoice_sources_uncorrected_v1($1, $2)', [A, [ready]])).rejects.toThrow()
+    await expect(rows('select gridex_billing_source.assert_invoice_sources_uncorrected_v1($1, $2)', [A, [ready]])).rejects.toThrow('billing_source_correction_required')
     expect((await service<Row[]>('select public.gridex_read_billing_underlay_source_basis_v1($1, $2) r', [A, [ready]]))[0]).toMatchObject({ correctionRequired: true })
     const [recalculated] = await calculate([month])
     expect(await live()).toMatchObject([{ id: recalculated, kwh: 300 }])
@@ -96,7 +101,7 @@ describe('ändrade värden innan underlaget är fakturerat', () => {
     expect(await live()).toMatchObject([{ id: ready, kwh: 300 }])
     expect(await journal(ready)).toBeGreaterThan(0)
     expect(await tasks()).toMatchObject([{ status: 'open', reason: 'partial', was: 300, now: 150 }])
-    await expect(service('select gridex_billing_source.assert_invoice_sources_uncorrected_v1($1, $2)', [A, [ready]])).rejects.toThrow()
+    await expect(rows('select gridex_billing_source.assert_invoice_sources_uncorrected_v1($1, $2)', [A, [ready]])).rejects.toThrow('billing_source_correction_required')
   }, LIMIT)
 
   it('ett äldre månadsvärde som kommer sent ändrar varken dygnsvärden eller summa', async () => {
@@ -148,6 +153,30 @@ describe('personens beslut', () => {
     await expect(calculate([month])).rejects.toThrow('billing_source_finalized_underlay_requires_correction')
   }, LIMIT)
 
+  it.each([
+    ['fakturan makuleras', () => seed(`update public.customer_invoices set status = 'cancelled' where company_id = $1`, [A])],
+    ['månadens låsning hävs', () => seed(`delete from public.billing_period_locks where company_id = $1`, [A])],
+  ])('fakturan står fast, men sedan %s: månaden får den rätta mängden en gång', async (name, release) => {
+    const locked = name.includes('låsning')
+    await deliver(whole(500))
+    const [ready] = await calculate([month])
+    if (locked) await seed(`insert into public.billing_period_locks(company_id, billing_year, billing_month, status) values ($1, 2026, 11, 'locked')`, [A])
+    else await invoice(ready)
+    await deliver(whole(11))
+    const { id: task } = await one<{ id: string }>(`select id from public.customer_operation_tasks where task_type = 'billing_underlay_correction_review'`)
+    await decide(task, 'invoice_stands')
+    expect(await calculate([month])).toEqual([ready])
+    await release()
+    const [fresh] = await calculate([month])
+    expect(fresh).not.toBe(ready)
+    expect(await live()).toEqual([{ id: fresh, kwh: 11, source: 'normalized_metering_values' }])
+    expect(await calculate([month])).toEqual([fresh])
+    expect(await billed()).toBe(11)
+    await rows('select gridex_billing_source.assert_invoice_sources_uncorrected_v1($1, $2)', [A, [fresh]])
+    // Den makulerade fakturan på det ersatta underlaget kan inte bli levande igen.
+    if (!locked) await onlyGuard('customer_invoices', () => expect(rows(`update public.customer_invoices set status = 'issued' where billing_underlay_id = $1`, [ready])).rejects.toThrow('billing_underlay_replaced'))
+  }, LIMIT)
+
   it('fakturan är krediterad: ett nytt underlag skapas med den nya mängden, det gamla är historik', async () => {
     const { ready, changed, task } = await held('credited')
     await expect(calculate([month])).rejects.toThrow('billing_source_finalized_underlay_requires_correction')
@@ -158,8 +187,13 @@ describe('personens beslut', () => {
     expect(await live()).toEqual([{ id: fresh, kwh: 11, source: 'normalized_metering_values' }])
     expect(await audit()).toMatchObject([{ action: 'billing_underlay_correction.credited', reference: 'KR-1007' }])
     // Fakturapartnerns senare status på den krediterade fakturan går fortfarande att spara.
-    await db.exec('alter table public.customer_invoices disable trigger user; alter table public.customer_invoices enable trigger billing_underlay_replaced_guard')
-    try { await db.query(`update public.customer_invoices set status = 'credited' where billing_underlay_id = $1`, [ready]) } finally { await db.exec('alter table public.customer_invoices enable trigger user') }
+    await onlyGuard('customer_invoices', () => rows(`update public.customer_invoices set status = 'credited' where billing_underlay_id = $1`, [ready]))
+    // En misslyckad export av det krediterade underlaget kan inte köas om.
+    await seed(`insert into public.partner_exports(company_id, customer_id, billing_underlay_id, export_kind, target_system, status) values ($1, $2, $3, 'billing_underlay', 'partner', 'failed')`, [A, own.id, ready])
+    await onlyGuard('partner_exports', async () => {
+      await expect(rows(`update public.partner_exports set status = 'queued' where billing_underlay_id = $1`, [ready])).rejects.toThrow('billing_underlay_replaced')
+      await rows(`update public.partner_exports set status = 'cancelled' where billing_underlay_id = $1`, [ready])
+    })
   }, LIMIT)
 
   it.each([

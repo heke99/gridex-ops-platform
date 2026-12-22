@@ -158,7 +158,7 @@ it('a reviewed private mandate with a matching notice cannot prove its own payme
  expect(approved.status,JSON.stringify(approved)).toBe('authorized')
  const before=counts(f),calls=provider.mock.calls.length
  const result=await prepareAndQueueSupplyRescissionZ08({companyId:f.companyId,actorUserId:f.actorUserId,mandateId:String(approved.mandateId),preferredRouteId:f.routeId})
- expect(result).toEqual({status:'held',missing:['betalningsuppmaning_ej_styrkt']})
+ expect(result).toEqual({status:'held',missing:['betalningsuppmaning_ej_styrkt','avbrottsprovning_saknas']})
  expect(counts(f)).toEqual(before)
  expect(provider).toHaveBeenCalledTimes(calls)
  expect(sql(`SELECT to_jsonb(count(*)) FROM gridex_supply_rescission.outbound_operations WHERE company_id=${literal(f.companyId)}`)).toBe(0)
