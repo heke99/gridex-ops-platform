@@ -11,20 +11,9 @@ const PROVIDER = 'nordfin' as const
 let ENVIRONMENT: 'test' | 'production' = 'test'
 const must = (ok: unknown, what: string, value: unknown) => { if (!ok) throw new Error(`${what}: ${JSON.stringify(value).slice(0, 1500)}`) }
 
-/**
- * Ägarens beslut 2026-12-22: ägare och bolagsadmin får kreditera och lägga till fakturarader genom sin roll.
- * Migreringen skrivs i lag-roller; tills den finns i kedjan ges rollen samma behörigheter här. (En personlig
- * behörighet räcker inte: sidornas behörighetskontroll läser bara rollernas behörigheter.)
- */
-async function letCompanyAdminCredit(j: Journey) {
-  await j.stack.query(`insert into public.role_permissions(role_id, permission_id) select r.id, p.id from public.roles r cross join public.permissions p
-    where r.key in ('owner', 'company_admin') and p.key in ('billing_adjustment.full_credit_decide', 'billing_underlay.write') on conflict do nothing`)
-}
-
 /** Leverantören av fakturautskick, vald av bolaget, och bolagets egen fakturanummerserie. */
 export async function connectInvoicing(j: Journey, c: Company, environment: typeof ENVIRONMENT = 'test') {
   ENVIRONMENT = environment
-  await letCompanyAdminCredit(j)
   await j.actAs(c.staff, c.companyId)
   const registry = await import('@/lib/billing/providers/registry')
   await registry.selectTenantInvoiceProvider({ companyId: c.companyId, provider: PROVIDER, environment: ENVIRONMENT, actorUserId: c.staff })
