@@ -1,10 +1,9 @@
 {
- "sha": "dcda6750ee0d2e89470fe9cb9c3d9c5fffce5747",
+ "sha": "a2dd3bbe9abaa5050d22d76b5b415933373b8ee0",
  "shards": 1,
  "typecheck": false,
  "files": [
-  "__tests__/r4456-responses-any-company-status-sql.test.ts",
-  "__tests__/r4456-responses-any-company-status.test.ts"
+  "__tests__/r4456-supplier-termination-same-day.test.ts"
  ],
  "native": []
 }
