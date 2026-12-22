@@ -40,6 +40,7 @@ import {
   type PartnerMeasurementKey,
 } from './measurementRead'
 import { supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
+import { sendPartnerSigningLink } from './contractSignature'
 import { requirePartnerOfferDirection } from './offerDirection'
 import { PARTNER_VISIBLE_INVOICE_STATUSES, calendarDaysInclusive, stockholmDayStartUtc, stockholmInvoiceDate, stockholmNextDayStartUtc } from './partnerTime'
 
@@ -829,7 +830,11 @@ async function createContract(request: NextRequest) {
   try {
     const body = await readJsonObject(request, 7 * 1024 * 1024)
     assertNoTenantSelectors(body)
-    ensureKeys(body, ['customer', 'site', 'power_of_attorney'])
+    ensureKeys(body, ['customer', 'site', 'power_of_attorney', 'send_signing_link'])
+    if (body.send_signing_link !== undefined && typeof body.send_signing_link !== 'boolean') {
+      throw new SimplePartnerApiError('send_signing_link must be true or false.', 'send_signing_link_invalid', 422, 'send_signing_link')
+    }
+    const sendSigningLink = body.send_signing_link === true
     const customerBody = record(body.customer)
     const siteBody = record(body.site)
     const poaBody = record(body.power_of_attorney)
@@ -922,6 +927,8 @@ async function createContract(request: NextRequest) {
         customer: customerBody,
         site: siteBody,
         ...(poaIdempotency ? { power_of_attorney: poaIdempotency } : {}),
+        // Only present when asked for, so earlier requests keep their idempotency hash.
+        ...(sendSigningLink ? { send_signing_link: true } : {}),
       },
       execute: async () => {
         // Nothing is written yet: release the key so a corrected publication can retry it.
@@ -966,6 +973,8 @@ async function createContract(request: NextRequest) {
                 ...(poaValidity ? { valid_from: poa.valid_from ?? null, valid_until: poa.valid_until ?? null } : {}),
                 purposes: poaPurposeList }
               : null,
+            ...(sendSigningLink ? { signing_link: await sendPartnerSigningLink({
+              companyId: context.client.company_id, apiClientId: context.client.id, contractReference: data.contract_reference }) } : {}),
           },
         }
       },

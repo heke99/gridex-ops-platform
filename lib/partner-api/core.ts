@@ -28,6 +28,7 @@ import { buildPortalDatabasePage, decodePortalCursor, PortalCursorError, type Po
 import { PARTNER_API_VERSION, partnerOpenApi } from './openApi'
 import { partnerMeasurementAfterFilter, partnerMeasurementsWithinSupply, readCompletePartnerMeasurements, readPartnerSupplyWindows } from './measurementRead'
 import { supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
+import { checkPartnerPreContractInformation, sendPartnerSigningLink } from './contractSignature'
 import { requirePartnerOfferDirection } from './offerDirection'
 import { DYNAMIC_PRICE_RISK_TEXT_SHA256, DYNAMIC_PRICE_RISK_VERSION } from '@/lib/customer-legal/dynamicPriceConsent'
 import { PARTNER_VISIBLE_INVOICE_STATUSES, calendarDaysInclusive, stockholmDayStartUtc, stockholmNextDayStartUtc } from './partnerTime'
@@ -903,8 +904,23 @@ async function createContract(request: NextRequest) {
         })
         // Bind the native mutation to exactly the direction validated above.
         // Keep the historical request hash unchanged for completed retries.
-        const payload = { ...body, site: { ...record(body.site), electricity_type: siteType } }
-        const result = await withStoredPoaPdf(poaFile, () => priceConsent
+        const payload: Json = { ...body, site: { ...record(body.site), electricity_type: siteType } }
+        // Signed only when the partner states that the customer saw the quote's pre-contract
+        // information; otherwise the contract is created unsigned and the customer gets a link.
+        const information = agreement.accepted_at
+          ? await checkPartnerPreContractInformation({
+            companyId: context.client.company_id, offerReference, statement: agreement.pre_contract_information,
+            acceptedAt: new Date(String(agreement.accepted_at)).toISOString(),
+          })
+          : null
+        if (information && !information.shown) {
+          payload.agreement = agreement.distance_agreement === undefined ? {} : { distance_agreement: agreement.distance_agreement }
+        } else if (information?.shown) {
+          // The proof is stored in the same transaction as the signed contract; the quote holds the full text.
+          payload.metadata = { ...record(body.metadata), pre_contract_information: {
+            ...information.receipt, quote_reference: text(record(agreement.pre_contract_information).quote_reference) } }
+        }
+        const result = await withStoredPoaPdf(poaFile, () => priceConsent && information?.shown
           // The consent is checked and recorded for the new contract by the database (20261222700000).
           ? supabaseService.rpc('gridex_create_partner_contract_with_price_consent_v1', {
             p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: payload,
@@ -931,6 +947,13 @@ async function createContract(request: NextRequest) {
         if (Object.keys(record(created.power_of_attorney)).length && poaTransaction) {
           created.power_of_attorney = { ...record(created.power_of_attorney),
             purposes: partnerPoaPurposes(partnerPoaSignedScopes(poaTransaction, poaFacilityLookup)) }
+        }
+        if (information && !information.shown) {
+          created.contract_signature = {
+            status: 'customer_signature_required', reason: information.reason,
+            signing_link: await sendPartnerSigningLink({
+              companyId: context.client.company_id, apiClientId: context.client.id, contractReference: created.contract_reference }),
+          }
         }
         return { statusCode: 201, body: { data: created as unknown } }
       },
