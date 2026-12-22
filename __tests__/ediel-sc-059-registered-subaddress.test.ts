@@ -41,6 +41,7 @@ const companyId = id(1), gridOwnerId = id(2), actorId = id(3), platformRouteId =
 const writeIds: Record<string, string> = { communication_routes: id(6), ediel_route_profiles: id(7), company_market_party_routes: id(8) }
 let tables: Record<string, Row[]>, source: SourceQualifiedRegistryRoute, family: Family, applicationReference: string
 let projectionRecord: string, held: boolean, foreignDispatch: boolean, changedCurrentSource: boolean
+let environment: 'production' | 'test' = 'production'
 let writes: Array<{ table: string; row: Row }>, rendered: string[]
 
 // This adapter records the real callers' predicates and payloads. It supplies
@@ -126,7 +127,7 @@ function selectProjection(edielId: string, name: string, messageFamily: Family) 
 beforeEach(() => {
   vi.clearAllMocks()
   tables = { platform_actor_routes: [], grid_owners: [], ediel_actor_settings: [], communication_routes: [], ediel_route_profiles: [], company_market_party_routes: [] }
-  writes = []; rendered = []; held = false; foreignDispatch = false; changedCurrentSource = false
+  writes = []; rendered = []; environment = 'production'; held = false; foreignDispatch = false; changedCurrentSource = false
   io.from.mockImplementation(storage)
   io.rpc.mockImplementation(async (name: string, args: Row) => {
     if (name === 'ediel_registry_route_source_v1') {
@@ -142,12 +143,12 @@ beforeEach(() => {
     }
     throw Error(`SC059 unprovided RPC:${name}`)
   })
-  io.activeActor.mockImplementation(async (environment: string, company: string) => {
-    expect([environment, company]).toEqual(['production', companyId])
+  io.activeActor.mockImplementation(async (requested: string, company: string) => {
+    expect([requested, company]).toEqual([environment, companyId])
     return tables.ediel_actor_settings[0]
   })
   io.identity.mockImplementation(async (scope: Row) => {
-    expect(scope).toEqual({ companyId, environment: 'production' })
+    expect(scope).toEqual({ companyId, environment })
     return { legalEdielId: '21660', transportEdielId: '21660', roleCodes: ['electricity_supplier', 'energy_service_company'], representedByTransportAgent: false }
   })
   io.runtime.mockImplementation(async (routeId: string) => {
@@ -162,8 +163,8 @@ beforeEach(() => {
   io.fallback.mockImplementation(() => { throw Error('SC059 unexpected automatic route fallback') })
 })
 
-const materialize = () => materializeCompanyGridOwnerRoute({ companyId, gridOwnerId, platformActorRouteId: platformRouteId,
-  messageFamily: family, messageCode: family === 'PRODAT' ? 'Z01' : 'E66', environment: 'production', actorUserId: id(9) })
+const materialize = (messageCode = family === 'PRODAT' ? 'Z01' : 'E66') => materializeCompanyGridOwnerRoute({ companyId, gridOwnerId, platformActorRouteId: platformRouteId,
+  messageFamily: family, messageCode, environment, actorUserId: id(9) })
 
 async function buildContext() {
   return resolveCanonicalRouteContext({ companyId, preferredRouteId: id(6), requestType: family === 'PRODAT' ? 'customer_masterdata' : 'meter_values',
@@ -248,6 +249,18 @@ describe('SC059 registered subaddress with named frozen projection and declared 
     expect(tables.ediel_route_profiles[0]).toMatchObject({ encryption_mode: 'smime', allow_unencrypted_production: false, transport_security_mode: expected })
   })
 
+  it('UTILTS-ERR gets no route here at all, so none is encrypted by mistake: it is a receipt', async () => {
+    selectProjection('27700', 'Mjölby Kraftnät AB', 'UTILTS')
+    await expect(materialize('ERR')).rejects.toThrow('utilts_application_reference_message_unsupported:ERR')
+    expect(tables.ediel_route_profiles).toEqual([])
+  })
+  it('a UTILTS route in the test environment stays as it was', async () => {
+    selectProjection('27700', 'Mjölby Kraftnät AB', 'UTILTS'); environment = 'test'
+    for (const table of ['platform_actor_routes', 'grid_owners', 'ediel_actor_settings']) tables[table][0].environment = 'test'
+    source = { ...source, wire: { ...source.wire, environment: 'test' } } as typeof source
+    await materialize()
+    expect(tables.ediel_route_profiles[0]).toMatchObject({ message_code: 'E66', environment: 'test', encryption_mode: 'none' })
+  })
   it('holds absent current source before any operational write despite declared public verification flags', async () => {
     selectProjection('27700', 'Mjölby Kraftnät AB', 'PRODAT'); held = true
     await expect(materialize()).rejects.toThrow('ediel_registry_current_el_route_source_required')
