@@ -125,7 +125,7 @@ describe('a credit note with a compensation at 0 % VAT', () => {
     await fixture(async () => { await db.query(`update public.invoice_export_items set provider='capway_aptic' where id=$1`, [target.item]) })
     const debtRows = capwayCreditDebtRows(parseCapwayCreditDeductions(await service('public.gridex_capway_credit_deductions_v2($1,$2)', [company, target.id])))
     expect(debtRows.map(row => [row.rowPrincipalAmount, row.vatAmount])).toEqual([[60, 0], [-400, -100]])
-    const wire = (credits: typeof debtRows) => JSON.stringify([{ debts: [{ originalPrincipal: 400 + credits.reduce((s, r) => s + r.rowPrincipalAmount, 0), originalVat: 100 + credits.reduce((s, r) => s + r.vatAmount, 0),
+    const wire = (credits: typeof debtRows) => JSON.stringify([{ debts: [{ originalPrincipal: 400 + credits.reduce((s, r) => s + (r.rowPrincipalAmount ?? 0), 0), originalVat: 100 + credits.reduce((s, r) => s + (r.vatAmount ?? 0), 0),
       debtRows: [{ rowReference: '1', itemNetAmount: 400, rowPrincipalAmount: 400, vatAmount: 100, includingVAT: false }, ...credits] }] }])
     const check = (body: string) => rows('select gridex_invoice_groups.capway_credit_wire_deductions_v1($1,$2,$3)', [company, target.id, body])
     await expect(check(wire(debtRows))).resolves.toHaveLength(1)

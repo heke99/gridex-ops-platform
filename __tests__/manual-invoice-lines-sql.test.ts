@@ -112,7 +112,7 @@ beforeAll(async () => {
     for (const company of [A, B]) await insert('public.companies', { id: company, name: 'Testel', status: 'active', is_active: true, is_paused: false })
     for (const [key, company, type] of [[privateCustomer, A, 'private'], [business, A, 'business'], [foreign, B, 'private'], [association, A, 'association']]) await insert('public.customers', { id: key, company_id: company, customer_type: type, status: 'active', metadata: {} })
     for (const [key, company, customer, signed] of [[contractA, A, privateCustomer, '2026-01-02T10:00:00Z'], [unsigned, A, privateCustomer, null], [contractBusiness, A, business, '2026-01-02T10:00:00Z'], [contractB, B, foreign, '2026-01-02T10:00:00Z'], [contractAssociation, A, association, '2026-01-02T10:00:00Z']])
-      await insert('public.customer_contracts', { id: key, company_id: company, customer_id: customer, status: 'active', contract_number: `AV-${key.slice(-2)}`, signed_at: signed, energy_direction: 'consumption' })
+      await insert('public.customer_contracts', { id: key, company_id: company, customer_id: customer, status: 'active', contract_number: `AV-${String(key).slice(-2)}`, signed_at: signed, energy_direction: 'consumption' })
   })
 }, 300_000)
 afterAll(() => db?.close())
@@ -298,7 +298,7 @@ describe('until the invoice is approved', () => {
 })
 
 describe('when the contract is replaced or ends', () => {
-  const add = (key: string, value: Json) => fixture(() => insert('public.customer_contracts', { id: key, company_id: A, customer_id: privateCustomer, contract_number: `AV-${key.slice(-2)}`, signed_at: '2026-11-02T10:00:00Z', energy_direction: 'consumption', status: 'active', created_at: '2026-11-02T10:00:00Z', ...value }))
+  const add = (key: string, value: Json) => fixture(() => insert('public.customer_contracts', { id: key, company_id: A, customer_id: privateCustomer, contract_number: `AV-${String(key).slice(-2)}`, signed_at: '2026-11-02T10:00:00Z', energy_direction: 'consumption', status: 'active', created_at: '2026-11-02T10:00:00Z', ...value }))
   const settle = (company = A) => service<number>('public.gridex_settle_left_manual_invoice_lines_v1($1,$2)', [company, '2026-12-15'])
   const setContract = (key: string, set: string) => fixture(async () => { await db.exec(`update public.customer_contracts set ${set} where id='${key}'`) })
   const period = (contract: string, end: string | null) => fixture(() => insert('public.customer_supply_periods', { id: id(next += 1), company_id: A, customer_id: privateCustomer, metering_point_id: id(0x900), contract_id: contract, start_date: '2026-01-01', actual_end_date: end, status: end ? 'ended' : 'active', source: 'manual', metadata: {}, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }))
