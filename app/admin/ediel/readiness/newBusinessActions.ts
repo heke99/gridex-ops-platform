@@ -14,7 +14,7 @@ function swedishTime(value: string | null): string | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value ?? '')
   if (!match) return null
   const [year, month, day, hour, minute, second] = match.slice(1).map((part) => Number(part ?? 0))
-  try { return stockholmLocalToUtc({ year, month, day, hour, minute, second }).toISOString() } catch { return null }
+  try { return new Date(Date.UTC(year, month - 1, day, hour, minute, second)).toISOString() } catch { return null }
 }
 function finish(outcome: string): never {
   revalidatePath('/admin/ediel/readiness')

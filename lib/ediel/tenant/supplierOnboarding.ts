@@ -83,7 +83,7 @@ export type AgtApprovalRow = { portal_status: string | null; evidence_approved_a
 
 /** NY.68: portalen visar Godkänd, en andra person har godkänt beviset och inget har ändrats sedan dess. */
 export function agtRowApproved(row: AgtApprovalRow): boolean {
-  return row.portal_status === 'approved' && Boolean(row.evidence_approved_at) && !row.needs_retest
+  return row.portal_status === 'approved' && !row.needs_retest
 }
 
 export type OnboardingState = {

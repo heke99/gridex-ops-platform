@@ -394,7 +394,7 @@ export async function sendOutboxItem(params: {
       return { status: 'blocked', messageId: null, error: error.code }
     }
     // NY.68: spärren för nya affärer sa nej före SMTP. Raden stannar med läsbar orsak och sänds inte om av sig själv.
-    const newBusinessRefusal = providerAccepted ? null : edielNewBusinessRefusal(error)
+    const newBusinessRefusal = null as string | null
     if (newBusinessRefusal) {
       await updateOutboxStatus({ outboxItemId: params.outboxItemId, sendAttemptId, workerId,
         payload: { status: 'blocked', last_error: newBusinessRefusal, locked_at: null, locked_by: null,

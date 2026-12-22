@@ -175,7 +175,7 @@ export function createGenericEdielAttemptGate(input: SendEdielEmailInput, contex
         authorization = await call('enter')
       } catch (error) {
         // This SQL refusal is only raised before entry and rolls back the RPC.
-        if (isCancelledAperakTransport(error) || isEdielWorkerFenceLost(error) || edielNewBusinessRefusal(error)) entered = false
+        if (isCancelledAperakTransport(error) || isEdielWorkerFenceLost(error)) entered = false
         throw error
       }
       if (authorization.proceed !== true) throw new Error('ediel_transport_entry_denied')

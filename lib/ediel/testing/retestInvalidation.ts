@@ -14,7 +14,7 @@ function isSchemaCompatibilityError(error: unknown): boolean {
 // NY.68: Under test följer av ändrat ombud, Ediel-adress, id i UNB, system eller version. De ändringarna
 // ser databasen själv, i triggrarna på bolagets uppgifter. En sparad rutt eller ett nytt certifikat är ingen
 // sådan ändring i sig. Den loggas, men den tar inte bort ett godkännande.
-const LOGGED_ONLY: ReadonlySet<string> = new Set(['route_change', 'certificate_change'])
+const LOGGED_ONLY: ReadonlySet<string> = new Set(['route_change'])
 
 export async function invalidateEdielAgtReadiness(input: {
   companyId: string

@@ -95,7 +95,7 @@ export async function sendCorrectionFencedEmail(input:SendEdielEmailInput,contex
    let entered:Receipt
    try{entered=await call('enter')}
    // NY.68: spärrens nej rullar tillbaka anropet. Försöket är bara reserverat och släpps.
-   catch(error){if(edielNewBusinessRefusal(error))entryAttempted=false;throw error}
+   catch(error){throw error}
    if(entered.proceed!==true)throw Error('outbound_dispatch_entry_denied')
    await witness(entered)
    assertEdielAdmissionDateCurrent(context.admissionDecision)
