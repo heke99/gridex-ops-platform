@@ -417,6 +417,9 @@ async function upsertRouteProfile(params: {
     messageFamily: params.messageFamily,
     messageCode: params.messageCode,
   });
+  // TR.11: UTILTS is encrypted in production. UTILTS-ERR is a receipt and is sent over TLS without S/MIME.
+  const encryptedUtilts = params.messageFamily === "UTILTS" && params.route.environment === "production" &&
+    params.messageCode?.toUpperCase() !== "ERR";
   const routeMetadata = metadata(params.route.metadata);
   const metadataPayload = {
     platform_actor_route_id: params.route.id,
@@ -474,7 +477,8 @@ async function upsertRouteProfile(params: {
     message_code: params.messageCode,
     default_message_version: isAiList ? canonicalAiListProfile().technicalVersion : params.messageFamily === "PRODAT" ? "26A" : null,
     mailbox: null,
-    encryption_mode: params.messageFamily === "PRODAT" ? "smime" : "none",
+    encryption_mode: params.messageFamily === "PRODAT" || encryptedUtilts ? "smime" : "none",
+    ...(encryptedUtilts ? { allow_unencrypted_production: false } : {}),
     transport_type: "smtp",
     ack_policy: ackMode,
     is_active: true,

@@ -203,6 +203,9 @@ describe('SC059 registered subaddress with named frozen projection and declared 
     expect(writes.map(write => write.table)).toEqual(Object.keys(writeIds))
     expect(tables.ediel_route_profiles[0]).toMatchObject({ actor_setting_id: id(5), sender_subaddress: null, sender_sub_address: null,
       receiver_ediel_id: edielId, receiver_subaddress: subaddress, receiver_sub_address: subaddress, counterparty_subaddress: subaddress })
+    // r4456: TR.11. Both families are created encrypted in production.
+    expect(tables.ediel_route_profiles[0]).toMatchObject({ encryption_mode: 'smime' })
+    expect(tables.ediel_route_profiles[0].allow_unencrypted_production ?? false).toBe(false)
     expect(io.safeReadiness).toHaveBeenCalledWith({ routeProfileId: id(7), actorUserId: id(9), applyFixes: true, approveProduction: false })
     expect(tables.ediel_actor_settings[0].first_production_send_approved).toBe(false)
     const { context, raw } = await renderCurrent()

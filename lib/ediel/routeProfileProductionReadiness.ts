@@ -1,3 +1,4 @@
+import { certificateMessageScopeBlocker } from '@/lib/ediel/certificateScope'
 import { supabaseService } from '@/lib/supabase/service'
 import { describeCertificate, resolveOutboundRecipientCertificate, routeReceiverSubaddress } from '@/lib/ediel/security/outboundRecipientCertificate'
 import type { EdielEnvironment } from '@/lib/ediel/types'
@@ -321,10 +322,13 @@ export async function evaluateRouteProfileProductionReadiness(
     } else {
       const certEvidence = certificateEvidence(certificate)
       const certOwner = text(certEvidence.ownerEdielId)
-      const certFamily = upper(certEvidence.messageFamily)
       const certEnv = lower(certEvidence.environment)
       if (receiverId && certOwner && certOwner !== receiverId) addIssue(blockers, 'receiver_certificate_owner_mismatch', 'Mottagarcertifikatets Ediel-ID matchar inte route.', { receiverId, certOwner })
-      if (certFamily && certFamily !== family) addIssue(blockers, 'receiver_certificate_family_mismatch', 'Mottagarcertifikatet är inte för rätt meddelandefamilj.', { expected: family, actual: certFamily })
+      const familyBlocker = certificateMessageScopeBlocker(
+        { message_family: certText(certificate, 'message_family', 'messageFamily'), message_type: certText(certificate, 'message_type', 'messageType') },
+        { message_family: family, message_code: text(profile.business_code) ?? text(profile.message_code) },
+      )
+      if (familyBlocker) addIssue(blockers, 'receiver_certificate_family_mismatch', 'Mottagarcertifikatet är inte för rätt meddelandefamilj.', { expected: family, actual: certEvidence.messageFamily ?? null })
       if (certEnv && certEnv !== env) addIssue(blockers, 'receiver_certificate_environment_mismatch', 'Mottagarcertifikatet är inte för rätt miljö.', { expected: env, actual: certEnv })
       if (blockers.length === 0 || !blockers.some((issue) => issue.code.startsWith('receiver_certificate_'))) {
         updates.receiver_certificate_id = certificate.id

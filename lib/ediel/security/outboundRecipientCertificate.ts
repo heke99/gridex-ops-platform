@@ -216,7 +216,7 @@ export function outboundRecipientCertificateScopeBlocker(row: CertificateRow, in
   if (inferUsage(row) !== 'outbound_recipient') return 'receiver_certificate_usage_mismatch'
   if (!['encryption', 'both'].includes(inferPurpose(row) ?? '')) return 'receiver_certificate_purpose_mismatch'
   if (!inferOwnerEdielId(row) || normalize(inferOwnerEdielId(row)) !== normalize(input.receiverEdielId)) return 'receiver_certificate_owner_mismatch'
-  const subaddress = certificateSubaddressScopeBlocker(inferOwnerSubaddress(row), input.receiverSubaddress)
+  const subaddress = certificateSubaddressScopeBlocker(inferOwnerSubaddress(row), input.receiverSubaddress, input.messageFamily)
   if (subaddress) return subaddress
   const family = certificateMessageScopeBlocker({
     message_family: textFrom(row, 'message_family', 'messageFamily'),
@@ -481,7 +481,7 @@ export async function resolveOutboundRecipientCertificate(input: {
     )
   }
 
-  if (certificateSubaddressScopeBlocker(ownerSubaddress, receiverSubaddress)) {
+  if (certificateSubaddressScopeBlocker(ownerSubaddress, receiverSubaddress, messageFamily)) {
     throw new Error(
       `Sändning stoppad: valt S/MIME-certifikat har subadress ${ownerSubaddress}, men routen kräver ${receiverSubaddress}.`,
     )

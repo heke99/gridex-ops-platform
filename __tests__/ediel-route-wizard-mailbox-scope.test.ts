@@ -106,6 +106,8 @@ describe('Production route wizard mailbox scope', () => {
       company_id: companyId, mailbox_id: scenario.chosen.id, production_mode: 'shadow',
       transport_mode: scenario.chosen.company_id === null ? 'shared_platform_mailbox' : 'company_specific_mailbox',
     })
+    // r4456: TR.11, NY.55. UTILTS is created encrypted, like PRODAT, without a permission for plaintext.
+    for (const { body } of profiles) expect(body).toMatchObject({ encryption_mode: 'smime', allow_unencrypted_production: false, tls_required: true })
     expect(calls.find(call => call.table === 'canonical_save_ediel_actor_profile')?.body.p_command)
       .toMatchObject({ company_id: companyId, production_mailbox: scenario.chosen.email_address })
     expect(io.revalidate).toHaveBeenCalled()

@@ -195,3 +195,17 @@ describe.each(['explicit', 'candidate'] as const)('production recipient readines
     expect(database.updates).toEqual([])
   })
 })
+
+// r4456: TR.11. Nätägarens certifikat är registrerat som PRODAT och används också för UTILTS.
+describe('UTILTS readiness with the certificate registered as PRODAT', () => {
+  const utilts = (changes: Row = {}) => {
+    const profile = arrange('explicit', { business_code: null, ...changes })
+    Object.assign(profile, { message_family: 'UTILTS', message_code: 'E66', business_code: 'E66', receiver_message_subaddress: null })
+    return evaluate(false)
+  }
+  it('is ready', async () => {
+    expect(await utilts()).toMatchObject({ ready: true, blockers: [], evidence: { certificate: { id: 'recipient' } } })
+  })
+  it.each([['of another company', { company_id: otherCompanyId }], ['limited to one PRODAT code', { message_type: 'Z01' }], ['for another subaddress', { owner_subaddress: 'OTHER' }], ['of another receiver', { owner_ediel_id: '99999' }]])(
+    'is held with a certificate %s', async (_name, changes) => { expect((await utilts(changes)).ready).toBe(false) })
+})

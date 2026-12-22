@@ -7,6 +7,13 @@ function upper(value: unknown): string | null {
   return output ? output.toUpperCase() : null
 }
 
+/** TR.11: a party has one receiver certificate. The directory registers it as PRODAT, and UTILTS to the same
+ * Ediel-id is encrypted with it. A certificate limited to one message code still serves only that code.
+ * E73 has a registered certificate of its own and keeps the strict check. */
+function prodatCertificateServes(messageFamily: unknown): boolean {
+  return upper(messageFamily) === 'UTILTS'
+}
+
 export function certificateMessageScopeBlocker(
   certificate: { message_family?: unknown; message_type?: unknown },
   message: { message_family?: unknown; message_code?: unknown },
@@ -15,6 +22,10 @@ export function certificateMessageScopeBlocker(
   const certificateType = upper(certificate.message_type)
   const messageFamily = upper(message.message_family)
   const messageCode = upper(message.message_code)
+
+  if ((certificateFamily ?? certificateType) === 'PRODAT' && (certificateType ?? 'PRODAT') === 'PRODAT' && prodatCertificateServes(messageFamily) && messageCode !== 'E73') {
+    return null
+  }
 
   if (certificateFamily && certificateFamily !== messageFamily) {
     return 'receiver_certificate_message_family_mismatch'
@@ -40,6 +51,7 @@ export function certificateMessageScopeBlocker(
 export function certificateSubaddressScopeBlocker(
   certificateOwnerSubaddress: unknown,
   receiverSubaddress: unknown,
+  messageFamily?: unknown,
 ): 'receiver_certificate_subaddress_mismatch' | null {
   const certificateSubaddress = upper(certificateOwnerSubaddress)
   const routeSubaddress = upper(receiverSubaddress)
@@ -49,6 +61,7 @@ export function certificateSubaddressScopeBlocker(
   // explicitly carries a subaddress it is restrictive: the route must also
   // carry that exact subaddress, otherwise the certificate must not be used.
   if (!certificateSubaddress) return null
+  if (certificateSubaddress === 'PRODAT' && prodatCertificateServes(messageFamily)) return null
   if (!routeSubaddress || certificateSubaddress !== routeSubaddress) {
     return 'receiver_certificate_subaddress_mismatch'
   }
