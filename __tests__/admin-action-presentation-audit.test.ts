@@ -121,6 +121,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/admin/supplyEndTaskReview') return load('lib/admin/supplyEndTaskReview.ts')
     if (name === '@/lib/billing/invoiceGroupPreparationFeedback') return load('lib/billing/invoiceGroupPreparationFeedback.ts')
     if (name === '@/lib/billing/invoicePaymentPeriod') return load('lib/billing/invoicePaymentPeriod.ts')
+    if (name === '@/lib/billing/invoiceApprovalLegalInformation') return { consolidatedInvoiceLegalInformation: async () => undefined, InvoiceLegalInformationMissingError: class extends Error {} }
     if (name === '@/lib/facility/facilityLookupStatus') return load('lib/facility/facilityLookupStatus.ts')
     if (name === '@/lib/performance/mapWithConcurrency') return load('lib/performance/mapWithConcurrency.ts')
     if (name === '@/lib/read-models/readResult') return load('lib/read-models/readResult.ts')

@@ -151,12 +151,18 @@ function showPaymentPeriodTooShort(formData: FormData, paymentPeriod: Consolidat
   redirect(`/admin/billing?${withSubmittedMonth(formData, query).toString()}`)
 }
 
+/** FK-07: the billing page reads and shows what is missing for this draft. */
+function showMissingInvoiceInformation(formData: FormData): never {
+  redirect(`/admin/billing?${withSubmittedMonth(formData, new URLSearchParams({ information_invoice: value(formData, 'invoice_id') })).toString()}`)
+}
+
 export async function approveConsolidatedInvoiceDraftAction(formData: FormData) {
   const receipt = await approveConsolidatedInvoiceDraftForAdmin({
     invoiceId: value(formData, 'invoice_id'), reviewHash: value(formData, 'review_hash'),
   })
   if (receipt.success === false) {
     if ('paymentPeriod' in receipt) showPaymentPeriodTooShort(formData, receipt.paymentPeriod)
+    if ('missingInformation' in receipt) showMissingInvoiceInformation(formData)
     showConsolidatedInvoiceConflict(formData, receipt.groupError)
   }
   revalidatePath('/admin/billing')
@@ -169,6 +175,7 @@ export async function issueConsolidatedInvoiceAction(formData: FormData): Promis
   })
   if (receipt.success === false) {
     if ('paymentPeriod' in receipt) showPaymentPeriodTooShort(formData, receipt.paymentPeriod)
+    if ('missingInformation' in receipt) showMissingInvoiceInformation(formData)
     showConsolidatedInvoiceConflict(formData, receipt.groupError)
   }
   revalidatePath('/admin/billing')

@@ -1,3 +1,5 @@
+import { readFrozenInvoiceLegalInformation, type FrozenInvoiceLegalInformation } from './invoiceLegalInformation'
+
 const canonicalFormat = 'gridex_customer_group_invoice_v1'
 const decimal = /^-?\d+(?:\.\d+)?$/
 const vatRate = /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/
@@ -43,7 +45,9 @@ export type InvoiceDocumentFields = {
   amountIncVat: string
 }
 
-export type FrozenGroupInvoiceDocument = InvoiceDocumentFields & { format: typeof canonicalFormat; sites: ConsolidatedInvoiceSite[] }
+export type FrozenGroupInvoiceDocument = InvoiceDocumentFields & { format: typeof canonicalFormat; sites: ConsolidatedInvoiceSite[]
+  /** FK-07: frozen when the invoice was issued; absent on older invoices. */
+  legalInformation?: FrozenInvoiceLegalInformation }
 
 export function isFrozenInvoicePriceLine(value: Partial<FrozenInvoicePriceLine> | null): value is FrozenInvoicePriceLine {
   return Boolean(value && typeof value.description === 'string' && value.description.trim() &&
@@ -62,13 +66,21 @@ function isSite(site: Partial<ConsolidatedInvoiceSite> | null): site is Consolid
     Array.isArray(site.pricing) && site.pricing.length > 0 && site.pricing.every(isFrozenInvoicePriceLine))
 }
 
+function hasReadableLegalInformation(value: unknown): boolean {
+  try {
+    return value === undefined || readFrozenInvoiceLegalInformation(value) !== null
+  } catch {
+    return false
+  }
+}
+
 function isDocument(value: Partial<FrozenGroupInvoiceDocument> | null): value is FrozenGroupInvoiceDocument {
   return Boolean(value && value.format === canonicalFormat &&
     typeof value.invoiceReference === 'string' && value.invoiceReference.trim() &&
     typeof value.invoiceNumber === 'string' && value.invoiceNumber.trim() &&
     matches(value.issuedDate, date) && matches(value.dueDate, date) && matches(value.currency, /^[A-Z]{3}$/) &&
     [value.quantityKwh, value.amountExVat, value.vatAmount, value.amountIncVat].every(amount => matches(amount, decimal)) &&
-    Array.isArray(value.sites) && value.sites.length >= 2 && value.sites.every(isSite) &&
+    Array.isArray(value.sites) && value.sites.length >= 2 && value.sites.every(isSite) && hasReadableLegalInformation(value.legalInformation) &&
     new Set(value.sites.map(site => site.sourceReference)).size === value.sites.length)
 }
 

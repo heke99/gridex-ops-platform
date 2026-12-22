@@ -1,3 +1,4 @@
+import { priceNumber } from "@/lib/pricing/priceNumber";
 import { normalizedEstimateKind } from "@/lib/metering/normalizedQuality";
 import { supabaseService } from "@/lib/supabase/service";
 
@@ -62,7 +63,8 @@ function toSource(rows: Array<Record<string, unknown>>): SourceRow[] {
     .map((row) => ({
       start: Date.parse(String(row.period_start)),
       end: Date.parse(String(row.period_end)),
-      kwh: Number(row.quantity_kwh),
+      // A value without a quantity is missing, never 0 kWh.
+      kwh: priceNumber(row.quantity_kwh) ?? Number.NaN,
     }))
     .filter(
       (row) =>

@@ -138,6 +138,14 @@ export default async function BillingSettingsPage({ searchParams }: {
               ) : null}
             </section>
 
+            <section aria-labelledby="billing-information-heading" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
+              <h2 id="billing-information-heading" className="text-base font-semibold text-slate-950">Fakturainformation</h2>
+              <p className="mt-1 text-slate-700">
+                Energikällor, miljöpåverkan och de texter som enligt lag ska finnas på fakturan fylls i under{' '}
+                <Link href="/admin/billing/invoice-information" className="font-semibold underline">Fakturainformation</Link>.
+              </p>
+            </section>
+
             <section aria-labelledby="billing-series-heading" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
               <h2 id="billing-series-heading" className="text-base font-semibold text-slate-950">Nummerserie för samlingsfakturor</h2>
               <p className="mt-1 text-slate-700">

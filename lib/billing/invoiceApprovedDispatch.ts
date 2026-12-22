@@ -4,6 +4,7 @@ import {
   buildInvoiceApprovalSnapshot, INVOICE_FILE_DEFAULT_PAYMENT_DAYS, invoiceApprovalSnapshotSha256,
   frozenInvoicePaymentDays, readApprovedInvoiceSnapshot, snapshotPaymentDays, type InvoicePaymentTerms,
 } from '@/lib/billing/invoiceApprovalSnapshot'
+import { invoiceLegalInformationAtApproval, type CompanyInformationReads } from '@/lib/billing/invoiceApprovalLegalInformation'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
 import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSelection, requireTenantInvoiceProvider, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
@@ -206,7 +207,8 @@ function paymentTermsFor(provider: unknown, invoice: Row): InvoicePaymentTerms {
     : { payment_days: null, basis: 'provider_config' }
 }
 
-async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEntry, selectionSha256: string, actorUserId: string) {
+async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEntry, selectionSha256: string, actorUserId: string,
+  companyInformation: CompanyInformationReads) {
   const itemId = entry.invoiceExportItemId
   const context = await loadItemContext(companyId, itemId)
   if (context.item.status !== 'pending' || context.invoice.status !== 'draft') throw new Error('Endast oskickade draftfakturor kan godkännas.')
@@ -227,7 +229,11 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
     price_area: text(context.invoice.price_area_code) ?? text(context.underlay.price_area),
   })
   const sources = await loadApprovalSnapshotSources(companyId, context)
-  const invoiceSnapshot = buildInvoiceApprovalSnapshot({ ...sources, customer: context.customer, paymentTerms: paymentTermsFor(context.item.provider, context.invoice) })
+  // FK-07: a missing mandatory fact stops the invoice here, before it is approved, numbered or sent.
+  const legalInformation = await invoiceLegalInformationAtApproval({ companyId, environment: text(context.item.environment) ?? text(context.run.environment),
+    invoice: context.invoice, underlay: context.underlay, customer: context.customer, ...sources, shared: companyInformation })
+  const invoiceSnapshot = buildInvoiceApprovalSnapshot({ ...sources, customer: context.customer,
+    paymentTerms: paymentTermsFor(context.item.provider, context.invoice), legalInformation })
   const invoiceSnapshotSha256 = invoiceApprovalSnapshotSha256(invoiceSnapshot)
   // The database re-reads this context under locks and commits both approval
   // copies and their event together. A stale list or a competing caller cannot
@@ -525,6 +531,7 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
         paymentConditionDays: paymentDays,
         delivery,
         creditDeductions,
+        legalInformation: frozen?.legal_information ?? null,
       })
       const payloadHash = sha256(payload)
       const providerKey = text(context.item.provider_idempotency_key) ?? text(context.item.idempotency_key) ?? `invoice:${input.companyId}:${input.itemId}`
@@ -852,6 +859,7 @@ export async function approveAndSendReadyInvoicesForMonth(input: {
   let dispatchFrozen = 0
   let approvalCompetingDraft = 0
   let restrictedReview = 0
+  const companyInformation: CompanyInformationReads = new Map()
   const errors: Array<{ invoiceExportItemId: string; error: string }> = []
   for (const entry of selection.entries) {
     const itemId = entry.invoiceExportItemId
@@ -863,7 +871,7 @@ export async function approveAndSendReadyInvoicesForMonth(input: {
           errors.push({ invoiceExportItemId: itemId, error: 'Ett oskickat utkast på en annan fakturaväg finns för samma underlag. Granska det först.' })
           continue
         }
-        const outcome = await approveItem(input.companyId, entry, selection.sha256, input.actorUserId)
+        const outcome = await approveItem(input.companyId, entry, selection.sha256, input.actorUserId, companyInformation)
         if (outcome === 'competing-draft') {
           approvalCompetingDraft += 1
           errors.push({ invoiceExportItemId: itemId, error: 'Ett oskickat utkast på en annan fakturaväg finns för samma underlag. Granska det först.' })

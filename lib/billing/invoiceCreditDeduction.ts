@@ -1,3 +1,4 @@
+import { priceNumber } from '@/lib/pricing/priceNumber'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 
 // QB6-4 (owner decision 2026-12-19): credit notes deducted on an invoice and the amount left to pay.
@@ -25,12 +26,6 @@ export type InvoiceCreditTotalsV2 = {
 
 type Row = Record<string, unknown>
 
-function amount(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null
-  const parsed = typeof value === 'number' ? value : Number(value)
-  return Number.isFinite(parsed) ? parsed : null
-}
-
 /** Strict reader of the deducted notes; anything unexpected yields no list rather than a wrong one. */
 export function parseDeductedCreditNotes(value: unknown): DeductedCreditNote[] {
   if (!Array.isArray(value)) return []
@@ -55,7 +50,7 @@ export function parseDeductedCreditNotes(value: unknown): DeductedCreditNote[] {
  */
 export function invoiceAmountToPay(invoice: { amount_inc_vat?: unknown; amount_to_pay_inc_vat?: unknown } | null | undefined): number | null {
   if (!invoice) return null
-  return amount(invoice.amount_to_pay_inc_vat) ?? amount(invoice.amount_inc_vat)
+  return priceNumber(invoice.amount_to_pay_inc_vat) ?? priceNumber(invoice.amount_inc_vat)
 }
 
 /** QB8-3: the invoice's stored amount to pay and what is already credited on it (inc. VAT). */
@@ -72,10 +67,10 @@ export type SingleCreditCap = {
  * no deduction (the database's ordinary per-line and total caps apply) or the credited sum is unknown.
  */
 export function singleCreditMaxCreditable(invoice: SingleCreditCap | null | undefined): number | null {
-  const toPay = amount(invoice?.amount_to_pay_inc_vat)
+  const toPay = priceNumber(invoice?.amount_to_pay_inc_vat)
   if (toPay === null) return null
   if (toPay <= 0) return 0
-  const credited = amount(invoice?.credited_amount_inc_vat)
+  const credited = priceNumber(invoice?.credited_amount_inc_vat)
   return credited === null ? null : Math.max(Math.round((toPay - credited) * 100), 0) / 100
 }
 
@@ -88,11 +83,11 @@ export function singleCreditExceedsAmountToPay(
   invoice: SingleCreditCap | null | undefined,
   lines: ReadonlyArray<{ amount_ex_vat?: string | null }> | undefined,
 ): boolean {
-  const toPay = amount(invoice?.amount_to_pay_inc_vat)
+  const toPay = priceNumber(invoice?.amount_to_pay_inc_vat)
   if (toPay === null) return false
   const max = singleCreditMaxCreditable(invoice) ?? toPay
   if (max <= 0) return true
-  const requested = (lines ?? []).map(line => amount(line.amount_ex_vat))
+  const requested = (lines ?? []).map(line => priceNumber(line.amount_ex_vat))
   if (requested.length === 0 || requested.some(value => value === null)) return false
   const requestedCents = requested.reduce<number>((sum, value) => sum + Math.round((value as number) * 100), 0)
   return requestedCents > Math.round(max * 100)
@@ -114,20 +109,20 @@ export async function readSingleCreditCap(companyId: string, invoiceId: string):
     .select('id,amount_inc_vat,amount_to_pay_inc_vat') as CreditCapSelect
   const { data, error } = await select.eq('id', invoiceId).maybeSingle()
   if (error) throw error
-  if (!data || amount(data.amount_to_pay_inc_vat) === null) return data
+  if (!data || priceNumber(data.amount_to_pay_inc_vat) === null) return data
   const totals = await readInvoiceCreditTotalsV2(companyId, [invoiceId])
   return { ...data, credited_amount_inc_vat: totals?.get(invoiceId)?.credited_amount ?? null }
 }
 
 export function parseInvoiceCreditTotalsRow(row: Row): InvoiceCreditTotalsV2 | null {
-  const credited = amount(row.credited_amount_inc_vat)
+  const credited = priceNumber(row.credited_amount_inc_vat)
   if (typeof row.invoice_id !== 'string' || credited === null) return null
-  const deducted = amount(row.credit_deducted_inc_vat)
-  const toPay = amount(row.amount_to_pay_inc_vat)
+  const deducted = priceNumber(row.credit_deducted_inc_vat)
+  const toPay = priceNumber(row.amount_to_pay_inc_vat)
   const consistent = (deducted === null) === (toPay === null)
   return {
     credited_amount: credited,
-    remaining_amount: amount(row.remaining_amount_inc_vat),
+    remaining_amount: priceNumber(row.remaining_amount_inc_vat),
     credit_deducted_amount: consistent ? deducted : null,
     amount_to_pay: consistent ? toPay : null,
     deducted_credit_notes: parseDeductedCreditNotes(row.deducted_credit_notes),
