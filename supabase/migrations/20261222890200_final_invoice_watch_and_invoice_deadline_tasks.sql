@@ -30,6 +30,19 @@ create function public.gridex_final_invoice_is_issued_v1(
                 else false end)
 $body$;
 
+-- Whether a stored watch is fulfilled. Watches opened before this migration lack lastBillingDay; the task of the same
+-- supply end then says which day is the last one billed.
+create function public.gridex_final_invoice_watch_is_fulfilled_v1(p_watch public.customer_legal_records)
+returns boolean language sql stable security definer set search_path = pg_catalog, pg_temp as $body$
+  select public.gridex_final_invoice_is_issued_v1(p_watch.company_id, p_watch.customer_id, p_watch.contract_id, p_watch.metering_point_id, coalesce(
+    case when pg_input_is_valid(p_watch.details->>'lastBillingDay', 'date') then (p_watch.details->>'lastBillingDay')::date end,
+    (select min(case when pg_input_is_valid(t.metadata->>'last_billing_day', 'date') then (t.metadata->>'last_billing_day')::date end)
+       from public.customer_operation_tasks t
+      where t.company_id = p_watch.company_id and t.customer_id = p_watch.customer_id and t.task_type = 'final_invoice_pending'
+        and t.metering_point_id is not distinct from p_watch.metering_point_id and t.metadata->>'supply_end_date' = p_watch.occurred_on::text),
+    p_watch.occurred_on))
+$body$;
+
 create or replace function public.gridex_final_invoice_watch_from_task_v1()
 returns trigger language plpgsql security definer set search_path = pg_catalog, pg_temp as $body$
 declare
@@ -85,8 +98,7 @@ begin
   with fulfilled as (
     update public.customer_legal_records r set closed_at = statement_timestamp()
      where r.company_id = new.company_id and r.customer_id = new.customer_id and r.kind = 'final_invoice_watch' and r.closed_at is null
-       and public.gridex_final_invoice_is_issued_v1(r.company_id, r.customer_id, r.contract_id, r.metering_point_id,
-             case when pg_input_is_valid(r.details->>'lastBillingDay', 'date') then (r.details->>'lastBillingDay')::date else r.occurred_on end)
+       and public.gridex_final_invoice_watch_is_fulfilled_v1(r)
     returning r.id
   )
   update public.customer_operation_tasks t set status = 'done', resolved_at = statement_timestamp(), updated_at = statement_timestamp()
@@ -156,6 +168,7 @@ begin
     from public.customer_legal_records r
    where r.company_id = p_company_id and r.kind = 'final_invoice_watch' and r.closed_at is null
      and r.due_by is not null and r.due_by <= p_today + 14
+     and not public.gridex_final_invoice_watch_is_fulfilled_v1(r)
   on conflict (company_id, (metadata->>'deadline_key')) where task_type = 'invoice_deadline' do nothing;
   get diagnostics v_created = row_count;
 
@@ -177,6 +190,7 @@ end;
 $body$;
 
 revoke all on function public.gridex_final_invoice_is_issued_v1(uuid, uuid, uuid, uuid, date) from public, anon, authenticated, service_role;
+revoke all on function public.gridex_final_invoice_watch_is_fulfilled_v1(public.customer_legal_records) from public, anon, authenticated, service_role;
 revoke all on function public.gridex_final_invoice_watch_from_task_v1() from public, anon, authenticated;
 revoke all on function public.gridex_final_invoice_watch_from_invoice_v1() from public, anon, authenticated, service_role;
 revoke all on function public.gridex_invoice_cadence_candidates_v1(uuid, date) from public, anon, authenticated;

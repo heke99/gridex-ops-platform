@@ -70,6 +70,14 @@ describe('final invoice watch', () => {
     await db.query(`update public.customer_operation_tasks set status='cancelled' where id=$1`, [task])
     expect(await closed()).toEqual([true])
   })
+  it('uses the task\'s last billing day for a watch opened before the migration', async () => {
+    await openTask()
+    await db.exec(`update public.customer_legal_records set details = '{}'`)
+    await invoice()
+    expect(await closed()).toEqual([true])
+    await db.exec('update public.customer_legal_records set closed_at = null')
+    expect(await rows('select public.gridex_open_invoice_deadline_tasks_v1($1,$2,$3) n', [A, '2026-12-20', '[]'])).toEqual([{ n: 0 }])
+  })
   it('opens one critical task fourteen days before the last day, once, and closes it with the invoice', async () => {
     await openTask()
     const run = async (company: string, today: string) => (await rows<{ n: number }>('select public.gridex_open_invoice_deadline_tasks_v1($1,$2,$3) n', [company, today, '[]']))[0].n
