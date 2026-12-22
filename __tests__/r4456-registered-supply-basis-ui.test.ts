@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({
   rpc: vi.fn(), redirect: vi.fn((path: string) => { throw Error(`redirect:${path}`) }), required: [] as unknown[],
-  access: { userId: '', companyId: '' as string | null, permissions: [] as string[] }, denied: false, operational: null as string | null, archive: vi.fn(), list: vi.fn(), read: vi.fn(), review: vi.fn(),
+  access: { userId: '', companyId: '' as string | null, permissions: [] as string[] }, denied: false, operational: null as string | null, archive: vi.fn(), list: vi.fn(), read: vi.fn(), review: vi.fn(), revoke: vi.fn(),
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
@@ -22,7 +22,7 @@ vi.mock('@/lib/admin/guards', () => ({
 }))
 vi.mock('@/lib/ediel/production/contractOriginalSourceIntake', async original => ({
   ...await original<typeof import('@/lib/ediel/production/contractOriginalSourceIntake')>(), archiveContractOriginalSource: io.archive, listContractOriginalSources: io.list,
-  readContractOriginalSource: io.read, reviewContractOriginalSource: io.review,
+  readContractOriginalSource: io.read, reviewContractOriginalSource: io.review, revokeCustomerMasterdataSource: io.revoke,
 }))
 vi.mock('@/lib/ediel/production/signedBrpDeclarationHttp', () => ({
   signedBrpHeaders: { 'Cache-Control': 'private, no-store' },
@@ -31,7 +31,7 @@ vi.mock('@/lib/ediel/production/signedBrpDeclarationHttp', () => ({
 
 import CompanyBrpRegister, { companyBrpFeedback } from '@/app/admin/ediel/signed-brp-declarations/company-register'
 import { registerCompanyBrpAction, reviewCompanyBrpAction, revokeCompanyBrpAction } from '@/app/admin/ediel/signed-brp-declarations/actions'
-import { registerContractSourceAction, reviewContractOriginalAction } from '@/app/admin/ediel/contract-originals/actions'
+import { registerContractSourceAction, reviewContractOriginalAction, revokeCustomerMasterdataAction } from '@/app/admin/ediel/contract-originals/actions'
 import ContractOriginalPage from '@/app/admin/ediel/contract-originals/page'
 import RescissionReviewForm, { rescissionReviewBody } from '@/app/admin/ediel/supply-rescission-sources/review-form'
 import { GET } from '@/app/api/ediel/company-brp/[registrationId]/original/route'
@@ -230,13 +230,56 @@ describe('sidan för avtalsoriginal', () => {
   })
 })
 
+describe('återkallelse av kunduppgifter', () => {
+  const item = { status: 'authorized', artifactId: id(7), kind: 'masterdata_declaration', contractId: id(6), environment: 'test', sourceId: id(8), sourceHash: sha, agreementHash: sha, claimsHash: sha, nativeScope: {}, claims: {}, submittedBy: registrar, capturedAt: '2026-12-22T00:00:00Z', missing: [], replacedFrom: null }
+  const page = async (changes: Record<string, unknown> = {}) => {
+    io.read.mockResolvedValue({ ...item, ...changes })
+    io.list.mockResolvedValue([])
+    return renderToStaticMarkup(await ContractOriginalPage({ searchParams: Promise.resolve({ artifactId: id(7), contractId: id(6) }) }))
+  }
+  const FORM = 'Återkalla kunduppgifterna'
+  it('erbjuds för en godkänd eller ogranskad uppgift, inte för en återkallad, en avvisad eller en annan sorts uppgift', async () => {
+    expect(await page()).toContain(FORM)
+    expect(await page({ status: 'archived' })).toContain(FORM)
+    for (const changes of [{ status: 'revoked' }, { status: 'rejected' }, { kind: 'contract_requested_method' }]) expect(await page(changes)).not.toContain(FORM)
+    io.access = { ...io.access, userId: reviewer }
+    const revoked = await page({ status: 'revoked' })
+    expect(revoked).toContain('· Återkallad')
+    expect(revoked).not.toContain('Registrera oberoende granskning')
+  })
+  it('sidan visar från vilken dag en nyare version tar över, i marknadens tid', async () => {
+    expect(await page({ replacedFrom: '2026-12-31T23:00:00+00:00' })).toContain('Ersätts av en senare godkänd version från och med 2027-01-01.')
+    expect(await page()).not.toContain('Ersätts av')
+  })
+  it('skickar uppgiften och skälet och går tillbaka till uppgiften', async () => {
+    io.revoke.mockResolvedValue({ status: 'revoked', artifactId: id(7) })
+    await expect(revokeCustomerMasterdataAction(form({ artifactId: id(7), reason: ' Fel adress ', companyId: id(99) }))).rejects.toThrow(new Error(`redirect:/admin/ediel/contract-originals?artifactId=${id(7)}`))
+    expect(io.revoke).toHaveBeenCalledExactlyOnceWith({ artifactId: id(7), reason: 'Fel adress' })
+  })
+  it('visar varför den stoppades men döljer inte ett tekniskt fel', async () => {
+    io.revoke.mockRejectedValue({ message: 'contract_intake_already_revoked' })
+    await expect(revokeCustomerMasterdataAction(form({ artifactId: id(7), reason: 'Fel' }))).rejects.toThrow('error=contract_intake_already_revoked')
+    io.revoke.mockRejectedValue({ message: 'connection lost' })
+    await expect(revokeCustomerMasterdataAction(form({ artifactId: id(7), reason: 'Fel' }))).rejects.toMatchObject({ message: 'connection lost' })
+  })
+})
+
 describe('granskningen av ett hävningsunderlag', () => {
-  const artifact = { sourceHash: sha, scopeHash: sha, mimeType: 'application/pdf', submittedBy: registrar, registeredBasis: { termination: { registeredBy: id(20) } } }
+  const artifact = { sourceHash: sha, scopeHash: sha, mimeType: 'application/pdf', submittedBy: registrar, registeredBasis: { termination: { registeredBy: id(20) } }, pageCount: undefined as number | null | undefined }
   const render = (changes: Partial<typeof artifact> = {}, userId = reviewer) => renderToStaticMarkup(createElement(RescissionReviewForm, { artifact: { ...artifact, ...changes }, userId, busy: false, onSubmit: () => undefined }))
   it('erbjuder intyget bara för en PDF', () => {
     expect(render()).toContain('intygar att utdraget står ordagrant på den angivna sidan')
     expect(render({ mimeType: 'text/plain' })).toContain('Registrera granskning')
     expect(render({ mimeType: 'text/plain' })).not.toContain('intygar')
+  })
+  it('säger hur många sidor originalet har, eller varnar när det inte går att läsa', () => {
+    expect(render({ pageCount: 3 })).toContain('Originalet har 3 sidor.')
+    expect(render({ pageCount: 3 })).toContain('max="3"')
+    for (const changes of [{}, { pageCount: null }]) expect(render(changes)).toContain('antal sidor går inte att läsa säkert')
+    const page = (attestedPage: string, pageCount: number | null) => rescissionReviewBody(form({ ...values, attestedPage, attested: 'yes' }), { ...artifact, pageCount }).sourceClauseAttestation?.page
+    expect(page('3', 3)).toBe(3)
+    expect(page('4', null)).toBe(4)
+    expect(() => page('4', 3)).toThrow('Originalet har bara 3 sidor.')
   })
   it('visas inte för den som lämnade in originalet eller registrerade uppsägningen', () => {
     for (const userId of [registrar, id(20)]) {
@@ -261,7 +304,7 @@ describe('granskningen av ett hävningsunderlag', () => {
 })
 
 it.each([
-  ['registered_rescission_end_day_missing', 'saknar sista leveransdag. Fyll i leveransens slutdag'], ['registered_rescission_clause_attestation_required', 'intyga på vilken sida'], ['registered_rescission_termination_missing', '"Leverantören sade upp uttagsavtalet"'],
+  ['registered_rescission_end_day_missing', 'saknar sista leveransdag. Fyll i leveransens slutdag'], ['registered_rescission_clause_attestation_required', 'intyga på vilken sida'], ['registered_rescission_clause_page_outside_original', 'högre än antalet sidor'], ['registered_masterdata_revoked', 'är återkallade'], ['same_authentic_signed_masterdata_customer_contract', 'ur det nya avtalet'], ['registered_rescission_termination_missing', '"Leverantören sade upp uttagsavtalet"'],
   ['actual_original_legal_source_clause_required', 'finns inte ordagrant i originalet'], ['registered_brp_revoked', 'är återkallad'], ['current_signed_brp_agreement', 'inte signerat'],
 ])('%s har en egen text som säger vad som behövs', (code, text) => {
   expect(registeredBasisText([code])).toContain(text)
