@@ -23,7 +23,7 @@ beforeAll(async () => {
 afterAll(closeUnderlayDatabase)
 beforeEach(async () => { await resetUnderlays(); await seed('delete from public.audit_logs'); await seed(`update public.metering_points set product_direction = null, measurement_type = 'consumption' where id = $1`, [own.point]) })
 
-const invoice = (id: string, status = 'issued') => seed(`insert into public.customer_invoices(company_id, customer_id, billing_underlay_id, invoice_reference, status) values ($1, $2, $3::uuid, $3::uuid::text, $4)`, [A, own.id, id, status])
+const invoice = (id: string, status = 'issued') => seed(`insert into public.customer_invoices(company_id, customer_id, billing_underlay_id, invoice_reference, partner_invoice_reference, status) values ($1, $2, $3::uuid, $3::uuid::text, $3::uuid::text, $4)`, [A, own.id, id, status])
 /** Kör med enbart spärren mot ersatta underlag påslagen, så att det är den som svarar. */
 const onlyGuard = async (table: string, run: () => Promise<unknown>) => {
   await db.exec(`alter table public.${table} disable trigger user; alter table public.${table} enable trigger billing_underlay_replaced_guard`)

@@ -78,9 +78,9 @@ describe('rättelse innan underlaget är fakturerat, exporterat eller låst', ()
 
 describe('underlaget är redan fakturerat, exporterat eller låst', () => {
   const cases: [string, string, (id: string) => Promise<unknown>][] = [
-    ['fakturautkast', 'invoiced', (id) => seed(`insert into public.customer_invoices(company_id, customer_id, billing_underlay_id, invoice_reference, status) values ($1, $2, $3, 'r', 'draft')`, [A, own.id, id])],
+    ['fakturautkast', 'invoiced', (id) => seed(`insert into public.customer_invoices(company_id, customer_id, billing_underlay_id, invoice_reference, partner_invoice_reference, status) values ($1, $2, $3, 'r', 'r', 'draft')`, [A, own.id, id])],
     ['fakturarad', 'invoiced', (id) => seed(`insert into public.invoice_export_items(company_id, export_run_id, billing_underlay_id) values ($1, $2, $3)`, [A, RUN, id])],
-    ['export till partner', 'exported', (id) => seed(`insert into public.partner_exports(company_id, billing_underlay_id, target_system) values ($1, $2, 'partner')`, [A, id])],
+    ['export till partner', 'exported', (id) => seed(`insert into public.partner_exports(company_id, customer_id, billing_underlay_id, target_system) values ($1, $2, $3, 'partner')`, [A, own.id, id])],
     ['klar rad i en exportkörning', 'exported', (id) => seed(`insert into public.billing_export_run_items(company_id, billing_export_run_id, billing_underlay_id, status) values ($1, $2, $3, 'ready')`, [A, RUN, id])],
     ['låst underlag', 'locked', (id) => seed('update public.billing_underlays set invoice_export_locked_at = now() where id = $1', [id])],
     ['låst pris', 'locked', (id) => seed(`insert into public.pricing_runs(company_id, billing_underlay_id, status) values ($1, $2, 'locked')`, [A, id])],
@@ -115,7 +115,7 @@ describe('underlaget är redan fakturerat, exporterat eller låst', () => {
     await deliver(whole(500))
     const [ready] = await calculate([month])
     await seed(`insert into public.billing_export_run_items(company_id, billing_export_run_id, billing_underlay_id, status) values ($1, $2, $3, 'blocked')`, [A, RUN, ready])
-    await seed(`insert into public.customer_invoices(company_id, customer_id, billing_underlay_id, invoice_reference, status) values ($1, $2, $3, 'r', 'cancelled')`, [A, own.id, ready])
+    await seed(`insert into public.customer_invoices(company_id, customer_id, billing_underlay_id, invoice_reference, partner_invoice_reference, status) values ($1, $2, $3, 'r', 'r', 'cancelled')`, [A, own.id, ready])
     await deliver(whole(11))
     expect(await billed()).toBe(11)
   }, LIMIT)

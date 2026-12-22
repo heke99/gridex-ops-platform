@@ -80,7 +80,7 @@ const run = async () => {
   return generateBillingUnderlaysForMonth({ companyId: A, billingMonth: '2026-11', createdBy: fixture.ACTOR })
 }
 const of = async (point: string) => rows<{ id: string; kwh: number }>(`select id, total_kwh::float8 kwh from public.billing_underlays where metering_point_id = $1 and status in ('pending','received','validated','exported')`, [point])
-const invoice = (id: string, status: string) => seed(`insert into public.customer_invoices(company_id, customer_id, billing_underlay_id, invoice_reference, status) values ($1, $2, $3::uuid, $3::uuid::text, $4)`, [A, own.id, id, status])
+const invoice = (id: string, status: string) => seed(`insert into public.customer_invoices(company_id, customer_id, billing_underlay_id, invoice_reference, partner_invoice_reference, status) values ($1, $2, $3::uuid, $3::uuid::text, $3::uuid::text, $4)`, [A, own.id, id, status])
 
 it.each(['issued', 'credited'])('ett rättat underlag med %s faktura hålls ensamt; de andra mätpunkterna sparas i samma körning', async (status) => {
   await deliver(daily(1, 30, 10))
