@@ -5,7 +5,7 @@ import { minimalPdf } from './helpers/minimalPdf'
 
 const m = vi.hoisted(() => ({
   direction: 'consumption' as string | null, ledger: null as Record<string, unknown> | null,
-  mutations: 0, uploads: 0, nativeSiteTypes: [] as string[], resolverArgs: [] as Record<string, unknown>[],
+  productionOpen: true, mutations: 0, uploads: 0, nativeSiteTypes: [] as string[], resolverArgs: [] as Record<string, unknown>[],
 }))
 vi.mock('@/lib/integrations/apiAuth', () => ({
   requireIntegrationApiAccess: vi.fn(async () => ({ ok: true, client: { id: 'client_synthetic', company_id: 'company_synthetic', metadata: {} } })),
@@ -55,6 +55,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       m.resolverArgs.push(args)
       return { data: { offer_reference: 'offer_public', energy_direction: m.direction }, error: null }
     }
+    // NY.60: the company in this test has production contracts turned on.
+    if (name === 'ediel_production_offer_open_v1') return { data: m.productionOpen, error: null }
     if (name !== 'gridex_create_partner_contract_v1') throw new Error(`Unexpected RPC: ${name}`)
     m.mutations += 1
     const site = (args.p_payload as { site: Record<string, unknown> }).site
@@ -65,7 +67,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
 } }))
 import { POST } from '@/app/api/partner/v1/[[...path]]/route'
 
-beforeEach(() => { m.direction = 'consumption'; m.ledger = null; m.mutations = 0; m.uploads = 0; m.resolverArgs = []; m.nativeSiteTypes = []; vi.spyOn(console, 'error').mockImplementation(() => {}) })
+beforeEach(() => { m.direction = 'consumption'; m.productionOpen = true; m.ledger = null; m.mutations = 0; m.uploads = 0; m.resolverArgs = []; m.nativeSiteTypes = []; vi.spyOn(console, 'error').mockImplementation(() => {}) })
 function contract(legacy: boolean, direction: string, siteExtra: Record<string, unknown> = {}) {
   const file = minimalPdf().toString('base64')
   const customer = legacy
@@ -105,6 +107,11 @@ describe('Partner contract direction follows the actual selected published offer
     m.direction = 'production'
     expect((await contract(false, 'production')).status).toBe(201)
     expect(m.mutations).toBe(1); expect(m.uploads).toBe(1)
+  })
+  it('refuses a production contract when the company has production contracts turned off', async () => {
+    m.direction = 'production'; m.productionOpen = false
+    expect((await contract(false, 'production')).status).toBe(422)
+    expect(m.mutations).toBe(0); expect(m.uploads).toBe(0)
   })
   it('rejects consumption site bound to production offer and fails closed if canonical direction is unavailable', async () => {
     m.direction = 'production'

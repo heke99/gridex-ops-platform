@@ -4,7 +4,7 @@ import { parseProductionGaps, productionGapText, type ProductionGap } from './su
 export const MANDATE_STEPS = [
   ['Z04D', 'Ta emot anmälan om elproduktion (Z04D)'],
   ['Z09B', 'Byta balansansvarig (Z09B)'],
-  ['Z09D', 'Ändra kunduppgifter (Z09D)'],
+  ['Z09D', 'Anmäla start eller slut för avtal om elproduktion (Z09D)'],
   ['Z03L', 'Anmäla leverantörsbyte (Z03L)'],
   ['Z03LK', 'Anmäla inflytt (Z03LK)'],
   ['Z03C', 'Återta en anmälan (Z03C)'],
@@ -18,7 +18,7 @@ export const SHUTDOWN_COUNTS = [
   ['awaitingSignature', 'Avtal som väntar på signering (de kan inte signeras efter avstängningen)'],
   ['pendingZ03L', 'Pågående leverantörsbyten (Z03L)'],
   ['pendingZ03LK', 'Pågående inflyttar (Z03LK)'],
-  ['pendingZ09D', 'Pågående ändringar av kunduppgifter (Z09D)'],
+  ['pendingZ09D', 'Pågående anmälningar om start eller slut för avtal om elproduktion (Z09D)'],
   ['unpaidCompensation', 'Perioder med ersättning som inte är utbetald'],
   ['openObjections', 'Öppna invändningar'],
 ] as const
@@ -64,6 +64,8 @@ export function productionSettingsErrorText(error: unknown): string {
     case 'production_origin_guarantees_terms_missing': return 'Ange villkor för ursprungsgarantier när de ingår.'
     case 'production_mandate_incomplete': return 'Varje steg i ombudets uppdrag ska antingen ingå eller ha en namngiven ansvarig.'
     case 'production_shutdown_counts_changed': return 'Antalen har ändrats sedan sidan visades. Ingenting är ändrat. Läs in sidan igen och bekräfta de nya antalen.'
+    case 'production_shutdown_not_plannable':
+      return `En avstängning kan inte planeras till en senare dag, varken med startdatum eller slutdatum, eftersom löpande avtal då kan sakna fungerande flöde för ${missingFlowText((detail as { missingFlows?: string[] } | null)?.missingFlows ?? [])}.`
     case 'production_shutdown_flow_missing': {
       const flows = (detail as { missingFlows?: string[] } | null)?.missingFlows
       return `Produktionsavtal kan inte stängas av. Löpande avtal skulle sakna fungerande flöde${Array.isArray(flows) ? ` för ${missingFlowText(flows)}` : ''}.`

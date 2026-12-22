@@ -24,6 +24,8 @@ const decide = (company: string, enabled: boolean, from: string, { to = null, se
   value<{ id: string }>('SELECT public.ediel_set_production_offer_v1($1,$2,$3,$4,$5,$6,$7)', [company, actor, enabled, from, to, reason, seen === null ? null : JSON.stringify(seen)])
 const save = (company: string, kind: string, terms: Json, actor = PLATFORM) =>
   value<{ id: string }>('SELECT public.ediel_save_production_terms_v1($1,$2,$3,$4)', [company, actor, kind, JSON.stringify({ validFrom: '2026-01-01', ...terms })])
+/** The state after the parts that add compensation, self-billing and payout. */
+const flowsExist = () => db.exec("CREATE OR REPLACE FUNCTION gridex_production_settings.missing_flows_v1() RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path TO '' AS $$ SELECT '[]'::jsonb $$")
 const shutdown = (company: string) => value<{ counts: Json; missingFlows: string[] }>('SELECT gridex_production_settings.production_shutdown_check_v1($1)', [company])
 const gaps = async (company: string) => (await value<{ code: string; gridArea?: string }[]>("SELECT gridex_production_settings.production_offer_gaps_v1($1,'2027-02-01')", [company])).map(g => [g.code, g.gridArea].filter(Boolean).join(':'))
 const supplyGaps = async (company: string) => (await value<{ code: string; gridArea?: string }[]>('SELECT public.ediel_production_supply_start_gaps_v1($1)', [company])).map(g => [g.code, g.gridArea].filter(Boolean).join(':'))
@@ -81,7 +83,7 @@ describe('production contracts are off until a decision turns them on (NY.60, PB
     expect([await open(A, '2027-02-01'), await open(B, '2027-02-01')]).toEqual([false, false])
   })
   it('opens for A from 2027-02-01 and not the day before, and never for B', async () => {
-    await ready(A); await decide(A, true, '2027-02-01', { to: '2027-06-30' })
+    await flowsExist(); await ready(A); await decide(A, true, '2027-02-01', { to: '2027-06-30' })
     expect([await open(A, '2027-01-31'), await open(A, '2027-02-01'), await open(A, '2027-06-30'), await open(A, '2027-07-01'), await open(B, '2027-02-01')]).toEqual([false, true, true, false, false])
   })
   it('counts the day in Stockholm', async () => {
@@ -89,7 +91,7 @@ describe('production contracts are off until a decision turns them on (NY.60, PB
     expect([await day('2027-01-31T22:59:59Z'), await day('2027-01-31T23:00:00Z'), await day('2027-07-01T22:00:00Z')]).toEqual(['2027-01-31', '2027-02-01', '2027-07-02'])
   })
   it('keeps the earlier decision until a later one starts', async () => {
-    await withoutExisting(); await ready(A); await decide(A, true, '2027-02-01')
+    await flowsExist(); await withoutExisting(); await ready(A); await decide(A, true, '2027-02-01')
     await decide(A, false, '2027-04-01', { seen: (await shutdown(A)).counts })
     expect([await open(A, '2027-03-31'), await open(A, '2027-04-01')]).toEqual([true, false])
   })
@@ -181,16 +183,24 @@ describe('turning production contracts off (NY.60, PB.12)', () => {
   it('saves the shutdown with the shown numbers when nothing is running', async () => {
     const seen = await shutdown(B)
     expect(seen).toEqual({ counts: { runningContracts: 0, awaitingSignature: 0, pendingZ03L: 0, pendingZ03LK: 0, pendingZ09D: 0, unpaidCompensation: 0, openObjections: null }, missingFlows: [] })
-    const { id: decision } = await decide(B, false, '2027-02-01', { seen: seen.counts })
+    const { id: decision } = await decide(B, false, await today(), { seen: seen.counts })
     expect(await value('SELECT shutdown_snapshot FROM gridex_production_settings.offer_decisions WHERE id=$1', [decision])).toEqual(seen)
   })
   it('stops while twelve contracts run without a flow for the compensation', async () => {
     for (let i = 0; i < 12; i++) await contract(B, i % 2 ? 'active' : 'signed')
     const seen = await shutdown(B)
     expect(seen).toMatchObject({ counts: { runningContracts: 12 }, missingFlows: ['compensation', 'self_billing', 'payout'] })
-    const refusal = await refused(() => decide(B, false, '2027-02-01', { seen: seen.counts }))
+    const refusal = await refused(async () => decide(B, false, await today(), { seen: seen.counts }))
     expect([refusal.message, JSON.parse(refusal.detail!).counts.runningContracts]).toEqual(['production_shutdown_flow_missing', 12])
     expect((await shutdown(A)).counts.runningContracts).toBe(1)
+  })
+  it('cannot be planned for a later day, with an end date or a start day, before the flows exist', async () => {
+    await ready(A); const seen = (await shutdown(B)).counts
+    for (const work of [() => decide(A, true, '2027-02-01', { to: '2027-06-30' }), () => decide(B, false, '2999-01-01', { seen })]) {
+      const refusal = await refused(work)
+      expect([refusal.message, JSON.parse(refusal.detail!)]).toEqual(['production_shutdown_not_plannable', { missingFlows: ['compensation', 'self_billing', 'payout'] }])
+    }
+    await flowsExist(); await decide(A, true, '2027-02-01', { to: '2027-06-30' }); await decide(B, false, '2999-01-01', { seen })
   })
   it('stops for production that is received without a contract', async () => {
     await seed("INSERT INTO public.metering_points(id,company_id,customer_id,site_id,meter_point_id,metering_point_id,product_direction) VALUES($1,$2,$3,$4,'735999100000000032','735999100000000032','production')", [id(32), B, CUSTOMER[B], id(42)])
@@ -204,11 +214,11 @@ describe('turning production contracts off (NY.60, PB.12)', () => {
     await request(id(33), 'L', 'submitted'); await request(id(33), 'L', 'draft'); await request(id(33), 'LK', 'accepted'); await request(id(33), 'LK', 'completed'); await request(id(33), 'H', 'submitted'); await request(id(34), 'L', 'submitted')
     const notice = (subtype: string, status: string, direction = 'outbound') => seed("INSERT INTO public.ediel_messages(company_id,direction,message_family,message_code,message_subtype,status) VALUES($1,$2,'PRODAT','Z09',$3,$4)", [B, direction, subtype, status])
     await notice('D', 'sent'); await notice('D', 'acknowledged'); await notice('B', 'sent'); await notice('D', 'received', 'inbound'); await contract(B, 'pending_signature')
-    const refusal = await refused(() => decide(B, false, '2027-02-01', { seen }))
+    const refusal = await refused(async () => decide(B, false, await today(), { seen }))
     expect(refusal.message).toBe('production_shutdown_counts_changed')
     expect(JSON.parse(refusal.detail!).counts).toMatchObject({ awaitingSignature: 1, pendingZ03L: 2, pendingZ03LK: 1, pendingZ09D: 1, runningContracts: 0 })
-    expect((await refused(() => decide(B, false, '2027-02-01'))).message).toBe('production_shutdown_counts_changed')
-    await decide(B, false, '2027-02-01', { seen: (await shutdown(B)).counts })
+    expect((await refused(async () => decide(B, false, await today()))).message).toBe('production_shutdown_counts_changed')
+    await decide(B, false, await today(), { seen: (await shutdown(B)).counts })
   })
 })
 
@@ -252,7 +262,7 @@ describe('who may read and change (NY.60, PB.01)', () => {
     expect(JSON.stringify([await read(B, ADMIN_B), await read(B, PLATFORM)])).not.toContain('Hemliga')
   })
   it('gives clients no way in and never changes a saved row', async () => {
-    await save(A, 'receipt_terms', COMPLETE); await decide(B, false, '2027-02-01', { seen: (await shutdown(B)).counts })
+    await save(A, 'receipt_terms', COMPLETE); await decide(B, false, await today(), { seen: (await shutdown(B)).counts })
     for (const table of ['offer_decisions', 'term_versions']) for (const change of [`UPDATE gridex_production_settings.${table} SET valid_from='2020-01-01'`, `DELETE FROM gridex_production_settings.${table}`, `TRUNCATE gridex_production_settings.${table}`]) {
       expect((await refused(() => db.exec(change))).message).toBe('production_settings_history_immutable')
     }

@@ -17,7 +17,8 @@ async function save(companyId: string, success: string, write: () => PromiseLike
 export async function setProductionOfferAction(form: FormData) {
   const admin = await requirePlatformAdminActionAccess()
   const companyId = text(form, 'company_id'), enabled = text(form, 'enabled')
-  await save(companyId, enabled === 'on' ? 'Nya produktionsavtal är påslagna.' : 'Nya produktionsavtal är avstängda. Löpande avtal fortsätter.', async () => {
+  const from = text(form, 'valid_from')
+  await save(companyId, enabled === 'on' ? `Beslutet är sparat. Nya produktionsavtal är på från ${from}.` : `Beslutet är sparat. Nya produktionsavtal är av från ${from}. Löpande avtal fortsätter.`, async () => {
     const invalid = { error: { message: 'production_settings_invalid' } }
     if (enabled !== 'on' && enabled !== 'off') return invalid
     let acknowledged: unknown = null
@@ -27,7 +28,7 @@ export async function setProductionOfferAction(form: FormData) {
     }
     return supabaseService.rpc('ediel_set_production_offer_v1' as never, {
       p_company_id: companyId, p_actor_user_id: admin.userId, p_enabled: enabled === 'on',
-      p_valid_from: text(form, 'valid_from') || null, p_valid_to: text(form, 'valid_to') || null,
+      p_valid_from: from || null, p_valid_to: text(form, 'valid_to') || null,
       p_reason: text(form, 'reason'), p_acknowledged: acknowledged,
     } as never)
   })

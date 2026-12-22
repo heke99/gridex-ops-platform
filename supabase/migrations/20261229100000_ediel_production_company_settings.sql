@@ -137,9 +137,12 @@ BEGIN
   || gridex_production_settings.production_brp_gaps_v1(p_company_id);
 END $$;
 
--- NY.60, PB.12: what is running on the day of the shutdown. Compensation, self-billing and payout
--- have no flow yet, so no period with production can be shown as paid, and objections cannot be
--- counted. Each part that adds a flow removes its row.
+-- What a running contract needs but has no working flow yet. Each part that adds a flow removes its row.
+CREATE FUNCTION gridex_production_settings.missing_flows_v1() RETURNS jsonb
+LANGUAGE sql IMMUTABLE SET search_path TO '' AS $$ SELECT '["compensation","self_billing","payout"]'::jsonb $$;
+
+-- NY.60, PB.12: what is running on the day of the shutdown. Without the flows above no period with
+-- production can be shown as paid, and objections cannot be counted.
 CREATE FUNCTION gridex_production_settings.production_shutdown_check_v1(p_company uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE c jsonb; receives boolean;
@@ -166,7 +169,7 @@ BEGIN
   WHERE p.company_id = p_company AND coalesce(p.product_direction, p.measurement_type) = 'production'
    AND coalesce(s.actual_end_date, s.end_date, 'infinity'::date) >= gridex_production_settings.stockholm_day_v1(now()));
  RETURN jsonb_build_object('counts', c, 'missingFlows', CASE WHEN receives OR (c->>'runningContracts')::bigint > 0 OR (c->>'unpaidCompensation')::bigint > 0
-  THEN '["compensation","self_billing","payout"]'::jsonb ELSE '[]'::jsonb END);
+  THEN gridex_production_settings.missing_flows_v1() ELSE '[]'::jsonb END);
 END $$;
 
 CREATE FUNCTION public.ediel_production_offer_open_v1(p_company_id uuid) RETURNS boolean
@@ -189,6 +192,12 @@ BEGIN
   RAISE EXCEPTION 'production_settings_invalid' USING ERRCODE = '22023';
  END IF;
  PERFORM pg_catalog.pg_advisory_xact_lock(gridex_production_settings.lock_key_v1(p_company_id));
+ -- An end date or a later start day of a shutdown takes effect without anybody seeing the numbers of
+ -- that day. It can therefore be planned only when every running contract has working flows.
+ IF (p_valid_to IS NOT NULL OR NOT p_enabled AND p_valid_from > gridex_production_settings.stockholm_day_v1(now()))
+  AND gridex_production_settings.missing_flows_v1() <> '[]'::jsonb THEN
+  RAISE EXCEPTION 'production_shutdown_not_plannable' USING ERRCODE = '23514', DETAIL = jsonb_build_object('missingFlows', gridex_production_settings.missing_flows_v1())::text;
+ END IF;
  IF p_enabled THEN
   gaps := gridex_production_settings.production_offer_gaps_v1(p_company_id, p_valid_from);
   IF gaps <> '[]'::jsonb THEN RAISE EXCEPTION 'production_offer_gaps' USING ERRCODE = '23514', DETAIL = gaps::text; END IF;
