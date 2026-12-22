@@ -10,22 +10,26 @@ import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, actor: '', send: vi.fn() }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db) }))
-vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => ({ userId: io.actor }) }))
+vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => ({ userId: io.actor }), requirePlatformAdminAccess: async () => ({ userId: io.actor, email: 'admin@person.test' }) }))
+vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error(url) } }))
 
+import EdielReadinessPage from '@/app/admin/ediel/readiness/page'
 import NewBusinessSection from '@/app/admin/ediel/readiness/NewBusinessSection'
 import { saveAgtReadinessAction } from '@/app/admin/ediel/readiness/actions'
 import { approvePortalStatusAction, registerPortalStatusAction, savePortalSystemAction, setNewBusinessGateAction } from '@/app/admin/ediel/readiness/newBusinessActions'
 import { saveSimpleSystemTestCompanySetupAction } from '@/app/admin/ediel/system-tests/actions.part-1'
+import { resolveCanonicalOutboundContext } from '@/lib/ediel/core/kernelLegacy'
 import { evaluateEdielEnvironmentGate } from '@/lib/ediel/testing/environmentGate'
 import { readNewBusinessOverview } from '@/lib/tenant/edielPortalStatus'
 import { invalidateEdielAgtReadiness } from '@/lib/ediel/testing/retestInvalidation'
 import {
   assertCompanyNewBusinessAllowed, CompanyNewBusinessBlockedError, edielNewBusinessRefusal, getCompanyNewBusinessDecision, getEdielMessageNewBusinessDecision,
+  type NewBusinessQuestion,
 } from '@/lib/tenant/newBusinessGate'
 import {
-  APPROVER, CLIENT_A, CLIENT_B, GRIDEX, PLATFORM_ADMIN, REGISTRAR, SHARED_ADDRESS, approveFully, createNewBusinessDatabase, evidence, message, seed, setGate, uid,
+  APPROVER, CLIENT_A, CLIENT_B, GRIDEX, PLATFORM_ADMIN, REGISTRAR, SHARED_ADDRESS, approveFully, createNewBusinessDatabase, approve, evidence, message, register, saveSystem, seed, setGate, uid,
 } from './helpers/newBusinessGateDatabase'
 
 const ALL = [GRIDEX, CLIENT_A, CLIENT_B]
@@ -41,13 +45,13 @@ const outcome = async (action: (data: FormData) => Promise<void>, values: Parame
   try { await action(form(values)) } catch (error) { return new URL((error as Error).message, 'https://ops.test').searchParams.get('nyaAffarer') }
   return 'ingen omdirigering'
 }
-const decide = (companyId: string, messageFamily: 'PRODAT' | 'UTILTS' = 'PRODAT') => getCompanyNewBusinessDecision({ companyId, actorRole: 'supplier', action: 'contract_sign', messageFamily })
+const decide = (companyId: string) => getCompanyNewBusinessDecision({ companyId, actorRole: 'supplier', action: 'contract_sign' })
 const changeAddress = () => io.db.query(`update ediel_mailboxes set email_address='ny@plattform.test' where id='${uid(41)}'`)
 
 beforeAll(async () => { io.db = await createNewBusinessDatabase() }, 300_000)
 afterAll(async () => { await io.db.close() })
 beforeEach(async () => {
-  await seed(io.db, `delete from ediel_agt_readiness; delete from ediel_retest_invalidations; delete from audit_logs; delete from ediel_messages; delete from ediel_mailboxes where id<>'${uid(41)}';
+  await seed(io.db, `delete from ediel_agt_readiness; delete from ediel_retest_invalidations; delete from audit_logs; delete from ediel_messages; delete from ediel_actor_settings; delete from ediel_route_profiles; delete from communication_routes; delete from ediel_mailboxes where id<>'${uid(41)}';
     update ediel_mailboxes set email_address='${SHARED_ADDRESS}';
     update ediel_new_business_gate_settings set enforcement_enabled=false, prodat_system_name=null, prodat_system_version=null, utilts_system_name=null, utilts_system_version=null`)
   await approveFully(io.db, ALL)
@@ -74,13 +78,67 @@ describe('gränssnittet som avtal, portal, API och kundtjänst anropar', () => {
     expect((await getCompanyNewBusinessDecision({ companyId: GRIDEX, actorRole: 'supplier', action: 'ediel_send', message: { code: 'Z08', variant: 'H' } })).outcome).toBe('handlägg')
     const messageId = await message(io.db, 301, GRIDEX, { code: 'Z03', variant: 'C' })
     expect((await getEdielMessageNewBusinessDecision({ companyId: GRIDEX, messageId })).outcome).toBe('handlägg')
-    await expect(getEdielMessageNewBusinessDecision({ companyId: CLIENT_A, messageId })).rejects.toMatchObject({ message: 'company_new_business_message_unknown' })
+    await expect(getEdielMessageNewBusinessDecision({ companyId: CLIENT_A, messageId })).rejects.toThrow('company_new_business_message_unknown')
   })
 
-  it('nekar en fråga utan bolag, roll eller meddelandekod', async () => {
-    await expect(getCompanyNewBusinessDecision({ companyId: '', actorRole: 'supplier', action: 'contract_sign' })).rejects.toThrow('company_new_business_company_required')
-    await expect(getCompanyNewBusinessDecision({ companyId: GRIDEX, actorRole: 'supplier', action: 'ediel_send' })).rejects.toThrow('company_new_business_message_required')
-    await expect(getCompanyNewBusinessDecision({ companyId: GRIDEX, actorRole: 'grid_owner' as 'supplier', action: 'contract_sign' })).rejects.toMatchObject({ code: '22023' })
+  // Spärren är på och inget är godkänt för PRODAT. Ett felaktigt anrop ska aldrig ge ett ja. Typerna nekar det redan i koden.
+  const send = { companyId: GRIDEX, actorRole: 'supplier', action: 'ediel_send' } as const, sign = { companyId: GRIDEX, actorRole: 'supplier', action: 'contract_sign' } as const
+  const invalid: Array<[string, NewBusinessQuestion, string]> = [
+    // @ts-expect-error koden är ihopskriven med varianten
+    ['kod och variant ihopskrivna, Z03L', { ...send, message: { code: 'Z03L' } }, 'company_new_business_message_code_invalid'],
+    // @ts-expect-error koden är ihopskriven med varianten
+    ['kod och variant ihopskrivna, Z08H', { ...send, message: { code: 'Z08H' } }, 'company_new_business_message_code_invalid'],
+    // @ts-expect-error Z05 är ingen ny affär, så frågan är fel ställd
+    ['en kod utanför spärren', { ...send, message: { code: 'Z05' } }, 'company_new_business_message_code_invalid'],
+    // @ts-expect-error tom kod
+    ['tom kod vid sändning', { ...send, message: { code: '' } }, 'company_new_business_message_code_invalid'],
+    // @ts-expect-error meddelandet krävs
+    ['sändning utan meddelande', { ...send }, 'company_new_business_message_code_invalid'],
+    // @ts-expect-error nya affärer avgörs av PRODAT
+    ['UTILTS med Z03 L', { ...send, messageFamily: 'UTILTS', message: { code: 'Z03', variant: 'L' } }, 'company_new_business_family_invalid'],
+    // @ts-expect-error avtal har inget meddelande
+    ['avtal med koden Z05', { ...sign, message: { code: 'Z05' } }, 'company_new_business_message_not_allowed'],
+    // @ts-expect-error avtal har inget meddelande
+    ['avtal med tom kod', { ...sign, message: { code: '' } }, 'company_new_business_message_not_allowed'],
+    // @ts-expect-error avtal avgörs av PRODAT
+    ['avtal med UTILTS när bara UTILTS är godkänd', { ...sign, messageFamily: 'UTILTS' }, 'company_new_business_family_invalid'],
+    // @ts-expect-error okänd åtgärd
+    ['okänd åtgärd', { ...sign, action: 'contract_signed' }, 'company_new_business_action_unknown'],
+    // @ts-expect-error okänd roll
+    ['okänd roll', { ...sign, actorRole: 'grid_owner' }, 'company_new_business_input_invalid'],
+    ['inget bolag', { ...sign, companyId: '' }, 'company_new_business_company_required'],
+    ['okänt bolag', { ...sign, companyId: uid(999) }, 'company_new_business_company_unknown'],
+  ]
+  it.each(invalid)('nekar ett felaktigt anrop: %s', async (_name, question, expected) => {
+    await seed(io.db, 'delete from ediel_agt_readiness')
+    await approveFully(io.db, [GRIDEX], 'UTILTS')
+    await setGate(io.db, true, ALL)
+    for (const ask of [getCompanyNewBusinessDecision, assertCompanyNewBusinessAllowed]) {
+      const error = await ask(question).catch((caught: unknown) => caught)
+      expect(error).toBeInstanceOf(Error)
+      expect((error as Error).message).toBe(expected)
+      expect(error).not.toBeInstanceOf(CompanyNewBusinessBlockedError)
+    }
+    // Samma fel när spärren är av. Annars syns felet först den dagen den slås på.
+    await setGate(io.db, false)
+    await expect(getCompanyNewBusinessDecision(question)).rejects.toThrow(expected)
+  })
+
+  it('läser koden utan mellanslag och stora bokstäver', async () => {
+    await seed(io.db, 'delete from ediel_agt_readiness')
+    await setGate(io.db, true, ALL)
+    for (const code of [' Z03', 'Z03 ', 'z03']) {
+      expect(await getCompanyNewBusinessDecision({ ...send, message: { code: code as 'Z03', variant: ' l ' as 'L' } }), code).toMatchObject({ outcome: 'stoppa', proceed: false })
+    }
+  })
+
+  it.each([['null', 'null'], ['proceed som text', `{"proceed":"true","outcome":"tillåt"}`], ['okänt svar', `{"proceed":true,"outcome":"ja"}`]])('ett oläsbart svar är aldrig ett ja: %s', async (_name, answer) => {
+    const [{ definition }] = await rows<{ definition: string }>(`select pg_get_functiondef(p.oid) definition from pg_proc p where proname='company_new_business_decision_v1'`)
+    const header = definition.slice(0, definition.indexOf('AS $function$')).replace('LANGUAGE plpgsql', 'LANGUAGE sql')
+    try {
+      await io.db.exec(`${header} AS $$ select '${answer}'::jsonb $$`)
+      await expect(assertCompanyNewBusinessAllowed(sign)).rejects.toThrow('company_new_business_decision_invalid')
+    } finally { await io.db.exec(definition) }
   })
 
   it('känner bara igen databasens exakta nej', () => {
@@ -170,6 +228,9 @@ describe('adminvyn', () => {
     expect(await render(REGISTRAR)).toContain('Du registrerade beviset. En annan person måste godkänna det.')
     const shown = await render(APPROVER)
     expect(shown.match(/Godkänn beviset/g)).toHaveLength(1)
+    // Datumet är person 1:s uppgift. Person 2 ska veta det och jämföra med beviset.
+    expect(shown).toMatch(/är angivet av Person ett\. Kontrollera det mot beviset/)
+    expect(await render(REGISTRAR)).not.toContain('är angivet av')
     const evidenceRegisteredAt = /name="evidenceRegisteredAt" value="([^"]+)"/.exec(shown)![1]
     const approval = { companyId: CLIENT_A, actorRole: 'supplier', messageFamily: 'PRODAT', evidenceRegisteredAt }
     expect(await outcome(approvePortalStatusAction, approval, REGISTRAR)).toBe('ediel_portal_approval_requires_second_person')
@@ -195,5 +256,80 @@ describe('adminvyn', () => {
   it('en länk som inte är https visas som text', async () => {
     await seed(io.db, `update ediel_agt_readiness set evidence_reference='javascript:alert(1)' where company_id='${GRIDEX}'`)
     expect(await render()).not.toContain('href="javascript')
+  })
+
+  it('säger vilken behörighet godkännandet kräver och vad ett systembyte kräver', async () => {
+    await seed(io.db, `delete from ediel_agt_readiness where company_id='${CLIENT_A}'`)
+    await register(io.db, CLIENT_A, { change: { evidenceReference: 'bevis/väntar' } })
+    expect(await render(APPROVER)).toContain('Godkännandet kräver behörigheten ediel_testing.attest i bolaget.')
+    expect(await render()).toContain('Byter du system krävs både ett nytt systemtest (TGT) och ett nytt aktörstest (AGT).')
+  })
+
+  it('tiden i formuläret är svensk tid, sommar som vinter, och ett klockslag som inte finns nekas', async () => {
+    const register_ = async (portalStatusAt: string) => {
+      await seed(io.db, `delete from ediel_agt_readiness where company_id='${CLIENT_A}'`)
+      return outcome(registerPortalStatusAction, { company: `${CLIENT_A}|supplier`, messageFamily: 'PRODAT', portalStatus: 'under_test', portalStatusAt }, REGISTRAR)
+    }
+    for (const [local, stored] of [['2025-01-15T13:30', '2025-01-15T12:30:00.000Z'], ['2025-07-01T14:30', '2025-07-01T12:30:00.000Z']]) {
+      expect(await register_(local)).toBe('registered')
+      const [{ at }] = await rows<{ at: string }>(`select portal_status_at at from ediel_agt_readiness where company_id='${CLIENT_A}'`)
+      expect(new Date(at).toISOString()).toBe(stored)
+    }
+    // Klockan ställs fram över 02:30 i mars och passerar 02:30 två gånger i oktober.
+    for (const local of ['2025-03-30T02:30', '2025-10-26T02:30', '15/1 2025', '']) expect(await register_(local), local).toBe('ediel_portal_status_input_invalid')
+  })
+
+  it('sidan visar status på svenska, inte databasens koder', async () => {
+    io.actor = PLATFORM_ADMIN
+    await seed(io.db, `update ediel_agt_readiness set readiness_status='portal_ready' where company_id='${GRIDEX}'; update ediel_agt_readiness set needs_retest=true, invalidated_at=now() where company_id='${CLIENT_A}'`)
+    const html = renderToStaticMarkup(await EdielReadinessPage({ searchParams: Promise.resolve({}) }))
+    for (const words of ['Status: Under test', 'Status: Förberedelserna är klara', 'Status: Förberedelserna är inte klara', 'elhandlare · PRODAT']) expect(html).toContain(words)
+    expect(html).not.toMatch(/needs_retest|portal_ready|not_ready/)
+  })
+})
+
+describe('hela vägen: subadressen från bolagets avsändarinställning', () => {
+  const ROUTE = uid(401), PROFILE = uid(402), SETTING = uid(403)
+  const resolve = () => resolveCanonicalOutboundContext({ companyId: CLIENT_A, environment: 'production', requestType: 'supplier_switch', preferredRouteId: ROUTE, receiverEdielId: '91101', applicationReference: '23-DDQ-PRODAT' })
+  /** Avsändaren tas från den riktiga upplösningen, och filen prövas av den riktiga spärren. Äldre kontroller i sändningen svarar ja här. */
+  const send = async (id: number, code: string, variant: string) => {
+    const route = await resolve()
+    expect(route.senderEdielId).toBe('54321')
+    const messageId = await message(io.db, id, CLIENT_A, { code, variant, subaddress: route.senderSubAddress ?? undefined })
+    return io.db.query('select gridex_ediel_transport.mutate_v1($1)', [JSON.stringify({ action: 'prepare', companyId: CLIENT_A, messageId, environment: 'production' })])
+      .then(() => null, (error: unknown) => error)
+  }
+  let original = ''
+  beforeAll(async () => {
+    original = (await rows<{ definition: string }>(`select pg_get_functiondef('gridex_ediel_transport.mutate_before_new_business_v1(jsonb)'::regprocedure) definition`))[0].definition
+    await io.db.exec(`create or replace function gridex_ediel_transport.mutate_before_new_business_v1(p_input jsonb) returns jsonb language sql security definer set search_path to 'pg_catalog' as $$ select '{"proceed":true}'::jsonb $$`)
+    await seed(io.db, `insert into tenant_ediel_profiles(company_id,environment,market,is_enabled,valid_from) values ('${CLIENT_A}','production','electricity',true,'2026-01-01')`)
+  })
+  afterAll(async () => { await io.db.exec(original); await seed(io.db, `delete from tenant_ediel_profiles where company_id='${CLIENT_A}'`) })
+  beforeEach(async () => {
+    await seed(io.db, `delete from ediel_agt_readiness where company_id='${CLIENT_A}';
+      insert into communication_routes(id,company_id,route_name,target_system,route_scope,environment_type,is_active) values ('${ROUTE}','${CLIENT_A}','Rutt','ediel','supplier_switch','production',true);
+      insert into ediel_route_profiles(id,company_id,communication_route_id,environment,is_enabled,is_active,message_family) values ('${PROFILE}','${CLIENT_A}','${ROUTE}','production',true,true,'PRODAT');
+      insert into ediel_actor_settings(id,company_id,actor_name,actor_ediel_id,ediel_id,actor_role,role,market_roles,environment,is_active,sender_sub_address,sender_subaddress) values ('${SETTING}','${CLIENT_A}','A','11001','11001','supplier','supplier','["supplier"]','production',true,'GAMMAL','SUB')`)
+    await saveSystem(io.db)
+    await register(io.db, CLIENT_A, { change: { unbEdielId: '54321:SUB', evidenceReference: 'bevis/sub' } })
+    await approve(io.db, CLIENT_A)
+    await setGate(io.db, true, ALL)
+  })
+
+  it('beviset med subadressen godtas, filen släpps, och en ändrad inställning stoppar nästa fil', async () => {
+    expect((await resolve()).senderSubAddress).toBe('SUB')
+    expect(await send(410, 'Z03', 'L')).toBeNull()
+    await io.db.query(`update ediel_actor_settings set sender_subaddress_prodat='NY' where id='${SETTING}'`)
+    expect((await resolve()).senderSubAddress).toBe('NY')
+    expect(await send(411, 'Z03', 'L')).toMatchObject({ code: 'GX168', message: 'ediel_new_business_stopped' })
+    expect(await decide(CLIENT_A)).toMatchObject({ status: 'under_test', deadlineAt: expect.any(String) })
+  })
+
+  it('en rutt med egen subadress går före inställningen, och sätter Under test', async () => {
+    await io.db.query(`update ediel_route_profiles set sender_sub_address='RUTT' where id='${PROFILE}'`)
+    expect((await resolve()).senderSubAddress).toBe('RUTT')
+    expect(await send(412, 'Z13', 'V')).toMatchObject({ code: 'GX168' })
+    expect(await decide(CLIENT_A)).toMatchObject({ status: 'under_test', deadlineAt: expect.any(String) })
   })
 })

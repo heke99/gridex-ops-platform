@@ -6,7 +6,7 @@ import { supabaseService } from '@/lib/supabase/service'
 export type MessageFamily = 'PRODAT' | 'UTILTS'
 export type PortalStatus = 'approved' | 'under_test' | 'not_approved'
 export type PortalIdentity = {
-  legalEdielId?: string | null; unbEdielId?: string | null; transportAgentEdielId?: string | null
+  legalEdielId?: string | null; unbEdielId?: string | null; unbEdielIds?: string[]; transportAgentEdielId?: string | null
   edielAddress?: string | null; edielAddresses?: string[]; systemName?: string | null; systemVersion?: string | null
 }
 export type NewBusinessFamily = {
@@ -49,6 +49,7 @@ export const PORTAL_FEEDBACK: Readonly<Record<string, string>> = {
   ediel_portal_evidence_identity_mismatch: 'Uppgifterna från portalen stämmer inte med driften. Jämför dem med listan.',
   ediel_portal_identity_unresolved: 'Bolagets uppgifter i drift går inte att avgöra. Kontrollera Ediel-id, ombud, brevlåda och registrerat system.',
   ediel_portal_evidence_older_than_change: 'Beviset är äldre än den senaste ändringen. Ett nytt bevis krävs.',
+  ediel_portal_evidence_already_used: 'Bevislänken är redan använd. Ta en ny skärmbild i portalen och registrera länken till den.',
   ediel_portal_status_older_than_registered: 'En nyare status är redan registrerad.',
   ediel_portal_status_already_approved: 'Bolaget är redan godkänt.',
   ediel_portal_approval_requires_second_person: 'Den som registrerade beviset får inte godkänna det.',
@@ -71,7 +72,7 @@ export async function readNewBusinessOverview(actorUserId: string): Promise<NewB
 
 export function registerPortalStatus(input: {
   companyId: string; actorUserId: string; actorRole: string; messageFamily: string; portalStatus: string; portalStatusAt: string | null
-  evidenceReference: string | null; identity: Omit<PortalIdentity, 'edielAddresses'>
+  evidenceReference: string | null; identity: Omit<PortalIdentity, 'edielAddresses' | 'unbEdielIds'>
 }): Promise<string> {
   return outcome('registered', 'ediel_register_portal_status_v1', {
     p_company_id: input.companyId, p_actor_user_id: input.actorUserId, p_actor_role: input.actorRole, p_message_family: input.messageFamily,
