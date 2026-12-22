@@ -683,6 +683,7 @@
     "20261222970000_platform_admin_assigns_company_owner.sql": "ebb27cf67e363750407f7c31a657de6fd346c34325d03653df1bb88329611691",
     "20261222971000_audit_business_actor_customer.sql": "1d897756e41b9c1fa7f4559891c3548687ebe4d5ece455fa2c81f4d7be9d652f",
     "20261222972000_new_companies_require_verified_customer.sql": "275c5bbca371e7714750ffbb376092d7adbe141ef9a4c222a9339a1f03d8f489",
-    "20261222980000_supply_contract_change.sql": "bb1246118d6f98cd75f7c3024d3017e6447e4c54b18c0a5fc3d73c417685744d"
+    "20261222980000_supply_contract_change.sql": "bb1246118d6f98cd75f7c3024d3017e6447e4c54b18c0a5fc3d73c417685744d",
+    "20261222990000_api_contract_signing_link_without_staff_actor.sql": "1b235ccf845bd690940359a75517e0f42f503458921adde69f94b9855096aef1"
   }
 }
