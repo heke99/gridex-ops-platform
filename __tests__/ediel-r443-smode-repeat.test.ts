@@ -62,7 +62,7 @@ describe('R21 vid sändningsreservationen', { timeout: 30_000 }, () => {
   it('låset per motpart och kund hålls under reservationen och gäller bara samma nyckel', async () => {
     const same = await ready('L-1')
     const other = await ready('L-2', MIDNIGHT, { 208: '33333' })
-    const [m1, m2] = [await preparedMessage(db), await preparedMessage(db)]
+    const [m1, m2] = [await preparedMessage(db, companyA, {}, { requestId: String(same.id) }), await preparedMessage(db, companyA, {}, { requestId: String(other.id) })]
     const advisory = () => db.query<{ n: number }>(`SELECT count(*)::int n FROM pg_locks WHERE locktype = 'advisory' AND granted`)
     await serial(async () => {
       await db.exec(`BEGIN; SELECT set_config('test.now', '${MIDNIGHT}', true)`)

@@ -67,7 +67,7 @@ describe('D43.6 beslut om bakåtdaterad S19', { timeout: 30_000 }, () => {
     expect({ fields: after.fields, type: after.transaction_type, start: after.requested_start })
       .toEqual({ fields: before.fields, type: 'S19', start: '202704010000' })
     // Reservationen prövar F302 på nytt men håller inte en godkänd post.
-    const message = await preparedMessage(db)
+    const message = await preparedMessage(db, companyA, {}, { requestId: String(entry.id) })
     expect(await claim(db, AFTER, String(entry.id), message)).toMatchObject({ result: 'claimed', request: { status: 'ready', outbox_message_id: message } })
     const events = (await rows(db, 'ediel_energy_sharing_s_events')).map(event => `${event.outcome}:${event.reason}`)
     expect(events).toEqual(expect.arrayContaining(['released:retroactive_decision:approved', 'claimed:outbox_message']))
@@ -80,7 +80,7 @@ describe('D43.6 beslut om bakåtdaterad S19', { timeout: 30_000 }, () => {
       request: { status: 'held', hold_reason: 'repeat_21_days', hold_until: '2027-04-26', retro_decision: 'approved' } })
     // Släppet på dag 21 sker genom den vanliga bevakningen; F302 håller den inte igen.
     expect(await at(db, '2027-04-26T08:00:00Z', `SELECT public.gridex_ediel_smode_release_holds_v1($1,$2,'test') result`, [companyA, operatorA])).toBe(1)
-    expect(await claim(db, '2027-04-26T08:00:00Z', String(entry.id), await preparedMessage(db))).toMatchObject({ result: 'claimed' })
+    expect(await claim(db, '2027-04-26T08:00:00Z', String(entry.id), await preparedMessage(db, companyA, {}, { requestId: String(entry.id) }))).toMatchObject({ result: 'claimed' })
   })
 
   it('avslag skickas aldrig; beslutet är slutligt och idempotent', async () => {
