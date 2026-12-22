@@ -85,7 +85,7 @@ const singleCreditReceiptSchema = z.object({
     originalLineId: uuid, vatRate: z.string(), amountExVat: money, vatAmount: money, amountIncVat: money,
   }).strict()).min(1),
 }).strict()
-// QB8-3: a credit on an invoice with deducted credit notes never exceeds what the customer was charged.
+// QB8-3: a credit on an invoice with deducted credit notes never exceeds what is left of the invoice's amount.
 // The message names the maximum creditable amount when it is known (shared wording: lib/billing/creditDisplay).
 function singleCreditExceedsAmountToPayResponse(maxCreditable: number | null) {
   return NextResponse.json({
@@ -142,7 +142,7 @@ async function issueSingleCredit(request: NextRequest, id: string, preview = fal
       throw new ApiInputError('Ange idempotensnyckel, motivering och giltiga rader.', 'single_credit_input_invalid', 400)
     }
     const companyId = await requireAdminOperationalCompany(access.guard)
-    // QB8-3: refuse early what certainly exceeds the amount to pay; the database enforces the cap itself.
+    // QB8-3: refuse early what certainly exceeds the rest of the invoice; the database enforces the cap itself.
     const cap = await readSingleCreditCap(companyId, invoiceId)
     if (singleCreditExceedsAmountToPay(cap, input.data.lines)) {
       return singleCreditExceedsAmountToPayResponse(singleCreditMaxCreditable(cap))

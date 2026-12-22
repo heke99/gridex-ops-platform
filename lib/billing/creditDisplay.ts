@@ -6,7 +6,7 @@ import { formatInvoiceMoney } from '@/lib/format/money'
 //   * an original invoice always shows its full amount to pay; a credit note against it is not shown there;
 //   * the credit is shown on the invoice where it is deducted: one "Avdrag" line per credit note and the
 //     amount to pay ("Att betala");
-//   * a credit note on an invoice with deductions is capped at that invoice's amount to pay.
+//   * a credit note on an invoice with deductions is capped at that invoice's whole amount (the deduction stays used).
 // QB21 (owner decision 2026-12-20): every credit note on a sent invoice is deducted on the next invoice on every
 // delivery path (Capway direct and sale, the neutral invoice file, Nordfin), whichever path the original went.
 // QB22 (owner decision 2026-12-20): a credit note whose original the provider itself credited is deducted once
@@ -58,14 +58,14 @@ export function invoiceAmountDue(invoice: { amount_inc_vat?: number | null; amou
   return finite(invoice.amount_inc_vat) ? invoice.amount_inc_vat : null
 }
 
-/** "Högst 300,00 kr kan krediteras (beloppet att betala efter avdragna kreditnotor, minus redan krediterat)." */
+/** "Högst 300,00 kr kan krediteras (fakturans hela belopp minus redan krediterat)." */
 export function creditableRemainingText(maxIncVat: number, currency?: string | null): string {
-  return `Högst ${formatInvoiceMoney(Math.max(maxIncVat, 0), currency)} kan krediteras (beloppet att betala efter avdragna kreditnotor, minus redan krediterat).`
+  return `Högst ${formatInvoiceMoney(Math.max(maxIncVat, 0), currency)} kan krediteras (fakturans hela belopp minus redan krediterat).`
 }
 
-/** The refusal when a credit note would exceed what the customer was charged; names the maximum when known. */
+/** The refusal when a credit note would exceed what is left to credit; names the maximum when known. */
 export function creditCapExceededMessage(maxIncVat: number | null, currency?: string | null): string {
-  const base = 'Krediten överstiger beloppet kunden debiterades på fakturan efter avdragna kreditnotor.'
+  const base = 'Krediten överstiger det som återstår att kreditera på fakturan.'
   if (maxIncVat === null || !Number.isFinite(maxIncVat)) return base
   if (maxIncVat <= 0) return `${base} Inget mer kan krediteras på fakturan.`
   return `${base} Högst ${formatInvoiceMoney(maxIncVat, currency)} kan krediteras.`
