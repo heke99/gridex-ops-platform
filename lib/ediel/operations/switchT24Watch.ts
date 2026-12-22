@@ -146,7 +146,7 @@ export function assessSwitchT24(facts: SwitchT24Facts, checkedAt: string): Switc
   if (['cancelled', 'cancelled_before_start'].includes(facts.switchStatus ?? '')) return closed('withdrawn')
   // En begärd återkallelse kan nekas. Bytet bevakas då vidare.
   if (evidence.withdrawn || ['cancellation_requested', 'cancellation_sent'].includes(facts.switchStatus ?? '')) return outcome('withdrawn', 'watch')
-  if (!answered && evidence.receipts.some(row => row.outcome === 'negative' && micros(row.receivedAt) >= sent && micros(row.receivedAt) <= now)) return closed('rejected')
+  if (evidence.receipts.some(row => row.outcome === 'negative' && micros(row.receivedAt) >= sent && micros(row.receivedAt) <= now)) return closed('rejected')
   if (!process) return outcome('process_unclear', 'action_required', { concerns: ['process'], actions: ['process'] })
 
   // Det viktigaste står först och blir ärendets utfall.
