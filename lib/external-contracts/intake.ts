@@ -7,6 +7,7 @@
 // acceptances, POA and price snapshots. This module must never grow into a
 // second automated signup pipeline; if /teckna-avtal ever needs automated
 // provisioning it has to call the canonical processor instead.
+import { parseSupplyStartType, supplyStartFieldsFromEntry, type SupplyStartType } from "@/lib/operations/supplyStartType";
 import { createHash } from "crypto";
 import { supabaseService } from "@/lib/supabase/service";
 import { logUsageEvent } from "@/lib/audit/actionLogger";
@@ -46,6 +47,7 @@ type ExternalContractInput = {
   street: string | null;
   postalCode: string | null;
   city: string | null;
+  startType: SupplyStartType | null;
   moveInDate: string | null;
   priceAreaCode: string | null;
   requestedStartDate: string | null;
@@ -108,6 +110,8 @@ function validate(input: ExternalContractInput): string[] {
   if (!input.facilityId && !input.meterPointId) {
     issues.push("Anläggnings-ID eller mätpunkts-ID krävs för att starta flödet säkert.");
   }
+  if (!input.startType) issues.push("Välj om det gäller byte av elleverantör, inflyttning eller övertagande.");
+  if (input.startType && input.startType !== "switch" && !input.moveInDate) issues.push("Ange datum för inflyttningen eller övertagandet.");
   if (!isIsoDate(input.moveInDate)) issues.push("Inflyttsdatum måste anges som YYYY-MM-DD.");
   if (!isIsoDate(input.requestedStartDate)) issues.push("Önskat startdatum måste anges som YYYY-MM-DD.");
   return issues;
@@ -123,6 +127,7 @@ function hashKey(input: ExternalContractInput): string {
     input.facilityId?.replace(/\s+/g, "").toUpperCase(),
     input.meterPointId?.replace(/\s+/g, "").toUpperCase(),
     input.requestedStartDate,
+    input.startType,
   ]
     .map((value) => value ?? "")
     .join("|");
@@ -195,6 +200,7 @@ export function parseExternalContractFormData(
     street: clean(formData.get("street")),
     postalCode: clean(formData.get("postal_code")),
     city: clean(formData.get("city")),
+    startType: parseSupplyStartType(formData.get("start_type")),
     moveInDate: clean(formData.get("move_in_date")),
     priceAreaCode: clean(formData.get("price_area_code")),
     requestedStartDate: clean(formData.get("requested_start_date")),
@@ -365,6 +371,12 @@ export async function createExternalContractIntake(
     intakeId = String(intake.id);
   }
 
+  const supplyStart = supplyStartFieldsFromEntry({
+    type: input.startType,
+    moveInDate: input.moveInDate,
+    requestedStartDate: input.requestedStartDate,
+  });
+
   try {
     const customerMatch = await ensureCustomerForIntake({
       companyId,
@@ -440,12 +452,12 @@ export async function createExternalContractIntake(
             site_type: "consumption",
             status: "draft",
             price_area_code: input.priceAreaCode,
-            move_in_date: input.moveInDate,
+            move_in_date: supplyStart.move_in_date,
             street: input.street,
             postal_code: input.postalCode,
             city: input.city,
             country: "SE",
-            metadata: { externalContractIntakeId: intakeId },
+            metadata: { externalContractIntakeId: intakeId, ...supplyStart.metadata },
           }
         : null,
       metering_point: input.meterPointId

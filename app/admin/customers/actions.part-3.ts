@@ -1,4 +1,6 @@
 // Extracted from actions.ts; keep public imports on the facade module.
+import { submittedOptionalFeeLines } from "@/lib/customers/intakeOptionalFees"
+import { intakeNextStep } from "@/lib/customers/intakeNextStep"
 import { revalidatePath } from "next/cache"
 import { createHash } from "node:crypto"
 
@@ -28,7 +30,7 @@ import type { CustomerImportPreviewRowStatus, IntakeActionState } from "./action
 
 
 import type { ContractStatus, CreateCustomerGraphParams, PriceAreaCode, SiteType } from './actions.part-1'
-import { buildCreateCustomerParams, getFormValues, getString, insertAuditLog, normalizeBillingLevel, normalizeCustomerType, normalizeDuplicateResolution, normalizeIntakeFlowType, parseContractType, parseGreenFeeMode, parseIntOrNull, parseNumber, parseOptionalFeeLines, resolveOrCreateCurrentSupplierForIntake, resolveOrCreateGridOwnerForIntake } from './actions.part-1'
+import { buildCreateCustomerParams, getFormValues, getString, insertAuditLog, normalizeBillingLevel, normalizeCustomerType, normalizeDuplicateResolution, normalizeIntakeFlowType, parseContractType, parseGreenFeeMode, parseIntOrNull, parseNumber, resolveOrCreateCurrentSupplierForIntake, resolveOrCreateGridOwnerForIntake } from './actions.part-1'
 import type { CustomerGraphResult } from './actions.part-2'
 import { CustomerGraphCommittedReviewError, ADMIN_INTAKE_IN_PROGRESS_STALE_MS, ADMIN_INTAKE_ROUTE, createCustomerGraph, databaseObjectMissing, mapUnknownErrorToIntakeState } from './actions.part-2'
 import { rowValue } from './actions.part-4'
@@ -84,6 +86,10 @@ export function buildAdminIntakeIdempotencyKey(
     // Only when stated, so every other intake keeps its key.
     ...(params.noticeDays != null ? [`notice_days:${params.noticeDays}`] : []),
     JSON.stringify(params.optionalFeeLines ?? []),
+    // Only when stated, so an unchanged submission keeps its key.
+    ...(params.optionalFeeLines?.length === 0 ? ["optional_fees:none"] : []),
+    ...(params.requestedStartDate ? [`requested_start:${params.requestedStartDate}`] : []),
+    ...(params.signedPowerOfAttorneyCoverage ? [`poa:${params.signedPowerOfAttorneyCoverage}`] : []),
   ].join("|");
   const digest = createHash("sha256").update(identity).digest("hex");
   return `customer_create:${params.companyId}:${digest}`;
@@ -299,6 +305,7 @@ export async function createCustomerAction(
         ? ` Dokument sparade: ${uploadedDocumentLabels.join(", ")}.`
         : "";
     const signingLink = customer.__signingLink ?? null;
+    const nextStep = intakeNextStep(customer.__intakeDecision);
 
     return {
       status: "success",
@@ -318,6 +325,8 @@ export async function createCustomerAction(
       signingLinkStatus: signingLink?.status ?? null,
       signingLinkSkipReason: signingLink?.status === "skipped" ? signingLink.reason : null,
       signingLinkMessage: signingLink?.message ?? null,
+      nextStepStatus: nextStep?.status ?? null,
+      nextStepMessages: nextStep?.messages ?? [],
       createdSiteId: customer.__createdSiteId ?? null,
       createdMeteringPointId: customer.__createdMeteringPointId ?? null,
       createdGridOwnerId: customer.__createdGridOwnerId ?? null,
@@ -569,7 +578,8 @@ export async function buildCustomerParamsFromImportRow(params: {
     gridOwnerId: row.grid_owner_id || null,
     priceAreaCode: (row.price_area_code as PriceAreaCode | undefined) ?? null,
     gridAreaCode: row.grid_area_code || row.grid_area_id || null,
-    moveInDate: row.move_in_date || row.start_date || null,
+    moveInDate: row.move_in_date || null,
+    requestedStartDate: row.start_date || null,
     annualConsumptionKwh: parseNumber(row.annual_consumption_kwh || ""),
     currentSupplierId: row.current_supplier_id || null,
     currentSupplierUnknown: row.current_supplier_unknown === "true" || row.current_supplier_unknown === "1",
@@ -620,7 +630,8 @@ export async function buildCustomerParamsFromImportRow(params: {
     bindingMonths: parseIntOrNull(row.binding_months || ""),
     noticeMonths: notice.months,
     noticeDays: notice.days,
-    optionalFeeLines: parseOptionalFeeLines(row.optional_fee_lines || ""),
+    // An empty cell says nothing about the catalog's fees.
+    optionalFeeLines: submittedOptionalFeeLines({ value: row.optional_fee_lines || null, prefilledFromOfferId: null, offerId: null }),
     duplicateResolution: normalizeDuplicateResolution(
       row.duplicate_resolution || null,
     ),

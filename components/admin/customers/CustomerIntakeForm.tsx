@@ -11,6 +11,7 @@ import {
   parseContractSigningMethod,
   todayInStockholm,
 } from "@/lib/customer-contracts/signingMethod";
+import { SUPPLY_START_TYPES, SUPPLY_START_TYPE_LABELS } from "@/lib/operations/supplyStartType";
 import CustomerActionsMenu from "./CustomerActionsMenu";
 import { ExistingCustomerPicker } from "./ExistingCustomerPicker";
 import Link from "next/link";
@@ -351,6 +352,25 @@ function CreatedContractStatus({ state, access }: { state: IntakeActionState; ac
   );
 }
 
+const SWITCH_NEXT_STEP_STYLES = {
+  ready: { label: "Leverantörsbytet är redo", className: "border-emerald-200 bg-emerald-50 text-emerald-950" },
+  waiting: { label: "Väntar på nätägaren", className: "border-sky-200 bg-sky-50 text-sky-950" },
+  action_needed: { label: "Leverantörsbytet kan inte starta ännu", className: "border-amber-200 bg-amber-50 text-amber-950" },
+} as const;
+
+function SwitchNextStep({ state }: { state: IntakeActionState }) {
+  if (!state.nextStepStatus || !state.nextStepMessages?.length) return null;
+  const { label, className } = SWITCH_NEXT_STEP_STYLES[state.nextStepStatus];
+  return (
+    <div className={`mt-4 rounded-2xl border p-4 ${className}`} data-switch-next-step={state.nextStepStatus}>
+      <p className="font-semibold">{label}</p>
+      <ul className="mt-1 list-disc space-y-1 pl-4">
+        {state.nextStepMessages.map((message) => <li key={message}>{message}</li>)}
+      </ul>
+    </div>
+  );
+}
+
 function CreatedCustomerNextSteps({ state, access }: { state: IntakeActionState; access: NextStepAccess }) {
   if (!state.createdCustomerId) return null;
 
@@ -624,6 +644,7 @@ export default function CustomerIntakeForm({
               </ul>
             </div>
           ) : null}
+          <SwitchNextStep state={state} />
           <CreatedCustomerNextSteps state={state} access={nextStepAccess} />
         </div>
       ) : null}
@@ -675,16 +696,21 @@ export default function CustomerIntakeForm({
           </label>
 
           <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
-            <span className="text-slate-700">Flöde</span>
+            <span className="text-slate-700">Hur ska leveransen starta?</span>
             <select
               name="intakeFlowType"
-              defaultValue={state.values.intakeFlowType ?? "switch"}
+              required
+              defaultValue={state.values.intakeFlowType ?? ""}
               className={inputClassName(state, "intakeFlowType")}
             >
-              <option value="switch">Byte av leverantör</option>
-              <option value="move_in">Inflytt / flytt</option>
-              <option value="move_out_takeover">Övertag vid utflytt</option>
+              <option value="">Välj</option>
+              {SUPPLY_START_TYPES.map((type) => (
+                <option key={type} value={type}>{SUPPLY_START_TYPE_LABELS[type]}</option>
+              ))}
             </select>
+            <span className="text-xs text-slate-600">
+              Valet avgör vilken anmälan nätägaren får. Välj byte när kunden redan bor där.
+            </span>
             <FieldError state={state} name="intakeFlowType" />
           </label>
 
@@ -948,9 +974,10 @@ export default function CustomerIntakeForm({
               Hittar du inte nätägaren?
             </p>
             <p className="mt-1 text-xs leading-5 text-sky-900">
-              Lämna fältet tomt och spara kunden. Kontakta supporten så lägger vi
-              till nätägaren. Leverantörsbytet kan starta när nätägaren finns i
-              listan.
+              Lämna fältet tomt. Med gatuadress, postnummer och ort söker
+              systemet upp nätägare, nätområde och elområde. Det som inte hittas
+              begärs från nätägaren med kundens fullmakt eller visas som ett
+              hinder på kundkortet.
             </p>
           </div>
 
@@ -1016,13 +1043,16 @@ export default function CustomerIntakeForm({
           </label>
 
           <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
-            <span className="text-slate-700">Önskat startdatum</span>
+            <span className="text-slate-700">Önskat startdatum / inflyttningsdatum</span>
             <input
               type="date"
               name="moveInDate"
               defaultValue={state.values.moveInDate ?? ""}
               className={inputClassName(state, "moveInDate")}
             />
+            <span className="text-xs text-slate-600">
+              Vid byte: när kunden vill starta, eller tomt för så snart som möjligt. Vid inflyttning och övertagande: dagen kunden tar över.
+            </span>
             <FieldError state={state} name="moveInDate" />
           </label>
 
@@ -1269,10 +1299,11 @@ export default function CustomerIntakeForm({
                   name="optionalFeeLines"
                   defaultValue={state.values.optionalFeeLines ?? ""}
                   rows={3}
-                  placeholder={"Etablering | 395 | sek"}
+                  placeholder={"Etablering | 395 | kr"}
                   className={inputClassName(state, "optionalFeeLines", "full")}
                 />
-                <span className="text-xs text-slate-600">En avgift per rad: namn | belopp exkl. moms | enhet.</span>
+                <input type="hidden" name="optionalFeeLinesOfferId" defaultValue="" />
+                <span className="text-xs text-slate-600">En avgift per rad: namn | belopp exkl. moms | enhet. Enheten är kr (engångsavgift), kr/mån eller öre/kWh. Ta bort en rad för att ta bort avgiften ur kundens avtal.</span>
                 <FieldError state={state} name="optionalFeeLines" />
               </label>
             </div>
@@ -1389,9 +1420,47 @@ export default function CustomerIntakeForm({
               className="min-w-0 w-full rounded-2xl border border-slate-300 px-4 py-3"
             />
             <span className="text-xs text-slate-600">
-              När fullmakten är uppladdad kan uppgifter begäras och bytet
-              fortsätta.
+              Läs fullmakten och välj vad den omfattar. Ett byte startas bara om
+              fullmakten omfattar det.
             </span>
+          </label>
+
+          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm md:col-span-2">
+            <span className="text-slate-700">Vad omfattar fullmakten?</span>
+            <select
+              name="signedPowerOfAttorneyCoverage"
+              defaultValue={state.values.signedPowerOfAttorneyCoverage ?? ""}
+              className={inputClassName(state, "signedPowerOfAttorneyCoverage")}
+            >
+              <option value="">Välj när en fullmakt laddas upp</option>
+              <option value="supplier_switch">Byte av elleverantör och att hämta uppgifter från nätägaren</option>
+              <option value="information">Bara att hämta uppgifter, inte byte av elleverantör</option>
+            </select>
+            <FieldError state={state} name="signedPowerOfAttorneyCoverage" />
+          </label>
+
+          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
+            <span className="text-slate-700">Vem har undertecknat fullmakten?</span>
+            <input
+              name="signedPowerOfAttorneySignerName"
+              defaultValue={state.values.signedPowerOfAttorneySignerName ?? ""}
+              className={inputClassName(state, "signedPowerOfAttorneySignerName")}
+            />
+            <span className="text-xs text-slate-600">
+              Namnet som står på fullmakten. Nätägaren behöver det.
+            </span>
+            <FieldError state={state} name="signedPowerOfAttorneySignerName" />
+          </label>
+
+          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
+            <span className="text-slate-700">Fullmakten undertecknad den</span>
+            <input
+              type="date"
+              name="signedPowerOfAttorneySignedDate"
+              defaultValue={state.values.signedPowerOfAttorneySignedDate ?? ""}
+              className={inputClassName(state, "signedPowerOfAttorneySignedDate")}
+            />
+            <FieldError state={state} name="signedPowerOfAttorneySignedDate" />
           </label>
 
           <label className="grid min-w-0 grid-cols-1 gap-1 text-sm md:col-span-2">

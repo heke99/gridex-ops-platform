@@ -1,3 +1,4 @@
+import { resolveSupplyStartType, siteRequestedStartDate, storedSupplyProcessType } from '@/lib/operations/supplyStartType'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { requireUuid } from '@/lib/validation/uuid'
@@ -838,17 +839,11 @@ function deriveProcessType(input: {
   if (requestType === 'move_in') return 'move_in'
   if (requestType === 'move_out_takeover') return clean(input.site.move_out_date) ? 'move_out' : 'takeover'
 
-  const hasCurrentSupplierEvidence = Boolean(
-    clean(input.site.current_supplier_id) ||
-    clean(input.site.current_supplier_name) ||
-    clean(input.site.current_supplier_org_number) ||
-    clean(input.site.current_supplier_ediel_id) ||
-    input.site.current_supplier_unknown === true,
-  )
   if (clean(input.site.move_out_date)) return 'move_out'
-  if (hasCurrentSupplierEvidence) return 'supplier_switch_existing_site'
-  if (clean(input.site.move_in_date)) return 'move_in'
-  return 'unknown'
+  // Same rule as the switch readiness and the created request, so Z01 and Z03
+  // always carry the same reason.
+  const { type } = resolveSupplyStartType(input.site)
+  return type ? storedSupplyProcessType(type) : 'unknown'
 }
 
 export async function resolveCustomerSiteProcessContext(input: {
@@ -952,7 +947,9 @@ export async function resolveCustomerSiteProcessContext(input: {
   if (!variant.supported) {
     blockers.push({
       code: variant.blockerCode ?? 'process_type_unknown',
-      message: 'Process-typen kan inte automatiskt mappas till en säker Z01/Z02/Z03-variant.',
+      message: processType === 'unknown'
+        ? 'Det framgår inte om kunden byter elleverantör, flyttar in eller tar över anläggningen. Välj typ på anläggningen och spara.'
+        : 'Den valda typen (utflyttning eller övertagande) startas inte automatiskt utan hanteras av handläggare.',
       source: 'process_type',
     })
   }
@@ -1043,14 +1040,14 @@ export async function resolveCustomerSiteProcessContext(input: {
 
   const requestStart = clean(switchRequest?.requested_start_date)
   const contractStart = contractReady.requestedStartDate
-  const siteStart = clean(site.move_in_date)
+  const siteStart = siteRequestedStartDate(site)
   const requestedStartDate = requestStart ?? contractStart ?? siteStart ?? null
   const requestedStartDateSource = requestStart
     ? `supplier_switch_requests.requested_start_date:${clean(switchRequest?.id)}`
     : contractStart
       ? (clean(contract?.requested_start_date) ? 'customer_contracts.requested_start_date' : 'customer_contracts.starts_at')
       : siteStart
-        ? 'customer_sites.move_in_date'
+        ? (siteStart === clean(site.move_in_date) ? 'customer_sites.move_in_date' : 'customer_sites.metadata.requested_start_date')
         : null
   const gridAreaCode = clean(meteringPoint?.grid_area_code) ?? clean(site.grid_area_code)
   const priceAreaCode = clean(meteringPoint?.price_area_code) ?? clean(site.price_area_code) ?? clean(site.bidding_zone_code)

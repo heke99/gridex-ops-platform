@@ -111,6 +111,7 @@ const SiteSchema = z
     sweref99_x: z.coerce.number().optional(),
     sweref99_y: z.coerce.number().optional(),
     move_in_date: OPTIONAL_TEXT,
+    start_type: z.enum(["switch", "move_in", "takeover"]).optional(),
     annual_consumption_kwh: z.coerce.number().optional(),
   })
   .optional();
@@ -1276,6 +1277,8 @@ const NESTED_PAYLOAD_FIELDS: Record<string, Set<string>> = {
     "sweref99Y",
     "move_in_date",
     "moveInDate",
+    "start_type",
+    "startType",
     "annual_consumption_kwh",
     "annualConsumptionKwh",
   ]),

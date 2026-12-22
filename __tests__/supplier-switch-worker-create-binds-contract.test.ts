@@ -13,6 +13,8 @@ const h = vi.hoisted(() => ({
   authorize: vi.fn(), site: vi.fn(), points: vi.fn(), resume: vi.fn(), open: vi.fn(),
   createSwitch: vi.fn(), dispatch: vi.fn(), event: vi.fn(), link: vi.fn(), persist: vi.fn(),
 }))
+// No own ongoing supply here; that path is proven in supplier-switch-entry-flows.
+vi.mock('@/lib/customer-operations/ongoingOwnSupply', () => ({ findOngoingOwnSupply: async () => null, takeOverOngoingOwnSupply: async () => null }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 vi.mock('@/lib/operations/businessActions/supplierSwitchWorkerAuthority', () => ({ authorizeSupplierSwitchWorkerJob: h.authorize }))
 vi.mock('@/lib/operations/businessActions/startSupplierSwitch', () => ({ startSupplierSwitchForWorker: h.dispatch }))

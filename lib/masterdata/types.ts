@@ -172,6 +172,8 @@ export type CustomerSiteRow = {
   closed_at?: string | null;
   closed_reason?: string | null;
   internal_notes: string | null;
+  /** Holds the chosen type of supply start (process_type) and a wished switch date. */
+  metadata?: Record<string, unknown> | null;
   data_quality_status?: string | null;
   missing_data_status?: string | null;
   company_id?: string | null;

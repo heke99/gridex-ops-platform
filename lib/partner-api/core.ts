@@ -1,3 +1,4 @@
+import { parseSupplyStartType, supplyStartFieldsFromEntry } from '@/lib/operations/supplyStartType'
 import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
 import { isDefinitiveDatabaseRejection } from '@/lib/partner-api/simple'
 import { clientOrServerRequestId } from '@/lib/api/requestId'
@@ -516,7 +517,7 @@ async function createSite(request: NextRequest) {
     ensureKeys(body, [
       'customer_reference', 'name', 'electricity_type', 'site_electricity_type',
       'facility_id', 'address', 'street', 'postal_code', 'zip_code', 'city', 'country',
-      'move_in_date', 'annual_consumption_kwh',
+      'move_in_date', 'start_type', 'requested_start_date', 'annual_consumption_kwh',
     ])
     const customerReference = text(body.customer_reference)
     if (!customerReference) throw new PartnerApiError('customer_reference is required.', 'customer_reference_required', 422)
@@ -527,7 +528,15 @@ async function createSite(request: NextRequest) {
     const city = text(address.city ?? body.city)
     if (!street || !postalCode || !city) throw new PartnerApiError('street, postal_code and city are required.', 'site_address_required', 422)
     const siteType = normalizeSiteType(body.electricity_type ?? body.site_electricity_type)
-    const moveInDate = body.move_in_date ? requireIsoDate(body.move_in_date, 'move_in_date') : null
+    const startType = parseSupplyStartType(body.start_type)
+    if (body.start_type !== undefined && body.start_type !== null && !startType) {
+      throw new PartnerApiError('start_type must be switch, move_in or takeover.', 'start_type_invalid', 422, 'start_type')
+    }
+    const supplyStart = supplyStartFieldsFromEntry({
+      type: startType,
+      moveInDate: body.move_in_date ? requireIsoDate(body.move_in_date, 'move_in_date') : null,
+      requestedStartDate: body.requested_start_date ? requireIsoDate(body.requested_start_date, 'requested_start_date') : null,
+    })
     const annual = body.annual_consumption_kwh === undefined || body.annual_consumption_kwh === null
       ? null
       : Number(body.annual_consumption_kwh)
@@ -556,9 +565,9 @@ async function createSite(request: NextRequest) {
             postal_code: postalCode,
             city,
             country: (text(address.country ?? body.country) ?? 'SE').toUpperCase(),
-            move_in_date: moveInDate,
+            move_in_date: supplyStart.move_in_date,
             annual_consumption_kwh: annual,
-            metadata: { source_channel: 'partner_api', api_client_id: context.client.id },
+            metadata: { source_channel: 'partner_api', api_client_id: context.client.id, ...supplyStart.metadata },
           })
           .select('facility_reference,facility_id,site_name,site_type,status,street,postal_code,city,country,move_in_date,annual_consumption_kwh')
           .single()

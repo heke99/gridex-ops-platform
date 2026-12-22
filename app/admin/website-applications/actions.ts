@@ -1,5 +1,6 @@
 'use server'
 
+import { parseSupplyStartType, supplyStartFieldsFromEntry } from '@/lib/operations/supplyStartType'
 import { normalizeGridOwnerIdToOps } from '@/lib/grid-owners/platformGridOwnerResolver'
 
 import { revalidatePath } from 'next/cache'
@@ -275,7 +276,6 @@ function mergePayload(current: Record<string, unknown> | null, formData: FormDat
     [site, 'city', text(formData, 'site_city')],
     [site, 'grid_area_code', text(formData, 'grid_area_code')],
     [site, 'price_area_code', text(formData, 'price_area_code')],
-    [site, 'move_in_date', text(formData, 'requested_start_date')],
     [meteringPoint, 'metering_point_id', text(formData, 'metering_point_id')],
     [meteringPoint, 'site_facility_id', text(formData, 'facility_id')],
     [meteringPoint, 'grid_area_code', text(formData, 'grid_area_code')],
@@ -291,6 +291,14 @@ function mergePayload(current: Record<string, unknown> | null, formData: FormDat
 
   for (const [target, key, value] of assignments) {
     if (value !== null) target[key] = value
+  }
+
+  // Staff states the type explicitly; the date is then a move-in date or a wished start, never both.
+  const startType = parseSupplyStartType(text(formData, 'start_type'))
+  if (startType) {
+    site.start_type = startType === 'move_out_takeover' ? 'takeover' : startType
+    const startDate = text(formData, 'requested_start_date') ?? cleanReviewText(contract.requested_start_date)
+    site.move_in_date = startType === 'switch' ? null : startDate ?? cleanReviewText(site.move_in_date)
   }
 
   const gridOwnerId = text(formData, 'grid_owner_id')
@@ -458,7 +466,12 @@ async function planApplicationSite(application: ApplicationRecord, payload: Reco
   const gridOwnerId = isUuid(gridOwnerInput)
     ? (await normalizeGridOwnerIdToOps({ gridOwnerId: gridOwnerInput, companyId: application.company_id })).opsGridOwnerId
     : null
-  const moveInDate = cleanReviewText(site.move_in_date) ?? cleanReviewText(payload.requested_start_date)
+  const contract = isRecord(payload.contract) ? payload.contract : {}
+  const supplyStart = supplyStartFieldsFromEntry({
+    type: parseSupplyStartType(site.start_type ?? site.startType),
+    moveInDate: cleanReviewText(site.move_in_date),
+    requestedStartDate: cleanReviewText(contract.requested_start_date) ?? cleanReviewText(payload.requested_start_date),
+  })
 
   if (!facilityId && !street && !city) return null
 
@@ -471,17 +484,23 @@ async function planApplicationSite(application: ApplicationRecord, payload: Reco
     grid_area_code: cleanReviewText(site.grid_area_code) ?? cleanReviewText(payload.grid_area_code),
     price_area_code: cleanReviewText(site.price_area_code) ?? cleanReviewText(payload.price_area_code),
     resolution_status: cleanReviewText(payload.resolution_status),
-    move_in_date: moveInDate,
+    move_in_date: supplyStart.move_in_date,
   }
   if (asBooleanLike(payload.facility_data_verified)) common.facility_data_verified_at = new Date().toISOString()
-  if (application.customer_site_id) return common
+  if (application.customer_site_id) {
+    // The review writes the whole metadata object, so the site's other keys are kept here.
+    const { data, error } = await supabaseService.from('customer_sites').select('metadata')
+      .eq('company_id', application.company_id).eq('id', application.customer_site_id).maybeSingle()
+    if (error) throw error
+    return { ...common, metadata: { ...(isRecord(data?.metadata) ? data.metadata : {}), ...supplyStart.metadata } }
+  }
   return {
     ...common,
     site_name: facilityId ?? street ?? 'Anläggning',
     site_type: 'consumption',
     status: 'active',
     country: 'SE',
-    metadata: { source: 'website_application_review' },
+    metadata: { source: 'website_application_review', ...supplyStart.metadata },
   }
 }
 

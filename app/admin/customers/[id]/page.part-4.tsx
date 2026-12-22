@@ -1,3 +1,4 @@
+import { resolveSupplyStartType } from "@/lib/operations/supplyStartType";
 import { includeRequestedCaseSite } from "@/lib/customer-portal/caseProjection";
 import { CustomerNewContractLink } from "@/components/admin/customers/CustomerContractCreatePanel";
 // Extracted from page.tsx; keep public imports on the facade module.
@@ -591,6 +592,7 @@ export async function CustomerAdminDetailPage({
   );
 
   const hasSwitchData = sites.some((site) => {
+    const supplyStartType = resolveSupplyStartType(site).type;
     const siteMeteringPoints = meteringPoints.filter(
       (point) => point.site_id === site.id,
     );
@@ -606,8 +608,7 @@ export async function CustomerAdminDetailPage({
       candidateMeteringPoint?.meter_point_id?.trim() &&
       (candidateMeteringPoint?.grid_owner_id ?? site.grid_owner_id) &&
       (candidateMeteringPoint?.price_area_code ?? site.price_area_code) &&
-      site.current_supplier_name?.trim() &&
-      site.move_in_date,
+      (supplyStartType === "switch" || (supplyStartType && site.move_in_date)),
     );
   });
 

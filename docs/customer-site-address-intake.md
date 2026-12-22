@@ -32,6 +32,7 @@ Skicka anläggningsadress via `POST /api/v1/customer/sync`:
       "country": "SE",
       "apartment_number": null
     },
+    "start_type": "move_in",
     "move_in_date": "2026-07-01",
     "grid_owner_id": "optional-claimed-owner-id",
     "grid_area_code": "optional-claimed-grid-area"
@@ -40,6 +41,8 @@ Skicka anläggningsadress via `POST /api/v1/customer/sync`:
 ```
 
 `grid_owner_id`, `grid_area_code`, `price_area_code` och `verified_at` från tenantpayload behandlas endast som uppgifter/hints. OPS sätter inte nätägare, route readiness eller verifierad anläggningsstatus från tenantpayload.
+
+`start_type` är `switch` (byte av elleverantör), `move_in` (inflyttning) eller `takeover` (övertagande). `move_in_date` skickas bara vid inflyttning eller övertagande. Ett önskat startdatum för ett byte skickas som `requested_start_date`. Saknas `start_type` men `move_in_date` finns, väljer personalen typen innan något skickas till nätägaren.
 
 ## Adresskrav för automatisk nätägarträff
 

@@ -76,7 +76,7 @@ const input = (companySlug: string) => ({
   companySlug, offerReference: 'OFFER-1', customerType: 'private' as const,
   firstName: 'Test', lastName: 'Person', companyName: null, email: 'test@example.test', phone: '0700000000',
   personalNumber: '19121212-1212', orgNumber: null, facilityId: '735999000000000006', meterPointId: null,
-  street: 'Gata 1', postalCode: '11111', city: 'Stad', moveInDate: null, priceAreaCode: 'SE3', requestedStartDate: null,
+  street: 'Gata 1', postalCode: '11111', city: 'Stad', moveInDate: null, priceAreaCode: 'SE3', startType: null, requestedStartDate: null,
 })
 
 async function submitAt(instant: string, companySlug: string): Promise<string> {

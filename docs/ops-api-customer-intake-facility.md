@@ -159,7 +159,7 @@ Minsta rekommenderade payload:
     "street": "Exempelgatan 1",
     "postal_code": "11434",
     "city": "Stockholm",
-    "move_in_date": "2026-07-01",
+    "start_type": "switch",
     "facility_id": null,
     "metering_point_id": null
   },

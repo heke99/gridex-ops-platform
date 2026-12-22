@@ -120,7 +120,8 @@ export type CustomerOperationTaskType =
   | "grid_area_missing"
   | "price_area_missing"
   | "current_supplier_missing"
-  | "move_in_date_missing";
+  | "move_in_date_missing"
+  | "supply_start_type_unclear";
 
 export type CustomerOperationTaskRow = {
   id: string;
@@ -239,7 +240,8 @@ export type SwitchReadinessIssueCode =
   | "grid_area_missing"
   | "price_area_missing"
   | "current_supplier_missing"
-  | "move_in_date_missing";
+  | "move_in_date_missing"
+  | "supply_start_type_unclear";
 
 export type SwitchReadinessIssue = {
   code: SwitchReadinessIssueCode;

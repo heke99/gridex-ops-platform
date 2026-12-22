@@ -1,11 +1,15 @@
 // Extracted from actions.ts; keep public imports on the facade module.
 
 
+import { resolveIntakeOptionalFeeLines } from "@/lib/customers/intakeOptionalFees"
+import { supplyStartFieldsFromEntry } from "@/lib/operations/supplyStartType"
+import type { CustomerIntakeDecision } from "@/lib/customer-operations/customerIntakeOrchestrator"
 import { offerNoticeDays } from "@/lib/contracts/offerNotice";
 import { catalogPricesOverridden, validateContractPricing } from "@/lib/customer-contracts/pricingValidation"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 
 import { supabaseService } from "@/lib/supabase/service"
+import { ensureAuthorizationScopeFromPowerOfAttorney, powerOfAttorneyCoverageFromScopes } from "@/lib/operations/powerOfAttorneyWorkflow"
 import { ensurePoaPdfArchive } from "@/lib/customers/poaDocuments"
 import { autoSendSigningLinkAfterCreate, type AutoSendSigningLinkResult } from "@/lib/customer-contracts/autoSendSigningLink"
 
@@ -31,6 +35,8 @@ import type { CreateCustomerGraphParams, IntakeDocumentUploadResult } from './ac
 import { IntakeValidationError, buildBillingAddressSnapshot, buildCustomerDocumentPath, checksumFile, createValidationErrorFromFieldErrors, insertAuditLog, normalizeCountryCode, normalizeOptionalString, resolveIntakeSigningChoice, validateCreateCustomerParams } from './actions.part-1'
 import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
 import { buildIntakePriceSnapshot } from '@/lib/customers/intakePriceSnapshot'
+import { missingIntakeFrozenFees } from '@/lib/customers/intakeFrozenPrices'
+import { FrozenFeesMissingError } from '@/lib/pricing/frozenFeeCompleteness'
 import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { requiresQuarterHourPriceConsent } from '@/lib/pricing/quarterHourPriceConsent'
 import { breakFeeProblem } from '@/lib/pricing/breakFeePolicy'
@@ -51,6 +57,7 @@ export async function uploadCustomerIntakeDocuments(params: {
   /** Staff confirmation that the signed agreement contains the dynamic-price consent. */
   dynamicPriceConsentConfirmed?: boolean;
   signedPowerOfAttorneyFile: File | null;
+  signedPowerOfAttorneySignerName?: string | null;
   gridInvoiceFile: File | null;
   authorizationValidFrom: string | null;
   authorizationValidTo: string | null;
@@ -118,6 +125,10 @@ export async function uploadCustomerIntakeDocuments(params: {
           scopes: params.signedScopes,
           source: "canonical_admin_intake",
         },
+        // The same evidence as a fullmakt uploaded on the customer card.
+        method: "pdf_upload",
+        accepted_source: "admin_manual",
+        signer_name: normalizeOptionalString(params.signedPowerOfAttorneySignerName),
         updated_by: params.actorUserId,
         updated_at: new Date().toISOString(),
       })
@@ -159,6 +170,22 @@ export async function uploadCustomerIntakeDocuments(params: {
       .select("*")
       .single();
     if (documentUpdateError) throw documentUpdateError;
+
+    // N2/N3: the reader that lets the grid owner be asked goes through the
+    // document's authorization scope. Without it an uploaded fullmakt was stored
+    // but could never be used, unlike one registered on the customer card.
+    await ensureAuthorizationScopeFromPowerOfAttorney({
+      companyId: params.companyId,
+      actorUserId: params.actorUserId,
+      customerId: params.customerId,
+      powerOfAttorneyId: params.existingPowerOfAttorneyId,
+      authorizationDocumentId: params.existingAuthorizationDocumentId,
+      coverage: powerOfAttorneyCoverageFromScopes(params.signedScopes),
+      signedScopes: params.signedScopes,
+      validFrom: normalizeOptionalString(params.authorizationValidFrom),
+      validTo: normalizeOptionalString(params.authorizationValidTo),
+      evidenceNote: "Signerad fullmakt uppladdad vid kundregistrering.",
+    });
 
     result.powerOfAttorneyId = params.existingPowerOfAttorneyId;
     result.uploadedDocumentIds.push(params.existingAuthorizationDocumentId);
@@ -723,6 +750,8 @@ export type CustomerGraphResult = CustomerGraphRow & {
   __uploadedDocumentLabels?: string[]
   /** Outcome of the automatic signing-link send; null when not requested or no contract. */
   __signingLink?: AutoSendSigningLinkResult | null
+  /** What the shared intake decided: the next step or what stops it. */
+  __intakeDecision?: Pick<CustomerIntakeDecision, 'state' | 'adminMessage' | 'blockers'> | null
 }
 
 /** Core commit is known; postcommit processing must be inspected on this customer. */
@@ -808,12 +837,22 @@ export async function createCustomerGraph(
         variableFeeOrePerKwh: params.variableFeeOrePerKwh,
         monthlyFeeSek: params.monthlyFeeSek,
         invoiceFeeSek: params.invoiceFeeSek,
-      }) || Boolean(offer && params.contractTypeOverride && params.contractTypeOverride !== offer.contract_type),
+        startFeeSek: params.startFeeSek,
+        adminFeeSek: params.adminFeeSek,
+        breakFeeSek: params.breakFeeSek,
+        greenFeeMode: params.greenFeeMode,
+        greenFeeValue: params.greenFeeValue,
+        optionalFeeLines: params.optionalFeeLines,
+      }) || Boolean(offer && params.optionalFeeLines?.length === 0 && offer.optional_fee_lines?.length),
       fixedPriceOrePerKwh: params.fixedPriceOrePerKwh,
       spotMarkupOrePerKwh: params.spotMarkupOrePerKwh,
       overrideReason: params.overrideReason,
     });
     const intakeFieldErrors: IntakeFieldErrors = {};
+    if (offer && params.contractTypeOverride && params.contractTypeOverride !== offer.contract_type) {
+      // The frozen energy price comes from the offer and cannot follow another type.
+      intakeFieldErrors.contractTypeOverride = "Avtalstypen måste vara samma som i det valda avtalet. Välj ett annat avtal, eller ta bort avtalet och fyll i priserna själv.";
+    }
     if (pricingErrors.fixedPriceOrePerKwh) intakeFieldErrors.fixedPriceOrePerKwh = pricingErrors.fixedPriceOrePerKwh;
     if (pricingErrors.spotMarkupOrePerKwh) intakeFieldErrors.spotMarkupOrePerKwh = pricingErrors.spotMarkupOrePerKwh;
     if (pricingErrors.overrideReason) intakeFieldErrors.overrideReason = pricingErrors.overrideReason;
@@ -855,12 +894,25 @@ export async function createCustomerGraph(
     throw createValidationErrorFromFieldErrors({ dynamicPriceConsent: STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE });
   }
   const signedScopes = params.signedPowerOfAttorneyFile
-    ? signedAuthorizationScopes({
-        gridOwnerData: params.postCreateRequestTarget !== "current_supplier",
-        currentSupplierContract: params.postCreateRequestTarget !== "grid_owner",
-        meteringData: params.postCreateRequestTarget !== "current_supplier",
-      })
+    ? [
+        ...signedAuthorizationScopes({
+          gridOwnerData: params.postCreateRequestTarget !== "current_supplier",
+          currentSupplierContract: params.postCreateRequestTarget !== "grid_owner",
+          meteringData: params.postCreateRequestTarget !== "current_supplier",
+        }),
+        // N2: the same scopes as a fullmakt registered on the customer card, and
+        // only when staff has stated that the document covers them.
+        ...(params.signedPowerOfAttorneyCoverage === "supplier_switch"
+          ? ["supplier_switch", "facility_information_lookup"]
+          : []),
+      ]
     : [];
+  const supplyStart = supplyStartFieldsFromEntry({
+    type: params.intakeFlowType,
+    moveInDate: normalizeOptionalString(params.moveInDate),
+    requestedStartDate: normalizeOptionalString(params.requestedStartDate),
+  });
+  const wishedStartDate = supplyStart.metadata.requested_start_date ?? supplyStart.move_in_date;
 
   const matchingPolicy = params.existingCustomerId
     ? "link_selected"
@@ -883,12 +935,18 @@ export async function createCustomerGraph(
     sourceChannel: "admin",
   });
 
+  if (hasContract && contractStatus !== "draft" && offer?.energy_direction !== "production") {
+    // AVT-009: the same stop as before a signing link, also for an uploaded signed agreement.
+    const missing = missingIntakeFrozenFees({
+      chosen: params, optionalFeeLines: params.optionalFeeLines, offer, contractType, discountValue: offer?.discount_value,
+    });
+    if (missing.length > 0) throw new FrozenFeesMissingError(missing, "signing");
+  }
   const intakePriceSnapshot = hasContract ? buildIntakePriceSnapshot(params, offer, contractType) : null;
   // A simple manual PDF contract has no prior canonical customer selection.
-  // Keep its exact prices on the unsigned contract; the real import creates its
-  // first immutable receipt. Catalog/complex selections are never inferred.
+  // Keep its exact prices, extra fees included, on the unsigned contract; the
+  // real import creates its first immutable receipt. Catalog/complex selections are never inferred.
   const deferManualPdfReceipt = hasContract && hasSignedAgreement && !offer
-    && params.optionalFeeLines.length === 0
     && ['fixed','variable_monthly','variable_hourly','variable_quarterly'].includes(contractType);
 
   const result = await onboardCustomerGraph({
@@ -954,7 +1012,7 @@ export async function createCustomerGraph(
           grid_owner_id: normalizedGridOwnerId,
           price_area_code: params.priceAreaCode,
           grid_area_code: normalizeOptionalString(params.gridAreaCode),
-          move_in_date: normalizeOptionalString(params.moveInDate),
+          move_in_date: supplyStart.move_in_date,
           annual_consumption_kwh: params.annualConsumptionKwh,
           current_supplier_id: normalizeOptionalString(params.currentSupplierId),
           current_supplier_name: params.currentSupplierUnknown
@@ -976,6 +1034,7 @@ export async function createCustomerGraph(
           metadata: {
             billing: billingSnapshot,
             addressSource: "admin_customer_intake",
+            ...supplyStart.metadata,
           },
           created_by: params.actorUserId,
           updated_by: params.actorUserId,
@@ -992,7 +1051,7 @@ export async function createCustomerGraph(
           grid_owner_id: normalizedGridOwnerId,
           price_area_code: params.priceAreaCode,
           grid_area_code: normalizeOptionalString(params.gridAreaCode),
-          start_date: normalizeOptionalString(params.moveInDate),
+          start_date: wishedStartDate,
           is_settlement_relevant: true,
           created_by: params.actorUserId,
           updated_by: params.actorUserId,
@@ -1029,7 +1088,8 @@ export async function createCustomerGraph(
           ...(params.noticeDays != null
             ? { notice_days: params.noticeDays, notice_months: null }
             : { notice_months: params.noticeMonths ?? offer?.default_notice_months ?? null }),
-          optional_fee_lines: params.optionalFeeLines.length > 0 ? params.optionalFeeLines : (offer?.optional_fee_lines ?? []),
+          optional_fee_lines: resolveIntakeOptionalFeeLines(params.optionalFeeLines, offer?.optional_fee_lines),
+          ...(wishedStartDate ? { requested_start_date: wishedStartDate, requested_start_mode: "specific_date" } : {}),
           starts_at: normalizeOptionalString(params.contractStartDate) ?? normalizeOptionalString(params.confirmedStartDate) ?? normalizeOptionalString(params.expectedStartDate),
           expected_start_at: normalizeOptionalString(params.expectedStartDate),
           confirmed_start_at: normalizeOptionalString(params.confirmedStartDate),
@@ -1068,7 +1128,7 @@ export async function createCustomerGraph(
       ? {
           scope: "supplier_switch",
           status: "signed",
-          signed_at: new Date().toISOString(),
+          signed_at: normalizeOptionalString(params.signedPowerOfAttorneySignedDate) ?? new Date().toISOString(),
           valid_from: normalizeOptionalString(params.authorizationValidFrom),
           valid_to: normalizeOptionalString(params.authorizationValidTo),
           reference: `INTAKE-POA-${idempotencyKey.slice(-12)}`,
@@ -1159,6 +1219,7 @@ export async function createCustomerGraph(
     signedAgreementDeclaredDate: resolvedChoice?.signedDate ?? null,
     dynamicPriceConsentConfirmed: params.dynamicPriceConsentConfirmed === true,
     signedPowerOfAttorneyFile: params.signedPowerOfAttorneyFile,
+    signedPowerOfAttorneySignerName: params.signedPowerOfAttorneySignerName,
     gridInvoiceFile: params.gridInvoiceFile,
     authorizationValidFrom: params.authorizationValidFrom,
     authorizationValidTo: params.authorizationValidTo,
@@ -1167,7 +1228,7 @@ export async function createCustomerGraph(
   const runSharedIntake = documentUpload.uploadedLabels.length > 0
     ? processPdfCustomerIntake
     : processManualCustomerIntake;
-  await runSharedIntake({
+  const intakeDecision = await runSharedIntake({
     companyId: params.companyId,
     customerId: result.customer_id,
     siteId: result.site_id,
@@ -1204,6 +1265,7 @@ export async function createCustomerGraph(
   return {
     ...(customer as CustomerGraphRow),
     __signingLink: signingLink,
+    __intakeDecision: intakeDecision,
     __duplicateWarnings: duplicateWarnings,
     __duplicateReviewRequired: params.duplicateResolution === "create_new_pending_review",
     __createdNewCustomer: result.created_new_customer,
@@ -1211,7 +1273,7 @@ export async function createCustomerGraph(
     __uploadedDocumentLabels: documentUpload.uploadedLabels,
     __createdSiteId: result.site_id,
     __createdContractId: result.contract_id ?? null,
-    __createdMeteringPointId: result.metering_point_id,
+    __createdMeteringPointId: result.metering_point_id ?? intakeDecision?.references?.meteringPointId ?? null,
     __createdGridOwnerId: normalizedGridOwnerId,
     __createdPowerOfAttorneyId: result.power_of_attorney_id,
     __createdCurrentSupplierName: params.currentSupplierUnknown

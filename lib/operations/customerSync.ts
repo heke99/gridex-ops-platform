@@ -454,6 +454,7 @@ export function buildCustomerSyncProfiles(input: BuildCustomerSyncProfilesInput)
       site,
       meteringPoints: pointsBySite.get(site.id) ?? [],
       powersOfAttorney,
+      requireSupplyStartType: true,
       now,
     }).isReady)) {
       stage = {

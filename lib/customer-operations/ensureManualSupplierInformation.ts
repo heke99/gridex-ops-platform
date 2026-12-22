@@ -1,3 +1,4 @@
+import { resolveSupplyStartType } from '@/lib/operations/supplyStartType'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { supabaseService } from '@/lib/supabase/service'
@@ -48,8 +49,8 @@ export async function ensureManualSupplierInformationForSite(input: {
     || customer.id !== customerId || customer.company_id !== companyId) return review('supplier_customer_context_invalid')
 
   // Match the canonical creator: reuse the exact durable request when one is
-  // open; otherwise a site's move-in date creates a move-in, not a normal
-  // switch. The previous occupant's contract must never become its prerequisite.
+  // open; otherwise the site's chosen type decides (a move-in is not a normal
+  // switch, and an unclear type waits for staff). The previous occupant's contract must never become its prerequisite.
   const existingSwitch = await findOpenSupplierSwitchRequestForSite(supabaseService, scope)
   if (existingSwitch) {
     if (existingSwitch.company_id !== companyId || existingSwitch.customer_id !== customerId || existingSwitch.site_id !== siteId) {
@@ -58,7 +59,7 @@ export async function ensureManualSupplierInformationForSite(input: {
     const subtype = canonicalProdatSubtypeForMessage('Z03', existingSwitch.prodat_variant ?? existingSwitch.prodat_reason)
     if (existingSwitch.request_type === 'move_in' || existingSwitch.request_type === 'move_out_takeover'
       || subtype === 'LK' || subtype === 'C' || existingSwitch.status === 'cancellation_requested') return { status: 'not_applicable' }
-  } else if (site.move_in_date) {
+  } else if (resolveSupplyStartType(site).type !== 'switch') {
     return { status: 'not_applicable' }
   }
 

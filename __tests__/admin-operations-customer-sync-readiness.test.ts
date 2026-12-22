@@ -56,7 +56,7 @@ function site(siteId: string) {
     customer_id: customer,
     created_at: created,
     status: 'active',
-    move_in_date: '2026-02-01',
+    move_in_date: '2026-02-01', metadata: { process_type: 'move_in' },
     current_supplier_name: 'Syntetisk leverantör',
     grid_owner_id: id(7),
     grid_area_code: 'TST',

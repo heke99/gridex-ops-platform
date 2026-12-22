@@ -1,4 +1,7 @@
 // Extracted from actions.ts; keep public imports on the facade module.
+import { parseSupplyStartType } from "@/lib/operations/supplyStartType"
+import { saveSupplyStartChoice } from "@/lib/customers/supplyStartChoice"
+import { prepareSiteForSwitch } from "@/lib/customer-operations/siteSwitchPreparation"
 import { revalidatePath } from "next/cache"
 import { randomUUID } from "node:crypto"
 import { after } from "next/server"
@@ -27,12 +30,13 @@ import { blockerText } from "@/lib/customers/customerOperationEvents"
 import { checkPostedPoaScopes } from "@/lib/customers/poaPurposes"
 import { prepareLegalPayloadForGridOwner } from "@/lib/legal/gridOwnerLegalPayload"
 
+import { takeOverOngoingOwnSupply } from "@/lib/customer-operations/ongoingOwnSupply";
 import { enqueueCustomerDataRequestAutomation, enqueueSupplierSwitchAutomation, processCustomerOperationJobs } from "@/lib/customer-operations/automation"
 
 import { normalizeUuidOrNull, UuidValidationError } from "@/lib/validation/uuid"
 import { customerBlockerStatusLabel } from "@/lib/customer-operations/blockers"
 
-import { auditRouteDecisionForCustomerAction, buildCustomerDocumentPath, formValue, insertAuditLog, messageCodeForBusinessProcess, normalizeDateOrNull, normalizeSwitchRequestType, reconcileSupplierSwitchesForCustomerSites, recordCustomerActionResult, toBoolean } from './actions.part-1'
+import { auditRouteDecisionForCustomerAction, buildCustomerDocumentPath, formValue, insertAuditLog, messageCodeForBusinessProcess, normalizeDateOrNull, reconcileSupplierSwitchesForCustomerSites, recordCustomerActionResult, toBoolean } from './actions.part-1'
 import { requireCustomerMutationContext } from './actions.part-4'
 
 export async function uploadCustomerAuthorizationDocumentAction(
@@ -223,6 +227,7 @@ export async function runSwitchReadinessAction(
     site,
     meteringPoints,
     powersOfAttorney,
+    requireSupplyStartType: true,
   });
 
   await syncOperationTasksFromReadiness(supabase, readiness);
@@ -252,9 +257,7 @@ export async function createSupplierSwitchRequestAction(
   const supabase = await createSupabaseServerClient();
   const customerId = formValue(formData, "customer_id") ?? "";
   const siteId = formValue(formData, "site_id") ?? "";
-  const requestType = normalizeSwitchRequestType(
-    formValue(formData, "request_type"),
-  );
+  const requestType = parseSupplyStartType(formValue(formData, "request_type"));
   const requestedStartDate = normalizeDateOrNull(
     formValue(formData, "requested_start_date"),
   );
@@ -265,10 +268,13 @@ export async function createSupplierSwitchRequestAction(
   if (!siteId) {
     throw new Error("Anläggningen kunde inte hittas. Ladda om sidan och försök igen.");
   }
+  if (!requestType) {
+    throw new Error("Välj byte av elleverantör, inflyttning eller övertagande.");
+  }
 
   const { companyId } = await requireCustomerMutationContext(customerId, guard);
   await assertCustomerSiteTenant({ companyId, customerId, siteId });
-  const site = await findCustomerSiteById(supabase, siteId);
+  let site = await findCustomerSiteById(supabase, siteId);
 
   if (
     !site ||
@@ -276,6 +282,26 @@ export async function createSupplierSwitchRequestAction(
     site.customer_id !== customerId
   ) {
     throw new Error("Anläggningen kunde inte hittas");
+  }
+
+  // N7: never a switch from the company to itself. The new contract takes over the
+  // supply; the outcome is shown in the customer's events.
+  const ownSupply = await takeOverOngoingOwnSupply({ companyId, customerId, siteId, actorUserId: actor.id, origin: "staff", source: "customer_card" });
+  if (ownSupply) {
+    // A requested contract change has already recorded its own event.
+    if (ownSupply.status === "already_supplied") await recordCustomerActionResult({
+      actorUserId: actor.id,
+      companyId,
+      customerId,
+      siteId,
+      eventType: "supplier_switch.supply_already_ongoing",
+      title: "Vi levererar redan till anläggningen",
+      message: ownSupply.message,
+      payload: { contract_id: ownSupply.contractId, reason_code: ownSupply.code },
+      idempotencyKey: `supplier_switch.supply_already_ongoing:${siteId}:${ownSupply.contractId ?? "none"}`,
+    });
+    revalidatePath(`/admin/customers/${customerId}`);
+    return;
   }
 
   const existingOpenRequest = await findOpenSupplierSwitchRequestForSite(
@@ -303,6 +329,12 @@ export async function createSupplierSwitchRequestAction(
     revalidatePath(`/admin/customers/${customerId}`);
     return;
   }
+
+  // The choice is saved on the site, where every process reads it, and what the
+  // system can find itself is filled in before the switch is judged.
+  await saveSupplyStartChoice({ companyId, customerId, siteId, type: requestType, startDate: requestedStartDate, actorUserId: actor.id });
+  await prepareSiteForSwitch({ companyId, customerId, siteId, actorUserId: actor.id });
+  site = await findCustomerSiteById(supabase, siteId) ?? site;
 
   const [meteringPoints, powersOfAttorney] = await Promise.all([
     listMeteringPointsForSite(supabase, siteId),
@@ -776,6 +808,19 @@ export async function requestSupplierSwitchAutomationAction(
     await assertCustomerSiteTenant({ companyId, customerId, siteId });
     if (meteringPointId) {
       await assertMeteringPointTenant({ companyId, customerId, siteId, meteringPointId });
+    }
+
+    const ownSupply = await takeOverOngoingOwnSupply({ companyId, customerId, siteId, meteringPointId, actorUserId: guard.userId, origin: "staff", source: "customer_card" });
+    if (ownSupply) {
+      revalidatePath(`/admin/customers/${customerId}`);
+      const planned = ownSupply.status === "contract_change";
+      return {
+        ok: planned,
+        status: planned ? "started" : "blocked",
+        title: "Vi levererar redan till anläggningen",
+        message: ownSupply.message,
+        actionUrl: `/admin/customers/${customerId}?tab=contracts`,
+      };
     }
 
     const job = await enqueueSupplierSwitchAutomation({

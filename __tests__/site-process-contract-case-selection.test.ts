@@ -173,7 +173,7 @@ describe('AVT-102: ärende och mätpunkt väljs genom det bevisade avtalet', () 
   })
 
   it('eget ärende för avtal A bestämmer datum och ärendereferens', async () => {
-    seed({ supplier_switch_requests: [switchRequest(REQ_A, { customer_contract_id: CONTRACT_A, requested_start_date: '2027-02-10', metering_point_id: MP_A })] })
+    seed({ supplier_switch_requests: [switchRequest(REQ_A, { status: 'submitted', submitted_at: '2026-12-10T00:00:00Z', customer_contract_id: CONTRACT_A, requested_start_date: '2027-02-10', metering_point_id: MP_A })] })
     const context = await contextFor(CONTRACT_A)
     expect(context.selectionReady).toBe(true)
     expect(context.requestedStartDate).toBe('2027-02-10')

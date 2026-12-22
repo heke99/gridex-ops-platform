@@ -14,9 +14,10 @@ describe('current supplier unknown switch semantics', () => {
       grid_area_code: 'AREA-1',
       price_area_code: 'SE3',
       move_in_date: '2026-09-22',
+      metadata: { process_type: 'move_in' },
       current_supplier_name: null,
       current_supplier_unknown: true,
-    } as CustomerSiteRow
+    } as unknown as CustomerSiteRow
 
     const point = {
       id: 'mp-1',
@@ -69,9 +70,10 @@ describe('current supplier unknown switch semantics', () => {
       grid_area_code: 'AREA-1',
       price_area_code: 'SE3',
       move_in_date: '2026-09-22',
+      metadata: { process_type: 'move_in' },
       current_supplier_name: null,
       current_supplier_unknown: false,
-    } as CustomerSiteRow
+    } as unknown as CustomerSiteRow
 
     const point = {
       id: 'mp-2',

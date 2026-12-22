@@ -1,3 +1,6 @@
+import { ONGOING_SUPPLY_BLOCKER_CODE, ONGOING_SUPPLY_CONTRACT_MESSAGE, findOngoingOwnSupply, takeOverOngoingOwnSupply } from '@/lib/customer-operations/ongoingOwnSupply'
+import { openSwitchProgress } from '@/lib/operations/openSwitchProgress'
+import { prepareSiteForSwitch, type SitePreparationBlocker } from '@/lib/customer-operations/siteSwitchPreparation'
 import { supabaseService } from '@/lib/supabase/service'
 import { requestMissingFacilityInformation } from '@/lib/customer-operations/requestMissingFacilityInformation'
 import {
@@ -121,7 +124,7 @@ async function openSupplierSwitch(input: {
 }) {
   const { data, error } = await supabaseService
     .from('supplier_switch_requests')
-    .select('id,status,communication_route_id,ediel_route_profile_id,contract_id,customer_contract_id,created_at')
+    .select('id,status,communication_route_id,ediel_route_profile_id,contract_id,customer_contract_id,created_at,submitted_at,outbound_z03_message_id,lifecycle_blocked,lifecycle_block_source,pause_reason,metadata')
     .eq('company_id', input.companyId)
     .eq('customer_id', input.customerId)
     .or(`site_id.eq.${input.siteId},customer_site_id.eq.${input.siteId}`)
@@ -291,6 +294,8 @@ export async function evaluateCustomerIntake(input: {
   actorUserId?: string | null
   apply?: boolean
   autoEnsureFacilityLookup?: boolean
+  /** The caller has just run prepareSiteForSwitch for this site. */
+  sitePrepared?: boolean
 }): Promise<CustomerIntakeDecision> {
   const siteId = clean(input.siteId)
   const emptyReferences: CustomerIntakeDecision['references'] = {
@@ -313,6 +318,18 @@ export async function evaluateCustomerIntake(input: {
       blockers: [{ code: 'customer_site_required', message: 'Exakt customer_site_id krävs.', source: 'customer_intake_orchestrator' }],
       references: emptyReferences,
     })
+  }
+
+  // Every entry fills in what the system can find itself before judging the site.
+  let preparationBlockers: SitePreparationBlocker[] = []
+  if (input.apply && !input.sitePrepared) {
+    try {
+      preparationBlockers = (await prepareSiteForSwitch({ companyId: input.companyId, customerId: input.customerId, siteId, actorUserId: input.actorUserId ?? null })).blockers
+    } catch (error) {
+      console.error('[customer-intake] site preparation failed', {
+        companyId: input.companyId, siteId, error: error instanceof Error ? error.message : String(error),
+      })
+    }
   }
 
   let context: Awaited<ReturnType<typeof resolveCustomerSiteProcessContext>>
@@ -351,6 +368,50 @@ export async function evaluateCustomerIntake(input: {
     edielRouteProfileId: clean(supplierSwitch?.ediel_route_profile_id),
   }
 
+  // Asks the grid owner, with the customer's fullmakt, for what is missing on the
+  // site and reports exactly how far that request got.
+  const askGridOwner = async (gridFactsRequired: boolean): Promise<CustomerIntakeDecision> => {
+    const manual = await requestMissingFacilityInformation({
+      companyId: input.companyId,
+      customerId: input.customerId,
+      siteId,
+      contractId: context.contractId,
+      actorUserId: input.actorUserId ?? null,
+      source: 'customer_intake_orchestrator',
+      ...(gridFactsRequired ? { gridFactsRequired: true } : {}),
+    })
+    referencesBase.gridOwnerInformationRequestId = manual.requestId
+    const waiting = ['manual_email_queued', 'manual_email_sent', 'waiting_manual_response', 'waiting_response', 'sent'].includes(manual.status)
+    const blocked = manual.blockers.length > 0 || manual.status.startsWith('blocked') || manual.status === 'needs_review'
+    const result = decision({
+      state: waiting
+        ? 'facility_lookup_waiting_response'
+        : blocked
+          ? 'needs_admin_review'
+          : manual.status === 'not_needed'
+            ? 'ready_for_supplier_switch'
+            : 'needs_facility_lookup',
+      nextAction: waiting
+        ? 'wait_for_grid_owner'
+        : blocked
+          ? 'review_blocker'
+          : manual.status === 'not_needed'
+            ? 'start_supplier_switch'
+            : 'request_facility_data',
+      customerMessage: waiting
+        ? 'Vi har begärt uppgifter om anläggningen från nätägaren och fortsätter när svaret har kommit.'
+        : blocked
+          ? 'Ärendet behöver hanteras av oss innan leverantörsbytet kan fortsätta.'
+          : 'Vi hanterar nästa steg och kontaktar dig endast om vi behöver något från dig.',
+      adminMessage: manual.nextAction.message,
+      blockers: manual.blockers.map((item) => ({ ...item, source: 'manual_facility_information_request' })),
+      warnings: intakeBlockers(context.warnings),
+      references: referencesBase,
+    })
+    if (input.apply) await persistDecision({ companyId: input.companyId, customerId: input.customerId, siteId, decision: result })
+    return result
+  }
+
   if (!context.contractReady) {
     const blockers = context.blockers.filter((item) => item.source === 'contract')
     const result = decision({
@@ -359,6 +420,31 @@ export async function evaluateCustomerIntake(input: {
       customerMessage: 'Avtalet behöver vara signerat och kopplat till rätt anläggning innan processen kan fortsätta.',
       adminMessage: 'Canonical site-specifikt avtal är inte operationellt redo.',
       blockers: intakeBlockers(blockers.length ? blockers : context.blockers),
+      warnings: intakeBlockers(context.warnings),
+      references: referencesBase,
+    })
+    if (input.apply) await persistDecision({ companyId: input.companyId, customerId: input.customerId, siteId, decision: result })
+    return result
+  }
+
+  // N7: the company already supplies the customer here. The new contract takes
+  // over the supply; no fullmakt, facility data or supplier switch is needed.
+  const ownSupplyScope = { companyId: input.companyId, customerId: input.customerId, siteId, contractId: context.contractId }
+  const ownSupply = input.apply
+    ? await takeOverOngoingOwnSupply({ ...ownSupplyScope, actorUserId: input.actorUserId ?? null, origin: 'automation', source: 'customer_intake_orchestrator' })
+    : await findOngoingOwnSupply(ownSupplyScope).then((supply) => supply && {
+        status: 'contract_change' as const, code: ONGOING_SUPPLY_BLOCKER_CODE, message: ONGOING_SUPPLY_CONTRACT_MESSAGE,
+      })
+  if (ownSupply) {
+    const staff = ownSupply.status === 'needs_staff'
+    const result = decision({
+      state: staff ? 'needs_admin_review' : 'active_supply',
+      nextAction: staff ? 'review_blocker' : 'none',
+      customerMessage: staff
+        ? 'Vi levererar redan el till anläggningen och behöver kontrollera när det nya avtalet kan börja gälla.'
+        : 'Vi levererar redan el till anläggningen. Leveransen fortsätter utan avbrott.',
+      adminMessage: ownSupply.message,
+      blockers: staff ? [{ code: ownSupply.code, message: ownSupply.message, source: 'ongoing_supply' }] : [],
       warnings: intakeBlockers(context.warnings),
       references: referencesBase,
     })
@@ -418,44 +504,7 @@ export async function evaluateCustomerIntake(input: {
   // requires a verified contact channel and valid site-specific POA. Canonical
   // grid-owner verification remains mandatory below before any switch starts.
   if (!context.facilityReady) {
-    if (input.autoEnsureFacilityLookup) {
-      const manual = await requestMissingFacilityInformation({
-        companyId: input.companyId,
-        customerId: input.customerId,
-        siteId,
-        contractId: context.contractId,
-        actorUserId: input.actorUserId ?? null,
-        source: 'customer_intake_orchestrator',
-      })
-      referencesBase.gridOwnerInformationRequestId = manual.requestId
-      const waiting = ['manual_email_queued', 'manual_email_sent', 'waiting_manual_response', 'waiting_response', 'sent'].includes(manual.status)
-      const blocked = manual.blockers.length > 0 || manual.status.startsWith('blocked') || manual.status === 'needs_review'
-      const result = decision({
-        state: waiting
-          ? 'facility_lookup_waiting_response'
-          : blocked
-            ? 'needs_admin_review'
-            : manual.status === 'not_needed'
-              ? 'ready_for_supplier_switch'
-              : 'needs_facility_lookup',
-        nextAction: waiting
-          ? 'wait_for_grid_owner'
-          : blocked
-            ? 'review_blocker'
-            : manual.status === 'not_needed'
-              ? 'start_supplier_switch'
-              : 'request_facility_data',
-        customerMessage: waiting
-          ? 'Vi hanterar nästa steg och kontaktar dig endast om vi behöver något från dig.'
-          : 'Vi hanterar nästa steg och kontaktar dig endast om vi behöver något från dig.',
-        adminMessage: manual.nextAction.message,
-        blockers: manual.blockers.map((item) => ({ ...item, source: 'manual_facility_information_request' })),
-        warnings: intakeBlockers(context.warnings),
-        references: referencesBase,
-      })
-      if (input.apply) await persistDecision({ companyId: input.companyId, customerId: input.customerId, siteId, decision: result })
-      return result
-    }
+    if (input.autoEnsureFacilityLookup) return askGridOwner(false)
 
     const requestStatus = clean(gridOwnerInformationRequest?.status)
     const result = decision({
@@ -497,13 +546,23 @@ export async function evaluateCustomerIntake(input: {
     return result
   }
 
-  if (supplierSwitch?.id) {
+  // N3: the anläggnings-ID is known but the address lookup did not give the grid
+  // area or price area. The grid owner is asked; nothing is guessed.
+  if (input.autoEnsureFacilityLookup && !supplierSwitch?.id && (!context.gridAreaCode || !context.priceAreaCode)) return askGridOwner(true)
+
+  const switchProgress = supplierSwitch?.id ? openSwitchProgress(supplierSwitch) : null
+  if (switchProgress && switchProgress.state !== 'not_sent') {
+    const held = switchProgress.state === 'held'
     const result = decision({
-      state: 'supplier_switch_waiting_response',
-      nextAction: 'wait_for_switch_ack',
-      customerMessage: 'Leverantörsbytet för anläggningen är startat och vi inväntar nästa svar.',
-      adminMessage: 'Det finns redan ett öppet leverantörsbyte för exakt site.',
-      blockers: [],
+      state: held ? 'needs_admin_review' : 'supplier_switch_waiting_response',
+      nextAction: held ? 'review_blocker' : 'wait_for_switch_ack',
+      customerMessage: held
+        ? 'Leverantörsbytet är inte skickat vidare ännu. Vi behöver hantera en uppgift först.'
+        : 'Leverantörsbytet för anläggningen är startat och vi inväntar nästa svar.',
+      adminMessage: held
+        ? `Leverantörsbytet är stoppat: ${switchProgress.blockers.map((item) => item.message).join(' ')}`
+        : 'Det finns redan ett öppet leverantörsbyte för exakt site.',
+      blockers: switchProgress.blockers.map((item) => ({ ...item, source: 'supplier_switch_request' })),
       warnings: intakeBlockers(context.warnings),
       references: referencesBase,
     })
@@ -531,23 +590,32 @@ export async function evaluateCustomerIntake(input: {
     customerId: input.customerId,
     siteId,
     contractId: context.contractId,
+    ...(supplierSwitch?.id ? { switchRequestId: String(supplierSwitch.id) } : {}),
     requestedStartDate: context.requestedStartDate,
-    treatNormalIssuesAsBlockers: context.processType !== 'move_in',
+    treatNormalIssuesAsBlockers: false,
   })
+  // A window that has not opened yet is a schedule, not an obstacle.
+  const scheduledOnly = readiness.blockers.length > 0 && readiness.blockers.every((item) => item.code === 'supplier_switch_send_window_not_open')
+  const switchReady = readiness.ready || scheduledOnly
   referencesBase.communicationRouteId = clean((readiness.readinessSnapshot as JsonRecord).communication_route_id) ?? referencesBase.communicationRouteId
   referencesBase.edielRouteProfileId = clean((readiness.readinessSnapshot as JsonRecord).ediel_route_profile_id) ?? referencesBase.edielRouteProfileId
 
   const result = decision({
-    state: readiness.ready ? 'ready_for_supplier_switch' : 'needs_admin_review',
-    nextAction: readiness.ready ? 'start_supplier_switch' : 'review_blocker',
-    customerMessage: readiness.ready
-      ? 'Anläggningsuppgifter, avtal och fullmakt är verifierade. Nästa steg är leverantörsbyte.'
+    state: switchReady ? 'ready_for_supplier_switch' : 'needs_admin_review',
+    nextAction: switchReady ? 'start_supplier_switch' : 'review_blocker',
+    customerMessage: switchReady
+      ? supplierSwitch?.id
+        ? 'Leverantörsbytet är förberett men har inte skickats ännu.'
+        : 'Anläggningsuppgifter, avtal och fullmakt är verifierade. Nästa steg är leverantörsbyte.'
       : 'Ärendet behöver granskas innan leverantörsbytet kan startas.',
-    adminMessage: readiness.ready
-      ? `Site är redo för ${context.processType}.`
+    adminMessage: switchReady
+      ? supplierSwitch?.id
+        ? scheduledOnly ? readiness.blockers[0].message : 'Leverantörsbytet är skapat och klart att skickas, men inget har skickats till nätägaren ännu.'
+        : `Site är redo för ${context.processType}.`
       : readiness.nextRequiredAction,
-    blockers: readiness.blockers,
-    warnings: [...readiness.warnings, ...intakeBlockers(context.warnings)],
+    blockers: [...(switchReady ? [] : readiness.blockers),
+      ...preparationBlockers.filter((item) => !readiness.blockers.some((other) => other.code === item.code)).map((item) => ({ ...item, source: 'site_preparation' }))],
+    warnings: [...(scheduledOnly ? readiness.blockers : []), ...readiness.warnings, ...intakeBlockers(context.warnings)],
     references: referencesBase,
   })
   if (input.apply) await persistDecision({ companyId: input.companyId, customerId: input.customerId, siteId, decision: result })
@@ -590,6 +658,7 @@ export async function resumeCustomerIntake(input: {
   siteId?: string | null
   contractId?: string | null
   actorUserId?: string | null
+  sitePrepared?: boolean
 }): Promise<CustomerIntakeDecision> {
   return evaluateCustomerIntake({ ...input, apply: true, autoEnsureFacilityLookup: true })
 }

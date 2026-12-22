@@ -104,7 +104,9 @@ export async function createInvoiceTestCustomerAction(formData: FormData) {
       actorUserId: context.userId,
       companyId,
       customerType: 'private',
-      intakeFlowType: null,
+      // A switch with a wished start, like the start date below says.
+      intakeFlowType: 'switch',
+      requireSupplyStartType: false,
       email,
       phone: stringValue(formData, 'phone') ?? '0701234567',
       siteName: `${built.siteName ?? 'Fakturatest-anläggning'} · generation ${generation + 1}`,

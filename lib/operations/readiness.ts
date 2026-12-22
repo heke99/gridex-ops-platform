@@ -1,6 +1,7 @@
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import { hasMeteringPointIdentity } from '@/lib/customers/meteringIdentity'
 import { derivePowerOfAttorneyLifecycleStatus } from '@/lib/customers/poaReadiness'
+import { resolveSupplyStartType } from '@/lib/operations/supplyStartType'
 import type {
   PowerOfAttorneyRow,
   SwitchReadinessIssue,
@@ -109,6 +110,9 @@ export function evaluateSiteSwitchReadiness(params: {
   /** Further metering points of the site, also those linked only by
    * customer_site_id, for the fullmakt's point rule. */
   poaMeteringPoints?: MeteringPointRow[]
+  /** True unless a person has already chosen the type on the request itself:
+   * the type must then be readable from the site before anything is started. */
+  requireSupplyStartType?: boolean
   now?: Date
 }): SwitchReadinessResult {
   const { site, meteringPoints, powersOfAttorney } = params
@@ -223,13 +227,26 @@ export function evaluateSiteSwitchReadiness(params: {
     })
   }
 
-  if (!site.move_in_date) {
+  // The type of start decides the market message. A switch needs no move-in
+  // date; a move cannot be sent without one; an unclear older row is chosen by
+  // staff and never guessed.
+  const supplyStart = resolveSupplyStartType(site)
+  if (supplyStart.type === null) {
+    if (params.requireSupplyStartType) issues.push({
+      code: 'supply_start_type_unclear',
+      title: 'Välj byte, inflyttning eller övertagande',
+      description:
+        'Anläggningen har ett inflyttningsdatum men det framgår inte om kunden flyttar in eller byter elleverantör. Öppna anläggningen på kundkortet, välj typ och spara.',
+      priority: 'high',
+      taskType: 'supply_start_type_unclear',
+    })
+  } else if (supplyStart.type !== 'switch' && !site.move_in_date) {
     issues.push({
       code: 'move_in_date_missing',
       title: 'Inflyttningsdatum saknas',
       description:
-        'Anläggningen saknar flytt-/startdatum. Detta bör kompletteras inför switchflödet.',
-      priority: 'normal',
+        'Kunden flyttar in eller tar över anläggningen, men datumet saknas. Fyll i det under anläggningen på kundkortet.',
+      priority: 'high',
       taskType: 'move_in_date_missing',
     })
   }
@@ -240,7 +257,9 @@ export function evaluateSiteSwitchReadiness(params: {
     siteName: site.site_name,
     candidateMeteringPointId: candidateMeteringPoint?.id ?? null,
     latestPowerOfAttorneyId: latestPowerOfAttorney?.id ?? null,
-    isReady: issues.length === 0,
+    // Only blocking issues stop a start. 'normal' issues are shown but do not
+    // hold it (the same split as checkSupplierSwitchReadiness).
+    isReady: !issues.some((issue) => issue.priority !== 'normal'),
     issues,
   }
 }
@@ -257,6 +276,7 @@ export function evaluateCustomerSwitchReadiness(params: {
       site,
       meteringPoints: meteringPoints.filter((point) => point.site_id === site.id),
       powersOfAttorney,
+      requireSupplyStartType: true,
     })
   )
 }

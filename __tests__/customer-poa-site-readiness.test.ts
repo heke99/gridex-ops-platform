@@ -53,7 +53,7 @@ const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0
 const company = uuid(1), customer = uuid(2), actor = uuid(3), siteA = uuid(4), siteB = uuid(5)
 const NOW = new Date('2026-10-14T10:00:00.000Z')
 function site(id = siteA): CustomerSiteRow {
-  return { id, company_id: company, customer_id: customer, status: 'active', site_name: id === siteA ? 'Anläggning A' : 'Anläggning B', facility_id: '735999000000000001', grid_owner_id: uuid(7), grid_area_code: 'TEST', price_area_code: 'SE3', move_in_date: '2026-10-01', current_supplier_name: 'Testleverantör', street: 'Testvägen 1', postal_code: '11122', city: 'Teststad' } as CustomerSiteRow
+  return { id, company_id: company, customer_id: customer, status: 'active', site_name: id === siteA ? 'Anläggning A' : 'Anläggning B', facility_id: '735999000000000001', grid_owner_id: uuid(7), grid_area_code: 'TEST', price_area_code: 'SE3', move_in_date: '2026-10-01', metadata: { process_type: 'move_in' }, current_supplier_name: 'Testleverantör', street: 'Testvägen 1', postal_code: '11122', city: 'Teststad' } as unknown as CustomerSiteRow
 }
 function point(id = siteA): MeteringPointRow {
   return { id: uuid(id === siteA ? 8 : 9), company_id: company, customer_id: customer, site_id: id, status: 'active', meter_point_id: '735999000000000001', grid_owner_id: uuid(7), grid_area_code: 'TEST', price_area_code: 'SE3' } as MeteringPointRow

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import type { CustomerSiteRow } from '@/lib/masterdata/types'
+import { SUPPLY_START_TYPES, SUPPLY_START_TYPE_LABELS, resolveSupplyStartType, siteRequestedStartDate } from '@/lib/operations/supplyStartType'
 import { createDynamicSupplierSwitchRequestAction } from '@/app/admin/customers/[id]/switch-create-actions'
 import { useFormStatus } from 'react-dom'
 import type { OwnElectricitySupplierResolution } from '@/lib/masterdata/selfSupplier'
@@ -185,7 +186,6 @@ export default function CustomerSwitchCreatePanel({
  ) : null}
  </div>
 
- <input type="hidden" name="request_type" value="switch" />
  <input type="hidden" name="switch_direction" value="to_us" />
  <input type="hidden" name="current_supplier_name" value={site.current_supplier_name ?? ''} />
  <input type="hidden" name="current_supplier_org_number" value={site.current_supplier_org_number ?? ''} />
@@ -197,6 +197,21 @@ export default function CustomerSwitchCreatePanel({
  Bytet startas för vald anläggning. Nuvarande leverantör och tekniska uppgifter hämtas från kundkortet när de finns.
  </p>
  </div>
+ <div className="grid gap-4">
+ <label className="grid gap-2">
+ <span className="text-sm font-medium text-slate-700 ">Hur ska leveransen starta?</span>
+ <select
+ name="request_type"
+ required
+ defaultValue={resolveSupplyStartType(site).type ?? ''}
+ className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 "
+ >
+ <option value="">Välj</option>
+ {SUPPLY_START_TYPES.map((type) => (
+ <option key={type} value={type}>{SUPPLY_START_TYPE_LABELS[type]}</option>
+ ))}
+ </select>
+ </label>
  <label className="grid gap-2">
  <span className="text-sm font-medium text-slate-700 ">
  Önskat startdatum
@@ -204,10 +219,11 @@ export default function CustomerSwitchCreatePanel({
  <input
  type="date"
  name="requested_start_date"
- defaultValue={site.move_in_date ?? ''}
+ defaultValue={siteRequestedStartDate(site) ?? ''}
  className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 "
  />
  </label>
+ </div>
  </div>
 
  <details className="mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">

@@ -1,4 +1,5 @@
 // Extracted from db.ts; keep public imports on the facade module.
+import { ONGOING_SUPPLY_MESSAGE, findOngoingOwnSupply } from "@/lib/customer-operations/ongoingOwnSupply";
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { CustomerSiteRow, MeteringPointRow } from "@/lib/masterdata/types"
 import { evaluateSiteSwitchReadiness } from "@/lib/operations/readiness"
@@ -352,6 +353,7 @@ export async function syncCustomerOperationsForSite(
     site,
     meteringPoints,
     powersOfAttorney,
+    requireSupplyStartType: true,
   });
 
   await syncOperationTasksFromReadiness(supabase, readiness, params.companyId);
@@ -521,6 +523,13 @@ export async function createSupplierSwitchRequest(
     params.site.company_id ??
     params.meteringPoint.company_id ??
     null;
+
+  // N7: the fence for every entry, also an uploaded document: a customer the
+  // company already supplies here is never switched from the company to itself.
+  if (switchCompanyId && await findOngoingOwnSupply({
+    companyId: switchCompanyId, customerId: params.readiness.customerId, siteId: params.site.id,
+    contractId: params.contractId, meteringPointId: params.meteringPoint.id,
+  })) throw new Error(ONGOING_SUPPLY_MESSAGE);
 
   await assertNoActiveSwitchLifecycleBlock(supabase, {
     companyId: switchCompanyId,

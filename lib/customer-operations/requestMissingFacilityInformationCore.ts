@@ -87,6 +87,8 @@ export type RequestMissingFacilityInformationInput = {
   channelType?: ManualInformationChannelType
   templateKey?: ManualEmailTemplateKey
   requiredScope?: string
+  /** The anläggnings-ID is known, but the grid area or price area must be asked for. */
+  gridFactsRequired?: boolean
 }
 
 export type RequestMissingFacilityInformationResult = {
@@ -764,7 +766,8 @@ export async function requestMissingFacilityInformation(
 
   // facility_id present -> manual facility request is not needed.
   const facilityId = clean(site.facility_id) ?? clean(site.normalized_facility_id)
-  if (facilityId) {
+  const gridFactsMissing = !clean(site.grid_area_code) || !clean(site.price_area_code)
+  if (facilityId && !(input.gridFactsRequired && gridFactsMissing)) {
     return {
       status: 'not_needed',
       requestId: null,

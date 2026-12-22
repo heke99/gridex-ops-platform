@@ -1,6 +1,7 @@
 //app/admin/operations/actions.ts
 'use server'
 
+import { requestTypeChosenByStaff } from '@/lib/operations/supplyStartType'
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
@@ -301,6 +302,7 @@ export async function validateSupplierSwitchBeforeProcessingAction(
     site,
     meteringPoints,
     powersOfAttorney,
+    requireSupplyStartType: !requestTypeChosenByStaff(request),
   })
 
   const matchedMeteringPoint =
