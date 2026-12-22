@@ -1,4 +1,5 @@
 // r443: PROV.A14, B.Q3
+// r4456: TR.37
 // Rad 217. Hela kedjan går genom sina riktiga anropare mot verklig SQL (hela GEN-schemat i
 // PGlite): brevlådans lagring, tolkningen som håller utbytet, beslutet på plattformens sida,
 // kvittensmotorn, den tekniska rutten och utkorgen. Ingenting sänds: nodemailer kastar.
@@ -12,7 +13,7 @@ import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteService
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const COMPANY = id(1), OTHER = id(2), OPERATOR = id(10), OUTSIDER = id(11), MAILBOX = id(20), ROUTE = id(21), PROFILE = id(22)
-const io = vi.hoisted(() => ({ db: null as unknown as PGlite, actor: '', fail: '' }))
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite, actor: '', fail: '', beforeTr37: false }))
 const delivery = vi.hoisted(() => vi.fn(async () => { throw new Error('external_delivery_forbidden') }))
 class Redirect extends Error {}
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: delivery }) } }))
@@ -23,6 +24,13 @@ vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async (
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db, { fault: ({ kind, target }) => {
   if (io.fail === `${kind}:${target}`) { io.fail = ''; throw new Error('connection lost') }
 } }) }))
+
+// Planen kan vara gjord innan TR.37 blev aktiv. Bara tolkningens lägesval byts; beslutet är oförändrat.
+vi.mock('@/lib/ediel/core/inboundServiceChecks', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/ediel/core/inboundServiceChecks')>()
+  return { ...actual, applyInboundServiceCheckModes: (findings: Parameters<typeof actual.applyInboundServiceCheckModes>[0]) =>
+    actual.applyInboundServiceCheckModes(findings, io.beforeTr37 ? { ...actual.INBOUND_SERVICE_CHECK_MODES, 'A-NUM-NOLLOR': 'logg' } : actual.INBOUND_SERVICE_CHECK_MODES) }
+})
 
 import { releaseHeldPackagingContrlAction } from '@/app/admin/ediel/unresolved/actions'
 import { listHeldPackagingContrls } from '@/lib/ediel/ack/heldPackagingContrl'
@@ -92,7 +100,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   io.actor = OPERATOR
-  io.fail = ''
+  io.fail = ''; io.beforeTr37 = false
   for (const [key, value] of Object.entries({ EDIEL_EMAIL_PROVIDER: 'strato', EMAIL_PROVIDER: 'resend', EDIEL_SMTP_FROM: 'ediel@example.invalid', EDIEL_SMTP_HOST: 'smtp.example.invalid', EDIEL_SMTP_PORT: '465', EDIEL_SMTP_USER: 'fixture', EDIEL_SMTP_PASS: 'fixture' })) vi.stubEnv(key, value)
 })
 afterEach(async () => {
@@ -142,6 +150,20 @@ describe('PROV.A14 från hållen plan till exakt en köad CONTRL', () => {
     expect(await acks()).toEqual([expect.objectContaining({ raw_payload: (await plan(mail)).rawPayload, ack_outcome: 'negative' })])
     expect((await acks())[0].raw_payload).toMatch(/UCI\+[^']*\+4'/)
     expect(await queue()).toHaveLength(1)
+  }, 60_000)
+
+  it('en positiv plan från tiden före TR.37 står kvar och köas, en ny plan för samma fel är negativ', async () => {
+    const zero = (wire: string) => wire.replace('UNZ+2', 'UNZ+02')
+    io.beforeTr37 = true
+    const before = await receive(multi(zero))
+    io.beforeTr37 = false
+    expect(await plan(before)).toMatchObject({ outcome: 'positive' })
+    expect(await release(before)).toBe('queued')
+    expect(await acks()).toEqual([expect.objectContaining({ raw_payload: (await plan(before)).rawPayload, ack_outcome: 'positive' })])
+    const after = await receive(multi(zero))
+    expect(await plan(after)).toMatchObject({ outcome: 'negative' })
+    expect(await release(after)).toBe('queued')
+    expect((await acks()).map(ack => ack.ack_outcome).sort()).toEqual(['negative', 'positive'])
   }, 60_000)
 
   it.each(['rpc:ediel_record_technical_syntax_facet_v2', 'rpc:ediel_create_outbound_ack_atomic_v1', 'insert:ediel_outbox'])('ett avbrott vid %s fortsätter till exakt en köad CONTRL', async step => {
