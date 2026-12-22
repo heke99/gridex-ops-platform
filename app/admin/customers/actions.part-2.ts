@@ -12,6 +12,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server"
 import { supabaseService } from "@/lib/supabase/service"
 import { ensureAuthorizationScopeFromPowerOfAttorney, powerOfAttorneyCoverageFromScopes } from "@/lib/operations/powerOfAttorneyWorkflow"
 import { ensurePoaPdfArchive } from "@/lib/customers/poaDocuments"
+import { poaStoredScope } from "@/lib/customers/poaPurposes"
 import { autoSendSigningLinkAfterCreate, type AutoSendSigningLinkResult } from "@/lib/customer-contracts/autoSendSigningLink"
 
 
@@ -1138,7 +1139,8 @@ export async function createCustomerGraph(
       : null,
     power_of_attorney: signedScopes.length > 0
       ? {
-          scope: "supplier_switch",
+          // What the document covers, never more: a fullmakt for information only is not a switch fullmakt.
+          scope: poaStoredScope(signedScopes),
           status: "signed",
           signed_at: normalizeOptionalString(params.signedPowerOfAttorneySignedDate) ?? new Date().toISOString(),
           valid_from: normalizeOptionalString(params.authorizationValidFrom),
@@ -1289,6 +1291,7 @@ export async function createCustomerGraph(
         contractId: result.contract_id,
         actorUserId: params.actorUserId,
         actorCanWriteContracts: options.autoSendSigningLink.actorCanWriteContracts,
+        poaValidity: params.poaValidity,
       })
     : null;
 

@@ -26,6 +26,7 @@ import {
   todayInStockholm,
 } from "@/lib/customer-contracts/signingMethod"
 
+import { POA_VALIDITY_FIELDS, PoaValidityInputError, normalizePoaValidityChoice, poaValidityInputFromForm, type PoaValidityInput } from "@/lib/customers/poaValidity"
 import { AGREEMENT_POA_FIELDS, AgreementPoaError, agreementPoaFormFrom, parseAgreementPoaForm, type AgreementPoaValues } from "@/lib/customer-contracts/agreementPowerOfAttorneyForm";
 import { FACILITY_ID_OR_POA_AT_INTAKE_MESSAGE, SALES_CHANNEL_FIELDS, SalesChannelError, parseSalesChannelForm, salesChannelFormFrom, type SalesChannelValues } from "@/lib/customer-contracts/salesChannel"
 import { customerWithdrawalRight } from "@/lib/customer-legal/portalWithdrawal"
@@ -130,6 +131,8 @@ export type CreateCustomerGraphParams = {
   salesChannelValues?: SalesChannelValues;
   /** The fullmakt inside the uploaded signed agreement, as staff stated it. */
   agreementPoaValues?: AgreementPoaValues;
+  /** How long the fullmakt on the signing link is valid, as staff chose it. */
+  poaValidity?: PoaValidityInput;
   overrideReason: string | null;
   contractTypeOverride: ContractType | null;
   fixedPriceOrePerKwh: number | null;
@@ -247,6 +250,7 @@ export const INTAKE_VALUE_FIELDS: IntakeField[] = [
   "contractSignedDate",
   ...SALES_CHANNEL_FIELDS,
   ...AGREEMENT_POA_FIELDS,
+  ...POA_VALIDITY_FIELDS,
   "overrideReason",
   "contractTypeOverride",
   "fixedPriceOrePerKwh",
@@ -746,6 +750,14 @@ export function validateContractSigningChoice(
       errors[error.field] = error.message;
     }
   }
+  if (choice?.ok && choice.sendSigningLink) {
+    try {
+      normalizePoaValidityChoice(params.poaValidity);
+    } catch (error) {
+      if (!(error instanceof PoaValidityInputError)) throw error;
+      errors.poa_validity_starts = error.message;
+    }
+  }
   let agreementPoaCoversInformation = false;
   if (choice?.ok && choice.importSignedAgreement) {
     try {
@@ -1055,6 +1067,7 @@ export function buildCreateCustomerParams(
       const value = getString(formData, name);
       return value ? [[name, value]] : [];
     })),
+    poaValidity: poaValidityInputFromForm(formData),
     agreementPoaValues: Object.fromEntries(AGREEMENT_POA_FIELDS.flatMap((name) => {
       const value = getString(formData, name);
       return value ? [[name, value]] : [];

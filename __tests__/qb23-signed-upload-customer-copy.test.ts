@@ -11,6 +11,7 @@ const io = vi.hoisted(() => ({
   rows: {} as Record<string, { data: unknown; error: unknown }>,
 }))
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customer-contracts/frozenFeeGate', () => ({ requireFrozenFeesForSigning: async () => undefined }))
 vi.mock('@/lib/operations/db', () => ({ saveCustomerAuthorizationDocument: io.save }))
 vi.mock('@/lib/customer-legal/dynamicPriceConsent', () => ({ confirmStaffDynamicPriceConsentForImport: io.consent }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { storage: { from: () => ({ upload: io.upload }) } } }))

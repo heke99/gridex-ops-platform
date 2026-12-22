@@ -20,6 +20,7 @@ import type { CustomerAuthorizationDocumentRow } from '@/lib/operations/types'
 import { assertPoaStatusChangeAllowed, requirePoaVerificationDecision, reviewPoaVerification } from '@/lib/customers/poaVerificationReview'
 import { powerOfAttorneyEndedState } from '@/lib/customers/poaReadiness'
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
+import { requireFrozenFeesForSigning } from '@/lib/customer-contracts/frozenFeeGate'
 import { checkPostedPoaScopes, poaStoredScope } from '@/lib/customers/poaPurposes'
 
 import type { CustomerDocumentActionContext, UploadCustomerAuthorizationDocumentActionState } from './document-actions.part-1'
@@ -181,6 +182,10 @@ export async function uploadCustomerAuthorizationDocumentAction(
       throw new Error('Från kundkortet kan bolagets handläggare ladda upp fullmakter.')
     }
     contractId = await verifiedUploadContract({ companyId: actionContext.companyId, customerId, siteId, contractId: requestedContractId })
+    // AVT-009: an agreement whose frozen price lacks a stated fee is not kept as the signed one.
+    if (documentType === 'complete_agreement' && contractId) {
+      await requireFrozenFeesForSigning({ companyId: actionContext.companyId, customerId, contractId }, 'import')
+    }
   } catch (error) {
     return {
       status: 'error',

@@ -3,6 +3,7 @@
 import { BREAK_FEE_LABEL, breakFeeText } from "@/lib/pricing/breakFeePolicy"
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
+import PoaValidityFields from "./PoaValidityFields";
 import AgreementPowerOfAttorneyFields from "./AgreementPowerOfAttorneyFields";
 import SalesChannelFields from "./SalesChannelFields";
 import { AGREEMENT_POA_FIELDS } from "@/lib/customer-contracts/agreementPowerOfAttorneyForm";
@@ -209,6 +210,12 @@ function ContractSigningMethodFields({
             offerPriceConsent={offerPriceConsent}
             error={state.fieldErrors.dynamicPriceConsent ?? null}
           />
+        </div>
+      ) : null}
+      {method === "send_for_signing" ? (
+        <div className="grid min-w-0 gap-1">
+          <PoaValidityFields today={todayInStockholm()} initial={state.values} />
+          <FieldError state={state} name="poa_validity_starts" />
         </div>
       ) : null}
       {method === "uploaded_signed" ? (

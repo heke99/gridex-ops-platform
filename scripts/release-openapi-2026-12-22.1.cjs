@@ -8,6 +8,7 @@
 // - Customer portal: notice_days on a contract 409 customer_identifier_conflict and
 //   503 customer_assertion_configuration_required (a new company without a customer login).
 // - Both: start_type and move_in_date, how the supply starts.
+// - Both: a facility or metering point id with a wrong check digit or length is refused; empty is allowed.
 // - Staff: same_party_confirmed on an identity change.
 // - POA archive: version bump only.
 // The default wire contract and the minimum supported revision are unchanged, and every prior
@@ -147,6 +148,31 @@ function documentApplicationRules(spec) {
   describe(spec.paths['/api/v1/website/quote']?.post?.responses?.['409'], QUOTE_409, 'quote 409')
 }
 
+// lib/api/facilityIdInput.ts: the same check everywhere an id is sent in.
+const ID_FORMAT = 'An id of digits only must have 18 digits and a correct GS1 check digit; a grid owner\'s own reference with letters is 6-35 letters, digits and hyphens. Leave it out when it is not known.'
+const ID_422 = 'invalid_facility_id and invalid_metering_point_id: the id has a wrong length or check digit; field names it. Correct the id or leave it out, the grid owner then supplies it. Nothing is stored.'
+
+function documentFacilityIds(schemas, operations) {
+  return (spec) => {
+    for (const [where, resolve] of schemas) {
+      const properties = resolve(spec)
+      const found = ['facility_id', 'site_facility_id', 'metering_point_id'].filter((name) => properties?.[name])
+      if (!found.length) throw new Error(`${where} ids missing`)
+      for (const name of found) describe(properties[name], ID_FORMAT, `${where}.${name}`)
+    }
+    for (const path of operations) describe(spec.paths[path]?.post?.responses?.['422'], ID_422, `${path} 422`)
+  }
+}
+const documentWebsiteFacilityIds = documentFacilityIds([
+  ['site', (spec) => schemaOf(spec, 'CustomerApplicationRequest').properties.site.properties],
+  ['metering_point', (spec) => schemaOf(spec, 'CustomerApplicationRequest').properties.metering_point.properties],
+  ['energy area', (spec) => schemaOf(spec, 'EnergyAreaResolveRequest').properties],
+  ['website energy area', (spec) => schemaOf(spec, 'WebsiteEnergyAreaResolveRequest').properties],
+], ['/api/v1/website/customer-applications', '/api/v1/website/energy-area/resolve'])
+const documentPortalFacilityIds = documentFacilityIds([
+  ['facility_data', (spec) => schemaOf(spec, 'CustomerSyncRequest').properties.facility_data.items.properties],
+], ['/api/v1/customer/sync'])
+
 // ---------------------------------------------------------------- prices and notice period
 const NOTICE_DAYS = { type: ['integer', 'null'], minimum: 1, description: 'The notice period in days, when the offer states it in days. notice_months is then 0 or null. Null when the notice period is in months.' }
 
@@ -234,8 +260,8 @@ function documentLoginRequirement(spec) {
 }
 
 const documenters = {
-  'website-integration-v1': [documentPreContractInformation, documentApplicationRules, documentPrices, documentWebsiteSupplyStart],
-  'customer-portal-v1': [documentPortalNotice, documentIdentifierConflict, documentPortalSupplyStart, documentLoginRequirement],
+  'website-integration-v1': [documentPreContractInformation, documentApplicationRules, documentPrices, documentWebsiteSupplyStart, documentWebsiteFacilityIds],
+  'customer-portal-v1': [documentPortalNotice, documentIdentifierConflict, documentPortalSupplyStart, documentLoginRequirement, documentPortalFacilityIds],
   'staff-v1': [documentSameParty],
   'poa-archive-v1': [],
 }

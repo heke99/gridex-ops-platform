@@ -1,3 +1,5 @@
+import { FACILITY_ID_INPUT_MESSAGES } from '@/lib/identity/gsrn'
+
 export const EXTERNAL_CONTRACT_SUCCESS_CREATED_MESSAGE =
   'Tack. Din ansökan är mottagen. Inget avtal har ingåtts. Vi går igenom dina uppgifter och återkommer till dig.'
 export const EXTERNAL_CONTRACT_SUCCESS_NEEDS_REVIEW_MESSAGE =
@@ -25,6 +27,7 @@ const ALLOWED_ERROR = new Set([
   EXTERNAL_CONTRACT_OFFER_UNAVAILABLE_MESSAGE,
   EXTERNAL_CONTRACT_COMPANY_NOT_FOUND_MESSAGE,
   EXTERNAL_CONTRACT_COMPANY_CLOSED_MESSAGE,
+  ...FACILITY_ID_INPUT_MESSAGES,
 ])
 
 export function externalContractErrorFlash(error: unknown): string {

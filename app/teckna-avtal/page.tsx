@@ -1,6 +1,7 @@
 import { loadPublicIntakeCompany } from '@/lib/external-contracts/publicIntakeCompany'
 import { sanitizeExternalContractFlash } from '@/lib/external-contracts/publicIntakeFlash'
 import { submitExternalContractAction } from './actions'
+import FacilityFields from './FacilityFields'
 
 
 export default async function PublicContractIntakePage({ searchParams }: { searchParams?: Promise<{ bolag?: string; offer_reference?: string; status?: string; message?: string }> }) {
@@ -88,30 +89,7 @@ export default async function PublicContractIntakePage({ searchParams }: { searc
             <label className="text-sm font-medium text-slate-700">Telefon
               <input name="phone" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 px-4 text-sm" />
             </label>
-            <label className="text-sm font-medium text-slate-700">Anläggnings-ID
-              <input name="facility_id" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 px-4 text-sm" />
-            </label>
-            <label className="text-sm font-medium text-slate-700">Mätpunkts-ID
-              <input name="meter_point_id" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 px-4 text-sm" />
-            </label>
-            <label className="text-sm font-medium text-slate-700">Prisområde
-              <select name="price_area_code" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 bg-white px-4 text-sm">
-                <option value="">Vet ej</option>
-                <option value="SE1">SE1</option>
-                <option value="SE2">SE2</option>
-                <option value="SE3">SE3</option>
-                <option value="SE4">SE4</option>
-              </select>
-            </label>
-            <label className="text-sm font-medium text-slate-700 md:col-span-2">Adress
-              <input name="street" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 px-4 text-sm" />
-            </label>
-            <label className="text-sm font-medium text-slate-700">Postnummer
-              <input name="postal_code" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 px-4 text-sm" />
-            </label>
-            <label className="text-sm font-medium text-slate-700">Ort
-              <input name="city" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 px-4 text-sm" />
-            </label>
+            <FacilityFields />
             <label className="text-sm font-medium text-slate-700">Inflyttningsdatum (bara vid inflyttning eller övertagande)
               <input name="move_in_date" type="date" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 px-4 text-sm" />
             </label>
