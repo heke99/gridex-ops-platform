@@ -90,7 +90,7 @@ export function approval(metadata: unknown): Row {
 function configuredPaymentDays(config: Awaited<ReturnType<typeof resolveCapwayConnectionConfig>>, customer: Row) {
   const raw = objectValue(config.rawSettings)
   const configured = num(raw.payment_condition_days) ?? num(raw.paymentConditionDays)
-  const consumer = text(customer.customer_type) !== 'business'
+  const consumer = isConsumerInvoiceCustomer(customer)
   if (consumer) return Math.max(20, configured ?? 20)
   return Math.max(1, configured ?? 20)
 }

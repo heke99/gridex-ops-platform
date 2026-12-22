@@ -862,7 +862,8 @@ export async function prepareInvoiceDraftsForReview(input: {
       }
     }
   }
-  const jobs = ready.filter(underlay => !groupUnderlayIds.has(String(underlay.id))).map((underlay) => async () => {
+  const single = ready.filter(underlay => !groupUnderlayIds.has(String(underlay.id)))
+  const jobs = single.map((underlay) => async () => {
     const underlayId = text(underlay.id) ?? 'unknown'
     try {
       const contractId = text(underlay.customer_contract_id) ?? text(underlay.contract_id)
@@ -886,8 +887,15 @@ export async function prepareInvoiceDraftsForReview(input: {
       errors.push({ billingUnderlayId: underlayId, error: error instanceof Error ? error.message : 'Draftfakturan kunde inte skapas.' })
     }
   })
-  for (let offset = 0; offset < jobs.length; offset += 10) {
-    await Promise.all(jobs.slice(offset, offset + 10).map((run) => run()))
+  const jobsByCustomer = new Map<string, typeof jobs>()
+  jobs.forEach((job, index) => {
+    const customer = String(single[index].customer_id)
+    jobsByCustomer.set(customer, [...(jobsByCustomer.get(customer) ?? []), job])
+  })
+  const customerJobs = [...jobsByCustomer.values()]
+  // One customer's invoices are prepared one at a time: an attested manual line fits any of them and is used by the first.
+  for (let offset = 0; offset < customerJobs.length; offset += 10) {
+    await Promise.all(customerJobs.slice(offset, offset + 10).map(async (runs) => { for (const run of runs) await run() }))
   }
   const blocked = underlays.filter(row => row.status !== 'validated' || row.readiness_status !== 'ready' ||
     invoiceReviewHolds.has(String(row.id))).length

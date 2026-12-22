@@ -9,6 +9,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import { redirect, unstable_rethrow } from 'next/navigation'
+import { isConsumerCustomerType } from '@/lib/customers/consumer'
 import { breakFeeProblem } from '@/lib/pricing/breakFeePolicy'
 import { checkSupplierTermination, supplierTerminationRefusal } from '@/lib/customer-contracts/supplierTermination'
 import { toInternalContractCreateError } from '@/lib/customer-contracts/internalPublicationRpcError'
@@ -604,7 +605,7 @@ export async function createContractFromOfferAction(formData: FormData) {
       .maybeSingle()
     if (customerError) throw customerError
     const customerType =
-      customerRow?.customer_type === 'business' ? 'business' : 'private'
+      isConsumerCustomerType(customerRow?.customer_type) ? 'private' : 'business'
     const { data: consumptionRow, error: consumptionError } = siteId
       ? await supabaseService
           .from('customer_sites')

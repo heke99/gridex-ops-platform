@@ -2,12 +2,15 @@
 // same stored lines for totals, issued invoice and credit note. Complete schema, commands run as service_role.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { MANUAL_FEE_TYPES } from '@/lib/billing/manualInvoiceLines'
 import { readMigration } from './helpers/canonicalPgliteSchema'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
 const id = (n: number) => `96500000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const [A, B, privateCustomer, business, foreign, clerk, attester, both, outsider] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id)
 const contractA = id(0x10), unsigned = id(0x11), contractBusiness = id(0x12), contractB = id(0x13)
+const [association, contractAssociation, successor, samePoint, over] = [0x14, 0x15, 0x16, 0x17, 0x18].map(id)
+const LATER = ['20261222980000_supply_contract_change.sql', '20261222890200_final_invoice_watch_and_invoice_deadline_tasks.sql', '20261222891300_contract_price_change_requires_notice.sql', '20261222996000_one_consumer_definition.sql', '20261222996100_manual_invoice_fee_types.sql', '20261222996200_manual_invoice_line_follows_customer.sql']
 type Json = Record<string, unknown>
 
 let db: PGlite, next = 0x1000
@@ -26,10 +29,10 @@ async function service<R = Json>(sql: string, args: unknown[] = []): Promise<R> 
 }
 
 type Receipt = { lineId: string; status: string; existing: boolean; draftReopened?: boolean }
-type New = Partial<{ company: string; customer: string; contract: string; actor: string; key: string; kind: string; text: string; amount: number; vat: number; reason: string | null; support: string | null; reference: string | null }>
-const create = (o: New = {}) => service<Receipt>('public.gridex_create_manual_invoice_line_v1($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
+type New = Partial<{ company: string; customer: string; contract: string; actor: string; key: string; kind: string; text: string; amount: number; vat: number; reason: string | null; type: string | null; reference: string | null }>
+const create = (o: New = {}) => service<Receipt>('public.gridex_create_manual_invoice_line_v2($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
   [o.company ?? A, o.customer ?? privateCustomer, o.contract ?? contractA, o.actor ?? clerk, o.key ?? id(next += 1), o.kind ?? 'deduction', o.text ?? 'Goodwill',
-    o.amount ?? 100, o.vat ?? 0.25, o.reason === undefined ? 'Beslut i ärende' : o.reason, o.support ?? null, o.reference ?? null])
+    o.amount ?? 100, o.vat ?? 0.25, o.reason === undefined ? 'Beslut i ärende' : o.reason, o.type ?? null, o.reference ?? null])
 const decide = (line: string, actor = attester, decision = 'approved', reason: string | null = null, company = A, customer = privateCustomer) =>
   service<Receipt>('public.gridex_decide_manual_invoice_line_v1($1,$2,$3,$4,$5,$6)', [company, customer, line, actor, decision, reason])
 const withdraw = (line: string, actor = clerk, reason: string | null = 'Fel belopp', company = A) =>
@@ -91,10 +94,15 @@ beforeAll(async () => {
     '20261222332000_invoice_credit_deduction_amount_to_pay.sql', '20261222380000_credit_note_capped_at_amount_to_pay.sql', '20261222890500_credit_guards_run_as_owner.sql'])
     await db.exec(readMigration(file))
   await db.exec(readMigration('20261222965000_manual_invoice_lines.sql'))
+  // The shared refund task is owned by 20261222995100; here only what the manual line sends to it.
+  await db.exec(`create table public.fixture_refunds(source_type text, source_id uuid, amount numeric, reason text, primary key(source_type, source_id));
+    create function gridex_invoice_groups.request_customer_refund_v1(p_company uuid, p_customer uuid, p_contract uuid, p_source_type text, p_source_id uuid, p_amount_inc_vat numeric, p_reason text, p_due_on date, p_actor uuid)
+    returns jsonb language sql as $$ insert into public.fixture_refunds values (p_source_type, p_source_id, p_amount_inc_vat, p_reason) returning '{}'::jsonb $$`)
+  for (const file of LATER) await db.exec(readMigration(file))
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid
     where p.proname = 'capture_v1' and p.pronamespace = 'gridex_correction_process'::regnamespace`)
-  for (const [file, table] of [['20261001070000_ediel_finance_copy_class_retention.sql', 'finance_class_catalog'], ['20261001071000_ediel_invoice_file_copy_class_retention.sql', 'invoice_file_catalog']])
-    await db.exec(new RegExp(`INSERT INTO gridex_ediel_retention\\.${table} VALUES[\\s\\S]*?;`).exec(readMigration(file))![0])
+  for (const [file, table] of [['20261001015945_ediel_process_journal_class_retention.sql', 'process_class_catalog'], ['20261001070000_ediel_finance_copy_class_retention.sql', 'finance_class_catalog'], ['20261001071000_ediel_invoice_file_copy_class_retention.sql', 'invoice_file_catalog']])
+    await db.exec(new RegExp(`INSERT INTO gridex_ediel_retention\\.${table}\\s*(?:\\([^)]*\\)\\s*)?VALUES[\\s\\S]*?;`).exec(readMigration(file))![0])
   await db.exec(`create table public.fixture_permissions(actor uuid, company uuid, permission text); grant select on public.fixture_permissions to public;
     insert into public.fixture_permissions values ('${clerk}','${A}','billing_underlay.write'), ('${attester}','${A}','billing_adjustment.full_credit_decide'),
       ('${both}','${A}','billing_underlay.write'), ('${both}','${A}','billing_adjustment.full_credit_decide'), ('${outsider}','${B}','billing_underlay.write'), ('${outsider}','${B}','billing_adjustment.full_credit_decide');
@@ -102,8 +110,8 @@ beforeAll(async () => {
       $$ select exists(select from public.fixture_permissions f where (f.actor,f.company,f.permission)=(p_actor_user_id,p_company_id,p_permission)) $$`)
   await fixture(async () => {
     for (const company of [A, B]) await insert('public.companies', { id: company, name: 'Testel', status: 'active', is_active: true, is_paused: false })
-    for (const [key, company, type] of [[privateCustomer, A, 'private'], [business, A, 'business'], [foreign, B, 'private']]) await insert('public.customers', { id: key, company_id: company, customer_type: type, status: 'active', metadata: {} })
-    for (const [key, company, customer, signed] of [[contractA, A, privateCustomer, '2026-01-02T10:00:00Z'], [unsigned, A, privateCustomer, null], [contractBusiness, A, business, '2026-01-02T10:00:00Z'], [contractB, B, foreign, '2026-01-02T10:00:00Z']])
+    for (const [key, company, type] of [[privateCustomer, A, 'private'], [business, A, 'business'], [foreign, B, 'private'], [association, A, 'association']]) await insert('public.customers', { id: key, company_id: company, customer_type: type, status: 'active', metadata: {} })
+    for (const [key, company, customer, signed] of [[contractA, A, privateCustomer, '2026-01-02T10:00:00Z'], [unsigned, A, privateCustomer, null], [contractBusiness, A, business, '2026-01-02T10:00:00Z'], [contractB, B, foreign, '2026-01-02T10:00:00Z'], [contractAssociation, A, association, '2026-01-02T10:00:00Z']])
       await insert('public.customer_contracts', { id: key, company_id: company, customer_id: customer, status: 'active', contract_number: `AV-${key.slice(-2)}`, signed_at: signed, energy_direction: 'consumption' })
   })
 }, 300_000)
@@ -119,22 +127,46 @@ describe('adding a line', () => {
     for (const bad of [{ amount: 0 }, { amount: -5 }, { amount: 1.005 }, { vat: 0.2 }, { kind: 'other' }, { text: ' ' }]) await expect(create(bad)).rejects.toThrow('manual_invoice_line_input_invalid')
   })
 
-  it('asks for support in the signed contract or in law only for a fee to a consumer', async () => {
-    const fee = { kind: 'fee', text: 'Byte av elmätare utöver avtalet', amount: 80 }
-    await expect(create(fee)).rejects.toThrow('manual_invoice_line_support_required')
-    await expect(create({ ...fee, support: 'contract', reference: ' ' })).rejects.toThrow('manual_invoice_line_support_required')
-    await expect(create({ ...fee, contract: unsigned, support: 'contract', reference: 'Avtalet punkt 7' })).rejects.toThrow('manual_invoice_line_contract_unsigned')
-    await expect(create({ ...fee, support: 'law', reference: 'enligt lag' })).rejects.toThrow('manual_invoice_line_law_reference_invalid')
-    expect(await create({ ...fee, support: 'contract', reference: 'Avtalet punkt 7' })).toMatchObject({ status: 'pending' })
-    expect(await create({ ...fee, text: 'Påminnelseavgift', support: 'law', reference: '4 § lagen (1981:739)' })).toMatchObject({ status: 'pending' })
-    expect(await create({ ...fee, customer: business, contract: contractBusiness })).toMatchObject({ status: 'pending' })
-    for (const kind of ['compensation', 'deduction']) expect(await create({ kind, text: 'Avbrottsersättning' })).toMatchObject({ status: 'pending' })
+  it('takes a fee only with a type from the list, and the type decides the legal ground', async () => {
+    const fee = { kind: 'fee', text: 'Byte av elmätare utöver avtalet', amount: 80, type: 'agreed_service' }
+    for (const type of [null, 'invoice_fee', 'other']) await expect(create({ ...fee, type, reference: 'Avtalet punkt 7' })).rejects.toThrow('manual_invoice_line_fee_type_required')
+    await expect(create({ kind: 'deduction', type: 'agreed_service' })).rejects.toThrow('manual_invoice_line_input_invalid')
+    await expect(create({ ...fee, contract: unsigned, reference: 'Avtalet punkt 7' })).rejects.toThrow('manual_invoice_line_contract_unsigned')
+    // The same rule for every customer: private, association and company.
+    for (const [customer, contract] of [[privateCustomer, contractA], [association, contractAssociation], [business, contractBusiness]]) {
+      await expect(create({ ...fee, customer, contract, reference: ' ' })).rejects.toThrow('manual_invoice_line_support_required')
+      expect(await create({ ...fee, customer, contract, reference: 'Avtalet punkt 7' })).toMatchObject({ status: 'pending' })
+    }
+    for (const type of Object.keys(MANUAL_FEE_TYPES)) expect(await create({ kind: 'fee', text: 'Åtgärd', amount: 40, type, reference: 'Punkt 7' })).toMatchObject({ status: 'pending' })
     await clear()
   })
 
-  it.each(['Fakturaavgift', 'faktura-avgift', 'Aviavgift', 'Betalavgift', 'Betalningsavgift', 'Avgift för pappersfaktura', 'Autogiroavgift'])('never takes %s, whatever the support', async text => {
-    await expect(create({ kind: 'fee', text, support: 'contract', reference: 'Punkt 7' })).rejects.toThrow('manual_invoice_line_invoice_fee_forbidden')
-    await expect(create({ kind: 'fee', text, customer: business, contract: contractBusiness })).rejects.toThrow('manual_invoice_line_invoice_fee_forbidden')
+  it('fills in the law itself: disconnection costs follow the law for a consumer and the contract for an association', async () => {
+    const fee = { kind: 'fee', text: 'Avgift för avisering om avbrott', amount: 150, type: 'disconnection' }
+    expect(await shown((await create(fee)).lineId)).toMatchObject({ feeType: 'disconnection', supportKind: 'law', supportReference: expect.stringMatching(/^1(1 kap. 4 § ellagen|6 kap. 4 § elmarknadslagen)/) })
+    await expect(create({ ...fee, customer: association, contract: contractAssociation })).rejects.toThrow('manual_invoice_line_support_required')
+    expect(await shown((await create({ kind: 'fee', text: 'Inkassokrav', amount: 180, vat: 0, type: 'collection_demand' })).lineId)).toMatchObject({ supportKind: 'law', supportReference: expect.stringContaining('1981:739') })
+    for (const [type, amount, vat] of [['payment_reminder', 60.01, 0], ['payment_reminder', 60, 0.25], ['collection_demand', 181, 0], ['payment_plan', 171, 0]] as const)
+      await expect(create({ kind: 'fee', text: 'Åtgärd', type, amount, vat, reference: 'Punkt 7' })).rejects.toThrow('manual_invoice_line_fee_above_highest')
+    await clear()
+  })
+
+  it.each(['Fakturaavgift', 'faktura-avgift', 'Aviavgift', 'Betalavgift', 'Betalningsavgift', 'Avgift för pappersfaktura', 'Autogiroavgift', 'Pappersfaktura', 'Faktura per post', 'Betalning med kort', 'Porto', 'Portokostnad',
+    'Pappersavi', 'Avi per post', 'Betalsätt Swish', 'E-faktura', 'Fak tura', 'Kortavgift', 'Aviseringsavgift', 'Pappersutskick', 'Inbetalningskort'])('never takes the fee %s, whatever the type, and leaves compensation and deduction alone', async text => {
+    await expect(create({ kind: 'fee', text, type: 'agreed_service', reference: 'Punkt 7', amount: 10 })).rejects.toThrow('manual_invoice_line_invoice_fee_forbidden')
+    await expect(create({ kind: 'fee', text, type: 'agreed_service', reference: 'Punkt 7', amount: 10, customer: business, contract: contractBusiness })).rejects.toThrow('manual_invoice_line_invoice_fee_forbidden')
+    for (const kind of ['compensation', 'deduction']) expect(await create({ kind, text })).toMatchObject({ status: 'pending' })
+    await clear()
+  })
+
+  it.each(['Avgift för avisering om avbrott', 'Betalningspåminnelse', 'Påminnelse om utebliven betalning', 'Kravbrev', 'Amorteringsplan', 'Avläsning vid kort avbrott', 'Slutavräkning på begäran', 'Tariffavigelse'])('takes the lawful fee %s', async text => {
+    expect(await create({ kind: 'fee', text, type: 'agreed_service', reference: 'Punkt 7', amount: 10 })).toMatchObject({ status: 'pending' })
+    await clear()
+  })
+
+  it('has no way left to add a fee without a type', async () => {
+    expect(await rows(`select 1 from pg_proc where proname='gridex_create_manual_invoice_line_v1'`)).toEqual([])
+    await expect(fixture(() => insert('gridex_invoice_groups.manual_invoice_lines', { id: id(next += 1), company_id: A, customer_id: privateCustomer, customer_contract_id: contractA, request_key: id(next += 1), kind: 'fee', description: 'x', amount_ex_vat: 1, vat_rate: 0, reason: 'x', status: 'pending', created_by: clerk, created_by_label: 'x', created_at: '2026-12-01T00:00:00Z' }))).rejects.toThrow('manual_invoice_lines_fee')
   })
 
   it('gives one line for one form, however often it is sent', async () => {
@@ -262,6 +294,67 @@ describe('until the invoice is approved', () => {
     await db.query(`update public.customer_invoices set status='issued', invoice_number='F-9002', issued_at=now() where id=$1`, [d.invoice])
     await expect(withdraw(line)).rejects.toThrow('manual_invoice_line_invoice_locked')
     expect(await shown(line)).toMatchObject({ withdrawable: false, invoiceNumber: 'F-9002' })
+  })
+})
+
+describe('when the contract is replaced or ends', () => {
+  const add = (key: string, value: Json) => fixture(() => insert('public.customer_contracts', { id: key, company_id: A, customer_id: privateCustomer, contract_number: `AV-${key.slice(-2)}`, signed_at: '2026-11-02T10:00:00Z', energy_direction: 'consumption', status: 'active', created_at: '2026-11-02T10:00:00Z', ...value }))
+  const settle = (company = A) => service<number>('public.gridex_settle_left_manual_invoice_lines_v1($1,$2)', [company, '2026-12-15'])
+  const setContract = (key: string, set: string) => fixture(async () => { await db.exec(`update public.customer_contracts set ${set} where id='${key}'`) })
+  const period = (contract: string, end: string | null) => fixture(() => insert('public.customer_supply_periods', { id: id(next += 1), company_id: A, customer_id: privateCustomer, metering_point_id: id(0x900), contract_id: contract, start_date: '2026-01-01', actual_end_date: end, status: end ? 'ended' : 'active', source: 'manual', metadata: {}, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }))
+
+  it('follows a completed contract change to the new contract, once, and never to another contract', async () => {
+    await add(successor, {})
+    const line = await attested(), next1 = await underlay({ contract: successor })
+    expect(await forPricing(next1)).toEqual([])
+    const run = await priced(next1, [{ id: line, kind: 'deduction', description: 'Goodwill', amountExVat: -100, vatRate: 0.25 }])
+    await expect(lock(run.run)).rejects.toThrow('manual_invoice_line_changed_recalculate')
+    await fixture(async () => { await insert('public.customer_supply_contract_changes', { id: id(next += 1), company_id: A, customer_id: privateCustomer, metering_point_id: id(1), supply_period_id: id(1), closed_period_id: id(1), old_contract_id: contractA, new_contract_id: successor,
+      effective_on: '2026-11-01', status: 'applied', origin: 'staff', market_image: {}, previous_image: {}, applied_image: {}, applied_at: '2026-11-01T00:00:00Z', created_at: '2026-10-01T00:00:00Z' }) })
+    expect((await forPricing(next1)).map(row => row.id)).toEqual([line])
+    await lock(run.run)
+    expect(await status(line)).toBe('applied')
+    expect(await forPricing(await underlay())).toEqual([])
+    const back = await attested({ contract: successor })
+    expect(await forPricing(await underlay())).toEqual([])
+    expect(await settle()).toBe(0)
+    expect(await status(back)).toBe('approved')
+    await clear()
+  })
+
+  it('pays out a deduction and gives staff a task for a fee when the final invoice is issued and nothing follows', async () => {
+    const last = '2026-11-30'
+    await add(over, { metering_point_id: id(0x900), created_at: '2026-01-01T00:00:00Z' })
+    const deduction = await attested({ contract: over, amount: 5000 }), fee = await attested({ contract: over, kind: 'fee', text: 'Betalningspåminnelse', amount: 60, vat: 0, type: 'payment_reminder', reference: 'Punkt 7' })
+    await period(over, '2026-12-01')
+    expect(await settle()).toBe(0)
+    await setContract(over, `status='terminated'`)
+    // The contract is over, but its final invoice is not issued.
+    expect(await settle()).toBe(0)
+    const invoice = id(next += 1)
+    await fixture(() => insert('public.customer_invoices', { id: invoice, company_id: A, customer_id: privateCustomer, customer_contract_id: over, invoice_reference: 'R-over', status: 'draft', period_start: '2026-11-01', period_end: last, currency: 'SEK', metadata: {}, created_at: '2026-12-02T00:00:00Z', updated_at: '2026-12-02T00:00:00Z' }))
+    expect(await settle()).toBe(0)
+    await fixture(async () => { await db.query(`update public.customer_invoices set status='issued' where id=$1`, [invoice]) })
+    expect(await settle(B)).toBe(0)
+    expect(await settle()).toBe(2)
+    expect(await settle()).toBe(0)
+    expect(await rows('select source_type, source_id, amount::float amount, reason from public.fixture_refunds')).toEqual([{ source_type: 'manual_invoice_line', source_id: deduction, amount: 6250, reason: 'Avdrag som inte rymdes på kundens sista faktura: Goodwill' }])
+    expect(await shown(deduction)).toMatchObject({ status: 'refunded', withdrawable: false })
+    expect((await forPricing(await underlay({ contract: over }))).map(row => row.id)).toEqual([fee])
+    await expect(withdraw(deduction)).rejects.toThrow('manual_invoice_line')
+    const tasks = () => rows(`select status, metadata->>'manual_invoice_line_id' line from public.customer_operation_tasks where task_type='manual_invoice_line_left'`)
+    expect(await tasks()).toEqual([{ status: 'open', line: fee }])
+    await withdraw(fee)
+    expect(await tasks()).toEqual([{ status: 'done', line: fee }])
+  })
+
+  it('follows the customer to a newer signed contract for the same metering point instead of paying out', async () => {
+    const line = await attested({ contract: over })
+    await add(samePoint, { metering_point_id: id(0x900), created_at: '2026-12-01T00:00:00Z' })
+    expect(await settle()).toBe(0)
+    expect((await forPricing(await underlay({ contract: samePoint }))).map(row => row.id)).toEqual([line])
+    expect(await forPricing(await underlay({ contract: contractBusiness, customer: business }))).toEqual([])
+    await clear()
   })
 })
 

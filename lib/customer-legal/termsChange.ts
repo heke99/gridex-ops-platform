@@ -6,6 +6,7 @@
 import { scopedSelect } from '@/lib/customer-legal/db'
 import { earliestTermsChangeDate, termsChangeNoticeGaps } from '@/lib/customer-legal/obligations'
 import { recordCustomerLegalEvent } from '@/lib/customer-legal/records'
+import { isConsumerCustomerType } from '@/lib/customers/consumer'
 import { currentStockholmCalendarDate, strictIsoDate } from '@/lib/time/stockholm'
 
 export async function registerTermsChangeNotice(input: {
@@ -33,7 +34,7 @@ export async function registerTermsChangeNotice(input: {
     .eq('id', contract.customer_id).maybeSingle()
   if (customer.error) throw customer.error
   // En okänd kundtyp får konsumentens längre tid.
-  const consumer = String((customer.data as { customer_type?: string | null } | null)?.customer_type ?? 'private') !== 'business'
+  const consumer = isConsumerCustomerType((customer.data as { customer_type?: string | null } | null)?.customer_type)
   const gaps = termsChangeNoticeGaps({ noticeSentOn: input.noticeSentOn, effectiveOn: input.effectiveOn, consumer, reason: input.reason, terminationRightStated: input.terminationRightStated })
   // Ett meddelande som inte går att peka ut är inget bevis: utan referens styr det inget pris (20261222891300).
   if (!input.noticeReference.trim()) gaps.push('referens_saknas')
