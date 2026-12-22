@@ -70,7 +70,7 @@ Samma sak gäller `lib/ediel/prodat/compatAdapter.ts:648` (`input.environment ??
 
 ## 6. Nätägarens kvitto
 
-Mätmetodens underlag kräver i dag ett signerat kvitto och en nyckel från varje nätägare (`network_registry`). Edielportalens registerfil innehåller samma uppgift om vem som är nätägare.
+Mätmetodens underlag kräver i dag ett kvitto och en nyckel från varje nätägare (`network_registry`). Att de kommer från nätägaren intygas av två personer i bolaget utifrån nätägarens handling, en som registrerar och en som godkänner; systemet kan inte se det självt. Edielportalens registerfil innehåller samma uppgift om vem som är nätägare.
 
 **Förslag:** godta den inlästa registerfilen, granskad av en annan person, som källa i stället för ett kvitto per nätägare. Det kräver ett beslut av ägaren och Ediel-sessionen, eftersom det ändrar vad som räknas som underlag.
 

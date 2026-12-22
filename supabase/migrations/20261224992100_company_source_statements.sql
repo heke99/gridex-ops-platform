@@ -7,8 +7,9 @@
 --
 --   * Behörig utfärdare: en namngiven person med ett uppladdat bemyndigande. En annan person godkänner. Först då skapas
 --     bolagets egen nyckel. Den lämnar aldrig databasen och används bara när just den personen själv lämnar en uppgift.
---   * Nätägarens nyckel för nätregistret kommer från nätägaren. Den tas emot här men tillverkas aldrig, och systemet
---     signerar aldrig med den.
+--   * Nyckeln för nätregistret tas emot utifrån, tillsammans med nätägarens handling. Systemet tillverkar den aldrig och
+--     signerar aldrig med den. Systemet kan inte se att det är nätägaren som har lämnat den: det intygas av två personer i
+--     bolaget, den som registrerar och den som godkänner. Båda sparas.
 --   * Balansavtalet och utdraget ur Ediels aktörsregister laddas upp. Utdraget godkänns av en annan person.
 --   * Varje uppgift sparas med vem, när och källa, och blir giltig först när en annan person har granskat den.
 begin;
@@ -95,6 +96,14 @@ create table gridex_source_authority.registry_extract_decisions (
   decided_by uuid not null references auth.users(id),
   decided_at timestamptz not null default clock_timestamp()
 );
+-- Begäran att ersätta kundens tidigare uppgift. Den tidigare gäller tills en granskare har godkänt den nya.
+create table gridex_source_authority.masterdata_replacements (
+  artifact_id uuid primary key references gridex_contract_source_intake.artifacts(id),
+  company_id uuid not null references public.companies(id),
+  replaced_declaration_id uuid not null references gridex_customer_masterdata.signed_declarations(id),
+  requested_by uuid not null references auth.users(id),
+  requested_at timestamptz not null default clock_timestamp()
+);
 create index issuer_registrations_company on gridex_source_authority.issuer_registrations(company_id, environment);
 create index balance_agreements_company on gridex_source_authority.balance_agreements(company_id, environment);
 create index registry_extracts_company on gridex_source_authority.registry_extracts(company_id, environment);
@@ -102,7 +111,7 @@ create index registry_extracts_company on gridex_source_authority.registry_extra
 do $$
 declare t text;
 begin
-  foreach t in array array['issuer_registrations', 'issuer_decisions', 'issuer_withdrawals', 'balance_agreements', 'registry_extracts', 'registry_extract_decisions'] loop
+  foreach t in array array['issuer_registrations', 'issuer_decisions', 'issuer_withdrawals', 'balance_agreements', 'registry_extracts', 'registry_extract_decisions', 'masterdata_replacements'] loop
     execute format('alter table gridex_source_authority.%I enable row level security', t);
     execute format('alter table gridex_source_authority.%I force row level security', t);
     execute format('revoke all on gridex_source_authority.%I from public, anon, authenticated, service_role', t);
@@ -447,7 +456,7 @@ begin
       insert into gridex_brp_declaration_intake.issuer_representations(company_id, environment, issuer_key_id, legal_actor_id, purpose, legal_source_reference, legal_source_sha256, valid_from, valid_to)
       values (p_company_id, r.environment, v_brp, v_supplier, 'signed_contract_brp_declaration', v_reference, r.document_sha256, r.valid_from, r.valid_to);
     else
-      -- Nätägarens egen nyckel, som nätägaren har lämnat. Den används bara för att kontrollera nätägarens kvitton.
+      -- Nyckeln som två personer i bolaget intygar kommer från nätägaren. Den används bara för att kontrollera kvitton.
       insert into gridex_network_registry_sources.issuer_keys(company_id, environment, network_actor_id, registry_version, legal_authority_reference, legal_authority_hash, receipt_signing_key, valid_from, valid_to)
       values (p_company_id, r.environment, r.network_actor_id, r.received_registry_version, v_reference, r.document_sha256, r.received_key, r.valid_from, r.valid_to) returning id into v_network;
       insert into gridex_network_registry_sources.representations(company_id, environment, issuer_key_id, network_actor_id, legal_authority_reference, legal_authority_hash, valid_from, valid_to)
@@ -458,7 +467,8 @@ begin
   values (r.id, p_company_id, p_approve, btrim(p_reason), v_contract, v_brp, v_network, v_representation, p_actor_user_id);
   insert into public.audit_logs(actor_user_id, company_id, entity_type, entity_id, action, metadata)
   values (p_actor_user_id, p_company_id, 'source_issuer_registration', r.id, case when p_approve then 'source_issuer.approved' else 'source_issuer.rejected' end,
-    jsonb_build_object('purpose', r.purpose, 'environment', r.environment, 'documentSha256', r.document_sha256, 'reason', btrim(p_reason)));
+    jsonb_build_object('purpose', r.purpose, 'environment', r.environment, 'documentSha256', r.document_sha256, 'reason', btrim(p_reason))
+      || case when p_approve and r.purpose = 'network_registry' then jsonb_build_object('basis', 'Intygat av två personer i bolaget utifrån nätägarens handling', 'attestedBy', jsonb_build_array(r.registered_by, p_actor_user_id)) else '{}'::jsonb end);
 end $$;
 
 -- Återkallelse: utfärdarens nyckel slutar gälla, och därmed också de uppgifter som lämnats med den.
@@ -541,7 +551,7 @@ end $$;
 
 create function public.gridex_decide_balance_registry_extract_v1(p_company_id uuid, p_actor_user_id uuid, p_extract_id uuid, p_approve boolean, p_reason text) returns void
 language plpgsql security definer set search_path = 'pg_catalog' as $$
-declare e gridex_source_authority.registry_extracts%rowtype; v_network jsonb; v_now timestamptz; v_ground uuid;
+declare e gridex_source_authority.registry_extracts%rowtype; v_network jsonb; v_now timestamptz := statement_timestamp(); v_ground uuid;
 begin
   perform gridex_source_authority.require_actor_v1(p_company_id, p_actor_user_id, array['communication.write', 'customers.write', 'contracts.write', 'ediel.source.review']);
   select * into e from gridex_source_authority.registry_extracts where id = p_extract_id and company_id = p_company_id for update;
@@ -552,8 +562,8 @@ begin
   insert into gridex_source_authority.registry_extract_decisions(extract_id, company_id, approved, reason, decided_by) values (e.id, p_company_id, p_approve, btrim(p_reason), p_actor_user_id);
   if p_approve then
     for v_network in select value from jsonb_array_elements(e.networks) loop
-      -- Ett nytt utdrag ersätter det tidigare för samma nätområde och balansansvarig.
-      v_now := clock_timestamp();
+      -- Ett nytt utdrag ersätter det tidigare för samma nätområde och balansansvarig. Tiden är beslutets, så att den
+      -- ordinarie prövningen nedan ser det nya underlaget direkt.
       insert into gridex_brp_changes.revocations(target_kind, target_id, source_reference, source_sha256, actor_user_id, revoked_at)
       select 'registry', g.id, 'balance_registry_extract:' || e.id, e.document_sha256, p_actor_user_id, v_now from gridex_brp_changes.registry_grounds g
        where g.company_id = p_company_id and g.environment = e.environment and g.dso_ediel_id = v_network->>'edielId' and g.grid_area_code = v_network->>'gridAreaCode' and g.brp_ediel_id = e.brp_ediel_id
@@ -561,9 +571,8 @@ begin
       insert into gridex_brp_changes.registry_grounds(company_id, environment, dso_actor_id, brp_actor_id, dso_ediel_id, brp_ediel_id, grid_area_code, registry_version, source_reference, source_sha256, registry_snapshot, approved_by, approved_at, valid_from)
       values (p_company_id, e.environment, (v_network->>'actorId')::uuid, e.brp_actor_id, v_network->>'edielId', e.brp_ediel_id, v_network->>'gridAreaCode', e.registry_version || ' (' || e.id || ')', e.source_reference, e.document_sha256,
         gridex_brp_changes.registry_snapshot_v1((v_network->>'actorId')::uuid, e.brp_actor_id), p_actor_user_id, v_now, v_now) returning id into v_ground;
-      if gridex_brp_sources.registry_basis_v1(p_company_id, e.environment, v_network->>'edielId', v_network->>'gridAreaCode', e.brp_ediel_id, clock_timestamp(), v_ground) is null
-         and v_now <= statement_timestamp() then
-        raise exception 'source_statement_balance_actor_not_verified' using errcode = '55000';
+      if gridex_brp_sources.registry_basis_v1(p_company_id, e.environment, v_network->>'edielId', v_network->>'gridAreaCode', e.brp_ediel_id, v_now, v_ground) is null then
+        raise exception 'source_statement_registry_actor_changed' using errcode = '55000';
       end if;
     end loop;
   end if;
@@ -589,13 +598,35 @@ begin
   return jsonb_build_object('customerIdentity', v_identity, 'endUserMasterdata', v_masterdata);
 end $$;
 
+/* Kundens tidigare uppgift upphör i samma stund som granskaren godkänner ersättaren. Avslås ersättaren gäller den tidigare.
+   Triggern körs före den ordinarie överlappskontrollen, som är oförändrad: en senare lämnad uppgift ersätts aldrig av en äldre. */
+create function gridex_source_authority.replace_masterdata_on_approval_v1() returns trigger
+language plpgsql security definer set search_path = 'pg_catalog' as $$
+declare v_request gridex_source_authority.masterdata_replacements%rowtype;
+begin
+  select m.* into v_request from gridex_source_authority.masterdata_replacements m join gridex_contract_source_intake.artifacts a on a.id = m.artifact_id and a.company_id = m.company_id
+   where a.target_id = new.id and m.company_id = new.company_id;
+  if v_request.artifact_id is null then return new; end if;
+  perform pg_advisory_xact_lock(hashtextextended('customer-masterdata:' || new.company_id || ':' || new.customer_id, 0));
+  with replaced as (
+    insert into gridex_customer_masterdata.revocations(declaration_id, source_reference, source_sha256, actor_user_id, revoked_at)
+    select d.id, 'replaced_by_company_statement:' || new.id, new.source_sha256, new.approved_by, new.approved_at from gridex_customer_masterdata.signed_declarations d
+     where d.company_id = new.company_id and d.customer_id = new.customer_id and d.environment = new.environment and d.valid_from <= new.valid_from
+       and not exists (select from gridex_customer_masterdata.revocations x where x.declaration_id = d.id)
+    returning declaration_id)
+  insert into public.audit_logs(actor_user_id, company_id, entity_type, entity_id, action, metadata)
+  select new.approved_by, new.company_id, 'customer_masterdata_declaration', declaration_id, 'company_source_statement.replaced', jsonb_build_object('replacedBy', new.id, 'requestedBy', v_request.requested_by, 'environment', new.environment) from replaced;
+  return new;
+end $$;
+create trigger customer_masterdata_a_replace_previous before insert on gridex_customer_masterdata.signed_declarations for each row execute function gridex_source_authority.replace_masterdata_on_approval_v1();
+
 /* Den behöriga personen lämnar en uppgift för ett avtal. Uppgiften arkiveras i den vanliga mottagningen och gäller först
    när en annan person har granskat den där. */
 create function public.gridex_submit_own_source_statement_v1(p_company_id uuid, p_actor_user_id uuid, p_contract_id uuid, p_environment text, p_statement jsonb) returns jsonb
 language plpgsql security definer set search_path = 'pg_catalog' as $$
 declare
   v_kind text := p_statement->>'kind'; v_intake_kind text; v_contract public.customer_contracts%rowtype; v_issuer record; v_scope jsonb; v_claims jsonb; v_basis jsonb; v_packet bytea; v_signature text;
-  v_at timestamptz; v_receipt_id uuid := gen_random_uuid(); v_previous uuid; v_representation uuid; v_agreement gridex_source_authority.balance_agreements%rowtype; v_ground uuid; v_count integer; v_selector jsonb; v_start date; v_old record;
+  v_at timestamptz; v_receipt_id uuid := gen_random_uuid(); v_previous uuid; v_representation uuid; v_agreement gridex_source_authority.balance_agreements%rowtype; v_ground uuid; v_count integer; v_selector jsonb; v_start date; v_old gridex_customer_masterdata.signed_declarations%rowtype;
 begin
   perform gridex_source_authority.require_actor_v1(p_company_id, p_actor_user_id, array['communication.write', 'customers.write', 'contracts.write']);
   if (p_environment in ('test', 'production')) is not true or (v_kind in ('requested_method', 'customer_masterdata', 'balance_responsible')) is not true then raise exception 'source_statement_kind_required' using errcode = '22023'; end if;
@@ -643,13 +674,12 @@ begin
       -- Ändringar som nätägaren senare bekräftar läggs på av den ordinarie läsningen.
       v_basis := gridex_source_authority.registered_customer_v1(p_company_id, v_contract.customer_id);
       if v_basis is null then raise exception 'source_statement_customer_address_required' using errcode = '55000'; end if;
-      select d.id, d.customer_identity, d.end_user_masterdata into v_old from gridex_customer_masterdata.signed_declarations d where d.company_id = p_company_id and d.customer_id = v_contract.customer_id and d.environment = p_environment
+      select d.* into v_old from gridex_customer_masterdata.signed_declarations d where d.company_id = p_company_id and d.customer_id = v_contract.customer_id and d.environment = p_environment
         and (d.valid_to is null or d.valid_to > clock_timestamp()) and not exists (select from gridex_customer_masterdata.revocations x where x.declaration_id = d.id) order by d.approved_at desc limit 1;
       if v_old.id is not null then
         if v_old.customer_identity = v_basis->'customerIdentity' and v_old.end_user_masterdata = v_basis->'endUserMasterdata' and gridex_contract_source_intake.current_v1(p_company_id, 'masterdata_declaration', v_old.id) is true then raise exception 'source_statement_customer_already_current' using errcode = '55000'; end if;
-        -- Två giltiga uppgifter om samma kund stoppar bytet. Den äldre upphör bara när personen uttryckligen ersätter den.
+        -- Den äldre upphör bara när personen uttryckligen ersätter den, och först när en granskare har godkänt den nya.
         if (p_statement->>'replacePrevious')::boolean is not true then raise exception 'source_statement_customer_replace_required' using errcode = '55000'; end if;
-        insert into gridex_customer_masterdata.revocations(declaration_id, source_reference, source_sha256, actor_user_id, revoked_at) values (v_old.id, 'replaced_by_company_statement:' || v_receipt_id, encode(sha256(convert_to(v_receipt_id::text, 'UTF8')), 'hex'), p_actor_user_id, clock_timestamp());
       end if;
       v_claims := jsonb_build_object('customerIdentity', v_basis->'customerIdentity', 'endUserMasterdata', v_basis->'endUserMasterdata', 'validFrom', clock_timestamp(), 'validTo', null);
     end if;
@@ -669,10 +699,13 @@ begin
     v_basis := public.ediel_archive_contract_original_source_v1(p_company_id, p_actor_user_id, p_contract_id, p_environment, v_intake_kind, jsonb_build_object('agreementBase64', p_statement->>'agreementBase64', 'issuerKeyId', v_issuer.contract_key_id,
       'representationId', v_representation, 'signatureHex', v_signature, 'sourceBase64', replace(encode(v_packet, 'base64'), E'\n', '')));
     if v_basis->'missing' is distinct from '["independent_current_source_review"]'::jsonb then raise exception 'source_statement_not_accepted' using errcode = '55000', detail = (v_basis->'missing')::text; end if;
+    if v_old.id is not null then
+      insert into gridex_source_authority.masterdata_replacements(artifact_id, company_id, replaced_declaration_id, requested_by) values ((v_basis->>'artifactId')::uuid, p_company_id, v_old.id, p_actor_user_id);
+    end if;
   end if;
   insert into public.audit_logs(actor_user_id, company_id, entity_type, entity_id, action, metadata)
   values (p_actor_user_id, p_company_id, 'company_source_statement', (v_basis->>'artifactId')::uuid, 'company_source_statement.submitted',
-    jsonb_build_object('kind', v_kind, 'environment', p_environment, 'contractId', p_contract_id, 'issuerRegistrationId', v_issuer.id, 'requestedMethod', p_statement->>'requestedMethod', 'balanceAgreementId', v_agreement.id));
+    jsonb_build_object('kind', v_kind, 'environment', p_environment, 'contractId', p_contract_id, 'issuerRegistrationId', v_issuer.id, 'requestedMethod', p_statement->>'requestedMethod', 'balanceAgreementId', v_agreement.id, 'replacesDeclarationId', v_old.id));
   return jsonb_build_object('artifactId', v_basis->>'artifactId', 'kind', v_kind);
 end $$;
 

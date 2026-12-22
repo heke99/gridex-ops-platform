@@ -3,6 +3,7 @@
 --    Z03 kunde skapas. Nu visas båda, och bolagets väg skapas för den kod som valts.
 -- 2. Godkännandet av den första skarpa sändningen låste aldrig upp bolagets avsändare: låset lästes ur en kolumn som inget
 --    skrev, och ur en gammal kopia på vägen. Nu skrivs beslutet dit när plattformsadministratören fattar det.
+--    Bolag som redan är i drift med ett sparat godkännande får det skrivet en gång, sist i filen.
 --    Efter en ny inläsning av registerfilen finns nätägaren två gånger, med och utan källa. Då gäller bara vägen med källa.
 -- 3. En nätägare utan underadress stoppades för gott. En plattformsadministratör kan nu bekräfta det, med källa.
 
@@ -178,6 +179,8 @@ declare
   v_sender_ediel_id text;
   v_sender_subaddress text;
   v_rule_reference text;
+  v_rule_process text;
+  v_is_customer_data_request boolean;
   v_application_reference text;
   v_existing_id uuid;
   v_post record;
@@ -334,7 +337,7 @@ begin
       else coalesce(nullif(v_sender.sender_subaddress, ''))
     end;
     -- Referensen hämtas ur regelversionerna för meddelandet. För UTILTS gäller mätvärdenas version, oavsett kod på vägen.
-    select nullif(rv.default_application_reference, '') into v_rule_reference
+    select nullif(rv.default_application_reference, ''), rv.business_process into v_rule_reference, v_rule_process
     from public.ediel_rule_versions rv
     where rv.message_family = upper(coalesce(r.message_family, ''))
       and rv.message_code = case when upper(coalesce(r.message_family, '')) = 'UTILTS' then 'E66' else v_message_code end
@@ -744,6 +747,10 @@ begin
       continue;
     end if;
 
+    -- Bara vägen för begäran om kunduppgifter (Z01) får laga väntande kunduppgiftsbegäran, och bara i radens egen miljö.
+    -- En rad utan känd miljö lämnas orörd: miljön gissas aldrig och ändras aldrig.
+    v_is_customer_data_request := v_message_code = 'Z01' and v_rule_process = 'customer_masterdata';
+
     -- ---- Repair null-route outbound rows ----
     update public.outbound_requests obr
     set
@@ -764,7 +771,6 @@ begin
         'ediel_route_profile_id', v_route_profile_id,
         'route_materialization_repaired', true,
         'route_materialization_repaired_at', v_now,
-        'environment', v_env,
         'operation_id', coalesce(obr.operation_id::text, obr.payload->>'operation_id')
       ),
       failure_reason = case
@@ -773,7 +779,9 @@ begin
         else obr.failure_reason
       end,
       updated_at = v_now
-    where obr.company_id = r.company_id
+    where v_is_customer_data_request
+      and obr.payload->>'environment' = v_env
+      and obr.company_id = r.company_id
       and obr.grid_owner_id = r.grid_owner_id
       and obr.request_type in ('customer_masterdata', 'customer_masterdata_request')
       and obr.communication_route_id is null
@@ -823,12 +831,16 @@ begin
             and coalesce(obr.site_id::text, '') = coalesce(cir.site_id::text, '')
             and obr.grid_owner_id = cir.grid_owner_id
             and obr.request_type in ('customer_masterdata', 'customer_masterdata_request')
+            and obr.payload->>'environment' = v_env
           order by obr.updated_at desc nulls last, obr.created_at desc nulls last
           limit 1
         )
       ),
       updated_at = v_now
-    where cir.company_id = r.company_id
+    where v_is_customer_data_request
+      and coalesce((select linked.payload->>'environment' from public.outbound_requests linked where linked.id = cir.outbound_request_id and linked.company_id = cir.company_id),
+        cir.verified_payload->>'dispatchEnvironment') = v_env
+      and cir.company_id = r.company_id
       and cir.grid_owner_id = r.grid_owner_id
       and cir.status in ('blocked', 'route_missing', 'missing_authorization', 'manual_review_required', 'z01_prepared')
       and coalesce(cir.blocker_code, '') in ('operational_route_missing', 'platform_route_exists_but_not_materialized', 'environment_not_resolved');
@@ -900,7 +912,7 @@ begin
   select * into v_company from public.companies where id=p_company_id for update;
   select * into v_state from public.ediel_production_state where company_id=p_company_id for update;
   if v_company.status<>'active' then raise exception 'tenant_must_be_active'; end if;
-  if v_state.state<>'live' then raise exception 'ediel_production_must_be_live'; end if;
+  if v_state.state is distinct from 'live' then raise exception 'ediel_production_must_be_live'; end if;
   select * into v_readiness from public.ediel_production_readiness_checks
   where id=p_readiness_check_id and company_id=p_company_id;
   if not found or v_readiness.status not in ('ready','warning','live')
@@ -995,3 +1007,28 @@ create or replace function public.gridex_switch_routes_awaiting_approval_v1() re
 $$;
 revoke all on function public.gridex_switch_routes_awaiting_approval_v1() from public, anon, authenticated;
 grant execute on function public.gridex_switch_routes_awaiting_approval_v1() to service_role;
+
+-- Engångsuppdatering. Bolag som redan är i drift med ett sparat godkännande av första sändningen förblev låsta, och ett nytt
+-- försök avvisas som redan godkänt. Samma beslut skrivs nu till bolagets avsändare och vägar. Inget annat bolag berörs.
+with approved as (
+  select company_id, first_live_send_approved_by approved_by, first_live_send_approved_at approved_at
+  from public.ediel_production_state where state = 'live' and first_live_send_approved_at is not null
+), settings as (
+  update public.ediel_actor_settings s
+     set first_production_send_approved = true, updated_at = now(),
+         metadata = coalesce(s.metadata, '{}'::jsonb) || jsonb_build_object('production_send_approved_by', a.approved_by,
+           'production_send_approved_at', a.approved_at, 'production_send_approval_source', 'saved_first_live_send_approval')
+    from approved a
+   where s.company_id = a.company_id and s.environment = 'production' and s.is_active and not s.first_production_send_approved
+  returning s.company_id
+), profiles as (
+  update public.ediel_route_profiles p
+     set metadata = coalesce(p.metadata, '{}'::jsonb) || jsonb_build_object('production_send_lock_status', 'approved'), updated_at = now()
+    from approved a
+   where p.company_id = a.company_id and p.environment = 'production' and p.metadata->>'production_send_lock_status' is distinct from 'approved'
+  returning p.company_id
+)
+insert into public.audit_logs(company_id, entity_type, entity_id, action, metadata)
+select a.company_id, 'ediel_production', a.company_id::text, 'first_live_send_approval.applied_to_send_lock', jsonb_build_object('approvedBy', a.approved_by, 'approvedAt', a.approved_at,
+  'senders', (select count(*) from settings s where s.company_id = a.company_id), 'routes', (select count(*) from profiles p where p.company_id = a.company_id))
+from approved a where a.company_id in (select company_id from settings union select company_id from profiles);

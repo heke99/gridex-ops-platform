@@ -52,6 +52,7 @@ const REFUSALS: Record<string, string> = {
   source_statement_balance_agreement_already_registered: 'Samma avtal registrerades nyss.',
   source_statement_registry_extract_incomplete: 'Fyll i registerutdragets källa och version och välj minst ett nätområde.',
   source_statement_balance_actor_not_verified: 'Den balansansvariga finns inte som kontrollerad aktör i plattformens aktörsregister. Plattformens administratör lägger in och kontrollerar aktören först.',
+  source_statement_registry_actor_changed: 'Den balansansvariga eller nätägaren är inte längre en kontrollerad aktör med rätt roll i plattformens aktörsregister. Utdraget är inte godkänt. Plattformens administratör rättar aktören först; är rollen borta ska utdraget avslås.',
   source_statement_grid_area_not_verified: 'Nätområdet har ingen entydig, kontrollerad nätägare bland bolagets mätpunkter. Rätta mätpunktens nätägare först.',
   source_statement_kind_required: 'Välj vilken uppgift som lämnas.',
   source_statement_contract_missing: 'Avtalet hittades inte i bolaget.',
