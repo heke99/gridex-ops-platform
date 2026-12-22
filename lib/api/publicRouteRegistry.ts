@@ -243,8 +243,35 @@ export function publicRouteContract(method: string, pathname: string): PublicApi
   }) ?? null
 }
 
+/**
+ * Traffic classes for the Partner API (H34). The Partner API has its own OpenAPI document, so its
+ * routes are not rows in PUBLIC_API_ROUTES; without a class every call was charged as 'expensive'
+ * and a partner got a tenth of the agreed limit. Same classes as the matching customer and website
+ * routes: address lookup, price quote and metering series are expensive.
+ */
+const PARTNER_ROUTE_CLASSES: ReadonlyArray<{ methods: string; path: RegExp; rateLimitClass: 'read' | 'write' | 'expensive' }> = [
+  { methods: 'GET', path: /^location$/, rateLimitClass: 'expensive' },
+  { methods: 'POST', path: /^price$/, rateLimitClass: 'expensive' },
+  { methods: 'GET', path: /^(customer\/[^/]+\/site\/[^/]+\/measurement|sites\/[^/]+\/measurements)$/, rateLimitClass: 'expensive' },
+  { methods: 'GET', path: /^(price\/current|contracts?\/[^/]+(\/(state|status))?|customers?\/[^/]+|customers\/[^/]+\/invoices)$/, rateLimitClass: 'read' },
+  { methods: 'GET', path: /^(customer\/[^/]+\/site\/[^/]+(\/(powerofattorney|invoice))?|sites\/[^/]+|powers-of-attorney\/[^/]+)$/, rateLimitClass: 'read' },
+  { methods: 'GET', path: /^(invoices?\/[^/]+(\/pdf)?|webhook\/subscription|webhooks\/subscriptions)$/, rateLimitClass: 'read' },
+  { methods: 'POST', path: /^(contracts?|customers?|sites|powers-of-attorney|webhook\/subscription|webhooks\/subscriptions)$/, rateLimitClass: 'write' },
+  { methods: 'POST', path: /^customer\/[^/]+\/site(\/[^/]+\/powerofattorney)?$/, rateLimitClass: 'write' },
+  { methods: 'DELETE', path: /^(webhook\/subscription|webhooks\/subscriptions)\/[^/]+$/, rateLimitClass: 'write' },
+]
+
+function partnerRouteClass(method: string, pathname: string) {
+  const prefix = '/api/partner/v1/'
+  if (!pathname.startsWith(prefix)) return undefined
+  const path = pathname.slice(prefix.length).split('/').filter(Boolean).join('/')
+  return PARTNER_ROUTE_CLASSES.find((route) => route.methods === method.toUpperCase() && route.path.test(path))?.rateLimitClass
+}
+
 export function publicRouteCost(method: string, pathname: string): number {
-  const rateLimitClass = publicRouteContract(method, pathname)?.rateLimitClass ?? 'expensive'
+  const rateLimitClass = publicRouteContract(method, pathname)?.rateLimitClass
+    ?? partnerRouteClass(method, pathname)
+    ?? 'expensive'
   return { read: 1, write: 3, expensive: 10 }[rateLimitClass]
 }
 
