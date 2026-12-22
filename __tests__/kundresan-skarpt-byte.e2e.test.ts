@@ -144,6 +144,27 @@ describe('skarpt byte, ett syntetiskt bolag', () => {
     expect(foreign.ok).toBe(false)
   }, 120000)
 
+  it('vägens referens kommer ur regelversionen; utan regel skapas ingen väg, och UTILTS behåller sitt värde', async () => {
+    const run = (family: string, code: string | null = null) => j.stack.query<{ result_status: string; reason_code: string; ediel_route_profile_id: string | null }>(
+      `select * from public.gridex_materialize_company_operational_routes(p_company_id => $1, p_environment => 'production', p_message_family => $2, p_message_code => $3, p_dry_run => false)`, [company.companyId, family, code])
+    const reference = async (id: string | null) => (await j.stack.query<{ value: string }>('select application_reference value from public.ediel_route_profiles where id = $1', [id]))[0]?.value
+    const fresh = () => j.stack.query(`update public.company_market_party_routes set active = false where company_id = $1 and environment = 'production'`, [company.companyId])
+    const rule = (status: string) => j.stack.query(`update public.ediel_rule_versions set status = $1 where message_code = 'Z03'`, [status])
+
+    await j.stack.query(`update public.ediel_actor_settings set application_reference = null, default_application_reference = null where company_id = $1 and environment = 'production'`, [company.companyId])
+    await j.stack.query(`insert into public.platform_actor_routes(actor_id, registry_market, message_family, environment, status, is_verified, communication_type, communication_address, metadata) values ($1, 'EL', 'UTILTS', 'production', 'active', true, 'SMTP', 'recipient@example.invalid', '{}')`, [company.gridMarketActorId])
+    await fresh()
+    const utilts = (await run('UTILTS')).filter((row) => row.ediel_route_profile_id)
+    expect(utilts.length).toBeGreaterThan(0)
+    for (const row of utilts) expect(await reference(row.ediel_route_profile_id)).toBe('23-DDQ-UTILTS')
+
+    await fresh(); await rule('retired')
+    expect(await run('PRODAT', 'Z03')).toEqual([expect.objectContaining({ result_status: 'skipped', reason_code: 'application_reference_rule_missing', ediel_route_profile_id: null })])
+    await rule('active')
+    const [z03] = await run('PRODAT', 'Z03')
+    expect(await reference(z03.ediel_route_profile_id)).toBe('23-DDQ-PRODAT')
+  }, 120000)
+
   it('ett återkallat bemyndigande gör uppgifterna ogiltiga', async () => {
     const actions = await import('@/app/admin/company-settings/source-statement-actions')
     const { issuers } = await (await import('@/lib/operations/sourceStatements')).loadSourceStatementOverview(company.companyId, 'production')
