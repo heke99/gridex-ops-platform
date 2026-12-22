@@ -1829,7 +1829,42 @@ jobs:
            {'path': 'supabase/migrations/20261223500000_customer_protected_identity_grid_binding.sql',
             'sha256': '6cdf0b27a5ea9e75de493abf21af2804859456193560552f44cf0f98346d5894',
             'scope': 'exact binding columns, constraints, indexes, grant and company check of customer_protected_identities',
-            'installed_sql_sha256': 'abeb939612cdd22a065b4d3f86a50adf247aa24498738e624e0c3e97ac236b42'}]
+            'installed_sql_sha256': 'abeb939612cdd22a065b4d3f86a50adf247aa24498738e624e0c3e97ac236b42'},
+           # C01/C05: the national rescission fixture records the same-day disconnection review through the production
+           # writer, and the Z08H queue reads it back (lib/customer-legal/disconnectionReview.ts). Native job 157703165126
+           # failed without gridex_record_customer_disconnection_review_v1. The statements below give the final table and
+           # writer. The payment demand (consumers only), the complaint function (supplier termination) and the three
+           # policies for signed-in sessions that need the gridex_protected_customers register are not part of this
+           # chain, which reads and writes as service_role. Outside the writer and guard closures.
+           {'path': 'supabase/migrations/20261222200000_customer_disconnection_reviews.sql',
+            'sha256': 'b16d23c658357c27c7e70101e367dc0892dc6342e72e7decda554b0701feafa3',
+            'scope': 'exact table, index, grant and RLS statements before the classification row',
+            'installed_sql_sha256': '297da2e14511bf30b4e7813f2e4c4003c977228ea42eed7be661dc0f0d1c81dc'},
+           {'path': 'supabase/migrations/20261222200100_customer_disconnection_review_rule.sql',
+            'sha256': '34a4b4ecb4f5984db3e0810708ee3ff2a3e721f8dbe0cd0eef9b2978974f217e',
+            'scope': 'exact derived rule column',
+            'installed_sql_sha256': '0ff3065b4b8ea12c13b206ae80f916285ec340c80aa938dcd60fb7cb5ef76ce7'},
+           {'path': 'supabase/migrations/20261222200400_customer_disconnection_assessment.sql',
+            'sha256': '1812825a8f2a44009d9da1d51a562acbfab1d3187f9ae1f182aee6cc95b2f99d',
+            'scope': 'exact assessment columns and constraints, and the supersession index, of customer_disconnection_reviews',
+            'installed_sql_sha256': 'a5837a86e13544b981b61bda85770bfe351218861f8080a93cf7980cffb90c0f'},
+           {'path': 'supabase/migrations/20261223560000_protected_customer_review_followup.sql',
+            'sha256': 'ebbd3f9297558e8764f3c3c950c3119cf22505aec8004c9931b351c961026dc4',
+            'scope': 'exact final gridex_record_customer_disconnection_review_v1 with its grants',
+            'installed_sql_sha256': '9ebcbce6bf8c4c7b2d6fedd8eda6035e92a706fb6231d1a683bbb1bd9ae4c100'},
+           {'path': 'supabase/migrations/20261223800000_complaint_block_review_all_users.sql',
+            'sha256': 'd6b5d5916824bba715493b579139278ec08d6c2fab615a948cba47cdd958898a',
+            'scope': 'exact nullable municipality_code',
+            'installed_sql_sha256': 'c9590c13fe2a574af5c613cf1e61fdaa4f0ad522d094fec5270bd73ece1ae39e'}]
+
+          # Statements taken verbatim from a dependency: each start is unique, each end is the first one after it.
+          dependency_extracts={
+            'supabase/migrations/20261222200000_customer_disconnection_reviews.sql':[('CREATE TABLE public.customer_disconnection_reviews (','\n\nINSERT INTO public.platform_table_classification')],
+            'supabase/migrations/20261222200100_customer_disconnection_review_rule.sql':[('ALTER TABLE public.customer_disconnection_reviews\n  ADD COLUMN action_rule','\n\nCREATE OR REPLACE FUNCTION')],
+            'supabase/migrations/20261222200400_customer_disconnection_assessment.sql':[('ALTER TABLE public.customer_disconnection_reviews\n  ADD COLUMN cause','\n\nCREATE TABLE public.customer_payment_demands'),
+              ('CREATE INDEX customer_disconnection_reviews_superseded_by_idx','\n\nALTER TABLE public.customer_payment_demands')],
+            'supabase/migrations/20261223560000_protected_customer_review_followup.sql':[('CREATE OR REPLACE FUNCTION public.gridex_record_customer_disconnection_review_v1(','\n\nCREATE OR REPLACE FUNCTION public.gridex_record_customer_payment_demand_v1(')],
+            'supabase/migrations/20261223800000_complaint_block_review_all_users.sql':[('ALTER TABLE public.customer_disconnection_reviews ALTER COLUMN municipality_code DROP NOT NULL;','\n\n-- Hindren enligt 9 kap.')]}
 
           def apply_qualified_dependencies(specs):
               for spec in specs:
@@ -1847,6 +1882,12 @@ jobs:
                       statements='BEGIN;\n'+prefix+'\nCOMMIT;'
                   elif path.startswith('supabase/migrations/20261124021000_'):
                       statements='BEGIN;\n'+statements+'\nCOMMIT;'
+                  elif path in dependency_extracts:
+                      parts=[]
+                      for start,end in dependency_extracts[path]:
+                          if statements.count(start)!=1:fail('DB01 dependency statement not unique: '+path)
+                          first=statements.index(start);parts.append(statements[first:statements.index(end,first)])
+                      statements='BEGIN;\n'+'\n'.join(parts)+'\nCOMMIT;'
                   elif path.startswith('supabase/migrations/20261223500000_'):
                       first=statements.index('ALTER TABLE public.customer_protected_identities\n  ADD COLUMN grid_owner_id')
                       statements='BEGIN;\n'+statements[first:statements.index('\n-- The existing site flag stops',first)]+'\nCOMMIT;'

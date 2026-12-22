@@ -525,7 +525,7 @@ start=next(i for i,line in enumerate(lines) if 'cat > "$DB01_PRIVATE/qualify-cur
 end=next(i for i in range(start,len(lines)) if lines[i].strip()=='PY')
 tree=ast.parse(textwrap.dedent('\n'.join(lines[start:end])))
 required={'blocks','current_contrl_source_spec','current_contrl_catalog','apply_current_contrl_source'}
-dependency_names={'sc046_dependencies','current_reader_dependencies'}
+dependency_names={'sc046_dependencies','current_reader_dependencies','dependency_extracts'}
 dependency_items=[]
 if case.get('phase'):
  required.add('apply_qualified_dependencies')
@@ -655,7 +655,11 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       '20261213510000',
       // Decision table of the current selection_v1 guard body and the grid binding columns of
       // customer_protected_identities (bounded prefixes).
-      '20261223340000', '20261223500000', 'guard-donors', 'provider-status',
+      '20261223340000', '20261223500000',
+      // The disconnection review (C01/C05) which the national rescission fixture records through the
+      // production writer: table, rule column, assessment columns, final writer, nullable municipality.
+      '20261222200000', '20261222200100', '20261222200400', '20261223560000', '20261223800000',
+      'guard-donors', 'provider-status',
     ])
     expect(result.runs).toBe(1)
     expect(result.receipt.current_contrl_source_install?.status).toBe('PASS')
@@ -682,6 +686,62 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       expect((await before.query(decision)).rows).toEqual([{ decided: false }])
       expect(await columns(before)).toEqual(await columns(root))
       expect((await columns(root)).length).toBeGreaterThan(20)
+    } finally { await before.close(); await root.close() }
+  }, 240_000)
+  it('installs the disconnection review extracts on the preceding capture with the exact ROOT table, writer and grants', async () => {
+    // The workflow's own cutter: the same table of statement bounds and the same slicing.
+    const cut = JSON.parse(execFileSync('python3', ['-c', String.raw`
+import ast,hashlib,json,pathlib,textwrap
+source=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+lines=source.splitlines()
+start=next(i for i,line in enumerate(lines) if 'cat > "$DB01_PRIVATE/qualify-current-guards.py"' in line)+1
+end=next(i for i in range(start,len(lines)) if lines[i].strip()=='PY')
+tree=ast.parse(textwrap.dedent('\n'.join(lines[start:end])))
+values={n.targets[0].id:ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
+  and getattr(n.targets[0],'id','') in {'current_reader_dependencies','dependency_extracts'}}
+out=[]
+for item in values['current_reader_dependencies']:
+  if item['path'] not in values['dependency_extracts']:continue
+  text=pathlib.Path(item['path']).read_text();parts=[]
+  for a,b in values['dependency_extracts'][item['path']]:
+    assert text.count(a)==1
+    i=text.index(a);parts.append(text[i:text.index(b,i)])
+  sql='BEGIN;\n'+'\n'.join(parts)+'\nCOMMIT;'
+  assert hashlib.sha256(sql.encode()).hexdigest()==item['installed_sql_sha256']
+  out.append(sql)
+print(json.dumps(out))`], { encoding: 'utf8' })) as string[]
+    expect(cut).toHaveLength(5)
+    const shape = async (db: PGlite) => (await db.query(`
+      SELECT 'column' AS kind, a.attname::text AS name, concat_ws(' ', format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attgenerated, pg_get_expr(d.adbin, d.adrelid)) AS definition
+        FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+        WHERE a.attrelid = 'public.customer_disconnection_reviews'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+      UNION ALL SELECT 'constraint', conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'public.customer_disconnection_reviews'::regclass
+      UNION ALL SELECT 'index', c.relname, pg_get_indexdef(c.oid) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE i.indrelid = 'public.customer_disconnection_reviews'::regclass
+      UNION ALL SELECT 'policy', policyname, concat_ws(' ', permissive, roles, cmd, qual, with_check) FROM pg_policies WHERE tablename = 'customer_disconnection_reviews'
+      UNION ALL SELECT 'rls', relname, concat_ws(' ', relrowsecurity, relforcerowsecurity) FROM pg_class WHERE oid = 'public.customer_disconnection_reviews'::regclass
+      UNION ALL SELECT 'table grant', r, concat_ws(' ', has_table_privilege(r, 'public.customer_disconnection_reviews', 'SELECT'), has_table_privilege(r, 'public.customer_disconnection_reviews', 'INSERT, UPDATE, DELETE, TRUNCATE'))
+        FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r
+      UNION ALL SELECT 'writer', p.oid::regprocedure::text, pg_get_functiondef(p.oid) FROM pg_proc p WHERE proname = 'gridex_record_customer_disconnection_review_v1'
+      UNION ALL SELECT 'writer grant', r, has_function_privilege(r, 'public.gridex_record_customer_disconnection_review_v1(uuid,jsonb,uuid)', 'EXECUTE')::text
+        FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r
+      ORDER BY 1, 2`)).rows as Array<{ kind: string; name: string; definition: string }>
+    const [before, root] = [await createFullCanonicalDatabase('f35faac22d84ae4fad09744bc047f95af2d21fed'), await createFullCanonicalDatabase()]
+    try {
+      await expect(shape(before)).rejects.toThrow('does not exist')
+      for (const sql of cut) await before.exec(sql)
+      // schema.sql is a dump: re-adding each check from its own deparsed text gives the same spelling as the dump.
+      const checks = (await before.query(`SELECT quote_ident(conname) AS name, pg_get_constraintdef(oid) AS definition FROM pg_constraint
+        WHERE conrelid = 'public.customer_disconnection_reviews'::regclass AND contype = 'c'`)).rows as Array<{ name: string; definition: string }>
+      for (const { name, definition } of checks) {
+        await before.exec(`ALTER TABLE public.customer_disconnection_reviews DROP CONSTRAINT ${name}, ADD CONSTRAINT ${name} ${definition}`)
+      }
+      const [installed, current] = [await shape(before), await shape(root)]
+      // Only the three policies for signed-in sessions that need the gridex_protected_customers register are left out.
+      const omitted = ['customer_disconnection_reviews_permission_guard', 'protected_customer_select_guard', 'protected_customer_update_guard']
+      expect(current.filter((row) => row.kind === 'policy' && omitted.includes(row.name))).toHaveLength(3)
+      expect(installed).toEqual(current.filter((row) => !(row.kind === 'policy' && omitted.includes(row.name))))
+      expect(installed.filter((row) => row.kind === 'column').length).toBeGreaterThan(30)
+      expect(installed.filter((row) => row.kind === 'writer')).toHaveLength(1)
     } finally { await before.close(); await root.close() }
   }, 240_000)
   it('executes the unchanged canonical 949 migration once before qualifying its actual catalog transition', () => {
