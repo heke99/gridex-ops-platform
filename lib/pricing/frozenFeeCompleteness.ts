@@ -55,6 +55,12 @@ function positiveField(source: Row, fields: string[]): boolean {
   return fields.some((field) => (priceNumber(source[field]) ?? 0) > 0);
 }
 
+/** Written only by the renewal functions (gridex_contract_renewal_price_snapshot_origin_v1). */
+function isPriceAfterBinding(snapshot: Row): boolean {
+  return ["contract_renewal_price_v1", "contract_old_price_continued_v1"].includes(text(snapshot.source)) &&
+    text(snapshot.renewal_decision_id) !== "";
+}
+
 /** Swedish names of the fees the contract states but the frozen price lacks. */
 export function missingFrozenFees(input: {
   contract?: Row | null;
@@ -64,7 +70,10 @@ export function missingFrozenFees(input: {
   const codes = new Set(rows.flatMap(keysOf));
   // An offer snapshot repeats optional fees the customer did not choose, so its
   // own fields count only when the snapshot has no fee row at all.
-  const sources = [input.contract ?? null, rows.length === 0 ? input.snapshot : null].filter(isObject);
+  // The price after the binding end replaces the signed one: the notice states its own complete fees, and
+  // the contract row keeps the signed ones. That price is compared with its own fields only.
+  const sources = [isPriceAfterBinding(input.snapshot) ? input.snapshot : input.contract ?? null,
+    rows.length === 0 ? input.snapshot : null].filter(isObject);
   const missing = new Set<string>();
   for (const source of sources) {
     for (const family of FAMILIES) {

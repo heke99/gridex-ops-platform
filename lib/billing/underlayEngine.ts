@@ -43,7 +43,10 @@ import {
 } from "./underlayIntervals";
 
 import { loadSupplyEndCaps } from "./supplyEndCaps";
-import { hasRenewalSuccessor, renewalEffectivePriceVersions, RENEWAL_PRICE_SNAPSHOT_SOURCE } from "@/lib/contract-renewals/renewalPrice";
+import { hasRenewalSuccessor, RENEWAL_PRICE_SNAPSHOT_SOURCE } from "@/lib/contract-renewals/renewalPrice";
+import {
+  monthlyFeePart, RENEWAL_NOTICE_REVIEW, renewalPriceTimelines, renewalPriceVersions, splittableRenewalPrice,
+} from "./renewalPriceTimeline";
 import { renewalPriceNoticeStated } from "@/lib/contract-renewals/renewalPriceDb";
 import {
   contractCoversSegment,
@@ -1305,7 +1308,7 @@ async function generateBillingUnderlaysOnce(
       period: JsonRecord;
       contract: JsonRecord | null;
       priceTimeline: PriceTimeline | null;
-      /** Set on the later parts of a month whose monthly fee is charged on the first part. */
+      /** Set on the parts of a month whose monthly fee is charged on another part. */
       monthlyFeeBasis?: MonthlyFeeBasis;
     }> = [];
     for (const entry of overlappingPeriods) {
@@ -1333,6 +1336,8 @@ async function generateBillingUnderlaysOnce(
       // QB23 renewal pricing: a renewal successor (written only by the audited lock function,
       // insert-guarded) ends the earlier open version at the binding end for this segment.
       let renewalSuccessor = false;
+      // N6: per window the one price that applies, when the renewal explains the other versions.
+      let renewalTimelines: PriceTimeline[] | null = null;
       if (authority.kind === "legacy") {
         const { snapshots, controlledRevision } = await loadSnapshotTimeline(
           input.companyId, contractId, entry.start, entry.end, contract, customerId,
@@ -1342,9 +1347,8 @@ async function generateBillingUnderlaysOnce(
         authorityHeld = snapshots.some(({ source }) => source === SIGNED_PRICE_ADDENDUM_SOURCE);
         renewalSuccessor = !authorityHeld && !controlledRevision && hasRenewalSuccessor(snapshots);
         if (!authorityHeld) {
-          windows = planPriceWindows(entry, renewalSuccessor
-            ? renewalEffectivePriceVersions(snapshots, stockholmCivilDate(entry.start))
-            : snapshots);
+          windows = planPriceWindows(entry, renewalSuccessor ? renewalPriceVersions(snapshots, entry) : snapshots);
+          if (renewalSuccessor) renewalTimelines = renewalPriceTimelines(snapshots, windows);
         }
         if (!authorityHeld && !controlledRevision && snapshots.length) {
           priceTimeline = { from: entry.start, until: entry.end, snapshotIds: snapshots.map((snapshot) => String(snapshot.id)) };
@@ -1358,36 +1362,33 @@ async function generateBillingUnderlaysOnce(
       }
       let monthlyFeeBasis: MonthlyFeeBasis | null = null;
       if (windows?.length === 1) {
-        pricedPeriods.push({ ...windows[0], period, contract, priceTimeline });
+        pricedPeriods.push({ ...windows[0], period, contract, priceTimeline: renewalTimelines?.[0] ?? priceTimeline });
         continue;
       }
-      if (contractId) priceTimelineReviewContracts.add(contractId);
+      if (contractId && !renewalTimelines) priceTimelineReviewContracts.add(contractId);
       const scopedValues = (valuesByMeter.get(meteringPointId) ?? [])
         .filter((row) => text(row.supply_period_id) === text(period.id))
         .filter((row) => clipMeteringRowToSegment(row, entry.start, entry.end) !== null);
       let blocker: string | null = null;
-      let feeAmount = 0;
+      let feePart = 0;
+      let feeAmounts: number[] = [];
       if (authorityHeld) {
         blocker = "billing_price_timeline_authority_required: Prisperiodens signerade underlag behöver granskas.";
       } else if (windows === null) {
         blocker = "billing_price_snapshot_segment_incomplete: Prisversionerna överlappar eller täcker inte hela fakturaperioden.";
       } else if (windows.length > 1) {
         const verifiedTimeline = authority.kind === "ready" || renewalSuccessor;
-        // Owner decision B2: one full monthly fee per month. A renewal that changes only the energy
-        // price keeps it on the first part; different fees are not decided and are held below.
+        // Owner decision B2: one full monthly fee per month, also when the renewal changes the price inside it.
         const separated = renewalSuccessor ? windows.map(({ snapshot }) => snapshot && separateMonthlyFee(snapshot)) : [];
         const feeParts = separated.every((part) => part !== null) ? separated : [];
-        const energySnapshots = feeParts.length ? feeParts.map((part) => part.energyOnly) : windows.map(({ snapshot }) => snapshot);
-        feeAmount = feeParts[0]?.fee?.amount ?? 0;
-        const changedFee = feeParts.findIndex((part) => !sameMonthlyFee(part.fee, feeParts[0].fee));
-        if (energySnapshots.some((snapshot) => !snapshot || !isEnergyOnlySnapshot(snapshot, verifiedTimeline)) ||
-            text(contract?.energy_direction) !== "consumption") {
+        feeAmounts = feeParts.map((part) => part.fee?.amount ?? 0);
+        const fees = feeParts.map((part) => part.fee).filter((fee) => fee !== null && fee.amount > 0);
+        const splittable = feeParts.length
+          ? feeParts.every((part) => splittableRenewalPrice(snapshotPayload(part.energyOnly)))
+          : windows.every(({ snapshot }) => snapshot && isEnergyOnlySnapshot(snapshot, verifiedTimeline));
+        if (!splittable || text(contract?.energy_direction) !== "consumption" ||
+            fees.some((fee) => fee?.vatApplicable !== fees[0]?.vatApplicable)) {
           blocker = "billing_price_version_period_charges_require_review: Prisbytet behöver granskas innan periodavgifter eller annan avräkning beräknas.";
-        } else if (changedFee > 0) {
-          const kronor = (part: { fee: RenewalMonthlyFee | null }) => `${String(part.fee?.amount ?? 0).replace(".", ",")} kr`;
-          blocker = `billing_price_version_monthly_fee_differs: Priset ändras ${stockholmCivilDate(windows[changedFee].start)}, mitt i månaden, ` +
-            `och månadsavgiften är ${kronor(feeParts[changedFee - 1])} före och ${kronor(feeParts[changedFee])} efter. ` +
-            "Vilken månadsavgift som gäller för månaden är inte bestämt. Perioden faktureras inte automatiskt och behöver granskas.";
         } else if (scopedValues.length === 0 ||
             scopedValues.some((row) => normalizeEnergyDirection(row) !== "consumption") ||
             windows.some((window) => {
@@ -1399,15 +1400,20 @@ async function generateBillingUnderlaysOnce(
           blocker = "billing_price_version_source_period_incomplete: Prisbytet behöver hela, verifierbara mätintervall på båda sidor om giltighetsdagen.";
         }
       }
-      if (!blocker && windows && feeAmount > 0) monthlyFeeBasis = { rule: "full_month_once", charged_in_period_from: windows[0].start };
+      if (!blocker && windows && feeAmounts.some((amount) => amount > 0)) {
+        feePart = await monthlyFeePart(feeAmounts, windows, async (id) => Boolean(contractId) && renewalPriceNoticeStated(input.companyId, contractId!, id));
+        monthlyFeeBasis = { rule: "full_month_once", charged_in_period_from: windows[feePart].start };
+      }
       if (blocker) {
+        if (contractId) priceTimelineReviewContracts.add(contractId);
         for (const row of scopedValues) coveredValueIds.add(String(row.id));
         results.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
           sourceRows: scopedValues.length, warnings: [blocker] });
         continue;
       }
       for (const [index, window] of (windows ?? []).entries()) {
-        pricedPeriods.push({ ...window, period, contract, priceTimeline, ...(monthlyFeeBasis && index > 0 ? { monthlyFeeBasis } : {}) });
+        pricedPeriods.push({ ...window, period, contract, priceTimeline: renewalTimelines?.[index] ?? priceTimeline,
+          ...(monthlyFeeBasis && index !== feePart ? { monthlyFeeBasis } : {}) });
       }
     }
 
@@ -1598,13 +1604,12 @@ async function generateBillingUnderlaysOnce(
       clippedRows.forEach((row) => coveredValueIds.add(String(row.id)));
 
       // 12 kap. 11 §: a new price after the binding period is billed only when the customer was
-      // told exactly that price at least 60 days before. What applies otherwise is not decided
+      // told exactly that price in time (RENEWAL_NOTICE_RULE). What applies otherwise is not decided
       // here, so the period is held.
       const renewalSnapshotId = text(snapshot?.source) === RENEWAL_PRICE_SNAPSHOT_SOURCE ? text(snapshot?.id) : null;
       const renewalNoticeReview = renewalSnapshotId &&
         !(contractId && await renewalPriceNoticeStated(input.companyId, contractId, renewalSnapshotId))
-        ? "renewal_price_notice_not_sent: Kunden har inte fått besked om det nya priset senast 60 dagar före bindningstidens slut. " +
-          "Det nya priset faktureras inte; perioden behöver granskas."
+        ? RENEWAL_NOTICE_REVIEW
         : null;
 
       const rowsByDirection = new Map<EnergyDirection, JsonRecord[]>();

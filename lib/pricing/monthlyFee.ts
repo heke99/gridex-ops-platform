@@ -3,8 +3,9 @@ import type { PriceComponent } from "@/lib/pricing/types";
 import { normalizePricingUnitForComponent } from "@/lib/pricing/unitConversion";
 
 // Owner decision B2 (2026-12-19): the monthly fee is one full fee per month, never per day. When a
-// month is billed in two parts because the price changed inside it (binding end), the fee belongs
-// to the first part. The billing engine marks the later parts and pricing leaves the fee out there.
+// month is billed in two parts because the price changed inside it (binding end), the fee is
+// charged on one part: the first, or the part with the lower fee when the fees differ. The billing
+// engine marks the other parts and pricing leaves the fee out there.
 
 const MONTHLY_FEE_CODES = new Set(["monthly_fee", "fixed_monthly_fee"]);
 
@@ -18,7 +19,7 @@ export function isFullMonthFee(component: PriceComponent): boolean {
 
 export type MonthlyFeeBasis = { rule: "full_month_once"; charged_in_period_from: string };
 
-/** True when the month's fee is charged on an earlier part of the same month. */
+/** True when the month's fee is charged on another part of the same month. */
 export function monthlyFeeChargedInEarlierPart(payload: unknown): boolean {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
   const basis = (payload as Record<string, unknown>).monthly_fee_basis as Partial<MonthlyFeeBasis> | null | undefined;
