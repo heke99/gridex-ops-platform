@@ -32,7 +32,7 @@ vi.mock('@/lib/tenant/scope', () => ({
 vi.mock('@/components/admin/AdminHeader', () => ({ default: ({ workspaceName }: { workspaceName?: string | null }) => React.createElement('header', null, workspaceName) }))
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement('a', { href }, children) }))
 vi.mock('@/components/admin/customers/CustomerIntakeForm', () => ({ default: () => null }))
-vi.mock('@/components/admin/customers/CustomerBulkImportPanel', () => ({ default: () => null }))
+vi.mock('@/components/admin/customers/CustomerBulkImportPanelLazy', () => ({ default: () => null }))
 vi.mock('@/components/admin/customers/CustomerIntakeWorkspace', () => ({ default: () => null }))
 vi.mock('@/components/admin/customers/CustomerActionsMenu', () => ({ default: () => null }))
 vi.mock('@/lib/masterdata/db', () => ({ listGridOwners: async () => [], listPriceAreas: async () => [], listElectricitySuppliers: io.suppliers }))

@@ -1,7 +1,7 @@
 import { offerNoticeText } from "@/lib/contracts/offerNotice";
 import Link from "next/link";
 import AdminHeader from "@/components/admin/AdminHeader";
-import CustomerBulkImportPanel from "@/components/admin/customers/CustomerBulkImportPanel";
+import CustomerBulkImportPanel from "@/components/admin/customers/CustomerBulkImportPanelLazy";
 import CustomerIntakeForm from "@/components/admin/customers/CustomerIntakeForm";
 import CustomerIntakeWorkspace from "@/components/admin/customers/CustomerIntakeWorkspace";
 import CustomerActionsMenu from "@/components/admin/customers/CustomerActionsMenu";

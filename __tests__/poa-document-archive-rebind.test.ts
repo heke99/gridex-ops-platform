@@ -10,6 +10,8 @@ import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({ db: null as unknown as FakeDb, permissions: ['poa.write', 'documents.write'] as string[], operable: true,
   guard: { companyId: '', isPlatformAdmin: false, userId: 'admin-user-1', permissions: [] as string[], roles: [], email: null, isAdmin: true } }))
+// Skyddade kunder prövas i r443-sviterna; kunden här är inte skyddad.
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), protectedCustomerAccess: async () => 'none' }))
 vi.mock('@/lib/supabase/service', () => ({ get supabaseService() { return {
   ...io.db.client, storage: { from: (bucket: string) => ({ ...io.db.client.storage.from(bucket), download: async (path: string) => {
     const bytes = io.db.storageFiles.get(`${bucket}/${path}`)

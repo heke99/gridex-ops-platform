@@ -61,6 +61,7 @@ vi.mock('@/lib/supabase/service', () => ({
 }))
 vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: vi.fn() }))
 vi.mock('@/lib/customer-contracts/terminationGridNotice', () => ({
+  SUPPLIER_TERMINATION_WITHDRAWAL_EVENT: 'supplier_termination_withdrawal',
   isGridTerminationNoticeEvent: () => false,
   ensureGridTerminationNoticeTask: vi.fn(),
 }))

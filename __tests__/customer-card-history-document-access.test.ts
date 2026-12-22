@@ -20,6 +20,8 @@ const io = vi.hoisted(() => ({
 }))
 
 vi.mock('server-only', () => ({}))
+// Skyddade kunder prövas i r443-sviterna; kunden här är inte skyddad.
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), protectedCustomerAccess: async () => 'none' }))
 vi.mock('@/lib/admin/apiGuards', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/admin/apiGuards')>(),
   requireAdminApiAccess: async () => ({ guard: io.guard, response: null }),

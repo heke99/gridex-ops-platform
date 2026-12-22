@@ -217,7 +217,7 @@ function numberedFileRow(provider: 'file_export' | 'nordfin', invoiceNumber: str
 }
 
 it.each([null, ' \t ', ' 2026-00042 ', '2026-\r00042'])('refuses a fresh Nordfin row without an exact stored number (%s)', invoiceNumber => {
-  expect(() => numberedFileRow('nordfin', invoiceNumber)).toThrow('Nordfinfilen kräver ett sparat fakturanummer')
+  expect(() => numberedFileRow('nordfin', invoiceNumber)).toThrow('En faktura saknar fakturanummer.')
 })
 
 it('keeps a saved Nordfin number in new XML and leaves the neutral reference separate', () => {
