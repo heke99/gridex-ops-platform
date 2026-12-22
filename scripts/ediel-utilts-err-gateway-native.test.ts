@@ -838,9 +838,9 @@ it.each(['E66-512', 'S01-532'] as const)('SC046 %s older-last keeps newer data, 
 
 // r443: concurrent corrections and exports of one billing underlay. Every message is received,
 // validated and metered by the real processor first; only the billing steps overlap.
-async function sc046Received(f: Awaited<ReturnType<typeof seedSc046>>, label: 'NEWER' | 'NEWEST' | 'LATEST', versionTime: string, quantity: string, heldUnderlay: string) {
+async function sc046Received(f: Awaited<ReturnType<typeof seedSc046>>, label: 'NEWER' | 'NEWEST' | 'LATEST', versionTime: string, quantity: string) {
   const message = await f.insert(label, versionTime, quantity)
-  sinks.bill.mockResolvedValueOnce({ id: heldUnderlay })
+  sinks.bill.mockResolvedValueOnce(null)
   await sc046Consume('E66-512', label, () => f.consume(message.source))
   const contract = sql<Record<string, unknown>>(`SELECT contract FROM gridex_utilts_binding.contracts WHERE company_id=${literal(f.ids.company)} AND source_message_id=${literal(message.source.id)}`)
   return { ...message, contract, bill: () => supabaseService.rpc('gridex_consume_utilts_billing_v1', { p_company_id: f.ids.company,
@@ -849,13 +849,43 @@ async function sc046Received(f: Awaited<ReturnType<typeof seedSc046>>, label: 'N
 const sc046Tasks = (company: string) => sql<{ reason: string; was: number; now: number }[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('reason',metadata->>'reason','was',metadata->'existingKwh','now',metadata->'correctedKwh')),'[]')
   FROM public.customer_operation_tasks WHERE company_id=${literal(company)} AND task_type='billing_underlay_correction_review'`)
 
+/** A whole-month underlay registered by a person before the grid owner's reading arrives. */
+function sc046Import(f: Awaited<ReturnType<typeof seedSc046>>) {
+  const id = randomUUID()
+  sql(`INSERT INTO public.billing_underlays(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,grid_owner_id,underlay_year,underlay_month,status,total_kwh,source_system)
+    VALUES(${literal(id)},${literal(f.ids.company)},${literal(f.ids.customer)},${literal(f.ids.site)},${literal(f.ids.site)},${literal(f.ids.point)},${literal(f.ids.grid)},2026,7,'validated',500,'manual')`)
+  return id
+}
+
+it('SC046 a reading for an exported underlay is stored with its positive APERAK, the underlay is unchanged and a person gets one task', async () => {
+  const f = await seedSc046('E66-512')
+  await sc046RealSinks()
+  const exported = sc046Import(f)
+  sql(`INSERT INTO public.partner_exports(company_id,customer_id,site_id,metering_point_id,billing_underlay_id,export_kind,target_system)
+    VALUES(${literal(f.ids.company)},${literal(f.ids.customer)},${literal(f.ids.site)},${literal(f.ids.point)},${literal(exported)},'billing_underlay','billing_partner')`)
+  const before = sql(`SELECT to_jsonb(b) FROM public.billing_underlays b WHERE id=${literal(exported)}`)
+  const newer = await f.insert('NEWER', '202607010040', '11')
+  const result = await sc046Consume('E66-512', 'NEWER_AFTER_EXPORT', () => f.consume(newer.source))
+  const state = await assertSc046Positive(newer.source, newer.reference, f.ids.company)
+  const rows = sc046BusinessRows(f.ids.company, f.ids.request)
+  expect(rows.meter).toMatchObject([{ value_kwh: 11, is_current: true }])
+  expect(rows.billing.find(row => row.id === result.billingUnderlayId)).toMatchObject({ total_kwh: 11, status: 'failed', billing_block_reason: 'billing_underlay_awaiting_month' })
+  expect(sql(`SELECT to_jsonb(b) FROM public.billing_underlays b WHERE id=${literal(exported)}`)).toEqual(before)
+  expect(sc046LiveUnderlays(f.ids.company)).toEqual([{ id: exported, kwh: 500 }])
+  expect(sc046Tasks(f.ids.company)).toEqual([{ reason: 'exported', was: 500, now: 11 }])
+  await sc046Consume('E66-512', 'NEWER_AFTER_EXPORT_RETRY', () => f.consume(newer.source))
+  expect(await assertSc046Positive(newer.source, newer.reference, f.ids.company)).toEqual(state)
+  expect(sc046BusinessRows(f.ids.company, f.ids.request).billing).toEqual(rows.billing)
+  expect(sc046Tasks(f.ids.company)).toHaveLength(1)
+})
+
 it('SC046 two newer corrections billed at once leave one live underlay with the newest quantity', async () => {
   const f = await seedSc046('E66-512')
   await sc046RealSinks()
   const newer = await f.insert('NEWER', '202607010040', '500')
-  const first = await sc046Consume('E66-512', 'NEWER', () => f.consume(newer.source))
-  const newest = await sc046Received(f, 'NEWEST', '202607010100', '11', first.billingUnderlayId!)
-  const latest = await sc046Received(f, 'LATEST', '202607010120', '12', first.billingUnderlayId!)
+  await sc046Consume('E66-512', 'NEWER', () => f.consume(newer.source))
+  const newest = await sc046Received(f, 'NEWEST', '202607010100', '11')
+  const latest = await sc046Received(f, 'LATEST', '202607010120', '12')
   const results = await Promise.all([newest.bill(), latest.bill(), newest.bill(), latest.bill()])
   expect(results.map(result => result.error)).toEqual([null, null, null, null])
   expect(results[0].data!.id).toBe(results[2].data!.id); expect(results[1].data!.id).toBe(results[3].data!.id)
@@ -867,12 +897,10 @@ it('SC046 two newer corrections billed at once leave one live underlay with the 
 it.each(['export first', 'correction first'] as const)('SC046 a correction during an export, %s: the days are billed once and the message is kept', async order => {
   const f = await seedSc046('E66-512')
   await sc046RealSinks()
-  const imported = randomUUID()
-  sql(`INSERT INTO public.billing_underlays(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,grid_owner_id,underlay_year,underlay_month,status,total_kwh,source_system)
-    VALUES(${literal(imported)},${literal(f.ids.company)},${literal(f.ids.customer)},${literal(f.ids.site)},${literal(f.ids.site)},${literal(f.ids.point)},${literal(f.ids.grid)},2026,7,'validated',500,'manual')`)
+  const imported = sc046Import(f)
   // The whole-month import is only partly covered by the received quarter, so
   // without an export it is held for review; with one it is never changed.
-  const newer = await sc046Received(f, 'NEWER', '202607010040', '11', imported)
+  const newer = await sc046Received(f, 'NEWER', '202607010040', '11')
   const exporting = `INSERT INTO public.partner_exports(company_id,customer_id,site_id,metering_point_id,billing_underlay_id,export_kind,target_system)
     VALUES(${literal(f.ids.company)},${literal(f.ids.customer)},${literal(f.ids.site)},${literal(f.ids.point)},${literal(imported)},'billing_underlay','billing_partner');`
   const pause = () => new Promise(resolve => setTimeout(resolve, 500))

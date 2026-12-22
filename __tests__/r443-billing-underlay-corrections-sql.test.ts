@@ -12,7 +12,7 @@ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDataba
 
 type Row = Record<string, unknown>
 const uuid = (n: number) => `82000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
-const A = uuid(1), B = uuid(2), ACTOR = uuid(3), GRID = uuid(4), PLAN = uuid(5), VERSION = uuid(6), RUN = uuid(7)
+const A = uuid(1), B = uuid(2), ACTOR = uuid(3), PLAN = uuid(5), VERSION = uuid(6), RUN = uuid(7)
 const customer = (n: number) => ({ company: A, id: uuid(n), site: uuid(n + 1), point: uuid(n + 2), request: uuid(n + 3), supply: uuid(n + 4), contract: uuid(n + 5), price: uuid(n + 6) })
 const own = customer(0x100)
 /** Ny kund på samma mätpunkt efter ett leverantörsbyte. */
