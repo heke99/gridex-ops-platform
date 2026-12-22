@@ -49,4 +49,9 @@ describe('OPS responsible user staff governance adapter', () => {
     expect(result.ok).toBe(false)
     expect(state.effects).toEqual(['native-role-command'])
   })
+  it('never appoints or edits an owner from company settings (N9)', async () => {
+    const data = form(); data.set('role_key', 'owner')
+    expect(await updateCompanyResponsibleUserAction({ ok: false, message: '' }, data)).toEqual({ ok: false, message: 'En ägare utses av Gridex. Ingenting har ändrats.' })
+    expect(state.effects).toEqual([])
+  })
 })

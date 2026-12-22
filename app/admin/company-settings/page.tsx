@@ -22,6 +22,7 @@ import {
   COMPANY_USER_ROLE_OPTIONS,
   getCompanyMembershipRoleLabel,
   getCompanyUserRoleLabel,
+  COMPANY_OWNER_ROLE_OPTION,
 } from "@/lib/tenant/companyUserRoles";
 
 export const dynamic = "force-dynamic";
@@ -548,16 +549,18 @@ export default async function CompanySettingsPage() {
                   users.map((user) => {
                     const status = userStatus(user.status);
                     const isViewer = user.userId === context.userId;
+                    const isOwner = user.membershipRole === COMPANY_OWNER_ROLE_OPTION.value;
+                    const canEditUser = canManageUsers && (!isOwner || scope.isPlatformAdmin);
                     const userName = user.fullName || user.email || user.invitedEmail || "Användare";
                     return (
-                    <AdminDisclosurePanel key={user.membershipId} id={`company-user-${user.membershipId}`} title={`${userName} · ${getCompanyUserRoleLabel(user.roleKey)}${user.status && user.status !== "active" ? ` · ${status.label}` : ""}`} className="min-w-0 px-4 py-4 [&_summary]:break-words">
+                    <AdminDisclosurePanel key={user.membershipId} id={`company-user-${user.membershipId}`} title={`${userName} · ${getCompanyUserRoleLabel(isOwner ? COMPANY_OWNER_ROLE_OPTION.value : user.roleKey)}${user.status && user.status !== "active" ? ` · ${status.label}` : ""}`} className="min-w-0 px-4 py-4 [&_summary]:break-words">
                     <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
                       <span>{user.email ?? user.invitedEmail ?? user.userId} · {roleLabel(user.membershipRole)}</span>
                       {user.status ? <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${status.tone}`}>{status.label}</span> : null}
                     </p>
                     <CompanySettingsActionForm
                       action={updateCompanyResponsibleUserAction}
-                      canWrite={canManageUsers}
+                      canWrite={canEditUser}
                       className="mt-3 grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-3"
                     >
                       <input
@@ -593,10 +596,10 @@ export default async function CompanySettingsPage() {
                         <select
                           name="role_key"
                           aria-label="Systemroll"
-                          defaultValue={user.roleKey ?? "company_admin"}
+                          defaultValue={isOwner ? COMPANY_OWNER_ROLE_OPTION.value : user.roleKey ?? "company_admin"}
                           className="rounded-2xl border border-slate-300 px-4 py-3"
                         >
-                          {COMPANY_USER_ROLE_OPTIONS.map((option) => (
+                          {(isOwner ? [COMPANY_OWNER_ROLE_OPTION] : COMPANY_USER_ROLE_OPTIONS).map((option) => (
                             <option key={option.value} value={option.value}>
                               {option.label}
                             </option>
@@ -606,15 +609,16 @@ export default async function CompanySettingsPage() {
                       <div className="lg:col-span-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
                         <span>
                           {roleLabel(user.membershipRole)} ·{" "}
-                          {getCompanyUserRoleLabel(user.roleKey)} ·{" "}
+                          {isOwner ? null : <>{getCompanyUserRoleLabel(user.roleKey)} ·{" "}</>}
                           {user.email ?? user.userId}
+                          {isOwner ? <span className="mt-1 block text-slate-600">Ägare utses och byts av Gridex.</span> : null}
                         </span>
-                        {canManageUsers ? <button className="rounded-2xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white hover:bg-black">
+                        {canEditUser ? <button className="rounded-2xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white hover:bg-black">
                           Uppdatera ansvarig
                         </button> : null}
                       </div>
                     </CompanySettingsActionForm>
-                    {canManageUsers && !isViewer && user.status === "active" ? (
+                    {canEditUser && !isViewer && user.status === "active" ? (
                       <details className="mt-3 rounded-2xl border border-rose-200 bg-rose-50/60 p-4 text-sm">
                         <summary className="cursor-pointer select-none font-semibold text-rose-900">Stäng av användaren</summary>
                         <p className="mt-2 text-slate-700">
@@ -646,7 +650,7 @@ export default async function CompanySettingsPage() {
                         </CompanySettingsActionForm>
                       </details>
                     ) : null}
-                    {canManageUsers && !isViewer && user.status === "disabled" ? (
+                    {canEditUser && !isViewer && user.status === "disabled" ? (
                       <CompanySettingsActionForm
                         action={reactivateCompanyUserAction}
                         canWrite={canManageUsers}

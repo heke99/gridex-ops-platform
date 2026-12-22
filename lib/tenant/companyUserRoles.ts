@@ -108,6 +108,20 @@ export const COMPANY_USER_ROLE_OPTIONS: CompanyUserRoleOption[] = [
   },
 ]
 
+/**
+ * The owner is appointed only by a platform administrator, among the company's existing active
+ * users (migration 20261222970000). Kept out of COMPANY_USER_ROLE_OPTIONS so that invitations,
+ * company settings and the staff API never offer it.
+ */
+export const COMPANY_OWNER_ROLE_OPTION: CompanyUserRoleOption = {
+  value: 'owner',
+  label: 'Ägare',
+  description: 'Samma behörigheter som bolagsansvarig. Får också besluta om avtalsmallar, förlängningar och prisval.',
+  recommendedMembershipRole: 'owner',
+}
+
+export const LAST_COMPANY_OWNER_MESSAGE = 'Bolaget måste ha minst en aktiv ägare. Utse en ny ägare först.'
+
 export const COMPANY_ASSIGNABLE_MEMBERSHIP_ROLES = new Set(
   COMPANY_MEMBERSHIP_ROLE_OPTIONS.map((option) => option.value),
 )
@@ -123,6 +137,7 @@ export function getCompanyMembershipRoleLabel(value: string | null | undefined) 
 }
 
 export function getCompanyUserRoleLabel(value: string | null | undefined) {
+  if (value === COMPANY_OWNER_ROLE_OPTION.value) return COMPANY_OWNER_ROLE_OPTION.label
   return COMPANY_USER_ROLE_OPTIONS.find((option) => option.value === value)?.label ?? value ?? '–'
 }
 

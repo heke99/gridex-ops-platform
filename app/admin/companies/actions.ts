@@ -7,6 +7,7 @@ import { isPlatformAdminContext, requireAdminActionAccess, requirePlatformAdminA
 import { supabaseService } from '@/lib/supabase/service'
 import { listOperationalCompaniesForUser } from '@/lib/tenant/scope'
 import { inviteStaff, changeStaffRole, disableStaff, reactivateStaff, type StaffCommandContext } from '@/lib/tenant/staffCommands'
+import { getCompanyUserRoleLabel } from '@/lib/tenant/companyUserRoles'
 import { after } from 'next/server'
 import { processInitialAdminInvite } from '@/lib/tenant/provisioningWorker'
 import { provisionCompanyInvitation } from '@/lib/auth/companyInvitationFlow'
@@ -589,13 +590,19 @@ export async function setCompanyUserRoleAction(
   try {
     const companyId = normalizeText(formData.get('company_id'))
     const context = await assertCanManageCompanyUsers(companyId)
-    await changeStaffRole(staffOpsContext(companyId, context), {
+    const roleKey = normalizeText(formData.get('role_key'))
+    if (!roleKey) return { ok: false, message: 'Välj en roll. Ingenting har ändrats.' }
+    const saved = await changeStaffRole(staffOpsContext(companyId, context), {
       userId: normalizeText(formData.get('user_id')),
-      roleKey: normalizeText(formData.get('role_key')) || 'company_admin',
+      roleKey,
     })
     revalidatePath('/admin/users')
     revalidatePath(`/admin/companies/${companyId}/users`)
-    return { ok: true, message: 'Användarens bolagsroll uppdaterades.' }
+    // Report the role the database stored, never the one that was asked for.
+    if (saved.role_key !== roleKey) {
+      return { ok: false, message: `Rollen sparades inte som du valde. Användaren har rollen ${getCompanyUserRoleLabel(saved.role_key)}.` }
+    }
+    return { ok: true, message: `Användaren har nu rollen ${getCompanyUserRoleLabel(saved.role_key)}.` }
   } catch (error) {
     return { ok: false, message: errorMessage(error, 'Bolagsrollen kunde inte uppdateras.') }
   }

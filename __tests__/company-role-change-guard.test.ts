@@ -11,6 +11,7 @@ const base = {
   currentMembershipRole: 'operations',
   nextMembershipRole: 'support',
   otherActiveAdminCount: 1,
+  otherActiveOwnerCount: 0,
 }
 
 describe('evaluateCompanyRoleChange', () => {
@@ -28,5 +29,11 @@ describe('evaluateCompanyRoleChange', () => {
   it('allows demoting an admin when another admin remains, and admin-to-admin changes', () => {
     expect(evaluateCompanyRoleChange({ ...base, currentMembershipRole: 'admin', otherActiveAdminCount: 1 })).toBeNull()
     expect(evaluateCompanyRoleChange({ ...base, currentMembershipRole: 'admin', nextMembershipRole: 'company_admin', otherActiveAdminCount: 0 })).toBeNull()
+  })
+  it('keeps the last active owner until another owner is appointed, also for platform admins', () => {
+    const lastOwner = { ...base, actorIsPlatformAdmin: true, currentMembershipRole: 'owner', nextMembershipRole: 'company_admin' }
+    expect(evaluateCompanyRoleChange(lastOwner)).toBe('Bolaget måste ha minst en aktiv ägare. Utse en ny ägare först.')
+    expect(evaluateCompanyRoleChange({ ...lastOwner, otherActiveOwnerCount: 1 })).toBeNull()
+    expect(evaluateCompanyRoleChange({ ...lastOwner, nextMembershipRole: 'owner' })).toBeNull()
   })
 })

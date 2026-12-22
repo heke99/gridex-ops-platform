@@ -80,4 +80,21 @@ describe('staff commands', () => {
     await expect(listStaff({ ...context, permissions: [] })).rejects.toMatchObject({ code: 'staff_permission_denied' })
     expect(mocks.from).not.toHaveBeenCalled()
   })
+  it('sends the owner role only for a platform administrator in OPS (N9)', async () => {
+    const platform = { ...context, channel: 'ops' as const, apiClientId: null, actorIsPlatformAdmin: true }
+    mocks.rpc.mockResolvedValueOnce({ data: { user_id: target, role_key: 'owner', membership_role: 'owner', status: 'active' }, error: null })
+    await expect(changeStaffRole(platform, { userId: target, roleKey: 'owner' })).resolves.toMatchObject({ role_key: 'owner', membership_role: 'owner' })
+    expect(mocks.rpc).toHaveBeenCalledWith('canonical_change_tenant_user_access', { p_command: expect.objectContaining({ role_key: 'owner', membership_role: 'owner', staff_operation: 'change_role', channel: 'ops' }) })
+    mocks.rpc.mockClear()
+    for (const refused of [{ ...platform, actorIsPlatformAdmin: false }, { ...context, actorIsPlatformAdmin: true }]) {
+      await expect(changeStaffRole(refused, { userId: target, roleKey: 'owner' })).rejects.toMatchObject({ code: 'staff_role_not_assignable' })
+    }
+    await expect(inviteStaff(platform, { email: 'staff@example.invalid', roleKey: 'owner' })).rejects.toMatchObject({ code: 'staff_role_not_assignable' })
+    expect(mocks.rpc).not.toHaveBeenCalled()
+    expect(listStaffRoles(context).data.some(row => row.key === 'owner')).toBe(false)
+  })
+  it('explains that the last owner must be replaced first', async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: 'last_active_owner_cannot_be_removed_or_downgraded' } })
+    await expect(disableStaff(context, { userId: target })).rejects.toMatchObject({ code: 'staff_last_admin_required', status: 409, message: 'Bolaget måste ha minst en aktiv ägare. Utse en ny ägare först.' })
+  })
 })

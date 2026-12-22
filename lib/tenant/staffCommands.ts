@@ -8,7 +8,7 @@ import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { excludeSystemAccounts } from '@/lib/auth/systemAccounts'
 import { isSystemAccountUserId } from '@/lib/auth/systemAccountGuard'
 import { tenantDb } from '@/lib/supabase/tenantDb'
-import { COMPANY_USER_ROLE_OPTIONS, resolveCanonicalCompanyAccessRole } from '@/lib/tenant/companyUserRoles'
+import { COMPANY_OWNER_ROLE_OPTION, COMPANY_USER_ROLE_OPTIONS, LAST_COMPANY_OWNER_MESSAGE, resolveCanonicalCompanyAccessRole } from '@/lib/tenant/companyUserRoles'
 import { logTenantGovernanceEvent, requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { assertCompanyRoleChangeAllowed } from '@/lib/tenant/roleChangeGuard'
 import { isSystemAccount, SYSTEM_ACCOUNT_PROTECTED_CODE } from '@/lib/tenant/systemAccounts'
@@ -70,6 +70,17 @@ function requireAssignableRole(context: StaffCommandContext, requestedRoleKey: s
   return role
 }
 
+/**
+ * The owner is appointed only by a platform administrator in OPS, among existing members; the
+ * database guard repeats the rule under lock. Everyone else falls through to the ordinary rules,
+ * which refuse the role.
+ */
+function ownerRoleForPlatformAdmin(context: StaffCommandContext, input: { operation: string; roleKey?: string }) {
+  if (input.operation !== 'change_role' || input.roleKey !== COMPANY_OWNER_ROLE_OPTION.value) return null
+  if (context.channel !== 'ops' || context.actorIsPlatformAdmin !== true) return null
+  return { roleKey: COMPANY_OWNER_ROLE_OPTION.value, membershipRole: COMPANY_OWNER_ROLE_OPTION.recommendedMembershipRole }
+}
+
 /** OPS adapters validate before unrelated Auth/profile edits; native guard rechecks under lock. */
 export function validateStaffRoleAssignment(context: StaffCommandContext, roleKey: string) {
   requirePermission(context, 'users.write')
@@ -85,6 +96,8 @@ function normalizeUserId(value: string): string {
 function commandError(error: unknown): Error {
   const record = error as { message?: string } | null
   let code = record?.message ?? ''
+  const lastOwner = code === LAST_COMPANY_OWNER_MESSAGE || /^last_(active|functioning)_owner_/.test(code)
+  if (lastOwner) code = 'staff_last_admin_required'
   if (code === 'Bolaget måste ha minst en aktiv administratör. Utse en ny administratör först.') code = 'staff_last_admin_required'
   if (code === 'Du kan inte ändra din egen roll. Be en annan administratör eller Gridex support.') code = 'staff_self_role_change_forbidden'
   if (code.includes('ny drift är blockerad för bolaget.')) code = 'staff_company_not_operational'
@@ -95,12 +108,11 @@ function commandError(error: unknown): Error {
     staff_role_not_assignable: 422, staff_system_account_protected: 409, staff_self_role_change_forbidden: 409, staff_company_not_operational: 409,
     last_active_admin_cannot_be_removed_or_downgraded: 409,
     last_functioning_admin_cannot_be_removed_or_downgraded: 409,
-    last_active_owner_cannot_be_removed_or_downgraded: 409,
-    last_functioning_owner_cannot_be_removed_or_downgraded: 409,
   }
   if (code in statuses) {
     const normalized = code.startsWith('last_') ? 'staff_last_admin_required' : code
-    return new StaffCommandError(normalized, statuses[code], 'Personaländringen nekades av bolagets behörighets- eller administratörsregler.')
+    return new StaffCommandError(normalized, statuses[code],
+      lastOwner ? LAST_COMPANY_OWNER_MESSAGE : 'Personaländringen nekades av bolagets behörighets- eller administratörsregler.')
   }
   return error instanceof Error ? error : new Error('Personaländringen kunde inte genomföras.')
 }
@@ -161,7 +173,8 @@ async function changeAccess(context: StaffCommandContext, input: {
   if (input.operation === 'disable' && userId === context.actorUserId) {
     throw new StaffCommandError('staff_self_disable_forbidden', 409, 'Du kan inte stänga av dig själv.')
   }
-  const role = input.operation === 'change_role' ? requireAssignableRole(context, input.roleKey ?? '') : null
+  const role = ownerRoleForPlatformAdmin(context, input)
+    ?? (input.operation === 'change_role' ? requireAssignableRole(context, input.roleKey ?? '') : null)
   if (role && userId === context.actorUserId && !(context.channel === 'ops' && context.actorIsPlatformAdmin)) {
     throw new StaffCommandError('staff_self_role_change_forbidden', 409, 'Du kan inte ändra din egen roll.')
   }
