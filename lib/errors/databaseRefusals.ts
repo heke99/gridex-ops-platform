@@ -112,7 +112,7 @@ const REFUSALS: Record<string, Entry> = {
   terms_change_price_unchanged: 'Priset är detsamma som i dag. Ange det nya priset från meddelandet.',
   terms_change_price_already_applied: 'Det nya priset är redan godkänt och kan inte ändras. Skicka ett nytt meddelande om priset ska ändras igen.',
   terms_change_price_not_due: 'Dagen i meddelandet har inte kommit än. Det tidigare priset gäller tills dess.',
-  terms_change_price_lower_already_invoiced: 'Priset sänks, men tiden efter dagen i meddelandet är redan fakturerad med det tidigare priset. Kreditera de fakturorna först och godkänn sedan priset.',
+  terms_change_price_lower_already_invoiced: 'Priset sänks, men tiden efter dagen i meddelandet är redan fakturerad med det tidigare priset. Kreditera hela beloppet på de fakturorna och godkänn sedan priset. Den krediterade tiden faktureras inte om automatiskt: skapa en uppgift om rättning på fakturan.',
   terms_change_price_lower_mid_month: 'Priset sänks mitt i en månad, och avtalets prismodell kan bara byta pris vid ett månadsskifte. Skicka ett nytt meddelande där sänkningen gäller från den första i en månad.',
 
   // The facility values of a contract
