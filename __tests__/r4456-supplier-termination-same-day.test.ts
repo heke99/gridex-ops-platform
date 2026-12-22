@@ -118,6 +118,28 @@ async function answered(z08h: string, outcome: 'positive' | 'negative', environm
   return aperak
 }
 
+/** Z08H så som den skapas från mandatet, med kundens och anläggningens uppgifter. */
+async function z08hDraft(mandateId: string) {
+  await must(reviewContractSource(db, A, await must(archiveContractSource(db, A, 'masterdata_declaration', masterdataClaims))))
+  const { readSupplyRescissionMandate } = await import('@/lib/ediel/production/supplyRescissionOperation')
+  const basis = await readSupplyRescissionMandate({ companyId: A.company, actorUserId: A.registrar, mandateId })
+  if (basis.status !== 'authorized') throw Error(basis.missing.join())
+  const { buildSupplyRescissionDraft } = await import('@/lib/ediel/intent/renderers/supplyRescission')
+  const { draft } = await buildSupplyRescissionDraft({
+    actorUserId: A.registrar, basis, outboundRequestId: 'request',
+    routeContext: {
+      companyId: A.company, environment: 'test', senderEdielId: A.supplier, receiverEdielId: GRID.ediel, senderSubAddress: 'DDQ', receiverSubAddress: 'DDQ', receiverMessageSubAddress: null, applicationReference: '23-DDQ-PRODAT', defaultMessageVersion: null,
+      route: { id: 'route' }, routeRuntime: { route_profile_id: 'profile' }, actor: { tenantIdentity: { legalActorId: A.legalActor }, legalActorEdielId: A.supplier, marketRoles: ['electricity_supplier'] },
+    },
+    intent: {
+      id: 'intent', companyId: A.company, environment: 'test', operationId: basis.mandateId, payload: { transactionSubtype: 'H', supplyRescissionMandateId: basis.mandateId, actorRole: 'supplier' }, transactionReference: basis.lineItemReference,
+      market: 'electricity', direction: 'outbound', messageFamily: 'PRODAT', messageCode: 'Z08', businessProcess: 'supplier_switch', customerId: A.customer, customerSiteId: A.site, meteringPointId: A.point, gridAreaCode: GRID.area,
+      communicationRouteId: 'route', routeProfileId: 'profile', applicationReference: '23-DDQ-PRODAT', senderEdielId: A.supplier, receiverEdielId: GRID.ediel, senderSubaddress: 'DDQ', receiverSubaddress: 'DDQ', interchangeReference: 'I1', messageReference: '1',
+    },
+  } as unknown as Parameters<typeof buildSupplyRescissionDraft>[0])
+  return { draft, window: evaluateOwnSendWindow('Z08H-SANDFONSTER', basis.effectiveAt) }
+}
+
 describe('hävning ger Z08H samma dag', () => {
   it('uppsagt 5 januari 16.20 med slutdag 20 januari: person två godkänner 17.00 och Z08H får slutdatum 2027-01-21 00.00', async () => {
     expect(await terminate()).toMatchObject({ result: 'created', taskId: expect.any(String) })
@@ -129,24 +151,8 @@ describe('hävning ger Z08H samma dag', () => {
     const { review } = await approved()
     expect(review).toMatchObject({ status: 'authorized', missing: [] })
 
-    await must(reviewContractSource(db, A, await must(archiveContractSource(db, A, 'masterdata_declaration', masterdataClaims))))
-    const { readSupplyRescissionMandate } = await import('@/lib/ediel/production/supplyRescissionOperation')
-    const basis = await readSupplyRescissionMandate({ companyId: A.company, actorUserId: A.registrar, mandateId: review.mandateId! })
-    if (basis.status !== 'authorized') throw Error(basis.missing.join())
-    expect(evaluateOwnSendWindow('Z08H-SANDFONSTER', basis.effectiveAt)).toMatchObject({ ok: true, date: LAST_DAY, sendDay: '2027-01-05' })
-    const { buildSupplyRescissionDraft } = await import('@/lib/ediel/intent/renderers/supplyRescission')
-    const { draft } = await buildSupplyRescissionDraft({
-      actorUserId: A.registrar, basis, outboundRequestId: 'request',
-      routeContext: {
-        companyId: A.company, environment: 'test', senderEdielId: A.supplier, receiverEdielId: GRID.ediel, senderSubAddress: 'DDQ', receiverSubAddress: 'DDQ', receiverMessageSubAddress: null, applicationReference: '23-DDQ-PRODAT', defaultMessageVersion: null,
-        route: { id: 'route' }, routeRuntime: { route_profile_id: 'profile' }, actor: { tenantIdentity: { legalActorId: A.legalActor }, legalActorEdielId: A.supplier, marketRoles: ['electricity_supplier'] },
-      },
-      intent: {
-        id: 'intent', companyId: A.company, environment: 'test', operationId: basis.mandateId, payload: { transactionSubtype: 'H', supplyRescissionMandateId: basis.mandateId, actorRole: 'supplier' }, transactionReference: basis.lineItemReference,
-        market: 'electricity', direction: 'outbound', messageFamily: 'PRODAT', messageCode: 'Z08', businessProcess: 'supplier_switch', customerId: A.customer, customerSiteId: A.site, meteringPointId: A.point, gridAreaCode: GRID.area,
-        communicationRouteId: 'route', routeProfileId: 'profile', applicationReference: '23-DDQ-PRODAT', senderEdielId: A.supplier, receiverEdielId: GRID.ediel, senderSubaddress: 'DDQ', receiverSubaddress: 'DDQ', interchangeReference: 'I1', messageReference: '1',
-      },
-    } as unknown as Parameters<typeof buildSupplyRescissionDraft>[0])
+    const { draft, window } = await z08hDraft(review.mandateId!)
+    expect(window).toMatchObject({ ok: true, date: LAST_DAY, sendDay: '2027-01-05' })
     expect(draft).toMatchObject({ messageCode: 'Z08', environment: 'test' })
     expect(draft.rawPayload).toContain('202701210000:203')
   })
@@ -334,7 +340,7 @@ describe('rättelse av fel vald uppsägning', () => {
     await db.query(`update public.customer_operation_tasks set ${strip}, title = 'Äldre uppgift', status = $1::text, resolved_at = case when $1::text = 'open' then null else now() end where task_type = 'grid_termination_notice'`, [status])
   })
 
-  it('en äldre uppsägning utan slag och slutdag kompletteras, och sedan går granskningen igenom', async () => {
+  it('en äldre uppsägning utan slag och slutdag kompletteras, granskas och blir Z08H', async () => {
     await terminate()
     await beforeKind()
     const artifact = await archived()
@@ -342,7 +348,9 @@ describe('rättelse av fel vald uppsägning', () => {
     await expect(correct({ supplyEndOn: null })).rejects.toThrow('supplier_termination_end_required')
     await correct({}, 'Uppgifterna saknades')
     expect(await task()).toMatchObject({ title: 'Hävning: granska och sänd Z08H i dag', metadata: { termination_kind: 'rescission', supplyEndOn: LAST_DAY, disconnectionRequested: false } })
-    expect(await must(reviewRescission(db, A, artifact))).toMatchObject({ status: 'authorized', missing: [] })
+    const review = await must(reviewRescission(db, A, artifact))
+    expect(review).toMatchObject({ status: 'authorized', missing: [] })
+    expect((await z08hDraft(review.mandateId!)).draft).toMatchObject({ messageCode: 'Z08', rawPayload: expect.stringContaining('202701210000:203') })
     expect(await rows(`select old_values, new_values ->> 'supplyEndOn' as new, metadata ->> 'reason' as reason from public.audit_logs where action = 'supplier_termination_kind_corrected'`))
       .toEqual([{ old_values: { termination_kind: null, supplyEndOn: null, disconnectionRequested: null, disconnectionRequestedOn: null }, new: LAST_DAY, reason: 'Uppgifterna saknades' }])
   })
