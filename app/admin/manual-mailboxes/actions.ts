@@ -7,6 +7,7 @@ import { requirePlatformAdminActionAccess } from "@/lib/admin/guards";
 import { supabaseService } from "@/lib/supabase/service";
 import { isEdielReservedSender } from "@/lib/email/manualOperationsMailbox";
 import { resolveImapSecureForSave } from "@/lib/inbound-mail/imapTls";
+import { userFacingMessage } from '@/lib/http/userMessage';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -157,7 +158,7 @@ export async function saveManualMailboxAction(formData: FormData): Promise<void>
     }
   } catch (error) {
     unstable_rethrow(error)
-    redirectWith("error", error instanceof Error ? error.message : "Kunde inte spara brevlådan.");
+    redirectWith("error", userFacingMessage(error, { fallback: "Kunde inte spara brevlådan.", context: 'admin-manual-mailboxes' }));
   }
 
   revalidatePath("/admin/manual-mailboxes");
@@ -178,7 +179,7 @@ export async function toggleManualMailboxAction(formData: FormData): Promise<voi
     if (error) throw error;
   } catch (error) {
     unstable_rethrow(error)
-    redirectWith("error", error instanceof Error ? error.message : "Kunde inte uppdatera brevlådan.");
+    redirectWith("error", userFacingMessage(error, { fallback: "Kunde inte uppdatera brevlådan.", context: 'admin-manual-mailboxes' }));
   }
 
   revalidatePath("/admin/manual-mailboxes");

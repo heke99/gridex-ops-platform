@@ -110,6 +110,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'contracts', label: 'Avtal', href: '/admin/contracts', description: 'Avtalskatalog, publicering och teckningsbarhet', pageKey: 'contracts.catalog' },
       { key: 'contract_templates', label: 'Avtalsmallar', href: '/admin/company-settings/avtalsmallar', description: 'Avtalstexter med fält per produkt och kundslag', pageKey: 'company.settings' },
       { key: 'contracts.forlangningar', label: 'Förlängningar', href: '/admin/contracts/forlangningar', description: 'Avtal som löper ut eller förlängs, med besked till kunderna', pageKey: 'contracts.catalog' },
+      { key: 'contracts.villkorsandring', label: 'Villkorsändring', href: '/admin/contracts/villkorsandring', description: 'Ändrade avtalsvillkor med underrättelse till kunderna', pageKey: 'contracts.catalog' },
       { key: 'market_sources', label: 'Marknadsdatapolicy', href: '/admin/pricing/market-sources', description: 'Vilka marknadspriser som används vid fakturering och avräkning', pageKey: 'pricing.engine' },
     ],
   },
@@ -119,6 +120,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
     description: 'Bolagets egna inställningar',
     items: [
       { key: 'company_settings', label: 'Bolagsinställningar', href: '/admin/company-settings', description: 'Kontaktuppgifter och bolagsprofil', pageKey: 'company.settings' },
+      { key: 'sender_and_f_tax', label: 'Avsändare och F-skatt', href: '/admin/company-settings/avsandare-och-f-skatt', description: 'Domän och adress för kundmejl samt F-skatt på fakturor', pageKey: 'company.settings' },
       { key: 'customer_login', label: 'Kundinloggning', href: '/admin/customer-login', description: 'Inloggning för kunder och personal', pageKey: 'company.settings' },
       { key: 'audit', label: 'Revisionslogg', href: '/admin/audit', description: 'Ändringar och historik för ert bolag', pageKey: 'audit.log' },
     ],

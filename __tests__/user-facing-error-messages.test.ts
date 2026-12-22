@@ -6,6 +6,7 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }))
 
 import { isSafeUserMessage, userFacingMessage } from '@/lib/http/userMessage'
+import { ApiInputError } from '@/lib/api/strictRequest'
 import { apiErrorResponse } from '@/lib/admin/apiGuards'
 
 function postgrestError(message: string, code: string) {
@@ -17,6 +18,10 @@ describe('userFacingMessage', () => {
 
   it('keeps our own Swedish sentences', () => {
     expect(userFacingMessage(new Error('Bolag saknas för driftkön.'), { context: 't', fallback: 'Fel.' })).toBe('Bolag saknas för driftkön.')
+  })
+
+  it('keeps the Swedish text of our own input errors, which carry a code', () => {
+    expect(userFacingMessage(new ApiInputError('Bolaget måste ha minst en ägare.', 'staff_last_admin_required', 409), { context: 't', fallback: 'Fel.' })).toBe('Bolaget måste ha minst en ägare.')
   })
 
   it.each([

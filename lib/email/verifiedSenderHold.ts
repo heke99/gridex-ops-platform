@@ -45,6 +45,8 @@ export const HELD_CUSTOMER_EMAIL_RELEASE_BATCH = 25
 /** The sender settings page where the company verifies its domain. */
 export const VERIFIED_SENDER_SETTINGS_PATH = '/admin/company-settings/avsandare-och-f-skatt'
 
+export const EXPIRED_HELD_MAIL_TASK_TITLE = 'Hantera äldre kundmejl som inte skickades'
+
 const HELD_OUTBOX_STATUS = 'blocked_tenant_state'
 // lib/operations/types.ts CustomerOperationTaskStatus: open, in_progress, blocked; done and cancelled are closed.
 const OPEN_TASK_STATUSES = ['open', 'in_progress', 'blocked']
@@ -111,25 +113,50 @@ export function maskEmailAddress(value: unknown) {
 
 /** One open task per company (unique index customer_operation_tasks_verified_sender_open_uidx). */
 export async function ensureVerifiedSenderCompanyTask(companyId: string) {
-  const existing = await select(companyId, 'customer_operation_tasks', 'id')
+  const existing = await select<{ id: string; title?: string | null }[]>(companyId, 'customer_operation_tasks', 'id,title')
     .eq('task_type', VERIFIED_SENDER_TASK_TYPE).in('status', OPEN_TASK_STATUSES).limit(1)
   if (existing.error) throw existing.error
-  if ((existing.data ?? []).length > 0) return
+  const open = existing.data?.[0]
+  if (open && open.title !== EXPIRED_HELD_MAIL_TASK_TITLE) return
+  const content = {
+    title: VERIFIED_SENDER_TASK_TITLE,
+    description: 'Kundmejl skickas bara från bolagets egen verifierade domän och avsändaradress (ägarbeslut 2026-12-20). '
+      + 'Bolaget har ingen verifierad avsändare, så kundmejlen väntar. När domänen är verifierad skickas mejl som väntat högst '
+      + `${HELD_CUSTOMER_EMAIL_RELEASE_MAX_AGE_DAYS} dagar automatiskt; äldre mejl listas för personalen. Verifiera domänen under Avsändare och F-skatt.`,
+  }
+  if (open) {
+    // The open task was about old mail; the domain must be verified again, which comes first.
+    const { error } = await update(companyId, 'customer_operation_tasks', { ...content, updated_at: new Date().toISOString() }).eq('id', open.id)
+    if (error) throw error
+    return
+  }
   const { error } = await insert(companyId, 'customer_operation_tasks', {
     customer_id: null,
     task_type: VERIFIED_SENDER_TASK_TYPE,
     status: 'open',
     priority: 'high',
-    title: VERIFIED_SENDER_TASK_TITLE,
-    description: 'Kundmejl skickas bara från bolagets egen verifierade domän och avsändaradress (ägarbeslut 2026-12-20). '
-      + 'Bolaget har ingen verifierad avsändare, så kundmejlen väntar. När domänen är verifierad skickas mejl som väntat högst '
-      + `${HELD_CUSTOMER_EMAIL_RELEASE_MAX_AGE_DAYS} dagar automatiskt; äldre mejl listas för personalen. Verifiera domänen under Avsändare och F-skatt.`,
+    ...content,
     metadata: {
       source: TASK_SOURCE, scopeType: 'company', scopeId: companyId, reasonCategory: 'E-postavsändare',
       blocked_reason: VERIFIED_SENDER_REQUIRED, settings_path: VERIFIED_SENDER_SETTINGS_PATH,
     },
   })
   if (error && !isUniqueViolation(error)) throw error
+}
+
+/**
+ * Mail past the cut-off is never sent automatically, so the open task then tells staff to handle
+ * it instead of closing. Staff close the task when it is done.
+ */
+async function keepTaskForExpiredMail(companyId: string, count: number, now: Date) {
+  const { error } = await update(companyId, 'customer_operation_tasks', {
+    title: EXPIRED_HELD_MAIL_TASK_TITLE,
+    description: `Avsändardomänen är verifierad och nya kundmejl skickas. ${count} mejl är äldre än ${HELD_CUSTOMER_EMAIL_RELEASE_MAX_AGE_DAYS} dagar `
+      + 'och skickas inte automatiskt. Kontrollera varje mejl under Avsändare och F-skatt och ge kunden informationen på annat sätt om den fortfarande behövs. '
+      + 'Markera uppgiften som klar när alla är hanterade.',
+    updated_at: now.toISOString(),
+  }).eq('task_type', VERIFIED_SENDER_TASK_TYPE).in('status', OPEN_TASK_STATUSES)
+  if (error) throw error
 }
 
 /** Closes the company task once its domain is verified and no held mail waits. */
@@ -140,14 +167,20 @@ export async function resolveVerifiedSenderCompanyTask(companyId: string, now = 
   if (error) throw error
 }
 
+const OTHER_EMAIL_LABELS: Record<string, string> = {
+  'withdrawal.portal_receipt': 'Bekräftelse på ånger',
+  customer_identity_change_approval: 'Godkännande av ändrade kunduppgifter',
+}
+
+/** The Swedish name of a mail; never its internal key. */
 async function eventLabel(eventKey: string | null) {
   if (!eventKey) return 'Kundmejl'
   try {
     // Loaded on use: the event module imports the send pipeline, which imports this module.
     const { CANONICAL_EMAIL_EVENT_LABELS } = await import('./emailEvents')
-    return CANONICAL_EMAIL_EVENT_LABELS[eventKey] ?? eventKey
+    return CANONICAL_EMAIL_EVENT_LABELS[eventKey] ?? OTHER_EMAIL_LABELS[eventKey] ?? 'Kundmejl'
   } catch {
-    return eventKey
+    return 'Kundmejl'
   }
 }
 
@@ -174,14 +207,13 @@ export async function ensureHeldLegalMailPostTask(input: {
   if (existing.error) throw existing.error
   if ((existing.data ?? []).length > 0) return
   const [label, customer] = await Promise.all([eventLabel(input.eventKey), customerLabel(input.companyId, input.customerId)])
-  const eventName = input.eventKey && label !== input.eventKey ? `${label} (${input.eventKey})` : label
   const { error } = await insert(input.companyId, 'customer_operation_tasks', {
     customer_id: input.customerId,
     task_type: HELD_LEGAL_MAIL_POST_TASK_TYPE,
     status: 'open',
     priority: 'high',
     title: `Skicka per post: ${label}`,
-    description: `Kundmejlet ${eventName} till ${customer.label} skickades inte, eftersom bolagets avsändardomän inte är verifierad `
+    description: `Kundmejlet ”${label}” till ${customer.label} skickades inte, eftersom bolagets avsändardomän inte är verifierad `
       + '(kundmejl skickas bara från bolagets verifierade domän). Mejlet är juridiskt eller kritiskt: skicka informationen till kunden per post. '
       + `Verifieras domänen inom ${HELD_CUSTOMER_EMAIL_RELEASE_MAX_AGE_DAYS} dagar skickas mejlet dessutom automatiskt.`,
     metadata: {
@@ -370,9 +402,9 @@ export async function cancelHeldOutboxRow(companyId: string, rowId: string, now 
   return Boolean(data)
 }
 
-async function countHeld(companyId: string) {
+async function countHeld(companyId: string, reason: string = VERIFIED_SENDER_REQUIRED) {
   const { count, error } = await select(companyId, 'tenant_email_outbox', 'id', { count: 'exact', head: true })
-    .eq('status', HELD_OUTBOX_STATUS).eq('blocked_reason', VERIFIED_SENDER_REQUIRED)
+    .eq('status', HELD_OUTBOX_STATUS).eq('blocked_reason', reason)
   if (error) throw error
   return Number(count ?? 0)
 }
@@ -380,7 +412,7 @@ async function countHeld(companyId: string) {
 /**
  * Releases the held customer mail of one company once its sender is verified: oldest first, at
  * most `limit` rows, each once. Rows older than the cut-off are marked expired instead and listed
- * for staff. Closes the company task when nothing is left waiting.
+ * for staff. Closes the company task when nothing is left waiting or to handle.
  */
 export async function releaseHeldCustomerEmails(companyId: string, options: { limit?: number; now?: Date } = {}): Promise<HeldCustomerEmailRelease> {
   const now = options.now ?? new Date()
@@ -421,7 +453,9 @@ export async function releaseHeldCustomerEmails(companyId: string, options: { li
   const remaining = await countHeld(companyId)
   if (remaining === 0) {
     try {
-      await resolveVerifiedSenderCompanyTask(companyId, now)
+      const toHandle = await countHeld(companyId, VERIFIED_SENDER_REQUIRED_EXPIRED)
+      if (toHandle > 0) await keepTaskForExpiredMail(companyId, toHandle, now)
+      else await resolveVerifiedSenderCompanyTask(companyId, now)
     } catch (error) {
       console.warn('[verified-sender] company task not resolved', errorText(error))
     }
@@ -473,7 +507,8 @@ export async function releaseHeldCustomerEmailsForVerifiedCompanies(options: { c
 
 export type HeldCustomerEmailListItem = {
   id: string
-  emailType: string
+  /** The mail's Swedish name, for example "Avtalsbekräftelse". */
+  emailLabel: string
   recipient: string
   customerId: string | null
   createdAt: string
@@ -507,13 +542,13 @@ export async function readVerifiedSenderHoldSummary(companyId: string, options: 
     verified,
     waiting,
     notAutoSentCount: old.length,
-    notAutoSent: old.slice(0, Math.max(0, options.listLimit ?? 20)).map((row) => ({
+    notAutoSent: await Promise.all(old.slice(0, Math.max(0, options.listLimit ?? 20)).map(async (row) => ({
       id: String(row.id),
-      emailType: String(row.email_type ?? ''),
+      emailLabel: await eventLabel(text(row.email_type)),
       recipient: maskEmailAddress(row.to_email),
       customerId: text(row.customer_id),
       createdAt: String(row.created_at ?? ''),
       communicationLogId: text(row.communication_log_id),
-    })),
+    }))),
   }
 }

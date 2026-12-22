@@ -19,6 +19,7 @@ import {
   setCompanyUserRoleAction,
   reactivateCompanyUserAction,
 } from '../../actions'
+import { COMPANY_OWNER_ROLE_OPTION, COMPANY_USER_ROLE_OPTIONS, getCompanyUserRoleLabel } from '@/lib/tenant/companyUserRoles'
 import { formatStatusLabel } from '@/lib/ui/format'
 
 export const dynamic = 'force-dynamic'
@@ -80,6 +81,12 @@ function ActionBanner({ success, error }: { success?: string; error?: string }) 
       {success ?? error}
     </div>
   )
+}
+
+/** The owner is known by the membership; older owners may have another system role. */
+function currentRole(user: { membershipRole: string; roleKey: string | null }): string {
+  if (user.membershipRole === COMPANY_OWNER_ROLE_OPTION.value) return COMPANY_OWNER_ROLE_OPTION.value
+  return COMPANY_USER_ROLE_OPTIONS.some((option) => option.value === user.roleKey) ? user.roleKey ?? '' : ''
 }
 
 function formatDate(value: string | null | undefined) {
@@ -248,25 +255,13 @@ export default async function CompanyUsersPage({
           <h2 className="text-lg font-semibold text-slate-950">Bjud in användare till bolaget</h2>
           {invitationAvailability === 'available' ? (
             <>
-              <p className="mt-1 text-sm text-slate-700">Inbjudan skickas med bolagets varumärke, avsändare och supportuppgifter när e-postmiljön är konfigurerad.</p>
-              <form action={inviteCompanyUserFormAction} className="mt-4 grid gap-3 lg:grid-cols-[1fr_1fr_180px_180px_140px]">
+              <p className="mt-1 text-sm text-slate-700">Inbjudan skickas med bolagets varumärke, avsändare och supportuppgifter när e-postmiljön är konfigurerad. En ägare bjuds in som till exempel bolagsansvarig och utses till ägare i listan nedan när inloggningen är klar.</p>
+              <form action={inviteCompanyUserFormAction} className="mt-4 grid gap-3 lg:grid-cols-[1fr_1fr_220px_140px]">
                 <input type="hidden" name="company_id" value={company.id} />
                 <input name="email" aria-label="E-post för inbjudan" type="email" required placeholder="namn@bolag.se" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
                 <input name="full_name" aria-label="Namn för inbjudan" placeholder="Namn" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
-                <select name="membership_role" aria-label="Bolagsroll för inbjudan" defaultValue="admin" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm">
-                  <option value="owner">Ägare</option>
-                  <option value="admin">Administratör</option>
-                  <option value="operations">Operations</option>
-                  <option value="support">Kundnära drift</option>
-                  <option value="viewer">Läsroll</option>
-                </select>
-                <select name="role_key" aria-label="Systemroll för inbjudan" defaultValue="company_admin" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm">
-                  <option value="company_admin">Bolagsansvarig</option>
-                  <option value="operations_manager">Driftchef</option>
-                  <option value="operations_agent">Handläggare drift</option>
-                  <option value="customer_service_agent">Kundtjänst</option>
-                  <option value="finance_readonly">Ekonomi (läsa)</option>
-                  <option value="executive_readonly">Ledning (läsa)</option>
+                <select name="role_key" aria-label="Roll för inbjudan" defaultValue="company_admin" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm">
+                  {COMPANY_USER_ROLE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
                 <button className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800">
                   Lägg till
@@ -285,6 +280,13 @@ export default async function CompanyUsersPage({
           )}
         </section>
 
+        {!usersLoadError && !users.some((user) => user.status === 'active' && user.membershipRole === COMPANY_OWNER_ROLE_OPTION.value) ? (
+          <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <p className="font-semibold">Bolaget saknar ägare.</p>
+            <p className="mt-1">Avtalsmallar, inställningar för förlängning och prisval kräver en aktiv ägare. Välj rollen Ägare för en aktiv användare i listan.</p>
+          </div>
+        ) : null}
+
         <section className="rounded-3xl border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-200 px-6 py-5">
             <h2 className="text-lg font-semibold text-slate-950">Bolagets användare</h2>
@@ -298,7 +300,7 @@ export default async function CompanyUsersPage({
               <thead className="bg-slate-50">
                 <tr className="border-b border-slate-200">
                   <th className="px-6 py-4 text-left font-semibold text-slate-700">Användare</th>
-                  <th className="px-6 py-4 text-left font-semibold text-slate-700">Bolagsroll</th>
+                  <th className="px-6 py-4 text-left font-semibold text-slate-700">Roll</th>
                   <th className="px-6 py-4 text-left font-semibold text-slate-700">Status</th>
                   <th className="px-6 py-4 text-left font-semibold text-slate-700">Auth</th>
                   <th className="px-6 py-4 text-left font-semibold text-slate-700">Senast</th>
@@ -317,7 +319,7 @@ export default async function CompanyUsersPage({
                         <p className="break-all">Koppling-ID: {user.membershipId}</p>
                       </details>
                     </td>
-                    <td className="px-5 py-3 text-slate-700">{user.membershipRole}</td>
+                    <td className="px-5 py-3 text-slate-700">{getCompanyUserRoleLabel(currentRole(user) || user.membershipRole)}</td>
                     <td className="px-5 py-3">
                       <span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${membershipStatusTone(user.status)}`}>
                         {formatStatusLabel(user.status)}
@@ -344,20 +346,18 @@ export default async function CompanyUsersPage({
                         <form action={setCompanyUserRoleFormAction} className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-2">
                           <input type="hidden" name="company_id" value={company.id} />
                           <input type="hidden" name="user_id" value={user.userId} />
-                          <select name="membership_role" aria-label={`Bolagsroll för ${user.email || user.invitedEmail || user.fullName || user.userId}`} defaultValue={user.membershipRole} className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs">
-                            <option value="owner">Ägare</option>
-                            <option value="admin">Administratör</option>
-                            <option value="operations">Operations</option>
-                            <option value="support">Kundnära drift</option>
-                            <option value="viewer">Läsroll</option>
-                          </select>
-                          <select name="role_key" aria-label={`Systemroll för ${user.email || user.invitedEmail || user.fullName || user.userId}`} defaultValue={user.roleKey ?? 'company_admin'} className="min-w-[150px] rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs">
-                            <option value="company_admin">Bolagsansvarig</option>
-                            <option value="operations_manager">Driftchef</option>
-                            <option value="operations_agent">Handläggare drift</option>
-                            <option value="customer_service_agent">Kundtjänst</option>
-                            <option value="finance_readonly">Ekonomi (läsa)</option>
-                            <option value="executive_readonly">Ledning (läsa)</option>
+                          <select
+                            key={`${user.membershipRole}:${user.roleKey ?? ''}`}
+                            name="role_key"
+                            aria-label={`Roll för ${user.email || user.invitedEmail || user.fullName || user.userId}`}
+                            defaultValue={currentRole(user)}
+                            required
+                            className="min-w-[180px] rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                          >
+                            {currentRole(user) ? null : <option value="" disabled>Välj roll</option>}
+                            {[COMPANY_OWNER_ROLE_OPTION, ...COMPANY_USER_ROLE_OPTIONS].map((option) => (
+                              <option key={option.value} value={option.value}>{option.label}</option>
+                            ))}
                           </select>
                           <button className="rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800">
                             Spara

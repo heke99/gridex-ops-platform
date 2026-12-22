@@ -7,6 +7,7 @@ import { isPlatformAdminContext, requireAdminActionAccess, requirePlatformAdminA
 import { supabaseService } from '@/lib/supabase/service'
 import { listOperationalCompaniesForUser } from '@/lib/tenant/scope'
 import { inviteStaff, changeStaffRole, disableStaff, reactivateStaff, type StaffCommandContext } from '@/lib/tenant/staffCommands'
+import { getCompanyUserRoleLabel } from '@/lib/tenant/companyUserRoles'
 import { after } from 'next/server'
 import { processInitialAdminInvite } from '@/lib/tenant/provisioningWorker'
 import { provisionCompanyInvitation } from '@/lib/auth/companyInvitationFlow'
@@ -24,6 +25,8 @@ import {
 } from '@/lib/tenant/lifecycle'
 import { seedDefaultCompanyEmailConfiguration } from '@/lib/email/bootstrap'
 import { seedCompanyOnboardingTasks } from '@/lib/onboarding/companyReadiness'
+import { formatStatusLabel } from '@/lib/ui/format'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 export type CompanyActionState = {
   ok: boolean
@@ -447,7 +450,7 @@ export async function setCompanyOperationalStatusAction(
     if (!canTransitionCompanyStatus(currentStatus, nextStatus)) {
       return {
         ok: false,
-        message: `Ogiltig lifecycle-övergång: ${currentStatus} → ${nextStatus}. Välj en åtgärd som är tillåten för bolagets nuvarande status.`,
+        message: `Bolaget kan inte gå från ${formatStatusLabel(currentStatus)} till ${formatStatusLabel(nextStatus)}. Välj en åtgärd som är tillåten för bolagets nuvarande status.`,
       }
     }
 
@@ -467,9 +470,9 @@ export async function setCompanyOperationalStatusAction(
 
     revalidateCompanyLifecycleViews(companyId)
 
-    return { ok: true, message: `${updated.name} uppdaterades till ${nextStatus}.` }
+    return { ok: true, message: `${updated.name} har nu statusen ${formatStatusLabel(nextStatus)}.` }
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : 'Bolagsstatus kunde inte uppdateras.' }
+    return { ok: false, message: userFacingMessage(error, { fallback: 'Bolagsstatus kunde inte uppdateras.', context: 'admin-companies' }) }
   }
 }
 
@@ -558,7 +561,7 @@ export async function deleteTestCompanyAction(
       message: 'Test-/felregistrerat bolag markerades som raderat och togs ur all normal drift. Ingen operativ historik raderades fysiskt.',
     }
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : 'Testbolaget kunde inte raderas säkert.' }
+    return { ok: false, message: userFacingMessage(error, { fallback: 'Testbolaget kunde inte raderas säkert.', context: 'admin-companies' }) }
   }
 }
 
@@ -589,13 +592,19 @@ export async function setCompanyUserRoleAction(
   try {
     const companyId = normalizeText(formData.get('company_id'))
     const context = await assertCanManageCompanyUsers(companyId)
-    await changeStaffRole(staffOpsContext(companyId, context), {
+    const roleKey = normalizeText(formData.get('role_key'))
+    if (!roleKey) return { ok: false, message: 'Välj en roll. Ingenting har ändrats.' }
+    const saved = await changeStaffRole(staffOpsContext(companyId, context), {
       userId: normalizeText(formData.get('user_id')),
-      roleKey: normalizeText(formData.get('role_key')) || 'company_admin',
+      roleKey,
     })
     revalidatePath('/admin/users')
     revalidatePath(`/admin/companies/${companyId}/users`)
-    return { ok: true, message: 'Användarens bolagsroll uppdaterades.' }
+    // Report the role the database stored, never the one that was asked for.
+    if (saved.role_key !== roleKey) {
+      return { ok: false, message: `Rollen sparades inte som du valde. Användaren har rollen ${getCompanyUserRoleLabel(saved.role_key)}.` }
+    }
+    return { ok: true, message: `Användaren har nu rollen ${getCompanyUserRoleLabel(saved.role_key)}.` }
   } catch (error) {
     return { ok: false, message: errorMessage(error, 'Bolagsrollen kunde inte uppdateras.') }
   }

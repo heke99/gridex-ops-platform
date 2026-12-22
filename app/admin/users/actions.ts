@@ -18,6 +18,7 @@ import {
   sendPasswordResetEmailForKnownUser,
   upsertAuthUserProfile,
 } from '@/lib/auth/authEmailFlow'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 type ActionState = {
   ok: boolean
@@ -173,7 +174,7 @@ export async function inviteAdminUserAction(
   } catch (error) {
     return {
       ok: false,
-      message: error instanceof Error ? error.message : 'Kunde inte skapa/inbjuda användare.',
+      message: userFacingMessage(error, { fallback: 'Kunde inte skapa/inbjuda användare.', context: 'admin-users' }),
     }
   }
 }
@@ -249,7 +250,7 @@ export async function createDirectAdminUserAction(
   } catch (error) {
     return {
       ok: false,
-      message: error instanceof Error ? error.message : 'Kunde inte skapa konto.',
+      message: userFacingMessage(error, { fallback: 'Kunde inte skapa konto.', context: 'admin-users' }),
     }
   }
 }
@@ -275,7 +276,7 @@ export async function sendAdminPasswordResetAction(
   } catch (error) {
     return {
       ok: false,
-      message: error instanceof Error ? error.message : 'Kunde inte skicka återställningslänk.',
+      message: userFacingMessage(error, { fallback: 'Kunde inte skicka återställningslänk.', context: 'admin-users' }),
     }
   }
 }
@@ -301,7 +302,7 @@ export async function sendAdminConfirmationEmailAction(
   } catch (error) {
     return {
       ok: false,
-      message: error instanceof Error ? error.message : 'Kunde inte skicka bekräftelsemail.',
+      message: userFacingMessage(error, { fallback: 'Kunde inte skicka bekräftelsemail.', context: 'admin-users' }),
     }
   }
 }
@@ -362,7 +363,7 @@ export async function setUserRoleAction(
   } catch (error) {
     return {
       ok: false,
-      message: error instanceof Error ? error.message : 'Kunde inte uppdatera rollen.',
+      message: userFacingMessage(error, { fallback: 'Kunde inte uppdatera rollen.', context: 'admin-users' }),
     }
   }
 }
@@ -439,7 +440,7 @@ export async function setUserPermissionOverridesAction(
   } catch (error) {
     return {
       ok: false,
-      message: error instanceof Error ? error.message : 'Kunde inte uppdatera individuella behörigheter.',
+      message: userFacingMessage(error, { fallback: 'Kunde inte uppdatera individuella behörigheter.', context: 'admin-users' }),
     }
   }
 }
@@ -483,7 +484,7 @@ export async function deactivateUserAccessAction(
   } catch (error) {
     return {
       ok: false,
-      message: error instanceof Error ? error.message : 'Kunde inte ta bort access.',
+      message: userFacingMessage(error, { fallback: 'Kunde inte ta bort access.', context: 'admin-users' }),
     }
   }
 }
@@ -540,7 +541,7 @@ export async function deleteUserCompletelyAction(
   } catch (error) {
     return {
       ok: false,
-      message: error instanceof Error ? error.message : 'Kunde inte radera användaren.',
+      message: userFacingMessage(error, { fallback: 'Kunde inte radera användaren.', context: 'admin-users' }),
     }
   }
 }

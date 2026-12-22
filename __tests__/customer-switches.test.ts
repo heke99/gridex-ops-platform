@@ -8,7 +8,7 @@ import CustomerDeliveryCaseLinks from '@/components/admin/customers/CustomerDeli
 import { buildCustomerCardWorkflow } from '@/lib/customer-operations/customerCardWorkflow'
 import { buildCustomerCardSnapshot } from '@/lib/customers/customerCardSnapshot'
 import { buildCustomerStatusCards } from '@/lib/customer-operations/customerActionRegistry'
-import { buildTenantCustomerCardView } from '@/lib/customer-operations/customerCardTenantView'
+import { buildTenantCustomerCardView, customerDeliveryStart, hasSignedCustomerContract } from '@/lib/customer-operations/customerCardTenantView'
 import type { SupplierSwitchRequestRow } from '@/lib/operations/types'
 import type { CustomerSiteRow } from '@/lib/masterdata/types'
 
@@ -62,4 +62,33 @@ it('a confirmed switch alone never reads as active delivery', () => {
     .processSteps.find(step => step.id === 'delivery')
   expect(delivery(false)).toMatchObject({ status: 'current', explanation: 'Leveransstart inväntas eller behöver bekräftas.' })
   expect(delivery(true)).toMatchObject({ status: 'done', explanation: 'Elleveransen är aktiv.' })
+})
+
+it('N27: delivery follows the recorded start date, not the completed switch', () => {
+  const today = '2026-12-22'
+  const completed = workflow([{ ...active, status: 'completed' as SupplierSwitchRequestRow['status'] }])
+  const step = (contracts: Parameters<typeof customerDeliveryStart>[0]) => {
+    const start = customerDeliveryStart(contracts, today)
+    return buildTenantCustomerCardView({ snapshot, workflow: completed, switchCompleted: true, deliveryActive: start.active, deliveryStartDate: start.date, today })
+      .processSteps.find(item => item.id === 'delivery')
+  }
+  expect(step([{ status: 'active' }])).toMatchObject({ status: 'current', explanation: 'Leveransstart inväntas eller behöver bekräftas.' })
+  expect(step([{ status: 'active', starts_at: '2026-01-01' }])).toMatchObject({ status: 'current' })
+  expect(step([{ status: 'active', actual_start_date: '2027-01-01' }])).toMatchObject({ status: 'current', explanation: 'Elleveransen startar 1 januari 2027.' })
+  expect(step([{ status: 'signed', confirmed_start_date: '2027-02-01' }])).toMatchObject({ status: 'current', explanation: 'Elleveransen startar 1 februari 2027.' })
+  expect(step([{ status: 'active', actual_start_date: '2026-12-22' }])).toMatchObject({ status: 'done', explanation: 'Elleveransen är aktiv sedan 22 december 2026.' })
+  expect(step([{ status: 'terminated', actual_start_date: '2026-01-01' }])).toMatchObject({ status: 'current' })
+})
+
+it('H41: contract and power of attorney are done only when the contract is signed', () => {
+  const done = { ...snapshot, hasAuthorization: true, hasContract: true }
+  const view = (contracts: Parameters<typeof hasSignedCustomerContract>[0]) =>
+    buildTenantCustomerCardView({ snapshot: done, workflow: workflow([]), contractSigned: hasSignedCustomerContract(contracts) })
+  for (const status of ['draft', 'pending_signature', 'signature_failed']) {
+    const unsigned = view([{ status }])
+    expect(unsigned.processSteps.find(item => item.id === 'legal')?.explanation).toBe('Avtal och signerad fullmakt behöver vara klara innan nästa steg.')
+    expect(unsigned.statusCards.find(item => item.label === 'Avtal')).toMatchObject({ value: 'Inte signerat' })
+  }
+  expect(view([{ status: 'signed' }]).processSteps.find(item => item.id === 'legal')).toMatchObject({ status: 'done', explanation: 'Avtal och fullmakt är klara.' })
+  expect(view([{ status: 'signed' }]).statusCards.find(item => item.label === 'Avtal')).toMatchObject({ value: 'Klart' })
 })

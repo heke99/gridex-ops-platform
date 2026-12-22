@@ -98,7 +98,7 @@ export default async function WebhookDeliveriesPage({ searchParams }: { searchPa
             <div className="flex flex-wrap justify-between gap-2"><p className="font-semibold">{eventLabel(delivery.event_category)}</p><p>{formatStatusLabel(delivery.status, 'Status saknas', 'Behöver granskas')}</p></div>
             <p className="mt-1 text-xs text-slate-600">{formatAdminDateTime(delivery.created_at)} · Kundnummer: {delivery.customer_number ?? 'Saknas'}</p>
             <p className="mt-1 break-all text-xs text-slate-600">Mottagare: {delivery.endpoint_url ?? 'Saknas'}</p>
-            {['failed', 'dead_letter'].includes(delivery.status) ? <p className="mt-2 text-sm text-amber-900">Överföringen behöver kontrolleras. Kontakta anslutningsansvarig innan ett nytt försök.</p> : null}
+            {['failed', 'dead_letter'].includes(delivery.status) ? <p className="mt-2 text-sm text-amber-900">{canResend ? 'Överföringen misslyckades. Kontrollera anslutningen innan du skickar igen.' : 'Överföringen misslyckades och behöver kontrolleras. Nya försök görs av bolagets administratör.'}</p> : null}
             {canResend || canIgnore ? <details className="mt-3"><summary className="cursor-pointer font-semibold">Hantera leverans</summary><div className="mt-2 flex flex-wrap gap-2">
               {canResend ? <form action={resendWebhookDeliveryAction}>
                 <input type="hidden" name="company_id" value={delivery.company_id} />

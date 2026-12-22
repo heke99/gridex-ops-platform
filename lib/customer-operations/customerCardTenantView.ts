@@ -2,6 +2,47 @@ import type { CustomerCardSnapshot } from '@/lib/customers/customerCardSnapshot'
 import type { CustomerCardWorkflow } from '@/lib/customer-operations/customerCardWorkflow'
 import type { EdielDispatchStateResult } from '@/lib/ediel/intent/dispatchState'
 
+import { resolveContractStartDate, type ContractDateFields } from '@/lib/customer-contracts/operationalDates'
+
+export type CustomerDeliveryStart = {
+  /** An active contract has a recorded actual start on or before today. */
+  active: boolean
+  /** The recorded start, or the confirmed start that has not been reached or recorded yet. */
+  date: string | null
+}
+
+/**
+ * N27: the delivery is active from the recorded actual start of an active contract. A completed
+ * switch is not proof: it can be completed before the start, or be about another contract.
+ */
+export function customerDeliveryStart(
+  contracts: ReadonlyArray<ContractDateFields & { status?: string | null }>,
+  today: string,
+): CustomerDeliveryStart {
+  const active = contracts.filter((contract) => contract.status === 'active')
+  const actual = active
+    .map((contract) => resolveContractStartDate(contract, 'delivered'))
+    .filter((date): date is string => date !== null)
+    .sort()
+  if (actual[0] && actual[0] <= today) return { active: true, date: actual[0] }
+  const confirmed = [...active, ...contracts.filter((contract) => contract.status === 'signed')]
+    .map((contract) => resolveContractStartDate(contract, 'confirmed'))
+    .filter((date): date is string => date !== null)
+    .sort()
+  return { active: false, date: confirmed[0] ?? null }
+}
+
+/** H41: whether the customer has a contract that is signed or in force. */
+export function hasSignedCustomerContract(contracts: ReadonlyArray<{ status?: string | null; signed_at?: string | null }>): boolean {
+  return contracts.some((contract) => contract.status === 'signed' || contract.status === 'active' || Boolean(contract.signed_at))
+}
+
+const longDate = new Intl.DateTimeFormat('sv-SE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+function dateLabel(date: string): string {
+  return longDate.format(new Date(`${date}T00:00:00Z`))
+}
+
 export type TenantCustomerTab =
   | 'overview'
   | 'legal-readiness'
@@ -49,6 +90,11 @@ export function buildTenantCustomerCardView(params: {
   switchCompleted?: boolean
   switchInProgress?: boolean
   deliveryActive?: boolean
+  /** Whether at least one contract is signed; leave out when it is not known. */
+  contractSigned?: boolean
+  /** Calendar day (YYYY-MM-DD) of the recorded or confirmed delivery start. */
+  deliveryStartDate?: string | null
+  today?: string
   billingReady?: boolean
   billingInProgress?: boolean
 }): TenantCustomerCardView {
@@ -67,11 +113,15 @@ export function buildTenantCustomerCardView(params: {
     'wait_for_grid_owner',
   ].includes(workflow.primaryAction)
 
-  const legalDone = snapshot.hasAuthorization && snapshot.hasContract
+  // H41: a draft or an unsigned contract is not a finished one.
+  const contractDone = snapshot.hasContract && params.contractSigned !== false
+  const legalDone = snapshot.hasAuthorization && contractDone
   const facilityDone = snapshot.hasFacilityId && snapshot.hasMeteringPoint && snapshot.hasGridOwner
   const switchCompleted = params.switchCompleted === true
   const switchInProgress = params.switchInProgress === true
   const deliveryActive = params.deliveryActive === true
+  const deliveryStartDate = params.deliveryStartDate ?? null
+  const startIsAhead = Boolean(!deliveryActive && deliveryStartDate && params.today && deliveryStartDate > params.today)
   const billingReady = params.billingReady === true
   const billingInProgress = params.billingInProgress === true
 
@@ -126,11 +176,13 @@ export function buildTenantCustomerCardView(params: {
       {
         id: 'delivery',
         label: 'Leverans',
-        status: deliveryActive ? 'done' : switchCompleted ? 'current' : 'waiting',
+        status: deliveryActive ? 'done' : switchCompleted || startIsAhead ? 'current' : 'waiting',
         explanation: deliveryActive
-          ? 'Elleveransen är aktiv.'
-          : switchCompleted
-            ? 'Leveransstart inväntas eller behöver bekräftas.'
+          ? deliveryStartDate ? `Elleveransen är aktiv sedan ${dateLabel(deliveryStartDate)}.` : 'Elleveransen är aktiv.'
+          : startIsAhead && deliveryStartDate
+            ? `Elleveransen startar ${dateLabel(deliveryStartDate)}.`
+            : switchCompleted
+              ? 'Leveransstart inväntas eller behöver bekräftas.'
             : 'Startar när leverantörsbytet är bekräftat.',
       },
       {
@@ -177,8 +229,8 @@ export function buildTenantCustomerCardView(params: {
     statusCards: [
       {
         label: 'Avtal',
-        value: snapshot.hasContract ? 'Klart' : 'Saknas',
-        description: snapshot.hasContract ? 'Avtal finns på kunden.' : 'Avtal behöver finnas innan nästa steg.',
+        value: contractDone ? 'Klart' : snapshot.hasContract ? 'Inte signerat' : 'Saknas',
+        description: contractDone ? 'Avtal finns på kunden.' : snapshot.hasContract ? 'Avtalet behöver signeras innan nästa steg.' : 'Avtal behöver finnas innan nästa steg.',
         targetTab: 'legal-readiness',
       },
       {

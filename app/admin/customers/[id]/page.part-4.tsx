@@ -777,7 +777,7 @@ export async function CustomerAdminDetailPage({
                 href={`/admin/customer-cases?customer=${encodeURIComponent(id)}&channel=phone#new-case`}
                 className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
               >
-                Registrera kontakt
+                Nytt supportärende
               </Link>
             ) : null}
             {canWriteContracts && canReadContracts ? <CustomerNewContractLink customerId={id} /> : null}

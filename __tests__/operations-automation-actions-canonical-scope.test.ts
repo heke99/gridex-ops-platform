@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({
-  companyId: 'guard-A' as string | null, platform: false, deny: false,
+  companyId: 'guard-A' as string | null, platform: false, deny: false, failure: null as Error | null,
   legacy: vi.fn(), writes: [] as Array<{ companyId: string; actorUserId: string }>,
 }))
 class Navigation extends Error {}
@@ -22,6 +22,7 @@ vi.mock('@/lib/tenant/scope', () => ({
   TenantCompanyRequiredError: class extends Error {},
 }))
 const result = (input: { companyId: string; actorUserId: string }) => {
+  if (io.failure) throw io.failure
   io.writes.push(input)
   return { requestsCreated: 0, casesCreated: 0, blockersFound: 0, periodsChecked: [], gapsCreated: 0, outboundRequestsCreated: 0, queuesScanned: 0 }
 }
@@ -45,7 +46,7 @@ const actions = [
   ['queue cases', createBatch2CQueueCasesAction],
 ] as const
 beforeEach(() => {
-  io.companyId = 'guard-A'; io.platform = false; io.deny = false; io.writes = []
+  io.companyId = 'guard-A'; io.platform = false; io.deny = false; io.failure = null; io.writes = []
   io.legacy.mockReset().mockResolvedValue({ companyId: 'legacy-B', companyName: 'Legacybolag B' })
 })
 it.each(actions)('%s writes to the company whose permissions were checked', async (_name, action) => {
@@ -79,4 +80,13 @@ it('requires a selected company for a platform automation run', async () => {
   io.platform = true; io.companyId = null
   await expect(runBatch2BAutomationAction()).rejects.toThrow('status=error')
   expect(io.writes).toEqual([])
+})
+it.each(actions)('%s never shows the database text', async (_name, action) => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  io.failure = Object.assign(new Error('permission denied for table customer_operation_tasks'), { code: '42501' })
+  const target = await Promise.resolve(action()).then(() => '', (error: Error) => decodeURIComponent(error.message.replace(/\+/g, ' ')))
+  expect(target).toContain('status=error')
+  expect(target).toMatch(/kunde inte/)
+  expect(target).not.toContain('customer_operation_tasks')
+  log.mockRestore()
 })

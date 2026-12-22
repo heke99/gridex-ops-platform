@@ -147,24 +147,42 @@ describe('company invitation and user role control labels', () => {
     const html = await renderUsers()
     expect(html).toContain('aria-label="E-post för inbjudan"')
     expect(html).toContain('aria-label="Namn för inbjudan"')
-    expect(html).toContain('aria-label="Bolagsroll för inbjudan"')
-    expect(html).toContain('aria-label="Systemroll för inbjudan"')
+    expect(html).toContain('aria-label="Roll för inbjudan"')
+    // N9: the company role was a second choice that was never saved.
+    expect(html).not.toContain('name="membership_role"')
   })
 
   it('distinguishes per-user role controls even when two users share a display name', async () => {
     const html = await renderUsers()
     for (const email of ['alpha@example.invalid', 'beta@example.invalid']) {
-      expect(html).toContain(`aria-label="Bolagsroll för ${email}"`)
-      expect(html).toContain(`aria-label="Systemroll för ${email}"`)
+      expect(html).toContain(`aria-label="Roll för ${email}"`)
     }
   })
 
   it('uses invited email or the stable user identifier when normal contact fields are absent', async () => {
     const html = await renderUsers()
     for (const identity of ['invite@example.invalid', 'user-D']) {
-      expect(html).toContain(`aria-label="Bolagsroll för ${identity}"`)
-      expect(html).toContain(`aria-label="Systemroll för ${identity}"`)
+      expect(html).toContain(`aria-label="Roll för ${identity}"`)
     }
+  })
+
+  it('offers the owner role only for existing users and says when the company has no owner', async () => {
+    const html = await renderUsers()
+    const selects = [...html.matchAll(/<select[^>]*aria-label="(Roll för [^"]+)"[^>]*>(.*?)<\/select>/g)]
+    expect(selects.find((select) => select[1] === 'Roll för inbjudan')?.[2]).not.toContain('value="owner"')
+    expect(selects.find((select) => select[1] === 'Roll för alpha@example.invalid')?.[2]).toContain('<option value="owner">Ägare</option>')
+    expect(html).toContain('Bolaget saknar ägare.')
+  })
+
+  it('shows an owner as owner whatever the stored system role is', async () => {
+    const [first] = fixture.users
+    const before = { ...first }
+    Object.assign(first, { membershipRole: 'owner', roleKey: 'company_admin' })
+    try {
+      const html = await renderUsers()
+      expect(html).toContain('<option value="owner" selected="">Ägare</option>')
+      expect(html).not.toContain('Bolaget saknar ägare.')
+    } finally { Object.assign(first, before) }
   })
 
   it('retains the canonical shared role choices and the existing selected role', () => {

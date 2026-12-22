@@ -4,13 +4,15 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { seedDefaultCompanyEmailConfiguration } from '@/lib/email/bootstrap'
-import { getEffectiveSender, parseCompanySenderForm, saveCompanySenderSettings } from '@/lib/email/companyEmailSettings'
+import { CompanySenderSettingsError, getEffectiveSender, parseCompanySenderForm, saveCompanySenderSettings } from '@/lib/email/companyEmailSettings'
 import { createCommunicationLog, markCommunicationFailed } from '@/lib/email/communicationLogs'
 import { checkDomainVerification, startDomainVerification } from '@/lib/email/domainVerification'
 import { updateEmailEventRule } from '@/lib/email/emailEvents'
 import { DEFAULT_EMAIL_TEMPLATES, resetEmailTemplateToDefault, upsertCompanyEmailTemplate } from '@/lib/email/emailTemplates'
 import { enqueueTenantEmail, sendTenantEmailNow } from '@/lib/email/emailOutbox'
 import { supabaseService } from '@/lib/supabase/service'
+import { isVerifiedSenderRequiredError } from '@/lib/email/verifiedSenderRule'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 function text(value: FormDataEntryValue | null) {
   return String(value ?? '').trim()
@@ -28,6 +30,12 @@ function redirectBack(companyId: string, params: { success?: string; error?: str
 
 function isValidEmail(value: string) {
   return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)
+}
+
+/** The sender rules carry their own Swedish explanations; other coded errors are hidden. */
+function emailErrorMessage(error: unknown, options: Parameters<typeof userFacingMessage>[1]) {
+  const own = error instanceof CompanySenderSettingsError || isVerifiedSenderRequiredError(error)
+  return own && error.message ? error.message : userFacingMessage(error, options)
 }
 
 function isRedirectError(error: unknown) {
@@ -90,7 +98,7 @@ export async function saveCompanyEmailSettingsAction(formData: FormData) {
       : 'Avsändaren sparades. Domänen är fortsatt verifierad.' })
   } catch (error) {
     if (isRedirectError(error)) throw error
-    redirectBack(companyId || 'unknown', { error: error instanceof Error ? error.message : 'E-postinställningarna kunde inte sparas.' })
+    redirectBack(companyId || 'unknown', { error: emailErrorMessage(error, { fallback: 'E-postinställningarna kunde inte sparas.', context: 'admin-company-email' }) })
   }
 }
 
@@ -104,7 +112,7 @@ export async function startCompanyDomainVerificationAction(formData: FormData) {
     redirectBack(companyId, { success: 'Domänverifiering startades. Lägg in DNS-posterna hos domänleverantören.' })
   } catch (error) {
     if (isRedirectError(error)) throw error
-    redirectBack(companyId || 'unknown', { error: error instanceof Error ? error.message : 'Domänverifiering kunde inte startas.' })
+    redirectBack(companyId || 'unknown', { error: emailErrorMessage(error, { fallback: 'Domänverifiering kunde inte startas.', context: 'admin-company-email' }) })
   }
 }
 
@@ -118,7 +126,7 @@ export async function checkCompanyDomainVerificationAction(formData: FormData) {
     redirectBack(companyId, { success: 'DNS-status kontrollerades. Om Resend visar sändning som verifierad används bolagets avsändare automatiskt.' })
   } catch (error) {
     if (isRedirectError(error)) throw error
-    redirectBack(companyId || 'unknown', { error: error instanceof Error ? error.message : 'Domänen kunde inte verifieras ännu. Kontrollera att DNS-posterna är korrekt inlagda.' })
+    redirectBack(companyId || 'unknown', { error: emailErrorMessage(error, { fallback: 'Domänen kunde inte verifieras ännu. Kontrollera att DNS-posterna är korrekt inlagda.', context: 'admin-company-email' }) })
   }
 }
 
@@ -190,7 +198,7 @@ export async function sendCompanyTestEmailAction(formData: FormData) {
     redirectBack(companyId, { success: sender.mode === 'verified_domain' ? 'Testmail skickades från bolagets verifierade avsändare.' : 'Testmail skickades via plattformens fallback-avsändare. Kundmejl väntar tills domänen är verifierad.' })
   } catch (error) {
     if (isRedirectError(error)) throw error
-    redirectBack(companyId || 'unknown', { error: error instanceof Error ? error.message : 'Utskicket kunde inte skickas. Kontrollera e-postinställningarna och försök igen.' })
+    redirectBack(companyId || 'unknown', { error: emailErrorMessage(error, { fallback: 'Utskicket kunde inte skickas. Kontrollera e-postinställningarna och försök igen.', context: 'admin-company-email' }) })
   }
 }
 
@@ -206,7 +214,7 @@ export async function updateEmailEventRuleAction(formData: FormData) {
     redirectBack(companyId, { success: 'Automatiskt utskick uppdaterades.' })
   } catch (error) {
     if (isRedirectError(error)) throw error
-    redirectBack(companyId || 'unknown', { error: error instanceof Error ? error.message : 'Regeln kunde inte sparas.' })
+    redirectBack(companyId || 'unknown', { error: emailErrorMessage(error, { fallback: 'Regeln kunde inte sparas.', context: 'admin-company-email' }) })
   }
 }
 
@@ -228,7 +236,7 @@ export async function updateEmailTemplateAction(formData: FormData) {
     redirectBack(companyId, { success: 'Mailmallen sparades.' })
   } catch (error) {
     if (isRedirectError(error)) throw error
-    redirectBack(companyId || 'unknown', { error: error instanceof Error ? error.message : 'Mailmallen kunde inte sparas.' })
+    redirectBack(companyId || 'unknown', { error: emailErrorMessage(error, { fallback: 'Mailmallen kunde inte sparas.', context: 'admin-company-email' }) })
   }
 }
 
@@ -245,7 +253,7 @@ export async function resetEmailTemplateAction(formData: FormData) {
     redirectBack(companyId, { success: 'Standardmallen återskapades.' })
   } catch (error) {
     if (isRedirectError(error)) throw error
-    redirectBack(companyId || 'unknown', { error: error instanceof Error ? error.message : 'Standardmallen kunde inte återskapas.' })
+    redirectBack(companyId || 'unknown', { error: emailErrorMessage(error, { fallback: 'Standardmallen kunde inte återskapas.', context: 'admin-company-email' }) })
   }
 }
 
@@ -259,6 +267,6 @@ export async function seedDefaultCompanyEmailAction(formData: FormData) {
     redirectBack(companyId, { success: `${report.templates.checked} mallar och ${report.rules.checked} regler verifierades. Skapade: ${report.templates.created + report.rules.created}. Reparerade: ${report.templates.repaired + report.rules.repaired}.` })
   } catch (error) {
     if (isRedirectError(error)) throw error
-    redirectBack(companyId || 'unknown', { error: error instanceof Error ? error.message : 'Standardmallar kunde inte skapas.' })
+    redirectBack(companyId || 'unknown', { error: emailErrorMessage(error, { fallback: 'Standardmallar kunde inte skapas.', context: 'admin-company-email' }) })
   }
 }

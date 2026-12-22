@@ -36,8 +36,8 @@ export default async function InboundMailDiagnosticsPage() {
 
         <section className="overflow-hidden rounded-3xl border border-emerald-100 bg-white shadow-sm shadow-emerald-950/5">
           <div className="border-b border-slate-100 p-5">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">Smoke test</p>
-            <h2 className="mt-2 text-lg font-semibold text-slate-950">Batch 7A.1-kontroller</h2>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">Snabbtest</p>
+            <h2 className="mt-2 text-lg font-semibold text-slate-950">Kontroller av inkommande mejl</h2>
           </div>
           <div className="divide-y divide-slate-100">
             {results.map((result) => (

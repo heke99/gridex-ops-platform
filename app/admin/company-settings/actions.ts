@@ -18,7 +18,7 @@ import {
   validateStaffRoleAssignment,
   type StaffCommandContext,
 } from '@/lib/tenant/staffCommands'
-import { resolveCanonicalCompanyAccessRole } from '@/lib/tenant/companyUserRoles'
+import { COMPANY_OWNER_ROLE_OPTION, LAST_COMPANY_OWNER_MESSAGE, resolveCanonicalCompanyAccessRole } from '@/lib/tenant/companyUserRoles'
 import {
   normalizeCountryCode,
   normalizeEmail as normalizeLegalEmail,
@@ -29,6 +29,7 @@ import {
 import { updateCompanyAndRebuildLegalProfile } from '@/lib/tenant/companyLegalProfile'
 import { isSystemAccountUserId } from '@/lib/auth/systemAccountGuard'
 import { toSafeCompanyProfileError } from '@/lib/errors/safeActionErrors'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 export type CompanySettingsActionState = {
   ok: boolean
@@ -260,9 +261,12 @@ export async function updateCompanyResponsibleUserAction(
     const userId = normalizeText(formData.get('user_id'))
     const email = normalizeEmail(formData.get('email'))
     const fullName = normalizeText(formData.get('full_name')) || null
-    const { membershipRole, roleKey } = resolveCanonicalCompanyAccessRole(
-      normalizeText(formData.get('role_key')) || 'company_admin',
-    )
+    const requestedRoleKey = normalizeText(formData.get('role_key')) || 'company_admin'
+    // N9: the owner is appointed and replaced on the platform's user page. Here an owner only
+    // keeps the role; without this the form would silently ask for company administrator instead.
+    const role = requestedRoleKey === COMPANY_OWNER_ROLE_OPTION.value
+      ? null
+      : resolveCanonicalCompanyAccessRole(requestedRoleKey)
 
     if (!companyId) return { ok: false, message: 'Bolag saknas.' }
     if (!userId) return { ok: false, message: 'Användare saknas.' }
@@ -276,24 +280,33 @@ export async function updateCompanyResponsibleUserAction(
     }
     // Efter behörighetskontrollen: systemkonton besvaras som en icke kopplad användare.
     if (await isSystemAccountUserId(userId)) return { ok: false, message: 'Användaren är inte kopplad till bolaget.' }
-    validateStaffRoleAssignment(staffContext, roleKey)
-    await assertCompanyRoleChangeAllowed({
-      companyId,
-      actorUserId: admin.userId,
-      actorIsPlatformAdmin: isPlatformAdminContext(admin),
-      targetUserId: userId,
-      nextMembershipRole: membershipRole,
-    })
+    if (role) {
+      validateStaffRoleAssignment(staffContext, role.roleKey)
+      await assertCompanyRoleChangeAllowed({
+        companyId,
+        actorUserId: admin.userId,
+        actorIsPlatformAdmin: isPlatformAdminContext(admin),
+        targetUserId: userId,
+        nextMembershipRole: role.membershipRole,
+      })
+    }
 
     const { data: membership, error: membershipLookupError } = await supabaseService
       .from('company_memberships')
-      .select('id, company_id, user_id')
+      .select('id, company_id, user_id, membership_role')
       .eq('company_id', companyId)
       .eq('user_id', userId)
       .maybeSingle()
 
     if (membershipLookupError) throw membershipLookupError
     if (!membership) return { ok: false, message: 'Användaren är inte kopplad till bolaget.' }
+
+    if (!role && membership.membership_role !== COMPANY_OWNER_ROLE_OPTION.value) {
+      return { ok: false, message: 'En ägare utses av Gridex. Ingenting har ändrats.' }
+    }
+    if (!role && !isPlatformAdminContext(admin)) {
+      return { ok: false, message: 'Uppgifterna för en ägare ändras av Gridex support.' }
+    }
 
     const { data: authUser, error: authLookupError } = await supabaseService.auth.admin.getUserById(userId)
     if (authLookupError) throw authLookupError
@@ -322,7 +335,7 @@ export async function updateCompanyResponsibleUserAction(
     }
 
     // Commit the authorized role command before privileged Auth/profile side effects.
-    await changeStaffRole(staffContext, { userId, roleKey })
+    if (role) await changeStaffRole(staffContext, { userId, roleKey: role.roleKey })
 
     const { error: authUpdateError } = await supabaseService.auth.admin.updateUserById(userId, updatePayload)
     if (authUpdateError) throw authUpdateError
@@ -346,7 +359,7 @@ export async function updateCompanyResponsibleUserAction(
 
     return { ok: true, message: 'Bolagsansvarig/användaruppgifter uppdaterades.' }
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : 'Användaren kunde inte uppdateras.' }
+    return { ok: false, message: userFacingMessage(error, { fallback: 'Användaren kunde inte uppdateras.', context: 'admin-company-settings' }) }
   }
 }
 
@@ -377,6 +390,7 @@ const STAFF_ACCESS_DATABASE_MESSAGES: Array<[string, string]> = [
 ]
 
 function staffAccessErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof StaffCommandError && error.message === LAST_COMPANY_OWNER_MESSAGE) return LAST_COMPANY_OWNER_MESSAGE
   if (error instanceof StaffCommandError && STAFF_ACCESS_MESSAGES[error.code]) {
     return STAFF_ACCESS_MESSAGES[error.code]
   }

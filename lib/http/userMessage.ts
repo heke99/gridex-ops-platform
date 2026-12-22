@@ -1,3 +1,4 @@
+import { ApiInputError } from '@/lib/api/strictRequest'
 import { errorCode, traceApiError } from '@/lib/http/apiError'
 
 // Text from the database, the Supabase client or a provider must never reach
@@ -26,8 +27,8 @@ export function userFacingMessage(error: unknown, options: UserMessageOptions): 
   const message = error instanceof Error ? error.message.trim() : ''
   const code = message.split(':', 1)[0]
   if (options.known && Object.hasOwn(options.known, code)) return options.known[code]
-  // A database or client error carries a code; its message is never ours.
-  if (!errorCode(error) && isSafeUserMessage(message)) return message
+  // A database or client error carries a code; its message is never ours. Our own input errors do too.
+  if ((!errorCode(error) || error instanceof ApiInputError) && isSafeUserMessage(message)) return message
   traceApiError(options.context, error)
   return options.fallback
 }

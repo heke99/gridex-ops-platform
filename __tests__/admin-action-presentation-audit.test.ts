@@ -433,9 +433,15 @@ it('checks membership and paused-company state for rendered webhook actions', as
 })
 it('renders only the server-qualified delivery actions and active subscription tests', async () => {
   permissions = ['integrations.read', 'integrations.write']
-  expect(await render('webhooks/deliveries')).toContain('name="request_id"')
+  const resendable = await render('webhooks/deliveries')
+  expect(resendable).toContain('name="request_id"')
+  // H57: the one who may send again is not told to ask someone else.
+  expect(resendable).toContain('Kontrollera anslutningen innan du skickar igen.')
+  expect(resendable).not.toContain('Kontakta anslutningsansvarig')
   records.deliveries[0].can_resend = false
-  expect(await render('webhooks/deliveries')).not.toContain('Skicka igen')
+  const readOnly = await render('webhooks/deliveries')
+  expect(readOnly).not.toContain('Skicka igen')
+  expect(readOnly).toContain('Nya försök görs av bolagets administratör.')
   records.deliveries[0].status = 'processing'
   const processing = await render('webhooks/deliveries')
   expect(processing).not.toContain('Skicka igen')

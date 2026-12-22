@@ -10,6 +10,9 @@ const ROLE_ALIASES: Record<string, string> = {
   companyadmin: 'company_admin',
   company_admin: 'company_admin',
   company_owner: 'company_admin',
+  // The company owner has the company administrator's permissions; owner-only decisions check
+  // company_memberships.membership_role = 'owner'. Same alias as gridex_staff_normalize_role_v1.
+  owner: 'company_admin',
   tenant_admin: 'company_admin',
   bolagsansvarig: 'company_admin',
   compliance_officer: 'compliance_manager',

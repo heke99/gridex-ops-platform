@@ -262,7 +262,9 @@ describe('kundmejl från ett bolag utan verifierad avsändare', () => {
     expect(post).toHaveLength(1)
     expect(post[0]).toMatchObject({ customer_id: 'customer-b', status: 'open' })
     expect(String(post[0].title)).toContain('Avtalsbekräftelse')
-    expect(String(post[0].description)).toContain('contract.confirmation_sent')
+    expect(String(post[0].description)).toContain('Avtalsbekräftelse')
+    expect(String(post[0].description)).not.toContain('contract.')
+    expect(post[0].metadata).toMatchObject({ eventKey: 'contract.confirmation_sent' })
     expect(String(post[0].description)).toContain('B-200')
   })
 })
@@ -328,7 +330,9 @@ describe('när domänen verifieras', () => {
     expect(old).toMatchObject({ status: 'blocked_tenant_state', blocked_reason: 'verified_sender_required_expired' })
     expect(await releaseHeldCustomerEmails(B, { limit: 2 })).toMatchObject({ released: 1, expired: 0, remaining: 0 })
     expect(await releaseHeldCustomerEmails(B, { limit: 2 })).toMatchObject({ released: 0, expired: 0, remaining: 0 })
-    expect(tasks(B, VERIFIED_SENDER_TASK_TYPE)[0]).toMatchObject({ status: 'done' })
+    // One mail is past the cut-off and still needs staff, so the task stays and says so.
+    expect(tasks(B, VERIFIED_SENDER_TASK_TYPE)[0]).toMatchObject({ status: 'open', title: 'Hantera äldre kundmejl som inte skickades' })
+    expect(tasks(B, VERIFIED_SENDER_TASK_TYPE)[0].description).toContain('1 mejl är äldre än 14 dagar')
 
     const released = outbox(B).filter((row) => row.status === 'queued')
     expect(released).toHaveLength(2)
@@ -348,7 +352,7 @@ describe('när domänen verifieras', () => {
 
     const summary = await readVerifiedSenderHoldSummary(B)
     expect(summary).toMatchObject({ verified: true, waiting: 0, notAutoSentCount: 1 })
-    expect(summary.notAutoSent[0]).toMatchObject({ id: old.id, recipient: 'k•••@example.test' })
+    expect(summary.notAutoSent[0]).toMatchObject({ id: old.id, emailLabel: 'Ansökan mottagen', recipient: 'k•••@example.test' })
   })
 
   it('samma anrop efter verifieringen släpper det hållna mejlet i stället för att skapa ett nytt', async () => {
