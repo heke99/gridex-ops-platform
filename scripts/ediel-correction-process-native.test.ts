@@ -11,8 +11,8 @@ import {literal,sql,seed} from './helpers/correctionContextNative'
 
 it('a rolled-back process deletion leaves the producer and immutable facts unchanged',async()=>{
  const f=await seed(),taskId=randomUUID()
- sql(`INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status)
-  VALUES(${literal(taskId)},${literal(f.companyId)},'follow_up','Rollback process task','open');`)
+ sql(`INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status,metadata)
+  VALUES(${literal(taskId)},${literal(f.companyId)},'route_follow_up','Rollback process task','open','{"source":"routeDecisionEngine"}');`)
  expect(()=>sql(`BEGIN; DELETE FROM public.customer_operation_tasks WHERE id=${literal(taskId)};
   SELECT to_jsonb(1/0); COMMIT;`)).toThrow()
  expect(sql(`SELECT to_jsonb(count(*)) FROM public.customer_operation_tasks WHERE id=${literal(taskId)}`)).toBe(1)

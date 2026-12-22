@@ -1060,8 +1060,8 @@ it('process catalog preflight records effective twelve-table triggers constraint
 it('process facts retain normalized task transitions and delete scope, while a rolled back write leaves no fact', () => {
  const companyId=randomUUID(), taskId=randomUUID()
  sql(`INSERT INTO public.companies(id,name,status) VALUES(${literal(companyId)},'Synthetic process history','active');
-  INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status)
-  VALUES(${literal(taskId)},${literal(companyId)},'follow_up','Synthetic follow up','open');`)
+  INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status,metadata)
+  VALUES(${literal(taskId)},${literal(companyId)},'route_follow_up','Synthetic follow up','open','{"source":"routeDecisionEngine"}');`)
  const facts=()=>sql<{operation:string; companyId:string|null; oldStatus:string|null; newStatus:string|null}[]>(`
   SELECT coalesce(jsonb_agg(jsonb_build_object('operation',operation,'companyId',company_id,
    'oldStatus',old_fact->>'status','newStatus',new_fact->>'status') ORDER BY id),'[]'::jsonb)
@@ -1086,8 +1086,8 @@ it('process facts retain normalized task transitions and delete scope, while a r
 it('a TRUNCATE cannot silently erase a process producer or its history', () => {
  const companyId=randomUUID(),taskId=randomUUID()
  sql(`INSERT INTO public.companies(id,name,status) VALUES(${literal(companyId)},'Synthetic truncate guard','active');
-  INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status)
-  VALUES(${literal(taskId)},${literal(companyId)},'follow_up','Preserved task','open');`)
+  INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status,metadata)
+  VALUES(${literal(taskId)},${literal(companyId)},'route_follow_up','Preserved task','open','{"source":"routeDecisionEngine"}');`)
  // CASCADE reaches the statement guard past the dependent-table FK refusal;
  // the guard's exception rolls the whole statement back.
  expect(()=>sql(`TRUNCATE public.customer_operation_tasks CASCADE`)).toThrow(/correction_process_append_only/)
@@ -1102,14 +1102,14 @@ it('a committed process fact needs a separately committed, tenant-bound witness'
   SELECT ${literal(f.actorUserId)},${literal(f.companyId)},id,key FROM public.permissions WHERE key='customers.read'
   ON CONFLICT DO NOTHING;`)
  const uncommittedTask=randomUUID()
- expect(()=>sql(`BEGIN; INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status)
-  VALUES(${literal(uncommittedTask)},${literal(f.companyId)},'follow_up','Uncommitted witness task','open');
+ expect(()=>sql(`BEGIN; INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status,metadata)
+  VALUES(${literal(uncommittedTask)},${literal(f.companyId)},'route_follow_up','Uncommitted witness task','open','{"source":"routeDecisionEngine"}');
   SELECT public.gridex_witness_correction_process_fact_v1(${literal(f.companyId)},
    (SELECT id FROM gridex_correction_process.facts WHERE row_id=${literal(uncommittedTask)}),
    (SELECT facts_hash FROM gridex_correction_process.facts WHERE row_id=${literal(uncommittedTask)}),
    ${literal(f.actorUserId)}); COMMIT;`)).toThrow(/process_fact_not_committed/)
- sql(`INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status)
-  VALUES(${literal(taskId)},${literal(f.companyId)},'follow_up','Synthetic witness task','open');`)
+ sql(`INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status,metadata)
+  VALUES(${literal(taskId)},${literal(f.companyId)},'route_follow_up','Synthetic witness task','open','{"source":"routeDecisionEngine"}');`)
  const fact=sql<{id:number; factsHash:string}>(`SELECT jsonb_build_object('id',id,'factsHash',facts_hash)
   FROM gridex_correction_process.facts WHERE table_name='customer_operation_tasks' AND row_id=${literal(taskId)}`)
  const witness=sql<{factId:number;factsHash:string;witnessId:string;coverage:string;authority:string}>(`
@@ -1135,10 +1135,17 @@ it('a committed process fact needs a separately committed, tenant-bound witness'
   ${literal(f.companyId)},${fact.id},${literal(fact.factsHash)},${literal(f.actorUserId)}); COMMIT;`)).toThrow(/permission denied/)
 })
 
+// A task without a company still names its customer: customer_operation_tasks_customer_id_state_check.
+function unboundTaskCustomer(){
+ const companyId=randomUUID(),customerId=randomUUID()
+ sql(`INSERT INTO public.companies(id,name,status) VALUES(${literal(companyId)},'Synthetic unbound owner','active');
+  INSERT INTO public.customers(id,company_id,first_name,last_name) VALUES(${literal(customerId)},${literal(companyId)},'Synthetic','Unbound');`)
+ return {companyId,customerId}
+}
 it('unbound process rows leave a scoped gap, and oversized transitions roll back', () => {
- const taskId=randomUUID()
- sql(`INSERT INTO public.customer_operation_tasks(id,task_type,title,status)
-  VALUES(${literal(taskId)},'follow_up','Unbound process task','open');`)
+ const taskId=randomUUID(),{customerId}=unboundTaskCustomer()
+ sql(`INSERT INTO public.customer_operation_tasks(id,customer_id,task_type,title,status)
+  VALUES(${literal(taskId)},${literal(customerId)},'follow_up','Unbound process task','open');`)
  expect(sql(`SELECT jsonb_build_object('companyId',f.company_id,'reason',g.reason)
   FROM gridex_correction_process.facts f JOIN gridex_correction_process.gaps g ON g.fact_id=f.id
   WHERE f.table_name='customer_operation_tasks' AND f.row_id=${literal(taskId)}`))
@@ -1153,10 +1160,9 @@ it('unbound process rows leave a scoped gap, and oversized transitions roll back
 })
 
 it('binding a formerly unbound process row keeps its old-scope gap', () => {
- const companyId=randomUUID(),taskId=randomUUID()
- sql(`INSERT INTO public.companies(id,name,status) VALUES(${literal(companyId)},'Synthetic gap scope','active');
-  INSERT INTO public.customer_operation_tasks(id,task_type,title,status)
-  VALUES(${literal(taskId)},'follow_up','Unbound then bound','open');
+ const taskId=randomUUID(),{companyId,customerId}=unboundTaskCustomer()
+ sql(`INSERT INTO public.customer_operation_tasks(id,customer_id,task_type,title,status)
+  VALUES(${literal(taskId)},${literal(customerId)},'follow_up','Unbound then bound','open');
   UPDATE public.customer_operation_tasks SET company_id=${literal(companyId)} WHERE id=${literal(taskId)};`)
  expect(sql(`SELECT jsonb_agg(jsonb_build_object('op',f.operation,'reason',g.reason,
   'oldCompany',f.old_fact->>'company_id','newCompany',f.new_fact->>'company_id') ORDER BY f.id)
@@ -1220,8 +1226,8 @@ it('a combined service receipt observes source, correction and process owners at
  sql(`INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key)
   SELECT ${literal(f.actorUserId)},${literal(f.companyId)},id,key FROM public.permissions WHERE key='customers.read'
   ON CONFLICT DO NOTHING;
- INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status)
- VALUES(${literal(taskId)},${literal(f.companyId)},'follow_up','Combined receipt','open');`)
+ INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status,metadata)
+ VALUES(${literal(taskId)},${literal(f.companyId)},'route_follow_up','Combined receipt','open','{"source":"routeDecisionEngine"}');`)
  const concern=sql<{captureId:string;factsHash:string}>(`SET ROLE service_role; SELECT ${call(f)}`)
  sql(`SET ROLE service_role; SELECT public.gridex_witness_correction_concern_v1(${literal(f.companyId)},'test',
   ${literal(concern.captureId)},${literal(concern.factsHash)});`)
@@ -1261,8 +1267,8 @@ it('a combined service receipt observes source, correction and process owners at
   .toThrow(/permission denied|combined_snapshot_service_required/)
  expect(()=>sql(`SET ROLE service_role; DELETE FROM gridex_correction_process.combined_snapshots
   WHERE id=${literal(first.snapshotId)}`)).toThrow(/permission denied/)
- sql(`INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status)
-  VALUES(${literal(laterId)},${literal(f.companyId)},'follow_up','Later receipt','open');`)
+ sql(`INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status,metadata)
+  VALUES(${literal(laterId)},${literal(f.companyId)},'route_follow_up','Later receipt','open','{"source":"routeDecisionEngine"}');`)
  expect(JSON.parse(first.readsetText)).toEqual(body)
  expect((JSON.parse(open().readsetText) as typeof body).process.facts).toContainEqual(expect.objectContaining({rowId:laterId}))
 })
@@ -1271,8 +1277,8 @@ it('a process producer committed after acquisition is absent from the saved MVCC
  const f=await seed(),taskId=randomUUID(),lock=1_000_000+Math.floor(Math.random()*1_000_000)
  const writer=promisify(execFile)('psql',['postgresql://postgres:postgres@127.0.0.1:54322/postgres','-XAtq',
   '-v','ON_ERROR_STOP=1','-c',`BEGIN;
-  INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status)
-  VALUES(${literal(taskId)},${literal(f.companyId)},'follow_up','Concurrent process fact','open');
+  INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status,metadata)
+  VALUES(${literal(taskId)},${literal(f.companyId)},'route_follow_up','Concurrent process fact','open','{"source":"routeDecisionEngine"}');
   SET LOCAL ROLE service_role;
   SELECT public.gridex_capture_correction_concern_v1(${literal(f.companyId)},'test',
    ${literal(f.sourceMessageId)},${literal(f.actorUserId)});
@@ -1367,8 +1373,8 @@ it('the process owner saves a bounded scoped receipt without claiming history co
  sql(`INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key)
   SELECT ${literal(f.actorUserId)},${literal(f.companyId)},id,key FROM public.permissions WHERE key='customers.read'
   ON CONFLICT DO NOTHING;
-  INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status)
-  VALUES(${literal(taskId)},${literal(f.companyId)},'follow_up','Synthetic readset task','open');`)
+  INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status,metadata)
+  VALUES(${literal(taskId)},${literal(f.companyId)},'route_follow_up','Synthetic readset task','open','{"source":"routeDecisionEngine"}');`)
  const receipt=sql<{snapshotId:string;readsetHash:string;readsetText:string}>(`
   SELECT public.gridex_open_correction_process_readset_v1(${literal(f.companyId)},'test',
    ${literal(f.actorUserId)},clock_timestamp(),NULL,NULL,NULL)`)
@@ -1385,10 +1391,10 @@ it('the process owner saves a bounded scoped receipt without claiming history co
   AND readset_text=${literal(receipt.readsetText)}`)).toBe(1)
  expect(createHash('sha256').update(receipt.readsetText).digest('hex')).toBe(receipt.readsetHash)
  const other=await seed(),otherTask=randomUUID(),laterTask=randomUUID()
- sql(`INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status)
-  VALUES(${literal(otherTask)},${literal(other.companyId)},'follow_up','Other tenant task','open');
-  INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status)
-  VALUES(${literal(laterTask)},${literal(f.companyId)},'follow_up','Later task','open');`)
+ sql(`INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status,metadata)
+  VALUES(${literal(otherTask)},${literal(other.companyId)},'route_follow_up','Other tenant task','open','{"source":"routeDecisionEngine"}');
+  INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status,metadata)
+  VALUES(${literal(laterTask)},${literal(f.companyId)},'route_follow_up','Later task','open','{"source":"routeDecisionEngine"}');`)
  const atOldCutoff=sql<{readsetText:string}>(`SELECT public.gridex_open_correction_process_readset_v1(
   ${literal(f.companyId)},'test',${literal(f.actorUserId)},
   (${literal(body.cutoffAt)}::timestamptz),NULL,NULL,NULL)`)
@@ -1421,8 +1427,8 @@ it('scoped overflow retains an exact witness count without disclosing the oversi
  sql(`INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key)
   SELECT ${literal(f.actorUserId)},${literal(f.companyId)},id,key FROM public.permissions WHERE key='customers.read'
   ON CONFLICT DO NOTHING;
-  INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status)
-  SELECT gen_random_uuid(),${literal(f.companyId)},'follow_up','Bounded synthetic task','open'
+  INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status,metadata)
+  SELECT gen_random_uuid(),${literal(f.companyId)},'route_follow_up','Bounded synthetic task','open','{"source":"routeDecisionEngine"}'
   FROM generate_series(1,1001);`)
  const fact=sql<{id:number;factsHash:string}>(`SELECT jsonb_build_object('id',id,'factsHash',facts_hash)
   FROM gridex_correction_process.facts WHERE company_id=${literal(f.companyId)}

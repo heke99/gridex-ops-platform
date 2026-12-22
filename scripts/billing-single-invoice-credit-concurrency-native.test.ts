@@ -52,8 +52,8 @@ COMMIT;`
 
 async function invoice(companyId: string, customerId: string) {
   const invoiceId = randomUUID(), lineId = randomUUID(), feeId = randomUUID()
-  sql(`INSERT INTO public.customer_invoices(id,company_id,customer_id,source_system,status,currency,issued_at,invoice_number,invoice_reference,amount_ex_vat,vat_amount,amount_inc_vat)
-    VALUES(${literal(invoiceId)},${literal(companyId)},${literal(customerId)},'manual','issued','SEK','2026-11-02T08:00:00Z',${literal('F-' + invoiceId.slice(0, 8))},${literal('ref-' + invoiceId)},300.00,75.00,375.00);
+  sql(`INSERT INTO public.customer_invoices(id,company_id,customer_id,source_system,status,currency,issued_at,invoice_number,invoice_reference,partner_invoice_reference,amount_ex_vat,vat_amount,amount_inc_vat)
+    VALUES(${literal(invoiceId)},${literal(companyId)},${literal(customerId)},'manual','issued','SEK','2026-11-02T08:00:00Z',${literal('F-' + invoiceId.slice(0, 8))},${literal('ref-' + invoiceId)},${literal('partner-' + invoiceId)},300.00,75.00,375.00);
     INSERT INTO public.customer_invoice_lines(id,company_id,invoice_id,description,amount_ex_vat,vat_amount,amount_inc_vat,vat_rate,sort_order)
     VALUES(${literal(lineId)},${literal(companyId)},${literal(invoiceId)},'El',200.00,50.00,250.00,0.25,1),
           (${literal(feeId)},${literal(companyId)},${literal(invoiceId)},'Fast avgift',100.00,25.00,125.00,0.25,2);

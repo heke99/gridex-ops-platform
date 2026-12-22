@@ -100,8 +100,8 @@ describe('API-150 portal documents page v2 is stable across power-of-attorney wi
  const poa=(id:string)=>`INSERT INTO public.powers_of_attorney(id,company_id,customer_id) VALUES ('${id}','${CO}','${CU}');`
  const doc=(id:string,poaId:string|null,at:string)=>`INSERT INTO public.customer_documents(id,company_id,customer_id,document_type,status,title,file_name,mime_type,file_size_bytes,power_of_attorney_id,created_at)
   VALUES ('${id}','${CO}','${CU}','power_of_attorney','active','t','f.pdf','application/pdf',1,${poaId?`'${poaId}'`:'NULL'},'${at}');`
- const auth=(id:string,poaId:string,at:string)=>`INSERT INTO public.customer_authorization_documents(id,company_id,customer_id,document_type,status,title,file_name,mime_type,file_size_bytes,power_of_attorney_id,created_at,uploaded_at)
-  VALUES ('${id}','${CO}','${CU}','power_of_attorney','active','t','a.pdf','application/pdf',1,'${poaId}','${at}','${at}');`
+ const auth=(id:string,poaId:string,at:string)=>`INSERT INTO public.customer_authorization_documents(id,company_id,customer_id,document_type,status,title,file_name,file_path,mime_type,file_size_bytes,power_of_attorney_id,created_at,uploaded_at)
+  VALUES ('${id}','${CO}','${CU}','power_of_attorney','active','t','a.pdf','${CO}/${id}/a.pdf','application/pdf',1,'${poaId}','${at}','${at}');`
  const page=(cursor:string,limit=2)=>`SELECT to_jsonb(r) FROM public.portal_customer_documents_page_v2('${CO}','${CU}',${cursor},${limit}) r;`
  const D=(n:number)=>`d0000000-0000-4000-8000-00000000000${n}`
  const seed=fixture('')+poa(P1)+poa(P2)
