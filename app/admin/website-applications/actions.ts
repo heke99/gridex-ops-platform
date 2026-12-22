@@ -7,6 +7,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireAdminAccess, requireCompanyOperationalActionAccess, requirePlatformAdminActionAccess, isPlatformAdminContext } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { logAdminActionAndUsage, logUsageEvent } from '@/lib/audit/actionLogger'
 import { assessWebsiteApplicationReadiness, cleanReviewText, customerIntakeStatusForReadiness } from '@/lib/website/applicationReview'
 import { repairWebsiteCustomerApplication } from '@/lib/website/customerApplications'
@@ -489,10 +490,11 @@ async function planApplicationSite(application: ApplicationRecord, payload: Reco
   if (asBooleanLike(payload.facility_data_verified)) common.facility_data_verified_at = new Date().toISOString()
   if (application.customer_site_id) {
     // The review writes the whole metadata object, so the site's other keys are kept here.
-    const { data, error } = await supabaseService.from('customer_sites').select('metadata')
-      .eq('company_id', application.company_id).eq('id', application.customer_site_id).maybeSingle()
+    const { data, error } = await (tenantDb(application.company_id).from('customer_sites').select('metadata') as ReturnType<ReturnType<typeof supabaseService.from>['select']>)
+      .eq('id', application.customer_site_id).maybeSingle()
     if (error) throw error
-    return { ...common, metadata: { ...(isRecord(data?.metadata) ? data.metadata : {}), ...supplyStart.metadata } }
+    const stored = (data as { metadata?: unknown } | null)?.metadata
+    return { ...common, metadata: { ...(isRecord(stored) ? stored : {}), ...supplyStart.metadata } }
   }
   return {
     ...common,

@@ -1500,13 +1500,14 @@ async function syncFacilityData(input: {
 
   // How the supply starts is only written when the payload says something about it,
   // and a type that is already chosen is kept when the payload states none.
-  const currentSite = await supabaseService.from('customer_sites').select('metadata')
-    .eq('company_id', input.client.company_id).eq('customer_id', input.identity.customer_id).eq('id', siteId).maybeSingle()
+  const currentSite = await (tenantDb(input.client.company_id).from('customer_sites').select('metadata') as ScopedQuery)
+    .eq('customer_id', input.identity.customer_id).eq('id', siteId).maybeSingle()
   if (currentSite.error && !isMissingPortalSchemaError(currentSite.error)) throw currentSite.error
+  const currentSiteRow = currentSite.data as { metadata?: unknown } | null
   const statesStart = Boolean(clean(facility.start_type) || clean(facility.move_in_date) || clean(facility.requested_start_date))
   const supplyStart = statesStart
     ? supplyStartFieldsFromEntry({
-        type: parseSupplyStartType(facility.start_type) ?? chosenSupplyStartType(currentSite.data),
+        type: parseSupplyStartType(facility.start_type) ?? chosenSupplyStartType(currentSiteRow),
         moveInDate: clean(facility.move_in_date),
         requestedStartDate: clean(facility.requested_start_date),
       })
@@ -1517,10 +1518,10 @@ async function syncFacilityData(input: {
   const sitePayload: JsonRecord = nonNull({
     facility_id: facilityId,
     metadata: {
-      ...asRecord(currentSite.data?.metadata),
+      ...asRecord(currentSiteRow?.metadata),
       ...input.baseMetadata,
       ...asRecord(facility.metadata),
-      ...supplyStartMetadata(currentSite.data, supplyStart),
+      ...supplyStartMetadata(currentSiteRow, supplyStart),
       facility_synced_at: now,
       claimed_grid_owner_id: clean(facility.claimed_grid_owner_id) ?? clean(facility.grid_owner_id),
       claimed_grid_area_code: clean(facility.grid_area_code),

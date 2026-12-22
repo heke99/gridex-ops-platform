@@ -2,6 +2,7 @@
 import { parseSupplyStartType, supplyStartFieldsFromEntry } from "@/lib/operations/supplyStartType";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
+import { tenantDb } from "@/lib/supabase/tenantDb";
 import { normaliseGridAreaCode, resolveEnergyContext } from "@/lib/energy/resolver";
 import { loadBoundEnergyResolution } from "@/lib/energy/resolutionBinding";
 import { normalizeGridOwnerIdToOps } from "@/lib/grid-owners/platformGridOwnerResolver";
@@ -266,15 +267,14 @@ export async function patchWebsiteSiteCanonicalFields(
     status: "active",
   });
   if (Object.keys(patch).length <= 1) return;
-  const current = await supabaseService
+  const current = await (tenantDb(companyId)
     .from("customer_sites")
-    .select("metadata")
-    .eq("company_id", companyId)
+    .select("metadata") as ReturnType<ReturnType<typeof supabaseService.from>["select"]>)
     .eq("customer_id", customerId)
     .eq("id", siteId)
     .maybeSingle();
   if (current.error) throw current.error;
-  const stored: unknown = current.data?.metadata;
+  const stored: unknown = (current.data as { metadata?: unknown } | null)?.metadata;
   const storedMetadata = stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {};
   patch.metadata = { ...storedMetadata, ...websiteSupplyStart(input).metadata };
   // A stated switch has no move-in date, also when the site had one before.

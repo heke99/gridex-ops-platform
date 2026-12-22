@@ -669,8 +669,7 @@ export default function CustomerIntakeForm({
         {state.status === "error" && state.message ? (
           <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
             <p className="font-semibold">
-              Kunden kunde inte sparas på grund av ett tekniskt eller
-              formatmässigt fel.
+              {state.errorTitle ?? "Kunden har inte sparats"}
             </p>
             <p className="mt-1">{state.message}</p>
           </div>
@@ -1433,8 +1432,8 @@ export default function CustomerIntakeForm({
               className={inputClassName(state, "signedPowerOfAttorneyCoverage")}
             >
               <option value="">Välj när en fullmakt laddas upp</option>
-              <option value="supplier_switch">Byte av elleverantör och att hämta uppgifter från nätägaren</option>
-              <option value="information">Bara att hämta uppgifter, inte byte av elleverantör</option>
+              <option value="supplier_switch">Byte av elleverantör och att hämta uppgifter från nätägare och nuvarande elleverantör</option>
+              <option value="information">Bara att hämta uppgifter från nätägare och nuvarande elleverantör, inte byte</option>
             </select>
             <FieldError state={state} name="signedPowerOfAttorneyCoverage" />
           </label>
@@ -1477,39 +1476,6 @@ export default function CustomerIntakeForm({
               Uppgifterna i fakturan används som förslag. Anläggnings-ID,
               nätägare och nätområde bekräftas sedan med nätägaren.
             </span>
-          </label>
-
-          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
-            <span className="text-slate-700">Fullmaktsstatus</span>
-            <select
-              name="authorizationStatus"
-              defaultValue={state.values.authorizationStatus ?? "missing"}
-              className={inputClassName(state, "authorizationStatus")}
-            >
-              <option value="missing">Fullmakt saknas</option>
-              <option value="draft">Fullmakt skapad</option>
-              <option value="sent">Fullmakt skickad</option>
-              <option value="signed">Fullmakt signerad</option>
-              <option value="expired">Fullmakt utgången</option>
-              <option value="revoked">Fullmakt avvisad/återkallad</option>
-            </select>
-            <FieldError state={state} name="authorizationStatus" />
-          </label>
-
-          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
-            <span className="text-slate-700">Kundbekräftelse</span>
-            <select
-              name="customerConfirmationStatus"
-              defaultValue={
-                state.values.customerConfirmationStatus ?? "pending"
-              }
-              className={inputClassName(state, "customerConfirmationStatus")}
-            >
-              <option value="pending">Väntar</option>
-              <option value="confirmed">Bekräftad</option>
-              <option value="rejected">Nekad</option>
-            </select>
-            <FieldError state={state} name="customerConfirmationStatus" />
           </label>
 
           <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
@@ -1635,7 +1601,7 @@ export default function CustomerIntakeForm({
 
           <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
             <span className="text-slate-700">
-              Standardval för uppgiftsbegäran
+              Vem ska få frågan om uppgifter?
             </span>
             <select
               name="postCreateRequestTarget"
@@ -1646,6 +1612,9 @@ export default function CustomerIntakeForm({
               <option value="current_supplier">Nuvarande leverantör</option>
               <option value="both">Båda</option>
             </select>
+            <span className="text-xs text-slate-600">
+              Förvalt i nästa steg. Vad fullmakten omfattar väljer du där den laddas upp.
+            </span>
             <FieldError state={state} name="postCreateRequestTarget" />
           </label>
 
