@@ -67,6 +67,8 @@ function from(name: string) {
   const query = {
     select: () => query, order: () => query,
     limit: (n: number) => { limit = ` LIMIT ${n}`; return query },
+    // Pages of two rows, so that a reader that stops at the first page is seen.
+    range: (first: number) => { limit = ` ORDER BY id LIMIT 2 OFFSET ${first}`; return query },
     eq: (key: string, value: unknown) => { where.push(`${key}=${bind(value)}`); return query },
     is: (key: string, value: null) => { where.push(`${key} IS ${value}`); return query },
     in: (key: string, list: unknown[]) => { where.push(`${key} IN (${list.map(bind).join(',')})`); return query },
@@ -109,7 +111,7 @@ beforeAll(async () => {
     CREATE FUNCTION public.gridex_actor_has_company_permission(a uuid,c uuid,p text) RETURNS boolean LANGUAGE sql AS $$ SELECT a<>'${outsider}'::uuid $$;
     CREATE TABLE public.ediel_messages(id uuid PRIMARY KEY,company_id uuid NOT NULL,direction text NOT NULL,message_standard text NOT NULL,
       message_family text NOT NULL,environment text NOT NULL,raw_payload text NOT NULL,communication_route_id uuid,receiver_ediel_id text,receiver_email text);
-    CREATE TABLE public.ediel_route_profiles(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid,communication_route_id uuid,tls_required boolean DEFAULT true NOT NULL,
+    CREATE TABLE public.ediel_route_profiles(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid,communication_route_id uuid,environment text NOT NULL DEFAULT 'test',tls_required boolean DEFAULT true NOT NULL,
       transport_security_mode text,encryption_mode text DEFAULT 'none',receiver_ediel_id text,receiver_certificate_id uuid,certificate_id uuid);
     CREATE TABLE public.ediel_outbox(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid,ediel_message_id uuid,status text,locked_at timestamptz,current_send_attempt_id uuid);
     ${table('ediel_certificates')} ALTER TABLE public.ediel_certificates ADD PRIMARY KEY(id);
@@ -486,6 +488,24 @@ describe('TR.15 one directory search per address and hour', () => {
     await registered('long'); asked.length = 0
     await refreshExpiringRecipientCertificates({ ports: { ...supabaseProactiveRefreshPorts(), findGridOwnerId: async (_company, edielId) => { asked.push(edielId); return null } } })
     expect(asked).toEqual(['44444'])
+  })
+  it('the daily job remembers a revoked certificate shared by the platform for each company with a route to the receiver', async () => {
+    authority = { companyId: A, environment: 'production', receiverEdielId: RECEIVER, registrationId: uid(70), registerVersion: '1', originalReference: 'synthetic', originalSha256: 'a'.repeat(64), authorizationReference: 'synthetic',
+      validFrom: past, validTo: future, intermediates: [], ...trust, recipientFingerprints: [createHash('sha256').update(certs.withdrawn.der).digest('hex')] }
+    for (const owner of ['33333', '44444', '55555']) await registered('long', { owner_ediel_id: owner })
+    await registered('withdrawn', { company_id: null, scope: 'platform_shared' })
+    const ports = { ...supabaseProactiveRefreshPorts(), findGridOwnerId: async () => null }
+    const remembered = () => q('SELECT company_id FROM gridex_certificate_trust.recipient_revocations')
+    try {
+      await refreshExpiringRecipientCertificates({ ports }); expect(await remembered()).toEqual([])
+      await q(`INSERT INTO public.ediel_route_profiles(company_id,receiver_ediel_id,environment) VALUES($1,$2,'production'),($1,$2,'production'),($1,'33333','production')`, [A, RECEIVER])
+      expect((await refreshExpiringRecipientCertificates({ ports })).errors).toEqual([]); expect(await remembered()).toEqual([{ company_id: A }])
+      await q("UPDATE public.ediel_certificates SET valid_to=$1,certificate_valid_to=$1 WHERE company_id IS NULL", [past])
+      const decision = (companyId: string) => recipientPlaintextDecision({ companyId, receiverEdielId: RECEIVER, routeCertificateId: null, receiverSubaddress: null, smtpEmail: EMAIL })
+      expect(await decision(A)).toBe('revoked')
+      // The list has gone, or has been replaced: what was seen still holds.
+      authority = null; expect(await decision(A)).toBe('revoked'); expect(await decision(B)).toBe('plaintext')
+    } finally { await db.exec('DELETE FROM public.ediel_route_profiles') }
   })
   it('the lead time is a setting with 30 days as default, the same in the daily job', async () => {
     const rows = [{ company_id: A, owner_ediel_id: RECEIVER, valid_to: new Date(Date.now() + 20 * 86_400_000).toISOString(), environment: 'production', status: 'active' }]

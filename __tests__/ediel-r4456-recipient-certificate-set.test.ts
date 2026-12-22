@@ -21,6 +21,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     const rows = () => (io.tables[table] ?? []).filter(row => filters.every(filter => filter(row)))
     const query = {
       select: () => query, order: () => query, limit: () => query,
+      range: async (from: number, to: number) => ({ data: rows().slice(from, to + 1), error: null }),
       eq: (key: string, value: unknown) => { filters.push(row => row[key] === value); return query },
       is: (key: string, value: unknown) => { filters.push(row => row[key] === value); return query },
       in: (key: string, values: unknown[]) => { filters.push(row => values.includes(row[key])); return query },

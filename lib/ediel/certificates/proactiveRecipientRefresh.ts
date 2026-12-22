@@ -66,14 +66,32 @@ export async function refreshExpiringRecipientCertificates(input: { ports?: Proa
   return { due: due.length, refreshed: refreshed.length, skipped: skipped.length, errors }
 }
 
+type Page = PromiseLike<{ data: unknown[] | null; error: unknown }>
+/** Every row, a page at a time: the API cuts a longer answer without saying so. */
+async function readAll<T>(page: (from: number, to: number) => Page): Promise<T[]> {
+  const rows: T[] = []
+  for (;;) {
+    const { data, error } = await page(rows.length, rows.length + 999)
+    if (error) throw error
+    rows.push(...(data ?? []) as T[])
+    if ((data ?? []).length === 0) return rows
+  }
+}
+
 export function supabaseProactiveRefreshPorts(): ProactiveRefreshPorts {
   return {
     async listRecipientCertificates() {
       // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: den dagliga förnyelsen listar alla bolags mottagarcertifikat; varje rad förnyas sedan per bolag och nätägare.
-      const { data, error } = await supabaseService.from('ediel_certificates').select('company_id,owner_ediel_id,valid_to,environment,status')
-        .eq('usage', 'outbound_recipient').in('purpose', ['encryption', 'both']).in('status', RECIPIENT_CERTIFICATE_READ_STATUSES).limit(5000)
-      if (error) throw error
-      return (data ?? []) as RecipientCertificateRow[]
+      const rows = await readAll<RecipientCertificateRow>((from, to) => supabaseService.from('ediel_certificates').select('company_id,owner_ediel_id,valid_to,environment,status')
+        .eq('usage', 'outbound_recipient').in('purpose', ['encryption', 'both']).in('status', RECIPIENT_CERTIFICATE_READ_STATUSES).order('id').range(from, to))
+      const shared = rows.filter(row => !row.company_id && row.owner_ediel_id)
+      if (!shared.length) return rows
+      // A certificate shared by the platform is judged for every company with a route to its receiver, as when sending.
+      const routes = await readAll<{ company_id: string | null; receiver_ediel_id: string | null; environment: string | null }>((from, to) => supabaseService.from('ediel_route_profiles')
+        .select('company_id,receiver_ediel_id,environment').in('receiver_ediel_id', [...new Set(shared.map(row => row.owner_ediel_id!))]).order('id').range(from, to))
+      const used = new Map(routes.filter(route => route.company_id).map(route => [`${route.company_id}|${route.receiver_ediel_id}|${route.environment}`, route]))
+      return [...rows, ...[...used.values()].flatMap(route => shared.filter(row => row.owner_ediel_id === route.receiver_ediel_id && (row.environment ?? 'production') === route.environment)
+        .map(row => ({ ...row, company_id: route.company_id })))]
     },
     async onlyRevoked({ companyId, edielId, environment }) {
       const { data, error } = await supabaseService.from('ediel_certificates').select('public_certificate_pem,valid_to')
