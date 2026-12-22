@@ -61,7 +61,9 @@ async function requireCurrentActor(client: ServiceClient, job: ClaimedJob, expec
   if (error) throw error
   if (!company || company.id !== job.company_id || company.is_active === false
     || !isCompanyWritableInTenantWorkspace(company.status)) throw forbidden()
-  await requireSwitchOrderer(client, job.company_id, orderedBy)
+  // The account's own orders (web applications) stand still for the same set-up fault, and say so in the same way.
+  if (isSwitchPerson(orderedBy)) await requireSwitchOrderer(client, job.company_id, orderedBy)
+  else await requireAutomationAccountInCompany(job.company_id)
   let actorUserId = orderedBy
   if (!await hasPermission(client, job.company_id, orderedBy, 'communication.write')) {
     actorUserId = await requireAutomationAccountInCompany(job.company_id)

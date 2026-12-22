@@ -201,6 +201,12 @@ it.each([
   expect(await automationAccountGap(id(2), automation)).toContain(missing)
   expect(io.writes).toEqual([])
 })
+it('says the same when the account carries out a web application of its own and is missing in the company', async () => {
+  job.created_by = null; io.tables.customer_operation_jobs[0].created_by = null; hireAutomation(id(20))
+  const error = await processSupplierSwitch(job).catch((reason: unknown) => reason)
+  expect(isAutomationConfigurationError(error)).toBe(true)
+  expect((error as Error).message).toContain('inte en aktiv användare i bolaget')
+})
 it('stops the automation account when the orderer loses switching.write before the switch starts', async () => {
   io.lacks[id(7)] = ['communication.write']; hireAutomation()
   const authority = await capability()
