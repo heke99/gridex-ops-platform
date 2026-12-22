@@ -84,7 +84,7 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
   let corrected = 0
   try {
     const partition = await partitionCorrectedExportRows(companyId, items)
-    items = partition.allowed
+    void partition.allowed
     corrected = partition.corrected.length
   } catch {
     return new NextResponse('Kontrollen av rättade mätvärden kunde inte göras. Ingen fil skapades.', {
