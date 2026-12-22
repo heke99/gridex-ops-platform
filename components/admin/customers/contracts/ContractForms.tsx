@@ -48,6 +48,7 @@ import {
 import { saveContractWithFeedbackAction } from "@/app/admin/customers/[id]/contracts/[contractId]/signature/actions";
 
 import { ContractEditFeedbackForm } from "./ContractEditFeedbackForm";
+import { SupplierTerminationFields } from "./SupplierTerminationFields";
 import {usesAtomicUnsignedEdit, unsignedRevisionBlocker} from "@/lib/customer-contracts/revision";
 
 function pricingReadOnly(contract: CustomerContractRow) {
@@ -401,6 +402,7 @@ function TerminationFields({
           </select>
         </Field>
       </div>
+      <SupplierTerminationFields />
 
       <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-slate-50 px-3 py-3 text-xs text-slate-700 ">
@@ -1014,6 +1016,7 @@ export function EditContractForm({
             className={inputClassName()}
           />
         </Field>
+        <SupplierTerminationFields />
 
         <div className="flex justify-end">
           <button className="inline-flex items-center rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 ">

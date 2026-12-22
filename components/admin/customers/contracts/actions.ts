@@ -6,6 +6,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { redirect } from 'next/navigation'
+import { checkSupplierTermination, supplierTerminationRefusal } from '@/lib/customer-contracts/supplierTermination'
 import { toInternalContractCreateError } from '@/lib/customer-contracts/internalPublicationRpcError'
 import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
 import { importSignedAgreementForContract } from '@/lib/customer-contracts/importSignedAgreement'
@@ -408,6 +409,7 @@ export async function logContractEventAction(formData: FormData) {
   }
 
   const { companyId } = await loadCustomerTenantContext(customerId, guard)
+  const terminationInitiator = await checkSupplierTermination({ companyId, customerId, contractId: customerContractId, eventType, formData, actorUserId: user.id })
   await assertContractTenant({ companyId, customerId, contractId: customerContractId })
 
   await addCustomerContractEvent({
@@ -417,6 +419,7 @@ export async function logContractEventAction(formData: FormData) {
     eventType,
     note,
     happenedAt,
+    ...(terminationInitiator.termination_initiator ? { metadata: terminationInitiator } : {}),
     actorUserId: user.id,
   })
 
@@ -1122,6 +1125,11 @@ async function updateSealedContractFromCustomerCard(params: {
   }
   const terminalEvent = statusChanged && (nextStatus === 'terminated' || nextStatus === 'cancelled') ? nextStatus : null
 
+  const terminationInitiator = await checkSupplierTermination({
+    companyId, customerId, contractId, formData, actorUserId,
+    eventType: terminalEvent ?? (nextNotice && !previousNotice ? 'termination_notice_received' : null),
+  })
+
   let lifecycleWriteSucceeded = false
   try {
     if (nextNotice && !previousNotice) {
@@ -1133,7 +1141,7 @@ async function updateSealedContractFromCustomerCard(params: {
         eventType: 'termination_notice_received',
         happenedAt: nextNotice,
         note: 'Uppsägning registrerad från kundkortet',
-        metadata: { terminationReason },
+        metadata: { terminationReason, ...terminationInitiator },
         actorUserId,
       })
       lifecycleWriteSucceeded = true
@@ -1149,6 +1157,7 @@ async function updateSealedContractFromCustomerCard(params: {
         note: terminalEvent === 'terminated' ? 'Avtal avslutat från kundkortet' : 'Avtal avbrutet från kundkortet',
         metadata: {
           previousStatus: before.status,
+          ...terminationInitiator,
           ...(terminationReason ? { termination_reason: terminationReason, reason_code: terminationReason } : {}),
         },
         actorUserId,
@@ -1187,7 +1196,7 @@ async function updateSealedContractFromCustomerCard(params: {
     if (lifecycleWriteSucceeded) {
       throw new Error('Avtalsändringens utfall kunde inte bekräftas. Ladda om kundkortet och kontrollera de sparade uppgifterna innan du försöker igen.', { cause: error })
     }
-    throw controlledContractUpdateError(error)
+    throw supplierTerminationRefusal(error) ?? controlledContractUpdateError(error)
   }
   revalidatePath(`/admin/customers/${customerId}`)
 }
