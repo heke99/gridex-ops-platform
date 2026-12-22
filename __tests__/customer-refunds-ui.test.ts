@@ -25,17 +25,18 @@ import CustomerRefundsCard from '@/components/admin/customers/CustomerRefundsCar
 import { decideCustomerRefundAction } from '@/app/admin/customers/[id]/customer-refund-actions'
 import { pendingCreditStatusText } from '@/lib/billing/creditDisplay'
 import { parseCustomerCreditBalanceRow } from '@/lib/billing/customerCreditBalance'
+import { customerRefundsPath } from '@/lib/customer-contracts/withdrawalDecision'
 import { openCreditRefundTasks } from '@/lib/billing/customerRefunds'
 import { createManualInvoiceLine, ManualInvoiceLineError } from '@/lib/billing/manualInvoiceLines'
 
 const company = viewer.companyId, other = '99520000-0000-4000-8000-000000000009', customer = '99520000-0000-4000-8000-000000000002', refundId = '99520000-0000-4000-8000-000000000004'
 const open: Row = { id: refundId, source_type: 'credit_note', amount_inc_vat: '500.00', reason: 'Kreditnota KR-000001. Kunden får ingen fler faktura.', due_on: null, status: 'open',
-  created_at: '2026-12-22T08:00:00Z', decided_by_label: null, decided_at: null, decision_note: null }
-const paid: Row = { ...open, id: '99520000-0000-4000-8000-000000000005', status: 'paid', decided_by_label: 'Anna Andersson', decided_at: '2026-12-22T09:00:00Z', decision_note: 'Bankreferens 123' }
+  created_at: '2026-12-22T08:00:00Z', paid_on: null, decided_by_label: null, decided_at: null, decision_note: null }
+const paid: Row = { ...open, id: '99520000-0000-4000-8000-000000000005', status: 'paid', paid_on: '2026-12-21', decided_by_label: 'Anna Andersson', decided_at: '2026-12-22T09:00:00Z', decision_note: 'Bankreferens 123' }
 const render = async () => { const card = await CustomerRefundsCard({ companyId: company, customerId: customer, canReadBilling: true }); return card ? renderToStaticMarkup(card) : null }
 const submit = (over: Record<string, string> = {}) => {
   const form = new FormData()
-  for (const [key, value] of Object.entries({ company_id: company, customer_id: customer, refund_id: refundId, decision: 'paid', note: ' Bankreferens 123 ', ...over })) form.set(key, value)
+  for (const [key, value] of Object.entries({ company_id: company, customer_id: customer, refund_id: refundId, decision: 'paid', note: ' Bankreferens 123 ', paid_on: '2026-12-21', paid_amount: '500,00', ...over })) form.set(key, value)
   return decideCustomerRefundAction({ status: 'idle', message: '' }, form)
 }
 beforeEach(() => { Object.assign(io, { calls: [], reads: [], rows: [open], rpc: null, readError: null, may: true }) })
@@ -55,8 +56,12 @@ describe('refunds on the customer card', () => {
     const html = (await render())!
     expect(io.reads).toEqual([`${company}/customer_refunds/customer_id=${customer}`])
     expect(html).toMatch(/500,00\s*kr/)
-    expect(html.indexOf('Ska betalas ut')).toBeLessThan(html.indexOf('Utbetald<'))
-    expect(html).toContain('2026-12-22 Anna Andersson: Bankreferens 123')
+    expect(html.indexOf('Ska betalas ut')).toBeLessThan(html.indexOf('Utbetald 2026'))
+    expect(html).toContain('Registrerad 2026-12-22 av Anna Andersson: Bankreferens 123')
+    expect(html).toContain('Utbetald 2026-12-21')
+    expect(html).toContain('id="aterbetalningar"')
+    expect(html).toMatch(/type="date" name="paid_on"|name="paid_on"/)
+    expect(customerRefundsPath(customer)).toBe(`/admin/customers/${customer}?tab=billing-metering#aterbetalningar`)
     expect(html.match(/<form/g)).toHaveLength(1)
     io.may = false
     expect(await render()).not.toContain('<form')
@@ -74,10 +79,12 @@ describe('refunds on the customer card', () => {
   it('registers the payment with the signed-in person, only in the selected company', async () => {
     io.rpc = { data: { refundId, status: 'paid', existing: false }, error: null }
     expect(await submit()).toEqual({ status: 'success', message: 'Återbetalningen är registrerad som betald.' })
-    expect(io.calls).toEqual([{ name: 'gridex_decide_customer_refund_v1', args: { p_company_id: company, p_customer_id: customer, p_refund_id: refundId, p_actor_user_id: viewer.userId, p_decision: 'paid', p_note: 'Bankreferens 123' } }])
+    expect(io.calls).toEqual([{ name: 'gridex_decide_customer_refund_v2', args: { p_company_id: company, p_customer_id: customer, p_refund_id: refundId, p_actor_user_id: viewer.userId, p_decision: 'paid', p_note: 'Bankreferens 123', p_paid_on: '2026-12-21', p_paid_amount: '500.00' } }])
     io.calls = []
     expect((await submit({ company_id: other })).message).toBe('Välj kundens bolag först.')
     expect((await submit({ note: ' ' })).message).toBe('Skriv en kort anteckning (högst 1 000 tecken).')
+    expect((await submit({ paid_on: '' })).message).toContain('Ange dagen då pengarna betalades ut')
+    expect((await submit({ paid_amount: '5e2' })).message).toContain('Beloppet stämmer inte')
     expect((await submit({ decision: 'delete' })).status).toBe('error')
     io.may = false
     expect((await submit()).message).toBe('Du saknar behörighet att besluta om återbetalningar i bolaget.')

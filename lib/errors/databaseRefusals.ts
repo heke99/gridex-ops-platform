@@ -142,10 +142,12 @@ const REFUSALS: Record<string, Entry> = {
   withdrawal_settlement_not_found: 'Det finns inget beslut att ta för avtalet. Ladda om kundkortet och kontrollera att ångern är registrerad.',
 
   // Refunds and credits
+  customer_refund_amount_mismatch: 'Beloppet stämmer inte med återbetalningen. Betala ut hela beloppet och ange det som det står på kundkortet.',
   customer_refund_changed: 'Det finns redan en återbetalning för samma sak med ett annat belopp. Ladda om kundkortet och kontrollera den.',
   customer_refund_credit_already_deducted: 'Kreditnotan är redan avdragen på en faktura och kan inte också betalas ut.',
   customer_refund_credit_in_other_refund: 'Kreditnotan ingår redan i en annan återbetalning till kunden.',
   customer_refund_forbidden: 'Du saknar behörighet att besluta om återbetalningar i bolaget.',
+  customer_refund_paid_on_in_future: 'Ange dagen då pengarna betalades ut. Den kan inte ligga framåt i tiden.',
   customer_refund_source_missing: 'Det som ska betalas tillbaka hittades inte för kunden. Ladda om kundkortet.',
   customer_refund_state_changed: 'Återbetalningen har redan beslutats. Ladda om kundkortet.',
   credit_deduction_has_refund: 'Kreditnotan ska betalas tillbaka till kunden och dras därför inte av på fakturan. Ladda om sidan och försök igen.',

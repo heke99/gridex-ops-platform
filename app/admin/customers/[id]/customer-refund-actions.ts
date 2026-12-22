@@ -24,7 +24,8 @@ export async function decideCustomerRefundAction(_previous: CustomerRefundAction
     const companyId = scope.companyId ?? (scope.isPlatformAdmin ? cardCompanyId : null)
     if (!companyId || companyId.toLowerCase() !== cardCompanyId.toLowerCase()) return { status: 'error', message: 'Välj kundens bolag först.' }
     const { userId } = await requireCompanyOperationalActionAccess(companyId, [CUSTOMER_REFUND_PERMISSION])
-    await decideCustomerRefund({ companyId, customerId, refundId: field(formData, 'refund_id'), actorUserId: userId, decision, note: field(formData, 'note') })
+    await decideCustomerRefund({ companyId, customerId, refundId: field(formData, 'refund_id'), actorUserId: userId, decision, note: field(formData, 'note'),
+      paidOn: field(formData, 'paid_on'), paidAmount: field(formData, 'paid_amount') })
     revalidatePath(`/admin/customers/${customerId}`)
     return { status: 'success', message: decision === 'paid' ? 'Återbetalningen är registrerad som betald.' : 'Återbetalningen är avbruten.' }
   } catch (error) {

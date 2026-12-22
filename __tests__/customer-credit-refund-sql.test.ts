@@ -36,8 +36,8 @@ const states = async () => Object.fromEntries((await asRole<{ credit_number: str
   'select * from public.gridex_customer_credit_balance_v2($1,$2)', [A, customer])).map(row => [row.credit_number, `${row.deduction_state} ${row.deductible}`]))
 const request = (type: string, source: string, amount: number | null, o: Json = {}) => service<Json>('public.gridex_request_customer_refund_v1($1,$2,$3,$4,$5,$6,$7,$8::date,$9,$10,$11)',
   [o.company ?? A, o.customer ?? customer, o.contract === undefined ? oldContract : o.contract, type, source, amount, 'Kunden ska få tillbaka pengarna.', o.due ?? null, o.actor ?? null, o.invoices ?? [], o.notes ?? []])
-const decideRefund = (refund: unknown, decision: string, actor = staff, text: string | null = 'Bankreferens 123') =>
-  service<Json>('public.gridex_decide_customer_refund_v1($1,$2,$3,$4,$5,$6)', [A, customer, refund, actor, decision, text])
+const decideRefund = (refund: unknown, decision: string, actor = staff, text: string | null = 'Bankreferens 123', paidOn: string | null = decision === 'paid' ? '2026-12-20' : null, amount: number | null = decision === 'paid' ? 500 : null) =>
+  service<Json>('public.gridex_decide_customer_refund_v2($1,$2,$3,$4,$5,$6,$7::date,$8)', [A, customer, refund, actor, decision, text, paidOn, amount])
 const allocate = (target: string) => db.query(`insert into gridex_invoice_groups.single_credit_allocations (company_id, credit_note_id, original_invoice_id, vat_rate, row_reference, target_invoice_id, target_item_id, dispatch_entry_id,
     amount_ex_vat, vat_amount, amount_inc_vat) values ($1,$2,$3,0.25,'KR-000001-1',$4,$4,$4,-400,-100,-500)`, [A, note, original, target])
 const endContracts = async () => {
@@ -125,7 +125,14 @@ describe('a credit note without a coming invoice is paid back', () => {
     expect(refund).toMatchObject({ status: 'open', amountIncVat: '500.00', existing: false })
     await refused(() => decideRefund(refund.refundId, 'paid', clerk), 'customer_refund_forbidden')
     await refused(() => decideRefund(refund.refundId, 'paid', staff, ' '), 'customer_refund_input_invalid')
+    await refused(() => decideRefund(refund.refundId, 'paid', staff, 'x', null), 'customer_refund_input_invalid')
+    await refused(() => decideRefund(refund.refundId, 'paid', staff, 'x', '2026-12-20', null), 'customer_refund_input_invalid')
+    await refused(() => decideRefund(refund.refundId, 'cancelled', staff, 'x', '2026-12-20', 500), 'customer_refund_input_invalid')
+    await refused(() => decideRefund(refund.refundId, 'paid', staff, 'x', '2999-01-01'), 'customer_refund_paid_on_in_future')
+    await refused(() => decideRefund(refund.refundId, 'paid', staff, 'x', '2026-12-20', 499.99), 'customer_refund_amount_mismatch')
     expect(await decideRefund(refund.refundId, 'paid')).toMatchObject({ status: 'paid', existing: false })
+    expect((await rows(`select paid_on::text, decided_by from public.customer_refunds where id = $1`, [refund.refundId]))[0]).toEqual({ paid_on: '2026-12-20', decided_by: staff })
+    await refused(() => decideRefund(refund.refundId, 'paid', staff, 'x', '2026-12-19'), 'customer_refund_state_changed')
     expect(await decideRefund(refund.refundId, 'paid')).toMatchObject({ status: 'paid', existing: true })
     await refused(() => decideRefund(refund.refundId, 'cancelled'), 'customer_refund_state_changed')
     expect((await rows(`select status from public.customer_operation_tasks where id = $1`, [refund.taskId]))[0].status).toBe('done')

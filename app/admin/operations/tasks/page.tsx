@@ -1,4 +1,4 @@
-import { WITHDRAWAL_FOLLOWUP_TASK_TYPE, withdrawalDecisionHref } from '@/lib/customer-contracts/withdrawalDecision'
+import { customerRefundsPath, WITHDRAWAL_FOLLOWUP_TASK_TYPE, withdrawalDecisionHref } from '@/lib/customer-contracts/withdrawalDecision'
 import {
  ACTIVE_SUPPLY_END_TASK_STATUSES, SUPPLY_END_REVIEW_READ, SUPPLY_END_TASK_CONFIRMATION_COPY,
  SUPPLY_END_TASK_REVIEW_COPY, SUPPLY_END_TASK_TYPE, SUPPLY_END_TASK_UNVERIFIED_COPY,
@@ -658,10 +658,10 @@ export default async function AdminOperationsTasksPage({
 
  <td className="px-6 py-4">
  {canReadCustomer ? <Link
- href={`/admin/customers/${task.customer_id}`}
+ href={task.task_type === 'customer_refund' ? customerRefundsPath(task.customer_id) : `/admin/customers/${task.customer_id}`}
  className="text-sm font-medium text-slate-700 underline-offset-4 hover:underline "
  >
- Öppna kundkort
+ {task.task_type === 'customer_refund' ? 'Registrera utbetalningen' : 'Öppna kundkort'}
  </Link> : <span className="text-xs text-slate-600">Kundkortet kräver läsbehörighet.</span>}
  </td>
 

@@ -16,6 +16,7 @@ export type CustomerRefund = {
   dueOn: string | null
   status: 'open' | 'paid' | 'cancelled'
   createdAt: string
+  paidOn: string | null
   decidedByLabel: string | null
   decidedAt: string | null
   decisionNote: string | null
@@ -33,10 +34,12 @@ type Fault = { code?: string; message?: string }
 type Rpc = (name: string, args: Row) => PromiseLike<{ data: unknown; error: Fault | null }>
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const COLUMNS = 'id,source_type,amount_inc_vat,reason,due_on,status,created_at,decided_by_label,decided_at,decision_note'
+const COLUMNS = 'id,source_type,amount_inc_vat,reason,due_on,status,created_at,paid_on,decided_by_label,decided_at,decision_note'
 const FAULTS = new Map<string, string>([
   ['customer_refund_forbidden', 'Du saknar behörighet att besluta om återbetalningar i bolaget.'],
   ['customer_refund_input_invalid', 'Skriv en kort anteckning (högst 1 000 tecken).'],
+  ['customer_refund_paid_on_in_future', 'Ange dagen då pengarna betalades ut. Den kan inte ligga framåt i tiden.'],
+  ['customer_refund_amount_mismatch', 'Beloppet stämmer inte med återbetalningen. Betala ut hela beloppet och ange det som det står på kundkortet.'],
   ['customer_refund_source_missing', 'Återbetalningen hittades inte för kunden.'],
   ['customer_refund_state_changed', 'Återbetalningen har redan beslutats. Läs om kundkortet.'],
 ])
@@ -56,7 +59,7 @@ function parse(row: Row): CustomerRefund {
     || typeof row.reason !== 'string' || typeof row.created_at !== 'string') throw new Error('customer_refund_row_invalid')
   return {
     id: row.id, sourceType: row.source_type as CustomerRefund['sourceType'], amountIncVat: amount, reason: row.reason, dueOn: optional(row.due_on),
-    status: row.status as CustomerRefund['status'], createdAt: row.created_at, decidedByLabel: optional(row.decided_by_label),
+    status: row.status as CustomerRefund['status'], createdAt: row.created_at, paidOn: optional(row.paid_on), decidedByLabel: optional(row.decided_by_label),
     decidedAt: optional(row.decided_at), decisionNote: optional(row.decision_note),
   }
 }
@@ -72,18 +75,29 @@ export async function readCustomerRefunds(companyId: string, customerId: string)
   return [...refunds.filter(refund => refund.status === 'open'), ...refunds.filter(refund => refund.status !== 'open')]
 }
 
+/** An amount as staff write it ("1 250,50"), or null when it is not one. */
+function writtenAmount(value: string): string | null {
+  const plain = value.replace(/\s|kr$/g, '').replace(',', '.')
+  return /^\d{1,11}(\.\d{1,2})?$/.test(plain) ? plain : null
+}
+
 /** Registers that the money has been paid out, or that it will not be. */
 export async function decideCustomerRefund(input: {
   companyId: string; customerId: string; refundId: string; actorUserId: string; decision: 'paid' | 'cancelled'; note: string
+  /** Required for a payment, not used for a cancellation. */
+  paidOn: string; paidAmount: string
 }): Promise<{ status: 'paid' | 'cancelled'; existing: boolean }> {
   const note = input.note.trim()
   if (![input.companyId, input.customerId, input.refundId, input.actorUserId].every(value => UUID.test(value))) {
     throw new CustomerRefundError('customer_refund_source_missing', FAULTS.get('customer_refund_source_missing')!)
   }
   if (!note || Array.from(note).length > 1000) throw new CustomerRefundError('customer_refund_input_invalid', FAULTS.get('customer_refund_input_invalid')!)
-  const { data, error } = await rpc(input.companyId)('gridex_decide_customer_refund_v1', {
+  const paid = input.decision === 'paid', amount = paid ? writtenAmount(input.paidAmount) : null
+  const refusal = !paid ? null : !/^\d{4}-\d{2}-\d{2}$/.test(input.paidOn) || Number.isNaN(Date.parse(input.paidOn)) ? 'customer_refund_paid_on_in_future' : amount === null ? 'customer_refund_amount_mismatch' : null
+  if (refusal) throw new CustomerRefundError(refusal, FAULTS.get(refusal)!)
+  const { data, error } = await rpc(input.companyId)('gridex_decide_customer_refund_v2', {
     p_company_id: input.companyId, p_customer_id: input.customerId, p_refund_id: input.refundId, p_actor_user_id: input.actorUserId,
-    p_decision: input.decision, p_note: note,
+    p_decision: input.decision, p_note: note, p_paid_on: paid ? input.paidOn : null, p_paid_amount: amount,
   })
   if (error) {
     const message = FAULTS.get(error.message ?? '')

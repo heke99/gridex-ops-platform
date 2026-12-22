@@ -4,7 +4,7 @@ import { CUSTOMER_REFUND_PERMISSION, readCustomerRefunds, type CustomerRefund } 
 import { isStaffUiExcludedIdentity } from '@/lib/admin/accessModel'
 import { isPlatformAdminContext, requireAdminAccess } from '@/lib/admin/guards'
 import { formatSek } from '@/lib/format/money'
-import { stockholmDateForInstant } from '@/lib/time/stockholm'
+import { currentStockholmCalendarDate, stockholmDateForInstant } from '@/lib/time/stockholm'
 import { SectionCard } from './billing-metering/shared'
 import { CustomerRefundForm } from './CustomerRefundForm'
 
@@ -36,7 +36,7 @@ export default async function CustomerRefundsCard({ companyId, customerId, canRe
   if (refunds?.length === 0) return null
   const mayDecide = refunds?.some(refund => refund.status === 'open') ? await viewerMayDecide(companyId) : false
   return (
-    <section data-testid="customer-refunds">
+    <section id="aterbetalningar" data-testid="customer-refunds" className="scroll-mt-36">
       <SectionCard title="Återbetalningar" description="Belopp som ska betalas tillbaka till kunden. Betala i banken och registrera sedan här. Beloppet dras aldrig också av på en faktura.">
         {refunds === null ? <p className="text-sm text-slate-700" role="status">Återbetalningarna kunde inte läsas just nu.</p> : (
           <ul className="divide-y divide-slate-100">
@@ -44,11 +44,11 @@ export default async function CustomerRefundsCard({ companyId, customerId, canRe
               <li key={refund.id} className="py-3 text-sm text-slate-800">
                 <div className="flex flex-wrap justify-between gap-2 font-semibold text-slate-950">
                   <span>{formatSek(refund.amountIncVat)}</span>
-                  <span>{STATUS[refund.status]}{refund.status === 'open' && refund.dueOn ? ` senast ${refund.dueOn}` : ''}</span>
+                  <span>{STATUS[refund.status]}{refund.paidOn ? ` ${refund.paidOn}` : ''}{refund.status === 'open' && refund.dueOn ? ` senast ${refund.dueOn}` : ''}</span>
                 </div>
                 <p className="mt-1">{refund.reason}</p>
-                {refund.decidedAt ? <p className="mt-1 text-xs text-slate-600">{stockholmDateForInstant(refund.decidedAt)} {refund.decidedByLabel}: {refund.decisionNote}</p> : null}
-                {refund.status === 'open' && mayDecide ? <CustomerRefundForm companyId={companyId} customerId={customerId} refundId={refund.id} /> : null}
+                {refund.decidedAt ? <p className="mt-1 text-xs text-slate-600">Registrerad {stockholmDateForInstant(refund.decidedAt)} av {refund.decidedByLabel}: {refund.decisionNote}</p> : null}
+                {refund.status === 'open' && mayDecide ? <CustomerRefundForm companyId={companyId} customerId={customerId} refundId={refund.id} today={currentStockholmCalendarDate()} /> : null}
               </li>
             ))}
           </ul>

@@ -40,6 +40,9 @@ export function contractWithdrawalSummary(withdrawal: ContractWithdrawal): strin
   return `${start} Ångern kom efter den ordinarie fristen eller så är fristen okänd. Pröva vilken ångerinformation kunden fick före underskriften. Saknas fullständig information kan kunden ångra sig upp till ett år efter fristen.`
 }
 
+/** Where staff register the payment: the billing tab of the customer card. */
+export const customerRefundsPath = (customerId: string) => `/admin/customers/${customerId}?tab=billing-metering#aterbetalningar`
+
 export function withdrawalRefundText(refund: ContractWithdrawal['refunds'][number]): string {
   const amount = kronor(refund.amountIncVat)
   if (refund.status === 'paid') return `${amount} är återbetalt till kunden.`
