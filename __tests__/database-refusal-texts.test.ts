@@ -102,7 +102,7 @@ const NOT_FOR_USERS = new Set(`
   website_portal_access_customer_missing website_portal_identity_pair_required withdrawal_link_not_valid
 `.trim().split(/\s+/))
 // Owned by the parallel invoice and contract change work: reported to the coordinator, not changed here.
-const OWNED_ELSEWHERE = /billing|billed|invoice|capway|credit|preliminary|supply_contract|withdrawal_settlement|manual_line|manual_invoice|terms_change/
+const OWNED_ELSEWHERE = /billing|billed|invoice|capway|credit|preliminary|manual_line|manual_invoice|terms_change/
 
 it('no user-triggered refusal in the 20261222* migrations lacks a text', () => {
   const root = join(__dirname, '..')

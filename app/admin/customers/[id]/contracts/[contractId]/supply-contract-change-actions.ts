@@ -5,6 +5,7 @@ import { unstable_rethrow } from 'next/navigation'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { cancelSupplyContractChange, decideWithdrawnSupplyContract, planSupplyContractChange } from '@/lib/customer-contracts/supplyContractChangeStore'
 import type { WithdrawnSupplyContractDecision } from '@/lib/customer-contracts/supplyContractChange'
+import { databaseRefusal } from '@/lib/errors/databaseRefusals'
 import { loadCustomerTenantContext } from '@/lib/tenant/entityGuards'
 import { isUuid } from '@/lib/validation/uuid'
 
@@ -67,6 +68,8 @@ export async function changeSupplyContractAction(_previous: SupplyContractChange
     return { status: 'refused', message: outcome.message ?? 'Avtalet kunde inte bytas. Granska avtalen.' }
   } catch (error) {
     unstable_rethrow(error)
+    const refusal = databaseRefusal(error)
+    if (refusal) return { status: 'refused', message: refusal.message }
     console.error('[supply-contract-change] staff action failed', { contractId, error: (error as { message?: string } | null)?.message ?? String(error) })
     return { status: 'refused', message: 'Avtalet kunde inte bytas just nu. Inget har ändrats. Försök igen om en stund.' }
   }
