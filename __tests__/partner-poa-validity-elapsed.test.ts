@@ -176,7 +176,7 @@ describe('partner POST /contracts with an ended fullmakt period', () => {
   it('is refused with 422 before any upload or contract registration', async () => {
     const response = await handlePartnerApi(post('contracts', {
       offer_reference: 'offer-synthetic',
-      external_customer_id: 'external_synthetic',
+      external_customer_id: 'external_synthetic', sales_channel: { channel: 'web' },
       customer: { customer_type: 'private', first_name: 'Synthetic', last_name: 'Person', email: 'synthetic@example.invalid', identity_number: '199001011234' },
       site: { address: { street: 'Synthetic street 1', postal_code: '12345', city: 'Synthetic city' } },
       agreement: { accepted: true, accepted_at: ACCEPTED_LONG_AGO, signer_name: 'Synthetic Person', evidence_reference: 'agreement_evidence' },

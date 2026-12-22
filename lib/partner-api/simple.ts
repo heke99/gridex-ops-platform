@@ -40,7 +40,8 @@ import {
   type PartnerMeasurementKey,
 } from './measurementRead'
 import { supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
-import { sendPartnerSigningLink } from './contractSignature'
+import { partnerSale, sendPartnerSigningLink } from './contractSignature'
+import { signingLinkSale } from '@/lib/customer-contracts/apiSalesChannel'
 import { requirePartnerOfferDirection } from './offerDirection'
 import { PARTNER_VISIBLE_INVOICE_STATUSES, calendarDaysInclusive, stockholmDayStartUtc, stockholmInvoiceDate, stockholmNextDayStartUtc } from './partnerTime'
 
@@ -198,6 +199,7 @@ function normalizedError(error: unknown): { status: number; code: string; messag
     [/partner_api_customer_identity_number_required/i, 422, 'soc_id_required', 'soc_id is required for PRIVATE customers.'],
     [/partner_api_customer_organization_number_required/i, 422, 'soc_id_required', 'soc_id is required for COMPANY customers.'],
     [/partner_api_site_address_required/i, 422, 'site_address_required', 'Site address, zip_code and city are required.'],
+    [/sales_channel_evidence_incomplete/i, 422, 'sales_channel_evidence_incomplete', 'sales_channel lacks evidence required for this customer. Check customer_type and send sales_channel.call_at.'],
     [/duplicate key|23505/i, 409, 'resource_conflict', 'The resource already exists.'],
   ]
   const match = known.find(([pattern]) => pattern.test(message))
@@ -830,7 +832,7 @@ async function createContract(request: NextRequest) {
   try {
     const body = await readJsonObject(request, 7 * 1024 * 1024)
     assertNoTenantSelectors(body)
-    ensureKeys(body, ['customer', 'site', 'power_of_attorney', 'send_signing_link'])
+    ensureKeys(body, ['customer', 'site', 'power_of_attorney', 'send_signing_link', 'sales_channel'])
     if (body.send_signing_link !== undefined && typeof body.send_signing_link !== 'boolean') {
       throw new SimplePartnerApiError('send_signing_link must be true or false.', 'send_signing_link_invalid', 422, 'send_signing_link')
     }
@@ -843,6 +845,8 @@ async function createContract(request: NextRequest) {
     const customer = customerInput(customerBody)
     const site = siteInput(siteBody)
     const externalCustomerId = stableExternalCustomerId(context.client.id, request)
+    const { sale, invalid: saleInvalid } = partnerSale(body.sales_channel, {
+      required: sendSigningLink, customerType: customer.customerType, organizationNumber: customer.customerType === 'business' ? customer.socId : null })
 
     let poaFile: PreparedPoaPdf | null = null
     let poaPayload: Json | undefined
@@ -929,7 +933,9 @@ async function createContract(request: NextRequest) {
         ...(poaIdempotency ? { power_of_attorney: poaIdempotency } : {}),
         // Only present when asked for, so earlier requests keep their idempotency hash.
         ...(sendSigningLink ? { send_signing_link: true } : {}),
+        ...(body.sales_channel !== undefined ? { sales_channel: body.sales_channel } : {}),
       },
+      invalidRequest: saleInvalid,
       execute: async () => {
         // Nothing is written yet: release the key so a corrected publication can retry it.
         const offerReference = await defaultOfferReference(context.client, customer.customerType)
@@ -942,7 +948,14 @@ async function createContract(request: NextRequest) {
           siteType: site.siteType,
           field: 'site.site_electricity_type',
         })
-        const result = await withStoredPoaPdf(poaFile, () => poaFacilityLookup
+        const result = await withStoredPoaPdf(poaFile, () => sale
+          // The contract and how it was sold are stored in one transaction (20261222991000).
+          ? supabaseService.rpc('gridex_create_partner_contract_with_sales_channel_v1', {
+            p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: rpcPayload,
+            p_poa_validity: poaValidity?.choice ?? null, p_poa_facility_lookup: poaFacilityLookup, p_price_consent: null,
+            p_sales_method: 'signing_link', p_sales_registration: signingLinkSale(sale).registration,
+          })
+          : poaFacilityLookup
           // The declared facility lookup is frozen with the fullmakt and read back (20261222570000).
           ? supabaseService.rpc('gridex_create_partner_contract_with_poa_scope_v1', {
             p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: rpcPayload,
@@ -973,8 +986,8 @@ async function createContract(request: NextRequest) {
                 ...(poaValidity ? { valid_from: poa.valid_from ?? null, valid_until: poa.valid_until ?? null } : {}),
                 purposes: poaPurposeList }
               : null,
-            ...(sendSigningLink ? { signing_link: await sendPartnerSigningLink({
-              companyId: context.client.company_id, apiClientId: context.client.id, contractReference: data.contract_reference }) } : {}),
+            ...(sendSigningLink && sale ? { signing_link: await sendPartnerSigningLink({
+              companyId: context.client.company_id, apiClientId: context.client.id, contractReference: data.contract_reference, sale }) } : {}),
           },
         }
       },

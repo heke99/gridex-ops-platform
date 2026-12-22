@@ -24,6 +24,7 @@ describe('customer-portal 2026-12-01.2 write refusals', () => {
       const operation = currentSpec.paths[path].post as Json
       expect(operation.responses['409'].description).toContain('customer_identifier_conflict:')
       operation.responses['409'].description = operation.responses['409'].description.replace(/ customer_identifier_conflict:.*$/, '')
+      operation.responses['503'].description = operation.responses['503'].description.replace(/ customer_assertion_configuration_required:.*$/, '')
       expect(operation).toEqual(op(path))
     }
   })

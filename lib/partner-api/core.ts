@@ -29,7 +29,8 @@ import { buildPortalDatabasePage, decodePortalCursor, PortalCursorError, type Po
 import { PARTNER_API_VERSION, partnerOpenApi } from './openApi'
 import { partnerMeasurementAfterFilter, partnerMeasurementsWithinSupply, readCompletePartnerMeasurements, readPartnerSupplyWindows } from './measurementRead'
 import { supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
-import { checkPartnerPreContractInformation, sendPartnerSigningLink } from './contractSignature'
+import { checkPartnerPreContractInformation, partnerSale, sendPartnerSigningLink } from './contractSignature'
+import { acceptedSale, apiSalesEvidenceGap, signingLinkSale } from '@/lib/customer-contracts/apiSalesChannel'
 import { requirePartnerOfferDirection } from './offerDirection'
 import { DYNAMIC_PRICE_RISK_TEXT_SHA256, DYNAMIC_PRICE_RISK_VERSION } from '@/lib/customer-legal/dynamicPriceConsent'
 import { PARTNER_VISIBLE_INVOICE_STATUSES, calendarDaysInclusive, stockholmDayStartUtc, stockholmNextDayStartUtc } from './partnerTime'
@@ -110,6 +111,8 @@ function safeError(error: unknown): { status: number; code: string; message: str
     [/dynamic_price_consent_required/i, 422, 'dynamic_price_consent_required', `The offer has a quarter-hour or hourly price or settlement. A signed agreement requires agreement.dynamic_price_consent = { accepted: true, risk_information_version: "${DYNAMIC_PRICE_RISK_VERSION}" }, given after the risk information. Without it, create the contract unsigned; the customer then consents when signing.`],
     [/partner_api_customer_type_invalid/i, 422, 'customer_type_invalid', 'customer.type must be private, business or association.'],
     [/partner_api_site_electricity_type_invalid/i, 422, 'site_electricity_type_invalid', 'site.electricity_type must be consumption or production.'],
+    // The stored customer has another customer type than the request stated, so other rules apply.
+    [/sales_channel_evidence_incomplete/i, 422, 'sales_channel_evidence_incomplete', 'sales_channel lacks evidence required for this customer. Check customer.type and send the call and offer times, or create the contract without agreement.accepted_at.'],
     [/duplicate key|23505/i, 409, 'resource_conflict', 'A resource with the same external reference already exists.'],
   ]
   const match = known.find(([pattern]) => pattern.test(message))
@@ -803,7 +806,7 @@ async function createContract(request: NextRequest) {
     const body = await readJsonObject(request, 7 * 1024 * 1024)
     ensureKeys(body, [
       'offer_reference', 'external_customer_id', 'customer', 'site', 'agreement',
-      'power_of_attorney', 'requested_start_date', 'requested_start_mode', 'metadata',
+      'power_of_attorney', 'requested_start_date', 'requested_start_mode', 'metadata', 'sales_channel',
     ])
     const customerBody = record(body.customer)
     const customer = customerWrite({ ...customerBody, external_customer_id: customerBody.external_customer_id ?? body.external_customer_id })
@@ -842,6 +845,9 @@ async function createContract(request: NextRequest) {
       throw new PartnerApiError('requested_start_mode is invalid.', 'requested_start_mode_invalid', 422)
     }
     const agreement = record(body.agreement)
+    // An accepted contract, or one the customer gets a link for, needs to say how it was sold (N37).
+    const { sale, customerKind, invalid: saleInvalid } = partnerSale(body.sales_channel, {
+      required: Boolean(agreement.accepted_at), customerType: customer.customerType, organizationNumber: customer.organizationNumber })
     if (agreement.accepted_at) {
       if (!text(agreement.signer_name) || !text(agreement.evidence_reference)) {
         throw new PartnerApiError('Signed agreement requires signer_name and evidence_reference.', 'agreement_evidence_required', 422)
@@ -902,7 +908,7 @@ async function createContract(request: NextRequest) {
       customerId: null,
       operation: '/api/partner/v1/contracts',
       payload: idempotencyPayload,
-      invalidRequest: poaEnded,
+      invalidRequest: saleInvalid ?? poaEnded,
       execute: async () => {
         await requirePartnerOfferDirection({
           companyId: context.client.company_id,
@@ -914,26 +920,36 @@ async function createContract(request: NextRequest) {
         // Bind the native mutation to exactly the direction validated above.
         // Keep the historical request hash unchanged for completed retries.
         const payload: Json = { ...body, site: { ...record(body.site), electricity_type: siteType } }
+        delete payload.sales_channel
         // Signed only when the partner states that the customer saw the quote's pre-contract
-        // information; otherwise the contract is created unsigned and the customer gets a link.
+        // information and the sale has the evidence the law asks for (a written offer after a call,
+        // paper or consent to a digital form at the customer's home); otherwise the contract is
+        // created unsigned and the customer gets a link.
         const information = agreement.accepted_at
           ? await checkPartnerPreContractInformation({
             companyId: context.client.company_id, offerReference, statement: agreement.pre_contract_information,
             acceptedAt: new Date(String(agreement.accepted_at)).toISOString(),
           })
           : null
-        if (information && !information.shown) {
+        const refusedReason = !information || !sale ? null
+          : information.shown ? apiSalesEvidenceGap(sale, customerKind, String(agreement.accepted_at)) : information.reason
+        if (refusedReason) {
           payload.agreement = agreement.distance_agreement === undefined ? {} : { distance_agreement: agreement.distance_agreement }
         } else if (information?.shown) {
           // The proof is stored in the same transaction as the signed contract; the quote holds the full text.
           payload.metadata = { ...record(body.metadata), pre_contract_information: {
             ...information.receipt, quote_reference: text(record(agreement.pre_contract_information).quote_reference) } }
         }
-        const result = await withStoredPoaPdf(poaFile, () => priceConsent && information?.shown
-          // The consent is checked and recorded for the new contract by the database (20261222700000).
-          ? supabaseService.rpc('gridex_create_partner_contract_with_price_consent_v1', {
+        const signed = Boolean(information && !refusedReason)
+        const consent = signed ? priceConsent : null
+        const result = await withStoredPoaPdf(poaFile, () => sale
+          // The contract and how it was sold are stored in one transaction (20261222991000).
+          ? supabaseService.rpc('gridex_create_partner_contract_with_sales_channel_v1', {
             p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: payload,
-            p_poa_validity: poaValidity?.choice ?? null, p_poa_facility_lookup: poaFacilityLookup, p_price_consent: priceConsent,
+            p_poa_validity: poaValidity?.choice ?? null, p_poa_facility_lookup: poaFacilityLookup, p_price_consent: consent,
+            ...(signed
+              ? { p_sales_method: 'api_agreement', p_sales_registration: acceptedSale(sale, String(agreement.accepted_at)).registration }
+              : { p_sales_method: 'signing_link', p_sales_registration: signingLinkSale(sale).registration }),
           })
           : poaFacilityLookup
           // The declared facility lookup is frozen with the fullmakt and read back (20261222570000).
@@ -957,11 +973,11 @@ async function createContract(request: NextRequest) {
           created.power_of_attorney = { ...record(created.power_of_attorney),
             purposes: partnerPoaPurposes(partnerPoaSignedScopes(poaTransaction, poaFacilityLookup)) }
         }
-        if (information && !information.shown) {
+        if (refusedReason && sale) {
           created.contract_signature = {
-            status: 'customer_signature_required', reason: information.reason,
+            status: 'customer_signature_required', reason: refusedReason,
             signing_link: await sendPartnerSigningLink({
-              companyId: context.client.company_id, apiClientId: context.client.id, contractReference: created.contract_reference }),
+              companyId: context.client.company_id, apiClientId: context.client.id, contractReference: created.contract_reference, sale }),
           }
         }
         return { statusCode: 201, body: { data: created as unknown } }

@@ -54,6 +54,7 @@ export const supabaseServicePort = {
   },
   rpc: async (name: string, args: Row = {}) => {
     if (name === 'gridex_fail_website_contract_signature') { record('signature_failed', args); return { data: null, error: null } }
+    if (name === 'gridex_register_api_contract_sales_channel_v1') { record('sale', args); return { data: { id: 'sale', created: true, customer_kind: 'consumer' }, error: null } }
     return ports.client!.rpc(name, args)
   },
 }

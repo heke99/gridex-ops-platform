@@ -6,10 +6,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({
-  rows: {} as Record<string, Row[]>, links: [] as Row[], mails: 0, events: [] as Row[], transitions: [] as Row[], sendError: null as Error | null, withheld: false,
+  rows: {} as Record<string, Row[]>, links: [] as Row[], sales: [] as Row[], mails: 0, events: [] as Row[], transitions: [] as Row[], sendError: null as Error | null, withheld: false,
 }))
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string) {
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: async (name: string, args: Row) => { io.sales.push({ name, ...args }); return { data: { id: 'sale', customer_kind: 'consumer' }, error: null } }, from(table: string) {
   const filters: Row = {}
   let patch: Row | null = null
   const run = () => {
@@ -28,8 +28,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string
   return query
 } } }))
 vi.mock('@/lib/customer-contracts/onlineSigning', () => {
-  class ContractTemplateSendBlockedError extends Error {}
-  return { ContractTemplateSendBlockedError, SIGNATURE_SENDER_HELD_MESSAGE: 'held', sendOnlineContractSignatureRequest: async (input: Row) => {
+  return { SIGNATURE_SENDER_HELD_MESSAGE: 'held', sendOnlineContractSignatureRequest: async (input: Row) => {
     if (io.sendError) throw io.sendError
     io.links.push(input)
     return { held: false, request: { expires_at: '2027-01-05T12:00:00Z' } }
@@ -42,7 +41,7 @@ vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: async (input: Row
 vi.mock('@/lib/website/portalAccess', () => ({ applicationDetailsWithheld: async () => io.withheld }))
 vi.mock('@/lib/website/switchStatus', () => ({ loadLinkedWebsiteSwitch: async () => null }))
 
-import { ContractTemplateSendBlockedError } from '@/lib/customer-contracts/onlineSigning'
+import { ContractTemplateSendBlockedError } from '@/lib/customer-contracts/contractTemplateSigning'
 import { continueWebsiteCustomerApplication } from '@/lib/website/customerApplicationRepair'
 import { loadWebsiteCustomerApplicationStatus } from '@/lib/website/customerApplicationStatus'
 
@@ -62,7 +61,7 @@ const run = (n: number) => continueWebsiteCustomerApplication({ companyId: compa
 const status = (n: number) => loadWebsiteCustomerApplicationStatus({ companyId: company(n), applicationNumber: `ANS-${n}`, includeWebhookDiagnostics: false })
 
 beforeEach(() => {
-  Object.assign(io, { rows: {}, links: [], mails: 0, events: [], transitions: [], sendError: null, withheld: false })
+  Object.assign(io, { rows: {}, links: [], sales: [], mails: 0, events: [], transitions: [], sendError: null, withheld: false })
   seed(1); seed(2)
 })
 
@@ -71,6 +70,9 @@ describe('an application that waits for the customer to sign', () => {
     const outcome = await run(n)
     expect(outcome).toMatchObject({ status: 'completed', result: { reason_code: 'contract_signature_required' } })
     expect(io.links).toEqual([expect.objectContaining({ companyId: company(n), contractId: `contract-${n}`, customerId: `customer-${n}`, apiClientId: `client-${n}`, channel: 'website', recipientEmail: 'sokande@example.invalid' })])
+    // Registered as the customer's own order on the website, before the link.
+    expect(io.sales).toEqual([{ name: 'gridex_register_api_contract_sales_channel_v1', p_company_id: company(n), p_customer_id: `customer-${n}`, p_contract_id: `contract-${n}`,
+      p_api_client_id: `client-${n}`, p_method: 'signing_link', p_registration: { order_source: 'web', call_at: null } }])
     expect(io.links[0]).not.toHaveProperty('actorUserId')
     expect(io.mails).toBe(0)
     expect(io.events.map((event) => event.eventType)).toEqual(['customer_application.needs_information'])
@@ -83,8 +85,8 @@ describe('an application that waits for the customer to sign', () => {
   })
 
   it('goes to staff with what is missing when the contract template cannot be filled', async () => {
-    io.sendError = Object.assign(new (ContractTemplateSendBlockedError as unknown as new (text: string) => Error)('Fyll i bolagets adress.'))
-    expect(await run(1)).toMatchObject({ status: 'needs_review', result: { reason_code: 'contract_signature_link_not_sent', message: 'Fyll i bolagets adress.' } })
+    io.sendError = new ContractTemplateSendBlockedError([{ key: 'company.address', label: 'Bolagets adress', reason: 'Fyll i den på bolagets sida.' }] as ConstructorParameters<typeof ContractTemplateSendBlockedError>[0])
+    expect(await run(1)).toMatchObject({ status: 'needs_review', result: { reason_code: 'contract_signature_link_not_sent', message: expect.stringContaining('Komplettera: Bolagets adress. Fyll i den på bolagets sida.') } })
     expect(io.transitions).toEqual([expect.objectContaining({ state: 'manual_review' })])
   })
 

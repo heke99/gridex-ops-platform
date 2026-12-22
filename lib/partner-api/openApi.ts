@@ -1,3 +1,4 @@
+import { API_ORDER_SOURCES, OFFER_SENT_METHODS } from '@/lib/customer-contracts/salesChannel'
 import { withPartnerRateLimitResponses } from './rateLimitContract'
 import { POA_PURPOSE_LABELS, POA_PURPOSE_ORDER } from '@/lib/customers/poaPurposes'
 export const PARTNER_API_VERSION = '2026-08-17.1'
@@ -52,7 +53,7 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
       post: {
         summary: 'Create contract',
         description: 'Combined registration. Creates the customer, site and contract in one transaction. A power of attorney may be included; it covers the same as an uploaded power of attorney (see power_of_attorney.purposes in the response). The site electricity type must match the selected published offer; a mismatch returns 422 site_offer_direction_mismatch before registration or document upload. An unavailable canonical offer direction returns 503 offer_direction_unavailable. '
-          + 'The contract is created unsigned and binds nobody until the customer signs it. Send send_signing_link=true to e-mail the customer a link where the customer sees the agreement and signs it. When the offer\'s price or settlement uses quarter-hour (or hourly) values, whatever its contract type, the customer gives the separate consent to quarter-hour pricing after the risk information when signing; a signed contract without it is refused (422 dynamic_price_consent_required). The signed contract and its confirmation show the consent with the risk information version and the time it was given.',
+          + 'The contract is created unsigned and binds nobody until the customer signs it. Send send_signing_link=true to e-mail the customer a link where the customer sees the agreement and signs it; sales_channel is then required (422 sales_channel_required), because the law asks for more when you called the customer or sold at the customer\'s home. When the offer\'s price or settlement uses quarter-hour (or hourly) values, whatever its contract type, the customer gives the separate consent to quarter-hour pricing after the risk information when signing; a signed contract without it is refused (422 dynamic_price_consent_required). The signed contract and its confirmation show the consent with the risk information version and the time it was given.',
         parameters: [idempotencyHeader],
         requestBody: {
           required: true,
@@ -476,7 +477,22 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
           customer: { $ref: '#/components/schemas/CustomerInput' },
           site: { $ref: '#/components/schemas/SiteInput' },
           power_of_attorney: { $ref: '#/components/schemas/PowerOfAttorneyInput' },
+          sales_channel: { $ref: '#/components/schemas/SalesChannelInput' },
           send_signing_link: { type: 'boolean', default: false, description: 'Optional. true e-mails the customer a signing link for the new contract. A value that is not a boolean returns 422 send_signing_link_invalid.' },
+        },
+      },
+      SalesChannelInput: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['channel'],
+        description: 'How the contract was sold. Never assumed: a missing or unknown channel returns 422 sales_channel_required when it is needed (send_signing_link=true, or a contract registered as accepted). Evidence for another channel than the stated one returns 422 sales_channel_invalid.',
+        properties: {
+          channel: { type: 'string', enum: Object.keys(API_ORDER_SOURCES), description: 'web: the customer ordered on a website. telephone_company_initiative: you or the electricity supplier called the customer. telephone_customer_initiative: the customer called. off_premises: at the customer\'s home or another place outside your business premises, a meeting elsewhere included. business_premises: in your shop or office.' },
+          call_at: { type: 'string', format: 'date-time', description: 'telephone_company_initiative: when the customer was called. Required for a private customer (422 sales_channel_call_time_required).' },
+          offer_sent_at: { type: 'string', format: 'date-time', description: 'telephone_company_initiative, for a contract registered as accepted: when the offer was sent in writing after the call. Before the call: 422 sales_channel_offer_before_call.' },
+          offer_sent_method: { type: 'string', enum: [...OFFER_SENT_METHODS] },
+          invalidity_notice_confirmed: { type: 'boolean', description: 'true: the written offer said that the contract is void unless the customer accepts it in writing after the call.' },
+          information_form: { type: 'string', enum: ['paper', 'digital_consent'], description: 'off_premises, for a contract registered as accepted: the customer got the information and the contract copy on paper, or agreed to a digital form.' },
         },
       },
       CreateContractResponse: {
