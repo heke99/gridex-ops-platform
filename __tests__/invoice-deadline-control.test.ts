@@ -1,10 +1,13 @@
 // N32, N26: the final invoice watch closes only when the invoice is issued; near invoice deadlines become staff tasks
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { NextRequest } from 'next/server'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const port = vi.hoisted(() => ({ rpc: vi.fn() }))
+const port = vi.hoisted(() => ({ rpc: vi.fn(), roster: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: port.rpc } }))
+vi.mock('@/lib/analytics/cron', async original => ({ ...await original<object>(), listAnalyticsCompanyIds: port.roster }))
+import { GET } from '@/app/api/cron/billing/invoice-deadlines/route'
 import { alertOverdueMeterValues, invoiceCadenceDeadlines, runInvoiceDeadlineControl } from '@/lib/billing/invoiceDeadlineControl'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -133,4 +136,30 @@ it('alerts only when meter values became overdue', async () => {
   expect(port.rpc).not.toHaveBeenCalled()
   await alertOverdueMeterValues({ companyId: A, overdue: 2, measurementDay: '2026-12-21' })
   expect(port.rpc).toHaveBeenCalledWith('gridex_upsert_dashboard_alert_v1', expect.objectContaining({ p_company: A, p_alert_type: 'metering_values_overdue' }))
+})
+
+describe('the daily job', () => {
+  beforeEach(() => { vi.stubEnv('CRON_SECRET', 'synthetic'); vi.useFakeTimers(); port.roster.mockResolvedValue([A, B]) })
+  afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); vi.restoreAllMocks() })
+  const call = (authorization = 'Bearer synthetic') => GET(new NextRequest('https://example.test/api/cron/billing/invoice-deadlines', { headers: { authorization } }))
+  const companies = () => port.rpc.mock.calls.filter(([name]) => name === 'gridex_open_invoice_deadline_tasks_v1').map(([, args]) => args.p_company_id)
+
+  it('runs every company once at nine Swedish time and refuses other callers', async () => {
+    port.rpc.mockImplementation(async (name: string) => ({ error: null, data: name === 'gridex_invoice_cadence_candidates_v1' ? [] : 0 }))
+    expect((await call('Bearer wrong')).status).toBe(401)
+    for (const [time, expected] of [['2026-12-10T07:12:00Z', []], ['2026-12-10T08:12:00Z', [A, B]], ['2026-07-10T07:12:00Z', [A, B]], ['2026-07-10T08:12:00Z', []]] as const) {
+      port.rpc.mockClear()
+      vi.setSystemTime(new Date(time))
+      expect((await call()).status).toBe(200)
+      expect(companies()).toEqual(expected)
+    }
+  })
+  it('continues with the next company and reports the failure', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.setSystemTime(new Date('2026-12-10T08:12:00Z'))
+    port.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => args.p_company_id === A ? { error: new Error('synthetic failure'), data: null }
+      : { error: null, data: name === 'gridex_invoice_cadence_candidates_v1' ? [] : 0 })
+    expect((await call()).status).toBe(500)
+    expect(companies()).toEqual([B])
+  })
 })
