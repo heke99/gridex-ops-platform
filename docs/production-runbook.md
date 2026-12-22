@@ -62,6 +62,7 @@ The table lists the committed UTC cron schedules. [vercel.json](../vercel.json)
 | `/api/cron/analytics/monthly` | `50 4 1 * *` |  |  |
 | `/api/cron/forecast/run` | `5 4 * * 1` |  |  |
 | `/api/cron/metering/deadline` | `0 7,8 * * *` | Recheck missing series at 09 Stockholm. The other UTC invocation skips. | Check failed companies and retry during the local 09 hour. No outbound requests. |
+| `/api/cron/billing/invoice-deadlines` | `12 7,8 * * *` | Opens one staff task per statutory invoice deadline at 09 Stockholm and queues the customer mail of a credit note from the last two days that never got one. The other UTC invocation skips. | Check failed companies and retry during the local 09 hour. No outbound requests. |
 | `/api/cron/data-quality/scan` | `25 3 * * *` |  |  |
 | `/api/cron/reconciliation/daily` | `10 5 * * *` |  |  |
 | `/api/cron/reconciliation/end-to-end` | `30 5 * * *` |  |  |

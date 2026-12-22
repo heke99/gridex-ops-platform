@@ -205,12 +205,6 @@ export default function FullCreditFinanceReview({ intentId }: { intentId: string
               </dl>
             </details>
           </div>
-          {view.review.environment === 'production' &&
-            (view.review.status === 'pending_finance_review' || view.review.decision.outcome === 'approved') ? (
-              <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950">
-                Utfärdande av helkredit för samlingsfakturor är ännu inte tillgängligt i produktion. Beslutet sparas, men ingen kreditnota skapas och kunden får inget tillbaka förrän kreditnotan har utfärdats på annat sätt.
-              </p>
-            ) : null}
           {view.review.status === 'finance_decision_recorded' ? (
             <div role="status" className="space-y-2 rounded-lg border border-slate-200 p-4">
               <p className="font-semibold">Ekonomibeslut registrerat</p>
@@ -220,10 +214,8 @@ export default function FullCreditFinanceReview({ intentId }: { intentId: string
                 <div><dt>Besluts-ID</dt><dd className="break-all">{view.review.decision.decision_id}</dd></div>
               </dl>
               {view.review.decision.outcome === 'rejected' ? <p>Ärendet är avslutat. Samlingsfaktura {view.review.original.invoice_number} gäller oförändrad.</p>
-                : view.review.environment === 'test' ? (
-                  <TestCreditIssue url={url} decisionId={view.review.decision.decision_id} intentSha256={view.review.intent_sha256}
-                    invoiceId={view.review.original.invoice_id} invoiceNumber={view.review.original.invoice_number} />
-                ) : null}
+                : <CreditIssue test={view.review.environment === 'test'} url={url} decisionId={view.review.decision.decision_id} intentSha256={view.review.intent_sha256}
+                    invoiceId={view.review.original.invoice_id} invoiceNumber={view.review.original.invoice_number} />}
             </div>
           ) : (
             <form onSubmit={submit} className="space-y-3" aria-busy={saving}>
@@ -259,32 +251,46 @@ export default function FullCreditFinanceReview({ intentId }: { intentId: string
   )
 }
 
-/** After an approval in TEST: the last step, with the credit's number and the original invoice it changes. */
-function TestCreditIssue({ url, decisionId, intentSha256, invoiceId, invoiceNumber }: {
-  url: string; decisionId: string; intentSha256: string; invoiceId: string; invoiceNumber: string
+type Issued = { kind: 'issued'; number: string; noteId: string | null; amount: string | null; customerNotice: string | null }
+
+/** After an approval: the last step. In production an ordinary credit note is issued and mailed; in test an internal one. */
+export function CreditIssue({ test, url, decisionId, intentSha256, invoiceId, invoiceNumber }: {
+  test: boolean; url: string; decisionId: string; intentSha256: string; invoiceId: string; invoiceNumber: string
 }) {
-  const [state, setState] = useState<{ kind: 'idle' | 'saving' } | { kind: 'error'; message: string } | { kind: 'issued'; number: string }>({ kind: 'idle' })
-  const unconfirmed = 'Testkrediten kunde inte bekräftas. Försök igen: den utfärdas bara en gång.'
+  const [state, setState] = useState<{ kind: 'idle' | 'saving' } | { kind: 'error'; message: string } | Issued>({ kind: 'idle' })
+  const unconfirmed = `${test ? 'Testkrediten' : 'Kreditnotan'} kunde inte bekräftas. Försök igen: den utfärdas bara en gång.`
   async function issue() {
     if (state.kind === 'saving') return
     setState({ kind: 'saving' })
     try {
-      const response = await fetch(`${url}/test-credit`, {
+      const response = await fetch(`${url}/${test ? 'test-credit' : 'credit'}`, {
         method: 'POST', cache: 'no-store', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify({ decision_id: decisionId, intent_sha256: intentSha256 }),
       })
       const body = await response.json().catch(() => null) as Record<string, unknown> | null
-      if (response.ok && typeof body?.credit_number === 'string' && body.original_invoice_id === invoiceId) setState({ kind: 'issued', number: body.credit_number })
-      else setState({ kind: 'error', message: !response.ok && typeof body?.error === 'string' ? body.error : unconfirmed })
+      const text = (key: string) => typeof body?.[key] === 'string' ? body[key] : null
+      const number = text('credit_number')
+      if (response.ok && number && body?.original_invoice_id === invoiceId) {
+        setState({ kind: 'issued', number, noteId: text('credit_note_id'), amount: text('amount_inc_vat'), customerNotice: text('customer_notice') })
+      } else setState({ kind: 'error', message: !response.ok ? text('error') ?? unconfirmed : unconfirmed })
     } catch {
       setState({ kind: 'error', message: unconfirmed })
     }
   }
-  if (state.kind === 'issued') return <p className="font-semibold">Testkreditnota {state.number} är utfärdad och ändrar hela samlingsfaktura {invoiceNumber}. Ärendet är klart i test.</p>
+  if (state.kind === 'issued' && test) return <p className="font-semibold">Testkreditnota {state.number} är utfärdad och ändrar hela samlingsfaktura {invoiceNumber}. Ärendet är klart i test.</p>
+  if (state.kind === 'issued') return (
+    <div className="space-y-1">
+      <p className="font-semibold">Kreditnota {state.number} är utfärdad.</p>
+      <p>Den ändrar samlingsfaktura {invoiceNumber}{state.amount ? ` med ${frozenAmount(state.amount, 'SEK')} inkl. moms` : ''}. När samlingsfakturans fil är skapad dras beloppet av på kundens nästa faktura. Hur mycket som återstår att dra av syns på kundkortet.</p>
+      {state.customerNotice ? <p>{state.customerNotice}</p> : null}
+      {state.noteId ? <a href={`/api/internal/invoices/${invoiceId}/credit/${state.noteId}`} className="inline-block font-semibold underline">Ladda ner kreditnota (PDF)</a> : null}
+    </div>
+  )
   return (
     <div className="space-y-2">
+      {test ? null : <p>Kreditnotan får ett eget nummer, skickas till kunden och kan sedan inte ändras eller tas bort. Om kreditnotor redan drogs av på fakturan krediteras det belopp kunden hade att betala.</p>}
       <button type="button" onClick={issue} disabled={state.kind === 'saving'} className="rounded-lg bg-slate-950 px-3 py-2 font-semibold text-white disabled:opacity-60">
-        {state.kind === 'saving' ? 'Utfärdar …' : 'Utfärda testkreditnota'}
+        {state.kind === 'saving' ? 'Utfärdar …' : test ? 'Utfärda testkreditnota' : 'Utfärda kreditnota'}
       </button>
       {state.kind === 'error' ? <p role="alert" className="text-amber-900">{state.message}</p> : null}
     </div>

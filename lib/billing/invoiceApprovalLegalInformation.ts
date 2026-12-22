@@ -9,6 +9,7 @@ import {
 import { isConsumerInvoiceCustomer } from '@/lib/billing/invoicePaymentPeriod'
 import { resolveContractStartDate } from '@/lib/customer-contracts/operationalDates'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
 type Row = Record<string, unknown>
@@ -47,16 +48,16 @@ async function previousYearKwh(companyId: string, invoice: Row, underlay: Row): 
   const customerId = text(invoice.customer_id), meteringPointId = text(underlay.metering_point_id)
   const start = day(invoice.period_start), end = day(invoice.period_end)
   if (!customerId || !meteringPointId || !start || !end) return null
-  const { data, error } = await supabaseService.from('customer_invoices').select('billing_underlay_id,total_kwh,consumption_kwh')
-    .eq('company_id', companyId).eq('customer_id', customerId).eq('period_start', sameDayPreviousYear(start)).eq('period_end', sameDayPreviousYear(end))
+  const { data, error } = await tenantSelect(companyId, 'customer_invoices', 'billing_underlay_id,total_kwh,consumption_kwh')
+    .eq('customer_id', customerId).eq('period_start', sameDayPreviousYear(start)).eq('period_end', sameDayPreviousYear(end))
     .in('status', ['issued', 'sent', 'paid', 'overdue']).limit(100)
   if (error) throw error
-  const candidates = (data ?? []) as Row[]
+  const candidates = (data ?? []) as unknown as Row[]
   const underlayIds = candidates.map(row => text(row.billing_underlay_id)).filter((id): id is string => id !== null)
   if (underlayIds.length === 0) return null
-  const underlays = await supabaseService.from('billing_underlays').select('id').eq('company_id', companyId).eq('metering_point_id', meteringPointId).in('id', underlayIds)
+  const underlays = await tenantSelect(companyId, 'billing_underlays', 'id').eq('metering_point_id', meteringPointId).in('id', underlayIds)
   if (underlays.error) throw underlays.error
-  const matching = new Set((underlays.data ?? []).map(row => row.id))
+  const matching = new Set(((underlays.data ?? []) as unknown as Row[]).map(row => String(row.id)))
   const same = candidates.filter(row => matching.has(String(row.billing_underlay_id)))
   return same.length === 1 ? priceNumber(same[0].total_kwh) ?? priceNumber(same[0].consumption_kwh) : null
 }
@@ -139,9 +140,9 @@ async function rowsById(table: 'billing_underlays' | 'customer_sites' | 'meterin
   const rows = new Map<string, Row>()
   // PostgREST puts the ids in the URL: read them in short batches.
   for (let start = 0; start < wanted.length; start += 100) {
-    const { data, error } = await supabaseService.from(table).select('*').eq('company_id', companyId).in('id', wanted.slice(start, start + 100))
+    const { data, error } = await tenantSelect(companyId, table).in('id', wanted.slice(start, start + 100))
     if (error) throw error
-    for (const row of (data ?? []) as Row[]) rows.set(String(row.id), row)
+    for (const row of (data ?? []) as unknown as Row[]) rows.set(String(row.id), row)
   }
   return rows
 }
@@ -159,7 +160,7 @@ export async function consolidatedInvoiceLegalInformation(input: {
   if (sources.data === null) return undefined
   const { environment, customerId, underlayIds } = sources.data as { environment: string; customerId: string; underlayIds: string[] }
   const [customer, underlays] = await Promise.all([
-    supabaseService.from('customers').select('id,customer_type').eq('company_id', companyId).eq('id', customerId).maybeSingle(),
+    tenantSelect(companyId, 'customers', 'id,customer_type').eq('id', customerId).maybeSingle(),
     rowsById('billing_underlays', companyId, underlayIds),
   ])
   if (customer.error) throw customer.error

@@ -36,7 +36,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
 
   const pdfSource = await resolvePortalInvoicePdfSource(context.companyId, invoice, documents)
   // ML 17 kap.: the customer gets the credit note as its own document. The invoice's amounts are shown unchanged (QB8-1).
-  const creditNotes = context.companyId && !['invoice_group_v1', PRICE_SERIES_TEST_INVOICE_SOURCE].includes(invoice.source_system ?? '')
+  const creditNotes = context.companyId && invoice.source_system !== PRICE_SERIES_TEST_INVOICE_SOURCE
     ? await readInvoiceCreditNotes(context.companyId, invoice.id).catch(error => {
       console.error('portal_credit_notes_failed', { code: (error as { code?: unknown })?.code ?? null })
       return []

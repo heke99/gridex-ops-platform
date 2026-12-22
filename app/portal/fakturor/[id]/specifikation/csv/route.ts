@@ -1,4 +1,5 @@
 import { intervalSpecificationCsv, readInvoiceIntervalSpecification } from '@/lib/billing/invoiceIntervalSpecification'
+import { portalInvoiceCustomerIsConsumer } from '@/lib/billing/portalInvoiceLegalInformation'
 import { getCustomerPortalContext, getPortalInvoiceDetail } from '@/lib/customer-portal/db'
 
 export const runtime = 'nodejs'
@@ -17,7 +18,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const specification = await readInvoiceIntervalSpecification(context.companyId, invoice, new URL(request.url).searchParams.get('anlaggning'))
     if (!specification) return missing()
     const number = (invoice.invoice_number ?? '').replace(/[^A-Za-z0-9_-]+/g, '-')
-    return new Response(intervalSpecificationCsv(specification), { headers: { ...headers, 'Content-Type': 'text/csv; charset=utf-8',
+    return new Response(intervalSpecificationCsv(specification, portalInvoiceCustomerIsConsumer(invoice, context.customers)), { headers: { ...headers, 'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="specifikation${number ? `-${number}` : ''}.csv"` } })
   } catch (error) {
     console.error('portal_interval_specification_failed', { code: (error as { code?: unknown })?.code ?? null })

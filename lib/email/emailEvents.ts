@@ -1,6 +1,7 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { sendCompanyEmail } from './sendCompanyEmail'
 import type { EmailAttachment } from './providers/types'
+import { CREDIT_NOTE_DEFAULT_EMAIL_EVENT_RULES, CREDIT_NOTE_EMAIL_EVENT_LABELS } from './creditNoteEmails'
 import { CONTRACT_RENEWAL_DEFAULT_EMAIL_EVENT_RULES, CONTRACT_RENEWAL_EMAIL_EVENT_LABELS } from './contractRenewalEmails'
 
 export type EmailEventDispatchResult =
@@ -47,6 +48,7 @@ export const CANONICAL_EMAIL_EVENT_LABELS: Record<string, string> = {
   'withdrawal.portal_late_notice': 'Ångerfristen har gått ut',
   // QB23: information inför bindningstidens slut, påminnelse och bekräftelse.
   ...CONTRACT_RENEWAL_EMAIL_EVENT_LABELS,
+  ...CREDIT_NOTE_EMAIL_EVENT_LABELS,
 }
 
 export type EmailEventRuleRepairReport = {
@@ -87,6 +89,7 @@ export const DEFAULT_EMAIL_EVENT_RULES = [
   { event_key: 'withdrawal.portal_late_notice', template_key: 'withdrawal.portal_late_notice' },
   // QB23 (SFS 2026:1281 12 kap. 11 och 15 §§): förnyelsebara avtal före och efter bindningstidens slut.
   ...CONTRACT_RENEWAL_DEFAULT_EMAIL_EVENT_RULES,
+  ...CREDIT_NOTE_DEFAULT_EMAIL_EVENT_RULES,
 ]
 
 const DEFAULT_TEMPLATE_BY_EVENT = new Map(DEFAULT_EMAIL_EVENT_RULES.map((rule) => [rule.event_key, rule.template_key]))

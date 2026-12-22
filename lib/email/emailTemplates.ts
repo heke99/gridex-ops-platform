@@ -1,6 +1,7 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { quarterHourPriceConsentSummary, type QuarterHourPriceConsentDocument } from '@/lib/customer-contracts/contractDocumentTerms'
 import { EMAIL_TEMPLATE_VARIABLES } from './eventVariableContracts'
+import { CREDIT_NOTE_DEFAULT_EMAIL_TEMPLATES } from './creditNoteEmails'
 import { CONTRACT_END_INFORMATION_DEFAULT_TEMPLATE, CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES } from './contractRenewalEmails'
 import { validateEmailTemplateVariableContract } from './templateRenderer'
 
@@ -220,6 +221,7 @@ export const DEFAULT_EMAIL_TEMPLATES = [
   },
   // QB23: information inför bindningstidens slut, påminnelse och bekräftelse (12 kap. 11 och 15 §§).
   ...CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES,
+  ...CREDIT_NOTE_DEFAULT_EMAIL_TEMPLATES,
 ]
 
 /** AVT-021: the three deliveries of a signed contract, in sending order. */

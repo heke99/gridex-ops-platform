@@ -3,15 +3,12 @@ import { loadInvoiceCopySeller } from '@/lib/billing/invoiceCopyPdf'
 import type { CompanyEnergyMix, InvoiceInformationCompany } from '@/lib/billing/invoiceLegalInformation'
 import { isPublicCompanySlug, resolvePublicCompanySlug } from '@/lib/legal/publicLegalDocuments'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
 type Row = Record<string, unknown>
 type Read = PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>
-type Filtered = Read & { eq(column: string, value: unknown): Filtered; order(column: string, options: { ascending: boolean }): Filtered; maybeSingle(): Read }
-/** The tables of 20261222890000 are not in the generated types yet; every read below is bound to one company. */
-const companyTable = (table: 'company_energy_mixes' | 'company_invoice_information', companyId: string): Filtered =>
-  (supabaseService.from.bind(supabaseService) as unknown as (name: string) => { select(columns: string): Filtered })(table)
-    .select('*').eq('company_id', companyId)
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -38,13 +35,13 @@ export type CompanyInvoiceInformation = {
 export async function loadCompanyInvoiceInformation(companyId: string): Promise<CompanyInvoiceInformation> {
   const thisYear = Number(stockholmDateForInstant(new Date().toISOString()).slice(0, 4))
   const [companyResult, settingsResult, mixResult, seller, ...sales] = await Promise.all([
-    supabaseService.from('companies').select('id,slug,company_slug,phone,support_email,website,customer_service_hours,complaints_contact_name,'
+    tenantDb(companyId).unscoped().from('companies').select('id,slug,company_slug,phone,support_email,website,customer_service_hours,complaints_contact_name,'
       + 'complaints_email,complaints_phone,complaints_address_line_1,complaints_address_line_2,complaints_postal_code,complaints_city,complaints_description')
       .eq('id', companyId).maybeSingle(),
-    companyTable('company_invoice_information', companyId).maybeSingle(),
-    companyTable('company_energy_mixes', companyId).order('energy_year', { ascending: false }),
+    tenantSelect(companyId, 'company_invoice_information').maybeSingle(),
+    tenantSelect(companyId, 'company_energy_mixes').order('energy_year', { ascending: false }),
     loadInvoiceCopySeller(companyId),
-    ...[thisYear - 1, thisYear - 2].map(year => supabaseService.from('customer_invoices').select('period_start').eq('company_id', companyId)
+    ...[thisYear - 1, thisYear - 2].map(year => tenantSelect(companyId, 'customer_invoices', 'period_start')
       .in('status', ['issued', 'sent', 'paid', 'overdue', 'credited']).gte('period_start', `${year}-01-01`).lte('period_start', `${year}-12-31`).limit(1)),
   ])
   for (const result of [companyResult, settingsResult, mixResult, ...sales]) if (result.error) throw result.error
@@ -52,7 +49,7 @@ export async function loadCompanyInvoiceInformation(companyId: string): Promise<
   if (!company || company.id !== companyId) throw new Error('Bolaget hittades inte.')
   // The same rule as the public page: a slug it would not open is reported as missing.
   const slug = resolvePublicCompanySlug(company as { slug?: string | null; company_slug?: string | null })
-  const settings = (settingsResult.data ?? {}) as Row
+  const settings = (settingsResult.data ?? {}) as unknown as Row
   const complaintAddress = [text(company.complaints_address_line_1), text(company.complaints_address_line_2),
     [text(company.complaints_postal_code), text(company.complaints_city)].filter(Boolean).join(' ') || null].filter(Boolean).join(', ')
   return {
@@ -73,13 +70,13 @@ export async function loadCompanyInvoiceInformation(companyId: string): Promise<
     website: text(company.website),
     complaints: { contact: text(company.complaints_contact_name), phone: text(company.complaints_phone), email: text(company.complaints_email),
       address: complaintAddress || null, description: text(company.complaints_description) },
-    energyMix: ((mixResult.data ?? []) as Row[]).map(row => ({
+    energyMix: ((mixResult.data ?? []) as unknown as Row[]).map(row => ({
       year: Number(row.energy_year), revision: Number(row.revision), noSales: row.no_sales === true,
       fossilPercent: priceNumber(row.fossil_percent), renewablePercent: priceNumber(row.renewable_percent), nuclearPercent: priceNumber(row.nuclear_percent),
       co2GramsPerKwh: priceNumber(row.co2_g_per_kwh), nuclearWasteGramsPerKwh: priceNumber(row.nuclear_waste_g_per_kwh), guaranteesOfOriginPercent: priceNumber(row.guarantees_of_origin_percent),
       basis: row.disclosure_basis === 'residual_mix' || row.disclosure_basis === 'guarantees_of_origin' ? row.disclosure_basis : null, source: text(row.source),
     })),
-    salesYears: sales.flatMap(result => (result.data ?? []).map(row => Number(String(row.period_start).slice(0, 4)))),
+    salesYears: sales.flatMap(result => ((result.data ?? []) as unknown as Row[]).map(row => Number(String(row.period_start).slice(0, 4)))),
     revision: priceNumber(settings.revision) ?? 0,
   }
 }

@@ -40,8 +40,11 @@ beforeEach(() => {
     pricing_interval_evidence: [...evidence(underlay, run), ...evidence(underlay2, run2)],
     billing_underlays: [{ id: underlay, company_id: A, total_kwh: 50, customer_site_id: site }, { id: underlay2, company_id: A, total_kwh: 50, customer_site_id: site2 }],
     pricing_runs: [{ id: run, company_id: A, billing_underlay_id: underlay, status: 'locked' }, { id: run2, company_id: A, billing_underlay_id: underlay2, status: 'locked' }],
-    pricing_preview_lines: [{ company_id: A, pricing_run_id: run, metadata: { source_type: 'spot', weight_percent: 100 } }, { company_id: A, pricing_run_id: run, metadata: { source_type: 'fixed', weight_percent: 0 } },
-      { company_id: A, pricing_run_id: run2, metadata: { source_type: 'spot', weight_percent: 40 } }],
+    pricing_preview_lines: [{ company_id: A, pricing_run_id: run, line_type: 'base_price', unit: 'kWh', vat_rate: 0.25, metadata: { source_type: 'spot', weight_percent: 100 } }, { company_id: A, pricing_run_id: run, line_type: 'base_price', unit: 'kWh', vat_rate: 0.25, metadata: { source_type: 'fixed', weight_percent: 0 } },
+      { company_id: A, pricing_run_id: run, line_type: 'markup_ore_per_kwh', description: 'Påslag Kvart', unit: 'kWh', unit_price_ex_vat: 0.04, vat_rate: 0.25, metadata: {} },
+      { company_id: A, pricing_run_id: run, line_type: 'elcertificate_fee', description: 'Elcertifikat', unit: 'kWh', unit_price_ex_vat: 0.02, vat_rate: 0.25, metadata: {} },
+      { company_id: A, pricing_run_id: run, line_type: 'monthly_fee', description: 'Månadsavgift', unit: 'månad', unit_price_ex_vat: 39, vat_rate: 0.25, metadata: {} },
+      { company_id: A, pricing_run_id: run2, line_type: 'base_price', unit: 'kWh', vat_rate: 0.25, metadata: { source_type: 'spot', weight_percent: 40 } }],
     customer_sites: [{ id: site, company_id: A, facility_id: '735999000000000001' }, { id: site2, company_id: A, facility_id: '735999000000000002' }],
   }
   io.context.mockResolvedValue({ companyId: A, customerIds: ['c'], customers: [] })
@@ -65,7 +68,23 @@ it('gives the same rows as a file', async () => {
   const lines = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await response.arrayBuffer()).trimEnd().split('\r\n')
   expect(lines).toHaveLength(101)
   expect(lines[0].startsWith('\ufeffDatum;Tid')).toBe(true)
-  expect(lines[2]).toBe('2026-10-25;00:15–00:30;+02:00;0,5;80;0,4')
+  expect(lines[0]).toContain('Pris inkl. påslag och moms (öre/kWh)')
+  expect(lines[2]).toBe('2026-10-25;00:15–00:30;+02:00;0,5;100;7,5;107,5;0,5375')
+})
+it('shows a consumer the price with VAT and the markup per kWh, and a business the price without', async () => {
+  const html = await page()
+  expect(html).toContain('Påslag per kWh: 7,5 öre inkl. moms')
+  expect(html).toContain('Rörliga kostnader: Elcertifikat: 2,5 öre/kWh')
+  expect(html).toContain('Elpris inkl. moms (öre/kWh)')
+  expect(html).toContain('107,5')
+  // 39,55 kr electricity and 50 kWh at 6 öre, both with 25 % VAT.
+  expect(html).toContain('53,19 kr inkl. påslag och moms')
+  expect(html).not.toContain('exkl.')
+  expect(html).not.toContain('Månadsavgift')
+  io.detail.mockResolvedValue({ invoice: { ...invoice, metadata: { approval: { invoice_snapshot: { customer: { customer_type: 'business' } } } } } })
+  const business = await page()
+  expect(business).toContain('39,55 kr exkl. påslag och moms')
+  expect(business).not.toContain('inkl.')
 })
 it('is not shown for another customer, another company, a facility outside the invoice or an incomplete quantity', async () => {
   const file = (query = '') => GET(new Request(`http://x/${query}`), { params: Promise.resolve({ id: invoiceId }) })

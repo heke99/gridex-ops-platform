@@ -3,8 +3,6 @@ import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const ports = vi.hoisted(() => ({ roster: vi.fn(), check: vi.fn() }))
-// Statutory invoice deadlines (N26) are proven in invoice-deadline-control.test.ts.
-vi.mock('@/lib/billing/invoiceDeadlineControl', () => ({ runInvoiceDeadlineControl: async () => ({ created: 0 }), alertOverdueMeterValues: async () => undefined }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 vi.mock('@/lib/analytics/cron', async (original) => ({
   ...await original<typeof import('@/lib/analytics/cron')>(), listAnalyticsCompanyIds: ports.roster,

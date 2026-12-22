@@ -3,9 +3,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { consumerPriceLines, describedWithTerm, orePerKwh } from '@/lib/billing/consumerPriceDisplay'
 import { invoiceApprovalSnapshotSha256, type InvoiceApprovalSnapshot } from '@/lib/billing/invoiceApprovalSnapshot'
 import { buildInvoiceCopyLines } from '@/lib/billing/invoiceCopyPdf'
+import { buildInvoiceFileRow } from '@/lib/billing/invoiceFileExport'
 import { portalInvoiceIsConsumer } from '@/lib/billing/portalInvoiceLegalInformation'
+import { buildCapwayInvoicePayload } from '@/lib/integrations/billing/capway/payloadBuilder'
+import { syntheticCapwaySeller } from './helpers/capwaySellerFixture'
 
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 const line = (line_type: string, description: string, unit_price: number, unit = 'kWh', metadata = {}) =>
   ({ line_type, description, unit, unit_price, quantity: 100, amount_ex_vat: 40, vat_amount: 10, amount_inc_vat: 50, vat_rate: 0.25, metadata })
 const lines = [
@@ -18,6 +22,9 @@ describe('consumer price display', () => {
     expect(consumerPriceLines(lines).map(row => describedWithTerm(row.term, row.line.description)))
       .toEqual(['Medelspotpris (100 %)', 'Rörliga kostnader: Elcertifikat', 'Fasta påslag: Påslag', 'Fast avgift: Månadsavgift', 'Välkomstrabatt'])
     expect(consumerPriceLines([line('fixed_monthly_fee', 'x', 1), line('base_price', 'Fast', 1, 'kWh', { source_type: 'fixed' })]).map(row => row.term)).toEqual(['Fast elpris', 'Fast avgift'])
+  })
+  it('keeps an energy price without a term before the fees', () => {
+    expect(consumerPriceLines([line('fixed_monthly_fee', 'Avgift', 1), line('base_price', 'Portföljpris', 1, 'kWh', { source_type: 'portfolio' })]).map(row => row.line.description)).toEqual(['Portföljpris', 'Avgift'])
   })
   it.each([[0.47251, 'kWh', 'SEK', '47,251 öre/kWh'], [-0.01, 'kWh', 'SEK', '-1 öre/kWh'], [39, 'st', 'SEK', null], [0.4, 'kWh', 'EUR', null], [null, 'kWh', 'SEK', null]] as const)(
     'shows %s %s %s as %s', (unit_price, unit, currency, expected) => { expect(orePerKwh({ unit_price, unit }, currency)).toBe(expected) })
@@ -40,5 +47,31 @@ describe('consumer price display', () => {
   })
   it('reads the customer kind from the frozen invoice', () => {
     expect([copy('private', true).metadata, copy('business', true).metadata, {}].map(metadata => portalInvoiceIsConsumer({ metadata }))).toEqual([true, false, false])
+  })
+
+  describe('rows printed by another party', () => {
+    const wanted = ['Medelspotpris (100 %)', 'Rörliga kostnader: Elcertifikat', 'Fasta påslag: Påslag', 'Fast avgift: Månadsavgift', 'Välkomstrabatt']
+    const stored = lines.map(row => row.description)
+    const capway = (customer_type: string) => buildCapwayInvoicePayload({
+      config: { companyId: 'c', environment: 'test', provider: 'capway_aptic', baseUrl: 'http://127.0.0.1', authMode: 'apikey', defaultService: 's', defaultFinancingMode: 'invoice_service' },
+      seller: syntheticCapwaySeller, customer: { id: 'k', customer_type }, underlay: { price_area: 'SE3' }, pricingRun: { id: 'r', total_inc_vat: 250 },
+      invoiceDate: '2026-12-01T00:00:00.000Z', dueDate: '2026-12-28T00:00:00.000Z', pricingLines: lines,
+      delivery: { recipient: 'Kund', email: 'kund@example.invalid', reference: null, street: 'Gatan 1', postalCode: '11122', city: 'Ort', country: 'SE', channelCode: 'Email' },
+    }).debts[0]
+    const file = (customer_type: string) => buildInvoiceFileRow({
+      item: { id: 'i', amount_ex_vat: 200, vat_amount: 50, amount_inc_vat: 250, invoice_number: 'F-1' }, invoice: { customer_id: 'k', invoice_reference: 'R-1', invoice_number: 'F-1' },
+      customer: { customer_type, full_name: 'Kund' }, underlay: {}, lines, site: null, meteringPoint: null, contract: null, legacyItem: null, billingMonth: '2026-11', now: new Date('2026-12-01T08:00:00Z'),
+    } as never).lines
+
+    it('use the regulated terms and order for a consumer, in Capway and in the invoice file', () => {
+      expect(capway('private').debtRows?.map(row => row.description?.split(' · ')[0])).toEqual(wanted)
+      expect(file('private').map(row => row.description)).toEqual(wanted)
+    })
+    it('keep the stored text for a business, and the amounts for everyone', () => {
+      expect(capway('business').debtRows?.map(row => row.description?.split(' · ')[0])).toEqual(stored)
+      expect(file('business').map(row => row.description)).toEqual(stored)
+      expect(capway('private')).toMatchObject({ originalPrincipal: 200, originalVat: 50 })
+      expect(file('private').reduce((sum, row) => sum + row.amount_ex_vat, 0)).toBe(200)
+    })
   })
 })

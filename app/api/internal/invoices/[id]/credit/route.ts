@@ -6,6 +6,7 @@ import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { internalApiError } from '@/lib/http/apiError'
 import { supabaseService } from '@/lib/supabase/service'
 import { readSingleCreditCap, singleCreditExceedsAmountToPay, singleCreditMaxCreditable } from '@/lib/billing/invoiceCreditDeduction'
+import { CREDIT_NOTE_EMAIL_STAFF_TEXT, sendCreditNoteEmail } from '@/lib/billing/creditNoteEmail'
 import { creditCapExceededMessage } from '@/lib/billing/creditDisplay'
 
 export const runtime = 'nodejs'
@@ -188,7 +189,9 @@ async function issueSingleCredit(request: NextRequest, id: string, preview = fal
       throw new Error('single_credit_receipt_invalid')
     }
     const r = receipt.data
+    const customerNotice = CREDIT_NOTE_EMAIL_STAFF_TEXT[await sendCreditNoteEmail({ companyId, invoiceId, creditNoteId: r.creditNoteId, actorUserId: access.guard.userId })]
     return NextResponse.json({
+      customer_notice: customerNotice,
       credit_note_id: r.creditNoteId,
       credit_number: r.creditNumber,
       original_invoice_id: r.originalInvoiceId,

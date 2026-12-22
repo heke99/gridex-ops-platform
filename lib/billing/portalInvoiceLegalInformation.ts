@@ -14,6 +14,13 @@ export function portalInvoiceLegalInformation(invoice: object): FrozenInvoiceLeg
   }
 }
 
+/** The invoice's own frozen customer decides; an invoice without one follows the signed-in customer's record. */
+export function portalInvoiceCustomerIsConsumer(invoice: object, customers: ReadonlyArray<{ id: string; customer_type?: string | null }>): boolean {
+  const customer = child(child(child(child(invoice, 'metadata'), 'approval'), 'invoice_snapshot'), 'customer')
+  return isConsumerInvoiceCustomer(customer && typeof customer === 'object' ? customer as { customer_type?: unknown }
+    : customers.find(entry => entry.id === child(invoice, 'customer_id')))
+}
+
 /** True only when the invoice's own frozen customer is a consumer; an older invoice without a snapshot is shown as before. */
 export function portalInvoiceIsConsumer(invoice: object): boolean {
   const customer = child(child(child(child(invoice, 'metadata'), 'approval'), 'invoice_snapshot'), 'customer')
