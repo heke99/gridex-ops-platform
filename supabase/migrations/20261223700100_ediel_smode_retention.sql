@@ -87,6 +87,18 @@ END
 $$;
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_inbound_purge_on_tombstone_v1() FROM PUBLIC, anon, authenticated;
 
-DROP TRIGGER IF EXISTS ediel_smode_inbound_purge_on_tombstone_v1 ON gridex_ediel_retention.blob_tombstones;
-CREATE TRIGGER ediel_smode_inbound_purge_on_tombstone_v1 AFTER INSERT ON gridex_ediel_retention.blob_tombstones
-  FOR EACH ROW EXECUTE FUNCTION public.gridex_ediel_smode_inbound_purge_on_tombstone_v1();
+-- Tabellen ägs av retentionsrollen, så triggern skapas som den (samma väg som
+-- 20261124015100). Rollen har rätten att köra funktionen bara medan triggern skapas.
+DO $tombstone_trigger$
+DECLARE
+  migration_role constant name := current_user;
+BEGIN
+  GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_inbound_purge_on_tombstone_v1() TO gridex_ediel_retention_owner;
+  SET LOCAL ROLE gridex_ediel_retention_owner;
+  DROP TRIGGER IF EXISTS ediel_smode_inbound_purge_on_tombstone_v1 ON gridex_ediel_retention.blob_tombstones;
+  CREATE TRIGGER ediel_smode_inbound_purge_on_tombstone_v1 AFTER INSERT ON gridex_ediel_retention.blob_tombstones
+    FOR EACH ROW EXECUTE FUNCTION public.gridex_ediel_smode_inbound_purge_on_tombstone_v1();
+  EXECUTE format('SET LOCAL ROLE %I', migration_role);
+  REVOKE EXECUTE ON FUNCTION public.gridex_ediel_smode_inbound_purge_on_tombstone_v1() FROM gridex_ediel_retention_owner;
+END
+$tombstone_trigger$;
