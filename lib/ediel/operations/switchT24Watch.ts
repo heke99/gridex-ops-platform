@@ -119,7 +119,7 @@ export function assessSwitchT24(facts: SwitchT24Facts, checkedAt: string): Switc
     const step = Math.min(late?.step ?? 99, open?.step ?? 99)
     // Tiden räknas utan uppehåll för helg. Arbetsdagsvillkoret prövas av en person när det inte är styrkt.
     const days = [...steps.flatMap(item => item.at ? [{ occurred_at: item.at }] : []), { occurred_at: limitAt }]
-    return outcome(open ? 'passed' : 'late', stepsOnWorkingDays(process.workingDaySource, days) ? 'late' : 'action_required',
+    return outcome(open ? 'passed' : 'late', 'late',
       { final: !open, alarm: { step, phase: 'passed' } })
   }
   if (open && now >= limit - minutes(T24_WARNING_MINUTES)) {
