@@ -156,7 +156,7 @@ const COMPARES = /^(not\.)?(eq|neq|gt|gte|lt|lte|like|ilike|match|imatch|in|fts|
 /** Published texts and the companies themselves hold no customers. Public pages that read them stay cacheable. */
 const NEVER_CUSTOMERS = /^(companies|legal_[a-z0-9_]+|tenant_legal_[a-z0-9_]+)$/
 /** Handler-only functions of the register itself. They check the permission and log on their own. */
-const REGISTER_FUNCTION = /protected_(identit|customer|file)/
+const REGISTER_FUNCTION = /protected_(identit|customer|file|export)/
 
 function filtersOnPersonalData(params: URLSearchParams): boolean {
   for (const [key, value] of params) {

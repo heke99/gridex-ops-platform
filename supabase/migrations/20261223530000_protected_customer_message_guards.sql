@@ -10,7 +10,6 @@
 --
 -- The set of hidden ids is read once per statement and per link column and then hashed, so
 -- the cost per row in a large list is one hash lookup. The sources of the set are indexed.
-BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 CREATE INDEX IF NOT EXISTS customer_sites_protected_identity_idx ON public.customer_sites (company_id, customer_id) WHERE protected_identity;
@@ -21,7 +20,7 @@ CREATE INDEX IF NOT EXISTS outbound_requests_customer_idx ON public.outbound_req
 -- protection flag, followed by everything a message can point at instead of the customer.
 -- A metering point counts for every customer who has had supply there: an old message without
 -- a customer may be about the person who has moved.
-CREATE FUNCTION gridex_protected_customers.links_v1(p_flagged boolean) RETURNS TABLE (company_id uuid, customer_id uuid, id uuid)
+CREATE OR REPLACE FUNCTION gridex_protected_customers.links_v1(p_flagged boolean) RETURNS TABLE (company_id uuid, customer_id uuid, id uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   WITH person AS MATERIALIZED (
     SELECT p.company_id, p.customer_id FROM public.customer_protected_identities p WHERE p.revoked_at IS NULL
@@ -49,7 +48,7 @@ $$;
 REVOKE ALL ON FUNCTION gridex_protected_customers.links_v1(boolean) FROM PUBLIC, anon, authenticated, service_role;
 
 -- The permission is asked once per company, not once per customer.
-CREATE FUNCTION gridex_protected_customers.hidden_links_from_caller_v1() RETURNS SETOF uuid
+CREATE OR REPLACE FUNCTION gridex_protected_customers.hidden_links_from_caller_v1() RETURNS SETOF uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   WITH link AS MATERIALIZED (SELECT l.company_id, l.id FROM gridex_protected_customers.links_v1(true) l),
   closed AS MATERIALIZED (
@@ -61,6 +60,7 @@ $$;
 REVOKE ALL ON FUNCTION gridex_protected_customers.hidden_links_from_caller_v1() FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION gridex_protected_customers.hidden_links_from_caller_v1() TO authenticated;
 
+DROP POLICY IF EXISTS protected_customer_select_guard ON public.ediel_messages;
 CREATE POLICY protected_customer_select_guard ON public.ediel_messages AS RESTRICTIVE FOR SELECT TO authenticated
   USING (CASE WHEN customer_id IS NOT NULL THEN NOT (customer_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1()))
     ELSE (site_id IS NULL OR NOT (site_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1())))
@@ -70,6 +70,7 @@ CREATE POLICY protected_customer_select_guard ON public.ediel_messages AS RESTRI
       AND (grid_owner_information_request_id IS NULL OR NOT (grid_owner_information_request_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1())))
       AND (outbound_request_id IS NULL OR NOT (outbound_request_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1()))) END);
 
+DROP POLICY IF EXISTS protected_customer_select_guard ON public.outbound_requests;
 CREATE POLICY protected_customer_select_guard ON public.outbound_requests AS RESTRICTIVE FOR SELECT TO authenticated
   USING (CASE WHEN customer_id IS NOT NULL THEN NOT (customer_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1()))
     ELSE (site_id IS NULL OR NOT (site_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1())))
@@ -80,12 +81,13 @@ CREATE POLICY protected_customer_select_guard ON public.outbound_requests AS RES
       AND (source_id IS NULL OR NOT (source_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1()))) END);
 
 -- The table's own checks require a customer whenever a site or a metering point is set.
+DROP POLICY IF EXISTS protected_customer_select_guard ON public.manual_inbound_messages;
 CREATE POLICY protected_customer_select_guard ON public.manual_inbound_messages AS RESTRICTIVE FOR SELECT TO authenticated
   USING (CASE WHEN customer_id IS NOT NULL THEN NOT (customer_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1()))
     ELSE request_id IS NULL OR NOT (request_id IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1())) END);
 
 -- One answer for the page mask: {customer id: [ids that point at the customer]}.
-CREATE FUNCTION public.gridex_protected_customer_links_v1() RETURNS jsonb
+CREATE OR REPLACE FUNCTION public.gridex_protected_customer_links_v1() RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT coalesce(jsonb_object_agg(x.customer_id, x.ids), '{}'::jsonb) FROM (
     SELECT l.customer_id, jsonb_agg(DISTINCT l.id) ids FROM gridex_protected_customers.links_v1(false) l GROUP BY l.customer_id) x
@@ -149,4 +151,3 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.gridex_protected_file_access_v1(uuid,uuid,uuid,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_protected_file_access_v1(uuid,uuid,uuid,text) TO service_role;
-COMMIT;

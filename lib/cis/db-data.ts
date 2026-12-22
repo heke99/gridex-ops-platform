@@ -1,4 +1,4 @@
-import { isCustomerProcessingRestricted } from '@/lib/gdpr/restriction'
+import { isBillingPartner, protectedCustomerIds } from '@/lib/customers/protectedIdentity'
 import { loadMeteringResolutionRequirements } from '@/lib/metering/contractMeteringResolution'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
@@ -356,9 +356,11 @@ export async function createPartnerExport(input: {
 
   const companyId = requireContextCompanyId(context, 'Skapa partnerexport')
   await requireCompanyOperationalForWrites(companyId)
+  // R19. The billing partner gets all details, others get nothing about a protected customer.
   // The database refuses the row as well; asked here so the person gets a clear answer.
-  if (await isCustomerProcessingRestricted({ companyId, customerId: input.customerId, operation: 'partner_export' })) {
-    throw new Error('Exporten till faktureringspartnern hålls. Kunden hanteras av behörig handläggare eller har en begränsning av behandlingen.')
+  const billingPartner = isBillingPartner(input.targetSystem)
+  if (!billingPartner && (await protectedCustomerIds(companyId)).has(input.customerId)) {
+    throw new Error('Exporten kan bara lämnas till faktureringspartnern. Kunden hanteras av behörig handläggare.')
   }
 
   const enrichedPayload = mergeJsonObjects(input.payload ?? {}, {
@@ -371,8 +373,8 @@ export async function createPartnerExport(input: {
     external_reference: input.externalReference ?? null,
     billing_underlay_id: input.billingUnderlayId ?? null,
     notes: input.notes ?? null,
-    ...buildCustomerIdentityPayload(context),
-    ...buildSitePayload(context.site),
+    ...buildCustomerIdentityPayload(context, { billingPartner }),
+    ...buildSitePayload(context.site, { billingPartner }),
     ...buildMeteringPointPayload(context.meteringPoint),
     ...buildContractPayload(context.contract),
   })

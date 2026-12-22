@@ -82,6 +82,7 @@ export async function protectedCustomerAccess(scope: ProtectedIdentityScope & {
 }
 
 export const RESTRICTED_CUSTOMER_MESSAGE = 'Kunden hanteras av behörig handläggare.'
+export const RESTRICTED_FILE_MESSAGE = 'Filen kan bara öppnas och lämnas över av en behörig handläggare.'
 
 /**
  * The same question for something known by its own id: an invoice, a signed agreement, a
@@ -98,6 +99,21 @@ export async function customerFileAccess(guard: { companyId: string | null; user
 export async function requireCustomerFileAccess(guard: { companyId: string | null; userId: string }, fileId: string): Promise<void> {
   if (await customerFileAccess(guard, fileId) === 'denied') throw new ProtectedIdentityError('protected_identity_permission_required')
 }
+
+/** Before an invoice file or export run is opened: does it hold a protected customer, and may this person see it? Logged. */
+export async function protectedExportAccess(scope: ProtectedIdentityScope, exportId: string): Promise<'none' | 'allowed' | 'denied'> {
+  const access = await call('gridex_protected_export_access_v1', { p_company_id: scope.companyId, p_actor_user_id: scope.actorUserId, p_export_id: exportId })
+  if (access !== 'none' && access !== 'allowed' && access !== 'denied') throw new ProtectedIdentityError('protected_identity_unavailable')
+  return access
+}
+
+/** Files that are handed over in the same request. Invoice files and direct sending are logged by the database itself. */
+export async function logProtectedExportHandover(scope: ProtectedIdentityScope, exportId: string, channel: 'export_run' | 'consolidated_file'): Promise<void> {
+  await call('gridex_log_protected_export_handover_v1', { p_company_id: scope.companyId, p_actor_user_id: scope.actorUserId, p_export_id: exportId, p_channel: channel })
+}
+
+/** The names the product uses for the company's invoice provider; the database has the same list. */
+export const isBillingPartner = (target: string) => ['billing_partner', 'file_export', 'nordfin', 'capway', 'capway_aptic'].includes(target.trim().toLowerCase())
 
 /** The company's protected customers, or every company's when the platform list has no company. */
 export async function protectedCustomerIds(companyId: string | null): Promise<ReadonlySet<string>> {
