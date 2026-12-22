@@ -760,6 +760,7 @@
     "20261222986000_customer_contract_registration_roles.sql": "e6f3263253d204b8dd370211cbf5c8c852c50ba2760ecf84dc0cbdb589299b34",
     "20261222986100_owner_and_company_admin_credit_rights.sql": "0de89117bce0e797090252fc8d6a3f285d9cc83f49edec889e4bb6031abd5947",
     "20261222999900_contract_facility_values_by_contract_registrar.sql": "4f727f6ace12bb59fcb2a8c1becc7246c72c65ec4765286572f756dfd2f9d5a4",
-    "20261222986200_switch_orderer_review_task.sql": "60537e0c277cb8081ba7f41a119466ec5df7127cfb35f0b024f047a8fd56c38d"
+    "20261222986200_switch_orderer_review_task.sql": "60537e0c277cb8081ba7f41a119466ec5df7127cfb35f0b024f047a8fd56c38d",
+    "20261222999720_withdrawal_after_invoiced_supply.sql": "4af79a6ba0e2c900803465dc58eea03fb54029cd9192c6d3d0ca5164986653ec"
   }
 }
