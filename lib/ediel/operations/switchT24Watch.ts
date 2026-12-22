@@ -114,8 +114,8 @@ export function assessSwitchT24(facts: SwitchT24Facts, checkedAt: string): Switc
   const limit = micros(limitAt)
   // Systemet kan självt se om 1.15 och 1.16 har gjorts.
   const open = steps.find(item => [15, 16].includes(item.step) && !item.at)
-  const late = steps.find(item => item.at && micros(item.at) > limit)
-  if (late || (open && now > limit)) {
+  const late = steps.find(item => item.at && micros(item.at) >= limit)
+  if (late || (open && now >= limit)) {
     const step = Math.min(late?.step ?? 99, open?.step ?? 99)
     // Tiden räknas utan uppehåll för helg. Arbetsdagsvillkoret prövas av en person när det inte är styrkt.
     const days = [...steps.flatMap(item => item.at ? [{ occurred_at: item.at }] : []), { occurred_at: limitAt }]
