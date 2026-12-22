@@ -8,6 +8,13 @@ process.env.RESEND_API_KEY = 're_kundresan'
 process.env.NEXT_PUBLIC_APP_URL = 'https://ops.example.invalid'
 process.env.PLATFORM_FALLBACK_FROM_EMAIL = 'plattform@ops.example.invalid'
 
+// De befintliga hjälparna för Ediel skriver utomståendes uppgifter med psql: samma SQL går till resans databas.
+let psql: JourneyStack['psql'] | null = null
+vi.mock('node:child_process', async (original) => {
+  const actual = await original<typeof import('node:child_process')>()
+  const execFileSync = (file: string, args: string[], options: { input?: string }) => file === 'psql' ? psql!(options.input ?? '') : actual.execFileSync(file, args, options as never)
+  return { ...actual, execFileSync, default: { ...actual, execFileSync } }
+})
 const cookies = new Map<string, string>()
 const later: Array<Promise<unknown>> = []
 vi.mock('server-only', () => ({}))
@@ -51,6 +58,7 @@ export async function startJourney(now: string): Promise<Journey> {
     const id = url.pathname.split('/')[2], name = [...domains].find(([, value]) => value === id)?.[0]
     return name ? json(record(name)) : json({ message: 'not found' }, 404)
   } })
+  psql = stack.psql
   return { stack, mail, async actAs(userId, companyId = null) {
     const session = await stack.signIn(userId)
     cookies.clear()

@@ -111,17 +111,18 @@ export async function activateCompany(j: Journey, c: Company) {
 
 /** Nätägaren i marknadsregistret och bolagets vägar till den (i drift: registerimport och Ediel-vägarna i admin). */
 async function registerGridOwner(j: Journey, companyId: string) {
-  const [{ id: gridMarketActorId }] = await j.stack.query<{ id: string }>(`insert into public.platform_market_actors(name, status, match_status, visible_to_tenants) values ('Testnät Elnät AB', 'active', 'verified', true) returning id`)
+  const [{ id: gridMarketActorId }] = await j.stack.query<{ id: string }>(`insert into public.platform_market_actors(name, status, match_status, visible_to_tenants) values ('Mellansjö Elnät AB', 'active', 'verified', true) returning id`)
   await j.stack.query(`insert into public.platform_actor_identifiers(actor_id, identifier_type, identifier_value, is_verified) values ($1, 'EdielId', $2, true)`, [gridMarketActorId, GRID_EDIEL])
   await j.stack.query(`insert into public.platform_actor_roles(actor_id, actor_role, is_active) values ($1, 'grid_owner', true)`, [gridMarketActorId])
   await j.stack.query(`insert into public.platform_actor_routes(actor_id, message_family, environment, status, is_verified, application_reference, communication_type, communication_address, metadata)
-    values ($1, 'PRODAT', 'production', 'active', true, '23-DDQ-PRODAT', 'email', $2, '{"subaddress_status":"not_required_confirmed"}')`, [gridMarketActorId, GRID_MAIL])
+    values ($1, 'PRODAT', 'production', 'active', true, '23-DDQ-PRODAT', 'email', $2, '{"subaddress_status":"not_required_confirmed"}'),
+     ($1, 'PRODAT', 'production', 'active', true, '23-DDQ-PRODAT', 'email', 'byte@example.invalid', '{"subaddress_status":"not_required_confirmed","message_code":"Z03"}')`, [gridMarketActorId, GRID_MAIL])
   await j.stack.query(`insert into public.platform_actor_certificates(actor_id, environment, purpose, status, fingerprint_sha256, ediel_id, valid_to, raw_certificate_pem) values ($1, 'production', 'encryption', 'valid', 'synthetic', $2, '2099-01-01', 'synthetic-readiness-only')`, [gridMarketActorId, GRID_EDIEL])
-  const [{ id: gridOwnerId }] = await j.stack.query<{ id: string }>(`insert into public.grid_owners(company_id, name, ediel_id, environment, is_active, lifecycle_status, owner_code, email, technical_owner_only) values ($1, 'Testnät Elnät AB', $2, 'test', true, 'active', $3, $4, false) returning id`, [companyId, GRID_EDIEL, GRID_AREA, GRID_MAIL])
+  const [{ id: gridOwnerId }] = await j.stack.query<{ id: string }>(`insert into public.grid_owners(company_id, name, ediel_id, environment, is_active, lifecycle_status, owner_code, email, technical_owner_only) values ($1, 'Mellansjö Elnät AB', $2, 'test', true, 'active', $3, $4, false) returning id`, [companyId, GRID_EDIEL, GRID_AREA, GRID_MAIL])
   const route = async (scope: string, family: string, code: string | null) => {
-    const [{ id }] = await j.stack.query<{ id: string }>(`insert into public.communication_routes(company_id, route_name, route_scope, grid_owner_id, environment_type, is_active, target_email) values ($1, $2, $3, $4, 'bilateral_test', true, $5) returning id`, [companyId, `Testnät ${scope}`, scope, gridOwnerId, GRID_MAIL])
+    const [{ id }] = await j.stack.query<{ id: string }>(`insert into public.communication_routes(company_id, route_name, route_scope, grid_owner_id, environment_type, is_active, target_email) values ($1, $2, $3, $4, 'bilateral_test', true, $5) returning id`, [companyId, `Mellansjö ${scope}`, scope, gridOwnerId, GRID_MAIL])
     await j.stack.query(`insert into public.ediel_route_profiles(company_id, communication_route_id, route_name, environment, message_standard, sender_ediel_id, receiver_ediel_id, application_reference, is_enabled, transport_security_mode, smtp_to, receiver_email, message_family, business_code)
-      values ($1, $2, $3, 'test', 'edifact', $4, $5, '23-DDQ-PRODAT', true, 'unencrypted', $6, $6, $7, $8)`, [companyId, id, `Testnät ${scope}`, SUPPLIER_EDIEL, GRID_EDIEL, GRID_MAIL, family, code])
+      values ($1, $2, $3, 'test', 'edifact', $4, $5, '23-DDQ-PRODAT', true, 'unencrypted', $6, $6, $7, $8)`, [companyId, id, `Mellansjö ${scope}`, SUPPLIER_EDIEL, GRID_EDIEL, GRID_MAIL, family, code])
     return id
   }
   const switchRouteId = await route('supplier_switch', 'PRODAT', 'Z03')
@@ -129,6 +130,9 @@ async function registerGridOwner(j: Journey, companyId: string) {
   // Plattformens egna kontroller läser registret ovan och avgör om nätägaren får användas.
   const { runGridOwnerReadinessCompletion, runGridOwnerVerificationBackfill } = await import('@/lib/grid-owners/verification')
   await runGridOwnerReadinessCompletion(); await runGridOwnerVerificationBackfill()
+  // Plattformens knapp som gör registrets vägar till bolagets egna.
+  const { bulkMaterializeOperationalRoutesAction } = await import('@/app/admin/ediel/route-readiness/actions')
+  await go(bulkMaterializeOperationalRoutesAction(form({ companyId, environment: 'production', messageFamily: 'PRODAT', mode: 'apply' })))
   return { gridOwnerId, gridMarketActorId, switchRouteId }
 }
 

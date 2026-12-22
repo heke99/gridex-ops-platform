@@ -114,7 +114,7 @@ export async function activatedAdditionalSite(base: Ground, startDate: string, o
 }
 
 /** The grid owner's Z04 (L) for the fixture's sent Z03, received through the mailbox and the product inbound chain, then activated. */
-async function activateSeededSupply(f: Ground, startDate: string): Promise<string> {
+export async function activateSeededSupply(f: Ground, startDate: string): Promise<string> {
   const smtp = assertEdielSmtpReadiness()
   const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, reuseCompanyMailbox: true, environment: 'test', raw: buildCancellationProspectiveZ04(f), receivedAt: new Date().toISOString(), smtpFrom: smtp.from })
   const ackRoute = randomUUID(), ackProfile = randomUUID()

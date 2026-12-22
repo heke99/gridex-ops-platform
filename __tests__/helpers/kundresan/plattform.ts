@@ -394,11 +394,30 @@ export function createJourneyPlatform(db: PGlite, keys: { service: string; anon:
       app_metadata: user.raw_app_meta_data ?? {}, user_metadata: user.raw_user_meta_data ?? {}, identities: [], created_at: user.created_at, updated_at: user.updated_at, banned_until: user.banned_until, is_anonymous: false }
   }
 
+  const passwords = new Map<string, string>()
+  async function sessionFor(userId: string) {
+    const user = await userById(userId)
+    if (!user) throw new Error(`unknown user ${userId}`)
+    const session = randomUUID()
+    await db.query(`insert into auth.sessions(id, user_id, created_at, updated_at) values ($1, $2, now(), now())`, [session, userId])
+    const now = Math.floor(Date.now() / 1000)
+    const expires = now + 100 * 365 * 24 * 3600
+    const token = encodeToken({ iss: 'kundresan', sub: userId, aud: 'authenticated', role: 'authenticated', email: user.email, session_id: session, aal: 'aal2', iat: now, exp: expires, app_metadata: user.app_metadata, user_metadata: user.user_metadata })
+    return { access_token: token, token_type: 'bearer', expires_in: expires - now, expires_at: expires, refresh_token: `r-${session}`, user }
+  }
+
   async function auth(request: Request, path: string): Promise<Response> {
     if (path === 'user' && request.method === 'GET') {
       const claims = claimsOf(request)
       const user = claims.sub ? await userById(claims.sub) : null
       return user ? json(user) : json({ code: 403, error_code: 'user_not_found', msg: 'User from sub claim in JWT does not exist' }, 403)
+    }
+    // Lösenordet som kontot skapades med, som plattformen. Bara konton skapade genom admin-API:t har ett.
+    if (path === 'token' && request.method === 'POST' && new URL(request.url).searchParams.get('grant_type') === 'password') {
+      const { email, password } = JSON.parse(await request.text()) as Json
+      const { rows } = await db.query<{ id: string }>('select id from auth.users where email = $1', [String(email).toLowerCase()])
+      if (!rows[0] || !password || passwords.get(rows[0].id) !== password) return json({ code: 400, error_code: 'invalid_credentials', msg: 'Invalid login credentials' }, 400)
+      return json(await sessionFor(rows[0].id))
     }
     if (path.startsWith('admin/users')) {
       if (claimsOf(request).role !== 'service_role') return json({ msg: 'not admin' }, 403)
@@ -413,6 +432,7 @@ export function createJourneyPlatform(db: PGlite, keys: { service: string; anon:
         const created = randomUUID()
         await db.query(`insert into auth.users(id, aud, role, email, raw_app_meta_data, raw_user_meta_data, email_confirmed_at, created_at, updated_at) values ($1,'authenticated','authenticated',$2,$3,$4,case when $5 then now() end,now(),now())`,
           [created, String(body.email).toLowerCase(), JSON.stringify(body.app_metadata ?? {}), JSON.stringify(body.user_metadata ?? {}), body.email_confirm === true])
+        if (body.password) passwords.set(created, String(body.password))
         return json(await userById(created))
       }
       if (request.method === 'PUT' && id) {
@@ -511,15 +531,7 @@ export function createJourneyPlatform(db: PGlite, keys: { service: string; anon:
       return response
     },
     async signIn(userId) {
-      const user = await userById(userId)
-      if (!user) throw new Error(`unknown user ${userId}`)
-      const session = randomUUID()
-      await db.query(`insert into auth.sessions(id, user_id, created_at, updated_at) values ($1, $2, now(), now())`, [session, userId])
-      const now = Math.floor(Date.now() / 1000)
-      const expires = now + 100 * 365 * 24 * 3600
-      const token = encodeToken({ iss: 'kundresan', sub: userId, aud: 'authenticated', role: 'authenticated', email: user.email, session_id: session, aal: 'aal2', iat: now, exp: expires, app_metadata: user.app_metadata, user_metadata: user.user_metadata })
-      const value = JSON.stringify({ access_token: token, token_type: 'bearer', expires_in: expires - now, expires_at: expires, refresh_token: `r-${session}`, user })
-      return { name: keys.cookie, value: `base64-${Buffer.from(value).toString('base64url')}` }
+      return { name: keys.cookie, value: `base64-${Buffer.from(JSON.stringify(await sessionFor(userId))).toString('base64url')}` }
     },
   }
 }

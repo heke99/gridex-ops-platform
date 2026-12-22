@@ -1,1 +1,0 @@
-export const kort = (o: any) => Object.entries(o).map(([t, rows]) => `${t}: ` + (rows as any[]).map((r) => Object.entries(r).filter(([k, v]) => v !== null && !/_at$|_by$|^id$|company_id|customer_id|sha|hash|metadata|snapshot/.test(k) && JSON.stringify(v).length < 90).map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`).join(' ')).join('\n   ')).join('\n')
