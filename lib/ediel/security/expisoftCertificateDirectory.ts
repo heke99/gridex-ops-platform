@@ -314,6 +314,8 @@ function directoryCertificateId(identity: ReturnType<typeof certificateIdentity>
   return [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20)].join('-')
 }
 
+class RecipientCertificateNeedsReview extends Error {}
+
 async function registeredRecipientId(input: DirectoryScope, smtpEmail: string, fingerprint: string): Promise<string | null> {
   const payload = certificateIdentity(input)
   // The same public key material may be registered for several actors.
@@ -348,7 +350,7 @@ async function registeredRecipientId(input: DirectoryScope, smtpEmail: string, f
       !['valid', 'active'].includes(row.status) || row.encryption_status !== 'valid' ||
       [metadata?.crl_status, metadata?.crlStatus].some(v => text(v)?.toLowerCase() === 'revoked') ||
       text(metadata?.lookupMail)?.toLowerCase() !== smtpEmail) {
-      throw new Error('Befintligt mottagarcertifikat behöver granskas före återanvändning.')
+      throw new RecipientCertificateNeedsReview('Befintligt mottagarcertifikat behöver granskas före återanvändning.')
     }
     return row.id
   }
@@ -621,6 +623,7 @@ export async function fetchReceiverCertificatesFromExpisoft(input: {
   })
 
   const certs: ExpisoftCertificateLookupResult['certificates'] = []
+  let held: RecipientCertificateNeedsReview | null = null
   for (const rawDer of answer.certificates) {
     const cert = new X509Certificate(rawDer)
     const pem = derToPem(rawDer)
@@ -639,7 +642,9 @@ export async function fetchReceiverCertificatesFromExpisoft(input: {
         rawDer,
         cert,
         status,
-      })
+      }).catch(error => { if (error instanceof RecipientCertificateNeedsReview) held = error; else throw error; return null })
+      // A held certificate stays held and must not keep its replacement in the same answer out.
+      if (!certificateId) continue
       await upsertCacheRow({
         partyId: input.partyId,
         companyId: input.companyId,
@@ -675,6 +680,8 @@ export async function fetchReceiverCertificatesFromExpisoft(input: {
       crlDistributionPoints: extractCrlDistributionPoints(cert),
     })
   }
+
+  if (held && !certs.some(cert => cert.certificateId)) throw held
 
   return {
     lookupEmail: smtpEmail,

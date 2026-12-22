@@ -4,7 +4,7 @@ import { directorySearchLeadDays, recipientCertificateRevoked } from '@/lib/edie
 import { supabaseService } from '@/lib/supabase/service'
 
 export type RecipientCertificateRow = { company_id: string | null; owner_ediel_id: string | null; valid_to: string | null; environment: string | null; status?: string | null }
-export type ExpiringRecipient = { companyId: string; edielId: string; environment: string | null; validTo: string }
+export type ExpiringRecipient = { companyId: string; edielId: string; environment: string | null; validTo: string; revoked?: true }
 
 /** TR.14: these cannot be used however late they end, so they never hide a certificate that is running out. */
 const UNUSABLE_STATUSES = ['suspended', 'inactive', 'invalid', 'validation_failed', 'pending_identifier']
@@ -15,7 +15,7 @@ const UNUSABLE_STATUSES = ['suspended', 'inactive', 'invalid', 'validation_faile
  * certificate counts as ended (TR.15): it needs a replacement whatever its end date. */
 export function selectExpiringRecipients(rows: readonly RecipientCertificateRow[], now: Date, windowDays = directorySearchLeadDays()): ExpiringRecipient[] {
   const horizon = now.getTime() + windowDays * 86400_000
-  const latest = new Map<string, ExpiringRecipient>()
+  const latest = new Map<string, ExpiringRecipient>(), at = (r: ExpiringRecipient) => Date.parse(r.validTo)
   for (const row of rows) {
     if (!row.company_id || !row.owner_ediel_id || !row.valid_to || !Number.isFinite(Date.parse(row.valid_to))) continue
     if (UNUSABLE_STATUSES.includes(String(row.status ?? '').toLowerCase())) continue
@@ -24,11 +24,11 @@ export function selectExpiringRecipients(rows: readonly RecipientCertificateRow[
     const key = `${row.company_id}|${row.owner_ediel_id}|${row.environment ?? ''}`
     const current = latest.get(key)
     if (!current || Date.parse(validTo) > Date.parse(current.validTo))
-      latest.set(key, { companyId: row.company_id, edielId: row.owner_ediel_id, environment: row.environment, validTo })
+      latest.set(key, { companyId: row.company_id, edielId: row.owner_ediel_id, environment: row.environment, validTo, ...(validTo === row.valid_to ? {} : { revoked: true }) })
   }
-  return [...latest.values()].filter(r => Date.parse(r.validTo) <= horizon)
-    // Those still running come first: receivers that ended long ago must not fill every run.
-    .sort((a, b) => Number(Date.parse(a.validTo) <= now.getTime()) - Number(Date.parse(b.validTo) <= now.getTime()) || Date.parse(a.validTo) - Date.parse(b.validTo))
+  return [...latest.values()].filter(r => at(r) <= horizon)
+    // Sending to a receiver with only revoked certificates is held right now, so it goes first. Then those still running come first: receivers that ended long ago must not fill every run.
+    .sort((a, b) => Number(b.revoked === true) - Number(a.revoked === true) || Number(at(a) <= now.getTime()) - Number(at(b) <= now.getTime()) || at(a) - at(b))
 }
 
 export type ProactiveRefreshPorts = {
@@ -50,7 +50,6 @@ export async function refreshExpiringRecipientCertificates(input: { ports?: Proa
       try { if (await ports.onlyRevoked!(recipient)) revoked.push(recipient) } catch (error) { errors.push({ edielId: recipient.edielId, error: error instanceof Error ? error.message : 'revocation_check_failed' }) }
     }))
   }
-  // Sending to a receiver with only revoked certificates is held right now, so it goes first.
   const due = [...revoked, ...expiring].slice(0, Math.max(1, Math.min(input.limit ?? 25, 50)))
   const seen = new Set<string>()
   for (const recipient of due) {

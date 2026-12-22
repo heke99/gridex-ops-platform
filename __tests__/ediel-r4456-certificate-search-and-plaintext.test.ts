@@ -332,6 +332,22 @@ describe('TR.15 one directory search per address and hour', () => {
     await registered('long'); authority = edition('withdrawn', 'long')
     expect(await lookup()).toMatchObject({ fetchedFromLdap: false, certificatesFound: 1 }); expect(io.search).toHaveBeenCalledTimes(2)
   })
+  it('a held certificate in the answer does not keep its replacement out, but is never used itself', async () => {
+    const der = (name: keyof typeof certs) => createHash('sha256').update(certs[name].der).digest('hex').toUpperCase()
+    const revoked = (name: keyof typeof certs) => ({ fingerprint_sha256: der(name), certificate_fingerprint: der(name), source: 'expisoft_ldap', message_type: 'PRODAT', status: 'revoked', metadata: { lookupMail: EMAIL } })
+    await registered('withdrawn', revoked('withdrawn')); hit(certs.withdrawn, certs.long)
+    const answer = await lookup()
+    expect(answer.certificates.map(item => item.fingerprintSha256)).toEqual([der('long')]); expect(answer.certificates[0].certificateId).toBeTruthy()
+    expect(await q("SELECT status FROM public.ediel_certificates WHERE fingerprint_sha256=$1", [der('withdrawn')])).toEqual([{ status: 'revoked' }])
+    await db.exec('DELETE FROM public.ediel_certificates; DELETE FROM public.ediel_certificate_directory_cache; TRUNCATE gridex_certificate_trust.directory_searches')
+    await registered('withdrawn', revoked('withdrawn')); hit(certs.withdrawn)
+    await expect(lookup()).rejects.toThrow(/granskas/)
+  })
+  it('receivers marked revoked come before every other receiver', () => {
+    const now = new Date(), at = (days: number) => new Date(now.getTime() + days * 86_400_000).toISOString()
+    const row = (owner: string, days: number, status = 'active') => ({ company_id: A, owner_ediel_id: owner, environment: 'production', valid_to: at(days), status }) as Parameters<typeof selectExpiringRecipients>[0][number]
+    expect(selectExpiringRecipients([row('ended', -5), row('soon', 5), row('held', 200, 'revoked')], now, 30).map(item => item.edielId)).toEqual(['held', 'soon', 'ended'])
+  })
   it('the daily job also takes a receiver whose certificates are all revoked, in the row or in the current CRL', async () => {
     authority = { companyId: A, environment: 'production', receiverEdielId: RECEIVER, registrationId: uid(70), registerVersion: '1', originalReference: 'synthetic', originalSha256: 'a'.repeat(64), authorizationReference: 'synthetic',
       validFrom: past, validTo: future, intermediates: [], ...trust, recipientFingerprints: [createHash('sha256').update(certs.withdrawn.der).digest('hex')] }
