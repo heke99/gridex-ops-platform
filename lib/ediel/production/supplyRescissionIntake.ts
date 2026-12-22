@@ -4,7 +4,7 @@ import {isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 export const SUPPLY_RESCISSION_SOURCE_MAX_BYTES=8*1024*1024
 export type SupplyRescissionSelector={environment:'test'|'production';supplyPeriodId:string;effectiveAt:string;rulePackId:string}
 export type SupplyRescissionSubmission=SupplyRescissionSelector&{source:{bytesBase64:string;mimeType:'application/pdf'|'text/plain';reference:string;version:string};issuerReceipt?:{keyId:string;representationId:string;payloadBase64:string;signatureHex:string}}
-export type SupplyRescissionReview={sourceHash:string;scopeHash:string;decision:'approve'|'hold'|'reject';reason:string;sourceClauseLocator?:string;sourceClauseQuote?:string}
+export type SupplyRescissionReview={sourceHash:string;scopeHash:string;decision:'approve'|'hold'|'reject';reason:string;sourceClauseLocator?:string;sourceClauseQuote?:string;sourceClauseAttestation?:{page:number;confirmed:true}}
 type Scope={companyId:string;actorUserId:string};type Artifact=Scope&{artifactId:string}
 // Narrow native boundary until authentic replay generates the added RPC types.
 // Every return retains explicit own-company/status/hash validation below.

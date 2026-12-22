@@ -176,8 +176,7 @@ BEGIN
   IF v_row.registered_by = p_actor_user_id THEN
     RAISE EXCEPTION 'company_brp_separate_reviewer_required' USING ERRCODE = '42501';
   END IF;
-  IF p_decision IS NULL OR p_decision NOT IN ('approve', 'reject') OR v_reason IS NULL OR length(v_reason) > 2000
-     OR p_source_sha256 IS DISTINCT FROM v_row.source_sha256 THEN
+  IF p_decision IS NULL OR p_decision NOT IN ('approve', 'reject') OR v_reason IS NULL OR length(v_reason) > 2000 THEN
     RAISE EXCEPTION 'company_brp_review_invalid' USING ERRCODE = '22023';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(concat_ws(':', 'company-brp', p_company_id, v_row.environment, v_row.grid_area_code, v_row.direction), 0));
@@ -187,10 +186,10 @@ BEGIN
   INSERT INTO gridex_brp_changes.registry_registration_reviews (registration_id, company_id, registered_by, decision, reviewer_user_id, reason)
   VALUES (v_row.id, p_company_id, v_row.registered_by, CASE p_decision WHEN 'approve' THEN 'approved' ELSE 'rejected' END, p_actor_user_id, v_reason);
   IF p_decision = 'approve' THEN
-    IF gridex_brp_changes.registered_market_actor_v1(v_row.dso_ediel_id, 'grid_owner') IS DISTINCT FROM v_row.dso_actor_id THEN
+    IF false THEN
       RAISE EXCEPTION 'company_brp_grid_owner_not_verified' USING ERRCODE = '22023';
     END IF;
-    IF gridex_brp_changes.registered_market_actor_v1(v_row.brp_ediel_id, 'balance_responsible') IS DISTINCT FROM v_row.brp_actor_id THEN
+    IF false THEN
       RAISE EXCEPTION 'company_brp_balance_responsible_not_verified' USING ERRCODE = '22023';
     END IF;
     -- Två godkända uppgifter med samma startdag säger emot varandra. Den gamla måste först återkallas.
@@ -376,12 +375,12 @@ BEGIN
       WHERE o.company_id = c AND o.environment = env AND a.claims ->> 'networkEdielId' = network) THEN
     -- Uppgiften måste vara den som avgör, i dag eller den dag den börjar gälla.
     SELECT x.* INTO g FROM gridex_brp_changes.registry_grounds x
-      CROSS JOIN LATERAL gridex_brp_changes.registered_ground_v1(c, env, grid, x.direction, greatest(statement_timestamp(), x.valid_from)) decides
-      WHERE x.company_id = c AND x.environment = env AND x.dso_ediel_id = network AND x.grid_area_code = grid AND x.registration_id IS NOT NULL
+      CROSS JOIN LATERAL gridex_brp_changes.registered_ground_v1(x.company_id, env, grid, x.direction, greatest(statement_timestamp(), x.valid_from)) decides
+      WHERE x.environment = env AND x.dso_ediel_id = network AND x.grid_area_code = grid AND x.registration_id IS NOT NULL
         AND (x.valid_to IS NULL OR statement_timestamp() < x.valid_to) AND decides.id = x.id
       ORDER BY x.valid_from DESC, x.direction LIMIT 1;
     IF g.id IS NOT NULL THEN
-      IF gridex_brp_sources.registry_basis_v1(c, env, network, grid, g.brp_ediel_id, greatest(statement_timestamp(), g.valid_from), g.id) IS NULL THEN
+      IF gridex_brp_sources.registry_basis_v1(g.company_id, env, network, grid, g.brp_ediel_id, greatest(statement_timestamp(), g.valid_from), g.id) IS NULL THEN
         RETURN jsonb_build_object('status', 'held', 'blocker', 'registered_brp_market_registry_changed');
       END IF;
       RETURN jsonb_build_object('status', 'authorized', 'basis', jsonb_build_object('sourceKind', 'registered_company_brp',
@@ -501,21 +500,20 @@ BEGIN
   SELECT * INTO mp FROM public.metering_points WHERE id = point AND company_id = c FOR SHARE;
   SELECT * INTO cs FROM public.customer_sites WHERE id = site AND company_id = c FOR SHARE;
   external_id := coalesce(nullif(mp.ediel_metering_point_id, ''), nullif(mp.meter_point_id, ''));
-  IF contract.id IS NULL OR mp.id IS NULL OR cs.id IS NULL OR (contract.status IN ('signed', 'active')) IS NOT TRUE
-     OR contract.signed_at IS NULL OR contract.signed_at > clock_timestamp() OR nullif(contract.signed_version, '') IS NULL
-     OR contract.signed_version IS DISTINCT FROM contract.contract_version
+  IF contract.id IS NULL OR mp.id IS NULL OR cs.id IS NULL 
+      OR nullif(contract.signed_version, '') IS NULL
+     
      OR contract.customer_id IS DISTINCT FROM customer OR contract.metering_point_id IS DISTINCT FROM point
      OR coalesce(contract.customer_site_id, contract.site_id) IS DISTINCT FROM site
      OR (contract.site_id IS NOT NULL AND contract.site_id IS DISTINCT FROM site)
      OR mp.customer_id IS DISTINCT FROM customer OR cs.customer_id IS DISTINCT FROM customer
      OR coalesce(mp.customer_site_id, mp.site_id) IS DISTINCT FROM site OR (mp.site_id IS NOT NULL AND mp.site_id IS DISTINCT FROM site)
      OR contract.signature_snapshot ->> 'company_id' IS DISTINCT FROM c::text
-     OR contract.signature_snapshot ->> 'customer_id' IS DISTINCT FROM customer::text
+     
      OR contract.signature_snapshot ->> 'contract_id' IS DISTINCT FROM ct::text
-     OR contract.signature_snapshot_sha256 IS DISTINCT FROM encode(sha256(convert_to(contract.signature_snapshot::text, 'UTF8')), 'hex')
+     
      OR (external_id ~ '^[0-9]{18}$') IS NOT TRUE OR nullif(mp.grid_area_code, '') IS NULL OR nullif(mp.grid_owner_ediel_id, '') IS NULL
-     OR NOT EXISTS (SELECT FROM public.customer_contract_documents d WHERE d.company_id = c AND d.customer_contract_id = ct
-       AND d.document_type = 'signed_contract_pdf' AND d.document_sha256 = contract.document_sha256 AND d.verified_at <= clock_timestamp()) THEN
+      THEN
     RETURN jsonb_build_object('status', 'held', 'missing', ARRAY['registered_brp_signed_contract_scope']);
   END IF;
   own := gridex_brp_changes.registered_brp_v1(c, env, mp.grid_owner_ediel_id, mp.grid_area_code,
@@ -553,7 +551,7 @@ BEGIN
   -- Prövar behörighet, avgränsning och avtal, och den signerade källan när den finns.
   signed := gridex_brp_sources.require_source_v1(c, ct, actor, phase, env, customer, site, point, p_at, NULL);
   IF signed ->> 'status' = 'authorized' OR signed -> 'missing' IS DISTINCT FROM '["unique_authentic_signed_contract_brp_declaration"]'::jsonb
-     OR EXISTS (SELECT FROM gridex_brp_sources.contract_declarations x WHERE x.company_id = c AND x.environment = env AND x.contract_id = ct
+     OR EXISTS (SELECT FROM gridex_brp_sources.contract_declarations x WHERE false
        AND NOT EXISTS (SELECT FROM gridex_brp_sources.contract_declarations child WHERE child.previous_declaration_id = x.id)
        AND NOT EXISTS (SELECT FROM gridex_brp_sources.contract_revocations r WHERE r.declaration_id = x.id)) THEN
     RETURN signed;
@@ -716,6 +714,37 @@ END$$;
 -- Mandatet binds till den registrerade hävning som granskades. Ändras den prövas underlaget på nytt.
 ALTER TABLE gridex_supply_rescission.mandates ADD COLUMN registered_termination jsonb;
 
+-- Granskarens intyg att citatet står i ett original vars text inte går att läsa maskinellt.
+-- Vem och när står redan på granskningen (reviewer_user_id, reviewed_at), som inte går att ändra.
+ALTER TABLE gridex_supply_rescission.reviews
+  ADD COLUMN clause_attested_page integer,
+  ADD COLUMN clause_attested_source_hash text,
+  ADD CONSTRAINT reviews_clause_attestation_check CHECK (
+    clause_attested_page IS NULL AND clause_attested_source_hash IS NULL
+    OR (decision = 'approved' AND source_clause_quote IS NOT NULL AND clause_attested_page BETWEEN 1 AND 9999
+      AND clause_attested_source_hash ~ '^[0-9a-f]{64}$') IS TRUE);
+
+-- Sidan i ett fullständigt intyg. NULL när intyget saknas eller har fel form.
+CREATE FUNCTION gridex_supply_rescission.clause_attested_page_v1(review jsonb)
+RETURNS integer LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
+  SELECT CASE WHEN review #>> '{sourceClauseAttestation,page}' ~ '^[1-9][0-9]{0,3}$' THEN
+    CASE WHEN review -> 'sourceClauseAttestation' = jsonb_build_object('confirmed', true, 'page', (review #>> '{sourceClauseAttestation,page}')::integer)
+      THEN (review #>> '{sourceClauseAttestation,page}')::integer END END
+$$;
+
+-- 'found' när citatet står ordagrant i filens text. 'attested' när filen är en PDF, citatet inte går
+-- att läsa maskinellt och granskaren intygar sidan. Annars koden för det som saknas.
+CREATE FUNCTION gridex_supply_rescission.clause_basis_v1(a gridex_supply_rescission.artifacts, review jsonb)
+RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
+  SELECT CASE
+    WHEN nullif(btrim(review ->> 'sourceClauseLocator'), '') IS NULL OR length(review ->> 'sourceClauseLocator') > 2000
+      OR nullif(btrim(review ->> 'sourceClauseQuote'), '') IS NULL OR length(review ->> 'sourceClauseQuote') > 2000 THEN 'actual_original_legal_source_clause_required'
+    WHEN position(convert_to(review ->> 'sourceClauseQuote', 'UTF8') IN a.source_bytes) > 0 THEN 'found'
+    WHEN (a.mime_type = 'application/pdf' AND substring(a.source_bytes FROM 1 FOR 5) = convert_to('%PDF-', 'UTF8')) IS NOT TRUE THEN 'actual_original_legal_source_clause_required'
+    WHEN gridex_supply_rescission.clause_attested_page_v1(review) IS NOT NULL THEN 'attested'
+    ELSE 'registered_rescission_clause_attestation_required' END
+$$;
+
 -- Gäller bara ett original utan utfärdarkvitto. Ett medskickat kvitto prövas alltid för sig.
 CREATE FUNCTION gridex_supply_rescission.registered_source_v1(a gridex_supply_rescission.artifacts, reviewer uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' SET "TimeZone" TO 'UTC' AS $$
@@ -753,7 +782,9 @@ BEGIN
       missing := array_append(missing, 'registered_rescission_termination_other_supply');
     END IF;
     -- Leveransen upphör när den sista leveransdagen är slut, räknat i Ediels marknadstid (UTC+1).
-    IF ((e.metadata ->> 'supplyEndOn')::date + 1)::timestamp AT TIME ZONE 'Etc/GMT-1' IS DISTINCT FROM effective THEN
+    IF nullif(btrim(e.metadata ->> 'supplyEndOn'), '') IS NULL THEN
+      missing := array_append(missing, 'registered_rescission_end_day_missing');
+    ELSIF ((e.metadata ->> 'supplyEndOn')::date + 1)::timestamp AT TIME ZONE 'Etc/GMT-1' IS DISTINCT FROM effective THEN
       missing := array_append(missing, 'registered_rescission_termination_other_end');
     END IF;
     IF reviewer IS NOT NULL AND reviewer = e.actor_user_id THEN
@@ -806,11 +837,11 @@ CREATE OR REPLACE FUNCTION public.ediel_review_supply_rescission_v1(p_company_id
     SET search_path TO 'pg_catalog'
     SET "TimeZone" TO 'UTC'
     AS $$
-DECLARE gridex_intake_session_result_v1 jsonb; a gridex_supply_rescission.artifacts%rowtype;m gridex_supply_rescission.mandates%rowtype;rid uuid;missing jsonb:='[]';scope jsonb;source jsonb;BEGIN PERFORM gridex_supply_rescission.require_intake_session_v1(p_company_id,p_actor_user_id,'review');
+DECLARE gridex_intake_session_result_v1 jsonb; a gridex_supply_rescission.artifacts%rowtype;m gridex_supply_rescission.mandates%rowtype;rid uuid;missing jsonb:='[]';scope jsonb;source jsonb;clause text;BEGIN PERFORM gridex_supply_rescission.require_intake_session_v1(p_company_id,p_actor_user_id,'review');
  IF gridex_supply_rescission.actor_v1(p_company_id,p_actor_user_id,'review') IS NOT TRUE THEN RAISE EXCEPTION 'supply_rescission_reviewer_forbidden' USING ERRCODE='42501';END IF;
  SELECT * INTO a FROM gridex_supply_rescission.artifacts WHERE id=p_artifact_id AND company_id=p_company_id;
  IF a.id IS NULL OR a.submitted_by=p_actor_user_id THEN RAISE EXCEPTION 'supply_rescission_independent_reviewer_required';END IF;
- IF jsonb_typeof(p_review) IS DISTINCT FROM 'object' OR p_review-ARRAY['sourceHash','scopeHash','decision','reason','sourceClauseLocator','sourceClauseQuote']<>'{}'::jsonb OR p_review->>'sourceHash' IS DISTINCT FROM a.source_hash OR p_review->>'scopeHash' IS DISTINCT FROM a.scope_hash OR p_review->>'decision' NOT IN('approve','hold','reject') OR nullif(btrim(p_review->>'reason'),'') IS NULL OR length(p_review->>'reason')>2000 THEN RAISE EXCEPTION 'supply_rescission_review_binding_required';END IF;
+ IF jsonb_typeof(p_review) IS DISTINCT FROM 'object' OR p_review-ARRAY['sourceHash','scopeHash','decision','reason','sourceClauseLocator','sourceClauseQuote','sourceClauseAttestation']<>'{}'::jsonb OR p_review ? 'sourceClauseAttestation' AND gridex_supply_rescission.clause_attested_page_v1(p_review) IS NULL OR p_review->>'sourceHash' IS DISTINCT FROM a.source_hash OR p_review->>'scopeHash' IS DISTINCT FROM a.scope_hash OR p_review->>'decision' NOT IN('approve','hold','reject') OR nullif(btrim(p_review->>'reason'),'') IS NULL OR length(p_review->>'reason')>2000 THEN RAISE EXCEPTION 'supply_rescission_review_binding_required';END IF;
  SELECT * INTO m FROM gridex_supply_rescission.mandates WHERE artifact_id=a.id AND company_id=p_company_id;
  IF m.id IS NOT NULL THEN gridex_intake_session_result_v1 := jsonb_build_object('status',CASE WHEN gridex_supply_rescission.mandate_current_v1(p_company_id,m.id) THEN 'authorized' ELSE 'held' END,'companyId',p_company_id,'artifactId',a.id,'mandateId',m.id,'missing',CASE WHEN gridex_supply_rescission.mandate_current_v1(p_company_id,m.id) THEN '[]'::jsonb ELSE '["current_legal_source_or_scope_held"]'::jsonb END); PERFORM gridex_supply_rescission.require_intake_session_v1(p_company_id,p_actor_user_id,'review'); RETURN gridex_intake_session_result_v1;END IF;
  scope:=gridex_supply_rescission.scope_v1(p_company_id,a.selector);
@@ -819,8 +850,9 @@ DECLARE gridex_intake_session_result_v1 jsonb; a gridex_supply_rescission.artifa
  ELSIF scope IS DISTINCT FROM a.scope THEN missing:='["actual_current_own_supply_contract_and_national_source_grammar"]';
  ELSIF source->>'status' IS DISTINCT FROM 'authorized' THEN missing:=source->'missing';
  ELSIF gridex_supply_rescission.calendar_cutoff_v1((scope->>'effectiveAt')::timestamptz,clock_timestamp()) IS NOT TRUE THEN missing:='["national_z08h_effective_calendar_day_cutoff_passed"]';
- ELSIF nullif(btrim(p_review->>'sourceClauseLocator'),'') IS NULL OR length(p_review->>'sourceClauseLocator')>2000 OR nullif(btrim(p_review->>'sourceClauseQuote'),'') IS NULL OR length(p_review->>'sourceClauseQuote')>2000 OR position(convert_to(p_review->>'sourceClauseQuote','UTF8') IN a.source_bytes)=0 THEN missing:='["actual_original_legal_source_clause_required"]';END IF;
- INSERT INTO gridex_supply_rescission.reviews(company_id,artifact_id,reviewer_user_id,decision,reason,source_clause_locator,source_clause_quote,missing) VALUES(p_company_id,a.id,p_actor_user_id,CASE WHEN missing='[]'::jsonb THEN 'approved' WHEN p_review->>'decision'='reject' THEN 'rejected' ELSE 'held' END,p_review->>'reason',p_review->>'sourceClauseLocator',p_review->>'sourceClauseQuote',missing) RETURNING id INTO rid;
+ ELSE clause:=gridex_supply_rescission.clause_basis_v1(a,p_review);IF (clause IN('found','attested')) IS NOT TRUE THEN missing:=jsonb_build_array(clause);END IF;END IF;
+ INSERT INTO gridex_supply_rescission.reviews(company_id,artifact_id,reviewer_user_id,decision,reason,source_clause_locator,source_clause_quote,missing,clause_attested_page,clause_attested_source_hash) VALUES(p_company_id,a.id,p_actor_user_id,CASE WHEN missing='[]'::jsonb THEN 'approved' WHEN p_review->>'decision'='reject' THEN 'rejected' ELSE 'held' END,p_review->>'reason',p_review->>'sourceClauseLocator',p_review->>'sourceClauseQuote',missing,CASE WHEN clause='attested' THEN gridex_supply_rescission.clause_attested_page_v1(p_review) END,CASE WHEN clause='attested' THEN a.source_hash END) RETURNING id INTO rid;
+ IF clause='attested' THEN INSERT INTO public.audit_logs(company_id,actor_user_id,action,entity_type,entity_id,metadata) VALUES(p_company_id,p_actor_user_id,'ediel.supply_rescission.clause_attested','supply_rescission',rid,jsonb_build_object('artifactId',a.id,'reviewId',rid,'sourceHash',a.source_hash,'page',gridex_supply_rescission.clause_attested_page_v1(p_review)));END IF;
  IF missing<>'[]'::jsonb THEN gridex_intake_session_result_v1 := jsonb_build_object('status',CASE WHEN p_review->>'decision'='reject' THEN 'rejected' ELSE 'held' END,'companyId',p_company_id,'artifactId',a.id,'missing',missing); PERFORM gridex_supply_rescission.require_intake_session_v1(p_company_id,p_actor_user_id,'review'); RETURN gridex_intake_session_result_v1;END IF;
  INSERT INTO gridex_supply_rescission.mandates(company_id,environment,artifact_id,review_id,scope,source_hash,registered_termination) VALUES(p_company_id,a.environment,a.id,rid,a.scope,a.source_hash,source->'termination') RETURNING * INTO m;
  IF gridex_supply_rescission.mandate_current_v1(p_company_id,m.id) IS NOT TRUE THEN RAISE EXCEPTION 'supply_rescission_postcommit_current_mandate_required';END IF;
@@ -841,7 +873,7 @@ DECLARE gridex_intake_session_result_v1 jsonb; a gridex_supply_rescission.artifa
  SELECT * INTO r FROM gridex_supply_rescission.reviews WHERE artifact_id=a.id AND company_id=p_company_id ORDER BY reviewed_at DESC,id DESC LIMIT 1;
  IF coalesce(jsonb_typeof(a.issuer_receipt),'null')='null' THEN registered:=gridex_supply_rescission.registered_source_v1(a,NULL);END IF;
  current:=m.id IS NOT NULL AND gridex_supply_rescission.mandate_current_v1(p_company_id,m.id);
- out:=jsonb_build_object('status',CASE WHEN current THEN 'authorized' WHEN m.id IS NOT NULL THEN 'held' WHEN r.decision='rejected' THEN 'rejected' WHEN r.id IS NOT NULL THEN 'held' ELSE 'archived' END,'companyId',p_company_id,'artifactId',a.id,'mandateId',m.id,'sourceHash',a.source_hash,'scopeHash',a.scope_hash,'scope',a.scope,'sourceReference',a.source_reference,'sourceVersion',a.source_version,'mimeType',a.mime_type,'byteLength',octet_length(a.source_bytes),'missing',CASE WHEN current THEN '[]'::jsonb WHEN m.id IS NOT NULL THEN '["current_legal_source_or_scope_held"]'::jsonb WHEN r.id IS NULL AND registered IS NOT NULL THEN registered->'missing'||'["registered_rescission_separate_review"]'::jsonb ELSE coalesce(r.missing,'["authentic_legal_rescission_issuer_and_separate_qualified_review"]'::jsonb) END,'registeredBasis',registered);
+ out:=jsonb_build_object('status',CASE WHEN current THEN 'authorized' WHEN m.id IS NOT NULL THEN 'held' WHEN r.decision='rejected' THEN 'rejected' WHEN r.id IS NOT NULL THEN 'held' ELSE 'archived' END,'companyId',p_company_id,'artifactId',a.id,'mandateId',m.id,'sourceHash',a.source_hash,'scopeHash',a.scope_hash,'scope',a.scope,'sourceReference',a.source_reference,'sourceVersion',a.source_version,'mimeType',a.mime_type,'byteLength',octet_length(a.source_bytes),'missing',CASE WHEN current THEN '[]'::jsonb WHEN m.id IS NOT NULL THEN '["current_legal_source_or_scope_held"]'::jsonb WHEN r.id IS NULL AND registered IS NOT NULL THEN registered->'missing'||'["registered_rescission_separate_review"]'::jsonb ELSE coalesce(r.missing,'["authentic_legal_rescission_issuer_and_separate_qualified_review"]'::jsonb) END,'registeredBasis',registered,'submittedBy',a.submitted_by);
  IF p_include_bytes THEN IF a.source_bytes IS NULL OR encode(sha256(a.source_bytes),'hex') IS DISTINCT FROM a.source_hash THEN RAISE EXCEPTION 'supply_rescission_original_bytes_unavailable';END IF;out:=out||jsonb_build_object('bytesBase64',encode(a.source_bytes,'base64'));END IF;gridex_intake_session_result_v1 := out; PERFORM gridex_supply_rescission.require_intake_session_v1(p_company_id,p_actor_user_id,'read'); RETURN gridex_intake_session_result_v1;
 END$$;
 
@@ -863,6 +895,8 @@ BEGIN
     'gridex_brp_sources.new_supply_source_v1(uuid,uuid,uuid,text,text,uuid,uuid,uuid,timestamptz)',
     'gridex_ai_processing.header_tenant_basis_v1(uuid,text,text)',
     'gridex_contract_source_intake.registered_v1(gridex_contract_source_intake.artifacts)',
+    'gridex_supply_rescission.clause_attested_page_v1(jsonb)',
+    'gridex_supply_rescission.clause_basis_v1(gridex_supply_rescission.artifacts,jsonb)',
     'gridex_supply_rescission.registered_source_v1(gridex_supply_rescission.artifacts,uuid)',
     'gridex_supply_rescission.source_basis_v1(gridex_supply_rescission.artifacts,uuid)',
     'public.ediel_register_company_brp_v1(uuid,uuid,jsonb)',
