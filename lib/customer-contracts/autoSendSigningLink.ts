@@ -4,6 +4,7 @@ import "server-only";
 import { sendOnlineContractSignatureRequest } from "@/lib/customer-contracts/onlineSigning";
 import { SalesChannelError, type SigningSalesChannel } from "@/lib/customer-contracts/salesChannel";
 import { loadSigningLinkSalesChannel } from "@/lib/customer-contracts/salesChannelStore";
+import { PoaValidityInputError, type PoaValidityInput } from "@/lib/customers/poaValidity";
 import { isVerifiedSenderRequiredError } from "@/lib/email/verifiedSenderRule";
 import { supabaseService } from "@/lib/supabase/service";
 
@@ -81,6 +82,8 @@ export type AutoSendSigningLinkInput = {
   actorUserId: string;
   /** Mirrors the manual action's `contracts.write` requirement. */
   actorCanWriteContracts: boolean;
+  /** The staff choice of how long the fullmakt is valid (poaValidityInputFromForm); absent means the default, as on the signing page. */
+  poaValidity?: PoaValidityInput | null;
 };
 
 export type AutoSendSigningLinkDeps = {
@@ -192,6 +195,7 @@ export async function autoSendSigningLinkAfterCreate(
       actorUserId: input.actorUserId,
       channel: "internal",
       salesChannel,
+      ...(input.poaValidity ? { poaValidity: input.poaValidity } : {}),
     });
     if (delivery.deliveryStatus === 'sent') {
       return { status: "sent", email, message: signingLinkSentMessage(email) };
@@ -213,6 +217,10 @@ export async function autoSendSigningLinkAfterCreate(
     if (error instanceof SalesChannelError) {
       // Lag 2005:59 2 kap.: the offer or the withdrawal information is not complete; nothing was sent.
       return { status: "needs_review", email: recipient, message: `Avtalet skapades. ${error.message}` };
+    }
+    if (error instanceof PoaValidityInputError) {
+      // The choice is checked before anything is queued: staff correct it on the signing page.
+      return { status: "needs_review", email: recipient, message: `Avtalet skapades, men signeringslänken skickades inte. ${error.message} Välj fullmaktens giltighet och skicka länken från avtalets signeringssida.` };
     }
     const message = error instanceof Error ? error.message : String(error);
     d.logError("[contracts] automatic signing link send failed", {
