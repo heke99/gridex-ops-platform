@@ -16,7 +16,8 @@ export const TENANT_INVARIANT_BREACHES_SQL = `
   cross join unnest(array['r','a','w','d']) as cmd
   where c.relname = any($1) and k.kind in ('tenant', 'mixed') and c.relkind = 'r'
     and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'company_id' and a.attnum > 0 and not a.attisdropped)
-    and exists (select 1 from pg_roles r where r.rolname in ('anon', 'authenticated') and has_table_privilege(r.rolname, c.oid, 'SELECT, INSERT, UPDATE, DELETE'))
+    and exists (select 1 from pg_roles r where r.rolname in ('anon', 'authenticated') and (has_table_privilege(r.rolname, c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+      or has_any_column_privilege(r.rolname, c.oid, 'SELECT, INSERT, UPDATE')))
     and not exists (select 1 from pg_policy p where p.polrelid = c.oid and not p.polpermissive and p.polcmd in (cmd, '*')
       and coalesce(pg_get_expr(p.polqual, p.polrelid), '') || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') like '%company_id%')
   union all
@@ -30,5 +31,6 @@ export const TENANT_INVARIANT_BREACHES_SQL = `
   from pg_policy pol join pg_class c on c.oid = pol.polrelid join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
   where c.relname = any($1) and pol.polroles <> '{0}'::oid[]
     and not exists (select 1 from unnest(pol.polroles) as role_oid join pg_roles r on r.oid = role_oid
-      where has_table_privilege(r.rolname, c.oid, 'SELECT, INSERT, UPDATE, DELETE'))
+      where has_table_privilege(r.rolname, c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+        or has_any_column_privilege(r.rolname, c.oid, 'SELECT, INSERT, UPDATE'))
   order by 1`

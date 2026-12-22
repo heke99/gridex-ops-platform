@@ -27,7 +27,8 @@ import type { CustomerImportActionState, CustomerImportPreviewRow, CustomerImpor
 
 
 import { getNullableString, insertAuditLog, isEmail, isSwedishIdentityNumber, isSwedishOrgNumber, isSwedishPhone, isSwedishPostalCode, normalizeCustomerType, validateCreateCustomerParams } from './actions.part-1'
-import { createCustomerGraph, databaseObjectMissing, findIntakeDuplicates, mapUnknownErrorToIntakeState } from './actions.part-2'
+import { protectedCustomerIds } from "@/lib/customers/protectedIdentity";
+import { createCustomerGraph, databaseObjectMissing, findIntakeDuplicates, INTAKE_FOR_AUTHORISED_HANDLER, mapUnknownErrorToIntakeState } from './actions.part-2'
 import { buildAdminIntakeIdempotencyKey, buildCustomerParamsFromImportRow, insertImportRow, recordDocumentAiExtractionForImport, resolveContractOfferIdForImport } from './actions.part-3'
 
 export async function bulkCreateCustomersAction(formData: FormData) {
@@ -550,6 +551,8 @@ export async function previewCustomerImportAction(
     // never be flagged as a duplicate by the create path.
     const previewRows = parsedImport.rows.slice(0, 50);
     const duplicateWarningsByIndex = new Map<number, string[]>();
+    const handlerRows = new Set<number>();
+    let protectedIds: ReadonlySet<string> | null = null;
     for (let index = 0; index < previewRows.length; index += 1) {
       const row = previewRows[index];
       try {
@@ -561,7 +564,11 @@ export async function previewCustomerImportAction(
           phone: row.phone ?? null,
           select: "id, customer_number, full_name, company_name, email",
         });
-        if (decision.candidates.length > 0) {
+        if (decision.candidates.length > 0) protectedIds ??= await protectedCustomerIds(companyId);
+        const isProtected = (candidate: (typeof decision.candidates)[number]) => protectedIds?.has(String(candidate.customer.id)) === true;
+        // R19. The import stops on these rows with the same neutral text (createCustomerGraph).
+        if (decision.candidates.some((candidate) => candidate.strength === "strong" && isProtected(candidate))) handlerRows.add(index);
+        else if (decision.candidates.some((candidate) => !isProtected(candidate))) {
           duplicateWarningsByIndex.set(index, [
             "Möjlig dubblett hittades i kundregistret.",
           ]);
@@ -577,14 +584,14 @@ export async function previewCustomerImportAction(
         const duplicateWarnings = duplicateWarningsByIndex.get(index) ?? [];
         const missingFields = importRowMissingFields(row);
         const uncertainFields = importRowUncertainFields(row);
-        const warnings = [...importRowWarnings(row), ...duplicateWarnings];
+        const warnings = [...importRowWarnings(row), ...duplicateWarnings, ...(handlerRows.has(index) ? [INTAKE_FOR_AUTHORISED_HANDLER] : [])];
         const confidence = calculateImportConfidence(
           row,
           missingFields,
           uncertainFields,
           duplicateWarnings,
         );
-        const status = classifyImportRow({
+        const status = handlerRows.has(index) ? "requires_review" : classifyImportRow({
           missingFields,
           uncertainFields,
           duplicateWarnings,

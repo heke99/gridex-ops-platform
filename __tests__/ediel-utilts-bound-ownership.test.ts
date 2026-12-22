@@ -39,3 +39,23 @@ it('identical bound billing calls the atomic stored-contract writer, not a direc
   expect(io.insert).not.toHaveBeenCalled()
   expect(io.rpc).toHaveBeenCalledWith('gridex_consume_utilts_billing_v1', { p_company_id: 'company', p_source_message_id: 'source', p_actor_id: 'actor', p_expected_contracts: [boundContract] })
 })
+// r443: en samtidig rättelse eller export av samma underlag får inte fälla meddelandet.
+it.each(['40P01', '40001', '55P03'])('a busy underlay (%s) is retried with the same arguments, other errors are not', async code => {
+  vi.useFakeTimers()
+  try {
+    io.rpc.mockResolvedValueOnce({ data: null, error: { code, message: 'busy' } }).mockResolvedValueOnce({ data: null, error: { code, message: 'busy' } })
+    const result = ingestBillingUnderlay(input)
+    await vi.runAllTimersAsync()
+    await expect(result).resolves.toEqual({ id: 'underlay' })
+    expect(io.rpc).toHaveBeenCalledTimes(3)
+    expect(new Set(io.rpc.mock.calls.map(call => JSON.stringify(call))).size).toBe(1)
+    io.rpc.mockClear().mockResolvedValue({ data: null, error: { code, message: 'busy' } })
+    const exhausted = expect(ingestBillingUnderlay(input)).rejects.toMatchObject({ code })
+    await vi.runAllTimersAsync()
+    await exhausted
+    expect(io.rpc).toHaveBeenCalledTimes(4)
+    io.rpc.mockClear().mockResolvedValue({ data: null, error: { code: 'P0U01', message: 'utilts_consumption_billing_missing' } })
+    await expect(ingestBillingUnderlay(input)).rejects.toMatchObject({ code: 'P0U01' })
+    expect(io.rpc).toHaveBeenCalledTimes(1)
+  } finally { vi.useRealTimers() }
+})

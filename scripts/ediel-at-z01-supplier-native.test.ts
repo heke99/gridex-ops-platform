@@ -1068,7 +1068,7 @@ describe.each(['L', 'LK'] as const)('actual SUPPLIER Z01%s information chain', v
 it('already-correct supplier data can actually originate Z03 without any Z01 or positive APERAK gate', async () => {
   const f = await seedNormalSwitchNativeFixture({deferOriginal: true, requestedStartDate: futureNativeSupplyDate()})
   const before = activation(f), requestBefore = switchRequest(f), activatedBefore = customerActivation(f)
-  expect(requestBefore.status).toBe('ready')
+  expect(requestBefore.status).toBe('queued')
   const original = await prepareAndQueueEdielZ03({actorUserId: f.actorUserId, switchRequestId: f.switchId,
     communicationRouteId: f.routeId, environment: 'test'})
   expect(original).toMatchObject({direction: 'outbound', message_code: 'Z03', company_id: f.companyId})

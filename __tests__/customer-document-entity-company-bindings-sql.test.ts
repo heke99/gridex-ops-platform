@@ -103,6 +103,12 @@ describe('customer document site, meter and POA company bindings', () => {
     // (step 9) fills powers_of_attorney.company_id and then requires it, so later captures
     // carry NOT NULL; like the later composite FKs it must not constrain the legacy fixture.
     await db.exec('alter table public.powers_of_attorney alter column company_id drop not null')
+    // Likaså blev föräldrarnas kund, anläggning och mätpunkts-id NOT NULL först i 20261223900000 (r443);
+    // med dem satta prövar föräldrarnas egna FK:er (kund, anläggning) i stället för dokumentets.
+    for (const [table, column] of [['customer_sites', 'customer_id'], ['metering_points', 'site_id'],
+      ['metering_points', 'metering_point_id'], ['powers_of_attorney', 'customer_id']]) {
+      await db.exec(`alter table public.${table} alter column ${column} drop not null`)
+    }
     await db.exec(source(/ALTER TABLE ONLY public\.customer_sites\n    ADD CONSTRAINT customer_sites_company_customer_id_uidx [^;]+;/))
     for (const name of ['customer_sites', 'metering_points']) await db.exec(source(new RegExp(`CREATE UNIQUE INDEX ${name}_company_id_id_uidx [^;]+;`)))
     // Parent FKs remain scoped separately from the exact original document set.
@@ -125,7 +131,7 @@ describe('customer document site, meter and POA company bindings', () => {
     await db.exec('begin')
     await db.query('insert into public.companies values($1),($2)', [company, otherCompany])
     await db.query('insert into public.customers values($1,$2),($3,$4)', [customer, company, otherCustomer, otherCompany])
-    await db.query('insert into public.customer_contracts(id,company_id) values($1,$3),($2,$3)', [contract, otherContractAlias, company])
+    await db.query('insert into public.customer_contracts(id,company_id,customer_id) values($1,$3,$4),($2,$3,$4)', [contract, otherContractAlias, company, customer])
     for (const link of links) await db.query(`insert into public.${link.table}(id,company_id) values($1,$4),($2,$5),($3,null)`,
       [link.own, link.foreign, link.ownerless, company, otherCompany])
     await db.query(`insert into public.customer_documents(id,company_id,customer_id,customer_site_id,metering_point_id,power_of_attorney_id,contract_id,customer_contract_id)

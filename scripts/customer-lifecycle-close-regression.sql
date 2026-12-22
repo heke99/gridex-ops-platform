@@ -24,8 +24,8 @@ BEGIN
   VALUES(site,c,customer,'Site','consumption','active','SE');
   INSERT INTO public.metering_points(id,company_id,customer_id,site_id,metering_point_id,reading_frequency,measurement_type,is_settlement_relevant,status)
   VALUES(mp,c,customer,site,'735999999999999992','monthly','consumption',true,'active');
-  INSERT INTO public.supplier_switch_requests(company_id,customer_id,site_id,metering_point_id,request_type,status)
-  VALUES(c,customer,site,mp,'switch','draft') RETURNING id INTO sw;
+  INSERT INTO public.supplier_switch_requests(company_id,customer_id,site_id,metering_point_id,request_type,status,incoming_supplier_name)
+  VALUES(c,customer,site,mp,'switch','draft',(SELECT name FROM public.companies WHERE id=c)) RETURNING id INTO sw;
   INSERT INTO public.customer_supply_periods(id,company_id,customer_id,metering_point_id,start_date,status,source)
   VALUES (open_period,c,customer,mp,DATE '2026-01-01','active','manual'),
          (future_period,c,customer,mp,DATE '2026-12-01','active','manual');

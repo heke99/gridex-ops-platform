@@ -52,7 +52,7 @@ describe('actual registry zero-route preview/apply consumer', () => {
   })
   it('retains source-specific missing route fields and country in the actual preview', async () => {
     const form = input('preview')
-    form.set('actorImportFile',new File(['<Market Code="EL"><Company><Name>Synthetic ESCO</Name><Key Type="EdielId">21660</Key><EDIFACTDetails Type="PRODAT"><PartyId>21660</PartyId><CommunicationAddress Type="SMTP">edi@example.invalid</CommunicationAddress></EDIFACTDetails></Company></Market>'],'synthetic.xml',{type:'application/xml'}))
+    form.set('actorImportFile',new File(['<Market Code="EL"><Company><Name>Synthetic ESCO</Name><Key Type="EdielId">21660</Key><Role>PowerSupplier</Role><EDIFACTDetails Type="PRODAT"><PartyId>21660</PartyId><CommunicationAddress Type="SMTP">edi@example.invalid</CommunicationAddress></EDIFACTDetails></Company></Market>'],'synthetic.xml',{type:'application/xml'}))
     await importPlatformActorsAction(form)
     const run=io.writes.find((write)=>write.table==='platform_actor_import_runs')!.row
     expect(run).toMatchObject({safe:false,status:'completed_with_warnings'})

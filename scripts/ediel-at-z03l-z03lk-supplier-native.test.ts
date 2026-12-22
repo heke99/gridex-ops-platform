@@ -453,8 +453,8 @@ function configureOwnContrlReturn(f:Fixture, positiveAperak=false) {
     WHERE id=${literal(f.routeId)} AND company_id=${literal(f.companyId)} AND grid_owner_id=${literal(f.gridId)};`)
   expect(typeof targetEmail==='string'&&/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(targetEmail)).toBe(true)
   const contrlRouteId=randomUUID(),contrlProfileId=randomUUID()
-  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,is_active,target_email)
-    VALUES(${literal(contrlRouteId)},${literal(f.companyId)},'Synthetic own CONTRL return route','ediel_ack',${literal(f.gridId)},'bilateral_test',true,${literal(targetEmail)});
+  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email)
+    VALUES(${literal(contrlRouteId)},${literal(f.companyId)},'Synthetic own CONTRL return route','ediel_ack',${literal(f.gridId)},'bilateral_test','ediel',true,${literal(targetEmail)});
     INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,
       is_enabled,is_active,message_family,business_code,sender_ediel_id,receiver_ediel_id,sender_subaddress,sender_sub_address,
       receiver_subaddress,receiver_sub_address,application_reference,mailbox,smtp_host,smtp_port,transport_profile_id)

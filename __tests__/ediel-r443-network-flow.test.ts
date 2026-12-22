@@ -53,7 +53,9 @@ CREATE TABLE public.normalized_metering_values (id uuid PRIMARY KEY DEFAULT gen_
   metering_point_id uuid NOT NULL, period_start timestamptz NOT NULL, period_end timestamptz NOT NULL, quantity_kwh numeric NOT NULL DEFAULT 1, direction text NOT NULL DEFAULT 'consumption',
   status text NOT NULL DEFAULT 'stored', revision_status text NOT NULL DEFAULT 'current', billing_status text NOT NULL DEFAULT 'pending_match',
   billing_gate_status text NOT NULL DEFAULT 'pending_match', billing_gate_reasons jsonb NOT NULL DEFAULT '[]', supply_period_id uuid,
+  source_type text NOT NULL DEFAULT 'import', quality_status text DEFAULT 'measured', source_message_id uuid, created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE public.ediel_messages (id uuid PRIMARY KEY, company_id uuid, message_received_at timestamptz);
 CREATE TABLE public.meter_reading_series (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid NOT NULL, metering_point_id uuid, period_start timestamptz, period_end timestamptz);
 CREATE TABLE public.metering_values (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, customer_id uuid, metering_point_id uuid,
   permission_id uuid, period_start timestamptz, period_end timestamptz, status text, billing_status text, billing_gate_status text,
@@ -74,7 +76,8 @@ const control = (company: string, day: string, now: string, finalDue: string | n
     for (const file of ['20261211000100_data_attribution_poa_company_point.sql', '20261211000300_metering_value_supply_period_attribution.sql',
       '20261211000400_metering_daily_control_series_watch.sql', '20261218000200_metering_fixed_day.sql',
       '20261218000300_metering_direction_coverage.sql', '20261218000400_metering_watch_supply_recheck.sql',
-      '20261219000200_metering_mixed_contract_direction.sql']) await db.exec(read(file))
+      '20261219000200_metering_mixed_contract_direction.sql',
+      '20261223200000_metering_watch_reception_and_final_value.sql']) await db.exec(read(file))
   }, 30_000)
   afterAll(async () => { await db.close() })
 const day = '2027-01-01'
@@ -83,7 +86,6 @@ const readWatch = async () => (await db.query(`select status, final_due_date::te
   from metering_series_watch where company_id=$1 and metering_point_id=$2 and measurement_day=$3`,[A,POINT_A,day])).rows[0]
 const autopilot = (now:string) => runMeteringMarketDataAutopilot({ communicationRouteByPoint: new Map([[POINT_A, 'test-route']]), companyId:A, billingMonth:'2026-12',actorUserId:id(80),now:new Date(now)})
 beforeAll(async () => {
-  await db.exec("alter table normalized_metering_values add column quality_status text default 'measured'")
   mock.rpc.mockImplementation(async (name,p) => {
     expect(name).toBe('gridex_metering_daily_control_v1')
     return {data:await control(p.p_company_id,p.p_measurement_day,p.p_now,p.p_final_due_date),error:null}
@@ -123,7 +125,7 @@ const atomic = async (test:()=>Promise<void>) => {
   await db.exec('BEGIN')
   try { await test() } finally { await db.exec('ROLLBACK') }
 }
-it('M04 95/96 yields pursuit then 96/96 stores scan time, not network availability',()=>atomic(async()=>{
+it('M04 95/96 yields pursuit then 96/96 stores the actual reception, not the scan time or network availability',()=>atomic(async()=>{
   const add = (a:number,b:number) => db.query(`insert into normalized_metering_values(company_id,customer_id,metering_point_id,period_start,period_end)
    select $1,$2,$3,'2027-01-01T00:00:00+01'::timestamptz+n*interval '15 min',
    '2027-01-01T00:00:00+01'::timestamptz+(n+1)*interval '15 min' from generate_series($4::int,$5::int) n`,[A,CUSTOMER_A,POINT_A,a,b])
@@ -131,9 +133,13 @@ it('M04 95/96 yields pursuit then 96/96 stores scan time, not network availabili
   await scanDay('2027-01-02T08:00:00Z')
   expect(await readWatch()).toMatchObject({status:'efterlys',received_at:null})
   await add(95,95)
-  const scan='2027-01-09T08:00:00Z'
-  await scanDay(scan)
-  expect(await readWatch()).toMatchObject({status:'mottagen',received_at:new Date(scan)})
+  const received='2027-01-04T10:17:42.123Z'
+  await db.query("insert into ediel_messages values ($1,$2,$3)",[id(90),A,received])
+  await db.query("update normalized_metering_values set created_at='2027-01-01T23:30:00Z' where company_id=$1 and metering_point_id=$2",[A,POINT_A])
+  await db.query(`update normalized_metering_values set source_message_id=$3 where company_id=$1 and metering_point_id=$2
+    and period_start='2027-01-01T23:45:00+01'`,[A,POINT_A,id(90)])
+  await scanDay('2027-01-09T08:00:00Z')
+  expect(await readWatch()).toMatchObject({status:'mottagen',received_at:new Date(received)})
   expect(review({rule:'M04',day,availableOn:'2027-01-04',calendar:'K05'}).date).toBe('2027-01-05')
   expect(review({rule:'M04',day,availableOn:'2027-01-09',calendar:'K05'}).date).toBe('2027-01-11')
 }))

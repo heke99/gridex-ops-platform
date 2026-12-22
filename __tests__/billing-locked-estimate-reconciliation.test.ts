@@ -65,6 +65,11 @@ async function db(input: RequestInfo | URL, init?: RequestInit) {
     batches.push(body.p_commands)
     return Response.json(body.p_commands.map((_: unknown, index: number) => id(100 + index)))
   }
+  // Leveransernas versionstid är okänd i detta prov: ett överlapp får då inte väljas bort.
+  if (url.pathname.endsWith('/rpc/gridex_read_metering_value_versions_v1')) {
+    expect(body.p_company_id).toBe(company)
+    return Response.json({})
+  }
   expect(init?.method ?? 'GET').toBe('GET')
   const table = url.pathname.split('/').at(-1)
   if (table === 'companies') {

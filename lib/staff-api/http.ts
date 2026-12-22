@@ -1,3 +1,4 @@
+import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import type { NextRequest } from 'next/server'
@@ -75,7 +76,7 @@ export function staffApiError(error: unknown): Response {
 export async function withStaffApi(
   request: NextRequest, options: StaffApiRequirements, handler: (context: StaffApiContext) => Promise<Response>,
 ): Promise<Response> {
-  return withApiContractRepresentation('staff', req => staffRequestId.run(randomUUID(), () => runStaffApi(req, options, handler)))(request)
+  return withApiContractRepresentation('staff', req => staffRequestId.run(randomUUID(), () => runMaskedStaffApi(req, options, handler)))(request)
 }
 
 function responseRequestId(response: Response): string {
@@ -84,6 +85,9 @@ function responseRequestId(response: Response): string {
   return requestId
 }
 
+// R19. Lists show protected customers with neutral text. One such customer or case is
+// refused by findStaffCustomer and findStaffCase, so no command here works on masked values.
+const runMaskedStaffApi = withProtectedCustomerMask(runStaffApi)
 async function runStaffApi(
   request: NextRequest, options: StaffApiRequirements, handler: (context: StaffApiContext) => Promise<Response>,
 ): Promise<Response> {

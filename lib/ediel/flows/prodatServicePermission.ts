@@ -9,6 +9,7 @@ import { resolveApplicationReferenceForProcess } from '@/lib/ediel/intent/applic
 import { createEdielMessageIntent } from '@/lib/ediel/intent/intentEngine'
 import { renderAndQueueServicePermission } from '@/lib/ediel/intent/renderGateway'
 import { Z13_UNAPPROVED_STATUSES, z13RepeatEarliestDate } from '@/lib/ediel/services/z13Repeat'
+import { sharingStartQuestionOpen } from '@/lib/ediel/operations/sharingStartReviews'
 
 export type PrepareServicePermissionParams = {
   providerCompanyId: string; assignmentId: string; actorUserId: string; expectedVersion: number;
@@ -55,6 +56,13 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
     const repeatFrom = await unapprovedZ13RepeatEarliestDate({ companyId: basis.companyId, customerId: basis.customerId,
       permissionId: basis.permissionId, environment: basis.environment, receiverEdielId: basis.legalReceiverId })
     if (repeatFrom) return { status: 'held' as const, missing: ['z13_repeat_within_21_days'], earliestRepeatDate: repeatFrom }
+    // Sak.S07: samma kund och samma startdatum har en oavgjord fråga. Begäran väntar på beslutet.
+    for (const start of new Set(basis.objects.map(object => object.reportStart).filter(value => value !== undefined))) {
+      const startDate = new Date(new Date(start).getTime() + 3_600_000).toISOString().slice(0, 10)
+      if (await sharingStartQuestionOpen({ companyId: basis.companyId, customerId: basis.customerId, startDate })) {
+        return { status: 'held' as const, missing: ['sharing_start_question_open'] }
+      }
+    }
   }
   const applicationReference = resolveApplicationReferenceForProcess('metering_permission')
   const route = await resolveCanonicalOutboundContext({ requestType: 'metering_access', companyId: input.providerCompanyId,

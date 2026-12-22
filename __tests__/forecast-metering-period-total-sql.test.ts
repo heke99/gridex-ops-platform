@@ -12,6 +12,9 @@ const company = '11111111-1111-4111-8111-111111111111'
 const point = '22222222-2222-4222-8222-222222222222'
 const foreignCompany = '33333333-3333-4333-8333-333333333333'
 const foreignPoint = '44444444-4444-4444-8444-444444444444'
+// Varje mätvärde tillhör en kund och har sin avläsningstid (periodens slut), som i produktionen.
+const customer = '55555555-5555-4555-8555-555555555555'
+const foreignCustomer = '66666666-6666-4666-8666-666666666666'
 let db: PGlite
 
 beforeAll(async () => {
@@ -40,8 +43,9 @@ async function totals(start: string | null, end: string | null, options: { compa
   }
 }
 async function insertQuarters(count: number, start: string) {
-  await db.query(`INSERT INTO public.metering_values(company_id,metering_point_id,period_start,value_kwh,quantity_kwh)
-    SELECT $1::uuid,$2::uuid,$3::timestamptz + n * interval '15 minutes',1,99 FROM generate_series(0,$4::integer-1) n`, [company, point, start, count])
+  await db.query(`INSERT INTO public.metering_values(company_id,customer_id,metering_point_id,period_start,read_at,value_kwh,quantity_kwh)
+    SELECT $1::uuid,$5::uuid,$2::uuid,$3::timestamptz + n * interval '15 minutes',$3::timestamptz + (n + 1) * interval '15 minutes',1,99
+    FROM generate_series(0,$4::integer-1) n`, [company, point, start, count, customer])
 }
 
 describe('actual same-scope forecast aggregate forward', () => {
@@ -68,24 +72,26 @@ describe('actual same-scope forecast aggregate forward', () => {
   })
 
   it('preserves both canonical zero and NULL fallback, decimals and the existing raw row selection', async () => {
-    await db.query(`INSERT INTO public.metering_values(company_id,metering_point_id,period_start,value_kwh,quantity_kwh,quantity,is_current,reading_type)
-      VALUES ($1,$2,'2026-10-01T00:00:00Z',120,1,999,true,'consumption'),
-      ($1,$2,'2026-10-01T00:00:00Z',0,99,999,true,'consumption'),
-      ($1,$2,'2026-10-01T00:00:00Z',NULL,20,999,true,'consumption'),
-      ($1,$2,'2026-10-01T00:00:00Z',NULL,NULL,999,true,'consumption'),
-      ($1,$2,'2026-10-01T00:00:00Z',-5,NULL,NULL,false,'production'),
-      ($1,$2,'2026-10-01T00:00:00Z',0.1,NULL,NULL,true,'consumption'),
-      ($1,$2,'2026-10-01T00:00:00Z',0.2,NULL,NULL,true,'consumption')`, [company, point])
+    await db.query(`INSERT INTO public.metering_values(company_id,customer_id,metering_point_id,period_start,read_at,value_kwh,quantity_kwh,quantity,is_current,reading_type)
+      VALUES ($1,$3,$2,'2026-10-01T00:00:00Z','2026-10-01T00:15:00Z',120,1,999,true,'consumption'),
+      ($1,$3,$2,'2026-10-01T00:00:00Z','2026-10-01T00:15:00Z',0,99,999,true,'consumption'),
+      ($1,$3,$2,'2026-10-01T00:00:00Z','2026-10-01T00:15:00Z',NULL,20,999,true,'consumption'),
+      ($1,$3,$2,'2026-10-01T00:00:00Z','2026-10-01T00:15:00Z',NULL,NULL,999,true,'consumption'),
+      ($1,$3,$2,'2026-10-01T00:00:00Z','2026-10-01T00:15:00Z',-5,NULL,NULL,false,'production'),
+      ($1,$3,$2,'2026-10-01T00:00:00Z','2026-10-01T00:15:00Z',0.1,NULL,NULL,true,'consumption'),
+      ($1,$3,$2,'2026-10-01T00:00:00Z','2026-10-01T00:15:00Z',0.2,NULL,NULL,true,'consumption')`, [company, point, customer])
     const result = await totals('2026-10-01T00:00:00Z', '2026-11-01T00:00:00Z')
     expect(Number(result[0].total_kwh)).toBe(135.3)
     expect(Number(result[0].value_count)).toBe(7)
   })
 
   it('keeps tenant, point and inclusive-start/exclusive-end scope in the database', async () => {
-    await db.query(`INSERT INTO public.metering_values(company_id,metering_point_id,period_start,value_kwh) VALUES
-      ($1,$2,'2026-10-01T00:00:00Z',1), ($1,$2,'2026-09-30T23:59:59.999Z',100),
-      ($1,$2,'2026-11-01T00:00:00Z',200), ($3,$4,'2026-10-01T00:00:00Z',300),
-      ($1,$4,'2026-10-01T00:00:00Z',400)`, [company, point, foreignCompany, foreignPoint])
+    await db.query(`INSERT INTO public.metering_values(company_id,customer_id,metering_point_id,period_start,read_at,value_kwh)
+      SELECT company_id,customer_id,metering_point_id,period_start,period_start + interval '15 minutes',value_kwh FROM (VALUES
+      ($1::uuid,$5::uuid,$2::uuid,'2026-10-01T00:00:00Z'::timestamptz,1), ($1,$5,$2,'2026-09-30T23:59:59.999Z',100),
+      ($1,$5,$2,'2026-11-01T00:00:00Z',200), ($3,$6,$4,'2026-10-01T00:00:00Z',300),
+      ($1,$5,$4,'2026-10-01T00:00:00Z',400)) v(company_id,customer_id,metering_point_id,period_start,value_kwh)`,
+    [company, point, foreignCompany, foreignPoint, customer, foreignCustomer])
     expect((await totals('2026-10-01T00:00:00Z', '2026-11-01T00:00:00Z')).map(row => [Number(row.total_kwh), Number(row.value_count)]))
       .toEqual([[1, 1]])
     expect((await totals('2026-10-01T00:00:00Z', '2026-11-01T00:00:00Z', { companyId: foreignCompany })).map(row => [Number(row.total_kwh), Number(row.value_count)]))

@@ -6,10 +6,12 @@
 // applikationsfunktionerna, regelregistret och SQL-migreringarna i PGlite med
 // syntetiska data; bara Supabase-transporten och den generiska avtalshändelsens
 // RPC (egen svit) är ersatta.
+// r443: C01, C05 (uppsägningen kräver omständighet och aktuell prövning av klagomål och tvist).
 // Prov: J03, PROV.A24, R10, R20. Ägarbeslut 2026-12-21: Ediel är standardkanal; en
 // annan kanal godtas bara när den uttryckligen godkänts för just den systemansvariga.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
+import { DISCONNECTION_FRESHNESS_TABLES_SQL } from './helpers/disconnectionFreshnessTables'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
@@ -122,13 +124,30 @@ beforeAll(async () => {
       task_type text NOT NULL, status text NOT NULL DEFAULT 'open', priority text NOT NULL DEFAULT 'normal', title text NOT NULL,
       description text, assigned_to uuid, due_at timestamptz, resolved_at timestamptz, metadata jsonb NOT NULL DEFAULT '{}',
       created_at timestamptz NOT NULL DEFAULT clock_timestamp(), updated_at timestamptz NOT NULL DEFAULT now(), created_by uuid, updated_by uuid);
+    CREATE FUNCTION public.gridex_can_read_company(uuid) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT false';
+    CREATE TABLE public.companies (id uuid PRIMARY KEY, archived_at timestamptz);
+    CREATE TABLE public.customers (id uuid PRIMARY KEY, company_id uuid NOT NULL, customer_type text DEFAULT 'private', email text, full_name text, company_name text);
+    CREATE TABLE public.audit_logs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, actor_user_id uuid, entity_type text NOT NULL,
+      entity_id text NOT NULL, action text NOT NULL, old_values jsonb, new_values jsonb, metadata jsonb);
+    ${DISCONNECTION_FRESHNESS_TABLES_SQL}
     GRANT USAGE ON SCHEMA public TO service_role;
   `)
   for (const file of [
     '20261208720000_ediel_termination_grid_notice_task.sql',
     '20261221000001_ediel_notice_precision.sql',
     '20261221200000_ediel_t26_supplier_termination_anchor.sql',
+    '20261212510000_customer_legal_records.sql',
+    '20261222200000_customer_disconnection_reviews.sql',
+    '20261222200100_customer_disconnection_review_rule.sql',
+    '20261222200400_customer_disconnection_assessment.sql',
+    '20261223800000_complaint_block_review_all_users.sql',
+    '20261223800100_supplier_termination_complaint_block.sql',
+    '20261223810000_contract_terminated_initiator.sql',
   ]) await db().exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
+  // De nya framåtmigreringarna är omkörbara mot redan tillämpat läge.
+  for (const file of ['20261223800000_complaint_block_review_all_users.sql', '20261223800100_supplier_termination_complaint_block.sql',
+    '20261223810000_contract_terminated_initiator.sql'])
+    await db().exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   await db().query(`INSERT INTO grid_owners VALUES ($1,NULL,'Nätägare A',$2),($3,NULL,'Annan nätägare',$4),($5,$6,'Privat nätägare B',$7)`,
     [ownerA, OWNER_A_EDIEL, ownerOther, OTHER_EDIEL, ownerPrivateB, companyB, PRIVATE_B_EDIEL])
   await db().query(`INSERT INTO metering_points VALUES
@@ -141,18 +160,43 @@ beforeAll(async () => {
   [contractA, companyA, customerA, pointA, contractB, companyB, customerB, pointB, contractProduction, pointProduction, contractNoPoint, contractForeignOwner, pointForeignOwner,
     contractOther, pointOther])
   await db().query(`INSERT INTO test_platform_admins VALUES ($1)`, [platformAdmin])
+  await db().query(`INSERT INTO companies VALUES ($1,NULL),($2,NULL)`, [companyA, companyB])
+  // Företagskund: C01/C05 gäller varje elanvändare.
+  await db().query(`INSERT INTO customers (id, company_id, customer_type) VALUES ($1,$2,'business'),($3,$4,'private')`, [customerA, companyA, customerB, companyB])
 }, 60_000)
 
 afterAll(async () => { await db().close() })
 beforeEach(async () => {
-  await db().exec('DELETE FROM customer_operation_tasks; DELETE FROM customer_contract_events; DELETE FROM grid_owner_termination_notice_channels')
+  await db().exec('DELETE FROM customer_operation_tasks; DELETE FROM customer_contract_events; DELETE FROM grid_owner_termination_notice_channels; DELETE FROM customer_disconnection_reviews')
   port.calls.length = 0
   port.genericEvents.length = 0
 })
 afterEach(() => { vi.useRealTimers() })
 
-const register = (input: Partial<Parameters<typeof registerSupplierTerminationWithdrawal>[0]> & { terminatedAt: string; registeredAt: string }) =>
-  registerSupplierTerminationWithdrawal({ companyId: companyA, customerContractId: contractA, customerId: customerA, actorUserId: actor, ...input })
+const GROUND = 'Flytt FL-3'
+const stockholmDay = (at: string) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(new Date(at))
+/** Dagens prövning (C01/C05) av omständigheten för avtalets mätpunkt, som den sparas av prövningsfunktionen. */
+async function complaintReview(contractId: string, day: string, patch: Row = {}) {
+  const row: Row = { matter: GROUND, complaint: 'none', resolution: 'none', complaint_abuse_established: false,
+    resolution_abuse_established: false, decision: 'proceed', assessed_on: day, ...patch }
+  await db().query(`UPDATE customer_disconnection_reviews SET superseded_at = now(), superseded_by = id
+    WHERE customer_id = (SELECT customer_id FROM customer_contracts WHERE id=$1) AND contract_id=$1 AND superseded_at IS NULL`, [contractId])
+  const result = await db().query<{ id: string }>(`INSERT INTO customer_disconnection_reviews (company_id, customer_id, contract_id, metering_point_id, matter,
+    action_on, assessed_on, source, applicable_law_reviewed, complaint, resolution, complaint_abuse_established, resolution_abuse_established, decision, created_by)
+    SELECT c.company_id, c.customer_id, c.id, c.metering_point_id, $2, $3, $4, 'klagomalsregister KL-1', true, $5, $6, $7, $8, $9, $10
+    FROM customer_contracts c WHERE c.id=$1 AND c.metering_point_id IS NOT NULL RETURNING id`, [contractId, row.matter, day, row.assessed_on, row.complaint, row.resolution,
+    row.complaint_abuse_established, row.resolution_abuse_established, row.decision, actor])
+  return result.rows[0]?.id
+}
+type RegisterInput = Partial<Parameters<typeof registerSupplierTerminationWithdrawal>[0]> & { terminatedAt: string; registeredAt: string }
+/** Registrerar uppsägningen; utan `review: false` görs först en fri prövning av omständigheten samma dag. */
+const register = async (input: RegisterInput, options: { review?: boolean } = {}) => {
+  const customerContractId = input.customerContractId ?? contractA
+  if (options.review !== false && Number.isFinite(Date.parse(input.terminatedAt)) && /T/.test(input.terminatedAt)) {
+    await complaintReview(customerContractId, stockholmDay(input.terminatedAt))
+  }
+  return registerSupplierTerminationWithdrawal({ companyId: companyA, customerContractId, customerId: customerA, actorUserId: actor, ground: GROUND, ...input })
+}
 
 // R10: lördag 2 januari 2027 kl. 23.50 svensk tid, registrerad 00.10 på söndagen.
 const R10 = { terminatedAt: '2027-01-02T23:50:00+01:00', registeredAt: '2027-01-03T00:10:00+01:00' }
@@ -235,11 +279,12 @@ describe('R10: uppsägning lördag 23.50 som registreras efter midnatt', () => {
 
   it('databasen avvisar en frist som ankrats i registreringsdagen', async () => {
     const plan = planGridTerminationNotice(R10.registeredAt)!
-    const result = await rpc('gridex_record_supplier_termination_withdrawal_v1', {
+    await complaintReview(contractA, '2027-01-02')
+    const result = await rpc('gridex_record_supplier_termination_withdrawal_v2', {
       p_company_id: companyA, p_customer_contract_id: contractA, p_customer_id: customerA,
       p_terminated_at: R10.terminatedAt, p_registered_at: R10.registeredAt, p_due_at: plan.dueAt, p_rule_id: plan.ruleId,
       p_edition_hash: plan.editionHash, p_period_from: plan.periodFrom, p_period_mode: plan.lage,
-      p_supply_end_on: null, p_note: null, p_actor_user_id: actor,
+      p_supply_end_on: null, p_note: null, p_ground: GROUND, p_actor_user_id: actor,
     })
     expect(result.error?.message).toMatch(/supplier_termination_invalid_input/)
     expect(await tasks()).toEqual([])
@@ -277,7 +322,7 @@ describe('R10: uppsägning lördag 23.50 som registreras efter midnatt', () => {
   it('väljer aldrig Z08H och anropar bara uppsägningens egna funktioner', async () => {
     const { taskId } = await register(R10)
     await completeGridTerminationNotice(receiptFor(taskId!))
-    expect(new Set(port.calls)).toEqual(new Set(['gridex_record_supplier_termination_withdrawal_v1', 'gridex_complete_termination_grid_notice_v2']))
+    expect(new Set(port.calls)).toEqual(new Set(['gridex_record_supplier_termination_withdrawal_v2', 'gridex_complete_termination_grid_notice_v2']))
     expect(JSON.stringify([await tasks(), await events()])).not.toContain('Z08H')
     expect((await tasks())[0].metadata).toMatchObject({ externalCode: null })
   })
@@ -355,7 +400,8 @@ describe('PROV.A24: årsgränsen och upprepad registrering', () => {
   it('registrering två gånger 5 januari kl. 16.20 ger exakt en öppen eskalerad uppgift före nattkörningen', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const input = { companyId: companyA, customerContractId: contractA, customerId: customerA, actorUserId: actor,
-      eventType: 'supplier_termination_withdrawal' as const, happenedAt: '2027-01-05T16:20:00+01:00' }
+      eventType: 'supplier_termination_withdrawal' as const, happenedAt: '2027-01-05T16:20:00+01:00', metadata: { termination_ground: GROUND } }
+    await complaintReview(contractA, '2027-01-05')
     vi.setSystemTime(new Date('2027-01-05T16:21:00+01:00'))
     const first = await addCustomerContractEvent(input)
     vi.setSystemTime(new Date('2027-01-05T16:25:00+01:00'))
@@ -374,11 +420,177 @@ describe('PROV.A24: årsgränsen och upprepad registrering', () => {
   })
 })
 
+describe('C01/C05: leverantören säger inte upp på en omständighet med obesvarat klagomål eller pågående tvist', () => {
+  // EL 9 kap. 23 c § (till 2026-12-31) och L 12 kap. 25 § (från 2027-01-01) gäller varje elanvändare; kunden här är ett företag.
+  const C05_AT = { terminatedAt: '2027-01-04T09:00:00+01:00', registeredAt: '2027-01-04T09:05:00+01:00' }
+  const blocked = (gaps: string) => new RegExp(`supplier_termination_blocked:${gaps}`)
+  const nothingWritten = async () => { expect(await events()).toEqual([]); expect(await tasks()).toEqual([]) }
+
+  it('kräver omständigheten och en prövning av den samma dag; inget skrivs vid avslag', async () => {
+    await expect(register({ ...C05_AT, ground: '' }, { review: false })).rejects.toThrow(/supplier_termination_ground_required/)
+    await expect(register({ ...C05_AT, ground: 'x'.repeat(65) }, { review: false })).rejects.toThrow(/supplier_termination_ground_required/)
+    await expect(register(C05_AT, { review: false })).rejects.toThrow(blocked('C05_provning_saknas'))
+    await complaintReview(contractA, '2027-01-03')
+    await expect(register(C05_AT, { review: false })).rejects.toThrow(blocked('C05_provning_avser_annan_atgardsdag'))
+    await complaintReview(contractA, '2027-01-04', { assessed_on: '2027-01-03' })
+    await expect(register(C05_AT, { review: false })).rejects.toThrow(blocked('C05_provning_inaktuell'))
+    await complaintReview(contractA, '2027-01-04', { decision: 'hold' })
+    await expect(register(C05_AT, { review: false })).rejects.toThrow(blocked('manuellt_beslut_saknas'))
+    await nothingWritten()
+  }, 30_000)
+
+  it('obesvarat klagomål och pågående tvistlösning spärrar var för sig; otillbörligt syfte bara för det styrkta hindret', async () => {
+    for (const [patch, gaps] of [
+      [{ complaint: 'unanswered' }, 'C05_klagomal_obesvarat'],
+      [{ resolution: 'pending' }, 'C05_tvistlosning_pagar'],
+      [{ complaint: 'unanswered', resolution: 'pending' }, 'C05_klagomal_obesvarat,C05_tvistlosning_pagar'],
+      [{ complaint: 'unanswered', resolution: 'pending', complaint_abuse_established: true }, 'C05_tvistlosning_pagar'],
+      [{ complaint: 'unanswered', resolution: 'pending', resolution_abuse_established: true }, 'C05_klagomal_obesvarat'],
+    ] as const) {
+      await complaintReview(contractA, '2027-01-04', patch)
+      await expect(register(C05_AT, { review: false })).rejects.toThrow(blocked(gaps))
+      await nothingWritten()
+    }
+    const reviewId = await complaintReview(contractA, '2027-01-04', { complaint: 'unanswered', resolution: 'pending',
+      complaint_abuse_established: true, resolution_abuse_established: true })
+    const result = await register(C05_AT, { review: false })
+    expect(result.event).toMatchObject({ event_type: 'supplier_termination_withdrawal',
+      metadata: { ground: GROUND, complaintReviewId: reviewId, complaintRule: 'C05' } })
+    const [event] = await events()
+    expect(event.metadata).toMatchObject({ ground: GROUND, complaintReviewId: reviewId, complaintRule: 'C05' })
+  }, 30_000)
+
+  it('en omständighet utan samband med klagomålet spärras inte; prövningen ska gälla just den omständigheten', async () => {
+    // Prövningen gäller klagomålet om fakturan, inte flytten som uppsägningen grundas på.
+    await complaintReview(contractA, '2027-01-04', { matter: 'Faktura F-9', complaint: 'unanswered' })
+    await expect(register(C05_AT, { review: false })).rejects.toThrow(blocked('C05_provning_avser_annan_omstandighet'))
+    await expect(register({ ...C05_AT, ground: 'Faktura F-9' }, { review: false })).rejects.toThrow(blocked('C05_klagomal_obesvarat'))
+    await nothingWritten()
+    // Prövning av flytten: inget klagomål eller tvist om den omständigheten.
+    await complaintReview(contractA, '2027-01-04')
+    await expect(register(C05_AT, { review: false })).resolves.toMatchObject({ result: 'created' })
+  }, 30_000)
+
+  it('som för Z08H: fordran eller kundärende som ändrats efter prövningen spärrar tills en ny prövning gjorts', async () => {
+    const clean = 'DELETE FROM invoice_export_items; DELETE FROM customer_invoices; DELETE FROM customer_case_events; DELETE FROM customer_cases'
+    const caseId = (await db().query<{ id: string }>(`INSERT INTO customer_cases (company_id, customer_id, created_at, updated_at)
+      VALUES ($1,$2,now() - interval '1 day',now() - interval '1 day') RETURNING id`, [companyA, customerA])).rows[0].id
+    try {
+      for (const [change, gap] of [
+        [`INSERT INTO invoice_export_items (company_id, customer_id, customer_contract_id, status, provider_status) VALUES ('${companyA}','${customerA}','${contractA}','sent','cancelled')`, 'betalningsstatus_andrad_efter_provning'],
+        [`INSERT INTO customer_invoices (company_id, customer_id, contract_id, status) VALUES ('${companyA}','${customerA}','${contractA}','paid')`, 'betalningsstatus_andrad_efter_provning'],
+        [`INSERT INTO customer_cases (company_id, customer_id) VALUES ('${companyA}','${customerA}')`, 'kundarende_efter_provning'],
+        [`UPDATE customer_cases SET updated_at = clock_timestamp() WHERE id = '${caseId}'`, 'kundarende_efter_provning'],
+        [`INSERT INTO customer_case_events (company_id, customer_case_id, customer_id, message) VALUES ('${companyA}','${caseId}','${customerA}','nytt klagomål')`, 'kundarende_efter_provning'],
+        [`INSERT INTO audit_logs (company_id, entity_type, entity_id, action) VALUES ('${companyA}','customer_cases','${caseId}','customer_cases_update')`, 'kundarende_efter_provning'],
+      ] as const) {
+        await complaintReview(contractA, '2027-01-04')
+        await db().exec(change)
+        await expect(register(C05_AT, { review: false })).rejects.toThrow(blocked(gap))
+        await nothingWritten()
+        await new Promise(resolve => setTimeout(resolve, 5))
+        await db().exec(`UPDATE customer_cases SET updated_at = now() - interval '1 day', created_at = now() - interval '1 day'`)
+        await db().exec(`DELETE FROM audit_logs WHERE entity_type = 'customer_cases'`)
+      }
+      // Annat avtals eller annat bolags fordran räknas inte; en ny prövning efter ändringarna släpper.
+      await db().exec(`DELETE FROM invoice_export_items; DELETE FROM customer_invoices; DELETE FROM customer_case_events;
+        INSERT INTO invoice_export_items (company_id, customer_id, customer_contract_id, status, provider_status) VALUES
+          ('${companyA}','${customerA}','${contractOther}','sent','paid'), ('${companyB}','${customerA}','${contractA}','sent','paid')`)
+      await new Promise(resolve => setTimeout(resolve, 5))
+      await complaintReview(contractA, '2027-01-04')
+      await expect(register(C05_AT, { review: false })).resolves.toMatchObject({ result: 'created' })
+    } finally { await db().exec(clean); await db().exec(`DELETE FROM audit_logs WHERE entity_type = 'customer_cases'`) }
+  }, 30_000)
+
+  it('avslut med leverantören som initiativtagare kräver registrerad leverantörsuppsägning; kund och byte spärras inte', async () => {
+    const terminated = (contract: string, company: string, endedBy: unknown) => db().query(`INSERT INTO customer_contract_events
+      (company_id, customer_contract_id, customer_id, event_type, metadata) VALUES ($1,$2,$3,'terminated',$4)`,
+      [company, contract, customerA, endedBy === undefined ? {} : { ended_by: endedBy }])
+    await expect(terminated(contractA, companyA, 'supplier')).rejects.toThrow('contract_terminated_by_supplier_requires_termination')
+    for (const value of ['Supplier', '', null, 'grid_owner']) {
+      await expect(terminated(contractA, companyA, value)).rejects.toThrow('contract_terminated_initiator_invalid')
+    }
+    expect(await events()).toEqual([])
+    await terminated(contractA, companyA, 'customer')
+    await terminated(contractA, companyA, 'switch')
+    await terminated(contractA, companyA, undefined)
+    // En registrerad uppsägning i ett annat avtal räcker inte.
+    await register({ ...R10, customerContractId: contractOther })
+    await expect(terminated(contractA, companyA, 'supplier')).rejects.toThrow('contract_terminated_by_supplier_requires_termination')
+    // En senare ändring till leverantör prövas på samma sätt.
+    await expect(db().query(`UPDATE customer_contract_events SET metadata = '{"ended_by":"supplier"}' WHERE customer_contract_id=$1
+      AND metadata->>'ended_by' = 'customer'`, [contractA])).rejects.toThrow('contract_terminated_by_supplier_requires_termination')
+    await register(R10)
+    await terminated(contractA, companyA, 'supplier')
+    expect((await events()).filter(e => e.event_type === 'terminated').map(e => String((e.metadata as Row).ended_by ?? '-')).sort())
+      .toEqual(['-', 'customer', 'supplier', 'switch'])
+  }, 30_000)
+
+  it('en användares egen session kan inte skapa eller ändra den registrerade uppsägningen', async () => {
+    const event = 'supplier_termination_withdrawal'
+    // Tabellens verkliga skrivregel för bolagets personal, här öppen för alla så att bara spärren svarar.
+    await db().exec(`ALTER TABLE customer_contract_events ENABLE ROW LEVEL SECURITY; GRANT USAGE ON SCHEMA public TO authenticated; GRANT SELECT, INSERT, UPDATE ON customer_contract_events TO authenticated;
+      CREATE POLICY test_open ON customer_contract_events TO authenticated USING (true) WITH CHECK (true)`)
+    const own = async (sql: string, args: unknown[]) => {
+      await db().exec('SET ROLE authenticated')
+      try { return (await db().query(sql, args)).affectedRows } finally { await db().exec('RESET ROLE') }
+    }
+    try {
+      const insert = (type: string) => own(`INSERT INTO customer_contract_events (company_id, customer_contract_id, customer_id, event_type) VALUES ($1,$2,$3,$4)`, [companyA, contractA, customerA, type])
+      await expect(insert(event)).rejects.toThrow('row-level security policy')
+      expect(await insert('note')).toBe(1)
+      await expect(own(`UPDATE customer_contract_events SET event_type = $1`, [event])).rejects.toThrow('row-level security policy')
+      await register(R10)
+      expect(await own(`UPDATE customer_contract_events SET customer_contract_id = $1 WHERE event_type = $2`, [contractOther, event])).toBe(0)
+      expect((await events()).filter(row => row.event_type === event)).toMatchObject([{ customer_contract_id: contractA }])
+    } finally {
+      await db().exec(`DROP POLICY test_open ON customer_contract_events; ALTER TABLE customer_contract_events DISABLE ROW LEVEL SECURITY; REVOKE ALL ON customer_contract_events FROM authenticated`)
+    }
+  }, 30_000)
+
+  it('årsgränsen: C01 för uppsägning 31 december, C05 från svensk midnatt', async () => {
+    await complaintReview(contractA, '2026-12-31', { resolution: 'pending' })
+    const lastC01 = { terminatedAt: '2026-12-31T23:59:59+01:00', registeredAt: '2027-01-01T00:00:01+01:00' }
+    await expect(register(lastC01, { review: false })).rejects.toThrow(blocked('C01_tvistlosning_pagar'))
+    // Samma prövning gäller inte uppsägning 1 januari: annan dag och regel.
+    await expect(register({ terminatedAt: '2027-01-01T00:00:00+01:00', registeredAt: '2027-01-01T00:00:01+01:00' }, { review: false }))
+      .rejects.toThrow(blocked('C05_provning_avser_annan_atgardsdag'))
+    await complaintReview(contractA, '2026-12-31')
+    await register(lastC01, { review: false })
+    expect((await events())[0].metadata).toMatchObject({ complaintRule: 'C01', ground: GROUND })
+  }, 30_000)
+
+  it('formulärvägen skickar omständigheten; utan den eller med spärr skrivs inget', async () => {
+    const base = { companyId: companyA, customerContractId: contractA, customerId: customerA, actorUserId: actor,
+      eventType: 'supplier_termination_withdrawal' as const, happenedAt: '2027-01-04T09:00:00+01:00' }
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-04T09:05:00+01:00') })
+    await expect(addCustomerContractEvent(base)).rejects.toThrow(/supplier_termination_ground_required/)
+    await complaintReview(contractA, '2027-01-04', { complaint: 'unanswered' })
+    await expect(addCustomerContractEvent({ ...base, metadata: { termination_ground: GROUND } })).rejects.toThrow(blocked('C05_klagomal_obesvarat'))
+    await nothingWritten()
+    await complaintReview(contractA, '2027-01-04', { complaint: 'answered' })
+    await expect(addCustomerContractEvent({ ...base, metadata: { termination_ground: GROUND } }))
+      .resolves.toMatchObject({ event_type: 'supplier_termination_withdrawal' })
+  }, 30_000)
+
+  it('service_role når inte längre uppsägningen utan spärr', async () => {
+    const result = await rpc('gridex_record_supplier_termination_withdrawal_v1', {
+      p_company_id: companyA, p_customer_contract_id: contractA, p_customer_id: customerA,
+      p_terminated_at: C05_AT.terminatedAt, p_registered_at: C05_AT.registeredAt, p_due_at: null, p_rule_id: null,
+      p_edition_hash: null, p_period_from: null, p_period_mode: null, p_supply_end_on: null, p_note: null, p_actor_user_id: actor,
+    })
+    expect(result.error?.message).toMatch(/permission denied/)
+    await nothingWritten()
+  }, 30_000)
+})
+
 describe('behörighet', () => {
   it('funktionerna kan inte anropas av authenticated eller anon', async () => {
     for (const role of ['authenticated', 'anon']) {
       for (const statement of [
         `SELECT public.gridex_record_supplier_termination_withdrawal_v1($1,$2,$1,now(),now(),NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL)`,
+        `SELECT public.gridex_record_supplier_termination_withdrawal_v2($1,$2,$1,now(),now(),NULL,NULL,NULL,NULL,NULL,NULL,NULL,'x',NULL)`,
+        `SELECT public.gridex_complaint_block_gaps_v1($1,$2,$2,$2,current_date,'x')`,
         `SELECT public.gridex_complete_termination_grid_notice_v2($1,$2,now(),'x','y','1',NULL,now())`,
         `SELECT public.gridex_approve_grid_owner_termination_notice_channel_v1($1,'email','natagare@example.test','bevis',$2)`,
         `SELECT public.gridex_revoke_grid_owner_termination_notice_channel_v1($1,$2,$2)`,

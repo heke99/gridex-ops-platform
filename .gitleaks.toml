@@ -83,3 +83,13 @@ paths = [
   '''^scripts/supabase\-types\-manifest\.json$''',
   '''^supabase/schema\.sql$''',
 ]
+
+# The PRODAT profile name in a test ('profile_key: prodat_z03lk') is a public message type, not a
+# credential. One rule, one exact value, one file; any other value there still fires.
+[[allowlists]]
+description = "public PRODAT profile name in the rule-profile activation test (generic-api-key only)"
+condition = "AND"
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = ['''^prodat_z03lk$''']
+paths = ['''^__tests__/ediel\-r443\-rule\-profile\-activation\.test\.ts$''']

@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-21T21:30:04.389326+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 50901347094",
-  "sha256": "9593faa4945c2d8f0ae5f0b7b15c503df0d3bd45d2d1757510b79595a94f407e",
-  "latest_migration": "20261221500100_customer_contract_termination_notice_received_at.sql",
-  "latest_migration_schema_effect": "Ediel R44.3 T26 audits grid owner termination notice channel approval and revocation in audit_logs; customer_contracts.termination_notice_received_at records the first customer termination notice instant via gridex_record_customer_contract_event_v1, enforced command-only by the customer_contracts_notice_received_command_only trigger.",
+  "generated_at": "2026-12-22T17:52:24.416816+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 51127144195",
+  "sha256": "ea71cc8a740d2c8aa801b1784f39d5b0346198caa8b731370e2d22b04e1e2c4a",
+  "latest_migration": "20261223920100_inert_client_policy_cleanup.sql",
+  "latest_migration_schema_effect": "Ediel R44.3 combined delivery (20261222100000 to 20261223920100): S-mode request ledger and retention, disconnection reviews, switch T24 evidence, metering report times, last-resort supply cases, rule and deadline reviews, producer mandates, certificate renewal cases, held packaging CONTRL releases, protected customer register with row policies, alarm mail, billing underlay corrections and production NOT NULL alignment; 20261223910000 itself grants company admin permissions to the owner role as rows only; 20261223920000 lets ediel_messages.message_standard hold email for mail that cannot be read; 20261223920100 drops 90 client policies on tables where no client role has any privilege left.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "b73720bc89a28c658f7a5026c4ff80bb99ca81d6",
-    "source_tree": "47edf17ea49c53be60bbc86990e22d06ef2d3a8a",
+    "source_head": "fea58bd51f7cd086f68ffdec5cec193334886242",
+    "source_tree": "02075f4f9d0df68f4774f57dce1259dc40debc6b",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 50901347094,
-    "workflow_job_id": 157122349104,
+    "workflow_run_id": 51127144195,
+    "workflow_job_id": 157887840092,
     "attempt": 1,
-    "artifact_id": 17481054369,
-    "artifact_name": "staff-schema-capture-b73720bc89a28c658f7a5026c4ff80bb99ca81d6",
-    "artifact_archive_sha256": "d0617676a1ea0e32e4bff7160faffc5e3a417f4a0f565328241e20a3ec325c02",
-    "artifact_archive_bytes": 2464041,
-    "capture_receipt_sha256": "83ac2d2202d707876b93626237d16e0a1227e63a1284260422e38d0479de9668",
+    "artifact_id": 17577391551,
+    "artifact_name": "staff-schema-capture-fea58bd51f7cd086f68ffdec5cec193334886242",
+    "artifact_archive_sha256": "c468123426d69f544539eb3465e7faa6a03af90001eb8367ede1f7efe294e36b",
+    "artifact_archive_bytes": 2587300,
+    "capture_receipt_sha256": "44b03d2e1f874143291ed82d58f7edcc97486a4a804d7c130ef5a5a9f2e9b571",
     "raw_output_sha256": {
-      "schema.sql": "162c523ca597492fee615c5ea08a177cc1fbd21fadfa582de7611e8c0890f546",
-      "database.types.ts": "9593faa4945c2d8f0ae5f0b7b15c503df0d3bd45d2d1757510b79595a94f407e",
-      "schema.fingerprint.json": "1c3c6cb8099740b89625a60a17368b40de9c3fb161906a86b6d809cedae69e16"
+      "schema.sql": "3f59de29ef803d344613edebbdfabf8732f677c60ad2d538f7e324ca1a996099",
+      "database.types.ts": "ea71cc8a740d2c8aa801b1784f39d5b0346198caa8b731370e2d22b04e1e2c4a",
+      "schema.fingerprint.json": "89ab0632aa919d37266ff51bae45736582d61595814c5a88a5fd9cc1523526db"
     },
-    "schema_fingerprint": "1881b59d4a1481ed0d1ebae5e37c809120c4d4b56b65cae580dff7230b4f4bc0",
-    "actual_capture_completed_at": "2026-12-21T21:30:04.389326+00:00",
+    "schema_fingerprint": "195bdd88d81f8eb343dc26a5c43faebe870ce8e40b18383b33858160b57207bd",
+    "actual_capture_completed_at": "2026-12-22T17:52:24.416816+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,8 +2300,8 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 1947,
-      "sha256": "35482360401b93fd6cb134d8cdcba0703586685732366223e8c5a69dfffad492"
+      "count": 2005,
+      "sha256": "e264b10443d3ef593b3e545da4baf1e61965e79fa5bdca407daf08deb087f040"
     }
   },
   "pre_20261215_ops1474_active_generated_outputs_origin": {

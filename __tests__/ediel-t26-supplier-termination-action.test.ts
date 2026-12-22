@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const io = vi.hoisted(() => ({
   events: [] as Array<Record<string, unknown>>, error: null as unknown, tenantChecks: 0,
   platformAdmin: true, rpc: [] as Array<[string, Record<string, unknown>]>, rpcResult: null as unknown,
+  withdrawal: false, withdrawalChecks: [] as Array<Record<string, unknown>>, contract: null as unknown,
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/link', () => ({ default: 'a' }))
@@ -43,9 +44,14 @@ vi.mock('@/lib/customer-contracts/db', () => ({
     if (io.error) throw io.error
     return { id: 'event-a' }
   },
+  hasSupplierTerminationWithdrawal: async (scope: Record<string, unknown>) => { io.withdrawalChecks.push(scope); return io.withdrawal },
+  getCustomerContractById: async () => io.contract,
+  SEALED_CONTRACT_LIFECYCLE_TRANSITIONS: { signed: ['active', 'cancelled'], active: ['terminated', 'cancelled'] },
+  SEALED_CONTRACT_TRANSITION_REFUSED_MESSAGE: 'Statusbytet är inte tillåtet för ett signerat avtal – använd avtalsåtgärder.',
 }))
 
-import { logContractEventAction } from '@/components/admin/customers/contracts/actions'
+import { logContractEventAction, updateContractAction } from '@/components/admin/customers/contracts/actions'
+import { CONTRACT_ENDED_BY_REQUIRED_MESSAGE, SUPPLIER_END_REQUIRES_TERMINATION_MESSAGE } from '@/lib/customer-contracts/endedBy'
 import { EditContractForm } from '@/components/admin/customers/contracts/ContractForms'
 import type { CustomerContractRow } from '@/lib/customer-contracts/types'
 
@@ -57,17 +63,19 @@ function form(values: Record<string, string>) {
 
 beforeEach(() => {
   vi.stubGlobal('React', React); io.events = []; io.error = null; io.tenantChecks = 0
-  io.platformAdmin = true; io.rpc = []; io.rpcResult = null
+  io.platformAdmin = true; io.rpc = []; io.rpcResult = null; io.withdrawal = false; io.withdrawalChecks = []
+  io.contract = { id: 'contract-a', customer_id: 'customer-a', company_id: 'company-a', status: 'active', signed_at: '2026-10-01T10:00:00Z',
+    termination_reason: null, termination_notice_date: null }
 })
 afterEach(() => vi.unstubAllGlobals())
 
 describe('registrering av leverantörens uppsägning av uttagsavtal', () => {
   it('R10 tolkar lördag 23.50 som svensk tid och skickar faktisk uppsägningstid och slutdag', async () => {
-    await logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-02T23:50', supply_end_on: '2027-02-28', note: 'Syntetisk' }))
+    await logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-02T23:50', supply_end_on: '2027-02-28', note: 'Syntetisk', termination_ground: 'Flytt FL-3' }))
     expect(io.tenantChecks).toBe(1)
     expect(io.events).toEqual([expect.objectContaining({
       companyId: 'company-a', customerContractId: 'contract-a', customerId: 'customer-a', actorUserId: 'staff-a',
-      eventType: 'supplier_termination_withdrawal', happenedAt: '2027-01-02T22:50:00.000Z', metadata: { supply_end_on: '2027-02-28' },
+      eventType: 'supplier_termination_withdrawal', happenedAt: '2027-01-02T22:50:00.000Z', metadata: { supply_end_on: '2027-02-28', termination_ground: 'Flytt FL-3' },
     })])
   })
 
@@ -83,12 +91,29 @@ describe('registrering av leverantörens uppsägning av uttagsavtal', () => {
 
   it('visar avslag för produktionsavtal och avtal utan mätpunkt på svenska', async () => {
     io.error = Error('supplier_termination_failed:supplier_termination_requires_withdrawal_contract')
-    await expect(logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-04T09:00' })))
+    await expect(logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-04T09:00', termination_ground: 'G' })))
       .rejects.toThrow('gäller bara avtal om uttag')
     io.error = Error('supplier_termination_failed:supplier_termination_metering_point_required')
-    await expect(logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-04T09:00' })))
+    await expect(logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-04T09:00', termination_ground: 'G' })))
       .rejects.toThrow('Avtalet saknar mätpunkt')
   })
+
+  // r443: C01, C05
+  it('kräver omständigheten och visar varje C01/C05-hinder på svenska', async () => {
+    for (const ground of [undefined, '   ', 'x'.repeat(65)]) {
+      await expect(logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-04T09:00',
+        ...(ground === undefined ? {} : { termination_ground: ground }) }))).rejects.toThrow('Ange den omständighet som uppsägningen grundas på')
+    }
+    expect(io.events).toEqual([])
+    io.error = Error('supplier_termination_failed:supplier_termination_blocked:C05_klagomal_obesvarat,C05_tvistlosning_pagar')
+    const error = await logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-04T09:00',
+      termination_ground: 'Faktura F-9' })).then(() => null, (e: Error) => e)
+    expect(error?.message).toContain('obesvarat klagomål')
+    expect(error?.message).toContain('tvistlösning utanför domstol')
+    io.error = Error('supplier_termination_failed:supplier_termination_blocked:C01_provning_saknas')
+    await expect(logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-04T09:00', termination_ground: 'G' })))
+      .rejects.toThrow('Registrera dagens prövning')
+  }, 30_000)
 
   it('formuläret erbjuder leverantörens uppsägning med datum och klockslag', () => {
     const contract = { id: 'contract-a', customer_id: 'customer-a', company_id: 'company-a', status: 'active', metadata: {}, price_snapshot: {},
@@ -98,6 +123,7 @@ describe('registrering av leverantörens uppsägning av uttagsavtal', () => {
     expect(html).toMatch(/<input[^>]*type="datetime-local"[^>]*name="terminated_at"/)
     expect(html).toContain('name="terminated_at_offset"')
     expect(html).toContain('name="supply_end_on"')
+    expect(html).toMatch(/<input[^>]*name="termination_ground"[^>]*maxLength="64"|<input[^>]*maxLength="64"[^>]*name="termination_ground"/i)
   })
 })
 
@@ -167,4 +193,48 @@ describe('godkännande av annan kanal än Ediel för en nätägare', () => {
     const missing = await revokeTerminationNoticeChannelAction(approval({ channel_id: channelId })).catch((e: Error) => e)
     expect(message(missing as Error)).toBe('Godkännandet finns inte eller är redan återkallat.')
   })
+})
+
+// r443: C01, C05
+describe('Avslutat: vem som avslutar avtalet', () => {
+  const contract = { id: 'contract-a', customer_id: 'customer-a', company_id: 'company-a', status: 'active', metadata: {}, price_snapshot: {},
+    contract_type: 'variable_monthly', energy_direction: 'consumption', green_fee_mode: 'none', vat_rate: 0.25 } as unknown as CustomerContractRow
+
+  it.each([
+    ['händelseformuläret', (fields: Record<string, string>) => logContractEventAction(form({ event_type: 'terminated', ...fields }))],
+    ['statusbytet på ett signerat avtal', (fields: Record<string, string>) => updateContractAction(form({ status: 'terminated', ...fields }))],
+  ] as const)('%s: kräver initiativtagare; leverantörens avslut kräver registrerad uppsägning; inget skrivs vid avslag', async (_label, submit) => {
+    for (const endedBy of [undefined, '', 'natagare']) {
+      await expect(submit(endedBy === undefined ? {} : { ended_by: endedBy })).rejects.toThrow(CONTRACT_ENDED_BY_REQUIRED_MESSAGE)
+    }
+    await expect(submit({ ended_by: 'supplier' })).rejects.toThrow(SUPPLIER_END_REQUIRES_TERMINATION_MESSAGE)
+    expect(io.withdrawalChecks).toEqual([{ companyId: 'company-a', customerContractId: 'contract-a' }])
+    expect(io.events).toEqual([])
+    io.withdrawal = true
+    await submit({ ended_by: 'supplier' })
+    expect(io.events).toEqual([expect.objectContaining({ eventType: 'terminated', companyId: 'company-a', customerContractId: 'contract-a',
+      metadata: expect.objectContaining({ ended_by: 'supplier' }) })])
+  }, 30_000)
+
+  it.each(['customer', 'switch'])('%s spärras inte men registreras, utan kontroll av leverantörsuppsägning', async endedBy => {
+    await logContractEventAction(form({ event_type: 'terminated', ended_by: endedBy }))
+    await updateContractAction(form({ status: 'terminated', ended_by: endedBy }))
+    expect(io.withdrawalChecks).toEqual([])
+    expect(io.events).toEqual([
+      expect.objectContaining({ eventType: 'terminated', metadata: { ended_by: endedBy } }),
+      expect.objectContaining({ eventType: 'terminated', metadata: expect.objectContaining({ ended_by: endedBy, previousStatus: 'active' }) }),
+    ])
+  }, 30_000)
+
+  it('andra händelser och avbrott kräver inte initiativtagare', async () => {
+    await logContractEventAction(form({ event_type: 'note', note: 'x' }))
+    await updateContractAction(form({ status: 'cancelled' }))
+    expect(io.events.map(e => [e.eventType, e.metadata && (e.metadata as Record<string, unknown>).ended_by])).toEqual([['note', undefined], ['cancelled', undefined]])
+  }, 30_000)
+
+  it('båda formulären frågar vem som avslutar avtalet', () => {
+    const html = renderToStaticMarkup(React.createElement(EditContractForm, { contract, customerId: 'customer-a', siteOptions: [], meteringPointOptions: [] }))
+    expect(html.match(/<select[^>]*name="ended_by"/g)).toHaveLength(2)
+    for (const value of ['supplier', 'customer', 'switch']) expect(html).toContain(`value="${value}"`)
+  }, 30_000)
 })

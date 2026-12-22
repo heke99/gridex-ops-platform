@@ -30,6 +30,10 @@ const helper = 'gridex_ediel_retention.audit19_source_contract_v1(text)'
 // pins the 9612c55e body, so that one writer is read from the GEN capture before 20261213200150.
 const preWithdrawalCaptureRef = '9fc7e8fad0d10acb78f02aa4e794fd726a932861'
 const withdrawalWriter = 'public.gridex_register_contract_withdrawal_case_v1'
+// PR #1607 (20261223820000) later changes the billing export queue writer 685a8c35 the same way; the same older
+// capture holds the 685a8c35 body this forward registers. Its requalification is a separate later forward, so the
+// live contract keeps failing closed until then.
+const billingQueueWriter = 'public.gridex_queue_billing_export_run'
 // Actual main (after PR #1289, applied in staging and production): 41ae39d2 -> c7b52c76 -> a6cde9c6.
 const helperMainHash = '41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029'
 const helperPre1289Hash = '92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
@@ -271,7 +275,7 @@ describe('audit19 registers the 33 repo-defined audit_logs writers that were nev
     const preWithdrawalSchema = execFileSync('git', ['show', `${preWithdrawalCaptureRef}:supabase/schema.sql`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     for (const [signature] of [...registered, ...held]) {
       const name = nameOf(signature)
-      await db.exec(definition(name === withdrawalWriter ? preWithdrawalSchema : schema, name))
+      await db.exec(definition(name === withdrawalWriter || name === billingQueueWriter ? preWithdrawalSchema : schema, name))
     }
     // A capture after PR #1295 holds the 7df7038f erasure plan; this suite starts before 20261207200100.
     if (hash(await source(planSignature)).startsWith('7df7038f')) await db.exec(planBodyDdl(await source(planSignature), body(definition(planOriginal, 'public.gridex_customer_erasure_plan_v1'))))

@@ -73,7 +73,7 @@ export async function prepareDuplicate103Response(input: Input): Promise<Result>
     rawPayload: built.raw, messageVersion: 'D:96A:UN:E2SE6A', transportType: 'smtp', mailbox: route.mailbox,
     senderEmail: route.senderEmail, receiverEmail: route.receiverEmail, communicationRouteId: route.route.id, routeProfileId: route.routeRuntime.route_profile_id,
     subject: 'APERAK – Dubblett av meddelandet', fileName: `APERAK-${reference}.edi`, mimeType: 'application/EDIFACT',
-    parsedPayload: {}, validationReport: built.payloadPreflight, syntaxCheckStatus: 'passed', functionalCheckStatus: 'passed',
+    parsedPayload: {}, validationReport: built.payloadPreflight, syntaxCheckStatus: 'ok', functionalCheckStatus: 'ok',
   } })
   if (error) throw error
   return result(data, input)

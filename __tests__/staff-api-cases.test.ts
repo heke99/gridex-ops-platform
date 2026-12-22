@@ -54,6 +54,11 @@ function builder(table: string) {
   }
   return api
 }
+// No customer in this file is protected; that answer comes from the database (ediel-r443-protected-read-mask).
+vi.mock('@/lib/customers/protectedIdentity', () => ({
+  protectedCustomerAccess: async () => 'none', protectedExportAccess: async () => 'none', isBillingPartner: () => true, customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, protectedCustomerIds: async () => new Set<string>(),
+  maskProtectedCustomers: <T>(value: T) => value, RESTRICTED_CUSTOMER_MESSAGE: 'Kunden hanteras av behörig handläggare.',
+}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => builder(table),
   rpc: async (name: string, args: Row) => {

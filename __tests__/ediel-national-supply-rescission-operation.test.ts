@@ -6,7 +6,11 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc}}))
 const noticeGaps=vi.hoisted(()=>vi.fn<typeof import('@/lib/customer-legal/gates').socialServicesGaps>())
 const scopedSelect=vi.hoisted(()=>vi.fn())
 vi.mock('@/lib/customer-legal/db',()=>({scopedSelect}))
-vi.mock('@/lib/customer-legal/gates',()=>({socialServicesGaps:noticeGaps}))
+// C01/C05 review gate is proven in ediel-r443-disconnect-review-gate.test.ts.
+vi.mock('@/lib/customer-legal/gates',()=>({socialServicesGaps:noticeGaps,isConsumer:async()=>false,openNoticeMatter:async()=>null}))
+// The queue and the send both call z08hLegalGaps; here it carries only the notice gate.
+vi.mock('@/lib/customer-legal/disconnectionReview',()=>({z08hLegalGaps:(companyId:string,scope:{customerId:string;contractId:string;pointId:string})=>
+ noticeGaps(companyId,scope.customerId,{contractId:scope.contractId,pointId:scope.pointId})}))
 import {readSupplyRescissionMandate,isQualifiedSupplyRescissionBasis} from '@/lib/ediel/production/supplyRescissionOperation'
 import {requiresNationalSupplyRescissionOwner,qualifyBilateralProdatOutboundDraft,bilateralProdatOutboundDraftQualified,createAtomicBilateralProdatOriginal,qualifyPersistedBilateralProdatOutboundOriginal} from '@/lib/ediel/production/bilateralProdatOutboundDraft'
 import type {CreateEdielMessageInput} from '@/lib/ediel/types'
@@ -79,13 +83,16 @@ it.each([
   })
   const business=customer('business'),consumer=customer('private'),retry=customer('private')
   const sameDay=notice(sentOn),late=notice(nextDay)
+  // The notice's own dispatch fields are self-attested; no separate demand evidence exists.
+  const noDemand={eq:vi.fn().mockReturnThis(),limit:async()=>({data:[],error:null})}
   scopedSelect.mockReset().mockReturnValueOnce(business).mockReturnValueOnce(consumer)
-    .mockReturnValueOnce(sameDay).mockReturnValueOnce(retry).mockReturnValueOnce(late)
+    .mockReturnValueOnce(sameDay).mockReturnValueOnce(noDemand).mockReturnValueOnce(retry).mockReturnValueOnce(late)
   expect(bilateralProdatOutboundDraftQualified(await qualify())).toBe(true)
   await expect(qualify()).rejects.toThrow('betalningsuppmaning_ej_styrkt')
   await expect(qualify()).rejects.toThrow('underrattelse_ej_samtidig')
   expect(scopedSelect.mock.calls.map(([company,table])=>[company,table])).toEqual(
-    ['customers','customers','customer_legal_records','customers','customer_legal_records'].map(table=>[input.companyId,table]))
+    ['customers','customers','customer_legal_records','customer_payment_demands','customers','customer_legal_records'].map(table=>[input.companyId,table]))
+  for(const [column,value] of [['customer_id',id(7)],['contract_id',id(9)],['metering_point_id',id(6)],['demand_reference','BET-1']])expect(noDemand.eq).toHaveBeenCalledWith(column,value)
   for(const row of [business,consumer,retry])expect(row.eq).toHaveBeenCalledWith('id',id(7))
   for(const row of [sameDay,late]){
     expect(row.eq).toHaveBeenCalledWith('customer_id',id(7))

@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers'
 import { createServerClient } from '@supabase/ssr'
 import { getSupabasePublicEnv } from '@/lib/env/supabasePublic'
+import { protectedCustomerFetch } from '@/lib/customers/protectedCustomerMask'
 
 export async function createSupabaseServerClient() {
   const cookieStore = await cookies()
@@ -10,6 +11,8 @@ export async function createSupabaseServerClient() {
     url,
     anonKey,
     {
+      // The same mask as the service client, for tables the row policies do not close.
+      global: { fetch: protectedCustomerFetch },
       cookies: {
         getAll() {
           return cookieStore.getAll()

@@ -24,12 +24,12 @@ const fixture=(supply:string)=>`
 INSERT INTO public.companies(id,name) VALUES ('${CO}','np company');
 INSERT INTO public.customers(id,company_id) VALUES ('${CU}','${CO}');
 INSERT INTO public.customer_sites(id,company_id,customer_id) VALUES ('${SITE}','${CO}','${CU}');
-INSERT INTO public.metering_points(id,company_id,customer_id,customer_site_id,measurement_type) VALUES ('${MP}','${CO}','${CU}','${SITE}','consumption');
+INSERT INTO public.metering_points(id,company_id,customer_id,customer_site_id,site_id,metering_point_id,measurement_type) VALUES ('${MP}','${CO}','${CU}','${SITE}','${SITE}','735999000000000044','consumption');
 ${supply}`
 const confirmedSupply=`INSERT INTO public.customer_supply_periods(company_id,customer_id,metering_point_id,start_date,actual_start_date,market_start_at,status)
  VALUES ('${CO}','${CU}','${MP}','2026-01-01','2026-01-01','2025-12-31 23:00+00','active');`
-const reading=(from:string,to:string,kwh:number)=>`INSERT INTO public.metering_values(company_id,customer_id,metering_point_id,period_start,period_end,value_kwh,direction,is_current,revision_status)
- VALUES ('${CO}','${CU}','${MP}','${from}','${to}',${kwh},'consumption',true,'current');`
+const reading=(from:string,to:string,kwh:number)=>`INSERT INTO public.metering_values(company_id,customer_id,metering_point_id,period_start,period_end,read_at,value_kwh,direction,is_current,revision_status)
+ VALUES ('${CO}','${CU}','${MP}','${from}','${to}','${to}',${kwh},'consumption',true,'current');`
 const month=(fn:'v1'|'v2',from:string,to=from)=>`SELECT to_jsonb(r) FROM public.gridex_portal_monthly_consumption_${fn}('${CO}',ARRAY['${CU}']::uuid[],'${from}','${to}') r;`
 const DAY=86400
 
@@ -100,8 +100,8 @@ describe('API-150 portal documents page v2 is stable across power-of-attorney wi
  const poa=(id:string)=>`INSERT INTO public.powers_of_attorney(id,company_id,customer_id) VALUES ('${id}','${CO}','${CU}');`
  const doc=(id:string,poaId:string|null,at:string)=>`INSERT INTO public.customer_documents(id,company_id,customer_id,document_type,status,title,file_name,mime_type,file_size_bytes,power_of_attorney_id,created_at)
   VALUES ('${id}','${CO}','${CU}','power_of_attorney','active','t','f.pdf','application/pdf',1,${poaId?`'${poaId}'`:'NULL'},'${at}');`
- const auth=(id:string,poaId:string,at:string)=>`INSERT INTO public.customer_authorization_documents(id,company_id,customer_id,document_type,status,title,file_name,mime_type,file_size_bytes,power_of_attorney_id,created_at,uploaded_at)
-  VALUES ('${id}','${CO}','${CU}','power_of_attorney','active','t','a.pdf','application/pdf',1,'${poaId}','${at}','${at}');`
+ const auth=(id:string,poaId:string,at:string)=>`INSERT INTO public.customer_authorization_documents(id,company_id,customer_id,document_type,status,title,file_name,file_path,mime_type,file_size_bytes,power_of_attorney_id,created_at,uploaded_at)
+  VALUES ('${id}','${CO}','${CU}','power_of_attorney','active','t','a.pdf','${CO}/${id}/a.pdf','application/pdf',1,'${poaId}','${at}','${at}');`
  const page=(cursor:string,limit=2)=>`SELECT to_jsonb(r) FROM public.portal_customer_documents_page_v2('${CO}','${CU}',${cursor},${limit}) r;`
  const D=(n:number)=>`d0000000-0000-4000-8000-00000000000${n}`
  const seed=fixture('')+poa(P1)+poa(P2)

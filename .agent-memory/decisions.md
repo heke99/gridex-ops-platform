@@ -289,7 +289,20 @@ vara godkända i coverage.json innan nästa par påbörjas. Allt dokumenteras f�
 - Rad 286 (R09): Gridex ska även agera ombud, också för elproducenter. Z13 och Z18 är fortsatt spärrade utan styrkt DGI-roll.
 - Rad 127, 132 och 270: inget bolag deltar i energidelning som DGI ännu. Funktionen byggs klart men hålls stängd per bolag tills bevis finns.
 - Leverans sker utan externt bevis där det inte behövs för produktion. En rad kallas aldrig slutverifierad utan sitt bevis.
-- Produktionsobjekt behålls; ingen allmän borttagning. NOT NULL och standardvärden i produktion försvagas inte utan separat beslut.
+- Produktionsobjekt behålls; ingen allmän borttagning. NOT NULL och standardvärden i produktion försvagas inte utan separat beslut. Undantag: customers.customer_number (20261221400300), där produktionens standardvärde hindrade numreringen per bolag; funktionen finns kvar. I 20261222050000 ersätts överflödiga unika index bara där mains kanoniska skydd finns och de bevisligen stoppade korrekta skrivningar.
 
 ## 2026-12-21 — T26-kanal och uppsägningsstatistik (R44.3)
 Ägarbeslut 2026-12-21: (1) T26 anmäls via Ediel som standard. En annan kanal används bara om den är förhandsgodkänd för den nätägaren. Godkännande och återkallelse loggas i `audit_logs` med `company_id` NULL (20261221500000). (2) Avvisningar och avbrutna avtal är inte uppsägningar. De räknas i måttet "Avvisade och avbrutna avtal", och ett avtal räknas i högst ett av måtten. (3) En leverantörs egen uppsägning räknas från uppsägningsdagen. (4) Ett avtal som arkiveras efter kundens uppsägning räknas bara som uppsägning. Det bygger på `customer_contracts.termination_notice_received_at` och backfill (20261221500100), och kolumnen kan bara skrivas av kommandot. Bevis: `__tests__/ediel-r443-t26-channel-audit.test.ts`, `__tests__/ediel-t26-supplier-termination-action.test.ts`, `__tests__/analytics-activity-metrics.test.ts`, `__tests__/r443-statistik-uppsagning-arkiverad.test.ts`.
+
+## 2026-12-22 – Ägarbeslut och tolkningar, R44.3 samlad leverans (#1607)
+
+- Faktureringspartnern får alla uppgifter även om en skyddad kund; varje överlämning loggas.
+- Larm skickas även som e-post, utan kunduppgifter.
+- C01/C05 gäller alla elanvändare, även företag: ellagen (1997:857) 9 kap. 23 c § t.o.m. 2026, elmarknadslagen (2026:1281) 12 kap. 25 § fr.o.m. 2027-01-01. Förbudet omfattar även uppsägning av leveransavtalet.
+- 21-dagarsregeln: dag 21 spärrad, dag 22 tillåten, för Z13 V, VH och S, och bara för upprepning av en ej godkänd begäran (Elmarknadshandboken s. 202–203, Svk18, GF-04). Helgflytt: källorna motsäger varandra; vald tolkning är ingen flytt. Obekräftad.
+- De fem NOT NULL-kraven med sanningsenliga NULL ersätts av exakta CHECK-regler (20261223900100).
+- Rollen owner får minst det company_admin får (20261223910000).
+- 36 filer (20261222050000, 20261222100000–20261223520000) sparades av misstag vid en provkörning 2026-12-21 och är frysta. Ägaren beslutade att de ligger kvar och rättas framåt.
+- Lagringstid 3 år för avbrottsprövningar är ett antagande utan källa.
+- Staging innehåller bara testkunder.
+- Omgång 1–3 levereras i en PR. S-lägets rest (srest-r443) levereras separat och är stängd till 2027-04-01. Källa för F321/F323: PRODAT-anvisning 27-A, sha256 ef2e066f307bce0ece2190cade990ea19bacb2f58b56f0cf8071edceebd4376e.

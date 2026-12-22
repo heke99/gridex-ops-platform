@@ -143,11 +143,15 @@ export function resolveSwedishProdatEndUserExport(input: {
   country: string
   sourceContextId: string | null
 } {
-  // An ordinary projection can predate protection. This draft path has no
-  // proof that an alternative identity belongs to the receiving network.
+  // An ordinary projection can predate protection. The guide defines the id of a
+  // protected customer (3055=89, the grid company's own id for the metering point)
+  // but NAD+UD also requires a name (field 228), and the handbook says that the
+  // details once given are not used. No source says which name to send, so the
+  // message is held even when the id is bound to the receiving network.
   const protection = input.customer?.protected_identity
   if (protection != null && protection !== false) {
-    throw new Error('prodat_protected_identity_source_required')
+    const bound = typeof protection === 'object' && typeof (protection as Record<string, unknown>).grid_owner_customer_id === 'string'
+    throw Object.assign(new Error('prodat_protected_identity_source_required'), { reason: bound ? 'name_rule_missing' : 'grid_binding_missing' })
   }
   const masterdata = input.customerMasterdata
   if (masterdata) {

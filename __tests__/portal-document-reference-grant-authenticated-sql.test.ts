@@ -25,6 +25,13 @@ function originAcl() {
   return statements.join('\n')
 }
 
+// file_path är NOT NULL; den riktiga BEFORE INSERT-triggern fyller den när skrivaren inte anger någon.
+function filePathTrigger() {
+  const trigger = canonicalSchema.match(/^CREATE TRIGGER gridex_customer_authorization_documents_file_path_biut .*;$/m)?.[0]
+  if (!trigger) throw new Error('file_path trigger for customer_authorization_documents not found')
+  return `${functionDdl('public.gridex_fill_customer_authorization_document_file_path')}\n${trigger}`
+}
+
 function tableGrants() {
   return [...canonicalSchema.matchAll(/^GRANT .* ON TABLE (public\.\w+) TO \w+;$/gm)]
     .filter((match) => tables.includes(match[1])).map((match) => match[0]).join('\n')
@@ -49,8 +56,9 @@ beforeAll(async () => {
     ${originAcl()}
     ${tables.map((table) => tableDdl(table)).join('\n')}
     ${tables.flatMap((table) => tableIndexes(table)).join('\n')}
+    ${filePathTrigger()}
     ${tableGrants()}
-    INSERT INTO public.powers_of_attorney(id, company_id, customer_id, status) VALUES ('${poa}', '${company}', '${customer}', 'active');
+    INSERT INTO public.powers_of_attorney(id, company_id, customer_id, status) VALUES ('${poa}', '${company}', '${customer}', 'signed');
     INSERT INTO public.customer_authorization_documents(id, company_id, customer_id, power_of_attorney_id, status)
       VALUES ('${authDoc}', '${company}', '${customer}', '${poa}', 'active');
     INSERT INTO public.customer_documents(id, company_id, customer_id) VALUES ('${custDoc}', '${company}', '${customer}');`)

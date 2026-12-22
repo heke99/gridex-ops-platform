@@ -9,6 +9,8 @@
 // systemansvariga och godkännandet gällde vid anmälningstiden. Kvittot kräver
 // systemansvarigs Ediel-ID som mottagare och avvisar interna köbesked.
 // Ingen Ediel-sändning sker och ingen Z-kod (inte Z08H) väljs.
+// C01/C05: uppsägningen kräver den omständighet den grundas på och en aktuell prövning av
+// den (klagomål och tvistlösning); se complaintBlock.ts för källa och ordalydelse.
 import { evaluateRule } from '@/lib/ediel/rules/registry'
 import { supabaseService } from '@/lib/supabase/service'
 import type { CustomerContractEventRow } from './types'
@@ -104,16 +106,23 @@ export async function registerSupplierTerminationWithdrawal(input: {
   registeredAt?: string
   supplyEndOn?: string | null
   note?: string | null
+  /**
+   * C01/C05: den omständighet som uppsägningen grundas på (ellagen 9 kap. 23 c §,
+   * elmarknadslagen 12 kap. 25 §). Databasen kräver en prövning av just den.
+   */
+  ground: string
   actorUserId: string | null
 }): Promise<SupplierTerminationRegistration> {
   if (!input.companyId) throw new Error('supplier_termination_company_required')
+  const ground = typeof input.ground === 'string' ? input.ground.trim() : ''
+  if (!ground || ground.length > 64) throw new Error('supplier_termination_ground_required')
   const terminatedAt = instantOrNull(input.terminatedAt)
   if (!terminatedAt) throw new Error('supplier_termination_time_required')
   const registeredAt = input.registeredAt ?? new Date().toISOString()
   if (!instantOrNull(registeredAt)) throw new Error('supplier_termination_invalid_registration_time')
   if (Date.parse(terminatedAt) > Date.parse(registeredAt)) throw new Error('supplier_termination_after_registration')
   const plan = planGridTerminationNotice(terminatedAt)
-  const { data, error } = await rpc('gridex_record_supplier_termination_withdrawal_v1', {
+  const { data, error } = await rpc('gridex_record_supplier_termination_withdrawal_v2', {
     p_company_id: input.companyId,
     p_customer_contract_id: input.customerContractId,
     p_customer_id: input.customerId,
@@ -126,6 +135,7 @@ export async function registerSupplierTerminationWithdrawal(input: {
     p_period_mode: plan?.lage ?? null,
     p_supply_end_on: input.supplyEndOn ?? null,
     p_note: input.note ?? null,
+    p_ground: ground,
     p_actor_user_id: input.actorUserId,
   })
   if (error) throw new Error(`supplier_termination_failed:${error.message ?? 'okänt fel'}`)

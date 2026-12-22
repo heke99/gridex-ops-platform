@@ -19,7 +19,7 @@ import { callNative, nativeClient, seedTwoTenants, type NativeCall } from './hel
 const id = (n: number) => `16000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const companyA = id(0xa), companyB = id(0xb), adminA = id(0xa1), adminB = id(0xb1)
 const platformA = id(0xa0), platformB = id(0xb0), whiteLabelA = id(0xa2), whiteLabelB = id(0xb2)
-const artifactA = id(0xc1), contractA = id(0xc2), fileA = id(0xf1), invoiceA = id(0xe1)
+const artifactA = id(0xc1), contractA = id(0xc2), fileA = id(0xf1), invoiceA = id(0xe1), customerA = id(0xd1)
 
 const io = vi.hoisted(() => ({
   db: null as unknown as PGlite,
@@ -28,6 +28,11 @@ const io = vi.hoisted(() => ({
   calls: [] as NativeCall[],
 }))
 
+// No customer in this file is protected; that answer comes from the database (ediel-r443-protected-read-mask).
+vi.mock('@/lib/customers/protectedIdentity', () => ({
+  protectedCustomerAccess: async () => 'none', protectedExportAccess: async () => 'none', isBillingPartner: () => true, customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, protectedCustomerIds: async () => new Set<string>(),
+  maskProtectedCustomers: <T>(value: T) => value, RESTRICTED_CUSTOMER_MESSAGE: 'Kunden hanteras av behörig handläggare.',
+}))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/gdpr/invoiceExportRestriction', async () => (await import('./helpers/invoiceExportRestrictionStub')).noInvoiceExportRestrictions())
 vi.mock('@/lib/admin/guards', async importOriginal => {
@@ -69,7 +74,9 @@ insert into gridex_contract_source_intake.kinds(kind, source_schema, source_tabl
   values ('masterdata_declaration', 'synthetic', 'masterdata', 'synthetic_masterdata'), ('metering_method_event', 'synthetic', 'method', 'synthetic_method');
 -- The correction-process capture trigger fires even in replica mode; the fixture contract is not a process transition.
 alter table public.customer_contracts disable trigger e035_process_after_write;
-insert into public.customer_contracts(id, company_id, status) values ('${contractA}', '${companyA}', 'active');
+-- Ett avtal hör alltid till en kund i samma bolag (customer_id är NOT NULL i produktionen).
+insert into public.customers(id, company_id, full_name, status) values ('${customerA}', '${companyA}', 'Synthetic A', 'active');
+insert into public.customer_contracts(id, company_id, customer_id, status) values ('${contractA}', '${companyA}', '${customerA}', 'active');
 alter table public.customer_contracts enable always trigger e035_process_after_write;
 insert into gridex_contract_source_intake.artifacts(id, company_id, environment, kind, contract_id, contract_document_id, native_scope,
   claims, agreement_sha256, source_sha256, claims_hash, submitted_by, captured_at)

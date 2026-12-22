@@ -49,8 +49,8 @@ vi.mock('@/lib/supabase/service', () => ({
       select: (columns: string) => ({
         eq: (column: string, value: unknown) => ({
           maybeSingle: async () => {
-            if (table !== 'manual_inbound_messages' || columns !== 'id,attachments' || column !== 'id') throw Error(table)
-            const { rows } = await ports.db!.query('SELECT id,attachments FROM manual_inbound_messages WHERE id=$1', [value])
+            if (table !== 'manual_inbound_messages' || columns !== 'id,company_id,attachments' || column !== 'id') throw Error(table)
+            const { rows } = await ports.db!.query('SELECT id,company_id,attachments FROM manual_inbound_messages WHERE id=$1', [value])
             return { data: rows[0] ?? null, error: null }
           },
         }),
@@ -349,7 +349,18 @@ describe('G03 egen DGI-läsning kräver faktisk extern rätt, ingen självgrant'
         expect(await blocked.json()).toEqual({ error: 'Endast plattformsadmin kan granska originalbilagor.' })
       }
     }
-    expect(await count('audit_logs')).toBe(0)
+    // IN.16: varje nekande loggas med aktör, eget bolag, begärt objekt och skäl. Inget värde och inget ägarbolag.
+    const denials = (await db.query<{ company_id: string; actor_user_id: string; entity_id: string; metadata: unknown }>(
+      `SELECT company_id,actor_user_id,entity_id,metadata FROM audit_logs WHERE action='access_denied'`)).rows
+    expect(denials).toHaveLength(await count('audit_logs'))
+    for (const user of [alfaUser, operator]) {
+      expect(denials.filter(row => row.actor_user_id === user).map(({ company_id, entity_id, metadata }) => [company_id, entity_id, metadata])).toEqual([
+        [alfa, seriesP, { operation: 'read', reason: 'sqlstate_P0002' }], [alfa, seriesP, { operation: 'queue', reason: 'sqlstate_P0002' }],
+        [alfa, jobId, { operation: 'read', reason: 'ediel_export_not_found' }],
+        [alfa, mail, { operation: 'read', reason: 'platform_admin_required' }], [alfa, uid(41), { operation: 'read', reason: 'platform_admin_required' }],
+      ])
+    }
+    await db.exec('DELETE FROM audit_logs')
 
     // Plattformsgranskaren ser originalet i plattformens förvar, loggat utan bolag ...
     as(null, reviewer, true)
@@ -368,5 +379,30 @@ describe('G03 egen DGI-läsning kräver faktisk extern rätt, ingen självgrant'
     expect((await db.query('SELECT * FROM ediel_data_access_grants')).rows).toEqual(grantsBefore)
     expect((await db.query('SELECT beneficiary_company_id FROM gridex_ediel_exports.jobs')).rows).toEqual([{ beneficiary_company_id: beneficiary }])
     expect((await db.query('SELECT DISTINCT beneficiary_company_id FROM gridex_ediel_services.projection_receipts')).rows).toEqual([{ beneficiary_company_id: beneficiary }])
+  })
+
+  // r443: IN.16
+  it('fel ändamål, period, miljö och återkallat tillstånd nekas och loggas med skäl men utan innehåll', async () => {
+    const db = await setup()
+    as(beneficiary)
+    const cases: Array<[string, () => Promise<Response>, string, string?, string?]> = [
+      ['ändamål', () => read(seriesP, { purpose: 'marketing' }), 'ediel_projection_outside_grant'],
+      ['period', () => enqueue(uid(48), seriesP, { end: '2026-02-01T00:00:00.001Z' }), 'ediel_projection_outside_grant'],
+      ['miljö', () => read(), 'ediel_series_source_actor_not_qualified',
+        `UPDATE ediel_messages SET environment='production' WHERE message_family='UTILTS'`, `UPDATE ediel_messages SET environment='test' WHERE message_family='UTILTS'`],
+      ['återkallat', () => enqueue(uid(49)), 'ediel_grant_not_current',
+        `UPDATE ediel_data_access_grants SET status='revoked',revoked_at=now()`, `UPDATE ediel_data_access_grants SET status='active',revoked_at=NULL`],
+    ]
+    for (const [name, call, reason, change, restore] of cases) {
+      if (change) await db.exec(change)
+      expect((await call()).status, name).toBe(403)
+      if (restore) await db.exec(restore)
+      const { rows } = await db.query<Record<string, unknown>>('DELETE FROM audit_logs RETURNING company_id,actor_user_id,entity_type,entity_id,action,metadata')
+      expect(rows, name).toEqual([{ company_id: beneficiary, actor_user_id: operator, entity_type: 'ediel_meter_reading_series', entity_id: seriesP,
+        action: 'access_denied', metadata: { operation: ['period', 'återkallat'].includes(name) ? 'queue' : 'read', reason } }])
+    }
+    // En tillåten läsning ger ingen rad om nekande.
+    expect((await read()).status).toBe(200)
+    expect(await count('audit_logs')).toBe(0)
   })
 })

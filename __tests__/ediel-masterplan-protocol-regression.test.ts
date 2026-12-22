@@ -414,7 +414,7 @@ it('CONTRL UNB 0020 collision across companies rolls back even with a different 
     await db.exec(migration('20261208530000_ediel_wire_namespace_legacy_ledger'))
     const uid = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
     const insert = (id: number, company: number, raw: string) => db.query(
-      "insert into ediel_messages(id,company_id,environment,direction,message_family,raw_payload) values($1,$2,'test','outbound','CONTRL',$3)",
+      "insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload) values($1,$2,'test','outbound','CONTRL','CONTRL',$3)",
       [uid(id), uid(company), raw])
     const first = automaticContrl('FIRST')
     const second = automaticContrl('SECOND')

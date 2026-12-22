@@ -36,6 +36,8 @@ import {resolveCanonicalRuntimeDecisionWithRegistry} from '@/lib/ediel/core/runt
 
 
 import {prepareAndQueueSupplyRescissionZ08} from '@/lib/ediel/flows/prodatSupplyRescission'
+import {recordDisconnectionReview} from '@/lib/customer-legal/disconnectionReview'
+import {currentStockholmCalendarDate,stockholmDateForInstant} from '@/lib/time/stockholm'
 import {readSupplyRescissionScope,archiveSupplyRescission,reviewSupplyRescission} from '@/lib/ediel/production/supplyRescissionIntake'
 
 /** One observed database clock supplies this disposable national fixture.
@@ -59,6 +61,25 @@ function declareNationalRescissionSocialServicesNotice(f:{companyId:string;custo
  sql(`INSERT INTO public.customer_legal_records(company_id,customer_id,contract_id,metering_point_id,kind,occurred_on,details,legal_basis) VALUES(${literal(f.companyId)},${literal(f.customerId)},${literal(f.contractId)},${literal(f.pointId)},'social_services_notice',(clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date,jsonb_build_object('municipalityCode','0180','paymentDemandReference','SYNTHETIC PAYMENT DEMAND','paymentDemandSentOn',(clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date,'protectedCustomer',false,'chosenMeasure','avbrott'),'SFS 2026:1281 16 kap. 3 § (synthetic native prerequisite)')`)
 }
 
+// C01/C05 (Ellag 9 kap. 23 c §, Elmarknadslag 12 kap. 25 §) apply to every electricity user, business
+// customers included: Z08H needs the documented same-day review of complaints and out-of-court dispute
+// resolution for the action day, with an explicit 'proceed'. Recorded through the production writer
+// (gridex_record_customer_disconnection_review_v1) by a separate reviewer holding the route's
+// permissions (contracts.write, customers.read), for the period's own contract and point, after the
+// fixture's last case and invoice event and before queueing. Private customers keep their notice.
+export async function recordNationalRescissionReview(f:{companyId:string;customerId:string;contractId:string;pointId:string;periodId:string},
+ effectiveAt:string,reviewer:string){
+ const period=sql<{customerId:string;contractId:string;pointId:string}>(`SELECT jsonb_build_object('customerId',customer_id,'contractId',coalesce(customer_contract_id,contract_id),'pointId',metering_point_id) FROM public.customer_supply_periods WHERE company_id=${literal(f.companyId)} AND id=${literal(f.periodId)}`)
+ expect(period).toEqual({customerId:f.customerId,contractId:f.contractId,pointId:f.pointId})
+ const reviewId=await recordDisconnectionReview({companyId:f.companyId,customerId:f.customerId,contractId:f.contractId,meteringPointId:f.pointId,
+  matter:'SYNTHETIC NATIONAL RESCISSION GROUND',actionOn:stockholmDateForInstant(effectiveAt),assessedOn:currentStockholmCalendarDate(),
+  source:'SYNTHETIC native review of complaint register and out-of-court dispute resolution; not a real legal assessment',
+  applicableLawReviewed:true,complaint:'none',resolution:'none',decision:'proceed',actorUserId:reviewer})
+ expect(sql(`SELECT jsonb_build_object('reviewer',created_by,'decision',decision,'open',superseded_at IS NULL,'rule',action_rule) FROM public.customer_disconnection_reviews WHERE company_id=${literal(f.companyId)} AND id=${literal(reviewId)}`))
+  .toEqual({reviewer,decision:'proceed',open:true,rule:stockholmDateForInstant(effectiveAt)<'2027-01-01'?'C01':'C05'})
+ return reviewId
+}
+
 // Only the prospective reply route is shared. Each original and each ACK
 // still comes from its own company, grid owner and production message owner.
 export function seedSupplyAckRoute(
@@ -71,8 +92,8 @@ export function seedSupplyAckRoute(
  const routeId=randomUUID(),profileId=randomUUID(),smtp=assertEdielSmtpReadiness()
  // Only prospective GIVEN routing. The production parser/birth chooses source
  // custody and the current profile; no canonical source/catalog INSERT occurs.
- sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,is_active,target_email)
-  VALUES(${literal(routeId)},${literal(f.companyId)},'Synthetic supply ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test',true,'recipient@example.invalid');
+ sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email)
+  VALUES(${literal(routeId)},${literal(f.companyId)},'Synthetic supply ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test','ediel',true,'recipient@example.invalid');
   INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,
    sender_ediel_id,receiver_ediel_id,sender_sub_address,receiver_sub_address,application_reference,is_enabled,is_active,transport_security_mode,
    smtp_to,receiver_email,mailbox,smtp_host,smtp_port)
@@ -297,7 +318,7 @@ async function supplyStart(customerType:'private'|'business',start:'L'|'H'):Prom
  sql(nativeActorRoleSql(f.companyId,reviewer))
  return {...accepted,reviewer}
 }
-async function nationalRescissionArtifact(customerType:'private'|'business'='business',start:'L'|'H'='L'){
+async function nationalRescissionArtifact(customerType:'private'|'business'='business',start:'L'|'H'='L',options:{disconnectionReview?:boolean}={}){
  const f=await supplyStart(customerType,start)
  expect(f.customerIdentity.qualifier).toBe(customerType==='business'?'SE1':'SE2')
  const archiverSession=await actualNationalSourceSession(f.actorUserId),reviewerSession=await actualNationalSourceSession(f.reviewer);sourceSession.client=archiverSession
@@ -309,7 +330,10 @@ async function nationalRescissionArtifact(customerType:'private'|'business'='bus
  const issued=nationalEndPlan.issuedAt,payload=Buffer.from(JSON.stringify({format:'ediel_national_supply_rescission_receipt_v1',purpose:'national_prodat_z08h_legal_rescission',issuerCode:'SYNTHETIC',receiptId:randomUUID(),companyId:f.companyId,environment:'test',scope:scope.scope,sourceHash:createHash('sha256').update(bytes).digest('hex'),sourceReference:source.reference,sourceVersion:'1',legalCaseReference:'SYNTHETIC CASE',legalDecisionReference:'SYNTHETIC DECISION',legalPrerequisitesReference:'SYNTHETIC PREREQUISITES',legalPrerequisitesCompletedAt:nationalEndPlan.completedAt,issuedAt:issued,expiresAt:'2099-01-01T00:00:00Z'})),submission={...selector,source,issuerReceipt:{keyId,representationId,payloadBase64:payload.toString('base64'),signatureHex:createHmac('sha256',key).update(payload).digest('hex')}},artifact=await archiveSupplyRescission({companyId:f.companyId,actorUserId:f.actorUserId,...submission}),review={sourceHash:String(artifact.sourceHash),scopeHash:String(artifact.scopeHash),decision:'approve' as const,reason:'Independent review of actual synthetic original and completed legal prerequisites; no real legal approval',sourceClauseLocator:'Original sentence 1',sourceClauseQuote:'actual prerequisites completed; requested own contract rescission.'}
  expect(artifact.status,JSON.stringify(artifact)).toBe('archived')
  if(customerType==='private')declareNationalRescissionSocialServicesNotice(f)
- sourceSession.client=reviewerSession;return{...f,periodId,nationalEndPlan,bytes,artifactId:String(artifact.artifactId),review}
+ const reviewed=customerType==='business'&&options.disconnectionReview!==false
+ const disconnectionReviewer=reviewed?nationalNativeOperator(f.companyId,['contracts.write','customers.read']):null
+ const disconnectionReviewId=disconnectionReviewer?await recordNationalRescissionReview({...f,periodId},nationalEndPlan.effectiveAt,disconnectionReviewer):null
+ sourceSession.client=reviewerSession;return{...f,periodId,nationalEndPlan,bytes,artifactId:String(artifact.artifactId),review,disconnectionReviewer,disconnectionReviewId}
 }
 function nationalNativeOperator(companyId:string,permissions:string[]){
  const actor=randomUUID(),email=`h-operator-${actor}@example.invalid`

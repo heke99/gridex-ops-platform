@@ -23,6 +23,9 @@ export async function loadAiListOriginBasis(input:AiListOriginRequest,route:Awai
   ||parties.communicationRouteId!==route.route.id||parties.routeProfileId!==route.routeRuntime?.route_profile_id)throw new Error('ai_list_verified_supplier_network_context_required')
  const {data:siteData,error:siteError}=await supabaseService.from('customer_sites').select('*').eq('id',input.siteId).eq('company_id',input.companyId).eq('customer_id',input.customerId).abortSignal(AbortSignal.timeout(2000)).maybeSingle()
  if(siteError||!siteData)throw new Error('ai_list_customer_site_scope_mismatch')
+ // R19. Columns 18-19 follow the PRODAT rules for a protected customer, and the list
+ // has no field for the grid company's id. The ordinary number and name are not exported.
+ if((siteData as {protected_identity?:boolean|null}).protected_identity===true)throw new Error('ai_list_authorised_handler_required')
  const site=siteData as unknown as CustomerSiteRow
  if(input.meteringPointId){
   const {data:point,error}=await supabaseService.from('metering_points').select('id,company_id,customer_id,customer_site_id,site_id').eq('id',input.meteringPointId).eq('company_id',input.companyId).eq('customer_id',input.customerId).abortSignal(AbortSignal.timeout(2000)).maybeSingle()

@@ -57,6 +57,8 @@ async function staffPreviewTransport(input: RequestInfo | URL, init?: RequestIni
   if (url.pathname === '/rest/v1/integration_api_requests') return new Response(null, { status: 201 })
   expect(request.method).toBe('GET')
   expect(url.searchParams.get('company_id')).toBe(`eq.${company}`)
+  // R19: the company's own register of restricted customers.
+  if (url.pathname === '/rest/v1/customer_protected_identities') return Response.json([])
   if (url.pathname === '/rest/v1/customers') {
     expect(url.searchParams.get('id')).toBe(`eq.${customer}`)
     return Response.json([{ id: customer, status: 'active', customer_type: 'private' }])

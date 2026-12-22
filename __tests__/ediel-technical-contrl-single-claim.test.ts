@@ -89,8 +89,8 @@ beforeEach(async () => {
       end if;
       return f.proof;
     end$$;`)
-  await db.query(`insert into public.ediel_messages(id,company_id,direction,message_family,environment,raw_payload)
-    values($1,$2,'inbound','PRODAT','test','finite original')`, [sourceId, company])
+  await db.query(`insert into public.ediel_messages(id,company_id,direction,message_family,message_code,environment,raw_payload)
+    values($1,$2,'inbound','PRODAT','Z04','test','finite original')`, [sourceId, company])
   await db.query(`insert into public.ediel_messages(id,company_id,direction,message_family,message_code,environment,
     raw_payload,immutable_payload_hash,immutable_rendered_at,related_message_id,ack_outcome)
     values($1,$2,'outbound','CONTRL','CONTRL','test','finite reply',$3,'2026-10-08T00:00:00Z',$4,'positive')`,

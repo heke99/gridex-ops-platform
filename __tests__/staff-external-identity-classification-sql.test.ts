@@ -106,7 +106,7 @@ it('preserves duplicate-invitation rejection, foreign-company rejection, and mul
     await db.query('INSERT INTO auth.users(id) SELECT unnest($1::uuid[])', [actors])
     await db.query(`INSERT INTO public.integration_api_clients(id,company_id,name,key_prefix,secret_hash) VALUES($1,$2,'Synthetic client','classification-test',repeat('a',64))`, [client, company])
     await db.query(`INSERT INTO public.tenant_customer_identity_providers(id,company_id,kind,display_name,issuer,audience,public_jwk) VALUES($1,$2,'tenant_key','Synthetic provider','https://tenant.example','staff','{}')`, [provider, company])
-    await db.query(`INSERT INTO public.company_invitations(id,company_id,email) SELECT unnest($1::uuid[]),$2,'synthetic@example.invalid'`, [[invitation, unanchoredInvitation], company])
+    await db.query(`INSERT INTO public.company_invitations(id,company_id,email,membership_role,token) SELECT unnest($1::uuid[]),$2,'synthetic@example.invalid','member',gen_random_uuid()`, [[invitation, unanchoredInvitation], company])
     const anchor = (actor: string, owner: string, invite = invitation) => db.query('INSERT INTO public.tenant_staff_actor_anchors(actor_user_id,company_id,invitation_id) VALUES($1,$2,$3)', [actor, owner, invite])
     const delivery = () => db.query<{ id: string }>(`INSERT INTO public.tenant_staff_identity_deliveries(company_id,api_client_id,provider_id,invitation_id,actor_user_id,local_auth_issuer,recipient_email,request_payload,request_hash)
       VALUES($1,$2,$3,$4,$5,'https://tenant.example/auth/v1','synthetic@example.invalid','{}',repeat('b',64)) RETURNING id`, [company, client, provider, invitation, actors[0]])

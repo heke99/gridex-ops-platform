@@ -105,6 +105,10 @@ export async function createFullCanonicalDatabase(captureRef?: string): Promise<
       failures.push(label)
     }
   }
+  // Exporten är gjord utan ägare. Gravstenstabellen ägs av retentionsrollen i databasen, och
+  // migreringar som skapar triggers på den byter till rollen.
+  await db.exec(`grant usage on schema gridex_ediel_retention, public to gridex_ediel_retention_owner;
+    alter table gridex_ediel_retention.blob_tombstones owner to gridex_ediel_retention_owner`)
   await db.exec(`select pg_catalog.set_config('search_path', 'public, extensions', false)`)
   return db
 }

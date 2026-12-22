@@ -26,6 +26,7 @@ import {
   loadLockedUnderlayPricingWithCore,
 } from "@/lib/pricing/underlayPricingAdapter";
 import { lockPricingPreview } from "@/lib/pricing/engine";
+import { isReplacedUnderlay } from "@/lib/billing/underlayPeriodOverlap";
 import { buildXlsxWorkbook } from "@/lib/billing/xlsx";
 import {
   GRIDEX_BILLING_PARTNER_ADAPTER_KEY,
@@ -117,7 +118,7 @@ export async function getBillingExportCenterData(
       listBillingExportRuns(companyId),
     ]);
 
-  return { underlays, meterValues, partnerExports, exportRuns };
+  return { underlays: underlays.filter((row) => !isReplacedUnderlay(row)), meterValues, partnerExports, exportRuns };
 }
 
 async function listExactBillableContractsByUnderlayIds(params: {
@@ -278,6 +279,7 @@ export async function createBillingExportRun(input: {
     .split("-")
     .map((part) => Number(part));
   const periodUnderlays = underlays.filter((underlay) => {
+    if (isReplacedUnderlay(underlay)) return false;
     if (!Number.isFinite(year) || !Number.isFinite(month)) return true;
     return underlay.underlay_year === year && underlay.underlay_month === month;
   });

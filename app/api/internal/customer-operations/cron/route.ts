@@ -19,6 +19,7 @@ import { sweepEdielBusinessExpectations } from '@/lib/ediel/operations/businessE
 import { runManualGridOwnerFollowUpWatchdog } from '@/lib/customer-operations/manualGridOwnerFollowUps'
 import { isUndeployedSchemaError } from '@/lib/customer-operations/optionalCronStep'
 import { runContractEndNotices } from '@/lib/customer-legal/contractEndNotices'
+import { runRuleReviewSweep } from '@/lib/ediel/reviews/ruleReviewSweep'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -167,6 +168,9 @@ async function run(request: NextRequest) {
     limit: Math.min(requestedLimit * 2, 100),
   }))
 
+  // R44.3: sparade regelprövningar prövas om mot aktuellt underlag. Inget skickas.
+  const ruleReviews = await step('ruleReviews', () => runRuleReviewSweep({ actorUserId, limit: Math.min(requestedLimit * 5, 200) }))
+
   // Manual grid-owner requests waiting for an answer: reminder after 5 and
   // escalation after 10 Swedish business days (bounded batch, POA re-checked).
   const manualGridOwnerFollowUps = await step('manualGridOwnerFollowUps', () => runManualGridOwnerFollowUpWatchdog({
@@ -225,6 +229,7 @@ async function run(request: NextRequest) {
     resumedIntents,
     poaExpiry,
     contractEndNotices,
+    ruleReviews,
     manualGridOwnerFollowUps,
     supplierSwitchActivations,
     automationUserConfig: {

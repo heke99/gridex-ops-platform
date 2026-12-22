@@ -2,7 +2,7 @@ import { s01L359AggregateWire } from './helpers/utiltsS01AggregateFixture'
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
 import { requireEdielInboundLegalContext } from '@/lib/ediel/tenant/sourceLegalContext'
 import {readCanonicalPeriodicReasonAuthority,readCanonicalUtiltsIssuerIdentityAuthority} from '@/lib/ediel/core/runtimeDecision'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { utiltsErrGatewayFixture, type UtiltsAckFixtureTransaction } from '../__tests__/helpers/utiltsErrGatewayFixture'
@@ -82,12 +82,12 @@ async function seed(requestedEdielId: string, transactions: UtiltsAckFixtureTran
       VALUES(${literal(ids.company)},'test',${literal(ids.actor)},'electricity_supplier',clock_timestamp()-interval '1 day');
     INSERT INTO public.ediel_actor_settings(company_id,environment,actor_name,actor_ediel_id,ediel_id)
       VALUES(${literal(ids.company)},'test','Synthetic native legal supplier',${literal(actorEdielId)},${literal(actorEdielId)});
-    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,is_active,target_email)
-      VALUES(${literal(ids.route)},${literal(ids.company)},'Native ERR ACK route','ediel_ack','bilateral_test',true,'counterparty@example.invalid');
+    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,target_system,is_active,target_email)
+      VALUES(${literal(ids.route)},${literal(ids.company)},'Native ERR ACK route','ediel_ack','bilateral_test','ediel',true,'counterparty@example.invalid');
     INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,mailbox,smtp_host,smtp_port)
       VALUES(${literal(ids.profile)},${literal(ids.company)},${literal(ids.route)},'Native ERR ACK profile','test','edifact','edifact',${literal(actorEdielId)},${literal(issuer)},'23-DDQ-E66-T',true,true,'native-err@example.invalid','smtp.example.invalid',587);
     INSERT INTO public.customers(id,company_id,customer_number,name,customer_type) VALUES(${literal(ids.customer)},${literal(ids.company)},${literal(ids.customer)},'Synthetic','private');
-    INSERT INTO public.grid_owners(id,company_id,name,ediel_id,environment,is_active,lifecycle_status) VALUES(${literal(ids.grid)},${literal(ids.company)},${literal(ids.grid)},${literal(issuer)},'test',true,'active');
+    INSERT INTO public.grid_owners(id,company_id,name,ediel_id,environment,is_active,lifecycle_status,owner_code) VALUES(${literal(ids.grid)},${literal(ids.company)},${literal(ids.grid)},${literal(issuer)},'test',true,'active',${literal(issuer)});
     INSERT INTO public.customer_sites(id,company_id,customer_id,site_name,site_type,status,country,facility_id,grid_owner_id)
       VALUES(${literal(ids.site)},${literal(ids.company)},${literal(ids.customer)},'Synthetic','consumption','active','SE','735999260731000007',${literal(ids.grid)});
     INSERT INTO public.metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,meter_point_id,grid_owner_id)
@@ -564,6 +564,16 @@ function sc046BusinessRows(company: string, request: string): Sc046BusinessRows 
     'billing',(SELECT coalesce(jsonb_agg(to_jsonb(b) ORDER BY id),'[]') FROM public.billing_underlays b WHERE company_id=${literal(company)}),
     'requestPayload',(SELECT response_payload FROM public.grid_owner_data_requests WHERE id=${literal(request)} AND company_id=${literal(company)}))`)
 }
+const sc046LiveUnderlays = (company: string) => sql<{ id: string; kwh: number }[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'kwh',total_kwh) ORDER BY id),'[]')
+  FROM public.billing_underlays WHERE company_id=${literal(company)} AND status IN ('pending','received','validated','exported')`)
+/** A second database session that keeps its transaction open for a while. */
+function sc046Session(statement: string) {
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL !== 'http://127.0.0.1:54321') throw Error('local_native_only')
+  return new Promise<{ error: string | null }>(resolve => {
+    const child = execFile('psql', [DB, '-XAtq', '-v', 'ON_ERROR_STOP=1'], { timeout: 20000 }, (error, _out, stderr) => resolve({ error: error ? stderr : null }))
+    child.stdin!.end(statement)
+  })
+}
 async function sc046RealSinks() {
   const meter = await vi.importActual<typeof import('@/lib/metering/normalizeMeteringValues')>('@/lib/metering/normalizeMeteringValues')
   const billing = await vi.importActual<typeof import('@/lib/cis/db-data')>('@/lib/cis/db-data')
@@ -603,7 +613,7 @@ async function seedSc046(shape: Sc046Shape) {
      SELECT ${literal(f.ids.company)},e,${literal(f.ids.actor)},'balance_responsible',clock_timestamp() FROM unnest(ARRAY['test','production']) e;`)
     sql(`UPDATE public.ediel_route_profiles SET application_reference='23-DDK-S01-S' WHERE id=${literal(f.ids.profile)} AND company_id=${literal(f.ids.company)}`)
   }
-  const insert = async (label: 'NEWER' | 'OLDER' | 'NEWEST' | 'EQUAL', versionTime: string, quantity: string) => {
+  const insert = async (label: 'NEWER' | 'OLDER' | 'NEWEST' | 'EQUAL' | 'LATEST', versionTime: string, quantity: string) => {
     const reference = `SC046-${shape}-${label}`
     const receivedAt = `2026-10-15T20:${label === 'NEWER' ? '00' : label === 'OLDER' ? '01' : label === 'NEWEST' ? '02' : '03'}:00Z`
     const template = utiltsErrGatewayFixture({ company: f.ids.company, receiver, issuer, transactions: [{ reference, outcome: 'accepted' }] })
@@ -770,6 +780,11 @@ it.each(['E66-512', 'S01-532'] as const)('SC046 %s older-last keeps newer data, 
       source_ediel_message_id: newest.source.id, source_transaction_reference: newest.reference, company_id: f.ids.company })]))
     expect(corrected.billing).toHaveLength(2)
     expect(corrected.billing.find(row => row.id === newestResult.billingUnderlayId)).toMatchObject({ total_kwh: 11, company_id: f.ids.company })
+    // Exactly one live underlay for the days: the corrected quantity. The first
+    // one is kept as history and names its replacement.
+    expect(sc046LiveUnderlays(f.ids.company)).toEqual([{ id: newestResult.billingUnderlayId, kwh: 11 }])
+    expect(corrected.billing.find(row => row.id === businessBefore.billing[0].id)).toMatchObject({ total_kwh: 500, status: 'failed',
+      billing_block_reason: 'billing_underlay_replaced', metadata: { billing_replacement: { state: 'replaced', byUnderlayId: newestResult.billingUnderlayId, reason: 'newer_metering_values' } } })
     const newestState = await assertSc046Positive(newest.source, newest.reference, f.ids.company)
     await sc046Consume(shape, 'NEWEST_RETRY', () => f.consume(newest.source))
     expect(await assertSc046Positive(newest.source, newest.reference, f.ids.company)).toEqual(newestState)
@@ -819,4 +834,102 @@ it.each(['E66-512', 'S01-532'] as const)('SC046 %s older-last keeps newer data, 
     expect(sc046BusinessRows(f.ids.company, f.ids.request)).toEqual(corrected)
     expect(sc046MeterProjection(f.ids.company)).toEqual(projection)
   }
+})
+
+// r443: concurrent corrections and exports of one billing underlay. Every message is received,
+// validated and metered by the real processor first; only the billing steps overlap.
+async function sc046Received(f: Awaited<ReturnType<typeof seedSc046>>, label: 'NEWER' | 'NEWEST' | 'LATEST', versionTime: string, quantity: string) {
+  const message = await f.insert(label, versionTime, quantity)
+  sinks.bill.mockResolvedValueOnce(null)
+  await sc046Consume('E66-512', label, () => f.consume(message.source))
+  const contract = sql<Record<string, unknown>>(`SELECT contract FROM gridex_utilts_binding.contracts WHERE company_id=${literal(f.ids.company)} AND source_message_id=${literal(message.source.id)}`)
+  return { ...message, contract, bill: () => supabaseService.rpc('gridex_consume_utilts_billing_v1', { p_company_id: f.ids.company,
+    p_source_message_id: message.source.id, p_actor_id: f.ids.actor, p_expected_contracts: [contract] } as never) as unknown as PromiseLike<{ data: { id: string; status: string } | null; error: { message: string } | null }> }
+}
+const sc046Tasks = (company: string) => sql<{ reason: string; was: number; now: number }[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('reason',metadata->>'reason','was',metadata->'existingKwh','now',metadata->'correctedKwh')),'[]')
+  FROM public.customer_operation_tasks WHERE company_id=${literal(company)} AND task_type='billing_underlay_correction_review'`)
+
+/** A whole-month underlay registered by a person before the grid owner's reading arrives. */
+function sc046Import(f: Awaited<ReturnType<typeof seedSc046>>) {
+  const id = randomUUID()
+  sql(`INSERT INTO public.billing_underlays(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,grid_owner_id,underlay_year,underlay_month,status,total_kwh,source_system)
+    VALUES(${literal(id)},${literal(f.ids.company)},${literal(f.ids.customer)},${literal(f.ids.site)},${literal(f.ids.site)},${literal(f.ids.point)},${literal(f.ids.grid)},2026,7,'validated',500,'manual')`)
+  return id
+}
+
+it('SC046 a reading for an exported underlay is stored with its positive APERAK, the underlay keeps its quantity and status but is held from a second export, and a person gets one task', async () => {
+  const f = await seedSc046('E66-512')
+  await sc046RealSinks()
+  const exported = sc046Import(f)
+  sql(`INSERT INTO public.partner_exports(company_id,customer_id,site_id,metering_point_id,billing_underlay_id,export_kind,target_system,adapter_key,payload_version)
+    VALUES(${literal(f.ids.company)},${literal(f.ids.customer)},${literal(f.ids.site)},${literal(f.ids.point)},${literal(exported)},'billing_underlay','billing_partner','gridex_billing_partner_v1','billing_export_item_v4c')`)
+  const exportedRow = () => sql<Record<string, unknown>>(`SELECT to_jsonb(b) FROM public.billing_underlays b WHERE id=${literal(exported)}`)
+  const before = exportedRow()
+  const newer = await f.insert('NEWER', '202607010040', '11')
+  const result = await sc046Consume('E66-512', 'NEWER_AFTER_EXPORT', () => f.consume(newer.source))
+  const state = await assertSc046Positive(newer.source, newer.reference, f.ids.company)
+  const rows = sc046BusinessRows(f.ids.company, f.ids.request)
+  expect(rows.meter).toMatchObject([{ value_kwh: 11, is_current: true }])
+  expect(rows.billing.find(row => row.id === result.billingUnderlayId)).toMatchObject({ total_kwh: 11, status: 'failed', billing_block_reason: 'billing_underlay_awaiting_month' })
+  // Only the hold is new: the old quantity may not be exported again if this export is cancelled.
+  const held = exportedRow()
+  expect(held).toEqual({ ...before, billing_block_reason: 'billing_underlay_correction_review_required', readiness_status: 'blocked', updated_at: expect.any(String),
+    metadata: { billing_correction_review: { underlayId: result.billingUnderlayId, previousStatus: 'validated', previousReadiness: 'not_checked', at: expect.any(String) } } })
+  expect(sc046LiveUnderlays(f.ids.company)).toEqual([{ id: exported, kwh: 500 }])
+  expect(sc046Tasks(f.ids.company)).toEqual([{ reason: 'exported', was: 500, now: 11 }])
+  await sc046Consume('E66-512', 'NEWER_AFTER_EXPORT_RETRY', () => f.consume(newer.source))
+  expect(await assertSc046Positive(newer.source, newer.reference, f.ids.company)).toEqual(state)
+  expect(sc046BusinessRows(f.ids.company, f.ids.request).billing).toEqual(rows.billing)
+  expect(exportedRow()).toEqual(held)
+  expect(sc046Tasks(f.ids.company)).toHaveLength(1)
+})
+
+it('SC046 two newer corrections billed at once leave one live underlay with the newest quantity', async () => {
+  const f = await seedSc046('E66-512')
+  await sc046RealSinks()
+  const newer = await f.insert('NEWER', '202607010040', '500')
+  await sc046Consume('E66-512', 'NEWER', () => f.consume(newer.source))
+  const newest = await sc046Received(f, 'NEWEST', '202607010100', '11')
+  const latest = await sc046Received(f, 'LATEST', '202607010120', '12')
+  const results = await Promise.all([newest.bill(), latest.bill(), newest.bill(), latest.bill()])
+  expect(results.map(result => result.error)).toEqual([null, null, null, null])
+  expect(results[0].data!.id).toBe(results[2].data!.id); expect(results[1].data!.id).toBe(results[3].data!.id)
+  expect(sc046LiveUnderlays(f.ids.company)).toEqual([{ id: results[1].data!.id, kwh: 12 }])
+  expect(sc046BusinessRows(f.ids.company, f.ids.request).billing).toHaveLength(3)
+  expect(sc046Tasks(f.ids.company)).toEqual([])
+})
+
+it.each(['export first', 'correction first'] as const)('SC046 a correction during an export, %s: the days are billed once and the message is kept', async order => {
+  const f = await seedSc046('E66-512')
+  await sc046RealSinks()
+  const imported = sc046Import(f)
+  // The whole-month import is only partly covered by the received quarter, so
+  // without an export it leaves the ready ones; with one it keeps its status and quantity. Both are held.
+  const newer = await sc046Received(f, 'NEWER', '202607010040', '11')
+  const exporting = `INSERT INTO public.partner_exports(company_id,customer_id,site_id,metering_point_id,billing_underlay_id,export_kind,target_system,adapter_key,payload_version)
+    VALUES(${literal(f.ids.company)},${literal(f.ids.customer)},${literal(f.ids.site)},${literal(f.ids.point)},${literal(imported)},'billing_underlay','billing_partner','gridex_billing_partner_v1','billing_export_item_v4c');`
+  const pause = () => new Promise(resolve => setTimeout(resolve, 500))
+  if (order === 'export first') {
+    const session = sc046Session(`BEGIN;${exporting}SELECT pg_sleep(2);COMMIT;`)
+    await pause()
+    const result = await newer.bill()
+    expect((await session).error).toBeNull(); expect(result.error).toBeNull()
+    expect(result.data).toMatchObject({ status: 'failed' })
+    expect(sql(`SELECT to_jsonb(b) FROM public.billing_underlays b WHERE id=${literal(imported)}`)).toMatchObject({ status: 'validated', total_kwh: 500, billing_block_reason: 'billing_underlay_correction_review_required' })
+    expect(sc046Tasks(f.ids.company)).toEqual([{ reason: 'exported', was: 500, now: 11 }])
+  } else {
+    const session = sc046Session(`BEGIN;SELECT set_config('request.jwt.claims','{"role":"service_role"}',true);SET LOCAL ROLE service_role;
+      SELECT (public.gridex_consume_utilts_billing_v1(${literal(f.ids.company)},${literal(newer.source.id)},${literal(f.ids.actor)},${literal([newer.contract])})).id;SELECT pg_sleep(2);COMMIT;`)
+    await pause()
+    const exported = await sc046Session(exporting)
+    expect((await session).error).toBeNull()
+    expect(exported.error).toContain('billing_underlay_correction_review_required')
+    expect(sc046Tasks(f.ids.company)).toEqual([{ reason: 'partial', was: 500, now: 11 }])
+  }
+  // One live underlay for the days in both orders, and a retry changes nothing.
+  expect(sc046LiveUnderlays(f.ids.company)).toEqual([{ id: imported, kwh: 500 }])
+  const before = sc046BusinessRows(f.ids.company, f.ids.request)
+  expect((await newer.bill()).error).toBeNull()
+  expect(sc046BusinessRows(f.ids.company, f.ids.request)).toEqual(before)
+  expect(sc046Tasks(f.ids.company)).toHaveLength(1)
 })

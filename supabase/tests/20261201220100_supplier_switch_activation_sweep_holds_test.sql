@@ -9,11 +9,11 @@ set local session_replication_role = replica;
 insert into public.companies(id, name) values
   ('00000000-0000-4000-8000-00000000a0a0', 'OPS-45 A'), ('00000000-0000-4000-8000-00000000b0b0', 'OPS-45 B');
 set local session_replication_role = origin;
-insert into public.supplier_switch_requests(id, company_id, customer_id, site_id, status, inbound_z04_message_id, confirmed_start_date, created_at)
-select gen_random_uuid(), '00000000-0000-4000-8000-00000000a0a0', gen_random_uuid(), gen_random_uuid(), 'accepted', gen_random_uuid(), date '2026-01-01' + g, now()
+insert into public.supplier_switch_requests(id, company_id, customer_id, site_id, metering_point_id, incoming_supplier_name, status, inbound_z04_message_id, confirmed_start_date, created_at)
+select gen_random_uuid(), '00000000-0000-4000-8000-00000000a0a0', gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'Syntetisk leverantör A', 'accepted', gen_random_uuid(), date '2026-01-01' + g, now()
 from generate_series(1, 50) g;
-insert into public.supplier_switch_requests(id, company_id, customer_id, site_id, status, inbound_z04_message_id, confirmed_start_date, created_at)
-values ('00000000-0000-4000-8000-0000000b0001', '00000000-0000-4000-8000-00000000b0b0', gen_random_uuid(), gen_random_uuid(), 'accepted', gen_random_uuid(), date '2026-06-01', now());
+insert into public.supplier_switch_requests(id, company_id, customer_id, site_id, metering_point_id, incoming_supplier_name, status, inbound_z04_message_id, confirmed_start_date, created_at)
+values ('00000000-0000-4000-8000-0000000b0001', '00000000-0000-4000-8000-00000000b0b0', gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'Syntetisk leverantör B', 'accepted', gen_random_uuid(), date '2026-06-01', now());
 
 -- Finite stand-in for the activation step (rolled back): A is definitively blocked; B activates.
 create or replace function public.gridex_finalize_supplier_switch_activation(p_company_id uuid, p_request_id uuid, p_actor_user_id uuid) returns jsonb

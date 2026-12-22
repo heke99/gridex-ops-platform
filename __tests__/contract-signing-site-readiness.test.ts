@@ -15,6 +15,11 @@ function query(table:string){
       return Promise.resolve({data:one?(rows[0]??null):rows,error:null}).then(resolve,reject)
     }};return q
 }
+// No customer in this file is protected; that answer comes from the database (ediel-r443-protected-read-mask).
+vi.mock('@/lib/customers/protectedIdentity', () => ({
+  protectedCustomerAccess: async () => 'none', protectedExportAccess: async () => 'none', isBillingPartner: () => true, customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, protectedCustomerIds: async () => new Set<string>(),
+  maskProtectedCustomers: <T>(value: T) => value, RESTRICTED_CUSTOMER_MESSAGE: 'Kunden hanteras av behörig handläggare.',
+}))
 vi.mock('server-only',()=>({}))
 vi.mock('next/cache',()=>({revalidatePath:()=>undefined}))
 vi.mock('next/navigation',()=>({redirect:(url:string)=>{throw Error('REDIRECT:'+url)},unstable_rethrow:(e:unknown)=>{if(e instanceof Error&&e.message.startsWith('REDIRECT:'))throw e}}))

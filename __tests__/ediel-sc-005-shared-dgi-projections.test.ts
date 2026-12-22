@@ -85,7 +85,7 @@ describe('SC005 two scoped API derivatives of the same DGI source', () => {
     expect(response.status).toBe(403)
     const text = JSON.stringify(await response.json())
     expect(text).not.toContain(raw); expect(text).not.toContain(provider); expect(text).not.toContain('outside scope')
-    expect(ports.rpc).toHaveBeenCalledOnce(); expect(ports.table).not.toHaveBeenCalled()
+    expect(ports.rpc).toHaveBeenCalledOnce(); expect(ports.table.mock.calls).toEqual([['audit_logs']]) // IN.16: bara nekandets loggrad
   })
   it('rejects a wrongly bound private-port success instead of returning another grant', async () => {
     ports.rpc.mockResolvedValue({ data: page(missions[1]), error: null })
@@ -95,7 +95,7 @@ describe('SC005 two scoped API derivatives of the same DGI source', () => {
     const q = query(missions[0]); q.set(key, key === 'purpose' ? 'billing' : key === 'start' ? '2026-08-01T00:00:00Z' : 'reading_at,quantity,quality')
     const response = await GET(request(q), context)
     expect(response.status).toBe(403); expect(JSON.stringify(await response.json())).not.toContain(raw)
-    expect(ports.table).not.toHaveBeenCalled()
+    expect(ports.table.mock.calls).toEqual([['audit_logs']])
   })
   it('an ungranted tenant knowing the same series obtains no source rows', async () => {
     ports.auth.mockResolvedValue({ guard: { companyId: uid(30), userId: uid(31) } })

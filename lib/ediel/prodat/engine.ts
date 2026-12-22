@@ -90,6 +90,8 @@ function resolveRenderPolicy(input: ProdatEngineInput): CanonicalEdielPolicy {
     applicationReference: input.route.applicationReference ?? null,
     businessContext: input.context.businessContext ?? null,
     bilateralCapabilityVerified: input.context.bilateralCapabilityVerified ?? undefined,
+    requestedCapability: input.context.requestedCapability ?? undefined,
+    capabilityActivation: input.context.capabilityActivation ?? undefined,
     prodatDependentFacts: {
       market: 'electricity',
       ...resolveProdatRegisterConditionFacts(input.context.dependentConditionFacts,input.portalSnapshot),
@@ -149,6 +151,8 @@ export function renderProdat(input: ProdatEngineInput): ProdatEngineRenderResult
     policy,
     rawSegments: result.segments,
     scope: 'dependent_only',
+    // Same independent reporting context (with its evaluation clock) as the builder's own wire pass.
+    reportingContext: canonicalInput.context.reportingContext,
   })
 
   const rendered: ProdatEngineRenderResult = {

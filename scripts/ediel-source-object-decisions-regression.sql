@@ -22,8 +22,8 @@ DECLARE
 BEGIN
  INSERT INTO public.companies(id,name,status) VALUES(c,'E035 object decision synthetic A','active'),(other_c,'E035 object decision synthetic B','active');
  INSERT INTO public.customers(id,company_id,customer_number,name,customer_type) VALUES(customer,c,'E035-OBJECT-A','Synthetic object customer','private');
- INSERT INTO public.grid_owners(id,company_id,name,ediel_id,environment,is_active,lifecycle_status)
- VALUES(grid_owner,c,'Synthetic object grid owner','71001','test',true,'active');
+ INSERT INTO public.grid_owners(id,company_id,name,owner_code,ediel_id,environment,is_active,lifecycle_status)
+ VALUES(grid_owner,c,'Synthetic object grid owner','E035-GRID','71001','test',true,'active');
  INSERT INTO public.customer_sites(id,company_id,customer_id,site_name,site_type,status,country,facility_id,grid_owner_id)
  VALUES(site,c,customer,'Synthetic object site','consumption','active','SE','735999123456789012',grid_owner);
  INSERT INTO public.metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,meter_point_id,reading_frequency,measurement_type,is_settlement_relevant,grid_owner_id)
@@ -41,8 +41,8 @@ BEGIN
  canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot)
  VALUES(source_id,c,'test','inbound','edifact','PRODAT','Z04','received',wire,received,'{}',pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile);
  SELECT s.payload_hash INTO STRICT source_hash FROM gridex_received_sources.sources s WHERE s.source_message_id=source_id;
- INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,request_type,status,inbound_z04_message_id,requested_start_date,confirmed_start_date)
- VALUES(sw,c,customer,site,point,grid_owner,'switch','accepted',source_id,'2026-10-01','2026-10-01');
+ INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,request_type,status,inbound_z04_message_id,requested_start_date,confirmed_start_date,incoming_supplier_name)
+ VALUES(sw,c,customer,site,point,grid_owner,'switch','accepted',source_id,'2026-10-01','2026-10-01','Synthetic object supplier');
  INSERT INTO public.customer_supply_periods(id,company_id,customer_id,metering_point_id,start_date,source,source_message_id,status)
  VALUES(supply,c,customer,point,'2026-10-01','ediel_inbound_state_machine',source_id,'confirmed_by_grid_owner');
  object_scope:=jsonb_build_object('messageIndex',0,'messageReference','MSG1','objectId','735999123456789012','identityAgency','9',

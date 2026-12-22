@@ -14,6 +14,11 @@ const io = vi.hoisted(() => ({
   assertCompany: vi.fn(),
 }))
 
+// No customer in this file is protected; that answer comes from the database (ediel-r443-protected-read-mask).
+vi.mock('@/lib/customers/protectedIdentity', () => ({
+  protectedCustomerAccess: async () => 'none', protectedExportAccess: async () => 'none', isBillingPartner: () => true, customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, protectedCustomerIds: async () => new Set<string>(),
+  maskProtectedCustomers: <T>(value: T) => value, RESTRICTED_CUSTOMER_MESSAGE: 'Kunden hanteras av behörig handläggare.',
+}))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/admin/apiGuards', async original => ({
   ...await original<typeof import('@/lib/admin/apiGuards')>(),

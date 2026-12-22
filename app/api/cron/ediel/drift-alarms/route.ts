@@ -53,15 +53,30 @@ export async function POST(request: NextRequest) {
     // Svepet ändrar inte driftkontrollernas HTTP-status: dess problem står i sammanfattningen och
     // larmas genom driftlarmen (held_dgi_e66_sweep).
     const heldDgiE66 = await runHeldDgiE66Sweep(environments)
+    // R44.3 D43.5/R21: S-lägets bevakning (utlöpta 21-dagarsspärrar, uteblivet Z15S efter eget Z18S).
+    // Före 2027-04-01 och utan bolagets P27-bevis görs ingenting; utfallet står i sammanfattningen.
+    const sModeEndWatch = await runSModeEndWatchSweep(environments)
     return NextResponse.json({
       ok: !degraded,
       purged,
       purgeError,
       heldDgiE66,
+      sModeEndWatch,
       runs: runs.map(({ alarms, ...run }) => ({ ...run, alarmKinds: alarms.map((alarm) => alarm.kind) })),
     }, { status: degraded ? 503 : 200 })
   } catch (error) {
     return internalApiError({ context: 'ediel-drift-alarms-cron', error, code: 'ediel_drift_alarms_failed', message: 'Driftlarmen kunde inte köras.' })
+  }
+}
+
+async function runSModeEndWatchSweep(environments: Array<'test' | 'production'>) {
+  try {
+    const { runDefaultSModeEndWatch } = await import('@/lib/ediel/energySharing/sModeEndWatch')
+    return await runDefaultSModeEndWatch(environments)
+  } catch (error) {
+    // Orsaken stannar i serverloggen; svaret bär bara en felkod.
+    console.error('[ediel-drift-alarms] s-mode watch failed', { reason: error instanceof Error ? error.message : 'unknown' })
+    return { skipped: null, runs: [], error: 'ediel_smode_watch_failed' }
   }
 }
 

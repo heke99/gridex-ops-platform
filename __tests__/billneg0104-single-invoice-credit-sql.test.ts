@@ -103,11 +103,11 @@ beforeEach(async () => {
     insert into public.fixture_permissions values ('${actor}','${companyA}','billing_adjustment.full_credit_decide'),
       ('${actor}','${companyB}','billing_adjustment.full_credit_decide');
     insert into public.customer_invoices(id,company_id,customer_id,source_system,status,currency,issued_at,invoice_number,invoice_reference,
-      amount_ex_vat,vat_amount,amount_inc_vat,due_date,updated_at)
+      amount_ex_vat,vat_amount,amount_inc_vat,due_date,updated_at,partner_invoice_reference)
     values ('${invoiceA}','${companyA}','${customerA}','manual','overdue','SEK','2026-11-02T08:00:00Z','F-100','ref-a',300.00,75.00,375.00,
-             '2026-11-30','2026-12-01T08:00:00Z'),
+             '2026-11-30','2026-12-01T08:00:00Z','ref-a'),
            ('${invoiceB}','${companyB}','${customerB}','manual','issued','SEK','2026-11-02T08:00:00Z','F-200','ref-b',100.00,25.00,125.00,
-             '2026-11-30','2026-12-01T08:00:00Z');
+             '2026-11-30','2026-12-01T08:00:00Z','ref-b');
     delete from public.fixture_partner_events;
     insert into public.customer_invoice_lines(id,company_id,invoice_id,description,amount_ex_vat,vat_amount,amount_inc_vat,vat_rate,sort_order)
     values ('${lineEnergy}','${companyA}','${invoiceA}','El',200.00,50.00,250.00,0.25,1),
@@ -317,8 +317,8 @@ describe('BILLNEG01.04 tak och statusbyte är samma villkor', () => {
   async function invoiceWith(total: [ex: string, vat: string, inc: string], lines: Line[]) {
     const invoice = id(serial++)
     await db.query(`insert into public.customer_invoices(id,company_id,customer_id,source_system,status,currency,issued_at,
-        invoice_number,invoice_reference,amount_ex_vat,vat_amount,amount_inc_vat,due_date,updated_at)
-      values ($1,$2,$3,'manual','overdue','SEK','2026-11-02T08:00:00Z',$4,$5,$6,$7,$8,'2026-11-30','2026-12-01T08:00:00Z')`,
+        invoice_number,invoice_reference,amount_ex_vat,vat_amount,amount_inc_vat,due_date,updated_at,partner_invoice_reference)
+      values ($1,$2,$3,'manual','overdue','SEK','2026-11-02T08:00:00Z',$4,$5,$6,$7,$8,'2026-11-30','2026-12-01T08:00:00Z',$5)`,
     [invoice, companyA, customerA, 'F-' + serial, 'ref-' + invoice, ...total])
     const ids: string[] = []
     for (const [index, [ex, vat, inc, rate]] of lines.entries()) {

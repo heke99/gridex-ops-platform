@@ -62,7 +62,7 @@ beforeAll(async () => {
   await seedTwoTenants(io.db, { companyA, companyB, adminA, adminB },
     ['communication.read', 'billing_underlay.export', 'customers.erasure.execute'])
   await io.db.exec(`set session_replication_role = replica;
-insert into public.ediel_messages(id, company_id, direction, message_family) values ('${messageA}', '${companyA}', 'outbound', 'PRODAT');
+insert into public.ediel_messages(id, company_id, direction, message_family, message_code) values ('${messageA}', '${companyA}', 'outbound', 'PRODAT', 'Z13');
 insert into gridex_ediel_transport.dsn_observations(id, inbound_email_message_id, company_id, environment, mailbox_id, message_id, attempt_id,
   lane, source_field, source_sha256, report, report_sha256, observed_at)
   values ('${observationA}', '${id(0xc4)}', '${companyA}', 'test', '${id(0xc5)}', '${messageA}', '${id(0xc6)}', 'generic_journal', 'raw_email',

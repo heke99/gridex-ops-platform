@@ -177,8 +177,8 @@ BEGIN
  -- Legacy native acceptance remains unchanged for a real central account.
  INSERT INTO auth.users(id,email,email_confirmed_at) VALUES(legacy_user,'legacy@example.invalid',now());
  INSERT INTO public.user_profiles(id,email,user_status) VALUES(legacy_user,'legacy@example.invalid','active');
- INSERT INTO public.company_invitations(id,company_id,email,invited_user_id,status,expires_at,role_key,membership_role)
- VALUES(legacy_invitation,company,'legacy@example.invalid',legacy_user,'pending',now()+interval '1 day','customer_service_agent','support');
+ INSERT INTO public.company_invitations(id,company_id,email,invited_user_id,status,expires_at,role_key,membership_role,token)
+ VALUES(legacy_invitation,company,'legacy@example.invalid',legacy_user,'pending',now()+interval '1 day','customer_service_agent','support',gen_random_uuid());
  legacy_result:=public.canonical_accept_tenant_invitation(jsonb_build_object('company_id',company,'invitation_id',legacy_invitation,'user_id',legacy_user,'actor_user_id',legacy_user,'idempotency_key','legacy-accept'));
  IF legacy_result->>'user_id'<>legacy_user::text THEN RAISE EXCEPTION 'external forward changed legacy acceptance'; END IF;
  before_state:=pg_temp.staff_external_snapshot(company);

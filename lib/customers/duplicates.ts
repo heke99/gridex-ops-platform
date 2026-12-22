@@ -1,3 +1,4 @@
+import { RESTRICTED_CUSTOMER_LABEL } from '@/lib/customers/protectedCustomerMask'
 import { supabaseService } from '@/lib/supabase/service'
 import {
   normalizeIdentityDigits,
@@ -64,7 +65,8 @@ export async function listDuplicateCustomerGroups(companyId: string | null): Pro
   const { data, error } = await query
   if (error) throw error
 
-  const rows = (data ?? []) as DuplicateCustomerCandidate[]
+  // Masked rows all carry the same neutral text; they are not duplicates of each other.
+  const rows = ((data ?? []) as DuplicateCustomerCandidate[]).filter(row => row.full_name !== RESTRICTED_CUSTOMER_LABEL)
   const byEmail = new Map<string, DuplicateCustomerCandidate[]>()
   const byPersonal = new Map<string, DuplicateCustomerCandidate[]>()
   const byOrg = new Map<string, DuplicateCustomerCandidate[]>()

@@ -131,6 +131,7 @@ export async function processEdielOperationalMessage(params: {
     (message.message_code === 'E31' || (message.message_code === 'S01' && message.environment === 'production'))
   // Wait for the dated S02 review before a point match can mark the request ready.
   const forecast = message.message_family === 'UTILTS' && message.message_code === 'S02'
+  const energy = message.message_family === 'UTILTS' && message.message_code === 'E66'
   // An aggregate receipt held for review cannot be marked ready to answer
   // merely because an external reference resembles an individual point.
   const recordDecision = async () => {
@@ -146,7 +147,7 @@ export async function processEdielOperationalMessage(params: {
     })
   }
 
-  if (message.direction === 'inbound' && !settlement && !forecast) await recordDecision()
+  if (message.direction === 'inbound' && !settlement && !forecast && !energy) await recordDecision()
 
   if (message.direction !== 'inbound') {
     await createEdielMessageEvent({
@@ -209,7 +210,20 @@ export async function processEdielOperationalMessage(params: {
           : `${message.message_code} väntar på manuell granskning.`,
       })
     }
-    if (settlement || forecast) await recordDecision()
+    if (energy && utilts.internalReviewRequired && utilts.separatePeakReview) {
+      // AV10. A later run of the same source keeps the operator's saved answer.
+      const saved = message.company_id
+        ? await import('@/lib/ediel/utilts/e66PeakReview').then(({ savedE66PeakDecision }) => savedE66PeakDecision(
+          { companyId: message.company_id!, environment: message.environment, actorUserId: params.actorUserId }, message.id)).catch(() => null)
+        : null
+      return passUtiltsFinalDecision(utilts, {
+        messageId: message.id, kind: 'inbound_utilts' as const, processed: saved !== null,
+        summary: saved === 'approved' ? 'Maxeffekten är godkänd enligt tilläggsavtalet.'
+          : saved === 'rejected' ? 'Maxeffekten är avslagen och hålls utanför användning. Energin och kvittensen ändras inte.'
+          : 'Kontrollera tilläggsavtalet för separat maxeffekt innan uppgiften används.',
+      })
+    }
+    if (settlement || forecast || (energy && !utilts.internalReviewRequired)) await recordDecision()
     // Steg 8 (PR-F): the operator caller reads this invocation's final decision.
     return passUtiltsFinalDecision(utilts, {
       messageId: message.id,

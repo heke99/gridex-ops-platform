@@ -37,13 +37,13 @@ function sourceRuntimeBoundary(request, modules, parent) {
   // Public crypto and pure standard-library operations remain authentic.
   // Process, filesystem and customer-data I/O are explicitly denied, even
   // though current Ediel modules statically import their server adapters.
-  // These two production paths statically import the notice lookup. Pure
+  // These two production paths statically import the Z08H review check. Pure
   // message tests may link it, but even a caught access must fail the suite.
-  if (request === '@/lib/customer-legal/gates'
+  if (request === '@/lib/customer-legal/disconnectionReview'
       && parent.identifier !== path.resolve(__dirname, '../../lib/ediel/production/bilateralProdatOutboundDraft.ts')
       && parent.identifier !== path.resolve(__dirname, '../../lib/ediel/production/supplyRescissionOperation.ts')) return null
   const exports = {
-    '@/lib/customer-legal/gates': { socialServicesGaps: deny },
+    '@/lib/customer-legal/disconnectionReview': { z08hLegalGaps: deny },
     'node:async_hooks': {AsyncLocalStorage: require('node:async_hooks').AsyncLocalStorage},
     // routeRegistry uses the installed pure RFC address parser. This bridge
     // permits its actual parsing while all provider and I/O ports stay denied.

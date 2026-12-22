@@ -28,6 +28,9 @@ export type UserOverrideRow = {
   reason: string | null
   granted_at: string | null
   expires_at: string | null
+  /** True when the limit is in force now: valid_from <= now < valid_to (the window every
+   * permission check in the database enforces). An expired or future row is still listed. */
+  is_effective: boolean
   permissions: PermissionRow | null
 }
 
@@ -50,6 +53,24 @@ type RawOverrideRow = {
   valid_to?: string | null
   granted_at?: string | null
   expires_at?: string | null
+}
+
+function timestampMs(value: string | null | undefined): number | null {
+  if (!value) return null
+  const parsed = Date.parse(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+/** valid_from/valid_to are the dates the database enforces; granted_at/expires_at are older
+ * production columns that no writer sets and no permission check reads. */
+export function overrideValidity(row: Pick<RawOverrideRow, 'valid_from' | 'valid_to' | 'granted_at'>, now = Date.now()) {
+  const from = timestampMs(row.valid_from)
+  const to = timestampMs(row.valid_to)
+  return {
+    granted_at: row.valid_from ?? row.granted_at ?? null,
+    expires_at: row.valid_to ?? null,
+    is_effective: (from === null || from <= now) && (to === null || now < to),
+  }
 }
 
 function normalizeRoleKey(value: string | null | undefined) {
@@ -122,8 +143,7 @@ export async function getAdminUserById(userId: string) {
         id: row.id,
         effect: row.effect as 'allow' | 'deny',
         reason: row.reason ?? null,
-        granted_at: row.valid_from ?? row.granted_at ?? null,
-        expires_at: row.valid_to ?? row.expires_at ?? null,
+        ...overrideValidity(row),
         permissions: permissionsByKey.get(key) ?? (key ? { id: key, key, name: key } : null),
       }
     })

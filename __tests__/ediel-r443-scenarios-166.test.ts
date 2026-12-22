@@ -32,7 +32,8 @@ it('A05 keeps both mandates central and returns only the selected MIME part to a
   io.from.mockClear()
   io.access.mockResolvedValue({ guard: { isPlatformAdmin: false } })
   expect((await get('2')).status).toBe(403)
-  expect(io.from).not.toHaveBeenCalled()
+  // IN.16: nekandet loggas, men mejlet läses inte.
+  expect(io.from.mock.calls).toEqual([['audit_logs']])
   io.access.mockResolvedValue({ guard: { isPlatformAdmin: true, userId: id } })
   io.from.mockReturnValue({ insert: vi.fn().mockResolvedValue({ error: null }), select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
     maybeSingle: async () => ({ data: { id, attachments }, error: null }) })

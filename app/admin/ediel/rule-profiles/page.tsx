@@ -1,7 +1,9 @@
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+import { searchCaseGuide } from '@/lib/ediel/operations/r443CaseGuide'
 import { canonicalRulebookSummary } from '@/lib/ediel/rulebook/canonicalRules'
+import { ruleProfileActivationMessage } from '@/lib/ediel/rulebook/ruleProfileActivation'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { activateEdielRuleProfileVersionAction, importEdielFieldMatrixAction } from './actions'
 
@@ -74,6 +76,61 @@ async function loadDashboard() {
   }
 }
 
+const EVIDENCE_FIELD = 'mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm'
+
+function registered(rules: VersionRow['rules'], key: string): string {
+  const value = rules?.[key]
+  return typeof value === 'string' ? value : ''
+}
+
+/** G24: källa, utgåva, giltighet och kontroll sparas innan versionen blir aktiv. */
+function ActivationForm({ version }: { version: VersionRow }) {
+  const id = `activate-${version.id}`
+  return (
+    <details className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 p-3">
+      <summary className="cursor-pointer text-sm font-bold text-slate-950">Aktivera med kontrollunderlag</summary>
+      <form action={activateEdielRuleProfileVersionAction} className="mt-3 grid gap-3 text-sm font-medium text-slate-700 md:grid-cols-2">
+        <input type="hidden" name="profileKey" value={version.profile_key} />
+        <input type="hidden" name="version" value={version.version} />
+        <label htmlFor={`${id}-rule`} className="md:col-span-2">Fråga i handläggningsguiden
+          <select id={`${id}-rule`} name="evidenceRule" required defaultValue="" className={EVIDENCE_FIELD}>
+            <option value="" disabled>Välj fråga</option>
+            {searchCaseGuide('').map((row) => <option key={row.id} value={row.id}>{row.id} – {row.question}</option>)}
+          </select>
+        </label>
+        <label htmlFor={`${id}-source`}>Källa
+          <input id={`${id}-source`} name="evidenceSource" required maxLength={500} defaultValue={registered(version.rules, 'sourceDocument')} className={EVIDENCE_FIELD} />
+        </label>
+        <label htmlFor={`${id}-edition`}>Utgåva
+          <input id={`${id}-edition`} name="evidenceEdition" required maxLength={500} defaultValue={registered(version.rules, 'sourceVersion')} className={EVIDENCE_FIELD} />
+        </label>
+        <label htmlFor={`${id}-from`}>Gäller från
+          <input id={`${id}-from`} name="evidenceValidFrom" type="date" required defaultValue={registered(version.rules, 'validFrom')} className={EVIDENCE_FIELD} />
+        </label>
+        <label htmlFor={`${id}-through`}>Gäller till och med
+          <input id={`${id}-through`} name="evidenceValidThrough" type="date" required defaultValue={registered(version.rules, 'validTo')} className={EVIDENCE_FIELD} />
+        </label>
+        <label htmlFor={`${id}-control`}>Kontrollens referens
+          <input id={`${id}-control`} name="evidenceControl" required maxLength={500} className={EVIDENCE_FIELD} />
+        </label>
+        <label htmlFor={`${id}-at`}>Kontrollen gjord (svensk tid)
+          <input id={`${id}-at`} name="controlledAt" type="datetime-local" required className={EVIDENCE_FIELD} />
+        </label>
+        <label htmlFor={`${id}-offset`}>Om klockslaget inträffar två gånger
+          <select id={`${id}-offset`} name="controlledAtOffset" defaultValue="" className={EVIDENCE_FIELD}>
+            <option value="">Välj automatiskt</option>
+            <option value="120">Sommartid</option>
+            <option value="60">Vintertid</option>
+          </select>
+        </label>
+        <div className="md:col-span-2">
+          <button className="rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-800" type="submit">Spara underlag och aktivera</button>
+        </div>
+      </form>
+    </details>
+  )
+}
+
 function SimpleStat({ label, value }: { label: string; value: string | number }) {
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -83,8 +140,10 @@ function SimpleStat({ label, value }: { label: string; value: string | number })
   )
 }
 
-export default async function EdielRuleProfilesPage() {
+export default async function EdielRuleProfilesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const context = await requirePlatformAdminAccess()
+  const query = await searchParams
+  const feedback = ruleProfileActivationMessage(typeof query.message === 'string' ? query.message : null)
   const dashboard = await loadDashboard()
   const canonical = canonicalRulebookSummary()
   const activeCount = dashboard.versions.filter((version) => version.status === 'active').length
@@ -126,6 +185,10 @@ export default async function EdielRuleProfilesPage() {
           <SimpleStat label="Konflikter" value={conflictCount} />
         </section>
 
+        {feedback ? (
+          <section role={query.status === 'ok' ? 'status' : 'alert'} className={`rounded-3xl border p-5 text-sm font-semibold ${query.status === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-red-200 bg-red-50 text-red-950'}`}>{feedback}</section>
+        ) : null}
+
         {dashboard.warnings.length > 0 ? (
           <section className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-950">{dashboard.warnings.join(' · ')}</section>
         ) : null}
@@ -135,7 +198,7 @@ export default async function EdielRuleProfilesPage() {
             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-700">Import</p>
             <h2 className="mt-2 text-xl font-black text-slate-950">Lägg in ny Field Matrix-version</h2>
             <p className="mt-2 text-sm font-medium leading-6 text-slate-700">
-              Klistra in Excel/TSV/CSV. Importen hamnar i review och måste aktiveras av superadmin.
+              Klistra in Excel/TSV/CSV. Importen hamnar i review. Den aktiveras av superadmin med sparat kontrollunderlag.
             </p>
             <div className="mt-5 grid gap-3 md:grid-cols-2">
               <label className="text-xs font-black uppercase tracking-[0.14em] text-slate-600">
@@ -231,14 +294,8 @@ export default async function EdielRuleProfilesPage() {
                           </div>
                           <div className="flex items-center gap-2">
                             <span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${statusClass(version.status)}`}>{version.status}</span>
-                            {version.status !== 'active' && conflicts === 0 ? (
-                              <form action={activateEdielRuleProfileVersionAction}>
-                                <input type="hidden" name="profileKey" value={version.profile_key} />
-                                <input type="hidden" name="version" value={version.version} />
-                                <button className="rounded-2xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800" type="submit">Aktivera</button>
-                              </form>
-                            ) : null}
                           </div>
+                          {version.status !== 'active' && conflicts === 0 ? <ActivationForm version={version} /> : null}
                         </div>
                       )
                     })}

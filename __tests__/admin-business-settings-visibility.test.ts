@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
-const io = vi.hoisted(() => ({ platform: false, permissions: [] as string[], loginError: false, settingsError: false, catalogError: false, provider: 'capway_aptic', providers: true, failedPosts: false }))
+const io = vi.hoisted(() => ({ platform: false, permissions: [] as string[], loginError: false, settingsError: false, catalogError: false, provider: 'capway_aptic', providers: true, failedPosts: false, reportTimes: [] as Record<string, string>[], reportReads: [] as string[][] }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => ({ userId: 'operator', email: 'operator@example.test', companyId: 'company', permissions: io.permissions }), isPlatformAdminContext: () => io.platform }))
 vi.mock('@/lib/admin/apiGuards', () => ({
   requireAdminApiAccess: async (required: { allOf: string[] }, options: { companyId: string }) => {
@@ -28,7 +28,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
 vi.mock('@/components/admin/AdminHeader', () => ({ default: ({ title }: { title: string }) => React.createElement('header', null, React.createElement('h1', null, title)) }))
 vi.mock('@/components/admin/CustomerName', () => ({ default: () => 'Syntetisk kund' }))
 vi.mock('@/components/admin/customer-login/CustomerLoginSetup', () => ({ default: () => React.createElement('p', null, 'RAW-KEY-CONFIG') }))
-vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: () => ({ eq: async () => ({ error: io.loginError ? { code: 'SYNTHETIC-ERROR' } : null, data: io.providers ? [{ purpose: 'customer', kind: 'oidc', display_name: 'Mina sidor', issuer: 'RAW-ISSUER', audience: 'RAW-AUDIENCE', enforcement: 'report', last_tested_at: null, last_test_result: null }] : [] }) }) }))
+// PROV.A29: the metering page reads report times with .in(); none are stored here.
+vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: (companyId: string, table: string) => ({ in: async () => { io.reportReads.push([companyId, table]); return { data: io.reportTimes, error: null } }, eq: async () => ({ error: io.loginError ? { code: 'SYNTHETIC-ERROR' } : null, data: io.providers ? [{ purpose: 'customer', kind: 'oidc', display_name: 'Mina sidor', issuer: 'RAW-ISSUER', audience: 'RAW-AUDIENCE', enforcement: 'report', last_tested_at: null, last_test_result: null }] : [] }) }) }))
 vi.mock('@/app/admin/billing/integrations/actions', () => ({ selectInvoiceProviderAction: vi.fn(), setInvoiceDispatchEnabledAction: vi.fn(), saveNordfinClientIdAction: vi.fn(), testCapwayConnectionAction: vi.fn(), reprocessInvoiceProviderEventsAction: vi.fn() }))
 vi.mock('@/lib/billing/providers/registry', () => ({ listInvoiceProviderCatalog: async () => { if (io.catalogError) throw Error('synthetic'); return [{ provider: 'capway_aptic', label: 'Capway/Aptic', selectable: true }, { provider: 'nordfin', label: 'Nordfin', selectable: true }] }, loadTenantInvoiceProviderSelection: async () => { if (io.settingsError) throw Error('synthetic'); return { invoice_export_target_system: io.provider, billing_provider_environment: 'production', invoice_export_enabled: true } } }))
 vi.mock('@/lib/pricing/adminData', () => ({ fmt: (v: unknown) => String(v ?? ''), statusBadge: () => '', safeListRows: async (table: string) => table === 'billing_provider_connections' ? [{ id: 'RAW-CONNECTION-ID', provider: io.provider, environment: 'production', display_name: 'Fakturaleverantör', status: 'ready', settings: { client_id: 'NORDFIN-100' } }] : table === 'invoice_export_runs' ? [{ id: 'RAW-RUN-ID', billing_month: '2026-10', provider: io.provider, status: 'completed', total_items: 4, sent_items: 4, failed_items: 0 }] : table === 'invoice_dead_letters' && io.failedPosts ? [{ id: 'RAW-FAILED-INVOICE', status: 'open' }] : [] }))
@@ -41,7 +42,7 @@ import BillingPage from '@/app/admin/billing/integrations/page'
 import MeteringPage from '@/app/admin/metering/page'
 const visible = (html: string) => html.replace(/<[^>]*>/g, ' ')
 function fixture(name: string, html: string) { if (process.env.GRIDEX_UI_FIXTURE_DIR) fs.writeFileSync(`${process.env.GRIDEX_UI_FIXTURE_DIR}/${name}.html`,html) }
-beforeEach(() => { io.platform = false; io.permissions = []; io.loginError = false; io.settingsError = false; io.catalogError = false; io.provider = 'capway_aptic'; io.providers = true; io.failedPosts = false; vi.stubGlobal('React', React) })
+beforeEach(() => { io.reportTimes = []; io.reportReads = []; io.platform = false; io.permissions = []; io.loginError = false; io.settingsError = false; io.catalogError = false; io.provider = 'capway_aptic'; io.providers = true; io.failedPosts = false; vi.stubGlobal('React', React) })
 it('keeps login status truthful and excludes key configuration from company HTML', async () => {
   const html = renderToStaticMarkup(await LoginPage())
   expect(html).toContain('Mina sidor')
@@ -131,4 +132,15 @@ it.each([null, 'masterdata.read', 'contracts.read'])('keeps metering information
   const html = renderToStaticMarkup(await MeteringPage({ searchParams: Promise.resolve({ q: 'Syntetisk' }) }))
   expect(html).toContain('145,5 kWh')
   expect(html).not.toContain('/admin/customers/customer?tab=sites')
+})
+
+// r443: PROV.A29
+it('PROV.A29 shows the report instant to tenant users in Stockholm time and as originally stated', async () => {
+  io.permissions = ['metering.read']
+  io.reportTimes = [{ metering_value_id: 'RAW-VALUE-ID', reported_at: '2027-07-01T11:00:00+0100', source: 'nätägarens rapportlogg', source_reference: 'R-1' }]
+  const html = renderToStaticMarkup(await MeteringPage({ searchParams: Promise.resolve({}) }))
+  expect(html.replace(/dateTime=/g, 'datetime=')).toContain('Rapporttid: <time datetime="2027-07-01T11:00:00+0100">2027-07-01 12:00</time> (svensk tid) · original 2027-07-01T11:00:00+0100 · källa nätägarens rapportlogg')
+  expect(io.reportReads).toEqual([['company', 'metering_value_report_times']])
+  io.reportTimes = []
+  expect(renderToStaticMarkup(await MeteringPage({ searchParams: Promise.resolve({}) }))).toContain('Rapporttid saknas')
 })

@@ -54,16 +54,17 @@ it('the actual manual information workflow routes a protected identity to blocke
   grid_owner_contact_channels:[{id:'cc-1',email:'grid@example.invalid',company_id:null,source:'platform',is_enabled:true,is_verified:true}],
  }
  const result=await requestMissingFacilityInformation({companyId:'co-1',customerId:'cu-1',siteId:'site-1',actorUserId:'u-1'} as never)
- expect(result).toMatchObject({status:'blocked',emailOutboxId:null,nextAction:{code:'protected_identity_manual_review'},
-  blockers:[{code:'protected_identity'}]})
+ expect(result).toMatchObject({status:'blocked',emailOutboxId:null,nextAction:{code:'authorised_handler_required'},
+  blockers:[{code:'authorised_handler_required'}]})
  const tables=port.writes.map(w=>w.table)
  // No automatic send: no manual e-mail outbox row and no Ediel outbox row.
  expect(tables).not.toContain('manual_email_outbox');expect(tables).not.toContain('ediel_outbox')
  // The request is born in review, not ready-to-send, so no worker retry picks it up.
  const born=port.writes.find(w=>w.table==='grid_owner_information_requests'&&w.op==='insert')!.payload as Record<string,unknown>
  expect(born.status).toBe('needs_review');expect((born.metadata as Record<string,unknown>).protected_identity).toBe(true)
- // No customer contact: only the internal site/customer next action is set.
+ // No customer contact: only the internal site/customer next action is set, and
+ // ordinary staff who read it are not told why (R19).
  expect(port.writes.filter(w=>w.table==='customer_sites'||w.table==='customers').map(w=>(w.payload as Record<string,unknown>).next_action))
-  .toEqual(['Skyddad identitet. Hantera begäran manuellt.','Skyddad identitet. Hantera begäran manuellt.'])
+  .toEqual(['Begäran kräver behörig handläggare.','Begäran kräver behörig handläggare.'])
  expect(tables).not.toContain('power_of_attorney_events')
 })

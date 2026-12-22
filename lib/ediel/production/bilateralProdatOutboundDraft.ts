@@ -1,4 +1,4 @@
-import {socialServicesGaps} from '@/lib/customer-legal/gates'
+import {z08hLegalGaps} from '@/lib/customer-legal/disconnectionReview'
 import {supabaseService} from '@/lib/supabase/service'
 import type {CreateEdielMessageInput,EdielMessageRow} from '@/lib/ediel/types'
 import {evidenceHash} from '@/lib/ediel/utilts/durableSourceDiscovery'
@@ -64,9 +64,16 @@ async function qualifyNative(input:{draft:CreateEdielMessageInput;actorUserId:st
  if(national){
   // A queued original can outlive the review made at creation. Recheck the
   // protected object's scope before issuing any new draft or send authority.
-  const {customerId,contractId,pointId}=q.objects[0]
-  const gaps=await socialServicesGaps(q.companyId,customerId,{contractId,pointId})
-  if(gaps.length)throw Error(gaps.join(' | '))
+  const {customerId,contractId,pointId,eventAt}=q.objects[0]
+  // C01–C08 and the social services gate are read again here, with the same rule as the
+  // queue (z08hLegalGaps): the open review, its action day (the original's effective time,
+  // eventAt), today's assessment, and any payment, credit, cancellation, invoice dispute or customer
+  // case created, updated or given an event after the review. The transport repeats this
+  // check in its final provider gate (z08hSendAuthority), immediately before SMTP.
+  const gaps:string[]=[]
+  if(typeof eventAt!=='string'||!Number.isFinite(Date.parse(eventAt)))gaps.push('avbrottsprovning_atgardsdag_saknas')
+  else gaps.push(...await z08hLegalGaps(q.companyId,{customerId,contractId,pointId,actionAt:eventAt}))
+  if(gaps.length)throw Error([...new Set(gaps)].join(' | '))
  }
  issued.set(q,{raw})
  return q

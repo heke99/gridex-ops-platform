@@ -1,5 +1,6 @@
 import { z03StartAuthority } from '@/lib/ediel/production/z03StartAuthority'
 import { z01SendAuthority } from '@/lib/ediel/production/z01SendAuthority'
+import { z08hSendAuthority } from '@/lib/ediel/production/z08hSendAuthority'
 import { z } from 'zod'
 import { e66PrecisionHolds } from '@/lib/ediel/utilts/quantityPrecision'
 import { outgoingE66Messages, reviewOutgoingE66Quality } from '@/lib/ediel/utilts/canonicalObservationScope'
@@ -15,6 +16,7 @@ import {assertNoTgtLeakageInProductionMessage} from '@/lib/ediel/core/production
 import {assertNoConfiguredPortalRecipient} from './productionRecipient'
 import {edielAckPlaintextOverTlsAllowed,isEdielAckPlaintextTlsFamily} from '@/lib/ediel/partyRegistry'
 import {loadRecoveryReportingValidationContext} from '@/lib/ediel/recovery/reportingContext'
+import { mergedCustomerProtection } from '@/lib/customers/mergedCustomerProtection'
 import {assertRequestedChangeSendSource} from '@/lib/ediel/production/requestedChangeSource'
 import {assertBrpChangeSendSource} from '@/lib/ediel/production/brpChangeSource'
 import {assertMeteringMethodChangeSendSource} from '@/lib/ediel/production/meteringMethodChangeSource'
@@ -289,7 +291,7 @@ function assertQueuedProdatExport(message: EdielMessageRow, { segments, una }: R
 
 // The ordinary SE1/SE2 basis can remain unchanged when protection is
 // activated after queueing. Read only presence, scoped by the bound source.
-async function assertOrdinaryExportStillAllowed(context: CustomerMasterdataValidationContext): Promise<void> {
+async function assertOrdinaryExportStillAllowed(context: Pick<CustomerMasterdataValidationContext, 'companyId' | 'customerId'>): Promise<void> {
   type ProtectionQuery = {
     eq(column: 'customer_id', value: string): ProtectionQuery
     is(column: 'revoked_at', value: null): ProtectionQuery
@@ -297,11 +299,27 @@ async function assertOrdinaryExportStillAllowed(context: CustomerMasterdataValid
   }
   const query = tenantDb(context.companyId).from('customer_protected_identities').select('revoked_at') as ProtectionQuery
   const { data, error } = await query.eq('customer_id', context.customerId).is('revoked_at', null).limit(1)
-  if (error || !Array.isArray(data) || data.length !== 0) {
-    throw new Error('prodat_protected_identity_source_required')
-  }
+  const merged = error || !Array.isArray(data) || data.length !== 0 ? null
+    : await mergedCustomerProtection(context.companyId, context.customerId, 'revoked_at').catch(() => null)
+  if (merged === null || merged.length !== 0) throw new Error('prodat_protected_identity_source_required')
 }
 
+// R19. An AI list and every PRODAT with an end user party carry the ordinary number, name or address, also when no
+// masterdata context exists (Z09 for a changed customer, Z13, Z18). The wire decides, not a list of codes, and the message's own
+// customer decides the hold. In production such a message without a customer cannot be checked, so it is refused.
+function endUserMessageCustomer(message: EdielMessageRow): Pick<CustomerMasterdataValidationContext, 'companyId' | 'customerId'> | null {
+  if (!['AI_LIST', 'BI_LIST'].includes(String(message.message_family)) && !carriesProdatEndUser(message)) return null
+  if (message.company_id && message.customer_id) return { companyId: message.company_id, customerId: message.customer_id }
+  if (message.environment === 'production') throw new Error('ediel_end_user_customer_required')
+  return null
+}
+
+function carriesProdatEndUser(message: EdielMessageRow): boolean {
+  if (message.message_family !== 'PRODAT') return false
+  if (['Z13', 'Z18'].includes(String(message.message_code))) return true
+  const { segments, una } = tokenizeEdifact(message.raw_payload ?? '')
+  return segments.some(segment => segment.tag === 'NAD' && segmentComposite(segment, 1, una)[0]?.trim().toUpperCase() === 'UD')
+}
 
 export async function resolveSmtpRouteProfile(message: EdielMessageRow) {
   if (!message.company_id) throw new Error('ediel_transport_company_required')
@@ -366,6 +384,7 @@ export async function sendEdielMessageViaSmtp(
     throw new Error('ediel_historical_transport_receipt_unavailable')
   }
   const checkZ01 = z01SendAuthority(message)
+  const checkZ08H = isEdifactMessage(message) ? z08hSendAuthority(message, actorUserId) : null
   let checkZ03: ReturnType<typeof z03StartAuthority> = null
   assertNoTgtLeakageInProductionMessage(message)
   await assertNoConfiguredPortalRecipient(message)
@@ -407,7 +426,8 @@ export async function sendEdielMessageViaSmtp(
     }
   }
   const {deathStatusContext,customerMasterdataContext,ackSourceQualification,prodatCommonHeaderRejectionEvidence:commonHeaderEvidence}=await readFreshEdielSendValidationSources(message,actorUserId)
-  if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)
+  const protectedCustomer = customerMasterdataContext ?? endUserMessageCustomer(message)
+  if (protectedCustomer) await assertOrdinaryExportStillAllowed(protectedCustomer)
   await checkZ01?.()
   await checkZ03?.()
   await assertBrpChangeSendSource(message, actorUserId)
@@ -693,7 +713,7 @@ export async function sendEdielMessageViaSmtp(
       : null
     if (boundAck) await recheckAck()
     if (checkE73) await recheckE73()
-    return sendCorrectionFencedEmail(checkZ03 || checkZ01 || controlledBinding || customerMasterdataContext || checkE73 || boundAck || recheck ? {
+    return sendCorrectionFencedEmail(checkZ03 || checkZ01 || checkZ08H || controlledBinding || protectedCustomer || checkE73 || boundAck || recheck ? {
       ...input,
       // Revalidate after the generic callback, immediately before SMTP.
       finalProviderGate: async actual => {
@@ -729,9 +749,11 @@ export async function sendEdielMessageViaSmtp(
             throw new Error('utilts_e73_agreement_required')
           }
         }
-        if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)
+        if (protectedCustomer) await assertOrdinaryExportStillAllowed(protectedCustomer)
         await checkZ01?.()
         await checkZ03?.()
+        // Z08H: avbrottsprövningen och efterhandskontrollen läses om omedelbart före leverantören.
+        await checkZ08H?.()
         await assertStillCurrent?.()
         // The unchanged profile can expire while the last mailbox, certificate or guard read is pending.
         if (boundAck && (!routeProfile || ackIdentity() !== boundAck || !currentAckProfile(routeProfile))) {

@@ -1,3 +1,4 @@
+import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { NextResponse } from 'next/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
@@ -14,6 +15,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cas
   const { caseId, reference } = await params
   const supportCase = await readTenantSupportCase(caseId, scope.companyId)
   if (!supportCase) return new NextResponse('Not found', { status: 404 })
+  // R19. The customer's own file cannot be masked.
+  if (await protectedCustomerAccess({ companyId: scope.companyId, actorUserId: context.userId, customerId: supportCase.customer_id,
+    subject: 'document' }) === 'denied') return new NextResponse(RESTRICTED_CUSTOMER_MESSAGE, { status: 403 })
   try {
     const { row, bytes } = await downloadSupportAttachment({
       companyId: scope.companyId, customerId: supportCase.customer_id, caseId: supportCase.id, reference, audience: 'staff',

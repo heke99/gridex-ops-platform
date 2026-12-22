@@ -9,6 +9,11 @@ const io = vi.hoisted(() => ({ db: null as unknown as FakeDb,
   guard: { companyId: '', isPlatformAdmin: false, userId: 'user-1', permissions: ['poa.read'], roles: [], email: null, isAdmin: true }, denied: false,
   writable: true,
 }))
+// No customer in this file is protected; that answer comes from the database (ediel-r443-protected-read-mask).
+vi.mock('@/lib/customers/protectedIdentity', () => ({
+  protectedCustomerAccess: async () => 'none', protectedExportAccess: async () => 'none', isBillingPartner: () => true, customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, protectedCustomerIds: async () => new Set<string>(),
+  maskProtectedCustomers: <T>(value: T) => value, RESTRICTED_CUSTOMER_MESSAGE: 'Kunden hanteras av behörig handläggare.',
+}))
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: async () => io.guard, requireAdminPageKeyAccess: async () => io.guard }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))

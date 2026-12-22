@@ -1,0 +1,52 @@
+// Kör en framåtmigrering ovanpå hela supabase/schema.sql. Före nästa schemafångst körs filen
+// oförändrad. När fångsten redan innehåller migreringen finns objekten i schema.sql, och en andra
+// körning skulle antingen krocka eller lägga tillbaka en kropp som en senare migrering har bytt.
+// Då körs bara satserna som lägger rader, eftersom schema.sql saknar rader, och varje tabell, index
+// och funktion som filen skapar måste finnas i databasen. Annars faller provet.
+import { readFileSync } from 'node:fs'
+import type { PGlite } from '@electric-sql/pglite'
+
+const captured = (JSON.parse(readFileSync('scripts/supabase-types-manifest.json', 'utf8')) as { latest_migration: string }).latest_migration
+
+/** Satserna på yttersta nivån, utan att dela inuti strängar, kommentarer eller $-citat. */
+export function topLevelStatements(sql: string): string[] {
+  const statements: string[] = []
+  const token = /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|(\$(?:[A-Za-z_]\w*)?\$)[\s\S]*?\1|;/g
+  let current = '', from = 0
+  for (const match of sql.matchAll(token)) {
+    current += sql.slice(from, match.index)
+    from = match.index + match[0].length
+    if (/^(?:--|\/\*)/.test(match[0])) continue
+    current += match[0]
+    if (match[0] === ';') { statements.push(current.trim()); current = '' }
+  }
+  if ((current + sql.slice(from)).trim()) throw Error('Migration ends inside a statement')
+  return statements
+}
+
+export function isCaptured(file: string): boolean {
+  return file.slice(0, 14) <= captured.slice(0, 14)
+}
+
+export async function applyForwardMigration(db: PGlite, name: string): Promise<void> {
+  const file = name.endsWith('.sql') ? name : `${name}.sql`
+  const sql = readFileSync(`supabase/migrations/${file}`, 'utf8')
+  if (!isCaptured(file)) { await db.exec(sql); return }
+  const statements = topLevelStatements(sql)
+  // Hjälpobjekt i sessionen finns aldrig i en fångst; filens egna rader i dem behövs inte heller.
+  const temporary = new Set(statements.flatMap((statement) => /^CREATE (?:TEMP|TEMPORARY) TABLE\s+(?:IF NOT EXISTS\s+)?(?:pg_temp\.)?(\w+)/i.exec(statement)?.[1].toLowerCase() ?? []))
+  for (const statement of statements) {
+    const relation = /^CREATE (?:UNIQUE )?(?:TABLE|INDEX)\s+(?:IF NOT EXISTS\s+)?([\w.]+)/i.exec(statement)?.[1]
+    const routine = /^CREATE (?:OR REPLACE )?FUNCTION\s+([\w.]+)/i.exec(statement)?.[1]
+    if ((!relation && !routine) || (relation ?? routine)!.startsWith('pg_temp.')) continue
+    const [schema, object] = (relation ?? routine)!.toLowerCase().includes('.') ? (relation ?? routine)!.toLowerCase().split('.') : [null, (relation ?? routine)!.toLowerCase()]
+    const found = await db.query(relation
+      ? `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND ($2::text IS NULL OR n.nspname = $2)`
+      : `SELECT 1 FROM pg_proc c JOIN pg_namespace n ON n.oid = c.pronamespace WHERE c.proname = $1 AND ($2::text IS NULL OR n.nspname = $2)`, [object, schema])
+    if (found.rows.length === 0) throw Error(`${file}: ${relation ?? routine} saknas i schema.sql fast fångsten går till ${captured}`)
+  }
+  for (const statement of statements) {
+    const target = /^(?:INSERT INTO|UPDATE)\s+([\w.]+)/i.exec(statement)?.[1].toLowerCase()
+    if (target && !temporary.has(target)) await db.exec(statement)
+  }
+}

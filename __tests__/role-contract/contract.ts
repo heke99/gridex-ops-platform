@@ -112,6 +112,8 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
   '/admin/customer-login': pageKey('company.settings'),
   '/admin/customers': pageKey('customers.list'),
   '/admin/customers/intake': pageKey('customers.intake'),
+  // No role holds the key. It is given to named people one at a time (EMH 26B s. 33).
+  '/admin/customers/protected': allOf('customers.protected_identity.manage'),
   '/admin/data-quality': pageKey('operations.integrity'),
   '/admin/ediel': platform,
   '/admin/ediel/actors': platform,
@@ -128,7 +130,9 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
   '/admin/ediel/certificates': platform,
   '/admin/ediel/control-tower': platform, // requirePlatformAdminAccess before the page key
   '/admin/ediel/customer-source-agreements': allOf('communication.read', 'customers.read', 'contracts.read'),
+  '/admin/ediel/e66-peak-reviews': allOf('metering.read'),
   '/admin/ediel/energy-sharing': allOf('ediel.energy_sharing.manage'),
+  '/admin/ediel/last-resort': allOf('switching.read', 'metering.read', 'customers.read'),
   '/admin/ediel/messages': platform,
   '/admin/ediel/network-registry-sources': allOf('communication.read', 'customers.read', 'contracts.read'),
   '/admin/ediel/ny-elhandlare': platform,
@@ -138,7 +142,9 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
   '/admin/ediel/requested-changes': allOf('communication.read', 'customers.read'),
   '/admin/ediel/route-readiness': platform,
   '/admin/ediel/routes': platform,
+  '/admin/ediel/producer-mandates': allOf('metering.write'),
   '/admin/ediel/rule-log': anyOf('communication.read'),
+  '/admin/ediel/rule-reviews': allOf('metering.write'),
   '/admin/ediel/settings': platform,
   '/admin/ediel/system-tests': platform,
   '/admin/ediel/test-center': platform,
@@ -318,6 +324,7 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
   '/admin/customers': row('x x x x x x x x x . x x x . . x'),
   // H38: the page uses its page key customers.intake (customers.write); KT, PN and EF lack it.
   '/admin/customers/intake': row('x x x x x . x . . . . . . . . x'),
+  '/admin/customers/protected': row('. . . . . . . . . . . . . . . x'),
   '/admin/data-quality': row('x x x x x x x x . . x x x . . x'), // B10: TI shut out (H26)
   '/admin/ediel': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/actors': row('. . . . . . . . . . . . . . . x'),
@@ -333,7 +340,9 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
   '/admin/ediel/certificates': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/control-tower': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/customer-source-agreements': row('x x . . x x x . . . x . x . . x'), // B4
+  '/admin/ediel/e66-peak-reviews': row('x x x x x x . x . . x . x . . x'),
   '/admin/ediel/energy-sharing': row('x x x x . . . . . . . . . . . x'),
+  '/admin/ediel/last-resort': row('x x x x x x . x . . x . x . . x'),
   '/admin/ediel/messages': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/network-registry-sources': row('x x . . x x x . . . x . x . . x'), // B4
   '/admin/ediel/ny-elhandlare': row('. . . . . . . . . . . . . . . x'),
@@ -343,7 +352,9 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
   '/admin/ediel/requested-changes': row('x x x x x x x x . . x . x . . x'), // B4
   '/admin/ediel/route-readiness': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/routes': row('. . . . . . . . . . . . . . . x'),
+  '/admin/ediel/producer-mandates': row('x x x x . . . . . . . . . . . x'),
   '/admin/ediel/rule-log': row('x x x x x x x x . . x . x x . x'), // B4
+  '/admin/ediel/rule-reviews': row('x x x x . . . . . . . . . . . x'),
   '/admin/ediel/settings': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/system-tests': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/test-center': row('. . . . . . . . . . . . . . . x'),
@@ -415,6 +426,7 @@ export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
   'powers_of_attorney': row('x x x x x x x x x . x x x . . x'),
   'customer_applications': row('x x x x x x x x x . x x x . . x'),
   'customers.intake': row('x x x x x . x . . . . . . . . x'),
+  'customers.protected': row('. . . . . . . . . . . . . . . x'),
   'info_requests': row('x x x x x x x x x . x x x . . x'),
   'facility_requests': row('x x x x x x x x . . x x x . . x'),
   'customer_cases': row('x x . . x x x . . . x . . . . x'), // B14: DC, DH
@@ -425,10 +437,14 @@ export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
   'billing_settings': row('x x x x x x . x . . x x x . . x'),
   'switches': row('x x x x x x . x . . x . x . . x'), // B18: SÄ
   'metering': row('x x x x x x . x . . x . x . . x'),
+  'e66_peak_reviews': row('x x x x x x . x . . x . x . . x'),
   'analytics': row('x x x x x x x x x x x x x x . x'),
   'outbound': row('x x x x x x x x . . x x x x . x'), // B10: TI shut out (H26)
   'data_quality': row('x x x x x x x x . . x x x . . x'), // B10: TI shut out (H26)
   'energy_sharing': row('x x x x . . . . . . . . . . . x'),
+  'rule_reviews': row('x x x x . . . . . . . . . . . x'),
+  'producer_mandates': row('x x x x . . . . . . . . . . . x'),
+  'last_resort': row('x x x x x x . x . . x . x . . x'),
   // See MENU_ITEMS_NO_COMPANY_ROLE_SEES.
   'transport_exception_alarms': row('. . . . . . . . . . . . . . . x'),
   'certificate_trust': row('. . . . . . . . . . . . . . . x'),
@@ -451,14 +467,15 @@ export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Company-menu items that no company role can see. All three require communication.write (or
- * are platformOnly), which no company role profile holds. Only super_admin in the company view
+ * Company-menu items that no company role can see. Three require communication.write (or
+ * are platformOnly), which no company role profile holds; the fourth is a personal permission. Only super_admin in the company view
  * sees them. Plan 3.4/B14: the certificate pages close to Gridex before drift gets the right.
  */
 export const MENU_ITEMS_NO_COMPANY_ROLE_SEES: Readonly<Record<string, string>> = {
   transport_exception_alarms: 'requiredPermissions communication.write; no company role holds it (plan 3.4/B14)',
   certificate_trust: 'requiredPermissions communication.write; no company role holds it (plan 3.4/B14)',
   certificate_crl_sources: 'platformOnly in the company menu, and communication.write',
+  'customers.protected': 'requiredPermissions customers.protected_identity.manage; given to named people, never to a role (R19)',
 }
 
 /**

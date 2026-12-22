@@ -62,8 +62,8 @@ async function seed(_label: string, defect: S02PlanningDefect, ownFirst: boolean
       VALUES(${lit(ids.company)},'test',${lit(ids.actor)},'electricity_supplier',clock_timestamp()-interval '1 day');
     INSERT INTO public.ediel_actor_settings(company_id,environment,actor_name,actor_ediel_id,ediel_id)
       VALUES(${lit(ids.company)},'test','Synthetic native legal supplier',${lit(actorEdielId)},${lit(actorEdielId)});
-    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,is_active,target_email)
-      VALUES(${lit(ids.route)},${lit(ids.company)},'Native S02 ACK route','ediel_ack','bilateral_test',true,'recipient@example.invalid');
+    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,target_system,is_active,target_email)
+      VALUES(${lit(ids.route)},${lit(ids.company)},'Native S02 ACK route','ediel_ack','bilateral_test','ediel',true,'recipient@example.invalid');
     INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,mailbox,smtp_host,smtp_port,smtp_to,receiver_email)
       VALUES(${lit(ids.profile)},${lit(ids.company)},${lit(ids.route)},'Native S02 ACK profile','test','edifact','edifact',${lit(actorEdielId)},${lit(issuer)},'23-DDQ-S02-S',true,true,${lit(smtp.from)},${lit(smtp.host)},${lit(smtp.port)},'recipient@example.invalid','recipient@example.invalid');`)
   const fixture = s02PlanningFixture({ company: ids.company, receiver: actorEdielId, transactions: s02PlanningPair(defect, ownFirst) })

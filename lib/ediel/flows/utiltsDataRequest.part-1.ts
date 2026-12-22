@@ -36,6 +36,7 @@ export type UtiltsProcessResult = {
   matchedDataRequest: GridOwnerDataRequestRow | null
   ackIds: string[]
   internalReviewRequired?: boolean
+  separatePeakReview?: 'energy_recorded' | 'held'
   outboundRequestId?: string | null
   ingestedMeterValueId?: string | null
   ingestedMeterValueIds?: string[]

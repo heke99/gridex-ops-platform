@@ -381,7 +381,7 @@ beforeEach(async () => {
   await db.query('insert into company_memberships(company_id,user_id,accepted_at) values($1,$2,$3)', [OWNER.company, actor, '2026-01-01T00:00:00Z'])
   await db.query(`insert into tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) values($1,'production',$2,'EdielId','54321','2026-01-01T00:00:00Z')`, [OWNER.company, OWNER.actor])
   await db.query(`insert into ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,mailbox_type) values($1,$2,'production','Synthetic tenant mailbox','configured@example.invalid','tenant')`, [mailboxId, OWNER.company])
-  await db.query(`insert into communication_routes(id,company_id,route_name,route_scope,environment_type,target_email) values($1,$2,'Finite configured CONTRL','ediel_ack','production','sender@example.invalid')`, [routeId, OWNER.company])
+  await db.query(`insert into communication_routes(id,company_id,route_name,route_scope,environment_type,target_system,target_email) values($1,$2,'Finite configured CONTRL','ediel_ack','production','production_ediel','sender@example.invalid')`, [routeId, OWNER.company])
   await db.query(`insert into ediel_route_profiles(id,company_id,communication_route_id,environment,is_active,message_family,business_code,sender_ediel_id,receiver_ediel_id,application_reference,mailbox,smtp_host,smtp_port) values($1,$2,$3,'production',true,'CONTRL','CONTRL','54321','12345','23-DDQ-PRODAT','configured@example.invalid','smtp.example.invalid',465)`, [profileId, OWNER.company, routeId])
 })
 afterEach(async () => { await port.db?.close(); port.db = null; vi.unstubAllEnvs() })

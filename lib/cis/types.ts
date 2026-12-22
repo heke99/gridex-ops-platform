@@ -75,6 +75,8 @@ export type MeteringValueRow = {
   source_transaction_reference?: string | null
   source_line_reference?: string | null
   source_ediel_message_id?: string | null
+  /** PROV.A29: actual report instant with source, never received/created time. */
+  report_time?: { reported_at: string; source: string; source_reference: string } | null
   canonical_dedupe_key?: string | null
   is_current?: boolean | null
   previous_value_id?: string | null
@@ -136,6 +138,7 @@ export type BillingUnderlayRow = {
   readiness_status?: 'not_checked' | 'ready' | 'warning' | 'blocked' | 'exported' | 'requires_correction' | string | null
   readiness_issues?: Array<Record<string, unknown>> | null
   invoice_readiness_status?: string | null
+  billing_block_reason?: string | null
   created_at: string
   updated_at: string
   created_by: string | null
@@ -153,6 +156,8 @@ export type PartnerExportStatus =
   | 'acknowledged'
   | 'failed'
   | 'cancelled'
+  // GDPR art. 18: hålls av gridex_queue_billing_export_run.
+  | 'restricted_review'
 
 export type PartnerExportRow = {
   id: string
@@ -245,6 +250,8 @@ export type OutboundRequestStatus =
   | 'acknowledged'
   | 'failed'
   | 'cancelled'
+  // Kvittens- och Z04L-bevakningen: utskicket kräver en handläggare.
+  | 'waiting_attention'
   // ACK and business-response statuses written by the inbound ACK/response paths.
   | 'syntax_accepted'
   | 'syntax_rejected'

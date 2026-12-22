@@ -204,3 +204,9 @@ it('rejects missing own quality46 and supplied not-used QTYunit at the guide',as
  expect(supplied.runtime.transactionDispositions[0].disposition).toBe('guide_rejected')
  expect(supplied.runtime.validation.issues).toEqual(expect.arrayContaining([expect.objectContaining({code:'UTILTS_QUANTITY_UNIT_NOT_USED',aperakFieldCode:'QTY/C186/6411'})]))
 })
+it.each([['E17', 'consumption'], ['E18', 'production'], ['E19', 'consumption'], [null, 'consumption']] as const)('E66 takes the direction from field 513: %s is stored as %s', async (code, direction) => {
+  const { contracts } = await preparedEnergy('E66', raw => recountEdifactUnt(code
+    ? raw.replace("CAV+E17::260'", `CAV+${code}::260'`) : raw.replace("CCI+++E12::260'\nCAV+E17::260'\n", '')))
+  // E19 and a missing field keep the stored default; the database holds that underlay (source_energy_direction_v1).
+  expect(contracts[0].observations).toMatchObject([{ quantity: '500', direction, readingType: direction === 'production' ? 'production' : expect.any(String) }])
+})

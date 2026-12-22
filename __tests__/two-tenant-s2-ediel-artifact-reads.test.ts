@@ -20,6 +20,11 @@ const companyB = '19000000-0000-4000-8000-00000000000b'
 const artifactA = '19000000-0000-4000-8000-0000000000a1'
 const secretHash = 'c'.repeat(64)
 
+// No customer in this file is protected; that answer comes from the database (ediel-r443-protected-read-mask).
+vi.mock('@/lib/customers/protectedIdentity', () => ({
+  protectedCustomerAccess: async () => 'none', protectedExportAccess: async () => 'none', isBillingPartner: () => true, customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, protectedCustomerIds: async () => new Set<string>(),
+  maskProtectedCustomers: <T>(value: T) => value, RESTRICTED_CUSTOMER_MESSAGE: 'Kunden hanteras av behörig handläggare.',
+}))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/admin/apiGuards', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/admin/apiGuards')>(),

@@ -15,6 +15,8 @@ import {
   saveEdielActorSettingsAction,
   saveEdielMessageRuleAction,
 } from "@/app/admin/ediel/settings/actions";
+import AlarmMailSettings from "@/app/admin/ediel/settings/AlarmMailSettings";
+import { readAlarmMailStatus } from "@/lib/ediel/operations/alarmMail";
 import type {
   EdielActorSettingsRow,
   EdielMessageRuleRow,
@@ -197,8 +199,13 @@ function pickPreviousRule(
   );
 }
 
-export default async function AdminEdielSettingsPage() {
+export default async function AdminEdielSettingsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+} = {}) {
   const context = await requirePlatformAdminAccess();
+  const alarmMailFeedback = (await searchParams)?.alarmMail;
   const isPlatformAdmin = isPlatformAdminContext(context);
   const companyScope = await getOperationalCompanyScope(context.userId);
 
@@ -218,7 +225,9 @@ export default async function AdminEdielSettingsPage() {
     );
   }
 
-  const [actorSettingsResult, messageRulesResult] = await Promise.all([
+  const [alarmMail, companiesResult, actorSettingsResult, messageRulesResult] = await Promise.all([
+    readAlarmMailStatus().catch(() => null),
+    supabase.from("companies").select("id,name").eq("status", "active").order("name", { ascending: true }).limit(1000),
     actorSettingsQuery
       .order("environment", { ascending: true })
       .order("updated_at", { ascending: false }),
@@ -366,6 +375,12 @@ export default async function AdminEdielSettingsPage() {
           isPlatformAdmin ? "Gridex Platform" : companyScope.companyName
         }
         workspaceMode={isPlatformAdmin ? "platform" : "tenant"}
+      />
+
+      <AlarmMailSettings
+        status={alarmMail}
+        companies={(companiesResult.data ?? []) as Array<{ id: string; name: string }>}
+        feedback={typeof alarmMailFeedback === "string" ? alarmMailFeedback : null}
       />
 
       <section className="grid gap-4 md:grid-cols-3 xl:grid-cols-6">

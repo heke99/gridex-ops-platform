@@ -4,6 +4,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { NextRequest, NextResponse } from 'next/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 // GDPR art. 18: no restriction in this billing test (proven in gdpr-invoice-export-*).
+// Skyddad kund prövas i ediel-r443-protected-billing-partner.test.ts.
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<typeof import('@/lib/customers/protectedIdentity')>(),
+  protectedExportAccess: async () => 'none', customerFileAccess: async () => 'none', logProtectedExportHandover: async () => undefined }))
 vi.mock('@/lib/gdpr/invoiceExportRestriction', async () => (await import('./helpers/invoiceExportRestrictionStub')).noInvoiceExportRestrictions())
 
 vi.mock('server-only', () => ({}))
@@ -106,6 +109,8 @@ vi.mock('@/lib/supabase/service', () => ({
 }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
   from, auth: { getUser: async () => ({ data: { user: { id: 'operator', email: 'operator@example.invalid' } } }) },
+  // The import list for a reader who may not import comes from a function that takes the company.
+  rpc: async (name: string, args: { p_company_id: string }) => { io.reads.push({ table: name, filters: [['company_id', args.p_company_id]] } as never); return { data: [], error: null } },
 }) }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => React.createElement('header') }))
 vi.mock('next/link', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement('span', null, children) }))

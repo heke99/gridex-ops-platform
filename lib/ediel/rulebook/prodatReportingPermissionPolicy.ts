@@ -73,7 +73,9 @@ export function evaluateProdatReportingPermission(input: ReportingPolicyInput) {
         const reasons = own.filter(t => t.tag === 'CCI' && c(t, 2)[0]?.trim().toUpperCase() === 'Z13');
         const rt = reasons[0], ri = rt ? own.indexOf(rt) : -1, rv = ri >= 0 ? own[ri + 1] : null;
         const reason = rt && reasons.length === 1 && c(rt, 2)[0] === 'Z13' && !c(rt, 2).slice(1).some(Boolean) && !c(rt, 1).some(Boolean) && !unused(rt, 2) && rv?.tag === 'CAV' && !c(rv, 1).slice(1).some(Boolean) && !unused(rv, 1) && own[ri + 2]?.tag !== 'CAV' && !own.slice(0, ri).some(t => ['RFF', 'NAD'].includes(t.tag)) ? c(rv, 1)[0] : null;
-        if (!reason || !['S17', 'S18', ...(input.code === 'Z14' ? ['Z96'] : [])].includes(reason)) {
+        // S19 (P 27.A energidelning, Z13S/Z14S) har registrets 321/323 som S17; S19 når bara tråden via den
+        // kanoniska policyn (från 2027-04-01 och med bolagets bevis).
+        if (!reason || !['S17', 'S18', 'S19', ...(input.code === 'Z14' ? ['Z96'] : [])].includes(reason)) {
             fail('UNDETERMINED', 'egen exakt transaktionsorsak saknas');
             continue;
         }

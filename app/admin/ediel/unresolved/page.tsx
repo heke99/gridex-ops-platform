@@ -3,6 +3,11 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import { isPlatformAdminContext, requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { getEdielAutomationDashboard } from '@/lib/ediel/operations/automationDashboard'
+import { heldPackagingFeedback, listHeldPackagingContrls, type HeldPackagingContrl } from '@/lib/ediel/ack/heldPackagingContrl'
+import { listUnattributedNotices, type UnattributedNotice } from '@/lib/ediel/operations/unattributedNotices'
+import { readAlarmMailStatus } from '@/lib/ediel/operations/alarmMail'
+import { formatAdminDateTime, formatStatusLabel } from '@/lib/ui/format'
+import { releaseHeldPackagingContrlAction } from './actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,8 +23,55 @@ function dateText(value: unknown): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('sv-SE')
 }
 
-export default async function EdielUnresolvedPage() {
+/** R-ALLM-X-063: original utan bolag. Visas för plattformen oavsett vilket bolag som är valt. */
+function UnattributedNotices({ items }: { items: UnattributedNotice[] | null }) {
+  if (items?.length === 0) return null
+  return (
+    <section id="original-utan-bolag" aria-labelledby="original-utan-bolag-rubrik" className="space-y-3 rounded-3xl border border-red-200 bg-red-50 p-5 text-red-950 shadow-sm">
+      <h2 id="original-utan-bolag-rubrik" className="text-lg font-black">Original utan bolag med hotad svarstid</h2>
+      {items === null ? <p role="alert">Original utan bolag kunde inte läsas.</p> : items.map((item) => (
+        <article key={item.id} role="alert" className="rounded-2xl border border-red-200 bg-white p-4 text-sm">
+          <p className="font-semibold">{text(item.reason)} {item.dueAt ? `Svaret ska vara sänt senast ${formatAdminDateTime(item.dueAt)}.` : 'Svarsfristen kunde inte räknas. Kontrollera mottagningstiden.'}</p>
+          <p className="mt-2 text-xs text-slate-500">Meddelande: {text(item.messageCode)} · Miljö: {text(item.environment)} · {dateText(item.createdAt)}</p>
+        </article>
+      ))}
+    </section>
+  )
+}
+
+/** PROV.A14: flera meddelanden i samma utbyte hålls, men den tekniska kvittensen är planerad. */
+function HeldPackaging({ items, feedback, ok }: { items: HeldPackagingContrl[] | null; feedback: string | null; ok: boolean }) {
+  return (
+    <section id="hallna-utbyten" aria-labelledby="hallna-utbyten-rubrik" className="space-y-3 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+      <h2 id="hallna-utbyten-rubrik" className="text-lg font-black text-slate-950">Hållna utbyten med planerad CONTRL</h2>
+      <p className="text-sm text-slate-700">Utbytet innehåller flera meddelanden och fördelas inte. Beslutet köar bara den tekniska kvittensen. Det ger ingen affärseffekt och tilldelar inget bolag.</p>
+      {feedback ? <p role={ok ? 'status' : 'alert'} className={`rounded-2xl border p-3 text-sm font-semibold ${ok ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-red-200 bg-red-50 text-red-950'}`}>{feedback}</p> : null}
+      {items === null ? <p role="alert">De hållna utbytena kunde inte läsas.</p> : items.length === 0 ? <p>Inga hållna utbyten.</p> : items.map((item) => (
+        <article key={item.inboundEmailMessageId} className="space-y-2 rounded-2xl border border-slate-200 p-4 text-sm">
+          <p className="font-bold text-slate-950">{item.senderEdielId} till {item.receiverEdielId} · Referens {text(item.interchangeReference)} · {item.environment === 'production' ? 'Produktion' : 'Test'}</p>
+          <p>Mottaget {dateText(item.receivedAt)} · Planerad CONTRL: {item.outcome === 'positive' ? 'godkänd syntax (UCI 1)' : `avvisad syntax (UCI 4)${item.rejectingDefectIds.length ? ` · ${item.rejectingDefectIds.join(', ')}` : ''}`}</p>
+          {item.queued ? <p role="status">Kvittensen är skapad. Köstatus: {formatStatusLabel(item.queued.outboxStatus, 'Saknas i kön', 'Okänd')}. <Link className="underline" href={`/admin/ediel/messages/${item.queued.ackMessageId}`}>Öppna kvittensen</Link></p> : null}
+          {!item.queued || !item.queued.outboxStatus ? (
+            <form action={releaseHeldPackagingContrlAction} className="flex flex-wrap items-end gap-3">
+              <input type="hidden" name="inboundEmailMessageId" value={item.inboundEmailMessageId} />
+              <input type="hidden" name="planSha256" value={item.planSha256} />
+              <label htmlFor={`note-${item.inboundEmailMessageId}`} className="font-semibold">Motivering till beslutet
+                <input id={`note-${item.inboundEmailMessageId}`} name="decisionNote" required minLength={5} maxLength={1000} className="mt-1 block w-80 max-w-full rounded-xl border border-slate-300 px-3 py-2 font-normal" />
+              </label>
+              <button type="submit" className="rounded-2xl bg-slate-950 px-4 py-2 font-bold text-white">{item.released ? 'Slutför beslutet' : 'Köa kvittensen'}</button>
+            </form>
+          ) : null}
+        </article>
+      ))}
+    </section>
+  )
+}
+
+export default async function EdielUnresolvedPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   const context = await requirePlatformAdminAccess()
+  const query = await searchParams
+  const [notices, held, alarmMail] = await Promise.all([
+    listUnattributedNotices().catch(() => null), listHeldPackagingContrls().catch(() => null), readAlarmMailStatus().catch(() => null)])
   const isPlatformAdmin = isPlatformAdminContext(context)
   const companyScope = await getOperationalCompanyScope(context.userId)
   const dashboard = await getEdielAutomationDashboard({ companyId: companyScope.companyId, limit: 100 })
@@ -62,6 +114,14 @@ export default async function EdielUnresolvedPage() {
             <Link className="rounded-full border border-slate-200 bg-white px-3 py-1 text-slate-700 hover:bg-slate-50" href="/admin/ediel/automation#avslutade-fristbrott">Avslutade fristbrott</Link>
           ) : null}
         </div>
+
+        {alarmMail && (!alarmMail.recipientEmail || !alarmMail.sendingCompanyId) ? (
+          <p role="alert" className="rounded-3xl border border-red-200 bg-red-50 p-5 text-sm font-semibold text-red-950">
+            Larm om original utan bolag har ingen e-postmottagare och visas bara här. <Link className="underline" href="/admin/ediel/settings#larm-via-epost">Ange en larmadress</Link>
+          </p>
+        ) : null}
+        <UnattributedNotices items={notices} />
+        <HeldPackaging items={held} feedback={heldPackagingFeedback(typeof query?.message === 'string' ? query.message : null)} ok={query?.status === 'ok'} />
 
         <section className="space-y-4">
           {unresolvedOpen === 0 ? <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 text-emerald-950"><h2 className="font-black">Inga osäkra matchningar just nu.</h2></div> : null}

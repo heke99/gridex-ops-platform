@@ -16,6 +16,8 @@ export type EdielProcessNextAction = Readonly<{
   authorizesProviderEntry:false;automaticResendAllowed:false;
   reportingObligations?:readonly ObligationAssessment[];
 }>
+// 'rejected' är mailmotorns avvisning innan källkvittensen är bevisad, 'failed' den bevisade.
+const rejectedAck = (status: EdielMessageRow['contrl_status']) => status === 'failed' || status === 'rejected'
 export const EDIEL_PROCESS_PROJECTION_LIMIT = 100
 
 const responses:Readonly<Record<string,string>>=Object.freeze({Z01:'Z02',Z08:'Z05',Z13:'Z14',Z18:'Z15'})
@@ -60,8 +62,8 @@ export function deriveEdielProcessNextAction(input:{companyId:string;message:Sou
  const expectedResponse=nationalRescission?'Z05L':e.expected_code
  const qualifiedResponse=nationalRescission?'Z05L-svaret är kvalificerat.':'Affärssvaret är kvalificerat.'
  if(e.status==='rejected')return result('business_response_rejected','tenant_operator',ackWaiting,['business_response_rejected',...technicalBlockers],'Granska det källkvalificerade negativa affärssvaret. Kvittensbevakning hanteras separat; ingen automatisk omsändning.')
- if(m.requires_contrl===true&&m.contrl_status==='failed')return result('technical_rejection','tenant_operator',[],['technical_response_rejected'],'Granska den faktiska tekniska avvisningen och originalet. Ett nytt skick kräver en separat aktuell prövning.')
- if(m.requires_aperak===true&&m.aperak_status==='failed'){
+ if(m.requires_contrl===true&&rejectedAck(m.contrl_status))return result('technical_rejection','tenant_operator',[],['technical_response_rejected'],'Granska den faktiska tekniska avvisningen och originalet. Ett nytt skick kräver en separat aktuell prövning.')
+ if(m.requires_aperak===true&&rejectedAck(m.aperak_status)){
   const applicationBlockers=['application_response_rejected',...technicalBlockers]
   if(e.expected_code==='Z14'&&e.status==='fulfilled')return result('business_response_received','tenant_operator',ackWaiting,applicationBlockers,
    'Det kvalificerade Z14-svaret är mottaget. Granska den separata negativa APERAK-kvittensen. Ingen automatisk omsändning.')
@@ -109,8 +111,8 @@ export function deriveEdielMeteringMethodProcessNextAction(input:Parameters<type
  const technicalOverdue=technicalPending&&technicalDueAt!==null&&technicalDueAt<=evaluatedAt
  const blockers=technicalOverdue?['technical_sender_watch_overdue']:[]
  if(e.status==='rejected')return result('business_response_rejected','tenant_operator',ackWaiting,['business_response_rejected',...blockers],'Granska det källkvalificerade negativa affärssvaret. Kvittensbevakning hanteras separat; ingen automatisk omsändning.')
- if(m.requires_contrl===true&&m.contrl_status==='failed')return result('technical_rejection','tenant_operator',['Z06'],['technical_response_rejected'],'Granska den faktiska tekniska avvisningen. Den fyller inte den separata Z06-bevakningen.')
- if(m.requires_aperak===true&&m.aperak_status==='failed'){
+ if(m.requires_contrl===true&&rejectedAck(m.contrl_status))return result('technical_rejection','tenant_operator',['Z06'],['technical_response_rejected'],'Granska den faktiska tekniska avvisningen. Den fyller inte den separata Z06-bevakningen.')
+ if(m.requires_aperak===true&&rejectedAck(m.aperak_status)){
   const applicationBlockers=['application_response_rejected',...blockers]
   if(e.status==='fulfilled')return result('business_response_received','tenant_operator',ackWaiting,applicationBlockers,
    'Det egna tillämpade Z06-svaret är kvalificerat. Granska den separata negativa APERAK-kvittensen. Ingen automatisk omsändning.')

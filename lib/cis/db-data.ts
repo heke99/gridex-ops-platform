@@ -1,3 +1,5 @@
+import { isBillingPartner, protectedCustomerIds } from '@/lib/customers/protectedIdentity'
+import { isUnderlayWriteBusy, underlayWriteError } from '@/lib/billing/underlayPeriodOverlap'
 import { loadMeteringResolutionRequirements } from '@/lib/metering/contractMeteringResolution'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
@@ -31,6 +33,8 @@ import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import {
   buildBillingReadinessMap,
   evaluateBillingUnderlayReadiness,
+  isUnderlayCorrectionBlock,
+  UNDERLAY_CORRECTION_ISSUE,
   type BillingReadinessResult,
 } from './billingReadiness'
 
@@ -355,6 +359,12 @@ export async function createPartnerExport(input: {
 
   const companyId = requireContextCompanyId(context, 'Skapa partnerexport')
   await requireCompanyOperationalForWrites(companyId)
+  // R19. The billing partner gets all details, others get nothing about a protected customer.
+  // The database refuses the row as well; asked here so the person gets a clear answer.
+  const billingPartner = isBillingPartner(input.targetSystem)
+  if (!billingPartner && (await protectedCustomerIds(companyId)).has(input.customerId)) {
+    throw new Error('Exporten kan bara lämnas till faktureringspartnern. Kunden hanteras av behörig handläggare.')
+  }
 
   const enrichedPayload = mergeJsonObjects(input.payload ?? {}, {
     company_id: companyId,
@@ -366,8 +376,8 @@ export async function createPartnerExport(input: {
     external_reference: input.externalReference ?? null,
     billing_underlay_id: input.billingUnderlayId ?? null,
     notes: input.notes ?? null,
-    ...buildCustomerIdentityPayload(context),
-    ...buildSitePayload(context.site),
+    ...buildCustomerIdentityPayload(context, { billingPartner }),
+    ...buildSitePayload(context.site, { billingPartner }),
     ...buildMeteringPointPayload(context.meteringPoint),
     ...buildContractPayload(context.contract),
   })
@@ -887,8 +897,14 @@ export async function ingestBillingUnderlay(input: {
     const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: 'gridex_consume_utilts_billing_v1', args: {
       p_company_id: string; p_source_message_id: string; p_actor_id: string | null; p_expected_contracts: readonly UtiltsConsumptionContract[]
     }) => PromiseLike<{ data: unknown; error: unknown }>
-    const { data, error } = await rpc('gridex_consume_utilts_billing_v1', { p_company_id: companyId, p_source_message_id: input.boundSourceMessageId, p_actor_id: input.actorUserId, p_expected_contracts: input.boundContracts })
-    if (error) throw error
+    const args = { p_company_id: companyId, p_source_message_id: input.boundSourceMessageId, p_actor_id: input.actorUserId, p_expected_contracts: input.boundContracts }
+    let { data, error } = await rpc('gridex_consume_utilts_billing_v1', args)
+    // En samtidig export eller rättelse av samma underlag får inte fälla meddelandet.
+    for (let attempt = 1; attempt <= 3 && isUnderlayWriteBusy(error); attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, attempt * 250));
+      ({ data, error } = await rpc('gridex_consume_utilts_billing_v1', args))
+    }
+    if (error) throw underlayWriteError(error)
     if (!data || typeof data !== 'object' || !('id' in data)) throw new Error('utilts_consumption_binding_conflict:billing_result_missing')
     return data as BillingUnderlayRow
   }
@@ -931,7 +947,7 @@ export async function ingestBillingUnderlay(input: {
     .select('*')
     .single()
 
-  if (error) throw error
+  if (error) throw underlayWriteError(error)
   return data as BillingUnderlayRow
 }
 
@@ -992,27 +1008,37 @@ export async function queueReadyBillingUnderlayExports(input: {
 
     if (!readiness.isExportable) continue
 
-    const exportRow = await createPartnerExport({
-      actorUserId: input.actorUserId,
-      customerId: underlay.customer_id,
-      siteId: underlay.site_id,
-      meteringPointId: underlay.metering_point_id,
-      billingUnderlayId: underlay.id,
-      exportKind: 'billing_underlay',
-      targetSystem: input.targetSystem || 'billing_partner',
-      exportBatchKey: input.batchKey,
-      payload: {
+    let exportRow: PartnerExportRow
+    try {
+      exportRow = await createPartnerExport({
+        actorUserId: input.actorUserId,
+        customerId: underlay.customer_id,
+        siteId: underlay.site_id,
+        meteringPointId: underlay.metering_point_id,
+        billingUnderlayId: underlay.id,
+        exportKind: 'billing_underlay',
+        targetSystem: input.targetSystem || 'billing_partner',
         exportBatchKey: input.batchKey,
-        underlayYear: underlay.underlay_year,
-        underlayMonth: underlay.underlay_month,
-        sourceSystem: underlay.source_system,
-        readinessStatus: readiness.status,
-        readinessIssues: readiness.issues,
-        matchedMeterValueCount: readiness.matchedMeterValueCount,
-        exportMode: 'partial_batch_ready_rows_only',
-      },
-      notes: `Köad via 6C-readiness. Ofullständiga rader i samma period flaggas men stoppar inte färdiga rader. Batch ${input.batchKey}.`,
-    })
+        payload: {
+          exportBatchKey: input.batchKey,
+          underlayYear: underlay.underlay_year,
+          underlayMonth: underlay.underlay_month,
+          sourceSystem: underlay.source_system,
+          readinessStatus: readiness.status,
+          readinessIssues: readiness.issues,
+          matchedMeterValueCount: readiness.matchedMeterValueCount,
+          exportMode: 'partial_batch_ready_rows_only',
+        },
+        notes: `Köad via 6C-readiness. Ofullständiga rader i samma period flaggas men stoppar inte färdiga rader. Batch ${input.batchKey}.`,
+      })
+    } catch (error) {
+      if (!isUnderlayCorrectionBlock(error)) throw error
+      // En rättelse stoppar bara den egna raden, även när den sparas efter att listan lästes.
+      const blocked: BillingReadinessResult = { ...readiness, status: 'blocked', label: 'Ej redo', isExportable: false, issues: [...readiness.issues, UNDERLAY_CORRECTION_ISSUE], targetAction: 'review' }
+      readinessByUnderlayId.set(underlay.id, blocked)
+      await updateBillingUnderlayReadiness({ actorUserId: input.actorUserId, underlayId: underlay.id, readiness: blocked })
+      continue
+    }
 
     created.push(exportRow)
   }

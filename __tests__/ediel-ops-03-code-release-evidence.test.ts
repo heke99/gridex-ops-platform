@@ -96,8 +96,22 @@ const workspaceReplayPin = reviewedWhiteLabelReplayPinCurrent.replace(
   'e1c7977c0b693441f0e2a225d50e4a1a64e592109dca3b90b5f0b1009fcaf4ae',
   '9247df96f59bcf706b75a3fa76b3a7913a6b5851ffc183c75f68a47028d9e30f',
 )
+// 20261222050000 changes the replay's expected fingerprint, so only the two wrapper digests differ again.
+const valueConstraintReplayPin = workspaceReplayPin.replace(
+  '9247df96f59bcf706b75a3fa76b3a7913a6b5851ffc183c75f68a47028d9e30f',
+  '5fbfb6719c260e9f73e48c84169bf8f3caff4ca0423043fd737c0c4a51f58c4f',
+)
+function reviewedValueConstraintReplayWorkflow(bytes: Buffer) {
+  if (sha256(bytes) !== '90903a42f57cff72ecc1d64ada4df019e55eda24dc8464e126ac8c983271171c') return bytes
+  const source = bytes.toString('utf8')
+  if (source.split(valueConstraintReplayPin).length !== 3) throw Error('fixture_value_constraint_replay_pin_count')
+  const restored = Buffer.from(source.replaceAll(valueConstraintReplayPin, workspaceReplayPin))
+  if (sha256(restored) !== '1bc418635ef1b73738ae143a211227e1b33e9bcef7904b21bfaf59f3443b04bd') throw Error('fixture_value_constraint_replay_pin_digest')
+  return restored
+}
 // Only the test compiler gets additional heap. Preserve the exact prior workflow.
 function reviewedTestCompilerMemory(bytes: Buffer) {
+  bytes = reviewedValueConstraintReplayWorkflow(bytes)
   if (sha256(bytes) !== '1bc418635ef1b73738ae143a211227e1b33e9bcef7904b21bfaf59f3443b04bd') return bytes
   const source = bytes.toString('utf8')
   const step = '      - run: npm run typecheck:tests\n'
@@ -310,12 +324,63 @@ function reviewedPoaConfig(bytes: Buffer) {
   if (sha256(restored) !== 'd9bd80bf7038f9232362ecba4deaa29b3ae264ef3c89000873fc91ad740fd0db') throw Error('fixture_reviewed_poa_config_inverse_digest_mismatch')
   return restored
 }
+// R44.3 (20261223900000): produktionens NOT NULL kräver communication_routes.target_system och
+// supplier_switch_requests.incoming_supplier_name, så fixturerna anger de värden appen skriver.
+// Återspela bara den exakt granskade ändringen till respektive tidigare pinnad fixtur.
+const reviewedNotNullFixtureSteps: Record<string, { current: string, previous: string, steps: [string, string][] }> = {
+  'scripts/helpers/ediel-normal-switch-native-fixture.ts': {
+    current: 'cc211fe1419acdae35218adf0d80c724ee3723d4daf06628e148046ee1ae31b8',
+    previous: '5904d084ddf9bc55cdbca07b039c7d28bb0578de11b4762755492c5dea5a5d70',
+    steps: [
+      ["grid_owner_id,environment_type,target_system,is_active,target_email) VALUES(${literal(routeId)},${literal(companyId)},'Synthetic normal route','supplier_switch',${literal(gridId)},'bilateral_test','ediel',true,",
+        "grid_owner_id,environment_type,is_active,target_email) VALUES(${literal(routeId)},${literal(companyId)},'Synthetic normal route','supplier_switch',${literal(gridId)},'bilateral_test',true,"],
+      ['lifecycle_blocked,validation_snapshot,incoming_supplier_name) VALUES(', 'lifecycle_blocked,validation_snapshot) VALUES('],
+      ['${literal(JSON.stringify(invoiceeSnapshot))}::jsonb,(SELECT name FROM public.companies WHERE id=${literal(companyId)}));`)', '${literal(JSON.stringify(invoiceeSnapshot))}::jsonb);`)'],
+    ],
+  },
+  'scripts/ediel-prodat-mixed-native.test.ts': {
+    current: 'dd3c76ed20582497c1854dda41a68d30e22ba599a88ab7e11d4fabc326e220c6',
+    previous: '19d419cfc725193a95f0820584bf3ce9df1d5d19560be83971614feb23830ac8',
+    steps: [
+      ["grid_owner_id,environment_type,target_system,is_active,target_email) VALUES(${literal(routeId)},${literal(f.companyId)},'Synthetic mixed ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test','ediel',true,",
+        "grid_owner_id,environment_type,is_active,target_email) VALUES(${literal(routeId)},${literal(f.companyId)},'Synthetic mixed ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test',true,"],
+    ],
+  },
+  'scripts/fixtures/ediel-service-evidence-native.ts': {
+    current: 'daf2e0c4b036c30abc0b7075d444a5bb4e313460f572f30decb83e5182230df0',
+    previous: '47d92032e92af019f34e022de328b19db1cee7147b0e392c527d0769b66a40f4',
+    steps: [
+      ["grid_owner_id,environment_type,target_system,is_active,target_email) VALUES(${nativeEscoLiteral(ids.route)},${nativeEscoLiteral(ids.company)},'Synthetic ESCO permission route','metering_access',${nativeEscoLiteral(ids.grid)},'bilateral_test','ediel',true,",
+        "grid_owner_id,environment_type,is_active,target_email) VALUES(${nativeEscoLiteral(ids.route)},${nativeEscoLiteral(ids.company)},'Synthetic ESCO permission route','metering_access',${nativeEscoLiteral(ids.grid)},'bilateral_test',true,"],
+      ["(${nativeEscoLiteral(ids.ackRoute)},${nativeEscoLiteral(ids.company)},'Synthetic own ACK route','ediel_ack',${nativeEscoLiteral(ids.grid)},'bilateral_test','ediel',true,",
+        "(${nativeEscoLiteral(ids.ackRoute)},${nativeEscoLiteral(ids.company)},'Synthetic own ACK route','ediel_ack',${nativeEscoLiteral(ids.grid)},'bilateral_test',true,"],
+    ],
+  },
+}
+function reviewedNotNullFixture(file: string, bytes: Buffer) {
+  const reviewed = reviewedNotNullFixtureSteps[file]
+  if (!reviewed || sha256(bytes) !== reviewed.current) return bytes
+  let restored = bytes.toString('utf8')
+  for (const [current, previous] of reviewed.steps) {
+    if (restored.split(current).length !== 2) throw Error('fixture_reviewed_not_null_inverse_not_exact')
+    restored = restored.replace(current, previous)
+  }
+  if (sha256(restored) !== reviewed.previous) throw Error('fixture_reviewed_not_null_inverse_digest_mismatch')
+  return Buffer.from(restored)
+}
 function reviewedProducerFixture(file: string, bytes: Buffer) {
+  bytes = reviewedNotNullFixture(file, bytes)
   if (file === 'scripts/ediel-source-owner-native.config.ts') bytes = reviewedPoaConfig(bytes)
   if (file === '.github/workflows/ops-hardening.yml') bytes = reviewedStorageLifecycleWorkflow(bytes)
   // Model the exact reviewed default helper only. The optional public case
   // creator and its new native assertions confer no historical/current proof.
   if (file === 'scripts/helpers/ediel-normal-switch-native-fixture.ts') {
+    // R44.3 (20261222050000): produktionens spärr saknar 'ready', så fixturen anger 'queued'.
+    // Återspela bara den exakt granskade ändringen till den tidigare pinnade fixturen.
+    if (sha256(bytes) === '5904d084ddf9bc55cdbca07b039c7d28bb0578de11b4762755492c5dea5a5d70') {
+      bytes = Buffer.from(bytes.toString('utf8').replace("'switch','queued',", "'switch','ready',"))
+      if (sha256(bytes) !== 'a612294f72dcad820331fef0e15a3d966a4900908d161c60922ef0093dc117c3') throw Error('fixture_reviewed_queued_status_mismatch')
+    }
     // Replay only the pinned pre-H fixture in this simulated Git port.
     if (sha256(bytes) === 'a612294f72dcad820331fef0e15a3d966a4900908d161c60922ef0093dc117c3') {
       const prior = bytes.toString('utf8')
@@ -1066,10 +1131,12 @@ it.each([
   ['unreviewed compiler memory', (source: string) => source.replace('--max-old-space-size=8192', '--max-old-space-size=9000')],
   ['missing test compiler', (source: string) => source.replace('npm run typecheck:tests', 'true')],
   ['foreign storage wrapper pin', (source: string) => {
-    const pin = [workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent].find((candidate) => source.includes(candidate))!
+    const pin = [valueConstraintReplayPin, workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent].find((candidate) => source.includes(candidate))!
     return source.replaceAll(pin, pin.replace(/[0-9a-f]{64}/, 'c'.repeat(64)))
   }],
-  ['only one storage wrapper pin', (source: string) => source.includes(workspaceReplayPin)
+  ['only one storage wrapper pin', (source: string) => source.includes(valueConstraintReplayPin)
+    ? source.replace(valueConstraintReplayPin, workspaceReplayPin)
+    : source.includes(workspaceReplayPin)
     ? source.replace(workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent)
     : source.includes(reviewedWhiteLabelReplayPinCurrent)
     ? source.replace(reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent)
@@ -1085,7 +1152,7 @@ it.each([
 
 it('historical DDQ finite port restores only the exact reviewed source prerequisites', () => {
   const source = readFileSync('scripts/ediel-prodat-mixed-native.test.ts')
-  expect(sha256(source)).toBe('19d419cfc725193a95f0820584bf3ce9df1d5d19560be83971614feb23830ac8')
+  expect(sha256(source)).toBe('dd3c76ed20582497c1854dda41a68d30e22ba599a88ab7e11d4fabc326e220c6')
   expect(sha256(reviewedProducerFixture('scripts/ediel-prodat-mixed-native.test.ts', source)))
     .toBe('2fcdfcd2da03577614814c9d7b2d90886eb4e0a0bf8906defd6920ee2e2486a6')
 })
@@ -1117,7 +1184,8 @@ it.each([
 
 it('historical ESCO finite port restores only the reviewed fixture transformations', () => {
   const source = readFileSync('scripts/fixtures/ediel-service-evidence-native.ts')
-  expect(['47d92032e92af019f34e022de328b19db1cee7147b0e392c527d0769b66a40f4',
+  expect(['daf2e0c4b036c30abc0b7075d444a5bb4e313460f572f30decb83e5182230df0',
+    '47d92032e92af019f34e022de328b19db1cee7147b0e392c527d0769b66a40f4',
     'a7b505bdde36865baf098e4a2df86d5030e6341cc50602ad210967e80c92d261',
     '09b779f3e803d1e541f167d4bdb7b700e29a884c7356700dba3d1e565a4a6931',
     '5987a7db027c99efd353dd56a810d3c4fc96d3af1b4628a9fe1b50d25e1993e8',

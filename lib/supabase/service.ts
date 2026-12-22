@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { getSupabaseServiceEnv } from '@/lib/env/supabaseServer'
+import { protectedCustomerFetch } from '@/lib/customers/protectedCustomerMask'
 
 const { url, serviceRoleKey } = getSupabaseServiceEnv()
 // Public project URL captured from the exact settings used by this service client.
@@ -11,8 +12,9 @@ export const supabaseService = createClient(url, serviceRoleKey, {
     autoRefreshToken: false,
     detectSessionInUrl: false,
   },
+  // Hides protected customers from everything that is shown to a person.
+  global: { fetch: protectedCustomerFetch },
 })
-
 
 export function createSupabaseServiceRequestClient(input: {
   requestId: string
@@ -26,6 +28,7 @@ export function createSupabaseServiceRequestClient(input: {
       detectSessionInUrl: false,
     },
     global: {
+      fetch: protectedCustomerFetch,
       headers: {
         'x-request-id': input.requestId,
         'x-correlation-id': correlationId,

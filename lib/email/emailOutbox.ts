@@ -69,6 +69,8 @@ type EnqueueTenantEmailInput = {
 
 type ProcessTenantEmailOutboxInput = {
   companyId?: string | null;
+  /** Only this kind of e-mail. The ordinary cron drains every kind. */
+  emailType?: string;
   limit?: number;
 };
 
@@ -333,6 +335,7 @@ async function moveStaleProcessingToUncertain(input: ProcessTenantEmailOutboxInp
     .eq("status", "processing")
     .lt("locked_at", staleBefore)
   if (input.companyId) query = query.eq("company_id", input.companyId)
+  if (input.emailType) query = query.eq("email_type", input.emailType)
   const { error } = await query
   if (error && !["42P01", "42703", "PGRST205"].includes(error.code ?? "")) throw error
 }
@@ -349,6 +352,7 @@ async function loadDueRows(input: ProcessTenantEmailOutboxInput) {
     .limit(parseLimit(input.limit));
 
   if (input.companyId) query = query.eq("company_id", input.companyId);
+  if (input.emailType) query = query.eq("email_type", input.emailType);
 
   const { data, error } = await query;
   if (error) throw error;

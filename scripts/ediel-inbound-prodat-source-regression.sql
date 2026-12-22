@@ -21,7 +21,7 @@ begin
  end if;
  insert into public.ediel_messages(company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,immutable_payload_hash,message_received_at,created_at,
    canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot)
- values(company,env,'inbound',standard,family,case when family='PRODAT' then 'Z04' else null end,'received',payload,supplied_hash,'2026-09-21T12:00:00Z','2026-09-21T12:00:00Z',
+ values(company,env,'inbound',standard,family,case family when 'PRODAT' then 'Z04' else family end,'received',payload,supplied_hash,'2026-09-21T12:00:00Z','2026-09-21T12:00:00Z',
    selected_pack.id,selected_profile.profile_key,selected_profile.id,case when family='PRODAT' then selected_pack.guide_version||':r'||selected_pack.guide_revision else null end,
    selected_pack.source_hash,coalesce(selected_profile.profile,'{}'::jsonb))
  returning id into result;
@@ -97,9 +97,13 @@ begin
  update public.ediel_messages set message_standard='edifact',raw_payload='later extracted source' where id=row_id;
  insert into source_results select 'email-diagnostic-reparse-not-retroactively-sealed',raw_payload='later extracted source' and immutable_payload_hash is null from public.ediel_messages where id=row_id;
 
- row_id:=pg_temp.source_row('00000000-0000-4000-8000-00000000c001','test','APERAK','unsealed ACK');
- update public.ediel_messages set raw_payload='ACK compatibility control' where id=row_id;
- insert into source_results select 'non-PRODAT-unchanged',raw_payload='ACK compatibility control' and immutable_payload_hash is null from public.ediel_messages where id=row_id;
+ row_id:=pg_temp.source_row('00000000-0000-4000-8000-00000000c001','test','DELFOR','unsealed DELFOR');
+ update public.ediel_messages set raw_payload='DELFOR compatibility control' where id=row_id;
+ insert into source_results select 'non-PRODAT-unchanged',raw_payload='DELFOR compatibility control' and immutable_payload_hash is null from public.ediel_messages where id=row_id;
+
+ -- message_code is required (20261223900000), so a received ACK is always sealed by its own authority.
+ row_id:=pg_temp.source_row('00000000-0000-4000-8000-00000000c001','test','APERAK','received ACK');
+ insert into source_results select 'received-ack-sealed-on-insert',coalesce(immutable_payload_hash=encode(extensions.digest('received ACK','sha256'),'hex'),false) from public.ediel_messages where id=row_id;
 
  row_id:=pg_temp.source_row('00000000-0000-4000-8000-00000000c001','test','APERAK','previously sealed',encode(extensions.digest('previously sealed','sha256'),'hex'));
  rejected:=false;
@@ -134,8 +138,8 @@ do $$
 declare failed text; total integer;
 begin
  select count(*),string_agg(name,', ' order by name) filter(where not passed) into total,failed from source_results;
- if total<>62 then raise exception 'PRODAT_SOURCE_TEST_INVENTORY:%',total; end if;
+ if total<>63 then raise exception 'PRODAT_SOURCE_TEST_INVENTORY:%',total; end if;
  if failed is not null then raise exception 'PRODAT_SOURCE_BEHAVIOR_FAILURE:%',failed; end if;
- raise notice 'PRODAT_SOURCE_STORAGE_REGRESSION: 62/62 PASS';
+ raise notice 'PRODAT_SOURCE_STORAGE_REGRESSION: 63/63 PASS';
 end $$;
 rollback;

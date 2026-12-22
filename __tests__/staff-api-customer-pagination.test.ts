@@ -27,7 +27,7 @@ beforeEach(() => {
     const call: typeof calls[number] = { table, filters: [] }
     calls.push(call)
     const q: Record<string, unknown> = {}
-    for (const method of ['not', 'or', 'order', 'range', 'limit']) q[method] = () => q
+    for (const method of ['not', 'or', 'order', 'range', 'limit', 'is']) q[method] = () => q
     q.select = (columns: string) => { call.columns = columns; return q }
     const { filters } = call
     q.eq = (key: string, value: unknown) => { filters.push([key, value]); return q }
@@ -84,7 +84,9 @@ describe('mandatory company staff customer pagination', () => {
     expect(rpc).toHaveBeenCalledExactlyOnceWith('gridex_staff_customer_search_v1', {
       p_company_id: A, p_query: 'customer', p_page: 2, p_page_size: 2, p_status: 'active', p_customer_type: 'private',
     })
-    expect(calls.map(call => call.table)).toEqual(['customers'])
+    // R19: the second read is the company's register of restricted customers, never more customer data.
+    expect(calls.map(call => call.table)).toEqual(['customers', 'customer_protected_identities'])
+    expect(calls[1]).toMatchObject({ columns: 'customer_id', filters: [['company_id', A]] })
     expect(calls[0].filters).toEqual([['company_id', A], ['id', [NEW, OLD]]])
     expect(calls[0].columns?.split(',')).toEqual([
       'id', 'customer_type', 'status', 'first_name', 'last_name', 'full_name', 'company_name', 'email', 'phone',

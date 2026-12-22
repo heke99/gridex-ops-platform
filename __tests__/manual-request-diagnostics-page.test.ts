@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   calls: [] as string[],
   failedTable: null as string | null,
   empty: false,
+  undecided: [] as { id: string; received_at: string }[],
   guard: vi.fn(async () => ({ email: 'admin@example.test' })),
   testAiConnection: vi.fn(),
 }))
@@ -17,6 +18,8 @@ vi.mock('@/app/admin/manual-requests/ManualMailAiReading', () => ({ default: () 
 vi.mock('@/lib/customers/facilityRequestDiagnostics', () => ({ readFacilityRequestDiagnostics: async () => new Map() }))
 vi.mock('@/lib/supabase/server', () => ({
   createSupabaseServerClient: async () => ({
+    // R19: messages hidden from a reader without the permission. Time and reference only.
+    rpc: async () => ({ data: state.undecided, error: null }),
     from(table: string) {
       state.calls.push(table)
       const rows: Record<string, unknown[]> = {
@@ -46,6 +49,7 @@ beforeEach(() => {
   state.calls = []
   state.failedTable = null
   state.empty = false
+  state.undecided = []
   state.guard.mockClear()
   state.testAiConnection.mockClear()
   vi.stubGlobal('React', React)
@@ -109,4 +113,11 @@ it('reports unavailable outbox evidence without hiding the request or inbound ma
   expect(html).toContain('Utgående mejl kunde inte läsas.')
   expect(html).toContain('role="alert"')
   expect(html).not.toContain('Synthetic database detail')
+})
+
+it('visar ett meddelande som väntar på en behörig handläggare med bara tid och referens', async () => {
+  state.undecided = [{ id: 'abcdef01-0000-4000-8000-000000000001', received_at: '2026-12-22T08:00:00Z' }]
+  const html = await renderPage()
+  expect(html).toContain('Väntar på behörig handläggare')
+  expect(html).toContain('2026-12-22 09:00 · referens abcdef01')
 })

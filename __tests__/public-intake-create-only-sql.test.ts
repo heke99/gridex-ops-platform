@@ -80,7 +80,7 @@ function intakeCommand(customer: Row, facilityId = '735999000000000006'): Row {
     existing_customer_id: null,
     customer: { customer_type: 'private', status: 'draft', full_name: 'Formulär Person', email: 'formular@example.invalid', source: 'external_contract_intake', ...customer },
     site: { facility_id: facilityId, status: 'draft', street: 'Formulärgatan 1' },
-    metering_point: { meter_point_id: facilityId, status: 'draft' },
+    metering_point: { meter_point_id: facilityId, metering_point_id: facilityId, status: 'draft' },
     application: { source_record_type: 'external_contract_intake', source_record_id: `intake-${sequence}` },
   }
 }

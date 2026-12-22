@@ -7,6 +7,7 @@
 // then re-sends the remaining commands as a new atomic batch. Drives the real engine; its batch RPC is the real
 // gridex_store_billing_underlay_batch + gridex_store_billing_underlay from supabase/schema.sql in PGlite
 // (harness adapted from billing-term0203-zero-consumption-readiness.test.ts). Finite ports as there.
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
@@ -112,19 +113,21 @@ async function generate() {
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const migration = readFileSync('supabase/migrations/20261205160000_term0105_price_basis_contract_scope.sql', 'utf8')
-function schemaFunction(name: string, delimiter: string) {
-  const start = schema.indexOf(`CREATE FUNCTION ${name}(`)
-  const end = schema.indexOf(`\n${delimiter}`, start)
+function schemaFunction(name: string, delimiter: string, source = schema) {
+  const start = source.indexOf(`CREATE FUNCTION ${name}(`)
+  const end = source.indexOf(`\n${delimiter}`, start)
   if (start < 0 || end < 0) throw new Error(`Missing function definition for ${name}`)
-  return schema.slice(start, end + delimiter.length + 1)
+  return source.slice(start, end + delimiter.length + 1)
 }
 const OLD_RAISE = ` THEN RAISE EXCEPTION 'billing_underlay_supply_contract_price_basis_required' USING ERRCODE='23514'; END IF;`
 const NEW_RAISE = ` THEN RAISE EXCEPTION 'billing_underlay_supply_contract_price_basis_required' USING ERRCODE='23514',
   DETAIL=jsonb_build_object('companyId',p_company_id,'contractId',p_underlay->>'contract_id','reason','supply_contract_price_basis')::text; END IF;`
 const PRE_SHA = '24da325a8f33097bba221deece88be7d42bd3ad0d6343eca44f7f66beeab6240'
 const POST_SHA = 'ce260ffd83523b045e1d42b8b3c459c158aae648ce0cacc186df5ae3078d106f'
-// Current main body, or the main body rebuilt from a later capture that already holds the forward.
-const storePre = schemaFunction('public.gridex_store_billing_underlay', 'END $_$;').replace(NEW_RAISE, OLD_RAISE)
+// The main body rebuilt from a capture that holds the forward but not PR #1607, which later extends the store.
+const storeCaptureRef = '9fc7e8fad0d10acb78f02aa4e794fd726a932861'
+const storeCapture = execFileSync('git', ['show', `${storeCaptureRef}:supabase/schema.sql`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+const storePre = schemaFunction('public.gridex_store_billing_underlay', 'END $_$;', storeCapture).replace(NEW_RAISE, OLD_RAISE)
 const sha = (value: string) => createHash('sha256').update(value).digest('hex')
 
 let db: PGlite
@@ -180,6 +183,8 @@ beforeAll(async () => {
     create function gridex_billing_source.bases_v1(uuid, uuid[], boolean, boolean) returns jsonb language sql as $$
       select coalesce(jsonb_agg(gridex_billing_source.basis_v1($1, id) order by ord), '[]') from unnest($2) with ordinality u(id, ord)$$;
     create function gridex_billing_source.basis_entry_v1(jsonb) returns jsonb language sql as $$select $1$$;
+    -- No earlier underlay exists here, so the batch replaces none. Replacement is proven in the r443 billing suites.
+    create function gridex_billing_source.replace_before_batch_v1(uuid, jsonb, uuid) returns uuid[] language sql as $$select '{}'::uuid[]$$;
     create function extensions.digest(bytea, text) returns bytea language sql as $$select sha256($1) where $2='sha256'$$;
     create function gridex_billing_source.gridex_store_billing_underlay_before_source_v2(uuid,jsonb,jsonb,uuid) returns uuid language sql as $$
       insert into public.billing_underlays(company_id,customer_id,metering_point_id,underlay_year,underlay_month,billing_period_start,billing_period_end,energy_direction,supply_period_id,total_kwh,payload,contract_id)
@@ -278,6 +283,12 @@ describe('TERM01.05 price basis refusal isolates the contract, not the batch', (
     expect(await storeSha()).toBe(POST_SHA)
     await db.exec(storePre.replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION').replace("ERRCODE='23514'; END IF;\n legal_basis", "ERRCODE='23514'; END IF;\n  legal_basis"))
     await expect(applyMigration()).rejects.toThrow(/term0105_store_billing_underlay_precondition_failed/)
+  })
+
+  it('keeps the contract named in DETAIL in the current store', () => {
+    const current = schemaFunction('public.gridex_store_billing_underlay', 'END $_$;')
+    expect(current).toContain(NEW_RAISE)
+    expect(current).not.toContain(OLD_RAISE)
   })
 
   it('pins the reviewed body transformation', () => {

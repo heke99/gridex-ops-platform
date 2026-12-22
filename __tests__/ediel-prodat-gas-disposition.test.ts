@@ -73,6 +73,9 @@ it('a full97A EL original cannot bypass canonical current-source qualification o
   }
   return readMissingSource(name,args)
  })
+ // The end user party requires the protection read (R19); no other table may be reached.
+ const empty={select:()=>empty,eq:()=>empty,is:()=>empty,or:()=>empty,limit:async()=>({data:[],error:null})}
+ io.from.mockImplementation(((table:string)=>{expect(['customer_protected_identities','customers']).toContain(table);return empty}) as never)
  // Complete physical EL source. Physical validity and caller register facts
  // cannot grant persisted canonical source qualification for this send.
  // Keep required field242 (first7110) and omit forbidden field506
@@ -86,7 +89,8 @@ it('a full97A EL original cannot bypass canonical current-source qualification o
  }})
  await expect(sendEdielMessageViaSmtp({...source,direction:'outbound',parsed_payload:{prodatEngine:{registerEvidence}},receiver_email:'synthetic@example.test',communication_route_id:'route'},{actorUserId:'00000000-0000-4000-8000-000000000003'})).rejects.toThrow('CANONICAL_RULE_PACK_EVIDENCE_NOT_ACTIVE')
  expect(io.rpc.mock.calls.map(([name])=>name)).toEqual(['gridex_ediel_accepted_transport_projection_v1','ediel_customer_masterdata_message_basis_v1','gridex_ediel_negative_fixture_read_v1'])
- expectNoTransportWork()
+ for(const mock of [io.provider,io.route,io.event,io.update])expect(mock).not.toHaveBeenCalled()
+ io.from.mockReset().mockImplementation(()=>{throw new Error('UNEXPECTED_DB')})
 })
 it('a current masterdata source refusal holds unchanged GAS bytes after saved-acceptance lookup and before every external effect',async()=>{
  const message=row(payload('Z04','Z70',[],'gas'),'outbound'),original=message.raw_payload

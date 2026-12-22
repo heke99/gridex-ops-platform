@@ -1,7 +1,9 @@
 import { messageForRequestType } from '@/lib/ediel/messageSemantics'
-import { evaluateRule, getRule } from '@/lib/ediel/rules/registry'
+import { evaluateRule, getRule, param } from '@/lib/ediel/rules/registry'
+import { provenReception, readZ03lEvidence, type Z03lReception } from '@/lib/ediel/operations/z03lDeadlineWatch'
 import { supabaseService } from '@/lib/supabase/service'
 import { edielAckDeadlineMinutesAt, edielAckDeadlineShortestMinutes } from '@/lib/ediel/ackDeadline'
+import { preserveFraction } from '@/lib/ediel/sla/ackFollowUp'
 import { instantMicros } from '@/lib/time/instantMicros'
 import { stockholmLocalToUtc } from '@/lib/time/stockholm'
 
@@ -16,7 +18,7 @@ const Z03_REQUEST_TYPES = ['supplier_switch', 'customer_and_supplier_change', 'm
 type OverdueMonitor = 'ack_overdue' | 'z04_overdue' | 'z14_overdue'
 // The registry-driven watch functions are newer than the generated database
 // types; their arguments are validated by the functions themselves.
-type WatchRpc = 'gridex_z04l_watch_candidates_v1' | 'gridex_record_z04l_overdue_task_v1' | 'gridex_record_z04l_anchor_missing_task_v1'
+type WatchRpc = 'gridex_z04l_watch_candidates_v1' | 'gridex_record_z04l_overdue_task_v1' | 'gridex_record_z04l_overdue_task_v2' | 'gridex_record_z04l_anchor_missing_task_v1'
   | 'gridex_ediel_z14_reminders_v1' | 'gridex_ediel_close_z14_reminder_v1'
 function watchRpc(name: WatchRpc, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }> {
   const call = supabaseService.rpc.bind(supabaseService) as unknown as (name: WatchRpc, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
@@ -65,10 +67,12 @@ function z04lRequestTypes(): string[] {
 type Z04lOutcome = 'created' | 'existing' | 'skipped' | 'failed' | 'write_failed'
 
 /**
- * Z04L-bevakningen: fristen räknas av regelregistret (Z04L-FRIST) från
- * leveranstiden för Z03L, med perioden och läget vid leveranstiden. Bara Z03L
- * bevakas; avvisade och återtagna Z03L har databasfrågan redan filtrerat bort.
- * En rad utan leveranstid räknas som misslyckad och får en manuell uppgift.
+ * Z04L-bevakningen: fristen räknas av regelregistret (Z04L-FRIST) från den
+ * mottagning som nätföretagets egen kvittens styrker (T25/J02), med perioden och
+ * läget vid den tidpunkten. Utan styrkt mottagning räknas den från leveranstiden
+ * och märks som uppskattad. Bara Z03L bevakas; avvisade och återtagna Z03L har
+ * databasfrågan redan filtrerat bort. En rad utan leveranstid räknas som
+ * misslyckad och får en manuell uppgift.
  */
 async function recordZ04lOverdue(row: Row, checkedAt: string): Promise<Z04lOutcome> {
   const companyId = text(row.company_id), requestId = text(row.id), sentAt = text(row.sent_at)
@@ -78,6 +82,15 @@ async function recordZ04lOverdue(row: Row, checkedAt: string): Promise<Z04lOutco
     if (error) console.warn('[inbound-overdue] Kunde inte spara Z04L-uppgift för saknad leveranstid', error)
     return error ? 'write_failed' : 'failed'
   }
+  let reception: Z03lReception | null = null
+  try {
+    const evidence = await readZ03lEvidence(companyId, requestId)
+    reception = evidence ? provenReception(evidence) : null
+  } catch (error) {
+    // Bevakningen faller tillbaka på den uppskattade fristen i stället för att utebli.
+    console.warn('[inbound-overdue] Nätföretagets mottagning av Z03L kunde inte läsas', requestId, error)
+  }
+  const anchorAt = reception?.at ?? sentAt
   let result: ReturnType<typeof evaluateRule>
   try {
     result = evaluateRule('Z04L-FRIST', {
@@ -85,14 +98,21 @@ async function recordZ04lOverdue(row: Row, checkedAt: string): Promise<Z04lOutco
       z03lStatus: 'aktiv',
       z04lMottagenAt: null,
       kontrolleradAt: checkedAt,
-    }, sentAt)
+    }, anchorAt)
   } catch (error) {
     console.warn('[inbound-overdue] Z04L-fristen kunde inte räknas', requestId, error)
     return 'failed'
   }
-  if (result.utfall.status !== 'fail') return 'skipped'
-  const { data, error } = await watchRpc('gridex_record_z04l_overdue_task_v1', {
-    p_company_id: companyId, p_request_id: requestId, p_checked_at: checkedAt, p_due_at: String(result.utfall.detalj?.fristTill),
+  const until = result.utfall.detalj?.fristTill
+  if ((result.utfall.status !== 'fail' && result.utfall.status !== 'pending') || typeof until !== 'string') return 'skipped'
+  // Registret räknar i millisekunder. En timfrist behåller ankarets mikrosekunder, så att
+  // exakt 24 timmar är i tid och en mikrosekund senare är för sent.
+  const dueAt = param('Z04L-FRIST', 'enhet', anchorAt) === 'timmar' ? preserveFraction(new Date(until), anchorAt) : until
+  const due = instantMicros(dueAt), checked = instantMicros(checkedAt)
+  if (due === null || checked === null || checked <= due) return 'skipped'
+  const { data, error } = await watchRpc(reception ? 'gridex_record_z04l_overdue_task_v2' : 'gridex_record_z04l_overdue_task_v1', {
+    ...(reception ? { p_anchor_at: reception.at, p_anchor_message_id: reception.messageId } : {}),
+    p_company_id: companyId, p_request_id: requestId, p_checked_at: checkedAt, p_due_at: dueAt,
     p_rule_id: result.ruleId, p_edition_hash: result.editionHash,
     p_period_from: result.period.giltigFran, p_period_mode: result.period.lage,
   })

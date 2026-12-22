@@ -46,7 +46,7 @@ it.each(['metering_market_data_autopilot_v1', 'staff_bulk_metering_v1'])('accept
 
 it('preserves ordinary and calendar requests', async () => {
   for (const key of [null, 'customer_document_e73_calendar_v1:doc', 'batch2c:meter-values:point']) {
-    expect((await insert({ company_id: company, automation_key: key })).rows).toHaveLength(1)
+    expect((await insert({ company_id: company, customer_id: other, automation_key: key })).rows).toHaveLength(1)
   }
 })
 
