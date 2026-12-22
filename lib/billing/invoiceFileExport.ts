@@ -1,4 +1,5 @@
 import { readFrozenInvoiceDelivery } from '@/lib/billing/invoiceDistribution'
+import { contractWithPeriodPrice } from '@/lib/billing/renewedContractTerms'
 import type { InvoiceLegalLine } from '@/lib/billing/invoiceLegalInformation'
 import { createHash, randomUUID } from 'node:crypto'
 import {
@@ -518,7 +519,8 @@ function buildElectricity(input: {
     reconciliation: buildReconciliation(input.underlay),
     facility_count: facilities.length,
     facilities,
-    contract: buildContract(input.contract ?? null, input.invoiceDate),
+    // A renewed contract is shown with the price and type this period was priced with.
+    contract: buildContract(input.contract ? contractWithPeriodPrice(input.contract, input.underlay.pricing_snapshot) : null, input.invoiceDate),
     average_price_ore_per_kwh: kwh !== 0 ? Math.round((amountExVat / kwh) * 10000) / 100 : null,
   }
 }

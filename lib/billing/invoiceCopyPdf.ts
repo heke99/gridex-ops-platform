@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { buildLinesPdfBuffer, customerContractTypeLabel, wrapPdfLines, type PdfLine } from '@/lib/customer-contracts/agreementPdf'
 import type { FrozenGroupInvoiceDocument } from '@/lib/billing/frozenGroupInvoiceDocument'
 import { stableSnapshotJson } from '@/lib/billing/invoiceApprovalSnapshot'
+import { contractWithPeriodPrice } from '@/lib/billing/renewedContractTerms'
 import { consumerPriceLines, describedWithTerm, orePerKwh } from '@/lib/billing/consumerPriceDisplay'
 import { ESTIMATED_INVOICE_NOTICE, ESTIMATED_INVOICE_TITLE, hasEstimatedConsumption } from '@/lib/billing/estimatedConsumptionText'
 import { isConsumerInvoiceCustomer } from '@/lib/billing/invoicePaymentPeriod'
@@ -112,6 +113,8 @@ export type InvoiceCopyInput = {
   seller: InvoiceCopySeller
   /** Customer identity for invoices approved before the approval snapshot existed. */
   customer?: Row | null
+  /** The price version the invoice's period was priced with (billing_underlays.pricing_snapshot). */
+  periodPricing?: Row | null
   /** Credit notes deducted on this invoice and the stored amount to pay (QB6-4); never derived here. */
   deductions?: InvoiceCopyDeduction[]
   creditDeductedIncVat?: unknown
@@ -176,7 +179,8 @@ export function buildInvoiceCopyLines(input: InvoiceCopyInput): PdfLine[] {
     deliveryMethod: null })
   const site = snapshot && isRow(snapshot.site) ? snapshot.site : null
   const meteringPoint = snapshot && isRow(snapshot.metering_point) ? snapshot.metering_point : null
-  const contract = snapshot && isRow(snapshot.contract) ? snapshot.contract : null
+  // A renewed contract keeps its signed row; the invoice says the type its period was priced with.
+  const contract = snapshot && isRow(snapshot.contract) ? contractWithPeriodPrice(snapshot.contract, input.periodPricing) : null
 
   const lines: PdfLine[] = []
   const push = (value: string, style: PdfLine['style'] = 'body') => lines.push({ text: value, style })
