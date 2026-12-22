@@ -61,6 +61,23 @@ describe('company owner in the native staff policy', () => {
     expect(await permissions(company, owner)).toEqual([])
     await db.exec(`UPDATE company_memberships SET status='active',is_active=true WHERE user_id='${owner}'`)
   })
+  it.each([
+    ['an invitation that is not accepted', `UPDATE company_memberships SET accepted_at=null WHERE user_id='${owner}'`, `UPDATE company_memberships SET accepted_at=now() WHERE user_id='${owner}'`],
+    ['a banned account', `UPDATE auth.users SET banned_until=now()+interval '1 day' WHERE id='${owner}'`, `UPDATE auth.users SET banned_until=null WHERE id='${owner}'`],
+    ['a deleted account', `UPDATE auth.users SET deleted_at=now() WHERE id='${owner}'`, `UPDATE auth.users SET deleted_at=null WHERE id='${owner}'`],
+    ['a profile that is not active', `UPDATE user_profiles SET user_status='disabled' WHERE id='${owner}'`, `UPDATE user_profiles SET user_status='active' WHERE id='${owner}'`],
+  ])('gives the owner nothing with %s', async (_reason, stop, restore) => {
+    await db.exec(stop)
+    expect(await permissions(company, owner)).toEqual([])
+    await db.exec(restore)
+    expect(await permissions(company, owner)).toEqual(await permissions(company, admin))
+  })
+  it('applies a current deny in the override table to the owner, and not an expired one', async () => {
+    await db.exec(`INSERT INTO user_permission_overrides VALUES('${company}','${owner}','cases.write','deny',true,now()-interval '1 day',null),
+      ('${company}','${owner}','cases.read','deny',true,now()-interval '2 days',now()-interval '1 day')`)
+    expect(await permissions(company, owner)).toEqual((await permissions(company, admin)).filter(key => key !== 'cases.write'))
+    await db.exec('DELETE FROM user_permission_overrides')
+  })
   it('removes permissions that are inactive in the catalogue from the owner, as for the administrator', async () => {
     const denied = async (userId: string) => (await db.query('SELECT * FROM public.gridex_staff_permission_overrides_v1($1,$2) ORDER BY 1', [company, userId])).rows
     expect(await denied(owner)).toEqual([])
