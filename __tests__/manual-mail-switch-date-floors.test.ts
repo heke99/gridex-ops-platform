@@ -6,6 +6,15 @@ afterEach(() => vi.useRealTimers())
 // EU 2026/855 bilaga tabell III.1 steg 1.2–1.4 (V46-EU-R21, V46-EU-R23): the
 // current supplier's contract end, notice period and earliest start are
 // information (currentSupplierDates) and never move a normal switch's start.
+describe('another customer until a confirmed day', () => {
+  const base = { requestType: 'move_in', today: '2026-12-22', previousCustomerEarliestStartDate: '2027-01-11' }
+  it('keeps a later start and moves an earlier or missing one to the day after the end', () => {
+    expect(calculateEarliestSwitchStartDate({ ...base, requestedStartDate: '2027-01-15' })).toMatchObject({ effectiveStartDate: '2027-01-15', requestedHonored: true })
+    expect(calculateEarliestSwitchStartDate({ ...base, requestedStartDate: '2027-01-05' })).toMatchObject({ effectiveStartDate: '2027-01-11', requestedTooEarly: true, reason: expect.stringMatching(/tidigare kundens leveransslut/) })
+    expect(calculateEarliestSwitchStartDate(base).effectiveStartDate).toBe('2027-01-11')
+  })
+})
+
 describe('supplier reply switch-date floors', () => {
   it.each([
     ['30 dagar', '2027-03-02'],

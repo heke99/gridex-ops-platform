@@ -86,6 +86,8 @@ function createSwitchRow(args: MemoryRow) {
 
 /** gridex_apply_waiting_facility_claims_v1: the claim is met when the other customer's supply has ended. */
 let otherSupplyEnded = false
+/** gridex_supply_start_after_other_customer_v1 */
+let afterOtherCustomer: MemoryRow = {}
 function applyClaim(args: MemoryRow) {
   const row = io.db.rows('customer_sites').find((candidate) => candidate.id === args.p_site_id && candidate.company_id === args.p_company_id)
   if (row && otherSupplyEnded) Object.assign(row, { facility_id: row.claimed_facility_id, claimed_facility_id: null })
@@ -111,11 +113,12 @@ async function runQueuedSwitchJobs() {
 }
 
 beforeEach(() => {
+  afterOtherCustomer = { open: false, earliestStartDate: null }
   vi.useFakeTimers({ now: TODAY, toFake: ['Date'] })
   vi.clearAllMocks()
   io.db = createMemorySupabase({ rpc: { canonical_onboard_customer_graph: onboard, gridex_actor_has_company_permission: () => true, gridex_refresh_customer_process_summary: () => null,
     gridex_create_supplier_switch_v1: createSwitchRow, gridex_commit_customer_site_address: commitAddress, gridex_can_write_company: () => true, gridex_register_contract_sales_channel_v1: () => ({ id: id(95), customer_kind: 'consumer' }),
-    gridex_new_public_resource_reference: (args: MemoryRow) => `${args.p_prefix}_${randomUUID()}`, gridex_assert_contract_permission: () => null, gridex_manual_supplier_start_floor_v1: () => null, gridex_apply_waiting_facility_claims_v1: applyClaim } })
+    gridex_new_public_resource_reference: (args: MemoryRow) => `${args.p_prefix}_${randomUUID()}`, gridex_assert_contract_permission: () => null, gridex_manual_supplier_start_floor_v1: () => null, gridex_apply_waiting_facility_claims_v1: applyClaim, gridex_supply_start_after_other_customer_v1: () => afterOtherCustomer } })
   io.db.client.auth.getUser = (async () => ({ data: { user: { id: ACTOR } }, error: null })) as never
   const row = (table: string, values: MemoryRow) => io.db.rows(table).push(values)
   row('companies', { id: COMPANY, name: 'Syntetisk Elhandel AB', org_number: '556036-0793', status: 'active', is_active: true })
@@ -340,6 +343,28 @@ describe('anläggningen har en annan kunds leverans', () => {
     expect(await runQueuedAgain()).toMatchObject({ status: 'completed' })
     expect(site()).toMatchObject({ facility_id: FACILITY, claimed_facility_id: null })
     expectSwitchSent('switch', '2027-02-01')
+  })
+
+  it('a confirmed end that has not come: the switch is sent now and starts the day after it', async () => {
+    afterOtherCustomer = { open: false, earliestStartDate: '2027-02-15' }
+    await register()
+    expect(await contractIsSigned()).toMatchObject({ status: 'completed' })
+    expectSwitchSent('switch', '2027-02-15')
+  })
+
+  it('without a confirmed end the switch is held and never sent, and its text does not mention another customer', async () => {
+    afterOtherCustomer = { open: true, earliestStartDate: null }
+    await register()
+    await contractIsSigned()
+    expect(requests()).toMatchObject([{ status: 'manual_followup_required', lifecycle_blocked: true, lifecycle_block_source: 'facility_waiting_for_previous_customer' }])
+    expect(JSON.stringify(requests()[0])).not.toContain('annan kund')
+    expect(io.z03).not.toHaveBeenCalled()
+
+    // The end is confirmed: the same switch is released with the first free day.
+    afterOtherCustomer = { open: false, earliestStartDate: '2027-02-15' }
+    expect(await runQueuedAgain()).toMatchObject({ status: 'completed' })
+    expect(requests()).toMatchObject([{ lifecycle_blocked: false, requested_start_date: '2027-02-15' }])
+    expect(io.z03).toHaveBeenCalledTimes(1)
   })
 
   it('every other entry stops with the same advice', async () => {

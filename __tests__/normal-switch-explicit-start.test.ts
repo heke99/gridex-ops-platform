@@ -96,6 +96,7 @@ function installFiniteSqlPort(){
    Object.assign(source,{processing_state:'applied',extracted_payload:{...sourcePayload,manual_automation:{sourceHash:HASH,application:structuredClone(application)}}})
    return {data:{ok:true,applied:true,complete:true,customerId:CU,customerSiteId:SI},error:null}
   }
+  if(name==='gridex_supply_start_after_other_customer_v1')return {data:{open:false,earliestStartDate:null},error:null}
   expect(args.p_customer_id).toBe(CU);expect(args.p_site_id).toBe(SI)
   const snapshot=manualTerms()
   if(name==='gridex_manual_supplier_start_floor_v1')return {data:record(snapshot.terms).effectiveStartDate,error:null}

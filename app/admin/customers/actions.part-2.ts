@@ -476,7 +476,7 @@ export async function findMatchingSites(params: {
       customerId: typeof row.customer_id === "string" ? row.customer_id : null,
       siteId: typeof row.id === "string" ? row.id : null,
       matchType: "facility_id",
-      message: `Anläggnings-ID ${facilityId} finns redan på en kund i bolaget. Flyttar den nya kunden in eller tar över väntar bytet tills den andra leveransen har slutat.`,
+      message: `Anläggnings-ID ${facilityId} finns redan på en kund i bolaget. Flyttar den nya kunden in eller tar över väntar bytet tills den andra leveransens slutdatum är bekräftat.`,
     }));
   } catch (error) {
     if (databaseObjectMissing(error)) return [];
@@ -536,7 +536,7 @@ export async function findMatchingMeteringPoints(params: {
       siteId: typeof row.site_id === "string" ? row.site_id : null,
       meteringPointId: typeof row.id === "string" ? row.id : null,
       matchType: "meter_point_id",
-      message: `Mätpunkts-ID ${meterPointId} finns redan på en kund i bolaget. Flyttar den nya kunden in eller tar över väntar bytet tills den andra leveransen har slutat.`,
+      message: `Mätpunkts-ID ${meterPointId} finns redan på en kund i bolaget. Flyttar den nya kunden in eller tar över väntar bytet tills den andra leveransens slutdatum är bekräftat.`,
     }));
   } catch (error) {
     if (databaseObjectMissing(error)) return [];

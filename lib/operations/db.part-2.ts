@@ -9,6 +9,7 @@ import { calculateEarliestSwitchStartDate } from "@/lib/operations/switchStartDa
 import {
   resolveSupplyStartWithdrawalFloor, supplyStartWithdrawalEvidence, SUPPLY_START_WITHDRAWAL_CHECK_UNAVAILABLE,
 } from "@/lib/customer-operations/supplyStartWithdrawalHold"
+import { FACILITY_WAITING_CODE, FACILITY_START_REVIEW_MESSAGE, supplyStartAfterOtherCustomer } from "@/lib/customers/facilityHolder"
 import { strictIsoDate } from "@/lib/time/stockholm"
 import {
   getSupplierSwitchActivationReadiness, getVerifiedSupplierSwitchActivationReadiness, stockholmMarketDate,
@@ -670,6 +671,11 @@ export async function createSupplierSwitchRequest(
     siteId: params.site.id,
     contractId: params.contractId ?? null,
   });
+  // Another customer's supply at the point: its confirmed end is a floor, so the
+  // switch can be sent in advance and never overlaps. Without one it is held.
+  const otherCustomer = await supplyStartAfterOtherCustomer({
+    companyId: switchCompanyId, customerId: params.readiness.customerId, meteringPointId: params.meteringPoint.id,
+  });
   const startDateCalculation = calculateEarliestSwitchStartDate({
     requestType: params.requestType,
     requestedStartDate: params.requestedStartDate,
@@ -679,6 +685,7 @@ export async function createSupplierSwitchRequest(
     moveInDate: switchSite.move_in_date ?? null,
     marketLeadDays: switchPolicy.marketLeadDays,
     withdrawalEarliestStartDate: withdrawalFloor.earliestStartDay,
+    previousCustomerEarliestStartDate: otherCustomer.earliestStartDate,
   });
   const effectiveRequestedStartDate = startDateCalculation.effectiveStartDate;
   const supplyStartWithdrawalHold = supplyStartWithdrawalEvidence({
@@ -708,8 +715,11 @@ export async function createSupplierSwitchRequest(
   if (withdrawalFloor.unavailable && !businessBlockers.some((blocker) => blocker.code === SUPPLY_START_WITHDRAWAL_CHECK_UNAVAILABLE)) {
     businessBlockers.push({ code: SUPPLY_START_WITHDRAWAL_CHECK_UNAVAILABLE, message: withdrawalFloor.reason });
   }
+  if (otherCustomer.blocked && !businessBlockers.some((blocker) => blocker.code === FACILITY_WAITING_CODE)) {
+    businessBlockers.push({ code: FACILITY_WAITING_CODE, message: FACILITY_START_REVIEW_MESSAGE });
+  }
   const primaryBusinessBlocker = businessBlockers[0] ?? null;
-  const initialStatus: SupplierSwitchRequestStatus = withdrawalFloor.unavailable
+  const initialStatus: SupplierSwitchRequestStatus = withdrawalFloor.unavailable || otherCustomer.blocked
     ? "manual_followup_required"
     : params.initialStatus ?? (primaryBusinessBlocker ? "manual_followup_required" : "queued");
 
@@ -770,7 +780,7 @@ export async function createSupplierSwitchRequest(
       currentSupplierInformationUnavailable,
       businessBlockers,
     },
-    lifecycle_blocked: withdrawalFloor.unavailable || (params.lifecycleBlocked ?? Boolean(primaryBusinessBlocker)),
+    lifecycle_blocked: withdrawalFloor.unavailable || otherCustomer.blocked || (params.lifecycleBlocked ?? Boolean(primaryBusinessBlocker)),
     lifecycle_block_source: params.lifecycleBlockSource ?? primaryBusinessBlocker?.code ?? null,
     automation_origin: params.automationOrigin ?? null,
     automation_key: params.automationKey ?? null,

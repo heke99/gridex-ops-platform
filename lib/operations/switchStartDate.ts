@@ -50,6 +50,11 @@ export type SwitchStartDateInput = {
    * withdrawal right, or the period has ended). Applies to every request type.
    */
   withdrawalEarliestStartDate?: string | null;
+  /**
+   * The day after another customer's confirmed end at the metering point (ISO
+   * date). The switch may be sent in advance, the supply never starts earlier.
+   */
+  previousCustomerEarliestStartDate?: string | null;
 };
 
 export type SwitchStartDateResult = {
@@ -170,6 +175,9 @@ export function calculateEarliestSwitchStartDate(
   const withdrawalFloor = toDate(input.withdrawalEarliestStartDate);
   if (withdrawalFloor) floors.push({ source: "withdrawal_period", date: withdrawalFloor });
 
+  const previousCustomerFloor = toDate(input.previousCustomerEarliestStartDate);
+  if (previousCustomerFloor) floors.push({ source: "previous_customer_supply_end", date: previousCustomerFloor });
+
   const currentSupplierDates: Array<{ source: string; date: Date }> = [];
   if (!isMove) {
     const contractEnd = toDate(input.contractEndDate);
@@ -183,6 +191,8 @@ export function calculateEarliestSwitchStartDate(
   const earliest = floors.reduce((max, f) => (f.date > max ? f.date : max), floors[0].date);
   const earliestValidStartDate = isoDate(earliest);
   const heldByWithdrawal = Boolean(withdrawalFloor && isoDate(withdrawalFloor) === earliestValidStartDate);
+
+  const heldByPreviousCustomer = Boolean(previousCustomerFloor && isoDate(previousCustomerFloor) === earliestValidStartDate);
 
   const requested = toDate(input.requestedStartDate);
   let effective = earliest;
@@ -201,13 +211,17 @@ export function calculateEarliestSwitchStartDate(
       effective = earliest;
       requestedHonored = false;
       requestedTooEarly = true;
-      reason = heldByWithdrawal
+      reason = heldByPreviousCustomer
+        ? "Begärt startdatum ligger före den tidigare kundens leveransslut på anläggningen. Effektivt datum flyttades till dagen efter slutet."
+        : heldByWithdrawal
         ? "Begärt startdatum ligger inom kundens ångerfrist och kunden har inte uttryckligen begärt tidig start. Effektivt datum flyttades till dagen efter ångerfristens sista dag."
         : "Begärt startdatum är tidigare än tidigaste giltiga datum. Effektivt datum flyttades till marknadens tidigaste giltiga datum.";
     }
   } else {
     effective = earliest;
-    reason = heldByWithdrawal
+    reason = heldByPreviousCustomer
+      ? "Inget begärt datum – använder dagen efter den tidigare kundens leveransslut på anläggningen."
+      : heldByWithdrawal
       ? "Inget begärt datum – använder dagen efter kundens ångerfrist, eftersom kunden inte uttryckligen begärt tidig start."
       : isMove
       ? "Inget begärt datum – använder tidigaste giltiga datum baserat på inflyttning/dagens datum."
