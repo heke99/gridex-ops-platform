@@ -157,12 +157,22 @@ beforeAll(async () => {
   await db.exec(renewalFunction(binding, 'gridex_contract_binding_start_v1'))
   await db.exec(renewalFunction(binding, 'gridex_contract_binding_ends_on_v1'))
   await db.exec(renewalFunction(term, 'gridex_contract_notice_period_end_v1'))
+  // Who may see a protected customer is proven in the r443 protected suites.
+  await db.exec(`create schema gridex_protected_customers;
+    create function gridex_protected_customers.assert_caller_v1(uuid, uuid) returns void language sql as $$select$$;
+    create function gridex_protected_customers.hidden_from_caller_v1() returns setof uuid language sql as $$select null::uuid where false$$`)
   await db.exec(migration('20261224790000_contract_renewal_notices'))
   await db.exec(migration('20261224820000_contract_renewal_price_decisions'))
   await db.exec(migration('20261224880000_contract_renewal_notice_deadline_and_reason'))
 
   // The billing side: the real store, binding and invoice guard over the ported facts.
   await db.exec(`create table gridex_billing_source.underlay_bindings(underlay_id uuid primary key, company_id uuid, source_basis jsonb, source_basis_hash text, exact_total_kwh numeric, actor_user_id uuid);
+    create table gridex_billing_source.correction_journal(underlay_id uuid);
+    -- A stored month is locked here: a changed source is refused. Replacement is proven in the r443 billing suites.
+    create function gridex_billing_source.invoice_stands_v1(uuid, uuid) returns boolean language sql as $$select false$$;
+    create function gridex_billing_source.underlay_finance_hold_v1(uuid, uuid) returns text language sql as $$select 'locked'::text$$;
+    create function gridex_billing_source.refuse_finalized_v1(uuid, public.billing_underlays) returns void language plpgsql as $$
+      begin raise exception 'billing_source_finalized_underlay_requires_correction' using errcode='55000'; end $$;
     create table gridex_billing_source.test_price_addendum_reviews(company_id uuid, contract_id uuid, effective_at timestamptz);
     create function public.ediel_require_invoice_source_copies_available_v1(uuid, uuid) returns void language sql as $$select$$;
     create function gridex_billing_source.lock_values_v1(uuid, uuid[], uuid) returns void language sql as $$select$$;
@@ -175,6 +185,8 @@ beforeAll(async () => {
     create function gridex_billing_source.basis_v1(uuid, uuid) returns jsonb language sql as $$select jsonb_build_object('id', $2, 'qualified', true, 'quality', null, 'qualityEstablished', true)$$;
     create function gridex_billing_source.bases_v1(uuid, uuid[], boolean, boolean) returns jsonb language sql as $$select jsonb_agg(gridex_billing_source.basis_v1($1, id) order by ord) from unnest($2) with ordinality u(id, ord)$$;
     create function gridex_billing_source.basis_entry_v1(jsonb) returns jsonb language sql as $$select $1$$;
+    -- No earlier underlay exists here, so the batch replaces none. Replacement is proven in the r443 billing suites.
+    create function gridex_billing_source.replace_before_batch_v1(uuid, jsonb, uuid) returns uuid[] language sql as $$select '{}'::uuid[]$$;
     create function extensions.digest(bytea, text) returns bytea language sql as $$select sha256($1)$$;`)
   for (const name of ['gridex_billing_source.has_unapplied_test_price_addendum_v1', 'gridex_billing_source.require_no_unapplied_test_price_addendum_v1',
     'gridex_billing_source.require_contract_price_timeline_v1', 'gridex_billing_source.gridex_store_billing_underlay_before_source_v2',

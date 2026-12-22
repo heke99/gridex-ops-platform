@@ -16,7 +16,8 @@ const io = vi.hoisted(() => ({
 }))
 
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), protectedCustomerAccess: async () => 'none' }))
+const guarded = vi.hoisted(() => ({ access: vi.fn(async (_input: unknown) => 'none') }))
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), protectedCustomerAccess: guarded.access }))
 vi.mock('next/cache', () => ({ revalidatePath: (path: string) => { io.revalidated.push(path) } }))
 vi.mock('next/navigation', () => ({ unstable_rethrow: () => {} }))
 vi.mock('@/lib/supabase/service', async () => ({ supabaseService: (await import('./helpers/signedContractFakeSupabase')).fakeSupabaseClient() }))
@@ -119,6 +120,13 @@ describe('sendSignedContractCopyAction', () => {
     await submit()
     expect(await submit()).toEqual({ status: 'duplicate', message: 'Kopian har redan skickats eller köats till kund-a@example.test. Inget nytt mejl skickades.' })
     expect(io.outbox).toHaveLength(1)
+  })
+
+  it('a protected customer without the permission: the address is not shown and nothing is read or sent', async () => {
+    guarded.access.mockResolvedValueOnce('denied')
+    expect(await submit()).toEqual({ status: 'refused', message: 'Kunden hanteras av behörig handläggare.' })
+    expect(fake.storageReads).toEqual([])
+    expect(io.outbox).toEqual([])
   })
 
   it('refuses staff without contracts.write; nothing is read or sent', async () => {

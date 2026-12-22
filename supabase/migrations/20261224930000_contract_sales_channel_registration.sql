@@ -29,7 +29,8 @@ set local lock_timeout = '5s';
 
 create table public.customer_contract_sales_channels (
   id uuid primary key default gen_random_uuid(),
-  seq bigint generated always as identity unique,
+  seq bigint generated always as identity,
+  constraint customer_contract_sales_channels_seq_key unique (company_id, seq),
   company_id uuid not null references public.companies(id),
   customer_contract_id uuid not null,
   method text not null check (method in ('signing_link', 'uploaded_agreement', 'recorded_afterwards')),

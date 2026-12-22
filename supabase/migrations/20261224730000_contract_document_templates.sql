@@ -66,16 +66,16 @@ create table public.contract_document_template_versions (
   superseded_by_version_id uuid references public.contract_document_template_versions(id),
   constraint contract_document_template_versions_template_company_fk foreign key (template_id, company_id)
     references public.contract_document_templates(id, company_id),
-  constraint contract_document_template_versions_number_key unique (template_id, version_number),
+  constraint contract_document_template_versions_number_key unique (company_id, template_id, version_number),
   constraint contract_document_template_versions_published_shape check (
     (status = 'draft') = (published_at is null and published_by is null and validation_sha256 is null)),
   constraint contract_document_template_versions_superseded_shape check (
     (status = 'superseded') = (superseded_at is not null and superseded_by_version_id is not null))
 );
 create unique index contract_document_template_versions_one_published
-  on public.contract_document_template_versions (template_id) where status = 'published';
+  on public.contract_document_template_versions (company_id, template_id) where status = 'published';
 create unique index contract_document_template_versions_one_draft
-  on public.contract_document_template_versions (template_id) where status = 'draft';
+  on public.contract_document_template_versions (company_id, template_id) where status = 'draft';
 create index contract_document_template_versions_company_idx
   on public.contract_document_template_versions (company_id, template_id, version_number desc);
 

@@ -230,8 +230,8 @@ describe('the other customer has a confirmed end that has not come yet', () => {
   /** A switch that is created for the new customer, before or after it was sent. */
   const createSwitch = async (to: { customer: string; site: string }, start: string, sent = false) => {
     await db.exec(`reset role; set local session_replication_role = replica;
-      insert into public.supplier_switch_requests(id, company_id, customer_id, site_id, customer_site_id, metering_point_id, request_type, status, requested_start_date, submitted_at, lifecycle_blocked)
-        values ('${id(91)}', '${A}', '${to.customer}', '${to.site}', '${to.site}', '${POINT}', 'move_in', '${sent ? 'submitted' : 'queued'}', '${start}', ${sent ? 'now()' : 'null'}, false);
+      insert into public.supplier_switch_requests(id, company_id, customer_id, site_id, customer_site_id, metering_point_id, request_type, status, requested_start_date, submitted_at, lifecycle_blocked, incoming_supplier_name)
+        values ('${id(91)}', '${A}', '${to.customer}', '${to.site}', '${to.site}', '${POINT}', 'move_in', '${sent ? 'submitted' : 'queued'}', '${start}', ${sent ? 'now()' : 'null'}, false, 'Synt A');
       set local session_replication_role = origin; set local role service_role`)
   }
   const switchRow = async () => (await rows('select * from public.supplier_switch_requests where id = $1', [id(91)]))[0]

@@ -78,7 +78,8 @@ comment on column public.company_contract_renewal_settings.renewal_default_kind 
 alter table public.contract_renewal_price_decisions
   add column spot_markup_ore_per_kwh numeric(14, 6),
   add column variable_terms jsonb check (variable_terms is null or (jsonb_typeof(variable_terms) = 'object' and pg_column_size(variable_terms) < 32000)),
-  add column continued_snapshot_id uuid unique,
+  add column continued_snapshot_id uuid,
+  add constraint contract_renewal_price_decisions_continued_snapshot_id_key unique (company_id, continued_snapshot_id),
   add column mixed_share_terms jsonb check (mixed_share_terms is null or (jsonb_typeof(mixed_share_terms) = 'object' and pg_column_size(mixed_share_terms) < 32000)),
   drop constraint contract_renewal_price_decisions_choice_check,
   add constraint contract_renewal_price_decisions_choice_check check (choice is null or choice in ('new_prices', 'area_product', 'variable_monthly')),

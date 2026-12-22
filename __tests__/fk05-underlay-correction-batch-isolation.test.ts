@@ -159,7 +159,7 @@ beforeAll(async () => {
     grant usage on schema public, gridex_billing_source, gridex_received_sources to service_role;
     create table public.billing_underlays(id uuid primary key default gen_random_uuid(), company_id uuid, customer_id uuid, metering_point_id uuid, underlay_year int, underlay_month int,
       billing_period_start date, billing_period_end date, energy_direction text, supply_period_id uuid, total_kwh numeric, payload jsonb, settlement_type text,
-      contract_id uuid);
+      contract_id uuid, status text, billing_block_reason text, source_system text);
     create table public.normalized_metering_values(id uuid primary key, company_id uuid, customer_id uuid, metering_point_id uuid, supply_period_id uuid,
       period_start timestamptz, period_end timestamptz, quantity_kwh numeric, direction text, billing_gate_status text, billing_status text, revision_number int);
     create table public.customer_supply_periods(id uuid primary key, company_id uuid, customer_id uuid, metering_point_id uuid, contract_id uuid, status text, start_date date, end_date date);
@@ -193,12 +193,21 @@ beforeAll(async () => {
     create function gridex_billing_source.bases_v1(uuid, uuid[], boolean, boolean) returns jsonb language sql as $$
       select coalesce(jsonb_agg(gridex_billing_source.basis_v1($1, id) order by ord), '[]') from unnest($2) with ordinality u(id, ord)$$;
     create function gridex_billing_source.basis_entry_v1(jsonb) returns jsonb language sql as $$select $1$$;
+    -- Every stored underlay here is locked, so a corrected value is refused. An open underlay is replaced instead (r443 billing suites).
+    create function gridex_billing_source.is_live_underlay_v1(u public.billing_underlays) returns boolean language sql as $$select u.status in ('pending','received','validated','exported')$$;
+    create function gridex_billing_source.invoice_stands_v1(uuid, uuid) returns boolean language sql as $$select false$$;
+    create function gridex_billing_source.underlay_finance_hold_v1(uuid, uuid) returns text language sql as $$select 'locked'::text$$;
+    create function gridex_billing_source.refuse_finalized_v1(p_company uuid, u public.billing_underlays) returns void language plpgsql as $$
+      begin raise exception 'billing_source_finalized_underlay_requires_correction' using errcode='55000', detail=jsonb_build_object('companyId',p_company,
+        'meteringPointId',u.metering_point_id,'energyDirection',u.energy_direction,'underlayId',u.id,'reason','locked')::text; end $$;
+    -- No earlier underlay exists here, so the batch replaces none. Replacement is proven in the r443 billing suites.
+    create function gridex_billing_source.replace_before_batch_v1(uuid, jsonb, uuid) returns uuid[] language sql as $$select '{}'::uuid[]$$;
     create function extensions.digest(bytea, text) returns bytea language sql as $$select sha256($1) where $2='sha256'$$;
     create function gridex_billing_source.gridex_store_billing_underlay_before_source_v2(uuid,jsonb,jsonb,uuid) returns uuid language sql as $$
-      with u as (insert into public.billing_underlays(company_id,customer_id,metering_point_id,underlay_year,underlay_month,billing_period_start,billing_period_end,energy_direction,supply_period_id,total_kwh,payload,contract_id)
+      with u as (insert into public.billing_underlays(company_id,customer_id,metering_point_id,underlay_year,underlay_month,billing_period_start,billing_period_end,energy_direction,supply_period_id,total_kwh,payload,contract_id,status)
       values($1,($2->>'customer_id')::uuid,($2->>'metering_point_id')::uuid,($2->>'underlay_year')::int,($2->>'underlay_month')::int,
         (($2->>'billing_period_start')::timestamptz at time zone 'Europe/Stockholm')::date,(($2->>'billing_period_end')::timestamptz at time zone 'Europe/Stockholm')::date,
-        $2->>'energy_direction',($2->>'supply_period_id')::uuid,($2->>'total_kwh')::numeric,$2->'payload',($2->>'contract_id')::uuid) returning id),
+        $2->>'energy_direction',($2->>'supply_period_id')::uuid,($2->>'total_kwh')::numeric,$2->'payload',($2->>'contract_id')::uuid,$2->>'status') returning id),
       i as (insert into public.billing_underlay_items(company_id,billing_underlay_id,metering_point_id,source_normalized_metering_value_id)
         select $1,u.id,(e->>'metering_point_id')::uuid,(e->>'source_normalized_metering_value_id')::uuid from u cross join jsonb_array_elements($3) e)
       select id from u$$;
@@ -257,7 +266,7 @@ async function correctSource(s: Site, quantity: string) {
 }
 
 const correctionHeld = (result: { results: Array<{ status: string; underlayId: string | null; warnings: string[] }> }) =>
-  result.results.filter(r => r.status === 'needs_review' && r.warnings.some(w => w.startsWith('billing_source_correction_required:')))
+  result.results.filter(r => r.status === 'needs_review' && r.warnings.some(w => w.startsWith('billing_source_finalized_underlay_requires_correction:')))
 
 describe('FK-05 a source correction does not stop the monthly run', () => {
   it('stores every other customer and holds only the corrected underlay for review', async () => {
@@ -305,7 +314,8 @@ describe('FK-05 a source correction does not stop the monthly run', () => {
     await db.query("update public.normalized_metering_values set quantity_kwh=650 where id=$1", [b.nmv])
     const result = await generate([a, b])
     expect(result.readyForPricing).toBe(1)
-    expect(correctionHeld(result)).toHaveLength(1)
+    // This refusal names no metering point; the engine finds the command by splitting the batch.
+    expect(result.results.filter(r => r.status === 'needs_review' && r.warnings.some(w => w.startsWith('billing_source_correction_required:')))).toHaveLength(1)
     expect((await storedUnderlays()).map(u => u.contract_id)).toEqual([a.ct])
   })
 

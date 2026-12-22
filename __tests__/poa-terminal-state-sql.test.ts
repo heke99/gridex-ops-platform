@@ -113,6 +113,9 @@ CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(
 CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT coalesce(nullif(current_setting('test.role', true), ''), 'anon') $$;
 CREATE FUNCTION public.gridex_can_write_company(p_company_id uuid) RETURNS boolean LANGUAGE sql STABLE AS
   $$ SELECT p_company_id IS NOT NULL AND p_company_id::text = current_setting('test.writable_company', true) $$;`)
+  // Who may handle a protected customer is proven in the r443 protected suites.
+  await db.exec(`CREATE SCHEMA gridex_protected_customers;
+CREATE FUNCTION gridex_protected_customers.assert_caller_v1(uuid, uuid) RETURNS void LANGUAGE sql AS 'SELECT'`)
   await db.exec(fixtureSql(schema))
   await db.exec(fs.readFileSync(path.join(migrationDirectory, MIGRATION), 'utf8'))
 }, 30000)
@@ -121,14 +124,20 @@ afterAll(async () => { await db?.close() })
 
 beforeEach(async () => { await asServiceRole() })
 
-const ENDED = ['revoked', 'annulled', 'replaced', 'superseded', 'expired', 'rejected'] as const
+// The table accepts these two ended statuses; the guard also names the older ones, which no row can hold.
+const ENDED = ['revoked', 'expired'] as const
+const NOT_STORED = ['annulled', 'replaced', 'superseded', 'rejected', 'active'] as const
 
 describe('a. an ended fullmakt keeps its status', () => {
   it.each(ENDED)('%s: refuses signed, draft, pending_verification and another ended status', async (status) => {
     const id = await insertPoa({ status, revoked_at: status === 'revoked' ? REVOKED_AT : null })
-    for (const target of ['signed', 'active', 'draft', 'sent', 'pending_verification', status === 'revoked' ? 'expired' : 'revoked']) {
+    for (const target of ['signed', 'draft', 'sent', 'pending_verification', status === 'revoked' ? 'expired' : 'revoked']) {
       await refused(id, 'status = $1', [target], 'power_of_attorney_ended', `status ${status}`)
     }
+  })
+
+  it.each(NOT_STORED)('%s is not a status the table accepts', async (status) => {
+    await expect(insertPoa({ status })).rejects.toThrow('powers_of_attorney_status_check')
   })
 
   it('a revoked fullmakt keeps status and revocation time when a writer tries to put it back in force', async () => {
@@ -241,13 +250,13 @@ describe('c. the signing evidence of a signed or ended fullmakt is only filled i
 })
 
 describe('legitimate transitions keep working', () => {
-  it.each(['revoked', 'replaced', 'expired'])('signed to %s', async (target) => {
+  it.each(['revoked', 'expired'])('signed to %s', async (target) => {
     const id = await insertPoa({})
     await update(id, 'status = $1', [target])
     expect((await poa(id)).status).toBe(target)
   })
 
-  it.each(['revoked', 'expired', 'rejected'])('pending_verification to %s', async (target) => {
+  it.each(['revoked', 'expired'])('pending_verification to %s', async (target) => {
     const id = await insertPoa({ status: 'pending_verification', signed_at: null, metadata: { poa_verification: { status: 'pending', reasons: [] } } })
     await update(id, 'status = $1', [target])
     expect((await poa(id)).status).toBe(target)

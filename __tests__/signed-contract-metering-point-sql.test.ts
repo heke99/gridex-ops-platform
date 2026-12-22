@@ -76,7 +76,7 @@ beforeAll(async () => {
   await insertFixture(db, 'public.user_profiles', { id: STAFF, full_name: 'Anna Andersson', user_status: 'active' })
   await insertFixture(db, 'public.company_memberships', { id: id(30), company_id: A, user_id: STAFF, status: 'active', accepted_at: '2026-01-01T00:00:00Z', role_key: 'company_admin' })
   for (const [key, n] of [[CUSTOMER, 1], [STRANGER, 2]] as const) await insertFixture(db, 'public.customers', { id: key, company_id: A, customer_type: 'private', status: 'active', customer_number: `K-${n}`, ...(n === 1 ? { personal_number: PNR } : {}) })
-  await insertFixture(db, 'public.grid_owners', { id: OWNER, name: 'Testnät', ediel_id: GRID })
+  await insertFixture(db, 'public.grid_owners', { id: OWNER, name: 'Testnät', owner_code: 'TESTNAT', ediel_id: GRID })
   await insertFixture(db, 'public.platform_grid_owners', { id: OWNER, name: 'Testnät', ops_grid_owner_id: OWNER })
   await insertFixture(db, 'public.platform_grid_areas', { id: id(31), grid_area_code: 'TST', grid_area_name: 'Test', grid_owner_id: OWNER, price_area: 'SE3', is_active: true })
   for (const key of [SITE, OTHER_SITE]) await insertFixture(db, 'public.customer_sites', { id: key, company_id: A, customer_id: CUSTOMER, site_name: 'Hemma', status: 'active', grid_owner_id: OWNER, grid_area_code: 'TST', price_area_code: 'SE3' })
@@ -121,7 +121,7 @@ describe('hela kedjan när kunden signerar utan anläggnings-ID', () => {
     expect(await rows(`select actor_type, new_values, metadata from public.audit_logs where action = 'customer_contract.metering_point_linked'`)).toMatchObject([{ actor_type: 'system', new_values: { metering_point_id: pointId }, metadata: { source: 'grid_owner', document_sha256: 'd'.repeat(64) } }])
 
     await insertFixture(db, 'public.supplier_switch_requests', { id: SWITCH, company_id: A, customer_id: CUSTOMER, site_id: SITE, customer_site_id: SITE, metering_point_id: pointId, contract_id: CONTRACT, customer_contract_id: CONTRACT,
-      status: 'ready', request_type: 'switch', requested_start_date: START, lifecycle_blocked: false })
+      status: 'queued', request_type: 'switch', incoming_supplier_name: 'Bolag A', requested_start_date: START, lifecycle_blocked: false })
     await insertFixture(db, 'public.ediel_message_intents', { id: INTENT, company_id: A, message_family: 'PRODAT', message_code: 'Z03', business_process: 'supplier_switch', sender_ediel_id: OUR, receiver_ediel_id: GRID,
       application_reference: '23-DDQ-PRODAT', interchange_reference: 'REFZ03', message_reference: '1', idempotency_key: 'z03', operation_id: SWITCH, environment: 'production' })
     await insertFixture(db, 'public.outbound_requests', { id: OUTBOUND, company_id: A, customer_id: CUSTOMER, site_id: SITE, metering_point_id: pointId, request_type: 'supplier_switch', source_type: 'supplier_switch_request', source_id: SWITCH, operation_id: SWITCH, payload: { environment: 'production' } })
@@ -169,7 +169,7 @@ describe('kopplingen', () => {
   it('sker när mätpunkten registreras av personal, import, webb eller partner, och när ID:t fylls i efteråt', async () => {
     await unsigned()
     await sign()
-    await save('metering_points', point(60, null, { status: 'draft' }))
+    await save('metering_points', point(60, null, { metering_point_id: '', status: 'draft' }))
     expect((await contract()).metering_point_id).toBeNull()
     await service(`update public.metering_points set meter_point_id = $1, metering_point_id = $1 where id = $2`, [POINT, id(60)])
     expect(await contract()).toMatchObject({ metering_point_id: id(60) })
@@ -209,7 +209,7 @@ describe('kopplingen', () => {
     await unsigned()
     await sign()
     for (const [n, external] of [[60, POINT], [61, POINT_2]] as const) await insertFixture(db, 'public.metering_points', point(n, external))
-    await insertFixture(db, 'public.supplier_switch_requests', { id: SWITCH, company_id: A, customer_id: CUSTOMER, site_id: SITE, customer_site_id: SITE, contract_id: CONTRACT, customer_contract_id: CONTRACT, status: 'draft', request_type: 'switch' })
+    await insertFixture(db, 'public.supplier_switch_requests', { id: SWITCH, company_id: A, customer_id: CUSTOMER, site_id: SITE, customer_site_id: SITE, contract_id: CONTRACT, customer_contract_id: CONTRACT, metering_point_id: id(60), incoming_supplier_name: 'Bolag A', status: 'draft', request_type: 'switch' })
     await service(`update public.supplier_switch_requests set metering_point_id = $1 where id = $2`, [id(61), SWITCH])
     expect((await contract()).metering_point_id).toBe(id(61))
     expect(await link()).toMatchObject({ source: 'switch_request', source_details: { switch_request_ids: [SWITCH] } })

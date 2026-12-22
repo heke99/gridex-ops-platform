@@ -28,8 +28,9 @@ const contract = (key: string, status: string) => insertFixture(db, 'public.cust
   customer_contract_reference: `K-${key.slice(-4)}`, energy_direction: 'consumption', ...at })
 /** A finished basis for a month of the contract. */
 async function underlay(owner: string) {
-  const key = next(), point = next()
-  await insertFixture(db, 'public.metering_points', { id: point, company_id: company, customer_id: customer, ...at })
+  const key = next(), point = next(), site = next()
+  await insertFixture(db, 'public.customer_sites', { id: site, company_id: company, customer_id: customer, site_name: 'Hemma', status: 'active', ...at })
+  await insertFixture(db, 'public.metering_points', { id: point, company_id: company, customer_id: customer, site_id: site, metering_point_id: `MP-${point.slice(-6)}`, ...at })
   await insertFixture(db, 'public.billing_underlays', { id: key, company_id: company, customer_id: customer, customer_contract_id: owner, contract_id: owner, metering_point_id: point, underlay_year: 2026, underlay_month: 11, status: 'validated', currency: 'SEK', source_system: 'normalized_metering_values',
     billing_period_start: '2026-10-31T23:00:00Z', billing_period_end: '2026-11-30T23:00:00Z', payload: { billing_period_start_instant: '2026-10-31T23:00:00Z', billing_period_end_instant: '2026-11-30T23:00:00Z' }, readiness_issues: [], pricing_snapshot: {},
     invoice_readiness_issues: [], energy_direction: 'consumption', settlement_type: 'invoice', readiness_status: 'ready', ...at })
@@ -43,7 +44,7 @@ async function invoice(owner: string, amount: number, o: { status?: string; also
   await insertFixture(db, 'public.invoice_export_items', { id: itemOf(key), company_id: company, customer_id: customer, export_run_id: id(9), pricing_run_id: run, provider: 'file_export', environment: 'production',
     status: status === 'draft' ? 'pending' : 'sent', amount_ex_vat: ex, vat_amount: amount - ex, amount_inc_vat: amount, attempt_count: 0, ...at })
   await insertFixture(db, 'public.customer_invoices', { id: key, company_id: company, customer_id: customer, customer_contract_id: owner, billing_underlay_id: o.also ? null : sources[0], invoice_export_item_id: itemOf(key), invoice_number: `F-${key.slice(-4)}`,
-    invoice_reference: `R-${key.slice(-4)}`, status, currency: 'SEK', amount_ex_vat: ex, vat_amount: amount - ex, amount_inc_vat: amount, source_system: 'canonical_invoice_export', paid_at: null, metadata: {}, ...at, ...o.over })
+    invoice_reference: `R-${key.slice(-4)}`, partner_invoice_reference: `P-${key}`, status, currency: 'SEK', amount_ex_vat: ex, vat_amount: amount - ex, amount_inc_vat: amount, source_system: 'canonical_invoice_export', paid_at: null, metadata: {}, ...at, ...o.over })
   for (const [n, contractId] of (o.also ? [owner, o.also] : []).entries()) {
     await insertFixture(db, 'gridex_invoice_groups.sources', { company_id: company, billing_underlay_id: sources[n], invoice_id: key, snapshot: { contractId } })
   }

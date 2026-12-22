@@ -69,7 +69,7 @@ create unique index poa_signing_links_one_pending_per_contract
 create index poa_signing_links_company_customer_idx
   on public.power_of_attorney_signing_links (company_id, customer_id, created_at desc);
 create unique index poa_signing_links_poa_uidx
-  on public.power_of_attorney_signing_links (power_of_attorney_id) where power_of_attorney_id is not null;
+  on public.power_of_attorney_signing_links (power_of_attorney_id, company_id) where power_of_attorney_id is not null;
 
 alter table public.power_of_attorney_signing_links enable row level security;
 alter table public.power_of_attorney_signing_links force row level security;

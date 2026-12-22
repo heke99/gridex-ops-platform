@@ -41,8 +41,8 @@ let underlaySeq = 100
 // An underlay with items, optionally finalized (bound) in the same transaction as the store does.
 async function underlay(company: string, point: string, values: string[], options: { bind?: boolean; legacy?: string[] } = {}) {
   const underlayId = id(underlaySeq++)
-  await db.query(`insert into public.billing_underlays(id, company_id, metering_point_id, underlay_year, underlay_month)
-    values ($1,$2,$3,2026,11)`, [underlayId, company, point])
+  await db.query(`insert into public.billing_underlays(id, company_id, customer_id, metering_point_id, underlay_year, underlay_month)
+    values ($1,$2,$4,$3,2026,11)`, [underlayId, company, point, company === companyA ? id(30) : id(31)])
   for (const [index, value] of values.entries()) {
     await db.query(`insert into public.billing_underlay_items(company_id, billing_underlay_id, metering_point_id,
       source_normalized_metering_value_id, meter_value_id, period_start, period_end, quantity, unit)

@@ -181,6 +181,9 @@ mustContain(
 );
 
 const reviewedServiceClientFiles = new Set([
+  // Reviewed 2026-12-22: rendered only by route-readiness/page.tsx after requirePlatformAdminAccess().
+  //    One read RPC that lists every company's unapproved switch routes for the platform administrator.
+  "app/admin/ediel/route-readiness/SwitchRoutesSection.tsx",
   // Reviewed 2026-12-22 (R44.3): energy-sharing/s-mode-actions. Activation evidence requires
   //    requirePlatformAdminActionAccess, every other action requireAdminActionAccess with the
   //    energy sharing permission. The company comes from the session (requireOperationalCompanyId)

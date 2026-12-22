@@ -90,7 +90,7 @@ create table public.customer_payment_method_syncs (
   updated_at timestamptz not null default now(),
   constraint customer_payment_method_syncs_change_fkey foreign key (company_id, customer_id, change_id)
     references public.customer_payment_method_changes(company_id, customer_id, id) on delete cascade,
-  constraint customer_payment_method_syncs_change_key unique (change_id),
+  constraint customer_payment_method_syncs_change_key unique (company_id, change_id),
   constraint customer_payment_method_syncs_ack_check check (
     (status in ('acknowledged', 'failed')) = (acknowledged_by is not null and acknowledged_at is not null))
 );

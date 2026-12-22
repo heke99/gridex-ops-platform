@@ -65,8 +65,8 @@ describe('bolagets nummerserie för fakturor', () => {
   })
 
   it('börjar över bolagets använda nummer och delar inte förkortning med andra nummer', async () => {
-    await db.exec(`set session_replication_role = replica; insert into public.customer_invoices(id, company_id, customer_id, invoice_number, invoice_reference, status) values
-      (gen_random_uuid(), '${A}', gen_random_uuid(), 'GAMMAL-000500', 'GAMMAL-000500', 'sent'), (gen_random_uuid(), '${A}', gen_random_uuid(), '20261234567890', '20261234567890', 'sent'), (gen_random_uuid(), '${B}', gen_random_uuid(), 'X-900', 'X-900', 'sent');
+    await db.exec(`set session_replication_role = replica; insert into public.customer_invoices(id, company_id, customer_id, invoice_number, invoice_reference, partner_invoice_reference, status) values
+      (gen_random_uuid(), '${A}', gen_random_uuid(), 'GAMMAL-000500', 'GAMMAL-000500', 'P-1', 'sent'), (gen_random_uuid(), '${A}', gen_random_uuid(), '20261234567890', '20261234567890', 'P-2', 'sent'), (gen_random_uuid(), '${B}', gen_random_uuid(), 'X-900', 'X-900', 'P-3', 'sent');
       insert into public.company_number_sequences(company_id, sequence_key, prefix) values ('${A}', 'contract', 'AVT'); set session_replication_role = origin`)
     expect(await read()).toMatchObject({ lowestNext: 501 })
     await expect(save('FA', 500, null)).rejects.toMatchObject({ message: 'invoice_series_number_used', detail: '501' })

@@ -1,6 +1,7 @@
 -- Två uppgifter som leverantörsbytet kräver men som registreringen aldrig skrev:
 -- 1. Avtalets version. Vid undertecknandet sparas signed_version, men avtal från kundregistreringen saknar
---    contract_version. Bytet kräver att de två är lika och stannade därför på ett giltigt undertecknat avtal.
+--    egen contract_version och får kolumnens förval 'v1' (20261223900000). Bytet kräver att de två är lika och
+--    stannade därför på ett giltigt undertecknat avtal. Bara förvalet ersätts, och bara när avtalet undertecknas.
 -- 2. Nätägarens Ediel-id på mätpunkten. Bytet läser det därifrån, men bara grid_owner_id sparades.
 begin;
 set local lock_timeout = '5s';
@@ -8,7 +9,8 @@ set local lock_timeout = '5s';
 create function public.gridex_customer_contract_signed_version_v1() returns trigger
 language plpgsql set search_path = pg_catalog, pg_temp as $$
 begin
-  if new.contract_version is null and nullif(new.signed_version, '') is not null then
+  if coalesce(new.contract_version, 'v1') = 'v1' and nullif(new.signed_version, '') is not null
+     and (tg_op = 'INSERT' or old.signed_version is null) then
     new.contract_version := new.signed_version;
   end if;
   return new;

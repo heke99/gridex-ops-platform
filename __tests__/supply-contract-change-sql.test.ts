@@ -77,7 +77,7 @@ async function seed(t: T) {
     await insert('public.companies', { id: t.company, name: `Bolag ${t.company.slice(-3)}`, slug: `bolag-${t.company.slice(-3)}`, status: 'active' })
     await insert('public.customers', { id: t.customer, company_id: t.company, customer_type: 'private', status: 'active' })
     await insert('public.customer_sites', { id: t.site, company_id: t.company, customer_id: t.customer, site_name: 'Testanläggning', status: 'active' })
-    await insert('public.metering_points', { id: t.meter, company_id: t.company, customer_id: t.customer, site_id: t.site, status: 'active' })
+    await insert('public.metering_points', { id: t.meter, company_id: t.company, customer_id: t.customer, site_id: t.site, metering_point_id: `MP-${t.meter.slice(-6)}`, status: 'active' })
     await insert('public.tenant_contract_assignments', { id: t.book, company_id: t.company, contract_product_version_id: id(1) })
     await insert('public.contract_publications', { id: t.version, assignment_id: t.book, channel: 'internal' })
     await insert('public.contract_publications', { id: t.nextVersion, assignment_id: t.book, channel: 'api' })
@@ -106,7 +106,7 @@ async function seed(t: T) {
     const [{ hash, raw }] = await rows<{ hash: string; raw: string }>(`select immutable_payload_hash hash, raw_payload raw from public.ediel_messages where id = $1`, [t.z04])
     const [{ hash: z03Hash }] = await rows<{ hash: string }>(`select immutable_payload_hash hash from public.ediel_messages where id = $1`, [t.z03])
     expect(JSON.parse(raw).code).toBe('Z04')
-    await insert('public.supplier_switch_requests', { id: t.sw, company_id: t.company, customer_id: t.customer, site_id: t.site, customer_site_id: t.site, metering_point_id: t.meter, contract_id: t.old,
+    await insert('public.supplier_switch_requests', { id: t.sw, company_id: t.company, customer_id: t.customer, site_id: t.site, customer_site_id: t.site, metering_point_id: t.meter, contract_id: t.old, incoming_supplier_name: 'Bolaget',
       status: 'completed', inbound_z04_message_id: t.z04, outbound_z03_message_id: t.z03 })
     await insert('public.customer_supply_periods', { id: t.period, company_id: t.company, customer_id: t.customer, metering_point_id: t.meter, contract_id: t.old, customer_contract_id: t.old, start_date: first,
       actual_start_date: first, source: 'ediel_qualified_source', source_message_id: t.z04, status: 'active', source_process: 'supplier_switch_confirmation', source_switch_request_id: t.sw,
@@ -129,7 +129,7 @@ async function seed(t: T) {
 async function value(t: T, n: number, from: string, to: string, period = t.period) {
   const raw = id(0x5000 + n), normalized = id(0x6000 + n)
   await replica(async () => {
-    await insert('public.metering_values', { id: raw, company_id: t.company, customer_id: t.customer, metering_point_id: t.meter, supply_period_id: period, period_start: from, period_end: to, value_kwh: 100,
+    await insert('public.metering_values', { id: raw, company_id: t.company, customer_id: t.customer, metering_point_id: t.meter, supply_period_id: period, period_start: from, period_end: to, read_at: to, value_kwh: 100,
       billing_status: 'billable', billing_gate_status: 'eligible', source_ediel_message_id: id(5), revision_status: 'current', is_current: true })
     await insert('public.normalized_metering_values', { id: normalized, company_id: t.company, customer_id: t.customer, metering_point_id: t.meter, supply_period_id: period, period_start: from, period_end: to,
       quantity_kwh: 100, source_type: 'ediel', source_metering_value_id: raw, source_message_id: id(5), billing_status: 'billable', billing_gate_status: 'eligible' })
@@ -427,7 +427,7 @@ describe('N7: nytt avtal på en pågående leverans', { timeout: 60_000 }, () =>
     expect(await covers(A.next, A.meter)).toBe(false)
     await db.exec('savepoint several')
     // Två mätpunkter på anläggningen, eller ingen angiven anläggning: avtalet säger inte vilken det gäller.
-    await replica(async () => insert('public.metering_points', { id: id(0x901), company_id: A.company, customer_id: A.customer, site_id: A.site, status: 'active' }))
+    await replica(async () => insert('public.metering_points', { id: id(0x901), company_id: A.company, customer_id: A.customer, site_id: A.site, metering_point_id: 'MP-901', status: 'active' }))
     expect(await plan(A, current)).toMatchObject({ status: 'refused', code: 'new_contract_scope' })
     await db.exec('rollback to several')
     await patchContract(A.next, { site_id: null, customer_site_id: null })
@@ -446,7 +446,7 @@ describe('N7: nytt avtal på en pågående leverans', { timeout: 60_000 }, () =>
     const inCurrent = await value(A, 2, change, (await rows<{ t: string }>(`select to_jsonb($1::timestamptz + interval '1 hour')#>>'{}' t`, [change]))[0].t, A.period)
     expect(await gate(inCurrent, A.period)).toMatchObject({ status: 'billable' })
     // En mätpunkt som läggs till senare ändrar inget.
-    await replica(async () => insert('public.metering_points', { id: id(0x901), company_id: A.company, customer_id: A.customer, site_id: A.site, status: 'active' }))
+    await replica(async () => insert('public.metering_points', { id: id(0x901), company_id: A.company, customer_id: A.customer, site_id: A.site, metering_point_id: 'MP-901', status: 'active' }))
     expect(await gate(inCurrent, A.period)).toMatchObject({ status: 'billable' })
   })
 
@@ -468,7 +468,7 @@ describe('N7: nytt avtal på en pågående leverans', { timeout: 60_000 }, () =>
     expect(await point(0x912)).toBe(A.meter)
     await db.query(`update public.customer_contracts set contract_name = 'Ändrat' where id = $1`, [id(0x914)])
     expect(await point(0x914)).toBeNull()
-    await replica(async () => insert('public.metering_points', { id: id(0x901), company_id: A.company, customer_id: A.customer, site_id: A.site, status: 'active' }))
+    await replica(async () => insert('public.metering_points', { id: id(0x901), company_id: A.company, customer_id: A.customer, site_id: A.site, metering_point_id: 'MP-901', status: 'active' }))
     await create(0x915, {})
     expect(await point(0x915)).toBeNull()
   })
@@ -623,7 +623,7 @@ describe('N7: nytt avtal på en pågående leverans', { timeout: 60_000 }, () =>
     expect(await basis(A.company, A.period, change, end)).toMatchObject({ qualified: true })
     expect(await decide(A, result.changeId, 'restore_old')).toMatchObject({ status: 'refused', message: expect.stringMatching(/Kreditera/) })
     await replica(async () => {
-      await db.query(`update public.billing_underlays set status = 'cancelled' where id = $1`, [underlay])
+      await insert('public.customer_invoices', { id: id(0x7103), company_id: A.company, customer_id: A.customer, billing_underlay_id: underlay, invoice_reference: 'r-7103', partner_invoice_reference: 'P-7103', status: 'credited' })
       await insert('public.customer_contract_events', { company_id: A.company, customer_contract_id: A.old, customer_id: A.customer, event_type: 'termination_notice_received', happened_at: `${previous}T09:00:00Z` })
     })
     expect(await decide(A, result.changeId, 'restore_old')).toMatchObject({ status: 'refused', message: expect.stringMatching(/uppsagt/) })

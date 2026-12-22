@@ -26,7 +26,8 @@ function query(table: string) {
   return q
 }
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), customerFileAccess: async () => 'none' }))
+const guarded = vi.hoisted(() => ({ file: vi.fn(async () => 'none') }))
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), customerFileAccess: guarded.file }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: query, rpc: io.rpc } }))
@@ -113,6 +114,8 @@ describe('the credit note as a document', () => {
     const found = await staff()
     expect(found.headers.get('Content-Type')).toBe('application/pdf')
     expect(found.headers.get('Content-Disposition')).toContain('kreditnota-KR-000007.pdf')
+    guarded.file.mockResolvedValueOnce('denied')
+    expect((await staff()).status, 'skyddad kund').toBe(403)
     io.company.mockResolvedValue(B)
     expect((await staff()).status).toBe(404)
 

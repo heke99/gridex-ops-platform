@@ -27,7 +27,7 @@ describe('den som beställde bytet har inte längre behörighet', () => {
   const jobs = (customerId: string) => j.stack.query<Job>(`select status, created_by, last_error, result->>'reason_code' as reason from public.customer_operation_jobs where customer_id = $1 and job_type = 'start_supplier_switch' order by created_at`, [customerId])
   const tasks = (customerId: string) => j.stack.query(`select company_id, status, description from public.customer_operation_tasks where customer_id = $1 and task_type = 'switch_orderer_review' order by created_at`, [customerId])
   const leaves = async (person: string) => {
-    await j.stack.query(`update public.user_roles set is_active = false, status = 'revoked' where user_id = $1`, [person])
+    await j.stack.query(`update public.user_roles set is_active = false, status = 'removed_from_company' where user_id = $1`, [person])
     await j.stack.query(`update public.company_memberships set is_active = false, status = 'revoked' where user_id = $1`, [person])
   }
   const cron = async (time: string) => { await j.stack.setClock(time); await runCustomerCron() }
@@ -125,9 +125,9 @@ describe('den som beställde bytet har inte längre behörighet', () => {
     const [{ customer_id: customerId, site_id: siteId }] = await j.stack.query<{ customer_id: string; site_id: string }>(`select customer_id, site_id from public.customer_operation_tasks where task_type = 'switch_orderer_review' and status = 'open'`)
     const again = `insert into public.customer_operation_tasks(company_id, customer_id, site_id, task_type, title) values ($1, $2, $3, 'switch_orderer_review', 'x')`
     await expect(j.stack.query(again, [company.companyId, customerId, siteId])).rejects.toThrow(/switch_orderer_open_uidx/)
-    await j.stack.query(`update public.supplier_switch_requests set status = 'cancelled' where site_id = $1`, [siteId])
-    await j.stack.query(`insert into public.supplier_switch_requests(company_id, customer_id, site_id, metering_point_id, request_type, status, requested_start_date, created_by, customer_contract_id)
-      select $1, $2, $3, id, 'switch', 'queued', '2027-03-01', $4, (select id from public.customer_contracts where site_id = $3 limit 1) from public.metering_points where site_id = $3 limit 1`, [company.companyId, customerId, siteId, company.staff])
+    await j.stack.query(`update public.supplier_switch_requests set status = 'cancelled_before_start' where site_id = $1`, [siteId])
+    await j.stack.query(`insert into public.supplier_switch_requests(company_id, customer_id, site_id, metering_point_id, incoming_supplier_name, request_type, status, requested_start_date, created_by, customer_contract_id)
+      select $1, $2, $3, id, 'Bolag A', 'switch', 'queued', '2027-03-01', $4, (select id from public.customer_contracts where site_id = $3 limit 1) from public.metering_points where site_id = $3 limit 1`, [company.companyId, customerId, siteId, company.staff])
     expect(await tasks(customerId)).toEqual([{ ...open, status: 'done' }])
   })
 })

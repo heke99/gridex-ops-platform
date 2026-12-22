@@ -177,7 +177,7 @@ async function estimated() {
 /** The preliminary invoice of the underlay is issued, with the month locked or still open. */
 async function invoiced(underlayId: string, priced: Awaited<ReturnType<typeof price>>, locked: boolean) {
   await fixture(async () => {
-    await insert('public.customer_invoices', { id: invoiceId, company_id: A, customer_id: customer, billing_underlay_id: underlayId, invoice_number: 'F-1', invoice_reference: 'R-1', status: 'sent', currency: 'SEK', amount_ex_vat: priced.totalExVat, vat_amount: priced.vatAmount,
+    await insert('public.customer_invoices', { id: invoiceId, company_id: A, customer_id: customer, billing_underlay_id: underlayId, invoice_number: 'F-1', invoice_reference: 'R-1', partner_invoice_reference: 'P-1', status: 'sent', currency: 'SEK', amount_ex_vat: priced.totalExVat, vat_amount: priced.vatAmount,
       amount_inc_vat: priced.totalIncVat, source_system: 'canonical_invoice_export', issued_at: now.toISOString(), metadata: {}, created_at: now.toISOString(), updated_at: now.toISOString() })
     for (const [i, line] of priced.lines.entries()) await insert('public.customer_invoice_lines', { id: id(100 + i), company_id: A, invoice_id: invoiceId, customer_id: customer, line_type: line.lineType, description: line.description, quantity: line.quantity, unit: line.unit,
       unit_price: line.unitPriceExVat, amount_ex_vat: line.amountExVat, vat_rate: line.vatRate, vat_amount: line.vatAmount, amount_inc_vat: line.amountIncVat, sort_order: i, metadata: {}, created_at: now.toISOString() })

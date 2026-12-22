@@ -21,7 +21,7 @@ async function fixture(run: () => Promise<unknown>) {
 const body = Buffer.from(`%PDF-1.4\n${'.'.repeat(200)}\n%%EOF`)
 async function copy(n: number, company: string, owner: string, event: string, paid: string | null = null) {
   await insert('public.customer_invoices', { id: id(n), company_id: company, customer_id: owner, source_system: 'manual', status: 'paid', currency: 'SEK', invoice_number: `F-${n}`,
-    invoice_reference: `R-${n}`, issued_at: event, paid_at: paid, due_date: event.slice(0, 10), metadata: {}, created_at: event, updated_at: event })
+    invoice_reference: `R-${n}`, partner_invoice_reference: `P-${n}`, issued_at: event, paid_at: paid, due_date: event.slice(0, 10), metadata: {}, created_at: event, updated_at: event })
   await db.query(`insert into gridex_invoice_copies.copies(company_id, document_kind, document_id, invoice_id, body, body_sha256, created_at)
     values ($1, 'invoice', $2, $2, $3, encode(sha256($3), 'hex'), $4)`, [company, id(n), body, event])
 }

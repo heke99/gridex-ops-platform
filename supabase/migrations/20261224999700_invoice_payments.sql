@@ -29,7 +29,7 @@ CREATE TABLE public.customer_invoice_payments (
   amount_inc_vat numeric(14,2) NOT NULL CHECK (amount_inc_vat <> 0),
   reference text CHECK (btrim(reference) <> '' AND char_length(reference) <= 140),
   -- Motposten till en betalning som registrerades fel.
-  reverses_id uuid UNIQUE REFERENCES public.customer_invoice_payments(id),
+  reverses_id uuid REFERENCES public.customer_invoice_payments(id),
   reason text CHECK (btrim(reason) <> '' AND char_length(reason) <= 1000),
   request_key uuid NOT NULL,
   -- Fakturans status innan betalningen gjorde den betald. Motposten ställer tillbaka den.
@@ -38,6 +38,7 @@ CREATE TABLE public.customer_invoice_payments (
   registered_by_label text NOT NULL,
   registered_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT customer_invoice_payments_invoice_fkey FOREIGN KEY (company_id, invoice_id) REFERENCES public.customer_invoices(company_id, id) ON DELETE RESTRICT,
+  CONSTRAINT customer_invoice_payments_reverses_id_key UNIQUE (reverses_id, company_id),
   CONSTRAINT customer_invoice_payments_reversal CHECK ((reverses_id IS NULL) = (amount_inc_vat > 0) AND (reverses_id IS NULL) = (reason IS NULL)),
   CONSTRAINT customer_invoice_payments_request_uidx UNIQUE (company_id, request_key)
 );

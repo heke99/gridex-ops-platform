@@ -126,8 +126,8 @@ async function receiveProdat(supply: Supply, raw: string, code: 'Z04' | 'Z05') {
   const mail = await seedOriginalMailboxNative(sql, literal, { companyId, reuseCompanyMailbox: true, environment: 'test', raw, receivedAt: new Date().toISOString(), smtpFrom: smtp.from })
   // Bolagets väg för kvittenser till nätägaren.
   const [route, profile] = [randomUUID(), randomUUID()]
-  sql(`insert into public.communication_routes(id, company_id, route_name, route_scope, grid_owner_id, environment_type, is_active, target_email)
-      select ${literal(route)}, ${literal(companyId)}, 'Mellansjö kvittenser', 'ediel_ack', ${literal(supply.gridId)}, 'bilateral_test', true, ${literal(GRID_MAIL)}
+  sql(`insert into public.communication_routes(id, company_id, route_name, target_system, route_scope, grid_owner_id, environment_type, is_active, target_email)
+      select ${literal(route)}, ${literal(companyId)}, 'Mellansjö kvittenser', 'ediel', 'ediel_ack', ${literal(supply.gridId)}, 'bilateral_test', true, ${literal(GRID_MAIL)}
        where not exists (select from public.communication_routes where company_id = ${literal(companyId)} and grid_owner_id = ${literal(supply.gridId)} and route_scope = 'ediel_ack');
     insert into public.ediel_route_profiles(id, company_id, communication_route_id, route_name, environment, message_standard, payload_format, sender_ediel_id, receiver_ediel_id, application_reference, is_enabled, is_active, transport_security_mode, mailbox, smtp_host, smtp_port, smtp_to, receiver_email)
       select ${literal(profile)}, ${literal(companyId)}, id, 'Mellansjö kvittenser', 'test', 'edifact', 'edifact', ${literal(supply.sender)}, ${literal(supply.receiver)}, '23-DDQ-PRODAT', true, true, 'unencrypted', ${literal(smtp.from)}, ${literal(smtp.host)}, ${smtp.port}, ${literal(GRID_MAIL)}, ${literal(GRID_MAIL)}

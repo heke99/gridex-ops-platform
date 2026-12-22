@@ -51,7 +51,8 @@ const io = vi.hoisted(() => ({
 }))
 
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), protectedCustomerAccess: async () => 'none' }))
+const guarded = vi.hoisted(() => ({ access: vi.fn(async (_input: unknown) => 'none') }))
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), protectedCustomerAccess: guarded.access }))
 vi.mock('next/cache', () => ({ revalidatePath: (path: string) => { io.revalidated.push(path) } }))
 vi.mock('next/navigation', () => ({ unstable_rethrow: () => undefined }))
 vi.mock('@/lib/admin/guards', () => ({
@@ -331,6 +332,13 @@ describe('customer card: signed PDF for an existing unsigned contract (plan §11
       [COMPANY_B, CUSTOMER_B, CONTRACT_B, null],
     ])
     expect(io.audits.map((row) => row.companyId)).toEqual([COMPANY_B])
+  })
+
+  it('a protected customer without the permission: no bytes are written', async () => {
+    guarded.access.mockResolvedValueOnce('denied')
+    expect((await upload(form())).status).toBe('refused')
+    expect(io.uploads).toEqual([])
+    expect(io.saved).toEqual([])
   })
 
   it('refuses a signed contract and invalid ids before any bytes are written', async () => {

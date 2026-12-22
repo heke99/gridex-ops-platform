@@ -14,7 +14,7 @@ const change = async (sql: string) => { await db.exec(`set session_replication_r
 /** Fyra dygn i januari med 10 kWh var, ånger den tredje dagen. Raderna är [typ, netto, metadata]. */
 async function invoiced(lines: Array<[string, number, object]>) {
   const total = lines.reduce((sum, [, ex]) => sum + ex * 1.25, 0)
-  await insertFixture(db, 'public.customer_invoices', { id: invoice, company_id: company, customer_id: customer, customer_contract_id: contract, billing_underlay_id: underlay, invoice_export_item_id: item, invoice_number: 'F-1', invoice_reference: 'R-1', status: 'sent', currency: 'SEK',
+  await insertFixture(db, 'public.customer_invoices', { id: invoice, company_id: company, customer_id: customer, customer_contract_id: contract, billing_underlay_id: underlay, invoice_export_item_id: item, invoice_number: 'F-1', invoice_reference: 'R-1', partner_invoice_reference: 'P-1', status: 'sent', currency: 'SEK',
     amount_ex_vat: total * 0.8, vat_amount: total * 0.2, amount_inc_vat: total, source_system: 'canonical_invoice_export', issued_at: at.created_at, metadata: {}, ...at })
   for (const [n, [line_type, ex, metadata]] of lines.entries()) await insertFixture(db, 'public.customer_invoice_lines', { id: id(100 + n), company_id: company, invoice_id: invoice, customer_id: customer, line_type, description: line_type,
     amount_ex_vat: ex, vat_rate: 0.25, vat_amount: ex * 0.25, amount_inc_vat: ex * 1.25, sort_order: n + 1, metadata, ...at })

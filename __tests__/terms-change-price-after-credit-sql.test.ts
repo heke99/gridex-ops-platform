@@ -35,7 +35,7 @@ async function month(n: number, invoiced = true) {
   await insertFixture(db, 'gridex_billing_source.underlay_bindings', { underlay_id: underlayOf(n), company_id: A, source_basis: {}, source_basis_hash: 'a'.repeat(64), exact_total_kwh: 700 })
   if (!invoiced) return
   await insertFixture(db, 'public.customer_invoices', { id: invoiceOf(n), company_id: A, customer_id: customer, customer_contract_id: contract, contract_id: contract, billing_underlay_id: underlayOf(n), invoice_number: `F-${n}`,
-    invoice_reference: `R-${n}`, status: 'sent', issued_at: `${last}T10:00:00Z`, currency: 'SEK', amount_ex_vat: 800, vat_amount: 200, amount_inc_vat: 1000, source_system: 'canonical_invoice_export', period_start: first, period_end: last, metadata: {}, ...at })
+    invoice_reference: `R-${n}`, partner_invoice_reference: `P-${n}`, status: 'sent', issued_at: `${last}T10:00:00Z`, currency: 'SEK', amount_ex_vat: 800, vat_amount: 200, amount_inc_vat: 1000, source_system: 'canonical_invoice_export', period_start: first, period_end: last, metadata: {}, ...at })
   await insertFixture(db, 'public.customer_invoice_lines', { id: lineOf(n), company_id: A, invoice_id: invoiceOf(n), description: 'El', amount_ex_vat: 800, vat_amount: 200, amount_inc_vat: 1000, vat_rate: 0.25, sort_order: 1, ...at })
 }
 
@@ -48,7 +48,9 @@ beforeAll(async () => {
   await insertFixture(db, 'public.customers', { id: customer, company_id: A, customer_type: 'private', status: 'active' })
   await insertFixture(db, 'public.customers', { id: foreign, company_id: B, customer_type: 'private', status: 'active' })
   await insertFixture(db, 'auth.users', { id: staff, email: 'staff@example.test' })
-  await insertFixture(db, 'public.metering_points', { id: meter, company_id: A, customer_id: customer, ...at })
+  const site = id(0x9f1)
+  await insertFixture(db, 'public.customer_sites', { id: site, company_id: A, customer_id: customer, site_name: 'Hemma', status: 'active', ...at })
+  await insertFixture(db, 'public.metering_points', { id: meter, company_id: A, customer_id: customer, site_id: site, metering_point_id: '735999000000000001', ...at })
   await insertFixture(db, 'public.customer_contracts', { id: contract, company_id: A, customer_id: customer, metering_point_id: meter, status: 'active', contract_name: 'Rörligt', contract_type: 'variable_monthly', binding_months: 0,
     starts_at: '2025-05-01', actual_start_date: '2025-05-01', energy_direction: 'consumption', contract_price_snapshot_id: version, spot_markup_ore_per_kwh: 6, monthly_fee_sek: 49, signed_at: '2025-04-01T10:00:00Z', ...at })
   const base = [{ source_type: 'spot', weight_percent: 100, price_area: 'SE3' }]
@@ -87,7 +89,7 @@ describe('a lower price for time that is already invoiced', () => {
     await credit(invoiceOf(10), [{ line_id: lineOf(10), amount_ex_vat: '100.00' }])
     await refused(apply, 'terms_change_price_lower_already_invoiced')
     await service<Json>('public.gridex_issue_single_invoice_credit_v1($1,$2,$3,$4,$5,null)', [A, invoiceOf(10), staff, 'credit-the-rest', 'Resten'])
-    await insertFixture(db, 'public.customer_invoices', { id: id(0x250), company_id: A, customer_id: customer, billing_underlay_id: underlayOf(10), invoice_number: 'F-X', invoice_reference: 'R-X', status: 'sent', currency: 'SEK',
+    await insertFixture(db, 'public.customer_invoices', { id: id(0x250), company_id: A, customer_id: customer, billing_underlay_id: underlayOf(10), invoice_number: 'F-X', invoice_reference: 'R-X', partner_invoice_reference: 'P-X', status: 'sent', currency: 'SEK',
       amount_ex_vat: 8, vat_amount: 2, amount_inc_vat: 10, source_system: 'canonical_invoice_export', period_start: '2026-10-01', period_end: '2026-10-31', metadata: {}, ...at })
     await refused(apply, 'terms_change_price_lower_already_invoiced')
   })

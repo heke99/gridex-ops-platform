@@ -53,7 +53,7 @@ CREATE UNIQUE INDEX customer_supply_contract_changes_new_contract_uidx ON public
   WHERE status <> 'cancelled';
 CREATE UNIQUE INDEX customer_supply_contract_changes_open_period_uidx ON public.customer_supply_contract_changes (company_id, supply_period_id)
   WHERE status = 'planned';
-CREATE UNIQUE INDEX customer_supply_contract_changes_closed_period_uidx ON public.customer_supply_contract_changes (closed_period_id)
+CREATE UNIQUE INDEX customer_supply_contract_changes_closed_period_uidx ON public.customer_supply_contract_changes (company_id, closed_period_id)
   WHERE closed_period_id IS NOT NULL;
 CREATE INDEX customer_supply_contract_changes_period_idx ON public.customer_supply_contract_changes (supply_period_id, status);
 CREATE INDEX customer_supply_contract_changes_due_idx ON public.customer_supply_contract_changes (status, effective_on);

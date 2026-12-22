@@ -161,14 +161,14 @@ async function seedCatalog(p: string) {
     insert into public.price_books(id, company_id, name, status, price_plan_id, price_plan_version_id, published_at, locked_at)
       values ('${k.book}', '${k.company}', 'Prisbok', 'published', '${k.plan}', '${k.version}', now(), now());
     insert into public.price_book_lines(id, price_book_id, component_key, value, unit) values ('${k.line}', '${k.book}', 'markup', 1, 'ore_per_kwh');
-    insert into public.contract_offers(id, company_id, name, vat_rate, lifecycle_status, status, price_plan_id, price_plan_version_id, price_book_id,
+    insert into public.contract_offers(id, company_id, slug, offer_version, name, vat_rate, lifecycle_status, status, price_plan_id, price_plan_version_id, price_book_id,
       contract_product_id, contract_product_version_id, legal_bundle_version_id, closed_at)
-      values ('${k.offerClosed}', '${k.company}', 'Stängt', 0.25, 'closed', 'archived', '${k.plan}', '${k.version}', '${k.book}',
+      values ('${k.offerClosed}', '${k.company}', '${k.offerClosed}', 1, 'Stängt', 0.25, 'closed', 'inactive', '${k.plan}', '${k.version}', '${k.book}',
         '${k.product}', '${k.productVersion}', '${k.legal}', now());
-    insert into public.contract_offers(id, company_id, name, vat_rate, lifecycle_status, status, copied_from_contract_offer_id, archived_at)
-      values ('${k.offerArchived}', '${k.company}', 'Arkiverat', 0.25, 'archived', 'archived', '${k.offerClosed}', now());
-    insert into public.contract_offers(id, company_id, name, vat_rate, supersedes_offer_id)
-      values ('${k.offerDraft}', '${k.company}', 'Utkast', 0.25, '${k.offerArchived}');
+    insert into public.contract_offers(id, company_id, slug, offer_version, name, vat_rate, lifecycle_status, status, copied_from_contract_offer_id, archived_at)
+      values ('${k.offerArchived}', '${k.company}', '${k.offerArchived}', 1, 'Arkiverat', 0.25, 'archived', 'inactive', '${k.offerClosed}', now());
+    insert into public.contract_offers(id, company_id, slug, offer_version, name, vat_rate, supersedes_offer_id)
+      values ('${k.offerDraft}', '${k.company}', '${k.offerDraft}', 1, 'Utkast', 0.25, '${k.offerArchived}');
     insert into public.contract_offer_versions(id, company_id, contract_offer_id) values ('${k.offerVersion}', '${k.company}', '${k.offerClosed}');
     insert into public.pricing_component_rules(id, company_id, contract_offer_id, component_code, component_label, component_type) values
       ('${k.rule}', '${k.company}', '${k.offerClosed}', 'markup', 'Påslag', 'markup'),
@@ -344,7 +344,7 @@ describe('gridex_purge_unused_company_catalog_v2', () => {
   it("refuses when another company's customer contract references a product version or a legal bundle version", async () => {
     const k = ids(A)
     const other = ids(B).company
-    await db.exec(`insert into public.customer_contracts(id, company_id, contract_product_version_id) values ('${id(B, 90)}', '${other}', '${k.productVersion2}')`)
+    await db.exec(`insert into public.customer_contracts(id, company_id, customer_id, contract_product_version_id) values ('${id(B, 90)}', '${other}', '${id(B, 91)}', '${k.productVersion2}')`)
     await refused('CATALOG_PURGE_USAGE_EVIDENCE', { customer_contracts: 1 })
     await db.exec(`update public.customer_contracts set contract_product_version_id=null, legal_bundle_version_id='${k.legal}' where id='${id(B, 90)}'`)
     await refused('CATALOG_PURGE_USAGE_EVIDENCE', { customer_contracts: 1 })
@@ -505,7 +505,8 @@ describe('gridex_purge_unused_company_catalog_v2', () => {
     for (const name of AMENDED) {
       const amended = functionDdl(name, MIGRATION.replace(new RegExp(`CREATE OR REPLACE FUNCTION ${escape(name)}\\(`), `CREATE FUNCTION ${name}(`))
       expect(amended).toMatch(block)
-      expect(amended.replace(block, '')).toBe(functionDdl(name))
+      // The schema capture carries the amended body, so the two are the same text.
+      expect(amended).toBe(functionDdl(name))
     }
   })
 })

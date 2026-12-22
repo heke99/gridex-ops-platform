@@ -15,7 +15,7 @@ CREATE TABLE public.customer_supply_contract_change_withdrawals (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
   customer_id uuid NOT NULL REFERENCES public.customers(id) ON DELETE CASCADE,
-  change_id uuid NOT NULL UNIQUE REFERENCES public.customer_supply_contract_changes(id) ON DELETE CASCADE,
+  change_id uuid NOT NULL REFERENCES public.customer_supply_contract_changes(id) ON DELETE CASCADE,
   customer_case_id uuid REFERENCES public.customer_cases(id) ON DELETE SET NULL,
   received_at timestamptz NOT NULL,
   decision text CHECK (decision IN ('restore_old','new_contract','end_supply','withdrawal_invalid')),
@@ -23,6 +23,7 @@ CREATE TABLE public.customer_supply_contract_change_withdrawals (
   decided_by uuid,
   decided_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT customer_supply_contract_change_withdrawals_change_id_key UNIQUE (company_id, change_id),
   CONSTRAINT customer_supply_contract_change_withdrawals_decided CHECK (
     (decision IS NULL) = (decided_at IS NULL) AND (decision IS NULL OR (decided_by IS NOT NULL AND reason IS NOT NULL)))
 );
@@ -164,7 +165,7 @@ BEGIN
       CONTINUE;
     END IF;
     INSERT INTO public.customer_supply_contract_change_withdrawals(company_id,customer_id,change_id,customer_case_id,received_at)
-    VALUES(c.company_id,c.customer_id,c.id,NEW.id,coalesce(NEW.withdrawal_requested_at,NEW.created_at,now())) ON CONFLICT (change_id) DO NOTHING RETURNING id INTO v_id;
+    VALUES(c.company_id,c.customer_id,c.id,NEW.id,coalesce(NEW.withdrawal_requested_at,NEW.created_at,now())) ON CONFLICT (company_id,change_id) DO NOTHING RETURNING id INTO v_id;
     IF v_id IS NULL THEN CONTINUE; END IF;
     PERFORM gridex_billing_source.recheck_supply_values_v1(c.company_id,p.id,(c.applied_image->>'market_start_at')::timestamptz)
       FROM public.customer_supply_periods p WHERE p.company_id=c.company_id AND p.contract_id=c.new_contract_id AND p.metering_point_id=c.metering_point_id;

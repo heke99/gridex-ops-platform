@@ -78,7 +78,7 @@ async function single(options: { sent?: boolean; amount?: number; contractId?: s
     await insert('public.invoice_export_items', { id: item, company_id: company, customer_id: customer, billing_underlay_id: underlay, export_run_id: run, provider: 'file_export', environment: 'production',
       status: options.sent ? 'sent' : 'pending', metadata: { approval }, ...stamps })
     await insert('public.customer_invoices', { id: invoice, company_id: company, customer_id: customer, customer_contract_id: options.contractId ?? contract, invoice_export_item_id: item, source_system: 'manual', currency: 'SEK',
-      status: options.sent ? 'issued' : 'draft', invoice_reference: `S-${next}`, ...(options.sent ? { invoice_number: `S-${next}`, issued_at: '2026-11-02T08:00:00Z', due_date: '2026-11-30' } : {}),
+      status: options.sent ? 'issued' : 'draft', invoice_reference: `S-${next}`, partner_invoice_reference: `P-${invoice}`, ...(options.sent ? { invoice_number: `S-${next}`, issued_at: '2026-11-02T08:00:00Z', due_date: '2026-11-30' } : {}),
       total_kwh: 100, period_start: '2026-11-01', period_end: '2026-12-01', calculation_snapshot_sha256: 'c'.repeat(64), metadata: { approval }, ...money, ...stamps })
     await insert('public.customer_invoice_lines', { id: id(next += 1), company_id: company, customer_id: customer, invoice_id: invoice, line_type: 'energy', description: 'Elhandel', sort_order: 1, vat_rate: 0.25, metadata: {}, ...money, created_at: stamps.created_at })
   })

@@ -53,10 +53,10 @@ beforeEach(async () => {
       'SE3', 2026, 10, '2026-10-01', '2026-11-01', 'consumption', 'invoice', 'exported', 'estimated_preliminary', 120, 'consumption_estimate',
       jsonb_build_object('estimate', jsonb_build_object('preliminary', true), 'billing_period_start_instant', '${start}', 'billing_period_end_instant', '${end}'),
       '{"contract_type":"fixed"}');
-    insert into public.customer_invoices(id, company_id, customer_id, billing_underlay_id, invoice_number, invoice_reference, status, currency,
+    insert into public.customer_invoices(id, company_id, customer_id, billing_underlay_id, invoice_number, invoice_reference, partner_invoice_reference, status, currency,
       amount_ex_vat, vat_amount, amount_inc_vat, source_system, issued_at)
-    values ('${invoice}', '${companyA}', '${customer}', '${original}', 'F-100042', 'ref-a', 'sent', 'SEK', 0.01, 0, 0.01, 'canonical_invoice_export', '2026-11-05T10:00:00Z'),
-           ('${foreignInvoice}', '${companyB}', '${customer}', '${original}', 'F-900001', 'ref-b', 'sent', 'SEK', 0.01, 0, 0.01, 'canonical_invoice_export', '2026-11-05T10:00:00Z');
+    values ('${invoice}', '${companyA}', '${customer}', '${original}', 'F-100042', 'ref-a', 'P-a', 'sent', 'SEK', 0.01, 0, 0.01, 'canonical_invoice_export', '2026-11-05T10:00:00Z'),
+           ('${foreignInvoice}', '${companyB}', '${customer}', '${original}', 'F-900001', 'ref-b', 'P-b', 'sent', 'SEK', 0.01, 0, 0.01, 'canonical_invoice_export', '2026-11-05T10:00:00Z');
     insert into public.customer_invoice_lines(id, company_id, invoice_id, customer_id, line_type, description, quantity, unit, unit_price,
       amount_ex_vat, vat_rate, vat_amount, amount_inc_vat, sort_order)
     values ('${id(40)}', '${companyA}', '${invoice}', '${customer}', 'base_price', 'Elpris', 120, 'kWh', 0.5, 60.00, 0.25, 15.01, 75.01, 1),

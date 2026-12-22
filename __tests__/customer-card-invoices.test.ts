@@ -7,7 +7,8 @@ import { beforeEach, expect, it, vi } from 'vitest'
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({ tables: {} as Record<string, Array<Record<string, unknown>>>, fail: false, totals: vi.fn(), access: vi.fn(), company: vi.fn(), copy: vi.fn(), payments: vi.fn(), may: vi.fn() }))
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), customerFileAccess: async () => 'none' }))
+const guarded = vi.hoisted(() => ({ file: vi.fn(async () => 'none') }))
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), customerFileAccess: guarded.file }))
 vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: (company: string, table: string) => {
   let rows = (io.tables[table] ?? []).filter(row => row.company_id === company)
   const q = {
@@ -88,5 +89,8 @@ it('gives staff the customer copy bound to the company and customer of the invoi
   expect((await get(open)).status).toBe(200)
   expect(await io.copy.mock.calls[0][0]()).toMatchObject({ companyId: A, customerIds: [customer] })
   expect((await get(foreign)).status).toBe(404)
+  expect(io.copy).toHaveBeenCalledTimes(1)
+  guarded.file.mockResolvedValueOnce('denied')
+  expect((await get(open)).status, 'skyddad kund').toBe(403)
   expect(io.copy).toHaveBeenCalledTimes(1)
 })

@@ -99,11 +99,12 @@ create table public.contract_renewal_price_decisions (
   decided_by_user_id uuid,
   locked_at timestamptz,
   locked_on date,
-  successor_snapshot_id uuid unique,
+  successor_snapshot_id uuid,
   locking_txid bigint,
   details jsonb not null default '{}'::jsonb check (jsonb_typeof(details) = 'object' and pg_column_size(details) < 16000),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+  constraint contract_renewal_price_decisions_successor_snapshot_id_key unique (company_id, successor_snapshot_id),
   constraint contract_renewal_price_decisions_identity_key unique (company_id, contract_id, effective_on),
   constraint contract_renewal_price_decisions_contract_fkey foreign key (company_id, contract_id)
     references public.customer_contracts(company_id, id),

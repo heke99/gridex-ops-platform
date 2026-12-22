@@ -92,6 +92,9 @@ beforeAll(async () => {
   await db.exec(/CREATE TABLE public\.customer_withdrawal_settlements \([\s\S]*?\n\);/.exec(readMigration('20261224982000_withdrawal_after_supply_start.sql'))![0])
   for (const file of ['20261224340000_store_preliminary_reconciliation_pair.sql', '20261224640000_meter_value_billed_once.sql', '20261224890200_final_invoice_watch_and_invoice_deadline_tasks.sql', ...CREDITS, '20261224892000_estimated_consumption_invoicing.sql', '20261224965000_manual_invoice_lines.sql', ...LATER]) await db.exec(readMigration(file))
   await db.exec(/create function gridex_billing_source\.underlay_is_fully_credited_v1[\s\S]*?\$body\$;/.exec(readMigration('20261224999410_terms_change_price_after_full_credit.sql'))![0])
+  // Only the functions that are installed here are amended; the full chain is replayed in the journeys.
+  await db.exec(readMigration('20261224999990_replaced_and_rebilled_underlays_together.sql')
+    .replace('    definition := pg_get_functiondef(', '    CONTINUE WHEN to_regprocedure(edit[1]) IS NULL;\n    definition := pg_get_functiondef('))
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid
     where p.proname = 'capture_v1' and p.pronamespace = 'gridex_correction_process'::regnamespace`)
   for (const [file, table] of [['20261001070000_ediel_finance_copy_class_retention.sql', 'finance_class_catalog'], ['20261001071000_ediel_invoice_file_copy_class_retention.sql', 'invoice_file_catalog']]) {
@@ -164,7 +167,7 @@ const lock = (run: string) => rpc('gridex_lock_pricing_run', { p_company_id: A, 
 /** The invoice of the underlay is issued, with the month locked or still open. */
 async function invoiced(underlayId: string, priced: Awaited<ReturnType<typeof price>>, locked: boolean) {
   await fixture(async () => {
-    await insert('public.customer_invoices', { id: invoiceId, company_id: A, customer_id: customer, billing_underlay_id: underlayId, invoice_number: 'F-1', invoice_reference: 'R-1', status: 'sent', currency: 'SEK', amount_ex_vat: priced.totalExVat, vat_amount: priced.vatAmount,
+    await insert('public.customer_invoices', { id: invoiceId, company_id: A, customer_id: customer, billing_underlay_id: underlayId, invoice_number: 'F-1', invoice_reference: 'R-1', partner_invoice_reference: 'P-1', status: 'sent', currency: 'SEK', amount_ex_vat: priced.totalExVat, vat_amount: priced.vatAmount,
       amount_inc_vat: priced.totalIncVat, source_system: 'canonical_invoice_export', issued_at: now.toISOString(), metadata: {}, created_at: now.toISOString(), updated_at: now.toISOString() })
     for (const [i, line] of priced.lines.entries()) await insert('public.customer_invoice_lines', { id: id(100 + i), company_id: A, invoice_id: invoiceId, customer_id: customer, line_type: line.lineType, description: line.description, quantity: line.quantity, unit: line.unit,
       unit_price: line.unitPriceExVat, amount_ex_vat: line.amountExVat, vat_rate: line.vatRate, vat_amount: line.vatAmount, amount_inc_vat: line.amountIncVat, sort_order: i, metadata: {}, created_at: now.toISOString() })
@@ -285,11 +288,11 @@ describe('a fully credited invoice is invoiced again', () => {
     // The old basis can never become an invoice again, whichever way.
     const old = await price(underlay.id).catch(() => null)
     if (old?.pricingRunId && old.pricingRunId !== priced.pricingRunId) await expect(lock(old.pricingRunId)).rejects.toThrow('invoice_rebill_source_replaced')
-    await expect(insert('public.customer_invoices', { id: id(71), company_id: A, customer_id: customer, billing_underlay_id: underlay.id, status: 'draft', source_system: 'canonical_invoice_export', currency: 'SEK', metadata: {}, created_at: now.toISOString(), updated_at: now.toISOString() })).rejects.toThrow('invoice_rebill_source_replaced')
+    await expect(insert('public.customer_invoices', { id: id(71), company_id: A, customer_id: customer, billing_underlay_id: underlay.id, partner_invoice_reference: 'P-71', status: 'draft', source_system: 'canonical_invoice_export', currency: 'SEK', metadata: {}, created_at: now.toISOString(), updated_at: now.toISOString() })).rejects.toThrow('invoice_rebill_source_replaced')
     for (const sql of ['delete from gridex_billing_source.underlay_rebills', 'update gridex_billing_source.underlay_rebill_parts set company_id=company_id', 'delete from gridex_billing_source.billed_meter_values']) await expect(db.exec(sql), sql).rejects.toThrow(/invoice_rebill_is_unchangeable|billed_meter_values_immutable/)
 
     // The customer paid F-1: the whole credit is open for the new invoice, which is what the customer really owes.
-    await fixture(() => insert('public.customer_invoices', { id: id(72), company_id: A, customer_id: customer, billing_underlay_id: next.id, invoice_number: 'F-2', status: 'sent', currency: 'SEK', amount_ex_vat: again.totalExVat, vat_amount: again.vatAmount, amount_inc_vat: again.totalIncVat,
+    await fixture(() => insert('public.customer_invoices', { id: id(72), company_id: A, customer_id: customer, billing_underlay_id: next.id, invoice_number: 'F-2', partner_invoice_reference: 'P-2', status: 'sent', currency: 'SEK', amount_ex_vat: again.totalExVat, vat_amount: again.vatAmount, amount_inc_vat: again.totalIncVat,
       source_system: 'canonical_invoice_export', issued_at: now.toISOString(), metadata: {}, created_at: now.toISOString(), updated_at: now.toISOString() }))
     const notes = await rows<{ n: string }>('select -sum(amount_inc_vat) as n from gridex_invoice_groups.single_credit_notes where original_invoice_id=$1', [invoiceId])
     expect(Number(notes[0].n)).toBe(priced.totalIncVat)

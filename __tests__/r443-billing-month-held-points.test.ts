@@ -32,6 +32,11 @@ async function read(input: string, init?: RequestInit): Promise<Response> {
     const [operator, ...rest] = text.split('.'), value = rest.join('.')
     if (operator === 'not' && value === 'is.null') return `"${column}" is not null`
     if (operator === 'is' && value === 'null') return `"${column}" is null`
+    const json = /^(\w+)->>(\w+)$/.exec(column)
+    if (json && types.get(json[1]) === 'jsonb') {
+      if (operator !== 'eq') throw new Error(`Unsupported filter ${column}.${text}`)
+      return `"${json[1]}" ->> '${json[2]}' = $${values.push(value)}::text`
+    }
     if (!types.has(column)) throw new Error(`Unsupported column ${table}.${column}`)
     if (operator === 'in') return `"${column}" in (${value.slice(1, -1).split(',').map((item) => `$${values.push(item.replace(/^"|"$/g, ''))}::text::${types.get(column)}`).join(',')})`
     if (!OPERATORS[operator]) throw new Error(`Unsupported filter ${column}.${text}`)

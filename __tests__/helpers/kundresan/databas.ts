@@ -105,7 +105,8 @@ set session authorization supabase_admin; drop role boot;
 alter database postgres owner to postgres;
 grant pg_read_all_data, pg_monitor, pg_signal_backend, pg_create_subscription to postgres with admin option;
 grant set on parameter session_replication_role to postgres;
-grant usage on schema public to postgres;`
+grant usage on schema public to postgres;
+do $$ begin create role supabase_privileged_role; exception when duplicate_object then null; end $$;`
 
 const GEO = 'extensions.geometry'
 const GEO_FUNCTIONS: Array<[string, string[], string]> = [

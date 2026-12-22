@@ -85,7 +85,7 @@ async function seed(t: T) {
     await insert('public.companies', { id: t.company, name: `Bolag ${t.company.slice(-3)}`, slug: `bolag-${t.company.slice(-3)}`, status: 'active' })
     await insert('public.customers', { id: t.customer, company_id: t.company, customer_type: 'private', status: 'active' })
     await insert('public.customer_sites', { id: t.site, company_id: t.company, customer_id: t.customer, site_name: 'Testanläggning', status: 'active' })
-    await insert('public.metering_points', { id: t.meter, company_id: t.company, customer_id: t.customer, site_id: t.site, status: 'active' })
+    await insert('public.metering_points', { id: t.meter, company_id: t.company, customer_id: t.customer, site_id: t.site, metering_point_id: `MP-${t.meter.slice(-6)}`, status: 'active' })
     await insert('public.tenant_contract_assignments', { id: t.book, company_id: t.company, contract_product_version_id: id(1) })
     await insert('public.contract_publications', { id: t.version, assignment_id: t.book, channel: 'internal' })
     await insert('public.contract_publications', { id: t.nextVersion, assignment_id: t.book, channel: 'api' })
@@ -114,7 +114,7 @@ async function seed(t: T) {
     const [{ hash, raw }] = await rows<{ hash: string; raw: string }>(`select immutable_payload_hash hash, raw_payload raw from public.ediel_messages where id = $1`, [t.z04])
     const [{ hash: z03Hash }] = await rows<{ hash: string }>(`select immutable_payload_hash hash from public.ediel_messages where id = $1`, [t.z03])
     expect(JSON.parse(raw).code).toBe('Z04')
-    await insert('public.supplier_switch_requests', { id: t.sw, company_id: t.company, customer_id: t.customer, site_id: t.site, customer_site_id: t.site, metering_point_id: t.meter, contract_id: t.old,
+    await insert('public.supplier_switch_requests', { id: t.sw, company_id: t.company, customer_id: t.customer, site_id: t.site, customer_site_id: t.site, metering_point_id: t.meter, contract_id: t.old, incoming_supplier_name: 'Bolaget',
       status: 'completed', inbound_z04_message_id: t.z04, outbound_z03_message_id: t.z03 })
     await insert('public.customer_supply_periods', { id: t.period, company_id: t.company, customer_id: t.customer, metering_point_id: t.meter, contract_id: t.old, customer_contract_id: t.old, start_date: first,
       actual_start_date: first, source: 'ediel_qualified_source', source_message_id: t.z04, status: 'active', source_process: 'supplier_switch_confirmation', source_switch_request_id: t.sw,
@@ -219,11 +219,19 @@ const poaStatus = async () => (await rows<{ status: string }>(`select status fro
 const caseRow = async (t: T) => (await rows<Json>(`select status, metadata->'withdrawalDecision'->>'decision' decision from public.customer_cases where company_id = $1 and case_type = 'withdrawal'`, [t.company]))[0]
 const tasks = (t: T, type = 'customer_withdrawal_followup') => rows<Json>(`select id, status from public.customer_operation_tasks where company_id = $1 and task_type = $2`, [t.company, type])
 const openRecords = async (t: T) => (await rows(`select id from public.customer_legal_records where company_id = $1 and kind = 'withdrawal_request' and closed_at is null`, [t.company])).length
-const switchRequest = (t: T, status: string, contractId: string | null = t.next, n = 0x9200) => replica(() => insert('public.supplier_switch_requests', { id: id(n), company_id: t.company, customer_id: t.customer, site_id: contractId === t.next ? t.site : null,
-  metering_point_id: contractId === t.next ? t.meter : null, contract_id: contractId, status, submitted_at: ['submitted', 'accepted'].includes(status) ? `${previous}T09:00:00Z` : null }))
+/** Another contract of the customer has its own site and metering point. */
+const switchRequest = (t: T, status: string, contractId: string | null = t.next, n = 0x9200) => replica(async () => {
+  const own = contractId === t.next, site = own ? t.site : id(n + 0x100), meter = own ? t.meter : id(n + 0x180)
+  if (!own) {
+    await insert('public.customer_sites', { id: site, company_id: t.company, customer_id: t.customer, site_name: 'Annan anläggning', status: 'active' })
+    await insert('public.metering_points', { id: meter, company_id: t.company, customer_id: t.customer, site_id: site, metering_point_id: `MP-${n}`, status: 'active' })
+  }
+  await insert('public.supplier_switch_requests', { id: id(n), company_id: t.company, customer_id: t.customer, site_id: site,
+  metering_point_id: meter, contract_id: contractId, incoming_supplier_name: 'Bolaget', status, submitted_at: ['submitted', 'accepted'].includes(status) ? `${previous}T09:00:00Z` : null })
+})
 const switchStatus = async (n = 0x9200) => (await rows<{ status: string }>(`select status from public.supplier_switch_requests where id = $1`, [id(n)]))[0].status
 const invoice = (t: T, n: number, contractId: string, amount: number, value: Json = {}) => replica(() => insert('public.customer_invoices', { id: id(n), company_id: t.company, customer_id: t.customer, contract_id: contractId,
-  customer_contract_id: contractId, invoice_number: `F-${n}`, invoice_reference: `r-${n}`, amount_ex_vat: amount * 0.8, vat_amount: amount * 0.2, amount_inc_vat: amount, currency: 'SEK', status: 'paid', paid_at: `${previous}T12:00:00Z`,
+  customer_contract_id: contractId, invoice_number: `F-${n}`, invoice_reference: `r-${n}`, partner_invoice_reference: `P-${n}`, amount_ex_vat: amount * 0.8, vat_amount: amount * 0.2, amount_inc_vat: amount, currency: 'SEK', status: 'paid', paid_at: `${previous}T12:00:00Z`,
   created_at: `${previous}T00:00:00Z`, ...value }))
 const credit = (t: T, n: number, original: number, amount: number) => insert('gridex_invoice_groups.single_credit_notes', { id: id(n), company_id: t.company, original_invoice_id: id(original), original_invoice_number: `F-${original}`,
   credit_number: `KR-${String(n).padStart(6, '0')}`, mode: 'full', idempotency_key: `key-${String(n).padStart(8, '0')}`, request_sha256: 'b'.repeat(64), reason: 'Ånger', currency: 'SEK', amount_ex_vat: -amount * 0.8, vat_amount: -amount * 0.2,

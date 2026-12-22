@@ -13,7 +13,8 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), protectedCustomerAccess: async () => 'none' }))
+const guarded = vi.hoisted(() => ({ access: vi.fn(async (_input: unknown) => 'none') }))
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), protectedCustomerAccess: guarded.access }))
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminActionAccess: mocks.requireAdminActionAccess,
@@ -27,6 +28,7 @@ vi.mock('@/lib/customers/poaSigningLink', () => ({
 }))
 
 import { revokePoaSigningLinkAction, startPoaSigningLinkAction } from '@/app/admin/customers/[id]/poa-signing-link-actions'
+import { RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { PoaSigningLinkInputError } from '@/lib/customers/poaSigningLinkModel'
 
 const COMPANY = '00000000-0000-4000-8000-0000000000a1'
@@ -70,6 +72,14 @@ describe('starting a link from the customer card', () => {
       representative: { name: 'Rita R', role: 'firmatecknare', email: 'rita@b.example.invalid', personalNumber: null },
       validity: { starts: null, start_date: null, ends: null, months: null, end_date: null } })
     expect(mocks.revalidatePath).toHaveBeenCalledWith(`/admin/customers/${CUSTOMER}`)
+  })
+
+  it('a protected customer without the permission gets no link and no mail', async () => {
+    guarded.access.mockResolvedValueOnce('denied')
+    const state = await startPoaSigningLinkAction(idle, form({ customer_id: CUSTOMER, contract_id: CONTRACT }))
+    expect(state).toEqual({ status: 'error', message: RESTRICTED_CUSTOMER_MESSAGE })
+    expect(guarded.access).toHaveBeenCalledWith({ companyId: COMPANY, actorUserId: USER, customerId: CUSTOMER, subject: 'power_of_attorney' })
+    expect(mocks.createAndSendPoaSigningLink).not.toHaveBeenCalled()
   })
 
   it('passes the staff validity choice from the form to be validated and frozen with the link', async () => {

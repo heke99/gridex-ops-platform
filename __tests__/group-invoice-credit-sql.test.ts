@@ -94,7 +94,7 @@ async function singleInvoice(amount: number, contract: string, sent: boolean) {
     await insert('public.invoice_export_items', { id: item, company_id: companyA, customer_id: customer, export_run_id: id(next += 1), provider: 'file_export', environment: 'production', status: sent ? 'sent' : 'pending', metadata: {}, attempt_count: 0,
       created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z' })
     await insert('public.customer_invoices', { id: invoice, company_id: companyA, customer_id: customer, customer_contract_id: contract, invoice_export_item_id: item, source_system: 'manual', status: 'issued', currency: 'SEK',
-      invoice_number: `S-${invoice.slice(-6)}`, invoice_reference: `S-${invoice.slice(-6)}`, issued_at: '2026-10-02T08:00:00Z', due_date: '2026-10-30', amount_ex_vat: amount, vat_amount: amount / 4, amount_inc_vat: amount * 1.25,
+      invoice_number: `S-${invoice.slice(-6)}`, invoice_reference: `S-${invoice.slice(-6)}`, partner_invoice_reference: `P-${invoice}`, issued_at: '2026-10-02T08:00:00Z', due_date: '2026-10-30', amount_ex_vat: amount, vat_amount: amount / 4, amount_inc_vat: amount * 1.25,
       metadata: {}, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z' })
     await insert('public.customer_invoice_lines', { id: id(next += 1), company_id: companyA, customer_id: customer, invoice_id: invoice, line_type: 'energy', description: 'Elhandel', sort_order: 1, vat_rate: 0.25,
       amount_ex_vat: amount, vat_amount: amount / 4, amount_inc_vat: amount * 1.25, metadata: {}, created_at: '2026-10-01T00:00:00Z' })

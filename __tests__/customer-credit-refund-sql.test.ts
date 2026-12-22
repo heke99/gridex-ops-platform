@@ -21,7 +21,7 @@ async function invoice(key: string, company: string, owner: string, contract: st
   await insertFixture(db, 'public.invoice_export_items', { id: `${key.slice(0, -3)}f${key.slice(-2)}`, company_id: company, customer_id: owner, export_run_id: id(9), provider: 'file_export', environment: 'production',
     status: exported, amount_ex_vat: 800, vat_amount: 200, amount_inc_vat: 1000, attempt_count: 0, ...at })
   await insertFixture(db, 'public.customer_invoices', { id: key, company_id: company, customer_id: owner, customer_contract_id: contract, invoice_export_item_id: `${key.slice(0, -3)}f${key.slice(-2)}`,
-    invoice_number: `F-${key.slice(-2)}`, invoice_reference: `R-${key.slice(-2)}`, status, currency: 'SEK', amount_ex_vat: 800, vat_amount: 200, amount_inc_vat: 1000, source_system: 'canonical_invoice_export',
+    invoice_number: `F-${key.slice(-2)}`, invoice_reference: `R-${key.slice(-2)}`, partner_invoice_reference: `P-${key}`, status, currency: 'SEK', amount_ex_vat: 800, vat_amount: 200, amount_inc_vat: 1000, source_system: 'canonical_invoice_export',
     period_start: '2026-11-01', period_end: '2026-11-30', metadata: {}, ...at, ...over })
 }
 async function creditNote(key: string, number: string, of: string, company = A) {
