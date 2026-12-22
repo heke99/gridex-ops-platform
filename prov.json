@@ -1,14 +1,14 @@
 {
- "sha": "8c9a98d758f81f5cf23aef1efbcc1019b4cc7f75",
- "shards": 4,
+ "sha": "014df93cded09335146dcea5943144923c11cd7a",
+ "shards": 1,
  "typecheck": false,
  "files": [
-  "__tests__/ediel-s12-supplier-onboarding.test.ts",
-  "__tests__/r4456-company-new-business-gate.test.ts",
-  "__tests__/r4456-new-business-send-refusal.test.ts",
-  "__tests__/rev11b-mut-1.test.ts",
-  "__tests__/rev11b-mut-2.test.ts",
-  "__tests__/rev11b-mut-3.test.ts",
-  "__tests__/rev11b-mut-4.test.ts"
+  "__tests__/ediel-r443-company-mail-engine.test.ts",
+  "__tests__/ediel-r443-rule-reviews.test.ts",
+  "__tests__/ediel-r4456-switch-t24-watch.test.ts",
+  "__tests__/ediel-sc-022-overdue-contact-effects.test.ts",
+  "__tests__/ediel-service-role-company-filter-check.test.ts",
+  "__tests__/r443-value-vocabulary-guard.test.ts",
+  "__tests__/scenario-inbound-overdue-explicit-failures.test.ts"
  ]
 }
