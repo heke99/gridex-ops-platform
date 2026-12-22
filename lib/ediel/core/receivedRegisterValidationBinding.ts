@@ -71,7 +71,7 @@ export function bindReceivedRegisterValidation(value: unknown, raw: string): Pro
       for (const [index, register] of object.registers.entries()) {
         if (!keys(register,['lineIndex','lineNumber','registerIndex','registerPosition','segmentIndex'])
           || !integer(register.lineIndex,0) || !integer(register.segmentIndex,0) || !integer(register.registerPosition,1)
-          || !receivedNumber(register.lineNumber) || !receivedNumber(register.registerIndex)) return null
+          || !nullableText(register.lineNumber) || !nullableText(register.registerIndex)) return null
         const actual=physical[index]
         if (register.lineIndex!==actual.lineIndex || register.lineNumber!==actual.lineNumber || register.registerIndex!==actual.registerIndex
           || register.registerPosition!==actual.registerPosition || register.segmentIndex!==actual.segments[0].index) return null

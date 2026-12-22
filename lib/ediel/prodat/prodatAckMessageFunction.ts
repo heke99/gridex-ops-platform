@@ -96,7 +96,7 @@ export function resolveProdatAckMessageFunction(params:{
   // Without a known message name (202) no LIN rule of that message has been run, so no 314 error
   // can exist. The qualified 202 error above already rejects the whole message.
   const unknownMessage = Boolean(header202?.qualified && sourceWire && !isListedProdatDocumentCode(prodatDocumentValue('202',sourceWire.segments,sourceWire.una)))
-  if (sequence.defect && !unknownMessage && (params.outcome !== 'negative' || !sequence.qualified)) throw new Error('aperak_prodat_sequence_response_unqualified')
+  if (sequence.defect && (params.outcome !== 'negative' || !sequence.qualified)) throw new Error('aperak_prodat_sequence_response_unqualified')
   return sequence.defect || header311 || header202?.qualified || header313?.qualified || header205?.qualified || header206?.qualified ? '27' : '34'
 }
 

@@ -30,7 +30,7 @@ export function prodatRegisterFieldState(fieldNumberOrKey: string, source: reado
     const value = parts[field.linComponent ?? 0] || null
     if (field.fieldNumber === '314') {
       // Only blanks carry no LIN number: it is missing (41), there is no wrong content to quote (42).
-      const numbered = parts.some(part => part.trim() !== '')
+      const numbered = parts.some(part => part !== '')
       return { failureEvidence:lin?prodatComponentEvidence(lin.raw,field.segmentPath,parts):undefined, present: numbered, value, malformed: numbered && (parts.length !== 1 || !prodatPositiveSequence(value)) }
     }
     if (field.fieldNumber === '209') return { failureEvidence:lin?prodatComponentEvidence(lin.raw,field.segmentPath,parts,parts.length===4?[...(!value||value.length>25?[0]:[]),...(parts[1]?[1]:[]),...(parts[2]?[2]:[]),...(!['9','89'].includes(parts[3])?[3]:[])]:undefined):undefined, present, value, malformed: present && (!value || value.length > 25 || parts.length !== 4 || parts[1] !== '' || parts[2] !== '' || !['9','89'].includes(parts[3])) }
