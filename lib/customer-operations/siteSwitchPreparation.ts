@@ -211,12 +211,27 @@ export async function prepareSiteForSwitch(input: {
     })
   }
 
+  try {
+    // What staff chose at registration is recorded before a lookup can replace it.
+    const { recordRegisteredGridOwnerChoice } = await import('@/lib/customer-operations/siteGridOwnerChoice')
+    if (await recordRegisteredGridOwnerChoice(input)) site = await read() ?? site
+  } catch (error) {
+    console.error('[customer-operations] recording the chosen grid owner failed', {
+      companyId: input.companyId, siteId: input.siteId, error: error instanceof Error ? error.message : String(error),
+    })
+  }
+
   const incomplete = !clean(site.grid_owner_id) || !clean(site.grid_area_code) || !clean(site.price_area_code)
   if (incomplete && hasCompleteAddress(site) && site.protected_identity !== true) {
     try {
       const { resolveCustomerSiteGridOwner } = await import('@/lib/customer-operations/automation.part-1')
       await resolveCustomerSiteGridOwner(input)
       site = await read() ?? site
+      if (!clean(site.grid_owner_id)) {
+        const { resolveSiteGridOwnerByAddress } = await import('@/lib/energy/siteGridOwnerByAddress')
+        await resolveSiteGridOwnerByAddress(input)
+        site = await read() ?? site
+      }
     } catch (error) {
       // The lookup is a help, never a gate: the readiness check names what is missing.
       console.error('[customer-operations] address lookup before switch failed', {

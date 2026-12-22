@@ -103,6 +103,17 @@ describe('notifyCustomerForLifecycleEvent: anläggningens egna avtals- och start
     expect((state.sent[0]?.metadata as Row).contract_id).toBe('contract-b')
   })
 
+  it('anger mätpunkten när svaret bara pekar ut anläggningen, men gissar inte mellan flera', async () => {
+    const site = '00000000-0000-4000-8000-00000000000b'
+    const notify = (sourceEventId: string) => notifyCustomerForLifecycleEvent({ companyId: company, customerId: customer, eventType: 'supplier_switch.accepted', sourceEventId, siteId: site, payload: {} })
+    await notify('ediel:site-only')
+    expect(state.sent[0]).toMatchObject({ meteringPointId: 'mp-b', variables: { metering_point_id: 'MPB' } })
+    state.tables.customer_contracts[0].metering_point_id = null
+    state.tables.metering_points.push({ id: 'mp-c', company_id: company, customer_id: customer, site_id: site, metering_point_id: 'MPC' })
+    await notify('ediel:site-with-two-points')
+    expect(state.sent[1]).toMatchObject({ meteringPointId: null, variables: { metering_point_id: '' } })
+  })
+
   it('väljer anläggningens avtal även när bara anläggningen är känd', async () => {
     await notifyCustomerForLifecycleEvent({
       companyId: company, customerId: customer, eventType: 'supplier_switch.accepted',

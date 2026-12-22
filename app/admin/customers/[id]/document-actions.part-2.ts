@@ -992,6 +992,20 @@ Verifierad manuellt från kundkortet.`
     }
   }
 
+  // The switch job that waited for this fullmakt continues by itself, like after an upload on the card.
+  let heldWorkContinued: UploadedPoaUnblockResult | null = null
+  if (siteId && !switchRequestId) {
+    try {
+      heldWorkContinued = await unblockWorkWaitingForUploadedPoa({
+        companyId: actionContext.companyId, customerId, siteId, powerOfAttorneyId, authorizationDocumentId: document.id,
+        uploadedAt: new Date().toISOString(), actorUserId: actor.id,
+      })
+    } catch (error) {
+      console.error('[poa-verification] held work not continued', error instanceof Error ? error.message : String(error))
+      automationDecision.warnings.push('Väntande leverantörsbyte kunde inte startas om automatiskt. Starta om det från kundkortet.')
+    }
+  }
+
   const syncSummary = siteId
     ? await syncCustomerOperationsForSite(supabase, {
         customerId,
@@ -1013,6 +1027,7 @@ Verifierad manuellt från kundkortet.`
       linkedPowerOfAttorneyId: powerOfAttorneyId,
       authorizationScopeId,
       resolvedPowerOfAttorneyBlockers: blockerResult.resolved,
+      heldWorkContinued,
       requeuedContinuationJobIds,
       createdGridOwnerRequestIds,
       createdGridOwnerOutboundIds,

@@ -50,7 +50,7 @@ describe('Papilite and OPS precision hardening', () => {
     expect(resolver).toContain('const skipSiteResolutionRebind')
     expect(resolver).toContain("resolved.resolutionStatus === 'postal_suggested'")
     expect(resolver).toContain('!priceAreaCanMaterialize(resolved)')
-    expect(resolver).toContain('if ((!protectedManualVerification || fullyVerifiedResolution) && !skipSiteResolutionRebind)')
+    expect(resolver).toContain('if (!chosenByStaff && (!protectedManualVerification || fullyVerifiedResolution) && !skipSiteResolutionRebind)')
   })
 
   it('keeps the internal source compatible with the public V1 contract', () => {

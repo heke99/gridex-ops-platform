@@ -8,6 +8,7 @@ import { triggerEmailEvent } from "@/lib/email/emailEvents";
 import { processWebsiteApplicationIntake } from "@/lib/customer-operations/customerIntakeOrchestrator";
 import { resolvePublicContractOffer, type PublicContractOffer } from "@/lib/website/publicContracts";
 import { evaluateAndRunNextCustomerStep } from "@/lib/customer-operations/customerProcessNextStepEngine";
+import { getSignedPowerOfAttorneyCoverage } from "@/lib/operations/powerOfAttorneyWorkflow";
 import { transitionCustomerApplicationWorkflow } from "@/lib/website/applicationWorkflow";
 import { buildPublicLegalUrl, loadCompanySlugById } from "@/lib/legal/publicLegalDocuments";
 import { applicationMailRecipient, communicationStatusSnapshot, companyEmailContext, dispatchInitialWebsiteApplicationEmails, eventVariables } from "./customerApplicationCommunication";
@@ -644,8 +645,12 @@ export async function continueWebsiteCustomerApplication(input: {
     },
   });
 
-  const poaExternallySendable = snapshot.poa_externally_sendable === true;
   const powerOfAttorneyId = clean(responsePayload.power_of_attorney_id) ?? clean(recordValue(responsePayload.power_of_attorney).id);
+  // The snapshot is from the application, before staff verified the fullmakt. The stored fullmakt decides.
+  const signedPoa = powerOfAttorneyId && customerId
+    ? await getSignedPowerOfAttorneyCoverage({ companyId: input.companyId, customerId, powerOfAttorneyId })
+    : null;
+  const poaExternallySendable = snapshot.poa_externally_sendable === true || Boolean(signedPoa?.signedScopes.includes("supplier_switch"));
   const poaGate = websitePoaContinuationGate({
     powerOfAttorneyId,
     storedStatus: powerOfAttorneyId
