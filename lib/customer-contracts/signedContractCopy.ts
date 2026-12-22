@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { numberText } from '@/lib/customer-contracts/numberText'
 import { customerFacingSupportEmail, customerSupportContactText } from '@/lib/tenant/customerFacingSupport'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { sendCompanyEmail } from '@/lib/email/sendCompanyEmail'
@@ -155,7 +156,7 @@ export async function sendSignedContractCopy(input: {
   }
 
   const company = await companyEmailContext(input.companyId, contract.id)
-  const contractNumber = text(contract.contract_number) ?? contract.id
+  const contractNumber = numberText(text(contract.contract_number))
   const customerName = text(customer?.full_name) ?? [text(customer?.first_name), text(customer?.last_name)].filter(Boolean).join(' ')
   const metadata = {
     contract_id: contract.id,

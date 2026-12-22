@@ -12,6 +12,7 @@ import {
 } from '@/lib/customer-contracts/onlineSigning'
 import { EARLY_START_REQUEST_TEXT, EARLY_START_TEXT_VERSION } from '@/lib/customer-legal/portalWithdrawal'
 import { loadContractConfirmationState } from '@/lib/customer-contracts/confirmationDelivery'
+import { passedSigningDate } from '@/lib/customer-contracts/signingDates'
 import { isRejectedSignatureLink } from '@/lib/customer-contracts/signatureReceiptReadError'
 import { loadVerifiedCompanySupportMailto } from './companyContact'
 import { signContractAction } from './actions'
@@ -143,6 +144,20 @@ export default async function ContractSigningPage({
     )
   }
 
+  const passedDate = passedSigningDate(receipt)
+  if (passedDate?.kind === 'end') {
+    return (
+      <main className="min-h-screen bg-slate-50 px-4 py-12 text-slate-950">
+        <div className="mx-auto max-w-2xl rounded-3xl border border-slate-200 bg-white p-8 shadow-sm">
+          <h1 className="text-2xl font-semibold">Avtalets slutdatum har passerat</h1>
+          <p className="mt-3 text-sm leading-6 text-slate-700">
+            Avtalet gällde till och med den {longDate(passedDate.date)} och kan därför inte signeras. Du har inte ingått något avtal. Kontakta {receipt.company_name} om du vill ha ett nytt.
+          </p>
+        </div>
+      </main>
+    )
+  }
+
   const signed = Boolean(receipt.signed_at)
   const salesChannel = signed ? { status: 'none' as const } : await loadSigningSalesChannel(token)
   const confirmationState = signed
@@ -260,6 +275,12 @@ export default async function ContractSigningPage({
               : 'Här ser du avtalet, priset och villkoren som gäller när du trycker på Teckna elavtal med betalningsskyldighet.'}
           </p>
         </header>
+
+        {passedDate ? (
+          <p role="status" className="rounded-3xl border border-amber-300 bg-amber-50 p-6 text-sm leading-6 text-amber-950">
+            Den planerade leveransstarten den {longDate(passedDate.date)} har passerat. Du kan fortfarande signera, men leveransen kan inte börja den dagen. {receipt.company_name} behöver bestämma ett nytt startdatum. Det visas på Mina sidor när nätbolaget har bekräftat det.
+          </p>
+        ) : null}
 
         {summary ? <AgreementSummarySection summary={summary} /> : signed ? (
           <p role="status" className="rounded-3xl border border-slate-200 bg-white p-6 text-sm leading-6 text-slate-700 shadow-sm">

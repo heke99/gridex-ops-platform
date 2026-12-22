@@ -208,7 +208,14 @@ async function getTenantLegalDefaultStatusLegacy(companyId: string): Promise<Ten
     const override = latestOverrideByType.get(type)
     const metadata = override?.metadata && typeof override.metadata === 'object' ? override.metadata : null
     const mode = metadata?.legal_mode === 'addendum' ? 'addendum' : override ? 'replacement' : null
-    const available = Boolean(override || platform)
+    // The same rule as gridex_pick_legal_source_v1: an addendum needs a standard text to be added to.
+    const effectiveSource: TenantEffectiveLegalSource['effectiveSource'] = override && mode === 'replacement'
+      ? 'tenant_replacement'
+      : !platform
+        ? 'missing'
+        : override
+          ? 'platform_template_with_tenant_addendum'
+          : 'platform_template'
     return {
       type,
       platformTemplateVersionId: platform?.id ?? null,
@@ -216,14 +223,8 @@ async function getTenantLegalDefaultStatusLegacy(companyId: string): Promise<Ten
       tenantOverrideId: override?.id ?? null,
       tenantOverrideVersion: override?.version ?? null,
       tenantOverrideMode: mode,
-      effectiveSource: override
-        ? mode === 'addendum' && platform
-          ? 'platform_template_with_tenant_addendum'
-          : 'tenant_replacement'
-        : platform
-          ? 'platform_template'
-          : 'missing',
-      available,
+      effectiveSource,
+      available: effectiveSource !== 'missing',
     }
   })
   const missingTypes = effectiveSources.filter((row) => !row.available).map((row) => row.type)

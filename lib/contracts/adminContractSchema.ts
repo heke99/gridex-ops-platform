@@ -1,3 +1,4 @@
+import { isUnsupportedMix, UNSUPPORTED_MIX_MESSAGE } from "@/lib/pricing/offerSaleBlock";
 import { MAX_NOTICE_DAYS } from "@/lib/contracts/offerNotice";
 import { z } from "zod";
 
@@ -419,6 +420,8 @@ export function parseAdminContractForm(formData: FormData): ParsedAdminContractF
   ) {
     throw new Error("Ett mixavtal måste innehålla minst två positiva prisandelar.");
   }
+  if (isUnsupportedMix({ spot: spotWeightPercent, portfolio: portfolioWeightPercent, fixed: fixedWeightPercent }))
+    throw new Error(UNSUPPORTED_MIX_MESSAGE);
 
   const defaultOptionalFeeVisibility = booleanValue(formData, "show_optional_fees_on_website");
   const rawOptionalFeeLines = raw(formData, "optional_fee_lines");

@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { getCompanyProductionStatus } from '@/lib/tenant/companyProductionStatus'
 
@@ -51,6 +52,9 @@ export default async function CompanyStatusLayout({
           <span className="text-xs font-semibold text-slate-500">
             Tenantstatus styr åtkomst och arbete i OPS. Produktionsgodkännande styr live Ediel och externa produktionsflöden.
           </span>
+          <Link href={`/admin/companies/${id}/villkor`} className="ml-auto text-xs font-black text-slate-800 underline">
+            Villkor per produkt
+          </Link>
         </div>
       </div>
       {children}

@@ -119,7 +119,7 @@ export async function readVerifiedSignedContractArchive(input: {
 }
 
 /** A filename that is safe in a header and an attachment: avtal-<number>.pdf. */
-export function signedContractFilename(contract: Pick<SignedContractArchiveContract, 'contract_number' | 'id'>): string {
-  const base = (contract.contract_number?.trim() || contract.id).normalize('NFKD').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 80)
+export function signedContractFilename(contract: Pick<SignedContractArchiveContract, 'contract_number'>): string {
+  const base = (contract.contract_number?.trim() ?? '').normalize('NFKD').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 80)
   return `avtal-${base || 'signerat'}.pdf`
 }

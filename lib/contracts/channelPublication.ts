@@ -9,7 +9,7 @@ import type {
   ContractOfferRow,
   ContractPublicationChannel,
 } from "@/lib/customer-contracts/types";
-import { offerHasOutdatedMarkupRule, OutdatedMarkupRuleError } from "@/lib/pricing/markupBasis";
+import { catalogueOfferSaleBlock, OfferSaleBlockedError } from "@/lib/pricing/offerSaleBlock";
 import { createSupabaseServiceRequestClient } from "@/lib/supabase/service";
 
 type RpcObject = Record<string, unknown>;
@@ -200,7 +200,8 @@ export async function publishContractChannel(input: {
       input.channel,
     );
     if (noticeProblem) throw new Error(noticeProblem);
-    if (offerHasOutdatedMarkupRule(offerToPublish)) throw new OutdatedMarkupRuleError();
+    const saleBlock = catalogueOfferSaleBlock(offerToPublish);
+    if (saleBlock) throw new OfferSaleBlockedError(saleBlock);
 
     // The publish RPC is the canonical readiness gate and materializes the
     // permission, channel, publication and public-offer graph atomically.

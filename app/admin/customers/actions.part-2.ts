@@ -22,6 +22,7 @@ import { matchCustomerIdentity, type CustomerMatchSignal } from "@/lib/customers
 
 import type { IntakeActionState, IntakeField, IntakeFieldErrors, IntakeFormValues } from "./actionState"
 import { getContractOfferById } from "@/lib/customer-contracts/db"
+import { catalogueOfferSaleBlock } from "@/lib/pricing/offerSaleBlock"
 import { SWEDISH_STANDARD_VAT_RATE } from "@/lib/pricing/vat"
 
 import { saveCustomerAuthorizationDocument } from "@/lib/operations/db"
@@ -831,6 +832,9 @@ export async function createCustomerGraph(
   if (params.contractOfferId && !offer) {
     throw new Error("Det valda avtalet finns inte för bolaget. Välj avtal igen.");
   }
+  // The same stop as every other sale: an older markup rule or a mix without a contract template.
+  const saleBlock = offer ? catalogueOfferSaleBlock(offer) : null;
+  if (saleBlock) throw createValidationErrorFromFieldErrors({ contractOfferId: saleBlock.message });
   const offerDays = offerNoticeDays(offer);
   if (offerDays !== null && (params.noticeMonths ?? 0) > 0) {
     throw new Error(
