@@ -19,6 +19,8 @@ const ports = vi.hoisted(() => ({
     billing_provider_environment: 'test',
     invoice_export_enabled: true,
   })),
+  fileOutcomes: vi.fn(async (): Promise<unknown> => new Map()),
+  unconfirmedFiles: vi.fn(async (): Promise<unknown[]> => []),
   redirect: vi.fn((target: string): never => { throw new Error(`REDIRECT:${target}`) }),
   requireAction: vi.fn(async () => ({ userId: 'actor-delivery', companyId: 'company-delivery' })),
 }))
@@ -81,6 +83,10 @@ vi.mock('@/lib/billing/invoiceFileExport', () => ({
   listInvoiceFiles: ports.fileHistory,
   loadInvoiceFilePeriodReconciliation: vi.fn(async () => null),
   loadInvoiceFileReceipt: ports.fileReceipt,
+}))
+vi.mock('@/lib/billing/invoiceFileOutcome', () => ({
+  InvoiceFileOutcomeError: class extends Error {}, confirmInvoiceFileDelivered: vi.fn(), rejectInvoiceFile: vi.fn(),
+  readInvoiceFileOutcomes: ports.fileOutcomes, listUnconfirmedInvoiceFiles: ports.unconfirmedFiles,
 }))
 vi.mock('@/lib/billing/providers/registry', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/billing/providers/registry')>(),
@@ -225,9 +231,12 @@ describe('invoice-file distribution validation feedback', () => {
     ports.fileReceipt.mockResolvedValueOnce({
       id: fileId, billing_month: '2026-02', row_count: 1, environment: 'test',
       handoff_phase: 'created', artifact_archive_version: null, rows_sha256: 'a'.repeat(64),
+      provider: 'file_export', created_at: '2026-03-02T09:00:00Z',
     })
+    ports.unconfirmedFiles.mockResolvedValueOnce([{ id: fileId, billingMonth: '2026-02', provider: 'file_export', rowCount: 1, createdAt: '2026-03-02T09:00:00Z' }])
     const receipt = await renderBillingFeedback(Object.fromEntries(target.searchParams))
-    expect(receipt).toContain('Fil skapad. Leveranskvitto saknas.')
+    expect(receipt).toContain('Fakturafiler som väntar på besked (1)')
+    expect(receipt).toContain('Filen är skickad till fakturaleverantören')
     expect(receipt).not.toContain('Väntar på omtag')
     expect(receipt).not.toContain('Prisgranskning krävs')
   })

@@ -74,7 +74,7 @@ describe('PUNKT09 exposes only bounded outcome counters', () => {
   it('names partial execution and retains legitimate incomplete/held counts without returning job or tenant identifiers',async()=>{
     const period={...base.period,incomplete:1,failed:1,deferred:2,company_id:'private-company',reason:'private SQL detail'}
     const legacy={...base.legacy}
-    worker.mockResolvedValueOnce({status:'partial',period,legacy,internalError:'private transport detail'})
+    worker.mockResolvedValueOnce({status:'partial',period,legacy,repair:base.repair,internalError:'private transport detail'})
     const result=await call('GET',{authorization:'Bearer '+scheduler})
     expect(result.status).toBe(503)
     expect(result.headers.get('cache-control')).toBe('no-store')
@@ -86,10 +86,11 @@ describe('PUNKT09 exposes only bounded outcome counters', () => {
   it('distinguishes failure to load either queue from a job that was attempted and failed',async()=>{
     const period={...base.period,scanned:0,locked:0,superseded:0,retryPending:0,listFailed:true}
     const legacy={...base.legacy,scanned:0,applied:0,held:0,listFailed:true}
-    worker.mockResolvedValueOnce({status:'failed',period,legacy})
+    const repair={files:0,invoices:0,failed:0,unavailable:true}
+    worker.mockResolvedValueOnce({status:'failed',period,legacy,repair})
     const result=await call('POST',{authorization:'Bearer '+scheduler})
     expect(result.status).toBe(503)
-    expect(await result.json()).toEqual({ok:false,outcome:'failed',code:'invoice_file_reconciliation_incomplete',period,legacy})
+    expect(await result.json()).toEqual({ok:false,outcome:'failed',code:'invoice_file_reconciliation_incomplete',period,legacy,repair})
   })
   it('returns a correlatable generic failure for an unexpected worker exception',async()=>{
     const logged=vi.spyOn(console,'error').mockImplementation(()=>{})

@@ -10,7 +10,7 @@ const source = fs.readFileSync(
 describe('invoice review active locked projection', () => {
   it('loads the locked kWh fields used by the review projection', () => {
     expect(source).toContain("status,total_kwh,amount_inc_vat")
-    expect(source).toContain("status,total_kwh,consumption_kwh,amount_inc_vat")
+    expect(source).toContain("status,issued_at,total_kwh,consumption_kwh,amount_inc_vat")
     expect(source).toContain('num(item?.total_kwh)')
   })
 

@@ -165,6 +165,7 @@ vi.mock('@/lib/supabase/service', () => ({
     supabaseService: {
         from: (table: string) => new ProjectionQuery(table),
         async rpc(name: string, args: FileRpcArgs) {
+            if (name === 'gridex_issue_nordfin_invoice_numbers_v1') return { data: null, error: null };
             if (name === 'gridex_read_invoice_file_intent_v2') return { data: state.storedReceipt, error: null };
             // Row 4v: no credit notes to deduct in these fixtures.
             if (name === 'gridex_invoice_file_credit_deductions_v2') return { data: [], error: null };
@@ -521,10 +522,15 @@ describe('DELIVERY01.04 public file export frozen delivery boundary', () => {
         expect(state.calls).toHaveLength(1);
     });
 
+    it('names a known refusal whatever database code it comes with', async () => {
+        state.writeError = { code: '23514', message: 'invoice_file_finance_lock_busy' };
+        await expect(run()).rejects.toMatchObject({ code: 'invoice_file_finance_lock_busy', message: expect.stringContaining('Ingenting sparades') });
+        expect(state.calls).toHaveLength(1);
+    });
+
     it.each([
         { code: '40001', message: 'billing_finalized_supply_basis_changed' },
         { code: '23514', message: 'unexpected_file_constraint' },
-        { code: '23514', message: 'invoice_file_finance_lock_busy' },
         { code: '55P03', message: 'unexpected_file_lock' },
     ])('preserves unexpected archive error $code and $message', async (error) => {
         state.writeError = error;
