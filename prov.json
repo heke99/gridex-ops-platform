@@ -1,23 +1,10 @@
 {
- "sha": "65a024f12f9080156cdb2046e3db55dfb8d76dc3",
+ "sha": "b5870fc591ad288f6bdb9bfc6d46f483b88d6ed0",
  "shards": 1,
  "typecheck": false,
- "files": [],
- "native": [
-  "scripts/ediel-at-z04a-assigned-supply-native.test.ts",
-  "scripts/ediel-at-z04c-supplier-prohibited-native.test.ts",
-  "scripts/ediel-at-z06e-physical-intake-native.test.ts",
-  "scripts/ediel-at-z06f-supplier-acceptance-native.test.ts",
-  "scripts/ediel-at-z06g-supplier-acceptance-native.test.ts",
-  "scripts/ediel-at-z09e-received-ack-native.test.ts",
-  "scripts/ediel-at-z14n-esco-native.test.ts",
-  "scripts/ediel-at-z14v-current-effects-native.test.ts",
-  "scripts/ediel-at-z14vh-z15v-esco-native.test.ts",
-  "scripts/ediel-at-z15c-z18v-esco-native.test.ts",
-  "scripts/ediel-outbound-ack-replay-native.test.ts",
-  "scripts/ediel-prodat-ack-raw-scope-native.test.ts",
-  "scripts/ediel-prodat-mixed-native.test.ts",
-  "scripts/ediel-prodat-response-hold-native.test.ts",
-  "scripts/ediel-z04-ack-native.test.ts"
- ]
+ "files": [
+  "__tests__/ediel-prodat-sequence-rejection.test.ts",
+  "__tests__/ediel-prodat-z04-persisted-ack.test.ts"
+ ],
+ "native": []
 }
