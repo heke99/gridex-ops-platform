@@ -28,7 +28,7 @@ function builder(table: string) {
   return chain
 }
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: builder, rpc: async (fn: string, args: Row) => { calls.push({ fn, args }); return answer(fn, args) } } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: builder, rpc: async (fn: string, args: Row) => { if (fn === 'gridex_manual_invoice_lines_for_pricing_v1') return { data: [], error: null }; calls.push({ fn, args }); return answer(fn, args) } } }))
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: async () => ({}), requireCompanyOperationalActionAccess: () => actionAccess() }))
 vi.mock('@/lib/tenant/entityGuards', () => ({ loadCustomerTenantContext: async () => ({ companyId: 'company-a' }) }))

@@ -37,6 +37,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     return query
   },
   rpc: async (name: string, params: Record<string, unknown>) => {
+    if (name === 'gridex_manual_invoice_lines_for_pricing_v1') return { data: [], error: null }
     // G2-UPPSAGNING-2027: en uppsägning från 2027 skapar anmälningsuppgiften (egen svit).
     if (name === 'gridex_record_termination_grid_notice_task_v1') {
       pricingFixture.tasks.push({ ...params })
