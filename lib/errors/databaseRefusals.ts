@@ -45,8 +45,6 @@ const PURCHASE_NOT_RELEASED = 'Kreditnotornas avdrag kunde inte återföras efte
 const FILE_CHANGED: Entry = { message: 'Ingen fil skapades: fakturorna i urvalet ändrades medan filen skapades. Ladda om sidan och skapa filen igen.', ...BILLING }
 
 const REFUSALS: Record<string, Entry> = {
-  withdrawal_settlement_already_decided: 'Ersättningen för den levererade elen är redan beslutad. Ladda om avtalet för att se beslutet.',
-  withdrawal_settlement_not_found: 'Det finns inget beslut om ersättning att ändra på avtalet. Ladda om avtalet och registrera ångern först.',
   supply_period_overlaps_other_customer: 'En annan kund har leverans på anläggningen under samma tid. Registrera först utflytt eller avslut på den kunden, och försök sedan igen.',
   customer_withdrawal_decision_invalid: 'Beslutet om ångern kunde inte sparas. Välj om ångern gäller eller inte och skriv ett skäl. Skälet skickas till kunden.',
   withdrawal_case_requires_decision: 'Ärendet kan inte stängas innan ångern är avgjord. Öppna kundens avtal och välj "Ångern gäller" eller "Ångern gäller inte" i avsnittet Ånger.',
