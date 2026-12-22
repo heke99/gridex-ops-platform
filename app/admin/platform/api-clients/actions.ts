@@ -25,6 +25,7 @@ import {
   WEBSITE_INTEGRATION_OPENAPI_URL,
   WEBSITE_TENANT_REQUIRED_ENVIRONMENT_VARIABLES,
 } from '@/lib/integrations/websiteIntegrationContract'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 export type CreateApiClientState = {
   ok: boolean
@@ -69,17 +70,6 @@ function validWebhookUrl(value: string): string | null {
   } catch {
     return null
   }
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message
-  if (typeof error === 'string') return error
-  if (error && typeof error === 'object') {
-    const record = error as Record<string, unknown>
-    const message = record.message ?? record.error_description ?? record.error
-    if (typeof message === 'string') return message
-  }
-  return 'Åtgärden kunde inte utföras.'
 }
 
 async function auditApiClient(input: {
@@ -256,7 +246,7 @@ export async function createIntegrationApiClientAction(
       readinessWarnings,
     }
   } catch (error) {
-    return { ok: false, message: errorMessage(error) }
+    return { ok: false, message: userFacingMessage(error, { fallback: 'Åtgärden kunde inte utföras. Försök igen.', context: 'api-clients' }) }
   }
 }
 

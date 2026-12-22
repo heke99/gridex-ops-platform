@@ -9,6 +9,7 @@ import { tenantSelect } from "@/lib/supabase/tenantQuery"
 import { supabaseService } from "@/lib/supabase/service";
 import { selectProductionMailboxes, productionMailboxOwner } from "@/lib/ediel/productionMailboxScope";
 import { z } from "zod";
+import { userFacingMessage } from "@/lib/http/userMessage";
 
 type MessageFamily = "PRODAT" | "UTILTS";
 
@@ -75,7 +76,7 @@ function userSafeErrorMessage(error: unknown): string {
   if (["42P01", "42703", "PGRST200", "PGRST201", "PGRST204", "PGRST205"].includes(code) || /schema cache|does not exist|column .* does not exist/i.test(raw)) {
     return "Production route kunde inte sparas eftersom databasschemat saknar en kolumn eller tabell. Kör senaste SQL-migrationen och försök igen.";
   }
-  return raw.trim() || "Production route kunde inte skapas. Kontrollera route, transport och migrations.";
+  return userFacingMessage(error, { fallback: "Vägen för skarp drift kunde inte skapas. Kontrollera adress och transport.", context: "go-live-route-wizard" });
 }
 
 function routeWizardRedirect(companyId: string, status: "blocked" | "created" | "failed", message: string): never {

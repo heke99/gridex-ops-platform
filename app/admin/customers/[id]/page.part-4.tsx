@@ -751,7 +751,9 @@ export async function CustomerAdminDetailPage({
                 customer.status,
               )}`}
             >
-              {customerStatusLabel(customer.status)}
+              {customerStatusLabel(customer.status, {
+                hasActiveContract: (customerContracts as CustomerContractRow[]).some((contract) => contract.status === "active"),
+              })}
             </span>
           </div>
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 break-words text-xs text-slate-600">

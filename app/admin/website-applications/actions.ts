@@ -25,6 +25,7 @@ import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { websiteApplicationPayloadToIntakeRow } from '@/lib/website/applicationCustomerIntakeRow'
 import { buildCustomerParamsFromImportRow } from '@/app/admin/customers/actions.part-3'
 import { createCustomerGraph } from '@/app/admin/customers/actions.part-2'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 const WRITE_PERMISSIONS = { anyOf: ['customers.write', 'switching.write', 'metering.write', 'poa.write'] }
 
@@ -305,8 +306,6 @@ function mergePayload(current: Record<string, unknown> | null, formData: FormDat
   const priceAreaCode = text(formData, 'price_area_code')
   const resolutionStatus = text(formData, 'resolution_status')
   const facilityDataVerified = checkbox(formData, 'facility_data_verified')
-  const powerOfAttorney = checkbox(formData, 'power_of_attorney_accepted')
-  const termsAccepted = checkbox(formData, 'terms_accepted')
 
   if (gridOwnerId) {
     base.grid_owner_id = gridOwnerId
@@ -331,14 +330,8 @@ function mergePayload(current: Record<string, unknown> | null, formData: FormDat
   if (priceAreaCode) base.price_area_code = priceAreaCode
   if (resolutionStatus) base.resolution_status = resolutionStatus
   if (facilityDataVerified !== null) base.facility_data_verified = facilityDataVerified
-  if (powerOfAttorney !== null) {
-    consents.power_of_attorney = powerOfAttorney
-    consents.fullmakt_accepted = powerOfAttorney
-  }
-  if (termsAccepted !== null) {
-    consents.terms_accepted = termsAccepted
-    consents.terms = termsAccepted
-  }
+  // H50: the consents are the customer's own. Staff can neither give nor withdraw them here, also
+  // not with a hand-made form; a signed document is uploaded on the customer card instead.
 
   base.customer = customer
   base.site = site
@@ -1223,7 +1216,7 @@ export async function createCustomerFromWebsiteApplicationAction(formData: FormD
     }
   } catch (error) {
     if (isRedirectLikeError(error)) throw error
-    const message = error instanceof Error && error.message ? error.message : 'Kunden kunde inte skapas från ansökan.'
+    const message = userFacingMessage(error, { fallback: 'Ett tekniskt fel uppstod. Försök igen.', context: 'website-application' })
     redirect(withErrorMessage(detailPath, `Kunden kunde inte skapas: ${message}`))
   }
 

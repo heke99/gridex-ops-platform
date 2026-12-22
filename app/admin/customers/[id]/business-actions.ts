@@ -155,7 +155,7 @@ async function writeSafeZ01RepairFailedEventFromAction(params: {
     environment,
     nextRequiredAction: isMissingFacility
       ? Z01_FACILITY_IDENTIFIER_NEXT_ACTION
-      : `Granska Vercel-loggen för reparationsåtgärden och kör om när felet är åtgärdat. Teknisk orsak: ${errorMessage}`,
+      : "Försök igen. Kvarstår felet, kontakta Gridex. Felet är loggat.",
   });
 }
 

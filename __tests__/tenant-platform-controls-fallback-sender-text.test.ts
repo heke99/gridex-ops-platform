@@ -10,6 +10,7 @@ vi.mock('next/link', () => ({ default: ({ children }: { children: React.ReactNod
 
 const io = vi.hoisted(() => ({
   readinessByCompany: {} as Record<string, Array<Record<string, unknown>>>,
+  apiClients: [] as Array<Record<string, unknown>>,
   reads: [] as Array<{ table: string; companyId: unknown }>,
 }))
 
@@ -29,7 +30,7 @@ vi.mock('@/lib/supabase/service', () => ({
           io.reads.push({ table, companyId })
           const rows = table === 'gridex_tenant_email_dispatch_readiness_v'
             ? io.readinessByCompany[String(companyId)] ?? []
-            : []
+            : table === 'integration_api_clients' ? io.apiClients : []
           return { data: rows, error: null, count: rows.length }
         },
       })
@@ -59,6 +60,7 @@ beforeEach(() => {
   delete process.env.DEFAULT_FROM_EMAIL
   delete process.env.RESEND_FROM_EMAIL
   io.reads.length = 0
+  io.apiClients = []
   io.readinessByCompany = {
     'company-A': [{ event_key: 'contract.confirmation_sent', template_key: 'contract.confirmation_sent', enabled: true, template_name: 'Avtal A', template_active: true, can_send: true, requires_platform_fallback: true, issues: [] }],
     'company-B': [{ event_key: 'contract.confirmation_sent', template_key: 'contract.confirmation_sent', enabled: true, template_name: 'Avtal B', template_active: true, can_send: true, requires_platform_fallback: false, issues: [] }],
@@ -91,4 +93,10 @@ describe('tenant platform controls: missing platform fallback sender', () => {
     expect(html.includes('fallback-avsändare saknas')).toBe(false)
     expect(io.reads.every(read => read.companyId === 'company-B')).toBe(true)
   })
+})
+
+it('H08: every visible form control for an API client has an accessible name', async () => {
+  io.apiClients = [{ id: 'client-1', name: 'Hemsidan', status: 'active', key_prefix: 'gx', scopes: [], permission_groups: [], allowed_origins: ['https://example.test'], last_used_at: null, created_at: '2026-12-01T00:00:00Z' }]
+  const html = await render('company-B')
+  expect(html).toContain('<textarea aria-label="Tillåtna webbadresser (en per rad)" name="allowedOrigins"')
 })

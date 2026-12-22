@@ -8,6 +8,7 @@ import { requeueUncertainTenantEmail } from '@/lib/email/emailOutbox'
 import { requeueUncertainManualEmail } from '@/lib/email/manualEmailOutbox'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { reconcileWithdrawalAcceptanceForAdmin } from '@/lib/email/withdrawalAcceptanceForAdmin'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 async function actorUserId(): Promise<string> {
   const supabase = await createSupabaseServerClient()
@@ -105,7 +106,7 @@ export async function requeueManualEmailFormAction(
     return { status: 'requeued', message: 'Utskicket köades om och beslutet sparades.' }
   } catch (error) {
     unstable_rethrow(error)
-    return { status: 'refused', message: error instanceof Error ? error.message : String(error) }
+    return { status: 'refused', message: userFacingMessage(error, { fallback: 'Utskicket kunde inte köas om. Kontrollera dess status och försök igen.', context: 'manual-email-requeue' }) }
   }
 }
 

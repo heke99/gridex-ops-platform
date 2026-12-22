@@ -6,6 +6,7 @@ import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { getCompanyProductionReadiness, runProductionDryRun } from '@/lib/ediel/productionReadiness'
 import { supabaseService } from '@/lib/supabase/service'
 import { getEdielMessageById } from '@/lib/ediel/db'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 function required(formData: FormData, key: string): string {
   const value = String(formData.get(key) ?? '').trim()
@@ -112,7 +113,7 @@ export async function approveCompanyProductionAction(formData: FormData) {
     }
   } catch (error) {
     revalidate(companyId)
-    const message = error instanceof Error ? error.message : 'Bolaget kunde inte godkännas för production.'
+    const message = userFacingMessage(error, { fallback: 'Bolaget kunde inte godkännas för skarp drift.', context: 'go-live-approval' })
     redirect(`${target}?status=blocked&message=${encodeURIComponent(message)}`)
   }
 

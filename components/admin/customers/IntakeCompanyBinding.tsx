@@ -13,3 +13,7 @@ export function IntakeCompanyField() {
   const companyId = useContext(IntakeCompany)
   return companyId ? <input type="hidden" name="intake_rendered_company_id" value={companyId} /> : null
 }
+
+export function useIntakeCompanyId() {
+  return useContext(IntakeCompany)
+}

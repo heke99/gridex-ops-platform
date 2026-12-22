@@ -66,7 +66,7 @@ beforeEach(() => {
 
 describe('global permission overrides accept only deny', () => {
   it.each(['allow', 'unexpected', '', null])('rejects %s before a permission lookup or database command', async effect => {
-    await expect(addUserPermissionOverrideAction(form(effect))).rejects.toThrow('Globala permission overrides kan endast neka behörighet')
+    await expect(addUserPermissionOverrideAction(form(effect))).rejects.toThrow('Globala behörighetsundantag kan bara neka en behörighet')
     expect(io.authorize).toHaveBeenCalledOnce()
     expect(io.reads).toEqual([])
     expect(io.commands).toEqual([])
@@ -97,7 +97,7 @@ describe('global permission overrides accept only deny', () => {
     data.set('deny_permissions', 'customers.write')
     const result = await updateUserPermissionOverridesAction({ ok: false, message: '' }, data)
     expect(result).toMatchObject({ ok: false })
-    expect(result.message).toContain('Globala permission overrides kan endast neka behörighet')
+    expect(result.message).toContain('Globala behörighetsundantag kan bara neka en behörighet')
     expect(io.commands).toEqual([])
     expect(io.reads).toEqual([])
   })
@@ -108,7 +108,7 @@ describe('global permission overrides accept only deny', () => {
     data.set('allow_permissions', 'invoices.read')
     const result = await setUserPermissionOverridesAction({ ok: false, message: '' }, data)
     expect(result).toMatchObject({ ok: false })
-    expect(result.message).toContain('Globala permission overrides kan endast neka behörighet')
+    expect(result.message).toContain('Globala behörighetsundantag kan bara neka en behörighet')
     expect(io.commands).toEqual([])
     expect(io.reads).toEqual([])
   })

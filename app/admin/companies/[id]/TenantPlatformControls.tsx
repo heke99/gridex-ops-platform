@@ -1322,6 +1322,7 @@ export default async function TenantPlatformControls({
                       </label>
                     ))}
                     <textarea
+                      aria-label="Tillåtna webbadresser (en per rad)"
                       name="allowedOrigins"
                       rows={3}
                       defaultValue={origins.join("\n")}

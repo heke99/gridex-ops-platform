@@ -94,10 +94,10 @@ describe('organisationsnummer vid bolagsskapande', () => {
   it.each([
     { code: '23514', message: 'another_fixture_constraint' },
     { code: '23505', message: 'invalid_swedish_organization_number' },
-  ])('preserves unrelated database error $code $message', async (error) => {
+  ])('does not blame the organisation number for unrelated database error $code $message, and hides its text (H58)', async (error) => {
     io.rpc.mockResolvedValue({ data: null, error })
 
-    expect(await submit('550000-0004', true)).toEqual({ ok: false, message: `${error.message} · kod: ${error.code}` })
+    expect(await submit('550000-0004', true)).toEqual({ ok: false, message: 'Bolaget kunde inte skapas.' })
     expect(io.invite).not.toHaveBeenCalled()
   })
 

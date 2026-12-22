@@ -44,15 +44,20 @@ export default async function PlatformDataCleanupPage() {
         <section className="rounded-[2rem] border border-emerald-200 bg-white p-6 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <p className="text-xs font-black uppercase tracking-[0.22em] text-emerald-800">Platform admin</p>
+              <p className="text-xs font-black uppercase tracking-[0.22em] text-emerald-800">Gridex</p>
               <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">Rensa testdata utan att skada produktion</h1>
               <p className="mt-3 max-w-4xl text-sm font-semibold leading-6 text-slate-700">
                 Permanent radering är endast för testkunder eller felregistreringar som saknar skyddad historik. Kunder med avtal, fakturor, Ediel-meddelanden, leverantörsbyte eller partnerexport ska arkiveras.
               </p>
             </div>
-            <Link href="/admin/platform/usage" className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-black text-emerald-800 hover:bg-emerald-100">
-              Visa usage
-            </Link>
+            <div className="flex flex-wrap gap-2">
+              <Link href="/admin/platform/customers/archived" className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-black text-emerald-800 hover:bg-emerald-100">
+                Arkiverade kunder
+              </Link>
+              <Link href="/admin/platform/usage" className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-black text-emerald-800 hover:bg-emerald-100">
+                Visa användning
+              </Link>
+            </div>
           </div>
         </section>
 

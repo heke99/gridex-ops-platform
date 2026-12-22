@@ -24,6 +24,7 @@ import { checkPostedPoaScopes } from '@/lib/customers/poaPurposes'
 
 import type { CustomerDocumentActionContext, UploadCustomerAuthorizationDocumentActionState } from './document-actions.part-1'
 import { buildCustomerDocumentPath, buildFileChecksum, ensureSwitchRequestAndOutboundFromDocument, formValue, formatMessageLines, handleArchivedDocumentLinkedRecords, isIsoDateBefore, normalizeDateOrNull, normalizeSwitchRequestType, queueGridOwnerRequestsFromDocument, requireCustomerDocumentActionContext, resolveUploadAutomationDecision, toBoolean } from './document-actions.part-1'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 /**
  * Plan §11 decision 3: the contract a card-uploaded fullmakt is for, verified in the
@@ -183,7 +184,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
   } catch (error) {
     return {
       status: 'error',
-      message: error instanceof Error ? error.message : 'Kunden kunde inte verifieras mot bolaget.',
+      message: userFacingMessage(error, { fallback: 'Kunden kunde inte verifieras mot bolaget.', context: 'customer-document' }),
       documentId: null,
       duplicateDocumentId: null,
     }
@@ -223,7 +224,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
     } catch (error) {
       return {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Mätvärdesperioden kunde inte kontrolleras.',
+        message: userFacingMessage(error, { fallback: 'Mätvärdesperioden kunde inte kontrolleras.', context: 'customer-document' }),
         documentId: null,
         duplicateDocumentId: null,
       }

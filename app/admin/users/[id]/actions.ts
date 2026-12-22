@@ -60,7 +60,7 @@ async function resolvePermissionKeyFromForm(formData: FormData): Promise<string>
   if (directPermissionKey) return directPermissionKey
 
   const permissionId = formText(formData, 'permissionId', 'permission_id')
-  if (!permissionId) throw new Error('Permission saknas.')
+  if (!permissionId) throw new Error('Behörighet saknas i formuläret.')
 
   const { data, error } = await supabaseService
     .from('permissions')
@@ -70,7 +70,7 @@ async function resolvePermissionKeyFromForm(formData: FormData): Promise<string>
 
   if (error) throw error
   const key = String(data?.key ?? data?.name ?? '').trim()
-  if (!key) throw new Error('Permission hittades inte.')
+  if (!key) throw new Error('Behörigheten hittades inte.')
   return key
 }
 
@@ -92,7 +92,7 @@ export async function updateUserRoleAction(
     const preserveOverrides = normalizeCheckbox(formData.get('preserve_overrides'))
 
     if (!userId) {
-      return { ok: false, message: 'User ID saknas.' }
+      return { ok: false, message: 'Användaren saknas. Ladda om sidan.' }
     }
 
     const roleId = await resolveRoleIdFromFormOrKey(formData)
@@ -135,18 +135,18 @@ export async function updateUserPermissionOverridesAction(
     const denyKeys = parsePermissionList(formText(formData, 'deny_permissions'))
 
     if (!userId) {
-      return { ok: false, message: 'User ID saknas.' }
+      return { ok: false, message: 'Användaren saknas. Ladda om sidan.' }
     }
 
     if (allowKeys.length > 0) {
-      return { ok: false, message: 'Globala permission overrides kan endast neka behörighet. Listan allow_permissions måste vara tom.' }
+      return { ok: false, message: 'Globala behörighetsundantag kan bara neka en behörighet. Listan över tillåtna behörigheter måste vara tom.' }
     }
 
     const overlap = allowKeys.filter((key) => denyKeys.includes(key))
     if (overlap.length > 0) {
       return {
         ok: false,
-        message: `Samma permission kan inte ligga i både allow och deny: ${overlap.join(', ')}`,
+        message: `Samma behörighet kan inte vara både tillåten och nekad: ${overlap.join(', ')}`,
       }
     }
 
@@ -164,15 +164,12 @@ export async function updateUserPermissionOverridesAction(
 
     return {
       ok: true,
-      message: 'Permission-overrides sparades.',
+      message: 'Behörighetsundantagen sparades.',
     }
   } catch (error) {
     return {
       ok: false,
-      message:
-        error instanceof Error
-          ? error.message
-          : 'Kunde inte uppdatera permission-overrides.',
+      message: userFacingMessage(error, { fallback: 'Behörighetsundantagen kunde inte sparas.', context: 'admin-user' }),
     }
   }
 }
@@ -186,7 +183,7 @@ export async function clearUserPermissionOverridesAction(
 
     const userId = formText(formData, 'user_id', 'userId')
     if (!userId) {
-      return { ok: false, message: 'User ID saknas.' }
+      return { ok: false, message: 'Användaren saknas. Ladda om sidan.' }
     }
 
     await runCanonicalPlatformAccessCommand({
@@ -201,15 +198,12 @@ export async function clearUserPermissionOverridesAction(
 
     return {
       ok: true,
-      message: 'Alla permission-overrides togs bort.',
+      message: 'Alla behörighetsundantag togs bort.',
     }
   } catch (error) {
     return {
       ok: false,
-      message:
-        error instanceof Error
-          ? error.message
-          : 'Kunde inte rensa permission-overrides.',
+      message: userFacingMessage(error, { fallback: 'Behörighetsundantagen kunde inte tas bort.', context: 'admin-user' }),
     }
   }
 }
@@ -223,7 +217,7 @@ export async function disableUserInternalAccessAction(
 
     const userId = formText(formData, 'user_id', 'userId')
     if (!userId) {
-      return { ok: false, message: 'User ID saknas.' }
+      return { ok: false, message: 'Användaren saknas. Ladda om sidan.' }
     }
 
     await runCanonicalPlatformAccessCommand({
@@ -238,15 +232,12 @@ export async function disableUserInternalAccessAction(
 
     return {
       ok: true,
-      message: 'Intern access stängdes av för användaren.',
+      message: 'Användarens interna åtkomst stängdes av.',
     }
   } catch (error) {
     return {
       ok: false,
-      message:
-        error instanceof Error
-          ? error.message
-          : 'Kunde inte stänga av användarens access.',
+      message: userFacingMessage(error, { fallback: 'Användarens åtkomst kunde inte stängas av.', context: 'admin-user' }),
     }
   }
 }
@@ -260,7 +251,7 @@ export async function addSecondaryRoleAction(
 
     const userId = formText(formData, 'user_id', 'userId')
     if (!userId) {
-      return { ok: false, message: 'User ID saknas.' }
+      return { ok: false, message: 'Användaren saknas. Ladda om sidan.' }
     }
 
     const roleId = await resolveRoleIdFromFormOrKey(formData)
@@ -296,7 +287,7 @@ export async function removeSecondaryRoleAction(
 
     const userId = formText(formData, 'user_id', 'userId')
     if (!userId) {
-      return { ok: false, message: 'User ID saknas.' }
+      return { ok: false, message: 'Användaren saknas. Ladda om sidan.' }
     }
 
     const roleId = await resolveRoleIdFromFormOrKey(formData)
@@ -331,7 +322,7 @@ export async function assignUserRoleAction(formData: FormData): Promise<void> {
   await requirePlatformAdminActionAccess()
 
   const userId = formText(formData, 'user_id', 'userId')
-  if (!userId) throw new Error('User ID saknas.')
+  if (!userId) throw new Error('Användaren saknas. Ladda om sidan.')
 
   const roleId = await resolveRoleIdFromFormOrKey(formData)
   await runCanonicalPlatformAccessCommand({
@@ -352,7 +343,7 @@ export async function removeUserRoleAction(formData: FormData): Promise<void> {
   const userId = formText(formData, 'user_id', 'userId')
   const userRoleId = formText(formData, 'userRoleId', 'user_role_id')
 
-  if (!userId) throw new Error('User ID saknas.')
+  if (!userId) throw new Error('Användaren saknas. Ladda om sidan.')
 
   const roleId = userRoleId ? null : await resolveRoleIdFromFormOrKey(formData)
   await runCanonicalPlatformAccessCommand({
@@ -375,9 +366,9 @@ export async function addUserPermissionOverrideAction(formData: FormData): Promi
   const effectRaw = formText(formData, 'effect', 'mode', 'value')
   const reason = formText(formData, 'reason') || null
 
-  if (!userId) throw new Error('User ID saknas.')
+  if (!userId) throw new Error('Användaren saknas. Ladda om sidan.')
   if (effectRaw !== 'deny') {
-    throw new Error('Globala permission overrides kan endast neka behörighet. Välj deny.')
+    throw new Error('Globala behörighetsundantag kan bara neka en behörighet. Välj att neka.')
   }
 
   const permissionKey = await resolvePermissionKeyFromForm(formData)
@@ -403,7 +394,7 @@ export async function removeUserPermissionOverrideAction(
   const userId = formText(formData, 'user_id', 'userId')
   const overrideId = formText(formData, 'overrideId', 'override_id')
 
-  if (!userId) throw new Error('User ID saknas.')
+  if (!userId) throw new Error('Användaren saknas. Ladda om sidan.')
 
   let permissionKey: string
   if (overrideId) {
@@ -416,7 +407,7 @@ export async function removeUserPermissionOverrideAction(
       .maybeSingle()
     if (error) throw error
     permissionKey = String(data?.permission_key ?? '').trim()
-    if (!permissionKey) throw new Error('Permission-override hittades inte.')
+    if (!permissionKey) throw new Error('Behörighetsundantaget hittades inte.')
   } else {
     permissionKey = await resolvePermissionKeyFromForm(formData)
   }
