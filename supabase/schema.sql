@@ -146682,6 +146682,8 @@ BEGIN
     JOIN public.user_profiles profile ON profile.id=cm.user_id AND profile.user_status='active'
     JOIN auth.users auth_user ON auth_user.id=cm.user_id
     WHERE cm.company_id=p_company_id AND cm.user_id=p_actor_user_id
+      -- OPS egen användarhantering (channel 'ops') är oförändrad för owner.
+      AND NOT (p_allow_platform AND lower(btrim(cm.role_key))='owner')
       AND cm.status='active' AND cm.is_active AND cm.accepted_at IS NOT NULL
       AND auth_user.deleted_at IS NULL
       AND (auth_user.banned_until IS NULL OR auth_user.banned_until<=now());
@@ -147135,7 +147137,7 @@ CREATE FUNCTION public.gridex_staff_normalize_role_v1(p_role_key text) RETURNS t
     SET search_path TO 'pg_catalog'
     AS $$
 WITH normalized AS (SELECT nullif(trim(both '_' from regexp_replace(translate(lower(btrim(p_role_key)),'åäö','aao'),'[^a-z0-9]+','_','g')),'') AS role_key)
-SELECT coalesce(('{"superadmin":"super_admin","super_admin":"super_admin","platform_superadmin":"super_admin","platformsuperadmin":"super_admin","platformadmin":"platform_admin","platform_admin":"platform_admin","companyadmin":"company_admin","company_admin":"company_admin","company_owner":"company_admin","tenant_admin":"company_admin","bolagsansvarig":"company_admin","compliance_officer":"compliance_manager","kundservice":"customer_service_agent","customer_service":"customer_service_agent","support":"customer_service_agent","ekonomi":"finance_readonly","finance":"finance_readonly","finance_readonly":"finance_readonly"}'::jsonb)->>role_key,role_key) FROM normalized;
+SELECT coalesce(('{"superadmin":"super_admin","super_admin":"super_admin","platform_superadmin":"super_admin","platformsuperadmin":"super_admin","platformadmin":"platform_admin","platform_admin":"platform_admin","companyadmin":"company_admin","company_admin":"company_admin","company_owner":"company_admin","tenant_admin":"company_admin","bolagsansvarig":"company_admin","owner":"company_admin","compliance_officer":"compliance_manager","kundservice":"customer_service_agent","customer_service":"customer_service_agent","support":"customer_service_agent","ekonomi":"finance_readonly","finance":"finance_readonly","finance_readonly":"finance_readonly"}'::jsonb)->>role_key,role_key) FROM normalized;
 $$;
 
 --
