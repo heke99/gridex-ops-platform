@@ -25,7 +25,7 @@ import { escapeHtml, renderContractDocumentHtml } from '@/lib/contract-documents
 import { CONTRACT_DOCUMENT_PDF_PRODUCER, renderContractDocumentPdf } from '@/lib/contract-documents/pdf'
 import { ContractDocumentStateError, maskPersonalNumber, resolveContractDocumentState } from '@/lib/contract-documents/state'
 import { AGREEMENT_UNICODE_FONT_PATH } from '@/lib/customer-contracts/agreementPdf'
-import { COMPANY_A, COMPANY_B, ISSUED_AT, syntheticValues, templateInput } from './helpers/contractDocumentFixtures'
+import { COMPANY_A, COMPANY_B, ISSUED_AT, lawSectionLines, syntheticValues, templateInput } from './helpers/contractDocumentFixtures'
 
 const PRIVATE_SOURCE = `# Elhandelsavtal
 
@@ -33,9 +33,8 @@ const PRIVATE_SOURCE = `# Elhandelsavtal
 
 **{{bolag.namn}}** ({{bolag.orgnr}})
 {{bolag.adress}}, {{bolag.postnummer_ort}}, {{bolag.epost}}
-{{#om bolag_telefon}}
 Telefon: {{bolag.telefon}}
-{{/om}}
+Webbplats: {{bolag.webb}}
 
 | Kund | {{kund.namn}} |
 | Personnummer | {{kund.personnummer}} |
@@ -68,6 +67,7 @@ Telefon: {{bolag.telefon}}
 [ ] anger.tidig_start: Kunden vill att leveransen börjar direkt.
 {{/om}}
 
+${lawSectionLines('kvartspris').join('\n')}
 ## 4. Underskrift
 
 [ ] villkor.accept: Kunden godkänner villkoren.
@@ -244,13 +244,12 @@ describe('renderContractDocument', () => {
     expect(full).toContain('Telefon: 010-123 45 67')
     expect(full).toContain('Kampanj | Ingen månadsavgift')
     const bare = render((values) => {
-      values.bolag.telefon = null
+      values.kund.telefon = null
       values.pris.kampanj = null
       values.pris.kampanjperiod = null
     })
-    expect(texts(bare)).not.toContain('Telefon')
     expect(texts(bare)).not.toContain('Kampanj')
-    expect(bare.conditions).toMatchObject({ bolag_telefon: false, bolag_utan_telefon: true, kampanj: false, privat: true, angerratt: true })
+    expect(bare.conditions).toMatchObject({ kund_telefon: false, kampanj: false, privat: true, angerratt: true })
   })
 
   it('refuses a missing value instead of leaving a placeholder', () => {

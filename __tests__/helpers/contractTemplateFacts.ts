@@ -41,7 +41,7 @@ export function syntheticFacts(
       address: { street: 'Provgatan 1', postalCode: '123 45', city: 'Teststad', country: 'SE' },
       supportEmail: 'kundservice@testkraft.example',
       website: 'www.testkraft.example',
-      phone: null,
+      phone: '010-123 45 67',
       paymentTermsDays: 20,
       angerrattWebb: 'www.testkraft.example/angerratt',
       tingsratt: 'Teststads tingsrätt',

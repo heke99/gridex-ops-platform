@@ -88,9 +88,9 @@ export default function ContractDocumentSettingsForm(props: ContractDocumentSett
         Uppgifter som gäller alla bolagets avtal och skrivs in i mallarna där fältet finns. Ett tomt fält visas inte i avtalen.
       </p>
       <p className="mt-1 text-sm text-slate-700" data-testid="contract-document-settings-phone">
-        Bolagets telefonnummer (fältet <code translate="no">{"{{bolag.telefon}}"}</code>) ändras under{" "}
+        Bolagets telefonnummer och webbplats är obligatoriska i avtalen. Du fyller i dem under{" "}
         <a href={props.companySettingsHref} className="font-semibold text-emerald-800 underline">bolagsinställningarna</a>{" "}
-        och visas i avtalen bara när det är ifyllt.
+        (fälten Telefon och Webbplats). Saknas de kan avtalen inte skickas.
       </p>
       {!props.canEdit && props.readOnlyReason ? (
         <p className="mt-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700" data-testid="contract-document-settings-read-only">

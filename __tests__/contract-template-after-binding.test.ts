@@ -1,6 +1,7 @@
-// QB25 R12, owner decision 2026-12-20 (§11.2 point 5): after the binding a fixed price never runs
-// on. The contract continues automatically with a new fixed price that the customer is told about
-// 60–90 days ahead, and the customer may leave without a fee.
+// QB25 R12, owner decision F2 2026-12-22: after the binding the contract is extended automatically
+// with a new fixed price or a variable monthly price, chosen by the company and told in a separate
+// notice by the earlier of two months and 60 days ahead. Without a timely notice the price is not
+// raised, no new binding arises, and the customer may leave without a fee.
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
@@ -49,27 +50,21 @@ describe('R12: vad som gäller efter bindningstiden', () => {
     expect(text).not.toContain('1 mars 2029')
   })
 
-  it.each([['fastpris', 'private'], ['fastpris', 'business']] as const)('%s/%s: nytt fast pris automatiskt, besked i förväg och rätt att avsluta utan avgift', (productKey, kind) => {
+  it.each(CASES)('%s/%s: F2, förlängning till nytt fast pris eller rörligt månadspris, besked i tid och rätt att avsluta utan avgift', (productKey, kind) => {
     const text = textOf(productKey, kind)
-    expect(text).not.toMatch(/Rörligt Månadspris|ingår ett nytt avtal/)
-    expect(text).toContain('tidigast 90 dagar och senast 60 dagar innan bindningstiden går ut')
-    expect(text).toMatch(/fortsätter avtalet automatiskt att gälla tills vidare med ett nytt fast elpris/)
-    expect(text).toMatch(/fastprisprodukt för Kundens elområde/)
-    expect(text).toContain('Det tidigare fasta elpriset gäller inte efter bindningstidens slut.')
-    expect(text).toContain('Ingen ny bindningstid uppstår.')
+    // The exact sentence the database looks for before a fixed price contract may change to a variable
+    // monthly price. The mixed product has its own sentence: no such change is built for it.
+    const permission = 'Elpriset efter bindningstiden är antingen ett nytt fast elpris eller ett rörligt månadspris.'
+    expect(text.includes(permission)).toBe(productKey === 'fastpris')
+    if (productKey === 'mixpris_fast') expect(text).toContain('Elpriset för den fasta andelen efter bindningstiden är antingen ett nytt fast elpris eller ett rörligt månadspris.')
+    expect(text).toContain('förlängs det automatiskt när bindningstiden går ut')
+    expect(text).toContain('Timpris eller kvartspris väljs aldrig automatiskt.')
+    expect(text).toContain('tidigast 90 dagar och senast två månader, dock alltid minst 60 dagar, innan bindningstiden går ut')
+    expect(text).toMatch(/skälen till och villkoren för ändringen.*Kundens rätt att avsluta avtalet utan avgift/)
+    expect(text).toContain('Annars höjs inte priset. Det tidigare priset gäller då tills tiden i ett nytt meddelande har löpt ut.')
+    expect(text).toContain('Ingen ny bindningstid och ingen ny brytavgift uppstår utan att Kunden uttryckligen har godkänt det.')
     expect(text).toMatch(/avsluta avtalet till bindningstidens slut .*utan avgift/)
-  })
-
-  // Billing holds the fixed share from the binding end until a price is agreed (fixedPriceBindingEndedReview).
-  it.each([['private'], ['business']] as const)('mixpris fast %s: ett nytt fast pris för den fasta andelen gäller först när det är överenskommet', (kind) => {
-    const text = textOf('mixpris_fast', kind)
-    expect(text).not.toMatch(/fortsätter avtalet automatiskt|bestämmer för avtalet|fastprisprodukt|Rörligt Månadspris|det nya fasta elpriset/)
-    expect(text).toContain('tidigast 90 dagar och senast 60 dagar innan bindningstiden går ut')
-    expect(text).toContain('Det tidigare fasta elpriset gäller inte efter bindningstidens slut, som är den sista bundna dagen.')
-    expect(text).toMatch(/Ett nytt fast elpris för den fasta andelen väljs inte automatiskt\. Det gäller först när .+ och Kunden har kommit överens om det\./)
-    expect(text).toContain('Ingen ny bindningstid uppstår utan att Kunden har godkänt den.')
-    expect(text).toMatch(/avsluta avtalet till bindningstidens slut .*utan avgift/)
-    expect(text).toContain('Den fasta och den rörliga andelen, påslaget och månadsavgiften ändras inte av att bindningstiden går ut.')
+    expect(text).not.toMatch(/gäller inte efter bindningstidens slut|nästkommande faktura/)
   })
 
   it('ett mixpris utan bindningstid visas fortfarande som tills vidare', () => {
@@ -91,7 +86,10 @@ describe('QB25 P2: ett fastprisavtal utan automatisk förlängning beskrivs som 
     expect(text).toContain('Bindningstidens slut | 28 februari 2029')
     expect(text).toContain('Avtalet gäller från leveransstart till och med bindningstidens slut enligt avsnitt 2.')
     expect(text).toContain('Avtalet upphör vid bindningstidens slut och förlängs inte automatiskt.')
-    expect(text).toContain('Meddelandet anger vilken dag avtalet upphör.')
+    expect(text).toContain('Meddelandet anger vilken dag avtalet upphör och vad det innebär för Kunden.')
+    // The law's fact (ellagen 9 kap. 14 §), never the F2 choice: no price choice exists for a contract that ends.
+    expect(text).toMatch(/fortsätter .+ enligt lag att leverera el till Kunden/)
+    expect(text).not.toMatch(/är antingen ett nytt fast elpris/)
     expect(text).not.toMatch(/tills vidare|fortsätter avtalet|nytt fast elpris|fastprisprodukt|efter bindningstidens slut(?: enligt avsnitt 5\.2)?,? utgår/i)
     expect(text).not.toMatch(/får därefter|får .* justera/)
   })

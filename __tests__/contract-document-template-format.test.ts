@@ -6,6 +6,7 @@ import { extractContractTemplateKeys, parseContractTemplate } from '@/lib/contra
 import { contractTemplateValidationSha256, sha256Hex, validateContractTemplate } from '@/lib/contract-documents/validate'
 import { CONTRACT_DOCUMENT_FIELDS, contractFieldRequiredIn } from '@/lib/contract-documents/fields'
 import { CONTRACT_DOCUMENT_CHECKBOXES, CONTRACT_DOCUMENT_CONDITION_KEYS, CONTRACT_DOCUMENT_PRODUCT_KEYS } from '@/lib/contract-documents/registry'
+import { lawSectionLines } from './helpers/contractDocumentFixtures'
 
 type Product = (typeof CONTRACT_DOCUMENT_PRODUCT_KEYS)[number]
 type Kind = 'private' | 'business'
@@ -24,6 +25,7 @@ function minimal(productKey: Product, customerKind: Kind): string {
   }
   if (productKey === 'kvartspris') lines.push('[ ] samtycke.kvartspris: Kunden samtycker till kvartspris.', '')
   if (productKey === 'timpris') lines.push('[ ] samtycke.timpris: Kunden samtycker till timpris.', '')
+  lines.push(...lawSectionLines(productKey))
   lines.push('{{#om angerratt}}', '## Ångerrätt', '', 'Ångra inom 14 dagar.', '',
     '[ ] anger.tidig_start: Kunden begär tidig start.', '{{/om}}', '',
     '[ ] villkor.accept: Kunden godkänner villkoren.', '', '[[underskrift:kund]]', '')
@@ -190,12 +192,12 @@ describe('validateContractTemplate', () => {
   it('refuses an optional field or conditional checkbox outside its condition (owner decision 3)', () => {
     const base = minimal('rorligt_manadspris', 'private')
     const line = base.split('\n').length + 1
-    for (const key of ['bolag.telefon', 'kund.telefon', 'kund.fakturaadress', 'pris.kampanj', 'avtal.slutdatum', 'anlaggning.arsforbrukning']) {
+    for (const key of ['kund.telefon', 'kund.fakturaadress', 'pris.kampanj', 'avtal.slutdatum', 'anlaggning.arsforbrukning']) {
       expect(codes(`${base}\nVärde {{${key}}}`, 'rorligt_manadspris')).toEqual([{ code: 'falt_utanfor_villkor', line, key }])
     }
     // Inside the wrong condition is still outside its own.
-    expect(codes(`${base}\n{{#om kampanj}}\nTelefon {{bolag.telefon}}\n{{/om}}`, 'rorligt_manadspris'))
-      .toEqual([{ code: 'falt_utanfor_villkor', line: line + 1, key: 'bolag.telefon' }])
+    expect(codes(`${base}\n{{#om kampanj}}\nTelefon {{kund.telefon}}\n{{/om}}`, 'rorligt_manadspris'))
+      .toEqual([{ code: 'falt_utanfor_villkor', line: line + 1, key: 'kund.telefon' }])
     // Every optional field has a condition, and every such condition is in the registry.
     for (const definition of Object.values(CONTRACT_DOCUMENT_FIELDS)) {
       if (definition.condition) expect(CONTRACT_DOCUMENT_CONDITION_KEYS).toContain(definition.condition)
@@ -253,7 +255,7 @@ describe('validateContractTemplate', () => {
     expect(contractFieldRequiredIn(CONTRACT_DOCUMENT_FIELDS['kund.foretradare'], 'kvartspris', 'business')).toBe(true)
     expect(contractFieldRequiredIn(CONTRACT_DOCUMENT_FIELDS['kund.foretradare_personnummer'], 'kvartspris', 'business')).toBe(false)
     expect(CONTRACT_DOCUMENT_FIELDS['kund.foretradare_personnummer'].condition).toBe('foretradare_personnummer')
-    expect(contractFieldRequiredIn(CONTRACT_DOCUMENT_FIELDS['bolag.telefon'], 'kvartspris', 'private')).toBe(false)
+    expect(contractFieldRequiredIn(CONTRACT_DOCUMENT_FIELDS['bolag.telefon'], 'kvartspris', 'private')).toBe(true)
   })
 
   it('reports Swedish messages for the editor', () => {

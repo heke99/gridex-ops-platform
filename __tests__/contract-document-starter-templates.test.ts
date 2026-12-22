@@ -94,13 +94,13 @@ describe('starter templates', () => {
     expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-')
   }, 30_000)
 
-  it.each(STARTER_CONTRACT_TEMPLATE_KEYS)('$productKey.$customerKind renders without the optional values and shows no empty phone label', async ({ productKey, customerKind }) => {
+  it.each(STARTER_CONTRACT_TEMPLATE_KEYS)('$productKey.$customerKind renders without the optional values and still shows the company phone and website', async ({ productKey, customerKind }) => {
     const doc = await renderStarter(productKey, customerKind, { full: false, company: COMPANY_B })
     const text = allText(doc)
-    expect(text).not.toMatch(/Telefon|telefon,/)
+    expect(text).toContain('010-123 45 67')
+    expect(text).toContain('www.testkraft.example')
     expect(text).toContain(COMPANY_B.namn)
     expect(text).not.toContain(COMPANY_A.namn)
-    expect(doc.conditions.bolag_telefon).toBe(false)
   })
 
   it('shows the withdrawal section and early-start checkbox in a business template only for a sole trader', async () => {

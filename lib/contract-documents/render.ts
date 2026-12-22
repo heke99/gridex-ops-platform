@@ -165,8 +165,6 @@ function deriveConditions(
     faktura_avvikande: has('kund.fakturaadress'),
     foretag: business,
     privat: !business,
-    bolag_telefon: has('bolag.telefon'),
-    bolag_utan_telefon: !has('bolag.telefon'),
     kund_telefon: has('kund.telefon'),
     foretradare_personnummer: business && has('kund.foretradare_personnummer'),
     arsforbrukning: has('anlaggning.arsforbrukning'),
@@ -196,6 +194,24 @@ function consistencyIssues(
     issues.push(issue('kampanj_ofullstandig', 'En kampanjperiod kräver att kampanjen eller rabatten är angiven.', 'pris.kampanj'))
   }
   return issues
+}
+
+const OUTDATED_TEMPLATE_CODES: ReadonlySet<string> = new Set(['lagavsnitt_saknas', 'villkor_utgatt'])
+const REQUIRED_COMPANY_CONTACT_FIELDS: ReadonlySet<string> = new Set(['bolag.telefon', 'bolag.webb'])
+
+/**
+ * A template published before the law's contents were checked fails on many lines at once. Whoever
+ * sends the contract cannot edit the template, so they get one message about who does what and where.
+ * The editor lists every line.
+ */
+function outdatedTemplateIssues(errors: readonly ContractTemplateIssue[]): ContractTemplateIssue[] {
+  const outdated = (item: ContractTemplateIssue) => OUTDATED_TEMPLATE_CODES.has(item.code)
+    || (item.code === 'obligatoriskt_falt_saknas' && REQUIRED_COMPANY_CONTACT_FIELDS.has(item.key ?? ''))
+  const rest = errors.filter((item) => !outdated(item))
+  if (rest.length === errors.length) return rest
+  return [issue('mallen_behover_uppdateras',
+    'Bolagets publicerade avtalsmall saknar uppgifter som lagen kräver. Bolagets ägare behöver öppna mallen under '
+    + 'Bolagsinställningar, Avtalsmallar, uppdatera den från startmallen och publicera den på nytt. Där visas vad som saknas.'), ...rest]
 }
 
 /** Walks the template with the conditions applied; collects the fields to resolve. */
@@ -239,7 +255,7 @@ export function renderContractDocument(input: RenderContractDocumentInput): Rend
     throw new ContractDocumentRenderError([issue('mallhash_stammer_inte', 'Mallens text stämmer inte med dess kontrollsumma (body_sha256).')])
   }
   const validation = validateContractTemplate(template)
-  if (!validation.ok || !validation.template) throw new ContractDocumentRenderError(validation.errors)
+  if (!validation.ok || !validation.template) throw new ContractDocumentRenderError(outdatedTemplateIssues(validation.errors))
   const parsed = validation.template
 
   const issuedAt = new Date(input.issuedAt)
@@ -341,6 +357,9 @@ export function renderContractDocument(input: RenderContractDocumentInput): Rend
           checkboxes.push({ key: block.key, text: plainText(content), required: definition.required, evidence: definition.evidence })
           break
         }
+        case 'legal_section':
+          // Marks where the law's contents are (validate.ts); never shown to the customer.
+          break
         case 'signature':
           blocks.push(block.role === 'bolag'
             ? { type: 'signature', role: 'bolag', companyName: resolved.get('bolag.namn')!.text, issuedAtText }
