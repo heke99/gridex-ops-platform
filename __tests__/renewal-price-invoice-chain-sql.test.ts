@@ -218,9 +218,9 @@ const mixBases = [{ source_type: 'spot', label: 'Rörlig andel', weight_percent:
 const CONTRACT = uid(201), METER = uid(301), PERIOD = uid(302), SIGNED = uid(501)
 
 /** A signed 12-month contract in supply; the binding ends 12 months after `start`. */
-async function contract(args: { start: string; customer?: string; mix?: boolean; monthlyFee?: number; received?: boolean; resolution?: string }) {
+async function contract(args: { start: string; customer?: string; mix?: boolean; half?: boolean; monthlyFee?: number; received?: boolean; resolution?: string }) {
   const customer = args.customer ?? PRIVATE, type = args.mix ? 'mixed' : 'fixed', monthly = args.monthlyFee ?? 49
-  const bases = args.mix ? mixBases : fixedBases
+  const bases = args.half ? mixBases.map((base) => ({ ...base, weight_percent: 50 })) : args.mix ? mixBases : fixedBases
   const components = [fee(monthly), ...(args.mix ? [markup] : []), ...oneOffs]
   await db.query(`insert into public.metering_points(id, company_id, customer_id) values ($1, $2, $3)`, [METER, A, customer])
   await db.query(`insert into public.customer_contracts(id, company_id, customer_id, metering_point_id, status, contract_name, contract_number, contract_type, binding_months,
@@ -379,6 +379,35 @@ describe('N6: priset byts mitt i månaden', () => {
     expect(await bill('2027-03')).toMatchObject({ readyForPricing: 2, needsReview: 0 })
     // The fee of a price that never applied does not decide the month's fee.
     expect(await invoice('2027-03')).toEqual([[SIGNED, 336, 300.72, 49], [continued, 407, 364.27, 0]])
+  })
+})
+
+describe('50/50-mix som förlängs till rörligt månadspris', () => {
+  const spotLegs = async (snapshot: string) => (await q<{ base: Row[] }>('select base_price_components_snapshot base from public.contract_price_snapshots where id = $1', [snapshot]))[0].base.map((leg) => [leg.source_type, Number(leg.weight_percent)])
+  const billed = async () => {
+    await contract({ start: '2026-03-01', mix: true, half: true })
+    const next = await renew(E, 'variable_monthly', { told: true })
+    await meter(...MARCH)
+    expect(await bill('2027-03')).toMatchObject({ readyForPricing: 1, needsReview: 0 })
+    expect(await invoice('2027-03')).toEqual([[next, 743, 341.78, 49]]) // 743 × (0,40 + 0,06): hela energin på spotpriset
+    return next
+  }
+  it('en redan låst prisversion med två lika spotandelar faktureras med båda', async () => {
+    expect(await spotLegs(await billed())).toEqual([['spot', 50], ['spot', 50]])
+  })
+  it('en ny prisversion får en spotandel med hela vikten, och en ny fast andel är oförändrad', async () => {
+    await db.exec(migration('20261222996300_mixed_price_variable_single_spot_leg'))
+    expect(await spotLegs(await billed())).toEqual([['spot', 100]])
+  })
+})
+
+describe('fast andel efter att låsfunktionen har ändrats', () => {
+  it('mix 40/60 med nytt fast pris', async () => {
+    await contract({ start: '2026-03-01', mix: true })
+    const next = await renew(E, 'new_prices', { price: 99, told: true })
+    await meter(...MARCH)
+    await bill('2027-03')
+    expect(await invoice('2027-03')).toEqual([[next, 743, 604.8, 49]])
   })
 })
 
