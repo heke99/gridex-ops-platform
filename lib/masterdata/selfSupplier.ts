@@ -97,6 +97,36 @@ export async function resolveOwnElectricitySupplier(
 }
 
 /**
+ * The company itself is the incoming supplier of a switch to it, so a company without an own-supplier
+ * record gets one from its own registered name and organisation number. Never a default: without both
+ * nothing is created and the caller refuses the switch.
+ */
+export async function registerOwnElectricitySupplierFromCompany(
+  supabase: SupabaseClient,
+  companyId: string | null | undefined,
+): Promise<ElectricitySupplierRow | null> {
+  const scopedCompanyId = requireCompanyId(companyId)
+  const company = await supabase
+    .from('companies')
+    .select('id,name,legal_name,org_number')
+    .eq('id', scopedCompanyId)
+    .maybeSingle()
+  if (company.error) throw company.error
+  const row = company.data as { id: string; name?: string | null; legal_name?: string | null; org_number?: string | null } | null
+  const name = row?.legal_name?.trim() || row?.name?.trim()
+  const orgNumber = row?.org_number?.trim()
+  if (row?.id !== scopedCompanyId || !name || !orgNumber) return null
+
+  const created = await supabase
+    .from('electricity_suppliers')
+    .insert({ company_id: scopedCompanyId, name, org_number: orgNumber, is_active: true, is_own_supplier: true, notes: 'Registrerad automatiskt från bolagets egna uppgifter.' })
+    .select('*')
+    .single()
+  if (created.error) throw created.error
+  return created.data as ElectricitySupplierRow
+}
+
+/**
  * Returns an `electricity_suppliers` row that belongs to `companyId`.
  *
  * The supplier register holds both shared counterparty records (`company_id IS

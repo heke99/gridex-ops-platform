@@ -277,7 +277,11 @@ export async function staleSnapshotReason(job: JobRow): Promise<string | null> {
     .maybeSingle()
   if (error) throw error
   if (!data?.id) return 'operation_site_missing'
-  const current = clean(data.address_hash) ?? addressFingerprint(data as JsonRecord)
+  // A job queued before the address got its canonical hash carries the address itself. Compare like with
+  // like: the first canonicalization is not an address change.
+  const current = expected.includes('|')
+    ? addressFingerprint(data as JsonRecord)
+    : clean(data.address_hash) ?? addressFingerprint(data as JsonRecord)
   return current === expected ? null : 'site_address_changed_after_operation_started'
 }
 

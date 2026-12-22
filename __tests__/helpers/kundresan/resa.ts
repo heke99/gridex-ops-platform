@@ -77,3 +77,12 @@ export async function go(run: Promise<unknown>): Promise<string> {
   }
 }
 export const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
+
+/** Den riktiga cron-rutten för kundautomationen, anropad med plattformens hemlighet. */
+export async function runCustomerCron() {
+  const { NextRequest } = await import('next/server')
+  const { GET } = await import('@/app/api/internal/customer-operations/cron/route')
+  const response = await GET(new NextRequest('https://ops.example.invalid/api/internal/customer-operations/cron', { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } }))
+  await afterResponse()
+  return await response.json() as { ok: boolean; failed_steps?: unknown[]; result?: Record<string, unknown> }
+}

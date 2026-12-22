@@ -117,7 +117,7 @@ async function registerGridOwner(j: Journey, companyId: string) {
   await j.stack.query(`insert into public.platform_actor_routes(actor_id, message_family, environment, status, is_verified, application_reference, communication_type, communication_address, metadata)
     values ($1, 'PRODAT', 'production', 'active', true, '23-DDQ-PRODAT', 'email', $2, '{"subaddress_status":"not_required_confirmed"}')`, [gridMarketActorId, GRID_MAIL])
   await j.stack.query(`insert into public.platform_actor_certificates(actor_id, environment, purpose, status, fingerprint_sha256, ediel_id, valid_to, raw_certificate_pem) values ($1, 'production', 'encryption', 'valid', 'synthetic', $2, '2099-01-01', 'synthetic-readiness-only')`, [gridMarketActorId, GRID_EDIEL])
-  const [{ id: gridOwnerId }] = await j.stack.query<{ id: string }>(`insert into public.grid_owners(company_id, name, ediel_id, environment, is_active, lifecycle_status, owner_code, email) values ($1, 'Testnät Elnät AB', $2, 'test', true, 'active', $3, $4) returning id`, [companyId, GRID_EDIEL, GRID_AREA, GRID_MAIL])
+  const [{ id: gridOwnerId }] = await j.stack.query<{ id: string }>(`insert into public.grid_owners(company_id, name, ediel_id, environment, is_active, lifecycle_status, owner_code, email, technical_owner_only) values ($1, 'Testnät Elnät AB', $2, 'test', true, 'active', $3, $4, false) returning id`, [companyId, GRID_EDIEL, GRID_AREA, GRID_MAIL])
   const route = async (scope: string, family: string, code: string | null) => {
     const [{ id }] = await j.stack.query<{ id: string }>(`insert into public.communication_routes(company_id, route_name, route_scope, grid_owner_id, environment_type, is_active, target_email) values ($1, $2, $3, $4, 'bilateral_test', true, $5) returning id`, [companyId, `Testnät ${scope}`, scope, gridOwnerId, GRID_MAIL])
     await j.stack.query(`insert into public.ediel_route_profiles(company_id, communication_route_id, route_name, environment, message_standard, sender_ediel_id, receiver_ediel_id, application_reference, is_enabled, transport_security_mode, smtp_to, receiver_email, message_family, business_code)
@@ -126,6 +126,9 @@ async function registerGridOwner(j: Journey, companyId: string) {
   }
   const switchRouteId = await route('supplier_switch', 'PRODAT', 'Z03')
   await j.stack.query(`insert into public.ediel_route_profiles(company_id, environment, route_name, message_family) values ($1, 'production', 'PRODAT', 'PRODAT'), ($1, 'production', 'UTILTS', 'UTILTS')`, [companyId])
+  // Plattformens egna kontroller läser registret ovan och avgör om nätägaren får användas.
+  const { runGridOwnerReadinessCompletion, runGridOwnerVerificationBackfill } = await import('@/lib/grid-owners/verification')
+  await runGridOwnerReadinessCompletion(); await runGridOwnerVerificationBackfill()
   return { gridOwnerId, gridMarketActorId, switchRouteId }
 }
 

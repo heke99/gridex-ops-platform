@@ -3,7 +3,7 @@ import { ONGOING_SUPPLY_MESSAGE, findOngoingOwnSupply } from "@/lib/customer-ope
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { CustomerSiteRow, MeteringPointRow } from "@/lib/masterdata/types"
 import { evaluateSiteSwitchReadiness } from "@/lib/operations/readiness"
-import { resolveOwnElectricitySupplier } from "@/lib/masterdata/selfSupplier"
+import { registerOwnElectricitySupplierFromCompany, resolveOwnElectricitySupplier } from "@/lib/masterdata/selfSupplier"
 import { calculateEarliestSwitchStartDate } from "@/lib/operations/switchStartDate"
 import {
   resolveSupplyStartWithdrawalFloor, supplyStartWithdrawalEvidence, SUPPLY_START_WITHDRAWAL_CHECK_UNAVAILABLE,
@@ -552,7 +552,8 @@ export async function createSupplierSwitchRequest(
     supabase,
     switchCompanyId,
   );
-  const ownSupplier = ownSupplierLookup.supplier;
+  const ownSupplier = ownSupplierLookup.supplier
+    ?? await registerOwnElectricitySupplierFromCompany(supabase, switchCompanyId);
 
   if (!ownSupplier?.name) {
     throw new Error(
