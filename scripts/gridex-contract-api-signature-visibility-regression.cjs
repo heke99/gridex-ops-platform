@@ -55,7 +55,14 @@ check(
   /dispatchInitialWebsiteApplicationEmails/.test(applicationCommunication),
   'Avtalsmejl och andra externa effekter ligger bakom durable provisioning commit',
 )
-check(/buildAgreementPdfAttachment\([\s\S]*body:\s*version\.body/.test(applicationCommunication), 'Avtals-PDF innehåller frysta juridiska texter')
+// The renderer is named renderAgreementPdfAttachment since the PDF became async. The PDF gets the accepted, frozen
+// versions and prints each one's title and version; the full texts are kept with the contract, as before.
+check(/await renderAgreementPdfAttachment\(\{[\s\S]*legalVersions: input\.legalVersions\.map\([\s\S]*version: version\.version,\s*body:\s*version\.body/.test(applicationCommunication), 'Avtals-PDF byggs av de frysta juridiska versionerna')
+const agreementPdf = read('lib/customer-contracts/agreementPdf.ts')
+check(/agreementLegalSections\(input\.legalVersions, input\.powerOfAttorney\)/.test(agreementPdf) &&
+  /documentLine = \(version: AgreementPdfLegalVersion\) =>\s*addWrapped\(lines, `- \$\{version\.title\}\$\{version\.version \? ` \(version \$\{version\.version\}\)`/.test(agreementPdf) &&
+  agreementPdf.includes('sections.accepted.forEach(documentLine)') && agreementPdf.includes('sections.information.forEach(documentLine)'),
+  'Avtals-PDF anger titel och version för varje accepterat dokument')
 check(/agreementConfirmationEligible[\s\S]*responsePayload\.can_send_agreement_confirmation\s*=\s*agreementConfirmationEligible/.test(applicationProcess), 'API-svaret kopplar avtalsbekräftelse till juridisk signering, inte switch')
 check(/responsePayload\.signature_snapshot_sha256\s*=[\s\S]*contract\.signature_snapshot_sha256/.test(applicationProcess), 'Kundansökan returnerar serverns signeringshash')
 has('lib/website/applicationReview.ts', /canSendAgreementConfirmation\s*=\s*Boolean\([\s\S]*privacyAccepted[\s\S]*withdrawalAccepted[\s\S]*priceTermsAccepted/, 'Readiness kräver fem juridiska accepter men inte anläggnings- eller switchstatus')
