@@ -231,7 +231,7 @@ function checkSubaddressCharacters(params: {
   title: string
   segment?: string | SourceSegment | null
 }) {
-  if (!params.value || !/[\p{Ll}ÅÄÖ]/u.test(params.value)) return
+  if (!params.value || !/[\p{Ll}ÅÄÖ]/u.test(params.value.normalize('NFC'))) return
   params.issues.push(issue({
     severity: 'error',
     code: params.code,
