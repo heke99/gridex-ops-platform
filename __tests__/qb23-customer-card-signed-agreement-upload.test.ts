@@ -55,8 +55,9 @@ vi.mock('next/cache', () => ({ revalidatePath: (path: string) => { io.revalidate
 vi.mock('next/navigation', () => ({ unstable_rethrow: () => undefined }))
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminActionAccess: async () => ({ userId: 'staff-a' }),
-  requireCompanyOperationalActionAccess: async (companyId: string, permissions: string[]) => {
-    if (permissions.some((permission) => io.denied.includes(permission))) throw new Error('Unauthorized')
+  requireCompanyOperationalActionAccess: async (companyId: string, requirement: string[] | { anyOf: string[] }) => {
+    const permissions = Array.isArray(requirement) ? requirement : requirement.anyOf
+    if (permissions.every((permission) => io.denied.includes(permission))) throw new Error('Unauthorized')
     if (!io.staffCompanies.includes(companyId)) throw new Error('Unauthorized')
     return { userId: 'staff-a' }
   },
@@ -113,6 +114,13 @@ vi.mock('@/lib/supabase/service', () => ({
         },
       }),
     },
+  },
+}))
+vi.mock('@/lib/customer-contracts/signedAgreementDocument', () => ({
+  registerSignedAgreementDocument: async (input: Record<string, unknown>) => {
+    if (io.saveError) throw io.saveError
+    io.saved.push(input)
+    return { id: `authorization-${io.saved.length}` }
   },
 }))
 vi.mock('@/lib/operations/db', () => ({
@@ -262,8 +270,6 @@ describe('customer card: signed PDF for an existing unsigned contract (plan §11
       customer_contract_id: CONTRACT_A,
       site_id: SITE_A,
       metering_point_id: METER_A,
-      document_type: 'complete_agreement',
-      status: 'active',
       mime_type: 'application/pdf',
       storage_bucket: 'customer-documents',
       file_path: stored.path,
@@ -493,7 +499,7 @@ describe('the fullmakt inside the uploaded agreement (owner decision 2026-12-22)
   })
 
   it('needs the fullmakt permission in the customer\'s company, and a facility', async () => {
-    io.denied = ['masterdata.write']
+    io.denied = ['masterdata.write', 'poa.write']
     expect(await upload(form({ sales: SWITCH }))).toMatchObject({ status: 'refused', message: expect.stringContaining('behörighet att registrera fullmakter') })
     expect(io.uploads).toEqual([])
     expect((await upload(form())).status).toBe('imported')

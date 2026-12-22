@@ -10,6 +10,7 @@
 //   role profile stays equal to the TS role model;
 // - the command is executable by service_role only.
 // The permission oracle gridex_actor_has_company_permission is a table stub here (its own native tests own it).
+import { applyOwnerDecisionRoleProfiles } from './helpers/staffRoleProfiles'
 import { readdirSync, readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { PGlite } from '@electric-sql/pglite'
@@ -165,6 +166,7 @@ describe('billing.settings.manage permission', () => {
   it('keeps the native staff role profile equal to the TS role model', async () => {
     // V2-ED-DDQ: den senare energidelningsprofilen bygger på den applicerade profilen.
     await db.exec(readFileSync('supabase/migrations/20261208700100_ediel_energy_sharing_staff_role_profile.sql', 'utf8'))
+    await applyOwnerDecisionRoleProfiles(db)
     for (const role of Object.keys(ROLE_PERMISSION_PROFILES)) {
       const { rows } = await db.query<{ p: string[] }>('SELECT public.gridex_staff_role_profile_v1($1) p', [role])
       expect(rows[0].p, role).toEqual(getRoleProfilePermissions(role).sort())

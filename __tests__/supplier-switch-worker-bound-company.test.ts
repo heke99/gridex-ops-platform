@@ -2,7 +2,7 @@
 // Does not replace the source-bound native113 proof or confer whole-ID credit.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const io = vi.hoisted(() => ({ tables: {} as Record<string, Record<string, unknown>[]>, writes: [] as string[],
-  deny: false, rpcError: null as unknown, cookies: vi.fn(() => { throw Error('cookies outside request scope') }) }))
+  deny: false, lacks: {} as Record<string, string[]>, rpcError: null as unknown, cookies: vi.fn(() => { throw Error('cookies outside request scope') }) }))
 vi.mock('next/headers', () => ({ cookies: io.cookies }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   auth: { getUser: async () => ({ data: { user: null }, error: null }) },
@@ -33,7 +33,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       then: (ok: (x: unknown) => unknown) => Promise.resolve({ data: run(), error: null }).then(ok) })
     return q
   },
-  rpc: async (name: string) => ({ data: name === 'gridex_get_user_roles' ? [] : name === 'gridex_actor_has_company_permission' ? !io.deny : null, error: io.rpcError }),
+  rpc: async (name: string, args?: { p_actor_user_id?: string; p_permission?: string }) => ({ data: name === 'gridex_get_user_roles' ? [] : name === 'gridex_actor_has_company_permission' ? !io.deny && !(io.lacks[args?.p_actor_user_id ?? ''] ?? []).includes(args?.p_permission ?? '') : null, error: io.rpcError }),
 } }))
 import { processSupplierSwitch } from '@/lib/customer-operations/automation.part-3'
 import type { JobRow } from '@/lib/customer-operations/automation.part-1'
@@ -44,7 +44,7 @@ import { startSupplierSwitch } from '@/lib/operations/businessActions/startSuppl
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 let job: JobRow
 beforeEach(() => {
-  vi.clearAllMocks(); io.writes = []; io.deny = false; io.rpcError = null
+  vi.clearAllMocks(); io.writes = []; io.deny = false; io.lacks = {}; io.rpcError = null
   job = { id: id(1), company_id: id(2), customer_id: id(3), customer_site_id: id(4), metering_point_id: id(5),
     job_type: 'start_supplier_switch', status: 'running', priority: 1, idempotency_key: 'own', payload: {}, result: {},
     attempts: 1, max_attempts: 3, run_after: new Date().toISOString(), locked_at: new Date().toISOString(),
@@ -162,4 +162,34 @@ it('keeps public HTTP preflight on its request-authenticated tenant path despite
   const input = { ...target(), switchRequestId: id(11), companyId: id(20), workerAuthority: await capability() }
   await expect(startSupplierSwitch(input)).rejects.toThrow('cookies outside request scope')
   expect(io.writes).toEqual([])
+})
+
+// Ägarbeslut 2026-12-22: säljare och kundtjänst beställer bytet men får inte förbereda Ediel-meddelanden.
+const automation = id(21)
+const hireAutomation = (companyId = id(2)) => {
+  vi.stubEnv('GRIDEX_AUTOMATION_USER_ID', automation)
+  io.tables.user_profiles.push({ id: automation, user_status: 'active' })
+  io.tables.company_memberships.push({ company_id: companyId, user_id: automation, status: 'active', is_active: true, accepted_at: '2026-01-01', companies: { id: companyId, status: 'active' } })
+}
+it('lets the automation account carry out a switch ordered by someone without communication.write', async () => {
+  io.lacks[id(7)] = ['communication.write']; hireAutomation()
+  const authority = await capability()
+  expect(authority).toMatchObject({ companyId: id(2), actorUserId: automation })
+  expect(await consumeSupplierSwitchWorkerAuthority(authority, supabaseService, { ...target(), actorUserId: automation }, 'start_supplier_switch')).toBe(id(2))
+})
+it.each([
+  ['the orderer lacks switching.write', () => { io.lacks[id(7)] = ['communication.write', 'switching.write']; hireAutomation() }],
+  ['the automation account works in another company', () => { io.lacks[id(7)] = ['communication.write']; hireAutomation(id(20)) }],
+  ['the automation account lacks communication.write', () => { io.lacks = { [id(7)]: ['communication.write'], [automation]: ['communication.write'] }; hireAutomation() }],
+  ['no automation account is configured', () => { io.lacks[id(7)] = ['communication.write']; vi.stubEnv('GRIDEX_AUTOMATION_USER_ID', '') }],
+])('refuses the switch when %s', async (_name, arrange) => {
+  arrange()
+  await expect(processSupplierSwitch(job)).rejects.toThrow()
+  expect(io.writes).toEqual([])
+})
+it('stops the automation account when the orderer loses switching.write before the switch starts', async () => {
+  io.lacks[id(7)] = ['communication.write']; hireAutomation()
+  const authority = await capability()
+  io.lacks[id(7)] = ['communication.write', 'switching.write']
+  await expect(consumeSupplierSwitchWorkerAuthority(authority, supabaseService, { ...target(), actorUserId: automation }, 'start_supplier_switch')).rejects.toThrow('forbidden')
 })

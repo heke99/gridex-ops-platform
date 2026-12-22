@@ -98,6 +98,13 @@ describe('rollerna i kundresan', () => {
     expect((await db.from('user_roles').insert({ user_id: people[role], company_id: company.companyId, role: 'owner' })).error).toBeTruthy()
     const poa = (companyId: string) => db.from('powers_of_attorney').insert({ company_id: companyId, customer_id: contracts[role].customerId, status: 'draft' }).select('id')
     expect((await poa(otherCompany)).error).toBeTruthy()
+    // Fullmakt och elnätsfaktura i det egna bolaget; ett signerat avtal bara genom registreringen, som prövar avtalet.
+    const document = (companyId: string, type: string) => db.from('customer_authorization_documents').insert({ company_id: companyId, customer_id: contracts[role].customerId, document_type: type, status: 'uploaded', title: type, storage_bucket: 'customer-documents', file_path: `prov/${role}/${type}.pdf` }).select('id')
+    for (const type of ['power_of_attorney', 'grid_invoice_suggested']) {
+      expect([type, (await document(company.companyId, type)).error]).toEqual([type, null])
+      expect((await document(otherCompany, type)).error).toBeTruthy()
+    }
+    expect((await document(company.companyId, 'complete_agreement')).error).toBeTruthy()
   }, 200_000)
 
   it('sälj och kundtjänst nekas certifikat, transportlarm och manuella fakturarader i sidvakt och åtgärd', async () => {

@@ -26,9 +26,9 @@ vi.mock('@/lib/admin/guards', () => ({
     isPlatformAdmin: state.platform,
   }),
   isPlatformAdminContext: (context: { isPlatformAdmin: boolean }) => context.isPlatformAdmin,
-  requireAdminActionAccess: async (requirement: { allOf: string[] }) => {
+  requireAdminActionAccess: async (requirement: { anyOf: string[] }) => {
     state.reads.push('action-context')
-    expect(requirement.allOf).toEqual(['contracts.write', 'contracts.create'])
+    expect(requirement.anyOf).toEqual(['customer_contracts.register', 'contracts.create'])
     if (!state.actorMayWrite) throw new Error('Forbidden')
   },
 }))

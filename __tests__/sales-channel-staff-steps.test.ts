@@ -63,7 +63,7 @@ vi.mock('@/lib/supabase/service', () => ({
   },
 }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({}) }))
-vi.mock('@/lib/operations/db', () => ({ saveCustomerAuthorizationDocument: async (_client: unknown, row: Row) => { io.steps.push({ step: 'document', ...row }); return { id: 'document-1' } } }))
+vi.mock('@/lib/customer-contracts/signedAgreementDocument', () => ({ registerSignedAgreementDocument: async (row: Row) => { io.steps.push({ step: 'document', ...row }); return { id: 'document-1' } } }))
 vi.mock('@/lib/customer-contracts/signedContractCopy', () => ({ sendSignedContractCopy: async () => ({ ok: true, status: 'queued', recipient: 'kund@example.test' }) }))
 vi.mock('@/lib/customer-legal/dynamicPriceConsent', async (original) => ({
   ...await original<typeof import('@/lib/customer-legal/dynamicPriceConsent')>(), confirmStaffDynamicPriceConsentForImport: async () => 'not_required',

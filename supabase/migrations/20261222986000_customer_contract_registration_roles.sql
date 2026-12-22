@@ -86,16 +86,17 @@ alter policy tenant_lifecycle_update_guard on public.powers_of_attorney
   using (public.gridex_can_write_company(company_id) or public.gridex_can_register_poa_v1(company_id))
   with check (public.gridex_can_write_company(company_id) or public.gridex_can_register_poa_v1(company_id));
 
+-- Fullmakter och kundens elnätsfaktura (underlag vid registreringen). Signerade avtal går genom funktionen nedan.
 create policy customer_authorization_documents_poa_writer_insert_v1 on public.customer_authorization_documents for insert to authenticated
-  with check (document_type = 'power_of_attorney' and public.gridex_can_register_poa_v1(company_id));
+  with check (document_type in ('power_of_attorney', 'grid_invoice_suggested') and public.gridex_can_register_poa_v1(company_id));
 create policy customer_authorization_documents_poa_writer_update_v1 on public.customer_authorization_documents for update to authenticated
-  using (document_type = 'power_of_attorney' and public.gridex_can_register_poa_v1(company_id))
-  with check (document_type = 'power_of_attorney' and public.gridex_can_register_poa_v1(company_id));
+  using (document_type in ('power_of_attorney', 'grid_invoice_suggested') and public.gridex_can_register_poa_v1(company_id))
+  with check (document_type in ('power_of_attorney', 'grid_invoice_suggested') and public.gridex_can_register_poa_v1(company_id));
 alter policy tenant_lifecycle_insert_guard on public.customer_authorization_documents
-  with check (public.gridex_can_write_company(company_id) or (document_type = 'power_of_attorney' and public.gridex_can_register_poa_v1(company_id)));
+  with check (public.gridex_can_write_company(company_id) or (document_type in ('power_of_attorney', 'grid_invoice_suggested') and public.gridex_can_register_poa_v1(company_id)));
 alter policy tenant_lifecycle_update_guard on public.customer_authorization_documents
-  using (public.gridex_can_write_company(company_id) or (document_type = 'power_of_attorney' and public.gridex_can_register_poa_v1(company_id)))
-  with check (public.gridex_can_write_company(company_id) or (document_type = 'power_of_attorney' and public.gridex_can_register_poa_v1(company_id)));
+  using (public.gridex_can_write_company(company_id) or (document_type in ('power_of_attorney', 'grid_invoice_suggested') and public.gridex_can_register_poa_v1(company_id)))
+  with check (public.gridex_can_write_company(company_id) or (document_type in ('power_of_attorney', 'grid_invoice_suggested') and public.gridex_can_register_poa_v1(company_id)));
 
 -- Spårningen av fullmakten skrivs i eget namn (audit_logs_authenticated_actor_insert gäller fortfarande).
 create policy audit_logs_poa_writer_insert_v1 on public.audit_logs for insert to authenticated

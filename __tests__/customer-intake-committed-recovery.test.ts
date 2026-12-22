@@ -11,9 +11,9 @@ vi.mock('@/app/admin/customers/[id]/actions',()=>({createCustomerDataRequestPack
 vi.mock('@/components/admin/customers/CustomerIntakeEnhancer',()=>({default:()=>null}))
 vi.mock('@/components/admin/customers/CustomerActionsMenu',()=>({default:({children}:{children:React.ReactNode})=>children}))
 vi.mock('next/cache',()=>({revalidatePath:vi.fn()}))
-vi.mock('@/lib/admin/guards',()=>({requireAdminActionAccess:async()=>{if(io.denied)throw Error('denied');return {userId:'staff-a',companyId:'company-a',permissions:[]}},isPlatformAdminContext:()=>false,
+vi.mock('@/lib/admin/guards',()=>({requireAdminActionAccess:async()=>{if(io.denied)throw Error('denied');return {userId:'staff-a',companyId:'company-a',permissions:['customer_contracts.register']}},isPlatformAdminContext:()=>false,
  requireCompanyOperationalActionAccess:async(...args:unknown[])=>{io.scoped(...args);if(io.poaDenied)throw Error('denied');return {userId:'staff-a'}}}))
-vi.mock('@/lib/admin/accessModel',()=>({hasPermissionRequirement:()=>false}))
+vi.mock('@/lib/admin/accessModel',async(importOriginal)=>({...await importOriginal<typeof import('@/lib/admin/accessModel')>(),hasPermissionRequirement:(permissions:string[])=>permissions.includes('customer_contracts.register')}))
 vi.mock('@/lib/customers/matchingService',()=>({matchCustomerIdentity:async()=>({candidates:[]})}))
 vi.mock('@/lib/grid-owners/platformGridOwnerResolver',()=>({normalizeGridOwnerIdToOps:async()=>({opsGridOwnerId:null})}))
 vi.mock('@/lib/customers/canonicalOnboarding',async(importOriginal)=>({...await importOriginal<typeof import('@/lib/customers/canonicalOnboarding')>(),onboardCustomerGraph:io.onboard}))
@@ -80,7 +80,7 @@ describe('the fullmakt inside an uploaded agreement',()=>{
  it('needs masterdata.write in the intake\'s own company before anything is saved',async()=>{
   io.params=poa;io.poaDenied=true
   expect(await createCustomerAction(initialIntakeActionState,new FormData())).toMatchObject({status:'error',message:expect.stringContaining('behörighet att registrera fullmakter')})
-  expect(io.scoped).toHaveBeenCalledWith('company-a',['masterdata.write'])
+  expect(io.scoped).toHaveBeenCalledWith('company-a',['masterdata.write','poa.write'])
   expect(io.graph).not.toHaveBeenCalled()
   io.params={contractSigningMethod:'uploaded_signed',agreementPoaValues:{}}
   expect(await createCustomerAction(initialIntakeActionState,new FormData())).toMatchObject({status:'success'})

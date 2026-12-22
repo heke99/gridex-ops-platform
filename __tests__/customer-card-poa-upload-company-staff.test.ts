@@ -30,13 +30,13 @@ vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminActionAccess: async (required: string[]) => {
-    if (!io.actor.platform && !required.every((p) => io.actor.permissions.includes(p))) throw new Error('Forbidden')
+    if (!io.actor.platform && !required.some((p) => io.actor.permissions.includes(p))) throw new Error('Forbidden')
     return { userId: io.actor.userId, isPlatformAdmin: io.actor.platform }
   },
   // Resolved in the customer's company: the actor's permission counts only in its own company.
   requireCompanyOperationalActionAccess: async (companyId: string, required: string[]) => {
     io.scopedChecks.push({ companyId, required })
-    if (!io.actor.platform && (io.actor.company !== companyId || !required.every((p) => io.actor.permissions.includes(p)))) {
+    if (!io.actor.platform && (io.actor.company !== companyId || !required.some((p) => io.actor.permissions.includes(p)))) {
       throw new Error('Du saknar aktiv ändringsbehörighet för valt bolag.')
     }
     return { userId: io.actor.userId, isPlatformAdmin: io.actor.platform }
@@ -158,7 +158,7 @@ describe('decision 4: company staff upload fullmakter on the customer card', () 
   it('staff with masterdata.write in the customer\'s company upload; the permission is checked in that company', async () => {
     const result = await upload()
     expect(result.status).toBe('success')
-    expect(io.scopedChecks).toEqual([{ companyId: 'company-a', required: ['masterdata.write'] }])
+    expect(io.scopedChecks).toEqual([{ companyId: 'company-a', required: ['masterdata.write', 'poa.write'] }])
     expect(io.savedPoas).toHaveLength(1)
     expect(io.savedPoas[0]).toMatchObject({ customer_id: 'customer-a', site_id: 'site-a', companyId: 'company-a', status: 'signed', method: 'pdf_upload' })
     expect(io.audits[0]).toMatchObject({ companyId: 'company-a', actorUserId: 'staff-a', metadata: { companyStaffUpload: true } })

@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({ save: vi.fn(), upload: vi.fn(), audit: vi.fn(), consent: vi.fn(), copy: vi.fn() }))
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/operations/db', () => ({ saveCustomerAuthorizationDocument: io.save }))
+vi.mock('@/lib/customer-contracts/signedAgreementDocument', () => ({ registerSignedAgreementDocument: (row: unknown) => io.save(null, row) }))
 vi.mock('@/lib/customer-legal/dynamicPriceConsent', () => ({
   confirmStaffDynamicPriceConsentForImport: io.consent, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE: 'samtycke',
 }))
