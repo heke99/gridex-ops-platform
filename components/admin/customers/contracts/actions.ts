@@ -19,6 +19,7 @@ import {
 } from '@/lib/customer-contracts/signingMethod'
 import {
   addCustomerContractEvent,
+  hasSupplierTerminationWithdrawal,
   createCustomerContract,
   getContractOfferById,
   getCustomerContractById,
@@ -57,6 +58,12 @@ import { isPriceArea, type PriceArea } from '@/lib/pricing/types'
 import { standardConsumptionVatPercent } from '@/lib/pricing/vat'
 import { currentStockholmCalendarDate, stockholmDateTimeInputToUtc, strictIsoDate } from '@/lib/time/stockholm'
 import { SUPPLIER_TERMINATION_WITHDRAWAL_EVENT } from '@/lib/customer-contracts/terminationGridNotice'
+import {
+  CONTRACT_ENDED_BY_REQUIRED_MESSAGE,
+  SUPPLIER_END_REQUIRES_TERMINATION_MESSAGE,
+  parseContractEndedBy,
+  type ContractEndedBy,
+} from '@/lib/customer-contracts/endedBy'
 
 function manualContractVatRate(formData: FormData, contract?: CustomerContractRow): number | null {
   // Bound or frozen commercial terms keep their authoritative historic rate.
@@ -156,6 +163,21 @@ function buildCampaignSnapshot(input: {
   }
 }
 
+/**
+ * C01/C05: 'Avslutat' kräver uppgift om vem som avslutar avtalet. När leverantören avslutar
+ * ska uppsägningen redan ha registrerats som leverantörens uppsägning (omständighet prövad mot
+ * obesvarade klagomål och tvistlösning). Kundens uppsägning och leverantörsbyte spärras inte.
+ * Prövas före varje skrivning.
+ */
+async function requireContractEndedBy(formData: FormData, scope: { companyId: string; customerContractId: string }) {
+  const endedBy = parseContractEndedBy(formData.get('ended_by'))
+  if (!endedBy) throw new Error(CONTRACT_ENDED_BY_REQUIRED_MESSAGE)
+  if (endedBy === 'supplier' && !(await hasSupplierTerminationWithdrawal(scope))) {
+    throw new Error(SUPPLIER_END_REQUIRES_TERMINATION_MESSAGE)
+  }
+  return endedBy
+}
+
 async function emitLifecycleEventsForStatus(params: {
   companyId: string
   customerId: string
@@ -167,6 +189,7 @@ async function emitLifecycleEventsForStatus(params: {
   endsAt: string | null
   actorUserId: string
   context: 'create' | 'update'
+  endedBy?: ContractEndedBy | null
 }) {
   const noteSuffix =
     params.context === 'create'
@@ -242,6 +265,7 @@ async function emitLifecycleEventsForStatus(params: {
       eventType: 'terminated',
       happenedAt: params.endsAt ?? params.terminationNoticeDate ?? undefined,
       note: `Avtal avslutat ${noteSuffix}`,
+      ...(params.endedBy ? { metadata: { ended_by: params.endedBy } } : {}),
       actorUserId: params.actorUserId,
     })
     return
@@ -423,6 +447,8 @@ export async function logContractEventAction(formData: FormData) {
     return
   }
 
+  const endedBy = eventType === 'terminated' ? await requireContractEndedBy(formData, { companyId, customerContractId }) : null
+
   await addCustomerContractEvent({
     companyId,
     customerContractId,
@@ -430,6 +456,7 @@ export async function logContractEventAction(formData: FormData) {
     eventType,
     note,
     happenedAt,
+    ...(endedBy ? { metadata: { ended_by: endedBy } } : {}),
     actorUserId: user.id,
   })
 
@@ -1146,6 +1173,7 @@ async function updateSealedContractFromCustomerCard(params: {
     throw new Error(SEALED_CONTRACT_TRANSITION_REFUSED_MESSAGE)
   }
   const terminalEvent = statusChanged && (nextStatus === 'terminated' || nextStatus === 'cancelled') ? nextStatus : null
+  const endedBy = terminalEvent === 'terminated' ? await requireContractEndedBy(formData, { companyId, customerContractId: contractId }) : null
 
   let lifecycleWriteSucceeded = false
   try {
@@ -1175,6 +1203,7 @@ async function updateSealedContractFromCustomerCard(params: {
         metadata: {
           previousStatus: before.status,
           ...(terminationReason ? { termination_reason: terminationReason, reason_code: terminationReason } : {}),
+          ...(endedBy ? { ended_by: endedBy } : {}),
         },
         actorUserId,
       })
@@ -1296,6 +1325,9 @@ export async function updateContractAction(formData: FormData) {
     endsAt,
   }))
   if (updatePricingError) throw new Error(updatePricingError)
+  const endedBy = nextStatus === 'terminated' && before.status !== 'terminated'
+    ? await requireContractEndedBy(formData, { companyId, customerContractId: contractId })
+    : null
 
   let updated: Awaited<ReturnType<typeof updateCustomerContract>>
   try {
@@ -1408,6 +1440,7 @@ export async function updateContractAction(formData: FormData) {
       endsAt,
       actorUserId: user.id,
       context: 'update',
+      endedBy,
     })
   }
 

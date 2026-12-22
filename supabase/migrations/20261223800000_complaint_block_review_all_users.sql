@@ -56,6 +56,29 @@ BEGIN
     RETURN ARRAY[v_rule || '_provning_ofullstandig'];
   END IF;
   IF r.matter IS DISTINCT FROM p_matter THEN RETURN ARRAY[v_rule || '_provning_avser_annan_omstandighet']; END IF;
+  -- Samma efterhandskontroll som Z08H (lib/customer-legal/disconnectionReview.ts): en status som
+  -- ändrar fordran för avtalet eller utan avtal, eller ett kundärende för kunden som skapats,
+  -- ändrats eller fått en händelse efter prövningen, kräver en ny prövning.
+  IF EXISTS (SELECT 1 FROM public.invoice_export_items i
+      WHERE i.company_id = p_company_id AND i.customer_id = p_customer_id
+        AND (i.customer_contract_id IS NULL OR i.customer_contract_id = p_contract_id) AND i.updated_at > r.created_at
+        AND (i.provider_status IN ('partially_paid', 'paid', 'credited', 'cancelled', 'disputed')
+          OR i.status IN ('cancelled', 'credited', 'disputed')))
+    OR EXISTS (SELECT 1 FROM public.customer_invoices i
+      WHERE i.company_id = p_company_id AND i.customer_id = p_customer_id
+        AND coalesce(i.customer_contract_id, i.contract_id, p_contract_id) = p_contract_id AND i.updated_at > r.created_at
+        AND i.status IN ('paid', 'cancelled', 'credited')) THEN
+    v_gaps := v_gaps || 'betalningsstatus_andrad_efter_provning'::text;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.customer_cases c WHERE c.company_id = p_company_id AND c.customer_id = p_customer_id
+        AND (c.created_at > r.created_at OR c.updated_at > r.created_at))
+    OR EXISTS (SELECT 1 FROM public.customer_case_events e WHERE e.company_id = p_company_id AND e.customer_id = p_customer_id
+        AND e.created_at > r.created_at)
+    OR EXISTS (SELECT 1 FROM public.audit_logs a JOIN public.customer_cases c
+          ON c.company_id = p_company_id AND c.customer_id = p_customer_id AND a.entity_id = c.id::text
+        WHERE a.company_id = p_company_id AND a.entity_type = 'customer_cases' AND a.created_at > r.created_at) THEN
+    v_gaps := v_gaps || 'kundarende_efter_provning'::text;
+  END IF;
   IF r.complaint = 'unanswered' AND NOT r.complaint_abuse_established THEN v_gaps := v_gaps || (v_rule || '_klagomal_obesvarat'); END IF;
   IF r.resolution = 'pending' AND NOT r.resolution_abuse_established THEN v_gaps := v_gaps || (v_rule || '_tvistlosning_pagar'); END IF;
   IF cardinality(v_gaps) = 0 AND r.decision IS DISTINCT FROM 'proceed' THEN v_gaps := ARRAY['manuellt_beslut_saknas']; END IF;

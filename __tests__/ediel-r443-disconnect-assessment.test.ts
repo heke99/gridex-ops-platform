@@ -86,6 +86,8 @@ import { validateRulebookMessageWithRegistry } from '@/lib/ediel/rulebook/valida
 import { POST as queuePost } from '@/app/api/ediel/supply-rescission-sources/[artifactId]/queue/route'
 import { POST as recordPost } from '@/app/api/admin/customer-legal/disconnection/route'
 import { disconnectionBody, disconnectionGapText, type DisconnectionChoice } from '@/app/admin/ediel/supply-rescission-sources/disconnection-form'
+import { PROVIDER_STATE_TRANSITIONS } from '@/lib/billing/providerEventProcessor'
+import { DEBT_CHANGING_PROVIDER_STATES } from '@/lib/customer-legal/disconnectionReview'
 
 const clients = vi.hoisted(() => ({ auth: vi.fn(), queue: vi.fn(), route: vi.fn() }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ rpc, auth: { getUser: async () => ({ data: { user: { id: id(3) } }, error: null }) } }) }))
@@ -435,63 +437,112 @@ describe('C01/C02 annan orsak medan en underrättelse om betalningsuppmaning är
   }, 30_000)
 })
 
-describe('C01/C05 betalning, kreditering, bestridande eller nytt ärende efter prövningen', () => {
+describe('C01/C05 betalning, kreditering, makulering, bestridande eller ändrat ärende efter prövningen', () => {
   const day = '2026-12-10'
   // Ändringen sker efter prövningen och före nästa prövning (verklig tid i databasen).
   const after = `clock_timestamp()`
   const before = `(SELECT created_at - interval '1 second' FROM customer_disconnection_reviews WHERE superseded_at IS NULL)`
-  beforeEach(async () => { await db().exec('DELETE FROM invoice_export_items; DELETE FROM customer_invoices; DELETE FROM customer_cases') })
+  const clean = 'DELETE FROM invoice_export_items; DELETE FROM customer_invoices; DELETE FROM customer_case_events; DELETE FROM customer_cases; DELETE FROM audit_logs'
+  beforeEach(async () => { await db().exec(clean) })
+  afterEach(async () => { await db().exec(clean) })
+  const held = (gap: string) => [[gap], [gap]]
+  const pause = () => new Promise(resolve => setTimeout(resolve, 5))
 
-  it('en faktura som betalas, krediteras eller bestrids efter prövningen håller kö och sändning', async () => {
-    for (const insert of [
-      `INSERT INTO invoice_export_items (company_id, customer_id, customer_contract_id, status, provider_status, updated_at) VALUES ('${A}','${cust}','${contract}','sent','paid',${after})`,
-      `INSERT INTO invoice_export_items (company_id, customer_id, customer_contract_id, status, provider_status, updated_at) VALUES ('${A}','${cust}','${contract}','sent','partially_paid',${after})`,
-      `INSERT INTO invoice_export_items (company_id, customer_id, customer_contract_id, status, provider_status, updated_at) VALUES ('${A}','${cust}',NULL,'disputed','unpaid',${after})`,
-      `INSERT INTO invoice_export_items (company_id, customer_id, customer_contract_id, status, provider_status, updated_at) VALUES ('${A}','${cust}','${contract}','credited',NULL,${after})`,
-      `INSERT INTO customer_invoices (company_id, customer_id, customer_contract_id, status, updated_at) VALUES ('${A}','${cust}','${contract}','paid',${after})`,
-      `INSERT INTO customer_invoices (company_id, customer_id, contract_id, status, updated_at) VALUES ('${A}','${cust}','${contract}','credited',${after})`,
-    ]) {
+  // Varje värde som kolumnernas CHECK (och providerEventProcessor för provider_status) tillåter.
+  const providerStates = Object.keys(PROVIDER_STATE_TRANSITIONS).concat(['file_created', 'file_stopped'])
+  const exportStates = ['pending', 'sent', 'failed', 'cancelled', 'credited', 'disputed', 'rejected', 'configuration_error',
+    'failed_retryable', 'needs_review', 'restricted_review']
+  const invoiceStates = ['draft', 'issued', 'sent', 'paid', 'overdue', 'cancelled', 'credited', 'failed']
+  it('varje status som ändrar fordran håller kö och sändning; övriga statusar gör det inte', async () => {
+    expect(new Set(DEBT_CHANGING_PROVIDER_STATES)).toEqual(new Set(['partially_paid', 'paid', 'credited', 'cancelled', 'disputed']))
+    const cases: Array<[string, string, boolean]> = [
+      ...providerStates.map(state => [`INSERT INTO invoice_export_items (company_id, customer_id, customer_contract_id, status, provider_status, updated_at)
+        VALUES ('${A}','${cust}','${contract}','sent','${state}',${after})`, `provider_status ${state}`,
+        (DEBT_CHANGING_PROVIDER_STATES as readonly string[]).includes(state)] as [string, string, boolean]),
+      ...exportStates.map(state => [`INSERT INTO invoice_export_items (company_id, customer_id, customer_contract_id, status, provider_status, updated_at)
+        VALUES ('${A}','${cust}','${contract}','${state}',NULL,${after})`, `status ${state}`,
+        ['cancelled', 'credited', 'disputed'].includes(state)] as [string, string, boolean]),
+      ...invoiceStates.map(state => [`INSERT INTO customer_invoices (company_id, customer_id, customer_contract_id, status, updated_at)
+        VALUES ('${A}','${cust}','${contract}','${state}',${after})`, `faktura ${state}`,
+        ['paid', 'cancelled', 'credited'].includes(state)] as [string, string, boolean]),
+    ]
+    expect(cases.filter(([, , changes]) => changes).map(([, label]) => label).sort()).toEqual([
+      'provider_status partially_paid', 'provider_status paid', 'provider_status credited', 'provider_status cancelled', 'provider_status disputed',
+      'status cancelled', 'status credited', 'status disputed', 'faktura paid', 'faktura cancelled', 'faktura credited'].sort())
+    for (const [insert, label, changes] of cases) {
       await review(day)
-      expect(await both(day)).toEqual(['queued', 'qualified'])
       await db().exec(insert)
-      expect(await both(day)).toEqual([['betalningsstatus_andrad_efter_provning'], ['betalningsstatus_andrad_efter_provning']])
-      // En ny prövning efter ändringen krävs och räcker.
-      await new Promise(resolve => setTimeout(resolve, 5))
-      await review(day)
-      expect(await both(day)).toEqual(['queued', 'qualified'])
-      await db().exec('DELETE FROM invoice_export_items; DELETE FROM customer_invoices')
+      expect([label, await both(day)]).toEqual([label, changes ? held('betalningsstatus_andrad_efter_provning') : ['queued', 'qualified']])
+      if (changes) {
+        // En ny prövning efter ändringen krävs och räcker.
+        await pause()
+        await review(day)
+        expect(await both(day)).toEqual(['queued', 'qualified'])
+      }
+      await db().exec(clean)
     }
-  }, 30_000)
+  }, 60_000)
 
-  it('ändringar före prövningen, i annat avtal, annat bolag eller utan betalningsstatus håller inte', async () => {
+  it('ändringar före prövningen, i annat avtal eller annat bolag håller inte; faktura via contract_id räknas', async () => {
     await review(day)
     await db().exec(`
       INSERT INTO invoice_export_items (company_id, customer_id, customer_contract_id, status, provider_status, updated_at) VALUES
         ('${A}','${cust}','${contract}','sent','paid',${before}),
-        ('${A}','${cust}','${id(99)}','sent','paid',${after}),
-        ('${A}','${cust}','${contract}','sent','overdue',${after}),
+        ('${A}','${cust}','${id(99)}','sent','cancelled',${after}),
         ('${B}','${cust}','${contract}','sent','paid',${after});
       INSERT INTO customer_invoices (company_id, customer_id, customer_contract_id, status, updated_at) VALUES
-        ('${A}','${cust}','${contract}','overdue',${after}), ('${B}','${cust}','${contract}','paid',${after});
-      INSERT INTO customer_cases (company_id, customer_id, created_at) VALUES ('${A}','${cust}',${before}), ('${B}','${cust}',${after});`)
+        ('${A}','${cust}','${id(99)}','cancelled',${after}), ('${B}','${cust}','${contract}','paid',${after});
+      INSERT INTO customer_cases (company_id, customer_id, created_at, updated_at) VALUES ('${A}','${cust}',${before},${before}), ('${B}','${cust}',${after},${after});`)
     expect(await both(day)).toEqual(['queued', 'qualified'])
+    await db().exec(`INSERT INTO customer_invoices (company_id, customer_id, contract_id, status, updated_at) VALUES ('${A}','${cust}','${contract}','cancelled',${after})`)
+    expect(await both(day)).toEqual(held('betalningsstatus_andrad_efter_provning'))
   }, 30_000)
 
-  it('ett nytt kundärende efter prövningen håller kö och sändning tills en ny prövning gjorts', async () => {
+  it('nytt, ändrat eller kompletterat kundärende efter prövningen håller kö och sändning tills en ny prövning gjorts', async () => {
+    const insertCase = async () => (await db().query<{ id: string }>(`INSERT INTO customer_cases (company_id, customer_id, created_at, updated_at)
+      VALUES ($1,$2,now() - interval '1 day',now() - interval '1 day') RETURNING id`, [A, cust])).rows[0].id
+    for (const change of [
+      async () => { await db().exec(`INSERT INTO customer_cases (company_id, customer_id) VALUES ('${A}','${cust}')`) },
+      // Ett redan öppet ärende som uppdateras (t.ex. ett nytt klagomål i ärendet).
+      async (caseId: string) => { await db().query(`UPDATE customer_cases SET updated_at = clock_timestamp() WHERE id=$1`, [caseId]) },
+      // Ny händelse i ett öppet ärende, utan att ärendet självt ändras.
+      async (caseId: string) => { await db().query(`INSERT INTO customer_case_events (company_id, customer_case_id, customer_id, event_type, message)
+        VALUES ($1,$2,$3,'support_customer_message','nytt klagomål')`, [A, caseId, cust]) },
+      // Ändring som bara syns i ärendets revisionsrad.
+      async (caseId: string) => { await db().query(`INSERT INTO audit_logs (company_id, entity_type, entity_id, action)
+        VALUES ($1,'customer_cases',$2,'customer_cases_update')`, [A, caseId]) },
+    ] as Array<(caseId: string) => Promise<void>>) {
+      const caseId = await insertCase()
+      await review(day)
+      expect(await both(day)).toEqual(['queued', 'qualified'])
+      await change(caseId)
+      expect(await both(day)).toEqual(held('kundarende_efter_provning'))
+      await pause()
+      await review(day)
+      expect(await both(day)).toEqual(['queued', 'qualified'])
+      await db().exec(clean)
+    }
+    // Annat bolags revisionsrad för samma ärende-id räknas inte.
+    const caseId = await insertCase()
     await review(day)
-    await db().exec(`INSERT INTO customer_cases (company_id, customer_id, created_at) VALUES ('${A}','${cust}',${after})`)
-    expect(await both(day)).toEqual([['kundarende_efter_provning'], ['kundarende_efter_provning']])
-    await new Promise(resolve => setTimeout(resolve, 5))
-    await review(day)
+    await db().query(`INSERT INTO audit_logs (company_id, entity_type, entity_id, action) VALUES ($1,'customer_cases',$2,'x')`, [B, caseId])
     expect(await both(day)).toEqual(['queued', 'qualified'])
-  }, 30_000)
+  }, 60_000)
 
-  it.each(['invoice_export_items', 'customer_invoices', 'customer_cases'])('håller när %s inte kan läsas', async table => {
+  it.each(['invoice_export_items', 'customer_invoices', 'customer_cases', 'customer_case_events', 'audit_logs'])('håller när %s inte kan läsas', async table => {
+    await db().exec(`INSERT INTO customer_cases (company_id, customer_id, created_at, updated_at) VALUES ('${A}','${cust}',now() - interval '1 day',now() - interval '1 day')`)
     await review(day)
     await db().exec(`ALTER TABLE ${table} RENAME TO ${table}_unavailable`)
     try {
-      expect(await both(day)).toEqual([['efterhandskontroll_kunde_inte_lasas'], ['efterhandskontroll_kunde_inte_lasas']])
+      expect(await both(day)).toEqual(held('efterhandskontroll_kunde_inte_lasas'))
     } finally { await db().exec(`ALTER TABLE ${table}_unavailable RENAME TO ${table}`) }
+  }, 30_000)
+
+  it('fler kundärenden än som kan prövas håller', async () => {
+    await db().exec(`INSERT INTO customer_cases (company_id, customer_id, created_at, updated_at)
+      SELECT '${A}','${cust}',now() - interval '1 day',now() - interval '1 day' FROM generate_series(1, 1000)`)
+    await review(day)
+    expect(await both(day)).toEqual(held('efterhandskontroll_kunde_inte_lasas'))
   }, 30_000)
 })
 

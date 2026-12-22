@@ -48,6 +48,7 @@ import { saveContractWithFeedbackAction } from "@/app/admin/customers/[id]/contr
 
 import { ContractEditFeedbackForm } from "./ContractEditFeedbackForm";
 import {usesAtomicUnsignedEdit, unsignedRevisionBlocker} from "@/lib/customer-contracts/revision";
+import { CONTRACT_ENDED_BY, CONTRACT_ENDED_BY_LABELS } from "@/lib/customer-contracts/endedBy";
 
 function pricingReadOnly(contract: CustomerContractRow) {
   if (usesAtomicUnsignedEdit(contract) && !unsignedRevisionBlocker(contract)) return false;
@@ -572,6 +573,10 @@ function CoreContractFields({
           {!contract.signed_at ? <span className="text-xs text-slate-600">Signering registreras via kundens signeringslänk eller import av ett redan signerat PDF-avtal. Behåll Väntar signering när anläggningen kopplas.</span> : null}
         </Field>
 
+        <Field label="Vem avslutar avtalet (vid Avslutat)">
+          <ContractEndedBySelect />
+        </Field>
+
         <Field label="Anläggning">
           <select
             name="site_id"
@@ -970,6 +975,10 @@ export function EditContractForm({
               className={inputClassName()}
             />
           </Field>
+
+          <Field label="Vem avslutar avtalet (vid Avslutat)">
+            <ContractEndedBySelect />
+          </Field>
         </div>
 
         <fieldset className="grid gap-4 rounded-xl border border-slate-200 p-3 md:grid-cols-3">
@@ -1034,6 +1043,23 @@ export function EditContractForm({
         </div>
       </form>
     </details>
+  );
+}
+
+// C01/C05: leverantörens avslut kräver registrerad leverantörsuppsägning; kund och byte registreras.
+function ContractEndedBySelect() {
+  return (
+    <>
+      <select name="ended_by" defaultValue="" className={inputClassName()}>
+        <option value="">Välj vid Avslutat</option>
+        {CONTRACT_ENDED_BY.map((value) => (
+          <option key={value} value={value}>{CONTRACT_ENDED_BY_LABELS[value]}</option>
+        ))}
+      </select>
+      <span className="text-xs text-slate-600">
+        När leverantören avslutar avtalet ska uppsägningen först registreras som &quot;Leverantören sade upp uttagsavtalet&quot;.
+      </span>
+    </>
   );
 }
 

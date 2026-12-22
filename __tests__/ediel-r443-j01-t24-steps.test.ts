@@ -69,7 +69,7 @@ async function rpc(name: string, args: Row) {
   }
 }
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from, rpc } }))
-import { observeSwitchT24, recordSwitchT24Process, recordSwitchT24Step, type SwitchT24ProcessInput } from '@/lib/ediel/operations/switchT24Evidence'
+import { observeSwitchT24, recordSwitchT24Process, recordSwitchT24Step, T24_WORKING_DAY_SOURCE, type SwitchT24ProcessInput } from '@/lib/ediel/operations/switchT24Evidence'
 import { switchTimeline } from '@/lib/ediel/rulebook/r443'
 
 const db = () => port.db as PGlite
@@ -95,7 +95,7 @@ let n = 100
 const processInput = (patch: Partial<SwitchT24ProcessInput> = {}): SwitchT24ProcessInput => ({
   companyId: A, environment: 'test', switchRequestId: id(n++), pointId: '735999999999999999', legalSenderId: '12345',
   legalReceiverId: '54321', originalMessageId: 'Z03L-ORIG-1', li: 'LI-1', request: 'Z03L', normalProcess: true,
-  workingDaySource: 'arbetsdagskalender 2027 v.1', actorUserId: actor, ...patch,
+  workingDaySource: T24_WORKING_DAY_SOURCE, actorUserId: actor, ...patch,
 })
 /** Seven step times, the first at start, each `gap` microseconds-precise ISO strings. */
 const times = (start: string, minutes: number[]) => minutes.map(m => new Date(Date.parse(start) + m * 60_000).toISOString())
@@ -143,9 +143,12 @@ describe('J01 faktiska tider för T24-stegen i samma normala byte', () => {
   it('börjar 31 december 2026 svensk tid; tidigare slutförda byten ingår inte', async () => {
     const before = times('2026-12-30T12:00:00Z', [0, 1, 2, 3, 4, 5, 6])
     expect((await observeSwitchT24(A, await process(before))).status).toBe('excluded')
-    // 2026-12-30T23:00Z är midnatt 31 december i Stockholm.
+    // 2026-12-30T23:00Z är midnatt 31 december i Stockholm. Nyårsafton är ingen vardag enligt
+    // kalendern (lag 1930:173 2 §), så bytet den dagen utreds i stället för att prövas.
     const midnight = times('2026-12-30T23:00:00Z', [0, 1, 2, 3, 4, 5, 6])
-    expect((await observeSwitchT24(A, await process(midnight))).status).toBe('within')
+    expect(await observeSwitchT24(A, await process(midnight))).toMatchObject({ status: 'investigate', workingDayVerified: false })
+    // Första vardagen efter årsskiftet (måndag 4 januari 2027) prövas.
+    expect((await observeSwitchT24(A, await process(times('2027-01-03T23:00:00Z', [0, 1, 2, 3, 4, 5, 6])))).status).toBe('within')
     // Den interna 24-timmarsbevakningen och T25 är skilda från T24-stegen.
     expect(switchTimeline({ received: midnight[0], available: midnight[0], accepted: true })).toMatchObject({ internalHours: 24, T25: null })
   })
