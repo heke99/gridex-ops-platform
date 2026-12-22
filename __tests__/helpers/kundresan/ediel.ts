@@ -157,10 +157,11 @@ export async function supplyPeriods(j: Journey, supply: Pick<Supply, 'companyId'
   return j.stack.query<{ id: string; status: string; start_date: string; end_date: string | null }>(`select id, status, start_date::text, end_date::text from public.customer_supply_periods where company_id = $1 and contract_id = $2 order by start_date`, [supply.companyId, supply.contractId])
 }
 
-/** Nätägarens timvärden (E66) för en hel månad i ett meddelande, genom den vanliga mätvärdesmottagningen. */
-export async function receiveMonth(supply: Supply, year: number, month: number) {
+/** Nätägarens timvärden (E66), ett meddelande per dygn, genom den vanliga mätvärdesmottagningen. */
+export async function receiveDays(supply: Supply, year: number, month: number, days: number[]) {
   const { receiveHourlyE66, ingest } = await import('@/scripts/helpers/invoice-chain-native-fixture')
-  const days = new Date(Date.UTC(year, month, 0)).getUTCDate()
-  const stored = await ingest(supply, await receiveHourlyE66(supply, year, month, 1, undefined, { days }))
-  if (stored.error) throw new Error(`mätvärden ${year}-${month}: ${stored.error}`)
+  for (const day of days) {
+    const stored = await ingest(supply, await receiveHourlyE66(supply, year, month, day))
+    if (stored.error) throw new Error(`mätvärden ${year}-${month}-${day}: ${stored.error}`)
+  }
 }
