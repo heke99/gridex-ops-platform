@@ -190,6 +190,7 @@ const CONTRACT_LEGACY_SELECT = [
 ].join(',')
 
 const CONTRACT_SELECTS = [
+  `${CONTRACT_SELECT},notice_days`,
   CONTRACT_SELECT,
   `${CONTRACT_LEGACY_SELECT},energy_direction,auto_renew_enabled`,
   CONTRACT_LEGACY_SELECT,

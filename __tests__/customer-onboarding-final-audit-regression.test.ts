@@ -79,6 +79,7 @@ function load(file: string) {
     if (name === '@/lib/customer-contracts/db') return { listContractOffers: async () => [], getCustomerContractById: async () => ({ id: 'contract-a', customer_id: 'customer-a' }) }
     if (name === '@/lib/ediel/platformGoLive') return { getCompanyGoLiveSetupSummary: async () => null }
     if (name === '@/lib/customer-contracts/signingMethod') return load('lib/customer-contracts/signingMethod.ts')
+    if (name === './ExistingCustomerPicker') return { ExistingCustomerPicker: () => null, default: () => null }
     if (name === './CustomerActionsMenu') return { default: ({ children }: { children: React.ReactNode }) => children }
     if (name === '@/components/admin/customers/CustomerIntakeEnhancer') return { default: () => null }
     if (name === '@/components/admin/customers/DynamicPriceConsentField') return { DynamicPriceConsentField: () => null }

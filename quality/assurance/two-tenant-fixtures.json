@@ -312,9 +312,9 @@
    "table": "customer_contracts",
    "expected": "own_only",
    "evidence": [
-    "app/api/v1/contracts/route.ts:92#const auth = await requireIntegrationApiAccess(request, ['ap",
-    "app/api/v1/contracts/route.ts:140#const { data, error } = await supabaseService.rpc('gridex_li",
-    "app/api/v1/contracts/route.ts:141#p_company_id: auth.context.companyId,"
+    "app/api/v1/contracts/route.ts:99#const auth = await requireIntegrationApiAccess(request, ['ap",
+    "app/api/v1/contracts/route.ts:147#const { data, error } = await supabaseService.rpc('gridex_li",
+    "app/api/v1/contracts/route.ts:148#p_company_id: auth.context.companyId,"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1078,8 +1078,8 @@
    "table": "powers_of_attorney",
    "expected": "deny_404",
    "evidence": [
-    "lib/partner-api/core.ts:149#const result = await requireIntegrationApiAccess(request, sc",
-    "lib/partner-api/core.ts:1045#.eq('company_id', context.client.company_id)"
+    "lib/partner-api/core.ts:150#const result = await requireIntegrationApiAccess(request, sc",
+    "lib/partner-api/core.ts:1068#.eq('company_id', context.client.company_id)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1098,8 +1098,8 @@
    "table": "customer_invoice_documents",
    "expected": "deny_404",
    "evidence": [
-    "lib/partner-api/simple.ts:511#async function resolveInvoicePdf(companyId: string, document",
-    "lib/partner-api/simple.ts:538#if (scoped.length === 0) throw new SimplePartnerApiError('In"
+    "lib/partner-api/simple.ts:512#async function resolveInvoicePdf(companyId: string, document",
+    "lib/partner-api/simple.ts:539#if (scoped.length === 0) throw new SimplePartnerApiError('In"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1117,8 +1117,8 @@
    "table": "metering_values",
    "expected": "own_only",
    "evidence": [
-    "lib/partner-api/simple.ts:1226#const { customer, site } = await requireCustomerSite(context",
-    "lib/partner-api/simple.ts:1242#.eq('company_id', context.client.company_id)"
+    "lib/partner-api/simple.ts:1235#const { customer, site } = await requireCustomerSite(context",
+    "lib/partner-api/simple.ts:1251#.eq('company_id', context.client.company_id)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1138,7 +1138,7 @@
    "table": "integration_api_clients",
    "expected": "deny_401",
    "evidence": [
-    "lib/partner-api/core.ts:149#const result = await requireIntegrationApiAccess(request, sc",
+    "lib/partner-api/core.ts:150#const result = await requireIntegrationApiAccess(request, sc",
     "lib/integrations/apiAuth.ts:512#export async function requireIntegrationApiAccess("
    ],
    "coverage": "COVERED",
@@ -1178,8 +1178,8 @@
    "table": "customers",
    "expected": "deny_404",
    "evidence": [
-    "lib/partner-api/core.ts:149#const result = await requireIntegrationApiAccess(request, sc",
-    "lib/partner-api/core.ts:299#.eq('company_id', companyId)"
+    "lib/partner-api/core.ts:150#const result = await requireIntegrationApiAccess(request, sc",
+    "lib/partner-api/core.ts:300#.eq('company_id', companyId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1338,8 +1338,8 @@
    "table": "customers",
    "expected": "deny_404",
    "evidence": [
-    "lib/partner-api/simple.ts:380#async function resolveCustomer(companyId: string, reference:",
-    "lib/partner-api/simple.ts:384#.eq('company_id', companyId)"
+    "lib/partner-api/simple.ts:381#async function resolveCustomer(companyId: string, reference:",
+    "lib/partner-api/simple.ts:385#.eq('company_id', companyId)"
    ],
    "coverage": "COVERED",
    "tests": [

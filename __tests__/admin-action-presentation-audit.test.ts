@@ -192,6 +192,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
       listWebhookSubscriptions: async () => records.subscriptions ?? [],
       listWebsiteApplications: async () => records.applications ?? [],
     }
+    if (name === '@/components/admin/website-applications/WebsiteApplicationConsents') return load('components/admin/website-applications/WebsiteApplicationConsents.tsx')
     if (name === '@/lib/customers/statusLabels') return new Proxy({}, { get: () => (v: string) => v })
     if (name === '@/lib/customer-portal/labels') return new Proxy({}, { get: () => (v: string) => v })
     if (name === '@/lib/operations/actionableStatus') return new Proxy({}, { get: () => (v: string) => v })

@@ -411,7 +411,6 @@ export async function sendOnlineContractSignatureRequest(input: {
   customerId: string;
   contractId: string;
   recipientEmail: string;
-  actorUserId: string;
   channel?: OnlineSignatureChannel;
   expiresInHours?: number;
   command?: { id: string; expectedRequestId: string | null };
@@ -424,21 +423,28 @@ export async function sendOnlineContractSignatureRequest(input: {
   facility?: ContractSendFacilityValues | null;
   /** N37: how the contract was sold; a company call puts the notice of lag 2005:59 2 kap. 3 a § in the mail. */
   salesChannel?: SigningSalesChannel | null;
-}) {
+} & (
+  | { actorUserId: string; apiClientId?: undefined }
+  /** A contract from the website or the partner API: no staff member sends the link (20261222990000). */
+  | { apiClientId: string; actorUserId?: undefined }
+)) {
   await requireContractRecordsAvailable({ companyId: input.companyId, contractId: input.contractId });
   // Throws a Swedish staff message for an invalid choice; the database checks it again.
   const poaValidity = normalizePoaValidityChoice(input.poaValidity);
   // v3 = v2 plus the filled contract template frozen on the inserted request (20261222770000);
-  // v4 = v3 plus the whole offer as PDFs on the mail after a sales call (20261222931000).
+  // v4 = v3 plus the whole offer as PDFs on the mail after a sales call by staff (20261222931000).
+  const commandName = input.apiClientId
+    ? 'gridex_queue_customer_contract_signature_command_api_v1' as const
+    : 'gridex_queue_customer_contract_signature_command_v3' as const;
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
-    name: 'gridex_queue_customer_contract_signature_command_v3' | 'gridex_queue_customer_contract_signature_command_v4',
+    name: typeof commandName | 'gridex_queue_customer_contract_signature_command_v4',
     args: Record<string, unknown>,
   ) => PromiseLike<{ data: unknown; error: { message?: string } | null }>;
   const args = {
     p_company_id: input.companyId,
     p_customer_id: input.customerId,
     p_contract_id: input.contractId,
-    p_actor_user_id: input.actorUserId,
+    ...(input.apiClientId ? { p_api_client_id: input.apiClientId } : { p_actor_user_id: input.actorUserId }),
     p_recipient_email: input.recipientEmail.trim().toLowerCase(),
     p_channel: input.channel ?? 'internal',
     p_expires_in_hours: Math.min(Math.max(input.expiresInHours ?? 72, 1), 336),
@@ -448,7 +454,7 @@ export async function sendOnlineContractSignatureRequest(input: {
   };
   async function command(mail: Record<string, unknown> | null, frozen: FrozenContractDocument | null = null,
     offerAttachments: EmailAttachment[] | null = null) {
-    const { data, error } = await rpc(offerAttachments ? 'gridex_queue_customer_contract_signature_command_v4' : 'gridex_queue_customer_contract_signature_command_v3', {
+    const { data, error } = await rpc(offerAttachments ? 'gridex_queue_customer_contract_signature_command_v4' : commandName, {
       ...args, p_mail: mail,
       p_contract_document: frozen?.document ?? null,
       p_expected_contract_updated_at: frozen?.expectedContractUpdatedAt ?? null,

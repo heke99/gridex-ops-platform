@@ -8,6 +8,7 @@ import { logIntegrationApiRequest, requireIntegrationApiAccess } from '@/lib/int
 import { loadExternalTenantContext } from '@/lib/integrations/tenantContext'
 import { classifyPublicContractsError } from '@/lib/integrations/publicApiErrors'
 import { publicOrganizationReference } from '@/lib/integrations/publicReferences'
+import { hasOutdatedMarkupRule } from '@/lib/pricing/markupBasis'
 import { supabaseService } from '@/lib/supabase/service'
 import { diagnosePublicContractOffers, PublicContractFeedConsistencyError } from '@/lib/website/publicContracts'
 import {
@@ -46,6 +47,12 @@ function unwrapContractPublication(value: unknown): Record<string, unknown> {
   return row
 }
 
+
+/** AVT-013: the offer can no longer be quoted or sold until it is published again. */
+function mustBePublishedAgain(publication: Record<string, unknown>): boolean {
+  return [publication.pricing, publication.pricing_snapshot, publication.commercial_snapshot].some((snapshot) =>
+    hasOutdatedMarkupRule({ contractType: publication.contract_type, snapshot }))
+}
 
 function contractHeaders(requestId: string): Record<string, string> {
   return {
@@ -144,6 +151,7 @@ function contractHeaders(requestId: string): Record<string, string> {
     if (error) throw error
     const contracts: Record<string, unknown>[] = []
     let rejectedContracts = 0
+    let outdatedContracts = 0
     const mappingIssues: Array<{ canonical_offer_reference: string; publication_version_id: string | null; diagnostic_code: string }> = []
     if (data !== null && data !== undefined && !Array.isArray(data)) {
       throw new Error('PUBLICATION_RUNTIME_RESPONSE_INVALID')
@@ -153,6 +161,10 @@ function contractHeaders(requestId: string): Record<string, string> {
       let publication: Record<string, unknown> | null = null
       try {
         publication = unwrapContractPublication(row)
+        if (mustBePublishedAgain(publication)) {
+          outdatedContracts += 1
+          continue
+        }
         contracts.push(
           mapContractPublicationToPublicDto({
             publication,
@@ -234,6 +246,7 @@ function contractHeaders(requestId: string): Record<string, string> {
         publication_revision: revision.revision,
         channel: 'api',
         rejected_contracts: rejectedContracts,
+        contracts_to_republish: outdatedContracts,
       },
     })
 

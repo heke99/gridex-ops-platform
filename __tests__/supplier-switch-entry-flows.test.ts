@@ -99,7 +99,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: TODAY, toFake: ['Date'] })
   vi.clearAllMocks()
   io.db = createMemorySupabase({ rpc: { canonical_onboard_customer_graph: onboard, gridex_actor_has_company_permission: () => true, gridex_refresh_customer_process_summary: () => null,
-    gridex_create_supplier_switch_v1: createSwitchRow, gridex_commit_customer_site_address: commitAddress, gridex_can_write_company: () => true, gridex_assert_contract_permission: () => null, gridex_manual_supplier_start_floor_v1: () => null } })
+    gridex_create_supplier_switch_v1: createSwitchRow, gridex_register_contract_sales_channel_v1: () => ({ id: id(90), customer_kind: 'consumer' }), gridex_commit_customer_site_address: commitAddress, gridex_can_write_company: () => true, gridex_assert_contract_permission: () => null, gridex_manual_supplier_start_floor_v1: () => null } })
   io.db.client.auth.getUser = (async () => ({ data: { user: { id: ACTOR } }, error: null })) as never
   const row = (table: string, values: MemoryRow) => io.db.rows(table).push(values)
   row('companies', { id: COMPANY, name: 'Syntetisk Elhandel AB', org_number: '556036-0793', status: 'active', is_active: true })
@@ -147,7 +147,7 @@ const REGISTRATION = {
   customerType: 'private', firstName: 'Syntetisk', lastName: 'Kund', email: 'kund@example.test', phone: '0701234567', personalNumber: '19811218-9876',
   intakeFlowType: 'switch', moveInDate: '2027-02-01', facilityId: FACILITY, street: 'Exempelgatan 1', postalCode: '12345', city: 'Exempelstad', country: 'SE',
   siteType: 'consumption', currentSupplierName: 'Nuvarande Elbolag', contractTypeOverride: 'variable_monthly', spotMarkupOrePerKwh: '5', monthlyFeeSek: '49',
-  overrideReason: 'Syntetiskt avtal', contractSigningMethod: 'draft', signedPowerOfAttorneyCoverage: 'supplier_switch', signedPowerOfAttorneySignerName: 'Syntetisk Kund', signedPowerOfAttorneySignedDate: '2026-12-20', postCreateRequestTarget: 'both',
+  overrideReason: 'Syntetiskt avtal', sales_channel: 'company_premises', contractSigningMethod: 'draft', signedPowerOfAttorneyCoverage: 'supplier_switch', signedPowerOfAttorneySignerName: 'Syntetisk Kund', signedPowerOfAttorneySignedDate: '2026-12-20', postCreateRequestTarget: 'both',
 }
 async function register(values: Record<string, string> = {}, files: Record<string, File> = { signedPowerOfAttorneyFile: pdf('fullmakt.pdf') }) {
   const params = await buildCreateCustomerParams(form({ ...REGISTRATION, ...values }, files), ACTOR, COMPANY)

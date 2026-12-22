@@ -42,6 +42,33 @@ Responses carry `X-Gridex-Contract-Version` and `contract_schema_version` with t
 
 Legal and price versions are a different thing: the exact legal document the customer accepted (for example `textVersionId`), its hash and the selected offer and quote must still match exactly.
 
+## Release 2026-12-22.1
+
+The default wire representation stays `2026-10-09.1` and the minimum stays `2026-10-02.3`. No request, header or field becomes required, and earlier immutable documents keep their bytes. **One behaviour changes for website and partner applications**, see the first point.
+
+### Website
+
+- **A contract is signed by the application only when you state that the customer saw the pre-contract information.** The quote carries `pre_contract_information`; send the optional `pre_contract_information` (`shown`, `sha256`, `button_text`, `shown_at`) with the application. An application without it is still accepted, but its contract is not binding: the answer has `contract_signature.status: customer_signature_required` and `next_step: sign_contract`, and Gridex e-mails the customer a signing link. The status endpoint answers `needs_customer_information` until the customer has signed. The older closed profiles `2026-10-02.3` and `2026-10-04.1` do not contain the new quote field, so a credential pinned to one of them always gets the signing link. A retry of an application that was signed before this release replays its original answer.
+- Binding, notice and renewal terms of the contract come from the quoted price option. Other values sent in `contract` no longer change them.
+- An application without facility id and metering point id needs a signed `powerOfAttorney`, otherwise `422 power_of_attorney_missing`.
+- Documented codes: `409 offer_republish_required` and `422 one_application_per_site_required`.
+- The contract feeds carry `prices_include_vat: false` and `vat_rate` on each price option and `notice_days` on the offer. Offers with the outdated markup rule for mixed prices are no longer listed in the API channel, because they cannot be ordered.
+- `pricing.price_per_kwh_includes_vat`, `price_per_kwh_scope` and `price_per_kwh_description` of a quote are documented.
+
+### Customer Portal
+
+- Contracts carry the optional `notice_days`.
+- Documented code: `409 customer_identifier_conflict`, when the identifiers of a request belong to different customers.
+
+### Staff and POA archive
+
+- The identity change accepts the optional `same_party_confirmed`. `false` returns `422 identity_change_same_party_required`. The POA archive document has no operation or schema changes.
+
+### Partner API (its own revision)
+
+- The price answer (`POST /price`) carries `pre_contract_information`. A contract registered with `agreement.accepted_at` is signed only with `agreement.pre_contract_information` (`quote_reference`, `shown`, `sha256`, `button_text`, `shown_at`); otherwise it is created unsigned, the answer has `contract_signature` and the customer gets a signing link.
+- `POST /contract` accepts the optional `send_signing_link`. With `true` the customer gets a signing link by e-mail and the answer has `signing_link`.
+
 ## Release 2026-12-19.1 (documentation only)
 
 This release documents behaviour the API already has. The default wire representation stays `2026-10-09.1` and the minimum stays `2026-10-02.3`. No request, header or field becomes required, and earlier immutable documents keep their bytes.

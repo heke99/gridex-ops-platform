@@ -6,7 +6,8 @@
 -- 2. A staff signing link to a customer with a withdrawal right, sold anywhere but in the company's
 --    premises, is refused unless the contract's own terms, shown before the signature, have the
 --    complete withdrawal information and form. The same content rule as
---    gridex_withdrawal_information_proof_v1 (20261222873000).
+--    gridex_withdrawal_information_proof_v1 (20261222873000). A link sent through the website or
+--    partner API (20261222990000) is always a distance sale and has the same requirement.
 -- 3. An offer to a consumer after a call can not have been confirmed by sms alone.
 -- Forward only. Replaces nothing; links already sent and signed contracts are not changed.
 begin;
@@ -44,7 +45,19 @@ returns trigger language plpgsql security definer
 set search_path = pg_catalog, public, pg_temp as $$
 declare
   v_reg public.customer_contract_sales_channels%rowtype;
+  v_kind text;
 begin
+  if new.channel <> 'internal' then
+    -- Only a mailed signing link: the API command names its contract while it runs (20261222990000).
+    if coalesce(current_setting('gridex.signature_api_contract', true), '') = '' then return new; end if;
+    select public.gridex_sales_channel_customer_kind_v1(c.customer_type, c.org_number) into v_kind
+      from public.customers c where c.id = new.customer_id and c.company_id = new.company_id;
+    if v_kind is distinct from 'business'
+       and public.gridex_contract_withdrawal_information_complete_v1(new.company_id, new.customer_contract_id) is not true then
+      raise exception using errcode = '23514', message = 'sales_channel_withdrawal_information_incomplete';
+    end if;
+    return new;
+  end if;
   select * into v_reg from public.customer_contract_sales_channels s
     where s.company_id = new.company_id and s.customer_contract_id = new.customer_contract_id order by s.seq desc limit 1;
   -- A missing registration is refused by gridex_signature_request_sales_channel_guard_v1.
@@ -61,7 +74,7 @@ end $$;
 revoke all on function public.gridex_signature_request_offer_guard_v1() from public, anon, authenticated;
 create trigger customer_contract_signature_requests_sales_offer_tg
   before insert on public.customer_contract_signature_requests
-  for each row when (new.channel = 'internal')
+  for each row when (new.channel in ('internal', 'website', 'partner_api'))
   execute function public.gridex_signature_request_offer_guard_v1();
 
 create function public.gridex_queue_customer_contract_signature_command_v4(

@@ -1,3 +1,4 @@
+import PRE_CONTRACT_INFORMATION_SCHEMA from '@/lib/customer-contracts/preContractInformation.schema.json'
 import { partnerOpenApi } from './openApi'
 import { withPartnerRateLimitResponses } from './rateLimitContract'
 
@@ -292,8 +293,11 @@ export const partnerPublicOpenApi = withPartnerRateLimitResponses({
           is_binding: { type: 'boolean', enum: [false] },
           warnings: { type: 'array', items: { type: 'string' } },
           assumptions: { type: 'array', items: { type: 'string' } },
+          pre_contract_information: { anyOf: [{ $ref: '#/components/schemas/PreContractInformation' }, { type: 'null' }],
+            description: 'What you must show the customer before the customer orders. null: it could not be prepared; the customer must then sign on the signing link.' },
         },
       },
+      PreContractInformation: PRE_CONTRACT_INFORMATION_SCHEMA,
     },
   },
 } as const)

@@ -202,6 +202,19 @@ describe('withdrawal information before the signature', () => {
     expect(await failure(command('v3', CONSUMER))).toContain('withdrawal_information_incomplete')
   })
 
+  it('a link sent through the API needs them too; a direct website order and a company customer are not changed', async () => {
+    await db.exec('delete from public.legal_bundle_version_documents')
+    const request = (channel: string, customer: string) => db.query(`insert into public.customer_contract_signature_requests(company_id, customer_id, customer_contract_id, channel, recipient_email, token_hash, expires_at)
+      values ($1,$2,$3,$4,'kund@example.invalid', gen_random_uuid()::text, now() + interval '1 day')`, [A, customer, CONTRACT[customer], channel])
+    expect(await failure(request('website', CONSUMER))).toBe('accepted')
+    await q(`select set_config('gridex.signature_api_contract', $1, false)`, [`${A}:${CONTRACT[CONSUMER]}`])
+    for (const channel of ['website', 'partner_api']) expect(await failure(request(channel, CONSUMER))).toContain('withdrawal_information_incomplete')
+    expect(await failure(request('partner_api', BUSINESS))).toBe('accepted')
+    await publish()
+    expect(await failure(request('partner_api', CONSUMER))).toBe('accepted')
+    await q(`select set_config('gridex.signature_api_contract', '', false)`)
+  })
+
   it('a contract made in the company\'s premises has no withdrawal right', async () => {
     await db.exec('delete from public.legal_bundle_version_documents')
     await register(CONSUMER, { sales_channel: 'company_premises' })
