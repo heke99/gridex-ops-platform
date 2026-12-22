@@ -797,7 +797,7 @@ export async function processWebsiteCustomerApplication(input: {
         message: facilityIdError.message,
         status: 422,
         code: facilityIdError.code,
-        field: facilityIdError.field,
+        field: facilityIdError.field ?? undefined,
         stage: "validation",
       });
     }

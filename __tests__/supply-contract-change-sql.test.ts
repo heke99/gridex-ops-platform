@@ -270,7 +270,7 @@ describe('N7: nytt avtal på en pågående leverans', { timeout: 60_000 }, () =>
     const waiting = await plan(A)
     expect(waiting).toMatchObject({ status: 'planned', effectiveOn: free })
     await service(`select public.gridex_cancel_supply_contract_change_v1($1,$2,'prov',$3) r`, [A.company, waiting.changeId, A.user])
-    await replica(() => insert('public.customer_contract_evidence', { company_id: A.company, customer_contract_id: A.next, evidence_type: 'signing_early_start_choice_v1', evidence_sha256: 'e'.repeat(64),
+    await replica(() => insert('public.customer_contract_evidence', { company_id: A.company, customer_contract_id: A.next, evidence_type: 'signing_early_start_choice_v1',
       evidence_snapshot: { requested: true, signature_request_id: id(77) }, evidence_sha256: 'e'.repeat(64), captured_at: `${previous}T00:00:00Z` }))
     const [{ soon }] = await rows<{ soon: string }>(`select gridex_billing_source.next_month_start_v1((now() at time zone 'Europe/Stockholm')::date)::text soon`)
     const early = await plan(A)
