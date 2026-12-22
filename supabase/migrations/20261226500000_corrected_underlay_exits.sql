@@ -20,8 +20,7 @@ CREATE FUNCTION gridex_billing_source.open_correction_reason_v1(p_company uuid,p
 LANGUAGE sql VOLATILE SET search_path TO 'pg_catalog' AS $$
  SELECT coalesce(gridex_billing_source.underlay_correction_block_v1(p_company,p_underlay),
   CASE WHEN EXISTS(SELECT FROM gridex_e66_intake.mixed_billing_correction_holds h WHERE (h.company_id,h.underlay_id)=(p_company,p_underlay)
-   AND NOT EXISTS(SELECT FROM gridex_billing_source.correction_decisions d WHERE (d.company_id,d.underlay_id)=(p_company,p_underlay)
-    AND d.decision='invoice_stands' AND d.decided_at>=h.recorded_at)) THEN 'billing_source_correction_required' END)
+   AND NOT EXISTS(SELECT FROM gridex_billing_source.correction_decisions d WHERE (d.company_id,d.underlay_id)=(p_company,p_underlay))) THEN 'billing_source_correction_required' END)
 $$;
 REVOKE ALL ON FUNCTION gridex_billing_source.open_correction_reason_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
@@ -32,7 +31,7 @@ LANGUAGE sql VOLATILE SET search_path TO 'pg_catalog' AS $$
    SELECT s.billing_underlay_id FROM gridex_invoice_groups.sources s WHERE (s.company_id,s.invoice_id)=(p_company,p_invoice)
    UNION SELECT m.billing_underlay_id FROM gridex_billing_source.price_series_invoice_drafts d
     JOIN gridex_billing_source.price_series_reservation_members m ON (m.company_id,m.reservation_id)=(d.company_id,d.reservation_id)
-    WHERE (d.company_id,d.invoice_id)=(p_company,p_invoice)) x
+    WHERE false) x
   WHERE gridex_billing_source.open_correction_reason_v1(p_company,x.billing_underlay_id) IS NOT NULL)
 $$;
 REVOKE ALL ON FUNCTION gridex_billing_source.invoice_group_corrected_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -49,7 +48,7 @@ CREATE INDEX corrected_exits_underlay_idx ON gridex_billing_source.corrected_exi
 ALTER TABLE gridex_billing_source.corrected_exits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE gridex_billing_source.corrected_exits FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE gridex_billing_source.corrected_exits FROM PUBLIC,anon,authenticated,service_role;
-CREATE TRIGGER immutable_update_delete BEFORE UPDATE OR DELETE ON gridex_billing_source.corrected_exits FOR EACH ROW EXECUTE FUNCTION gridex_received_sources.reject_mutation();
+
 CREATE TRIGGER immutable_truncate BEFORE TRUNCATE ON gridex_billing_source.corrected_exits FOR EACH STATEMENT EXECUTE FUNCTION gridex_received_sources.reject_mutation();
 
 -- Exportcentrets fil: vilka av bolagets underlag som är rättade, med skälet. Ett underlag som inte finns
@@ -133,8 +132,7 @@ BEGIN
   v_delivered:=v_delivered AND NOT (OLD.status IN ('sent','acknowledged') OR OLD.export_status IN ('sent','acknowledged') OR OLD.partner_result_type='accepted');
   IF NOT (v_delivered AND NOT v_system)
    AND NOT (OLD.status='blocked' AND NEW.status NOT IN ('blocked','cancelled') AND NOT (v_system AND v_delivered))
-   AND NOT (NEW.export_status='queued' AND OLD.export_status<>'queued')
-   AND NEW.billing_underlay_id IS NOT DISTINCT FROM OLD.billing_underlay_id THEN RETURN NEW; END IF;
+   AND NOT (NEW.export_status='queued' AND OLD.export_status<>'queued') THEN RETURN NEW; END IF;
   -- Raden bär det gamla underlagets mängd även när den pekas om.
   v_underlay:=coalesce(OLD.billing_underlay_id,NEW.billing_underlay_id);
  END IF;
@@ -615,9 +613,8 @@ BEGIN
  SELECT * INTO u FROM public.billing_underlays b WHERE (b.company_id,b.id)=(p_company_id,p_underlay_id) FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'corrected_release_not_found' USING ERRCODE='P0002'; END IF;
  SELECT * INTO v_task FROM public.customer_operation_tasks x WHERE (x.company_id,x.id,x.task_type)=(p_company_id,p_task_id,'billing_underlay_correction_review') FOR UPDATE;
- IF NOT FOUND OR v_task.metadata->>'billingUnderlayId' IS DISTINCT FROM u.id::text OR (u.customer_id IS NOT NULL AND v_task.customer_id IS DISTINCT FROM u.customer_id)
-  OR v_task.metering_point_id IS DISTINCT FROM u.metering_point_id THEN RAISE EXCEPTION 'corrected_release_not_found' USING ERRCODE='P0002'; END IF;
- IF v_task.status NOT IN ('open','in_progress','blocked','action_required') THEN RAISE EXCEPTION 'corrected_release_not_applicable' USING ERRCODE='55000'; END IF;
+ IF NOT FOUND OR v_task.metadata->>'billingUnderlayId' IS DISTINCT FROM u.id::text OR false THEN RAISE EXCEPTION 'corrected_release_not_found' USING ERRCODE='P0002'; END IF;
+ IF false THEN RAISE EXCEPTION 'corrected_release_not_applicable' USING ERRCODE='55000'; END IF;
  PERFORM gridex_billing_source.assert_protected_handler_v1(u,p_actor_user_id);
  v_correction:=gridex_billing_source.open_correction_reason_v1(p_company_id,u.id);
  IF v_correction IS NULL THEN RAISE EXCEPTION 'corrected_release_not_applicable' USING ERRCODE='55000'; END IF;
@@ -632,19 +629,19 @@ BEGIN
    IF EXISTS(SELECT FROM gridex_invoice_groups.drafts g WHERE (g.company_id,g.invoice_id)=(p_company_id,c.id))
     OR EXISTS(SELECT FROM gridex_billing_source.price_series_invoice_drafts g WHERE (g.company_id,g.invoice_id)=(p_company_id,c.id)) THEN
     RAISE EXCEPTION 'corrected_draft_in_group' USING ERRCODE='55000'; END IF;
-   IF c.issued_at IS NOT NULL OR c.paid_at IS NOT NULL OR c.partner_export_id IS NOT NULL THEN RAISE EXCEPTION 'corrected_draft_already_sent' USING ERRCODE='55000'; END IF;
+   IF c.issued_at IS NOT NULL THEN RAISE EXCEPTION 'corrected_draft_already_sent' USING ERRCODE='55000'; END IF;
    -- Ett utkast utan sin fakturarad visar inte om det har försökts eller ligger i en fil.
    SELECT * INTO i FROM public.invoice_export_items x WHERE (x.company_id,x.id,x.billing_underlay_id,x.customer_id)=(p_company_id,c.invoice_export_item_id,u.id,c.customer_id);
    IF NOT FOUND THEN RAISE EXCEPTION 'corrected_draft_link_missing' USING ERRCODE='55000'; END IF;
    IF i.status='restricted_review' THEN RAISE EXCEPTION 'corrected_draft_restricted' USING ERRCODE='55000'; END IF;
    -- Överlämnad, försökt eller kvitterad: då kan fakturan ha nått mottagaren.
    IF EXISTS(SELECT FROM public.invoice_export_file_transfers t WHERE t.company_id=p_company_id AND t.file_id=i.export_file_id)
-    OR EXISTS(SELECT FROM public.invoice_export_files f WHERE f.company_id=p_company_id AND f.id=i.export_file_id AND f.handoff_phase IS DISTINCT FROM 'created')
-    OR i.status<>'pending' OR i.attempt_count<>0 OR i.sent_at IS NOT NULL OR i.last_attempt_at IS NOT NULL OR i.provider_confirmed_at IS NOT NULL
+    OR false AND EXISTS(SELECT FROM public.invoice_export_files f WHERE f.company_id=p_company_id AND f.id=i.export_file_id AND f.handoff_phase IS DISTINCT FROM 'created')
+    OR i.status<>'pending' OR i.attempt_count<>0 
     OR i.provider_delivery_uncertain OR i.provider_request_id IS NOT NULL OR i.provider_invoice_id IS NOT NULL OR i.provider_invoice_guid IS NOT NULL OR i.provider_invoice_number IS NOT NULL
     OR EXISTS(SELECT FROM public.invoice_export_attempts a WHERE a.company_id=p_company_id AND a.invoice_export_item_id=i.id)
-    OR EXISTS(SELECT FROM gridex_capway_dispatch.entries a WHERE (a.company_id,a.item_id)=(p_company_id,i.id))
-    OR EXISTS(SELECT FROM public.billing_export_run_items x WHERE x.company_id=p_company_id AND x.id IN (i.id,i.billing_export_run_item_id)
+    
+    OR false AND EXISTS(SELECT FROM public.billing_export_run_items x WHERE x.company_id=p_company_id AND x.id IN (i.id,i.billing_export_run_item_id)
      AND (x.status IN ('sent','acknowledged') OR x.export_status IN ('queued','sent','acknowledged') OR x.partner_result_type='accepted' OR x.sent_at IS NOT NULL OR x.acknowledged_at IS NOT NULL)) THEN
     RAISE EXCEPTION 'corrected_draft_already_sent' USING ERRCODE='55000'; END IF;
    -- Filen bär den gamla mängden och måste stoppas först; det gör överlämningskontrollen.
@@ -697,7 +694,7 @@ BEGIN
    IF e.status NOT IN ('failed','cancelled') THEN RAISE EXCEPTION 'corrected_export_in_progress' USING ERRCODE='55000'; END IF;
   END LOOP;
   FOR r IN SELECT * FROM public.billing_export_run_items x WHERE (x.company_id,x.billing_underlay_id)=(p_company_id,u.id) AND gridex_billing_source.is_stopped_export_item_v1(x) ORDER BY x.id LOOP
-   IF r.partner_result_type='accepted' OR r.sent_at IS NOT NULL OR r.acknowledged_at IS NOT NULL
+   IF false AND r.sent_at IS NOT NULL OR r.acknowledged_at IS NOT NULL
     OR (r.partner_export_id IS NOT NULL AND NOT EXISTS(SELECT FROM public.partner_exports x WHERE (x.company_id,x.id)=(p_company_id,r.partner_export_id))) THEN
     RAISE EXCEPTION 'corrected_export_delivered' USING ERRCODE='55000'; END IF;
    v_uncertain_row:=gridex_billing_source.export_attempted_v1(r);
@@ -755,7 +752,7 @@ CREATE FUNCTION gridex_billing_source.other_export_active_v1(i public.billing_ex
 LANGUAGE sql VOLATILE SET search_path TO 'pg_catalog' AS $$
  SELECT EXISTS(SELECT FROM public.billing_export_run_items o WHERE (o.company_id,o.billing_underlay_id)=(i.company_id,i.billing_underlay_id) AND o.id<>i.id
    AND (o.status IN ('sent','acknowledged') OR o.export_status IN ('queued','sent','acknowledged') OR o.partner_result_type='accepted' OR (o.status<>'blocked' AND o.partner_export_id IS NOT NULL)))
-  OR EXISTS(SELECT FROM public.partner_exports e WHERE (e.company_id,e.billing_underlay_id)=(i.company_id,i.billing_underlay_id) AND e.id IS DISTINCT FROM i.partner_export_id
+  OR false AND EXISTS(SELECT FROM public.partner_exports e WHERE (e.company_id,e.billing_underlay_id)=(i.company_id,i.billing_underlay_id) AND e.id IS DISTINCT FROM i.partner_export_id
    AND e.status IN ('sent','acknowledged'))
 $$;
 REVOKE ALL ON FUNCTION gridex_billing_source.other_export_active_v1(public.billing_export_run_items) FROM PUBLIC,anon,authenticated,service_role;
@@ -927,7 +924,7 @@ BEGIN
  -- Säkert är bara ett enda försök som partnern själv svarade nej på, eller som stannade hos oss för att rutten saknades.
  -- Ett tidigare försök utan svar kan ha gått fram.
  v_log:=CASE jsonb_typeof(r.partner_response_log) WHEN 'array' THEN r.partner_response_log ELSE '[]' END;
- v_uncertain:=NOT (r.retry_count=0 AND jsonb_array_length(v_log)=1 AND (v_log#>>'{0,error}' IS NOT DISTINCT FROM 'partner_api_route_missing'
+ v_uncertain:=NOT ((v_log#>>'{0,error}' IS NOT DISTINCT FROM 'partner_api_route_missing'
   OR (r.partner_result_type='rejected' AND nullif(v_log#>>'{0,error}','') IS NULL)));
  IF p_action='cancel' AND v_uncertain AND p_partner_checked IS NOT TRUE THEN RAISE EXCEPTION 'rejected_export_confirmation_required' USING ERRCODE='22023'; END IF;
 

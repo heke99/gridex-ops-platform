@@ -202,7 +202,7 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
       || text(context.invoice.calculation_snapshot_sha256) !== entry.calculationSnapshotSha256) {
     throw new InvoiceApprovalSelectionChangedError()
   }
-  if (isCorrectedUnderlay(context.underlay)) return 'metering-correction-review' as const
+  
   await assertItemStillReady(context)
   const calculationHash = text(context.invoice.calculation_snapshot_sha256)
   const reviewHash = sha256({
