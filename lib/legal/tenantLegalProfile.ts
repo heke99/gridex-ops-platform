@@ -1,3 +1,5 @@
+import { normalizeSwedishIdentityNumber } from '@/lib/validation/customerFields'
+
 export type LegalJsonObject = Record<string, unknown>
 
 /** Database JSON representation. Keep all SQL/TypeScript conversion here. */
@@ -135,26 +137,14 @@ export function normalizePostalCode(
   return normalized
 }
 
-function luhnValid(value: string): boolean {
-  let sum = 0
-  for (let index = 0; index < value.length; index += 1) {
-    let digit = Number(value[index])
-    if (index % 2 === 0) {
-      digit *= 2
-      if (digit > 9) digit -= 9
-    }
-    sum += digit
-  }
-  return sum % 10 === 0
-}
-
+/** Stored form NNNNNN-NNNN of the one shared check (lib/validation/customerFields). */
 export function normalizeSwedishOrganizationNumber(value: string): string {
-  const digits = value.replace(/\D/g, '')
-  if (!digits) return ''
-  if (digits.length !== 10 || !luhnValid(digits)) {
+  if (!value.trim()) return ''
+  const identity = normalizeSwedishIdentityNumber(value, 'organization')
+  if (!identity?.checksumValid) {
     throw new Error('Organisationsnummer måste vara ett giltigt svenskt organisationsnummer.')
   }
-  return `${digits.slice(0, 6)}-${digits.slice(6)}`
+  return `${identity.value.slice(0, 6)}-${identity.value.slice(6)}`
 }
 
 export function databaseAddressToCanonical(value: unknown): CanonicalAddress | null {

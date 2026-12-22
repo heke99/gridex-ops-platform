@@ -7,6 +7,7 @@ import { assertUserCanOperateCompany, requireOperationalCompanyId } from '@/lib/
 import { supabaseService } from '@/lib/supabase/service'
 import { markFacilityLookupSentManually } from '@/lib/facility/facilityLookupWorkflow'
 import { completeFacilityLookupAndRunNextSteps } from '@/lib/customer-operations/facilityResponseOrchestrator'
+import { facilityIdFromInput, facilityIdInputIssue } from '@/lib/identity/gsrn'
 import { facilityConflictMessage } from '@/lib/facility/facilityConflict'
 
 function value(formData: FormData, key: string): string | null {
@@ -59,13 +60,17 @@ export async function completeFacilityLookupAction(formData: FormData) {
   const guard = await requireAdminActionAccess(['customers.write'])
   const requestId = required(formData, 'request_id', 'Anläggningsbegäran')
   const companyId = await resolveCompanyForRequest(requestId, guard)
+  const facilityId = facilityIdFromInput(value(formData, 'facility_id'))
+  const meteringPointId = facilityIdFromInput(value(formData, 'metering_point_id'))
+  const issue = facilityIdInputIssue(facilityId) ?? facilityIdInputIssue(meteringPointId, 'Mätpunkts-ID')
+  if (issue) redirect(`/admin/facility-requests?error=${encodeURIComponent(issue)}`)
   const completion = await completeFacilityLookupAndRunNextSteps({
     companyId,
     requestId,
     actorUserId: guard.userId,
     source: 'manual',
-    facilityId: value(formData, 'facility_id'),
-    meteringPointId: value(formData, 'metering_point_id'),
+    facilityId,
+    meteringPointId,
     gridAreaCode: value(formData, 'grid_area_code'),
     priceAreaCode: value(formData, 'price_area_code'),
     note: value(formData, 'note'),

@@ -5,7 +5,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantInsert, tenantSelect } from '@/lib/supabase/tenantQuery'
 import { queueAndTrySendTenantEmail } from '@/lib/tenant/emailBranding'
-import { digitsOnly, isValidSwedishOrganizationNumber, isValidSwedishPersonalNumber } from '@/lib/validation/customerFields'
+import { digitsOnly, normalizeSwedishIdentityNumber } from '@/lib/validation/customerFields'
 
 /**
  * Tenantservice F12: personal / organization number changes are a high-risk flow, separate from
@@ -61,20 +61,18 @@ export function hashIdentityApprovalToken(token: string): string {
 
 /** Canonical stored form: personnummer YYYYMMDD-XXXX, organisationsnummer NNNNNN-NNNN. */
 export function normalizeIdentityNumber(field: IdentityField, raw: string): string {
-  const digits = digitsOnly(raw)
   if (field === 'personal_number') {
-    if (!digits || !isValidSwedishPersonalNumber(raw)) {
-      throw new IdentityChangeError('personal_number_invalid', 'Personnumret är inte giltigt (kontrollsiffran stämmer inte).')
+    const person = normalizeSwedishIdentityNumber(raw, 'person')
+    if (!person?.checksumValid) {
+      throw new IdentityChangeError('personal_number_invalid', 'Personnumret är inte giltigt. Kontrollera datumet och de fyra sista siffrorna.')
     }
-    const ten = digits.length === 12 ? digits.slice(2) : digits
-    const century = digits.length === 12 ? digits.slice(0, 2) : (Number(ten.slice(0, 2)) > new Date().getFullYear() % 100 ? '19' : '20')
-    return `${century}${ten.slice(0, 6)}-${ten.slice(6)}`
+    return `${person.value.slice(0, 8)}-${person.value.slice(8)}`
   }
-  if (!digits || !isValidSwedishOrganizationNumber(raw)) {
-    throw new IdentityChangeError('org_number_invalid', 'Organisationsnumret är inte giltigt (kontrollsiffran stämmer inte).')
+  const organization = normalizeSwedishIdentityNumber(raw, 'organization')
+  if (!organization?.checksumValid) {
+    throw new IdentityChangeError('org_number_invalid', 'Organisationsnumret är inte giltigt. Kontrollera siffrorna.')
   }
-  const ten = digits.length === 12 ? digits.slice(2) : digits
-  return `${ten.slice(0, 6)}-${ten.slice(6)}`
+  return `${organization.value.slice(0, 6)}-${organization.value.slice(6)}`
 }
 
 /** True when both values denote the same number (ignores separators and the century prefix). */

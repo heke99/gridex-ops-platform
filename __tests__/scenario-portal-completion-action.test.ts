@@ -56,13 +56,13 @@ it('K18: an empty form writes nothing and asks for at least one field', async ()
 
 it('K19/K20: a failed command keeps the attempt id so the retry is the same command', async () => {
   io.rpc.mockResolvedValueOnce({ data: null, error: { message: 'synthetic' } })
-  const failed = await submit({ facility_id: '735999000000000010' })
+  const failed = await submit({ facility_id: '735999000000000013' })
   expect(failed.searchParams.get('status')).toBe('blocked')
   expect(failed.searchParams.get('attempt')).toBe(attempt)
   expect(failed.searchParams.get('message')).toBe('Uppgifterna kunde inte skickas just nu. Försök igen om en stund.')
 
   io.rpc.mockResolvedValueOnce({ data: { caseId }, error: null })
-  const done = await submit({ intent_id: failed.searchParams.get('attempt')!, facility_id: '735999000000000010' })
+  const done = await submit({ intent_id: failed.searchParams.get('attempt')!, facility_id: '735999000000000013' })
   expect(done.pathname).toBe(`/portal/arenden/${caseId}`)
   expect(io.rpc).toHaveBeenCalledTimes(2)
   expect(io.rpc.mock.calls.map(call => call[1].p_attempt_id)).toEqual([attempt, attempt])

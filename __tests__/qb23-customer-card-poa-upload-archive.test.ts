@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({
   company: 'company-a',
+  saved: [] as Array<Record<string, unknown>>,
   archiveCalls: [] as Array<Record<string, unknown>>,
   archiveError: null as Error | null,
   audits: [] as Array<Record<string, unknown>>,
@@ -43,7 +44,7 @@ vi.mock('@/lib/operations/db', () => ({
   buildDocumentUploadIdempotencyKey: () => 'upload-intent',
   findExistingCustomerAuthorizationDocumentByFingerprint: async () => null,
   getCustomerAuthorizationDocumentById: async () => null,
-  savePowerOfAttorney: async (_client: unknown, input: Record<string, unknown>) => ({ id: 'poa-1', company_id: input.companyId }),
+  savePowerOfAttorney: async (_client: unknown, input: Record<string, unknown>) => { io.saved.push(input); return { id: 'poa-1', company_id: input.companyId } },
   saveCustomerAuthorizationDocument: async (_client: unknown, input: Record<string, unknown>) => ({ id: 'doc-1', ...input }),
   createAuditLogEntry: async (_client: unknown, input: Record<string, unknown>) => { io.audits.push(input) },
   syncCustomerOperationsForSite: async () => ({}),
@@ -87,17 +88,18 @@ import { uploadCustomerAuthorizationDocumentAction } from '@/app/admin/customers
 
 const ORIGINAL = '%PDF-1.4\n% synthetic uploaded fullmakt\n%%EOF'
 
-async function upload(input: { signed?: boolean; file?: File; company?: string } = {}) {
+async function upload(input: { signed?: boolean; file?: File; company?: string; scopes?: string[] } = {}) {
   io.company = input.company ?? 'company-a'
   const form = new FormData()
   form.set('customer_id', 'customer-a'); form.set('site_id', 'site-a'); form.set('document_type', 'power_of_attorney')
   if (input.signed ?? true) form.set('mark_as_signed', 'on')
   form.set('signer_name', 'Test Testsson'); form.set('signer_identity_number', '000000-0000'); form.set('signed_date', '2026-12-18')
+  for (const scope of input.scopes ?? []) form.append('poa_scope', scope)
   form.set('document_file', input.file ?? new File([ORIGINAL], 'fullmakt.pdf', { type: 'application/pdf' }))
   return uploadCustomerAuthorizationDocumentAction({ status: 'idle', message: '', documentId: null, duplicateDocumentId: null }, form)
 }
 
-beforeEach(() => { io.archiveCalls = []; io.archiveError = null; io.audits = []; io.uploads = []; io.company = 'company-a' })
+beforeEach(() => { io.saved = []; io.archiveCalls = []; io.archiveError = null; io.audits = []; io.uploads = []; io.company = 'company-a' })
 
 describe('customer card fullmakt upload archives the signed PDF at once (plan §11 phase 1)', () => {
   it('archives a signed PDF in the customer\'s company and audits the archive key and sha256', async () => {
@@ -116,6 +118,13 @@ describe('customer card fullmakt upload archives the signed PDF at once (plan §
         poaArchiveError: null,
       },
     })
+  })
+
+  it('stores the scope that was chosen: a move-out fullmakt never becomes a switch fullmakt', async () => {
+    await upload({ scopes: ['move_out'] })
+    await upload({ scopes: ['supplier_switch', 'facility_information_lookup'] })
+    expect(io.saved.map((row) => [row.scope, row.signedScopes])).toEqual([
+      ['move_out', ['move_out']], ['supplier_switch', ['supplier_switch', 'facility_information_lookup']]])
   })
 
   it('each company archives into its own company (two companies)', async () => {

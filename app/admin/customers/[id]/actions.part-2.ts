@@ -27,7 +27,7 @@ import { actionPreflight } from "@/lib/operations/businessActions/actionPrefligh
 import { startSupplierSwitch } from "@/lib/operations/businessActions/startSupplierSwitch"
 
 import { blockerText } from "@/lib/customers/customerOperationEvents"
-import { checkPostedPoaScopes } from "@/lib/customers/poaPurposes"
+import { checkPostedPoaScopes, poaStoredScope } from "@/lib/customers/poaPurposes"
 import { prepareLegalPayloadForGridOwner } from "@/lib/legal/gridOwnerLegalPayload"
 
 import { takeOverOngoingOwnSupply } from "@/lib/customer-operations/ongoingOwnSupply";
@@ -111,7 +111,8 @@ export async function uploadCustomerAuthorizationDocumentAction(
     const savedPowerOfAttorney = await savePowerOfAttorney(supabase, {
       customer_id: customerId,
       site_id: siteId,
-      scope: "supplier_switch",
+      // The column type in lib/operations/db predates the move-out and information scopes.
+      scope: poaStoredScope(poaScopes) as "supplier_switch",
       status: markAsSigned ? "signed" : "sent",
       signed_at: signedAtIso,
       accepted_at: signedAtIso,
@@ -125,6 +126,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
         facility_information_lookup: poaScopes.includes("facility_information_lookup"),
         source: "manual_pdf_upload",
       },
+      signedScopes: poaScopes,
       valid_from: validFrom,
       valid_to: validTo,
       document_path: filePath,

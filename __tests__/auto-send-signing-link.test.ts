@@ -12,6 +12,7 @@ import {
   autoSendSigningLinkAfterCreate,
   type AutoSendSigningLinkDeps,
 } from "@/lib/customer-contracts/autoSendSigningLink";
+import { PoaValidityInputError } from "@/lib/customers/poaValidity";
 import { SalesChannelError } from "@/lib/customer-contracts/salesChannel";
 
 const input = {
@@ -60,6 +61,19 @@ describe("autoSendSigningLinkAfterCreate", () => {
       salesChannel,
     });
     expect(d.hasActiveSignatureRequest).toHaveBeenCalledWith(input);
+  });
+
+  it("sends the validity staff chose for the fullmakt with the automatic link", async () => {
+    const poaValidity = { starts: "on_signing", ends: "months", months: "6" };
+    await autoSendSigningLinkAfterCreate({ ...input, poaValidity }, d);
+    expect(d.send).toHaveBeenCalledWith(expect.objectContaining({ poaValidity }));
+  });
+
+  it("tells staff what is wrong with the chosen validity; the contract is kept", async () => {
+    d = deps({ send: vi.fn(async () => { throw new PoaValidityInputError("Ange antal månader mellan 1 och 36."); }) });
+    const result = await autoSendSigningLinkAfterCreate({ ...input, poaValidity: { ends: "months", months: "99" } }, d);
+    expect(result).toMatchObject({ status: "needs_review", message: expect.stringMatching(/^Avtalet skapades.*Ange antal månader mellan 1 och 36\..*signeringssida\.$/) });
+    expect(d.logError).not.toHaveBeenCalled();
   });
 
   it("shows why the offer could not be sent; the contract is kept", async () => {

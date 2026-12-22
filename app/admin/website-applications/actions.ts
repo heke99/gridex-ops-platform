@@ -14,6 +14,7 @@ import { repairWebsiteCustomerApplication } from '@/lib/website/customerApplicat
 import { resolveEnergyContext } from '@/lib/energy/resolver'
 import { ensureGridOwnerInformationRequest } from '@/lib/energy/gridOwnerRequests'
 import { completeFacilityLookupAndRunNextSteps } from '@/lib/customer-operations/facilityResponseOrchestrator'
+import { facilityIdFromInput, facilityIdInputIssue, type FacilityIdLabel } from '@/lib/identity/gsrn'
 import { facilityConflictMessage } from '@/lib/facility/facilityConflict'
 import {
   findFacilityConflicts,
@@ -259,6 +260,20 @@ async function loadApplication(applicationId: string): Promise<ApplicationRecord
   return data as ApplicationRecord
 }
 
+/** A mistyped ID is told on the application and nothing is saved. What the customer sent in is left as it is. */
+function refuseMistypedFacilityIds(application: ApplicationRecord, formData: FormData): void {
+  const payload: Record<string, unknown> = isRecord(application.payload) ? application.payload : {}
+  const site = isRecord(payload.site) ? payload.site : {}
+  const metering = isRecord(payload.metering_point) ? payload.metering_point : {}
+  const check = (key: string, stored: unknown[], label: FacilityIdLabel) => {
+    const entered = facilityIdFromInput(text(formData, key))
+    return stored.some((value) => cleanReviewText(value) === text(formData, key)) ? null : facilityIdInputIssue(entered, label)
+  }
+  const issue = check('facility_id', [site.facility_id, metering.site_facility_id], 'Anläggnings-ID')
+    ?? check('metering_point_id', [metering.metering_point_id, metering.meter_point_id, metering.ediel_metering_point_id], 'Mätpunkts-ID')
+  if (issue) redirect(withErrorMessage(websiteApplicationDetailPath(application.id), issue))
+}
+
 function mergePayload(current: Record<string, unknown> | null, formData: FormData) {
   const base: Record<string, unknown> = isRecord(current) ? { ...current } : {}
   const customer = isRecord(base.customer) ? { ...base.customer } : {}
@@ -271,14 +286,14 @@ function mergePayload(current: Record<string, unknown> | null, formData: FormDat
     [customer, 'full_name', text(formData, 'customer_full_name')],
     [customer, 'email', text(formData, 'customer_email')],
     [customer, 'phone', text(formData, 'customer_phone')],
-    [site, 'facility_id', text(formData, 'facility_id')],
+    [site, 'facility_id', facilityIdFromInput(text(formData, 'facility_id'))],
     [site, 'street', text(formData, 'site_street')],
     [site, 'postal_code', text(formData, 'site_postal_code')],
     [site, 'city', text(formData, 'site_city')],
     [site, 'grid_area_code', text(formData, 'grid_area_code')],
     [site, 'price_area_code', text(formData, 'price_area_code')],
-    [meteringPoint, 'metering_point_id', text(formData, 'metering_point_id')],
-    [meteringPoint, 'site_facility_id', text(formData, 'facility_id')],
+    [meteringPoint, 'metering_point_id', facilityIdFromInput(text(formData, 'metering_point_id'))],
+    [meteringPoint, 'site_facility_id', facilityIdFromInput(text(formData, 'facility_id'))],
     [meteringPoint, 'grid_area_code', text(formData, 'grid_area_code')],
     [meteringPoint, 'price_area_code', text(formData, 'price_area_code')],
     [contract, 'price_plan_id', text(formData, 'price_plan_id')],
@@ -628,6 +643,7 @@ async function saveApplicationReview(input: { applicationId: string; formData: F
   if (!input.applicationId) throw new Error('Kundansökan saknas.')
   const application = await loadApplication(input.applicationId)
   const admin = await authorizeForCompany(application.company_id)
+  refuseMistypedFacilityIds(application, input.formData)
   const payload = mergePayload(application.payload, input.formData)
   const facilityConflictStatus = await applyFacilityConflictStatus(application, payload)
   const readiness = assessWebsiteApplicationReadiness(payload)
@@ -766,6 +782,7 @@ export async function resolveWebsiteApplicationEnergyAction(formData: FormData) 
   if (!applicationId) throw new Error('Kundansökan saknas.')
   const application = await loadApplication(applicationId)
   const admin = await authorizeForCompany(application.company_id)
+  refuseMistypedFacilityIds(application, formData)
   const payload = mergePayload(application.payload, formData)
   const site = isRecord(payload.site) ? payload.site : {}
   const metering = isRecord(payload.metering_point) ? payload.metering_point : {}
@@ -873,6 +890,7 @@ export async function requestWebsiteApplicationGridOwnerInfoAction(formData: For
   if (!applicationId) throw new Error('Kundansökan saknas.')
   const application = await loadApplication(applicationId)
   const admin = await authorizeForCompany(application.company_id)
+  refuseMistypedFacilityIds(application, formData)
   const payload = mergePayload(application.payload, formData)
   const readiness = assessWebsiteApplicationReadiness(payload)
   const request = await ensureGridOwnerInformationRequest({
@@ -942,6 +960,7 @@ export async function markWebsiteApplicationFacilityDataReceivedAction(formData:
   if (!applicationId) throw new Error('Kundansökan saknas.')
   const application = await loadApplication(applicationId)
   const admin = await authorizeForCompany(application.company_id)
+  refuseMistypedFacilityIds(application, formData)
   const payload = mergePayload(application.payload, formData)
   const site = isRecord(payload.site) ? payload.site : {}
   const metering = isRecord(payload.metering_point) ? payload.metering_point : {}

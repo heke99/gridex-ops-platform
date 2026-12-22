@@ -43,7 +43,7 @@ import { commitCustomerImportAction } from '@/app/admin/customers/actions'
 import { initialCustomerImportActionState } from '@/app/admin/customers/actionState'
 
 const HEADERS = 'customer_type;first_name;last_name;personal_number;email;facility_id;meter_point_id;grid_owner_name;grid_area_code;contract_offer_id;expected_start_date;fullmakt;kundbekraftelse'
-const values = (offer: string) => `private;Test;Kund;19121212-1212;kund@example.invalid;735999260744000002;735999260744000003;Syntetiska nät;STH;${offer};2027-03-01;signed;confirmed`
+const values = (offer: string) => `private;Test;Kund;19121212-1212;kund@example.invalid;735999260744000001;735999260744000018;Syntetiska nät;STH;${offer};2027-03-01;signed;confirmed`
 const form = (header: string, value: string, offer = OFFER_A) => {
   const data = new FormData()
   data.set('bulkPayload', `${HEADERS};${header}\n${values(offer)};${value}`)

@@ -1,3 +1,5 @@
+import { facilityIdInputIssue } from '@/lib/identity/gsrn'
+
 export type CustomerValidationIssue = {
   field: string
   message: string
@@ -20,42 +22,15 @@ function hasLuhnChecksum(value: string): boolean {
   return sum % 10 === 0
 }
 
-function normalizeTenDigitIdentity(value: string | null | undefined): string {
-  const digits = digitsOnly(value)
-  if (digits.length === 12) return digits.slice(2)
-  return digits
-}
-
-function isValidSwedishIdentityDate(value: string): boolean {
-  if (!/^\d{10}$/.test(value)) return false
-
-  const year = Number(value.slice(0, 2))
-  const month = Number(value.slice(2, 4))
-  const dayRaw = Number(value.slice(4, 6))
-  const day = dayRaw > 60 ? dayRaw - 60 : dayRaw
-  if (month < 1 || month > 12 || day < 1 || day > 31) return false
-
-  const fullYear = year >= 40 ? 1900 + year : 2000 + year
-  const date = new Date(Date.UTC(fullYear, month - 1, day))
-  return (
-    date.getUTCFullYear() === fullYear &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day
-  )
-}
-
 export function isValidSwedishPersonalNumber(value: string | null | undefined): boolean {
   if (!value?.trim()) return true
-  const normalized = normalizeTenDigitIdentity(value)
-  return /^\d{10}$/.test(normalized) && isValidSwedishIdentityDate(normalized) && hasLuhnChecksum(normalized)
+  return normalizeSwedishIdentityNumber(value, 'person')?.checksumValid === true
 }
 
 export function isValidSwedishOrganizationNumber(value: string | null | undefined): boolean {
   if (!value?.trim()) return true
-  const digits = digitsOnly(value)
-  const normalized = digits.length === 12 && digits.startsWith('16') ? digits.slice(2) : digits
-  if (!/^\d{10}$/.test(normalized)) return false
-  return Number(normalized[2]) >= 2 && hasLuhnChecksum(normalized)
+  const identity = normalizeSwedishIdentityNumber(value, 'organization')
+  return identity?.kind === 'organization_number' && identity.checksumValid
 }
 
 function realCivilDate(year: number, month: number, dayRaw: number): Date | null {
@@ -77,24 +52,8 @@ export function canonicalSwedishPersonalNumber(
   value: string | null | undefined,
   today: Date = new Date(),
 ): string | null {
-  const raw = value?.trim() ?? ''
-  if (!raw || !isValidSwedishPersonalNumber(raw)) return null
-  const digits = digitsOnly(raw)
-  const month = Number(digits.slice(-8, -6))
-  const day = Number(digits.slice(-6, -4))
-  if (digits.length === 12) {
-    return realCivilDate(Number(digits.slice(0, 4)), month, day) ? digits : null
-  }
-  const yy = Number(digits.slice(0, 2))
-  // The Stockholm calendar date, as for customers.legal_identity_key
-  // (gridex_swedish_legal_identity_v1) and normalizeSwedishIdentityNumber.
-  const civil = civilToday(today)
-  let year = civil.year - (civil.year % 100) + yy
-  const birth = realCivilDate(year, month, day)
-  if (!birth || birth.getTime() > civil.time) year -= 100
-  if (raw.includes('+')) year -= 100
-  if (!realCivilDate(year, month, day)) return null
-  return `${year}${digits.slice(2)}`
+  const identity = normalizeSwedishIdentityNumber(value, 'person', today)
+  return identity?.checksumValid ? identity.value : null
 }
 
 /**
@@ -107,20 +66,16 @@ export function canonicalSwedishOrganizationNumber(
   value: string | null | undefined,
   today: Date = new Date(),
 ): string | null {
-  const raw = value?.trim() ?? ''
-  if (!raw) return null
-  const digits = digitsOnly(raw)
-  if (isValidSwedishOrganizationNumber(raw)) {
-    return digits.length === 12 ? digits.slice(2) : digits
-  }
-  return canonicalSwedishPersonalNumber(raw, today)
+  const identity = normalizeSwedishIdentityNumber(value, 'organization', today)
+  if (!identity?.checksumValid) return null
+  return identity.kind === 'organization_number' ? identity.value : canonicalSwedishPersonalNumber(value, today)
 }
 
 // ---------------------------------------------------------------------------
 // The one normalisation of a sent or compared legal identity
 // ---------------------------------------------------------------------------
-// The input validators above are unchanged: new input still needs a valid
-// check digit. The normalisation below is format only, so a stored identity
+// The input validators above are this normalisation plus a valid check digit.
+// The normalisation below is format only, so a stored identity
 // with a wrong check digit is still sent and compared in its normalised form;
 // checksumValid reports the check digit separately (a readiness warning).
 
@@ -259,14 +214,13 @@ export function isValidEmailAddress(value: string | null | undefined): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
 }
 
+/** Kept for the callers that ask yes or no; the rule and its text are facilityIdInputIssue. */
 export function isValidFacilityId(value: string | null | undefined): boolean {
-  if (!value) return true
-  return /^[A-Za-z0-9-]{6,35}$/.test(value.trim())
+  return facilityIdInputIssue(value) === null
 }
 
 export function isValidMeterPointId(value: string | null | undefined): boolean {
-  if (!value) return true
-  return /^[A-Za-z0-9-]{6,35}$/.test(value.trim())
+  return facilityIdInputIssue(value, 'Mätpunkts-ID') === null
 }
 
 export function validateCustomerCoreFields(input: {
@@ -310,13 +264,11 @@ export function validateCustomerCoreFields(input: {
     issues.push({ field: 'phone', message: 'Telefonnummer ska vara ett svenskt nummer, till exempel 0701234567 eller +46701234567.' })
   }
 
-  if (!isValidFacilityId(input.facilityId)) {
-    issues.push({ field: 'facilityId', message: 'Anläggnings-id får bara innehålla bokstäver, siffror och bindestreck.' })
-  }
+  const facilityIssue = facilityIdInputIssue(input.facilityId)
+  if (facilityIssue) issues.push({ field: 'facilityId', message: facilityIssue })
 
-  if (!isValidMeterPointId(input.meterPointId)) {
-    issues.push({ field: 'meterPointId', message: 'Mätpunkts-id får bara innehålla bokstäver, siffror och bindestreck.' })
-  }
+  const meterPointIssue = facilityIdInputIssue(input.meterPointId, 'Mätpunkts-ID')
+  if (meterPointIssue) issues.push({ field: 'meterPointId', message: meterPointIssue })
 
   return issues
 }

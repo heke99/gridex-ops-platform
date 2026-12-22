@@ -12,7 +12,7 @@
 import fs from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { canonicalSwedishPersonalNumber, isValidSwedishPersonalNumber, normalizeSwedishIdentityNumber } from '@/lib/validation/customerFields'
+import { canonicalSwedishPersonalNumber, normalizeSwedishIdentityNumber } from '@/lib/validation/customerFields'
 import { canonicalSwedishPersonalNumber as reexported } from '@/lib/identity/swedish'
 import { currentStockholmCalendarDate, stockholmLocalToUtc } from '@/lib/time/stockholm'
 
@@ -30,7 +30,7 @@ const ten = (yymmdd: string, serial = '123') => withCheckDigit(`${yymmdd}${seria
 /** The implementation before plan 13 row 19v, verbatim apart from names. */
 function previousCanonical(value: string, today: Date): string | null {
   const raw = value?.trim() ?? ''
-  if (!raw || !isValidSwedishPersonalNumber(raw)) return null
+  if (!raw) return null // every input below has a valid check digit
   const digits = raw.replace(/\D/g, '')
   const month = Number(digits.slice(-8, -6))
   const day = Number(digits.slice(-6, -4))
@@ -106,20 +106,32 @@ describe('no other input changes its result', () => {
         const now = canonicalSwedishPersonalNumber(input, instant)
         const before = previousCanonical(input, instant)
         if (now === before) continue
+        // Plan 4.4: this function now is normalizeSwedishIdentityNumber plus the check digit, as the SQL key. A birth
+        // date after today is refused, and '+' means the year the person turns 100, also before the birthday.
+        if (input.length === 12) {
+          expect(now).toBeNull()
+          expect(input.slice(0, 8) > stockholmDay.replaceAll('-', '')).toBe(true)
+          continue
+        }
+        if (input.includes('+')) {
+          expect(now).toBe(normalizeSwedishIdentityNumber(input, 'person', instant)?.value ?? null)
+          if (now) expect(Number(stockholmDay.slice(0, 4)) - Number(now.slice(0, 4))).toBeGreaterThanOrEqual(100)
+          if (now) expect(Number(stockholmDay.slice(0, 4)) - Number(now.slice(0, 4))).toBeLessThan(200)
+          continue
+        }
         changed.push(`${input}@${instant.toISOString()}`)
         expect(stockholmDay).not.toBe(utcDay)
         expect(input.replace(/\D/g, '').length).toBe(10)
-        const civilBirth = `${Number(now!.slice(0, 4)) + (input.includes('+') ? 100 : 0)}-${now!.slice(4, 6)}-${String(Number(now!.slice(6, 8)) % 60).padStart(2, '0')}`
+        const civilBirth = `${now!.slice(0, 4)}-${now!.slice(4, 6)}-${String(Number(now!.slice(6, 8)) % 60).padStart(2, '0')}`
         expect(civilBirth).toBe(stockholmDay)
         expect(before).toBe(`${Number(now!.slice(0, 4)) - 100}${now!.slice(4)}`)
       }
     }
     expect(compared).toBeGreaterThan(100_000)
-    // The three 10-digit forms (none, '-', '+': the '+' form keeps its extra
-    // 100 years on top) of the personnummer and the samordningsnummer, at
+    // The two 10-digit forms (none, '-') of the personnummer and the samordningsnummer, at
     // Stockholm midnight and 00:30 on each day, and at 01:30 on the two days
     // that are in summer time (UTC+2) at that hour: 2026-03-30 and 2026-10-25.
-    expect(changed.length).toBe(6 * (days.length * 2 + 2))
+    expect(changed.length).toBe(4 * (days.length * 2 + 2))
   })
 })
 

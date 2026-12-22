@@ -32,7 +32,8 @@ import { customerWithdrawalRight } from "@/lib/customer-legal/portalWithdrawal"
 import type { SupplierSwitchRequestType } from "@/lib/operations/types"
 import { BREAK_FEE_NOT_ALLOWED, hasFixedPriceShare } from "@/lib/pricing/breakFeePolicy"
 import { ELECTRICITY_INVOICE_FEE_FORBIDDEN } from "@/lib/pricing/electricityInvoiceFee"
-import { isValidEmailAddress, isValidFacilityId, isValidMeterPointId, isValidSwedishOrganizationNumber, isValidSwedishPersonalNumber, isValidSwedishPhoneNumber, isValidSwedishPostalCode } from "@/lib/validation/customerFields"
+import { facilityIdInputIssue } from "@/lib/identity/gsrn"
+import { canonicalSwedishOrganizationNumber, isValidEmailAddress, isValidSwedishPersonalNumber, isValidSwedishPhoneNumber, isValidSwedishPostalCode } from "@/lib/validation/customerFields"
 
 
 
@@ -304,7 +305,8 @@ export function isSwedishIdentityNumber(value: string | null | undefined): boole
 }
 
 export function isSwedishOrgNumber(value: string | null | undefined): boolean {
-  return isValidSwedishOrganizationNumber(value);
+  // A sole trader (enskild firma) has the owner's personnummer as organisation number.
+  return !value?.trim() || canonicalSwedishOrganizationNumber(value) !== null;
 }
 
 export function isSwedishPhone(value: string | null | undefined): boolean {
@@ -828,21 +830,11 @@ export function validateCreateCustomerParams(
       "Organisationsnummer ska vara ett giltigt svenskt organisationsnummer med kontrollsiffra.";
   }
 
-  if (
-    normalizeOptionalString(params.facilityId) &&
-    !isValidFacilityId(params.facilityId)
-  ) {
-    errors.facilityId =
-      "Anläggnings-id får bara innehålla bokstäver, siffror och bindestreck.";
-  }
+  const facilityIssue = facilityIdInputIssue(params.facilityId);
+  if (facilityIssue) errors.facilityId = facilityIssue;
 
-  if (
-    normalizeOptionalString(params.meterPointId) &&
-    !isValidMeterPointId(params.meterPointId)
-  ) {
-    errors.meterPointId =
-      "Mätpunkts-id får bara innehålla bokstäver, siffror och bindestreck.";
-  }
+  const meterPointIssue = facilityIdInputIssue(params.meterPointId, "Mätpunkts-ID");
+  if (meterPointIssue) errors.meterPointId = meterPointIssue;
 
   if (!isEmail(params.email)) {
     errors.email = "E-postadressen har ogiltigt format.";

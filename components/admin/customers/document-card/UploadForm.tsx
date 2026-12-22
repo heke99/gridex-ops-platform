@@ -298,6 +298,7 @@ export default function UploadForm({
  </label>
  <div className="md:col-span-3">
  <span className="text-sm font-medium text-slate-700">Fullmaktens omfattning</span>
+ <span className="block text-xs text-slate-600">Kryssa bara i det som står i den undertecknade fullmakten.</span>
  <div className="mt-2 flex flex-wrap gap-4">
  <label className="flex items-center gap-2 text-sm text-slate-700">
  <input name="poa_scope" type="checkbox" value="supplier_switch" defaultChecked />
@@ -306,6 +307,10 @@ export default function UploadForm({
  <label className="flex items-center gap-2 text-sm text-slate-700">
  <input name="poa_scope" type="checkbox" value="facility_information_lookup" defaultChecked />
  <span>Inhämtning av anläggningsuppgifter</span>
+ </label>
+ <label className="flex items-center gap-2 text-sm text-slate-700">
+ <input name="poa_scope" type="checkbox" value="move_out" />
+ <span>Utflyttning</span>
  </label>
  </div>
  </div>

@@ -28,6 +28,7 @@ import type { CustomerImportActionState, CustomerImportPreviewRow, CustomerImpor
 
 
 
+import { facilityIdInputIssue } from "@/lib/identity/gsrn"
 import { getNullableString, insertAuditLog, isEmail, isSwedishIdentityNumber, isSwedishOrgNumber, isSwedishPhone, isSwedishPostalCode, normalizeCustomerType, validateCreateCustomerParams } from './actions.part-1'
 import { createCustomerGraph, databaseObjectMissing, findIntakeDuplicates, mapUnknownErrorToIntakeState } from './actions.part-2'
 import { buildAdminIntakeIdempotencyKey, buildCustomerParamsFromImportRow, insertImportRow, recordDocumentAiExtractionForImport, resolveContractOfferIdForImport } from './actions.part-3'
@@ -161,6 +162,7 @@ export async function bulkCreateCustomersAction(formData: FormData) {
         Object.keys(validationErrors).length > 0
           ? "missing_fields"
           : classifyImportRow({
+              readFromDocument: importRowReadFromDocument(row),
               missingFields,
               uncertainFields,
               duplicateWarnings,
@@ -439,6 +441,9 @@ export function importRowUncertainFields(row: Record<string, string>): string[] 
     uncertain.push("personnummer");
   if (row.org_number && !isSwedishOrgNumber(row.org_number))
     uncertain.push("organisationsnummer");
+  if (facilityIdInputIssue(row.facility_id)) uncertain.push("anläggnings-ID");
+  if (facilityIdInputIssue(row.meter_point_id, "Mätpunkts-ID"))
+    uncertain.push("mätpunkts-ID");
   if (row.email && !isEmail(row.email)) uncertain.push("e-post");
   if (row.phone && !isSwedishPhone(row.phone)) uncertain.push("telefon");
   if (row.postal_code && !isSwedishPostalCode(row.postal_code))
@@ -464,7 +469,7 @@ export function calculateImportConfidence(
   score -= uncertainFields.length * 8;
   score -= duplicateWarnings.length * 20;
 
-  if (row.source_kind === "pdf" || row.parser_source === "pdf") score -= 8;
+  if (importRowReadFromDocument(row)) score -= 8;
   if (
     !rowValue(row, "contract_offer_id", "contract_offer_name", "campaign_name")
   )
@@ -473,7 +478,13 @@ export function calculateImportConfidence(
   return Math.max(0, Math.min(100, score));
 }
 
+/** The importer read the values out of a document, so nobody has typed or checked them yet. */
+export function importRowReadFromDocument(row: Record<string, string>): boolean {
+  return row.source_kind === "pdf" || row.parser_source === "pdf";
+}
+
 export function classifyImportRow(params: {
+  readFromDocument: boolean;
   missingFields: string[];
   uncertainFields: string[];
   duplicateWarnings: string[];
@@ -481,7 +492,8 @@ export function classifyImportRow(params: {
 }): CustomerImportPreviewRowStatus {
   if (params.duplicateWarnings.length > 0) return "duplicate_warning";
   if (params.missingFields.length > 0) return "missing_fields";
-  if (params.uncertainFields.length > 0 || params.confidence < 85)
+  // L6: values read from a document are only a proposal. A person approves the row in the import queue.
+  if (params.readFromDocument || params.uncertainFields.length > 0 || params.confidence < 85)
     return "requires_review";
   return "ready_to_create";
 }
@@ -515,6 +527,12 @@ export function importRowWarnings(row: Record<string, string>): string[] {
   }
   if (row.postal_code && !isSwedishPostalCode(row.postal_code)) {
     warnings.push("Postnummer har ovanligt format.");
+  }
+  for (const issue of [
+    facilityIdInputIssue(row.facility_id),
+    facilityIdInputIssue(row.meter_point_id, "Mätpunkts-ID"),
+  ]) {
+    if (issue) warnings.push(issue);
   }
   if (!row.facility_id && !row.meter_point_id) {
     warnings.push("Anläggnings-id eller mätpunkts-id saknas.");
@@ -586,6 +604,7 @@ export async function previewCustomerImportAction(
           duplicateWarnings,
         );
         const status = classifyImportRow({
+          readFromDocument: importRowReadFromDocument(row),
           missingFields,
           uncertainFields,
           duplicateWarnings,
