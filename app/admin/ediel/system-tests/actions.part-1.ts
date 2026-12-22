@@ -1014,8 +1014,7 @@ export async function saveSimpleSystemTestCompanySetupAction(
             application_system_selected: true,
             edi_system_selected: true,
             readiness_status: "portal_ready",
-            needs_retest: false,
-            retest_reason: null,
+            // NY.68: förberedelsen av ett test häver aldrig Under test.
             updated_by: context.userId,
             updated_at: new Date().toISOString(),
             readiness_snapshot: {

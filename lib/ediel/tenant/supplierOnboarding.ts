@@ -79,6 +79,13 @@ export async function onboardEdielSupplier(input: SupplierOnboardingInput): Prom
   return data as SupplierOnboardingResult
 }
 
+export type AgtApprovalRow = { portal_status: string | null; evidence_approved_at: string | null; needs_retest: boolean }
+
+/** NY.68: portalen visar Godkänd, en andra person har godkänt beviset och inget har ändrats sedan dess. */
+export function agtRowApproved(row: AgtApprovalRow): boolean {
+  return row.portal_status === 'approved' && Boolean(row.evidence_approved_at) && !row.needs_retest
+}
+
 export type OnboardingState = {
   profile: { is_enabled: boolean } | null
   identifiers: Array<{ identifier_type: string; identifier_value: string }>
@@ -95,8 +102,8 @@ export type OnboardingState = {
   agentVerifiedRoutes: number
   /** Ombudets certifikat godkänt i förtroendelistan (delat förtroende). */
   agentTrusted: boolean
-  /** AGT-rader för bolaget: godkänd och utan omtest. */
-  agt: Array<{ readiness_status: string; needs_retest: boolean }>
+  /** AGT-rader för bolaget, med portalens status och den andra personens godkännande. */
+  agt: AgtApprovalRow[]
   /** Bolag i samma miljö bakom samma ombud som klarat provkörningen. */
   trialRunCompanies: number
 }
@@ -106,7 +113,7 @@ export type ChecklistItem = { key: string; label: string; done: boolean; detail?
 export function onboardingChecklist(state: OnboardingState): ChecklistItem[] {
   const ediel = state.identifiers.find((row) => row.identifier_type === 'EdielId')
   const relation = state.relation
-  const agtPassed = state.agt.length > 0 && state.agt.every((row) => !row.needs_retest && ['approved', 'passed', 'ready'].includes(row.readiness_status))
+  const agtPassed = state.agt.length > 0 && state.agt.every(agtRowApproved)
   return [
     { key: 'identity', label: 'Identitet (profil och Ediel-id)', done: Boolean(state.profile && ediel), detail: ediel?.identifier_value },
     { key: 'relation', label: 'Relation till ombudet med EDI-avtal och mandat', done: Boolean(relation?.edi_agreement_reference && relation.mandate_roles?.length) },

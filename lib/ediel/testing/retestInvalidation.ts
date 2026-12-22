@@ -11,6 +11,11 @@ function isSchemaCompatibilityError(error: unknown): boolean {
   )
 }
 
+// NY.68: Under test följer av ändrat ombud, Ediel-adress, id i UNB, system eller version. De ändringarna
+// ser databasen själv, i triggrarna på bolagets uppgifter. En sparad rutt eller ett nytt certifikat är ingen
+// sådan ändring i sig. Den loggas, men den tar inte bort ett godkännande.
+const LOGGED_ONLY: ReadonlySet<string> = new Set(['route_change', 'certificate_change'])
+
 export async function invalidateEdielAgtReadiness(input: {
   companyId: string
   actorRole?: string | null
@@ -20,24 +25,27 @@ export async function invalidateEdielAgtReadiness(input: {
   reason: string
   actorUserId?: string | null
 }) {
-  let query = supabaseService
-    .from('ediel_agt_readiness')
-    .update({
-      needs_retest: true,
-      retest_reason: input.reason,
-      invalidated_at: new Date().toISOString(),
-      invalidated_by: input.actorUserId ?? null,
-      invalidation_source: input.sourceType,
-      updated_by: input.actorUserId ?? null,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('company_id', input.companyId)
+  const loggedOnly = LOGGED_ONLY.has(input.sourceType)
+  if (!loggedOnly) {
+    let query = supabaseService
+      .from('ediel_agt_readiness')
+      .update({
+        needs_retest: true,
+        retest_reason: input.reason,
+        invalidated_at: new Date().toISOString(),
+        invalidated_by: input.actorUserId ?? null,
+        invalidation_source: input.sourceType,
+        updated_by: input.actorUserId ?? null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('company_id', input.companyId)
 
-  if (input.actorRole) query = query.eq('actor_role', input.actorRole)
-  if (input.messageFamily) query = query.eq('message_family', input.messageFamily)
+    if (input.actorRole) query = query.eq('actor_role', input.actorRole)
+    if (input.messageFamily) query = query.eq('message_family', input.messageFamily)
 
-  const { error } = await query
-  if (error && !isSchemaCompatibilityError(error)) throw error
+    const { error } = await query
+    if (error && !isSchemaCompatibilityError(error)) throw error
+  }
 
   const { error: eventError } = await supabaseService
     .from('ediel_retest_invalidations')
@@ -59,7 +67,7 @@ export async function invalidateEdielAgtReadiness(input: {
       company_id: input.companyId,
       entity_type: 'ediel_agt_readiness',
       entity_id: input.sourceId ?? input.companyId,
-      action: 'ediel_agt_retest_required',
+      action: loggedOnly ? 'ediel_agt_configuration_changed' : 'ediel_agt_retest_required',
       metadata: {
         actorRole: input.actorRole ?? null,
         messageFamily: input.messageFamily ?? null,

@@ -1,0 +1,164 @@
+import { approvePortalStatusAction, registerPortalStatusAction, savePortalSystemAction, setNewBusinessGateAction } from './newBusinessActions'
+import { PORTAL_FEEDBACK, type MessageFamily, type NewBusinessCompany, type NewBusinessFamily, type NewBusinessOverview } from '@/lib/tenant/edielPortalStatus'
+import { formatAdminDateTime } from '@/lib/ui/format'
+
+const FIELD = 'mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900'
+const LABEL = 'text-sm font-semibold text-slate-900'
+const BUTTON = 'rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white'
+const FAMILIES: readonly MessageFamily[] = ['PRODAT', 'UTILTS']
+const ROLE = { supplier: 'elhandlare', esco: 'energitjänst' } as const
+const FAMILY = { PRODAT: 'PRODAT (nya affärer)', UTILTS: 'UTILTS E66' } as const
+const STATUS: Readonly<Record<string, string>> = { approved: 'Godkänd', under_test: 'Under test', not_approved: 'Ej godkänd' }
+const TONE: Readonly<Record<string, string>> = {
+  approved: 'border-emerald-200 bg-emerald-50 text-emerald-900', under_test: 'border-amber-200 bg-amber-50 text-amber-900', not_approved: 'border-red-200 bg-red-50 text-red-900',
+}
+const MISSING: Readonly<Record<string, string>> = {
+  portal_approved_with_evidence: 'portalens status Godkänd med bevis',
+  portal_approved_with_evidence_after_change: 'ett nytt bevis på Godkänd, daterat efter ändringen',
+  second_person_approval: 'godkännande av en andra person',
+  production_identity: 'entydiga uppgifter i drift',
+}
+const IDENTITY = [
+  ['legalEdielId', 'Bolagets Ediel-id'], ['unbEdielId', 'Id i UNB'], ['transportAgentEdielId', 'Ombudets Ediel-id'],
+  ['edielAddress', 'Ediel-adress'], ['systemName', 'System'], ['systemVersion', 'Version'],
+] as const
+const identityLabel = (key: string) => IDENTITY.find(([name]) => name === key)?.[1] ?? key
+const companyLabel = (company: NewBusinessCompany) => `${company.companyName ?? company.companyId} · ${ROLE[company.actorRole]}`
+
+function Evidence({ reference }: { reference: string }) {
+  return /^https:\/\//i.test(reference)
+    ? <a href={reference} target="_blank" rel="noopener noreferrer" className="break-all underline">{reference}</a>
+    : <span className="break-all">{reference}</span>
+}
+
+function Family({ company, family, name, currentUserId }: { company: NewBusinessCompany; family: NewBusinessFamily; name: MessageFamily; currentUserId: string }) {
+  const { decision } = family
+  const waiting = family.portalStatus === 'approved' && !family.approvedBy && decision.reasonCode === 'second_person_missing'
+  return (
+    <div className={`rounded-2xl border p-4 text-sm ${TONE[decision.status ?? 'not_approved']}`}>
+      <p className="font-bold">{FAMILY[name]}: {STATUS[decision.status ?? 'not_approved']}</p>
+      <p className="mt-1">{decision.message}</p>
+      {decision.missing.length > 0 ? <p className="mt-1">Saknas: {decision.missing.map((code) => MISSING[code] ?? code).join(', ')}.</p> : null}
+      {decision.differs.length > 0 ? <p className="mt-1">Stämmer inte med beviset: {decision.differs.map(identityLabel).join(', ')}.</p> : null}
+      {decision.unresolved.length > 0 ? <p className="mt-1">Går inte att avgöra i drift: {decision.unresolved.map(identityLabel).join(', ')}.</p> : null}
+      {decision.evidenceAfter && decision.status === 'under_test' ? <p className="mt-1">Beviset måste vara nyare än {formatAdminDateTime(decision.evidenceAfter)}.</p> : null}
+      {decision.deadlineAt ? <p className="mt-1 font-semibold">Godkänt senast: {formatAdminDateTime(decision.deadlineAt)}.</p> : null}
+      {family.portalStatus ? (
+        <dl className="mt-3 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[auto_1fr]">
+          <dt>Portalen</dt><dd>{STATUS[family.portalStatus]}, {formatAdminDateTime(family.portalStatusAt)}</dd>
+          <dt>Bevis</dt><dd>{family.evidenceReference ? <Evidence reference={family.evidenceReference} /> : '—'}</dd>
+          {IDENTITY.map(([key, label]) => <div key={key} className="contents"><dt>{label}</dt><dd>{family.evidence?.[key] ?? '—'}</dd></div>)}
+          <dt>Registrerat av</dt><dd>{family.registeredByName ?? family.registeredBy ?? '—'}, {formatAdminDateTime(family.registeredAt)}</dd>
+          <dt>Godkänt av</dt><dd>{family.approvedBy ? `${family.approvedByName ?? family.approvedBy}, ${formatAdminDateTime(family.approvedAt)}` : '—'}</dd>
+        </dl>
+      ) : null}
+      {waiting && family.registeredBy === currentUserId ? <p className="mt-3 font-semibold">Du registrerade beviset. En annan person måste godkänna det.</p> : null}
+      {waiting && family.registeredBy !== currentUserId && family.registeredAt ? (
+        <form action={approvePortalStatusAction} className="mt-3">
+          <input type="hidden" name="companyId" value={company.companyId} />
+          <input type="hidden" name="actorRole" value={company.actorRole} />
+          <input type="hidden" name="messageFamily" value={name} />
+          <input type="hidden" name="evidenceRegisteredAt" value={family.registeredAt} />
+          <button className={BUTTON}>Godkänn beviset</button>
+        </form>
+      ) : null}
+    </div>
+  )
+}
+
+/** NY.68: om bolagen får göra nya affärer, vad som saknas, och spärren som administratören slår på. */
+export default function NewBusinessSection({ overview, currentUserId, feedback }: { overview: NewBusinessOverview | null; currentUserId: string; feedback: string | null }) {
+  const message = feedback && Object.hasOwn(PORTAL_FEEDBACK, feedback) ? PORTAL_FEEDBACK[feedback] : null
+  const enabled = overview?.settings.enforcementEnabled === true
+  const stopped = (overview?.companies ?? []).filter((company) => company.families[0].decision.outcome !== 'tillåt')
+  const stoppedCompanies = [...new Map(stopped.map((company) => [company.companyId, company])).values()]
+  return (
+    <section id="nya-affarer" aria-labelledby="nya-affarer-rubrik" className="space-y-6 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div>
+        <h2 id="nya-affarer-rubrik" className="text-xl font-black text-slate-950">Får bolaget göra nya affärer?</h2>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
+          Ett bolag är godkänt först när Edielportalen visar Godkänd, beviset är registrerat och en andra person har godkänt det. Ändras ombud, Ediel-adress, id i UNB, system eller version sätts Under test automatiskt.
+        </p>
+      </div>
+      {message ? <p role="status" className="text-sm font-semibold text-slate-900">{message}</p> : null}
+      {overview === null ? <p role="alert" className="text-sm font-semibold text-red-800">Uppgifterna kunde inte läsas.</p> : (
+        <>
+          <div className={`rounded-2xl border p-4 text-sm ${enabled ? TONE.approved : TONE.not_approved}`}>
+            <p role={enabled ? undefined : 'alert'} className="font-bold">{enabled ? 'Spärren är på.' : 'Spärren är av. Nya affärer stoppas inte, även om bolaget inte är godkänt.'}</p>
+            {overview.settings.changedAt ? <p className="mt-1">Ändrad {formatAdminDateTime(overview.settings.changedAt)}: {overview.settings.reason}</p> : null}
+            <p className="mt-1">Spärren gäller Z03, Z08, Z09, Z13 och Z18 i drift. Kvittenser, UTILTS-ERR och trafik till testsystemet 91100 stoppas aldrig. Ett stoppat meddelande ligger kvar i utkorgen med orsaken.</p>
+            <form action={setNewBusinessGateAction} className="mt-4 space-y-3">
+              <input type="hidden" name="enabled" value={enabled ? 'false' : 'true'} />
+              {!enabled && stoppedCompanies.length > 0 ? (
+                <fieldset className="space-y-2">
+                  <legend className="font-semibold">De här bolagen stoppas när spärren slås på. Bekräfta varje bolag.</legend>
+                  {stoppedCompanies.map((company) => (
+                    <label key={company.companyId} className="flex items-start gap-2">
+                      <input type="checkbox" name="acknowledgedCompanyIds" value={company.companyId} required className="mt-1" />
+                      <span>{company.companyName ?? company.companyId}: {stopped.filter((row) => row.companyId === company.companyId).map((row) => `${ROLE[row.actorRole]}, ${row.families[0].decision.message}`).join(' ')}</span>
+                    </label>
+                  ))}
+                </fieldset>
+              ) : null}
+              <label className={`block ${LABEL}`}>Varför<input name="reason" required minLength={5} maxLength={500} className={FIELD} /></label>
+              <button className={BUTTON}>{enabled ? 'Slå av spärren' : 'Slå på spärren'}</button>
+            </form>
+          </div>
+
+          <div>
+            <h3 className="text-lg font-black text-slate-950">System och version i Edielportalen</h3>
+            <p className="mt-1 text-sm text-slate-700">Ange det som är registrerat i portalen. En driftsättning ändrar det inte. En ändring här sätter Under test för alla bolag som har ett bevis för meddelandetypen.</p>
+            <div className="mt-3 grid gap-4 lg:grid-cols-2">
+              {FAMILIES.map((name) => (
+                <form key={name} action={savePortalSystemAction} className="grid gap-3 rounded-2xl border border-slate-200 p-4 sm:grid-cols-2">
+                  <input type="hidden" name="messageFamily" value={name} />
+                  <label className={LABEL}>System, {name}<input name="systemName" required maxLength={200} defaultValue={overview.settings.systems[name].name ?? ''} className={FIELD} /></label>
+                  <label className={LABEL}>Version, {name}<input name="systemVersion" required maxLength={100} defaultValue={overview.settings.systems[name].version ?? ''} className={FIELD} /></label>
+                  <div><button className={BUTTON}>Spara {name}</button></div>
+                </form>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <h3 className="text-lg font-black text-slate-950">Registrera portalens status</h3>
+            <p className="mt-1 text-sm text-slate-700">Skriv av det som Edielportalen visar. Vid Godkänd krävs alla uppgifter, och de jämförs med driften. Under test och Ej godkänd gäller direkt.</p>
+            <form action={registerPortalStatusAction} className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+              <label className={LABEL}>Bolag och roll<select name="company" required defaultValue="" className={FIELD}>
+                <option value="" disabled>Välj bolag</option>
+                {overview.companies.map((company) => <option key={`${company.companyId}|${company.actorRole}`} value={`${company.companyId}|${company.actorRole}`}>{companyLabel(company)}</option>)}
+              </select></label>
+              <label className={LABEL}>Meddelandetyp<select name="messageFamily" required className={FIELD}>{FAMILIES.map((name) => <option key={name} value={name}>{FAMILY[name]}</option>)}</select></label>
+              <label className={LABEL}>Portalens status<select name="portalStatus" required defaultValue="" className={FIELD}>
+                <option value="" disabled>Välj status</option>
+                {Object.entries(STATUS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select></label>
+              <label className={LABEL}>När portalen visade det (svensk tid)<input name="portalStatusAt" type="datetime-local" required className={FIELD} /></label>
+              <label className={LABEL}>Länk till skärmbild eller fil<input name="evidenceReference" maxLength={500} className={FIELD} /></label>
+              {IDENTITY.map(([key, label]) => (
+                <label key={key} className={LABEL}>{label}{key === 'transportAgentEdielId' ? ' (tomt utan ombud)' : ''}<input name={key} maxLength={200} className={FIELD} /></label>
+              ))}
+              <div className="self-end"><button className={BUTTON}>Registrera</button></div>
+            </form>
+          </div>
+
+          <div className="space-y-4">
+            <h3 className="text-lg font-black text-slate-950">Status per bolag, roll och meddelandetyp</h3>
+            {overview.companies.length === 0 ? <p className="text-sm text-slate-700">Inget aktivt bolag har en marknadsroll i drift.</p> : null}
+            {overview.companies.map((company) => (
+              <article key={`${company.companyId}|${company.actorRole}`} className="rounded-2xl border border-slate-200 p-4">
+                <h4 className="font-bold text-slate-950">{companyLabel(company)}</h4>
+                <p className="mt-1 break-words text-xs text-slate-700">
+                  I drift nu: Ediel-id {company.current.legalEdielId ?? 'okänt'}, id i UNB {company.current.unbEdielId ?? 'okänt'}, ombud {company.current.transportAgentEdielId ?? ('transportAgentEdielId' in company.current ? 'inget' : 'okänt')}, Ediel-adress {company.current.edielAddresses?.join(', ') ?? 'okänd'}.
+                </p>
+                <div className="mt-3 grid gap-3 lg:grid-cols-2">
+                  {FAMILIES.map((name, index) => <Family key={name} name={name} company={company} family={company.families[index]} currentUserId={currentUserId} />)}
+                </div>
+              </article>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
