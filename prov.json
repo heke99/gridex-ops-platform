@@ -1,9 +1,23 @@
 {
- "sha": "f176e35ed5cd3427f399d1b690ca7dcc9a7c40eb",
- "shards": 1,
- "typecheck": false,
+ "sha": "95d16b75db33ba38247cbee160291b4ac16f3cb1",
+ "shards": 2,
+ "typecheck": true,
  "files": [
-  "__tests__/r4456-supplier-termination-same-day.test.ts"
+  "__tests__/ediel-company-scope.test.ts",
+  "__tests__/ediel-inbound-same-reference-changed-content.test.ts",
+  "__tests__/ediel-r443-r16-retry.test.ts",
+  "__tests__/ediel-r443-response-risk-notice.test.ts",
+  "__tests__/ediel-r443-withdrawal-watch.test.ts",
+  "__tests__/ediel-r4456-resend-proof-of-loss.test.ts",
+  "__tests__/ediel-s4-fingerprint-gates-sql.test.ts",
+  "__tests__/ediel-s4-grindar.test.ts",
+  "__tests__/migration-inventory-runtime.test.ts",
+  "__tests__/migration-manifest-conflict.test.ts",
+  "__tests__/proof-ops-ediel-outbox-send-button.test.ts",
+  "__tests__/r443-prodobj-group32.test.ts",
+  "__tests__/restore-service-only-grants.test.ts",
+  "__tests__/role-contract/pathRegistry.test.ts",
+  "__tests__/upsert-targets-full-unique-indexes.test.ts"
  ],
  "native": []
 }
