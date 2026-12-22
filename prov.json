@@ -1,9 +1,10 @@
 {
- "sha": "356ffe41950c54ef4065cc5a8c0aeb0f7ff724e9",
+ "sha": "a9c59c2cbb7c8d6ab09d54ad8519ee7264830500",
  "shards": 1,
- "typecheck": false,
+ "typecheck": true,
  "files": [
-  "__tests__/ediel-r4456-z15c-permission-reopen-sql.test.ts"
+  "__tests__/ediel-inbound-prodat-profile-coverage.test.ts",
+  "__tests__/ediel-permission-reporting-birth-profile.test.ts"
  ],
  "native": []
 }
