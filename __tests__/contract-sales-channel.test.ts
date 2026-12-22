@@ -32,6 +32,7 @@ describe('the staff form', () => {
     [{ ...PHONE, sales_call_at: '' }, 'call_time_required:sales_call_at'],
     [{ ...PHONE, sales_offer_sent_at: '' }, 'offer_required:sales_offer_sent_at'],
     [{ ...PHONE, sales_offer_sent_method: '' }, 'offer_required:sales_offer_sent_method'],
+    [{ ...PHONE, sales_offer_sent_method: 'sms' }, 'offer_form_not_durable:sales_offer_sent_method'],
     [{ ...PHONE, sales_invalidity_notice: '' }, 'invalidity_notice_required:sales_invalidity_notice'],
     [{ ...PHONE, sales_offer_sent_at: '2026-12-01T09:59' }, 'offer_before_call:sales_offer_sent_at'],
     [{ ...PHONE, sales_offer_sent_at: '2026-12-03T09:00' }, 'signed_before_offer:sales_offer_sent_at'],
@@ -80,6 +81,7 @@ describe('what the customer reads', () => {
     expect(sent.html.indexOf('ogiltigt')).toBeGreaterThan(sent.html.indexOf('<body class="x">'))
     expect(sent.html.indexOf('ogiltigt')).toBeLessThan(sent.html.indexOf('Hej'))
     expect(sent.text).toMatch(/ogiltigt[\s\S]*Hej$/)
+    for (const body of [sent.html, sent.text]) expect(body).toContain('bifogade PDF-filerna')
     expect(withTelephoneSalesNotice(mail, channel({ sales_channel: 'off_premises' }))).toBe(mail)
     expect(withTelephoneSalesNotice(mail, null)).toBe(mail)
   })

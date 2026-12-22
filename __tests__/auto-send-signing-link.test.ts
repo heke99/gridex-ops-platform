@@ -12,6 +12,7 @@ import {
   autoSendSigningLinkAfterCreate,
   type AutoSendSigningLinkDeps,
 } from "@/lib/customer-contracts/autoSendSigningLink";
+import { SalesChannelError } from "@/lib/customer-contracts/salesChannel";
 
 const input = {
   companyId: "company-1",
@@ -59,6 +60,12 @@ describe("autoSendSigningLinkAfterCreate", () => {
       salesChannel,
     });
     expect(d.hasActiveSignatureRequest).toHaveBeenCalledWith(input);
+  });
+
+  it("shows why the offer could not be sent; the contract is kept", async () => {
+    d = deps({ send: vi.fn(async () => { throw new SalesChannelError("withdrawal_information_incomplete"); }) });
+    const result = await autoSendSigningLinkAfterCreate(input, d);
+    expect(result).toMatchObject({ status: "needs_review", email: "kund@example.se", message: expect.stringMatching(/^Avtalet skapades\. .*ångerblanketten/) });
   });
 
   it("does not send until staff have registered how the contract was sold", async () => {

@@ -94,7 +94,7 @@ export default function SalesChannelFields({ mode: fixedMode, methodFieldName, c
             <>
               {!upload ? (
                 <p className="text-xs leading-5 text-slate-600 md:col-span-2">
-                  Signeringslänken är det skriftliga anbudet efter samtalet. Mejlet och signeringssidan upplyser kunden om att avtalet är ogiltigt utan skriftligt godkännande.
+                  Signeringsmejlet är det skriftliga anbudet efter samtalet. Hela anbudet bifogas som PDF, och mejlet och signeringssidan upplyser kunden om att avtalet är ogiltigt utan skriftligt godkännande. Har kunden ingen e-post: skicka anbudet som brev och ladda upp det signerade avtalet.
                 </p>
               ) : null}
               {text('sales_call_at', 'datetime-local', `När ringde bolaget kunden?${onlyConsumers}`, required)}
@@ -103,7 +103,7 @@ export default function SalesChannelFields({ mode: fixedMode, methodFieldName, c
                   {text('sales_offer_sent_at', 'datetime-local', `När skickades anbudet skriftligt?${onlyConsumers}`, required)}
                   <div role="group" aria-label="Hur skickades anbudet?" className="grid content-start gap-1">
                     <span className="text-slate-700">Hur skickades anbudet?{onlyConsumers}</span>
-                    {OFFER_SENT_METHODS.map((value) => (
+                    {OFFER_SENT_METHODS.filter((value) => value !== 'sms' || !required).map((value) => (
                       <label key={value} className="flex items-start gap-2">
                         <input type="radio" name="sales_offer_sent_method" value={value} required={required} aria-invalid={invalid('sales_offer_sent_method')}
                           defaultChecked={values.sales_offer_sent_method === value} onChange={() => set('sales_offer_sent_method', value)} className="mt-1" />

@@ -12,6 +12,7 @@ import { registerSalesChannelAfterwardsAction, sendContractSignatureLinkAction }
 import SalesChannelFields from '@/components/admin/customers/SalesChannelFields'
 import { SALES_CHANNEL_HEADING, SALES_CHANNEL_MISSING_TEXT, salesChannelSummary } from '@/lib/customer-contracts/salesChannel'
 import { contractsMissingSalesChannel, loadContractSalesChannels, salesChannelCustomerKind } from '@/lib/customer-contracts/salesChannelStore'
+import { FACILITY_CONFLICT_LINK_TEXT, openContractFacilityConflictLinks } from '@/lib/customer-contracts/openFacilityConflicts'
 import { contractHasValidSigningSite, SIGNING_LINK_SITE_REQUIRED_MESSAGE } from '@/lib/customer-contracts/autoSendSigningLink'
 import { formatStatusLabel } from '@/lib/ui/format'
 import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
@@ -225,6 +226,10 @@ export default async function ContractSignatureAdminPage({
   const sales = await Promise.all([loadContractSalesChannels(companyId, [contractId]), contractsMissingSalesChannel(companyId, [contract])])
     .then(([stored, missing]) => ({ read: true as const, stored: stored.get(contractId) ?? null, missing: missing.length > 0 }), () => ({ read: false as const, stored: null, missing: false }))
 
+  // Null: could not be read, which is said instead of hiding a waiting decision.
+  const facilityConflicts = canWrite ? await openContractFacilityConflictLinks(companyId, customerId).catch(() => null) : new Map<string, string>()
+  const facilityConflictHref = facilityConflicts?.get(contractId) ?? null
+
   const customerName = customer.full_name ?? customer.company_name ?? customer.email ?? customer.customer_number
 
   return (
@@ -247,6 +252,17 @@ export default async function ContractSignatureAdminPage({
           <div><span className="text-slate-500">Signerat:</span> {formatDateTime(contract.signed_at)}</div>
         </div>
       </section>
+
+      {facilityConflictHref ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          Uppgifter från avtalet skiljer sig från anläggningens och väntar på ditt beslut.{' '}
+          <Link href={facilityConflictHref} className="font-semibold underline">{FACILITY_CONFLICT_LINK_TEXT}</Link>
+        </div>
+      ) : facilityConflicts === null ? (
+        <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          Det gick inte att läsa om anläggningsuppgifter väntar på beslut. Ladda om sidan.
+        </p>
+      ) : null}
 
       {query.sent === '1' ? (
         <p className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800">

@@ -55,6 +55,11 @@ export const SALES_CHANNEL_MESSAGES = {
   call_time_required: 'Ange när bolaget ringde kunden. Vid telefonförsäljning gäller avtalet bara om kunden accepterar skriftligt efter samtalet.',
   offer_required: 'Ange när och hur anbudet skickades skriftligt till kunden. Utan skriftlig bekräftelse av anbudet är ett avtal från telefonförsäljning ogiltigt.',
   invalidity_notice_required: 'Bekräfta att anbudet upplyste kunden om att avtalet är ogiltigt utan skriftligt godkännande efter samtalet. Saknades upplysningen: skicka ett nytt anbud, till exempel signeringslänken.',
+  offer_form_not_durable: 'Ett sms räcker inte som skriftlig bekräftelse av anbudet. Kunden ska få hela anbudet i läsbar och varaktig form. Skicka signeringslänken med e-post, eller skicka anbudet som brev och ladda upp det signerade avtalet.',
+  offer_document_required: 'Anbudet skickades inte. Vid telefonförsäljning ska mejlet innehålla hela anbudet som PDF. Ladda om sidan och skicka länken igen.',
+  offer_document_invalid: 'Anbudet skickades inte. Mejlets PDF-bilagor kunde inte godtas. Ladda om sidan och försök igen, eller skicka anbudet som brev och ladda upp det signerade avtalet.',
+  offer_document_failed: 'Anbudet skickades inte, eftersom PDF-filen med hela anbudet inte kunde skapas. Kontrollera avtalets pris och villkor och försök igen, eller skicka anbudet som brev och ladda upp det signerade avtalet.',
+  withdrawal_information_incomplete: 'Signeringslänken skickades inte. Avtalets villkor saknar fullständig information om ångerrätten eller ångerblanketten, och kunden ska få dem före signeringen. Publicera standardtexterna Information om ångerrätt och Ångerblankett under bolagets juridiska texter, kontrollera att bolagets namn, adress och e-post är ifyllda, publicera erbjudandet igen och skapa avtalet på nytt.',
   offer_before_call: 'Anbudet kan inte ha bekräftats före samtalet. Kontrollera tiderna, eller skicka ett nytt anbud till kunden.',
   signed_before_offer: 'Kunden skrev under innan anbudet hade skickats skriftligt efter samtalet. Avtalet är då ogiltigt. Skicka ett nytt anbud, till exempel signeringslänken, som kunden kan godkänna.',
   signed_time_required: 'Kunden skrev under samma dag som anbudet skickades. Ange klockslaget, så att det går att visa att kunden skrev under efteråt.',
@@ -78,6 +83,7 @@ export type SalesChannelMessageKey = keyof typeof SALES_CHANNEL_MESSAGES
 const MESSAGE_FIELDS: Partial<Record<SalesChannelMessageKey, SalesChannelField>> = {
   required: 'sales_channel', call_time_required: 'sales_call_at', offer_required: 'sales_offer_sent_at',
   invalidity_notice_required: 'sales_invalidity_notice', offer_before_call: 'sales_offer_sent_at',
+  offer_form_not_durable: 'sales_offer_sent_method',
   signed_before_offer: 'sales_offer_sent_at', signed_time_required: 'sales_signed_time',
   information_form_required: 'sales_information_form', withdrawal_information_required: 'sales_withdrawal_information',
 }
@@ -165,6 +171,7 @@ export function parseSalesChannelForm(form: SalesChannelForm, input: {
     if (consumer) {
       if (!base.offer_sent_at) throw new SalesChannelError('offer_required')
       if (!base.offer_sent_method) throw new SalesChannelError('offer_required', 'sales_offer_sent_method')
+      if (base.offer_sent_method === 'sms') throw new SalesChannelError('offer_form_not_durable')
       if (!base.invalidity_notice_confirmed) throw new SalesChannelError('invalidity_notice_required')
       if (Date.parse(base.offer_sent_at) < Date.parse(callAt!)) throw new SalesChannelError('offer_before_call')
       const offerDay = stockholmDateForInstant(base.offer_sent_at)
@@ -221,6 +228,9 @@ export function requiresDigitalFormConsent(input: SigningSalesChannel): boolean 
   return input.sales_channel === 'off_premises' && input.customer_kind === 'consumer'
 }
 
+/** In the mail only: the offer the notice confirms is attached (lib/customer-contracts/telephoneOffer.ts). */
+export const OFFER_ATTACHED_TEXT = 'Hela anbudet, med pris, villkor, information om ångerrätten och ångerblankett, finns i de bifogade PDF-filerna. Spara dem.'
+
 const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 /**
@@ -230,8 +240,9 @@ const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g,
 export function withTelephoneSalesNotice<T extends { html: string; text: string | null | undefined }>(mail: T, channel: SigningSalesChannel | null | undefined): T {
   const notice = channel ? telephoneSalesNotice(channel) : null
   if (!notice) return mail
-  const html = `<div style="border:1px solid #cbd5e1;padding:12px;margin:0 0 16px"><p><strong>${escapeHtml(notice.heading)}</strong></p>${notice.lines.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}</div>`
-  const plain = [notice.heading, ...notice.lines].join('\n\n')
+  const lines = [...notice.lines, OFFER_ATTACHED_TEXT]
+  const html = `<div style="border:1px solid #cbd5e1;padding:12px;margin:0 0 16px"><p><strong>${escapeHtml(notice.heading)}</strong></p>${lines.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}</div>`
+  const plain = [notice.heading, ...lines].join('\n\n')
   const body = /<body[^>]*>/i.exec(mail.html)
   return {
     ...mail,

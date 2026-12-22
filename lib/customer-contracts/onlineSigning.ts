@@ -22,7 +22,8 @@ import { sendContractSignatureEmailNow } from "@/lib/email/emailOutbox";
 import { getSupabaseServiceEnv } from "@/lib/env/supabaseServer";
 import { supabaseService } from "@/lib/supabase/service";
 import { withdrawalLastDay, withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
-import { withTelephoneSalesNotice, type SigningSalesChannel } from "./salesChannel";
+import { salesChannelErrorFrom, withTelephoneSalesNotice, type SigningSalesChannel } from "./salesChannel";
+import { telephoneOfferAttachments } from "./telephoneOffer";
 import { frozenPriceLines, frozenPriceSummary, priceCustomerKind, pricingFacts, type FrozenPriceTextOptions } from "./customerPriceText";
 import { companyEmailContext } from "@/lib/website/customerApplicationCommunication";
 import { customerFacingSupportEmail, customerSupportContactText } from '@/lib/tenant/customerFacingSupport';
@@ -427,9 +428,10 @@ export async function sendOnlineContractSignatureRequest(input: {
   await requireContractRecordsAvailable({ companyId: input.companyId, contractId: input.contractId });
   // Throws a Swedish staff message for an invalid choice; the database checks it again.
   const poaValidity = normalizePoaValidityChoice(input.poaValidity);
-  // v3 = v2 plus the filled contract template frozen on the inserted request (20261222770000).
+  // v3 = v2 plus the filled contract template frozen on the inserted request (20261222770000);
+  // v4 = v3 plus the whole offer as PDFs on the mail after a sales call (20261222931000).
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
-    name: 'gridex_queue_customer_contract_signature_command_v3',
+    name: 'gridex_queue_customer_contract_signature_command_v3' | 'gridex_queue_customer_contract_signature_command_v4',
     args: Record<string, unknown>,
   ) => PromiseLike<{ data: unknown; error: { message?: string } | null }>;
   const args = {
@@ -444,12 +446,16 @@ export async function sendOnlineContractSignatureRequest(input: {
     p_expected_request_id: input.command?.expectedRequestId ?? null,
     p_poa_validity: poaValidity,
   };
-  async function command(mail: Record<string, unknown> | null, frozen: FrozenContractDocument | null = null) {
-    const { data, error } = await rpc('gridex_queue_customer_contract_signature_command_v3', {
+  async function command(mail: Record<string, unknown> | null, frozen: FrozenContractDocument | null = null,
+    offerAttachments: EmailAttachment[] | null = null) {
+    const { data, error } = await rpc(offerAttachments ? 'gridex_queue_customer_contract_signature_command_v4' : 'gridex_queue_customer_contract_signature_command_v3', {
       ...args, p_mail: mail,
       p_contract_document: frozen?.document ?? null,
       p_expected_contract_updated_at: frozen?.expectedContractUpdatedAt ?? null,
+      ...(offerAttachments ? { p_offer_attachments: offerAttachments } : {}),
     });
+    const salesError = error ? salesChannelErrorFrom(error) : null;
+    if (salesError) throw salesError;
     const validityMessage = poaValidityErrorMessage(error?.message);
     if (validityMessage) throw new Error(validityMessage);
     const documentMessage = contractDocumentQueueErrorMessage(error?.message);
@@ -509,6 +515,13 @@ export async function sendOnlineContractSignatureRequest(input: {
         companyContacts: [company.supportEmail, company.replyTo], recipientEmails: [args.p_recipient_email],
       }), company.name),
     }, { eventKey: SIGNATURE_EVENT_KEY }), input.salesChannel);
+    // Lag 2005:59 2 kap. 3 a §: after a sales call the mail is the whole offer. No PDF, no offer.
+    const offerAttachments = await telephoneOfferAttachments({
+      companyId: input.companyId, customerId: input.customerId, contractId: input.contractId,
+      companyName: company.legalName, customerName: customerName || args.p_recipient_email,
+      contractName: contract.contract_name, contractNumber: contract.contract_number ?? input.contractId,
+      contractDocument: frozen?.document ?? null, salesChannel: input.salesChannel,
+    });
     const branding = {
       sender_mode: sender.mode,
       sender_email: sender.senderEmail,
@@ -538,7 +551,7 @@ export async function sendOnlineContractSignatureRequest(input: {
       template_snapshot: { template_id: template.id, template_key: template.template_key, template_name: template.name,
         subject: template.subject, body_html: template.body_html, body_text: template.body_text,
         language: template.language, updated_at: template.updated_at },
-    }, frozen);
+    }, frozen, offerAttachments);
   }
 
   const receipt = asObject(data);

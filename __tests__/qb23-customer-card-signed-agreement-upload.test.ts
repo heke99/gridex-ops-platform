@@ -43,6 +43,12 @@ const io = vi.hoisted(() => ({
   rows: {} as Record<string, Array<Record<string, unknown>>>,
   registrations: [] as Array<Record<string, unknown>>,
   registerError: null as { message: string } | null,
+  denied: [] as string[],
+  switchPoa: 'poa-stored' as string | null,
+  poas: [] as Array<Record<string, unknown>>,
+  poaError: null as Error | null,
+  poaSteps: [] as Array<Record<string, unknown> & { step: string }>,
+  archiveError: null as Error | null,
 }))
 
 vi.mock('server-only', () => ({}))
@@ -50,7 +56,8 @@ vi.mock('next/cache', () => ({ revalidatePath: (path: string) => { io.revalidate
 vi.mock('next/navigation', () => ({ unstable_rethrow: () => undefined }))
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminActionAccess: async () => ({ userId: 'staff-a' }),
-  requireCompanyOperationalActionAccess: async (companyId: string) => {
+  requireCompanyOperationalActionAccess: async (companyId: string, permissions: string[]) => {
+    if (permissions.some((permission) => io.denied.includes(permission))) throw new Error('Unauthorized')
     if (!io.staffCompanies.includes(companyId)) throw new Error('Unauthorized')
     return { userId: 'staff-a' }
   },
@@ -95,6 +102,7 @@ vi.mock('@/lib/supabase/service', () => ({
       return builder
     },
     rpc: async (name: string, args: Record<string, unknown>) => {
+      if (name === 'gridex_supplier_switch_power_of_attorney_v1') return { data: io.switchPoa, error: null }
       if (io.registerError) return { data: null, error: io.registerError }
       io.registrations.push({ name, uploadsBefore: io.uploads.length, ...args })
       return { data: { id: 'registration-1', customer_kind: 'consumer' }, error: null }
@@ -115,6 +123,27 @@ vi.mock('@/lib/operations/db', () => ({
     io.saved.push(input)
     return { id: `authorization-${io.saved.length}` }
   },
+  savePowerOfAttorney: async (_client: unknown, input: Record<string, unknown>) => {
+    if (io.poaError) throw io.poaError
+    io.poas.push(input)
+    return { id: `poa-${io.poas.length}` }
+  },
+  buildDocumentUploadIdempotencyKey: (input: Record<string, unknown>) => `${input.documentType}:${input.fileChecksum}`,
+  createAuditLogEntry: async (_client: unknown, input: Record<string, unknown>) => { io.poaSteps.push({ step: 'audit', ...input }) },
+}))
+vi.mock('@/lib/operations/powerOfAttorneyWorkflow', () => ({
+  powerOfAttorneyCoverageFromScopes: (scopes: string[]) => ({ scopes }),
+  ensureAuthorizationScopeFromPowerOfAttorney: async (input: Record<string, unknown>) => { io.poaSteps.push({ step: 'scope', ...input }); return 'scope-1' },
+  resolveCustomerBlockersAfterSignedPowerOfAttorney: async (input: Record<string, unknown>) => { io.poaSteps.push({ step: 'blockers', ...input }); return { resolved: 0 } },
+}))
+vi.mock('@/lib/customers/poaDocuments', () => ({
+  ensurePoaPdfArchive: async (input: Record<string, unknown>) => {
+    if (io.archiveError) throw io.archiveError
+    io.poaSteps.push({ step: 'archive', ...input })
+  },
+}))
+vi.mock('@/lib/customers/uploadedPoaUnblock', () => ({
+  unblockWorkWaitingForUploadedPoa: async (input: Record<string, unknown>) => { io.poaSteps.push({ step: 'unblock', ...input }); return { status: 'done' } },
 }))
 vi.mock('@/lib/customer-legal/dynamicPriceConsent', () => ({
   STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE: 'Bekräfta kundens samtycke till kvartspris.',
@@ -196,6 +225,7 @@ beforeEach(() => {
   io.customerCompany = { [CUSTOMER_A]: COMPANY_A, [CUSTOMER_B]: COMPANY_B }
   io.staffCompanies = [COMPANY_A]
   io.registrations = []; io.registerError = null
+  io.denied = []; io.switchPoa = 'poa-stored'; io.poas = []; io.poaError = null; io.poaSteps = []; io.archiveError = null
   io.rows = {
     customers: [{ id: CUSTOMER_A, company_id: COMPANY_A, customer_type: 'private', org_number: null }, { id: CUSTOMER_B, company_id: COMPANY_B, customer_type: 'private', org_number: null }],
     customer_sites: [{ id: SITE_A, company_id: COMPANY_A, customer_id: CUSTOMER_A, facility_id: '735999000000000017' }],
@@ -398,6 +428,103 @@ describe('N37: how the contract was sold, and the fullmakt for a missing facilit
     expect(io.uploads).toEqual([])
     io.rows.powers_of_attorney = [poa({ company_id: COMPANY_A, customer_id: CUSTOMER_A })]
     expect((await upload(form())).status).toBe('imported')
+  })
+})
+
+describe('the fullmakt inside the uploaded agreement (owner decision 2026-12-22)', () => {
+  const SWITCH = { sales_channel: 'company_premises', poa_in_agreement_switch: 'yes', poa_in_agreement_signer: 'Anna Exempel' }
+  const BOTH = { ...SWITCH, poa_in_agreement_information: 'yes' }
+
+  it('registers exactly what staff ticked, bound to the contract, with the agreement PDF as evidence', async () => {
+    const state = await upload(form({ sales: BOTH }))
+    expect(state).toMatchObject({ status: 'imported', message: expect.stringContaining('gäller till och med 2027-12-17') })
+    expect(state).not.toHaveProperty('poaWarning')
+    expect(io.uploads).toHaveLength(1)
+    expect(io.poas).toEqual([expect.objectContaining({
+      companyId: COMPANY_A, customer_id: CUSTOMER_A, site_id: SITE_A, customer_contract_id: CONTRACT_A, scope: 'supplier_switch', status: 'signed',
+      method: 'pdf_upload', accepted_source: 'admin_manual', signed_at: '2026-12-18', signer_name: 'Anna Exempel', signer_identity_number: null,
+      signedScopes: ['supplier_switch', 'facility_information_lookup'], valid_from: '2026-12-18', valid_to: '2027-12-17', document_path: io.uploads[0].path,
+    })])
+    expect(io.saved[1]).toMatchObject({ companyId: COMPANY_A, document_type: 'power_of_attorney', status: 'active', power_of_attorney_id: 'poa-1',
+      customer_contract_id: CONTRACT_A, site_id: SITE_A, file_path: io.uploads[0].path, file_checksum: PDF_SHA })
+    expect(io.poaSteps.map((row) => row.step)).toEqual(['scope', 'blockers', 'archive', 'unblock', 'audit'])
+    expect(io.poaSteps.at(-1)).toMatchObject({ companyId: COMPANY_A, actorUserId: 'staff-a', action: 'power_of_attorney.registered_from_signed_agreement',
+      metadata: { agreementSha256: PDF_SHA, contractId: CONTRACT_A, staffConfirmed: ['supplier_switch', 'facility_information_lookup'] } })
+  })
+
+  it('without the switch fullmakt the agreement is valid, the switch is said to be stopped, and the link can be sent', async () => {
+    io.switchPoa = null
+    const warning = { message: expect.stringContaining('leverantörsbytet kan inte starta'), href: `/admin/customers/${CUSTOMER_A}/fullmaktslank` }
+    expect(await upload(form())).toMatchObject({ status: 'imported', poaWarning: warning })
+    expect(io.poas).toEqual([])
+    const information = { sales_channel: 'company_premises', poa_in_agreement_information: 'yes', poa_in_agreement_signer: 'Anna Exempel' }
+    expect(await upload(form({ sales: information }))).toMatchObject({ status: 'imported', poaWarning: warning })
+    expect(io.poas).toMatchObject([{ signedScopes: ['facility_information_lookup'], scopeSummary: { supplier_switch: false } }])
+  })
+
+  it('the information fullmakt in the agreement is enough when the facility id is missing; the switch fullmakt alone is not', async () => {
+    io.rows.customer_sites[0].facility_id = null
+    expect(await upload(form({ sales: SWITCH }))).toMatchObject({ status: 'refused', message: expect.stringContaining('Anläggnings-ID saknas') })
+    expect(io.uploads).toEqual([])
+    expect((await upload(form({ sales: BOTH }))).status).toBe('imported')
+  })
+
+  it.each([
+    ['no signer', { ...SWITCH, poa_in_agreement_signer: ' ' }, 'poa_in_agreement_signer'],
+    ['a last day before the signature', { ...SWITCH, poa_in_agreement_last_day: '2026-12-18' }, 'poa_in_agreement_last_day'],
+    ['more than 36 months', { ...SWITCH, poa_in_agreement_last_day: '2029-12-18' }, 'poa_in_agreement_last_day'],
+  ])('refuses %s before anything is written', async (_name, sales, field) => {
+    expect(await upload(form({ sales }))).toMatchObject({ status: 'refused', field })
+    expect([io.uploads, io.registrations, io.poas]).toEqual([[], [], []])
+  })
+
+  it('refuses a fullmakt that has already ended, and takes the last day the agreement names', async () => {
+    expect(await upload(form({ signedDate: '2020-01-10', sales: SWITCH }))).toMatchObject({ status: 'refused', message: expect.stringContaining('till och med 2021-01-09') })
+    expect((await upload(form({ sales: { ...SWITCH, poa_in_agreement_last_day: '2028-06-30' } }))).status).toBe('imported')
+    expect(io.poas).toMatchObject([{ valid_to: '2028-06-30' }])
+  })
+
+  it('needs the fullmakt permission in the customer\'s company, and a facility', async () => {
+    io.denied = ['masterdata.write']
+    expect(await upload(form({ sales: SWITCH }))).toMatchObject({ status: 'refused', message: expect.stringContaining('behörighet att registrera fullmakter') })
+    expect(io.uploads).toEqual([])
+    expect((await upload(form())).status).toBe('imported')
+    io.denied = []
+    io.contracts[0].site_id = null; io.contracts[0].customer_site_id = null
+    expect(await upload(form({ sales: SWITCH }))).toMatchObject({ status: 'refused', message: expect.stringContaining('behöver en anläggning') })
+  })
+
+  it('a failure after the import never says the agreement failed, and points to the fullmakt', async () => {
+    io.poaError = new Error('connection reset')
+    expect(await upload(form({ sales: SWITCH }))).toMatchObject({ status: 'imported',
+      poaWarning: { message: expect.stringContaining('fullmakten i avtalet kunde inte registreras'), href: `/admin/customers/${CUSTOMER_A}/fullmaktslank` } })
+    io.poaError = null; io.archiveError = new Error('storage down')
+    const state = await upload(form({ sales: SWITCH }))
+    expect(state).toMatchObject({ status: 'imported', message: expect.stringContaining('kunde inte arkiveras ännu') })
+    expect(io.poaSteps.at(-1)).toMatchObject({ step: 'audit', metadata: { failures: { archive: 'storage down' } } })
+  })
+
+  it('the form asks for the two fullmakter one by one, unticked', async () => {
+    const html = renderToStaticMarkup(await SignedAgreementUploadPanel({ customerId: CUSTOMER_A, companyId: COMPANY_A }))
+    for (const name of ['poa_in_agreement_information', 'poa_in_agreement_switch']) {
+      const input = html.match(new RegExp(`<input[^>]*name="${name}"[^>]*>`))?.[0]
+      expect(input).toContain('type="checkbox"')
+      expect(input).not.toContain('checked')
+    }
+    expect(html).not.toContain('name="poa_in_agreement_signer"')
+  })
+})
+
+describe('open facility decisions are reachable from the customer card', () => {
+  const issue = (overrides: Record<string, unknown>) => ({ id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', company_id: COMPANY_A, customer_id: CUSTOMER_A,
+    issue_type: 'contract_send_value_conflict', status: 'open', metadata: { contract_id: CONTRACT_A }, ...overrides })
+  const render = async () => renderToStaticMarkup(await SignedAgreementUploadPanel({ customerId: CUSTOMER_A, companyId: COMPANY_A }))
+
+  it('links to the open row of the contract, never to a closed one or another company\'s', async () => {
+    io.rows.facility_data_quality_issues = [issue({})]
+    expect(await render()).toContain(`href="/admin/customers/${CUSTOMER_A}/contracts/${CONTRACT_A}/facility-values?issue=eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"`)
+    io.rows.facility_data_quality_issues = [issue({ company_id: COMPANY_B }), issue({ status: 'resolved' }), issue({ issue_type: 'other' })]
+    expect(await render()).not.toContain('facility-values')
   })
 })
 
