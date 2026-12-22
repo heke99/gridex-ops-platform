@@ -103,6 +103,7 @@ import AreasPage from '@/app/admin/ediel/last-resort/areas/page'
 import ListPage from '@/app/admin/ediel/last-resort/page'
 import { LAST_RESORT_RULE_EDITION, type LastResortState } from '@/lib/ediel/lastResort/caseModel'
 import { ensureLastResortNoticeTask } from '@/lib/ediel/lastResort/noticeTask'
+import { stockholmDayEndUtc } from '@/lib/time/stockholm'
 
 const as = (userId: string, companyId = A, permissions = WRITE) => { io.session = { userId, companyId, permissions } }
 const at = (day: string, time = 'T12:00:00+02:00') => vi.setSystemTime(new Date(`${day}${time}`))
@@ -210,6 +211,22 @@ describe('B05 och J06: övertagande med balansdag, information och avtalsuppmani
     expect(await tasks(caseId)).toMatchObject([
       { task_type: 'last_resort_information', status: 'open', assigned_to: reviewerA, due: '2027-07-05 23:59' },
       { task_type: 'last_resort_takeover', status: 'open', assigned_to: reviewerA, due: '2027-07-05 23:59' }])
+  }, T)
+
+  it('sparar måldagens slut i svensk tid och avvisar en tid på en annan dag', async () => {
+    const { caseId } = await submit(openLastResortCaseAction, takeover())
+    const end = stockholmDayEndUtc('2027-07-05').toISOString()
+    const [saved] = await all<{ task: Date; action: Date }>(`select t.due_at as task, c.next_action_due_at as action from public.customer_cases c
+      join public.customer_operation_tasks t on t.metadata->>'lastResortCaseId' = c.id::text where c.id=$1`, [caseId])
+    expect([saved.task.toISOString(), saved.action.toISOString()]).toEqual([end, end])
+    const { revision: current, ...state } = (await stored(caseId)).state
+    const change = (tasks: unknown[], nextActionDueAt: string) => rpc('gridex_last_resort_update_case_v1', { p_company_id: A, p_actor_user_id: handlerA, p_case_id: caseId,
+      p_expected_revision: current, p_change: { state, tasks, event: 'last_resort_reviewed', message: 'x', nextActionDueAt } })
+    const other = '2027-07-05T22:00:00.000Z' // 6 juli svensk tid
+    const task = { type: 'last_resort_urgent_review', title: 't', dueOn: '2027-07-05' }
+    expect((await change([], other)).error?.message).toContain('last_resort_state_invalid')
+    expect((await change([{ ...task, dueAt: other }], end)).error?.message).toContain('last_resort_tasks_invalid')
+    expect((await change([{ ...task, dueAt: end }], end)).error).toBeNull()
   }, T)
 
   it('kräver villkor enligt 11 kap. 30 § och en sista dag, följer upp uppmaningen och avslutar först när allt är registrerat', async () => {

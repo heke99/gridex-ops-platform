@@ -438,7 +438,9 @@ BEGIN
   IF EXISTS (SELECT FROM jsonb_array_elements(p_tasks) t WHERE t ->> 'type' IS NULL
       OR t ->> 'type' NOT IN ('last_resort_urgent_review', 'last_resort_request', 'last_resort_takeover', 'last_resort_information', 'last_resort_contract_followup')
       OR nullif(t ->> 'title', '') IS NULL OR length(t ->> 'title') > 200 OR length(coalesce(t ->> 'description', '')) > 2000
-      OR length(coalesce(t ->> 'draft', '')) > 4000 OR (t ->> 'dueOn')::date IS NULL) THEN
+      OR length(coalesce(t ->> 'draft', '')) > 4000 OR (t ->> 'dueOn')::date IS NULL
+      -- Servern räknar ut dygnets slut (stockholmDayEndUtc). Här prövas bara att tiden ligger på måldagen.
+      OR ((t ->> 'dueAt')::timestamptz AT TIME ZONE 'Europe/Stockholm')::date IS DISTINCT FROM (t ->> 'dueOn')::date) THEN
     RAISE EXCEPTION 'last_resort_tasks_invalid' USING ERRCODE = '22023';
   END IF;
   UPDATE public.customer_operation_tasks t SET
@@ -458,7 +460,7 @@ BEGIN
     VALUES (p_case.company_id, p_case.customer_id, p_case.site_id, p_case.metering_point_id, v_task ->> 'type', 'open',
       CASE v_task ->> 'type' WHEN 'last_resort_urgent_review' THEN 'critical' WHEN 'last_resort_request' THEN 'normal' ELSE 'high' END,
       v_task ->> 'title', v_task ->> 'description', p_case.assigned_to,
-      (((v_task ->> 'dueOn')::date + 1)::timestamp AT TIME ZONE 'Europe/Stockholm') - interval '1 millisecond',
+      (v_task ->> 'dueAt')::timestamptz,
       jsonb_strip_nulls(jsonb_build_object('createdBy', 'last_resort_supply', 'lastResortTaskKey', p_case.id::text || ':' || (v_task ->> 'type'),
         'lastResortCaseId', p_case.id, 'draft', v_task ->> 'draft', 'editionId', v_state #>> '{review,edition,id}')),
       p_actor_user_id, p_actor_user_id)
@@ -545,6 +547,9 @@ BEGIN
     RAISE EXCEPTION 'last_resort_grid_owner_not_in_company' USING ERRCODE = '42501';
   END IF;
   PERFORM public.gridex_last_resort_assert_state_v1(p_company_id, v_point.id, v_state, v_tasks);
+  IF ((p_case ->> 'nextActionDueAt')::timestamptz AT TIME ZONE 'Europe/Stockholm')::date IS DISTINCT FROM (v_state ->> 'dueOn')::date THEN
+    RAISE EXCEPTION 'last_resort_state_invalid' USING ERRCODE = '22023';
+  END IF;
   IF v_state -> 'steps' IS DISTINCT FROM '{}'::jsonb OR v_state ->> 'close' IS NOT NULL THEN
     RAISE EXCEPTION 'last_resort_state_invalid' USING ERRCODE = '22023';
   END IF;
@@ -561,7 +566,7 @@ BEGIN
       WHEN v_state ->> 'direction' = 'injection' THEN 'Sistahandsleverans: övertagande av inmatning'
       ELSE 'Sistahandsleverans: övertagande av uttag' END,
     NULL, left(p_case ->> 'nextAction', 500),
-    CASE WHEN v_effect = 'none' THEN NULL ELSE (((v_state ->> 'dueOn')::date + 1)::timestamp AT TIME ZONE 'Europe/Stockholm') - interval '1 millisecond' END,
+    CASE WHEN v_effect <> 'none' THEN (p_case ->> 'nextActionDueAt')::timestamptz END,
     (v_state ->> 'responsibleUserId')::uuid, 'last_resort_supply', 'last_resort_supply', v_message,
     jsonb_build_object('lastResort', v_state || jsonb_build_object('eventKey', v_key, 'revision', 1)), true,
     p_actor_user_id, p_actor_user_id, CASE WHEN v_effect = 'none' THEN now() END)
@@ -620,6 +625,9 @@ BEGIN
     RAISE EXCEPTION 'last_resort_grid_owner_not_in_company' USING ERRCODE = '42501';
   END IF;
   PERFORM public.gridex_last_resort_assert_state_v1(p_company_id, v_case.metering_point_id, v_state, v_tasks);
+  IF ((p_change ->> 'nextActionDueAt')::timestamptz AT TIME ZONE 'Europe/Stockholm')::date IS DISTINCT FROM (v_state ->> 'dueOn')::date THEN
+    RAISE EXCEPTION 'last_resort_state_invalid' USING ERRCODE = '22023';
+  END IF;
 
   -- 11 kap. 29–30 §§: villkor med högst 14 dagars uppsägningstid och utan pris bestämt för viss
   -- tid, och en uppmaning med en sista dag. Gäller elanvändare, inte elproducenter.
@@ -664,7 +672,7 @@ BEGIN
       WHEN v_effect IN ('urgent', 'takeover') THEN 'action_required' ELSE 'open' END,
     priority = CASE v_effect WHEN 'urgent' THEN 'urgent' WHEN 'takeover' THEN 'high' ELSE 'normal' END,
     next_action = CASE WHEN v_outcome IS NULL THEN left(p_change ->> 'nextAction', 500) END,
-    next_action_due_at = CASE WHEN v_outcome IS NULL THEN (((v_state ->> 'dueOn')::date + 1)::timestamp AT TIME ZONE 'Europe/Stockholm') - interval '1 millisecond' END,
+    next_action_due_at = CASE WHEN v_outcome IS NULL THEN (p_change ->> 'nextActionDueAt')::timestamptz END,
     assigned_to = (v_state ->> 'responsibleUserId')::uuid,
     customer_contract_id = coalesce(v_contract, c.customer_contract_id),
     metadata = c.metadata || jsonb_build_object('lastResort', v_state || jsonb_build_object('eventKey', v_old -> 'eventKey', 'revision', p_expected_revision + 1)),
