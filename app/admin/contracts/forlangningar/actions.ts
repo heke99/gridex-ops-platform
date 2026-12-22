@@ -82,7 +82,7 @@ export async function sendFixedTermEndNoticeAction(formData: FormData): Promise<
     destination = result.status === 'sent'
       ? target(companyId, 'ok', result.legalRecordId
         ? 'Beskedet är skickat och registrerat. Uppgiften är klar.'
-        : 'Beskedet är skickat. Registreringen enligt 12 kap. 11 § görs vid nästa körning. Uppgiften är klar.')
+        : 'Beskedet är skickat. Registreringen av beskedet görs vid nästa körning. Uppgiften är klar.')
       : target(companyId, 'error', 'Väntar på verifierad avsändare. Skicka per brev eller försök igen när domänen är verifierad.')
   } catch (error) {
     destination = target(companyId, 'error', failureMessage(error, 'Beskedet kunde inte skickas.'))

@@ -4,21 +4,25 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-const io = vi.hoisted(() => ({ rpc: [] as Array<{ name: string; args: Row }>, answer: {} as Row, error: null as unknown, tables: {} as Record<string, Row[]> }))
+const io = vi.hoisted(() => ({ rpc: [] as Array<{ name: string; args: Row }>, answer: {} as Row, error: null as unknown, tables: {} as Record<string, Row[]>, offers: [] as Row[] }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => ({ userId: 'admin' }), requirePlatformAdminAccess: async () => ({ userId: 'admin' }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
-  rpc: async (name: string, args: Row) => { io.rpc.push({ name, args }); return { data: io.error ? null : io.answer, error: io.error } },
+  rpc: async (name: string, args: Row) => { if (name === 'gridex_published_offer_legal_status_v1') return { data: io.offers, error: null }
+    io.rpc.push({ name, args }); return { data: io.error ? null : io.answer, error: io.error } },
   from: (table: string) => {
     let rows = [...(io.tables[table] ?? [])]
-    const builder = { select: () => builder, eq: (column: string, value: unknown) => { rows = rows.filter((row) => row[column] === value); return builder },
+    const builder = { select: () => builder, order: () => builder, limit: () => builder, in: () => builder, maybeSingle: async () => ({ data: rows[0] ?? null, error: null }), eq: (column: string, value: unknown) => { rows = rows.filter((row) => row[column] === value); return builder },
       then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(resolve) }
     return builder
   },
 } }))
 
 import { applyLegalChoiceAction, saveLegalOriginalAction } from '@/app/admin/companies/[id]/villkor/actions'
+import CompanyLegalChoicesPage from '@/app/admin/companies/[id]/villkor/page'
+import { contractDatabaseErrorMessage, contractLifecycleError } from '@/lib/contracts/lifecycleErrors'
+import { salesChannelErrorFrom } from '@/lib/customer-contracts/salesChannel'
 import { LegalChoiceForm } from '@/app/admin/companies/[id]/villkor/LegalChoiceForms'
 import { GET as downloadOriginal } from '@/app/admin/companies/[id]/villkor/original/[originalId]/route'
 import { compareLegalTexts, unknownLegalFields } from '@/lib/legal/textComparison'
@@ -31,7 +35,7 @@ const form = (fields: Record<string, string | string[] | File>) => {
   return data
 }
 const own = { module_key: 'billing_terms', choice: 'own_replacement', scope: 'selected', product_ids: ['mix'], customer_type: 'business', version: '1', title: 'Villkor', body: 'Text', confirmed: 'on' }
-beforeEach(() => { Object.assign(io, { rpc: [], error: null, tables: {}, answer: { company_id: A, module_key: 'billing_terms', choice: 'own_replacement', status: 'published', version_label: '1' } }) })
+beforeEach(() => { Object.assign(io, { offers: [], rpc: [], error: null, tables: {}, answer: { company_id: A, module_key: 'billing_terms', choice: 'own_replacement', status: 'published', version_label: '1' } }) })
 
 describe('jämförelsen', () => {
   it('visar vad som tas bort, läggs till och är kvar', () => {
@@ -52,6 +56,38 @@ describe('formuläret', () => {
     expect(html).not.toMatch(/ checked=""/)
     expect(html).toContain('<option value="" disabled="" selected="">Välj avtalsdel</option>')
   })
+})
+
+describe('ångertexten', () => {
+  it.each(['withdrawal_right', 'withdrawal_form'])('%s kan inte bli en egen hel text, och beskedet säger varför', async (moduleKey) => {
+    const result = await applyLegalChoiceAction(A, START, form({ ...own, module_key: moduleKey }))
+    expect(result).toEqual({ ok: false, message: expect.stringContaining('Välj standardtexten, med eller utan tillägg.') })
+    expect(io.rpc).toEqual([])
+  })
+  it('databasens stopp får samma besked', async () => {
+    io.error = { code: '23514', message: 'withdrawal_standard_required' }
+    expect((await applyLegalChoiceAction(A, START, form(own))).message).toContain('signeringslänkar inte skickas')
+  })
+  it('sidan säger varför signeringslänkar nekas och att erbjudandet måste publiceras om', async () => {
+    io.tables.companies = [{ id: A, name: 'Bolag A', slug: 'bolag-a' }]
+    io.offers = [{ company_id: A, offer_kind: 'internal', offer_id: 'o1', offer_name: 'Rörligt', contract_product_id: null, customer_type: 'private',
+      required_modules: [], legal_bundle_version_id: 'b1', outdated_modules: ['withdrawal_right'], withdrawal_problem: 'own_text' }]
+    const html = renderToStaticMarkup(await CompanyLegalChoicesPage({ params: Promise.resolve({ id: A }) }))
+    expect(html).toContain('Måste publiceras om: Ångerrätt')
+    expect(html).toContain('Signeringslänkar kan inte skickas, eftersom ångertexten är bolagets egen hela text.')
+  })
+})
+
+describe('publiceringskontrollen och signeringsfelet', () => {
+  it('visar orsaken om ångertexten i stället för det allmänna beskedet', () => {
+    const error = contractLifecycleError({ ok: false, code: 'contract_version_not_publishable',
+      blockers: [{ code: 'withdrawal_information_own_text', message: 'Avtalsdelen "Ångerrätt" har bolagets egen hela text.' }] }, 'x')
+    expect(contractDatabaseErrorMessage(error)).toBe('Avtalsdelen "Ångerrätt" har bolagets egen hela text.')
+  })
+  it.each([['own_text', 'bolagets egen hela text'], ['outdated', 'äldre ångertext'], ['company_details', 'saknar bolagets namn, adress eller e-post'], ['incomplete', 'saknar fullständig information']])(
+    'signeringslänken nekas med orsaken %s', (reason, message) => {
+      expect(salesChannelErrorFrom({ message: `sales_channel_withdrawal_information_${reason}` })?.message).toContain(message)
+    })
 })
 
 describe('att spara ett val', () => {

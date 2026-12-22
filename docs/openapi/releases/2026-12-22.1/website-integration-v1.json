@@ -13921,7 +13921,7 @@
                   "required": [
                     "text"
                   ],
-                  "description": "AVT-060: rabattens längd och kampanj. En quote görs före leveransstart, så perioden anges som regel (i N månader räknat från den månad leveransen startar), aldrig som datum. Elavtal har ingen fakturaavgift (9 kap. 27 § ellagen), så ingen sådan rad förekommer.",
+                  "description": "AVT-060: rabattens längd och kampanj. En quote görs före leveransstart, så perioden anges som regel (i N månader räknat från den månad leveransen startar), aldrig som datum. Elavtal får enligt lag inte ha någon fakturaavgift, så ingen sådan rad förekommer.",
                   "properties": {
                     "duration_months": {
                       "type": "integer",

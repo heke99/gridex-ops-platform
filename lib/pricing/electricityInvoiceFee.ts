@@ -17,7 +17,7 @@
  * calculator refuses it and every display leaves it out.
  */
 export const ELECTRICITY_INVOICE_FEE_FORBIDDEN =
-  "Elavtal får inte ha någon avgift för fakturan (9 kap. 27 § ellagen). Fakturaavgiften har tagits bort och kan inte anges. Har avtalet en fast avgift ska den läggas in som månadsavgift.";
+  "Elavtal får inte ha någon avgift för fakturan enligt lag. Fakturaavgiften har tagits bort och kan inte anges. Har avtalet en fast avgift ska den läggas in som månadsavgift.";
 
 /** The only invoice fee an electricity contract can have. */
 export const ELECTRICITY_INVOICE_FEE_SEK = 0 as const;
@@ -142,7 +142,7 @@ export function commercialRowInvoiceFeeProblem(row: {
 }
 
 export const ELECTRICITY_PER_INVOICE_UNIT_FORBIDDEN =
-  "Enheten kr per faktura kan inte användas för elavtal, eftersom en avgift per faktura är en fakturaavgift (9 kap. 27 § ellagen). Välj kr per månad eller en annan enhet.";
+  "Enheten kr per faktura kan inte användas för elavtal, eftersom en avgift per faktura är en fakturaavgift, som inte är tillåten enligt lag. Välj kr per månad eller en annan enhet.";
 
 /**
  * Why a new price row may not be created, or null when it may. A new row can

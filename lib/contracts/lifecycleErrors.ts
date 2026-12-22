@@ -211,8 +211,8 @@ export const CONTRACT_LIFECYCLE_REASON_MESSAGES: Readonly<Record<string, string>
   price_plan_missing: 'Prisplan saknas.',
   price_plan_version_missing: 'Låst prisversion saknas.',
   price_book_missing: 'Prisbok eller prissnapshot saknas.',
-  invoice_fee_missing: 'Avtalet saknar den registrerade nollan för fakturaavgift. Spara avtalet igen. Elavtal har ingen fakturaavgift (9 kap. 27 § ellagen).',
-  invoice_fee_invalid: 'Elavtal har ingen fakturaavgift (9 kap. 27 § ellagen). Fakturaavgiften har tagits bort.',
+  invoice_fee_missing: 'Avtalet saknar den registrerade nollan för fakturaavgift. Spara avtalet igen. Elavtal får enligt lag inte ha någon fakturaavgift.',
+  invoice_fee_invalid: 'Elavtal får enligt lag inte ha någon fakturaavgift. Fakturaavgiften har tagits bort.',
   vat_rate_invalid: 'Momsinställningen är ogiltig.',
   fixed_price_missing: 'Fastprisavtalet saknar ett positivt pris per kWh.',
   fixed_price_area_missing: 'Fastpris saknas för ett obligatoriskt elområde.',
@@ -362,6 +362,9 @@ export function contractDatabaseErrorMessage(error: unknown): string | null {
     if (error.blockers.some((blocker) => blocker.code === 'tenant_go_live_not_ready')) {
       return CONTRACT_LIFECYCLE_REASON_MESSAGES.tenant_go_live_not_ready
     }
+    // The reason about the withdrawal information says what to change; the general text does not.
+    const withdrawal = error.blockers.find((blocker) => /^withdrawal_/.test(blocker.code ?? '') && blocker.message)
+    if (withdrawal) return withdrawal.message
     return CONTRACT_LIFECYCLE_REASON_MESSAGES.contract_version_not_publishable
   }
 
