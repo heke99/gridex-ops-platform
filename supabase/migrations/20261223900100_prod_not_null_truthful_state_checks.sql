@@ -11,9 +11,19 @@
 --   (gridex_metering_value_period_attribution_v1): status 'quarantined', ingen leveransperiod,
 --   bolag satt och inget DGI-tillstånd (permission_id). Frisläppningen
 --   (gridex_release_metering_quarantine_v1) sätter kund och period och lämnar karantänen.
--- - customer_operation_tasks.customer_id: routebeslutets adminuppgifter
---   (createRouteAdminTasks): bolag satt, task_type 'route_<kod>' och
---   metadata.source 'routeDecisionEngine'. Alla andra uppgifter är kundbundna.
+-- - customer_operation_tasks.customer_id: bolag satt och en av fyra skrivare som sant saknar kund
+--   (samordnarbeslut 2026-12-22, ägarens delegation):
+--   * routebeslutets adminuppgifter (createRouteAdminTasks): task_type 'route_<kod>',
+--     metadata.source 'routeDecisionEngine';
+--   * svarsfristens trigger (gridex_notify_ediel_ack_deadline_v1, 20261223310000) när meddelandet
+--     saknar kund i bolaget: 'ediel_response_risk', source 'ediel_ack_deadline', edielMessageId satt;
+--   * återkallelsebevakningen (gridex_save_ediel_withdrawal_review_v1, 20261223320000):
+--     'ediel_response_risk', source 'ediel_withdrawal_watch', edielMessageId satt;
+--   * Z04A-anmälan (gridex_last_resort_notice_task_v1, 20261223100000) när meddelandet saknar
+--     kund: 'last_resort_notice', createdBy 'last_resort_supply' och
+--     lastResortTaskKey = 'notice:' || lastResortMessageId.
+--   Alla andra uppgifter är kundbundna. Jämförelserna är NULL-säkra: en CHECK som blir NULL
+--   släpper igenom raden.
 -- - customer_invoices.partner_invoice_reference: samlingsfakturan (invoice_group_v1) och
 --   prisseriefakturans testutkast (invoice_price_series_test_v1) utan partnerexport, export- eller
 --   kanonisk exportpost. Varje exportväg sätter referensen ('pending:<post>' eller leverantörens id).
@@ -38,8 +48,14 @@ DECLARE
       '(customer_id IS NOT NULL OR (status IS NOT DISTINCT FROM ''quarantined'' AND supply_period_id IS NULL'
       ' AND company_id IS NOT NULL AND permission_id IS NULL))'],
     ARRAY['customer_operation_tasks', 'customer_id', 'customer_operation_tasks_customer_id_state_check',
-      '(customer_id IS NOT NULL OR (company_id IS NOT NULL AND starts_with(task_type, ''route_'')'
-      ' AND (metadata ->> ''source'') IS NOT DISTINCT FROM ''routeDecisionEngine''))'],
+      '(customer_id IS NOT NULL OR (company_id IS NOT NULL AND ('
+      '(starts_with(task_type, ''route_'') AND (metadata ->> ''source'') IS NOT DISTINCT FROM ''routeDecisionEngine'')'
+      ' OR (task_type = ''ediel_response_risk'' AND (metadata ->> ''edielMessageId'') IS NOT NULL'
+      ' AND ((metadata ->> ''source'') IS NOT DISTINCT FROM ''ediel_ack_deadline'''
+      ' OR (metadata ->> ''source'') IS NOT DISTINCT FROM ''ediel_withdrawal_watch''))'
+      ' OR (task_type = ''last_resort_notice'' AND (metadata ->> ''createdBy'') IS NOT DISTINCT FROM ''last_resort_supply'''
+      ' AND (metadata ->> ''lastResortMessageId'') IS NOT NULL'
+      ' AND (metadata ->> ''lastResortTaskKey'') IS NOT DISTINCT FROM (''notice:'' || (metadata ->> ''lastResortMessageId''))))))'],
     ARRAY['customer_invoices', 'partner_invoice_reference', 'customer_invoices_partner_invoice_reference_state_check',
       '(partner_invoice_reference IS NOT NULL OR (partner_export_id IS NULL AND invoice_export_item_id IS NULL'
       ' AND canonical_export_item_id IS NULL AND source_system IN (''invoice_group_v1'', ''invoice_price_series_test_v1'')))'],
