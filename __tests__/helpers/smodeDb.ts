@@ -22,6 +22,7 @@ export const SMODE_MIGRATIONS = [
   'supabase/migrations/20261222100400_ediel_smode_retroactive_decision.sql',
   'supabase/migrations/20261222100500_ediel_smode_inbound_review.sql',
   'supabase/migrations/20261223700000_ediel_smode_claim_binding.sql',
+  'supabase/migrations/20261223700100_ediel_smode_retention.sql',
 ] as const
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
@@ -76,6 +77,12 @@ export async function createSmodeDb(migrations: readonly string[] = SMODE_MIGRAT
     if (!schema.includes(`ADD CONSTRAINT ${key} PRIMARY KEY (id);`)) throw Error(key)
     await db.exec(`ALTER TABLE public.${table} ADD CONSTRAINT ${key} PRIMARY KEY (id)`)
   }
+  // Gallringens mål: lagringsbeslutens gravstenar (ur schema.sql) och revisionsloggen. Den riktiga
+  // audit_logs fyller aktörs-/korrelationsfälten i en trigger; här bara kolumnerna gallringen skriver.
+  await db.exec('CREATE SCHEMA gridex_ediel_retention')
+  await db.exec(slice('CREATE TABLE gridex_ediel_retention.blob_tombstones (', '\n);'))
+  await db.exec(`CREATE TABLE public.audit_logs (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, company_id uuid, actor_user_id uuid,
+    entity_type text NOT NULL, entity_id text NOT NULL, action text NOT NULL, new_values jsonb, metadata jsonb, created_at timestamptz DEFAULT now() NOT NULL)`)
   const lockIndex = 'CREATE UNIQUE INDEX ediel_outbox_lock_key_uidx ON public.ediel_outbox USING btree (lock_key);'
   if (!schema.includes(lockIndex)) throw Error('ediel_outbox_lock_key_uidx')
   await db.exec(lockIndex)
