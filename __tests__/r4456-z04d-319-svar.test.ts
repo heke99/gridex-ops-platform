@@ -32,6 +32,7 @@ describe('field 319 in a received Z04D that no facility at the company has', () 
   it('never turns a missing or double answer, or two references, into a rejection', () => {
     const one = [{ own: OWN, reference: UNKNOWN }], unknown = { lineIndex: 0, result: 'unknown' as const }
     expect(check(one, [])).toMatchObject({ issues: [], undecided: [0] })
+    expect(check(one, [{ lineIndex: 0, result: 'unreadable' as 'known' }])).toMatchObject({ issues: [], undecided: [0] })
     expect(check(one, [{ lineIndex: 1, result: 'unknown' }])).toMatchObject({ issues: [], undecided: [0] })
     expect(check(one, [unknown, { lineIndex: 0, result: 'known' }])).toMatchObject({ issues: [], undecided: [0] })
     expect(check([{ own: OWN, reference: [UNKNOWN, KNOWN] }], [unknown])).toMatchObject({ issues: [], undecided: [0] })

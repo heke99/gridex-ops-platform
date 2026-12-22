@@ -32,6 +32,7 @@ import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
 import { buildIntakePriceSnapshot } from '@/lib/customers/intakePriceSnapshot'
 import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
+import { PRODUCTION_OFFERS_CLOSED_MESSAGE, productionOffersOpen } from '@/lib/production/offerGate'
 
 export async function uploadCustomerIntakeDocuments(params: {
   companyId: string;
@@ -787,6 +788,9 @@ export async function createCustomerGraph(
   // fall back to a default contract.
   if (params.contractOfferId && !offer) {
     throw new Error("Det valda avtalet finns inte för bolaget. Välj avtal igen.");
+  }
+  if (offer?.energy_direction === "production" && !(await productionOffersOpen(params.companyId))) {
+    throw new Error(PRODUCTION_OFFERS_CLOSED_MESSAGE);
   }
   if (params.contractOfferId || params.contractTypeOverride) {
     const pricingErrors = validateContractPricing({

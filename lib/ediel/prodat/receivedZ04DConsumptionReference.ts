@@ -27,7 +27,7 @@ export function receivedZ04DConsumptionReference(input: DiagnosticInput, results
     })
     if (!references.length) continue
     const answers = results.filter(row => row.lineIndex === group.lineIndex)
-    if (references.length !== 1 || answers.length !== 1) undecided.push(group.lineIndex)
+    if (references.length !== 1 || answers.length !== 1 || !['known', 'unknown'].includes(answers[0].result)) undecided.push(group.lineIndex)
     else if (answers[0].result === 'unknown') issues.push({
       prodatDiagnostic: prodatTokenFieldDiagnostic('319', input, references[0], 'R44.5.6:PM.13'), scope: 'prodat_dependent', severity: 'error', blocking: true,
       code: 'PRODAT_CONSUMPTION_REFERENCE_UNKNOWN', title: 'Okänd referens till anläggning', fieldPath: 'RFF+Z07',

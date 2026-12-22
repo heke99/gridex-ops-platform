@@ -141,6 +141,17 @@ END $$;
 CREATE FUNCTION gridex_production_settings.missing_flows_v1() RETURNS jsonb
 LANGUAGE sql IMMUTABLE SET search_path TO '' AS $$ SELECT '["compensation","self_billing","payout"]'::jsonb $$;
 
+-- Some ways to a contract leave energy_direction at its default. The offer or version the contract
+-- is bound to then tells that it is about production.
+CREATE FUNCTION gridex_production_settings.production_contract_v1(k public.customer_contracts) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $$
+ SELECT k.energy_direction = 'production'
+  OR EXISTS (SELECT FROM public.contract_publication_versions v WHERE v.id = k.contract_publication_version_id AND v.energy_direction = 'production')
+  OR EXISTS (SELECT FROM public.contract_product_versions v WHERE v.id = k.contract_product_version_id AND v.energy_direction = 'production')
+  OR EXISTS (SELECT FROM public.public_contract_offers o WHERE o.id = k.public_contract_offer_id AND o.energy_direction = 'production')
+  OR EXISTS (SELECT FROM public.contract_offers o WHERE o.id = k.contract_offer_id AND o.energy_direction = 'production')
+$$;
+
 -- NY.60, PB.12: what is running on the day of the shutdown. Without the flows above no period with
 -- production can be shown as paid, and objections cannot be counted.
 CREATE FUNCTION gridex_production_settings.production_shutdown_check_v1(p_company uuid) RETURNS jsonb
@@ -153,11 +164,11 @@ BEGIN
   LEFT JOIN public.metering_points p ON p.company_id = s.company_id AND p.id = s.metering_point_id
   LEFT JOIN public.customer_contracts k ON k.company_id = s.company_id AND k.id = coalesce(s.customer_contract_id, s.contract_id)
   WHERE s.company_id = p_company AND s.status NOT IN ('completed', 'rejected', 'failed', 'cancelled_before_start')
-   AND (coalesce(p.product_direction, p.measurement_type) = 'production' OR k.energy_direction = 'production')
+   AND (coalesce(p.product_direction, p.measurement_type) = 'production' OR gridex_production_settings.production_contract_v1(k))
  )
  SELECT jsonb_build_object(
-  'runningContracts', (SELECT count(*) FROM public.customer_contracts k WHERE k.company_id = p_company AND k.energy_direction = 'production' AND k.status IN ('signed', 'active')),
-  'awaitingSignature', (SELECT count(*) FROM public.customer_contracts k WHERE k.company_id = p_company AND k.energy_direction = 'production' AND k.status IN ('pending_signature', 'signature_failed')),
+  'runningContracts', (SELECT count(*) FROM public.customer_contracts k WHERE k.company_id = p_company AND k.status IN ('signed', 'active') AND gridex_production_settings.production_contract_v1(k)),
+  'awaitingSignature', (SELECT count(*) FROM public.customer_contracts k WHERE k.company_id = p_company AND k.status IN ('pending_signature', 'signature_failed') AND gridex_production_settings.production_contract_v1(k)),
   'pendingZ03L', (SELECT count(*) FROM switches WHERE variant = 'L'),
   'pendingZ03LK', (SELECT count(*) FROM switches WHERE variant = 'LK'),
   'pendingZ09D', (SELECT count(*) FROM public.ediel_messages m WHERE m.company_id = p_company AND m.direction = 'outbound' AND m.message_family = 'PRODAT' AND m.message_code = 'Z09'
@@ -277,15 +288,19 @@ END $$;
 CREATE FUNCTION gridex_production_settings.require_open_offer_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
 BEGIN
- IF NEW.energy_direction <> 'production' OR TG_OP = 'UPDATE' AND OLD.energy_direction = 'production'
+ IF NOT gridex_production_settings.production_contract_v1(NEW) THEN RETURN NEW; END IF;
+ IF TG_OP = 'UPDATE' THEN
+  IF gridex_production_settings.production_contract_v1(OLD)
    AND (NEW.status IS NOT DISTINCT FROM OLD.status OR NEW.status NOT IN ('pending_signature', 'signed')) THEN RETURN NEW; END IF;
+ END IF;
  PERFORM pg_catalog.pg_advisory_xact_lock_shared(gridex_production_settings.lock_key_v1(NEW.company_id));
  IF NOT gridex_production_settings.production_offer_open_v1(NEW.company_id, gridex_production_settings.stockholm_day_v1(now())) THEN
   RAISE EXCEPTION 'production_offers_closed' USING ERRCODE = '23514', HINT = 'Production contracts are off for the company on this day.';
  END IF;
  RETURN NEW;
 END $$;
-CREATE TRIGGER zz_customer_contracts_production_offer_open BEFORE INSERT OR UPDATE OF status, energy_direction ON public.customer_contracts
+CREATE TRIGGER zz_customer_contracts_production_offer_open BEFORE INSERT OR UPDATE OF status, energy_direction, contract_offer_id, public_contract_offer_id,
+  contract_product_version_id, contract_publication_version_id ON public.customer_contracts
  FOR EACH ROW EXECUTE FUNCTION gridex_production_settings.require_open_offer_v1();
 
 -- The website feed answers 304 on this fingerprint alone, so it must follow the setting.

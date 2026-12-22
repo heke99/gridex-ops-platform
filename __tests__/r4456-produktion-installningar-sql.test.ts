@@ -118,6 +118,28 @@ describe('production contracts are off until a decision turns them on (NY.60, PB
     await onlyBarrier(); const consumption = await contract(A, 'draft', { direction: 'consumption' })
     expect((await refused(() => db.query("UPDATE public.customer_contracts SET energy_direction='production' WHERE id=$1", [consumption]))).message).toBe('production_offers_closed')
   })
+  it('sees a production contract by its offer or version when the direction was never saved', async () => {
+    await onlyBarrier()
+    await seed("INSERT INTO public.contract_product_versions(id,contract_product_id,version_number,customer_type,contract_type,pricing_model,content_sha256,energy_direction) VALUES($1,$2,1,'private','fixed','fixed','x','production')", [id(60), id(61)])
+    await seed("INSERT INTO public.contract_publication_versions(id,contract_publication_id,version_number,contract_product_version_id,legal_bundle_version_id,customer_type,channel,content_sha256,energy_direction) VALUES($1,$2,1,$3,$4,'private','website','x','production')", [id(62), id(63), id(60), id(64)])
+    await seed("INSERT INTO public.contract_offers(id,company_id,name,slug,offer_version,vat_rate,energy_direction) VALUES($1,$2,'P','p','v1',0.25,'production')", [id(65), A])
+    await seed("INSERT INTO public.public_contract_offers(id,company_id,public_name,energy_direction) VALUES($1,$2,'P','production')", [id(66), A])
+    // The same row writer as the customer intake and the import use. It leaves out what the caller leaves out.
+    const write = (company: string, link: Json) => db.query("SELECT public.gridex_insert_jsonb_row('public.customer_contracts'::regclass,$1)", [JSON.stringify({ company_id: company, customer_id: CUSTOMER[company], status: 'draft', ...link })])
+    const running = async () => (await shutdown(A)).counts.runningContracts
+    const links = { contract_product_version_id: id(60), contract_publication_version_id: id(62), contract_offer_id: id(65), public_contract_offer_id: id(66) }
+    for (const [column, target] of Object.entries(links)) {
+      expect((await refused(() => write(A, { [column]: target }))).message).toBe('production_offers_closed')
+      const draft = await contract(A, 'draft', { direction: 'consumption' }), before = await running()
+      expect((await refused(() => db.query(`UPDATE public.customer_contracts SET ${column}=$2 WHERE id=$1`, [draft, target]))).message).toBe('production_offers_closed')
+      await seed(`UPDATE public.customer_contracts SET ${column}=$2, status='signed' WHERE id=$1`, [draft, target])
+      expect(await running()).toBe(Number(before) + 1)
+      await move(draft, 'active')
+    }
+    await write(A, {})
+    await ready(A); await decide(A, true, await today()); await write(A, links)
+    expect((await refused(() => write(B, { contract_product_version_id: id(60) }))).message).toBe('production_offers_closed')
+  })
   it('changes the fingerprint of the website list for the own company only', async () => {
     const print = (company: string) => value<string>("SELECT fingerprint FROM public.public_contract_feed_fingerprint_v1($1,'private','website')", [company])
     const before = [await print(A), await print(B)]
@@ -206,6 +228,7 @@ describe('turning production contracts off (NY.60, PB.12)', () => {
     await seed("INSERT INTO public.metering_points(id,company_id,customer_id,site_id,meter_point_id,metering_point_id,product_direction) VALUES($1,$2,$3,$4,'735999100000000032','735999100000000032','production')", [id(32), B, CUSTOMER[B], id(42)])
     await seed("INSERT INTO public.customer_supply_periods(company_id,customer_id,metering_point_id,start_date) VALUES($1,$2,$3,'2026-01-01')", [B, CUSTOMER[B], id(32)])
     expect((await shutdown(B)).missingFlows).toEqual(['compensation', 'self_billing', 'payout'])
+    await withoutExisting(); expect((await shutdown(A)).missingFlows).toEqual([])
   })
   it('refuses numbers that changed since they were shown, and counts what is waiting', async () => {
     const seen = (await shutdown(B)).counts
@@ -218,6 +241,7 @@ describe('turning production contracts off (NY.60, PB.12)', () => {
     expect(refusal.message).toBe('production_shutdown_counts_changed')
     expect(JSON.parse(refusal.detail!).counts).toMatchObject({ awaitingSignature: 1, pendingZ03L: 2, pendingZ03LK: 1, pendingZ09D: 1, runningContracts: 0 })
     expect((await refused(async () => decide(B, false, await today()))).message).toBe('production_shutdown_counts_changed')
+    expect((await shutdown(A)).counts).toMatchObject({ awaitingSignature: 0, pendingZ03L: 0, pendingZ03LK: 0, pendingZ09D: 0 })
     await decide(B, false, await today(), { seen: (await shutdown(B)).counts })
   })
 })
