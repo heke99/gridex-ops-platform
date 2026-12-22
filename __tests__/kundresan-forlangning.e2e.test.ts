@@ -50,7 +50,8 @@ describe('kundresan: förlängning med nytt fast pris', () => {
     await j.stack.setClock('2027-07-02T08:00:00Z')
     await runSupplyDeadlines(supply)
     expect(await supplyPeriods(j, supply)).toMatchObject([{ status: 'ended', end_date: '2027-06-03' }])
-    await receiveDays(supply, 2027, 6, [1, 2])
+    // Leveransen slutar vid midnatt normaltid, alltså 01.00 sommartid den 3 juni: den timmen finns i den tredje dagens värden.
+    await receiveDays(supply, 2027, 6, [1, 2, 3])
     const { xml } = await invoiceMonth(j, company, '2027-06')
     expect(xml).toContain('<UnitPrice>0.95<')
     expect(xml).toMatch(/<Description>[^<]*Månadsavgift<\/Description>[\s\S]*?<UnitPrice>45</)
