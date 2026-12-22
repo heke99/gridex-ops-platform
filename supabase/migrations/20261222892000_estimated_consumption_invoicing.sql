@@ -184,6 +184,10 @@ BEGIN
   RAISE EXCEPTION 'received_source_evidence_is_append_only' USING ERRCODE = '23514';
 END
 $$;
+-- Spärrens funktion ägs av gallringen. Rätten att koppla den ges bara medan triggrarna skapas (samma mönster som 20261014103745).
+SET LOCAL ROLE gridex_ediel_retention_owner;
+GRANT EXECUTE ON FUNCTION gridex_ediel_retention.finance_guard_v1_2a0dd5ac4e9330f1c07d8aae314f6f3b() TO postgres;
+SET LOCAL ROLE postgres;
 DROP TRIGGER immutable_update_delete ON gridex_billing_source.underlay_bindings;
 CREATE TRIGGER immutable_update_delete BEFORE UPDATE ON gridex_billing_source.underlay_bindings
   FOR EACH ROW EXECUTE FUNCTION gridex_ediel_retention.finance_guard_v1_2a0dd5ac4e9330f1c07d8aae314f6f3b();
@@ -193,6 +197,9 @@ CREATE TRIGGER immutable_delete BEFORE DELETE ON gridex_billing_source.underlay_
 CREATE TRIGGER open_estimate_delete BEFORE DELETE ON gridex_billing_source.underlay_bindings
   FOR EACH ROW WHEN (OLD.source_basis ? 'estimate')
   EXECUTE FUNCTION gridex_consumption_estimates.guard_binding_release_v1();
+SET LOCAL ROLE gridex_ediel_retention_owner;
+REVOKE EXECUTE ON FUNCTION gridex_ediel_retention.finance_guard_v1_2a0dd5ac4e9330f1c07d8aae314f6f3b() FROM postgres;
+SET LOCAL ROLE postgres;
 
 -- Den preliminära fakturan krediteras i sin helhet och hela perioden faktureras på nytt vid avstämningen. De mätvärden
 -- som ingick i en delvis uppskattad period räknas därför som slutligt fakturerade först i avstämningen.
