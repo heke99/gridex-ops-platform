@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState, useTransition, type FormEvent } fro
 import { saveContractDocumentSettingsAction } from "@/app/admin/company-settings/avtalsmallar/actions";
 import {
   CONTRACT_DOCUMENT_COMPANY_SETTINGS,
+  EDITABLE_CONTRACT_DOCUMENT_COMPANY_SETTINGS,
+  type ContractDocumentCompanySettingDefinition,
   type ContractDocumentCompanySettingKey,
   type ContractDocumentCompanySettings,
 } from "@/lib/contract-template-editor/companySettingsRules";
@@ -23,10 +25,13 @@ export type ContractDocumentSettingsFormProps = {
 
 type FieldErrors = Partial<Record<ContractDocumentCompanySettingKey, string>>;
 
-const asInput = (values: ContractDocumentCompanySettings) => ({
+type EditableKey = Exclude<ContractDocumentCompanySettingKey, "paymentMethod">;
+const EDITABLE = EDITABLE_CONTRACT_DOCUMENT_COMPANY_SETTINGS as readonly (ContractDocumentCompanySettingDefinition & { key: EditableKey })[];
+const DERIVED = CONTRACT_DOCUMENT_COMPANY_SETTINGS.filter((setting) => setting.derivedFrom);
+
+const asInput = (values: ContractDocumentCompanySettings): Record<EditableKey, string> => ({
   withdrawalInfoUrl: values.withdrawalInfoUrl ?? "",
   districtCourt: values.districtCourt ?? "",
-  paymentMethod: values.paymentMethod ?? "",
 });
 
 function usesText(uses: ContractDocumentSettingUseView[]): string {
@@ -46,7 +51,7 @@ export default function ContractDocumentSettingsForm(props: ContractDocumentSett
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [saving, startSaving] = useTransition();
   const inputRefs = useRef<Partial<Record<ContractDocumentCompanySettingKey, HTMLInputElement | null>>>({});
-  const dirty = props.canEdit && CONTRACT_DOCUMENT_COMPANY_SETTINGS.some((setting) => values[setting.key] !== saved[setting.key]);
+  const dirty = props.canEdit && EDITABLE.some((setting) => values[setting.key] !== saved[setting.key]);
 
   // Warn before leaving the page with unsaved settings.
   useEffect(() => {
@@ -68,7 +73,7 @@ export default function ContractDocumentSettingsForm(props: ContractDocumentSett
       if (!result.ok) {
         setFieldErrors(result.fieldErrors);
         setMessage({ tone: "error", text: result.message });
-        const first = CONTRACT_DOCUMENT_COMPANY_SETTINGS.find((setting) => result.fieldErrors[setting.key]);
+        const first = EDITABLE.find((setting) => result.fieldErrors[setting.key]);
         if (first) inputRefs.current[first.key]?.focus();
         return;
       }
@@ -100,7 +105,7 @@ export default function ContractDocumentSettingsForm(props: ContractDocumentSett
 
       {props.canEdit ? (
         <form onSubmit={save} noValidate className="mt-3 grid gap-4" aria-describedby={message?.tone === "error" ? `${ids}-message` : undefined}>
-          {CONTRACT_DOCUMENT_COMPANY_SETTINGS.map((setting) => {
+          {EDITABLE.map((setting) => {
             const inputId = `${ids}-${setting.key}`;
             const error = fieldErrors[setting.key];
             const describedBy = [`${inputId}-hint`, `${inputId}-uses`, error ? `${inputId}-error` : null].filter(Boolean).join(" ");
@@ -131,6 +136,16 @@ export default function ContractDocumentSettingsForm(props: ContractDocumentSett
               </div>
             );
           })}
+          {DERIVED.map((setting) => (
+            <div key={setting.key} className="grid gap-1 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm" data-setting={setting.key}>
+              <p className="font-medium text-slate-800">{setting.label}</p>
+              <p className="text-slate-900">{props.initialValues[setting.key] ?? "Bolaget har inte valt betalsätt ännu."}</p>
+              <p className="text-xs text-slate-600">
+                {setting.hint} Fält i mallen: <code translate="no">{`{{${setting.field}}}`}</code>. Används i: {usesText(props.uses[setting.key])}
+              </p>
+              <a href={setting.derivedFrom!.href} className="text-xs font-semibold text-emerald-800 underline">{setting.derivedFrom!.linkLabel}</a>
+            </div>
+          ))}
           <div aria-live="polite">
             {message ? (
               <p id={`${ids}-message`} role={message.tone === "error" ? "alert" : "status"}

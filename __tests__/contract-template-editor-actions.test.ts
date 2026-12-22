@@ -199,38 +199,39 @@ describe('company contract settings', () => {
     signIn(OWNER_A, A)
     editorMock.rpc.mockResolvedValueOnce(settingsRow('https://testkraft.example.se/angerratt', 'Linköpings tingsrätt', 'Autogiro'))
     const result = await saveContractDocumentSettingsAction({ withdrawalInfoUrl: ' https://testkraft.example.se/angerratt ',
-      districtCourt: 'Linköpings tingsrätt', paymentMethod: ' Autogiro ', ...({ companyId: B } as object) })
+      districtCourt: 'Linköpings tingsrätt', ...({ companyId: B, paymentMethod: 'Egen text' } as object) })
     expect(result).toEqual({ ok: true, message: 'Avtalsinställningarna är sparade. Nya avtal använder dem direkt.', unchanged: false,
       values: { withdrawalInfoUrl: 'https://testkraft.example.se/angerratt', districtCourt: 'Linköpings tingsrätt', paymentMethod: 'Autogiro' } })
     expect(editorMock.rpc).toHaveBeenCalledWith('gridex_update_company_contract_document_settings_v1', {
       p_company_id: A, p_actor_user_id: OWNER_A, p_withdrawal_info_url: 'https://testkraft.example.se/angerratt',
-      p_district_court: 'Linköpings tingsrätt', p_payment_method: 'Autogiro' })
+      // The payment text is derived from the company's payment methods: the current text is kept, a posted one ignored.
+      p_district_court: 'Linköpings tingsrätt', p_payment_method: editorMock.store.companies.find((row) => row.id === A)!.contract_payment_method })
+    expect(JSON.stringify(editorMock.rpc.mock.calls)).not.toContain('Egen text')
     expect(editorMock.revalidatePath).toHaveBeenCalledWith('/admin/company-settings/avtalsmallar')
   })
 
   it('saves company B for the owner of B', async () => {
     signIn(OWNER_B, B)
     editorMock.rpc.mockResolvedValueOnce(settingsRow(null, null, 'Faktura'))
-    expect((await saveContractDocumentSettingsAction({ paymentMethod: 'Faktura' })).ok).toBe(true)
+    expect((await saveContractDocumentSettingsAction({})).ok).toBe(true)
     expect(editorMock.rpc.mock.calls[0][1]).toMatchObject({ p_company_id: B, p_actor_user_id: OWNER_B, p_withdrawal_info_url: null })
   })
 
   it.each([['an admin', ADMIN_A, A], ['a member', MEMBER_A, A], ['a member of B', MEMBER_B, B], ['the owner of another company', OWNER_B, A]])(
     'refuses %s before the database is asked', async (_label, userId, companyId) => {
       signIn(userId, companyId)
-      expect(await saveContractDocumentSettingsAction({ paymentMethod: 'Autogiro' }))
+      expect(await saveContractDocumentSettingsAction({}))
         .toEqual({ ok: false, message: OWNER_ONLY_SETTINGS, fieldErrors: {} })
       expect(editorMock.rpc).not.toHaveBeenCalled()
     })
 
   it('explains invalid values in Swedish per setting, before the database is asked', async () => {
     signIn(OWNER_A, A)
-    const result = await saveContractDocumentSettingsAction({ withdrawalInfoUrl: 'http://testkraft.example.se', districtCourt: 'Linköping', paymentMethod: 'x' })
+    const result = await saveContractDocumentSettingsAction({ withdrawalInfoUrl: 'http://testkraft.example.se', districtCourt: 'Linköping' })
     expect(result).toMatchObject({ ok: false, message: 'Rätta de markerade fälten och spara igen.' })
     if (result.ok) return
     expect(result.fieldErrors.withdrawalInfoUrl).toMatch(/^Webbadressen måste vara en fullständig adress som börjar med https:\/\//)
     expect(result.fieldErrors.districtCourt).toMatch(/^Skriv tingsrättens hela namn/)
-    expect(result.fieldErrors.paymentMethod).toMatch(/^Betalningssättet ska vara 2–120 tecken/)
     expect(editorMock.rpc).not.toHaveBeenCalled()
   })
 

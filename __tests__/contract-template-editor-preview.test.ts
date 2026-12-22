@@ -162,7 +162,7 @@ describe('help', () => {
 describe('company settings rules', () => {
   it('trims, clears empty values and accepts what the column constraints accept', () => {
     expect(validateContractDocumentCompanySettings({ withdrawalInfoUrl: '  https://testkraft.example.se/angerratt ',
-      districtCourt: ' Linköpings tingsrätt ', paymentMethod: '' })).toEqual({
+      districtCourt: ' Linköpings tingsrätt ', paymentMethod: 'Egen text' })).toEqual({
       values: { withdrawalInfoUrl: 'https://testkraft.example.se/angerratt', districtCourt: 'Linköpings tingsrätt', paymentMethod: null },
       errors: {},
     })
@@ -176,8 +176,6 @@ describe('company settings rules', () => {
     ['districtCourt', 'Linköping'],
     ['districtCourt', 'tingsrätt'],
     ['districtCourt', 'Linköpings\ttingsrätt'],
-    ['paymentMethod', 'x'],
-    ['paymentMethod', 'F'.repeat(121)],
   ] as const)('refuses %s %j with a Swedish message', (key, value) => {
     const result = validateContractDocumentCompanySettings({ [key]: value })
     const setting = CONTRACT_DOCUMENT_COMPANY_SETTINGS.find((item) => item.key === key)!

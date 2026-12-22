@@ -97,6 +97,7 @@ export default async function CompanySettingsPage() {
               <a href="#company-team" className="rounded-xl border border-slate-300 bg-white px-3 py-2 hover:bg-slate-50">Användare</a>
               <a href="#legal-profile" className="rounded-xl border border-slate-300 bg-white px-3 py-2 hover:bg-slate-50">Juridisk status</a>
               <Link href="/admin/company-settings/avsandare-och-f-skatt" className="rounded-xl border border-slate-300 bg-white px-3 py-2 hover:bg-slate-50">Avsändare och F-skatt</Link>
+              <Link href="/admin/company-settings/betalsatt" className="rounded-xl border border-slate-300 bg-white px-3 py-2 hover:bg-slate-50">Betalsätt</Link>
             </nav>
             <section id="sender-and-f-tax" aria-labelledby="sender-and-f-tax-heading" className="rounded-2xl border border-slate-200 bg-white p-4">
               <h2 id="sender-and-f-tax-heading" className="text-lg font-semibold text-slate-950">Avsändare och F-skatt</h2>

@@ -22,6 +22,7 @@ checksum of every published specification:
 | Customer portal | `docs/openapi/customer-portal-v1.json` | [docs/gridex-customer-portal-api.md](docs/gridex-customer-portal-api.md) | `/developers/customer-portal-api` |
 | Staff | `docs/openapi/staff-v1.json` | [docs/gridex-staff-api.md](docs/gridex-staff-api.md) | `/developers/staff-api` |
 | Staff onboarding | `docs/openapi/staff-onboarding-v1.json` | [docs/staff-api/independent-onboarding.md](docs/staff-api/independent-onboarding.md) | `/developers/staff-api` |
+| Staff payment methods | `docs/openapi/staff-payment-methods-v1.json` | [docs/staff-api/payment-methods.md](docs/staff-api/payment-methods.md) | `/developers/staff-api` |
 | Partner | served by `lib/partner-api/openApi.ts` | — | `/developers/partner-api` |
 
 Tenant onboarding and credentials:

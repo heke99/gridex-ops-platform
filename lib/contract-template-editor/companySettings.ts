@@ -171,12 +171,15 @@ export async function updateContractDocumentCompanySettings(input: {
   if (Object.keys(validation.errors).length) {
     throw new ContractDocumentCompanySettingsError('company_contract_document_settings_invalid', validation.errors)
   }
+  // The payment text is derived from the company's payment methods. The database ignores the value; the current
+  // text is sent so that nothing is cleared where 20261222940000 is not applied yet.
+  const current = await loadContractDocumentCompanySettings(companyId)
   const { data, error } = await rpc('gridex_update_company_contract_document_settings_v1', {
     p_company_id: companyId,
     p_actor_user_id: input.actorUserId,
     p_withdrawal_info_url: validation.values.withdrawalInfoUrl,
     p_district_court: validation.values.districtCourt,
-    p_payment_method: validation.values.paymentMethod,
+    p_payment_method: current.paymentMethod,
   })
   if (error) throw settingsError(error)
   const row = (data ?? {}) as Record<string, unknown>

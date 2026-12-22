@@ -14,6 +14,7 @@
  *
  * Pure module: usable on the server and in tests.
  */
+import { paymentMethodsContractText } from '@/lib/billing/paymentMethods/catalog'
 import { lastDayAfterMonths, addCalendarMonths, poaValidityPeriodText } from '@/lib/customers/poaValidity'
 import { CONTRACT_DOCUMENT_FIELDS, contractFieldAppliesTo, type ContractDocumentValues } from '@/lib/contract-documents/fields'
 import type { ContractSigningEvidence } from '@/lib/contract-documents/state'
@@ -237,7 +238,7 @@ export function buildContractTemplateSampleValues(input: {
       upphor_vid_slut: toggles.timeLimited ? toggles.endsAtTerm : null,
       uppsagningstid: { unit: 'days', days: 30 },
       betalningsvillkor: 30,
-      betalningssatt: 'E-faktura eller autogiro',
+      betalningssatt: paymentMethodsContractText(['bankgiro_ocr', 'direct_debit', 'e_invoice_bank']),
     },
     pris: {
       // Each price is given only for the products its field applies to (the registry decides),
