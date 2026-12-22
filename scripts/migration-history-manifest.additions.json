@@ -614,6 +614,7 @@
     "20261223700000_ediel_smode_claim_binding.sql": "cbe92bba73f4e82c8aaa14c93287792a121dce0e0c55ffa1e2792d21499854e6",
     "20261223700100_ediel_smode_retention.sql": "a1b53e945ab718f2b49e5068df3eb029eebb7d2d84b5c32ac85c991b1aad711a",
     "20261223700200_ediel_smode_repeat_scope.sql": "76dce57a46665eaec4810a1fadc2956d07a7c6c273afe5a4c3f5f296a77aebc0",
-    "20261223700300_ediel_rule_edition_z13s_repeat.sql": "b9bdfe10f773dc3adc543a756497ec9b0ab1f6b7c67e40ba2676fe779d9ccc3c"
+    "20261223700300_ediel_rule_edition_z13s_repeat.sql": "b9bdfe10f773dc3adc543a756497ec9b0ab1f6b7c67e40ba2676fe779d9ccc3c",
+    "20261223700400_ediel_smode_s07_single_decision.sql": "4e4a21175d09e37798b67fb1e51bb6ce417f4b0cf158dc83d136e9beaf0cd094"
   }
 }

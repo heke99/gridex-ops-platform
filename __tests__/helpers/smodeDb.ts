@@ -25,6 +25,7 @@ export const SMODE_MIGRATIONS = [
   'supabase/migrations/20261223700000_ediel_smode_claim_binding.sql',
   'supabase/migrations/20261223700100_ediel_smode_retention.sql',
   'supabase/migrations/20261223700200_ediel_smode_repeat_scope.sql',
+  'supabase/migrations/20261223700400_ediel_smode_s07_single_decision.sql',
 ] as const
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
@@ -83,6 +84,9 @@ export async function createSmodeDb(migrations: readonly string[] = SMODE_MIGRAT
   await db.exec(slice('CREATE FUNCTION public.gridex_normalize_metering_point_id(p_value text)', '\n$$;'))
   await db.exec(slice('CREATE TABLE public.metering_points (', '\n);'))
   await db.exec(slice('CREATE TABLE public.metering_permissions (', '\n);'))
+  const pointKey = 'CREATE UNIQUE INDEX metering_points_company_id_id_uidx ON public.metering_points USING btree (company_id, id);'
+  if (!schema.includes(pointKey)) throw Error('metering_points_company_id_id_uidx')
+  await db.exec(pointKey)
   // Gallringens mål: lagringsbeslutens gravstenar (ur schema.sql) och revisionsloggen. Den riktiga
   // audit_logs fyller aktörs-/korrelationsfälten i en trigger; här bara kolumnerna gallringen skriver.
   await db.exec('CREATE SCHEMA gridex_ediel_retention')
@@ -92,7 +96,10 @@ export async function createSmodeDb(migrations: readonly string[] = SMODE_MIGRAT
   const lockIndex = 'CREATE UNIQUE INDEX ediel_outbox_lock_key_uidx ON public.ediel_outbox USING btree (lock_key);'
   if (!schema.includes(lockIndex)) throw Error('ediel_outbox_lock_key_uidx')
   await db.exec(lockIndex)
-  for (const path of [...RULE_EDITION_MIGRATIONS, ...migrations]) await db.exec(readFileSync(path, 'utf8'))
+  // Sak.S07-prövningarna (regelprövningar) som S-beslutet avgör (20261223700400).
+  for (const path of [...RULE_EDITION_MIGRATIONS, 'supabase/migrations/20261223200100_ediel_rule_reviews.sql', ...migrations]) {
+    await db.exec(readFileSync(path, 'utf8'))
+  }
   // Endast klockan byts: testerna styr serverns tid via en inställning.
   await db.exec(`CREATE OR REPLACE FUNCTION public.gridex_ediel_smode_now_v1() RETURNS timestamptz
     LANGUAGE sql STABLE SET search_path TO '' AS $$ SELECT pg_catalog.current_setting('test.now')::timestamptz $$`)
