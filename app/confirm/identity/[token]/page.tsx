@@ -87,7 +87,7 @@ export default async function IdentityChangeApprovalPage({
         <dd className="font-semibold">{view.contractCount}</dd>
       </dl>
       <p className="mt-4 text-sm leading-6 text-slate-700">
-        Kontrollera att det nya numret stämmer. Godkänner du ändras {label} på kundkontot och avtalen. Redan signerade avtalsdokument sparas oförändrade. Känner du inte igen ändringen, välj Neka.
+        Kontrollera att det nya numret stämmer. Godkänner du ändras {label} på kundkontot{view.contractCount > 0 ? ' och avtalen. Redan signerade avtalsdokument sparas oförändrade' : ''}. Känner du inte igen ändringen, välj Neka.
       </p>
       <p className="mt-3 text-sm leading-6 text-slate-700">
         {isPerson
@@ -101,8 +101,8 @@ export default async function IdentityChangeApprovalPage({
           <input type="checkbox" name="confirm_same_party" value="yes" required className="mt-1" />
           <span>
             {isPerson
-              ? 'Jag är samma person som tecknade avtalen. Det nya personnumret är mitt eget och det gamla var felregistrerat.'
-              : 'Jag företräder samma företag som tecknade avtalen. Det nya organisationsnumret är företagets eget och det gamla var felregistrerat.'}
+              ? `Jag är samma person som ${view.contractCount > 0 ? 'tecknade avtalen' : 'kundkontot gäller'}. Det nya personnumret är mitt eget och det gamla var felregistrerat.`
+              : `Jag företräder samma företag som ${view.contractCount > 0 ? 'tecknade avtalen' : 'kundkontot gäller'}. Det nya organisationsnumret är företagets eget och det gamla var felregistrerat.`}
           </span>
         </label>
         <div className="flex flex-wrap gap-3">

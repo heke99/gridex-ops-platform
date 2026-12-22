@@ -111,6 +111,15 @@ describe('mounted staff customer API', () => {
     expect(JSON.stringify(body)).not.toContain('request-id')
   })
 
+  it('takes the optional same-party attestation as a boolean only', async () => {
+    const { postStaffCustomerIdentityChange } = await import('@/lib/staff-api/customerHandlers')
+    const body = { field: 'personal_number', new_value: '811218-9876', reason: 'Correct number' }
+    await expect(postStaffCustomerIdentityChange(request({ ...body, same_party_confirmed: 'yes' }), params)).rejects.toMatchObject({ code: 'invalid_field' })
+    expect(write).not.toHaveBeenCalled()
+    await postStaffCustomerIdentityChange(request({ ...body, same_party_confirmed: true }), params)
+    expect(identity).toHaveBeenCalledWith(expect.objectContaining({ samePartyConfirmed: true }))
+  })
+
   it('rejects foreign customers before any idempotency claim or mutation', async () => {
     const { ApiInputError } = await import('@/lib/api/strictRequest')
     find.mockRejectedValue(new ApiInputError('Kunden hittades inte.', 'customer_not_found', 404))

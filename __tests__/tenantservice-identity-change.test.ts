@@ -290,7 +290,32 @@ describe('N17: only a correction for the same party, never a takeover', () => {
     expect(await mod.decideIdentityChangeByToken(token, 'reject')).toBe('rejected')
   })
 
-  it('staff API: applied without contracts; with contracts the customer must confirm the same party', async () => {
+  it('staff API without the attestation: never applied at once, the customer approves also without contracts', async () => {
+    const mod = await import('@/lib/customer-service/identityChange')
+    const input = { ...base, samePartyConfirmed: undefined, channel: 'staff_api' as const, apiClientId: 'client-1', newValue: '811218-9876' }
+    db.customers[0].email = null
+    await expect(mod.requestCustomerIdentityChange(input)).rejects.toThrow(/intyga att numret tillhör samma person/)
+    db.customers[0].email = 'kund@example.test'
+    expect(await mod.requestCustomerIdentityChange(input)).toMatchObject({ status: 'pending_customer_approval', contractCount: 0 })
+    expect(db.customers[0].personal_number).toBe('19121212-1212')
+    expect(db.customer_identity_change_requests[0]).toMatchObject({ approval_required: true, affected_contract_count: 0 })
+    expect(String(sent[0].htmlBody) + String(sent[0].textBody)).not.toContain('dina avtal')
+    const token = /\/confirm\/identity\/([0-9a-f]{64})/.exec(String(sent[0].htmlBody))?.[1] as string
+    expect(await renderPage(token)).toContain('samma person som kundkontot gäller')
+    expect(await mod.decideIdentityChangeByToken(token, 'approve', confirmed)).toBe('applied')
+    expect(db.customers[0].personal_number).toBe('19811218-9876')
+  })
+
+  it('staff API with the attestation: applied at once without contracts; an explicit no is refused', async () => {
+    const mod = await import('@/lib/customer-service/identityChange')
+    const input = { ...base, channel: 'staff_api' as const, apiClientId: 'client-1', newValue: '811218-9876' }
+    await expect(mod.requestCustomerIdentityChange({ ...input, samePartyConfirmed: false })).rejects.toMatchObject({ code: 'identity_change_same_party_required' })
+    expect(db.customer_identity_change_requests).toHaveLength(0)
+    expect((await mod.requestCustomerIdentityChange(input)).status).toBe('applied')
+    expect(db.customer_identity_change_events[0]).toMatchObject({ detail: expect.objectContaining({ same_party_confirmed: true }) })
+  })
+
+  it('staff API: with contracts the customer must confirm the same party', async () => {
     db.customer_contracts = [binding]
     const mod = await import('@/lib/customer-service/identityChange')
     const result = await mod.requestCustomerIdentityChange({ ...base, samePartyConfirmed: undefined, channel: 'staff_api', apiClientId: 'client-1', newValue: '811218-9876' })

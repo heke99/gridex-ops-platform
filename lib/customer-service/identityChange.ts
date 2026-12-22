@@ -13,7 +13,8 @@ import { digitsOnly, isValidSwedishOrganizationNumber, isValidSwedishPersonalNum
  *
  * - Every change is a request with an append-only, masked history (customer_identity_change_events)
  *   and an audit_logs row written in the same transaction as the change.
- * - A customer without contracts is changed at once by staff (still audited).
+ * - A customer without contracts is changed at once by staff who confirm the same party (still audited).
+ *   A staff API request without that confirmation is never applied at once: the customer approves.
  * - A customer with contracts must approve: the customer receives an e-mail with a single-use link
  *   that expires (only the SHA-256 of the token is stored). Nothing changes until the customer
  *   approves; declining or letting the link expire leaves the number untouched.
@@ -183,7 +184,7 @@ export function buildIdentityChangePdf(input: {
   return buildLinesPdfBuffer(lines)
 }
 
-/** Staff starts a change. Applies at once without contracts; otherwise e-mails the customer for approval. */
+/** Staff starts a change. Applies at once without contracts when staff confirm the same party; otherwise e-mails the customer for approval. */
 export async function requestCustomerIdentityChange(input: {
   companyId: string
   customerId: string
@@ -191,7 +192,7 @@ export async function requestCustomerIdentityChange(input: {
   newValue: string
   reason: string
   actorUserId: string
-  /** The staff member confirms that the number belongs to the same person or company (OPS form). */
+  /** The staff member confirms that the number belongs to the same person or company. */
   samePartyConfirmed?: boolean
   channel?: 'ops' | 'staff_api'
   apiClientId?: string
@@ -200,9 +201,9 @@ export async function requestCustomerIdentityChange(input: {
   if (reason.length < 3 || reason.length > 500) {
     throw new IdentityChangeError('identity_change_reason_required', 'Ange varför numret ändras (3–500 tecken).')
   }
-  // The published staff API has no field for the confirmation; there the customer's own confirmation
-  // is required as soon as a contract exists.
-  if (input.channel !== 'staff_api' && input.samePartyConfirmed !== true) {
+  // Published staff API clients may leave the confirmation out; then the customer confirms instead.
+  // An explicit "no" is a new party and is refused everywhere.
+  if (input.samePartyConfirmed === false || (input.channel !== 'staff_api' && input.samePartyConfirmed !== true)) {
     throw new IdentityChangeError('identity_change_same_party_required', IDENTITY_CHANGE_NEW_PARTY_MESSAGE)
   }
   const newValue = normalizeIdentityNumber(input.field, input.newValue)
@@ -230,11 +231,13 @@ export async function requestCustomerIdentityChange(input: {
     .in('status', CONTRACT_STATUSES_REQUIRING_APPROVAL)
   if (contractsQuery.error) throw contractsQuery.error
   const contractCount = (contractsQuery.data ?? []).length
-  const approvalRequired = contractCount > 0
+  const approvalRequired = contractCount > 0 || input.samePartyConfirmed !== true
   // The approval e-mail only ever goes to the e-mail address on the customer card.
   const recipient = customer.email?.trim().toLowerCase() || null
   if (approvalRequired && !recipient) {
-    throw new IdentityChangeError('identity_change_email_missing', 'Kunden har avtal men ingen e-postadress på kundkortet. Lägg till kundens e-post innan numret kan ändras.')
+    throw new IdentityChangeError('identity_change_email_missing', contractCount > 0
+      ? 'Kunden har avtal men ingen e-postadress på kundkortet. Lägg till kundens e-post innan numret kan ändras.'
+      : 'Kunden behöver godkänna ändringen men har ingen e-postadress på kundkortet. Lägg till kundens e-post, eller intyga att numret tillhör samma person eller företag.')
   }
 
   const token = approvalRequired ? randomBytes(32).toString('hex') : null
@@ -291,12 +294,12 @@ export async function requestCustomerIdentityChange(input: {
     const label = input.field === 'personal_number' ? 'personnummer' : 'organisationsnummer'
     const party = input.field === 'personal_number' ? 'person' : 'företag'
     const html = `<p>Hej${customerName ? ` ${escapeHtml(customerName)}` : ''},</p>
-<p>${escapeHtml(companyName)} har fått en begäran om att ändra ${label} på ditt kundkonto och dina avtal. Vad som ska ändras står i bifogad PDF.</p>
+<p>${escapeHtml(companyName)} har fått en begäran om att ändra ${label} på ditt kundkonto${contractCount > 0 ? ' och dina avtal' : ''}. Vad som ska ändras står i bifogad PDF.</p>
 <p>Ändringen rättar ett felregistrerat nummer för samma ${party}. Avtalen kan inte föras över till ${party === 'person' ? 'en annan person' : 'ett annat företag'} på det här sättet.</p>
 <p>Ändringen görs bara om du godkänner den:</p>
 <p><a href="${approvalUrl}">Granska och godkänn ändringen</a></p>
 <p>Länken gäller i ${IDENTITY_APPROVAL_TTL_HOURS} timmar och kan bara användas en gång. Om du inte känner igen ändringen kan du neka den via länken eller kontakta ${escapeHtml(companyName)}.</p>`
-    const text = `${companyName} har fått en begäran om att ändra ${label} på ditt kundkonto och dina avtal (se bifogad PDF). Ändringen rättar ett felregistrerat nummer för samma ${party}; avtalen förs inte över till någon annan. Ändringen görs bara om du godkänner den: ${approvalUrl} (gäller i ${IDENTITY_APPROVAL_TTL_HOURS} timmar).`
+    const text = `${companyName} har fått en begäran om att ändra ${label} på ditt kundkonto${contractCount > 0 ? ' och dina avtal' : ''} (se bifogad PDF). Ändringen rättar ett felregistrerat nummer för samma ${party}; avtalen förs inte över till någon annan. Ändringen görs bara om du godkänner den: ${approvalUrl} (gäller i ${IDENTITY_APPROVAL_TTL_HOURS} timmar).`
     await queueAndTrySendTenantEmail({
       companyId: input.companyId,
       customerId: input.customerId,
