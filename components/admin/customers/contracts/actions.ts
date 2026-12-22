@@ -14,7 +14,7 @@ import { breakFeeProblem } from '@/lib/pricing/breakFeePolicy'
 import { checkSupplierTermination, supplierTerminationRefusal } from '@/lib/customer-contracts/supplierTermination'
 import { databaseRefusal, DatabaseRefusalError } from '@/lib/errors/databaseRefusals'
 import { toInternalContractCreateError } from '@/lib/customer-contracts/internalPublicationRpcError'
-import { registerSalesChannelFromForm, salesChannelFormProblem } from '@/lib/customer-contracts/salesChannelStore'
+import { readUploadedAgreementSalesChannel, registerSalesChannelFromForm, salesChannelFormProblem } from '@/lib/customer-contracts/salesChannelStore'
 import { salesChannelErrorFrom } from '@/lib/customer-contracts/salesChannel'
 import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
 import { importSignedAgreementForContractWithCopy } from '@/lib/customer-contracts/importSignedAgreement'
@@ -372,7 +372,7 @@ async function completeContractSigningChoice(input: {
     let message = SIGNED_AGREEMENT_IMPORTED_MESSAGE
     let imported: Awaited<ReturnType<typeof importSignedAgreementForContractWithCopy>> | null = null
     try {
-      await registerSalesChannelFromForm(input.form, { ...input, method: 'uploaded_agreement', signedOn: input.choice.signedDate })
+      const salesChannel = await readUploadedAgreementSalesChannel(input.form, { ...input, signedOn: input.choice.signedDate })
       imported = await importSignedAgreementForContractWithCopy({
         companyId: input.companyId,
         customerId: input.customerId,
@@ -383,6 +383,7 @@ async function completeContractSigningChoice(input: {
         declaredSignedDate: input.choice.signedDate,
         dynamicPriceConsentConfirmed: input.dynamicPriceConsentConfirmed,
         actorUserId: input.actorUserId,
+        salesChannel,
       })
     } catch (error) {
       console.error('[contracts] signed agreement import failed', {

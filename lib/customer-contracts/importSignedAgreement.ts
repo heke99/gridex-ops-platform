@@ -3,6 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 
 import { signedAgreementDocumentTiming } from "@/lib/customer-contracts/signingMethod";
+import type { SalesChannelRegistration } from "@/lib/customer-contracts/salesChannel";
 import { requireFrozenFeesForSigning } from "@/lib/customer-contracts/frozenFeeGate";
 import { saveCustomerAuthorizationDocument } from "@/lib/operations/db";
 import { confirmStaffDynamicPriceConsentForImport } from "@/lib/customer-legal/dynamicPriceConsent";
@@ -95,6 +96,8 @@ export type SignedAgreementImportInput = {
   /** Staff confirmation that the signed agreement contains the dynamic-price consent. */
   dynamicPriceConsentConfirmed: boolean;
   actorUserId: string;
+  /** How the agreement was sold; the import registers it in its own transaction. */
+  salesChannel: SalesChannelRegistration;
   /** Where the upload was made; default admin_contract_create (earlier behaviour). */
   channel?: SignedAgreementImportChannel;
 };
@@ -201,6 +204,7 @@ async function importAndConfirmSignedAgreement(input: SignedAgreementImportInput
         source: "customer_intake",
         documentRole: "signed_agreement",
         channel,
+        salesChannelRegistration: input.salesChannel,
         ...timing.metadata,
       },
     });

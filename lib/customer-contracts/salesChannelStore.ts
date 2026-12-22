@@ -60,6 +60,19 @@ export async function registerSalesChannelFromForm(form: SalesChannelForm, input
 }
 
 /**
+ * The statement for an uploaded signed agreement, checked but not stored: it follows the document
+ * into the import, which registers it in the same transaction (20261222993000). A refused import
+ * then leaves the earlier registration, and the customer's signing link, as they were.
+ */
+export async function readUploadedAgreementSalesChannel(form: SalesChannelForm, input: {
+  companyId: string; customerId: string; signedOn: string | null
+}): Promise<SalesChannelRegistration> {
+  return parseSalesChannelForm(form, {
+    method: 'uploaded_agreement', customerKind: await readSalesChannelCustomerKind(input.companyId, input.customerId), signedOn: input.signedOn,
+  })
+}
+
+/**
  * What stops the sale from being registered, checked before a contract is created; null when
  * nothing does. A draft needs no channel yet.
  */

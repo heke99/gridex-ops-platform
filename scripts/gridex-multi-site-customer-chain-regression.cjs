@@ -75,7 +75,7 @@ assert(
   'actions.ts: delegates saveCustomerSiteAction to its owner'
 )
 assert(
-  /export async function saveCustomerSiteAction\([\s\S]*?customer_id:\s*customerId,[\s\S]*?await saveCustomerSite\(supabase, parsed\)/.test(siteActions),
+  /export async function saveCustomerSiteAction\([\s\S]*?customer_id:\s*customerId,[\s\S]*?await saveCustomerSite\(supabase, parsed[,)]/.test(siteActions),
   'saveCustomerSiteAction links the saved site to the existing customer_id'
 )
 

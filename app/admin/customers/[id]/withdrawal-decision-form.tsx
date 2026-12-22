@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { withdrawalDecisionHref } from '@/lib/customer-contracts/withdrawalDecision'
 import { formatStatusLabel } from '@/lib/ui/format'
 
 type WithdrawalUnderlay = {
@@ -94,7 +95,7 @@ export function WithdrawalDecisionForm({
       const loaded = await previewAction(customerId, contractId, intentId)
       if (request === currentRequest.current) setPreview(loaded)
     } catch {
-      if (request === currentRequest.current) setPreviewError('Omfattningen kunde inte läsas. Kontrollera att avtalet, anläggningen och mätpunkten fortfarande hör ihop.')
+      if (request === currentRequest.current) setPreviewError('Omfattningen kunde inte läsas. Saknar avtalet anläggning eller mätpunkt registrerar du ångern på avtalet, under fliken Avtal och rubriken Ånger.')
     } finally {
       if (request === currentRequest.current) setLoading(false)
     }
@@ -146,7 +147,7 @@ export function WithdrawalDecisionForm({
                   )}
                 </div>
                 {preview.impact.requiresFollowUp
-                  ? <p>Granska den anslutna leverantörsprocessen innan du registrerar avtalsstoppet.</p>
+                  ? <p>Avtalet har ett leverantörsbyte eller en leverans. Registrera ångern på avtalet i stället, under fliken Avtal och rubriken Ånger. Där stoppas bytet.</p>
                   : <p>Ett ångerärende och en bekräftelseavsikt sparas när beslutet registreras.</p>}
               </section>
             ) : null}
@@ -158,7 +159,7 @@ export function WithdrawalDecisionForm({
             disabled={saving || (isContract && !preview?.receipt)} onChange={event => setConfirmed(event.target.checked)} className="mt-1" />
           <span>Jag bekräftar att kunden uttryckligen har ångrat avtalet och att relevanta flöden ska stoppas.</span>
         </label>
-        {currentResult?.message ? <p role="alert" className="text-sm text-amber-950">{currentResult.message}</p> : null}
+        {currentResult?.message ? <p role="alert" className="text-sm text-amber-950">{currentResult.message}{isContract ? <> <a href={withdrawalDecisionHref(customerId)} className="font-semibold underline">Öppna kundens avtal</a></> : null}</p> : null}
         {saved ? <p role="status" className="text-sm text-slate-700">Ångern har registrerats.</p> : null}
         <button type="submit" disabled={saving || (isContract && !preview?.receipt) || saved}
           className="rounded-2xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50">

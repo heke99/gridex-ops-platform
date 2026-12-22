@@ -37,6 +37,7 @@ import { END_CONTRACTS_FIRST_MESSAGE, rejectionStoppedByComplaint, supplierTermi
 import { assessWithdrawal } from "@/lib/customer-cases/engine"
 import { stockholmDateTimeInputToUtc } from "@/lib/time/stockholm"
 import type { ContractWithdrawalPreview } from "./withdrawal-decision-form"
+import { decideContractWithdrawal } from '@/lib/customer-contracts/withdrawalDecisionStore'
 import { formValue, insertAuditLog, normalizeDateOrNull, normalizePartnerExportKind, normalizePriceAreaOrNull, toBoolean } from './actions.part-1'
 
 export async function createPartnerExportAction(
@@ -401,7 +402,7 @@ const STAFF_DATE = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockhol
  * for the same contract, so staff continue there instead of registering again.
  */
 async function openWithdrawalCaseMessage(companyId: string, customerId: string, contractId: string): Promise<string> {
-  const base = "Avtalet har redan ett öppet ångerärende. Registrera inte ångern igen; fortsätt i det öppna ärendet.";
+  const base = "Avtalet har redan ett öppet ångerärende. Registrera inte ångern igen; besluta om ångern gäller på avtalet, under Ånger.";
   try {
     const { data, error } = await tenantSelect(companyId, "customer_cases", "id,title,created_at")
       .eq("customer_id", customerId)
@@ -416,7 +417,7 @@ async function openWithdrawalCaseMessage(companyId: string, customerId: string, 
     const opened = typeof open.created_at === "string" && !Number.isNaN(Date.parse(open.created_at))
       ? ` öppnat ${STAFF_DATE.format(new Date(open.created_at))}` : "";
     const title = typeof open.title === "string" && open.title.trim() ? ` "${open.title.trim()}"` : "";
-    return `Avtalet har redan ett öppet ångerärende${title}${opened}. Registrera inte ångern igen; fortsätt i ärendet: /admin/customer-cases/${open.id}`;
+    return `Avtalet har redan ett öppet ångerärende${title}${opened}. Registrera inte ångern igen; besluta om ångern gäller på avtalet, under Ånger.`;
   } catch {
     return base;
   }
@@ -583,6 +584,9 @@ export async function registerCustomerLifecycleDecisionAction(
   const conflictingContractSites = primaryContractSite && legacyContractSite && primaryContractSite !== legacyContractSite;
   const reviewTab = guard.isPlatformAdmin || guard.permissions.includes("contracts.read") ? "contracts" : "legal-readiness";
   const contractReviewPath = `/admin/customers/${encodeURIComponent(customer.id)}?tab=${reviewTab}#${reviewTab}`;
+  if (selectedContractId && decisionType === "withdrawal" && (conflictingContractSites || !contractSite || !contractMeter)) {
+    throw new ContractWithdrawalReviewError("Avtalet saknar en entydig anläggning eller mätpunkt. Registrera ångern på avtalet i stället, under Ånger.");
+  }
   if (selectedContractId && (conflictingContractSites || !contractSite || !contractMeter)) {
     // The case stop code may otherwise broaden an incomplete location to site or customer scope.
     redirect(contractReviewPath);
@@ -639,7 +643,7 @@ export async function registerCustomerLifecycleDecisionAction(
       throw new ContractWithdrawalReviewError("Omfattningen har ändrats. Förhandsvisa avtalsstoppet igen och bekräfta de aktuella uppgifterna.");
     }
     if (error?.code === "23514" && error.message === "contract_withdrawal_followup_required") {
-      throw new ContractWithdrawalReviewError("Avtalet har en ansluten leverantörsprocess. Levereras el redan enligt avtalet registrerar du ångern på avtalet på kundkortet, under Ånger av levererat avtal. Granska annars ärendet innan du registrerar ett avtalsstopp.");
+      throw new ContractWithdrawalReviewError("Avtalet har en ansluten leverantörsprocess. Registrera ångern på avtalet i stället, under Ånger. Då stoppas bytet, och är ångern inom fristen avslutas avtalet direkt.");
     }
     if (error?.code === "23505" && error.message === "contract_withdrawal_case_already_open") {
       throw new ContractWithdrawalReviewError(await openWithdrawalCaseMessage(companyId, customerId, selectedContractId));
@@ -648,6 +652,12 @@ export async function registerCustomerLifecycleDecisionAction(
     const receipt = data as { caseId?: unknown; heldUnderlays?: unknown; existing?: unknown } | null;
     if (receipt?.caseId !== intentId || typeof receipt.heldUnderlays !== "number" || typeof receipt.existing !== "boolean") {
       throw new Error("Avtalsstoppets kvitto kunde inte verifieras.");
+    }
+    // The contract is ended. The decision closes the case and creates the repayment of what the customer has paid (2 kap. 14 §).
+    try {
+      await decideContractWithdrawal({ companyId, customerId, contractId: selectedContractId, decision: "valid", reason: reason.length < 3 ? defaultReason : reason.slice(0, 500), actorUserId: actor.id });
+    } catch (decisionError) {
+      console.error("[contract-withdrawal] case saved but not decided", { contractId: selectedContractId, error: (decisionError as { message?: string } | null)?.message ?? String(decisionError) });
     }
     revalidatePath(`/admin/customers/${customerId}`);
     revalidatePath("/admin/customer-cases");

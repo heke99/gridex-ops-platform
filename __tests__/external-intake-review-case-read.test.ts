@@ -49,6 +49,7 @@ function table(name: string) {
 }
 
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/external-contracts/publicFormRateLimit', () => ({ assertExternalContractRateLimit: async () => undefined }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (name: string) => table(name) } }))
 vi.mock('@/lib/audit/actionLogger', () => ({ logUsageEvent: async (event: Record<string, unknown>) => { state.events.push(event) } }))
 vi.mock('@/lib/customers/matchingService', () => ({

@@ -692,7 +692,7 @@
     "20261222981000_supply_contract_change_withdrawal.sql": "5f42612051668f636b87308a2346a9c3f2b204ed7a998169b79c7fb9c2a2c26f",
     "20261222985000_renewal_price_invoice_timeline.sql": "bafc77fee7b00bb685b2eadea87dc53cff2039709a355f912799c17d367b6585",
     "20261222991000_api_contract_sales_channel.sql": "b34ec3b4a74b4d8a4932f8d9d41a6aa8008ce10a523ccce44b146bae822c3958",
-    "20261222982000_withdrawal_after_supply_start.sql": "f9a8ad31982817d1e6bf09fd925c21d515cccbee3d6354b25dcc1e324be34b15",
+    "20261222982000_withdrawal_after_supply_start.sql": "80f26d1f5b1c4a272b0d69d97bdf3d7328b5567ff75236575d492a26e1dfd86a",
     "20261222923000_withdrawal_revokes_contract_poa.sql": "a61975725759a0b24fb191f50a661134f7964b84d2c93ceac3865c25aaac7369",
     "20261222924000_staff_estate_and_social_services_cases.sql": "2e94269cd51f6842308f5ef68c9f226601ecb3f0a42ae434d54997127549fdb1",
     "20261222891000_mixed_invoice_file_individual_rows_and_credit.sql": "a9bc8280a1ac526fda531081f350492bb7c96bce4214e35316722b8f6584efe9",
@@ -702,6 +702,14 @@
     "20261222911000_legal_text_version_identity_and_audit.sql": "fd86b4fd6e21b00da7ed45b73aec84c2d71f10cd1e5bab59f3e0b2250d0135e3",
     "20261222912000_legal_text_choice_per_product.sql": "3adc5ba189b14fdd2a33e75a7add2385cbea7d7c552fa14bcf7db0f70ef099ce",
     "20261222965000_manual_invoice_lines.sql": "4ab033acf5ca54172b52e6a3f5f24a2707cc0dd57c5f350a70caab8335ac21f4",
-    "20261222943500_company_operations_facts.sql": "bbe3c775f7be890b3679a8f431d7263a237780548dd1c9ed0041f55b43b029c0"
+    "20261222943500_company_operations_facts.sql": "bbe3c775f7be890b3679a8f431d7263a237780548dd1c9ed0041f55b43b029c0",
+    "20261222991500_withdrawal_text_with_company_addendum.sql": "1eeab2c9078d92d63fadc2dfde00cfaa9a7a5a0fabbb0a484242b12d95f56ef6",
+    "20261222991600_company_activation_message_neutral_law.sql": "69184338d77c05a84dd9c291613cfdd492dcd99b59f96d4192ab6724c8f95754",
+    "20261222993000_uploaded_agreement_registers_channel_with_import.sql": "37055d239917dc47045f92a37e1e5de2aa144c109f9d483273998bd6a60d59c6",
+    "20261222993100_public_application_form_rate_limit.sql": "3ff1e32007d08a7e76dee4d035d4ad426d7a3828e345493356b4b4d62dcb6677",
+    "20261222992000_customer_withdrawal_decision.sql": "80c1c5839c8294b72387c1ac2d81164ac29b230edabe2ec5f48efddbdbb8e755",
+    "20261222995000_contract_state_trigger_without_schema_access.sql": "7a11243805d5e3276f17e3dc6eed8223b3461db55cf5644e037ede69d3e1e069",
+    "20261222995100_customer_refunds.sql": "4e01a0f5c5c23f9b455dfed0aa69c97d38602dcbf8b368e54bab89e035efb5d3",
+    "20261222995200_credit_follows_customer_to_next_invoice.sql": "0b3c6f96e4612a50342ae02f85a59e2b4b4f5dcac5db45ebb87a08204d4a8b6e"
   }
 }
