@@ -158,7 +158,7 @@ Från dokumentation `2026-12-22.1`. Lagen kräver att kunden får tydlig informa
 
 **Saknas intyget blir avtalet inte bindande.** Ansökan tas ändå emot. Svaret har `contract_signature.status: customer_signature_required` och `next_step: sign_contract`. Gridex mejlar kunden en länk där kunden läser och signerar avtalet. Länken gäller i 14 dagar. Inget leverantörsbyte startar innan kunden har signerat.
 
-`contract_signature.reason` säger varför: `not_available` (offerten saknar informationen), `not_stated` (inget intyg skickades), `other_information` (fel `sha256`), `other_button` (fel knapptext) eller `invalid_time` (`shown_at` saknas eller ligger efter kundens godkännande).
+`contract_signature.reason` säger varför: `not_available` (offerten saknar informationen), `not_stated` (inget intyg skickades), `other_information` (fel `sha256`), `other_button` (fel knapptext), `invalid_time` (`shown_at` saknas eller ligger efter kundens godkännande) eller `identity_not_confirmed` (uppgifterna matchar en befintlig kund, men den som ansöker är inte inloggad som kunden; länken skickas då till e-postadressen som redan finns på kunden, aldrig till adressen i ansökan).
 
 Är listan `missing_company_details` inte tom saknar elbolaget uppgifter om sig självt, till exempel telefonnummer. Elbolaget fyller i dem i Gridex under bolagets inställningar.
 
