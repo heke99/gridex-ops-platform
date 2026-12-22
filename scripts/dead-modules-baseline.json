@@ -1,5 +1,0 @@
-{
-  "description": "lib/ modules without importers. Empty, and it stays empty; see scripts/check-dead-modules.cjs. Modules loaded by file path at run time are documented in RUNTIME_PATH_EXCEPTIONS there, not here.",
-  "maxEntries": 0,
-  "entries": []
-}

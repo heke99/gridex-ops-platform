@@ -1,4 +1,0 @@
-{
-  "$comment": "Documented, time-boxed exceptions for the production dependency audit gate. Each entry names one GitHub advisory and one package. An expired entry no longer suppresses anything, so the gate turns red again on its own. Only add an entry when no fixed release exists and the vulnerable code path is shown to be unused.",
-  "exceptions": []
-}

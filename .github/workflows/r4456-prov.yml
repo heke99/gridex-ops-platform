@@ -1,0 +1,92 @@
+name: R44.5.6 selected tests
+# Runs the test files listed in prov.json on the exact commit named there. Only for this branch, which is never merged.
+# No secrets, no hosted project.
+on:
+  push:
+    branches: ['claude/r4456-prov']
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.p.outputs.sha }}
+      shards: ${{ steps.p.outputs.shards }}
+      typecheck: ${{ steps.p.outputs.typecheck }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, re
+          c = json.load(open('prov.json'))
+          assert re.fullmatch(r'[0-9a-f]{40}', c['sha'])
+          assert all(re.fullmatch(r'(__tests__|scripts)/[A-Za-z0-9_./-]+\.test\.tsx?', f) for f in c['files'])
+          n = int(c['shards'])
+          print('sha=' + c['sha'])
+          print('shards=' + json.dumps([{'i': i, 'n': n} for i in range(1, n + 1)] if c['files'] else []))
+          print('typecheck=' + ('true' if c.get('typecheck') else 'false'))
+          PY
+  prov:
+    needs: plan
+    if: needs.plan.outputs.shards != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        s: ${{ fromJson(needs.plan.outputs.shards) }}
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+      SHA: ${{ needs.plan.outputs.sha }}
+      I: ${{ matrix.s.i }}
+      N: ${{ matrix.s.n }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: plan }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ needs.plan.outputs.sha }}', fetch-depth: 0, path: src }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: src/package-lock.json }
+      - run: npm ci
+        working-directory: src
+      - name: Run selected tests
+        working-directory: src
+        run: |
+          set -uo pipefail
+          test "$(git rev-parse HEAD)" = "$SHA"
+          mapfile -t F < <(python3 -c "import json; [print(f) for f in json.load(open('../plan/prov.json'))['files']]")
+          code=0; npx vitest run "${F[@]}" --shard="$I/$N" --passWithNoTests --reporter=default --reporter=json --outputFile=../r.json > ../log.txt 2>&1 || code=$?
+          grep -vE '^\s*$' ../log.txt | tail -c 150000
+          echo "PROV-RESULTAT-START"
+          python3 - <<'PY'
+          import json, re
+          try: d = json.load(open('../r.json'))
+          except Exception as e: print('PROV ingen rapport', e); raise SystemExit
+          print('PROV %d filer, %d ok, %d fel, %d hoppade' % (len(d['testResults']), d['numPassedTests'], d['numFailedTests'], d['numPendingTests']))
+          clean = lambda s: re.sub(r'\x1b\[[0-9;]*m', '', s).replace('\n', ' ')[:700]
+          for r in d['testResults']:
+              if r['status'] != 'passed':
+                  print('PROV FEL', r['name'].split('/src/')[-1], clean(r.get('message') or ''))
+                  for a in r['assertionResults']:
+                      if a['status'] == 'failed': print('PROV   -', a['fullName'][:260], '|', clean((a['failureMessages'] or [''])[0]))
+          PY
+          exit "$code"
+  typecheck:
+    needs: plan
+    if: needs.plan.outputs.typecheck == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NODE_OPTIONS: --max-old-space-size=12288
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ needs.plan.outputs.sha }}' }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Type check
+        run: |
+          set -uo pipefail
+          code=0; for s in typecheck typecheck:tests; do npm run -s "$s" > "../$s.txt" 2>&1 || code=1; echo "PROV-RESULTAT-START"; echo "PROV $s: $(grep -c 'error TS' "../$s.txt") fel"; grep 'error TS' "../$s.txt" | head -40 | sed 's/^/PROV   - /'; done
+          exit "$code"

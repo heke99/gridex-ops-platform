@@ -1,0 +1,9 @@
+{
+ "sha": "5bfb0caecb2d8cd8669eaa41fa9494c6752d7c5a",
+ "shards": 1,
+ "typecheck": false,
+ "files": [
+  "__tests__/ediel-r443-disconnect-assessment.test.ts",
+  "__tests__/ediel-s3-uppsagning-anmalan.test.ts"
+ ]
+}
