@@ -123,7 +123,7 @@ function sameTime(a: string, b: string) {
 }
 
 const confirmationOf = (evidence: Z03lEvidence) =>
-  evidence.confirmations.find(row => evidence.sentAt !== null && micros(row.receivedAt) >= micros(evidence.sentAt)) ?? null
+  evidence.confirmations.find(row => evidence.sentAt !== null) ?? null
 
 type Issue = { key: string, result: SwitchT24Result, status?: RuleReviewStatus, alarm?: SwitchT24Alarm }
 
