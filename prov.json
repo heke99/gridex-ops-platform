@@ -1,23 +1,9 @@
 {
- "sha": "4d67447af56ad892f7fc40a857cd3c8a4340af4c",
- "shards": 2,
+ "sha": "d79ea0e2d0be607498ed0ff63ab09ca078644bd9",
+ "shards": 1,
  "typecheck": false,
  "files": [
-  "__tests__/ediel-r443-metering-deadline-reviews.test.ts",
-  "__tests__/r4456-mut-fakta-klass.test.ts",
-  "__tests__/r4456-mut-fakta-utgava.test.ts",
-  "__tests__/r4456-mut-fakta-z03l.test.ts",
-  "__tests__/r4456-mut-helt-klass.test.ts",
-  "__tests__/r4456-mut-helt-utgava.test.ts",
-  "__tests__/r4456-mut-helt-z03l.test.ts",
-  "__tests__/r4456-mut-last-utgava.test.ts",
-  "__tests__/r4456-mut-oppna-utgava.test.ts",
-  "__tests__/r4456-mut-ref-utgava.test.ts",
-  "__tests__/r4456-mut-samma-utgava.test.ts",
-  "__tests__/r4456-mut-utfall-klass.test.ts",
-  "__tests__/r4456-mut-utfall-utgava.test.ts",
-  "__tests__/r4456-mut-utfall-z03l.test.ts",
-  "__tests__/r4456-rule-edition-side-by-side.test.ts"
+  "__tests__/g1-233-sql.test.ts"
  ],
  "native": []
 }
