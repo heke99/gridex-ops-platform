@@ -89,7 +89,7 @@ export function prodatDateIsInterval(field: string, segments: readonly Segment[]
   const matches = (prodatDateRuleScopes(field, segments, una)[0] ?? []).filter(row => row.tag === 'DTM' && segmentComposite(row, 1, una)[0] === qualifier)
   if (matches.length !== 1 || segmentElementCount(matches[0], una) !== 1) return false
   const [, value = '', format = '', ...extra] = segmentComposite(matches[0], 1, una)
-  const length = format === '719' ? 12 : format === '718' ? 8 : 0
+  const length = format === '719' ? 12 : 0
   if (!length || extra.length || value.length !== length * 2) return false
   const from = value.slice(0, length), to = value.slice(length), real = length === 12 ? isProdatCalendarMinute : isProdatCalendarDate
   return real(from) && real(to) && from < to
