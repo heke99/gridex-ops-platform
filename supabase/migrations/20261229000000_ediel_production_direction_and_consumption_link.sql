@@ -6,14 +6,13 @@ SET statement_timeout = '120s';
 
 ALTER TABLE public.metering_points
  ADD COLUMN consumption_point_reference text,
- ADD COLUMN consumption_metering_point_id uuid;
-COMMENT ON COLUMN public.metering_points.consumption_point_reference IS 'PRODAT field 319 exactly as received: the consumption facility a production point belongs to. Never an identity of this row.';
-COMMENT ON COLUMN public.metering_points.consumption_metering_point_id IS 'The same company''s consumption point named by consumption_point_reference, when it is registered.';
-ALTER TABLE public.metering_points
+ ADD COLUMN consumption_metering_point_id uuid,
  ADD CONSTRAINT metering_points_company_consumption_point_fk FOREIGN KEY (company_id, consumption_metering_point_id)
   REFERENCES public.metering_points(company_id, id) ON DELETE SET NULL (consumption_metering_point_id),
  ADD CONSTRAINT metering_points_consumption_point_check CHECK (consumption_metering_point_id IS NULL
   OR (company_id IS NOT NULL AND consumption_metering_point_id <> id AND consumption_point_reference IS NOT NULL));
+COMMENT ON COLUMN public.metering_points.consumption_point_reference IS 'PRODAT field 319 exactly as received: the consumption facility a production point belongs to. Never an identity of this row.';
+COMMENT ON COLUMN public.metering_points.consumption_metering_point_id IS 'The same company''s consumption point named by consumption_point_reference, when it is registered.';
 CREATE INDEX metering_points_company_consumption_point_idx ON public.metering_points USING btree (company_id, consumption_metering_point_id)
  WHERE (consumption_metering_point_id IS NOT NULL);
 CREATE INDEX metering_points_company_consumption_reference_idx ON public.metering_points
