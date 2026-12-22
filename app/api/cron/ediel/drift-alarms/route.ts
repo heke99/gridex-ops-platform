@@ -74,7 +74,9 @@ async function runSModeEndWatchSweep(environments: Array<'test' | 'production'>)
     const { runDefaultSModeEndWatch } = await import('@/lib/ediel/energySharing/sModeEndWatch')
     return await runDefaultSModeEndWatch(environments)
   } catch (error) {
-    return { skipped: null, runs: [], error: error instanceof Error ? error.message : 'ediel_smode_watch_failed' }
+    // Orsaken stannar i serverloggen; svaret bär bara en felkod.
+    console.error('[ediel-drift-alarms] s-mode watch failed', { reason: error instanceof Error ? error.message : 'unknown' })
+    return { skipped: null, runs: [], error: 'ediel_smode_watch_failed' }
   }
 }
 

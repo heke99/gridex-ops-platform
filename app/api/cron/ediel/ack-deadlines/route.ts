@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
     // Rad 230 (PROV.A27): bevakningarna för osäker leverans prövas mot sina avtalsfrister.
     // Ett fel där får inte dölja kvittensklockornas resultat.
     const withdrawals = await advanceWithdrawalWatches({ limit: 100 }).catch((error: unknown) => {
-      console.error('[ediel-ack-deadlines] withdrawal watches failed', { error: error instanceof Error ? error.message : 'unknown' })
+      console.error('[ediel-ack-deadlines] withdrawal watches failed', { reason: error instanceof Error ? error.message : 'unknown' })
       return null
     })
     const degraded = result.readFailures.length > 0 || Boolean(result.historyFailures?.length) || result.unboundTimers === null || !withdrawals || withdrawals.failed > 0
