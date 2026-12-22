@@ -177,6 +177,8 @@ const REFUSALS: Record<string, Entry> = {
   withdrawal_settlement_not_found: 'Det finns inget beslut att ta för avtalet. Ladda om kundkortet och kontrollera att ångern är registrerad.',
 
   // Refunds and credits
+  contract_metering_point_contract_missing: 'Avtalet hittades inte för kunden. Ladda om kundkortet.',
+  contract_metering_point_forbidden: 'Du saknar behörighet att ändra kundens avtal.',
   customer_refund_amount_mismatch: 'Beloppet stämmer inte med återbetalningen. Betala ut hela beloppet och ange det som det står på kundkortet.',
   customer_refund_changed: 'Det finns redan en återbetalning för samma sak med ett annat belopp. Ladda om kundkortet och kontrollera den.',
   customer_refund_credit_already_deducted: 'Kreditnotan är redan avdragen på en faktura och kan inte också betalas ut.',
