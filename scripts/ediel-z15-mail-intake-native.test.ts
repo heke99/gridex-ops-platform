@@ -30,11 +30,13 @@ afterEach(()=>{
   WHERE company_id=${lit(company)} AND status NOT IN('completed','failed') RETURNING 1) SELECT to_jsonb(count(*)) FROM closed`)
 })
 
+/** One account receives and answers: a CONTRL may only leave from the mailbox that got the original. */
+function sendAs(address:string){vi.stubEnv('EDIEL_SMTP_FROM',address);vi.stubEnv('EDIEL_SMTP_USER',address)}
 function mailbox(f:Fixture){
- const smtp=edielSmtpConfig()
- expect(sql(`WITH changed AS (UPDATE public.ediel_route_profiles SET application_reference=${lit(f.app)},mailbox=${lit(smtp.from)},smtp_host=${lit(smtp.host)},smtp_port=${lit(smtp.port)}
+ const inbox=seedPollMailbox(f.ids.company),smtp=edielSmtpConfig()
+ expect(sql(`WITH changed AS (UPDATE public.ediel_route_profiles SET application_reference=${lit(f.app)},mailbox=${lit(inbox.address)},smtp_host=${lit(smtp.host)},smtp_port=${lit(smtp.port)}
   WHERE id=${lit(f.ids.ackProfile)} AND company_id=${lit(f.ids.company)} RETURNING 1) SELECT to_jsonb(count(*)) FROM changed`)).toBe(1)
- return seedPollMailbox(f.ids.company)
+ return inbox
 }
 async function activeV():Promise<Active>{
  const f=await seed('V');companies.push(f.ids.company)
@@ -73,18 +75,23 @@ const z15=(a:Active,variant:Variant,reason=variant==='VH'?'B77':variant==='C'?'E
 async function mail({f,inbox}:Active,raw:string){
  const client=inbox.imapClient();await client.connect()
  try{await client.append('INBOX',inbox.edifactMail({messageId:`${randomUUID()}@example.invalid`,edifact:raw}),[],new Date())}finally{await client.logout()}
- return poll(f,inbox.mailboxId)
+ return poll({f,inbox})
 }
-const poll=(f:Fixture,mailboxId:string)=>runInboundEdielMailEngine({companyId:f.ids.company,environment:'test',mailboxId,force:true,actorUserId:f.ids.actor,
+async function poll({f,inbox}:Pick<Active,'f'|'inbox'>){
+ const before=edielSmtpConfig().from
+ sendAs(inbox.address)
  // The deployed test mailbox only stores and acknowledges; the native proof runs the business effect.
- allowTestEnvironmentBusinessEffects:true})
-type State={sources:{id:string;raw:string;profile:string;status:string}[];answers:{family:string;outcome:string;source:string}[];outbox:number;jobs:{status:string;error:string|null}[]}
+ try{return await runInboundEdielMailEngine({companyId:f.ids.company,environment:'test',mailboxId:inbox.mailboxId,force:true,actorUserId:f.ids.actor,allowTestEnvironmentBusinessEffects:true})}
+ finally{sendAs(before)}
+}
+type State={sources:{id:string;raw:string;profile:string;status:string}[];answers:{family:string;outcome:string;source:string}[];outbox:number;jobs:{status:string;error:string|null}[];blocked:string[]}
 const state=(company:string)=>sql<State>(`SELECT jsonb_build_object(
  'sources',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'raw',raw_payload,'profile',rule_profile_key,'status',status) ORDER BY created_at),'[]') FROM public.ediel_messages WHERE company_id=${lit(company)} AND direction='inbound' AND message_code='Z15'),
  'answers',(SELECT coalesce(jsonb_agg(jsonb_build_object('family',a.message_family,'outcome',a.ack_outcome,'source',a.related_message_id) ORDER BY a.message_family,a.created_at),'[]') FROM public.ediel_messages a JOIN public.ediel_messages s ON s.id=a.related_message_id AND s.company_id=a.company_id
   WHERE a.company_id=${lit(company)} AND a.direction='outbound' AND a.message_family IN('CONTRL','APERAK') AND s.message_code='Z15'),
  'outbox',(SELECT count(*) FROM public.ediel_outbox o JOIN public.ediel_messages s ON s.id=o.source_message_id WHERE o.company_id=${lit(company)} AND s.message_code='Z15'),
- 'jobs',(SELECT coalesce(jsonb_agg(jsonb_build_object('status',status,'error',error_message) ORDER BY created_at),'[]') FROM public.inbound_processing_jobs WHERE company_id=${lit(company)}))`)
+ 'jobs',(SELECT coalesce(jsonb_agg(jsonb_build_object('status',status,'error',error_message) ORDER BY created_at),'[]') FROM public.inbound_processing_jobs WHERE company_id=${lit(company)}),
+ 'blocked',(SELECT coalesce(jsonb_agg(message ORDER BY created_at),'[]') FROM public.ediel_message_events WHERE company_id=${lit(company)} AND payload->>'blockedBy'='canonical_inbound_ack_guard'))`)
 /** Everything a mail to another company must leave alone. */
 const everything=(f:Fixture)=>sql<Row>(`SELECT jsonb_build_object(
  'messages',(SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY id),'[]') FROM public.ediel_messages m WHERE company_id=${lit(f.ids.company)}),
@@ -93,10 +100,10 @@ const everything=(f:Fixture)=>sql<Row>(`SELECT jsonb_build_object(
  'sites',(SELECT coalesce(jsonb_agg(to_jsonb(s) ORDER BY id),'[]') FROM public.metering_permission_sites s WHERE company_id=${lit(f.ids.company)}),
  'grants',(SELECT coalesce(jsonb_agg(to_jsonb(g) ORDER BY id),'[]') FROM public.ediel_data_access_grants g WHERE company_id=${lit(f.ids.company)}))`)
 function expectAnswered(company:string,raws:string[],variants:Variant[]){
- const now=state(company),context=JSON.stringify(now.jobs)
+ const now=state(company),context=JSON.stringify([now.jobs,now.blocked])
  expect(now.sources.map(source=>source.raw),context).toEqual(raws)
  expect(now.sources.map(source=>source.profile)).toEqual(variants.map(variant=>`PRODAT:Z15:${variant}:26.A:r3`))
- expect(now.answers.map(answer=>[answer.family,answer.outcome,answer.source])).toEqual(['APERAK','CONTRL'].flatMap(family=>now.sources.map(source=>[family,'positive',source.id])))
+ expect(now.answers.map(answer=>[answer.family,answer.outcome,answer.source]),context).toEqual(['APERAK','CONTRL'].flatMap(family=>now.sources.map(source=>[family,'positive',source.id])))
  expect(now.outbox).toBe(2*raws.length)
  return now
 }
@@ -114,7 +121,7 @@ it.each([['V',activeV],['VH',activeVH]] as const)('a correct Z15%s by mail is st
  const ended=permission(f,a.permissionId)
 
  // The poller reads the mailbox again, then the same EDIFACT arrives in a second mail.
- await poll(f,a.inbox.mailboxId)
+ await poll(a)
  await mail(a,raw)
  const again=state(f.ids.company)
  expect(again.sources).toEqual(answered.sources)
