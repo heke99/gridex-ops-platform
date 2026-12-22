@@ -628,6 +628,7 @@
     "20261223810000_contract_terminated_initiator.sql": "bbcd3dc35b3f96649739bb2bdafee956d89a77605f239c5b24d36c5e071660a0",
     "20261223820000_billing_underlay_corrections.sql": "22608c4a91222b86f8af4276a99d4e18d3f623550dcc09c5c45b68de3919c3c1",
     "20261223900000_main_align_prod_not_null.sql": "a250dfb016df08cc9fa7efb47caaf7915bff4260ae9d7cae9c9f015c334edd65",
-    "20261223900100_prod_not_null_truthful_state_checks.sql": "112f443e4f9e0750897b05a7e52890499d1fb1ff790509fa955491fca028945c"
+    "20261223900100_prod_not_null_truthful_state_checks.sql": "112f443e4f9e0750897b05a7e52890499d1fb1ff790509fa955491fca028945c",
+    "20261223910000_owner_role_company_admin_permissions.sql": "1a2fe84f118e68d70c8d1b15d80670343de64b9679f5674bdf20f1059daad5bb"
   }
 }
