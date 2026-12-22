@@ -169,7 +169,7 @@ export async function evaluateInboundEdielRequest(input: {
   if (!input.companyId?.trim()) throw new ApiInputError('Ett behörighetskontrollerat bolag krävs.', 'inbound_company_required', 403)
   const message = await loadMessage(input.messageId, input.companyId)
   if (String(message.message_standard) === 'email') {
-    throw new ApiInputError('Raden är ett oläsbart mejl och inget Ediel-meddelande.', UNREADABLE_MAIL_NOT_EDIEL, 422)
+    throw new ApiInputError('Raden är ett mejl som mottagningen inte kunde läsa in, inte ett Ediel-meddelande.', UNREADABLE_MAIL_NOT_EDIEL, 422)
   }
   const canonical = parseCanonicalEdielPayload({
     rawPayload: message.raw_payload,

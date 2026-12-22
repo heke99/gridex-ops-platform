@@ -547,10 +547,10 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
 
  {String(message.message_standard) === 'email' ? (
  <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
- Mejlet innehåller inget läsbart Ediel-meddelande. Det finns ingen kvittens att räkna om.
+ Raden är ett mejl som mottagningen inte kunde läsa in, inte ett Ediel-meddelande. Det finns ingen kvittens att räkna om.
  {message.inbound_email_message_id ? (
  <Link href={`/admin/inbound-mail/${message.inbound_email_message_id}`} className="mt-1 block text-sm font-semibold underline">
- Öppna mejlet för att processa om det
+ Öppna mejlet för att processa om det eller avsluta granskningen
  </Link>
  ) : null}
  </div>
@@ -569,7 +569,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  </form>
  ) : null}
 
- {message.status !== 'cancelled' ? (
+ {message.status !== 'cancelled' && String(message.message_standard) !== 'email' ? (
  <form action={cancelEdielMessageAction}>
  <input type="hidden" name="edielMessageId" value={message.id} />
  <input type="hidden" name="reason" value="Dold från meddelandedetalj för renare Ediel-testvy." />

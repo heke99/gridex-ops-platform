@@ -372,13 +372,12 @@ export async function resolveInboundManualReviewAction(formData: FormData) {
     throw new Error("inbound_processing_job_message_mismatch");
   }
 
-  // Granskningen av ett oläsbart mejl avslutas, och då även ärendet för mejlet. Ärendet stängs först:
+  // Granskningen avslutas, och då även ärendet om att mejlet inte gick att läsa. Ärendet stängs först:
   // går det inte att stänga är granskningen kvar och kan avslutas igen.
   const mail = [jobLookup.data.inbound_email_messages].flat()[0];
-  if (nextStatus !== "queued" && jobLookup.data.status === "manual_review" && !jobLookup.data.review_resolved_at &&
-      concludedUnreadable(mail?.match_status)) {
+  if (nextStatus !== "queued" && jobLookup.data.status === "manual_review" && !jobLookup.data.review_resolved_at) {
     await closeUnreadableMailCase({
-      mailId: inboundEmailMessageId, companyId: mail?.company_id ?? null,
+      mailId: inboundEmailMessageId, companyId: mail?.company_id ?? null, includeNotice: concludedUnreadable(mail?.match_status),
       resolution: "manual_review_resolved", actorUserId: admin.userId,
     });
   }

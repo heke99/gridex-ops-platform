@@ -1,18 +1,28 @@
 import { createHash } from 'node:crypto'
 import type { EdielEnvironment } from '@/lib/ediel/types'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
-import { tenantDb, unattributedDb, type TenantScopedDb } from '@/lib/supabase/tenantDb'
+import { tenantDb, unattributedDb, type UnattributedDb } from '@/lib/supabase/tenantDb'
 
 /** Ärendetypen för ett mejl som inte kunde läsas som ett Ediel-meddelande. */
 export const UNREADABLE_MAIL_ISSUE_TYPE = 'inbound_mail_processing_blocked'
 
+/** Databasens avisering om ett original utan bolag vars svarstid löper (20261223310000). */
+const NOTICE_ISSUE_TYPE = 'ediel_response_risk'
+
 /** Mottagningens egna slutsatser om att mejlet inte gick att läsa. Andra spärrar har egna flöden. */
-const UNREADABLE_MATCH_STATUSES = new Set(['missing_payload', 'physical_attachment_limit_exceeded'])
+const UNREADABLE_MATCH_STATUSES = new Set(['missing_payload', 'physical_attachment_limit_exceeded', 'mime_structure_quarantine'])
 export const concludedUnreadable = (matchStatus: unknown): boolean =>
   typeof matchStatus === 'string' && UNREADABLE_MATCH_STATUSES.has(matchStatus)
 
 const OPEN_STATUSES = ['open', 'manual_review']
+const ENDED_JOB_STATUSES = ['done', 'failed']
 const UNREADABLE_REASON = 'Mejlet saknar ett läsbart Ediel-meddelande.'
+const ENVIRONMENT_REASON = 'Mejlets Ediel-miljö kunde inte styrkas. Kontrollera brevlådan.'
+/** Aviseringens texter, ordagrant som databasen skriver dem först i orsaken. */
+const NOTICE_REASONS = [
+  'Mottagande part är oklar. Avgör vem originalet gäller.',
+  'Ombudets mandat för mottagaren saknas eller är ofullständigt. Komplettera avtal, mandat per roll och godkännande.',
+]
 
 type Row = Record<string, unknown>
 type DbError = { code?: string; message?: string }
@@ -22,12 +32,15 @@ interface ScopedQuery extends PromiseLike<Rows> {
   eq: (column: string, value: string) => ScopedQuery
   neq: (column: string, value: string) => ScopedQuery
   is: (column: string, value: null) => ScopedQuery
+  not: (column: string, operator: 'is', value: null) => ScopedQuery
   in: (column: string, values: readonly string[]) => ScopedQuery
   order: (column: string, options: { ascending: boolean }) => ScopedQuery
 }
 
 /** Mejlets bolag styr. Saknar mejlet bolag är raderna plattformens egna. */
-const db = (companyId: string | null): Pick<TenantScopedDb, 'from'> => companyId ? tenantDb(companyId) : unattributedDb()
+const db = (companyId: string | null): UnattributedDb => companyId ? tenantDb(companyId) : unattributedDb()
+/** Mejlet kan ha fått sitt bolag efter att raderna skapades. Då ligger raderna kvar utan bolag. */
+const scopes = (companyId: string | null): Array<string | null> => companyId ? [companyId, null] : [null]
 const textOrNull = (value: unknown): string | null => typeof value === 'string' && value.trim() ? value : null
 
 export class UnreadableMailCaseError extends Error {
@@ -38,7 +51,7 @@ export class UnreadableMailCaseError extends Error {
 }
 
 /** Samma mejl ger alltid samma id. Två samtidiga körningar kan därför inte skapa två rader. */
-function rowId(kind: 'message' | 'case', mailId: string, companyId: string | null): string {
+function rowId(kind: 'message' | 'case' | 'review', mailId: string, companyId: string | null): string {
   const bytes = createHash('sha256').update(JSON.stringify(['gridex.inbound.unreadable-mail.v1', kind, mailId, companyId])).digest()
   bytes[6] = (bytes[6] & 0x0f) | 0x80
   bytes[8] = (bytes[8] & 0x3f) | 0x80
@@ -48,8 +61,21 @@ function rowId(kind: 'message' | 'case', mailId: string, companyId: string | nul
 
 export type UnreadableMailInput = {
   mail: Row
-  environment: EdielEnvironment
+  /** Null när miljön inte kan styrkas. Den gissas aldrig. */
+  environment: EdielEnvironment | null
   attachments: Row[]
+}
+
+/**
+ * Varför dekrypteringen misslyckades, ur den rad som mottagningen själv skriver om den. Mejlets egna bilagor
+ * saknar securityStatus. Bara de namngivna fälten följer med: filnamn och certifikatets bolag stannar på bilagan.
+ */
+function decryptFailure(attachments: Row[]): { securityStatus: 'decrypt_failed'; smimeValidationError: string | null } | null {
+  const results = attachments.map((attachment) => attachment.metadata as Row | null | undefined)
+  // En lyckad dekryptering ersätter ett tidigare fel.
+  if (results.some((result) => result?.securityStatus === 'decrypted')) return null
+  const failed = results.find((result) => result?.securityStatus === 'decrypt_failed')
+  return failed ? { securityStatus: 'decrypt_failed', smimeValidationError: textOrNull(failed.smimeValidationError) } : null
 }
 
 /** Diagnosraden för mejlet. Varken innehåll, adresser eller ämne kopieras: de finns kvar på mejlet som raden pekar på. */
@@ -57,15 +83,8 @@ export function unreadableMailMessage({ mail, environment, attachments }: Unread
   const mailId = textOrNull(mail.id)
   if (!mailId) throw new UnreadableMailCaseError('unreadable_mail_id_required')
   const companyId = textOrNull(mail.company_id)
-  const smime = attachments.find((attachment) => {
-    const mimeType = String(attachment.mime_type ?? '').toLowerCase()
-    const filename = String(attachment.filename ?? '').toLowerCase()
-    return mimeType.includes('pkcs7') || filename.includes('smime') || filename.endsWith('.p7m')
-  })
-  const smimeMetadata = smime && typeof smime.metadata === 'object' && smime.metadata ? smime.metadata as Row : null
-  const smimeError = textOrNull(smimeMetadata?.smimeValidationError)
-  const decryptFailed = smimeMetadata?.securityStatus === 'decrypt_failed'
-  const reason = smimeError ? `Mejlet kunde inte dekrypteras (S/MIME): ${smimeError}`
+  const smimeMetadata = decryptFailure(attachments)
+  const reason = smimeMetadata?.smimeValidationError ? `Mejlet kunde inte dekrypteras (S/MIME): ${smimeMetadata.smimeValidationError}`
     : mail.match_status === 'missing_payload' ? UNREADABLE_REASON : textOrNull(mail.error_message) ?? UNREADABLE_REASON
 
   return {
@@ -84,14 +103,14 @@ export function unreadableMailMessage({ mail, environment, attachments }: Unread
     requires_aperak: false,
     parsed_payload: {},
     validation_report: {
-      status: decryptFailed ? 'inbound_smime_decrypt_failed' : 'inbound_missing_edifact_payload',
+      status: smimeMetadata ? 'inbound_smime_decrypt_failed' : 'inbound_missing_edifact_payload',
       reason,
       inboundEmailMessageId: mailId,
       smimeMetadata,
     },
     tenant_resolution_status: companyId ? 'tenant_resolved' : 'tenant_unresolved',
     business_match_status: 'business_blocked',
-    processing_status: decryptFailed ? 'smime_decrypt_failed' : 'missing_payload',
+    processing_status: smimeMetadata ? 'smime_decrypt_failed' : 'missing_payload',
     inbound_email_message_id: mailId,
     message_received_at: typeof mail.received_at === 'string' && parseSourceReceiptInstant(mail.received_at) !== null ? mail.received_at : null,
     parsed_at: new Date().toISOString(),
@@ -99,37 +118,83 @@ export function unreadableMailMessage({ mail, environment, attachments }: Unread
   }
 }
 
+type MailReview = { state: 'active' | 'concluded' | 'gave_up' | 'missing'; job: { id: string; companyId: string | null } | null }
+
+/** Mejlets jobb bär granskningen. `concluded` är en operatörs beslut, `gave_up` ett jobb som slutade försöka. */
+async function readReview(mailId: string, companyId: string | null): Promise<MailReview> {
+  let ended: MailReview | null = null
+  for (const scope of scopes(companyId)) {
+    const read = await (db(scope).from('inbound_processing_jobs').select('id,status,review_resolved_at') as ScopedQuery)
+      .eq('inbound_email_message_id', mailId).order('created_at', { ascending: false })
+    if (read.error || !read.data) throw new UnreadableMailCaseError('unreadable_mail_review_read_failed', read.error)
+    if (read.data.some((job) => !ENDED_JOB_STATUSES.includes(String(job.status)))) return { state: 'active', job: null }
+    const [latest] = read.data
+    if (latest) ended ??= { state: latest.review_resolved_at ? 'concluded' : 'gave_up', job: { id: String(latest.id), companyId: scope } }
+  }
+  return ended ?? { state: 'missing', job: null }
+}
+
+/** Ett öppet ärende ska alltid gå att avsluta på mejlets sida. Därför öppnas granskningen när jobbet är slut eller saknas. */
+async function openReview(review: MailReview, mail: { id: string; companyId: string | null; mailboxId: string | null }): Promise<void> {
+  if (review.state === 'active') return
+  const now = new Date().toISOString()
+  // Samma fält som jobbet skriver när det lämnar ett mejl till granskning. Ett tidigare beslut finns kvar i granskningsloggen.
+  const fields = {
+    status: 'manual_review', step: 'manual_review', error_message: null, finished_at: now, updated_at: now,
+    review_resolved_at: null, review_resolution: null, review_owner: 'tenant_operations', review_priority: 'normal', review_reason: 'manual_review',
+    review_sla_due_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+  }
+  const jobs = (scope: string | null) => db(scope).from('inbound_processing_jobs')
+  // Har en annan körning redan öppnat eller köat jobbet träffar ändringen ingen rad, och det är rätt.
+  const saved = review.job
+    ? await (jobs(review.job.companyId).update(fields) as ScopedQuery).eq('id', review.job.id).in('status', ENDED_JOB_STATUSES).select('id')
+    : await (jobs(mail.companyId).insert({ id: rowId('review', mail.id, mail.companyId), mailbox_id: mail.mailboxId, inbound_email_message_id: mail.id, ...fields }) as ScopedQuery).select('id')
+  if (saved.error && saved.error.code !== '23505') throw new UnreadableMailCaseError('unreadable_mail_review_not_opened', saved.error)
+}
+
 /**
  * Ett öppet ärende per mejl. Finns redan ett ärende för mejlet, även plattformens avisering om hotad
  * svarstid, används det. Ett avslutat ärende öppnas bara igen när mejlet har behandlats på nytt.
  */
-export async function ensureUnreadableMailCase(message: Row, options: { reopen: boolean }): Promise<void> {
-  const mailId = textOrNull(message.inbound_email_message_id), messageId = textOrNull(message.id)
-  if (!mailId || !messageId) throw new UnreadableMailCaseError('unreadable_mail_id_required')
+export async function ensureUnreadableMailCase(message: Row, options: { reopen: boolean; mailboxId?: string | null }): Promise<void> {
+  const mailId = textOrNull(message.inbound_email_message_id)
+  if (!mailId) throw new UnreadableMailCaseError('unreadable_mail_id_required')
   const companyId = textOrNull(message.company_id)
+  const review = await readReview(mailId, companyId)
+  if (review.state === 'concluded' && !options.reopen) return
+
   const cases = () => db(companyId).from('ediel_unresolved_items')
-  const read = await (cases().select('id,status,issue_type') as ScopedQuery)
+  const read = await (cases().select('id,status,issue_type,reason,environment,source_message_id,extracted_identifiers') as ScopedQuery)
     .eq('extracted_identifiers->>inboundEmailMessageId', mailId).order('created_at', { ascending: false })
   if (read.error || !read.data) throw new UnreadableMailCaseError('unreadable_mail_case_read_failed', read.error)
-  if (read.data.some((row) => OPEN_STATUSES.includes(String(row.status)))) return
-  const reason = textOrNull(message.failure_reason) ?? UNREADABLE_REASON
-  const closed = textOrNull(read.data.find((row) => row.issue_type === UNREADABLE_MAIL_ISSUE_TYPE)?.id)
-  if (closed) {
-    if (!options.reopen) return
-    const reopened = await (cases().update({ status: 'open', reason, resolved_at: null, resolved_by: null, resolution_status: null,
-      updated_at: new Date().toISOString() }) as ScopedQuery).eq('id', closed).select('id')
-    if (reopened.error || reopened.data?.length !== 1) throw new UnreadableMailCaseError('unreadable_mail_case_not_saved', reopened.error)
+  const isOpen = (row: Row) => OPEN_STATUSES.includes(String(row.status))
+  const isOwn = (row: Row) => row.issue_type === UNREADABLE_MAIL_ISSUE_TYPE
+  const open = read.data.find((row) => isOpen(row) && isOwn(row)) ?? read.data.find(isOpen)
+  const existing = open ?? read.data.find(isOwn)
+  if (existing && !open && !options.reopen) return
+  await openReview(review, { id: mailId, companyId, mailboxId: options.mailboxId ?? null })
+
+  const current = {
+    environment: message.environment ?? null,
+    source_message_id: textOrNull(message.id),
+    reason: textOrNull(message.failure_reason) ?? UNREADABLE_REASON,
+  }
+  if (existing) {
+    // Aviseringen har databasens text. Den ändras inte här.
+    const notice = !isOwn(existing) || Boolean((existing.extracted_identifiers as Row | null)?.responseRisk)
+    if (open && (notice || Object.entries(current).every(([key, value]) => existing[key] === value))) return
+    const saved = await (cases().update({ ...current, status: 'open', resolved_at: null, resolved_by: null, resolution_status: null,
+      updated_at: new Date().toISOString() }) as ScopedQuery).eq('id', String(existing.id)).select('id')
+    if (saved.error || saved.data?.length !== 1) throw new UnreadableMailCaseError('unreadable_mail_case_not_saved', saved.error)
     return
   }
   const inserted = await (cases().insert({
     id: rowId('case', mailId, companyId),
     inbound_email_message_id: mailId,
-    source_message_id: messageId,
-    environment: message.environment ?? null,
+    ...current,
     raw_message_type: 'EMAIL',
     message_family: 'OTHER',
     message_code: 'OTHER',
-    reason,
     issue_type: UNREADABLE_MAIL_ISSUE_TYPE,
     severity: 'warning',
     status: 'open',
@@ -146,24 +211,28 @@ export async function ensureUnreadableMailCase(message: Row, options: { reopen: 
  * misslyckat för just det mejlet och försöker igen vid nästa körning.
  */
 export async function recordUnreadableInboundMail(input: UnreadableMailInput): Promise<void> {
-  const message = unreadableMailMessage(input)
-  const companyId = textOrNull(message.company_id)
-  const messages = () => db(companyId).from('ediel_messages')
-  const read = await (messages().select('id,status') as ScopedQuery).eq('inbound_email_message_id', String(message.inbound_email_message_id))
+  const message: Row = unreadableMailMessage(input)
+  const review = { reopen: true, mailboxId: textOrNull(input.mail.mailbox_id) }
+  if (!input.environment) {
+    // Diagnosraden måste ha en miljö. Ärendet skapas därför utan diagnos och säger vad som saknas.
+    await ensureUnreadableMailCase({ ...message, id: null, failure_reason: `${message.failure_reason} ${ENVIRONMENT_REASON}` }, review)
+    return
+  }
+  const messages = () => db(textOrNull(message.company_id)).from('ediel_messages')
+  const read = await (messages().select('id') as ScopedQuery).eq('inbound_email_message_id', String(message.inbound_email_message_id))
     .eq('message_standard', 'email').eq('direction', 'inbound').order('created_at', { ascending: true })
   if (read.error || !read.data) throw new UnreadableMailCaseError('unreadable_mail_message_read_failed', read.error)
-  const existing = read.data[0]
-  if (existing) {
-    message.id = String(existing.id)
-    if (existing.status === 'cancelled') {
-      const reopened = await (messages().update({ status: 'failed', updated_at: new Date().toISOString() }) as ScopedQuery).eq('id', message.id).select('id')
-      if (reopened.error || reopened.data?.length !== 1) throw new UnreadableMailCaseError('unreadable_mail_message_not_saved', reopened.error)
-    }
+  if (read.data[0]) {
+    message.id = String(read.data[0].id)
+    // Diagnosen gäller den senaste behandlingen, även om raden har avslutats eller dolts däremellan.
+    const saved = await (messages().update({ status: message.status, processing_status: message.processing_status, validation_report: message.validation_report,
+      failure_reason: message.failure_reason, updated_at: new Date().toISOString() }) as ScopedQuery).eq('id', String(message.id)).select('id')
+    if (saved.error || saved.data?.length !== 1) throw new UnreadableMailCaseError('unreadable_mail_message_not_saved', saved.error)
   } else {
     const inserted = await (messages().insert(message) as ScopedQuery).select('id')
     if (inserted.error && inserted.error.code !== '23505') throw new UnreadableMailCaseError('unreadable_mail_message_not_saved', inserted.error)
   }
-  await ensureUnreadableMailCase(message, { reopen: true })
+  await ensureUnreadableMailCase(message, review)
 }
 
 /** Avslutar ärendet när mejlet har blivit läsbart eller när granskningen är avslutad av en operatör. */
@@ -171,21 +240,49 @@ export async function closeUnreadableMailCase(input: {
   mailId: string
   companyId: string | null
   resolution: 'mail_became_readable' | 'manual_review_resolved'
+  /** Granskningen gällde ett oläsbart mejl. Då är även aviseringen om oklar part besvarad. */
+  includeNotice?: boolean
   actorUserId?: string | null
 }): Promise<void> {
-  // Mejlet kan ha fått sitt bolag efter att ärendet skapades. Då ligger raderna kvar utan bolag.
-  for (const companyId of input.companyId ? [input.companyId, null] : [null]) await closeInScope(companyId, input)
+  const now = new Date().toISOString()
+  if (input.resolution === 'mail_became_readable') await keepNoticeOnly(input.mailId, now)
+  for (const companyId of scopes(input.companyId)) {
+    let cases = (db(companyId).from('ediel_unresolved_items').update({
+      status: 'resolved', resolution_status: input.resolution, resolved_at: now, resolved_by: input.actorUserId ?? null, updated_at: now,
+    }) as ScopedQuery).in('issue_type', input.includeNotice ? [UNREADABLE_MAIL_ISSUE_TYPE, NOTICE_ISSUE_TYPE] : [UNREADABLE_MAIL_ISSUE_TYPE])
+      .eq('extracted_identifiers->>inboundEmailMessageId', input.mailId).in('status', OPEN_STATUSES)
+    // Annars avslutas aviseringen av databasen när originalet har fått sitt bolag.
+    if (!input.includeNotice) cases = cases.is('extracted_identifiers->>responseRisk', null)
+    const closed = await cases.select('id')
+    if (closed.error) throw new UnreadableMailCaseError('unreadable_mail_case_not_closed', closed.error)
+    const messages = await (db(companyId).from('ediel_messages').update({ status: 'cancelled', updated_at: now }) as ScopedQuery)
+      .eq('inbound_email_message_id', input.mailId).eq('message_standard', 'email').eq('direction', 'inbound').neq('status', 'cancelled').select('id')
+    if (messages.error) throw new UnreadableMailCaseError('unreadable_mail_message_not_closed', messages.error)
+  }
 }
 
-async function closeInScope(companyId: string | null, input: { mailId: string; resolution: string; actorUserId?: string | null }): Promise<void> {
-  const now = new Date().toISOString()
-  // Aviseringen om hotad svarstid avslutas av databasen när originalet har fått sitt bolag.
-  const cases = await (db(companyId).from('ediel_unresolved_items').update({
-    status: 'resolved', resolution_status: input.resolution, resolved_at: now, resolved_by: input.actorUserId ?? null, updated_at: now,
-  }) as ScopedQuery).eq('issue_type', UNREADABLE_MAIL_ISSUE_TYPE).eq('extracted_identifiers->>inboundEmailMessageId', input.mailId)
-    .is('extracted_identifiers->>responseRisk', null).in('status', OPEN_STATUSES).select('id')
-  if (cases.error) throw new UnreadableMailCaseError('unreadable_mail_case_not_closed', cases.error)
-  const messages = await (db(companyId).from('ediel_messages').update({ status: 'cancelled', updated_at: now }) as ScopedQuery)
-    .eq('inbound_email_message_id', input.mailId).eq('message_standard', 'email').eq('direction', 'inbound').neq('status', 'cancelled').select('id')
-  if (messages.error) throw new UnreadableMailCaseError('unreadable_mail_message_not_closed', messages.error)
+/**
+ * Databasen lägger aviseringen om oklar part på ett ärende som redan är öppet. När mejlet har blivit läsbart är
+ * bara aviseringen sann. Ärendet blir då samma avisering som för ett mejl som var läsbart från början.
+ */
+async function keepNoticeOnly(mailId: string, now: string): Promise<void> {
+  const cases = () => db(null).from('ediel_unresolved_items')
+  const merged = await (cases().select('id,reason') as ScopedQuery).eq('issue_type', UNREADABLE_MAIL_ISSUE_TYPE)
+    .eq('extracted_identifiers->>inboundEmailMessageId', mailId).not('extracted_identifiers->>responseRisk', 'is', null).in('status', OPEN_STATUSES)
+  if (merged.error || !merged.data) throw new UnreadableMailCaseError('unreadable_mail_case_read_failed', merged.error)
+  if (!merged.data.length) return
+  const read = await (db(null).from('inbound_email_messages').select('environment,message_family,message_code,sender_ediel_id,receiver_ediel_id,interchange_reference') as ScopedQuery).eq('id', mailId)
+  if (read.error || !read.data) throw new UnreadableMailCaseError('unreadable_mail_case_read_failed', read.error)
+  const [mail] = read.data
+  // Mejlet har fått sitt bolag. Då har databasen redan avslutat aviseringen.
+  if (!mail) return
+  for (const item of merged.data) {
+    const saved = await (cases().update({
+      issue_type: NOTICE_ISSUE_TYPE, reason: NOTICE_REASONS.find((reason) => String(item.reason).startsWith(reason)) ?? item.reason,
+      inbound_email_message_id: mailId, source_message_id: null, environment: mail.environment, raw_message_type: null,
+      message_family: mail.message_family, message_code: mail.message_code, raw_sender: mail.sender_ediel_id, raw_receiver: mail.receiver_ediel_id,
+      raw_interchange_reference: mail.interchange_reference, updated_at: now,
+    }) as ScopedQuery).eq('id', String(item.id)).select('id')
+    if (saved.error) throw new UnreadableMailCaseError('unreadable_mail_case_not_saved', saved.error)
+  }
 }

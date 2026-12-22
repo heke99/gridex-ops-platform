@@ -372,6 +372,12 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
     return { status: 'manual_review', companyId: null, parseResultId: protectedIntake.parseResultId }
   }
 
+  // Ett mejl som inte kunde läsas blir ett ärende här, i mottagningen, så att det syns oavsett om
+  // posten hämtades av jobbet eller för hand. Ett misslyckat sparande gör att jobbet försöker igen.
+  const recordUnreadable = (matchStatus: string, errorMessage: string, attachments: Array<Record<string, unknown>> = []) =>
+    recordUnreadableInboundMail({ environment, attachments,
+      mail: { ...row, id: input.inboundEmailMessageId, match_status: matchStatus, error_message: errorMessage } })
+
   const quarantineDsn = async (raw: string,sourceField:DsnSourceField,attachmentId?:string|null) => {
     // The returned original cannot establish the report's tenant or authorize
     // business processing. Preserve mailbox attribution until attempt matching
@@ -380,14 +386,16 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
     // EDIEL02.06: an uninspectable/over-limit MIME structure stays out of business ingestion exactly like a DSN, but it is
     // not a delivery status notification: it is held as a MIME-structure quarantine of the physical original.
     if (!inspectMimeStructure(raw).deliveryStatus) {
+      const errorMessage = 'Mejlets MIME-struktur kunde inte tolkas. Originalet är i karantän för granskning.'
       await updateInboundEmailProcessingStatus({
         inboundEmailMessageId: input.inboundEmailMessageId,
         companyId,
         status: 'manual_review',
         matchStatus: 'mime_structure_quarantine',
         matchPayload: { classification: 'malformed_mime', sourceField, authorizesBusinessEffect: false },
-        errorMessage: 'Mejlets MIME-struktur kunde inte tolkas. Originalet är i karantän för granskning.',
+        errorMessage,
       })
+      await recordUnreadable('mime_structure_quarantine', errorMessage)
       return { status: 'manual_review', companyId, parseResultId: null }
     }
     const deliveryStatusReport = parseDeliveryStatusReport(raw)
@@ -462,22 +470,12 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
   if (trustedExistingCompanyId && retainedAttachments.length > 0) {
     throw new Error('Test Center-underlaget innehåller oväntade fysiska bilagor.')
   }
-  // Ett mejl som inte kunde läsas blir ett ärende här, i mottagningen, så att det syns oavsett om
-  // posten hämtades av jobbet eller för hand. Ett misslyckat sparande gör att jobbet försöker igen.
-  const recordUnreadable = async (matchStatus: string, errorMessage: string) => {
-    if (!environment) {
-      console.warn('[inbound-mail] unreadable_mail_environment_unverified', { inboundEmailMessageId: input.inboundEmailMessageId })
-      return
-    }
-    await recordUnreadableInboundMail({ environment, attachments: retainedAttachments,
-      mail: { ...row, id: input.inboundEmailMessageId, match_status: matchStatus, error_message: errorMessage } })
-  }
   if (retainedAttachments.length > MAX_PHYSICAL_ATTACHMENTS) {
     const companyId = text(row.company_id)
     const errorMessage = 'Mail innehåller fler fysiska bilagor än den kompletta mottagningsgränsen.'
     await updateInboundEmailProcessingStatus({ inboundEmailMessageId: input.inboundEmailMessageId, companyId,
       status: 'manual_review', matchStatus: 'physical_attachment_limit_exceeded', errorMessage })
-    await recordUnreadable('physical_attachment_limit_exceeded', errorMessage)
+    await recordUnreadable('physical_attachment_limit_exceeded', errorMessage, retainedAttachments)
     return { status: 'manual_review', companyId, parseResultId: null }
   }
   for (const attachment of attachments) {
@@ -569,7 +567,7 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
       matchStatus: 'missing_payload',
       errorMessage: 'Mail saknar EDIFACT payload.',
     })
-    await recordUnreadable('missing_payload', 'Mail saknar EDIFACT payload.')
+    await recordUnreadable('missing_payload', 'Mail saknar EDIFACT payload.', retainedAttachments)
     return { status: 'manual_review', companyId: typeof row.company_id === 'string' ? row.company_id : null, parseResultId: null }
   }
   if (concludedUnreadable(row.match_status)) readable.previousCompanyId = text(row.company_id)

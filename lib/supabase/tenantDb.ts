@@ -104,10 +104,13 @@ export function tenantDb(companyId: string | null | undefined): TenantScopedDb {
  * The platform's own rows in a tenant table: rows that have no company yet, such as the case for
  * a mail that could not be read. Every read and change is limited to company_id IS NULL and every
  * insert is stamped with it, so a row that belongs to a company can neither be read nor changed here.
+ * There is no upsert: on a key conflict it would clear the company of a row that belongs to one.
  */
-export function unattributedDb(): Pick<TenantScopedDb, 'from'> {
+export type UnattributedDb = { from: (table: string) => Pick<TenantScopedTable, 'select' | 'insert' | 'update'> }
+
+export function unattributedDb(): UnattributedDb {
   return {
-    from(table: string): TenantScopedTable {
+    from(table) {
       const base = () => supabaseService.from(table)
       const stamp = (values: Record<string, unknown> | Record<string, unknown>[]) =>
         Array.isArray(values) ? values.map((row) => ({ ...row, company_id: null })) : { ...values, company_id: null }
@@ -115,9 +118,7 @@ export function unattributedDb(): Pick<TenantScopedDb, 'from'> {
       return {
         select: (columns = '*', options) => base().select(columns, options).is('company_id', null),
         insert: (values) => base().insert(stamp(values)),
-        upsert: (values, options) => base().upsert(stamp(values), options),
         update: (values) => base().update(values).is('company_id', null),
-        delete: () => base().delete().is('company_id', null),
       }
     },
   }
