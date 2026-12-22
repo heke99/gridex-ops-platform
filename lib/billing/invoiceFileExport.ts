@@ -20,6 +20,7 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { addCalendarDays } from '@/lib/time/stockholm'
+import { describedInvoiceRows } from '@/lib/billing/consumerPriceDisplay'
 import { isConsumerInvoiceCustomer, requiredInvoiceDueDate } from '@/lib/billing/invoicePaymentPeriod'
 import { recordInvoiceDueDateAtSend } from '@/lib/billing/invoiceDueDateRecord'
 import { parseCapwayCreditDeductions } from '@/lib/integrations/billing/capway/creditDeductions'
@@ -386,7 +387,7 @@ export function buildInvoiceFileRow(input: {
     currency: text(input.item.currency) ?? 'SEK',
     invoice_date: invoiceDate,
     due_date: dueDate,
-    lines: input.lines
+    lines: describedInvoiceRows(input.lines, isConsumerInvoiceCustomer(input.customer))
       .filter((line) => text(line.description))
       .map((line) => ({
         description: text(line.description) as string,

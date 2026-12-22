@@ -1,5 +1,7 @@
 import { priceNumber } from '@/lib/pricing/priceNumber'
 import type { CapwayConnectionConfig, CapwayFinancingMode, CapwayInvoiceDebtRow, CapwayPutInvoice } from '@/lib/integrations/billing/capway/types'
+import { describedInvoiceRows } from '@/lib/billing/consumerPriceDisplay'
+import { isConsumerInvoiceCustomer } from '@/lib/billing/invoicePaymentPeriod'
 import { invoiceLegalInformationText, type FrozenInvoiceLegalInformation } from '@/lib/billing/invoiceLegalInformation'
 import { purchasableValue } from '@/lib/integrations/billing/capway/statusMapper'
 import type { CapwayInvoiceDelivery } from '@/lib/integrations/billing/capway/delivery'
@@ -206,7 +208,7 @@ export function buildCapwayInvoicePayload(input: {
     throw new Error('Capway-export blockerad: fakturan saknar giltigt elområde SE1–SE4.')
   }
 
-  const describedLines = input.pricingLines.filter((line) => {
+  const describedLines = describedInvoiceRows(input.pricingLines, isConsumerInvoiceCustomer(input.customer)).filter((line) => {
     if (stringValue(line.description)) return true
     if ([line.amount_ex_vat, line.vat_amount, line.amount_inc_vat].some((amount) => moneyValue(amount) !== 0)) {
       throw new Error('Capway-export blockerad: fakturarad med belopp saknar beskrivning.')

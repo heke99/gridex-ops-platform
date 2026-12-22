@@ -16,25 +16,39 @@ const LINE_TERMS: Record<string, PriceTerm> = {
   fixed_monthly_fee: 'Fast avgift', monthly_fee: 'Fast avgift', fixed_fee: 'Fast avgift',
 }
 
+const ENERGY_LINES = new Set(['base_price', 'energy', 'spot'])
+
 /** The regulated term, or null for a line the rule does not name (e.g. a discount), which keeps its own description. */
 export function regulatedPriceTerm(line: object): PriceTerm | null {
   const row = line as Line
   const type = String(row.line_type ?? '')
-  if (type !== 'base_price' && type !== 'energy' && type !== 'spot') return Object.hasOwn(LINE_TERMS, type) ? LINE_TERMS[type] : null
+  if (!ENERGY_LINES.has(type)) return Object.hasOwn(LINE_TERMS, type) ? LINE_TERMS[type] : null
   const metadata = (row.metadata && typeof row.metadata === 'object' ? row.metadata : {}) as Line
   if (metadata.invoice_price_label === 'Spotpris' || metadata.invoice_price_label === 'Medelspotpris') return metadata.invoice_price_label
   return metadata.source_type === 'fixed' ? 'Fast elpris' : null
 }
 
-/** Lines in the regulated order; lines without a term come last, and equal lines keep their frozen order. */
+/** Lines in the regulated order; an energy price without a term comes first, other lines without a term last, and equal lines keep their frozen order. */
 export function consumerPriceLines<T extends object>(lines: readonly T[]): Array<{ line: T; term: PriceTerm | null }> {
-  const rank = (term: PriceTerm | null) => term ? ORDER.indexOf(term) : ORDER.length
+  const rank = ({ line, term }: { line: T; term: PriceTerm | null }) => term ? ORDER.indexOf(term) : ENERGY_LINES.has(String((line as Line).line_type ?? '')) ? -1 : ORDER.length
   return lines.map((line, index) => ({ line, index, term: regulatedPriceTerm(line) }))
-    .sort((a, b) => rank(a.term) - rank(b.term) || a.index - b.index).map(({ line, term }) => ({ line, term }))
+    .sort((a, b) => rank(a) - rank(b) || a.index - b.index).map(({ line, term }) => ({ line, term }))
 }
 
 export function describedWithTerm(term: PriceTerm | null, description: string): string {
   return !term || description.toLowerCase().startsWith(term.toLowerCase()) ? description : `${term}: ${description}`
+}
+
+/**
+ * Rows for an invoice another party prints, where the row text is all the customer sees. Consumers get the regulated
+ * terms in the regulated order; every other customer keeps the stored rows.
+ */
+export function describedInvoiceRows<T extends object>(lines: readonly T[], consumer: boolean): T[] {
+  if (!consumer) return [...lines]
+  return consumerPriceLines(lines).map(({ line, term }) => {
+    const description = (line as Line).description
+    return term && typeof description === 'string' && description.trim() ? { ...line, description: describedWithTerm(term, description.trim()) } : line
+  })
 }
 
 /** "47,25 öre/kWh" for a price in SEK per kilowatt-hour; null for any other unit or currency. */
