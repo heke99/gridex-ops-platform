@@ -72,11 +72,11 @@ let key = 0
 const post = (path: string, body: Row) => POST(new NextRequest(`https://example.invalid/api/partner/v1/${path}`, { method: 'POST',
   headers: { 'content-type': 'application/json', 'idempotency-key': `pre-contract-${String(key += 1).padStart(4, '0')}` }, body: JSON.stringify(body) }), { params: Promise.resolve({ path: [path] }) })
 const statement = (extra: Row = {}) => ({ quote_reference: 'QUOTE-A', shown: true, sha256: INFORMATION.sha256, button_text: ORDER_BUTTON_TEXT, shown_at: '2026-12-22T09:59:00Z', ...extra })
-const contract = (information?: Row) => post('contracts', {
+const contract = (information?: Row, acceptedAt = '2026-12-22T10:00:00Z') => post('contracts', {
   offer_reference: 'offer_public',
   customer: { external_customer_id: 'external_public', type: 'private', first_name: 'Synthetic', last_name: 'Person', identity_number: '199001011234', email: 'synthetic@example.invalid' },
   site: { electricity_type: 'consumption', street: 'Synthetic address', postal_code: '12345', city: 'Synthetic' },
-  agreement: { accepted_at: '2026-12-22T10:00:00Z', signer_name: 'Synthetic Person', evidence_reference: 'evidence_public', ...(information ? { pre_contract_information: information } : {}) },
+  agreement: { accepted_at: acceptedAt, signer_name: 'Synthetic Person', evidence_reference: 'evidence_public', ...(information ? { pre_contract_information: information } : {}) },
 })
 
 beforeEach(() => {
@@ -112,6 +112,13 @@ describe('a signed contract from a partner', () => {
     expect(m.rpc[0].p_payload.agreement).toEqual({})
     expect((await response.json()).data).toMatchObject({ status: 'pending_signature', contract_signature: { status: 'customer_signature_required', reason, signing_link: { status: 'sent' } } })
     expect(m.links).toEqual([expect.objectContaining({ companyId: 'company_a', contractId: 'contract_id_a', apiClientId: 'client_a', channel: 'partner_api', recipientEmail: 'sparad-a@example.invalid' })])
+  })
+
+  it('refuses an acceptance time that is not a time, and creates nothing', async () => {
+    const response = await contract(statement(), 'igår')
+    expect(response.status).toBe(422)
+    expect((await response.json()).error.code).toBe('agreement_accepted_at_invalid')
+    expect(m.rpc).toEqual([])
   })
 
   it('cannot use another company\'s quote', async () => {

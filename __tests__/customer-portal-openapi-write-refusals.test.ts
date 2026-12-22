@@ -20,7 +20,11 @@ describe('customer-portal 2026-12-01.2 write refusals', () => {
   it('keeps the write refusals in the current document', () => {
     const currentSpec = JSON.parse(current) as Json
     for (const path of ['/api/v1/customer/support/cases', '/api/v1/customer/support/cases/{reference}/messages', '/api/v1/customer/support/cases/{reference}/attachments', '/api/v1/customer/move-out', '/api/v1/customer/notifications/read']) {
-      expect(currentSpec.paths[path].post).toEqual(op(path))
+      // 2026-12-22.1 adds the refusal of identifiers that name different customers.
+      const operation = currentSpec.paths[path].post as Json
+      expect(operation.responses['409'].description).toContain('customer_identifier_conflict:')
+      operation.responses['409'].description = operation.responses['409'].description.replace(/ customer_identifier_conflict:.*$/, '')
+      expect(operation).toEqual(op(path))
     }
   })
   it('documents the support quotas with Retry-After', () => {

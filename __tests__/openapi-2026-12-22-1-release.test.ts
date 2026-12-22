@@ -123,6 +123,14 @@ describe('the documentation against the code', () => {
     expect(code).toMatch(new RegExp(`['"]${errorCode}['"]`))
   })
 
+  it('documents the identifier conflict on every customer operation', () => {
+    expect(sources('lib/customer-portal')).toContain("'customer_identifier_conflict'")
+    for (const [path, item] of Object.entries(release(VERSION, 'customer-portal-v1').paths as Json)) {
+      if (!path.startsWith('/api/v1/customer/')) continue
+      for (const method of ['get', 'post']) if (item[method]) expect(item[method].responses['409'].description, `${method} ${path}`).toContain('customer_identifier_conflict:')
+    }
+  })
+
   it('documents the staff same-party refusals the code raises', () => {
     const description = release(VERSION, 'staff-v1').paths['/api/v1/staff/customers/{ref}/identity-change'].post.responses['422'].description as string
     for (const errorCode of ['identity_change_same_party_required', 'identity_change_email_missing']) {

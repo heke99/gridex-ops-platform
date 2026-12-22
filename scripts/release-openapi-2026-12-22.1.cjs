@@ -5,7 +5,7 @@
 //   without it the application is accepted but the customer signs on a link (contract_signature).
 //   A site without facility id needs a power of attorney. The contract feed states VAT and a notice
 //   period in days. The quote's price_per_kwh_* fields and the 409/422 codes that lacked documentation.
-// - Customer portal: notice_days on a contract.
+// - Customer portal: notice_days on a contract and 409 customer_identifier_conflict.
 // - Staff: same_party_confirmed on an identity change.
 // - POA archive: version bump only.
 // The default wire contract and the minimum supported revision are unchanged, and every prior
@@ -174,6 +174,19 @@ function documentPortalNotice(spec) {
   })
 }
 
+// lib/customer-portal/customerResolver.ts (H25): every identifier must name the same customer.
+const IDENTIFIER_409 = 'customer_identifier_conflict: the customer identifiers of the request belong to different customers. Send identifiers of one customer; nothing is read or changed.'
+
+function documentIdentifierConflict(spec) {
+  const paths = Object.entries(spec.paths).filter(([path]) => path.startsWith('/api/v1/customer/'))
+  if (!paths.length) throw new Error('customer paths missing')
+  for (const [path, item] of paths) {
+    for (const method of ['get', 'post']) {
+      if (item[method]) describe(item[method].responses?.['409'], IDENTIFIER_409, `${method} ${path} 409`)
+    }
+  }
+}
+
 // ---------------------------------------------------------------- staff identity change
 // lib/customer-service/identityChange.ts
 const SAME_PARTY = 'identity_change_same_party_required: same_party_confirmed is false. A new person or company is a new customer, so the number is not changed; register the new customer and make a new contract. identity_change_email_missing: the customer must approve but has no e-mail address.'
@@ -191,7 +204,7 @@ function documentSameParty(spec) {
 
 const documenters = {
   'website-integration-v1': [documentPreContractInformation, documentApplicationRules, documentPrices],
-  'customer-portal-v1': [documentPortalNotice],
+  'customer-portal-v1': [documentPortalNotice, documentIdentifierConflict],
   'staff-v1': [documentSameParty],
   'poa-archive-v1': [],
 }
