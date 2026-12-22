@@ -20,9 +20,18 @@ const migration = read(
 for (const [needle, label] of [
   ['requestedSpotIntervalResolution !== "monthly"', "monthly-only portfolio mix"],
   ["fixedPriceForArea", "area-specific fixed-price selection"],
-  ['starts_on_mode: "contract_start"', "contract-start discount"],
+  ["starts_on_mode: discountStartsOnMode", "frozen start of the discount"],
   ["productionCompensationOrePerKwh", "production compensation snapshot"],
 ]) requireText(pricing, needle, label);
+// A discount runs from the contract start unless the offer explicitly says whole calendar months; a discount set for
+// one customer always runs from the contract start.
+if (!/const discountStartsOnMode =\s*input\.discountStartsOnMode === "calendar_month"\s*\? "calendar_month"\s*: "contract_start";/.test(pricing))
+  throw new Error("Missing contract-start discount: contract_start must be the default start of a discount");
+requireText(read("lib/pricing/manualContractDiscount.ts"), 'starts_on_mode: "contract_start"', "contract-start customer discount");
+requireText(read("lib/contracts/adminContractSchema.ts"),
+  'raw(formData, "discount_starts_on_mode") === "calendar_month" ? "calendar_month" : "contract_start"', "contract-start default in the offer form");
+requireText(read("lib/pricing/priceSourceResolver.ts"),
+  'stringValue(component.metadata?.starts_on_mode) === "contract_start" || !explicitStart', "contract-start discount at billing");
 
 for (const [source, needle, label] of [
   [production, "production_compensation_credit", "production credit line"],
