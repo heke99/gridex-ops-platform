@@ -2,6 +2,9 @@ import {createHash} from 'node:crypto'
 import {beforeEach,describe,expect,it,vi} from 'vitest'
 import {NextRequest,NextResponse} from 'next/server'
 const mocks=vi.hoisted(()=>({rpc:vi.fn(),serviceRpc:vi.fn(),guard:vi.fn(),user:vi.fn()}))
+// Skyddad kund prövas i ediel-r443-protected-billing-partner.test.ts.
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<typeof import('@/lib/customers/protectedIdentity')>(),
+  protectedExportAccess: async () => 'none', customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, logProtectedExportHandover: async () => undefined }))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:mocks.serviceRpc}}))
 vi.mock('@/lib/supabase/server',()=>({createSupabaseServerClient:async()=>({rpc:mocks.rpc,auth:{getUser:mocks.user}})}))
 vi.mock('@/lib/admin/apiGuards',()=>({requireAdminApiAccess:mocks.guard}))

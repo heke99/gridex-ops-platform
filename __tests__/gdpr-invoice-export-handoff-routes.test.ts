@@ -34,6 +34,9 @@ vi.mock('@/lib/supabase/tenantQuery', () => ({
     return chain
   },
 }))
+// Skyddad kund prövas i ediel-r443-protected-billing-partner.test.ts.
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<typeof import('@/lib/customers/protectedIdentity')>(),
+  protectedExportAccess: async () => 'none', customerFileAccess: async () => 'none', logProtectedExportHandover: async () => undefined }))
 vi.mock('@/lib/billing/invoiceFileRestriction', () => ({ checkInvoiceFileBeforeHandoff: io.handoff }))
 vi.mock('@/lib/billing/invoiceFileArtifactRead', async (original) => ({
   ...await original<typeof import('@/lib/billing/invoiceFileArtifactRead')>(),

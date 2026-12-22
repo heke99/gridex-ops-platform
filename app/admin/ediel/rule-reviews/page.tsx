@@ -33,12 +33,13 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
     ? await supabase.from('metering_points').select('id,metering_point_id,meter_point_id').eq('company_id', guard.companyId).in('id', pointIds) : { data: [] }
   const pointNumber = new Map(((points ?? []) as { id: string, metering_point_id: string | null, meter_point_id: string | null }[])
     .map(row => [row.id, row.metering_point_id ?? row.meter_point_id ?? null]))
-  // Nätföretagets redovisning av ett mätfel väljs bland bolagets mottagna mejl.
+  // Nätföretagets redovisning av ett mätfel väljs bland bolagets mottagna mejl. Brevet säger inte vilken
+  // kund det gäller, så ämne och avsändare visas inte här: bara tid och referens.
   const { data: mail } = rows.some(row => row.rule_id === 'M08' && row.status !== 'resolved')
-    ? await supabase.from('inbound_email_messages').select('id,subject,from_address,received_at').eq('company_id', guard.companyId)
+    ? await supabase.from('inbound_email_messages').select('id,received_at').eq('company_id', guard.companyId)
       .order('received_at', { ascending: false, nullsFirst: false }).limit(100) : { data: [] }
-  const reports: ReportOption[] = ((mail ?? []) as { id: string, subject: string | null, from_address: string | null, received_at: string | null }[])
-    .map(row => ({ id: row.id, label: `${formatAdminDateTime(row.received_at)} · ${row.subject ?? 'Utan ämne'} · ${row.from_address ?? 'okänd avsändare'}` }))
+  const reports: ReportOption[] = ((mail ?? []) as { id: string, received_at: string | null }[])
+    .map(row => ({ id: row.id, label: `${formatAdminDateTime(row.received_at)} · referens ${row.id.slice(0, 8)}` }))
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{title}</h1>

@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { traceApiError } from '@/lib/http/apiError'
+import { linkMailAttachmentCustomer } from '@/lib/customers/mailAttachmentCustomer'
 import { decideMailAttachment } from '@/lib/inbound-mail/mailAttachmentDecisions'
 
 export type AttachmentDecisionResult = { ok: boolean; message: string }
@@ -37,4 +38,14 @@ export async function decideMailAttachmentAction(_previous: AttachmentDecisionRe
   }
   revalidatePath(`/admin/mail-review/${messageId}`)
   return { ok: true, message: choice === 'central' ? 'Bilagan hålls centralt.' : 'Bilagan är tilldelad bolaget.' }
+}
+
+/** The reviewer who assigned the attachment says which customer it concerns. The database checks both. */
+export async function linkReviewedAttachmentCustomerAction(_previous: AttachmentDecisionResult | null, form: FormData): Promise<AttachmentDecisionResult> {
+  const guard = await requirePlatformAdminActionAccess()
+  const decisionId = String(form.get('decision_id') ?? '').trim(), customerNumber = String(form.get('customer_number') ?? '').trim()
+  if (!uuid.test(decisionId) || !customerNumber) return { ok: false, message: 'Ange kundnumret.' }
+  const result = await linkMailAttachmentCustomer({ actorUserId: guard.userId, decisionId, customerNumber })
+  revalidatePath('/admin/mail-review/[id]', 'page')
+  return result
 }

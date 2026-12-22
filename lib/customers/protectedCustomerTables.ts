@@ -2,6 +2,8 @@
 // whose row it is. __tests__/ediel-r443-protected-read-guard.test.ts compares the list with
 // supabase/schema.sql, so a new table must be added here before it can be read unmasked.
 export const CUSTOMER_OWNED_TABLES: ReadonlySet<string> = new Set([
+  // After the schema export.
+  'customer_disconnection_reviews', 'customer_payment_demands', 'ediel_energy_sharing_s_requests', 'manual_inbound_attachment_decisions',
   'authorization_scopes', 'billing_export_run_items', 'billing_underlay_items', 'billing_underlays', 'canonical_energy_flow_events',
   'communication_logs', 'company_customer_intake_queue_v', 'company_customer_list_summary_v', 'company_switch_queue_v', 'contract_price_snapshots', 'customer_addresses',
   'customer_application_intakes', 'customer_application_workflows', 'customer_authorization_documents', 'customer_billing_profile_revisions',

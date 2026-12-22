@@ -1,3 +1,4 @@
+import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { NextResponse } from 'next/server'
 import { requirePermissionServer } from '@/lib/auth/requirePermissionServer'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
@@ -6,7 +7,7 @@ import { attachMeteringReportTimes, listCompanyMeteringValuesForExport, metering
 export const dynamic = 'force-dynamic'
 
 /** PROV.A29: all of the selected company's metering values, paged without a silent limit, with both time bases and the report instant. */
-export async function GET() {
+export const GET = withProtectedCustomerMask(async function GET() {
   const context = await requirePermissionServer('metering.read')
   const { companyId } = await resolveAdminSelectedCompanyReadScope(context)
   if (!companyId) return NextResponse.json({ error: 'Välj ett bolag innan mätvärden exporteras.' }, { status: 400 })
@@ -18,4 +19,4 @@ export async function GET() {
       'cache-control': 'no-store',
     },
   })
-}
+})

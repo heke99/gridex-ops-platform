@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { GET } from '@/app/admin/billing/group-invoice-files/[id]/route'
 // GDPR art. 18: no restriction in this billing test (proven in gdpr-invoice-export-*).
+// Skyddad kund prövas i ediel-r443-protected-billing-partner.test.ts.
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<typeof import('@/lib/customers/protectedIdentity')>(),
+  protectedExportAccess: async () => 'none', customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, logProtectedExportHandover: async () => undefined }))
 vi.mock('@/lib/gdpr/invoiceExportRestriction', async () => (await import('./helpers/invoiceExportRestrictionStub')).noInvoiceExportRestrictions())
 
 const companyId = '847e0105-0000-4000-8000-000000000001'
