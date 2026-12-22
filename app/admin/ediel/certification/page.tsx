@@ -80,8 +80,8 @@ export default async function EdielCertificationPage() {
         <section className="rounded-3xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-white p-6 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">Batch 4 · Certification</p>
-              <h1 className="mt-2 text-3xl font-black text-slate-950">Samma engine för test och produktion</h1>
+              <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">Tester</p>
+              <h1 className="mt-2 text-3xl font-black text-slate-950">Samma regler för test och produktion</h1>
               <p className="mt-3 max-w-4xl text-sm font-semibold leading-6 text-slate-700">
                 Godkända tester låses som golden regression. E7 är aktivt fixmål. E4, E8, UE1 och UE2 ligger som readiness.
               </p>

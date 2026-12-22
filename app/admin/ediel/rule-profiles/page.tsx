@@ -108,7 +108,7 @@ export default async function EdielRuleProfilesPage() {
         <section className="rounded-3xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-white p-6 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">Batch 4 · Rulebook</p>
+              <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">Regler</p>
               <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">Regelprofiler för test och produktion</h1>
               <p className="mt-3 max-w-4xl text-sm font-semibold leading-6 text-slate-700">
                 En gemensam engine används för både Edielportalen och live. Field Matrix kan importeras och aktiveras, men canonical safety rules kan inte skrivas över av admin.

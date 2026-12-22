@@ -92,8 +92,7 @@ export default async function OperationsAutomationPage({ searchParams }: { searc
 
         <section className="grid gap-6 xl:grid-cols-2">
           {canRunBatch2B ? <form action={runBatch2BAutomationAction} className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-800">Batch 2B</p>
-            <h2 className="mt-2 text-lg font-semibold text-slate-950">Kör grundautomation</h2>
+            <h2 className="text-lg font-semibold text-slate-950">Kör grundautomation</h2>
             <p className="mt-2 text-sm leading-6 text-slate-700">
               Skannar avtal/kunder, skapar uppgiftsbegäran, köar saknade mätvärden för standardperioden och skapar driftuppgifter för blockerade faktureringsrader.
             </p>
@@ -158,7 +157,7 @@ export default async function OperationsAutomationPage({ searchParams }: { searc
 
         {row ? (
           <section className="rounded-3xl border border-slate-200 bg-slate-50 p-6 text-sm text-slate-700">
-            Äldre Batch 2B-status: {numberValue(row.open_outbound_count)} väntande utskick, {numberValue(row.open_case_count)} öppna driftuppgifter, {numberValue(row.failed_import_rows)} importfel.
+            Grundautomation: {numberValue(row.open_outbound_count)} väntande utskick, {numberValue(row.open_case_count)} öppna driftuppgifter, {numberValue(row.failed_import_rows)} importfel.
           </section>
         ) : null}
       </div>
