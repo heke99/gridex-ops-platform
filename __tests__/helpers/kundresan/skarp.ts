@@ -1,5 +1,5 @@
 // Det skarpa bytet i kundresan. Bolagets egna uppgifter lämnas och granskas genom samma knappar som personalen har.
-// Bara det som måste komma utifrån är påhittat: registreringarna i aktörsregistret och nätägarens signerade kvitto.
+// Bara det som måste komma utifrån är påhittat: registreringarna i aktörsregistret och nätägarens nyckel, handling och kvitto.
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { BRP_EDIEL, employ, GRID_AREA, GRID_EDIEL, GRID_MAIL, SUPPLIER_EDIEL, type Company } from './bolag'
 import { form, go, type Journey } from './resa'
@@ -50,7 +50,7 @@ export async function registerOwnSources(j: Journey, c: Company, reviewer: strin
   saved(await actions.decideBalanceRegistryExtractAction(idle, form({ ...base, extract_id: view.registryExtracts[0].id, decision: 'approve', reason: 'Jämfört med Edielportalen' })))
 }
 
-/** Nätägaren lämnar sin nyckel, sitt daterade original och sitt signerade kvitto. Bolaget tar emot dem i två steg. */
+/** Nyckeln, det daterade originalet och kvittot från nätägaren. Två personer i bolaget intygar att de kommer därifrån. */
 export async function receiveGridOwnerRegistry(j: Journey, c: Company, reviewer: string, environment: 'test' | 'production' = 'production') {
   const actions = await import('@/app/admin/company-settings/source-statement-actions')
   const { archiveNetworkRegistrySource, reviewNetworkRegistrySource } = await import('@/lib/ediel/production/networkRegistrySource')

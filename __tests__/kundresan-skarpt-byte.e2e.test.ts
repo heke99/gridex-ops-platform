@@ -131,7 +131,7 @@ describe('skarpt byte, ett syntetiskt bolag', () => {
     const tables = await j.stack.query<{ name: string; rls: boolean; open: boolean }>(`select c.relname name, c.relrowsecurity and c.relforcerowsecurity rls,
       exists (select 1 from unnest(array['anon','authenticated','service_role']) role where has_table_privilege(role, c.oid, 'select,insert,update,delete')) open
       from pg_class c where c.relnamespace = 'gridex_source_authority'::regnamespace and c.relkind = 'r'`)
-    expect(tables.length).toBe(6)
+    expect(tables.length).toBe(7)
     expect(tables.every((row) => row.rls && !row.open)).toBe(true)
     const functions = await j.stack.query<{ name: string }>(`select p.proname name from pg_proc p where p.pronamespace = 'public'::regnamespace and has_function_privilege('anon', p.oid, 'execute')
       and p.proname in ('gridex_set_source_reviewer_v1','gridex_register_source_issuer_v1','gridex_decide_source_issuer_v1','gridex_withdraw_source_issuer_v1','gridex_register_balance_agreement_v1','gridex_register_balance_registry_extract_v1','gridex_decide_balance_registry_extract_v1','gridex_submit_own_source_statement_v1','gridex_source_statement_overview_v1','gridex_read_source_authority_document_v1','gridex_confirm_blank_receiver_subaddress_v1','gridex_switch_routes_awaiting_approval_v1')`)

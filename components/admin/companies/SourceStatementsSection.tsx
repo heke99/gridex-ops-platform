@@ -66,6 +66,7 @@ export default async function SourceStatementsSection({ companyId, environment, 
             {view.reviewers.length === 0 ? <p className="text-sm text-amber-900">Ingen granskare är utsedd. Plattformens administratör utser en person som inte själv lämnar uppgifterna.</p> : (
               <ul className="space-y-1 text-sm">{view.reviewers.map((row) => <li key={`${row.userId}${row.permission}`}>{personName(row.userId)}: {REVIEW_LABEL[row.permission]}</li>)}</ul>
             )}
+            <p className="mt-2 text-sm text-amber-900">Tas granskarens behörighet bort slutar alla uppgifter som granskaren har godkänt att gälla. De måste då lämnas och granskas på nytt.</p>
             {isPlatformAdmin ? (
               <CompanySettingsActionForm action={setSourceReviewerAction} canWrite className="mt-3 grid gap-2">
                 {hidden}
@@ -124,14 +125,14 @@ export default async function SourceStatementsSection({ companyId, environment, 
           </AdminDisclosurePanel>
 
           <AdminDisclosurePanel id="underlag-nataegare" title="4. Nätägarens underlag" className={PANEL}>
-            <p className="text-sm text-slate-700">Uppgiften om nätägaren måste komma från nätägaren: ett daterat original, en nyckel och ett kvitto som nätägaren har signerat. Systemet skapar dem aldrig. Registrera nyckeln här och ladda sedan upp originalet och kvittot under <Link className="font-semibold text-emerald-800 underline" href="/admin/ediel/network-registry-sources">Nätregister</Link>.</p>
+            <p className="text-sm text-slate-700">Uppgiften om nätägaren måste komma från nätägaren: ett daterat original, en nyckel och ett kvitto. Systemet skapar dem aldrig och kan inte kontrollera att de kommer från nätägaren. Det intygar två personer i bolaget utifrån nätägarens handling: den som registrerar nyckeln och den som godkänner den. Registrera nyckeln här och ladda sedan upp originalet och kvittot under <Link className="font-semibold text-emerald-800 underline" href="/admin/ediel/network-registry-sources">Nätregister</Link>.</p>
             <ul className="mt-2 space-y-1 text-sm">{view.networks.map((network) => <li key={`${network.edielId}${network.gridAreaCode}`}>{network.name} ({network.gridAreaCode}): {network.registrySourceCurrent ? 'underlaget gäller' : 'underlag saknas eller har gått ut'}</li>)}</ul>
             {view.issuers.filter((row) => row.purpose === 'network_registry').map((row) => (
               <div key={row.id} className="mt-3 rounded-xl border border-slate-200 p-3 text-sm">
                 <p><strong>{row.networkName}</strong> · {row.authorityReference} · {day(row.validFrom)}–{lastDay(row.validTo)} · <DocumentLink id={row.id} name={row.documentName} /></p>
-                <p>{row.withdrawnAt ? 'Återkallad' : row.approved === null ? 'Väntar på godkännande' : row.approved ? 'Godkänd' : `Avslagen: ${row.reason}`}</p>
+                <p>{row.withdrawnAt ? 'Återkallad' : row.approved === null ? 'Väntar på godkännande' : row.approved ? `Intygat av två personer i bolaget utifrån nätägarens handling: registrerat av ${personName(row.registeredBy)}, godkänt av ${personName(row.decidedBy)}` : `Avslagen: ${row.reason}`}</p>
                 {row.approved && !row.withdrawnAt ? <p className="break-all text-slate-600">Nyckelreferens: {row.networkKeyId}<br />Behörighetsreferens: {row.networkRepresentationId}</p> : null}
-                {row.approved === null ? decision('registration_id', row.id, row.registeredBy === userId, 'ediel.network_registry.review') : null}
+                {row.approved === null ? <><p>Registrerat av {personName(row.registeredBy)}. Den som godkänner intygar att nyckeln och handlingen kommer från nätägaren.</p>{decision('registration_id', row.id, row.registeredBy === userId, 'ediel.network_registry.review')}</> : null}
               </div>
             ))}
             <CompanySettingsActionForm action={registerSourceIssuerAction} canWrite={canWrite} className="mt-3 grid gap-2">
@@ -155,14 +156,14 @@ export default async function SourceStatementsSection({ companyId, environment, 
                   <p className="font-semibold">Avtal {contract.contractNumber ?? 'utan nummer'} · <Link className="text-emerald-800 underline" href={`/admin/customers/${contract.customerId}`}>kund {contract.customerNumber ?? 'utan nummer'}</Link> · start {contract.startDate ?? 'saknas'}</p>
                   {rows.map((row) => (
                     <div key={row.kind} className="mt-2 border-t border-slate-100 pt-2">
-                      <p>{row.label}: {row.state === 'reviewed' ? 'lämnad och granskad' : row.state === 'waiting' ? <>väntar på granskning. <Link className="font-semibold text-emerald-800 underline" href={`/admin/ediel/${row.review}?artifactId=${row.artifact}`}>Granska</Link></> : 'saknas'}</p>
-                      {row.state === 'waiting' ? null : (
+                      <p>{row.label}: {row.state === 'reviewed' ? `lämnad och granskad${row.artifact ? '. En ny uppgift väntar på granskning. ' : ''}` : row.state === 'waiting' ? 'väntar på granskning. ' : 'saknas'}{row.artifact ? <Link className="font-semibold text-emerald-800 underline" href={`/admin/ediel/${row.review}?artifactId=${row.artifact}`}>Granska</Link> : null}</p>
+                      {row.artifact ? null : (
                         <details className="mt-1"><summary className="cursor-pointer font-semibold">{row.state === 'reviewed' ? 'Lämna en ny uppgift' : 'Lämna uppgiften'}</summary>
                           <CompanySettingsActionForm action={submitOwnSourceStatementAction} canWrite={canWrite} className="mt-2 grid gap-2">
                             {hidden}<input type="hidden" name="contract_id" value={contract.contractId} /><input type="hidden" name="kind" value={row.kind} /><input type="hidden" name="start_date" value={contract.startDate ?? ''} />
                             {row.kind === 'requested_method' ? <label className={LABEL}>Mätmetod enligt avtalet<select name="requested_method" required defaultValue="" className={FIELD}><option value="" disabled>Välj</option><option value="Z04">Avtalet kräver kvartsvärden</option><option value="Z03">Avtalet ställer inget krav, nätägaren avgör</option></select></label> : null}
                             {row.kind === 'customer_masterdata' ? <p>Namn, person- eller organisationsnummer och registrerad adress hämtas från kundkortet. Kontrollera dem där först.</p> : null}
-                            {row.kind === 'customer_masterdata' && row.state === 'reviewed' ? <label className="flex items-center gap-2"><input type="checkbox" name="replace_previous" value="yes" className="!w-auto" />Den nya uppgiften ersätter den tidigare. Den tidigare slutar gälla direkt.</label> : null}
+                            {row.kind === 'customer_masterdata' && row.state === 'reviewed' ? <label className="flex items-center gap-2"><input type="checkbox" name="replace_previous" value="yes" className="!w-auto" />Den nya uppgiften ersätter den tidigare. Den tidigare gäller tills den nya har granskats och godkänts.</label> : null}
                             {row.kind === 'balance_responsible' ? <p>Hämtas från bolagets registrerade balansavtal som gäller på startdagen.</p> : null}
                             <label className="flex items-center gap-2"><input type="checkbox" name="attest" value="yes" required className="!w-auto" />Jag intygar för bolagets räkning att uppgiften är riktig enligt avtalet.</label>
                             <button className={BUTTON}>Lämna uppgiften</button>
