@@ -8,6 +8,7 @@ import { NextRequest } from 'next/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { revocationDelaySeconds } from '@/lib/ediel/services/administration'
 import { createNativeRestStack } from './helpers/nativeRestStack'
+import { applyProtectedCustomerRegister } from './helpers/protectedCustomerRegister'
 
 const MIGRATION = readFileSync('supabase/migrations/20261223400000_ediel_grant_revocation_legal_time.sql', 'utf8')
 const stack = createNativeRestStack()
@@ -28,6 +29,7 @@ beforeAll(async () => {
   await stack.start(async db => {
     await db.exec(MIGRATION)
     await db.exec(MIGRATION) // omkörning är tillåten
+    await applyProtectedCustomerRegister(db)
     await db.exec(`set session_replication_role = replica;
 insert into public.companies(id, name, status) values ('${provider}', 'Tjänstebolaget', 'active'), ('${beneficiary}', 'Mottagaren', 'active'), ('${otherBeneficiary}', 'Annan motpart', 'active'), ('${stranger}', 'Utomstående', 'active');
 insert into auth.users(id, email_confirmed_at) values ('${operator}', now()), ('${strangerAdmin}', now());

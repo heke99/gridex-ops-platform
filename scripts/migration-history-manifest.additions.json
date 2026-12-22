@@ -616,6 +616,7 @@
     "20261223540000_protected_customer_billing_partner.sql": "80b9b73efdc9c812d7da57c5adea51177a23b01f06ca556b4da06a10983e4ba0",
     "20261223550000_protected_customer_session_guards.sql": "101846a58c005c247a285a2790a7704ddd176f895b8b36f02a4abc63a5961eb9",
     "20261223560000_protected_customer_review_followup.sql": "ebbd3f9297558e8764f3c3c950c3119cf22505aec8004c9931b351c961026dc4",
+    "20261223570000_protected_customer_reach.sql": "a4934e26ca258980947f8897d0d0fda8e7790bc86588768261d31a663212cacc",
     "20261223600000_ops_alarm_mail.sql": "88e60839932394b534f784062662bfd00e81ef93f2d8c45680e65fae2e735ebb",
     "20261223700000_ediel_smode_claim_binding.sql": "cbe92bba73f4e82c8aaa14c93287792a121dce0e0c55ffa1e2792d21499854e6",
     "20261223700100_ediel_smode_retention.sql": "a1b53e945ab718f2b49e5068df3eb029eebb7d2d84b5c32ac85c991b1aad711a",

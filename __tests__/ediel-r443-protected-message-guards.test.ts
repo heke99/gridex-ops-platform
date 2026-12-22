@@ -94,8 +94,8 @@ beforeAll(async () => {
   // En begäran har alltid en kund (customer_id är NOT NULL i produktionen): appen skriver anläggningens,
   // mätpunktens och bytets kund, så M-site, M-point och M-source bär den skyddade kunden.
   await db.query(`insert into public.outbound_requests(company_id,request_type,channel_type,status,external_reference,customer_id,customer_site_id,metering_point_id,source_type,source_id) values
-    ($1,'x','manual','queued','M-customer',$2,null,null,null,null),($1,'x','manual','queued','M-site',$2,$3,null,null,null),($1,'x','manual','queued','M-point',$2,null,$4,null,null),
-    ($1,'x','manual','queued','M-source',$2,null,null,'supplier_switch_request',$5),($1,'x','manual','queued','M-open',$6,null,null,null,null)`, [alfa, person, site, point, switchRequest, neighbour])
+    ($1,'supplier_switch','email_manual','queued','M-customer',$2,null,null,null,null),($1,'supplier_switch','email_manual','queued','M-site',$2,$3,null,null,null),($1,'supplier_switch','email_manual','queued','M-point',$2,null,$4,null,null),
+    ($1,'supplier_switch','email_manual','queued','M-source',$2,null,null,'supplier_switch_request',$5),($1,'supplier_switch','email_manual','queued','M-open',$6,null,null,null,null)`, [alfa, person, site, point, switchRequest, neighbour])
   await db.query(`insert into public.manual_inbound_messages(company_id,subject,customer_id,request_id) values($1,'M-customer',$2,null),($1,'M-request',null,$3),($1,'M-open',$4,null)`, [alfa, person, infoRequest, neighbour])
   await db.exec('set session_replication_role = origin; analyze public.ediel_messages')
   const { committedServiceFetch } = await import('./helpers/committedServiceBridge')
