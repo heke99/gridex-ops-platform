@@ -237,6 +237,14 @@ async function customerAssertionGate(
     expectedSubject: identity.customer_portal_user_id ?? identity.auth_user_id,
   })
   if (gate.allowed) return { ok: true }
+  if (gate.reason === 'not_configured') {
+    return {
+      ok: false,
+      status: 503,
+      error: 'Bolaget måste ställa in kundinloggning innan kundportalen kan läsa kunduppgifter.',
+      code: 'customer_assertion_configuration_required',
+    }
+  }
   return {
     ok: false,
     status: 403,

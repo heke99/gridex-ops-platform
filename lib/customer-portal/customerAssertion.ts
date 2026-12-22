@@ -1,5 +1,6 @@
 import { constants, createPublicKey, verify as verifySignature, type JsonWebKey, type KeyObject } from 'node:crypto'
 import { tenantInsert, tenantSelect } from '@/lib/supabase/tenantQuery'
+import { readCustomerIdentityRequired } from '@/lib/customer-portal/identityRequirement'
 
 /**
  * Tenantservice P1c: independent end-customer proof.
@@ -41,6 +42,8 @@ export type CustomerIdentityProvider = {
 }
 
 export type AssertionFailure =
+  /** The company must prove who the customer is but has no customer login yet (H22). */
+  | 'not_configured'
   | 'missing'
   | 'malformed'
   | 'algorithm_not_allowed'
@@ -260,10 +263,16 @@ const PROVIDER_COLUMNS = 'id,company_id,kind,display_name,issuer,audience,jwks_u
 
 const providerCache = new Map<string, { at: number; provider: CustomerIdentityProvider | null }>()
 const PROVIDER_CACHE_MS = 30 * 1000
+const requirementCache = new Map<string, { at: number; required: boolean }>()
 
 export function resetCustomerIdentityProviderCache(companyId?: string) {
-  if (companyId) providerCache.delete(companyId)
-  else providerCache.clear()
+  if (companyId) {
+    providerCache.delete(companyId)
+    requirementCache.delete(companyId)
+  } else {
+    providerCache.clear()
+    requirementCache.clear()
+  }
 }
 
 export async function loadActiveCustomerIdentityProvider(companyId: string): Promise<CustomerIdentityProvider | null> {
@@ -293,6 +302,14 @@ export async function loadActiveCustomerIdentityProvider(companyId: string): Pro
   return provider
 }
 
+async function customerIdentityRequired(companyId: string): Promise<boolean> {
+  const cached = requirementCache.get(companyId)
+  if (cached && Date.now() - cached.at < PROVIDER_CACHE_MS) return cached.required
+  const required = await readCustomerIdentityRequired(companyId)
+  requirementCache.set(companyId, { at: Date.now(), required })
+  return required
+}
+
 /** Records a jti once per tenant; a unique violation means the assertion was already used. */
 export async function consumeAssertionJti(companyId: string, jti: string, expiresAt: Date): Promise<boolean> {
   const { error } = await tenantInsert(companyId, 'tenant_customer_assertion_replays', { jti, expires_at: expiresAt.toISOString() })
@@ -306,7 +323,8 @@ export type CustomerAssertionGate =
   | { allowed: false; reason: AssertionFailure }
 
 /**
- * Applies the tenant's own setting. No provider configured: unchanged behaviour. 'report': the
+ * Applies the tenant's own setting. No provider configured: refused for a company that must prove
+ * who the customer is (new companies, H22), otherwise unchanged behaviour. 'report': the
  * call proceeds and a would-reject is logged without personal data. 'enforce': refused.
  */
 export async function gateCustomerAssertion(input: {
@@ -317,7 +335,10 @@ export async function gateCustomerAssertion(input: {
   provider?: CustomerIdentityProvider | null
 }): Promise<CustomerAssertionGate> {
   const provider = input.provider === undefined ? await loadActiveCustomerIdentityProvider(input.companyId) : input.provider
-  if (!provider) return { allowed: true, verified: false, reason: null, enforcement: 'none' }
+  if (!provider) {
+    if (await customerIdentityRequired(input.companyId)) return { allowed: false, reason: 'not_configured' }
+    return { allowed: true, verified: false, reason: null, enforcement: 'none' }
+  }
   const result = await verifyCustomerAssertion({
     token: input.token,
     provider,
