@@ -10,6 +10,7 @@ import {
   todayInStockholm,
 } from "@/lib/customer-contracts/signingMethod";
 import CustomerActionsMenu from "./CustomerActionsMenu";
+import { ExistingCustomerPicker } from "./ExistingCustomerPicker";
 import Link from "next/link";
 import CustomerIntakeEnhancer from "@/components/admin/customers/CustomerIntakeEnhancer";
 import { createCustomerAction } from "@/app/admin/customers/actions";
@@ -1484,16 +1485,27 @@ export default function CustomerIntakeForm({
             <FieldError state={state} name="duplicateResolution" />
           </label>
 
-          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm md:col-span-2">
-            <span className="text-slate-700">Befintligt kund-ID</span>
-            <input
-              name="existingCustomerId"
-              defaultValue={state.values.existingCustomerId ?? ""}
-              placeholder="Används bara om du väljer att koppla till befintlig kund"
-              className={inputClassName(state, "existingCustomerId", "full")}
-            />
-            <FieldError state={state} name="existingCustomerId" />
-          </label>
+          {nextStepAccess.canReadCustomer ? (
+            <div className="md:col-span-2">
+              <ExistingCustomerPicker
+                defaultValue={state.values.existingCustomerId ?? ""}
+                inputClassName={inputClassName(state, "existingCustomerId")}
+              />
+              <FieldError state={state} name="existingCustomerId" />
+            </div>
+          ) : (
+            <label className="grid min-w-0 grid-cols-1 gap-1 text-sm md:col-span-2">
+              <span className="text-slate-700">Befintligt kund-ID</span>
+              <input
+                name="existingCustomerId"
+                defaultValue={state.values.existingCustomerId ?? ""}
+                placeholder="Används bara om du väljer att koppla till befintlig kund"
+                className={inputClassName(state, "existingCustomerId", "full")}
+              />
+              <span className="text-xs text-slate-600">Du saknar behörighet att söka bland kunder. Be en kollega om kundens ID.</span>
+              <FieldError state={state} name="existingCustomerId" />
+            </label>
+          )}
 
           <label className="grid min-w-0 grid-cols-1 gap-1 text-sm md:col-span-2">
             <span className="text-slate-700">
