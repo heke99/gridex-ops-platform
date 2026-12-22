@@ -29,7 +29,7 @@ export function extractContractOrAuthorizationFields(rawText: string): DocumentE
   const email = matchOne(text, /([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/i)
   const phone = matchOne(text, /(?:telefon|mobil)[:\s]*([+0-9][0-9\s\-]{6,18})/i)
   const facilityId = matchOne(text, /(?:anl[äa]ggnings(?:id|-id)?|anl id)[:\s]*([0-9A-Z\-]{6,32})/i)
-  const meteringPointId = matchOne(text, /(?:m[äa]tpunkt(?:sid|-id)?|metering point)[:\s]*([0-9A-Z\-]{8,40})/i)
+  const meteringPointId = matchOne(text, /(?:m[äa]tpunkt(?:s?-?id)?|metering point)[:\s]*([0-9A-Z\-]{8,40})/i)
   const customerName = matchOne(text, /(?:kund|namn|avtalspart)[:\s]*([A-ZÅÄÖa-zåäö][A-ZÅÄÖa-zåäö\s\-]{2,80})/i)
   const invoiceAddress = matchOne(text, /(?:fakturaadress|faktureringsadress)[:\s]*([^\.]{8,120})/i)
   const signatureDetected = /signatur|underskrift|bankid|signerad|signed/i.test(text)
