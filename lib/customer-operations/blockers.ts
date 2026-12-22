@@ -3,6 +3,7 @@ export type CustomerOperationBlockerCode =
   | "operational_route_missing"
   | "platform_route_exists_but_not_materialized"
   | "production_send_locked"
+  | "production_not_activated"
   | "certificate_missing"
   | "missing_power_of_attorney"
   | "invalid_customer_site_snapshot"
@@ -85,6 +86,13 @@ const BLOCKERS: Record<
       "Produktionsutskick är låst tills första produktionssändningen är godkänd.",
     next_required_action:
       "Begär plattformsadministratörens godkännande av första produktionssändningen.",
+    issue_type: "production_approval",
+    error_class: "configuration_blocker",
+  },
+  production_not_activated: {
+    blocker_reason: "Bolaget är inte aktiverat för skarp Ediel-trafik.",
+    next_required_action:
+      "Slutför aktiveringen under Starta bolag i drift.",
     issue_type: "production_approval",
     error_class: "configuration_blocker",
   },

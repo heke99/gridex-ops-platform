@@ -67,7 +67,7 @@ vi.mock('@/lib/operations/db', () => ({
   listPowersOfAttorneyByCustomerIds: async () => [], syncOperationTasksFromReadiness: io.tasks,
 }))
 vi.mock('@/lib/operations/readiness', () => ({ evaluateSiteSwitchReadiness: ({ site }: { site: unknown }) => ({ site }) }))
-vi.mock('@/lib/ediel/orchestrator', () => ({ prepareAndQueueEdielZ03: io.prepareSwitch }))
+vi.mock('@/lib/operations/edielAutomation', () => ({ ensureInitialSwitchEdielAutomation: io.prepareSwitch }))
 vi.mock('@/lib/cis/edielAutomation', () => ({}))
 
 import {
@@ -98,7 +98,7 @@ beforeEach(() => {
   io.membership.mockReset().mockImplementation(async (_actor: string, company: string) => company)
   io.writable.mockReset().mockResolvedValue(undefined)
   io.switchById.mockReset().mockResolvedValue({ id: 'switch-A', company_id: 'guard-A', customer_id: 'customer-A' })
-  io.prepareSwitch.mockReset().mockResolvedValue({ id: 'message-A', communication_route_id: 'test-route', external_reference: 'switch-reference' })
+  io.prepareSwitch.mockReset().mockResolvedValue({ blocked: false, message: { id: 'message-A', communication_route_id: 'test-route', external_reference: 'switch-reference' } })
   io.switchEvent.mockReset().mockResolvedValue(undefined)
   io.syncCustomer.mockReset().mockResolvedValue(undefined)
   for (const writer of [io.meters, io.underlays, io.switches, io.exports]) writer.mockReset().mockResolvedValue({
@@ -140,6 +140,12 @@ it('prepares a selected-company switch and records the exact actor and company',
       communication_route_id: 'test-route', external_reference: 'switch-reference',
     }),
   }))
+})
+
+it('tells staff what stops the switch, and records no message', async () => {
+  io.prepareSwitch.mockResolvedValue({ blocked: true, message: null, blockers: [{ code: 'production_not_activated', message: 'Bolaget är inte aktiverat för skarp Ediel-trafik.' }] })
+  await expect(queueSupplierSwitchOutboundAction(staffSwitchForm())).rejects.toThrow('Bolaget är inte aktiverat för skarp Ediel-trafik.')
+  expect(io.audit).not.toHaveBeenCalled()
 })
 
 it('keeps regular lifecycle validation for the actual platform target company', async () => {

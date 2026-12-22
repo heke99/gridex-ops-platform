@@ -18,6 +18,9 @@ import { isProdatSwitchCode, type ProdatSwitchCode } from "@/lib/ediel/prodat"
 import { finalizeOutboundDraft, makeServerClient } from "@/lib/ediel/flows/shared"
 import { resolveCanonicalOutboundContext } from "@/lib/ediel/core/kernel"
 import { getSupplierSwitchRequestById } from "@/lib/operations/db"
+import { ensureInitialSwitchEdielAutomation } from "@/lib/operations/edielAutomation"
+import { resolveSwitchEnvironment } from "@/lib/operations/switchEnvironment"
+import { ensureSwitchSendBasis } from "@/lib/operations/switchSendBasis"
 import { getCustomerSiteById, getGridOwnerById, getMeteringPointById } from "@/lib/masterdata/db"
 import { processInboundUtiltsMessage } from "@/lib/ediel/flows/utiltsDataRequest"
 import { isHeldDgiE66PendingApproval, noteHeldDgiE66StillPendingFromFinalDecision, withHeldDgiE66Claim } from "@/lib/ediel/services/heldDgiE66Reprocess"
@@ -523,14 +526,34 @@ export async function prepareSwitchProdatAction(
   const context = await requireEdielWriteActionAccess();
   const switchRequestId = formString(formData.get("switchRequestId"));
   const communicationRouteId = formString(formData.get("communicationRouteId"));
-  const environment = (
-    formString(formData.get("environment")) === "production"
-      ? "production"
-      : "test"
-  ) as EdielEnvironment;
+  const selectedEnvironment = formString(formData.get("environment"));
+  const requestedEnvironment: EdielEnvironment | null =
+    selectedEnvironment === "production" || selectedEnvironment === "test" ? selectedEnvironment : null;
+  const environment: EdielEnvironment = requestedEnvironment ?? "test";
   const forceRegenerate =
     formString(formData.get("forceRegenerate")) === "true";
   if (!switchRequestId) throw new Error("switchRequestId saknas");
+
+  // A Z03 concerns a customer's switch. Test is used only when it was chosen by
+  // name; otherwise the company's activation decides, through the same gate as
+  // every other way to send the switch.
+  if (messageCode === "Z03") {
+    const switchRequest = await getSupplierSwitchRequestById(await makeServerClient(), switchRequestId);
+    const companyId = switchRequest?.company_id;
+    if (!companyId) throw new Error("Leverantörsbytet kunde inte hittas. Ladda om sidan och försök igen.");
+    await assertUserCanOperateCompany(context.userId, companyId);
+    const dispatch = await resolveSwitchEnvironment({ companyId, communicationRouteId, requested: requestedEnvironment });
+    if (!dispatch.ok) throw new Error(dispatch.blockers[0].message);
+    if (dispatch.environment === "production") {
+      const automation = await ensureInitialSwitchEdielAutomation({ actorUserId: context.userId, switchRequestId, communicationRouteId });
+      if (automation.blocked) throw new Error(automation.blockers[0]?.message ?? "Bytet kan inte skickas än.");
+      if (automation.message) await revalidateRelatedMessage(automation.message.id);
+      else revalidateEdiel();
+      return;
+    }
+    const basis = await ensureSwitchSendBasis({ companyId, switchRequestId, actorUserId: context.userId, environment: "test" });
+    if (!basis.ok) throw new Error(basis.blockers[0].message);
+  }
 
   if (forceRegenerate) {
     await cancelSupersededSwitchProdatDrafts({

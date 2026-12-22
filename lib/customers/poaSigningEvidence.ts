@@ -25,6 +25,7 @@
 import { createHash } from 'node:crypto'
 import { poaMailEvidence, poaPrintedValidity, poaPrintedValidityText } from '@/lib/email/poaMailEvidence'
 import { maskPersonalNumber } from '@/lib/security/signatureEvidence'
+import { poaEdielReferenceOfPublic } from './poaEdielReference'
 import { poaPurposeLabels, storedPoaScopes } from './poaPurposes'
 
 type Row = Record<string, unknown>
@@ -208,5 +209,8 @@ export function poaSigningEvidenceText(evidence: PoaSigningEvidence): string {
 
 /** A mail body with the evidence block after the request text. */
 export function appendPoaSigningEvidence(bodyText: string, evidence: PoaSigningEvidence): string {
-  return `${bodyText}\n\n${poaSigningEvidenceText(evidence)}`
+  // The Z03 states the fullmakt with a shorter reference than the mail (at most 35 characters).
+  const edielReference = poaEdielReferenceOfPublic(evidence.power_of_attorney_reference)
+  const edielLine = edielReference ? `\n\nI Ediel-meddelandet om leverantörsbyte (RFF+ANJ) anges samma fullmakt med referensen ${edielReference}.` : ''
+  return `${bodyText}\n\n${poaSigningEvidenceText(evidence)}${edielLine}`
 }
