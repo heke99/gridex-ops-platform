@@ -4,6 +4,9 @@ import { NextRequest } from 'next/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { rowsSha256, type InvoiceFileRow } from '@/lib/billing/invoiceFileExport'
 // GDPR art. 18: no restriction in this billing test (proven in gdpr-invoice-export-*).
+// Skyddad kund prövas i ediel-r443-protected-billing-partner.test.ts.
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<typeof import('@/lib/customers/protectedIdentity')>(),
+  protectedExportAccess: async () => 'none', customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, logProtectedExportHandover: async () => undefined }))
 vi.mock('@/lib/gdpr/invoiceExportRestriction', async () => (await import('./helpers/invoiceExportRestrictionStub')).noInvoiceExportRestrictions())
 
 const io = vi.hoisted(() => ({
