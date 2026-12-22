@@ -98,7 +98,7 @@ describe('reading the unit', () => {
 
   // QB25 P3: a header that starts with "Uppsägningstid" is never dropped: the value states the unit, or it is reviewed.
   it.each(['Uppsägningstid (mån/dagar)', 'Uppsägningstid (dag/mån)', 'Uppsägningstid (månader/dagar)', 'Uppsägningstid enhet', 'Uppsägningstid antal',
-    'Uppsägningstid för privatkund', 'Uppsagningstid_text'])('%s is read from its value or reviewed', (header) => {
+    'Uppsägningstid (antal månader/dagar)', 'Uppsägningstid antal och enhet'])('%s is read from its value or reviewed', (header) => {
     expect(notice(header, '30 dagar')).toEqual({ days: 30, months: null, problem: null })
     expect(notice(header, '3 månader')).toEqual({ days: null, months: 3, problem: null })
     expect(notice(header, '3')).toEqual({ days: null, months: null, problem: expect.stringContaining('"3" kan inte tolkas säkert') })
@@ -108,9 +108,40 @@ describe('reading the unit', () => {
     expect(notice('Uppsägningstid antal;Uppsägningstid enhet', '30;dagar')).toEqual({ days: 30, months: null, problem: null })
     expect(notice('Uppsägningstid;Uppsägningstid enhet', '3;månader')).toEqual({ days: null, months: 3, problem: null })
     expect(notice('Uppsägningstid antal;Uppsägningstid enhet', '3;')).toMatchObject({ months: null, problem: expect.stringContaining('"3"') })
-    expect(notice('Uppsägningstid privat;Uppsägningstid företag', '1 månad;3 månader')).toMatchObject({ days: null, months: null, problem: expect.stringContaining('1 månad 3 månader') })
     expect(notice('Uppsägningstid (månader);Uppsägningstid i månader', '1;3')).toMatchObject({ days: null, months: null, problem: expect.stringContaining('1 3') })
   })
+
+  // The column may be about another contract or another customer group: never used, never dropped.
+  it.each(['Uppsägningstid nuvarande leverantör', 'Uppsägningstid gammalt avtal', 'Uppsägningstid (nuvarande avtal, månader)', 'Uppsägningstid för privatkund', 'Uppsagningstid_text'])(
+    '%s is reviewed with a clear text', (header) => {
+      const read = notice(header, '3 månader')
+      expect(read).toMatchObject({ days: null, months: null })
+      expect(read.problem).toMatch(/Kolumnen "uppsagningstid .+" \("3 månader"\).*det nya avtalets uppsägningstid/)
+      expect(notice(header, '')).toEqual({ days: null, months: null, problem: null })
+      // Also next to a readable period: staff decide, the second column is not dropped.
+      expect(notice(`Uppsägningstid;${header}`, '1 månad;3 månader')).toMatchObject({ days: null, months: null, problem: expect.stringContaining('3 månader') })
+    })
+
+  it('two unclear columns are both named', () => {
+    const { problem } = notice('Uppsägningstid privat;Uppsägningstid företag', '1 månad;3 månader')
+    expect(problem).toContain('1 månad')
+    expect(problem).toContain('3 månader')
+  })
+
+  it.each([
+    ['dots after the label', `Uppsägningstid${'.'.repeat(10_000)}`],
+    ['dotted words after the label', `Uppsägningstid ${'.. '.repeat(3_400)}`],
+    ['repeated labels', 'Uppsägningstid '.repeat(700)],
+    ['letters without a gap', 'a'.repeat(200_000)],
+    ['an e-mail without an end', `kund@${'a.'.repeat(5_000)}`],
+    ['spaces', `x${' '.repeat(200_000)}x`],
+    ['hard spaces', `x${'\u00a0'.repeat(200_000)}x`],
+    ['zeros and hyphens', '0-'.repeat(5_000)],
+  ])('a PDF text with %s is read in linear time', (_label, text) => {
+    const started = performance.now()
+    parsePdfCustomerRows(Buffer.from(`Namn: Test Kund  E-post saknas  Telefon: 0700000000  Kundens uppgifter i fri text  ${text}`, 'latin1'))
+    expect(performance.now() - started).toBeLessThan(2_000)
+  }, 60_000)
 
   it.each([['30 dagar', { days: 30, months: null, problem: null }], ['1 månad', { days: null, months: 1, problem: null }]])(
     'a PDF with labels: "Uppsägningstid: %s"', (value, expected) => {
@@ -122,6 +153,8 @@ describe('reading the unit', () => {
   it.each([
     ['Uppsägningstid mån/dagar: 30 dagar', { days: 30, months: null, problem: null }],
     ['Uppsägningstid antal: 3 månader', { days: null, months: 3, problem: null }],
+    [`Uppsägningstid${'.'.repeat(80)}: 3 månader`, { days: null, months: 3, problem: null }],
+    ['Uppsägningstid nuvarande leverantör: 3 månader', { days: null, months: null, problem: expect.stringContaining('nuvarande') }],
     ['Uppsägningstid dagar: 30', { days: 30, months: null, problem: null }],
     ['Uppsägningstid mån/dagar: 30', { days: null, months: null, problem: expect.stringContaining('"30"') }],
     ['Uppsägningstid privat: 1 månad  Uppsägningstid företag: 3 månader', { days: null, months: null, problem: expect.stringMatching(/1 månad.*3 månader/) }],
@@ -148,6 +181,12 @@ describe('import commands', () => {
     await commitCustomerImportAction(initialCustomerImportActionState, form('notice_months', '3'))
     expect(contractSent().contract).toMatchObject({ notice_months: 3 })
     expect(contractSent().contract).not.toHaveProperty('notice_days')
+  })
+
+  it('the current supplier\'s notice period never becomes the new contract\'s: the row is reviewed', async () => {
+    const result = await commitCustomerImportAction(initialCustomerImportActionState, form('Uppsägningstid nuvarande leverantör', '3 månader'))
+    expect(result).toMatchObject({ createdRows: 0, reviewRows: 1, failedRows: 0 })
+    expect(io.onboard).not.toHaveBeenCalled()
   })
 
   it('an unclear unit goes to review with a clear text and creates nothing', async () => {
