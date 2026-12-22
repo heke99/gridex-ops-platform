@@ -1,9 +1,10 @@
-// r443: C01
+// r443: C01, C05
 // R44.3 rad 97 (C01, EL 9 kap. 23 c §). Z08H-kön prövar en aktuell, persisterad prövning
 // av klagomål och tvistlösning för samma ärende. Tabellen och funktionen körs ur
 // migreringen 20261222200000 i PGlite; bara bolagsbehörigheten är en testinställning.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
+import { DISCONNECTION_FRESHNESS_TABLES_SQL } from './helpers/disconnectionFreshnessTables'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
@@ -23,6 +24,7 @@ function from(table: string) {
     const where = filters.map(([col, op, value]) => {
       if (op === 'is') return `${col} IS NULL`
       if (op === 'in') { params.push(value); return `${col} = ANY($${params.length})` }
+      if (op === 'gt') { params.push(value); return `${col} > $${params.length}` }
       params.push(value); return `${col} = $${params.length}`
     }).join(' AND ')
     if (mode === 'insert') {
@@ -46,6 +48,7 @@ function from(table: string) {
     insert: (value: Row) => { mode = 'insert'; patch = value; return q },
     eq: (col: string, value: unknown) => { filters.push([col, 'eq', value]); return q },
     in: (col: string, value: unknown) => { filters.push([col, 'in', value]); return q },
+    gt: (col: string, value: unknown) => { filters.push([col, 'gt', value]); return q },
     is: (col: string) => { filters.push([col, 'is', null]); return q },
     order: () => q,
     limit: (n: number) => { limit = n; return q },
@@ -87,11 +90,13 @@ beforeAll(async () => {
     CREATE TABLE public.customers (id uuid PRIMARY KEY, company_id uuid NOT NULL, customer_type text DEFAULT 'private', email text, full_name text, company_name text);
     CREATE TABLE public.audit_logs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, actor_user_id uuid, entity_type text NOT NULL,
       entity_id text NOT NULL, action text NOT NULL, old_values jsonb, new_values jsonb, metadata jsonb);
+    ${DISCONNECTION_FRESHNESS_TABLES_SQL}
   `)
   await db().exec(readFileSync('supabase/migrations/20261212510000_customer_legal_records.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200000_customer_disconnection_reviews.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200100_customer_disconnection_review_rule.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200400_customer_disconnection_assessment.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261223800000_complaint_block_review_all_users.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
   await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$2,'business'),($4,$5,'private')`, [cust, A, biz, custB, B])
 }, 60_000)
@@ -207,7 +212,26 @@ describe('C01 Z08H-kön prövar klagomål och tvist för samma ärende', () => {
     await expect(review({ note: 'fritext' } as never)).rejects.toThrow('disconnection_review_not_minimal')
   })
 
-  it('företagskund prövas inte enligt C01 och dess mandat behåller sin väg', async () => {
+  // C01 gäller varje elanvändare (EL 9 kap. 23 c §, klagomål enligt 19 §); konsumentreglerna inte.
+  it('företagskund: kön kräver dagens prövning av klagomål och tvist med uttryckligt beslut', async () => {
+    expect(await queue(today, biz)).toEqual({ status: 'held', missing: ['avbrottsprovning_saknas'] })
+    const business = (patch: Partial<DisconnectionReviewInput> = {}) => review({ customerId: biz, municipalityCode: undefined, ...patch })
+    await business()
+    expect(await queue(today, biz)).toEqual({ status: 'held', missing: ['C01_klagomal_obesvarat', 'C01_tvistlosning_pagar'] })
+    // Otillbörligt syfte styrkt för bara ett hinder: det andra hindret spärrar.
+    await business({ complaintAbuseEstablished: true })
+    expect(await queue(today, biz)).toEqual({ status: 'held', missing: ['C01_tvistlosning_pagar'] })
+    await business({ resolutionAbuseEstablished: true })
+    expect(await queue(today, biz)).toEqual({ status: 'held', missing: ['C01_klagomal_obesvarat'] })
+    await business({ complaintAbuseEstablished: true, resolutionAbuseEstablished: true })
+    expect(await queue(today, biz)).toEqual({ status: 'held', missing: ['avbrott_manuellt_beslut_saknas'] })
+    await business({ complaintAbuseEstablished: true, resolutionAbuseEstablished: true, decision: 'proceed' })
     expect(await queue(today, biz)).toMatchObject({ status: 'authorized', customerId: biz })
-  })
+    // Fri prövning utan hinder kräver också beslutet; inga konsumentregler (C02, socialnämnd) gäller.
+    await business({ complaint: 'none', resolution: 'none', decision: 'hold' })
+    expect(await queue(today, biz)).toEqual({ status: 'held', missing: ['avbrott_manuellt_beslut_saknas'] })
+    await business({ complaint: 'none', resolution: 'none', decision: 'proceed' })
+    expect(await queue(today, biz)).toMatchObject({ status: 'authorized' })
+    expect(await queue(new Date('2026-12-11T09:00:00Z'), biz)).toEqual({ status: 'held', missing: ['C01_provning_inaktuell'] })
+  }, 30_000)
 })

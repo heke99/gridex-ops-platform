@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
+import { DISCONNECTION_FRESHNESS_TABLES_SQL } from './helpers/disconnectionFreshnessTables'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
@@ -19,6 +20,7 @@ function from(table: string) {
     const where = filters.map(([col, op, value]) => {
       if (op === 'is') return `${col} IS NULL`
       if (op === 'in') { params.push(value); return `${col} = ANY($${params.length})` }
+      if (op === 'gt') { params.push(value); return `${col} > $${params.length}` }
       params.push(value); return `${col} = $${params.length}`
     }).join(' AND ')
     if (mode === 'insert') {
@@ -42,6 +44,7 @@ function from(table: string) {
     insert: (value: Row) => { mode = 'insert'; patch = value; return q },
     eq: (col: string, value: unknown) => { filters.push([col, 'eq', value]); return q },
     in: (col: string, value: unknown) => { filters.push([col, 'in', value]); return q },
+    gt: (col: string, value: unknown) => { filters.push([col, 'gt', value]); return q },
     is: (col: string) => { filters.push([col, 'is', null]); return q },
     order: () => q,
     limit: (n: number) => { limit = n; return q },
@@ -79,6 +82,7 @@ beforeAll(async () => {
     CREATE TABLE public.customers (id uuid PRIMARY KEY, company_id uuid NOT NULL, customer_type text DEFAULT 'private', email text, full_name text, company_name text);
     CREATE TABLE public.audit_logs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, actor_user_id uuid, entity_type text NOT NULL,
       entity_id text NOT NULL, action text NOT NULL, old_values jsonb, new_values jsonb, metadata jsonb);
+    ${DISCONNECTION_FRESHNESS_TABLES_SQL}
     CREATE TABLE public.customer_operation_tasks (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, customer_id uuid, site_id uuid,
       metering_point_id uuid, task_type text NOT NULL, status text NOT NULL DEFAULT 'open', title text NOT NULL DEFAULT 't', description text, due_at timestamptz,
       metadata jsonb NOT NULL DEFAULT '{}');

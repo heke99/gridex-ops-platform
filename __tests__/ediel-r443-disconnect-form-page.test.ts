@@ -35,7 +35,7 @@ describe('avbrottsprövningens formulär på sidan för hävningsunderlag', () =
   it('visas för behörig användare med bolagets egna kund, avtal och anläggning', async () => {
     io.permissions = [...read, 'contracts.write', 'customers.read']
     const html = await render()
-    expect(html).toContain('Avbrottsprövning för konsument')
+    expect(html).toContain('Prövning före avbrott eller uppsägning')
     expect(html).toContain('value="c1:k1:m1"')
     for (const label of ['Registrera prövning', 'Registrera betalningsuppmaning', 'Registrera delgivning', 'Orsak till avbrottet', 'Sista dag för rättelse'])
       expect(html).toContain(label)
@@ -45,6 +45,6 @@ describe('avbrottsprövningens formulär på sidan för hävningsunderlag', () =
 
   it('visas inte utan rätt att ändra avtal', async () => {
     io.permissions = [...read, 'customers.read']
-    expect(await render()).not.toContain('Avbrottsprövning för konsument')
+    expect(await render()).not.toContain('Prövning före avbrott eller uppsägning')
   }, 30_000)
 })

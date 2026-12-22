@@ -5,6 +5,7 @@
 // 20261222200100 körs i PGlite; bara den nativa kvalificerings-RPC:n är en testersättning.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
+import { DISCONNECTION_FRESHNESS_TABLES_SQL } from './helpers/disconnectionFreshnessTables'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
@@ -24,6 +25,7 @@ function from(table: string) {
     const where = filters.map(([col, op, value]) => {
       if (op === 'is') return `${col} IS NULL`
       if (op === 'in') { params.push(value); return `${col} = ANY($${params.length})` }
+      if (op === 'gt') { params.push(value); return `${col} > $${params.length}` }
       params.push(value); return `${col} = $${params.length}`
     }).join(' AND ')
     if (mode === 'insert') {
@@ -47,6 +49,7 @@ function from(table: string) {
     insert: (value: Row) => { mode = 'insert'; patch = value; return q },
     eq: (col: string, value: unknown) => { filters.push([col, 'eq', value]); return q },
     in: (col: string, value: unknown) => { filters.push([col, 'in', value]); return q },
+    gt: (col: string, value: unknown) => { filters.push([col, 'gt', value]); return q },
     is: (col: string) => { filters.push([col, 'is', null]); return q },
     order: () => q,
     limit: (n: number) => { limit = n; return q },
@@ -91,11 +94,13 @@ beforeAll(async () => {
     CREATE TABLE public.customers (id uuid PRIMARY KEY, company_id uuid NOT NULL, customer_type text DEFAULT 'private', email text, full_name text, company_name text);
     CREATE TABLE public.audit_logs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, actor_user_id uuid, entity_type text NOT NULL,
       entity_id text NOT NULL, action text NOT NULL, old_values jsonb, new_values jsonb, metadata jsonb);
+    ${DISCONNECTION_FRESHNESS_TABLES_SQL}
   `)
   await db().exec(readFileSync('supabase/migrations/20261212510000_customer_legal_records.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200000_customer_disconnection_reviews.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200100_customer_disconnection_review_rule.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200400_customer_disconnection_assessment.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261223800000_complaint_block_review_all_users.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL)`, [A])
   await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$2,'business')`, [cust, A, biz])
 }, 60_000)
@@ -163,10 +168,31 @@ describe('C01/C05 sändningskontroll av köat Z08H', () => {
     expect(await reasons(now, '2026-12-31T23:00:00Z')).toEqual(['C05_klagomal_obesvarat'])
   })
 
-  it('företagskund prövas inte enligt C01/C05 och får sin kvalifikation', async () => {
-    const qualified = await send(now, at, biz)
-    expect(bilateralProdatOutboundDraftQualified(qualified)).toBe(true)
-  })
+  // C01/C05 gäller varje elanvändare; företagskunden prövas utan konsumentreglerna.
+  it('företagskund: sändningen kräver dagens prövning och beslut, och håller vid klagomål, tvist och årsskifte', async () => {
+    const held = (eventAt: string) => send(now, eventAt, biz).then(() => [], (e: Error) => e.message.split(' | '))
+    expect(await held(at)).toEqual(['avbrottsprovning_saknas'])
+    const business = (actionOn: string, patch: Partial<DisconnectionReviewInput> = {}) =>
+      review(actionOn, { customerId: biz, municipalityCode: undefined, decision: 'proceed', ...patch } as Partial<DisconnectionReviewInput>)
+    await business(day, { complaint: 'unanswered' })
+    expect(await held(at)).toEqual(['C01_klagomal_obesvarat'])
+    await business(day, { resolution: 'pending' })
+    expect(await held(at)).toEqual(['C01_tvistlosning_pagar'])
+    await business(day, { complaint: 'unanswered', resolution: 'pending', complaintAbuseEstablished: true })
+    expect(await held(at)).toEqual(['C01_tvistlosning_pagar'])
+    await business(day, { complaint: 'unanswered', resolution: 'pending', complaintAbuseEstablished: true, resolutionAbuseEstablished: true })
+    expect(bilateralProdatOutboundDraftQualified(await send(now, at, biz))).toBe(true)
+    await business(day, { decision: 'hold' })
+    expect(await held(at)).toEqual(['avbrott_manuellt_beslut_saknas'])
+    // 2026-12-31 22:59Z är sista dagen för C01; 23:00Z är 1 januari och C05.
+    await business('2026-12-31', { assessedOn: day })
+    expect(bilateralProdatOutboundDraftQualified(await send(now, '2026-12-31T22:59:00Z', biz))).toBe(true)
+    expect(await held('2026-12-31T23:00:00Z')).toEqual(['C05_provning_avser_annan_atgardsdag'])
+    await business('2027-01-01', { assessedOn: day, resolution: 'pending' })
+    expect(await held('2026-12-31T23:00:00Z')).toEqual(['C05_tvistlosning_pagar'])
+    await business('2027-01-01', { assessedOn: day, resolution: 'pending', resolutionAbuseEstablished: true })
+    expect(bilateralProdatOutboundDraftQualified(await send(now, '2026-12-31T23:00:00Z', biz))).toBe(true)
+  }, 30_000)
 
   it('verklig sändningsvalidering stoppar på samma prövning', async () => {
     await review(day, { resolution: 'pending' })

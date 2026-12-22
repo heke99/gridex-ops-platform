@@ -1293,6 +1293,10 @@ export async function addCustomerContractEvent(input: {
           ? input.metadata.supply_end_on
           : null,
       note: input.note ?? null,
+      ground:
+        typeof input.metadata?.termination_ground === "string"
+          ? input.metadata.termination_ground
+          : "",
       actorUserId: input.actorUserId ?? null,
     });
     return registration.event;
