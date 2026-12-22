@@ -1,9 +1,9 @@
 {
- "sha": "c2399fe78f0e543dd7a8b0530ca8eb2ee21c92a6",
+ "sha": "356ffe41950c54ef4065cc5a8c0aeb0f7ff724e9",
  "shards": 1,
  "typecheck": false,
  "files": [
-  "__tests__/granskning-1-7-motprov.test.ts"
+  "__tests__/ediel-r4456-z15c-permission-reopen-sql.test.ts"
  ],
  "native": []
 }
