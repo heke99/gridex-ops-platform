@@ -7,7 +7,7 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  activate, at, caseB, claim, companyA, companyB, confirm, createSmodeDb, operatorA, operatorB, outboxRow, platformAdmin,
+  activate, at, caseB, claim, companyA, companyB, customerA, customerB, z13sWire, confirm, createSmodeDb, operatorA, operatorB, outboxRow, platformAdmin,
   prepare, preparedMessage, rows, seedCases, serial, z13s, type Row,
 } from './helpers/smodeDb'
 
@@ -111,7 +111,7 @@ beforeEach(async () => {
 describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
   it('avvisas före 2027-04-01 00:00 Europe/Stockholm utan anrop och utan utkorgsrad', async () => {
     const entry = await ready('H-1')
-    const message = await preparedMessage(db)
+    const message = await preparedMessage(db, companyA, {}, { requestId: String(entry.id) })
     await expect(handOff(BEFORE, String(entry.id), message, approvingGate)).rejects.toThrow('ediel_smode_before_effective_date')
     expect(rpc).not.toHaveBeenCalled()
     await expect(claim(db, BEFORE, String(entry.id), message)).rejects.toThrow('ediel_smode_before_effective_date')
@@ -121,7 +121,7 @@ describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
 
   it.each([MIDNIGHT, AFTER])('den riktiga förmågespärren godkänner S19 vid %s med bolagets eget bevis', async now => {
     const entry = await ready('H-2')
-    const message = await preparedMessage(db)
+    const message = await preparedMessage(db, companyA, {}, { requestId: String(entry.id) })
     const gate = vi.fn(resolveCanonicalEdielPolicy)
     const sent = await handOff(now, String(entry.id), message, gate)
     expect(sent).toMatchObject({ result: 'sent', request: { status: 'sent', outbox_message_id: message } })
@@ -141,7 +141,7 @@ describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
 
   it('den riktiga spärren avvisar S19 utan bolagets eget bevis för dagen; ingen utkorgsrad skapas', async () => {
     const entry = await ready('H-2b')
-    const message = await preparedMessage(db)
+    const message = await preparedMessage(db, companyA, {}, { requestId: String(entry.id) })
     // Samma riktiga spärr, men med ett annat bolags (B:s) prövning av A:s bevis.
     const borrowed = vi.fn((input: Parameters<typeof resolveCanonicalEdielPolicy>[0]) =>
       resolveCanonicalEdielPolicy({ ...input, capabilityActivation: { ...input.capabilityActivation!, companyId: companyB } }))
@@ -176,7 +176,7 @@ describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
     await activate(db, companyB, '11111')
     const entry = await ready('H-3', companyB)
     await at(db, AFTER, `SELECT to_jsonb(public.gridex_ediel_smode_revoke_activation_v1($1,$2,'test','P27')) result`, [companyB, platformAdmin])
-    await expect(handOff(AFTER, String(entry.id), await preparedMessage(db, companyB), approvingGate, companyB))
+    await expect(handOff(AFTER, String(entry.id), await preparedMessage(db, companyB, {}, { requestId: String(entry.id) }), approvingGate, companyB))
       .rejects.toThrow('ediel_smode_activation_evidence_missing')
     expect(approvingGate).not.toHaveBeenCalled()
     expect(await rows(db, 'ediel_outbox')).toHaveLength(0)
@@ -184,7 +184,7 @@ describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
 
   it.each([MIDNIGHT, AFTER])('godkänd spärr vid %s ger en utkorgsrad per köpost; omkörning är idempotent', async now => {
     const entry = await ready('H-4')
-    const message = await preparedMessage(db)
+    const message = await preparedMessage(db, companyA, {}, { requestId: String(entry.id) })
     const first = await handOff(now, String(entry.id), message, approvingGate)
     expect(first).toMatchObject({ result: 'sent', request: { status: 'sent', outbox_message_id: message } })
     const [outbox] = await rows(db, 'ediel_outbox')
@@ -198,12 +198,12 @@ describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
 
   it.each([MIDNIGHT, AFTER])('R21: samtidig överlämning av två köposter till samma motpart och kund vid %s ger en utkorgsrad', async now => {
     const entries = [await ready('K-1'), await ready('K-2')]
-    const messages = [await preparedMessage(db), await preparedMessage(db)]
+    const messages = [await preparedMessage(db, companyA, {}, { requestId: String(entries[0].id) }), await preparedMessage(db, companyA, {}, { requestId: String(entries[1].id) })]
     const results = await Promise.all(entries.map((entry, i) => handOff(now, String(entry.id), messages[i], approvingGate)))
     expect(results.map(result => result.result).sort()).toEqual(['held', 'sent'])
     expect(await rows(db, 'ediel_outbox')).toHaveLength(1)
     const held = results.find(result => result.result === 'held')!
-    expect(held.request).toMatchObject({ status: 'held', hold_reason: 'repeat_21_days', outbox_message_id: null })
+    expect(held.request).toMatchObject({ status: 'held', hold_reason: 'repeat_answer_pending', outbox_message_id: null })
     // Den hållna posten nådde aldrig förmågespärren eller utkorgen; omkörning avvisas.
     expect(approvingGate).toHaveBeenCalledOnce()
     await expect(handOff(now, String(held.request.id), messages[1], approvingGate)).rejects.toThrow('ediel_smode_request_not_ready')
@@ -212,7 +212,7 @@ describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
 
   it('avbrott mellan utkorg och kvittens: omkörning återanvänder samma utkorgsrad', async () => {
     const entry = await ready('H-5')
-    const message = await preparedMessage(db)
+    const message = await preparedMessage(db, companyA, {}, { requestId: String(entry.id) })
     const broken = { ...deps(AFTER, approvingGate), rpc: vi.fn(async (fn: string, args: Record<string, unknown>) =>
       fn === 'gridex_ediel_smode_outbox_confirm_v1' ? { data: null, error: { message: 'avbrott' } } : rpc(fn, args)) }
     await expect(sMode.handOffSModeRequestToOutbox(broken, { companyId: companyA, actorUserId: operatorA, environment: 'test',
@@ -229,19 +229,42 @@ describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
     await expect(handOff(AFTER, String(entry.id), foreign, approvingGate)).rejects.toThrow('ediel_smode_outbox_message_invalid')
     await expect(claim(db, AFTER, String(entry.id), foreign)).rejects.toThrow('ediel_smode_outbox_message_invalid')
     for (const patch of [{ direction: 'inbound' }, { message_code: 'Z14' }, { environment: 'production' }, { status: 'sent' }]) {
-      await expect(claim(db, AFTER, String(entry.id), await preparedMessage(db, companyA, patch))).rejects.toThrow('ediel_smode_outbox_message_invalid')
+      await expect(claim(db, AFTER, String(entry.id), await preparedMessage(db, companyA, patch, { requestId: String(entry.id) }))).rejects.toThrow('ediel_smode_outbox_message_invalid')
     }
     await expect(claim(db, AFTER, String(entry.id), await preparedMessage(db, companyB), companyB, operatorB)).rejects.toThrow('ediel_smode_request_not_found')
     await expect(claim(db, AFTER, String(entry.id), await preparedMessage(db), companyA, operatorB)).rejects.toThrow('ediel_smode_forbidden')
-    const own = await preparedMessage(db)
+    const own = await preparedMessage(db, companyA, {}, { requestId: String(entry.id) })
     await claim(db, AFTER, String(entry.id), own)
     const foreignOutbox = await outboxRow(db, companyB, foreign, String(entry.queue_key))
     await expect(confirm(db, AFTER, String(entry.id), foreignOutbox)).rejects.toThrow('ediel_smode_outbox_item_invalid')
-    // Ett meddelande kan bara bindas till en köpost.
-    // Annan motpart, så att 21-dagarsregeln inte håller posten redan när den skapas.
+    // Ett meddelande kan bara bindas till sin egen köpost: en annan post (annan F226/F208) avvisas redan i jämförelsen.
     const other = (await prepare(db, MIDNIGHT, z13s('H-7', START, { 208: '33333' }))).request as Row
-    await expect(claim(db, AFTER, String(other.id), own)).rejects.toThrow('ediel_smode_outbox_message_conflict')
+    await expect(claim(db, AFTER, String(other.id), own)).rejects.toThrow('ediel_smode_outbox_message_mismatch')
     expect(await request(entry.id)).toMatchObject({ status: 'ready', outbox_item_id: null })
+  })
+
+  it('granskning punkt 3: meddelandets kund, F207/F208, F223, F226 och F302 jämförs med posten i SQL', async () => {
+    const entry = await ready('B-1')
+    const wire = (patch: Parameters<typeof z13sWire>[1]) => z13sWire(entry, patch)
+    const bad: Array<Record<string, string>> = [
+      { raw_payload: wire({}), customer_id: customerB },
+      { raw_payload: wire({}) },
+      { raw_payload: wire({ counterpart: '33333' }), customer_id: customerA },
+      { raw_payload: wire({ principal: '99999' }), customer_id: customerA },
+      { raw_payload: wire({ reference: 'B-2' }), customer_id: customerA },
+      { raw_payload: wire({ start: '202712010000' }), customer_id: customerA },
+      { raw_payload: wire({ reason: 'S17' }), customer_id: customerA },
+      { raw_payload: wire({}).replace("'LIN+1'", "'LIN+1'LIN+2'"), customer_id: customerA },
+      { raw_payload: wire({}).replace("RFF+LI:B-1'", "RFF+LI:B-1'RFF+LI:B-9'"), customer_id: customerA },
+    ]
+    for (const patch of bad) {
+      const outcome = await claim(db, AFTER, String(entry.id), await preparedMessage(db, companyA, patch)).then(() => 'claimed', (error: Error) => error.message)
+      expect(outcome, JSON.stringify(patch)).toBe('ediel_smode_outbox_message_mismatch')
+    }
+    expect(await request(entry.id)).toMatchObject({ status: 'ready', outbox_message_id: null })
+    // Kundens 21-dagarsprövning räknas aldrig på en annan kund: inget bundet, ingen händelse.
+    expect((await rows(db, 'ediel_energy_sharing_s_events', companyA)).filter(e => e.request_id === entry.id && e.outcome === 'claimed')).toEqual([])
+    expect(await claim(db, AFTER, String(entry.id), await preparedMessage(db, companyA, {}, { requestId: String(entry.id) }))).toMatchObject({ result: 'claimed' })
   })
 
   it('spärrad köpost kan inte överlämnas', async () => {

@@ -96,8 +96,22 @@ const workspaceReplayPin = reviewedWhiteLabelReplayPinCurrent.replace(
   'e1c7977c0b693441f0e2a225d50e4a1a64e592109dca3b90b5f0b1009fcaf4ae',
   '9247df96f59bcf706b75a3fa76b3a7913a6b5851ffc183c75f68a47028d9e30f',
 )
+// 20261222050000 changes the replay's expected fingerprint, so only the two wrapper digests differ again.
+const valueConstraintReplayPin = workspaceReplayPin.replace(
+  '9247df96f59bcf706b75a3fa76b3a7913a6b5851ffc183c75f68a47028d9e30f',
+  '5fbfb6719c260e9f73e48c84169bf8f3caff4ca0423043fd737c0c4a51f58c4f',
+)
+function reviewedValueConstraintReplayWorkflow(bytes: Buffer) {
+  if (sha256(bytes) !== '90903a42f57cff72ecc1d64ada4df019e55eda24dc8464e126ac8c983271171c') return bytes
+  const source = bytes.toString('utf8')
+  if (source.split(valueConstraintReplayPin).length !== 3) throw Error('fixture_value_constraint_replay_pin_count')
+  const restored = Buffer.from(source.replaceAll(valueConstraintReplayPin, workspaceReplayPin))
+  if (sha256(restored) !== '1bc418635ef1b73738ae143a211227e1b33e9bcef7904b21bfaf59f3443b04bd') throw Error('fixture_value_constraint_replay_pin_digest')
+  return restored
+}
 // Only the test compiler gets additional heap. Preserve the exact prior workflow.
 function reviewedTestCompilerMemory(bytes: Buffer) {
+  bytes = reviewedValueConstraintReplayWorkflow(bytes)
   if (sha256(bytes) !== '1bc418635ef1b73738ae143a211227e1b33e9bcef7904b21bfaf59f3443b04bd') return bytes
   const source = bytes.toString('utf8')
   const step = '      - run: npm run typecheck:tests\n'
@@ -1117,10 +1131,12 @@ it.each([
   ['unreviewed compiler memory', (source: string) => source.replace('--max-old-space-size=8192', '--max-old-space-size=9000')],
   ['missing test compiler', (source: string) => source.replace('npm run typecheck:tests', 'true')],
   ['foreign storage wrapper pin', (source: string) => {
-    const pin = [workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent].find((candidate) => source.includes(candidate))!
+    const pin = [valueConstraintReplayPin, workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent].find((candidate) => source.includes(candidate))!
     return source.replaceAll(pin, pin.replace(/[0-9a-f]{64}/, 'c'.repeat(64)))
   }],
-  ['only one storage wrapper pin', (source: string) => source.includes(workspaceReplayPin)
+  ['only one storage wrapper pin', (source: string) => source.includes(valueConstraintReplayPin)
+    ? source.replace(valueConstraintReplayPin, workspaceReplayPin)
+    : source.includes(workspaceReplayPin)
     ? source.replace(workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent)
     : source.includes(reviewedWhiteLabelReplayPinCurrent)
     ? source.replace(reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent)

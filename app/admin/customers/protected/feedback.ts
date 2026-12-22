@@ -28,6 +28,7 @@ export const HISTORY_LABELS: Record<string, string> = {
   'protected_identity.case_denied': 'Ärende öppnat utan kunduppgifter',
   'protected_identity.invoice_viewed': 'Faktura öppnad',
   'protected_identity.invoice_denied': 'Faktura nekad',
+  'protected_identity.sent_to_billing_partner': 'Uppgifter lämnade till faktureringspartnern',
   'protected_identity.document_viewed': 'Dokument öppnat',
   'protected_identity.document_denied': 'Dokument nekat',
   'protected_identity.intake_viewed': 'Kundintag gjort av behörig handläggare',

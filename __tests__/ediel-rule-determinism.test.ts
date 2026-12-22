@@ -20,7 +20,8 @@ const SPRAK = ['en_US.UTF-8', 'sv_SE.UTF-8']
 // Endast regelns 14 förklaringar och 18 parameterutdata ändras i körningen.
 // T26/J03: UPPSAGNING-ANMALAN-FRIST ankras i den faktiska uppsägningen (UPPSAGNING_GJORD, KÄLLA);
 // endast regelns förklaringar och parametrarna ankare och ankareSakerhet ändras i körningen.
-const FACIT = '33ed9b87be79cd5926863f58ee4ebb8e74c0abbbe3116559fc1ce06eb85046b0'
+// S-läget: Z13-UPPREPNING-FRIST omfattar Z13S (scope.varianter); bara regelns scope ändras.
+const FACIT = 'a4bd3b480a764c1eeab716d024ebdcab65e83bf5e64bd46b8949e45cb34fab6b'
 
 type Korning = {
   hash: string

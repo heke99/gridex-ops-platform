@@ -47,8 +47,8 @@ beforeAll(async () => {
 insert into public.customers(id, company_id, full_name, status) values ('${id(301)}', '${companyA}', 'Synthetic A', 'active'),
   ('${id(311)}', '${companyB}', 'Synthetic B', 'active');
 insert into public.powers_of_attorney(id, company_id, customer_id, status, created_at)
-  values ('${id(201)}', '${companyA}', '${id(301)}', 'requested', '2026-11-05T10:00:00Z'), ('${id(202)}', '${companyA}', '${id(301)}', 'requested', '2026-11-06T10:00:00Z'),
-         ('${id(203)}', '${companyA}', '${id(301)}', 'requested', '2026-11-07T10:00:00Z'), ('${id(211)}', '${companyB}', '${id(311)}', 'requested', '2026-11-05T10:00:00Z');
+  values ('${id(201)}', '${companyA}', '${id(301)}', 'sent', '2026-11-05T10:00:00Z'), ('${id(202)}', '${companyA}', '${id(301)}', 'sent', '2026-11-06T10:00:00Z'),
+         ('${id(203)}', '${companyA}', '${id(301)}', 'sent', '2026-11-07T10:00:00Z'), ('${id(211)}', '${companyB}', '${id(311)}', 'sent', '2026-11-05T10:00:00Z');
 set session_replication_role = origin;`)
   ;({ GET } = await import('@/app/admin/analytics/portfolio/export/route'))
 }, 300_000)

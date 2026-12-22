@@ -1,8 +1,9 @@
 // r443: R21 (R44.3 rad 298)
-// 21-dagarsregeln (Z13-UPPREPNING-FRIST, NEMHB s. 203) vid själva sändningsreservationen:
-// låst per bolag, miljö, motpart och kund, med varje tidigare ej godkänd begäran med samma
-// ändamål (skickad, avslagen eller reserverad Z13S och en skickad Z13 märkt energidelning,
-// t.ex. Z13V i P 26.A), ny prövning när en spärr släpps och ny F302-prövning vid sändning.
+// 21-dagarsregeln (Z13-UPPREPNING-FRIST, H s. 202, Svk18) vid själva sändningsreservationen:
+// låst per bolag, miljö, motpart och kund, med varje tidigare ej godkänd utgående Z13 för samma
+// anläggning (skickad, avslagen eller reserverad Z13S och övriga Z13, t.ex. Z13V i P 26.A, oavsett
+// ändamål), ny prövning när en spärr släpps och ny F302-prövning vid sändning. Ny begäran tillåts
+// från sändningsdagen + 22 (svensk dag); en obesvarad tidigare begäran hålls för en person.
 // PGlite kör S-lägets framåtmigreringar; samtidiga anrop körs som serialiserade transaktioner.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -42,13 +43,13 @@ beforeEach(async () => {
 })
 
 describe('R21 vid sändningsreservationen', { timeout: 30_000 }, () => {
-  it('samtidiga reservationer till samma motpart och kund: en går till utkorgen, den andra hålls 21 dagar', async () => {
+  it('samtidiga reservationer till samma motpart, kund och anläggning: en går till utkorgen, de andra hålls för en person', async () => {
     const [first, second, third] = [await ready('C-1'), await ready('C-2'), await ready('C-3')]
     const results = await Promise.all([first, second, third].map(entry => markSent(db, MIDNIGHT, String(entry.id))))
     expect(results.map(result => result.result).sort()).toEqual(['held', 'held', 'sent'])
     expect(await rows(db, 'ediel_outbox')).toHaveLength(1)
     for (const held of results.filter(result => result.result === 'held')) {
-      expect(request(held)).toMatchObject({ status: 'held', hold_reason: 'repeat_21_days', hold_until: '2027-04-22', outbox_message_id: null })
+      expect(request(held)).toMatchObject({ status: 'held', hold_reason: 'repeat_answer_pending', hold_until: '2027-04-23', outbox_message_id: null })
     }
     // Dubbelkörning ändrar ingenting.
     for (const entry of [first, second, third]) {
@@ -62,7 +63,7 @@ describe('R21 vid sändningsreservationen', { timeout: 30_000 }, () => {
   it('låset per motpart och kund hålls under reservationen och gäller bara samma nyckel', async () => {
     const same = await ready('L-1')
     const other = await ready('L-2', MIDNIGHT, { 208: '33333' })
-    const [m1, m2] = [await preparedMessage(db), await preparedMessage(db)]
+    const [m1, m2] = [await preparedMessage(db, companyA, {}, { requestId: String(same.id) }), await preparedMessage(db, companyA, {}, { requestId: String(other.id) })]
     const advisory = () => db.query<{ n: number }>(`SELECT count(*)::int n FROM pg_locks WHERE locktype = 'advisory' AND granted`)
     await serial(async () => {
       await db.exec(`BEGIN; SELECT set_config('test.now', '${MIDNIGHT}', true)`)
@@ -83,42 +84,43 @@ describe('R21 vid sändningsreservationen', { timeout: 30_000 }, () => {
     await markSent(db, MIDNIGHT, String((await ready('S-1')).id))
     const h1 = await ready('S-2', '2027-04-05T08:00:00Z')
     const h2 = await ready('S-3', '2027-04-05T08:00:00Z')
-    for (const held of [h1, h2]) expect(held).toMatchObject({ status: 'held', hold_reason: 'repeat_21_days', hold_until: '2027-04-22' })
-    const day21 = '2027-04-21T22:00:00Z' // 00:00 CEST 22 april
+    for (const held of [h1, h2]) expect(held).toMatchObject({ status: 'held', hold_reason: 'repeat_answer_pending', hold_until: '2027-04-23' })
+    expect(await releaseHolds(db, '2027-04-22T21:59:59Z')).toBe(0) // 23:59:59 CEST 22 april, sista dag i perioden
+    const day21 = '2027-04-22T22:00:00Z' // 00:00 CEST 23 april
     expect(await releaseHolds(db, day21)).toBe(1)
     expect(await releaseHolds(db, day21)).toBe(0) // den andra väntar på den släppta
     const [released, waiting] = (await state(h1.id)).status === 'ready' ? [h1, h2] : [h2, h1]
-    expect(await state(waiting.id)).toMatchObject({ status: 'held', hold_until: '2027-04-22' })
+    expect(await state(waiting.id)).toMatchObject({ status: 'held', hold_until: '2027-04-23' })
     // Samtidig sändning av båda: bara den släppta kan reserveras.
     const both = await Promise.allSettled([markSent(db, day21, String(released.id)), markSent(db, day21, String(waiting.id))])
     expect(both[0]).toMatchObject({ status: 'fulfilled', value: { result: 'sent' } })
     expect(both[1]).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ message: 'ediel_smode_request_not_ready' }) })
     // Ny prövning när spärren släpps: den skickade posten ger en ny dag.
     expect(await releaseHolds(db, day21)).toBe(0)
-    expect(await state(waiting.id)).toMatchObject({ status: 'held', hold_reason: 'repeat_21_days', hold_until: '2027-05-13' })
-    expect(await releaseHolds(db, '2027-05-12T21:59:59Z')).toBe(0)
-    expect(await releaseHolds(db, '2027-05-12T22:00:00Z')).toBe(1)
-    expect((await markSent(db, '2027-05-12T22:00:00Z', String(waiting.id))).result).toBe('sent')
+    expect(await state(waiting.id)).toMatchObject({ status: 'held', hold_reason: 'repeat_answer_pending', hold_until: '2027-05-15' })
+    expect(await releaseHolds(db, '2027-05-14T21:59:59Z')).toBe(0)
+    expect(await releaseHolds(db, '2027-05-14T22:00:00Z')).toBe(1)
+    expect((await markSent(db, '2027-05-14T22:00:00Z', String(waiting.id))).result).toBe('sent')
     const sentDays = (await rows(db, 'ediel_energy_sharing_s_requests')).filter(row => row.status === 'sent')
       .map(row => new Date(String(row.sent_at)).toISOString())
-    expect(sentDays.sort()).toEqual(['2027-03-31T22:00:00.000Z', '2027-04-21T22:00:00.000Z', '2027-05-12T22:00:00.000Z'])
+    expect(sentDays.sort()).toEqual(['2027-03-31T22:00:00.000Z', '2027-04-22T22:00:00.000Z', '2027-05-14T22:00:00.000Z'])
   })
 
-  it('en tidigare Z13V med samma ändamål räknas; annat ändamål, annan motpart, kund eller bolag räknas inte', async () => {
-    await priorZ13('2027-03-31T10:00:00Z', { purpose: null }) // datadelning (S17)
+  it('en tidigare Z13 räknas oavsett ändamål och profil; annan motpart, kund eller bolag räknas inte', async () => {
     await priorZ13('2027-03-31T10:00:00Z', { receiver: '33333' })
     await priorZ13('2027-03-31T10:00:00Z', { customer: customerB })
     await priorZ13('2027-03-31T10:00:00Z', { company: companyB })
     const free = await ready('V-0')
     expect(free.status).toBe('ready')
-    // Z13V för energidelning 31 mars (P 26.A), sänd 12:00 CEST.
-    await priorZ13('2027-03-31T10:00:00Z')
-    expect(await ready('V-1')).toMatchObject({ status: 'held', hold_reason: 'repeat_21_days', hold_until: '2027-04-21' })
+    // Z13V för datadelning (S17) 31 mars (P 26.A), sänd 12:00 CEST, utan känt utfall: hålls för en person.
+    await priorZ13('2027-03-31T10:00:00Z', { purpose: null })
+    expect(await ready('V-1')).toMatchObject({ status: 'held', hold_reason: 'repeat_answer_pending', hold_until: '2027-04-22' })
     // Posten som redan var fri prövas på nytt vid reservationen.
-    expect(request(await markSent(db, MIDNIGHT, String(free.id)))).toMatchObject({ status: 'held', hold_until: '2027-04-21' })
+    expect(request(await markSent(db, MIDNIGHT, String(free.id)))).toMatchObject({ status: 'held', hold_until: '2027-04-22' })
     expect(await rows(db, 'ediel_outbox')).toHaveLength(0)
-    expect(await releaseHolds(db, '2027-04-20T21:59:59Z')).toBe(0) // 23:59:59 CEST 20 april
-    expect(await releaseHolds(db, '2027-04-20T22:00:00Z')).toBe(1) // 00:00 CEST 21 april
+    // Hålls till och med 21 april; perioden för en Z13 31 mars slutar 21 april (Svk18).
+    expect(await releaseHolds(db, '2027-04-21T21:59:59Z')).toBe(0) // 23:59:59 CEST 21 april
+    expect(await releaseHolds(db, '2027-04-21T22:00:00Z')).toBe(1) // 00:00 CEST 22 april
   })
 
   it('ett meddelande bundet till en godkänd Z13S spärrar inte en ny', async () => {
@@ -134,8 +136,8 @@ describe('R21 vid sändningsreservationen', { timeout: 30_000 }, () => {
   })
 
   it.each([
-    ['dag 20', '2027-04-21T21:59:59Z', 'held'], // 23:59:59 CEST 21 april
-    ['dag 21', '2027-04-21T22:00:00Z', 'ready'], // 00:00 CEST 22 april
+    ['dag 21 00:00', '2027-04-21T22:00:00Z', 'held'], // 00:00 CEST 22 april, sista dag i perioden
+    ['dag 21 23:59:59', '2027-04-22T21:59:59Z', 'held'], // 23:59:59 CEST 22 april
     ['dag 22', '2027-04-22T22:00:00Z', 'ready'], // 00:00 CEST 23 april
   ])('%s efter en Z13S sänd 00:30 CEST 1 april (UTC 31 mars), vid skapande och vid reservation', async (_label, instant, expected) => {
     const prior = await ready('P-1')
@@ -143,10 +145,10 @@ describe('R21 vid sändningsreservationen', { timeout: 30_000 }, () => {
     expect((await markSent(db, '2027-03-31T22:30:00Z', String(prior.id))).result).toBe('sent')
     const created = await ready('R-1', instant)
     expect(created.status).toBe(expected)
-    if (expected === 'held') expect(created.hold_until).toBe('2027-04-22')
+    if (expected === 'held') expect(created.hold_until).toBe('2027-04-23')
     const reserved = await markSent(db, instant, String(pending.id))
     expect(reserved.result).toBe(expected === 'held' ? 'held' : 'sent')
-    if (expected === 'held') expect(request(reserved)).toMatchObject({ hold_reason: 'repeat_21_days', hold_until: '2027-04-22' })
+    if (expected === 'held') expect(request(reserved)).toMatchObject({ hold_reason: 'repeat_answer_pending', hold_until: '2027-04-23' })
   })
 
   it('F302 prövas på nytt vid reservationen; retroaktiv post släpps aldrig av spärrsläppet', async () => {
@@ -169,6 +171,6 @@ describe('R21 vid sändningsreservationen', { timeout: 30_000 }, () => {
     expect((await markSent(db, MIDNIGHT, String(b.id), companyB, operatorB)).result).toBe('sent')
     const a2 = await ready('T-2')
     await expect(claim(db, MIDNIGHT, String(a2.id), await preparedMessage(db, companyB), companyB, operatorB)).rejects.toThrow('ediel_smode_request_not_found')
-    expect(await state(a2.id)).toMatchObject({ status: 'held', hold_until: '2027-04-22' })
+    expect(await state(a2.id)).toMatchObject({ status: 'held', hold_until: '2027-04-23' })
   })
 })

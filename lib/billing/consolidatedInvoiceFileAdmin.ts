@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { logProtectedExportHandover, protectedExportAccess } from '@/lib/customers/protectedIdentity'
 import { requireAdminActionAccess, requireAdminPageKeyAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { holdRestrictedInvoiceExports } from '@/lib/gdpr/invoiceExportRestriction'
@@ -37,7 +38,7 @@ export async function createConsolidatedInvoiceNeutralFileForAdmin(invoiceId: un
 
 type ArchivedFileRead =
   | { kind: 'ready'; bodyBase64: string; sha256: string }
-  | { kind: 'denied' | 'company_required' | 'missing' | 'tombstoned' | 'unavailable' | 'invalid' | 'restricted' }
+  | { kind: 'denied' | 'company_required' | 'missing' | 'tombstoned' | 'unavailable' | 'invalid' | 'restricted' | 'handler_required' }
 
 export async function readConsolidatedInvoiceNeutralFileForAdmin(id: string): Promise<ArchivedFileRead> {
   const actor = await requireAdminPageKeyAccess('billing.workspace')
@@ -45,6 +46,12 @@ export async function readConsolidatedInvoiceNeutralFileForAdmin(id: string): Pr
   const scope = await resolveAdminSelectedCompanyReadScope(actor, { allowMissing: true })
   if (!scope.companyId || !UUID_PATTERN.test(scope.companyId)) return { kind: 'company_required' }
   if (!UUID_PATTERN.test(id)) return { kind: 'missing' }
+
+  // R19. With a protected customer in the invoice, only a person with the permission hands the file over.
+  const scoped = { companyId: scope.companyId, actorUserId: actor.userId }
+  const access = await protectedExportAccess(scoped, id).catch(() => null)
+  if (access === null) return { kind: 'unavailable' }
+  if (access === 'denied') return { kind: 'handler_required' }
 
   const { data, error } = await supabaseService.rpc('gridex_read_consolidated_invoice_neutral_file_v1', {
     p_company_id: scope.companyId, p_file_id: id, p_actor_user_id: actor.userId,
@@ -66,6 +73,7 @@ export async function readConsolidatedInvoiceNeutralFileForAdmin(id: string): Pr
       companyId: scope.companyId, actorUserId: actor.userId, stage: 'transfer', itemIds: [], groupInvoiceIds: [data.invoiceId],
     })
     if (held.heldGroupInvoiceIds.length > 0) return { kind: 'restricted' }
+    if (access === 'allowed') await logProtectedExportHandover(scoped, id, 'consolidated_file')
   } catch {
     return { kind: 'unavailable' }
   }

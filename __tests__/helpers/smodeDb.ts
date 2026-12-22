@@ -13,6 +13,7 @@ export const RULE_EDITION_MIGRATIONS = [
   '20261210610000_ediel_rule_edition_s6_regelregister.sql', '20261212590000_ediel_rule_edition_s7_s13_faltkatalog.sql',
   '20261213290000_ediel_rule_edition_s8_s10_rest.sql', '20261213700000_ediel_rule_edition_regelmatris_v57.sql',
   '20261216000710_ediel_aggregate_sign.sql', '20261221200001_ediel_rule_edition_t26_anchor.sql',
+  '20261223700300_ediel_rule_edition_z13s_repeat.sql',
 ].map(name => `supabase/migrations/${name}`)
 export const SMODE_MIGRATIONS = [
   'supabase/migrations/20261222100000_ediel_smode_request_ledger.sql',
@@ -21,6 +22,10 @@ export const SMODE_MIGRATIONS = [
   'supabase/migrations/20261222100300_ediel_smode_z18s_outbox_handoff.sql',
   'supabase/migrations/20261222100400_ediel_smode_retroactive_decision.sql',
   'supabase/migrations/20261222100500_ediel_smode_inbound_review.sql',
+  'supabase/migrations/20261223700000_ediel_smode_claim_binding.sql',
+  'supabase/migrations/20261223700100_ediel_smode_retention.sql',
+  'supabase/migrations/20261223700200_ediel_smode_repeat_scope.sql',
+  'supabase/migrations/20261223700400_ediel_smode_s07_single_decision.sql',
 ] as const
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
@@ -75,10 +80,26 @@ export async function createSmodeDb(migrations: readonly string[] = SMODE_MIGRAT
     if (!schema.includes(`ADD CONSTRAINT ${key} PRIMARY KEY (id);`)) throw Error(key)
     await db.exec(`ALTER TABLE public.${table} ADD CONSTRAINT ${key} PRIMARY KEY (id)`)
   }
+  // V-flödets tillstånd och mätpunkter (21-dagarsregeln räknar alla utgående Z13).
+  await db.exec(slice('CREATE FUNCTION public.gridex_normalize_metering_point_id(p_value text)', '\n$$;'))
+  await db.exec(slice('CREATE TABLE public.metering_points (', '\n);'))
+  await db.exec(slice('CREATE TABLE public.metering_permissions (', '\n);'))
+  const pointKey = 'CREATE UNIQUE INDEX metering_points_company_id_id_uidx ON public.metering_points USING btree (company_id, id);'
+  if (!schema.includes(pointKey)) throw Error('metering_points_company_id_id_uidx')
+  await db.exec(pointKey)
+  // Gallringens mål: lagringsbeslutens gravstenar (ur schema.sql) och revisionsloggen. Den riktiga
+  // audit_logs fyller aktörs-/korrelationsfälten i en trigger; här bara kolumnerna gallringen skriver.
+  await db.exec('CREATE SCHEMA gridex_ediel_retention')
+  await db.exec(slice('CREATE TABLE gridex_ediel_retention.blob_tombstones (', '\n);'))
+  await db.exec(`CREATE TABLE public.audit_logs (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, company_id uuid, actor_user_id uuid,
+    entity_type text NOT NULL, entity_id text NOT NULL, action text NOT NULL, new_values jsonb, metadata jsonb, created_at timestamptz DEFAULT now() NOT NULL)`)
   const lockIndex = 'CREATE UNIQUE INDEX ediel_outbox_lock_key_uidx ON public.ediel_outbox USING btree (lock_key);'
   if (!schema.includes(lockIndex)) throw Error('ediel_outbox_lock_key_uidx')
   await db.exec(lockIndex)
-  for (const path of [...RULE_EDITION_MIGRATIONS, ...migrations]) await db.exec(readFileSync(path, 'utf8'))
+  // Sak.S07-prövningarna (regelprövningar) som S-beslutet avgör (20261223700400).
+  for (const path of [...RULE_EDITION_MIGRATIONS, 'supabase/migrations/20261223200100_ediel_rule_reviews.sql', ...migrations]) {
+    await db.exec(readFileSync(path, 'utf8'))
+  }
   // Endast klockan byts: testerna styr serverns tid via en inställning.
   await db.exec(`CREATE OR REPLACE FUNCTION public.gridex_ediel_smode_now_v1() RETURNS timestamptz
     LANGUAGE sql STABLE SET search_path TO '' AS $$ SELECT pg_catalog.current_setting('test.now')::timestamptz $$`)
@@ -138,11 +159,35 @@ export const activate = (db: PGlite, company: string, dgi: string, now = '2027-0
 export const prepare = (db: PGlite, now: string, fields: Record<string, string>, company = companyA, actor = operatorA, caseId = caseA) =>
   at(db, now, `SELECT public.gridex_ediel_smode_prepare_z13s_v1($1,$2,'test',$3,$4) result`, [company, actor, caseId, JSON.stringify(fields)])
 
-/** Förberett utgående PRODAT Z13 (syntetiskt; inget EDIFACT renderas här). */
-export async function preparedMessage(db: PGlite, company = companyA, patch: Partial<Record<'direction' | 'message_code' | 'environment' | 'status', string>> = {}) {
-  const { rows } = await serial(() => db.query<{ id: string }>(`INSERT INTO public.ediel_messages (company_id, direction, message_family, message_code, environment, status)
-    VALUES ($1,$2,'PRODAT',$3,$4,$5) RETURNING id`,
-  [company, patch.direction ?? 'outbound', patch.message_code ?? 'Z13', patch.environment ?? 'test', patch.status ?? 'prepared']))
+/** Syntetisk tråd för en Z13S-post (samma fält som posten; reservationen jämför dem i SQL). */
+export function z13sWire(r: Row, patch: Partial<Record<'principal' | 'counterpart' | 'reference' | 'start' | 'reason', string>> = {}) {
+  return [`UNA:+.? 'UNB+UNOC:3+${r.principal}:ZZ+${r.counterpart}:ZZ+270402:1000+UNB1++23-DGI-PRODAT++1++1'UNH+1+PRODAT:D:97A:UN:E2SE7A'BGM+Z13+DOC+9+AB`,
+    `NAD+FR+${patch.principal ?? r.principal}:160:SVK+++++++SE`, `NAD+DO+${patch.counterpart ?? r.counterpart}:160:SVK+++++++SE`, 'LIN+1',
+    `DTM+90:${patch.start ?? r.requested_start}:203`, 'CCI++Z13', `CAV+${patch.reason ?? 'S19'}`, `RFF+LI:${patch.reference ?? r.reference}`,
+    'NAD+UD+5560360793:SE1:260++Kund AB+++++SE', 'UNT+10+1', 'UNZ+1+UNB1'].join("'") + "'"
+}
+
+/** Syntetisk tråd för ett Z18S-avslut (relationens fält). */
+export function z18sWire(rel: Row, request: Row, patch: Partial<Record<'point' | 'reference' | 'end', string>> = {}) {
+  return [`UNA:+.? 'UNH+1+PRODAT:D:97A:UN:E2SE7A'BGM+Z18+DOC+9+AB`, `NAD+FR+${request.principal}:160:SVK+++++++SE`,
+    `NAD+DO+${request.counterpart}:160:SVK+++++++SE`, `LIN+1++${patch.point ?? rel.metering_point_id}:::9`, `DTM+164:${patch.end ?? rel.end_time}:203`,
+    'CCI++Z13', 'CAV+S19', 'CCI++Z25', `CAV+${rel.end_reason}`, `RFF+LI:${patch.reference ?? rel.end_reference}`, `RFF+Z05:${rel.grid_area}`,
+    `RFF+Z09:${rel.permission_ref}`, 'UNT+14+1'].join("'") + "'"
+}
+
+/** Förberett utgående PRODAT-meddelande. Med requestId/relationId bär det postens egen tråd och kund. */
+export async function preparedMessage(db: PGlite, company = companyA, patch: Partial<Record<'direction' | 'message_code' | 'environment' | 'status' | 'raw_payload' | 'customer_id', string>> = {},
+  bind?: { requestId?: string, relationId?: string }) {
+  let raw: string | null = patch.raw_payload ?? null, customer: string | null = patch.customer_id ?? null
+  if (bind?.requestId || bind?.relationId) {
+    const rel = bind.relationId ? (await db.query<Row>(`SELECT * FROM public.ediel_energy_sharing_s_relations WHERE id = $1`, [bind.relationId])).rows[0] : null
+    const request = (await db.query<Row>(`SELECT * FROM public.ediel_energy_sharing_s_requests WHERE id = $1`, [bind.requestId ?? rel?.request_id])).rows[0]
+    raw ??= rel ? z18sWire(rel, request) : z13sWire(request)
+    customer ??= String(request.customer_id)
+  }
+  const { rows } = await serial(() => db.query<{ id: string }>(`INSERT INTO public.ediel_messages (company_id, direction, message_family, message_code, environment, status, raw_payload, customer_id)
+    VALUES ($1,$2,'PRODAT',$3,$4,$5,$6,$7) RETURNING id`,
+  [company, patch.direction ?? 'outbound', patch.message_code ?? (bind?.relationId ? 'Z18' : 'Z13'), patch.environment ?? 'test', patch.status ?? 'prepared', raw, customer]))
   return rows[0].id
 }
 
@@ -160,7 +205,7 @@ export async function outboxRow(db: PGlite, company: string, messageId: string, 
 
 /** Databasens del av överlämningen (claim → utkorg → confirm). Förmågespärren prövas i sMode.ts. */
 export async function markSent(db: PGlite, now: string, requestId: string, company = companyA, actor = operatorA) {
-  const claimed = await claim(db, now, requestId, await preparedMessage(db, company), company, actor)
+  const claimed = await claim(db, now, requestId, await preparedMessage(db, company, {}, { requestId }), company, actor)
   if (claimed.result !== 'claimed') return claimed
   const request = claimed.request as Row
   return confirm(db, now, requestId, await outboxRow(db, company, String(request.outbox_message_id), String(request.queue_key)), company, actor)

@@ -47,7 +47,7 @@ async function visible(userId: string, table: string, column: string) {
 beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   const db = io.db
-  for (const file of fs.readdirSync('supabase/migrations').filter(name => /^202612235[0-3]/.test(name)).sort()) await db.exec(fs.readFileSync(`supabase/migrations/${file}`, 'utf8'))
+  for (const file of fs.readdirSync('supabase/migrations').filter(name => /^202612235[0-4]/.test(name)).sort()) await db.exec(fs.readFileSync(`supabase/migrations/${file}`, 'utf8'))
   await db.exec('alter role service_role with bypassrls; grant usage on schema extensions to service_role; grant usage on schema auth to authenticated; grant execute on all functions in schema extensions to service_role')
   // Journal and custody triggers need seed rows that are not part of the schema export.
   for (const table of ['customer_sites', 'metering_points', 'ediel_messages', 'outbound_requests', 'manual_inbound_messages', 'supplier_switch_requests', 'grid_owner_data_requests',
@@ -121,7 +121,7 @@ describe('radregler för meddelanden om en skyddad kund (R19)', () => {
   it('tjänstekontots flöden läser allt, och funktionerna bakom reglerna kan inte anropas direkt', async () => {
     const all = await selectAs(io.db, { role: 'service_role' }, `select count(*)::int n from public.ediel_messages where external_reference like 'M-%'`)
     expect(all.data).toEqual([{ n: ALL.length + 1 }])
-    for (const call of ['gridex_protected_customers.links_v1(true)', 'gridex_protected_customers.hidden_links_from_caller_v1()', 'public.gridex_protected_customer_links_v1()']) {
+    for (const call of ['gridex_protected_customers.links_v1(true)', 'gridex_protected_customers.hidden_links_from_caller_v1(true)', 'public.gridex_protected_customer_links_v1()']) {
       expect((await selectAs(io.db, { role: 'authenticated', userId: ordinary }, `select ${call}`)).error?.code, call).toBe('42501')
     }
   }, 30_000)

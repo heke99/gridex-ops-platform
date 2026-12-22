@@ -54,7 +54,6 @@ vi.mock('@/lib/admin/apiGuards', () => ({ requireAdminApiAccess: async () => ({ 
 vi.mock('@/lib/tenant/entityGuards', () => ({ assertCompanyAccessForGuard: async (company: string, actor: { companyId: string }) => { if (company !== actor.companyId) throw new Error('nekad') },
   loadCustomerTenantContext: async (_: string, actor: { companyId: string }) => ({ companyId: actor.companyId }) }))
 vi.mock('@/lib/masterdata/selfSupplier', () => ({ resolveOwnElectricitySupplier: async () => ({ supplier: null, resolution: null }) }))
-vi.mock('@/lib/tenant/governance', async original => ({ ...await original<object>(), requireCompanyOperationalForWrites: async () => undefined }))
 vi.mock('@/lib/customers/poaDocuments', () => ({ ensurePoaPdfArchive: async () => ({ pdf: Buffer.from('%PDF-fullmakt') }) }))
 
 import CustomerDuplicatesPage from '@/app/admin/customers/duplicates/page'
@@ -63,11 +62,9 @@ import PowersOfAttorneyPage from '@/app/admin/powers-of-attorney/page'
 import { GET as switchFormOptions } from '@/app/api/admin/customer-switch-form-options/route'
 import { GET as poaDocument } from '@/app/api/admin/powers-of-attorney/[powerOfAttorneyId]/document/route'
 import CustomerName from '@/components/admin/CustomerName'
-import { createPartnerExport } from '@/lib/cis/db-data'
 import { listTenantSupportCustomerOptions } from '@/lib/customer-cases/support'
 import { showsCustomersOwnData, withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
-import { customerFileAccess, protectedCustomerAccess, registerProtectedIdentity, revokeProtectedIdentity, readProtectedIdentityCases } from '@/lib/customers/protectedIdentity'
-import { partitionRestrictedInvoiceRows } from '@/lib/gdpr/invoiceExportRestriction'
+import { customerFileAccess, protectedCustomerAccess, registerProtectedIdentity } from '@/lib/customers/protectedIdentity'
 import { listCustomersForInfoRequestSelector } from '@/lib/onboarding/infoRequests'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -92,15 +89,12 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   const db = io.db
   for (const file of ['20261223500000_customer_protected_identity_grid_binding.sql', '20261223520000_protected_customer_read_and_partner_hold.sql',
-    '20261223530000_protected_customer_message_guards.sql']) {
+    '20261223530000_protected_customer_message_guards.sql', '20261223540000_protected_customer_billing_partner.sql']) {
     await db.exec(fs.readFileSync(`supabase/migrations/${file}`, 'utf8'))
   }
   await db.exec('alter role service_role with bypassrls; grant usage on schema extensions to service_role; grant execute on all functions in schema extensions to service_role')
   // The seed rows of the correction and retention journals are not part of the schema export.
   await db.exec('alter table public.customer_sites disable trigger e035_process_after_write')
-  for (const table of ['partner_exports', 'invoice_export_items']) {
-    await db.exec(`alter table public.${table} disable trigger zz_finance_actual_source_consumption; alter table public.${table} disable trigger zz_finance_retention_target`)
-  }
   await db.exec('set session_replication_role = replica')
   await db.query(`insert into auth.users(id,email_confirmed_at) select unnest($1::uuid[]),now()`, [[handler, ordinary, foreignHandler]])
   await db.query(`insert into public.user_profiles(id,user_status) select unnest($1::uuid[]),'active'`, [[handler, ordinary, foreignHandler]])
@@ -262,34 +256,5 @@ describe('skyddad kund döljs i varje läsning (R19)', () => {
     expect(await visible(ordinary)).toEqual([{ reference: 'F-2' }])
     expect(await visible(handler)).toEqual([{ reference: 'F-1' }, { reference: 'F-2' }])
     expect(await visible(foreignHandler)).toEqual([{ reference: 'F-3' }])
-  }, 30_000)
-})
-
-describe('exporten till faktureringspartnern hålls tills ägaren har svarat (R19)', () => {
-  const held = (operation: string, customer = person) => rows<{ r: boolean }>('select public.gridex_customer_processing_restricted_v1($1,$2,$3) r', [alfa, customer, operation]).then(found => found[0].r)
-  const invoice = (customer: string) => rows<{ status: string; error_code: string | null }>(
-    `insert into public.invoice_export_items(company_id,export_run_id,customer_id,status) values($1,$2,$3,'pending') returning status,error_code`, [alfa, run, customer])
-
-  it('håller fakturafil, överföring och partnerexport, men inte andra behandlingar eller kunder', async () => {
-    expect([await held('invoice_export'), await held('partner_export'), await held('communications'), await held('invoice_export', neighbour)]).toEqual([true, true, false, false])
-    const line = (id: string, customer: string) => ({ id, customer_id: customer })
-    expect(await partitionRestrictedInvoiceRows(alfa, [line('a', person), line('b', neighbour)])).toEqual({ allowed: [line('b', neighbour)], held: [line('a', person)] })
-    await expect(createPartnerExport({ actorUserId: ordinary, customerId: person, exportKind: 'customer_snapshot', targetSystem: 'partner' })).rejects.toThrow('Exporten till faktureringspartnern hålls.')
-    // Also when the application is passed by.
-    await expect(io.db.query(`insert into public.partner_exports(company_id,customer_id,export_kind,target_system) values($1,$2,'customer_snapshot','partner')`, [alfa, person])).rejects.toThrow('customer_processing_restricted')
-    expect(await rows('select 1 from public.partner_exports')).toEqual([])
-  }, 30_000)
-
-  it('en ny faktura spärras för granskning och släpps när skyddet upphört', async () => {
-    await io.db.exec('set session_replication_role = origin')
-    await io.db.query('alter table public.invoice_export_items drop constraint if exists invoice_export_items_export_run_id_fkey')
-    expect(await invoice(person)).toEqual([{ status: 'restricted_review', error_code: 'customer_processing_restricted' }])
-    expect(await invoice(neighbour)).toEqual([{ status: 'pending', error_code: null }])
-    const scope = { companyId: alfa, actorUserId: handler }
-    const [open] = await readProtectedIdentityCases(scope)
-    expect(open.history.map(event => event.action)).toContain('protected_identity.invoice_denied')
-    await revokeProtectedIdentity(scope, open.id, 'Skyddet upphörde')
-    expect(await held('invoice_export')).toBe(false)
-    expect(await invoice(person)).toEqual([{ status: 'pending', error_code: null }])
   }, 30_000)
 })

@@ -122,8 +122,8 @@ describe('D43.3 Z14N avslag', { timeout: 30_000 }, () => {
     expect(await respond('Z14N', 'nej-1b', z14n('N-1', 'A13'))).toMatchObject({ result: 'investigate', reason: 'denial_final' })
     expect(await rows(db, 'ediel_energy_sharing_s_relations')).toHaveLength(0)
     expect(await current('right-N-1', AFTER)).toBe(false)
-    // Avslaget är ej godkänt: en ny Z13S hålls till sändningsdagen + 21.
-    expect((await prepare(db, AFTER, z13s('N-2', '202704030000'))).request).toMatchObject({ status: 'held', hold_until: '2027-04-22' })
+    // Avslaget är ej godkänt: en ny Z13S hålls till och med sändningsdagen + 21 (Svk18).
+    expect((await prepare(db, AFTER, z13s('N-2', '202704030000'))).request).toMatchObject({ status: 'held', hold_reason: 'repeat_21_days', hold_until: '2027-04-23' })
   })
 
   it('A76 kräver 21 dagar utan godkännande räknat i svensk tid', async () => {

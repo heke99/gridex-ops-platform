@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-21T21:30:04.389326+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 50901347094",
+  "generated_at": "2026-12-21T23:36:02.907924+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 50924853406",
   "sha256": "9593faa4945c2d8f0ae5f0b7b15c503df0d3bd45d2d1757510b79595a94f407e",
-  "latest_migration": "20261221500100_customer_contract_termination_notice_received_at.sql",
-  "latest_migration_schema_effect": "Ediel R44.3 T26 audits grid owner termination notice channel approval and revocation in audit_logs; customer_contracts.termination_notice_received_at records the first customer termination notice instant via gridex_record_customer_contract_event_v1, enforced command-only by the customer_contracts_notice_received_command_only trigger.",
+  "latest_migration": "20261222050000_prod_value_constraints_alignment.sql",
+  "latest_migration_schema_effect": "Ediel R44.3 production value constraints: value-list CHECK constraints on 39 tables now have one form in every environment; billing_underlays_live_period_excl refuses overlapping live billing underlays per metering point and energy direction; ediel_message_ack_state_v and six functions (accepted-source projection, transfer-loss retry guards, Z01 overdue watch, requested-change origination, underlay import) recognise received and rejected acknowledgements, use the ediel_partner channel and explain overlaps. Public generated types are byte-identical.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "b73720bc89a28c658f7a5026c4ff80bb99ca81d6",
-    "source_tree": "47edf17ea49c53be60bbc86990e22d06ef2d3a8a",
+    "source_head": "824923662871f763da87cc59ae91ad67f5a06044",
+    "source_tree": "7b6a859136f435a9fb48bb3a5a09ddb7af1f1120",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 50901347094,
-    "workflow_job_id": 157122349104,
+    "workflow_run_id": 50924853406,
+    "workflow_job_id": 157202328851,
     "attempt": 1,
-    "artifact_id": 17481054369,
-    "artifact_name": "staff-schema-capture-b73720bc89a28c658f7a5026c4ff80bb99ca81d6",
-    "artifact_archive_sha256": "d0617676a1ea0e32e4bff7160faffc5e3a417f4a0f565328241e20a3ec325c02",
-    "artifact_archive_bytes": 2464041,
-    "capture_receipt_sha256": "83ac2d2202d707876b93626237d16e0a1227e63a1284260422e38d0479de9668",
+    "artifact_id": 17492056812,
+    "artifact_name": "staff-schema-capture-824923662871f763da87cc59ae91ad67f5a06044",
+    "artifact_archive_sha256": "a5a89afb9853018ea053944d5600e38cd1b974bcd6be4fdd76759923fe96427f",
+    "artifact_archive_bytes": 2466846,
+    "capture_receipt_sha256": "97a91b8d01825f8fc51258f641015545349093c4445e4fc265a299ba05089714",
     "raw_output_sha256": {
-      "schema.sql": "162c523ca597492fee615c5ea08a177cc1fbd21fadfa582de7611e8c0890f546",
+      "schema.sql": "c34f39dfe3d5287866fa8e45f3d9e8a38eae46d383753c07681bbb2b36eef0aa",
       "database.types.ts": "9593faa4945c2d8f0ae5f0b7b15c503df0d3bd45d2d1757510b79595a94f407e",
-      "schema.fingerprint.json": "1c3c6cb8099740b89625a60a17368b40de9c3fb161906a86b6d809cedae69e16"
+      "schema.fingerprint.json": "dc079cd0afb4af86b1ee771e91f8bcdc6a2ceeb4514d2a01e8cb04097124d071"
     },
-    "schema_fingerprint": "1881b59d4a1481ed0d1ebae5e37c809120c4d4b56b65cae580dff7230b4f4bc0",
-    "actual_capture_completed_at": "2026-12-21T21:30:04.389326+00:00",
+    "schema_fingerprint": "033a278b8c167f26adc806a85a97d85b692ea410f85bd17119d0ee7e41e42811",
+    "actual_capture_completed_at": "2026-12-21T23:36:02.907924+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,8 +2300,8 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 1947,
-      "sha256": "35482360401b93fd6cb134d8cdcba0703586685732366223e8c5a69dfffad492"
+      "count": 1948,
+      "sha256": "5893e9092adec21acccdcc7245a5d48e75a67eaf94135299d5ab2a208934e5d9"
     }
   },
   "pre_20261215_ops1474_active_generated_outputs_origin": {

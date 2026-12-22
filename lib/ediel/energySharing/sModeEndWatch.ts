@@ -50,8 +50,8 @@ export async function runSModeEndWatch(deps: SModeEndWatchDeps, environments: re
 
 /** Produktionsberoenden: tjänsteklient och den konfigurerade automationsaktören. */
 export async function defaultSModeEndWatchDeps(): Promise<SModeEndWatchDeps> {
-  const [{ supabaseService }, { configuredEdielAutomationActorId }] = await Promise.all([
-    import('@/lib/supabase/service'), import('@/lib/ediel/automationActor'),
+  const [{ supabaseService }, { configuredEdielAutomationActorId }, { listActiveCompanies }] = await Promise.all([
+    import('@/lib/supabase/service'), import('@/lib/ediel/automationActor'), import('@/lib/tenant/activeCompanies'),
   ])
   return {
     rpc: async (fn, args) => {
@@ -60,11 +60,17 @@ export async function defaultSModeEndWatchDeps(): Promise<SModeEndWatchDeps> {
     },
     now: () => new Date(),
     actorUserId: () => { try { return configuredEdielAutomationActorId() } catch { return null } },
+    // Samma bolagsförteckning som övriga svep i cron (listActiveCompanies); varje läsning är bunden till bolaget.
     listTargets: async environments => {
-      const { data, error } = await supabaseService.from('ediel_energy_sharing_s_activations')
-        .select('company_id, environment').is('revoked_at', null).eq('edition', 'P27').in('environment', [...environments])
-      if (error) throw new Error(error.message)
-      return (data ?? []).map(row => ({ companyId: String(row.company_id), environment: row.environment as SModeWatchEnvironment }))
+      const targets: SModeWatchTarget[] = []
+      for (const company of await listActiveCompanies()) {
+        const { data, error } = await supabaseService.from('ediel_energy_sharing_s_activations')
+          .select('company_id, environment').eq('company_id', company.id).is('revoked_at', null).eq('edition', 'P27')
+          .in('environment', [...environments])
+        if (error) throw new Error(error.message)
+        for (const row of data ?? []) targets.push({ companyId: String(row.company_id), environment: row.environment as SModeWatchEnvironment })
+      }
+      return targets
     },
   }
 }

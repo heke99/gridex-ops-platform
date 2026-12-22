@@ -13,6 +13,7 @@
  "app/admin/customers/duplicates/actions.ts": 1,
  "app/admin/customers/imports/page.tsx": 1,
  "app/admin/ediel/ai-list/page.tsx": 1,
+ "app/admin/ediel/producer-mandates/page.tsx": 1,
  "app/admin/ediel/requested-changes/page.tsx": 1,
  "app/admin/messages/[id]/page.tsx": 1,
  "app/admin/messages/page.tsx": 1,

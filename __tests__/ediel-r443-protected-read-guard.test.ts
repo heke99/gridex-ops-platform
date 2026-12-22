@@ -30,6 +30,7 @@ const UNMASKED_ROUTES: readonly [RegExp, string][] = [
   [/^app\/admin\/(platform|whitelabel)\/actor-testing\//, 'Bevis från aktörstest med testmeddelanden.'],
   [/^app\/api\/admin\/ediel\/(route-readiness|supplier-contacts)\/export\/route\.ts$/, 'Motparter, inte kunder.'],
   [/^app\/api\/admin\/mail-review\//, 'Plattformens ofördelade originalmejl. Kunden är inte känd.'],
+  [/^app\/api\/admin\/assigned-mail-documents\//, 'Databasen prövar läsaren och kunden innan filen lämnas ut (gridex_read_company_mail_attachment_v1).'],
   [/^app\/api\/ediel\/(ai-purpose-sources|bilateral-prodat-sources|network-registry-sources|signed-brp-declarations)\//, 'Underlag om bolag och nät, inte om en kund.'],
   [/^app\/api\/ediel\/(message-content-retention|decision-evidence-retention)\//, 'Bolagets gallringsbeslut.'],
   [/^app\/api\/ediel\/beneficiary\//, 'Mätserier utan namn eller adress.'],
@@ -73,10 +74,29 @@ describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
       .filter(([, , body]) => /^ {4}(?:.* AS |\w+\.)?customer_id,?$|^ SELECT .*\bcustomer_id,?$/m.test(body)).map(([, name]) => name)
     // Tables added after the schema export.
     for (const file of fs.readdirSync(path.join(root, 'supabase/migrations')).filter(name => /^2026122\d.*\.sql$/.test(name))) {
+      for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/^ALTER TABLE public\.(\w+)\n([\s\S]*?);/gm)) if (/^\s*ADD COLUMN (IF NOT EXISTS )?customer_id /m.test(body)) tables.push(name)
       for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/CREATE TABLE (?:IF NOT EXISTS )?public\.(\w+)\s*\(([\s\S]*?)\n\);/gi)) if (/^\s*customer_id /m.test(body)) tables.push(name)
     }
     expect([...tables, ...views].filter(name => !CUSTOMER_OWNED_TABLES.has(name)), 'lägg till i lib/customers/protectedCustomerTables.ts').toEqual([])
     expect([...CUSTOMER_OWNED_TABLES].filter(name => !tables.includes(name) && !schema.includes(`CREATE VIEW public.${name} `))).toEqual([])
+  })
+
+  // Säkerhetsgranskningen av 928f18d3c1: en egen session går förbi maskningen, så radregeln måste finnas i databasen.
+  it('varje tabell med kund och innehåll som en egen session kan läsa har den gemensamma radregeln', () => {
+    const sql = [read('supabase/schema.sql'), ...fs.readdirSync(path.join(root, 'supabase/migrations')).filter(name => /^\d{14}_.*\.sql$/.test(name) && name >= '20261220').sort()
+      .map(name => read(`supabase/migrations/${name}`))].join('\n')
+    const content = /(^|_)(payload|snapshot|title|description|notes?|body|text|message|subject|comments?|email|phone|name|street|city|address|postal_code|recipient|signer|reason|details|metadata|documentation|identity|number)(_|$)/
+    const technical = /_(id|status|hash|sha256|type|code|key|source|version|method|by|at)$/
+    const readable = new Set([...sql.matchAll(/^\s*GRANT ([^;]*?) ON (?:TABLE )?public\.(\w+) TO ([^;]*);/gim)]
+      .filter(([, rights, , roles]) => /\b(ALL|SELECT)\b/i.test(rights) && /\bauthenticated\b/.test(roles)).map(match => match[2]))
+    const guarded = new Set([...sql.matchAll(/CREATE POLICY protected_customer_select_guard ON public\.(\w+)\s+AS RESTRICTIVE FOR SELECT TO authenticated/g)].map(match => match[1]))
+    const missing = [...sql.matchAll(/^CREATE TABLE (?:IF NOT EXISTS )?public\.(\w+) \(\n([\s\S]*?)^\);/gim)].filter(([, table, body]) => {
+      const columns = [...body.matchAll(/^\s{2,4}(\w+) (uuid|text|jsonb?|character varying)\b/gim)]
+      return readable.has(table) && !guarded.has(table) && columns.some(([, name, type]) => type.toLowerCase() === 'uuid' && /(^|_)customer_id$/.test(name))
+        && columns.some(([, name, type]) => type.toLowerCase() !== 'uuid' && content.test(name) && !technical.test(name))
+    }).map(match => match[1])
+    expect(guarded.size).toBeGreaterThan(85)
+    expect([...new Set(missing)], 'Lägg till protected_customer_select_guard i tabellens migrering').toEqual([])
   })
 
   it('bara kundens egna sidor visar uppgifterna utan prövning', () => {

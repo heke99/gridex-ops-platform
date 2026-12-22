@@ -7,7 +7,7 @@ import type { SupplierSwitchRequestRow, SwitchReadinessResult } from '@/lib/oper
 const io = vi.hoisted(() => ({ permissions: ['cases.read'], description: 'Ursprunglig fråga om leveransstart', status: 'open', companyStatus: 'active', segmentType: 'switch', platform: false, siteCustomerId: 'synthetic-customer', switchRequests: [] as SupplierSwitchRequestRow[], switchPage: { coverage: 'complete', hasMore: false, nextCursor: null as string | null } }))
 // No customer in this file is protected; that answer comes from the database (ediel-r443-protected-read-mask).
 vi.mock('@/lib/customers/protectedIdentity', () => ({
-  protectedCustomerAccess: async () => 'none', customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, protectedCustomerIds: async () => new Set<string>(),
+  protectedCustomerAccess: async () => 'none', protectedExportAccess: async () => 'none', isBillingPartner: () => true, customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, protectedCustomerIds: async () => new Set<string>(),
   maskProtectedCustomers: <T>(value: T) => value, RESTRICTED_CUSTOMER_MESSAGE: 'Kunden hanteras av behörig handläggare.',
 }))
 vi.mock('@/lib/operations/switchActivationAuthority', () => ({

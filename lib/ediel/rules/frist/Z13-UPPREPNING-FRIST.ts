@@ -2,6 +2,8 @@
 // (V2-Z13-21D, rättningsplanen steg 11). lib/ediel/services/z13Repeat.ts läser
 // `langd` med param() och spärrar sändningen i lib/ediel/flows/prodatServicePermission.ts.
 // Ankaret är när den tidigare Z13 sändes (den tidigaste kända tidpunkten).
+// Z13S (S-läget från 2027-04-01) omfattas: källan gäller PRODAT Z13 i allmänhet (H s. 202, Svk18);
+// S-lägets prövning finns i SQL (20261223700200, gridex_ediel_smode_repeat_hold_v1).
 import { defineRule } from '../defineRule'
 
 export default defineRule({
@@ -15,7 +17,7 @@ export default defineRule({
     familj: ['PRODAT'],
     roller: ['DGI', 'OMBUD'],
     meddelanden: ['PRODAT Z13'],
-    varianter: ['Z13V', 'Z13VH'],
+    varianter: ['Z13V', 'Z13VH', 'Z13S'],
     riktning: 'skickar',
   },
   helgflytt: 'ingen',

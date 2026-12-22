@@ -306,12 +306,13 @@ export async function getCustomerExportContext(params: {
 }
 
 export function buildCustomerIdentityPayload(
-  context: CustomerExportContext
+  context: CustomerExportContext,
+  options: { billingPartner?: boolean } = {},
 ): Record<string, unknown> {
   const customer = context.customer
-  // R19. Grid requests, outbound requests and partner exports are stored and shown
-  // to ordinary staff. A protected customer is identified there by the own number only.
-  if (customer && 'protected_identity' in customer && customer.protected_identity) {
+  // R19. Grid companies and other recipients get the own customer number only. The billing
+  // partner gets all details (owner decision 2026-12-22).
+  if (!options.billingPartner && customer && 'protected_identity' in customer && customer.protected_identity) {
     return {
       tenant: { company_id: context.companyId, issues: context.tenantIssues },
       customer: { id: customer.id, customer_type: customer.customer_type ?? null, status: customer.status ?? null,
@@ -362,9 +363,9 @@ export function buildCustomerIdentityPayload(
   }
 }
 
-export function buildSitePayload(site: CustomerSiteRow | null): Record<string, unknown> {
+export function buildSitePayload(site: CustomerSiteRow | null, options: { billingPartner?: boolean } = {}): Record<string, unknown> {
   // R19. The register of protected customers sets this flag on every site of the customer.
-  const restricted = (site as { protected_identity?: boolean | null } | null)?.protected_identity === true
+  const restricted = !options.billingPartner && (site as { protected_identity?: boolean | null } | null)?.protected_identity === true
   return {
     site: site
       ? {
