@@ -1,15 +1,13 @@
 {
- "sha": "b370270baf222a127fa878971cbd35de0f2cef7d",
+ "sha": "73b290ed7de350e3cfc54636ca66b749a0487a37",
  "shards": 1,
  "typecheck": false,
- "files": [],
- "native": [
-  "scripts/ediel-at-z03h-z04h-supplier-native.test.ts",
-  "scripts/ediel-at-z04a-assigned-supply-native.test.ts",
-  "scripts/ediel-at-z04d-production-native.test.ts",
-  "scripts/ediel-at-z05h-z08h-supplier-native.test.ts",
-  "scripts/ediel-prodat-mixed-native.test.ts",
-  "scripts/ediel-prodat-response-hold-native.test.ts",
-  "scripts/ediel-z04-ack-native.test.ts"
- ]
+ "files": [
+  "__tests__/ediel-r443-mime-attempt.test.ts",
+  "__tests__/r4456-protected-classes.test.ts",
+  "__tests__/r4456-protected-merged-cards.test.ts",
+  "__tests__/r4456-protected-supplier-switch.test.ts",
+  "__tests__/zz-gr2-probe.test.ts"
+ ],
+ "native": []
 }
