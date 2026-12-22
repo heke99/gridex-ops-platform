@@ -323,11 +323,11 @@ BEGIN
     WHERE t.company_id = p_company_id AND t.task_type = 'invoice_payment_check' AND t.status IN ('open', 'in_progress', 'blocked') AND t.metadata ? 'contractId'
       AND NOT EXISTS (SELECT FROM public.customer_cases w WHERE w.id = gridex_billing_source.withdrawal_case_of_contract_v1(p_company_id, (t.metadata->>'contractId')::uuid)
         AND w.metadata->'withdrawalDecision'->>'decision' = 'valid');
-  -- Tre dagar före den sista dagen, och efter den, ligger uppgifterna överst.
+  -- Tre dagar före den sista dagen, och efter den, ligger uppgifterna överst (intern påminnelse, inget från Ediel).
   UPDATE public.customer_operation_tasks t SET priority = 'critical', updated_at = now()
     WHERE t.company_id = p_company_id AND t.task_type IN ('invoice_payment_check', 'customer_refund') AND t.status IN ('open', 'in_progress', 'blocked')
       AND t.priority <> 'critical' AND t.due_at <= now()
-        + interval '4 days';  -- intern påminnelse om återbetalning, ingen marknadsfrist
+        + interval '4 days';
   RETURN created;
 END
 $f$;
