@@ -1,9 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { getBaseAppUrl } from '@/lib/auth/urls'
-import { buildLinesPdfBuffer, customerContractTypeLabel, wrapPdfLines, type PdfLine } from '@/lib/customer-contracts/agreementPdf'
-import { contractCommitment, todayInStockholm, type CommitmentContract } from '@/lib/customer-contracts/commitment'
-import { renewingLastBindingDay } from '@/lib/customer-contracts/contractDocumentTerms'
-import { noticePeriodLabel } from '@/lib/customer-contracts/contractTerm'
+import { buildLinesPdfBuffer, wrapPdfLines, type PdfLine } from '@/lib/customer-contracts/agreementPdf'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantInsert, tenantSelect } from '@/lib/supabase/tenantQuery'
@@ -21,7 +18,12 @@ import { digitsOnly, isValidSwedishOrganizationNumber, isValidSwedishPersonalNum
  *   that expires (only the SHA-256 of the token is stored). Nothing changes until the customer
  *   approves; declining or letting the link expire leaves the number untouched.
  *
- * Contracts reference the customer row, so an approved change applies to all of the customer's
+ * The flow only corrects a wrongly registered number of the SAME person or company. It never moves
+ * a contract to another party: a new party becomes a new customer with a new contract, with its own
+ * identity check, price information and right of withdrawal. The staff member and, when there are
+ * contracts, the customer confirm that; the database refuses anything recorded as a takeover.
+ *
+ * Contracts reference the customer row, so an approved correction applies to all of the customer's
  * contracts. Already signed contract documents are historical evidence and are never rewritten.
  */
 
@@ -41,6 +43,14 @@ export function maskIdentityNumber(value: string | null | undefined): string | n
   const digits = digitsOnly(value)
   return digits ? `••••${digits.slice(-4)}` : null
 }
+
+/** Free text that is mailed must not carry a full personal or organization number either. */
+export function maskIdentityNumbersInText(value: string): string {
+  return value.replace(/(?<!\d)(?:\d{8}|\d{6})[\s\u2010-\u2015+-]*\d{4}(?!\d)/g, (match) => maskIdentityNumber(match) ?? match)
+}
+
+export const IDENTITY_CHANGE_NEW_PARTY_MESSAGE =
+  'Ändringen får bara rätta ett felregistrerat nummer för samma person eller företag. Ska någon annan stå för avtalet: registrera en ny kund och teckna ett nytt avtal.'
 
 export function hashIdentityApprovalToken(token: string): string {
   const normalized = token.trim().toLowerCase()
@@ -116,8 +126,11 @@ async function decide(companyId: string, requestId: string, outcome: 'applied' |
     if (message.includes('identity_change_stale')) {
       throw new IdentityChangeError('identity_change_stale', 'Numret har ändrats på annat sätt sedan begäran skapades. Skapa en ny begäran.', 409)
     }
-    if (message.includes('identity_change_takeover_acceptance_required')) {
-      throw new IdentityChangeError('identity_change_takeover_acceptance_required', 'Bekräfta alla tre punkterna för att ta över avtalen.', 422)
+    if (message.includes('identity_change_takeover')) {
+      throw new IdentityChangeError('identity_change_takeover_not_allowed', IDENTITY_CHANGE_NEW_PARTY_MESSAGE, 409)
+    }
+    if (message.includes('identity_change_same_party_confirmation_required')) {
+      throw new IdentityChangeError('identity_change_same_party_confirmation_required', 'Bekräfta att numret tillhör samma person eller företag som tidigare.', 422)
     }
     if (message.includes('identity_change_not_pending')) {
       throw new IdentityChangeError('identity_change_not_pending', 'Begäran är redan avgjord.', 409)
@@ -129,67 +142,7 @@ async function decide(companyId: string, requestId: string, outcome: 'applied' |
 
 export type IdentityChangeResult =
   | { status: 'applied'; requestId: string }
-  | { status: 'pending_customer_approval'; requestId: string; recipientMasked: string; expiresAt: string; contractCount: number; takeoverRequired: boolean }
-
-type ContractRow = CommitmentContract & { contract_number?: string | null; legal_bundle_version_id?: string | null }
-
-export type TakeoverSnapshot = {
-  contracts: Array<{
-    contract_id: string
-    contract_number: string | null
-    contract_type: string | null
-    status: string | null
-    binding_ends_on: string | null
-    /** The last bound day, shown to people; only for a contract that runs on (older snapshots lack it). */
-    binding_last_day?: string
-    notice_months: number | null
-    /** Only present when the contract states its notice period in days (older snapshots lack it). */
-    notice_days?: number
-    termination_pending: boolean
-    legal_bundle_version_id: string | null
-  }>
-  terms: Array<{ legal_bundle_version_id: string; title: string; content_sha256: string }>
-}
-
-const CONTRACT_COMMITMENT_COLUMNS = 'id,status,contract_type,binding_months,notice_months,notice_days,ends_at,termination_notice_date,actual_start_date,confirmed_start_date,actual_start_at,confirmed_start_at,starts_at,expected_start_at,requested_start_date,grid_owner_confirmed_start_at,ediel_confirmed_start_at,binding_start_basis,contract_number,legal_bundle_version_id'
-
-function snapshotSha256(snapshot: TakeoverSnapshot): string {
-  return createHash('sha256').update(JSON.stringify(snapshot), 'utf8').digest('hex')
-}
-
-/** The terms (exact document versions) of the contracts being taken over. Tenant-checked. */
-async function loadTakeoverTerms(companyId: string, bundleIds: string[]): Promise<TakeoverSnapshot['terms']> {
-  if (bundleIds.length === 0) return []
-  const owned = await tenantSelect(companyId, 'legal_bundle_versions', 'id').in('id', bundleIds)
-  if (owned.error) throw owned.error
-  const ownedIds = ((owned.data ?? []) as Array<{ id: string }>).map((row) => row.id)
-  if (ownedIds.length === 0) return []
-  // legal_bundle_version_documents has no company_id; ownership is proven through the bundle above.
-  const documents = await tenantDb(companyId).unscoped()
-    .from('legal_bundle_version_documents')
-    .select('legal_bundle_version_id,title,content_sha256,sort_order')
-    .in('legal_bundle_version_id', ownedIds)
-    .order('sort_order', { ascending: true })
-  if (documents.error) throw documents.error
-  return ((documents.data ?? []) as Array<{ legal_bundle_version_id: string; title: string; content_sha256: string }>)
-    .map((doc) => ({ legal_bundle_version_id: doc.legal_bundle_version_id, title: doc.title, content_sha256: doc.content_sha256 }))
-}
-
-function contractTypeText(value: string | null): string {
-  return customerContractTypeLabel(value) ?? value ?? 'Elavtal'
-}
-
-/** "uppsägningstid 30 dagar" / "uppsägningstid 1 mån" in the stored unit; null without a notice period. */
-export function takeoverNoticeText(contract: Pick<TakeoverSnapshot['contracts'][number], 'notice_days' | 'notice_months'>): string | null {
-  if (contract.notice_days) return `uppsägningstid ${noticePeriodLabel({ unit: 'days', days: contract.notice_days })}`
-  return contract.notice_months ? `uppsägningstid ${contract.notice_months} mån` : null
-}
-
-/** "bindningstid till och med …" for a contract that runs on, else its stored end; null without a binding. */
-export function takeoverBindingText(contract: Pick<TakeoverSnapshot['contracts'][number], 'binding_ends_on' | 'binding_last_day'>): string | null {
-  if (contract.binding_last_day) return `bindningstid till och med ${contract.binding_last_day}`
-  return contract.binding_ends_on ? `bindningstid till ${contract.binding_ends_on}` : null
-}
+  | { status: 'pending_customer_approval'; requestId: string; recipientMasked: string; expiresAt: string; contractCount: number; /** Always false: the flow never moves a contract to another party. */ takeoverRequired: false }
 
 /** The PDF sent to the customer: what is requested, from the customer card. */
 export function buildIdentityChangePdf(input: {
@@ -203,11 +156,9 @@ export function buildIdentityChangePdf(input: {
   requestedAt: string
   expiresAt: string
   approvalUrl: string
-  takeover: TakeoverSnapshot | null
   requestId: string
 }): Buffer {
   const label = input.field === 'personal_number' ? 'personnummer' : 'organisationsnummer'
-  const labelTitle = input.field === 'personal_number' ? 'Personnummer' : 'Organisationsnummer'
   const date = (iso: string) => new Intl.DateTimeFormat('sv-SE', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Stockholm' }).format(new Date(iso))
   const lines: PdfLine[] = [
     { text: `Begäran om ändring av ${label}`, style: 'title' },
@@ -217,29 +168,15 @@ export function buildIdentityChangePdf(input: {
     { text: `Namn: ${input.customerName || '—'}` },
     { text: `Kundnummer: ${input.customerNumber ?? '—'}` },
     { text: 'Begärd ändring', style: 'heading' },
-    { text: `Nuvarande ${label}: ${input.previousValue ?? 'saknas'}` },
-    { text: `Nytt ${label}: ${input.newValue}` },
-    ...wrapPdfLines(`Orsak: ${input.reason}`),
+    { text: `Nuvarande ${label}: ${maskIdentityNumber(input.previousValue) ?? 'saknas'}` },
+    { text: `Nytt ${label}: ${maskIdentityNumber(input.newValue)}` },
+    ...wrapPdfLines(`Orsak: ${maskIdentityNumbersInText(input.reason)}`),
+    ...wrapPdfLines('Bara de fyra sista siffrorna visas här. Hela det nya numret ser du på sidan där du godkänner ändringen.', 'small', 95),
   ]
-  if (input.takeover) {
-    lines.push({ text: 'Övertagande av avtal', style: 'heading' })
-    lines.push(...wrapPdfLines(`Ändringen innebär att avtalen nedan förs över till innehavaren av ${labelTitle.toLowerCase()} ${input.newValue}. Avtalen har bindningstid eller uppsägningstid och förs bara över om den nya avtalsparten godkänner att ta över avtalen med alla rättigheter och skyldigheter, inklusive kvarvarande bindningstid, uppsägningstid och villkoren nedan.`))
-    for (const contract of input.takeover.contracts) {
-      const parts = [
-        `Avtal ${contract.contract_number ?? contract.contract_id} (${contractTypeText(contract.contract_type)})`,
-        takeoverBindingText(contract),
-        takeoverNoticeText(contract),
-        contract.termination_pending ? 'uppsägning pågår' : null,
-      ].filter(Boolean)
-      lines.push(...wrapPdfLines(`• ${parts.join(', ')}`))
-    }
-    if (input.takeover.terms.length > 0) {
-      lines.push({ text: 'Villkor som ska godkännas', style: 'heading' })
-      for (const term of input.takeover.terms) {
-        lines.push(...wrapPdfLines(`• ${term.title} (version ${term.content_sha256.slice(0, 12)})`))
-      }
-    }
-  }
+  lines.push({ text: 'Vad ändringen gäller', style: 'heading' })
+  lines.push(...wrapPdfLines(input.field === 'personal_number'
+    ? 'Ändringen rättar ett felregistrerat personnummer. Du är fortfarande avtalspart och dina avtal gäller som förut. Avtalen kan inte föras över till en annan person på det här sättet; en ny person behöver ett eget avtal.'
+    : 'Ändringen rättar ett felregistrerat organisationsnummer. Samma företag är fortfarande avtalspart och avtalen gäller som förut. Avtalen kan inte föras över till ett annat företag på det här sättet; ett nytt företag behöver ett eget avtal.'))
   lines.push({ text: 'Så godkänner du', style: 'heading' })
   lines.push(...wrapPdfLines(`Ändringen görs bara om du godkänner den via länken i mejlet. Länken gäller till ${date(input.expiresAt)} och kan bara användas en gång. Känner du inte igen ändringen, neka den via länken eller kontakta ${input.companyName}.`))
   lines.push(...wrapPdfLines(input.approvalUrl, 'small', 95))
@@ -254,12 +191,19 @@ export async function requestCustomerIdentityChange(input: {
   newValue: string
   reason: string
   actorUserId: string
+  /** The staff member confirms that the number belongs to the same person or company (OPS form). */
+  samePartyConfirmed?: boolean
   channel?: 'ops' | 'staff_api'
   apiClientId?: string
 }): Promise<IdentityChangeResult> {
   const reason = input.reason.trim()
   if (reason.length < 3 || reason.length > 500) {
     throw new IdentityChangeError('identity_change_reason_required', 'Ange varför numret ändras (3–500 tecken).')
+  }
+  // The published staff API has no field for the confirmation; there the customer's own confirmation
+  // is required as soon as a contract exists.
+  if (input.channel !== 'staff_api' && input.samePartyConfirmed !== true) {
+    throw new IdentityChangeError('identity_change_same_party_required', IDENTITY_CHANGE_NEW_PARTY_MESSAGE)
   }
   const newValue = normalizeIdentityNumber(input.field, input.newValue)
 
@@ -281,45 +225,16 @@ export async function requestCustomerIdentityChange(input: {
     throw new IdentityChangeError('identity_change_unchanged', 'Det nya numret är samma som det nuvarande.')
   }
 
-  const contractsQuery = await tenantSelect(input.companyId, 'customer_contracts', CONTRACT_COMMITMENT_COLUMNS)
+  const contractsQuery = await tenantSelect(input.companyId, 'customer_contracts', 'id')
     .eq('customer_id', input.customerId)
     .in('status', CONTRACT_STATUSES_REQUIRING_APPROVAL)
   if (contractsQuery.error) throw contractsQuery.error
-  const contracts = (contractsQuery.data ?? []) as unknown as ContractRow[]
-  const contractCount = contracts.length
+  const contractCount = (contractsQuery.data ?? []).length
   const approvalRequired = contractCount > 0
   // The approval e-mail only ever goes to the e-mail address on the customer card.
   const recipient = customer.email?.trim().toLowerCase() || null
   if (approvalRequired && !recipient) {
     throw new IdentityChangeError('identity_change_email_missing', 'Kunden har avtal men ingen e-postadress på kundkortet. Lägg till kundens e-post innan numret kan ändras.')
-  }
-
-  const today = todayInStockholm()
-  const committed = contracts
-    .map((contract) => ({ contract, commitment: contractCommitment(contract, today) }))
-    .filter((entry) => entry.commitment.requiresTakeover)
-  const takeoverRequired = committed.length > 0
-  let takeover: TakeoverSnapshot | null = null
-  if (takeoverRequired) {
-    const bundleIds = [...new Set(committed.map((entry) => entry.contract.legal_bundle_version_id).filter((id): id is string => Boolean(id)))].sort()
-    takeover = {
-      contracts: committed.map(({ contract, commitment }) => {
-        const lastBoundDay = renewingLastBindingDay(contract, commitment.bindingEndsOn)
-        return {
-          contract_id: contract.id,
-          contract_number: contract.contract_number ?? null,
-          contract_type: contract.contract_type ?? null,
-          status: contract.status ?? null,
-          binding_ends_on: commitment.bindingEndsOn,
-          ...(lastBoundDay ? { binding_last_day: lastBoundDay } : {}),
-          notice_months: commitment.noticeMonths,
-          ...(commitment.noticeDays === null ? {} : { notice_days: commitment.noticeDays }),
-          termination_pending: commitment.terminationPending,
-          legal_bundle_version_id: contract.legal_bundle_version_id ?? null,
-        }
-      }),
-      terms: await loadTakeoverTerms(input.companyId, bundleIds),
-    }
   }
 
   const token = approvalRequired ? randomBytes(32).toString('hex') : null
@@ -335,7 +250,7 @@ export async function requestCustomerIdentityChange(input: {
   const pdf = approvalRequired
     ? buildIdentityChangePdf({
         companyName, customerName, customerNumber: customer.customer_number ?? null, field: input.field,
-        previousValue, newValue, reason, requestedAt, expiresAt: expiresAt as string, approvalUrl, takeover, requestId,
+        previousValue, newValue, reason, requestedAt, expiresAt: expiresAt as string, approvalUrl, requestId,
       })
     : null
 
@@ -355,9 +270,7 @@ export async function requestCustomerIdentityChange(input: {
     recipient_email: approvalRequired ? recipient : null,
     token_hash: token ? hashIdentityApprovalToken(token) : null,
     expires_at: expiresAt,
-    takeover_required: takeoverRequired,
-    takeover_snapshot: takeover,
-    takeover_snapshot_sha256: takeover ? snapshotSha256(takeover) : null,
+    takeover_required: false,
     document_sha256: pdf ? createHash('sha256').update(pdf).digest('hex') : null,
     status: 'pending_customer_approval',
   }).select('id').single()
@@ -367,7 +280,7 @@ export async function requestCustomerIdentityChange(input: {
     }
     throw inserted.error
   }
-  await appendEvent({ companyId: input.companyId, customerId: input.customerId, requestId, eventType: 'requested', actorUserId: input.actorUserId, field: input.field, previousValue, newValue, detail: { reason, approval_required: approvalRequired, affected_contract_count: contractCount, takeover_required: takeoverRequired, ...(input.channel === 'staff_api' ? { channel: 'staff_api', api_client_id: input.apiClientId ?? null } : {}) } })
+  await appendEvent({ companyId: input.companyId, customerId: input.customerId, requestId, eventType: 'requested', actorUserId: input.actorUserId, field: input.field, previousValue, newValue, detail: { reason, approval_required: approvalRequired, affected_contract_count: contractCount, same_party_confirmed: input.samePartyConfirmed === true, ...(input.channel === 'staff_api' ? { channel: 'staff_api', api_client_id: input.apiClientId ?? null } : {}) } })
 
   if (!approvalRequired) {
     await decide(input.companyId, requestId, 'applied', 'staff', input.actorUserId)
@@ -376,16 +289,14 @@ export async function requestCustomerIdentityChange(input: {
 
   try {
     const label = input.field === 'personal_number' ? 'personnummer' : 'organisationsnummer'
-    const takeoverText = takeoverRequired
-      ? `<p><strong>Dina avtal har bindningstid eller uppsägningstid.</strong> Ändringen innebär att avtalen förs över till den nya avtalsparten, som då måste godkänna att ta över avtalen och villkoren. Detaljerna finns i bifogad PDF och på godkännandesidan.</p>`
-      : ''
+    const party = input.field === 'personal_number' ? 'person' : 'företag'
     const html = `<p>Hej${customerName ? ` ${escapeHtml(customerName)}` : ''},</p>
 <p>${escapeHtml(companyName)} har fått en begäran om att ändra ${label} på ditt kundkonto och dina avtal. Vad som ska ändras står i bifogad PDF.</p>
-${takeoverText}
+<p>Ändringen rättar ett felregistrerat nummer för samma ${party}. Avtalen kan inte föras över till ${party === 'person' ? 'en annan person' : 'ett annat företag'} på det här sättet.</p>
 <p>Ändringen görs bara om du godkänner den:</p>
 <p><a href="${approvalUrl}">Granska och godkänn ändringen</a></p>
 <p>Länken gäller i ${IDENTITY_APPROVAL_TTL_HOURS} timmar och kan bara användas en gång. Om du inte känner igen ändringen kan du neka den via länken eller kontakta ${escapeHtml(companyName)}.</p>`
-    const text = `${companyName} har fått en begäran om att ändra ${label} på ditt kundkonto och dina avtal (se bifogad PDF).${takeoverRequired ? ' Dina avtal har bindningstid eller uppsägningstid och förs över till den nya avtalsparten om ändringen godkänns.' : ''} Ändringen görs bara om du godkänner den: ${approvalUrl} (gäller i ${IDENTITY_APPROVAL_TTL_HOURS} timmar).`
+    const text = `${companyName} har fått en begäran om att ändra ${label} på ditt kundkonto och dina avtal (se bifogad PDF). Ändringen rättar ett felregistrerat nummer för samma ${party}; avtalen förs inte över till någon annan. Ändringen görs bara om du godkänner den: ${approvalUrl} (gäller i ${IDENTITY_APPROVAL_TTL_HOURS} timmar).`
     await queueAndTrySendTenantEmail({
       companyId: input.companyId,
       customerId: input.customerId,
@@ -402,8 +313,8 @@ ${takeoverText}
     await decide(input.companyId, requestId, 'cancelled', 'system', null).catch(() => undefined)
     throw new IdentityChangeError('identity_change_email_failed', `Godkännandemejlet kunde inte skickas: ${error instanceof Error ? error.message : 'okänt fel'}`, 503)
   }
-  await appendEvent({ companyId: input.companyId, customerId: input.customerId, requestId, eventType: 'approval_sent', actorUserId: null, field: input.field, previousValue, newValue, detail: { recipient: maskEmail(recipient as string), expires_at: expiresAt, takeover_required: takeoverRequired, ...(input.channel === 'staff_api' ? { channel: 'staff_api', api_client_id: input.apiClientId ?? null } : {}) } })
-  return { status: 'pending_customer_approval', requestId, recipientMasked: maskEmail(recipient as string), expiresAt: expiresAt as string, contractCount, takeoverRequired }
+  await appendEvent({ companyId: input.companyId, customerId: input.customerId, requestId, eventType: 'approval_sent', actorUserId: null, field: input.field, previousValue, newValue, detail: { recipient: maskEmail(recipient as string), expires_at: expiresAt, ...(input.channel === 'staff_api' ? { channel: 'staff_api', api_client_id: input.apiClientId ?? null } : {}) } })
+  return { status: 'pending_customer_approval', requestId, recipientMasked: maskEmail(recipient as string), expiresAt: expiresAt as string, contractCount, takeoverRequired: false }
 }
 
 export function maskEmail(email: string): string {
@@ -423,8 +334,6 @@ type RequestRow = {
   expires_at: string | null
   affected_contract_count: number
   takeover_required: boolean
-  takeover_snapshot: TakeoverSnapshot | null
-  takeover_snapshot_sha256: string | null
 }
 
 async function loadByToken(token: string): Promise<RequestRow> {
@@ -442,89 +351,52 @@ export type PublicIdentityChangeView = {
   field: IdentityField
   previousMasked: string | null
   newValue: string
-  status: 'pending' | 'applied' | 'rejected' | 'expired' | 'cancelled'
+  /** 'new_party': an older request that would have moved the contracts to another party. */
+  status: 'pending' | 'applied' | 'rejected' | 'expired' | 'cancelled' | 'new_party'
   expiresAt: string | null
   contractCount: number
   companyName: string
-  takeover: null | {
-    snapshotSha256: string
-    contracts: TakeoverSnapshot['contracts']
-    terms: Array<{ title: string; contentSha256: string; body: string | null }>
-  }
 }
 
-/**
- * What the token holder sees: the new number in full (so it can be checked), the current number
- * masked, and for a takeover the exact contracts and terms texts that are being accepted.
- */
+/** What the token holder sees: the new number in full (so it can be checked), the current one masked. */
 export async function loadIdentityChangeForApproval(token: string): Promise<PublicIdentityChangeView> {
   const row = await loadByToken(token)
   const company = await tenantDb(row.company_id).unscoped().from('companies').select('name').eq('id', row.company_id).maybeSingle()
   const expired = row.status === 'pending_customer_approval' && row.expires_at !== null && new Date(row.expires_at).getTime() <= Date.now()
-  let takeover: PublicIdentityChangeView['takeover'] = null
-  if (row.takeover_required && row.takeover_snapshot && row.takeover_snapshot_sha256) {
-    const snapshot = row.takeover_snapshot
-    const bundleIds = [...new Set(snapshot.terms.map((term) => term.legal_bundle_version_id))]
-    const bodies = new Map<string, string>()
-    if (bundleIds.length > 0) {
-      const documents = await tenantDb(row.company_id).unscoped()
-        .from('legal_bundle_version_documents')
-        .select('legal_bundle_version_id,content_sha256,rendered_body')
-        .in('legal_bundle_version_id', bundleIds)
-      if (documents.error) throw documents.error
-      for (const doc of (documents.data ?? []) as Array<{ legal_bundle_version_id: string; content_sha256: string; rendered_body: string }>) {
-        // Keyed by the recorded version hash: only the exact document version from the snapshot is shown.
-        bodies.set(`${doc.legal_bundle_version_id}:${doc.content_sha256}`, doc.rendered_body)
-      }
-    }
-    takeover = {
-      snapshotSha256: row.takeover_snapshot_sha256,
-      contracts: snapshot.contracts,
-      terms: snapshot.terms.map((term) => ({ title: term.title, contentSha256: term.content_sha256, body: bodies.get(`${term.legal_bundle_version_id}:${term.content_sha256}`) ?? null })),
-    }
-  }
   return {
     field: row.field,
     previousMasked: maskIdentityNumber(row.previous_value),
     newValue: row.new_value,
-    status: expired ? 'expired' : row.status === 'pending_customer_approval' ? 'pending' : (row.status as PublicIdentityChangeView['status']),
+    status: expired ? 'expired' : row.status === 'pending_customer_approval' ? (row.takeover_required ? 'new_party' : 'pending') : (row.status as PublicIdentityChangeView['status']),
     expiresAt: row.expires_at,
     contractCount: row.affected_contract_count,
     companyName: String((company.data as { name?: string } | null)?.name ?? 'Din elhandlare'),
-    takeover,
   }
 }
 
-export type TakeoverConfirmations = { identity: boolean; contracts: boolean; terms: boolean }
-
 /**
- * The customer approves or declines via the e-mail link. Single use. For a takeover of binding
- * contracts all three confirmations are required and are recorded as evidence together with the
- * snapshot hash of exactly the contracts and terms that were shown.
+ * The customer approves or declines via the e-mail link. Single use. An approval needs the
+ * customer's own confirmation that the number belongs to the same party; it is stored as evidence.
  */
 export async function decideIdentityChangeByToken(
   token: string,
   decision: 'approve' | 'reject',
-  evidence: { confirmations?: TakeoverConfirmations; snapshotSha256?: string | null; ipHash?: string | null; userAgent?: string | null } = {},
+  evidence: { samePartyConfirmed?: boolean; ipHash?: string | null; userAgent?: string | null } = {},
 ): Promise<'applied' | 'rejected' | 'expired'> {
   const row = await loadByToken(token)
   let acceptance: Record<string, unknown> | null = null
-  if (decision === 'approve' && row.takeover_required) {
-    const confirmations = evidence.confirmations
-    if (!confirmations?.identity || !confirmations.contracts || !confirmations.terms) {
-      throw new IdentityChangeError('identity_change_takeover_acceptance_required', 'Bekräfta alla tre punkterna för att ta över avtalen.', 422)
+  if (decision === 'approve') {
+    if (row.takeover_required) {
+      throw new IdentityChangeError('identity_change_takeover_not_allowed', IDENTITY_CHANGE_NEW_PARTY_MESSAGE, 409)
     }
-    if (evidence.snapshotSha256 !== row.takeover_snapshot_sha256) {
-      throw new IdentityChangeError('identity_change_takeover_changed', 'Avtalsunderlaget har ändrats. Ladda om sidan och granska igen.', 409)
+    if (evidence.samePartyConfirmed !== true) {
+      throw new IdentityChangeError('identity_change_same_party_confirmation_required', 'Bekräfta att numret tillhör samma person eller företag som tidigare.', 422)
     }
     acceptance = {
-      snapshot_sha256: row.takeover_snapshot_sha256,
-      confirmations: { identity: true, contracts: true, terms: true },
+      confirmations: { same_party: true },
       ip_hash: evidence.ipHash ?? null,
       user_agent: evidence.userAgent ? evidence.userAgent.slice(0, 500) : null,
     }
-  } else if (decision === 'approve') {
-    acceptance = { ip_hash: evidence.ipHash ?? null, user_agent: evidence.userAgent ? evidence.userAgent.slice(0, 500) : null }
   }
   const result = await decide(row.company_id, row.id, decision === 'approve' ? 'applied' : 'rejected', 'customer', null, acceptance)
   return result.status as 'applied' | 'rejected' | 'expired'

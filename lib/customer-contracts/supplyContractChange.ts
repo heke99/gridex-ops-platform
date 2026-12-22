@@ -1,0 +1,63 @@
+// N7: ett nytt avtal tar över en pågående leverans hos samma bolag (20261222980000).
+// Rena regler utan databas, delade av faktureringens spärr och kundkortet.
+
+type RecordLike = Record<string, unknown> | null | undefined
+
+export type SupplyContractChangeStatus = 'requested' | 'planned' | 'needs_review' | 'applied' | 'cancelled'
+
+export type SupplyContractChange = {
+  id: string
+  newContractId: string
+  oldContractId: string
+  effectiveOn: string | null
+  status: SupplyContractChangeStatus
+  code: string | null
+  message: string | null
+}
+
+const filled = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
+const time = (value: unknown): number => (filled(value) ? Date.parse(value) : Number.NaN)
+
+/** The closed part of a supply that continued under a new contract, with the contract that applied to that part. */
+export function endedByContractChange(supply: Record<string, unknown>, contract: Record<string, unknown>): boolean {
+  return supply.status === 'ended' && supply.source_process === 'contract_change'
+    && contract.status === 'terminated' && contract.status_reason_code === 'contract_change'
+    && filled(contract.id) && supply.contract_id === contract.id
+    && filled(supply.end_date) && (supply.actual_end_date ?? supply.end_date) === supply.end_date
+    && Number.isFinite(time(supply.market_start_at)) && Number.isFinite(time(supply.market_end_at))
+}
+
+/** The stored gate was accepted by the database for exactly this value, closed part and contract. */
+export function persistedContractChangeBasis(value: Record<string, unknown>, supply: Record<string, unknown>, contract: Record<string, unknown>): boolean {
+  const gate = value.billing_gate_snapshot as RecordLike
+  const basis = gate?.supply_source_basis as RecordLike
+  return Boolean(gate && basis) && gate!.status === 'eligible' && gate!.contract_id === contract.id
+    && gate!.normalized_metering_value_id === value.id && gate!.source_message_id === value.source_message_id
+    && basis!.qualified === true && filled(basis!.contractChangeId) && basis!.periodId === supply.id
+    && basis!.companyId === supply.company_id && basis!.customerId === supply.customer_id && basis!.meteringPointId === supply.metering_point_id
+}
+
+const day = (value: string) => new Intl.DateTimeFormat('sv-SE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`))
+
+/** Plain text for the customer card. */
+export function supplyContractChangeText(change: SupplyContractChange): string {
+  const from = change.effectiveOn ? day(change.effectiveOn) : null
+  if (change.status === 'applied') return `Avtalet gäller den pågående leveransen från och med ${from}.`
+  if (change.status === 'planned') {
+    return change.code === 'waiting_for_invoice'
+      ? `Avtalet ska gälla den pågående leveransen från och med ${from}. ${change.message ?? ''}`.trim()
+      : `Avtalet börjar gälla den pågående leveransen ${from}. Leveransen fortsätter utan avbrott.`
+  }
+  if (change.status === 'needs_review') return change.message ?? 'Avtalet kunde inte kopplas till leveransen. Granska avtalen.'
+  if (change.status === 'cancelled') return 'Bytet till det här avtalet är avbrutet. Det nuvarande avtalet fortsätter att gälla.'
+  return change.message ?? 'Avtalet väntar på att kopplas till den pågående leveransen. Det sker automatiskt.'
+}
+
+/** Whether staff may link this contract: signed, and another contract supplies the same metering point. */
+export function canChangeSupplyContract(
+  contract: { id: string; status: string; metering_point_id?: string | null; energy_direction?: string | null },
+  contracts: ReadonlyArray<{ id: string; status: string; metering_point_id?: string | null }>,
+): boolean {
+  return contract.status === 'signed' && Boolean(contract.metering_point_id) && (contract.energy_direction ?? 'consumption') === 'consumption'
+    && contracts.some((other) => other.id !== contract.id && other.status === 'active' && other.metering_point_id === contract.metering_point_id)
+}

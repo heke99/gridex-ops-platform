@@ -28,12 +28,7 @@ export async function decideIdentityChangeAction(formData: FormData) {
   let outcome: string
   try {
     outcome = await decideIdentityChangeByToken(token, decision, {
-      confirmations: {
-        identity: formData.get('confirm_identity') === 'yes',
-        contracts: formData.get('confirm_contracts') === 'yes',
-        terms: formData.get('confirm_terms') === 'yes',
-      },
-      snapshotSha256: String(formData.get('snapshot_sha256') ?? '') || null,
+      samePartyConfirmed: formData.get('confirm_same_party') === 'yes',
       ipHash,
       userAgent: requestHeaders.get('user-agent'),
     })

@@ -1,3 +1,4 @@
+import { loadPublicIntakeCompany } from '@/lib/external-contracts/publicIntakeCompany'
 import { sanitizeExternalContractFlash } from '@/lib/external-contracts/publicIntakeFlash'
 import { submitExternalContractAction } from './actions'
 
@@ -7,16 +8,26 @@ export default async function PublicContractIntakePage({ searchParams }: { searc
   const companySlug = params?.bolag?.trim() ?? ''
   const offerReference = params?.offer_reference?.trim() ?? ''
   const flash = sanitizeExternalContractFlash(params?.status, params?.message)
+  const lookup = companySlug ? await loadPublicIntakeCompany(companySlug) : null
+  const company = lookup?.company ?? null
+  const submitted = flash?.status === 'success'
 
   return (
     <main className="min-h-screen bg-slate-100 px-6 py-10 text-slate-950">
       <div className="mx-auto max-w-4xl space-y-6">
         <section className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-800">Elavtal</p>
-          <h1 className="mt-3 text-3xl font-bold tracking-tight">Teckna avtal</h1>
+          <h1 className="mt-3 text-3xl font-bold tracking-tight">{company ? `Ansök om elavtal hos ${company.name}` : 'Ansök om elavtal'}</h1>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-700">
-            Fyll i dina uppgifter så skickas din avtalsbegäran till elhandelsbolaget för granskning. Bytet av elleverantör startar först när bolaget har verifierat dina uppgifter.
+            Fyll i dina uppgifter så skickas din ansökan till {company?.name ?? 'elhandelsbolaget'}. Du ingår inget avtal genom att skicka formuläret. Bolaget går först igenom uppgifterna och återkommer till dig.
           </p>
+          {company && company.details.length > 0 ? (
+            <dl className="mt-4 grid gap-x-6 gap-y-1 text-sm text-slate-700 sm:grid-cols-2">
+              {company.details.map((row) => (
+                <div key={row.label}><dt className="inline font-semibold">{row.label}: </dt><dd className="inline break-words">{row.value}</dd></div>
+              ))}
+            </dl>
+          ) : null}
         </section>
 
         {flash ? (
@@ -29,7 +40,11 @@ export default async function PublicContractIntakePage({ searchParams }: { searc
           <section className="rounded-3xl border border-amber-200 bg-amber-50 p-6 text-sm leading-6 text-amber-900">
             Avtalsformuläret saknar en verifierbar bolags- eller avtalsreferens. Öppna formuläret via knappen på det publicerade avtalet.
           </section>
-        ) : (
+        ) : lookup && !lookup.company ? (
+          <section className="rounded-3xl border border-amber-200 bg-amber-50 p-6 text-sm leading-6 text-amber-900">
+            {lookup.message}
+          </section>
+        ) : submitted ? null : (
         <form action={submitExternalContractAction} className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-sm">
           <input type="hidden" name="company_slug" value={companySlug} />
           <input type="hidden" name="offer_reference" value={offerReference} />
@@ -103,11 +118,11 @@ export default async function PublicContractIntakePage({ searchParams }: { searc
           </div>
 
           <div className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
-            Genom att skicka in formuläret begär du att elhandelsbolaget granskar dina uppgifter. Avtalet börjar gälla först när bolaget har verifierat uppgifter, fullmakt och övriga förutsättningar.
+            Genom att skicka in formuläret skickar du en ansökan till {company?.name}. Inget avtal ingås nu. Bolaget kontrollerar uppgifterna och kontaktar dig om nästa steg.
           </div>
 
           <button className="mt-6 rounded-2xl bg-emerald-700 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-800">
-            Skicka avtalsbegäran
+            Skicka ansökan
           </button>
         </form>
         )}

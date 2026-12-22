@@ -225,6 +225,7 @@ describe("admin contract canonical form", () => {
         start_fee_sek: "99",
         admin_fee_sek: "25",
         break_fee_sek: "495",
+        default_binding_months: "12",
       }),
     );
 
@@ -236,6 +237,14 @@ describe("admin contract canonical form", () => {
     expect(parsed.startFeeSek).toBe(99);
     expect(parsed.adminFeeSek).toBe(25);
     expect(parsed.breakFeeSek).toBe(495);
+  });
+
+  it("allows an early termination fee only in time-limited contracts with a fixed price share", () => {
+    for (const contract_type of ["variable_hourly", "variable_monthly", "mixed"]) {
+      expect(() => parseAdminContractForm(baseForm({ contract_type, break_fee_sek: "495", default_binding_months: "12" }))).toThrow(/fast pris \(9 kap\. 12 § ellagen\)/);
+    }
+    expect(() => parseAdminContractForm(baseForm({ contract_type: "fixed", break_fee_sek: "495" }))).toThrow(/tidsbestämda avtal/);
+    expect(parseAdminContractForm(baseForm({ break_fee_sek: "" })).breakFeeSek).toBeNull();
   });
 
   // masterplan: FK-12 P4 (owner decision B2, 2026-12-19)
@@ -328,7 +337,8 @@ describe("admin contract canonical form", () => {
     expect(parsed.greenFeeValue).toBe(1.5);
     expect(parsed.startFeeSek).toBe(99);
     expect(parsed.adminFeeSek).toBe(25);
-    expect(parsed.breakFeeSek).toBe(495);
+    // 9 kap. 12 § ellagen: a variable price contract never carries an early termination fee.
+    expect(parsed.breakFeeSek).toBeNull();
     expect(parsed.commercialComponents.map((component) => component.component_code)).toEqual([
       "paper_invoice_fee",
     ]);

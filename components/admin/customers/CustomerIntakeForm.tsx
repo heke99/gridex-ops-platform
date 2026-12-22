@@ -1,5 +1,6 @@
 "use client";
 
+import { BREAK_FEE_LABEL, breakFeeText } from "@/lib/pricing/breakFeePolicy"
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
 import {
@@ -233,11 +234,12 @@ function ContractOfferSummary({ offer }: { offer: ContractOfferOption }) {
   const oneOff: Array<[string, number | null]> = [
     ["Startavgift", offer.start_fee_sek],
     ["Administrationsavgift", offer.admin_fee_sek],
-    ["Brytavgift", offer.break_fee_sek],
   ];
   for (const [label, amount] of oneOff) {
     if (amount !== null && amount > 0) rows.push([label, formatAmount(amount, "kr")]);
   }
+  const breakFee = breakFeeText({ breakFeeSek: offer.break_fee_sek, contractType: offer.contract_type });
+  if (breakFee !== "Ingen") rows.push(["Brytavgift", breakFee]);
   return (
     <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-950 md:col-span-2" data-offer-summary>
       <p className="font-semibold">{offer.name}</p>
@@ -1255,7 +1257,7 @@ export default function CustomerIntakeForm({
               <LabeledInput state={state} name="monthlyFeeSek" label="Månadsavgift (kr exkl. moms)" inputMode="decimal" />
               <LabeledInput state={state} name="startFeeSek" label="Startavgift (kr exkl. moms)" type="number" placeholder="0" />
               <LabeledInput state={state} name="adminFeeSek" label="Administrationsavgift (kr exkl. moms)" type="number" placeholder="0" />
-              <LabeledInput state={state} name="breakFeeSek" label="Brytavgift (kr exkl. moms)" type="number" placeholder="0" />
+              <LabeledInput state={state} name="breakFeeSek" label={`${BREAK_FEE_LABEL}, bara fast pris`} type="number" placeholder="0" />
 
               <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
                 <span className="text-slate-700">Grön el-avgift</span>

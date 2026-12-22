@@ -1247,7 +1247,7 @@ export function normalizeContractPricing(
     );
   if (breakFeeSek !== null && websiteVisibility.break_fee)
     priceParts.push(
-      `brytavgift ${formatNumber(breakFeeSek)} kr vid förtida uppsägning`,
+      `brytavgift högst ${formatNumber(breakFeeSek)} kr vid förtida uppsägning`,
     );
   if (
     portfolioManagementFeeAmount !== null &&

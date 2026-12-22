@@ -19,6 +19,7 @@ import { sweepEdielBusinessExpectations } from '@/lib/ediel/operations/businessE
 import { runManualGridOwnerFollowUpWatchdog } from '@/lib/customer-operations/manualGridOwnerFollowUps'
 import { isUndeployedSchemaError } from '@/lib/customer-operations/optionalCronStep'
 import { runContractEndNotices } from '@/lib/customer-legal/contractEndNotices'
+import { processSupplyContractChanges } from '@/lib/customer-contracts/supplyContractChangeStore'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -196,6 +197,9 @@ async function run(request: NextRequest) {
         configurationBlocked: true,
       }
 
+  // N7: a newly signed contract takes over an ongoing supply (never a supplier switch).
+  const supplyContractChanges = await step('supplyContractChanges', () => processSupplyContractChanges({ limit: Math.min(requestedLimit, 50) }))
+
   // Signed completed-review field disposition uses the same validated service
   // actor and isolated worker path; configuring a schedule is separate admission.
   const completedWitnessDisposition = actorUserId
@@ -227,6 +231,7 @@ async function run(request: NextRequest) {
     contractEndNotices,
     manualGridOwnerFollowUps,
     supplierSwitchActivations,
+    supplyContractChanges,
     automationUserConfig: {
       ok: automationUserConfig.ok,
       issue: automationUserConfig.issue,

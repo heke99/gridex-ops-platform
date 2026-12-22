@@ -7,6 +7,8 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { redirect } from 'next/navigation'
+import { breakFeeProblem } from '@/lib/pricing/breakFeePolicy'
+import { checkSupplierTermination, supplierTerminationRefusal } from '@/lib/customer-contracts/supplierTermination'
 import { toInternalContractCreateError } from '@/lib/customer-contracts/internalPublicationRpcError'
 import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
 import { importSignedAgreementForContract } from '@/lib/customer-contracts/importSignedAgreement'
@@ -409,6 +411,7 @@ export async function logContractEventAction(formData: FormData) {
   }
 
   const { companyId } = await loadCustomerTenantContext(customerId, guard)
+  const terminationInitiator = await checkSupplierTermination({ companyId, customerId, contractId: customerContractId, eventType, formData, actorUserId: user.id })
   await assertContractTenant({ companyId, customerId, contractId: customerContractId })
 
   await addCustomerContractEvent({
@@ -418,6 +421,7 @@ export async function logContractEventAction(formData: FormData) {
     eventType,
     note,
     happenedAt,
+    ...(terminationInitiator.termination_initiator ? { metadata: terminationInitiator } : {}),
     actorUserId: user.id,
   })
 
@@ -897,6 +901,9 @@ export async function createContractAction(formData: FormData) {
   const breakFeeSek = parseNumberOrNull(formData.get('break_fee_sek'))
   const vatRate = manualContractVatRate(formData)
 
+  const breakFeeError = breakFeeProblem({ breakFeeSek, contractType, fixedPercent: mixShares?.fixedPercent, bindingMonths: parseIntOrNull(formData.get('binding_months')), endsAt })
+  if (breakFeeError) return {status:'invalid' as const, message: breakFeeError, field: 'break_fee_sek'}
+
   // Manual contracts carry custom pricing: the price that matches the
   // contract type is mandatory and the period must be ordered.
   const manualPricingError = firstContractPricingError(validateContractPricing({
@@ -1129,6 +1136,11 @@ async function updateSealedContractFromCustomerCard(params: {
   }
   const terminalEvent = statusChanged && (nextStatus === 'terminated' || nextStatus === 'cancelled') ? nextStatus : null
 
+  const terminationInitiator = await checkSupplierTermination({
+    companyId, customerId, contractId, formData, actorUserId,
+    eventType: terminalEvent ?? (nextNotice && !previousNotice ? 'termination_notice_received' : null),
+  })
+
   let lifecycleWriteSucceeded = false
   try {
     if (nextNotice && !previousNotice) {
@@ -1140,7 +1152,7 @@ async function updateSealedContractFromCustomerCard(params: {
         eventType: 'termination_notice_received',
         happenedAt: nextNotice,
         note: 'Uppsägning registrerad från kundkortet',
-        metadata: { terminationReason },
+        metadata: { terminationReason, ...terminationInitiator },
         actorUserId,
       })
       lifecycleWriteSucceeded = true
@@ -1156,6 +1168,7 @@ async function updateSealedContractFromCustomerCard(params: {
         note: terminalEvent === 'terminated' ? 'Avtal avslutat från kundkortet' : 'Avtal avbrutet från kundkortet',
         metadata: {
           previousStatus: before.status,
+          ...terminationInitiator,
           ...(terminationReason ? { termination_reason: terminationReason, reason_code: terminationReason } : {}),
         },
         actorUserId,
@@ -1194,7 +1207,7 @@ async function updateSealedContractFromCustomerCard(params: {
     if (lifecycleWriteSucceeded) {
       throw new Error('Avtalsändringens utfall kunde inte bekräftas. Ladda om kundkortet och kontrollera de sparade uppgifterna innan du försöker igen.', { cause: error })
     }
-    throw controlledContractUpdateError(error)
+    throw supplierTerminationRefusal(error) ?? controlledContractUpdateError(error)
   }
   revalidatePath(`/admin/customers/${customerId}`)
 }
@@ -1284,6 +1297,11 @@ export async function updateContractAction(formData: FormData) {
     mixShares = mix.value
   } else if (updateContractType === 'mixed' || updateContractType === 'portfolio') {
     mixShares = storedContractMixShares(before.price_snapshot)
+  }
+  // An unchanged amount from before stays as stored; it is never charged without a fixed price share.
+  if (breakFeeSek !== (before.break_fee_sek ?? null) || updateContractType !== before.contract_type) {
+    const breakFeeError = breakFeeProblem({ breakFeeSek, contractType: updateContractType, fixedPercent: mixShares?.fixedPercent, bindingMonths: parseIntOrNull(formData.get('binding_months')), endsAt })
+    if (breakFeeError) throw new Error(breakFeeError)
   }
   const submittedRepresentative = formData.has('business_representative_name') || formData.has('business_representative_personal_number')
   const representativeField = submittedRepresentative
