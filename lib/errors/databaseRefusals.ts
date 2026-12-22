@@ -141,6 +141,7 @@ const REFUSALS: Record<string, Entry> = {
   manual_outbox_follow_up_must_not_attach_files: 'Påminnelsen skickades inte: en påminnelse till elleverantören får inte ha någon bilaga. Skapa påminnelsen på nytt.',
   manual_supplier_outbox_requires_verified_current_supplier: 'Mejlet skickades inte: kundens nuvarande elleverantör eller dess kontaktadress är inte bekräftad, eller så gäller fullmakten inte längre. Kontrollera elleverantören och fullmakten på kundkortet.',
   manual_facility_outbox_requires_canonical_geographic_site_owner: 'Mejlet skickades inte: nätägare och nätområde är inte bekräftade för anläggningen. Bekräfta dem på anläggningen och skapa begäran på nytt.',
+  grid_owner_choice_source_required: 'Det framgår inte vem som valde nätägaren eller varifrån uppgiften kommer. Välj nätägaren på anläggningen igen.',
   manual_grid_owner_outbox_requires_verified_site_owner: 'Mejlet skickades inte: anläggningens nätägare är inte bekräftad. Bekräfta nätägaren på anläggningen och skapa begäran på nytt.',
 
   // The customer behind a website application
