@@ -53,6 +53,17 @@ async function fetchPort(input: RequestInfo | URL, init?: RequestInit) {
   // PROV.A14: plattformens lista över hållna utbyten saknar bolag och läses för sig.
   if (url.pathname.endsWith('/rpc/gridex_read_held_packaging_originals_v1')) return Response.json([])
   // R-ALLM-X-063: original utan bolag läses för sig, oavsett valt bolag.
+  // Övriga ärenden utan bolag läses också för sig, med samma filter men utan hotad svarstid.
+  if (table === 'ediel_unresolved_items' && url.searchParams.get('company_id') === 'is.null' &&
+      url.searchParams.get('extracted_identifiers->>responseRisk') !== 'not.is.null') {
+    expect(url.searchParams.get('status')).toBe('in.(open,manual_review)')
+    const counted = init?.method === 'HEAD'
+    if (!counted) expect(url.searchParams.get('extracted_identifiers->>responseRisk')).toBe('is.null')
+    const { rows } = await db.query(`select ${url.searchParams.get('select')} from public.ediel_unresolved_items where company_id is null
+      and status in ('open','manual_review') ${counted ? '' : "and extracted_identifiers->>'responseRisk' is null"} order by created_at desc, id desc`)
+    const headers = { 'content-range': `*/${rows.length}` }
+    return counted ? new Response(null, { headers }) : Response.json(rows, { headers })
+  }
   if (table === 'ediel_unresolved_items' && url.searchParams.get('company_id') === 'is.null') {
     expect(Object.fromEntries(url.searchParams)).toMatchObject({ status: 'in.(open,manual_review)', 'extracted_identifiers->>responseRisk': 'not.is.null' })
     const { rows } = await db.query(`select ${url.searchParams.get('select')} from public.ediel_unresolved_items where company_id is null
@@ -152,6 +163,22 @@ describe('Ediel unresolved list and overview', () => {
     expect(list).toMatch(/Mottagande part är oklar\. Svaret ska vara sänt senast 2026-11-18 11:34/)
     expect(list).not.toMatch(/avslutad_fixture|annan_fixture|frammande_fixture/)
     expect(count(list, 'Unresolved')).toBe('0')
+  })
+
+  it('lists other company-less cases apart from the selected company and does not claim that nothing is waiting', async () => {
+    await db.query(`insert into public.ediel_unresolved_items (company_id,issue_type,status,reason,inbound_email_message_id,source_message_id) values
+      (null,'inbound_mail_processing_blocked','open','Mejlet saknar ett läsbart Ediel-meddelande.',$1,$2), (null,'tenant_not_found','manual_review','teknisk_fixture',null,$3),
+      (null,'inbound_mail_processing_blocked','resolved','avslutad_fixture',null,null)`, [id(40), id(41), id(42)])
+    const list = renderToStaticMarkup(await EdielUnresolvedPage())
+    expect(list).toContain('Ärenden utan bolag (2)')
+    expect(list).toContain('Mejlet saknar ett läsbart Ediel-meddelande.')
+    expect(list).toContain(`href="/admin/inbound-mail/${id(40)}"`)
+    expect(list).toContain(`href="/admin/ediel/messages/${id(42)}"`)
+    expect(list).not.toMatch(/teknisk_fixture|avslutad_fixture|Inga osäkra matchningar/)
+    expect(count(list, 'Unresolved')).toBe('0')
+    const overview = renderToStaticMarkup(await EdielAutomationPage())
+    expect(count(overview, 'Unresolved')).toBe('0')
+    expect(count(overview, 'Utan bolag')).toBe('2')
   })
 
   it('says that alarms have no e-mail recipient until an administrator has entered one', async () => {

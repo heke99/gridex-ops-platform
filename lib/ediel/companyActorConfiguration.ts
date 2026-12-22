@@ -146,7 +146,8 @@ async function unresolvedInboundCount(companyId: string): Promise<number> {
     const { count, error } = await supabaseService
       .from('ediel_unresolved_items')
       .select('id', { count: 'exact', head: true })
-      .or(`company_id.eq.${companyId},company_id.is.null`)
+      // Rader utan bolag hör till plattformen och visas där. De säger inget om det här bolaget.
+      .eq('company_id', companyId)
       .in('status', ['open', 'manual_review'])
 
     if (error) return 0

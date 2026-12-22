@@ -1143,6 +1143,9 @@ export async function recalculateInboundAckAction(formData: FormData) {
   if (sourceMessage.direction !== "inbound") {
     throw new Error("ACK kan bara räknas om från inbound-meddelanden.");
   }
+  if (String(sourceMessage.message_standard) === "email") {
+    throw new Error("Raden är ett mejl som mottagningen inte kunde läsa in, inte ett Ediel-meddelande. Det finns ingen kvittens att räkna om.");
+  }
 
   // M-06: en hållen DGI-E66 räknas bara om under samma per-meddelande-claim som ombearbetningen
   // efter uppdragsbeslutet, och bara om den fortfarande hålls när claimet är taget.

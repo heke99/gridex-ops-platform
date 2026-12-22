@@ -18,6 +18,7 @@ import { supabaseService } from "@/lib/supabase/service"
 import {requireAiBiPersonalDataStorage} from '@/lib/ediel/aiBiPersonalDataStorage'
 import { unpackInboundSmimeIfNeeded } from "@/lib/ediel/transport/smime"
 import type { EdielMailboxRow, InboundEngineRunResult, InboundProcessingJobRow, InboundLeaseReceipt, PollMailboxResult, StoreInboundEmailInput } from './edielMailboxPoller.part-1'
+import { concludedUnreadable, ensureUnreadableMailCase, unreadableMailMessage } from './unreadableMailCase'
 import { archiveAcknowledgedImapMessage, resolveImapArchiveFolder } from './imapArchive'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { IMAP_ORIGINAL_CUSTODY_UNVERIFIED, MAILBOX_POLL_PARTIAL, makeWorkerId, MULTIPLE_EDIFACT_ORIGINALS, readInboundLeaseReceipt, readRetainedImapMime, bufferToUtf8, diagnosticMessageCode, envInt, extractHeader, findExistingInboundEmail, isPlatformSharedMailbox, isPostgresUniqueViolation, isUnsafeBatch7aTransactionConflict, markMailboxPollFinished, markMailboxPollStarted, metadataBool, startMailboxLeaseHeartbeat, normalizeEnvironment, normalizeImapMailboxFolder, nowIso, parseInboundDedupeFacts, postgresErrorCode, postgresErrorMessage, resolveEffectiveMailboxForPolling, resolveMailboxPasswordFromSecretReference, sha256, splitMimeParts, stringOrNull } from './edielMailboxPoller.part-1'
@@ -1278,7 +1279,8 @@ type DiagnosticHistory = ReadonlyMap<string, { mailboxId: string; environment: E
 async function readDiagnosticInboundEnvironments(ids: string[], history?: DiagnosticHistory) {
   const environments = new Map<string, EdielEnvironment>()
   const receipts = new Map<string, string>()
-  if (!ids.length) return { environments, receipts }
+  const unreadable = new Set<string>()
+  if (!ids.length) return { environments, receipts, unreadable }
   const { data, error } = await supabaseService.from('inbound_email_messages')
     .select(`id,received_at,environment,ediel_mailboxes(environment),match_status,raw_email,raw_edifact_payload,body_text,${MIME_CUSTODY_FIELDS}`).in('id', ids)
   if (error) throw error
@@ -1293,13 +1295,14 @@ async function readDiagnosticInboundEnvironments(ids: string[], history?: Diagno
     }
     if (!environment) continue
     environments.set(id, environment)
+    if (concludedUnreadable(row.match_status)) unreadable.add(id)
     // Existing messages remain visible. New diagnostics require the physical
     // instant, including sub-millisecond precision, from the original mail.
     if (typeof row.received_at === 'string' && parseSourceReceiptInstant(row.received_at) !== null) {
       receipts.set(id, row.received_at)
     }
   }
-  return { environments, receipts }
+  return { environments, receipts, unreadable }
 }
 
 type ExistingInboundEdielMessage = {
@@ -1308,6 +1311,9 @@ type ExistingInboundEdielMessage = {
   inbound_email_message_id?: string | null
   environment?: string | null
   direction?: string | null
+  message_standard?: string | null
+  company_id?: string | null
+  failure_reason?: string | null
 }
 
 function requireCompleteDiagnostics(rows: unknown[] | null, count: number | null): void {
@@ -1338,8 +1344,9 @@ async function readDiagnosticParses(originals: string[], projection: 'hold' | 'c
 
 async function listScopedExistingEdielMessageIds(rows: ExistingInboundEdielMessage[], environments: Map<string, EdielEnvironment>): Promise<string[]> {
   const held = heldOriginalIds(rows)
+  // Diagnosen för ett oläsbart mejl är inget Ediel-meddelande och har inget att behandla automatiskt.
   const scoped = rows.flatMap(row => row.id && row.inbound_email_message_id && !held.has(row.inbound_email_message_id) &&
-    row.direction === 'inbound' && environments.get(row.inbound_email_message_id) === row.environment
+    row.message_standard !== 'email' && row.direction === 'inbound' && environments.get(row.inbound_email_message_id) === row.environment
     ? [{ id: row.id, original: row.inbound_email_message_id }] : [])
   if (!scoped.length) return []
 
@@ -1356,7 +1363,7 @@ async function listEdielMessagesForNonDsnInboundEmails(
 
   const { data, error, count } = await supabaseService
     .from("ediel_messages")
-    .select("id,inbound_email_message_id,environment,direction,raw_payload", { count: 'exact' })
+    .select("id,inbound_email_message_id,environment,direction,raw_payload,message_standard,company_id,failure_reason", { count: 'exact' })
     .in("inbound_email_message_id", ids)
     .order("created_at", { ascending: false });
 
@@ -1410,13 +1417,27 @@ export async function listRecentParsedInboundEmailIds(
 
 export async function ensureDiagnosticEdielMessagesForInboundEmails(
   inboundEmailMessageIds: string[], history?: DiagnosticHistory,
+  /** Ett mejl vars diagnos eller ärende inte kunde sparas. Körningen får då inte redovisas som lyckad för det. */
+  onFailure: (failure: string) => void = () => undefined,
 ): Promise<string[]> {
-  const { environments, receipts } = await readDiagnosticInboundEnvironments([...new Set(inboundEmailMessageIds.filter(Boolean))], history)
+  const ensureCase = async (message: Record<string, unknown>) => {
+    try {
+      await ensureUnreadableMailCase(message, { reopen: false })
+    } catch (error) {
+      onFailure(`${String(message.inbound_email_message_id)}: ${error instanceof Error ? error.message : 'unreadable_mail_case_not_saved'}`)
+    }
+  }
+  const { environments, receipts, unreadable } = await readDiagnosticInboundEnvironments([...new Set(inboundEmailMessageIds.filter(Boolean))], history)
   const ids = [...environments.keys()]
   if (!ids.length) return []
 
   const existingMessages = await listEdielMessagesForNonDsnInboundEmails(ids)
   const existingIds = await listScopedExistingEdielMessageIds(existingMessages, environments)
+  // En tidigare körning kan ha sparat diagnosen men inte ärendet.
+  for (const message of existingMessages) {
+    if (message.message_standard === 'email' && message.direction === 'inbound' && message.inbound_email_message_id &&
+        unreadable.has(message.inbound_email_message_id)) await ensureCase({ ...message })
+  }
   const existingInboundIds = new Set(
     existingMessages
       .map((row) => row.inbound_email_message_id)
@@ -1526,57 +1547,10 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
       const environment = readRetainedInboundEnvironment(row)
       if (!inboundId || !environment || environment !== environments.get(inboundId)) continue
       if (!missingPayloadIds.includes(inboundId) || row.received_at !== receipts.get(inboundId)) continue
+      // Bara mejl som mottagningen har bedömt som oläsbara. Ett mejl som väntar på behandling kan vara läsbart.
+      if (typeof row.match_status === 'string' && !concludedUnreadable(row.match_status)) continue
       const attachments = attachmentsByEmail.get(inboundId) ?? [];
-      const smimeAttachment = attachments.find((attachment) => {
-        const mimeType = String(attachment.mime_type ?? "").toLowerCase();
-        const filename = String(attachment.filename ?? "").toLowerCase();
-        return mimeType.includes("pkcs7") || filename.includes("smime") || filename.endsWith(".p7m");
-      });
-      const smimeMetadata =
-        smimeAttachment && typeof smimeAttachment.metadata === "object" && smimeAttachment.metadata
-          ? (smimeAttachment.metadata as Record<string, unknown>)
-          : null;
-      const smimeError = typeof smimeMetadata?.smimeValidationError === "string" ? smimeMetadata.smimeValidationError : null;
-      const securityStatus = typeof smimeMetadata?.securityStatus === "string" ? smimeMetadata.securityStatus : null;
-      const reason = smimeError
-        ? `Inbound S/MIME kunde inte dekrypteras: ${smimeError}`
-        : row.error_message ?? "Inbound mail importerades men ingen EDIFACT-payload kunde läsas.";
-
-      fallbackInserts.push({
-        company_id: row.company_id ?? null,
-        direction: "inbound",
-        message_standard: "email",
-        message_family: row.message_family ?? "OTHER",
-        message_code: diagnosticMessageCode(row.message_family, row.message_code),
-        environment,
-        status: "failed",
-        transport_type: "email",
-        raw_payload: row.raw_edifact_payload ?? row.body_text ?? null,
-        parsed_payload: {},
-        validation_report: {
-          status: securityStatus === "decrypt_failed" ? "inbound_smime_decrypt_failed" : "inbound_missing_edifact_payload",
-          reason,
-          inboundEmailMessageId: inboundId,
-          internetMessageId: row.internet_message_id ?? null,
-          fromAddress: row.from_address ?? null,
-          toAddress: row.to_address ?? null,
-          subject: row.subject ?? null,
-          smimeMetadata,
-          attachments: attachments.map((attachment) => ({
-            filename: attachment.filename ?? null,
-            mimeType: attachment.mime_type ?? null,
-            isEdifactCandidate: attachment.is_edifact_candidate ?? false,
-            metadata: attachment.metadata ?? {},
-          })),
-        },
-        tenant_resolution_status: row.company_id ? "tenant_resolved" : "tenant_unresolved",
-        business_match_status: "business_blocked",
-        processing_status: securityStatus === "decrypt_failed" ? "smime_decrypt_failed" : "missing_payload",
-        inbound_email_message_id: inboundId,
-        message_received_at: row.received_at,
-        parsed_at: nowIso(),
-        failure_reason: reason,
-      });
+      fallbackInserts.push(unreadableMailMessage({ mail: row, environment, attachments }));
     }
   }
 
@@ -1587,7 +1561,7 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
   const selectColumns = "id,inbound_email_message_id,company_id,environment,message_family,message_code,failure_reason,validation_report";
   const { data: inserted, error: insertError } = await supabaseService
     .from("ediel_messages")
-    .insert(inserts)
+    .insert(inserts, { defaultToNull: false })
     .select(selectColumns);
 
   if (insertError) {
@@ -1624,6 +1598,7 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
           "[inbound-mail] Diagnostikrad kunde inte sparas; hoppar över raden och fortsätter IMAP-synk.",
           singleInsertError,
         );
+        onFailure(`${String(insertRow.inbound_email_message_id)}: inbound_diagnostic_not_saved`);
         continue;
       }
 
@@ -1637,47 +1612,14 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
       .map((row) => row.inbound_email_message_id)
       .filter((value): value is string => typeof value === "string" && value.length > 0),
   );
-  const unresolvedRows = insertedRows
-    .filter((row) =>
-      typeof row.inbound_email_message_id === "string" &&
-      fallbackInboundIdSet.has(row.inbound_email_message_id),
-    )
-    .map((row) => ({
-      company_id: row.company_id ?? null,
-      source_message_id: row.id ?? null,
-      environment: row.environment ?? null,
-      raw_message_type: row.message_family ?? "EMAIL",
-      message_family: row.message_family ?? "OTHER",
-      message_code: diagnosticMessageCode(row.message_family, row.message_code),
-      reason:
-        typeof row.failure_reason === "string" && row.failure_reason.trim()
-          ? row.failure_reason
-          : "Inbound mail kunde inte processas automatiskt.",
-      issue_type: "inbound_mail_processing_blocked",
-      severity: "warning",
-      extracted_identifiers: {
-        inboundEmailMessageId: row.inbound_email_message_id ?? null,
-        validationReport: row.validation_report ?? {},
-      },
-      suggested_matches: [],
-      status: "open",
-    }));
-
-  if (unresolvedRows.length > 0) {
-    const { error: unresolvedError } = await supabaseService
-      .from("ediel_unresolved_items")
-      .insert(unresolvedRows);
-    if (unresolvedError) {
-      console.warn(
-        "[inbound-mail] Kunde inte skapa unresolved items för fallback-diagnostik",
-        unresolvedError,
-      );
-    }
-  }
+  const unreadableRows = insertedRows.filter((row) =>
+    typeof row.inbound_email_message_id === "string" && fallbackInboundIdSet.has(row.inbound_email_message_id));
+  for (const row of unreadableRows) await ensureCase(row);
 
   return [
     ...existingIds,
     ...insertedRows
+      .filter((row) => !unreadableRows.includes(row))
       .map((row) => row.id)
       .filter((id): id is string => typeof id === "string" && id.length > 0),
   ];
