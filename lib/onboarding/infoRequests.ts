@@ -1,6 +1,7 @@
 import { applyPermissionMarketSource } from '@/lib/ediel/permissions/permissionMarketTransition';
 import { queueManualSupplierInformationRequest } from '@/lib/customer-operations/manualSupplierInformationRequest';
 import { validateInfoRequestClosure } from "@/lib/onboarding/infoRequestClosure";
+import { REJECTED_Z01_REASON } from "@/lib/onboarding/rejectedZ01";
 import { prepareManualServicePermission } from '@/lib/ediel/services/manualPermission';
 import type { EdielMessageRow } from '@/lib/ediel/types';
 import { supabaseService } from "@/lib/supabase/service";
@@ -1321,6 +1322,23 @@ export async function queueCustomerInfoRequestForDispatch(input: {
 }): Promise<InfoRequestDispatchResult> {
   const companyId = requireUuid(input.companyId, "company_id");
   const actorUserId = requireUuid(input.actorUserId, "actor_user_id");
+  // F02: a refused Z01 is never prepared again on the same request. Nothing is written.
+  const refused = await getCustomerInfoRequestById({
+    companyId,
+    requestId: requireUuid(input.requestId, "customer_info_request_id"),
+  });
+  if (refused?.status === "negative_aperak") {
+    return {
+      customerInfoRequest: refused,
+      gridOwnerDataRequestId: refused.grid_owner_data_request_id ?? null,
+      outboundRequestId: refused.outbound_request_id ?? null,
+      routeProfileId: null,
+      status: "negative_aperak",
+      blockerReason: refused.blocker_reason ?? REJECTED_Z01_REASON,
+      blockerCode: "negative_aperak",
+      blockerDetails: null,
+    };
+  }
   const {request, currentAuthorization, refusal} = await checkCustomerInfoRequestAuthorization(input);
   if (refusal) return refusal;
 

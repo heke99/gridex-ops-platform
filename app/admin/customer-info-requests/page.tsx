@@ -32,6 +32,7 @@ import {
 import { formatAdminDateTime, formatStatusLabel } from '@/lib/ui/format'
 import { prodatMarketMinuteToUtc } from '@/lib/ediel/prodat/render/dates'
 import { canCloseInfoRequest } from '@/lib/onboarding/infoRequestClosure'
+import { newInfoRequestHref } from '@/lib/onboarding/newInfoRequestHref'
 import { listPortalRepliesForInfoRequests, type InfoRequestPortalReply } from '@/lib/onboarding/infoRequestPortalReplies'
 import { isUuid } from '@/lib/validation/uuid'
 import CustomerResourceSelects from './CustomerResourceSelects'
@@ -531,6 +532,10 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
                   <div className="mt-3 text-sm font-semibold text-slate-950">{requestTypeLabel(request.request_type)}</div>
                   <div className="mt-1 text-xs leading-5 text-slate-600">{targetPartyLabel(request.target_party_type)}{request.target_party_name ? ` · ${request.target_party_name}` : ''}</div>
                   {request.blocker_reason ? <div className="mt-2 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-800">{request.blocker_reason}</div> : null}
+                  {request.status === 'negative_aperak' ? <div className="mt-2 text-xs leading-5 text-slate-700">
+                    {request.next_required_action ? <p>Nästa steg: {request.next_required_action}</p> : null}
+                    {canUseRequestAction(customerInfoRequestActionAccess.createRequest) ? <Link href={newInfoRequestHref(request)} className="font-semibold text-emerald-800 hover:underline">Skapa ny begäran</Link> : null}
+                  </div> : null}
                   {request.ediel_message_id&&processDecisions.has(request.ediel_message_id)?<InfoRequestProcessDetails showTechnicalDetails={isPlatformAdmin} decision={processDecisions.get(request.ediel_message_id)!}/>:request.sent_at?<p className="mt-3 text-xs text-amber-900" role="status">{!canReadProcess?'Läsbehörighet till kommunikation krävs för aktuellt processbeslut.':processReadUnavailable?'Processbeslutet kunde inte hämtas. Granska innan fortsatt åtgärd.':'Källkvalificerat processbeslut saknas. Granska innan fortsatt åtgärd.'} Ingen automatisk omsändning.</p>:null}
                   {canPrepareRequest&&!processReadUnavailable&&!request.sent_at&&!['waiting_for_contrl','waiting_for_aperak','waiting_for_z02','z02_received','ready_for_switch','completed','negative_aperak','failed','cancelled','rejected'].includes(request.status)&&!(request.ediel_message_id&&processDecisions.has(request.ediel_message_id))?<form action={queueCustomerInfoRequestAction} className="mt-3">
                     <input type="hidden" name="request_id" value={request.id} />

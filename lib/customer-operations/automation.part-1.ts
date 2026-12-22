@@ -18,6 +18,7 @@ import { transitionCustomerApplicationWorkflow } from '@/lib/website/application
 
 import { evaluateSiteFacilityIdentity, resumeCustomerIntake, type CustomerIntakeDecision } from '@/lib/customer-operations/customerIntakeOrchestrator'
 
+import { findLatestRejectedZ01Request } from '@/lib/onboarding/rejectedZ01'
 import { normalizeUuidOrNull, requireUuid } from '@/lib/validation/uuid'
 import { makeCustomerOperationBlocker, type CustomerOperationBlocker } from '@/lib/customer-operations/blockers'
 import { resolveAutomationActorId } from '@/lib/customer-operations/automationConfig'
@@ -584,6 +585,8 @@ export async function enqueueCustomerDataRequestAutomation(input: {
   meteringPointId?: string | null
   operationId?: string | null
   source?: string | null
+  /** Only for a person's own request: a corrected Z01 may follow a refused one. */
+  requestedByHandler?: boolean
 }) {
   const normalized = {
     ...input,
@@ -657,11 +660,15 @@ export async function enqueueCustomerDataRequestAutomation(input: {
   }
 
   const siteSnapshot = await captureSiteOperationSnapshot(normalized)
+  const correctedRequest = normalized.requestedByHandler ? await findLatestRejectedZ01Request(normalized) : null
   const job = await enqueue({
     ...normalized,
     jobType: 'request_customer_data',
     idempotencyKey: `customer-data:${normalized.customerId}:${normalized.siteId}`,
-    payload: { requestedFrom: normalized.source ?? 'customer_card', site_snapshot: siteSnapshot },
+    payload: {
+      requestedFrom: normalized.source ?? 'customer_card', site_snapshot: siteSnapshot,
+      ...(correctedRequest ? { corrected_request_id: correctedRequest.id } : {}),
+    },
     requestSnapshot: siteSnapshot,
     priority: 20,
   })

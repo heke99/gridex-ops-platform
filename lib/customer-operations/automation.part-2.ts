@@ -5,6 +5,7 @@ import { supabaseService } from '@/lib/supabase/service'
 
 
 import { checkCustomerInfoRequestAuthorization, createCustomerInfoRequest, queueCustomerInfoRequestForDispatch, type InfoRequestDispatchResult } from '@/lib/onboarding/infoRequests'
+import { findLatestRejectedZ01Request, REJECTED_Z01_NEXT_ACTION, REJECTED_Z01_REASON } from '@/lib/onboarding/rejectedZ01'
 import { resolveCurrentInfoRequestScopeAuthorization } from '@/lib/onboarding/infoRequestAuthorization'
 import { parseProdatMessage } from '@/lib/ediel/prodat/parser'
 import { getEdielMessageById } from '@/lib/ediel/db'
@@ -178,6 +179,21 @@ export async function processCustomerDataRequest(job: JobRow): Promise<JobOutcom
         intake_next_action: intakeDecision.nextAction,
         blockers: intakeDecision.blockers,
       },
+    }
+  }
+
+  // F02: a refused Z01 is sent again only after a person has asked for it.
+  const rejectedRequest = await findLatestRejectedZ01Request({
+    companyId: job.company_id, customerId: job.customer_id,
+    siteId: job.customer_site_id, meteringPointId: job.metering_point_id,
+  })
+  if (rejectedRequest && record(job.payload).corrected_request_id !== rejectedRequest.id) {
+    return {
+      status: 'needs_review',
+      result: blockerResult('negative_aperak', {
+        blocker_reason: REJECTED_Z01_REASON,
+        next_required_action: REJECTED_Z01_NEXT_ACTION,
+      }, { customer_info_request_id: rejectedRequest.id }),
     }
   }
 

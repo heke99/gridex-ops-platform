@@ -781,6 +781,9 @@ describe.each(['L', 'LK'] as const)('actual SUPPLIER Z01%s information chain', v
       .toEqual([{ack: received.id, family: 'APERAK', scope: 'object', reference: original.wire.lineReference, outcome: 'negative'}])
     expect(coreApplications(f, original.requestId)).toBe(0); expect(ownRequest(f, original).response_ediel_message_id).toBeNull()
     expect(customerState(f)).toEqual(before)
+    // F02: the refusal is the answer to the Z01. The watch ends without an alarm and the request goes back for correction.
+    expect((await watches(f, original))[0].status).toBe('rejected')
+    expect(ownRequest(f, original).status).toBe('negative_aperak')
   })
 
   it.each([
