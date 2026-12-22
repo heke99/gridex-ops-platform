@@ -31,7 +31,7 @@ vi.mock('@/lib/tenant/entityGuards',()=>({loadCustomerTenantContext:async()=>({c
 vi.mock('@/lib/customer-contracts/db',()=>({getCustomerContractById:async()=>null}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(t:string)=>query(t)}}))
 vi.mock('next/link',()=>({default:'a'}))
-vi.mock('@/components/admin/customers/contracts/actions',()=>({createContractAction:async()=>undefined,createContractFromOfferAction:async()=>undefined,logContractEventAction:async()=>undefined,updateContractAction:async()=>{io.updateCalls++;if(io.updateError)throw io.updateError}}))
+vi.mock('@/components/admin/customers/contracts/actions',()=>({createContractAction:async()=>undefined,createContractFromOfferAction:async()=>undefined,logContractEventAction:async()=>undefined,saveContractEventAction:async()=>({status:'saved'}),updateContractAction:async()=>{io.updateCalls++;if(io.updateError)throw io.updateError}}))
 vi.mock('@/lib/customer-contracts/onlineSigning',()=>({sendOnlineContractSignatureRequest:async(input:Row)=>{io.sent.push(input);return{deliveryStatus:'sent'}}}))
 import {autoSendSigningLinkAfterCreate,contractHasValidSigningSite} from '@/lib/customer-contracts/autoSendSigningLink'
 import {EditContractForm} from '@/components/admin/customers/contracts/ContractForms'

@@ -6,6 +6,7 @@
 // som kontrollerar behörighet och bolag och skriver granskningsloggen. Ett ja/nej-val som
 // lämnas obesvarat skickas inte, så ingenting antas till kundens nackdel eller fördel.
 import { useState, type FormEvent } from 'react'
+import { REVIEW_CHANGE_TEXT } from '@/lib/customer-legal/reviewChangeText'
 
 export type DisconnectionChoice = { key: string; customerId: string; contractId: string; meteringPointId: string; label: string }
 export type DisconnectionKind = 'review' | 'payment_demand' | 'payment_demand_service'
@@ -65,8 +66,8 @@ const GAP_TEXT: [RegExp, string][] = [
   [/_underrattelse_avviker|socialnamnd/, 'Underrättelsen till socialnämnden är inte styrkt.'],
   [/K08_sista_dag/, 'Ange hur fristens sista dag ska bestämmas.'],
   [/avbrott_manuellt_beslut_saknas/, 'Den som prövar avbrottet har inte beslutat att gå vidare.'],
-  [/betalningsstatus_andrad_efter_provning/, 'En faktura har betalats, krediterats eller bestridits efter prövningen. Gör en ny prövning.'],
-  [/kundarende_efter_provning/, 'Ett nytt kundärende har skapats efter prövningen. Gör en ny prövning.'],
+  [/betalningsstatus_andrad_efter_provning/, REVIEW_CHANGE_TEXT.betalningsstatus_andrad_efter_provning],
+  [/kundarende_efter_provning/, REVIEW_CHANGE_TEXT.kundarende_efter_provning],
   [/efterhandskontroll_kunde_inte_lasas/, 'Fakturor och kundärenden efter prövningen kunde inte läsas. Avbrottet hålls.'],
 ]
 /** Klartext för avbrottsprövningens luckor i kön. Tom när ingen lucka gäller prövningen. */

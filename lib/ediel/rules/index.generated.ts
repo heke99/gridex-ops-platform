@@ -261,7 +261,7 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = '097ac18a99a7c98677e0cb7c05e2d5af9b74b78937cd08244446384ab1eed38e'
+export const EDIEL_RULE_EDITION_HASH = '5bcdcc5f8b3f1a8a39b9e6479e798e24a7c053ea0665a10bceb82bc7c1ee9bb0'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
 export const EDIEL_RULE_GENERATED_DATA_HASH = '2809176c74b6463b149b8ba1ddc2c2e9955bd7f81fddaba22aebb7295d7cea8c'

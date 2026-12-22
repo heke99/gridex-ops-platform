@@ -1,14 +1,11 @@
-// Anmälan av leverantörens uppsägning till systemansvarig samma dag (G2-UPPSAGNING-2027;
-// elmarknadslagen 12 kap. 12 §, Svk37; R44.3 J03, T26, B.Q28). Bara leverantörens egen
-// uppsägning av ett uttagsavtal startar kravet; kundens uppsägning, avslut och slutdag gör
-// det inte. Fristen kommer ur regelregistret (UPPSAGNING-ANMALAN-FRIST) med den faktiska
-// uppsägningstiden som ankare; registreringstiden sparas separat. Händelse och uppgift
-// skrivs atomiskt i databasen. Uppgiften skapas direkt brådskande och eskalerad eftersom
-// ingen mottagningsväg är verifierad. Kanal (ägarbeslut 2026-12-21): Ediel är standard; en
-// annan kanal godtas bara när en plattformsadministratör godkänt den för just den
-// systemansvariga och godkännandet gällde vid anmälningstiden. Kvittot kräver
-// systemansvarigs Ediel-ID som mottagare och avvisar interna köbesked.
-// Ingen Ediel-sändning sker och ingen Z-kod (inte Z08H) väljs.
+// Leverantörens egen uppsägning av ett uttagsavtal (SV.07, NY.47, J03, T26; elmarknadslagen
+// 12 kap. 12 §). Kundens uppsägning, avslut och slutdag startar ingenting här. Uppsägningen har ett slag:
+//   hävning ('rescission')         Z08H sänds samma dag, efter granskning av en andra person.
+//   annan uppsägning ('other')     skriftlig anmälan till nätföretaget samma dag. Varken Z08H eller Z08LK.
+// Fristen kommer ur regelregistret (UPPSAGNING-ANMALAN-FRIST) med den faktiska uppsägningstiden som
+// ankare; registreringstiden sparas separat. Händelse och uppgift skrivs atomiskt i databasen.
+// Hävningens uppgift stängs av positivt APERAK på den sända Z08H. Annan uppsägning stängs av ett kvitto med
+// tid, mottagare och innehåll, på en kontaktväg som en plattformsadministratör har godkänt för nätföretaget.
 // C01/C05: uppsägningen kräver den omständighet den grundas på och en aktuell prövning av
 // den (klagomål och tvistlösning); se complaintBlock.ts för källa och ordalydelse.
 import { evaluateRule } from '@/lib/ediel/rules/registry'
@@ -18,9 +15,18 @@ import type { CustomerContractEventRow } from './types'
 export const GRID_TERMINATION_NOTICE_TASK_TYPE = 'grid_termination_notice'
 export const GRID_TERMINATION_NOTICE_RULE = 'UPPSAGNING-ANMALAN-FRIST' as const
 export const SUPPLIER_TERMINATION_WITHDRAWAL_EVENT = 'supplier_termination_withdrawal' as const
-/** Standardkanalen för anmälan till systemansvarig. */
-export const EDIEL_TERMINATION_NOTICE_CHANNEL = 'ediel' as const
-/** Typer av alternativ kanal som kan godkännas för en enskild systemansvarig. */
+/** Hävning anmäls med Z08H, annan uppsägning skriftligt till nätföretaget. */
+export const SUPPLIER_TERMINATION_KINDS = ['rescission', 'other'] as const
+export type SupplierTerminationKind = (typeof SUPPLIER_TERMINATION_KINDS)[number]
+/** NY.13: vid hävning anges om frånkoppling har begärts, och i så fall vilken dag. */
+export type SupplierTerminationFacts = {
+  kind: SupplierTerminationKind | null
+  /** Sista leveransdagen. Vid hävning är det hävningsdagen, och den krävs. */
+  supplyEndOn?: string | null
+  disconnectionRequested?: boolean | null
+  disconnectionRequestedOn?: string | null
+}
+/** Typer av kontaktväg som kan godkännas för ett enskilt nätföretag. */
 export const TERMINATION_NOTICE_CHANNEL_TYPES = ['email', 'portal', 'other'] as const
 export type TerminationNoticeChannelType = (typeof TERMINATION_NOTICE_CHANNEL_TYPES)[number]
 export type TerminationNoticeChannel = {
@@ -94,8 +100,8 @@ export type SupplierTerminationRegistration = {
 
 /**
  * Registrerar leverantörens uppsägning av ett uttagsavtal och, från 2027-01-01,
- * uppgiften att anmäla den till systemansvarig. Databasen kräver uttagsavtal och
- * mätpunkt i samma bolag och kopierar mätpunkt och systemansvarig till uppgiften.
+ * uppgiften att anmäla den till nätföretaget samma dag. Databasen kräver uttagsavtal och
+ * mätpunkt i samma bolag, slaget av uppsägning och, vid hävning, att den är tillåten.
  * Idempotent per avtal; en annan uppsägningstid för samma avtal avvisas.
  */
 export async function registerSupplierTerminationWithdrawal(input: {
@@ -104,7 +110,6 @@ export async function registerSupplierTerminationWithdrawal(input: {
   customerId: string
   terminatedAt: string
   registeredAt?: string
-  supplyEndOn?: string | null
   note?: string | null
   /**
    * C01/C05: den omständighet som uppsägningen grundas på (ellagen 9 kap. 23 c §,
@@ -112,8 +117,9 @@ export async function registerSupplierTerminationWithdrawal(input: {
    */
   ground: string
   actorUserId: string | null
-}): Promise<SupplierTerminationRegistration> {
+} & SupplierTerminationFacts): Promise<SupplierTerminationRegistration> {
   if (!input.companyId) throw new Error('supplier_termination_company_required')
+  if (!input.kind || !SUPPLIER_TERMINATION_KINDS.includes(input.kind)) throw new Error('supplier_termination_kind_required')
   const ground = typeof input.ground === 'string' ? input.ground.trim() : ''
   if (!ground || ground.length > 64) throw new Error('supplier_termination_ground_required')
   const terminatedAt = instantOrNull(input.terminatedAt)
@@ -122,7 +128,7 @@ export async function registerSupplierTerminationWithdrawal(input: {
   if (!instantOrNull(registeredAt)) throw new Error('supplier_termination_invalid_registration_time')
   if (Date.parse(terminatedAt) > Date.parse(registeredAt)) throw new Error('supplier_termination_after_registration')
   const plan = planGridTerminationNotice(terminatedAt)
-  const { data, error } = await rpc('gridex_record_supplier_termination_withdrawal_v2', {
+  const { data, error } = await rpc('gridex_record_supplier_termination_withdrawal_v3', {
     p_company_id: input.companyId,
     p_customer_contract_id: input.customerContractId,
     p_customer_id: input.customerId,
@@ -137,6 +143,9 @@ export async function registerSupplierTerminationWithdrawal(input: {
     p_note: input.note ?? null,
     p_ground: ground,
     p_actor_user_id: input.actorUserId,
+    p_kind: input.kind,
+    p_disconnection_requested: input.disconnectionRequested ?? null,
+    p_disconnection_requested_on: input.disconnectionRequestedOn ?? null,
   })
   if (error) throw new Error(`supplier_termination_failed:${error.message ?? 'okänt fel'}`)
   const row = (data ?? {}) as { result?: unknown; event?: CustomerContractEventRow; taskId?: string | null }
@@ -147,30 +156,52 @@ export async function registerSupplierTerminationWithdrawal(input: {
 }
 
 /**
- * Registrerar kvittot för anmälan: mottagare (systemansvarigs Ediel-ID), kanal,
- * referens och tidpunkt. `channel` är 'ediel' eller id för en godkänd kanal. Databasen
- * prövar mottagaren mot uppgiftens systemansvariga, kanalen mot godkännandena för just
- * den systemansvariga vid anmälningstiden, anmälningstiden mot uppsägningstiden och
- * avvisar interna köbesked.
+ * Rättar ett felvalt slag eller en fel hävningsdag, eller kompletterar en uppsägning från tiden före
+ * slaget. Databasen kräver contracts.write i bolaget, vägrar när Z08H har sänts eller den skriftliga
+ * anmälan är registrerad, och loggar orsaken med de gamla värdena.
+ */
+export async function correctSupplierTerminationKind(input: {
+  companyId: string
+  customerContractId: string
+  customerId: string
+  reason: string
+  actorUserId: string
+} & SupplierTerminationFacts): Promise<void> {
+  const { error } = await rpc('gridex_correct_supplier_termination_kind_v1', {
+    p_company_id: input.companyId, p_customer_contract_id: input.customerContractId, p_customer_id: input.customerId, p_kind: input.kind,
+    p_supply_end_on: input.supplyEndOn ?? null, p_disconnection_requested: input.disconnectionRequested ?? null,
+    p_disconnection_requested_on: input.disconnectionRequestedOn ?? null, p_reason: input.reason, p_actor_user_id: input.actorUserId,
+  })
+  if (error) throw new Error(`supplier_termination_failed:${error.message ?? 'okänt fel'}`)
+}
+
+/**
+ * Registrerar den skriftliga anmälan av en annan uppsägning än hävning: tid, mottagare
+ * (nätföretagets Ediel-ID), innehåll, kvitto och kontaktväg. Databasen prövar mottagaren mot
+ * uppgiftens nätföretag, kontaktvägen mot godkännandena för just det nätföretaget vid
+ * anmälningstiden, anmälningstiden mot uppsägningstiden och avvisar interna köbesked.
  */
 export async function completeGridTerminationNotice(input: {
   companyId: string
   taskId: string
   notifiedAt: string
-  channel: typeof EDIEL_TERMINATION_NOTICE_CHANNEL | string
+  /** Id för den godkända kontaktvägen. */
+  channelId: string
   receiptReference: string
   recipientEdielId: string
+  content: string
   actorUserId: string | null
   recordedAt: string
 }): Promise<{ taskId: string; contractId: string | null; onTime: boolean }> {
   if (!input.companyId) throw new Error('grid_termination_notice_company_required')
-  const { data, error } = await rpc('gridex_complete_termination_grid_notice_v2', {
+  const { data, error } = await rpc('gridex_complete_termination_grid_notice_v3', {
     p_company_id: input.companyId,
     p_task_id: input.taskId,
     p_notified_at: input.notifiedAt,
-    p_channel: input.channel,
+    p_channel_id: input.channelId,
     p_receipt_reference: input.receiptReference,
     p_recipient_ediel_id: input.recipientEdielId,
+    p_content: input.content,
     p_actor_user_id: input.actorUserId,
     p_recorded_at: input.recordedAt,
   })
@@ -244,12 +275,20 @@ export async function listTerminationNoticeChannels(gridOwnerIds: readonly strin
 }
 
 /**
- * Bevakningen: öppna anmälningar vars frist passerat enligt regeln markeras som
- * försenade. Läser bara uppgifter av egen typ; varje uppdatering kräver bolaget.
+ * Bevakningen: hävningar vars Z08H har fått positivt APERAK stängs med meddelandena som bevis.
+ * Därefter markeras öppna anmälningar vars frist passerat enligt regeln som försenade. Läser bara uppgifter av egen typ; varje uppdatering kräver bolaget.
  * Fristen räknas från ankaret (uppsägningstiden); äldre uppgifter bär registreringstiden.
  */
 export async function watchGridTerminationNotices(input: { checkedAt: string; limit?: number }) {
-  const counts = { scanned: 0, overdue: 0, failed: 0 }
+  const counts = { settled: 0, scanned: 0, overdue: 0, failed: 0 }
+  const settled = await rpc('gridex_settle_rescission_notices_v1', { p_checked_at: input.checkedAt, p_limit: 500 })
+  // Går bevisen inte att läsa ska försenade uppgifter ändå larma.
+  if (settled.error) counts.failed += 1
+  else {
+    const outcome = settled.data as { completed?: number; failed?: number } | null
+    counts.settled = outcome?.completed ?? 0
+    counts.failed += outcome?.failed ?? 0
+  }
   const { data, error } = await supabaseService
     .from('customer_operation_tasks')
     .select('id,company_id,status,due_at,metadata')
@@ -278,4 +317,28 @@ export async function watchGridTerminationNotices(input: { checkedAt: string; li
     else if (marked.data === true) counts.overdue += 1
   }
   return counts
+}
+
+export type TerminationNoticePeople = {
+  taskId: string
+  responsible: { id: string; name: string | null; eligible: boolean } | null
+  candidates: Array<{ id: string; name: string }>
+}
+
+/** Ansvarig och valbara personer per uppgift. Databasen prövar anroparens bolag, behörighet och rätt till skyddade kunder. */
+export async function listTerminationNoticePeople(input: { companyId: string; actorUserId: string; taskIds: readonly string[] }): Promise<TerminationNoticePeople[]> {
+  if (!input.taskIds.length) return []
+  const { data, error } = await rpc('gridex_termination_notice_people_v1', {
+    p_company_id: input.companyId, p_actor_user_id: input.actorUserId, p_task_ids: [...input.taskIds],
+  })
+  if (error || !Array.isArray(data)) throw new Error(`termination_notice_people_failed:${error?.message ?? 'okänt fel'}`)
+  return data as TerminationNoticePeople[]
+}
+
+/** Tilldelar eller byter ansvarig. Larmen för uppgiften upprepas inte vid byte. */
+export async function assignTerminationNotice(input: { companyId: string; actorUserId: string; taskId: string; responsibleUserId: string }): Promise<void> {
+  const { error } = await rpc('gridex_assign_termination_notice_v1', {
+    p_company_id: input.companyId, p_actor_user_id: input.actorUserId, p_task_id: input.taskId, p_responsible_user_id: input.responsibleUserId,
+  })
+  if (error) throw new Error(`termination_notice_assign_failed:${error.message ?? 'okänt fel'}`)
 }
