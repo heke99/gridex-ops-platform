@@ -1,11 +1,11 @@
 {
- "sha": "83ac5db91352ed8e1b79af2662a611e65765cc74",
+ "sha": "73b290ed7de350e3cfc54636ca66b749a0487a37",
  "shards": 1,
- "typecheck": true,
+ "typecheck": false,
  "files": [
-  "__tests__/ediel-inbound-prodat-profile-coverage.test.ts"
+  "__tests__/r4456-protected-classes.test.ts",
+  "__tests__/r4456-protected-merged-cards.test.ts",
+  "__tests__/r4456-protected-supplier-switch.test.ts"
  ],
- "native": [
-  "scripts/ediel-z15-mail-intake-native.test.ts"
- ]
+ "native": []
 }
