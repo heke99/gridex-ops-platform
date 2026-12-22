@@ -1,16 +1,16 @@
-// r443: M01, M02, M03, M04, M05, M06, M07, M08, M09, M10, M11, M12, M13, A28
-// (R44.3 rad 40–46, 47, 48–52, 231). Den schemalagda körningen läser underlaget ur databasen,
+// r443: M01, M02, M03, M04, M05, M06, M07, M08, M09, M10, M11, M12, M13, A28, J12
+// (R44.3 rad 40–46, 47, 48–52, 130, 231). Den schemalagda körningen läser underlaget ur databasen,
 // reviewMetering avgör och utfallet sparas per objekt. Tabellerna kommer ur schema.sql,
 // funktionerna ur schema.sql och framåtmigreringarna. Ersatta portar: Supabase-transporten,
 // aktörsregistret och det daterade strukturunderlaget. Alla data är syntetiska.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { asUser, callRpc, companyA, companyB, createRuleReviewDb, functionFromSchema, migration, operatorA, operatorB, tableFromSchema, uid, type Row } from './helpers/ruleReviewDb'
+import { asUser, callRpc, companyA, companyB, createRuleReviewDb, functionFromSchema, migration, operatorA, operatorB, tableFromSchema, tableReader, uid, type Row } from './helpers/ruleReviewDb'
 
 const SETS = ['gridex_metering_class_candidates_v1', 'gridex_metering_day_candidates_v1', 'gridex_metering_month_candidates_v1',
   'gridex_metering_start_candidates_v1', 'gridex_metering_series_candidates_v1']
 const port = vi.hoisted(() => ({ db: null as PGlite | null, structure: {} as Record<string, { settlementMethod: string | null, measurementMethod: string | null }>, reads: [] as Row[] }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (name: string, args: Row) => rpc(name, args), from: () => { throw Error('oväntad tabelläsning') } } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (name: string, args: Row) => rpc(name, args), from: (table: string) => tableReader(() => port.db!, ['ediel_rule_reviews'])(table) } }))
 vi.mock('@/lib/ediel/tenant/tenantEdielIdentity', () => ({ resolveCanonicalTenantEdielIdentity: async () => ({ legalEdielId: '21660' }) }))
 vi.mock('@/lib/ediel/sources/qualifiedCustomerStructure', () => ({ readQualifiedCustomerStructure: async (request: Row) => {
   port.reads.push(request)
@@ -23,6 +23,8 @@ async function rpc(name: string, args: Row) {
   return SETS.includes(name) && Array.isArray(result.data) ? { ...result, data: result.data.map(row => (row as Row)[name]) } : result
 }
 
+import { documentRegulationRecheck } from '@/lib/ediel/operations/regulationSourceReview'
+import { EIFS_2025_1_SOURCE } from '@/lib/ediel/rulebook/eifs20251'
 import { documentMeteringReview, runMeteringDeadlineReviews } from '@/lib/metering/meteringDeadlineReviews'
 
 const customer = uid(21), foreignCustomer = uid(22), site = uid(25)
@@ -353,5 +355,89 @@ describe('M08 per serie och revisionspar', () => {
     await sweep('2027-03-10T09:00:00Z')
     await document('M08', facts(null), '2027-03-11T09:00:00Z')
     expect(await snapshot()).toEqual(before)
+  })
+})
+
+describe('J12: EIFS 2025:1 när Ei:s föreskriftsrätt övergår den 1 januari 2027', () => {
+  const regulation = (section: string) => ({ designation: 'EIFS 2025:1', section, sha256: EIFS_2025_1_SOURCE.sha256 })
+  const checked = { checkedAt: '2027-01-05T08:00:00Z', reference: 'Ei:s register 2027-01-04', transfer: 'Ei:s sida Föreskrifter el', applicable: true, amendment: 'none' }
+  const recheck = async (patch: Row, now = '2027-01-05T09:30:00Z') => {
+    const [review] = await reviews('J12')
+    return documentRegulationRecheck({ companyId: companyA, actorUserId: operatorA, now: new Date(now), documentation: { ...checked, ...patch },
+      review: { ...review, environment: 'production' } as unknown as Parameters<typeof documentRegulationRecheck>[0]['review'] })
+  }
+  const day = async (rule: string, subjectDay: string) => (await db.query<Row>(`SELECT r.status, r.due_at, r.outcome, r.input_refs FROM ediel_rule_reviews r
+    JOIN metering_series_watch w ON w.id::text = r.subject_key WHERE r.rule_id = $1 AND w.measurement_day = $2 AND r.company_id = $3`, [rule, subjectDay, companyA])).rows[0]
+
+  test('gränsen är svensk midnatt: före den begärs ingen kontroll, från den begärs en och reglerna gäller', async () => {
+    await supply(Q, quarterPoint)
+    await control('2026-12-29', '2026-12-30T03:25:00Z', '2027-01-11')
+    await sweep('2026-12-31T22:59:59.999Z')
+    expect(await reviews('J12')).toEqual([])
+    expect(await day('M02', '2026-12-29')).toMatchObject({ status: 'late', outcome: { result: 'missing' }, input_refs: { regulation: regulation('7 kap. 4 §') } })
+    await sweep('2026-12-31T23:00:00Z')
+    expect(await reviews('J12')).toMatchObject([{ status: 'action_required', due_on: null, subject_key: 'EIFS 2025:1:production',
+      outcome: { result: 'regulation_recheck_due', decision: 'continue_review', rulesSelected: true, canSend: false },
+      input_refs: { sourceSha256: '492066416bea739ba15e291a060b882b2add85cb6b53e377f45b43a533d4c4ce', transferFrom: '2027-01-01', registerDate: '2026-11-13', recheck: null } }])
+    expect(await day('M02', '2026-12-29')).toMatchObject({ status: 'late', due_at: new Date('2026-12-30T08:00:00Z') })
+    // Omkörning ger ingen ny händelse.
+    const events = async () => (await db.query('SELECT id FROM ediel_rule_review_events')).rows.length
+    const before = await events()
+    await sweep('2026-12-31T23:05:00Z')
+    expect(await events()).toBe(before)
+  })
+
+  test('en beslutad ändring håller mätperioder från årsskiftet men inte äldre, tills en ny kontroll styrker lydelsen', async () => {
+    await supply(Q, quarterPoint)
+    await control('2026-12-31', '2027-01-01T03:25:00Z', '2027-01-12')
+    await control('2027-01-01', '2027-01-02T03:25:00Z', '2027-01-13')
+    await sweep('2027-01-05T09:00:00Z')
+    expect(await day('M02', '2027-01-01')).toMatchObject({ status: 'late', outcome: { result: 'missing' } })
+    expect(await recheck({ amendment: 'decided' })).toMatchObject({ status: 'action_required' })
+    expect(await reviews('J12')).toMatchObject([{ outcome: { result: 'regulation_not_proven', decision: 'held', rulesSelected: false } }])
+    await sweep('2027-01-05T10:00:00Z')
+    expect(await day('M02', '2027-01-01')).toMatchObject({ status: 'action_required', due_at: null, outcome: { result: 'regulation_source_held', regulationHeld: true, final: false, status: 'investigate' } })
+    expect(await day('M02', '2026-12-31')).toMatchObject({ status: 'late', due_at: new Date('2027-01-01T08:00:00Z'), outcome: { result: 'missing' } })
+    // Ett mottaget värde ger inget "i tid" eller "sent" utan styrkt föreskrift.
+    await values(quarterPoint, '2026-12-31T23:00:00Z', 15, 96, await message('2027-01-05T10:30:00Z'))
+    await control('2027-01-05', '2027-01-06T03:25:00Z', '2027-01-18')
+    await sweep('2027-01-06T04:00:00Z')
+    expect(await day('M02', '2027-01-01')).toMatchObject({ status: 'action_required', outcome: { result: 'regulation_source_held' } })
+    expect(await recheck({ checkedAt: '2027-01-06T08:00:00Z' }, '2027-01-06T08:30:00Z')).toMatchObject({ status: 'observed' })
+    await sweep('2027-01-06T09:00:00Z')
+    expect(await day('M02', '2027-01-01')).toMatchObject({ status: 'observed', outcome: { result: 'late', final: true } })
+    expect((await day('M02', '2027-01-01'))!.outcome).not.toHaveProperty('regulationHeld')
+  })
+
+  test('ett bolags kontroll styr bara det bolagets regelval', async () => {
+    await supply(Q, quarterPoint); await supply(F, foreignPoint)
+    for (const company of [companyA, companyB]) await control('2027-01-04', '2027-01-05T03:25:00Z', '2027-01-18', company)
+    await sweep('2027-01-05T09:00:00Z')
+    await recheck({ amendment: 'unknown' })
+    await sweep('2027-01-05T10:00:00Z')
+    expect(await reviews('M02')).toMatchObject([{ outcome: { result: 'regulation_source_held' } }])
+    expect(await reviews('M02', companyB)).toMatchObject([{ status: 'late', outcome: { result: 'missing' } }])
+    expect(await reviews('J12', companyB)).toMatchObject([{ outcome: { result: 'regulation_recheck_due' } }])
+  })
+
+  test('andelstal och rättelser hålls på samma sätt', async () => {
+    const insert = async (code: string, from: string, extra: { product?: string, previous?: string, values?: number } = {}) => {
+      const id = uid(serial++)
+      await db.query(`INSERT INTO meter_reading_series (id, company_id, source_ediel_message_id, grid_area_id, external_metering_point_id, metering_point_id, period_start, period_end, dedupe_key, message_code, series_kind, product_id, version_no, supersedes_series_id, created_at)
+        VALUES ($1,$2,$3,'AAA','735999000000000001',$4,$5,$5::timestamptz + interval '1 day',gen_random_uuid()::text,$6,'aggregate',$7,$8,$9,'2027-01-05T06:00:00Z')`,
+      [id, companyA, await message('2027-01-05T06:00:00Z', { code }), quarterPoint, from, code, extra.product ?? null, extra.previous ? 2 : 1, extra.previous ?? null])
+      if (extra.values) await db.query(`INSERT INTO meter_reading_values (company_id, series_id, quantity, quality, source_order, qualifier) VALUES ($1,$2,$3,'56',1,'136')`, [companyA, id, extra.values])
+      return id
+    }
+    await supply(Q, quarterPoint)
+    await control('2027-01-04', '2027-01-05T03:25:00Z', '2027-01-18')
+    await sweep('2027-01-05T09:00:00Z')
+    await recheck({ applicable: false })
+    const february = await insert('S03', '2027-01-31T23:00:00Z', { product: 'L915' })
+    const old = await insert('E66', '2027-01-01T23:00:00Z', { values: 1 })
+    const corrected = await insert('E66', '2027-01-01T23:00:00Z', { values: 2, previous: old })
+    await sweep('2027-01-05T10:00:00Z')
+    expect(await reviews('M11')).toMatchObject([{ subject_key: february, status: 'action_required', outcome: { result: 'regulation_source_held' }, input_refs: { regulation: regulation('9 kap. 2 och 3 §§') } }])
+    expect(await reviews('M08')).toMatchObject([{ subject_key: corrected, status: 'action_required', outcome: { result: 'regulation_source_held' }, input_refs: { regulation: regulation('7 kap. 9 §') } }])
   })
 })

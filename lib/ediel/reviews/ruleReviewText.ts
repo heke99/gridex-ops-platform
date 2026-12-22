@@ -1,7 +1,7 @@
 // Visningstexter för regelprövningarna. Bara text; ingen regel avgörs här.
 export const RULE_REVIEW_LABELS: Readonly<Record<string, string>> = {
   T25: 'Z04L inom 24 timmar från mottagen Z03L', T05: 'Besked senast tredje dagen efter mottagen anmälan', KQ7: 'APERAK inom 30 minuter',
-  'B.Q20': 'Uppdrag från elproducent', J13: 'Löptid för eget systemcertifikat', 'Sak.S07': 'Energidelning med start före anmälan',
+  'B.Q20': 'Uppdrag från elproducent', J13: 'Löptid för eget systemcertifikat', J12: 'Mätföreskriften EIFS 2025:1 efter årsskiftet', 'Sak.S07': 'Energidelning med start före anmälan',
   M01: 'Mätvärden för produktion senast kl. 09.00 nästa dag', M02: 'Mätvärden för uttag senast kl. 09.00 nästa dag',
   M03: 'Månadsvärde senast femte vardagen', M04: 'Saknat värde rapporterat inom en vardag', M05: 'Slutvärde efter preliminärt värde',
   M07: 'Åtgärd vid nästa rapporttillfälle', M08: 'Fel i ett tidigare mätvärde', M09: 'Prognos före övertagande', M10: 'Prognos efter leveransstart',
@@ -10,6 +10,9 @@ export const RULE_REVIEW_LABELS: Readonly<Record<string, string>> = {
 
 /** Varför prövningen behöver en person. Okända koder visas aldrig. */
 export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
+  regulation_recheck_due: 'Enligt Ei gäller föreskriften oförändrad när föreskriftsrätten övergår den 1 januari 2027. Kontrollera hos Ei om den har ändrats och registrera kontrollen. Mätreglerna gäller under tiden.',
+  regulation_not_proven: 'Det är inte styrkt att föreskriften gäller oförändrad. Mätperioder från och med den 1 januari 2027 bedöms inte förrän en ny kontroll är registrerad.', regulation_rechecked: 'Föreskriften är kontrollerad hos Ei och gäller oförändrad.',
+  regulation_source_held: 'Fristen bedöms inte eftersom det inte är styrkt att EIFS 2025:1 gäller oförändrad. Se prövningen av föreskriften.',
   missing: 'Uppgiften har inte kommit.', certificate_issue_not_proven: 'Utfärdandet är inte registrerat. Certifikatets egna giltighetsdatum gäller.',
   certificate_issue_not_consistent: 'Utfärdandet stämmer inte med certifikatets giltighet. Kontrollera uppgiften med utfärdaren.', certificate_lifetime_reviewed: 'Löptiden är prövad mot utfärdandet. Certifikatets egna giltighetsdatum gäller.', earlier_start_question: 'Den begärda starten ligger före anmälan. Invänta ett uttryckligt besked. Datumet ändras inte och begäran skickas inte.', late: 'Uppgiften kom efter fristen.', settlement_method_not_proven: 'Avräknings- och mätmetoden är inte styrkt i nätföretagets underlag. Kontrollera anläggningens uppgifter.',
   scope_not_proven: 'Parter eller anläggning är inte styrkta.', visit_and_fuse_missing: 'Fråga nätföretaget om ett felavhjälpande besök krävdes och vilken huvudsäkring som gällde.',
@@ -27,6 +30,8 @@ export const RULE_REVIEW_STATUS_LABELS: Readonly<Record<string, string>> = {
 export const RULE_REVIEW_ERRORS: Readonly<Record<string, string>> = {
   ediel_rule_review_forbidden: 'Du saknar behörighet att ändra prövningen i valt bolag.',
   ediel_rule_review_invalid: 'Kontrollera uppgifterna och försök igen.',
+  ediel_rule_review_recheck_required: 'Registrera kontrollen mot Ei i stället. Ett beslut i fritext räcker inte här.',
+  ediel_rule_review_recheck_time_invalid: 'Kontrollen ska ha gjorts den 1 januari 2027 eller senare och kan inte ligga i framtiden.',
   metering_error_report_not_in_company: 'Meddelandet hör inte till valt bolag.',
   ediel_rule_review_not_found: 'Prövningen hittades inte i valt bolag. Ladda om sidan.',
   ediel_rule_review_note_required: 'Skriv vad du har beslutat och varför.',

@@ -4,6 +4,7 @@ import { evaluateRule } from '@/lib/ediel/rules/registry'
 export { reviewE66Product } from '@/lib/ediel/utilts/e66OutboundProfile'
 import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
 import { stockholmDatum } from '@/lib/ediel/rules/tid'
+import { EIFS_2025_1_SOURCE, type RegulationAmendment } from '@/lib/ediel/rulebook/eifs20251'
 import { boundDay, boundTime, present, type ReviewEvent, type ReviewScope } from './deadlineEvidence'
 import { searchCaseGuide } from './r443CaseGuide'
 
@@ -47,12 +48,13 @@ export function reviewMoveIn(scope: ReviewScope, input: MoveIn) {
 }
 
 // J12 • Ei. A calendar transition alone never proves continued applicability.
+// The date and the edition come from the stored source. Caller: regulationSourceReview.ts.
 export function reviewDelegation(scope: ReviewScope, input: {
-  checked: ReviewEvent, regulation:string, transfer:string, applicable:boolean, amendment:'none' | 'decided' | 'unknown'
+  checked: ReviewEvent, regulation:string, transfer:string, applicable:boolean, amendment:RegulationAmendment
 }) {
   try {
-    if (boundDay(scope,input.checked) < '2027-01-01') return 'outside'
-    return input.regulation === 'EIFS 2025:1' && present(input.transfer) && input.applicable === true
+    if (boundDay(scope,input.checked) < EIFS_2025_1_SOURCE.transfer.effectiveFrom) return 'outside'
+    return input.regulation === EIFS_2025_1_SOURCE.designation && present(input.transfer) && input.applicable === true
       && input.amendment === 'none' ? 'continue_review' : 'held'
   } catch { return 'held' }
 }

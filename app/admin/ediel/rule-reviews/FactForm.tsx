@@ -1,5 +1,6 @@
-// Formulär för det som bara nätföretaget eller certifikatutfärdaren vet. Vilka uppgifter som
+// Formulär för det som bara nätföretaget, certifikatutfärdaren eller Ei vet. Vilka uppgifter som
 // behövs beror på regeln; tolkningen och kontrollen sker i respektive prövningsmodul.
+import { EIFS_2025_1_SOURCE } from '@/lib/ediel/rulebook/eifs20251'
 import { stockholmDateTimeInputValue } from '@/lib/time/stockholm'
 import { documentRuleReviewAction } from './actions'
 
@@ -48,13 +49,21 @@ export function FactForm({ reviewId, ruleId, documentation, reports }: { reviewI
     <label>Nätföretaget tog emot begäran (svensk tid)<input name="k02" type="datetime-local" required defaultValue={local(documentation, 'k02')} className={field} /></label>
   ) : ruleId === 'J13' ? (
     <label>Certifikatet utfärdades<input name="issued_on" type="date" required defaultValue={text(documentation, 'issuedOn')} className={field} /></label>
+  ) : ruleId === 'J12' ? (
+    <>
+      <p className="w-full">Lagrad källa: <a className="underline" href={EIFS_2025_1_SOURCE.locator}>{EIFS_2025_1_SOURCE.designation}</a>, beslutad {EIFS_2025_1_SOURCE.decided}. Enligt <a className="underline" href={EIFS_2025_1_SOURCE.amendment.locator}>Ei:s register</a> den {EIFS_2025_1_SOURCE.amendment.registerDate} är den inte ändrad. Kontrollera registret och <a className="underline" href={EIFS_2025_1_SOURCE.transfer.locator}>Ei:s sida om föreskrifter</a> på nytt.</p>
+      <label>Kontrollerat hos Ei (svensk tid)<input name="checked_at" type="datetime-local" required min={`${EIFS_2025_1_SOURCE.transfer.effectiveFrom}T00:00`} defaultValue={local(documentation, 'checkedAt')} className={field} /></label>
+      <label>Var överföringen framgår (lämna tomt om den inte framgår)<input name="transfer" maxLength={500} defaultValue={text(documentation, 'transfer')} className={field} /></label>
+      <label>Gäller föreskriften fortfarande?<select name="applicable" required defaultValue={documentation.applicable === true ? 'yes' : documentation.applicable === false ? 'no' : ''} className={field}><option value="" disabled>Välj</option><option value="yes">Ja</option><option value="no">Nej</option></select></label>
+      <label>Ändring<select name="amendment" required defaultValue={text(documentation, 'amendment')} className={field}><option value="" disabled>Välj</option><option value="none">Ingen ändring</option><option value="decided">Ändring är beslutad</option><option value="unknown">Oklart</option></select></label>
+    </>
   ) : null
   if (!fields) return null
   return (
     <form action={documentRuleReviewAction} className="flex flex-wrap items-end gap-2 text-sm">
       <input type="hidden" name="review_id" value={reviewId} />
       {fields}
-      {ruleId === 'M08' ? null : <label>{ruleId === 'J13' ? 'Utfärdarens besked (referens)' : 'Nätföretagets besked (referens)'}<input name="reference" required maxLength={300} defaultValue={text(documentation, 'reference')} className={field} /></label>}
+      {ruleId === 'M08' ? null : <label>{ruleId === 'J13' ? 'Utfärdarens besked (referens)' : ruleId === 'J12' ? 'Vad du kontrollerade (till exempel registrets datum)' : 'Nätföretagets besked (referens)'}<input name="reference" required maxLength={300} defaultValue={text(documentation, 'reference')} className={field} /></label>}
       <button type="submit" className="rounded border px-3 py-1">Spara uppgiften och pröva igen</button>
     </form>
   )
