@@ -84,6 +84,7 @@ vi.mock('@/lib/billing/invoiceFileExport', () => ({
   loadInvoiceFilePeriodReconciliation: vi.fn(async () => null),
   loadInvoiceFileReceipt: ports.fileReceipt,
 }))
+vi.mock('@/lib/billing/invoiceNumberSeries', () => ({ readInvoiceNumberSeries: async () => ({ provider: 'nordfin', environment: 'test', series: { prefix: 'FA', nextNumber: 1, padding: 6 }, earlier: null, lowestNext: 1 }) }))
 vi.mock('@/lib/billing/invoiceFileOutcome', () => ({
   InvoiceFileOutcomeError: class extends Error {}, confirmInvoiceFileDelivered: vi.fn(), rejectInvoiceFile: vi.fn(),
   readInvoiceFileOutcomes: ports.fileOutcomes, listUnconfirmedInvoiceFiles: ports.unconfirmedFiles,
@@ -136,7 +137,7 @@ describe('invoice-file distribution validation feedback', () => {
     ['invoice_distribution_missing', 'Fakturan saknar bekräftad faktura-e-post eller komplett fryst fakturaadress.'],
     ['invoice_distribution_paper_address_missing', 'Pappersfaktura har valts men den frysta fakturaadressen är ofullständig.'],
     ['invoice_distribution_email_missing', 'Faktura via e-post har valts men en bekräftad fryst faktura-e-post saknas.'],
-    ['nordfin_invoice_number_required', 'En godkänd Nordfinfaktura saknar ett giltigt sparat fakturanummer.'],
+    ['nordfin_invoice_number_required', 'Bolaget har ingen nummerserie för fakturor i den valda miljön.'],
   ])('carries %s from the real action to the matching alert on the real billing page', async (code, message) => {
     ports.createFile.mockRejectedValueOnce(new InvoiceProviderConfigError(code, message))
     const form = new FormData()

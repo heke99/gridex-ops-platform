@@ -48,7 +48,7 @@ export const journeyWithFacilityId = (kind: CustomerKind, label: string) => desc
     februaryFile = fileId
     expect(ready).toHaveLength(1)
     const [invoice] = await invoices(j, supply)
-    expect(invoice.invoice_number).toMatch(/^KR-/)
+    expect(invoice.invoice_number).toMatch(/^FA-/)
     expect(Number(invoice.amount_inc_vat)).toBeCloseTo(Number(invoice.amount_ex_vat) + Number(invoice.vat_amount), 2)
     for (const part of [`<CustomerEmail>${customer.invoiceEmail}<`, '<ConsumptionBasis>MEASURED<', `<FacilityId>${customer.facilityId}<`, '<ConsumptionKwh>22.680<', '<NoticeMonths>1<', '<BindingEndDate>2027-08-26<', '<AutoRenew>true<', `<InvoiceAmount>${invoice.amount_inc_vat}<`]) expect(xml).toContain(part)
     const approval = (invoice.metadata as { approval: { invoice_snapshot: { legal_information?: { lines: Array<{ label: string; text: string }> } } } }).approval

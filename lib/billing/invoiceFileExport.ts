@@ -432,6 +432,18 @@ export function monthsRemaining(from: string, end: string) {
   return Math.max(0, months)
 }
 
+/** A withdrawn contract no longer binds the customer: no binding period, notice period or renewal may stand on its invoice. */
+async function withoutWithdrawnTerms(companyId: string, contractId: string | null, contract: Row | null): Promise<Row | null> {
+  if (!contract || !contractId) return contract
+  if (!num(contract.binding_months) && !num(contract.notice_months) && !num(contract.notice_days) && contract.auto_renew_enabled !== true) return contract
+  // The latest decided withdrawal applies (gridex_billing_source.contract_withdrawal_stands_v1).
+  const { data, error } = await tenantSelect(companyId, 'customer_cases', 'metadata').eq('customer_contract_id', contractId).eq('case_type', 'withdrawal')
+    .not('metadata->withdrawalDecision', 'is', null).order('created_at', { ascending: false }).order('id', { ascending: true }).limit(1).maybeSingle()
+  if (error) throw error
+  const decision = ((data as Row | null)?.metadata as Row | null)?.withdrawalDecision as Row | undefined
+  return decision?.decision === 'valid' ? { ...contract, binding_months: null, notice_months: null, notice_days: null, auto_renew_enabled: null } : contract
+}
+
 function buildContract(contract: Row | null, invoiceDate: string): InvoiceFileContract | null {
   if (!contract) return null
   // OPS-1811B-19: the shared resolver (actual, then confirmed, then planned) anchors binding in the file.
@@ -672,12 +684,12 @@ function differentIntentScope() {
 }
 
 function nordfinNumberRequired() {
-  return new InvoiceProviderConfigError('nordfin_invoice_number_required', 'Nordfinfilen kräver ett sparat fakturanummer på varje godkänd faktura.')
+  return new InvoiceProviderConfigError('nordfin_invoice_number_required', 'En faktura saknar fakturanummer. Lägg upp bolagets nummerserie för fakturor under Faktureringsinställningar.')
 }
 
 /**
  * FYND 2 / OPS-1811-11: a Nordfin file needs a stored legal number on every invoice. The database assigns it
- * once from the company's qualified internal issuer series (never a file-local reserve, never a new series);
+ * once from the company's qualified internal issuer series (set up by staff under Faktureringsinställningar; never a file-local reserve);
  * without that series it refuses with nordfin_invoice_number_required and nothing is written.
  */
 async function issueInvoiceNumbers(input: CreateInvoiceFileInput & { exportIntentScope: InvoiceFileIntentScope }, environment: string) {
@@ -977,6 +989,7 @@ async function prepareInvoiceFileRows(
     })
     const row = buildInvoiceFileRow({
       ...frozen,
+      contract: await withoutWithdrawnTerms(input.companyId, text(context.underlay.customer_contract_id) ?? text(context.underlay.contract_id), frozen.contract),
       recordedDueDate,
       provider: selected.provider,
       qualifiedLegacyDeliveryMethod,
@@ -1064,7 +1077,7 @@ export async function createInvoiceFile(input: CreateInvoiceFileInput) {
       throw new InvoiceProviderConfigError('invoice_file_all_restricted', 'Alla valda fakturor är spärrade för granskning (GDPR art. 18). Ingen fil skapades.')
     }
     input = { ...input, exportIntentScope: intentScope }
-    // Another file provider than Nordfin gets the numbers too when the company has its own series: without one an invoice cannot be issued.
+    // Without a number an invoice cannot be issued, whichever file provider the company has.
     if (intentScope.selection.length) await issueInvoiceNumbers({ ...input, exportIntentScope: intentScope }, selected.environment)
     if (intentScope.groups?.length) {
       if (intentScope.provider !== 'file_export') throw differentIntentScope()
