@@ -306,14 +306,14 @@ CREATE FUNCTION gridex_billing_source.settle_source_underlay_v1(p_company uuid,p
 RETURNS public.billing_underlays LANGUAGE plpgsql SET search_path TO 'pg_catalog' SET "TimeZone" TO 'UTC' AS $$
 DECLARE n public.billing_underlays%rowtype; l public.billing_underlays%rowtype; n_time tstzmultirange; l_time tstzmultirange;
  n_current boolean; n_version timestamptz; l_version timestamptz; bound boolean; unchanged boolean; raw boolean; engine boolean; covered boolean; hold text; wait text; v_text text;
- same_time tstzmultirange; same_id uuid; replaced uuid[]; replaced_id uuid; review uuid[]; reasons text[]; parked uuid[];
+ same_time tstzmultirange; same_id uuid; replaced uuid[]; replaced_id uuid; review uuid[]; reasons text[]; parked uuid[]; marked uuid[];
 BEGIN
  SELECT * INTO STRICT n FROM public.billing_underlays b WHERE (b.company_id,b.id)=(p_company,p_underlay) FOR UPDATE;
  n_time:=gridex_billing_source.underlay_time_v1(n);
  n_current:=gridex_billing_source.source_underlay_is_current_v1(n);
  n_version:=gridex_billing_source.underlay_version_v1(n);
  FOR attempt IN 1..5 LOOP
-  wait:=CASE WHEN p_direction IS NULL THEN 'direction_unknown' END;same_time:='{}';same_id:=NULL;replaced:='{}';review:=CASE WHEN p_direction IS NULL THEN ARRAY[n.id] ELSE '{}'::uuid[] END;reasons:=CASE WHEN p_direction IS NULL THEN ARRAY['direction_unknown'] ELSE '{}'::text[] END;parked:='{}';
+  wait:=CASE WHEN p_direction IS NULL THEN 'direction_unknown' END;same_time:='{}';same_id:=NULL;replaced:='{}';review:=CASE WHEN p_direction IS NULL THEN ARRAY[n.id] ELSE '{}'::uuid[] END;reasons:=CASE WHEN p_direction IS NULL THEN ARRAY['direction_unknown'] ELSE '{}'::text[] END;parked:='{}';marked:='{}';
   EXIT WHEN p_direction IS NULL;
   FOR l IN SELECT b.* FROM public.billing_underlays b
    WHERE b.company_id=p_company AND b.metering_point_id=n.metering_point_id AND b.energy_direction=n.energy_direction AND b.id<>n.id
@@ -333,7 +333,9 @@ BEGIN
     same_time:=same_time+l_time;same_id:=coalesce(same_id,l.id);
    ELSIF NOT (l_time && n_time) THEN wait:=coalesce(wait,'other_part');
    ELSIF raw AND n_version<l_version THEN wait:=coalesce(wait,'older');
-   ELSIF hold IS NOT NULL THEN wait:=hold;review:=review||l.id;reasons:=reasons||hold;
+   ELSIF hold IS NOT NULL THEN
+    wait:=hold;review:=review||l.id;reasons:=reasons||hold;
+    IF NOT (bound OR engine) THEN marked:=marked||l.id; END IF;
    ELSIF covered THEN
     replaced:=replaced||l.id;
     -- Ett faktureringsbart underlag försvinner; månaden måste beräknas om.
@@ -405,6 +407,11 @@ BEGIN
  UPDATE public.billing_underlays b SET status='pending',billing_block_reason='billing_underlay_correction_review_required',readiness_status='blocked',invoice_readiness_status='blocked',
   metadata=coalesce(b.metadata,'{}'::jsonb)||jsonb_build_object('billing_correction_review',jsonb_build_object('underlayId',n.id,'previousStatus',b.status,'at',now())),updated_at=now()
   WHERE b.company_id=p_company AND b.id=ANY(parked) AND b.status<>'pending';
+ -- Är det redan fakturerat, exporterat eller låst behåller det sin status, men den gamla mängden får
+ -- inte exporteras på nytt om fakturan eller exporten avbryts. Rättelsejournalen täcker bara beräknade underlag.
+ UPDATE public.billing_underlays b SET billing_block_reason='billing_underlay_correction_review_required',readiness_status='blocked',
+  metadata=coalesce(b.metadata,'{}'::jsonb)||jsonb_build_object('billing_correction_review',jsonb_build_object('underlayId',n.id,'previousStatus',b.status,'previousReadiness',coalesce(CASE WHEN b.readiness_status='blocked' THEN b.metadata#>>'{billing_correction_review,previousReadiness}' END,b.readiness_status),'at',now())),updated_at=now()
+  WHERE b.company_id=p_company AND b.id=ANY(marked);
  FOR i IN 1..cardinality(review) LOOP
   -- Ett ersättningsbart underlag ligger kvar när ett annat för samma period inte kan ersättas.
   SELECT * INTO STRICT l FROM public.billing_underlays b WHERE b.id=review[i];
@@ -1084,8 +1091,8 @@ BEGIN
  RETURN v_ids;
 END $$;
 
--- Anger vilket underlag som ersatte raderna och avslutar uppgifter som därmed är lösta. En
--- uppgift om ett fakturerat, exporterat eller låst underlag avslutas alltid av en person.
+-- Anger vilket underlag som ersatte raderna och avslutar uppgifter som därmed är lösta. Ett underlag med
+-- kvarvarande faktura, export eller låsning ersätts inte här, så dess uppgift avslutas alltid av en person.
 CREATE FUNCTION gridex_billing_source.name_replacements_v1(p_company uuid,p_replaced uuid[],p_stored uuid[],p_actor uuid) RETURNS void
 LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $$
 DECLARE l public.billing_underlays%rowtype; v_by uuid;
@@ -1101,8 +1108,8 @@ BEGIN
   UPDATE public.customer_operation_tasks t SET status='done',resolved_at=now(),updated_at=now(),updated_by=coalesce(p_actor,t.updated_by),
    metadata=t.metadata||jsonb_build_object('resolvedByUnderlayId',v_by)
   WHERE t.company_id=p_company AND t.task_type='billing_underlay_correction_review' AND t.status IN ('open','in_progress','blocked','action_required')
-   AND t.metadata->>'reason' IN ('partial','recalculate','direction_unknown')
-   AND (t.metadata->>'billingUnderlayId'=l.id::text OR t.metadata->>'correctedUnderlayId'=l.id::text);
+   AND (t.metadata->>'billingUnderlayId'=l.id::text
+    OR (t.metadata->>'reason' IN ('partial','recalculate','direction_unknown') AND t.metadata->>'correctedUnderlayId'=l.id::text));
  END LOOP;
 END $$;
 
@@ -1126,6 +1133,8 @@ BEGIN
   WHERE i.company_id=NEW.company_id AND i.billing_underlay_id=NEW.billing_underlay_id
    AND (i.invoice_export_item_id::text=to_jsonb(NEW)->>'invoice_export_item_id' OR i.partner_invoice_reference=to_jsonb(NEW)->>'partner_invoice_reference')) THEN RETURN NEW; END IF;
  SELECT b.billing_block_reason INTO v_reason FROM public.billing_underlays b WHERE b.id=NEW.billing_underlay_id FOR KEY SHARE;
+ -- En person har beslutat att den låsta mängden står fast. Den får då faktureras.
+ IF v_reason='billing_underlay_correction_review_required' AND gridex_billing_source.invoice_stands_v1(NEW.company_id,NEW.billing_underlay_id) THEN RETURN NEW; END IF;
  IF v_reason IN ('billing_underlay_replaced','billing_underlay_awaiting_month','billing_underlay_correction_review_required') THEN
   RAISE EXCEPTION '%',v_reason USING ERRCODE='23514',DETAIL='Underlaget är ersatt eller väntar på månadens underlag och får inte faktureras.'; END IF;
  RETURN NEW;
@@ -1162,6 +1171,9 @@ CREATE FUNCTION gridex_billing_source.invoice_stands_v1(p_company uuid,p_underla
 LANGUAGE sql VOLATILE SET search_path TO 'pg_catalog' AS $$
  SELECT EXISTS(SELECT FROM gridex_billing_source.correction_decisions d WHERE d.company_id=p_company AND d.underlay_id=p_underlay AND d.decision='invoice_stands'
   AND NOT EXISTS(SELECT FROM gridex_billing_source.correction_journal j WHERE j.company_id=p_company AND j.underlay_id=p_underlay AND j.created_at>d.decided_at))
+  AND NOT EXISTS(SELECT FROM public.billing_underlays u JOIN public.billing_underlays w ON (w.company_id,w.metering_point_id)=(u.company_id,u.metering_point_id)
+   WHERE (u.company_id,u.id)=(p_company,p_underlay) AND w.status='failed' AND w.billing_block_reason='billing_underlay_awaiting_month'
+    AND w.metadata#>'{billing_replacement,reviewUnderlayIds}' @> to_jsonb(u.id))
   AND gridex_billing_source.underlay_finance_hold_v1(p_company,p_underlay) IS NOT NULL
 $$;
 -- Nekar en ändring av ett låst underlag och anger mätpunkt och riktning, så att körningen kan
@@ -1203,7 +1215,12 @@ BEGIN
  END IF;
  v_hold:=gridex_billing_source.underlay_finance_hold_v1(p_company_id,u.id);
  IF t.status NOT IN ('open','in_progress','blocked','action_required') OR t.metadata->>'reason' NOT IN ('invoiced','exported','locked') OR v_hold IS NULL
-  OR NOT gridex_billing_source.is_live_underlay_v1(u) THEN RAISE EXCEPTION 'billing_correction_decision_not_applicable' USING ERRCODE='55000'; END IF;
+  OR NOT gridex_billing_source.is_live_underlay_v1(u)
+  -- Uppgiftens pekare kan ändras av inloggade; just det här underlaget måste ha en rättelse att avgöra.
+  OR NOT (EXISTS(SELECT FROM gridex_billing_source.correction_journal j WHERE (j.company_id,j.underlay_id)=(p_company_id,u.id))
+   OR EXISTS(SELECT FROM public.billing_underlays w WHERE w.company_id=p_company_id AND w.metering_point_id=u.metering_point_id AND w.status='failed'
+    AND w.billing_block_reason='billing_underlay_awaiting_month' AND w.metadata#>'{billing_replacement,reviewUnderlayIds}' @> to_jsonb(u.id)))
+  THEN RAISE EXCEPTION 'billing_correction_decision_not_applicable' USING ERRCODE='55000'; END IF;
  v_draft:=EXISTS(SELECT FROM public.customer_invoices i WHERE (i.company_id,i.billing_underlay_id)=(p_company_id,u.id) AND i.status IN ('draft','failed'))
   OR EXISTS(SELECT FROM public.customer_invoices i JOIN gridex_invoice_groups.sources s ON (s.company_id,s.invoice_id)=(i.company_id,i.id)
    WHERE (s.company_id,s.billing_underlay_id)=(p_company_id,u.id) AND i.status IN ('draft','failed'));
@@ -1219,7 +1236,9 @@ BEGIN
  INSERT INTO gridex_billing_source.correction_decisions(task_id,company_id,underlay_id,decision,actor_user_id,decided_at) VALUES(t.id,p_company_id,u.id,p_decision,p_actor_user_id,v_at);
  v_decision:=jsonb_build_object('kind',p_decision,'reason',v_reason,'creditReference',v_reference,'actorUserId',p_actor_user_id,'decidedAt',v_at,
   'billingUnderlayId',u.id,'existingKwh',u.total_kwh,'correctedUnderlayId',t.metadata->'correctedUnderlayId','correctedKwh',t.metadata->'correctedKwh');
- IF p_decision='credited' THEN PERFORM gridex_billing_source.replace_underlay_v1(p_company_id,u.id,NULL,'invoice_credited',p_actor_user_id); END IF;
+ IF p_decision='credited' THEN PERFORM gridex_billing_source.replace_underlay_v1(p_company_id,u.id,NULL,'invoice_credited',p_actor_user_id);
+ ELSE UPDATE public.billing_underlays b SET readiness_status=coalesce(b.metadata#>>'{billing_correction_review,previousReadiness}',b.readiness_status),updated_at=now(),updated_by=p_actor_user_id
+  WHERE b.id=u.id AND b.billing_block_reason='billing_underlay_correction_review_required'; END IF;
  FOR n IN SELECT b.* FROM public.billing_underlays b WHERE b.company_id=p_company_id AND b.metering_point_id=u.metering_point_id AND b.status='failed'
   AND b.billing_block_reason='billing_underlay_awaiting_month' AND b.metadata#>'{billing_replacement,reviewUnderlayIds}' @> to_jsonb(u.id) ORDER BY b.created_at DESC,b.id DESC FOR UPDATE LOOP
   IF p_decision='invoice_stands' THEN PERFORM gridex_billing_source.replace_underlay_v1(p_company_id,n.id,u.id,'invoice_stands',p_actor_user_id);

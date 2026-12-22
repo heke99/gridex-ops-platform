@@ -2,10 +2,11 @@ export const UNDERLAY_CORRECTION_TASK_TYPE = 'billing_underlay_correction_review
 export type UnderlayCorrectionDecision = 'invoice_stands' | 'credited'
 type CorrectionTask = { task_type: string; status: string; metadata?: Record<string, unknown> | null }
 
-/** Uppgiften gäller ett fakturerat, exporterat eller låst underlag och avgörs av en persons beslut. */
+/** Uppgiften gäller ett fakturerat, exporterat eller låst underlag och avgörs av en persons beslut. Beslutet stänger
+ * uppgiften i samma steg; uppgifter i metadata räknas inte, eftersom personal kan ändra dem direkt. */
 export function needsUnderlayCorrectionDecision(task: CorrectionTask): boolean {
   return task.task_type === UNDERLAY_CORRECTION_TASK_TYPE && !['done', 'cancelled', 'completed'].includes(task.status) &&
-    ['invoiced', 'exported', 'locked'].includes(String(task.metadata?.reason)) && !task.metadata?.decision
+    ['invoiced', 'exported', 'locked'].includes(String(task.metadata?.reason))
 }
 
 /** Sidan visar bara dessa besked; adressfältet bär koden, aldrig texten. */

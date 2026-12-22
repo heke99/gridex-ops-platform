@@ -196,6 +196,17 @@ CREATE POLICY protected_customer_select_guard ON public.ediel_message_intents AS
       AND (ediel_message_id IS NULL OR NOT (ediel_message_id IN (SELECT gridex_protected_customers.hidden_messages_from_caller_v1(true))))
       AND (coalesce(customer_site_id, grid_owner_information_request_id, supplier_switch_request_id, customer_info_request_id, outbound_request_id) IS NOT NULL OR ediel_message_id IS NULL OR NOT (ediel_message_id IN (SELECT gridex_protected_customers.hidden_undecided_from_caller_v1()))) END);
 
+-- Kopplingen avgör om meddelandet syns. Den som inte får se meddelandet får därför inte heller koppla det
+-- eller ändra det med sin egen session. Tjänstekontots flöden påverkas inte.
+DROP POLICY IF EXISTS protected_customer_undecided_insert_guard ON public.ediel_inbound_cases;
+CREATE POLICY protected_customer_undecided_insert_guard ON public.ediel_inbound_cases AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (ediel_message_id IS NULL OR NOT (ediel_message_id IN (SELECT gridex_protected_customers.hidden_undecided_from_caller_v1())));
+DROP POLICY IF EXISTS protected_customer_undecided_update_guard ON public.ediel_inbound_cases;
+CREATE POLICY protected_customer_undecided_update_guard ON public.ediel_inbound_cases AS RESTRICTIVE FOR UPDATE TO authenticated USING (ediel_message_id IS NULL OR NOT (ediel_message_id IN (SELECT gridex_protected_customers.hidden_undecided_from_caller_v1()))) WITH CHECK (ediel_message_id IS NULL OR NOT (ediel_message_id IN (SELECT gridex_protected_customers.hidden_undecided_from_caller_v1())));
+DROP POLICY IF EXISTS protected_customer_undecided_insert_guard ON public.ediel_message_intents;
+CREATE POLICY protected_customer_undecided_insert_guard ON public.ediel_message_intents AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (ediel_message_id IS NULL OR NOT (ediel_message_id IN (SELECT gridex_protected_customers.hidden_undecided_from_caller_v1())));
+DROP POLICY IF EXISTS protected_customer_undecided_update_guard ON public.ediel_message_intents;
+CREATE POLICY protected_customer_undecided_update_guard ON public.ediel_message_intents AS RESTRICTIVE FOR UPDATE TO authenticated USING (ediel_message_id IS NULL OR NOT (ediel_message_id IN (SELECT gridex_protected_customers.hidden_undecided_from_caller_v1()))) WITH CHECK (ediel_message_id IS NULL OR NOT (ediel_message_id IN (SELECT gridex_protected_customers.hidden_undecided_from_caller_v1())));
+
 DROP POLICY IF EXISTS protected_customer_select_guard ON public.ediel_energy_sharing_s_inbound;
 CREATE POLICY protected_customer_select_guard ON public.ediel_energy_sharing_s_inbound AS RESTRICTIVE FOR SELECT TO authenticated
   USING (NOT (ediel_message_id IN (SELECT gridex_protected_customers.hidden_messages_from_caller_v1(true)))
@@ -610,3 +621,15 @@ BEGIN
   RETURN jsonb_build_object('customerId', v_customer,
     'access', public.gridex_protected_customer_access_v1(p_company_id, p_actor_user_id, v_customer, p_subject));
 END $function$;
+
+-- 5. En ändring utan sökvillkor prövas inte mot läsregeln. En rad om en skyddad kund kunde då få en annan
+--    kund och bli synlig. Varje tabell med läsregeln får samma villkor för vilka rader som får ändras.
+DO $guard$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT p.polrelid::regclass AS relation, pg_get_expr(p.polqual, p.polrelid) AS condition FROM pg_policy p
+    WHERE p.polname = 'protected_customer_select_guard' ORDER BY p.polrelid::regclass::text LOOP
+    EXECUTE format('DROP POLICY IF EXISTS protected_customer_update_guard ON %s', r.relation);
+    EXECUTE format('CREATE POLICY protected_customer_update_guard ON %s AS RESTRICTIVE FOR UPDATE TO authenticated USING (%s) WITH CHECK (true)', r.relation, r.condition);
+  END LOOP;
+END $guard$;

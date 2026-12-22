@@ -272,6 +272,87 @@ describe('personens beslut', () => {
   }, LIMIT)
 })
 
+describe('rättad mängd för en redan påbörjad import', () => {
+  const taskId = () => one<{ id: string }>(`select id from public.customer_operation_tasks where task_type = 'billing_underlay_correction_review'`).then((row) => row.id)
+  const decide = (task: unknown, decision: string, reference: string | null = null) => service<Row>(
+    'select public.gridex_decide_billing_underlay_correction_v1($1, $2, $3, $4, $5, $6) r', [A, task, ACTOR, decision, 'Kunden är informerad', reference])
+  const exported = (id: string, status = 'queued') => rows(`insert into public.partner_exports(company_id, customer_id, billing_underlay_id, target_system, status) values ($1, $2, $3, 'partner', $4)`, [A, own.id, id, status])
+  const imported = () => manual({ billing_period_start: '2026-11-01', billing_period_end: '2026-11-30', readiness_status: 'ready' })
+
+  it.each([
+    ['fakturautkastet makuleras', (id: string) => invoice(id, 'draft'), `update public.customer_invoices set status = 'cancelled'`],
+    ['partnerexporten avbryts', (id: string) => exported(id), `update public.partner_exports set status = 'cancelled'`],
+  ])('%s: den gamla mängden kan inte exporteras igen, och månaden och uppgiften löser sig', async (_name, start, cancel) => {
+    const id = await imported()
+    await start(id)
+    await deliver(whole(11))
+    expect(await underlay(id)).toMatchObject({ status: 'validated', total_kwh: 500, readiness_status: 'blocked', billing_block_reason: 'billing_underlay_correction_review_required', metadata: { billing_correction_review: { previousReadiness: 'ready' } } })
+    await seed(cancel)
+    await onlyGuard('partner_exports', () => expect(exported(id)).rejects.toThrow('billing_underlay_correction_review_required'))
+    await onlyGuard('customer_invoices', () => expect(rows(`insert into public.customer_invoices(company_id, customer_id, billing_underlay_id, invoice_reference, status) values ($1, $2, $3, 'NY', 'draft')`, [A, own.id, id])).rejects.toThrow('billing_underlay_correction_review_required'))
+    // Exportkörningen läser den här vyn rad för rad, så en stoppad rad fäller inte resten av körningen.
+    expect((await one<{ v: Row }>('select to_jsonb(r) v from public.billing_export_readiness_v r where billing_underlay_id = $1', [id])).v).toMatchObject({ is_exportable: false, blockers: expect.arrayContaining(['underlay_not_ready']) })
+    const [ready] = await calculate([month])
+    expect(await live()).toMatchObject([{ id: ready, kwh: 11 }])
+    expect(await tasks()).toMatchObject([{ status: 'done' }])
+  }, LIMIT)
+
+  it('ett utkast på ett beräknat underlag makuleras: månaden rättas och uppgiften avslutas', async () => {
+    await deliver(whole(500))
+    const [old] = await calculate([month])
+    await invoice(old, 'draft')
+    await deliver(whole(11))
+    await expect(decide(await taskId(), 'credited', 'K-1')).rejects.toThrow('billing_correction_invoice_not_issued')
+    await seed(`update public.customer_invoices set status = 'cancelled'`)
+    const [ready] = await calculate([month])
+    expect(await live()).toMatchObject([{ id: ready, kwh: 11 }])
+    expect(await tasks()).toMatchObject([{ status: 'done' }])
+  }, LIMIT)
+
+  it('fakturan står fast för importen, men en ny rättelse öppnar frågan igen', async () => {
+    const id = await imported()
+    await invoice(id)
+    await deliver(whole(11))
+    const stands = () => one('select gridex_billing_source.invoice_stands_v1($1, $2) v', [A, id])
+    expect(await stands()).toEqual({ v: false })
+    await decide(await taskId(), 'invoice_stands')
+    expect(await stands()).toEqual({ v: true })
+    expect(await underlay(id)).toMatchObject({ status: 'validated', readiness_status: 'ready', total_kwh: 500 })
+    await deliver(whole(12))
+    expect(await stands()).toEqual({ v: false })
+    expect(await underlay(id)).toMatchObject({ readiness_status: 'blocked', metadata: { billing_correction_review: { previousReadiness: 'ready' } } })
+    expect((await tasks()).map((task) => task.status).sort()).toEqual(['done', 'open'])
+    // Avbryts fakturan ersätts importen av den rättade månaden.
+    await seed(`update public.customer_invoices set status = 'cancelled'`)
+    await calculate([month])
+    expect(await billed()).toBe(12)
+    expect((await tasks()).map((task) => task.status)).toEqual(['done', 'done'])
+  }, LIMIT)
+
+  it('en låst period: beslutet att mängden står fast släpper fram fakturan', async () => {
+    const id = await imported()
+    await seed(`insert into public.billing_period_locks(company_id, billing_year, billing_month, status) values ($1, 2026, 11, 'locked')`, [A])
+    try {
+      await deliver(whole(11))
+      expect(await tasks()).toMatchObject([{ reason: 'locked', existing: id }])
+      await onlyGuard('partner_exports', () => expect(exported(id)).rejects.toThrow('billing_underlay_correction_review_required'))
+      await decide(await taskId(), 'invoice_stands')
+      await onlyGuard('partner_exports', () => exported(id))
+    } finally { await seed('delete from public.billing_period_locks') }
+  }, LIMIT)
+
+  it('en uppgift som pekats om till ett underlag utan rättelse kan inte avgöra det', async () => {
+    await invoice(await imported())
+    await deliver(whole(11))
+    const other = await manual({ metering_point_id: null, billing_period_start: '2026-11-01', billing_period_end: '2026-11-30', readiness_status: 'ready', total_kwh: 777 })
+    await invoice(other)
+    const task = await taskId()
+    await rows(`update public.customer_operation_tasks set metadata = metadata || jsonb_build_object('billingUnderlayId', $2::text) where id = $1`, [task, other])
+    for (const [decision, reference] of [['credited', 'K-1'], ['invoice_stands', null]] as const) await expect(decide(task, decision, reference)).rejects.toThrow('billing_correction_decision_not_applicable')
+    expect(await underlay(other)).toMatchObject({ status: 'validated', total_kwh: 777 })
+  }, LIMIT)
+})
+
 describe('energiriktning', () => {
   const direction = (id: unknown) => one('select energy_direction d, settlement_type s, status from public.billing_underlays where id = $1', [id])
   it('fält 513 E18 ger ett produktionsunderlag som aldrig ersätter en manuell förbrukning', async () => {

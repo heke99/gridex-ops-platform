@@ -69,5 +69,7 @@ it('formuläret visas bara för en öppen uppgift om en faktura, och bara för d
   const html = (value: never, canDecide = true) => renderToStaticMarkup(UnderlayCorrectionDecision({ task: value, canDecide }))
   expect(html(task({ reason: 'invoiced' }))).toMatch(/Fakturan står fast.*Fakturan är krediterad/)
   expect(html(task({ reason: 'invoiced' }), false)).toMatch(/^<p.*behörighet/)
-  for (const value of [task({ reason: 'partial' }), task({ reason: 'invoiced' }, 'done'), task({ reason: 'exported', decision: { kind: 'credited' } })]) expect(needsUnderlayCorrectionDecision(value)).toBe(false)
+  for (const value of [task({ reason: 'partial' }), task({ reason: 'invoiced' }, 'done')]) expect(needsUnderlayCorrectionDecision(value)).toBe(false)
+  // Ett verkligt beslut stänger uppgiften. Ett beslut inskrivet direkt i en öppen uppgift döljer inte frågan.
+  expect(needsUnderlayCorrectionDecision(task({ reason: 'exported', decision: { kind: 'credited' } }))).toBe(true)
 })

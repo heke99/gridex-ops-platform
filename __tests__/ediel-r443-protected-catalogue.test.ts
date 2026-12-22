@@ -36,6 +36,14 @@ describe('varje läsbar tabell, vy och funktion är prövad (R19)', { timeout: 6
     expect(TABLES.filter(name => !open.includes(name)), 'Behövs inte längre i listan').toEqual([])
   })
 
+  it('den som inte får läsa en rad får inte heller ändra den, i varje tabell med läsregeln', async () => {
+    const guards = (await db.query<{ name: string; same: boolean | null }>(`select r.polrelid::regclass::text as name, u.polcmd = 'w' and not u.polpermissive and u.polroles = r.polroles
+        and pg_get_expr(u.polqual, u.polrelid) = pg_get_expr(r.polqual, r.polrelid) as same
+      from pg_policy r left join pg_policy u on u.polrelid = r.polrelid and u.polname = 'protected_customer_update_guard' where r.polname = 'protected_customer_select_guard'`)).rows
+    expect(guards.length).toBeGreaterThan(100)
+    expect(guards.filter(guard => !guard.same)).toEqual([])
+  })
+
   it('en vy läser med den inloggades rättigheter', async () => {
     expect(await column(`select n.nspname || '.' || c.relname as name from ${READABLE} and c.relkind = 'v' and coalesce(array_to_string(c.reloptions, ',') !~ 'security_invoker=(true|on)', true)`)).toEqual([])
   })
@@ -189,6 +197,42 @@ describe('svepning med en märkt skyddad kund (R19)', { timeout: 300_000 }, () =
         expect(await visible('ordinary', 'ediel_messages', loose('granne'))).toBe(false)
         await decide('granne')
         expect([await visible('ordinary', 'ediel_messages', loose('granne')), await visible('ordinary', 'ediel_messages', ack)]).toEqual([true, true])
+      } finally { await db.exec('rollback') }
+    })
+
+    it('kan inte kopplas eller göras synliga av den som inte får se dem, även med skrivrätt i bolaget', async () => {
+      await db.exec('begin')
+      try {
+        await db.exec(`set local session_replication_role = replica;
+          update public.company_memberships set membership_role = 'admin' where user_id in (sweep.id('x', 'ordinary'), sweep.id('x', 'handler'))`)
+        const attempt = async (reader: string, sql: string) => {
+          await db.exec(`savepoint attempt; select sweep.sign_in('${reader}'); set local role authenticated`)
+          try { return (await db.query(sql)).affectedRows ?? 0 } catch (error) { await db.exec('rollback to savepoint attempt'); return (error as Error).message } finally { await db.exec('reset role') }
+        }
+        const refused = expect.stringContaining('row-level security policy')
+        const neighbour = `sweep.id('granne', 'customers')`, company = `sweep.id('x', 'company')`
+        const linkCase = (message: string) => `insert into public.ediel_inbound_cases(company_id, ediel_message_id, customer_id, message_family, message_code) values (${company}, ${message}, ${neighbour}, 'PRODAT', 'Z04')`
+        const linkIntent = (message: string) => `insert into public.ediel_message_intents(company_id, ediel_message_id, customer_id, environment, idempotency_key, business_process, message_family, message_code, sender_ediel_id, receiver_ediel_id, application_reference, interchange_reference, message_reference)
+          values (${company}, ${message}, ${neighbour}, 'test', gen_random_uuid()::text, 'x', 'PRODAT', 'Z04', '10001', '20002', '23-DDQ-PRODAT', 'I1', 'M1')`
+        for (const link of [linkCase, linkIntent]) {
+          expect(await attempt('ordinary', link(loose('granne')))).toEqual(refused)
+          // En synlig, redan kopplad post kan inte heller pekas om till det dolda meddelandet.
+          const table = link === linkCase ? 'ediel_inbound_cases' : 'ediel_message_intents'
+          expect(await attempt('ordinary', `update public.${table} set ediel_message_id = ${loose('granne')} where id = sweep.id('granne', '${table}')`)).toEqual(refused)
+          // Utan villkor läses inga rader, så läsregeln prövas inte: skrivregeln hoppar över eller nekar raden.
+          await attempt('ordinary', `update public.${table} set customer_id = ${neighbour}`)
+        }
+        await attempt('ordinary', `update public.ediel_messages set customer_id = ${neighbour}`)
+        await attempt('ordinary', `update public.manual_inbound_messages set customer_id = ${neighbour}`)
+        for (const who of ['skyddad', 'granne']) expect([who, await visible('ordinary', 'ediel_messages', loose(who))]).toEqual([who, false])
+        // Det gäller också ett meddelande som redan är kopplat till den skyddade kunden.
+        expect(await visible('ordinary', 'ediel_messages', `sweep.id('skyddad', 'ediel_messages')`)).toBe(false)
+        expect(await visible('ordinary', 'manual_inbound_messages', looseMail)).toBe(false)
+        // Skrivrätten finns: ett synligt meddelande kan kopplas, och den behöriga avgör det dolda.
+        expect(await attempt('ordinary', linkCase(`sweep.id('granne', 'ediel_messages')`))).toBe(1)
+        expect(await attempt('ordinary', linkIntent(`sweep.id('granne', 'ediel_messages')`))).toBe(1)
+        expect(await attempt('handler', linkIntent(loose('granne')))).toBe(1)
+        expect(await visible('ordinary', 'ediel_messages', loose('granne'))).toBe(true)
       } finally { await db.exec('rollback') }
     })
 

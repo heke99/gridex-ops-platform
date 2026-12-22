@@ -526,6 +526,28 @@ describe('C01/C05: leverantören säger inte upp på en omständighet med obesva
       .toEqual(['-', 'customer', 'supplier', 'switch'])
   }, 30_000)
 
+  it('en användares egen session kan inte skapa eller ändra den registrerade uppsägningen', async () => {
+    const event = 'supplier_termination_withdrawal'
+    // Tabellens verkliga skrivregel för bolagets personal, här öppen för alla så att bara spärren svarar.
+    await db().exec(`ALTER TABLE customer_contract_events ENABLE ROW LEVEL SECURITY; GRANT USAGE ON SCHEMA public TO authenticated; GRANT SELECT, INSERT, UPDATE ON customer_contract_events TO authenticated;
+      CREATE POLICY test_open ON customer_contract_events TO authenticated USING (true) WITH CHECK (true)`)
+    const own = async (sql: string, args: unknown[]) => {
+      await db().exec('SET ROLE authenticated')
+      try { return (await db().query(sql, args)).affectedRows } finally { await db().exec('RESET ROLE') }
+    }
+    try {
+      const insert = (type: string) => own(`INSERT INTO customer_contract_events (company_id, customer_contract_id, customer_id, event_type) VALUES ($1,$2,$3,$4)`, [companyA, contractA, customerA, type])
+      await expect(insert(event)).rejects.toThrow('row-level security policy')
+      expect(await insert('note')).toBe(1)
+      await expect(own(`UPDATE customer_contract_events SET event_type = $1`, [event])).rejects.toThrow('row-level security policy')
+      await register(R10)
+      expect(await own(`UPDATE customer_contract_events SET customer_contract_id = $1 WHERE event_type = $2`, [contractOther, event])).toBe(0)
+      expect((await events()).filter(row => row.event_type === event)).toMatchObject([{ customer_contract_id: contractA }])
+    } finally {
+      await db().exec(`DROP POLICY test_open ON customer_contract_events; ALTER TABLE customer_contract_events DISABLE ROW LEVEL SECURITY; REVOKE ALL ON customer_contract_events FROM authenticated`)
+    }
+  }, 30_000)
+
   it('årsgränsen: C01 för uppsägning 31 december, C05 från svensk midnatt', async () => {
     await complaintReview(contractA, '2026-12-31', { resolution: 'pending' })
     const lastC01 = { terminatedAt: '2026-12-31T23:59:59+01:00', registeredAt: '2027-01-01T00:00:01+01:00' }

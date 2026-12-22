@@ -75,3 +75,12 @@ REVOKE EXECUTE ON FUNCTION public.gridex_record_supplier_termination_withdrawal_
 
 RESET statement_timeout;
 RESET lock_timeout;
+
+-- Händelsen är beviset på att uppsägningen är prövad: funktionen ovan och vakten i 20261223810000 litar på
+-- den. Den skapas och ändras därför bara av registreringen, aldrig med en användares egen session.
+DROP POLICY IF EXISTS supplier_termination_insert_guard ON public.customer_contract_events;
+CREATE POLICY supplier_termination_insert_guard ON public.customer_contract_events AS RESTRICTIVE FOR INSERT TO authenticated
+  WITH CHECK (event_type <> 'supplier_termination_withdrawal');
+DROP POLICY IF EXISTS supplier_termination_update_guard ON public.customer_contract_events;
+CREATE POLICY supplier_termination_update_guard ON public.customer_contract_events AS RESTRICTIVE FOR UPDATE TO authenticated
+  USING (event_type <> 'supplier_termination_withdrawal') WITH CHECK (event_type <> 'supplier_termination_withdrawal');
