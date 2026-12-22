@@ -162,7 +162,22 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     return { status: 'needs_review', result: { readiness, grid_owner_verification: verification, blockers: labels } }
   }
 
-  const existing = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId: job.company_id, customerId: job.customer_id, siteId })
+  let existing = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId: job.company_id, customerId: job.customer_id, siteId })
+  if (existing?.lifecycle_block_source === FACILITY_WAITING_CODE && !existing.submitted_at) {
+    // Held when the other customer's end changed. Tried again now that the facility is given.
+    const { ensureSupplierSwitchRequestForReadySite } = await import('@/lib/customer-operations/supplierSwitchOrchestration')
+    const released = await ensureSupplierSwitchRequestForReadySite({
+      companyId: job.company_id, customerId: job.customer_id, siteId, actorUserId, operationId, source: 'customer_operation_job',
+      context: { contractId: payloadContractId(job.payload) },
+    } as Parameters<typeof ensureSupplierSwitchRequestForReadySite>[0])
+    const held = released.blockers.find((item) => item.code === FACILITY_WAITING_CODE)
+    if (held) {
+      return { status: 'queued', resetAttempts: true, runAfter: new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString(), result: {
+        reason_code: held.code, reason: held.message, blockers: [held], supplier_switch_request_id: existing.id,
+      } }
+    }
+    existing = released.request ?? existing
+  }
   const jobPayload = record(job.payload)
   const requestedStartDate = clean(jobPayload.requested_start_date) ?? siteRequestedStartDate(site)
   // The type is the one chosen on the site, never read from a date. A takeover,

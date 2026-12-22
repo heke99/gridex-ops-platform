@@ -1,5 +1,5 @@
 import { takeOverOngoingOwnSupply, type OwnSupplyOutcome } from '@/lib/customer-operations/ongoingOwnSupply'
-import { FACILITY_WAITING_CODE } from '@/lib/customers/facilityHolder'
+import { FACILITY_WAITING_CODE, FACILITY_START_REVIEW_MESSAGE, supplyStartAfterOtherCustomer } from '@/lib/customers/facilityHolder'
 import { prepareSiteForSwitch, siteNeedsPreparation } from '@/lib/customer-operations/siteSwitchPreparation'
 import { automaticSwitchRequestType, siteRequestedStartDate, supplyStartTypeConflict } from '@/lib/operations/supplyStartType'
 import { estateGate } from '@/lib/customer-legal/gates'
@@ -108,6 +108,8 @@ const MANAGED_SWITCH_REVIEW_BLOCKER_CODES = new Set<string>([
   // reconcile once the start is moved or the facts can be read again.
   SUPPLY_START_INSIDE_WITHDRAWAL_PERIOD,
   SUPPLY_START_WITHDRAWAL_CHECK_UNAVAILABLE,
+  // The other customer's confirmed end changed; released when it is confirmed again.
+  FACILITY_WAITING_CODE,
 ])
 
 /** Statuses whose start date has not been sent to the market and may still be moved. */
@@ -595,8 +597,24 @@ export async function ensureSupplierSwitchRequestForReadySite(
       }
     }
   }
+  // Held because another customer's confirmed end changed (the database holds it): looked at again.
+  // An unsent start never lies before the day after that end.
+  let movedAfterOtherCustomer: { previous: string; next: string } | null = null
+  if (existing?.lifecycle_block_source === FACILITY_WAITING_CODE && switchStartStillMovable(existing)) {
+    const other = await supplyStartAfterOtherCustomer({ companyId, customerId, meteringPointId: candidate.id })
+    const tooEarly = Boolean(other.earliestStartDate && plannedStart && plannedStart.slice(0, 10) < other.earliestStartDate)
+    if (other.blocked) {
+      reviewBlockers.push({ code: FACILITY_WAITING_CODE, message: FACILITY_START_REVIEW_MESSAGE })
+    } else if (tooEarly && other.earliestStartDate && plannedStart) {
+      movedAfterOtherCustomer = { previous: plannedStart, next: other.earliestStartDate }
+      plannedStart = other.earliestStartDate
+    }
+  }
   for (const blocker of canonicalReadiness.blockers) {
     if (blocker.code === SUPPLY_START_INSIDE_WITHDRAWAL_PERIOD && (withdrawalHold || sentInsideWithdrawal)) continue
+    // The scheduler reads the hold itself as a negative answer; nothing has been sent here.
+    if (blocker.code === 'unresolved_negative_ack' && existing?.lifecycle_block_source === FACILITY_WAITING_CODE
+      && switchStartStillMovable(existing) && !(existing as unknown as JsonRecord).rejection_reason_code) continue
     if (!reviewBlockers.some((item) => item.code === blocker.code)) {
       reviewBlockers.push({ code: blocker.code, message: blocker.message })
     }
@@ -777,6 +795,26 @@ export async function ensureSupplierSwitchRequestForReadySite(
           supply_start_withdrawal_hold: withdrawalHold.evidence,
         },
         idempotencyKey: `supplier_switch.start_held_for_withdrawal_period:${companyId}:${updated.id}:${withdrawalHold.next}`,
+      })
+    }
+    if (movedAfterOtherCustomer) {
+      await emitCustomerOperationEvent({
+        companyId,
+        customerId,
+        actorUserId: input.actorUserId ?? null,
+        eventType: 'supplier_switch.start_moved_after_previous_customer',
+        title: 'Startdatum flyttat till första lediga dag',
+        message: `Anläggningen är ledig från ${movedAfterOtherCustomer.next}. Startdatumet flyttades dit från ${movedAfterOtherCustomer.previous}.`,
+        customerSiteId: siteId,
+        meteringPointId: candidate.id,
+        operationId: normalizeUuidOrNull(input.operationId, 'operation_id'),
+        status: 'queued',
+        severity: 'info',
+        actionRequired: false,
+        source: input.source,
+        actionUrl: `/admin/customers/${customerId}?tab=supplier-switch`,
+        payload: { supplier_switch_request_id: updated.id, previous_start_date: movedAfterOtherCustomer.previous, start_date: movedAfterOtherCustomer.next },
+        idempotencyKey: `supplier_switch.start_moved_after_previous_customer:${companyId}:${updated.id}:${movedAfterOtherCustomer.next}`,
       })
     }
     if (sentInsideWithdrawal) {
