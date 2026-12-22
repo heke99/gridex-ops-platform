@@ -1,13 +1,10 @@
 {
- "sha": "73b290ed7de350e3cfc54636ca66b749a0487a37",
+ "sha": "eed3352e2a9f757a78ad20d2127d9ea94ea16666",
  "shards": 1,
- "typecheck": false,
+ "typecheck": true,
  "files": [
-  "__tests__/ediel-r443-mime-attempt.test.ts",
-  "__tests__/r4456-protected-classes.test.ts",
-  "__tests__/r4456-protected-merged-cards.test.ts",
-  "__tests__/r4456-protected-supplier-switch.test.ts",
-  "__tests__/zz-gr2-probe.test.ts"
+  "__tests__/r4456-registered-supply-basis-ui.test.ts",
+  "__tests__/r4456-registered-supply-basis.test.ts"
  ],
  "native": []
 }
