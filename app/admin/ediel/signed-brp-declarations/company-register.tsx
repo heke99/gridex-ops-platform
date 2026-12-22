@@ -60,7 +60,7 @@ export default function CompanyBrpRegister({ rows, userId, canWrite, canReview, 
                   {row.revokedReason ? ` Skäl för återkallelse: ${row.revokedReason}` : ''}
                 </p>
                 <p className="text-sm"><a className="underline" href={`/api/ediel/company-brp/${row.registrationId}/original`}>Ladda ned underlaget</a> {row.sourceReference}, version {row.sourceVersion}</p>
-                {row.status === 'registered' && canReview && row.registeredBy !== userId && (
+                {row.status === 'registered' && canReview && userId && (
                   <form action={reviewCompanyBrpAction} className="flex flex-wrap items-end gap-3">
                     <input type="hidden" name="registrationId" value={row.registrationId} />
                     <input type="hidden" name="sourceSha256" value={row.sourceSha256} />

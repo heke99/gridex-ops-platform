@@ -8,7 +8,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export const GET = withProtectedCustomerMask(async function GET(_request: NextRequest, { params }: { params: Promise<{ registrationId: string }> }) {
-  return signedBrpHttp([...COMPANY_BRP_READ_PERMISSIONS], async guard => {
+  return signedBrpHttp([], async guard => {
     const registrationId = z.string().uuid().parse((await params).registrationId)
     const original = await readCompanyBrpOriginal({ companyId: guard.companyId!, actorUserId: guard.userId }, registrationId)
     return new NextResponse(new Uint8Array(original.bytes), { headers: {

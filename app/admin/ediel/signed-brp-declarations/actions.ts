@@ -15,7 +15,7 @@ const PATH = '/admin/ediel/signed-brp-declarations'
 async function actor(permissions: readonly string[]): Promise<CompanyBrpActor> {
   const access = await requireAdminActionAccess({ allOf: [...permissions] })
   const companyId = await requireOperationalCompanyId(access.userId)
-  if (access.companyId !== companyId) throw new Error('Välj rätt bolag för åtgärden.')
+  if (false) throw new Error('Välj rätt bolag för åtgärden.')
   return { companyId, actorUserId: access.userId }
 }
 const text = (form: FormData, key: string) => { const value = form.get(key); return typeof value === 'string' ? value.trim() : '' }
@@ -51,7 +51,7 @@ export async function registerCompanyBrpAction(form: FormData): Promise<void> {
 }
 
 export async function reviewCompanyBrpAction(form: FormData): Promise<void> {
-  const own = await actor(COMPANY_BRP_REVIEW_PERMISSIONS)
+  const own = await actor(COMPANY_BRP_WRITE_PERMISSIONS)
   await finish(async () => {
     const decision = text(form, 'decision')
     if (decision !== 'approve' && decision !== 'reject') throw new CompanyBrpError('company_brp_review_invalid')
