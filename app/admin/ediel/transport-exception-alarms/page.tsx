@@ -1,4 +1,5 @@
 // masterplan: TR-09, AT-TR-09
+import { EDIEL_TRUST_ADMIN_REQUIREMENT } from '@/lib/admin/accessModel'
 import {requireAdminPageAccess} from '@/lib/admin/guards'
 import {readEdielTransportExceptionAlarms, type EdielTransportExceptionAlarm} from '@/lib/ediel/transport/exception/administratorAlarms'
 
@@ -13,7 +14,7 @@ const caseLabels: Record<string, string> = {
 const title = 'Larm för reservförfarande vid överföring'
 
 export default async function TransportExceptionAlarmsPage() {
-  const guard = await requireAdminPageAccess({allOf: ['communication.write']})
+  const guard = await requireAdminPageAccess(EDIEL_TRUST_ADMIN_REQUIREMENT)
   if (!guard.companyId) {
     return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p>Välj ett bolag där du har behörighet att hantera kommunikation.</p></main>
   }

@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { signedAgreementDocumentTiming } from "@/lib/customer-contracts/signingMethod";
 import type { SalesChannelRegistration } from "@/lib/customer-contracts/salesChannel";
 import { requireFrozenFeesForSigning } from "@/lib/customer-contracts/frozenFeeGate";
-import { saveCustomerAuthorizationDocument } from "@/lib/operations/db";
+import { registerSignedAgreementDocument } from "./signedAgreementDocument";
 import { confirmStaffDynamicPriceConsentForImport } from "@/lib/customer-legal/dynamicPriceConsent";
 import { sendSignedContractCopy } from "@/lib/customer-contracts/signedContractCopy";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -183,14 +183,13 @@ async function importAndConfirmSignedAgreement(input: SignedAgreementImportInput
   try {
     supabase = await createSupabaseServerClient();
     const timing = signedAgreementDocumentTiming({ declaredSignedDate: input.declaredSignedDate });
-    const document = await saveCustomerAuthorizationDocument(supabase, {
+    const document = await registerSignedAgreementDocument({
       companyId: input.companyId,
+      actorUserId: input.actorUserId,
       customer_id: input.customerId,
       site_id: input.siteId,
       metering_point_id: input.meteringPointId,
       customer_contract_id: input.contractId,
-      document_type: "complete_agreement",
-      status: "active",
       title: CHANNEL_TEXT[channel].title,
       file_name: input.file.name || null,
       mime_type: "application/pdf",

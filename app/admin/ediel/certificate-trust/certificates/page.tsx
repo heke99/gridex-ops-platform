@@ -1,3 +1,4 @@
+import { EDIEL_TRUST_ADMIN_REQUIREMENT } from '@/lib/admin/accessModel'
 import { renewalOrderWindow } from '@/lib/ediel/operations/transitions166'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { readCertificateInventory, type CertificateInventory, type InventoryRow, type OwnCertificateRow } from '@/lib/ediel/security/certificateInventory'
@@ -76,7 +77,7 @@ function parseRunSummary(value: string | string[] | undefined) {
 }
 
 export default async function CertificateInventoryPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
-  const guard = await requireAdminPageAccess({ allOf: ['communication.write'] })
+  const guard = await requireAdminPageAccess(EDIEL_TRUST_ADMIN_REQUIREMENT)
   if (!guard.companyId) {
     return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p>Välj ett bolag där du har behörighet att hantera kommunikation.</p></main>
   }

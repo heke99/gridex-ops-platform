@@ -1,3 +1,4 @@
+import { applyOwnerDecisionRoleProfiles } from './helpers/staffRoleProfiles'
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PGlite } from '@electric-sql/pglite'
@@ -56,6 +57,7 @@ INSERT INTO user_roles(company_id,user_id,role,status,is_active) VALUES('${compa
   await db.exec(billingSettingsMigration)
   // V2-ED-DDQ: energidelningsprofilen läggs till additivt.
   await db.exec(readFileSync('supabase/migrations/20261208700100_ediel_energy_sharing_staff_role_profile.sql', 'utf8'))
+  await applyOwnerDecisionRoleProfiles(db)
 }, 20_000)
 afterAll(async () => { await db?.close() })
 

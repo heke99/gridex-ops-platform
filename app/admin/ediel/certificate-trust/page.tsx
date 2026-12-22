@@ -1,3 +1,4 @@
+import { EDIEL_TRUST_ADMIN_REQUIREMENT } from '@/lib/admin/accessModel'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { readTrustAdminOverview, type TrustAdminOverview } from '@/lib/ediel/security/trustAdmin'
 import { decideTrustEditionAction, proposeTrustEditionAction } from './actions'
@@ -7,7 +8,7 @@ const title = 'Förtroendeutgåvor och CRL-larm'
 const field = 'w-full rounded border p-2 text-sm'
 
 export default async function CertificateTrustPage() {
-  const guard = await requireAdminPageAccess({ allOf: ['communication.write'] })
+  const guard = await requireAdminPageAccess(EDIEL_TRUST_ADMIN_REQUIREMENT)
   if (!guard.companyId) {
     return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p>Välj ett bolag där du har behörighet att hantera kommunikation.</p></main>
   }

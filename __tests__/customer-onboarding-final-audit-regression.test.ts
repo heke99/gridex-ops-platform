@@ -6,7 +6,7 @@ import * as jsx from 'react/jsx-runtime'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 import { beforeEach, expect, it } from 'vitest'
-import { getAdminPageRequirement, hasPermissionRequirement, type AdminPageKey, type PermissionRequirement } from '@/lib/admin/accessModel'
+import { CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT, CUSTOMER_REGISTRATION_REQUIREMENT, getAdminPageRequirement, hasPermissionRequirement, type AdminPageKey, type PermissionRequirement } from '@/lib/admin/accessModel'
 
 import * as agreementPoaFormModule from '@/lib/customer-contracts/agreementPowerOfAttorneyForm'
 import * as salesChannelModule from '@/lib/customer-contracts/salesChannel'
@@ -54,7 +54,7 @@ function load(file: string) {
     if (name === 'next/navigation') return { useRouter: () => ({ push: (url: string) => pushedUrls.push(url) }) }
     if (name === 'server-only') return {}
     if (name === '@/lib/admin/actionPresentation') return load('lib/admin/actionPresentation.ts')
-    if (name === '@/lib/admin/accessModel') return { hasPermissionRequirement }
+    if (name === '@/lib/admin/accessModel') return { hasPermissionRequirement, CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT, CUSTOMER_REGISTRATION_REQUIREMENT }
     if (name === '@/lib/admin/masterdataPermissions') return load('lib/admin/masterdataPermissions.ts')
     if (name === '@/lib/admin/guards') return { requireAdminPageAccess: async () => context(), requireAdminPageKeyAccess: pageKeyGuard, requireAdminActionAccess: guard, isPlatformAdminContext: () => platform }
     if (name === '@/lib/tenant/governance') return {
@@ -150,7 +150,7 @@ it('retains signature details for a reader without offering a send command', asy
   expect(html).not.toContain('name="recipient_email"')
   expect(html).toContain('behörig')
 })
-it.each(['contracts.write', 'contracts.create'])('keeps history but hides signing for a company actor with only %s', async permission => {
+it.each(['contracts.write', 'customers.write'])('keeps history but hides signing for a company actor with only %s', async permission => {
   permissions = ['contracts.read', permission]
   const html = await signature()
   expect(html).toContain('Signeringshistorik')

@@ -60,6 +60,11 @@ const ADDRESS_ANSWER = { gridOwnerId: GRID_OWNER, gridOwnerName: 'Syntetiskt Nä
   resolutionStatus: 'facility_verified', confidence: 1, sourceChain: ['address'], automationAllowed: true, nextRequiredAction: '', lookupKey: 'syn', warnings: [], gridOwnerVerificationStatus: 'verified', gridOwnerVerificationIssues: [] }
 
 /** What canonical_onboard_customer_graph writes: the command's own rows, linked. */
+function registerAgreement(args: MemoryRow) {
+  const row = { id: randomUUID(), company_id: args.p_company_id, uploaded_by: args.p_actor_user_id, document_type: 'complete_agreement', status: 'uploaded', ...args.p_document as MemoryRow }
+  io.db.rows('customer_authorization_documents').push(row)
+  return row
+}
 function onboard(args: MemoryRow) {
   const command = args.p_command as Record<string, MemoryRow | null | undefined> & { company_id: string; correlation_id: string }
   const base = { company_id: command.company_id }
@@ -140,7 +145,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: TODAY, toFake: ['Date'] })
   vi.clearAllMocks()
   io.db = createMemorySupabase({ rpc: { canonical_onboard_customer_graph: onboard, gridex_actor_has_company_permission: () => true, gridex_refresh_customer_process_summary: () => null,
-    gridex_create_supplier_switch_v1: createSwitchRow, gridex_commit_customer_site_address: commitAddress, gridex_can_write_company: () => true, gridex_register_contract_sales_channel_v1: () => ({ id: id(95), customer_kind: 'consumer' }),
+    gridex_create_supplier_switch_v1: createSwitchRow, gridex_commit_customer_site_address: commitAddress, gridex_can_write_company: () => true, gridex_register_signed_agreement_document_v1: registerAgreement, gridex_register_contract_sales_channel_v1: () => ({ id: id(95), customer_kind: 'consumer' }),
     gridex_new_public_resource_reference: (args: MemoryRow) => `${args.p_prefix}_${randomUUID()}`, gridex_assert_contract_permission: () => null, gridex_manual_supplier_start_floor_v1: () => null, gridex_apply_waiting_facility_claims_v1: applyClaim, gridex_supply_start_after_other_customer_v1: () => afterOtherCustomer,
     canonical_tenant_operation_decision: () => [{ allowed: true, reason_code: 'allowed' }], gridex_customer_masterdata_state_v1: io.masterdataState,
     gridex_list_held_supplier_switches_v1: listHeld, gridex_transition_supplier_switch_v1: transitionSwitch } })

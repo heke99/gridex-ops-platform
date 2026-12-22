@@ -12,7 +12,7 @@ const io = vi.hoisted(() => ({
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/customer-contracts/frozenFeeGate', () => ({ requireFrozenFeesForSigning: async () => undefined }))
-vi.mock('@/lib/operations/db', () => ({ saveCustomerAuthorizationDocument: io.save }))
+vi.mock('@/lib/customer-contracts/signedAgreementDocument', () => ({ registerSignedAgreementDocument: (row: unknown) => io.save(null, row) }))
 vi.mock('@/lib/customer-legal/dynamicPriceConsent', () => ({ confirmStaffDynamicPriceConsentForImport: io.consent }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { storage: { from: () => ({ upload: io.upload }) } } }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({

@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { redirect } from 'next/navigation'
+import { CUSTOMER_REGISTRATION_REQUIREMENT } from '@/lib/admin/accessModel'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { listOperationalCompaniesForUser } from '@/lib/tenant/scope'
@@ -43,7 +44,7 @@ export async function intakeDestination(
 export async function guardNewManualIntake(mode: 'manual' | 'bulk', form: FormData) {
   const route = manualIntakeRoute()
   if (!route) return
-  const actor = await requireAdminActionAccess({ allOf: ['customers.write'] })
+  const actor = await requireAdminActionAccess(mode === 'manual' ? CUSTOMER_REGISTRATION_REQUIREMENT : { allOf: ['customers.write'] })
   const { companyId } = await resolveAdminSelectedCompanyReadScope(actor, { allowMissing: true })
   // The form is only a comparison, never a source of authority.
   const rendered = form.getAll('intake_rendered_company_id')

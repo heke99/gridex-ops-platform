@@ -4,6 +4,30 @@ export type PermissionRequirement = {
   allOf?: string[]
 }
 
+/**
+ * Ägarbeslut 2026-12-22: registrera ett signerat kundavtal och skicka signeringslänken. Samma krav i knapp, sida,
+ * serveråtgärd och databas (gridex_assert_customer_contract_registration_v1, som också kräver contracts.create för eget pris).
+ */
+export const CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT: PermissionRequirement = {
+  anyOf: ['customer_contracts.register', 'contracts.create'],
+}
+
+/**
+ * Registrera en ny kund. Den som får registrera kundavtal får också registrera kunden, men inte ändra, slå ihop eller
+ * importera kunder. Det kräver fortfarande customers.write.
+ */
+export const CUSTOMER_REGISTRATION_REQUIREMENT: PermissionRequirement = {
+  anyOf: ['customers.write', 'customer_contracts.register'],
+}
+
+/**
+ * Certifikat, förtroendeutgåvor och överföringslarm. communication.write räcker inte: den får ägare och drift för att förbereda
+ * byten. Produktionsrätten finns bara hos plattformen (plan 3.4/B14).
+ */
+export const EDIEL_TRUST_ADMIN_REQUIREMENT = {
+  allOf: ['communication.write', 'ediel.production.activate'],
+} satisfies PermissionRequirement
+
 export type AdminPageKey =
   | 'dashboard'
   | 'customers.list'
@@ -89,7 +113,7 @@ export const ADMIN_PAGE_ACCESS: Record<AdminPageKey, PermissionRequirement> = {
   },
   'customers.list': { anyOf: ['customers.read'] },
   'customers.detail': { anyOf: ['customers.read'] },
-  'customers.intake': { anyOf: ['customers.write'] },
+  'customers.intake': CUSTOMER_REGISTRATION_REQUIREMENT,
   'customers.segments': { anyOf: ['customers.read', 'reports.read'] },
   'customer.info_requests': { anyOf: ['customers.read', 'poa.read', 'metering.read'] },
   'customer.powers_of_attorney': { anyOf: ['poa.read', 'customers.read', 'documents.read'] },
@@ -200,6 +224,8 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     label: 'Plattformsägare',
     description: 'Full intern åtkomst inklusive accessmodell, användare, pricing, drift och revision.',
     permissions: [
+      'customer_contracts.register',
+      'contracts.create',
       'users.read',
       'users.write',
       'tenants.read',
@@ -269,6 +295,10 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     label: 'Bolagsansvarig',
     description: 'Administrerar användare och dagliga flöden inom sitt eget elhandelsbolag.',
     permissions: [
+      'billing_adjustment.full_credit_decide',
+      'billing_underlay.write',
+      'customer_contracts.register',
+      'contracts.create',
       'users.read',
       'users.write',
       'customers.move_out.register',
@@ -425,6 +455,10 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     label: 'Kundtjänstchef',
     description: 'Överblick över kundbilden med operativ läsning och begränsad skrivåtkomst i kundnära flöden.',
     permissions: [
+      'customer_contracts.register',
+      'contracts.write',
+      'poa.write',
+      'switching.write',
       'users.read',
       'customers.read',
       'customers.write',
@@ -450,8 +484,11 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
   },
   customer_service_agent: {
     label: 'Kundtjänst',
-    description: 'Supportroll med läsåtkomst till kund- och operationsbild samt dokumenthantering.',
+    description: 'Registrerar kunder, signerade avtal och fullmakter, skickar signeringslänkar och startar leverantörsbyten. I övrigt läsåtkomst.',
     permissions: [
+      'customer_contracts.register',
+      'poa.write',
+      'switching.write',
       'customers.read',
       'contracts.read',
       'documents.read',
@@ -512,8 +549,12 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
   },
   sales_manager: {
     label: 'Sälj',
-    description: 'Kommersiell roll för intag, kundkort och avtal, men inte drift av switch/metering.',
+    description: 'Kommersiell roll för intag, kundkort och avtal. Skickar signeringslänkar och startar leverantörsbyten, men ändrar inte priser eller mallar.',
     permissions: [
+      'customer_contracts.register',
+      'contracts.write',
+      'poa.write',
+      'switching.write',
       'users.read',
       'customers.read',
       'customers.write',

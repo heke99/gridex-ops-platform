@@ -106,7 +106,7 @@ describe('"skapa avtal" with an uploaded agreement', () => {
   it('checks the permission first and registers the fullmakt after the import, bound to the contract', async () => {
     const result = await create(SWITCH) as URLSearchParams
     expect(steps()).toEqual(['permission', 'create', 'import', 'fullmakt'])
-    expect(io.steps[0]).toMatchObject({ company: 'company-a', permissions: ['masterdata.write'] })
+    expect(io.steps[0]).toMatchObject({ company: 'company-a', permissions: ['masterdata.write', 'poa.write'] })
     expect(io.steps[3]).toMatchObject({ companyId: 'company-a', customerId: 'customer-a', contractId: 'contract-a', siteId: 'site-a', actorUserId: 'staff-a',
       choice: { scopes: ['supplier_switch'], validFrom: '2026-12-20', validTo: '2027-12-19', sendWholeAgreement: false },
       document: { storagePath: 'path/avtal.pdf', sha256: 'a'.repeat(64), authorizationDocumentId: 'document-a', fileName: 'avtal.pdf' } })

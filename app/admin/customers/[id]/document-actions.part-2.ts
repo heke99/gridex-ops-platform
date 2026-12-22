@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache'
 
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { isPlatformAdminContext, requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
-import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
+import { MASTERDATA_PERMISSIONS, REGISTER_POA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 
 import { supabaseService } from '@/lib/supabase/service'
 import { assertContractTenant, assertCustomerSiteTenant } from '@/lib/tenant/entityGuards'
@@ -74,7 +74,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
   _previousState: UploadCustomerAuthorizationDocumentActionState,
   formData: FormData
 ): Promise<UploadCustomerAuthorizationDocumentActionState> {
-  const guard = await requireAdminActionAccess([MASTERDATA_PERMISSIONS.WRITE])
+  const guard = await requireAdminActionAccess([...REGISTER_POA_PERMISSIONS])
   // Plan §11 decision 4: company staff upload fullmakter from the customer card too. Platform
   // admins keep the full form; company staff upload a fullmakt only, and what continues
   // after it runs through the held-work unblock below (decision 3), not the platform
@@ -176,7 +176,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
     actionContext = await requireCustomerDocumentActionContext(customerId, guard)
     // The permission is resolved again in the customer's own company: a permission held in
     // another company never counts here.
-    await requireCompanyOperationalActionAccess(actionContext.companyId, [MASTERDATA_PERMISSIONS.WRITE])
+    await requireCompanyOperationalActionAccess(actionContext.companyId, [...REGISTER_POA_PERMISSIONS])
     await assertCustomerSiteTenant({ companyId: actionContext.companyId, customerId, siteId })
     if (companyStaff && documentType !== 'power_of_attorney') {
       throw new Error('Från kundkortet kan bolagets handläggare ladda upp fullmakter.')

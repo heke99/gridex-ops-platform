@@ -1,5 +1,6 @@
 import {
   CUSTOMER_DETAIL_LAYOUT_READ,
+  EDIEL_TRUST_ADMIN_REQUIREMENT,
   type AdminPageKey,
   type PermissionRequirement,
 } from '@/lib/admin/accessModel'
@@ -123,8 +124,8 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/ediel/bilateral-prodat-sources': allOf('communication.read', 'contracts.read', 'metering.read'),
   '/admin/ediel/brp-bortfall': allOf('communication.read'),
   '/admin/ediel/business-incidents': allOf('communication.read'),
-  '/admin/ediel/certificate-trust': allOf('communication.write'),
-  '/admin/ediel/certificate-trust/certificates': allOf('communication.write'),
+  '/admin/ediel/certificate-trust': allOf(...EDIEL_TRUST_ADMIN_REQUIREMENT.allOf),
+  '/admin/ediel/certificate-trust/certificates': allOf(...EDIEL_TRUST_ADMIN_REQUIREMENT.allOf),
   '/admin/ediel/certificates': platform,
   '/admin/ediel/certification': platform,
   '/admin/ediel/contract-originals': allOf('communication.read', 'customers.read', 'contracts.read'),
@@ -166,7 +167,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/ediel/test-center/invoice-test': platform,
   '/admin/ediel/test-center/metering-to-invoice': platform,
   '/admin/ediel/test-center/metering-to-invoice/trace/[edielMessageId]': platform,
-  '/admin/ediel/transport-exception-alarms': allOf('communication.write'),
+  '/admin/ediel/transport-exception-alarms': allOf(...EDIEL_TRUST_ADMIN_REQUIREMENT.allOf),
   '/admin/ediel/unresolved': platform,
 
   '/admin/electricity-suppliers': platform,

@@ -1,6 +1,7 @@
 // finding: GDPR-ERASE-01 (ägarbeslut 2026-12-02, docs/gdpr/erasure-flow.md)
 // customers.erasure.execute ges bara handläggare och administratörer; den
 // nativa personalprofilen (20261203020010) är identisk med TS-modellen.
+import { applyOwnerDecisionRoleProfiles } from './helpers/staffRoleProfiles'
 import { describe, expect, it } from 'vitest'
 import { getRoleProfilePermissions, ROLE_PERMISSION_PROFILES } from '@/lib/admin/accessModel'
 import { getAdminNavigationGroups } from '@/lib/admin/navigation'
@@ -34,6 +35,7 @@ describe('GDPR-ERASE-01: behörigheten customers.erasure.execute', () => {
     await db.exec((await import('node:fs')).readFileSync('supabase/migrations/20261203100000_company_billing_settings_command.sql', 'utf8'))
     // V2-ED-DDQ: energidelningsprofilen läggs till additivt.
     await db.exec((await import('node:fs')).readFileSync('supabase/migrations/20261208700100_ediel_energy_sharing_staff_role_profile.sql', 'utf8'))
+    await applyOwnerDecisionRoleProfiles(db)
     const granted = await db.query<{ role_key: string }>(
       `select role_key from public.role_permissions where permission_key = 'customers.erasure.execute' order by role_key`)
     expect(granted.rows.map((row) => row.role_key)).toEqual([...HANDLERS].sort())

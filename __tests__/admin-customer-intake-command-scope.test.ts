@@ -56,7 +56,8 @@ const companyContext = (companyId: string | null, isPlatformAdmin: boolean, perm
 
 const setContext = (context: ReturnType<typeof companyContext>) => {
   fixture.access.mockImplementation(async (requirement: unknown) => {
-    expect(requirement).toEqual({ allOf: ['customers.write'] })
+    // Importen kräver customers.write; en enskild kund får även den registrera som får registrera kundavtal.
+    expect([{ allOf: ['customers.write'] }, { anyOf: ['customers.write', 'customer_contracts.register'] }]).toContainEqual(requirement)
     if (!context.isPlatformAdmin && !context.permissions.includes('customers.write')) throw new Error('Forbidden')
     return context
   })
