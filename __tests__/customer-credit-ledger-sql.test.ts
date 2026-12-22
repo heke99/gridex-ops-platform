@@ -77,6 +77,16 @@ async function withdraw(target: string) {
 }
 const decide = (refund: string, status: 'paid' | 'cancelled') => db.query(`update public.customer_refunds set status = $2, paid_on = case when $2 = 'paid' then current_date end, decided_by = $3, decided_by_label = 'Anna', decided_at = clock_timestamp(),
   decision_note = 'Beslut' where id = $1`, [refund, status, staff])
+const reopen = async (refund: string, o: { actor?: string; note?: string; owner?: string } = {}) => (await asRole<{ r: Json }>(db, 'service_role', 'select public.gridex_reopen_customer_refund_v1($1,$2,$3,$4,$5) r',
+  [company, o.owner ?? customer, refund, o.actor ?? staff, o.note ?? 'Kunden hörde av sig']))[0].r
+/** The refusal, with the transaction usable afterwards. */
+async function refusal(work: () => Promise<unknown>): Promise<string | null> {
+  await db.exec('savepoint attempt')
+  try { await work(); return null } catch (error) {
+    await db.exec(`rollback to savepoint attempt; reset role; select set_config('request.jwt.claims', '', false)`)
+    return (error as Error).message
+  }
+}
 const refunds = async () => (await rows<{ id: string; amount: number; status: string }>('select id, amount_inc_vat::float amount, status from public.customer_refunds where customer_id = $1 order by created_at, id', [customer]))
 const amounts = async () => (await refunds()).map(r => `${r.amount} ${r.status}`)
 const states = async () => (await asRole<{ remaining_inc_vat: string; deduction_state: string }>(db, 'service_role', 'select * from public.gridex_customer_credit_balance_v2($1,$2)', [company, customer]))
@@ -90,6 +100,8 @@ beforeAll(async () => {
   await insertFixture(db, 'public.companies', { id: company, name: 'Bolag', slug: 'bolag', status: 'active', is_active: true, is_paused: false })
   await insertFixture(db, 'public.customers', { id: customer, company_id: company, customer_type: 'private', status: 'active' })
   await insertFixture(db, 'auth.users', { id: staff, email: 'staff@example.test' })
+  await db.exec(`create or replace function public.gridex_actor_has_company_permission(p_actor_user_id uuid, p_company_id uuid, p_permission text) returns boolean language sql stable security definer set search_path = pg_catalog as
+    $$ select p_company_id = '${company}' and p_actor_user_id = '${staff}' and p_permission = 'billing_adjustment.full_credit_decide' $$`)
 }, 300000)
 afterAll(async () => { await db?.close() })
 beforeEach(async () => { await db.exec('begin') })
@@ -196,6 +208,82 @@ describe('refund and credit amounts', () => {
   })
 })
 
+describe('a cancelled refund can be opened again', () => {
+  it('on a paid invoice, once, by staff with the right, with a reason and in the log', async () => {
+    await contract(oldContract, 'terminated')
+    await creditNote(await invoice(oldContract, 1000, { status: 'paid' }), 500)
+    await job()
+    const refund = (await refunds())[0].id
+    await decide(refund, 'cancelled')
+    await db.query(`update public.customer_operation_tasks set status = 'cancelled' where task_type = 'customer_refund'`)
+    expect(await refusal(() => reopen(refund, { actor: customer }))).toBe('customer_refund_forbidden')
+    expect(await refusal(() => reopen(refund, { note: ' ' }))).toBe('customer_refund_input_invalid')
+    expect(await refusal(() => reopen(refund, { owner: id(8) }))).toBe('customer_refund_source_missing')
+    expect(await reopen(refund)).toEqual({ refundId: refund, status: 'open', amountIncVat: '500.00', existing: false })
+    expect(await reopen(refund)).toEqual({ refundId: refund, status: 'open', amountIncVat: '500.00', existing: true })
+    expect(await rows(`select old_values->>'note' was, metadata->>'note' note, actor_user_id actor from public.audit_logs where action = 'customer_refund.reopened'`)).toEqual([{ was: 'Beslut', note: 'Kunden hörde av sig', actor: staff }])
+    expect(await rows(`select status, title from public.customer_operation_tasks where task_type = 'customer_refund'`)).toEqual([{ status: 'open', title: 'Betala tillbaka 500,00 kr till kunden' }])
+    expect(await job()).toBe(0)
+    await decide(refund, 'paid')
+    expect(await refusal(() => reopen(refund))).toBe('customer_refund_state_changed')
+  })
+
+  it('with what is left after a deduction, and not at all when everything is used', async () => {
+    await contract(oldContract, 'terminated')
+    await creditNote(await invoice(oldContract, 1000, { status: 'paid' }), 500)
+    await job()
+    const refund = (await refunds())[0].id
+    await decide(refund, 'cancelled')
+    await contract(newContract, 'active')
+    await send(await invoice(newContract, 200, { status: 'draft' }))
+    await db.exec('savepoint part')
+    expect(await reopen(refund)).toMatchObject({ amountIncVat: '300.00' })
+    await db.exec('rollback to savepoint part')
+    await send(await invoice(newContract, 900, { status: 'draft' }))
+    expect(await refusal(() => reopen(refund))).toBe('customer_refund_nothing_left')
+    expect(await amounts()).toEqual(['500 cancelled'])
+  })
+
+  it('after a withdrawal, only for its own invoices and never twice with a refund of a credit note', async () => {
+    await contract(oldContract, 'active')
+    const first = await invoice(oldContract, 1000, { status: 'paid' })
+    await withdraw(oldContract)
+    await decide((await refunds())[0].id, 'cancelled')
+    const second = await invoice(oldContract, 300)
+    await pay(second)
+    await decide((await refunds())[1].id, 'cancelled')
+    await creditNote(first, 200)
+    expect(await amounts()).toEqual(['1000 cancelled', '300 cancelled', '200 open'])
+    const [whole, later] = await refunds()
+    expect(await reopen(whole.id)).toMatchObject({ amountIncVat: '800.00' })
+    expect(await reopen(later.id)).toMatchObject({ amountIncVat: '300.00' })
+  })
+
+  it('for a credit note whose amount was left out when the rest of the withdrawn invoice was paid back', async () => {
+    await contract(oldContract, 'cancelled')
+    const bill = await invoice(oldContract, 800)
+    await creditNote(bill, 250)
+    await job()
+    await withdraw(oldContract)
+    await pay(bill)
+    expect(await amounts()).toEqual(['250 open', '550 open'])
+    const [credit] = await refunds()
+    await decide(credit.id, 'cancelled')
+    expect(await reopen(credit.id)).toMatchObject({ amountIncVat: '250.00' })
+  })
+
+  it('for a manual line that fitted on no invoice', async () => {
+    const line = next(), refund = next()
+    await contract(oldContract, 'terminated')
+    await insertFixture(db, 'gridex_invoice_groups.manual_invoice_lines', { id: line, company_id: company, customer_id: customer, customer_contract_id: oldContract, request_key: next(), kind: 'compensation', description: 'Avbrottsersättning', amount_ex_vat: -80, vat_rate: 0.25,
+      reason: 'Avbrott', status: 'refunded', created_by: staff, created_by_label: 'Anna', created_at: at.created_at, decided_by: id(4), decided_by_label: 'Bo', decided_at: at.created_at })
+    await insertFixture(db, 'public.customer_refunds', { id: refund, company_id: company, customer_id: customer, contract_id: oldContract, source_type: 'manual_invoice_line', source_id: line, amount_inc_vat: 100, currency: 'SEK', reason: 'Ersättning', invoice_ids: [], credit_note_ids: [],
+      status: 'cancelled', created_at: at.created_at, decided_by: staff, decided_by_label: 'Anna', decided_at: at.created_at, decision_note: 'Fel' })
+    expect(await reopen(refund)).toMatchObject({ amountIncVat: '100.00', existing: false })
+    expect(await rows(`select count(*)::int n from public.customer_operation_tasks where task_type = 'customer_refund' and status = 'open'`)).toEqual([{ n: 1 }])
+  })
+})
+
 /** mulberry32: the same seed gives the same chain. */
 const random = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0
@@ -275,6 +363,15 @@ describe('any chain keeps the customer\'s money', () => {
         expect((await refunds()).length, `seed ${seed}: ${log.join(', ')}, avbryt ${refund.amount} -> skapad på nytt`).toBe(before)
         return `avbryt ${refund.amount}`
       },
+      reopen: async () => {
+        const refund = pick((await refunds()).filter(r => r.status === 'cancelled'))
+        return refund ? `öppna ${refund.amount}${await openAgain(refund.id) ? ' nekas' : ''}` : null
+      },
+    }
+    const openAgain = async (refund: string) => {
+      const refused = await refusal(() => reopen(refund))
+      if (refused) expect(['customer_refund_nothing_left', 'customer_refund_already_open'], `seed ${seed}: ${log.join(', ')}`).toContain(refused)
+      return refused
     }
     const toPay = async (bill: Bill) => bill.amount - (await rows<{ taken: number }>(`select coalesce(-sum(amount_inc_vat), 0)::float taken from gridex_invoice_groups.single_credit_allocations
       where target_invoice_id = $1 and released_at is null`, [bill.key]))[0].taken
@@ -295,7 +392,7 @@ describe('any chain keeps the customer\'s money', () => {
       return total
     }
 
-    async function balanced() {
+    async function balanced(noneDeclined = false) {
       await db.exec('savepoint probe')
       const probe = await invoice(oldContract, 1_000_000, { status: 'draft' })
       const deductible = sum((await deductions(probe)).map(d => -Number(d.amountIncVat)))
@@ -307,11 +404,11 @@ describe('any chain keeps the customer\'s money', () => {
       const waiting = await waitingParts()
       expect(live + deductible + waiting, `${context}: för mycket`).toBeLessThanOrEqual(expected)
       // What staff declined is theirs to decide; nothing else may be missing.
-      expect(live + deductible + waiting + declined, `${context}: borttappat`).toBeGreaterThanOrEqual(expected)
+      expect(live + deductible + waiting + (noneDeclined ? 0 : declined), `${context}: borttappat`).toBeGreaterThanOrEqual(expected)
     }
 
     for (let step = 0; step < steps; step++) {
-      const weights = ['bill', 'bill', 'bill', 'pay', 'pay', 'pay', 'credit', 'credit', 'credit', 'cancelBill', 'cancelBill', 'withdraw', 'change', 'payOut', 'payOut', 'decline']
+      const weights = ['bill', 'bill', 'bill', 'pay', 'pay', 'pay', 'credit', 'credit', 'credit', 'cancelBill', 'cancelBill', 'withdraw', 'change', 'payOut', 'payOut', 'decline', 'reopen']
       const done = await actions[pick(weights)!]()
       if (!done) continue
       log.push(done)
@@ -319,6 +416,11 @@ describe('any chain keeps the customer\'s money', () => {
       expect(await job(), `seed ${seed}: ${log.join(', ')} -> jobbet är inte färdigt`).toBe(0)
       await balanced()
     }
+    // Every cancelled refund is opened again: then all the money is accounted for without what staff declined.
+    for (const refund of (await refunds()).filter(r => r.status === 'cancelled')) await openAgain(refund.id)
+    await job()
+    log.push('öppna alla')
+    await balanced(true)
     // Everything open is paid out: then nothing may be waiting, and nothing is paid twice.
     for (let round = 0; round < 10; round++) {
       const open = (await refunds()).filter(r => r.status === 'open')
@@ -329,19 +431,19 @@ describe('any chain keeps the customer\'s money', () => {
     expect((await refunds()).filter(r => r.status === 'open')).toEqual([])
     log.push('betala ut allt')
     expect(await waitingParts()).toBe(0)
-    await balanced()
+    await balanced(true)
     return log
   }
 
   const seeds = Array.from({ length: Number(process.env.LEDGER_SEEDS ?? 60) }, (_, n) => Number(process.env.LEDGER_FROM ?? 1) + n)
   it('over random chains', async () => {
     const used = new Set<string>()
-    // 165: a released part while the rest is being paid out.
-    for (const seed of [...seeds, 165]) {
+    // 165: a released part while the rest is being paid out. 5823: a cancelled part of a withdrawn invoice.
+    for (const seed of [...seeds, 165, 5823]) {
       await db.exec('savepoint chain')
       for (const line of await chain(seed, 14)) used.add(line.split(' ')[0])
       await db.exec('rollback to savepoint chain')
     }
-    expect([...used].sort()).toEqual(['avbryt', 'avsluta', 'betala', 'byt', 'faktura', 'kreditera', 'makulera', 'ångra'])
+    expect([...used].sort()).toEqual(['avbryt', 'avsluta', 'betala', 'byt', 'faktura', 'kreditera', 'makulera', 'ångra', 'öppna'])
   }, 600000)
 })
