@@ -190,7 +190,7 @@ describe('personens beslut', () => {
     // Fakturapartnerns senare status på den krediterade fakturan går fortfarande att spara.
     await onlyGuard('customer_invoices', () => rows(`update public.customer_invoices set status = 'credited' where billing_underlay_id = $1`, [ready]))
     // En misslyckad export av det krediterade underlaget kan inte köas om.
-    await seed(`insert into public.partner_exports(company_id, customer_id, billing_underlay_id, export_kind, target_system, status) values ($1, $2, $3, 'billing_underlay', 'partner', 'failed')`, [A, own.id, ready])
+    await seed(`insert into public.partner_exports(company_id, customer_id, billing_underlay_id, export_kind, target_system, status, adapter_key, payload_version) values ($1, $2, $3, 'billing_underlay', 'partner', 'failed', 'partner', 'v1')`, [A, own.id, ready])
     await onlyGuard('partner_exports', async () => {
       await expect(rows(`update public.partner_exports set status = 'queued' where billing_underlay_id = $1`, [ready])).rejects.toThrow('billing_underlay_replaced')
       await rows(`update public.partner_exports set status = 'cancelled' where billing_underlay_id = $1`, [ready])
@@ -277,7 +277,7 @@ describe('rättad mängd för en redan påbörjad import', () => {
   const taskId = () => one<{ id: string }>(`select id from public.customer_operation_tasks where task_type = 'billing_underlay_correction_review'`).then((row) => row.id)
   const decide = (task: unknown, decision: string, reference: string | null = null) => service<Row>(
     'select public.gridex_decide_billing_underlay_correction_v1($1, $2, $3, $4, $5, $6) r', [A, task, ACTOR, decision, 'Kunden är informerad', reference])
-  const exported = (id: string, status = 'queued') => rows(`insert into public.partner_exports(company_id, customer_id, billing_underlay_id, target_system, status) values ($1, $2, $3, 'partner', $4)`, [A, own.id, id, status])
+  const exported = (id: string, status = 'queued') => rows(`insert into public.partner_exports(company_id, customer_id, billing_underlay_id, target_system, status, adapter_key, payload_version) values ($1, $2, $3, 'partner', $4, 'partner', 'v1')`, [A, own.id, id, status])
   const imported = () => manual({ billing_period_start: '2026-11-01', billing_period_end: '2026-11-30', readiness_status: 'ready' })
 
   it.each([

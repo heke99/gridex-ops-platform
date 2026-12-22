@@ -80,7 +80,7 @@ describe('underlaget är redan fakturerat, exporterat eller låst', () => {
   const cases: [string, string, (id: string) => Promise<unknown>][] = [
     ['fakturautkast', 'invoiced', (id) => seed(`insert into public.customer_invoices(company_id, customer_id, billing_underlay_id, invoice_reference, partner_invoice_reference, status) values ($1, $2, $3, 'r', 'r', 'draft')`, [A, own.id, id])],
     ['fakturarad', 'invoiced', (id) => seed(`insert into public.invoice_export_items(company_id, export_run_id, billing_underlay_id) values ($1, $2, $3)`, [A, RUN, id])],
-    ['export till partner', 'exported', (id) => seed(`insert into public.partner_exports(company_id, customer_id, billing_underlay_id, target_system) values ($1, $2, $3, 'partner')`, [A, own.id, id])],
+    ['export till partner', 'exported', (id) => seed(`insert into public.partner_exports(company_id, customer_id, billing_underlay_id, target_system, adapter_key, payload_version) values ($1, $2, $3, 'partner', 'partner', 'v1')`, [A, own.id, id])],
     ['klar rad i en exportkörning', 'exported', (id) => seed(`insert into public.billing_export_run_items(company_id, billing_export_run_id, billing_underlay_id, status) values ($1, $2, $3, 'ready')`, [A, RUN, id])],
     ['låst underlag', 'locked', (id) => seed('update public.billing_underlays set invoice_export_locked_at = now() where id = $1', [id])],
     ['låst pris', 'locked', (id) => seed(`insert into public.pricing_runs(company_id, billing_underlay_id, status) values ($1, $2, 'locked')`, [A, id])],
@@ -151,7 +151,7 @@ describe('samtidighet och ordning', () => {
       await db.exec(`alter table ${table} disable trigger user; alter table ${table} enable trigger billing_underlay_replaced_guard`)
       try { return await db.query(sql, params) } finally { await db.exec(`alter table ${table} enable trigger user`) }
     }
-    await expect(as(`insert into public.partner_exports(company_id, customer_id, billing_underlay_id, target_system) values ($1, $2, $3, 'partner')`, [A, own.id, ready])).rejects.toMatchObject(refused)
+    await expect(as(`insert into public.partner_exports(company_id, customer_id, billing_underlay_id, target_system, adapter_key, payload_version) values ($1, $2, $3, 'partner', 'partner', 'v1')`, [A, own.id, ready])).rejects.toMatchObject(refused)
     await expect(as(`insert into public.billing_export_run_items(company_id, billing_export_run_id, billing_underlay_id, status) values ($1, $2, $3, 'ready')`, [A, RUN, ready])).rejects.toMatchObject(refused)
     await expect(as(`insert into public.customer_invoices(company_id, customer_id, billing_underlay_id, invoice_reference) values ($1, $2, $3, 'r')`, [A, own.id, ready])).rejects.toMatchObject(refused)
     await expect(as(`insert into public.invoice_export_items(company_id, export_run_id, billing_underlay_id) values ($1, $2, $3)`, [A, RUN, ready])).rejects.toMatchObject(refused)
@@ -247,7 +247,7 @@ describe('importerade och manuella underlag', () => {
     await deliver(daily(1, 10, 4))
     expect(await underlay(imported)).toMatchObject({ status: 'pending', total_kwh: 500, billing_block_reason: 'billing_underlay_correction_review_required', metadata: { billing_correction_review: { previousStatus: 'validated' } } })
     expect(await tasks()).toMatchObject([{ reason: 'partial', existing: imported, was: 500, now: 40 }])
-    await expect(db.query(`insert into public.partner_exports(company_id, customer_id, billing_underlay_id, target_system) values ($1, $2, $3, 'partner')`, [A, own.id, imported])).rejects.toThrow('billing_underlay_correction_review_required')
+    await expect(db.query(`insert into public.partner_exports(company_id, customer_id, billing_underlay_id, target_system, adapter_key, payload_version) values ($1, $2, $3, 'partner', 'partner', 'v1')`, [A, own.id, imported])).rejects.toThrow('billing_underlay_correction_review_required')
     // När hela månaden finns som kvalificerade mätvärden ersätter månadsunderlaget den inaktuella importen.
     await deliver(daily(11, 30, 4))
     const [ready] = await calculate([month])
