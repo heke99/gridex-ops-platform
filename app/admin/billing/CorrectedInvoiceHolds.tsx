@@ -18,7 +18,7 @@ export default function CorrectedInvoiceHolds({ holds }: { holds: CorrectedInvoi
       <p className="mt-1 text-slate-600">
         {holds.length === 1 ? 'Fakturan bygger' : 'Fakturorna bygger'} på en mängd som har rättats och ingår inte i nästa fakturafil. Övriga fakturor påverkas inte.
         {groups < holds.length ? ' Makulera utkastet från uppgiften och beräkna månaden på nytt.' : ''}
-        {groups > 0 ? ' En utfärdad samlingsfaktura hålls hel tills du har avgjort om den står fast eller är krediterad.' : ''}
+        {groups > 0 ? ' En utfärdad samlingsfaktura hålls hel. Den kan lämnas i en fil igen bara om du avgör att den står fast.' : ''}
       </p>
       <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200">
         {holds.map((hold) => (
