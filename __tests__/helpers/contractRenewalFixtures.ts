@@ -1,4 +1,7 @@
 // QB23: shared fixtures of the contract renewal notice tests.
+import { buildAgreementSummary } from '@/lib/customer-contracts/agreementSummary'
+import { priceCustomerKind } from '@/lib/customer-contracts/customerPriceText'
+import { summaryInput } from './agreementSummaryFixture'
 import type { ContractNoticeSource, DueContractNotice, NoticeCompanyContact } from '@/lib/contract-renewals/types'
 
 export function noticeRow(extra: Partial<ContractNoticeSource> = {}): ContractNoticeSource {
@@ -32,4 +35,16 @@ export function dueRow(extra: Partial<DueContractNotice> = {}): DueContractNotic
     notice_id: null, notice_status: null, operator_task_id: null,
     ...extra,
   }
+}
+
+/** The contract's statutory summary as loadAgreementSummary builds it from the same contract. */
+export function noticeAgreement(row: ContractNoticeSource) {
+  return buildAgreementSummary(summaryInput({
+    customerKind: priceCustomerKind(row.customer_type),
+    company: { name: CONTACT.companyName, phone: CONTACT.phone, website: CONTACT.url, email: CONTACT.email },
+    contract: { contractType: row.contract_type, startsOn: row.supply_start_on, actualStartOn: row.supply_started ? row.supply_start_on : null,
+      endsOn: row.source === 'fixed_term' ? row.term_end_on : null, bindingMonths: row.binding_months, noticeDays: row.notice_days,
+      noticeMonths: row.notice_months, automaticRenewal: row.source === 'renewing' },
+    ...(row.contract_type === 'fixed' ? { pricingSnapshot: { vat_rate: 0.25, fixed_price_ore_per_kwh: row.fixed_price_ore_per_kwh } } : {}),
+  }))
 }

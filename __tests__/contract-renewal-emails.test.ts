@@ -111,8 +111,8 @@ describe('N11/N14: the notice of a new price reads as one', () => {
     const order = ['Pris och villkor efter bindningstiden', 'Din rätt att säga upp avtalet', 'Om du inte gör något', 'Avtalssammanfattning']
     const at = order.map((heading) => rendered.html.indexOf(`<h3>${heading}</h3>`))
     expect(at.every((position, index) => position > (at[index - 1] ?? -1))).toBe(true)
-    expect(rendered.html).toContain('<p style="white-space:pre-line">Elleverantör: ')
-    expect(rendered.text).toMatch(/AVTALSSAMMANFATTNING\nElleverantör: .*\nElavtal: /)
+    expect(rendered.html).toContain('<p style="white-space:pre-line">Elavtal: ')
+    expect(rendered.text).toMatch(/AVTALSSAMMANFATTNING\nElavtal: .*\nElhandlare: /)
   })
 })
 

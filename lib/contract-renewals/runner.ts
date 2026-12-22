@@ -24,6 +24,7 @@ import {
   recordContractNotice,
   type PendingEndNoticeReceipt,
 } from './db'
+import { loadNoticeAgreement } from './agreement'
 import { buildContractNoticeFacts } from './facts'
 import { closeContractNoticeTask, ensureContractNoticeTask } from './operatorTask'
 import { loadLockedRenewalPrice, statedRenewalPrice, type RenewalPriceDecision } from './renewalPrice'
@@ -59,6 +60,7 @@ export type ContractRenewalRunnerDeps = {
   listPendingReceipts: typeof listPendingEndNoticeReceipts
   recordNotice: typeof recordContractNotice
   readContact: (companyId: string) => Promise<NoticeCompanyContact>
+  loadAgreement: typeof loadNoticeAgreement
   senderVerified: typeof companySenderVerified
   loadTemplate: typeof loadNoticeTemplate
   sendNotice: typeof sendContractNoticeEmail
@@ -84,6 +86,7 @@ export const defaultContractRenewalRunnerDeps: ContractRenewalRunnerDeps = {
   recordLegalEvent: recordCustomerLegalEvent,
   runPriceStep: runContractRenewalPriceStep,
   loadRenewalPrice: getRenewalPriceDecision,
+  loadAgreement: loadNoticeAgreement,
 }
 
 const STALE_LIMIT = 500
@@ -166,7 +169,7 @@ export async function processDueContractNotice(deps: ContractRenewalRunnerDeps, 
   if (row.source !== 'renewing' && row.kind !== 'term_end_reminder') throw new Error('contract_renewal_notice_kind_source_mismatch')
   const contact = await cache.contact(row.company_id)
   const renewalPrice = await loadLockedRenewalPrice(deps.loadRenewalPrice, row)
-  const facts = buildContractNoticeFacts({ row, kind: row.kind, contact, renewalPrice })
+  const facts = buildContractNoticeFacts({ row, kind: row.kind, contact, renewalPrice, agreement: await deps.loadAgreement(row) })
   const channel = agreedEmailChannel(row)
   const template = checkNoticeTemplate(row.kind, await cache.template(row.company_id, row.kind))
   const usesFollowOn = facts.ok ? facts.facts.priceModel === 'follow_on' : row.source === 'fixed_term'

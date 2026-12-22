@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildContractNoticeFacts, swedishLongDate } from '@/lib/contract-renewals/facts'
 import type { ContractNoticeKind, ContractNoticeSource } from '@/lib/contract-renewals/types'
-import { CONTACT, FOLLOW_ON, noticeRow } from './helpers/contractRenewalFixtures'
+import { CONTACT, FOLLOW_ON, noticeAgreement, noticeRow } from './helpers/contractRenewalFixtures'
 import { lockedRenewalPrice, statedRenewalPrice, type LockedRenewalPrice, type RenewalPriceDecision } from '@/lib/contract-renewals/renewalPrice'
 import {
   agreedEmailChannel,
@@ -18,6 +18,7 @@ import {
 import { CONTRACT_END_INFORMATION_DEFAULT_TEMPLATE, CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES, PREVIOUS_CONTRACT_END_INFORMATION_DEFAULT_TEMPLATE } from '@/lib/email/contractRenewalEmails'
 import { renderEmailTemplate } from '@/lib/email/templateRenderer'
 
+const AGREEMENT = noticeAgreement(noticeRow())
 const REASON = 'Våra inköpskostnader för el har ökat.'
 
 function lockedPrice(overrides: Partial<RenewalPriceDecision> = {}) {
@@ -31,7 +32,7 @@ function lockedPrice(overrides: Partial<RenewalPriceDecision> = {}) {
 }
 
 function facts(row: ContractNoticeSource, kind: ContractNoticeKind, contact = CONTACT, renewalPrice?: LockedRenewalPrice) {
-  const result = buildContractNoticeFacts({ row, kind, contact, renewalPrice })
+  const result = buildContractNoticeFacts({ row, kind, contact, renewalPrice, agreement: noticeAgreement(row) })
   if (!result.ok) throw new Error(`facts failed: ${result.reasons.join(',')}`)
   return result.facts
 }
@@ -58,7 +59,7 @@ describe('notice facts', () => {
     expect(f.variables.termination_text).toContain('kostnadsfritt för konsumenter och små företag att byta elleverantör')
     expect(f.variables.termination_text).toContain('inget fast pris, så ingen brytavgift')
     expect(f.variables.termination_text).toContain('e-post kundservice@alpha.example.invalid')
-    expect(f.variables.terms_summary_text).toContain('Uppsägningstid: 1 månad.')
+    expect(f.variables.terms_summary_text).toContain('Uppsägningstiden är 1 månad.')
   })
 
   it('renewing fixed price: the locked new price, never the expired fixed price; break fee only before the binding end (8 §)', () => {
@@ -124,19 +125,19 @@ describe('notice facts', () => {
       monthly_fee_sek: null, spot_markup_ore_per_kwh: null }), kind: 'binding_end_notice', contact: { ...CONTACT, email: null, phone: null } })
     expect(missing).toEqual({ ok: false, reasons: expect.arrayContaining(['customer_name_missing', 'contract_reference_missing',
       'company_contact_missing', 'company_phone_missing', 'price_unknown', 'notice_period_unknown']) })
-    expect(buildContractNoticeFacts({ row: noticeRow({ contract_type: 'fixed' }), kind: 'binding_end_notice', contact: CONTACT }))
+    expect(buildContractNoticeFacts({ row: noticeRow({ contract_type: 'fixed' }), kind: 'binding_end_notice', contact: CONTACT, agreement: AGREEMENT }))
       .toEqual({ ok: false, reasons: ['renewal_price_unresolved'] })
     // The follow-on product never substitutes for the renewal price of a renewing fixed-price contract.
-    expect(buildContractNoticeFacts({ row: noticeRow({ contract_type: 'fixed', ...FOLLOW_ON }), kind: 'binding_end_notice', contact: CONTACT }))
+    expect(buildContractNoticeFacts({ row: noticeRow({ contract_type: 'fixed', ...FOLLOW_ON }), kind: 'binding_end_notice', contact: CONTACT, agreement: AGREEMENT }))
       .toEqual({ ok: false, reasons: ['renewal_price_unresolved'] })
-    expect(buildContractNoticeFacts({ row: noticeRow({ contract_type: 'portfolio' }), kind: 'binding_end_notice', contact: CONTACT }))
+    expect(buildContractNoticeFacts({ row: noticeRow({ contract_type: 'portfolio' }), kind: 'binding_end_notice', contact: CONTACT, agreement: AGREEMENT }))
       .toEqual({ ok: false, reasons: ['contract_type_unsupported'] })
   })
 
   it('a renewal term other than the binding goes to review unless staff confirm tills vidare', () => {
     const row = noticeRow({ auto_renew_term_months: 24 })
-    expect(buildContractNoticeFacts({ row, kind: 'binding_end_notice', contact: CONTACT })).toEqual({ ok: false, reasons: ['renewal_term_conflict'] })
-    expect(buildContractNoticeFacts({ row, kind: 'binding_end_notice', contact: CONTACT, renewalTermConfirmed: true }).ok).toBe(true)
+    expect(buildContractNoticeFacts({ row, kind: 'binding_end_notice', contact: CONTACT, agreement: AGREEMENT })).toEqual({ ok: false, reasons: ['renewal_term_conflict'] })
+    expect(buildContractNoticeFacts({ row, kind: 'binding_end_notice', contact: CONTACT, renewalTermConfirmed: true, agreement: AGREEMENT }).ok).toBe(true)
   })
 
   it('every default template renders every kind with the built facts and carries the 11 § and 15 § facts', () => {
@@ -184,7 +185,7 @@ describe('N13: VAT by customer type', () => {
 
   it('stops when the VAT or the customer type is unknown, and when a follow-on price does not say how VAT is included', () => {
     const reasons = (row: ContractNoticeSource, kind: ContractNoticeKind = 'binding_end_notice') => {
-      const result = buildContractNoticeFacts({ row, kind, contact: CONTACT })
+      const result = buildContractNoticeFacts({ row, kind, contact: CONTACT, agreement: AGREEMENT })
       return result.ok ? [] : result.reasons
     }
     expect(reasons(noticeRow({ vat_rate: null }))).toEqual(['vat_rate_unknown'])
@@ -203,7 +204,7 @@ describe('N14 and N11: reason, right to terminate and the contract summary', () 
   const fixed = noticeRow({ contract_type: 'fixed', fixed_price_ore_per_kwh: 89.5 })
 
   it('a new price without the reason the company stated is never sent', () => {
-    expect(buildContractNoticeFacts({ row: fixed, kind: 'binding_end_notice', contact: CONTACT, renewalPrice: lockedPrice({ price_change_reason: null }) }))
+    expect(buildContractNoticeFacts({ row: fixed, kind: 'binding_end_notice', contact: CONTACT, renewalPrice: lockedPrice({ price_change_reason: null }), agreement: AGREEMENT }))
       .toEqual({ ok: false, reasons: ['price_change_reason_missing'] })
   })
 
@@ -237,7 +238,7 @@ describe('N14 and N11: reason, right to terminate and the contract summary', () 
       .toContain('den tidigare fasta andelen (60 %) får månadens medelspotpris för elområde SE3 inkl. moms')
     expect(statedRenewalPrice(variable)).toMatchObject({ renewal_price: { spot_markup_ore_per_kwh: 0, monthly_fee_sek: 0 } })
     // Without a locked price nothing is written; a mix without a fixed share is left to staff.
-    expect(buildContractNoticeFacts({ row: mix, kind: 'binding_end_notice', contact: CONTACT })).toEqual({ ok: false, reasons: ['renewal_price_unresolved'] })
+    expect(buildContractNoticeFacts({ row: mix, kind: 'binding_end_notice', contact: CONTACT, agreement: AGREEMENT })).toEqual({ ok: false, reasons: ['renewal_price_unresolved'] })
   })
 
   it('states the reason, the other terms, the right to terminate and how, and what happens without an answer', () => {
@@ -254,21 +255,28 @@ describe('N14 and N11: reason, right to terminate and the contract summary', () 
   it('the summary carries every item of EIFS 2024:2 3 kap. 8 §', () => {
     const summary = facts(fixed, 'binding_end_notice', CONTACT, lockedPrice()).variables.terms_summary_text.split('\n')
     expect(summary).toEqual(expect.arrayContaining([
-      'Elleverantör: Alpha El, telefon 010-123 45 67, webbplats https://alpha.example.invalid.',
-      'Leveransstart: leveransen började 1 mars 2026.',
-      'Avtalstid: Fast elpris med 12 månaders bindningstid. Efter bindningstiden gäller avtalet tills vidare med ett nytt fast pris.',
-      'Förlängning: säger du inte upp avtalet fortsätter det tills vidare från och med 1 mars 2027, utan ny bindningstid.',
-      'Information om våra priser: https://alpha.example.invalid och vår kundtjänst.',
+      expect.stringMatching(/^Elhandlare: Alpha El\. Organisationsnummer: /),
+      'Kundtjänst: Telefon: 010-123 45 67. E-post: kundservice@alpha.example.invalid. Webbplats: https://alpha.example.invalid.',
+      'Leveransstart: 1 mars 2026 (bekräftad).',
+      'Avtalstid: Tills vidare, med 12 månader bindningstid från leveransstart (till och med 28 februari 2027).',
+      'Förlängning: Säger du inte upp avtalet fortsätter det tills vidare från och med 1 mars 2027, utan ny bindningstid.',
+      'Här hittar du våra priser: På https://alpha.example.invalid och hos kundtjänst.',
     ]))
-    expect(summary.join(' ')).toContain('Uppsägningstid: 1 månad.')
-    expect(summary.join(' ')).toContain('därefter tas ingen brytavgift ut')
-    expect(facts(noticeRow({ supply_started: false }), 'binding_end_notice').variables.terms_summary_text)
-      .toContain('Leveransstart: leveransen är planerad att börja 1 mars 2026.')
+    const text = summary.join(' ')
+    expect(text).toContain('Uppsägningstiden är 1 månad.')
+    expect(text).toContain('Därefter är uppsägningen avgiftsfri.')
+    expect(text).toContain('Du har rätt att byta elleverantör kostnadsfritt.')
+    // Never the signed price as if it still applied: only the price after the end.
+    expect(text).toContain('Pris efter bindningstiden: Fast elpris: fast elpris 112,375 öre/kWh inkl. moms')
+    expect(text).not.toMatch(/Totalpris|Prisets delar|Pristyp|111,875/)
+    expect(facts(noticeRow({ supply_started: false }), 'binding_end_notice').variables.terms_summary_text).toContain('Leveransstart: 1 mars 2026 (planerad).')
+    expect(buildContractNoticeFacts({ row: noticeRow(), kind: 'binding_end_notice', contact: CONTACT, agreement: null }))
+      .toEqual({ ok: false, reasons: ['agreement_summary_unavailable'] })
   })
 
   it('missing summary facts stop the notice and say what to fill in, never an invented value', () => {
     for (const kind of ['binding_end_notice', 'renewal_confirmation'] as const) {
-      const result = buildContractNoticeFacts({ row: noticeRow({ supply_start_on: null }), kind, contact: { ...CONTACT, phone: null, url: null } })
+      const result = buildContractNoticeFacts({ row: noticeRow({ supply_start_on: null }), kind, contact: { ...CONTACT, phone: null, url: null }, agreement: AGREEMENT })
       expect(result).toEqual({ ok: false, reasons: ['company_phone_missing', 'company_website_missing', 'supply_start_unknown'] })
     }
     expect(noticeReasonText(['company_phone_missing'])).toBe('bolagets telefonnummer saknas; fyll i det under Bolagsinställningar')

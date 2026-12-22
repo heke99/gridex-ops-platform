@@ -3,6 +3,9 @@
 // linked to the task and is never sent twice for the same contract and end date.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('server-only', () => ({}))
+
+
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 vi.mock('@/lib/email/withdrawalLateNotice', () => ({ readCustomerServiceContact: vi.fn() }))
 vi.mock('@/lib/email/sendCompanyEmail', () => ({ sendCompanyEmail: vi.fn() }))
@@ -18,7 +21,7 @@ import {
 } from '@/lib/contract-renewals/staff'
 import { CONTRACT_END_INFORMATION_DEFAULT_TEMPLATE, CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES } from '@/lib/email/contractRenewalEmails'
 import type { ContractNoticeSourceWithHistory, DueContractNotice } from '@/lib/contract-renewals/types'
-import { CONTACT, FOLLOW_ON, dueRow, noticeRow } from './helpers/contractRenewalFixtures'
+import { CONTACT, FOLLOW_ON, dueRow, noticeAgreement, noticeRow } from './helpers/contractRenewalFixtures'
 
 const COMPANY = noticeRow().company_id
 const OTHER_COMPANY = '00000000-0000-4000-8000-0000000000b1'
@@ -49,6 +52,7 @@ function deps(options: { source?: ContractNoticeSourceWithHistory | null; task?:
     getSource: vi.fn(async (companyId: string) => companyId === COMPANY ? (options.source === undefined ? fixedSource() : options.source) : null),
     recordNotice: vi.fn(async (input) => { recorded.push(input); return {} as never }),
     readContact: vi.fn(async () => CONTACT),
+    loadAgreement: vi.fn(async (row) => noticeAgreement(row as DueContractNotice)),
     senderVerified: vi.fn(async () => options.verified ?? true),
     loadTemplate: vi.fn(async (_companyId, kind) => {
       const template = kind === 'fixed_term_end_notice' ? CONTRACT_END_INFORMATION_DEFAULT_TEMPLATE

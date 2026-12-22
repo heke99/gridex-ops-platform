@@ -20,6 +20,7 @@ import { readCustomerServiceContact } from '@/lib/email/withdrawalLateNotice'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
 import { getContractNoticeSource, listDueContractNotices, recordContractNotice } from './db'
+import { loadNoticeAgreement } from './agreement'
 import { buildContractNoticeFacts } from './facts'
 import { loadLockedRenewalPrice, statedRenewalPrice, usesRenewalPrice, type LockedRenewalPrice, type RenewalPriceDecision } from './renewalPrice'
 import { renewalNoticeFirstDay, renewalNoticeLastDay } from './noticeDeadline'
@@ -40,6 +41,7 @@ export type ContractNoticeStaffDeps = {
   closeTask: typeof closeContractNoticeTask
   recordLegalEvent: typeof recordCustomerLegalEvent
   loadTask: (companyId: string, taskId: string) => Promise<StaffTaskRow | null>
+  loadAgreement: typeof loadNoticeAgreement
   /** QB23 renewal pricing: the decision a fixed-price notice states, and the early lock of a company choice. */
   loadRenewalPrice?: (companyId: string, contractId: string) => Promise<RenewalPriceDecision | null>
   lockRenewalPrice?: typeof lockRenewalPrice
@@ -68,6 +70,7 @@ export const defaultContractNoticeStaffDeps: ContractNoticeStaffDeps = {
   recordLegalEvent: recordCustomerLegalEvent,
   loadTask,
   loadRenewalPrice: getRenewalPriceDecision,
+  loadAgreement: loadNoticeAgreement,
   lockRenewalPrice,
 }
 
@@ -133,7 +136,8 @@ export async function sendContractNoticeNow(input: {
   const contact = await deps.readContact(input.companyId)
   await lockChosenRenewalPrice(deps, due, today, input.actorUserId)
   const renewalPrice = await loadLockedRenewalPrice(deps.loadRenewalPrice, due)
-  const facts = buildContractNoticeFacts({ row: due, kind: due.kind, contact, renewalTermConfirmed: input.renewalTermConfirmed === true, renewalPrice })
+  const facts = buildContractNoticeFacts({ row: due, kind: due.kind, contact, renewalTermConfirmed: input.renewalTermConfirmed === true, renewalPrice,
+    agreement: await deps.loadAgreement(due) })
   if (!facts.ok) refuse('facts_missing', `Beskedet kan inte skickas: ${noticeReasonText(facts.reasons)}.`)
   const ready = facts as Extract<typeof facts, { ok: true }>
   const to = recipient(due, input.channelConfirmed === true)
@@ -254,7 +258,7 @@ export async function sendFixedTermEndNoticeFromTask(input: {
   const today = strictIsoDate(input.today, 'today')
   const context = await fixedTermContext(deps, input.companyId, input.taskId, today)
   const contact = await deps.readContact(input.companyId)
-  const facts = buildContractNoticeFacts({ row: context.source, kind: 'fixed_term_end_notice', contact })
+  const facts = buildContractNoticeFacts({ row: context.source, kind: 'fixed_term_end_notice', contact, agreement: await deps.loadAgreement(context.source) })
   if (!facts.ok) refuse('facts_missing', `Beskedet kan inte skickas: ${noticeReasonText(facts.reasons)}.`)
   const ready = facts as Extract<typeof facts, { ok: true }>
   const to = recipient(context.source, input.channelConfirmed === true)

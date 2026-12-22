@@ -24,6 +24,7 @@
 // Prices come only from the frozen snapshot bound to the contract (else the contract's own
 // stored price columns) or from the company's follow-on price reference; nothing is invented,
 // and every missing fact is a reason, never an empty text.
+import type { AgreementSummary } from '@/lib/customer-contracts/agreementSummary'
 import { lastBindingDay } from '@/lib/customer-contracts/contractDocumentTerms'
 import { contractNoticePeriod, noticePeriodLabel } from '@/lib/customer-contracts/contractTerm'
 import { frozenPriceLines } from '@/lib/customer-contracts/customerPriceText'
@@ -50,6 +51,7 @@ export type NoticeFactsReason =
   | 'company_phone_missing'
   | 'company_website_missing'
   | 'supply_start_unknown'
+  | 'agreement_summary_unavailable'
 
 export type NoticeFacts = {
   termEndOn: string
@@ -110,6 +112,9 @@ export function contractTypeLabel(contractType: string | null): string | null {
   if (FIXED_TYPES.has(contractType)) return 'Fast elpris'
   return VARIABLE_TYPES[contractType] ?? null
 }
+
+/** Items of the summary that describe the signed price; the notice states the price after the end instead. */
+const SIGNED_PRICE_ITEMS = new Set(['Pristyp', 'Totalpris', 'Prisets delar', 'Rabatter och engångsbelopp'])
 
 const DISCOUNT = /discount|rabatt/i
 const COMPONENT_KEYS = ['price_components_snapshot', 'price_components', 'components']
@@ -179,8 +184,10 @@ export function buildContractNoticeFacts(input: {
   renewalTermConfirmed?: boolean
   /** The price locked for a renewing fixed-price contract's binding end (null: not locked yet). */
   renewalPrice?: LockedRenewalPrice | null
+  /** The contract's statutory summary (lib/customer-contracts/agreementSummaryData.ts); null when it could not be read. */
+  agreement: AgreementSummary | null
 }): NoticeFactsResult {
-  const { row, kind, contact } = input
+  const { row, kind, contact, agreement } = input
   const reasons = new Set<NoticeFactsReason>()
   const fixedTerm = row.source === 'fixed_term' || kind === 'fixed_term_end_notice'
   const afterEnd = kind === 'renewal_confirmation'
@@ -272,6 +279,7 @@ export function buildContractNoticeFacts(input: {
     if (!contact.phone) reasons.add('company_phone_missing')
     if (!contact.url) reasons.add('company_website_missing')
     if (!row.supply_start_on) reasons.add('supply_start_unknown')
+    if (!agreement) reasons.add('agreement_summary_unavailable')
   }
   if (reasons.size > 0 || !customerName || !contractNumber || !typeLabel || !priceAfterTerm || !noticeLabel) {
     return { ok: false, reasons: [...reasons] }
@@ -341,23 +349,21 @@ export function buildContractNoticeFacts(input: {
     'Det är kostnadsfritt för konsumenter och små företag att byta elleverantör.',
     breakFee,
   ].filter(Boolean).join(' ')
-  // The summary, one item per line (EIFS 2024:2 3 kap. 8 §). Kinds without it keep the short form.
-  const runsOn = fixedTerm
-    ? `Vad som händer sedan: ${afterTermText}`
-    : afterEnd ? `Förlängning: avtalet gäller tills vidare sedan ${termEndDate}, utan ny bindningstid.`
-      : `Förlängning: säger du inte upp avtalet fortsätter det tills vidare från och med ${termEndDate}, utan ny bindningstid.`
-  const termsSummary = [
-    `Elleverantör: ${[contact.companyName, contact.phone ? `telefon ${contact.phone}` : null, contact.url ? `webbplats ${contact.url}` : null].filter(Boolean).join(', ')}.`,
+  // The statutory summary (EIFS 2024:2 3 kap. 8 §), the one shown at signing and on Mina sidor, one
+  // item per line. Its price is the signed one, so the price items and the renewal text give way to
+  // what applies after the end.
+  const runsOn = fixedTerm ? afterTermText
+    : afterEnd ? `Avtalet gäller tills vidare sedan ${termEndDate}, utan ny bindningstid.`
+      : `Säger du inte upp avtalet fortsätter det tills vidare från och med ${termEndDate}, utan ny bindningstid.`
+  const termsSummary = agreement ? [
     `Elavtal: ${reference}.`,
-    row.supply_start_on ? `Leveransstart: ${row.supply_started ? 'leveransen började' : 'leveransen är planerad att börja'} ${swedishLongDate(row.supply_start_on)}.` : null,
-    `Avtalstid: ${contractForm}`,
-    runsOn,
-    `Uppsägningstid: ${noticeLabel}.`,
-    `Kostnad vid uppsägning: ${breakFee}`,
-    `Pris ${fixedTerm ? 'efter avtalets slut' : afterEnd ? 'från och med ' + termEndDate : 'efter bindningstiden'}: ${priceAfterTerm}`,
-    contact.url ? `Information om våra priser: ${contact.url} och vår kundtjänst.` : null,
+    ...agreement.items.flatMap((item) => SIGNED_PRICE_ITEMS.has(item.label) ? []
+      : item.label === 'Förlängning' ? [`${fixedTerm ? 'Vad som händer sedan' : 'Förlängning'}: ${runsOn}`,
+        `Pris ${fixedTerm ? 'efter avtalets slut' : afterEnd ? `från och med ${termEndDate}` : 'efter bindningstiden'}: ${priceAfterTerm}`]
+        : [`${item.label}: ${item.lines.map((line) => /[.!?]$/.test(line) ? line : `${line}.`).join(' ')}`]),
+    `Dina rättigheter: ${agreement.rights.join(' ')}`,
     portal ? `Avtalet och villkoren finns i kundportalen: ${portal}.` : null,
-  ].filter(Boolean).join('\n')
+  ].filter(Boolean).join('\n') : null
 
   const variables: Record<string, string> = {
     customer_name: customerName,
@@ -373,9 +379,9 @@ export function buildContractNoticeFacts(input: {
     price_after_term: priceAfterTerm,
     notice_period_text: noticePeriodText,
     termination_text: terminationText,
-    terms_summary_text: termsSummary,
     customer_service_contact: contactText,
   }
+  if (termsSummary) variables.terms_summary_text = termsSummary
   if (contact.email) variables.support_email = contact.email
   if (contact.phone) variables.support_phone = contact.phone
   if (contact.url) variables.support_url = contact.url

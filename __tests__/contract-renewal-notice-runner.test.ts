@@ -4,6 +4,9 @@
 // skipped reminder. A held notice stays due and is retried, never sent from the platform sender.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('server-only', () => ({}))
+
+
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 vi.mock('@/lib/email/withdrawalLateNotice', () => ({ readCustomerServiceContact: vi.fn() }))
 vi.mock('@/lib/email/sendCompanyEmail', () => ({ sendCompanyEmail: vi.fn() }))
@@ -16,7 +19,7 @@ import {
 } from '@/lib/contract-renewals/runner'
 import { CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES } from '@/lib/email/contractRenewalEmails'
 import type { ContractNoticeKind, DueContractNotice } from '@/lib/contract-renewals/types'
-import { CONTACT, FOLLOW_ON, dueRow } from './helpers/contractRenewalFixtures'
+import { CONTACT, FOLLOW_ON, dueRow, noticeAgreement } from './helpers/contractRenewalFixtures'
 
 const COMPANY_B = '00000000-0000-4000-8000-0000000000b1'
 const TODAY = '2026-12-16'
@@ -61,6 +64,7 @@ function deps(rows: DueContractNotice[], options: { verified?: Record<string, bo
     closeTask: vi.fn(async (companyId: string, taskId: string) => { closed.push([companyId, taskId]) }),
     recordLegalEvent: vi.fn(async () => 'legal-1'),
     loadRenewalPrice: vi.fn(async () => options.decision ?? null),
+    loadAgreement: vi.fn(async (row) => noticeAgreement(row as DueContractNotice)),
   }
   return { d, recorded, tasks, closed, sent }
 }

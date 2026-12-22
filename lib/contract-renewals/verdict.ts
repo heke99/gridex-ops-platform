@@ -166,6 +166,7 @@ export const NOTICE_REASON_LABELS: Record<NoticeReason, string> = {
   follow_on_price_vat_unclear: 'priset efter slutet säger inte hur momsen räknas; skriv ”inkl. moms” för privatkunder i inställningarna för förlängning',
   company_phone_missing: 'bolagets telefonnummer saknas; fyll i det under Bolagsinställningar',
   company_website_missing: 'bolagets webbplats saknas; fyll i den under Bolagsinställningar',
+  agreement_summary_unavailable: 'avtalssammanfattningen kunde inte läsas; kontrollera avtalet och dess prisversion',
   supply_start_unknown: 'leveransens startdatum är okänt; kontrollera avtalets startdatum',
   email_channel_not_agreed: 'kunden har inte valt e-post som kommunikationssätt',
   customer_email_missing: 'kunden saknar e-postadress för fakturor',
