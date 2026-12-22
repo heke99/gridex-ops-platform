@@ -25,7 +25,7 @@ export function projectReceivedProdatObjectValidation(raw:string,decision:Pick<C
     const diagnostic=issue.prodatDiagnostic
     if(!validProdatWireDiagnostic(diagnostic)||diagnostic.occurrence.scope==='header'){sharedAccepted=false;continue}
     // R5.22: a wrong LIN sequence (314) is a fault of the whole message.
-    if(diagnostic.kind==='field'&&diagnostic.fieldNumber==='314'){sharedAccepted=false;sequenceRejected=true}
+    if(diagnostic.kind==='field'&&diagnostic.fieldNumber==='314'){sequenceRejected=true}
     const occurrence=diagnostic.occurrence,group=groups.find(g=>g.lineIndex===occurrence.lineIndex)
     if(!group||group.messageIndex!==0||group.itemId!==occurrence.objectId||group.identityAgency!==occurrence.identityAgency
       ||group.lineNumber!==occurrence.lineNumber||group.registerPosition!==occurrence.registerPosition){sharedAccepted=false;continue}
