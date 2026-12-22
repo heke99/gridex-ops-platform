@@ -56,7 +56,7 @@ const siteId = id(3)
 const recordTime = '2026-01-01T10:00:00Z'
 const site = {
   id: siteId, company_id: companyId, customer_id: customerId, site_name: 'Testanläggningen',
-  status: 'active', grid_owner_id: id(4), grid_area_code: 'TST', price_area_code: 'SE3',
+  status: 'active', grid_owner_id: id(4), grid_area_code: 'TST', price_area_code: 'SE3', metadata: { process_type: 'move_in' },
   created_at: recordTime, updated_at: recordTime,
 }
 const meteringPoint = {

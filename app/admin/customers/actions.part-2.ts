@@ -34,6 +34,8 @@ import type { CreateCustomerGraphParams, IntakeDocumentUploadResult } from './ac
 import { IntakeValidationError, buildBillingAddressSnapshot, buildCustomerDocumentPath, checksumFile, createValidationErrorFromFieldErrors, insertAuditLog, normalizeCountryCode, normalizeOptionalString, resolveIntakeSigningChoice, validateCreateCustomerParams } from './actions.part-1'
 import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
 import { buildIntakePriceSnapshot } from '@/lib/customers/intakePriceSnapshot'
+import { missingIntakeFrozenFees } from '@/lib/customers/intakeFrozenPrices'
+import { FrozenFeesMissingError } from '@/lib/pricing/frozenFeeCompleteness'
 import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { requiresQuarterHourPriceConsent } from '@/lib/pricing/quarterHourPriceConsent'
 
@@ -832,12 +834,22 @@ export async function createCustomerGraph(
         variableFeeOrePerKwh: params.variableFeeOrePerKwh,
         monthlyFeeSek: params.monthlyFeeSek,
         invoiceFeeSek: params.invoiceFeeSek,
-      }) || Boolean(offer && params.contractTypeOverride && params.contractTypeOverride !== offer.contract_type),
+        startFeeSek: params.startFeeSek,
+        adminFeeSek: params.adminFeeSek,
+        breakFeeSek: params.breakFeeSek,
+        greenFeeMode: params.greenFeeMode,
+        greenFeeValue: params.greenFeeValue,
+        optionalFeeLines: params.optionalFeeLines,
+      }) || Boolean(offer && params.optionalFeeLines?.length === 0 && offer.optional_fee_lines?.length),
       fixedPriceOrePerKwh: params.fixedPriceOrePerKwh,
       spotMarkupOrePerKwh: params.spotMarkupOrePerKwh,
       overrideReason: params.overrideReason,
     });
     const intakeFieldErrors: IntakeFieldErrors = {};
+    if (offer && params.contractTypeOverride && params.contractTypeOverride !== offer.contract_type) {
+      // The frozen energy price comes from the offer and cannot follow another type.
+      intakeFieldErrors.contractTypeOverride = "Avtalstypen måste vara samma som i det valda avtalet. Välj ett annat avtal, eller ta bort avtalet och fyll i priserna själv.";
+    }
     if (pricingErrors.fixedPriceOrePerKwh) intakeFieldErrors.fixedPriceOrePerKwh = pricingErrors.fixedPriceOrePerKwh;
     if (pricingErrors.spotMarkupOrePerKwh) intakeFieldErrors.spotMarkupOrePerKwh = pricingErrors.spotMarkupOrePerKwh;
     if (pricingErrors.overrideReason) intakeFieldErrors.overrideReason = pricingErrors.overrideReason;
@@ -909,6 +921,13 @@ export async function createCustomerGraph(
     sourceChannel: "admin",
   });
 
+  if (hasContract && contractStatus !== "draft" && offer?.energy_direction !== "production") {
+    // AVT-009: the same stop as before a signing link, also for an uploaded signed agreement.
+    const missing = missingIntakeFrozenFees({
+      chosen: params, optionalFeeLines: params.optionalFeeLines, offer, contractType, discountValue: offer?.discount_value,
+    });
+    if (missing.length > 0) throw new FrozenFeesMissingError(missing, "signing");
+  }
   const intakePriceSnapshot = hasContract ? buildIntakePriceSnapshot(params, offer, contractType) : null;
   // A simple manual PDF contract has no prior canonical customer selection.
   // Keep its exact prices, extra fees included, on the unsigned contract; the

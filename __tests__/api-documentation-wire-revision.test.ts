@@ -143,6 +143,13 @@ describe('documentation releases preserve the business wire revision', () => {
           expect(poa.properties.validity).toEqual({ $ref: '#/components/schemas/CustomerSyncPowerOfAttorneyValidityInput' })
           expect(poa.required).not.toContain('validity')
           delete poa.properties.validity
+          // N1: the explicit type of supply start, optional per site.
+          const sites = Object.values(actual.properties!).map((value) => (value as { items?: { properties?: Record<string, unknown>; required?: string[] } }).items)
+            .filter((items) => items?.properties?.start_type)
+          expect(sites).toHaveLength(1)
+          expect(withoutDescriptions(sites[0]!.properties!.start_type)).toEqual({ type: 'string', enum: ['switch', 'move_in', 'takeover'] })
+          expect(sites[0]!.required ?? []).not.toContain('start_type')
+          delete sites[0]!.properties!.start_type
         }
         if (name === 'website-integration-v1' && schema === 'WebsiteCustomerApplicationData') {
           const poa = actual.properties!.power_of_attorney as { properties: Record<string, unknown>; required: string[] }
@@ -158,6 +165,11 @@ describe('documentation releases preserve the business wire revision', () => {
           const request = actual as { properties: Record<string, { type?: unknown; required?: string[] }>; required?: string[] }
           expect(request.properties.dynamic_price_consent.required).toEqual(['accepted', 'risk_information_version'])
           expect(withoutDescriptions(request.properties.grid_agreement_holder)).toEqual({ type: 'boolean' })
+          // N1: the explicit type of supply start, optional in the site.
+          const site = request.properties.site as unknown as { properties: Record<string, unknown>; required?: string[] }
+          expect(withoutDescriptions(site.properties.start_type)).toEqual({ type: 'string', enum: ['switch', 'move_in', 'takeover'] })
+          expect(site.required ?? []).not.toContain('start_type')
+          delete site.properties.start_type
           for (const field of ['dynamic_price_consent', 'grid_agreement_holder']) {
             expect(request.required ?? []).not.toContain(field)
             delete request.properties[field]

@@ -103,7 +103,7 @@ export type IntakeScalarPrices = {
 }
 
 /** The scalar mapping of gridex_finalize_admin_imported_signed_agreement_v1, so both paths freeze the same rows. */
-function scalarComponents(prices: IntakeScalarPrices): JsonRecord[] {
+export function scalarComponents(prices: IntakeScalarPrices): JsonRecord[] {
   const green = prices.greenFeeMode && prices.greenFeeMode !== 'none' ? prices.greenFeeValue : null
   const monthlyGreen = prices.greenFeeMode === 'sek_month'
   const rows: Array<[string, number | null | undefined, string, string, string, number, JsonRecord]> = [

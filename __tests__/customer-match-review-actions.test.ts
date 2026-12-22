@@ -126,7 +126,7 @@ async function submit(overrides: Row = {}) {
     companySlug: 'synthetic-a', offerReference: 'OFFER-1', customerType: 'private',
     firstName: 'Formulär', lastName: 'Person', companyName: null, email: `formular-${sequence}@example.invalid`, phone: null,
     personalNumber: PERSONAL_NUMBER, orgNumber: null, facilityId: syntheticFacilityId(500 + sequence), meterPointId: null,
-    street: 'Formulärgatan 1', postalCode: '11111', city: 'Stad', moveInDate: null, priceAreaCode: 'SE3', requestedStartDate: null,
+    street: 'Formulärgatan 1', postalCode: '11111', city: 'Stad', moveInDate: null, priceAreaCode: 'SE3', startType: null, requestedStartDate: null,
     ...overrides,
   })
 }

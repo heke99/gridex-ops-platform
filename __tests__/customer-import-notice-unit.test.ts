@@ -48,7 +48,7 @@ const HEADERS = 'customer_type;first_name;last_name;personal_number;email;facili
 const values = (offer: string) => `private;Test;Kund;19121212-1212;kund@example.invalid;735999260744000002;735999260744000003;Syntetiska nät;STH;${offer};2027-03-01;signed;confirmed`
 const form = (header: string, value: string, offer = OFFER_A) => {
   const data = new FormData()
-  data.set('bulkPayload', `${HEADERS};${header}\n${values(offer)};${value}`)
+  data.set('bulkPayload', `${HEADERS};start_type;${header}\n${values(offer)};byte;${value}`)
   return data
 }
 const contractSent = () => (io.onboard.mock.calls[0][0] as { company_id: string; contract: Record<string, unknown> })

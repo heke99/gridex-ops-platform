@@ -58,7 +58,7 @@ async function submit(overrides: Row = {}) {
     companySlug: 'legal-a', offerReference: 'OFFER-1', customerType: 'private',
     firstName: 'Formulär', lastName: 'Person', companyName: null, email: `legal-${sequence}@example.invalid`, phone: null,
     personalNumber: PERSON_12, orgNumber: null, facilityId: syntheticFacilityId(500 + sequence), meterPointId: null,
-    street: 'Formulärgatan 1', postalCode: '11111', city: 'Stad', moveInDate: null, priceAreaCode: 'SE3', requestedStartDate: null,
+    street: 'Formulärgatan 1', postalCode: '11111', city: 'Stad', moveInDate: null, priceAreaCode: 'SE3', startType: null, requestedStartDate: null,
     ...overrides,
   })
 }

@@ -57,6 +57,7 @@ function onboard(args: MemoryRow) {
   const metering_point_id = add('metering_points', command.metering_point, { customer_id, site_id, customer_site_id: site_id })
   const links = { customer_id, site_id, customer_site_id: site_id, metering_point_id }
   const contract_id = add('customer_contracts', command.contract, links)
+  add('contract_price_snapshots', command.price_snapshot, links)
   const poa = command.power_of_attorney
   const power_of_attorney_id = add('powers_of_attorney', poa, { ...links, contract_id, customer_contract_id: contract_id, signed_scope_snapshot: poa?.signed_scopes ?? [] })
   const authorization_document_id = add('customer_authorization_documents', command.authorization_document, { ...links, power_of_attorney_id })
@@ -195,6 +196,29 @@ describe('registrering', () => {
     const outcome = await contractIsSigned()
     expect(outcome.status).not.toBe('completed')
     expect(io.z03).not.toHaveBeenCalled()
+  })
+
+  it('a changed catalog price needs a reason and is frozen as the price of the contract', async () => {
+    const price = (component_code: string, amount: number, unit: string) => ({ component_code, component_type: component_code, name: component_code, amount, unit, calculation_type: unit === 'sek_month' ? 'per_month' : 'fixed_once' })
+    const ready = { ready: true, blockers: [] }
+    io.db.rows('canonical_internal_contract_offers_v').push({
+      ...Object.fromEntries(['slug', 'offer_status', 'lifecycle_status', 'assignment_status', 'internal_channel_status', 'website_channel_status', 'api_channel_status'].map((name) => [name, 'active'])),
+      ...Object.fromEntries(['assignment_id', 'internal_channel_valid_from', 'internal_channel_valid_to', 'website_channel_valid_from', 'website_channel_valid_to', 'api_channel_valid_from', 'api_channel_valid_to'].map((name) => [name, null])),
+      ...Object.fromEntries(['internal_sales_allowed', 'website_publication_allowed', 'api_publication_allowed', 'currently_sellable', 'internally_sellable_now', 'website_available_now', 'api_available_now'].map((name) => [name, true])),
+      active_publication_version_count: 1, internal_readiness: ready, website_readiness: ready, api_readiness: ready, contract_offer_id: id(70),
+      id: id(70), company_id: COMPANY, name: 'Syntetiskt avtal', status: 'active', is_active: true, contract_type: 'variable_monthly', monthly_fee_sek: 49, start_fee_sek: null,
+      spot_markup_ore_per_kwh: null, green_fee_mode: 'none', green_fee_value: null, optional_fee_lines: [{ label: 'Elbil', amount: 20, unit: 'sek_month' }],
+      commercial_snapshot: { base_components: [{ source_type: 'spot', weight_percent: 100 }], price_components: [price('monthly_fee', 49, 'sek_month'), { ...price('elbil', 20, 'sek_month'), component_type: 'optional_fee', name: 'Elbil' }] },
+    })
+    const values = { contractOfferId: id(70), spotMarkupOrePerKwh: '', optionalFeeLinesOfferId: id(70), optionalFeeLines: 'Elbil | 20 | kr/mån' }
+    for (const change of [{ monthlyFeeSek: '59' }, { startFeeSek: '100' }, { greenFeeMode: 'sek_month', greenFeeValue: '15' }, { optionalFeeLines: '' }]) {
+      await expect(register({ ...values, ...change, overrideReason: '' }), JSON.stringify(change)).rejects.toThrow('Ange orsak när katalogpriser ändras.')
+    }
+    expect(io.db.rows('customer_contracts')).toEqual([])
+    await register({ ...values, monthlyFeeSek: '59', startFeeSek: '100', overrideReason: 'Överenskommet med kunden' })
+    expect(io.db.rows('customer_contracts')[0]).toMatchObject({ monthly_fee_sek: 59, start_fee_sek: 100 })
+    const rows = io.db.rows('contract_price_snapshots')[0].price_components_snapshot as MemoryRow[]
+    expect(rows.map((row) => [row.component_code, row.amount])).toEqual([['monthly_fee', 59], ['elbil', 20], ['start_fee', 100]])
   })
 
   it('a takeover is held for staff and never sent as another type', async () => {

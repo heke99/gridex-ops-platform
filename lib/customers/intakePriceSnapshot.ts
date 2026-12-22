@@ -1,6 +1,7 @@
 // The first immutable price snapshot an admin customer intake writes for its contract (extracted unchanged from
 // app/admin/customers/actions.part-2.ts), plus OPS-1811B-16: the explicit invoice delivery method for a consolidated choice.
-import { intakeOptionalFeeComponents, resolveIntakeOptionalFeeLines } from '@/lib/customers/intakeOptionalFees'
+import { intakeFrozenPriceRows } from '@/lib/customers/intakeFrozenPrices'
+import { resolveIntakeOptionalFeeLines } from '@/lib/customers/intakeOptionalFees'
 import { SWEDISH_STANDARD_VAT_RATE } from '@/lib/pricing/vat'
 import { consolidatedIntakePriceSnapshotFields } from '@/lib/customers/consolidatedInvoiceDelivery'
 import { removedElectricityInvoiceFee } from '@/lib/pricing/electricityInvoiceFee'
@@ -36,19 +37,13 @@ export function buildIntakePriceSnapshot(params: IntakePriceSnapshotParams, offe
   // accepted, and an offer that still stores a positive fee cannot be sold.
   removedElectricityInvoiceFee(params.invoiceFeeSek)
   removedElectricityInvoiceFee(offer?.invoice_fee_sek)
-  const components = intakeOptionalFeeComponents({
-    chosen: params.optionalFeeLines, offer,
-    prices: {
-      monthlyFeeSek: params.monthlyFeeSek, spotMarkupOrePerKwh: params.spotMarkupOrePerKwh, variableFeeOrePerKwh: params.variableFeeOrePerKwh,
-      greenFeeMode: params.greenFeeMode, greenFeeValue: params.greenFeeValue,
-      startFeeSek: params.startFeeSek, adminFeeSek: params.adminFeeSek, breakFeeSek: params.breakFeeSek,
-    },
-  })
+  const { components, base } = intakeFrozenPriceRows({ chosen: params, optionalFeeLines: params.optionalFeeLines, offer, contractType })
   const delivery = consolidatedIntakePriceSnapshotFields({ consolidatedInvoice: params.consolidatedInvoice, invoiceDeliveryMethod: params.invoiceDeliveryMethod })
   return {
     pricing_model: contractType,
     ...delivery,
     ...(components ? { price_components_snapshot: components } : {}),
+    ...(base ? { base_price_components_snapshot: base } : {}),
     snapshot_json: {
       ...delivery,
       offerId: offer?.id ?? null,
@@ -68,6 +63,8 @@ export function buildIntakePriceSnapshot(params: IntakePriceSnapshotParams, offe
       vatRate: offer?.vat_rate ?? SWEDISH_STANDARD_VAT_RATE,
       optionalFeeLines: resolveIntakeOptionalFeeLines(params.optionalFeeLines, offer?.optional_fee_lines),
       ...(components ? { price_components: components } : {}),
+      // The database reads the energy price rows from here and keeps the site's price area.
+      ...(base ? { base_price_components_snapshot: base } : {}),
     },
     valid_from: optional(params.contractStartDate) ?? optional(params.confirmedStartDate) ?? optional(params.expectedStartDate),
   }
