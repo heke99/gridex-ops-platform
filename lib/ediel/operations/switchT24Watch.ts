@@ -74,7 +74,7 @@ function buildSteps(facts: SwitchT24Facts, sent: bigint, now: bigint): SwitchT24
     const registered = row ? { at: row.occurred_at, reference: row.reference } : null
     // Inget steg kan ligga före sändningen eller i framtiden. Källor med hela minuter godtas.
     const possible = registered !== null && micros(registered.at) <= now && micros(registered.at) + minutes(1) > sent
-    const used = system ?? (registered && possible ? { ...registered, basis: 'registered' as const } : null)
+    const used = (registered && possible ? { ...registered, basis: 'registered' as const } : null) ?? system
     const differs = registered !== null && (!possible || (system !== null && micros(system.at) !== micros(registered.at)))
     return { step, at: used?.at ?? null, basis: used?.basis ?? null, reference: used?.reference ?? null, deviation: differs ? registered : null }
   })
