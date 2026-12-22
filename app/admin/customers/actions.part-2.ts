@@ -1119,6 +1119,10 @@ export async function createCustomerGraph(
             ? { notice_days: params.noticeDays, notice_months: null }
             : { notice_months: params.noticeMonths ?? offer?.default_notice_months ?? null }),
           optional_fee_lines: resolveIntakeOptionalFeeLines(params.optionalFeeLines, offer?.optional_fee_lines),
+          // Without these the contract was stored as a fixed term and got the binding end as its last day.
+          ...(offer?.automatic_renewal === true
+            ? { auto_renew_enabled: true, auto_renew_term_months: offer.automatic_renewal_term_months ?? offer.default_binding_months ?? null }
+            : {}),
           ...(wishedStartDate ? { requested_start_date: wishedStartDate, requested_start_mode: "specific_date" } : {}),
           starts_at: normalizeOptionalString(params.contractStartDate) ?? normalizeOptionalString(params.confirmedStartDate) ?? normalizeOptionalString(params.expectedStartDate),
           expected_start_at: normalizeOptionalString(params.expectedStartDate),

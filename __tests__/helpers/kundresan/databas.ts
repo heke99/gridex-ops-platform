@@ -161,7 +161,7 @@ grant usage, create on schema vault to postgres; grant select, insert, update, d
 set session authorization postgres; set createrole_self_grant = 'set';`
 
 /** Körordningen ur replay-skriptets egen förkontroll (samma Python, ingen kopia). */
-function replayOrder(): string[] {
+export function replayOrder(): string[] {
   const script = readFileSync(REPLAY, 'utf8')
   const start = script.indexOf("<<'PY'\n", script.indexOf('python3 - "$HISTORY"')) + "<<'PY'\n".length
   const preflight = script.slice(start, script.indexOf('\nPY\n', start))
