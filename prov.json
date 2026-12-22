@@ -1,13 +1,23 @@
 {
- "sha": "ec0faae3d8cc64ee9988faf2b01d0ca9fa2cfe32",
+ "sha": "65a024f12f9080156cdb2046e3db55dfb8d76dc3",
  "shards": 1,
  "typecheck": false,
  "files": [],
  "native": [
-  "scripts/ediel-at-z02-supplier-native.test.ts",
-  "scripts/ediel-at-z03h-z04h-supplier-native.test.ts",
-  "scripts/ediel-at-z05-supplier-native.test.ts",
-  "scripts/ediel-at-z05h-z08h-supplier-native.test.ts",
-  "scripts/ediel-cancellation-public-acceptance-native.test.ts"
+  "scripts/ediel-at-z04a-assigned-supply-native.test.ts",
+  "scripts/ediel-at-z04c-supplier-prohibited-native.test.ts",
+  "scripts/ediel-at-z06e-physical-intake-native.test.ts",
+  "scripts/ediel-at-z06f-supplier-acceptance-native.test.ts",
+  "scripts/ediel-at-z06g-supplier-acceptance-native.test.ts",
+  "scripts/ediel-at-z09e-received-ack-native.test.ts",
+  "scripts/ediel-at-z14n-esco-native.test.ts",
+  "scripts/ediel-at-z14v-current-effects-native.test.ts",
+  "scripts/ediel-at-z14vh-z15v-esco-native.test.ts",
+  "scripts/ediel-at-z15c-z18v-esco-native.test.ts",
+  "scripts/ediel-outbound-ack-replay-native.test.ts",
+  "scripts/ediel-prodat-ack-raw-scope-native.test.ts",
+  "scripts/ediel-prodat-mixed-native.test.ts",
+  "scripts/ediel-prodat-response-hold-native.test.ts",
+  "scripts/ediel-z04-ack-native.test.ts"
  ]
 }
