@@ -376,6 +376,22 @@ describe('rättad mängd för en redan påbörjad import', () => {
     expect(await item(id)).toMatchObject({ status: 'ready', export_status: 'sent' })
   }, LIMIT)
 
+  it('exportkörningen: partnerns svar sparas även för en rad vars mängd rättats efter köningen, och den köas inte om', async () => {
+    const id = await priced()
+    const [accepted, refused] = [await other(), await priced({ metering_point_id: null, total_kwh: 80, billing_period_start: '2026-11-02' })]
+    for (const each of [id, accepted, refused]) await exportItem(each)
+    expect(await queue()).toMatchObject({ queued: 3 })
+    await deliver(whole(11))
+    const ids = Object.fromEntries((await rows<{ id: string; u: string }>('select id, billing_underlay_id u from public.billing_export_run_items')).map((row) => [row.u, row.id]))
+    await service('select public.gridex_apply_billing_export_partner_result($1, $2, $3, $4, $5, $6) r', [A, RUN, [ids[accepted]], JSON.stringify([id, refused].map((each) => ({ id: ids[each], error: 'nej' }))), '{}', ACTOR])
+    expect(await item(accepted)).toMatchObject({ export_status: 'sent' })
+    await service('select public.gridex_prepare_billing_export_retry($1, $2, $3) r', [A, RUN, ACTOR])
+    // Den friska avvisade raden köas om. Den rättade stoppas ensam.
+    expect(await queue()).toMatchObject({ queued: 1, blocked: 1 })
+    expect([(await item(refused)).export_status, (await item(id)).export_status]).toEqual(['queued', 'blocked'])
+    expect((await item(id)).codes).toContain('billing_underlay_correction_review_required')
+  }, LIMIT)
+
   it('en rättelse som rör två fakturerade importer kan avgöras för båda', async () => {
     const parts = [await priced({ billing_period_end: '2026-11-15', total_kwh: 250 }), await priced({ billing_period_start: '2026-11-16', total_kwh: 250 })]
     for (const part of parts) await invoice(part)

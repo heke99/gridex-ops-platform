@@ -1122,7 +1122,7 @@ BEGIN
  IF NEW.billing_underlay_id IS NULL OR v_status='cancelled' OR (TG_TABLE_NAME='billing_export_run_items' AND v_status='blocked')
   OR (TG_TABLE_NAME='pricing_runs' AND v_status IS DISTINCT FROM 'locked') THEN RETURN NEW; END IF;
  -- En redan skapad faktura eller export får fortsätta få ny status, till exempel krediterad.
- IF TG_OP='UPDATE' AND TG_TABLE_NAME IN ('customer_invoices','invoice_export_items','partner_exports','sources') THEN
+ IF TG_OP='UPDATE' AND TG_TABLE_NAME IN ('customer_invoices','invoice_export_items','partner_exports','billing_export_run_items','sources') THEN
   -- Men en makulerad rad kan inte bli levande igen, och en misslyckad export kan inte köas om.
   IF to_jsonb(NEW)->'billing_underlay_id'=to_jsonb(OLD)->'billing_underlay_id' AND to_jsonb(OLD)->>'status' IS DISTINCT FROM 'cancelled'
    AND NOT (TG_TABLE_NAME='partner_exports' AND v_status='queued' AND to_jsonb(OLD)->>'status' IS DISTINCT FROM 'queued') THEN RETURN NEW; END IF;
@@ -1722,7 +1722,8 @@ BEGIN
 END;
 $$;
 
--- Exportkörningens köning. Endast rättelsekontrollen per rad är ny.
+-- Exportkörningens köning. Rättelsekontrollen per rad är ny, och en avvisad rad kan köas om:
+-- response_payload får inte vara NULL.
 CREATE OR REPLACE FUNCTION public.gridex_queue_billing_export_run(p_company_id uuid, p_export_run_id uuid, p_actor_user_id uuid DEFAULT NULL::uuid) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public', 'extensions', 'pg_temp'
@@ -1797,7 +1798,7 @@ begin
     else
       update public.partner_exports set status='queued',
         payload=jsonb_build_object('adapterPayload',v_item.adapter_payload_snapshot,'exportRunId',p_export_run_id,'exportRunItemId',v_item.id)||coalesce(v_item.payload_snapshot,'{}'::jsonb),
-        queued_at=now(),sent_at=null,failed_at=null,failure_reason=null,response_payload=null,
+        queued_at=now(),sent_at=null,failed_at=null,failure_reason=null,response_payload='{}'::jsonb,
         updated_at=now(),updated_by=p_actor_user_id where id=v_partner.id returning * into v_partner;
     end if;
     update public.billing_export_run_items set export_status='queued',partner_result_type='none',partner_export_id=v_partner.id,idempotency_key=v_key,
