@@ -1,7 +1,7 @@
 // Extracted from actions.ts; keep public imports on the facade module.
 
 
-import { protectedCustomerIds } from "@/lib/customers/protectedIdentity";
+import { protectedCustomerAccess, protectedCustomerIds } from "@/lib/customers/protectedIdentity";
 import { catalogPricesOverridden, validateContractPricing } from "@/lib/customer-contracts/pricingValidation"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 
@@ -545,19 +545,25 @@ export async function findIntakeIdentityDuplicateMatches(
   }
 }
 
+/** Says nothing about why: neither that the person is a customer nor that the customer is protected. */
+export const INTAKE_FOR_AUTHORISED_HANDLER = "Kundintaget kan inte slutföras här. Lämna ärendet till en behörig handläggare.";
+
 /**
  * R19. A name, e-mail or phone number must not tell staff that a protected customer exists.
- * A number that would create the same customer twice still stops, without saying who it is.
+ * A number or facility that belongs to one stops the intake with a neutral text. The stop is
+ * logged on the customer's register row, where the person with the permission takes it over.
  */
-async function withoutProtectedCustomers(companyId: string, matches: IntakeDuplicateMatch[]): Promise<IntakeDuplicateMatch[]> {
+async function withoutProtectedCustomers(params: CreateCustomerGraphParams, matches: IntakeDuplicateMatch[]): Promise<IntakeDuplicateMatch[]> {
   if (!matches.some((match) => match.customerId)) return matches;
-  const hidden = await protectedCustomerIds(companyId);
-  return matches.flatMap((match) => {
-    if (!match.customerId || !hidden.has(match.customerId)) return [match];
-    if (match.severity !== "critical") return [];
-    return [{ field: match.field, severity: match.severity, matchType: match.matchType, customerId: null,
-      message: "Uppgiften finns redan i bolaget. Kontakta behörig handläggare." }];
-  });
+  const hidden = await protectedCustomerIds(params.companyId);
+  const own = matches.filter((match) => match.customerId && hidden.has(match.customerId));
+  if (own.length === 0) return matches;
+  const stopping = own.find((match) => match.severity === "critical");
+  if (!stopping?.customerId) return matches.filter((match) => !own.includes(match));
+  const access = await protectedCustomerAccess({ companyId: params.companyId, actorUserId: params.actorUserId,
+    customerId: stopping.customerId, subject: "intake" });
+  if (access === "denied") throw new IntakeValidationError(INTAKE_FOR_AUTHORISED_HANDLER, {});
+  return matches;
 }
 
 export async function findIntakeDuplicateMatches(
@@ -592,7 +598,7 @@ export async function findIntakeDuplicateMatches(
     meterPointId: params.meterPointId,
   });
 
-  const matches = await withoutProtectedCustomers(params.companyId, [
+  const matches = await withoutProtectedCustomers(params, [
     ...personOrOrgMatches.flat(),
     ...nameMatches,
     ...siteMatches,

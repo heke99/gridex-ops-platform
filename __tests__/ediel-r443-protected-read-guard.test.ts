@@ -71,6 +71,10 @@ describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
     const tables = [...schema.matchAll(/^CREATE TABLE public\.(\w+) \(\n([\s\S]*?)^\);/gm)].filter(([, , body]) => /^ {4}customer_id /m.test(body)).map(([, name]) => name)
     const views = [...schema.matchAll(/^CREATE VIEW public\.(\w+)(?: WITH \([^)]*\))? AS\n([\s\S]*?);\n/gm)]
       .filter(([, , body]) => /^ {4}(?:.* AS |\w+\.)?customer_id,?$|^ SELECT .*\bcustomer_id,?$/m.test(body)).map(([, name]) => name)
+    // Tables added after the schema export.
+    for (const file of fs.readdirSync(path.join(root, 'supabase/migrations')).filter(name => /^2026122\d.*\.sql$/.test(name))) {
+      for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/CREATE TABLE (?:IF NOT EXISTS )?public\.(\w+)\s*\(([\s\S]*?)\n\);/gi)) if (/^\s*customer_id /m.test(body)) tables.push(name)
+    }
     expect([...tables, ...views].filter(name => !CUSTOMER_OWNED_TABLES.has(name)), 'lägg till i lib/customers/protectedCustomerTables.ts').toEqual([])
     expect([...CUSTOMER_OWNED_TABLES].filter(name => !tables.includes(name) && !schema.includes(`CREATE VIEW public.${name} `))).toEqual([])
   })
@@ -107,7 +111,7 @@ describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
 })
 
 describe('den gemensamma maskningen (R19)', () => {
-  const hidden = '7f000000-0000-4000-8000-000000000001', other = '7f000000-0000-4000-8000-000000000002'
+  const hidden = '7f000000-0000-4000-8000-000000000001', other = '7f000000-0000-4000-8000-000000000002', link = '7f000000-0000-4000-8000-000000000003'
   const restricted = new Set([hidden])
   const L = 'Begränsade uppgifter'
   afterEach(() => vi.unstubAllGlobals())
@@ -128,12 +132,18 @@ describe('den gemensamma maskningen (R19)', () => {
       .toEqual({ companyName: 'ALFA', rows: [{ customerId: hidden, name: L }, { customerId: other, name: 'Bo' }] })
   })
 
+  it('en rad utan kund döljs genom sin anläggning, men en annan kunds rad döljs inte', () => {
+    const links = new Set([hidden, link])
+    const rows = [{ customer_id: null, site_id: link, subject: 'Anna' }, { customer_id: other, site_id: link, subject: 'Bo' }, { customer_id: null, site_id: other, subject: 'Cia' }]
+    expect(maskProtectedCustomers(rows, restricted, { table: 'ediel_messages', links }).map(row => row.subject)).toEqual([L, 'Bo', 'Cia'])
+  })
+
   it('ber om kundens id, och en sökning på namn utesluter kunden även ur antalet', async () => {
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://db.example.test'); vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'a'); vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 's')
     const asked: URL[] = []
     vi.stubGlobal('fetch', async (input: URL) => {
       asked.push(new URL(String(input)))
-      return Response.json(String(input).includes('customer_protected_identities') ? [{ id: other, customer_id: hidden }] : [{ full_name: 'Anna', gx_protected_owner: hidden }])
+      return Response.json(String(input).includes('gridex_protected_customer_links_v1') ? { [hidden]: [hidden, link] } : [{ full_name: 'Anna', gx_protected_owner: hidden }])
     })
     const get = withProtectedCustomerMask((query: string) => protectedCustomerFetch(`https://db.example.test/rest/v1/${query}`))
     expect(await (await get('customers?select=full_name&or=(customer_number.eq.K-1,full_name.ilike.*anna*)')).json()).toEqual([{ full_name: L }])
@@ -143,6 +153,8 @@ describe('den gemensamma maskningen (R19)', () => {
     expect(asked.at(-1)!.searchParams.get('or')).toBe(`(customer_id.is.null,customer_id.not.in.(${hidden}))`)
     await get('customers?select=full_name&customer_number=eq.K-1&email=not.is.null')
     expect(asked.at(-1)!.searchParams.get('id')).toBeNull()
+    await get('manual_inbound_messages?select=subject')
+    expect(asked.at(-1)!.searchParams.get('select')).toBe('subject,gx_protected_owner:customer_id,gx_protected_owner_0:request_id')
     // Outside a page and outside the mask the request is untouched.
     await protectedCustomerFetch('https://db.example.test/rest/v1/customers?select=full_name')
     expect(asked.at(-1)!.search).toBe('?select=full_name')
