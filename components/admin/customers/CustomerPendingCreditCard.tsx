@@ -45,7 +45,7 @@ export type CreditApprovalScope = { companyId: string; customerId: string } | nu
 
 /** Presentational part, rendered from an already scoped read. */
 export function CustomerPendingCreditView({ state, approvalScope = null }: { state: ViewState; approvalScope?: CreditApprovalScope }) {
-  const description = 'Kreditnotor dras av på kundens nästa faktura. Originalfakturan visar alltid sitt fulla belopp för kunden.'
+  const description = 'Kreditnotor dras av på kundens nästa faktura, även efter ett avtalsbyte. Kommer ingen fler faktura betalas beloppet tillbaka. Originalfakturan visar alltid sitt fulla belopp för kunden.'
   if (state.kind !== 'ready') {
     return (
       <section data-testid="customer-pending-credit">

@@ -39,6 +39,7 @@ const FAULTS: Record<string, string> = {
   manual_invoice_line_contract_unsigned: 'Avtalet är inte signerat och kan inte ge stöd för avgiften. Ange en lagparagraf eller vänta tills avtalet är signerat.',
   manual_invoice_line_law_reference_invalid: 'Ange lagstödet med paragraf och lag, till exempel "4 § lagen (1981:739) om ersättning för inkassokostnader m.m.".',
   manual_invoice_line_request_reused: 'Formuläret har redan skickats med andra uppgifter. Läs om sidan och försök igen.',
+  manual_invoice_line_no_upcoming_invoice: 'Avtalet får ingen fler faktura, så raden skulle aldrig komma med. Välj kundens nuvarande avtal.',
   manual_invoice_line_missing: 'Raden hittades inte för kunden.',
   manual_invoice_line_four_eyes_required: 'Du har själv lagt till raden. En annan person måste attestera den.',
   manual_invoice_line_state_changed: 'Raden har ändrats sedan sidan visades. Läs om sidan.',

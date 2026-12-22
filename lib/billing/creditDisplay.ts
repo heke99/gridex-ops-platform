@@ -76,6 +76,8 @@ export function creditCapExceededMessage(maxIncVat: number | null, currency?: st
  * and approval when the invoice provider itself credited the original; not at all without a confirmed send.
  */
 export type CreditDeductionState = 'automatic' | 'approved' | 'awaiting_review' | 'not_sent'
+  /** No later invoice can come: paid back instead, never both. */
+  | 'no_upcoming_invoice' | 'refund_open' | 'refund_paid'
 
 export const CREDIT_AWAITING_REVIEW_TEXT = 'Väntar på granskning'
 export const CREDIT_DEDUCTION_APPROVE_LABEL = 'Granska och godkänn avdrag'
@@ -91,6 +93,9 @@ export function pendingCreditStatusText(note: {
 }): string {
   if (note.remainingIncVat <= 0) return 'Helt avdragen'
   if (note.deductionState === 'awaiting_review') return CREDIT_AWAITING_REVIEW_TEXT
+  if (note.deductionState === 'refund_open') return 'Betalas tillbaka till kunden, dras inte av'
+  if (note.deductionState === 'refund_paid') return 'Återbetald till kunden'
+  if (note.deductionState === 'no_upcoming_invoice') return 'Kunden får ingen fler faktura: beloppet ska betalas tillbaka'
   if (!note.deductible) return 'Väntar: originalfakturan har inget bekräftat utskick eller krediterades hos fakturaleverantören'
   return note.deductedIncVat > 0 ? 'Delvis avdragen, resten dras på nästa faktura' : 'Dras på nästa faktura'
 }

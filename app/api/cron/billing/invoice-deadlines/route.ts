@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server'
 import { isAnalyticsCronAuthorized, listAnalyticsCompanyIds } from '@/lib/analytics/cron'
 import { analyticsCronFailure, analyticsCronResponse, runAnalyticsCompanyBatch } from '@/lib/analytics/cronBatch'
 import { sendMissingCreditNoteEmails } from '@/lib/billing/creditNoteEmail'
+import { openCreditRefundTasks } from '@/lib/billing/customerRefunds'
 import { runInvoiceDeadlineControl } from '@/lib/billing/invoiceDeadlineControl'
 import { saveMissingInvoiceCopies } from '@/lib/customer-portal/invoicePdfCopyResponse'
 import { stockholmHourForInstant } from '@/lib/time/stockholm'
@@ -23,6 +24,7 @@ export async function GET(request: NextRequest) {
     const companies = await listAnalyticsCompanyIds()
     const { results, failed } = await runAnalyticsCompanyBatch(job, companies, async (companyId) => {
       await runInvoiceDeadlineControl({ companyId, now })
+      await openCreditRefundTasks(companyId)
       await sendMissingCreditNoteEmails(companyId, now)
       const copies = await saveMissingInvoiceCopies(companyId, now)
       return { invoiceCopiesNotSaved: copies.failed }
