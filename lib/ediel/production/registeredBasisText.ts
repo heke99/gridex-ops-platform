@@ -1,0 +1,34 @@
+// Vad handläggaren behöver göra när ett registrerat underlag för Z03 eller Z08H inte räcker.
+// Koderna kommer från databasen. Filen läser ingenting och kan användas i klienten.
+const TEXT: Record<string, string> = {
+  registered_brp_missing: 'Bolaget har ingen godkänd balansansvarig. Registrera balansansvarig för nätområdet och låt en annan person godkänna.',
+  registered_brp_not_approved: 'Balansansvarig är registrerad men inte godkänd. En annan behörig person måste godkänna uppgiften.',
+  registered_brp_outside_period: 'Den godkända balansansvariga gäller inte det datum meddelandet avser. Registrera rätt giltighetstid.',
+  registered_brp_wrong_grid_area: 'Den godkända balansansvariga gäller ett annat nätområde. Registrera balansansvarig för anläggningens nätområde.',
+  registered_brp_wrong_direction: 'Den godkända balansansvariga gäller den andra riktningen. Förbrukning och produktion registreras var för sig.',
+  registered_brp_wrong_grid_owner: 'Balansansvarig är registrerad för en annan nätägare än anläggningens. Kontrollera nätägaren och registrera om uppgiften.',
+  registered_brp_market_registry_changed: 'Nätägaren eller den balansansvariga har ändrats i aktörsregistret sedan godkännandet. Registrera uppgiften på nytt.',
+  registered_brp_point_direction_unknown: 'Anläggningens riktning är oklar eller skiljer sig från avtalets. Rätta förbrukning eller produktion på anläggningen.',
+  registered_brp_signed_contract_scope: 'Kundens signerade och arkiverade avtal gäller inte vald kund, anläggning och mätpunkt.',
+  registered_brp_differs_from_supply: 'Godkänd balansansvarig är en annan än den leveransen anmäldes med. Utred skillnaden innan hävningen skickas.',
+  registered_rescission_original_unavailable: 'Originalet är ändrat, borttaget eller återkallat. Arkivera det på nytt.',
+  registered_rescission_termination_missing: 'Avtalet saknar registrerad hävning med angiven grund. Registrera hävningen på avtalet först.',
+  registered_rescission_termination_other_supply: 'Den registrerade hävningen gäller en annan kund, anläggning eller riktning.',
+  registered_rescission_termination_other_end: 'Hävningstiden stämmer inte med den registrerade hävningen. Den ska vara klockan 00.00 dygnet efter sista leveransdagen.',
+  registered_rescission_separate_reviewer: 'Den som registrerade hävningen får inte godkänna underlaget. En annan behörig person måste granska.',
+  registered_rescission_separate_review: 'En annan behörig person måste granska originalet och den registrerade hävningen.',
+  registered_rescission_consumption_only: 'Hävning med Z08H gäller bara uttag. Kontrollera anläggningens och avtalets riktning.',
+  unique_authentic_new_agreement_requested_method_declaration: 'Begärd mätmetod enligt kundens avtal är inte registrerad och godkänd.',
+  current_unpurged_signed_method_declaration: 'Den godkända mätmetoden gäller inte längre. Kontrollera avtalet, nätägaren och balansansvarig och registrera uppgiften på nytt.',
+}
+
+/** Svensk text för kända koder, en gång var. Tom när ingen kod är känd. */
+export function registeredBasisText(missing: readonly string[]): string {
+  return [...new Set(missing.flatMap(code => Object.hasOwn(TEXT, code) ? [TEXT[code]] : []))].join(' ')
+}
+
+/** Felkoden först, så att den går att söka på, och därefter vad som behöver göras. */
+export function heldBasisMessage(prefix: string, missing: readonly string[]): string {
+  const text = registeredBasisText(missing)
+  return `${prefix}:${missing.join(',')}${text ? ` ${text}` : ''}`
+}

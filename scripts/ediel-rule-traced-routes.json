@@ -114,6 +114,7 @@
     "/api/ediel/bilateral-prodat-sources/scope",
     "/api/ediel/brp/changes",
     "/api/ediel/business-incidents",
+    "/api/ediel/company-brp/[registrationId]/original",
     "/api/ediel/customer-source-agreements",
     "/api/ediel/customer-source-agreements/[artifactId]",
     "/api/ediel/customer-source-agreements/[artifactId]/apply",
