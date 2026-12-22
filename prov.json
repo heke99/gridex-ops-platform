@@ -1,10 +1,9 @@
 {
- "sha": "8cd4f0fb04167de32e9a49354fa51a56e607e94b",
+ "sha": "08eb061fe7a2ed6265b0156125766f00275c7ebf",
  "shards": 1,
  "typecheck": false,
  "files": [
-  "__tests__/r4456-registered-supply-basis-ui.test.ts",
-  "__tests__/r4456-registered-supply-basis.test.ts"
+  "__tests__/ediel-s10-prodat-kvittensvagar.test.ts"
  ],
  "native": []
 }
