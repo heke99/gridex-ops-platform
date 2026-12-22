@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { RelationsResponse } from '@/components/admin/customers/document-card/types'
 import type { CustomerAuthorizationDocumentsCardProps } from '@/components/admin/customers/document-card/types'
-import UploadForm from '@/components/admin/customers/document-card/UploadForm'
+import UploadForm from '@/components/admin/customers/document-card/UploadFormLazy'
 import DocumentHistoryList from '@/components/admin/customers/document-card/DocumentHistoryList'
 import { relationsFromResponse } from '@/components/admin/customers/document-card/helpers'
 

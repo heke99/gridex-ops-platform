@@ -89,6 +89,7 @@
     "/admin/platform/actor-testing/[companyId]/evidence/raw",
     "/admin/platform/go-live",
     "/admin/platform/go-live/[companyId]",
+    "/admin/platform/go-live/[companyId]/route-wizard",
     "/admin/platform/security",
     "/admin/powers-of-attorney",
     "/admin/system-health",

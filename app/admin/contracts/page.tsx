@@ -41,7 +41,7 @@ import {
   hasPermissionRequirement,
 } from "@/lib/admin/accessModel";
 import { toSafeContractError } from "@/lib/errors/safeActionErrors";
-import ContractOfferAdminForm from "@/components/admin/contracts/ContractOfferAdminForm";
+import ContractOfferAdminForm from "@/components/admin/contracts/ContractOfferAdminFormLazy";
 import CustomerDisclosurePanel from "@/components/admin/customers/CustomerDisclosurePanel";
 import ContractDeleteControl from "@/components/admin/contracts/ContractDeleteControl";
 import ContractChannelControl from "@/components/admin/contracts/ContractChannelControl";
