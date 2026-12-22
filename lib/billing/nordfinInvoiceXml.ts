@@ -128,8 +128,8 @@ export function renderNordfinInvoiceXml(rows: InvoiceFileRow[], options: Nordfin
     out.push(el('DueDate', row.due_date, '      '))
     out.push(el('Delivery', deliveryMethod === 'email' ? 'EMAIL' : 'PRINT', '      '))
     out.push(el('InvoiceNumber', row.invoice_number, '      '))
-    // OCR/payment reference is pending a decision on how it is issued.
-    out.push(el('PaymentReference', null, '      '))
+    // Filled from the company's saved choice; empty when the company lets Nordfin make the OCR.
+    out.push(el('PaymentReference', row.payment_reference ?? null, '      '))
     out.push('    </Invoice>')
     out.push('    <Electricity>')
     out.push(el('InvoiceType', e?.invoice_type === 'credit' ? 'CREDIT' : 'DEBIT', '      '))

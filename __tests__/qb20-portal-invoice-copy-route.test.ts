@@ -2,6 +2,7 @@
 // company- and customer-bound: another customer's or another company's invoice is a 404.
 import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { savedInvoiceCopyFake } from './helpers/savedInvoiceCopyFake'
 import { stableSnapshotJson } from '@/lib/billing/invoiceApprovalSnapshot'
 import type { CustomerPortalContext } from '@/lib/customer-portal/types'
 
@@ -10,6 +11,8 @@ const io = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   context: null as unknown as CustomerPortalContext,
   rpcs: [] as Array<{ name: string; args: Row }>,
+  copies: null as unknown as { answer(name: string, args: Row): unknown },
+  missing: [] as Row[],
   creditRows: [] as Row[],
 }))
 
@@ -40,6 +43,9 @@ vi.mock('@/lib/supabase/service', async () => {
             if (resource === 'gridex_invoice_credit_totals_v2') {
               return reply(io.creditRows.filter(row => (args.p_invoice_ids as string[]).includes(String(row.invoice_id))))
             }
+            if (resource === 'gridex_list_missing_invoice_copies_v1') return reply(io.missing)
+            const copy = io.copies.answer(resource, args)
+            if (copy !== undefined) return reply(copy)
             throw new Error(`Unexpected RPC: ${resource}`)
           }
           if (init?.method && init.method !== 'GET') throw new Error(`Unexpected mutation: ${resource}`)
@@ -72,6 +78,7 @@ vi.mock('@/lib/supabase/service', async () => {
 })
 
 import { GET } from '@/app/portal/fakturor/[id]/pdf/route'
+import { saveMissingInvoiceCopies } from '@/lib/customer-portal/invoicePdfCopyResponse'
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const companyA = uuid(1), companyB = uuid(2)
@@ -118,6 +125,8 @@ async function download(id: string) {
 
 beforeEach(() => {
   io.rpcs = []
+  io.missing = []
+  io.copies = savedInvoiceCopyFake()
   io.creditRows = []
   io.tables = {
     companies: [company(companyA, 'Elbolaget A AB', '556000-0001'), company(companyB, 'Elbolaget B AB', '556000-0002')],
@@ -135,6 +144,16 @@ beforeEach(() => {
 })
 
 describe('portal invoice PDF copy (FK-07)', () => {
+  it('is saved by the daily job and stays the same when the company changes its details (FK-06, 24v)', async () => {
+    io.tables.customers = [{ id: customerA, company_id: companyA, customer_number: 'K-1', full_name: 'Kund A' }]
+    io.missing = [{ kind: 'invoice', documentId: invoiceA, invoiceId: invoiceA, customerId: customerA }]
+    expect(await saveMissingInvoiceCopies(companyA, new Date('2026-12-22T08:00:00Z'))).toEqual({ saved: 1, failed: 0 })
+    for (const company of io.tables.companies) if (company.id === companyA) Object.assign(company, { legal_name: 'Nytt Namn AB', vat_number: 'SE999999999901' })
+    const pdf = Buffer.from(await (await download(invoiceA)).arrayBuffer()).toString('latin1')
+    expect(pdf).toContain('Elbolaget A AB')
+    expect(pdf).not.toContain('Nytt Namn AB')
+  })
+
   it('gives the signed-in customer a copy built from the frozen invoice', async () => {
     const response = await download(invoiceA)
     expect(response.status).toBe(200)

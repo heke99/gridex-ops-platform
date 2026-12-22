@@ -134,7 +134,7 @@ export default function BillingSettingsForm({ companyId, revision, values, canWr
           hint="”Enligt kundens avtal” använder kundens valda leveranssätt. ”Endast e-post” eller ”Endast brev” stoppar kunder som saknar den uppgiften."
           options={DISTRIBUTION_METHOD_OPTIONS} value={values?.distributionMethod ?? null} error={errors.distributionMethod} />
         <Choice field="ocrPolicy" name="ocr_policy" label="OCR-referens"
-          hint="Registreras och fryses med varje faktura."
+          hint="Skapas den från fakturanumret skrivs numret med kontrollsiffra i fakturafilen. Skapar fakturapartnern den lämnas fältet tomt. Valet fryses med varje faktura."
           options={OCR_POLICY_OPTIONS} value={values?.ocrPolicy ?? null} error={errors.ocrPolicy} />
         <Choice field="paymentReferencePolicy" name="payment_reference_policy" label="Betalningsreferens"
           hint="Den referens kunden anger när fakturan betalas."

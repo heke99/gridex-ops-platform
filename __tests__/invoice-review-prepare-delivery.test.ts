@@ -45,6 +45,7 @@ const state = vi.hoisted(() => ({
     freezeEffect: null as null | ((companyId: string) => void)
 }));
 const fixtureSchema: Record<string, string[]> = {
+    "customer_contract_signature_requests": ["company_id", "contract_document", "customer_contract_id", "id", "revoked_at", "used_at"],
     "companies": ["billing_settings", "id"],
     "billing_underlays": [
         "billing_block_reason",
@@ -231,6 +232,11 @@ class ProjectionQuery implements PromiseLike<QueryResult> {
     }
     is(column: string, value: unknown) {
         return this.eq(column, value);
+    }
+    not(column: string, _operator: 'is', value: unknown) {
+        this.check(column);
+        this.filters.push(row => (row[column] ?? null) !== value);
+        return this;
     }
     order(column: string, options: {
         ascending?: boolean;
@@ -449,6 +455,7 @@ beforeEach(() => {
             total_kwh: 10
             }],
         invoice_export_items: [],
+        customer_contract_signature_requests: [],
         customer_contracts: [{
                 id: 'contract-A',
                 company_id: 'company-A',
@@ -1053,5 +1060,34 @@ describe('single invoice preparation freezes the company billing terms and profi
         const result = await run();
         expect(result).toMatchObject({ created: 0, failed: 1 });
         expect(state.calls).toEqual([]);
+    });
+});
+
+describe('the payment terms the customer signed (AVT-017)', () => {
+    /** The signed document as the contract template renders it: the filled-in field keeps its name. */
+    const signed = (days: string, patch: FixtureRow = {}): FixtureRow => ({
+        id: `signed-${days}`, company_id: 'company-A', customer_contract_id: 'contract-A', used_at: '2026-10-01T10:00:00Z', revoked_at: null,
+        contract_document: { schema: 'gridex_contract_document_v1', blocks: [{ type: 'table', header: null, rows: [[
+            [{ text: 'Betalningsvillkor', bold: false }],
+            [{ text: days, bold: false, field: 'avtal.betalningsvillkor' }, { text: ' dagar', bold: false }]
+        ]] }] }, ...patch
+    });
+    const run = () => prepareInvoiceDraftsForReview({
+        companyId: 'company-A', billingMonth: '2026-11', environment: 'test', provider: 'file_export', actorUserId: 'actor-A'
+    });
+
+    it('stops an invoice with 30 days when the contract says 20', async () => {
+        state.tables.customer_contract_signature_requests = [signed('20')];
+        const result = await run();
+        expect(result).toMatchObject({ created: 0, failed: 1 });
+        expect(result.errors[0].error).toContain('Kundens avtal säger 20 dagars betaltid men fakturan skulle få 30 dagar');
+        expect(state.calls).toHaveLength(0);
+    });
+
+    it('prepares the invoice when the terms agree, and ignores an unsigned or revoked document', async () => {
+        state.tables.customer_contract_signature_requests = [signed('30'),
+            signed('20', { used_at: null }), signed('25', { revoked_at: '2026-10-02T10:00:00Z' })];
+        await expect(run()).resolves.toMatchObject({ created: 1, failed: 0 });
+        expect(draftCalculation().payment_terms).toMatchObject({ due_days: 30 });
     });
 });
