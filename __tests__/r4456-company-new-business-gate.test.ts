@@ -170,6 +170,9 @@ describe('adminvyn', () => {
     expect(await render(REGISTRAR)).toContain('Du registrerade beviset. En annan person måste godkänna det.')
     const shown = await render(APPROVER)
     expect(shown.match(/Godkänn beviset/g)).toHaveLength(1)
+    // Datumet är person 1:s uppgift. Person 2 ska veta det och jämföra med beviset.
+    expect(shown).toMatch(/är angivet av Person ett\. Kontrollera det mot beviset/)
+    expect(await render(REGISTRAR)).not.toContain('är angivet av')
     const evidenceRegisteredAt = /name="evidenceRegisteredAt" value="([^"]+)"/.exec(shown)![1]
     const approval = { companyId: CLIENT_A, actorRole: 'supplier', messageFamily: 'PRODAT', evidenceRegisteredAt }
     expect(await outcome(approvePortalStatusAction, approval, REGISTRAR)).toBe('ediel_portal_approval_requires_second_person')

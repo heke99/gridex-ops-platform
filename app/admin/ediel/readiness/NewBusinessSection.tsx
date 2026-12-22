@@ -59,6 +59,7 @@ function Family({ company, family, name, currentUserId }: { company: NewBusiness
           <input type="hidden" name="actorRole" value={company.actorRole} />
           <input type="hidden" name="messageFamily" value={name} />
           <input type="hidden" name="evidenceRegisteredAt" value={family.registeredAt} />
+          <p className="mb-2">Datumet {formatAdminDateTime(family.portalStatusAt)} är angivet av {family.registeredByName ?? 'den som registrerade'}. Kontrollera det mot beviset innan du godkänner.</p>
           <button className={BUTTON}>Godkänn beviset</button>
         </form>
       ) : null}
@@ -149,7 +150,7 @@ export default function NewBusinessSection({ overview, currentUserId, feedback }
               <article key={`${company.companyId}|${company.actorRole}`} className="rounded-2xl border border-slate-200 p-4">
                 <h4 className="font-bold text-slate-950">{companyLabel(company)}</h4>
                 <p className="mt-1 break-words text-xs text-slate-700">
-                  I drift nu: Ediel-id {company.current.legalEdielId ?? 'okänt'}, id i UNB {company.current.unbEdielId ?? 'okänt'}, ombud {company.current.transportAgentEdielId ?? ('transportAgentEdielId' in company.current ? 'inget' : 'okänt')}, Ediel-adress {company.current.edielAddresses?.join(', ') ?? 'okänd'}.
+                  I drift nu: Ediel-id {company.current.legalEdielId ?? 'okänt'}, id i UNB för PRODAT {company.current.unbEdielIds?.join(', ') ?? 'okänt'}, ombud {company.current.transportAgentEdielId ?? ('transportAgentEdielId' in company.current ? 'inget' : 'okänt')}, Ediel-adress {company.current.edielAddresses?.join(', ') ?? 'okänd'}.
                 </p>
                 <div className="mt-3 grid gap-3 lg:grid-cols-2">
                   {FAMILIES.map((name, index) => <Family key={name} name={name} company={company} family={company.families[index]} currentUserId={currentUserId} />)}

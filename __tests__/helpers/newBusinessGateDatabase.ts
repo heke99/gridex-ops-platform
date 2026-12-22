@@ -50,7 +50,7 @@ export async function refusal(db: PGlite, run: () => Promise<unknown>): Promise<
 }
 
 export type Decision = {
-  outcome: string; proceed: boolean; enforced: boolean; status: string | null; reasonCode: string; message: string; missing: string[]
+  outcome: string; proceed: boolean; enforced: boolean; status: string | null; reasonCode: string; message: string; missing: string[]; differs: string[]
   approvedAt: string | null; lapsedAt: string | null; deadlineAt: string | null; evidenceReference: string | null
 }
 const one = async <T>(db: PGlite, sql: string, params: unknown[]) => (await db.query<{ value: T }>(sql, params)).rows[0].value
@@ -87,11 +87,11 @@ export const setGate = (db: PGlite, enabled: boolean, acknowledged: string[] = [
 const REASON: Record<string, string> = { L: 'Z22', LK: 'Z23', C: 'Z24', H: 'Z25', B: 'Z27', D: 'Z70', E: 'E34' }
 /** Ett meddelande i kön. Filen är förkortad: bara de segment som spärren läser. */
 export async function message(db: PGlite, id: number, company: string, input: {
-  family?: string; code: string; variant?: string; receiver?: string; environment?: string; direction?: string; application?: string; point?: string; row?: Record<string, string>
+  family?: string; code: string; variant?: string; receiver?: string; environment?: string; direction?: string; application?: string; point?: string; subaddress?: string; row?: Record<string, string>
 }) {
   const family = input.family ?? 'PRODAT', receiver = input.receiver ?? '91101', application = input.application ?? '23-DDQ-PRODAT'
   const reason = input.variant ? `CCI++Z13'CAV+${REASON[input.variant]}'` : ''
-  const wire = `UNB+UNOC:3+54321:14+${receiver}:14+261222:1200+I${id}++${application}'UNH+1+${family}:D:97A:UN:E2SE6A'BGM+${input.code}+DOC${id}+9'${reason}UNT+4+1'UNZ+1+I${id}'`
+  const wire = `UNB+UNOC:3+54321:14${input.subaddress ? `:${input.subaddress}` : ''}+${receiver}:14+261222:1200+I${id}++${application}'UNH+1+${family}:D:97A:UN:E2SE6A'BGM+${input.code}+DOC${id}+9'${reason}UNT+4+1'UNZ+1+I${id}'`
   await seed(db, `insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,receiver_ediel_id,application_reference,raw_payload,metering_point_id)
     values ('${uid(id)}','${company}','${input.environment ?? 'production'}','${input.direction ?? 'outbound'}','edifact','${family}','${input.row?.code ?? input.code}','${input.row?.receiver ?? receiver}','${application}',
     $wire$${wire}$wire$,${input.point ? `'${input.point}'` : 'null'})`)

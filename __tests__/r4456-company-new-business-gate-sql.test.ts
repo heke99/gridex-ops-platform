@@ -207,6 +207,172 @@ describe('NY.68: Under test sätts av ändringen själv', () => {
   })
 })
 
+describe('NY.68: flera subadresser och adresser', () => {
+  const route = (id: number, values: Record<string, unknown>, company = CLIENT_A) => {
+    const row = { id: uid(id), company_id: company, environment: 'production', is_enabled: true, message_family: 'PRODAT', ...values }
+    return db.query(`insert into ediel_route_profiles(${Object.keys(row).join(',')}) values (${Object.keys(row).map((_, n) => `$${n + 1}`).join(',')})`, Object.values(row))
+  }
+  const change = (id: number, set: string) => db.query(`update ediel_route_profiles set ${set} where id='${uid(id)}'`)
+  const evidenceFor = (unbEdielId: string, name = 'subadress') => ({ unbEdielId, evidenceReference: `bevis/${name}` })
+  /** Bolag A är godkänt med subadressen SUB0 på sin rutt. */
+  const approveWithSub0 = async () => {
+    await saveSystem(db)
+    await route(71, { sender_sub_address: 'SUB0' })
+    await register(db, CLIENT_A, { change: evidenceFor('54321:SUB0', 'sub0') })
+    expect((await approve(db, CLIENT_A)).status).toBe('approved')
+  }
+  const events = async () => (await rows(`select 1 from ediel_retest_invalidations where company_id='${CLIENT_A}' and source_type='production_unb_identity_change' and message_family='PRODAT'`)).length
+
+  it('en rutt som stängs av och får en ny subadress i samma sparning ger Under test när den slås på', async () => {
+    await approveWithSub0()
+    await change(71, `is_enabled=false, sender_sub_address='SUB1'`)
+    expect((await decide(db, CLIENT_A)).status).toBe('approved')
+    await change(71, 'is_enabled=true')
+    expect(await decide(db, CLIENT_A)).toMatchObject({ status: 'under_test', reasonCode: 'evidence_older_than_change', deadlineAt: expect.any(String) })
+    await setGate(db, true, ALL)
+    expect((await decideMessage(db, CLIENT_A, await message(db, 301, CLIENT_A, { code: 'Z03', variant: 'L', subaddress: 'SUB1' }))).outcome).toBe('stoppa')
+  })
+
+  it('en ny rutt med ny subadress bredvid den gamla ger Under test, och ett bevis med den nya subadressen häver det', async () => {
+    await approveWithSub0()
+    await route(72, { sender_sub_address: 'SUB9', sender_subaddress: 'SUB9', own_subaddress: 'SUB9' })
+    expect(await decide(db, CLIENT_A)).toMatchObject({ status: 'under_test', reasonCode: 'evidence_older_than_change', deadlineAt: expect.any(String) })
+    expect((await refusal(db, () => register(db, CLIENT_A, { change: evidenceFor('54321') })))?.message).toBe('ediel_portal_evidence_identity_mismatch')
+    await register(db, CLIENT_A, { change: evidenceFor('54321:SUB9') })
+    expect((await approve(db, CLIENT_A)).status).toBe('approved')
+    // Den gamla rutten finns kvar. En fil därifrån har en avsändare som beviset inte gäller.
+    const file = async (id: number, subaddress?: string) => decideMessage(db, CLIENT_A, await message(db, id, CLIENT_A, { code: 'Z03', variant: 'L', subaddress }))
+    expect((await file(302, 'SUB9')).outcome).toBe('tillåt')
+    expect(await file(303, 'SUB0')).toMatchObject({ outcome: 'stoppa', status: 'under_test', reasonCode: 'identity_differs_from_evidence', differs: ['unbEdielId'] })
+    expect((await file(304)).outcome).toBe('stoppa')
+  })
+
+  it('samma subadress ger inget omtest: av och på, en rutt till och den andra kolumnen', async () => {
+    await approveWithSub0()
+    await change(71, 'is_enabled=false')
+    await change(71, 'is_enabled=true')
+    await route(72, { sender_subaddress: 'SUB0' })
+    await change(71, `sender_subaddress='SUB0', sender_sub_address=null`)
+    await db.query(`delete from ediel_route_profiles where id='${uid(72)}'`)
+    // Avstängd, testmiljö, en annan meddelandetyp och energitjänstens rutt gäller inte elhandlarens PRODAT.
+    await route(73, { sender_sub_address: 'SUB5', is_enabled: false })
+    await route(74, { sender_sub_address: 'SUB5', environment: 'test' })
+    await route(75, { sender_sub_address: 'SUB5', message_family: 'UTILTS' })
+    await route(76, { sender_sub_address: 'SUB5', application_reference: '23-DGI-PRODAT' })
+    expect((await decide(db, CLIENT_A)).status).toBe('approved')
+    expect(await events()).toBe(0)
+  })
+
+  it('läser sender_subaddress före sender_sub_address, som sändningen gör', async () => {
+    await approveWithSub0()
+    await change(71, `sender_sub_address='SUB7', sender_subaddress='SUB0'`)
+    expect((await decide(db, CLIENT_A)).status).toBe('approved')
+    await change(71, `sender_sub_address='SUB0', sender_subaddress='SUB7'`)
+    expect((await decide(db, CLIENT_A)).status).toBe('under_test')
+  })
+
+  it('avsändarinställningen går före rutten, och en ändring där ger Under test för den meddelandetypen', async () => {
+    await saveSystem(db)
+    await saveSystem(db, 'UTILTS')
+    await db.query(`insert into ediel_actor_settings(id,company_id,actor_name,actor_ediel_id,actor_role,environment,is_active,sender_subaddress,sender_subaddress_prodat) values ('${uid(77)}','${CLIENT_A}','A','11001','supplier','production',true,'BAS','PRO')`)
+    await route(71, { sender_sub_address: 'RUTT' })
+    await register(db, CLIENT_A, { change: evidenceFor('54321:PRO', 'pro') })
+    await register(db, CLIENT_A, { family: 'UTILTS', change: evidenceFor('54321:BAS', 'bas') })
+    await approve(db, CLIENT_A)
+    await approve(db, CLIENT_A, { family: 'UTILTS' })
+    // Av och på med samma uppgifter ändrar inget, och inte heller rutten som inte används.
+    await db.query(`update ediel_actor_settings set is_active=false where id='${uid(77)}'`)
+    await db.query(`update ediel_actor_settings set is_active=true where id='${uid(77)}'`)
+    await change(71, `sender_sub_address='RUTT2'`)
+    expect((await decide(db, CLIENT_A)).status).toBe('approved')
+    await db.query(`update ediel_actor_settings set sender_subaddress_prodat='PRO2' where id='${uid(77)}'`)
+    expect((await decide(db, CLIENT_A)).status).toBe('under_test')
+    expect((await decide(db, CLIENT_A, { family: 'UTILTS' })).status).toBe('approved')
+  })
+
+  it('bevisets rutt tas bort och kommer tillbaka: det gamla godkännandet gäller inte igen', async () => {
+    await saveSystem(db)
+    await route(71, { sender_sub_address: 'SUB0' })
+    await route(72, { sender_sub_address: 'SUB9' })
+    await register(db, CLIENT_A, { change: evidenceFor('54321:SUB0', 'sub0') })
+    await approve(db, CLIENT_A)
+    await change(71, 'is_enabled=false')
+    expect(await decide(db, CLIENT_A)).toMatchObject({ status: 'under_test', deadlineAt: expect.any(String) })
+    await change(71, 'is_enabled=true')
+    expect((await decide(db, CLIENT_A)).status).toBe('under_test')
+    expect(await events()).toBe(2)
+  })
+
+  it('två delade adresser: byts bevisets adress sätts Under test med tidsgräns, och bytet tillbaka häver det inte', async () => {
+    await db.query(`insert into ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,is_active,is_shared_platform_mailbox) values ('${uid(42)}',null,'production','Andra','andra@plattform.test',true,true)`)
+    await approveFully(db, ALL)
+    expect(await statuses()).toEqual(['approved', 'approved', 'approved'])
+    await db.query(`update ediel_mailboxes set is_active=false where id='${uid(41)}'`)
+    expect(await decide(db, CLIENT_A)).toMatchObject({ status: 'under_test', reasonCode: 'evidence_older_than_change', deadlineAt: expect.any(String) })
+    await db.query(`update ediel_mailboxes set is_active=true where id='${uid(41)}'`)
+    expect(await statuses()).toEqual(['under_test', 'under_test', 'under_test'])
+    expect(await rows(`select count(*)::int n from ediel_retest_invalidations where source_type='production_ediel_address_change'`)).toEqual([{ n: 3 }])
+    // Beviset gäller den andra adressen. Då spelar det ingen roll att den första försvinner.
+    await register(db, CLIENT_A, { change: { edielAddress: 'andra@plattform.test', evidenceReference: 'bevis/andra' } })
+    await approve(db, CLIENT_A)
+    await db.query(`update ediel_mailboxes set is_active=false where id='${uid(41)}'`)
+    expect((await decide(db, CLIENT_A)).status).toBe('approved')
+  })
+})
+
+describe('NY.68: en ändring som började gälla på ett bestämt datum', () => {
+  /** Godkännandet gjordes för tre dagar sedan. Ändringen låg inne och började gälla utan att någon skrev något. */
+  const since = async (sql: string) => {
+    await approveFully(db, ALL)
+    await seed(db, `update ediel_agt_readiness set portal_status_at=portal_status_at - interval '3 days', evidence_approved_at=evidence_approved_at - interval '3 days',
+      identity_snapshot=identity_snapshot||jsonb_build_object('takenAt',clock_timestamp() - interval '3 days'); ${sql}`)
+  }
+  const at = async (sql: string) => (await rows<{ at: string }>(`select to_jsonb((${sql})::timestamptz) at`))[0].at
+
+  it('avslutat ombud: nytt bevis går att registrera, och ett äldre än slutdatumet nekas', async () => {
+    await since(`update tenant_counterparty_relations set valid_to=now() - interval '1 day' where id='${uid(61)}'`)
+    const end = await at(`now() - interval '1 day'`)
+    expect(await decide(db, CLIENT_A)).toMatchObject({ status: 'under_test', lapsedAt: end, evidenceAfter: end, deadlineAt: expect.any(String) })
+    const change = { unbEdielId: '11001', transportAgentEdielId: null, evidenceReference: 'bevis/utan-ombud' }
+    expect((await refusal(db, async () => register(db, CLIENT_A, { at: await at(`now() - interval '2 days'`), change })))?.message).toBe('ediel_portal_evidence_older_than_change')
+    await register(db, CLIENT_A, { at: await at(`now() - interval '1 hour'`), change })
+    expect((await approve(db, CLIENT_A)).status).toBe('approved')
+    expect(await rows(`select distinct to_jsonb(created_at) at from ediel_retest_invalidations where company_id='${CLIENT_A}' and source_type='production_unb_identity_change'`)).toEqual([{ at: end }])
+  })
+
+  it('ombudets id byts på ett bestämt datum: två veckor från bytet, och nytt bevis går att registrera', async () => {
+    await since(`update platform_actor_identifiers set valid_to=current_date - 1 where id='${uid(31)}';
+      insert into platform_actor_identifiers(id,actor_id,identifier_type,identifier_value,is_verified,valid_from) values ('${uid(32)}','${GRIDEX_ACTOR}','EdielId','54399',true,current_date)`)
+    const start = await at('current_date')
+    expect(await statuses()).toEqual(['approved', 'under_test', 'under_test'])
+    const decision = await decide(db, CLIENT_A)
+    expect(decision).toMatchObject({ reasonCode: 'evidence_older_than_change', lapsedAt: start })
+    expect(new Date(decision.deadlineAt!).toISOString()).toBe(retestUntil(start))
+    await register(db, CLIENT_A, { change: { unbEdielId: '54399', transportAgentEdielId: '54399', evidenceReference: 'bevis/nytt-id' } })
+    expect((await approve(db, CLIENT_A)).status).toBe('approved')
+    expect((await decide(db, CLIENT_B)).deadlineAt).toBe(decision.deadlineAt)
+  })
+
+  it('en ändring som görs nu räknas från nu, även om ett datum har passerat dessförinnan', async () => {
+    // Raden för samma id gäller från i går. Inget id ändrades då.
+    await since(`update tenant_actor_identifiers set valid_from=now() - interval '1 day' where id='${uid(52)}'`)
+    expect((await decide(db, CLIENT_A)).status).toBe('approved')
+    await db.query(`update tenant_actor_identifiers set identifier_value='11009' where id='${uid(52)}'`)
+    const change = { legalEdielId: '11009', evidenceReference: 'bevis/nytt-id' }
+    expect((await refusal(db, async () => register(db, CLIENT_A, { at: await at(`now() - interval '1 hour'`), change })))?.message).toBe('ediel_portal_evidence_older_than_change')
+    expect(await register(db, CLIENT_A, { change })).toMatchObject({ reasonCode: 'second_person_missing' })
+  })
+
+  it('ett datum som har passerat och en ändring som görs nu: tidsgränsen från datumet, beviset efter ändringen', async () => {
+    await since(`update tenant_counterparty_relations set valid_to=now() - interval '1 day' where id='${uid(61)}'`)
+    await db.query(`insert into ediel_route_profiles(company_id,environment,is_enabled,message_family,sender_subaddress) values ('${CLIENT_A}','production',true,'PRODAT','SUB9')`)
+    expect(await decide(db, CLIENT_A)).toMatchObject({ status: 'under_test', lapsedAt: await at(`now() - interval '1 day'`) })
+    const change = { unbEdielId: '11001:SUB9', transportAgentEdielId: null, evidenceReference: 'bevis/ny-subadress' }
+    expect((await refusal(db, async () => register(db, CLIENT_A, { at: await at(`now() - interval '1 hour'`), change })))?.message).toBe('ediel_portal_evidence_older_than_change')
+    expect(await register(db, CLIENT_A, { change })).toMatchObject({ reasonCode: 'second_person_missing' })
+  })
+})
+
 describe('NY.68: byte till Gridex', () => {
   it('portalens Under test ger två veckor från bytet, inte från dagen någon tittade', async () => {
     await saveSystem(db)
@@ -242,6 +408,36 @@ describe('NY.68: Under test hävs bara med nytt bevis efter ändringen', () => {
     await db.query(`update tenant_counterparty_relations set is_enabled=false where id='${uid(61)}'`)
     await db.query(`update tenant_counterparty_relations set is_enabled=true where id='${uid(61)}'`)
     expect((await refusal(db, () => approve(db, CLIENT_A)))?.message).toBe('ediel_portal_evidence_older_than_change')
+  })
+
+  it('ett gammalt bevis med nytt datum häver inte Under test', async () => {
+    const address = { edielAddress: 'ny@plattform.test' }
+    // Registrerat för UTILTS före ändringen, men aldrig godkänt.
+    await saveSystem(db, 'UTILTS')
+    await register(db, CLIENT_A, { family: 'UTILTS', change: { evidenceReference: 'bevis/oanvänt' } })
+    await change()
+    for (const evidenceReference of [`bevis/${CLIENT_A}/PRODAT`, 'bevis/oanvänt']) {
+      expect((await refusal(db, () => register(db, CLIENT_A, { change: { ...address, evidenceReference } })))?.message, evidenceReference).toBe('ediel_portal_evidence_already_used')
+    }
+    await register(db, CLIENT_A, { change: { ...address, evidenceReference: 'bevis/nytt' } })
+    // Samma länk går att rätta före godkännandet, och samma bevis kan visa flera meddelandetyper.
+    await register(db, CLIENT_A, { change: { ...address, evidenceReference: 'bevis/nytt' } })
+    await approve(db, CLIENT_A)
+    await register(db, CLIENT_A, { family: 'UTILTS', change: { ...address, evidenceReference: 'bevis/nytt' } })
+    expect((await approve(db, CLIENT_A, { family: 'UTILTS' })).status).toBe('approved')
+    // Nästa ändring: inget av de två tidigare bevisen duger, inte heller om länkarna skrivs om i tabellen.
+    await db.query(`update ediel_mailboxes set email_address='tredje@plattform.test' where id='${uid(41)}'`)
+    await db.query(`update ediel_agt_readiness set evidence_links='{}'`)
+    for (const evidenceReference of [`bevis/${CLIENT_A}/PRODAT`, 'bevis/nytt']) {
+      expect((await refusal(db, () => register(db, CLIENT_A, { change: { edielAddress: 'tredje@plattform.test', evidenceReference } })))?.message, evidenceReference).toBe('ediel_portal_evidence_already_used')
+    }
+  })
+
+  it('ett godkänt bevis kan inte användas igen efter att portalen har visat Under test', async () => {
+    const [{ at }] = await rows<{ at: string }>(`select portal_status_at::text at from ediel_agt_readiness where company_id='${CLIENT_A}'`)
+    // Under test är daterat före dagen då beviset registrerades hos oss.
+    await register(db, CLIENT_A, { at, change: { portalStatus: 'under_test', evidenceReference: null } })
+    expect((await refusal(db, () => register(db, CLIENT_A, { change: { evidenceReference: `bevis/${CLIENT_A}/PRODAT` } })))?.message).toBe('ediel_portal_evidence_already_used')
   })
 
   it('ingen annan skrivning häver Under test', async () => {
@@ -368,6 +564,24 @@ describe('NY.68: spärren precis före utskick', () => {
     expect((await refusal(db, async () => send(schema, CLIENT_B, await message(db, 203, CLIENT_B, { code: 'Z03', variant: 'L' }))))?.code).toBe('GX168')
   })
 
+  it('kvittenser läser inte filen och låser inte registret', async () => {
+    await approveFully(db, [GRIDEX])
+    await setGate(db, true, ALL)
+    const locked = async () => (await rows<{ locked: boolean }>(`select xmax::text<>'0' locked from ediel_agt_readiness where company_id='${GRIDEX}'`))[0].locked
+    // En ny kopia av raden har inga lås kvar från förberedelsen.
+    await seed(db, 'create temp table rad as select * from ediel_agt_readiness; delete from ediel_agt_readiness; insert into ediel_agt_readiness select * from rad; drop table rad')
+    expect(await locked()).toBe(false)
+    const [ack, business] = [await message(db, 230, GRIDEX, { family: 'APERAK', code: 'APERAK' }), await message(db, 231, GRIDEX, { code: 'Z03', variant: 'L' })]
+    await db.exec(`savepoint fil; create or replace function gridex_utilts_binding.wire_tokens_v1(p_raw text) returns jsonb language plpgsql as $$ begin raise exception 'filen lästes'; end $$`)
+    await send(SCHEMAS[0], GRIDEX, ack)
+    expect((await refusal(db, () => send(SCHEMAS[0], GRIDEX, business)))?.message).toBe('filen lästes')
+    await db.exec('rollback to savepoint fil')
+    await send(SCHEMAS[0], GRIDEX, ack)
+    expect(await locked()).toBe(false)
+    await send(SCHEMAS[0], GRIDEX, business)
+    expect(await locked()).toBe(true)
+  })
+
   it('skiljer handlägg från stoppa och släpper kvittenser och testsystemet', async () => {
     await setGate(db, true, ALL)
     expect((await refusal(db, async () => send(SCHEMAS[1], GRIDEX, await message(db, 210, GRIDEX, { code: 'Z08', variant: 'H' }))))?.message).toBe('ediel_new_business_handler_required')
@@ -401,7 +615,7 @@ describe('driftsättning: spärren slås på av en administratör som ser vilka 
     expect((await refusal(db, () => db.query('select ediel_new_business_overview_v1($1)', [OUTSIDER])))?.code).toBe('42501')
     for (const [role, sql] of [['service_role', 'update ediel_new_business_gate_settings set enforcement_enabled=true'], ['authenticated', 'select * from ediel_new_business_gate_settings'],
       ['authenticated', `select company_new_business_decision_v1('${GRIDEX}','supplier')`], ['anon', `select ediel_new_business_message_decision_v1('${GRIDEX}','${uid(1)}')`],
-      ['service_role', `select gridex_ediel_readiness.reconcile_portal_identity_v1(null)`]]) {
+      ['service_role', `select gridex_ediel_readiness.reconcile_portal_identity_v1(null,true)`]]) {
       expect((await refusal(db, async () => { await db.exec(`set local role ${role}`); await db.exec(sql) }))?.code, sql).toBe('42501')
     }
   })
