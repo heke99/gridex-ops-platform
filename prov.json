@@ -1,11 +1,9 @@
 {
- "sha": "73b290ed7de350e3cfc54636ca66b749a0487a37",
+ "sha": "92768eefab513cd3e090fee031ed30207824c731",
  "shards": 1,
  "typecheck": false,
  "files": [
-  "__tests__/r4456-protected-classes.test.ts",
-  "__tests__/r4456-protected-merged-cards.test.ts",
-  "__tests__/r4456-protected-supplier-switch.test.ts"
+  "__tests__/ediel-r4456-switch-t24-watch.test.ts"
  ],
  "native": []
 }
