@@ -345,7 +345,7 @@ export async function listPortalSites(
   let query = supabaseService
     .from('customer_sites')
     .select(
-      'id,customer_id,site_name,facility_id,street,postal_code,city,grid_owner_id,price_area_code,status,annual_consumption_kwh'
+      'id,customer_id,site_name,facility_id,former_facility_id,street,postal_code,city,grid_owner_id,price_area_code,status,annual_consumption_kwh'
     )
     .eq('company_id', context.companyId)
     .in('customer_id', context.customerIds)
@@ -353,7 +353,9 @@ export async function listPortalSites(
 
   const { data, error } = await query.order('created_at', { ascending: false }).limit(100)
   if (error) throw error
-  return (data ?? []) as CustomerPortalSiteRow[]
+  // A customer who has moved out keeps seeing the ID of the own facility.
+  return ((data ?? []) as Array<CustomerPortalSiteRow & { former_facility_id?: string | null }>)
+    .map(({ former_facility_id: former, ...site }) => ({ ...site, facility_id: site.facility_id ?? former ?? null }))
 }
 
 export async function getPortalSelectedSite(

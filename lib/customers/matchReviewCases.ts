@@ -52,8 +52,8 @@ const ERROR_MESSAGES = {
   selected_customer_legal_identity_mismatch: 'Den valda kunden har andra identitetsuppgifter än ansökan. Kontrollera kundkortet.',
   customer_legal_identity_already_registered:
     'Det finns redan en kund med samma personnummer eller organisationsnummer. Koppla ansökan till den kunden, eller rätta uppgifterna på den befintliga kunden först.',
-  facility_id_owned_by_another_customer: 'Anläggningen i ansökan tillhör redan en annan kund. Kontrollera anläggningen innan du fortsätter.',
-  metering_point_owned_by_another_customer: 'Mätpunkten i ansökan tillhör redan en annan kund. Kontrollera mätpunkten innan du fortsätter.',
+  facility_id_owned_by_another_customer: 'Anläggningen i ansökan finns hos en annan kund. Flyttar den sökande in eller tar över: registrera utflytt eller avslut på den andra kunden och avgör sedan ärendet igen.',
+  metering_point_owned_by_another_customer: 'Mätpunkten i ansökan finns hos en annan kund. Flyttar den sökande in eller tar över: registrera utflytt eller avslut på den andra kunden och avgör sedan ärendet igen.',
   website_quote_offer_no_longer_available: 'Erbjudandet i ansökan är inte längre publicerat, så ansökan kan inte slutföras. Publicera erbjudandet igen eller avvisa ansökan.',
   website_quote_not_active: 'Prisofferten i ansökan gäller inte längre, så ansökan kan inte slutföras. Avvisa ansökan och be kunden ansöka igen.',
   website_application_submission_missing: 'Uppgifter som behövs för att slutföra ansökan saknas. Ingenting ändrades.',

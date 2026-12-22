@@ -98,9 +98,9 @@ export async function readInvoiceIntervalSpecification(companyId: string, invoic
   const underlayRows = (underlays.data ?? []) as unknown as Row[]
   const siteOf = (row: Row) => text(row.customer_site_id) ?? text(row.site_id)
   const siteIds = [...new Set(underlayRows.flatMap(row => siteOf(row) ?? []))]
-  const sites = siteIds.length === 0 ? { data: [], error: null } : await tenantSelect(companyId, 'customer_sites', 'id,facility_id').in('id', siteIds)
+  const sites = siteIds.length === 0 ? { data: [], error: null } : await tenantSelect(companyId, 'customer_sites', 'id,facility_id,former_facility_id').in('id', siteIds)
   if (sites.error) throw sites.error
-  const facility = new Map(((sites.data ?? []) as unknown as Row[]).map(row => [String(row.id), text(row.facility_id)]))
+  const facility = new Map(((sites.data ?? []) as unknown as Row[]).map(row => [String(row.id), text(row.facility_id) ?? text(row.former_facility_id)]))
   const label = (id: string) => {
     const row = underlayRows.find(entry => entry.id === id)
     const facilityId = row ? facility.get(siteOf(row) ?? '') : null

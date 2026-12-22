@@ -124,7 +124,7 @@ export const WRITE_BACK_REFUSAL_TEXT: Readonly<Record<WriteBackRefusalReason, st
   grid_owner_verified: 'nätägaren har redan verifierat det sparade värdet',
   contract_signed: 'avtalet är redan signerat',
   metering_point_verified: 'mätpunkten har ett verifierat värde',
-  facility_id_used_by_other_site: 'anläggnings-ID:t används redan av en annan anläggning hos bolaget',
+  facility_id_used_by_other_site: 'anläggnings-ID:t finns på en annan anläggning hos bolaget. Vid inflytt eller övertagande: registrera utflytt eller avslut på den andra kunden först',
   invalid_value: 'värdet är inte giltigt',
   meter_point_id_used_by_other_point: 'mätpunkts-ID:t används redan av en annan mätpunkt hos bolaget',
   not_swedish_facility_id: 'anläggnings-ID:t är inte ett giltigt svenskt mätpunkts-ID (18 siffror som börjar med 735999, med kontrollsiffra)',

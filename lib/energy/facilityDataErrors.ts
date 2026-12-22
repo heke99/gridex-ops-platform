@@ -1,3 +1,4 @@
+import { readFacilityHolderStatus } from '@/lib/customers/facilityHolder'
 import { supabaseService } from '@/lib/supabase/service'
 
 export type FacilityBusinessErrorCode =
@@ -147,7 +148,7 @@ export function mapFacilityBusinessError(code: FacilityBusinessErrorCode, detail
       issueType: 'duplicate_facility_id',
       title: 'Anläggnings-ID finns redan i tenant',
       message: 'Samma anläggnings-ID finns redan hos ett kundkort i bolaget.',
-      recommendedAction: 'Skapa inte dubblett. Öppna befintlig kund/anläggning och länka eller granska innan fortsatt handläggning.',
+      recommendedAction: 'Kontrollera anläggnings-ID:t. Flyttar kunden in eller tar över: registrera utflytt eller avslut på den andra kunden. Registreringen fortsätter när den leveransen har slutat.',
       retryAllowed: false,
       requiresCustomerContact: false,
       requiresGridOwnerContact: false,
@@ -211,6 +212,10 @@ export async function findFacilityConflicts(input: {
 
   if (sameTenant.error && !missingSchema(sameTenant.error)) throw sameTenant.error
 
+  let others = ((sameTenant.data ?? []) as FacilityConflictRow[]).filter((row) => row.customer_id !== input.customerId)
+  // A previous customer whose supply has ended is no conflict: the new customer takes over the facility.
+  if (others.length > 0 && ['none', 'free'].includes(await readFacilityHolderStatus({ companyId: input.companyId, customerId: input.customerId, facilityId }))) others = []
+
   const crossTenant = await supabaseService
     .from('customer_sites')
     .select('id')
@@ -221,7 +226,7 @@ export async function findFacilityConflicts(input: {
   if (crossTenant.error && !missingSchema(crossTenant.error)) throw crossTenant.error
 
   return {
-    sameTenant: ((sameTenant.data ?? []) as FacilityConflictRow[]).filter((row) => row.customer_id !== input.customerId),
+    sameTenant: others,
     crossTenantExists: (crossTenant.data ?? []).length > 0,
   }
 }

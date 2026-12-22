@@ -142,6 +142,15 @@ describe('TERM03.05 / OPS-1811B-15: the final debit of a qualified ended supply 
     expect(store.companyFilters.every(filter => filter.companyId === companyId)).toBe(true)
   })
 
+  // 20261222990100: the point has a new customer when the previous customer's final invoice is made.
+  it('the previous customer is still billable after a new customer took over the metering point, a stranger is not', async () => {
+    Object.assign(store.tables.metering_points[0], { customer_id: 'customer-new', customer_site_id: 'site-new' })
+    expect(await evaluate()).toMatchObject({ status: 'ready', readyUnderlayIds: [underlayId] })
+    store.tables.billing_underlays[0].billing_configuration_snapshot_sha256 = null
+    store.tables.customer_supply_periods[0].customer_id = 'customer-new'
+    expect((await evaluate()).status).toBe('blocked')
+  })
+
   // AVT-017: 20 days in the signed contract and 30 in the settings stops before the terms are frozen.
   it('blocks and freezes nothing when the signed payment terms differ from the settings', async () => {
     store.tables.customer_contract_signature_requests = [{ id: 'signed-a', company_id: companyId, customer_contract_id: 'contract-a', used_at: '2026-10-01', revoked_at: null,

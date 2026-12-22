@@ -29,6 +29,7 @@ import { AUTOMATION_USER_REQUIRED_ADMIN_ACTION, isAutomationConfigurationError, 
 import { CUSTOMER_PROCESSING_RESTRICTED, isCustomerProcessingRestricted } from '@/lib/gdpr/restriction'
 import type { JobOutcome, JobRow } from './automation.part-1'
 import { prepareSiteForSwitch, siteNeedsPreparation } from '@/lib/customer-operations/siteSwitchPreparation'
+import { FACILITY_WAITING_CODE } from '@/lib/customers/facilityHolder'
 import { blockerResult, clean, missingSchema, nowIso, operationEventStatus, operationOutcomeMessage, operationTitle, projectCustomerApplicationContinuationState, record, retryAt, safeRunAfter, staleSnapshotReason, updateJob } from './automation.part-1'
 import { classifySupplierSwitchDispatch, linkOperationResources, normalizeVerifiedMeteringPointIdentity, persistSupplierSwitchBlockerMetadata, processCustomerDataRequest, processInboundResponse } from './automation.part-2'
 
@@ -61,10 +62,12 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
   let sitePrepared = false
   // What the system can find itself is filled in first: grid owner, grid area and
   // price area from the address, the metering point from the anläggnings-ID.
-  if (payloadContractId(job.payload) && siteNeedsPreparation(site, meteringPoints)) {
+  let waitingFacility: { code: string; message: string } | null = null
+  if ((payloadContractId(job.payload) || clean(site.claimed_facility_id)) && siteNeedsPreparation(site, meteringPoints)) {
     try {
-      await prepareSiteForSwitch({ companyId: job.company_id, customerId: job.customer_id, siteId, actorUserId, operationId, customerOperationJobId: job.id })
+      const prepared = await prepareSiteForSwitch({ companyId: job.company_id, customerId: job.customer_id, siteId, actorUserId, operationId, customerOperationJobId: job.id })
       sitePrepared = true
+      waitingFacility = prepared.blockers.find((item) => item.code === FACILITY_WAITING_CODE) ?? null
       site = await findCustomerSiteById(supabaseService, siteId) ?? site
       meteringPoints = await listMeteringPointsForSite(supabaseService, siteId)
     } catch (error) {
@@ -72,6 +75,13 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
         companyId: job.company_id, siteId, error: error instanceof Error ? error.message : String(error),
       })
     }
+  }
+  // Another customer's supply has not ended. The review task is open; the job looks again
+  // later and is also started at once by the database when that supply ends.
+  if (waitingFacility) {
+    return { status: 'queued', resetAttempts: true, runAfter: new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString(), result: {
+      reason_code: waitingFacility.code, reason: waitingFacility.message, blockers: [waitingFacility], supplier_switch_created: false,
+    } }
   }
   // Plan §11 phase 2: the contract's own metering point (set on the job from the signed
   // contract) is the switch's point when it belongs to this site; the Z03 start authority
@@ -620,6 +630,7 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
           result: outcome.result ?? {},
           stale_reason: outcome.status === 'needs_review' ? clean((outcome.result ?? {}).stale_reason) : null,
           run_after: safeRunAfter(outcome.runAfter),
+          ...(outcome.resetAttempts ? { attempts: 0 } : {}),
           locked_at: null,
           locked_by: null,
           lock_token: null,

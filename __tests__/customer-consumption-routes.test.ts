@@ -191,6 +191,17 @@ describe('customer consumption supplement routes', () => {
     const response = await customerConsumptionMeteringValues(request(meterPath)); expect(response.status).toBe(404)
     expect(state.calls[0].filters).toContainEqual(['eq', ['customer_id', 'customer-b']])
   })
+  it('a customer who moved out reads the own values with the ID a later customer now has', async () => {
+    const former = { ...site, facility_id: null, former_facility_id: 'FAC-A' }
+    state.result = [ok([]), ok([former]), authority([point], [period]), ok([value])]
+    const response = await customerConsumptionMeteringValues(request(meterPath))
+    expect(response.status).toBe(200)
+    expect((await response.json()).data).toHaveLength(1)
+    expect(state.calls[1].filters).toContainEqual(['eq', ['former_facility_id', 'FAC-A']])
+    expect(state.calls[1].filters).toContainEqual(['eq', ['customer_id', 'customer-a']])
+    state.result = [ok([former]), authority([point], [period])]
+    expect((await (await customerConsumptionSites(request('sites'))).json()).data.sites[0].facility_id).toBe('FAC-A')
+  })
   it('rejects impossible dates and excessive periods before database reads', async () => {
     for (const path of [meterPath.replace('2026-11-01', '2026-02-30'), meterPath.replace('2026-11-08', '2026-12-31')]) {
       expect((await customerConsumptionMeteringValues(request(path))).status).toBe(400)

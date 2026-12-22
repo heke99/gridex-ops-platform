@@ -1,5 +1,6 @@
 import { ONGOING_SUPPLY_BLOCKER_CODE, ONGOING_SUPPLY_CONTRACT_MESSAGE, findOngoingOwnSupply, takeOverOngoingOwnSupply } from '@/lib/customer-operations/ongoingOwnSupply'
 import { openSwitchProgress } from '@/lib/operations/openSwitchProgress'
+import { FACILITY_WAITING_CODE, FACILITY_WAITING_CUSTOMER_MESSAGE, FACILITY_WAITING_MESSAGE } from '@/lib/customers/facilityHolder'
 import { prepareSiteForSwitch, type SitePreparationBlocker } from '@/lib/customer-operations/siteSwitchPreparation'
 import { supabaseService } from '@/lib/supabase/service'
 import { requestMissingFacilityInformation } from '@/lib/customer-operations/requestMissingFacilityInformation'
@@ -445,6 +446,22 @@ export async function evaluateCustomerIntake(input: {
         : 'Vi levererar redan el till anläggningen. Leveransen fortsätter utan avbrott.',
       adminMessage: ownSupply.message,
       blockers: staff ? [{ code: ownSupply.code, message: ownSupply.message, source: 'ongoing_supply' }] : [],
+      warnings: intakeBlockers(context.warnings),
+      references: referencesBase,
+    })
+    if (input.apply) await persistDecision({ companyId: input.companyId, customerId: input.customerId, siteId, decision: result })
+    return result
+  }
+
+  // Another customer still has the facility: staff decide in the review task. Neither
+  // the grid owner nor the customer is asked for an ID we already have.
+  if (clean((await exactSite({ companyId: input.companyId, customerId: input.customerId, siteId }))?.claimed_facility_id)) {
+    const result = decision({
+      state: 'needs_admin_review',
+      nextAction: 'review_blocker',
+      customerMessage: FACILITY_WAITING_CUSTOMER_MESSAGE,
+      adminMessage: FACILITY_WAITING_MESSAGE,
+      blockers: [{ code: FACILITY_WAITING_CODE, message: FACILITY_WAITING_MESSAGE, source: 'facility_claim' }],
       warnings: intakeBlockers(context.warnings),
       references: referencesBase,
     })

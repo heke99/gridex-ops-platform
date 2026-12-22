@@ -1,4 +1,5 @@
 import { takeOverOngoingOwnSupply, type OwnSupplyOutcome } from '@/lib/customer-operations/ongoingOwnSupply'
+import { FACILITY_WAITING_CODE } from '@/lib/customers/facilityHolder'
 import { prepareSiteForSwitch, siteNeedsPreparation } from '@/lib/customer-operations/siteSwitchPreparation'
 import { automaticSwitchRequestType, siteRequestedStartDate, supplyStartTypeConflict } from '@/lib/operations/supplyStartType'
 import { estateGate } from '@/lib/customer-legal/gates'
@@ -475,6 +476,12 @@ export async function ensureSupplierSwitchRequestForReadySite(
       meteringPoints = await listMeteringPointsForSite(supabaseService, siteId)
     } catch (error) {
       console.error('[supplier-switch-orchestration] site preparation failed', { companyId, siteId, error })
+    }
+  }
+  if (preparationBlockers.some((item) => item.code === FACILITY_WAITING_CODE)) {
+    return {
+      ok: false, created: false, reusedExisting: false, request: null, site, meteringPoint: null, readiness: null, requestedStartDate: null,
+      blockers: preparationBlockers,
     }
   }
   const readiness = evaluateSiteSwitchReadiness({ site, meteringPoints, powersOfAttorney: powers, requireSupplyStartType: true })
