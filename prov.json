@@ -1,13 +1,12 @@
 {
- "sha": "44111b493d40275caab364033a74a5397446eb34",
+ "sha": "3d10081e2e314ee4d2180fb0fe1c49b65ea4ed8f",
  "shards": 1,
- "typecheck": false,
+ "typecheck": true,
  "files": [
-  "__tests__/ediel-prodat-field-identity-owners.test.ts",
-  "__tests__/ediel-prodat-grey-fields.test.ts",
-  "__tests__/ediel-prodat-sequence-rejection.test.ts",
-  "__tests__/ediel-prodat-z04-persisted-ack.test.ts",
-  "__tests__/ediel-received-z04h-register-rejection.test.ts"
+  "__tests__/ediel-inbound-prodat-profile-coverage.test.ts",
+  "__tests__/ediel-permission-reporting-birth-profile.test.ts"
  ],
- "native": []
+ "native": [
+  "scripts/ediel-z15-mail-intake-native.test.ts"
+ ]
 }
