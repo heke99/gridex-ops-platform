@@ -1,13 +1,15 @@
 {
- "sha": "c2e05be6bfbb61301abd7f50d8561ce23dffa151",
+ "sha": "9b323850b2fdd9f601dce82721b83980a3b9a5cc",
  "shards": 1,
  "typecheck": false,
- "files": [],
- "native": [
-  "scripts/e20-send-timeout-uncertain-native.test.ts",
-  "scripts/ediel-outbound-requeue-native.test.ts",
-  "scripts/ediel-resend-proof-of-loss-native.test.ts",
-  "scripts/ediel-tr-05-recovery-native.test.ts",
-  "scripts/ediel-tr-10-reconciliation-native.test.ts"
- ]
+ "files": [
+  "__tests__/ediel-prodat-grey-fields.test.ts",
+  "__tests__/ediel-prodat-register-validation-evidence.test.ts",
+  "__tests__/ediel-prodat-z04-persisted-ack.test.ts",
+  "__tests__/ediel-received-z04h-register-rejection.test.ts",
+  "__tests__/ediel-received-z04h-required-field-rejection.test.ts",
+  "__tests__/ediel-rejected-h-required-field-birth.test.ts",
+  "__tests__/ediel-z04-required-start-rejection.test.ts"
+ ],
+ "native": []
 }
