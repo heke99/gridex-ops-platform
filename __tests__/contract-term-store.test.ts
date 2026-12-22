@@ -9,6 +9,7 @@ const io = vi.hoisted(() => ({
   rpcs: [] as Array<{ name: string; args: Record<string, unknown> }>,
   existing: null as Record<string, unknown> | null,
   current: null as Record<string, unknown> | null,
+  selects: [] as string[],
   reads: [] as Array<{ table: string; filters: Array<[string, unknown]> }>,
 }))
 
@@ -25,7 +26,7 @@ vi.mock('@/lib/supabase/service', () => ({
           return { select: () => ({ single: async () => ({ data: { ...row }, error: null }) }) }
         },
         update(row: Record<string, unknown>) { mode = 'update'; updateRow = row; return q },
-        select: () => q,
+        select(columns?: string) { io.selects.push(columns ?? ''); return q },
         eq(column: string, value: unknown) { filters.push([column, value]); return q },
         async maybeSingle() {
           io.reads.push({ table, filters })
@@ -91,6 +92,7 @@ beforeEach(() => {
   io.updates.length = 0
   io.rpcs.length = 0
   io.reads.length = 0
+  io.selects.length = 0
   io.existing = null
   io.current = null
 })
@@ -112,6 +114,17 @@ describe('AVT-016: the binding is not the end date', () => {
     await createCustomerContract(draft(companyB, { ...base, contractType: 'mixed', priceSnapshot: mix }))
     await createCustomerContract(draft(companyA, { ...base, contractType: 'fixed', fixedPriceOrePerKwh: 80, priceSnapshot: { price_areas: ['SE3'] }, status: 'signed', signedAt: '2027-01-02T10:00:00Z' }))
     expect(io.inserts.map(({ row }) => [row.company_id, row.ends_at])).toEqual([[companyA, null], [companyB, null], [companyA, '2027-02-28']])
+  })
+
+  it('F2: updating an unsigned fixed price keeps an end date it already has, and adds none to one without', async () => {
+    const row = { id: 'contract-A', customer_id: 'customer-a', company_id: companyA, contract_offer_id: 'offer-1', contract_publication_version_id: 'publication-1', source_type: 'manual_override', invoice_fee_sek: null }
+    for (const [stored, written] of [['2027-02-28', '2027-02-28'], [null, null]]) {
+      io.existing = { ...row, ends_at: stored }
+      await updateCustomerContract({ id: 'contract-A', ...draft(companyA, { contractType: 'fixed', bindingMonths: 1, autoRenewEnabled: false }), status: 'draft' } as Parameters<typeof updateCustomerContract>[0])
+      expect(io.updates.at(-1)?.row.ends_at).toBe(written)
+    }
+    // The row is only known by the columns the store asks for.
+    expect(io.selects.some((columns) => /\bends_at\b/.test(columns) && /\bbinding_start_basis\b/.test(columns))).toBe(true)
   })
 
   it('an explicit last day is kept', async () => {
