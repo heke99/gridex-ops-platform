@@ -1,11 +1,10 @@
 {
- "sha": "7c9c2acbad3e001cdad24ec6506cc1594f96ba61",
+ "sha": "2c2827369aaacc34f145082a0f31b7a644dbe7ea",
  "shards": 1,
- "typecheck": false,
+ "typecheck": true,
  "files": [
-  "__tests__/ediel-prodat-field-identity-inbound.test.ts",
-  "__tests__/ediel-prodat-sequence-rejection.test.ts",
-  "__tests__/ediel-prodat-z04-persisted-ack.test.ts"
+  "__tests__/r4456-registered-supply-basis-ui.test.ts",
+  "__tests__/r4456-registered-supply-basis.test.ts"
  ],
  "native": []
 }
