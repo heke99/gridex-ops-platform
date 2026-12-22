@@ -2,7 +2,7 @@ import React from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {beforeEach,describe,expect,it,vi} from 'vitest'
 // Real staff action with finite intake ledger and customer-graph ports.
-const io=vi.hoisted(()=>({created:true,status:'received',graph:vi.fn(),complete:vi.fn(),fail:vi.fn(),denied:false,review:false,result:{} as Record<string,unknown>,ui:{} as Record<string,unknown>,onboard:vi.fn(),shared:vi.fn(),send:vi.fn(),marker:vi.fn(),markerMode:'exact',intakeUpdatedAt:'',casRow:null as Record<string,unknown>|null,tail:vi.fn()}))
+const io=vi.hoisted(()=>({params:{} as Record<string,unknown>,poaDenied:false,scoped:vi.fn(),created:true,status:'received',graph:vi.fn(),complete:vi.fn(),fail:vi.fn(),denied:false,review:false,result:{} as Record<string,unknown>,ui:{} as Record<string,unknown>,onboard:vi.fn(),shared:vi.fn(),send:vi.fn(),marker:vi.fn(),markerMode:'exact',intakeUpdatedAt:'',casRow:null as Record<string,unknown>|null,tail:vi.fn()}))
 vi.mock('server-only',()=>({}))
 vi.mock('react',async(importOriginal)=>({...await importOriginal<typeof import('react')>(),useActionState:()=>[io.ui,vi.fn(),false]}))
 vi.mock('next/link',()=>({default:'a'}))
@@ -11,7 +11,8 @@ vi.mock('@/app/admin/customers/[id]/actions',()=>({createCustomerDataRequestPack
 vi.mock('@/components/admin/customers/CustomerIntakeEnhancer',()=>({default:()=>null}))
 vi.mock('@/components/admin/customers/CustomerActionsMenu',()=>({default:({children}:{children:React.ReactNode})=>children}))
 vi.mock('next/cache',()=>({revalidatePath:vi.fn()}))
-vi.mock('@/lib/admin/guards',()=>({requireAdminActionAccess:async()=>{if(io.denied)throw Error('denied');return {userId:'staff-a',companyId:'company-a',permissions:[]}},isPlatformAdminContext:()=>false}))
+vi.mock('@/lib/admin/guards',()=>({requireAdminActionAccess:async()=>{if(io.denied)throw Error('denied');return {userId:'staff-a',companyId:'company-a',permissions:[]}},isPlatformAdminContext:()=>false,
+ requireCompanyOperationalActionAccess:async(...args:unknown[])=>{io.scoped(...args);if(io.poaDenied)throw Error('denied');return {userId:'staff-a'}}}))
 vi.mock('@/lib/admin/accessModel',()=>({hasPermissionRequirement:()=>false}))
 vi.mock('@/lib/customers/matchingService',()=>({matchCustomerIdentity:async()=>({candidates:[]})}))
 vi.mock('@/lib/grid-owners/platformGridOwnerResolver',()=>({normalizeGridOwnerIdToOps:async()=>({opsGridOwnerId:null})}))
@@ -38,7 +39,7 @@ vi.mock('@/lib/intakes/customerApplicationIntakes',()=>({
 vi.mock('@/app/admin/customers/actions.part-1',()=>({
  validateCreateCustomerParams:()=>({}),normalizeOptionalString:(v:unknown)=>typeof v==='string'&&v.trim()?v.trim():null,
  normalizeCountryCode:()=> 'SE',buildBillingAddressSnapshot:()=>({}),resolveIntakeSigningChoice:()=>null,
- getActorUserId:async()=>'staff-a',buildCreateCustomerParams:()=>({companyId:'company-a',customerType:'private',optionalFeeLines:[]}),getFormValues:()=>({}),
+ getActorUserId:async()=>'staff-a',buildCreateCustomerParams:()=>({companyId:'company-a',customerType:'private',optionalFeeLines:[],...io.params}),createValidationErrorFromFieldErrors:(errors:Record<string,string>)=>Error(Object.values(errors)[0]),getFormValues:()=>({}),
  resolveOrCreateGridOwnerForIntake:async()=>({gridOwnerId:'grid-a',warnings:[]}),
  resolveOrCreateCurrentSupplierForIntake:async()=>({supplierId:null,name:null,orgNumber:null,warnings:[]}),
 }))
@@ -52,6 +53,7 @@ import {CustomerGraphCommittedReviewError} from '@/app/admin/customers/actions.p
 import {createCustomerAction} from '@/app/admin/customers/actions.part-3'
 import {initialIntakeActionState} from '@/app/admin/customers/actionState'
 beforeEach(()=>{
+ io.params={};io.poaDenied=false;io.scoped.mockReset()
  io.shared.mockReset();io.send.mockReset();io.tail.mockReset();io.casRow=null;io.intakeUpdatedAt='';io.created=true;io.status='received';io.denied=false;io.result={};io.markerMode='exact';io.marker.mockReset();io.graph.mockReset();io.complete.mockReset().mockResolvedValue(undefined);io.fail.mockReset().mockResolvedValue(undefined)
  io.graph.mockResolvedValue({id:'customer-a',customer_number:'SYNTHETIC',__createdNewCustomer:true,__createdSiteId:'site-a',__duplicateWarnings:[]})
 })
@@ -70,6 +72,28 @@ describe('staff intake admission',()=>{
   io.denied=true
   expect(await createCustomerAction(initialIntakeActionState,new FormData())).toMatchObject({status:'error',message:'denied'})
   expect(io.graph).not.toHaveBeenCalled()
+ })
+})
+
+describe('the fullmakt inside an uploaded agreement',()=>{
+ const poa={contractSigningMethod:'uploaded_signed',agreementPoaValues:{poa_in_agreement_switch:'yes'}}
+ it('needs masterdata.write in the intake\'s own company before anything is saved',async()=>{
+  io.params=poa;io.poaDenied=true
+  expect(await createCustomerAction(initialIntakeActionState,new FormData())).toMatchObject({status:'error',message:expect.stringContaining('behörighet att registrera fullmakter')})
+  expect(io.scoped).toHaveBeenCalledWith('company-a',['masterdata.write'])
+  expect(io.graph).not.toHaveBeenCalled()
+  io.params={contractSigningMethod:'uploaded_signed',agreementPoaValues:{}}
+  expect(await createCustomerAction(initialIntakeActionState,new FormData())).toMatchObject({status:'success'})
+ })
+ it('shows what was registered and, with the way out, why the switch cannot start',async()=>{
+  io.params=poa
+  io.graph.mockResolvedValue({id:'customer-a',__createdContractId:'contract-a',__agreementPoa:{message:'Fullmakten är registrerad.',problem:'Bytet kan inte starta.'}})
+  const state=await createCustomerAction(initialIntakeActionState,new FormData())
+  expect(state).toMatchObject({status:'success',agreementPoaMessage:'Fullmakten är registrerad.',agreementPoaProblem:'Bytet kan inte starta.'})
+  io.ui=state as unknown as Record<string,unknown>
+  const {default:Form}=await import('@/components/admin/customers/CustomerIntakeForm')
+  const html=renderToStaticMarkup(React.createElement(Form,{gridOwners:[],electricitySuppliers:[],priceAreas:[],contractOffers:[],nextStepAccess:{canReadCustomer:true,canReadContracts:true,canReadInfoRequests:false,canRequestData:false}}))
+  expect(html).toContain('Bytet kan inte starta.');expect(html).toContain('/admin/customers/customer-a/fullmaktslank')
  })
 })
 

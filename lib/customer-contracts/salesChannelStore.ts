@@ -66,6 +66,8 @@ export async function registerSalesChannelFromForm(form: SalesChannelForm, input
 export async function salesChannelFormProblem(form: SalesChannelForm, input: {
   companyId: string; customerId: string; siteId: string | null
   choice: { importSignedAgreement: boolean; sendSigningLink: boolean; signedDate: string | null }
+  /** The agreement itself holds a fullmakt to fetch the facility id. */
+  agreementPoaCoversInformation?: boolean
 }): Promise<{ status: 'invalid'; message: string; field: string } | null> {
   const { importSignedAgreement, sendSigningLink, signedDate } = input.choice
   if (!importSignedAgreement && !sendSigningLink) return null
@@ -74,7 +76,7 @@ export async function salesChannelFormProblem(form: SalesChannelForm, input: {
       method: importSignedAgreement ? 'uploaded_agreement' : 'signing_link',
       customerKind: await readSalesChannelCustomerKind(input.companyId, input.customerId), signedOn: signedDate,
     })
-    if (importSignedAgreement && !await facilityIdKnownOrPoaCovers(input)) {
+    if (importSignedAgreement && !input.agreementPoaCoversInformation && !await facilityIdKnownOrPoaCovers(input)) {
       return { status: 'invalid', message: FACILITY_ID_OR_POA_REQUIRED_MESSAGE, field: 'site_id' }
     }
     return null

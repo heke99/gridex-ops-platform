@@ -3,7 +3,9 @@
 import { BREAK_FEE_LABEL, breakFeeText } from "@/lib/pricing/breakFeePolicy"
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
+import AgreementPowerOfAttorneyFields from "./AgreementPowerOfAttorneyFields";
 import SalesChannelFields from "./SalesChannelFields";
+import { AGREEMENT_POA_FIELDS } from "@/lib/customer-contracts/agreementPowerOfAttorneyForm";
 import { SALES_CHANNEL_FIELDS } from "@/lib/customer-contracts/salesChannel";
 import {
   CONTRACT_SIGNING_METHOD_LABELS,
@@ -133,6 +135,7 @@ function ContractSigningMethodFields({
     setMethod(parseContractSigningMethod(state.values.contractSigningMethod) ?? "");
   }
   const email = customerEmail.trim();
+  const poaError = AGREEMENT_POA_FIELDS.find((name) => state.fieldErrors[name]) ?? null;
   const salesError = SALES_CHANNEL_FIELDS.find((name) => state.fieldErrors[name]) ?? null;
   return (
     <fieldset className="grid min-w-0 grid-cols-1 gap-2 text-sm md:col-span-2">
@@ -207,6 +210,9 @@ function ContractSigningMethodFields({
             error={state.fieldErrors.dynamicPriceConsent ?? null}
           />
         </div>
+      ) : null}
+      {method === "uploaded_signed" ? (
+        <AgreementPowerOfAttorneyFields initial={state.values} errorField={poaError} errorMessage={poaError ? state.fieldErrors[poaError] : null} />
       ) : null}
       {/* Keyed on the choice: evidence for an upload is never carried into a signing link. */}
       {method === "uploaded_signed" || method === "send_for_signing" ? (
@@ -347,6 +353,13 @@ function CreatedContractStatus({ state, access }: { state: IntakeActionState; ac
         <Link href={contractHref} className="mt-2 inline-flex font-semibold underline">
           {linkLabel}
         </Link>
+      ) : null}
+      {state.agreementPoaMessage ? <p className="mt-2">{state.agreementPoaMessage}</p> : null}
+      {state.agreementPoaProblem ? (
+        <p className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-950" role="status">
+          {state.agreementPoaProblem}{" "}
+          <Link href={`/admin/customers/${encodeURIComponent(state.createdCustomerId)}/fullmaktslank`} className="font-semibold underline">Skicka fullmaktslänk</Link>
+        </p>
       ) : null}
     </div>
   );

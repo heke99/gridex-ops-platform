@@ -26,7 +26,8 @@ import { SWEDISH_STANDARD_VAT_RATE } from "@/lib/pricing/vat"
 
 import { saveCustomerAuthorizationDocument } from "@/lib/operations/db"
 import { salesChannelFormFrom } from "@/lib/customer-contracts/salesChannel"
-import { signedAgreementDocumentTiming } from "@/lib/customer-contracts/signingMethod"
+import { agreementPoaFormFrom, parseAgreementPoaForm } from "@/lib/customer-contracts/agreementPowerOfAttorneyForm"
+import { signedAgreementDocumentTiming, todayInStockholm } from "@/lib/customer-contracts/signingMethod"
 
 
 import { processManualCustomerIntake, processPdfCustomerIntake } from "@/lib/customer-operations/customerIntakeOrchestrator"
@@ -260,6 +261,8 @@ export async function uploadCustomerIntakeDocuments(params: {
 
     result.uploadedDocumentIds.push(document.id);
     result.uploadedLabels.push("signerat avtal");
+    result.signedAgreement = { storagePath: uploaded.filePath, sha256: uploaded.checksum, authorizationDocumentId: document.id,
+      fileName: params.signedAgreementFile.name || "avtal.pdf", sizeBytes: params.signedAgreementFile.size };
 
     await insertAuditLog({
       actorUserId: params.actorUserId,
@@ -756,6 +759,8 @@ export type CustomerGraphResult = CustomerGraphRow & {
   __uploadedDocumentLabels?: string[]
   /** Outcome of the automatic signing-link send; null when not requested or no contract. */
   __signingLink?: AutoSendSigningLinkResult | null
+  /** The fullmakt in the uploaded agreement; null without an uploaded agreement. */
+  __agreementPoa?: { message: string | null; problem: string | null } | null
   /** What the shared intake decided: the next step or what stops it. */
   __intakeDecision?: Pick<CustomerIntakeDecision, 'state' | 'adminMessage' | 'blockers'> | null
 }
@@ -1195,12 +1200,17 @@ export async function createCustomerGraph(
     // An uncertain receipt write stops all later side effects. The caller keeps
     // the known core IDs and must never classify this as a fresh failed intake.
     await options.onCoreCommitted?.(result)
+  // Validated before the core commit; null when staff stated no fullmakt in the agreement.
+  const agreementPoa = resolvedChoice?.importSignedAgreement
+    ? parseAgreementPoaForm(agreementPoaFormFrom(params.agreementPoaValues), { signedOn: resolvedChoice.signedDate ?? todayInStockholm() })
+    : null;
   // N37: registered before the signed agreement is imported or the link is sent; both need it.
   // An unsent link is reported by the automatic send, an upload goes to the committed review.
   if (result.contract_id && resolvedChoice && resolvedChoice.method !== "draft") {
     const { FACILITY_ID_OR_POA_REQUIRED_MESSAGE, facilityIdKnownOrPoaCovers, registerSalesChannelFromForm } = await import("@/lib/customer-contracts/salesChannelStore");
     // An existing customer's stored facility id or fullmakt counts; a new customer's form was checked before.
     if (resolvedChoice.importSignedAgreement && !params.facilityId && !params.meterPointId && !params.signedPowerOfAttorneyFile
+      && !agreementPoa?.scopes.includes("facility_information_lookup")
       && !await facilityIdKnownOrPoaCovers({ companyId: params.companyId, customerId: result.customer_id, siteId: result.site_id })) {
       throw new Error(FACILITY_ID_OR_POA_REQUIRED_MESSAGE);
     }
@@ -1231,6 +1241,17 @@ export async function createCustomerGraph(
     authorizationValidFrom: params.authorizationValidFrom,
     authorizationValidTo: params.authorizationValidTo,
   });
+
+  // The agreement is signed; a fullmakt that could not be registered is told, never undone. Before
+  // the shared intake, which asks the grid owner with the fullmakt.
+  let agreementPoaOutcome: { message: string | null; problem: string | null } | null = null;
+  if (documentUpload.signedAgreement && result.contract_id) {
+    const { completeAgreementPowerOfAttorney } = await import("@/lib/customer-contracts/agreementPowerOfAttorney");
+    agreementPoaOutcome = await completeAgreementPowerOfAttorney(await createSupabaseServerClient(), {
+      companyId: params.companyId, customerId: result.customer_id, contractId: result.contract_id, siteId: result.site_id,
+      actorUserId: params.actorUserId, choice: agreementPoa, document: documentUpload.signedAgreement,
+    });
+  }
 
   const runSharedIntake = documentUpload.uploadedLabels.length > 0
     ? processPdfCustomerIntake
@@ -1274,6 +1295,7 @@ export async function createCustomerGraph(
   return {
     ...(customer as CustomerGraphRow),
     __signingLink: signingLink,
+    __agreementPoa: agreementPoaOutcome,
     __intakeDecision: intakeDecision ?? (createdBlocked
       ? { state: "needs_admin_review", adminMessage: "Kunden är sparad som blockerad. Inget har skickats. Ändra status på kundkortet när uppgifterna är granskade.", blockers: [] }
       : null),
