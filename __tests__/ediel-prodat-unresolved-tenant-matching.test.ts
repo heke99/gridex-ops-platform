@@ -23,7 +23,7 @@ function result(query: Query): { data: Row | null; error: Error | null } {
   // Same external point/national identifier may exist in both companies. An
   // unscoped service-role lookup deliberately returns B, not an empty mock.
   const company = query.filters.find(([key]) => key === 'company_id')?.[1] ?? B
-  if (query.table === 'metering_points') return { data: db.pointFound ? { id: `point-${company}`, site_id: `site-${company}` } : null, error: null }
+  if (query.table === 'metering_points') return { data: db.pointFound ? { id: `point-${company}`, site_id: `site-${company}`, meter_point_id: 'POINT', normalized_metering_point_id: 'POINT', measurement_type: 'consumption' } : null, error: null }
   if (query.table === 'customer_sites') return { data: { id: `site-${company}`, customer_id: `customer-${company}` }, error: null }
   if (query.table === 'customers') return { data: { id: `customer-${company}` }, error: null }
   throw new Error(`UNEXPECTED_TABLE:${query.table}`)
@@ -46,6 +46,11 @@ beforeEach(() => {
       update: (payload: Row) => { query.operation = 'update'; query.payload = payload; return chain },
       maybeSingle: async () => result(query),
       single: async () => result(query),
+      // The point lookup reads a list, so that a production point that only refers to the id is never the match.
+      then: (resolve: (value: { data: Row[] | null; error: Error | null }) => unknown, reject?: (reason: unknown) => unknown) => {
+        const { data, error } = result(query)
+        return Promise.resolve({ data: error ? null : data ? [data] : [], error }).then(resolve, reject)
+      },
     }
     return chain
   })

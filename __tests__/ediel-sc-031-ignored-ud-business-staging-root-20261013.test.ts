@@ -31,6 +31,13 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: ports.from, 
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: ports.read, createEdielMessageEvent: ports.event, linkEdielMessage: ports.link }))
 vi.mock('@/lib/customers/canonicalOnboarding', async original => ({ ...await original<typeof import('@/lib/customers/canonicalOnboarding')>(), onboardCustomerGraph: ports.graph }))
 
+const SITE = '00000000-0000-4000-8000-000000000008', METER = '00000000-0000-4000-8000-000000000009'
+const SITE_2 = '00000000-0000-4000-8000-000000000018', METER_2 = '00000000-0000-4000-8000-000000000019'
+const registered = (site: string, meter: string, point: string): Record<string, Row> => ({
+  customer_sites: { id: site, company_id: COMPANY, customer_id: CUSTOMER, facility_id: point, site_type: 'consumption' },
+  metering_points: { id: meter, company_id: COMPANY, customer_id: CUSTOMER, site_id: site, meter_point_id: point, measurement_type: 'consumption' },
+})
+const SELECTED = [registered(SITE, METER, 'POINT'), registered(SITE_2, METER_2, '735123456789012352')]
 let message: EdielMessageRow
 let stored: EdielInboundCaseRow | null
 let queries: Query[]
@@ -66,9 +73,12 @@ function execute(q: Query) {
   if (q.table === 'ediel_messages') return { data: matches(message as unknown as Row) ? structuredClone(message) : null, error: null }
   if (q.table === 'customers') {
     // A same-ID customer in another tenant is a trap for missing company scope.
-    const rows = [{ id: CUSTOMER, company_id: COMPANY, org_number: '0000000000', personal_number: '000000000000' }, { id: FOREIGN, company_id: FOREIGN, org_number: '0000000000', personal_number: '000000000000' }]
+    const rows = [{ id: CUSTOMER, company_id: COMPANY, full_name: 'Registered Customer', company_name: null, org_number: '1111111111', personal_number: '111111111111' }, { id: FOREIGN, company_id: FOREIGN, org_number: '0000000000', personal_number: '000000000000' }]
     return { data: rows.find(matches) ?? null, error: null }
   }
+  // NY.61/PM.14: these messages carry no applicable field 242, so the handler selects a registered point.
+  const selected = SELECTED.map(rows => rows[q.table]).find(row => row && q.filters.some(([key, value]) => key === 'id' && value === row.id))
+  if (selected) return { data: matches(selected) ? selected : null, error: null }
   if (['metering_points', 'customer_sites', 'grid_owners', 'audit_logs'].includes(q.table)) return { data: null, error: null }
   throw Error(`UNEXPECTED_DECLARED_TABLE:${q.table}`)
 }
@@ -118,12 +128,13 @@ beforeEach(() => {
       stored = { ...stored, ...structuredClone(patch), updated_at: String(++clock) } as EdielInboundCaseRow
       return { data: structuredClone(stored), error: null }
     }
+    if (name === 'ediel_inbound_graph_snapshot_basis_v1') return { data: { customer: null, site: null, metering_point: null }, error: null }
     throw Error(`UNEXPECTED_DECLARED_RPC:${name}`)
   })
 })
 const stage = () => createOrUpdateInboundProdatCase({ actorUserId: ACTOR, message })
 const customerQueries = () => queries.filter(q => q.table === 'customers')
-const approveSingle = () => approveEdielInboundCase({ actorUserId: ACTOR, companyId: COMPANY, caseId: CASE, mode: 'create_new_customer' })
+const approveSelected = () => approveEdielInboundCase({ actorUserId: ACTOR, companyId: COMPANY, caseId: CASE, mode: 'update_existing_customer', selectedCustomerId: CUSTOMER, selectedSiteId: SITE, selectedMeteringPointId: METER })
 
 describe('SC-031 ignored national UD cannot become a customer business input', () => {
   for (const kind of ['org', 'person'] as const) for (const alphabet of alphabets) it(`compares Z14N ${kind} business staging to the same own source without ignored UD (${alphabet.join('')})`, async () => {
@@ -216,11 +227,11 @@ describe('SC-031 ignored national UD cannot become a customer business input', (
   })
 
   it('single approval receives baseline-equivalent customer command while retaining raw evidence snapshots', async () => {
-    install(negative(false)); await stage(); await approveSingle(); const baseline = commands[0]
-    install(negative(true)); await stage(); await approveSingle()
+    install(negative(false)); await stage(); await approveSelected(); const baseline = commands[0]
+    install(negative(true)); await stage(); await approveSelected()
     expect(commands).toHaveLength(1)
     expect(commands[0].customer).toEqual(baseline.customer)
-    expect(commands[0].customer).toMatchObject({ full_name: 'Ediel inbound-kund', org_number: null, personal_number: null, company_name: null })
+    expect(commands[0].customer).toMatchObject({ full_name: 'Registered Customer', org_number: '1111111111', personal_number: '111111111111', company_name: null })
     expect(commands[0].application?.payload_snapshot).not.toEqual(baseline.application?.payload_snapshot)
     expect(stored?.status).toBe('applied')
   })
@@ -232,7 +243,7 @@ describe('SC-031 ignored national UD cannot become a customer business input', (
   })
 
   it('does not erase a completed/manual review on inbound replay', async () => {
-    install(negative(true)); await stage(); await approveSingle(); const before = structuredClone(stored)
+    install(negative(true)); await stage(); await approveSelected(); const before = structuredClone(stored)
     expect(await stage()).toEqual(before)
     expect(stored).toEqual(before)
   })
@@ -251,8 +262,8 @@ function mixed(extra: boolean) {
   return { ...msg('Z14', 'Z96', 'CASE-POINT', [...ignoredObject(extra), ...positive]), company_id: COMPANY }
 }
 const approveBatch = () => approveEdielInboundCase({ actorUserId: ACTOR, companyId: COMPANY, caseId: CASE, objectDecisions: [
-  { meteringPointId: 'POINT', identityAgency: '89', mode: 'create_new_customer' },
-  { meteringPointId: '735123456789012352', identityAgency: '9', mode: 'create_new_customer' },
+  { meteringPointId: 'POINT', identityAgency: '89', mode: 'update_existing_customer', selectedCustomerId: CUSTOMER, selectedSiteId: SITE, selectedMeteringPointId: METER },
+  { meteringPointId: '735123456789012352', identityAgency: '9', mode: 'update_existing_customer', selectedCustomerId: CUSTOMER, selectedSiteId: SITE_2, selectedMeteringPointId: METER_2 },
 ] })
 
 describe('SC-031 actual object-scoped approval reprojects each physical source', () => {
@@ -260,10 +271,9 @@ describe('SC-031 actual object-scoped approval reprojects each physical source',
     install(mixed(false)); await stage(); await approveBatch(); const baseline = commands.map(command => command.customer)
     install(mixed(true)); const rawBefore = message.raw_payload; await stage(); await approveBatch()
     expect(commands.map(command => command.customer)).toEqual(baseline)
-    expect(commands.map(command => command.customer)).toMatchObject([
-      { full_name: 'Ediel inbound-kund', org_number: null, personal_number: null },
-      { full_name: 'Ignored Name', org_number: null, personal_number: '000000000000' },
-    ])
+    expect(commands.map(command => command.customer)).toMatchObject([{}, { full_name: 'Ignored Name', personal_number: '000000000000' }])
+    for (const key of ['full_name', 'company_name', 'org_number', 'personal_number']) expect(commands[0].customer).not.toHaveProperty(key)
+    expect(commands[1].customer).not.toHaveProperty('org_number')
     expect(message.raw_payload).toBe(rawBefore)
     expect(parseProdatMessage(message).lineItems[0].endUserName).toBe('Ignored Name')
     expect(stored?.status).toBe('applied')

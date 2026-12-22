@@ -63,8 +63,9 @@ beforeEach(() => {
     platform_grid_areas: [area()],
     platform_grid_owners: [{ id: PLATFORM, ops_grid_owner_id: ALINGSAS, is_active: true }],
     // The tenant's own site and point already name the shared Alingsås grid owner (the product's registry assignment).
-    customer_sites: [{ id: SITE, company_id: TENANT, grid_owner_id: ALINGSAS }],
-    metering_points: [{ id: POINT, company_id: TENANT, grid_owner_id: ALINGSAS }],
+    customers: [{ id: CUSTOMER, company_id: TENANT }],
+    customer_sites: [{ id: SITE, company_id: TENANT, customer_id: CUSTOMER, grid_owner_id: ALINGSAS }],
+    metering_points: [{ id: POINT, company_id: TENANT, customer_id: CUSTOMER, grid_owner_id: ALINGSAS }],
   }
 })
 

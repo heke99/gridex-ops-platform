@@ -32,6 +32,10 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: ports.from, 
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: ports.read, createEdielMessageEvent: ports.event, linkEdielMessage: ports.link }))
 // The canonicalOnboarding production adapter remains real; only its RPC endpoint is finite.
 
+const SELECTED: Record<string, Row> = {
+  customer_sites: { id: '00000000-0000-4000-8000-000000000008', company_id: COMPANY, customer_id: CUSTOMER, site_type: 'consumption', facility_id: 'POINT', street: null, city: null, postal_code: null, country: 'SE' },
+  metering_points: { id: '00000000-0000-4000-8000-000000000009', company_id: COMPANY, customer_id: CUSTOMER, site_id: '00000000-0000-4000-8000-000000000008', measurement_type: 'consumption' },
+}
 let message: EdielMessageRow
 let stored: EdielInboundCaseRow | null
 let queries: Query[]
@@ -64,6 +68,9 @@ function execute(q: Query) {
     const rows = [{ id: CUSTOMER, company_id: COMPANY, org_number: '0000000000', personal_number: '000000000000' }, { id: FOREIGN, company_id: FOREIGN, org_number: '0000000000', personal_number: '000000000000' }]
     return { data: rows.find(matches) ?? null, error: null }
   }
+  // NY.61/PM.14: these messages carry no applicable field 242, so the handler selects a registered point.
+  const selected = SELECTED[q.table]
+  if (selected && q.filters.some(([key, value]) => key === 'id' && value === selected.id)) return { data: matches(selected) ? selected : null, error: null }
   if (['metering_points', 'customer_sites', 'grid_owners', 'platform_grid_areas', 'audit_logs'].includes(q.table)) return { data: null, error: null }
   throw Error(`UNEXPECTED_DECLARED_TABLE:${q.table}`)
 }
@@ -114,11 +121,13 @@ beforeEach(() => {
       stored = { ...stored, ...structuredClone(patch), updated_at: String(++clock) } as EdielInboundCaseRow
       return { data: structuredClone(stored), error: null }
     }
+    if (name === 'ediel_inbound_graph_snapshot_basis_v1') return { data: { customer: null, site: null, metering_point: null }, error: null }
     throw Error(`UNEXPECTED_DECLARED_RPC:${name}`)
   })
 })
 const stage = () => createOrUpdateInboundProdatCase({ actorUserId: ACTOR, message })
 const approveSingle = () => approveEdielInboundCase({ actorUserId: ACTOR, companyId: COMPANY, caseId: CASE, mode: 'create_new_customer' })
+const approveSelected = () => approveEdielInboundCase({ actorUserId: ACTOR, companyId: COMPANY, caseId: CASE, mode: 'update_existing_customer', selectedCustomerId: CUSTOMER, selectedSiteId: String(SELECTED.customer_sites.id), selectedMeteringPointId: String(SELECTED.metering_points.id) })
 
 
 const fixtureSourceBindings = () => Object.fromEntries(['lib/ediel/inboundCases.ts', 'lib/ediel/core/receivedProdatIgnoredFieldBinding.ts', 'lib/ediel/rulebook/fieldMatrix.ts', '__tests__/ediel-sc-031-source-owned-business-projection-root-20261014.test.ts'].map(path => [path, hash(readFileSync(new URL('../' + path, import.meta.url), 'utf8'))]))
@@ -197,7 +206,9 @@ describe('SC-031 source-owned reference and installation business boundaries', (
       install(supplier(reason, false)); await stage(); await approveSingle(); const baseline = business(commands[0])
       install(supplier(reason, true)); await stage(); await approveSingle()
       expect(commands).toHaveLength(1)
-      expect(commands[0].metering_point).toMatchObject({ ediel_reference: null, meter_point_id: points[0] })
+      expect(commands[0].metering_point).toMatchObject({ meter_point_id: points[0] })
+      expect(commands[0].metering_point).not.toHaveProperty('ediel_reference')
+      expect(JSON.stringify(commands[0].metering_point)).not.toContain('IGNORED-1')
       expect(commands[0].site?.internal_notes).not.toContain('IGNORED-1')
       expect(business(commands[0])).toEqual(baseline)
       expect(commands[0].application).toMatchObject({ payload_snapshot: { prodatRegisters: expect.any(Array) } })
@@ -206,7 +217,8 @@ describe('SC-031 source-owned reference and installation business boundaries', (
   for (const [reason, subtype] of [['Z22', 'L'], ['Z23', 'LK']] as const) it(`${subtype} actual scoped batch rebuilds each command from its own source and real adapter`, async () => {
     install(supplier(reason, true, 2)); await stage()
     await approveEdielInboundCase({ actorUserId: ACTOR, companyId: COMPANY, caseId: CASE, objectDecisions: points.map(meteringPointId => ({ meteringPointId, identityAgency: '9', mode: 'create_new_customer' as const })) })
-    expect(commands.map(c => c.metering_point?.ediel_reference)).toEqual([null, null])
+    // NY.61: field 319 no longer has a place in the point's own reference, ignored or not.
+    for (const command of commands) { expect(command.metering_point).not.toHaveProperty('ediel_reference'); expect(JSON.stringify(command.metering_point)).not.toContain('IGNORED-') }
     expect(commands.map(c => c.metering_point?.meter_point_id)).toEqual(points)
     for (const command of commands) expect(command.site?.internal_notes).not.toContain('IGNORED-')
     expect(stored?.status).toBe('applied')
@@ -234,9 +246,9 @@ describe('SC-031 source-owned reference and installation business boundaries', (
     expect(result?.proposed_action.objects).not.toEqual(baseline?.proposed_action.objects)
     expect(message).toEqual(before)
   })
-  it('Z14N real single approval sends the absent-installation baseline including SE country fallback', async () => {
-    install(installation(false)); await stage(); await approveSingle(); const baseline = business(commands[0])
-    install(installation(true)); await stage(); await approveSingle()
+  it('Z14N real single approval sends the absent-installation baseline and keeps the registered country', async () => {
+    install(installation(false)); await stage(); await approveSelected(); const baseline = business(commands[0])
+    install(installation(true)); await stage(); await approveSelected()
     expect(business(commands[0])).toEqual(baseline)
     expect(commands[0].site).toMatchObject({ street: null, city: null, postal_code: null, country: 'SE', facility_id: 'POINT' })
   })

@@ -28,6 +28,10 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: ports.from, 
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: ports.read, createEdielMessageEvent: ports.event, linkEdielMessage: ports.link }))
 vi.mock('@/lib/customers/canonicalOnboarding', async original => ({ ...await original<typeof import('@/lib/customers/canonicalOnboarding')>(), onboardCustomerGraph: ports.graph }))
 
+const SELECTED: Record<string, Row> = {
+  customer_sites: { id: '00000000-0000-4000-8000-000000000008', company_id: COMPANY, customer_id: CUSTOMER, site_type: 'consumption' },
+  metering_points: { id: '00000000-0000-4000-8000-000000000009', company_id: COMPANY, customer_id: CUSTOMER, site_id: '00000000-0000-4000-8000-000000000008', measurement_type: 'consumption' },
+}
 let message: EdielMessageRow
 let stored: EdielInboundCaseRow | null
 let queries: Query[]
@@ -51,6 +55,9 @@ function execute(q: Query) {
     const rows = [{ id: CUSTOMER, company_id: COMPANY, org_number: '0000000000', personal_number: '000000000000' }, { id: FOREIGN, company_id: FOREIGN, org_number: '0000000000', personal_number: '000000000000' }]
     return { data: rows.find(matches) ?? null, error: null }
   }
+  // NY.61/PM.14: these messages carry no applicable field 242, so the handler selects a registered point.
+  const selected = SELECTED[q.table]
+  if (selected && q.filters.some(([key, value]) => key === 'id' && value === selected.id)) return { data: matches(selected) ? selected : null, error: null }
   if (['metering_points', 'customer_sites', 'grid_owners', 'platform_grid_areas', 'audit_logs'].includes(q.table)) return { data: null, error: null }
   throw Error(`UNEXPECTED_DECLARED_TABLE:${q.table}`)
 }
@@ -91,6 +98,7 @@ beforeEach(() => {
 })
 const stage = () => createOrUpdateInboundProdatCase({ actorUserId: ACTOR, message })
 const approveSingle = () => approveEdielInboundCase({ actorUserId: ACTOR, companyId: COMPANY, caseId: CASE, mode: 'create_new_customer' })
+const approveSelected = () => approveEdielInboundCase({ actorUserId: ACTOR, companyId: COMPANY, caseId: CASE, mode: 'update_existing_customer', selectedCustomerId: CUSTOMER, selectedSiteId: String(SELECTED.customer_sites.id), selectedMeteringPointId: String(SELECTED.metering_points.id) })
 
 
 import { guideOrderedFixtureBody, guideOrderedFixtureRaw } from '@/__tests__/helpers/prodatGuideOrderedFixture'
@@ -129,10 +137,10 @@ describe('SC031 actual canonical base-X fields stay out of incoming business dat
   expect(row).toEqual(before)
  })
  for (const alphabet of alphabets) it(`real staging and approval do not put ignored annual213 or reading222 in business commands (${alphabet.join('')})`, async () => {
-  install(z01([], alphabet)); await stage(); await approveSingle()
+  install(z01([], alphabet)); await stage(); await approveSelected()
   const baseline = { site:commands[0].site?.annual_consumption_kwh, frequency:commands[0].metering_point?.reading_frequency }
   const extras = [...baseFields[0][1], ...baseFields[5][1]]
-  install(z01(extras, alphabet)); const wire = message.raw_payload; await stage(); await approveSingle()
+  install(z01(extras, alphabet)); const wire = message.raw_payload; await stage(); await approveSelected()
   expect(stored?.parsed_site.annualEnergyKwh).toBeNull()
   expect(stored?.parsed_metering_point.readingFrequency).toBeNull()
   expect({ site:commands[0].site?.annual_consumption_kwh, frequency:commands[0].metering_point?.reading_frequency }).toEqual(baseline)
@@ -174,13 +182,13 @@ describe('SC031 actual canonical base-X fields stay out of incoming business dat
   const decision = resolveCanonicalRuntimeDecision(message)
   expect([decision.syntaxDecision,decision.applicationDecision],JSON.stringify(decision.issues)).toEqual(['accepted','accepted'])
   await stage(); stored!.parsed_site.annualEnergyKwh = 654
-  await approveSingle()
+  await approveSelected()
   expect(commands[0].site?.annual_consumption_kwh).toBe(654)
  })
  it('retains an explicitly no-wire legacy pending projection during approval', async () => {
   install({...source('', 'Z01'),company_id:COMPANY,raw_payload:null,
     parsed_payload:{meterPointId:'735123456789012345',annualEnergy:'456',readingFrequency:'D',customerName:'Legacy customer'}})
-  await stage(); await approveSingle()
+  await stage(); await approveSelected()
   expect(commands[0]).toMatchObject({site:{annual_consumption_kwh:456},metering_point:{reading_frequency:'daily'}})
  })
  it('keeps applicable manual values and explicit selections, mode and review note during single approval', async () => {
