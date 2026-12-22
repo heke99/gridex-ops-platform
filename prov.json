@@ -1,15 +1,20 @@
 {
- "sha": "5fe68f750df10a9db39ab5a39e346e307b3e2eb7",
+ "sha": "04b7d4f3004559133fd0e2c7be597cdae062f41f",
  "shards": 1,
- "typecheck": false,
+ "typecheck": true,
  "files": [
-  "__tests__/ediel-r443-mime-attempt.test.ts",
-  "__tests__/ediel-r443-protected-billing-partner.test.ts",
-  "__tests__/ediel-r443-protected-message-guards.test.ts",
-  "__tests__/ediel-r443-protected-registration.test.ts",
-  "__tests__/r4456-protected-classes.test.ts",
-  "__tests__/r4456-protected-merged-cards.test.ts",
-  "__tests__/r4456-protected-supplier-switch.test.ts"
+  "__tests__/ediel-r443-envelope-fields.test.ts",
+  "__tests__/ediel-r443-err-references.test.ts",
+  "__tests__/ediel-r443-j01-t24-steps.test.ts",
+  "__tests__/ediel-r443-metering-deadline-reviews.test.ts",
+  "__tests__/ediel-r443-producer-mandates.test.ts",
+  "__tests__/ediel-r443-regulation-source.test.ts",
+  "__tests__/ediel-r443-rule-reviews.test.ts",
+  "__tests__/ediel-r443-sharing-start-reviews.test.ts",
+  "__tests__/ediel-r443-system-certificate-reviews.test.ts",
+  "__tests__/ediel-r443.test.ts",
+  "__tests__/ediel-z04l-z14-bevakning.test.ts",
+  "__tests__/r4456-rule-edition-side-by-side.test.ts"
  ],
  "native": []
 }
