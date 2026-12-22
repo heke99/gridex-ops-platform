@@ -154,7 +154,7 @@ export default function InvoiceCorrectionPreparationPanel({ invoiceId, underlayI
   return (
     <section aria-labelledby={headingId} className="rounded-2xl border border-slate-200 bg-white p-5 text-sm">
       <h2 id={headingId} className="font-semibold text-slate-950">Rättelseunderlag</h2>
-      <p className="mt-1 text-slate-600">Granska den utfärdade fakturan och om slutliga mätvärden finns. Ett separat finansbeslut krävs för att gå vidare.</p>
+      <p className="mt-1 text-slate-600">Granska den utfärdade fakturan och om slutliga mätvärden finns. {expectedOrigin ? 'Ett separat finansbeslut krävs för att gå vidare.' : 'Kreditera eller registrera rättelsen under Kreditera eller rätta fakturan.'}</p>
       <button type="button" onClick={loadReview} disabled={state.kind === 'loading' || creditSending}
         className="mt-3 rounded-lg border border-slate-300 px-3 py-2 font-semibold disabled:opacity-60">
         {state.kind === 'idle' || state.kind === 'loading' ? 'Läs rättelseunderlag' : 'Läs om rättelseunderlaget'}
@@ -173,7 +173,7 @@ export default function InvoiceCorrectionPreparationPanel({ invoiceId, underlayI
               <>
                 <p>{state.review.finalMetering.sourceCount} verifierade slutvärden täcker {expectedOrigin
                   ? 'originalperioden för den valda anläggningen.'
-                  : 'originalperioden. Väntar på finansgranskning.'}</p>
+                  : 'originalperioden. Fortsätt under Kreditera eller rätta fakturan.'}</p>
                 <dl><div><dt className="font-semibold">Slutvärdenas kontrollsumma</dt><dd className="break-all font-mono text-xs">{state.review.finalMetering.sourceSha256}</dd></div></dl>
               </>
             ) : <p>{meteringNotices[state.review.reason]}</p>}

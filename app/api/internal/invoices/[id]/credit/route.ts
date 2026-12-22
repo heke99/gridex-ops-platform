@@ -110,11 +110,16 @@ const singleCreditFaults = new Map([
     { status: 409, code: 'single_credit_idempotency_conflict', error: 'Idempotensnyckeln har redan använts för en annan kredit.' }],
 ])
 
+// N8: the preview is the same calculation without number, id, date or actor. Nothing is stored.
+const singleCreditPreviewReceiptSchema = singleCreditReceiptSchema.omit({
+  creditNoteId: true, creditNumber: true, issuedBy: true, issuedAt: true, existing: true,
+})
+
 const singleCreditRejected = {
   status: 409, code: 'single_credit_rejected', error: 'Krediten stämmer inte med fakturans aktuella läge.',
 }
 
-async function issueSingleCredit(request: NextRequest, id: string) {
+async function issueSingleCredit(request: NextRequest, id: string, preview = false) {
   try {
     const access = await requireAdminApiAccess(['billing_underlay.export'])
     if (access.response) {
@@ -128,7 +133,10 @@ async function issueSingleCredit(request: NextRequest, id: string) {
       throw new ApiInputError('Ange ett giltigt faktura-ID.', 'single_credit_invoice_id_invalid', 400, 'id')
     }
     const invoiceId = id.toLowerCase()
-    const input = singleCreditSchema.safeParse(await readJsonObject(request, 65_536))
+    const body = await readJsonObject(request, 65_536)
+    // A preview takes the lines only; the fixed key and reason satisfy the shared schema and are never sent.
+    const input = singleCreditSchema.safeParse(preview && !('idempotency_key' in body) && !('reason' in body)
+      ? { ...body, idempotency_key: 'preview-', reason: 'preview' } : preview ? null : body)
     if (!input.success) {
       throw new ApiInputError('Ange idempotensnyckel, motivering och giltiga rader.', 'single_credit_input_invalid', 400)
     }
@@ -138,13 +146,16 @@ async function issueSingleCredit(request: NextRequest, id: string) {
     if (singleCreditExceedsAmountToPay(cap, input.data.lines)) {
       return singleCreditExceedsAmountToPayResponse(singleCreditMaxCreditable(cap))
     }
-    const { data, error } = await supabaseService.rpc('gridex_issue_single_invoice_credit_v1', {
+    const requestedLines = input.data.lines?.map(line => ({ line_id: line.line_id.toLowerCase(), amount_ex_vat: line.amount_ex_vat ?? null })) ?? []
+    const { data, error } = preview ? await supabaseService.rpc('gridex_preview_single_invoice_credit_v1', {
+      p_company_id: companyId, p_original_invoice_id: invoiceId, p_actor_user_id: access.guard.userId, p_lines: requestedLines,
+    }) : await supabaseService.rpc('gridex_issue_single_invoice_credit_v1', {
       p_company_id: companyId,
       p_original_invoice_id: invoiceId,
       p_actor_user_id: access.guard.userId,
       p_idempotency_key: input.data.idempotency_key,
       p_reason: input.data.reason,
-      p_lines: input.data.lines?.map(line => ({ line_id: line.line_id.toLowerCase(), amount_ex_vat: line.amount_ex_vat ?? null })) ?? [],
+      p_lines: requestedLines,
     })
     if (error) {
       if (`${error.code}:${error.message}` === '23514:single_invoice_credit_exceeds_amount_to_pay') {
@@ -156,6 +167,20 @@ async function issueSingleCredit(request: NextRequest, id: string) {
         (error.code === '23514' ? singleCreditRejected : undefined)
       if (fault) return NextResponse.json({ code: fault.code, error: fault.error }, { status: fault.status, headers })
       throw error
+    }
+    if (preview) {
+      const shown = singleCreditPreviewReceiptSchema.safeParse(data)
+      if (!shown.success || shown.data.originalInvoiceId !== invoiceId) throw new Error('single_credit_preview_invalid')
+      const p = shown.data
+      return NextResponse.json({
+        original_invoice_id: p.originalInvoiceId, original_invoice_number: p.originalInvoiceNumber, mode: p.mode, currency: p.currency,
+        amount_ex_vat: p.amountExVat, vat_amount: p.vatAmount, amount_inc_vat: p.amountIncVat,
+        lines: p.lines.map(line => ({
+          original_line_id: line.originalLineId, vat_rate: line.vatRate,
+          amount_ex_vat: line.amountExVat, vat_amount: line.vatAmount, amount_inc_vat: line.amountIncVat,
+        })),
+        original_status: p.originalStatus, credited_amount_inc_vat: p.creditedAmountIncVat, remaining_amount_inc_vat: p.remainingAmountIncVat,
+      }, { headers })
     }
     const receipt = singleCreditReceiptSchema.safeParse(data)
     if (!receipt.success || receipt.data.originalInvoiceId !== invoiceId ||
@@ -203,6 +228,9 @@ export async function POST(request: NextRequest, { params }: Props) {
   const modes = request.nextUrl.searchParams.getAll('mode')
   if (modes.length === 1 && modes[0] === 'single_invoice_credit') {
     return issueSingleCredit(request, (await params).id)
+  }
+  if (modes.length === 1 && modes[0] === 'single_invoice_credit_preview') {
+    return issueSingleCredit(request, (await params).id, true)
   }
   const fullCreditReview = modes.length === 1 && modes[0] === 'group_full_credit_review'
   try {

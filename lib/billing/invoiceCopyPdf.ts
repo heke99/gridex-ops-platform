@@ -328,7 +328,10 @@ async function renderUnicodeLines(lines: PdfLine[]): Promise<Buffer> {
 
 /** The copy as PDF bytes; deterministic for the same frozen input. */
 export async function renderInvoiceCopyPdf(input: InvoiceCopyInput): Promise<Buffer> {
-  const lines = buildInvoiceCopyLines(input)
+  return renderPdfLines(buildInvoiceCopyLines(input))
+}
+
+export async function renderPdfLines(lines: PdfLine[]): Promise<Buffer> {
   if (lines.every(line => STANDARD_FONT_TEXT.test(line.text))) return buildLinesPdfBuffer(lines)
   return renderUnicodeLines(lines)
 }

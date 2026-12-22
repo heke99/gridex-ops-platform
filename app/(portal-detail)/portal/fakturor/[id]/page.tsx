@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation'
 import { getCustomerPortalContext, getPortalInvoiceDetail } from '@/lib/customer-portal/db'
 import { PRICE_SERIES_TEST_INVOICE_SOURCE } from '@/lib/customer-portal/types'
 import { resolvePortalInvoicePdfSource } from '@/lib/customer-portal/portalInvoicePdf'
+import { readInvoiceCreditNotes } from '@/lib/billing/creditNotes'
 import { readConsolidatedInvoiceDocument, readPriceSeriesInvoiceDocument } from '@/lib/customer-portal/consolidatedInvoiceDocument'
 import {
   formatDate,
@@ -33,6 +34,12 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
   if (!invoice) notFound()
 
   const pdfSource = await resolvePortalInvoicePdfSource(context.companyId, invoice, documents)
+  // ML 17 kap.: the customer gets the credit note as its own document. The invoice's amounts are shown unchanged (QB8-1).
+  const creditNotes = context.companyId && !['invoice_group_v1', PRICE_SERIES_TEST_INVOICE_SOURCE].includes(invoice.source_system ?? '')
+    ? await readInvoiceCreditNotes(context.companyId, invoice.id).catch(error => {
+      console.error('portal_credit_notes_failed', { code: (error as { code?: unknown })?.code ?? null })
+      return []
+    }) : []
   const groupedDocument = invoice.source_system === 'invoice_group_v1'
     ? await readConsolidatedInvoiceDocument(context, invoice.id)
     : null
@@ -216,6 +223,17 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
               </div>
             )}
           </div>
+          {creditNotes.length > 0 ? (
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h2 className="text-lg font-semibold text-slate-950">Kreditnotor</h2>
+              <ul className="mt-3 space-y-2 text-sm">
+                {creditNotes.map(note => (
+                  <li key={note.creditNoteId}><a className="font-semibold underline" href={`/portal/fakturor/${encodeURIComponent(invoice.id)}/kreditnota/${note.creditNoteId}`}>
+                    Ladda ner kreditnota {note.creditNumber} (PDF)</a></li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </aside>
       </section>
 
