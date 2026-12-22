@@ -116,10 +116,13 @@ export async function ensureContractNoticeTask(input: ContractNoticeTaskInput): 
   }
   // An open task gets the current reasons and facts; a task staff have closed is left alone.
   if (OPEN_STATUSES.includes(task.status)) {
+    // Stopped for a contract change or withdrawal that no longer applies: the task is open again.
+    const { stopped_by: stoppedBy, ...kept } = task.metadata ?? {}
     const { error: updateError } = await (tasks.update({
       description,
+      ...(stoppedBy ? { status: 'open' } : {}),
       priority: input.status === 'manual_post_required' ? 'high' : 'normal',
-      metadata: { ...task.metadata, ...metadata },
+      metadata: { ...kept, ...metadata },
       updated_at: new Date().toISOString(),
     }) as Updatable).eq('id', id).in('status', OPEN_STATUSES)
     if (updateError) throw updateError

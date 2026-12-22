@@ -19,6 +19,7 @@ import { sweepEdielBusinessExpectations } from '@/lib/ediel/operations/businessE
 import { runManualGridOwnerFollowUpWatchdog } from '@/lib/customer-operations/manualGridOwnerFollowUps'
 import { isUndeployedSchemaError } from '@/lib/customer-operations/optionalCronStep'
 import { runContractEndNotices } from '@/lib/customer-legal/contractEndNotices'
+import { linkMissingContractMeteringPoints } from '@/lib/customer-contracts/contractMeteringPoint'
 import { processSupplyContractChanges } from '@/lib/customer-contracts/supplyContractChangeStore'
 
 export const runtime = 'nodejs'
@@ -197,6 +198,8 @@ async function run(request: NextRequest) {
         configurationBlocked: true,
       }
 
+  // Contracts signed without a metering point that is known by now.
+  const contractMeteringPoints = await step('contractMeteringPoints', () => linkMissingContractMeteringPoints(200))
   // N7: a newly signed contract takes over an ongoing supply (never a supplier switch).
   const supplyContractChanges = await step('supplyContractChanges', () => processSupplyContractChanges({ limit: Math.min(requestedLimit, 50) }))
 
@@ -231,6 +234,7 @@ async function run(request: NextRequest) {
     contractEndNotices,
     manualGridOwnerFollowUps,
     supplierSwitchActivations,
+    contractMeteringPoints,
     supplyContractChanges,
     automationUserConfig: {
       ok: automationUserConfig.ok,

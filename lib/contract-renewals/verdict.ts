@@ -100,6 +100,9 @@ export type NoticeReason =
   | 'follow_on_marketing'
   | 'email_event_disabled'
   | 'email_send_failed'
+  | 'unexpected_error'
+  | 'contract_changing'
+  | 'contract_withdrawn'
 
 export type NoticeVerdict =
   | { action: 'send'; to: string }
@@ -178,6 +181,9 @@ export const NOTICE_REASON_LABELS: Record<NoticeReason, string> = {
   follow_on_marketing: 'texten om produkten efter slutet innehåller marknadsföring',
   email_event_disabled: 'bolaget har stängt av utskicket',
   email_send_failed: 'mejlet kunde inte skickas',
+  unexpected_error: 'ett tekniskt fel stoppade beskedet; nytt försök görs automatiskt',
+  contract_changing: 'kunden har ett planerat avtalsbyte',
+  contract_withdrawn: 'kunden har ångrat avtalet',
 }
 
 export function noticeReasonText(reasons: readonly string[]): string {

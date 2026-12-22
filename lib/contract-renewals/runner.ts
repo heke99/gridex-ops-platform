@@ -1,10 +1,14 @@
 // QB23: the daily run of renewal notices for contracts that renew automatically.
 //
-// 0. QB23 renewal pricing (lib/contract-renewals/renewalPriceRunner.ts): remind companies and
-//    lock the price after the binding end of renewing fixed-price contracts, before any notice
-//    is built, so a notice prepared on the lock day states the locked price.
-// 1. Cancel open notices whose contract no longer qualifies (terminated, no longer renewing,
-//    moved binding end, a reminder whose window has passed).
+// The statutory notices come first: the price step only runs before the notices that state its price
+// (fixed price and mixed), so a slow or long price step can never use up the time of the others. The
+// whole run has a time budget; what it did not reach is reported and comes first the next day.
+//
+// 0. Cancel open notices whose contract no longer qualifies (terminated, no longer renewing,
+//    moved binding end, a planned contract change or a withdrawal, a reminder whose window has passed).
+// 1. QB23 renewal pricing (lib/contract-renewals/renewalPriceRunner.ts), after the notices that state
+//    no chosen price: remind companies and lock the price after the binding end of renewing
+//    fixed-price contracts, so a notice prepared on the lock day states the locked price.
 // 2. For every due notice (gridex_list_due_contract_renewal_notices_v1): build the facts, check
 //    the agreed channel, the company's template and the verified sender, and then send, hold,
 //    hand to an operator task or skip (lib/contract-renewals/verdict.ts). Each contract is
@@ -50,6 +54,8 @@ export type ContractRenewalRunResult = {
   cancelled: number
   failed: number
   receipts: number
+  /** Due notices this run did not reach (time or row limit). They come first in the next run. */
+  notReached: number
   /** QB23 renewal pricing step; absent when the deps run no price step. */
   prices?: RenewalPriceStepResult
 }
@@ -87,6 +93,14 @@ export const defaultContractRenewalRunnerDeps: ContractRenewalRunnerDeps = {
   runPriceStep: runContractRenewalPriceStep,
   loadRenewalPrice: getRenewalPriceDecision,
   loadAgreement: loadNoticeAgreement,
+}
+
+/** Seconds from the start of the run; the route is stopped by the platform after 300. */
+export const RUN_BUDGET = { firstNotices: 150, prices: 210, notices: 265 } as const
+
+/** A notice that states the price chosen for the time after the binding end waits for the price step. */
+function statesChosenPrice(row: DueContractNotice): boolean {
+  return row.kind === 'binding_end_notice' && row.source === 'renewing' && (row.contract_type === 'fixed' || row.contract_type === 'mixed')
 }
 
 const STALE_LIMIT = 500
@@ -247,34 +261,52 @@ export async function completePendingEndNoticeReceipt(deps: ContractRenewalRunne
 }
 
 export async function runContractRenewalNotices(input: { today: string; limit: number },
-  deps: ContractRenewalRunnerDeps = defaultContractRenewalRunnerDeps): Promise<ContractRenewalRunResult> {
+  deps: ContractRenewalRunnerDeps = defaultContractRenewalRunnerDeps, clock: () => number = Date.now): Promise<ContractRenewalRunResult> {
   const today = strictIsoDate(input.today, 'today')
   const limit = Math.min(Math.max(Math.floor(input.limit), 1), 500)
-  const result: ContractRenewalRunResult = { scanned: 0, sent: 0, held: 0, manual: 0, cancelled: 0, failed: 0, receipts: 0 }
+  const started = clock()
+  const before = (seconds: number) => clock() - started < seconds * 1000
+  const result: ContractRenewalRunResult = { scanned: 0, sent: 0, held: 0, manual: 0, cancelled: 0, failed: 0, receipts: 0, notReached: 0 }
+  result.cancelled += await deps.cancelStale(today, STALE_LIMIT)
+  const rows = await deps.listDue({ today, limit })
+  result.scanned = rows.length
+  const cache = companyCache(deps)
+  let reached = 0
+  const process = async (batch: DueContractNotice[], seconds: number) => {
+    for (const [index, row] of batch.entries()) {
+      if (!before(seconds)) return batch.slice(index)
+      reached += 1
+      try {
+        result[await processDueContractNotice(deps, cache, row, today)] += 1
+      } catch (error) {
+        result.failed += 1
+        console.error('[contract-renewal-notices] notice failed', {
+          companyId: row?.company_id, contractId: row?.contract_id, kind: row?.kind,
+          error: error instanceof Error ? error.message : 'unknown',
+        })
+        // The attempt is kept, so tomorrow's list takes the company's untried notices before this one.
+        await deps.recordNotice({ ...base(row), status: 'failed', heldReason: 'unexpected_error', operatorTaskId: row.operator_task_id, details: {} }).catch(() => undefined)
+      }
+    }
+    return []
+  }
+  const waiting = rows.filter(statesChosenPrice)
+  const first = rows.filter((row) => !statesChosenPrice(row))
+  const left = await process(first, waiting.length > 0 ? RUN_BUDGET.firstNotices : RUN_BUDGET.prices)
   if (deps.runPriceStep) {
     // Its own failures are counted inside; a failure of the whole step never stops the notices.
     try {
-      result.prices = await deps.runPriceStep({ today, limit: 1000 })
+      result.prices = await deps.runPriceStep({ today, limit: 1000, mayContinue: () => before(RUN_BUDGET.prices) })
       result.failed += result.prices.failed
     } catch (error) {
       result.failed += 1
       console.error('[contract-renewal-notices] price step failed', { error: error instanceof Error ? error.message : 'unknown' })
     }
   }
-  result.cancelled += await deps.cancelStale(today, STALE_LIMIT)
-  const rows = await deps.listDue({ today, limit })
-  result.scanned = rows.length
-  const cache = companyCache(deps)
-  for (const row of rows) {
-    try {
-      result[await processDueContractNotice(deps, cache, row, today)] += 1
-    } catch (error) {
-      result.failed += 1
-      console.error('[contract-renewal-notices] notice failed', {
-        companyId: row?.company_id, contractId: row?.contract_id, kind: row?.kind,
-        error: error instanceof Error ? error.message : 'unknown',
-      })
-    }
+  await process([...waiting, ...left], RUN_BUDGET.notices)
+  result.notReached = Math.max(rows.length, Number(rows[0]?.due_total ?? 0)) - reached
+  if (result.notReached > 0) {
+    console.warn('[contract-renewal-notices] due notices not reached', { today, notReached: result.notReached, reached })
   }
   for (const receipt of await deps.listPendingReceipts(RECEIPT_LIMIT)) {
     try {

@@ -54,6 +54,47 @@ it('the invoice copy reads the price version of its own underlay in its own comp
   expect(await readInvoicePeriodPricing('B', 'f1')).toBeNull()
 })
 
+describe('after a notice about changed terms', () => {
+  const part = (code: string, unit: string, amount: number) => ({ component_code: code, component_type: code, calculation_type: unit === 'sek_month' ? 'fixed_monthly' : 'per_kwh', unit, amount, status: 'active' })
+  const spot = { id: 'k1', contract_type: 'spot', fixed_price_ore_per_kwh: null, monthly_fee_sek: 39, spot_markup_ore_per_kwh: 5, markup_ore_per_kwh: null, variable_fee_ore_per_kwh: 2, contract_name: 'Timpris' }
+  // As 20261222996400 writes it: only what changed stands as an amount of its own, and there is no renewal decision.
+  const changed = { source: 'contract_terms_change_price_v1', terms_change_price_id: 't1', notice_id: 'n1', effective_on: '2027-03-01', contract_type: 'spot',
+    base_price_components_snapshot: [{ source_type: 'spot', weight_percent: 100 }], price_components_snapshot: [part('monthly_fee', 'sek_month', 59), part('spot_markup', 'ore_per_kwh', 5)], monthly_fee_sek: 59 }
+  const fileRow = (contract: Row, pricing: unknown) => buildInvoiceFileRow({ item: { id: 'i', amount_ex_vat: 95.5, vat_amount: 23.88, amount_inc_vat: 119.38 }, underlay: { pricing_snapshot: pricing }, contract, customer: { customer_type: 'private', full_name: 'Test Test' },
+    invoice: { invoice_number: 'F-1' }, lines: [], billingMonth: '2027-03', now: new Date('2027-04-01T08:00:00Z'), paymentDays: 30, provider: 'nordfin' } as never).electricity?.contract
+
+  it('the changed amount is shown and the rest is as before', () => {
+    expect(contractWithPeriodPrice(spot, changed)).toEqual({ ...spot, monthly_fee_sek: 59 })
+    expect(contractWithPeriodPrice(spot, { ...changed, monthly_fee_sek: undefined, spot_markup_ore_per_kwh: 9, price_components_snapshot: [part('monthly_fee', 'sek_month', 39), part('spot_markup', 'ore_per_kwh', 9)] }))
+      .toEqual({ ...spot, spot_markup_ore_per_kwh: 9 })
+    // A version whose contract type is only its pricing model, or not stated, keeps the contract's type.
+    expect(contractWithPeriodPrice(spot, { ...changed, contract_type: undefined })).toEqual({ ...spot, monthly_fee_sek: 59 })
+    // An older markup column never stands beside the new markup.
+    expect(contractWithPeriodPrice({ ...spot, spot_markup_ore_per_kwh: null, markup_ore_per_kwh: 5 }, { ...changed, spot_markup_ore_per_kwh: 5 }))
+      .toMatchObject({ spot_markup_ore_per_kwh: 5, markup_ore_per_kwh: null, monthly_fee_sek: 59 })
+  })
+  it('after a renewal the renewal\'s other amounts are shown, not the signed ones', () => {
+    const after = { ...changed, after_binding_price: true, contract_type: 'variable_monthly', monthly_fee_sek: 45, spot_markup_ore_per_kwh: 7,
+      price_components_snapshot: [part('monthly_fee', 'sek_month', 45), part('spot_markup', 'ore_per_kwh', 7)] }
+    expect(contractWithPeriodPrice(signed, after)).toEqual({ ...signed, contract_type: 'variable_monthly', fixed_price_ore_per_kwh: null, monthly_fee_sek: 45, spot_markup_ore_per_kwh: 7 })
+    // A continued old price: the fee stands only as a component.
+    expect(contractWithPeriodPrice(signed, { ...after, contract_type: 'fixed', monthly_fee_sek: undefined, spot_markup_ore_per_kwh: undefined, fixed_price_ore_per_kwh: 70,
+      base_price_components_snapshot: [{ source_type: 'fixed', fixed_price_sek_per_kwh: 0.7 }], price_components_snapshot: [part('monthly_fee', 'sek_month', 49)] })).toEqual({ ...signed, fixed_price_ore_per_kwh: 70 })
+  })
+  it('the invoice file and Nordfin row carry it', () => {
+    expect(fileRow(spot, changed)).toMatchObject({ type: 'spot', monthly_fee_sek: 59, spot_markup_ore_per_kwh: 5 })
+  })
+  it('My pages show it from its first day, also over a price that continued the same day', async () => {
+    const version = (snapshot: Row) => ({ contract_id: 'k1', company_id: 'A', source: snapshot.source, snapshot_json: snapshot })
+    io.tables.contract_price_snapshots = [version(changed), version({ ...continued, effective_on: '2027-03-01', contract_type: 'spot' })]
+    expect((await withCurrentRenewalPrice('A', [spot], new Date('2027-02-28T10:00:00Z')))[0]).toEqual(spot)
+    expect((await withCurrentRenewalPrice('A', [spot], new Date('2027-03-01T10:00:00Z')))[0]).toEqual({ ...spot, monthly_fee_sek: 59 })
+  })
+  it('a version without its own registration changes nothing', () => {
+    expect(contractWithPeriodPrice(spot, { ...changed, terms_change_price_id: null })).toBe(spot)
+  })
+})
+
 describe('My pages', () => {
   const version = (snapshot: Row, company = 'A') => ({ contract_id: 'k1', company_id: company, source: snapshot.source, snapshot_json: snapshot })
   const price = async (day: string, company = 'A') => (await withCurrentRenewalPrice(company, [signed], new Date(`${day}T10:00:00Z`)))[0].fixed_price_ore_per_kwh

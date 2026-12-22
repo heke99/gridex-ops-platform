@@ -711,7 +711,7 @@
     "20261222995000_contract_state_trigger_without_schema_access.sql": "7a11243805d5e3276f17e3dc6eed8223b3461db55cf5644e037ede69d3e1e069",
     "20261222995100_customer_refunds.sql": "4e01a0f5c5c23f9b455dfed0aa69c97d38602dcbf8b368e54bab89e035efb5d3",
     "20261222995200_credit_follows_customer_to_next_invoice.sql": "0b3c6f96e4612a50342ae02f85a59e2b4b4f5dcac5db45ebb87a08204d4a8b6e",
-    "20261222892000_estimated_consumption_invoicing.sql": "b3b975f5e01691725da57158c6e55cda6896c588e0abeee14d6596def1ce9077",
+    "20261222892000_estimated_consumption_invoicing.sql": "310400a0d50492d95b03307600236b335ee55a09ab6da071d258f25e973aa48d",
     "20261222892100_invoice_copy_and_estimate_retention.sql": "2d385c50a106913a4b765254bfd505877c86f16416b97f347e83979f2c54ed1c",
     "20261222892200_consolidated_invoice_payment_reference.sql": "8f5c3135815612e0986246d58c7872874d8683087d2cc06f67783744ee43965a",
     "20261222998000_credit_deduction_with_mixed_vat_signs.sql": "542ecf033aec2200d900560fc5008be361e6f8b9a9c4b6d2231ca56cb006dceb",
@@ -727,6 +727,15 @@
     "20261222990200_facility_takeover_registration_paths.sql": "890b0b4927c4edab7a185ced248724238c588941785d39f6637912b8c5767b68",
     "20261222995300_contract_without_metering_point_follows_site.sql": "23e16988923e0a38a49a20b74a8c3bc52153d04460f6ca5c2b67b45656aee1e1",
     "20261222995400_contract_change_follows_meter_month.sql": "b0ad715daa50ef4040a1d161b001b13d79971e13f844041181478254fd10dc1e",
-    "20261222995500_customer_refund_payment_date_and_amount.sql": "bc7c344857cc505512a5b63a50ad8d4423275a26d6eb8f92aa1b94988decc42e"
+    "20261222995500_customer_refund_payment_date_and_amount.sql": "bc7c344857cc505512a5b63a50ad8d4423275a26d6eb8f92aa1b94988decc42e",
+    "20261222985100_contract_price_rows_kept_exact.sql": "7e0da75b5521e3e95d25be268c96904662db3c6e50f0fd9f97af16188773de7d",
+    "20261222985200_imported_agreement_contract_archive.sql": "7c5a79727192a226965dfdccd2041dfcde0161cf0aec5d10f5eeb402ea707f59",
+    "20261222985300_signed_contract_version_and_grid_owner_ediel_id.sql": "ca20e0737cd9b561fa404918221f43d0515686795683d60977ad4b986bd2ad19",
+    "20261222985400_registered_metering_point_ediel_identity.sql": "5eefe4e01f9073ac44d7fa48c574db02885f3c98ef97a3d15dbf9c9592481dba",
+    "20261222985500_signed_contract_price_hash.sql": "6627a133418b22dc3cb002dae7f3a0713d75255f6033ec0328abca3a393822dd",
+    "20261222995600_signed_contract_gets_its_metering_point.sql": "624abb638a7c1980acdd0c79e8fafd1babd0481b3c62db1bca8982e2dbe42fb9",
+    "20261222999000_renewal_notices_fair_and_held_for_contract_change.sql": "c0c2d45a873415a65e4eca819913627bcadc3c436b1801c5b7f768c5de34aa27",
+    "20261222999410_terms_change_price_after_full_credit.sql": "2619cbeb97337d2ecbe0642dad52594448c98c8d88d3bfd9913ed4040a4e9396",
+    "20261222999490_consumer_definition_in_deadline_control.sql": "52cd7d8fc3b1fb971c9f12345a3f1f428e4cb9a524d09f71e4f8f06329c172e4"
   }
 }

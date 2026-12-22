@@ -231,6 +231,13 @@ export async function uploadCustomerIntakeDocuments(params: {
       params.signedAgreementFile,
       "complete_agreement",
     );
+    if (params.contractId) {
+      const { archiveUploadedSignedAgreement } = await import("@/lib/customer-contracts/importedAgreementArchive");
+      await archiveUploadedSignedAgreement({
+        companyId: params.companyId, contractId: params.contractId, sha256: uploaded.checksum,
+        bytes: Buffer.from(await params.signedAgreementFile.arrayBuffer()),
+      });
+    }
     const signedAgreementTiming = signedAgreementDocumentTiming({
       declaredSignedDate: params.signedAgreementDeclaredDate,
     });

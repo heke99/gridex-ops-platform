@@ -1,5 +1,6 @@
 import "server-only";
 
+import { archiveUploadedSignedAgreement, CONTRACT_ARCHIVE_BUCKET } from './importedAgreementArchive'
 import { createHash } from "node:crypto";
 
 import { signedAgreementDocumentTiming } from "@/lib/customer-contracts/signingMethod";
@@ -176,6 +177,7 @@ async function importAndConfirmSignedAgreement(input: SignedAgreementImportInput
     upsert: false,
   });
   if (upload.error) throw upload.error;
+  const archivePath = await archiveUploadedSignedAgreement({ companyId: input.companyId, contractId: input.contractId, bytes: buffer, sha256: checksum });
 
   let supabase: Awaited<ReturnType<typeof createSupabaseServerClient>> | null = null;
   try {
@@ -260,11 +262,11 @@ async function importAndConfirmSignedAgreement(input: SignedAgreementImportInput
           .select("id,company_id,customer_contract_id,document_type,storage_bucket,storage_path,document_sha256,verified_at")
           .eq("id", signature.signed_contract_document_id).eq("company_id", input.companyId)
           .eq("customer_contract_id", input.contractId).eq("document_type", "signed_contract_pdf")
-          .eq("storage_bucket", BUCKET).eq("storage_path", filePath).eq("document_sha256", checksum).maybeSingle();
+          .eq("storage_bucket", CONTRACT_ARCHIVE_BUCKET).eq("storage_path", archivePath).eq("document_sha256", checksum).maybeSingle();
         const pdf = original.data;
         if (original.error || !pdf || pdf.id !== signature.signed_contract_document_id || pdf.company_id !== input.companyId
           || pdf.customer_contract_id !== input.contractId || pdf.document_type !== "signed_contract_pdf"
-          || pdf.storage_bucket !== BUCKET || pdf.storage_path !== filePath || pdf.document_sha256 !== checksum || !pdf.verified_at) throw error;
+          || pdf.storage_bucket !== CONTRACT_ARCHIVE_BUCKET || pdf.storage_path !== archivePath || pdf.document_sha256 !== checksum || !pdf.verified_at) throw error;
         return { documentId: d.id, documentSha256: checksum, storagePath: filePath };
       } catch {
         // Preserve the original failure and uploaded private PDF for review.

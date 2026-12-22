@@ -905,6 +905,7 @@ export async function publishContractChannelAction(formData: FormData) {
   const channelInput = getString(formData, "channel") || "website";
   const surface = actionSurface(formData);
   let channel: ContractPublicationChannel;
+  let companyStatus: string | null = null;
   try {
     channel = contractChannel(channelInput);
     const actor = await requireContractPermissionAction(
@@ -913,7 +914,8 @@ export async function publishContractChannelAction(formData: FormData) {
     await requireContractPermissionAction("pricing.publish");
     if (!companyId) throw new Error("Bolag saknas.");
     await assertUserCanOperateCompany(actor.userId, companyId);
-    await requireCompanyOperationalForWrites(companyId);
+    const company = await requireCompanyOperationalForWrites(companyId);
+    companyStatus = company?.status ?? null;
     const offerId = getString(formData, "id");
     if (!offerId) throw new Error("Avtal saknas.");
     await publishContractChannel({
@@ -921,6 +923,7 @@ export async function publishContractChannelAction(formData: FormData) {
       offerId,
       channel,
       actorUserId: actor.userId,
+      companyStatus,
     });
     revalidateContractSurfaces(companyId);
   } catch (error) {
@@ -941,7 +944,9 @@ export async function publishContractChannelAction(formData: FormData) {
   redirectBack({
     companyId,
     surface,
-    success: `${contractChannelLabel(channel)} publicerades från samma låsta avtalsversion.`,
+    success: `${contractChannelLabel(channel)} publicerades från samma låsta avtalsversion.${
+      companyStatus === "onboarding" ? " Försäljningen öppnar när bolaget aktiveras." : ""
+    }`,
   });
 }
 

@@ -75,6 +75,8 @@ export type DueContractNotice = ContractNoticeSource & {
   notice_id: string | null
   notice_status: ContractNoticeStatus | null
   operator_task_id: string | null
+  /** How many notices were due in all when the list was read. */
+  due_total?: number
 }
 
 export type ContractNoticeRecord = {

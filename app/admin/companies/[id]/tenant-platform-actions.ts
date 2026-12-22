@@ -154,7 +154,7 @@ async function publishCanonicalWebsiteContractImpl(
     ["contracts.publish.website", "pricing.publish"],
     companyIdInput,
   );
-  await requireCompanyOperationalForWrites(companyId);
+  const company = await requireCompanyOperationalForWrites(companyId);
 
   const source = await resolveCanonicalSourceOffer({
     companyId,
@@ -175,6 +175,7 @@ async function publishCanonicalWebsiteContractImpl(
     offerId: source.id,
     channel: "website",
     actorUserId: actor.userId,
+    companyStatus: company?.status ?? null,
   });
   if (!command.changed) {
     revalidateContractSurfaces(companyId);
