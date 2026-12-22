@@ -446,7 +446,7 @@ export function validateCanonicalPolicyFields(input: {
 
   if(input.policy.direction==='inbound')issues.push(...validateReceivedZ14ReportingContext({code:input.policy.code,
     rawPayload:input.rawPayload,rawSegments:input.rawSegments,una:input.una,context:input.receivedReportingContext}))
-  issues.splice(0,issues.length,...settled(issues))
+  
   input.onApplicationObjects?.(projectProdatApplicationObjects({register:registerEvidence,issues,
     completeInvocation:input.scope!=='dependent_only' && input.policy.direction==='inbound'
       && canonicalProdat26AFieldRules(input.policy.code).every(expected=>input.policy.fieldRules.map(asRulebookFieldRule).some(rule=>rule.fieldNumber===expected.fieldNumber)),
