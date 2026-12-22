@@ -60,23 +60,25 @@ it('B05 J06 old assignment plan skips July and produces no customer contact',asy
  expect(io.notification).not.toHaveBeenCalled()
  expect(io.rpc).not.toHaveBeenCalled()
 })
+// Från 2027-07-01 får Z04A en uppgift för en person. Z04D väljs inte på analogi (B.INM).
+const noticeTask=['gridex_last_resort_notice_task_v1',{p_company_id:companyId,p_message_id:uuid(8)}]
 it.each(['A','D'])('G19 source hold for Z04%s reaches manual review without assignment',async subtype=>{
- io.rpc.mockResolvedValueOnce({data:{applied:false,reason:'regulated_supply_authentic_ground_required'},error:null})
+ io.rpc.mockResolvedValueOnce({data:{applied:false,reason:'regulated_supply_authentic_ground_required'},error:null}).mockResolvedValue({data:'created',error:null})
  const message: EdielMessageRow={...structuralOwnerSource('Z04'),id:uuid(8),company_id:companyId,customer_id:uuid(7),direction:'inbound',environment:'test',message_family:'PRODAT',message_code:'Z04',message_version:'E2SE6A',application_reference:'23-DDQ-PRODAT',message_received_at:'2027-07-02T10:00:00Z',raw_payload:null,parsed_payload:{subtype,bilateralCapabilityVerified:true}}
  expect(await applyInboundBusinessStateMachine({actorUserId:userId,message})).toMatchObject({outcome:'manual_review_required',reviewRequired:true,updated:[]})
- expect(io.rpc).toHaveBeenCalledExactlyOnceWith('ediel_apply_supply_source_v1',{p_company_id:companyId,p_actor_user_id:userId,p_source_message_id:message.id})
+ expect(io.rpc.mock.calls).toEqual([['ediel_apply_supply_source_v1',{p_company_id:companyId,p_actor_user_id:userId,p_source_message_id:message.id}],...(subtype==='A'?[noticeTask]:[])])
  expect(io.workflow).toHaveBeenCalledWith(expect.objectContaining({state:'manual_review',companyId}))
  expect(io.notification).not.toHaveBeenCalled()
 })
-it.each(['A','D'])('B05 J06 July Z04%s consumer records existing source outcomes with no takeover information queued',async subtype=>{
+it.each(['A','D'])('B05 J06 July Z04%s consumer records existing source outcomes, gives a person the takeover notice and queues no customer contact',async subtype=>{
  const effectReceiptId=uuid(9)
  io.rpc.mockResolvedValueOnce({data:{applied:true,reason:null,idempotent:false,periods:[{id:'period',status:'active'}],commits:[],
   partition:[{object:{messageIndex:0,messageReference:'msg',objectId:'point',identityAgency:'9',registers:[{lineIndex:0,segmentIndex:7,lineNumber:'1',registerIndex:null,registerPosition:1}]},
-   disposition:'applied',effectReceiptId,effectFactsHash:'a'.repeat(64)}],effectReceiptIds:[effectReceiptId],fullyApplied:true,reviewRequired:false},error:null})
+   disposition:'applied',effectReceiptId,effectFactsHash:'a'.repeat(64)}],effectReceiptIds:[effectReceiptId],fullyApplied:true,reviewRequired:false},error:null}).mockResolvedValue({data:'created',error:null})
  const message: EdielMessageRow={...structuralOwnerSource('Z04'),id:uuid(8),company_id:companyId,customer_id:uuid(7),direction:'inbound',environment:'test',message_family:'PRODAT',message_code:'Z04',message_version:'E2SE6A',application_reference:'23-DDQ-PRODAT',message_received_at:'2027-07-02T10:00:00Z',raw_payload:null,parsed_payload:{subtype,bilateralCapabilityVerified:true}}
  expect(await applyInboundBusinessStateMachine({actorUserId:userId,message})).toMatchObject({
   outcome:subtype==='A'?'assigned_supply_started':'mandatory_purchase_supply_started',reviewRequired:false,updated:['customer_supply_periods']})
- expect(io.rpc).toHaveBeenCalledExactlyOnceWith('ediel_apply_supply_source_v1',{p_company_id:companyId,p_actor_user_id:userId,p_source_message_id:message.id})
+ expect(io.rpc.mock.calls).toEqual([['ediel_apply_supply_source_v1',{p_company_id:companyId,p_actor_user_id:userId,p_source_message_id:message.id}],...(subtype==='A'?[noticeTask]:[])])
  expect(io.notification).not.toHaveBeenCalled()
  expect(io.from).not.toHaveBeenCalled()
 })

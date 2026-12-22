@@ -818,14 +818,14 @@
    "table": "manual_inbound_messages",
    "expected": "deny_403",
    "evidence": [
-    "app/api/admin/mail-review/[id]/attachments/[part]/route.ts:11#if (!access.guard.isPlatformAdmin) return jsonError('Endast"
+    "app/api/admin/mail-review/[id]/attachments/[part]/route.ts:14#if (!access.guard.isPlatformAdmin) {"
    ],
    "coverage": "COVERED",
    "tests": [
     "__tests__/manual-mail-review-attachment-access.test.ts"
    ],
    "risk": "critical",
-   "note": "Unscoped manual_inbound_messages read (line 14) is safe only because line 11 restricts it to platform admins."
+   "note": "Unscoped manual_inbound_messages read (line 21) is safe only because line 14 restricts it to platform admins."
   },
   {
    "id": "COM-04",
@@ -837,7 +837,7 @@
    "table": "manual_inbound_messages",
    "expected": "allow",
    "evidence": [
-    "app/api/admin/mail-review/[id]/attachments/[part]/route.ts:14#const { data, error } = await supabaseService.from('manual_i"
+    "app/api/admin/mail-review/[id]/attachments/[part]/route.ts:21#const { data, error } = await supabaseService.from('manual_i"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -864,6 +864,26 @@
    ],
    "risk": "medium",
    "note": "Real route and apiData; supabase-js fetch bridged to PGlite. An A row naming B's customer id is excluded by the company filter. The bridge reads tables as table owner, so this proves the app's company/customer filters, not RLS; customer_portal_api_access_logs writes are acknowledged, not stored."
+  },
+  {
+   "id": "COM-06",
+   "domain": "communications",
+   "actor": "tenant_b_admin",
+   "operation": "export_download",
+   "surface": "api_route",
+   "path": "app/api/admin/assigned-mail-documents/[decisionId]/route.ts",
+   "table": "manual_inbound_messages",
+   "expected": "deny_403",
+   "evidence": [
+    "app/api/admin/assigned-mail-documents/[decisionId]/route.ts:17#if (!companyId) {",
+    "app/api/admin/assigned-mail-documents/[decisionId]/route.ts:22#const document = await readAssignedMailDocument({ companyId,"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/r443-bilagor-beslut-per-handling.test.ts"
+   ],
+   "risk": "critical",
+   "note": "PROV.A05: a mail with documents for several companies stays central. B on A's assigned part, on a centrally held part and on the raw mail -> 403, logged; B reads only its own part. Real route, guard, SQL and RLS in PGlite."
   },
   {
    "id": "AUD-01",
@@ -2029,9 +2049,9 @@
    "table": "metering_values",
    "expected": "deny_403",
    "evidence": [
-    "app/api/ediel/beneficiary/exports/[jobId]/route.ts:10#const access = await requireAdminApiAccess(['metering.read']",
-    "app/api/ediel/beneficiary/exports/[jobId]/route.ts:12#if (!access.guard.companyId) return NextResponse.json({ erro",
-    "app/api/ediel/beneficiary/exports/[jobId]/route.ts:16#return NextResponse.json(await readBeneficiaryExport({ benef"
+    "app/api/ediel/beneficiary/exports/[jobId]/route.ts:12#const access = await requireAdminApiAccess(['metering.read']",
+    "app/api/ediel/beneficiary/exports/[jobId]/route.ts:15#if (!access.guard.companyId) {",
+    "app/api/ediel/beneficiary/exports/[jobId]/route.ts:22#return NextResponse.json(await readBeneficiaryExport({ benef"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2051,9 +2071,9 @@
    "table": "metering_values",
    "expected": "deny_403",
    "evidence": [
-    "app/api/ediel/beneficiary/series/[seriesId]/exports/route.ts:12#const access = await requireAdminApiAccess(['metering.read']",
-    "app/api/ediel/beneficiary/series/[seriesId]/exports/route.ts:14#if (!access.guard.companyId) return NextResponse.json({ erro",
-    "app/api/ediel/beneficiary/series/[seriesId]/exports/route.ts:24#companyId: access.guard.companyId, actorUserId: access.guard"
+    "app/api/ediel/beneficiary/series/[seriesId]/exports/route.ts:14#const access = await requireAdminApiAccess(['metering.read']",
+    "app/api/ediel/beneficiary/series/[seriesId]/exports/route.ts:17#if (!access.guard.companyId) {",
+    "app/api/ediel/beneficiary/series/[seriesId]/exports/route.ts:30#companyId: access.guard.companyId, actorUserId: access.guard"
    ],
    "coverage": "COVERED",
    "tests": [

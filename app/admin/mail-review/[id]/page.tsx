@@ -4,6 +4,9 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { getManualMailReviewDetail, getManualMailReviewNames, formatManualMailTime, manualMailReviewReasons, object } from '@/lib/inbound-mail/manualMailReviewQueue'
+import { listMailAttachmentDecisions } from '@/lib/inbound-mail/mailAttachmentDecisions'
+import { listActiveCompanies } from '@/lib/tenant/activeCompanies'
+import AttachmentDecisions from './AttachmentDecisions'
 import ManualMailAiReading from '@/app/admin/manual-requests/ManualMailAiReading'
 
 export const dynamic = 'force-dynamic'
@@ -13,7 +16,11 @@ export default async function MailReviewDetailPage({ params }: { params: Promise
   const { id } = await params
   const row = await getManualMailReviewDetail(db, id)
   if (!row) notFound()
-  const names = await getManualMailReviewNames(db, [row])
+  const decisions = row.attachmentDescriptors.length ? await listMailAttachmentDecisions({ messageId: row.id, actorUserId: admin.userId }) : []
+  const [names, companies] = await Promise.all([
+    getManualMailReviewNames(db, [row, ...decisions.map(decision => ({ company_id: decision.companyId, customer_id: null }))]),
+    row.company_id || !row.attachmentDescriptors.length ? [] : listActiveCompanies(1000),
+  ])
   const payload = object(row.extracted_payload), automation = object(payload.manual_automation), documentReading = object(automation.documentReading)
   const sources = object(automation.documentSources)
   const multiSite = object(automation.multi_site)
@@ -34,7 +41,10 @@ export default async function MailReviewDetailPage({ params }: { params: Promise
         <nav aria-label="Relaterade underlag" className="mt-4 flex flex-wrap gap-4">{row.company_id && row.customer_id && <Link href={`/admin/powers-of-attorney?${poa}`} className="underline">Kundens fullmakter</Link>}{row.request_id && <Link href={`/admin/manual-requests#request-${encodeURIComponent(row.request_id)}`} className="underline">Förfrågan</Link>}</nav>
       </section>
       <section className="rounded-2xl border bg-white p-5"><h2 className="font-bold">Originaltext</h2><p className="mt-3 whitespace-pre-wrap break-words">{row.body_text || row.normalized_text || 'Ingen textdel finns. Kontrollera bilagorna.'}</p></section>
-      <section className="rounded-2xl border bg-white p-5"><h2 className="font-bold">Bilagor och original</h2><ul className="mt-3 space-y-4">{row.attachmentDescriptors.map((a, index) => <li key={`${a.mimePart}-${index}`} className="break-words"><p className="font-semibold">{a.filename}</p><p>{a.contentType} · {a.sizeBytes ?? 'Okänd'} byte</p><p className="break-all text-xs text-slate-600">SHA-256: {a.sha256 ?? 'Saknas'}</p>{a.downloadable ? <a href={`/api/admin/mail-review/${encodeURIComponent(row.id)}/attachments/${a.mimePart}`} className="mt-1 inline-block underline">Ladda ner original</a> : <p className="text-amber-900">Originalfilen behöver kompletteras. {a.capturedIssue}</p>}</li>)}</ul>{!row.attachmentDescriptors.length && <p className="mt-3">Inga bilagor.</p>}</section>
+      <section className="rounded-2xl border bg-white p-5"><h2 className="font-bold">Bilagor och original</h2>
+        {row.attachmentDescriptors.length > 0 && <p className="mt-2 text-sm text-slate-600">{row.company_id ? 'Hela mejlet tillhör bolaget ovan, som kan läsa alla bilagor.' : 'Besluta om varje bilaga för sig. Bolaget får bara den bilaga som tilldelas det, aldrig brevet eller de andra bilagorna.'}</p>}<ul className="mt-3 space-y-4">{row.attachmentDescriptors.map((a, index) => <li key={`${a.mimePart}-${index}`} className="break-words"><p className="font-semibold">{a.filename}</p><p>{a.contentType} · {a.sizeBytes ?? 'Okänd'} byte</p><p className="break-all text-xs text-slate-600">SHA-256: {a.sha256 ?? 'Saknas'}</p>{a.downloadable ? <a href={`/api/admin/mail-review/${encodeURIComponent(row.id)}/attachments/${a.mimePart}`} className="mt-1 inline-block underline">Ladda ner original</a> : <p className="text-amber-900">Originalfilen behöver kompletteras. {a.capturedIssue}</p>}
+        <AttachmentDecisions attachment={a} messageId={row.id} ownedByCompany={row.company_id !== null} decisions={decisions} companyNames={names.companies} companies={companies} />
+      </li>)}</ul>{!row.attachmentDescriptors.length && <p className="mt-3">Inga bilagor.</p>}</section>
       <section className="rounded-2xl border bg-white p-5"><h2 className="mb-3 font-bold">Tolkning och bekräftat sparade uppgifter</h2><ManualMailAiReading payload={row.extracted_payload} companyId={row.company_id} customerId={row.customer_id} requestId={row.request_id} />{typeof documentReading.status === 'string' && <p className="mt-4 text-sm">Dokumentläsning: {String(documentReading.status)}{documentReading.reason ? ` (${String(documentReading.reason)})` : ''}. Dokumentläsning ger inga kund- eller tenantbehörigheter.</p>}</section>
       {siteReviews.length > 0 && <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5"><h2 className="font-bold">Anläggningar som behöver granskas</h2><ul className="mt-3 space-y-3">{siteReviews.map((site, index) => <li key={index}><p className="font-semibold">Anläggnings-ID: {typeof site.facilityId === 'string' ? site.facilityId : 'Behöver identifieras'}</p><p>Kontrollera anläggningens uppgifter, rätt motpart och giltig fullmakt innan handläggningen fortsätter.</p></li>)}</ul></section>}
       {units.length > 0 && <section className="rounded-2xl border bg-white p-5"><h2 className="font-bold">Källhänvisningar i bilagor</h2><ul className="mt-3 space-y-4">{units.map((value, index) => { const unit = object(value); return <li key={index} className="break-words"><p className="font-semibold">{String(unit.locator ?? unit.origin ?? `Källa ${index + 1}`)}</p><p className="break-all text-xs text-slate-600">{String(unit.attachmentId ?? '')} {String(unit.sha256 ?? '')}</p>{typeof unit.text === 'string' && <blockquote className="mt-2 whitespace-pre-wrap border-l-2 pl-3">{unit.text}</blockquote>}</li> })}</ul></section>}

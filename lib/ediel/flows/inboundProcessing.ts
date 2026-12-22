@@ -76,6 +76,7 @@ import {
   type CanonicalResponsePlanItem,
 } from "@/lib/ediel/core/runtimeDecision";
 import { buildSafeMasterdataProposal } from "@/lib/ediel/operationalVerification";
+import { holdInboundSModeTransactions } from "@/lib/ediel/energySharing/sModeInbound";
 import { createOrUpdateInboundProdatCase } from "@/lib/ediel/inboundCases";
 import {
   applyInboundProdatZ02ToCustomerInfoRequest,
@@ -1163,6 +1164,24 @@ export async function processInboundEdielMessage(params: {
         evidence: tenantResolution.evidence,
         ackDecision: "no_negative_contrl_for_routing_unresolved",
       },
+    });
+    return tenantResolvedMessage;
+  }
+
+  // S-läge (R44.3 D43.2–D43.5): S-svar hålls för en person före affärsbedömning, svar och
+  // verkställande. Personens beslut är beviset; ingenting tillämpas automatiskt.
+  const sModeHold = await holdInboundSModeTransactions(async (fn, args) => {
+    const { data, error } = await supabaseService.rpc(fn, args);
+    return { data, error: error ? { message: error.message } : null };
+  }, { actorUserId, message: tenantResolvedMessage });
+  if (sModeHold.held) {
+    await createEdielMessageEvent({
+      actorUserId,
+      edielMessageId: tenantResolvedMessage.id,
+      eventType: "manual_note",
+      eventStatus: "warning",
+      message: "S-läge: svaret har sparats som ett ärende för en person. Inget tillämpas och inget affärssvar skapas utan personens beslut.",
+      payload: { energySharingSMode: "held_for_person", transactions: sModeHold.results },
     });
     return tenantResolvedMessage;
   }

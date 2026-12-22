@@ -171,12 +171,16 @@ export async function updateOperationTaskStatusFromAdminAction(
   const status = requireTaskStatus(formValue(formData, 'status'))
   if (!taskId) throw new Error('Task ID saknas')
 
-  let taskQuery = supabase.from('customer_operation_tasks').select('company_id').eq('id', taskId)
+  let taskQuery = supabase.from('customer_operation_tasks').select('company_id,task_type').eq('id', taskId)
   if (scope.companyId) taskQuery = taskQuery.eq('company_id', scope.companyId)
   const { data: task, error } = await taskQuery.maybeSingle()
   if (error) throw error
   if (!task?.company_id || !await canWriteOperationTaskCompany(supabase, task.company_id)) {
     throw new Error('Driftuppgiften kan inte ändras i det här bolaget.')
+  }
+  // Sistahandsleverans: uppgiften avslutas av ärendets registrerade steg, inte vid sidan av det.
+  if (task.task_type?.startsWith('last_resort_') && task.task_type !== 'last_resort_notice' && (status === 'done' || status === 'cancelled')) {
+    throw new Error('Uppgiften följer ärendet om sistahandsleverans. Registrera resultatet i ärendet.')
   }
 
   const saved = await updateOperationTaskStatus(supabase, {

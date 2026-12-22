@@ -4,7 +4,9 @@ import { beforeEach, expect, it, vi } from 'vitest'
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const ports = vi.hoisted(() => ({ readBrp: vi.fn(), readCancellation: vi.fn(), readService: vi.fn(), intent: vi.fn(), request: vi.fn(), brpGateway: vi.fn(), cancellationGateway: vi.fn(), serviceGateway: vi.fn(), route: vi.fn() }))
 const noRequest = { select: () => noRequest, eq: () => noRequest, neq: () => noRequest, in: () => noRequest, not: () => noRequest, contains: () => noRequest, order: () => noRequest, limit: () => noRequest, returns: async () => ({ data: [], error: null }), then: (resolve: (result: { data: never[]; error: null }) => unknown) => resolve({ data: [], error: null }) }
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: () => noRequest } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: () => noRequest,
+  // Ingen öppen fråga om begärd start (Sak.S07).
+  rpc: async (name: string) => { if (name !== 'gridex_sharing_start_question_open_v1') throw Error(name); return { data: false, error: null } } } }))
 vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: () => ({ from: () => noRequest }) }))
 vi.mock('@/lib/cis/db', () => ({ createOutboundRequest: ports.request }))
 vi.mock('@/lib/ediel/core/kernel', () => ({ resolveCanonicalOutboundContext: ports.route }))
@@ -48,7 +50,7 @@ it('allocates a fresh compact C envelope while retaining the exact original LI a
   expect(ports.request.mock.calls[0][0].siteId).toBe(id(4))
 })
 it('allocates a new Z13 LI separately and retains only the actual end-user agreement reference', async () => {
-  ports.readService.mockResolvedValue({ ...base(), li: null })
+  ports.readService.mockResolvedValue({ ...base(), li: null, objects: [] })
   await prepareAndQueueServicePermissionZ13({ providerCompanyId: id(1), assignmentId: id(21), actorUserId: id(20), expectedVersion: 1, permissionId: id(9) })
   const input = ports.intent.mock.calls[0][0]
   expect(input.interchangeReference).toHaveLength(14)

@@ -11,7 +11,8 @@ import {
   runGridOwnerReadinessCompletion,
   runGridOwnerVerificationBackfill,
 } from "@/lib/grid-owners/verification";
-import { decodeRegistryUpload, importActorRegistryXml, readActorRegistryPriorResult } from "@/lib/actor-registry/importActorRegistry";
+import { applyActorRegistryRecords, decodeRegistryUpload, readActorRegistryPriorResult, recordActorImportApplyRun, scopeActorRegistryImport } from "@/lib/actor-registry/importActorRegistry";
+import { parseActorRegistryXml } from "@/lib/actor-registry/parseActorRegistryXml";
 import { refreshCertificatesForGridOwner, refreshScheduledActorCertificates } from "@/lib/ediel/certificates/actorCertificateRefresh";
 import {
   gridOwnerInputSchema,
@@ -158,7 +159,6 @@ export async function refreshGridOwnerCertificatesAction(): Promise<void> {
 export async function importActorRegistryXmlAction(formData: FormData): Promise<void> {
   const actor = await requirePlatformAdminActionAccess();
   const file = formData.get("actor_registry_xml");
-  const forceReprocess = parseCheckbox(formData.get("force_reprocess"));
 
   if (!(file instanceof File) || file.size === 0) {
     throw new Error("Ladda upp en XML-fil med aktörsregister.");
@@ -176,14 +176,12 @@ export async function importActorRegistryXmlAction(formData: FormData): Promise<
     revalidatePath("/admin/ediel/actors");
     return;
   }
-  const xml = decodeRegistryUpload(sourceBytes, 'companies_xml');
-  await importActorRegistryXml({
-    xml,
-    sourceBytes,
-    sourceFilename: name,
-    uploadedBy: actor.userId,
-    forceReprocess,
-  });
+  // Same role scope as the Ediel actor import: grid owners and electricity
+  // suppliers only. Exact same bytes replay above; force_reprocess never
+  // re-applies an immutable batch (it was already ignored by the owner).
+  const { actors, scope } = scopeActorRegistryImport(parseActorRegistryXml(decodeRegistryUpload(sourceBytes, 'companies_xml')));
+  const applied = await applyActorRegistryRecords({ sourceBytes, sourceKind: 'companies_xml', sourceFilename: name, actorUserId: actor.userId, actors });
+  if (!applied.reusedExistingRun) await recordActorImportApplyRun(applied.uiRunId, { result: applied, importRoleScope: scope });
 
   await runGridOwnerReadinessCompletion("network_owners_actor_registry_import");
   revalidatePath("/admin/network-owners");

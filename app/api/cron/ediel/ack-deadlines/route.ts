@@ -1,0 +1,42 @@
+// R44.3 rad 188 (R-ALLM-X-063): kvittensklockorna sveps varje minut. Kritisk nivå inträffar
+// fem minuter före svarsfristen. Ett svep var femte minut kan därför avisera först när fristen
+// går ut. Aviseringen skrivs av databasen i samma transaktion som nivåbytet, så det
+// samtidiga svepet i customer-operations-cronen ger ingen dubblett.
+import { NextRequest, NextResponse } from 'next/server'
+import { authorizeScheduledRequest } from '@/lib/automation/scheduledAuth'
+import { validateAutomationUserConfig } from '@/lib/customer-operations/automationConfig'
+import { checkAckDeadlines } from '@/lib/ediel/sla/checkAckDeadlines'
+import { advanceWithdrawalWatches } from '@/lib/ediel/sla/withdrawalWatch'
+import { internalApiError } from '@/lib/http/apiError'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+export const maxDuration = 55
+
+export async function GET(request: NextRequest) {
+  if (!authorizeScheduledRequest({ request, dedicatedSecretEnv: 'EDIEL_CRON_SECRET' })) {
+    return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 })
+  }
+  try {
+    const actor = await validateAutomationUserConfig()
+    if (!actor.ok || !actor.userId) {
+      console.error('[ediel-ack-deadlines] automation user configuration invalid', { issue: actor.issue })
+      return NextResponse.json({ ok: false, code: 'ediel_ack_deadlines_not_monitored', issue: actor.issue }, { status: 503 })
+    }
+    const result = await checkAckDeadlines({ actorUserId: actor.userId, limit: 200 })
+    // Rad 230 (PROV.A27): bevakningarna för osäker leverans prövas mot sina avtalsfrister.
+    // Ett fel där får inte dölja kvittensklockornas resultat.
+    const withdrawals = await advanceWithdrawalWatches({ limit: 100 }).catch((error: unknown) => {
+      console.error('[ediel-ack-deadlines] withdrawal watches failed', { error: error instanceof Error ? error.message : 'unknown' })
+      return null
+    })
+    const degraded = result.readFailures.length > 0 || Boolean(result.historyFailures?.length) || result.unboundTimers === null || !withdrawals || withdrawals.failed > 0
+    return NextResponse.json({ ok: !degraded, result, withdrawals }, { status: degraded ? 503 : 200 })
+  } catch (error) {
+    return internalApiError({ context: 'ediel-ack-deadlines-cron', error, code: 'ediel_ack_deadlines_failed', message: 'Svarsfristerna kunde inte kontrolleras.' })
+  }
+}
+
+export async function POST(request: NextRequest) {
+  return GET(request)
+}

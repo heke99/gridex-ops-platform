@@ -94,6 +94,8 @@ describe('actual single-statement bounded point snapshot forward', () => {
   })
 
   it('preserves the exact company/status/selected-field and composite-parent semantics', async () => {
+    // Läsaren godtar äldre statusvärden som värdespärren inte längre släpper in.
+    await db.exec('ALTER TABLE public.metering_points DROP CONSTRAINT IF EXISTS metering_points_status_check')
     await db.query(`INSERT INTO public.customers(id,company_id,source,email,personal_number) VALUES
       ($1,$2,'ediel_portal_test','private@example.test','private'),($3,$4,'foreign-secret','foreign@example.test','foreign')`, [customer, company, foreignCustomer, foreignCompany])
     await db.query(`INSERT INTO public.metering_points(id,company_id,customer_id,status,bidding_zone_code,is_test_data,archived_at,metadata) VALUES

@@ -561,7 +561,7 @@ describe('SC014 actual native protected technical source birth', () => {
     expect((await f.read(null, p.source.id)).error).toBeNull()
     const ordinaryId = randomUUID()
     sql(`INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status)
-      VALUES(${literal(ordinaryId)},${literal(f.companyId)},'production','inbound','edifact','SC014_DIAGNOSTIC','SC014_DIAGNOSTIC','draft');
+      VALUES(${literal(ordinaryId)},${literal(f.companyId)},'production','inbound','edifact','OTHER','SC014_DIAGNOSTIC','draft');
       DELETE FROM public.ediel_messages WHERE id=${literal(ordinaryId)}`)
     expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE id=${literal(ordinaryId)}`)).toBe(0)
     expect(() => sql(`DELETE FROM public.ediel_messages WHERE id=${literal(p.source.id)}`)).toThrow(/original_immutable|foreign key/)
@@ -604,11 +604,11 @@ describe('SC014 actual native protected technical source birth', () => {
     sql(`INSERT INTO public.ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,mailbox_type,is_active,is_shared_platform_mailbox)
       VALUES(${literal(secondMailboxId)},${literal(f.companyId)},'production','SYNTHETIC later legal mailbox','legal@example.invalid','tenant',true,false);
       INSERT INTO public.outbound_requests(id,company_id,request_type,source_type,status,external_reference,metadata)
-      VALUES(${literal(requestId)},${literal(f.companyId)},'SC014_NATIVE_HELD','SC014_NATIVE_UNQUALIFIED','queued',
+      VALUES(${literal(requestId)},${literal(f.companyId)},'metering_access','manual','queued',
         ${literal(parseEdifactPayload(f.wire).interchangeReference)},'{"scope":"SYNTHETIC matching control, no source approval"}');
       INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,
         outbound_request_id,raw_payload,requires_contrl,requires_aperak)
-      VALUES(${literal(outboundOriginalId)},${literal(f.companyId)},'production','outbound','edifact','SC014_DIAGNOSTIC','SC014_DIAGNOSTIC',
+      VALUES(${literal(outboundOriginalId)},${literal(f.companyId)},'production','outbound','edifact','OTHER','SC014_DIAGNOSTIC',
         'draft',${literal(requestId)},${literal(outboundPayload)},false,false)`)
     // The matcher establishes the request environment from a persisted
     // non-ACK original. This diagnostic draft makes no canonical source claim.

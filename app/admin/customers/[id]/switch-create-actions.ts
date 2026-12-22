@@ -256,7 +256,7 @@ async function ensureOutboundForSwitch(params: {
     .from("outbound_dispatch_events")
     .insert({
       outbound_request_id: outboundRow.id,
-      event_type: route ? "queued" : "unresolved",
+      event_type: "queued",
       event_status: route ? "queued" : "missing_route",
       message: route
         ? `Outbound köad automatiskt via route ${route.route_name ?? route.id}.`

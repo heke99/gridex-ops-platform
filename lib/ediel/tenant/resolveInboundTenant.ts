@@ -38,7 +38,12 @@ export type InboundTenantResolution = {
   /** E-FEL-MOTTAGARE-208: the complete, active set of legal identities has no
    * company with this NAD+DO/MR id. Never set when any company holds the id. */
   legalReceiverUnknown?: true
+  /** R-ALLM-X-063: the receiver is known, but the transport agent has no complete
+   * agreement or no mandate for the role this message requires. Diagnostic only. */
+  identityHold?: 'mandate_missing'
 }
+
+const MANDATE_ERRORS = ['tenant_ediel_transport_agent_agreement_incomplete:', 'tenant_ediel_transport_agent_mandate_role_not_held:']
 
 export type ResolveInboundTenantInput = {
   existingCompanyId?: string | null
@@ -518,19 +523,27 @@ export async function resolveInboundTenantFromIdentifiers(input: ResolveInboundT
   const roleName = (role: string) => role === 'electricity_supplier' ? 'supplier'
     : normalized.messageFamily === 'PRODAT' && role === 'energy_service_company' ? 'esco' : role
   const verified: InboundTenantEvidence[] = []
+  let roleOutsideMandate = false
   for (const companyId of candidates) {
     try {
       const { identity, evidence } = await resolveCanonicalTenantEdielIdentityWithEvidence({ companyId, environment: normalized.environment as 'test' | 'production', asOf: at, requireExactCounts: true })
-      if (identity.legalEdielId !== normalized.marketActorEdielId || identity.transportEdielId !== normalized.receiverEdielId ||
-          (expectedRoles.length > 0 && !identity.roleCodes.some(role => expectedRoles.includes(roleName(role))))) continue
+      if (identity.legalEdielId !== normalized.marketActorEdielId || identity.transportEdielId !== normalized.receiverEdielId) continue
+      if (expectedRoles.length > 0 && !identity.roleCodes.some(role => expectedRoles.includes(roleName(role)))) {
+        // identity.roleCodes holds only mandated roles. The evidence keeps every role the company holds.
+        roleOutsideMandate ||= identity.representedByTransportAgent && evidence.records.roles.some(row =>
+          typeof row.role_code === 'string' && expectedRoles.includes(roleName(row.role_code))
+          && Date.parse(String(row.valid_from)) <= now && (!row.valid_to || Date.parse(String(row.valid_to)) > now))
+        continue
+      }
       verified.push({ companyId, source: 'verified_legal_identity', score: 400, details: { legalActorId: identity.legalActorId,
         legalEdielId: identity.legalEdielId, transportActorId: identity.transportActorId, transportEdielId: identity.transportEdielId,
         representedByTransportAgent: identity.representedByTransportAgent, transportRelationId: identity.transportRelationId,
         roleCodes: identity.roleCodes, identityEvidence: evidence } })
-    } catch {
+    } catch (error) {
       // A failed lookup cannot rule out a second eligible receiver. Neither a
       // mailbox hint nor the order of the candidates can establish uniqueness.
-      return { ...held, candidateCompanyIds: candidates,
+      const mandateMissing = error instanceof Error && MANDATE_ERRORS.some(code => error.message.startsWith(code))
+      return { ...held, candidateCompanyIds: candidates, ...(mandateMissing ? { identityHold: 'mandate_missing' as const } : {}),
         reasons: ['Alla möjliga mottagares identiteter kunde inte verifieras. Meddelandet hålls utan bolagstilldelning.'] }
     }
   }
@@ -542,7 +555,8 @@ export async function resolveInboundTenantFromIdentifiers(input: ResolveInboundT
       reasons: ['Juridisk mottagare, teknisk transportidentitet och tenantkontext är inte entydigt verifierade; inga lokala objektfel skapas.'],
       // E-FEL-MOTTAGARE-208: the complete active identity set has no company with
       // this legal receiver. The ombud-level APERAK 42/208 is decided by the caller.
-      ...(candidates.length === 0 ? { legalReceiverUnknown: true as const } : {}) }
+      ...(candidates.length === 0 ? { legalReceiverUnknown: true as const } : {}),
+      ...(companies.length === 0 && !conflictingHint && roleOutsideMandate ? { identityHold: 'mandate_missing' as const } : {}) }
   }
   // A shared transport address cannot establish legal identity. Scope the
   // lookups before counting rows, and keep foreign hints out of diagnostics.

@@ -29,6 +29,8 @@ export type EdielMessageStatus =
   | "validated"
   | "acknowledged"
   | "failed"
+  // Mottaget original med eget protokollavslag (gridex_ediel_header_negative_birth).
+  | "validation_failed"
   | "cancelled";
 
 export type EdielTransportType =
@@ -38,8 +40,6 @@ export type EdielTransportType =
   | "manual_upload"
   | "api"
   | "sftp"
-  | "ecp"
-  | "xml"
   | "unknown";
 
 export type EdielAckStatus =
@@ -47,7 +47,11 @@ export type EdielAckStatus =
   | "pending"
   | "sent"
   | "received"
-  | "failed";
+  | "failed"
+  // Mailmotorns mottagna kvittens tills källkvittensen är bevisad (gridex_ack_authority),
+  // som sedan skriver "received" eller "failed".
+  | "accepted"
+  | "rejected";
 
 export type EdielAckOutcome = "positive" | "negative";
 

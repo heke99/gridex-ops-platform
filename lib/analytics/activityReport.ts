@@ -76,7 +76,7 @@ export async function readEdielMetrics(
         // Only a whole-message outcome counts. A transport failure is not a negative acknowledgement.
         if (
           row.status === 'failed' &&
-          [row.contrl_status, row.aperak_status, row.utilts_err_status].includes('failed')
+          [row.contrl_status, row.aperak_status, row.utilts_err_status].some((status) => status === 'failed' || status === 'rejected')
         ) {
           counts['Avvisade utskick']++
         } else if (row.status === 'acknowledged') {

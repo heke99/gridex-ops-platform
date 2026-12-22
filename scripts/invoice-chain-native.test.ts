@@ -2,6 +2,7 @@
 // Scenario/finding IDs proved here: OPS-1811C-08 / TERM02.08 (rounding decision through SQL + export),
 // BILLNEG01.01 / OPS-1811C-09 (concurrent prepare), OPS-1711-82 (approval atomic over item+mirror), OPS-1811-29 (approval event+outbox), BILLNEG01.02 / OPS-1811-21 (concurrent approve, two sessions),
 // BILLNEG01.03 (file replay keeps frozen rows/bytes).
+// r443: PROV.A26 (corrected E66 quantity into the approved invoice file; another company is refused at every step).
 //
 // Everything runs against the owned offline native stack (scripts/native-stack): real Z03/Z04 supply
 // activation, real UTILTS E66 ingestion, real spot import (synthetic provider responses via fetchImpl,
@@ -10,7 +11,9 @@
 // createInvoiceFile (Nordfin). No invoice row is seeded by SQL.
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { beforeAll, describe, expect, it } from 'vitest'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { NextRequest } from 'next/server'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { activatedSupply, receiveHourlyE66, ingest, must, type Ground } from '@/scripts/helpers/invoice-chain-native-fixture'
 import { nativeSql as sql, literal } from '@/scripts/helpers/billing-normal-switch-native-fixture'
 import { createCustomerRecordRetentionNativeUser as nativeUser } from '@/scripts/helpers/ediel-customer-record-retention-native-fixture'
@@ -25,7 +28,13 @@ import { seedCompanyBillingSettingsNative } from '@/scripts/helpers/billing-sett
 import { approveAndSendReadyInvoicesForMonth as approveMonth } from '@/lib/billing/invoiceApprovedDispatch'
 import { readInvoiceApprovalSelection } from '@/lib/billing/invoiceApprovalSelection'
 import { previewInvoiceFileSelection, createInvoiceFile } from '@/lib/billing/invoiceFileExport'
+import { GET as downloadInvoiceFile } from '@/app/admin/billing/invoice-files/[id]/route'
 import { invoiceDecimal, invoiceMinorUnits } from '@/lib/pricing/exactInvoiceDecimal'
+
+// PROV.A26: the invoice file route runs with a real signed-in session; only the request's cookie store is supplied here.
+const session = vi.hoisted(() => ({ client: null as SupabaseClient | null, companyId: '' }))
+vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => { if (!session.client) throw new Error('native_session_required'); return session.client } }))
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => session.companyId ? { value: session.companyId } : undefined, getAll: () => [] }) }))
 
 const MONTH = '2026-10'
 const START = '2026-10-28'
@@ -359,6 +368,69 @@ describe.sequential('owner rounding case through the product chain into Nordfin 
       FROM public.invoice_export_items WHERE company_id=${literal(f.companyId)}`))
       .toEqual([{ underlay: underlayId, kwh: expected }])
     expect(invoices(f.companyId)).toHaveLength(1)
+
+    // r443: PROV.A26. The corrected quantity all the way into the approved invoice file, and nothing for another company.
+    const other = chain.f.companyId
+    const own = await billingStaff(f.companyId), foreign = await billingStaff(other)
+    const stored = () => sql<unknown>(`SELECT jsonb_build_object(
+      'readings',(SELECT jsonb_agg(jsonb_build_array(id,revision_status,quantity_kwh) ORDER BY id) FROM public.normalized_metering_values WHERE company_id=${literal(f.companyId)}),
+      'underlays',(SELECT jsonb_agg(to_jsonb(u) ORDER BY id) FROM public.billing_underlays u WHERE company_id=${literal(f.companyId)}),
+      'items',(SELECT jsonb_agg(to_jsonb(i) ORDER BY id) FROM public.invoice_export_items i WHERE company_id=${literal(f.companyId)}),
+      'invoices',(SELECT jsonb_agg(to_jsonb(i) ORDER BY id) FROM public.customer_invoices i WHERE company_id=${literal(f.companyId)}),
+      'files',(SELECT jsonb_agg(jsonb_build_array(file_id,format,sha256) ORDER BY file_id,format) FROM gridex_invoice_file_archive.artifacts WHERE company_id=${literal(f.companyId)}))`)
+
+    // The other company's staff, with the same permissions in their own company, can neither approve nor create the file here.
+    const draft = stored()
+    const refused = await approveAndSendReadyInvoicesForMonth({ companyId: f.companyId, billingMonth: MONTH, actorUserId: foreign.id })
+    expect([refused.approved, refused.failed]).toEqual([0, 1])
+    expect(stored()).toEqual(draft)
+    const approved = await approveAndSendReadyInvoicesForMonth({ companyId: f.companyId, billingMonth: MONTH, actorUserId: own.id })
+    expect([approved.approved, approved.failed]).toEqual([1, 0])
+    provisionInternalIssuer(f.companyId, 'A26', 260001)
+    const selection = await previewInvoiceFileSelection({ companyId: f.companyId, billingMonth: MONTH, provider: 'nordfin', environment: 'test' })
+    expect(selection).toHaveLength(1)
+    const createFile = (actorUserId: string) => createInvoiceFile({ companyId: f.companyId, billingMonth: MONTH, actorUserId,
+      exportIntentId: randomUUID(), exportIntentScope: { provider: 'nordfin', environment: 'test', selection } })
+    const approvedDraft = stored()
+    await expect(createFile(foreign.id)).rejects.toThrow()
+    expect(stored()).toEqual(approvedDraft)
+
+    const receipt = await createFile(own.id)
+    const xml = nordfinXml(f.companyId, receipt.fileId)
+    const tag = (text: string, name: string) => [...text.matchAll(new RegExp(`<${name}>([^<]*)</${name}>`, 'g'))].map(match => match[1])
+    expect(tag(xml, 'InvoiceNumber')).toEqual(['A26-000260001'])
+    // 48,04 kWh: the replaced 12 kWh is nowhere, and the correction is counted once.
+    expect([...new Set(tag(xml, 'ConsumptionKwh').map(Number))]).toEqual([expected])
+    const energyRows = [...xml.matchAll(/<InvoiceRowsSpecification>([\s\S]*?)<\/InvoiceRowsSpecification>/g)].map(match => match[1]).filter(row => tag(row, 'LineType')[0] === 'base_price')
+    expect(energyRows.map(row => Number(tag(row, 'Quantity')[0]))).toEqual([expected])
+    expect(tag(xml, 'InvoiceAmount').map(value => minor(value.replace(',', '.')))).toEqual([minor(String(invoices(f.companyId)[0].amount_inc_vat))])
+
+    // Own staff downloads exactly the archived bytes; the other company gets neither file nor rows, and nothing changes.
+    const frozen = stored()
+    const downloadAs = async (staff: Awaited<ReturnType<typeof billingStaff>>, companyId: string) => {
+      session.client = staff.client; session.companyId = companyId
+      try {
+        const response = await downloadInvoiceFile(new NextRequest(`http://127.0.0.1/admin/billing/invoice-files/${receipt.fileId}?format=nordfin_xml`), { params: Promise.resolve({ id: receipt.fileId }) })
+        return { status: response.status, body: await response.text() }
+      } catch (error) {
+        const digest = (error as { digest?: unknown }).digest
+        if (typeof digest !== 'string' || !digest.startsWith('NEXT_REDIRECT')) throw error
+        return { status: 307, body: '' }
+      } finally { session.client = null; session.companyId = '' }
+    }
+    expect(await downloadAs(own, f.companyId)).toEqual({ status: 200, body: xml })
+    expect((await downloadAs(foreign, other)).status).toBe(404)
+    const crossed = await downloadAs(foreign, f.companyId)
+    expect(crossed.status).not.toBe(200)
+    expect(crossed.body).not.toContain('A26-000260001')
+    // Sessions read readings, underlays and invoices of their own company only; export items and files are never readable by a session.
+    const visible = async (staff: { client: SupabaseClient }, table: string) =>
+      (await staff.client.from(table).select('id', { count: 'exact', head: true }).eq('company_id', f.companyId)).count ?? 0
+    for (const table of ['normalized_metering_values', 'billing_underlays', 'customer_invoices']) {
+      expect([table, await visible(own, table) > 0, await visible(foreign, table)]).toEqual([table, true, 0])
+    }
+    for (const table of ['invoice_export_items', 'invoice_export_files']) expect([table, await visible(foreign, table)]).toEqual([table, 0])
+    expect(stored()).toEqual(frozen)
   }, 900_000)
 
   it('TERM02.08 / OPS-1811C-08: rows 100,015 + 0,015 kr give 100,02 + 0,02 = 100,04, VAT 25,01, 125,05 in the approved invoice and the Nordfin XML', async () => {
@@ -403,6 +475,18 @@ describe.sequential('owner rounding case through the product chain into Nordfin 
     expect(rowTotals).toEqual([BigInt(12503), BigInt(2)])
   }, 1_800_000)
 })
+
+/** A signed-in member with the billing role in one company: the page guard reads role grants, the native commands the actor's own. */
+async function billingStaff(companyId: string) {
+  const permissions = ['billing_underlay.export', 'billing_underlay.read']
+  const staff = await nativeUser(companyId, permissions)
+  const role = randomUUID()
+  sql(`INSERT INTO public.roles(id,key,name,scope) VALUES(${literal(role)},${literal(`native_billing_${role}`)},'Disposable native billing role','company');
+    INSERT INTO public.role_permissions(role_id,role_key,permission_id,permission_key) SELECT ${literal(role)},${literal(`native_billing_${role}`)},id,key FROM public.permissions WHERE key=ANY(ARRAY[${permissions.map(literal).join(',')}]::text[]);
+    INSERT INTO public.user_roles(user_id,company_id,role_id,role,status,is_active) VALUES(${literal(staff.id)},${literal(companyId)},${literal(role)},${literal(`native_billing_${role}`)},'active',true);
+    SELECT to_jsonb(true)`)
+  return staff
+}
 
 /** Owner rollout step (not an app writer): explicit seller, environment, issue authority and an existing series. */
 function provisionInternalIssuer(companyId: string, prefix: string, next: number) {

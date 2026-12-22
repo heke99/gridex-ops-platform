@@ -7,6 +7,8 @@ import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requireOperationalCompanyId } from '@/lib/tenant/scope'
 import { stockholmDateTimeInputToUtc } from '@/lib/time/stockholm'
+import { reviewSharingStart } from '@/lib/ediel/operations/sharingStartReviews'
+import { isUuid } from '@/lib/validation/uuid'
 import {
   ENERGY_SHARING_PERMISSION,
   energySharingNoteRequired,
@@ -38,7 +40,16 @@ async function actor() {
   if (!user) throw new Error('Du måste vara inloggad.')
   const companyId = await requireOperationalCompanyId(user.id)
   if (access.userId !== user.id || access.companyId !== companyId) throw new Error('Välj rätt bolag för åtgärden.')
-  return { supabase, companyId }
+  return { supabase, companyId, actorUserId: user.id }
+}
+
+// Sak.S07: en start före anmälan registreras som en fråga med ansvarig. Ärendet är redan
+// sparat, så ett fel här tas om av det schemalagda jobbet och stoppar inte registreringen.
+async function registerStartQuestion(companyId: string, caseId: unknown, actorUserId: string) {
+  if (typeof caseId !== 'string' || !isUuid(caseId)) return
+  await reviewSharingStart({ companyId, caseId, actorUserId }).catch((error: unknown) => {
+    console.warn('[sharing-start] Frågan registreras av nästa schemalagda körning', caseId, (error as { code?: string } | null)?.code)
+  })
 }
 
 function done(error: string | null): never {
@@ -51,7 +62,7 @@ function rpcErrorCode(message: string): string {
 }
 
 export async function registerEnergySharingCaseAction(formData: FormData) {
-  const { supabase, companyId } = await actor()
+  const { supabase, companyId, actorUserId } = await actor()
   const input = {
     customerId: text(formData, 'customer_id'),
     meteringPointId: text(formData, 'metering_point_id') ?? '',
@@ -61,7 +72,7 @@ export async function registerEnergySharingCaseAction(formData: FormData) {
   }
   const invalid = validateEnergySharingRegistration(input)
   if (invalid) done(invalid)
-  const { error } = await supabase.rpc('gridex_energy_sharing_register_v1' as never, {
+  const { data, error } = await supabase.rpc('gridex_energy_sharing_register_v1' as never, {
     p_company_id: companyId,
     p_customer_id: input.customerId,
     p_metering_point_id: input.meteringPointId,
@@ -69,11 +80,12 @@ export async function registerEnergySharingCaseAction(formData: FormData) {
     p_sharing_start_date: input.sharingStartDate,
     p_note: input.note,
   } as never)
+  if (!error) await registerStartQuestion(companyId, data, actorUserId)
   done(error ? rpcErrorCode(error.message) : null)
 }
 
 export async function transitionEnergySharingCaseAction(formData: FormData) {
-  const { supabase, companyId } = await actor()
+  const { supabase, companyId, actorUserId } = await actor()
   const caseId = text(formData, 'case_id')
   const toStatus = text(formData, 'to_status')
   const note = text(formData, 'note')
@@ -85,6 +97,7 @@ export async function transitionEnergySharingCaseAction(formData: FormData) {
     p_to_status: toStatus,
     p_note: note,
   } as never)
+  if (!error) await registerStartQuestion(companyId, caseId, actorUserId)
   done(error ? rpcErrorCode(error.message) : null)
 }
 

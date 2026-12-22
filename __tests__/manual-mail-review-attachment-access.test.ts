@@ -17,9 +17,19 @@ beforeEach(() => {
   from.mockImplementation(table => table === 'audit_logs' ? { insert } : q)
   maybeSingle.mockResolvedValue({ data: { id, attachments: [attachment()] }, error: null })
 })
-it('denies tenant admins before querying attachment bytes', async () => {
-  access.mockResolvedValue({ guard: { isPlatformAdmin: false, userId: actor } })
-  expect((await run()).status).toBe(403); expect(from).not.toHaveBeenCalled()
+it('denies tenant admins before querying attachment bytes and records only the refusal', async () => {
+  access.mockResolvedValue({ guard: { isPlatformAdmin: false, userId: actor, companyId: id } })
+  expect((await run()).status).toBe(403); expect(from.mock.calls).toEqual([['audit_logs']])
+  expect(insert.mock.calls).toEqual([[{ actor_user_id: actor, company_id: id, entity_type: 'manual_inbound_message', entity_id: id,
+    action: 'access_denied', metadata: { operation: 'read', reason: 'platform_admin_required' } }]])
+})
+it('keeps the refusal when its audit row cannot be written', async () => {
+  const silent = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  access.mockResolvedValue({ guard: { isPlatformAdmin: false, userId: actor, companyId: id } })
+  insert.mockRejectedValueOnce(new Error('internal audit issue'))
+  const response = await run()
+  expect(response.status).toBe(403); expect(await response.text()).not.toContain('internal audit issue')
+  silent.mockRestore()
 })
 it('returns verified original bytes only as a private sandboxed download', async () => {
   const response = await run()

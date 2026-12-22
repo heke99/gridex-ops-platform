@@ -10,6 +10,8 @@ import {
   isEnergySharingStatus,
 } from '@/lib/ediel/energySharing/manualCases'
 import { addEnergySharingPointAction, registerEnergySharingCaseAction, transitionEnergySharingCaseAction } from './actions'
+import { SModeActivationForm } from './SModeActivationForm'
+import { SModeInboundList, type SModeInboundRow } from './SModeInboundList'
 import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
 
 const ENERGY_SHARING_ERROR_LABELS: Record<string, string> = {
@@ -93,6 +95,13 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
       .in('case_id', caseIds)
       .order('point_type')
       .order('metering_point_id')
+  const { data: inboundData, error: inboundError } = await supabase
+    .from('ediel_energy_sharing_s_inbound' as never)
+    .select('id,environment,profile,hold_reason,fields,created_at')
+    .eq('company_id', guard.companyId)
+    .eq('status', 'held')
+    .order('created_at', { ascending: true })
+    .limit(200)
   const pointsByCase = new Map<string, PointRow[]>()
   for (const point of (pointData ?? []) as PointRow[]) pointsByCase.set(point.case_id, [...(pointsByCase.get(point.case_id) ?? []), point])
   return (
@@ -101,6 +110,8 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
       <p>Anmälningar om energidelning tas emot, granskas, kompletteras och bekräftas här för valt bolag. Avdrag per kvart och DGI är fortfarande spärrade och görs inte automatiskt. Ärenden gallras 36 månader efter att de avslutats eller avvisats.</p>
       {params.error ? <p role="alert" className="text-red-700">{energySharingErrorLabel(String(params.error))}</p> : null}
       {params.ok ? <p role="status">Sparat.</p> : null}
+      {guard.isPlatformAdmin ? <SModeActivationForm /> : null}
+      <SModeInboundList rows={(inboundData ?? []) as SModeInboundRow[]} failed={Boolean(inboundError)} />
 
       <form action={registerEnergySharingCaseAction} className="grid gap-2 rounded border p-4 sm:grid-cols-2">
         <h2 className="text-lg font-medium sm:col-span-2">Registrera anmälan</h2>

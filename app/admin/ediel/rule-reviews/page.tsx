@@ -1,0 +1,83 @@
+// Interna regelprövningar (R44.3): bevakade frister och frågor som en person ska avgöra.
+import { requireAdminPageAccess } from '@/lib/admin/guards'
+import { RULE_REVIEW_PERMISSION } from '@/lib/ediel/reviews/ruleReviewAccess'
+import { RULE_REVIEW_LABELS, RULE_REVIEW_RESULTS, RULE_REVIEW_STATUS_LABELS, ruleReviewError } from '@/lib/ediel/reviews/ruleReviewText'
+import { isDocumentableRule } from '@/lib/metering/meteringDeadlineReviews'
+import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
+import { isUuid } from '@/lib/validation/uuid'
+import { resolveRuleReviewAction, takeRuleReviewAction } from './actions'
+import { FactForm, type ReportOption } from './FactForm'
+
+export const dynamic = 'force-dynamic'
+const title = 'Prövningar och frister'
+const field = 'block rounded border px-2 py-1'
+
+type Review = { id: string, rule_id: string, subject_type: string, documentation: Record<string, unknown>, environment: string, status: string, due_on: string | null, due_at: string | null, metering_point_id: string | null
+  outcome: Record<string, unknown>, responsible_user_id: string | null, first_reviewed_at: string, resolution: string | null, resolution_reference: string | null }
+
+export default async function RuleReviewsPage({ searchParams }: { searchParams: Promise<{ error?: string, ok?: string, view?: string, id?: string }> }) {
+  const guard = await requireAdminPageAccess({ allOf: [RULE_REVIEW_PERMISSION] })
+  const params = await searchParams
+  if (!guard.companyId) return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p>Välj ett bolag.</p></main>
+  const supabase = await createSupabaseServerClient()
+  let query = supabase.from('ediel_rule_reviews' as never)
+    .select('id,rule_id,subject_type,documentation,environment,status,due_on,due_at,metering_point_id,outcome,responsible_user_id,first_reviewed_at,resolution,resolution_reference')
+    .eq('company_id', guard.companyId)
+  if (typeof params.id === 'string' && isUuid(params.id)) query = query.eq('id', params.id)
+  else if (params.view !== 'all') query = query.in('status', ['action_required', 'late'])
+  const { data, error } = await query.order('due_at', { ascending: true, nullsFirst: false }).order('first_reviewed_at', { ascending: false }).limit(200)
+  const rows = (data ?? []) as Review[]
+  const pointIds = [...new Set(rows.map(row => row.metering_point_id).filter((id): id is string => Boolean(id)))]
+  const { data: points } = pointIds.length
+    ? await supabase.from('metering_points').select('id,metering_point_id,meter_point_id').eq('company_id', guard.companyId).in('id', pointIds) : { data: [] }
+  const pointNumber = new Map(((points ?? []) as { id: string, metering_point_id: string | null, meter_point_id: string | null }[])
+    .map(row => [row.id, row.metering_point_id ?? row.meter_point_id ?? null]))
+  // Nätföretagets redovisning av ett mätfel väljs bland bolagets mottagna mejl.
+  const { data: mail } = rows.some(row => row.rule_id === 'M08' && row.status !== 'resolved')
+    ? await supabase.from('inbound_email_messages').select('id,subject,from_address,received_at').eq('company_id', guard.companyId)
+      .order('received_at', { ascending: false, nullsFirst: false }).limit(100) : { data: [] }
+  const reports: ReportOption[] = ((mail ?? []) as { id: string, subject: string | null, from_address: string | null, received_at: string | null }[])
+    .map(row => ({ id: row.id, label: `${formatAdminDateTime(row.received_at)} · ${row.subject ?? 'Utan ämne'} · ${row.from_address ?? 'okänd avsändare'}` }))
+  return (
+    <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
+      <h1 className="text-2xl font-semibold">{title}</h1>
+      <p>Systemet prövar frister och regler och sparar underlaget. Det som är oklart eller försenat avgör du här. Inget skickas eller ändras automatiskt.</p>
+      <form method="get" className="flex flex-wrap items-end gap-3">
+        <label>Visa<select name="view" defaultValue={params.view === 'all' ? 'all' : ''} className={field}><option value="">Kräver åtgärd</option><option value="all">Alla</option></select></label>
+        <button type="submit" className="rounded border px-3 py-1">Visa</button>
+      </form>
+      {params.error ? <p role="alert" className="text-red-700">{ruleReviewError(String(params.error))}</p> : null}
+      {params.ok ? <p role="status">Sparat.</p> : null}
+      {error ? <p role="alert">Prövningarna kunde inte läsas med aktuell bolagsbehörighet.</p> : rows.length === 0 ? <p>Inget att hantera.</p> : (
+        <ul className="divide-y rounded border" aria-label="Prövningar">
+          {rows.map(row => (
+            <li key={row.id} className="space-y-2 p-3">
+              <p className="font-medium">{RULE_REVIEW_LABELS[row.rule_id] ?? row.rule_id} ({row.rule_id}) · {RULE_REVIEW_STATUS_LABELS[row.status] ?? row.status}</p>
+              <p className="text-sm">
+                {row.due_on ? `Senast ${formatAdminDate(row.due_on)}` : row.due_at ? `Senast ${formatAdminDateTime(row.due_at)}` : 'Ingen frist kan räknas på underlaget'}
+                {row.metering_point_id && pointNumber.get(row.metering_point_id) ? ` · mätpunkt ${pointNumber.get(row.metering_point_id)}` : ''}
+                {` · prövad första gången ${formatAdminDateTime(row.first_reviewed_at)} · ${row.environment === 'test' ? 'test' : 'produktion'}`}
+                {row.responsible_user_id === guard.userId ? ' · du är ansvarig' : row.responsible_user_id ? ' · har en ansvarig' : ' · saknar ansvarig'}
+              </p>
+              {row.status !== 'resolved' && typeof row.outcome.result === 'string' && RULE_REVIEW_RESULTS[row.outcome.result] ? <p className="text-sm">{RULE_REVIEW_RESULTS[row.outcome.result]}</p> : null}
+              {row.resolution ? <p className="text-sm">Beslut: {row.resolution}{row.resolution_reference ? ` (${row.resolution_reference})` : ''}</p> : null}
+              {row.status !== 'resolved' && (isDocumentableRule(row.rule_id) || ['Sak.S07', 'J13', 'J12'].includes(row.rule_id)) && row.subject_type !== 'supply_settlement_class' ? <FactForm reviewId={row.id} ruleId={row.rule_id} documentation={row.documentation} reports={reports} /> : null}
+              {row.status !== 'resolved' ? (
+                <div className="flex flex-wrap items-end gap-3 text-sm">
+                  {row.responsible_user_id !== guard.userId ? <form action={takeRuleReviewAction}><input type="hidden" name="review_id" value={row.id} /><button type="submit" className="rounded border px-3 py-1">Ta ansvar</button></form> : null}
+                  {row.rule_id === 'J12' ? null : <form action={resolveRuleReviewAction} className="flex flex-wrap items-end gap-2">
+                    <input type="hidden" name="review_id" value={row.id} />
+                    <label>Beslut och skäl (inga personuppgifter)<input name="note" required maxLength={1000} className={field} /></label>
+                    <label>Referens till beskedet<input name="reference" maxLength={300} className={field} /></label>
+                    <button type="submit" className="rounded border px-3 py-1">Avgör</button>
+                  </form>}
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </main>
+  )
+}

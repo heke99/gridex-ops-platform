@@ -9,6 +9,7 @@ import { supabaseService } from "@/lib/supabase/service"
 
 import { activeRulebookRules, defaultApplicationReferenceForProcess } from "@/lib/ediel/rulebook/rulebook"
 import { STATIC_FIELD_RULES } from "@/lib/ediel/rulebook/fieldMatrix"
+import { buildRulebookAckRuleRow, RULEBOOK_ACK_RULE_CONFLICT_TARGET } from "@/lib/ediel/rulebook/ackRuleRow"
 import { STATIC_CODE_RULES } from "@/lib/ediel/rulebook/codeRules"
 import { findRulebookTestCase, listRulebookTestCases } from "@/lib/ediel/rulebook/testCaseMatcher"
 import { parseRulebookListPayload, parseRulebookMessage } from "@/lib/ediel/rulebook/messageParser"
@@ -353,20 +354,8 @@ export async function syncRulebookStaticRulesAction() {
 
     await safeUpsert(
       "ediel_ack_rules",
-      {
-        rule_key: `${rule.family}:${rule.code}:ACK`,
-        message_family: rule.family,
-        message_code: rule.code,
-        requires_contrl: rule.requiresContrl,
-        requires_aperak: rule.requiresAperak,
-        requires_utilts_err: rule.requiresUtiltsErr,
-        negative_aperak_on_error: rule.negativeAperakOnError,
-        is_active: true,
-        metadata: { processGroup: rule.processGroup },
-        updated_by: context.userId,
-        updated_at: now,
-      },
-      "rule_key",
+      buildRulebookAckRuleRow(rule, { userId: context.userId, now }),
+      RULEBOOK_ACK_RULE_CONFLICT_TARGET,
     );
   }
 

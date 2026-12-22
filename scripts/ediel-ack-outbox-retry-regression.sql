@@ -9,7 +9,7 @@ DECLARE c uuid:=gen_random_uuid(); m uuid:=gen_random_uuid(); sent_id uuid; fail
 BEGIN
  INSERT INTO public.companies(id,name,status) VALUES(c,'ACK outbox retry fixture','active');
  INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,immutable_payload_hash)
- VALUES(m,c,'test','outbound','edifact','TEST','RETRY','draft','safe outbox fixture',encode(sha256(convert_to('safe outbox fixture','UTF8')),'hex'));
+ VALUES(m,c,'test','outbound','edifact','OTHER','RETRY','draft','safe outbox fixture',encode(sha256(convert_to('safe outbox fixture','UTF8')),'hex'));
  INSERT INTO public.ediel_outbox(company_id,ediel_message_id,status,lock_key,environment)
  VALUES(c,m,'sent','ack-retry/sent/'||m,'test') RETURNING id INTO sent_id;
  INSERT INTO public.ediel_outbox(company_id,ediel_message_id,status,lock_key,environment)

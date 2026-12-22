@@ -86,18 +86,6 @@ async function addRoleFallbackPermissions(
   }
 }
 
-type OverrideRow =
-  | {
-      permission_key?: string | null
-      effect?: 'allow' | 'deny' | null
-    }
-  | {
-      permissions?: {
-        key?: string | null
-      } | null
-      effect?: 'allow' | 'deny' | null
-    }
-
 type PermissionRpcRow =
   | {
       permission_key?: string | null
@@ -132,21 +120,22 @@ function normalizePermissionRows(value: unknown): string[] {
     .filter((item): item is string => typeof item === 'string' && item.length > 0)
 }
 
-function normalizeOverridePermissionKey(row: OverrideRow): string | null {
-  if ('permission_key' in row && typeof row.permission_key === 'string') {
-    return row.permission_key
-  }
+type DenyOverrideRow = {
+  permission_key?: string | null
+  effect?: string | null
+  is_active?: boolean | null
+  valid_from?: string | null
+  valid_to?: string | null
+}
 
-  if (
-    'permissions' in row &&
-    row.permissions &&
-    typeof row.permissions === 'object' &&
-    typeof row.permissions.key === 'string'
-  ) {
-    return row.permissions.key
-  }
-
-  return null
+// Same half-open validity window that every main permission function uses
+// (valid_from <= now < valid_to).
+export function isDenyOverrideInForce(row: DenyOverrideRow, now: Date = new Date()): boolean {
+  if (row.effect !== 'deny' || row.is_active === false) return false
+  const at = now.getTime()
+  if (row.valid_from && new Date(row.valid_from).getTime() > at) return false
+  if (row.valid_to && new Date(row.valid_to).getTime() <= at) return false
+  return true
 }
 
 export async function getUserPermissions(userId: string): Promise<string[]> {
@@ -159,12 +148,21 @@ export async function getUserPermissions(userId: string): Promise<string[]> {
 
   const basePermissionRows = permissionsError ? [] : permissionRows
 
-  const { data: overrideRows, error: overridesError } = await supabase.rpc(
-    'gridex_get_user_permission_overrides',
-    { p_user_id: userId }
-  )
+  // r443: main has no gridex_get_user_permission_overrides. The production body of
+  // that RPC returned allow AND deny overrides from every company and this function
+  // flattened them, so a company-scoped allow could leak into a company-blind set.
+  // Main's contract is the table itself under RLS: only deny overrides are applied
+  // here (deny still wins over the coded role fallback below); allows are company-
+  // scoped and are resolved by the per-company permission engine only.
+  const { data: denyRows, error: denyError } = await supabase
+    .from('user_permission_overrides')
+    .select('permission_key, effect, is_active, valid_from, valid_to')
+    .eq('user_id', userId)
+    .eq('effect', 'deny')
 
-  const safeOverrideRows = overridesError ? [] : overrideRows
+  // Fail closed: without the deny list the coded fallback could re-grant a denied key.
+  if (denyError) throw denyError
+  const safeDenyRows = (denyRows as DenyOverrideRow[] | null) ?? []
 
   const allowed = new Set(normalizePermissionRows(basePermissionRows))
 
@@ -173,14 +171,11 @@ export async function getUserPermissions(userId: string): Promise<string[]> {
   // explicit user overrides below so deny still wins.
   await addRoleFallbackPermissions(supabase, userId, allowed)
 
-  for (const row of ((safeOverrideRows as OverrideRow[] | null) ?? [])) {
-    const permissionKey = normalizeOverridePermissionKey(row)
-    const effect = row.effect
-
-    if (!permissionKey || !effect) continue
-
-    if (effect === 'allow') allowed.add(permissionKey)
-    if (effect === 'deny') allowed.delete(permissionKey)
+  const now = new Date()
+  for (const row of safeDenyRows) {
+    if (typeof row.permission_key === 'string' && row.permission_key && isDenyOverrideInForce(row, now)) {
+      allowed.delete(row.permission_key)
+    }
   }
 
   return Array.from(allowed)

@@ -14,6 +14,8 @@ export type DailyMeteringControlResult = {
   measurementDay: string
   created: number
   received: number
+  /** Fulla dygn med preliminära värden. Saknas i svaret före migrering 20261223200000. */
+  preliminary: number
   requested: number
   overdue: number
   open: number
@@ -93,6 +95,7 @@ export async function runDailyMeteringControl(input: { companyId: string; now?: 
   const count = checkedReceipt(data, input.companyId, measurementDay)
   return {
     companyId: input.companyId, measurementDay, created: count('created'), received: count('received'),
+    preliminary: 'preliminary' in data ? count('preliminary') : 0,
     requested: count('requested'), overdue: count('overdue'), open: count('open'),
     quarantinedValues: count('quarantinedValues'), openAttributionAnomalies: count('openAttributionAnomalies'),
   }

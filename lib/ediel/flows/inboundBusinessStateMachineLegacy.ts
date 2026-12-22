@@ -9,6 +9,7 @@ import { decideProdatLifecycle } from '@/lib/ediel/stateMachines/prodatLifecycle
 import { applyInboundZ15PermissionState } from '@/lib/ediel/flows/prodatPermissionLifecycle'
 import { enqueueCustomerLifecycleNotification } from '@/lib/customer-notifications/notificationOrchestrator'
 import { startAssignedSupplyInformation } from '@/lib/customer-notifications/assignedSupplyInformation'
+import { ensureLastResortNoticeTask } from '@/lib/ediel/lastResort/noticeTask'
 import { transitionCorrelatedCustomerApplicationWorkflow } from '@/lib/website/customerApplicationWorkflowBridge'
 import { deriveEdielReviewProcessDecision } from '@/lib/ediel/operations/processNextAction'
 
@@ -419,6 +420,16 @@ export async function applyInboundBusinessStateMachine(input: {
       assignedAt: String(input.message.message_received_at ?? input.message.created_at ?? new Date().toISOString()),
     }).catch((error) => {
       console.warn('[inbound-business-state] information vid anvisning kunde inte köas', error)
+    })
+  }
+  // R44.3 J06: från 2027-07-01 är Z04A en anmälan till sistahandsleverantören. En person registrerar
+  // den som ärende, oavsett om leveransperioden redan är registrerad. Inget skickas till kunden härifrån.
+  if (companyId && input.message.direction === 'inbound' && prodatLifecycle?.subtype === 'A'
+    && String(input.message.message_code ?? '').toUpperCase() === 'Z04') {
+    await ensureLastResortNoticeTask({
+      companyId, messageId: input.message.id, receivedAt: String(input.message.message_received_at ?? input.message.created_at ?? ''),
+    }).catch((error) => {
+      console.error('[inbound-business-state] uppgift om sistahandsleverans kunde inte skapas', error)
     })
   }
   return result

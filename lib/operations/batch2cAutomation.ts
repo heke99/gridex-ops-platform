@@ -460,6 +460,8 @@ export async function resolveBatch2CQueueItem(input: {
       .eq('company_id', input.companyId)
       .eq('id', input.sourceId)
       .not('status', 'in', '(resolved,closed,cancelled)')
+      // Ett ärende om sistahandsleverans avslutas bara med sitt eget registrerade utfall.
+      .or('source_business_process.is.null,source_business_process.neq.last_resort_supply')
       .select('id')
       .maybeSingle()
     if (error) throw new Error('Kundärendet kunde inte markeras som hanterat.', { cause: error })

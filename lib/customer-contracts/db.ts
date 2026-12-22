@@ -219,15 +219,6 @@ export type LatestCustomerContractSummary = {
 export type LatestContractBucketFilter =
   "all" | "none" | "pending_signature" | "signed" | "active" | "closed";
 
-export type LatestContractBucketCounts = {
-  all: number;
-  none: number;
-  pending_signature: number;
-  signed: number;
-  active: number;
-  closed: number;
-};
-
 type CanonicalContractBinding = {
   contract_offer_id: string;
   contract_product_id: string;
@@ -695,86 +686,12 @@ export async function listLatestCustomerContractsByCustomerIds(
   return result;
 }
 
-export async function getLatestContractBucketCounts(
-  options: {
-    query?: string | null;
-    customerStatus?: string | null;
-  } = {},
-): Promise<LatestContractBucketCounts> {
-  const { data, error } = await supabaseService.rpc(
-    "admin_customer_latest_contract_counts",
-    {
-      search_text: options.query?.trim() || null,
-      customer_status: options.customerStatus?.trim() || null,
-    },
-  );
-
-  if (error) throw error;
-
-  const rows = (data ?? []) as Array<{
-    bucket: string;
-    total: number | string;
-  }>;
-
-  const counts: LatestContractBucketCounts = {
-    all: 0,
-    none: 0,
-    pending_signature: 0,
-    signed: 0,
-    active: 0,
-    closed: 0,
-  };
-
-  for (const row of rows) {
-    const total = Number(row.total ?? 0);
-
-    if (row.bucket === "none") counts.none += total;
-    if (row.bucket === "pending_signature") counts.pending_signature += total;
-    if (row.bucket === "signed") counts.signed += total;
-    if (row.bucket === "active") counts.active += total;
-    if (row.bucket === "closed") counts.closed += total;
-
-    counts.all += total;
-  }
-
-  return counts;
-}
-
-export async function listCustomerIdsByLatestContractBucket(options: {
-  query?: string | null;
-  customerStatus?: string | null;
-  bucket: LatestContractBucketFilter;
-  page: number;
-  pageSize: number;
-  companyId?: string | null;
-}): Promise<{
-  customerIds: string[];
-  total: number;
-}> {
-  const { data, error } = await supabaseService.rpc(
-    "admin_customer_ids_by_latest_contract",
-    {
-      search_text: options.query?.trim() || null,
-      customer_status: options.customerStatus?.trim() || null,
-      contract_bucket: options.bucket,
-      page_num: options.page,
-      page_size: options.pageSize,
-      company_id: options.companyId ?? null,
-    },
-  );
-
-  if (error) throw error;
-
-  const rows = (data ?? []) as Array<{
-    customer_id: string;
-    total_count: number | string;
-  }>;
-
-  return {
-    customerIds: rows.map((row) => row.customer_id),
-    total: rows.length > 0 ? Number(rows[0].total_count ?? 0) : 0,
-  };
-}
+// r443: the former getLatestContractBucketCounts/listCustomerIdsByLatestContractBucket
+// wrappers called admin_customer_latest_contract_counts and the 6-argument
+// admin_customer_ids_by_latest_contract through service_role. Neither RPC exists in
+// main, nothing imported the wrappers, and the counts RPC has no company parameter
+// (cross-tenant totals under service_role). The live customer list filters latest-
+// contract buckets per company in lib/customers/getCustomers.ts instead.
 
 export async function getCustomerContractById(
   id: string,
