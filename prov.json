@@ -1,9 +1,9 @@
 {
- "sha": "82639e2f19c278a8ffb383fe929ba334b8bf56de",
+ "sha": "8acb9ac0565fcd834d8fe9fc33ab8aa17a136bd5",
  "shards": 1,
  "typecheck": false,
- "files": [
-  "__tests__/r4456-supplier-termination-same-day.test.ts"
- ],
- "native": []
+ "files": [],
+ "native": [
+  "scripts/r4456-responses-any-company-status-native.test.ts"
+ ]
 }
