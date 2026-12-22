@@ -167,6 +167,17 @@ export async function upsertCompanyEmailSettings(companyId: string, input: Compa
   if ('readinessStatus' in input) payload.readiness_status = input.readinessStatus ?? null
   if ('readinessNotes' in input) payload.readiness_notes = input.readinessNotes ?? []
 
+  // The sender guard judges the whole row. An upsert shows it only the changed columns, so recording
+  // a verified domain was refused as a sender outside the domain; update the stored row instead.
+  const updated = await supabaseService
+    .from('company_email_settings')
+    .update(payload)
+    .eq('company_id', companyId)
+    .select('*')
+    .maybeSingle()
+  if (updated.error) throw updated.error
+  if (updated.data) return updated.data as CompanyEmailSettings
+
   const { data, error } = await supabaseService
     .from('company_email_settings')
     .upsert(payload, { onConflict: 'company_id' })

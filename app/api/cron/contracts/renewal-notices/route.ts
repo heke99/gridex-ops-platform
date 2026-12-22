@@ -7,15 +7,16 @@ import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 
 // QB23: the daily run of contract renewal notices (SFS 2026:1281 12 kap. 11 § and 15 §):
 // information 90 to 60 days before a renewing contract's binding ends, the optional reminder and
-// the confirmation that the contract runs on. One run at a time across all companies (the due
-// list is bounded); each notice is isolated inside the run. Fixed-term contracts' 11 § notices
-// are handed to staff by the existing producer (/api/internal/customer-operations/cron).
+// the confirmation that the contract runs on. One run at a time across all companies. The due list
+// is bounded and shared fairly between the companies, and notReached counts what was left for the
+// next run. Each notice is isolated inside the run. Fixed-term contracts' 11 § notices are handed to
+// staff by the existing producer (/api/internal/customer-operations/cron).
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
-const DEFAULT_LIMIT = 200
+const DEFAULT_LIMIT = 500
 
 function boundedLimit(value: string | null): number {
   const parsed = Number(value ?? DEFAULT_LIMIT)
@@ -41,7 +42,7 @@ async function run(request: NextRequest) {
       metadata: { source: 'contract_renewal_notices_cron', run_id: runId, today },
       run: () => runContractRenewalNotices({ today, limit }),
     })
-    log('finished', { runId, today, ...result })
+    log(result.notReached > 0 ? 'finished_with_notices_not_reached' : 'finished', { runId, today, ...result })
     return NextResponse.json({ ok: result.failed === 0, run_id: runId, today, ...result }, { status: result.failed === 0 ? 200 : 207 })
   } catch (error) {
     if (error && typeof error === 'object' && (error as { code?: unknown }).code === 'automation_already_running') {

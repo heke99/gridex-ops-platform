@@ -156,7 +156,9 @@ export async function closeRenewalPriceTasks(companyId: string, taskIds: readonl
 
 export type RenewalPriceStepResult = { scanned: number; reminded: number; locked: number; blocked: number; cancelled: number; failed: number
   /** F2: contracts whose old price continues, and those the database refused (staff must look). */
-  oldPriceContinued: number; oldPriceReview: number }
+  oldPriceContinued: number; oldPriceReview: number
+  /** Contracts the time budget did not reach; absent when all were reached. */
+  notReached?: number }
 
 export type RenewalPriceStepDeps = {
   cancelStale: typeof cancelStaleRenewalPriceDecisions
@@ -213,7 +215,7 @@ export async function processRenewalPriceRow(deps: RenewalPriceStepDeps, row: Re
   return 'waited'
 }
 
-export async function runContractRenewalPriceStep(input: { today: string; limit: number },
+export async function runContractRenewalPriceStep(input: { today: string; limit: number; mayContinue?: () => boolean },
   deps: RenewalPriceStepDeps = defaultRenewalPriceStepDeps): Promise<RenewalPriceStepResult> {
   const today = strictIsoDate(input.today, 'today')
   const limit = Math.min(Math.max(Math.floor(input.limit), 1), 1000)
@@ -221,7 +223,13 @@ export async function runContractRenewalPriceStep(input: { today: string; limit:
   result.cancelled = await deps.cancelStale(today, 500)
   const rows = await deps.listWork({ today, limit })
   result.scanned = rows.length
-  for (const row of rows) {
+  const mayContinue = input.mayContinue ?? (() => true)
+  for (const [index, row] of rows.entries()) {
+    if (!mayContinue()) {
+      result.notReached = rows.length - index
+      console.warn('[contract-renewal-prices] contracts not reached', { today, notReached: result.notReached })
+      return result
+    }
     try {
       const outcome = await processRenewalPriceRow(deps, row, today)
       if (outcome !== 'waited') result[outcome] += 1
@@ -234,6 +242,7 @@ export async function runContractRenewalPriceStep(input: { today: string; limit:
     }
   }
   for (const row of await deps.listOldPrice(today, limit)) {
+    if (!mayContinue()) break
     try {
       await deps.continueOldPrice({ companyId: row.company_id, contractId: row.contract_id, effectiveOn: row.effective_on, today })
       // The hold the blocked task described is over; the price page shows that the old price continues.

@@ -159,9 +159,9 @@ describe('the intake once the customer exists', () => {
   it('checks the channel after the customer is saved and sends it with the signed agreement; the import registers it', async () => {
     io.choice = uploaded
     await create(pdf())
-    expect(names()).toEqual(['core', 'read', 'upload', 'document', 'orchestrate'])
+    expect(names()).toEqual(['core', 'read', 'upload', 'upload', 'document', 'orchestrate'])
     expect(io.steps[1]).toEqual({ step: 'read', channel: 'company_premises', companyId: 'company-a', customerId: 'customer-a', signedOn: '2026-12-18' })
-    expect(io.steps[3]).toMatchObject({ metadata: { documentRole: 'signed_agreement', salesChannelRegistration: { sales_channel: 'company_premises', customer_signed_on: '2026-12-18' } } })
+    expect(io.steps[4]).toMatchObject({ metadata: { documentRole: 'signed_agreement', salesChannelRegistration: { sales_channel: 'company_premises', customer_signed_on: '2026-12-18' } } })
   })
 
   it('stoppar ett avtal vars mix saknar avtalsmall innan kunden sparas', async () => {

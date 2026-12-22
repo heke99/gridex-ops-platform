@@ -50,12 +50,12 @@ beforeEach(() => {
 function committed() {
   const doc = { id: 'authorization-a', company_id: 'company-a', customer_id: 'customer-a', customer_contract_id: 'contract-a', site_id: 'site-a', metering_point_id: 'point-a', document_type: 'complete_agreement', status: 'active', storage_bucket: 'customer-documents', file_checksum: checksum, mime_type: 'application/pdf', metadata: { source: 'customer_intake', documentRole: 'signed_agreement' } }
   const contract = { id: 'contract-a', company_id: 'company-a', customer_id: 'customer-a', status: 'signed', signed_at: '2026-10-29T12:00:00Z', document_sha256: checksum, signature_snapshot_sha256: 'a'.repeat(64), contract_price_snapshot_id: 'price-a', contract_product_version_id: 'product-v-a', contract_publication_version_id: 'publication-v-a', price_plan_version_id: 'plan-v-a', legal_bundle_version_id: 'legal-v-a', signature_snapshot: { schema: 'gridex_imported_signed_contract_v1', company_id: 'company-a', customer_id: 'customer-a', contract_id: 'contract-a', contract_product_version_id: 'product-v-a', contract_publication_version_id: 'publication-v-a', price_plan_version_id: 'plan-v-a', legal_bundle_version_id: 'legal-v-a', pricing_snapshot_sha256: 'c'.repeat(64), source_authorization_document_id: 'authorization-a', signed_contract_document_id: 'signed-document-a', signed_document_sha256: checksum, contract_price_snapshot_id: 'price-a', signing_method: 'imported_signed_document' } }
-  const signed = { id: 'signed-document-a', company_id: 'company-a', customer_contract_id: 'contract-a', document_type: 'signed_contract_pdf', storage_bucket: 'customer-documents', document_sha256: checksum, verified_at: '2026-10-29T12:00:00Z' }
+  const signed = { id: 'signed-document-a', company_id: 'company-a', customer_contract_id: 'contract-a', document_type: 'signed_contract_pdf', storage_bucket: 'customer-contract-documents', storage_path: `company-a/contract-a/signed-contract-${checksum}.pdf`, document_sha256: checksum, verified_at: '2026-10-29T12:00:00Z' }
   io.save.mockImplementation(async (_client, payload) => {
     io.rows.customer_authorization_documents = { data: { ...doc, file_path: payload.file_path }, error: null }
     io.rows.customer_contracts = { data: contract, error: null }
     io.rows.contract_price_snapshots = { data: { id: 'price-a', company_id: 'company-a', customer_id: 'customer-a', contract_id: 'contract-a', price_plan_version_id: 'plan-v-a', snapshot_hash: 'c'.repeat(64), snapshot_quality: 'canonical' }, error: null }
-    io.rows.customer_contract_documents = { data: { ...signed, storage_path: payload.file_path }, error: null }
+    io.rows.customer_contract_documents = { data: signed, error: null }
     throw lost
   })
   return { doc, contract, signed }
@@ -77,7 +77,8 @@ describe('actual import function with finite storage/persistence/read ports', ()
   it('keeps the original PDF when the write outcome cannot be established', async () => {
     io.save.mockRejectedValueOnce(lost)
     await expect(importSignedAgreementForContract(input)).rejects.toBe(lost)
-    expect(io.upload).toHaveBeenCalledOnce()
+    // The upload and its exact copy in the contract archive.
+    expect(io.upload).toHaveBeenCalledTimes(2)
     expect(io.save).toHaveBeenCalledOnce()
     expect(io.remove).not.toHaveBeenCalled()
   })

@@ -187,6 +187,8 @@ export async function publishContractChannel(input: {
   offerId: string;
   channel: ContractPublicationChannel;
   actorUserId: string;
+  /** The company's lifecycle status as the caller's write control read it. */
+  companyStatus?: string | null;
 }): Promise<ContractChannelCommandResult> {
   await auditChannelCommand({
     action: "contract_channel_publish_started",
@@ -226,7 +228,14 @@ export async function publishContractChannel(input: {
     if (channelStatus(offer, input.channel) !== "active") {
       throw new Error("contract_channel_post_commit_verification_failed");
     }
-    if (input.channel !== "api" && !channelAvailable(offer, input.channel)) {
+    // Sales open with the company's activation, and activation requires published channels. A company
+    // under setup therefore has a published channel that is not yet available; that is no failure.
+    const awaitingActivation = input.companyStatus === "onboarding";
+    if (
+      input.channel !== "api" &&
+      !awaitingActivation &&
+      !channelAvailable(offer, input.channel)
+    ) {
       throw new Error("contract_channel_availability_verification_failed");
     }
 

@@ -22,6 +22,7 @@ function query(table: string) {
   const filters: ((row: Row) => boolean)[] = []
   let upsert: Row | null = null
   let insert: Row | null = null
+  let update: Row | null = null
   const rows = () => (io.tables[table] ?? []).filter((row) => filters.every((filter) => filter(row)))
   const result = () => {
     if (insert) { (io.tables[table] ??= []).push(insert); return { data: insert, error: null } }
@@ -31,12 +32,14 @@ function query(table: string) {
       else (io.tables[table] ??= []).push({ id: `id-${upsert.company_id}`, ...upsert })
       return { data: { ...(existing ?? io.tables[table].at(-1)) }, error: null }
     }
+    if (update) for (const row of rows()) Object.assign(row, update)
     return { data: rows().map((row) => ({ ...row })), error: null }
   }
   const q: Record<string, unknown> = {
     select: () => q, order: () => q, limit: () => q,
     insert: (value: Row) => { insert = value; return q },
     upsert: (value: Row) => { upsert = value; return q },
+    update: (value: Row) => { update = value; return q },
     eq: (key: string, value: unknown) => { filters.push((row) => row[key] === value); return q },
     neq: (key: string, value: unknown) => { filters.push((row) => row[key] !== value); return q },
     in: (key: string, values: unknown[]) => { filters.push((row) => values.includes(row[key])); return q },

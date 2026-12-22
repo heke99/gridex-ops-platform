@@ -73,14 +73,17 @@ async function audit(input: {
   entityId: string | null
   payload: Record<string, unknown>
 }) {
-  await supabaseService.from('audit_logs').insert({
+  // audit_logs requires an entity id. Company-wide changes have no single settings row, and without
+  // one the row was refused and lost; they are recorded on the company.
+  const { error } = await supabaseService.from('audit_logs').insert({
     company_id: input.companyId,
     actor_user_id: input.actorUserId,
     action: input.action,
     entity_type: input.entityType,
-    entity_id: input.entityId,
+    entity_id: input.entityId ?? input.companyId,
     new_values: input.payload,
-  }).then(() => null)
+  })
+  if (error) console.error('[company-ediel-audit] failed', { action: input.action, code: error.code })
 }
 
 export async function saveCompanyEdielActorAction(formData: FormData) {

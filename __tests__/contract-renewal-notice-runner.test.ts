@@ -75,7 +75,7 @@ describe('runner: send, hold, task or skip', () => {
   it('sends from the verified company sender with the agreed address and records the log, closing an open task', async () => {
     const { d, recorded, sent, closed } = deps([dueRow({ operator_task_id: 'task-old' })])
     const result = await runContractRenewalNotices({ today: TODAY, limit: 50 }, d)
-    expect(result).toEqual({ scanned: 1, sent: 1, held: 0, manual: 0, cancelled: 2, failed: 0, receipts: 0 })
+    expect(result).toEqual({ scanned: 1, sent: 1, held: 0, manual: 0, cancelled: 2, failed: 0, receipts: 0, notReached: 0 })
     expect(sent).toHaveLength(1)
     expect(sent[0]).toMatchObject({ kind: 'binding_end_notice', to: 'faktura.anna@example.invalid', termEndOn: '2027-03-01', actorUserId: null })
     expect(sent[0].variables.term_end_date).toBe('28 februari 2027')
@@ -125,18 +125,43 @@ describe('runner: send, hold, task or skip', () => {
     expect(failed.recorded[0].details).not.toHaveProperty('renewal_price')
   })
 
-  it('runs the price step before the notices and counts its failures', async () => {
+  it('sends notices without a chosen price first, then locks prices, then the notices that state them', async () => {
     const order: string[] = []
-    const { d } = deps([dueRow()])
+    const fixed = dueRow({ contract_id: 'fixed-1', contract_type: 'fixed' }), variable = dueRow({ contract_id: 'variable-1', contract_type: 'variable_monthly' })
+    const { d } = deps([fixed, variable])
     d.runPriceStep = vi.fn(async () => { order.push('prices'); return { scanned: 2, reminded: 1, locked: 0, blocked: 0, cancelled: 0, failed: 1, oldPriceContinued: 0, oldPriceReview: 0 } })
-    d.listDue = vi.fn(async () => { order.push('notices'); return [dueRow()] })
+    const agreement = d.loadAgreement
+    d.loadAgreement = vi.fn(async (row) => { order.push((row as DueContractNotice).contract_id); return agreement(row) })
     const result = await runContractRenewalNotices({ today: TODAY, limit: 50 }, d)
-    expect(order).toEqual(['prices', 'notices'])
-    expect(result).toMatchObject({ sent: 1, failed: 1, prices: { scanned: 2, reminded: 1, failed: 1 } })
+    expect(order).toEqual(['variable-1', 'prices', 'fixed-1'])
+    expect(result).toMatchObject({ failed: 1, notReached: 0, prices: { scanned: 2, reminded: 1, failed: 1 } })
     // A failing price step never stops the notices.
-    const broken = deps([dueRow()])
+    const broken = deps([dueRow({ contract_type: 'variable_monthly' })])
     broken.d.runPriceStep = vi.fn(async () => { throw new Error('down') })
     expect(await runContractRenewalNotices({ today: TODAY, limit: 50 }, broken.d)).toMatchObject({ sent: 1, failed: 1 })
+  })
+
+  it('a slow run stops in time, keeps time for the notices with a chosen price and says how many were left', async () => {
+    let now = 0
+    const rows = [...Array.from({ length: 300 }, (_, index) => dueRow({ contract_id: `v-${index}`, contract_type: 'variable_monthly' })),
+      dueRow({ contract_id: 'fixed-1', contract_type: 'fixed' })].map((row) => ({ ...row, due_total: 900 }))
+    const { d } = deps(rows)
+    const seen: string[] = []
+    const agreement = d.loadAgreement
+    d.loadAgreement = vi.fn(async (row) => { now += 1000; seen.push((row as DueContractNotice).contract_id); return agreement(row) })
+    let priceMayRun: boolean[] = []
+    d.runPriceStep = vi.fn(async (input) => {
+      priceMayRun = [input.mayContinue!()]; now += 70_000; priceMayRun.push(input.mayContinue!())
+      return { scanned: 0, reminded: 0, locked: 0, blocked: 0, cancelled: 0, failed: 0, oldPriceContinued: 0, oldPriceReview: 0 }
+    })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const result = await runContractRenewalNotices({ today: TODAY, limit: 500 }, d, () => now)
+    expect(priceMayRun).toEqual([true, false])
+    expect(seen).toContain('fixed-1')
+    expect(now).toBeLessThan(270_000)
+    expect(result.notReached).toBe(900 - seen.length)
+    expect(warn).toHaveBeenCalledWith('[contract-renewal-notices] due notices not reached', expect.objectContaining({ notReached: 900 - seen.length }))
+    warn.mockRestore()
   })
 
   it('unverified sender: held and retried, never sent; five days before the deadline a manual-post task', async () => {

@@ -26,6 +26,8 @@ export type IntakePriceSnapshotOffer = {
   commercial_snapshot?: unknown; version_snapshot?: unknown
 } | null
 
+const INTAKE_SNAPSHOT_SCHEMA = 'gridex_contract_pricing_v8_area_bound'
+
 const optional = (value: string | null | undefined) => (typeof value === 'string' && value.trim() ? value.trim() : null)
 
 export function buildIntakePriceSnapshot(params: IntakePriceSnapshotParams, offer: IntakePriceSnapshotOffer, contractType: string) {
@@ -41,10 +43,14 @@ export function buildIntakePriceSnapshot(params: IntakePriceSnapshotParams, offe
   const delivery = consolidatedIntakePriceSnapshotFields({ consolidatedInvoice: params.consolidatedInvoice, invoiceDeliveryMethod: params.invoiceDeliveryMethod })
   return {
     pricing_model: contractType,
+    // A catalog contract is bound to the offer's locked versions, and these are its exact prices. Without
+    // the mark the import of the signed agreement refuses the receipt and the contract stays unsigned.
+    ...(offer?.id ? { snapshot_quality: 'canonical', snapshot_schema_version: INTAKE_SNAPSHOT_SCHEMA } : {}),
     ...delivery,
     ...(components ? { price_components_snapshot: components } : {}),
     ...(base ? { base_price_components_snapshot: base } : {}),
     snapshot_json: {
+      ...(offer?.id ? { snapshot_schema: INTAKE_SNAPSHOT_SCHEMA } : {}),
       ...delivery,
       offerId: offer?.id ?? null,
       priceVersion: offer?.price_version ?? 'v1',
