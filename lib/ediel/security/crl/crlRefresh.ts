@@ -3,7 +3,7 @@ import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 import { CRL_DEFAULT_MAX_BYTES, crlIsCurrent, type CrlInterval, fetchVerifiedCrl, ldaptsCrlPort, type CrlFetchFailureCode, type CrlFetchPort, type CrlLdapPort, type CrlSnapshot } from '@/lib/ediel/security/crl/crlFetch'
 
 /** nextUpdate: of the newest saved list, null when none is saved. lastFailureAt: the
- * newest saved fetch failure while that list has been the newest. */
+ * newest fetch failure saved after that list. */
 export type CrlSource = { sourceId: string; url: string; caPems: string[]; nextUpdate?: string | null; lastFailureAt?: string | null }
 export interface CrlSnapshotStore {
   listSources(): Promise<CrlSource[]>
@@ -27,7 +27,8 @@ export function crlFetchDue(source: Pick<CrlSource, 'nextUpdate'>, now: Date): b
   if (!Number.isFinite(nextUpdate) || !Number.isFinite(at)) return true
   const overdue = at - nextUpdate
   if (overdue < -CRL_FETCH_LEAD_MS) return false
-  return overdue < RETRY_EVERY_MINUTE_MS || Math.floor(overdue / MINUTE) % RETRY_INTERVAL_MINUTES === 0
+  // Whole clock minutes: a run that starts a few seconds later or earlier must not miss its turn.
+  return overdue < RETRY_EVERY_MINUTE_MS || (Math.floor(at / MINUTE) - Math.floor(nextUpdate / MINUTE)) % RETRY_INTERVAL_MINUTES === 0
 }
 
 type Answer = { status: number; headers: Headers; body: Buffer | null }
