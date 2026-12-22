@@ -19,10 +19,10 @@ const key = generateKeyPairSync('rsa', { modulusLength: 2048, publicKeyEncoding:
 vi.mock('node:dns/promises', async (original) => {
   const actual = await original<typeof import('node:dns/promises')>()
   class Resolver extends actual.Resolver {
-    async resolveTxt(name: string) {
+    resolveTxt = (async (name: string) => {
       if (name === `post._domainkey.${GRID_DOMAIN}`) return [[`v=DKIM1; k=rsa; p=${key.publicKey.toString('base64')}`]]
       throw Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' })
-    }
+    }) as InstanceType<typeof actual.Resolver>['resolveTxt']
   }
   return { ...actual, Resolver, default: { ...actual, Resolver } }
 })
