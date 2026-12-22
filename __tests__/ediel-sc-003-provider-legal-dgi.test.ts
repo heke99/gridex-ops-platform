@@ -70,7 +70,7 @@ beforeEach(() => {
     throw Error('unexpected authority RPC: ' + name)
   })
   ports.from.mockImplementation((table: string) => {
-    if (table === 'metering_permissions') return emptyQuery()
+    if (table === 'metering_permissions' || table === 'ediel_assignment_permission_links') return emptyQuery()
     if (table !== 'outbound_requests') throw Error('unexpected table access: ' + table)
     const query = { select: vi.fn(), eq: vi.fn(), contains: vi.fn(), order: vi.fn(), limit: vi.fn() }
     for (const key of ['select', 'eq', 'contains', 'order'] as const) query[key].mockReturnValue(query)
