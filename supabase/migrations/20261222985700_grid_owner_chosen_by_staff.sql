@@ -80,9 +80,10 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
       and r.conflict_code is null and r.verified_by is not null and r.source_claims->'manual_grid_owner_confirmation' = 'true'::jsonb)
 $$;
 revoke all on function public.gridex_confirm_site_grid_owner_v1(uuid, uuid, uuid, uuid, text, text, uuid, text, timestamptz) from public, anon, authenticated;
-revoke all on function public.gridex_site_grid_owner_chosen_by_staff_v1(uuid, uuid, uuid) from public, anon, authenticated;
+revoke all on function public.gridex_site_grid_owner_chosen_by_staff_v1(uuid, uuid, uuid) from public, anon;
 grant execute on function public.gridex_confirm_site_grid_owner_v1(uuid, uuid, uuid, uuid, text, text, uuid, text, timestamptz) to service_role;
-grant execute on function public.gridex_site_grid_owner_chosen_by_staff_v1(uuid, uuid, uuid) to service_role;
+-- Utskicksspärren körs med personalens egna rättigheter. Funktionen läser bara rader som radskyddet redan visar för personen.
+grant execute on function public.gridex_site_grid_owner_chosen_by_staff_v1(uuid, uuid, uuid) to authenticated, service_role;
 
 -- Utskicksspärren: personalens val godtas som nätägare för frågan om anläggningsuppgifter. I övrigt oförändrad (20261222200000).
 CREATE OR REPLACE FUNCTION public.gridex_assert_verified_site_owner_for_manual_outbox()
