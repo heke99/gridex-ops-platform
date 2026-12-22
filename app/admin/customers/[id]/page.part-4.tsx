@@ -49,6 +49,7 @@ import CustomerGridOwnerFileImportCard from "@/components/admin/customers/Custom
 import CustomerContractOfferEligibilityCard from "@/components/admin/customers/CustomerContractOfferEligibilityCard"
 import CustomerOperationsReadinessStrip from "@/components/admin/customers/CustomerOperationsReadinessStrip"
 import CustomerPortalDataChainCard from "@/components/admin/customers/CustomerPortalDataChainCard"
+import CustomerLegalCasesCard from "@/components/admin/customers/CustomerLegalCasesCard"
 import CustomerLegalReadinessCard from "@/components/admin/customers/CustomerLegalReadinessCard"
 import { uploadContractOptions } from "@/components/admin/customers/document-card/uploadContractOptions"
 import CustomerFacilityWorkflowCard from "@/components/admin/customers/CustomerFacilityWorkflowCard"
@@ -936,6 +937,13 @@ export async function CustomerAdminDetailPage({
             isPlatformAdmin={isPlatformAdmin}
             canUploadPowerOfAttorney={canUploadAuthorizationDocuments}
             customerIdentity={customer.personal_number ?? customer.org_number ?? null}
+          />
+          <CustomerLegalCasesCard
+            companyId={customerCompanyId}
+            customerId={id}
+            canEdit={canUploadAuthorizationDocuments}
+            consumer={customer.customer_type === "private"}
+            contracts={uploadContractOptions(customerContracts as CustomerContractRow[])}
           />
         </SectionAnchor>
       ) : null}
