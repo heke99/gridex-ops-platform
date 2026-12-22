@@ -177,6 +177,7 @@ declare
   v_receiver_subaddress text;
   v_sender_ediel_id text;
   v_sender_subaddress text;
+  v_rule_reference text;
   v_application_reference text;
   v_existing_id uuid;
   v_post record;
@@ -332,18 +333,44 @@ begin
         then coalesce(nullif(v_sender.sender_subaddress_prodat, ''), nullif(v_sender.sender_subaddress, ''))
       else coalesce(nullif(v_sender.sender_subaddress, ''))
     end;
+    -- Referensen hämtas ur regelversionerna för meddelandet. För UTILTS gäller mätvärdenas version, oavsett kod på vägen.
+    select nullif(rv.default_application_reference, '') into v_rule_reference
+    from public.ediel_rule_versions rv
+    where rv.message_family = upper(coalesce(r.message_family, ''))
+      and rv.message_code = case when upper(coalesce(r.message_family, '')) = 'UTILTS' then 'E66' else v_message_code end
+      and rv.status = 'active' and rv.is_active
+      and rv.environment in ('both', v_env)
+      and rv.valid_from <= current_date and (rv.valid_to is null or rv.valid_to >= current_date)
+    order by rv.valid_from desc
+    limit 1;
     v_application_reference := coalesce(
       nullif(v_platform.application_reference, ''),
-      case when v_route_scope = 'supplier_switch' then '23-DDQ-PRODAT' end,
+      case when v_route_scope = 'supplier_switch' then v_rule_reference end,
       nullif(v_sender.application_reference, ''),
       nullif(v_sender.default_application_reference, ''),
-      case
-        when v_route_scope = 'metering_access' then '23-DGI-PRODAT'
-        when upper(coalesce(r.message_family, '')) = 'PRODAT' then '23-DDQ-PRODAT'
-        when upper(coalesce(r.message_family, '')) = 'UTILTS' then '23-DDQ-UTILTS'
-        else '23-DDQ-PRODAT'
-      end
+      v_rule_reference
     );
+
+    if v_application_reference is null or (v_route_scope = 'supplier_switch' and nullif(v_platform.application_reference, '') is null and v_rule_reference is null) then
+      result_status := 'skipped';
+      reason_code := 'application_reference_rule_missing';
+      company_id := r.company_id;
+      grid_owner_id := r.grid_owner_id;
+      grid_owner_name := r.grid_owner_name;
+      grid_owner_ediel_id := r.grid_owner_ediel_id;
+      platform_actor_route_id := r.platform_actor_route_id;
+      message_family := r.message_family;
+      message_code := v_message_code;
+      environment := r.environment;
+      communication_route_id := null;
+      ediel_route_profile_id := null;
+      company_market_party_route_id := null;
+      repaired_outbound_count := 0;
+      repaired_customer_info_count := 0;
+      details := jsonb_build_object('next_required_action', 'Ediels regelversion för meddelandet saknar referens. Plattformens administratör lägger in den.');
+      return next;
+      continue;
+    end if;
 
     if v_sender_ediel_id is null or v_receiver_ediel_id is null then
       result_status := 'skipped';
