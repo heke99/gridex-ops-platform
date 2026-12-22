@@ -1,6 +1,6 @@
 // Resans gemensamma stationer, så att varje testfil kan börja där den ska pröva något.
 import { NextRequest } from 'next/server'
-import { afterResponse, go, runCustomerCron, type Journey } from './resa'
+import { afterResponse, form, go, runCustomerCron, type Journey } from './resa'
 import { activateCompany, connectCompany, connectWebsite, preparePlatformOperations, publishOffers, requestActivation, setupCompany, type Company } from './bolag'
 import { pdf, registerByStaff } from './kund'
 import { confirmByGridOwner, runSupplyDeadlines, sendZ03, supplyPeriods, type Supply } from './ediel'
@@ -32,12 +32,12 @@ export async function activeCompany(j: Journey): Promise<{ company: Company; off
 }
 
 /** Personalen registrerar kunden med anläggnings-ID, signerat avtal och signerad fullmakt. */
-export async function registerSigned(j: Journey, company: Company, offers: Partial<Offers>, kind: CustomerKind, start = START) {
+export async function registerSigned(j: Journey, company: Company, offers: Partial<Offers>, kind: CustomerKind, start = START, more: Record<string, unknown> = {}) {
   const customer = CUSTOMERS[kind]
   const result = await registerByStaff(j, company, { ...customer.form, ...ADDRESS, email: customer.email, invoiceEmail: customer.invoiceEmail, phone: '0701234567',
     facilityId: customer.facilityId, meterPointId: customer.facilityId, annualConsumptionKwh: '8000', contractOfferId: offers[kind], contractStartDate: start, moveInDate: start,
     contractSigningMethod: 'uploaded_signed', contractSignedDate: '2027-01-04', sales_channel: 'distance_customer_initiative', sales_withdrawal_information: 'yes',
-    signedAgreementFile: pdf('Signerat avtal'), signedPowerOfAttorneyFile: pdf('Signerad fullmakt'), signedPowerOfAttorneyCoverage: 'supplier_switch', signedPowerOfAttorneySignerName: 'Anna Andersson', signedPowerOfAttorneySignedDate: '2027-01-04' })
+    signedAgreementFile: pdf('Signerat avtal'), signedPowerOfAttorneyFile: pdf('Signerad fullmakt'), signedPowerOfAttorneyCoverage: 'supplier_switch', signedPowerOfAttorneySignerName: 'Anna Andersson', signedPowerOfAttorneySignedDate: '2027-01-04', ...more })
   await afterResponse()
   return result
 }
@@ -47,19 +47,41 @@ export async function switches(j: Journey, company: Company): Promise<SwitchRow[
   return j.stack.query<SwitchRow>(`select id "switchId", customer_id "customerId", site_id "siteId", metering_point_id "pointId", contract_id "contractId", status from public.supplier_switch_requests where company_id = $1 order by created_at`, [company.companyId])
 }
 
+/** Personalen granskar "möjlig dubblett" (samma kunds andra anläggning) och markerar uppgiften klar. */
+export async function closeDuplicateReview(j: Journey, company: Company) {
+  await j.actAs(company.staff, company.companyId)
+  const { updateOperationTaskStatusFromAdminAction } = await import('@/app/admin/operations/actions')
+  for (const { id } of await j.stack.query<{ id: string }>(`select id from public.customer_operation_tasks where company_id = $1 and task_type = 'duplicate_review' and status = 'open'`, [company.companyId])) {
+    await updateOperationTaskStatusFromAdminAction(form({ task_id: id, status: 'done' }))
+  }
+}
+
 /** Från registrerad kund till aktiv leverans: kundjobben, Z03, nätägarens Z04 och startdagens körning. */
 export async function startSupply(j: Journey, company: Company, kind: CustomerKind, start = START): Promise<Supply> {
+  return (await startSupplies(j, company, [{ kind, external: CUSTOMERS[kind].facilityId }], start))[0]
+}
+
+/** Samma sak för flera anläggningar, som startar samma dag. */
+export async function startSupplies(j: Journey, company: Company, facilities: Array<{ kind: CustomerKind; external: string }>, start = START): Promise<Supply[]> {
   await runCustomerCron()
-  const customer = CUSTOMERS[kind], [request] = await switches(j, company)
-  if (!request) throw new Error('inget leverantörsbyte skapades')
+  const requests = await switches(j, company), supplies: Supply[] = []
   await j.stack.setClock('2027-01-18T08:00:00Z')
-  const supply = await sendZ03(j, company, { ...request, external: customer.facilityId, startDate: start, identity: customer.identity, qualifier: customer.qualifier, customerName: customer.name, address: ADDRESS })
-  await confirmByGridOwner(supply)
+  for (const { kind, external } of facilities) {
+    const customer = CUSTOMERS[kind]
+    const [found] = facilities.length === 1 ? requests : await j.stack.query<{ id: string }>('select id from public.metering_points where company_id = $1 and ediel_metering_point_id = $2', [company.companyId, external])
+      .then((points) => requests.filter((row) => row.pointId === points[0]?.id))
+    if (!found) throw new Error(`inget leverantörsbyte skapades för ${external}`)
+    const supply = await sendZ03(j, company, { ...found, external, startDate: start, identity: customer.identity, qualifier: customer.qualifier, customerName: customer.name, address: ADDRESS })
+    await confirmByGridOwner(supply)
+    supplies.push(supply)
+  }
   await j.stack.setClock(`${start}T06:00:00Z`)
-  await runSupplyDeadlines(supply)
-  const [period] = await supplyPeriods(j, supply)
-  if (period?.status !== 'active') throw new Error(`leveransen är inte aktiv: ${JSON.stringify(period)}`)
-  return supply
+  for (const supply of supplies) {
+    await runSupplyDeadlines(supply)
+    const [period] = await supplyPeriods(j, supply)
+    if (period?.status !== 'active') throw new Error(`leveransen är inte aktiv: ${JSON.stringify(period)}`)
+  }
+  return supplies
 }
 
 /** Bolagets kreditnota på hela fakturan, genom samma adress som knappen på fakturan använder. */
