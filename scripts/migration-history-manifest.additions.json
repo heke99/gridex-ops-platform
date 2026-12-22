@@ -727,6 +727,13 @@
     "20261222990200_facility_takeover_registration_paths.sql": "890b0b4927c4edab7a185ced248724238c588941785d39f6637912b8c5767b68",
     "20261222995300_contract_without_metering_point_follows_site.sql": "23e16988923e0a38a49a20b74a8c3bc52153d04460f6ca5c2b67b45656aee1e1",
     "20261222995400_contract_change_follows_meter_month.sql": "b0ad715daa50ef4040a1d161b001b13d79971e13f844041181478254fd10dc1e",
-    "20261222995500_customer_refund_payment_date_and_amount.sql": "bc7c344857cc505512a5b63a50ad8d4423275a26d6eb8f92aa1b94988decc42e"
+    "20261222995500_customer_refund_payment_date_and_amount.sql": "bc7c344857cc505512a5b63a50ad8d4423275a26d6eb8f92aa1b94988decc42e",
+    "20261222985100_contract_price_rows_kept_exact.sql": "7e0da75b5521e3e95d25be268c96904662db3c6e50f0fd9f97af16188773de7d",
+    "20261222985200_imported_agreement_contract_archive.sql": "7c5a79727192a226965dfdccd2041dfcde0161cf0aec5d10f5eeb402ea707f59",
+    "20261222985300_signed_contract_version_and_grid_owner_ediel_id.sql": "ca20e0737cd9b561fa404918221f43d0515686795683d60977ad4b986bd2ad19",
+    "20261222985400_registered_metering_point_ediel_identity.sql": "5eefe4e01f9073ac44d7fa48c574db02885f3c98ef97a3d15dbf9c9592481dba",
+    "20261222985500_signed_contract_price_hash.sql": "6627a133418b22dc3cb002dae7f3a0713d75255f6033ec0328abca3a393822dd",
+    "20261222995600_signed_contract_gets_its_metering_point.sql": "624abb638a7c1980acdd0c79e8fafd1babd0481b3c62db1bca8982e2dbe42fb9",
+    "20261222999000_renewal_notices_fair_and_held_for_contract_change.sql": "c0c2d45a873415a65e4eca819913627bcadc3c436b1801c5b7f768c5de34aa27"
   }
 }
