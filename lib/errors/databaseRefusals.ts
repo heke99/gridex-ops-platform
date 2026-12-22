@@ -184,6 +184,7 @@ const REFUSALS: Record<string, Entry> = {
   capway_credit_deduction_already_settled: DEDUCTION_CHANGED,
   capway_credit_allocation_exceeds_note: DEDUCTION_CHANGED,
   credit_allocation_must_reduce_invoice: DEDUCTION_CHANGED,
+  credit_deduction_has_refund: 'Fakturan skickades inte: en kreditnota som skulle dras av ska i stället betalas tillbaka till kunden. Skapa fakturan eller filen igen, så räknas avdraget om.',
   capway_purchase_credit_release_not_allowed: PURCHASE_NOT_RELEASED,
   capway_purchase_credit_release_invalid: PURCHASE_NOT_RELEASED,
 

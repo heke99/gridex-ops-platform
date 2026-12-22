@@ -77,7 +77,7 @@ async function rpc<T>(name: string, args: Row): Promise<T> {
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await db.exec('set check_function_bodies = on')
-  for (const file of ['20261222340000_store_preliminary_reconciliation_pair.sql', '20261222640000_meter_value_billed_once.sql', '20261222890200_final_invoice_watch_and_invoice_deadline_tasks.sql', '20261222892000_estimated_consumption_invoicing.sql']) await db.exec(readMigration(file))
+  for (const file of ['20261222340000_store_preliminary_reconciliation_pair.sql', '20261222640000_meter_value_billed_once.sql', '20261222890200_final_invoice_watch_and_invoice_deadline_tasks.sql', '20261222892000_estimated_consumption_invoicing.sql', '20261222965000_manual_invoice_lines.sql']) await db.exec(readMigration(file))
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid
     where p.proname = 'capture_v1' and p.pronamespace = 'gridex_correction_process'::regnamespace`)
   for (const [file, table] of [['20261001070000_ediel_finance_copy_class_retention.sql', 'finance_class_catalog'], ['20261001071000_ediel_invoice_file_copy_class_retention.sql', 'invoice_file_catalog']]) {

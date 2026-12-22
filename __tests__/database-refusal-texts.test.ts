@@ -112,8 +112,8 @@ const NOT_FOR_USERS = new Set(`
   supplier_termination_assessment_case_mismatch supplier_termination_assessment_invalid supplier_termination_contract_not_in_company
   website_portal_access_customer_missing website_portal_identity_pair_required withdrawal_link_not_valid
 `.trim().split(/\s+/))
-// Owned by the parallel contract change work: reported to the coordinator, not changed here.
-const OWNED_ELSEWHERE = /^(supply_contract_|withdrawal_settlement_|contract_old_price_)/
+// Owned by the parallel contract change, refund and withdrawal work: reported to the coordinator, not changed here.
+const OWNED_ELSEWHERE = /^(supply_contract_|withdrawal_|customer_withdrawal_|customer_refund_|contract_old_price_|manual_invoice_line_)/
 
 it('no user-triggered refusal in the 20261222* migrations lacks a text', () => {
   const root = join(__dirname, '..')
