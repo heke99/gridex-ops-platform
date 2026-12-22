@@ -1,6 +1,7 @@
 //app/admin/operations/actions.ts
 'use server'
 
+import { needsUnderlayCorrectionDecision } from '@/lib/billing/underlayCorrectionDecision'
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
@@ -171,7 +172,7 @@ export async function updateOperationTaskStatusFromAdminAction(
   const status = requireTaskStatus(formValue(formData, 'status'))
   if (!taskId) throw new Error('Task ID saknas')
 
-  let taskQuery = supabase.from('customer_operation_tasks').select('company_id,task_type').eq('id', taskId)
+  let taskQuery = supabase.from('customer_operation_tasks').select('company_id,task_type,status,metadata').eq('id', taskId)
   if (scope.companyId) taskQuery = taskQuery.eq('company_id', scope.companyId)
   const { data: task, error } = await taskQuery.maybeSingle()
   if (error) throw error
@@ -181,6 +182,10 @@ export async function updateOperationTaskStatusFromAdminAction(
   // Sistahandsleverans: uppgiften avslutas av ärendets registrerade steg, inte vid sidan av det.
   if (task.task_type?.startsWith('last_resort_') && task.task_type !== 'last_resort_notice' && (status === 'done' || status === 'cancelled')) {
     throw new Error('Uppgiften följer ärendet om sistahandsleverans. Registrera resultatet i ärendet.')
+  }
+  // Ett fakturerat underlag med rättad mängd kräver ett beslut; annars förblir månaden öppen.
+  if ((status === 'done' || status === 'cancelled') && needsUnderlayCorrectionDecision(task as Parameters<typeof needsUnderlayCorrectionDecision>[0])) {
+    throw new Error('Uppgiften kräver ett beslut: fakturan står fast eller fakturan är krediterad.')
   }
 
   const saved = await updateOperationTaskStatus(supabase, {

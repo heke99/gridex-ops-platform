@@ -21,6 +21,8 @@ import {
  updateOperationTaskStatusFromAdminAction,
 } from '@/app/admin/operations/actions'
 import { isTaskLikelyResolved } from '@/lib/operations/taskResolution'
+import { needsUnderlayCorrectionDecision, UNDERLAY_DECISION_MESSAGES } from '@/lib/billing/underlayCorrectionDecision'
+import UnderlayCorrectionDecision from './UnderlayCorrectionDecision'
 import type {
  CustomerSiteRow,
  MeteringPointRow,
@@ -38,6 +40,7 @@ type TasksPageProps = {
  status?: string
  priority?: string
  q?: string
+ decision?: string
  }>
 }
 
@@ -48,7 +51,7 @@ function taskTypeLabel(value: string): string {
    grid_owner_missing: 'Nätägare saknas', grid_area_missing: 'Nätområde saknas', price_area_missing: 'Elområde saknas',
    current_supplier_missing: 'Nuvarande elhandlare saknas', move_in_date_missing: 'Inflyttningsdatum saknas',
    ediel_response_risk: 'Hotad svarstid i Ediel',
-   billing_underlay_correction_review: 'Rättad förbrukning för fakturaunderlag',
+   billing_underlay_correction_review: 'Rättad mätuppgift för fakturaunderlag',
    last_resort_urgent_review: 'Sistahandsleverans: skyndsam prövning', last_resort_request: 'Sistahandsleverans: begäran',
    last_resort_takeover: 'Sistahandsleverans: övertagande', last_resort_information: 'Sistahandsleverans: information',
    last_resort_contract_followup: 'Sistahandsleverans: avtalsuppmaning', last_resort_notice: 'Sistahandsleverans: mottagen anmälan',
@@ -227,6 +230,10 @@ export default async function AdminOperationsTasksPage({
 
  const selectedCompany = await resolveAdminSelectedCompanyReadScope(context, { allowMissing: true })
  const canEditTasks = await canPresentAdminAction(['masterdata.write'])
+ const decisionCode = resolvedSearchParams.decision ?? ''
+ const decisionMessage = Object.hasOwn(UNDERLAY_DECISION_MESSAGES, decisionCode) ? UNDERLAY_DECISION_MESSAGES[decisionCode] : null
+ const decisionSaved = decisionCode === 'invoice_stands' || decisionCode === 'credited'
+ const canDecideCorrection = await canPresentAdminAction(['billing_underlay.write'])
  let writableCompanyIds = new Set<string>()
  if (canEditTasks && tenantScope.isPlatformAdmin) {
    writableCompanyIds = await readWritableCompanyIds(supabase, [selectedCompany.companyId, ...tasks.map(task => task.company_id)])
@@ -330,6 +337,11 @@ export default async function AdminOperationsTasksPage({
  />
 
  <div className="min-w-0 space-y-4 p-4 lg:p-6">
+ {decisionMessage ? (
+ <p role={decisionSaved ? 'status' : 'alert'} className={`rounded-2xl border p-4 text-sm font-semibold ${decisionSaved ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-red-200 bg-red-50 text-red-950'}`}>
+ {decisionMessage}
+ </p>
+ ) : null}
  {ownResponseRisks.length > 0 ? (
  <section role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-950">
  {ownResponseRisks.length === 1 ? 'Ett Ediel-svar är tilldelat dig och svarstiden hotas.' : `${ownResponseRisks.length} Ediel-svar är tilldelade dig och svarstiden hotas.`}
@@ -489,10 +501,11 @@ export default async function AdminOperationsTasksPage({
  />
  ) : null}
  <LastResortNoticeLink task={task} />
- {lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' ? (
+ {lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && !needsUnderlayCorrectionDecision(task) ? (
  <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label={reviewCopy ? "Markera uppgiften som klar" : "Klar"} />
  ) : null}
  </div>
+ <UnderlayCorrectionDecision task={task} canDecide={canDecideCorrection} />
  </div>
  )
  })}
@@ -717,7 +730,7 @@ export default async function AdminOperationsTasksPage({
  />
  ) : null}
  <LastResortNoticeLink task={task} />
- {lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' ? (
+ {lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && !needsUnderlayCorrectionDecision(task) ? (
  <ActionButton canWrite={canWriteTask(task)}
  taskId={task.id}
  status="done"
@@ -725,6 +738,7 @@ export default async function AdminOperationsTasksPage({
  />
  ) : null}
  </div></details> : <span className="text-xs text-slate-600">Läsbehörighet</span>}
+ <UnderlayCorrectionDecision task={task} canDecide={canDecideCorrection} />
  </td>
  </tr>
  )
