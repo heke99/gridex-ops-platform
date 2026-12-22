@@ -875,9 +875,9 @@
    "table": "audit_logs",
    "expected": "own_only",
    "evidence": [
-    "app/admin/audit/page.tsx:50#const context = await requireAdminPageKeyAccess('audit.log')",
-    "app/admin/audit/page.tsx:63#let query = (isPlatformAdmin",
-    "app/admin/audit/page.tsx:74#query = query.eq('company_id', scope.companyId)"
+    "app/admin/audit/page.tsx:63#const context = await requireAdminPageKeyAccess('audit.log')",
+    "app/admin/audit/page.tsx:79#let query = (isPlatformAdmin",
+    "app/admin/audit/page.tsx:90#query = query.eq('company_id', scope.companyId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -897,8 +897,8 @@
    "table": "audit_logs",
    "expected": "allow",
    "evidence": [
-    "app/admin/audit/page.tsx:56#const companyFilter = isPlatformAdmin ? cleanParam(params.co",
-    "app/admin/audit/page.tsx:64#? supabaseService.from('audit_logs').select('id, company_id,"
+    "app/admin/audit/page.tsx:69#const companyFilter = isPlatformAdmin ? cleanParam(params.co",
+    "app/admin/audit/page.tsx:80#? supabaseService.from('audit_logs').select('id, company_id,"
    ],
    "coverage": "COVERED",
    "tests": [
