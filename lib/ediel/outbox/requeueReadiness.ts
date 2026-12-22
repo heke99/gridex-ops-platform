@@ -1,0 +1,53 @@
+// NY.03, IN.14, E10: om en osäker sändning kan köas om från sidan, och varför inte. Svaret kommer från
+// databasen, och ediel_requeue_outbound_new_interchange_v1 prövar samma bevis på nytt.
+import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
+import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
+import { readResendEvidence } from '@/lib/ediel/sla/withdrawalWatch'
+
+const TEXT = {
+  requeued: 'Meddelandet är köat om som ett nytt meddelande med ny referens. Originalet är oförändrat.',
+  ediel_requeue_contact_required: 'Registrera först en kontakt med motparten, tagen efter det senaste sändningsförsöket.',
+  contact_received: 'Motparten har tagit emot meddelandet. Det ska inte sändas om.',
+  contact_unknown: 'Motparten har inte bekräftat att meddelandet saknas.',
+  ediel_requeue_contact_not_sufficient: 'Den registrerade kontakten räcker inte. Motparten ska ha bekräftat att meddelandet saknas.',
+  ediel_requeue_acknowledged: 'Motparten har svarat på meddelandet, så det har kommit fram. Är svaret negativt ska ett rättat meddelande skapas.',
+  ediel_requeue_already_superseded: 'Meddelandet är redan köat om. Följ det nya meddelandet i utkorgen.',
+  ediel_requeue_reason_required: 'Skriv varför meddelandet köas om, minst tre tecken.',
+  ediel_requeue_actor_forbidden: 'Du saknar behörighet att sända Ediel-meddelanden i bolaget.',
+  ediel_requeue_wrong_company: 'Välj det bolag som sändningen tillhör och försök igen.',
+  ediel_requeue_outbox_not_found: 'Sändningen finns inte i valt bolag.',
+  ediel_requeue_message_not_found: 'Det ursprungliga meddelandet finns inte i valt bolag.',
+  ediel_requeue_status_not_requeueable: 'Sändningens status tillåter ingen omsändning.',
+  ediel_requeue_rule_pack_basis_required: 'Meddelandet saknar det regelunderlag som en omsändning kräver. Skapa ett nytt meddelande i stället.',
+  ediel_requeue_failed: 'Omsändningen kunde inte bekräftas. Kontrollera utkorgen innan du försöker igen.',
+} as const
+export type RequeueCode = keyof typeof TEXT
+const isCode = (value: string): value is RequeueCode => Object.hasOwn(TEXT, value)
+
+export const requeueText = (code: RequeueCode): string => TEXT[code]
+/** Texten för ett svar från omsändningen; null när koden hör till en annan åtgärd. */
+export const requeueFeedback = (code: string | null): string | null => code && isCode(code) ? TEXT[code] : null
+/** Serverns nekande som en känd kod. Allt annat är obekräftat. */
+export const requeueRefusal = (error: unknown): RequeueCode => error instanceof Error && isCode(error.message) ? error.message : 'ediel_requeue_failed'
+
+/** Samma krav som databasen: aktivt medlemskap i bolaget och rätt att sända. */
+async function maySend(companyId: string, actorUserId: string): Promise<boolean> {
+  try {
+    await assertEdielTenantActor({ companyId, actorUserId, permissionAnyOf: ['communication.send', 'ediel.send'] })
+    return true
+  } catch (error) {
+    if (error instanceof EdielExecutionFailure) return false
+    throw error
+  }
+}
+
+/** null: visa ingenting. Personen saknar behörighet, eller så har filen aldrig kunnat lämna oss. */
+export async function readRequeueReadiness(input: { companyId: string; outboxId: string; actorUserId: string }): Promise<{ blocker: RequeueCode | null } | null> {
+  if (!await maySend(input.companyId, input.actorUserId)) return null
+  const evidence = await readResendEvidence(input)
+  if (!evidence?.uncertain) return null
+  if (evidence.blocker === null) return { blocker: null }
+  if (evidence.blocker === 'ediel_requeue_contact_not_sufficient') return { blocker: evidence.contactOutcome === 'received' ? 'contact_received' : 'contact_unknown' }
+  if (!isCode(evidence.blocker)) throw new Error('ediel_resend_evidence_invalid')
+  return { blocker: evidence.blocker }
+}
