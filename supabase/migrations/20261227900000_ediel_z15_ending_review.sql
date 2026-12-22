@@ -34,7 +34,7 @@ BEGIN
       CROSS JOIN LATERAL jsonb_array_elements(gridex_received_sources.permission_partition_wire_v1(m.raw_payload) -> 'objects') o
       WHERE m.company_id = p_message.company_id AND m.message_code = 'Z13'
         AND m.id = coalesce(v_permission.source_z13_message_id, v_permission.outbound_z13_message_id)
-        AND o ->> 'li' = p_own ->> 'li' AND (o ->> 'point' IS NULL OR o ->> 'point' = p_own ->> 'point');
+        AND o ->> 'li' = p_own ->> 'li' AND (o ->> 'point' = p_own ->> 'point');
     IF cardinality(v_requested) IS DISTINCT FROM 1 OR v_requested[1] IS NULL THEN RETURN '{"result": "z15_not_checked"}'::jsonb; END IF;
     RETURN CASE WHEN v_requested[1] IS DISTINCT FROM gridex_received_sources.permission_date_v1(p_own ->> 'permissionEnd') THEN
       jsonb_build_object('result', 'z15_vh_end_date_differs', 'requestedEndDate', v_requested[1],
