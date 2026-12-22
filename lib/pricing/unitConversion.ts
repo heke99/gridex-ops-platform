@@ -147,6 +147,34 @@ export function normalizePricingUnitForComponent(input: {
   return unit
 }
 
+/** Units the price calculation handles by name although they have no normalized form of their own. */
+const CALCULATED_UNITS = new Set(['sek_site_month', 'sek_year', 'sek_event', 'sek_contract', 'percent_of_spot'])
+
+/**
+ * Unit guard (contract plan row 4): why the amount cannot be priced in its stated unit, or null.
+ * A unit is never guessed: 50 "kr/MWh" read as 50 kr/kWh would be charged a thousand times over.
+ */
+export function pricingUnitProblem(component: PriceComponent): string | null {
+  const stated = component.unit?.trim() || null
+  // Rows without a unit carry their calculation type in the unit field (snapshotComponents.ts).
+  const explicit = stated && stated !== component.calculationType ? stated : null
+  const unit = normalizePricingUnitForComponent(component)
+  const perKwh = unit === 'ore_per_kwh' || unit === 'sek_per_kwh'
+  const type = component.calculationType
+  if (explicit && !normalizeSingleUnit(explicit) && !CALCULATED_UNITS.has(explicit.toLowerCase())) {
+    return `Enheten "${explicit}" känns inte igen. Rätta enheten i prisversionen innan fakturan beräknas.`
+  }
+  if ((type === 'per_kwh' || type === 'discount_per_kwh') && !perKwh && !(unit === 'percentage' && type === 'per_kwh')) {
+    return explicit
+      ? `Priset per kWh har enheten "${displayPricingUnit(unit)}". Ange öre/kWh eller kr/kWh i prisversionen.`
+      : 'Priset per kWh saknar enhet. Ange öre/kWh eller kr/kWh i prisversionen.'
+  }
+  if (type === 'discount_fixed' && explicit && (perKwh || unit === 'percentage')) {
+    return `En rabatt i kronor har enheten "${displayPricingUnit(unit)}". Rätta enheten eller rabattypen i prisversionen.`
+  }
+  return null
+}
+
 export function sekPerKwhFromComponent(component: PriceComponent): number {
   const unit = normalizePricingUnitForComponent({
     unit: component.unit,
