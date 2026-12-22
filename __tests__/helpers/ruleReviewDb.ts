@@ -52,6 +52,7 @@ export async function createRuleReviewDb() {
     ALTER TABLE public.metering_points ADD PRIMARY KEY (id);
     CREATE UNIQUE INDEX metering_points_company_id_id_uidx ON public.metering_points (company_id, id);`)
   await db.exec(migration('20261223200100_ediel_rule_reviews.sql'))
+  await db.exec(migration('20261226900000_ediel_rule_review_edition_kept.sql'))
   await db.query('INSERT INTO public.companies VALUES ($1), ($2)', [companyA, companyB])
   await db.query(`INSERT INTO public.test_permissions VALUES ($1, $2, 'metering.write'), ($3, $4, 'metering.write'), ($5, $2, 'metering.write')`,
     [operatorA, companyA, operatorB, companyB, colleagueA])
