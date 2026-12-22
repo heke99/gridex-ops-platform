@@ -39,7 +39,7 @@ vi.mock('@/lib/pricing/dynamicPriceConsent', async (original) => ({ ...await ori
 vi.mock('@/lib/customer-sites/addressIntake', () => ({ applyCustomerSiteAddressCandidate: async () => ({ status: 'updated' }) }))
 vi.mock('@/lib/website/applicationWorkflow', () => ({ ensureCustomerApplicationWorkflow: async () => ({ operationId: 'o' }), transitionCustomerApplicationWorkflow: async () => undefined }))
 vi.mock('@/lib/website/provisioningSaga', () => ({ failApplicationProvisioning: async () => undefined,
-  commitApplicationProvisioning: async (input: Record<string, unknown>) => { harness.record('provisioning', input); return { operationId: 'o', state: 'pending_review', workflowId: 'w', continuationJobId: 'job' } } }))
+  commitApplicationProvisioning: async (input: Record<string, unknown>) => { harness.record('provisioning', input); if (harness.ports.signatureError) throw harness.ports.signatureError; return { operationId: 'o', state: 'pending_review', workflowId: 'w', continuationJobId: 'job' } } }))
 
 vi.mock('@/lib/integrations/apiAuth', async (original) => ({ ...await original<Record<string, unknown>>(), logIntegrationApiRequest: async () => undefined,
   requireIntegrationApiAccess: async () => ({ ok: true, client: harness.apiClient(COMPANY), context: { companyId: COMPANY } }) }))

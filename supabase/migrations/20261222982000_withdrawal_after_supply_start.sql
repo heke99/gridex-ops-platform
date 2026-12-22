@@ -406,7 +406,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
     UNION ALL
     SELECT s.company_id,p.id,NULL::uuid,p.id,p.metering_point_id FROM public.customer_withdrawal_settlements s
       JOIN public.customer_supply_periods p ON p.company_id=s.company_id AND p.contract_id=s.contract_id
-      WHERE greatest(s.created_at,s.decided_at)>now()-interval '90 days') due
+      WHERE greatest(s.created_at,s.decided_at)>now()-interval '90 days')
+      due
    WHERE EXISTS (SELECT FROM public.normalized_metering_values n WHERE n.company_id=due.company_id AND n.metering_point_id=due.metering_point_id
      AND n.supply_period_id IN (due.closed_period_id,due.supply_period_id) AND n.revision_status='current' AND n.billing_gate_status='pending_match' AND n.billing_gate_snapshot='{}'::jsonb)
    ORDER BY due.company_id,due.change_id LIMIT least(greatest(coalesce(p_limit,50),1),200)

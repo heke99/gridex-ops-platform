@@ -47,7 +47,7 @@ const FILE_CHANGED: Entry = { message: 'Ingen fil skapades: fakturorna i urvalet
 const REFUSALS: Record<string, Entry> = {
   // Company activation
   company_payment_methods_two_required: {
-    message: 'Bolaget kan inte aktiveras: det har inte valt minst två betalsätt. Välj bolaget och sedan minst två betalsätt under Bolagsinställningar, Betalsätt. Ellagen 9 kap. 29 § kräver att kunden erbjuds flera betalsätt.',
+    message: 'Bolaget kan inte aktiveras: det har inte valt minst två betalsätt. Välj bolaget och sedan minst två betalsätt under Bolagsinställningar, Betalsätt. Enligt lag ska kunden erbjudas flera betalsätt.',
     ...PAYMENT_METHODS,
   },
 

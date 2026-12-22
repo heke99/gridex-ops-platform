@@ -84,6 +84,15 @@ describe('an application that waits for the customer to sign', () => {
     expect(io.links.map((link) => link.recipientEmail)).toEqual(['sparad@example.invalid'])
   })
 
+  it('uses the stored address, and staff when there is none, when the identity was not confirmed', async () => {
+    io.rows.customer_application_workflows.forEach((row) => { row.snapshot = { customer_signature_required: true, customer_identity_confirmed: false } })
+    await run(1)
+    expect(io.links.map((link) => link.recipientEmail)).toEqual(['sparad@example.invalid'])
+    io.links = []; io.rows.customers[1].email = null
+    expect(await run(2)).toMatchObject({ status: 'needs_review', result: { reason_code: 'contract_signature_link_not_sent' } })
+    expect(io.links).toEqual([])
+  })
+
   it('goes to staff with what is missing when the contract template cannot be filled', async () => {
     io.sendError = new ContractTemplateSendBlockedError([{ key: 'company.address', label: 'Bolagets adress', reason: 'Fyll i den på bolagets sida.' }] as ConstructorParameters<typeof ContractTemplateSendBlockedError>[0])
     expect(await run(1)).toMatchObject({ status: 'needs_review', result: { reason_code: 'contract_signature_link_not_sent', message: expect.stringContaining('Komplettera: Bolagets adress. Fyll i den på bolagets sida.') } })

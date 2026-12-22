@@ -1,6 +1,7 @@
 'use client'
 
 import { SUPPLY_START_TYPES, SUPPLY_START_TYPE_LABELS, resolveSupplyStartType, siteRequestedStartDate } from '@/lib/operations/supplyStartType'
+import { WITHDRAWAL_FOLLOWUP_TASK_TYPE, withdrawalDecisionHref } from '@/lib/customer-contracts/withdrawalDecision'
 import { useFormStatus } from 'react-dom'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import type {
@@ -484,7 +485,9 @@ export default function CustomerOperationsCard({
  </div>
 
  <div className="mt-3 flex flex-wrap gap-2">
- {task.status !== 'done' ? (
+ {task.task_type === WITHDRAWAL_FOLLOWUP_TASK_TYPE && !['done', 'cancelled'].includes(task.status) ? (
+ <a href={withdrawalDecisionHref(customerId)} className="text-sm font-semibold text-slate-900 underline">Besluta om ångern på avtalet</a>
+ ) : task.status !== 'done' ? (
  <form action={updateOperationTaskStatusAction}>
  <input type="hidden" name="customer_id" value={customerId} />
  <input type="hidden" name="task_id" value={task.id} />

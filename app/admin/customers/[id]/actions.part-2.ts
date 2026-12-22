@@ -1,4 +1,5 @@
 // Extracted from actions.ts; keep public imports on the facade module.
+import { isWithdrawalDecisionRequiredError, WITHDRAWAL_FOLLOWUP_DONE_MESSAGE } from '@/lib/customer-contracts/withdrawalDecision'
 import { parseSupplyStartType } from "@/lib/operations/supplyStartType"
 import { saveSupplyStartChoice } from "@/lib/customers/supplyStartChoice"
 import { prepareSiteForSwitch } from "@/lib/customer-operations/siteSwitchPreparation"
@@ -920,6 +921,7 @@ export async function updateOperationTaskStatusAction(
     .select("*")
     .single();
 
+  if (isWithdrawalDecisionRequiredError(error)) throw new Error(WITHDRAWAL_FOLLOWUP_DONE_MESSAGE);
   if (error) throw error;
 
   await insertAuditLog({

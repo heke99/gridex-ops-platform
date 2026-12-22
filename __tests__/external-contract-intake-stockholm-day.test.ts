@@ -56,7 +56,7 @@ function table(name: string) {
 }
 
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (name: string) => table(name) } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (name: string) => table(name), rpc: async () => ({ data: { allowed: true }, error: null }) } }))
 vi.mock('@/lib/audit/actionLogger', () => ({ logUsageEvent: async () => undefined }))
 vi.mock('@/lib/customers/matchingService', () => ({
   matchCustomerIdentity: async () => ({ customer: null, auditMetadata: { matcher: 'customer_matching_service_v1', matched_customer_id: null } }),

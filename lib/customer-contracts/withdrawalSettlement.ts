@@ -61,9 +61,11 @@ export function withdrawalSettlementSummary(settlement: WithdrawalSettlement, am
   return `${start} Kunden ska betala avtalets elpris för ${delivered ?? 'den levererade elen'}, utan andra avgifter.${sum}${Number(assessment.deliveredKwh) === 0 ? ' Inga ofakturerade mätvärden har kommit in ännu.' : ''}`
 }
 
-/** Whether staff can register a withdrawal here: the electricity is already supplied under the contract, and the longest
- *  possible period (14 days and one year, 12 §) has not passed long ago. The registration itself decides the right. */
-export function canRegisterDeliveredWithdrawal(contract: { status: string; signed_at?: string | null; actual_start_date?: string | null; actual_start_at?: string | null }, today: string): boolean {
-  return contract.status === 'active' && Boolean(contract.actual_start_at ?? contract.actual_start_date) && Boolean(contract.signed_at)
+const REGISTRABLE: readonly string[] = ['signed', 'active', 'terminated', 'expired']
+
+/** Whether staff can register a withdrawal here: a signed contract, whether or not the supply has started or a meter is
+ *  linked, until the longest possible period (14 days and one year, 12 §) has passed long ago. The registration itself decides the right. */
+export function canRegisterContractWithdrawal(contract: { status: string; signed_at?: string | null }, today: string): boolean {
+  return REGISTRABLE.includes(contract.status) && Boolean(contract.signed_at)
     && Date.parse(contract.signed_at!) >= Date.parse(`${today}T00:00:00Z`) - 400 * 86_400_000
 }

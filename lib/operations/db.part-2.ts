@@ -1,4 +1,5 @@
 // Extracted from db.ts; keep public imports on the facade module.
+import { isWithdrawalDecisionRequiredError, WITHDRAWAL_FOLLOWUP_DONE_MESSAGE, WITHDRAWAL_FOLLOWUP_TASK_TYPE } from '@/lib/customer-contracts/withdrawalDecision'
 import { ONGOING_SUPPLY_MESSAGE, findOngoingOwnSupply } from "@/lib/customer-operations/ongoingOwnSupply";
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { CustomerSiteRow, MeteringPointRow } from "@/lib/masterdata/types"
@@ -311,7 +312,8 @@ export async function syncOperationTasksFromReadiness(
   const tasks = (existingOpenTasks ?? []) as CustomerOperationTaskRow[];
 
   for (const task of tasks) {
-    if (activeTaskTypes.has(task.task_type)) {
+    // A withdrawal waits for the decision of staff; readiness never closes it.
+    if (activeTaskTypes.has(task.task_type) || task.task_type === WITHDRAWAL_FOLLOWUP_TASK_TYPE) {
       continue;
     }
 
@@ -436,6 +438,7 @@ export async function updateOperationTaskStatus(
     .select("*")
     .single();
 
+  if (isWithdrawalDecisionRequiredError(error)) throw new Error(WITHDRAWAL_FOLLOWUP_DONE_MESSAGE);
   if (error) throw error;
   return data as CustomerOperationTaskRow;
 }
