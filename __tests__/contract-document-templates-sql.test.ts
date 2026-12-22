@@ -16,6 +16,7 @@ vi.mock('server-only', () => ({}))
 import { extractContractTemplateKeys } from '@/lib/contract-documents/format'
 import type { ContractDocumentCustomerKind, ContractDocumentProductKey } from '@/lib/contract-documents/registry'
 import { contractTemplateValidationSha256, sha256Hex, validateContractTemplate } from '@/lib/contract-documents/validate'
+import { contractDocumentLegalSectionsFor } from '@/lib/contract-documents/registry'
 import { STARTER_CONTRACT_TEMPLATE_KEYS } from '@/lib/contract-documents/starterTemplates'
 import { COMPANY_A, COMPANY_B, starterSource } from './helpers/contractDocumentFixtures'
 
@@ -23,6 +24,7 @@ type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
 const migration = read('supabase/migrations/20261222730000_contract_document_templates.sql')
+const legalContent = read('supabase/migrations/20261222910000_contract_document_template_legal_content.sql')
 const tables = ['companies', 'company_memberships', 'audit_logs']
 
 const uid = (n: number) => `e0000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -118,6 +120,7 @@ beforeAll(async () => {
   const canRead = schema.match(/CREATE FUNCTION public\.gridex_can_read_company\(p_company_id uuid\)[\s\S]*?\n\$\$;/)![0]
   await db.exec(canRead)
   await db.exec(migration)
+  await db.exec(legalContent)
 
   await db.query(`insert into public.companies(id, name, status) values ($1, $2, 'active'), ($3, $4, 'onboarding'), ($5, 'Pausat Test AB', 'paused')`,
     [A, COMPANY_A.namn, B, COMPANY_B.namn, PAUSED])
@@ -323,6 +326,34 @@ describe('publish', () => {
     expect(await failure(publish(saved.version_id, otherKind))).toBe('contract_document_template_validation_mismatch')
     const otherText = validationHash(KVARTSPRIS_BUSINESS)
     expect(await failure(publish(saved.version_id, otherText))).toBe('contract_document_template_validation_mismatch')
+  })
+
+  it('refuses a template without the company phone, website or a section the law requires (20261222910000)', async () => {
+    const lines = (draft: Draft, keep: (line: string) => boolean): Draft => ({ ...draft, source: draft.source.split('\n').filter(keep).join('\n') })
+    const refused = async (draft: Draft, label: string) => {
+      const saved = await saveDraft(draft)
+      expect(await failure(publish(saved.version_id, unvalidatedHash(draft))), label).toBe('contract_document_template_required_content_missing')
+    }
+    for (const draft of [RORLIGT_PRIVATE, KVARTSPRIS_BUSINESS]) {
+      for (const key of ['bolag.telefon', 'bolag.webb']) await refused(lines(draft, (line) => !line.includes(`{{${key}}}`)), key)
+      for (const section of contractDocumentLegalSectionsFor(draft.product).filter(({ when }) => when !== 'tidsbestamt')) {
+        await refused(lines(draft, (line) => line.trim() !== `[[avsnitt:${section.key}]]`), section.key)
+      }
+    }
+    // A marker inside a line is text, not a marker.
+    await refused({ ...RORLIGT_PRIVATE, source: RORLIGT_PRIVATE.source.replace('[[avsnitt:klagomal]]', 'Text [[avsnitt:klagomal]]') }, 'inline')
+    expect(await audits('contract_document_template.published')).toEqual([])
+  })
+
+  it('publishes every starter template of the first migration, and keeps the publish function for service_role only', async () => {
+    for (const { productKey, customerKind } of STARTER_CONTRACT_TEMPLATE_KEYS.filter((key) => key.productKey !== 'portfoljpris')) {
+      const draft: Draft = { source: starterSource(productKey, customerKind), product: productKey, kind: customerKind }
+      const saved = await saveDraft(draft)
+      expect(await publish(saved.version_id, validationHash(draft)), `${productKey}.${customerKind}`).toMatchObject({ status: 'published' })
+    }
+    for (const role of ['authenticated', 'anon'] as const) {
+      expect(await asUser(OWNER_A, role, () => failure(publish(A, '0'.repeat(64))))).toMatch(/permission denied for function/)
+    }
   })
 
   it('re-checks required content the TypeScript validation demands', async () => {

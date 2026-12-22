@@ -7,21 +7,12 @@
 
 ## Rörligt månadspris
 
-{{#om bolag_telefon}}
 **{{bolag.namn}}**
 Organisationsnummer {{bolag.orgnr}}
 {{bolag.adress}}, {{bolag.postnummer_ort}}
 Kundservice: {{bolag.epost}}
 Webbplats: {{bolag.webb}}
 Telefon: {{bolag.telefon}}
-{{/om}}
-{{#om bolag_utan_telefon}}
-**{{bolag.namn}}**
-Organisationsnummer {{bolag.orgnr}}
-{{bolag.adress}}, {{bolag.postnummer_ort}}
-Kundservice: {{bolag.epost}}
-Webbplats: {{bolag.webb}}
-{{/om}}
 
 ## 1. Avtalsparter och fullmakt
 
@@ -105,6 +96,7 @@ Fullmakten gäller endast för de alternativ som Kunden aktivt har godkänt.
 
 Datum och tid framgår vid elektronisk signering av tillhörande signeringsintyg.
 
+[[avsnitt:leverans]]
 ## 2. Beställning och pris
 
 Kunden beställer härmed leverans av el enligt produkten {{bolag.kortnamn}} Rörligt Månadspris Företag.
@@ -220,17 +212,18 @@ Det slutliga elhandelspriset för respektive leveransperiod framgår av Kundens 
 
 Avtalet innehåller inget pristak.
 
+[[avsnitt:prisandring]]
 ## 4. Pris- och villkorsändringar
 
 {{bolag.kortnamn}} förbehåller sig rätten att under avtalstiden justera påslag, månadsavgifter och övriga avtalade prisvillkor med anledning av förändrade inköpskostnader, marknadsförutsättningar, administrativa kostnader, finansieringskostnader, balansansvar, myndighetsbeslut, förändrad lagstiftning eller andra kostnadsförändringar som påverkar leveransen och som inte redan har beaktats genom avtalets övriga priskomponenter.
 
-Ändrade priser och avgifter tillämpas från respektive ikraftträdandedag och framgår av nästkommande faktura avseende den berörda leveransperioden.
+Vill {{bolag.kortnamn}} ändra påslaget, månadsavgiften eller andra avtalsvillkor lämnar {{bolag.kortnamn}} ett särskilt meddelande till Kunden senast två veckor innan ändringen träder i kraft.
+
+Meddelandet anger vad som ändras, skälen till och villkoren för ändringen, vilken dag ändringen träder i kraft och att Kunden har rätt att säga upp avtalet utan avgift.
+
+Meddelandet är skilt från fakturan. Det får skickas samtidigt som en faktura, men det räcker inte att ändringen syns på fakturan.
 
 Förändringar av spotpriser, rörliga inköpskostnader och andra rörliga prisdelar som följer av den avtalade beräkningsmodellen tillämpas löpande utan särskilt godkännande från Kunden.
-
-Meddelanden om ändrade avtalsvillkor får lämnas som en särskild bilaga i samband med fakturering eller genom annan tillämplig kommunikationskanal.
-
-Ändringar av avtalsvillkor ska genomföras i enlighet med vid var tid gällande lagstiftning, inklusive tillämpliga bestämmelser om underrättelse, motivering och uppsägningsrätt.
 
 Skatter och offentligrättsliga avgifter som enligt lag ska belasta Kunden tillkommer eller justeras från den tidpunkt då respektive bestämmelse träder i kraft.
 
@@ -248,6 +241,7 @@ Eventuella kostnader som uppstår till följd av Kundens tidigare avtalsförhål
 
 {{bolag.kortnamn}} ansvarar inte för försenad leveransstart som beror på felaktiga kunduppgifter, tidigare avtalsförhållanden eller omständigheter hos nätföretaget som {{bolag.kortnamn}} inte skäligen kunnat påverka.
 
+[[avsnitt:avtalstid]]
 ### 5.2 Avtalstid
 
 Avtalet gäller tills vidare från faktisk leveransstart.
@@ -258,16 +252,12 @@ Avtalet omfattar Kundens hela elförbrukning i angiven uttagspunkt under den tid
 Den beräknade årsförbrukningen om {{anlaggning.arsforbrukning}} kWh utgör en prognos och medför ingen garanterad leveransvolym eller skyldighet att förbruka en viss minsta mängd el.
 {{/om}}
 
+[[avsnitt:uppsagning]]
 ### 5.3 Uppsägning
 
 Kunden har rätt att säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}}.
 
-{{#om bolag_telefon}}
 Uppsägning kan lämnas via e-post, telefon eller brev till {{bolag.kortnamn}} kundservice.
-{{/om}}
-{{#om bolag_utan_telefon}}
-Uppsägning kan lämnas via e-post eller brev till {{bolag.kortnamn}} kundservice.
-{{/om}}
 
 Avtalet kan avslutas utan särskild uppsägningsavgift.
 
@@ -281,6 +271,7 @@ Kundens betalningsansvar omfattar all levererad el, full månadsavgift för varj
 
 Avtalets upphörande påverkar inte {{bolag.kortnamn}} rätt till betalning för redan levererad el, upplupna avgifter, efterdebiteringar eller andra fordringar som uppkommit under avtalsförhållandet.
 
+[[avsnitt:fakturering]]
 ## 6. Mätning, fakturering och betalning
 
 ### 6.1 Fakturering
@@ -387,7 +378,8 @@ Kunden ansvarar för styrkta direkta kostnader som uppstår till följd av att K
 
 {{bolag.kortnamn}} ansvarar inte för avbrott, spänningsvariationer, mätfel eller andra omständigheter som omfattas av nätföretagets ansvar, om inte {{bolag.kortnamn}} genom eget vållande har medverkat till skadan.
 
-Vid avtalsbrott ansvarar {{bolag.kortnamn}} för styrkt direkt skada som orsakats genom {{bolag.kortnamn}} försummelse.
+[[avsnitt:ersattning]]
+Vid avtalsbrott ansvarar {{bolag.kortnamn}} för styrkt direkt skada som orsakats genom {{bolag.kortnamn}} försummelse. Kunden begär ersättning hos {{bolag.kortnamn}} via {{bolag.epost}}.
 
 Ersättning för indirekt skada, produktionsbortfall, utebliven vinst, omsättningsförlust, förlorade affärsmöjligheter eller annan följdskada utgår endast vid uppsåt, grov vårdslöshet eller när detta följer av tvingande lag.
 
@@ -417,13 +409,15 @@ Vid bestridande av en faktura ska Kunden ange grunden för bestridandet och vilk
 
 Ostridigt belopp ska betalas på förfallodagen.
 
-Reklamation och klagomål lämnas till {{bolag.kortnamn}} kundservice via {{bolag.epost}}.
+[[avsnitt:klagomal]]
+Reklamation och klagomål lämnas till {{bolag.kortnamn}} kundservice via {{bolag.epost}} eller telefon {{bolag.telefon}}.
 
 {{bolag.kortnamn}} ska utreda ärendet, lämna ett motiverat besked och vid konstaterat fel genomföra erforderlig rättelse.
 
 Kunden har rätt att begära omprövning av {{bolag.kortnamn}} beslut.
 
-Part får begära frivillig medling genom skriftligt förslag till motparten. Medling inleds när parterna har enats om medlare, förfarande och fördelning av kostnader.
+[[avsnitt:tvist]]
+En tvist kan lösas utanför domstol genom frivillig medling. Part inleder medlingen genom ett skriftligt förslag till motparten. Medlingen genomförs när parterna har enats om medlare, förfarande och fördelning av kostnader.
 
 Tvist med anledning av detta avtal ska i första hand lösas genom förhandling mellan parterna och i andra hand avgöras av svensk allmän domstol med {{bolag.tingsratt}} som första instans, i den utsträckning sådant forumavtal är tillåtet.
 
@@ -461,25 +455,17 @@ Om någon bestämmelse bedöms vara ogiltig eller inte kan göras gällande påv
 
 Tvingande lagstiftning har företräde framför avtalets bestämmelser.
 
+[[avsnitt:information]]
 ### 9.4 Information och kundservice
 
 Information om {{bolag.kortnamn}} priser, tjänster, avtalsvillkor och integritetspolicy finns på {{bolag.kortnamn}} webbplats.
 
-{{#om bolag_telefon}}
 {{bolag.namn}}
 {{bolag.adress}}
 {{bolag.postnummer_ort}}
 E-post: {{bolag.epost}}
 Webbplats: {{bolag.webb}}
 Telefon: {{bolag.telefon}}
-{{/om}}
-{{#om bolag_utan_telefon}}
-{{bolag.namn}}
-{{bolag.adress}}
-{{bolag.postnummer_ort}}
-E-post: {{bolag.epost}}
-Webbplats: {{bolag.webb}}
-{{/om}}
 
 Information om elmarknadens regler och konsumenträttigheter finns hos Energimarknadsinspektionen på www.ei.se.
 
@@ -491,33 +477,34 @@ Kundens företrädare bekräftar att denne har erforderlig behörighet att ingå
 
 Avtalet får undertecknas elektroniskt. Elektroniska underskrifter och tillhörande signeringsintyg ska utgöra en del av avtalet.
 
+[[avsnitt:avtalets_ingaende]]
 Avtalet ingås när Kunden har undertecknat avtalet.
 
 {{#om angerratt}}
+[[avsnitt:angerfunktion]]
 ### Ångerrätt för enskild firma
 
 Detta avsnitt gäller endast när Kunden är en enskild firma (enskild näringsidkare). Det gäller inte aktiebolag, handelsbolag, ekonomiska föreningar eller andra juridiska personer.
 
-Vid avtal som ingås på distans eller utanför {{bolag.kortnamn}} affärslokaler har Kunden rätt att frånträda avtalet inom 14 dagar utan att ange något skäl.
+I det här avsnittet kallas Kunden för du och {{bolag.kortnamn}} för vi eller oss.
 
-Ångerfristen börjar löpa när avtalet ingåtts och Kunden fått information om ångerrätten.
+**Så ångrar du avtalet**
+Du har rätt att ångra avtalet inom 14 dagar från den dag du tecknade det, utan att ange något skäl. Du ångrar dig genom att lämna eller skicka ett tydligt meddelande om det till oss. Det räcker att du skickar meddelandet innan ångerfristen har gått ut. Du kan använda standardformuläret för ånger (ångerblanketten), men du måste inte göra det.
 
-Kunden får lämna eller skicka sitt beslut att frånträda avtalet genom ett tydligt meddelande till {{bolag.kortnamn}} via kontaktuppgifterna i detta avtal.
+Ångerblanketten finns som bilaga sist i avtalet. Du kan också lämna meddelandet via e-post, telefon eller brev. Kontaktuppgifterna finns först i avtalet.
 
-{{#om bolag_telefon}}
-Meddelandet kan lämnas via e-post, telefon, brev eller den elektroniska ångerfunktion som tillhandahålls vid avtal som ingåtts online.
-{{/om}}
-{{#om bolag_utan_telefon}}
-Meddelandet kan lämnas via e-post, brev eller den elektroniska ångerfunktion som tillhandahålls vid avtal som ingåtts online.
-{{/om}}
+**Var ångerfunktionen finns**
+Du kan ångra avtalet på webben utan att logga in, med funktionen ”Ångra avtalet här”. Den finns på sidan där du signerade avtalet: öppna signeringslänken igen. Den finns också via länken i mejlet med information om ångerrätt som du får efter att du har tecknat avtalet, och på Mina sidor under Mina avtal. När du har bekräftat att du vill ångra avtalet får du ett kvitto med tidpunkten.
+
+**Om du inte har fått fullständig information om ångerrätten**
+Då börjar ångerfristen inte löpa förrän du får informationen. Rätten att ångra avtalet upphör dock senast ett år efter den dag då ångerfristen annars skulle ha gått ut.
 
 Information om ångerrätt och tillgängliga kontaktvägar finns på {{bolag.angerratt_webb}}.
 
-Det är tillräckligt att Kunden lämnar eller skickar sitt meddelande innan ångerfristen löpt ut.
+**Om du har begärt att leveransen ska börja under ångerfristen**
+Ångrar du avtalet efter att leveransen har börjat betalar du för den el som har levererats fram till att du ångrade dig. Har du inte begärt det betalar du inget för den elen.
 
-Om Kunden uttryckligen begär att elleveransen ska påbörjas innan ångerfristen löpt ut får {{bolag.kortnamn}} påbörja leveransen. Om Kunden därefter utnyttjar ångerrätten får {{bolag.kortnamn}} begära proportionell betalning för den del av leveransen som fullgjorts fram till dess att Kunden meddelat sitt beslut att frånträda avtalet.
-
-Begäran om tidigare leveransstart innebär inte att Kunden avstår från sin ångerrätt.
+Att du har begärt tidigare leveransstart innebär inte att du avstår från din ångerrätt.
 
 Återbetalning sker utan onödigt dröjsmål och senast inom 14 dagar efter mottagandet av Kundens meddelande. Ingen brytavgift, administrativ avgift eller kostnad för avveckling av prissäkringar tas ut när Kunden utnyttjar ångerrätten.
 
@@ -541,3 +528,25 @@ Företrädare: {{kund.foretradare}}
 [[underskrift:kund]]
 
 [[underskrift:bolag]]
+
+{{#om angerratt}}
+[[avsnitt:angerblankett]]
+## Bilaga: Ångerblankett
+
+Fyll i och skicka in den här blanketten bara om du vill ångra avtalet.
+
+Till {{bolag.namn}}
+{{bolag.adress}}, {{bolag.postnummer_ort}}
+E-post: {{bolag.epost}}
+Telefon: {{bolag.telefon}}
+
+Jag/Vi (*) meddelar härmed att jag/vi (*) frånträder mitt/vårt (*) avtal om leverans av el, avtalsnummer {{avtal.nummer}}.
+
+| Avtalet ingicks den | ______________________________ |
+| Konsumentens/konsumenternas namn | ______________________________ |
+| Konsumentens/konsumenternas adress | ______________________________ |
+| Konsumentens/konsumenternas underskrift (endast om blanketten lämnas på papper) | ______________________________ |
+| Datum | ______________________________ |
+
+(*) Stryk det som inte gäller.
+{{/om}}

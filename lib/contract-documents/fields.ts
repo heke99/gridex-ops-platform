@@ -117,8 +117,9 @@ const DEFINITIONS: ContractFieldDefinition[] = [
   field({ key: 'bolag.adress', label: 'Bolagets gatuadress', type: 'text', requiredIn: ALL }),
   field({ key: 'bolag.postnummer_ort', label: 'Bolagets postnummer och ort', type: 'text', requiredIn: ALL }),
   field({ key: 'bolag.epost', label: 'Bolagets e-postadress för kundservice', type: 'text', requiredIn: ALL }),
-  field({ key: 'bolag.webb', label: 'Bolagets webbplats', type: 'text' }),
-  field({ key: 'bolag.telefon', label: 'Bolagets telefonnummer', type: 'text', condition: 'bolag_telefon' }),
+  // Ellagen 9 kap. 17 § 1 (elmarknadslagen 12 kap. 14 § 1): the contract states the phone number and the website.
+  field({ key: 'bolag.webb', label: 'Bolagets webbplats', type: 'text', requiredIn: ALL }),
+  field({ key: 'bolag.telefon', label: 'Bolagets telefonnummer', type: 'text', requiredIn: ALL }),
   field({ key: 'bolag.angerratt_webb', label: 'Webbadress till information om ångerrätt', type: 'text' }),
   field({ key: 'bolag.tingsratt', label: 'Tingsrätt som första instans vid tvist', type: 'text' }),
   // Kunden
