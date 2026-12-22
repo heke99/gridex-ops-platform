@@ -103,6 +103,8 @@ const singleCreditFaults = new Map([
     { status: 404, code: 'single_credit_original_missing', error: 'Fakturan hittades inte.' }],
   ['55000:single_invoice_credit_original_not_creditable',
     { status: 409, code: 'single_credit_original_not_creditable', error: 'Fakturan kan inte krediteras i detta flöde.' }],
+  ['23505:single_invoice_credit_already_reconciled',
+    { status: 409, code: 'single_credit_already_reconciled', error: 'Fakturan är redan avstämd mot uppmätt förbrukning och krediteras i avstämningen. En kreditnota till skulle ge kunden pengarna två gånger.' }],
   ['23514:single_invoice_credit_exceeds_remaining',
     { status: 409, code: 'single_credit_exceeds_remaining', error: 'Krediten överstiger kvarvarande krediterbart belopp.' }],
   ['23514:single_invoice_credit_line_invalid',

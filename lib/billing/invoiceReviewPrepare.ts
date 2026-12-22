@@ -366,6 +366,8 @@ async function createDraft(input: {
   actorUserId: string | null
   underlay: Row
   contract: Row
+  /** The contract has a consolidated invoice, but this underlay gets its own. */
+  billedSeparately?: boolean
   freezeMonth: () => Promise<unknown>
 }) {
   const underlayId = text(input.underlay.id)
@@ -453,10 +455,10 @@ async function createDraft(input: {
     invoice_email: invoiceAddress.email,
     invoice_reference: invoiceAddress.reference,
     billing_level: text(input.contract.billing_level) ?? 'customer',
-    consolidated_invoice: input.contract.consolidated_invoice === true,
+    consolidated_invoice: input.contract.consolidated_invoice === true && !input.billedSeparately,
     invoice_address_snapshot: invoiceAddress,
     site_address_snapshot: {},
-    consolidated_invoice_group_key: input.contract.consolidated_invoice === true ? `customer:${customerId}` : `underlay:${underlayId}`,
+    consolidated_invoice_group_key: input.contract.consolidated_invoice === true && !input.billedSeparately ? `customer:${customerId}` : `underlay:${underlayId}`,
     adapter_key: 'gridex_billing_partner_v1',
     payload_version: 'billing_export_item_v4c',
     adapter_payload_snapshot: {},
@@ -761,6 +763,7 @@ export async function prepareInvoiceDraftsForReview(input: {
   const groupUnderlayIds = new Set<string>()
   // A preliminary invoice and its settlement are invoices of their own: the credit takes the whole preliminary invoice.
   const separateCustomers = new Set<string>()
+  const separateUnderlayIds = new Set<string>()
   for (const underlay of underlays) {
     const contractId = text(underlay.customer_contract_id) ?? text(underlay.contract_id)
     const customerId = text(underlay.customer_id)
@@ -770,6 +773,7 @@ export async function prepareInvoiceDraftsForReview(input: {
       (text(underlay.settlement_type) ?? 'invoice') !== 'invoice') continue
     if ((text(underlay.source_system) ?? '').includes('consumption_estimate')) {
       separateCustomers.add(customerId)
+      separateUnderlayIds.add(underlayId)
       continue
     }
     const grouped = groupedByCustomer.get(customerId) ?? []
@@ -784,6 +788,7 @@ export async function prepareInvoiceDraftsForReview(input: {
     if (group?.length !== 1) continue
     groupedByCustomer.delete(customerId)
     groupUnderlayIds.delete(String(group[0].id))
+    separateUnderlayIds.add(String(group[0].id))
   }
 
   for (const group of groupedByCustomer.values()) {
@@ -901,6 +906,7 @@ export async function prepareInvoiceDraftsForReview(input: {
         actorUserId: input.actorUserId ?? null,
         underlay,
         contract,
+        billedSeparately: separateUnderlayIds.has(underlayId),
         freezeMonth,
       })
       if (outcome === 'existing') alreadyPrepared += 1

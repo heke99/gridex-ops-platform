@@ -232,6 +232,26 @@ describe('a consolidated production invoice', () => {
     expect(await service(`public.gridex_invoice_file_credit_deductions_v2($1,$2,'file_export')`, [companyA, await singleInvoice(400, otherContract, false)])).not.toEqual(deductions)
   })
 
+  it('is refused once the preliminary invoice is settled against the measured consumption', async () => {
+    const source = readMigration('20261222998500_preliminary_invoice_reconciliation.sql')
+    const cut = (from: string, to: string) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)) + to.length)
+    await db.exec('create schema if not exists gridex_consumption_estimates')
+    await db.exec(cut('create function pg_temp.', '$patch$;') + cut('create function gridex_consumption_estimates.', '$body$;') + cut("select pg_temp.gridex_patch_v1('public.gridex_issue_group", ']);'))
+    const invoice = await draft()
+    const approval = await approve(invoice, await issue(invoice, 'G-SETTLED'))
+    const [{ id: original }] = await rows<{ id: string }>('select billing_underlay_id id from gridex_invoice_groups.sources where invoice_id=$1 limit 1', [invoice])
+    const pair = id(next += 1)
+    const settle = (company: string) => fixture(async () => { await db.query('delete from public.billing_underlays where id=$1', [pair])
+      await insert('public.billing_underlays', { id: pair, company_id: company, customer_id: customer, status: 'validated', underlay_year: 2026, underlay_month: 11, metadata: {},
+        source_system: 'consumption_estimate_reconciliation', payload: { reconciliation_of: original } }) })
+    await settle(companyA)
+    await expect(credit(approval)).rejects.toThrow('invoice_group_credit_already_reconciled')
+    await settle(companyB)
+    // Past that check: an earlier credit covers this invoice, so there is nothing left to credit.
+    await expect(credit(approval)).rejects.toThrow('invoice_group_credit_nothing_charged')
+    await fixture(async () => { await db.query('delete from public.billing_underlays where id=$1', [pair]) })
+  })
+
   it('leaves test invoices alone', async () => {
     const test = await draft({ environment: 'test' })
     const approvalInTest = await approve(test, await issue(test, 'T-1'))

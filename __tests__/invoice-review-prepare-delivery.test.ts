@@ -76,6 +76,7 @@ const fixtureSchema: Record<string, string[]> = {
         "settlement_type",
         "site_id",
         "source_meter_value_count",
+        "source_system",
         "status",
         "total_kwh",
         "underlay_month",
@@ -557,6 +558,20 @@ describe('invoice review for a held price timeline', () => {
         expect(state.calls).toHaveLength(1);
     });
 
+    it('invoices an estimated facility, and the only other one, separately instead of as a consolidated invoice', async () => {
+        const [first] = state.tables.billing_underlays;
+        Object.assign(first, { energy_direction: 'consumption', settlement_type: 'invoice', source_system: 'consumption_estimate' });
+        state.tables.customer_contracts[0].consolidated_invoice = true;
+        state.tables.customer_contracts.push({ ...state.tables.customer_contracts[0], id: 'contract-B', customer_site_id: 'site-B', site_id: 'site-B', metering_point_id: 'meter-B' });
+        state.tables.metering_points.push({ ...state.tables.metering_points[0], id: 'meter-B', customer_site_id: 'site-B', site_id: 'site-B' });
+        state.tables.contract_price_snapshots.push({ ...state.tables.contract_price_snapshots[0], id: 'price-B', contract_id: 'contract-B' });
+        state.tables.billing_underlays.push({ ...first, id: 'underlay-B', customer_contract_id: 'contract-B', customer_site_id: 'site-B',
+            metering_point_id: 'meter-B', contract_price_snapshot_id: 'price-B', source_system: 'normalized_metering_values' });
+        expect(await prepareInvoiceDraftsForReview({ companyId: 'company-A', billingMonth: '2026-11', environment: 'test', provider: 'file_export', actorUserId: 'actor-A' }))
+            .toMatchObject({ created: 2, failed: 0, errors: [] });
+        expect(state.calls.map(call => call.args.p_run.legacy_items[0]).map(item => [item.consolidated_invoice, item.consolidated_invoice_group_key]))
+            .toEqual([[false, 'underlay:underlay-A'], [false, 'underlay:underlay-B']]);
+    });
     it('keeps all members of an explicit group when one member is held for review', async () => {
         const ordinary = state.tables.billing_underlays[0];
         state.tables.customer_contracts.push({

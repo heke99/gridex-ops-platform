@@ -14,13 +14,13 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: createClient('http:/
     const url = new URL(String(input))
     if (url.origin !== 'http://127.0.0.1:54321' || options?.method !== 'GET') throw new Error('Unexpected lookup')
     if (url.pathname.endsWith('/metering_points')) {
-      return Response.json({ estimated_annual_consumption_kwh: null, customer_site_id: null, site_id: null })
+      return Response.json({ customer_id: 'customer', estimated_annual_consumption_kwh: null, customer_site_id: null, site_id: null })
     }
     if (!url.pathname.endsWith('/normalized_metering_values')) throw new Error('Unexpected table')
     const params = Object.fromEntries(url.searchParams)
     fixture.requests.push(params)
     expect(params).toMatchObject({
-      company_id: 'eq.company', metering_point_id: 'eq.point', revision_status: 'eq.current',
+      company_id: 'eq.company', customer_id: 'eq.customer', metering_point_id: 'eq.point', revision_status: 'eq.current',
     })
     const lower = params.period_end.slice(3), upper = params.period_start.slice(3)
     const after = /^\(period_start\.gt\.([^,]+),and\(period_start\.eq\.([^,]+),id\.gt\.([^,)]+)\)\)$/.exec(params.or ?? '')
@@ -41,7 +41,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: createClient('http:/
 const stepMs = 900_000
 const day = 24 * 60 * 60 * 1_000
 const start = Date.parse('2026-10-01T00:00:00.000Z')
-const input = { companyId: 'company', meteringPointId: 'point', windows: [{ start, end: start + stepMs }], stepMs }
+const input = { companyId: 'company', customerId: 'customer', meteringPointId: 'point', windows: [{ start, end: start + stepMs }], stepMs }
 
 beforeEach(() => {
   fixture.requests.length = 0

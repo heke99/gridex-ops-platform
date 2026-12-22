@@ -39,7 +39,7 @@ const input = {
   invoice: { id: 'i', customer_id: 'k', price_area_code: 'SE3', period_start: '2026-11-01', period_end: '2026-11-30' },
   underlay: { metering_point_id: 'mp', total_kwh: 1000, source_system: 'metering' },
   customer: { id: 'k', customer_type: 'private' }, site: { id: 's', facility_id: '735999100000000001' },
-  meteringPoint: { id: 'mp', grid_area_code: 'STH' }, contract: { id: 'c', contract_name: 'Rörligt', starts_at: '2026-01-01' },
+  meteringPoint: { id: 'mp', customer_id: 'k', grid_area_code: 'STH' }, contract: { id: 'c', contract_name: 'Rörligt', starts_at: '2026-01-01' },
 }
 beforeEach(() => {
   process.env.NEXT_PUBLIC_APP_URL = 'https://ops.example.invalid'
@@ -57,6 +57,28 @@ describe('at approval', () => {
     io.tables.customer_invoices.push({ ...io.tables.customer_invoices[0], total_kwh: 1 })
     const ambiguous = await invoiceLegalInformationAtApproval(input)
     expect(ambiguous?.lines.some(line => line.label === 'Samma period föregående år')).toBe(false)
+  })
+  it('gives the final invoice after a preliminary one the comparison and the preliminary one none, this year and next', async () => {
+    const compared = async (underlay: object) => (await invoiceLegalInformationAtApproval({ ...input, underlay: { ...input.underlay, ...underlay } }))
+      ?.lines.find(line => line.label === 'Samma period föregående år')?.text
+    const settled = (reconciliation_role: string) => ({ source_system: 'consumption_estimate_reconciliation', payload: { reconciliation_role } })
+    expect(await compared(settled('charge_final'))).toContain('500 kWh')
+    expect(await compared(settled('credit_preliminary'))).toBeUndefined()
+    expect(await compared({ source_system: 'consumption_estimate' })).toBeUndefined()
+    // Last year's month had a preliminary invoice, its credit and the final one: only the final one is the use.
+    const [last] = io.tables.customer_invoices
+    io.tables.customer_invoices.push({ ...last, billing_underlay_id: 'p', total_kwh: 800 }, { ...last, billing_underlay_id: 'c', total_kwh: -800 })
+    io.tables.billing_underlays.push({ id: 'p', company_id: 'A', metering_point_id: 'mp', source_system: 'consumption_estimate' },
+      { id: 'c', company_id: 'A', metering_point_id: 'mp', ...settled('credit_preliminary') })
+    expect(await compared({})).toContain('500 kWh')
+  })
+  it('never shows a former customer the new customer\'s yearly consumption', async () => {
+    io.information = { ...complete, company: { ...complete.company, averageConsumerKwhPerYear: 15000, averageUserBasis: 'Kundernas snitt' } }
+    const annual = async (customer_id: string) => JSON.stringify(await invoiceLegalInformationAtApproval({ ...input,
+      meteringPoint: { ...input.meteringPoint, customer_id, estimated_annual_consumption_kwh: 7777 }, site: { ...input.site, annual_consumption_kwh: 4321 } })).replace(/[\s\u00a0]/g, '')
+    expect(await annual('k')).toMatch(/7777/)
+    expect(await annual('ny')).not.toMatch(/7777/)
+    expect(await annual('ny')).toMatch(/4321/)
   })
   it('stops a production invoice with the reason and the place, but not a test invoice', async () => {
     io.information = { ...complete, energyMix: [], company: { ...complete.company, phone: null } }

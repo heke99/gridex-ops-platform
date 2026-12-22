@@ -6,7 +6,8 @@
 import fs from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { INVOICE_SNAPSHOT_COLUMNS } from '@/lib/billing/invoiceApprovalSnapshot'
+import { buildInvoiceApprovalSnapshot, INVOICE_SNAPSHOT_COLUMNS } from '@/lib/billing/invoiceApprovalSnapshot'
+import { meteringPointForCustomer } from '@/lib/billing/customerMeteringPoint'
 
 const MIGRATION = 'supabase/migrations/20261222281000_freeze_invoice_delivery_columns_at_approval.sql'
 /** QB25: the contract's notice period in days is frozen too (the application list has it). */
@@ -203,6 +204,20 @@ describe('FK-01 approval freezes the columns delivery is read from', () => {
     const stored = await db.query<{ item: unknown; invoice: unknown }>(`select i.metadata#>'{approval,invoice_snapshot,legal_information}' item,
       c.metadata#>'{approval,invoice_snapshot,legal_information}' invoice from public.invoice_export_items i join public.customer_invoices c on c.invoice_export_item_id=i.id where i.id=$1`, [item])
     expect(stored.rows[0]).toEqual({ item: legal, invoice: legal })
+  })
+
+  it('freezes the metering point\'s yearly consumption for its own customer only', async () => {
+    const source = fs.readFileSync('supabase/migrations/20261222998400_invoices_after_facility_takeover.sql', 'utf8')
+    const point = uuid(16)
+    await db.exec(`${extract(source, 'create function pg_temp.', '$patch$;')} ${extract(source, "select pg_temp.gridex_patch_v1('public.gridex_approve_invoice", ']);')}
+      alter table public.billing_underlays add metering_point_id uuid; alter table public.metering_points add customer_id uuid, add grid_area_code text, add estimated_annual_consumption_kwh numeric;
+      insert into public.metering_points values ('${point}','${companyA}','${customerB}','STH',7777); update public.billing_underlays set metering_point_id='${point}'`)
+    const row = { id: point, customer_id: customerB, grid_area_code: 'STH', estimated_annual_consumption_kwh: 7777 }
+    const section = (invoiceCustomer: string) => ({ metering_point: buildInvoiceApprovalSnapshot({ customer: { id: customer }, site: null, contract: null, distribution: null,
+      paymentTerms: { payment_days: null, basis: 'provider_config' }, meteringPoint: meteringPointForCustomer(row, invoiceCustomer) }).metering_point })
+    expect(section(customer).metering_point).toEqual({ id: point, grid_area_code: 'STH' })
+    await expect(approve(db, INVOICE_SNAPSHOT_COLUMNS, {}, section(customerB))).rejects.toThrow('invoice_approval_context_changed')
+    expect((await approve(db, INVOICE_SNAPSHOT_COLUMNS, {}, section(customer))).approved_now).toBe(true)
   })
 
   it('refuses a snapshot without the delivery columns (the previous lists)', async () => {

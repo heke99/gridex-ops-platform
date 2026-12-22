@@ -44,6 +44,9 @@ const left = async (table: string, key: string) => (await rows<{ k: string }>(`s
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await db.exec('set check_function_bodies = on')
+  // As on the platform: the retention objects have their own owner. The schema export does not carry it.
+  await db.exec(`alter schema gridex_ediel_retention owner to gridex_ediel_retention_owner;
+    alter function gridex_ediel_retention.finance_guard_v1_2a0dd5ac4e9330f1c07d8aae314f6f3b() owner to gridex_ediel_retention_owner;`)
   for (const file of ['20261222340000_store_preliminary_reconciliation_pair.sql', '20261222640000_meter_value_billed_once.sql', '20261222890200_final_invoice_watch_and_invoice_deadline_tasks.sql',
     '20261222891200_saved_invoice_and_credit_note_copies.sql', '20261222892000_estimated_consumption_invoicing.sql', '20261222892100_invoice_copy_and_estimate_retention.sql',
     '20261222965000_manual_invoice_lines.sql', '20261222998300_manual_invoice_line_retention.sql']) await db.exec(readMigration(file))

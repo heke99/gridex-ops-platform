@@ -86,6 +86,13 @@ async function db(input: RequestInfo | URL, init?: RequestInit) {
   expect(url.searchParams.get('company_id')).toBe(`eq.${company}`)
   let rows: Row[]
   if (table === 'customer_supply_periods') rows = []
+  // An open month: is the estimate price-locked or invoiced?
+  else if (table === 'pricing_runs') {
+    expect(url.searchParams.get('status')).toBe('eq.locked')
+    rows = []
+  } else if (table === 'customer_invoices' && url.searchParams.get('status') === 'neq.cancelled') {
+    rows = issuedInvoices.filter(() => url.searchParams.get('billing_underlay_id') === `eq.${oldId}`)
+  }
   else if (table === 'customer_invoices') {
     expect(url.searchParams.get('billing_underlay_id')).toBe(`eq.${oldId}`)
     expect(url.searchParams.get('customer_id')).toBe(`eq.${customer}`)

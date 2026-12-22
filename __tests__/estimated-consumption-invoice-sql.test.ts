@@ -75,6 +75,10 @@ async function rpc<T>(name: string, args: Row): Promise<T> {
   } finally { await db.exec(`reset role; select set_config('request.jwt.claims', '', false)`) }
 }
 
+const CREDITS = ['20261222282000_capway_credit_note_deduction_on_next_invoice.sql', '20261222330000_capway_credit_partial_carry_forward.sql', '20261222331000_capway_credit_release_on_cancel.sql',
+  '20261222332000_invoice_credit_deduction_amount_to_pay.sql', '20261222380000_credit_note_capped_at_amount_to_pay.sql', '20261222381000_customer_credit_balance_read.sql', '20261222641000_invoice_file_credit_deduction.sql',
+  '20261222660000_credit_deduction_all_delivery_paths.sql', '20261222690000_manual_credit_deduction_approval.sql', '20261222890300_consolidated_invoice_legal_information.sql',
+  '20261222890400_single_credit_note_preview_and_read.sql', '20261222890500_credit_guards_run_as_owner.sql', '20261222890700_group_invoice_credit_notes.sql']
 // The supply contract change and the takeover of a facility, which the last two build on.
 const LATER = ['20261222980000_supply_contract_change.sql', '20261222995300_contract_without_metering_point_follows_site.sql', '20261222990100_facility_takeover_after_previous_customer.sql',
   '20261222998400_invoices_after_facility_takeover.sql', '20261222998500_preliminary_invoice_reconciliation.sql']
@@ -82,7 +86,10 @@ const LATER = ['20261222980000_supply_contract_change.sql', '20261222995300_cont
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await db.exec('set check_function_bodies = on')
-  for (const file of ['20261222340000_store_preliminary_reconciliation_pair.sql', '20261222640000_meter_value_billed_once.sql', '20261222890200_final_invoice_watch_and_invoice_deadline_tasks.sql', '20261222892000_estimated_consumption_invoicing.sql', '20261222965000_manual_invoice_lines.sql', ...LATER]) await db.exec(readMigration(file))
+  // As on the platform: the retention objects have their own owner. The schema export does not carry it.
+  await db.exec(`alter schema gridex_ediel_retention owner to gridex_ediel_retention_owner;
+    alter function gridex_ediel_retention.finance_guard_v1_2a0dd5ac4e9330f1c07d8aae314f6f3b() owner to gridex_ediel_retention_owner;`)
+  for (const file of ['20261222340000_store_preliminary_reconciliation_pair.sql', '20261222640000_meter_value_billed_once.sql', '20261222890200_final_invoice_watch_and_invoice_deadline_tasks.sql', ...CREDITS, '20261222892000_estimated_consumption_invoicing.sql', '20261222965000_manual_invoice_lines.sql', ...LATER]) await db.exec(readMigration(file))
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid
     where p.proname = 'capture_v1' and p.pronamespace = 'gridex_correction_process'::regnamespace`)
   for (const [file, table] of [['20261001070000_ediel_finance_copy_class_retention.sql', 'finance_class_catalog'], ['20261001071000_ediel_invoice_file_copy_class_retention.sql', 'invoice_file_catalog']]) {
@@ -377,7 +384,7 @@ describe('a metering point with a new customer', () => {
       await insert('public.customer_sites', { id: newSite, company_id: A, customer_id: newcomer, annual_consumption_kwh: 3000, created_at: now.toISOString(), updated_at: now.toISOString() })
       await db.exec(`update public.customer_sites set annual_consumption_kwh = 9000 where id = '${site}';
         update public.metering_points set customer_id = '${newcomer}', site_id = '${newSite}', customer_site_id = '${newSite}', estimated_annual_consumption_kwh = 1200 where id = '${point}';
-        update public.customer_supply_periods set status = 'ended', end_date = '${first}', actual_end_date = '${first}' where id = '${supply}'`)
+        update public.customer_supply_periods set status = 'ended', end_date = '${first}', actual_end_date = '${first}', market_end_at = '${second}'::timestamp at time zone 'Europe/Stockholm' where id = '${supply}'`)
       await insert('public.metering_point_handovers', { id: id(62), company_id: A, metering_point_id: point, previous_customer_id: customer, previous_site_id: site, new_customer_id: newcomer, new_site_id: newSite, effective_date: second, created_at: now.toISOString() })
       await insert('public.customer_supply_periods', { id: id(63), company_id: A, customer_id: newcomer, metering_point_id: point, status: 'active', start_date: second, source: 'manual', created_at: now.toISOString(), updated_at: now.toISOString() })
       for (const [n, owner] of [customer, newcomer].entries()) await insert('public.customer_legal_records', { id: id(64 + n), company_id: A, customer_id: owner, metering_point_id: point, kind: 'final_invoice_watch', occurred_on: n ? day(-1) : first, due_by: day(10), details: {}, legal_basis: 'ellagen', created_at: now.toISOString() })
@@ -407,7 +414,7 @@ describe('a metering point with a new customer', () => {
     } finally {
       await fixture(() => db.exec(`delete from public.customer_legal_records where id in ('${id(64)}','${id(65)}'); delete from public.billing_underlays; delete from public.customer_supply_periods where id = '${id(63)}'; delete from public.metering_point_handovers;
         update public.metering_points set customer_id = '${customer}', site_id = '${site}', customer_site_id = '${site}', estimated_annual_consumption_kwh = 12000 where id = '${point}';
-        update public.customer_supply_periods set status = 'active', end_date = null, actual_end_date = null where id = '${supply}'; delete from public.customer_sites where id = '${newSite}'; delete from public.customers where id = '${newcomer}'`))
+        update public.customer_supply_periods set status = 'active', end_date = null, actual_end_date = null, market_end_at = null where id = '${supply}'; delete from public.customer_sites where id = '${newSite}'; delete from public.customers where id = '${newcomer}'`))
     }
   }, 60_000)
 
@@ -420,7 +427,7 @@ describe('a metering point with a new customer', () => {
       await fixture(async () => {
         await db.exec('alter table public.customer_supply_contract_changes disable trigger all')
         for (const { sql } of await rows<{ sql: string }>(`select format('alter table public.customer_supply_contract_changes alter column %I drop not null', attname) as sql from pg_attribute where attrelid = 'public.customer_supply_contract_changes'::regclass and attnum > 0 and attnotnull and attname <> 'id'`)) await db.exec(sql)
-        await insert('public.customer_supply_contract_changes', { id: id(70), company_id: A, customer_id: customer, new_contract_id: contract, metering_point_id: point, status: 'applied', created_at: now.toISOString(), updated_at: now.toISOString() })
+        await insert('public.customer_supply_contract_changes', { id: id(70), company_id: A, customer_id: customer, new_contract_id: contract, metering_point_id: point, status: 'applied', effective_on: DELIVERY, closed_period_id: supply, market_image: {}, previous_image: {}, applied_image: {}, applied_at: now.toISOString(), created_at: now.toISOString(), updated_at: now.toISOString() })
       })
       expect(await bill()).toMatchObject({ readyForPricing: 1 })
     } finally { await fixture(() => db.exec(`delete from public.customer_supply_contract_changes; update public.customer_contracts set metering_point_id = '${point}' where id = '${contract}'`)) }

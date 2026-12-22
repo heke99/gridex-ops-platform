@@ -173,6 +173,38 @@ describe('migration 20261222300000: a consolidated invoice never carries an invo
     await other.close()
   })
 
+  it('accepts a former customer\'s facility after a takeover and refuses estimated consumption', async () => {
+    const [helper, statements] = ['20261222998400_invoices_after_facility_takeover.sql', '20261222998500_preliminary_invoice_reconciliation.sql'].map(file => {
+      const source = readFileSync(`supabase/migrations/${file}`, 'utf8')
+      const start = source.indexOf("select pg_temp.gridex_patch_v1('public.gridex_prepare_consolidated_invoice_v1(")
+      return [source.slice(source.indexOf('create function pg_temp.'), source.indexOf('$patch$;') + 8), source.slice(start, source.indexOf(']);', start) + 3)]
+    }).reduce((all, [create, patch]) => [create, all[1] + patch], ['', ''])
+    const takeover = readFileSync('supabase/migrations/20261222990100_facility_takeover_after_previous_customer.sql', 'utf8')
+    const siteOf = takeover.indexOf('CREATE OR REPLACE FUNCTION gridex_private.metering_point_site_for_customer_v1(')
+    await db.exec(`CREATE SCHEMA gridex_private; ALTER TABLE public.billing_underlays ADD source_system text;
+      CREATE TABLE public.metering_point_handovers(id uuid DEFAULT gen_random_uuid(), company_id uuid, metering_point_id uuid, previous_customer_id uuid,
+        previous_site_id uuid, created_at timestamptz DEFAULT now()); ${takeover.slice(siteOf, takeover.indexOf('$function$;', siteOf) + 11)}`)
+    const takenOver = async () => {
+      await seed([])
+      await db.query(`UPDATE public.metering_points SET customer_id=$1, site_id=$2, customer_site_id=$2 WHERE id=$3`, [actor, runs[0], points[0]])
+    }
+    const handover = (site: string, previous = customer) => db.query(`INSERT INTO public.metering_point_handovers(company_id,metering_point_id,previous_customer_id,previous_site_id)
+      VALUES ($1,$2,$3,$4)`, [companyA, points[0], previous, site])
+    await takenOver(); await handover(sites[0])
+    await expect(prepare()).rejects.toMatchObject({ message: 'invoice_group_site_mismatch' })
+    await db.exec(helper + statements)
+    await expect(prepare()).rejects.toMatchObject(feeAccepted)
+    for (const [site, previous] of [[sites[1], customer], [sites[0], actor]]) { // another facility, or never this customer's
+      await db.exec('TRUNCATE public.metering_point_handovers'); await handover(site, previous)
+      await expect(prepare()).rejects.toMatchObject({ message: 'invoice_group_site_mismatch' })
+    }
+    for (const source of ['consumption_estimate', 'consumption_estimate_reconciliation']) {
+      await seed([])
+      await db.query('UPDATE public.billing_underlays SET source_system=$2 WHERE id=$1', [underlays[1], source])
+      await expect(prepare()).rejects.toMatchObject({ message: 'invoice_group_estimate_billed_separately', code: '23514' })
+    }
+  })
+
   it('keeps the preparation function security definer', async () => {
     const result = await db.query<{ definer: boolean }>(`SELECT prosecdef definer FROM pg_proc
       WHERE oid='public.gridex_prepare_consolidated_invoice_v1(uuid,uuid,text,text,text,uuid,jsonb)'::regprocedure`)

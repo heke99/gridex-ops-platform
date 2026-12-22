@@ -38,6 +38,7 @@ const LOGIN_CONFLICT: Entry = {
 const UNDERLAY_CHANGED: Entry = { message: 'Underlaget sparades inte: mätvärdena ändrades medan det skapades. Skapa underlaget igen.', ...UNDERLAYS }
 const METER_VALUES_OUTSIDE: Entry = { message: 'Underlaget sparades inte: ett mätvärde ligger utanför kundens leveransperiod. Kontrollera leveransens start och slut på kundkortet och skapa underlaget igen.', ...UNDERLAYS }
 const METER_VALUE_WITHOUT_SOURCE: Entry = { message: 'Underlaget sparades inte: ett mätvärde saknar koppling till meddelandet från nätägaren eller till leveransen. Hämta in mätvärdet igen och skapa underlaget på nytt.', ...UNDERLAYS }
+const ALREADY_RECONCILED = 'Fakturan krediterades inte: den är redan avstämd mot uppmätt förbrukning och krediteras i avstämningen. En kreditnota till skulle ge kunden pengarna två gånger.'
 const RECONCILE_AGAIN: Entry = { message: 'Avstämningen gjordes inte: ett underlag för samma period har ändrats eller redan skapats. Skapa månadens underlag igen, så prövas avstämningen på nytt.', ...UNDERLAYS }
 const PARTNER_NOT_SENT = 'Fakturan skickades inte: innehållet stämmer inte med den godkända fakturan. Bered och godkänn fakturan på nytt.'
 const DEDUCTION_CHANGED = 'Kreditnotornas avdrag ändrades före utskicket. Fakturan skickades inte och kan skickas igen.'
@@ -207,11 +208,15 @@ const REFUSALS: Record<string, Entry> = {
   // Reconciliation of a preliminary invoice against the measured consumption
   preliminary_reconciliation_invoice_already_credited: 'Avstämningen gjordes inte: den preliminära fakturan är redan krediterad. Fakturera den uppmätta förbrukningen utan ny kreditering.',
   preliminary_reconciliation_month_open: { message: 'Avstämningen gjordes inte: månaden är inte låst. Lås månaden, eller skapa underlaget igen med mätvärdena.', ...BILLING },
-  preliminary_reconciliation_invoice_invalid: 'Avstämningen gjordes inte: den preliminära fakturan är inte utfärdad som en egen faktura. En samlingsfaktura stäms av för hand genom kreditering och ny faktura.',
+  preliminary_reconciliation_invoice_invalid: 'Avstämningen gjordes inte: den preliminära fakturan är inte utfärdad som en egen faktura. Utfärda den preliminära fakturan först och skapa sedan underlaget igen.',
   preliminary_reconciliation_invoice_lines_required: 'Avstämningen gjordes inte: raderna på den preliminära fakturan stämmer inte med fakturans summa. Kontrollera fakturan och kreditera den för hand.',
   preliminary_reconciliation_original_invalid: { message: 'Avstämningen gjordes inte: underlaget bygger inte på en uppskattad förbrukning.', ...UNDERLAYS },
   preliminary_reconciliation_charge_invalid: RECONCILE_AGAIN,
   preliminary_reconciliation_conflict: RECONCILE_AGAIN,
+
+  single_invoice_credit_already_reconciled: ALREADY_RECONCILED,
+  invoice_group_credit_already_reconciled: ALREADY_RECONCILED,
+  invoice_group_estimate_billed_separately: 'Samlingsfakturan bereddes inte: en anläggning faktureras på uppskattad förbrukning och får en egen faktura. Bered fakturorna igen.',
 
   // Issuing and sending an invoice
   single_invoice_lines_source_missing: { message: 'Fakturan utfärdades inte: den saknar koppling till sin prisberäkning, så fakturaraderna kan inte skapas. Bered fakturan på nytt.', ...BILLING },
