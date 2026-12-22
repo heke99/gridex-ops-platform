@@ -19,6 +19,7 @@ import type {
   MeteringPointInput,
   PriceAreaLocalityInput,
 } from "@/lib/masterdata/validators";
+import { METER_POINT_ID_REQUIRED_MESSAGE } from "@/lib/masterdata/validators";
 
 async function getActorId(supabase: SupabaseClient): Promise<string | null> {
   const {
@@ -644,23 +645,26 @@ export async function saveMeteringPoint(
   supabase: SupabaseClient,
   input: MeteringPointInput,
 ): Promise<MeteringPointRow> {
+  // r443: prod håller metering_point_id NOT NULL; mätpunkts-id krävs och skrivs i båda
+  // identitetsfälten.
+  const meterPointId = input.meter_point_id?.trim();
+  if (!meterPointId) throw new Error(METER_POINT_ID_REQUIRED_MESSAGE);
   const actorId = await getActorId(supabase);
 
   const payload = {
     company_id: input.company_id,
     customer_id: input.customer_id,
     site_id: input.site_id,
-    meter_point_id: input.meter_point_id,
+    meter_point_id: meterPointId,
+    metering_point_id: meterPointId,
     site_facility_id: input.site_facility_id,
     ediel_reference: input.ediel_reference,
     status: input.status,
     measurement_type: input.measurement_type,
     reading_frequency: input.reading_frequency,
     grid_owner_id: input.grid_owner_id,
-    data_quality_status:
-      !input.meter_point_id || !input.grid_owner_id ? "incomplete" : "complete",
-    verification_status:
-      !input.meter_point_id || !input.grid_owner_id ? "pending" : "verified",
+    data_quality_status: !input.grid_owner_id ? "incomplete" : "complete",
+    verification_status: !input.grid_owner_id ? "pending" : "verified",
     price_area_code: input.price_area_code,
     start_date: input.start_date,
     end_date: input.end_date,

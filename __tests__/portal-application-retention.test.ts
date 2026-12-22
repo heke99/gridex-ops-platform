@@ -245,7 +245,7 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
       values ('${A}','${cust(6)}','GDPR18-20261201-ABCDEF01','active','controller','customer','legal_claims_of_subject',
         'Kunden har aviserat rättsligt anspråk','{support_attachments}','{communications}',now(),'${actor}',current_date+30,'${actor}');`)
     const account = (id: number, n: number, company = A) =>
-      `insert into public.customer_portal_accounts (id, company_id, customer_id, status, is_active) values ('${rec(id)}','${company}','${cust(n)}','active',true);`
+      `insert into public.customer_portal_accounts (id, company_id, customer_id, status, is_active, match_method) values ('${rec(id)}','${company}','${cust(n)}','active',true,'gridex_web_auth_user_auto_link');`
     const identity = (id: number, n: number, company = A) =>
       `insert into public.customer_portal_identities (id, company_id, customer_id, provider, status, match_strength) values ('${rec(id)}','${company}','${cust(n)}','external','active','strong');`
     await db.exec(account(1, 1) + identity(2, 1) + account(3, 2) + account(4, 3) + account(5, 4) + account(6, 8, B) + identity(7, 8, B)

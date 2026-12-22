@@ -93,9 +93,9 @@ describe('GDPR-RESTRICT-02: kommunikation', () => {
 describe('GDPR-RESTRICT-02: exporter och Ediel', () => {
   it('stoppar partnerexport', async () => {
     await restrict(restrictedCustomer, ['partner_export'])
-    await expect(run(`insert into public.partner_exports(company_id, customer_id, target_system) values($1, $2, 'partner')`,
+    await expect(run(`insert into public.partner_exports(company_id, customer_id, target_system, adapter_key, payload_version) values($1, $2, 'partner', 'gridex_billing_partner_v1', 'partner_export_v4c')`,
       [company, restrictedCustomer])).rejects.toMatchObject({ ...refused, detail: 'partner_export' })
-    await expect(run(`insert into public.partner_exports(company_id, customer_id, target_system) values($1, $2, 'partner')`,
+    await expect(run(`insert into public.partner_exports(company_id, customer_id, target_system, adapter_key, payload_version) values($1, $2, 'partner', 'gridex_billing_partner_v1', 'partner_export_v4c')`,
       [company, freeCustomer])).resolves.toBeTruthy()
   })
 
@@ -112,12 +112,12 @@ describe('GDPR-RESTRICT-02: exporter och Ediel', () => {
 
   it('stoppar Ediel-utkö för meddelanden om kunden', async () => {
     await restrict(restrictedCustomer, ['ediel_outbound'])
-    const message = await db.query<{ id: string }>(`insert into public.ediel_messages(company_id, customer_id, direction, message_family)
-      values($1, $2, 'outbound', 'PRODAT') returning id`, [company, restrictedCustomer])
+    const message = await db.query<{ id: string }>(`insert into public.ediel_messages(company_id, customer_id, direction, message_family, message_code)
+      values($1, $2, 'outbound', 'PRODAT', 'Z13') returning id`, [company, restrictedCustomer])
     await expect(run(`insert into public.ediel_outbox(company_id, ediel_message_id, lock_key) values($1, $2, 'lk-1')`,
       [company, message.rows[0].id])).rejects.toMatchObject({ ...refused, detail: 'ediel_outbound' })
-    const free = await db.query<{ id: string }>(`insert into public.ediel_messages(company_id, customer_id, direction, message_family)
-      values($1, $2, 'outbound', 'PRODAT') returning id`, [company, freeCustomer])
+    const free = await db.query<{ id: string }>(`insert into public.ediel_messages(company_id, customer_id, direction, message_family, message_code)
+      values($1, $2, 'outbound', 'PRODAT', 'Z13') returning id`, [company, freeCustomer])
     await expect(run(`insert into public.ediel_outbox(company_id, ediel_message_id, lock_key) values($1, $2, 'lk-2')`,
       [company, free.rows[0].id])).resolves.toBeTruthy()
   })

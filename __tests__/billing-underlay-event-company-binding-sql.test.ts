@@ -12,6 +12,8 @@ const underlay = '33333333-3333-4333-8333-333333333333'
 const otherUnderlay = '44444444-4444-4444-8444-444444444444'
 const event = '55555555-5555-4555-8555-555555555555'
 const legacyEvent = '66666666-6666-4666-8666-666666666666'
+const customer = '77777777-7777-4777-8777-777777777777'
+const otherCustomer = '88888888-8888-4888-8888-888888888888'
 const constraint = 'billing_underlay_events_company_underlay_fk'
 type EventRow = { id: string; company_id: string; billing_underlay_id: string | null }
 let db: PGlite
@@ -84,7 +86,8 @@ describe('billing underlay event company binding', () => {
   beforeEach(async () => {
     await db.exec('begin')
     await db.query('insert into public.companies(id) values($1),($2)', [company, otherCompany])
-    await db.query('insert into public.billing_underlays(id,company_id) values($1,$2),($3,$4)', [underlay, company, otherUnderlay, otherCompany])
+    await db.query('insert into public.billing_underlays(id,company_id,customer_id) values($1,$2,$5),($3,$4,$6)',
+      [underlay, company, otherUnderlay, otherCompany, customer, otherCustomer])
     // Existing rows are deliberately not repaired or certified by a NOT VALID FK.
     await db.query(`insert into public.billing_underlay_events(id,company_id,billing_underlay_id,event_type)
       values($1,$2,$3,'historical_fixture')`, [legacyEvent, company, otherUnderlay])

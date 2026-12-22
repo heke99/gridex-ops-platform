@@ -55,8 +55,8 @@ async function fixture(){
   // Public disposable route/profile inputs only, as in existing raw-scope
   // acceptance. Canonical ACK readiness/authority are actual owner outputs.
   const routeId=randomUUID(),profileId=randomUUID(),smtp=edielSmtpConfig()
-  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,is_active,target_email)
-    VALUES(${literal(routeId)},${literal(f.companyId)},'Synthetic M ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test',true,'recipient@example.invalid');
+  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email)
+    VALUES(${literal(routeId)},${literal(f.companyId)},'Synthetic M ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test','ediel',true,'recipient@example.invalid');
     INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,payload_format,transport_security_mode,smtp_to,receiver_email,mailbox,smtp_host,smtp_port)
     VALUES(${literal(profileId)},${literal(f.companyId)},${literal(routeId)},'Synthetic M ACK profile','test','edifact',${literal(f.sender)},${literal(f.receiver)},'23-DDQ-PRODAT',true,true,'edifact','unencrypted','recipient@example.invalid','recipient@example.invalid',${literal(smtp.from)},${literal(smtp.host)},${literal(smtp.port)});`)
   const reviewer=await createBilateralSourceOperator(f.companyId,[...bilateralSourceOperatorPermissions,'communication.send','metering.read','metering.write','ediel_testing.write'])

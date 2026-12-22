@@ -188,10 +188,10 @@ export async function createZ01SupplierNativeFixture(variant: 'L' | 'LK', provid
       WHERE id=${literal(f.siteId)} AND company_id=${literal(f.companyId)};
     UPDATE public.grid_owners SET platform_market_actor_id=${literal(f.marketActorId)}
       WHERE id=${literal(f.gridId)} AND company_id=${literal(f.companyId)};
-    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,is_active,target_email,route_type,auth_config)
-      VALUES(${literal(z01RouteId)},${literal(f.companyId)},'Synthetic Z01 customer data route','customer_masterdata',${literal(f.gridId)},'bilateral_test',true,
+    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email,route_type,auth_config)
+      VALUES(${literal(z01RouteId)},${literal(f.companyId)},'Synthetic Z01 customer data route','customer_masterdata',${literal(f.gridId)},'bilateral_test','ediel',true,
         ${literal(registry.source.wire.address)},'ediel_partner',jsonb_build_object('platform_actor_route_id',${literal(registry.source.routeId)})),
-      (${literal(ackRouteId)},${literal(f.companyId)},'Synthetic Z01 reply ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test',true,'recipient@example.invalid','ediel_partner','{}');
+      (${literal(ackRouteId)},${literal(f.companyId)},'Synthetic Z01 reply ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test','ediel',true,'recipient@example.invalid','ediel_partner','{}');
     INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,
       sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,payload_format,transport_security_mode,
       smtp_to,receiver_email,mailbox,smtp_host,smtp_port,message_family,business_code,message_code,receiver_source,transport_type,receiver_sub_address,metadata)

@@ -132,11 +132,13 @@ describe('20261208550000 supplier switch fullmakt send gate', () => {
       await seed(db, 'public.customers', { id: customer, company_id: COMPANY, customer_type: 'private', personal_number: personalNumber })
     }
     for (const site of [SITE, OTHER_SITE]) await seed(db, 'public.customer_sites', { id: site, company_id: COMPANY, customer_id: CUSTOMER })
-    await seed(db, 'public.metering_points', { id: POINT_A, company_id: COMPANY, customer_id: CUSTOMER, site_id: SITE, customer_site_id: SITE })
-    await seed(db, 'public.metering_points', { id: POINT_B, company_id: COMPANY, customer_id: CUSTOMER, site_id: SITE, customer_site_id: SITE })
-    await seed(db, 'public.metering_points', { id: FOREIGN_POINT, company_id: OTHER_COMPANY, customer_id: OTHER_CUSTOMER, site_id: SITE, customer_site_id: SITE })
-    await seed(db, 'public.metering_points', { id: CUSTOMERLESS_POINT, company_id: COMPANY, customer_id: null, site_id: SITE, customer_site_id: SITE })
-    await seed(db, 'public.metering_points', { id: CUSTOMER_SITE_POINT, company_id: COMPANY, customer_id: CUSTOMER, site_id: null, customer_site_id: SITE })
+    // Varje mätpunkt har sitt eget mätpunkts-id och en anläggning (NOT NULL i prod). Punkten som bara
+    // länkas via customer_site_id ligger med site_id på kundens andra anläggning.
+    await seed(db, 'public.metering_points', { id: POINT_A, company_id: COMPANY, customer_id: CUSTOMER, site_id: SITE, customer_site_id: SITE, metering_point_id: '735999000000001101' })
+    await seed(db, 'public.metering_points', { id: POINT_B, company_id: COMPANY, customer_id: CUSTOMER, site_id: SITE, customer_site_id: SITE, metering_point_id: '735999000000001102' })
+    await seed(db, 'public.metering_points', { id: FOREIGN_POINT, company_id: OTHER_COMPANY, customer_id: OTHER_CUSTOMER, site_id: SITE, customer_site_id: SITE, metering_point_id: '735999000000001103' })
+    await seed(db, 'public.metering_points', { id: CUSTOMERLESS_POINT, company_id: COMPANY, customer_id: null, site_id: SITE, customer_site_id: SITE, metering_point_id: '735999000000001111' })
+    await seed(db, 'public.metering_points', { id: CUSTOMER_SITE_POINT, company_id: COMPANY, customer_id: CUSTOMER, site_id: OTHER_SITE, customer_site_id: SITE, metering_point_id: '735999000000001112' })
     await seed(db, 'public.customer_contracts', { id: CONTRACT, company_id: COMPANY, customer_id: CUSTOMER, site_id: SITE,
       customer_site_id: SITE, metering_point_id: POINT_A, status: 'signed' })
     await db.exec(`set session_replication_role = origin`)
@@ -201,7 +203,7 @@ describe('20261208550000 supplier switch fullmakt send gate', () => {
     // As switchReadiness loads them: the site's points by site_id, and the points linked by either column.
     const listed = [point(POINT_A, CUSTOMER, SITE, SITE), point(POINT_B, CUSTOMER, SITE, SITE), point(CUSTOMERLESS_POINT, null, SITE, SITE),
       point(FOREIGN_POINT, OTHER_CUSTOMER, SITE, SITE, OTHER_COMPANY)] as unknown as MeteringPointRow[]
-    const linked = [...listed, point(CUSTOMER_SITE_POINT, CUSTOMER, null, SITE)] as unknown as MeteringPointRow[]
+    const linked = [...listed, point(CUSTOMER_SITE_POINT, CUSTOMER, OTHER_SITE, SITE)] as unknown as MeteringPointRow[]
     const results = []
     for (const pointId of [POINT_A, CUSTOMERLESS_POINT, CUSTOMER_SITE_POINT, FOREIGN_POINT]) {
       const row = fullmakt({ metering_point_id: pointId })

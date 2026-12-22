@@ -414,6 +414,8 @@ ROLLBACK;`)
 describe('ACK reference lookups use reference-leading indexes (A-KVITTENSUPPSLAG-INDEX)',()=>{
  it('EXPLAIN uses the new indexes for the business-reference, cross-tenant message and outbound-request lookups',()=>{
   const first=randomUUID(),second=randomUUID(),n=4000,run=tag()
+  // Every outbound request belongs to a customer of its company (customer_id is NOT NULL in production).
+  const firstCustomer=randomUUID(),secondCustomer=randomUUID()
   const columns=['interchange_reference','transaction_reference','external_reference','correlation_reference',
    'original_message_id','original_transaction_id','message_reference','bgm_reference'] as const
   const sparse=(column:string)=>column.startsWith('original')||column==='correlation_reference'
@@ -446,8 +448,8 @@ INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_st
 INSERT INTO public.ediel_business_references(company_id,reference_type,reference_value,message_family,business_object_type,business_object_id)
  SELECT CASE WHEN n%2=0 THEN ${lit(first)}::uuid ELSE ${lit(second)}::uuid END,CASE WHEN n%2=0 THEN 'UNB' ELSE 'BGM' END,${lit(`${run}-BR`)}||n,'UTILTS','synthetic',gen_random_uuid()
  FROM generate_series(1,${n}) n;
-INSERT INTO public.outbound_requests(company_id,request_type,external_reference,dispatch_batch_key)
- SELECT CASE WHEN n%2=0 THEN ${lit(first)}::uuid ELSE ${lit(second)}::uuid END,'synthetic_query_plan',${lit(`${run}-OX`)}||n,${lit(`${run}-DB`)}||(n/10)
+INSERT INTO public.outbound_requests(company_id,customer_id,request_type,external_reference,dispatch_batch_key)
+ SELECT CASE WHEN n%2=0 THEN ${lit(first)}::uuid ELSE ${lit(second)}::uuid END,CASE WHEN n%2=0 THEN ${lit(firstCustomer)}::uuid ELSE ${lit(secondCustomer)}::uuid END,'synthetic_query_plan',${lit(`${run}-OX`)}||n,${lit(`${run}-DB`)}||(n/10)
  FROM generate_series(1,${n}) n;
 SET LOCAL session_replication_role=origin;
 ANALYZE public.ediel_messages;ANALYZE public.ediel_business_references;ANALYZE public.outbound_requests;

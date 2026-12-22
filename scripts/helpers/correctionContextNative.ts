@@ -1,6 +1,6 @@
 import {nativeActorRoleSql} from './ediel-normal-switch-native-fixture'
 import {execFileSync} from 'node:child_process'
-import {randomUUID} from 'node:crypto'
+import {randomInt,randomUUID} from 'node:crypto'
 import {expect} from 'vitest'
 import {closureFixture} from '../../__tests__/helpers/closureWireFixtures'
 import {supabaseService} from '@/lib/supabase/service'
@@ -13,6 +13,21 @@ export function sql<T>(query:string):T{
  return out?JSON.parse(out) as T:undefined as T
 }
 export const raw=()=>closureFixture({reason:'Z24'}).wire
+/** A supplier switch request always has a customer, a site, a metering point and an
+ * incoming supplier (all NOT NULL in production). Inserts a site and a metering point
+ * (and the customer unless one is given) for the tenant; the incoming supplier of a
+ * switch to us is the tenant itself, as the admin switch action writes it. */
+export function seedSwitchParties(companyId:string,existingCustomerId?:string){
+ const customerId=existingCustomerId??randomUUID(),siteId=randomUUID(),pointId=randomUUID()
+ const meteringPointId=`735999${randomInt(1e11,1e12)}`
+ sql(`${existingCustomerId?'':`INSERT INTO public.customers(id,company_id,first_name,last_name)
+  VALUES(${literal(customerId)},${literal(companyId)},'Synthetic','Switch');`}
+ INSERT INTO public.customer_sites(id,company_id,customer_id,site_name)
+  VALUES(${literal(siteId)},${literal(companyId)},${literal(customerId)},'Synthetic switch site');
+ INSERT INTO public.metering_points(id,company_id,customer_id,site_id,meter_point_id,metering_point_id)
+  VALUES(${literal(pointId)},${literal(companyId)},${literal(customerId)},${literal(siteId)},${literal(meteringPointId)},${literal(meteringPointId)});`)
+ return {customerId,siteId,pointId,incomingSupplierSql:`(SELECT name FROM public.companies WHERE id=${literal(companyId)})`}
+}
 export const project=(wire:string)=>sql<Record<string,unknown>>(`SELECT gridex_received_sources.correction_wire_observation_v1(${literal(wire)});`)
 export async function seed(wire=raw()){
  const companyId=randomUUID(),actorUserId=randomUUID(),sourceMessageId=randomUUID()

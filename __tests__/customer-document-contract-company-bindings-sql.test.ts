@@ -103,7 +103,8 @@ describe('customer document contract company bindings', () => {
     await db.exec('begin')
     await db.query('insert into public.companies(id) values($1),($2)', [company, otherCompany])
     await db.query('insert into public.customers(id,company_id) values($1,$2),($3,$4)', [customer, company, otherCustomer, otherCompany])
-    await db.query('insert into public.customer_contracts(id,company_id) values($1,$2),($3,$2),($4,$5)', [contract, company, secondContract, otherContract, otherCompany])
+    await db.query('insert into public.customer_contracts(id,company_id,customer_id) values($1,$2,$6),($3,$2,$6),($4,$5,$7)',
+      [contract, company, secondContract, otherContract, otherCompany, customer, otherCustomer])
     // Preserve an existing mismatched row; neither forward certifies old data.
     await db.query(`insert into public.customer_documents(id,company_id,customer_id,contract_id,customer_contract_id)
       values($1,$2,$3,$4,$4)`, [legacyDocument, company, customer, otherContract])

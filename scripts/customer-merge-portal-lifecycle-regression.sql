@@ -32,17 +32,17 @@ BEGIN
         (ambiguous_c,tenant,'PM-6','Ambiguous source','private','active');
   INSERT INTO public.customer_sites(id,company_id,customer_id,site_name,site_type,status,country)
   VALUES(fixture_site,tenant,source_c,'Source site','consumption','active','SE');
-  INSERT INTO public.metering_points(company_id,customer_id,site_id) VALUES(tenant,source_c,fixture_site);
+  INSERT INTO public.metering_points(company_id,customer_id,site_id,metering_point_id) VALUES(tenant,source_c,fixture_site,'735999000000000035');
   INSERT INTO public.grid_owner_information_requests(company_id,customer_id,customer_site_id) VALUES(tenant,source_c,fixture_site);
   INSERT INTO public.customer_cases(id,company_id,customer_id,title) VALUES(case_id,tenant,source_c,'Existing support');
   INSERT INTO public.customer_case_events(company_id,customer_id,customer_case_id,event_type,message,payload)
   VALUES(tenant,source_c,case_id,'support_customer_message','Prior message','{"visibility":"customer"}');
   INSERT INTO public.customer_case_attachments(id,company_id,customer_id,customer_case_id,public_reference,file_name,detected_mime_type,byte_size,sha256,storage_path,visibility,uploaded_by_kind,scan_status)
   VALUES(attachment_id,tenant,source_c,case_id,'support_attachment_mergefixture0001','previous.pdf','application/pdf',20,repeat('a',64),'unchanged/source/previous.pdf','customer','customer','released');
-  INSERT INTO public.customer_portal_accounts(id,company_id,customer_id,portal_user_id,role,status,is_active,verified_identity_snapshot)
-  VALUES(account_id,tenant,source_c,user_a,'viewer',' active ',true,'{"original_customer":"source"}'),
-        (gen_random_uuid(),tenant,primary_c,user_b,'billing','active',true,'{}'),
-        (gen_random_uuid(),tenant,source_c,blocked_user,'owner','disabled',false,'{}');
+  INSERT INTO public.customer_portal_accounts(id,company_id,customer_id,portal_user_id,role,status,is_active,verified_identity_snapshot,match_method)
+  VALUES(account_id,tenant,source_c,user_a,'viewer',' active ',true,'{"original_customer":"source"}','gridex_web_auth_user_auto_link'),
+        (gen_random_uuid(),tenant,primary_c,user_b,'billing','active',true,'{}','gridex_web_auth_user_auto_link'),
+        (gen_random_uuid(),tenant,source_c,blocked_user,'owner','disabled',false,'{}','gridex_web_auth_user_auto_link');
   INSERT INTO public.customer_portal_identities(id,company_id,customer_id,provider,external_customer_id,auth_user_id,customer_portal_user_id,status,match_strength)
   VALUES(identity_id,tenant,source_c,'gridex_website','web-source',user_a,user_a,'active','strong'),
         (gen_random_uuid(),tenant,primary_c,'gridex_website','web-primary',user_b,user_b,'active','strong'),
@@ -121,8 +121,8 @@ BEGIN
 
   -- Legacy OPS subjects remain a different namespace. A real unique collision aborts;
   -- no delete, role promotion or selecting an active row over a blocked row is allowed.
-  INSERT INTO public.customer_portal_accounts(company_id,customer_id,user_id,role,status,is_active)
-  VALUES(tenant,primary_c,actor,'viewer','disabled',false),(tenant,legacy_c,actor,'owner','active',true);
+  INSERT INTO public.customer_portal_accounts(company_id,customer_id,user_id,role,status,is_active,match_method)
+  VALUES(tenant,primary_c,actor,'viewer','disabled',false,'gridex_web_auth_user_auto_link'),(tenant,legacy_c,actor,'owner','active',true,'gridex_web_auth_user_auto_link');
   BEGIN
     PERFORM public.gridex_merge_customers_v1(tenant,primary_c,array[legacy_c],actor,'duplicates');
     RAISE EXCEPTION 'legacy binding collision allowed';
@@ -202,7 +202,7 @@ BEGIN
     RAISE EXCEPTION 'failed stale profile wrote source state';
   END IF;
   BEGIN
-    INSERT INTO public.customer_portal_accounts(company_id,customer_id,portal_user_id) VALUES(tenant,foreign_c,gen_random_uuid());
+    INSERT INTO public.customer_portal_accounts(company_id,customer_id,portal_user_id,match_method) VALUES(tenant,foreign_c,gen_random_uuid(),'gridex_web_auth_user_auto_link');
     RAISE EXCEPTION 'foreign company mapping accepted';
   EXCEPTION WHEN check_violation OR foreign_key_violation THEN NULL; END;
 

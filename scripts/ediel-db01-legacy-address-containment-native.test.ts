@@ -167,8 +167,8 @@ async function configureAgt(otherCompanyId: string) {
   const f = await chain.stage(), routeId = randomUUID(), profileId = randomUUID()
   prepareAgtSnapshotActor(f, otherCompanyId)
   sql(`UPDATE public.ediel_actor_settings SET actor_role='supplier',brp_ediel_id=${literal(f.brpEdielId)},mailbox='synthetic@example.invalid' WHERE company_id=${literal(f.companyId)} AND environment='test';
-    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,is_active,target_email)
-    VALUES(${literal(routeId)},${literal(f.companyId)},${literal(getEdielAgtRouteName('PRODAT'))},'supplier_switch','agt_test',true,'portal@example.invalid');
+    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,target_system,is_active,target_email)
+    VALUES(${literal(routeId)},${literal(f.companyId)},${literal(getEdielAgtRouteName('PRODAT'))},'supplier_switch','agt_test','ediel',true,'portal@example.invalid');
     INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_family,business_code,sender_ediel_id,receiver_ediel_id,
       receiver_sub_address,application_reference,is_enabled,transport_security_mode,encryption_mode,mailbox,smtp_to,receiver_email,default_test_flag)
     VALUES(${literal(profileId)},${literal(f.companyId)},${literal(routeId)},'Synthetic actual AGT L7 profile','test','PRODAT','Z09',${literal(f.sender)},'91100',
@@ -629,8 +629,8 @@ if (phase === 'historical') {
   it('real technical syntax/ACK owner is a separate fresh NULL control, never a legacy-hint historical producer', async () => {
     const f = await chain.authorized(), h = readHandoff(), {message} = await directWire(f, h.addressId)
     const routeId = randomUUID(), profileId = randomUUID(), smtp = assertEdielSmtpReadiness()
-    sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,is_active,target_email)
-      VALUES(${literal(routeId)},${literal(f.companyId)},'Synthetic DB01 technical reply','ediel_ack','bilateral_test',true,'recipient@example.invalid');
+    sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,target_system,is_active,target_email)
+      VALUES(${literal(routeId)},${literal(f.companyId)},'Synthetic DB01 technical reply','ediel_ack','bilateral_test','ediel',true,'recipient@example.invalid');
       INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,transport_security_mode,smtp_to,receiver_email,message_family,business_code,mailbox,smtp_host,smtp_port)
       VALUES(${literal(profileId)},${literal(f.companyId)},${literal(routeId)},'Synthetic DB01 CONTRL','test','edifact','edifact',${literal(f.sender)},${literal(f.receiver)},'23-DDQ-PRODAT',true,true,'unencrypted','recipient@example.invalid','recipient@example.invalid','CONTRL','CONTRL',${literal(smtp.from)},${literal(smtp.host)},${literal(smtp.port)});`)
     const decision = await resolveCanonicalRuntimeDecisionWithRegistry(message)

@@ -88,8 +88,8 @@ async function productionContrl(encrypted: boolean) {
     VALUES(${literal(certificateId)},${literal(f.companyId)},${literal(trust.leaf.fingerprint256)},'public://synthetic-tr09-production','active','production',
     ${literal(trust.leaf.subject)},${literal(trust.leaf.issuer)},${literal(trust.leaf.serialNumber)},${literal(trust.fingerprint)},${literal(trust.leafPem)},
     ${literal(new Date(trust.leaf.validFrom).toISOString())},${literal(new Date(trust.leaf.validTo).toISOString())},${literal(f.receiver)},'CONTRL','CONTRL','encryption','outbound_recipient');`)
-  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,is_active,target_email)
-    VALUES(${literal(routeId)},${literal(f.companyId)},'Synthetic production technical reply','ediel_ack','production',true,${literal(recipientEmail)});
+  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,target_system,is_active,target_email)
+    VALUES(${literal(routeId)},${literal(f.companyId)},'Synthetic production technical reply','ediel_ack','production','production_ediel',true,${literal(recipientEmail)});
     INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,
       sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,transport_security_mode,encryption_mode,tls_required,
       smtp_to,receiver_email,message_family,business_code,mailbox,smtp_host,smtp_port,receiver_certificate_id)
@@ -194,8 +194,8 @@ async function configureProspectiveTransport(s: Fixture) {
     VALUES(${literal(p.certificateId)},${literal(s.f.companyId)},${literal(trust.leaf.fingerprint256)},'public://synthetic-tr09-prodat','active','production',
       ${literal(trust.leaf.subject)},${literal(trust.leaf.issuer)},${literal(trust.leaf.serialNumber)},${literal(trust.fingerprint)},${literal(trust.leafPem)},
       ${literal(new Date(trust.leaf.validFrom).toISOString())},${literal(new Date(trust.leaf.validTo).toISOString())},${literal(p.receiver)},'PRODAT','encryption','outbound_recipient');
-    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,is_active,target_email)
-    VALUES(${literal(p.routeId)},${literal(s.f.companyId)},'Synthetic prospective PRODAT endpoint','supplier_switch','production',true,${literal(p.recipientEmail)});
+    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,target_system,is_active,target_email)
+    VALUES(${literal(p.routeId)},${literal(s.f.companyId)},'Synthetic prospective PRODAT endpoint','supplier_switch','production','production_ediel',true,${literal(p.recipientEmail)});
     INSERT INTO public.ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,username,secret_reference,mailbox_type,
       tls_required,smtp_from,is_shared_platform_mailbox)
     VALUES(${literal(p.mailboxId)},${literal(s.f.companyId)},'production','Synthetic own prospective mailbox',${literal(p.mailboxAddress)},
@@ -207,9 +207,9 @@ async function configureProspectiveTransport(s: Fixture) {
       ${literal(s.f.sender)},${literal(p.receiver)},'fixed_counterparty','23-DDQ-PRODAT',true,true,'required_encrypted','smime',true,
       ${literal(p.recipientEmail)},${literal(p.recipientEmail)},'PRODAT',${literal(p.mailboxId)},${literal(p.mailboxAddress)},
       ${literal(smtp.host)},${literal(smtp.port)},${literal(p.certificateId)},${literal(String(productionActorProfile.id))});
-    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,is_active,target_email,grid_owner_id)
+    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,target_system,is_active,target_email,grid_owner_id)
     VALUES(${literal(p.testRouteId)},${literal(s.f.companyId)},'Synthetic supplier-bound bilateral test endpoint','supplier_switch',
-      'bilateral_test',true,'recipient@example.invalid',${literal(s.f.gridId)});
+      'bilateral_test','ediel',true,'recipient@example.invalid',${literal(s.f.gridId)});
     INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,
       sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,transport_security_mode,encryption_mode,tls_required,
       smtp_to,receiver_email,message_family,business_code,mailbox,smtp_host,smtp_port,actor_setting_id)
@@ -687,6 +687,8 @@ it('replayed stage_v1 refuses production PRODAT plaintext on the same TLS route 
   // Each probe runs the actual replayed private stage inside a rolled-back
   // transaction. The synthetic outbound row is inserted with triggers off and
   // never committed; only the stage condition is observed.
+  // message_code är NOT NULL: varje familj får den kod applikationen skriver för ett utgående meddelande.
+  const outboundCode: Record<string, string> = {PRODAT: 'Z03', UTILTS: 'E73', CONTRL: 'CONTRL', APERAK: 'APERAK', UTILTS_ERR: 'ERR'}
   const probe = (family: string, tls: boolean, mode = 'unencrypted', encryption = 'none') => {
     const id = randomUUID(), input = {action: 'prepare', companyId: s.f.companyId, messageId: id, actorUserId: s.f.actorUserId,
       attemptId: randomUUID(), environment: 'production', binding: {mimeMode: 'ediel-singlepart-base64'}}
@@ -695,8 +697,8 @@ it('replayed stage_v1 refuses production PRODAT plaintext on the same TLS route 
       SET LOCAL session_replication_role = replica;
       UPDATE public.ediel_route_profiles SET tls_required=${tls},transport_security_mode=${literal(mode)},encryption_mode=${literal(encryption)}
         WHERE id=${literal(s.profileId)} AND company_id=${literal(s.f.companyId)};
-      INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_family,raw_payload,communication_route_id)
-        VALUES(${literal(id)},${literal(s.f.companyId)},'production','outbound',${literal(family)},'UNA:+.? ''',${literal(s.routeId)});
+      INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,communication_route_id)
+        VALUES(${literal(id)},${literal(s.f.companyId)},'production','outbound',${literal(family)},${literal(outboundCode[family])},'UNA:+.? ''',${literal(s.routeId)});
       SET LOCAL session_replication_role = origin;
       DO $probe$BEGIN
         PERFORM gridex_transport_exception.stage_v1(${literal(input)}::jsonb,'{"proceed":true}'::jsonb);

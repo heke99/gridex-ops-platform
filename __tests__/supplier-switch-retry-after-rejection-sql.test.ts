@@ -45,6 +45,7 @@ beforeEach(async () => {
       id uuid primary key default gen_random_uuid(), company_id uuid, customer_id uuid not null, site_id uuid not null,
       metering_point_id uuid, request_type text not null default 'switch', status text not null default 'draft',
       requested_start_date date, automation_key text, metadata jsonb not null default '{}'::jsonb,
+      incoming_supplier_name text not null,
       created_at timestamptz not null default now(), updated_at timestamptz not null default now());
     create table public.supplier_switch_events(id uuid primary key default gen_random_uuid(), switch_request_id uuid not null,
       event_type text, event_status text, message text, payload jsonb, company_id uuid, created_by uuid);
@@ -61,7 +62,7 @@ async function create(companyId: string, status: string, startDate: string, cont
   const result = await db.query<{ r: { request: { id: string; status: string }; existing: boolean } }>(
     `select public.gridex_create_supplier_switch_v1($1, $2::jsonb, '{}'::jsonb) as r`,
     [companyId, JSON.stringify({ customer_id: customer, site_id: site, metering_point_id: meter, request_type: 'move_in',
-      status, requested_start_date: startDate, metadata: { contract_id: contractId } })],
+      status, requested_start_date: startDate, incoming_supplier_name: 'Syntetisk Elhandel AB', metadata: { contract_id: contractId } })],
   )
   return result.rows[0].r
 }

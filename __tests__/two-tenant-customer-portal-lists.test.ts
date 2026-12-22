@@ -83,8 +83,8 @@ alter table public.customer_contracts disable trigger e035_process_after_write;
 insert into public.customer_contracts(id, company_id, customer_id, status, contract_name, created_at) values
   ${rows(r => `('${r.id}', '${r.company}', '${r.customer}', 'active', '${r.label}', '${r.at}')`)};
 alter table public.customer_contracts enable always trigger e035_process_after_write;
-insert into public.customer_invoices(id, company_id, customer_id, status, invoice_number, invoice_reference, created_at) values
-  ${rows(r => `('${r.id}', '${r.company}', '${r.customer}', 'issued', '${r.label}', '${r.label}', '${r.at}')`)};
+insert into public.customer_invoices(id, company_id, customer_id, status, invoice_number, invoice_reference, created_at, partner_invoice_reference) values
+  ${rows(r => `('${r.id}', '${r.company}', '${r.customer}', 'issued', '${r.label}', '${r.label}', '${r.at}', '${r.label}')`)};
 insert into public.customer_documents(id, company_id, customer_id, document_type, status, title, file_name, created_at) values
   ${rows(r => `('${r.id}', '${r.company}', '${r.customer}', 'contract', 'active', '${r.label}', '${r.label}.pdf', '${r.at}')`)};
 insert into public.customer_notifications(id, company_id, customer_id, type, title, message, status, created_at) values

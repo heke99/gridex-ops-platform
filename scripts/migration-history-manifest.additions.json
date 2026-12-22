@@ -615,6 +615,8 @@
     "20261223530000_protected_customer_message_guards.sql": "ba0de0c55b5e5efb7e18e0327847d59f31b708a6b991b29fbfd8f1061757674f",
     "20261223600000_ops_alarm_mail.sql": "4bbc0b6c8b9088ad1b161ed694e2ac19090f2657f967102fa7514043e282a720",
     "20261223800000_complaint_block_review_all_users.sql": "e336a291f459608d686a086c54970fb73b72f5169434e0062ebe3bcdc8f641df",
-    "20261223800100_supplier_termination_complaint_block.sql": "ce5ed2e3df3a5030eaf4d1d636d74d2cf3fdbe69feffc02c4a68b312079f6798"
+    "20261223800100_supplier_termination_complaint_block.sql": "ce5ed2e3df3a5030eaf4d1d636d74d2cf3fdbe69feffc02c4a68b312079f6798",
+    "20261223900000_main_align_prod_not_null.sql": "a250dfb016df08cc9fa7efb47caaf7915bff4260ae9d7cae9c9f015c334edd65",
+    "20261223900100_prod_not_null_truthful_state_checks.sql": "442b9421f1961eca736f97b237d28fe64fb75fb9c4411573168694a00dd7a65a"
   }
 }

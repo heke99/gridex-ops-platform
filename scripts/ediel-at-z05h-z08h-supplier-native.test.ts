@@ -97,7 +97,7 @@ function wire(f:Ground,code:string,body:Parts[]){
 }
 async function ackRoute(f:Ground){
  const id=randomUUID(),profile=randomUUID(),{from,host,port}=edielSmtpConfig()
- sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,is_active,target_email) VALUES(${literal(id)},${literal(f.companyId)},'Synthetic public H ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test',true,'recipient@example.invalid');
+ sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email) VALUES(${literal(id)},${literal(f.companyId)},'Synthetic public H ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test','ediel',true,'recipient@example.invalid');
  INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,transport_security_mode,smtp_to,receiver_email,mailbox,smtp_host,smtp_port) VALUES(${literal(profile)},${literal(f.companyId)},${literal(id)},'Synthetic public H ACK profile','test','edifact',${literal(f.sender)},${literal(f.receiver)},'23-DDQ-PRODAT',true,true,'unencrypted','recipient@example.invalid','recipient@example.invalid',${literal(from)},${literal(host)},${literal(port)});`)
 }
 class ExpectedPhysicalBirthRefusal extends Error{}
