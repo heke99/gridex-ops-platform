@@ -112,8 +112,10 @@ function isEarlierInvoiceReservation(item: Row | null, run: Row | null, activePa
     text(row?.environment) !== activePath.environment)
 }
 
-function readFileExportStatus(item: Row | null, invoice: Row | null) {
+function readFileExportStatus(item: Row | null, invoice: Row | null): { id: string | null; label: string; needsAction: boolean; delivered?: boolean } | null {
   const id = text(item?.export_file_id)
+  // Staff confirmed that the file was sent, so the invoice is issued.
+  if (id && item?.provider_status === 'file_delivered' && text(invoice?.issued_at)) return { id, label: 'Skickad', needsAction: false, delivered: true }
   if (id) return { id, label: 'Fil skapad', needsAction: false }
 
   // A legacy marker identifies the file path without proving a saved file.
@@ -141,6 +143,7 @@ function deriveStatus(input: {
   const invoiceStatus = text(input.invoice?.status)
   const fileExport = readFileExportStatus(input.item, input.invoice)
   if (input.invoice && fileExport) {
+    if (fileExport.delivered) return { status: 'sent', label: fileExport.label, blocker: null }
     return fileExport.id
       ? { status: 'file_created', label: fileExport.label, blocker: null }
       : { status: 'failed', label: fileExport.label, blocker: 'Kontrollera den sparade fakturafilen.' }
@@ -416,7 +419,7 @@ export async function getInvoiceReviewDetail(input: {
   const exportStatus = fileExport ?? invoiceExportStatus(item.status)
   const lifecycleStage: InvoiceReviewLifecycleStage = !invoiceRow
     ? 'awaiting_invoice_projection'
-    : fileExport?.id
+    : fileExport?.id && !fileExport.delivered
       ? 'file_created'
       : !exportStatus.needsAction && (text(item.status) === 'sent' || text(invoiceRow.status) === 'sent')
         ? 'dispatched'

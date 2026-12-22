@@ -257,6 +257,18 @@ const REFUSALS: Record<string, Entry> = {
   invoice_file_credit_deduction_changed: { message: 'Ingen fil skapades: kreditnotornas avdrag ändrades medan filen skapades. Skapa filen igen.', ...BILLING },
   invoice_file_rows_invalid: FILE_CHANGED,
   invoice_file_invoice_mirror_missing: { message: 'Ingen fil skapades: en faktura i urvalet saknas eller är återkallad. Ladda om sidan och bered fakturan på nytt.', ...BILLING },
+  invoice_file_outcome_forbidden: 'Du saknar behörighet att lämna besked om fakturafiler i bolaget. Be bolagets administratör om behörigheten att exportera fakturor.',
+  invoice_file_not_found: { message: 'Fakturafilen hittades inte i det valda bolaget. Ladda om sidan.', ...BILLING },
+  invoice_file_finance_lock_busy: 'Fakturaarkivet är tillfälligt upptaget. Ingenting sparades. Försök igen om en stund.',
+  invoice_file_rejected: { message: 'Filen är markerad som avvisad och kan inte användas. Skapa en ny fakturafil med fakturorna.', ...BILLING },
+  invoice_file_stopped: { message: 'Filen stoppades före överlämning på grund av en begränsning av behandling (GDPR). Använd den nya filen i stället.', ...BILLING },
+  invoice_file_already_delivered: 'Filen är redan markerad som skickad och fakturorna är utfärdade. Avvisade fakturaleverantören den ändå: hämta samma fil och skicka den igen, eller kreditera fakturorna.',
+  invoice_file_delivery_date_invalid: 'Ange dagen då filen skickades. Den kan inte vara före dagen filen skapades eller efter i dag.',
+  invoice_file_not_downloaded: 'Filen har inte hämtats än, så den kan inte vara skickad. Ladda ner filen, skicka den och bekräfta sedan.',
+  invoice_file_reject_reason_required: 'Ange varför filen avvisades, med 5–500 tecken.',
+  invoice_file_member_changed: { message: 'Ingen faktura utfärdades: en faktura stämmer inte längre med filens innehåll. Markera filen som avvisad om den inte är skickad och skapa en ny. Är den redan skickad: kontakta supporten innan du gör något mer.', ...BILLING },
+  invoice_file_member_cancelled: { message: 'Ingen faktura utfärdades: en faktura i filen är makulerad. Be fakturaleverantören stoppa hela filen, markera den som avvisad här och skapa en ny utan den makulerade fakturan.', ...BILLING },
+  invoice_file_number_missing: { message: 'Ingen faktura utfärdades: en faktura i filen saknar fakturanummer. Lägg upp bolagets fakturanummerserie, markera filen som avvisad och skapa en ny.', ...BILLING_INTEGRATION },
   invoice_file_prepare_forbidden: 'Du saknar behörighet att skapa fakturafiler i bolaget. Be bolagets administratör om behörigheten att exportera fakturor.',
 }
 

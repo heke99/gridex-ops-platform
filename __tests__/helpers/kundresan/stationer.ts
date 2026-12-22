@@ -67,7 +67,7 @@ export async function creditInvoice(j: Journey, company: Company, invoiceId: str
   await j.actAs(company.staff, company.companyId)
   const { POST } = await import('@/app/api/internal/invoices/[id]/credit/route')
   const response = await POST(new NextRequest(`https://ops.example.invalid/api/internal/invoices/${invoiceId}/credit?mode=single_invoice_credit`, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idempotency_key: 'kundresan-kredit-1', reason: 'Kunden fakturerades för fel period' }),
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idempotency_key: `kundresan-kredit-${invoiceId}`, reason: 'Kunden fakturerades för fel period' }),
   }), { params: Promise.resolve({ id: invoiceId }) })
   await afterResponse()
   return { status: response.status, body: await response.json() as Record<string, unknown> }

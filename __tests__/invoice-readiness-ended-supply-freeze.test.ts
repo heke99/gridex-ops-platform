@@ -41,7 +41,13 @@ vi.mock('@/lib/supabase/service', () => ({
         return Promise.resolve({ data: matched, error: null })
       }
       const query = {
-        select: () => query, order: () => query, limit: () => query, lte: () => query, or: () => query,
+        select: () => query, order: () => query, limit: () => query,
+        lte(key: string, value: string) { filters.push(row => String(row[key]) <= value); return query },
+        or(expression: string) {
+          const match = /^(\w+)\.is\.null,\1\.gte\.(.+)$/.exec(expression)
+          if (match) filters.push(row => row[match[1]] == null || String(row[match[1]]) >= match[2])
+          return query
+        },
         range: result,
         lt(key: string, value: string) { filters.push(row => String(row[key]) < value); return query },
         gt(key: string, value: string) { filters.push(row => String(row[key]) > value); return query },
@@ -306,4 +312,15 @@ it('retains the shared period lock and batches identical reasons without freezin
   expect(a.invoice_readiness_issues).toEqual(result.issues)
   expect(b.invoice_readiness_issues).toEqual(result.issues)
   expect(store.updates.map(change => change.ids)).toEqual([[underlayId, 'underlay-b']])
+})
+
+// A new invoice for an earlier month is stored in the month it is made, after the delivery ended.
+it.each([
+  ['a rebill', { rebill_of: 'underlay-0', rebilled_month: '2026-11' }],
+  ['a reconciliation', { reconciliation_of: 'underlay-0', reconciliation_role: 'charge_final', reconciled_month: '2026-11' }],
+])('judges %s made after the delivery ended by its own period', async (_name, payload) => {
+  Object.assign(store.tables.billing_underlays[0], { underlay_month: 12, payload })
+  const result = await evaluateBillingMonthInvoiceReadiness({ companyId, billingMonth: '2026-12' })
+  expect(result.issues.map(issue => issue.code)).not.toContain('delivery_not_started')
+  expect(result.readyUnderlayIds).toEqual([underlayId])
 })

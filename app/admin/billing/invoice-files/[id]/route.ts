@@ -75,7 +75,10 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
   let handoff: InvoiceFileHandoff
   try {
     handoff = await checkInvoiceFileBeforeHandoff({ companyId: scope.companyId, fileId: file.id, actorUserId: admin.userId })
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === 'invoice_file_rejected') {
+      return new NextResponse('Filen är markerad som avvisad och lämnas inte ut igen. Skapa en ny fakturafil.', { status: 409, headers: { 'cache-control': 'no-store' } })
+    }
     return new NextResponse('Kontrollen av begränsning av behandling (GDPR) kunde inte göras. Filen lämnas inte ut.', {
       status: 503, headers: { 'cache-control': 'no-store' },
     })

@@ -680,7 +680,7 @@ function nordfinNumberRequired() {
  * once from the company's qualified internal issuer series (never a file-local reserve, never a new series);
  * without that series it refuses with nordfin_invoice_number_required and nothing is written.
  */
-async function issueNordfinInvoiceNumbers(input: CreateInvoiceFileInput & { exportIntentScope: InvoiceFileIntentScope }, environment: string) {
+async function issueInvoiceNumbers(input: CreateInvoiceFileInput & { exportIntentScope: InvoiceFileIntentScope }, environment: string) {
   const { error } = await supabaseService.rpc('gridex_issue_nordfin_invoice_numbers_v1', {
     p_company_id: input.companyId,
     p_environment: environment,
@@ -1064,6 +1064,8 @@ export async function createInvoiceFile(input: CreateInvoiceFileInput) {
       throw new InvoiceProviderConfigError('invoice_file_all_restricted', 'Alla valda fakturor är spärrade för granskning (GDPR art. 18). Ingen fil skapades.')
     }
     input = { ...input, exportIntentScope: intentScope }
+    // Another file provider than Nordfin gets the numbers too when the company has its own series: without one an invoice cannot be issued.
+    if (intentScope.selection.length) await issueInvoiceNumbers({ ...input, exportIntentScope: intentScope }, selected.environment)
     if (intentScope.groups?.length) {
       if (intentScope.provider !== 'file_export') throw differentIntentScope()
       // FK-10: the same full row as in the ordinary neutral file, with the customer's deducted credit notes.
@@ -1079,7 +1081,6 @@ export async function createInvoiceFile(input: CreateInvoiceFileInput) {
       if (error) throw intentError(error)
       return withHeld(decodeFrozenInvoiceFileReceipt(data, intentScope), heldForReview)
     }
-    if (selected.provider === 'nordfin' && intentScope.selection.length) await issueNordfinInvoiceNumbers({ ...input, exportIntentScope: intentScope }, selected.environment)
     prepared = await prepareInvoiceFileRows({ ...input, now }, selected, intentScope.selection)
   } catch (error) {
     // A concurrent copy could have committed while this request qualified its rows.

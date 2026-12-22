@@ -13,6 +13,7 @@ const base = {
   status:'completed',
   period:{ scanned:3, locked:1, alreadyLocked:0, incomplete:0, superseded:1, retryPending:1, failed:0, listFailed:false, deferred:0 },
   legacy:{ scanned:2, applied:1, held:1, retryPending:0, failed:0, listFailed:false, deferred:0 },
+  repair:{ files:1, invoices:2, failed:0, unavailable:false },
 }
 function call(method: keyof typeof handlers, headers: Record<string,string> = {}, query = '') {
   const body = method === 'POST' ? JSON.stringify({ company_id:'ignored-company', file_id:'ignored-file', limit:5000 }) : undefined
@@ -50,7 +51,7 @@ describe('PUNKT09 scheduled route uses the existing scheduler policy', () => {
       '?company_id=ignored-company&file_id=ignored-file&limit=2000&environment=production')
     expect(result.status).toBe(200)
     expect(result.headers.get('cache-control')).toBe('no-store')
-    expect(await result.json()).toEqual({ok:true,outcome:'completed',period:base.period,legacy:base.legacy})
+    expect(await result.json()).toEqual({ok:true,outcome:'completed',period:base.period,legacy:base.legacy,repair:base.repair})
     expect(worker).toHaveBeenCalledExactlyOnceWith()
   })
   it('retains both configured credentials and actual bearer precedence from the shared guard',async()=>{
@@ -79,7 +80,7 @@ describe('PUNKT09 exposes only bounded outcome counters', () => {
     expect(result.headers.get('cache-control')).toBe('no-store')
     const body=await result.json()
     expect(body).toEqual({ok:false,outcome:'partial',code:'invoice_file_reconciliation_incomplete',
-      period:{...base.period,incomplete:1,failed:1,deferred:2},legacy:base.legacy})
+      period:{...base.period,incomplete:1,failed:1,deferred:2},legacy:base.legacy,repair:base.repair})
     expect(JSON.stringify(body)).not.toContain('private')
   })
   it('distinguishes failure to load either queue from a job that was attempted and failed',async()=>{

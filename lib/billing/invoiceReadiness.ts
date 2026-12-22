@@ -617,13 +617,17 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
 
   const supplyPeriodsByMeter = new Map<string, Record<string, unknown>[]>()
   if (meteringPointIds.length > 0) {
+    // A rebill or reconciliation is stored in the month it is made but bills an earlier one: read the deliveries of the periods billed.
+    const periodDays = (key: string) => underlays.map(row => row[key]).filter((day): day is string => typeof day === 'string' && day.length >= 10).map(day => day.slice(0, 10))
+    const suppliedFrom = [bounds.start, ...periodDays('billing_period_start')].sort()[0]
+    const suppliedUntil = [bounds.end, ...periodDays('billing_period_end')].sort().at(-1)!
     const supplyResult = await supabaseService
       .from('customer_supply_periods')
       .select('id,company_id,customer_id,metering_point_id,contract_id,customer_contract_id,status,start_date,end_date,actual_start_date,actual_end_date')
       .eq('company_id', input.companyId)
       .in('metering_point_id', meteringPointIds)
-      .lte('start_date', bounds.end)
-      .or(`end_date.is.null,end_date.gte.${bounds.start}`)
+      .lte('start_date', suppliedUntil)
+      .or(`end_date.is.null,end_date.gte.${suppliedFrom}`)
     if (supplyResult.error) throw supplyResult.error
     for (const row of (supplyResult.data ?? []) as Record<string, unknown>[]) {
       const key = String(row.metering_point_id ?? '')

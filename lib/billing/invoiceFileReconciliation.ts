@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { repairDeliveredInvoiceFiles } from '@/lib/billing/invoiceFileOutcome'
 import { supabaseService } from '@/lib/supabase/service'
 
 const MAX_DUE_ITEMS = 10
@@ -92,9 +93,10 @@ export async function runInvoiceFileReconciliation() {
     held: legacyCounts.get('held') ?? 0,
     retryPending: legacyCounts.get('pending') ?? 0,
   }
-  const completed = period.locked + period.alreadyLocked + period.incomplete + period.superseded + legacy.applied + legacy.held
-  const hasRetry = [period, legacy].some(queue => queue.listFailed || queue.failed || queue.deferred || queue.retryPending)
-  return { status: hasRetry ? completed > 0 ? 'partial' as const : 'failed' as const : 'completed' as const, period, legacy }
+  const repair = await repairDeliveredInvoiceFiles().then(result => ({ ...result, unavailable: false }), () => ({ files: 0, invoices: 0, failed: 0, unavailable: true }))
+  const completed = repair.files + period.locked + period.alreadyLocked + period.incomplete + period.superseded + legacy.applied + legacy.held
+  const hasRetry = repair.unavailable || repair.failed > 0 || [period, legacy].some(queue => queue.listFailed || queue.failed || queue.deferred || queue.retryPending)
+  return { status: hasRetry ? completed > 0 ? 'partial' as const : 'failed' as const : 'completed' as const, period, legacy, repair }
 }
 
 export async function loadInvoiceFileEffects(companyId: string, fileId: string, rowCount: number) {

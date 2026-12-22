@@ -69,7 +69,7 @@ beforeEach(() => {
   io.scope.mockResolvedValue({ companyId: A })
 })
 const flow = (provider = 'file_export') => readInvoiceCreditFlow({ companyId: A, invoice, provider, underlayId })
-const html = async (provider?: string, rights = { canCredit: true, canCorrect: true }) => renderToStaticMarkup(createElement(InvoiceCreditFlowPanel, { flow: await flow(provider), ...rights }))
+const html = async (provider?: string, rights = { canCredit: true, canCorrect: true, canRebill: true }) => renderToStaticMarkup(createElement(InvoiceCreditFlowPanel, { flow: await flow(provider), ...rights }))
 
 describe('preview', () => {
   const { creditNoteId: _a, creditNumber: _b, issuedAt: _c, reason: _d, ...calculated } = note
@@ -132,7 +132,7 @@ describe('the invoice page', () => {
     expect(shown).toContain('Fel avgift')
     expect(shown).toContain('Dras på nästa faktura')
     expect(shown).toContain('Skapa kreditnota')
-    const reader = await html(undefined, { canCredit: false, canCorrect: false })
+    const reader = await html(undefined, { canCredit: false, canCorrect: false, canRebill: false })
     expect(reader).toContain('Kreditnotor utfärdas av ekonomi')
     expect(reader).not.toContain('<form')
   })

@@ -5,6 +5,8 @@ import { hasInvoiceFileDownloadPermission } from '@/lib/billing/invoiceFileAcces
 import Link from 'next/link'
 import ConsolidatedInvoiceReview from './ConsolidatedInvoiceReview'
 import RestrictedInvoiceHolds from './RestrictedInvoiceHolds'
+import InvoiceFileOutcomePanel from './invoice-files/InvoiceFileOutcome'
+import { listUnconfirmedInvoiceFiles, readInvoiceFileOutcomes } from '@/lib/billing/invoiceFileOutcome'
 import { listInvoiceExportRestrictionHolds } from '@/lib/gdpr/invoiceExportRestriction'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -12,7 +14,7 @@ import { requirePermissionServer } from '@/lib/auth/requirePermissionServer'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { invoiceReviewActivePath, listInvoiceReviewRows, type InvoiceReviewStatus } from '@/lib/billing/invoiceReviewData'
 import { readInvoiceEdielReviewSources } from '@/lib/billing/readInvoiceEdielReview'
-import { parseBillingMonth, previousStockholmBillingMonth } from '@/lib/time/stockholm'
+import { parseBillingMonth, previousStockholmBillingMonth, stockholmDateForInstant } from '@/lib/time/stockholm'
 import { approveAndSendReadyInvoicesAction, prepareInvoiceDraftsAction } from './actions'
 import { readInvoiceApprovalSelection } from '@/lib/billing/invoiceApprovalSelection'
 import { listInvoiceFiles, loadInvoiceFilePeriodReconciliation, loadInvoiceFileReceipt, previewInvoiceFileGroups, previewInvoiceFileSelection } from '@/lib/billing/invoiceFileExport'
@@ -296,6 +298,13 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
   const isLegacyArchive = archiveVersion === null
   const isVersionedExport = archiveVersion === 2 && archivedFile?.preparation_kind !== 'mixed_neutral_v1'
   const handoffPending = archivedFile?.handoff_phase === 'created'
+  // Not issued until staff confirm that the file was sent; a failed read is shown as unknown.
+  const [fileOutcomes, unconfirmedFiles] = companyId && canDownloadFiles
+    ? await Promise.all([
+        readInvoiceFileOutcomes(companyId, [...new Set([...invoiceFiles.map(file => file.id), ...(archivedFile ? [archivedFile.id] : [])])]).catch(() => null),
+        listUnconfirmedInvoiceFiles(companyId).catch(() => null),
+      ])
+    : [null, []]
   const [period, effects] = companyId && archivedFile && isVersionedExport
     ? await Promise.all([
         loadInvoiceFilePeriodReconciliation(companyId, archivedFile).catch(() => null),
@@ -424,6 +433,22 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           </section>
         ) : null}
 
+        {unconfirmedFiles === null ? (
+          <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">Fakturafiler som väntar på besked kunde inte läsas. Ladda om sidan.</p>
+        ) : unconfirmedFiles.length > 0 ? (
+          <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900" aria-labelledby="unconfirmed-files-heading">
+            <h2 id="unconfirmed-files-heading" className="font-semibold">Fakturafiler som väntar på besked ({unconfirmedFiles.length})</h2>
+            <p className="mt-1">Fakturorna i filerna är inte utfärdade förrän någon bekräftar att filen är skickad. Till dess kan de inte krediteras eller visas för kunden.</p>
+            <ul className="mt-2 space-y-1">
+              {unconfirmedFiles.slice(0, 20).map(file => (
+                <li key={file.id}><Link href={`/admin/billing?month=${file.billingMonth}&file=${file.id}`} prefetch={false} className="font-semibold underline">Lämna besked om filen för {file.billingMonth}</Link>
+                  {' '}· {file.rowCount} fakturor · skapad {stockholmDateForInstant(file.createdAt)}</li>
+              ))}
+            </ul>
+            {unconfirmedFiles.length > 20 ? <p className="mt-1">De äldsta visas först. {unconfirmedFiles.length - 20} till visas när dessa har fått besked.</p> : null}
+          </section>
+        ) : null}
+
         {stoppedFileId ? (
           <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
             Fakturafil {stoppedFileId} stoppades före överlämning: {heldFromFile} {heldFromFile === 1 ? 'faktura omfattas' : 'fakturor omfattas'} av en begränsning
@@ -453,11 +478,18 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
               {receipt.file.billing_month} · {receipt.file.row_count} fakturor{receipt.file.environment === 'test' ? ' · test' : ''}
             </p>
             <p className="mt-1 break-all">Fil-ID {receipt.file.id}</p>
-            <p>{handoffPending ? 'Fil skapad. Leveranskvitto saknas.' : 'Överlämning ej styrkt.'}</p>
+            {!handoffPending ? <p>Överlämning ej styrkt.</p>
+              : fileOutcomes === null ? <p role="alert">Om filen är skickad kunde inte läsas just nu. Ladda om sidan.</p>
+              : fileOutcomes.has(receipt.file.id) || unconfirmedFiles?.some(file => file.id === receipt.file!.id) ? null
+              : <p>Fil skapad. Den stoppades före överlämning.</p>}
             {receipt.file.handoff_recipient ? <p>Fryst mottagarkonto {receipt.file.handoff_recipient}</p> : null}
             <p className="mt-1">Kontrollsumma för fakturaraderna <code className="break-all">{receipt.file.rows_sha256}</code></p>
             {isLegacyArchive ? <p className="mt-1">När filen kan hämtas återskapas den från sparade fakturarader.</p> : null}
             <a href={`/admin/billing/invoice-files/${receipt.file.id}`} className="mt-2 inline-block font-semibold underline">Ladda ner fakturafilen</a>
+            {handoffPending && fileOutcomes && (fileOutcomes.has(receipt.file.id) || unconfirmedFiles?.some(file => file.id === receipt.file!.id)) ? (
+              <InvoiceFileOutcomePanel key={receipt.file.id} fileId={receipt.file.id} provider={receipt.file.provider} outcome={fileOutcomes.get(receipt.file.id) ?? null}
+                canDecide={canExport} createdOn={stockholmDateForInstant(receipt.file.created_at)} today={stockholmDateForInstant(new Date())} />
+            ) : null}
           </section>
         ) : receipt ? (
           <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
@@ -567,6 +599,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                       <span className="font-semibold text-slate-900">{file.billing_month}</span>
                       <span className="ml-2 text-slate-600">{file.row_count} fakturor · {money(Number(file.total_inc_vat))}</span>
                       <span className="ml-2 text-xs text-slate-500">{new Date(file.created_at).toLocaleString('sv-SE', { timeZone: 'Europe/Stockholm' })}{file.environment === 'test' ? ' · test' : ''}</span>
+                      {fileOutcomes?.has(file.id) ? <span className="ml-2 text-xs font-semibold text-slate-700">{fileOutcomes.get(file.id)!.outcome === 'delivered' ? 'Skickad' : 'Avvisad'}</span> : null}
                       {file.artifact_archive_version === null ? <span className="ml-2 text-xs text-slate-600">Äldre format</span> : null}
                     </span>
                     {canDownloadFiles ? (

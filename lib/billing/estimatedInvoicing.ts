@@ -50,7 +50,7 @@ export async function listEstimateCandidates(companyId: string, today = currentS
   const points = [...new Set(deadlines.map(row => row.meteringPointId))], customers = [...new Set(deadlines.map(row => row.customerId))]
   const earliest = deadlines.reduce((first, row) => minimum(first, row.from), today)
   const [underlays, customerRows, supplies, pointRows] = await Promise.all([
-    tenantSelect(companyId, 'billing_underlays', 'customer_id,metering_point_id,underlay_year,underlay_month').in('metering_point_id', points).eq('status', 'validated').eq('energy_direction', 'consumption')
+    tenantSelect(companyId, 'billing_underlays', 'customer_id,metering_point_id,underlay_year,underlay_month,rebilled_month:payload->>rebilled_month,reconciled_month:payload->>reconciled_month').in('metering_point_id', points).eq('status', 'validated').eq('energy_direction', 'consumption')
       .gte('underlay_year', Number(earliest.slice(0, 4))).limit(1000),
     tenantSelect(companyId, 'customers', 'id,customer_number').in('id', customers).limit(MAX_DEADLINES),
     tenantSelect(companyId, 'customer_supply_periods', 'customer_id,metering_point_id,start_date,actual_start_date').in('metering_point_id', points).limit(1000),
@@ -59,7 +59,8 @@ export async function listEstimateCandidates(companyId: string, today = currentS
   for (const result of [underlays, customerRows, supplies, pointRows]) if (result.error) throw result.error
   type Row = Record<string, string | number | null>
   const rows = (result: { data: unknown }) => (result.data ?? []) as Row[]
-  const done = new Set(rows(underlays).map(row => `${row.customer_id}:${row.metering_point_id}:${row.underlay_year}-${String(row.underlay_month).padStart(2, '0')}`))
+  // A rebill or reconciliation is stored in the month it is made; the month it bills is the finished one.
+  const done = new Set(rows(underlays).map(row => `${row.customer_id}:${row.metering_point_id}:${row.rebilled_month ?? row.reconciled_month ?? `${row.underlay_year}-${String(row.underlay_month).padStart(2, '0')}`}`))
   const number = new Map(rows(customerRows).map(row => [row.id, row.customer_number]))
   const facility = new Map(rows(pointRows).map(row => [row.id, row.ediel_metering_point_id ?? row.metering_point_id]))
   const started = (customer: string, point: string) => rows(supplies).filter(row => row.customer_id === customer && row.metering_point_id === point).map(row => String(row.actual_start_date ?? row.start_date ?? '')).filter(Boolean).sort()[0]

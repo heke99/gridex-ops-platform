@@ -1,6 +1,7 @@
 // Faktureringskedjan i kundresan. Bara spotpriserna är konstgjorda (börsens svar); allt annat är
 // samma serverfunktioner som faktureringssidorna och det dagliga jobbet använder.
 import { randomUUID } from 'node:crypto'
+import { NextRequest } from 'next/server'
 import type { Company } from './bolag'
 import type { Supply } from './ediel'
 import { form, type Journey } from './resa'
@@ -46,16 +47,22 @@ export async function lockSpotMonth(c: Company, month: string) {
 export async function invoiceMonth(j: Journey, c: Company, month: string) {
   await j.actAs(c.staff, c.companyId)
   const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+  const generated = await generateBillingUnderlaysForMonth({ companyId: c.companyId, billingMonth: month, createdBy: c.staff })
+  const ready = generated.results.filter((row) => row.status === 'ready_for_pricing')
+  must(ready.length, `underlag ${month}`, generated)
+  return { ready, ...await invoiceUnderlays(j, c, month, ready.map((row) => String(row.underlayId))) }
+}
+
+/** Pris, granskning, godkännande och fakturafil för underlag som redan finns i månaden. */
+export async function invoiceUnderlays(j: Journey, c: Company, month: string, ready: string[]) {
+  await j.actAs(c.staff, c.companyId)
   const { calculatePricingPreviewForUnderlay, lockPricingPreview } = await import('@/lib/pricing/engine')
   const { prepareInvoiceDraftsForReview } = await import('@/lib/billing/invoiceReviewPrepare')
   const { readInvoiceApprovalSelection } = await import('@/lib/billing/invoiceApprovalSelection')
   const { approveAndSendReadyInvoicesForMonth } = await import('@/lib/billing/invoiceApprovedDispatch')
   const { previewInvoiceFileSelection, createInvoiceFile } = await import('@/lib/billing/invoiceFileExport')
-  const generated = await generateBillingUnderlaysForMonth({ companyId: c.companyId, billingMonth: month, createdBy: c.staff })
-  const ready = generated.results.filter((row) => row.status === 'ready_for_pricing')
-  must(ready.length, `underlag ${month}`, generated)
-  for (const row of ready) {
-    const priced = await calculatePricingPreviewForUnderlay({ companyId: c.companyId, billingUnderlayId: String(row.underlayId), persist: true })
+  for (const billingUnderlayId of ready) {
+    const priced = await calculatePricingPreviewForUnderlay({ companyId: c.companyId, billingUnderlayId, persist: true })
     must(priced.pricingRunId && !priced.errors.length, `prissättning ${month}`, priced.errors)
     await lockPricingPreview({ companyId: c.companyId, pricingRunId: priced.pricingRunId!, actorUserId: c.staff })
   }
@@ -68,10 +75,30 @@ export async function invoiceMonth(j: Journey, c: Company, month: string) {
   must(selection.length === ready.length, `fakturafil ${month}`, selection)
   const file = await createInvoiceFile({ companyId: c.companyId, billingMonth: month, actorUserId: c.staff, exportIntentId: randomUUID(), exportIntentScope: { provider: PROVIDER, environment: ENVIRONMENT, selection } })
   const [{ xml }] = await j.stack.query<{ xml: string }>(`select convert_from(body, 'UTF8') as xml from gridex_invoice_file_archive.artifacts where company_id = $1 and file_id = $2 and format = 'nordfin_xml'`, [c.companyId, file.fileId])
-  return { ready, xml, fileId: file.fileId }
+  return { xml, fileId: file.fileId }
 }
 
-export type Invoice = { id: string; customer_id: string; status: string; invoice_number: string | null; amount_ex_vat: string; vat_amount: string; amount_inc_vat: string; metadata: Record<string, unknown> }
+/** Personalen laddar ner filen, skickar den till Nordfin och bekräftar på fakturasidan. Samma rutt och samma åtgärd som sidan. */
+export async function deliverFile(j: Journey, c: Company, fileId: string) {
+  await j.actAs(c.staff, c.companyId)
+  const { GET } = await import('@/app/admin/billing/invoice-files/[id]/route')
+  const download = await GET(new NextRequest(`https://ops.example.invalid/admin/billing/invoice-files/${fileId}?format=nordfin_xml`), { params: Promise.resolve({ id: fileId }) })
+  must(download.status === 200, 'nedladdning av fakturafil', { status: download.status, body: download.status === 200 ? '' : await download.text() })
+  const { invoiceFileOutcomeAction } = await import('@/app/admin/billing/invoice-files/outcome-actions')
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(new Date())
+  return invoiceFileOutcomeAction({ status: 'idle', message: '' }, form({ file_id: fileId, decision: 'delivered', delivered_on: today }))
+}
+
+/** "Fakturera om" på en helt krediterad faktura. Svarar med det nya underlaget och månaden det faktureras i. */
+export async function rebill(j: Journey, c: Company, invoiceId: string) {
+  await j.actAs(c.staff, c.companyId)
+  const { rebillAction } = await import('@/app/admin/billing/rebill-actions')
+  const result = await rebillAction({ status: 'idle', message: '', underlays: [] }, form({ invoice_id: invoiceId, request_key: randomUUID(), reason: 'Fakturan hade fel uppgifter' }))
+  must(result.status === 'success' && result.underlays.length, 'omfakturering', result)
+  return result.underlays
+}
+
+export type Invoice = { id: string; customer_id: string; status: string; issued_at: string | null; due_date: string | null; invoice_number: string | null; amount_ex_vat: string; vat_amount: string; amount_inc_vat: string; metadata: Record<string, unknown> }
 export async function invoices(j: Journey, supply: Pick<Supply, 'companyId' | 'customerId'>): Promise<Invoice[]> {
-  return j.stack.query<Invoice>(`select id, customer_id, status, invoice_number, amount_ex_vat::text, vat_amount::text, amount_inc_vat::text, metadata from public.customer_invoices where company_id = $1 and customer_id = $2 order by created_at, id`, [supply.companyId, supply.customerId])
+  return j.stack.query<Invoice>(`select id, customer_id, status, issued_at::text, due_date::text, invoice_number, amount_ex_vat::text, vat_amount::text, amount_inc_vat::text, metadata from public.customer_invoices where company_id = $1 and customer_id = $2 order by created_at, id`, [supply.companyId, supply.customerId])
 }

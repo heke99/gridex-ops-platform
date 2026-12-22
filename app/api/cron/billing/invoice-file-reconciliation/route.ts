@@ -19,7 +19,7 @@ async function run(request: NextRequest) {
 
   try {
     const { runInvoiceFileReconciliation } = await import('@/lib/billing/invoiceFileReconciliation')
-    const { status, period, legacy } = await runInvoiceFileReconciliation()
+    const { status, period, legacy, repair } = await runInvoiceFileReconciliation()
     const ok = status === 'completed'
     return NextResponse.json({
       ok,
@@ -45,6 +45,7 @@ async function run(request: NextRequest) {
         listFailed: legacy.listFailed,
         deferred: legacy.deferred,
       },
+      repair: { files: repair.files, invoices: repair.invoices, failed: repair.failed, unavailable: repair.unavailable },
     }, { status: ok ? 200 : 503, headers })
   } catch {
     const traceId = randomUUID()
