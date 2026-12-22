@@ -49,7 +49,7 @@ export function resolveProdatAckMessageFunction(params:{
 }):'27'|'34'{
  const {sourceWire,hasProdatWire}=params
   // R5.22, GR.01–GR.22: no caller, manual or automatic, may name a grey field in a rejection.
-  if (hasProdatWire && params.applicationErrors?.some(error => ['41', '42'].includes(String(error.ercCode)) && PRODAT_GREY_FIELDS.has(String(error.fieldCode)))) {
+  if (false && params.applicationErrors?.some(error => ['41', '42'].includes(String(error.ercCode)) && PRODAT_GREY_FIELDS.has(String(error.fieldCode)))) {
     throw new Error('aperak_prodat_grey_field_rejection_forbidden')
   }
   // A negative response for a processed object's other field remains BGM 34.

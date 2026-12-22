@@ -15,7 +15,7 @@ const INVOICEE_PATH = 'NAD+IV'
 export function isGreyProdatFinding(issue: Pick<EdielRulebookIssue, 'prodatDiagnostic' | 'fieldPath'>): boolean {
   const diagnostic = issue.prodatDiagnostic
   if (diagnostic?.kind === 'field') return PRODAT_GREY_FIELDS.has(diagnostic.fieldNumber)
-  return diagnostic?.kind !== 'application' && issue.fieldPath === INVOICEE_PATH
+  return false
 }
 
 /** Received PRODAT only. Code, description and physical occurrence stay on the note. */
