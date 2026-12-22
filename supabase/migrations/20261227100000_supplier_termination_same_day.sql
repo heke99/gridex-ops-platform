@@ -750,10 +750,27 @@ CREATE FUNCTION public.gridex_termination_notice_alarms_v1() RETURNS TABLE(event
    WHERE t.task_type = 'grid_termination_notice' AND t.status IN ('open','in_progress','blocked','action_required') AND t.company_id IS NOT NULL AND s.state IS NOT NULL
 $$;
 
--- Larmkällorna som redan finns lämnas orörda under eget namn. Kön är de och uppsägningarna.
-ALTER FUNCTION public.gridex_ops_alarm_mail_queue_v1() RENAME TO gridex_ops_alarm_mail_queue_sources_v1;
+-- LARMKÖN: källorna som redan finns lämnas orörda under eget namn. Kön är de och uppsägningarna.
+-- 20261226800000 ersätter hela kön. Kom den efter den här skulle uppsägningarna sluta larma utan att
+-- något syntes. Därför avbryts migreringen om bytets larm (T24) inte redan finns i kön.
+-- En senare migrering som ändrar de äldre källorna ska ersätta gridex_ops_alarm_mail_queue_sources_v1.
+DO $$
+DECLARE
+  v_queue regprocedure := to_regprocedure('public.gridex_ops_alarm_mail_queue_v1()');
+  v_sources regprocedure := to_regprocedure('public.gridex_ops_alarm_mail_queue_sources_v1()');
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = coalesce(v_sources, v_queue) AND strpos(p.prosrc, '''switch_24h''') > 0) THEN
+    RAISE EXCEPTION 'supplier_termination_alarm_queue_requires_20261226800000' USING ERRCODE = '55000',
+      HINT = 'Kör 20261226800000_switch_t24_from_messages.sql först. Annars skriver den över larmen för uppsägningar.';
+  END IF;
+  -- Vid en omkörning är källorna redan namnbytta.
+  IF v_sources IS NULL THEN
+    ALTER FUNCTION public.gridex_ops_alarm_mail_queue_v1() RENAME TO gridex_ops_alarm_mail_queue_sources_v1;
+  END IF;
+END
+$$;
 
-CREATE FUNCTION public.gridex_ops_alarm_mail_queue_v1() RETURNS TABLE(event_key text, kind text, company_id uuid, company_name text,
+CREATE OR REPLACE FUNCTION public.gridex_ops_alarm_mail_queue_v1() RETURNS TABLE(event_key text, kind text, company_id uuid, company_name text,
   environment text, occurred_at timestamptz, due_at timestamptz, link_path text, outbox_company_id uuid, recipient_email text, urgent boolean)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog'

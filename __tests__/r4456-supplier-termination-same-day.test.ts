@@ -1,11 +1,12 @@
 // r4456: SV.07, NY.47, J03, R5.02, T26, NY.13, T17, PM.11, NY.15
 // Bolaget häver ett uttagsavtal: Z08H samma dag, aldrig efter hävningsdagen, och dagen efter bara med en
 // skriven orsak. Proven går mot hela databasen i PGlite med appens roller och en ställd klocka. Inget sänds.
+import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   A, approvedBrp, archiveContractSource, archiveRescission, B, call, createRegisteredSupplyDatabase, GRID, masterdataClaims, must, registerTermination, reviewContractSource,
-  reviewRescission, seedRunningSupply, sha256, type Tenant,
+  reviewRescission, SAME_DAY_MIGRATION, seedRunningSupply, sha256, type Tenant,
 } from './helpers/registeredSupplyBasisFixture'
 import { selectedInvoiceeFact } from './fixtures/prodat-ud'
 
@@ -460,6 +461,65 @@ describe('uppgiften stängs av bevis', () => {
     expect((await reviewRescission(db, B, artifact)).error).not.toBeNull()
     await expect(correct({ kind: 'other', disconnectionRequested: null }, 'Fel', B.registrar, B)).rejects.toThrow('supplier_termination_contract_not_in_company')
     expect((await task()).metadata.termination_kind).toBe('rescission')
+  })
+})
+
+describe('larmkön med uppsägningarna ovanpå de äldre källorna', () => {
+  const queueSection = () => { const sql = readFileSync(`supabase/migrations/${SAME_DAY_MIGRATION}`, 'utf8'), from = sql.indexOf('-- LARMKÖN:'); return sql.slice(from, sql.indexOf('\n$$;', sql.indexOf('CREATE OR REPLACE FUNCTION public.gridex_ops_alarm_mail_queue_v1()', from)) + 4) }
+  const functions = () => rows(`select p.proname as name, p.prosecdef as definer, p.proconfig as config, has_function_privilege('service_role', p.oid, 'execute') as service,
+    has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute') as client,
+    exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee <> p.proowner) as others, md5(p.prosrc) as body
+    from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'gridex_ops_alarm_mail_queue%' order by 1`)
+
+  it('ger varje äldre slag, bytets 24 timmar och uppsägningen exakt en gång', async () => {
+    await terminate()
+    const alarmId = (n: number) => `26700000-0000-4000-8000-${String(800000 + n).padStart(12, '0')}`
+    await asOwner(async () => {
+      const work = (n: number, type: string, metadata: Record<string, string>) => db.query(`insert into public.customer_operation_tasks(id, company_id, customer_id, task_type, status, priority, title, due_at, metadata) values ($1, $2, $3, $4, 'open', 'critical', 'Syntetisk', now(), $5)`,
+        [alarmId(n), A.company, A.customer, type, JSON.stringify({ environment: 'production', eventKey: String(n), lastResortTaskKey: String(n), ...metadata })])
+      await work(1, 'ediel_response_risk', { answer: 'APERAK', edielMessageId: alarmId(21) })
+      await work(2, 'ediel_response_risk', { answer: 'CONTRL', edielMessageId: alarmId(22) })
+      await work(3, 'last_resort_urgent_review', { lastResortCaseId: alarmId(23) })
+      await work(4, 'last_resort_notice', { lastResortMessageId: alarmId(24) })
+      for (const [n, cause] of [[5, 'party_unclear'], [6, 'mandate_missing']] as const) await db.query(`insert into public.ediel_unresolved_items(id, company_id, issue_type, severity, status, environment, reason, raw_payload, extracted_identifiers)
+        values ($1, null, 'ediel_response_risk', 'critical', 'open', 'production', 'Syntetisk', 'x', $2)`, [alarmId(n), JSON.stringify({ responseRisk: { eventKey: alarmId(n), cause } })])
+      await db.query(`insert into public.ediel_outbox(id, company_id, ediel_message_id, status, lock_key, environment, current_send_attempt_id) values ($1, $2, $3, 'delivery_uncertain', 'k', 'production', $4)`, [alarmId(7), A.company, alarmId(27), alarmId(37)])
+      await db.query(`insert into public.ediel_drift_alarms(id, company_id, environment, alarm_kind, alarm_key, severity, summary) values ($1, $2, 'production', 'ack_deadline_overdue', 'k', 'critical', 'x')`, [alarmId(8), A.company])
+      await db.query(`insert into public.ediel_certificates(id, company_id, environment, status, usage, certificate_fingerprint, secret_reference, valid_to, warning_days_before_expiry, critical_days_before_expiry) values ($1, $2, 'production', 'active', 'sender_signing', 'syntetisk', 'syntetisk', now() + interval '5 days', 60, 30)`, [alarmId(9), A.company])
+      await db.query(`insert into public.supplier_switch_requests(id, company_id, customer_id, site_id, metering_point_id, incoming_supplier_name) values ($1, $2, $3, $4, $5, 'Syntetiskt')`, [alarmId(10), A.company, A.customer, A.site, A.point])
+      await db.query(`insert into public.ediel_rule_reviews(id, company_id, environment, rule_id, subject_type, subject_key, status, input_refs, outcome, rule_edition, review_hash, last_reviewed_at) values ($1, $2, 'production', 'T24', 'supplier_switch', 'syntetisk', 'late', $3, $4, 'syntetisk', $5, now())`,
+        [alarmId(11), A.company, JSON.stringify({ switchRequestId: alarmId(10) }), JSON.stringify({ limitAt: '2027-01-05T10:00:00Z', alarm: { step: '15', phase: 'passed' }, alarms: [{ event: '15', step: '15', dueAt: '2027-01-05T10:00:00Z', phase: 'passed' }] }), 'a'.repeat(64)])
+    })
+    const queue = await rows<{ event_key: string; kind: string }>('select event_key, kind from public.gridex_ops_alarm_mail_queue_v1()')
+    expect(queue.map(alarm => alarm.kind).sort()).toEqual(['ack_overdue', 'certificate_expiring', 'delivery_uncertain', 'last_resort_notice', 'last_resort_urgent_review', 'mandate_missing',
+      'party_unclear', 'response_aperak', 'response_contrl', 'switch_24h', 'termination_rescission_today'])
+    expect(new Set(queue.map(alarm => alarm.event_key)).size).toBe(queue.length)
+  })
+
+  it('behåller SECURITY DEFINER och search_path, och bara ägaren får köra de namnbytta källorna', async () => {
+    const config = ['search_path=pg_catalog']
+    expect(await functions()).toEqual([
+      expect.objectContaining({ name: 'gridex_ops_alarm_mail_queue_sources_v1', definer: true, config, service: false, client: false, others: false }),
+      expect.objectContaining({ name: 'gridex_ops_alarm_mail_queue_v1', definer: true, config, service: true, client: false }),
+    ])
+  })
+
+  it('en omkörning byter inte namn två gånger', async () => {
+    const before = await functions()
+    await db.exec(queueSection())
+    expect(await functions()).toEqual(before)
+  })
+
+  it('avbryts med ett tydligt fel när bytets larm saknas i kön, och ändrar då inget', async () => {
+    await db.exec(`drop function public.gridex_ops_alarm_mail_queue_v1();
+      alter function public.gridex_ops_alarm_mail_queue_sources_v1() rename to gridex_ops_alarm_mail_queue_v1`)
+    const older = readFileSync('supabase/migrations/20261223600000_ops_alarm_mail.sql', 'utf8'), from = older.indexOf('CREATE OR REPLACE FUNCTION public.gridex_ops_alarm_mail_queue_v1()')
+    await db.exec(older.slice(from, older.indexOf('\n$$;', from) + 4))
+    const before = await functions()
+    await db.exec('savepoint order_guard')
+    await expect(db.exec(queueSection())).rejects.toThrow('supplier_termination_alarm_queue_requires_20261226800000')
+    await db.exec('rollback to savepoint order_guard')
+    expect(await functions()).toEqual(before)
   })
 })
 

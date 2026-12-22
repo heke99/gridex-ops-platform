@@ -12,6 +12,8 @@ import { seedTwoTenants } from './twoTenantNativeSql'
 
 export const MIGRATION = '20261226700000_registered_supply_basis.sql'
 /** SV.07, NY.13: Z08H kräver att uppsägningen är en hävning och har svar på frågan om frånkoppling. */
+/** Larmkön med bytets 24 timmar. Uppsägningarnas larm läggs ovanpå den. */
+export const SWITCH_ALARM_MIGRATION = '20261226800000_switch_t24_from_messages.sql'
 export const SAME_DAY_MIGRATION = '20261227100000_supplier_termination_same_day.sql'
 /** Klasserna för gallring är grunddata från tidigare migreringar och saknas i schemafångsten. Skyddet på avtal och på rättelsejournalen kräver dem. */
 export async function loadRetentionCatalogs(db: PGlite): Promise<void> {
@@ -71,6 +73,7 @@ export async function createRegisteredSupplyDatabase(withMigration = true): Prom
   const db = await createFullCanonicalDatabase()
   if (withMigration) {
     await applyForwardMigration(db, MIGRATION)
+    await applyForwardMigration(db, SWITCH_ALARM_MIGRATION)
     await applyForwardMigration(db, SAME_DAY_MIGRATION)
   }
   await seedTwoTenants(db, { companyA: A.company, companyB: B.company, adminA: A.registrar, adminB: B.registrar }, PERMISSIONS)

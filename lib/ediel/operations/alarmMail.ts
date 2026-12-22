@@ -40,6 +40,7 @@ const TEXT: Readonly<Record<string, string>> = {
   delivery_uncertain: 'En Ediel-sändning har osäker leverans. Kontrollera utfallet innan något skickas om.',
   certificate_expiring: 'Ett eget Ediel-certifikat går snart ut och förnyelsen är inte beställd.',
   ack_overdue: 'Sända Ediel-meddelanden saknar kvittens efter fristen.',
+  switch_24h: 'De 24 timmarna för de tekniska stegen i ett leverantörsbyte är hotade eller har passerat. Kontrollera bytet.',
 }
 
 function deadline(alarm: QueuedAlarm): string {

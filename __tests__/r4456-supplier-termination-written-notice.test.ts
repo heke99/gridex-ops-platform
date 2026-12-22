@@ -12,7 +12,7 @@ import { seedCompanyPeople, seedRows } from './helpers/companyPeople'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
-import { loadRetentionCatalogs, MIGRATION, SAME_DAY_MIGRATION } from './helpers/registeredSupplyBasisFixture'
+import { loadRetentionCatalogs, MIGRATION, SAME_DAY_MIGRATION, SWITCH_ALARM_MIGRATION } from './helpers/registeredSupplyBasisFixture'
 
 type Mail = { to: string; subject: string; html: string; text?: string }
 const io = vi.hoisted(() => {
@@ -83,6 +83,7 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
   await applyForwardMigration(io.db, MIGRATION)
+  await applyForwardMigration(io.db, SWITCH_ALARM_MIGRATION)
   await applyForwardMigration(io.db, SAME_DAY_MIGRATION)
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name) select unnest(array['customer_operation_tasks','customer_cases','customer_contracts','customer_contract_events','metering_points'])`)
   await loadRetentionCatalogs(io.db)

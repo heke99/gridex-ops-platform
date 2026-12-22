@@ -1,8 +1,11 @@
 // r443: J01, T24
-// J01 (R44.3 rad 119): T24-utfallet för bytet med de registrerade stegen 1.13–1.19, deras
-// ursprungliga tider och källor, saknade steg och skälet när utfallet inte kan bedömas.
+// J01 (R44.3 rad 119): T24-utfallet för bytet med tiderna ur bytets egna meddelanden, de
+// registrerade stegen 1.13–1.19 med ursprungliga tider och källor, saknade steg, avvikelser
+// och skälet när utfallet inte kan bedömas.
 import { recordSwitchT24StepAction } from '@/app/admin/operations/switches/[id]/t24-actions'
 import { observeSwitchT24ForSwitch, T24_STEPS } from '@/lib/ediel/operations/switchT24Evidence'
+import { SWITCH_T24_SOURCES, SWITCH_T24_STEP_LABELS, switchT24Summary, switchT24Time } from '@/lib/ediel/operations/switchT24Text'
+import type { SwitchT24Assessment } from '@/lib/ediel/operations/switchT24Watch'
 
 const STATUS: Record<string, string> = {
   within: 'Stegen 1.13–1.19 slutfördes inom 24 timmar.',
@@ -18,8 +21,23 @@ export async function readSwitchT24Observation(companyId: string | null, switchR
   return companyId && hasOwnZ03 ? observeSwitchT24ForSwitch(companyId, switchRequestId) : null
 }
 
-export default function SwitchT24Panel({ companyId, switchRequestId, hasOwnZ03, canRecord, observed }: {
+function Timeline({ timeline }: { timeline: SwitchT24Assessment }) {
+  return <table className="mt-4 w-full text-left text-sm">
+    <caption className="pb-2 text-left font-medium text-slate-950">Tider för stegen{timeline.limitAt ? `. 24 timmar går ut ${switchT24Time(timeline.limitAt)}` : ''}</caption>
+    <thead><tr><th scope="col">Steg</th><th scope="col">Tid, svensk tid</th><th scope="col">Källa</th></tr></thead>
+    <tbody>{timeline.steps.map(step => <tr key={step.step}>
+      <td>1.{step.step} {SWITCH_T24_STEP_LABELS[step.step]}</td>
+      <td>{step.at ? <time dateTime={step.at}>{switchT24Time(step.at)}</time> : 'Uppgift saknas'}
+        {step.deviation && <span className="block text-red-800">Avvikande registrering: <time dateTime={step.deviation.at}>{switchT24Time(step.deviation.at)}</time>, referens {step.deviation.reference}</span>}</td>
+      <td>{step.basis ? SWITCH_T24_SOURCES[step.basis] : ''}</td>
+    </tr>)}</tbody>
+  </table>
+}
+
+export default function SwitchT24Panel({ companyId, switchRequestId, hasOwnZ03, canRecord, observed, timeline = null }: {
   companyId: string | null; switchRequestId: string; hasOwnZ03: boolean; canRecord: boolean; observed: SwitchT24Observation
+  /** Bytets tider ur meddelandena, kompletterade med registreringarna. */
+  timeline?: SwitchT24Assessment | null
 }) {
   const missing = observed?.missingSteps ?? [...T24_STEPS]
   const reasons = !observed ? [] : [
@@ -34,12 +52,14 @@ export default function SwitchT24Panel({ companyId, switchRequestId, hasOwnZ03, 
     <h2 id="t24-title" className="text-lg font-semibold text-slate-950">Tekniska steg 1.13–1.19 (24 timmar)</h2>
     {!hasOwnZ03 ? <p className="mt-2 text-sm text-slate-700">Bolaget har inte skickat bytesbegäran till nätägaren ännu.</p> : <>
       <p className="mt-2 text-sm text-slate-700">
-        {observed && STATUS[observed.status] ? STATUS[observed.status] : 'Utfallet kan inte bedömas ännu.'} Bevakningen av nätägarens bekräftelse och kvittenser ersätter inget steg.
+        {timeline ? `${switchT24Summary(timeline)} Stegen hos nätföretaget syns inte i våra meddelanden. Registrera dem med källa.`
+          : `${observed && STATUS[observed.status] ? STATUS[observed.status] : 'Utfallet kan inte bedömas ännu.'} Bevakningen av nätägarens bekräftelse och kvittenser ersätter inget steg.`}
       </p>
       {observed?.workingDaySource && <p className="mt-2 text-sm text-slate-700">Arbetsdag enligt: {observed.workingDaySource}</p>}
-      {reasons.length > 0 && <ul className="mt-2 list-disc pl-5 text-sm text-slate-700">{reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}
+      {timeline && <Timeline timeline={timeline} />}
+      {!timeline && reasons.length > 0 && <ul className="mt-2 list-disc pl-5 text-sm text-slate-700">{reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}
       {observed && observed.steps.length > 0 && <table className="mt-4 w-full text-left text-sm">
-        <caption className="sr-only">Registrerade steg</caption>
+        <caption className={timeline ? 'pb-2 text-left font-medium text-slate-950' : 'sr-only'}>Registrerade steg</caption>
         <thead><tr><th scope="col">Steg</th><th scope="col">Tid enligt källan</th><th scope="col">Referens</th></tr></thead>
         <tbody>{observed.steps.map(step => <tr key={step.step}><td>1.{step.step}</td><td><time dateTime={step.occurred_at}>{step.occurred_at}</time></td><td className="break-words">{step.reference}</td></tr>)}</tbody>
       </table>}
