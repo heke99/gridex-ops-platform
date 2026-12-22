@@ -73,7 +73,7 @@ export async function revealProtectedIdentity(scope: ProtectedIdentityScope, bin
  * the person holds the permission, the read mask lifts for this customer on this page only.
  */
 export async function protectedCustomerAccess(scope: ProtectedIdentityScope & {
-  customerId: string; subject?: 'card' | 'case' | 'invoice' | 'document' | 'power_of_attorney'
+  customerId: string; subject?: 'card' | 'case' | 'invoice' | 'document' | 'power_of_attorney' | 'intake'
 }): Promise<'none' | 'allowed' | 'denied'> {
   const access = await call('gridex_protected_customer_access_v1', { p_company_id: scope.companyId, p_actor_user_id: scope.actorUserId,
     p_customer_id: scope.customerId, p_subject: scope.subject ?? 'card' })

@@ -91,7 +91,8 @@ const audited = async (action: string, user: string) => (await rows(`select 1 fr
 beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   const db = io.db
-  for (const file of ['20261223500000_customer_protected_identity_grid_binding.sql', '20261223520000_protected_customer_read_and_partner_hold.sql']) {
+  for (const file of ['20261223500000_customer_protected_identity_grid_binding.sql', '20261223520000_protected_customer_read_and_partner_hold.sql',
+    '20261223530000_protected_customer_message_guards.sql']) {
     await db.exec(fs.readFileSync(`supabase/migrations/${file}`, 'utf8'))
   }
   await db.exec('alter role service_role with bypassrls; grant usage on schema extensions to service_role; grant execute on all functions in schema extensions to service_role')
@@ -247,7 +248,7 @@ describe('skyddad kund döljs i varje läsning (R19)', () => {
 
   it('kan registret inte läsas visas ingenting', async () => {
     const real = io.fetch
-    io.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => String(input).includes('customer_protected_identities')
+    io.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => String(input).includes('gridex_protected_customer_links_v1')
       ? Response.json({ message: 'nere' }, { status: 503 }) : real(input, init)) as typeof fetch
     try {
       const answer = await inPage(async () => supabaseService.from('customers').select('full_name').eq('id', neighbour))

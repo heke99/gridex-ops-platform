@@ -30,6 +30,8 @@ export const HISTORY_LABELS: Record<string, string> = {
   'protected_identity.invoice_denied': 'Faktura nekad',
   'protected_identity.document_viewed': 'Dokument öppnat',
   'protected_identity.document_denied': 'Dokument nekat',
+  'protected_identity.intake_viewed': 'Kundintag gjort av behörig handläggare',
+  'protected_identity.intake_denied': 'Kundintag stoppat: en behörig handläggare behöver ta över',
   'protected_identity.power_of_attorney_viewed': 'Fullmakt öppnad',
   'protected_identity.power_of_attorney_denied': 'Fullmakt nekad',
 }

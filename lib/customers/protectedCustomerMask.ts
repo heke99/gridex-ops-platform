@@ -14,7 +14,9 @@ import { CUSTOMER_OWNED_TABLES } from '@/lib/customers/protectedCustomerTables'
 /** Neutral on purpose: ordinary staff see that a handler is needed, not why. */
 export const RESTRICTED_CUSTOMER_LABEL = 'Begränsade uppgifter'
 
-type MaskScope = { restricted?: Promise<ReadonlySet<string>>; opened: Set<string>; ownData: boolean; page: boolean }
+/** Every id that points at a protected customer (the customer itself, sites, points, requests) and whose it is. */
+type ProtectedLinks = ReadonlyMap<string, string>
+type MaskScope = { restricted?: Promise<ProtectedLinks>; opened: Set<string>; ownData: boolean; page: boolean }
 const newScope = (page = true): MaskScope => ({ opened: new Set(), ownData: false, page })
 const explicitScope = new AsyncLocalStorage<MaskScope>()
 // React keeps one value per rendered request. Outside a render the function runs anew every
@@ -104,46 +106,51 @@ function mentions(value: unknown, restricted: ReadonlySet<string>, intoArrays: b
   return Object.values(value).some(item => mentions(item, restricted, intoArrays))
 }
 
+function namesNoCustomer(row: object): boolean {
+  const { customer_id: snake, customerId: camel, [OWNER]: owner } = row as Record<string, unknown>
+  return !snake && !camel && !owner
+}
+
 /**
  * The shared masking function. A row belongs to a protected customer when it carries that
- * customer's id in any field. For function results, only the object that carries the id is
+ * customer's id in any field, or names no customer but points at that customer's site,
+ * metering point or request (options.links). For function results, only the object that carries the id is
  * masked, not the whole answer around it.
  */
-export function maskProtectedCustomers<T>(value: T, restricted: ReadonlySet<string>, options: { table?: string; page?: boolean } = {}): T {
+export function maskProtectedCustomers<T>(value: T, restricted: ReadonlySet<string>, options: { table?: string; page?: boolean; links?: ReadonlySet<string> } = {}): T {
   if (restricted.size === 0) return value
+  const { links } = options, deep = options.table !== undefined
+  const isHidden = (row: object) => mentions(row, restricted, deep) || (links !== undefined && namesNoCustomer(row) && mentions(row, links, deep))
   const hiding = { page: options.page === true,
     nameIsPersonal: options.table === undefined || options.table === 'customers' || options.table === 'customer_contacts' }
   const walk = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(walk)
     if (!node || typeof node !== 'object') return node
-    if (mentions(node, restricted, options.table !== undefined)) return maskRow(node as Record<string, unknown>, hiding)
+    if (isHidden(node)) return maskRow(node as Record<string, unknown>, hiding)
     return Object.fromEntries(Object.entries(node).map(([key, item]) => [key, walk(item)]))
   }
   return walk(value) as T
 }
 
-/** The register, read past the mask. Every page is read: a list that may miss someone is not used. */
-async function readRestrictedCustomers(): Promise<ReadonlySet<string>> {
+/** The register and its links, read past the mask. One answer, so no page of rows can be missed. */
+async function readRestrictedCustomers(): Promise<ProtectedLinks> {
   const { url, serviceRoleKey } = getSupabaseServiceEnv()
-  const found = new Set<string>()
-  const pageSize = 1000
-  // query-loop-budget: keyset pages of the protected register, max=ceil(active rows/1000)+1
-  for (let after = ''; ;) {
-    const target = new URL('/rest/v1/customer_protected_identities', url)
-    target.search = new URLSearchParams({ select: 'id,customer_id', revoked_at: 'is.null', order: 'id.asc', limit: String(pageSize),
-      ...(after ? { id: `gt.${after}` } : {}) }).toString()
-    const response = await fetch(target, { headers: { apikey: serviceRoleKey, authorization: `Bearer ${serviceRoleKey}` } })
-    if (!response.ok) throw new Error('protected_customer_scope_unavailable')
-    const rows = await response.json() as { id: string; customer_id: string }[]
-    if (!Array.isArray(rows)) throw new Error('protected_customer_scope_unavailable')
-    for (const row of rows) found.add(row.customer_id.toLowerCase())
-    if (rows.length < pageSize) return found
-    after = rows[rows.length - 1].id
-  }
+  const response = await fetch(new URL('/rest/v1/rpc/gridex_protected_customer_links_v1', url), { method: 'POST', body: '{}',
+    headers: { apikey: serviceRoleKey, authorization: `Bearer ${serviceRoleKey}`, 'content-type': 'application/json' } })
+  if (!response.ok) throw new Error('protected_customer_scope_unavailable')
+  const answer = await response.json() as Record<string, string[]> | null
+  if (!answer || typeof answer !== 'object' || Array.isArray(answer)) throw new Error('protected_customer_scope_unavailable')
+  return new Map(Object.entries(answer).flatMap(([customer, ids]) => [customer, ...ids].map(id => [id.toLowerCase(), customer.toLowerCase()])))
 }
 
 const MASKED_VALUE = JSON.stringify(RESTRICTED_CUSTOMER_LABEL)
 const OWNER = 'gx_protected_owner'
+/** What a row without a customer can point at. The row policies of 20261223530000 use the same columns. */
+const LINKS: Record<string, readonly string[]> = {
+  ediel_messages: ['site_id', 'metering_point_id', 'switch_request_id', 'grid_owner_data_request_id', 'grid_owner_information_request_id', 'outbound_request_id'],
+  outbound_requests: ['site_id', 'customer_site_id', 'metering_point_id', 'customer_case_id', 'grid_owner_information_request_id', 'source_id'],
+  manual_inbound_messages: ['request_id'],
+}
 const CONTROL = new Set(['select', 'order', 'limit', 'offset', 'columns', 'on_conflict'])
 const COMPARES = /^(not\.)?(eq|neq|gt|gte|lt|lte|like|ilike|match|imatch|in|fts|plfts|phfts|wfts)[.(]/
 /** Published texts and the companies themselves hold no customers. Public pages that read them stay cacheable. */
@@ -173,7 +180,8 @@ export async function protectedCustomerFetch(input: RequestInfo | URL, init?: Re
   if (table === 'customer_protected_identities' || (isFunction ? REGISTER_FUNCTION : NEVER_CUSTOMERS).test(table)) return fetch(input, init)
 
   const all = await (scope.restricted ??= readRestrictedCustomers())
-  const restricted = scope.opened.size ? new Set([...all].filter(id => !scope.opened.has(id))) : all
+  const links = new Set<string>(), restricted = new Set<string>()
+  for (const [id, customer] of all) if (!scope.opened.has(customer)) { links.add(id); restricted.add(customer) }
   if (restricted.size === 0) return fetch(input, init)
 
   const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
@@ -182,7 +190,7 @@ export async function protectedCustomerFetch(input: RequestInfo | URL, init?: Re
     const column = table === 'customers' ? 'id' : 'customer_id'
     const select = url.searchParams.get('select')
     if (select && !/(^|,)\*(,|$)/.test(select) && !/\.(sum|avg|min|max|count)\(\)|(^|,)count\(\)/.test(select)) {
-      url.searchParams.set('select', `${select},${OWNER}:${column}`)
+      url.searchParams.set('select', [select, `${OWNER}:${column}`, ...(LINKS[table] ?? []).map((link, index) => `${OWNER}_${index}:${link}`)].join(','))
       added = true
     }
     // A name, number or address never finds the row, and the row does not count.
@@ -200,7 +208,9 @@ export async function protectedCustomerFetch(input: RequestInfo | URL, init?: Re
   headers.delete('content-encoding')
   const reply = (body: string) => new Response(body || null, { status: response.status, statusText: response.statusText, headers })
   if (!text) return reply(text)
-  const masked = maskProtectedCustomers(JSON.parse(text) as unknown, restricted, { page: scope.page, ...(isFunction ? {} : { table }) })
-  if (added) for (const row of Array.isArray(masked) ? masked : [masked]) if (row && typeof row === 'object') delete (row as Record<string, unknown>)[OWNER]
+  const masked = maskProtectedCustomers(JSON.parse(text) as unknown, restricted, { page: scope.page, links, ...(isFunction ? {} : { table }) })
+  if (added) for (const row of Array.isArray(masked) ? masked : [masked]) if (row && typeof row === 'object') {
+    for (const key of Object.keys(row)) if (key.startsWith(OWNER)) delete (row as Record<string, unknown>)[key]
+  }
   return reply(JSON.stringify(masked))
 }
