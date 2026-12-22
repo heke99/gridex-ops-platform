@@ -9,6 +9,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import reviewed from './fixtures/protected-customer-catalogue.json'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 const names = (groups: { reason: string; names: string[] }[]) => groups.flatMap(group => group.names.map(name => name.includes('.') && !name.includes('(') || /^\w+\.\w+\(/.test(name) ? name : `public.${name}`)).sort()
 const TABLES = names(reviewed.tables), FUNCTIONS = names(reviewed.functions), UNANSWERED = names(reviewed.unanswered)
@@ -20,7 +21,7 @@ const READABLE = `pg_class c join pg_namespace n on n.oid = c.relnamespace where
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   const migrations = fs.readdirSync('supabase/migrations').filter(name => /^\d{14}_.*\.sql$/.test(name) && name >= '20261222').sort()
-  for (const name of migrations) await db.exec(fs.readFileSync(`supabase/migrations/${name}`, 'utf8'))
+  for (const name of migrations) await applyForwardMigration(db, name)
   await db.exec(fs.readFileSync(`supabase/migrations/${migrations.find(name => name.startsWith('20261223580000'))}`, 'utf8'))
 }, 600_000)
 afterAll(async () => { await db.close() })

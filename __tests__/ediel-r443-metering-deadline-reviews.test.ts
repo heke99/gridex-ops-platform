@@ -42,6 +42,9 @@ beforeAll(async () => {
   for (const table of ['customer_contracts', 'customer_supply_periods', 'normalized_metering_values', 'meter_reading_series', 'meter_reading_values',
     'ediel_messages', 'inbound_email_messages', 'metering_series_watch', 'supplier_switch_requests']) await db.exec(tableFromSchema(table))
   await db.exec(`ALTER TABLE public.metering_series_watch ADD CONSTRAINT metering_series_watch_unique UNIQUE (company_id, metering_point_id, measurement_day)`)
+  // En senare schemafångst har redan migreringens kolumner; provet lägger själv på utgångsläget.
+  await db.exec(['preliminary_received_at', 'received_basis', 'received_message_id', 'final_recorded_at']
+    .map(name => `ALTER TABLE public.metering_series_watch DROP COLUMN IF EXISTS ${name};`).join('\n'))
   await db.exec(functionFromSchema('gridex_metering_supply_period_match_v1'))
   await db.exec(migration('20261223200000_metering_watch_reception_and_final_value.sql'))
   await db.exec(migration('20261223200400_metering_deadline_reviews.sql'))

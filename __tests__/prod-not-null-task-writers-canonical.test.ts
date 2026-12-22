@@ -4,12 +4,11 @@
 // körs på riktigt (svarsfristens trigger, återkallelsebevakningen och Z04A-anmälan) och får lagra
 // sin uppgift utan kund; samma uppgift utan skrivarens markör, med en annan markör, utan bolag
 // eller med en annan uppgiftstyp avvisas av tillståndets CHECK.
-import fs from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
-const migration = (file: string) => fs.readFileSync(`supabase/migrations/${file}.sql`, 'utf8')
 const id = (n: number) => `a4431000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const COMPANY = id(1), ACK_MESSAGE = id(10), WITHDRAWAL_MESSAGE = id(11), NOTICE_MESSAGE = id(12), TIMER = id(20)
 const CHECK = /customer_operation_tasks_customer_id_state_check/
@@ -30,7 +29,7 @@ describe('r443 20261223900100: uppgifter utan kund från de skrivare som sant sa
     db = await createFullCanonicalDatabase()
     for (const file of ['20261223100000_last_resort_supply_cases', '20261223110000_last_resort_due_day_end',
       '20261223310000_ediel_response_risk_notice', '20261223320000_ediel_withdrawal_watch',
-      '20261223900000_main_align_prod_not_null', '20261223900100_prod_not_null_truthful_state_checks']) await db.exec(migration(file))
+      '20261223900000_main_align_prod_not_null', '20261223900100_prod_not_null_truthful_state_checks']) await applyForwardMigration(db, file)
     // Referensdata som migreringarna lägger in och schemaexporten saknar.
     await db.exec(`insert into gridex_correction_process.epochs(table_name) values ('customer_operation_tasks');
       insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body', 'facts', 'fixture')`)

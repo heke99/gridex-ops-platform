@@ -63,7 +63,7 @@ beforeAll(async () => {
   await seed('delete from public.customer_supply_periods where id = $1', [fixture.next.supply])
   await seed('insert into public.customers(id, company_id, customer_number) values ($1, $2, $3)', [other.id, A, other.id])
   await seed('insert into public.customer_sites(id, company_id, customer_id) values ($1, $2, $3)', [other.site, A, other.id])
-  await seed('insert into public.metering_points(id, company_id, customer_id, site_id, customer_site_id) values ($1, $2, $3, $4, $4)', [other.point, A, other.id, other.site])
+  await seed('insert into public.metering_points(id, company_id, customer_id, site_id, customer_site_id, metering_point_id) values ($1, $2, $3, $4, $4, $5)', [other.point, A, other.id, other.site, '735999000000000031'])
   await seed(`insert into public.grid_owner_data_requests(id, company_id, customer_id, site_id, metering_point_id, request_scope) values ($1, $2, $3, $4, $5, 'billing_underlay')`, [other.request, A, other.id, other.site, other.point])
   await seed(`insert into public.customer_supply_periods(id, company_id, customer_id, metering_point_id, contract_id, status, start_date) values ($1, $2, $3, $4, $5, 'active', '2026-01-01')`, [other.supply, A, other.id, other.point, other.contract])
   await seed(`insert into public.customer_contracts(id, company_id, customer_id, metering_point_id, status, starts_at, contract_price_snapshot_id, price_area_used) values ($1, $2, $3, $4, 'active', '2026-01-01', $5, 'SE3')`, [other.contract, A, other.id, other.point, other.price])

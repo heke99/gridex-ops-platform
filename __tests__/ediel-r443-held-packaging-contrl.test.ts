@@ -30,6 +30,7 @@ import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
 import { processInboundEmailMessage } from '@/lib/inbound-mail/edielInboundProcessor'
 import { sendOutboxItem } from '@/lib/ediel/outbox/sendOutboxItem'
 import { storeMailboxFetchMessage } from '@/lib/inbound-mail/edielMailboxPoller.part-2'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 const SENDER = '7350000000001', RECEIVER = '21660'
 let reference = 0
@@ -70,7 +71,7 @@ const releases = () => rows<{ company_id: string; decided_by: string; outcome: s
 beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
-  for (const file of ['20261223310000_ediel_response_risk_notice', '20261223340000_ediel_held_packaging_contrl_release']) await io.db.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
+  for (const file of ['20261223310000_ediel_response_risk_notice', '20261223340000_ediel_held_packaging_contrl_release']) await applyForwardMigration(io.db, file)
   await io.db.exec(readFileSync('supabase/migrations/20261221200001_ediel_rule_edition_t26_anchor.sql', 'utf8'))
   await insertMigrationReferenceRows(io.db, ['gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions'])
   await io.db.exec('select gridex_ediel_wire_namespace.inspect_legacy_v1()')

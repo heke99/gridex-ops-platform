@@ -10,7 +10,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hasPermissionRequirement, type PermissionRequirement } from '@/lib/admin/accessModel'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
-import { readMigration } from './helpers/canonicalPgliteSchema'
 import { seedTwoTenants } from './helpers/twoTenantNativeSql'
 
 const id = (n: number) => `44300000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -104,6 +103,7 @@ import ListPage from '@/app/admin/ediel/last-resort/page'
 import { LAST_RESORT_RULE_EDITION, type LastResortState } from '@/lib/ediel/lastResort/caseModel'
 import { ensureLastResortNoticeTask } from '@/lib/ediel/lastResort/noticeTask'
 import { stockholmDayEndUtc } from '@/lib/time/stockholm'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 const as = (userId: string, companyId = A, permissions = WRITE) => { io.session = { userId, companyId, permissions } }
 const at = (day: string, time = 'T12:00:00+02:00') => vi.setSystemTime(new Date(`${day}${time}`))
@@ -151,9 +151,9 @@ beforeAll(async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   at('2027-07-02')
   io.db = await createFullCanonicalDatabase()
-  await io.db.exec(readMigration('20261223100000_last_resort_supply_cases.sql'))
+  await applyForwardMigration(io.db, '20261223100000_last_resort_supply_cases')
   const before = await all(`select oid::text, proname, proacl::text from pg_proc where proname like 'gridex_last_resort_%' order by oid`)
-  await io.db.exec(readMigration('20261223110000_last_resort_due_day_end.sql'))
+  await applyForwardMigration(io.db, '20261223110000_last_resort_due_day_end')
   // Den senare migreringen ersätter funktionerna utan att röra signaturer eller körrättigheter.
   expect(await all(`select oid::text, proname, proacl::text from pg_proc where proname like 'gridex_last_resort_%' order by oid`)).toEqual(before)
   await io.db.exec('alter role service_role with bypassrls')

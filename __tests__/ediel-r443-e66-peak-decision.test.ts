@@ -4,7 +4,6 @@
 // plus 20261223510000 i PGlite, med supabase-js som klient. Utbytt gräns: inloggningen
 // (guards), Nexts omdirigering och fyra registerprövningar med egna prov (mottagningens
 // rollkvitto, uppdragets bedömning, Z14-källans aktualitet och tillståndets partskoppling).
-import fs from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -29,6 +28,7 @@ vi.mock('@/lib/admin/guards', () => {
 import { decideE66PeakAction, registerE66Av10TermsAction, revokeE66Av10TermsAction } from '@/app/admin/ediel/e66-peak-reviews/actions'
 import E66PeakReviewsPage from '@/app/admin/ediel/e66-peak-reviews/page'
 import { av10Period, listE66PeakReviews } from '@/lib/ediel/utilts/e66PeakReview'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 const uid = (n: number) => `6e000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const alfa = uid(0xa), beta = uid(0xb), operatorA = uid(0xa1), readerA = uid(0xa2), operatorB = uid(0xb1)
@@ -76,7 +76,7 @@ const untouched = () => rows(`select (select count(*)::int from public.ediel_mes
 beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   const db = io.db
-  await db.exec(fs.readFileSync('supabase/migrations/20261223510000_ediel_e66_av10_peak_decision.sql', 'utf8'))
+  await applyForwardMigration(db, '20261223510000_ediel_e66_av10_peak_decision')
   await db.exec('alter role service_role with bypassrls')
   await db.exec(`
     create table public.r443_contexts(source_id uuid primary key, ctx jsonb);

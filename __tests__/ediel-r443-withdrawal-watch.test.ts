@@ -2,7 +2,6 @@
 // Rad 230. En osäker leverans i den riktiga sändvägen öppnar bevakningen i databasen.
 // Kontakt och avtalsfrist registreras genom sidans åtgärd, och cronen prövar fristen.
 // Hela GEN-schemat körs i PGlite. Bara själva SMTP-anropet och dess spärrar är ersatta.
-import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -31,6 +30,7 @@ import { GET } from '@/app/api/cron/ediel/ack-deadlines/route'
 import { sendOutboxItem } from '@/lib/ediel/outbox/sendOutboxItem'
 import { advanceWithdrawalWatches, readWithdrawalWatch, readWithdrawalWatchForOutbox } from '@/lib/ediel/sla/withdrawalWatch'
 import { SmtpDeliveryUncertainError } from '@/lib/ediel/transport/smtpOutcome'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 const RAW = "UNB+UNOC:3+11111:ZZ+22222:ZZ+261118:1100+X'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+X+9'UNT+3+1'UNZ+1+X'"
 const rows = async <T,>(sql: string) => (await io.db.query<T>(sql)).rows
@@ -61,7 +61,7 @@ const contact = { kind: 'contact', contactedAt: '2026-11-18T11:45', counterparty
 beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
-  for (const file of ['20261223310000_ediel_response_risk_notice', '20261223320000_ediel_withdrawal_watch']) await io.db.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
+  for (const file of ['20261223310000_ediel_response_risk_notice', '20261223320000_ediel_withdrawal_watch']) await applyForwardMigration(io.db, file)
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name) values ('customer_operation_tasks');
     insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body', 'facts', 'fixture')`)
   await seed(`insert into auth.users(id,email) values ('${ADMIN}','admin@example.test'),('${OPERATOR}','drift@example.test');

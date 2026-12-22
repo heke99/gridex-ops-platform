@@ -29,6 +29,8 @@ const RESOLVERS = read('20261222500200_prodobj_ediel_rule_resolvers.sql')
 const RESOLVERS_GLOBAL = read('20261222500300_prodobj_ediel_rule_resolvers_global_only.sql')
 const MR = 'public.ediel_resolve_message_rule(text,text,text,text,date)'
 const IN = 'public.ediel_resolve_inbound_message_rules(text,text,text,date)'
+// Schemafångsten före migreringarna, så att varje steg prövas. Dagens schema.sql innehåller slutläget.
+const PRE_MIGRATION_CAPTURE = 'f35faac22d84ae4fad09744bc047f95af2d21fed'
 const COMPANY_A = '0a000000-0000-4000-8000-00000000000a'
 const USER = '4a000000-0000-4000-8000-00000000000a'
 
@@ -49,7 +51,7 @@ async function rule(row: Record<string, unknown>) {
 }
 
 beforeAll(async () => {
-  db = await createFullCanonicalDatabase()
+  db = await createFullCanonicalDatabase(PRE_MIGRATION_CAPTURE)
   await db.exec(EDIEL)
   await db.exec(`insert into gridex_correction_process.epochs(table_name)
     select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid

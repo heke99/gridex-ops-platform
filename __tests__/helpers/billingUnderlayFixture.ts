@@ -6,6 +6,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { newestDeliveries } from '@/lib/billing/newestDeliveries'
 import { readMigration } from './canonicalPgliteSchema'
 import { createFullCanonicalDatabase } from './fullCanonicalSchemaDatabase'
+import { applyForwardMigration } from './forwardMigration'
 
 export type Row = Record<string, unknown>
 export const uuid = (n: number) => `82000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
@@ -79,7 +80,7 @@ export async function storeValues({ id, transaction, readings, who, stored }: Me
     }
     await seed(`update public.metering_values set is_current = false, revision_status = 'replaced' where id = $1`, [prior?.id ?? null])
     await seed(`update public.normalized_metering_values set revision_status = 'replaced' where source_metering_value_id = $1`, [prior?.id ?? null])
-    await seed(`insert into public.metering_values(id, company_id, customer_id, metering_point_id, value_kwh, period_start, period_end, canonical_dedupe_key, source_message_id, source_transaction_id, register_code) values ($1, $2, $3, $4, $5, $6, $7, $8, $9::uuid, $9::uuid::text, $10)`,
+    await seed(`insert into public.metering_values(id, company_id, customer_id, metering_point_id, value_kwh, period_start, period_end, read_at, canonical_dedupe_key, source_message_id, source_transaction_id, register_code) values ($1, $2, $3, $4, $5, $6, $7::timestamptz, $7::timestamptz, $8, $9::uuid, $9::uuid::text, $10)`,
       [value, who.company, who.id, who.point, reading.kwh, reading.from, reading.until, key, id, reading.register ?? null])
     // billing_source_correction_journal är alltid på: rättelsen av ett låst underlags värde journalförs av den verkliga triggern.
     await seed(`insert into public.normalized_metering_values(id, company_id, customer_id, site_id, metering_point_id, supply_period_id, period_start, period_end, quantity_kwh, source_type, source_message_id, source_metering_value_id, previous_value_id, billing_status, billing_gate_status, product_code, register_code, source_transaction_reference, direction)
@@ -140,8 +141,8 @@ export async function manual(columns: Row = {}) {
 
 export async function bootUnderlayDatabase() {
   db = await createFullCanonicalDatabase()
-  await db.exec(readMigration('20261222050000_prod_value_constraints_alignment.sql'))
-  await db.exec(readMigration('20261223820000_billing_underlay_corrections.sql'))
+  await applyForwardMigration(db, '20261222050000_prod_value_constraints_alignment')
+  await applyForwardMigration(db, '20261223820000_billing_underlay_corrections')
   // Registren som triggrarna slår upp i fylls av migreringarna, inte av schemafångsten.
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid
     where t.tgname = 'e035_process_after_write' on conflict do nothing`)
@@ -164,7 +165,7 @@ export async function bootUnderlayDatabase() {
     await seed('insert into public.customers(id, company_id, customer_number) values ($1, $2, $3)', [who.id, who.company, who.id])
     if (who !== next) {
       await seed(`insert into public.customer_sites(id, company_id, customer_id) values ($1, $2, $3)`, [who.site, who.company, who.id])
-      await seed('insert into public.metering_points(id, company_id, customer_id, site_id, customer_site_id) values ($1, $2, $3, $4, $4)', [who.point, who.company, who.id, who.site])
+      await seed('insert into public.metering_points(id, company_id, customer_id, site_id, customer_site_id, metering_point_id) values ($1, $2, $3, $4, $4, $5)', [who.point, who.company, who.id, who.site, who === own ? '735999000000000017' : '735999000000000024'])
     }
     await seed(`insert into public.grid_owner_data_requests(id, company_id, customer_id, site_id, metering_point_id, request_scope) values ($1, $2, $3, $4, $5, 'billing_underlay')`, [who.request, who.company, who.id, who.site, who.point])
     await seed(`insert into public.customer_supply_periods(id, company_id, customer_id, metering_point_id, contract_id, status, start_date) values ($1, $2, $3, $4, $5, 'active', $6)`, [who.supply, who.company, who.id, who.point, who.contract, start])

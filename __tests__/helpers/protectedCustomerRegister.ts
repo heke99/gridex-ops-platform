@@ -3,6 +3,7 @@
 // så ett prov som kör dem mot en egen databas behöver de här framåtmigreringarna.
 import fs from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
+import { applyForwardMigration } from './forwardMigration'
 
 /** The chain up to the last migration of the register. The later ones build on tables from the whole of it. */
 const FIRST = '20261222100000', LAST = '20261223580000'
@@ -10,5 +11,5 @@ const FIRST = '20261222100000', LAST = '20261223580000'
 /** `applied`: versions the test has already run itself. */
 export async function applyProtectedCustomerRegister(db: PGlite, applied: readonly string[] = []): Promise<void> {
   const names = fs.readdirSync('supabase/migrations').filter(name => /^\d{14}_.*\.sql$/.test(name) && name.slice(0, 14) >= FIRST && name.slice(0, 14) <= LAST && !applied.includes(name.slice(0, 14)))
-  for (const name of names.sort()) await db.exec(fs.readFileSync(`supabase/migrations/${name}`, 'utf8'))
+  for (const name of names.sort()) await applyForwardMigration(db, name)
 }

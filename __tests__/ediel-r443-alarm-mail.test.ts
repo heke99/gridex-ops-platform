@@ -30,6 +30,7 @@ import { GET as alarmCron } from '@/app/api/cron/ediel/alarm-mail/route'
 import { GET as outboxCron } from '@/app/api/internal/email/outbox/process/route'
 import { updateInboundEmailProcessingStatus } from '@/lib/inbound-mail/inboundStatusUpdater'
 import { readAlarmMailStatus } from '@/lib/ediel/operations/alarmMail'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const COMPANY = id(1), OTHER = id(2), PLATFORM = id(3), CONTACT = id(11), HANDLER = id(12), ADMIN = id(13)
@@ -54,7 +55,7 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
   for (const file of ['20261223310000_ediel_response_risk_notice', '20261223330000_ediel_certificate_renewal_cases', '20261223600000_ops_alarm_mail']) {
-    await io.db.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
+    await applyForwardMigration(io.db, file)
   }
   // Reference data that migrations insert and the schema export leaves out.
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name) values ('customer_operation_tasks');

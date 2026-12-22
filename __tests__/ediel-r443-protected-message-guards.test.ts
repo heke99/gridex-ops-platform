@@ -26,6 +26,7 @@ import { previewCustomerImportAction } from '@/app/admin/customers/actions.part-
 import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { customerFileAccess, protectedCustomerAccess, registerProtectedIdentity, readProtectedIdentityCases, revokeProtectedIdentity } from '@/lib/customers/protectedIdentity'
 import { supabaseService } from '@/lib/supabase/service'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 const KEY = 'customers.protected_identity.manage'
 const uid = (n: number) => `7d000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -47,7 +48,7 @@ async function visible(userId: string, table: string, column: string) {
 beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   const db = io.db
-  for (const file of fs.readdirSync('supabase/migrations').filter(name => /^202612235[0-4]/.test(name)).sort()) await db.exec(fs.readFileSync(`supabase/migrations/${file}`, 'utf8'))
+  for (const file of fs.readdirSync('supabase/migrations').filter(name => /^202612235[0-8]/.test(name)).sort()) await applyForwardMigration(db, file)
   await db.exec('alter role service_role with bypassrls; grant usage on schema extensions to service_role; grant usage on schema auth to authenticated; grant execute on all functions in schema extensions to service_role')
   // Journal and custody triggers need seed rows that are not part of the schema export.
   for (const table of ['customer_sites', 'metering_points', 'ediel_messages', 'outbound_requests', 'manual_inbound_messages', 'supplier_switch_requests', 'grid_owner_data_requests',
@@ -107,7 +108,8 @@ afterAll(async () => { vi.unstubAllGlobals(); await io.db?.close() })
 const ALL = ['M-customer', 'M-data-request', 'M-flagged-site', 'M-former-point', 'M-info-request', 'M-open', 'M-open-point', 'M-point', 'M-site', 'M-switch', 'M-unlinked']
 describe('radregler för meddelanden om en skyddad kund (R19)', () => {
   it('vanlig personal ser inga rader om kunden, inte heller när bara anläggning, mätpunkt eller begäran pekar dit', async () => {
-    expect(await visible(ordinary, 'ediel_messages', 'external_reference')).toEqual(['M-open', 'M-open-point', 'M-unlinked'])
+    // M-unlinked saknar koppling och kan gälla kunden: dolt i det här bolaget tills det är avgjort (20261223580000).
+    expect(await visible(ordinary, 'ediel_messages', 'external_reference')).toEqual(['M-open', 'M-open-point'])
     expect(await visible(ordinary, 'outbound_requests', 'external_reference')).toEqual(['M-open'])
     expect(await visible(ordinary, 'manual_inbound_messages', 'subject')).toEqual(['M-open'])
   }, 30_000)

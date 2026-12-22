@@ -3,7 +3,6 @@
 // Åtgärderna, sidan, kundkortet, kundsökningen, exportunderlaget och SQL-funktionerna är
 // verkliga: supabase/schema.sql plus 20261223500000 i PGlite med supabase-js som klient.
 // Utbytt gräns: inloggningen (guards), Nexts omdirigering och kundens livshändelser.
-import fs from 'node:fs'
 import { inspect } from 'node:util'
 import type { PGlite } from '@electric-sql/pglite'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -52,6 +51,7 @@ import { resolveSwedishProdatCustomerIdentity, resolveSwedishProdatEndUserExport
 import { prodatCustomerNadSegment } from '@/lib/ediel/prodat/render/segments'
 import { findStaffCustomer } from '@/lib/staff-api/customers'
 import { publicReference } from '@/lib/integrations/publicReferences'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 const KEY = 'customers.protected_identity.manage'
 const uid = (n: number) => `7e000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -94,7 +94,7 @@ const logs = LEVELS.map(level => vi.spyOn(console, level).mockImplementation(() 
 beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   const db = io.db
-  await db.exec(fs.readFileSync('supabase/migrations/20261223500000_customer_protected_identity_grid_binding.sql', 'utf8'))
+  await applyForwardMigration(db, '20261223500000_customer_protected_identity_grid_binding')
   // Supabase gives service_role BYPASSRLS and the extensions schema; the stub role has neither.
   await db.exec('alter role service_role with bypassrls; grant usage on schema extensions to service_role; grant execute on all functions in schema extensions to service_role')
   // The correction journal's seed rows are not part of the schema export.
@@ -226,7 +226,9 @@ describe('registrering och nätbindning för skyddad folkbokföring (R19)', () =
       expect((await selectAs(io.db, caller, 'select * from public.customer_protected_identities')).error?.code).toBe('42501')
     }
     expect((await selectAs(io.db, { role: 'service_role' }, `update public.customer_protected_identities set revoked_at=now()`)).error?.code).toBe('42501')
-    expect(await rows(`select distinct p.proname from pg_proc p,unnest(array['anon','authenticated']) r where p.proname like 'gridex%protected%' and has_function_privilege(r,p.oid,'EXECUTE')`)).toEqual([])
+    expect(await rows(`select distinct p.proname from pg_proc p,unnest(array['anon','authenticated']) r where p.proname like 'gridex%protected%' and has_function_privilege(r,p.oid,'EXECUTE') order by 1`))
+      // De två läsningarna är öppna med avsikt: dolda rader och okopplade meddelanden utan innehåll (egna prov).
+      .toEqual([{ proname: 'gridex_protected_customer_hidden_rows_v1' }, { proname: 'gridex_protected_customer_undecided_v1' }])
 
     // Med egen session: kunden, adressen, kontakten och anläggningen finns inte för den som saknar behörigheten.
     const visible = async (userId: string, sql: string) => (await selectAs(io.db, { role: 'authenticated', userId }, sql)).data

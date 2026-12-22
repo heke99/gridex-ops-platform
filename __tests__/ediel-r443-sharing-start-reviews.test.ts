@@ -59,6 +59,8 @@ beforeAll(async () => {
     CREATE TABLE public.audit_logs (company_id uuid, actor_user_id uuid, entity_type text, entity_id text, action text, old_values jsonb, new_values jsonb, metadata jsonb);`)
   await db.exec(tableFromSchema('energy_sharing_cases'))
   await db.exec('ALTER TABLE public.energy_sharing_cases ADD PRIMARY KEY (id)')
+  // Registreringen prövar också skyddad kund (20261223580000). Den gränsen har egna prov; här är kunden inte skyddad.
+  await db.exec(`CREATE SCHEMA gridex_protected_customers; CREATE FUNCTION gridex_protected_customers.assert_caller_v1(uuid, uuid) RETURNS void LANGUAGE sql AS ''`)
   await db.exec(functionFromSchema('gridex_energy_sharing_register_v1'))
   await db.exec(migration('20261223200500_sharing_start_reviews.sql'))
   await db.query('INSERT INTO grid_owners VALUES ($1, $2)', [uid(60), '91100'])

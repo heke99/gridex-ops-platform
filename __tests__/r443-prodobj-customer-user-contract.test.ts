@@ -23,6 +23,8 @@ const { getAdminUserById, overrideValidity } = await import('@/lib/rbac/getAdmin
 const { clearTemporaryPasswordFlags } = await import('@/lib/auth/directAccountProvisioning')
 
 const MIGRATION = fs.readFileSync('supabase/migrations/20261222500100_prodobj_customer_user_contract.sql', 'utf8')
+// Schemafångsten före migreringen. Dagens schema.sql innehåller den redan.
+const PRE_MIGRATION_CAPTURE = 'f35faac22d84ae4fad09744bc047f95af2d21fed'
 const COMPANY_A = '0a000000-0000-4000-8000-00000000000a'
 const COMPANY_B = '0b000000-0000-4000-8000-00000000000b'
 const CUSTOMER_A = '3a000000-0000-4000-8000-00000000000a'
@@ -38,7 +40,7 @@ async function seedRow(db: PGlite, table: string, row: Record<string, unknown>) 
 }
 
 async function database(migrated: boolean): Promise<Db> {
-  const db = await createFullCanonicalDatabase()
+  const db = await createFullCanonicalDatabase(migrated ? undefined : PRE_MIGRATION_CAPTURE)
   if (migrated) await db.exec(MIGRATION)
   await db.exec(`insert into gridex_correction_process.epochs(table_name)
     select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid

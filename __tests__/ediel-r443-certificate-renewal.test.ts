@@ -1,7 +1,6 @@
 // r443: C07
 // Rad 141. Förnyelseärendet öppnas och förs fram genom certifikatsidans åtgärd mot verklig
 // SQL (hela GEN-schemat i PGlite) med riktiga X.509-certifikat skapade i provet.
-import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import forge from 'node-forge'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -25,6 +24,7 @@ vi.mock('@/lib/admin/crlSourceProposalsRunNow', () => ({ runCrlSourceProposalsFo
 
 import { saveCertificateRenewalAction } from '@/app/admin/ediel/certificate-trust/certificates/actions'
 import { readCertificateRenewals } from '@/lib/ediel/security/certificateRenewal'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 const DAY = 86_400_000, NOW = Date.now()
 const keys = forge.pki.rsa.generateKeyPair({ bits: 1024, e: 0x10001 })
@@ -60,7 +60,7 @@ const caseOf = async (certificateId: string) => (await cases()).find(row => row.
 beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
-  await io.db.exec(readFileSync('supabase/migrations/20261223330000_ediel_certificate_renewal_cases.sql', 'utf8'))
+  await applyForwardMigration(io.db, '20261223330000_ediel_certificate_renewal_cases')
   const cert = (certId: string, company: string | null, pem: string, usage = 'sender_signing') =>
     `('${certId}',${company ? `'${company}'` : 'null'},'${certId}','vault://hidden','production','${usage}','${pem}')`
   await seed(`insert into auth.users(id,email) values ('${ADMIN}','admin@example.test'),('${OPERATOR}','drift@example.test'),('${STRANGER}','annan@example.test');

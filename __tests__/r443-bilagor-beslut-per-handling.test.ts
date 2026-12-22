@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { parseMimeSource } from '@/lib/inbound-mail/manualMailboxPoller'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { createNativeRestStack } from './helpers/nativeRestStack'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { applyProtectedCustomerRegister } from './helpers/protectedCustomerRegister'
 
 const MIGRATION = readFileSync('supabase/migrations/20261223400100_manual_mail_attachment_decisions.sql', 'utf8')
@@ -39,8 +40,9 @@ let rawPartGET: typeof import('@/app/api/admin/mail-review/[id]/attachments/[par
 
 beforeAll(async () => {
   await stack.start(async db => {
-    await db.exec(MIGRATION)
-    await db.exec(MIGRATION) // omkörning är tillåten
+    await applyForwardMigration(db, '20261223400100_manual_mail_attachment_decisions')
+    // Omkörning är tillåten. Den rullas tillbaka, så att senare migreringars kroppar i schema.sql står kvar.
+    await db.exec('begin'); await db.exec(MIGRATION); await db.exec('rollback')
     // R19: en bilaga är begränsad tills kunden är kopplad. Samma läsfunktioner som i drift.
     await applyProtectedCustomerRegister(db, ['20261223400100'])
     await db.exec(`set session_replication_role = replica;
