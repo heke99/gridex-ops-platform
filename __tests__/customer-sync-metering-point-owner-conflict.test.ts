@@ -8,7 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
 import type { LinkedPortalIdentity } from '@/lib/customer-portal/externalApi'
 import { parseTenantCustomerSyncPayload } from '@/lib/customer-portal/customerSyncContract'
-import { meteringPointOwnerConflictTaskId, syncTenantCustomerRecords, type TenantCustomerSyncPayload } from '@/lib/customer-portal/tenantSync'
+import { meteringPointOwnerConflictTaskId } from '@/lib/customer-portal/meteringPointOwnerConflict'
+import { syncTenantCustomerRecords, type TenantCustomerSyncPayload } from '@/lib/customer-portal/tenantSync'
 
 type Row = Record<string, unknown>
 const database = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, events: [] as Row[], transfers: [] as Row[], transferAllowed: false }))

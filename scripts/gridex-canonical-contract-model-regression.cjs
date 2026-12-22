@@ -25,7 +25,7 @@ const migration = [
   ),
 ].join("\n");
 const publicContracts = read("lib/website/publicContracts.ts");
-const applicationProcess = read("lib/website/customerApplicationProcess.ts");
+const applicationProcess = ["lib/website/customerApplicationProcess.ts", "lib/website/customerApplicationChecks.ts"].map((file) => read(file)).join("\n");
 const applicationLegal = read("lib/website/customerApplicationLegal.ts");
 const applicationCommunication = read(
   "lib/website/customerApplicationCommunication.ts",

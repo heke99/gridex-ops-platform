@@ -20,6 +20,7 @@ const io = vi.hoisted(() => ({
   z01: vi.fn(),
   environment: vi.fn(),
   basis: vi.fn(),
+  closeTest: vi.fn(async (): Promise<unknown> => null),
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from } }))
 vi.mock('@/lib/operations/db', () => ({
@@ -34,6 +35,7 @@ vi.mock('@/lib/operations/db', () => ({
 vi.mock('@/lib/operations/readiness', () => ({ evaluateSiteSwitchReadiness: vi.fn() }))
 vi.mock('@/lib/operations/supplierSwitchScheduler', () => ({ evaluateSupplierSwitchSchedule: io.schedule }))
 vi.mock('@/lib/operations/switchEnvironment', () => ({ resolveSwitchEnvironment: io.environment }))
+vi.mock('@/lib/operations/leftoverTestOutbound', () => ({ closeLeftoverTestOutbound: io.closeTest }))
 vi.mock('@/lib/operations/switchSendBasis', () => ({ ensureSwitchSendBasis: io.basis }))
 vi.mock('@/lib/cis/db', () => ({ findOpenOutboundBySource: io.findOutbound }))
 vi.mock('@/lib/masterdata/db', () => ({
@@ -125,6 +127,17 @@ it('keeps the prepared result after the dispatch owner accepts Z03', async () =>
   })
   expect(io.prepare).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: actor, switchRequestId: 'switch-a', environment: 'production' }))
   for (const call of [io.schedule, io.readiness, io.basis]) expect(call).toHaveBeenCalledWith(expect.objectContaining({ environment: 'production' }))
+})
+
+it('never counts a dispatch made in the test environment as the customer\'s real switch', async () => {
+  io.schedule.mockResolvedValue({ ok: true, blockers: [] })
+  io.prepare.mockResolvedValue({ id: 'ediel-z03-a', message_code: 'Z03', outbound_request_id: 'outbound-a' })
+  io.findOutbound.mockResolvedValue({ id: 'outbound-test', company_id: 'company-a', status: 'sent', payload: { environment: 'test' } })
+  io.closeTest.mockResolvedValue({ id: 'outbound-test' })
+
+  await evaluateAndRunNextCustomerStep(command)
+  expect(io.closeTest).toHaveBeenCalledWith(expect.objectContaining({ environment: 'production', open: expect.objectContaining({ id: 'outbound-test' }) }))
+  expect(io.prepare).toHaveBeenCalledWith(expect.objectContaining({ environment: 'production' }))
 })
 
 it.each([

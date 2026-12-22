@@ -3,6 +3,7 @@
 import { readdirSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { readMigration } from './canonicalPgliteSchema'
+import { applyForwardMigration, isCaptured } from './forwardMigration'
 import { createFullCanonicalDatabase } from './fullCanonicalSchemaDatabase'
 
 export async function createWaveDatabase(beforeMigrations?: (db: PGlite) => Promise<void>): Promise<PGlite> {
@@ -14,7 +15,11 @@ export async function createWaveDatabase(beforeMigrations?: (db: PGlite) => Prom
       where not exists (select from public.legal_templates t where t.module_key = m);
     insert into public.legal_template_versions (legal_template_id, version_number, title, body, content_sha256, status)
       select id, 2, 'Gammal', 'Gammal text', module_key, 'published' from public.legal_templates where module_key in ('withdrawal_right', 'withdrawal_form')`)
-  for (const file of readdirSync('supabase/migrations').filter(name => name >= '20261222').sort()) await db.exec(readMigration(file))
+  for (const file of readdirSync('supabase/migrations').filter(name => /^\d{14}_.*\.sql$/.test(name) && name >= '20261222').sort()) {
+    // A migration the schema capture already has only adds its rows; the rest are run whole.
+    if (isCaptured(file)) await applyForwardMigration(db, file)
+    else await db.exec(readMigration(file))
+  }
   // The change log only accepts tables that are registered in operation.
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid
       where t.tgname = 'e035_process_after_write' on conflict do nothing;

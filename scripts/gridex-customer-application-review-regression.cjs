@@ -23,7 +23,7 @@ function assert(condition, message) {
 // the concrete modules that now own processing, communication, onboarding and
 // shared error/status contracts.
 const applicationFacade = read('lib/website/customerApplications.ts')
-const applicationProcess = read('lib/website/customerApplicationProcess.ts')
+const applicationProcess = ['lib/website/customerApplicationProcess.ts', 'lib/website/customerApplicationChecks.ts'].map((file) => read(file)).join('\n')
 const applicationCommunication = read('lib/website/customerApplicationCommunication.ts')
 const applicationOnboarding = read('lib/website/customerApplicationOnboarding.ts')
 const applicationShared = read('lib/website/customerApplicationShared.ts')

@@ -833,3 +833,20 @@ export async function approveRouteProfileProductionAction(formData: FormData) {
   revalidateRouteReadiness()
   redirectWithStatus(result.ready ? 'ok' : 'error', result.ready ? 'route_profile_production_approved' : (result.blockers[0]?.code ?? 'route_profile_not_ready'))
 }
+
+/** A grid owner without a subaddress. The registry leaves the field empty; a person checks the source and says so. */
+export async function confirmBlankSubaddressAction(formData: FormData) {
+  const context = await requirePlatformAdminActionAccess()
+  const routeId = normalizeUuidOrNull(value(formData, 'platformActorRouteId'), 'platform_actor_route_id')
+  const { error } = await supabaseService.rpc('gridex_confirm_blank_receiver_subaddress_v1', {
+    p_platform_actor_route_id: routeId,
+    p_actor_user_id: context.userId,
+    p_source_reference: value(formData, 'sourceReference'),
+    p_reason: value(formData, 'reason'),
+  })
+  revalidateRouteReadiness()
+  if (error) redirectWithStatus('error', error.message in BLANK_SUBADDRESS_REFUSALS ? error.message : 'blank_subaddress_failed')
+  redirectWithStatus('ok', 'blank_subaddress_confirmed')
+}
+
+const BLANK_SUBADDRESS_REFUSALS = { platform_admin_required: 1, blank_subaddress_source_required: 1, platform_route_not_verified: 1, platform_route_has_subaddress: 1 }

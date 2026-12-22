@@ -1,0 +1,74 @@
+diff --git a/__tests__/ediel-r443-protected-billing-partner.test.ts b/__tests__/ediel-r443-protected-billing-partner.test.ts
+index 39fc9608a3..8ae4b437bd 100644
+--- a/__tests__/ediel-r443-protected-billing-partner.test.ts
++++ b/__tests__/ediel-r443-protected-billing-partner.test.ts
+@@ -8,7 +8,7 @@ import fs from 'node:fs'
+ import type { PGlite } from '@electric-sql/pglite'
+ import { NextRequest } from 'next/server'
+ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+-import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
++import { createWaveDatabase } from './helpers/waveDatabase'
+ import { selectAs } from './helpers/twoTenantNativeSql'
+ 
+ const io = vi.hoisted(() => {
+@@ -29,7 +29,6 @@ import { GET as downloadFile } from '@/app/admin/billing/invoice-files/[id]/rout
+ import { createInvoiceFile } from '@/lib/billing/invoiceFileExport'
+ import { createPartnerExport } from '@/lib/cis/db-data'
+ import { registerProtectedIdentity, readProtectedIdentityCases } from '@/lib/customers/protectedIdentity'
+-import { applyForwardMigration } from './helpers/forwardMigration'
+ 
+ const KEY = 'customers.protected_identity.manage'
+ const uid = (n: number) => `7b000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+@@ -53,10 +52,9 @@ const handovers = () => rows<{ actor_user_id: string; metadata: Record<string, s
+   `select actor_user_id,metadata from public.audit_logs where action='protected_identity.sent_to_billing_partner' order by created_at`)
+ 
+ beforeAll(async () => {
+-  io.db = await createFullCanonicalDatabase()
++  io.db = await createWaveDatabase() // hela schemat med alla migreringar från 20261222
+   const db = io.db
+-  for (const file of fs.readdirSync('supabase/migrations').filter(name => /^202612235[0-4]/.test(name)).sort()) await applyForwardMigration(db, file)
+-  // The two that are not yet applied anywhere can be run again.
++  // The two that can be run again.
+   for (const file of ['20261223530000_protected_customer_message_guards.sql', '20261223540000_protected_customer_billing_partner.sql']) await db.exec(fs.readFileSync(`supabase/migrations/${file}`, 'utf8'))
+   await db.exec('alter role service_role with bypassrls; grant usage on schema extensions to service_role; grant execute on all functions in schema extensions to service_role')
+   // Finance journals, retention and source locks need seed rows outside the schema export. The hold guard and the transfer log stay on.
+@@ -94,9 +92,11 @@ beforeAll(async () => {
+     // The frozen invoice address of the approved draft.
+     await insert('billing_export_run_items', { id: items[index], company_id: alfa, billing_export_run_id: uid(0x12), customer_id: customer, invoice_recipient: name,
+       invoice_address_snapshot: { recipient: name, email: null, street, postal_code: DETAILS[2], city: DETAILS[3], country: 'SE' } })
+-    await insert('customer_invoices', { id: invoice, company_id: alfa, customer_id: customer, invoice_export_item_id: items[index], invoice_reference: `REF-${index + 1}`,
++    await insert('customer_invoices', { id: invoice, company_id: alfa, customer_id: customer, invoice_export_item_id: items[index], invoice_reference: `REF-${index + 1}`, invoice_number: `${1001 + index}`,
+       partner_invoice_reference: `pending:${items[index]}`, price_area_code: 'SE3',
+       calculation_snapshot: {}, calculation_snapshot_sha256: calculation, total_kwh: 10, amount_inc_vat: 125, status: 'draft', metadata: { approval } })
++    await insert('pricing_preview_lines', { company_id: alfa, pricing_run_id: pricing, line_type: 'energy', description: 'Elhandel', quantity: 10, unit: 'kWh', unit_price_ex_vat: 10,
++      amount_ex_vat: 100, vat_rate: 0.25, vat_amount: 25, amount_inc_vat: 125 })
+   }
+   await db.exec(`alter table public.customer_sites enable trigger customer_sites_protected_identity_flag;
+     alter table public.invoice_export_items enable trigger zzz_gdpr_invoice_export_restriction_guard;
+diff --git a/__tests__/ediel-r443-protected-read-guard.test.ts b/__tests__/ediel-r443-protected-read-guard.test.ts
+index 6783b5f6cb..7e96ee2ab5 100644
+--- a/__tests__/ediel-r443-protected-read-guard.test.ts
++++ b/__tests__/ediel-r443-protected-read-guard.test.ts
+@@ -101,7 +101,8 @@ describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
+ 
+   it('bara kundens egna sidor visar uppgifterna utan prövning', () => {
+     const uses = (name: string) => application.filter(file => read(file).includes(`${name}(`))
+-    expect(uses('showsCustomersOwnData')).toEqual(['app/confirm/identity/[token]/page.tsx', 'app/sign/contract/[token]/page.tsx',
++    expect(uses('showsCustomersOwnData')).toEqual(['app/confirm/identity/[token]/page.tsx', 'app/sign/anger/[token]/page.tsx',
++      'app/sign/contract/[token]/page.tsx', 'app/sign/fullmakt/[token]/page.tsx',
+       'lib/customer-portal/db.ts', 'lib/customers/protectedCustomerMask.ts'])
+     expect(uses('openProtectedCustomerInView')).toEqual(['lib/customers/protectedCustomerMask.ts', 'lib/customers/protectedIdentity.ts'])
+     expect(application.filter(file => file.startsWith('app/admin') && read(file).includes('getCustomerPortalContext'))).toEqual([])
+diff --git a/__tests__/ediel-r443-protected-read-mask.test.ts b/__tests__/ediel-r443-protected-read-mask.test.ts
+index e3d72b1d9a..323160486a 100644
+--- a/__tests__/ediel-r443-protected-read-mask.test.ts
++++ b/__tests__/ediel-r443-protected-read-mask.test.ts
+@@ -54,7 +54,7 @@ vi.mock('@/lib/admin/apiGuards', () => ({ requireAdminApiAccess: async () => ({
+ vi.mock('@/lib/tenant/entityGuards', () => ({ assertCompanyAccessForGuard: async (company: string, actor: { companyId: string }) => { if (company !== actor.companyId) throw new Error('nekad') },
+   loadCustomerTenantContext: async (_: string, actor: { companyId: string }) => ({ companyId: actor.companyId }) }))
+ vi.mock('@/lib/masterdata/selfSupplier', () => ({ resolveOwnElectricitySupplier: async () => ({ supplier: null, resolution: null }) }))
+-vi.mock('@/lib/customers/poaDocuments', () => ({ ensurePoaPdfArchive: async () => ({ pdf: Buffer.from('%PDF-fullmakt') }) }))
++vi.mock('@/lib/customers/poaDocuments', () => ({ readPoaOriginal: async () => ({ status: 'verified', archived: true, evidence: 'current', pdf: Buffer.from('%PDF-fullmakt') }) }))
+ 
+ import CustomerDuplicatesPage from '@/app/admin/customers/duplicates/page'
+ import InvoiceReviewDetailPage from '@/app/admin/billing/invoices/[id]/page'

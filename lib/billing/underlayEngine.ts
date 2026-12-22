@@ -1,95 +1,37 @@
-import {loadBillingCivilMonthAuthority} from './civilMonthAuthority'
+import { loadBillingCivilMonthAuthority } from "./civilMonthAuthority";
 import { trackPreliminaryBilling } from "@/lib/customer-legal/preliminaryBilling";
 import { supabaseService } from "@/lib/supabase/service";
 import { tenantDb } from "@/lib/supabase/tenantDb";
-import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import { isPriceArea } from "@/lib/pricing/types";
-import { isFullMonthFee, type MonthlyFeeBasis } from "@/lib/pricing/monthlyFee";
+import { type MonthlyFeeBasis } from "@/lib/pricing/monthlyFee";
 import { normalizePriceComponent } from "@/lib/pricing/snapshotComponents";
 import { normalizePricingUnitForComponent } from "@/lib/pricing/unitConversion";
-import { assertBillingPeriodOpen, getBillingPeriodLock } from "@/lib/billing/invoiceReadiness";
+import { assertBillingPeriodOpen } from "@/lib/billing/invoiceReadiness";
 import { assertPlatformSchemaReady } from "@/lib/platform/schemaReadiness";
 import { stockholmMonthBounds } from "@/lib/time/stockholm";
 import { evaluateBillingGate } from "@/lib/billing/billingGate";
-import { loadQualifiedBillingValues } from './sourceBasis';
-import { mixedConsumptionSeriesReview } from './consumptionSeries';
-import { retainedV1NumberDecimal, sumUtiltsDecimals } from '@/lib/ediel/utilts/exactDecimal';
-import {
-  companyEstimatesMissingConsumption,
-  estimateMissingConsumption,
-  missingWindows,
-  type ConsumptionEstimate,
-} from "@/lib/billing/consumptionEstimate";
+import { mixedConsumptionSeriesReview } from "./consumptionSeries";
+import { retainedV1NumberDecimal, sumUtiltsDecimals } from "@/lib/ediel/utilts/exactDecimal";
+import { type ConsumptionEstimate, companyEstimatesMissingConsumption, estimateMissingConsumption, missingWindows } from "@/lib/billing/consumptionEstimate";
 import { meteringResolutionForContract } from "@/lib/metering/contractMeteringResolution";
-import { approvedEstimateResult, estimateProposal, type EstimateProposal } from "@/lib/billing/estimatedUnderlay";
+import { approvedEstimateResult, estimateProposal } from "@/lib/billing/estimatedUnderlay";
 import { ensureHistoricalMeteringRequest } from "@/lib/billing/historyRequest";
 import { storeUnderlayGenerationReceipt } from "@/lib/billing/underlayGenerationReceipt";
-import { newestDeliveries, readValueVersions } from "@/lib/billing/newestDeliveries";
-import { directionMismatchWarnings, heldUnderlayScope, inHeldScope, underlayWriteError, type HeldUnderlayPoint } from "@/lib/billing/underlayPeriodOverlap";
+import { type HeldUnderlayPoint, directionMismatchWarnings, heldUnderlayScope, inHeldScope, underlayWriteError } from "@/lib/billing/underlayPeriodOverlap";
 import { isUuid } from "@/lib/validation/uuid";
-import {
-  addDays,
-  alignSegmentToNeighbourMonths,
-  clipMeteringRowToSegment,
-  edielNormalTimeMonth,
-  instantMicros,
-  localDateBoundary,
-  contractSegmentEnd,
-  marketEndExtensionEnd,
-  monthBoundaryWindows,
-  object,
-  ongoingReceivedSupplyStart,
-  periodOwnStart,
-  quantityKwh,
-  segmentBounds,
-  text,
-  validateIntervalCoverage,
-  type JsonRecord,
-  type MonthBoundaryWindows,
-} from "./underlayIntervals";
-
+import { type JsonRecord, type MonthBoundaryWindows, addDays, alignSegmentToNeighbourMonths, clipMeteringRowToSegment, contractSegmentEnd, edielNormalTimeMonth, instantMicros, localDateBoundary, marketEndExtensionEnd, monthBoundaryWindows, object, ongoingReceivedSupplyStart, periodOwnStart, quantityKwh, segmentBounds, text, validateIntervalCoverage } from "./underlayIntervals";
 import { loadSupplyEndCaps } from "./supplyEndCaps";
-import { hasRenewalSuccessor, RENEWAL_PRICE_SNAPSHOT_SOURCE } from "@/lib/contract-renewals/renewalPrice";
-import {
-  monthlyFeePart, RENEWAL_NOTICE_REVIEW, renewalPriceTimelines, renewalPriceVersions, splittableRenewalPrice,
-} from "./renewalPriceTimeline";
+import { RENEWAL_PRICE_SNAPSHOT_SOURCE, hasRenewalSuccessor } from "@/lib/contract-renewals/renewalPrice";
+import { RENEWAL_NOTICE_REVIEW, monthlyFeePart, renewalPriceTimelines, renewalPriceVersions, splittableRenewalPrice } from "./renewalPriceTimeline";
 import { renewalPriceNoticeStated } from "@/lib/contract-renewals/renewalPriceDb";
-import {
-  contractCoversSegment,
-  fixedPriceBindingEndedReview,
-  lastIncludedBillingDate,
-  stockholmCivilDate,
-} from "./underlayContractCoverage";
+import { contractCoversSegment, fixedPriceBindingEndedReview, lastIncludedBillingDate, stockholmCivilDate } from "./underlayContractCoverage";
+import { type EnergyDirection, RECONCILIATION_PAGE_SIZE, absoluteQuantity, loadNormalizedValues, normalizeEnergyDirection, normalizedBillingRow, paginatedRows, strictNumberOrNull } from "./underlayRows";
+import { type PriceWindow, type UnderlayResult, isCanonicalZeroInvoiceFeeOnly, normalizedPriceArea, planPriceWindows, separateMonthlyFee, snapshotPayload } from "./underlayPriceWindows";
+import { reviewLockedEstimateReconciliations, withoutRebilledPeriods } from "./underlayReconciliation";
 
 export { contractCoversSegment, fixedPriceBindingEndedReview, stockholmCivilDate };
 
-type UnderlayResult = {
-  underlayId: string | null;
-  status: "ready_for_pricing" | "needs_review";
-  sourceTable: "normalized_metering_values";
-  sourceRows: number;
-  warnings: string[];
-  /** Databasen nekade mätpunkten; det tidigare underlaget är oförändrat. Följer med i kvittot. */
-  heldPoint?: HeldUnderlayPoint;
-  historyNeed?: {
-    state: "awaiting_qualification";
-    customerId: string;
-    meteringPointId: string;
-    supplyPeriodId: string | null;
-    start: string;
-    end: string;
-  };
-  estimateProposal?: EstimateProposal;
-};
-
-const PAGE_SIZE = 1_000;
-const RECONCILIATION_PAGE_SIZE = 100;
 const SIGNED_PRICE_ADDENDUM_SOURCE = "staff_manually_verified_signed_addendum_v1";
-
-function normalizedPriceArea(value: unknown): string | null {
-  const candidate = text(value)?.toUpperCase() ?? null;
-  return candidate && isPriceArea(candidate) ? candidate : null;
-}
 
 export function resolveBillingUnderlayPriceArea(input: {
   snapshot: JsonRecord;
@@ -125,66 +67,6 @@ export function resolveBillingUnderlayPriceArea(input: {
   return { priceArea, conflicts: [...new Set(conflicts)] };
 }
 
-function strictNumberOrNull(value: unknown): number | null {
-  const parsed =
-    typeof value === "number"
-      ? value
-      : typeof value === "string" && value.trim()
-        ? Number(value.replace(",", "."))
-        : Number.NaN;
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function absoluteQuantity(row: JsonRecord): string { const quantity = quantityKwh(row); return quantity.startsWith('-') ? quantity.slice(1) : quantity; }
-
-type EnergyDirection =
-  | "consumption"
-  | "production"
-  | "consumption_correction";
-
-function normalizeEnergyDirection(row: JsonRecord): EnergyDirection {
-  const explicit = text(row.direction)?.toLowerCase() ?? null;
-  if (
-    explicit &&
-    ["production", "net_production", "export", "surplus"].includes(explicit)
-  ) {
-    return "production";
-  }
-  if (
-    explicit &&
-    [
-      "consumption_correction",
-      "negative_consumption",
-      "correction",
-    ].includes(explicit)
-  ) {
-    return "consumption_correction";
-  }
-  if (quantityKwh(row).startsWith('-')) return "consumption_correction";
-  return "consumption";
-}
-
-function normalizedBillingRow(row: JsonRecord): JsonRecord {
-  const energyDirection = normalizeEnergyDirection(row);
-  const explicitDirection = text(row.direction)?.toLowerCase() ?? null;
-  return {
-    ...row,
-    direction: energyDirection,
-    source_direction: explicitDirection,
-    quantity_kwh: quantityKwh(row),
-    unit: "kWh",
-    energy_direction_inference:
-      energyDirection === "consumption_correction" &&
-      ![
-        "consumption_correction",
-        "negative_consumption",
-        "correction",
-      ].includes(explicitDirection ?? "")
-        ? "negative_quantity"
-        : "explicit",
-  };
-}
-
 function productionConfiguration(snapshot: JsonRecord): JsonRecord {
   return object(snapshot.production);
 }
@@ -194,75 +76,6 @@ function readinessIssues(warnings: string[]) {
     code: "billing_underlay_blocker",
     message,
   }));
-}
-
-async function paginatedRows<T extends JsonRecord>(
-  loader: (
-    from: number,
-    to: number,
-  ) => Promise<{ data: T[] | null; error: unknown }>,
-): Promise<T[]> {
-  const rows: T[] = [];
-  for (let from = 0; ; from += PAGE_SIZE) {
-    const response = await loader(from, from + PAGE_SIZE - 1);
-    if (response.error) throw response.error;
-    const page = response.data ?? [];
-    rows.push(...page);
-    if (page.length < PAGE_SIZE) return rows;
-  }
-}
-
-async function readReconciliationPages<T extends { id: string }>(
-  load: (afterId: string | undefined) => PromiseLike<{ data: T[] | null; error: unknown }>,
-): Promise<T[]> {
-  const rows: T[] = [];
-  let afterId: string | undefined;
-  for (;;) {
-    const { data, error } = await load(afterId);
-    if (error) throw error;
-    const page = data ?? [];
-    rows.push(...page);
-    if (page.length < RECONCILIATION_PAGE_SIZE) return rows;
-    afterId = page[page.length - 1].id;
-  }
-}
-
-async function loadNormalizedValues(
-  companyId: string,
-  start: string,
-  end: string,
-  meteringPointId?: string | null,
-  customerId?: string | null,
-): Promise<JsonRecord[]> {
-  // The requested scope is applied before qualification so an unqualified source
-  // outside the scope cannot stop a scoped run (OPS-1711-81).
-  const rows = await paginatedRows<JsonRecord>(async (from, to) => {
-    let query = supabaseService
-      .from("normalized_metering_values")
-      .select("id,source_message_id")
-      .eq("company_id", companyId)
-      .eq("revision_status", "current")
-      .eq("billing_status", "billable")
-      .eq("billing_gate_status", "eligible")
-      .not("supply_period_id", "is", null)
-      .lt("period_start", end)
-      .gt("period_end", start);
-    if (meteringPointId) query = query.eq("metering_point_id", meteringPointId);
-    if (customerId) query = query.eq("customer_id", customerId);
-    const response = await query
-      .order("period_start", { ascending: true })
-      .order("id", { ascending: true })
-      .range(from, to);
-    return {
-      data: (response.data ?? []) as JsonRecord[],
-      error: response.error,
-    };
-  });
-  // Keep values of one source together without changing the returned row order.
-  const sourceOf = new Map(rows.map(row => [String(row.id), String(row.source_message_id ?? "")]));
-  const qualified = await loadQualifiedBillingValues(companyId, rows.map(row => String(row.id)), sourceOf);
-  // En nyare leverans med annan upplösning ersätter den äldre för samma register och tid.
-  return newestDeliveries(rows.map(row => qualified.get(String(row.id))!), (ids) => readValueVersions(companyId, ids));
 }
 
 async function loadSupplyPeriods(
@@ -446,7 +259,6 @@ async function loadSnapshotTimeline(
 }
 
 type PriceTimeline = { from: string; until: string; snapshotIds: string[]; basisSha256?: string };
-type PriceWindow = { start: string; end: string; snapshot: JsonRecord | null };
 
 type EffectivePriceTimeline =
   | { kind: "legacy" }
@@ -504,18 +316,6 @@ async function readEffectivePriceTimeline(
   return cursor === segmentEnd ? { kind: "ready", basisSha256, windows } : { kind: "held" };
 }
 
-function isCanonicalZeroInvoiceFeeOnly(components: unknown): boolean {
-  if (!Array.isArray(components) || components.length !== 1) return false;
-  const fee = object(components[0]);
-  return fee.component_code === "invoice_fee" &&
-    fee.component_type === "invoice_fee" &&
-    fee.calculation_type === "per_invoice" &&
-    fee.unit === "sek_invoice" &&
-    fee.status === "active" &&
-    object(fee.metadata).lifecycle === "per_invoice" &&
-    fee.amount === 0;
-}
-
 function canonicalFixedBaseRate(components: unknown, area: unknown): number | null {
   if (typeof area !== "string" || !isPriceArea(area) || !Array.isArray(components) || components.length !== 1) return null;
   const component = object(components[0]);
@@ -555,115 +355,6 @@ function isEnergyOnlySnapshot(snapshot: JsonRecord, verifiedTimeline: boolean) {
     const unit = normalizePricingUnitForComponent(component);
     return unit === "ore_per_kwh" || unit === "sek_per_kwh";
   });
-}
-
-type RenewalMonthlyFee = { amount: number; vatApplicable: boolean };
-
-/**
- * The monthly fee of one price version and the version without it (and without the hidden zero
- * invoice fee), so the energy rules can judge the rest. Null: the fees cannot be read as at most
- * one ordinary monthly fee, or the frozen JSON and the stored rows disagree.
- */
-function separateMonthlyFee(snapshot: JsonRecord): { fee: RenewalMonthlyFee | null; energyOnly: JsonRecord } | null {
-  const read = (components: unknown) => {
-    if (!Array.isArray(components)) return { fee: null, rest: components };
-    const fees: RenewalMonthlyFee[] = [];
-    const rest = components.filter((item) => {
-      const row = object(item);
-      const component = normalizePriceComponent(row);
-      if (component && isFullMonthFee(component) && component.amount >= 0 && (row.status === undefined || row.status === "active")) {
-        fees.push({ amount: component.amount, vatApplicable: component.vatApplicable !== false });
-        return false;
-      }
-      return !isCanonicalZeroInvoiceFeeOnly([item]);
-    });
-    return fees.length > 1 ? null : { fee: fees[0] ?? null, rest };
-  };
-  const json = object(snapshot.snapshot_json);
-  const parts = [["snapshot", snapshot], ["json", json]] as const;
-  const fees: Array<RenewalMonthlyFee | null> = [];
-  const copies = { snapshot: { ...snapshot } as JsonRecord, json: { ...json } as JsonRecord };
-  for (const [key, source] of parts) {
-    for (const field of ["price_components_snapshot", "price_components"]) {
-      if (!Array.isArray(source[field])) continue;
-      const separated = read(source[field]);
-      if (!separated) return null;
-      fees.push(separated.fee);
-      copies[key][field] = separated.rest;
-    }
-  }
-  if (fees.some((fee) => !sameMonthlyFee(fee, fees[0]))) return null;
-  return { fee: fees[0] ?? null, energyOnly: { ...copies.snapshot, snapshot_json: copies.json } };
-}
-
-function sameMonthlyFee(left: RenewalMonthlyFee | null, right: RenewalMonthlyFee | null): boolean {
-  const amount = left?.amount ?? 0;
-  return amount === (right?.amount ?? 0) && (amount === 0 || left?.vatApplicable === right?.vatApplicable);
-}
-
-function planPriceWindows(segment: { start: string; end: string }, snapshots: JsonRecord[]): PriceWindow[] | null {
-  if (!snapshots.length) return [{ start: segment.start, end: segment.end, snapshot: null }];
-  const windows: PriceWindow[] = [];
-  let cursor = instantMicros(segment.start);
-  const segmentEnd = instantMicros(segment.end);
-  if (cursor === null || segmentEnd === null || snapshots.length > 32) return null;
-  const firstDate = stockholmCivilDate(segment.start);
-  const lastDate = lastIncludedBillingDate(segment.end);
-  for (const snapshot of snapshots) {
-    const validFrom = text(snapshot.valid_from);
-    const validTo = text(snapshot.valid_to);
-    if (!validFrom || validFrom > lastDate || (validTo !== null && validTo < validFrom)) return null;
-    const start = validFrom <= firstDate ? segment.start : localDateBoundary(validFrom);
-    const end = validTo === null || validTo >= lastDate ? segment.end : localDateBoundary(addDays(validTo, 1));
-    const windowEnd = instantMicros(end);
-    if (instantMicros(start) !== cursor || windowEnd === null || windowEnd <= cursor || windowEnd > segmentEnd) return null;
-    windows.push({ start, end, snapshot });
-    cursor = windowEnd;
-  }
-  return cursor === segmentEnd ? windows : null;
-}
-
-function snapshotPayload(snapshot: JsonRecord | null): JsonRecord {
-  if (!snapshot) return {};
-  const snapshotJson = object(snapshot.snapshot_json);
-  const schemaVersion =
-    text(snapshot.snapshot_schema_version) ??
-    text(snapshotJson.snapshot_schema) ??
-    text(snapshotJson.schema_version);
-  if (schemaVersion === "gridex_contract_pricing_v6_selection") {
-    const contractType = text(snapshotJson.contract_type);
-    if (
-      (!text(snapshot.price_option_reference) &&
-        !text(snapshotJson.price_option_reference)) ||
-      (!text(snapshot.invoice_delivery_method) &&
-        !text(snapshotJson.invoice_delivery_method)) ||
-      (contractType === "fixed" &&
-        !text(snapshot.area_price_reference) &&
-        !text(snapshotJson.area_price_reference)) ||
-      !Array.isArray(snapshot.base_price_components_snapshot) ||
-      !Array.isArray(snapshot.price_components_snapshot) ||
-      !normalizedPriceArea(snapshotJson.price_area)
-    ) {
-      throw new Error(
-        "Kundavtalets v6-prissnapshot saknar prisalternativ, områdesrad, faktureringssätt, låst prisområde eller exakta komponenter.",
-      );
-    }
-  }
-  return {
-    ...snapshotJson,
-    contract_price_snapshot_id: text(snapshot.id),
-    pricing_model:
-      text(snapshot.pricing_model) ??
-      text(object(snapshot.snapshot_json).pricing_model),
-    base_price_components: Array.isArray(
-      snapshot.base_price_components_snapshot,
-    )
-      ? snapshot.base_price_components_snapshot
-      : [],
-    price_components: Array.isArray(snapshot.price_components_snapshot)
-      ? snapshot.price_components_snapshot
-      : [],
-  };
 }
 
 /** Interval step for estimates: the contract's resolution (quarter-hour or hour). */
@@ -711,379 +402,6 @@ export function estimatePayload(estimate: ConsumptionEstimate, actualKwh: number
     actual_kwh: actualKwh,
     estimated_interval_count: estimate.intervals.length,
     preliminary: true,
-  };
-}
-
-const ESTIMATE_SOURCE_SYSTEMS = ["consumption_estimate", "normalized_metering_values+consumption_estimate"];
-
-function isFinalPeriodLock(status: unknown): boolean {
-  return ["locked", "exported", "closed"].includes(String(status ?? "").toLowerCase());
-}
-
-/** A locked estimate can be reviewed after final values arrive. The financial
- * correction owner must bind the original invoice before either leg is made. */
-async function reviewLockedEstimateReconciliations(input: {
-  companyId: string;
-  year: number;
-  month: number;
-  customerScope: string | null;
-  meteringPointScope: string | null;
-  actorUserId: string | null;
-}): Promise<UnderlayResult[]> {
-  const reviews: UnderlayResult[] = [];
-  const candidates = await readReconciliationPages((afterId) => {
-    let query = supabaseService
-      .from("billing_underlays")
-      .select("id,underlay_year,underlay_month,payload,customer_id,metering_point_id,supply_period_id,contract_id,site_id,customer_site_id,pricing_snapshot_id,contract_price_snapshot_id,price_plan_id,price_plan_version_id,price_book_id,campaign_id,price_area,pricing_snapshot")
-      .eq("company_id", input.companyId)
-      .eq("energy_direction", "consumption")
-      .in("source_system", ESTIMATE_SOURCE_SYSTEMS)
-      .or(`underlay_year.lt.${input.year},and(underlay_year.eq.${input.year},underlay_month.lt.${input.month})`)
-      .order("id", { ascending: true })
-      .limit(RECONCILIATION_PAGE_SIZE);
-    if (input.customerScope) query = query.eq("customer_id", input.customerScope);
-    if (input.meteringPointScope) query = query.eq("metering_point_id", input.meteringPointScope);
-    return afterId ? query.gt("id", afterId) : query;
-  });
-  if (candidates.length === 0) return reviews;
-
-  const byOriginal = new Map<string, JsonRecord[]>();
-  for (let index = 0; index < candidates.length; index += RECONCILIATION_PAGE_SIZE) {
-    const originalIds = candidates.slice(index, index + RECONCILIATION_PAGE_SIZE).map(({ id }) => id);
-    const existing = await readReconciliationPages((afterId) => {
-      const query = supabaseService
-        .from("billing_underlays")
-        .select("id,payload,source_system,customer_id,metering_point_id,supply_period_id,contract_id,underlay_year,underlay_month,energy_direction,settlement_type")
-        .eq("company_id", input.companyId)
-        .in("payload->>reconciliation_of", originalIds)
-        .order("id", { ascending: true })
-        .limit(RECONCILIATION_PAGE_SIZE);
-      return afterId ? query.gt("id", afterId) : query;
-    });
-    for (const row of existing) {
-      const originalId = text(object(row.payload).reconciliation_of);
-      if (!originalId) continue;
-      const prior = byOriginal.get(originalId);
-      if (prior) prior.push(row);
-      else byOriginal.set(originalId, [row]);
-    }
-  }
-
-  const lockByMonth = new Map<string, boolean>();
-  for (const original of candidates) {
-    const originalId = String(original.id);
-    const payload = object(original.payload);
-    const periodStart = text(payload.billing_period_start_instant);
-    const periodEnd = text(payload.billing_period_end_instant);
-    const exactStart = periodStart ? instantMicros(periodStart) : null;
-    const exactEnd = periodEnd ? instantMicros(periodEnd) : null;
-    const prior = byOriginal.get(originalId) ?? [];
-    const credit = prior.find((row) => object(row.payload).reconciliation_role === "credit_preliminary" &&
-      row.energy_direction === "consumption_correction" && row.settlement_type === "credit_invoice");
-    const charge = prior.find((row) => object(row.payload).reconciliation_role === "charge_final" &&
-      row.energy_direction === "consumption" && row.settlement_type === "invoice");
-    if (prior.length === 2 && credit && charge &&
-      credit.underlay_year === charge.underlay_year && credit.underlay_month === charge.underlay_month &&
-      exactStart !== null && exactEnd !== null && exactEnd > exactStart &&
-      prior.every((row) => {
-        const priorPayload = object(row.payload);
-        return row.source_system === "consumption_estimate_reconciliation" &&
-          row.customer_id === original.customer_id && row.metering_point_id === original.metering_point_id &&
-          row.supply_period_id === original.supply_period_id && row.contract_id === original.contract_id &&
-          instantMicros(text(priorPayload.billing_period_start_instant) ?? "") === exactStart &&
-          instantMicros(text(priorPayload.billing_period_end_instant) ?? "") === exactEnd;
-      })) continue;
-    const originalMonth = `${original.underlay_year}-${String(original.underlay_month).padStart(2, "0")}`;
-    if (!lockByMonth.has(originalMonth)) {
-      const lock = await getBillingPeriodLock({ companyId: input.companyId, billingMonth: originalMonth });
-      lockByMonth.set(originalMonth, isFinalPeriodLock(lock?.status));
-    }
-    // An open and unbilled estimate is simply regenerated with the final values instead. An issued one is settled
-    // whether or not its month is locked: the month is normally still open when the values arrive.
-    if (!lockByMonth.get(originalMonth) && await isUnbilledUnderlay(input.companyId, originalId)) continue;
-    if (prior.length > 0) {
-      reviews.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
-        sourceRows: 0,
-        warnings: [`reconciliation_pair_incomplete: Den sparade avstämningen för underlag ${originalId} behöver granskas som kredit och omdebitering.`] });
-      continue;
-    }
-
-    const meteringPointId = text(original.metering_point_id);
-    if (!periodStart || !periodEnd || !meteringPointId) continue;
-
-    const observedRows = (await loadNormalizedValues(input.companyId, periodStart, periodEnd, meteringPointId))
-      .filter((row) => text(row.metering_point_id) === meteringPointId)
-      .filter((row) => normalizeEnergyDirection(row) === "consumption");
-    if (observedRows.length === 0) continue;
-    const customerId = text(original.customer_id);
-    const supplyPeriodId = text(original.supply_period_id);
-    const finalRows = observedRows
-      .filter((row) => customerId !== null && supplyPeriodId !== null &&
-        text(row.company_id) === input.companyId &&
-        text(row.customer_id) === customerId && text(row.supply_period_id) === supplyPeriodId)
-      .map((row) => clipMeteringRowToSegment(row, periodStart, periodEnd))
-      .filter((row): row is JsonRecord => Boolean(row))
-      .map(normalizedBillingRow);
-    const issues: string[] = [];
-    if (finalRows.length === 0) {
-      issues.push("reconciliation_scope_mismatch: Slutvärdena behöver styrkas för originalets kund och leveransperiod.");
-    } else if (finalRows.some((row) => object(row.metadata).partial_source_interval === true)) {
-      issues.push("source_interval_requires_finer_data: Slutvärdena behöver styrka exakt samma period som det låsta originalet.");
-    } else {
-      issues.push(...validateIntervalCoverage(finalRows, periodStart, periodEnd).warnings);
-      if (finalRows.some((row) => {
-        const basis = object(row.billing_source_basis);
-        return basis.qualified !== true || basis.qualityEstablished !== true || basis.quality !== null;
-      })) {
-        issues.push("reconciliation_quality_not_final: Slutvärdenas kvalitet behöver styrkas.");
-      }
-    }
-    if (issues.length > 0) {
-      reviews.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
-        sourceRows: observedRows.length, warnings: issues });
-      continue;
-    }
-
-    const itemsResult = await supabaseService
-      .from("billing_underlay_items")
-      .select("source_normalized_metering_value_id,source_table")
-      .eq("company_id", input.companyId)
-      .eq("billing_underlay_id", originalId)
-      .order("source_normalized_metering_value_id", { ascending: true, nullsFirst: true })
-      .limit(1);
-    if (itemsResult.error) throw itemsResult.error;
-    const firstItem = itemsResult.data?.[0];
-    // N26: an approved estimate has its own evidence instead of a metering value.
-    const missingSource = !firstItem?.source_normalized_metering_value_id &&
-      !(firstItem?.source_table === "consumption_estimate" && text(object(payload.estimate).approval_id));
-    if (missingSource) {
-      reviews.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
-        sourceRows: finalRows.length,
-        warnings: [`reconciliation_credit_origin_unavailable: Det låsta originalets kreditkälla behöver styrkas före kreditering och omdebitering av underlag ${originalId}.`] });
-      continue;
-    }
-    // FK-12 P7 (owner decision 2026-12-19): the issued preliminary invoice and
-    // its stored lines are the credit authority. The pair is stored at once:
-    // the credit takes exactly those lines, the final invoice is recalculated.
-    const issued = await issuedPreliminaryInvoice(input.companyId, originalId, customerId);
-    // Invoiced again after a full credit: the new invoice already has the metered values.
-    if (issued.kind === "missing" && await isRebilled(input.companyId, originalId)) continue;
-    if (issued.kind !== "found") {
-      reviews.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
-        sourceRows: finalRows.length,
-        warnings: [issued.kind === "missing"
-          ? `reconciliation_credit_issued_basis_required: Den preliminära fakturan för underlag ${originalId} är inte utfärdad. Avstämningen väntar på den utfärdade fakturan och dess sparade rader.`
-          : issued.kind === "ambiguous"
-            ? `reconciliation_credit_invoice_ambiguous: Underlag ${originalId} har flera utfärdade fakturor. Avstämningen behöver granskas.`
-            : `reconciliation_credit_lines_missing: Den utfärdade preliminära fakturan för underlag ${originalId} saknar sparade fakturarader.`] });
-      continue;
-    }
-    const finalCharge = reconciliationChargeCommand({
-      original, originalId, finalRows, invoiceId: issued.invoiceId, year: input.year, month: input.month,
-      periodStart, periodEnd,
-    });
-    const stored = await supabaseService.rpc("gridex_store_preliminary_reconciliation_v1", {
-      p_company_id: input.companyId,
-      p_original_underlay_id: originalId,
-      p_invoice_id: issued.invoiceId,
-      p_charge: finalCharge,
-      p_actor_user_id: input.actorUserId,
-    });
-    if (stored.error) {
-      const refusal = object(stored.error);
-      const message = text(refusal.message) ?? "";
-      if (!["22023", "23505", "23514", "55000"].includes(String(refusal.code)) ||
-        !/^(preliminary_reconciliation_|billing_)/.test(message)) throw stored.error;
-      reviews.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
-        sourceRows: finalRows.length,
-        warnings: [`reconciliation_pair_refused: Avstämningen av underlag ${originalId} nekades (${message}) och behöver granskas.`] });
-      continue;
-    }
-    const pair = object(stored.data);
-    const creditId = text(pair.creditUnderlayId), chargeId = text(pair.chargeUnderlayId);
-    if (!creditId || !chargeId) throw new Error("preliminary_reconciliation_result_invalid");
-    for (const underlayId of [creditId, chargeId]) {
-      reviews.push({ underlayId, status: "ready_for_pricing", sourceTable: "normalized_metering_values",
-        sourceRows: underlayId === chargeId ? finalRows.length : 0, warnings: [] });
-    }
-  }
-  return reviews;
-}
-
-/** Neither price-locked nor on an invoice: the month's own run can still replace it. */
-async function isUnbilledUnderlay(companyId: string, underlayId: string): Promise<boolean> {
-  const [runs, invoices] = await Promise.all([
-    tenantSelect(companyId, "pricing_runs", "id").eq("billing_underlay_id", underlayId).eq("status", "locked").limit(1),
-    tenantSelect(companyId, "customer_invoices", "id").eq("billing_underlay_id", underlayId).neq("status", "cancelled").limit(1),
-  ]);
-  if (runs.error) throw runs.error;
-  if (invoices.error) throw invoices.error;
-  return (runs.data ?? []).length === 0 && (invoices.data ?? []).length === 0;
-}
-
-async function isRebilled(companyId: string, underlayId: string): Promise<boolean> {
-  const { data, error } = await tenantSelect(companyId, "billing_underlays", "id").eq("payload->>rebill_of", underlayId).limit(1);
-  if (error) throw error;
-  return (data ?? []).length > 0;
-}
-
-/** The planned underlays without the periods that have been invoiced again on an underlay of their own (invoiceRebill.ts). */
-async function withoutRebilledPeriods<T extends { underlay: JsonRecord }>(companyId: string, billingMonth: string, stores: T[]): Promise<T[]> {
-  if (stores.length === 0) return stores;
-  const rebilled = await paginatedRows<JsonRecord>(async (from, to) => {
-    const { data, error } = await tenantSelect(companyId, "billing_underlays", "customer_id,metering_point_id,energy_direction,payload")
-      .eq("payload->>rebilled_month", billingMonth).order("id", { ascending: true }).range(from, to);
-    return { data: (data ?? []) as unknown as JsonRecord[], error };
-  });
-  return stores.filter(({ underlay }) => !rebilled.some((row) => {
-    const payload = object(row.payload);
-    return payload.rebilled_month === billingMonth && row.customer_id === underlay.customer_id && row.metering_point_id === underlay.metering_point_id && row.energy_direction === underlay.energy_direction &&
-      Date.parse(String(payload.billing_period_start_instant)) < Date.parse(String(underlay.billing_period_end)) &&
-      Date.parse(String(payload.billing_period_end_instant)) > Date.parse(String(underlay.billing_period_start));
-  }));
-}
-
-const ISSUED_INVOICE_STATUSES = ["issued", "sent", "paid", "overdue"];
-
-/** The single issued invoice of a preliminary underlay, read within the company. */
-async function issuedPreliminaryInvoice(
-  companyId: string,
-  underlayId: string,
-  customerId: string | null,
-): Promise<{ kind: "found"; invoiceId: string } | { kind: "missing" | "ambiguous" | "lines_missing" }> {
-  if (!customerId) return { kind: "missing" };
-  const db = tenantDb(companyId);
-  const invoices = await (db.from("customer_invoices").select("id,source_system") as
-      ReturnType<ReturnType<typeof supabaseService.from>["select"]>)
-    .eq("billing_underlay_id", underlayId)
-    .eq("customer_id", customerId)
-    .in("status", ISSUED_INVOICE_STATUSES)
-    .order("id", { ascending: true })
-    .limit(2);
-  if (invoices.error) throw invoices.error;
-  const rows = ((invoices.data ?? []) as JsonRecord[])
-    .filter((row) => !["invoice_group_v1", "invoice_price_series_test_v1"].includes(String(row.source_system)));
-  if (rows.length === 0) return { kind: "missing" };
-  if (rows.length > 1) return { kind: "ambiguous" };
-  const invoiceId = String(rows[0].id);
-  const lines = await (db.from("customer_invoice_lines").select("id") as
-      ReturnType<ReturnType<typeof supabaseService.from>["select"]>)
-    .eq("invoice_id", invoiceId)
-    .limit(1);
-  if (lines.error) throw lines.error;
-  return (lines.data ?? []).length > 0 ? { kind: "found", invoiceId } : { kind: "lines_missing" };
-}
-
-/** The final invoice of a reconciled preliminary period: the final metered values. */
-function reconciliationChargeCommand(input: {
-  original: JsonRecord;
-  originalId: string;
-  finalRows: JsonRecord[];
-  invoiceId: string;
-  year: number;
-  month: number;
-  periodStart: string;
-  periodEnd: string;
-}): { underlay: JsonRecord; items: JsonRecord[] } {
-  const { original } = input;
-  const customerId = text(original.customer_id);
-  const meteringPointId = text(original.metering_point_id);
-  const contractId = text(original.contract_id);
-  const siteId = text(original.site_id) ?? text(original.customer_site_id);
-  const customerSiteId = text(original.customer_site_id) ?? siteId;
-  const priceArea = text(original.price_area);
-  const reconciledMonth = `${original.underlay_year}-${String(original.underlay_month).padStart(2, "0")}`;
-  const items = input.finalRows.map((row) => ({
-    source_normalized_metering_value_id: text(row.id),
-    customer_id: customerId,
-    customer_site_id: customerSiteId,
-    site_id: siteId,
-    metering_point_id: meteringPointId,
-    contract_id: contractId,
-    price_plan_id: text(original.price_plan_id),
-    price_plan_version_id: text(original.price_plan_version_id),
-    price_book_id: text(original.price_book_id),
-    campaign_id: text(original.campaign_id),
-    facility_id: text(row.facility_id),
-    price_area: priceArea,
-    grid_area: text(row.grid_area),
-    source_table: "normalized_metering_values",
-    source_transaction_reference: text(row.source_transaction_reference),
-    source_line_reference: text(row.source_line_reference),
-    period_start: row.period_start,
-    period_end: row.period_end,
-    quantity: absoluteQuantity(row),
-    quantity_kwh: absoluteQuantity(row),
-    energy_direction: "consumption",
-    settlement_type: "invoice",
-    unit: "kWh",
-    product_code: text(row.product_code),
-    register_code: text(row.register_code),
-    quality_code: text(row.quality_status),
-    resolution: text(row.resolution),
-    status: "ready_for_pricing",
-    warnings: [],
-    metadata: {
-      source_row_id: text(row.id),
-      source_metering_value_id: text(row.source_metering_value_id),
-      source_message_id: text(row.source_message_id),
-      revision_number: row.revision_number ?? null,
-      billing_gate_snapshot: object(row.billing_gate_snapshot),
-      source_basis: row.billing_source_basis,
-      energy_direction: "consumption",
-      original_quantity_kwh: quantityKwh(row),
-      reconciliation_of: input.originalId,
-    },
-  }));
-  const now = new Date().toISOString();
-  return {
-    underlay: {
-      customer_id: customerId,
-      site_id: siteId,
-      customer_site_id: customerSiteId,
-      metering_point_id: meteringPointId,
-      supply_period_id: text(original.supply_period_id),
-      contract_id: contractId,
-      customer_contract_id: contractId,
-      pricing_snapshot_id: text(original.pricing_snapshot_id),
-      price_plan_id: text(original.price_plan_id),
-      price_plan_version_id: text(original.price_plan_version_id),
-      price_book_id: text(original.price_book_id),
-      contract_price_snapshot_id: text(original.contract_price_snapshot_id),
-      billing_block_reason: null,
-      campaign_id: text(original.campaign_id),
-      price_area: isPriceArea(priceArea) ? priceArea : null,
-      energy_direction: "consumption",
-      settlement_type: "invoice",
-      underlay_month: input.month,
-      underlay_year: input.year,
-      billing_period_start: input.periodStart,
-      billing_period_end: input.periodEnd,
-      status: "validated",
-      readiness_status: "ready",
-      readiness_issues: [],
-      total_kwh: sumUtiltsDecimals(input.finalRows.map(absoluteQuantity)),
-      currency: "SEK",
-      source_system: "consumption_estimate_reconciliation",
-      source_meter_value_count: input.finalRows.length,
-      missing_values_count: 0,
-      payload: {
-        reconciliation_of: input.originalId,
-        reconciliation_role: "charge_final",
-        reconciled_month: reconciledMonth,
-        credited_invoice_id: input.invoiceId,
-        source_row_ids: input.finalRows.map((row) => text(row.id)),
-        supply_period_id: text(original.supply_period_id),
-        generated_from: "normalized_metering_values",
-        energy_direction: "consumption",
-        settlement_type: "invoice",
-        timezone: "Europe/Stockholm",
-      },
-      pricing_snapshot: object(original.pricing_snapshot),
-      received_at: now,
-      validated_at: now,
-    },
-    items,
   };
 }
 

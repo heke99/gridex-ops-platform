@@ -9,6 +9,7 @@ import {
   resumeBusinessActionIdempotencyKey,
 } from '@/lib/operations/businessActions/idempotency'
 import { resolveSwitchEnvironment } from '@/lib/operations/switchEnvironment'
+import { closeLeftoverTestOutbound } from '@/lib/operations/leftoverTestOutbound'
 import { ensureSwitchSendBasis } from '@/lib/operations/switchSendBasis'
 import { evaluateSupplierSwitchSchedule } from '@/lib/operations/supplierSwitchScheduler'
 import {
@@ -213,6 +214,7 @@ async function startWithPreflight(input: StartInput, preflight: BusinessActionPr
 
   let message: Awaited<ReturnType<typeof prepareAndQueueEdielZ03>>
   try {
+    await closeLeftoverTestOutbound({ companyId: readinessCompanyId, switchRequestId: input.switchRequestId, actorUserId: input.actorUserId, environment })
     message = await prepareAndQueueEdielZ03({
       actorUserId: input.actorUserId,
       switchRequestId: input.switchRequestId,

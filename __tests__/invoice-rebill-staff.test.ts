@@ -58,8 +58,18 @@ describe('the action', () => {
 })
 
 describe('what staff see', () => {
-  const flow: InvoiceCreditFlow = { invoiceId: old, invoiceNumber: 'F-1', customerId: id(7), originalUnderlayId: id(9), provider: 'file', creditable: false, lines: [], notes: [], correction: { kind: 'none' }, openTaskId: null, fullyCredited: true, rebill: null }
+  const flow: InvoiceCreditFlow = { invoiceId: old, invoiceNumber: 'F-1', customerId: id(7), originalUnderlayId: id(9), provider: 'file', creditable: false, lines: [], notes: [], correction: { kind: 'none' }, openTaskId: null, fullyCredited: true, withdrawal: null, rebill: null }
   const panel = (over: Partial<InvoiceCreditFlow>, canRebill = true) => renderToStaticMarkup(createElement(InvoiceCreditFlowPanel, { flow: { ...flow, ...over }, canCredit: true, canCorrect: true, canRebill }))
+  it('says what to credit when the customer withdrew and pays only for the days before', () => {
+    const advice = { kind: 'partial', deliveredTo: '2027-01-24', creditIncVat: '85.13', keepIncVat: '10.40', lines: [] } as const
+    const shown = (withdrawal: InvoiceCreditFlow['withdrawal']) => panel({ creditable: true, fullyCredited: false, withdrawal }).replace(/\u00a0/g, ' ')
+    expect(shown({ ...advice, lines: [] })).toMatch(/betalar bara elen till och med 2027-01-24, utan andra avgifter\. Gör en delkredit på 85,13 (kr|SEK) inkl\. moms, så återstår 10,40 (kr|SEK) för den elen\. Krediterar du hela fakturan måste de dagarna faktureras om efteråt\./)
+    expect(shown({ ...advice, lines: [] })).toContain('Fyll i delkrediten</button>')
+    expect(shown({ ...advice, kind: 'full', lines: [] })).toContain('kreditera allt som återstår')
+    expect(shown({ ...advice, kind: 'full', lines: [] })).not.toContain('Fyll i delkrediten')
+    expect(shown(null)).not.toContain('ångrat avtalet')
+  })
+
   it('offers the button only on a fully credited invoice that is not replaced, to staff with the right', () => {
     expect(panel({})).toContain('name="invoice_id"')
     expect(panel({ fullyCredited: false })).not.toContain('Fakturera om</button>')

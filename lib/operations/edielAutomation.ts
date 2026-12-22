@@ -8,6 +8,7 @@ import { createSupplierSwitchEvent, getSupplierSwitchRequestById } from '@/lib/o
 import { getCustomerSiteById, getGridOwnerById, getMeteringPointById } from '@/lib/masterdata/db'
 import { prepareAndQueueEdielZ03, prepareAndQueueEdielZ05, prepareAndQueueEdielZ09 } from '@/lib/ediel/orchestrator'
 import { resolveSwitchEnvironment } from '@/lib/operations/switchEnvironment'
+import { closeLeftoverTestOutbound } from '@/lib/operations/leftoverTestOutbound'
 import { ensureSwitchSendBasis } from '@/lib/operations/switchSendBasis'
 import { evaluateSupplierSwitchSchedule } from '@/lib/operations/supplierSwitchScheduler'
 import {
@@ -238,11 +239,13 @@ export async function ensureInitialSwitchEdielAutomation(
     })
   }
 
-  const existingOutbound = await findOpenOutboundBySource({
+  let existingOutbound = await findOpenOutboundBySource({
     sourceType: 'supplier_switch_request',
     sourceId: context.switchRequest.id,
     requestType: 'supplier_switch',
   })
+  // A dispatch made in the test environment is never the customer's real switch.
+  if (await closeLeftoverTestOutbound({ companyId, switchRequestId: context.switchRequest.id, actorUserId: input.actorUserId, environment, open: existingOutbound })) existingOutbound = null
 
   if (existingOutbound) {
     const { data: existingMessages, error: existingMessageError } = await supabaseService

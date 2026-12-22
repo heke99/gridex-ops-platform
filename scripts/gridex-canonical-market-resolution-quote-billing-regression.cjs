@@ -44,7 +44,8 @@ includes('lib/energy/resolutionBinding.ts', ['resolution_tenant_mismatch', 'reso
 includes('lib/energy/resolver.ts', ['grid_area_address_mismatch', 'geodataVersion', 'resolverVersion', 'automationAllowed: false'], 'Resolvern ska korsvalidera claims och spara provenance')
 includes('lib/pricing/offerQuote.ts', ['resolutionBindingRequired', 'loadQuoteEnergyResolution', 'quote_resolution_mismatch', 'market_reference'], 'Quote ska bindas till tenantresolution och marknadsproveniens')
 includes('lib/pricing/websiteQuotes.ts', ['quote_hash', 'computedQuoteHash', 'quote_hash_mismatch', 'resolution_snapshot', 'loadQuoteEnergyResolution', 'canonicalPriceArea'], 'Quote ska vara hashad, immutable och validera aktuell tenantresolution utan att kräva ett klientvalt price_area')
-includes('lib/website/customerApplicationProcess.ts', ['quote_reference_required', 'resolution_id', 'billing_price_snapshot.created', 'patchMeteringPointEnergyContext'], 'Ansökan ska kräva quote/resolution och patcha canonical mätpunktskontext')
+includes('lib/website/customerApplicationProcess.ts', ['quote_reference_required', 'resolution_id', 'recordWebsiteContractEvents', 'patchMeteringPointEnergyContext'], 'Ansökan ska kräva quote/resolution och patcha canonical mätpunktskontext')
+includes('lib/website/customerApplicationChecks.ts', ['billing_price_snapshot.created'], 'Prissnapshoten ska registreras när avtalet finns')
 excludes('lib/website/customerApplicationProcess.ts', ['quoteValidation = null'], 'Teckning får inte falla tillbaka till avtal utan canonical quote')
 
 includes('supabase/migrations/20260724120000_canonical_market_resolution_quote_billing_flow.sql', [

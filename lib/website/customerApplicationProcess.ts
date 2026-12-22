@@ -1,5 +1,4 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
-import { facilityIdRequestError } from "@/lib/api/facilityIdInput";
 import { checkPreContractInformationShown } from "@/lib/customer-contracts/preContractInformation";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
@@ -7,7 +6,6 @@ import { completePoaCaptureEvidence } from "@/lib/customers/poaEvidenceCompletio
 import { reserveApplicationNumber } from "@/lib/customer-numbers/customerNumbers";
 import { assessWebsiteApplicationReadiness } from "@/lib/website/applicationReview";
 import { patchMeteringPointEnergyContext } from "@/lib/energy/meteringPointContext";
-import { recordCanonicalEnergyEvent } from "@/lib/energy/canonicalEnergyEvents";
 import { publicOfferReference, resolvePublicContractOffer, type PublicContractOffer } from "@/lib/website/publicContracts";
 import { mapFacilityBusinessError, normalizeFacilityId, recordFacilityDataIssue } from "@/lib/energy/facilityDataErrors";
 import { ensureCustomerPortalUserLink } from "@/lib/customer-portal/customerResolver";
@@ -16,7 +14,6 @@ import { ensureCustomerApplicationWorkflow, transitionCustomerApplicationWorkflo
 import { commitApplicationProvisioning, failApplicationProvisioning } from "@/lib/website/provisioningSaga";
 import { buildPublicLegalUrl, loadCompanySlugById } from "@/lib/legal/publicLegalDocuments";
 import { validateWebsiteQuote, WebsiteQuoteValidationError, type WebsiteQuoteRecord } from "@/lib/pricing/websiteQuotes";
-import { websiteSettlementForContract, type WebsiteSettlement } from "@/lib/pricing/websiteSettlement";
 import { SIGN_CONTRACT_NEXT_STEP } from "@/lib/website/publicCheckoutResult";
 import { acceptedSale, registerApiContractSale, WEBSITE_ORDER } from "@/lib/customer-contracts/apiSalesChannel";
 import { finalizeWebsiteContractSignature, loadExistingIdentity, upsertPortalIdentity } from "./customerApplicationCommunication";
@@ -30,40 +27,11 @@ import { stockholmDateForInstant } from "@/lib/time/stockholm";
 import type { WebsiteLegalAcceptanceVersion } from "./customerApplicationLegal";
 import { onboardCanonicalWebsiteCustomerGraph } from "./customerApplicationOnboarding";
 import { applicationBusinessConflictError, createApplicationRow, duplicateApplicationError, expectsSiteOrMetering, failureResponse, hasCompleteSiteAndMetering, idempotencyPayloadMismatchError, idempotentFailure, isFailedIdempotentApplication, isRetryableFailedSiteProvisioningApplication, loadConflictingBusinessApplication, loadEquivalentCommittedApplication, loadIdempotentApplication, markApplicationFailed, releaseRetryableFailedIdempotency, reserveWebsiteApplicationIdempotency, resumeCommittedIdempotentApplication, storedApplicationPayloadHash, successResponse } from "./customerApplicationPersistence";
+import { customerTypeError, requiredChoicesError, portalIdentityError, assertFacilityIdsAndPowerOfAttorney, assertOfferSelectorsMatch, recordWebsiteContractEvents, websiteOfferPricingSnapshots, canonicalQuoteSettlement, sameSettlement } from "./customerApplicationChecks";
 import { repairMissingPoaOnIdempotentApplication } from "./customerApplicationRepair";
-import { ApplicationSchema, WebsiteQuoteSettlementSchema, applicationBusinessKeyHash, applicationPayloadHash, normalizeStructuredPoa, structuredPoaIsExternallySendable, validateApplicationDates, websitePoaPeriodEndedError, validateCanonicalApplicationReferencePlacement, validateCustomerIdentityNumbers, validateIdempotencyKey, validateNestedPayloadFields, validateRequestedStartMode, validateStructuredPoaForExternalSendability } from "./customerApplicationSchemas";
-import { WEBSITE_APPLICATION_SIGNED_CONTRACT_STATUS, WebsiteApplicationError, calculatedEarliestStartDate, clean, controlledBusinessBlockingReason, controlledBusinessErrorCode, controlledBusinessNextStep, controlledBusinessStatus, errorMessage, isControlledBusinessError, isUuid, missingSchema, normalizedEmail, operationalErrorMessage, reviewAuditEvent, schemaRepairStatus, stage, technicalBlockingReason, timelineEvent, updateCustomerIntakeStatus, validationError } from "./customerApplicationShared";
+import { ApplicationSchema, applicationBusinessKeyHash, applicationPayloadHash, normalizeStructuredPoa, structuredPoaIsExternallySendable, validateApplicationDates, websitePoaPeriodEndedError, validateCanonicalApplicationReferencePlacement, validateCustomerIdentityNumbers, validateIdempotencyKey, validateNestedPayloadFields, validateRequestedStartMode, validateStructuredPoaForExternalSendability } from "./customerApplicationSchemas";
+import { WEBSITE_APPLICATION_SIGNED_CONTRACT_STATUS, WebsiteApplicationError, clean, controlledBusinessBlockingReason, controlledBusinessErrorCode, controlledBusinessNextStep, controlledBusinessStatus, errorMessage, isControlledBusinessError, missingSchema, normalizedEmail, operationalErrorMessage, reviewAuditEvent, schemaRepairStatus, stage, technicalBlockingReason, timelineEvent, updateCustomerIntakeStatus, validationError } from "./customerApplicationShared";
 import type { CustomerRow, RequestAuditMetadata } from "./customerApplicationShared";
-
-/** The offer's published price snapshots, for the quarter-hour price consent rule (owner 2026-12-20). */
-function websiteOfferPricingSnapshots(offer: PublicContractOffer | null): unknown[] {
-  if (!offer) return [];
-  return [offer.pricing_snapshot ?? null, (offer as unknown as Record<string, unknown>).canonical_pricing_snapshot ?? null];
-}
-
-function canonicalQuoteSettlement(
-  quote: WebsiteQuoteRecord,
-  offer: PublicContractOffer,
-): WebsiteSettlement {
-  const parsed = WebsiteQuoteSettlementSchema.safeParse(quote.quote_snapshot?.settlement)
-  if (parsed.success) return parsed.data
-  const pricingInterval = typeof quote.quote_snapshot?.pricing_interval === 'string'
-    ? quote.quote_snapshot.pricing_interval
-    : null
-  return websiteSettlementForContract({
-    contractType: offer.contract_type,
-    pricingInterval,
-  })
-}
-
-function sameSettlement(left: WebsiteSettlement, right: WebsiteSettlement): boolean {
-  return left.model === right.model
-    && left.customer_accepts === right.customer_accepts
-    && left.energy_price_locked_at_signup === right.energy_price_locked_at_signup
-    && left.uses_actual_metered_consumption === right.uses_actual_metered_consumption
-    && left.market_data_role === right.market_data_role
-    && left.settlement_resolution === right.settlement_resolution
-}
 
 const CUSTOMER_REVIEW_NEXT_STEP =
   "Öppna Kontrollera kund och välj om ansökan ska kopplas till en befintlig kund, få en ny kund eller avvisas.";
@@ -109,26 +77,8 @@ export async function processWebsiteCustomerApplication(input: {
   const identityValidation = validateCustomerIdentityNumbers(normalizedRaw);
   if (identityValidation) return failureResponse(identityValidation);
 
-  // Reject unmappable customer types with a precise code instead of a generic
-  // Zod validation error. Empty values default to 'private' in normalization.
-  const normalizedCustomerType = (
-    normalizedRaw.customer as Record<string, unknown> | undefined
-  )?.customer_type;
-  if (
-    typeof normalizedCustomerType === "string" &&
-    !["private", "business"].includes(normalizedCustomerType)
-  ) {
-    return failureResponse(
-      new WebsiteApplicationError({
-        message: `Kundtypen "${normalizedCustomerType}" stöds inte. Använd private eller business.`,
-        status: 400,
-        code: "customer_type_invalid",
-        field: "customer.customer_type",
-        stage: "validation",
-        hint: "Skicka customer.customer_type som private eller business. company accepteras tillfälligt som deprecated alias för business.",
-      }),
-    );
-  }
+  const customerTypeValidation = customerTypeError(normalizedRaw);
+  if (customerTypeValidation) return failureResponse(customerTypeValidation);
 
   const parsed = ApplicationSchema.safeParse(normalizedRaw);
   if (!parsed.success) {
@@ -149,126 +99,12 @@ export async function processWebsiteCustomerApplication(input: {
   }
 
   let body = parsed.data;
-  if (!body.price_option_reference) {
-    return failureResponse(
-      new WebsiteApplicationError({
-        message:
-          "price_option_reference krävs och måste vara samma stabila referens som i den accepterade quoten.",
-        status: 422,
-        code: "price_option_reference_required",
-        field: "price_option_reference",
-        stage: "validation",
-      }),
-    );
-  }
-  if (!body.invoice_delivery_method) {
-    return failureResponse(
-      new WebsiteApplicationError({
-        message:
-          "invoice_delivery_method krävs och måste vara samma val som i den accepterade quoten.",
-        status: 422,
-        code: "invoice_delivery_method_required",
-        field: "invoice_delivery_method",
-        stage: "validation",
-      }),
-    );
-  }
-  if (!Array.isArray(body.selected_component_references)) {
-    return failureResponse(
-      new WebsiteApplicationError({
-        message:
-          "selected_component_references krävs som en array, även när inga valfria komponenter har valts.",
-        status: 422,
-        code: "selected_component_references_required",
-        field: "selected_component_references",
-        stage: "validation",
-      }),
-    );
-  }
-  if (!body.site_count) {
-    return failureResponse(
-      new WebsiteApplicationError({
-        message:
-          "site_count krävs och måste vara ett heltal större än noll.",
-        status: 422,
-        code: "site_count_required",
-        field: "site_count",
-        stage: "validation",
-      }),
-    );
-  }
-  // An application carries one site and creates one contract, which is billed
-  // for one site. A price for several sites must not end up on that contract.
-  if (body.site_count > 1) {
-    return failureResponse(
-      new WebsiteApplicationError({
-        message:
-          `Ansökan gäller ${body.site_count} anläggningar, men varje anläggning behöver ett eget avtal. Skicka en ansökan per anläggning eller kontakta elbolaget.`,
-        status: 422,
-        code: "one_application_per_site_required",
-        field: "site_count",
-        stage: "validation",
-        hint: "Skapa en ny quote med site_count 1 för varje anläggning och skicka en ansökan per anläggning.",
-      }),
-    );
-  }
+  const requiredChoices = requiredChoicesError(body);
+  if (requiredChoices) return failureResponse(requiredChoices);
   const authUserId = clean(body.auth_user_id);
   const customerPortalUserId = clean(body.customer_portal_user_id);
-  const hasAuthUserId = Boolean(authUserId);
-  const hasCustomerPortalUserId = Boolean(customerPortalUserId);
-
-  if (hasAuthUserId !== hasCustomerPortalUserId) {
-    return failureResponse(
-      new WebsiteApplicationError({
-        message:
-          "auth_user_id och customer_portal_user_id måste skickas tillsammans eller utelämnas tillsammans.",
-        status: 422,
-        code: "portal_auth_identity_mismatch",
-        field: "customer_portal_user_id",
-        stage: "validation",
-        hint:
-          "Skicka båda från samma verifierade serversession, eller utelämna båda när tenantens checkout tillåter post-auth onboarding.",
-      }),
-    );
-  }
-
-  if (
-    !authUserId &&
-    !customerPortalUserId &&
-    portalIdentitySubmissionMode === "pre_auth_required"
-  ) {
-    return failureResponse(
-      new WebsiteApplicationError({
-        message:
-          "Tenantens checkout-policy kräver verifierad portalidentitet före kundansökan.",
-        status: 422,
-        code: "portal_auth_identity_required",
-        field: "customer_portal_user_id",
-        stage: "validation",
-        hint:
-          "Skicka auth_user_id och customer_portal_user_id från samma verifierade serversession, eller aktivera post_auth_allowed för tenantens checkout-policy.",
-      }),
-    );
-  }
-
-  if (
-    authUserId &&
-    customerPortalUserId &&
-    (authUserId !== customerPortalUserId ||
-      !isUuid(authUserId) ||
-      !isUuid(customerPortalUserId))
-  ) {
-    return failureResponse(
-      new WebsiteApplicationError({
-        message:
-          "auth_user_id och customer_portal_user_id måste vara samma giltiga UUID från den verifierade serversessionen.",
-        status: 422,
-        code: "portal_auth_identity_mismatch",
-        field: "customer_portal_user_id",
-        stage: "validation",
-      }),
-    );
-  }
+  const portalIdentityValidation = portalIdentityError(authUserId, customerPortalUserId, portalIdentitySubmissionMode);
+  if (portalIdentityValidation) return failureResponse(portalIdentityValidation);
   const normalizedRequestedStartMode =
     (
       clean(body.requested_start_mode) ??
@@ -710,36 +546,14 @@ export async function processWebsiteCustomerApplication(input: {
     // offer_reference is the only selector. Legacy fields may still be present
     // during rollout, but a conflicting value must never silently select or
     // describe another commercial agreement.
-    const selectorMismatches = [
-      selectedPricePlanVersionId &&
-      selectedPricePlanVersionId !== publicOffer.price_plan_version_id
-        ? "price_plan_version_id"
-        : null,
-      selectedPricePlanId && selectedPricePlanId !== publicOffer.price_plan_id
-        ? "price_plan_id"
-        : null,
-      selectedProductCode && selectedProductCode !== publicOffer.product_code
-        ? "product_code"
-        : null,
-      selectedContractOfferId &&
-      ![publicOffer.id, selectedOfferReference].includes(
-        selectedContractOfferId,
-      )
-        ? "contract_offer_id"
-        : null,
-    ].filter((value): value is string => Boolean(value));
-    if (selectorMismatches.length > 0) {
-      throw new WebsiteApplicationError({
-        message:
-          "Kundansökan innehåller avtalsfält som motsäger valt offer_reference.",
-        status: 422,
-        code: "offer_reference_mismatch",
-        field: selectorMismatches[0],
-        stage: "public_contract_lookup",
-        hint: "Ta bort äldre avtalsidentifierare från POST-payloaden och använd uppgifterna som returneras för samma offer_reference.",
-        details: { mismatched_fields: selectorMismatches, legacy_code: "offer_selector_mismatch" },
-      });
-    }
+    assertOfferSelectorsMatch({
+      publicOffer,
+      selectedOfferReference,
+      selectedPricePlanVersionId,
+      selectedPricePlanId,
+      selectedProductCode,
+      selectedContractOfferId,
+    });
 
     if (publicOffer) {
       const selectedPublicOffer = publicOffer;
@@ -777,53 +591,12 @@ export async function processWebsiteCustomerApplication(input: {
       };
     }
 
-    // When the resolved public contract publishes a power_of_attorney legal
-    // version, fullmakt is required (legal.power_of_attorney_required = true).
-    // A structured powerOfAttorney object accepted by the customer is then
-    // mandatory — consents.power_of_attorney=true alone is not enough, because a
-    // bare boolean can never carry the signer identity needed for external
-    // grid-owner communication.
-    // An id with a wrong check digit is told before anything is stored; an empty one is allowed.
-    const facilityIdError = input.reviewed ? undefined : facilityIdRequestError([
-      { value: body.site?.facility_id, field: "site.facility_id" },
-      { value: body.metering_point?.site_facility_id, field: "metering_point.site_facility_id" },
-      { value: body.metering_point?.anlage_id, field: "metering_point.anlage_id" },
-      { value: body.metering_point?.metering_point_id, field: "metering_point.metering_point_id", label: "Mätpunkts-ID" },
-      { value: body.metering_point?.meter_point_id, field: "metering_point.meter_point_id", label: "Mätpunkts-ID" },
-      { value: body.metering_point?.ediel_metering_point_id, field: "metering_point.ediel_metering_point_id", label: "Mätpunkts-ID" },
-    ]);
-    if (facilityIdError) {
-      throw new WebsiteApplicationError({
-        message: facilityIdError.message,
-        status: 422,
-        code: facilityIdError.code,
-        field: facilityIdError.field ?? undefined,
-        stage: "validation",
-      });
-    }
-    // The facility id, grid area and price area are optional. Without them the
-    // fullmakt is what lets the electricity supplier fetch them, so it is
-    // required also when the offer itself does not publish one.
-    // An application staff have reviewed was accepted under the rules it was sent under.
-    const facilityDetailsMissing = !input.reviewed &&
-      !(clean(body.site?.facility_id) ?? clean(body.metering_point?.site_facility_id) ?? clean(body.metering_point?.anlage_id) ??
-        clean(body.metering_point?.metering_point_id) ?? clean(body.metering_point?.meter_point_id) ??
-        clean(body.metering_point?.ediel_metering_point_id));
-    const powerOfAttorneyRequired = facilityDetailsMissing || legalAcceptanceVersions.some(
-      (version) => version.type === "power_of_attorney",
-    );
-    if (powerOfAttorneyRequired && structuredPoa?.accepted !== true) {
-      throw new WebsiteApplicationError({
-        message: facilityDetailsMissing
-          ? "Anläggnings-ID saknas. Då behövs kundens fullmakt så att elbolaget kan hämta uppgifterna. Skicka ett strukturerat powerOfAttorney-objekt med accepted=true, eller kundens anläggnings-ID."
-          : "Det valda avtalet kräver fullmakt. Skicka ett strukturerat powerOfAttorney-objekt med accepted=true.",
-        status: 422,
-        code: "power_of_attorney_missing",
-        field: "powerOfAttorney",
-        stage: "power_of_attorney",
-        hint: "consents.power_of_attorney=true räcker inte. Skicka powerOfAttorney med accepted, signerName, signerIdentityNumber, method och exakt scope.",
-      });
-    }
+    assertFacilityIdsAndPowerOfAttorney({
+      body,
+      reviewed: Boolean(input.reviewed),
+      legalAcceptanceVersions,
+      powerOfAttorneyAccepted: structuredPoa?.accepted === true,
+    });
 
     // AVT-094: an offer with a dynamic price (quarter-hour or hourly) needs the
     // customer's separate consent after the risk information, also when bought
@@ -994,45 +767,17 @@ export async function processWebsiteCustomerApplication(input: {
     const meteringPointKept = customerKept && canonicalGraph.result.existing_metering_point_kept !== false;
 
     if (contract?.id) {
-      await recordCanonicalEnergyEvent({
-        eventType: "contract.created",
-        companyId: input.client.company_id,
+      await recordWebsiteContractEvents({
+        client: input.client,
         customerId: resolvedCustomerResult.customer.id,
+        customerNumber,
         siteId: site?.id ?? null,
         meteringPointId: meteringPoint?.id ?? null,
         resolutionId: energyResolution.resolution.resolutionId ?? null,
-        quoteId: websiteQuote?.id ?? null,
-        contractId: contract.id,
-        source: "website_customer_application",
-        actorType: "api_client",
-        actorId: input.client.id,
-        payload: {
-          application_id: applicationRowId,
-          customer_number: customerNumber,
-          quote_reference: websiteQuote?.quote_reference ?? null,
-          quote_hash: websiteQuote?.quote_hash ?? null,
-          price_plan_version_id: contract.price_plan_version_id ?? null,
-          contract_price_snapshot_id: contract.contract_price_snapshot_id ?? null,
-        },
-      });
-      await recordCanonicalEnergyEvent({
-        eventType: "billing_price_snapshot.created",
-        companyId: input.client.company_id,
-        customerId: resolvedCustomerResult.customer.id,
-        siteId: site?.id ?? null,
-        meteringPointId: meteringPoint?.id ?? null,
-        resolutionId: energyResolution.resolution.resolutionId ?? null,
-        quoteId: websiteQuote?.id ?? null,
-        contractId: contract.id,
-        source: "website_customer_application",
-        actorType: "api_client",
-        actorId: input.client.id,
-        payload: {
-          contract_price_snapshot_id: contract.contract_price_snapshot_id ?? null,
-          quote_reference: websiteQuote?.quote_reference ?? null,
-          price_area: readiness.priceArea,
-          market_reference: websiteQuote?.market_reference ?? {},
-        },
+        applicationId: applicationRowId,
+        priceArea: readiness.priceArea,
+        websiteQuote,
+        contract: { ...contract, id: contract.id },
       });
     }
 

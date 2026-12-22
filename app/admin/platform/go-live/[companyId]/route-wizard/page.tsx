@@ -1,6 +1,7 @@
 import Link from "next/link";
 import AdminHeader from "@/components/admin/AdminHeader";
 import { requirePlatformAdminAccess } from "@/lib/admin/guards";
+import { resolveProdatApplicationReferenceForProcess } from "@/lib/ediel/core/applicationReferenceResolver";
 import { getCompanyGoLiveSetupSummary } from "@/lib/ediel/platformGoLive";
 import { supabaseService } from "@/lib/supabase/service";
 import { createProductionRouteFromWizardAction } from "./actions";
@@ -290,7 +291,7 @@ export default async function ProductionRouteWizardPage({
                 Visa tekniska detaljer
               </summary>
               <div className="mt-4 grid gap-3 md:grid-cols-2">
-                <InfoCard label="PRODAT Application Reference" value="PRODAT" />
+                <InfoCard label="PRODAT Application Reference" value={resolveProdatApplicationReferenceForProcess("supplier_switch")} />
                 <InfoCard label="UTILTS Application Reference" value="UTILTS" />
                 <InfoCard
                   label="Receiver strategy"

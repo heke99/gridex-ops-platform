@@ -15,6 +15,7 @@ import {
   updateCompanyResponsibleUserAction,
   updateCompanySettingsAction,
 } from "./actions";
+import SourceStatementsSection from "@/components/admin/companies/SourceStatementsSection";
 import { getTenantLegalProfile } from "@/lib/contracts/canonical";
 import { legalProfileMissingFieldDetail } from "@/lib/tenant/companyLegalProfile";
 import { LEGAL_PROFILE_HEADING, LEGAL_PROFILE_REVIEW_LABEL, legalProfileState } from "@/lib/tenant/legalProfileStatus";
@@ -56,7 +57,8 @@ function userStatus(status: string | null | undefined) {
   return (status && USER_STATUS_LABELS[status]) || { label: "Okänd status", tone: "border-slate-200 bg-slate-50 text-slate-700" };
 }
 
-export default async function CompanySettingsPage() {
+export default async function CompanySettingsPage({ searchParams }: { searchParams?: Promise<{ miljo?: string | string[] }> } = {}) {
+  const statementEnvironment = (await searchParams)?.miljo === "test" ? "test" : "production";
   const context = await requireAdminPageKeyAccess("company.settings");
   const scope = await resolveAdminSelectedCompanyReadScope(context, { allowMissing: true });
   const canManageCompany = scope.isPlatformAdmin || context.permissions.some((permission) => permission === "tenants.invite" || permission === "users.write");
@@ -98,6 +100,7 @@ export default async function CompanySettingsPage() {
               <a href="#legal-profile" className="rounded-xl border border-slate-300 bg-white px-3 py-2 hover:bg-slate-50">Juridisk status</a>
               <Link href="/admin/company-settings/avsandare-och-f-skatt" className="rounded-xl border border-slate-300 bg-white px-3 py-2 hover:bg-slate-50">Avsändare och F-skatt</Link>
               <Link href="/admin/company-settings/betalsatt" className="rounded-xl border border-slate-300 bg-white px-3 py-2 hover:bg-slate-50">Betalsätt</Link>
+              <a href="#underlag-leverantorsbyten" className="rounded-xl border border-slate-300 bg-white px-3 py-2 hover:bg-slate-50">Underlag för leverantörsbyten</a>
             </nav>
             <section id="sender-and-f-tax" aria-labelledby="sender-and-f-tax-heading" className="rounded-2xl border border-slate-200 bg-white p-4">
               <h2 id="sender-and-f-tax-heading" className="text-lg font-semibold text-slate-950">Avsändare och F-skatt</h2>
@@ -675,6 +678,14 @@ export default async function CompanySettingsPage() {
                 )}
               </div>
             </section>
+            <SourceStatementsSection
+              companyId={companyId}
+              environment={statementEnvironment}
+              userId={context.userId}
+              permissions={context.permissions}
+              isPlatformAdmin={scope.isPlatformAdmin}
+              users={users.filter((user) => user.status === "active").map((user) => ({ id: user.userId, name: user.fullName || user.email || "Namn saknas" }))}
+            />
           </>
         )}
       </div>

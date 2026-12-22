@@ -155,9 +155,10 @@ function monthParts(billingMonth: string): { billingMonth: string; year: number;
   return { billingMonth: normalized, year, month }
 }
 
+/** `end` is the first day of the next month, as on the underlays. */
 function billingMonthBounds(value: string): { start: string; end: string } {
   const { billingMonth, year, month } = monthParts(value)
-  const end = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10)
+  const end = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10)
   return { start: `${billingMonth}-01`, end }
 }
 

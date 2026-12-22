@@ -15,7 +15,7 @@ const path = require('path')
 const root = path.resolve(__dirname, '..')
 // Quote-agnostic: TypeScript sources are formatter-dependent.
 const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8').replace(/"/g, "'")
-const underlay = read('lib/billing/underlayEngine.ts')
+const underlay = ['lib/billing/underlayEngine.ts', 'lib/billing/underlayRows.ts'].map((file) => read(file)).join('\n')
 const pricing = read('lib/pricing/engine.ts')
 const previewRoute = read('app/api/internal/pricing/preview/route.ts')
 

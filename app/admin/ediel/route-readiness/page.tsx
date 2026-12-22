@@ -14,6 +14,7 @@ import {
   approveFirstProductionSendAction,
   bulkMaterializeOperationalRoutesAction,
 } from './actions'
+import { SwitchRoutesSection } from './SwitchRoutesSection'
 
 export const dynamic = 'force-dynamic'
 
@@ -221,6 +222,15 @@ function renderCompanyRouteCard(row: CompanyRouteReadinessRow) {
 
 const STATUS_BANNERS: Record<string, string> = {
   materialized: 'Operativ route materialiserades.',
+  blank_subaddress_confirmed: 'Bekräftat: nätägaren saknar underadress. Källan är sparad.',
+  blank_subaddress_failed: 'Bekräftelsen kunde inte sparas. Försök igen.',
+  blank_subaddress_source_required: 'Ange var uppgiften kommer ifrån och vad du kontrollerade.',
+  platform_route_has_subaddress: 'Nätägaren har en underadress i aktörsregistret. Den används och ska inte bekräftas som tom.',
+  platform_admin_required: 'Bara en plattformsadministratör kan bekräfta detta.',
+  route_profile_production_approved: 'Vägen är godkänd för skarp drift.',
+  production_route_profile_not_ready: 'Vägen kunde inte godkännas. Den är markerad som inte klar för skarp drift.',
+  receiver_certificate_missing: 'Vägen kunde inte godkännas. Nätägarens certifikat saknas eller har gått ut.',
+  production_send_locked: 'Vägen kunde inte godkännas. Bolagets första skarpa sändning är inte godkänd.',
   production_approved: 'Första produktionssändningen godkändes.',
   platform_route_missing: 'Verifierad global route saknas för nätägaren.',
   grid_owner_missing: 'Nätägaren saknas i masterdata.',
@@ -412,6 +422,8 @@ export default async function EdielRouteReadinessPage(props: {
           <a href="/admin/ediel/route-readiness" className="rounded-xl border border-slate-300 px-3 py-2 text-center text-sm font-medium text-slate-700 hover:bg-slate-50 md:col-span-1">Rensa</a>
         </form>
       </section>
+
+      <SwitchRoutesSection />
 
       {productionCompanyRows.length > 0 ? (
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm">

@@ -26,6 +26,7 @@ import { payloadContractId } from '@/lib/customer-operations/payloadContract'
 
 
 import { makeCustomerOperationBlocker } from '@/lib/customer-operations/blockers'
+import { AutomationAccountCompanyError } from '@/lib/customer-operations/automationAccountInCompany'
 import { AUTOMATION_USER_REQUIRED_ADMIN_ACTION, isAutomationConfigurationError, missingAutomationUserJobResult } from '@/lib/customer-operations/automationConfig'
 import { CUSTOMER_PROCESSING_RESTRICTED, isCustomerProcessingRestricted } from '@/lib/gdpr/restriction'
 import type { JobOutcome, JobRow } from './automation.part-1'
@@ -733,6 +734,8 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
         // not a technical error: fail fast on the FIRST attempt with a clear,
         // non-retryable admin-action blocker instead of burning max_attempts.
         if (isAutomationConfigurationError(error)) {
+          // The account exists but may not act in this company: say so, and what to do about it.
+          const inCompany = error instanceof AutomationAccountCompanyError
           const configurationResult = {
             ...missingAutomationUserJobResult({
               stage: job.job_type,
@@ -747,6 +750,7 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
               max_attempts: job.max_attempts,
               last_attempted_at: nowIso(),
             }),
+            ...(inCompany ? { blocker_reason: message, next_required_action: error.nextRequiredAction } : {}),
           }
           await updateJob(job, {
             status: 'needs_review',
@@ -772,8 +776,8 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
             companyId: job.company_id,
             customerId: job.customer_id,
             eventType: 'automation.configuration_missing',
-            title: 'Automationskonfiguration saknas',
-            message: 'GRIDEX_AUTOMATION_USER_ID saknas eller är ogiltigt. Automatiska Ediel-/leverantörsbytessteg kan inte köras förrän plattformsadministratören konfigurerar automationskontot.',
+            title: inCompany ? 'Automationskontot får inte arbeta i bolaget' : 'Automationskonfiguration saknas',
+            message: inCompany ? `${message} ${error.nextRequiredAction}` : 'GRIDEX_AUTOMATION_USER_ID saknas eller är ogiltigt. Automatiska Ediel-/leverantörsbytessteg kan inte köras förrän plattformsadministratören konfigurerar automationskontot.',
             customerSiteId: job.customer_site_id,
             meteringPointId: job.metering_point_id,
             customerOperationJobId: job.id,

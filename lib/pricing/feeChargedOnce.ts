@@ -1,3 +1,4 @@
+import { isReplacedUnderlay } from "@/lib/billing/underlayPeriodOverlap";
 import { isFullMonthFee } from "@/lib/pricing/monthlyFee";
 import { normalizePricingUnitForComponent } from "@/lib/pricing/unitConversion";
 import type { BillingUnderlayInput, PriceComponent } from "@/lib/pricing/types";
@@ -61,14 +62,14 @@ export async function withoutFeesChargedElsewhere(input: {
   // The credited underlay it replaces no longer carries any fee.
   const ownMonth = rebilledMonth(underlayRow) ?? `${underlayRow.underlay_year}-${String(underlayRow.underlay_month).padStart(2, "0")}`;
   const [year, month] = ownMonth.split("-").map(Number);
-  const columns = "id,contract_id,metering_point_id,billing_period_start,billing_period_end,status,readiness_status,energy_direction,settlement_type,rebilled_month:payload->>rebilled_month,rebill_of:payload->>rebill_of";
+  const columns = "id,contract_id,metering_point_id,billing_period_start,billing_period_end,status,readiness_status,energy_direction,settlement_type,rebilled_month:payload->>rebilled_month,rebill_of:payload->>rebill_of,billing_block_reason";
   const [stored, rebilled] = await Promise.all([
     rows(tenantSelect(companyId, "billing_underlays", columns).eq("customer_id", underlay.customerId).eq("underlay_year", year).eq("underlay_month", month)),
     rows(tenantSelect(companyId, "billing_underlays", columns).eq("customer_id", underlay.customerId).eq("payload->>rebilled_month", ownMonth)),
   ]);
   const replaced = new Set(rebilled.map((row) => row.rebill_of));
   const siblings = [...stored.filter((row) => !rebilledMonth(row)), ...rebilled]
-    .filter((row) => text(row.id) && row.id !== underlayRow.id && !replaced.has(row.id) &&
+    .filter((row) => text(row.id) && row.id !== underlayRow.id && !replaced.has(row.id) && !isReplacedUnderlay(row) &&
       (text(row.energy_direction) ?? "consumption") === "consumption" && (text(row.settlement_type) ?? "invoice") === "invoice");
   if (!siblings.length) return components;
 

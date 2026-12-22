@@ -33,6 +33,7 @@ const src = [
   'lib/website/customerApplicationRepair.ts',
   'lib/website/poaCompletionRequest.ts',
   'lib/website/customerApplicationProcess.ts',
+  'lib/website/customerApplicationChecks.ts',
   'lib/website/customerApplicationCommunication.ts',
 ].map(read).join('\n')
 

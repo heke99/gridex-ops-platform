@@ -2,6 +2,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
 import { resolveAutomationActorId } from '@/lib/customer-operations/automationConfig'
+import { requireAutomationAccountInCompany } from '@/lib/customer-operations/automationAccountInCompany'
 import { isCompanyWritableInTenantWorkspace } from '@/lib/tenant/lifecycle'
 import type { JobRow } from '@/lib/customer-operations/automation.part-1'
 
@@ -60,11 +61,12 @@ async function requireCurrentActor(client: ServiceClient, job: ClaimedJob, expec
   if (error) throw error
   if (!company || company.id !== job.company_id || company.is_active === false
     || !isCompanyWritableInTenantWorkspace(company.status)) throw forbidden()
-  await requireSwitchOrderer(client, job.company_id, orderedBy)
+  // The account's own orders (web applications) stand still for the same set-up fault, and say so in the same way.
+  if (isSwitchPerson(orderedBy)) await requireSwitchOrderer(client, job.company_id, orderedBy)
+  else await requireAutomationAccountInCompany(job.company_id)
   let actorUserId = orderedBy
   if (!await hasPermission(client, job.company_id, orderedBy, 'communication.write')) {
-    actorUserId = resolveAutomationActorId()
-    if (!await hasPermission(client, job.company_id, actorUserId, 'switching.write')) throw forbidden()
+    actorUserId = await requireAutomationAccountInCompany(job.company_id)
   }
   await assertEdielTenantActor({ companyId: job.company_id, actorUserId, permission: 'communication.write' })
   if (expectedActor && actorUserId !== expectedActor) throw forbidden()

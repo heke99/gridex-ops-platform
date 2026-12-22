@@ -45,6 +45,7 @@ const apps = [
   'lib/website/customerApplicationPersistence.ts',
   'lib/website/customerApplicationRepair.ts',
   'lib/website/customerApplicationProcess.ts',
+  'lib/website/customerApplicationChecks.ts',
   'lib/website/customerApplicationCommunication.ts',
 ].map(read).join('\n')
 const route = read('app/api/v1/website/customer-applications/route.ts')
@@ -69,7 +70,7 @@ ok(
   'intake derives powerOfAttorneyRequired from published legal versions',
 )
 ok(
-  /if \(powerOfAttorneyRequired && structuredPoa\?\.accepted !== true\)/.test(apps),
+  /if \(powerOfAttorneyRequired && !input\.powerOfAttorneyAccepted\)/.test(apps),
   'intake requires accepted structured POA when contract requires it',
 )
 

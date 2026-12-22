@@ -52,7 +52,7 @@ describe('canonical public API release', () => {
       'utf8',
     )
     const runtime = [
-      readFileSync('lib/website/customerApplicationProcess.ts', 'utf8'),
+      readFileSync('lib/website/customerApplicationProcess.ts', 'utf8') + readFileSync('lib/website/customerApplicationChecks.ts', 'utf8'),
       readFileSync('lib/website/customerApplicationPersistence.ts', 'utf8'),
     ].join('\n')
     const migration = readFileSync(

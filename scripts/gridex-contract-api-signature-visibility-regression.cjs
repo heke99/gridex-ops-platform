@@ -34,7 +34,7 @@ has('app/admin/contracts/page.tsx', /customer_contracts/, 'Tenantens avtalsregis
 // Website application implementation is intentionally split behind the stable
 // customerApplications facade. Follow the current characterized module graph
 // instead of assuming the former monolithic implementation file.
-const applicationProcess = read('lib/website/customerApplicationProcess.ts')
+const applicationProcess = ['lib/website/customerApplicationProcess.ts', 'lib/website/customerApplicationChecks.ts'].map((file) => read(file)).join('\n')
 const applicationCommunication = read('lib/website/customerApplicationCommunication.ts')
 const applicationOnboarding = read('lib/website/customerApplicationOnboarding.ts')
 const applications = [
