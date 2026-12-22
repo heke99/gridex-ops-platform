@@ -7,7 +7,7 @@ import CustomerIntakeWorkspace from "@/components/admin/customers/CustomerIntake
 import CustomerActionsMenu from "@/components/admin/customers/CustomerActionsMenu";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAdminPageKeyAccess } from "@/lib/admin/guards";
-import { CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT } from "@/lib/admin/accessModel";
+import { CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT, CUSTOMER_REGISTRATION_REQUIREMENT } from "@/lib/admin/accessModel";
 import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions";
 import {
   listElectricitySuppliers,
@@ -59,7 +59,8 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
       <main className="p-4 sm:p-6"><p className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Välj ett bolag innan du registrerar eller importerar kunder.</p></main>
     </div>;
   }
-  const canRegister = await canPresentOperationalAction({ allOf: ["customers.write"] }, companyId);
+  const canRegister = await canPresentOperationalAction(CUSTOMER_REGISTRATION_REQUIREMENT, companyId);
+  const canImport = canRegister && await canPresentOperationalAction({ allOf: ["customers.write"] }, companyId);
   const canReadCustomers = canPresentAdminLink(access, { anyOf: ["customers.read", "masterdata.read"] });
   const canOpenContracts = canPresentAdminLink(access, { anyOf: ["contracts.read"] });
   const nextStepAccess = {
@@ -193,7 +194,7 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
             priceAreas={priceAreas.map((area) => ({ code: area.code, name: area.name }))}
             contractOffers={serializedOffers}
           />}
-          bulk={<CustomerBulkImportPanel example={bulkExample} contractOffers={serializedOffers.map((offer) => ({ id: offer.id, name: offer.name, campaign_name: offer.campaign_name }))} />}
+          bulk={canImport ? <CustomerBulkImportPanel example={bulkExample} contractOffers={serializedOffers.map((offer) => ({ id: offer.id, name: offer.name, campaign_name: offer.campaign_name }))} /> : <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-700">Din roll får registrera en kund i taget men inte importera flera. Be bolagets administratör.</p>}
         /> : <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-700">En behörig handläggare behöver registrera eller importera kunden. Bolaget behöver också vara aktivt.</p>}
       </div>
     </div>

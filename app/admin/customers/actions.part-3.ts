@@ -7,7 +7,7 @@ import { createHash } from "node:crypto"
 import { unstable_rethrow } from "next/navigation"
 import { isPlatformAdminContext, requireCompanyOperationalActionAccess, type GuardResult } from "@/lib/admin/guards"
 import { AGREEMENT_POA_FORBIDDEN_MESSAGE } from "@/lib/customer-contracts/agreementPowerOfAttorneyForm"
-import { CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT, hasPermissionRequirement } from "@/lib/admin/accessModel"
+import { CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT, CUSTOMER_REGISTRATION_REQUIREMENT, hasPermissionRequirement } from "@/lib/admin/accessModel"
 import { MASTERDATA_PERMISSIONS, REGISTER_POA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 
 const OWN_PRICE_FORBIDDEN_MESSAGE = "Du får sälja publicerade erbjudanden men inte sätta ett eget pris. Välj ett erbjudande, eller be bolagets administratör.";
@@ -106,7 +106,7 @@ export async function createCustomerAction(
   formData: FormData,
 ): Promise<IntakeActionState> {
   try {
-    const { actor: guard, companyId } = await requireAdminCustomerIntakeContext();
+    const { actor: guard, companyId } = await requireAdminCustomerIntakeContext(CUSTOMER_REGISTRATION_REQUIREMENT);
     const actorUserId = guard.userId;
     let params = buildCreateCustomerParams(formData, actorUserId, companyId);
     const canRequestData = isPlatformAdminContext(guard)

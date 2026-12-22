@@ -13,6 +13,14 @@ export const CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT: PermissionRequirement =
 }
 
 /**
+ * Registrera en ny kund. Den som får registrera kundavtal får också registrera kunden, men inte ändra, slå ihop eller
+ * importera kunder. Det kräver fortfarande customers.write.
+ */
+export const CUSTOMER_REGISTRATION_REQUIREMENT: PermissionRequirement = {
+  anyOf: ['customers.write', 'customer_contracts.register'],
+}
+
+/**
  * Certifikat, förtroendeutgåvor och överföringslarm. communication.write räcker inte: den får ägare och drift för att förbereda
  * byten. Produktionsrätten finns bara hos plattformen (plan 3.4/B14).
  */
@@ -105,7 +113,7 @@ export const ADMIN_PAGE_ACCESS: Record<AdminPageKey, PermissionRequirement> = {
   },
   'customers.list': { anyOf: ['customers.read'] },
   'customers.detail': { anyOf: ['customers.read'] },
-  'customers.intake': { anyOf: ['customers.write'] },
+  'customers.intake': CUSTOMER_REGISTRATION_REQUIREMENT,
   'customers.segments': { anyOf: ['customers.read', 'reports.read'] },
   'customer.info_requests': { anyOf: ['customers.read', 'poa.read', 'metering.read'] },
   'customer.powers_of_attorney': { anyOf: ['poa.read', 'customers.read', 'documents.read'] },
@@ -479,7 +487,6 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     description: 'Registrerar kunder, signerade avtal och fullmakter, skickar signeringslänkar och startar leverantörsbyten. I övrigt läsåtkomst.',
     permissions: [
       'customer_contracts.register',
-      'customers.write',
       'poa.write',
       'switching.write',
       'customers.read',

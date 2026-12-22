@@ -22,7 +22,6 @@ from (values
   ('sales_manager', 'customer_contracts.register'),
   ('customer_service_manager', 'customer_contracts.register'),
   ('customer_service_agent', 'customer_contracts.register'),
-  ('customer_service_agent', 'customers.write'),
   ('customer_service_agent', 'poa.write'),
   ('customer_service_agent', 'switching.write')
 ) wanted(role_key, permission_key)
@@ -231,7 +230,7 @@ begin
     ('company_admin', '["customer_contracts.register","contracts.create"]'),
     ('sales_manager', '["customer_contracts.register","contracts.write","poa.write","switching.write"]'),
     ('customer_service_manager', '["customer_contracts.register","contracts.write","poa.write","switching.write","customers.write"]'),
-    ('customer_service_agent', '["customer_contracts.register","poa.write","switching.write","customers.write"]')
+    ('customer_service_agent', '["customer_contracts.register","poa.write","switching.write"]')
   ) t(role_key, added) loop
     if jsonb_typeof(profiles -> item.role_key) is distinct from 'array' then
       raise exception 'staff_role_profile_role_missing: %', item.role_key;

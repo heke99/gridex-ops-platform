@@ -1,5 +1,6 @@
 'use server'
 
+import { CUSTOMER_REGISTRATION_REQUIREMENT } from '@/lib/admin/accessModel'
 import { requireAdminCustomerIntakeContext } from '@/lib/customers/adminIntakeScope'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { listCustomersPageForCompany } from '@/lib/customers/getCustomers'
@@ -17,7 +18,7 @@ export type ExistingCustomerSearchResult =
 export async function searchExistingCustomersAction(renderedCompanyId: string, rawQuery: string): Promise<ExistingCustomerSearchResult> {
   try {
     await requireAdminActionAccess({ anyOf: ['customers.read', 'masterdata.read'] })
-    const { companyId } = await requireAdminCustomerIntakeContext()
+    const { companyId } = await requireAdminCustomerIntakeContext(CUSTOMER_REGISTRATION_REQUIREMENT)
     if (companyId !== renderedCompanyId) {
       return { ok: false, message: 'Du har bytt bolag i en annan flik. Ladda om sidan och sök igen.' }
     }

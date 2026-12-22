@@ -113,6 +113,16 @@ describe('rollerna i kundresan', () => {
     }
   })
 
+  it('kundtjänsthandläggaren registrerar kunder men får inte ändra, slå ihop eller importera dem', async () => {
+    expect(await may(people.customer_service_agent, 'customers.write')).toBe(false)
+    await j.actAs(people.customer_service_agent, company.companyId)
+    const { requireAdminActionAccess } = await import('@/lib/admin/guards')
+    const { CUSTOMER_MERGE_ACCESS } = await import('@/lib/customers/mergeAccess')
+    const { requireAdminCustomerIntakeContext } = await import('@/lib/customers/adminIntakeScope')
+    await expect(requireAdminActionAccess(CUSTOMER_MERGE_ACCESS)).rejects.toThrow()
+    await expect(requireAdminCustomerIntakeContext()).rejects.toThrow()
+  })
+
   it('ägaren lägger till en manuell fakturarad och bolagsadministratören godkänner den', async () => {
     const { createManualInvoiceLineAction, decideManualInvoiceLineAction } = await import('@/app/admin/customers/[id]/manual-invoice-line-actions')
     const { customerId, contractId } = signedContracts.sales_manager
