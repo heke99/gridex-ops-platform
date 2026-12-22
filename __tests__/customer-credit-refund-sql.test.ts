@@ -162,13 +162,14 @@ describe('a credit note without a coming invoice is paid back', () => {
     await refused(() => request('withdrawal', oldContract, 100, { notes: [note] }), 'customer_refund_credit_already_deducted')
   })
 
-  it('a refund after withdrawal covers later credit notes on the same contract', async () => {
+  it('a refund after withdrawal covers later credit notes on its own invoices, not on other invoices of the contract', async () => {
     const refund = await request('withdrawal', oldContract, 1000, { due: '2026-12-01', invoices: [original] })
     expect(refund).toMatchObject({ status: 'open', amountIncVat: '1000.00' })
     expect((await rows(`select to_char(due_at at time zone 'Europe/Stockholm', 'YYYY-MM-DD HH24:MI') due from public.customer_operation_tasks where id = $1`, [refund.taskId]))[0].due).toBe('2026-12-02 00:00')
-    await creditNote(secondNote, 'KR-000002', second)
     expect(await deductions(nextInvoice)).toEqual([])
-    await refused(() => request('credit_note', secondNote, null), 'customer_refund_credit_in_other_refund')
+    await refused(() => request('credit_note', note, null), 'customer_refund_credit_in_other_refund')
+    await creditNote(secondNote, 'KR-000002', second)
+    expect(await deductions(nextInvoice)).toEqual(['KR-000002 -500.00'])
     await refused(() => request('withdrawal', oldContract, 900), 'customer_refund_changed')
     expect(await request('withdrawal', oldContract, 1000)).toMatchObject({ refundId: refund.refundId, existing: true })
     // A payment that arrives after the decision is a source of its own.
