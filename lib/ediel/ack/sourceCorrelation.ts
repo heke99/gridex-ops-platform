@@ -145,7 +145,7 @@ export function readPhysicalAckSourceCorrelation(message: AckCorrelationMessage,
     // is missing. Only its actual Z07 remains; no surrogate LI is generated.
     if(processed)prodatObjectGroups(wire)
     // P-17: BGM 27 rejects the whole original, also when its errors name an installation.
-    scope = messageFunction!=='27'&&(processed||objects.length) ? 'object' : 'message'; acknowledgedReferences = objects
+    scope = (processed||objects.length) ? 'object' : 'message'; acknowledgedReferences = objects
     lookupReferences = [{type:'BGM_REF',value:original}, ...objects.map(value => ({type:'RFF_LI' as const,value}))]
   }
   const scopedOutcomes = classification.family === 'APERAK' && classification.profile === 'PRODAT_16_B' && scope === 'object'
