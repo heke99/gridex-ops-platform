@@ -64,6 +64,12 @@ describe('documentation release 2026-12-22.1', () => {
     expect(await response.json()).toEqual(release(VERSION, name))
   })
 
+  it('documents how the supply starts for the website and the customer portal', () => {
+    const site = release('2026-12-22.1', 'website-integration-v1').components.schemas.CustomerApplicationRequest.properties.site.properties
+    const facility = release('2026-12-22.1', 'customer-portal-v1').components.schemas.CustomerSyncRequest.properties.facility_data.items.properties
+    for (const properties of [site, facility]) expect(properties.start_type.enum).toEqual(['switch', 'move_in', 'takeover'])
+  })
+
   it('leaves the 2026-12-19.1 artifacts byte-identical', () => {
     for (const name of NAMES) {
       expect(createHash('sha256').update(read(`docs/openapi/releases/${PREVIOUS}/${name}.json`)).digest('hex')).toBe(PREVIOUS_SHA256[name])
