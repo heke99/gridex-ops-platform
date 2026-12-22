@@ -1,10 +1,10 @@
 {
- "sha": "a068016c1803af2d55e7f0872d7f1429ae296fd0",
- "shards": 2,
- "typecheck": false,
+ "sha": "94fb0fe0c0560ade06fd0e711487b9809c36ec56",
+ "shards": 1,
+ "typecheck": true,
  "files": [
-  "__tests__/r4456-company-new-business-gate.test.ts",
-  "__tests__/rev11b-mut2.test.ts"
+  "__tests__/ediel-r4456-z15c-permission-reopen-sql.test.ts",
+  "__tests__/ediel-r4456-z15c-rule-review-page.test.ts"
  ],
  "native": []
 }
