@@ -270,9 +270,9 @@ end $f$;`
 
 type Internals = { _malloc(size: number): number; ___stack_pointer: { value: number } }
 function growStack(db: PGlite) {
-  const module = db.Module as unknown as Internals
+  const wasm = db.Module as unknown as Internals
   const size = 16 * 1024 * 1024
-  module.___stack_pointer.value = (module._malloc(size) + size - 1024) & ~15
+  wasm.___stack_pointer.value = (wasm._malloc(size) + size - 1024) & ~15
 }
 
 /** En ny, egen databas med alla migreringar. Ansluten som plattformens supabase_admin. */

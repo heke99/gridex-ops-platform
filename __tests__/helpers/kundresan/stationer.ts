@@ -1,6 +1,6 @@
 // Resans gemensamma stationer, så att varje testfil kan börja där den ska pröva något.
 import { NextRequest } from 'next/server'
-import { afterResponse, runCustomerCron, type Journey } from './resa'
+import { afterResponse, go, runCustomerCron, type Journey } from './resa'
 import { activateCompany, connectCompany, connectWebsite, preparePlatformOperations, publishOffers, requestActivation, setupCompany, type Company } from './bolag'
 import { pdf, registerByStaff } from './kund'
 import { confirmByGridOwner, runSupplyDeadlines, sendZ03, supplyPeriods, type Supply } from './ediel'
@@ -86,4 +86,26 @@ export async function sendQueuedMail() {
   const { POST } = await import('@/app/api/internal/email/outbox/process/route')
   const response = await POST(new NextRequest('https://ops.example.invalid/api/internal/email/outbox/process', { method: 'POST', headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } }))
   return await response.json() as Record<string, unknown>
+}
+
+/** Kunden öppnar signeringslänken i mejlet, fyller i sidans eget formulär och signerar avtal och fullmakt. Svarar med sidans adress efteråt. */
+export async function signByLink(j: Journey): Promise<string> {
+  const link = j.mail.flatMap((mail) => mail.html.match(/https?:[^"<> ]+\/sign\/contract\/[a-f0-9]+/g) ?? []).at(-1)
+  if (!link) throw new Error('kunden fick ingen signeringslänk')
+  const token = link.split('/').at(-1)!
+  const { default: SigningPage } = await import('@/app/sign/contract/[token]/page')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const html = renderToStaticMarkup(await SigningPage({ params: Promise.resolve({ token }), searchParams: Promise.resolve({}) } as never) as never)
+  const signing = html.split('<form').find((part) => part.includes('power_of_attorney_terms_version'))
+  if (!signing) throw new Error('signeringssidan saknar formulär')
+  const data = new FormData()
+  for (const tag of signing.match(/<input[^>]*>/g) ?? []) {
+    const attribute = (name: string) => tag.match(new RegExp(`${name}="([^"]*)"`))?.[1]
+    // Kunden kryssar i allt som krävs, men begär inte tidig start.
+    if (attribute('type') === 'hidden' || (attribute('type') === 'checkbox' && attribute('name') !== 'early_start_requested')) data.append(attribute('name')!, attribute('value')!)
+  }
+  const { signContractAction } = await import('@/app/sign/contract/[token]/actions')
+  const address = await go(signContractAction(data))
+  await afterResponse()
+  return address
 }

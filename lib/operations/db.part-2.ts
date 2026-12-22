@@ -260,9 +260,13 @@ export async function findExistingOpenTask(
 export async function syncOperationTasksFromReadiness(
   supabase: SupabaseClient,
   readiness: SwitchReadinessResult,
-  companyId?: string,
+  requestedCompanyId?: string,
 ): Promise<void> {
   const actorId = await getActorId(supabase);
+  // The task belongs to the company of the site: without it the database refuses a new task from company staff.
+  const companyId = requestedCompanyId
+    ?? (await findCustomerSiteById(supabase, readiness.siteId))?.company_id
+    ?? undefined;
   const activeTaskTypes = new Set<string>(
     readiness.issues.map((issue) => issue.taskType),
   );
@@ -359,7 +363,7 @@ export async function syncCustomerOperationsForSite(
     requireSupplyStartType: true,
   });
 
-  await syncOperationTasksFromReadiness(supabase, readiness, params.companyId);
+  await syncOperationTasksFromReadiness(supabase, readiness, params.companyId ?? site.company_id ?? undefined);
   return readiness;
 }
 
