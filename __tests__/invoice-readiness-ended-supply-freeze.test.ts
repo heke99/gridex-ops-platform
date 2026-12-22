@@ -157,6 +157,20 @@ describe('TERM03.05 / OPS-1811B-15: the final debit of a qualified ended supply 
     expect((await evaluate()).status).toBe('blocked')
   })
 
+  // The provider and environment chosen under Fakturapartner are the only source, as for every file and send.
+  it('uses the chosen invoice environment, never the market environment, and names a missing choice', async () => {
+    Object.assign(store.tables.companies[0], { operating_environment: 'test', billing_provider_environment: 'production' })
+    store.tables.billing_provider_connections.push({ ...store.tables.billing_provider_connections[0], id: 'provider-b', environment: 'production' })
+    expect(await evaluate()).toMatchObject({ status: 'ready', readyUnderlayIds: [underlayId] })
+    expect(store.tables.billing_underlays[0].billing_configuration_snapshot).toMatchObject({ provider: { environment: 'production' } })
+
+    store.tables.billing_underlays[0].billing_configuration_snapshot_sha256 = null
+    Object.assign(store.tables.companies[0], { operating_environment: 'production', billing_provider_environment: null })
+    const readiness = await evaluate()
+    expect(readiness.status).toBe('blocked')
+    expect(readiness.issues).toContainEqual(expect.objectContaining({ code: 'invoice_provider_environment_missing', message: expect.stringContaining('är inte vald') }))
+  })
+
   // AVT-017: 20 days in the signed contract and 30 in the settings stops before the terms are frozen.
   it('blocks and freezes nothing when the signed payment terms differ from the settings', async () => {
     store.tables.customer_contract_signature_requests = [{ id: 'signed-a', company_id: companyId, customer_contract_id: 'contract-a', used_at: '2026-10-01', revoked_at: null,

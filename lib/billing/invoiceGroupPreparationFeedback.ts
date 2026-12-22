@@ -2,7 +2,7 @@ export const invoiceGroupPreparationMessages = {
   price_timeline_invoice_review_required: 'Avtalets prisversioner har ändrats. Läs om prisunderlaget före attest.',
   invoice_group_prepare_failed: 'Samlingsfakturan kunde inte beredas. Kontrollera valda underlag.',
   invoice_group_company_scope_mismatch: 'Valt fakturerande bolag eller fakturamiljö stämmer inte med underlagen.',
-  invoice_group_issuer_series_missing: 'En godkänd nummerserie för samlingsfakturor saknas för bolaget och fakturamiljön.',
+  invoice_group_issuer_series_missing: 'Bolaget saknar nummerserie för fakturor i den valda miljön. Lägg upp den under Faktureringsinställningar.',
   invoice_group_issuer_terms_missing: 'Bekräftade betalvillkor saknas för samlingsfakturan.',
   invoice_group_terms_conflict: 'Samlingsfakturan kan inte skapas eftersom betalvillkoren skiljer sig.',
   invoice_group_selection_changed: 'De valda faktureringsunderlagen eller faktureringscykeln har ändrats. Läs om urvalet.',

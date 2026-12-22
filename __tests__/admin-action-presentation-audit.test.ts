@@ -155,7 +155,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/billing/invoiceFileAccess') return load('lib/billing/invoiceFileAccess.ts')
     if (name === '@/lib/billing/readInvoiceEdielReview') return load('lib/billing/readInvoiceEdielReview.ts')
     // Complete tenant billing settings: no settings notice in these presentation checks.
-    if (name === '@/lib/billing/billingSettings') return { loadCompanyBillingSettings: async () => ({ revision: 1, savedAt: null, values: null, profileId: 'ops:r1', missing: [], consolidationIssuerConfigured: true }) }
+    if (name === '@/lib/billing/billingSettings') return { loadCompanyBillingSettings: async () => ({ revision: 1, savedAt: null, values: null, profileId: 'ops:r1', missing: [] }) }
     if (name === '@/lib/billing/billingSettingsModel') return load('lib/billing/billingSettingsModel.ts')
     if (name === '@/lib/billing/consolidatedInvoiceAdmin') return load('lib/billing/consolidatedInvoiceAdmin.ts')
     if (name === '@/lib/billing/invoiceReviewData') return { invoiceReviewActivePath, listInvoiceReviewRows: async () => records.invoices ?? [] }
@@ -180,6 +180,9 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
       previewInvoiceFileGroups: async () => [],
       listInvoiceFiles: async () => [],
     }
+    if (name === './invoice-files/InvoiceFileOutcome') return { default: () => null }
+    if (name === '@/lib/billing/invoiceFileOutcome') return { readInvoiceFileOutcomes: async () => new Map(), listUnconfirmedInvoiceFiles: async () => [] }
+    if (name === '@/lib/billing/invoiceNumberSeries') return { readInvoiceNumberSeries: async () => ({ provider: 'nordfin', environment: 'test', series: { prefix: 'FA', nextNumber: 1, padding: 6 }, earlier: null, lowestNext: 1 }) }
     if (name === '@/lib/billing/issuedInvoiceCopies') return { saveInvoiceCopiesAfterIssue: () => undefined }
     if (name === '@/lib/billing/invoiceFileReconciliation') return load('lib/billing/invoiceFileReconciliation.ts')
     if (name === '@/lib/billing/invoiceFileIntentToken') return load('lib/billing/invoiceFileIntentToken.ts')

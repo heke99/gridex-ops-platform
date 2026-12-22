@@ -61,6 +61,7 @@ vi.mock('@/app/admin/billing/actions', () => ({
   issueConsolidatedInvoiceAction: vi.fn(),
 }))
 vi.mock('@/app/admin/billing/group-invoice-files/actions', () => ({ createConsolidatedInvoiceNeutralFileAction: vi.fn() }))
+vi.mock('@/lib/billing/invoiceNumberSeries', () => ({ readInvoiceNumberSeries: async () => ({ provider: 'nordfin', environment: 'test', series: { prefix: 'FA', nextNumber: 1, padding: 6 }, earlier: null, lowestNext: 1 }) }))
 vi.mock('@/lib/billing/invoiceFileExport', () => ({
   createInvoiceFile: ports.createFile,
   isInvoiceFileSelectionItem: vi.fn((item: unknown) =>

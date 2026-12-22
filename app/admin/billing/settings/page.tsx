@@ -8,8 +8,10 @@ import { getCompanyById } from '@/lib/tenant/governance'
 import { loadCompanyBillingSettings } from '@/lib/billing/billingSettings'
 import { BILLING_SETTINGS_MISSING_LABELS, BILLING_SETTINGS_PERMISSION } from '@/lib/billing/billingSettingsModel'
 import { listDueDayDeviations } from '@/lib/billing/invoiceDueDayDeviations'
+import { invoiceNumberExample, readInvoiceNumberSeries } from '@/lib/billing/invoiceNumberSeries'
 import BillingSettingsForm from './BillingSettingsForm'
 import DueDayDeviationForms from './DueDayDeviationForms'
+import InvoiceSeriesForm from './InvoiceSeriesForm'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,14 +33,15 @@ export default async function BillingSettingsPage({ searchParams }: {
   const params = await searchParams
   const view = params?.deviationView === 'history' ? 'history' : 'open'
   const cursor = typeof params?.deviationCursor === 'string' ? params.deviationCursor : undefined
-  const [company, settings, canWrite, deviations] = companyId
+  const [company, settings, canWrite, deviations, numbers] = companyId
     ? await Promise.all([
         getCompanyById(companyId),
         loadCompanyBillingSettings(companyId),
         canPresentOperationalAction([BILLING_SETTINGS_PERMISSION], companyId),
         listDueDayDeviations(companyId, { view, cursor }),
+        readInvoiceNumberSeries(companyId).catch(() => null),
       ])
-    : [null, null, false, { items: [], nextCursor: null }]
+    : [null, null, false, { items: [], nextCursor: null }, null]
 
   const issuer = company ? [
     ['Juridiskt namn', text(company.legal_name) ?? text(company.name)],
@@ -146,16 +149,32 @@ export default async function BillingSettingsPage({ searchParams }: {
               </p>
             </section>
 
-            <section aria-labelledby="billing-series-heading" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
-              <h2 id="billing-series-heading" className="text-base font-semibold text-slate-950">Nummerserie för samlingsfakturor</h2>
-              <p className="mt-1 text-slate-700">
-                {settings.consolidationIssuerConfigured
-                  ? 'En godkänd nummerserie är kopplad till bolaget.'
-                  : 'Ingen nummerserie är kopplad ännu. Gridex kopplar serien vid driftsättning av samlingsfakturor.'}
-              </p>
-              <p className="mt-1 text-slate-600">
-                Fakturapartner och miljö väljs under <Link href="/admin/billing/integrations" className="font-semibold underline">Fakturaintegrationer</Link>.
-              </p>
+            <section id="nummerserie" aria-labelledby="billing-series-heading" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
+              <h2 id="billing-series-heading" className="text-base font-semibold text-slate-950">Nummerserie för fakturor</h2>
+              {numbers === null ? (
+                <p role="alert" className="mt-1 text-amber-900">Nummerserien kunde inte läsas. Ladda om sidan.</p>
+              ) : !numbers.environment ? (
+                <p className="mt-1 text-amber-900">
+                  Välj först fakturaleverantör och miljö (test eller produktion) under{' '}
+                  <Link href="/admin/billing/integrations" className="font-semibold underline">Fakturapartner</Link>. Varje miljö har sin egen nummerserie.
+                </p>
+              ) : (
+                <>
+                  <p className={`mt-1 ${numbers.series ? 'text-slate-700' : 'text-amber-900'}`}>
+                    {numbers.series
+                      ? `Nästa faktura får numret ${invoiceNumberExample(numbers.series)}.`
+                      : numbers.earlier
+                        ? `Serien ${invoiceNumberExample(numbers.earlier)} finns men används inte sedan miljön byttes. Spara den för att använda den igen.`
+                        : 'Ingen nummerserie är upplagd. Utan den kan bolaget varken skapa fakturafiler eller utfärda samlingsfakturor.'}
+                  </p>
+                  <p className="mt-1 text-slate-600">
+                    Gäller {numbers.environment === 'production' ? 'produktion' : 'test'}. Miljön väljs under{' '}
+                    <Link href="/admin/billing/integrations" className="font-semibold underline">Fakturapartner</Link>. Alla ändringar sparas i loggen.
+                  </p>
+                  <InvoiceSeriesForm companyId={companyId} environment={numbers.environment} saved={numbers.series ?? numbers.earlier} inUse={numbers.series !== null}
+                    lowestNext={numbers.lowestNext} canWrite={canWrite} />
+                </>
+              )}
             </section>
           </>
         )}

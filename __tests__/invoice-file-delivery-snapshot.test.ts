@@ -36,6 +36,7 @@ const declaredColumns: Record<string, string> = {
     customer_sites: 'facility_id,street,postal_code,city,grid_area_code,annual_consumption_kwh',
     metering_points: 'customer_id,metering_point_id,ediel_metering_point_id,site_facility_id,grid_area_code,grid_owner_name,estimated_annual_consumption_kwh',
     customer_contracts: 'contract_name,contract_number,contract_type,actual_start_date,actual_start_at,confirmed_start_date,confirmed_start_at,starts_at,expected_start_at,ends_at,binding_months,notice_months,notice_days,auto_renew_enabled,fixed_price_ore_per_kwh,spot_markup_ore_per_kwh,markup_ore_per_kwh,monthly_fee_sek',
+    customer_cases: 'customer_contract_id,case_type,metadata,id,company_id',
     billing_export_run_items: 'invoice_recipient,invoice_email,invoice_reference,invoice_address_snapshot'
 };
 function allowedColumns(table: string) {
@@ -96,6 +97,15 @@ class ProjectionQuery implements PromiseLike<QueryResult> {
         this.check(column);
         this.filters.push(row => values.includes(row[column]));
         return this;
+    }
+    not(column: string, _operator: 'is', value: unknown) {
+        const [name, key] = column.split('->');
+        this.check(name);
+        this.filters.push(row => ((row[name] as FixtureRow | undefined)?.[key] ?? null) !== value);
+        return this;
+    }
+    limit(count: number) {
+        return this.range(0, count - 1);
     }
     is(column: string, value: unknown) {
         return this.eq(column, value);
@@ -378,7 +388,8 @@ beforeEach(() => {
         customer_contracts: [{
                 id: 'contract-A',
                 company_id: 'company-A'
-            }]
+            }],
+        customer_cases: []
     };
 });
 function useHistoricApproval(method: string | null = 'paper') {
@@ -717,6 +728,22 @@ describe('approval snapshot freezes every file field read after approval', () =>
         });
         expect(row.electricity?.contract).toMatchObject({ name: 'Approved contract', number: 'K-1', start_date: '2026-01-15', binding_months: 12 });
         expect(state.queries.filter(query => ['customer_sites', 'metering_points', 'customer_contracts', 'billing_export_run_items'].includes(query.table))).toEqual([]);
+    });
+
+    it.each([
+        ['valid', { binding_months: null, binding_end_date: null, binding_months_remaining: null, auto_renew: null }],
+        ['invalid', { binding_months: 12, binding_end_date: '2027-01-15', auto_renew: true }],
+    ])('a withdrawal decided as %s after the approval decides whether the terms are stated', async (decision, terms) => {
+        state.tables.customer_contracts[0].auto_renew_enabled = true;
+        state.tables.billing_underlays[0].customer_contract_id = 'contract-A';
+        await approveWithSnapshot();
+        const withdrawal = { company_id: 'company-A', customer_contract_id: 'contract-A', case_type: 'withdrawal' };
+        state.tables.customer_cases = [
+            { ...withdrawal, id: 'case-1', created_at: '2026-01-20', metadata: { withdrawalDecision: { decision } } },
+            { ...withdrawal, id: 'case-2', company_id: 'company-B', created_at: '2026-01-21', metadata: { withdrawalDecision: { decision: decision === 'valid' ? 'invalid' : 'valid' } } },
+        ];
+        await run();
+        expect(state.calls[0].args.p_rows[0].electricity?.contract).toMatchObject({ name: 'Approved contract', number: 'K-1', ...terms });
     });
 
     it.each([

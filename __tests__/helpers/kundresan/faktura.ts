@@ -29,11 +29,10 @@ export async function connectInvoicing(j: Journey, c: Company, environment: type
     const saved = await action({ status: 'idle', message: '' }, form({ expected_company_id: c.companyId, expected_revision: 0, ...values }))
     must(saved.status === 'saved', 'fakturainformation', saved)
   }
-  // Ägarens driftsättningssteg: ingen sida i appen skapar fakturanummerserien. Bolaget är ett testbolag hos Ediel, så fakturamiljön anges också.
-  await j.stack.query(`update public.companies set billing_settings = jsonb_build_object('environment', $2::text) || jsonb_set(coalesce(billing_settings, '{}'), '{invoice_profile}', coalesce(billing_settings->'invoice_profile', '{}')
-    || jsonb_build_object('consolidation', jsonb_build_object('issuer_company_id', id::text, 'environment', $2::text, 'issuer_series_key', 'nordfin_issuer_test', 'issue_authority', 'internal_issuer'))) where id = $1`, [c.companyId, environment])
-  await j.stack.query(`insert into public.company_number_sequences(company_id, sequence_key, prefix, next_number, padding, metadata)
-    values ($1::uuid, 'nordfin_issuer_test', 'KR', 270001, 9, jsonb_build_object('invoice_issuer', jsonb_build_object('company_id', ($1::uuid)::text, 'environment', $2::text)))`, [c.companyId, environment])
+  // Bolagets nummerserie läggs upp på samma sida som betalvillkoren.
+  const { saveInvoiceNumberSeriesAction } = await import('@/app/admin/billing/settings/series-actions')
+  const series = await saveInvoiceNumberSeriesAction({ status: 'idle', message: '' }, form({ expected_company_id: c.companyId, expected_environment: environment, expected_next: '', prefix: 'FA', next_number: '270001' }))
+  must(series.status === 'saved', 'nummerserie', series)
 }
 
 /** Månadens spotpriser hämtas och låses av de riktiga funktionerna. */
