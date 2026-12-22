@@ -1117,7 +1117,7 @@ END $$;
 -- heller av en export som började innan rättelsen sparades: radlåset väntar in den.
 CREATE FUNCTION gridex_billing_source.refuse_replaced_underlay_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
-DECLARE v_status text:=to_jsonb(NEW)->>'status'; v_reason text;
+DECLARE v_status text:=to_jsonb(NEW)->>'status'; v_reason text; v_company uuid;
 BEGIN
  IF NEW.billing_underlay_id IS NULL OR v_status='cancelled' OR (TG_TABLE_NAME='billing_export_run_items' AND v_status='blocked')
   OR (TG_TABLE_NAME='pricing_runs' AND v_status IS DISTINCT FROM 'locked') THEN RETURN NEW; END IF;
@@ -1132,11 +1132,11 @@ BEGIN
  IF TG_OP='INSERT' AND TG_TABLE_NAME='customer_invoices' AND EXISTS(SELECT FROM public.customer_invoices i
   WHERE i.company_id=NEW.company_id AND i.billing_underlay_id=NEW.billing_underlay_id
    AND (i.invoice_export_item_id::text=to_jsonb(NEW)->>'invoice_export_item_id' OR i.partner_invoice_reference=to_jsonb(NEW)->>'partner_invoice_reference')) THEN RETURN NEW; END IF;
- SELECT b.billing_block_reason INTO v_reason FROM public.billing_underlays b WHERE b.id=NEW.billing_underlay_id FOR KEY SHARE;
- -- En person har beslutat att den låsta mängden står fast. Den får då faktureras.
- IF v_reason='billing_underlay_correction_review_required' AND gridex_billing_source.invoice_stands_v1(NEW.company_id,NEW.billing_underlay_id) THEN RETURN NEW; END IF;
- IF v_reason IN ('billing_underlay_replaced','billing_underlay_awaiting_month','billing_underlay_correction_review_required') THEN
-  RAISE EXCEPTION '%',v_reason USING ERRCODE='23514',DETAIL='Underlaget är ersatt eller väntar på månadens underlag och får inte faktureras.'; END IF;
+ SELECT b.company_id INTO v_company FROM public.billing_underlays b WHERE b.id=NEW.billing_underlay_id FOR KEY SHARE;
+ v_reason:=gridex_billing_source.underlay_correction_block_v1(v_company,NEW.billing_underlay_id);
+ -- Fakturor och filer har redan en egen spärr mot rättelsejournalen; partnerexporten har det här.
+ IF v_reason IS NOT NULL AND (v_reason<>'billing_source_correction_required' OR TG_TABLE_NAME='partner_exports') THEN
+  RAISE EXCEPTION '%',v_reason USING ERRCODE='23514',DETAIL='Underlaget är ersatt, väntar på månadens underlag eller har en rättelse som inte är avgjord.'; END IF;
  RETURN NEW;
 END $$;
 CREATE FUNCTION gridex_billing_source.keep_underlay_replaced_v1() RETURNS trigger
@@ -1175,6 +1175,16 @@ LANGUAGE sql VOLATILE SET search_path TO 'pg_catalog' AS $$
    WHERE (u.company_id,u.id)=(p_company,p_underlay) AND w.status='failed' AND w.billing_block_reason='billing_underlay_awaiting_month'
     AND w.metadata#>'{billing_replacement,reviewUnderlayIds}' @> to_jsonb(u.id))
   AND gridex_billing_source.underlay_finance_hold_v1(p_company,p_underlay) IS NOT NULL
+$$;
+-- Varför underlagets mängd inte får exporteras. NULL betyder att ingen rättelse hindrar det.
+CREATE FUNCTION gridex_billing_source.underlay_correction_block_v1(p_company uuid,p_underlay uuid) RETURNS text
+LANGUAGE sql VOLATILE SET search_path TO 'pg_catalog' AS $$
+ SELECT CASE WHEN b.billing_block_reason IN ('billing_underlay_replaced','billing_underlay_awaiting_month') THEN b.billing_block_reason
+  WHEN gridex_billing_source.invoice_stands_v1(p_company,p_underlay) THEN NULL
+  WHEN b.billing_block_reason='billing_underlay_correction_review_required' THEN b.billing_block_reason
+  -- Ett beräknat underlag märks inte; dess rättelse står i journalen.
+  WHEN EXISTS(SELECT FROM gridex_billing_source.correction_journal j WHERE (j.company_id,j.underlay_id)=(p_company,p_underlay)) THEN 'billing_source_correction_required' END
+ FROM public.billing_underlays b WHERE (b.company_id,b.id)=(p_company,p_underlay)
 $$;
 -- Nekar en ändring av ett låst underlag och anger mätpunkt och riktning, så att körningen kan
 -- hålla just den mätpunkten och spara resten.
@@ -1219,7 +1229,9 @@ BEGIN
   -- Uppgiftens pekare kan ändras av inloggade; just det här underlaget måste ha en rättelse att avgöra.
   OR NOT (EXISTS(SELECT FROM gridex_billing_source.correction_journal j WHERE (j.company_id,j.underlay_id)=(p_company_id,u.id))
    OR EXISTS(SELECT FROM public.billing_underlays w WHERE w.company_id=p_company_id AND w.metering_point_id=u.metering_point_id AND w.status='failed'
-    AND w.billing_block_reason='billing_underlay_awaiting_month' AND w.metadata#>'{billing_replacement,reviewUnderlayIds}' @> to_jsonb(u.id)))
+    AND w.billing_block_reason='billing_underlay_awaiting_month' AND w.metadata#>'{billing_replacement,reviewUnderlayIds}' @> to_jsonb(u.id))
+   -- En rättelse som rör flera importer kan redan vara avgjord för en annan av dem.
+   OR (u.billing_block_reason IS NOT DISTINCT FROM 'billing_underlay_correction_review_required' AND NOT gridex_billing_source.invoice_stands_v1(p_company_id,u.id)))
   THEN RAISE EXCEPTION 'billing_correction_decision_not_applicable' USING ERRCODE='55000'; END IF;
  v_draft:=EXISTS(SELECT FROM public.customer_invoices i WHERE (i.company_id,i.billing_underlay_id)=(p_company_id,u.id) AND i.status IN ('draft','failed'))
   OR EXISTS(SELECT FROM public.customer_invoices i JOIN gridex_invoice_groups.sources s ON (s.company_id,s.invoice_id)=(i.company_id,i.id)
@@ -1237,7 +1249,8 @@ BEGIN
  v_decision:=jsonb_build_object('kind',p_decision,'reason',v_reason,'creditReference',v_reference,'actorUserId',p_actor_user_id,'decidedAt',v_at,
   'billingUnderlayId',u.id,'existingKwh',u.total_kwh,'correctedUnderlayId',t.metadata->'correctedUnderlayId','correctedKwh',t.metadata->'correctedKwh');
  IF p_decision='credited' THEN PERFORM gridex_billing_source.replace_underlay_v1(p_company_id,u.id,NULL,'invoice_credited',p_actor_user_id);
- ELSE UPDATE public.billing_underlays b SET readiness_status=coalesce(b.metadata#>>'{billing_correction_review,previousReadiness}',b.readiness_status),updated_at=now(),updated_by=p_actor_user_id
+ ELSE UPDATE public.billing_underlays b SET readiness_status=coalesce(b.metadata#>>'{billing_correction_review,previousReadiness}',b.readiness_status),
+  metadata=jsonb_set(b.metadata,'{billing_correction_review,decision}','"invoice_stands"'),updated_at=now(),updated_by=p_actor_user_id
   WHERE b.id=u.id AND b.billing_block_reason='billing_underlay_correction_review_required'; END IF;
  FOR n IN SELECT b.* FROM public.billing_underlays b WHERE b.company_id=p_company_id AND b.metering_point_id=u.metering_point_id AND b.status='failed'
   AND b.billing_block_reason='billing_underlay_awaiting_month' AND b.metadata#>'{billing_replacement,reviewUnderlayIds}' @> to_jsonb(u.id) ORDER BY b.created_at DESC,b.id DESC FOR UPDATE LOOP
@@ -1269,6 +1282,7 @@ REVOKE ALL ON FUNCTION gridex_billing_source.source_energy_direction_v1(uuid,uui
 REVOKE ALL ON FUNCTION gridex_billing_source.source_underlay_is_current_v1(public.billing_underlays) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION gridex_billing_source.underlay_contributions_v1(public.billing_underlays) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION gridex_billing_source.underlay_coverage_v1(public.billing_underlays) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_billing_source.underlay_correction_block_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION gridex_billing_source.underlay_covers_v1(public.billing_underlays,public.billing_underlays) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION gridex_billing_source.underlay_days_v1(public.billing_underlays) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION gridex_billing_source.underlay_finance_hold_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -1707,3 +1721,89 @@ BEGIN
   RETURN jsonb_build_object('billingMonth', p_month, 'status', status_result, 'reason', reason_result);
 END;
 $$;
+
+-- Exportkörningens köning. Endast rättelsekontrollen per rad är ny.
+CREATE OR REPLACE FUNCTION public.gridex_queue_billing_export_run(p_company_id uuid, p_export_run_id uuid, p_actor_user_id uuid DEFAULT NULL::uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'extensions', 'pg_temp'
+    AS $$
+declare v_run public.billing_export_runs%rowtype; v_item public.billing_export_run_items%rowtype;
+v_partner public.partner_exports%rowtype; v_key text; v_queued integer:=0; v_skipped integer:=0; v_blocked integer:=0;
+v_held integer:=0; v_correction text;
+begin
+  perform pg_advisory_xact_lock(hashtextextended(p_company_id::text||':'||p_export_run_id::text||':queue',0));
+  select * into v_run from public.billing_export_runs where id=p_export_run_id and company_id=p_company_id for update;
+  if not found then raise exception using errcode='P0002',message='billing_export_run_not_found'; end if;
+  for v_item in select * from public.billing_export_run_items
+    where company_id=p_company_id and billing_export_run_id=p_export_run_id order by created_at,id for update
+  loop
+    if v_item.status not in ('ready','ready_for_retry') then v_blocked:=v_blocked+1; continue; end if;
+    -- En rättad mängd stoppar bara den egna raden; resten av körningen köas. En rad som redan är skickad ändras inte.
+    v_correction:=gridex_billing_source.underlay_correction_block_v1(p_company_id,v_item.billing_underlay_id);
+    if v_correction is not null and v_item.export_status in ('sent','acknowledged') then v_skipped:=v_skipped+1; continue; end if;
+    if v_correction is not null and v_item.export_status<>'queued' then
+      update public.billing_export_run_items set status='blocked',readiness_status='blocked',export_status='blocked',
+        blocker_reasons=coalesce(blocker_reasons,'[]'::jsonb)||jsonb_build_array(jsonb_build_object('code',v_correction,'severity','blocked')),
+        last_error='Mätvärdena är rättade. Beräkna om eller avgör uppgiften innan raden exporteras.',failed_at=now(),updated_at=now() where id=v_item.id;
+      v_blocked:=v_blocked+1; continue;
+    end if;
+    if v_correction is null and not exists(select 1 from public.billing_export_readiness_v r where r.company_id=p_company_id and r.billing_underlay_id=v_item.billing_underlay_id and r.is_exportable) then
+      update public.billing_export_run_items set status='blocked',readiness_status='blocked',export_status='blocked',
+        blocker_reasons=coalesce(blocker_reasons,'[]'::jsonb)||jsonb_build_array(jsonb_build_object('code','canonical_export_readiness_failed','severity','blocked')),
+        last_error='Canonical exportreadiness blockerar raden.',failed_at=now(),updated_at=now() where id=v_item.id;
+      v_blocked:=v_blocked+1; continue;
+    end if;
+    if v_item.customer_id is null then raise exception using errcode='23514',message='export_item_customer_required'; end if;
+    -- GDPR art. 18: hold (not drop) the item of a restricted customer; the run continues.
+    if v_item.export_status not in ('sent','acknowledged')
+       and public.gridex_customer_processing_restricted_v1(p_company_id,v_item.customer_id,'partner_export') then
+      update public.billing_export_run_items set export_status='restricted_review',last_error='customer_processing_restricted',
+        queued_at=null,updated_at=now() where id=v_item.id and company_id=p_company_id;
+      if v_item.partner_export_id is not null then
+        update public.partner_exports set status='restricted_review',failure_reason='customer_processing_restricted',
+          updated_at=now(),updated_by=p_actor_user_id
+        where id=v_item.partner_export_id and company_id=p_company_id and status not in ('sent','acknowledged');
+      end if;
+      if v_item.export_status is distinct from 'restricted_review' then
+        insert into public.audit_logs (actor_user_id, actor_type, system_actor, company_id, entity_type, entity_id, action, metadata)
+        values (p_actor_user_id, case when p_actor_user_id is null then 'system' else 'user' end,
+          case when p_actor_user_id is null then 'gridex_gdpr_restriction_guard' end, p_company_id,
+          'billing_export_run_item', v_item.id::text, 'partner_export.restriction_held',
+          jsonb_build_object('billing_export_run_id',p_export_run_id,'customer_id',v_item.customer_id,'operation','partner_export'));
+      end if;
+      v_held:=v_held+1; continue;
+    end if;
+    if v_item.export_status in ('queued','sent','acknowledged') then v_skipped:=v_skipped+1; continue; end if;
+    v_key:=coalesce(nullif(v_item.idempotency_key,''),'billing-export-run-item:'||v_item.id::text);
+    if v_item.partner_export_id is not null then
+      select * into v_partner from public.partner_exports
+       where id=v_item.partner_export_id and company_id=p_company_id for update;
+      if not found then
+        select * into v_partner from public.partner_exports
+         where company_id=p_company_id and idempotency_key=v_key for update;
+      end if;
+    else
+      select * into v_partner from public.partner_exports
+       where company_id=p_company_id and idempotency_key=v_key for update;
+    end if;
+    if not found then
+      insert into public.partner_exports(company_id,customer_id,site_id,metering_point_id,billing_underlay_id,export_kind,target_system,status,
+        payload,external_reference,export_batch_key,idempotency_key,adapter_key,payload_version,queued_at,created_by,updated_by)
+      values(p_company_id,v_item.customer_id,v_item.site_id,v_item.metering_point_id,v_item.billing_underlay_id,'billing_underlay',v_run.target_system,'queued',
+        jsonb_build_object('adapterPayload',v_item.adapter_payload_snapshot,'exportRunId',p_export_run_id,'exportRunItemId',v_item.id)||coalesce(v_item.payload_snapshot,'{}'::jsonb),
+        coalesce(v_item.external_reference,'BILLING-'||upper(left(v_item.id::text,8))),p_export_run_id::text,v_key,
+        coalesce(v_item.adapter_key,'gridex_billing_partner_v1'),coalesce(v_item.payload_version,'partner_export_v4c'),now(),p_actor_user_id,p_actor_user_id)
+      returning * into v_partner;
+    else
+      update public.partner_exports set status='queued',
+        payload=jsonb_build_object('adapterPayload',v_item.adapter_payload_snapshot,'exportRunId',p_export_run_id,'exportRunItemId',v_item.id)||coalesce(v_item.payload_snapshot,'{}'::jsonb),
+        queued_at=now(),sent_at=null,failed_at=null,failure_reason=null,response_payload=null,
+        updated_at=now(),updated_by=p_actor_user_id where id=v_partner.id returning * into v_partner;
+    end if;
+    update public.billing_export_run_items set export_status='queued',partner_result_type='none',partner_export_id=v_partner.id,idempotency_key=v_key,
+      queued_at=now(),sent_at=null,failed_at=null,last_error=null,updated_at=now() where id=v_item.id;
+    v_queued:=v_queued+1;
+  end loop;
+  perform public.gridex_refresh_billing_export_run(p_company_id,p_export_run_id);
+  return jsonb_build_object('queued',v_queued,'skipped',v_skipped,'blocked',v_blocked,'restrictionHeld',v_held);
+end $$;

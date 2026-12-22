@@ -1,8 +1,9 @@
 // r443: ändrade mätvärden på ett underlag som redan är fakturerat, personens beslut och energiriktning
 // SQL-funktionerna är de verkliga i PGlite, se helpers/billingUnderlayFixture.ts för utbytta gränser.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { evaluateBillingUnderlayReadiness, isUnderlayCorrectionBlock } from '@/lib/cis/billingReadiness'
 import {
-  A, ACTOR, B, LIMIT, NIGHT, billed, bootUnderlayDatabase, calculate, closeUnderlayDatabase, consume, daily, db, day, deliver, live, manual, month, one, own,
+  RUN, A, ACTOR, B, LIMIT, NIGHT, billed, bootUnderlayDatabase, calculate, closeUnderlayDatabase, consume, daily, db, day, deliver, live, manual, month, one, own,
   receive, resetUnderlays, rows, seed, service, tasks, underlay, uuid, whole, type Reading, type Row,
 } from './helpers/billingUnderlayFixture'
 
@@ -339,6 +340,63 @@ describe('rättad mängd för en redan påbörjad import', () => {
       await decide(await taskId(), 'invoice_stands')
       await onlyGuard('partner_exports', () => exported(id))
     } finally { await seed('delete from public.billing_period_locks') }
+  }, LIMIT)
+
+  const exportItem = async (id: string, exportStatus = 'not_queued') => {
+    await seed(`insert into public.pricing_runs(company_id, billing_underlay_id, customer_id, status) values ($1, $2, $3, 'locked')`, [A, id, own.id])
+    await seed(`insert into public.billing_export_run_items(company_id, billing_export_run_id, billing_underlay_id, contract_id, customer_id, status, readiness_status, export_status) values ($1, $2, $3, $4, $5, 'ready', 'ready', $6)`, [A, RUN, id, own.contract, own.id, exportStatus])
+  }
+  const queue = () => service<Row>('select public.gridex_queue_billing_export_run($1, $2, $3) r', [A, RUN, ACTOR])
+  const item = (id: string) => one<{ status: string; export_status: string; codes: string[] }>(`select status, export_status, array(select x ->> 'code' from jsonb_array_elements(coalesce(blocker_reasons, '[]')) x) codes from public.billing_export_run_items where billing_underlay_id = $1`, [id])
+  const priced = (columns: Row = {}) => manual({ billing_period_start: '2026-11-01', billing_period_end: '2026-11-30', readiness_status: 'ready', contract_id: own.contract, contract_price_snapshot_id: own.price, ...columns })
+  const other = () => priced({ metering_point_id: null, total_kwh: 70 })
+
+  it.each([
+    ['importen', () => priced(), 'billing_underlay_correction_review_required'],
+    ['det beräknade underlaget', async () => { await deliver(whole(500)); return (await calculate([month]))[0] }, 'billing_source_correction_required'],
+  ])('exportkörningen: %s med rättad mängd stoppas ensam, resten köas', async (_name, create, code) => {
+    const id = await create()
+    const healthy = await other()
+    for (const each of [id, healthy]) await exportItem(each)
+    await deliver(whole(11))
+    expect(await queue()).toMatchObject({ queued: 1, blocked: 1 })
+    expect(await item(id)).toEqual({ status: 'blocked', export_status: 'blocked', codes: [code] })
+    expect(await item(healthy)).toMatchObject({ export_status: 'queued' })
+    expect(await rows('select billing_underlay_id id from public.partner_exports')).toEqual([{ id: healthy }])
+    // En ny manuell export av samma mängd nekas också, med en kod som massköningen känner igen.
+    const refused = await exported(id).then(() => null, (error: unknown) => error)
+    expect([(refused as Error).message, isUnderlayCorrectionBlock(refused)]).toEqual([code, true])
+  }, LIMIT)
+
+  it('exportkörningen: en rad som redan är skickad behåller sin status när mängden rättas', async () => {
+    const id = await priced()
+    await exportItem(id, 'sent')
+    await deliver(whole(11))
+    expect(await queue()).toMatchObject({ queued: 0, skipped: 1, blocked: 0 })
+    expect(await item(id)).toMatchObject({ status: 'ready', export_status: 'sent' })
+  }, LIMIT)
+
+  it('en rättelse som rör två fakturerade importer kan avgöras för båda', async () => {
+    const parts = [await priced({ billing_period_end: '2026-11-15', total_kwh: 250 }), await priced({ billing_period_start: '2026-11-16', total_kwh: 250 })]
+    for (const part of parts) await invoice(part)
+    await deliver(whole(11))
+    const open = await rows<{ id: string }>(`select id from public.customer_operation_tasks where task_type = 'billing_underlay_correction_review' order by created_at, id`)
+    expect(open).toHaveLength(2)
+    for (const { id } of open) await decide(id, 'invoice_stands')
+    expect((await tasks()).map((task) => task.status)).toEqual(['done', 'done'])
+    expect(await billed()).toBe(500)
+  }, LIMIT)
+
+  it('listan visar en öppen rättelse som ett hinder, tills fakturan står fast', async () => {
+    const id = await imported()
+    await invoice(id)
+    await deliver(whole(11))
+    const evaluate = async () => evaluateBillingUnderlayReadiness({ underlay: await underlay(id) as never, meterValues: [], existingExport: null }).issues.map((issue) => issue.code)
+    expect(await evaluate()).toContain('underlay_correction_open')
+    await decide(await taskId(), 'invoice_stands')
+    expect(await evaluate()).not.toContain('underlay_correction_open')
+    await deliver(whole(12))
+    expect(await evaluate()).toContain('underlay_correction_open')
   }, LIMIT)
 
   it('en uppgift som pekats om till ett underlag utan rättelse kan inte avgöra det', async () => {

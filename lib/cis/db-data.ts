@@ -33,6 +33,8 @@ import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import {
   buildBillingReadinessMap,
   evaluateBillingUnderlayReadiness,
+  isUnderlayCorrectionBlock,
+  UNDERLAY_CORRECTION_ISSUE,
   type BillingReadinessResult,
 } from './billingReadiness'
 
@@ -1006,27 +1008,37 @@ export async function queueReadyBillingUnderlayExports(input: {
 
     if (!readiness.isExportable) continue
 
-    const exportRow = await createPartnerExport({
-      actorUserId: input.actorUserId,
-      customerId: underlay.customer_id,
-      siteId: underlay.site_id,
-      meteringPointId: underlay.metering_point_id,
-      billingUnderlayId: underlay.id,
-      exportKind: 'billing_underlay',
-      targetSystem: input.targetSystem || 'billing_partner',
-      exportBatchKey: input.batchKey,
-      payload: {
+    let exportRow: PartnerExportRow
+    try {
+      exportRow = await createPartnerExport({
+        actorUserId: input.actorUserId,
+        customerId: underlay.customer_id,
+        siteId: underlay.site_id,
+        meteringPointId: underlay.metering_point_id,
+        billingUnderlayId: underlay.id,
+        exportKind: 'billing_underlay',
+        targetSystem: input.targetSystem || 'billing_partner',
         exportBatchKey: input.batchKey,
-        underlayYear: underlay.underlay_year,
-        underlayMonth: underlay.underlay_month,
-        sourceSystem: underlay.source_system,
-        readinessStatus: readiness.status,
-        readinessIssues: readiness.issues,
-        matchedMeterValueCount: readiness.matchedMeterValueCount,
-        exportMode: 'partial_batch_ready_rows_only',
-      },
-      notes: `Köad via 6C-readiness. Ofullständiga rader i samma period flaggas men stoppar inte färdiga rader. Batch ${input.batchKey}.`,
-    })
+        payload: {
+          exportBatchKey: input.batchKey,
+          underlayYear: underlay.underlay_year,
+          underlayMonth: underlay.underlay_month,
+          sourceSystem: underlay.source_system,
+          readinessStatus: readiness.status,
+          readinessIssues: readiness.issues,
+          matchedMeterValueCount: readiness.matchedMeterValueCount,
+          exportMode: 'partial_batch_ready_rows_only',
+        },
+        notes: `Köad via 6C-readiness. Ofullständiga rader i samma period flaggas men stoppar inte färdiga rader. Batch ${input.batchKey}.`,
+      })
+    } catch (error) {
+      if (!isUnderlayCorrectionBlock(error)) throw error
+      // En rättelse stoppar bara den egna raden, även när den sparas efter att listan lästes.
+      const blocked: BillingReadinessResult = { ...readiness, status: 'blocked', label: 'Ej redo', isExportable: false, issues: [...readiness.issues, UNDERLAY_CORRECTION_ISSUE], targetAction: 'review' }
+      readinessByUnderlayId.set(underlay.id, blocked)
+      await updateBillingUnderlayReadiness({ actorUserId: input.actorUserId, underlayId: underlay.id, readiness: blocked })
+      continue
+    }
 
     created.push(exportRow)
   }
