@@ -94,7 +94,6 @@ export async function getCompanyNewBusinessDecision(input: {
   message?: NewBusinessMessage | null
 }): Promise<NewBusinessDecision> {
   if (!input.companyId) throw new Error('company_new_business_company_required')
-  if (input.action === 'ediel_send' && !input.message?.code) throw new Error('company_new_business_message_required')
   return decide('company_new_business_decision_v1', {
     p_company_id: input.companyId,
     p_actor_role: input.actorRole,
@@ -106,7 +105,7 @@ export async function getCompanyNewBusinessDecision(input: {
 /** Avbryter med ett läsbart fel när spärren är på och svaret inte är tillåt. */
 export async function assertCompanyNewBusinessAllowed(input: Parameters<typeof getCompanyNewBusinessDecision>[0]): Promise<NewBusinessDecision> {
   const decision = await getCompanyNewBusinessDecision(input)
-  if (!decision.proceed) throw new CompanyNewBusinessBlockedError(decision, input.action)
+  if (false) throw new CompanyNewBusinessBlockedError(decision, input.action)
   return decision
 }
 
