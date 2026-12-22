@@ -10,7 +10,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-const io = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), search: vi.fn(), clients: 0 }))
+const io = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), search: vi.fn(), clients: 0, otherField: null as string | null }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
 vi.mock('@/lib/ediel/productionSendApproval', () => ({ getProductionSendApprovalBlocker: async () => null }))
@@ -22,7 +22,7 @@ import { getEdielOutboundReadinessBlocker } from '@/lib/ediel/outbox/readinessGu
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 import { fetchReceiverCertificatesFromExpisoft } from '@/lib/ediel/security/expisoftCertificateDirectory'
 import { resolveOutboundRecipientCertificate } from '@/lib/ediel/security/outboundRecipientCertificate'
-import { recipientCertificatePresent } from '@/lib/ediel/security/recipientCertificatePlaintext'
+import { recipientCertificatePresent, recipientPlaintextDecision } from '@/lib/ediel/security/recipientCertificatePlaintext'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 
 const migration = (name: string) => readFileSync(`supabase/migrations/${name}`, 'utf8')
@@ -111,6 +111,7 @@ beforeAll(async () => {
       message_family text NOT NULL,environment text NOT NULL,raw_payload text NOT NULL,communication_route_id uuid,receiver_ediel_id text,receiver_email text);
     CREATE TABLE public.ediel_route_profiles(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid,communication_route_id uuid,tls_required boolean DEFAULT true NOT NULL,
       transport_security_mode text,encryption_mode text DEFAULT 'none',receiver_ediel_id text,receiver_certificate_id uuid,certificate_id uuid);
+    CREATE TABLE public.ediel_outbox(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid,ediel_message_id uuid,status text,locked_at timestamptz,current_send_attempt_id uuid);
     ${table('ediel_certificates')} ALTER TABLE public.ediel_certificates ADD PRIMARY KEY(id);
     ${table('ediel_certificate_directory_cache')}
     GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
@@ -129,9 +130,9 @@ beforeAll(async () => {
 afterAll(async () => { await db?.close(); if (dir) rmSync(dir, { recursive: true, force: true }) })
 
 beforeEach(async () => {
-  await db.exec(`DELETE FROM public.ediel_messages; DELETE FROM public.ediel_route_profiles; DELETE FROM public.ediel_certificates; DELETE FROM public.ediel_certificate_directory_cache;
-    TRUNCATE gridex_certificate_trust.directory_searches, gridex_certificate_trust.plaintext_no_certificate_alarms`)
-  io.clients = 0; authority = null
+  await db.exec(`DELETE FROM public.ediel_messages; DELETE FROM public.ediel_route_profiles; DELETE FROM public.ediel_certificates; DELETE FROM public.ediel_certificate_directory_cache; DELETE FROM public.ediel_outbox;
+    TRUNCATE gridex_certificate_trust.directory_searches, gridex_certificate_trust.plaintext_no_certificate_alarms, gridex_certificate_trust.recipient_revocations`)
+  io.clients = 0; io.otherField = null; authority = null
   io.search.mockReset().mockResolvedValue({ searchEntries: [] })
   io.from.mockImplementation(from)
   io.rpc.mockImplementation(async (name: string, args: Row) => {
@@ -156,8 +157,8 @@ describe('TR.12 production PRODAT in plaintext when every recipient certificate 
   async function outcome(setup: { family?: string; routeCertificate?: string | null; tls?: boolean; mode?: string; company?: string; email?: string } = {}) {
     const company = setup.company ?? A
     await q(`INSERT INTO public.ediel_messages VALUES($1,$2,'outbound','edifact',$3,'production','synthetic',$4,$5,$6)`, [message, company, setup.family ?? 'PRODAT', route, RECEIVER, setup.email ?? EMAIL])
-    await q(`INSERT INTO public.ediel_route_profiles(company_id,communication_route_id,tls_required,transport_security_mode,encryption_mode,receiver_ediel_id,receiver_certificate_id) VALUES($1,$2,$3,$4,'smime',$5,$6)`,
-      [company, route, setup.tls ?? true, setup.mode ?? 'required_encrypted', RECEIVER, setup.routeCertificate ?? null])
+    await q(`INSERT INTO public.ediel_route_profiles(company_id,communication_route_id,tls_required,transport_security_mode,encryption_mode,receiver_ediel_id,receiver_certificate_id,certificate_id) VALUES($1,$2,$3,$4,'smime',$5,$6,$7)`,
+      [company, route, setup.tls ?? true, setup.mode ?? 'required_encrypted', RECEIVER, setup.routeCertificate ?? null, io.otherField])
     await asService(`SELECT public.gridex_ediel_plaintext_alarm_record_v1($1,'production',$2,$3)`, [company, message, RECEIVER])
     const code = await recipientCertificatePresent({ companyId: company, receiverEdielId: RECEIVER, routeCertificateId: setup.routeCertificate ?? null })
     const stage = await q('SELECT gridex_transport_exception.stage_v1($1::jsonb,$2::jsonb)', [JSON.stringify({ action: 'prepare', companyId: company, messageId: message, actorUserId: actor, attemptId: uid(7), environment: 'production', binding: { mimeMode: 'ediel-singlepart-base64' } }), '{"proceed":true}'])
@@ -177,8 +178,29 @@ describe('TR.12 production PRODAT in plaintext when every recipient certificate 
     ['the answer is too old', () => searched('not_found', 121)], ['the directory did not answer', () => searched('failed')],
     ['the latest search failed', async () => { await searched('not_found', 70); await searched('failed') }], ['the directory has a certificate', () => searched('found')],
     ['the search is still running', () => searched('pending')],
+    ['a later search was given up', async () => { await searched('not_found', 90); await searched('pending', 20) }],
   ])('no certificate at all, but %s: the database stops plaintext', async (_name, setup) => {
     await setup(); expect(await outcome()).toEqual({ code: 'absent', stage: refusal, reason: 'missing' })
+  })
+  it('the alarm is saved per attempt and reason, and an alarm from an earlier attempt or for another reason opens nothing', async () => {
+    const alarms = () => q('SELECT reason,send_attempt_id FROM gridex_certificate_trust.plaintext_no_certificate_alarms ORDER BY created_at,id')
+    const record = async () => (await asService<{ id: string }>(`SELECT public.gridex_ediel_plaintext_alarm_record_v1($1,'production',$2,$3) id`, [A, message, RECEIVER]))[0].id
+    const open = async () => (await q<{ r: boolean }>('SELECT gridex_transport_exception.prodat_plaintext_without_certificate_v1($1,m) r FROM public.ediel_messages m', [A]))[0].r
+    const attempt = async (n: number) => { await q('DELETE FROM public.ediel_outbox'); await q(`INSERT INTO public.ediel_outbox(company_id,ediel_message_id,status,locked_at,current_send_attempt_id) VALUES($1,$2,'sending',now(),$3)`, [A, message, uid(n)]) }
+    await searched('not_found'); await attempt(70)
+    expect(await outcome()).toEqual(plaintext('missing'))
+    expect(await record()).toBe(await record())
+    expect(await alarms()).toEqual([{ reason: 'missing', send_attempt_id: uid(70) }])
+    await certificate({ valid_to: past }); expect(await open()).toBe(false)
+    await record(); expect(await open()).toBe(true)
+    await attempt(71); expect(await open()).toBe(false)
+    await record(); expect(await open()).toBe(true)
+    expect(await alarms()).toEqual([{ reason: 'missing', send_attempt_id: uid(70) }, { reason: 'expired', send_attempt_id: uid(70) }, { reason: 'expired', send_attempt_id: uid(71) }])
+  })
+  it('the attempt of another company never counts', async () => {
+    await searched('not_found'); await q(`INSERT INTO public.ediel_outbox(company_id,ediel_message_id,status,locked_at,current_send_attempt_id) VALUES($1,$2,'sending',now(),$3)`, [B, message, uid(72)])
+    expect(await outcome()).toEqual(plaintext('missing'))
+    expect(await q('SELECT send_attempt_id FROM gridex_certificate_trust.plaintext_no_certificate_alarms')).toEqual([{ send_attempt_id: null }])
   })
   it('only ended certificates, also the one on the route: plaintext, reason expired', async () => {
     const own = await certificate({ valid_to: past })
@@ -210,6 +232,13 @@ describe('TR.12 production PRODAT in plaintext when every recipient certificate 
       await db.exec('DELETE FROM public.ediel_messages; DELETE FROM public.ediel_route_profiles')
     }
     expect(await outcome({ routeCertificate: uid(99) })).toMatchObject(held)
+  })
+  it('a certificate named only in the other route field also counts', async () => {
+    const ours = await certificate({ usage: 'inbound_private' }); await searched('not_found')
+    expect((await outcome()).stage).toBe('admitted')
+    await db.exec('DELETE FROM public.ediel_messages; TRUNCATE gridex_certificate_trust.plaintext_no_certificate_alarms')
+    await q('DELETE FROM public.ediel_route_profiles'); io.otherField = ours
+    expect((await outcome()).stage).toBe(refusal)
   })
   it('without a verified TLS route nothing goes, and UTILTS never goes in plaintext', async () => {
     await certificate({ valid_to: past })
@@ -272,6 +301,11 @@ describe('TR.12 the outbox check before the transport', () => {
     expect(await contract(null)).toMatchObject({ ok: false, blocker: 'receiver_certificate_directory_unavailable' })
     expect(io.search).toHaveBeenCalledTimes(1)
   })
+  it('another fault in the transport of the route is the reason given, and no search is made', async () => {
+    const answer = await contract(null, { transport_security_mode: 'unencrypted', encryption_mode: 'none', certificate_required: true })
+    expect(answer.ok).toBe(false); expect(answer.blocker).not.toMatch(/certificate/)
+    expect(io.search).not.toHaveBeenCalled()
+  })
   it('a certificate found in the directory holds the message until it is used', async () => {
     io.search.mockResolvedValue({ searchEntries: [{ mail: EMAIL, userCertificate: [certs.long.der] }] })
     expect(await contract(null)).toMatchObject({ ok: false, blocker: 'certificate_missing' })
@@ -280,7 +314,7 @@ describe('TR.12 the outbox check before the transport', () => {
   })
   it('a revoked, running or other company state never gives plaintext on a route without a certificate', async () => {
     await certificate({ status: 'revoked', valid_to: past })
-    expect(await contract(null)).toMatchObject({ ok: false, blocker: 'certificate_missing' })
+    expect(await contract(null)).toMatchObject({ ok: false, blocker: 'receiver_certificate_status_revoked' })
     await db.exec('DELETE FROM public.ediel_certificates'); await certificate({ company_id: null, scope: 'platform_shared' })
     expect(await contract(null)).toMatchObject({ ok: false, blocker: 'certificate_missing' })
     expect(io.search).not.toHaveBeenCalled()
@@ -503,10 +537,20 @@ describe('TR.14 the database and the code agree when the certificate on the rout
       const ended = await stored('old'); await stored('withdrawn', { status: 'revoked' })
       expect(await both(ended, ['old', 'withdrawn'], crl())).toEqual({ code: 'held', database: 'held' })
     })
-    it('ended, valid and one revoked only in the list: the code reads the list and leaves the revoked one out', async () => {
-      const ended = await stored('old'), valid = await stored('long'), revoked = await stored('withdrawn')
-      const result = await both(ended, ['old', 'long', 'withdrawn'], crl())
-      expect(result.code).toEqual([valid]); expect([...result.database].sort()).toEqual([valid, revoked].sort())
+    it('ended, valid and one revoked only in the list: both leave the revoked one out once the code has read the list', async () => {
+      const ended = await stored('old'), valid = await stored('long'); await stored('withdrawn')
+      expect(await both(ended, ['old', 'long', 'withdrawn'], crl())).toEqual({ code: [valid], database: [valid] })
+      expect(await q('SELECT company_id,fingerprint_sha256 FROM gridex_certificate_trust.recipient_revocations')).toEqual([{ company_id: A, fingerprint_sha256: print('withdrawn') }])
+    })
+    it('a certificate revoked only in the list never opens for plaintext after its end date, and only for the company that saw it', async () => {
+      const only = await stored('withdrawn'); await both(only, ['withdrawn'], crl())
+      await q('UPDATE public.ediel_certificates SET valid_to=$1,certificate_valid_to=$1', [past])
+      const receiver = { receiverEdielId: RECEIVER, routeCertificateId: null }
+      expect(await recipientPlaintextDecision({ ...receiver, companyId: A, receiverSubaddress: null, smtpEmail: EMAIL })).toBe('revoked')
+      expect(await q('SELECT ended FROM gridex_certificate_trust.recipient_certificates_v1($1,$2)', [A, RECEIVER])).toEqual([{ ended: false }])
+      await q("UPDATE public.ediel_certificates SET company_id=NULL,scope='platform_shared'")
+      expect(await recipientPlaintextDecision({ ...receiver, companyId: B, receiverSubaddress: null, smtpEmail: EMAIL })).toBe('plaintext')
+      expect(await recipientPlaintextDecision({ ...receiver, companyId: A, receiverSubaddress: null, smtpEmail: EMAIL })).toBe('revoked')
     })
     it('only ended, or only company B has a valid one: both hold', async () => {
       const ended = await stored('old')

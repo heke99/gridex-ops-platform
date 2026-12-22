@@ -155,8 +155,8 @@ beforeAll(async () => {
     await db.exec(readFileSync('supabase/migrations/20261219000600_ediel_agt_change_boundary.sql', 'utf8'))
   }
   const certificates = readFileSync('supabase/migrations/20261228300000_ediel_recipient_certificate_expired_and_directory_searches.sql', 'utf8')
-  const start = certificates.indexOf('CREATE FUNCTION gridex_certificate_trust.recipient_certificates_v1(')
-  await db.exec('create schema gridex_certificate_trust;' + certificates.slice(start, certificates.indexOf('$$;', start) + 3))
+  const start = certificates.indexOf('CREATE TABLE gridex_certificate_trust.recipient_revocations'), selection = certificates.indexOf('CREATE FUNCTION gridex_certificate_trust.recipient_certificates_v1(')
+  await db.exec('create schema gridex_certificate_trust;' + certificates.slice(start, certificates.indexOf('$$;', selection) + 3))
   await db.exec(ended)
   for (const [index, kind] of kinds.entries()) await certify(kind, 20 + index)
   await record()
@@ -309,6 +309,14 @@ describe('an ended certificate on the route', () => {
   ])('another certificate that is %s does not help UTILTS', async (_name, change) => {
     await endedOne(); await certificate(302, change)
     expect(await passes('UTILTS')).toBe(false)
+  })
+  it('another certificate that has been seen revoked in the CRL helps only the other company', async () => {
+    await endedOne(); await certificate(302, { certificate_fingerprint: 'AB:'.repeat(31) + 'AB' })
+    await db.query('insert into gridex_certificate_trust.recipient_revocations values($1,$2)', [uid(1), 'ab'.repeat(32)])
+    expect([await passes('PRODAT'), await passes('UTILTS')]).toEqual([false, false])
+    await db.exec('delete from gridex_certificate_trust.recipient_revocations'); await db.query("insert into companies values($1) on conflict do nothing", [uid(201)])
+    await db.query('insert into gridex_certificate_trust.recipient_revocations values($1,$2)', [uid(201), 'ab'.repeat(32)])
+    expect(await passes('UTILTS')).toBe(true)
   })
   it('a certificate shared by the platform helps, also for UTILTS', async () => {
     await endedOne(); await certificate(302, { company_id: null, scope: 'platform_shared' })

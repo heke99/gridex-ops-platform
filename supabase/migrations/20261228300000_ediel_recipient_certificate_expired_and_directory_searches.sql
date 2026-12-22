@@ -3,7 +3,8 @@
 --    att certifikat finns. Ett certifikat som rutten pekar ut hindrar klartext så länge det inte är
 --    ett utgånget mottagarcertifikat för samma mottagare. Saknas certifikat helt krävs dessutom ett
 --    färskt svar från katalogen att inget finns. Alla andra villkor är oförändrade.
--- 2) Klartextlarmet får en orsak: missing (inget certifikat) eller expired (bara utgångna).
+-- 2) Klartextlarmet får en orsak: missing (inget certifikat) eller expired (bara utgångna). Det sparas en gång
+--    per orsak och sändningsförsök, och databasen kräver larmet för just det försök som pågår.
 -- 3) Logg över sökningar i certifikatkatalogen. Databasen släpper fram högst en sökning per adress
 --    och timme för hela plattformen. Övriga får det publika svaret ur loggen.
 -- Funktioner ersätts bara från exakt känd förbild. Sparade rader ändras inte.
@@ -23,6 +24,37 @@ BEGIN
  END LOOP;
 END $pin$;
 
+-- En spärr som har setts i spärrlistan minns bolaget. Efter slutdatum prövas spärrlistan inte längre, och
+-- certifikatet skulle annars räknas som bara utgånget. Raden på certifikatet ändras inte: den kan vara delad.
+CREATE TABLE gridex_certificate_trust.recipient_revocations (
+ company_id uuid NOT NULL REFERENCES public.companies(id),
+ fingerprint_sha256 text NOT NULL CHECK(fingerprint_sha256 ~ '^[0-9a-f]{64}$'),
+ observed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ PRIMARY KEY(company_id,fingerprint_sha256)
+);
+ALTER TABLE gridex_certificate_trust.recipient_revocations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gridex_certificate_trust.recipient_revocations FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON gridex_certificate_trust.recipient_revocations FROM PUBLIC,anon,authenticated,service_role;
+
+-- Fingeravtrycket räknas ur certifikatet självt. Går det inte att läsa används det sparade.
+CREATE FUNCTION gridex_certificate_trust.certificate_fingerprint_v1(x public.ediel_certificates) RETURNS text
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+ IF x.public_certificate_pem LIKE '%-----BEGIN CERTIFICATE-----%' THEN
+  RETURN encode(sha256(decode(regexp_replace(split_part(split_part(x.public_certificate_pem,'-----BEGIN CERTIFICATE-----',2),'-----END',1),'\s','','g'),'base64')),'hex');
+ END IF;
+ RETURN lower(replace(coalesce(x.fingerprint_sha256,x.certificate_fingerprint),':',''));
+EXCEPTION WHEN data_exception THEN RETURN lower(replace(coalesce(x.fingerprint_sha256,x.certificate_fingerprint),':',''));
+END $$;
+REVOKE ALL ON FUNCTION gridex_certificate_trust.certificate_fingerprint_v1(public.ediel_certificates) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION gridex_certificate_trust.recipient_revocation_known_v1(p_company_id uuid,x public.ediel_certificates) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT EXISTS(SELECT FROM gridex_certificate_trust.recipient_revocations r WHERE r.company_id=p_company_id
+  AND r.fingerprint_sha256=gridex_certificate_trust.certificate_fingerprint_v1(x))
+$$;
+REVOKE ALL ON FUNCTION gridex_certificate_trust.recipient_revocation_known_v1(uuid,public.ediel_certificates) FROM PUBLIC,anon,authenticated,service_role;
+
 -- Bolagets och plattformens delade mottagarcertifikat för en mottagare. ended är sant först när
 -- radens senaste kända slutdatum har passerat. En rad som är spärrad eller avstängd räknas aldrig som
 -- utgången, för den ska hålla sändningen. Samma urval som recipientCertificatePresent i koden.
@@ -30,27 +62,46 @@ CREATE FUNCTION gridex_certificate_trust.recipient_certificates_v1(p_company_id 
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
  SELECT x.id,coalesce(greatest(x.valid_to,x.certificate_valid_to)<=now(),false)
   AND NOT EXISTS(SELECT FROM unnest(ARRAY[x.status,x.encryption_status,x.metadata->>'crlStatus',x.metadata->>'crl_status']) s
-   WHERE lower(btrim(s)) IN ('revoked','suspended','inactive','invalid','pending_identifier')) FROM public.ediel_certificates x
+   WHERE lower(btrim(s)) IN ('revoked','suspended','inactive','invalid','pending_identifier'))
+  AND NOT gridex_certificate_trust.recipient_revocation_known_v1(p_company_id,x) FROM public.ediel_certificates x
  WHERE (x.company_id=p_company_id OR (x.company_id IS NULL AND x.scope='platform_shared'))
   AND x.usage='outbound_recipient' AND x.owner_ediel_id=p_receiver_ediel_id
   AND x.purpose IN ('encryption','both') AND x.status NOT IN ('archived','deleted')
 $$;
 REVOKE ALL ON FUNCTION gridex_certificate_trust.recipient_certificates_v1(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 
--- Äldre larmrader saknar orsak och visas utan den.
+-- Äldre larmrader saknar orsak och försök och visas utan dem.
 ALTER TABLE gridex_certificate_trust.plaintext_no_certificate_alarms
- ADD COLUMN reason text CHECK(reason IN ('missing','expired'));
+ ADD COLUMN reason text CHECK(reason IN ('missing','expired')),
+ ADD COLUMN send_attempt_id uuid,
+ DROP CONSTRAINT plaintext_no_certificate_alarms_company_id_message_id_key,
+ ADD CONSTRAINT plaintext_no_certificate_alarms_once_per_attempt UNIQUE NULLS NOT DISTINCT(company_id,message_id,receiver_ediel_id,reason,send_attempt_id);
+
+CREATE FUNCTION gridex_certificate_trust.plaintext_reason_v1(p_company_id uuid,p_receiver_ediel_id text) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT CASE WHEN EXISTS(SELECT FROM gridex_certificate_trust.recipient_certificates_v1(p_company_id,p_receiver_ediel_id)) THEN 'expired' ELSE 'missing' END
+$$;
+REVOKE ALL ON FUNCTION gridex_certificate_trust.plaintext_reason_v1(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Utkorgens pågående försök. NULL när meddelandet sänds utan utkorgen.
+CREATE FUNCTION gridex_certificate_trust.current_send_attempt_v1(p_company_id uuid,p_message_id uuid) RETURNS uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT o.current_send_attempt_id FROM public.ediel_outbox o
+  WHERE o.company_id=p_company_id AND o.ediel_message_id=p_message_id AND o.status='sending' ORDER BY o.locked_at DESC NULLS LAST,o.id LIMIT 1
+$$;
+REVOKE ALL ON FUNCTION gridex_certificate_trust.current_send_attempt_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION gridex_certificate_trust.plaintext_alarm_record_v1(p_company_id uuid,p_environment text,p_message_id uuid,p_receiver_ediel_id text) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE result uuid;
+DECLARE result uuid; v_reason text:=gridex_certificate_trust.plaintext_reason_v1(p_company_id,p_receiver_ediel_id);
+ v_attempt uuid:=gridex_certificate_trust.current_send_attempt_v1(p_company_id,p_message_id);
 BEGIN
  IF p_company_id IS NULL OR p_message_id IS NULL THEN RAISE EXCEPTION 'ediel_plaintext_alarm_scope_required'; END IF;
- INSERT INTO gridex_certificate_trust.plaintext_no_certificate_alarms(company_id,environment,message_id,receiver_ediel_id,message_family,mandatory_tls,reason)
- VALUES(p_company_id,p_environment,p_message_id,p_receiver_ediel_id,'PRODAT',true,
-  CASE WHEN EXISTS(SELECT FROM gridex_certificate_trust.recipient_certificates_v1(p_company_id,p_receiver_ediel_id)) THEN 'expired' ELSE 'missing' END)
- ON CONFLICT(company_id,message_id) DO NOTHING RETURNING id INTO result;
- IF result IS NULL THEN SELECT id INTO result FROM gridex_certificate_trust.plaintext_no_certificate_alarms WHERE company_id=p_company_id AND message_id=p_message_id; END IF;
+ INSERT INTO gridex_certificate_trust.plaintext_no_certificate_alarms(company_id,environment,message_id,receiver_ediel_id,message_family,mandatory_tls,reason,send_attempt_id)
+ VALUES(p_company_id,p_environment,p_message_id,p_receiver_ediel_id,'PRODAT',true,v_reason,v_attempt)
+ ON CONFLICT ON CONSTRAINT plaintext_no_certificate_alarms_once_per_attempt DO NOTHING RETURNING id INTO result;
+ IF result IS NULL THEN SELECT id INTO result FROM gridex_certificate_trust.plaintext_no_certificate_alarms WHERE company_id=p_company_id AND message_id=p_message_id
+  AND receiver_ediel_id=p_receiver_ediel_id AND reason=v_reason AND send_attempt_id IS NOT DISTINCT FROM v_attempt; END IF;
  RETURN result;
 END $$;
 
@@ -95,7 +146,8 @@ CREATE FUNCTION gridex_certificate_trust.directory_has_no_certificate_v1(p_addre
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
  SELECT coalesce((SELECT s.result='not_found' AND s.requested_at>clock_timestamp()-interval '2 hours'
   FROM gridex_certificate_trust.directory_searches s
-  WHERE s.address=lower(btrim(p_address)) AND s.answered_by IS NULL AND s.result<>'pending'
+  WHERE s.address=lower(btrim(p_address)) AND s.answered_by IS NULL
+   AND (s.result<>'pending' OR s.requested_at<clock_timestamp()-interval '5 minutes')
   ORDER BY s.requested_at DESC LIMIT 1),false)
 $$;
 REVOKE ALL ON FUNCTION gridex_certificate_trust.directory_has_no_certificate_v1(text) FROM PUBLIC,anon,authenticated,service_role;
@@ -125,7 +177,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
         OR NOT EXISTS (SELECT FROM gridex_certificate_trust.plaintext_no_certificate_alarms a
              WHERE a.company_id = c AND a.message_id = m.id AND a.environment = 'production'
                AND a.receiver_ediel_id = coalesce(p.receiver_ediel_id, m.receiver_ediel_id)
-               AND a.message_family = 'PRODAT' AND a.mandatory_tls))
+               AND a.message_family = 'PRODAT' AND a.mandatory_tls
+               AND a.reason = gridex_certificate_trust.plaintext_reason_v1(c, coalesce(p.receiver_ediel_id, m.receiver_ediel_id))
+               AND a.send_attempt_id IS NOT DISTINCT FROM gridex_certificate_trust.current_send_attempt_v1(c, m.id)))
   ), false)
 $$;
 REVOKE ALL ON FUNCTION gridex_transport_exception.prodat_plaintext_without_certificate_v1(uuid, public.ediel_messages) FROM PUBLIC, anon, authenticated, service_role;
@@ -183,6 +237,33 @@ REVOKE ALL ON FUNCTION gridex_certificate_trust.directory_search_complete_v1(uui
 GRANT EXECUTE ON FUNCTION gridex_certificate_trust.directory_search_answer_v1(uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION gridex_certificate_trust.directory_search_claim_v1(text,text,uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION gridex_certificate_trust.directory_search_complete_v1(uuid,text,jsonb) TO service_role;
+
+CREATE FUNCTION gridex_certificate_trust.recipient_revocations_record_v1(p_company_id uuid,p_fingerprints jsonb) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+ INSERT INTO gridex_certificate_trust.recipient_revocations(company_id,fingerprint_sha256)
+ SELECT DISTINCT p_company_id,f FROM jsonb_array_elements_text(p_fingerprints) f ON CONFLICT DO NOTHING
+$$;
+CREATE FUNCTION gridex_certificate_trust.recipient_revocation_remembered_v1(p_company_id uuid,p_receiver_ediel_id text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT EXISTS(SELECT FROM gridex_certificate_trust.recipient_certificates_v1(p_company_id,p_receiver_ediel_id) c
+  JOIN public.ediel_certificates x ON x.id=c.certificate_id WHERE gridex_certificate_trust.recipient_revocation_known_v1(p_company_id,x))
+$$;
+REVOKE ALL ON FUNCTION gridex_certificate_trust.recipient_revocations_record_v1(uuid,jsonb) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION gridex_certificate_trust.recipient_revocation_remembered_v1(uuid,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION gridex_certificate_trust.recipient_revocations_record_v1(uuid,jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION gridex_certificate_trust.recipient_revocation_remembered_v1(uuid,text) TO service_role;
+CREATE FUNCTION public.gridex_ediel_recipient_revocations_record_v1(p_company_id uuid,p_fingerprints jsonb) RETURNS void
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
+BEGIN IF current_user<>'service_role' THEN RAISE EXCEPTION 'ediel_certificate_trust_service_required' USING ERRCODE='42501'; END IF;
+ PERFORM gridex_certificate_trust.recipient_revocations_record_v1(p_company_id,p_fingerprints); END $$;
+CREATE FUNCTION public.gridex_ediel_recipient_revocation_remembered_v1(p_company_id uuid,p_receiver_ediel_id text) RETURNS boolean
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
+BEGIN IF current_user<>'service_role' THEN RAISE EXCEPTION 'ediel_certificate_trust_service_required' USING ERRCODE='42501'; END IF;
+ RETURN gridex_certificate_trust.recipient_revocation_remembered_v1(p_company_id,p_receiver_ediel_id); END $$;
+REVOKE ALL ON FUNCTION public.gridex_ediel_recipient_revocations_record_v1(uuid,jsonb) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.gridex_ediel_recipient_revocation_remembered_v1(uuid,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_ediel_recipient_revocations_record_v1(uuid,jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.gridex_ediel_recipient_revocation_remembered_v1(uuid,text) TO service_role;
 
 CREATE FUNCTION public.gridex_ediel_directory_search_claim_v1(p_address text,p_reason text,p_company_id uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$

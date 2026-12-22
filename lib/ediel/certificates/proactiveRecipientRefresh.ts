@@ -45,9 +45,10 @@ export async function refreshExpiringRecipientCertificates(input: { ports?: Proa
   const refreshed: string[] = [], skipped: ExpiringRecipient[] = [], errors: Array<{ edielId: string; error: string }> = []
   const expiring = selectExpiringRecipients(rows, now, input.windowDays), revoked: ExpiringRecipient[] = []
   if (ports.onlyRevoked) {
-    const rest = selectExpiringRecipients(rows, now, Infinity).filter(recipient => !expiring.some(other => other.companyId === recipient.companyId && other.edielId === recipient.edielId && other.environment === recipient.environment))
-    for (let i = 0; i < rest.length; i += 8) await Promise.all(rest.slice(i, i + 8).map(async recipient => {
-      try { if (await ports.onlyRevoked!(recipient)) revoked.push(recipient) } catch (error) { errors.push({ edielId: recipient.edielId, error: error instanceof Error ? error.message : 'revocation_check_failed' }) }
+    // Everyone is checked, so that a revocation is remembered before the end date. Those already due stay where they are.
+    const all = selectExpiringRecipients(rows, now, Infinity), isDue = (recipient: ExpiringRecipient) => expiring.some(other => other.companyId === recipient.companyId && other.edielId === recipient.edielId && other.environment === recipient.environment)
+    for (let i = 0; i < all.length; i += 8) await Promise.all(all.slice(i, i + 8).map(async recipient => {
+      try { if (await ports.onlyRevoked!(recipient) && !isDue(recipient)) revoked.push(recipient) } catch (error) { errors.push({ edielId: recipient.edielId, error: error instanceof Error ? error.message : 'revocation_check_failed' }) }
     }))
   }
   const due = [...revoked, ...expiring].slice(0, Math.max(1, Math.min(input.limit ?? 25, 50)))

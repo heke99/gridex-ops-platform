@@ -29,7 +29,7 @@ const io = vi.hoisted(() => ({
   enter: null as ((input: Record<string, unknown>) => void) | null,
   onAgreementRead: null as (() => void) | null,
   onTrustRead: null as (() => void) | null,
-  realRouteSecurity: false,
+  realRouteSecurity: false, directory: 'not_found',
   rpcError: null as string | null,
   usedCrl: true as boolean | null,
   failPreviousEvent: false,
@@ -49,7 +49,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       if (table === 'supplier_switch_requests') return [{...scope,id:uid(45),grid_owner_id:uid(46),customer_contract_id:uid(44),status:'queued',lifecycle_blocked:false,outbound_z03_message_id:uid(1),request_type:'switch',prodat_variant:'L',prodat_reason:'Z22'}]
       if (table === 'ediel_route_profiles') return io.route ? [io.route as unknown as Record<string, unknown>] : []
       if (table === 'ediel_certificates') return io.certificates
-      if (['ediel_test_run_messages', 'ediel_counterparties', 'ediel_mailboxes'].includes(table)) return []
+      if (['ediel_test_run_messages', 'ediel_counterparties', 'ediel_mailboxes', 'ediel_certificate_directory_cache'].includes(table)) return []
       if (table === 'ediel_messages') return []
       throw Error(`UNDECLARED_TABLE:${table}`)
     }
@@ -77,6 +77,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       sourceHash: 'a'.repeat(64), snapshot: { profileKey: 'unit-declared-source-profile', profileVersionId: '00000000-0000-4000-8000-000000000005', version: 'unit-declared-source-version', checksum: 'a'.repeat(64) } }, error: null }
     if (name === 'gridex_ediel_ops04_controlled_flow_probe_v1') return { data: { companyId: args.p_company_id, environment: args.p_environment, messageId: args.p_message_id, controlled: false }, error: null }
     if (name === 'gridex_ediel_plaintext_alarm_record_v1') return { data: '00000000-0000-4000-8000-000000000040', error: null }
+    // TR.12: what the log of directory searches answers for the receiver's address.
+    if (name === 'gridex_ediel_directory_search_claim_v1') return { data: { search: false, searchId: '00000000-0000-4000-8000-000000000041', searchedAt: new Date().toISOString(), result: io.directory, certificates: [] }, error: null }
     if (name === 'gridex_raise_ediel_drift_alarm_v1') return { data: 'created', error: null }
     if (name === 'gridex_take_ediel_smtp_token_v1') return { data: { allowed: true, retryAfterSeconds: 0 }, error: null }
     throw Error(`UNDECLARED_RPC:${name}`)
@@ -663,7 +665,25 @@ describe('CRL-tidsgränsen i sändvägen (A-CRL-HAMTNING, TR-09)', () => {
 })
 
 describe('klartextvägen genom sendEdielMessageViaSmtp (G2-TLS-KLARTEXT)', () => {
-  beforeEach(() => { io.realRouteSecurity = true })
+  beforeEach(() => { io.realRouteSecurity = true; io.directory = 'not_found' })
+
+  // r4456: TR.12. Transporten frågar katalogen själv, också när meddelandet inte kom genom utkorgen.
+  it.each([
+    ['katalogen svarar inte', 'failed', [], 'receiver_certificate_directory_unavailable'],
+    ['mottagarens enda certifikat är spärrat', 'not_found', [{ id: uid(21), status: 'revoked' }], 'receiver_certificate_status_revoked'],
+  ] as const)('%s: sändningen hålls med egen orsak, utan klartextlarm', async (_name, directory, certificates, reason) => {
+    configure('PRODAT', 'smime'); io.directory = directory; io.certificates = [...certificates]
+    await expect(sendEdielMessageViaSmtp(io.message!, { actorUserId: actor })).rejects.toThrow(reason)
+    expect(rpc('gridex_ediel_plaintext_alarm_record_v1')).toEqual([]); expect(io.dispatches).toEqual([])
+  })
+  it('katalogen frågas före larmet, och aldrig när rutten saknar verifierad TLS', async () => {
+    configure('PRODAT', 'smime'); await sendEdielMessageViaSmtp(io.message!, { actorUserId: actor })
+    const asked = io.order.indexOf('rpc:gridex_ediel_directory_search_claim_v1')
+    expect(asked).toBeGreaterThan(-1); expect(asked).toBeLessThan(io.order.indexOf('rpc:gridex_ediel_plaintext_alarm_record_v1'))
+    io.rpcCalls.length = 0; configure('PRODAT', 'smime'); io.route!.tls_required = false as never
+    await expect(sendEdielMessageViaSmtp(io.message!, { actorUserId: actor })).rejects.toThrow('transport_exception_current_verified_tls_route_required')
+    expect(rpc('gridex_ediel_directory_search_claim_v1')).toEqual([])
+  })
 
   it('saknat mottagarcertifikat: PRODAT sänds i klartext över verifierad TLS-route, med larm före sändningen', async () => {
     const message = configure('PRODAT', 'smime'), before = structuredClone(message)

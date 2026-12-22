@@ -1,6 +1,7 @@
 import { X509Certificate } from 'node:crypto'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { certificateMessageScopeBlocker, certificateSubaddressScopeBlocker } from '@/lib/ediel/certificateScope'
+import { rememberRecipientRevocations } from '@/lib/ediel/security/recipientRevocations'
 import { supabaseService } from '@/lib/supabase/service'
 import { resolveEdielCertificateTrustAuthority, verifyEdielCertificateTrust, type EdielCertificateTrustAuthority, type EdielCertificateTrustResult, type EdielCertificateTrustScope } from '@/lib/ediel/security/certificateTrust'
 import { evaluateCertificateStatus } from '@/lib/ediel/security/certificateStatus'
@@ -296,7 +297,7 @@ export async function selectRecipientCertificateSet(input: {
       continue
     }
     const trustEvidence = await verifyEdielCertificateTrust({scope:input.scope,leafPem:pem,authority:input.authority,now})
-    if (!trustEvidence.verified && trustEvidence.revoked) { skip('revoked', trustEvidence.code); continue }
+    if (!trustEvidence.verified && trustEvidence.revoked) { await rememberRecipientRevocations(input.scope.companyId, [fingerprint]); skip('revoked', trustEvidence.code); continue }
     if (!recipientCertificateRowStatus(row,now).isUsableForSmime) return held('Obligatoriskt mottagarcertifikat är inte giltigt i aktuell scope.')
     if (!trustEvidence.verified) return held(trustEvidence.code)
     const smtpTo = text(input.scope.smtpTo)?.toLowerCase()

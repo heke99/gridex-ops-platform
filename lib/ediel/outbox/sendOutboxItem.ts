@@ -5,6 +5,7 @@ import { takeEdielSmtpToken } from '@/lib/ediel/transport/smtpThrottle'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 import { supabaseService } from '@/lib/supabase/service'
 import { getEdielOutboundReadinessBlocker } from '@/lib/ediel/outbox/readinessGuard'
+import { DIRECTORY_UNAVAILABLE, waitForCertificateDirectory } from '@/lib/ediel/outbox/directoryWait'
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 import { claimEdielOutboxItem } from '@/lib/ediel/outbox/claimOutboxItems'
 import { projectSentEdielSourceState } from '@/lib/ediel/outbox/projectSentSources'
@@ -283,12 +284,13 @@ export async function sendOutboxItem(params: {
     const routeContract = await evaluateEdielRouteContract(message)
     const readinessBlocker = routeContract.blocker ?? await getEdielOutboundReadinessBlocker(message)
     if (readinessBlocker) {
+      const retry = readinessBlocker === DIRECTORY_UNAVAILABLE && await waitForCertificateDirectory(message, params.outboxItemId)
       await updateOutboxStatus({
         outboxItemId: params.outboxItemId,
         sendAttemptId,
         workerId,
         payload: {
-          status: 'blocked',
+          status: retry ? 'queued' : 'blocked',
           last_error: readinessBlocker,
           locked_at: null,
           locked_by: null,

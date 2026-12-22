@@ -1,6 +1,7 @@
 import { X509Certificate, createHash } from 'crypto'
 import { Client } from 'ldapts'
 import { resolveEdielCertificateTrustAuthority, verifyEdielCertificateTrust, type EdielCertificateTrustScope } from '@/lib/ediel/security/certificateTrust'
+import { rememberRecipientRevocations } from '@/lib/ediel/security/recipientRevocations'
 import { supabaseService } from '@/lib/supabase/service'
 
 export type ExpisoftCertificateLookupResult = {
@@ -449,7 +450,9 @@ type SearchReason = 'missing' | 'expired' | 'revoked' | 'expires_soon' | 'manual
 export async function recipientCertificateRevoked(scope: EdielCertificateTrustScope, pems: readonly string[]): Promise<boolean[]> {
   const authority = await resolveEdielCertificateTrustAuthority(scope)
   if (!authority) return pems.map(() => false)
-  return Promise.all(pems.map(async leafPem => { const result = await verifyEdielCertificateTrust({ scope, leafPem, authority }); return !result.verified && result.revoked === true }))
+  const revoked = await Promise.all(pems.map(async leafPem => { const result = await verifyEdielCertificateTrust({ scope, leafPem, authority }); return !result.verified && result.revoked === true }))
+  await rememberRecipientRevocations(scope.companyId, pems.filter((_, i) => revoked[i]).map(pem => new X509Certificate(pem).fingerprint256.replaceAll(':', '').toLowerCase()))
+  return revoked
 }
 
 type RegisteredCertificate = { id: string; pem: string; cert: X509Certificate }
@@ -640,7 +643,7 @@ export async function fetchReceiverCertificatesFromExpisoft(input: {
     const status = certStatus(cert)
     // A directory may publish overlapping rotations. Show all validity
     // states to inventory, but register and cache only current candidates.
-    let certificateId: string | null = null
+    let certificateId: string | null = null, heldNow = false
     if (status === 'valid') {
       certificateId = await upsertOutboundRecipientCertificate({
         partyId: input.partyId,
@@ -652,8 +655,9 @@ export async function fetchReceiverCertificatesFromExpisoft(input: {
         rawDer,
         cert,
         status,
-      }).catch(error => { if (error instanceof RecipientCertificateNeedsReview) held = error; else throw error; return null })
+      }).catch(error => { if (!(error instanceof RecipientCertificateNeedsReview)) throw error; held = error; heldNow = true; return null })
       // A held certificate stays held and must not keep its replacement in the same answer out.
+      if (!certificateId && !heldNow) throw new Error('Certifikatet från katalogen kunde inte registreras.')
       if (!certificateId) continue
       await upsertCacheRow({
         partyId: input.partyId,

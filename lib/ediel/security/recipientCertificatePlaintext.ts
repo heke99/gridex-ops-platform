@@ -1,5 +1,6 @@
 // Fel-ID: G2-TLS-KLARTEXT (T 24.A r7 Bil. A.3.2.1 s. 44, §3.1 s. 20; E53/Svk34). r4456: TR.12.
 import { fetchReceiverCertificatesFromExpisoft } from '@/lib/ediel/security/expisoftCertificateDirectory'
+import { recipientRevocationRemembered } from '@/lib/ediel/security/recipientRevocations'
 import { supabaseService } from '@/lib/supabase/service'
 
 /** Pure rule: a production PRODAT whose receiver has no encryption certificate
@@ -22,12 +23,12 @@ const HOLDING_STATUSES = ['revoked', 'suspended', 'inactive', 'invalid', 'pendin
  * not an ended receiver certificate of this receiver. The same selection decides in the database
  * (gridex_certificate_trust.recipient_certificates_v1, 20261228300000). */
 export async function recipientCertificatePresent(input: RecipientCertificateScope): Promise<boolean> {
-  return await recipientCertificateState(input) === 'present'
+  return ['present', 'revoked'].includes(await recipientCertificateState(input))
 }
 
 type RecipientCertificateScope = { companyId: string; receiverEdielId: string | null; routeCertificateId: string | null; now?: Date }
 
-export async function recipientCertificateState(input: RecipientCertificateScope): Promise<'present' | 'expired' | 'missing'> {
+export async function recipientCertificateState(input: RecipientCertificateScope): Promise<'present' | 'revoked' | 'expired' | 'missing'> {
   if (!input.receiverEdielId) return 'present' // unknown receiver: never downgrade
   const { data, error } = await supabaseService.from('ediel_certificates').select('id,valid_to,certificate_valid_to,status,encryption_status,metadata')
     .or(`company_id.eq.${input.companyId},and(company_id.is.null,scope.eq.platform_shared)`)
@@ -35,24 +36,39 @@ export async function recipientCertificateState(input: RecipientCertificateScope
     .in('purpose', ['encryption', 'both']).not('status', 'in', '(archived,deleted)').limit(LISTED)
   if (error) throw error
   const rows = data ?? [], now = (input.now ?? new Date()).getTime()
-  const ended = (row: (typeof rows)[number]) => {
+  const marks = (row: (typeof rows)[number]) => {
     const metadata = row.metadata as Record<string, unknown> | null
-    if ([row.status, row.encryption_status, metadata?.crlStatus, metadata?.crl_status].some(value => HOLDING_STATUSES.includes(String(value ?? '').trim().toLowerCase()))) return false
+    return [row.status, row.encryption_status, metadata?.crlStatus, metadata?.crl_status].map(value => String(value ?? '').trim().toLowerCase())
+  }
+  const ended = (row: (typeof rows)[number]) => {
+    if (marks(row).some(value => HOLDING_STATUSES.includes(value))) return false
     const ends = [row.valid_to, row.certificate_valid_to].filter(Boolean).map(value => Date.parse(String(value)))
     return ends.length > 0 && Math.max(...ends) <= now // an unreadable date gives NaN: not ended
   }
-  if (rows.length >= LISTED || rows.some(row => !ended(row))) return 'present'
+  if (rows.length >= LISTED) return 'present'
+  const held = rows.filter(row => !ended(row))
+  // A revoked one stops the send just like a present one, but with its own reason.
+  if (held.length > 0) return held.every(row => marks(row).includes('revoked')) ? 'revoked' : 'present'
   if (input.routeCertificateId && !rows.some(row => row.id === input.routeCertificateId)) return 'present'
-  return rows.length > 0 ? 'expired' : 'missing'
+  if (rows.length === 0) return 'missing'
+  return await recipientRevocationRemembered(input.companyId, input.receiverEdielId) ? 'revoked' : 'expired'
 }
 
 /** TR.12: "no certificate" needs an answer from the directory, at most an hour old. A directory that does not answer
  * is a temporary fault, never proof that the certificate is missing. The database requires the same answer. */
-export async function directoryCertificateAnswer(input: { companyId: string; receiverEdielId: string; receiverSubaddress: string | null; smtpEmail: string }): Promise<'none' | 'found' | 'unavailable'> {
+async function directoryCertificateAnswer(input: { companyId: string; receiverEdielId: string; receiverSubaddress: string | null; smtpEmail: string }): Promise<'none' | 'found' | 'unavailable'> {
   try {
     const lookup = await fetchReceiverCertificatesFromExpisoft({ smtpEmail: input.smtpEmail, edielId: input.receiverEdielId, subaddress: input.receiverSubaddress, companyId: input.companyId })
     return lookup.certificatesFound === 0 ? 'none' : 'found'
   } catch { return 'unavailable' }
+}
+
+/** The one decision before plaintext, for the outbox and for the transport itself. */
+export async function recipientPlaintextDecision(input: RecipientCertificateScope & { receiverSubaddress: string | null; smtpEmail: string }): Promise<'plaintext' | 'held' | 'revoked' | 'directory_unavailable'> {
+  const state = await recipientCertificateState(input)
+  if (state !== 'missing' || !input.receiverEdielId) return state === 'expired' ? 'plaintext' : state === 'revoked' ? 'revoked' : 'held'
+  const answer = await directoryCertificateAnswer({ companyId: input.companyId, receiverEdielId: input.receiverEdielId, receiverSubaddress: input.receiverSubaddress, smtpEmail: input.smtpEmail })
+  return answer === 'unavailable' ? 'directory_unavailable' : answer === 'none' ? 'plaintext' : 'held'
 }
 
 export async function recordPlaintextNoCertificateAlarm(input: { companyId: string; environment: string; messageId: string; receiverEdielId: string }): Promise<string> {

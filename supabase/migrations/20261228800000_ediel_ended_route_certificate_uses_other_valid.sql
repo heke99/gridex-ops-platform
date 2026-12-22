@@ -14,6 +14,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   AND x.usage='outbound_recipient' AND x.purpose IN ('encryption','both')
   AND x.owner_ediel_id=p_receiver_ediel_id AND x.environment=p_environment
   AND t.starts<=now() AND t.ends>now()
+  AND NOT gridex_certificate_trust.recipient_revocation_known_v1(p_company_id,x)
   AND (lower(btrim(x.status)) IN ('valid','active','renewal_available','expiring','expires_soon','critical','not_yet_valid')
    OR (lower(btrim(x.status))='validation_failed' AND coalesce(x.last_validation_at,x.created_at)<t.starts))
   AND NOT EXISTS(SELECT FROM unnest(ARRAY[x.encryption_status,x.metadata->>'crlStatus',x.metadata->>'crl_status']) s
