@@ -366,6 +366,14 @@ export default async function PortalContractsPage({
               </a>
             ) : null}
 
+            <Link
+              href={`/portal/avtal/${encodeURIComponent(contract.id)}/sammanfattning`}
+              prefetch={false}
+              className="mt-3 block text-sm font-semibold text-emerald-800 underline underline-offset-4"
+            >
+              Sammanfattning av avtalet
+            </Link>
+
             {right ? (
               <WithdrawalSection
                 contract={contract}
@@ -391,20 +399,27 @@ export default async function PortalContractsPage({
               </dl>
             ))}
 
-            <div className="mt-5 grid gap-3 text-sm text-slate-600 sm:grid-cols-2 xl:grid-cols-4">
+            <p className="mt-5 text-xs text-slate-500">
+              Beloppen här visas exklusive moms.{customer?.customer_type === "private" ? " Priserna inklusive moms finns i sammanfattningen av avtalet." : null}
+            </p>
+            <div className="mt-2 grid gap-3 text-sm text-slate-600 sm:grid-cols-2 xl:grid-cols-4">
               <div>
                 Månadsavgift:{" "}
                 <strong>{formatSek(contract.monthly_fee_sek)}</strong>
               </div>
-              <div>
-                Påslag:{" "}
-                <strong>
-                  {contract.spot_markup_ore_per_kwh ??
-                    contract.variable_fee_ore_per_kwh ??
-                    "—"}{" "}
-                  öre/kWh
-                </strong>
-              </div>
+              {/* AVT-038: a contract can have both a spot markup and a variable fee; both are charged. */}
+              {contract.spot_markup_ore_per_kwh != null || contract.variable_fee_ore_per_kwh == null ? (
+                <div>
+                  Påslag:{" "}
+                  <strong>{contract.spot_markup_ore_per_kwh ?? "—"} öre/kWh</strong>
+                </div>
+              ) : null}
+              {contract.variable_fee_ore_per_kwh != null ? (
+                <div>
+                  Rörlig avgift:{" "}
+                  <strong>{contract.variable_fee_ore_per_kwh} öre/kWh</strong>
+                </div>
+              ) : null}
               <div>
                 Fast pris:{" "}
                 <strong>

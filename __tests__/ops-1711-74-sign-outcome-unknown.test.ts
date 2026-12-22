@@ -12,6 +12,7 @@ vi.mock('next/navigation', () => ({
   unstable_rethrow: () => undefined,
 }))
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customer-contracts/agreementSummaryData', async () => (await import('./helpers/agreementSummaryFixture')).agreementSummaryDataMock())
 vi.mock('@/lib/customer-contracts/onlineSigning', () => ({
   finalizeOnlineContractSignature: io.finalize,
   loadOnlineSignatureReceipt: io.receipt,
