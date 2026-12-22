@@ -3,6 +3,9 @@ import {
   type CanonicalContractType,
   type CommercialPriceComponent,
 } from "@/lib/pricing/commercialModel";
+import {
+  divideInvoiceDecimals, invoiceDecimal, invoiceDecimalToNumber, multiplyInvoiceDecimals, type ExactInvoiceDecimal,
+} from "@/lib/pricing/exactInvoiceDecimal";
 import { calculatePriceComponents } from "@/lib/pricing/priceComponentCalculator";
 import { finalizePricingPreview } from "@/lib/pricing/pricePreviewBuilder";
 import type {
@@ -39,8 +42,10 @@ export function exampleInvoiceForRows(input: {
 }): PricingPreviewResult {
   const vatRate = input.vatRate ?? 0.25;
   const quantityKwh = Math.max(0, input.quantityKwh);
-  const energyExVat =
-    Math.round(quantityKwh * Math.max(0, input.energyPriceOrePerKwh)) / 100;
+  // Unrounded until the row is finalized, as on the invoice: percentage rows are taken from this amount.
+  const exactEnergy = percentOf(
+    multiplyInvoiceDecimals(invoiceDecimal(quantityKwh), invoiceDecimal(Math.max(0, input.energyPriceOrePerKwh))), 1);
+  const energyExVat = invoiceDecimalToNumber(exactEnergy);
 
   const underlay: BillingUnderlayInput = {
     companyId: "example",
@@ -91,27 +96,23 @@ export function exampleInvoiceForRows(input: {
     vatRate,
     vatAmount: 0,
     amountIncVat: energyExVat,
+    unroundedAmountExVat: exactEnergy,
     sortOrder: 0,
   };
 
+  // Real billing has no spot or portfolio amount without that share, and a
+  // percent row on a missing base is an error there; show the same.
+  const spot = shareAmount(
+    exactEnergy, hasSpotShare(input.contractType), input.contractType, input.shares?.spotWeightPercent);
+  const portfolio = shareAmount(
+    exactEnergy, hasPortfolioShare(input.contractType), input.contractType, input.shares?.portfolioWeightPercent);
   const calculated = calculatePriceComponents({
     underlay,
     components,
     baseAmountExVat: energyExVat,
-    // Real billing has no spot or portfolio amount without that share, and a
-    // percent row on a missing base is an error there; show the same.
-    spotAmountExVat: shareAmount(
-      energyExVat,
-      hasSpotShare(input.contractType),
-      input.contractType,
-      input.shares?.spotWeightPercent,
-    ),
-    portfolioAmountExVat: shareAmount(
-      energyExVat,
-      hasPortfolioShare(input.contractType),
-      input.contractType,
-      input.shares?.portfolioWeightPercent,
-    ),
+    spotAmountExVat: spot && invoiceDecimalToNumber(spot),
+    portfolioAmountExVat: portfolio && invoiceDecimalToNumber(portfolio),
+    exactBaseAmounts: { total: exactEnergy, spot: spot ?? undefined, portfolio: portfolio ?? undefined },
     vatRate,
     rounding: "invoice_decimal_v1",
   });
@@ -184,18 +185,22 @@ function hasPortfolioShare(contractType: CanonicalContractType | undefined): boo
   return contractType === undefined || contractType === "portfolio" || contractType === "mixed";
 }
 
+function percentOf(amount: ExactInvoiceDecimal, percent: number): ExactInvoiceDecimal {
+  return divideInvoiceDecimals(multiplyInvoiceDecimals(amount, invoiceDecimal(percent)), invoiceDecimal(100));
+}
+
 /** The energy amount of one share, or null when billing has no such share. */
 function shareAmount(
-  energyExVat: number,
+  energy: ExactInvoiceDecimal,
   typeHasShare: boolean,
   contractType: CanonicalContractType | undefined,
   weightPercent: number | null | undefined,
-): number | null {
+): ExactInvoiceDecimal | null {
   if (!typeHasShare) return null;
-  if (contractType !== "mixed" || weightPercent === undefined) return energyExVat;
+  if (contractType !== "mixed" || weightPercent === undefined) return energy;
   // A blank share is saved as 50 % (normalizeContractPricing).
   if (weightPercent === null || !Number.isFinite(weightPercent))
-    return Math.round(energyExVat * 50) / 100;
+    return percentOf(energy, 50);
   if (weightPercent <= 0) return null;
-  return Math.round(energyExVat * Math.min(weightPercent, 100)) / 100;
+  return percentOf(energy, Math.min(weightPercent, 100));
 }

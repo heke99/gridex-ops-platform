@@ -43,6 +43,15 @@ function row(patch: Partial<CommercialPriceComponent>): CommercialPriceComponent
 }
 
 describe("example invoice in the contract editor", () => {
+  it("takes a percentage row from the unrounded energy amount, as the invoice does", () => {
+    const percent = row({ amount: 7.5, unit: "percent", calculation_type: "percentage", calculation_base: "energy_cost_ex_vat" });
+    // 1.15 kWh x 70 öre = 80.5 öre, rounded up; a binary product is 80.49... öre.
+    const at = (quantityKwh: number, energyPriceOrePerKwh: number) => exampleInvoiceForRows({ quantityKwh, energyPriceOrePerKwh, components: [percent] });
+    expect(at(1.15, 70).lines[0].amountExVat).toBe(0.81);
+    // 100.0665 kr x 7.5 % = 7.5049875; from the rounded 100.07 it would be 7.50525.
+    expect(at(100.0665, 100).lines[1].amountExVat).toBe(7.5);
+  });
+
   it("shows energy and every default row under its invoice name", () => {
     const result = exampleInvoiceForRows({
       quantityKwh: 1_000,

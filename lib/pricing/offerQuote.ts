@@ -6,13 +6,12 @@ import { offerSaleBlock } from "@/lib/pricing/offerSaleBlock";
 import { persistWebsiteQuote } from "@/lib/pricing/websiteQuotes";
 import { loadPreContractInformation, type QuoteContractTerms } from "@/lib/website/preContractInformationData";
 import { offerNoticeDays } from "@/lib/contracts/offerNotice";
+import { baseAmountsForComponents } from "@/lib/pricing/baseAmounts";
 import { calculateBasePrice } from "@/lib/pricing/basePriceCalculator";
 import { assessCanonicalInvoiceFee } from "@/lib/pricing/canonicalInvoiceFee";
 import { ELECTRICITY_INVOICE_FEE_FORBIDDEN } from "@/lib/pricing/electricityInvoiceFee";
 import { buildCanonicalContractSnapshot } from "@/lib/pricing/contractSnapshot";
-import {
-  addInvoiceDecimals, divideInvoiceDecimals, invoiceDecimal, invoiceSourceDecimal,
-} from "@/lib/pricing/exactInvoiceDecimal";
+import { divideInvoiceDecimals, invoiceDecimal, invoiceSourceDecimal } from "@/lib/pricing/exactInvoiceDecimal";
 import { finalizePricingPreview } from "@/lib/pricing/pricePreviewBuilder";
 import { calculatePriceComponents } from "@/lib/pricing/priceComponentCalculator";
 import {
@@ -25,7 +24,6 @@ import {
   type BasePriceSourceValues,
   type BillingUnderlayInput,
   type PriceArea,
-  type UnfinalizedPricingLine,
 } from "@/lib/pricing/types";
 import {
   resolvePublicContractOffer,
@@ -713,22 +711,10 @@ export async function calculateOfferQuote(input: {
     sourceValues,
     rounding,
   });
-  const spotLines = base.lines.filter((line) => line.metadata?.source_type === "spot");
-  const portfolioLines = base.lines.filter((line) => line.metadata?.source_type === "portfolio");
-  const sumNet = (lines: UnfinalizedPricingLine[]) => lines.reduce((sum, line) => sum + line.amountExVat, 0);
-  const sumExactNet = (lines: UnfinalizedPricingLine[]) => lines.reduce(
-    (sum, line) => addInvoiceDecimals(sum, line.unroundedAmountExVat ?? invoiceDecimal(line.amountExVat)), invoiceDecimal(0));
   const components = calculatePriceComponents({
     underlay,
     components: config.priceComponents,
-    baseAmountExVat: sumNet(base.lines),
-    spotAmountExVat: spotLines.length ? sumNet(spotLines) : null,
-    portfolioAmountExVat: portfolioLines.length ? sumNet(portfolioLines) : null,
-    exactBaseAmounts: {
-      total: sumExactNet(base.lines),
-      spot: spotLines.length ? sumExactNet(spotLines) : undefined,
-      portfolio: portfolioLines.length ? sumExactNet(portfolioLines) : undefined,
-    },
+    ...baseAmountsForComponents(base.lines),
     rounding,
     vatRate: config.vatRate,
   });
