@@ -428,8 +428,6 @@ export function importRowMissingFields(row: Record<string, string>): string[] {
     )
   )
     missing.push("förväntat startdatum");
-  if (!rowValue(row, "authorization_status", "power_of_attorney_status"))
-    missing.push("fullmaktsstatus");
 
   return missing;
 }
@@ -523,12 +521,6 @@ export function importRowWarnings(row: Record<string, string>): string[] {
   }
   if (!row.grid_area_code && !row.grid_area_id) {
     warnings.push("Nätområde/områdes-id saknas.");
-  }
-  if (!row.authorization_status && !row.power_of_attorney_status) {
-    warnings.push("Fullmaktsstatus saknas.");
-  }
-  if (!row.customer_confirmation_status && !row.customer_confirmation) {
-    warnings.push("Kundbekräftelse saknas.");
   }
   return warnings;
 }

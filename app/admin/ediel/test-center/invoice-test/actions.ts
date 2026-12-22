@@ -118,8 +118,6 @@ export async function createInvoiceTestCustomerAction(formData: FormData) {
       currentSupplierName: null,
       currentSupplierOrgNumber: null,
       currentSupplierUnknown: true,
-      customerConfirmationStatus: 'confirmed',
-      authorizationStatus: null,
       authorizationValidFrom: null,
       authorizationValidTo: null,
       expectedStartDate: startDate,

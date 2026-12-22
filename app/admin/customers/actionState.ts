@@ -68,8 +68,6 @@ export type IntakeField =
   | 'bindingMonths'
   | 'noticeMonths'
   | 'gridAreaCode'
-  | 'customerConfirmationStatus'
-  | 'authorizationStatus'
   | 'authorizationValidFrom'
   | 'authorizationValidTo'
   | 'expectedStartDate'
@@ -104,6 +102,8 @@ export type IntakeFormValues = Partial<Record<IntakeField, string>>
 export type IntakeActionState = {
   status: 'idle' | 'success' | 'error' | 'committed_review'
   message: string | null
+  /** Heading of the error box: the kind of problem (see intakeErrorText.ts). */
+  errorTitle?: string | null
   fieldErrors: IntakeFieldErrors
   values: IntakeFormValues
   createdCustomerId: string | null

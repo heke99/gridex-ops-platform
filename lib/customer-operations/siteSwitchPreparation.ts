@@ -1,9 +1,14 @@
-import { supabaseService } from '@/lib/supabase/service'
+import type { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { isValidSwedishFacilityId, normalizeGsrn } from '@/lib/identity/swedish'
 import { getMeteringPointIdentity } from '@/lib/customers/meteringIdentity'
 import { transferMeteringPointToNewCustomer } from '@/lib/metering/meteringPointTransfer'
 import { resolveSupplyStartType } from '@/lib/operations/supplyStartType'
 import type { MeteringPointRow } from '@/lib/masterdata/types'
+
+type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
+type ScopedUpdate = ReturnType<ReturnType<typeof supabaseService.from>['update']>
+type ScopedInsert = ReturnType<ReturnType<typeof supabaseService.from>['insert']>
 
 type JsonRecord = Record<string, unknown>
 
@@ -50,10 +55,7 @@ export async function ensureFacilityMeteringPoint(input: {
   const none: FacilityMeteringPointResult = { status: 'not_applicable', meteringPointId: null, blocker: null }
   if (!siteId || !facilityId) return none
 
-  const existing = await supabaseService
-    .from('metering_points')
-    .select('*')
-    .eq('company_id', input.companyId)
+  const existing = await (tenantDb(input.companyId).from('metering_points').select('*') as ScopedSelect)
     .or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`)
     .limit(20)
   if (existing.error) throw existing.error
@@ -76,13 +78,12 @@ export async function ensureFacilityMeteringPoint(input: {
     if (rows.length > 1) {
       return { ...none, status: 'blocked', blocker: { code: 'metering_point_ambiguous', message: 'Anläggningen har flera mätpunkter utan mätpunkts-ID. Fyll i rätt mätpunkts-ID.' } }
     }
-    const completed = await supabaseService.from('metering_points').update(identity)
-      .eq('company_id', input.companyId).eq('id', String(rows[0].id)).select('id').maybeSingle()
+    const completed = await (tenantDb(input.companyId).from('metering_points').update(identity) as ScopedUpdate)
+      .eq('id', String(rows[0].id)).select('id').maybeSingle()
     if (completed.error && completed.error.code !== '23505') throw completed.error
     if (completed.data?.id) return { status: 'created', meteringPointId: String(completed.data.id), blocker: null }
   } else {
-    const inserted = await supabaseService.from('metering_points').insert({
-      company_id: input.companyId,
+    const inserted = await (tenantDb(input.companyId).from('metering_points').insert({
       customer_id: input.customerId,
       site_id: siteId,
       customer_site_id: siteId,
@@ -97,7 +98,7 @@ export async function ensureFacilityMeteringPoint(input: {
       metadata: { source: 'facility_id' },
       created_by: clean(input.actorUserId),
       updated_by: clean(input.actorUserId),
-    }).select('id').single()
+    }) as ScopedInsert).select('id').single()
     if (!inserted.error) return { status: 'created', meteringPointId: String(inserted.data.id), blocker: null }
     if (inserted.error.code !== '23505') throw inserted.error
   }
@@ -183,8 +184,8 @@ export async function prepareSiteForSwitch(input: {
   customerOperationJobId?: string | null
 }): Promise<{ blockers: SitePreparationBlocker[] }> {
   const read = async () => {
-    const { data, error } = await supabaseService.from('customer_sites').select('*')
-      .eq('company_id', input.companyId).eq('customer_id', input.customerId).eq('id', input.siteId).maybeSingle()
+    const { data, error } = await (tenantDb(input.companyId).from('customer_sites').select('*') as ScopedSelect)
+      .eq('customer_id', input.customerId).eq('id', input.siteId).maybeSingle()
     if (error) throw error
     return data ? record(data) : null
   }

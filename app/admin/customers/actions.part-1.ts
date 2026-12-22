@@ -97,8 +97,6 @@ export type CreateCustomerGraphParams = {
   currentSupplierName: string | null;
   currentSupplierOrgNumber: string | null;
   currentSupplierUnknown: boolean;
-  customerConfirmationStatus: string | null;
-  authorizationStatus: string | null;
   authorizationValidFrom: string | null;
   authorizationValidTo: string | null;
   expectedStartDate: string | null;
@@ -222,8 +220,6 @@ export const INTAKE_VALUE_FIELDS: IntakeField[] = [
   "newCurrentSupplierContractEmail",
   "newCurrentSupplierCustomerServiceEmail",
   "newCurrentSupplierPhone",
-  "customerConfirmationStatus",
-  "authorizationStatus",
   "authorizationValidFrom",
   "authorizationValidTo",
   "expectedStartDate",
@@ -1016,11 +1012,6 @@ export function buildCreateCustomerParams(
       "currentSupplierOrgNumber",
     ),
     currentSupplierUnknown: formDataFlag(formData, "currentSupplierUnknown") || getString(formData, "currentSupplierId") === "__unknown__",
-    customerConfirmationStatus: getNullableString(
-      formData,
-      "customerConfirmationStatus",
-    ),
-    authorizationStatus: getNullableString(formData, "authorizationStatus"),
     authorizationValidFrom: getNullableString(
       formData,
       "authorizationValidFrom",

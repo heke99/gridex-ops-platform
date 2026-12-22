@@ -1,6 +1,7 @@
 // Extracted from automation.ts; keep public imports on the facade module.
 import { randomUUID } from 'crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { resolveEnergyContext } from '@/lib/energy/resolver'
 import type { EnergyResolverResult } from '@/lib/energy/types'
 import { getGridOwnerVerification } from '@/lib/grid-owners/verification'
@@ -1127,10 +1128,8 @@ export async function resolveCustomerSiteGridOwner(input: {
   // Points that already had the owner only get the facts they still miss.
   for (const [column, value] of [['grid_area_code', resolved.gridAreaCode], ['price_area_code', resolved.priceArea]] as const) {
     if (!value) continue
-    const fill = await supabaseService
-      .from('metering_points')
-      .update({ [column]: value, updated_at: now })
-      .eq('company_id', input.companyId)
+    const fill = await (tenantDb(input.companyId).from('metering_points')
+      .update({ [column]: value, updated_at: now }) as ReturnType<ReturnType<typeof supabaseService.from>['update']>)
       .eq('site_id', input.siteId)
       .eq('grid_owner_id', String(resolved.gridOwnerId))
       .is(column, null)

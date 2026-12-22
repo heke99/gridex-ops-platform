@@ -182,6 +182,7 @@ export async function createCustomerAction(
     ) {
       return {
         status: "error",
+        errorTitle: "Registreringen pågår redan",
         message:
           "En identisk intagning bearbetas redan. Vänta en stund och kontrollera kundlistan innan du försöker igen.",
         fieldErrors: {},
@@ -585,10 +586,6 @@ export async function buildCustomerParamsFromImportRow(params: {
     currentSupplierUnknown: row.current_supplier_unknown === "true" || row.current_supplier_unknown === "1",
     currentSupplierName: row.current_supplier_name || null,
     currentSupplierOrgNumber: row.current_supplier_org_number || null,
-    customerConfirmationStatus:
-      row.customer_confirmation_status || row.customer_confirmation || null,
-    authorizationStatus:
-      row.authorization_status || row.power_of_attorney_status || null,
     authorizationValidFrom: row.authorization_valid_from || null,
     authorizationValidTo: row.authorization_valid_to || null,
     expectedStartDate:

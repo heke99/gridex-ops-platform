@@ -1,8 +1,11 @@
-import { supabaseService } from '@/lib/supabase/service'
+import type { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { emitCustomerOperationEvent } from '@/lib/customers/customerOperationEvents'
 import { listSupplyContractChanges } from '@/lib/customer-contracts/supplyContractChangeRead'
 import { supplyContractChangeText } from '@/lib/customer-contracts/supplyContractChange'
 import { planSupplyContractChange } from '@/lib/customer-contracts/supplyContractChangeStore'
+
+type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
 
 // N7: the company already supplies this customer at the facility. A new signed
 // contract then takes over the supply (20261222980000); a supplier switch would
@@ -31,9 +34,10 @@ const LIVE_CONTRACT_STATUSES = ['signed', 'active']
 
 /** The company's own ongoing supply for the customer at the site, or null. A failed read throws: the caller must not send. */
 export async function findOngoingOwnSupply(input: OwnSupplyScope): Promise<OngoingOwnSupply | null> {
-  const { data: periodRows, error } = await supabaseService.from('customer_supply_periods')
-    .select('id,contract_id,metering_point_id,status,end_date,actual_end_date,market_end_at,source_end_message_id')
-    .eq('company_id', input.companyId).eq('customer_id', input.customerId)
+  const db = tenantDb(input.companyId)
+  const { data: periodRows, error } = await (db.from('customer_supply_periods')
+    .select('id,contract_id,metering_point_id,status,end_date,actual_end_date,market_end_at,source_end_message_id') as ScopedSelect)
+    .eq('customer_id', input.customerId)
     .in('status', ['active', 'confirmed_by_grid_owner'])
   if (error) throw error
   const open = ((periodRows ?? []) as Row[]).filter((row) => text(row.contract_id) && text(row.metering_point_id)
@@ -41,10 +45,10 @@ export async function findOngoingOwnSupply(input: OwnSupplyScope): Promise<Ongoi
   if (open.length === 0) return null
 
   const [points, contracts] = await Promise.all([
-    supabaseService.from('metering_points').select('id,site_id,customer_site_id').eq('company_id', input.companyId)
+    (db.from('metering_points').select('id,site_id,customer_site_id') as ScopedSelect)
       .in('id', open.map((row) => String(row.metering_point_id))),
-    supabaseService.from('customer_contracts').select('id,status,energy_direction,metering_point_id,customer_site_id,site_id')
-      .eq('company_id', input.companyId).eq('customer_id', input.customerId).in('status', LIVE_CONTRACT_STATUSES),
+    (db.from('customer_contracts').select('id,status,energy_direction,metering_point_id,customer_site_id,site_id') as ScopedSelect)
+      .eq('customer_id', input.customerId).in('status', LIVE_CONTRACT_STATUSES),
   ])
   if (points.error) throw points.error
   if (contracts.error) throw contracts.error

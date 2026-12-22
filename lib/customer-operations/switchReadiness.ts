@@ -362,9 +362,12 @@ export async function checkSupplierSwitchReadiness(
   // identity backfill corrects stored data. The read is advisory: on failure no
   // warning is added and the PRODAT build still enforces the format.
   try {
-    const { data: customerIdentity } = await tenantSelect(input.companyId, 'customers', 'org_number,personal_number')
+    const { data: customerIdentity } = await tenantSelect(input.companyId, 'customers', 'org_number,personal_number,status')
       .eq('id', input.customerId)
       .maybeSingle()
+    if ((customerIdentity as Record<string, unknown> | null)?.status === 'blocked' && !cancelling) {
+      blockers.push({ code: 'customer_blocked', message: 'Kunden är markerad som blockerad. Ändra status på kundkortet när uppgifterna är granskade.', source: 'legal' })
+    }
     if (customerIdentityChecksumValid(customerIdentity as Record<string, unknown> | null, input.now) === false) {
       warnings.push({
         code: 'customer_identity_checksum_invalid',

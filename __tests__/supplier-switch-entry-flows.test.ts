@@ -4,6 +4,8 @@
 // address lookup service, file storage and the Ediel dispatch are simulated.
 // All identities are synthetic.
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { PGlite } from '@electric-sql/pglite'
 import { PDFDocument } from 'pdf-lib'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemorySupabase, type MemoryRow } from './helpers/memorySupabase'
@@ -28,8 +30,9 @@ const TODAY = new Date('2026-12-22T09:00:00Z')
 
 import { processSupplierSwitch } from '@/lib/customer-operations/automation.part-3'
 import type { JobRow } from '@/lib/customer-operations/automation.part-1'
-import { buildCreateCustomerParams, validateCreateCustomerParams } from '@/app/admin/customers/actions.part-1'
-import { createCustomerGraph } from '@/app/admin/customers/actions.part-2'
+import { buildCreateCustomerParams, createValidationErrorFromFieldErrors, validateCreateCustomerParams } from '@/app/admin/customers/actions.part-1'
+import { CanonicalOnboardingError } from '@/lib/customers/canonicalOnboarding'
+import { createCustomerGraph, mapUnknownErrorToIntakeState } from '@/app/admin/customers/actions.part-2'
 import { createSupplierSwitchRequestAction, requestSupplierSwitchAutomationAction } from '@/app/admin/customers/[id]/actions.part-2'
 import { evaluateCustomerIntake } from '@/lib/customer-operations/customerIntakeOrchestrator'
 import { ensureSupplierSwitchForReadyCustomer, reconcileSupplierSwitchAfterCustomerDataChange } from '@/lib/customer-operations/supplierSwitchOrchestration'
@@ -89,6 +92,10 @@ function commitAddress(args: MemoryRow) {
 }
 
 /** The worker takes the jobs that the customer card queued. */
+async function runQueuedAgain() {
+  const job = io.db.rows('customer_operation_jobs').at(-1)!
+  return processSupplierSwitch(Object.assign(job, { status: 'running', locked_at: new Date().toISOString() }) as unknown as JobRow)
+}
 async function runQueuedSwitchJobs() {
   const jobs = io.db.rows('customer_operation_jobs').filter((job) => job.job_type === 'start_supplier_switch' && job.status === 'queued')
   expect(jobs).toHaveLength(1)
@@ -99,7 +106,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: TODAY, toFake: ['Date'] })
   vi.clearAllMocks()
   io.db = createMemorySupabase({ rpc: { canonical_onboard_customer_graph: onboard, gridex_actor_has_company_permission: () => true, gridex_refresh_customer_process_summary: () => null,
-    gridex_create_supplier_switch_v1: createSwitchRow, gridex_commit_customer_site_address: commitAddress, gridex_can_write_company: () => true, gridex_assert_contract_permission: () => null, gridex_manual_supplier_start_floor_v1: () => null } })
+    gridex_create_supplier_switch_v1: createSwitchRow, gridex_commit_customer_site_address: commitAddress, gridex_can_write_company: () => true, gridex_register_contract_sales_channel_v1: () => ({ id: id(95), customer_kind: 'consumer' }), gridex_assert_contract_permission: () => null, gridex_manual_supplier_start_floor_v1: () => null } })
   io.db.client.auth.getUser = (async () => ({ data: { user: { id: ACTOR } }, error: null })) as never
   const row = (table: string, values: MemoryRow) => io.db.rows(table).push(values)
   row('companies', { id: COMPANY, name: 'Syntetisk Elhandel AB', org_number: '556036-0793', status: 'active', is_active: true })
@@ -147,7 +154,7 @@ const REGISTRATION = {
   customerType: 'private', firstName: 'Syntetisk', lastName: 'Kund', email: 'kund@example.test', phone: '0701234567', personalNumber: '19811218-9876',
   intakeFlowType: 'switch', moveInDate: '2027-02-01', facilityId: FACILITY, street: 'Exempelgatan 1', postalCode: '12345', city: 'Exempelstad', country: 'SE',
   siteType: 'consumption', currentSupplierName: 'Nuvarande Elbolag', contractTypeOverride: 'variable_monthly', spotMarkupOrePerKwh: '5', monthlyFeeSek: '49',
-  overrideReason: 'Syntetiskt avtal', contractSigningMethod: 'draft', signedPowerOfAttorneyCoverage: 'supplier_switch', signedPowerOfAttorneySignerName: 'Syntetisk Kund', signedPowerOfAttorneySignedDate: '2026-12-20', postCreateRequestTarget: 'both',
+  overrideReason: 'Syntetiskt avtal', sales_channel: 'company_premises', contractSigningMethod: 'draft', signedPowerOfAttorneyCoverage: 'supplier_switch', signedPowerOfAttorneySignerName: 'Syntetisk Kund', signedPowerOfAttorneySignedDate: '2026-12-20', postCreateRequestTarget: 'both',
 }
 async function register(values: Record<string, string> = {}, files: Record<string, File> = { signedPowerOfAttorneyFile: pdf('fullmakt.pdf') }) {
   const params = await buildCreateCustomerParams(form({ ...REGISTRATION, ...values }, files), ACTOR, COMPANY)
@@ -233,6 +240,64 @@ describe('registrering', () => {
     expect(requests()).toEqual([])
     expect(io.z03).not.toHaveBeenCalled()
   })
+})
+
+describe('kundformuläret', () => {
+  it('H49: a customer saved as blocked gets a status the database accepts, and nothing is started or sent', async () => {
+    const customer = await register({ intakeCreateMode: 'create_blocked', contractSigningMethod: 'send_for_signing' })
+    const status = io.db.rows('customers')[0].status as string
+    const constraint = readFileSync('supabase/schema.sql', 'utf8').match(/CONSTRAINT customers_status_check CHECK .*/)![0].replace(/,$/, '')
+    const database = new PGlite()
+    await database.exec(`create table customers(status text, ${constraint})`)
+    await expect(database.query('insert into customers values ($1)', ['pending_review'])).rejects.toThrow('customers_status_check')
+    await database.query('insert into customers values ($1)', [status])
+    await database.close()
+    // The customer list's filter "Blockerad" reads this value.
+    expect(status).toBe('blocked')
+    expect(customer.__intakeDecision?.adminMessage).toContain('sparad som blockerad')
+    expect(io.autoLink).not.toHaveBeenCalled()
+    // Not even a signed contract starts the switch before staff have released the customer.
+    expect((await contractIsSigned()).status).not.toBe('completed')
+    expect(io.z03).not.toHaveBeenCalled()
+    io.db.rows('customers')[0].status = 'active'
+    expect(await runQueuedAgain()).toMatchObject({ status: 'completed' })
+    expect(io.z03).toHaveBeenCalledTimes(1)
+  })
+
+  it('H44: whom the data is asked from never changes what the uploaded fullmakt covers', async () => {
+    for (const postCreateRequestTarget of ['grid_owner', 'current_supplier', 'both']) {
+      const before = io.db.rows('powers_of_attorney').length
+      await register({ postCreateRequestTarget, email: `${postCreateRequestTarget}@example.test`, personalNumber: '' })
+      expect(io.db.rows('powers_of_attorney')[before].signed_scope_snapshot, postCreateRequestTarget).toEqual(switchPoa)
+    }
+  })
+
+  it('H43: the two fields that were never saved are gone', () => {
+    const formSource = readFileSync('components/admin/customers/CustomerIntakeForm.tsx', 'utf8')
+    for (const name of ['customerConfirmationStatus', 'authorizationStatus']) expect(formSource).not.toContain(name)
+  })
+
+  it.each([
+    ['a missing choice', () => validationError(), 'Kontrollera uppgifterna i formuläret', /Hur ska leveransen starta|Välj/, false],
+    ['a business stop', () => new Error('Det valda avtalet finns inte för bolaget. Välj avtal igen.'), 'Kunden har inte sparats', /^Det valda avtalet finns inte för bolaget\. Välj avtal igen\.$/, false],
+    ['a taken facility id', () => new CanonicalOnboardingError({ code: 'facility_identity_conflict', message: 'facility_id_owned_by_another_customer Referens: x.', correlationId: 'x' }), 'Kunden har inte sparats', /hör redan till en annan kund/, false],
+    ['missing permission', () => ({ code: '42501', message: 'permission denied for table customers' }), 'Du saknar behörighet', /behörighet/, false],
+    ['no answer', () => new TypeError('fetch failed'), 'Ingen kontakt med systemet', /Kontrollera kundlistan.*Referens: /, true],
+    ['a database error', () => ({ code: '23514', message: 'new row violates check constraint "customers_status_check"' }), 'Tekniskt fel', /Felet ligger inte i det du har fyllt i.*Referens: /, true],
+    ['an unknown onboarding error', () => new CanonicalOnboardingError({ code: '23514', message: 'new row violates check constraint. Referens: x.', correlationId: 'x' }), 'Tekniskt fel', /Referens: /, true],
+  ])('H46: the error box names the cause for %s', (_label, error, title, message, technical) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const state = mapUnknownErrorToIntakeState(error())
+    expect(state).toMatchObject({ status: 'error', errorTitle: title })
+    expect(state.message).toMatch(message)
+    expect(state.message).not.toMatch(/violates|permission denied|fetch failed|_owned_by_/)
+    expect(log).toHaveBeenCalledTimes(technical ? 1 : 0)
+    log.mockRestore()
+  })
+  const validationError = () => {
+    const errors = validateCreateCustomerParams(buildCreateCustomerParams(form({ ...REGISTRATION, intakeFlowType: '' }), ACTOR, COMPANY))
+    return createValidationErrorFromFieldErrors(errors)
+  }
 })
 
 describe('saknade uppgifter', () => {

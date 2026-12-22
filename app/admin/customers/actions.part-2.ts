@@ -1,6 +1,7 @@
 // Extracted from actions.ts; keep public imports on the facade module.
 
 
+import { randomUUID } from "node:crypto"
 import { resolveIntakeOptionalFeeLines } from "@/lib/customers/intakeOptionalFees"
 import { supplyStartFieldsFromEntry } from "@/lib/operations/supplyStartType"
 import type { CustomerIntakeDecision } from "@/lib/customer-operations/customerIntakeOrchestrator"
@@ -29,6 +30,7 @@ import { signedAgreementDocumentTiming } from "@/lib/customer-contracts/signingM
 
 
 import { processManualCustomerIntake, processPdfCustomerIntake } from "@/lib/customer-operations/customerIntakeOrchestrator"
+import { intakeErrorText } from "@/lib/customers/intakeErrorText"
 import { canonicalIdempotencyKey, onboardCustomerGraph, signedAuthorizationScopes, type CanonicalOnboardingSuccess } from "@/lib/customers/canonicalOnboarding"
 import { createTenantContext } from "@/lib/tenant/context"
 import type { CreateCustomerGraphParams, IntakeDocumentUploadResult } from './actions.part-1'
@@ -685,6 +687,7 @@ export function mapUnknownErrorToIntakeState(
   if (error instanceof IntakeValidationError) {
     return {
       status: "error",
+      errorTitle: "Kontrollera uppgifterna i formuläret",
       message: error.message,
       fieldErrors: error.fieldErrors,
       values,
@@ -705,6 +708,7 @@ export function mapUnknownErrorToIntakeState(
     ) {
       return {
         status: "error",
+        errorTitle: "Kontrollera uppgifterna i formuläret",
         message: "Land saknas för anläggningen.",
         fieldErrors: {
           country: "Land måste sparas som ISO-kod, till exempel SE.",
@@ -715,12 +719,14 @@ export function mapUnknownErrorToIntakeState(
     }
   }
 
+  const reference = randomUUID();
+  const text = intakeErrorText(error, reference);
+  if (text.technical) console.error("[customer-intake] registration failed", { reference, code: maybeDatabaseError?.code ?? null, error: maybeDatabaseError?.message ?? String(error) });
   return {
     status: "error",
-    message:
-      maybeDatabaseError?.message ||
-      "Kunden kunde inte skapas. Kontrollera formatfel eller tekniskt fel och försök igen.",
-    fieldErrors: {},
+    errorTitle: text.title,
+    message: text.message,
+    fieldErrors: text.field ? { [text.field]: text.message } : {},
     values,
     createdCustomerId: null,
   };
@@ -893,12 +899,13 @@ export async function createCustomerGraph(
   if (hasSignedAgreement && hasContract && quarterHourPriceConsentRequired && params.dynamicPriceConsentConfirmed !== true) {
     throw createValidationErrorFromFieldErrors({ dynamicPriceConsent: STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE });
   }
+  // H44: only the stated coverage decides what the fullmakt covers, never whom the data is asked from.
   const signedScopes = params.signedPowerOfAttorneyFile
     ? [
         ...signedAuthorizationScopes({
-          gridOwnerData: params.postCreateRequestTarget !== "current_supplier",
-          currentSupplierContract: params.postCreateRequestTarget !== "grid_owner",
-          meteringData: params.postCreateRequestTarget !== "current_supplier",
+          gridOwnerData: true,
+          currentSupplierContract: true,
+          meteringData: true,
         }),
         // N2: the same scopes as a fullmakt registered on the customer card, and
         // only when staff has stated that the document covers them.
@@ -959,7 +966,7 @@ export async function createCustomerGraph(
     update_existing: params.duplicateResolution === "update_existing",
     customer: {
       customer_type: params.customerType,
-      status: params.intakeCreateMode === "create_blocked" ? "pending_review" : "active",
+      status: params.intakeCreateMode === "create_blocked" ? "blocked" : "active",
       first_name: normalizedFirstName,
       last_name: normalizedLastName,
       full_name: displayName || normalizedEmail || "Ny kund",
@@ -1228,7 +1235,9 @@ export async function createCustomerGraph(
   const runSharedIntake = documentUpload.uploadedLabels.length > 0
     ? processPdfCustomerIntake
     : processManualCustomerIntake;
-  const intakeDecision = await runSharedIntake({
+  // H49: a customer saved as blocked waits for staff. Nothing is asked for or sent.
+  const createdBlocked = params.intakeCreateMode === "create_blocked";
+  const intakeDecision = createdBlocked ? null : await runSharedIntake({
     companyId: params.companyId,
     customerId: result.customer_id,
     siteId: result.site_id,
@@ -1251,7 +1260,7 @@ export async function createCustomerGraph(
 
   // After commit: a send failure is reported, never thrown (no rollback).
   // Only the "send for signing" choice sends a link; uploaded/draft never do.
-  const signingLink = options.autoSendSigningLink && result.contract_id &&
+  const signingLink = !createdBlocked && options.autoSendSigningLink && result.contract_id &&
     (resolvedChoice ? resolvedChoice.sendSigningLink : true)
     ? await autoSendSigningLinkAfterCreate({
         companyId: params.companyId,
@@ -1265,7 +1274,9 @@ export async function createCustomerGraph(
   return {
     ...(customer as CustomerGraphRow),
     __signingLink: signingLink,
-    __intakeDecision: intakeDecision,
+    __intakeDecision: intakeDecision ?? (createdBlocked
+      ? { state: "needs_admin_review", adminMessage: "Kunden är sparad som blockerad. Inget har skickats. Ändra status på kundkortet när uppgifterna är granskade.", blockers: [] }
+      : null),
     __duplicateWarnings: duplicateWarnings,
     __duplicateReviewRequired: params.duplicateResolution === "create_new_pending_review",
     __createdNewCustomer: result.created_new_customer,
