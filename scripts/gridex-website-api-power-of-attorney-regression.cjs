@@ -189,7 +189,7 @@ ok(src.includes('const businessStatus =') && src.includes('schemaStatus ??') && 
 
 // 10) Follow the shared literal select into the canonical finder (Task F).
 const manualPoaSelectSource = read('lib/customer-operations/manualGridOwnerSendGuards.ts')
-const manualPoaSelectLiteral = manualPoaSelectSource.match(/\bexport\s+const\s+MANUAL_POA_SELECT\s*=\s*\[([\s\S]*?)\]\.join\(\s*(['"]),\2\s*\)/)?.[1] ?? ''
+const manualPoaSelectLiteral = manualPoaSelectSource.match(/\bexport\s+const\s+MANUAL_POA_SELECT\s*=\s*\[([\s\S]*?)\]\.join\(\s*(['"]),\2\s*\)/)?.[1]?.replace(/^\s*\/\/.*$/gm, '') ?? ''
 ok(/^(?:\s*'[a-z_][a-z0-9_]*'\s*,)*\s*(?:'[a-z_][a-z0-9_]*')?\s*$/.test(manualPoaSelectLiteral), 'shared manual POA select is a literal column list')
 const manualPoaFields = Array.from(manualPoaSelectLiteral.matchAll(/'([a-z_][a-z0-9_]*)'/g), ([, field]) => field)
 const poaCoreSource = read('lib/customer-operations/requestMissingFacilityInformationCore.ts')
