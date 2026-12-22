@@ -98,6 +98,8 @@ const VOCABULARY: [column: string, file: string, type: string][] = [
 ]
 /** Värden som spärren tillåter utanför unionen: äldre rader, eller skrivare som har en egen union. */
 const RETAINED: Record<string, string[]> = {
+  // Oläsbart mejl sparas som felsökningsrad: lib/inbound-mail/edielMailboxPoller.part-2.ts (20261223920000)
+  'ediel_messages.message_standard': ['email'],
   'ediel_messages.message_family': ['DELFOR', 'QUOTES'],
   'ediel_message_events.event_type': ['acknowledged', 'retry', 'inbound_mail_processed', 'ack_received_via_inbound_mail', 'ack_sla_breached'],
   'ediel_test_runs.role_code': ['system', 'platform', 'energy_service_company'],
