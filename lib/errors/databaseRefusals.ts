@@ -243,6 +243,7 @@ const REFUSALS: Record<string, Entry> = {
   single_invoice_credit_already_reconciled: ALREADY_RECONCILED,
   invoice_group_credit_already_reconciled: ALREADY_RECONCILED,
   invoice_rebill_contract_withdrawn: 'Fakturan kan inte faktureras om: kunden har ångrat avtalet. Ska kunden betala för elen före ångern beslutas det på kundkortet.',
+  withdrawal_credit_advice_forbidden: 'Du saknar behörighet att se kreditförslaget i bolaget.',
   invoice_rebill_forbidden: 'Du saknar behörighet att fakturera om i bolaget. Det görs av den som får besluta om kredit.',
   invoice_rebill_input_invalid: 'Ingenting sparades: uppgifterna ändrades medan underlaget räknades. Ladda om sidan och försök igen.',
   invoice_rebill_request_conflict: 'Ingenting sparades: begäran har redan använts för en annan faktura. Ladda om sidan och försök igen.',
