@@ -9,6 +9,7 @@ import type { ReactElement } from 'react'
 import * as XLSX from 'xlsx'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNativeRestStack } from './helpers/nativeRestStack'
+import { applyProtectedCustomerRegister } from './helpers/protectedCustomerRegister'
 
 const stack = createNativeRestStack()
 vi.mock('server-only', () => ({}))
@@ -43,6 +44,7 @@ const HEADERS = ['Bolag', 'Nyckeltal', 'Värde', 'Föregående', 'Från', 'Till'
 
 beforeAll(async () => {
   await stack.start(async db => {
+    await applyProtectedCustomerRegister(db)
     await db.exec(`set session_replication_role = replica;
 insert into public.white_label_platforms(id, name) values ('${partnerPlatform}', 'Partnerplattformen'), ('${otherPlatform}', 'Annan plattform');
 insert into public.companies(id, name, status, lifecycle_status, is_active, white_label_platform_id) values
@@ -239,6 +241,24 @@ describe('NK09 och G22: statistikexport från behörighet till fil', () => {
     // Nekandet sker innan något mått läses.
     expect(stack.calls.filter(call => ['customer_contracts', 'powers_of_attorney', 'ediel_messages'].includes(call.path))).toEqual([])
   }, 60_000)
+
+  it('med en skyddad kund i bolaget fungerar exporten för vanlig behörighet, utan kundens uppgifter', async () => {
+    const db = stack.db(), { rows: [customer] } = await db.query<{ id: string }>('select id from public.customers where company_id = $1', [own])
+    stack.signIn(admin, own)
+    const params = { period: 'month', date: '2026-03-10' }
+    const before = await chain('company', params)
+    await db.exec('set session_replication_role = replica')
+    await db.query(`update public.customers set full_name = 'Skyddet Testperson' where id = $1`, [customer.id])
+    await db.query(`insert into public.customer_protected_identities(company_id, customer_id, evidence_reference, evidence_date, registered_by) values ($1, $2, 'U-1', '2026-12-01', $3)`, [own, customer.id, admin])
+    await db.exec('set session_replication_role = origin')
+    try {
+      const after = await chain('company', params)
+      expect(after.rows).toEqual(before.rows)
+      expect(JSON.stringify(after)).not.toMatch(new RegExp(`Skyddet|${customer.id}`))
+    } finally {
+      await db.exec(`set session_replication_role = replica; delete from public.customer_protected_identities; update public.customers set full_name = null where full_name is not null; set session_replication_role = origin`)
+    }
+  }, 120_000)
 
   it('återkallat partnerskap stoppar nästa export direkt', async () => {
     stack.signIn(partner)

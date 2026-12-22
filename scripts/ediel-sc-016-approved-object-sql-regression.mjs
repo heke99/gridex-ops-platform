@@ -17,7 +17,7 @@ const hash=value=>createHash('sha256').update(value).digest('hex')
 const read=file=>readFileSync(resolve(root,file),'utf8')
 const uid=n=>`10000000-0000-4000-8000-${String(n).padStart(12,'0')}`
 const sourceFile='supabase/migrations/20261001044351_ediel_partial_permission_source_effects.sql'
-const grantFile='supabase/migrations/20261001043917_ediel_service_source_network_period_timing.sql'
+const grantFile='supabase/migrations/20261223400000_ediel_grant_revocation_legal_time.sql'
 const matchesFile='supabase/migrations/20261001000926_ediel_service_evidence_archive_review.sql'
 
 function definition(file,name){
@@ -26,6 +26,11 @@ function definition(file,name){
  const start=found[0].index,end=source.indexOf('$$;',source.indexOf('$$',start)+2)
  assert.ok(end>start)
  return source.slice(start,end+3)
+}
+function statement(file,start){
+ const source=read(file),from=source.indexOf(start)
+ assert.ok(from>=0&&source.indexOf(start,from+1)<0,`one exact statement: ${start}`)
+ return source.slice(from,source.indexOf('\n);',from)+3)
 }
 function moduleConsumers(file,bindings){
  const source=read(file),exports={}
@@ -72,6 +77,8 @@ export default async function probe({db,id,incoming,permission}){
  CREATE TABLE declared_sc016_writer_admission(allowed boolean);INSERT INTO declared_sc016_writer_admission VALUES(true);
  CREATE FUNCTION gridex_service_permission.lock_request_writer_v1() RETURNS void LANGUAGE plpgsql AS $$BEGIN IF NOT EXISTS(SELECT FROM public.declared_sc016_writer_admission WHERE allowed) THEN RAISE EXCEPTION 'DECLARED_WRITER_ADMISSION_HELD';END IF;END$$;`)
  await db.exec(definition(matchesFile,'gridex_service_administration.permission_matches_assignment_v1'))
+ // E20: the command stores the legal basis of a revocation. The table is the migration's own statement.
+ await db.exec(statement(grantFile,'CREATE TABLE IF NOT EXISTS public.ediel_grant_revocation_bases'))
  await db.exec(definition(grantFile,'public.ediel_service_administration_command_v1'))
  await db.exec(`REVOKE ALL ON FUNCTION public.ediel_service_administration_command_v1(uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated;GRANT EXECUTE ON FUNCTION public.ediel_service_administration_command_v1(uuid,uuid,jsonb) TO service_role;`)
 
@@ -142,6 +149,8 @@ export default async function probe({db,id,incoming,permission}){
   './commands':{coordinateEdielServicePermission:()=>{throw Error('unexpected service origination')}},
   '@/lib/ediel/flows/prodatServicePermission':{prepareAndQueueServicePermissionZ13:()=>{throw Error('unexpected Z13 origination')},prepareAndQueueServicePermissionZ18:()=>{throw Error('unexpected Z18 origination')}},
   './limits':moduleConsumers('lib/ediel/services/limits.ts',{}),
+  // E20: läsningen av uppdraget hämtar återkallelsens underlag genom samma bolagsbundna läsning.
+  '@/lib/supabase/tenantQuery':moduleConsumers('lib/supabase/tenantQuery.ts',tenantBindings),
   // Steg 11: Z18-uppgiften skapas bara när ett uppdrag avslutas med market_termination_required; det sker inte här.
   './z18Trigger':{createZ18TerminationTask:()=>{throw Error('unexpected Z18 termination task')}},
   // M-06: ombearbetning av hållna DGI-E66 efter uppdragsbeslut. SC-016 har inga hållna E66;

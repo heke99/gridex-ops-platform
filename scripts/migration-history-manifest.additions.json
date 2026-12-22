@@ -623,6 +623,7 @@
     "20261223700300_ediel_rule_edition_z13s_repeat.sql": "b9bdfe10f773dc3adc543a756497ec9b0ab1f6b7c67e40ba2676fe779d9ccc3c",
     "20261223700400_ediel_smode_s07_single_decision.sql": "4e4a21175d09e37798b67fb1e51bb6ce417f4b0cf158dc83d136e9beaf0cd094",
     "20261223800000_complaint_block_review_all_users.sql": "e336a291f459608d686a086c54970fb73b72f5169434e0062ebe3bcdc8f641df",
-    "20261223800100_supplier_termination_complaint_block.sql": "ce5ed2e3df3a5030eaf4d1d636d74d2cf3fdbe69feffc02c4a68b312079f6798"
+    "20261223800100_supplier_termination_complaint_block.sql": "ce5ed2e3df3a5030eaf4d1d636d74d2cf3fdbe69feffc02c4a68b312079f6798",
+    "20261223570000_protected_customer_reach.sql": "a4934e26ca258980947f8897d0d0fda8e7790bc86588768261d31a663212cacc"
   }
 }
