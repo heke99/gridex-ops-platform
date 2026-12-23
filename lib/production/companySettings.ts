@@ -70,6 +70,7 @@ export function productionSettingsErrorText(error: unknown): string {
     case 'production_settings_invalid': return 'Uppgifterna är ofullständiga eller felaktiga. Kontrollera datum, skäl och text.'
     case 'production_origin_guarantees_terms_missing': return 'Ange villkor för ursprungsgarantier när de ingår.'
     case 'production_price_model_incomplete': return `Prismodellen är inte sparad. Fyll i: ${Array.isArray(detail) ? detail.join(', ') : 'alla fält'}.`
+    case 'compensation_fee_vat_confirmation_required': return 'Du ändrade momsen på bolagets avgift. Fyll i vem som bekräftat den nya procentsatsen och datum.'
     case 'production_mandate_incomplete': return 'Varje steg i ombudets uppdrag ska antingen ingå eller ha en namngiven ansvarig.'
     case 'production_shutdown_counts_changed': return 'Antalen har ändrats sedan sidan visades. Ingenting är ändrat. Läs in sidan igen och bekräfta de nya antalen.'
     case 'production_shutdown_not_plannable':

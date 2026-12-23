@@ -13,13 +13,14 @@ export type CompensationInput = {
   intervals: ReadonlyArray<{ start: string; end: string; kwh: string }>
   /** Öre per kWh excluding VAT, one price per quarter. Only used by a quarter hour model. */
   spotPrices: ReadonlyArray<{ start: string; orePerKwh: string }>
-  models: ReadonlyArray<{ id: string; validFrom: string; model: ProductionPriceModel }>
+  /** sequence is the order in which the versions were saved. */
+  models: ReadonlyArray<{ id: string; sequence: number; validFrom: string; model: ProductionPriceModel }>
   vatStatuses: readonly CustomerVatStatus[]
   /** VAT on the company's own fees. Null until the person responsible for the accounting confirms it. */
   confirmedFeeVatPercent: string | null
 }
 export type CompensationHold =
-  | { code: 'values_incomplete' | 'values_invalid' | 'quarter_values_required' | 'spot_price_missing'; at: string }
+  | { code: 'values_incomplete' | 'values_invalid' | 'quarter_values_required' | 'spot_price_missing' | 'spot_price_conflict'; at: string }
   | { code: 'price_model_missing' | 'monthly_fee_undecided' | 'vat_status_missing' | 'vat_status_needs_decision'; day: string }
   | { code: 'fee_vat_unconfirmed' }
 export type CompensationLine = {
@@ -52,7 +53,9 @@ function decimalText(value: ExactInvoiceDecimal, places: number): string {
   return `${rounded === BigInt(0) ? '' : sign}${rounded / scale}${fraction ? `.${fraction}` : ''}`
 }
 
-const modelOn = (day: string, models: CompensationInput['models']) => models.filter(row => row.validFrom <= day).sort((a, b) => a.validFrom < b.validFrom ? 1 : -1)[0] ?? null
+/** The same answer as current_terms_v1 in the database: the latest saved version that has started. A correction
+ * therefore replaces what was saved before it, whatever order the list comes in. */
+const modelOn = (day: string, models: CompensationInput['models']) => models.filter(row => row.validFrom <= day).sort((a, b) => b.sequence - a.sequence)[0] ?? null
 const days = (first: string, last: string) => { const list: string[] = []; for (let day = first; day <= last; day = addCalendarDays(day, 1)) list.push(day); return list }
 const daysInMonth = (day: string) => new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0)).getUTCDate()
 
@@ -65,7 +68,12 @@ export function calculateCompensation(input: CompensationInput): CompensationRes
   const withoutModel = period.find(day => !modelOn(day, input.models))
   if (withoutModel) return refused({ code: 'price_model_missing', day: withoutModel })
 
-  const spot = new Map(input.spotPrices.map(price => [Date.parse(price.start), price.orePerKwh]))
+  const spot = new Map<number, string>()
+  for (const price of input.spotPrices) {
+    const at = Date.parse(price.start), known = spot.get(at)
+    if (known !== undefined && Number(known) !== Number(price.orePerKwh)) return refused({ code: 'spot_price_conflict', at: price.start })
+    spot.set(at, price.orePerKwh)
+  }
   type Part = { day: string; lastDay: string; model: CompensationInput['models'][number]; status: CustomerVatStatus | null; kwh: ExactInvoiceDecimal; ore: ExactInvoiceDecimal }
   const parts: Part[] = []
   const intervals = [...input.intervals].sort((a, b) => Date.parse(a.start) - Date.parse(b.start))

@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
-import { MANDATE_STEPS, productionSettingsErrorText, readProductionSettings, type TermKind } from '@/lib/production/companySettings'
+import { MANDATE_STEPS, productionSettingsErrorText, readCompensationSettings, readProductionSettings, type TermKind } from '@/lib/production/companySettings'
 import { priceModelFromForm } from '@/lib/production/priceModel'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -40,7 +40,7 @@ export async function saveProductionTermsAction(form: FormData) {
   const companyId = text(form, 'company_id'), kind = text(form, 'kind') as TermKind
   await save(companyId, 'En ny version av villkoren är sparad.', async () => {
     if (kind !== 'receipt_terms' && kind !== 'production_contract') return { error: { message: 'production_settings_invalid' } }
-    // Without a chosen price type the new version keeps the saved price model.
+    // Without any price field the new version keeps the saved price model.
     const price = priceModelFromForm(form)
     if (price.missing.length > 0) return { error: { message: 'production_price_model_incomplete', details: JSON.stringify(price.missing) } }
     const current = (await readProductionSettings(companyId, admin.userId)).terms[kind]
@@ -61,11 +61,21 @@ export async function saveProductionTermsAction(form: FormData) {
 export async function saveCompensationSettingsAction(form: FormData) {
   const admin = await requirePlatformAdminActionAccess()
   const companyId = text(form, 'company_id'), decimal = (key: string) => text(form, key).replace(',', '.') || null
-  const confirmedBy = text(form, 'fee_vat_confirmed_by')
-  await save(companyId, 'Inställningarna för ersättning är sparade.', () => supabaseService.rpc('ediel_save_compensation_settings_v1' as never, {
-    p_company_id: companyId, p_actor_user_id: admin.userId,
-    // The preselected VAT rate is only a proposal. It is saved together with the name of the person who confirmed it.
-    p_settings: { exemptionWarningDistanceSek: decimal('exemption_warning_distance'), feeVatPercent: confirmedBy ? decimal('fee_vat_percent') : null,
-      feeVatConfirmedBy: confirmedBy || null, feeVatConfirmedOn: text(form, 'fee_vat_confirmed_on') || null },
-  } as never))
+  const confirmedBy = text(form, 'fee_vat_confirmed_by'), confirmedOn = text(form, 'fee_vat_confirmed_on'), percent = decimal('fee_vat_percent')
+  await save(companyId, 'Inställningarna för ersättning är sparade.', async () => {
+    let vat: Record<string, string | null> = { feeVatPercent: confirmedBy ? percent : null, feeVatConfirmedBy: confirmedBy || null, feeVatConfirmedOn: confirmedOn || null }
+    if (!confirmedBy && !confirmedOn) {
+      // A saved confirmation is about one rate. Another rate needs a confirmation of its own.
+      const saved = await readCompensationSettings(companyId, admin.userId)
+      if (saved.feeVatConfirmedBy && percent !== null) {
+        if (Number(percent) !== Number(saved.feeVatPercent)) return { error: { message: 'compensation_fee_vat_confirmation_required' } }
+        vat = { feeVatPercent: saved.feeVatPercent, feeVatConfirmedBy: saved.feeVatConfirmedBy, feeVatConfirmedOn: saved.feeVatConfirmedOn }
+      }
+    }
+    return supabaseService.rpc('ediel_save_compensation_settings_v1' as never, {
+      p_company_id: companyId, p_actor_user_id: admin.userId,
+      // The preselected VAT rate is only a proposal. It is saved together with the name of the person who confirmed it.
+      p_settings: { exemptionWarningDistanceSek: decimal('exemption_warning_distance'), ...vat },
+    } as never)
+  })
 }

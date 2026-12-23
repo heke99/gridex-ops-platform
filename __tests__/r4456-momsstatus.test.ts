@@ -142,6 +142,23 @@ describe('the company\'s settings', () => {
     data.set('fee_vat_confirmed_by', 'Ekonomi'); await expect(saveCompensationSettingsAction(data)).rejects.toThrow('error=')
     data.set('fee_vat_confirmed_on', '2026-01-02'); await expect(saveCompensationSettingsAction(data)).rejects.toThrow('success=')
     expect(await readSettings()).toMatchObject({ feeVatPercent: '25.00', feeVatConfirmedBy: 'Ekonomi' })
+    // The saved confirmation follows an unchanged rate only.
+    data.delete('fee_vat_confirmed_by'); data.delete('fee_vat_confirmed_on'); data.set('exemption_warning_distance', '6000')
+    await expect(saveCompensationSettingsAction(data)).rejects.toThrow('success=')
+    expect(await readSettings()).toMatchObject({ exemptionWarningDistanceSek: '6000.00', feeVatPercent: '25.00', feeVatConfirmedBy: 'Ekonomi', feeVatConfirmedOn: '2026-01-02' })
+    data.set('fee_vat_percent', '12'); await expect(saveCompensationSettingsAction(data)).rejects.toThrow('error=')
+    expect(await readSettings()).toMatchObject({ feeVatPercent: '25.00' })
+  })
+  it('belong to one company, are never changed and are closed to clients', async () => {
+    await settings({ exemptionWarningDistanceSek: '5000' })
+    const readFor = (company: string, actor: string) => value<Json | null>('SELECT public.ediel_read_compensation_settings_v1($1,$2)', [company, actor])
+    expect(await readFor(A, ADMIN_A)).toMatchObject({ exemptionWarningDistanceSek: '5000.00' })
+    expect(await readFor(B, ADMIN_B)).toBeFalsy()
+    expect(await refused(() => readFor(A, ADMIN_B))).toBe('production_settings_forbidden')
+    for (const sql of ['UPDATE gridex_production_settings.compensation_settings SET fee_vat_percent=NULL', 'DELETE FROM gridex_production_settings.compensation_settings', 'TRUNCATE gridex_production_settings.compensation_settings'])
+      expect(await refused(() => db.query(sql))).toBe('production_compensation_history_immutable')
+    expect((await db.query("SELECT relname, relrowsecurity AS rls, relforcerowsecurity AS forced, has_table_privilege('authenticated',oid,'SELECT') AS app, has_table_privilege('anon',oid,'SELECT') AS anon FROM pg_class WHERE relnamespace='gridex_production_settings'::regnamespace AND relname IN ('compensation_settings','customer_vat_statuses') ORDER BY 1")).rows)
+      .toEqual(['compensation_settings', 'customer_vat_statuses'].map(relname => ({ relname, rls: true, forced: true, app: false, anon: false })))
   })
   it('are written by a platform administrator only', async () => { expect(await refused(() => settings({}, ADMIN_A))).toBe('production_settings_forbidden') })
   it('ask for what is not filled in', () => {

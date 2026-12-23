@@ -11,7 +11,7 @@ export default function PriceModelFields({ current }: { current: Record<string, 
     <fieldset className="grid gap-4 rounded-2xl border border-slate-200 p-4 md:grid-cols-2">
       <legend className="px-1 text-xs font-bold text-slate-700">Prismodell: {current ? 'ifylld' : 'måste fyllas i'}</legend>
       <label className="grid gap-1"><span className={label}>Typ av pris</span>
-        <select name="price_kind" defaultValue={saved('kind')} className={field}><option value="">{current ? 'Behåll den sparade' : 'Välj'}</option><option value="fixed">Fast pris</option><option value="quarter_hour">Kvartspris</option></select></label>
+        <select name="price_kind" defaultValue={saved('kind')} className={field}><option value="">Välj</option><option value="fixed">Fast pris</option><option value="quarter_hour">Kvartspris</option></select></label>
       <Text name="name" title="Modellens namn" value={saved('name')} />
       <Text name="fixed" title="Fast pris, öre per kWh exklusive moms" value={saved('fixedOrePerKwh')} />
       <Text name="adjustment" title="Påslag (+) eller avdrag (−), öre per kWh. Skriv 0 om inget" value={saved('adjustmentOrePerKwh')} />

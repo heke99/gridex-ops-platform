@@ -28,10 +28,10 @@ const FIELDS: Record<string, string> = {
   kind: 'typ av pris', name: 'namn', fixedOrePerKwh: 'fast pris', adjustmentOrePerKwh: 'påslag eller avdrag', monthlyFeeSekExVat: 'månadsavgift',
   monthlyFeePartialMonth: 'månadsavgift för del av månad', negativePrice: 'vad som gäller vid negativt pris', accountingApproval: 'vem på ekonomi som godkänt negativt pris',
 }
-/** Reads the price model part of a form. Returns null when no price type is chosen. */
+/** Reads the price model part of a form. Returns null when the whole part is empty. */
 export function priceModelFromForm(form: FormData): { model: ProductionPriceModel | null; missing: string[] } {
   const text = (key: string) => String(form.get(`price_${key}`) ?? '').trim()
-  if (!text('kind')) return { model: null, missing: [] }
+  if (!text('kind')) return { model: null, missing: ['name', 'fixed', 'adjustment', 'monthly_fee', 'approval'].some(text) ? [FIELDS.kind] : [] }
   const parsed = productionPriceModelSchema.safeParse({
     kind: text('kind'), ...(text('kind') === 'fixed' ? { fixedOrePerKwh: text('fixed') } : {}), name: text('name'), adjustmentOrePerKwh: text('adjustment'),
     monthlyFeeSekExVat: text('monthly_fee'), negativePrice: text('negative') || undefined, sharedUnusedCompensated: text('shared') === 'yes',

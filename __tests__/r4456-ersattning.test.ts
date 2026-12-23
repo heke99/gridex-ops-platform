@@ -21,7 +21,7 @@ function run(first: string, last: string, kwh: Record<number, string>, changes: 
     intervals.push({ start: new Date(at).toISOString(), end: new Date(at + step).toISOString(), kwh: kwh[n] ?? '0' })
     spotPrices.push({ start: new Date(at).toISOString(), orePerKwh: changes.spot?.[n] ?? '10' })
   }
-  const input = { firstDay: first, lastDay: last, intervals, spotPrices, models: [{ id: 'm1', validFrom: '2026-01-01', model: changes.model ?? fixed() }], vatStatuses: [vat('exempt')], confirmedFeeVatPercent: null, ...changes }
+  const input = { firstDay: first, lastDay: last, intervals, spotPrices, models: [{ id: 'm1', sequence: 1, validFrom: '2026-01-01', model: changes.model ?? fixed() }], vatStatuses: [vat('exempt')], confirmedFeeVatPercent: null, ...changes }
   return calculateCompensation(input)
 }
 const one = (kwh: Record<number, string>, changes: Parameters<typeof run>[3] = {}) => run('2027-02-01', '2027-02-01', kwh, changes)
@@ -41,6 +41,7 @@ describe('PB.06 the price model', () => {
     for (const [key, value] of Object.entries({ kind: 'fixed', name: 'Modell', fixed: '50,5', adjustment: '-2', monthly_fee: '0', negative: 'floor_zero' })) form.set(`price_${key}`, value)
     expect(priceModelFromForm(form).model).toMatchObject({ fixedOrePerKwh: '50.5', adjustmentOrePerKwh: '-2' })
     form.set('price_monthly_fee', ''); expect(priceModelFromForm(form)).toEqual({ model: null, missing: ['månadsavgift'] })
+    form.set('price_kind', ''); expect(priceModelFromForm(form)).toEqual({ model: null, missing: ['typ av pris'] })
   })
 })
 
@@ -79,6 +80,17 @@ describe('compensation', () => {
   it('gives 0 kr without an alarm for a month without production', () => {
     expect(run('2027-02-01', '2027-02-28', {})).toMatchObject({ amountSekExVat: 0, amountSekIncVat: 0, invoiceable: true, holds: [], lines: [{ kwh: '0', averageOrePerKwh: null }] })
   })
+  it('stops at two different prices for the same quarter, but not at the same price twice', () => {
+    const at = '2027-02-01T00:00:00.000Z', spotPrices = Array.from({ length: 96 }, (_, n) => ({ start: new Date(midnight('2027-02-01') + n * QUARTER).toISOString(), orePerKwh: '10' }))
+    expect(one({ 4: '1' }, { model: spotModel(), spotPrices: [...spotPrices, { start: at, orePerKwh: '999' }] })).toMatchObject({ amountSekExVat: null, holds: [{ code: 'spot_price_conflict', at }] })
+    expect(one({ 4: '1' }, { model: spotModel(), spotPrices: [...spotPrices, { start: at, orePerKwh: '10.0' }] }).holds).toEqual([])
+  })
+  it('does not divide an interval that crosses a new model or a new VAT status', () => {
+    const day = 96 * QUARTER, change = '2027-02-02', models = [{ id: 'a', sequence: 1, validFrom: '2026-01-01', model: fixed() }, { id: 'b', sequence: 2, validFrom: change, model: fixed() }]
+    const twoDays = (changes: Parameters<typeof run>[3]) => run('2027-02-01', change, { 0: '10' }, { step: 2 * day, ...changes }).holds
+    expect(twoDays({})).toEqual([])
+    for (const changes of [{ models }, { vatStatuses: [vat('exempt'), vat('taxable', change)] }]) expect(twoDays(changes)).toMatchObject([{ code: 'values_invalid' }])
+  })
   it('never makes a quantity negative', () => { expect(one({ 40: '-5' }).holds[0].code).toBe('values_invalid') })
   it('refuses a gap, an overlap and a missing start or end', () => {
     const start = midnight('2027-02-01'), all = Array.from({ length: 96 }, (_, n) => ({ start: new Date(start + n * QUARTER).toISOString(), end: new Date(start + (n + 1) * QUARTER).toISOString(), kwh: '1' }))
@@ -100,14 +112,19 @@ describe('PF.07 a new row for each change', () => {
     expect(result.groups.map(group => group.vatPercent)).toEqual([25, 0])
   })
   it('starts a new row with the new model from its start date', () => {
-    const models = [{ id: 'old', validFrom: '2026-01-01', model: fixed() }, { id: 'new', validFrom: '2027-02-10', model: fixed({ fixedOrePerKwh: '40', name: 'Ny' }) }]
+    const models = [{ id: 'old', sequence: 1, validFrom: '2026-01-01', model: fixed() }, { id: 'new', sequence: 2, validFrom: '2027-02-10', model: fixed({ fixedOrePerKwh: '40', name: 'Ny' }) }]
     expect(run('2027-02-01', '2027-02-28', daily(28), { models }).lines.map(line => [line.modelId, line.firstDay, line.kwh, line.amountSekExVat])).toEqual([['old', '2027-02-01', '90', 45], ['new', '2027-02-10', '190', 76]])
   })
+  it('a correction replaces the version saved before it, in any list order', () => {
+    const version = (sequence: number, validFrom: string, price: string) => ({ id: `${sequence}`, sequence, validFrom, model: fixed({ fixedOrePerKwh: price }) })
+    for (const [models, amount] of [[[version(1, '2027-02-01', '500'), version(2, '2027-02-01', '50')], 50], [[version(1, '2026-06-01', '500'), version(2, '2026-01-01', '50')], 50]] as const)
+      for (const list of [models, [...models].reverse()]) expect(one({ 0: '100' }, { models: list }).amountSekExVat).toBe(amount)
+  })
   it('gives no amount for a day without a model', () => {
-    expect(run('2027-02-01', '2027-02-28', {}, { models: [{ id: 'm', validFrom: '2027-02-10', model: fixed() }] })).toMatchObject({ amountSekExVat: null, holds: [{ code: 'price_model_missing', day: '2027-02-01' }] })
+    expect(run('2027-02-01', '2027-02-28', {}, { models: [{ id: 'm', sequence: 1, validFrom: '2027-02-10', model: fixed() }] })).toMatchObject({ amountSekExVat: null, holds: [{ code: 'price_model_missing', day: '2027-02-01' }] })
   })
   it('calculates the VAT once on the group and divides it over the rows', () => {
-    const models = [1, 2, 3].map(n => ({ id: `${n}`, validFrom: `2027-02-0${n}`, model: fixed({ fixedOrePerKwh: '2' }) }))
+    const models = [1, 2, 3].map(n => ({ id: `${n}`, sequence: n, validFrom: `2027-02-0${n}`, model: fixed({ fixedOrePerKwh: '2' }) }))
     const result = run('2027-02-01', '2027-02-03', { 40: '1', 136: '1', 232: '1' }, { models, vatStatuses: [vat('taxable')] })
     expect(result.lines.map(line => line.vatSek)).toEqual([0.01, 0, 0.01]); expect(result.groups[0]).toMatchObject({ amountSekExVat: 0.06, vatSek: 0.02 })
   })
@@ -141,7 +158,7 @@ describe('PF.09 the company\'s fee', () => {
     expect([fee('full'), fee('per_day')]).toEqual([20, 10])
   })
   it('asks a person when a full fee meets another model in the same month', () => {
-    const models = [{ id: 'a', validFrom: '2026-01-01', model: withFee('full') }, { id: 'b', validFrom: '2027-02-15', model: fixed() }]
+    const models = [{ id: 'a', sequence: 1, validFrom: '2026-01-01', model: withFee('full') }, { id: 'b', sequence: 2, validFrom: '2027-02-15', model: fixed() }]
     expect(run('2027-02-01', '2027-02-28', {}, { models, confirmedFeeVatPercent: '25' })).toMatchObject({ fees: [], feesSekIncVat: null, invoiceable: false, holds: [{ code: 'monthly_fee_undecided', day: '2027-02-01' }] })
   })
 })
