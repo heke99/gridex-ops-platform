@@ -35,16 +35,18 @@ export function nativeCatalogDiscoverySource(source: string): string {
   return view.join('')
 }
 
-export const persistenceCatalogOwners = [
+export const responseActorMigration = '20261230200000_ediel_responses_any_company_status.sql'
+export const persistenceCatalogOwners: readonly (readonly [signature: string, migration: string, functionName: string, manifest?: string])[] = [
   ['public.gridex_persist_utilts_consumption_v1(uuid,text,uuid,text,text,jsonb,uuid)', '20261001110500_ediel_utilts_current_execution_actor.sql', 'public.gridex_persist_utilts_consumption_v1'],
-  ['gridex_utilts_binding.require_execution_actor_v1(uuid,uuid)', '20261001110500_ediel_utilts_current_execution_actor.sql', 'gridex_utilts_binding.require_execution_actor_v1'],
+  ['gridex_utilts_binding.require_execution_actor_v1(uuid,uuid)', responseActorMigration, 'gridex_utilts_binding.require_execution_actor_v1', 'migration-history-manifest.additions.json'],
   ['gridex_utilts_binding.persist_consumption_before_actor_v1(uuid,text,uuid,text,text,jsonb)', '20261001051410_ediel_utilts_persist_reading_followup_owner.sql', 'public.gridex_persist_utilts_consumption_v1'],
   ['gridex_utilts_binding.persist_consumption_before_precision_v1(uuid,text,uuid,text,text,jsonb)', '20261001053437_ediel_utilts_rejected_reference_diagnostic_v3.sql', 'gridex_utilts_binding.persist_consumption_before_precision_v1'],
   ['gridex_utilts_binding.persist_series_v1(uuid,text,uuid,text,jsonb)', '20261001010230_ediel_utilts_lossless_transaction_reference_v2.sql', 'gridex_utilts_binding.persist_series_v1'],
   ['gridex_utilts_binding.persist_series_legacy_v1(uuid,text,uuid,text,jsonb)', '20260928181500_utilts_held_retry_stable_reservation.sql', 'gridex_utilts_binding.persist_series_v1'],
   ['gridex_utilts_binding.persist_series_v2(uuid,text,uuid,text,jsonb)', '20261001010230_ediel_utilts_lossless_transaction_reference_v2.sql', 'gridex_utilts_binding.persist_series_v2'],
   ['public.gridex_persist_utilts_transactions_v1(uuid,text,uuid,text,jsonb)', '20260923135706_ediel_utilts_consumption_binding_v1.sql', 'public.gridex_persist_utilts_transactions_v1'],
-] as const
+  ['gridex_utilts_binding.require_response_execution_actor_v1(uuid,uuid,uuid)', responseActorMigration, 'gridex_utilts_binding.require_response_execution_actor_v1', 'migration-history-manifest.additions.json'],
+]
 
 export const scannerCases: [string, string, boolean][] = [
   ['real call', 'PERFORM gridex_utilts_binding.persist_series_v2();', true],
@@ -98,6 +100,8 @@ export function createUtiltsPersistenceCatalogFixture() {
   const privateE66Owners = [...durableOwners, scopedMetering, mixedQualification, separateEnergy]
   // Each new callsite is paired with the committed migration that defines it.
   const actorCheck = 'require_execution_actor_v1'
+  // Takes the received original. Only storing and answering that original may use it.
+  const responseActorCheck = 'require_response_execution_actor_v1'
   const writer = 'persist_owned_utilts_v1'
   const meter = 'consume_owned_e66_meter_v1'
   const scopedMeter = 'consume_owned_e66_meter_scoped_v1'
@@ -109,7 +113,7 @@ export function createUtiltsPersistenceCatalogFixture() {
     [separateEnergy, '20261219000400_ediel_e66_separate_energy_review.sql', [writer, meter]],
     [ownedMetering, mixedMeteringMigration, scopedMeter],
     [mixedQualification, mixedQualificationMigration, writer],
-    [scopedMetering, mixedMeteringMigration, actorCheck],
+    [scopedMetering, mixedMeteringMigration, responseActorCheck],
     ['gridex_e66_metering_stage.consume_mixed_chunk_v1(uuid,text,uuid,uuid,uuid,text,integer,integer)', mixedMeteringMigration, scopedMeter],
     ['public.gridex_commit_mixed_e66_qualification_v1(uuid,text,uuid,uuid,uuid,uuid,uuid,jsonb)', mixedQualificationMigration, mixedWriter],
     ['gridex_e66_intake.mixed_billing_admission_v1(uuid,uuid,uuid)', '20261124152402_prepare_mixed_e66_billing_in_test.sql', actorCheck],
@@ -128,9 +132,9 @@ export function createUtiltsPersistenceCatalogFixture() {
   const privateOwners = [...signatures.filter(signature => signature.startsWith('gridex_utilts_binding.')), ...privateE66Owners]
   // Keep actor checks and persistence calls explicit for every reviewed E66 caller.
   const reviewedE66Calls = new Map<string, string[]>([
-    [publicEntry, [actorCheck, writer]],
-    [ownedPersistence, [actorCheck, 'persist_consumption_before_actor_v1']],
-    ['gridex_e66_intake.require_dispatch_scope(uuid,text,uuid,uuid)', [actorCheck]],
+    [publicEntry, [responseActorCheck, writer]],
+    [ownedPersistence, ['persist_consumption_before_actor_v1', responseActorCheck]],
+    ['gridex_e66_intake.require_dispatch_scope(uuid,text,uuid,uuid)', [responseActorCheck]],
     ['gridex_e66_request_retry.require_terminal_lease(uuid,text,uuid,uuid,uuid,uuid)', [actorCheck]],
     ['public.gridex_claim_e66_terminal_handoff_v1(uuid,text,uuid,uuid)', [actorCheck]],
     ['public.gridex_discover_e66_terminal_handoff_v1(uuid,text,uuid,uuid)', [actorCheck]],
@@ -143,7 +147,7 @@ export function createUtiltsPersistenceCatalogFixture() {
     ...laterCallers.map(([signature, , callee]): [string, string[]] => [signature, typeof callee === 'string' ? [callee] : [...callee]]),
   ])
   return {
-    signatures, publicEntry, ownedPersistence, ownedMetering, mixedSeal, durableOwners, privateE66Owners,
+    signatures, publicEntry, ownedPersistence, ownedMetering, scopedMetering, mixedSeal, durableOwners, privateE66Owners,
     laterCallers, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls,
     durableProducerNames: [writer, meter, scopedMeter, mixedWriter, separateWriter],
   }

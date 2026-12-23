@@ -145,6 +145,24 @@ export function committedMixedE66SealBody(revision: string, baseBody: string) {
   expect(baseBody.split(previous), `${migration}:replacement anchor`).toHaveLength(2)
   return baseBody.replace(previous, () => replacement)
 }
+// Received UTILTS are stored and answered whatever the company status is. The
+// expected body is the predecessor with the exact replacement and hit count
+// that the checksum-bound migration itself declares for this signature.
+export function committedResponseActorBody(revision: string, signature: string, baseBody: string) {
+  const migration = '20261230200000_ediel_responses_any_company_status.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  const migrationHash = createHash('sha256').update(source).digest('hex')
+  expect(migrationHash, migration).toBe(manifest.files[migration])
+  const statements = source.split('SELECT pg_temp.replace_in_function(').slice(1)
+    .map(rest => rest.slice(0, rest.indexOf(';\n'))).filter(statement => statement.includes(`'${signature}'`))
+  expect(statements, `${migration}:${signature}`).toHaveLength(1)
+  const call = statements[0].match(/,'(require_execution_actor_v1\([^']+\))','(require_response_execution_actor_v1\([^']+\))',(n|\d+)\)/)
+  const count = call?.[3] === 'n' ? statements[0].split(`('${signature}',`)[1]?.match(/^\d+/)?.[0] : call?.[3]
+  if (!call || !count) throw Error('native_response_actor_source_chain_conflict')
+  expect(baseBody.split(call[1]).length - 1, `${migration}:${signature}:hits`).toBe(Number(count))
+  return { migration, migrationHash, body: baseBody.replaceAll(call[1], () => call[2]) }
+}
 function s01AreaExpectedPrecisionBody(baseBody: string, source: string) {
   const signature='gridex_utilts_binding.persist_consumption_before_precision_v1(uuid,text,uuid,text,text,jsonb)'
   const patches=[...source.matchAll(/DO \$patch\$([\s\S]*?)END \$patch\$;/g)]
