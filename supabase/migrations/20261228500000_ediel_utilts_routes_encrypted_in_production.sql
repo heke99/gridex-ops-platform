@@ -1,6 +1,7 @@
 -- r4456 TR.11, NY.55: UTILTS i produktion krypteras redan när rutten skapas, och de rutter som finns rättas.
 -- Kvittensrutter (CONTRL, APERAK, UTILTS-ERR) och rutter utan angiven meddelandefamilj ändras inte.
 -- Testmiljön är oförändrad. Rättar inget certifikat: saknas det hålls sändningen, som förut.
+SET lock_timeout='5s';
 DO $migration$
 DECLARE
  target constant regprocedure:='public.gridex_materialize_company_operational_routes(uuid,text,text,uuid,uuid,text,boolean)'::regprocedure;
@@ -42,3 +43,4 @@ WHERE p.environment='production' AND upper(btrim(p.message_family))='UTILTS'
  AND NOT EXISTS(SELECT FROM public.ediel_route_profiles receipt WHERE receipt.communication_route_id=p.communication_route_id
   AND receipt.id<>p.id AND receipt.is_enabled AND receipt.is_active IS NOT FALSE
   AND (nullif(btrim(receipt.message_family),'') IS NULL OR upper(btrim(receipt.message_family)) IN ('CONTRL','APERAK','UTILTS_ERR') OR upper(btrim(receipt.message_code))='ERR'));
+RESET lock_timeout;

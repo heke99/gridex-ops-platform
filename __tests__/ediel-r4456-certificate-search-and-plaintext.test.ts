@@ -34,7 +34,7 @@ const TRUST = ['20260930163734_ediel_versioned_certificate_trust_authority_v1.sq
 const refusal = 'transport_exception_actual_approved_plaintext_source_required'
 const past = new Date(Date.now() - 86_400_000).toISOString(), future = new Date(Date.now() + 90 * 86_400_000).toISOString()
 let db: PGlite, dir: string, authority: Row | null = null
-let trust: { anchors: string[]; crls: string[] }, staleCrl: string
+let trust: { anchors: string[]; crls: string[]; empty: string }, staleCrl: string
 const certs = {} as Record<'long' | 'short' | 'other' | 'old' | 'withdrawn', { pem: string; der: Buffer }>
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
@@ -96,12 +96,13 @@ beforeAll(async () => {
     execFileSync('openssl', ['ca', '-config', 'ca.cnf', '-batch', '-startdate', stamp(start), '-enddate', stamp(end), '-in', p(`${name}.csr`), '-out', p(`${name}.pem`), '-notext'], { stdio: 'ignore', cwd: dir })
     certs[name] = { pem: readFileSync(p(`${name}.pem`), 'utf8'), der: execFileSync('openssl', ['x509', '-in', p(`${name}.pem`), '-outform', 'DER']) }
   }
+  execFileSync('openssl', ['ca', '-config', 'ca.cnf', '-gencrl', '-crldays', '3', '-out', 'empty.pem'], { stdio: 'ignore', cwd: dir })
   execFileSync('openssl', ['ca', '-config', 'ca.cnf', '-revoke', 'withdrawn.pem'], { stdio: 'ignore', cwd: dir })
   execFileSync('openssl', ['ca', '-config', 'ca.cnf', '-gencrl', '-crldays', '3', '-out', 'crl.pem'], { stdio: 'ignore', cwd: dir })
   // The newest list there is has run out: one day old, its next was due an hour ago.
   execFileSync('openssl', ['ca', '-config', 'ca.cnf', '-gencrl', '-crl_lastupdate', stamp(-1), '-crl_nextupdate', stamp(-1 / 24), '-out', 'stale.pem'], { stdio: 'ignore', cwd: dir })
   staleCrl = readFileSync(p('stale.pem'), 'utf8')
-  trust = { anchors: [readFileSync(p('ca.pem'), 'utf8')], crls: [readFileSync(p('crl.pem'), 'utf8')] }
+  trust = { anchors: [readFileSync(p('ca.pem'), 'utf8')], crls: [readFileSync(p('crl.pem'), 'utf8')], empty: readFileSync(p('empty.pem'), 'utf8') }
   db = new PGlite()
   await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY); CREATE SCHEMA gridex_transport_exception;
@@ -124,6 +125,9 @@ beforeAll(async () => {
   for (const name of ['approvals', 'revocations', 'operations', 'events', 'alarms']) await db.exec(declaration(`CREATE TABLE gridex_transport_exception.${name}(`, ');'))
   await db.exec(declaration('CREATE FUNCTION gridex_transport_exception.stage_v1(', 'END$$;'))
   for (const name of TRUST) await db.exec(migration(name))
+  // From a later migration of the CRL sources, as they are in the schema today.
+  for (const name of ['der_header_v1', 'crl_issuer_v1']) await db.exec(new RegExp(`CREATE FUNCTION gridex_certificate_trust\\.${name}\\([\\s\\S]*?\\nEND \\$\\$;`).exec(schema)![0])
+  await db.exec('REVOKE ALL ON ALL FUNCTIONS IN SCHEMA gridex_certificate_trust FROM PUBLIC')
   for (const name of ['20261006205324_ediel_production_all_family_smime.sql', '20261208580000_ediel_ack_plaintext_tls_stage.sql',
     '20261208830000_ediel_prodat_plaintext_without_recipient_certificate_stage.sql', SUBJECT]) await db.exec(migration(name))
   const ended = migration('20261228800000_ediel_ended_route_certificate_uses_other_valid.sql')
@@ -572,6 +576,18 @@ describe('TR.14 the database and the code agree when the certificate on the rout
       ? (await q<{ id: string }>('SELECT gridex_certificate_trust.valid_recipient_certificates_v1($1,$2,$3) id', [A, 'production', RECEIVER])).map(row => row.id) : 'held' as const
     return { code, database }
   }
+  /** The edition and its lists as the database keeps them. */
+  async function publish(company: string, name: keyof typeof certs, start: string, snapshot: string | null) {
+    const tables = ['crl_snapshots', 'crl_sources', 'authority_versions'].map(table => `gridex_certificate_trust.${table}`)
+    for (const table of tables) await db.exec(`ALTER TABLE ${table} DISABLE TRIGGER USER; DELETE FROM ${table}; ALTER TABLE ${table} ENABLE TRIGGER USER`)
+    const version = (await q<{ id: string }>(`INSERT INTO gridex_certificate_trust.authority_versions(company_id,environment,receiver_ediel_id,register_version,original_reference,original_sha256,legal_authority_reference,process_authority_reference,
+      owner_register_reference,valid_from,valid_to,recipient_fingerprints,anchors,intermediates,crls,publisher_role) VALUES($1,'production',$2,'v1','synthetic://o',$3,'l','p','r',$4,$5,$6,$7,'[]',$8,'synthetic') RETURNING id`,
+      [company, RECEIVER, 'a'.repeat(64), past, future, JSON.stringify([print(name), print('old')]), JSON.stringify(trust.anchors), JSON.stringify([start])]))[0].id
+    if (!snapshot) return
+    const source = (await q<{ id: string }>("INSERT INTO gridex_certificate_trust.crl_sources(authority_version_id,company_id,url) VALUES($1,$2,'https://crl.example.invalid/ca.crl') RETURNING id", [version, company]))[0].id
+    await q(`INSERT INTO gridex_certificate_trust.crl_snapshots(source_id,company_id,crl_pem,crl_sha256,this_update,next_update,fetched_at) VALUES($1,$2,$3,$4,now()-interval '1 hour',now()+interval '1 day',now())`,
+      [source, company, snapshot, createHash('sha256').update(snapshot).digest('hex')])
+  }
   describe.each([['a fresh list', () => trust.crls[0]], ['the previous list', () => staleCrl]] as const)('with %s', (_name, crl) => {
     it('ended and valid: both choose the valid one', async () => {
       const ended = await stored('old'), valid = await stored('long')
@@ -595,6 +611,22 @@ describe('TR.14 the database and the code agree when the certificate on the rout
       await q("UPDATE public.ediel_certificates SET company_id=NULL,scope='platform_shared'")
       expect(await recipientPlaintextDecision({ ...receiver, companyId: B, receiverSubaddress: null, smtpEmail: EMAIL })).toBe('plaintext')
       expect(await recipientPlaintextDecision({ ...receiver, companyId: A, receiverSubaddress: null, smtpEmail: EMAIL })).toBe('revoked')
+    })
+    it.each([['in the list of the edition', false], ['in a fetched list', true]])('a revocation that could not be saved never opens for plaintext after the end date: %s', async (_where, fetched) => {
+      const only = await stored('withdrawn'), save = io.rpc.getMockImplementation()!
+      await publish(A, 'withdrawn', fetched ? trust.empty : crl(), fetched ? crl() : null)
+      let attempts = 0
+      io.rpc.mockImplementation(async (name: string, args: Row) => name === 'gridex_ediel_recipient_revocations_record_v1' ? (attempts += 1, { data: null, error: { code: 'XX000' } }) : save(name, args))
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      await both(only, ['withdrawn'], crl()); expect(attempts).toBe(2); error.mockRestore()
+      expect(await q('SELECT * FROM gridex_certificate_trust.recipient_revocations')).toEqual([])
+      await q('UPDATE public.ediel_certificates SET valid_to=$1,certificate_valid_to=$1', [past])
+      const decide = (companyId: string) => recipientPlaintextDecision({ companyId, receiverEdielId: RECEIVER, routeCertificateId: null, receiverSubaddress: null, smtpEmail: EMAIL })
+      expect(await decide(A)).toBe('revoked')
+      expect(await q('SELECT ended FROM gridex_certificate_trust.recipient_certificates_v1($1,$2)', [A, RECEIVER])).toEqual([{ ended: false }])
+      // The same check with a certificate that no list names: only ended.
+      await q('DELETE FROM public.ediel_certificates'); await stored('old')
+      expect(await decide(A)).toBe('plaintext')
     })
     it('only ended, or only company B has a valid one: both hold', async () => {
       const ended = await stored('old')

@@ -48,10 +48,64 @@ EXCEPTION WHEN data_exception THEN RETURN lower(replace(coalesce(x.fingerprint_s
 END $$;
 REVOKE ALL ON FUNCTION gridex_certificate_trust.certificate_fingerprint_v1(public.ediel_certificates) FROM PUBLIC,anon,authenticated,service_role;
 
+-- Certifikatets serienummer som det står i en spärrlista (DER, med tagg och längd).
+CREATE FUNCTION gridex_certificate_trust.certificate_serial_v1(p_pem text) RETURNS bytea
+LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $$
+DECLARE b bytea; h integer[]; pos integer:=0;
+BEGIN
+ b:=decode(split_part(split_part(p_pem,'-----BEGIN CERTIFICATE-----',2),'-----END',1),'base64');
+ IF length(b) IS NULL OR length(b)<16 THEN RETURN NULL; END IF;
+ h:=gridex_certificate_trust.der_header_v1(b,pos); pos:=pos+h[2];                                        -- Certificate
+ h:=gridex_certificate_trust.der_header_v1(b,pos); pos:=pos+h[2];                                        -- tbsCertificate
+ h:=gridex_certificate_trust.der_header_v1(b,pos);
+ IF h[1]=160 THEN pos:=pos+h[2]+h[3]; h:=gridex_certificate_trust.der_header_v1(b,pos); END IF;          -- version
+ IF h[1] IS DISTINCT FROM 2 THEN RETURN NULL; END IF;
+ RETURN substring(b from pos+1 for h[2]+h[3]);
+EXCEPTION WHEN data_exception THEN RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION gridex_certificate_trust.certificate_serial_v1(text) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Säger bolagets sparade spärrlistor för mottagaren att certifikatet, eller en CA i utgåvan, är spärrat?
+-- Svaret finns kvar även om spärren inte kunde sparas när den sågs: listorna ändras och raderas aldrig. Listan som
+-- gällde vid slutdatum avgör, och nästa lista tas med för en spärr som kom sist. Går en lista inte att läsa blir svaret ja.
+CREATE FUNCTION gridex_certificate_trust.recipient_revocation_listed_v1(p_company_id uuid,x public.ediel_certificates) RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE v_end timestamptz:=coalesce(greatest(x.valid_to,x.certificate_valid_to),'infinity'); v_leaf bytea:=gridex_certificate_trust.certificate_serial_v1(x.public_certificate_pem);
+ a record; list text; block text; b bytea; serial bytea; serials bytea[]; lists text[];
+BEGIN
+ FOR a IN SELECT v.id,v.crls,v.intermediates FROM gridex_certificate_trust.authority_versions v
+  WHERE v.company_id=p_company_id AND v.receiver_ediel_id=x.owner_ediel_id
+   AND v.recipient_fingerprints ? gridex_certificate_trust.certificate_fingerprint_v1(x) LOOP
+  serials:=ARRAY[v_leaf]||ARRAY(SELECT gridex_certificate_trust.certificate_serial_v1(i) FROM jsonb_array_elements_text(a.intermediates) i);
+  lists:=ARRAY(SELECT l.crl_pem FROM gridex_certificate_trust.crl_sources s CROSS JOIN LATERAL (
+    (SELECT n.crl_pem FROM gridex_certificate_trust.crl_snapshots n WHERE n.source_id=s.id AND n.company_id=p_company_id AND n.this_update<=v_end ORDER BY n.this_update DESC,n.recorded_at DESC LIMIT 1)
+    UNION ALL
+    (SELECT n.crl_pem FROM gridex_certificate_trust.crl_snapshots n WHERE n.source_id=s.id AND n.company_id=p_company_id AND n.this_update>v_end ORDER BY n.this_update,n.recorded_at LIMIT 1)) l
+   WHERE s.authority_version_id=a.id AND s.company_id=p_company_id);
+  -- Utgåvans egen startlista gäller tills en nyare från samma CA har hämtats.
+  lists:=lists||ARRAY(SELECT c FROM jsonb_array_elements_text(a.crls) c WHERE NOT EXISTS(
+   SELECT FROM unnest(lists) l WHERE gridex_certificate_trust.crl_issuer_v1(l)=gridex_certificate_trust.crl_issuer_v1(c)));
+  FOREACH list IN ARRAY lists LOOP
+   IF list NOT LIKE '%-----BEGIN X509 CRL-----%' THEN RETURN true; END IF;
+   FOR block IN SELECT part FROM regexp_split_to_table(list,'-----BEGIN X509 CRL-----') WITH ORDINALITY p(part,n) WHERE n>1 LOOP
+    b:=decode(split_part(block,'-----END',1),'base64');
+    -- Efter serienumret i en spärrpost står alltid en tid (UTCTime eller GeneralizedTime).
+    FOREACH serial IN ARRAY serials LOOP
+     IF serial IS NOT NULL AND (position(serial||'\x17'::bytea IN b)>0 OR position(serial||'\x18'::bytea IN b)>0) THEN RETURN true; END IF;
+    END LOOP;
+   END LOOP;
+  END LOOP;
+ END LOOP;
+ RETURN false;
+EXCEPTION WHEN data_exception THEN RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION gridex_certificate_trust.recipient_revocation_listed_v1(uuid,public.ediel_certificates) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION gridex_certificate_trust.recipient_revocation_known_v1(p_company_id uuid,x public.ediel_certificates) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
- SELECT EXISTS(SELECT FROM gridex_certificate_trust.recipient_revocations r WHERE r.company_id=p_company_id
-  AND r.fingerprint_sha256=gridex_certificate_trust.certificate_fingerprint_v1(x))
+ SELECT CASE WHEN EXISTS(SELECT FROM gridex_certificate_trust.recipient_revocations r WHERE r.company_id=p_company_id
+  AND r.fingerprint_sha256=gridex_certificate_trust.certificate_fingerprint_v1(x)) THEN true
+  ELSE gridex_certificate_trust.recipient_revocation_listed_v1(p_company_id,x) END
 $$;
 REVOKE ALL ON FUNCTION gridex_certificate_trust.recipient_revocation_known_v1(uuid,public.ediel_certificates) FROM PUBLIC,anon,authenticated,service_role;
 
@@ -60,10 +114,10 @@ REVOKE ALL ON FUNCTION gridex_certificate_trust.recipient_revocation_known_v1(uu
 -- utgången, för den ska hålla sändningen. Samma urval som recipientCertificatePresent i koden.
 CREATE FUNCTION gridex_certificate_trust.recipient_certificates_v1(p_company_id uuid,p_receiver_ediel_id text) RETURNS TABLE(certificate_id uuid,ended boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
- SELECT x.id,coalesce(greatest(x.valid_to,x.certificate_valid_to)<=now(),false)
+ SELECT x.id,CASE WHEN coalesce(greatest(x.valid_to,x.certificate_valid_to)<=now(),false)
   AND NOT EXISTS(SELECT FROM unnest(ARRAY[x.status,x.encryption_status,x.metadata->>'crlStatus',x.metadata->>'crl_status']) s
    WHERE lower(btrim(s)) IN ('revoked','suspended','inactive','invalid','pending_identifier'))
-  AND NOT gridex_certificate_trust.recipient_revocation_known_v1(p_company_id,x) FROM public.ediel_certificates x
+  THEN NOT gridex_certificate_trust.recipient_revocation_known_v1(p_company_id,x) ELSE false END FROM public.ediel_certificates x
  WHERE (x.company_id=p_company_id OR (x.company_id IS NULL AND x.scope='platform_shared'))
   AND x.usage='outbound_recipient' AND x.owner_ediel_id=p_receiver_ediel_id
   AND x.purpose IN ('encryption','both') AND x.status NOT IN ('archived','deleted')

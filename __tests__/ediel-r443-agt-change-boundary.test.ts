@@ -156,7 +156,11 @@ beforeAll(async () => {
   }
   const certificates = readFileSync('supabase/migrations/20261228300000_ediel_recipient_certificate_expired_and_directory_searches.sql', 'utf8')
   const start = certificates.indexOf('CREATE TABLE gridex_certificate_trust.recipient_revocations'), selection = certificates.indexOf('CREATE FUNCTION gridex_certificate_trust.recipient_certificates_v1(')
-  await db.exec('create schema gridex_certificate_trust;' + certificates.slice(start, certificates.indexOf('$$;', selection) + 3))
+  // The stored lists that the revocation check reads, empty here.
+  const captureSql = readFileSync('supabase/schema.sql', 'utf8'), trustPart = (pattern: string) => new RegExp(pattern).exec(captureSql)![0]
+  await db.exec('create schema gridex_certificate_trust;' + ['der_header_v1', 'crl_issuer_v1'].map(name => trustPart(`CREATE FUNCTION gridex_certificate_trust\\.${name}\\([\\s\\S]*?\\nEND \\$\\$;`)).join('')
+    + ['authority_versions', 'crl_sources', 'crl_snapshots'].map(name => trustPart(`CREATE TABLE gridex_certificate_trust\\.${name} \\([\\s\\S]*?\\n\\);`).replace(/,\n {4}CONSTRAINT [\s\S]*$/, ');')).join('') + 'revoke all on all functions in schema gridex_certificate_trust from public;')
+  await db.exec(certificates.slice(start, certificates.indexOf('$$;', selection) + 3))
   await db.exec(ended)
   for (const [index, kind] of kinds.entries()) await certify(kind, 20 + index)
   await record()

@@ -14,6 +14,7 @@ vi.mock('@/lib/ediel/outbox/readinessGuard', () => ({ getEdielOutboundReadinessB
 vi.mock('@/lib/ediel/outbox/routeContract', () => ({ evaluateEdielRouteContract: async () => ({ ok: !io.blocker, blocker: io.blocker, fingerprint: 'fixture' }) }))
 vi.mock('@/lib/ediel/outbox/projectSentSources', () => ({ projectSentEdielSourceState: async () => undefined }))
 import { sendOutboxItem } from '@/lib/ediel/outbox/sendOutboxItem'
+import { SmtpDeliveryUncertainError } from '@/lib/ediel/transport/smtpOutcome'
 
 const DOWN = 'receiver_certificate_directory_unavailable'
 const message = { id: 'own-message', company_id: 'own-company', environment: 'production', direction: 'outbound', message_family: 'PRODAT', message_code: 'Z03', status: 'queued',
@@ -82,4 +83,20 @@ it.each(['receiver_certificate_status_revoked', 'certificate_missing', 'receiver
 it('is blocked when the wait cannot be saved, so it never spins in the queue', async () => {
   io.blocker = DOWN; io.waitError = { message: 'synthetic outage' }
   expect(await run(0)).toBe('blocked'); expect(row).toMatchObject({ status: 'blocked', last_error: DOWN }); expect(io.sendSmtp).not.toHaveBeenCalled()
+})
+it('down first in the transport itself, before anything is sent: waits, and is then sent once', async () => {
+  io.sendSmtp.mockRejectedValueOnce(new Error(DOWN))
+  expect(await run(0)).toBe('blocked')
+  expect(row).toMatchObject({ status: 'queued', last_error: DOWN, locked_at: null, locked_by: null }); expect(waits).toHaveLength(1)
+  expect(await run(14)).toBe('not claimed')
+  io.sendSmtp.mockClear()
+  expect(await run(1)).toBe('sent'); expect(io.sendSmtp).toHaveBeenCalledTimes(1)
+})
+it('down in the transport and the wait cannot be saved: failed as before, never tried at once', async () => {
+  io.sendSmtp.mockRejectedValueOnce(new Error(DOWN)); io.waitError = { message: 'synthetic outage' }
+  expect(await run(0)).toBe('failed'); expect(row).toMatchObject({ status: 'failed', last_error: DOWN })
+})
+it('an uncertain delivery that names the directory is never tried again', async () => {
+  io.sendSmtp.mockRejectedValueOnce(new SmtpDeliveryUncertainError(DOWN))
+  expect(await run(0)).toBe('delivery_uncertain'); expect(row.status).toBe('delivery_uncertain'); expect(waits).toEqual([])
 })
