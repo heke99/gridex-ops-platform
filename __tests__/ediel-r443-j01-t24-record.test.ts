@@ -109,6 +109,8 @@ beforeAll(async () => {
   `)
   for (const file of ['20261222200200_ediel_switch_t24_step_evidence', '20261222200500_ediel_switch_t24_audit'])
     await db().exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
+  // r4456: tabelldelen av T24-migreringen (rättelser och en process per Z03).
+  await db().exec(readFileSync('supabase/migrations/20261226800000_switch_t24_from_messages.sql', 'utf8').split('-- KANDIDATER.')[0])
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
 }, 60_000)
 afterAll(async () => { await db().close() })
@@ -124,14 +126,16 @@ async function ownSwitch(company = A, subtype = 'L', requestType = 'switch') {
   return switchId
 }
 const as = (company: string, user: string) => { guard.value = { userId: user, companyId: company } }
-function step(switchId: string, stepNo: number, occurredAt: string, company = A) {
+const z03Of = async (switchId: string) => (await db().query<{ id: string }>('SELECT outbound_z03_message_id::text id FROM supplier_switch_requests WHERE id=$1', [switchId])).rows[0]?.id ?? id(1)
+async function step(switchId: string, stepNo: number, occurredAt: string, company = A) {
   const form = new FormData()
-  for (const [k, v] of Object.entries({ company_id: company, switch_request_id: switchId, step: String(stepNo), occurred_at: occurredAt,
+  for (const [k, v] of Object.entries({ company_id: company, switch_request_id: switchId, original_message_id: await z03Of(switchId), step: String(stepNo), occurred_at: occurredAt,
     reference: `REF-${stepNo}`, source: 'nätägarens driftlogg 2027-01-12' })) form.set(k, v)
   return recordSwitchT24StepAction(form)
 }
-const seven = ['2027-01-12T09:00:00+01:00', '2027-01-12T09:10:00.5+01:00', '2027-01-12T10:00:00+01:00', '2027-01-12T12:00:00+01:00',
-  '2027-01-12T15:00:00+01:00', '2027-01-12T20:00:00+01:00', '2027-01-13T08:59:59.999999+01:00']
+// (EU) 2026/855 tabell III.1: de 24 timmarna gäller 1.13–1.15. Övriga steg har egna villkor.
+const seven = ['2027-01-12T09:00:00+01:00', '2027-01-12T09:10:00.5+01:00', '2027-01-13T08:59:59.999999+01:00', '2027-01-13T09:30:00+01:00',
+  '2027-01-13T09:31:00+01:00', '2027-02-01T00:00:00+01:00', '2027-02-01T08:00:00+01:00']
 
 describe('J01 registrering av tekniska steg på bytessidan', () => {
   it('stegen sparas med ursprunglig tid för bolagets eget byte och visas på sidan med arbetsdagens källa', async () => {
@@ -143,10 +147,10 @@ describe('J01 registrering av tekniska steg på bytessidan', () => {
       workingDayVerified: true, status: 'within', missingSteps: [] })
     expect(T24_WORKING_DAY_SOURCE).toContain('1930:173')
     expect(observed!.steps.map(s => s.occurred_at)).toEqual(seven)
-    const html = renderToStaticMarkup(SwitchT24Panel({ companyId: A, switchRequestId: switchId, hasOwnZ03: true, canRecord: true, observed: await readSwitchT24Observation(A, switchId, true) }))
+    const html = renderToStaticMarkup(SwitchT24Panel({ companyId: A, switchRequestId: switchId, originalMessageId: await z03Of(switchId), canRecord: true, observed: await readSwitchT24Observation(A, switchId, true) }))
     expect(html).toContain('2027-01-13T08:59:59.999999+01:00')
     expect(html).toContain('Arbetsdag enligt: Lag (1930:173) 2 §')
-    expect(html).toContain('Stegen 1.13–1.19 slutfördes inom 24 timmar.')
+    expect(html).toContain('Stegen 1.13–1.15 slutfördes inom 24 timmar.')
     expect(html).not.toContain('Registrera steg')
     const audit = (await db().query<{ entity_type: string; actor_user_id: string }>(
       `SELECT entity_type, actor_user_id FROM audit_logs WHERE company_id=$1 ORDER BY entity_type`, [A])).rows
@@ -163,10 +167,10 @@ describe('J01 registrering av tekniska steg på bytessidan', () => {
       return observeSwitchT24ForSwitch(A, switchId)
     }
     expect((await run(seven))?.status).toBe('within')
-    expect((await run([...seven.slice(0, 6), '2027-01-13T09:00:00.000001+01:00']))?.status).toBe('late')
-    // Fredag 15 januari till lördag 16 januari 2027: sista steget på en lördag.
-    const weekend = ['2027-01-15T12:00:00+01:00', '2027-01-15T12:10:00+01:00', '2027-01-15T13:00:00+01:00', '2027-01-15T14:00:00+01:00',
-      '2027-01-15T15:00:00+01:00', '2027-01-15T20:00:00+01:00', '2027-01-16T08:00:00+01:00']
+    expect((await run([...seven.slice(0, 2), '2027-01-13T09:00:00.000001+01:00', ...seven.slice(3)]))?.status).toBe('late')
+    // Fredag 15 januari till lördag 16 januari 2027: beskedet på en lördag.
+    const weekend = ['2027-01-15T12:00:00+01:00', '2027-01-15T12:10:00+01:00', '2027-01-16T08:00:00+01:00', '2027-01-16T08:10:00+01:00',
+      '2027-01-16T08:20:00+01:00', '2027-01-16T08:30:00+01:00', '2027-01-16T08:40:00+01:00']
     expect(await run(weekend)).toMatchObject({ status: 'investigate', workingDayVerified: false })
     // Trettondedag jul 2027 (onsdag) är en helgdag.
     expect(await run(seven.map(at => at.replace('2027-01-12', '2027-01-06').replace('2027-01-13', '2027-01-07'))))
@@ -174,7 +178,7 @@ describe('J01 registrering av tekniska steg på bytessidan', () => {
     // 2031 ligger utanför kalenderns år: ingen källa avgör dagen.
     expect(await run(seven.map(at => at.replace('2027-01-12', '2031-01-14').replace('2027-01-13', '2031-01-15'))))
       .toMatchObject({ status: 'investigate', workingDayVerified: false })
-    const html = renderToStaticMarkup(SwitchT24Panel({ companyId: A, switchRequestId: 'x', hasOwnZ03: true, canRecord: false,
+    const html = renderToStaticMarkup(SwitchT24Panel({ companyId: A, switchRequestId: 'x', originalMessageId: 'x', canRecord: false,
       observed: await run(weekend.map(at => at.replace('2027-01-15', '2027-02-19').replace('2027-01-16', '2027-02-20'))) }))
     expect(html).toContain('Minst ett steg ligger inte på en vardag enligt kalendern')
   }, 30_000)
@@ -198,9 +202,9 @@ describe('J01 registrering av tekniska steg på bytessidan', () => {
     const switchId = await ownSwitch()
     await step(switchId, 13, seven[0])
     await expect(step(switchId, 13, seven[1])).rejects.toThrow()
-    const first = await ensureSwitchT24Process(A, switchId, actor)
-    expect(await ensureSwitchT24Process(A, switchId, actor)).toBe(first)
-    const html = renderToStaticMarkup(SwitchT24Panel({ companyId: A, switchRequestId: switchId, hasOwnZ03: true, canRecord: true, observed: await readSwitchT24Observation(A, switchId, true) }))
+    const first = await ensureSwitchT24Process(A, switchId, await z03Of(switchId), actor)
+    expect(await ensureSwitchT24Process(A, switchId, await z03Of(switchId), actor)).toBe(first)
+    const html = renderToStaticMarkup(SwitchT24Panel({ companyId: A, switchRequestId: switchId, originalMessageId: await z03Of(switchId), canRecord: true, observed: await readSwitchT24Observation(A, switchId, true) }))
     expect(html).toContain('Steg saknas: 1.14, 1.15, 1.16, 1.17, 1.18, 1.19.')
     expect(html).toContain('Registrera steg')
     expect(html).not.toContain('<option value="13">')
@@ -233,7 +237,7 @@ describe('J01 registrering av tekniska steg på bytessidan', () => {
     await expect(step(switchA, 13, seven[0])).rejects.toThrow('Forbidden')
     guard.permissions = ['switching.write']
     expect((await db().query(`SELECT 1 FROM ediel_switch_t24_processes WHERE switch_request_id = $1`, [switchA])).rows).toHaveLength(0)
-    const html = renderToStaticMarkup(SwitchT24Panel({ companyId: A, switchRequestId: switchA, hasOwnZ03: true, canRecord: false, observed: await readSwitchT24Observation(A, switchA, true) }))
+    const html = renderToStaticMarkup(SwitchT24Panel({ companyId: A, switchRequestId: switchA, originalMessageId: await z03Of(switchA), canRecord: false, observed: await readSwitchT24Observation(A, switchA, true) }))
     expect(html).not.toContain('Registrera steg')
   })
 })

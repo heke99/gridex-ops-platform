@@ -1298,8 +1298,8 @@ export async function addCustomerContractEvent(input: {
     throw new Error("Bolag krävs för att registrera en avtalslivscykelhändelse.");
   }
   // G2-UPPSAGNING-2027 (J03, T26): leverantörens uppsägning i en uttagspunkt har en
-  // egen atomisk väg. Den kräver faktisk uppsägningstid med klockslag och skapar
-  // anmälan till systemansvarig med fristen ankrad i uppsägningen.
+  // egen atomisk väg. Den kräver faktisk uppsägningstid med klockslag och slaget av
+  // uppsägning, och skapar uppgiften för samma dag med fristen ankrad i uppsägningen.
   if (input.eventType === SUPPLIER_TERMINATION_WITHDRAWAL_EVENT) {
     const registration = await registerSupplierTerminationWithdrawal({
       companyId: input.companyId,
@@ -1315,6 +1315,23 @@ export async function addCustomerContractEvent(input: {
         typeof input.metadata?.termination_ground === "string"
           ? input.metadata.termination_ground
           : "",
+      kind:
+        input.metadata?.termination_kind === "rescission" ||
+        input.metadata?.termination_kind === "other"
+          ? input.metadata.termination_kind
+          : null,
+      disconnectionRequested:
+        typeof input.metadata?.disconnection_requested === "boolean"
+          ? input.metadata.disconnection_requested
+          : null,
+      disconnectedOn:
+        typeof input.metadata?.disconnected_on === "string"
+          ? input.metadata.disconnected_on
+          : null,
+      disconnectionSource:
+        typeof input.metadata?.disconnection_source === "string"
+          ? input.metadata.disconnection_source
+          : null,
       actorUserId: input.actorUserId ?? null,
     });
     return registration.event;

@@ -57,7 +57,8 @@ import type { CustomerContractRow } from '@/lib/customer-contracts/types'
 
 function form(values: Record<string, string>) {
   const data = new FormData()
-  for (const [key, value] of Object.entries({ customer_id: 'customer-a', customer_contract_id: 'contract-a', ...values })) data.set(key, value)
+  for (const [key, value] of Object.entries({ customer_id: 'customer-a', customer_contract_id: 'contract-a',
+    ...(values.event_type === 'supplier_termination_withdrawal' ? { termination_kind: 'other' } : {}), ...values })) data.set(key, value)
   return data
 }
 
@@ -75,7 +76,7 @@ describe('registrering av leverantörens uppsägning av uttagsavtal', () => {
     expect(io.tenantChecks).toBe(1)
     expect(io.events).toEqual([expect.objectContaining({
       companyId: 'company-a', customerContractId: 'contract-a', customerId: 'customer-a', actorUserId: 'staff-a',
-      eventType: 'supplier_termination_withdrawal', happenedAt: '2027-01-02T22:50:00.000Z', metadata: { supply_end_on: '2027-02-28', termination_ground: 'Flytt FL-3' },
+      eventType: 'supplier_termination_withdrawal', happenedAt: '2027-01-02T22:50:00.000Z', metadata: { termination_kind: 'other', supply_end_on: '2027-02-28', termination_ground: 'Flytt FL-3' },
     })])
   })
 
@@ -112,7 +113,7 @@ describe('registrering av leverantörens uppsägning av uttagsavtal', () => {
     expect(error?.message).toContain('tvistlösning utanför domstol')
     io.error = Error('supplier_termination_failed:supplier_termination_blocked:C01_provning_saknas')
     await expect(logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-04T09:00', termination_ground: 'G' })))
-      .rejects.toThrow('Registrera dagens prövning')
+      .rejects.toThrow('saknas för åtgärdsdagen 2027-01-04')
   }, 30_000)
 
   it('formuläret erbjuder leverantörens uppsägning med datum och klockslag', () => {

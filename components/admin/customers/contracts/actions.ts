@@ -56,8 +56,10 @@ import {
 } from '@/lib/pricing/commercialModel'
 import { isPriceArea, type PriceArea } from '@/lib/pricing/types'
 import { standardConsumptionVatPercent } from '@/lib/pricing/vat'
-import { currentStockholmCalendarDate, stockholmDateTimeInputToUtc, strictIsoDate } from '@/lib/time/stockholm'
-import { SUPPLIER_TERMINATION_WITHDRAWAL_EVENT } from '@/lib/customer-contracts/terminationGridNotice'
+import { currentStockholmCalendarDate, stockholmDateTimeInputToUtc, strictIsoDate, stockholmDateForInstant } from '@/lib/time/stockholm'
+import { rescissionActionDay, reviewDayText } from '@/lib/customer-legal/complaintReviewDay'
+import { REVIEW_CHANGE_TEXT } from '@/lib/customer-legal/reviewChangeText'
+import { correctSupplierTerminationKind, SUPPLIER_TERMINATION_WITHDRAWAL_EVENT } from '@/lib/customer-contracts/terminationGridNotice'
 import {
   CONTRACT_ENDED_BY_REQUIRED_MESSAGE,
   SUPPLIER_END_REQUIRES_TERMINATION_MESSAGE,
@@ -171,9 +173,9 @@ function buildCampaignSnapshot(input: {
  */
 async function requireContractEndedBy(formData: FormData, scope: { companyId: string; customerContractId: string }) {
   const endedBy = parseContractEndedBy(formData.get('ended_by'))
-  if (!endedBy) throw new Error(CONTRACT_ENDED_BY_REQUIRED_MESSAGE)
+  if (!endedBy) throw new ContractEventRefusal(CONTRACT_ENDED_BY_REQUIRED_MESSAGE)
   if (endedBy === 'supplier' && !(await hasSupplierTerminationWithdrawal(scope))) {
-    throw new Error(SUPPLIER_END_REQUIRES_TERMINATION_MESSAGE)
+    throw new ContractEventRefusal(SUPPLIER_END_REQUIRES_TERMINATION_MESSAGE)
   }
   return endedBy
 }
@@ -416,37 +418,20 @@ export async function logContractEventAction(formData: FormData) {
   await assertContractTenant({ companyId, customerId, contractId: customerContractId })
 
   if (eventType === SUPPLIER_TERMINATION_WITHDRAWAL_EVENT) {
-    // J03/T26: leverantörens uppsägning kräver faktisk tid med klockslag (svensk tid).
-    // Registreringstiden sätts av servern och hålls separat från uppsägningstiden.
-    const terminatedAtInput = getString(formData, 'terminated_at')
-    if (!terminatedAtInput) throw new Error('Ange när leverantören sade upp avtalet (datum och klockslag).')
-    const terminatedAt = stockholmDateTimeInputToUtc(terminatedAtInput, getString(formData, 'terminated_at_offset') || null)
-    const supplyEndOn = getString(formData, 'supply_end_on')
-    if (supplyEndOn) strictIsoDate(supplyEndOn, 'Leveransens slutdag')
-    // C01/C05: omständigheten som uppsägningen grundas på prövas mot klagomål och tvistlösning.
-    const terminationGround = getString(formData, 'termination_ground')
-    if (!terminationGround || terminationGround.length > 64) {
-      throw new Error('Ange den omständighet som uppsägningen grundas på (högst 64 tecken).')
-    }
     try {
-      await addCustomerContractEvent({
-        companyId,
-        customerContractId,
-        customerId,
-        eventType,
-        note,
-        happenedAt: terminatedAt,
-        metadata: { termination_ground: terminationGround, ...(supplyEndOn ? { supply_end_on: supplyEndOn } : {}) },
-        actorUserId: user.id,
-      })
+      await registerOrCorrectSupplierTermination(formData, { companyId, customerId, customerContractId, note, actorUserId: user.id })
     } catch (error) {
-      throw new Error(supplierTerminationMessage(error))
+      // Alla fel här inne är skrivna för användaren.
+      throw new ContractEventRefusal(error instanceof Error ? error.message : supplierTerminationMessage(error))
     }
     revalidatePath(`/admin/customers/${customerId}`)
     revalidatePath('/admin/operations/lagkrav')
     return
   }
 
+  if (['termination_kind', 'termination_correction_reason'].some((field) => getString(formData, field))) {
+    throw new ContractEventRefusal('Välj händelsetypen "Leverantören sade upp uttagsavtalet" för att registrera eller rätta uppsägningen. Inget har sparats.')
+  }
   const endedBy = eventType === 'terminated' ? await requireContractEndedBy(formData, { companyId, customerContractId }) : null
 
   await addCustomerContractEvent({
@@ -463,30 +448,131 @@ export async function logContractEventAction(formData: FormData) {
   revalidatePath(`/admin/customers/${customerId}`)
 }
 
+/** Ett nej som är skrivet för användaren. Formuläret visar texten; andra fel visas aldrig ordagrant i drift. */
+class ContractEventRefusal extends Error {}
+
+/** Avtalshändelsen för formuläret på kundkortet: ett nej kommer tillbaka som text och det ifyllda står kvar. */
+export async function saveContractEventAction(formData: FormData): Promise<{ status: 'saved' } | { status: 'invalid'; message: string }> {
+  try {
+    await logContractEventAction(formData)
+    return { status: 'saved' }
+  } catch (error) {
+    if (error instanceof ContractEventRefusal) return { status: 'invalid', message: error.message }
+    throw error
+  }
+}
+
+async function registerOrCorrectSupplierTermination(formData: FormData, scope: {
+  companyId: string; customerId: string; customerContractId: string; note: string | null; actorUserId: string
+}) {
+  const { companyId, customerId, customerContractId, note, actorUserId } = scope
+  const facts = supplierTerminationFacts(formData)
+  // Ett felvalt slag, en fel hävningsdag eller en uppgift som saknas rättas på den registrerade uppsägningen, med orsak.
+  const correctionReason = getString(formData, 'termination_correction_reason')
+  if (correctionReason) {
+    if (note || ['terminated_at', 'termination_ground'].some((field) => getString(formData, field))) {
+      throw new Error('En rättelse ändrar slag, sista leveransdag och svar om frånkoppling. Lämna uppsägningstid, omständighet och notering tomma.')
+    }
+    try {
+      await correctSupplierTerminationKind({ companyId, customerContractId, customerId, reason: correctionReason, actorUserId, ...facts })
+    } catch (error) {
+      throw new Error(supplierTerminationMessage(error))
+    }
+    return
+  }
+  // J03/T26: leverantörens uppsägning kräver faktisk tid med klockslag (svensk tid).
+  // Registreringstiden sätts av servern och hålls separat från uppsägningstiden.
+  const terminatedAtInput = getString(formData, 'terminated_at')
+  if (!terminatedAtInput) throw new Error('Ange när leverantören sade upp avtalet (datum och klockslag).')
+  const terminatedAt = stockholmDateTimeInputToUtc(terminatedAtInput, getString(formData, 'terminated_at_offset') || null)
+  // C01/C05: omständigheten som uppsägningen grundas på prövas mot klagomål och tvistlösning.
+  const terminationGround = getString(formData, 'termination_ground')
+  if (!terminationGround || terminationGround.length > 64) {
+    throw new Error('Ange den omständighet som uppsägningen grundas på (högst 64 tecken).')
+  }
+  try {
+    await addCustomerContractEvent({
+      companyId,
+      customerContractId,
+      customerId,
+      eventType: SUPPLIER_TERMINATION_WITHDRAWAL_EVENT,
+      note,
+      happenedAt: terminatedAt,
+      metadata: {
+        termination_ground: terminationGround,
+        termination_kind: facts.kind,
+        ...(facts.supplyEndOn ? { supply_end_on: facts.supplyEndOn } : {}),
+        ...(facts.disconnectionRequested === null ? {} : { disconnection_requested: facts.disconnectionRequested }),
+        ...(facts.disconnectedOn ? { disconnected_on: facts.disconnectedOn, disconnection_source: facts.disconnectionSource } : {}),
+      },
+      actorUserId,
+    })
+  } catch (error) {
+    // Prövningen görs på uppsägningsdagen. Vid hävning gäller den dygnet efter sista leveransdagen.
+    const terminationDay = stockholmDateForInstant(terminatedAt)
+    const rescission = facts.kind === 'rescission'
+    const actionOn = (rescission ? rescissionActionDay(facts.supplyEndOn) : null) ?? terminationDay
+    throw new Error(supplierTerminationMessage(error, { actionOn, assessed: `på uppsägningsdagen ${terminationDay}`, rescission }))
+  }
+}
+
+const DISCONNECTION_ANSWER_MESSAGE = 'Svara på om frånkoppling har begärts. Fyll bara i frånkopplingsdag och källa om svaret är ja.'
+const DISCONNECTION_DAY_MESSAGE = 'Ange den bekräftade dagen då anläggningen kopplades från, i dag eller tidigare, och varifrån uppgiften kommer. Utan bekräftad dag kan avtalet inte hävas efter en frånkoppling.'
+
+/** SV.07 och NY.13: slaget av uppsägning och, vid hävning, hävningsdagen och frågan om frånkoppling. */
+function supplierTerminationFacts(formData: FormData) {
+  const kind = getString(formData, 'termination_kind')
+  if (kind !== 'rescission' && kind !== 'other') throw new Error('Välj om uppsägningen är en hävning eller en annan uppsägning.')
+  const supplyEndOn = getString(formData, 'supply_end_on') || null
+  if (supplyEndOn) strictIsoDate(supplyEndOn, 'Leveransens slutdag')
+  if (kind === 'other') return { kind, supplyEndOn, disconnectionRequested: null, disconnectedOn: null, disconnectionSource: null } as const
+  if (!supplyEndOn) throw new Error('Ange hävningsdagen, alltså sista leveransdagen. Den ska vara i dag eller senare.')
+  const answer = getString(formData, 'disconnection_requested')
+  const disconnectedOn = getString(formData, 'disconnected_on') || null
+  const disconnectionSource = getString(formData, 'disconnection_source') || null
+  if ((answer !== 'yes' && answer !== 'no') || (answer === 'no' && (disconnectedOn || disconnectionSource))) throw new Error(DISCONNECTION_ANSWER_MESSAGE)
+  if (answer === 'yes' && (!disconnectedOn || !disconnectionSource || disconnectionSource.length > 300)) throw new Error(DISCONNECTION_DAY_MESSAGE)
+  if (disconnectedOn) strictIsoDate(disconnectedOn, 'Frånkopplingsdagen')
+  return { kind, supplyEndOn, disconnectionRequested: answer === 'yes', disconnectedOn, disconnectionSource } as const
+}
+
 const SUPPLIER_TERMINATION_MESSAGES: ReadonlyArray<readonly [string, string]> = [
   ['supplier_termination_requires_withdrawal_contract', 'Leverantörens uppsägning enligt anmälningskravet gäller bara avtal om uttag (förbrukning).'],
   ['supplier_termination_metering_point_required', 'Avtalet saknar mätpunkt i bolaget. Koppla uttagspunkten innan uppsägningen registreras.'],
-  ['supplier_termination_already_recorded', 'En annan uppsägningstid är redan registrerad för avtalet. Kontrollera den befintliga uppgiften.'],
+  ['supplier_termination_already_recorded', 'En annan uppsägningstid är redan registrerad för avtalet. Inget har ändrats. Kontrollera den befintliga uppgiften. Slag och sista leveransdag ändras med en orsak till rättelse.'],
   ['supplier_termination_after_registration', 'Uppsägningstiden kan inte ligga efter registreringen.'],
   ['supplier_termination_contract_not_in_company', 'Kundavtalet hittades inte för valt bolag.'],
   ['supplier_termination_ground_required', 'Ange den omständighet som uppsägningen grundas på.'],
+  ['supplier_termination_kind_required', 'Välj om uppsägningen är en hävning eller en annan uppsägning.'],
+  ['supplier_termination_end_required', 'Ange hävningsdagen, alltså sista leveransdagen. Den ska vara i dag eller senare.'],
+  ['supplier_termination_end_in_past', 'Hävningsdagen har passerat. Z08H kan inte sändas för en dag som har varit. Ange en hävningsdag som är i dag eller senare.'],
+  ['supplier_termination_disconnection_answer_required', DISCONNECTION_ANSWER_MESSAGE],
+  ['supplier_termination_disconnection_day_required', DISCONNECTION_DAY_MESSAGE],
+  ['supplier_termination_other_kind_recorded', 'Uppsägningen är redan registrerad med ett annat slag eller utan slag. Inget har ändrats. Rätta den med en orsak till rättelse.'],
+  ['supplier_termination_other_facts_recorded', 'Uppsägningen är redan registrerad med en annan sista leveransdag eller ett annat svar om frånkoppling. Inget har ändrats. Rätta den med en orsak till rättelse.'],
+  ['supplier_termination_ground_or_note_recorded', 'Uppsägningen är redan registrerad med en annan omständighet eller notering. Inget har ändrats. De uppgifterna kan inte ändras här.'],
+  ['supplier_termination_correction_forbidden', 'Du saknar behörighet att rätta uppsägningen i det här bolaget.'],
+  ['supplier_termination_correction_reason_required', 'Skriv varför den registrerade uppsägningen rättas.'],
+  ['supplier_termination_not_recorded', 'Avtalet har ingen registrerad uppsägning att rätta.'],
+  ['supplier_termination_z08h_sent', 'Z08H har redan sänts för uppsägningen, så nätföretaget har fått uppgiften. Uppsägningen kan därför inte rättas här.'],
+  ['supplier_termination_task_closed', 'Anmälan är redan registrerad. Uppsägningen kan inte rättas här.'],
+  ['NY13_anvisat_avtal', 'Kunden har en anvisad leverans. Ett anvisat avtal får inte hävas.'],
+  ['NY13_franskoppling_under_sex_manader', 'Det har gått mindre än sex månader sedan anläggningen kopplades från. Avtalet får inte hävas än.'],
+  ['NY13_franskopplingsdag_saknas', DISCONNECTION_DAY_MESSAGE],
   ['_klagomal_obesvarat', 'Omständigheten är föremål för ett obesvarat klagomål. Avtalet får inte sägas upp på den grunden.'],
   ['_tvistlosning_pagar', 'Omständigheten är föremål för tvistlösning utanför domstol. Avtalet får inte sägas upp på den grunden.'],
-  ['_provning_saknas', 'Registrera dagens prövning av klagomål och tvistlösning för omständigheten innan uppsägningen.'],
-  ['flera_oppna_avbrottsprovningar', 'Registrera dagens prövning av klagomål och tvistlösning för omständigheten innan uppsägningen.'],
-  ['_provning_avser_annan_atgardsdag', 'Prövningen ska gälla uppsägningsdagen.'],
-  ['_provning_inaktuell', 'Prövningen ska vara gjord på uppsägningsdagen.'],
   ['_provning_ofullstandig', 'Prövningen saknar underlag eller prövning av tillämplig lag.'],
   ['_provning_avser_annan_omstandighet', 'Prövningen gäller en annan omständighet än den uppsägningen grundas på.'],
   ['manuellt_beslut_saknas', 'Den som prövat omständigheten har inte beslutat att gå vidare.'],
+  ...Object.entries(REVIEW_CHANGE_TEXT),
 ]
 
-function supplierTerminationMessage(error: unknown): string {
+function supplierTerminationMessage(error: unknown, days?: Parameters<typeof reviewDayText>[1]): string {
   const text = error instanceof Error ? error.message : ''
   // C01/C05-spärren kan ange flera hinder samtidigt; alla visas.
   const blocked = /supplier_termination_blocked:([A-Za-z0-9_,]+)/.exec(text)?.[1].split(',')
   if (blocked) {
-    const messages = blocked.map(gap => SUPPLIER_TERMINATION_MESSAGES.find(([code]) => gap.endsWith(code))?.[1])
+    const messages = blocked.map(gap => (days && reviewDayText(gap, days)) ?? SUPPLIER_TERMINATION_MESSAGES.find(([code]) => gap.endsWith(code))?.[1])
     if (messages.every(Boolean)) return [...new Set(messages)].join(' ')
     return 'Uppsägningen är spärrad tills omständigheten har prövats mot klagomål och tvistlösning.'
   }

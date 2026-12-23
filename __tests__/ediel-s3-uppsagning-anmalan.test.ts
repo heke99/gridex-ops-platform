@@ -7,8 +7,9 @@
 // syntetiska data; bara Supabase-transporten och den generiska avtalshändelsens
 // RPC (egen svit) är ersatta.
 // r443: C01, C05 (uppsägningen kräver omständighet och aktuell prövning av klagomål och tvist).
-// Prov: J03, PROV.A24, R10, R20. Ägarbeslut 2026-12-21: Ediel är standardkanal; en
-// annan kanal godtas bara när den uttryckligen godkänts för just den systemansvariga.
+// Prov: J03, PROV.A24, R10, R20. Här prövas annan uppsägning än hävning. SV.07 och NY.47: den anmäls
+// skriftligt, på en kontaktväg som godkänts för just det nätföretaget. Ediel är därför ingen kontaktväg.
+// Hävning med Z08H har egen svit (r4456-supplier-termination-same-day.test.ts).
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { DISCONNECTION_FRESHNESS_TABLES_SQL } from './helpers/disconnectionFreshnessTables'
@@ -23,7 +24,6 @@ import { addCustomerContractEvent } from '@/lib/customer-contracts/db'
 import {
   approveGridOwnerTerminationNoticeChannel,
   completeGridTerminationNotice,
-  EDIEL_TERMINATION_NOTICE_CHANNEL,
   listTerminationNoticeChannels,
   revokeGridOwnerTerminationNoticeChannel,
   evaluateGridTerminationNotice,
@@ -43,6 +43,8 @@ const ownerA = uid(41), ownerOther = uid(42), ownerPrivateB = uid(43)
 const siteA = uid(51)
 const actor = uid(5), platformAdmin = uid(6)
 const OWNER_A_EDIEL = '10001', OTHER_EDIEL = '20002', PRIVATE_B_EDIEL = '30003'
+/** Godkänd kontaktväg för nätägare A från före uppsägningen. */
+const channelA = uid(61), NOTICE_CONTENT = 'Syntetisk anmälan av uppsägningen'
 
 async function rpc(name: string, args: Row) {
   port.calls.push(name)
@@ -148,6 +150,18 @@ beforeAll(async () => {
   for (const file of ['20261223800000_complaint_block_review_all_users.sql', '20261223800100_supplier_termination_complaint_block.sql',
     '20261223810000_contract_terminated_initiator.sql'])
     await db().exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
+  // Uppsägningens slag och den skriftliga anmälan. Bevis för sänd Z08H finns inte i det här lilla schemat.
+  const sameDay = readFileSync('supabase/migrations/20261227100000_supplier_termination_same_day.sql', 'utf8')
+  for (const name of ['gridex_complaint_block_gaps_v2', 'gridex_complaint_block_gaps_v1', 'gridex_termination_notice_text_v1', 'gridex_apply_termination_kind_v1', 'gridex_record_supplier_termination_withdrawal_v3',
+    'gridex_set_termination_notice_responsible_v1', 'gridex_mark_termination_grid_notice_overdue_v1', 'gridex_complete_termination_grid_notice_v3']) {
+    const from = sameDay.search(new RegExp(`CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(`))
+    if (from < 0) throw Error(name)
+    const quote = /AS (\$_?\$)/.exec(sameDay.slice(from))![1]
+    await db().exec(sameDay.slice(from, sameDay.indexOf(`\n${quote};`, from) + quote.length + 2))
+    await db().exec(`REVOKE ALL ON FUNCTION public.${name} FROM PUBLIC; GRANT EXECUTE ON FUNCTION public.${name} TO service_role`)
+  }
+  await db().exec(`${sameDay.match(/^REVOKE EXECUTE ON FUNCTION public\.gridex_(?:record_supplier_termination_withdrawal|complete_termination_grid_notice)_v2.*;$/gm)!.join('\n')}
+    CREATE FUNCTION public.gridex_settle_rescission_notices_v1(p_checked_at timestamptz, p_limit integer) RETURNS jsonb LANGUAGE sql AS 'SELECT ''{"completed":0,"failed":0}''::jsonb'`)
   await db().query(`INSERT INTO grid_owners VALUES ($1,NULL,'Nätägare A',$2),($3,NULL,'Annan nätägare',$4),($5,$6,'Privat nätägare B',$7)`,
     [ownerA, OWNER_A_EDIEL, ownerOther, OTHER_EDIEL, ownerPrivateB, companyB, PRIVATE_B_EDIEL])
   await db().query(`INSERT INTO metering_points VALUES
@@ -168,6 +182,8 @@ beforeAll(async () => {
 afterAll(async () => { await db().close() })
 beforeEach(async () => {
   await db().exec('DELETE FROM customer_operation_tasks; DELETE FROM customer_contract_events; DELETE FROM grid_owner_termination_notice_channels; DELETE FROM customer_disconnection_reviews')
+  await db().query(`INSERT INTO grid_owner_termination_notice_channels (id, grid_owner_id, channel_type, address, evidence_reference, approved_by, approved_at)
+    VALUES ($1,$2,'email','anmalan@natagare-a.example.test','Avtal NA-2026-1',$3,'2026-12-01T10:00:00Z')`, [channelA, ownerA, platformAdmin])
   port.calls.length = 0
   port.genericEvents.length = 0
 })
@@ -195,14 +211,14 @@ const register = async (input: RegisterInput, options: { review?: boolean } = {}
   if (options.review !== false && Number.isFinite(Date.parse(input.terminatedAt)) && /T/.test(input.terminatedAt)) {
     await complaintReview(customerContractId, stockholmDay(input.terminatedAt))
   }
-  return registerSupplierTerminationWithdrawal({ companyId: companyA, customerContractId, customerId: customerA, actorUserId: actor, ground: GROUND, ...input })
+  return registerSupplierTerminationWithdrawal({ companyId: companyA, customerContractId, customerId: customerA, actorUserId: actor, ground: GROUND, kind: 'other', ...input })
 }
 
 // R10: lördag 2 januari 2027 kl. 23.50 svensk tid, registrerad 00.10 på söndagen.
 const R10 = { terminatedAt: '2027-01-02T23:50:00+01:00', registeredAt: '2027-01-03T00:10:00+01:00' }
 const receiptFor = (taskId: string, overrides: Partial<Parameters<typeof completeGridTerminationNotice>[0]> = {}) => ({
   companyId: companyA, taskId, notifiedAt: '2027-01-02T23:59:00+01:00', recordedAt: '2027-01-03T00:20:00+01:00',
-  channel: EDIEL_TERMINATION_NOTICE_CHANNEL, receiptReference: 'R10-kvitto', recipientEdielId: OWNER_A_EDIEL, actorUserId: actor, ...overrides,
+  channelId: channelA, content: NOTICE_CONTENT, receiptReference: 'R10-kvitto', recipientEdielId: OWNER_A_EDIEL, actorUserId: actor, ...overrides,
 })
 
 describe('T26-fristen ankras i den faktiska uppsägningen', () => {
@@ -280,11 +296,12 @@ describe('R10: uppsägning lördag 23.50 som registreras efter midnatt', () => {
   it('databasen avvisar en frist som ankrats i registreringsdagen', async () => {
     const plan = planGridTerminationNotice(R10.registeredAt)!
     await complaintReview(contractA, '2027-01-02')
-    const result = await rpc('gridex_record_supplier_termination_withdrawal_v2', {
+    const result = await rpc('gridex_record_supplier_termination_withdrawal_v3', {
       p_company_id: companyA, p_customer_contract_id: contractA, p_customer_id: customerA,
       p_terminated_at: R10.terminatedAt, p_registered_at: R10.registeredAt, p_due_at: plan.dueAt, p_rule_id: plan.ruleId,
       p_edition_hash: plan.editionHash, p_period_from: plan.periodFrom, p_period_mode: plan.lage,
       p_supply_end_on: null, p_note: null, p_ground: GROUND, p_actor_user_id: actor,
+      p_kind: 'other', p_disconnection_requested: null, p_disconnected_on: null, p_disconnection_source: null,
     })
     expect(result.error?.message).toMatch(/supplier_termination_invalid_input/)
     expect(await tasks()).toEqual([])
@@ -295,7 +312,7 @@ describe('R10: uppsägning lördag 23.50 som registreras efter midnatt', () => {
     const { taskId } = await register(R10)
     await expect(completeGridTerminationNotice(receiptFor(taskId!))).resolves.toEqual({ taskId, contractId: contractA, onTime: true })
     const [closed] = await tasks()
-    expect(closed).toMatchObject({ status: 'completed', metadata: { onTime: true, recipientEdielId: OWNER_A_EDIEL, channel: 'ediel', channelId: null, recordedBy: actor } })
+    expect(closed).toMatchObject({ status: 'completed', metadata: { onTime: true, recipientEdielId: OWNER_A_EDIEL, channel: 'email', channelId: channelA, noticeContent: NOTICE_CONTENT, recordedBy: actor } })
     expect(iso((closed.metadata as Row).notifiedAt)).toBe('2027-01-02T22:59:00.000Z')
     expect(iso((closed.metadata as Row).terminatedAt)).toBe('2027-01-02T22:50:00.000Z')
   })
@@ -322,7 +339,7 @@ describe('R10: uppsägning lördag 23.50 som registreras efter midnatt', () => {
   it('väljer aldrig Z08H och anropar bara uppsägningens egna funktioner', async () => {
     const { taskId } = await register(R10)
     await completeGridTerminationNotice(receiptFor(taskId!))
-    expect(new Set(port.calls)).toEqual(new Set(['gridex_record_supplier_termination_withdrawal_v2', 'gridex_complete_termination_grid_notice_v2']))
+    expect(new Set(port.calls)).toEqual(new Set(['gridex_record_supplier_termination_withdrawal_v3', 'gridex_complete_termination_grid_notice_v3']))
     expect(JSON.stringify([await tasks(), await events()])).not.toContain('Z08H')
     expect((await tasks())[0].metadata).toMatchObject({ externalCode: null })
   })
@@ -330,6 +347,7 @@ describe('R10: uppsägning lördag 23.50 som registreras efter midnatt', () => {
 
 describe('R20: oklar kanal ger omedelbar och beständig eskalering', () => {
   it('skapar uppgiften brådskande och eskalerad direkt, utan anmälningstid', async () => {
+    await db().exec('DELETE FROM grid_owner_termination_notice_channels')
     await register(R10)
     const [task] = await tasks()
     expect(task).toMatchObject({ status: 'open', priority: 'urgent', resolved_at: null })
@@ -341,13 +359,13 @@ describe('R20: oklar kanal ger omedelbar och beständig eskalering', () => {
   })
 
   it.each([
-    ['Intern kö', 'R20-1'],
+    ['Anmälan ligger i intern kö', 'R20-1'],
     ['internal queue', 'R20-2'],
-    ['E-post', 'Internt köbesked 17'],
-    ['Ediel', 'Anmälan köad'],
-  ])('avvisar internt köbesked som kvitto (%s / %s)', async (channel, receiptReference) => {
+    [NOTICE_CONTENT, 'Internt köbesked 17'],
+    [NOTICE_CONTENT, 'Anmälan köad'],
+  ])('avvisar internt köbesked som innehåll eller kvitto (%s / %s)', async (content, receiptReference) => {
     const { taskId } = await register(R10)
-    await expect(completeGridTerminationNotice(receiptFor(taskId!, { channel, receiptReference })))
+    await expect(completeGridTerminationNotice(receiptFor(taskId!, { content, receiptReference })))
       .rejects.toThrow(/termination_notice_internal_queue/)
     const [task] = await tasks()
     expect(task).toMatchObject({ status: 'open', priority: 'urgent' })
@@ -363,9 +381,9 @@ describe('R20: oklar kanal ger omedelbar och beständig eskalering', () => {
 
   it('bevakningen räknar från uppsägningen och lyfter uppgiften en gång', async () => {
     await register(R10)
-    expect(await watchGridTerminationNotices({ checkedAt: '2027-01-02T23:59:59+01:00' })).toEqual({ scanned: 0, overdue: 0, failed: 0 })
-    expect(await watchGridTerminationNotices({ checkedAt: '2027-01-03T00:20:00+01:00' })).toEqual({ scanned: 1, overdue: 1, failed: 0 })
-    expect(await watchGridTerminationNotices({ checkedAt: '2027-01-03T01:00:00+01:00' })).toEqual({ scanned: 0, overdue: 0, failed: 0 })
+    expect(await watchGridTerminationNotices({ checkedAt: '2027-01-02T23:59:59+01:00' })).toEqual({ settled: 0, scanned: 0, overdue: 0, failed: 0 })
+    expect(await watchGridTerminationNotices({ checkedAt: '2027-01-03T00:20:00+01:00' })).toEqual({ settled: 0, scanned: 1, overdue: 1, failed: 0 })
+    expect(await watchGridTerminationNotices({ checkedAt: '2027-01-03T01:00:00+01:00' })).toEqual({ settled: 0, scanned: 0, overdue: 0, failed: 0 })
     expect((await tasks())[0]).toMatchObject({ status: 'open', priority: 'urgent', metadata: { overdue: true } })
   })
 
@@ -374,7 +392,7 @@ describe('R20: oklar kanal ger omedelbar och beständig eskalering', () => {
       VALUES ($1,'grid_termination_notice','Äldre',$2,'high',$3) RETURNING id`, [companyA, '2027-01-04T22:59:59.999Z',
       { contractId: contractA, sourceEvent: 'terminated', anchor: 'UPPSAGNING_REGISTRERAD', registeredAt: '2027-01-04T09:15:00+01:00', gridOwnerEdielId: OWNER_A_EDIEL }])
     await expect(completeGridTerminationNotice(receiptFor(String(legacy.id), { notifiedAt: '2027-01-04T10:00:00+01:00', recordedAt: '2027-01-04T10:05:00+01:00' })))
-      .rejects.toThrow(/termination_notice_task_without_termination_time/)
+      .rejects.toThrow(/termination_notice_kind_missing/)
     expect((await tasks())[0]).toMatchObject({ status: 'open' })
   })
 
@@ -398,9 +416,10 @@ describe('PROV.A24: årsgränsen och upprepad registrering', () => {
   })
 
   it('registrering två gånger 5 januari kl. 16.20 ger exakt en öppen eskalerad uppgift före nattkörningen', async () => {
+    await db().exec('DELETE FROM grid_owner_termination_notice_channels')
     vi.useFakeTimers({ toFake: ['Date'] })
     const input = { companyId: companyA, customerContractId: contractA, customerId: customerA, actorUserId: actor,
-      eventType: 'supplier_termination_withdrawal' as const, happenedAt: '2027-01-05T16:20:00+01:00', metadata: { termination_ground: GROUND } }
+      eventType: 'supplier_termination_withdrawal' as const, happenedAt: '2027-01-05T16:20:00+01:00', metadata: { termination_ground: GROUND, termination_kind: 'other' } }
     await complaintReview(contractA, '2027-01-05')
     vi.setSystemTime(new Date('2027-01-05T16:21:00+01:00'))
     const first = await addCustomerContractEvent(input)
@@ -564,12 +583,12 @@ describe('C01/C05: leverantören säger inte upp på en omständighet med obesva
     const base = { companyId: companyA, customerContractId: contractA, customerId: customerA, actorUserId: actor,
       eventType: 'supplier_termination_withdrawal' as const, happenedAt: '2027-01-04T09:00:00+01:00' }
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-04T09:05:00+01:00') })
-    await expect(addCustomerContractEvent(base)).rejects.toThrow(/supplier_termination_ground_required/)
+    await expect(addCustomerContractEvent({ ...base, metadata: { termination_kind: 'other' } })).rejects.toThrow(/supplier_termination_ground_required/)
     await complaintReview(contractA, '2027-01-04', { complaint: 'unanswered' })
-    await expect(addCustomerContractEvent({ ...base, metadata: { termination_ground: GROUND } })).rejects.toThrow(blocked('C05_klagomal_obesvarat'))
+    await expect(addCustomerContractEvent({ ...base, metadata: { termination_ground: GROUND, termination_kind: 'other' } })).rejects.toThrow(blocked('C05_klagomal_obesvarat'))
     await nothingWritten()
     await complaintReview(contractA, '2027-01-04', { complaint: 'answered' })
-    await expect(addCustomerContractEvent({ ...base, metadata: { termination_ground: GROUND } }))
+    await expect(addCustomerContractEvent({ ...base, metadata: { termination_ground: GROUND, termination_kind: 'other' } }))
       .resolves.toMatchObject({ event_type: 'supplier_termination_withdrawal' })
   }, 30_000)
 
@@ -580,6 +599,13 @@ describe('C01/C05: leverantören säger inte upp på en omständighet med obesva
       p_edition_hash: null, p_period_from: null, p_period_mode: null, p_supply_end_on: null, p_note: null, p_actor_user_id: actor,
     })
     expect(result.error?.message).toMatch(/permission denied/)
+    // SV.07: v2 frågade inte efter slaget av uppsägning.
+    const v2 = await rpc('gridex_record_supplier_termination_withdrawal_v2', {
+      p_company_id: companyA, p_customer_contract_id: contractA, p_customer_id: customerA,
+      p_terminated_at: C05_AT.terminatedAt, p_registered_at: C05_AT.registeredAt, p_due_at: null, p_rule_id: null,
+      p_edition_hash: null, p_period_from: null, p_period_mode: null, p_supply_end_on: null, p_note: null, p_ground: GROUND, p_actor_user_id: actor,
+    })
+    expect(v2.error?.message).toMatch(/permission denied/)
     await nothingWritten()
   }, 30_000)
 })
@@ -613,7 +639,8 @@ describe('behörighet', () => {
   })
 })
 
-describe('T26-kanal: Ediel är standard, annan kanal bara när den godkänts för nätägaren', () => {
+describe('T26-kanal: bara en kontaktväg som godkänts för nätägaren', () => {
+  beforeEach(async () => { await db().exec('DELETE FROM grid_owner_termination_notice_channels') })
   const approve = (overrides: Partial<Parameters<typeof approveGridOwnerTerminationNoticeChannel>[0]> = {}) =>
     approveGridOwnerTerminationNoticeChannel({
       gridOwnerId: ownerA, channelType: 'email', address: 'anmalan@natagare-a.example.test',
@@ -621,16 +648,11 @@ describe('T26-kanal: Ediel är standard, annan kanal bara när den godkänts fö
     })
   const openTask = async () => (await tasks())[0]
 
-  it('godtar Ediel med systemansvarigs Ediel-ID och kvittoreferens', async () => {
+  // SV.07, NY.47: annan uppsägning anmäls skriftligt, så Ediel är ingen kontaktväg. Kontaktvägen är ett id, aldrig fri text.
+  it.each(['Ediel', 'E-post', 'anmalan@natagare-a.example.test', 'Portal', uid(999)])('avvisar kanal %s som inte är godkänd', async (channelId) => {
     const { taskId } = await register(R10)
-    await expect(completeGridTerminationNotice(receiptFor(taskId!, { channel: 'Ediel' }))).resolves.toMatchObject({ onTime: true })
-    expect((await openTask()).metadata).toMatchObject({ channel: 'ediel', channelId: null, channelAddress: null, receiptReference: 'R10-kvitto' })
-  })
-
-  it.each(['E-post', 'anmalan@natagare-a.example.test', 'Portal', uid(999)])('avvisar kanal %s som inte är godkänd', async (channel) => {
-    const { taskId } = await register(R10)
-    await expect(completeGridTerminationNotice(receiptFor(taskId!, { channel })))
-      .rejects.toThrow(/termination_notice_channel_not_approved/)
+    await expect(completeGridTerminationNotice(receiptFor(taskId!, { channelId })))
+      .rejects.toThrow(/termination_notice_channel_not_approved|invalid input syntax for type uuid/)
     expect(await openTask()).toMatchObject({ status: 'open', priority: 'urgent' })
     expect((await openTask()).metadata).not.toHaveProperty('notifiedAt')
   })
@@ -644,11 +666,11 @@ describe('T26-kanal: Ediel är standard, annan kanal bara när den godkänts fö
     await expect(approve()).resolves.toMatchObject({ result: 'existing', channel: { id: approved.channel.id } })
 
     const other = await register({ ...R10, customerContractId: contractOther })
-    await expect(completeGridTerminationNotice(receiptFor(other.taskId!, { channel: approved.channel.id, recipientEdielId: OTHER_EDIEL })))
+    await expect(completeGridTerminationNotice(receiptFor(other.taskId!, { channelId: approved.channel.id, recipientEdielId: OTHER_EDIEL })))
       .rejects.toThrow(/termination_notice_channel_not_approved/)
 
     const own = await register(R10)
-    await expect(completeGridTerminationNotice(receiptFor(own.taskId!, { channel: approved.channel.id }))).resolves.toMatchObject({ onTime: true })
+    await expect(completeGridTerminationNotice(receiptFor(own.taskId!, { channelId: approved.channel.id }))).resolves.toMatchObject({ onTime: true })
     const closed = (await tasks()).find((task) => task.id === own.taskId)!
     expect(closed).toMatchObject({ status: 'completed', metadata: {
       channel: 'email', channelId: approved.channel.id, channelAddress: 'anmalan@natagare-a.example.test',
@@ -666,11 +688,11 @@ describe('T26-kanal: Ediel är standard, annan kanal bara när den godkänts fö
       VALUES ($1,'portal','https://portal.natagare-a.example.test','Beslut 2027-01-03',$2,'2027-01-03T00:00:00+01:00') RETURNING id`, [ownerA, platformAdmin])
     const { taskId } = await register(R10)
     // Anmälan 23.59 lördag; godkännandet kom 00.00 söndag.
-    await expect(completeGridTerminationNotice(receiptFor(taskId!, { channel: String(late.id) })))
+    await expect(completeGridTerminationNotice(receiptFor(taskId!, { channelId: String(late.id) })))
       .rejects.toThrow(/termination_notice_channel_not_approved/)
     // Samma kanal godtas för en anmälan efter godkännandet (registrerad som sen).
     await expect(completeGridTerminationNotice(receiptFor(taskId!, {
-      channel: String(late.id), notifiedAt: '2027-01-03T00:05:00+01:00', recordedAt: '2027-01-03T00:20:00+01:00',
+      channelId: String(late.id), notifiedAt: '2027-01-03T00:05:00+01:00', recordedAt: '2027-01-03T00:20:00+01:00',
     }))).resolves.toMatchObject({ onTime: false })
 
     await db().exec('DELETE FROM customer_operation_tasks; DELETE FROM customer_contract_events')
@@ -681,7 +703,7 @@ describe('T26-kanal: Ediel är standard, annan kanal bara när den godkänts fö
     await expect(revokeGridOwnerTerminationNoticeChannel({ gridOwnerId: ownerA, channelId: revoked.channel.id, actorUserId: platformAdmin }))
       .resolves.toMatchObject({ id: revoked.channel.id, revoked_by: platformAdmin })
     const again = await register(R10)
-    await expect(completeGridTerminationNotice(receiptFor(again.taskId!, { channel: revoked.channel.id })))
+    await expect(completeGridTerminationNotice(receiptFor(again.taskId!, { channelId: revoked.channel.id })))
       .rejects.toThrow(/termination_notice_channel_not_approved/)
     expect(await listTerminationNoticeChannels([ownerA])).toEqual([expect.objectContaining({ id: String(late.id) })])
   })
@@ -689,9 +711,7 @@ describe('T26-kanal: Ediel är standard, annan kanal bara när den godkänts fö
   it('avvisar fortfarande interna köbesked, även med en godkänd kanal', async () => {
     const approved = await approve()
     const { taskId } = await register(R10)
-    await expect(completeGridTerminationNotice(receiptFor(taskId!, { channel: approved.channel.id, receiptReference: 'Anmälan köad i utkorgen' })))
-      .rejects.toThrow(/termination_notice_internal_queue/)
-    await expect(completeGridTerminationNotice(receiptFor(taskId!, { channel: 'Intern kö' })))
+    await expect(completeGridTerminationNotice(receiptFor(taskId!, { channelId: approved.channel.id, receiptReference: 'Anmälan köad i utkorgen' })))
       .rejects.toThrow(/termination_notice_internal_queue/)
     // Ett internt köbesked kan inte heller godkännas som kanal.
     await expect(approve({ channelType: 'other', address: 'Intern kö för nätanmälan' })).rejects.toThrow(/termination_notice_channel_invalid/)
@@ -701,10 +721,10 @@ describe('T26-kanal: Ediel är standard, annan kanal bara när den godkänts fö
   it('avvisar annat bolag och en kanal som godkänts för ett annat bolags nätägare', async () => {
     const privateB = await approve({ gridOwnerId: ownerPrivateB, address: 'anmalan@natagare-b.example.test' })
     const { taskId } = await register(R10)
-    await expect(completeGridTerminationNotice(receiptFor(taskId!, { channel: privateB.channel.id })))
+    await expect(completeGridTerminationNotice(receiptFor(taskId!, { channelId: privateB.channel.id })))
       .rejects.toThrow(/termination_notice_channel_not_approved/)
     const ownA = await approve()
-    await expect(completeGridTerminationNotice(receiptFor(taskId!, { companyId: companyB, channel: ownA.channel.id })))
+    await expect(completeGridTerminationNotice(receiptFor(taskId!, { companyId: companyB, channelId: ownA.channel.id })))
       .rejects.toThrow(/termination_notice_task_not_in_company/)
     expect(await openTask()).toMatchObject({ status: 'open', company_id: companyA })
   })

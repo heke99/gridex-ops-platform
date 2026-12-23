@@ -8,54 +8,15 @@
 // inte styrka sin egen utgångspunkt.
 //
 // Prövningen är intern. Den skickar inget och ändrar varken bytet eller utskicket.
-import { z } from 'zod'
 import { switchTimeline } from '@/lib/ediel/rulebook/r443'
 import { getRule } from '@/lib/ediel/rules/registry'
 import { shiftToBusinessDay } from '@/lib/ediel/rules/calendar/sfs1930_173'
 import { recordRuleReview, reviewRpc, type RuleReviewStatus } from '@/lib/ediel/reviews/ruleReviewStore'
-import { unbSenderInstant } from '@/lib/ediel/sla/createAckTimers'
-import { instantMicros } from '@/lib/time/instantMicros'
+import { watchSwitchT24 } from '@/lib/ediel/operations/switchT24Watch'
+import { micros, provenReception, readZ03lEvidence, receptionFrom, type Z03lEvidence } from '@/lib/ediel/operations/z03lEvidence'
 import { addCalendarDays, stockholmDateForInstant, stockholmLocalToUtc } from '@/lib/time/stockholm'
 
-const receipt = z.object({ id: z.string().uuid(), family: z.enum(['CONTRL', 'APERAK']), outcome: z.string().nullable(),
-  receivedAt: z.string(), rawPayload: z.string().nullable() })
-const confirmation = z.object({ id: z.string().uuid(), receivedAt: z.string(), rawPayload: z.string().nullable() })
-const evidence = z.object({
-  sentAt: z.string().nullable(), withdrawn: z.boolean(), meteringPointId: z.string().uuid().nullable(),
-  environment: z.enum(['test', 'production']).nullable(), originalMessageId: z.string().uuid().nullable(),
-  receipts: z.array(receipt), confirmations: z.array(confirmation),
-})
-export type Z03lEvidence = z.infer<typeof evidence>
-export type Z03lReception = { at: string, basis: 'receipt_declared' | 'receipt_arrival', messageId: string }
-
-const micros = (at: string) => {
-  const value = instantMicros(at)
-  if (value === null) throw new Error('z03l_deadline_time_invalid')
-  return value
-}
-
-/** Senaste styrkta tidpunkt då nätföretaget hade tagit emot Z03L, enligt en kvittens. */
-function receptionFrom(sentAt: string, row: { id: string, receivedAt: string, rawPayload: string | null }): Z03lReception | null {
-  if (micros(row.receivedAt) < micros(sentAt)) return null
-  const declared = unbSenderInstant(row.rawPayload)
-  // UNB har minutprecision. En minut som började före sändningen räknas från sändningen.
-  if (declared && micros(declared) <= micros(row.receivedAt) && micros(declared) + BigInt(60_000_000) > micros(sentAt)) {
-    return { at: micros(declared) < micros(sentAt) ? sentAt : declared, basis: 'receipt_declared', messageId: row.id }
-  }
-  return { at: row.receivedAt, basis: 'receipt_arrival', messageId: row.id }
-}
-
-export function provenReception(input: Z03lEvidence): Z03lReception | null {
-  if (!input.sentAt) return null
-  const found = input.receipts.map(row => receptionFrom(input.sentAt!, row)).filter(row => row !== null)
-  return found.sort((a, b) => (micros(a.at) < micros(b.at) ? -1 : 1)).at(0) ?? null
-}
-
-export async function readZ03lEvidence(companyId: string, requestId: string): Promise<Z03lEvidence | null> {
-  const { data, error } = await reviewRpc('gridex_z03l_reception_v1', { p_company_id: companyId, p_request_id: requestId })
-  if (error) throw error
-  return data === null || data === undefined ? null : evidence.parse(data)
-}
+export { provenReception, readZ03lEvidence, type Z03lEvidence, type Z03lReception } from '@/lib/ediel/operations/z03lEvidence'
 
 /** T05: EIFS 2025:1 11 kap. 6 §. Längden är registrets dagsperiod för samma paragraf. */
 function threeDayDeadline(receivedAt: string) {
@@ -132,6 +93,10 @@ export type Z03lWatchResult = { reviewed: number, changed: number, late: number,
 /** Prövar och sparar T25, T05 och KQ7 för varje Z03L som inte är slutprövad. */
 export async function watchZ03lDeadlines(input: { checkedAt?: string, limit?: number } = {}): Promise<Z03lWatchResult> {
   const checkedAt = input.checkedAt ?? new Date().toISOString()
+  // T24 har egna kandidater och prövas för sig. Ett fel där stoppar inte de här tre, och tvärtom.
+  await watchSwitchT24({ ...input, checkedAt }).catch((cause: unknown) => {
+    console.warn('[switch-t24] Bevakningen kunde inte köras', cause instanceof Error ? cause.message : (cause as { code?: string } | null)?.code)
+  })
   const { data, error } = await reviewRpc('gridex_z03l_deadline_candidates_v1', { p_checked_at: checkedAt, p_limit: input.limit ?? 100 })
   if (error) throw error
   const result: Z03lWatchResult = { reviewed: 0, changed: 0, late: 0, failed: 0 }

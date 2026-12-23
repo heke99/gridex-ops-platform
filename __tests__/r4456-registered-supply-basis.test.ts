@@ -552,19 +552,18 @@ describe('Z08H', () => {
     expect(await reviewed(prepare, options)).toEqual({ status: 'held', companyId: A.company, artifactId: expect.any(String), missing })
   })
 
-  it('den riktiga registreringen på avtalet räcker först när slutdag och slag är angivna', async () => {
+  it('den riktiga registreringen på avtalet räcker bara för en hävning med slutdag', async () => {
     const supply = await seedRunningSupply(db, A)
     await consumptionGround()
     await db.exec('savepoint recorded')
-    await recordTermination(db, A, null)
-    const artifact = await must(archiveRescission(db, A, supply, lastDay))
-    expect(await must(reviewRescission(db, A, artifact))).toMatchObject({ status: 'held', missing: ['registered_rescission_kind_missing', 'registered_rescission_end_day_missing'] })
+    await expect(recordTermination(db, A, null)).rejects.toThrow('supplier_termination_end_required')
     await db.exec('rollback to savepoint recorded')
-    const { event } = await recordTermination(db, A, lastDay)
+    await recordTermination(db, A, lastDay, 'other')
+    const artifact = await must(archiveRescission(db, A, supply, lastDay))
+    expect(await must(reviewRescission(db, A, artifact))).toMatchObject({ status: 'held', missing: ['registered_rescission_other_termination'] })
+    await db.exec('rollback to savepoint recorded')
+    await recordTermination(db, A, lastDay)
     const second = await must(archiveRescission(db, A, supply, lastDay))
-    expect(await must(reviewRescission(db, A, second))).toMatchObject({ status: 'held', missing: ['registered_rescission_kind_missing'] })
-    // Slaget skrivs av registreringen från och med del 1.4.
-    await tamper(`update public.customer_contract_events set metadata = metadata || '{"termination_kind":"rescission"}' where id = $1`, [event.id])
     expect(await must(reviewRescission(db, A, second))).toMatchObject({ status: 'authorized', missing: [] })
   })
 

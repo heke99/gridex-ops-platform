@@ -303,7 +303,7 @@ describe('granskningen av ett hävningsunderlag', () => {
 })
 
 it.each([
-  ['registered_rescission_end_day_missing', 'saknar sista leveransdag. Fyll i leveransens slutdag'], ['registered_rescission_clause_attestation_required', 'intyga på vilken sida'], ['registered_rescission_termination_missing', '"Leverantören sade upp uttagsavtalet"'],
+  ['registered_rescission_end_day_missing', 'saknar sista leveransdag. Rätta den registrerade uppsägningen'], ['registered_rescission_clause_attestation_required', 'intyga på vilken sida'], ['registered_rescission_termination_missing', '"Leverantören sade upp uttagsavtalet"'],
   ['actual_original_legal_source_clause_required', 'finns inte ordagrant i originalet'], ['registered_brp_revoked', 'är återkallad'], ['current_signed_brp_agreement', 'inte signerat'],
 ])('%s har en egen text som säger vad som behövs', (code, text) => {
   expect(registeredBasisText([code])).toContain(text)

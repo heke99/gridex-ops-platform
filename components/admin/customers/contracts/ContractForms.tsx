@@ -1,6 +1,7 @@
 // components/admin/customers/contracts/ContractForms.tsx
 import Link from "next/link";
 import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
+import { SupplierTerminationKindFields } from "@/components/admin/customers/contracts/SupplierTerminationKindFields";
 import type { OutboundRequestRow } from "@/lib/cis/types";
 import type {
   ContractOfferRow,
@@ -42,7 +43,7 @@ import {
 import {
   createContractAction,
   createContractFromOfferAction,
-  logContractEventAction,
+  saveContractEventAction,
 } from "./actions";
 import { saveContractWithFeedbackAction } from "@/app/admin/customers/[id]/contracts/[contractId]/signature/actions";
 
@@ -938,10 +939,8 @@ export function EditContractForm({
         </div>
       </ContractEditFeedbackForm>
 
-      <form
-        action={logContractEventAction}
-        className="mt-4 space-y-3 border-t border-slate-200 pt-4 "
-      >
+      <div className="mt-4 border-t border-slate-200">
+      <ContractEditFeedbackForm action={saveContractEventAction} savedMessage="Händelsen har sparats.">
         <input type="hidden" name="customer_id" value={customerId} />
         <input type="hidden" name="customer_contract_id" value={contract.id} />
 
@@ -987,8 +986,10 @@ export function EditContractForm({
           </legend>
           <p className="text-sm text-slate-600 md:col-span-3">
             Gäller bara när vi som leverantör säger upp avtalet. Ange när uppsägningen faktiskt gjordes; registreringstiden sparas separat.
-            Anmälan till systemansvarig ska göras samma dag och följs upp under Lagkrav.
+            Från den 1 januari 2027 anmäls hävning till nätföretaget med Z08H samma dag, och annan uppsägning skriftligt samma dag. Båda följs upp under Lagkrav.
+            Det här gäller förbrukning. Ett produktionsavtal avslutas aldrig med Z08H, utan med nätföretagets Z05L eller egen Z09D.
           </p>
+          <SupplierTerminationKindFields className={inputClassName()} />
           <Field label="Uppsägningstid (svensk tid)">
             <input
               type="datetime-local"
@@ -1004,14 +1005,6 @@ export function EditContractForm({
               <option value="60">Vintertid (UTC+1)</option>
             </select>
           </Field>
-          <Field label="Leveransens slutdag (valfri)">
-            <input
-              type="date"
-              name="supply_end_on"
-              defaultValue=""
-              className={inputClassName()}
-            />
-          </Field>
           <Field label="Omständighet som uppsägningen grundas på">
             <input
               type="text"
@@ -1021,9 +1014,19 @@ export function EditContractForm({
               className={inputClassName()}
             />
           </Field>
+          <Field label="Orsak till rättelse (bara när en registrerad uppsägning ska rättas)">
+            <input type="text" name="termination_correction_reason" maxLength={2000} defaultValue="" className={inputClassName()} />
+          </Field>
+          <p className="text-sm text-slate-600 md:col-span-3">
+            Rättelse: har uppsägningen fel slag eller fel sista leveransdag, eller saknas uppgiften, fyll i slag, sista leveransdag och svar om frånkoppling på nytt och skriv orsaken.
+            Lämna uppsägningstid, omständighet och notering tomma. De gamla uppgifterna står kvar i loggen. När Z08H har sänts går det inte att rätta.
+          </p>
+          <p className="text-sm text-slate-600 md:col-span-3">
+            Har anläggningen kopplats från måste det ha gått minst sex månader från frånkopplingsdagen innan avtalet hävs. Ett anvisat avtal får inte hävas.
+          </p>
           <p className="text-sm text-slate-600 md:col-span-3">
             Avtalet får inte sägas upp på en omständighet som är föremål för ett obesvarat klagomål eller tvistlösning utanför domstol.
-            Registrera prövningen av omständigheten samma dag under Hävningsunderlag; ange samma omständighet här.
+            Registrera prövningen av omständigheten på uppsägningsdagen under Hävningsunderlag, innan du sparar här. Ange samma omständighet på båda ställena.
           </p>
         </fieldset>
 
@@ -1041,7 +1044,8 @@ export function EditContractForm({
             Lägg till händelse
           </button>
         </div>
-      </form>
+      </ContractEditFeedbackForm>
+      </div>
     </details>
   );
 }
