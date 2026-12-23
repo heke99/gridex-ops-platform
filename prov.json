@@ -1,23 +1,9 @@
 {
- "sha": "9b382038b2fabd558f8e7236e0ddfd2f99f6597b",
+ "sha": "fe30cbb1ee3a5ccdc9b19425aa84e76d67ba6f15",
  "shards": 2,
  "typecheck": true,
- "files": [
-  "__tests__/ediel-at-z02l-z02lk-supplier-profile.test.ts",
-  "__tests__/ediel-canonical-ack.test.ts",
-  "__tests__/ediel-db01-current-write-api-observation.test.ts",
-  "__tests__/ediel-db01-native-source-basis.test.ts",
-  "__tests__/ediel-e2e-08-fullmakt-identitet.test.ts",
-  "__tests__/ediel-prodat-grey-fields.test.ts",
-  "__tests__/ediel-prodat-z04-persisted-ack.test.ts",
-  "__tests__/ediel-received-z02-end-user-address-context.test.ts",
-  "__tests__/ediel-received-z02-end-user-address-runtime.test.ts",
-  "__tests__/ediel-s1e-identity-sql-twin-sql.test.ts",
-  "__tests__/ediel-z02-held-history-producer.test.ts",
-  "__tests__/r4456-inbound-aperak-27-whole-message.test.ts",
-  "__tests__/r4456-z02-end-user-country-sql.test.ts"
- ],
+ "files": [],
  "native": [
-  "scripts/ediel-at-z02-supplier-native.test.ts"
+  "scripts/ediel-z05-rejected-sequence-mail-native.test.ts"
  ]
 }
