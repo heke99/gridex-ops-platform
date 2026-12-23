@@ -1,6 +1,6 @@
-// r4456: GR.20
-// A received Z02 without the end user's country (field 316) is applied like a complete one. The
-// gate function runs from the migration text on the full schema, on a copy of the job table so
+// r4456: GR.08, GR.20
+// A received Z02 with a missing, empty, blank or wrong country (field 237 or 316) is applied like a
+// complete one. The gate function runs from the migration text on the full schema, on a copy of the job table so
 // that only this gate decides. All identities are synthetic.
 import {readFileSync} from 'node:fs'
 import type {PGlite} from '@electric-sql/pglite'
@@ -32,7 +32,16 @@ const attach=()=>db.exec(`drop trigger if exists gate on z02_jobs;create trigger
  for each row execute function public.gridex_gate_inbound_z02_required_payload();
  alter table z02_jobs enable always trigger gate`)
 const withoutCountry=(raw:string)=>raw.replace("Teststad++12345+SE'NAD+IT","Teststad++12345'NAD+IT")
-const rights=async()=>(await db.query(`select proacl::text acl,prosecdef,proconfig from pg_proc where oid='public.gridex_gate_inbound_z02_required_payload'::regproc`)).rows[0]
+// The country is the last element of NAD+UD (316) and of NAD+IT (237).
+const country=(raw:string,party:'UD'|'IT',ending:string)=>raw.replace(new RegExp(`(NAD\\+${party}\\+[^']*\\+12345)\\+SE'`),(_,start:string)=>start+ending)
+const FORMS=[['missing',"'"],['empty',"+'"],['blank',"+ '"],['blank with a tab',"+ \t'"],['released blank',"+? '"],['wrong',"+NO'"],['unknown',"+??'"]] as const
+const PARTIES=[['316','UD'],['237','IT']] as const
+const CASES=PARTIES.flatMap(([field,party])=>FORMS.map(([form,ending])=>[field,form,party,ending] as const))
+const interchange=(raw=wire())=>"UNB+UNOC:3+91100:ZZ+12345:14+261101:1200+1'"+raw.replace("LIN+1","NAD+FR+91100:160:SVK'NAD+DO+12345:160:SVK'LIN+1")+"UNT+13+1'UNZ+1+1'"
+const core=async(raw:string)=>(await db.query<{wire:unknown}>('select gridex_received_sources.z02_core_wire_v1($1) wire',[raw])).rows[0].wire
+const lexed=async(raw:string)=>(await db.query<{ok:boolean}>('select gridex_received_sources.closure_wire_tokens_v2($1) is not null ok',[raw])).rows[0].ok
+const rights=async()=>(await db.query(`select oid::regprocedure::text name,proacl::text acl,prosecdef,provolatile,proconfig from pg_proc where oid in
+ ('public.gridex_gate_inbound_z02_required_payload'::regproc,'gridex_received_sources.z02_core_wire_v1'::regproc) order by 1`)).rows
 let rightsBefore:unknown
 
 beforeAll(async()=>{
@@ -79,4 +88,63 @@ it('still stops another customer and another company',async()=>{
  expect(await gate(withoutCountry(wire()).replace('198112189876','199001011234'))).toMatchObject({status:'needs_review',reason:'z02_end_user_identity_conflict'})
  expect(await gate(withoutCountry(wire()),OTHER)).toMatchObject({status:'needs_review',reason:'z02_payload_context_missing'})
 })
-it('keeps the rights of the function',async()=>{expect(await rights()).toEqual(rightsBefore)})
+it.each(CASES)('applies a Z02 with field %s %s',async(_field,_form,party,ending)=>{
+ const raw=country(wire(),party,ending)
+ expect(raw).not.toBe(wire())
+ expect(await gate(raw)).toEqual({status:'queued',reason:null,valid:'valid'})
+ const full=interchange(),changed=country(full,party,ending)
+ expect(changed).not.toBe(full)
+ const expected=await core(full)
+ expect(expected).toMatchObject({code:'Z02',objects:[{objectId:POINT,customerId:'198112189876',installationPostcode:'12345'}]})
+ expect(await core(changed)).toEqual(expected)
+})
+it('reads two blank countries, line breaks and other separators in the same way',async()=>{
+ const both=country(country(interchange(),'UD',"+ '"),'IT',"+ '"),expected=await core(interchange())
+ // The shared lexer itself is unchanged and still holds the message.
+ expect(await lexed(both)).toBe(false)
+ for(const raw of [both,"UNA:+.? '"+both,both.replaceAll("'","'\r\n"),"UNA:+.? '\n"+both.replaceAll("'","'\n"),
+  "UNA|^.\\ ]"+both.replaceAll(':','|').replaceAll('+','^').replaceAll("'",']')])expect(await core(raw)).toEqual(expected)
+})
+it('leaves released separators in the other values alone',async()=>{
+ const named=(raw:string)=>raw.replace('Test Person',"O?'Test?+NAD??")
+ const expected=await core(named(interchange()))
+ expect(expected).toMatchObject({objects:[{customerName:"O'Test+NAD?"}]})
+ expect(await core(named(country(interchange(),'UD',"+ '")))).toEqual(expected)
+})
+it.each([
+ ['a blank postcode (235) last in NAD+IT',(raw:string)=>country(raw,'IT',"'").replace(/12345'(?=UNT)/,"12345 '")],
+ ['a blank ending in RFF',(raw:string)=>raw.replace('CASE-1','CASE-1 ')],
+ ['a blank ending in another NAD',(raw:string)=>raw.replace("NAD+FR+91100:160:SVK'","NAD+FR+91100:160:SVK '")],
+ ['text after the last segment',(raw:string)=>raw+'X'],
+])('still holds %s, also with a blank country',async(_name,edit)=>{
+ for(const raw of [edit(interchange()),edit(country(interchange(),'UD',"+ '"))]){expect(raw).not.toBe(interchange());expect(await core(raw)).toBeNull()}
+})
+it('reads the longest accepted text in linear time, also when it can never be complete',async()=>{
+ for(const raw of ['x'.repeat(262_000)+"?'","?'".repeat(131_000),"NAD+UD"+'+'.repeat(262_000)+" '"]){
+  await db.exec("begin;set local statement_timeout='20s'")
+  try{expect(await core(raw)).toBeNull()}finally{await db.exec('rollback')}
+ }
+ expect(await core(interchange()+' '.repeat(262_144)+"'")).toBeNull()
+})
+it.each([['postcode (235)','12345+SE\'UNT','54321+SE\'UNT','z02_installation_postcode_conflict'],
+ ['city (236)','Teststad++12345+SE\'UNT','Annanstad++12345+SE\'UNT','z02_installation_city_conflict']])
+('still stops another installation %s, whatever the country',async(_name,from,to,reason)=>{
+ for(const ending of ["+SE'","+ '","+NO'"]){
+  const changed=(wire()+'UNT').replace(from,to)
+  expect(changed).not.toBe(wire()+'UNT')
+  const raw=changed.slice(0,-3).replace(/\+SE'$/,ending)
+  expect(await gate(raw)).toMatchObject({status:'needs_review',reason})
+ }
+})
+it('stops when a current function is not the expected one, and can run again on its own result',async()=>{
+ await db.exec('begin')
+ try{await db.exec(MIGRATION)}finally{await db.exec('rollback')}
+ for(const [signature,language] of [['public.gridex_gate_inbound_z02_required_payload()','trigger'],['gridex_received_sources.z02_core_wire_v1(p_raw text)','jsonb']]){
+  await db.exec('begin')
+  try{
+   await db.exec(`create or replace function ${signature} returns ${language} language plpgsql set search_path to 'pg_catalog' as $x$begin return null; end$x$`)
+   await expect(db.exec(MIGRATION)).rejects.toThrow('z02_country_prerequisite_changed')
+  }finally{await db.exec('rollback')}
+ }
+})
+it('keeps the rights of both functions',async()=>{expect(await rights()).toEqual(rightsBefore)})

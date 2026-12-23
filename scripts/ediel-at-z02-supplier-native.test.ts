@@ -1307,6 +1307,32 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
   })
 
   it.each([
+    ['316', 'UD', 'empty', "+'", true], ['316', 'UD', 'blank', "+ '", true], ['316', 'UD', 'of another country', "+NO'", false],
+    ['237', 'IT', 'missing', "'", true], ['237', 'IT', 'blank', "+ '", true], ['237', 'IT', 'of another country', "+NO'", false],
+  ] as const)('own Z02 with field %s (NAD+%s) %s is applied like a complete reply', async (field, party, _form, ending, noted) => {
+    const { f, original } = await sent(variant), complete = reply(f, original)
+    const segment = complete.match(new RegExp(`NAD\\+${party}\\+[^']*\\+SE'`))?.[0]
+    expect(segment, complete).toBeDefined()
+    const rawPayload = complete.replace(segment!, segment!.replace(/\+SE'$/, ending))
+    expect(rawPayload).not.toBe(complete)
+    const sealed = frozen(original.originalZ01.id), nonActivation = supply(f)
+    const received = await receiveZ01SupplierReply(f, rawPayload)
+    const accepted = await acceptedPhysical(f, received)
+    if (noted) { expectGreyNote(accepted.issues, field); expectStoredGreyNote(received.message.validation_report, field) }
+    const applied = applications(f, original)
+    expect(applied).toHaveLength(1)
+    expect(applied[0]).toMatchObject({ source_message_id: received.id, company_id: f.companyId, source_payload_hash: hash(rawPayload),
+      originating_z01_message_id: original.originalZ01.id, request_id: original.requestId, object_id: f.external, metering_point_id: f.pointId })
+    expect(request(f, original)).toMatchObject({ status: 'ready_for_switch', response_ediel_message_id: received.id, metering_point_id: f.pointId })
+    // The installation country is only traced on the job; a different one never stops the reply.
+    expect(sql<unknown>(`SELECT result->'z02_payload_validation'->'installation_country' FROM public.customer_operation_jobs
+      WHERE company_id=${literal(f.companyId)} AND job_type='apply_inbound_grid_owner_response'
+        AND payload->>'ediel_message_id'=${literal(received.id)}`)).toBe(field === '316' ? 'SE' : noted ? null : 'NO')
+    expect(supply(f)).toEqual(nonActivation); expect(frozen(original.originalZ01.id)).toEqual(sealed)
+    await physicalReplies(f, original, received)
+  })
+
+  it.each([
     ['LI', { lineReference: 'UNRELATED-OWN-Z01-LI' }, 'z02_original_object_reference_mismatch|z02_line_item_reference_mismatch'],
     ['customer', { customerIdentity: { id: '199001010017', qualifier: 'SE2', agency: '260' } }, 'z02_end_user_identity_conflict'],
     ['agency', { identityAgency: '89' }, 'z02_original_object_reference_mismatch'],

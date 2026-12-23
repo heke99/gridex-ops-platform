@@ -1,8 +1,25 @@
--- GR.20. Land för elanvändaren (fält 316) är ett grått fält i PRODAT. Saknas det ska ett mottaget Z02
--- ändå tillämpas. Felet finns kvar som en intern notering i valideringsrapporten.
+-- GR.08 och GR.20. Land för anläggningen (fält 237) och för elanvändaren (fält 316) är grå fält i PRODAT.
+-- Saknas de, är de tomma eller blanka eller har de fel värde ska ett mottaget Z02 ändå tillämpas.
+-- Felet finns kvar som en intern notering, och anläggningens land sparas i jobbets kontrolluppgifter.
 -- Tidigare stannade svaret i granskning, och då gick inget APERAK alls eftersom det positiva svaret
--- väntar på att uppgifterna är införda. Övriga kontroller i grinden är oförändrade.
+-- väntar på att uppgifterna är införda. Övriga kontroller är oförändrade.
+-- Migreringen stannar om någon av de två funktionerna inte har det väntade innehållet.
 SET lock_timeout = '5s';
+
+DO $z02_country$
+DECLARE target record;
+BEGIN
+  FOR target IN SELECT * FROM (VALUES
+    ('public.gridex_gate_inbound_z02_required_payload()', 'c08c2838d85a6a545459cb035ec70b2b', '55e857b74a9e062f7afba7f11af53f68'),
+    ('gridex_received_sources.z02_core_wire_v1(text)', 'bf89ccda9cb797e99a232a55bc02de0c', 'e225e1013eb60d4f989ff505aa08fcad')
+  ) AS functions(signature, before_md5, after_md5) LOOP
+    IF (SELECT pg_catalog.md5(prosrc) IN (target.before_md5, target.after_md5) FROM pg_catalog.pg_proc
+        WHERE oid = pg_catalog.to_regprocedure(target.signature)) IS NOT TRUE THEN
+      RAISE EXCEPTION 'z02_country_prerequisite_changed: %', target.signature USING ERRCODE = '55000';
+    END IF;
+  END LOOP;
+END
+$z02_country$;
 
 CREATE OR REPLACE FUNCTION public.gridex_gate_inbound_z02_required_payload() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
@@ -125,8 +142,6 @@ begin
       v_reason_code := 'z02_installation_postcode_conflict'; v_reason_text := 'Z02 anläggningens postnummer matchar inte originating site.';
     elsif v_it_city is not null and lower(btrim(v_it_city)) <> lower(btrim(coalesce(v_site.city,''))) then
       v_reason_code := 'z02_installation_city_conflict'; v_reason_text := 'Z02 anläggningens ort matchar inte originating site.';
-    elsif v_it_country is not null and upper(btrim(v_it_country)) <> upper(btrim(coalesce(v_site.country,'SE'))) then
-      v_reason_code := 'z02_installation_country_conflict'; v_reason_text := 'Z02 anläggningens land matchar inte originating site.';
     end if;
   end if;
 
@@ -143,6 +158,7 @@ begin
     'end_user_qualifier', v_ud_qualifier,
     'installation_id', v_it_id,
     'installation_address', v_it_address,
+    'installation_country', v_it_country,
     'evaluated_at', now()
   );
 
@@ -175,5 +191,74 @@ begin
 end;
 $$;
 
+CREATE OR REPLACE FUNCTION gridex_received_sources.z02_core_wire_v1(p_raw text) RETURNS jsonb
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE tokens jsonb:=gridex_received_sources.closure_wire_tokens_v2(p_raw);t jsonb;e jsonb;
+ result jsonb:='{}';objects jsonb:='[]';obj jsonb;key text;value text;characteristic text;line_index integer:=-1;
+ body text;advice text:='';marks text[]:=ARRAY['+','?',''''];part text;kept text:='';held text;
+BEGIN
+ -- The shared lexer holds a segment that ends in a blank. The country is the last element of NAD+UD and
+ -- NAD+IT and is never read here, so only that value is left out before a second reading. Every other
+ -- blank ending stays held.
+ IF tokens IS NULL AND octet_length(p_raw)<=262144 THEN
+  body:=p_raw;
+  IF left(body,3)='UNA' THEN
+   advice:=left(body,9);body:=substr(body,10);marks:=ARRAY[substr(advice,5,1),substr(advice,7,1),substr(advice,9,1)];
+  END IF;
+  IF (SELECT bool_and(mark ~ '^[!-~]$' AND mark !~ '[A-Za-z0-9]') FROM unnest(marks) mark) THEN
+   body:=replace(replace(body,E'\r\n',''),E'\n','');
+   -- Each mark is written as a code point, so no separator can act as a pattern character.
+   SELECT array_agg('\u'||lpad(to_hex(ascii(mark)),4,'0') ORDER BY place) INTO marks FROM unnest(marks) WITH ORDINALITY listed(mark,place);
+   value:='(?:'||marks[2]||'.|[^'||array_to_string(marks,'')||'])*';
+   held:='^([ \t]*NAD'||marks[1]||'(?:UD|IT)(?:'||marks[1]||value||'){7}'||marks[1]||')'||value||'('||marks[3]||')$';
+   SELECT string_agg(segment[1],'' ORDER BY place),string_agg(regexp_replace(segment[1],held,'\1\2'),'' ORDER BY place) INTO part,kept
+    FROM regexp_matches(body,'((?:'||marks[2]||'.|[^'||marks[2]||marks[3]||'])*(?:'||marks[3]||'|'||marks[2]||'?$))','g') WITH ORDINALITY listed(segment,place);
+   -- Every match ends in a terminator or at the end of the text, so the reading stays linear.
+   IF part=body THEN tokens:=gridex_received_sources.closure_wire_tokens_v2(advice||kept);END IF;
+  END IF;
+ END IF;
+ IF tokens IS NULL OR (SELECT count(*) FROM jsonb_array_elements(tokens) x WHERE x->>'tag'='UNH')<>1
+ OR (SELECT count(*) FROM jsonb_array_elements(tokens) x WHERE x->>'tag'='BGM')<>1 THEN RETURN NULL; END IF;
+ FOR t IN SELECT x FROM jsonb_array_elements(tokens) x ORDER BY (x->>'index')::integer LOOP
+  e:=t->'elements';key:=NULL;value:=NULL;
+  IF t->>'tag'='UNB' THEN
+   IF result ? 'transportSender' OR jsonb_array_length(e->2)<>2 OR jsonb_array_length(e->3)<>2
+    OR (e#>>'{2,1}' IN ('14','ZZ')) IS NOT TRUE OR (e#>>'{3,1}' IN ('14','ZZ')) IS NOT TRUE THEN RETURN NULL; END IF;
+   result:=result||jsonb_build_object('transportSender',e#>>'{2,0}','transportReceiver',e#>>'{3,0}');
+  ELSIF t->>'tag'='UNH' THEN result:=result||jsonb_build_object('messageReference',e#>>'{1,0}');
+  ELSIF t->>'tag'='BGM' THEN result:=result||jsonb_build_object('code',e#>>'{1,0}');
+  ELSIF t->>'tag'='NAD' AND obj IS NULL AND e#>>'{1,0}' IN ('FR','DO') THEN
+   key:=CASE e#>>'{1,0}' WHEN 'FR' THEN 'sender' ELSE 'receiver' END;
+   IF result ? key OR e#>>'{2,1}' IS DISTINCT FROM '160' OR e#>>'{2,2}' IS DISTINCT FROM 'SVK' THEN RETURN NULL; END IF;
+   result:=result||jsonb_build_object(key,e#>>'{2,0}');
+  END IF;
+  IF t->>'tag'='LIN' THEN
+   IF obj IS NOT NULL THEN objects:=objects||jsonb_build_array(obj); END IF;
+   line_index:=line_index+1;characteristic:=NULL;
+   obj:=jsonb_build_object('objectId',e#>>'{3,0}','identityAgency',e#>>'{3,3}','lineIndex',line_index,'lineNumber',e#>>'{1,0}','segmentIndex',(t->>'index')::integer);
+  ELSIF obj IS NOT NULL AND t->>'tag' NOT IN ('UNT','UNZ') THEN
+   key:=NULL;value:=NULL;
+   IF t->>'tag'='RFF' AND e#>>'{1,0}' IN ('LI','Z05') THEN key:=CASE e#>>'{1,0}' WHEN 'LI' THEN 'lineReference' ELSE 'gridArea' END;value:=e#>>'{1,1}';
+   ELSIF t->>'tag'='CCI' THEN characteristic:=e#>>'{2,0}';
+   ELSIF t->>'tag'='CAV' AND characteristic='Z13' THEN key:='reason';value:=e#>>'{1,0}';characteristic:=NULL;
+   ELSIF t->>'tag'='NAD' AND e#>>'{1,0}'='UD' THEN
+    IF obj ? 'customerId' THEN RETURN NULL; END IF;
+    obj:=obj||jsonb_build_object('customerId',e#>>'{2,0}','customerQualifier',e#>>'{2,1}','customerAgency',e#>>'{2,2}','customerName',e#>>'{4,0}');
+   ELSIF t->>'tag'='NAD' AND e#>>'{1,0}'='IT' THEN
+    IF obj ? 'installationAddress' THEN RETURN NULL; END IF;
+    obj:=obj||jsonb_build_object('installationAddress',e#>>'{5,0}','installationPostcode',e#>>'{8,0}','installationCity',e#>>'{6,0}');
+   END IF;
+   IF key IS NOT NULL THEN IF obj ? key THEN RETURN NULL; END IF;obj:=obj||jsonb_build_object(key,nullif(value,''));END IF;
+  END IF;
+ END LOOP;
+ IF obj IS NOT NULL THEN objects:=objects||jsonb_build_array(obj); END IF;
+ IF (result->>'code' IN ('Z01','Z02')) IS NOT TRUE OR nullif(result->>'sender','') IS NULL OR nullif(result->>'receiver','') IS NULL
+ OR jsonb_array_length(objects)=0 THEN RETURN NULL; END IF;
+ RETURN result||jsonb_build_object('objects',objects);
+END $$;
+
 REVOKE ALL ON FUNCTION public.gridex_gate_inbound_z02_required_payload() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_gate_inbound_z02_required_payload() TO service_role;
+REVOKE ALL ON FUNCTION gridex_received_sources.z02_core_wire_v1(text) FROM PUBLIC, anon, authenticated, service_role;
