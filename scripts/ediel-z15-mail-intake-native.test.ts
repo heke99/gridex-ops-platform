@@ -1,4 +1,4 @@
-// r4456: NY.42, NY.44, R5.15
+// r4456: NY.42, NY.44, R5.15, PRODAT-MOTT-258-EXTRA
 // A correct Z15V (S17), Z15VH (S18) and Z15C (Z24) that arrives through the
 // polled mailbox: IMAP -> storage -> job -> birth -> own CONTRL and APERAK ->
 // permission effect. The test never names a rule profile, so the database
@@ -52,7 +52,8 @@ async function activeVH():Promise<Active>{
   FROM public.ediel_service_assignments a WHERE company_id=${lit(base.ids.company)} AND id=${lit(assignment)}`)
  const f:Fixture={...base,fields,assignment,current},{permissionId}=await prepare(f)
  const a={f,permissionId,inbox:mailbox(f)}
- // IMAP keeps the arrival in whole seconds. An answer in the same second as the Z13 would look older than its own request.
+ // IMAP keeps the arrival in whole seconds. An answer in the same second as the Z13 looks older than its own request and is
+ // held. That is a known fault in lib/ediel/prodat/receivedZ14ReportingContext.ts:55, corrected in its own part.
  await new Promise(resolve=>setTimeout(resolve,2000-Date.now()%1000))
  await mail(a,wire(a,'Z14','VH',{permissionStatus:'A74',permissionPurpose:'B72',permissionId:'SYNTHETIC-'+permissionId.slice(0,8),permissionTimestamp:new Date().toISOString(),
   reportStartDate:fields.data_start,reportEndDate:fields.data_end,reportingFrequency:'D',energyProductId:f.product,observationLength:'60',observationLengthFormat:'806',meteringMethod:'Z04',installationDirection:'E19',
@@ -126,6 +127,7 @@ it.each([['V',activeV],['VH',activeVH]] as const)('a correct Z15%s by mail is st
  expect(run.storedEmails).toBe(1)
  const answered=expectAnswered(f.ids.company,[raw],[variant])
  expect(run.failedJobs).toBe(0)
+ // This does not prove NY.42 or R5.15 for VH: that the history stays readable after a Z15VH is built and proven in its own part.
  expect(permission(f,a.permissionId)).toMatchObject({status:'ended',inbound_z15_message_id:answered.sources[0].id})
  const ended=permission(f,a.permissionId)
 
@@ -139,6 +141,16 @@ it.each([['V',activeV],['VH',activeVH]] as const)('a correct Z15%s by mail is st
  expect(permission(f,a.permissionId)).toEqual(ended)
  // Company B has its own active permission and mailbox. Nothing there moved.
  expect(everything(other.f)).toEqual(otherBefore)
+})
+
+it('a mailed Z15V and Z15C with an unused register index (C829) on the only register are answered and take effect',async()=>{
+ const a=await activeV(),{f}=a,indexed=(raw:string)=>{const next=raw.replace(/(LIN\+1\+\+\d+:::9)'/,"$1+1:1'");expect(next).not.toBe(raw);return next}
+ const ending=indexed(z15(a,'V','E37'))
+ await mail(a,ending);expectAnswered(f.ids.company,[ending],['V'])
+ expect(permission(f,a.permissionId).status,trail(f.ids.company)).toBe('ended')
+ const cancellation=indexed(z15(a,'C'))
+ await mail(a,cancellation);expectAnswered(f.ids.company,[ending,cancellation],['V','C'])
+ expect(permission(f,a.permissionId).status,trail(f.ids.company)).toBe('active')
 })
 
 it('Z15C by mail keeps its own profile and reopens the permission that the mailed Z15V ended',async()=>{

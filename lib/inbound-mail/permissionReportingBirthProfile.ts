@@ -4,6 +4,7 @@ import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
 import { prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
 import { resolveCanonicalRulePack, type OriginalRulePackWitness } from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
+import { blockingRegisterProblems } from '@/lib/inbound-mail/unusedRegisterIndex'
 
 export type PermissionReportingBirthProfile = {
   canonical_rule_pack_id: string
@@ -41,7 +42,7 @@ export async function resolvePermissionReportingBirthProfile(input: {
     || !association[4] || code.length !== 1 || !allowed
     || application.length !== 1 || application[0] !== '23-DGI-PRODAT') return null
   const grouping = prodatRegisterGroups(segments, una, messageCode)
-  if (!grouping.groups.length || grouping.problems.length || segments.indexOf(bgms[0]) > segments.indexOf(grouping.groups[0].segments[0])) return null
+  if (!grouping.groups.length || blockingRegisterProblems(grouping, messageCode).length || segments.indexOf(bgms[0]) > segments.indexOf(grouping.groups[0].segments[0])) return null
 
   // Count supplied selectors before normalization: header, late, malformed,
   // empty or duplicate pairs must not disappear into a scalar projection.
@@ -50,7 +51,6 @@ export async function resolvePermissionReportingBirthProfile(input: {
   if (qualifiers.length !== grouping.groups.length) return null
   let reason: string | undefined
   for (const group of grouping.groups) {
-    if (!group.validRegisterChain) return null
     const own = group.segments
     const supplied = own.filter(t => qualifiers.includes(t))
     if (supplied.length !== 1) return null

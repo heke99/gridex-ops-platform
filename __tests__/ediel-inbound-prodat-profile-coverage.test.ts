@@ -116,7 +116,20 @@ describe('inbound PRODAT profile coverage', () => {
       expect(result.stored).toEqual([{ company_id: company, raw_payload: raw, rule_profile_key: profileKey(item) }])
     }
   })
+  // PRODAT-MOTT-258-EXTRA: a register index (C829) on an only register is not used in Z15 and is ignored on receipt.
+  it.each([kind('Z15', 'C'), kind('Z15', 'V'), kind('Z15', 'VH')].map(item => [name(item), item] as const))('stores %s with an unused register index on its only register', async (_name, item) => {
+    for (const raw of [inboundProdatWire(item), inboundProdatWire(item, [item.reason, item.reason])]) {
+      const indexed = raw.replaceAll(/(LIN\+\d\+\+\d+:::9)'/g, "$1+1:1'")
+      expect(indexed).not.toBe(raw)
+      const result = await receive(indexed)
+      expect(result.refusal).toBeNull()
+      expect(result.stored).toEqual([{ company_id: company, raw_payload: indexed, rule_profile_key: profileKey(item) }])
+    }
+  })
   it.each([
+    ['Z15V with two registers on one installation', inboundProdatWire(kind('Z15', 'V'), ['S17'], { registers: true })],
+    ['Z15C with two registers on one installation', inboundProdatWire(kind('Z15', 'C'), ['Z24'], { registers: true })],
+    ['Z15V with a register index but no installation', inboundProdatWire(kind('Z15', 'V')).replace("LIN+1++735999000000000001:::9'", "LIN+1+++1:1'")],
     ['Z15V and Z15VH objects together', inboundProdatWire(kind('Z15', 'V'), ['S17', 'S18'])],
     ['Z15V and Z15C objects together', inboundProdatWire(kind('Z15', 'V'), ['S17', 'Z24'])],
     ['Z15V with the supplier application reference', inboundProdatWire(kind('Z15', 'V'), ['S17'], { application: '23-DDQ-PRODAT' })],
