@@ -19,7 +19,8 @@ const wire=(edit:(raw:string)=>string=raw=>raw)=>edit(["UNH+1+PRODAT:D:97A:UN:E2
  "NAD+UD+198112189876:SE2:260++Test Person+Testgatan 1+Teststad++12345+SE",`NAD+IT+${POINT}::9+++Testgatan 1+Teststad++12345+SE`].join("'")+"'")
 let db:PGlite
 
-type Row={status:string;result:{reason_code?:string;z02_payload_validation_status?:string}}
+type Row={status:string;result:{reason_code?:string;z02_payload_validation_status?:string;z02_payload_validation?:{installation_country?:string|null}}}
+let stored:string|null|undefined
 const gate=async(raw:string,company=COMPANY)=>{
  await db.exec('begin')
  try{
@@ -28,6 +29,7 @@ const gate=async(raw:string,company=COMPANY)=>{
   const row=(await db.query<Row>(`insert into z02_jobs(company_id,customer_id,customer_site_id,job_type,status,payload,result)
    values($1,$2,$3,'apply_inbound_grid_owner_response','queued',$4::jsonb,'{"z02_correlation_status":"exact"}') returning status,result`,
   [company,CUSTOMER,SITE,JSON.stringify({customer_info_request_id:REQUEST,ediel_message_id:id(6)})])).rows[0]
+  stored=row.result.z02_payload_validation?.installation_country
   return {status:row.status,reason:row.result.reason_code??null,valid:row.result.z02_payload_validation_status??null}
  }finally{await db.exec('rollback')}
 }
@@ -122,10 +124,12 @@ it('still stops another customer and another company',async()=>{
  expect(await gate(withoutCountry(wire()).replace('198112189876','199001011234'))).toMatchObject({status:'needs_review',reason:'z02_end_user_identity_conflict'})
  expect(await gate(withoutCountry(wire()),OTHER)).toMatchObject({status:'needs_review',reason:'z02_payload_context_missing'})
 })
-it.each(CASES)('applies a Z02 with field %s %s',async(_field,_form,party,ending)=>{
+it.each(CASES)('applies a Z02 with field %s %s',async(field,form,party,ending)=>{
  const raw=country(wire(),party,ending)
  expect(raw).not.toBe(wire())
  expect(await gate(raw)).toEqual({status:'queued',reason:null,valid:'valid'})
+ // The job keeps the country of the installation as it was sent, and nothing when it was blank.
+ if(form!=='unknown')expect(stored).toBe(field==='316'?'SE':form==='wrong'?'NO':null)
  const full=interchange(),changed=country(full,party,ending)
  expect(changed).not.toBe(full)
  const expected=await core(full)
@@ -263,7 +267,7 @@ it('reads only a Z02 with a blank country in another way, and leaves every other
 it('has every reader of the received Z02 use the same reading, and no other function',async()=>{
  const {rows}=await db.query<{name:string}>(`select oid::regproc::text name from pg_proc where prosrc like '%z02_readable_wire_v1(%'`)
  const short=(name:string)=>name.replace(/^public\./,'')
- expect(rows.map(row=>short(row.name)).sort()).toEqual(READERS.map(short).sort())
+ expect(rows.map(row=>short(row.name)).sort()).toEqual(CHANGED.map(short).sort())
  expect((await db.query(`select 1 from unnest(array['anon','authenticated','service_role']) r where has_function_privilege(r,'${HELPER}(text)','execute')`)).rows).toEqual([])
 })
 it('stops when a current function is not the expected one, and can run again on its own result',async()=>{

@@ -2,7 +2,7 @@
 -- Saknas de, är de tomma eller blanka eller har de fel värde ska ett mottaget Z02 ändå tillämpas och besvaras.
 -- Felet finns kvar som en intern notering, och anläggningens land sparas i jobbets kontrolluppgifter.
 --
--- Grinden: saknat eller annat land stoppar inte längre. Övriga kontroller är oförändrade.
+-- Grinden: saknat eller annat land stoppar inte längre. Ett blankt land sparas som tomt. Övriga kontroller är oförändrade.
 -- Blankt land och blankt sista fält för fakturamottagaren (NAD+IV): de delade tokeniserarna håller hela
 -- meddelandet när ett segment slutar med blanktecken. De är oförändrade. De funktioner som läser det mottagna
 -- Z02 vid mottagning, tillämpning och kvittens läser i stället en text där bara dessa blanktecken är
@@ -16,7 +16,7 @@ DO $z02_country$
 DECLARE target record;
 BEGIN
   FOR target IN SELECT * FROM (VALUES
-    ('public.gridex_gate_inbound_z02_required_payload()', 'c08c2838d85a6a545459cb035ec70b2b', '55e857b74a9e062f7afba7f11af53f68'),
+    ('public.gridex_gate_inbound_z02_required_payload()', 'c08c2838d85a6a545459cb035ec70b2b', '283aa267c9d9fe31b5238c93d047cfda'),
     ('gridex_received_sources.z02_core_wire_v1(text)', 'bf89ccda9cb797e99a232a55bc02de0c', '10c33b09c9b48df69e8078fda7758e07'),
     ('gridex_received_sources.z02_address_source_basis_v1(uuid,uuid)', '25aef468f1092f8defcc0141f30fbb54', '2905387820dfc06607c35da4ff8e005b'),
     ('gridex_ediel_inbound_context.derive_before_received_err_response_v1(public.ediel_messages,timestamptz)', '1ed8079531014a8a60a2137de56a5ba2', 'fb1222f8c534bd11e7caaea78504cc10'),
@@ -155,7 +155,7 @@ begin
     v_it_address := public.gridex_edifact_nad_element(v_message.raw_payload, 'IT', 5);
     v_it_postcode := public.gridex_edifact_nad_element(v_message.raw_payload, 'IT', 8);
     v_it_city := public.gridex_edifact_nad_element(v_message.raw_payload, 'IT', 6);
-    v_it_country := public.gridex_edifact_nad_element(v_message.raw_payload, 'IT', 9);
+    v_it_country := public.gridex_edifact_nad_element(gridex_received_sources.z02_readable_wire_v1(v_message.raw_payload), 'IT', 9);
 
     v_expected_customer_id := public.gridex_swedish_legal_identity_v1(v_customer.org_number,v_customer.personal_number,(statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date);
     v_expected_customer_qualifier := case
