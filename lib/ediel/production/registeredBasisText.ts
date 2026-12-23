@@ -28,6 +28,7 @@ const TEXT: Record<string, string> = {
   registered_rescission_assigned_supply: 'Kunden har en anvisad leverans. Ett anvisat avtal får inte hävas.',
   registered_rescission_disconnection_under_six_months: 'Det har gått mindre än sex månader sedan anläggningen kopplades från. Avtalet får inte hävas än.',
   registered_rescission_disconnection_day_missing: 'Frånkoppling är begärd men den bekräftade frånkopplingsdagen saknas. Rätta den registrerade uppsägningen på avtalet och fyll i dagen och källan.',
+  z08h_other_original_exists: 'Avtalet har redan en Z08H som är godkänd, köad eller sänd och som nätföretaget inte har avvisat. Z08H går inte att ta tillbaka, så ingen ny kan godkännas eller sändas.',
   z08h_late_send_requires_reason: 'Avtalet hävdes en tidigare dag. Från den 1 januari 2027 ska Z08H sändas samma dag. Den sänds inte automatiskt. En behörig person kan sända den för sent och skriva varför.',
   national_z08h_effective_calendar_day_cutoff_passed: 'Hävningsdagen har passerat. Z08H kan inte sändas för en dag som har varit.',
   z08h_rescission_day_passed: 'Hävningsdagen har passerat. Z08H kan inte sändas för en dag som har varit.',

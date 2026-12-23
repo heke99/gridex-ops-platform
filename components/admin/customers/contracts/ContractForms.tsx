@@ -574,7 +574,7 @@ function CoreContractFields({
           {!contract.signed_at ? <span className="text-xs text-slate-600">Signering registreras via kundens signeringslänk eller import av ett redan signerat PDF-avtal. Behåll Väntar signering när anläggningen kopplas.</span> : null}
         </Field>
 
-        <Field label="Vem avslutar avtalet (vid Avslutat)">
+        <Field label="Vem avslutar avtalet (vid Avslutat, och när ett aktivt avtal avbryts)">
           <ContractEndedBySelect />
         </Field>
 
@@ -975,7 +975,7 @@ export function EditContractForm({
             />
           </Field>
 
-          <Field label="Vem avslutar avtalet (vid Avslutat)">
+          <Field label="Vem avslutar avtalet (vid Avslutat, och när ett aktivt avtal avbryts)">
             <ContractEndedBySelect />
           </Field>
         </div>
@@ -1055,7 +1055,7 @@ function ContractEndedBySelect() {
   return (
     <>
       <select name="ended_by" defaultValue="" className={inputClassName()}>
-        <option value="">Välj vid Avslutat</option>
+        <option value="">Välj vem</option>
         {CONTRACT_ENDED_BY.map((value) => (
           <option key={value} value={value}>{CONTRACT_ENDED_BY_LABELS[value]}</option>
         ))}
