@@ -204,7 +204,10 @@ describe('Avslutat: vem som avslutar avtalet', () => {
   it.each([
     ['händelseformuläret', (fields: Record<string, string>) => logContractEventAction(form({ event_type: 'terminated', ...fields }))],
     ['statusbytet på ett signerat avtal', (fields: Record<string, string>) => updateContractAction(form({ status: 'terminated', ...fields }))],
-  ] as const)('%s: kräver initiativtagare; leverantörens avslut kräver registrerad uppsägning; inget skrivs vid avslag', async (_label, submit) => {
+    // r4456: J03, SV.07. Ett aktivt avtal som avbryts är också ett avslut. Annars gick det att gå förbi anmälan samma dag.
+    ['avbrottet av ett aktivt avtal', (fields: Record<string, string>) => updateContractAction(form({ status: 'cancelled', ...fields })), 'cancelled'],
+    ['händelsen avbrutet på ett aktivt avtal', (fields: Record<string, string>) => logContractEventAction(form({ event_type: 'cancelled', ...fields })), 'cancelled'],
+  ] as const)('%s: kräver initiativtagare; leverantörens avslut kräver registrerad uppsägning; inget skrivs vid avslag', async (_label, submit, eventType = 'terminated') => {
     for (const endedBy of [undefined, '', 'natagare']) {
       await expect(submit(endedBy === undefined ? {} : { ended_by: endedBy })).rejects.toThrow(CONTRACT_ENDED_BY_REQUIRED_MESSAGE)
     }
@@ -213,7 +216,7 @@ describe('Avslutat: vem som avslutar avtalet', () => {
     expect(io.events).toEqual([])
     io.withdrawal = true
     await submit({ ended_by: 'supplier' })
-    expect(io.events).toEqual([expect.objectContaining({ eventType: 'terminated', companyId: 'company-a', customerContractId: 'contract-a',
+    expect(io.events).toEqual([expect.objectContaining({ eventType, companyId: 'company-a', customerContractId: 'contract-a',
       metadata: expect.objectContaining({ ended_by: 'supplier' }) })])
   }, 30_000)
 
@@ -227,7 +230,8 @@ describe('Avslutat: vem som avslutar avtalet', () => {
     ])
   }, 30_000)
 
-  it('andra händelser och avbrott kräver inte initiativtagare', async () => {
+  it('andra händelser och avbrott före leveransstart kräver inte initiativtagare', async () => {
+    io.contract = { ...io.contract as Record<string, unknown>, status: 'signed' }
     await logContractEventAction(form({ event_type: 'note', note: 'x' }))
     await updateContractAction(form({ status: 'cancelled' }))
     expect(io.events.map(e => [e.eventType, e.metadata && (e.metadata as Record<string, unknown>).ended_by])).toEqual([['note', undefined], ['cancelled', undefined]])

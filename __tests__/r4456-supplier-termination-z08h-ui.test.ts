@@ -144,7 +144,7 @@ describe('försenad Z08H', () => {
   })
   it('varje hinder har en svensk förklaring', () => {
     for (const code of ['registered_rescission_kind_missing', 'registered_rescission_other_termination', 'registered_rescission_assigned_supply', 'registered_rescission_disconnection_under_six_months', 'registered_rescission_disconnection_day_missing',
-      'z08h_late_send_requires_reason', 'national_z08h_effective_calendar_day_cutoff_passed', 'z08h_rescission_day_passed']) {
+      'z08h_late_send_requires_reason', 'z08h_other_original_exists', 'national_z08h_effective_calendar_day_cutoff_passed', 'z08h_rescission_day_passed']) {
       expect(registeredBasisText([code])).toMatch(/\.$/)
       expect(registeredBasisText([code])).not.toContain('_')
     }

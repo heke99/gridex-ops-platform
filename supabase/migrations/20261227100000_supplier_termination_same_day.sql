@@ -84,7 +84,7 @@ CREATE OR REPLACE FUNCTION public.gridex_complaint_block_gaps_v1(p_company_id uu
 $$;
 
 -- NY.13: ett anvisat avtal får inte hävas, och efter en frånkoppling ska sex månader ha gått. Tiden räknas från den
--- bekräftade frånkopplingsdagen, inte från begäran. Saknas dagen går det inte att veta, och då stoppas hävningen.
+-- bekräftade frånkopplingsdagen, inte från begäran. En anvisad leverans som börjar efter uppsägningen är en annan leverans. Saknas dagen går det inte att veta, och då stoppas hävningen.
 CREATE FUNCTION public.gridex_rescission_bars_v1(p_company_id uuid, p_customer_id uuid, p_metering_point_id uuid, p_day date,
   p_disconnection_requested boolean, p_disconnected_on date) RETURNS text[]
     LANGUAGE sql STABLE SECURITY DEFINER
@@ -93,7 +93,7 @@ CREATE FUNCTION public.gridex_rescission_bars_v1(p_company_id uuid, p_customer_i
   SELECT array_remove(ARRAY[
     CASE WHEN EXISTS (SELECT 1 FROM public.customer_supply_periods p WHERE p.company_id = p_company_id AND p.customer_id = p_customer_id
         AND p.metering_point_id = p_metering_point_id AND p.source_process = 'assigned_supply' AND p.source_end_message_id IS NULL
-        AND p.status IN ('active','confirmed_by_grid_owner') AND (p.end_date IS NULL OR p.end_date >= p_day)) THEN 'NY13_anvisat_avtal' END,
+        AND p.status IN ('active','confirmed_by_grid_owner') AND coalesce(p.actual_start_date, p.start_date) <= p_day AND (p.end_date IS NULL OR p.end_date >= p_day)) THEN 'NY13_anvisat_avtal' END,
     CASE WHEN p_disconnection_requested AND p_disconnected_on IS NULL THEN 'NY13_franskopplingsdag_saknas'
       WHEN p_disconnection_requested AND (p_disconnected_on + interval '6 months')::date > p_day THEN 'NY13_franskoppling_under_sex_manader' END
   ], NULL)
@@ -173,8 +173,15 @@ BEGIN
   IF FOUND THEN
     -- En uppgift som stängdes innan slaget efterfrågades behåller sin text. Var det en hävning återstår Z08H, så den öppnas igen.
     v_closed := v_task.status IN ('done','completed','cancelled');
-    -- En rättelse gör att ett tidigare beslut om sen sändning inte längre gäller.
-    v_task.metadata := (v_task.metadata - 'lateSendApproval') || v_facts || jsonb_build_object(
+    -- En rättelse gör att ett tidigare beslut om sen sändning inte längre gäller. Svaret på en avvisad Z08H gäller
+    -- den gamla uppgiften: det tas bort, så att uppgiften bevakas och larmar på nytt. Svarets id blir kvar.
+    v_task.metadata := (v_task.metadata - 'lateSendApproval') || jsonb_strip_nulls(jsonb_build_object('rejectedAperakMessageId',
+      CASE WHEN v_task.metadata ->> 'aperakOutcome' = 'negative' THEN v_task.metadata ->> 'aperakMessageId' END));
+    IF NOT v_closed THEN
+      v_task.metadata := v_task.metadata - ARRAY['z08hMessageId','z08hSentAt','onTime','aperakOutcome','aperakMessageId','aperakReceivedAt',
+        'overdue','overdueCheckedAt','overdueEditionHash'];
+    END IF;
+    v_task.metadata := v_task.metadata || v_facts || jsonb_build_object(
       'channelStatus', CASE WHEN p_kind = 'rescission' THEN 'not_applicable'
         WHEN EXISTS (SELECT 1 FROM public.grid_owner_termination_notice_channels c WHERE c.grid_owner_id::text = v_task.metadata ->> 'gridOwnerId'
           AND c.revoked_at IS NULL) THEN 'approved' ELSE 'unverified' END,
@@ -570,19 +577,61 @@ BEGIN
 END;
 $$;
 
+-- Om avtalet har en annan Z08H som nätföretaget inte har avvisat. Z08H kan inte tas tillbaka, så ett avtal får bara
+-- en. Har den andra sänts, eller finns ett försök att sända den, stoppar den alltid. Ligger den i kön stoppar den när
+-- den skapades först. En som stoppades utan något försök har inte gått ut och hindrar inte ett nytt underlag.
+CREATE FUNCTION gridex_supply_rescission.other_original_v1(a gridex_supply_rescission.artifacts) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+  SELECT EXISTS (SELECT 1 FROM gridex_supply_rescission.mandates m
+    JOIN gridex_supply_rescission.outbound_operations o ON o.mandate_id = m.id AND o.company_id = m.company_id
+    LEFT JOIN LATERAL (SELECT x.recorded_at, x.message_id FROM gridex_supply_rescission.outbound_operations x
+        JOIN gridex_supply_rescission.mandates y ON y.id = x.mandate_id AND y.company_id = x.company_id
+       WHERE y.company_id = a.company_id AND y.artifact_id = a.id) own ON true
+   WHERE m.company_id = a.company_id AND m.artifact_id <> a.id AND o.environment = a.environment AND m.scope ->> 'contractId' = a.scope ->> 'contractId'
+     AND NOT EXISTS (SELECT 1 FROM gridex_ack_authority.source_correlations s WHERE s.company_id = o.company_id AND s.source_message_id = o.message_id
+       AND s.environment = o.environment AND s.source_payload_hash = o.payload_hash AND s.ack_outcome = 'negative')
+     AND (EXISTS (SELECT 1 FROM public.ediel_messages msg WHERE msg.company_id = o.company_id AND msg.id = o.message_id AND msg.message_sent_at IS NOT NULL)
+       OR EXISTS (SELECT 1 FROM gridex_ediel_transport.attempts t WHERE t.company_id = o.company_id AND t.message_id = o.message_id)
+       OR EXISTS (SELECT 1 FROM gridex_outbound_dispatch.attempts t WHERE t.company_id = o.company_id AND t.message_id = o.message_id)
+       OR EXISTS (SELECT 1 FROM public.ediel_outbox q WHERE q.company_id = o.company_id AND q.ediel_message_id = o.message_id AND q.status IN ('sent','delivery_uncertain'))
+       OR (own.message_id IS NULL OR (o.recorded_at, o.message_id) < (own.recorded_at, own.message_id))
+         AND (NOT EXISTS (SELECT 1 FROM public.ediel_outbox q WHERE q.company_id = o.company_id AND q.ediel_message_id = o.message_id)
+           OR EXISTS (SELECT 1 FROM public.ediel_outbox q WHERE q.company_id = o.company_id AND q.ediel_message_id = o.message_id
+             AND q.status NOT IN ('failed','blocked','superseded')))))
+$$;
+
 -- Hindret för att sända just nu, eller NULL. Prövas vid granskning, utkast och varje sändningsförsök,
 -- så att en Z08H som ligger kvar i utkorgen över midnatt inte går ut av sig själv.
 CREATE FUNCTION gridex_supply_rescission.send_day_block_v1(a gridex_supply_rescission.artifacts, observed timestamp with time zone) RETURNS text
-    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
 DECLARE
   e public.customer_contract_events%ROWTYPE;
+  o record;
   v_day date;
   v_today date := (observed AT TIME ZONE 'Europe/Stockholm')::date;
 BEGIN
   IF gridex_supply_rescission.calendar_cutoff_v1((a.scope ->> 'effectiveAt')::timestamptz, observed) IS NOT TRUE THEN
     RETURN 'national_z08h_effective_calendar_day_cutoff_passed';
+  END IF;
+  IF gridex_supply_rescission.other_original_v1(a) THEN
+    RETURN 'z08h_other_original_exists';
+  END IF;
+  -- Ett annat godkänt underlag som ännu går att köa stoppar ett nytt godkännande.
+  IF NOT EXISTS (SELECT 1 FROM gridex_supply_rescission.mandates m WHERE m.company_id = a.company_id AND m.artifact_id = a.id) THEN
+    FOR o IN SELECT m.id, m.scope, x.selector FROM gridex_supply_rescission.mandates m JOIN gridex_supply_rescission.artifacts x ON x.id = m.artifact_id AND x.company_id = m.company_id
+       WHERE m.company_id = a.company_id AND m.environment = a.environment AND m.scope ->> 'contractId' = a.scope ->> 'contractId'
+         AND NOT EXISTS (SELECT 1 FROM gridex_supply_rescission.outbound_operations p WHERE p.company_id = m.company_id AND p.mandate_id = m.id)
+         AND gridex_supply_rescission.calendar_cutoff_v1((m.scope ->> 'effectiveAt')::timestamptz, observed)
+    LOOP
+      IF gridex_supply_rescission.mandate_current_v1(a.company_id, o.id, false)
+         AND gridex_supply_rescission.scope_v1(a.company_id, o.selector) IS NOT DISTINCT FROM o.scope THEN
+        RETURN 'z08h_other_original_exists';
+      END IF;
+    END LOOP;
   END IF;
   SELECT * INTO e FROM public.customer_contract_events x WHERE x.company_id = a.company_id AND x.customer_contract_id = (a.scope ->> 'contractId')::uuid
     AND x.event_type = 'supplier_termination_withdrawal' ORDER BY x.created_at, x.id LIMIT 1;
@@ -699,6 +748,8 @@ CREATE OR REPLACE FUNCTION public.ediel_review_supply_rescission_v1(p_company_id
     SET "TimeZone" TO 'UTC'
     AS $$
 DECLARE gridex_intake_session_result_v1 jsonb; a gridex_supply_rescission.artifacts%rowtype;m gridex_supply_rescission.mandates%rowtype;rid uuid;missing jsonb:='[]';scope jsonb;source jsonb;clause text;BEGIN PERFORM gridex_supply_rescission.require_intake_session_v1(p_company_id,p_actor_user_id,'review');
+ -- Samma lås som köningen och utskicket, så att två underlag för samma avtal prövas efter varandra.
+ PERFORM gridex_supply_rescission.lock_original_v1();
  IF gridex_supply_rescission.actor_v1(p_company_id,p_actor_user_id,'review') IS NOT TRUE THEN RAISE EXCEPTION 'supply_rescission_reviewer_forbidden' USING ERRCODE='42501';END IF;
  SELECT * INTO a FROM gridex_supply_rescission.artifacts WHERE id=p_artifact_id AND company_id=p_company_id;
  IF a.id IS NULL OR a.submitted_by=p_actor_user_id THEN RAISE EXCEPTION 'supply_rescission_independent_reviewer_required';END IF;
@@ -786,7 +837,7 @@ $$;
 -- 4. Uppgiften stängs av bevis och larmar tills beviset finns
 -- ---------------------------------------------------------------------------
 
--- Den senast sända Z08H för avtalet, med nätföretagets svar och Z05L. Har bolaget skarp Ediel räknas bara skarpa meddelanden.
+-- Den senast sända Z08H för avtalet, eller den som har ett positivt svar, med nätföretagets svar och Z05L. Har bolaget skarp Ediel räknas bara skarpa meddelanden.
 CREATE FUNCTION gridex_supply_rescission.sent_rescission_v1(c uuid, contract text)
     RETURNS TABLE(message_id uuid, sent_at timestamp with time zone, aperak_outcome text, aperak_message_id uuid, aperak_received_at timestamp with time zone,
       end_message_id uuid, end_received_at timestamp with time zone)
@@ -808,7 +859,7 @@ CREATE FUNCTION gridex_supply_rescission.sent_rescission_v1(c uuid, contract tex
    WHERE m.company_id = c AND m.scope ->> 'contractId' = contract
      AND (o.environment = 'production' OR NOT EXISTS (SELECT 1 FROM public.tenant_ediel_profiles p WHERE p.company_id = c AND p.environment = 'production'
        AND p.market = 'electricity' AND p.is_enabled AND p.valid_from <= now() AND (p.valid_to IS NULL OR now() < p.valid_to)))
-   ORDER BY msg.message_sent_at DESC, msg.id LIMIT 1
+   ORDER BY ack.ack_outcome IS NOT DISTINCT FROM 'positive' DESC, msg.message_sent_at DESC, msg.id LIMIT 1
 $$;
 
 -- Z08H sänd och positivt APERAK: uppgiften stängs, med meddelandena som bevis. Z05L läggs till när den kommer.
@@ -834,6 +885,8 @@ BEGIN
       FROM public.customer_operation_tasks t
       CROSS JOIN LATERAL gridex_supply_rescission.sent_rescission_v1(t.company_id, t.metadata ->> 'contractId') z
      WHERE t.task_type = 'grid_termination_notice' AND t.metadata ->> 'termination_kind' = 'rescission'
+       -- Ett avvisat Z08H från före en rättelse gäller den gamla uppgiften.
+       AND (z.aperak_outcome IS DISTINCT FROM 'negative' OR z.aperak_message_id::text IS DISTINCT FROM t.metadata ->> 'rejectedAperakMessageId' AND z.sent_at >= coalesce((t.metadata ->> 'terminationKindSetAt')::timestamptz, '-infinity'))
        AND (t.status IN ('open','in_progress','blocked','action_required')
          OR (t.status = 'completed' AND NOT t.metadata ? 'z05lMessageId' AND t.resolved_at > p_checked_at - interval '1 year'))
      ORDER BY t.status = 'completed', t.due_at, t.id LIMIT least(greatest(coalesce(p_limit, 500), 1), 500)
@@ -911,14 +964,16 @@ CREATE INDEX customer_operation_tasks_open_termination_notice_idx ON public.cust
   WHERE task_type = 'grid_termination_notice' AND status IN ('open','in_progress','blocked','action_required');
 
 -- Ett larm per uppgift och läge: direkt, när dagen har passerat, när svaret saknas och när Z08H har avvisats.
--- Vid hävning är den ansvariga alltid någon som får godkänna. Annars säger larmet att ansvarig saknas, eller att
+-- Svaret väntas till slutet av den dag Z08H sändes, även när den sändes sent. Efter en avvisning och rättelse larmar
+-- uppgiften på nytt. Vid hävning är den ansvariga alltid någon som får godkänna. Annars säger larmet att ansvarig saknas, eller att
 -- ingen i bolaget får godkänna.
 CREATE FUNCTION public.gridex_termination_notice_alarms_v1() RETURNS TABLE(event_key text, kind text, company_id uuid, environment text,
   occurred_at timestamp with time zone, due_at timestamp with time zone, link_path text, responsible uuid, critical boolean)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
-  SELECT 'task:' || t.id || ':' || s.state || CASE WHEN s.state = 'rescission_rejected' THEN ':' || (t.metadata ->> 'aperakMessageId') ELSE '' END
+  SELECT 'task:' || t.id || ':' || s.state || CASE WHEN s.state = 'rescission_rejected' THEN ':' || (t.metadata ->> 'aperakMessageId') WHEN s.state = 'rescission_unanswered' THEN ':' || (t.metadata ->> 'z08hMessageId')
+          WHEN s.state LIKE 'rescission%' THEN coalesce(':' || (t.metadata ->> 'rejectedAperakMessageId'), '') ELSE '' END
         || CASE WHEN s.state LIKE 'rescission%' THEN coalesce(':' || (t.metadata ->> 'responsibleReplacedBy'), '') ELSE '' END,
       'termination_' || s.state, t.company_id, NULL::text, t.created_at, t.due_at, '/admin/operations/lagkrav#uppsagning'::text, p.responsible, true
     FROM public.customer_operation_tasks t
@@ -927,7 +982,8 @@ CREATE FUNCTION public.gridex_termination_notice_alarms_v1() RETURNS TABLE(event
     CROSS JOIN LATERAL (SELECT CASE
       WHEN t.metadata ->> 'termination_kind' IS DISTINCT FROM 'rescission' THEN CASE WHEN t.due_at < now() THEN 'notice_late' ELSE 'notice_today' END
       WHEN t.metadata ->> 'aperakOutcome' = 'negative' THEN 'rescission_rejected'
-      WHEN t.metadata ->> 'z08hSentAt' IS NOT NULL THEN CASE WHEN t.due_at < now() THEN 'rescission_unanswered' END
+      WHEN t.metadata ->> 'z08hSentAt' IS NOT NULL THEN CASE WHEN t.due_at < now()
+        AND ((t.metadata ->> 'z08hSentAt')::timestamptz AT TIME ZONE 'Europe/Stockholm')::date < (now() AT TIME ZONE 'Europe/Stockholm')::date THEN 'rescission_unanswered' END
       WHEN t.due_at < now() THEN 'rescission_late'
       WHEN p.responsible IS NOT NULL THEN 'rescission_today'
       WHEN EXISTS (SELECT 1 FROM public.company_memberships m WHERE m.company_id = t.company_id
@@ -1058,6 +1114,7 @@ BEGIN
      WHERE a.company_id = p_company_id AND r.decision IS DISTINCT FROM 'rejected'
        AND gridex_supply_rescission.calendar_cutoff_v1((a.scope ->> 'effectiveAt')::timestamptz, clock_timestamp())
        AND NOT EXISTS (SELECT 1 FROM gridex_supply_rescission.outbound_operations o WHERE o.company_id = a.company_id AND o.mandate_id = m.id)
+       AND NOT gridex_supply_rescission.other_original_v1(a)
        AND (v_protected OR NOT gridex_protected_customers.is_protected_v1(p_company_id, (a.scope ->> 'customerId')::uuid))
      ORDER BY a.archived_at DESC, a.id LIMIT 100) x);
 END;
@@ -1080,6 +1137,7 @@ BEGIN
     'public.gridex_termination_handler_eligible_v1(uuid,public.customer_operation_tasks)',
     'public.gridex_termination_notice_responsible_v1(public.customer_operation_tasks)',
     'gridex_supply_rescission.artifact_responsible_v1()',
+    'gridex_supply_rescission.other_original_v1(gridex_supply_rescission.artifacts)',
     'public.gridex_set_termination_notice_responsible_v1(uuid,uuid)',
     'public.gridex_ops_alarm_mail_queue_sources_v1()',
     'public.gridex_termination_notice_alarms_v1()',

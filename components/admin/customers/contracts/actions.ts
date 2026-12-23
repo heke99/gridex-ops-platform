@@ -432,7 +432,10 @@ export async function logContractEventAction(formData: FormData) {
   if (['termination_kind', 'termination_correction_reason'].some((field) => getString(formData, field))) {
     throw new ContractEventRefusal('Välj händelsetypen "Leverantören sade upp uttagsavtalet" för att registrera eller rätta uppsägningen. Inget har sparats.')
   }
-  const endedBy = eventType === 'terminated' ? await requireContractEndedBy(formData, { companyId, customerContractId }) : null
+  // J03, SV.07: ett aktivt avtal som avbryts är också ett avslut och får inte gå förbi anmälan samma dag.
+  const endsContract = eventType === 'terminated'
+    || (eventType === 'cancelled' && (await getCustomerContractById(customerContractId, { companyId }))?.status === 'active')
+  const endedBy = endsContract ? await requireContractEndedBy(formData, { companyId, customerContractId }) : null
 
   await addCustomerContractEvent({
     companyId,
@@ -1259,7 +1262,8 @@ async function updateSealedContractFromCustomerCard(params: {
     throw new Error(SEALED_CONTRACT_TRANSITION_REFUSED_MESSAGE)
   }
   const terminalEvent = statusChanged && (nextStatus === 'terminated' || nextStatus === 'cancelled') ? nextStatus : null
-  const endedBy = terminalEvent === 'terminated' ? await requireContractEndedBy(formData, { companyId, customerContractId: contractId }) : null
+  // J03, SV.07: ett aktivt avtal som avbryts är också ett avslut och får inte gå förbi anmälan samma dag.
+  const endedBy = terminalEvent === 'terminated' || (terminalEvent === 'cancelled' && before.status === 'active') ? await requireContractEndedBy(formData, { companyId, customerContractId: contractId }) : null
 
   let lifecycleWriteSucceeded = false
   try {

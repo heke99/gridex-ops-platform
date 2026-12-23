@@ -103,11 +103,11 @@ const alarms = () => rows<{ event_key: string; kind: string }>(`select event_key
 let sequence = 0
 const messageId = () => `26700000-0000-4000-8000-${String(900000 + ++sequence).padStart(12, '0')}`
 /** Z08H har gått ut och nätföretaget har svarat. Själva sändningen och kopplingen av svaret har egna prov. */
-async function sent(mandateId: string, options: { sentAt?: string; aperak?: 'positive' | 'negative'; z05l?: boolean; environment?: string } = {}) {
+async function sent(mandateId: string, options: { sentAt?: string; aperak?: 'positive' | 'negative'; z05l?: boolean; environment?: string; unsent?: boolean } = {}) {
   const z08h = messageId(), z05l = messageId(), environment = options.environment ?? 'test', time = options.sentAt ?? new Date().toISOString()
   await asOwner(async () => {
     const message = (id: string, direction: string, family: string, code: string) => db.query(`insert into public.ediel_messages(id, company_id, direction, message_family, message_code, environment, raw_payload, message_sent_at, message_received_at) values ($1, $2, $3, $4, $5, $6, 'syntetiskt', $7, $8)`,
-      [id, A.company, direction, family, code, environment, direction === 'outbound' ? time : null, direction === 'inbound' ? time : null])
+      [id, A.company, direction, family, code, environment, direction === 'outbound' && !options.unsent ? time : null, direction === 'inbound' ? time : null])
     await message(z08h, 'outbound', 'PRODAT', 'Z08')
     await db.query(`insert into gridex_supply_rescission.outbound_operations(message_id, company_id, environment, actor_user_id, mandate_id, payload_hash, capability, creation_txid) values ($1, $2, $3, $4, $5, $6, '{}', 1)`, [z08h, A.company, environment, A.registrar, mandateId, sha256('syntetiskt')])
     if (options.z05l) {
@@ -310,6 +310,103 @@ describe('en prövning av klagomål och tvist räcker hela vägen samma dag', ()
   })
 })
 
+describe('ett avtal får bara en Z08H', () => {
+  const BLOCK = 'z08h_other_original_exists'
+  /** Ett andra original för samma avtal och dag. */
+  const second = async () => {
+    const [supply] = await rows<{ period: string; rulePack: string }>(`select selector ->> 'supplyPeriodId' as period, selector ->> 'rulePackId' as "rulePack" from gridex_supply_rescission.artifacts`)
+    return must(archiveRescission(db, A, supply, LAST_DAY, undefined, { bytesBase64: Buffer.from('Nytt beslut om hävning. Avtalet hävs på grund av väsentligt kontraktsbrott.').toString('base64') }))
+  }
+  /** Två godkända underlag, så som de kunde uppstå före spärren. */
+  const secondMandate = async (first: string, artifact: { artifactId: string }) => {
+    await asOwner(async () => {
+      await db.query(`insert into gridex_supply_rescission.reviews(company_id, artifact_id, reviewer_user_id, decision, reason, source_clause_locator, source_clause_quote, missing)
+        select r.company_id, $2, r.reviewer_user_id, r.decision, r.reason, r.source_clause_locator, r.source_clause_quote, r.missing from gridex_supply_rescission.reviews r join gridex_supply_rescission.mandates m on m.review_id = r.id where m.id = $1`, [first, artifact.artifactId])
+      await db.query(`insert into gridex_supply_rescission.mandates(company_id, environment, artifact_id, review_id, scope, source_hash, registered_termination)
+        select m.company_id, m.environment, a.id, r.id, a.scope, a.source_hash, m.registered_termination from gridex_supply_rescission.mandates m, gridex_supply_rescission.artifacts a join gridex_supply_rescission.reviews r on r.artifact_id = a.id where m.id = $1 and a.id = $2`, [first, artifact.artifactId])
+    })
+    return (await rows<{ id: string }>('select id from gridex_supply_rescission.mandates where artifact_id = $1', [artifact.artifactId]))[0].id
+  }
+  const outbox = (message: string, status: string) => asOwner(() => db.query(`insert into public.ediel_outbox(company_id, ediel_message_id, status, lock_key) values ($1, $2, $3, $4)`, [A.company, message, status, message]))
+  const attempt = (message: string, schema: string) => asOwner(() => db.query(`insert into ${schema}.attempts(id, message_id, company_id, environment, actor_user_id, owner, binding) values ($1, $2, $3, 'test', $4, '{}', '{}')`, [messageId(), message, A.company, A.registrar]))
+  const waiting = async () => (await must(call<Array<{ artifactId: string }>>(db, 'service_role', 'ediel_list_waiting_supply_rescissions_v1', { p_company_id: A.company, p_actor_user_id: A.reviewer }))).map(item => item.artifactId)
+
+  it.each(['före', 'efter'])('ett andra underlag, arkiverat %s det positiva svaret, kan inte godkännas och väntar inte på granskning', async when => {
+    await terminate()
+    const { review } = await approved()
+    const early = when === 'före' ? await second() : null
+    await sent(review.mandateId!, { aperak: 'positive' })
+    expect(await settle()).toEqual({ completed: 1, failed: 0 })
+    const other = early ?? await second()
+    expect(await waiting()).toEqual([])
+    expect((await must(readArtifact(other.artifactId))).sendBlock).toBe(BLOCK)
+    expect(await must(reviewRescission(db, A, other))).toMatchObject({ status: 'held', missing: [BLOCK] })
+    expect(await rows('select count(*)::int as n from gridex_supply_rescission.mandates')).toEqual([{ n: 1 }])
+  })
+
+  it.each<[string, (message: string) => Promise<unknown>, boolean]>([
+    ['köad', message => outbox(message, 'queued'), true],
+    ['väntande på bolagets status', message => outbox(message, 'blocked_tenant_state'), true],
+    ['osäkert levererad', message => outbox(message, 'delivery_uncertain'), true],
+    ['misslyckad efter ett försök', async message => { await outbox(message, 'failed'); await attempt(message, 'gridex_ediel_transport') }, true],
+    ['stoppad efter ett försök i utskicket', async message => { await outbox(message, 'blocked'); await attempt(message, 'gridex_outbound_dispatch') }, true],
+    ['skapad utan plats i utkorgen', async () => undefined, true],
+    ['stoppad utan något försök', message => outbox(message, 'blocked'), false],
+  ])('en Z08H som är %s', async (_name, prepare, stops) => {
+    await terminate()
+    const { review } = await approved()
+    await prepare((await sent(review.mandateId!, { unsent: true })).z08h)
+    expect(await must(reviewRescission(db, A, await second()))).toMatchObject(stops ? { status: 'held', missing: [BLOCK] } : { status: 'authorized' })
+  })
+
+  it('ett godkänt underlag som inte är köat stoppar nästa, tills uppsägningen har rättats', async () => {
+    await terminate()
+    const { review } = await approved(), other = await second()
+    expect(await must(reviewRescission(db, A, other))).toMatchObject({ status: 'held', missing: [BLOCK] })
+    expect(await mandate(review.mandateId!)).not.toBeNull()
+    await correct({ supplyEndOn: '2027-01-25' })
+    expect(await mandate(review.mandateId!)).toBeNull()
+    expect((await must(readArtifact(other.artifactId))).sendBlock).toBeNull()
+  })
+
+  it('efter ett negativt svar går ett nytt underlag att godkänna', async () => {
+    await terminate()
+    const { review } = await approved()
+    await sent(review.mandateId!, { aperak: 'negative' })
+    expect(await must(reviewRescission(db, A, await second()))).toMatchObject({ status: 'authorized' })
+  })
+
+  it('av två redan godkända går den som köas först, och den andra stoppas i köning och utskick', async () => {
+    await terminate()
+    const { review } = await approved(), first = review.mandateId!
+    const other = await secondMandate(first, await second())
+    expect(await mandate(first)).not.toBeNull(); expect(await mandate(other)).not.toBeNull()
+    const one = await sent(first, { unsent: true })
+    await outbox(one.z08h, 'queued')
+    expect(await mandate(first)).not.toBeNull(); expect(await mandate(other)).toBeNull()
+    // Båda låg i kön: den första går, aldrig båda.
+    const two = await sent(other, { unsent: true })
+    await outbox(two.z08h, 'queued')
+    expect(await mandate(first)).not.toBeNull(); expect(await mandate(other)).toBeNull()
+    await attempt(two.z08h, 'gridex_ediel_transport')
+    expect(await mandate(first)).toBeNull()
+  })
+
+  it('en avvisad andra Z08H skriver inte över det positiva beviset', async () => {
+    await terminate()
+    const { review } = await approved()
+    const other = await secondMandate(review.mandateId!, await second())
+    const proof = await sent(review.mandateId!, { aperak: 'positive' })
+    await settle()
+    const closed = await task()
+    at('2027-01-05T18:00:00+01:00')
+    await sent(other, { aperak: 'negative' })
+    await settle()
+    expect(await task()).toEqual(closed)
+    expect(closed).toMatchObject({ status: 'completed', title: 'Hävningen är anmäld med Z08H', metadata: { z08hMessageId: proof.z08h, aperakOutcome: 'positive' } })
+  })
+})
+
 describe('hävningens ansvariga får godkänna', () => {
   const OTHER = '26700000-0000-4000-8000-000000000040', PLATFORM_MAIL = 'larm@plattform.test'
   const responsible = async () => (await rows<{ assigned_to: string | null; source: string | null; replaced: string | null }>(`select assigned_to, metadata ->> 'responsibleSource' as source, metadata ->> 'responsibleReplacedBy' as replaced from public.customer_operation_tasks where task_type = 'grid_termination_notice'`))[0]
@@ -474,6 +571,23 @@ describe('hävning som inte får göras', () => {
     const artifact = await archived()
     expect(await must(reviewRescission(db, A, artifact))).toMatchObject({ status: 'held', missing: expect.arrayContaining([missing]) })
     expect(await rows('select 1 from gridex_supply_rescission.mandates')).toEqual([])
+  })
+})
+
+describe('en anvisad leverans vid en annan tid än uppsägningen', () => {
+  const assigned = (start: string) => asOwner(() => db.query(`insert into public.customer_supply_periods(company_id, customer_id, metering_point_id, start_date, status, source_process) values ($1, $2, $3, $4, 'active', 'assigned_supply')`, [A.company, A.customer, A.point, start]))
+  const current = async (mandateId: string, fresh: boolean) => (await rows<{ ok: boolean }>('select gridex_supply_rescission.mandate_current_v1($1, $2, $3) as ok', [A.company, mandateId, fresh]))[0].ok
+  it('som börjar efter uppsägningen gör inte den sända hävningen ogiltig', async () => {
+    await terminate()
+    const { review } = await approved()
+    await sent(review.mandateId!, { aperak: 'positive' })
+    await assigned('2027-01-21')
+    expect(await current(review.mandateId!, false)).toBe(true)
+  })
+  it.each([['2027-01-05', 'NY13_anvisat_avtal'], ['2027-01-06', null]])('som börjar %s', async (start, block) => {
+    await assigned(start)
+    if (block) await expect(terminate()).rejects.toThrow(block)
+    else expect(await terminate()).toMatchObject({ result: 'created' })
   })
 })
 
@@ -645,6 +759,34 @@ describe('uppgiften stängs av bevis', () => {
     expect((await alarms()).map(alarm => alarm.kind)).toEqual(['termination_rescission_unanswered'])
   })
 
+  it('efter avvisning och rättelse larmar uppgiften igen, även när dagen har passerat', async () => {
+    await terminate()
+    const { review } = await approved()
+    const { aperak } = await sent(review.mandateId!, { aperak: 'negative' })
+    await settle()
+    const before = (await alarms()).map(alarm => alarm.event_key)
+    await correct({ supplyEndOn: '2027-01-25' })
+    await settle()
+    expect((await task()).metadata).not.toHaveProperty('aperakOutcome'); expect((await task()).metadata).not.toHaveProperty('z08hSentAt')
+    const { id } = await task(), again = await alarms()
+    expect(again.map(alarm => alarm.kind)).toEqual(['termination_rescission_unassigned'])
+    expect(again[0].event_key).toBe(`task:${id}:rescission_unassigned:${aperak}`); expect(before).not.toContain(again[0].event_key)
+    await asOwner(() => db.query(`update public.customer_operation_tasks set due_at = now() - interval '1 second' where id = $1`, [id]))
+    expect((await alarms()).map(alarm => alarm.kind)).toEqual(['termination_rescission_late'])
+  })
+
+  it('en sen men godkänd sändning larmar om saknat svar först när sändningsdagen är slut', async () => {
+    await restart('2027-01-06T08:00:00+01:00')
+    await terminate()
+    const { review } = await (async () => { at(TERMINATED); return approved() })()
+    await sent(review.mandateId!, { sentAt: '2027-01-06T08:00:00+01:00' })
+    await settle()
+    expect(await alarms()).toEqual([])
+    const [{ metadata, id }] = await rows<Task>(`select id, metadata from public.customer_operation_tasks where task_type = 'grid_termination_notice'`)
+    await asOwner(() => db.query(`update public.customer_operation_tasks set metadata = $2::jsonb where id = $1`, [id, JSON.stringify({ ...metadata, z08hSentAt: '2027-01-05T23:59:00+01:00' })]))
+    expect((await alarms()).map(alarm => alarm.kind)).toEqual(['termination_rescission_unanswered'])
+  })
+
   it('varken servern eller en inloggad kan stänga, ta bort eller ändra uppgiften vid sidan av beviset', async () => {
     await terminate()
     const { id } = await task()
@@ -735,6 +877,6 @@ it('ingen klientroll når de nya funktionerna', async () => {
   expect(await rows(`select p.oid::regprocedure::text as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace, unnest(array['anon', 'authenticated']) r
     where (n.nspname = 'public' and p.proname in ('gridex_complaint_block_gaps_v1', 'gridex_complaint_block_gaps_v2', 'gridex_termination_handler_eligible_v1', 'gridex_termination_notice_responsible_v1', 'gridex_set_termination_notice_responsible_v1', 'ediel_list_waiting_supply_rescissions_v1', 'gridex_rescission_bars_v1', 'gridex_apply_termination_kind_v1', 'gridex_record_supplier_termination_withdrawal_v3', 'gridex_correct_supplier_termination_kind_v1',
       'ediel_approve_late_supply_rescission_v1', 'gridex_settle_rescission_notices_v1', 'gridex_termination_notice_alarms_v1', 'gridex_ops_alarm_mail_queue_v1', 'gridex_complete_termination_grid_notice_v3')
-      or n.nspname = 'gridex_supply_rescission' and p.proname in ('termination_blocks_v1', 'send_day_block_v1', 'sent_rescission_v1', 'artifact_responsible_v1')) and has_function_privilege(r, p.oid, 'execute')`)).toEqual([])
+      or n.nspname = 'gridex_supply_rescission' and p.proname in ('termination_blocks_v1', 'send_day_block_v1', 'sent_rescission_v1', 'artifact_responsible_v1', 'other_original_v1')) and has_function_privilege(r, p.oid, 'execute')`)).toEqual([])
   expect(await rows(`select has_function_privilege('service_role', 'public.gridex_record_supplier_termination_withdrawal_v2(uuid,uuid,uuid,timestamptz,timestamptz,timestamptz,text,text,date,text,date,text,text,uuid)', 'execute') as old`)).toEqual([{ old: false }])
 })
