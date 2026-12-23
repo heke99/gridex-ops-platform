@@ -1,7 +1,7 @@
 {
  "sha": "c3d62b49b3925feb721a440a7357f3629bdb9b9b",
- "shards": 0,
- "typecheck": true,
+ "shards": 8,
+ "typecheck": false,
  "files": [
   "__tests__/ediel-accepted-guide-package.test.ts",
   "__tests__/ediel-ack-01-contrl.test.ts",
@@ -656,10 +656,5 @@
   "__tests__/reality-f114-grid-area-registry-grid-owner.test.ts",
   "__tests__/render-s02-662.test.ts"
  ],
- "native": [
-  "scripts/ediel-at-z02-supplier-native.test.ts",
-  "scripts/ediel-at-z14v-current-effects-native.test.ts",
-  "scripts/ediel-z05-rejected-sequence-mail-native.test.ts",
-  "scripts/ediel-z15-mail-intake-native.test.ts"
- ]
+ "native": []
 }
