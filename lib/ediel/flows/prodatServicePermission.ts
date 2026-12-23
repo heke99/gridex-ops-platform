@@ -161,7 +161,7 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
     payload: { serviceAssignmentId: basis.assignmentId, permissionId: basis.permissionId, servicePermissionCommandKey:intent.id, messageCode: code, sourceEvidenceId: basis.evidenceId } })).id
   if(draftResume?.outboundRequestId&&outboundRequestId!==draftResume.outboundRequestId)throw new Error('ediel_permission_resume_request_mismatch')
   const result = await renderAndQueueServicePermission({ intentId: intent.id, origin, basis, routeContext: route, outboundRequestId })
-  if (result.status !== 'existing') return result
+  if (result.status !== 'existing' || result.message.status !== 'cancelled') return result
   const notice = await cancelledPermissionRequestNotice({ companyId: basis.companyId, actorUserId: input.actorUserId, messageId: result.message.id, code })
   return notice ? { ...result, notice } : result
 }
