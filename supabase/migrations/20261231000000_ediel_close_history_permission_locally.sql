@@ -5,6 +5,7 @@
 -- * Det enda som ändras är att tillståndet inte längre hindrar ett nytt Z13VH och inte återanvänds.
 --   Vänteregeln på 21 dagar för en begäran som inte har godkänts gäller fortfarande.
 -- * Har ett Z15VH kommit men inte införts nekas stängningen. Det mottagna meddelandet ska hanteras först.
+--   Detsamma gäller ett mottaget Z15 med ärendets referens som inte går att tolka, för det kan vara slutbeskedet.
 --   Ett Z15VH som vi har avvisat med en sänd negativ kvittens hindrar inte.
 -- * Regelverket anger ingen tid för när ett Z15VH ska räknas som uteblivet. Handläggaren avgör.
 --   Inget stängs automatiskt.
@@ -154,26 +155,36 @@ $migration$;
 -- Mottagna Z15VH för samma bolag, ärende och anläggning som varken är införda eller slutgiltigt avvisade.
 -- Prövas per anläggning, eftersom samma meddelande kan vara infört för en och avvisat för en annan.
 -- Samma meddelande som har kommit två gånger räknas som ett: innehållets summa avgör.
+-- readable är falskt för ett Z15 som bär ärendets referens men inte går att tolka. Innehållet är då okänt, så bara
+-- en sänd negativ kvittens på filen gör att det inte längre räknas.
 CREATE OR REPLACE FUNCTION gridex_service_permission.unhandled_history_ends_v1(p_company_id uuid, p_permission_id uuid)
-RETURNS TABLE (message_id uuid, received_at timestamptz)
+RETURNS TABLE (message_id uuid, received_at timestamptz, readable boolean)
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path TO 'pg_catalog'
 AS $function$
   WITH permission AS MATERIALIZED (
-    SELECT p.id, p.rff_li_reference AS li, z.environment, gridex_received_sources.permission_partition_wire_v1(z.raw_payload) AS request
+    SELECT p.id, p.rff_li_reference AS li,
+      -- För en fil som inte går att tolka: referensen som ett helt ord. Skiljetecknet ? tas bort på båda sidor.
+      '(^|[^A-Za-z0-9_-])' || regexp_replace(replace(p.rff_li_reference, '?', ''), '([][\\.^$*+(){}|])', '\\\1', 'g') || '($|[^A-Za-z0-9_-])' AS li_pattern,
+      z.environment, gridex_received_sources.permission_partition_wire_v1(z.raw_payload) AS request
     FROM public.metering_permissions p
     JOIN public.ediel_messages z ON z.company_id = p.company_id AND z.id = coalesce(p.source_z13_message_id, p.outbound_z13_message_id)
     WHERE p.company_id = p_company_id AND p.id = p_permission_id AND nullif(p.rff_li_reference, '') IS NOT NULL
   ), received AS MATERIALIZED (
-    SELECT m.id, coalesce(m.message_received_at, m.created_at) AS received_at, m.raw_payload, encode(sha256(convert_to(m.raw_payload, 'UTF8')), 'hex') AS payload_hash
+    SELECT m.id, coalesce(m.message_received_at, m.created_at) AS received_at, encode(sha256(convert_to(m.raw_payload, 'UTF8')), 'hex') AS payload_hash,
+      m.raw_payload, gridex_received_sources.permission_partition_wire_v1(m.raw_payload) AS wire
     FROM permission p JOIN public.ediel_messages m ON m.company_id = p_company_id AND m.environment = p.environment
       AND m.direction = 'inbound' AND m.message_family = 'PRODAT' AND m.message_code = 'Z15'
     -- Bara originalen som kan bära ärendets referens tolkas. Tecken som skrivs om i filen får inte sålla bort något.
     WHERE p.li ~ '[^A-Za-z0-9 _./-]' OR position(p.li IN m.raw_payload) > 0
   )
-  SELECT m.id, m.received_at FROM permission p CROSS JOIN received m
-  WHERE EXISTS (
-    SELECT FROM jsonb_array_elements(gridex_received_sources.permission_partition_wire_v1(m.raw_payload) -> 'objects') o
+  SELECT m.id, m.received_at, m.wire IS NOT NULL FROM permission p CROSS JOIN received m
+  WHERE CASE WHEN m.wire IS NULL THEN replace(m.raw_payload, '?', '') ~ p.li_pattern
+      AND NOT EXISTS (SELECT FROM public.ediel_messages a JOIN received same ON same.id = a.related_message_id AND same.payload_hash = m.payload_hash
+        WHERE a.company_id = p_company_id AND a.environment = p.environment AND a.direction = 'outbound' AND a.message_family = 'APERAK' AND a.ack_outcome = 'negative'
+          AND a.message_sent_at IS NOT NULL AND a.status IN ('sent', 'provider_accepted', 'delivered', 'acknowledged'))
+  ELSE EXISTS (
+    SELECT FROM jsonb_array_elements(m.wire -> 'objects') o
     WHERE o ->> 'li' = p.li AND o ->> 'reason' = 'S18'
       AND (EXISTS (SELECT FROM public.metering_permission_sites s WHERE s.company_id = p_company_id AND s.metering_permission_id = p.id AND s.facility_id = o ->> 'point')
         OR EXISTS (SELECT FROM jsonb_array_elements(p.request -> 'objects') w WHERE w ->> 'li' = p.li AND (w ->> 'point' IS NULL OR w ->> 'point' = o ->> 'point')))
@@ -187,7 +198,7 @@ AS $function$
         JOIN public.ediel_messages a ON a.id = r.ack_message_id AND a.company_id = r.company_id
         WHERE r.company_id = p_company_id AND r.environment = p.environment AND r.source_payload_sha256 = m.payload_hash AND r.outcome = 'negative'
           AND (r.scope_kind = 'message' OR r.scope_reference = o ->> 'firstLineIndex')
-          AND a.direction = 'outbound' AND a.message_sent_at IS NOT NULL AND a.status IN ('sent', 'provider_accepted', 'delivered', 'acknowledged')))
+          AND a.direction = 'outbound' AND a.message_sent_at IS NOT NULL AND a.status IN ('sent', 'provider_accepted', 'delivered', 'acknowledged'))) END
     AND NOT EXISTS (SELECT FROM public.ediel_messages a WHERE a.company_id = p_company_id AND a.environment = p.environment AND a.related_message_id = m.id
       AND a.direction = 'outbound' AND a.message_family = 'CONTRL' AND a.ack_outcome = 'negative'
       AND a.message_sent_at IS NOT NULL AND a.status IN ('sent', 'provider_accepted', 'delivered', 'acknowledged'))
@@ -209,7 +220,7 @@ BEGIN
       'closure', CASE WHEN x.permission_id IS NOT NULL THEN jsonb_build_object('reason', x.reason, 'closedAt', x.closed_at, 'awaitingAnswer', x.awaiting_answer) END,
       'approved', p.status IN ('approved', 'partially_approved', 'active'),
       'ended', p.status = 'ended', 'partlyEnded', p.status <> 'ended' AND s.ended,
-      'unhandledEnds', (SELECT coalesce(jsonb_agg(jsonb_build_object('messageId', u.message_id, 'receivedAt', u.received_at) ORDER BY u.received_at, u.message_id), '[]')
+      'unhandledEnds', (SELECT coalesce(jsonb_agg(jsonb_build_object('messageId', u.message_id, 'receivedAt', u.received_at, 'readable', u.readable) ORDER BY u.received_at, u.message_id), '[]')
         FROM gridex_service_permission.unhandled_history_ends_v1(p.company_id, p.id) u)) ORDER BY p.id), '[]')
     FROM public.metering_permissions p
     LEFT JOIN public.ediel_history_permission_local_closures x ON x.company_id = p.company_id AND x.permission_id = p.id
@@ -234,6 +245,7 @@ DECLARE
   x public.ediel_history_permission_local_closures%rowtype;
   v_open boolean;
   v_waiting boolean;
+  v_readable boolean;
 BEGIN
   IF current_setting('role', true) IS DISTINCT FROM 'service_role' AND session_user <> 'service_role' THEN
     RAISE EXCEPTION 'ediel_service_manual_service_required' USING ERRCODE = '42501';
@@ -273,8 +285,9 @@ BEGIN
     RETURN jsonb_build_object('status', 'held', 'missing', ARRAY['history_request_not_sent']);
   END IF;
 
-  IF EXISTS (SELECT FROM gridex_service_permission.unhandled_history_ends_v1(p_company_id, p.id)) THEN
-    RETURN jsonb_build_object('status', 'held', 'missing', ARRAY['history_delivery_end_unhandled']);
+  SELECT bool_or(u.readable) INTO v_readable FROM gridex_service_permission.unhandled_history_ends_v1(p_company_id, p.id) u;
+  IF v_readable IS NOT NULL THEN
+    RETURN jsonb_build_object('status', 'held', 'missing', ARRAY[CASE WHEN v_readable THEN 'history_delivery_end_unhandled' ELSE 'history_delivery_end_unreadable' END]);
   END IF;
 
   INSERT INTO public.ediel_history_permission_local_closures (permission_id, company_id, reason, closed_by, awaiting_answer)

@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const COMPANY = 'c2200000-0000-4000-8000-000000000001', ACTOR = 'c2200000-0000-4000-8000-000000000002', PERMISSION = 'c2200000-0000-4000-8000-000000000003', MESSAGE = 'c2200000-0000-4000-8000-000000000004'
-const io = vi.hoisted(() => ({ permissions: [] as string[], row: {} as Record<string, unknown>, state: {} as Record<string, unknown>, readFails: false, rpc: vi.fn(), access: vi.fn() }))
+const io = vi.hoisted(() => ({ permissions: [] as string[], row: {} as Record<string, unknown>, state: {} as Record<string, unknown>, readFails: false, platform: false, rpc: vi.fn(), access: vi.fn() }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }))
 vi.mock('next/navigation', () => ({ redirect: (path: string) => { throw new Error(`REDIRECT ${decodeURIComponent(path)}`) } }))
@@ -17,7 +17,7 @@ vi.mock('@/lib/tenant/scope', () => ({
 vi.mock('@/lib/admin/guards', async original => ({ ...await original<typeof import('@/lib/admin/guards')>(), requireAdminActionAccess: io.access }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
   auth: { getUser: async () => ({ data: { user: { id: ACTOR } } }) },
-  rpc: async () => ({ data: { authorized: true, user_id: ACTOR, selected_company_id: COMPANY, roles: [], permissions: io.permissions, is_platform_admin: false }, error: null }),
+  rpc: async () => ({ data: { authorized: true, user_id: ACTOR, selected_company_id: COMPANY, roles: [], permissions: io.permissions, is_platform_admin: io.platform }, error: null }),
 }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
 vi.mock('@/lib/ediel/services/manualPermissionOptions', () => ({ readManualServicePermissionOptions: async () => [] }))
@@ -38,9 +38,10 @@ beforeEach(() => {
   vi.stubGlobal('React', React)
   vi.clearAllMocks()
   io.permissions = ['customers.read', 'customers.write', 'metering.write']
-  io.row = { id: PERMISSION, customer_id: 'customer', status: 'active', permission_scope: 'VH' }
+  io.row = { id: PERMISSION, customer_id: 'customer', status: 'active', permission_scope: 'VH', rff_li_reference: 'ARENDE-1' }
   io.state = { permissionId: PERMISSION, closure: null, approved: true, ended: false, partlyEnded: false, unhandledEnds: [] }
   io.readFails = false
+  io.platform = false
   io.access.mockResolvedValue({ userId: ACTOR, companyId: COMPANY })
   io.rpc.mockImplementation(async () => io.readFails ? { data: null, error: new Error('läsfel') } : { data: [io.state], error: null })
 })
@@ -72,12 +73,29 @@ describe('sidan', () => {
     expect(html).toContain('Nätföretaget har lämnat slutbesked för några av anläggningarna. Stänger ni nu stängs hela tillståndet hos er, för alla anläggningar.')
     expect(html).toContain(BUTTON)
   })
-  it.each([['med', ['customers.read', 'metering.write']], ['utan', ['customers.read']]])('ett mottaget slutbesked som inte är infört visas i stället för formuläret, %s rätt att stänga', async (_name, permissions) => {
-    io.permissions = permissions
-    io.state.unhandledEnds = [{ messageId: MESSAGE, receivedAt: '2026-12-21T09:00:00Z' }]
+  const LINK = `href="/admin/ediel/messages/${MESSAGE}"`
+  it.each([
+    ['en plattformsadministratör får länken', true, ['customers.read', 'metering.write']],
+    ['en handläggare som får stänga ser vem som hanterar det', false, ['customers.read', 'metering.write']],
+    ['en handläggare som inte får stänga ser vem som hanterar det', false, ['customers.read']],
+  ] as const)('ett mottaget slutbesked som inte är infört visas i stället för formuläret: %s', async (_name, platform, permissions) => {
+    io.platform = platform
+    io.permissions = [...permissions]
+    io.state.unhandledEnds = [{ messageId: MESSAGE, receivedAt: '2026-12-21T09:00:00Z', readable: true }]
     const html = await page()
-    expect(html).toMatch(/Ett slutbesked från nätföretaget kom .*2026.* men är inte infört\. Hantera det mottagna meddelandet innan tillståndet kan stängas\./)
-    expect(html).toContain(`href="/admin/ediel/messages/${MESSAGE}"`)
+    expect(html).toMatch(/Ett slutbesked från nätföretaget kom .*2026.* men är inte infört\./)
+    expect(html).toContain('Tillståndet kan inte stängas innan dess. Ärendereferens ARENDE-1.')
+    expect(html.includes(LINK)).toBe(platform)
+    expect(html.includes('Hantera det mottagna meddelandet.')).toBe(platform)
+    expect(html.includes('En plattformsadministratör hanterar meddelandet. Kontakta plattformsadministratören')).toBe(!platform)
+    expect(html).not.toContain(BUTTON)
+  })
+  it('ett meddelande som inte går att läsa visas i stället för formuläret', async () => {
+    io.state.unhandledEnds = [{ messageId: MESSAGE, receivedAt: '2026-12-21T09:00:00Z', readable: false }]
+    const html = await page()
+    expect(html).toMatch(/Ett meddelande från nätföretaget med ärendets referens kom .*2026.* men går inte att läsa\. Det kan vara slutbeskedet\./)
+    expect(html).toContain('En plattformsadministratör hanterar meddelandet.')
+    expect(html).not.toContain('Ett slutbesked från nätföretaget kom')
     expect(html).not.toContain(BUTTON)
   })
   const OPEN = 'Nätföretagets tillstånd är inte avslutat.'
@@ -113,7 +131,9 @@ describe('åtgärden', () => {
     io.rpc.mockResolvedValue({ data: { status: 'held', missing: ['history_delivery_end_received'] }, error: null })
     await expect(submit('Inget svar.')).rejects.toThrow(/error=Nätföretagets slutbesked har redan kommit/)
     io.rpc.mockResolvedValue({ data: { status: 'held', missing: ['history_delivery_end_unhandled'] }, error: null })
-    await expect(submit('Inget svar.')).rejects.toThrow(/error=.*har kommit men är inte infört\. Hantera det mottagna meddelandet först/)
+    await expect(submit('Inget svar.')).rejects.toThrow(/error=.*har kommit men är inte infört\. En plattformsadministratör behöver hantera det mottagna meddelandet/)
+    io.rpc.mockResolvedValue({ data: { status: 'held', missing: ['history_delivery_end_unreadable'] }, error: null })
+    await expect(submit('Inget svar.')).rejects.toThrow(/error=.*med ärendets referens har kommit men går inte att läsa/)
     io.rpc.mockResolvedValue({ data: null, error: new Error('ediel_service_manual_permission_not_owned') })
     await expect(submit('Inget svar.')).rejects.toThrow(/error=Tillståndet kunde inte stängas/)
   })

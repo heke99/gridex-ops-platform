@@ -6,6 +6,7 @@ import { gridOwnerStateText, mayCloseHistoryPermission, readHistoryPermissionSta
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { isPlatformAdminContext, requireAdminPageKeyAccess } from '@/lib/admin/guards'
+import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
 import { canOpenCustomerDetail, hasPermissionRequirement, type PermissionRequirement } from '@/lib/admin/accessModel'
 import { customerInfoRequestActionAccess } from './actionAccess'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
@@ -242,14 +243,23 @@ function ListPagination({ pageKey, page, total, label, resolvedSearch }: { pageK
     return <nav aria-label={`Sidor för ${label}`} className="flex flex-wrap items-center gap-3 border-t px-4 py-3 text-sm"><span>{total} inlästa · sida {page}</span>{page > 1 ? <Link className="underline" href={href(page - 1)}>Föregående {label}</Link> : null}{page * 12 < total ? <Link className="underline" href={href(page + 1)}>Nästa {label}</Link> : null}</nav>
   }
 
-function HistoryPermissionClosing({ permission, state, canClose }: { permission: { id: string; status: string; permission_scope?: string | null }; state: HistoryPermissionState | undefined; canClose: boolean }) {
+function HistoryPermissionClosing({ permission, state, canClose, access }: { permission: { id: string; status: string; permission_scope?: string | null; rff_li_reference?: string | null }; state: HistoryPermissionState | undefined; canClose: boolean; access: { permissions: string[]; isPlatformAdmin: boolean } }) {
   if (!state) return null
-  const unhandled = state.unhandledEnds.map((end) => (
-    <p key={end.messageId} className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
-      Ett slutbesked från nätföretaget kom {formatAdminDateTime(end.receivedAt)} men är inte infört. {state.closure ? 'Hantera det mottagna meddelandet.' : 'Hantera det mottagna meddelandet innan tillståndet kan stängas.'}{' '}
-      <Link href={`/admin/ediel/messages/${end.messageId}`} className="font-semibold underline">Öppna meddelandet</Link>
-    </p>
-  ))
+  const unhandled = state.unhandledEnds.map((end) => {
+    const href = `/admin/ediel/messages/${end.messageId}`
+    const open = canOpenAdminHref(access, href)
+    const reference = permission.rff_li_reference ? `Ärendereferens ${permission.rff_li_reference}.` : ''
+    return (
+      <p key={end.messageId} className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        {end.readable
+          ? <>Ett slutbesked från nätföretaget kom {formatAdminDateTime(end.receivedAt)} men är inte infört.</>
+          : <>Ett meddelande från nätföretaget med ärendets referens kom {formatAdminDateTime(end.receivedAt)} men går inte att läsa. Det kan vara slutbeskedet.</>}{' '}
+        {open ? 'Hantera det mottagna meddelandet.' : 'En plattformsadministratör hanterar meddelandet. Kontakta plattformsadministratören och ange uppgifterna här.'}{' '}
+        {state.closure ? '' : 'Tillståndet kan inte stängas innan dess. '}{reference}{' '}
+        {open ? <Link href={href} className="font-semibold underline">Öppna meddelandet</Link> : null}
+      </p>
+    )
+  })
   if (state.closure) return (
     <>
       <p className="rounded-xl bg-slate-100 px-3 py-2 text-xs text-slate-800">Stängt hos er {formatAdminDateTime(state.closure.closedAt)}: {state.closure.reason} {gridOwnerStateText(state)}</p>
@@ -680,7 +690,7 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
                         Kontrollera och förbered begäran
                       </button>
                     </form>:null}
-                    <HistoryPermissionClosing permission={permission} state={historyStates?.get(permission.id)} canClose={canCloseHistoryPermission} />
+                    <HistoryPermissionClosing permission={permission} state={historyStates?.get(permission.id)} canClose={canCloseHistoryPermission} access={{ permissions: admin.permissions, isPlatformAdmin }} />
                     {isPlatformAdmin && canPreparePermission?<details className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                       <summary className="cursor-pointer text-xs font-semibold text-slate-700">Koppla mottaget Z14-svar</summary>
                       <form action={applyZ14SnapshotAction} className="mt-3 grid gap-2">

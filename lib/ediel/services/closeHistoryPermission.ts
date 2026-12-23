@@ -10,7 +10,8 @@ const REFUSED: Record<string, string> = {
   history_permission_required: 'Bara ett tillstånd för historiska mätvärden kan stängas här.',
   history_permission_not_open: 'Tillståndet är varken öppet eller godkänt, så det finns inget att stänga.',
   history_request_not_sent: 'Begäran har inte skickats ännu, så det finns inget slutbesked att vänta på.',
-  history_delivery_end_unhandled: 'Ett slutbesked från nätföretaget har kommit men är inte infört. Hantera det mottagna meddelandet först.',
+  history_delivery_end_unhandled: 'Ett slutbesked från nätföretaget har kommit men är inte infört. En plattformsadministratör behöver hantera det mottagna meddelandet innan tillståndet kan stängas.',
+  history_delivery_end_unreadable: 'Ett meddelande från nätföretaget med ärendets referens har kommit men går inte att läsa. Det kan vara slutbeskedet. En plattformsadministratör behöver hantera meddelandet innan tillståndet kan stängas.',
   history_delivery_end_received: 'Nätföretagets slutbesked har redan kommit, så tillståndet behöver inte stängas för hand.',
 }
 
@@ -32,7 +33,7 @@ const historyPermissionState = z.object({
   permissionId: z.string().uuid(),
   closure: z.object({ reason: z.string(), closedAt: z.string(), awaitingAnswer: z.boolean() }).nullable(),
   approved: z.boolean(), ended: z.boolean(), partlyEnded: z.boolean(),
-  unhandledEnds: z.array(z.object({ messageId: z.string().uuid(), receivedAt: z.string() })),
+  unhandledEnds: z.array(z.object({ messageId: z.string().uuid(), receivedAt: z.string(), readable: z.boolean() })),
 })
 export type HistoryPermissionState = z.infer<typeof historyPermissionState>
 /** Stängningar, nätföretagets besked och ohanterade slutbesked för tillstånden på sidan, bara det egna bolagets. */

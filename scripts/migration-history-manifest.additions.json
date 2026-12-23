@@ -635,6 +635,6 @@
     "20261223920100_inert_client_policy_cleanup.sql": "3589f2c9455ddb3795c8973fbb0b3327b54f9c615c3493dd9e711a2f8284a91d",
     "20261226200000_ediel_z15c_keep_closed_permission.sql": "91451b5cb4d7793b53e3ed2cd00160a13c3146b43e17e412da43ac35dd8bc540",
     "20261227800000_ediel_z18v_send_date_z13_subtype.sql": "69c7b46ac4e9ea44269c5379aaa394e2837ef3e1b05148483fe3c3f928afbed4",
-    "20261231000000_ediel_close_history_permission_locally.sql": "5371c4b63fa9ac9cf77bee7959b030c1ebe75585319b69d56388ea2c6db739e8"
+    "20261231000000_ediel_close_history_permission_locally.sql": "29a814a9c3a776c6ebec36b8c935608ae499110ea376733e1aebd4a83f6e3d81"
   }
 }

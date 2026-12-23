@@ -996,7 +996,7 @@ describe('ett Z13VH som en handläggare har stängt hos oss', () => {
       await consent(permission)
       const message = await arrives(permission)
       expect(await close(permission)).toEqual(REFUSED)
-      expect(await states(permission)).toEqual([{ permissionId: permission.id, closure: null, approved: true, ended: false, partlyEnded: false, unhandledEnds: [{ messageId: message, receivedAt: expect.any(String) }] }])
+      expect(await states(permission)).toEqual([{ permissionId: permission.id, closure: null, approved: true, ended: false, partlyEnded: false, unhandledEnds: [{ messageId: message, receivedAt: expect.any(String), readable: true }] }])
       expect((await rows(permission)).closures).toBe(0)
       expect(await apply(message)).toMatchObject({ applied: true })
       expect(await close(permission)).toEqual({ status: 'held', missing: ['history_delivery_end_received'] })
@@ -1055,6 +1055,70 @@ describe('ett Z13VH som en handläggare har stängt hos oss', () => {
       await consent(permission)
       await other(permission)
       expect(await close(permission)).toMatchObject({ status: 'closed_locally' })
+    })
+    describe('ett Z15 som inte går att tolka', () => {
+      const UNREADABLE = { status: 'held', missing: ['history_delivery_end_unreadable'] }
+      /** Filen som den kom, utan prövning: den har aldrig gått att tolka. */
+      async function broken(permission: Permission, change: (raw: string) => string) {
+        const source = await arrives(permission), message = randomUUID()
+        const [{ raw }] = await query<{ raw: string }>('select raw_payload raw from ediel_messages where id=$1', [source])
+        await seed(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status) values($1,$2,'test','inbound','PRODAT','Z15',$3,'received')`, [message, permission.company, change(raw)])
+        // Den hela filen var bara underlag för den trasiga.
+        await answered(source, { company: permission.company })
+        expect(change(raw)).not.toBe(raw)
+        expect(await query('select gridex_received_sources.permission_partition_wire_v1(raw_payload) w from ediel_messages where id=$1', [message])).toEqual([{ w: null }])
+        return message
+      }
+      const cut = (raw: string) => raw.slice(0, raw.lastIndexOf('RFF+LI:')) + /RFF\+LI:[^']*/.exec(raw.slice(raw.lastIndexOf('RFF+LI:')))![0]
+      const DAMAGE: [string, (raw: string) => string][] = [
+        ['avkapad', cut],
+        ['skräp före', raw => `Hej\r\n${raw}`],
+        ['fel kod i NAD', raw => raw.replace(/(NAD\+FR\+[^:']*):160/, '$1:999')],
+      ]
+      it.each(DAMAGE)('%s: stängningen nekas och sidan får meddelandet', async (_name, change) => {
+        const permission = await openPermission(VH)
+        await consent(permission)
+        const message = await broken(permission, change)
+        expect(await close(permission)).toEqual(UNREADABLE)
+        expect(await states(permission)).toMatchObject([{ closure: null, unhandledEnds: [{ messageId: message, readable: false }] }])
+        expect((await rows(permission)).closures).toBe(0)
+      })
+      it.each([['CONTRL'], ['APERAK']])('en sänd negativ %s på filen: stängningen går, men inte förrän den är sänd', async family => {
+        const permission = await openPermission(VH)
+        await consent(permission)
+        const message = await broken(permission, cut)
+        // Kvittens på en fil som inte går att tolka har ingen omfattning per anläggning.
+        const reply = (status: string, outcome: string) => seed(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,message_sent_at,related_message_id,ack_outcome,transaction_reference)
+          select i,$1,'test','outbound',$2,$2,'svar',$3,$4,$5,$6,i::text from gen_random_uuid() i`, [permission.company, family, status, status === 'sent' ? new Date() : null, message, outcome])
+        await reply('queued', 'negative')
+        expect(await close(permission)).toEqual(UNREADABLE)
+        await seed('delete from ediel_messages where related_message_id=$1', [message])
+        await reply('sent', 'positive')
+        expect(await close(permission)).toEqual(UNREADABLE)
+        await seed('delete from ediel_messages where related_message_id=$1', [message])
+        await reply('sent', 'negative')
+        expect(await close(permission)).toMatchObject({ status: 'closed_locally' })
+      })
+      it.each<[string, (permission: Permission) => Permission]>([
+        ['ett annat bolag', permission => ({ ...permission, company: B })],
+        ['en annan referens', permission => ({ ...permission, li: `LI-${++serial}` })],
+        ['en längre referens som börjar likadant', permission => ({ ...permission, li: `${permission.li}-2` })],
+        ['en längre referens som slutar likadant', permission => ({ ...permission, li: `X${permission.li}` })],
+      ])('%s hindrar inte', async (_name, other) => {
+        const permission = await openPermission(VH)
+        await consent(permission)
+        for (const [, change] of DAMAGE) await broken(other(permission), change)
+        expect(await close(permission)).toMatchObject({ status: 'closed_locally' })
+      })
+      it('en referens med särskilda tecken hittas även när filen skriver om dem', async () => {
+        const permission = await openPermission(VH), own = ++serial, li = `A+B:(${own})`
+        await consent(permission)
+        await seed('update metering_permissions set rff_li_reference=$1 where id=$2', [li, permission.id])
+        await broken(permission, raw => cut(raw).replaceAll(permission.li, `A?+B?:(${own}0)`))
+        expect(await states(permission)).toMatchObject([{ unhandledEnds: [] }])
+        const message = await broken(permission, raw => cut(raw).replaceAll(permission.li, `A?+B?:(${own})`))
+        expect(await states(permission)).toMatchObject([{ unhandledEnds: [{ messageId: message, readable: false }] }])
+      })
     })
     it('läget är bara det egna bolagets och bara servern får läsa det', async () => {
       const permission = await openPermission(VH)
