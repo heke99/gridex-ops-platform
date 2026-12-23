@@ -253,6 +253,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
       : null)
 
   const outbound = await findOrCreateSwitchOutbound({
+    companyId,
     actorUserId,
     switchRequestId: switchRequest.id,
     customerId: switchRequest.customer_id,

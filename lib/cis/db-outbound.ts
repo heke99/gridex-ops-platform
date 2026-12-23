@@ -132,6 +132,7 @@ async function getOutboundRequestByCanonicalBusinessEvent(input: {
 }
 
 export async function cancelSupplierSwitchOutboundAttemptsForReplacement(input: {
+  companyId: string
   actorUserId: string
   sourceId: string
   /** Bara försök i den här miljön avbryts. */
@@ -151,6 +152,7 @@ export async function cancelSupplierSwitchOutboundAttemptsForReplacement(input: 
       updated_by: input.actorUserId,
       updated_at: now,
     })
+    .eq('company_id', input.companyId)
     .eq('source_type', 'supplier_switch_request')
     .eq('source_id', input.sourceId)
     .eq('request_type', 'supplier_switch')
@@ -305,6 +307,7 @@ export async function createOutboundRequest(input: {
   if (shouldReplaceSupplierSwitchAttempt && input.sourceId) {
     if (!input.environment) throw new Error('switch_outbound_owned_operation_required')
     await cancelSupplierSwitchOutboundAttemptsForReplacement({
+      companyId,
       actorUserId: input.actorUserId,
       sourceId: input.sourceId,
       environment: input.environment,
@@ -397,6 +400,7 @@ export async function createOutboundRequest(input: {
 
     if (errorCode === '23505' && shouldReplaceSupplierSwitchAttempt && input.sourceId && input.environment) {
       await cancelSupplierSwitchOutboundAttemptsForReplacement({
+        companyId,
         actorUserId: input.actorUserId,
         sourceId: input.sourceId,
         environment: input.environment,
