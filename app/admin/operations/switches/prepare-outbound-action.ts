@@ -4,10 +4,19 @@
 import { unstable_rethrow } from 'next/navigation'
 import { queueSupplierSwitchOutboundAction } from '@/app/admin/cis/actions'
 import { prepareSwitchZ03Action } from '@/app/admin/ediel/actions'
+import { ProdatRenderValidationError } from '@/lib/ediel/prodat/engine'
 import { heldBasisText } from '@/lib/ediel/production/registeredBasisText'
 import { userFacingMessage } from '@/lib/http/userMessage'
 
 export type PrepareSwitchOutboundResult = { error: string } | null
+
+/** Meddelandet gick inte att skriva. Koderna är för felsökning, handläggaren får skälet i klartext. */
+function renderText(error: unknown): string {
+  if (!(error instanceof ProdatRenderValidationError)) return ''
+  const reasons = [...new Set(error.issues.map(issue => issue.code === 'PRODAT_INVOICEE_VALUE_MISMATCH' || issue.code === 'PRODAT_INVOICEE_EVIDENCE_INVALID'
+    ? 'Ärendets uppgift om fakturamottagare stämmer inte med de godkända kunduppgifterna' : issue.title))]
+  return `Z03 kunde inte skapas. ${reasons.join('. ')}.`
+}
 
 async function withReason(work: () => Promise<void>): Promise<PrepareSwitchOutboundResult> {
   try {
@@ -15,7 +24,7 @@ async function withReason(work: () => Promise<void>): Promise<PrepareSwitchOutbo
     return null
   } catch (error) {
     unstable_rethrow(error)
-    const held = error instanceof Error ? heldBasisText(error.message) : ''
+    const held = renderText(error) || (error instanceof Error ? heldBasisText(error.message) : '')
     return { error: held || userFacingMessage(error, { context: 'supplier_switch_prepare_outbound', fallback: 'Utskicket kunde inte förberedas. Försök igen, eller kontakta drift om felet kvarstår.' }) }
   }
 }

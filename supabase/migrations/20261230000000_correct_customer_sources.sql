@@ -479,11 +479,13 @@ $$;
 -- Ett Z03 som är köat men inte skickat kan ersättas av ett nytt i samma ärende.
 -- Ett ärende bär ett Z03 åt gången. Därför måste det gamla lämna ärendet i samma steg som det avbryts,
 -- annars går det nya aldrig att köa. Bara den valda miljön berörs. Har sändningen börjat ändras ingenting.
+-- Det nya meddelandet sparas först som utkast. Sedan byts det gamla mot det nya i en enda transaktion,
+-- så ett fel på vägen lämnar alltid det gamla köat.
 --   none     - inget avbrutet Z03 finns, första försöket kan fortsätta
 --   released - ärendet är fritt för ett nytt försök med egen referens
 --   kept     - ärendets Z03 är orört, reason säger varför
 -- ---------------------------------------------------------------------------
-CREATE FUNCTION public.ediel_release_unsent_switch_z03_v1(p_company_id uuid, p_switch_id uuid, p_environment text, p_actor_user_id uuid)
+CREATE FUNCTION gridex_received_sources.release_unsent_switch_z03_v1(p_company_id uuid, p_switch_id uuid, p_environment text, p_actor_user_id uuid, p_new_message_id uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE
   s public.supplier_switch_requests%rowtype;
@@ -518,7 +520,7 @@ BEGIN
   END IF;
 
   FOR m IN SELECT * FROM public.ediel_messages x WHERE x.company_id = p_company_id AND x.switch_request_id = s.id AND x.environment = p_environment AND x.direction = 'outbound'
-      AND x.message_family = 'PRODAT' AND x.message_code = 'Z03' AND x.original_message_id IS NULL
+      AND x.message_family = 'PRODAT' AND x.message_code = 'Z03' AND x.original_message_id IS NULL AND x.id IS DISTINCT FROM p_new_message_id
       AND (x.id = s.outbound_z03_message_id OR x.status IN ('draft', 'prepared', 'queued', 'failed', 'validation_failed')) ORDER BY x.id LOOP
     PERFORM id FROM public.ediel_outbox WHERE ediel_message_id = m.id ORDER BY id FOR UPDATE NOWAIT;
     IF EXISTS (SELECT FROM gridex_ediel_transport.attempts WHERE message_id = m.id) OR EXISTS (SELECT FROM gridex_outbound_dispatch.attempts WHERE message_id = m.id)
@@ -552,8 +554,44 @@ BEGIN
       status = CASE WHEN bound.previous_switch ->> 'status' IN ('draft', 'prepared', 'queued') THEN bound.previous_switch ->> 'status' ELSE 'draft' END,
       updated_by = p_actor_user_id, updated_at = clock_timestamp() WHERE id = s.id;
   END IF;
-  RETURN jsonb_build_object('cancelledMessageIds', to_jsonb(cancelled), 'status', CASE WHEN EXISTS (SELECT FROM public.ediel_messages x WHERE x.company_id = p_company_id AND x.switch_request_id = s.id
+  RETURN jsonb_build_object('cancelledMessageIds', to_jsonb(cancelled), 'replacesMessageId', s.outbound_z03_message_id, 'status', CASE WHEN EXISTS (SELECT FROM public.ediel_messages x WHERE x.company_id = p_company_id AND x.switch_request_id = s.id
     AND x.environment = p_environment AND x.direction = 'outbound' AND x.message_family = 'PRODAT' AND x.message_code = 'Z03' AND x.status = 'cancelled') THEN 'released' ELSE 'none' END);
+END
+$$;
+
+-- Utan meddelande: prövar bara om bytet går, och ändrar ingenting. Svaret säger vilket Z03 som skulle ersättas.
+-- Med meddelande: gör hela bytet, men bara om det fortfarande är samma Z03 som ersätts. Av två samtidiga försök
+-- går därför ett igenom, och det andra ändrar ingenting.
+CREATE FUNCTION public.ediel_replace_unsent_switch_z03_v1(p_company_id uuid, p_switch_id uuid, p_environment text, p_actor_user_id uuid, p_message_id uuid DEFAULT NULL, p_expected_payload_hash text DEFAULT NULL, p_replaces_message_id uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE
+  result jsonb;
+  step jsonb;
+  m public.ediel_messages%rowtype;
+BEGIN
+  BEGIN
+    result := gridex_received_sources.release_unsent_switch_z03_v1(p_company_id, p_switch_id, p_environment, p_actor_user_id, p_message_id);
+    -- Undantaget återställer allt som steget ovan ändrade. Variabeln result behåller svaret.
+    IF result ->> 'status' <> 'kept' AND (p_message_id IS NULL OR result ->> 'replacesMessageId' IS DISTINCT FROM p_replaces_message_id::text) THEN
+      RAISE EXCEPTION 'switch_z03_replacement_undone' USING ERRCODE = 'ZZ116';
+    END IF;
+  EXCEPTION WHEN SQLSTATE 'ZZ116' THEN
+    IF p_message_id IS NULL THEN RETURN result - 'cancelledMessageIds'; END IF;
+    RETURN jsonb_build_object('status', 'kept', 'reason', 'replaced');
+  END;
+  IF result ->> 'status' = 'kept' THEN RETURN result; END IF;
+
+  SELECT * INTO m FROM public.ediel_messages WHERE id = p_message_id AND company_id = p_company_id AND switch_request_id = p_switch_id AND environment = p_environment
+    AND direction = 'outbound' AND message_family = 'PRODAT' AND message_code = 'Z03' AND status = 'draft';
+  IF m.id IS NULL THEN RAISE EXCEPTION 'switch_z03_replacement_draft_required'; END IF;
+  UPDATE public.outbound_requests SET status = 'queued', updated_by = p_actor_user_id, updated_at = clock_timestamp()
+    WHERE id = m.outbound_request_id AND company_id = p_company_id AND source_type = 'supplier_switch_request' AND source_id = p_switch_id AND status = 'waiting_attention';
+  IF NOT FOUND THEN RAISE EXCEPTION 'switch_z03_replacement_request_required'; END IF;
+  step := public.ediel_bind_switch_original_v1(p_company_id, p_switch_id, m.id, p_actor_user_id);
+  IF step ->> 'status' IS DISTINCT FROM 'bound' OR step ->> 'messageId' IS DISTINCT FROM m.id::text THEN RAISE EXCEPTION 'switch_z03_replacement_not_bound'; END IF;
+  step := public.gridex_enqueue_normal_supplier_switch_v1(p_company_id, p_switch_id, m.intent_id, m.id, m.outbound_request_id, p_actor_user_id, p_expected_payload_hash);
+  IF step ->> 'status' IS DISTINCT FROM 'queued' OR step ->> 'messageId' IS DISTINCT FROM m.id::text THEN RAISE EXCEPTION 'switch_z03_replacement_not_queued:%', step ->> 'reason'; END IF;
+  RETURN step || jsonb_build_object('cancelledMessageIds', result -> 'cancelledMessageIds');
 EXCEPTION WHEN lock_not_available THEN
   RETURN jsonb_build_object('status', 'kept', 'reason', 'busy');
 END
@@ -568,6 +606,7 @@ REVOKE ALL ON FUNCTION gridex_customer_masterdata.stopped_from_v1(uuid) FROM PUB
 REVOKE ALL ON FUNCTION gridex_customer_masterdata.sent_basis_v1(gridex_customer_masterdata.preparations, public.ediel_messages) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.ediel_revoke_customer_masterdata_source_v1(uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION gridex_supply_rescission.pdf_page_count_v1(bytea) FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.ediel_release_unsent_switch_z03_v1(uuid, uuid, text, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION gridex_received_sources.release_unsent_switch_z03_v1(uuid, uuid, text, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.ediel_replace_unsent_switch_z03_v1(uuid, uuid, text, uuid, uuid, text, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ediel_revoke_customer_masterdata_source_v1(uuid, uuid, uuid, text) TO service_role;
-GRANT EXECUTE ON FUNCTION public.ediel_release_unsent_switch_z03_v1(uuid, uuid, text, uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.ediel_replace_unsent_switch_z03_v1(uuid, uuid, text, uuid, uuid, text, uuid) TO service_role;

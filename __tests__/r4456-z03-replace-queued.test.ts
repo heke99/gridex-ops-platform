@@ -7,11 +7,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { A, B, call, createRegisteredSupplyDatabase, must, sha256 } from './helpers/registeredSupplyBasisFixture'
 
 const id = (n: number) => `26800000-0000-4000-8000-0000000${String(n).padStart(5, '0')}`
-const SWITCH = id(1), OLD = id(2), REQUEST = id(3), OUTBOX = id(4), INTENT = id(5), PROD = id(12), PROD_REQUEST = id(13), PROD_OUTBOX = id(14), NEW = id(90)
-const io = vi.hoisted(() => ({ rpc: vi.fn(), context: vi.fn(), brp: vi.fn(), gateway: vi.fn(), create: vi.fn(), cancel: vi.fn(), intents: [] as { idempotencyKey?: string }[], portal: false, environment: 'test', switchRow: {} as Record<string, unknown> }))
+const SWITCH = id(1), OLD = id(2), REQUEST = id(3), OUTBOX = id(4), INTENT = id(5), PROD = id(12), PROD_REQUEST = id(13), PROD_OUTBOX = id(14), NEW = id(90), NEW_REQUEST = id(50), NEW_INTENT = id(91)
+const io = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), context: vi.fn(), brp: vi.fn(), gateway: vi.fn(), render: vi.fn(), create: vi.fn(), cancel: vi.fn(), intents: [] as { idempotencyKey?: string }[], portal: false, environment: 'test', switchRow: {} as Record<string, unknown> }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc, from: io.from } }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({}) }))
 vi.mock('@/lib/admin/guards', async original => ({ ...await original<Record<string, unknown>>(), requireAdminActionAccess: async () => ({ companyId: A.company, userId: A.registrar, permissions: ['communication.write'] }) }))
 vi.mock('@/app/admin/cis/actions', () => ({ queueSupplierSwitchOutboundAction: vi.fn() }))
@@ -28,12 +28,14 @@ vi.mock('@/lib/masterdata/db', async original => ({ ...await original<Record<str
   getMeteringPointById: async () => ({ id: A.point, company_id: A.company, customer_id: A.customer, site_id: A.site, grid_owner_id: id(55), grid_area_code: 'TES', meter_point_id: '735999888000000017' }) }))
 vi.mock('@/lib/operations/db', async original => ({ ...await original<Record<string, unknown>>(), createSupplierSwitchEvent: vi.fn(), getSupplierSwitchRequestById: async () => io.switchRow }))
 vi.mock('@/lib/ediel/prodat', async original => ({ ...await original<Record<string, unknown>>(), allocateProdatSwitchWireReferences: () => ({ interchangeReference: 'I', messageReference: '1', transactionReference: 'T', documentReference: 'D' }) }))
-vi.mock('@/lib/ediel/intent/switchRenderGateway', () => ({ renderAndQueueNormalSwitch: io.gateway }))
+vi.mock('@/lib/ediel/intent/switchRenderGateway', () => ({ renderAndQueueNormalSwitch: io.gateway, assertSwitchRenders: io.render }))
 vi.mock('@/lib/ediel/intent/intentEngine', async original => ({ ...await original<Record<string, unknown>>(), createEdielMessageIntent: async (input: { idempotencyKey?: string }) => { io.intents.push(input); return { id: id(91), validationStatus: 'validated' } } }))
 vi.mock('@/lib/ediel/core/productionGuards', async original => ({ ...await original<Record<string, unknown>>(), isEdielPortalParty: () => io.portal }))
 vi.mock('@/lib/ediel/flows/routeDecisionContext', () => ({ resolveDecisionBackedOutboundContext: async () => ({ environment: io.environment, senderEdielId: '40001', receiverEdielId: '54321', route: { id: id(11) }, routeDecision: { edielRouteProfileId: id(10) } }) }))
 vi.mock('@/lib/ediel/rulebook/canonicalRulePackRegistry', async original => ({ ...await original<Record<string, unknown>>(), resolveCanonicalRulePack: async () => ({ originalVersion: '26.A:r3', unhAssociationCode: 'E2SE6A', fieldMatrixVersion: '26.A', rulePackId: id(20), messageProfileId: id(21), profileKey: 'key' }) }))
 
+import { swapUnsentZ03 } from '@/lib/ediel/production/switchBasisPreflight'
+import { ProdatRenderValidationError } from '@/lib/ediel/prodat/engine'
 import { prepareZ03WithReasonAction } from '@/app/admin/operations/switches/prepare-outbound-action'
 
 let db: PGlite
@@ -69,8 +71,12 @@ beforeEach(async () => {
   io.switchRow = { id: SWITCH, company_id: A.company, customer_id: A.customer, site_id: A.site, metering_point_id: A.point, grid_owner_id: id(55), customer_contract_id: id(6), authorization_document_id: id(12), requested_start_date: '2027-02-01', request_type: 'switch', prodat_variant: 'L', external_reference: null }
   io.context.mockResolvedValue({}); io.brp.mockResolvedValue({ status: 'authorized' })
   io.create.mockResolvedValue({ id: id(50) })
-  io.gateway.mockResolvedValue({ message: { id: NEW }, queuedFromDraft: false })
-  io.rpc.mockImplementation(async (name: string, params: Record<string, unknown>) => name === 'ediel_release_unsent_switch_z03_v1' ? call(db, 'service_role', name, params) : { data: { ok: true }, error: null })
+  io.render.mockResolvedValue(undefined)
+  // Meddelandet skrivs och köas i det nativa provet. Här sparas ett syntetiskt utkast, och bytet körs på riktigt.
+  io.gateway.mockImplementation(async (input: Replaces) => { await draft(); await swap(input); return { message: { id: NEW }, queuedFromDraft: false } })
+  io.from.mockImplementation(fromDatabase)
+  await standIns()
+  io.rpc.mockImplementation(async (name: string, params: Record<string, unknown>) => name === 'ediel_replace_unsent_switch_z03_v1' ? call(db, 'service_role', name, params) : { data: { ok: true }, error: null })
 })
 afterEach(async () => { await db.exec('rollback') })
 
@@ -85,26 +91,69 @@ const press = (environment?: string) => {
   if (environment) { form.set('environment', environment); io.environment = environment }
   return prepareZ03WithReasonAction(null, form)
 }
-const release = (changes: Record<string, unknown> = {}) => call<{ status: string; reason?: string }>(db, 'service_role', 'ediel_release_unsent_switch_z03_v1', { p_company_id: A.company, p_switch_id: SWITCH, p_environment: 'test', p_actor_user_id: A.registrar, ...changes })
+type Answer = { status: string; reason?: string; replacesMessageId?: string | null; messageId?: string }
+type Replaces = { replacement?: { replacesMessageId: string | null } | null }
+const scope = { p_company_id: A.company, p_switch_id: SWITCH, p_environment: 'test', p_actor_user_id: A.registrar }
+/** Hela kommandot. Utan meddelande prövar det bara. */
+const replace = (changes: Record<string, unknown> = {}) => call<Answer>(db, 'service_role', 'ediel_replace_unsent_switch_z03_v1', { ...scope, ...changes })
+const byNew = { p_message_id: NEW, p_expected_payload_hash: sha256('nytt'), p_replaces_message_id: OLD }
+/** Bara det första steget i bytet, som tar bort det gamla. Ingen roll når det utanför kommandot. */
+const release = async () => (await db.query<{ answer: Answer }>(`select gridex_received_sources.release_unsent_switch_z03_v1($1, $2, 'test', $3, null) answer`, [A.company, SWITCH, A.registrar])).rows[0].answer
+const swap = (input: Replaces) => swapUnsentZ03({ companyId: A.company, switchRequestId: SWITCH, environment: 'test', actorUserId: A.registrar, replacesMessageId: input.replacement!.replacesMessageId, messageId: NEW, payloadHash: sha256('nytt') })
+async function draft(message = NEW, request = NEW_REQUEST) {
+  await tamper(`insert into public.outbound_requests(id, company_id, customer_id, request_type, source_type, source_id, status, payload) values ($1, $2, $3, 'supplier_switch', 'supplier_switch_request', $4, 'waiting_attention', '{"environment":"test"}')`, [request, A.company, A.customer, SWITCH])
+  await tamper(`insert into public.ediel_messages(id, company_id, direction, message_standard, message_family, message_code, environment, customer_id, raw_payload, immutable_payload_hash, created_by, intent_id, switch_request_id, outbound_request_id, status, rule_profile_version_id, rule_pack_checksum, canonical_rule_pack_id, communication_route_id, route_profile_id, application_reference, source_operation_id, immutable_rendered_at)
+    values ($1, $2, 'outbound', 'edifact', 'PRODAT', 'Z03', 'test', $3, 'nytt', $4, $5, $6, $7, $8, 'draft', '${id(22)}', 'syntetisk', '${id(20)}', '${id(11)}', '${id(10)}', '23-DDQ-PRODAT', '${SWITCH}', now())`, [message, A.company, A.customer, sha256('nytt'), A.registrar, NEW_INTENT, SWITCH, request])
+}
+/** Bindningen och kön kräver ett helt marknadsunderlag och körs på riktigt i det nativa provet. Här gör de bara sin egen ändring. */
+const standIns = (enqueue = `jsonb_build_object('status', 'queued', 'messageId', p_message_id)`) => db.exec(`
+  create or replace function public.ediel_bind_switch_original_v1(p_company_id uuid, p_switch_id uuid, p_message_id uuid, p_actor_user_id uuid) returns jsonb language plpgsql security definer set search_path to 'pg_catalog' set session_replication_role to 'replica' as $f$ begin
+    if (select outbound_z03_message_id from public.supplier_switch_requests where id = p_switch_id) is not null then raise exception 'already_bound'; end if;
+    update public.supplier_switch_requests set outbound_z03_message_id = p_message_id, status = 'queued' where id = p_switch_id;
+    insert into gridex_received_sources.switch_originals(message_id, company_id, switch_id, intent_id, outbound_request_id, payload_hash, contract_id, contract_hash, original_object, previous_switch, resulting_switch, actor_user_id)
+      select id, company_id, p_switch_id, intent_id, outbound_request_id, immutable_payload_hash, '${id(6)}', 'h', '{}', '{"status":"draft","rff_li_reference":null}', '{}', p_actor_user_id from public.ediel_messages where id = p_message_id;
+    return jsonb_build_object('status', 'bound', 'messageId', p_message_id); end $f$;
+  create or replace function public.gridex_enqueue_normal_supplier_switch_v1(p_company_id uuid, p_switch_id uuid, p_intent_id uuid, p_message_id uuid, p_outbound_request_id uuid, p_actor_user_id uuid, p_expected_payload_hash text) returns jsonb language plpgsql security definer set search_path to 'pg_catalog' set session_replication_role to 'replica' as $f$ begin
+    update public.ediel_messages set status = 'queued' where id = p_message_id;
+    return ${enqueue}; end $f$`)
+/** Den del av databasklienten som tar undan ett utkast. */
+function fromDatabase(table: string) {
+  const where: [string, unknown][] = []; let values: Record<string, unknown> = {}
+  const chain = {
+    update(next: Record<string, unknown>) { values = next; return chain }, eq(key: string, value: unknown) { where.push([key, value]); return chain },
+    then(resolve: (value: unknown) => void, reject: (error: unknown) => void) {
+      const set = Object.keys(values), all = [...Object.values(values), ...where.map(([, value]) => value)]
+      tamper(`update public.${table} set ${set.map((key, n) => `${key} = $${n + 1}`).join(', ')} where ${where.map(([key], n) => `${key} = $${set.length + n + 1}`).join(' and ')}`, all).then(() => resolve({ error: null }), reject)
+    },
+  }
+  return chain
+}
+const created = async () => (await db.query<Record<string, unknown>>(`select (select status from public.ediel_messages where id = $1) message, (select status from public.outbound_requests where id = $2) request`, [NEW, NEW_REQUEST])).rows[0]
 const RELEASED = { message: 'cancelled', request: 'cancelled', outbox: 'superseded', prod_message: 'queued', prod_request: 'waiting_attention', prod_outbox: 'queued', pointer: null, switch: 'draft', li: null }
 
 describe('knappen Förbered Z03 när ett Z03 redan är köat', () => {
   it.each([
     ['balansansvarig', () => io.brp.mockResolvedValue({ status: 'held', missing: ['registered_brp_not_approved'] }), 'Balansansvarig är registrerad men inte godkänd.'],
     ['kundens uppgifter', () => io.context.mockRejectedValue(Error('customer_masterdata_source_held:registered_masterdata_revoked')), 'Kunduppgifterna ur avtalet är återkallade.'],
+    ['ett meddelande som går att skriva', () => io.render.mockRejectedValue(new ProdatRenderValidationError({ code: 'Z03' } as never, [{ code: 'PRODAT_INVOICEE_VALUE_MISMATCH' }, { code: 'PRODAT_INVOICEE_EVIDENCE_INVALID' }] as never)), 'Z03 kunde inte skapas. Ärendets uppgift om fakturamottagare stämmer inte med de godkända kunduppgifterna.'],
   ])('saknas %s visas skälet och ingenting ändras', async (_, stop, text) => {
     stop()
     const before = await snapshot()
-    expect((await press())?.error).toContain(text)
+    const error = (await press())?.error
+    expect(error).toContain(text)
+    expect(error).not.toContain('_')
     expect(await snapshot()).toEqual(before)
     for (const write of [io.create, io.cancel, io.gateway]) expect(write).not.toHaveBeenCalled()
-    expect(io.rpc).not.toHaveBeenCalledWith('ediel_release_unsent_switch_z03_v1', expect.anything())
+    expect(io.rpc).not.toHaveBeenCalledWith('ediel_replace_unsent_switch_z03_v1', expect.anything())
   })
 
   it.each([false, true])('ett godkänt försök ersätter bara det köade i samma miljö och får en egen referens (portal: %s)', async portal => {
     io.portal = portal
     expect(await press()).toBeNull()
-    expect(await statuses()).toEqual(RELEASED)
+    expect(await statuses()).toEqual({ ...RELEASED, pointer: NEW, switch: 'queued' })
+    expect(await created()).toEqual({ message: 'queued', request: 'queued' })
+    expect(io.create.mock.calls[0][0]).toMatchObject({ awaitsReplacement: true, replaceOpenSupplierSwitchAttempt: false })
+    expect(io.cancel).not.toHaveBeenCalled()
     expect(io.gateway).toHaveBeenCalledOnce()
     expect(io.create).toHaveBeenCalledOnce()
     expect(io.intents).toHaveLength(1)
@@ -137,28 +186,99 @@ describe('knappen Förbered Z03 när ett Z03 redan är köat', () => {
   })
 })
 
-describe('kommandot som tar bort ett osänt Z03 ur ärendet', () => {
+describe('ett fel mellan provet och bytet lämnar det gamla köat', () => {
+  /** Allt som fanns före försöket är orört, och utkastet som inte blev något är avbrutet. */
+  const untouched = async (before: unknown) => {
+    const after = await snapshot() as { messages: { id: string }[]; requests: { id: string }[] }
+    expect({ ...after, messages: after.messages.filter(row => row.id !== NEW), requests: after.requests.filter(row => row.id !== NEW_REQUEST) }).toEqual(before)
+    expect(await created()).toEqual({ message: 'cancelled', request: 'cancelled' })
+  }
+
+  it.each([
+    ['köandet hålls', () => standIns(`jsonb_build_object('status', 'held', 'reason', 'existing_transport_history')`)],
+    ['köandet faller', () => standIns(`to_jsonb(1 / 0)`)],
+    ['ett annat meddelande köas', () => standIns(`jsonb_build_object('status', 'queued', 'messageId', p_switch_id)`)],
+  ])('%s', async (_, broken) => {
+    const before = await snapshot()
+    await broken()
+    expect((await press())?.error).toContain('kunde inte förberedas')
+    await untouched(before)
+  })
+
+  it('underlaget ändras så att det nya inte går att skriva', async () => {
+    const before = await snapshot()
+    io.gateway.mockImplementation(async () => { await draft(); throw Error('customer_masterdata_source_held:registered_masterdata_revoked') })
+    expect((await press())?.error).toContain('Kunduppgifterna ur avtalet är återkallade.')
+    await untouched(before)
+  })
+
+  it('det gamla hinner få ett sändningsförsök', async () => {
+    let started: unknown
+    io.gateway.mockImplementation(async (input: Replaces) => {
+      await tamper(`update public.ediel_outbox set attempts = 1 where id = $1`, [OUTBOX])
+      started = await snapshot()
+      await draft(); await swap(input)
+    })
+    expect(await press()).toEqual({ error: 'Ärendets Z03 är redan skickat eller håller på att skickas. Inget nytt har skapats.' })
+    await untouched(started)
+  })
+
+  it('två samtidiga klick ger ett nytt Z03', async () => {
+    // Båda har prövats mot samma köade Z03. Det andra försöket hinner före.
+    const OTHER = id(92)
+    let first: unknown
+    io.gateway.mockImplementation(async (input: Replaces) => {
+      await draft(OTHER, id(51))
+      expect(await must(replace({ ...byNew, p_message_id: OTHER }))).toMatchObject({ status: 'queued', messageId: OTHER })
+      first = await snapshot()
+      await draft(); await swap(input)
+    })
+    expect(await press()).toEqual({ error: 'Ärendets Z03 har just ersatts av ett annat försök. Inget mer har skapats. Läs in sidan på nytt.' })
+    await untouched(first)
+    expect(await statuses()).toMatchObject({ message: 'cancelled', pointer: OTHER })
+  })
+})
+
+describe('kommandot som ersätter ett osänt Z03 i ärendet', () => {
+  it('utan meddelande prövas bytet utan att något ändras', async () => {
+    const before = await snapshot()
+    expect(await must(replace())).toEqual({ status: 'released', replacesMessageId: OLD })
+    expect(await snapshot()).toEqual(before)
+  })
+
+  it.each([
+    ['ett meddelande som inte är utkast', `update public.ediel_messages set status = 'validation_failed' where id = $1`, NEW, 'switch_z03_replacement_draft_required'],
+    ['ett meddelande i ett annat ärende', `update public.ediel_messages set switch_request_id = null where id = $1`, NEW, 'switch_z03_replacement_draft_required'],
+    ['ett utskick som inte väntar', `update public.outbound_requests set status = 'cancelled' where id = $1`, NEW_REQUEST, 'switch_z03_replacement_request_required'],
+  ])('%s ersätter ingenting', async (_, change, target, code) => {
+    await draft()
+    await tamper(change, [target])
+    const before = await snapshot()
+    expect((await replace(byNew)).error?.message).toBe(code)
+    expect(await snapshot()).toEqual(before)
+  })
+
   it('ett Z03 som avbröts tidigare men blev kvar i ärendet går att ersätta', async () => {
     await tamper(`update public.ediel_messages set status = 'cancelled' where id = $1`, [OLD])
-    expect(await must(release())).toMatchObject({ status: 'released', cancelledMessageIds: [] })
+    expect(await release()).toMatchObject({ status: 'released', cancelledMessageIds: [] })
     expect(await statuses()).toEqual(RELEASED)
     // Samma anrop igen ändrar inget, och ärendet är fortfarande fritt.
     const before = await snapshot()
-    expect(await must(release())).toMatchObject({ status: 'released', cancelledMessageIds: [] })
+    expect(await release()).toMatchObject({ status: 'released', cancelledMessageIds: [] })
     expect(await snapshot()).toEqual(before)
   })
 
   it('ett ärende utan Z03 är första försöket', async () => {
     await tamper(`update public.supplier_switch_requests set outbound_z03_message_id = null where id = $1`, [SWITCH])
     await tamper(`delete from public.ediel_messages where id = $1`, [OLD])
-    expect(await must(release())).toMatchObject({ status: 'none' })
+    expect(await release()).toMatchObject({ status: 'none' })
     expect(await statuses()).toMatchObject({ prod_message: 'queued', prod_request: 'waiting_attention', prod_outbox: 'queued' })
   })
 
   it('ärendets Z03 i den andra miljön lämnas även när dess utskick inte längre är öppet', async () => {
     await tamper(`update public.outbound_requests set status = 'cancelled' where id = $1`, [REQUEST])
     const before = await snapshot()
-    expect(await must(release({ p_environment: 'production' }))).toEqual({ status: 'kept', reason: 'other_environment' })
+    expect(await must(replace({ p_environment: 'production' }))).toEqual({ status: 'kept', reason: 'other_environment' })
     expect(await snapshot()).toEqual(before)
   })
 
@@ -166,7 +286,7 @@ describe('kommandot som tar bort ett osänt Z03 ur ärendet', () => {
     await tamper(`update public.supplier_switch_requests set outbound_z03_message_id = null where id = $1`, [SWITCH])
     await tamper(`update public.outbound_requests set status = case when id = $1 then 'cancelled' else 'queued' end where source_id = $2`, [REQUEST, SWITCH])
     const before = await snapshot()
-    expect(await must(release())).toEqual({ status: 'kept', reason: 'other_environment' })
+    expect(await must(replace())).toEqual({ status: 'kept', reason: 'other_environment' })
     expect(await snapshot()).toEqual(before)
   })
 
@@ -183,8 +303,13 @@ describe('kommandot som tar bort ett osänt Z03 ur ärendet', () => {
   ])('ett Z03 som är %s lämnas orört', async (_, change, target) => {
     await tamper(change, [target])
     const before = await snapshot()
-    expect(await must(release())).toEqual({ status: 'kept', reason: 'in_transport' })
+    expect(await must(replace())).toEqual({ status: 'kept', reason: 'in_transport' })
     expect(await snapshot()).toEqual(before)
+    // Samma gäller själva bytet, när ett utkast redan finns.
+    await draft()
+    const drafted = await snapshot()
+    expect(await must(replace(byNew))).toEqual({ status: 'kept', reason: 'in_transport' })
+    expect(await snapshot()).toEqual(drafted)
   })
 
   it.each([
@@ -195,17 +320,17 @@ describe('kommandot som tar bort ett osänt Z03 ur ärendet', () => {
     ['ingen miljö', { p_environment: null }, 'switch_z03_release_environment_required'],
   ])('%s nekas', async (_, changes, code) => {
     await db.exec('savepoint attempt')
-    expect((await release(changes)).error?.message).toBe(code)
+    expect((await replace(changes)).error?.message).toBe(code)
     await db.exec('rollback to savepoint attempt')
     expect(await statuses()).toMatchObject({ message: 'queued', pointer: OLD })
   })
 
   it('en avstängd handläggare nekas', async () => {
     await tamper(`update public.company_memberships set status = 'suspended' where user_id = $1`, [A.registrar])
-    expect((await release()).error?.message).toBe('switch_z03_release_actor_required')
+    expect((await replace()).error?.message).toBe('switch_z03_release_actor_required')
   })
 
   it.each([['anon', 'anon'], ['inloggad', { user: A.registrar }]] as const)('en %s klient får inte köra det', async (_, caller) => {
-    expect((await call(db, caller, 'ediel_release_unsent_switch_z03_v1', { p_company_id: A.company, p_switch_id: SWITCH, p_environment: 'test', p_actor_user_id: A.registrar })).error?.message).toContain('permission denied')
+    expect((await call(db, caller, 'ediel_replace_unsent_switch_z03_v1', scope)).error?.message).toContain('permission denied')
   })
 })

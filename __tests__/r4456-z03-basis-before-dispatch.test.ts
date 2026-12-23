@@ -4,9 +4,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const id = (n: number) => `16160000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const io = vi.hoisted(() => ({ order: [] as string[], existing: null as unknown, context: vi.fn(), method: vi.fn(), brp: vi.fn(), gateway: vi.fn(), createInput: null as unknown }))
+const io = vi.hoisted(() => ({ order: [] as string[], existing: null as unknown, context: vi.fn(), method: vi.fn(), brp: vi.fn(), gateway: vi.fn(), render: vi.fn(), createInput: null as unknown }))
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: async (name: string) => ({ data: name === 'ediel_release_unsent_switch_z03_v1' ? { status: 'none' } : { ok: true }, error: null }) } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: async (name: string) => ({ data: name === 'ediel_replace_unsent_switch_z03_v1' ? { status: 'none' } : { ok: true }, error: null }) } }))
 vi.mock('@/lib/cis/db', () => ({
   findOpenOutboundBySource: async () => io.existing, repairOutboundRequestCommunicationRoute: vi.fn(), updateOutboundRequestStatus: vi.fn(),
   createOutboundRequest: async (input: unknown) => { io.order.push('utskick skapat'); io.createInput = input; return { id: id(50) } },
@@ -29,7 +29,7 @@ vi.mock('@/lib/operations/db', () => ({ createSupplierSwitchEvent: vi.fn(), getS
   grid_owner_id: id(55), customer_contract_id: id(6), authorization_document_id: id(12), requested_start_date: '2027-02-01', request_type: 'switch', prodat_variant: 'L' }) }))
 vi.mock('@/lib/ediel/prodat', () => ({ allocateProdatSwitchWireReferences: () => ({ interchangeReference: 'I', messageReference: '1', transactionReference: 'T', documentReference: 'D' }) }))
 vi.mock('@/lib/ediel/flows/prodatSwitchCancellation', () => ({ prepareAndQueueSwitchCancellation: vi.fn() }))
-vi.mock('@/lib/ediel/intent/switchRenderGateway', () => ({ renderAndQueueNormalSwitch: io.gateway }))
+vi.mock('@/lib/ediel/intent/switchRenderGateway', () => ({ renderAndQueueNormalSwitch: io.gateway, assertSwitchRenders: io.render }))
 vi.mock('@/lib/ediel/intent/intentEngine', () => ({ createEdielMessageIntent: async () => { io.order.push('avsikt skapad'); return { id: id(90), validationStatus: 'validated' } } }))
 vi.mock('@/lib/ediel/core/productionGuards', () => ({ isEdielPortalParty: () => true }))
 vi.mock('@/lib/ediel/flows/routeDecisionContext', () => ({ resolveDecisionBackedOutboundContext: async () => ({ environment: 'test', senderEdielId: '40001', receiverEdielId: '54321', route: { id: id(11) }, routeDecision: { edielRouteProfileId: id(10) } }) }))
@@ -40,7 +40,7 @@ import { prepareAndQueueEdielZ03 } from '@/lib/ediel/flows/prodatSwitch'
 const prepare = (changes: Record<string, unknown> = {}) => prepareAndQueueEdielZ03({ actorUserId: id(9), switchRequestId: id(4), environment: 'test', ...changes })
 beforeEach(() => {
   vi.clearAllMocks(); io.order = []; io.existing = null
-  io.context.mockResolvedValue({}); io.method.mockResolvedValue({ status: 'authorized' }); io.brp.mockResolvedValue({ status: 'authorized' })
+  io.context.mockResolvedValue({}); io.method.mockResolvedValue({ status: 'authorized' }); io.brp.mockResolvedValue({ status: 'authorized' }); io.render.mockResolvedValue(undefined)
   io.gateway.mockResolvedValue({ message: { id: id(91) }, queuedFromDraft: false })
 })
 
@@ -49,12 +49,13 @@ describe('underlaget för Z03 prövas före utskicket', () => {
     ['kundens uppgifter', () => io.context.mockRejectedValue(Error('customer_masterdata_source_held:registered_masterdata_revoked')), 'customer_masterdata_source_held:registered_masterdata_revoked'],
     ['mätmetoden', () => io.method.mockResolvedValue({ status: 'held', missing: ['unique_authentic_new_agreement_requested_method_declaration'] }), 'prodat_new_agreement_requested_method_held:unique_authentic_new_agreement_requested_method_declaration Begärd mätmetod'],
     ['balansansvarig', () => io.brp.mockResolvedValue({ status: 'held', missing: ['registered_brp_not_approved'] }), 'prodat_new_agreement_brp_held:registered_brp_not_approved Balansansvarig är registrerad men inte godkänd.'],
+    ['avtalets faktureringsadress', () => io.render.mockRejectedValue(Error('prodat_invoicee_held:contract_billing_address_incomplete')), 'prodat_invoicee_held:contract_billing_address_incomplete'],
   ])('saknas %s skapas inget, och samma försök går igenom när det är rättat', async (_, stop, message) => {
     stop()
     for (const forceRegenerate of [false, true]) await expect(prepare({ forceRegenerate })).rejects.toThrow(message)
     expect(io.order).toEqual([])
     expect(io.gateway).not.toHaveBeenCalled()
-    io.context.mockResolvedValue({}); io.method.mockResolvedValue({ status: 'authorized' }); io.brp.mockResolvedValue({ status: 'authorized' })
+    io.context.mockResolvedValue({}); io.method.mockResolvedValue({ status: 'authorized' }); io.brp.mockResolvedValue({ status: 'authorized' }); io.render.mockResolvedValue(undefined)
     expect(await prepare()).toEqual({ id: id(91) })
     expect(io.order).toEqual(['utskick skapat', 'avsikt skapad'])
   })

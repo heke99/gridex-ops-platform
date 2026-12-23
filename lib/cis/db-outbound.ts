@@ -211,6 +211,8 @@ export async function createOutboundRequest(input: {
   operationId?: string | null
   authorizationDocumentId?: string | null
   replaceOpenSupplierSwitchAttempt?: boolean
+  /** Ärendet har redan ett öppet utskick. Det nya väntar tills det ersätter det gamla. */
+  awaitsReplacement?: boolean
   environment?: EdielEnvironment | null
   failOnMissingEnvironment?: boolean
 }): Promise<OutboundRequestRow> {
@@ -345,7 +347,7 @@ export async function createOutboundRequest(input: {
     request_type: input.requestType,
     source_type: input.sourceType ?? 'manual',
     source_id: input.sourceId ?? null,
-    status: facilityIdentityMissing || routeDecision.decisionStatus === 'blocked' ? 'failed' as const : 'queued' as const,
+    status: facilityIdentityMissing || routeDecision.decisionStatus === 'blocked' ? 'failed' as const : input.awaitsReplacement ? 'waiting_attention' as const : 'queued' as const,
     channel_type: channelType,
     agreement_id: routeDecision.gridOwnerAccessAgreementId,
     grid_owner_access_agreement_id: routeDecision.gridOwnerAccessAgreementId,
