@@ -207,6 +207,9 @@ S = samordnaren har läst kodvägen själv. G = granskarens fynd, ska bekräftas
 
 - Slutversion: `e6577b4934` på `claude/lag-synk`, ovanpå main `8f26edb089`. Våra 208 migreringar heter `20261231*`. Inget är kört i ops-dev.
 - När arbetet återupptas: slå in main, kör `numrera.py --torr` och välj ett `--dag` efter main:s högsta nummer, spela om hela kedjan, kör hela testsviten och låt två oberoende granskare gå igenom slutversionen.
+- Omgranskning av faktureringen på `e6577b4934`: inga P0 eller P1. Kvar att rätta när arbetet återupptas:
+  - **P2-A:** samlingsfaktura med flera anläggningar krediteras och avgörs som "krediterad" för en av dem. De andra anläggningarna kan då aldrig faktureras, utan varning (`20261231999100` och `20261231999998`). Rättning: beslutet svarar `credited_rebill` för samlingsfakturor, eller omfaktureringen hoppar över anläggningar som redan har ett nytt underlag.
+  - **P2-B:** `__tests__/ediel-r443-protected-read-guard.test.ts` rad 76 söker `/^2026122\d/` och ser inte våra migreringar `20261231*`. Med `/^202612[23]\d/` är den grön. Lägg till det i `ediel-testfixturer.patch`.
 - Väntar på Ediel: förslag 1 och 2, steget för provkörning, `ediel-testfixturer.patch`, godkännande av `@pdf-lib/fontkit`, ny schemafil och nya typer.
 
 **Läget 2026-12-22 kväll:** underlagen, Z03-vägen, sändlåset, kvarblivna testutskick och kontrollen av automationskontot är lösta utanför Ediel-koden. Kvar i Ediel-koden är förslag 1 och 2 i [ediel-hinder-forslag.md](ediel-hinder-forslag.md) och steget för provkörning. **Ägaren: vänta med Ediel.** Förslagen är inte införda, och steget byggs inte förrän ägaren säger till. Skarpa byten kan inte skickas förrän dess.
