@@ -207,7 +207,7 @@ describe('Avslutat: vem som avslutar avtalet', () => {
     // r4456: J03, SV.07. Ett aktivt avtal som avbryts är också ett avslut. Annars gick det att gå förbi anmälan samma dag.
     ['avbrottet av ett aktivt avtal', (fields: Record<string, string>) => updateContractAction(form({ status: 'cancelled', ...fields })), 'cancelled'],
     ['händelsen avbrutet på ett aktivt avtal', (fields: Record<string, string>) => logContractEventAction(form({ event_type: 'cancelled', ...fields })), 'cancelled'],
-  ] as const)('%s: kräver initiativtagare; leverantörens avslut kräver registrerad uppsägning; inget skrivs vid avslag', async (_label, submit, eventType = 'terminated') => {
+  ] as const)('%s: kräver initiativtagare; leverantörens avslut kräver registrerad uppsägning; inget skrivs vid avslag', async (_label, submit, eventType: 'terminated' | 'cancelled' = 'terminated') => {
     for (const endedBy of [undefined, '', 'natagare']) {
       await expect(submit(endedBy === undefined ? {} : { ended_by: endedBy })).rejects.toThrow(CONTRACT_ENDED_BY_REQUIRED_MESSAGE)
     }
