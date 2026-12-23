@@ -36,6 +36,8 @@ describe('NY.68: nej från databasen stoppar före e-post', () => {
     await expect(sendGenericFencedEdielEmail(input, context('Z03'))).rejects.toBe(refusal)
     expect(io.provider).not.toHaveBeenCalled()
     expect(actions()).toEqual(expected)
+    // Spärren jämför den verkliga avsändaren, så den måste följa med reservationen.
+    expect(io.rpc.mock.calls[0][1].p_input.binding.from).toBe('a@example.invalid')
   })
 
   it.each([['prepare', ['prepare']], ['enter', ['prepare', 'witness', 'enter', 'release', 'witness']]])('vägen för Z08, nej vid %s', async (at, expected) => {
@@ -44,6 +46,8 @@ describe('NY.68: nej från databasen stoppar före e-post', () => {
     await expect(sendCorrectionFencedEmail(input, context('Z08'))).rejects.toBe(refusal)
     expect(io.provider).not.toHaveBeenCalled()
     expect(actions()).toEqual(expected)
+    // Spärren jämför den verkliga avsändaren, så den måste följa med reservationen.
+    expect(io.rpc.mock.calls[0][1].p_input.binding.from).toBe('a@example.invalid')
   })
 
   it('ett okänt fel vid start av Z08 är fortfarande ett osäkert utfall', async () => {
@@ -77,8 +81,8 @@ describe('NY.68: raden i utkorgen', () => {
   const send = () => sendOutboxItem({ actorUserId: 'worker', outboxItemId: 'outbox', workerId: 'worker', alreadyClaimed: true })
 
   it.each([
-    ['ediel_new_business_stopped', 'ediel_new_business_stopped: Bolagets aktörstest är inte godkänt. Nya affärer får inte sändas.'],
-    ['ediel_new_business_handler_required', 'ediel_new_business_handler_required: Bolagets aktörstest är inte godkänt. En handläggare måste ta ärendet, eftersom det har en frist.'],
+    ['ediel_new_business_stopped', 'ediel_new_business_stopped: Ediel-adressen har ändrats. Nya affärer får inte sändas.'],
+    ['ediel_new_business_handler_required', 'ediel_new_business_handler_required: Ediel-adressen har ändrats. En handläggare måste ta ärendet, eftersom det har en frist.'],
   ])('stannar som blockerad med läsbar orsak: %s', async (code, text) => {
     io.sendSmtp.mockRejectedValue({ ...refusal, message: code })
     expect(await send()).toEqual({ status: 'blocked', messageId: null, error: text })

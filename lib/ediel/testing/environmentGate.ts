@@ -57,7 +57,7 @@ export async function evaluateEdielEnvironmentGate(input: {
       if (readiness.application_system_selected !== true) blockingIssues.push('Application system är inte valt.')
       if (readiness.edi_system_selected !== true) blockingIssues.push('EDI system är inte valt.')
       if (['blocked', 'not_ready'].includes(String(readiness.readiness_status ?? 'not_ready'))) {
-        blockingIssues.push(`AGT-readiness är ${readiness.readiness_status ?? 'not_ready'}.`)
+        blockingIssues.push(readiness.readiness_status === 'blocked' ? 'Förberedelserna för aktörstestet är stoppade.' : 'Förberedelserna för aktörstestet är inte klara.')
       }
     }
 

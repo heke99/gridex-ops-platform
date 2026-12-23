@@ -60,7 +60,7 @@ function Family({ company, family, name, currentUserId }: { company: NewBusiness
           <input type="hidden" name="messageFamily" value={name} />
           <input type="hidden" name="evidenceRegisteredAt" value={family.registeredAt} />
           <p className="mb-2">Datumet {formatAdminDateTime(family.portalStatusAt)} är angivet av {family.registeredByName ?? 'den som registrerade'}. Kontrollera det mot beviset innan du godkänner.</p>
-          <p className="mb-2">Godkännandet kräver behörigheten ediel_testing.attest i bolaget.</p>
+          <p className="mb-2">Godkännandet kräver behörigheten Attestera Ediel-test i bolaget.</p>
           <button className={BUTTON}>Godkänn beviset</button>
         </form>
       ) : null}
@@ -102,6 +102,7 @@ export default function NewBusinessSection({ overview, currentUserId, feedback }
                   ))}
                 </fieldset>
               ) : null}
+              {!enabled ? <p className="font-semibold">Jämför först adressen som mejlen verkligen sänds från med Ediel-adressen i Edielportalen. Är de olika stoppas alla nya affärer när spärren är på.</p> : null}
               <label className={`block ${LABEL}`}>Varför<input name="reason" required minLength={5} maxLength={500} className={FIELD} /></label>
               <button className={BUTTON}>{enabled ? 'Slå av spärren' : 'Slå på spärren'}</button>
             </form>

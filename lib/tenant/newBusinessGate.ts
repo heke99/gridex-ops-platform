@@ -116,17 +116,18 @@ export async function getEdielMessageNewBusinessDecision(input: { companyId: str
 }
 
 const SEND_REFUSALS: Readonly<Record<string, string>> = {
-  ediel_new_business_stopped: 'Bolagets aktörstest är inte godkänt. Nya affärer får inte sändas.',
-  ediel_new_business_handler_required: 'Bolagets aktörstest är inte godkänt. En handläggare måste ta ärendet, eftersom det har en frist.',
+  ediel_new_business_stopped: 'Nya affärer får inte sändas.',
+  ediel_new_business_handler_required: 'En handläggare måste ta ärendet, eftersom det har en frist.',
 }
 
 /**
  * Databasens nej precis före utskick. Hela anropet har då rullats tillbaka, så inget har sänts.
- * Returnerar en fast kod med svensk text, eller null när felet är något annat.
+ * Returnerar en fast kod med databasens orsak på svenska, eller null när felet är något annat.
  */
 export function edielNewBusinessRefusal(error: unknown): string | null {
   if (!error || typeof error !== 'object') return null
-  const { code, message } = error as { code?: unknown; message?: unknown }
+  const { code, message, hint } = error as { code?: unknown; message?: unknown; hint?: unknown }
   if (code !== 'GX168' || typeof message !== 'string' || !Object.hasOwn(SEND_REFUSALS, message)) return null
-  return `${message}: ${SEND_REFUSALS[message]}`
+  const reason = typeof hint === 'string' && hint.trim() ? hint.trim() : 'Bolagets aktörstest är inte godkänt.'
+  return `${message}: ${reason} ${SEND_REFUSALS[message]}`
 }
