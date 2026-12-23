@@ -1,30 +1,16 @@
 {
- "sha": "0625f790b426c9eb8bfcad0ee0e026dc67431630",
- "shards": 2,
- "typecheck": true,
+ "sha": "bb83ca65494e3ebe34e44a3dedd59433fe68ae40",
+ "shards": 1,
+ "typecheck": false,
  "files": [
-  "__tests__/ediel-at-z02l-z02lk-supplier-profile.test.ts",
-  "__tests__/ediel-canonical-ack.test.ts",
-  "__tests__/ediel-db01-current-write-api-observation.test.ts",
-  "__tests__/ediel-db01-native-source-basis.test.ts",
-  "__tests__/ediel-e2e-08-fullmakt-identitet.test.ts",
-  "__tests__/ediel-esco-z14-process-legal-context.test.ts",
-  "__tests__/ediel-prodat-grey-fields.test.ts",
   "__tests__/ediel-prodat-z04-persisted-ack.test.ts",
   "__tests__/ediel-r443-e73-dgi-authority.test.ts",
-  "__tests__/ediel-received-z02-end-user-address-context.test.ts",
   "__tests__/ediel-received-z02-end-user-address-runtime.test.ts",
-  "__tests__/ediel-received-z04h-required-field-rejection.test.ts",
-  "__tests__/ediel-received-z04h-structural-field-rejection.test.ts",
+  "__tests__/ediel-s10-duplicate-103-sg4.test.ts",
   "__tests__/ediel-s1e-identity-sql-twin-sql.test.ts",
   "__tests__/ediel-sc-014-unattributed-reception.test.ts",
-  "__tests__/ediel-sc-068-reference-authority-boundary.test.ts",
-  "__tests__/ediel-z02-held-history-producer.test.ts",
-  "__tests__/ediel-z04-required-start-rejection.test.ts",
   "__tests__/r4456-inbound-aperak-27-whole-message.test.ts",
   "__tests__/r4456-z02-end-user-country-sql.test.ts"
  ],
- "native": [
-  "scripts/ediel-at-z02-supplier-native.test.ts"
- ]
+ "native": []
 }
