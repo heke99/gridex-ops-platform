@@ -37,6 +37,8 @@ import { describeProdatCaseType, edielCodeLabel } from '@/lib/ediel/codeLabels'
 import { approveEdielInboundCase, createOrUpdateInboundProdatCase, parseInboundProdatBusinessData, type EdielInboundCaseRow } from '@/lib/ediel/inboundCases'
 import { matchMeteringPointIdByIdentifier } from '@/lib/ediel/matching'
 import { matchMeteringPointForAutomation } from '@/lib/ediel/matching/meteringPointMatcher'
+import { evaluateZ01Prerequisites } from '@/lib/customer-operations/z01Prerequisites'
+import { switchPointIdentifier } from '@/lib/ediel/prodat/bilateralSwitchScope'
 import { prodatProductDirection, resolveProdatDirection } from '@/lib/ediel/prodat/productDirection'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { characteristic, common, line, qty, raw, type Parts } from './fixtures/prodat-register'
@@ -253,6 +255,33 @@ describe('a consumption id never leads to the production point that refers to it
     io.tables.metering_points.push(point(A, REFERENCE), point(B, REFERENCE))
     expect(await byId()).toBe(`3a0-${REFERENCE}`); expect(await byId(B)).toBe(`3b0-${REFERENCE}`)
     io.tables.metering_points = [point(A, OWN, { ediel_reference: 'OLD-REFERENCE' })]; expect(await byId(A, 'OLD-REFERENCE')).toBe(`3a0-${OWN}`)
+  })
+  it('an older fed-in point stored as consumption is not the consumption point either', async () => {
+    io.tables.metering_points = [point(A, OWN, { ediel_reference: REFERENCE })]; io.tables.customer_sites = [site(A, OWN)]
+    expect(await byId()).toBeNull(); expect(await byId(A, OWN)).toBe(`3a0-${OWN}`)
+    expect(await matchMeteringPointForAutomation({ message: message({ own: REFERENCE }), companyId: A } as never)).toEqual([])
+    expect(await stage(message({ code: 'L917', own: REFERENCE }))).toMatchObject({ metering_point_id: null, site_id: null })
+    io.tables.ediel_inbound_cases = []; io.tables.metering_points = [point(A, 'INTERNAL', { ediel_reference: REFERENCE })]
+    expect(await byId()).toBe('3a0-INTERNAL'); expect(await stage(message({ code: 'L917', own: REFERENCE }))).toMatchObject({ metering_point_id: '3a0-INTERNAL' })
+  })
+  it('Z03 names the own id, and a fed-in point never lends the id it refers to', () => {
+    const consumption = point(A, REFERENCE), production = fedIn(), old = point(A, OWN, { ediel_reference: REFERENCE })
+    expect([consumption, production, old].map(row => switchPointIdentifier(row, false))).toEqual([REFERENCE, OWN, OWN])
+    expect(switchPointIdentifier({ ...production, meter_point_id: null }, false)).toBe('')
+    expect(switchPointIdentifier({ ediel_reference: 'OLD-REFERENCE', meter_point_id: null }, false)).toBe('OLD-REFERENCE')
+    expect(switchPointIdentifier(consumption, true)).toBe('')
+  })
+  it('Z01 asks about the consumption point when a linked production is on the same site, per company', async () => {
+    const same = { site_id: 'site-1' }, check = (companyId = A, meteringPointId?: string) => evaluateZ01Prerequisites({ companyId, customerId: CUSTOMER, siteId: 'site-1', meteringPointId } as never)
+    io.tables.customer_sites = [site(A, REFERENCE, { id: 'site-1' })]
+    io.tables.metering_points = [{ ...fedIn(), ...same }, point(A, REFERENCE, same), point(B, 'FOREIGN', same)]
+    expect((await check()).meteringPointId).toBe(REFERENCE)
+    expect((await check(A, OWN)).meteringPointId).toBe(REFERENCE)
+    io.tables.metering_points = [{ ...fedIn(), ...same }]
+    expect((await check(A, REFERENCE)).meteringPointId).toBe(OWN)
+    io.tables.metering_points = [{ ...fedIn(), ...same }, point(A, REFERENCE, { ...same, meter_point_id: null, metering_point_id: null, site_facility_id: null })]
+    expect((await check()).meteringPointId).toBeNull()
+    expect((await check(B)).meteringPointId).toBeNull()
   })
   it('the candidate list follows the same rule', async () => {
     const find = async () => (await matchMeteringPointForAutomation({ message: message({ own: REFERENCE }), companyId: A } as never)).map(row => row.entityId)

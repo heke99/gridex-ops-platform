@@ -436,10 +436,11 @@ describe.each([['L635Q','L639Q'],['L641Q','L917']])('one fed-in and one withdraw
   failB=true;await expect(approve(params())).rejects.toThrow('B deliberately failed')
   const reject=()=>rejectEdielInboundCase({actorUserId:ownerId(2),caseId:'00000000-0000-4000-8000-000000000003',companyId:ownerId(2),note:'manual review'})
   const saved=()=>storedPlan() as unknown as {receipts:unknown[]},forget=()=>{saved().receipts=[]}
+  const real=structuredClone(saved().receipts)
   forget();await expect(reject()).rejects.toThrow('PRODAT_OBJECT_APPLICATION_IN_PROGRESS')
   lockInOldShape(['consumption','consumption'],[oldLabel[fedIn]??fedIn,oldLabel[withdrawn]??withdrawn]);forget()
-  const plan=structuredClone(storedPlan());saved().receipts=[{key:'x'}]
-  await expect(reject()).rejects.toThrow('PRODAT_OBJECT_APPLICATION');forget()
+  const plan=structuredClone(storedPlan());expect(real).toHaveLength(1);saved().receipts=real
+  await expect(reject()).rejects.toThrow('PRODAT_OBJECT_APPLICATION_IN_PROGRESS');forget()
   await expect(rejectEdielInboundCase({actorUserId:ownerId(2),caseId:'00000000-0000-4000-8000-000000000003',companyId:'other-company'})).rejects.toThrow('TENANT_CONTEXT_MISMATCH')
   graphRows.customer_onboarding_operations=[{id:'op',company_id:ownerId(2),channel:'ediel_inbound',status:'completed',idempotency_key:(plan.commands[0] as unknown as {idempotency_key:string}).idempotency_key}]
   await expect(reject()).rejects.toThrow('PRODAT_OBJECT_APPLICATION_IN_PROGRESS');graphRows.customer_onboarding_operations[0].company_id='other-company'

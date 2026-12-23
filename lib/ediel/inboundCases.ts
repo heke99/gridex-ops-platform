@@ -33,7 +33,7 @@ import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { describeProdatCaseType, edielCodeLabel } from '@/lib/ediel/codeLabels'
 import { legacyPlanDirection, legacyProdatCaseType, legacyProductCodeLabel } from '@/lib/ediel/prodat/legacyObjectPlanShape'
-import { PRODAT_DIRECTION_ERRORS, resolveProdatDirection, storedPointDirection, type ProductDirection } from '@/lib/ediel/prodat/productDirection'
+import { PRODAT_DIRECTION_ERRORS, pointsWithOwnId, resolveProdatDirection, storedPointDirection, type ProductDirection } from '@/lib/ediel/prodat/productDirection'
 import { canonicalIdempotencyKey, onboardCustomerGraph, type CanonicalOnboardingCommand, type CanonicalOnboardingSuccess } from '@/lib/customers/canonicalOnboarding'
 import { createTenantContext } from '@/lib/tenant/context'
 
@@ -332,7 +332,7 @@ export function parseInboundProdatBusinessData(message: EdielMessageRow, object?
     },
   }
 }
-type InboundPointCandidate = { id: string; site_id?: string | null; meter_point_id?: string | null; product_direction?: string | null; measurement_type?: string | null }
+type InboundPointCandidate = { id: string; site_id?: string | null; meter_point_id?: string | null; site_facility_id?: string | null; product_direction?: string | null; measurement_type?: string | null }
 
 /** NY.61: the point's own id wins. A row found only through a reference column is another facility when it
  * measures fed-in energy, so a consumption id never resolves to the production point that refers to it. */
@@ -341,7 +341,7 @@ async function findPointForInboundId(companyId: string, meterPointId: string, di
   opposite: InboundPointCandidate | null
 }> {
   const { data, error } = await (tenantDb(companyId).from('metering_points')
-    .select('id,site_id,meter_point_id,product_direction,measurement_type') as ScopedSelect)
+    .select('id,site_id,meter_point_id,site_facility_id,product_direction,measurement_type') as ScopedSelect)
     .or(postgrestEqAny(['meter_point_id', 'ediel_reference', 'site_facility_id'], [], [meterPointId]))
     .limit(50)
   if (error) throw error
@@ -352,7 +352,8 @@ async function findPointForInboundId(companyId: string, meterPointId: string, di
   }
   const own = rows.find(row => row.meter_point_id === meterPointId)
   if (own) return isOpposite(own) ? { point: null, opposite: own } : { point: own, opposite: null }
-  return { point: rows.find(row => storedPointDirection(row) !== 'production' && !isOpposite(row)) ?? null, opposite: null }
+  const usable = pointsWithOwnId(rows, [meterPointId], ['meter_point_id', 'site_facility_id'])
+  return { point: usable.find(row => storedPointDirection(row) !== 'production' && !isOpposite(row)) ?? null, opposite: null }
 }
 
 const resolvedDirection = (production: JsonRecord): ProductDirection | null =>

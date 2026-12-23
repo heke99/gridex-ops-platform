@@ -17,16 +17,21 @@ export function prodatProductDirection(productCode: string | null | undefined): 
   return directions.get(productCode?.trim() ?? '') ?? null
 }
 
+const FACILITY_ID = /^\d{18}$/
+/** NY.61: the point's own id wins. ediel_reference on a production point may hold the consumption facility's id, and
+ * an older fed-in point can be stored as consumption. A point found only through the reference is therefore never
+ * used when it is production, or when it has a facility id of its own and another facility was asked for. */
+export function pointsWithOwnId<T extends Record<string, unknown>>(rows: readonly T[], ids: readonly string[], ownKeys: readonly string[]): T[] {
+  const own = rows.filter(row => ownKeys.some(key => typeof row[key] === 'string' && ids.includes((row[key] as string).trim())))
+  if (own.length) return own
+  const asked = ids.some(id => FACILITY_ID.test(id))
+  return rows.filter(row => storedPointDirection(row) !== 'production'
+    && !(asked && ownKeys.some(key => typeof row[key] === 'string' && FACILITY_ID.test((row[key] as string).trim()))))
+}
+
 /** Reason Z70 (duty to receive) without a code is fed-in energy. Z70 with a consumption code is a
  * contradiction and any other missing or unknown code has no direction: neither is ever guessed.
  * Field 513 states the direction in Z14V and Z14VH, where field 242 carries no such code. */
-/** NY.61: the point's own id wins. ediel_reference on a production point may hold the consumption facility's id,
- * so a production point found only through it is another facility than the one asked for. */
-export function pointsWithOwnId<T extends Record<string, unknown>>(rows: readonly T[], ids: readonly string[], ownKeys: readonly string[]): T[] {
-  const own = rows.filter(row => ownKeys.some(key => typeof row[key] === 'string' && ids.includes((row[key] as string).trim())))
-  return own.length ? own : rows.filter(row => storedPointDirection(row) !== 'production')
-}
-
 export function resolveProdatDirection(input: { productCode?: string | null; reasonForTransaction?: string | null; installationType?: string | null }): {
   direction: ProductDirection | null
   issue: ProductDirectionIssue | null

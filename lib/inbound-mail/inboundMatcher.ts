@@ -9,6 +9,7 @@ import { prodatRegisterFieldState } from '@/lib/ediel/prodat/prodatRegisterField
 import { prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteristicFields'
 import { evaluateProdatTransactionReason } from '@/lib/ediel/prodat/prodatTransactionReason'
 import { postgrestEqAny } from '@/lib/ediel/matching/postgrestFilter'
+import { pointsWithOwnId } from '@/lib/ediel/prodat/productDirection'
 
 export type InboundEntityMatch = {
   status: 'matched' | 'missing' | 'ambiguous' | 'not_checked'
@@ -234,6 +235,15 @@ function physicalSupplierReplyPoint(rawPayload: string): string | null | undefin
   return identity.value
 }
 
+/** NY.61: ediel_reference on a production point can hold the consumption facility's id. Such a point is
+ * another facility, so a point found only that way is never chosen: a handler decides. */
+function matchPointByOwnId(rows: Array<Record<string, unknown>>, ids: string[], reasons: string[]): InboundEntityMatch {
+  const points = pointsWithOwnId(rows, ids, ['meter_point_id', 'metering_point_id', 'site_facility_id'])
+  if (points.length || !rows.length) return singleOrAmbiguous('metering_point', points, reasons)
+  return { status: 'ambiguous', entityType: null, entityId: null, confidence: 0.5, candidates: rows,
+    reasons: [...reasons, 'Bara en produktionsanläggning som hänvisar till detta id hittades. Välj rätt mätpunkt.'] }
+}
+
 export async function matchMeteringPointForInbound(input: {
   companyId: string
   parsed: ParsedEdifactEnvelope
@@ -245,7 +255,7 @@ export async function matchMeteringPointForInbound(input: {
     let rows: Array<Record<string, unknown>> = []
     if (physicalPoint !== null) {
       const pointQuery = () => supabaseService.from('metering_points')
-        .select('id, company_id, customer_id, site_id, grid_owner_id, meter_point_id, metering_point_id, site_facility_id, ediel_reference')
+        .select('id, company_id, customer_id, site_id, grid_owner_id, meter_point_id, metering_point_id, site_facility_id, ediel_reference, product_direction, measurement_type')
         .eq('company_id', input.companyId)
       // Field209 allows literal text. Typed equality keeps filter punctuation
       // as data; each query is tenant-bound before row-ID union/uniqueness.
@@ -256,7 +266,7 @@ export async function matchMeteringPointForInbound(input: {
       rows = [...new Map(results.flatMap(result => result.data ?? [])
         .map(row => [row.id, row as Record<string, unknown>])).values()]
     }
-    const match = singleOrAmbiguous('metering_point', rows, ['Egen fysisk Z02 L/LK LIN/209 matchas utan original RFF LI som mätpunktsalternativ.'])
+    const match = matchPointByOwnId(rows, [physicalPoint].filter((id): id is string => typeof id === 'string'), ['Egen fysisk Z02 L/LK LIN/209 matchas utan original RFF LI som mätpunktsalternativ.'])
     await insertAttempt({ ...input, matchType: 'metering_point', match })
     return match
   }
@@ -277,14 +287,14 @@ export async function matchMeteringPointForInbound(input: {
 
   const { data, error } = await supabaseService
     .from('metering_points')
-    .select('id, company_id, customer_id, site_id, grid_owner_id, meter_point_id, metering_point_id, site_facility_id, ediel_reference')
+    .select('id, company_id, customer_id, site_id, grid_owner_id, meter_point_id, metering_point_id, site_facility_id, ediel_reference, product_direction, measurement_type')
     .eq('company_id', input.companyId)
     .or(ors)
     .limit(5)
 
   if (error) throw error
 
-  const match = singleOrAmbiguous('metering_point', (data ?? []) as Array<Record<string, unknown>>, [`Canonical mätpunktsreferenser testade: ${candidates.join(', ')}`])
+  const match = matchPointByOwnId((data ?? []) as Array<Record<string, unknown>>, candidates, [`Canonical mätpunktsreferenser testade: ${candidates.join(', ')}`])
   await insertAttempt({ ...input, matchType: 'metering_point', match })
   return match
 }

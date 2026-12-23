@@ -151,7 +151,7 @@ function extractDateFromDtm(segment: EdifactTokenizedSegment | null | undefined,
 }
 
 function inferMeterPointIdentifier(meteringPoint: MeteringPointRow): string {
-  return String(meteringPoint.ediel_reference || meteringPoint.meter_point_id || '').trim()
+  return String(meteringPoint.meter_point_id || '').trim()
 }
 
 
@@ -778,7 +778,7 @@ function buildProdatSwitchOutboundDraft(
       siteType: input.site.site_type ?? null,
       facilityId: input.site.facility_id ?? null,
       meterPointId: input.meteringPoint.meter_point_id ?? null,
-      edielReference: input.meteringPoint.ediel_reference ?? null,
+      edielReference: input.meteringPoint.meter_point_id ?? null,
       gridOwnerEdielId: input.gridOwner?.ediel_id ?? null,
       gridOwnerOwnerCode: input.gridOwner?.owner_code ?? null,
       validation: buildValidationReport(validation),
