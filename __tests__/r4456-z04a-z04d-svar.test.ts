@@ -97,9 +97,12 @@ describe('regeln väljs av leveransens startdatum', () => {
     expect(read.subtype).toBe('A')
     expect(supplyReceptionPeriod('A', read.documentDay, read.startDays[0])).toBe('undetermined')
     expect(await rows('select period from gridex_received_sources.supply_reception_objects_v1($1)', [wire])).toEqual([{ period: 'undetermined' }])
-    const other = notice(clientA, { subtype: 'A', reason: 'Z22' })
-    expect(readSupplyReceptionNotice(other)).toBeNull()
-    expect(await rows('select period from gridex_received_sources.supply_reception_objects_v1($1)', [other])).toEqual([])
+    // Leverantörsbyte (Z04L, Z04LK), makulering och hävning är inte anmälningar om anvisning eller mottagning.
+    for (const reason of ['Z22', 'Z23', 'Z24', 'Z25']) {
+      const other = notice(clientA, { subtype: 'A', reason })
+      expect(readSupplyReceptionNotice(other), reason).toBeNull()
+      expect(await rows('select period from gridex_received_sources.supply_reception_objects_v1($1)', [other]), reason).toEqual([])
+    }
   })
 
   it('uppgiften säger vad som ska göras och senast när', () => {
@@ -454,6 +457,18 @@ describe('bolag och behörighet', () => {
     await expect(processInboundEdielMessage({ actorUserId: clientB.actor, edielMessageId: messageId })).rejects.toThrow()
     expect(await tasks(messageId)).toEqual([])
     expect((await answers(messageId)).filter(a => a.family === 'APERAK')).toEqual([])
+  }, T)
+
+  it.each([['L', 'Z22'], ['LK', 'Z23']] as const)('ett Z04%s ger varken kvitto, uppgift eller positivt svar genom den här vägen', async (_subtype, reason) => {
+    const wire = notice(clientA, { subtype: 'A', reason }), messageId = await receive(io.db, clientA, wire)
+    const receipts = () => rows('select 1 from gridex_received_sources.supply_reception_receipts where source_message_id=$1', [messageId])
+    await again(clientA, messageId)
+    // Utan ett eget sänt Z03 hålls svaret i sak. Ett kvitto på mottagningen får inte ersätta det.
+    expect(await summary(messageId)).toEqual(['CONTRL:positive:queued'])
+    expect(await recordSupplyReception({ companyId: clientA.id, messageId, rawPayload: wire, receivedAt: new Date().toISOString(), state: 'ground_missing', answer: 'missing', refresh: true })).toBeNull()
+    await expect(rows('select ediel_record_supply_reception_v1($1,$2,$3,$4,$5::timestamptz,$6,$7)', [clientA.id, messageId, 't', 'd', new Date(Date.now() + 600_000).toISOString(), true, true])).rejects.toThrow('supply_reception_subtype_required')
+    expect(await tasks(messageId)).toEqual([])
+    expect(await receipts()).toEqual([])
   }, T)
 
   it('en uppgift utan fastställd prövning ger inget kvitto och inget svar', async () => {
