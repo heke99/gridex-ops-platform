@@ -2,8 +2,8 @@ import { segmentComposite, segmentElementCount, segmentUntrimmedRaw, tokenizeEdi
 import { validateEdifactEnvelope } from '@/lib/ediel/core/edifactValidation'
 import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
 import { prodatLaterRegistersWithWrongSequence, prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
+import { canonicalProdatProfiles } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 import { resolveCanonicalRulePack } from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
-import { PRODAT_CANONICAL_PROFILES } from '@/lib/ediel/rulebook/prodatRulebook'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import type { PermissionReportingBirthProfile } from '@/lib/inbound-mail/permissionReportingBirthProfile'
 import { isUnusedRegisterProblem } from '@/lib/inbound-mail/unusedRegisterIndex'
@@ -26,7 +26,7 @@ export async function resolveRejectedOriginalBirthProfile(input: {
   if (unhs.length !== 1 || bgms.length !== 1) return null
   const association = segmentComposite(unhs[0], 2, una), code = segmentComposite(bgms[0], 1, una)
   const application = segmentComposite(segments.find(token => token.tag === 'UNB'), 7, una), messageCode = code[0]
-  const catalogue = PRODAT_CANONICAL_PROFILES.find(profile => profile.messageCode === messageCode && profile.direction === 'portal_to_actor')
+  const catalogue = canonicalProdatProfiles().find(profile => profile.messageCode === messageCode && profile.direction === 'portal_to_actor')
   if (!catalogue || code.length !== 1 || association.length !== 5 || association.slice(0, 4).join(':') !== 'PRODAT:D:97A:UN'
     || !association[4] || application.length !== 1 || application[0] !== catalogue.applicationReference) return null
 
