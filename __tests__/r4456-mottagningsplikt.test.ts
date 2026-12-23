@@ -31,7 +31,7 @@ vi.mock('@/lib/operations/db', async original => ({ ...await original<object>(),
 import { registerProductionReceiptAction } from '@/app/admin/operations/tasks/productionReceiptAction'
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
 import { getEdielMessageById } from '@/lib/ediel/db'
-import { productionReceiptReasons, receiveProductionAfterApproval } from '@/lib/ediel/production/productionReceipt'
+import { productionReceiptReasons, receiveProductionAfterApproval, waitingProduction } from '@/lib/ediel/production/productionReceipt'
 
 const T = 120_000, DAY = 86_400_000
 const rows = async <R,>(sql: string, params: unknown[] = []) => (await io.db.query<R>(sql, params)).rows
@@ -72,6 +72,8 @@ const apply = async (c: Company, messageId: string) => {
   try { return (await one<{ r: Record<string, unknown> }>('select ediel_apply_supply_source_v1($1,$2,$3) r', [c.id, messageId, c.actor])).r } finally { await io.db.exec('reset role') }
 }
 const fromTask = (id: string) => { const form = new FormData(); form.set('task_id', id); return registerProductionReceiptAction(null, form) }
+/** Raderna om väntande anläggningar som uppgiften visar. */
+const waiting = async (messageId: string) => waitingProduction((await one<{ metadata: Record<string, unknown> }>(`select metadata from customer_operation_tasks where metadata->>'lastResortMessageId'=$1`, [messageId])).metadata)
 const grounds = async (c: Company) => (await one<{ n: number }>(`select count(*)::int n from gridex_received_sources.regulated_supply_ground_versions where company_id=$1`, [c.id])).n
 const untouched = async () => rows(`select (select jsonb_agg(to_jsonb(p) order by p.id) from customer_supply_periods p where source='synthetic') periods,
   (select jsonb_agg(to_jsonb(p) order by p.id) from metering_points p where product_direction is distinct from 'production') points`)
@@ -169,6 +171,8 @@ describe('mottagning av inmatad el', () => {
     expect(await taskStatus(messageId)).toEqual(['open'])
     const result = await apply(clientA, messageId)
     expect((result.partition as { disposition: string; reason: string }[]).map(entry => [entry.disposition, entry.reason])).toEqual([['held', 'production_receipt_waits_for_message'], ['held', 'production_receipt_consumption_unknown']])
+    expect(await waiting(messageId)).toEqual([expect.stringMatching(new RegExp(`^Anläggning ${f.point}: Den är klar att registrera men väntar`)),
+      expect.stringMatching(new RegExp(`^Anläggning ${ownPoint(1, f.point)}: Förbrukningsanläggningen i fält 319 finns inte`))])
   }, T)
 
   it.each(['production', 'mixed', 'consumption'])('en produktionspunkt som redan finns på en anläggning av typen %s återanvänds och får bara det som saknas', async siteType => {
@@ -252,7 +256,7 @@ describe('det som en person måste avgöra', () => {
     const wire = notice(clientA, { ...f, count: 2 }), at = wire.lastIndexOf(`RFF+Z07:${f.consumptionPoint}'`)
     const messageId = await arrive(clientA, wire.slice(0, at) + `RFF+Z07:${second}'` + wire.slice(wire.indexOf("'", at) + 1))
     const answers = await summary(messageId), received = () => rows<{ point: string }>(`select p.id, mp.ediel_metering_point_id point from customer_supply_periods p join metering_points mp on mp.id=p.metering_point_id where p.source_message_id=$1`, [messageId])
-    expect(answers).toEqual(positive); expect(await taskStatus(messageId)).toEqual(['open'])
+    expect(answers).toEqual(positive); expect(await taskStatus(messageId)).toEqual(['open']); expect(await waiting(messageId)).toHaveLength(2)
     await consumptionCustomer(io.db, clientA, second)
     // Fel bolag och en användare utan rätt i bolaget stoppas före varje skrivning.
     const [{ id }] = await rows<{ id: string }>(`select id from customer_operation_tasks where metadata->>'lastResortMessageId'=$1`, [messageId])
@@ -267,7 +271,52 @@ describe('det som en person måste avgöra', () => {
     expect(done.map(p => p.point).sort()).toEqual([f.point, ownPoint(1, f.point)].sort())
     expect(await fromTask(id)).toEqual({ registered: true, reasons: [] }); expect(await received()).toEqual(done)
     expect(await summary(messageId)).toEqual(answers)
-    expect(await taskStatus(messageId)).toEqual(['done'])
+    expect(await taskStatus(messageId)).toEqual(['done']); expect(await waiting(messageId)).toEqual([])
+  }, T)
+
+  it('uppgiften visar vad som väntar utan att påverka svaret, även när det inte går att spara', async () => {
+    const f = facilities(), other = await arrive(clientB, notice(clientB, facilities())), task = async (id: string) => rows(`select * from customer_operation_tasks where metadata->>'lastResortMessageId'=$1`, [id])
+    const untouchedTask = await task(other)
+    const wrong = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await io.db.exec('alter function ediel_note_waiting_production_v1(uuid,uuid,jsonb) rename to unavailable_v1')
+    let messageId = ''
+    try { messageId = await arrive(clientA, notice(clientA, f)) } finally { await io.db.exec('alter function unavailable_v1(uuid,uuid,jsonb) rename to ediel_note_waiting_production_v1') }
+    expect(await summary(messageId)).toEqual(positive); expect(await waiting(messageId)).toEqual([]); expect(await taskStatus(messageId)).toEqual(['open'])
+    expect(wrong.mock.calls.filter(call => String(call[0]).startsWith('[production-receipt]')).map(call => Object.keys(call[1]))).toEqual([['messageId', 'code']]); wrong.mockRestore()
+    const healthy = await arrive(clientA, notice(clientA, facilities()))
+    expect(await waiting(healthy)).toEqual([expect.stringContaining('fält 319 finns inte')])
+    const first = await task(healthy); await again(clientA, healthy)
+    expect(await task(healthy)).toEqual(first); expect(first).toHaveLength(1)
+    expect(await summary(healthy)).toEqual(positive)
+    // Fel bolag i anropet träffar ingen uppgift, och bolag B:s uppgift är orörd.
+    await rows(`select ediel_note_waiting_production_v1($1,$2,'[{"facility":null,"reason":"x"}]')`, [clientA.id, other])
+    expect(await task(other)).toEqual(untouchedTask)
+  }, T)
+
+  it('en anvisning av förbrukning (Z04A) sparar inga väntande anläggningar', async () => {
+    const messageId = await arrive(clientA, noticeWire(clientA, { subtype: 'A', document: '202612221200', start: '202701150000' }))
+    expect(await taskStatus(messageId)).toEqual(['open']); expect(await waiting(messageId)).toEqual([])
+    expect(await one(`select metadata ? 'productionWaiting' saved from customer_operation_tasks where metadata->>'lastResortMessageId'=$1`, [messageId])).toEqual({ saved: false })
+  }, T)
+
+  it('en registrering efter startdagen gäller från startdagen, för aktivering, mätvärden och fakturaunderlag', async () => {
+    const f = facilities(), start = startIn(-10), after = (days: number) => `${startIn(days)}T00:00:00+01:00`
+    const messageId = await arrive(clientA, notice(clientA, { ...f, start: field210(start) }))
+    expect(await supplies(clientA, f.point)).toEqual([])
+    await consumptionCustomer(io.db, clientA, f.consumptionPoint)
+    const [{ id }] = await rows<{ id: string }>(`select id from customer_operation_tasks where metadata->>'lastResortMessageId'=$1`, [messageId])
+    page.context = { userId: clientA.actor, companyId: clientA.id }; page.writable = true
+    expect(await fromTask(id)).toEqual({ registered: true, reasons: [] })
+    const [supply] = await supplies(clientA, f.point); expect(supply.start).toBe(start)
+    await io.db.exec('set role service_role')
+    try { await io.db.query('select ediel_advance_supply_deadlines_v1($1,$2,100)', [clientA.id, clientA.actor]) } finally { await io.db.exec('reset role') }
+    expect((await supplies(clientA, f.point))[0].status).toBe('active')
+    // Fakturaunderlag och mätvärden frågar samma funktion om leveransen täcker tiden.
+    const covered = async (c: Company, from: string, to: string) => (await one<{ b: Record<string, unknown> | null }>('select gridex_received_sources.supply_period_source_basis_v1($1,$2,$3,$4) b', [c.id, supply.id, from, to])).b
+    expect(await covered(clientA, after(-10), after(-9))).not.toBeNull()
+    expect(await covered(clientA, after(-10), after(0))).not.toBeNull()
+    expect(await covered(clientA, after(-11), after(-9))).toBeNull()
+    expect(await covered(clientB, after(-10), after(-9))).toBeNull()
   }, T)
 
   it('uppgiften säger varför mottagningen ännu inte går att registrera', async () => {

@@ -62,6 +62,7 @@ BEGIN
  IF received=0 THEN RETURN;END IF;
  SELECT gridex_received_sources.normal_switch_wire_v1(m.raw_payload) INTO wire FROM public.ediel_messages m WHERE m.id=p_source_message_id AND m.company_id=p_company_id;
  IF received IS DISTINCT FROM jsonb_array_length(wire->'objects') THEN RETURN;END IF;
+ UPDATE public.customer_operation_tasks t SET metadata=t.metadata-'productionWaiting' WHERE t.company_id=p_company_id AND t.metadata->>'lastResortTaskKey'='notice:'||p_source_message_id AND t.metadata ? 'productionWaiting';
  IF NOT EXISTS(SELECT FROM public.ediel_messages a WHERE a.company_id=p_company_id AND a.related_message_id=p_source_message_id AND a.direction='outbound' AND a.message_family='APERAK')
   OR EXISTS(SELECT FROM public.ediel_messages a WHERE a.company_id=p_company_id AND a.related_message_id=p_source_message_id AND a.direction='outbound' AND a.message_family='APERAK'
    AND (a.ack_outcome IS DISTINCT FROM 'positive' OR NOT EXISTS(SELECT FROM public.ediel_outbox x WHERE x.company_id=a.company_id AND x.ediel_message_id=a.id AND x.status IN('prepared','queued','sending','sent')))) THEN RETURN;END IF;
@@ -225,6 +226,20 @@ BEGIN
  RETURN CASE WHEN held THEN waiting END;
 END $$;
 REVOKE ALL ON FUNCTION gridex_regulated_supply.waiting_production_objects_v1(uuid, uuid, uuid, jsonb, uuid[], uuid) FROM PUBLIC, anon, authenticated, service_role;
+
+-- The task shows each facility that waits and why: its id and a reason code, no customer facts.
+CREATE FUNCTION public.ediel_note_waiting_production_v1(p_company_id uuid, p_source_message_id uuid, p_waiting jsonb) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+BEGIN
+ IF jsonb_typeof(p_waiting) IS DISTINCT FROM 'array' OR jsonb_array_length(p_waiting)=0 OR EXISTS(SELECT FROM jsonb_array_elements(p_waiting) own WHERE jsonb_typeof(own->'reason') IS DISTINCT FROM 'string' OR own-'facility'-'reason'<>'{}') THEN
+  RAISE EXCEPTION 'production_waiting_invalid' USING ERRCODE='22023';END IF;
+ -- A closed task keeps what it said: a registration that finished in the meantime wins.
+ UPDATE public.customer_operation_tasks t SET metadata=t.metadata||jsonb_build_object('productionWaiting',p_waiting)
+  WHERE t.company_id=p_company_id AND t.metadata->>'lastResortTaskKey'='notice:'||p_source_message_id AND t.status IN('open','in_progress','blocked','action_required')
+   AND NOT EXISTS(SELECT FROM gridex_received_sources.supply_object_partitions p WHERE p.source_message_id=p_source_message_id AND p.company_id=p_company_id);
+END $$;
+REVOKE ALL ON FUNCTION public.ediel_note_waiting_production_v1(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ediel_note_waiting_production_v1(uuid, uuid, jsonb) TO service_role;
 
 -- The callers get a branch for the received ground. Everything about reviewed grounds,
 -- Z26 included, keeps its wording. CREATE OR REPLACE keeps owner, settings and grants.

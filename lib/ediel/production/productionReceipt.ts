@@ -2,6 +2,7 @@ import { createEdielMessageEvent } from '@/lib/ediel/db'
 import { applySupplyMarketSource, type SupplyMarketResult } from '@/lib/ediel/flows/supplyMarketTransition'
 import { readSupplyReceptionNotice } from '@/lib/ediel/lastResort/supplyReception'
 import type { EdielMessageRow } from '@/lib/ediel/types'
+import { supabaseService } from '@/lib/supabase/service'
 
 /** NY.62, PM.01: why a received Z04D waits for a person. It is never a reason to reject the message. */
 const REASONS: Readonly<Record<string, string>> = {
@@ -15,13 +16,39 @@ const REASONS: Readonly<Record<string, string>> = {
   production_receipt_network_unverified: 'Avsändaren är inte ett verifierat nätföretag för bolaget. Registrera ett aktuellt underlag för nätföretaget.',
   production_receipt_network_mismatch: 'Avsändaren eller nätområdet stämmer inte med förbrukningsanläggningen i fält 319. Kontrollera nätuppgifterna på anläggningen.',
   production_receipt_own_point_conflict: 'Anläggningen finns redan med uppgifter som inte stämmer med meddelandet. Kontrollera kund, riktning, nätområde och koppling.',
-  production_receipt_waits_for_message: 'En annan anläggning i samma meddelande saknar uppgifter. Alla anläggningar i meddelandet registreras samtidigt.',
+  production_receipt_waits_for_message: 'Den är klar att registrera men väntar på de andra. Alla anläggningar i meddelandet registreras samtidigt.',
   regulated_supply_conflicting_period: 'Anläggningen har redan en leverans under samma tid. Kontrollera perioderna.',
 }
 
-export function productionReceiptReasons(result: Pick<SupplyMarketResult, 'partition' | 'reason'>): string[] {
-  const codes = result.partition?.flatMap(entry => entry.disposition === 'held' ? [entry.reason] : []) ?? [result.reason ?? '']
-  return [...new Set(codes.map(code => REASONS[code] ?? 'Mottagningen kunde inte registreras automatiskt. Lämna ärendet till en plattformsadministratör.'))]
+const reasonText = (code: string) => REASONS[code] ?? 'Mottagningen kunde inte registreras automatiskt. Lämna ärendet till en plattformsadministratör.'
+
+/** Which facility waits, and for what. A single facility needs no name of its own. */
+function waitingLines(waiting: Array<{ facility: string | null; reason: string }>): string[] {
+  return waiting.length === 1 ? [reasonText(waiting[0].reason)] : waiting.map(own => `Anläggning ${own.facility ?? 'utan id'}: ${reasonText(own.reason)}`)
+}
+
+type Outcome = Pick<SupplyMarketResult, 'partition' | 'reason'>
+const waitingOf = (result: Outcome) => result.partition
+  ? result.partition.flatMap(entry => entry.disposition === 'held' ? [{ facility: entry.object.objectId, reason: entry.reason }] : [])
+  : [{ facility: null, reason: result.reason ?? 'unknown' }]
+
+export const productionReceiptReasons = (result: Outcome): string[] => waitingLines(waitingOf(result))
+
+/** Lets the task show which facility waits and for what. Neither the answer nor the reception depends on it. */
+export async function noteWaitingProduction(message: Pick<EdielMessageRow, 'id' | 'company_id'>, result: Outcome): Promise<string[]> {
+  // The log names the message and the error code, never a value from the message.
+  const failed = (code: unknown) => console.error('[production-receipt] the task could not show what waits', { messageId: message.id, code })
+  try {
+    const { error } = await supabaseService.rpc('ediel_note_waiting_production_v1' as never, { p_company_id: message.company_id, p_source_message_id: message.id, p_waiting: waitingOf(result) } as never)
+    if (error) failed((error as { code?: unknown }).code)
+  } catch { failed('unavailable') }
+  return productionReceiptReasons(result)
+}
+
+/** The same lines for the task, saved at the latest attempt. */
+export function waitingProduction(metadata: Record<string, unknown> | null | undefined): string[] {
+  const saved = metadata?.productionWaiting
+  return Array.isArray(saved) ? waitingLines(saved as Array<{ facility: string | null; reason: string }>) : []
 }
 
 /** Tries a received Z04D that still waits, for example when a missing customer has been added. Its facilities are
@@ -31,7 +58,7 @@ export async function registerReceivedProduction(input: { actorUserId: string; m
   try {
     const result = await applySupplyMarketSource(input)
     if (result.fullyApplied) return []
-    reasons = productionReceiptReasons(result)
+    reasons = await noteWaitingProduction(input.message, result)
   } catch (error) {
     console.error('[production-receipt] registration failed', { messageId: input.message.id, error })
     reasons = ['Ett tekniskt fel stoppade registreringen. Lämna ärendet till en plattformsadministratör.']

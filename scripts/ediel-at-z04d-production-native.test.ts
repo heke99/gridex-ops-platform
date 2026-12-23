@@ -553,6 +553,23 @@ it('actual D final partition failure rolls back production and preserves consump
   } finally { sql(`ALTER TABLE gridex_received_sources.supply_object_partitions DROP CONSTRAINT ${constraint}`) }
 }, 120000)
 
+it('two handlers at the same time, and one more later, give one registration from the start day and no new answer', async () => {
+  const f = await createProductionReceiptNativeFixture(externalTransport())
+  const input = await source(f), constraint = `synthetic_production_wait_${randomUUID().replaceAll('-', '')}`
+  sql(`ALTER TABLE gridex_received_sources.supply_object_partitions ADD CONSTRAINT ${constraint} CHECK(source_message_id<>${literal(input.sourceId)}::uuid) NOT VALID`)
+  try { await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId }) }
+  finally { sql(`ALTER TABLE gridex_received_sources.supply_object_partitions DROP CONSTRAINT ${constraint}`) }
+  const answered = receivedWithoutEffects(input)
+  const register = () => supabaseService.rpc('ediel_apply_supply_source_v1', { p_company_id: f.companyId, p_source_message_id: input.sourceId, p_actor_user_id: f.actorUserId })
+  const results = [...await Promise.all([register(), register()]), await register()]
+  expect(results.map(result => [result.error, (result.data as { applied?: boolean } | null)?.applied])).toEqual([[null, true], [null, true], [null, true]])
+  const after = effects(input)
+  expect(after).toMatchObject({ effects: 1, partitions: 1, transitions: 1, periods: [{ process: 'production_receipt_obligation' }] })
+  expect(after.periods).toHaveLength(1)
+  expect(new Date(after.periods[0].start).getTime()).toBe(new Date(f.selector.startAt).getTime())
+  expect([after.acks, after.outbox]).toEqual([answered.acks, answered.outbox])
+}, 120000)
+
 it('actual D intake cannot borrow another customer consumption319 within the same company and still accepts its own healthy319', async () => {
   const f = await createProductionReceiptNativeFixture(externalTransport(), { sameCompanyContrast: true })
   const other = f.sameCompanyContrast
