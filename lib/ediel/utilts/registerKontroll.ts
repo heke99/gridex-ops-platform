@@ -564,6 +564,20 @@ type S05ProductReview = {
   fields: Record<'524' | '525' | '526', PartyReview> & { '264': 'unknown' | 'present' | 'missing' | 'invalid' }
 }
 
+// U s. 56, 80–81. F260a och produktens PIA måste tillhöra samma SG5.
+export function hasS05ProductIdentity(segments: Omfang['segment'], una: Las['una'], productLine = '8716867000030'): boolean {
+  const lines = segments.filter(s => s.tag === 'LIN')
+  const products = segments.filter(s => s.tag === 'PIA')
+  if (lines.length !== 1 || products.length !== 1 || lines[0].index >= products[0].index) return false
+  const [line] = lines
+  const [product] = products
+  const identity = segmentComposite(line, 3, una)
+  return line.elements.length === 4 && identity.length === 4 && identity[0] === productLine && identity[3] === '9'
+    && segmentComposite(product, 1, una).length === 1
+    && segmentUntrimmedRaw(line).trimStart() === line.raw
+    && segmentUntrimmedRaw(product).trimStart() === product.raw
+}
+
 // U25 s. 56–57, 79, 85. D29–31 och D34. TSP20260928 kolumn 44.
 // Tomma aktörsceller ger inget krav och inget stöd för automatiskt avslag.
 // Avstämningen identifierar varken den verkliga parten eller ett mandat.
@@ -573,17 +587,7 @@ function reviewS05Fields(o: Omfang, las: Pick<Las, 'una' | 'meddelande'>, transa
     fields: { '524': 'unknown', '525': 'unknown', '526': 'unknown', '264': 'unknown' },
   }
   const { una } = las
-  // U s. 56, 80–81. F260a och produktens PIA måste tillhöra samma SG5.
-  const lines = o.segment.filter(s => s.tag === 'LIN')
-  const products = o.segment.filter(s => s.tag === 'PIA')
-  if (lines.length !== 1 || products.length !== 1 || lines[0].index >= products[0].index) return unknown
-  const [line] = lines
-  const [product] = products
-  const identity = segmentComposite(line, 3, una)
-  if (line.elements.length !== 4 || identity.length !== 4 || identity[0] !== '8716867000030' || identity[3] !== '9'
-    || segmentComposite(product, 1, una).length !== 1
-    || segmentUntrimmedRaw(line).trimStart() !== line.raw
-    || segmentUntrimmedRaw(product).trimStart() !== product.raw) return unknown
+  if (!hasS05ProductIdentity(o.segment, una)) return unknown
   const rows = produktRaderForMatning(o, las)
   const row = rows[0]
   if (rows.length !== 1 || !((row.row === 2 && row.productCode === '5031') || (row.row === 58 && row.productCode === 'M346Q'))

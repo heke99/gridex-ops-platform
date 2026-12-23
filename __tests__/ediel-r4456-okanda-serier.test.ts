@@ -19,9 +19,14 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
 vi.mock('@/lib/ediel/db', () => ({
   getEdielMessageById: io.get, updateEdielMessageStatus: io.update,
+  // The stored row's key is proven against the actual writer further down.
   createEdielMessageEvent: async (event: Row) => {
     const message = await io.get(event.edielMessageId)
-    const row = { id: `event-${io.tables.ediel_message_events.length + 1}`, company_id: message.company_id,
+    if (event.onceKey !== undefined && event.eventCompanyId !== message.company_id) throw new Error('Invalid Ediel message event scope')
+    const id = event.onceKey ? JSON.stringify([message.company_id, message.id, event.onceKey]) : `event-${io.tables.ediel_message_events.length + 1}`
+    const old = io.tables.ediel_message_events.find(row => row.id === id)
+    if (old) return old
+    const row = { id, company_id: message.company_id,
       ediel_message_id: event.edielMessageId, event_type: event.eventType, event_status: event.eventStatus,
       message: event.message, payload: event.payload, created_at: '2026-11-07T15:10:00Z' }
     io.tables.ediel_message_events.push(row)
@@ -47,6 +52,7 @@ const PIA = {
   '5031': ['Z58', 'Z51', 'Z88', 'Z55', 'Z01'], M346Q: ['Z04', 'Z51', 'Z02', 'Z54', 'Z05'], L359: ['Z04', 'U46', 'Z02', 'Z58', 'Z05'],
   L562Q: ['Z04', 'U90', 'Z04', 'Z54', 'Z05'],
   L917: ['Z04', 'U85', 'Z06', 'Z58', 'Z04'], L633Q: ['Z01', 'U65', 'Z06', 'Z54', 'Z04'], M908: ['Z04', 'Z79', 'Z04', 'Z55', 'Z04'],
+  S195: ['Z51', 'Z24', 'Z14', 'Z55', 'Z05'],
   // Not in the product list at all.
   OKAND: ['Z04', 'X99', 'Z02', 'Z58', 'Z05'],
 } as const
@@ -58,7 +64,7 @@ const HOUR = { period: 'DTM+324:202610010000202610010100:719', resolution: 'DTM+
 const MONTH = { period: 'DTM+324:202610010000202611010000:719', resolution: 'DTM+354:1:802' }
 type Resolution = typeof MONTH
 
-function s05(id: string, product: Product, r: Resolution = product === '5031' ? HOUR : product.endsWith('Q') ? QUARTER : MONTH) {
+function s05(id: string, product: Product, r: Resolution = product === '5031' || product === 'S195' ? HOUR : product.endsWith('Q') ? QUARTER : MONTH) {
   return ['IDE+24+' + id, 'LOC+239+TES:SVK:260', 'LIN+++8716867000030:::9', pia(product), r.period, 'DTM+368:202611010130:203', r.resolution,
     r === MONTH ? 'STS+7++E43::260' : 'STS+7++E44::260', 'MEA+AAZ++KWH', 'CCI+++E02::260', r === MONTH ? 'CAV+E01::260' : 'CAV+E02::260', 'SEQ++1',
     ...(product === '5031' ? ['PRI+CAL:1.123456', 'CUX+2:SEK'] : ['QTY+136:2'])]
@@ -131,7 +137,8 @@ beforeEach(() => {
     if (own) return own
     if (name === 'gridex_finalize_utilts_transaction_ack_v1') return Promise.resolve({ data: { status: 'finalized', responseMessageId: args.p_response_message_id }, error: null, status: 200 })
     if (name !== 'gridex_persist_utilts_consumption_v1') return Promise.resolve({ data: null, error: { message: 'unavailable' } })
-    // persist_series_v2: a committed answer cannot change, a held one can.
+    // A small model of the answers only: a committed answer cannot change, a held one can.
+    // It does not decide whether the actual database takes an area series (LOC+239).
     const items = args.p_transactions as (UtiltsBoundPersistenceInput['transactions'][number] & { consumptionContract: never })[]
     const saved = io.tables.ediel_ack_transaction_results
     let error: { message: string } | null = null
@@ -195,6 +202,31 @@ describe('SV.05: S05 med okänd produkt går till handläggare', () => {
     expectApproved(await run(receipt('S05', S05, [s05('ONE', 'L359')])), 'ONE')
   })
 
+  // The process type is the one the product list gives for the product.
+  it.each([['L562Q', '23-DDQ-S05-A08'], ['L562Q', S05]] as const)('godkänner den avtalade kvartsserien %s i %s', async (product, app) => {
+    io.tables.tenant_bilateral_agreements = [agreement({ terms: { productCodes: [product] } })]
+    expectApproved(await run(receipt('S05', app, [s05('ONE', product)])), 'ONE')
+  })
+
+  it.each([['8716867000016', true], ['8716867000030', false]] as const)('läser produktlistans LIN för en avtalad produkt: %s ger %s', async (line, known) => {
+    io.tables.tenant_bilateral_agreements = [agreement({ terms: { productCodes: ['S195'] } })]
+    const series = s05('ONE', 'S195').map(segment => segment.startsWith('LIN') ? `LIN+++${line}:::9` : segment)
+    const done = await run(receipt('S05', '23-DDQ-S05-A52', [series]))
+    if (known) expectApproved(done, 'ONE'); else expectHeld(done, 'S05_PRODUCT', 'ONE')
+  })
+
+  // A series outside the product list has no code of its own. The agreement names its five PIA codes.
+  it.each([
+    ['samma fem koder', ['Z04+X99+Z02+Z58+Z05'], S05, true], ['en annan kod på en plats', ['Z04+X99+Z02+Z58+Z04'], S05, false],
+    ['bara en del av koderna', ['Z04+X99+Z02'], S05, false], ['samma koder i en process som listan inte anger', ['Z04+X99+Z02+Z58+Z05'], '23-DDQ-S05-A08', false],
+  ] as const)('serie utanför produktlistan, avtalet har %s', async (_label, productCodes, app, known) => {
+    io.tables.tenant_bilateral_agreements = [agreement({ terms: { productCodes } })]
+    const done = await run(receipt('S05', app, [s05('ONE', 'OKAND')]))
+    if (known) return expectApproved(done, 'ONE')
+    expectHeld(done, 'S05_PRODUCT', 'ONE')
+    expect(warnings()).toMatchObject([{ payload: { productReview: { transactions: [{ product: null, series: 'Z04+X99+Z02+Z58+Z05' }] } } }])
+  })
+
   it.each(['L359', 'OKAND'] as const)('håller %s utan avtal, med CONTRL och utan APERAK', async product => {
     const message = receipt('S05', S05, [s05('ONE', product)])
     expectHeld(await run(message), 'S05_PRODUCT', 'ONE')
@@ -231,6 +263,11 @@ describe('SV.05: S05 med okänd produkt går till handläggare', () => {
     expectHeld(await run(receipt('S05', S05, [s05('ONE', 'L359')])), 'S05_PRODUCT', 'ONE')
   })
 
+  it.each([['M346Q', '8716867000139'], ['M346Q', '8716867000016'], ['5031', '8716867000139']] as const)('håller PIA för %s när LIN säger %s', async (product, line) => {
+    const series = s05('ONE', product).map(segment => segment.startsWith('LIN') ? `LIN+++${line}:::9` : segment)
+    expectHeld(await run(receipt('S05', S05, [series])), 'S05_PRODUCT', 'ONE')
+  })
+
   it('läser bolagets eget avtal: samma kod är känd i B och okänd i A', async () => {
     io.tables.tenant_bilateral_agreements = [agreement({ company_id: OTHER_COMPANY })]
     const { avtaladeS05Produkter } = await import('@/lib/ediel/utilts/bilateralaAvtal')
@@ -241,12 +278,12 @@ describe('SV.05: S05 med okänd produkt går till handläggare', () => {
     expect([...await avtaladeS05Produkter({ ...message, company_id: OTHER_COMPANY, message_code: 'S02' })]).toEqual([])
   })
 
-  it.each([['5031', '23-DDQ-S05-A05'], ['M346Q', '23-DDQ-S05-A06'], ['L359', '23-DDQ-S05-A17']] as const)('håller %s i fel process %s, även med avtal', async (product, app) => {
+  it.each([['5031', '23-DDQ-S05-A05'], ['M346Q', '23-DDQ-S05-A06'], ['L359', '23-DDQ-S05-A17'], ['L562Q', '23-DDQ-S05-A05']] as const)('håller %s i fel process %s, även med avtal', async (product, app) => {
     io.tables.tenant_bilateral_agreements = [agreement({ terms: { productCodes: [product] } })]
     expectHeld(await run(receipt('S05', app, [s05('ONE', product)])), 'S05_PRODUCT', 'ONE')
   })
 
-  it.each([true, false])('håller bara den okända transaktionen i ett blandat meddelande, känd först %s', async first => {
+  it.each([true, false])('appens beslut (databasen är en modell): håller bara den okända transaktionen i ett blandat meddelande, känd först %s', async first => {
     const known = s05('KNOWN', 'M346Q'), unknown = s05('UNKNOWN', 'L562Q')
     const message = receipt('S05', S05, first ? [known, unknown] : [unknown, known])
     const { result, rows, acks } = await run(message)
@@ -257,6 +294,8 @@ describe('SV.05: S05 med okänd produkt går till handläggare', () => {
     expect(result).toMatchObject({ internalReviewRequired: true, manualReviewReason: 'S05_PRODUCT' })
     expect(warnings()).toHaveLength(1)
     expect(String(warnings()[0].message)).toContain('UNKNOWN')
+    // The known series keeps its answer in the stored plan too.
+    expect(message.validation_report).toMatchObject({ utiltsRuntime: { ackPlan: { shouldSendAperak: true, aperakOutcome: 'positive' } } })
   })
 
   it('behåller avvisningen av ett riktigt fältfel bredvid en okänd produkt', async () => {
@@ -279,6 +318,17 @@ describe('SV.06, R5.16: E31 per kvart eller dygn går till handläggare', () => 
       expect(warnings()).toMatchObject([{ company_id: utiltsOwnerCompany, ediel_message_id: message.id,
         message: expect.stringContaining('E31 per kvart eller dygn ska inte skickas till oss för el.') }])
     })
+
+  it('håller två månader i 354', async () => {
+    expectHeld(await run(receipt('E31', E31, [e31('ONE', 'L917', { period: 'DTM+324:202609010000202611010000:719', resolution: 'DTM+354:2:802' })])), 'E31_RESOLUTION', 'ONE')
+  })
+
+  it('läser mottagarrollen i NAD och inte bara i 311', async () => {
+    const message = receipt('E31', '23-DDX-E31-S', [e31('ONE', 'L633Q', QUARTER)], { role: 'DDQ' })
+    const { unexpectedReceivedProducts } = await import('@/lib/ediel/utilts/receivedProductReview')
+    expect(unexpectedReceivedProducts(message.raw_payload!, 'E31')).toMatchObject([{ transactionId: 'ONE', product: 'L633Q' }])
+    expect(unexpectedReceivedProducts(message.raw_payload!.replace('NAD+DDQ\'', 'NAD+DDX\''), 'E31')).toEqual([])
+  })
 
   it('håller också i driftmiljön', async () => {
     expectHeld(await run(receipt('E31', E31, [e31('ONE', 'L633Q', QUARTER)], { environment: 'production' })), 'E31_RESOLUTION', 'ONE')
@@ -339,6 +389,90 @@ describe('handläggaren och omkörning', () => {
     expect(io.tables.ediel_ack_transaction_results).toHaveLength(1)
   })
 
+  it.each(cases)('%s ger en enda granskning när två körningar sker samtidigt', async (_reason, build) => {
+    const message = build()
+    const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+    await Promise.all([1, 2].map(() => processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })))
+    expect(warnings()).toHaveLength(1)
+  })
+
+  it.each(cases)('%s hålls också när tidigare svar inte kan läsas', async (reason, build) => {
+    io.broken.add('ediel_ack_transaction_results')
+    expectHeld(await run(build()), reason, 'ONE')
+  })
+
+  it.each(cases)('%s som redan är godkänt stoppas lugnt när tidigare svar inte kan läsas, och går igenom nästa gång', async (_reason, build) => {
+    const message = build()
+    io.tables.ediel_ack_transaction_results.push({ company_id: message.company_id, environment: message.environment, source_message_id: message.id,
+      source_transaction_id: 'ONE', disposition: 'accepted', planned_response_type: 'positive_aperak', issue_codes: [] })
+    const saved = structuredClone(io.tables.ediel_ack_transaction_results)
+    io.broken.add('ediel_ack_transaction_results')
+    const stopped = [await run(message), await run(message)]
+    for (const { result, acks } of stopped) {
+      expect(result).toMatchObject({ internalReviewRequired: true, manualReviewReason: 'ANSWERS_UNREAD', ackIds: [] })
+      expect(acks).toEqual([])
+    }
+    expect(io.tables.ediel_ack_transaction_results).toEqual(saved)
+    expect(warnings()).toMatchObject([{ message: expect.stringContaining('Kör meddelandet igen.') }])
+    const { processEdielOperationalMessage } = await import('@/lib/ediel/operationalBridge')
+    expect(await processEdielOperationalMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id }))
+      .toMatchObject({ processed: false, summary: expect.stringContaining('Kör meddelandet igen.') })
+    const { applyInboundBusinessStateMachine } = await import('@/lib/ediel/flows/inboundBusinessStateMachine')
+    expect(await applyInboundBusinessStateMachine({ message, actorUserId: UTILTS_FIXTURE_ACTOR, utiltsInternalReviewRequired: true, utiltsManualReviewReason: 'ANSWERS_UNREAD' }))
+      .toMatchObject({ outcome: 'manual_review_required', updated: [], metadata: { reason: 'ANSWERS_UNREAD' } })
+    io.broken.clear()
+    const { rows, acks } = await run(message)
+    expect(rows).toMatchObject([approved('ONE')])
+    expect(acks).toEqual([CONTRL, APERAK])
+  })
+
+  it('läser tidigare svar en gång till innan serien hålls', async () => {
+    const message = cases[0][1]()
+    io.tables.ediel_ack_transaction_results.push({ company_id: message.company_id, environment: message.environment, source_message_id: message.id,
+      source_transaction_id: 'ONE', disposition: 'accepted' })
+    io.broken.add('ediel_ack_transaction_results')
+    io.from.mockImplementation((name: string) => {
+      const own = currentUtiltsActorQuery(name) ?? table(name)
+      if (name !== 'ediel_ack_transaction_results') return own
+      const then = (own as ReturnType<typeof table>).then
+      return Object.assign(own, { then: (...args: Parameters<typeof then>) => then(...args).then(value => { io.broken.clear(); return value }) })
+    })
+    expectApproved(await run(message), 'ONE')
+  })
+
+  it('släpper fram andra databasfel också när tidigare svar inte kan läsas', async () => {
+    io.broken.add('ediel_ack_transaction_results')
+    const own = io.rpc.getMockImplementation()!
+    io.rpc.mockImplementation((name: string, args: Row) => name === 'gridex_persist_utilts_consumption_v1'
+      ? Promise.resolve({ data: null, error: { message: 'other' } }) : own(name, args))
+    await expect(run(cases[0][1]())).rejects.toThrow('other')
+  })
+
+  // The actual writer against a table with a unique primary key.
+  it('sparar ett ärende per bolag, meddelande och innehåll', async () => {
+    const { createEdielMessageEvent } = await vi.importActual<typeof import('@/lib/ediel/db')>('@/lib/ediel/db')
+    const stored: Row[] = []
+    io.tables.ediel_messages = [{ id: 'm1', company_id: utiltsOwnerCompany }, { id: 'm2', company_id: OTHER_COMPANY }]
+    io.tables.ediel_message_events = stored
+    io.from.mockImplementation((name: string) => name !== 'ediel_message_events' ? table(name) : {
+      ...table(name), insert: (row: Row) => ({ select: () => ({ single: async () => {
+        if (row.id && stored.some(old => old.id === row.id)) return { data: null, error: { code: '23505' } }
+        stored.push(row); return { data: row, error: null }
+      } }) }),
+    })
+    const write = (over: Row = {}) => createEdielMessageEvent({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: 'm1', eventType: 'validated',
+      eventStatus: 'warning', message: 'x', payload: {}, eventCompanyId: utiltsOwnerCompany, onceKey: 'same', ...over } as never)
+    const [first, second] = await Promise.all([write(), write()])
+    expect(second.id).toBe(first.id)
+    expect(stored).toHaveLength(1)
+    await write({ onceKey: 'other' })
+    await write({ edielMessageId: 'm2', eventCompanyId: OTHER_COMPANY })
+    expect(stored).toHaveLength(3)
+    await expect(write({ edielMessageId: 'm2' })).rejects.toThrow('scope')
+    await expect(write({ eventCompanyId: undefined })).rejects.toThrow('scope')
+    expect(stored).toHaveLength(3)
+  })
+
   it.each(cases)('%s ändrar inte ett meddelande som redan är godkänt', async (_reason, build) => {
     const message = build()
     io.tables.ediel_ack_transaction_results.push({ company_id: message.company_id, environment: message.environment, source_message_id: message.id,
@@ -353,7 +487,7 @@ describe('handläggaren och omkörning', () => {
     expect((await run(message)).result.manualReviewReason).toBe('S05_PRODUCT')
   })
 
-  it('godkänner den hållna serien när avtalet har registrerats och meddelandet körs om', async () => {
+  it('appens beslut (databasen är en modell): godkänner den hållna serien när avtalet har registrerats och meddelandet körs om', async () => {
     const message = receipt('S05', S05, [s05('ONE', 'L359')])
     expectHeld(await run(message), 'S05_PRODUCT', 'ONE')
     io.tables.tenant_bilateral_agreements = [agreement()]

@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util'
 import { s07ReceiptReview } from '@/lib/ediel/utilts/s07ReceiptReview'
 import { savedS02Dates, s02SwitchWarning } from '@/lib/ediel/operations/s02SwitchWarning'
 import { s02AgreementWarning, s02ReceiptReview } from '@/lib/ediel/operations/s02ReceiptReview'
@@ -6,7 +5,7 @@ import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { forhamtaUtiltsDokumentIdHistorik, utiltsDokumentIdUnikMatning } from '@/lib/ediel/utilts/dokumentIdHistorik'
 import { recordRuntimeRuleLog } from '@/lib/ediel/measurement/loggMatning'
 import { pointCountReceiptReview, s05ReceiptReview, utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
-import { createEdielMessageEvent, getEdielMessageById, listEdielMessageEvents, updateEdielMessageStatus } from '@/lib/ediel/db'
+import { createEdielMessageEvent, getEdielMessageById, updateEdielMessageStatus } from '@/lib/ediel/db'
 import { ensureActorUserId } from '@/lib/ediel/flows/shared'
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
@@ -23,7 +22,7 @@ import {
   storedUtiltsConsumptionVersionState,
 } from '@/lib/ediel/utilts/transactionPersistence'
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
-import type { ReceivedProductReason } from '@/lib/ediel/utilts/receivedProductReview'
+import { receivedProductText, type ReceivedProductReason } from '@/lib/ediel/utilts/receivedProductReview'
 import { qualifyReceivedUtiltsStructure } from '@/lib/ediel/utilts/qualifyReceivedStructure'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { UtiltsProcessResult } from './utiltsDataRequest.part-1'
@@ -161,7 +160,22 @@ async function processExplicitNonBillingOutcome(params: {
     messageCode: policy.code,
     runtime,
     policy,
+  }).catch((error: unknown) => {
+    // The series was approved before, but that answer could not be read above. The database kept it.
+    if (structuralQualification.answersUnread && error instanceof Error && error.message.includes('utilts_committed_transaction_retry_conflict')) return null
+    throw error
   })
+  if (!persisted) {
+    await createEdielMessageEvent({
+      actorUserId: params.actorUserId, edielMessageId: params.message.id, eventType: 'validated', eventStatus: 'warning',
+      message: receivedProductText.ANSWERS_UNREAD, payload: { reason: 'ANSWERS_UNREAD', reviewRequired: true, sideEffectsApplied: false },
+      eventCompanyId: params.message.company_id ?? '', onceKey: 'ANSWERS_UNREAD',
+    })
+    return withUtiltsFinalDecision({
+      message: params.message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true, manualReviewReason: 'ANSWERS_UNREAD',
+      outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null,
+    }, finalDecision, { companyId: params.message.company_id, messageId: params.message.id })
+  }
   const s02Review = policy.code === 'S02' && runtime.validation.syntaxOk && !runtime.ackPlan.utiltsHeaderRejection
     && runtime.facts.messageCode === 'S02'
     ? s02ReceiptReview(params.message, persisted.dispositions, persisted.persistenceResults) : undefined
@@ -320,11 +334,9 @@ async function processExplicitNonBillingOutcome(params: {
     failedAt: failed ? new Date().toISOString() : undefined,
   })
 
-  // SV.05, SV.06. A new run of the same message must not give the handler a second case.
-  const alreadyOpen = productReview !== undefined && await listEdielMessageEvents(params.message.id, params.message.company_id ?? '')
-    .then(events => events.some(event => event.event_status === 'warning' && isDeepStrictEqual(event.payload?.productReview, productReview)))
-    .catch(() => false)
-  if (!alreadyOpen) await createEdielMessageEvent({
+  await createEdielMessageEvent({
+    // SV.05, SV.06. New and simultaneous runs of the same message give the handler one case.
+    ...(productReview ? { eventCompanyId: params.message.company_id ?? '', onceKey: JSON.stringify(productReview) } : {}),
     actorUserId: params.actorUserId,
     edielMessageId: params.message.id,
     eventType: 'validated',

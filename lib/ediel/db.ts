@@ -750,8 +750,8 @@ export async function listRuleAmbiguities(): Promise<RuleAmbiguityRow[]> {
 
 // Use the event primary key to serialize concurrent expiry and recovery writes.
 // The deadline and timer type are checked on conflict, never silently replaced.
-async function expiryEventId(companyId: string, messageId: string, timerId: string) {
-  const key = JSON.stringify(['gridex.ediel.sla.expired.v1', companyId, messageId, timerId])
+async function stableEventId(purpose: string, companyId: string, messageId: string, own: string) {
+  const key = JSON.stringify([purpose, companyId, messageId, own])
   const bytes = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)))
   bytes[6] = (bytes[6] & 0x0f) | 0x80
   bytes[8] = (bytes[8] & 0x3f) | 0x80
@@ -760,7 +760,8 @@ async function expiryEventId(companyId: string, messageId: string, timerId: stri
 }
 
 export async function createEdielMessageEvent(
-  input: CreateEdielMessageEventInput & { expiryCompanyId?: string; eventCompanyId?: string }
+  /** `onceKey` needs `eventCompanyId`: the same key on the same message is stored once and never changed. */
+  input: CreateEdielMessageEventInput & { expiryCompanyId?: string; eventCompanyId?: string; onceKey?: string }
 ): Promise<EdielMessageEventRow> {
   const companyId = input.expiryCompanyId
   const scope = input.eventCompanyId === undefined ? companyId : requireCompanyId(input.eventCompanyId, 'ediel_message_event')
@@ -777,7 +778,11 @@ export async function createEdielMessageEvent(
       typeof details.timerType !== 'string' || typeof details.dueAt !== 'string') {
       throw new Error('Invalid Ediel expiry event scope')
     }
-    id = await expiryEventId(companyId, input.edielMessageId, details.timerId)
+    id = await stableEventId('gridex.ediel.sla.expired.v1', companyId, input.edielMessageId, details.timerId)
+  }
+  if (input.onceKey !== undefined) {
+    if (companyId !== undefined || !input.onceKey || !input.eventCompanyId || !scope) throw new Error('Invalid Ediel once event scope')
+    id = await stableEventId('gridex.ediel.event.once.v1', scope, input.edielMessageId, input.onceKey)
   }
   const payload = cleanObject({
     id,
@@ -798,6 +803,13 @@ export async function createEdielMessageEvent(
     .select('*')
     .single()
 
+  if (error?.code === '23505' && id && input.onceKey !== undefined) {
+    const existing = await supabaseService.from('ediel_message_events').select('*')
+      .eq('id', id).eq('company_id', scope).eq('ediel_message_id', input.edielMessageId)
+      .eq('event_type', input.eventType).eq('event_status', input.eventStatus ?? 'info').maybeSingle()
+    if (existing.error) throw existing.error
+    if (existing.data) return existing.data as EdielMessageEventRow
+  }
   if (error?.code === '23505' && id && companyId && details) {
     const existing = await supabaseService.from('ediel_message_events').select('*')
       .eq('id', id).eq('company_id', companyId).eq('ediel_message_id', input.edielMessageId)
