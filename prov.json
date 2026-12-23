@@ -1,9 +1,29 @@
 {
- "sha": "0bb28faa1d44a242044e4c27efac5018c4011788",
- "shards": 1,
- "typecheck": false,
- "files": [],
+ "sha": "4f695fcf17bc72cf861f1fc60c102346316aa1af",
+ "shards": 2,
+ "typecheck": true,
+ "files": [
+  "__tests__/ediel-at-z02l-z02lk-supplier-profile.test.ts",
+  "__tests__/ediel-canonical-ack.test.ts",
+  "__tests__/ediel-db01-current-write-api-observation.test.ts",
+  "__tests__/ediel-db01-native-source-basis.test.ts",
+  "__tests__/ediel-e2e-08-fullmakt-identitet.test.ts",
+  "__tests__/ediel-esco-z14-process-legal-context.test.ts",
+  "__tests__/ediel-prodat-grey-fields.test.ts",
+  "__tests__/ediel-prodat-z04-persisted-ack.test.ts",
+  "__tests__/ediel-received-z02-end-user-address-context.test.ts",
+  "__tests__/ediel-received-z02-end-user-address-runtime.test.ts",
+  "__tests__/ediel-received-z04h-required-field-rejection.test.ts",
+  "__tests__/ediel-received-z04h-structural-field-rejection.test.ts",
+  "__tests__/ediel-s1e-identity-sql-twin-sql.test.ts",
+  "__tests__/ediel-sc-014-unattributed-reception.test.ts",
+  "__tests__/ediel-sc-068-reference-authority-boundary.test.ts",
+  "__tests__/ediel-z02-held-history-producer.test.ts",
+  "__tests__/ediel-z04-required-start-rejection.test.ts",
+  "__tests__/r4456-inbound-aperak-27-whole-message.test.ts",
+  "__tests__/r4456-z02-end-user-country-sql.test.ts"
+ ],
  "native": [
-  "scripts/ediel-at-z01-supplier-native.test.ts"
+  "scripts/ediel-at-z02-supplier-native.test.ts"
  ]
 }
