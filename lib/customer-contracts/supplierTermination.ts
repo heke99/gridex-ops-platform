@@ -25,6 +25,8 @@ type Blocker = { case_id: string; kind: 'dispute' | 'complaint'; title: string; 
 
 export const SUPPLIER_TERMINATION_BLOCKED_MESSAGE =
   'Vi får inte säga upp avtalet medan kunden väntar på svar på ett klagomål om grunden, eller medan grunden prövas av till exempel Allmänna reklamationsnämnden.'
+export const TERMINATION_ANSWERS_DIFFER_MESSAGE =
+  'Du har angett olika svar på vem som avslutar avtalet. Välj samma svar på båda ställena, eller ladda om sidan, och försök igen. Ingenting är registrerat.'
 export const TERMINATION_INITIATOR_REQUIRED_MESSAGE =
   'Ange vem som säger upp avtalet. Kunden har ett obesvarat klagomål eller en pågående tvist, och då får vi inte alltid säga upp avtalet. Är det kunden som säger upp avtalet väljer du ”Kunden”; det går alltid att registrera.'
 /** For the steps that end contracts without a place to state the initiator (archive, rejection). */
@@ -61,7 +63,7 @@ async function blockers(scope: { companyId: string; customerId: string; contract
 function blockedMessage(found: Blocker[]): string {
   const list = found.slice(0, 5).map((row) => `”${row.title}” (${row.kind === 'dispute' ? 'pågående tvist' : 'obesvarat klagomål'})`).join(', ')
   return `${SUPPLIER_TERMINATION_BLOCKED_MESSAGE} Det gäller: ${list}${found.length > 5 ? ` och ${found.length - 5} till` : ''}. ` +
-    'Svara kunden i ärendet eller invänta att tvisten avgörs. Gäller ärendet något annat än grunden, eller är det inlämnat i otillbörligt syfte, anger du det med en motivering under ”Vem säger upp avtalet?”.'
+    'Svara kunden i ärendet eller invänta att tvisten avgörs. Gäller ärendet något annat än grunden, eller är det inlämnat i otillbörligt syfte, anger du det med en motivering vid grunden för vår uppsägning.'
 }
 
 /**
@@ -80,11 +82,17 @@ export async function checkSupplierTermination(input: {
   if (!eventType || !TERMINATION_EVENTS.has(eventType)) return {}
   // "Vem avslutar avtalet" (endedBy.ts) is the same question. Its supplier answer requires a registered
   // termination, which was checked when it was registered; a switch is the customer's own act.
-  if (eventType === 'terminated' && parseContractEndedBy(formData.get('ended_by'))) return {}
+  const endedBy = parseContractEndedBy(formData.get('ended_by'))
+  const ended = endedBy && (endedBy === 'supplier' ? 'supplier' : 'customer')
+  const stated = text(formData, 'termination_initiator')
+  if ((stated === 'customer' || stated === 'supplier') && ((ended && ended !== stated) || (eventType === SUPPLIER_TERMINATION_EVENT && stated === 'customer'))) {
+    throw new Error(TERMINATION_ANSWERS_DIFFER_MESSAGE)
+  }
+  if (eventType === 'terminated' && ended) return {}
   // The registration has its own assessment of the ground (C01/C05). Ours is only saved when staff made
   // one here; the database refuses an unanswered complaint either way.
   if (eventType === SUPPLIER_TERMINATION_EVENT && !text(formData, 'complaint_assessment')) return {}
-  const chosen = text(formData, 'termination_initiator')
+  const chosen = stated || ended
   const supplier = chosen === 'supplier' || eventType === SUPPLIER_TERMINATION_EVENT
   if (!supplier) {
     if (chosen === 'customer') return { termination_initiator: 'customer' }

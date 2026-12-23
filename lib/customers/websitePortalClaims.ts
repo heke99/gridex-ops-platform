@@ -1,5 +1,6 @@
 import 'server-only'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
+import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 
@@ -25,6 +26,7 @@ const ERROR_MESSAGES = {
   portal_claim_identity_check_required: 'Bekräfta att du har kontrollerat att inloggningen tillhör kunden.',
   portal_claim_customer_unavailable: 'Kunden har slagits ihop med en annan kund. Öppna kundkortet och kontrollera rätt kund.',
   portal_claim_access_closed: 'Kundens tillgång till Mina sidor är stängd för den här inloggningen och kan inte öppnas här.',
+  portal_claim_protected_customer: 'Kunden hanteras av behörig handläggare. Bara den som har behörigheten för särskild hantering kan besluta om inloggningen. Ingenting ändrades.',
   portal_claim_login_changed: 'Webbkontots inloggning har ändrats sedan sidan öppnades. Kontrollera inloggningen som visas nu och försök igen.',
   portal_claim_login_linked_elsewhere: 'Inloggningen eller webbkontot är spärrat eller redan kopplat till en annan kund. Ingenting ändrades.',
   unsupported_portal_claim_decision: 'Välj ett av besluten.',
@@ -173,6 +175,17 @@ export async function decideWebsitePortalClaim(input: {
 
   const loginUserId = input.loginUserId || null
   if (loginUserId && !/^[0-9a-f-]{36}$/i.test(loginUserId)) throw new WebsitePortalClaimError('portal_claim_login_changed')
+
+  // R19. A decision opens or closes the way to the customer's data. The answer is logged here; the
+  // database refuses the same thing, but its refusal would also undo a log entry of its own.
+  const claim = await tenantSelect(input.companyId, 'customer_portal_claims', 'customer_id')
+    .eq('id', input.claimId).eq('claim_type', 'website_application').maybeSingle()
+  if (claim.error) throw claim.error
+  if (!claim.data) throw new WebsitePortalClaimError('portal_claim_not_found')
+  const claimCustomerId = (claim.data as unknown as { customer_id: string | null }).customer_id
+  if (claimCustomerId && await protectedCustomerAccess({ companyId: input.companyId, actorUserId: input.actorUserId, customerId: claimCustomerId }) === 'denied') {
+    throw new WebsitePortalClaimError('portal_claim_protected_customer')
+  }
 
   const { data, error } = await supabaseService.rpc('gridex_decide_website_portal_claim_v1', {
     p_company_id: input.companyId,

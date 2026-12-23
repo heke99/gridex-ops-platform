@@ -350,7 +350,6 @@ describe('the tables behind portal access', () => {
       CREATE FUNCTION public.gridex_user_company_ids() RETURNS SETOF uuid LANGUAGE sql AS $f$ SELECT '${COMPANY}'::uuid $f$;
       CREATE FUNCTION public.gridex_can_read_company(c uuid) RETURNS boolean LANGUAGE sql AS $f$ SELECT c = '${COMPANY}' $f$;
       CREATE FUNCTION public.gridex_can_write_company(c uuid) RETURNS boolean LANGUAGE sql AS $f$ SELECT c = '${COMPANY}' $f$;
-      CREATE SCHEMA gridex_protected_customers;
       CREATE FUNCTION gridex_protected_customers.hidden_links_from_caller_v1(boolean) RETURNS SETOF uuid LANGUAGE sql AS 'SELECT null::uuid WHERE false';
       CREATE FUNCTION gridex_protected_customers.hidden_owned_from_caller_v1(boolean) RETURNS SETOF uuid LANGUAGE sql AS 'SELECT null::uuid WHERE false';
       GRANT USAGE ON SCHEMA public, gridex_protected_customers TO authenticated;`)

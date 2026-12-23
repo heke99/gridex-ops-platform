@@ -372,7 +372,9 @@ function ExtraPriceFields({ contract }: { contract?: CustomerContractRow }) {
 function TerminationFields({
   terminationNoticeDate,
   terminationReason,
+  askInitiator = true,
 }: {
+  askInitiator?: boolean;
   terminationNoticeDate?: string | null;
   terminationReason?: CustomerContractRow["termination_reason"];
 }) {
@@ -410,7 +412,7 @@ function TerminationFields({
           </select>
         </Field>
       </div>
-      <SupplierTerminationFields />
+      <SupplierTerminationFields askInitiator={askInitiator} />
 
       <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-slate-50 px-3 py-3 text-xs text-slate-700 ">
@@ -606,7 +608,7 @@ function CoreContractFields({
           {!contract.signed_at ? <span className="text-xs text-slate-600">Signering registreras via kundens signeringslänk eller import av ett redan signerat PDF-avtal. Behåll Väntar signering när anläggningen kopplas.</span> : null}
         </Field>
 
-        <Field label="Vem avslutar avtalet (vid Avslutat)">
+        <Field label="Vem säger upp eller avslutar avtalet">
           <ContractEndedBySelect />
         </Field>
 
@@ -950,6 +952,7 @@ export function EditContractForm({
         {usesAtomicUnsignedEdit(contract) ? <p className="text-xs text-slate-600">Status och uppsägning hanteras via avtalets åtgärder. Byte av prismodell, avgiftsenhet eller rabatt görs genom en ny avtalsmall.</p> : <TerminationFields
           terminationNoticeDate={contract.termination_notice_date}
           terminationReason={contract.termination_reason}
+          askInitiator={false}
         />}
         <AutoRenewFields
           autoRenewEnabled={contract.auto_renew_enabled}
@@ -1022,7 +1025,7 @@ export function EditContractForm({
             />
           </Field>
 
-          <Field label="Vem avslutar avtalet (vid Avslutat)">
+          <Field label="Vem säger upp eller avslutar avtalet">
             <ContractEndedBySelect />
           </Field>
         </div>
@@ -1081,7 +1084,7 @@ export function EditContractForm({
             className={inputClassName()}
           />
         </Field>
-        <SupplierTerminationFields />
+        <SupplierTerminationFields askInitiator={false} />
 
         <div className="flex justify-end">
           <button className="inline-flex items-center rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 ">
@@ -1098,7 +1101,7 @@ function ContractEndedBySelect() {
   return (
     <>
       <select name="ended_by" defaultValue="" className={inputClassName()}>
-        <option value="">Välj vid Avslutat</option>
+        <option value="">Välj vid uppsägning eller avslut</option>
         {CONTRACT_ENDED_BY.map((value) => (
           <option key={value} value={value}>{CONTRACT_ENDED_BY_LABELS[value]}</option>
         ))}
