@@ -1,10 +1,11 @@
 {
- "sha": "8317b5512fe5e685ae239ada30c6efac966060d4",
+ "sha": "5d6133fd034a2cef63b4d728cd815c369dae9adb",
  "shards": 2,
- "typecheck": false,
+ "typecheck": true,
  "files": [
   "__tests__/r4456-cancel-after-correction.test.ts",
-  "__tests__/r4456-corrected-customer-sources.test.ts"
+  "__tests__/r4456-corrected-customer-sources.test.ts",
+  "__tests__/r4456-registered-supply-basis-ui.test.ts"
  ],
  "native": [
   "scripts/ediel-corrected-customer-sources-native.test.ts"
