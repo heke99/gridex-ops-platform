@@ -477,6 +477,38 @@ describe('NY.44: flera uppdrag delar tillståndet', () => {
     await ends(permission)
     await expectStaysClosed(permission, 'z15c_consent_revoked_other_assignment')
   })
+  it('uppdraget avslutas och kunden återkallar sedan, utan registrerad grund: stängt', async () => {
+    const permission = await openPermission(), withdrawn = await consent(permission)
+    await consent(permission, permission.points, { grant: null })
+    await endAssignment(permission, withdrawn, 'assignment_ended')
+    at('2027-01-21T10:00:00Z')
+    await revoke(permission, withdrawn)
+    // Medgivandet var redan återkallat av avslutet. Bara kommandot visar kundens återkallelse.
+    expect(await query('select g.revoked_at=a.updated_at same,(select count(*)::int from ediel_grant_revocation_bases b where b.grant_id=g.id) bases from ediel_data_access_grants g join ediel_service_assignments a on a.id=g.assignment_id where g.id=$1', [withdrawn.grant])).toEqual([{ same: true, bases: 0 }])
+    await ends(permission)
+    await expectStaysClosed(permission, 'z15c_consent_revoked_other_assignment')
+  })
+  it('ett avvisat återkallelsekommando räknas inte: Z15C öppnar', async () => {
+    const permission = await openPermission(), ended = await consent(permission)
+    await consent(permission, permission.points, { grant: null })
+    await endAssignment(permission, ended, 'assignment_ended')
+    await expect(asService('select public.ediel_service_administration_command_v1($1,$2,$3) r', [A, ACTOR_A,
+      { action: 'revoke_grant', commandId: randomUUID(), assignmentId: ended.assignment, expectedVersion: 2, grantId: ended.grant, expectedGrantVersion: 1, fields: {} }])).rejects.toThrow('ediel_grant_version_stale')
+    await ends(permission)
+    await opens(permission)
+  })
+  it.each([['med', true], ['utan', false]])('avslutet började före återkallelsen men väntade på den, %s sparat kommando: stängt', async (_name, recorded) => {
+    const permission = await openPermission(), withdrawn = await consent(permission)
+    await consent(permission, permission.points, { grant: null })
+    // now() är transaktionens början: avslutet får en tidigare tid än återkallelsen det väntade på.
+    at('2027-01-21T10:00:00.050Z')
+    await revoke(permission, withdrawn)
+    at('2027-01-21T10:00:00.000Z')
+    await endAssignment(permission, withdrawn, 'assignment_ended')
+    if (!recorded) await seed(`delete from gridex_service_administration.commands where input->>'grantId'=$1`, [withdrawn.grant])
+    await ends(permission)
+    await expectStaysClosed(permission, 'z15c_consent_revoked_other_assignment')
+  })
   it('ingen nämner anläggningen, kunden har återkallat det ena uppdraget och det andra saknar medgivande för den: stängt', async () => {
     const permission = await openPermission(), other = ['735999000099999999']
     await terminationEvidence(await consent(permission, other, { assigned: other }), 'B79')
@@ -498,6 +530,35 @@ describe('NY.44: flera uppdrag delar tillståndet', () => {
     if (how === 'återkallat') await revoke(permission, given)
     else await endAssignment(permission, given)
     await expectStaysClosed(permission, how === 'återkallat' ? 'z15c_consent_revoked' : 'z15c_service_ended')
+  })
+  it('B79 på det ena, vars medgivande står kvar som aktivt, och det andra saknar medgivande: stängt', async () => {
+    const permission = await openPermission()
+    await terminationEvidence(await consent(permission), 'B79')
+    await consent(permission, permission.points, { grant: null })
+    await ends(permission)
+    await expectStaysClosed(permission, 'z15c_consent_revoked_other_assignment')
+  })
+  it('det andra uppdragets medgivande börjar gälla först senare: det räcker inte mot en återkallelse', async () => {
+    const permission = await openPermission(), later = await consent(permission)
+    await seed(`update ediel_data_access_grants set valid_from='2027-02-01Z' where id=$1`, [later.grant])
+    await revoke(permission, await consent(permission))
+    await ends(permission)
+    await expectStaysClosed(permission, 'z15c_consent_revoked_other_assignment')
+  })
+  it('B79 på ett uppdrag som inte nämner anläggningen hindrar inte ett gällande som gör det: Z15C öppnar', async () => {
+    const permission = await openPermission(), other = ['735999000099999999']
+    await terminationEvidence(await consent(permission, other, { assigned: other }), 'B79')
+    await consent(permission, permission.points, { grant: null })
+    await ends(permission)
+    await opens(permission)
+  })
+  it.each([['ensamt: stängt', false], ['bredvid ett gällande: Z15C öppnar', true]])('ett vilande uppdrag vars tid har gått ut, %s', async (_name, live) => {
+    const permission = await openPermission(), held = await consent(permission, permission.points, { status: 'held', grant: null })
+    await seed('update ediel_service_assignments set valid_to=now() where id=$1', [held.assignment])
+    if (live) await consent(permission, permission.points, { grant: null })
+    await ends(permission)
+    if (live) await opens(permission)
+    else await expectStaysClosed(permission, 'z15c_time_limit_reached')
   })
   it('ett uppdrag som börjar gälla först senare räknas inte som gällande', async () => {
     const permission = await openPermission(), later = await consent(permission, permission.points, { grant: null }), ended = await consent(permission)
