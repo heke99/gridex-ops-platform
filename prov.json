@@ -1,30 +1,12 @@
 {
- "sha": "d23dbbc8d8230dfe1366554ac12781b98a60c14a",
+ "sha": "f56354cc900958844ad80be8c873b955384dedbf",
  "shards": 2,
- "typecheck": true,
+ "typecheck": false,
  "files": [
-  "__tests__/analytics-activity-export-chain.test.ts",
-  "__tests__/ediel-at-z01l-z01lk-supplier-profile.test.ts",
-  "__tests__/ediel-at-z03l-z03lk-supplier-profile.test.ts",
-  "__tests__/ediel-customer-export-tenant-date.test.ts",
-  "__tests__/ediel-prodat-gas-disposition.test.ts",
-  "__tests__/ediel-r443-ai-list-identity.test.ts",
-  "__tests__/ediel-r443-mime-attempt.test.ts",
-  "__tests__/ediel-r443-protected-billing-partner.test.ts",
-  "__tests__/ediel-r443-protected-catalogue.test.ts",
-  "__tests__/ediel-r443-protected-cleanup.test.ts",
-  "__tests__/ediel-r443-protected-message-guards.test.ts",
-  "__tests__/ediel-r443-protected-read-guard.test.ts",
-  "__tests__/ediel-r443-protected-read-mask.test.ts",
-  "__tests__/ediel-r443-protected-registration.test.ts",
-  "__tests__/ediel-r443-protected-review-followup.test.ts",
-  "__tests__/ediel-r443-protected-source.test.ts",
-  "__tests__/ediel-r443-sharing-start-reviews.test.ts",
-  "__tests__/ediel-smtp-post-acceptance.test.ts",
-  "__tests__/r443-nekad-atkomst-och-okand-agare.test.ts",
-  "__tests__/r4456-protected-classes.test.ts",
-  "__tests__/r4456-protected-merged-cards.test.ts",
-  "__tests__/r4456-protected-supplier-switch.test.ts"
+  "__tests__/ediel-inbound-prodat-profile-coverage.test.ts",
+  "__tests__/ediel-permission-reporting-birth-profile.test.ts"
  ],
- "native": []
+ "native": [
+  "scripts/ediel-z15-mail-intake-native.test.ts"
+ ]
 }
