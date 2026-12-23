@@ -202,7 +202,7 @@ export async function processEdielOperationalMessage(params: {
           : 'S02 väntar på manuell granskning av strukturunderlaget.',
       })
     }
-    if (settlement && utilts.internalReviewRequired) {
+    if ((settlement || isReceivedProductReason(utilts.manualReviewReason)) && utilts.internalReviewRequired) {
       return passUtiltsFinalDecision(utilts, {
         messageId: message.id, kind: 'inbound_utilts' as const, processed: false,
         summary: utilts.manualReviewReason === 'E31_BPI' ? 'Kontrollera processkoden i fält 311 och bevaka kvittensfristen.'

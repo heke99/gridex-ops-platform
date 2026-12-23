@@ -23,6 +23,7 @@ export const receivedProductText = {
   SERIES_PARTY: 'En part som ingår i serien saknas. Kontakta avsändaren och bevaka kvittensfristen.',
   SERIES_UNCLEAR: 'Nätområde, produkt, period, enhet eller värden kan inte fastställas säkert. Kontrollera serien och bevaka kvittensfristen.',
   SERIES_ROLE: 'Serien är avsedd för en balansansvarig eller nätägare. Den rollen är inte öppnad för mottagning. Bevaka kvittensfristen.',
+  S08_RETIRED: 'S08 används inte längre. Meddelandet är sparat men inte tolkat. Kontrollera originalet och kontakta avsändaren.',
   ANSWERS_UNREAD: 'Uppgifterna om serien och tidigare svar kunde inte läsas. Inget är ändrat och inget nytt svar är skickat. Kör meddelandet igen.',
 } as const
 export type ReceivedProductReason = keyof typeof receivedProductText
@@ -45,7 +46,8 @@ const processTypes = new Map(Object.entries({
 // The same list. LIN follows the unit of the product (sheet UnitType): power, frequency and otherwise energy.
 // S398, S399, S402 and S403 have no value of their own in LIN, but they are energy like the others.
 const POWER = new Set('S195 S196 S197 S427 S428 S429 S430 S437 S444 S445 S446 S447'.split(' '))
-const lineOf = (product: string) => POWER.has(product) ? '8716867000016' : product === 'S307' ? '7331507000051' : '8716867000030'
+const LINES = ['8716867000030', '8716867000016', '7331507000051'] as const
+const lineOf = (product: string) => POWER.has(product) ? LINES[1] : product === 'S307' ? LINES[2] : LINES[0]
 const RESOLUTION: Record<string, string | undefined> = { Z58: '1:802', Z54: '15:806', Z55: '60:806' }
 const PARTY: Record<string, string | undefined> = { '262': 'DDK', '510': 'DDQ', '524': 'BY', '525': 'SE' }
 
@@ -71,16 +73,18 @@ export function explainAreaSeries(raw: string, code: AreaCode, states: ReadonlyM
     const tuple = parsed.kind === 'qualified' || parsed.kind === 'unqualified' ? parsed.tuple : null
     const listed = tuple ? listedProduct(code, tuple.join('+')) : null
     const why = (): ReceivedProductReason => {
-      if (code === 'S04') return 'SERIES_ROLE'
+      const unb = headers.find(item => item.messageIndex === scope.messageIndex)?.segments.find(segment => segment.tag === 'UNB')
+      const app = segmentComposite(unb, 7, una)[0]?.trim().toUpperCase().split('-') ?? []
+      if (code === 'S04' || (app[1] && app[1] !== 'DDQ')) return 'SERIES_ROLE'
       if (state === undefined) return 'ANSWERS_UNREAD'
       if (state === 'sender_unknown' && code === 'S05') return 'S05_SENDER'
       if (state !== 'unstorable') return STATE_REASON[state]
       if (!tuple) return 'SERIES_UNCLEAR'
-      if (!listed) return code === 'S05' ? 'SERIES_UNCLEAR' : 'SERIES_UNKNOWN'
+      if (!listed && code !== 'S05') return 'SERIES_UNKNOWN'
       const own = [...scope.segments, ...scope.observations.flatMap(item => item.segments)]
+      if (!listed) return LINES.some(line => hasS05ProductIdentity(own, una, line)) ? 'SERIES_UNCLEAR' : 'SERIES_LINE'
       if (!hasS05ProductIdentity(own, una, lineOf(listed.productCode))) return 'SERIES_LINE'
-      const unb = headers.find(item => item.messageIndex === scope.messageIndex)?.segments.find(segment => segment.tag === 'UNB')
-      const process = segmentComposite(unb, 7, una)[0]?.trim().toUpperCase().split('-')[3]
+      const process = app[3]
       if (code === 'S05' && process !== 'S' && process !== processTypes.get(listed.productCode)) return 'SERIES_PROCESS'
       const resolutions = scope.segments.filter(segment => segment.tag === 'DTM').map(segment => segmentComposite(segment, 1, una)).filter(value => value[0] === '354')
       if (resolutions.length !== 1 || resolutions[0].slice(1).join(':') !== RESOLUTION[tuple[3]]) return 'SERIES_RESOLUTION'

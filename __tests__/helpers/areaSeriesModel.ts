@@ -119,16 +119,18 @@ export function storableAreaTransactions(raw: string, code: AreaCode): ReadonlyM
 /** The answer of gridex_read_utilts_area_series_v1 for registers given by the test. */
 export function areaSeriesStates(raw: string, code: AreaCode, known: {
   balance?: string[]; owners?: Record<string, string[]>; allowed?: string[]; saved?: string[]; linked?: boolean
+  /** The registers name the legal sender. */ sender?: 'known'
 }): Record<string, AreaSeriesState> {
   const storable = storableAreaTransactions(raw, code)
   return Object.fromEntries(observeUtiltsFieldScopes(raw).transactions.flatMap((scope, index) => {
     const id = resolveUtiltsTransactionId(scope.referenceNumber, index), own = known.linked ? undefined : storable.get(id)
-    const owners = (own?.areas ?? []).flatMap(area => known.owners?.[area] ?? [])
+    const named = known.sender === 'known' && own ? [own.sender] : null
+    const owners = named ?? (own?.areas ?? []).flatMap(area => known.owners?.[area] ?? [])
     const state = (): AreaSeriesState => {
       if (known.saved?.includes(id)) return 'saved'
       if (!own) return 'unstorable'
       if (code !== 'S05' && !owners.length) return 'area_unknown'
-      if (!(code === 'S05' ? known.balance ?? [] : owners).includes(own.sender)) return 'sender_unknown'
+      if (!(code === 'S05' ? named ?? known.balance ?? [] : owners).includes(own.sender)) return 'sender_unknown'
       return own.unlisted && !known.allowed?.includes(own.unlisted) ? 'not_listed' : 'ready'
     }
     return [[id, state()]]

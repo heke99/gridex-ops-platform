@@ -448,6 +448,17 @@ export async function processInboundUtiltsMessageByCanonicalPolicy(params: {
     return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true, manualReviewReason: 'E31_BPI',
       outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null }
   }
+  // S08 has no rules after 14 April 2026. The original is kept and a person sees it.
+  if (message.message_code === 'S08' && message.direction === 'inbound' && !params.canonicalPolicy
+    && !(retained ?? await resolveCanonicalRuntimeDecisionWithRegistry(message, {}, { deferInitialUtiltsRuntime: true })).policy) {
+    await createEdielMessageEvent({
+      actorUserId, edielMessageId: message.id, eventType: 'validated', eventStatus: 'warning',
+      eventCompanyId: message.company_id, onceKey: 'S08_RETIRED', message: receivedProductText.S08_RETIRED,
+      payload: { reason: 'S08_RETIRED', reviewRequired: true, sideEffectsApplied: false },
+    })
+    return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true, manualReviewReason: 'S08_RETIRED',
+      outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null }
+  }
   if (verifyProcess && retained) throw new Error('utilts_initial_canonical_owner_context_mismatch')
   const initialDecision=await initialCanonicalUtiltsDecision(message,candidate,params.canonicalPolicy,{deferRuntime:true})
   if (await holdCanonicalEvidenceGateBlocked({actorUserId,message,initialDecision})) {
