@@ -164,6 +164,8 @@ beforeAll(async () => {
   // Den senare migreringen ersätter funktionerna utan att röra signaturer eller körrättigheter.
   expect(await all(`select oid::text, proname, proacl::text from pg_proc where proname like 'gridex_last_resort_%' order by oid`)).toEqual(before)
   await applyForwardMigration(io.db, '20261227000000_ediel_supply_reception')
+  // Regelutgåvans rader ingår inte i schemaexporten. Svarstiden läses därifrån.
+  await io.db.exec(readFileSync('supabase/migrations/20261223700300_ediel_rule_edition_z13s_repeat.sql', 'utf8'))
   await io.db.exec('alter role service_role with bypassrls')
   // Migreringsdata som inte ingår i schemaexporten: tabellerna vars ändringar bokförs.
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name)
