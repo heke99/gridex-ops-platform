@@ -1321,6 +1321,26 @@ describe('4c. ett makulerat utkast syns aldrig för kunden eller partnern', () =
     expect(await one(`select 'invoice_open' = any(reason_codes) open, grace_anchor_at from public.gridex_portal_relationship_state_v1($1) where customer_id = $2`, [A, own.id])).toEqual({ open: false, grace_anchor_at: null })
   }, LIMIT)
 
+  it.each(['resetInvoiceTestCustomerRun', 'archiveInvoiceTestCustomer'] as const)('testkunden med ett makulerat utkast: %s går igenom och utkastet förblir makulerat', async (command) => {
+    const workspace = await import('@/lib/ediel/testing/invoiceTestCenterWorkspace')
+    const corrected = await priced(), open = await other()
+    const [voided, draft] = [await invoiceItem(corrected), await invoiceItem(open)]
+    await deliver(whole(11))
+    await release(corrected, 'void_draft')
+    const stored = await one<{ row: Row }>('select to_jsonb(c) row from public.customers c where id = $1', [own.id])
+    await seed(`update public.customers set is_test_data = true, source = 'invoice_test_center', metadata = metadata || '{"test_center":{"kind":"invoice_test_customer"}}' where id = $1`, [own.id])
+    try {
+      await workspace[command]({ companyId: A, customerId: own.id, actorUserId: ACTOR })
+      expect(await mirrorOf(voided)).toMatchObject({ status: 'void' })
+      expect(await mirrorOf(draft)).toMatchObject({ status: 'cancelled' })
+      expect(await one('select archived_at is not null archived from public.customers where id = $1', [own.id])).toEqual({ archived: command === 'archiveInvoiceTestCustomer' })
+    } finally {
+      const { row } = stored
+      await seed('update public.customers set is_test_data = $2, source = $3, metadata = $4, archived_at = null, archived_by = null, archive_reason = null where id = $1',
+        [own.id, row.is_test_data, row.source, JSON.stringify(row.metadata)])
+    }
+  }, LIMIT)
+
   it('en utfärdad faktura som makuleras syns som förut och ger en webhook, och kan inte döljas som ett utkast', async () => {
     const { mirror, reference } = await invoiced(await priced())
     await db.query(`update public.customer_invoices set status = 'issued', issued_at = now() where id = $1`, [mirror])
