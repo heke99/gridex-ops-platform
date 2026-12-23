@@ -50,7 +50,7 @@ export function storedPointDirection(row: { product_direction?: unknown; measure
 }
 
 export const PRODAT_DIRECTION_ERRORS = {
-  unknown: 'PRODAT_DIRECTION_UNKNOWN: Riktningen måste avgöras först. Fält 242 säger inte om anläggningen tar ut eller matar in el. Skapa mätpunkten med rätt riktning och koppla ärendet till den.',
+  unknown: 'PRODAT_DIRECTION_UNKNOWN: Riktningen måste avgöras först. Meddelandet säger inte om anläggningen tar ut eller matar in el. Skapa mätpunkten med rätt riktning och koppla ärendet till den.',
   contradiction: 'PRODAT_DIRECTION_CONTRADICTION: Riktningen måste avgöras först. Uppgifterna om riktning i meddelandet säger emot varandra.',
   opposite: 'PRODAT_DIRECTION_OPPOSITE: Den befintliga anläggningen eller mätpunkten har en annan riktning än meddelandet. Inget har sparats.',
   selectionRequired: 'PRODAT_OBJECT_GRAPH_SELECTION_REQUIRED: Anläggningen eller mätpunkten finns redan hos kunden. Välj den i ärendet, så ändras varken riktning, referens eller koppling. Inget har sparats.',
