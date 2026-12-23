@@ -1,4 +1,4 @@
-// r4456: NY.44, R5.15
+// r4456: NY.42, NY.44, R5.15
 // Z15C återtar ett avslut. Hela kedjan körs mot databasens egna funktioner i PGlite med hela
 // exportschemat: läsaren av originalet, skrivaren, liggarna, triggrarna och gallringen är
 // verkliga. Bara tre portar mot andra ägare är fixturer: transportjournalens kvitto, godkännandet
@@ -924,5 +924,84 @@ describe('migreringen', () => {
       await db.exec(before.definition.replace(before.prosrc, () => `${before.prosrc}\n-- annan version\n`))
       await expect(db.exec(readFileSync(MIGRATION, 'utf8'))).rejects.toThrow('permission_ny44_predecessor_required')
     } finally { await db.exec('rollback') }
+  })
+})
+
+/** NY.42, R5.15: ett Z13VH som har stängts hos oss. Nätföretagets meddelanden tas emot som vanligt. */
+describe('ett Z13VH som en handläggare har stängt hos oss', () => {
+  beforeAll(async () => {
+    for (const file of ['20261227800000_ediel_z18v_send_date_z13_subtype', '20261231000000_ediel_close_history_permission_locally']) await db.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
+  }, 120_000)
+  const VH = { mode: 'S18', end: '202612010000' }
+  const close = async (permission: Permission, company = permission.company) => (await asService<{ r: { status: string, missing?: string[], alreadyClosed?: boolean } }>('select public.ediel_close_history_permission_locally_v1($1,$2,$3,$4) r',
+    [company, ACTOR[company], permission.id, 'Z15VH har inte kommit.']))[0].r
+  const rows = async (permission: Permission) => (await query<Record<string, number>>(`select (select count(*)::int from ediel_history_permission_local_closures where permission_id=$1) closures,
+    (select count(*)::int from gridex_vh_history.closures where permission_id=$1) ended,(select count(*)::int from gridex_received_sources.permission_effect_transitions_v1 where permission_id=$1 and qualified_expected_message_code='Z15') z15`, [permission.id]))[0]
+  const delivery = async (permission: Permission) => (await query<{ state: string }>('select state from gridex_vh_history.deliveries where permission_id=$1', [permission.id]))[0].state
+  const snapshot = (permission: Permission) => query(`select to_jsonb(p) permission,(select jsonb_agg(to_jsonb(s) order by s.id) from metering_permission_sites s where s.metering_permission_id=p.id) sites,
+    (select jsonb_agg(to_jsonb(d)) from gridex_vh_history.deliveries d where d.permission_id=p.id) deliveries,(select jsonb_agg(to_jsonb(g) order by g.id) from ediel_data_access_grants g join ediel_assignment_permission_links l on l.id=g.permission_link_id where l.permission_id=p.id) grants
+    from metering_permissions p where p.id=$1`, [permission.id])
+
+  it('stängningen ändrar varken tillståndet, historiken eller åtkomsten', async () => {
+    const permission = await openPermission(VH)
+    await consent(permission)
+    const before = await snapshot(permission)
+    expect(await close(permission)).toMatchObject({ status: 'closed_locally', alreadyClosed: false })
+    expect(await snapshot(permission)).toEqual(before)
+    expect((await state(permission)).data_erase_at).toBeNull()
+  })
+  it('Z15VH kommer efteråt: samma verkan, svar och koppling som utan stängning, och bara en gång', async () => {
+    const plain = await openPermission(VH), permission = await openPermission(VH)
+    for (const own of [plain, permission]) await consent(own)
+    await close(permission)
+    const usual = await ends(plain, plain.points, ENDING, 'B77'), late = await ends(permission, permission.points, ENDING, 'B77')
+    expect(late.result).toMatchObject({ applied: true, status: usual.result.status, permissionId: permission.id })
+    expect(await answerBasis(late.message)).toHaveLength(1)
+    const shape = async (own: Permission) => ({ ...await state(own), sites: (await state(own)).sites.map(site => ({ ...site, facility_id: null })) })
+    expect(await shape(permission)).toEqual(await shape(plain))
+    expect(await query('select inbound_z15_message_id id from metering_permissions where id=$1', [permission.id])).toEqual([{ id: late.message }])
+    expect(await delivery(permission)).toBe('historical_delivery_closed')
+    const after = await snapshot(permission)
+    expect(await apply(late.message)).toMatchObject({ applied: true, idempotent: true })
+    expect(await snapshot(permission)).toEqual(after)
+    expect(await rows(permission)).toEqual({ closures: 1, ended: 1, z15: 1 })
+    // En omkörd stängning ändrar inget heller.
+    expect(await close(permission)).toMatchObject({ status: 'closed_locally', alreadyClosed: true })
+    expect(await snapshot(permission)).toEqual(after)
+  })
+  it('Z15VH hann före: stängningen nekas och inget sparas', async () => {
+    const permission = await openPermission(VH)
+    await consent(permission)
+    await ends(permission, permission.points, ENDING, 'B77')
+    expect(await close(permission)).toEqual({ status: 'held', missing: ['history_delivery_end_received'] })
+    expect(await rows(permission)).toEqual({ closures: 0, ended: 1, z15: 1 })
+  })
+  it('Z15C efter ett sent Z15VH öppnar historiken igen, även när vi har stängt', async () => {
+    const permission = await openPermission(VH)
+    await consent(permission)
+    await close(permission)
+    await ends(permission, permission.points, ENDING, 'B77')
+    expect((await withdraws(permission, permission.points, ENDING, 'B77')).result).toMatchObject({ applied: true, status: 'active' })
+    expect(await delivery(permission)).toBe('approved_or_receiving')
+    expect((await state(permission)).data_erase_at).toBeNull()
+  })
+  it('ett nytt godkänt tillstånd för samma anläggning: ett sent Z15VH träffar bara det gamla', async () => {
+    const first = await openPermission(VH)
+    await consent(first)
+    await close(first)
+    const second: Permission = { ...first, id: randomUUID(), li: `LI-${++serial}` }, requested = second.points.map(point => ({ point, reason: 'S18', end: second.end, permissionId: 'PERM-NY' }))
+    const z13 = await outbound('Z13', second, requested)
+    await seed(`insert into metering_permissions(id,company_id,customer_id,status,source_z13_message_id,outbound_z13_message_id,rff_li_reference,grid_owner_ediel_id) values($1,$2,$3,'z13_sent',$4,$4,$5,$6)`, [second.id, A, CUSTOMER_A, z13, second.li, DSO])
+    expect((await receive('Z14', second, requested.map(own => ({ ...own, status: 'A74' })))).result).toMatchObject({ applied: true, status: 'active', permissionId: second.id })
+    const untouched = await snapshot(second)
+    expect((await ends(first, first.points, ENDING, 'B77')).result).toMatchObject({ applied: true, permissionId: first.id })
+    expect(await snapshot(second)).toEqual(untouched)
+    expect(await delivery(first)).toBe('historical_delivery_closed')
+  })
+  it('ett annat bolag kan inte stänga', async () => {
+    const permission = await openPermission(VH)
+    await consent(permission)
+    await expect(close(permission, B)).rejects.toThrow('ediel_service_manual_permission_not_owned')
+    expect((await rows(permission)).closures).toBe(0)
   })
 })

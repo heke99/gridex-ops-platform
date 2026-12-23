@@ -6,6 +6,7 @@ import {assertEdielTenantActor} from './authorization'
 import {coordinateEdielServicePermission} from './commands'
 import {createZ18TerminationTask} from './z18Trigger'
 import {cancelledPermissionRequestNotice} from './cancelledPermissionRequest'
+import {closeHistoryPermissionFields,closeHistoryPermissionLocally} from './closeHistoryPermission'
 import {prepareAndQueueServicePermissionZ13,prepareAndQueueServicePermissionZ18} from '@/lib/ediel/flows/prodatServicePermission'
 import {EDIEL_SERVICE_PURPOSE_MAX_LENGTH,OWN_TERMINATION_REASONS} from './limits'
 import {reprocessHeldDgiE66AfterAssignmentDecision} from './heldDgiE66Reprocess'
@@ -29,6 +30,7 @@ export const edielServiceCommandSchema=z.discriminatedUnion('action',[
  z.object({action:z.literal('revoke_grant'),...owned,grantId:uuid,expectedGrantVersion:version,fields:revocation.optional()}).strict(),
  z.object({action:z.literal('request_access'),...lifecycle,permissionId:uuid.optional(),preferredRouteId:uuid.nullable().optional()}).strict(),
  z.object({action:z.literal('end_assignment'),...lifecycle}).strict(),
+ z.object({action:z.literal('close_history_permission'),...closeHistoryPermissionFields}).strict(),
  z.object({action:z.literal('terminate_permission'),...lifecycle,permissionId:uuid,preferredRouteId:uuid.nullable().optional()}).strict(),
 ])
 export type EdielServiceAdministrationCommand=z.infer<typeof edielServiceCommandSchema>
@@ -66,6 +68,7 @@ export async function executeEdielServiceAdministration(input:{companyId:string;
   const notice=await cancelledPermissionRequestNotice({companyId:input.companyId,actorUserId:input.actorUserId,messageId:requested.messageId,code:'Z13'})
   return notice?{...requested,notice}:requested
  }
+ if(command.action==='close_history_permission')return closeHistoryPermissionLocally({companyId:input.companyId,actorUserId:input.actorUserId,permissionId:command.permissionId,reason:command.reason})
  if(command.action==='terminate_permission')return prepareAndQueueServicePermissionZ18({...command,providerCompanyId:input.companyId,actorUserId:input.actorUserId})
  if(command.action==='end_assignment'){
   const ended=await coordinateEdielServicePermission({...command,providerCompanyId:input.companyId,actorUserId:input.actorUserId,command:'end_assignment'})

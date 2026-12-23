@@ -24,6 +24,7 @@ import {readPhysicalAckSourceCorrelation} from '@/lib/ediel/ack/sourceCorrelatio
 import {validateEdifactEnvelope} from '@/lib/ediel/core/edifactValidation'
 import {edielSmtpConfig} from '@/lib/ediel/mailReadiness'
 import {getEdielMessageById} from '@/lib/ediel/db'
+import {closeHistoryPermissionLocally} from '@/lib/ediel/services/closeHistoryPermission'
 import {applyPermissionMarketSource} from '@/lib/ediel/permissions/permissionMarketTransition'
 import {segmentComposite,segmentElementCount,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import type {EdielMessageRow} from '@/lib/ediel/types'
@@ -528,6 +529,33 @@ it('finite Z14VH opens its history job and same-chain Z15VH closes it without en
  expect(after.supply).toEqual(before.supply);expect(after.z13).toBe(before.z13)
  await processed(f,closing);expect(historyRows(p.permissionId)).toEqual(closed)
  expect(positiveAperaks(f,closing)).toBe(1)
+})
+
+// NY.42, NY.45: a handler closes the Z13VH permission on our side. Two real database sessions race;
+// whichever comes first, Z15VH is applied, answered and linked exactly once.
+it.each(['closure first','both at once'])('Z15VH and a local closure of the same history permission: %s',async order=>{
+ const p=await pendingVH({start:'2026-01-01T00:00:00Z',end:'2026-06-01T00:00:00Z'}),{f}=p
+ const close=()=>closeHistoryPermissionLocally({companyId:f.ids.company,actorUserId:f.ids.actor,permissionId:p.permissionId,reason:'Synthetic: no Z15VH has come.'})
+ const opening=await receive(f,z14vh(p),'Z14',VH_PROFILE);await processed(f,opening)
+ const opened=historyRows(p.permissionId),before=market(f,p.permissionId)
+ const closing=await receive(f,z15vh(p),'Z15','PRODAT:Z15:VH:26.A:r3')
+ let results:Awaited<ReturnType<typeof close>>[]
+ if(order==='closure first'){
+  results=[await close()]
+  expect(results[0]).toMatchObject({status:'closed_locally',alreadyClosed:false})
+  expect(market(f,p.permissionId)).toEqual(before);expect(historyRows(p.permissionId)).toEqual(opened)
+  await processed(f,closing)
+ }else results=(await Promise.all([processed(f,closing).then(()=>null),close(),close()])).filter(result=>result!==null)
+ const stored=sql<{closures:number;audits:number}>(`SELECT jsonb_build_object('closures',(SELECT count(*) FROM public.ediel_history_permission_local_closures WHERE permission_id=${lit(p.permissionId)}),'audits',(SELECT count(*) FROM public.audit_logs WHERE action='ediel_history_permission_closed_locally' AND entity_id=${lit(p.permissionId)}))`)
+ const closed=results.filter(result=>result.status==='closed_locally')
+ for(const result of results)if(result.status==='held')expect(result.missing).toEqual(['history_delivery_end_received'])
+ expect(closed.filter(result=>!result.alreadyClosed)).toHaveLength(closed.length?1:0)
+ expect(stored).toEqual({closures:closed.length?1:0,audits:closed.length?1:0})
+ await ownAcks(f,closing,p.profile)
+ const after=historyRows(p.permissionId)
+ expect(after.jobs[0]).toMatchObject({state:'historical_delivery_closed'});expect(after.closures).toHaveLength(1);expect(after.objects).toEqual(opened.objects)
+ expect(market(f,p.permissionId).permission).toMatchObject({status:'ended',inbound_z15_message_id:closing.id})
+ await processed(f,closing);expect(historyRows(p.permissionId)).toEqual(after);expect(positiveAperaks(f,closing)).toBe(1)
 })
 
 // The actual signed request is bounded. Omitting its own reply end is a

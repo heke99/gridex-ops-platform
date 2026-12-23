@@ -2,6 +2,7 @@ import InfoRequestProcessDetails from '@/components/admin/customers/InfoRequestP
 import AdminDisclosurePanel from "@/components/admin/ui/AdminDisclosurePanel"
 import Link from 'next/link'
 import { readManualServicePermissionOptions, type ManualServicePermissionOption } from '@/lib/ediel/services/manualPermissionOptions'
+import { mayCloseHistoryPermission, readHistoryPermissionClosures, type HistoryPermissionClosure } from '@/lib/ediel/services/closeHistoryPermission'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { isPlatformAdminContext, requireAdminPageKeyAccess } from '@/lib/admin/guards'
@@ -23,6 +24,7 @@ import {
 import {
   applyZ14SnapshotAction,
   closeCustomerInfoRequestAction,
+  closeHistoryPermissionAction,
   createAuthorizationScopeAction,
   createCustomerInfoRequestAction,
   createMeteringPermissionDraftAction,
@@ -263,6 +265,7 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
     currentWritable && scope?.companyId === companyId && (isPlatformAdmin || hasPermissionRequirement(admin.permissions, requirement))
   const canPrepareRequest = canUseRequestAction(customerInfoRequestActionAccess.prepareRequest)
   const canPrepareSourceProcess = currentWritable && admin.permissions.includes('customers.write') && admin.permissions.includes('communication.send')
+  const canCloseHistoryPermission = currentWritable && admin.permissions.includes('metering.write')
   const canPreparePermission = currentWritable&&admin.permissions.includes('metering.write')&&admin.permissions.includes('communication.send')
 
   const requestedId = (key: string) => {
@@ -346,6 +349,16 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
       permissionAssignmentOptions = await readManualServicePermissionOptions({ companyId, actorUserId: user.id, permissionIds: visiblePermissions.map((permission) => permission.id) })
     } catch {
       permissionAssignmentReadFailed = true
+    }
+  }
+  // Går stängningarna inte att läsa visas ingen knapp för de tillstånden.
+  let historyClosures: Map<string, HistoryPermissionClosure> | null = null
+  const historyPermissionIds = visiblePermissions.filter(permission => permission.permission_scope === 'VH').map(permission => permission.id)
+  if (companyId && user && historyPermissionIds.length) {
+    try {
+      historyClosures = await readHistoryPermissionClosures(companyId, historyPermissionIds)
+    } catch {
+      historyClosures = null
     }
   }
 
@@ -633,6 +646,19 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
                         Kontrollera och förbered begäran
                       </button>
                     </form>:null}
+                    {historyClosures?.has(permission.id) ? (
+                      <p className="rounded-xl bg-slate-100 px-3 py-2 text-xs text-slate-800">Stängt hos er {formatAdminDateTime(historyClosures.get(permission.id)!.closed_at)}: {historyClosures.get(permission.id)!.reason} Nätföretagets tillstånd är inte avslutat.</p>
+                    ) : canCloseHistoryPermission && historyClosures && mayCloseHistoryPermission(permission) ? (
+                      <details className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                        <summary className="cursor-pointer text-xs font-semibold text-slate-700">Stäng hos er när slutbeskedet inte kommer</summary>
+                        <form action={closeHistoryPermissionAction} className="mt-3 grid gap-2">
+                          <input type="hidden" name="permission_id" value={permission.id} />
+                          <p className="text-xs text-slate-700">Använd detta när nätföretaget inte har meddelat att historiken är levererad. Tillståndet stängs bara hos er. Inget meddelande skickas och nätföretagets tillstånd avslutas inte. Kommer slutbeskedet senare tas det emot som vanligt. Efter stängningen kan ni begära historik på nytt.</p>
+                          <textarea name="reason" aria-label="Orsak till stängningen" required minLength={3} maxLength={1000} rows={2} placeholder="Orsak (krävs)" className="rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+                          <button className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white">Stäng tillståndet hos er</button>
+                        </form>
+                      </details>
+                    ) : null}
                     {isPlatformAdmin && canPreparePermission?<details className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                       <summary className="cursor-pointer text-xs font-semibold text-slate-700">Koppla mottaget Z14-svar</summary>
                       <form action={applyZ14SnapshotAction} className="mt-3 grid gap-2">
