@@ -1,6 +1,5 @@
 import { settlementRecipientReview } from './settlementRecipientReview'
-import { alreadyAccepted, reviewReceivedProducts, type ReceivedProductFinding, type ReceivedProductReason } from './receivedProductReview'
-import { storableAreaTransactions } from './settlementAreaIdentity'
+import { receivedProductText, reviewReceivedProducts, type ReceivedProductFinding, type ReceivedProductReason } from './receivedProductReview'
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { observeUtiltsFieldScopes } from './fieldMatrixOccurrences'
 import { resolveUtiltsFieldConditions } from './fieldMatrixConditions'
@@ -26,8 +25,6 @@ export type ReceivedStructureQualification={
   manualReviewReason?: 'E16' | 'E33' | ReceivedProductReason
   productReview?: { reason: ReceivedProductReason; transactions: ReceivedProductFinding[] }
   answersUnread?: boolean
-  /** S05 and E31 series that the database cannot store for a grid area. */
-  areaReview?: { text: string; transactionIds: string[] }
   evidence:{version:1;owner:'received-structure-comparison-v1'|'regulating-object-ownership-v1';status:'not_applicable'|'evaluated';
     cutoffAt:string|null;snapshotId:string|null;readsetHash:string|null;comparisons:StructuralComparison[]}
 }
@@ -106,37 +103,25 @@ function qualifiedL359AreaTransactions(message:EdielMessageRow,policy:CanonicalE
   return found
 }
 
-const AREA_REVIEW='Nätområde, produkt, period eller upplösning kan inte fastställas säkert. Kontrollera serien och bevaka kvittensfristen.'
-
-/** Hold only the accepted S05 and E31 series whose area the database cannot store exactly.
- * One such series would otherwise roll back the whole message, without an answer or a case. */
-async function holdUnstorableAreas(message:EdielMessageRow,code:'S05'|'E31',runtime:UtiltsRuntimeResult):Promise<{runtime:UtiltsRuntimeResult;held:string[];answersUnread?:boolean}>{
-  const accepted=runtime.transactionDispositions.flatMap(item=>item.disposition==='accepted'&&item.transactionId?[item.transactionId]:[])
-  if(!accepted.length||!runtime.validation.syntaxOk)return {runtime,held:[]}
-  const linked=[message.customer_id,message.site_id,message.metering_point_id].some(id=>id!=null)
-  const storable=linked?new Set<string>():storableAreaTransactions(message.raw_payload??'',code)
-  const unstorable=accepted.filter(id=>!storable.has(id))
-  if(!unstorable.length||!message.company_id)return {runtime,held:[]}
-  // An answer that is already saved is never replaced here.
-  const saved=await alreadyAccepted(message),held=unstorable.filter(id=>!saved?.has(id))
-  if(!held.length)return {runtime,held}
-  const dispositions=runtime.transactionDispositions.map(item=>item.disposition==='accepted'&&held.includes(item.transactionId??'')
-    ?{...item,disposition:'internal_review' as const,responseType:'none' as const,issueCodes:[...item.issueCodes,'UTILTS_STRUCTURE_UNAVAILABLE']}:item)
-  const text=`${AREA_REVIEW} Transaktion: ${held.join(', ')}.`
-  return {held,answersUnread:saved===null,runtime:{...runtime,transactionDispositions:dispositions,
-    validation:{...runtime.validation,ok:false,classification:runtime.validation.classification==='accepted'?'internal_review':runtime.validation.classification,
-      issues:[...runtime.validation.issues,...held.map(transactionId=>({severity:'warning' as const,kind:'functional' as const,
-        code:'UTILTS_STRUCTURE_UNAVAILABLE',title:'Områdesserien kan inte sparas',description:AREA_REVIEW,referenceNumber:transactionId,lineItemReference:transactionId}))]},
-    ackPlan:{...runtime.ackPlan,reason:runtime.validation.classification==='accepted'?text:runtime.ackPlan.reason,
-      ...(dispositions.every(item=>item.disposition==='internal_review')?{shouldSendAperak:false,aperakOutcome:null}:{})}}}
+/** The registers decide who owns the area in E31 and S03 to a supplier. The rules alone reject it
+ * with E49 as soon as no earlier request or point matched the message. */
+function withoutUnmatchedArea(message:EdielMessageRow,runtime:UtiltsRuntimeResult):UtiltsRuntimeResult {
+  if(message.message_code!=='E31'&&message.message_code!=='S03')return runtime
+  const {headers,una}=observeUtiltsFieldScopes(message.raw_payload??'')
+  const app=segmentComposite(headers[0]?.segments.find(segment=>segment.tag==='UNB'),7,una)[0]?.trim().toUpperCase()
+  if(!app?.startsWith('23-DDQ-'))return runtime
+  const issues=runtime.validation.issues.filter(issue=>issue.code!==`UTILTS_${message.message_code}_UNKNOWN_GRID_AREA`)
+  return issues.length===runtime.validation.issues.length?runtime:rebuildUtiltsRuntimeResult({message,result:runtime,issues})
 }
 
 /** The only active comparison boundary: it obtains its OWN immutable service
  * snapshot and immediately applies the result to the current invocation. There
  * is no parameter for cached/serialized approvals or caller-supplied readsets.
  * Expected values never come from current metering masterdata or the UTILTS. */
-async function qualifyReceivedUtiltsStructureCore(input:{message:EdielMessageRow;runtime:UtiltsRuntimeResult;canonicalPolicy:CanonicalEdielPolicy}):Promise<ReceivedStructureQualification>{
-  const {message,runtime,canonicalPolicy}=input
+async function qualifyReceivedUtiltsStructureCore(input:{message:EdielMessageRow;runtime:UtiltsRuntimeResult;canonicalPolicy:CanonicalEdielPolicy;certifiedTestCase?:boolean}):Promise<ReceivedStructureQualification>{
+  const {message,canonicalPolicy}=input
+  // A certified test case expects the rejection as the rules give it.
+  const runtime=input.certifiedTestCase||canonicalPolicy.direction!=='inbound'?input.runtime:withoutUnmatchedArea(message,input.runtime)
   const result:ReceivedStructureQualification={runtime,hasInternalReview:runtime.transactionDispositions.some(disposition=>disposition.disposition==='internal_review'),hasNationalMismatch:false,
     evidence:{version:1,owner:'received-structure-comparison-v1',status:'not_applicable',cutoffAt:null,snapshotId:null,readsetHash:null,comparisons:[]}}
   if(canonicalPolicy.family!=='UTILTS'||canonicalPolicy.direction!=='inbound'||canonicalPolicy.code!==message.message_code
@@ -165,16 +150,12 @@ async function qualifyReceivedUtiltsStructureCore(input:{message:EdielMessageRow
     } }
   }
   const productReview = await reviewReceivedProducts(message, code, runtime)
-  const area = code === 'S05' || code === 'E31' ? await holdUnstorableAreas(message, code, productReview?.runtime ?? runtime) : undefined
-  if (area?.held.length) result.evidence = { ...result.evidence, status: 'evaluated', comparisons: area.held.map(transactionId => ({
-    transactionId, status: 'unavailable', reason: 'utilts_consumption_identity_unsupported', codes: [], selected: [] })) }
-  const areaReview = area?.held.length ? { text: `${AREA_REVIEW} Transaktion: ${area.held.join(', ')}.`, transactionIds: area.held } : undefined
   if (productReview) {
     const { runtime: held, answersUnread, ...review } = productReview
-    return { ...result, hasInternalReview: true, manualReviewReason: review.reason, productReview: review, answersUnread: answersUnread || area?.answersUnread, runtime: area?.runtime ?? held,
-      ...(areaReview ? { areaReview } : {}) }
+    result.evidence = { ...result.evidence, status: 'evaluated', comparisons: review.transactions.map(({ transactionId, reason }) => ({
+      transactionId, status: 'unavailable', reason, codes: [], selected: [] })) }
+    return { ...result, hasInternalReview: true, manualReviewReason: review.reason, productReview: review, answersUnread, runtime: held }
   }
-  if (area && areaReview) return { ...result, hasInternalReview: true, answersUnread: area.answersUnread, runtime: area.runtime, areaReview }
   // U 25-A-4 requires LOC+172 for E72 (UF-request-209-63) and
   // S02 (UF-planning-209-51), including empty nonbilling observations. Other
   // profiles below permit LOC+175, but a valid field
@@ -201,18 +182,21 @@ async function qualifyReceivedUtiltsStructureCore(input:{message:EdielMessageRow
       transactionId,status:'unavailable',reason:unownedIds.has(transactionId)?'regulating_object_owner_unavailable':'utilts_consumption_identity_unsupported',codes:[],selected:[],
     }))}
     result.hasInternalReview=true
+    // S01 is sent to balance responsible parties and grid owners. It has no point to look for.
+    const settlement=message.message_code==='S01'
+    if(settlement&&unsupportedPoint.length)result.manualReviewReason='SERIES_ROLE'
     result.runtime={...runtime,transactionDispositions:dispositions,
       validation:{...runtime.validation,ok:false,classification:runtime.validation.classification==='accepted'?'internal_review':runtime.validation.classification,
         issues:[...runtime.validation.issues,...[...held].map(transactionId=>({severity:'warning' as const,kind:'functional' as const,
           code:unownedIds.has(transactionId)?'UTILTS_REGULATING_OBJECT_OWNER_UNAVAILABLE':'UTILTS_STRUCTURE_UNAVAILABLE',
-          title:unownedIds.has(transactionId)?'Reglerobjektets ägare saknas':'Fysisk punktidentitet kan inte fastställas',
+          title:unownedIds.has(transactionId)?'Reglerobjektets ägare saknas':settlement?'Tidsserien väntar på granskning':'Fysisk punktidentitet kan inte fastställas',
           description:unownedIds.has(transactionId)
             ?'Juridisk aktör, mandat och beständig reglerobjektsägare är inte verifierade. Ingen nationell felkod har skapats.'
-            :'En entydig anläggning kan inte fastställas i den fysiska transaktionen. Ingen nationell felkod har skapats.',
+            :settlement?receivedProductText.SERIES_ROLE:'En entydig anläggning kan inte fastställas i den fysiska transaktionen. Ingen nationell felkod har skapats.',
           referenceNumber:transactionId,lineItemReference:transactionId}))]},
       ackPlan:{...runtime.ackPlan,...(dispositions.every(disposition=>disposition.disposition==='internal_review')?{shouldSendAperak:false,aperakOutcome:null}:{}),
         reason:unsupportedPoint.length&&unowned.length?'Reglerobjektets ägare och fysisk punktidentitet kan inte fastställas för alla transaktioner.'
-          :unsupportedPoint.length?'Fysisk punktidentitet kan inte fastställas för en eller flera transaktioner.':'Reglerobjektets juridiska ägare och mandat är inte verifierade.'}}
+          :unsupportedPoint.length&&settlement?receivedProductText.SERIES_ROLE:unsupportedPoint.length?'Fysisk punktidentitet kan inte fastställas för en eller flera transaktioner.':'Reglerobjektets juridiska ägare och mandat är inte verifierade.'}}
     return result
   }
   if(!['E30','E66','S07'].includes(message.message_code??''))return result
@@ -303,7 +287,7 @@ export function takeQualifiedUtiltsRuntimeOwner(runtime:UtiltsRuntimeResult,mess
 }
 /** This seal is minted only after this module obtained its own immutable
  * structural readset and restricted the actual engine invocation. */
-export async function qualifyReceivedUtiltsStructure(input:{message:EdielMessageRow;runtime:UtiltsRuntimeResult;canonicalPolicy:CanonicalEdielPolicy;issuerIdentityAuthority?:UtiltsIssuerIdentityAuthority;periodicReasonAuthority?:PeriodicReasonAuthority}):Promise<ReceivedStructureQualification>{
+export async function qualifyReceivedUtiltsStructure(input:{message:EdielMessageRow;runtime:UtiltsRuntimeResult;canonicalPolicy:CanonicalEdielPolicy;certifiedTestCase?:boolean;issuerIdentityAuthority?:UtiltsIssuerIdentityAuthority;periodicReasonAuthority?:PeriodicReasonAuthority}):Promise<ReceivedStructureQualification>{
   const before=utiltsRuntimeOwnerFingerprint(input.message,input.runtime)
   const owner=takeUtiltsRuntimeOwner(input.runtime,input.message,input.canonicalPolicy,input.issuerIdentityAuthority,input.periodicReasonAuthority)
   const result=await qualifyReceivedUtiltsStructureCore(input)

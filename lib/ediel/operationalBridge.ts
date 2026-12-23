@@ -7,7 +7,7 @@ import { processInboundAckMessage } from '@/lib/ediel/flows/inboundAckProcessing
 import { processInboundUtiltsMessage } from '@/lib/ediel/flows/utiltsDataRequest'
 import { recordInboundBusinessDecision } from '@/lib/ediel/inboundBusinessDecision'
 import { passUtiltsFinalDecision } from '@/lib/ediel/flows/utiltsFinalDecisionResult'
-import { receivedProductText } from '@/lib/ediel/utilts/receivedProductReview'
+import { isReceivedProductReason, receivedProductText } from '@/lib/ediel/utilts/receivedProductReview'
 
 type SimpleSwitchLike = {
   id: string
@@ -129,7 +129,7 @@ export async function processEdielOperationalMessage(params: {
   if (!message) throw new Error('Ediel-meddelandet hittades inte')
 
   const settlement = message.message_family === 'UTILTS' &&
-    (message.message_code === 'E31' || message.message_code === 'S05' || (message.message_code === 'S01' && message.environment === 'production'))
+    (['E31', 'S03', 'S04', 'S05'].includes(message.message_code ?? '') || (message.message_code === 'S01' && message.environment === 'production'))
   // Wait for the dated S02 review before a point match can mark the request ready.
   const forecast = message.message_family === 'UTILTS' && message.message_code === 'S02'
   const energy = message.message_family === 'UTILTS' && message.message_code === 'E66'
@@ -208,7 +208,7 @@ export async function processEdielOperationalMessage(params: {
         summary: utilts.manualReviewReason === 'E31_BPI' ? 'Kontrollera processkoden i fält 311 och bevaka kvittensfristen.'
           : utilts.manualReviewReason === 'E16' ? 'Kontrollera mottagarrollen för E31-T och bevaka kvittensfristen.'
           : utilts.manualReviewReason === 'E33' ? 'Egen mottagning som balansansvarig är spärrad. Bevaka kvittensfristen.'
-          : utilts.manualReviewReason === 'S05_PRODUCT' || utilts.manualReviewReason === 'E31_RESOLUTION' || utilts.manualReviewReason === 'ANSWERS_UNREAD'
+          : isReceivedProductReason(utilts.manualReviewReason)
           ? receivedProductText[utilts.manualReviewReason]
           : `${message.message_code} väntar på manuell granskning.`,
       })
