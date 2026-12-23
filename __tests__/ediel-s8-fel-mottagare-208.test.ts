@@ -1,6 +1,8 @@
 import { requiresUtiltsPackagingReview } from '@/lib/ediel/operations/scenarios166'
 // ediel-defect: E-FEL-MOTTAGARE-208
-// R44.3 B.Q22 overrides the historical PRODAT draft. UTILTS has a separate policy.
+// r4456: SV.11, B.Q22
+// SV.11 ger koden: PRODAT till fel mottagare ska besvaras med 42/208. Det ersätter den tidigare
+// väntan på kodprövning. Hela svaret provas i r4456-fel-mottagare-svar. UTILTS har en egen regel.
 import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
@@ -44,20 +46,23 @@ const z04 = (receiver = WRONG) => ["UNA:+.? '", "UNB+UNOC:3+7350000000001:14+216
   "UNH+M1+PRODAT:D:96B:UN:E2SE6A'", "BGM+Z04+DOC1+9'", "DTM+137:202612101000:203'", "NAD+FR+7350000000001::9+++++++SE'", `NAD+DO+${receiver}::9+++++++SE'`,
   "LIN+1++735999000000000001:::9'", "RFF+LI:OBJ1'", "LIN+2++735999000000000002:::9'", "RFF+LI:OBJ2'", "UNT+10+M1'", "UNZ+1+ICREF1'"].join('')
 
+/** Koden kommer ur regeln, inte ur koden. */
+const REQUIRED = { status: 'response_required', requiredResponse: 'negative_aperak', ruleId: 'PRODAT-MOTT-208-FEL-MOTTAGARE', editionHash: expect.any(String),
+  ercCode: '42', fieldCode: '208', text: `Felaktigt Mottagare (Ediel-ID) ${WRONG}`, sent: false, authorizesBusinessEffect: false }
+
 function wire(raw: string) {
   const parsed = tokenizeEdifact(raw)
   return { parsed, seg: (tag: string) => parsed.segments.filter(segment => segment.tag === tag) }
 }
 
 describe('B.Q22 – fel juridisk mottagare i PRODAT', () => {
-  it.each(['E2SE6A', 'E2SE7A'])('R06 holds negative APERAK for immediate code review without reply bytes %s', profile => {
+  it.each(['E2SE6A', 'E2SE7A'])('kräver negativt APERAK med regelns kod, fältet och mottagarens id, utan egna svarsbytes %s', profile => {
     const plan = planFelMottagareAperak({ rawPayload: z04().replace('E2SE6A', profile), tenantStatus: 'unassigned',
       legalReceiverUnknown: true, receivedAt: AT, interchangeReference: 'GXREF1' })
-    expect(plan).toEqual({ status: 'held', reason: 'prodat_recipient_code_review', requiredResponse: 'negative_aperak',
-      sent: false, authorizesBusinessEffect: false })
+    expect(plan).toEqual(REQUIRED)
   })
 
-  it('bara en entydig, korrekt formaterad mottagare som inget bolag har kräver kodprövning', () => {
+  it('bara en entydig, korrekt formaterad mottagare som inget bolag har kräver svar', () => {
     const plan = (raw: string, tenantStatus: string, legalReceiverUnknown = true) =>
       planFelMottagareAperak({ rawPayload: raw, tenantStatus, legalReceiverUnknown, receivedAt: AT, interchangeReference: 'GXREF1' }).status
     expect(plan(z04(), 'resolved')).toBe('not_applicable')
@@ -78,29 +83,28 @@ describe('mottagningen sparar prövningsbehovet i teknisk förvaring utan affär
       shared: { status: 'unresolved', companyId: null, legalReceiverUnknown: true } })
   })
 
-  it('behåller manuell granskning och B.Q22 vid obekräftad incidentregistrering', async () => {
+  it('behåller manuell granskning och SV.11 vid obekräftad incidentregistrering', async () => {
     io.raw = z04()
     mocks.unresolved.mockResolvedValueOnce(null)
     expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1', actorUserId: 'actor1' }))
       .toMatchObject({ status: 'manual_review', companyId: null })
     expect(mocks.status).toHaveBeenCalledWith(expect.objectContaining({ companyId: null,
-      status: 'manual_review', errorMessage: expect.stringMatching(/B.Q22.*Edieljouren.*A26.*incidentregistrering/) }))
+      status: 'manual_review', errorMessage: expect.stringMatching(/SV\.11.*Underrätta avsändaren.*vidare.*incidentregistrering/) }))
     expect(mocks.link).not.toHaveBeenCalled()
     expect(mocks.safe).not.toHaveBeenCalled()
   })
 
-  it('B.Q22 eskaleras direkt utan svarsbytes; inget bolag, inget original med affärseffekt', async () => {
+  it('SV.11 noteras direkt utan svarsbytes; inget bolag, inget original med affärseffekt', async () => {
     io.raw = z04()
     expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })).toMatchObject({ status: 'manual_review', companyId: null })
     expect(mocks.parse).toHaveBeenCalledOnce()
     const parseInput = (mocks.parse.mock.calls[0] as unknown as [{ companyId: string | null; interchangeService: Record<string, unknown> }])[0]
     expect(parseInput.companyId).toBeNull()
-    expect(parseInput.interchangeService.felMottagareAperak).toEqual({ status: 'held', reason: 'prodat_recipient_code_review',
-      requiredResponse: 'negative_aperak', sent: false, authorizesBusinessEffect: false })
+    expect(parseInput.interchangeService.felMottagareAperak).toEqual(REQUIRED)
     expect(mocks.status).toHaveBeenCalledWith(expect.objectContaining({ companyId: null,
-      status: 'manual_review', errorMessage: expect.stringMatching(/B.Q22.*Edieljouren.*A26/) }))
+      status: 'manual_review', errorMessage: expect.stringMatching(/SV\.11.*Underrätta avsändaren.*vidare/) }))
     expect(mocks.unresolved).toHaveBeenCalledWith(expect.objectContaining({ companyId: null,
-      reasons: expect.arrayContaining([expect.stringMatching(/B.Q22.*Edieljouren.*A26/)]) }))
+      reasons: expect.arrayContaining([expect.stringMatching(/SV\.11.*Underrätta avsändaren.*vidare/)]) }))
     expect(mocks.link).not.toHaveBeenCalled()
     expect(mocks.safe).not.toHaveBeenCalled()
     expect(mocks.unresolved).toHaveBeenCalledOnce()

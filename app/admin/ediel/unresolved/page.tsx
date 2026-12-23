@@ -4,11 +4,11 @@ import { isPlatformAdminContext, requirePlatformAdminAccess } from '@/lib/admin/
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { getEdielAutomationDashboard } from '@/lib/ediel/operations/automationDashboard'
 import { heldPackagingFeedback, listHeldPackagingContrls, type HeldPackagingContrl } from '@/lib/ediel/ack/heldPackagingContrl'
-import { listUnattributedCases, listUnattributedNotices, type UnattributedCase, type UnattributedNotice } from '@/lib/ediel/operations/unattributedNotices'
+import { listUnattributedCases, listUnattributedNotices, WRONG_RECIPIENT_NOTICE_ISSUE_TYPE, type UnattributedCase, type UnattributedNotice } from '@/lib/ediel/operations/unattributedNotices'
 import { UNREADABLE_MAIL_ISSUE_TYPE } from '@/lib/inbound-mail/unreadableMailCase'
 import { readAlarmMailStatus } from '@/lib/ediel/operations/alarmMail'
 import { formatAdminDateTime, formatStatusLabel } from '@/lib/ui/format'
-import { releaseHeldPackagingContrlAction } from './actions'
+import { releaseHeldPackagingContrlAction, resolveWrongRecipientNoticeAction } from './actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -53,7 +53,15 @@ function UnattributedCases({ cases }: { cases: { items: UnattributedCase[]; tota
             <p className="font-semibold">{item.reason ?? 'Säker automatisk matchning saknas.'}</p>
             <p className="mt-2 text-xs text-slate-500">{item.issueType} · Miljö: {text(item.environment)} · {dateText(item.createdAt)}</p>
           </div>
-          <CaseLink issueType={item.issueType} mailId={item.mailId} messageId={item.messageId} />
+          <div className="flex flex-wrap gap-2">
+            {item.issueType === WRONG_RECIPIENT_NOTICE_ISSUE_TYPE ? (
+              <form action={resolveWrongRecipientNoticeAction}>
+                <input type="hidden" name="id" value={item.id} />
+                <button type="submit" className="rounded-2xl border border-slate-950 px-4 py-2 text-sm font-bold text-slate-950">Avsändaren är underrättad</button>
+              </form>
+            ) : null}
+            <CaseLink issueType={item.issueType} mailId={item.mailId} messageId={item.messageId} />
+          </div>
         </article>
       ))}
     </section>

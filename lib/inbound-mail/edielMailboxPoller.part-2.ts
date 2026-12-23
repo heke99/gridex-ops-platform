@@ -18,7 +18,7 @@ import { supabaseService } from "@/lib/supabase/service"
 import {requireAiBiPersonalDataStorage} from '@/lib/ediel/aiBiPersonalDataStorage'
 import { unpackInboundSmimeIfNeeded } from "@/lib/ediel/transport/smime"
 import type { EdielMailboxRow, InboundEngineRunResult, InboundProcessingJobRow, InboundLeaseReceipt, PollMailboxResult, StoreInboundEmailInput } from './edielMailboxPoller.part-1'
-import { concludedUnreadable, ensureUnreadableMailCase, unreadableMailMessage } from './unreadableMailCase'
+import { concludedUnreadable, ensureUnreadableMailCase, recordGaveUpInboundMail, unreadableMailMessage } from './unreadableMailCase'
 import { archiveAcknowledgedImapMessage, resolveImapArchiveFolder } from './imapArchive'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { IMAP_ORIGINAL_CUSTODY_UNVERIFIED, MAILBOX_POLL_PARTIAL, makeWorkerId, MULTIPLE_EDIFACT_ORIGINALS, readInboundLeaseReceipt, readRetainedImapMime, bufferToUtf8, diagnosticMessageCode, envInt, extractHeader, findExistingInboundEmail, isPlatformSharedMailbox, isPostgresUniqueViolation, isUnsafeBatch7aTransactionConflict, markMailboxPollFinished, markMailboxPollStarted, metadataBool, startMailboxLeaseHeartbeat, normalizeEnvironment, normalizeImapMailboxFolder, nowIso, parseInboundDedupeFacts, postgresErrorCode, postgresErrorMessage, resolveEffectiveMailboxForPolling, resolveMailboxPasswordFromSecretReference, sha256, splitMimeParts, stringOrNull } from './edielMailboxPoller.part-1'
@@ -1228,7 +1228,10 @@ export async function processQueuedInboundProcessingJobs(
         error instanceof Error ? error.message : "Okänt processfel.";
       // Both claim paths already count the attempt that just failed.
       const attempts = Number(job.attempts_count ?? 0);
-      const shouldRetry = attempts < maxAttempts;
+      // Ett jobb får bara ge upp när handläggaren har ett ärende om mejlet. Går ärendet inte att spara körs jobbet igen.
+      const giveUp = () => recordGaveUpInboundMail({ mailId: String(job.inbound_email_message_id), companyId: job.company_id ?? null,
+        mailboxId: job.mailbox_id ?? null, environment: input.environment ?? null, attempts });
+      const shouldRetry = attempts < maxAttempts || !(await giveUp());
       const committed = await markInboundProcessingJobFinished({
         jobId: job.id,
         authority: { kind: "claim", receipt },
@@ -1237,6 +1240,8 @@ export async function processQueuedInboundProcessingJobs(
         errorMessage: message,
       });
       if (committed) failed += 1;
+      // Jobbet är slut. Nu öppnas granskningen, så att ärendet går att avsluta på mejlets sida.
+      if (committed && !shouldRetry) await giveUp();
     }
   }
 
