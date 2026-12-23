@@ -141,17 +141,21 @@ it('unsolicited received Z15 then exact Z15C keeps the permission closed after a
 })
 
 it.each([
- ['LI',{transactionReference:'NO-PRIOR-LI'}],
- ['Z09',{permissionId:'NO-PRIOR-PERMISSION'}],
- ['object',{meterPointId:'735999260731000014'}],
- ['DTM164',{permissionEndDate:'2026-09-02T00:00:00Z'}],
-] as const)('Z15C foreign %s cannot restore the real ended permission or emit positive APERAK',async(_name,change)=>{
+ ['LI',{transactionReference:'NO-PRIOR-LI'},0],
+ ['Z09',{permissionId:'NO-PRIOR-PERMISSION'},0],
+ ['object',{meterPointId:'735999260731000014'},0],
+ // r4456: NY.44, R5.15, KQ7. Same known permission, only another date: answered in time, never restored.
+ ['DTM164',{permissionEndDate:'2026-09-02T00:00:00Z'},1],
+] as const)('Z15C foreign %s cannot restore the real ended permission and is answered only when the permission is known',async(_name,change,answered)=>{
  const f=await seed(),a=await qualify(f);ackRoute(f)
  const ended=await receive(f,z15(f,a,false),'PRODAT','Z15','PRODAT:Z15:V:26.A:r3');await process(f,ended)
  const before=market(f,a.permissionId);expect(before.permission.status).toBe('ended')
  const source=await receive(f,z15(f,a,true,change),'PRODAT','Z15','PRODAT:Z15:C:26.A:r3');await process(f,source)
  expect(market(f,a.permissionId)).toEqual(before)
- expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${lit(f.ids.company)} AND related_message_id=${lit(source.id)} AND message_family='APERAK' AND ack_outcome='positive'`)).toBe(0)
+ expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${lit(f.ids.company)} AND related_message_id=${lit(source.id)} AND message_family='APERAK' AND ack_outcome='positive'`)).toBe(answered)
+ await process(f,source)
+ expect(market(f,a.permissionId)).toEqual(before)
+ expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${lit(f.ids.company)} AND related_message_id=${lit(source.id)} AND message_family='APERAK'`)).toBe(answered)
  expect(z18Count(f)).toBe(0)
 })
 
