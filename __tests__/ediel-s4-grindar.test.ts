@@ -223,7 +223,8 @@ describe('omsändning med nytt UNB/0020', () => {
     expect(() => reissueEdifactInterchangeReference(raw, 'REF1')).toThrow('ediel_interchange_reference_reused')
     expect(() => assertNewInterchangeReference({ originalReference: 'REF1', resendReference: 'REF1' })).toThrow('ediel_interchange_reference_reused')
     expect(() => assertNewInterchangeReference({ originalReference: 'REF1', resendReference: 'REF2' })).not.toThrow()
-    expect(['blocked', 'failed', 'delivery_uncertain', 'sent', 'queued'].map(isRequeueableOutboundStatus)).toEqual([true, true, true, false, false])
+    // r4456: NY.03. En sänd fil prövas av databasen, som kräver motpartens besked att den saknas.
+    expect(['blocked', 'failed', 'delivery_uncertain', 'sent', 'queued', 'sending'].map(isRequeueableOutboundStatus)).toEqual([true, true, true, true, false, false])
   })
 })
 
@@ -271,7 +272,7 @@ describe('operatörsåtgärden köa om', () => {
       await expect(requeueEdielOutboundWithNewInterchange({ companyId: company, outboxId, actorUserId: actorUser, reason: 'Ingen kvittens' }, (() => { const refs = ['NEWREF', 'NEWUNH']; return () => refs.shift() ?? 'EXTRA' })()))
         .rejects.toThrow('ediel_outbound_owner_witness_required')
       expect(io.rpc.mock.calls.map(call => call[0])).toEqual(['ediel_prepare_outbound_owner_witness_v1'])
-      rows.ediel_outbox = { ...rows.ediel_outbox, status: 'sent' }
+      rows.ediel_outbox = { ...rows.ediel_outbox, status: 'sending' }
       await expect(requeueEdielOutboundWithNewInterchange({ companyId: company, outboxId, actorUserId: actorUser, reason: 'Ingen kvittens' }, () => 'NEWREF'))
         .rejects.toThrow('ediel_requeue_status_not_requeueable')
     } finally {

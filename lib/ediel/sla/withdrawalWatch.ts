@@ -45,7 +45,7 @@ export type WithdrawalWatch = {
 
 type Row = Record<string, unknown>
 const record = (value: unknown): Row | null => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : null
-type WatchRpc = 'gridex_prepare_ediel_withdrawal_sweep_v1' | 'gridex_ediel_withdrawal_watch_scope_v1' | 'gridex_record_ediel_withdrawal_fact_v1' | 'gridex_save_ediel_withdrawal_review_v1' | 'gridex_ediel_resend_evidence_v1'
+type WatchRpc = 'gridex_prepare_ediel_withdrawal_sweep_v1' | 'gridex_ediel_withdrawal_watch_scope_v1' | 'gridex_record_ediel_withdrawal_fact_v1' | 'gridex_save_ediel_withdrawal_review_v1' | 'gridex_ediel_resend_evidence_v1' | 'gridex_ediel_outbox_possibly_delivered_v1'
 function rpc(name: WatchRpc, args: Row) {
   return (supabaseService.rpc as unknown as (name: WatchRpc, args: Row) => PromiseLike<{ data: unknown; error: { message?: string } | null }>).call(supabaseService, name, args)
 }
@@ -108,7 +108,7 @@ export async function readWithdrawalWatchForOutbox(input: { outboxId: string; co
 
 export type ResendContactCase = { companyId: string; messageId: string; attemptId: string | null; contact: Recorded<WithdrawalContact> | null }
 
-export type ResendEvidence = { messageId: string; attemptId: string | null; uncertain: boolean; blocker: string | null; contactOutcome: string | null }
+export type ResendEvidence = { messageId: string; messageFamily: string | null; attemptId: string | null; uncertain: boolean; blocker: string | null; contactOutcome: string | null }
 
 /** NY.03: databasens svar på om filen kan ha lämnat oss och om en omsändning är styrkt. null: raden finns inte i bolaget. */
 export async function readResendEvidence(input: { outboxId: string; companyId: string }): Promise<ResendEvidence | null> {
@@ -117,7 +117,18 @@ export async function readResendEvidence(input: { outboxId: string; companyId: s
   if (data === null) return null
   const row = record(data), text = (value: unknown) => typeof value === 'string' ? value : null
   if (typeof row?.messageId !== 'string' || typeof row.uncertain !== 'boolean') throw new Error('ediel_resend_evidence_invalid')
-  return { messageId: row.messageId, attemptId: text(row.attemptId), uncertain: row.uncertain, blocker: text(row.blocker), contactOutcome: text(record(row.contact)?.outcome) }
+  return { messageId: row.messageId, messageFamily: text(row.messageFamily), attemptId: text(row.attemptId), uncertain: row.uncertain, blocker: text(row.blocker), contactOutcome: text(record(row.contact)?.outcome) }
+}
+
+/** NY.03: de av listans rader vars fil kan ha lämnat oss. null: uppgiften kunde inte läsas. */
+export async function readPossiblyDelivered(input: { outboxIds: string[]; companyId: string | null }): Promise<ReadonlySet<string> | null> {
+  if (input.outboxIds.length === 0) return new Set()
+  try {
+    const { data, error } = await rpc('gridex_ediel_outbox_possibly_delivered_v1', { p_outbox_ids: input.outboxIds, p_company_id: input.companyId })
+    return error || !Array.isArray(data) ? null : new Set(data.filter((id): id is string => typeof id === 'string'))
+  } catch {
+    return null
+  }
 }
 
 /** NY.03: en rad vars fil kan ha lämnat oss. Kontakten krävs innan den kan köas om. */

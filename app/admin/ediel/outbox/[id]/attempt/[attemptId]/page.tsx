@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { readReconciliationAttempt } from '@/lib/ediel/outbox/readReconciliationAttempt'
 import { readResendContactForOutbox, readWithdrawalWatchForOutbox, withdrawalFeedback, withdrawalReviewText, type ResendContactCase, type WithdrawalContact, type WithdrawalWatch } from '@/lib/ediel/sla/withdrawalWatch'
-import { readRequeueReadiness, requeueFeedback, requeueText, type RequeueCode } from '@/lib/ediel/outbox/requeueReadiness'
+import { readRequeueReadiness, requeueFeedback, requeueText, type RequeueReadiness } from '@/lib/ediel/outbox/requeueReadiness'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { formatAdminDateTime } from '@/lib/ui/format'
@@ -54,17 +54,23 @@ function ContactForm({ outboxId, attemptId }: { outboxId: string; attemptId: str
 }
 
 /** NY.03: omsändningen är inaktiv med ett skäl tills en giltig kontakt är registrerad. Databasen prövar kravet igen. */
-function RequeueSection({ requeue, outboxId, attemptId, feedback, ok }: { requeue: { blocker: RequeueCode | null } | null; outboxId: string; attemptId: string; feedback: string | null; ok: boolean }) {
-  const blocker = requeue?.blocker ?? null
+function RequeueSection({ requeue, outboxId, attemptId, feedback, ok }: { requeue: RequeueReadiness | null; outboxId: string; attemptId: string; feedback: string | null; ok: boolean }) {
+  if (!requeue || requeue.denied) return <section aria-labelledby="omsandning" className="max-w-3xl space-y-3">
+    <h2 id="omsandning" className="text-lg font-semibold">Köa om meddelandet</h2>
+    {feedback ? <p role={ok ? 'status' : 'alert'} className="rounded border p-3 text-sm font-semibold">{feedback}</p> : null}
+    {requeue ? <p className="text-sm">{requeueText('membership_required')}</p> : null}
+  </section>
+  const { blocker, correctionMessageId } = requeue
   return <section aria-labelledby="omsandning" className="max-w-3xl space-y-3">
     <h2 id="omsandning" className="text-lg font-semibold">Köa om meddelandet</h2>
     {feedback ? <p role={ok ? 'status' : 'alert'} className="rounded border p-3 text-sm font-semibold">{feedback}</p> : null}
-    {requeue ? <><p id="requeue-state" className="text-sm">{blocker ? requeueText(blocker) : 'Motparten har bekräftat att meddelandet saknas. Samma innehåll köas som ett nytt meddelande med ny referens.'}</p>
+    <p id="requeue-state" className="text-sm">{blocker ? requeueText(blocker) : 'Motparten har bekräftat att meddelandet saknas. Samma innehåll köas som ett nytt meddelande med ny referens.'}</p>
+    {correctionMessageId ? <Link href={`/admin/ediel/prodat-recovery?originalMessageId=${correctionMessageId}`} prefetch={false} className="text-sm underline">Rätta meddelandet efter ett negativt svar</Link> : null}
     <form action={requeueAttemptAction}><fieldset disabled={blocker !== null} className="grid gap-3 rounded border p-4 text-sm disabled:opacity-60">
       <input type="hidden" name="outboxId" value={outboxId} /><input type="hidden" name="attemptId" value={attemptId} />
       <label htmlFor="requeue-reason">Varför meddelandet köas om<input id="requeue-reason" name="reason" required minLength={3} maxLength={500} className={FIELD} /></label>
       <button type="submit" aria-describedby="requeue-state" className="w-fit rounded bg-slate-950 px-4 py-2 font-semibold text-white disabled:cursor-not-allowed">Köa om</button>
-    </fieldset></form></> : null}
+    </fieldset></form>
   </section>
 }
 
@@ -72,7 +78,7 @@ function RequeueSection({ requeue, outboxId, attemptId, feedback, ok }: { requeu
 function WithdrawalSection({ watch, resend, outboxId, attemptId, feedback, ok }: { watch: WithdrawalWatch | null; resend: ResendContactCase | null; outboxId: string; attemptId: string; feedback: string | null; ok: boolean }) {
   if (!watch && resend) return <section aria-labelledby="withdrawal" className="max-w-3xl space-y-4"><h2 id="withdrawal" className="text-lg font-semibold">Kontakt före ny sändning</h2>
     {feedback ? <p role={ok ? 'status' : 'alert'} className="rounded border p-3 text-sm font-semibold">{feedback}</p> : null}
-    <p className="text-sm">Leveransen är osäker. Meddelandet kan köas om först när motparten har bekräftat att det saknas.</p>
+    <p className="text-sm">Meddelandet kan ha lämnat oss utan att vi vet om det kom fram. Det kan köas om först när motparten har bekräftat att det saknas.</p>
     <p className="text-sm"><span className="font-semibold">Kontakt: </span>{contactText(resend.contact)}</p>
     <ContactForm outboxId={outboxId} attemptId={attemptId} /></section>
   if (!watch) return <section aria-labelledby="withdrawal"><h2 id="withdrawal" className="text-lg font-semibold">Återkallelse</h2>
@@ -113,9 +119,9 @@ export default async function EdielOutboxAttemptPage({ params, searchParams }: {
   const { companyId } = await getOperationalCompanyScope(operator.userId)
   const found = await readWithdrawalWatchForOutbox({ outboxId: route.id, companyId })
   const resend = found ? null : await readResendContactForOutbox({ outboxId: route.id, companyId })
-  // Åtgärden gäller bara det valda bolaget. Utan rätt att sända i bolaget visas inte omsändningen.
+  // Åtgärden gäller bara det valda bolaget. Utan medlemskap och rätt att sända visas kravet i stället för knappen.
   const requeue = companyId && operator.companyId === companyId
-    ? await readRequeueReadiness({ companyId, outboxId: route.id, actorUserId: operator.userId }) : null
+    ? await readRequeueReadiness({ companyId, outboxId: route.id, actorUserId: operator.userId }) : { denied: true as const }
   const query = await searchParams
   const message = typeof query?.message === 'string' ? query.message : null
   const requeueAnswer = requeueFeedback(message)

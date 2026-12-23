@@ -11,8 +11,10 @@ const TEXT = {
   contact_unknown: 'Motparten har inte bekräftat att meddelandet saknas.',
   ediel_requeue_contact_not_sufficient: 'Den registrerade kontakten räcker inte. Motparten ska ha bekräftat att meddelandet saknas.',
   ediel_requeue_acknowledged: 'Motparten har svarat på meddelandet, så det har kommit fram. Är svaret negativt ska ett rättat meddelande skapas.',
+  ediel_requeue_send_in_progress: 'Meddelandet ligger redan i kö eller håller på att sändas. Vänta tills det försöket är klart.',
   ediel_requeue_already_superseded: 'Meddelandet är redan köat om. Följ det nya meddelandet i utkorgen.',
   ediel_requeue_reason_required: 'Skriv varför meddelandet köas om, minst tre tecken.',
+  membership_required: 'Omsändningen kräver aktivt medlemskap i det valda bolaget och rätt att sända Ediel-meddelanden.',
   ediel_requeue_actor_forbidden: 'Du saknar behörighet att sända Ediel-meddelanden i bolaget.',
   ediel_requeue_wrong_company: 'Välj det bolag som sändningen tillhör och försök igen.',
   ediel_requeue_outbox_not_found: 'Sändningen finns inte i valt bolag.',
@@ -23,6 +25,8 @@ const TEXT = {
 } as const
 export type RequeueCode = keyof typeof TEXT
 const isCode = (value: string): value is RequeueCode => Object.hasOwn(TEXT, value)
+
+export type RequeueReadiness = { denied: true } | { denied: false; blocker: RequeueCode | null; correctionMessageId: string | null }
 
 export const requeueText = (code: RequeueCode): string => TEXT[code]
 /** Texten för ett svar från omsändningen; null när koden hör till en annan åtgärd. */
@@ -41,13 +45,15 @@ async function maySend(companyId: string, actorUserId: string): Promise<boolean>
   }
 }
 
-/** null: visa ingenting. Personen saknar behörighet, eller så har filen aldrig kunnat lämna oss. */
-export async function readRequeueReadiness(input: { companyId: string; outboxId: string; actorUserId: string }): Promise<{ blocker: RequeueCode | null } | null> {
-  if (!await maySend(input.companyId, input.actorUserId)) return null
+/** null: filen har aldrig kunnat lämna oss. denied: personen får inte köa om i bolaget. */
+export async function readRequeueReadiness(input: { companyId: string; outboxId: string; actorUserId: string }): Promise<RequeueReadiness | null> {
+  if (!await maySend(input.companyId, input.actorUserId)) return { denied: true }
   const evidence = await readResendEvidence(input)
   if (!evidence?.uncertain) return null
-  if (evidence.blocker === null) return { blocker: null }
-  if (evidence.blocker === 'ediel_requeue_contact_not_sufficient') return { blocker: evidence.contactOutcome === 'received' ? 'contact_received' : 'contact_unknown' }
+  if (evidence.blocker === null) return { denied: false, blocker: null, correctionMessageId: null }
+  if (evidence.blocker === 'ediel_requeue_contact_not_sufficient') return { denied: false, correctionMessageId: null, blocker: evidence.contactOutcome === 'received' ? 'contact_received' : 'contact_unknown' }
   if (!isCode(evidence.blocker)) throw new Error('ediel_resend_evidence_invalid')
-  return { blocker: evidence.blocker }
+  // Ett negativt svar på en PRODAT rättas på sidan för PRODAT-rättelse.
+  const correctable = evidence.blocker === 'ediel_requeue_acknowledged' && evidence.messageFamily === 'PRODAT'
+  return { denied: false, blocker: evidence.blocker, correctionMessageId: correctable ? evidence.messageId : null }
 }
