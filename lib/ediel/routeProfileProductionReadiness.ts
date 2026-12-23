@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { certificateMessageScopeBlocker } from '@/lib/ediel/certificateScope'
 import { evaluateProductionTransportSecurity } from '@/lib/ediel/config'
 import { resolveRouteTransportSecurityMode } from '@/lib/ediel/partyRegistry'
@@ -239,8 +240,13 @@ async function applyRouteProfileUpdates(input: {
   profile: RouteProfileRow
   updates: JsonRecord
   metadataUpdates: JsonRecord
+  approval?: boolean
   actorUserId?: string | null
 }) {
+  // Every write makes a new version of the route. A check that only repeats what is saved writes nothing.
+  const saved = metadata(input.profile.metadata)
+  const same = (values: JsonRecord, current: JsonRecord) => Object.entries(values).every(([key, value]) => isDeepStrictEqual(value ?? null, current[key] ?? null))
+  if (!input.approval && same(input.updates, input.profile) && same(input.metadataUpdates, saved)) return
   const payload: JsonRecord = {
     ...input.updates,
     metadata: {
@@ -402,7 +408,7 @@ async function evaluateOnce(
   if (input.applyFixes || input.approveProduction) {
     const safeUpdates = Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined))
     if (Object.keys(safeUpdates).length > 0 || Object.keys(metaUpdates).length > 0) {
-      await applyRouteProfileUpdates({ profile, updates: safeUpdates, metadataUpdates: metaUpdates, actorUserId: input.actorUserId ?? null })
+      await applyRouteProfileUpdates({ profile, updates: safeUpdates, metadataUpdates: metaUpdates, approval: input.approveProduction, actorUserId: input.actorUserId ?? null })
     }
   }
 

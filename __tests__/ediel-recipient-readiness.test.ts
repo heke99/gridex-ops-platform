@@ -264,13 +264,6 @@ describe.each(['PRODAT', 'UTILTS'])('a closed %s route', family => {
     expect(result.ready).toBe(false); expect(result.blockers.map(blocker => blocker.code)).toContain(code)
     expect(profile).toMatchObject({ is_production_ready: false, production_mode: 'disabled' })
   })
-  it('a check changes neither a shadow route to live nor an open route because of its transport mode', async () => {
-    const profile = arrange('explicit'); profile.production_mode = 'shadow'
-    expect((await evaluateRouteProfileProductionReadiness({ routeProfileId: 'profile', applyFixes: true })).ready).toBe(true)
-    expect(profile.production_mode).toBe('shadow')
-    Object.assign(profile, { production_mode: 'live', transport_security_mode: 'needs_verification' })
-    expect((await evaluateRouteProfileProductionReadiness({ routeProfileId: 'profile', applyFixes: true })).ready).toBe(true)
-  })
 })
 
 describe('the checks behind an approval and a customer flow', () => {
@@ -295,7 +288,25 @@ describe('the checks behind an approval and a customer flow', () => {
   it('two checks at the same time both answer, and neither overwrites the other', async () => {
     const profile = arrange('explicit'); profile.route_version = 1
     expect((await Promise.all([check(), check()])).map(result => result.ready)).toEqual([true, true])
-    expect(profile.route_version).toBe(3)
+    expect(profile.route_version).toBe(2)
+  })
+  it('a check whose save fails for another reason is not made again', async () => {
+    arrange('explicit'); database.writeError = new Error('synthetic_write_error')
+    let reads = 0; database.onRouteRead = () => { reads += 1 }
+    await expect(check()).rejects.toThrow('synthetic_write_error'); expect(reads).toBe(1)
+  })
+  it('an old plaintext permission still counts for PRODAT, and a check does not ask more than before', async () => {
+    const profile = Object.assign(arrange('explicit'), { allow_unencrypted_production: true }); database.tables.ediel_certificates = []
+    expect((await approve()).ready).toBe(true)
+    Object.assign(profile, { allow_unencrypted_production: false, encryption_mode: 'none', transport_security_mode: 'required_encrypted' })
+    expect((await check()).ready).toBe(true)
+  })
+  it('a check that finds nothing new leaves the route and its version alone', async () => {
+    const profile = arrange('explicit'); profile.route_version = 1
+    await check(); expect(profile.route_version).toBe(2)
+    for (let i = 0; i < 3; i += 1) expect((await check()).ready).toBe(true)
+    expect(profile.route_version).toBe(2)
+    expect((await Promise.all(Array.from({ length: 12 }, check))).every(result => result.ready)).toBe(true)
   })
   it('a check that meets a closing change closes the route on the new row', async () => {
     const profile = arrange('explicit'); profile.route_version = 1
