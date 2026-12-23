@@ -203,6 +203,12 @@ S = samordnaren har läst kodvägen själv. G = granskarens fynd, ska bekräftas
 
 `lib/ediel/prodat/compatAdapter.ts:645-673` kräver tre signerade underlag per avtal (mätmetod, balansansvarig, kundens uppgifter) innan Z03 byggs. Ingen kod, migrering eller skärm skriver nyckel- och registertabellerna bakom dem (`gridex_brp_changes.registry_grounds`, `issuer_keys` och representationerna i `gridex_brp_declaration_intake`, `gridex_contract_source_intake`, `gridex_network_registry_sources`). Det gäller även grenen i #1607. **Inget skarpt byte kan skickas förrän detta är löst.** Förslag: ta uppgifterna ur det signerade avtalet och bolagets sparade balansansvariga, om Ediels regler tillåter det. Vidare: från 2027-04-01 kräver koden regelpaketet E2SE7A, som saknas i ops-dev.
 
+**PAUSAT 2026-12-23 av ägaren: "avvakta med ditt byggande till att ediel är klar".** Inget byggs, slås in eller pushas, och DEL B startas inte, förrän ägaren säger att Ediel är klart.
+
+- Slutversion: `e6577b4934` på `claude/lag-synk`, ovanpå main `8f26edb089`. Våra 208 migreringar heter `20261231*`. Inget är kört i ops-dev.
+- När arbetet återupptas: slå in main, kör `numrera.py --torr` och välj ett `--dag` efter main:s högsta nummer, spela om hela kedjan, kör hela testsviten och låt två oberoende granskare gå igenom slutversionen.
+- Väntar på Ediel: förslag 1 och 2, steget för provkörning, `ediel-testfixturer.patch`, godkännande av `@pdf-lib/fontkit`, ny schemafil och nya typer.
+
 **Läget 2026-12-22 kväll:** underlagen, Z03-vägen, sändlåset, kvarblivna testutskick och kontrollen av automationskontot är lösta utanför Ediel-koden. Kvar i Ediel-koden är förslag 1 och 2 i [ediel-hinder-forslag.md](ediel-hinder-forslag.md) och steget för provkörning. **Ägaren: vänta med Ediel.** Förslagen är inte införda, och steget byggs inte förrän ägaren säger till. Skarpa byten kan inte skickas förrän dess.
 
 Fler punkter i Ediel-zonen, funna av kundresetestet (oförändrade av oss):
