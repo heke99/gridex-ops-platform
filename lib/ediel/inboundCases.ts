@@ -24,6 +24,7 @@ import { parseUna } from '@/lib/ediel/core/una'
 import { supabaseService } from '@/lib/supabase/service'
 import { selectTenantGridOwnerIdForGridArea } from '@/lib/grid-owners/platformGridOwnerResolver'
 import { tenantDb } from '@/lib/supabase/tenantDb'
+import { receiveProductionAfterApproval } from '@/lib/ediel/production/productionReceipt'
 import { createEdielMessageEvent, getEdielMessageById, linkEdielMessage } from '@/lib/ediel/db'
 import {readReceivedProdatApplicationObjects} from '@/lib/ediel/core/receivedProdatApplicationObjects'
 import {readReceivedProdatFinalResponsePlan} from '@/lib/ediel/core/receivedProdatFinalResponsePlan'
@@ -1023,7 +1024,7 @@ function assertCurrentIgnoredBusinessProjection(inboundCase: EdielInboundCaseRow
   }
 }
 
-export async function approveEdielInboundCase(params: {
+type ApproveInboundCaseInput = {
   companyId?: string
   objectDecisions?: readonly EdielInboundObjectDecision[]
   structuralObjectLineIndices?: readonly number[]
@@ -1034,7 +1035,16 @@ export async function approveEdielInboundCase(params: {
   selectedSiteId?: string | null
   selectedMeteringPointId?: string | null
   note?: string | null
-}): Promise<EdielInboundCaseRow> {
+}
+
+export async function approveEdielInboundCase(params: ApproveInboundCaseInput): Promise<EdielInboundCaseRow> {
+  const approved = await approveInboundCase(params)
+  // NY.62: the approval can have added what a received Z04D was waiting for.
+  if (approved.status === 'applied' && approved.message_code === 'Z04') await receiveProductionAfterApproval({ actorUserId: params.actorUserId, message: await getEdielMessageById(approved.ediel_message_id) })
+  return approved
+}
+
+async function approveInboundCase(params: ApproveInboundCaseInput): Promise<EdielInboundCaseRow> {
   const inboundCase = await getEdielInboundCaseById(params.caseId)
   if (!inboundCase) throw new Error('Inbound-caset hittades inte.')
   if (params.companyId && params.companyId !== inboundCase.company_id) throw new Error('TENANT_CONTEXT_MISMATCH')

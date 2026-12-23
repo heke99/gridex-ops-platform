@@ -1,0 +1,307 @@
+// r4456: NY.59, NY.62, PM.01, PM.15, R5.17
+// Mottagen Z04D blir bolagets leverans för kundens inmatade el, genom det riktiga inkommande flödet mot hela
+// databasschemat i PGlite. Uppdragsbolag B har produktionsavtal avstängt. Inget sänds.
+import type { PGlite } from '@electric-sql/pglite'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { applyForwardMigration } from './helpers/forwardMigration'
+import { pgliteServiceClient } from './helpers/pgliteServiceClient'
+import { consumptionCustomer, qualifyNetwork, seedNetworkCompany, type Customer } from './helpers/productionReceiptStack'
+import { clientA, clientB, gridex, noticeWire, ownPoint, receive, smtpEnvironment, startSupplyReceptionStack, type Company, type Notice } from './helpers/supplyReceptionStack'
+
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite }))
+const delivery = vi.hoisted(() => vi.fn(async () => { throw new Error('external_delivery_forbidden') }))
+vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: delivery }) } }))
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/supabase/service', () => {
+  const client = pgliteServiceClient(() => io.db)
+  return { supabaseService: { from: client.from, rpc: (name: string, args?: Record<string, unknown>) => {
+    const reply = client.rpc(name, args)
+    return Object.assign(reply, { abortSignal: () => reply })
+  } } }
+})
+
+import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
+import { getEdielMessageById } from '@/lib/ediel/db'
+import { productionReceiptReasons, receiveProductionAfterApproval } from '@/lib/ediel/production/productionReceipt'
+
+const T = 120_000, DAY = 86_400_000
+const rows = async <R,>(sql: string, params: unknown[] = []) => (await io.db.query<R>(sql, params)).rows
+const one = async <R,>(sql: string, params: unknown[] = []) => (await rows<R>(sql, params))[0]
+/** Fält 210: midnatt svensk normaltid så många dagar från nu. */
+const startIn = (days: number) => new Date(Date.now() + 3_600_000 + days * DAY).toISOString().slice(0, 10)
+const field210 = (day: string) => `${day.replaceAll('-', '')}0000`
+/** Varje prov har egna anläggnings-id, för produktionen och för förbrukningen i fält 319. */
+let facility = 0
+const facilities = () => { facility += 1; return { point: `7351234567${String(facility).padStart(4, '0')}1000`, consumptionPoint: `7351234567${String(facility).padStart(4, '0')}9000` } }
+const notice = (c: Company, n: Partial<Notice> & { product?: string } = {}) => {
+  const { product = 'L635Q', ...rest } = n
+  return noticeWire(c, { subtype: 'D', document: '202612221200', start: '202701150000', ...rest }).replaceAll('L641Q', product)
+}
+async function arrive(c: Company, wire: string) {
+  const messageId = await receive(io.db, c, wire)
+  await processInboundEdielMessage({ actorUserId: c.actor, edielMessageId: messageId })
+  return messageId
+}
+const again = (c: Company, messageId: string) => processInboundEdielMessage({ actorUserId: c.actor, edielMessageId: messageId })
+const summary = async (messageId: string) => (await rows<{ s: string }>(`select m.message_family||':'||m.ack_outcome||':'||coalesce(o.status,'-') s from ediel_messages m
+  left join ediel_outbox o on o.ediel_message_id=m.id where m.related_message_id=$1 and m.direction='outbound' order by 1`, [messageId])).map(r => r.s)
+const positive = ['APERAK:positive:queued', 'CONTRL:positive:queued']
+const taskStatus = async (messageId: string) => (await rows<{ status: string }>(`select status from customer_operation_tasks where metadata->>'lastResortMessageId'=$1`, [messageId])).map(r => r.status)
+type Supply = { id: string; company: string; customer: string; status: string; start: string; contract: string | null; own: string; direction: string; site: string; siteType: string; linked: string | null; ground: string | null; reviewer: string | null }
+/** Leveranser på produktionsanläggningar i ett bolag, med anläggning, koppling och grund. */
+const supplies = (c: Company, point: string) => rows<Supply>(`select p.id, p.company_id company, p.customer_id customer, p.status, p.start_date::text start, p.contract_id contract, mp.ediel_metering_point_id own,
+    mp.product_direction direction, s.id site, s.site_type "siteType", mp.consumption_metering_point_id linked, g.ground_kind ground, g.approved_by reviewer
+  from customer_supply_periods p join metering_points mp on mp.id=p.metering_point_id join customer_sites s on s.id=mp.site_id
+  left join gridex_received_sources.regulated_supply_ground_versions g on g.company_id=p.company_id and g.id::text=p.metadata#>>'{sourceGroundId}'
+  where p.company_id=$1 and left(mp.ediel_metering_point_id,14)=left($2,14) and mp.product_direction='production' order by mp.ediel_metering_point_id`, [c.id, point])
+/** Slår på eller av nya produktionsavtal genom bolagets inställning. Mottagningen ska aldrig läsa den. */
+const offers = (c: Company, on: boolean) => io.db.exec(`set session_replication_role = replica; insert into gridex_production_settings.offer_decisions(company_id,enabled,valid_from,reason,decided_by,shutdown_snapshot)
+  values ('${c.id}',${on},'2026-01-01','Syntetiskt beslut','${c.actor}',${on ? 'null' : `'{}'`}); set session_replication_role = origin`)
+/** Samma anrop som flödet gör, för att läsa skälet. */
+const apply = async (c: Company, messageId: string) => {
+  await io.db.exec('set role service_role')
+  try { return (await one<{ r: Record<string, unknown> }>('select ediel_apply_supply_source_v1($1,$2,$3) r', [c.id, messageId, c.actor])).r } finally { await io.db.exec('reset role') }
+}
+const grounds = async (c: Company) => (await one<{ n: number }>(`select count(*)::int n from gridex_received_sources.regulated_supply_ground_versions where company_id=$1`, [c.id])).n
+const untouched = async () => rows(`select (select jsonb_agg(to_jsonb(p) order by p.id) from customer_supply_periods p where source='synthetic') periods,
+  (select jsonb_agg(to_jsonb(p) order by p.id) from metering_points p where product_direction is distinct from 'production') points`)
+
+beforeAll(async () => {
+  for (const [key, value] of Object.entries(smtpEnvironment)) vi.stubEnv(key, value)
+  io.db = await startSupplyReceptionStack(async db => {
+    for (const name of ['20261227000000_ediel_supply_reception', '20261229000000_ediel_production_direction_and_consumption_link', '20261229100000_ediel_production_company_settings',
+      '20261229500000_ediel_production_receipt_obligation']) await applyForwardMigration(db, name)
+  })
+  await seedNetworkCompany(io.db)
+  for (const [n, c] of [gridex, clientA, clientB].entries()) await qualifyNetwork(io.db, c, n + 1)
+}, 300_000)
+afterAll(async () => { await io.db?.close(); vi.unstubAllEnvs(); expect(delivery).not.toHaveBeenCalled() })
+
+describe('mottagning av inmatad el', () => {
+  it('ett bolag utan produktionsavtal får leveransen, svarar positivt och är klart', async () => {
+    const f = facilities(), own = await consumptionCustomer(io.db, clientB, f.consumptionPoint), before = await untouched()
+    const messageId = await arrive(clientB, notice(clientB, f))
+    expect(await supplies(clientB, f.point)).toEqual([expect.objectContaining({ customer: own.customer, start: '2027-01-15', contract: null, own: f.point, direction: 'production', siteType: 'production',
+      linked: own.point, ground: 'received_z04d', reviewer: null })])
+    expect(await summary(messageId)).toEqual(positive)
+    expect(await taskStatus(messageId)).toEqual(['done'])
+    expect(await untouched()).toEqual(before)
+  }, T)
+
+  it.each([['liten anläggning', 'L638Q', '1000', 'aktiv'], ['stor anläggning', 'L638Q', '95000000', 'av'], ['stor anläggning', 'L641Q', '95000000', 'saknas']])(
+    'storlek, energityp och inställningen för nya avtal hindrar aldrig: %s %s %s kWh, inställning %s', async (_, product, annualKwh, setting) => {
+      const f = facilities(), c = setting === 'saknas' ? gridex : clientA
+      await consumptionCustomer(io.db, c, f.consumptionPoint)
+      if (setting !== 'saknas') await offers(c, setting === 'aktiv')
+      const messageId = await arrive(c, notice(c, { ...f, product, annualKwh }))
+      expect(await supplies(c, f.point)).toHaveLength(1)
+      expect(await summary(messageId)).toEqual(positive)
+      expect(await taskStatus(messageId)).toEqual(['done'])
+    }, T)
+
+  it.each([['tio dagar bakåt', -10], ['trettio dagar framåt', 30], ['mer än en månad framåt', 70]])('start %s tas emot från fält 210', async (_, days) => {
+    const f = facilities(), start = startIn(days)
+    await consumptionCustomer(io.db, clientA, f.consumptionPoint)
+    const messageId = await arrive(clientA, notice(clientA, { ...f, start: field210(start) }))
+    expect(await supplies(clientA, f.point)).toEqual([expect.objectContaining({ start, siteType: 'production' })])
+    expect(await one(`select market_start_at = ($2||' 00:00:00+01')::timestamptz ok from customer_supply_periods where id=$1`, [(await supplies(clientA, f.point))[0].id, start])).toEqual({ ok: true })
+    expect(await taskStatus(messageId)).toEqual(['done'])
+  }, T)
+
+  it('en bekräftad förbrukning som börjar samma dag räcker', async () => {
+    const f = facilities()
+    await consumptionCustomer(io.db, gridex, f.consumptionPoint, { status: 'confirmed_by_grid_owner', from: '2027-01-15' })
+    await arrive(gridex, notice(gridex, f))
+    expect(await supplies(gridex, f.point)).toHaveLength(1)
+  }, T)
+
+  it('samma Z04D igen ger samma leverans, ett svar och en grund', async () => {
+    const f = facilities()
+    await consumptionCustomer(io.db, clientA, f.consumptionPoint)
+    const before = await grounds(clientA), messageId = await arrive(clientA, notice(clientA, f)), first = await supplies(clientA, f.point)
+    await again(clientA, messageId)
+    expect(await supplies(clientA, f.point)).toEqual(first)
+    expect(await grounds(clientA)).toBe(before + 1)
+    expect(await summary(messageId)).toEqual(positive)
+    expect(await taskStatus(messageId)).toEqual(['done'])
+    expect(await one(`select count(*)::int n from domain_events where event_type='production_receipt.registered' and company_id=$1 and payload->>'supply_period_id'=$2`, [clientA.id, first[0].id])).toEqual({ n: 1 })
+  }, T)
+
+  it('händelsen bär bara bolagets egna id och talar om att avtal saknas', async () => {
+    const f = facilities(), own = await consumptionCustomer(io.db, clientB, f.consumptionPoint)
+    await arrive(clientB, notice(clientB, f))
+    const [supply] = await supplies(clientB, f.point)
+    const event = await one<{ payload: Record<string, unknown>; customer: string }>(`select payload, subject_customer_id customer from domain_events where event_type='production_receipt.registered' and aggregate_id=$1`, [supply.id])
+    expect(event.customer).toBe(own.customer)
+    expect(event.payload).toMatchObject({ company_id: clientB.id, customer_id: own.customer, supply_period_id: supply.id, start_date: '2027-01-15', consumption_metering_point_id: own.point,
+      consumption_point_reference: f.consumptionPoint, has_production_contract: false })
+    expect(JSON.stringify(event.payload)).not.toMatch(/199001011234|Synthetic Customer/)
+  }, T)
+
+  it('varje anläggning i ett meddelande får sin egen leverans', async () => {
+    const f = facilities()
+    await consumptionCustomer(io.db, clientA, f.consumptionPoint)
+    const messageId = await arrive(clientA, notice(clientA, { ...f, count: 2 }))
+    expect((await supplies(clientA, f.point)).map(s => s.own)).toEqual([f.point, ownPoint(1, f.point)])
+    expect(await summary(messageId)).toEqual(positive)
+    expect(await taskStatus(messageId)).toEqual(['done'])
+  }, T)
+
+  it('kan bara en av två anläggningar tas emot svaras båda, och uppgiften ligger kvar för den andra', async () => {
+    const f = facilities()
+    await consumptionCustomer(io.db, clientA, f.consumptionPoint)
+    const wire = notice(clientA, { ...f, count: 2 }), at = wire.lastIndexOf(`RFF+Z07:${f.consumptionPoint}'`)
+    const messageId = await arrive(clientA, wire.slice(0, at) + `RFF+Z07:${facilities().consumptionPoint}'` + wire.slice(wire.indexOf("'", at) + 1))
+    expect((await supplies(clientA, f.point)).map(s => s.own)).toEqual([f.point])
+    expect(await summary(messageId)).toEqual(positive)
+    expect(await taskStatus(messageId)).toEqual(['open'])
+  }, T)
+
+  it('en anläggning som redan finns återanvänds och får bara det som saknas', async () => {
+    const f = facilities(), own = await consumptionCustomer(io.db, clientA, f.consumptionPoint), site = crypto.randomUUID(), point = crypto.randomUUID()
+    await io.db.exec(`set session_replication_role = replica;
+      insert into customer_sites(id,company_id,customer_id,site_name,facility_id,site_type,status) values ('${site}','${clientA.id}','${own.customer}','Solceller','${f.point}','production','active');
+      insert into metering_points(id,company_id,customer_id,site_id,meter_point_id,metering_point_id,status,measurement_type,product_direction) values ('${point}','${clientA.id}','${own.customer}','${site}','${f.point}','${f.point}','active','production','production');
+      set session_replication_role = origin`)
+    await arrive(clientA, notice(clientA, f))
+    expect(await supplies(clientA, f.point)).toEqual([expect.objectContaining({ site, linked: own.point })])
+    expect(await one(`select id, site_id site from metering_points where company_id=$1 and ediel_metering_point_id=$2`, [clientA.id, f.point])).toEqual({ id: point, site })
+    expect(await one(`select site_name name from customer_sites where id=$1`, [site])).toEqual({ name: 'Solceller' })
+  }, T)
+})
+
+describe('det som en person måste avgöra', () => {
+  type Case = [name: string, reason: string, seed: (f: ReturnType<typeof facilities>) => Promise<Customer | void>, edit?: (wire: string) => string]
+  const cases: Case[] = [
+    ['fält 319 finns inte hos bolaget', 'production_receipt_consumption_unknown', async () => undefined],
+    ['fält 319 gäller en annan kund', 'production_receipt_other_customer', f => consumptionCustomer(io.db, clientA, f.consumptionPoint, { identity: '198507099805' })],
+    ['fält 319 är en produktionsanläggning', 'production_receipt_reference_not_consumption', f => consumptionCustomer(io.db, clientA, f.consumptionPoint, { direction: 'production' })],
+    ['leveransen upphör före start', 'production_receipt_no_consumption_supply', f => consumptionCustomer(io.db, clientA, f.consumptionPoint, { to: '2027-01-01', status: 'ending' })],
+    ['leveransen upphör på startdagen', 'production_receipt_no_consumption_supply', f => consumptionCustomer(io.db, clientA, f.consumptionPoint, { to: '2027-01-15', status: 'ending' })],
+    ['leveransen börjar efter start', 'production_receipt_no_consumption_supply', f => consumptionCustomer(io.db, clientA, f.consumptionPoint, { from: '2027-01-16', status: 'confirmed_by_grid_owner' })],
+    ['leveransen är inte bekräftad', 'production_receipt_no_consumption_supply', f => consumptionCustomer(io.db, clientA, f.consumptionPoint, { status: 'pending' })],
+    ['förbrukningen hör till ett annat nätföretag', 'production_receipt_network_mismatch', f => consumptionCustomer(io.db, clientA, f.consumptionPoint, { grid: '61002' })],
+    ['energityp för förbrukning', 'production_receipt_energy_type_contradicts', f => consumptionCustomer(io.db, clientA, f.consumptionPoint), wire => wire.replace('L635Q', 'L639Q')],
+  ]
+  it.each(cases)('%s: positivt svar, öppen uppgift och ingen leverans', async (_, reason, seed, edit = wire => wire) => {
+    const f = facilities()
+    await seed(f)
+    const before = [await grounds(clientA), await one(`select count(*)::int n from metering_points`), await one(`select count(*)::int n from customer_sites`)]
+    const messageId = await arrive(clientA, edit(notice(clientA, f)))
+    expect((await rows<{ status: string }>(`select status from customer_supply_periods where source_message_id=$1`, [messageId]))).toEqual([])
+    expect([await grounds(clientA), await one(`select count(*)::int n from metering_points`), await one(`select count(*)::int n from customer_sites`)]).toEqual(before)
+    expect(await summary(messageId)).toEqual(positive)
+    expect(await taskStatus(messageId)).toEqual(['open'])
+    const result = await apply(clientA, messageId)
+    expect(result).toMatchObject({ applied: false })
+    expect(JSON.stringify(result)).toContain(reason)
+    expect(productionReceiptReasons({ partition: null, reason })[0]).not.toContain('plattformsadministratör')
+  }, T)
+
+  it('anläggningen finns redan hos en annan kund eller med en pågående leverans', async () => {
+    for (const kind of ['kund', 'riktning', 'period'] as const) {
+      const f = facilities()
+      const own = await consumptionCustomer(io.db, clientA, f.consumptionPoint)
+      const other = await consumptionCustomer(io.db, clientA, f.point, { identity: '198507099805', direction: kind === 'riktning' ? 'consumption' : 'production' })
+      if (kind !== 'kund') await io.db.exec(`set session_replication_role = replica; update metering_points set customer_id='${own.customer}' where id='${other.point}'; update customer_sites set customer_id='${own.customer}', site_type='production' where id='${other.site}'; set session_replication_role = origin`)
+      const messageId = await arrive(clientA, notice(clientA, f))
+      expect(JSON.stringify(await apply(clientA, messageId))).toContain(kind === 'period' ? 'regulated_supply_conflicting_period' : 'production_receipt_own_point_conflict')
+      expect(await taskStatus(messageId)).toEqual(['open'])
+    }
+  }, T)
+
+  it('en kund som läggs upp efteråt ger leveransen när ärendet är godkänt, utan nytt svar', async () => {
+    const f = facilities(), messageId = await arrive(clientA, notice(clientA, f))
+    expect(await taskStatus(messageId)).toEqual(['open'])
+    const before = await summary(messageId)
+    await consumptionCustomer(io.db, clientA, f.consumptionPoint)
+    await receiveProductionAfterApproval({ actorUserId: clientA.actor, message: await getEdielMessageById(messageId) })
+    expect(await supplies(clientA, f.point)).toHaveLength(1)
+    expect(await summary(messageId)).toEqual(before)
+    await again(clientA, messageId)
+    expect(await summary(messageId)).toEqual(before)
+    expect(await taskStatus(messageId)).toEqual(['done'])
+  }, T)
+
+  it('utan kund efter godkännandet sparas skälet på meddelandet', async () => {
+    const f = facilities(), messageId = await arrive(clientA, notice(clientA, f))
+    await receiveProductionAfterApproval({ actorUserId: clientA.actor, message: await getEdielMessageById(messageId) })
+    expect(await one(`select message from ediel_message_events where ediel_message_id=$1 and payload->>'productionReceipt'='held'`, [messageId]))
+      .toEqual({ message: expect.stringContaining('Förbrukningsanläggningen i fält 319 finns inte hos bolaget') })
+  }, T)
+})
+
+describe('bolagsgräns', () => {
+  it('fält 319 som bara finns hos A ger B varken leverans, koppling eller upplysning', async () => {
+    const f = facilities(), own = await consumptionCustomer(io.db, clientA, f.consumptionPoint), before = await untouched()
+    const messageId = await arrive(clientB, notice(clientB, f))
+    expect(await supplies(clientB, f.point)).toEqual([])
+    expect(await supplies(clientA, f.point)).toEqual([])
+    const result = await apply(clientB, messageId)
+    expect(JSON.stringify(result)).toContain('production_receipt_consumption_unknown')
+    for (const value of Object.values(own)) expect(JSON.stringify([result, await rows(`select * from customer_operation_tasks where company_id=$1`, [clientB.id])])).not.toContain(value)
+    expect(await untouched()).toEqual(before)
+  }, T)
+
+  it('samma anläggnings-id hos A och B ger var sin leverans', async () => {
+    const f = facilities(), a = await consumptionCustomer(io.db, clientA, f.consumptionPoint), b = await consumptionCustomer(io.db, clientB, f.consumptionPoint)
+    await arrive(clientB, notice(clientB, f))
+    expect(await supplies(clientB, f.point)).toEqual([expect.objectContaining({ company: clientB.id, customer: b.customer, linked: b.point })])
+    expect(await supplies(clientA, f.point)).toEqual([])
+    await arrive(clientA, notice(clientA, f))
+    expect(await supplies(clientA, f.point)).toEqual([expect.objectContaining({ company: clientA.id, customer: a.customer, linked: a.point })])
+  }, T)
+
+  it('ett annat bolags meddelande och direkta anrop från en användare nekas', async () => {
+    const f = facilities()
+    await consumptionCustomer(io.db, clientA, f.consumptionPoint)
+    const messageId = await receive(io.db, clientA, notice(clientA, f))
+    await expect(rows(`select gridex_regulated_supply.receive_production_v1($1,$2,$3,'{}'::jsonb,$3)`, [clientB.id, messageId, clientB.actor])).rejects.toThrow('production_receipt_message_not_in_company')
+    for (const signature of ['receive_production_v1(uuid,uuid,uuid,jsonb,uuid)', 'received_ground_current_v1(uuid,uuid,uuid,timestamptz)', 'received_object_hash_v1(uuid,text,jsonb)', 'settle_reception_task_v1(uuid,uuid)'])
+      for (const role of ['anon', 'authenticated', 'service_role']) expect(await one(`select has_function_privilege($1,'gridex_regulated_supply.'||$2,'EXECUTE') ok`, [role, signature])).toEqual({ ok: false })
+  }, T)
+
+  it('en mottagen grund kan varken ändras eller bära uppgifter från ett annat bolag', async () => {
+    const f = facilities(), other = await consumptionCustomer(io.db, clientB, facilities().consumptionPoint)
+    await consumptionCustomer(io.db, clientA, f.consumptionPoint)
+    const messageId = await arrive(clientA, notice(clientA, f))
+    const table = 'gridex_received_sources.regulated_supply_ground_versions'
+    await expect(io.db.query(`update ${table} set consumption_metering_point_id=$2 where source_message_id=$1`, [messageId, other.point])).rejects.toThrow('regulated_ground_source_immutable')
+    const copy = (changes: string) => io.db.query(`insert into ${table} select (jsonb_populate_record(g, jsonb_build_object('id',gen_random_uuid(),'registry_version','x'||gen_random_uuid()) || $2::jsonb)).* from ${table} g where source_message_id=$1`, [messageId, changes])
+    await expect(copy(JSON.stringify({ consumption_metering_point_id: other.point }))).rejects.toThrow('company_consumption_point_fk')
+    await expect(copy(JSON.stringify({ company_id: clientB.id }))).rejects.toThrow(/_fk|_fkey/)
+    for (const changes of [{ ground_kind: 'reviewed' }, { process: 'assigned_supply' }, { source_message_id: null }]) await expect(copy(JSON.stringify(changes))).rejects.toThrow('kind_check')
+  }, T)
+})
+
+describe('efter mottagningen', () => {
+  const advance = async (c: Company) => { await io.db.exec('set role service_role'); try { return await rows(`select ediel_advance_supply_deadlines_v1($1,$2,100)`, [c.id, c.actor]) } finally { await io.db.exec('reset role') } }
+  it('en startad mottagning aktiveras och ger underlag för mätvärden', async () => {
+    const f = facilities(), start = startIn(-10)
+    await consumptionCustomer(io.db, clientB, f.consumptionPoint)
+    await arrive(clientB, notice(clientB, { ...f, start: field210(start) }))
+    await advance(clientB)
+    const [supply] = await supplies(clientB, f.point)
+    expect(supply.status).toBe('active')
+    expect(await one(`select gridex_received_sources.supply_period_source_basis_v1($1,$2,$3::timestamptz,$4::timestamptz) is not null ok`, [clientB.id, supply.id, `${start} 00:00:00+01`, `${startIn(-5)} 00:00:00+01`])).toEqual({ ok: true })
+  }, T)
+
+  it('en kommande mottagning aktiveras inte i förtid', async () => {
+    const f = facilities()
+    await consumptionCustomer(io.db, clientB, f.consumptionPoint)
+    await arrive(clientB, notice(clientB, { ...f, start: field210(startIn(20)) }))
+    await advance(clientB)
+    expect((await supplies(clientB, f.point))[0].status).toBe('confirmed_by_grid_owner')
+  }, T)
+
+  it('Z04A för en anläggning ger som förut ingen leverans utan granskad grund', async () => {
+    for (const start of ['202706300000', '202707010000']) {
+      const f = facilities()
+      await consumptionCustomer(io.db, clientA, f.consumptionPoint)
+      const messageId = await arrive(clientA, noticeWire(clientA, { subtype: 'A', document: '202612221200', start, point: f.point }).replaceAll('L639Q', 'L641Q'))
+      expect(await supplies(clientA, f.point)).toEqual([])
+      expect(await taskStatus(messageId)).toEqual(['open'])
+      expect(JSON.stringify(await apply(clientA, messageId))).not.toContain('production_receipt')
+    }
+  }, T)
+})
