@@ -1,9 +1,14 @@
 {
- "sha": "5dbaa753f8c57871553d913c0180e05517c46f8a",
+ "sha": "297784641b38c6e822571aa163f00f6b1f39394e",
  "shards": 1,
- "typecheck": false,
- "files": [],
+ "typecheck": true,
+ "files": [
+  "__tests__/ediel-prodat-unresolved-tenant-matching.test.ts",
+  "__tests__/ediel-r4456-z15c-permission-reopen-sql.test.ts",
+  "__tests__/ediel-z02-terminal-protocol-replay.test.ts"
+ ],
  "native": [
-  "scripts/ediel-corrected-customer-sources-native.test.ts"
+  "scripts/ediel-at-z02-supplier-native.test.ts",
+  "scripts/ediel-at-z05-supplier-native.test.ts"
  ]
 }
