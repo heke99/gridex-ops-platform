@@ -135,20 +135,23 @@ export function observeSwitch(scope: SwitchScope, input: SwitchCase): Observatio
           || (input.request === 'Z03LK' && input.inquiry === 'Z01LK'))) return held
         return time(input.asked) < time(input.submitted) ? { ...held, status: 'ordered' } : held
       case 'T24': {
-        // EU24, not the Z04L monitor. Only a documented normal working-day
-        // process has a comparable duration. No inferred pause or dispensation.
-        if (input.request !== 'Z03L' || input.normal !== true || input.workingDayVerified !== true
-          || input.steps.length !== 7) return held
+        // EU24 (table III.1), not the Z04L monitor. The 24 hours cover steps 1.13-1.15.
+        // 1.16 is due as soon as possible, 1.17 directly, 1.18 and 1.19 on the switch day,
+        // so none of those times can make the process late. Only a documented normal
+        // working-day process has a comparable duration. No inferred pause or dispensation.
+        if (input.request !== 'Z03L' || input.normal !== true || input.workingDayVerified !== true) return held
         const times: bigint[] = []
         for (const step of input.steps) {
+          if (step.step > 15 && times.length === 3) { time(step); continue }
           if (step.step !== 13 + times.length) return held
           const at = time(step)
           if (times.length && at < times[times.length - 1]) return held
           times.push(at)
         }
+        if (times.length !== 3) return held
         if (day(input.steps[0]) < '2026-12-31')
-          return day(input.steps[6]) < '2026-12-31' ? { ...held, status: 'excluded' } : held
-        return { ...held, status: times[6] - times[0] <= BigInt(86_400_000_000) ? 'within' : 'late' }
+          return day(input.steps[2]) < '2026-12-31' ? { ...held, status: 'excluded' } : held
+        return { ...held, status: times[2] - times[0] <= BigInt(86_400_000_000) ? 'within' : 'late' }
       }
       default: return held
     }

@@ -300,3 +300,15 @@ export function switchTimeline(input: { received: string; available: string; acc
     separateReview: ['T05', 'T24'],
   }
 }
+
+/**
+ * J01/T24 from 2026-12-31: 24 elapsed hours from step 1.13, when the new supplier submits the
+ * request, no pause. Null for an earlier switch. Our sending time is an estimate of that moment:
+ * the Swedish anchor is not settled (VD01-113). The network's receipt starts T25 and KQ7, not T24.
+ * The 24 hours cover steps 1.13-1.15. The customer notice (1.16) is due as soon as the result is
+ * known, 1.17 directly after validation, and 1.18 and 1.19 on the switch day ((EU) 2026/855, table III.1).
+ */
+export function switchProcessLimit(started: string): string | null {
+  const start = instant(started)
+  return stockholmDatum(start) >= '2026-12-31' ? deadlineIso(new Date(start.epochMs + 24 * 3600_000), started) : null
+}

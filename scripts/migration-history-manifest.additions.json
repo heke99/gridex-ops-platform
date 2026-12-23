@@ -635,6 +635,7 @@
     "20261223920000_ediel_message_standard_email.sql": "4d374a125268d0f35ae4a5830796fa291c7f41bc9eea70f3cf1e0370ef9eb7af",
     "20261223920100_inert_client_policy_cleanup.sql": "3589f2c9455ddb3795c8973fbb0b3327b54f9c615c3493dd9e711a2f8284a91d",
     "20261226600000_protected_person_across_merged_cards.sql": "523c3cc8af12169663d0836be9eebd3bfc316f22385c4bdad62669bb903bdcce",
+    "20261226800000_switch_t24_from_messages.sql": "4776df86ff595c9fec51a73af275bd56636d4d19119241ebcab690165fba8192",
     "20261228200000_ediel_crl_refresh_due_times.sql": "341fbcfcd3f40fdda5b735cd5c6543033d04e9f0fa87e96d591ed817c0baa5b1",
     "20261228300000_ediel_recipient_certificate_expired_and_directory_searches.sql": "9da365d304e7d774abe73a70030e7c989a97f8e69813533619d4c6be3ee6613a",
     "20261228400000_ediel_certificate_affected_companies.sql": "09680a55097d9f2aa6a20f26329ba03a3efa6c43a5a70736c473a7165dcf5131",
