@@ -1,12 +1,9 @@
 {
- "sha": "d04abeea3ffb3e7fdcc51b453389a59c5523aee7",
+ "sha": "cec89edb88eb9684e51f22cb7be9dac2eae0f864",
  "shards": 2,
- "typecheck": true,
- "files": [
-  "__tests__/r4456-responses-any-company-status-sql.test.ts",
-  "__tests__/r4456-responses-any-company-status.test.ts"
- ],
+ "typecheck": false,
+ "files": [],
  "native": [
-  "scripts/ediel-utilts-consumption-native.test.ts"
+  "scripts/ediel-at-z02-supplier-native.test.ts"
  ]
 }
