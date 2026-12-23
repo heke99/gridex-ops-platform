@@ -294,12 +294,21 @@ describe('avgränsning', () => {
       expect((await request(sent)).status).toBe('waiting_for_z02')
     })
 
-  it.each(['cancelled', 'completed', 'ready_for_switch', 'manual_review_required'])('stoppas: ett kundärende som är %s skrivs inte tillbaka', async status => {
+  it.each(['cancelled', 'completed', 'ready_for_switch', 'manual_review_required'])('stoppas: ett kundärende som är %s skrivs inte tillbaka, men avvisningen sparas i historiken', async status => {
     const sent = await sentZ01({ status })
     await receiveAperak(sent, aperakWire(sent, [{ ...ONE, code: '40', field: '209' }]))
     expect((await watch(sent)).status).toBe('rejected')
     expect((await request(sent)).status).toBe(status)
-    expect(await events(sent)).toEqual([])
+    expect(await events(sent)).toEqual([expect.objectContaining({ event_type: 'z01_negative_aperak', company_id: sent.company, payload: expect.objectContaining({ previousStatus: status }) })])
+  })
+  it('ett APERAK som avvisar en anläggning och godkänner en annan avslutar bara den avvisades väntan', async () => {
+    const sent = await sentZ01({ points: [ONE, TWO] }); await atSite(sent, TWO.id)
+    await receiveAperak(sent, aperakWire(sent, [{ ...ONE, code: '40', field: '209' }, { ...TWO, code: '100' }]))
+    expect((await watch(sent)).status).toBe('pending')
+    expect((await request(sent)).status).toBe('waiting_for_z02'); expect(await events(sent)).toEqual([])
+    expect((await lateZ02(sent)).job.status).toBe('queued')
+    await db.query('UPDATE public.customer_sites SET facility_id=$1,normalized_facility_id=$1', [ONE.id])
+    expect((await lateZ02(sent)).job.status).toBe('needs_review')
   })
 
   it('bara det egna väntande automationssteget släpps till granskning', async () => {

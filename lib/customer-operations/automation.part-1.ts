@@ -664,7 +664,10 @@ export async function enqueueCustomerDataRequestAutomation(input: {
   const job = await enqueue({
     ...normalized,
     jobType: 'request_customer_data',
-    idempotencyKey: `customer-data:${normalized.customerId}:${normalized.siteId}`,
+    // A handler's correction is its own job. An automatic job for the same site, for example from
+    // the address saved just before, would otherwise be reused and the handler's request lost.
+    idempotencyKey: `customer-data:${normalized.customerId}:${normalized.siteId}`
+      + (correctedRequest ? `:corrected:${correctedRequest.id}` : ''),
     payload: {
       requestedFrom: normalized.source ?? 'customer_card', site_snapshot: siteSnapshot,
       ...(correctedRequest ? { corrected_request_id: correctedRequest.id } : {}),

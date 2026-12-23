@@ -59,6 +59,10 @@ class Query {
       let found: Row[]
       if (this.operation === 'insert') {
         found = [{ id: randomUUID(), ...structuredClone(this.patch) }]
+        // customer_operation_jobs_active_idempotency_uidx
+        const active = (row: Row) => ['queued', 'running', 'waiting_response'].includes(String(row.status))
+        if (this.table === 'customer_operation_jobs' && active(found[0]) && rows.some(row => active(row)
+          && ['company_id', 'job_type', 'idempotency_key'].every(key => row[key] === found[0][key]))) return { data: null, error: { code: '23505' } }
         rows.push(found[0])
       } else {
         found = rows.filter(row => this.filters.every(filter => filter(row)))
