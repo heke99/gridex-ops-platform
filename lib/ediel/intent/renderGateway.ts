@@ -52,6 +52,8 @@ export type RenderGatewayResult =
 export async function renderAndQueueServicePermission(params: {
   intentId: string; origin: ServicePermissionOriginInput; basis: ServicePermissionOriginBasis;
   routeContext: Awaited<ReturnType<typeof resolveCanonicalOutboundContext>>; outboundRequestId: string
+  /** Fält 513 när begäran gäller energidelning. */
+  installationDirection?: 'E17' | 'E18' | 'E19'
 }): Promise<RenderGatewayResult | { status: 'existing'; intentId: string; message: EdielMessageRow; blockingReasons: never[] }> {
   const gate = await loadValidatedIntent(params.intentId)
   if (!gate.ok) return { status: 'blocked', intentId: params.intentId, message: null, blockingReasons: gate.reasons }
@@ -62,7 +64,7 @@ export async function renderAndQueueServicePermission(params: {
   if (message && message.status !== 'draft') return { status: 'existing', intentId: params.intentId, message, blockingReasons: [] }
   try {
     if (!message) {
-      const draft = await buildServicePermissionDraft({ actorUserId: params.origin.actorUserId, basis: params.basis, intent: gate.intent, routeContext: params.routeContext, outboundRequestId: params.outboundRequestId })
+      const draft = await buildServicePermissionDraft({ actorUserId: params.origin.actorUserId, basis: params.basis, intent: gate.intent, routeContext: params.routeContext, outboundRequestId: params.outboundRequestId, installationDirection: params.installationDirection })
       try {
         message = await finalizeOutboundDraft({ actorUserId: params.origin.actorUserId, requestType: 'metering_access', routeContext: params.routeContext, draft, outboundRequestId: params.outboundRequestId,
           reportingContext: params.basis.code === 'Z13' ? buildServiceReportingContext(params.basis,gate.intent,params.routeContext,params.origin.actorUserId) : undefined,

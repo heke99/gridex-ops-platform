@@ -11,6 +11,7 @@ import { renderAndQueueServicePermission } from '@/lib/ediel/intent/renderGatewa
 import { cancelledPermissionRequestNotice } from '@/lib/ediel/services/cancelledPermissionRequest'
 import { Z13_ANSWERED_STATUSES, Z13_UNAPPROVED_STATUSES, z13RepeatEarliestDate } from '@/lib/ediel/services/z13Repeat'
 import { sharingStartQuestionOpen } from '@/lib/ediel/operations/sharingStartReviews'
+import { reviewEnergySharingRequest, type EnergySharingRequest } from '@/lib/ediel/energySharing/serviceRequest'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
 export type PrepareServicePermissionParams = {
@@ -101,11 +102,11 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
   let permissionId = input.permissionId
   if (!permissionId && code === 'Z13') {
     const coordinated = await coordinateEdielServicePermission({ ...input, command: 'request_access' })
-    if (coordinated.status === 'held' || !coordinated.permissionId) return { status: 'held' as const, missing: coordinated.missing ?? ['permission_coordination_held'] }
+    if (coordinated.status === 'held' || !coordinated.permissionId) return { status: 'held' as const, missing: coordinated.missing ?? ['permission_coordination_held'], ...(coordinated.sendDay ? { sendDay: coordinated.sendDay } : {}) }
     permissionId = coordinated.permissionId
   }
   if (!permissionId) return { status: 'held' as const, missing: ['source_bound_permission_required'] }
-  let draftResume: {intentId?:string;outboundRequestId?:string}|undefined
+  let draftResume: {intentId?:string;outboundRequestId?:string;energySharing?:unknown}|undefined
   if(code==='Z13'){
     const resolution=await resolveEdielServicePermissionCommand({...input,permissionId})
     if(resolution.status==='held'||resolution.status==='reuse_permission')return resolution
@@ -114,6 +115,13 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
   const origin = { ...input, permissionId, code }
   const basis = await readServicePermissionOrigin(origin)
   if (basis.status === 'held') return basis
+  // Energidelning (D26, SV.10, NY.04): bara ett uppdrag som är kopplat till ett ärende prövas här.
+  let sharing: EnergySharingRequest | null = null
+  if (code === 'Z13' && draftResume?.energySharing) {
+    const reviewed = await reviewEnergySharingRequest(draftResume.energySharing, basis)
+    if (reviewed.status === 'held') return reviewed
+    sharing = reviewed.request
+  }
   if (code === 'Z13') {
     const repeatFrom = await unapprovedZ13RepeatEarliestDate({ companyId: basis.companyId, customerId: basis.customerId,
       permissionId: basis.permissionId, assignmentId: basis.assignmentId, mode: basis.mode, environment: basis.environment, receiverEdielId: basis.legalReceiverId })
@@ -145,7 +153,9 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
     customerId: basis.customerId, operationId: basis.permissionId,
     interchangeReference: reference, messageReference: '1', transactionReference: basis.li ?? generateEdielTransactionReference(code),
     idempotencyKey,
-    payload: { sourcePermissionBasis: basis, actorRole: 'esco', externalReference: reference, authorizationReference: basis.agreementReference ?? null }, actorUserId: input.actorUserId,
+    payload: { sourcePermissionBasis: basis, actorRole: 'esco', externalReference: reference, authorizationReference: basis.agreementReference ?? null,
+      // S17 visar inte ändamålet. Avsikten bär därför ärendet.
+      ...(sharing ? { energySharingCaseId: sharing.caseId } : {}) }, actorUserId: input.actorUserId,
     routeProfile: { actorRole: 'esco', applicationReference: route.applicationReference } })
   if(draftResume?.intentId&&intent.id!==draftResume.intentId)throw new Error('ediel_permission_resume_intent_mismatch')
   // Use an actual tenant-owned outbound request so canonical duplicate lookup
@@ -160,7 +170,8 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
     communicationRouteId: route.route.id, operationId: basis.permissionId, environment: basis.environment, failOnMissingEnvironment: true,
     payload: { serviceAssignmentId: basis.assignmentId, permissionId: basis.permissionId, servicePermissionCommandKey:intent.id, messageCode: code, sourceEvidenceId: basis.evidenceId } })).id
   if(draftResume?.outboundRequestId&&outboundRequestId!==draftResume.outboundRequestId)throw new Error('ediel_permission_resume_request_mismatch')
-  const result = await renderAndQueueServicePermission({ intentId: intent.id, origin, basis, routeContext: route, outboundRequestId })
+  const result = await renderAndQueueServicePermission({ intentId: intent.id, origin, basis, routeContext: route, outboundRequestId,
+    ...(sharing ? { installationDirection: sharing.installationDirection } : {}) })
   if (result.status !== 'existing' || result.message.status !== 'cancelled') return result
   const notice = await cancelledPermissionRequestNotice({ companyId: basis.companyId, actorUserId: input.actorUserId, messageId: result.message.id, code })
   return notice ? { ...result, notice } : result
