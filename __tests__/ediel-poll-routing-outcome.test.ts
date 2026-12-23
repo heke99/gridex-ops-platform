@@ -98,6 +98,17 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('inbound Ediel routing outcomes in poll history', () => {
+  it('reports a mail whose case could not be saved and still processes the others', async () => {
+    ports.diagnosticMessageIds.mockImplementation(async (_ids, _history, onFailure) => {
+      onFailure(`${errorId}: unreadable_mail_case_not_saved`)
+      return [acceptedId]
+    })
+    ports.processMessage.mockResolvedValue(accepted)
+    const result = await run()
+    expect(result.debug).toMatchObject({ autoProcessedEdielMessages: 1, autoProcessErrors: [`${errorId}: unreadable_mail_case_not_saved`] })
+    expect(ports.history).toEqual([expect.objectContaining({ status: 'warning' })])
+  })
+
   it('reports a routing hold with the source ID while counting a qualified ACK', async () => {
     ports.diagnosticMessageIds.mockResolvedValue([heldId, acceptedId])
     ports.processMessage.mockImplementation(async ({ edielMessageId }) => edielMessageId === heldId ? {

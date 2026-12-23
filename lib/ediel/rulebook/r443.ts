@@ -11,8 +11,19 @@ import { validProdatDateValue } from '@/lib/ediel/prodat/prodatDateFields'
 import { isProdatCalendarDate, isProdatCalendarMinute } from '@/lib/ediel/prodat/render/dates'
 import { REPORTING_PURPOSES } from '@/lib/ediel/prodat/prodatReportingPermissionContext'
 
+// Registered rule editions and the SHA-256 of each manifest. An edition stays registered as long
+// as a saved review refers to it.
+export const ruleManifests = {
+  'R44.3': '8292f9c28a11147c4f065738df29f4d478a6516d7e3b252f83e3af840496310e',
+  'R44.5.6': 'd139bf090d2c9c2527bc92e6d11871d81ce581d4dffaeb26da03a5712eeeb450',
+} as const
+export type RuleEdition = keyof typeof ruleManifests
+/** Given to new reviews only. A saved review, open or decided, keeps the edition it was created with. */
+export const activeRuleEdition: RuleEdition = 'R44.3'
+
+// The comparisons below are written against R44.3, whichever edition is active.
 // Offline comparison only. Positive results are neither dispatch nor disclosure grants.
-export const manifest = '8292f9c28a11147c4f065738df29f4d478a6516d7e3b252f83e3af840496310e'
+export const manifest = ruleManifests['R44.3']
 
 export type Field = {
   id: string

@@ -5,6 +5,7 @@
 --
 --   F-6   every table classified; every client-reachable tenant table guarded; RLS on
 --   F-3   no unattributed tenant row except a protected technical original/diagnostic
+--         and the platform case for a retained mail that could not be read
 --   F-8/10/11  unique business keys on tenant tables include company_id
 --   F-13  every view runs as the invoker
 --   F-14  no policy targets roles that cannot reach the table
@@ -21,6 +22,9 @@ declare
   v_row record;
   v_count bigint;
   v_technical_originals uuid[] := '{}';
+  v_unreadable_mails uuid[] := '{}';
+  v_report_keys constant text[] := array['status', 'reason', 'inboundEmailMessageId', 'smimeMetadata',
+    'internetMessageId', 'fromAddress', 'toAddress', 'subject', 'attachments'];
 begin
   ------------------------------------------------------------------
   -- F-6: every public table is classified.
@@ -104,6 +108,43 @@ begin
       into v_technical_originals;
   end if;
   -- Before that authority exists, the empty set retains strict NULL rejection.
+
+  -- A mail that could not be read has no Ediel address to derive a company from. Its diagnostic
+  -- row is accepted only when it names one retained mail in every place and the mail itself still
+  -- has no company (or the diagnostic is cancelled). A missing column reads as NULL and is rejected.
+  -- Every column that is not listed here must be empty, so a party, a reference, a parsed message
+  -- or a company anywhere else on the row is still a breach. Only columns that end in _status or
+  -- _at are exempt: they hold states and clocks. Rows written before 2026-12 also carry the
+  -- letter text and the mail's own headers.
+  if to_regclass('public.ediel_messages') is not null and to_regclass('public.inbound_email_messages') is not null then
+    execute $unreadable$
+      select coalesce(array_agg(m.id), '{}'::uuid[])
+      from public.ediel_messages m
+      cross join lateral (select to_jsonb(m) as row) d
+      join public.inbound_email_messages i on i.id::text = d.row ->> 'inbound_email_message_id'
+      where m.company_id is null
+        and d.row ->> 'direction' = 'inbound'
+        and d.row ->> 'message_standard' = 'email'
+        and d.row ->> 'message_family' = 'OTHER'
+        and d.row ->> 'message_code' = 'OTHER'
+        and d.row ->> 'transport_type' = 'email'
+        and d.row ->> 'status' in ('failed', 'cancelled')
+        and d.row ->> 'processing_status' in ('missing_payload', 'smime_decrypt_failed')
+        and d.row ->> 'tenant_resolution_status' = 'tenant_unresolved'
+        and d.row ->> 'business_match_status' = 'business_blocked'
+        and d.row #>> '{validation_report,inboundEmailMessageId}' = i.id::text
+        and d.row ->> 'environment' = i.environment::text
+        and coalesce(d.row ->> 'raw_payload', '') !~ 'UN[ABH][^A-Za-z]'
+        and (i.company_id is null or d.row ->> 'status' = 'cancelled')
+        and case when jsonb_typeof(d.row -> 'validation_report') = 'object'
+          then (d.row -> 'validation_report') - $1 = '{}'::jsonb end
+        and not exists (
+          select 1 from jsonb_each(d.row) f
+          where f.value not in ('null'::jsonb, 'false'::jsonb, '{}'::jsonb, '[]'::jsonb) and f.key !~ '_(status|at)$'
+            and f.key not in ('id', 'direction', 'message_standard', 'message_family', 'message_code', 'environment', 'test_flag', 'status',
+              'transport_type', 'raw_payload', 'validation_report', 'failure_reason', 'inbound_email_message_id', 'requires_contrl', 'created_by', 'updated_by'))
+    $unreadable$ into v_unreadable_mails using v_report_keys;
+  end if;
   for v_row in
     select c.relname
     from public.platform_table_classification t
@@ -119,14 +160,24 @@ begin
     if v_row.relname = 'ediel_messages' then
       execute 'select count(*) from public.ediel_messages
         where company_id is null and not (id = any($1))'
-        into v_count using v_technical_originals;
+        into v_count using v_technical_originals || v_unreadable_mails;
     elsif v_row.relname = 'ediel_message_events' then
       execute 'select count(*) from public.ediel_message_events e
         where e.company_id is null and not exists (
           select 1 from public.ediel_messages m
           where m.id = e.ediel_message_id and m.company_id is null
-            and m.id = any($1))'
-        into v_count using v_technical_originals;
+            and m.id = any($1))
+        -- The diagnostic of an unreadable mail gets no events. Until 2026-12 automation noted that it
+        -- skipped the row. Any other event, such as an acknowledgement, is a breach.
+        and not exists (
+          select 1 from public.ediel_messages m
+          cross join lateral (select to_jsonb(e) as row, ''{"direction":"inbound","standard":"email"}''::jsonb as note) d
+          where m.id = e.ediel_message_id and m.id = any($2)
+            and d.row ->> ''event_type'' = ''manual_note'' and d.row ->> ''event_status'' = ''warning''
+            and d.row -> ''payload'' = d.note and coalesce(d.row -> ''event_payload'', d.note) in (d.note, ''null''::jsonb)
+            and coalesce(d.row ->> ''message_id'', m.id::text) = m.id::text
+            and coalesce(d.row -> ''metadata'', ''{}''::jsonb) in (''{}''::jsonb, ''null''::jsonb))'
+        into v_count using v_technical_originals, v_unreadable_mails;
     elsif v_row.relname = 'ediel_unresolved_items' then
       execute 'select count(*) from public.ediel_unresolved_items u
         where u.company_id is null and not exists (
@@ -142,8 +193,33 @@ begin
           where i.id = u.inbound_email_message_id
             and u.extracted_identifiers #>> ''{responseRisk,eventKey}'' = i.id::text
             and u.environment is not distinct from i.environment
-            and (i.company_id is null or u.status = ''resolved''))'
-        into v_count using v_technical_originals;
+            and (i.company_id is null or u.status = ''resolved''))
+        -- The platform case for a mail that could not be read: it points at the diagnostic row
+        -- recognized above and names the same mail. When the environment of the mail cannot be
+        -- verified there is no diagnostic row, and the case then states neither. As above, every
+        -- column that is not listed must be empty: no party, no candidate company, no payload.
+        and not exists (
+          select 1 from public.inbound_email_messages i
+          cross join lateral (select to_jsonb(u) as row) d
+          left join public.ediel_messages m on m.id = u.source_message_id and m.id = any($2)
+            and to_jsonb(m) ->> ''inbound_email_message_id'' = i.id::text
+          where i.id::text = d.row #>> ''{extracted_identifiers,inboundEmailMessageId}''
+            and coalesce(d.row ->> ''inbound_email_message_id'', i.id::text) = i.id::text
+            and case when u.source_message_id is null then u.environment is null and d.row ->> ''inbound_email_message_id'' is not null
+              else m.id is not null and u.environment is not distinct from i.environment end
+            and (i.company_id is null or u.status = ''resolved'')
+            and d.row ->> ''issue_type'' = ''inbound_mail_processing_blocked''
+            and d.row ->> ''message_family'' = ''OTHER'' and d.row ->> ''message_code'' = ''OTHER''
+            and case when jsonb_typeof(d.row -> ''extracted_identifiers'') = ''object''
+              then (d.row -> ''extracted_identifiers'') - array[''inboundEmailMessageId'', ''validationReport'', ''responseRisk''] = ''{}''::jsonb end
+            and case coalesce(jsonb_typeof(d.row #> ''{extracted_identifiers,validationReport}''), ''absent'') when ''absent'' then true
+              when ''object'' then (d.row #> ''{extracted_identifiers,validationReport}'') - $3 = ''{}''::jsonb end
+            and not exists (
+              select 1 from jsonb_each(d.row) f
+              where f.value not in (''null''::jsonb, ''false''::jsonb, ''{}''::jsonb, ''[]''::jsonb) and f.key !~ ''_(status|at)$''
+                and f.key not in (''id'', ''source_message_id'', ''inbound_email_message_id'', ''environment'', ''issue_type'', ''severity'', ''status'', ''reason'',
+                  ''message_family'', ''message_code'', ''raw_message_type'', ''extracted_identifiers'', ''assigned_to'', ''created_by'', ''resolved_by'')))'
+        into v_count using v_technical_originals, v_unreadable_mails, v_report_keys;
     else
       execute format('select count(*) from public.%I where company_id is null', v_row.relname)
         into v_count;

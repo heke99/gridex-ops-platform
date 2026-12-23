@@ -4,6 +4,7 @@ import { requireAdminPageKeyAccess, requirePlatformAdminAccess } from '@/lib/adm
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { supabaseService } from '@/lib/supabase/service'
+import { countUnattributedItems } from '@/lib/ediel/operations/unattributedNotices'
 import { getEdielOperationsEngineStatus } from '@/lib/ediel/operations/engineStatus'
 import {
   buildEdielControlTowerOperationsSummary,
@@ -237,6 +238,7 @@ export default async function EdielControlTowerPage({ searchParams }: {
     negativeAperaks,
     duplicateBlocked,
     unresolvedEdielItems,
+    unattributedItems,
     outboundQueued,
     unresolvedRoutes,
     recentMessages,
@@ -253,6 +255,7 @@ export default async function EdielControlTowerPage({ searchParams }: {
     safeCount('ediel_messages', companyId, [{ column: 'ack_outcome', op: 'in', value: ['negative', 'rejected'] }]),
     safeCount('ediel_messages', companyId, [{ column: 'dedupe_status', op: 'in', value: ['duplicate', 'blocked'] }]),
     safeCount('ediel_unresolved_items', companyId, [{ column: 'status', op: 'in', value: ['open', 'manual_review'] }]),
+    countUnattributedItems().catch(() => null),
     safeCount('ediel_messages', companyId, [{ column: 'direction', value: 'outbound' }, { column: 'status', op: 'in', value: ['queued', 'prepared'] }]),
     safeCount('outbound_requests', companyId, [{ column: 'channel_type', value: 'unresolved' }]),
     safeRows<EdielMessageRow>(
@@ -327,6 +330,7 @@ export default async function EdielControlTowerPage({ searchParams }: {
           <StatCard label="Negativa APERAK" value={negativeAperaks} tone={negativeAperaks > 0 ? 'warning' : 'success'} />
           <StatCard label="Dubblett/blockerat" value={duplicateBlocked} tone={duplicateBlocked > 0 ? 'warning' : 'success'} />
           <StatCard label="Oupplösta Ediel" value={unresolvedEdielItems} href="/admin/ediel/unresolved" tone={unresolvedEdielItems > 0 ? 'danger' : 'success'} />
+          <StatCard label="Ärenden utan bolag" value={unattributedItems ?? 'Okänt'} href="/admin/ediel/unresolved" tone={unattributedItems === null ? 'info' : unattributedItems > 0 ? 'danger' : 'success'} />
           <StatCard label="Outbound köad" value={outboundQueued} href="/admin/ediel/messages?direction=outbound" tone={outboundQueued > 0 ? 'warning' : 'success'} />
           <StatCard label="Outbound saknar route" value={unresolvedRoutes} href="/admin/outbound/unresolved" tone={unresolvedRoutes > 0 ? 'danger' : 'success'} />
           <StatCard

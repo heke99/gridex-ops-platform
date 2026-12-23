@@ -1,6 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { ApiInputError } from '@/lib/api/strictRequest'
-import { parseCanonicalEdielPayload } from '@/lib/ediel/core/canonicalMessage'
+import { parseCanonicalEdielPayload, UNREADABLE_MAIL_NOT_EDIEL } from '@/lib/ediel/core/canonicalMessage'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { canonicalUtiltsProfileForMessage } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 import {canonicalUtiltsTransactions} from '@/lib/ediel/utilts/canonicalObservationScope'
@@ -168,6 +168,9 @@ export async function evaluateInboundEdielRequest(input: {
 }) {
   if (!input.companyId?.trim()) throw new ApiInputError('Ett behörighetskontrollerat bolag krävs.', 'inbound_company_required', 403)
   const message = await loadMessage(input.messageId, input.companyId)
+  if (String(message.message_standard) === 'email') {
+    throw new ApiInputError('Raden är ett mejl som mottagningen inte kunde läsa in, inte ett Ediel-meddelande.', UNREADABLE_MAIL_NOT_EDIEL, 422)
+  }
   const canonical = parseCanonicalEdielPayload({
     rawPayload: message.raw_payload,
     direction: message.direction,

@@ -115115,6 +115115,10 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_ediel_source_decided_without_zero_rule_v1: {
+        Args: { p_payload_sha256: string; p_source_message_id: string }
+        Returns: boolean
+      }
       gridex_ediel_split_interchange_child_v1: {
         Args: {
           p_company_id: string
