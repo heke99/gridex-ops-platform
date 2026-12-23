@@ -22,7 +22,6 @@ vi.mock('@/lib/cis/db', () => ({ createOutboundRequest: async (input: { sourceId
 vi.mock('@/lib/ediel/flows/shared', () => ({ finalizeOutboundDraft: ports.finalize, queuePreparedEdielMessage: ports.queue }))
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: ports.message }))
 vi.mock('@/lib/customers/dataTasks', () => ({ createCustomerDataTask: ports.task }))
-vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: vi.fn(() => { throw Error('unexpected tenant mutation') }) }))
 
 import { prepareAndQueueServicePermissionZ13, prepareAndQueueServicePermissionZ18 } from '@/lib/ediel/flows/prodatServicePermission'
 import { loadRecoveryReportingValidationContext } from '@/lib/ediel/recovery/reportingContext'

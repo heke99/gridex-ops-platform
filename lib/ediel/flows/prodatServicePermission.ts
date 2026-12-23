@@ -1,5 +1,6 @@
 import { generateEdielInterchangeReference, generateEdielTransactionReference } from '@/lib/ediel/core/referenceGenerator'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { createOutboundRequest } from '@/lib/cis/db'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
 import { coordinateEdielServicePermission,resolveEdielServicePermissionCommand } from '@/lib/ediel/services/commands'
@@ -59,27 +60,26 @@ const isAnswered = (status: unknown) => (Z13_ANSWERED_STATUSES as readonly unkno
 /** Uppdragets egna anläggningar och de som varje tidigare begäran omfattade utan att de godkändes. */
 async function requestedSites(input: { companyId: string; assignmentId: string }, prior: { permissionId: string; answered: boolean }[]): Promise<{ wanted: string[] | null; covered: Map<string, Set<string>> }> {
   const covered = new Map<string, Set<string>>(), permissionIds = prior.map(row => row.permissionId)
-  const { data: links, error } = await supabaseService.from('ediel_assignment_permission_links').select('permission_id,assignment_id')
-    .eq('company_id', input.companyId).in('permission_id', permissionIds)
+  const { data: linkRows, error } = await tenantSelect(input.companyId, 'ediel_assignment_permission_links', 'permission_id,assignment_id').in('permission_id', permissionIds)
   if (error) throw error
-  if (!links?.length) return { wanted: null, covered }
-  const { data: assignments, error: assignmentError } = await supabaseService.from('ediel_service_assignments').select('id,object_ids')
-    .eq('company_id', input.companyId).in('id', [...new Set([input.assignmentId, ...links.map(link => link.assignment_id)])])
+  const links = (linkRows ?? []) as { permission_id: string; assignment_id: string }[]
+  if (!links.length) return { wanted: null, covered }
+  const { data: assignments, error: assignmentError } = await tenantSelect(input.companyId, 'ediel_service_assignments', 'id,object_ids').in('id', [...new Set([input.assignmentId, ...links.map(link => link.assignment_id)])])
   if (assignmentError) throw assignmentError
-  const sites = new Map((assignments ?? []).map(row => [row.id, row.object_ids]))
+  const sites = new Map(((assignments ?? []) as { id: string; object_ids: string[] | null }[]).map(row => [row.id, row.object_ids]))
   for (const link of links) {
     const own = sites.get(link.assignment_id)
     if (own) covered.set(link.permission_id, new Set([...(covered.get(link.permission_id) ?? []), ...own]))
   }
   const answered = prior.filter(row => row.answered).map(row => row.permissionId)
   if (answered.length) {
-    const { data: approved, error: approvedError } = await supabaseService.from('metering_permission_sites').select('metering_permission_id,facility_id,status')
-      .eq('company_id', input.companyId).in('metering_permission_id', answered)
+    const { data: siteRows, error: approvedError } = await tenantSelect(input.companyId, 'metering_permission_sites', 'metering_permission_id,facility_id,status').in('metering_permission_id', answered)
     if (approvedError) throw approvedError
+    const approved = (siteRows ?? []) as { metering_permission_id: string; facility_id: string | null; status: string }[]
     // En anläggning som senare har upphört var godkänd.
-    for (const site of approved ?? []) if (site.facility_id && !['pending', 'rejected'].includes(site.status)) covered.get(site.metering_permission_id)?.delete(site.facility_id)
+    for (const site of approved) if (site.facility_id && !['pending', 'rejected'].includes(site.status)) covered.get(site.metering_permission_id)?.delete(site.facility_id)
     // Utan en enda sparad anläggning går det inte att säga vad som godkändes.
-    for (const id of answered) if (!approved?.some(site => site.metering_permission_id === id)) covered.delete(id)
+    for (const id of answered) if (!approved.some(site => site.metering_permission_id === id)) covered.delete(id)
   }
   return { wanted: sites.get(input.assignmentId) ?? null, covered }
 }
@@ -90,10 +90,9 @@ async function terminationKey(basis: ServicePermissionOriginBasis): Promise<stri
   const end = basis.objects[0]?.permissionEnd
   if (!end) throw new Error('ediel_permission_origin_result_invalid')
   const cycle = `service-permission:${basis.permissionId}:Z18:${basis.evidenceId}:${basis.permissionStateVersion}`
-  const { data: undated, error } = await supabaseService.from('ediel_message_intents').select('payload')
-    .eq('company_id', basis.companyId).eq('environment', basis.environment).eq('idempotency_key', cycle).maybeSingle()
+  const { data: undated, error } = await tenantSelect(basis.companyId, 'ediel_message_intents', 'payload').eq('environment', basis.environment).eq('idempotency_key', cycle).maybeSingle()
   if (error) throw error
-  const source = (undated?.payload as { sourcePermissionBasis?: Partial<ServicePermissionOriginBasis> } | null | undefined)?.sourcePermissionBasis
+  const source = (undated as { payload: { sourcePermissionBasis?: Partial<ServicePermissionOriginBasis> } | null } | null)?.payload?.sourcePermissionBasis
   return source?.objects?.[0]?.permissionEnd === end ? cycle : `${cycle}:${stockholmDateForInstant(new Date(end))}`
 }
 
