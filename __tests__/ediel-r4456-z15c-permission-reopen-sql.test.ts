@@ -976,6 +976,106 @@ describe('ett Z13VH som en handläggare har stängt hos oss', () => {
     expect(await close(permission)).toEqual({ status: 'held', missing: ['history_delivery_end_received'] })
     expect(await rows(permission)).toEqual({ closures: 0, ended: 1, z15: 1 })
   })
+  describe('ett Z15VH som har kommit men inte är infört', () => {
+    const objects = (permission: Permission, points = permission.points): Own[] => points.map(point => ({ point, reason: 'S18', end: permission.end, status: 'A75', permissionEnd: ENDING, endReason: 'B77' }))
+    const arrives = (permission: Permission, own = objects(permission)) => inbound('Z15', permission, own)
+    const REFUSED = { status: 'held', missing: ['history_delivery_end_unhandled'] }
+    const states = async (permission: Permission, company = permission.company) => (await asService<{ r: Record<string, unknown>[] }>('select public.ediel_history_permission_states_v1($1,$2) r', [company, [permission.id]]))[0].r
+    /** Vår egen kvittens på det mottagna meddelandet, så som sändvägen sparar den. */
+    async function answered(source: string, own: { outcome?: string, scope?: string, reference?: string, status?: string, family?: string, company?: string } = {}) {
+      const ack = randomUUID(), company = own.company ?? A, sent = (own.status ?? 'sent') === 'sent', family = own.family ?? 'APERAK', outcome = own.outcome ?? 'negative'
+      await seed(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,message_sent_at,related_message_id,ack_outcome,transaction_reference) values($1,$2,'test','outbound',$3,$3,'svar',$4,$5,$6,$7,$8)`,
+        [ack, company, family, own.status ?? 'sent', sent ? new Date() : null, source, outcome, ack])
+      if (family === 'APERAK') await seed(`insert into gridex_ediel_ack_guide.outbound_prodat_scopes(company_id,environment,source_message_id,source_payload_sha256,scope_kind,scope_reference,physical_source_reference,outcome,ack_message_id,ack_payload_sha256)
+        select $1,'test',m.id,encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex'),$2,$3,'{}',$4,$5,$6 from ediel_messages m where m.id=$7`, [company, own.scope ?? 'message', own.reference ?? 'DOC', outcome, ack, hash('svar'), source])
+    }
+    const firstLine = async (message: string, index = 0) => (await query<{ l: string }>(`select gridex_received_sources.permission_partition_wire_v1(raw_payload)#>>array['objects',$2::text,'firstLineIndex'] l from ediel_messages where id=$1`, [message, String(index)]))[0].l
+
+    it('stängningen nekas, sidan får meddelandet, och efter införandet är slutbeskedet mottaget', async () => {
+      const permission = await openPermission(VH)
+      await consent(permission)
+      const message = await arrives(permission)
+      expect(await close(permission)).toEqual(REFUSED)
+      expect(await states(permission)).toEqual([{ permissionId: permission.id, closure: null, approved: true, ended: false, partlyEnded: false, unhandledEnds: [{ messageId: message, receivedAt: expect.any(String) }] }])
+      expect((await rows(permission)).closures).toBe(0)
+      expect(await apply(message)).toMatchObject({ applied: true })
+      expect(await close(permission)).toEqual({ status: 'held', missing: ['history_delivery_end_received'] })
+      expect(await states(permission)).toMatchObject([{ ended: true, unhandledEnds: [] }])
+    })
+    it.each([
+      ['hela meddelandet är avvisat', async (message: string) => answered(message)],
+      ['anläggningen är avvisad', async (message: string) => answered(message, { scope: 'object', reference: await firstLine(message) })],
+      ['filen är avvisad för syntaxen', async (message: string) => answered(message, { family: 'CONTRL' })],
+    ])('%s med en sänd negativ kvittens: stängningen går', async (_name, answer) => {
+      const permission = await openPermission(VH)
+      await consent(permission)
+      await answer(await arrives(permission))
+      expect(await states(permission)).toMatchObject([{ unhandledEnds: [] }])
+      expect(await close(permission)).toMatchObject({ status: 'closed_locally' })
+    })
+    it.each([
+      ['den negativa kvittensen är inte sänd', async (message: string) => answered(message, { status: 'queued' })],
+      ['bara en annan rad är avvisad', async (message: string) => answered(message, { scope: 'object', reference: '9999' })],
+      ['kvittensen är positiv men inget är infört', async (message: string) => answered(message, { outcome: 'positive' })],
+      ['syntaxsvaret är positivt', async (message: string) => answered(message, { family: 'CONTRL', outcome: 'positive' })],
+      ['kvittensen hör till ett annat bolag', async (message: string) => answered(message, { company: B })],
+    ])('%s: stängningen nekas', async (_name, answer) => {
+      const permission = await openPermission(VH)
+      await consent(permission)
+      await answer(await arrives(permission))
+      expect(await close(permission)).toEqual(REFUSED)
+    })
+    it('samma avvisade fil igen hindrar inte, men en ny fil gör det', async () => {
+      const permission = await openPermission(VH)
+      await consent(permission)
+      const message = await arrives(permission)
+      await answered(message)
+      await seed(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,customer_id) select gen_random_uuid(),company_id,environment,direction,message_family,message_code,raw_payload,status,customer_id from ediel_messages where id=$1`, [message])
+      expect(await states(permission)).toMatchObject([{ unhandledEnds: [] }])
+      await arrives(permission)
+      expect(await close(permission)).toEqual(REFUSED)
+    })
+    it('två anläggningar, bara den ena avvisad: den andra hindrar', async () => {
+      const permission = await openPermission({ ...VH, points: 2 })
+      await consent(permission)
+      const message = await arrives(permission)
+      await answered(message, { scope: 'object', reference: await firstLine(message, 0) })
+      expect(await close(permission)).toEqual(REFUSED)
+      await answered(message, { scope: 'object', reference: await firstLine(message, 1) })
+      expect(await close(permission)).toMatchObject({ status: 'closed_locally' })
+    })
+    it.each<[string, (permission: Permission) => Promise<unknown>]>([
+      ['ett annat ärende', permission => arrives({ ...permission, li: `LI-${++serial}` })],
+      ['en annan anläggning', permission => arrives(permission, objects(permission, ['735999000099999999']))],
+      ['ett annat bolag', permission => arrives({ ...permission, company: B })],
+      ['ett återtaget avslut', permission => arrives(permission, objects(permission).map(own => ({ ...own, reason: 'Z24' })))],
+      ['en annan miljö', async permission => { await seed(`update ediel_messages set environment='production' where id=$1`, [await arrives(permission)]) }],
+    ])('%s hindrar inte', async (_name, other) => {
+      const permission = await openPermission(VH)
+      await consent(permission)
+      await other(permission)
+      expect(await close(permission)).toMatchObject({ status: 'closed_locally' })
+    })
+    it('läget är bara det egna bolagets och bara servern får läsa det', async () => {
+      const permission = await openPermission(VH)
+      await arrives(permission)
+      expect(await states(permission, B)).toEqual([])
+      expect(await query(`select r,f from unnest(array['anon','authenticated','service_role']) r, unnest(array['public.ediel_history_permission_states_v1(uuid,uuid[])','gridex_service_permission.unhandled_history_ends_v1(uuid,uuid)']) f where has_function_privilege(r,f,'execute')`))
+        .toEqual([{ r: 'service_role', f: 'public.ediel_history_permission_states_v1(uuid,uuid[])' }])
+    })
+    it('efter stängningen: ett nytt slutbesked syns, och när det är infört är tillståndet avslutat', async () => {
+      const permission = await openPermission({ ...VH, points: 2 })
+      await consent(permission)
+      await close(permission)
+      const closure = { reason: 'Z15VH har inte kommit.', closedAt: expect.any(String), awaitingAnswer: false }
+      expect((await ends(permission, [permission.points[0]], ENDING, 'B77')).result).toMatchObject({ applied: true })
+      expect(await states(permission)).toMatchObject([{ closure, ended: false, partlyEnded: true, unhandledEnds: [] }])
+      const message = await arrives(permission, objects(permission, [permission.points[1]]))
+      expect(await states(permission)).toMatchObject([{ closure, unhandledEnds: [{ messageId: message }] }])
+      await apply(message)
+      expect(await states(permission)).toMatchObject([{ closure, ended: true, partlyEnded: false, unhandledEnds: [] }])
+    })
+  })
   it('Z15C efter ett sent Z15VH öppnar historiken igen, även när vi har stängt', async () => {
     const permission = await openPermission(VH)
     await consent(permission)

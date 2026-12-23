@@ -4,6 +4,8 @@
 --   ändras inte, så ett Z14VH, Z15VH eller Z15C som kommer senare hanteras precis som annars.
 -- * Det enda som ändras är att tillståndet inte längre hindrar ett nytt Z13VH och inte återanvänds.
 --   Vänteregeln på 21 dagar för en begäran som inte har godkänts gäller fortfarande.
+-- * Har ett Z15VH kommit men inte införts nekas stängningen. Det mottagna meddelandet ska hanteras först.
+--   Ett Z15VH som vi har avvisat med en sänd negativ kvittens hindrar inte.
 -- * Regelverket anger ingen tid för när ett Z15VH ska räknas som uteblivet. Handläggaren avgör.
 --   Inget stängs automatiskt.
 SET lock_timeout = '5s';
@@ -14,6 +16,8 @@ CREATE TABLE IF NOT EXISTS public.ediel_history_permission_local_closures (
   reason text NOT NULL CHECK (reason = btrim(reason) AND length(reason) BETWEEN 3 AND 1000),
   closed_by uuid NOT NULL,
   closed_at timestamptz NOT NULL DEFAULT now(),
+  -- Sant när nätföretaget inte hade svarat på begäran vid stängningen.
+  awaiting_answer boolean NOT NULL,
   FOREIGN KEY (company_id, permission_id) REFERENCES public.metering_permissions (company_id, id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS ediel_history_permission_local_closures_company_idx ON public.ediel_history_permission_local_closures (company_id, permission_id);
@@ -88,12 +92,12 @@ $new$],
  RETURN result;$new$],
     -- 5. Uppgiften när en begäran för hand hålls.
     ARRAY['gridex_service_administration.manual_hold_v1(uuid,uuid,uuid,jsonb,jsonb)',
-      'f756c554f46139cfc15892ac68914668a372f467a2d5defbd9427299b775b874', 'a9915ef0dab43d445c2b7617694c6ea905b1c457cc3ff8826c8b95ad36ed9c88',
+      'f756c554f46139cfc15892ac68914668a372f467a2d5defbd9427299b775b874', 'a8e962b37069febacdc38d6a36eda5658998a9ce5ed9cd987593eb0824d22c43',
       $old$THEN 'Godkänt: be nätföretaget sända Z15VH när historiken är levererad.'
        ELSE 'Godkänt: avsluta tillståndet med Z18V först, om det inte längre behövs.' END END) INTO existing,advice$old$,
       $new$THEN 'Godkänt: be nätföretaget sända Z15VH när historiken är levererad.'
        ELSE 'Godkänt: avsluta tillståndet med Z18V först, om det inte längre behövs.' END END,
-      CASE a.mode WHEN 'VH' THEN 'Kommer inget Z15VH kan ni stänga tillståndet hos er och ange orsaken. Då kan ett nytt Z13VH skickas. Nätföretagets tillstånd avslutas inte av det.' END,
+      CASE a.mode WHEN 'VH' THEN 'Kommer inget Z15VH kan ni stänga tillståndet hos er och ange orsaken. Då kan ett nytt Z13VH skickas, men har den förra begäran inte besvarats tidigast dag 22. Nätföretagets tillstånd avslutas inte av det.' END,
       -- Ett tillstånd gäller bara för det ändamål som det begärdes för.
       CASE WHEN bool_or(NOT EXISTS(SELECT FROM public.ediel_assignment_permission_links l JOIN public.ediel_service_assignments b ON b.company_id=l.company_id AND b.id=l.assignment_id
         WHERE l.company_id=c AND l.permission_id=q.id AND b.purpose=a.purpose)) THEN 'Tillståndet kan inte användas för det här uppdraget, eftersom ändamålet är ett annat.' END) INTO existing,advice$new$],
@@ -101,7 +105,7 @@ $new$],
       $old$  ELSIF missing ? 'permission_termination_not_reached' THEN$old$,
       $new$  ELSIF missing ? 'history_permission_closed_locally' THEN
    v_title:='Tillståndet är stängt hos er';
-   v_description:='En handläggare har stängt tillståndet hos er, så det används inte för en ny begäran. Registrera ett nytt uppdrag om ett nytt Z13VH ska skickas. Stängningen gäller bara hos er: nätföretagets tillstånd är inte avslutat.';
+   v_description:='En handläggare har stängt tillståndet hos er, så det används inte för en ny begäran. Registrera ett nytt uppdrag om ett nytt Z13VH ska skickas. Stängningen gäller bara hos er och avslutar inte nätföretagets tillstånd.';
   ELSIF missing ? 'permission_termination_not_reached' THEN$new$]
   ];
   function_id pg_catalog.regprocedure;
@@ -147,8 +151,77 @@ BEGIN
 END
 $migration$;
 
--- Stängningen. Samma lås i samma ordning som de andra tillståndskommandona, så ett Z15VH som kommer
--- samtidigt är antingen helt infört före kontrollen eller hanteras efter stängningen.
+-- Mottagna Z15VH för samma bolag, ärende och anläggning som varken är införda eller slutgiltigt avvisade.
+-- Prövas per anläggning, eftersom samma meddelande kan vara infört för en och avvisat för en annan.
+-- Samma meddelande som har kommit två gånger räknas som ett: innehållets summa avgör.
+CREATE OR REPLACE FUNCTION gridex_service_permission.unhandled_history_ends_v1(p_company_id uuid, p_permission_id uuid)
+RETURNS TABLE (message_id uuid, received_at timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path TO 'pg_catalog'
+AS $function$
+  WITH permission AS MATERIALIZED (
+    SELECT p.id, p.rff_li_reference AS li, z.environment, gridex_received_sources.permission_partition_wire_v1(z.raw_payload) AS request
+    FROM public.metering_permissions p
+    JOIN public.ediel_messages z ON z.company_id = p.company_id AND z.id = coalesce(p.source_z13_message_id, p.outbound_z13_message_id)
+    WHERE p.company_id = p_company_id AND p.id = p_permission_id AND nullif(p.rff_li_reference, '') IS NOT NULL
+  ), received AS MATERIALIZED (
+    SELECT m.id, coalesce(m.message_received_at, m.created_at) AS received_at, m.raw_payload, encode(sha256(convert_to(m.raw_payload, 'UTF8')), 'hex') AS payload_hash
+    FROM permission p JOIN public.ediel_messages m ON m.company_id = p_company_id AND m.environment = p.environment
+      AND m.direction = 'inbound' AND m.message_family = 'PRODAT' AND m.message_code = 'Z15'
+    -- Bara originalen som kan bära ärendets referens tolkas. Tecken som skrivs om i filen får inte sålla bort något.
+    WHERE p.li ~ '[^A-Za-z0-9 _./-]' OR position(p.li IN m.raw_payload) > 0
+  )
+  SELECT m.id, m.received_at FROM permission p CROSS JOIN received m
+  WHERE EXISTS (
+    SELECT FROM jsonb_array_elements(gridex_received_sources.permission_partition_wire_v1(m.raw_payload) -> 'objects') o
+    WHERE o ->> 'li' = p.li AND o ->> 'reason' = 'S18'
+      AND (EXISTS (SELECT FROM public.metering_permission_sites s WHERE s.company_id = p_company_id AND s.metering_permission_id = p.id AND s.facility_id = o ->> 'point')
+        OR EXISTS (SELECT FROM jsonb_array_elements(p.request -> 'objects') w WHERE w ->> 'li' = p.li AND (w ->> 'point' IS NULL OR w ->> 'point' = o ->> 'point')))
+      AND NOT EXISTS (SELECT FROM gridex_received_sources.permission_transitions t
+        WHERE t.company_id = p_company_id AND t.permission_id = p.id AND t.payload_hash = m.payload_hash)
+      AND NOT EXISTS (SELECT FROM gridex_received_sources.permission_effect_receipts e CROSS JOIN jsonb_array_elements(e.object_scopes) scope
+        WHERE e.company_id = p_company_id AND e.permission_id = p.id AND e.payload_hash = m.payload_hash
+          AND scope #> '{registers,0,segmentIndex}' = o -> 'firstLineIndex')
+      -- En negativ kvittens räknas först när den är sänd. Dess omfattning kan inte ändras efteråt.
+      AND NOT EXISTS (SELECT FROM gridex_ediel_ack_guide.outbound_prodat_scopes r
+        JOIN public.ediel_messages a ON a.id = r.ack_message_id AND a.company_id = r.company_id
+        WHERE r.company_id = p_company_id AND r.environment = p.environment AND r.source_payload_sha256 = m.payload_hash AND r.outcome = 'negative'
+          AND (r.scope_kind = 'message' OR r.scope_reference = o ->> 'firstLineIndex')
+          AND a.direction = 'outbound' AND a.message_sent_at IS NOT NULL AND a.status IN ('sent', 'provider_accepted', 'delivered', 'acknowledged')))
+    AND NOT EXISTS (SELECT FROM public.ediel_messages a WHERE a.company_id = p_company_id AND a.environment = p.environment AND a.related_message_id = m.id
+      AND a.direction = 'outbound' AND a.message_family = 'CONTRL' AND a.ack_outcome = 'negative'
+      AND a.message_sent_at IS NOT NULL AND a.status IN ('sent', 'provider_accepted', 'delivered', 'acknowledged'))
+  ORDER BY m.received_at, m.id
+$function$;
+REVOKE ALL ON FUNCTION gridex_service_permission.unhandled_history_ends_v1(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Det sidan visar om historiktillstånden: stängningen hos oss, vad nätföretaget har gjort och ohanterade Z15VH.
+CREATE OR REPLACE FUNCTION public.ediel_history_permission_states_v1(p_company_id uuid, p_permission_ids uuid[]) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path TO 'pg_catalog'
+AS $function$
+BEGIN
+  IF current_setting('role', true) IS DISTINCT FROM 'service_role' AND session_user <> 'service_role' THEN
+    RAISE EXCEPTION 'ediel_service_manual_service_required' USING ERRCODE = '42501';
+  END IF;
+  IF p_company_id IS NULL OR p_permission_ids IS NULL OR cardinality(p_permission_ids) > 100 THEN RAISE EXCEPTION 'ediel_history_permission_states_invalid' USING ERRCODE = '22023'; END IF;
+  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('permissionId', p.id,
+      'closure', CASE WHEN x.permission_id IS NOT NULL THEN jsonb_build_object('reason', x.reason, 'closedAt', x.closed_at, 'awaitingAnswer', x.awaiting_answer) END,
+      'approved', p.status IN ('approved', 'partially_approved', 'active'),
+      'ended', p.status = 'ended', 'partlyEnded', p.status <> 'ended' AND s.ended,
+      'unhandledEnds', (SELECT coalesce(jsonb_agg(jsonb_build_object('messageId', u.message_id, 'receivedAt', u.received_at) ORDER BY u.received_at, u.message_id), '[]')
+        FROM gridex_service_permission.unhandled_history_ends_v1(p.company_id, p.id) u)) ORDER BY p.id), '[]')
+    FROM public.metering_permissions p
+    LEFT JOIN public.ediel_history_permission_local_closures x ON x.company_id = p.company_id AND x.permission_id = p.id
+    CROSS JOIN LATERAL (SELECT coalesce(bool_or(i.permission_end_at IS NOT NULL), false) AS ended FROM public.metering_permission_sites i
+      WHERE i.company_id = p.company_id AND i.metering_permission_id = p.id) s
+    WHERE p.company_id = p_company_id AND p.id = ANY (p_permission_ids));
+END $function$;
+REVOKE ALL ON FUNCTION public.ediel_history_permission_states_v1(uuid, uuid[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ediel_history_permission_states_v1(uuid, uuid[]) TO service_role;
+
+-- Stängningen. Samma lås i samma ordning som de andra tillståndskommandona. Ett Z15VH som finns hos oss när
+-- låset är taget är antingen infört eller nekar stängningen. Ett som kommer senare tas emot som vanligt.
 CREATE OR REPLACE FUNCTION public.ediel_close_history_permission_locally_v1(p_company_id uuid, p_actor_user_id uuid, p_permission_id uuid, p_reason text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path TO 'pg_catalog'
@@ -200,8 +273,12 @@ BEGIN
     RETURN jsonb_build_object('status', 'held', 'missing', ARRAY['history_request_not_sent']);
   END IF;
 
-  INSERT INTO public.ediel_history_permission_local_closures (permission_id, company_id, reason, closed_by)
-    VALUES (p.id, p_company_id, v_reason, p_actor_user_id) RETURNING * INTO x;
+  IF EXISTS (SELECT FROM gridex_service_permission.unhandled_history_ends_v1(p_company_id, p.id)) THEN
+    RETURN jsonb_build_object('status', 'held', 'missing', ARRAY['history_delivery_end_unhandled']);
+  END IF;
+
+  INSERT INTO public.ediel_history_permission_local_closures (permission_id, company_id, reason, closed_by, awaiting_answer)
+    VALUES (p.id, p_company_id, v_reason, p_actor_user_id, v_waiting) RETURNING * INTO x;
   INSERT INTO public.audit_logs (company_id, actor_user_id, actor_type, entity_type, entity_id, action, new_values, metadata)
     VALUES (p_company_id, p_actor_user_id, 'user', 'metering_permission', p.id::text, 'ediel_history_permission_closed_locally',
       jsonb_build_object('closedLocally', true), jsonb_build_object('reason', x.reason, 'closedAt', x.closed_at, 'messageSent', false, 'marketPermissionEnded', false));
