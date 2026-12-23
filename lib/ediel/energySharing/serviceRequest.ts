@@ -74,9 +74,7 @@ export async function runEnergySharingStartDay(deps: EnergySharingStartDayDeps, 
 
 /** Cron-ingången. */
 export async function runDefaultEnergySharingStartDay(environments: readonly ('test' | 'production')[]) {
-  const [{ supabaseService }, { configuredEdielAutomationActorId }, { prepareAndQueueServicePermissionZ13 }] = await Promise.all([
-    import('@/lib/supabase/service'), import('@/lib/ediel/automationActor'), import('@/lib/ediel/flows/prodatServicePermission'),
-  ])
+  const [{ supabaseService }, { configuredEdielAutomationActorId }] = await Promise.all([import('@/lib/supabase/service'), import('@/lib/ediel/automationActor')])
   return runEnergySharingStartDay({
     actorUserId: () => { try { return configuredEdielAutomationActorId() } catch { return null } },
     listDue: async environment => {
@@ -84,6 +82,7 @@ export async function runDefaultEnergySharingStartDay(environments: readonly ('t
       if (error) throw error
       return (data ?? []) as unknown as DueEnergySharingRequest[]
     },
-    request: prepareAndQueueServicePermissionZ13,
+    // Flödet laddas först när det finns något att sända.
+    request: async input => (await import('@/lib/ediel/flows/prodatServicePermission')).prepareAndQueueServicePermissionZ13(input),
   }, environments)
 }
