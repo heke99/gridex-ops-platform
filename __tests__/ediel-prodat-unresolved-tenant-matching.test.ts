@@ -129,10 +129,15 @@ for (const alphabet of alphabets) describe(`real PRODAT staging tenant boundary 
     expectUnbound(await stage(row(null, payload)))
   })
 
-  it('still stops a malformed register chain before any database access', async () => {
-    const payload = raw([line('1', 'POINT', '1'), qty('10'), line('2', 'POINT', '1'), qty('20')], 'Z04', alphabet)
+  it('still stops a wrong LIN sequence (314) before any database access', async () => {
+    const payload = raw([line('1', 'POINT', '1'), qty('10'), line('3', 'POINT', '2'), qty('20')], 'Z04', alphabet)
     await expect(stage(row(null, payload))).rejects.toThrow('PRODAT_REGISTER_STRUCTURE_INVALID')
     expect(db.from).not.toHaveBeenCalled(); expect(db.event).not.toHaveBeenCalled()
+  })
+
+  it('GR.15: a repeated register number (258) does not stop the case and never binds a tenant', async () => {
+    const payload = raw([line('1', 'POINT', '1'), qty('10'), line('2', 'POINT', '1'), qty('20')], 'Z04', alphabet)
+    expectUnbound(await stage(row(null, payload)))
   })
 
   it('still rejects real malformed wire rather than bypassing parsing for unresolved tenants', async () => {
