@@ -1,9 +1,11 @@
 {
- "sha": "744cb50ef73ca7b7c70457e9f2d273f21b44dddd",
+ "sha": "5044ddf0a2b17ee6b26ee400ac8548b4791ecd91",
  "shards": 1,
  "typecheck": false,
  "files": [],
  "native": [
-  "scripts/ediel-registered-rescission-native.test.ts"
+  "scripts/ediel-at-z04a-assigned-supply-native.test.ts",
+  "scripts/ediel-at-z04d-production-native.test.ts",
+  "scripts/ediel-z04-ack-native.test.ts"
  ]
 }
