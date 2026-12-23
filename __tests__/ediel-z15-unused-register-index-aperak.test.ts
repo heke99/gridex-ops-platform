@@ -39,7 +39,7 @@ describe('APERAK for a received Z15 with an unused register index', () => {
       ['1:1 on two installations', [['1', '1'], ['1', '1']]], ['1:1 on the second installation only', [null, ['1', '1']]],
     ] as [string, (string[] | null)[]][])('is accepted and answered positively with %s', (_case, c829) => {
       const source = message(reason, c829), decision = resolveCanonicalRuntimeDecision(source)
-      expect(decision.issues.filter(issue => issue.blocking)).toEqual([])
+      expect(decision.issues.filter(issue => issue.severity === 'error')).toEqual([])
       expect(decision.applicationDecision).toBe('accepted')
       const own = answer(source.raw_payload!, 'positive'), segments = own.render()
       expect(segments.find(segment => segment.startsWith('BGM'))).toMatch(/\+34(\+|$)/)
