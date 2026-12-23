@@ -23,7 +23,7 @@ const SPRAK = ['en_US.UTF-8', 'sv_SE.UTF-8']
 // S-läget: Z13-UPPREPNING-FRIST omfattar Z13S (scope.varianter); bara regelns scope ändras.
 // r4456 NY.68, R5.18: ny regel AGT-OMTEST-FRIST (nytt aktörstest inom två veckor); inga andra regler ändras.
 // r4456 SV.10, R5.04: ny regel ENERGIDELNING-STARTFONSTER; inga andra regler ändras.
-const FACIT = '659b42d8b995f744b39256a7cdccd4c093c70c96d07d6be2a381b57c96beccbe'
+const FACIT = 'c06ff32cd9bb2c4ca20282cbc5397b9de0af5ab753944f66595907380e1a295d'
 
 type Korning = {
   hash: string

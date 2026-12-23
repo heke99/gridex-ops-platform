@@ -419,6 +419,19 @@ describe('kopplingen', () => {
   it.each([['annan kund', { customer: OTHER_CUSTOMER }], ['annan miljö', { environment: 'production' }], ['historik (VH, S18)', { mode: 'VH' }]] as [string, Own][])('nekas: %s', async (_name, own) => {
     await expect(sharing(own)).rejects.toThrow('energy_sharing_link_scope_mismatch')
   })
+  it('ett ärende för en skyddad kund syns inte och kan inte kopplas av en vanlig medarbetare', async () => {
+    const linked = await sharing(), open = await sharing({ link: false })
+    const read = async () => JSON.stringify(await asUser(A.actor, 'select public.gridex_energy_sharing_link_overview_v1($1) o', [A.company]))
+    const visible = await read()
+    for (const m of [linked, open]) expect(visible).toContain(m.case)
+    await seed(`insert into customer_protected_identities(company_id,customer_id,registered_by) values($1,$2,$3)`, [A.company, A.customer, CLERK])
+    try {
+      const hidden = await read()
+      for (const m of [linked, open]) { expect(hidden).not.toContain(m.case); expect(hidden).not.toContain(m.assignment) }
+      expect(await asUser(A.actor, 'select id from energy_sharing_service_links')).toEqual([])
+      await expect(link(open)).rejects.toThrow('protected_customer_handler_required')
+    } finally { await seed('delete from customer_protected_identities') }
+  })
   it('nekas när anläggningen är en annan, och uppdraget kan då inte väljas på sidan', async () => {
     const a = await sharing({ link: false }), other = await sharing({ link: false })
     await expect(link(a, { case: other.case })).rejects.toThrow('energy_sharing_link_scope_mismatch')

@@ -1,5 +1,6 @@
-// Tillåten start när begäran gäller energidelning (r4456: SV.10, R5.04). Tolkning: kontrollera
-// gränserna när handboken kommer i ny utgåva.
+// Tillåten start när begäran gäller energidelning (r4456: SV.10, R5.04). Tolkning: källan gäller
+// Z13V, och samma fönster används för energidelning. Golvet den 1 januari 2027 är dagen då
+// energidelning i Ediel börjar. Kontrollera gränserna när handboken kommer i ny utgåva.
 // Prövningen görs i lib/ediel/energySharing/startWindow.ts och i databasen med
 // public.gridex_energy_sharing_start_window_v1, som läser samma parametrar. Där tillkommer golvet
 // (params.golv) och nätavtalets start. Utvärderaren `datumfonster` känner bara fran och till.
@@ -43,8 +44,8 @@ export default defineRule({
       sakerhet: 'HÄRLEDD',
       kalla: {
         dokument: 'Elmarknadshandboken; P 26.A r4',
-        avsnitt: 'H 26B §11.3 tryckt s. 201 (PDF 202); P 26.A r4 §2.3 s. 35',
-        citat: 'Samma fönster som för Z13V gäller vid energidelning. Energidelning i Ediel börjar den 1 januari 2027.',
+        avsnitt: 'H 26B §11.3 tryckt s. 201 (PDF 202); P 26.A r4 s. 51',
+        citat: 'H 26B §11.3 tryckt s. 201 (PDF 202): ”Berättigad part skickar PRODAT Z13 med undertyp V med önskat startdatum, som max får vara tre år tillbaka i tiden och som senast dagens datum, eller från elnätsavtalets start om den tiden är kortare.”',
         matrisId: 'V30-TID-KÄLLA-01',
       },
       matrisId: ['V30-TID-KÄLLA-01'],
