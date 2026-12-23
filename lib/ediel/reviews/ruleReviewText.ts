@@ -8,6 +8,8 @@ export const RULE_REVIEW_LABELS: Readonly<Record<string, string>> = {
   M11: 'Preliminära andelstal', M12: 'Slutliga andelstal', M13: 'Rättade slutliga andelstal',
   'NY.44': 'Återtaget avslut av tillstånd (Z15C)',
 }
+/** Rubrik för ett ämne som skiljer sig från regelns vanliga. */
+export const RULE_REVIEW_SUBJECT_LABELS: Readonly<Record<string, string>> = { permission_ending: 'Avslut av tillstånd (Z15)' }
 
 /** Varför prövningen behöver en person. Okända koder visas aldrig. */
 export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
@@ -35,6 +37,13 @@ export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
   z15c_ending_not_matched: 'Nätföretaget har återtagit ett avslut som inte kan knytas till något avslut hos oss. Inget öppnades för anläggningen. Kontrollera uppgifterna med nätföretaget.',
   z15c_repeated: 'Nätföretaget har skickat samma återtagande en gång till. Läget för anläggningen ändrades inte. Kontrollera med nätföretaget varför det skickades igen.',
   z15c_not_applied: 'Nätföretaget har återtagit ett avslut, men det kunde inte genomföras hos oss. Inget öppnades för anläggningen. Kontrollera anläggningens uppgifter och tillståndet.',
+  z15_unexpected_combination: 'Nätföretaget har avslutat med en annan kombination av status och orsak än väntat. Avslutet är registrerat för anläggningen. Kontrollera uppgifterna med nätföretaget.',
+  z15_vh_end_date_differs: 'Nätföretaget har avslutat med ett annat slutdatum än det vi begärde. Avslutet är registrerat för anläggningen. Kontrollera slutdatumet med nätföretaget.',
+  z15_no_own_termination: 'Nätföretaget har avslutat med orsaken att tillståndet är uppsagt (B80), men ingen uppsägning från oss är registrerad som skickad för anläggningen. Avslutet är registrerat. Fråga nätföretaget varför tillståndet avslutades.',
+  z15_no_new_termination: 'Nätföretaget har avslutat med orsaken att tillståndet är uppsagt (B80) efter att ha återtagit ett avslut. Vår senaste uppsägning för anläggningen är från tiden före återtagandet, och ingen ny är registrerad som skickad. Avslutet är registrerat. Fråga nätföretaget varför tillståndet avslutades.',
+  z15_own_termination_rejected: 'Nätföretaget har avslutat med orsaken att tillståndet är uppsagt (B80), men har avvisat vår uppsägning för anläggningen. Avslutet är registrerat. Fråga nätföretaget varför tillståndet avslutades.',
+  z15_own_termination_later: 'Nätföretaget har avslutat med orsaken att tillståndet är uppsagt (B80), men vår uppsägning för anläggningen skickades först efter att avslutet kom in. Avslutet är registrerat. Fråga nätföretaget varför tillståndet avslutades.',
+  z15_not_checked: 'Nätföretaget har avslutat, men det gick inte att kontrollera avslutet mot det vi har skickat. Avslutet är registrerat för anläggningen. Kontrollera uppgifterna mot våra egna meddelanden och fråga nätföretaget om något inte stämmer.',
 }
 
 export const RULE_REVIEW_STATUS_LABELS: Readonly<Record<string, string>> = {
