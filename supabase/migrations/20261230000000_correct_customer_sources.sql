@@ -5,6 +5,7 @@
 --    får vara samma eller senare än den förras. Raderna ändras aldrig; vilken som gäller räknas ut.
 -- 2. En person kan återkalla en version. Det stoppar bara. En äldre version börjar aldrig gälla igen;
 --    det krävs en ny version som två personer har registrerat och godkänt efter återkallelsen.
+--    Ett redan sänt Z03 går fortfarande att återta, med de uppgifter det sändes med.
 -- 3. Nätägaren i en leverans prövas mot varje riktning för sig, så att ett byte av balansansvarig för
 --    produktion inte stoppar förbrukning och tvärtom.
 --
@@ -43,7 +44,17 @@ RETURNS timestamptz LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_
   JOIN gridex_customer_masterdata.signed_declarations n ON (n.company_id, n.customer_id, n.environment) = (d.company_id, d.customer_id, d.environment)
     AND (n.valid_from, n.approved_at) > (d.valid_from, d.approved_at) AND (d.valid_to IS NULL OR n.valid_from < d.valid_to)
   WHERE d.id = p_declaration
-    AND NOT EXISTS (SELECT FROM gridex_customer_masterdata.revocations r WHERE r.declaration_id = n.id AND r.revoked_at < d.approved_at)
+    AND NOT EXISTS (SELECT FROM gridex_customer_masterdata.revocations r WHERE r.declaration_id = n.id)
+$$;
+
+-- Dagen då versionen slutar gälla för att en senare version har återkallats efter att den här godkändes. NULL när ingen har det.
+CREATE FUNCTION gridex_customer_masterdata.stopped_from_v1(p_declaration uuid)
+RETURNS timestamptz LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+  SELECT min(n.valid_from) FROM gridex_customer_masterdata.signed_declarations d
+  JOIN gridex_customer_masterdata.signed_declarations n ON (n.company_id, n.customer_id, n.environment) = (d.company_id, d.customer_id, d.environment)
+    AND (n.valid_from, n.approved_at) > (d.valid_from, d.approved_at) AND (d.valid_to IS NULL OR n.valid_from < d.valid_to)
+  JOIN gridex_customer_masterdata.revocations r ON r.declaration_id = n.id AND r.revoked_at >= d.approved_at
+  WHERE d.id = p_declaration
 $$;
 
 -- Bara en version som har arkiverats och granskats av två personer får ta över från en annan,
@@ -97,7 +108,7 @@ CREATE OR REPLACE FUNCTION gridex_customer_masterdata.basis_v1(c uuid, customer 
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
-DECLARE person public.customers%rowtype;address public.customer_addresses%rowtype;declaration gridex_customer_masterdata.signed_declarations%rowtype;contract public.customer_contracts%rowtype;identity jsonb;masterdata jsonb;life jsonb;source_kind text;source_reference text;source_digest text;source jsonb;day date;name text;source_ids jsonb;revoked boolean:=false;BEGIN PERFORM gridex_ediel_ack_replay.lock_current_graph_v2();
+DECLARE person public.customers%rowtype;address public.customer_addresses%rowtype;declaration gridex_customer_masterdata.signed_declarations%rowtype;contract public.customer_contracts%rowtype;identity jsonb;masterdata jsonb;life jsonb;source_kind text;source_reference text;source_digest text;source jsonb;day date;name text;source_ids jsonb;revoked boolean:=false;BEGIN PERFORM gridex_contract_source_intake.lock_graph_v1();
  PERFORM gridex_customer_life_events.require_actor_v1(c,actor,phase);
  IF at IS NULL OR observed IS NULL OR NOT isfinite(at) OR NOT isfinite(observed) OR observed>statement_timestamp() OR (env IS NOT NULL AND (env IN('test','production')) IS NOT TRUE) THEN RAISE EXCEPTION 'customer_masterdata_scope_required';END IF;
  -- All immutable customer-event sources precede mutable customer/address locks.
@@ -159,6 +170,176 @@ DECLARE person public.customers%rowtype;address public.customer_addresses%rowtyp
  RETURN jsonb_build_object('status','authorized','companyId',c,'customerId',customer,'environment',env,'asOf',at,'sourceKind',source_kind,'sourceReference',source_reference,'sourceDigest',source_digest,'customerIdentity',identity,'endUserMasterdata',masterdata,'sourceProof',jsonb_build_object('rowProof',source,'sourceIds',source_ids));
 END$$;
 
+-- Avtalskopian i ett sparat underlag finns kvar och är oförändrad. Som contract_copy_preparation_current_v1,
+-- men utan frågan om uppgiften har återkallats eller ersatts sedan dess. Funktionen ägs av gallringens egen
+-- roll, eftersom bara den läser gallringens tabeller.
+DO $as_retention_owner$
+DECLARE
+  migration_role CONSTANT name := current_user;
+  owner_role CONSTANT name := 'gridex_ediel_retention_owner';
+  temporary_membership CONSTANT boolean := NOT pg_has_role(current_user, 'gridex_ediel_retention_owner', 'SET');
+  memberships jsonb;
+BEGIN
+  IF temporary_membership THEN
+    SELECT jsonb_agg(to_jsonb(m) ORDER BY m.oid) INTO memberships FROM pg_auth_members m WHERE m.roleid = owner_role::regrole;
+    EXECUTE format('GRANT %I TO %I WITH ADMIN FALSE, INHERIT FALSE, SET TRUE', owner_role, migration_role);
+  END IF;
+  EXECUTE format('SET LOCAL ROLE %I', owner_role);
+  CREATE FUNCTION gridex_ediel_retention.contract_copy_preparation_intact_v1(c uuid, target uuid) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $intact$
+  DECLARE r gridex_customer_masterdata.preparations%rowtype; proof jsonb;
+  BEGIN
+    PERFORM gridex_ediel_ack_replay.lock_current_graph_v2();
+    SELECT * INTO r FROM gridex_customer_masterdata.preparations WHERE id = target AND company_id = c FOR SHARE;
+    IF r.id IS NULL OR EXISTS (SELECT FROM gridex_ediel_retention.contract_copy_revocations v WHERE v.company_id = c AND v.target_id = target AND v.retention_class LIKE 'masterdata_preparation_%') THEN RETURN false; END IF;
+    proof := gridex_ediel_retention.contract_copy_prepared_proof_v1(r.basis);
+    RETURN proof IS NULL OR (
+      encode(sha256(decode(substr(proof ->> 'agreement_original', 3), 'hex')), 'hex') IS NOT DISTINCT FROM proof ->> 'agreement_sha256' AND proof ->> 'agreement_sha256' IS NOT NULL
+      AND encode(sha256(decode(substr(proof ->> 'source_original', 3), 'hex')), 'hex') IS NOT DISTINCT FROM proof ->> 'source_sha256' AND proof ->> 'source_sha256' IS NOT NULL
+      AND gridex_ediel_retention.contract_copy_source_before_intake_v1(c, 'gridex_customer_masterdata', 'signed_declarations', (proof ->> 'id')::uuid) IS TRUE);
+  END
+  $intact$;
+  REVOKE ALL ON FUNCTION gridex_ediel_retention.contract_copy_preparation_intact_v1(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+  EXECUTE format('GRANT EXECUTE ON FUNCTION gridex_ediel_retention.contract_copy_preparation_intact_v1(uuid, uuid) TO %I', migration_role);
+  EXECUTE format('SET LOCAL ROLE %I', migration_role);
+  IF temporary_membership THEN
+    EXECUTE format('REVOKE %I FROM %I GRANTED BY %I', owner_role, migration_role, migration_role);
+    IF (SELECT jsonb_agg(to_jsonb(m) ORDER BY m.oid) FROM pg_auth_members m WHERE m.roleid = owner_role::regrole) IS DISTINCT FROM memberships THEN
+      RAISE EXCEPTION 'correct_customer_sources_retention_owner_membership_changed';
+    END IF;
+  END IF;
+END
+$as_retention_owner$;
+
+-- Underlaget som ett redan sänt meddelande bär, eller som originalet bär när p hör till ett återtagande av det.
+-- NULL när originalet inte är sänt, inte är bolagets eget, inte är bundet till just det underlaget eller när
+-- avtalskopian är gallrad. Då gäller den vanliga prövningen mot det som gäller nu.
+CREATE FUNCTION gridex_customer_masterdata.sent_basis_v1(p gridex_customer_masterdata.preparations, m public.ediel_messages)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE
+  original public.ediel_messages%rowtype;
+  source gridex_customer_masterdata.preparations%rowtype;
+BEGIN
+  IF p.id IS NULL OR m.id IS NULL OR p.company_id IS DISTINCT FROM m.company_id THEN RETURN NULL; END IF;
+  IF p.cancellation_origin_id IS NULL THEN
+    original := m;
+  ELSE
+    SELECT x.* INTO original FROM gridex_switch_cancellations.origins o JOIN public.ediel_messages x ON x.id = o.original_message_id AND x.company_id = o.company_id
+      WHERE o.id = p.cancellation_origin_id AND o.company_id = m.company_id AND x.immutable_payload_hash = o.original_hash FOR SHARE OF x;
+  END IF;
+  IF original.id IS NULL OR gridex_received_sources.sent_source_is_current_v1(original) IS NOT TRUE THEN RETURN NULL; END IF;
+  SELECT prep.* INTO source FROM gridex_customer_masterdata.originals o JOIN gridex_customer_masterdata.preparations prep ON prep.id = o.preparation_id AND prep.company_id = o.company_id
+    WHERE o.company_id = original.company_id AND o.message_id = original.id AND o.payload_hash = original.immutable_payload_hash FOR SHARE OF prep;
+  IF source.id IS NULL OR source.customer_id IS DISTINCT FROM original.customer_id OR source.basis IS DISTINCT FROM p.basis OR source.basis_hash IS DISTINCT FROM encode(sha256(convert_to(source.basis::text, 'UTF8')), 'hex')
+    OR (source.environment IS NOT NULL AND source.environment IS DISTINCT FROM original.environment)
+    OR source.basis ->> 'companyId' IS DISTINCT FROM original.company_id::text OR source.basis ->> 'customerId' IS DISTINCT FROM original.customer_id::text
+    OR source.basis ->> 'status' IS DISTINCT FROM 'authorized' THEN RETURN NULL; END IF;
+  IF gridex_ediel_retention.contract_copy_preparation_intact_v1(original.company_id, source.id) IS NOT TRUE THEN RETURN NULL; END IF;
+  RETURN source.basis;
+END
+$$;
+
+-- Prövningen före sändning. Ett osänt meddelande stoppas som förut när uppgifterna har ändrats.
+CREATE OR REPLACE FUNCTION gridex_customer_masterdata.require_current_v1(c uuid, message uuid, actor uuid, phase text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE m public.ediel_messages%rowtype;p gridex_customer_masterdata.preparations%rowtype;b jsonb;ud jsonb;obj jsonb;q jsonb;sent jsonb;BEGIN PERFORM gridex_contract_source_intake.lock_graph_v1();
+ PERFORM gridex_switch_cancellations.prelock_customer_message_v1(c,message); SELECT * INTO m FROM public.ediel_messages WHERE id=message AND company_id=c FOR UPDATE;IF m.id IS NULL THEN RAISE EXCEPTION 'customer_masterdata_message_required';END IF;
+ IF m.direction<>'outbound' OR m.message_family<>'PRODAT' OR (m.message_code IN('Z01','Z02','Z03','Z04','Z05','Z06','Z08','Z09')) IS NOT TRUE THEN RETURN;END IF;
+ IF m.message_code NOT IN('Z01','Z03') AND nullif(m.parsed_payload->>'customerMasterdataSourceContextId','') IS NULL AND NOT EXISTS(SELECT FROM gridex_customer_masterdata.originals WHERE company_id=c AND message_id=m.id) THEN RETURN;END IF;
+ ud:=gridex_customer_masterdata.wire_ud_v1(m.raw_payload);IF ud IS NOT NULL AND jsonb_array_length(ud)=0 AND NOT EXISTS(SELECT FROM gridex_customer_masterdata.originals WHERE company_id=c AND message_id=m.id) THEN RETURN;END IF;
+ IF NOT EXISTS(SELECT FROM gridex_customer_masterdata.originals WHERE message_id=m.id AND company_id=c) THEN
+  PERFORM gridex_customer_life_events.require_actor_v1(c,actor,phase);
+  IF m.execution_context_snapshot->>'sourceQualifiedPositiveFixtureWitnessId' IS NOT NULL AND m.execution_context_snapshot->>'sourceQualifiedNegativeFixtureWitnessId' IS NULL THEN q:=gridex_negative_fixtures.require_positive_message_v1(c,m.id,m.message_code);
+  ELSIF m.execution_context_snapshot->>'sourceQualifiedNegativeFixtureWitnessId' IS NOT NULL AND m.execution_context_snapshot->>'sourceQualifiedPositiveFixtureWitnessId' IS NULL THEN q:=gridex_negative_fixtures.require_negative_message_v1(c,m.id,m.message_code);END IF;
+  IF q->>'authorizesBusinessEffect'='false' AND q->>'companyId'=c::text AND m.environment='test' THEN RETURN;END IF;
+ END IF;
+ SELECT prep.* INTO p FROM gridex_customer_masterdata.originals o JOIN gridex_customer_masterdata.preparations prep ON prep.id=o.preparation_id WHERE o.company_id=c AND o.message_id=m.id AND o.payload_hash=m.immutable_payload_hash FOR SHARE OF prep;
+ IF p.id IS NULL OR p.customer_id IS DISTINCT FROM m.customer_id OR (p.environment IS NOT NULL AND p.environment IS DISTINCT FROM m.environment) OR m.immutable_payload_hash IS DISTINCT FROM encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex') THEN RAISE EXCEPTION 'customer_masterdata_immutable_original_required';END IF;
+ -- Ett redan sänt original, och återtagandet av det, bär sitt eget sparade underlag. Allt osänt prövas mot det som gäller nu.
+ sent:=gridex_customer_masterdata.sent_basis_v1(p,m);
+ IF sent IS NULL AND gridex_ediel_retention.contract_copy_preparation_current_v1(c,p.id) IS NOT TRUE THEN RAISE EXCEPTION 'customer_masterdata_consumed_original_copy_tombstoned';END IF; PERFORM gridex_customer_masterdata.require_recovery_preparation_v1(p,m,actor,phase); PERFORM gridex_customer_masterdata.require_cancellation_preparation_v1(p,m,actor,phase); IF sent IS NOT NULL THEN PERFORM gridex_customer_life_events.require_actor_v1(c,actor,phase);b:=sent;ELSE b:=gridex_customer_masterdata.basis_v1(c,p.customer_id,actor,p.as_of,p.environment,phase,p.observed_at,p.basis#>'{sourceProof,sourceIds}');END IF;
+ IF b IS DISTINCT FROM p.basis OR ud IS NULL THEN RAISE EXCEPTION 'customer_masterdata_current_source_changed';END IF;
+ FOR obj IN SELECT item FROM jsonb_array_elements(ud)item LOOP IF obj->'customerIdentity' IS DISTINCT FROM b->'customerIdentity' OR obj->'endUserMasterdata' IS DISTINCT FROM gridex_customer_masterdata.wire_masterdata_v1(b->'endUserMasterdata') THEN RAISE EXCEPTION 'customer_masterdata_actual_wire_changed';END IF;END LOOP;
+END$$;
+
+CREATE OR REPLACE FUNCTION gridex_customer_masterdata.bind_original_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$DECLARE p gridex_customer_masterdata.preparations%rowtype;b jsonb;obj jsonb;ud jsonb;q jsonb;fixture_actor uuid;sent jsonb;BEGIN PERFORM gridex_contract_source_intake.lock_graph_v1();
+ IF NEW.direction<>'outbound' OR NEW.message_family<>'PRODAT' OR (NEW.message_code IN('Z01','Z02','Z03','Z04','Z05','Z06','Z08','Z09')) IS NOT TRUE THEN RETURN NEW;END IF;
+ IF NEW.message_code NOT IN('Z01','Z03') AND nullif(NEW.parsed_payload->>'customerMasterdataSourceContextId','') IS NULL THEN RETURN NEW;END IF;
+ ud:=gridex_customer_masterdata.wire_ud_v1(NEW.raw_payload);IF ud IS NOT NULL AND jsonb_array_length(ud)=0 THEN RETURN NEW;END IF;
+ IF NEW.execution_context_snapshot->>'sourceQualifiedPositiveFixtureWitnessId' IS NOT NULL AND NEW.execution_context_snapshot->>'sourceQualifiedNegativeFixtureWitnessId' IS NULL THEN
+  SELECT actor_user_id INTO fixture_actor FROM gridex_negative_fixtures.positive_witnesses WHERE id=(NEW.execution_context_snapshot->>'sourceQualifiedPositiveFixtureWitnessId')::uuid AND company_id=NEW.company_id FOR SHARE;
+  q:=gridex_negative_fixtures.prepared_positive_fixture_v1(NEW.company_id,(NEW.execution_context_snapshot->>'sourceQualifiedPositiveFixtureWitnessId')::uuid,NEW.raw_payload,fixture_actor);
+ ELSIF NEW.execution_context_snapshot->>'sourceQualifiedNegativeFixtureWitnessId' IS NOT NULL AND NEW.execution_context_snapshot->>'sourceQualifiedPositiveFixtureWitnessId' IS NULL THEN
+  SELECT actor_user_id INTO fixture_actor FROM gridex_negative_fixtures.negative_prepared_witnesses WHERE id=(NEW.execution_context_snapshot->>'sourceQualifiedNegativeFixtureWitnessId')::uuid AND company_id=NEW.company_id FOR SHARE;
+  q:=gridex_negative_fixtures.prepared_negative_fixture_v1(NEW.company_id,(NEW.execution_context_snapshot->>'sourceQualifiedNegativeFixtureWitnessId')::uuid,NEW.raw_payload,fixture_actor);END IF;
+ IF q->>'authorizesBusinessEffect'='false' AND q->>'companyId'=NEW.company_id::text AND NEW.environment='test' THEN RETURN NEW;END IF;
+ IF nullif(NEW.parsed_payload->>'customerMasterdataSourceContextId','') IS NULL THEN RAISE EXCEPTION 'customer_masterdata_protected_source_context_required';END IF;
+ SELECT * INTO p FROM gridex_customer_masterdata.preparations WHERE id=(NEW.parsed_payload->>'customerMasterdataSourceContextId')::uuid AND company_id=NEW.company_id FOR SHARE;
+ IF p.id IS NULL OR p.actor_user_id IS DISTINCT FROM NEW.created_by OR p.customer_id IS DISTINCT FROM NEW.customer_id OR (p.environment IS NOT NULL AND p.environment IS DISTINCT FROM NEW.environment) OR NEW.immutable_payload_hash IS DISTINCT FROM encode(sha256(convert_to(NEW.raw_payload,'UTF8')),'hex') THEN RAISE EXCEPTION 'customer_masterdata_prepared_source_scope_required';END IF;
+ sent:=gridex_customer_masterdata.sent_basis_v1(p,NEW);
+ IF sent IS NULL AND gridex_ediel_retention.contract_copy_preparation_current_v1(NEW.company_id,p.id) IS NOT TRUE THEN RAISE EXCEPTION 'customer_masterdata_consumed_original_copy_tombstoned';END IF; PERFORM gridex_customer_masterdata.require_recovery_preparation_v1(p,NEW,NEW.created_by,'prepare'); PERFORM gridex_customer_masterdata.require_cancellation_preparation_v1(p,NEW,NEW.created_by,'prepare'); IF sent IS NOT NULL THEN PERFORM gridex_customer_life_events.require_actor_v1(NEW.company_id,p.actor_user_id,'prepare');b:=sent;ELSE b:=gridex_customer_masterdata.basis_v1(NEW.company_id,p.customer_id,p.actor_user_id,p.as_of,p.environment,'prepare',p.observed_at,p.basis#>'{sourceProof,sourceIds}');END IF;
+ IF b IS DISTINCT FROM p.basis OR ud IS NULL THEN RAISE EXCEPTION 'customer_masterdata_prepared_source_changed';END IF;
+ FOR obj IN SELECT item FROM jsonb_array_elements(ud)item LOOP IF obj->'customerIdentity' IS DISTINCT FROM b->'customerIdentity' OR obj->'endUserMasterdata' IS DISTINCT FROM gridex_customer_masterdata.wire_masterdata_v1(b->'endUserMasterdata') THEN RAISE EXCEPTION 'customer_masterdata_actual_wire_changed';END IF;END LOOP;
+ INSERT INTO gridex_customer_masterdata.originals(message_id,company_id,preparation_id,payload_hash) VALUES(NEW.id,NEW.company_id,p.id,NEW.immutable_payload_hash);RETURN NEW;
+END$$;
+
+-- Underlaget för att återta ett sänt Z03 (Z03C).
+CREATE OR REPLACE FUNCTION gridex_switch_cancellations.customer_source_v1(c uuid, sw uuid, actor uuid, phase text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE q jsonb;m public.ediel_messages%rowtype;p gridex_customer_masterdata.preparations%rowtype;b jsonb;
+BEGIN
+ IF phase NOT IN('prepare','send') OR phase IS NULL THEN RAISE EXCEPTION 'customer_masterdata_cancellation_phase_required';END IF;
+ PERFORM gridex_switch_cancellations.prelock_customer_source_v1(c,sw);
+ PERFORM gridex_customer_life_events.require_actor_v1(c,actor,phase);
+ q:=gridex_switch_cancellations.context_v1(c,sw,actor,phase='prepare');
+ IF q->>'status' IS DISTINCT FROM 'authorized' THEN RAISE EXCEPTION 'customer_masterdata_cancellation_source_held';END IF;
+ SELECT * INTO m FROM public.ediel_messages WHERE id=(q->>'originalMessageId')::uuid AND company_id=c FOR SHARE;
+ SELECT prep.* INTO p FROM gridex_customer_masterdata.originals o JOIN gridex_customer_masterdata.preparations prep ON prep.id=o.preparation_id WHERE o.company_id=c AND o.message_id=m.id AND o.payload_hash=m.immutable_payload_hash FOR SHARE OF prep;
+ IF p.id IS NULL OR p.actor_user_id IS DISTINCT FROM m.created_by OR p.customer_id IS DISTINCT FROM m.customer_id OR m.customer_id::text IS DISTINCT FROM q->>'customerId'
+  OR p.cancellation_origin_id IS NOT NULL OR (p.environment IS NOT NULL AND p.environment IS DISTINCT FROM m.environment)
+  OR m.immutable_payload_hash IS DISTINCT FROM q->>'originalHash' OR m.immutable_payload_hash IS DISTINCT FROM encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex')
+  OR m.intent_id IS NULL OR m.communication_route_id IS NULL THEN RAISE EXCEPTION 'customer_masterdata_cancellation_original_scope_required';END IF;
+ -- Återtagandet gäller det som sändes. Uppgifter som har rättats eller återkallats därefter ändrar inte originalet.
+ PERFORM gridex_customer_masterdata.require_current_v1(c,m.id,actor,phase);
+ b:=gridex_customer_masterdata.sent_basis_v1(p,m);
+ IF b IS DISTINCT FROM p.basis THEN RAISE EXCEPTION 'customer_masterdata_cancellation_original_source_changed';END IF;
+ RETURN (b-'sourceProof')||jsonb_build_object('sourceContextId',p.id,'messageBinding',jsonb_build_object('id',m.id,'environment',m.environment,'intentId',m.intent_id,'routeId',m.communication_route_id,'payloadHash',m.immutable_payload_hash),
+  'cancellationSourceBinding',jsonb_build_object('switchRequestId',sw,'actorUserId',actor,'originalMessageId',m.id,'originalHash',m.immutable_payload_hash,'environment',m.environment,'originalPreparerId',p.actor_user_id));
+END$$;
+
+-- Låset tas även när meddelandets källor låses först, så att ordningen alltid är densamma.
+CREATE OR REPLACE FUNCTION gridex_customer_masterdata.prelock_message_v1(c uuid, message uuid) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$SELECT gridex_contract_source_intake.lock_graph_v1();
+SELECT NULL FROM public.ediel_messages m WHERE m.company_id=c AND m.id IN(SELECT value::uuid FROM gridex_customer_masterdata.originals o JOIN gridex_customer_masterdata.preparations p ON p.id=o.preparation_id CROSS JOIN LATERAL jsonb_array_elements_text(p.basis#>'{sourceProof,sourceIds}') WHERE o.company_id=c AND o.message_id=message) ORDER BY m.id FOR UPDATE$$;
+
+CREATE OR REPLACE FUNCTION gridex_switch_cancellations.prelock_customer_source_v1(c uuid, sw uuid, message uuid DEFAULT NULL::uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE original uuid;customer uuid;after_original uuid;after_customer uuid;source_ids jsonb;after_sources jsonb;
+BEGIN
+ PERFORM gridex_contract_source_intake.lock_graph_v1();
+ SELECT outbound_z03_message_id,customer_id INTO original,customer FROM public.supplier_switch_requests WHERE company_id=c AND id=sw;
+ SELECT coalesce(jsonb_agg(DISTINCT v.source_message_id ORDER BY v.source_message_id),'[]') INTO source_ids FROM gridex_customer_life_events.customer_versions v WHERE v.company_id=c AND v.customer_id=customer;
+ PERFORM m.id FROM public.ediel_messages m WHERE m.company_id=c AND m.id IN(
+  SELECT original UNION SELECT message UNION
+  SELECT v.source_message_id FROM gridex_customer_life_events.customer_versions v WHERE v.company_id=c AND v.customer_id=customer UNION
+  SELECT value::uuid FROM gridex_customer_masterdata.originals o JOIN gridex_customer_masterdata.preparations p ON p.id=o.preparation_id CROSS JOIN LATERAL jsonb_array_elements_text(p.basis#>'{sourceProof,sourceIds}') WHERE o.company_id=c AND o.message_id=original
+ ) ORDER BY m.id FOR UPDATE;
+ SELECT outbound_z03_message_id,customer_id INTO after_original,after_customer FROM public.supplier_switch_requests WHERE company_id=c AND id=sw;
+ SELECT coalesce(jsonb_agg(DISTINCT v.source_message_id ORDER BY v.source_message_id),'[]') INTO after_sources FROM gridex_customer_life_events.customer_versions v WHERE v.company_id=c AND v.customer_id=customer;
+ IF ROW(after_original,after_customer) IS DISTINCT FROM ROW(original,customer) OR after_sources IS DISTINCT FROM source_ids THEN RAISE EXCEPTION 'customer_masterdata_cancellation_source_epoch_changed' USING ERRCODE='40001';END IF;
+END$$;
+
 -- ---------------------------------------------------------------------------
 -- 2. Återkallelse
 -- ---------------------------------------------------------------------------
@@ -217,7 +398,7 @@ CREATE OR REPLACE FUNCTION gridex_contract_source_intake.terminal_read_body_v1(p
     SET search_path TO 'pg_catalog'
     SET "TimeZone" TO 'UTC'
     AS $$
-DECLARE a gridex_contract_source_intake.artifacts%rowtype;q gridex_contract_source_intake.qualifications%rowtype;r gridex_contract_source_intake.reviews%rowtype;current boolean:=false;revoked boolean;
+DECLARE a gridex_contract_source_intake.artifacts%rowtype;q gridex_contract_source_intake.qualifications%rowtype;r gridex_contract_source_intake.reviews%rowtype;current boolean:=false;revoked boolean;next_from timestamptz;stopped_from timestamptz;
 BEGIN
  SELECT * INTO a FROM gridex_contract_source_intake.artifacts WHERE id=p_artifact_id AND company_id=p_company_id;IF a.id IS NULL THEN RAISE EXCEPTION 'contract_intake_artifact_scope_required';END IF;
  PERFORM gridex_contract_source_intake.actor_v1(p_company_id,p_actor_user_id,'read',a.kind);
@@ -225,7 +406,8 @@ BEGIN
  SELECT * INTO r FROM gridex_contract_source_intake.reviews WHERE artifact_id=a.id ORDER BY reviewed_at DESC,id DESC LIMIT 1;
  revoked:=EXISTS(SELECT FROM gridex_contract_source_intake.revocations x WHERE x.target_kind='artifact' AND x.target_id=a.id);
  IF q.artifact_id IS NOT NULL AND NOT revoked THEN current:=gridex_contract_source_intake.current_v1(p_company_id,a.kind,q.target_id);END IF;
- RETURN jsonb_build_object('status',CASE WHEN revoked THEN 'revoked' WHEN current THEN 'authorized' WHEN q.artifact_id IS NOT NULL THEN 'held' WHEN r.outcome='rejected' THEN 'rejected' WHEN r.id IS NOT NULL THEN 'held' ELSE 'archived' END,'artifactId',a.id,'kind',a.kind,'contractId',a.contract_id,'environment',a.environment,'sourceHash',a.source_sha256,'agreementHash',a.agreement_sha256,'claimsHash',a.claims_hash,'nativeScope',a.native_scope,'claims',a.claims,'submittedBy',a.submitted_by,'capturedAt',a.captured_at,'sourceId',CASE WHEN current THEN q.target_id ELSE NULL END,'replacedFrom',gridex_customer_masterdata.replaced_from_v1(q.target_id),'missing',CASE WHEN revoked OR current THEN '[]'::jsonb WHEN q.artifact_id IS NOT NULL THEN '["current_qualified_contract_original"]'::jsonb ELSE coalesce(r.missing,'["independent_current_source_review"]'::jsonb) END);
+ next_from:=gridex_customer_masterdata.replaced_from_v1(q.target_id);stopped_from:=gridex_customer_masterdata.stopped_from_v1(q.target_id);
+ RETURN jsonb_build_object('status',CASE WHEN revoked THEN 'revoked' WHEN current THEN 'authorized' WHEN q.artifact_id IS NOT NULL THEN 'held' WHEN r.outcome='rejected' THEN 'rejected' WHEN r.id IS NOT NULL THEN 'held' ELSE 'archived' END,'artifactId',a.id,'kind',a.kind,'contractId',a.contract_id,'environment',a.environment,'sourceHash',a.source_sha256,'agreementHash',a.agreement_sha256,'claimsHash',a.claims_hash,'nativeScope',a.native_scope,'claims',a.claims,'submittedBy',a.submitted_by,'capturedAt',a.captured_at,'sourceId',CASE WHEN current THEN q.target_id ELSE NULL END,'replacedFrom',CASE WHEN next_from<=coalesce(stopped_from,'infinity') THEN next_from END,'stoppedFrom',CASE WHEN stopped_from<coalesce(next_from,'infinity') THEN stopped_from END,'missing',CASE WHEN revoked OR current THEN '[]'::jsonb WHEN q.artifact_id IS NOT NULL THEN '["current_qualified_contract_original"]'::jsonb ELSE coalesce(r.missing,'["independent_current_source_review"]'::jsonb) END);
 END$$;
 
 -- ---------------------------------------------------------------------------
@@ -298,6 +480,8 @@ $$;
 -- ---------------------------------------------------------------------------
 REVOKE ALL ON FUNCTION gridex_customer_masterdata.declaration_at_v1(uuid, uuid, text, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION gridex_customer_masterdata.replaced_from_v1(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION gridex_customer_masterdata.stopped_from_v1(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION gridex_customer_masterdata.sent_basis_v1(gridex_customer_masterdata.preparations, public.ediel_messages) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.ediel_revoke_customer_masterdata_source_v1(uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION gridex_supply_rescission.pdf_page_count_v1(bytea) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.ediel_revoke_customer_masterdata_source_v1(uuid, uuid, uuid, text) TO service_role;
