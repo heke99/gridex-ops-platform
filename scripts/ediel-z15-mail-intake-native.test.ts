@@ -52,6 +52,8 @@ async function activeVH():Promise<Active>{
   FROM public.ediel_service_assignments a WHERE company_id=${lit(base.ids.company)} AND id=${lit(assignment)}`)
  const f:Fixture={...base,fields,assignment,current},{permissionId}=await prepare(f)
  const a={f,permissionId,inbox:mailbox(f)}
+ // IMAP keeps the arrival in whole seconds. An answer in the same second as the Z13 would look older than its own request.
+ await new Promise(resolve=>setTimeout(resolve,2000-Date.now()%1000))
  await mail(a,wire(a,'Z14','VH',{permissionStatus:'A74',permissionPurpose:'B72',permissionId:'SYNTHETIC-'+permissionId.slice(0,8),permissionTimestamp:new Date().toISOString(),
   reportStartDate:fields.data_start,reportEndDate:fields.data_end,reportingFrequency:'D',energyProductId:f.product,observationLength:'60',observationLengthFormat:'806',meteringMethod:'Z04',installationDirection:'E19',
   siteAddress:'Synthetic Street 1',siteCity:'Teststad',sitePostalCode:'12345',siteCountry:'SE'}))
@@ -95,7 +97,9 @@ const state=(company:string)=>sql<State>(`SELECT jsonb_build_object(
 /** Jobs, inbound messages and their events, for the failure text only. */
 const trail=(company:string)=>JSON.stringify(sql(`SELECT jsonb_build_object(
  'jobs',(SELECT jsonb_agg(jsonb_build_object('status',status,'error',error_message)) FROM public.inbound_processing_jobs WHERE company_id=${lit(company)}),
- 'inbound',(SELECT jsonb_agg(jsonb_build_object('code',message_code,'status',status)) FROM public.ediel_messages WHERE company_id=${lit(company)} AND direction='inbound'),
+ 'inbound',(SELECT jsonb_agg(jsonb_build_object('code',message_code,'status',status,'received',message_received_at,
+  'issues',validation_report#>'{canonicalRuntime,issues}','disposition',validation_report->'prodatProcessingDisposition')) FROM public.ediel_messages WHERE company_id=${lit(company)} AND direction='inbound'),
+ 'z13Sent',(SELECT jsonb_agg(message_sent_at) FROM public.ediel_messages WHERE company_id=${lit(company)} AND message_code='Z13'),
  'events',(SELECT jsonb_agg(jsonb_build_object('message',e.message,'reason',e.payload->'reason','error',e.payload->'error') ORDER BY e.created_at) FROM public.ediel_message_events e JOIN public.ediel_messages m ON m.id=e.ediel_message_id WHERE m.company_id=${lit(company)} AND m.direction='inbound'))`))
 /** Everything a mail to another company must leave alone. */
 const everything=(f:Fixture)=>sql<Row>(`SELECT jsonb_build_object(
