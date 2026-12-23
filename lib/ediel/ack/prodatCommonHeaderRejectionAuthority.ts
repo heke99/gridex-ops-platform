@@ -11,11 +11,13 @@ export type ProdatCommonHeaderRejectionEvidence=Readonly<{
  kind:'prodat_common_header_rejection';version:1;companyId:string;environment:'test'|'production'
  sourceMessageId:string;sourceHash:string;sourceReceivedAt:string;observedAt:string;syntaxAssessmentId:string
  field202?:{fieldCode:'202';ercCode:'41'|'42';text:string}
- negativeField?:{fieldCode:'202'|'311'|'223';ercCode:'41'|'42';text:string}
+ negativeField?:{fieldCode:'202'|'311'|'223'|'208';ercCode:'41'|'42';text:string}
  replyApplicationReference?:string|null
  applicationReferenceCorrection?:Readonly<{sourceEdition:string;sourceSha256:string;tableIndex:105;page:120;fieldCode:'311';
   originalApplicationReference:null;expectedApplicationReference:'23-DDQ-PRODAT';processEdition:string;canonicalProjection:Record<string,unknown>;
   actorRole:'electricity_supplier';market:'electricity'}>
+ /** SV.11: den juridiska mottagaren finns inte hos något bolag. Originalet har då inget bolag. */
+ basis?:'legal_receiver_unknown'
  guide:AuthoritativeEdielGuide
  familyEdition:{version:string;rulePack:Record<string,unknown>;guideSources:readonly Record<string,unknown>[];sourceProjection:Record<string,unknown>}
  identities:OriginalAckPartyIdentities;authorizesBusinessEffect:false
@@ -23,7 +25,7 @@ export type ProdatCommonHeaderRejectionEvidence=Readonly<{
 const evidenceSources=new WeakMap<object,EdielMessageRow>()
 export function commonHeaderRejectionField(e:ProdatCommonHeaderRejectionEvidence){
  const field=e.negativeField??e.field202
- if(!field||!['202','311','223'].includes(field.fieldCode)||!['41','42'].includes(field.ercCode)||!field.text
+ if(!field||!['202','311','223','208'].includes(field.fieldCode)||!['41','42'].includes(field.ercCode)||!field.text
   ||e.field202&&JSON.stringify(e.field202)!==JSON.stringify(field))return null
  return field
 }
@@ -50,6 +52,7 @@ function freeze<T>(value:T):T{if(value&&typeof value==='object'){for(const child
 function decode(result:unknown,input:{companyId:string;environment:'test'|'production';sourceMessageId?:string;expectedRawPayload?:string}){
  const value=result as {version?:unknown;sourceMessage?:EdielMessageRow;evidence?:ProdatCommonHeaderRejectionEvidence}|null
  const source=value?.sourceMessage,e=value?.evidence,field=e?commonHeaderRejectionField(e):null
+ if((field?.fieldCode==='208')!==(e?.basis==='legal_receiver_unknown'))throw Error('ediel_common_header_rejection_basis_required')
  if(value?.version!==1||!source||!e||e.kind!=='prodat_common_header_rejection'||e.version!==1||e.companyId!==input.companyId||e.environment!==input.environment
   ||e.sourceMessageId!==source.id||(input.sourceMessageId&&e.sourceMessageId!==input.sourceMessageId)||source.direction!=='inbound'||source.environment!==e.environment
   ||(source.company_id!==null&&source.company_id!==e.companyId)||typeof source.raw_payload!=='string'||(input.expectedRawPayload!==undefined&&source.raw_payload!==input.expectedRawPayload)

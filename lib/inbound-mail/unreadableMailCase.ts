@@ -22,6 +22,7 @@ const ENVIRONMENT_REASON = 'Mejlets Ediel-miljö kunde inte styrkas. Kontrollera
 const NOTICE_REASONS = [
   'Mottagande part är oklar. Avgör vem originalet gäller.',
   'Ombudets mandat för mottagaren saknas eller är ofullständigt. Komplettera avtal, mandat per roll och godkännande.',
+  'Fel mottagare, svar saknas. Meddelandet är ställt till en aktör som inte finns hos oss och ska besvaras negativt. Underrätta avsändaren och sänd inte meddelandet vidare.',
 ]
 
 type Row = Record<string, unknown>

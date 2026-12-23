@@ -715,8 +715,8 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
     const unresolvedTenantStatus = tenant.status === 'ambiguous' ? 'ambiguous' : 'unassigned'
     // Customer tasks are skipped without a tenant. Keep the escalation on
     // both the technical incident and the inbound mail's own review record.
-    const reviewReason = felMottagare?.status === 'held' && felMottagare.reason === 'prodat_recipient_code_review'
-      ? 'B.Q22 – Eskalera kodval för negativ APERAK omedelbart till Edieljouren. Fel juridisk mottagare i PRODAT. Vidarebefordra inte. Pröva A26 §4.3 omedelbart för underrättelse och radering med loggundantag.'
+    const reviewReason = felMottagare?.status === 'response_required'
+      ? 'SV.11 – Fel juridisk mottagare i PRODAT. Negativt APERAK ska sändas inom kvittensfristen. Underrätta avsändaren genast och sänd inte meddelandet vidare.'
       : null
     const technicalSource = await createUnresolvedInboundEdielMessage({
       companyId: tenant.companyId,

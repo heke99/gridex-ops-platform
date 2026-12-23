@@ -341,8 +341,9 @@ export async function createCanonicalAckMessage(params: {
   if(params.ackFamily==='APERAK' && params.sourceMessage.message_family==='PRODAT' && params.sourceMessage.raw_payload){
     try{prodatWire=tokenizeEdifact(params.sourceMessage.raw_payload)}catch{/* A malformed source cannot qualify a fresh common-header application ACK. */}
   }
+  // SV.11: an original without a company can only be answered from its database decision (field 208).
   const commonNegative=params.ackFamily==='APERAK' && params.outcome==='negative' && prodatWire
-    && !isListedProdatDocumentCode(prodatDocumentValue('202',prodatWire.segments,prodatWire.una))
+    && (params.sourceMessage.company_id===null || !isListedProdatDocumentCode(prodatDocumentValue('202',prodatWire.segments,prodatWire.una)))
   if(params.ackFamily==='CONTRL'&&!companyId){
     // Only the protected actual source endpoint can supply an unattributed
     // technical tenant; a globally matched response never supplies authority.
@@ -454,7 +455,7 @@ export async function createCanonicalAckMessage(params: {
     return persistAck(input,{from:route.senderEmail,host:route.smtpHost,port:route.smtpPort})
   }
 
-  if(params.ackFamily==='APERAK' && prodatWire && (!isListedProdatDocumentCode(prodatDocumentValue('202',prodatWire.segments,prodatWire.una))
+  if(params.ackFamily==='APERAK' && prodatWire && (params.sourceMessage.company_id===null || !isListedProdatDocumentCode(prodatDocumentValue('202',prodatWire.segments,prodatWire.una))
     ||observeAssignedProdatHeaderNegativeField(params.sourceMessage.raw_payload))) {
     if(params.outcome!=='negative' || allowSequencedTransactionAck)throw new Error('canonical_common_header_negative_only')
     const {sourceMessage,evidence}=await readProdatCommonHeaderRejectionEvidence({companyId,environment,
