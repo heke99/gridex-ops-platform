@@ -74,15 +74,16 @@ describe('ombud-level service checks of a received interchange', () => {
     expect(ids(contrl('CONTRL:2:2:UN:EDIEL2'))).toEqual([])
   })
 
-  it('every new rejection starts in logg mode: recorded, never rejecting', () => {
+  it('a check in logg mode is recorded and never rejecting; leading zeros reject (TR.37)', () => {
     const findings = checkInboundInterchangeService(body(UNB.replace('UNOC:3', 'UNOA:3'), { una: '', unt: '04' }).replace("BGM+Z04+DOC1", "BGM+Z04+DOC1 "))
     expect(new Set(findings.map(item => item.defectId))).toEqual(new Set(['V2-UNOC', 'A-UNB-ELEMENT', 'A-NUM-NOLLOR', 'A-BLANK-CRLF']))
     const result = applyInboundServiceCheckModes(findings)
-    expect(result.rejecting).toEqual([])
-    expect(result.logged).toHaveLength(findings.length)
-    // Steg 8 del 2: A-UNB-DUBBLETT and F-SG5-999 are active; the other checks stay in logg.
+    // r4456 TR.37: a leading zero in a numeric field gives a negative CONTRL.
+    expect(result.rejecting.map(item => item.defectId)).toEqual(['A-NUM-NOLLOR'])
+    expect(result.logged).toHaveLength(findings.length - 1)
+    // A-UNB-DUBBLETT, F-SG5-999 (steg 8 del 2) and A-NUM-NOLLOR (TR.37) are active; the other checks stay in logg.
     expect(Object.entries(INBOUND_SERVICE_CHECK_MODES).filter(([, mode]) => mode === 'aktiv').map(([id]) => id).sort())
-      .toEqual(['A-UNB-DUBBLETT', 'F-SG5-999'])
+      .toEqual(['A-NUM-NOLLOR', 'A-UNB-DUBBLETT', 'F-SG5-999'])
   })
 })
 

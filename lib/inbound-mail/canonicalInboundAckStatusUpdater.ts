@@ -713,6 +713,7 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
       switchRequest: applied,
       ackMessageId: inboundEdielMessageId,
       ackFamily: classification.family === 'CONTRL' ? 'CONTRL' : 'APERAK',
+      wholeOriginalRefused: classification.family === 'CONTRL' || input.parsed.messageFunctionCode === '27',
       outboundRequestId: input.outboundMatch.entityId,
       inboundEmailMessageId: input.inboundEmailMessageId,
       actorUserId: input.actorUserId ?? null,

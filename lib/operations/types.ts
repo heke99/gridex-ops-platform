@@ -203,6 +203,8 @@ export type SupplierSwitchRequestRow = {
   price_area_code: string | null;
   validation_snapshot: Record<string, unknown>;
   external_reference: string | null;
+  rff_li_reference?: string | null;
+  outbound_z03_message_id?: string | null;
   inbound_z04_message_id?: string | null;
   confirmed_start_date?: string | null;
   submitted_at: string | null;

@@ -5,12 +5,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Row } from './helpers/r4456MemoryDb'
 
-const db = vi.hoisted(() => ({ rows: {} as Record<string, Row[]>, ackResult: {} as Row }))
+const db = vi.hoisted(() => ({ rows: {} as Record<string, Row[]>, ackResult: {} as Row, committed: null as Row | null, failTasks: false }))
 vi.mock('@/lib/supabase/service', async () => {
   const { memoryTable } = await import('./helpers/r4456MemoryDb')
+  const table = memoryTable(db)
   return { supabaseService: {
     auth: { getUser: async () => ({ data: { user: null } }) },
-    from: memoryTable(db),
+    from: (name: string) => {
+      const query = table(name)
+      if (name === 'customer_operation_tasks' && db.failTasks) query.insert = (() => Promise.resolve({ data: null, error: { message: 'avbrott' } })) as never
+      return query
+    },
     rpc: async (name: string, args: Row) => {
       if (name === 'gridex_read_inbound_ack_source_v1') return { data: { version: 1, sourceMessage: db.rows.ediel_messages.find(row => row.id === SOURCE) }, error: null }
       if (name === 'gridex_apply_inbound_ack_source_v1') return { data: db.ackResult, error: null }
@@ -22,7 +27,7 @@ vi.mock('@/lib/supabase/service', async () => {
     },
   } }
 })
-vi.mock('@/lib/ediel/ack/committedInboundAck', () => ({ readCommittedInboundAck: async () => null }))
+vi.mock('@/lib/ediel/ack/committedInboundAck', () => ({ readCommittedInboundAck: async () => db.committed }))
 vi.mock('@/lib/ediel/ack/sourceCorrelation', async original => ({
   ...await original<typeof import('@/lib/ediel/ack/sourceCorrelation')>(),
   qualifyInboundAckSourceCandidates: ({ candidates }: { candidates: unknown[] }) => ({ status: 'unique', sourceMessage: candidates[0] }),
@@ -53,11 +58,23 @@ const mail = (parsed: ReturnType<typeof parseEdifactPayload>, inboundEmailMessag
   outboundMatch: { status: 'matched', entityType: 'outbound_request', entityId: OUTBOUND, candidates: [{ source_type: 'supplier_switch_request', source_id: SWITCH }] } as never,
   meteringPointMatch: { status: 'unmatched', candidates: [] } as never,
 })
-function handler(outcome: 'positive' | 'negative') {
+/** Z03 med den egna anläggningen, och vid behov en till i samma meddelande. */
+const z03 = (points: Array<[string, string]>) => {
+  const body = ['BGM+Z03+DOC-1+9+AB', 'DTM+137:202610031200:203', 'NAD+FR+7300000000001:160:SVK', 'NAD+DO+7300000000002:160:SVK',
+    ...points.flatMap(([point, li], index) => [`LIN+${index + 1}++${point}:::9`, `RFF+LI:${li}`])]
+  return `UNA:+.? 'UNB+UNOC:3+7300000000001:14+7300000000002:14+261003:1200+O-1++23-DDQ-PRODAT'UNH+1+PRODAT:D:96A:UN:E2SE6B'${body.join("'")}'UNT+${body.length + 2}+1'UNZ+1+O-1'`
+}
+function handler(outcome: 'positive' | 'negative', whole = outcome === 'negative') {
   db.ackResult = { version: 1, sourceMessage: structuredClone(db.rows.ediel_messages.find(row => row.id === SOURCE)), outcome, finalAckReached: true,
-    wholeSourceRejected: outcome === 'negative', sourceAccepted: outcome === 'positive', failureReason: null }
+    wholeSourceRejected: whole, sourceAccepted: outcome === 'positive', failureReason: null }
   return processInboundAckMessage({ actorUserId: ACTOR, message: { id: ACK, company_id: OWN, environment: 'production', direction: 'inbound', message_family: 'APERAK',
-    raw_payload: aperak(outcome, outcome === 'negative').rawPayload, parsed_payload: { ackOutcome: outcome }, ack_outcome: outcome, status: 'received' } as unknown as EdielMessageRow })
+    raw_payload: aperak(outcome, whole).rawPayload, parsed_payload: { ackOutcome: outcome }, ack_outcome: outcome, status: 'received' } as unknown as EdielMessageRow })
+}
+/** Kvittot sparades, men körningen avbröts innan bytet hanterades. Samma mejl läses igen. */
+const interrupted = (whole = true) => {
+  db.committed = { kind: 'exact_receipt', sourceMessageId: SOURCE, result: { version: 1, sourceMessage: structuredClone(db.rows.ediel_messages.find(row => row.id === SOURCE)),
+    outcome: 'negative', scope: whole ? 'message' : 'object', scopeOutcomes: [], finalAckReached: true, wholeSourceRejected: whole, sourceAccepted: false, failureReason: null, idempotent: true } }
+  return handler('negative', whole)
 }
 const own = () => db.rows.supplier_switch_requests.find(row => row.id === SWITCH)!
 const tasks = () => db.rows.customer_operation_tasks ?? []
@@ -65,13 +82,14 @@ const events = () => (db.rows.supplier_switch_events ?? []).filter(row => row.ev
 const executed = (status: string) => Object.assign(own(), { status, inbound_z04_message_id: Z04 })
 
 beforeEach(() => {
+  db.committed = null; db.failTasks = false
   db.rows = {
     supplier_switch_requests: [
-      { id: SWITCH, company_id: OWN, customer_id: CUSTOMER, site_id: id(11), metering_point_id: id(12), status: 'submitted', rff_li_reference: 'LI-1', inbound_z04_message_id: null, failed_at: null, failure_reason: null },
+      { id: SWITCH, company_id: OWN, customer_id: CUSTOMER, site_id: id(11), metering_point_id: id(12), status: 'submitted', rff_li_reference: 'LI-1', outbound_z03_message_id: SOURCE, inbound_z04_message_id: null, failed_at: null, failure_reason: null },
       { id: OTHER_SWITCH, company_id: OTHER, customer_id: id(13), site_id: id(14), metering_point_id: id(15), status: 'accepted', rff_li_reference: 'LI-1', inbound_z04_message_id: id(16), failed_at: null, failure_reason: null },
     ],
     outbound_requests: [{ id: OUTBOUND, company_id: OWN, status: 'sent', response_payload: null }],
-    ediel_messages: [{ id: SOURCE, company_id: OWN, environment: 'production', direction: 'outbound', message_family: 'PRODAT', message_code: 'Z03', status: 'sent', outbound_request_id: OUTBOUND, switch_request_id: SWITCH, ack_outcome: null }],
+    ediel_messages: [{ id: SOURCE, company_id: OWN, environment: 'production', direction: 'outbound', message_family: 'PRODAT', message_code: 'Z03', status: 'sent', raw_payload: z03([['735999000000000001', 'LI-1']]), outbound_request_id: OUTBOUND, switch_request_id: SWITCH, ack_outcome: null }],
     customer_supply_periods: [{ id: id(17), company_id: OWN, source_switch_request_id: SWITCH, status: 'confirmed_by_grid_owner' }],
   }
 })
@@ -85,6 +103,8 @@ describe('negativt kvitto på Z03 efter ett verkställt Z04', () => {
     expect(tasks()).toEqual([expect.objectContaining({ company_id: OWN, customer_id: CUSTOMER, site_id: id(11), task_type: 'ediel_negative_aperak', status: 'open',
       title: 'Negativt APERAK kom efter Z04', description: expect.stringContaining('Kontakta nätföretaget') })])
     expect(tasks()[0].description).not.toContain('omsändning')
+    // Kvittot gäller en anläggning. Originalet står kvar, så faktureringen hålls inte.
+    expect(tasks()[0].description).not.toContain('Faktureringen')
     expect(events()).toEqual([expect.objectContaining({ company_id: OWN, switch_request_id: SWITCH, event_status: 'warning', payload: expect.objectContaining({ currentSwitchStatus: status }) })])
   })
   it('handläggarens väg: bytet förblir accepted med ett ärende', async () => {
@@ -145,4 +165,67 @@ it('ett sent positivt APERAK efter Z04 låter bytet fortsätta utan ärende', as
   await mail(aperak('positive')); await handler('positive')
   expect(own().status).toBe('accepted')
   expect(tasks()).toEqual([]); expect(events()).toEqual([])
+})
+
+describe('en anläggning avvisas (BGM 34) i handläggarens väg', () => {
+  it('avslutar bytet, så att ett senare Z04 hålls', async () => {
+    expect(await handler('negative', false)).toMatchObject({ outcome: 'negative', wholeSourceRejected: false, switchRequestId: SWITCH })
+    expect(own()).toMatchObject({ status: 'failed', inbound_z04_message_id: null }); expect(tasks()).toEqual([])
+  })
+  it('efter ett verkställt Z04 är bytet oförändrat och handläggaren får ett ärende', async () => {
+    executed('accepted'); const before = structuredClone(own())
+    await handler('negative', false); await handler('negative', false)
+    expect(own()).toEqual(before); expect(tasks()).toHaveLength(1); expect(events()).toHaveLength(1)
+    expect(tasks()[0].description).not.toContain('Faktureringen')
+  })
+  it('stoppas: avvisningen av en annan anläggning i samma Z03 rör inte bytet', async () => {
+    own().rff_li_reference = 'LI-2'
+    db.rows.ediel_messages[0].raw_payload = z03([['735999000000000001', 'LI-1'], ['735999000000000002', 'LI-2']])
+    await handler('negative', false)
+    expect(own()).toMatchObject({ status: 'submitted', failed_at: null }); expect(tasks()).toEqual([])
+  })
+  it('stoppas: kvittot på en tidigare Z03 rör inte ett byte som har sänts om', async () => {
+    own().outbound_z03_message_id = id(30)
+    await handler('negative', false)
+    expect(own().status).toBe('submitted')
+  })
+})
+
+describe('körningen avbryts efter att kvittot har sparats', () => {
+  it.each([true, false])('omkörningen öppnar ärendet, en gång (hela Z03 avvisat: %s)', async whole => {
+    executed('accepted'); const before = structuredClone(own())
+    await interrupted(whole); await interrupted(whole)
+    expect(own()).toEqual(before); expect(tasks()).toHaveLength(1); expect(events()).toHaveLength(1)
+  })
+  it.each([true, false])('omkörningen avslutar bytet före Z04 (hela Z03 avvisat: %s)', async whole => {
+    await interrupted(whole)
+    expect(own().status).toBe('failed'); expect(tasks()).toEqual([])
+  })
+  it('kan ärendet inte sparas stannar körningen, och nästa öppnar det', async () => {
+    executed('accepted'); db.failTasks = true
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => undefined)
+    await expect(handler('negative')).rejects.toThrow('negative_ack_switch_task_required')
+    expect(events()).toEqual([])
+    db.failTasks = false; await interrupted()
+    expect(tasks()).toHaveLength(1); expect(events()).toHaveLength(1)
+  })
+  it('stoppas: ett gammalt kvitto rör inte ett byte som har sänts om eller redan är avslutat', async () => {
+    own().outbound_z03_message_id = id(30); await interrupted()
+    expect(own().status).toBe('submitted')
+    executed('accepted'); await interrupted()
+    expect(tasks()).toEqual([]); expect(events()).toEqual([])
+    Object.assign(own(), { outbound_z03_message_id: SOURCE, status: 'rejected' }); await interrupted()
+    expect(own().status).toBe('rejected')
+  })
+  it('stoppas: ett annat bolags byte påverkas inte', async () => {
+    const other = structuredClone(db.rows.supplier_switch_requests[1])
+    db.rows.ediel_messages[0].switch_request_id = OTHER_SWITCH
+    await interrupted()
+    expect(db.rows.supplier_switch_requests[1]).toEqual(other); expect(tasks()).toEqual([])
+  })
+})
+
+it.each([['brevlådan', () => mail(aperak('negative', true))], ['handläggarens väg', () => handler('negative')]])('%s: ärendet säger att faktureringen hålls när hela Z03 är avvisat efter Z04', async (_väg, run) => {
+  executed('accepted'); await run()
+  expect(tasks()).toEqual([expect.objectContaining({ description: expect.stringContaining('Faktureringen av leveransen hålls eftersom hela Z03 är avvisat.') })])
 })

@@ -786,6 +786,40 @@ describe.each(['L', 'LK'] as const)('actual SUPPLIER Z01%s information chain', v
     expect(ownRequest(f, original).status).toBe('negative_aperak')
   })
 
+  // F02: a late Z02 never revives a refused Z01, neither when it is valid nor when a later gate would refuse it.
+  it.each([['valid', false], ['wrong grid area', true]] as const)('a late Z02 (%s) after the refusal applies nothing and leaves the corrected Z01 waiting', async (_label, wrongArea) => {
+    const {f, original} = await sent(variant)
+    const wrong = wrongArea ? await ensureZ01SupplierKnownWrongGridArea(f) : null
+    await receiveZ01SupplierReply(f, externalZ01Aperak({source: source(original), ...references(), outcome: 'negative',
+      documentMinute: minute(), error: {ercCode: '40', fieldCode: '107', text: PRODAT_APERAK_APPLICATION_TEXTS['107']}}))
+    expect(ownRequest(f, original).status).toBe('negative_aperak')
+    const before = customerState(f), refused = ownRequest(f, original)
+    const late = (own: Original) => receiveZ01SupplierReply(f, z02(f, own, wrong ? {gridAreaCode: wrong.gridAreaCode} : {}))
+    const tasks = () => sql<number>(`SELECT to_jsonb(count(*)) FROM public.customer_operation_tasks WHERE company_id=${literal(f.companyId)}
+      AND customer_id=${literal(f.customerId)} AND status='open' AND metadata->>'customerInfoRequestId'=${literal(original.requestId)} AND metadata->>'sourceId' LIKE 'z02-after-refusal:%'`)
+    const switchJobs = () => sql<number>(`SELECT to_jsonb(count(*)) FROM public.customer_operation_jobs WHERE company_id=${literal(f.companyId)} AND job_type='start_supplier_switch'`)
+    const jobs = switchJobs()
+    const first = await late(original)
+    expect(ownRequest(f, original)).toEqual(refused); expect(coreApplications(f, original.requestId)).toBe(0)
+    expect(customerState(f)).toEqual(before); expect(tasks()).toBe(1); expect(switchJobs()).toBe(jobs)
+    await processInboundEdielMessage({actorUserId: f.actorUserId, edielMessageId: first.id}); expect(tasks()).toBe(1)
+
+    // The handler's corrected Z01 is a new request with new references. The old answer does not touch it.
+    const corrected = await originateZ01SupplierRequest(f, undefined, true)
+    expect(corrected.requestId).not.toBe(original.requestId)
+    expect(corrected.wire.lineReference).not.toBe(original.wire.lineReference)
+    expect(corrected.wire.documentReference).not.toBe(original.wire.documentReference)
+    expect(corrected.originalZ01.interchange_reference).not.toBe(original.originalZ01.interchange_reference)
+    const waiting = ownRequest(f, corrected)
+    await late(original)
+    expect(ownRequest(f, corrected)).toEqual(waiting); expect((await watches(f, corrected))[0].status).toBe('pending')
+    expect(ownRequest(f, original)).toEqual(refused); expect(coreApplications(f, original.requestId)).toBe(0); expect(tasks()).toBe(2)
+    if (!wrongArea) {
+      await receiveZ01SupplierReply(f, z02(f, corrected))
+      expect(ownRequest(f, corrected).status).toBe('ready_for_switch'); expect(ownRequest(f, original)).toEqual(refused)
+    }
+  })
+
   it.each([
     ['own LI', {lineReference: 'UNRELATED-Z01-OWN-LI'}],
     ['legal sender', {legalSender: '99999'}],

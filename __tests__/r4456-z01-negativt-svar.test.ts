@@ -52,14 +52,33 @@ beforeEach(async () => {
     CREATE TABLE gridex_business_expectations.bindings(expectation_id uuid,company_id uuid,environment text,source_message_id uuid,transport_attempt_id uuid,
       dispatch_attempt_id uuid,source_payload_hash text,observed_at timestamptz,plan jsonb);
     CREATE TABLE gridex_received_sources.z02_core_applications(source_message_id uuid,company_id uuid,environment text,source_payload_hash text,
-      originating_z01_message_id uuid,object_id text,identity_agency text,applied_at timestamptz DEFAULT clock_timestamp());
+      originating_z01_message_id uuid,request_id uuid,object_id text,identity_agency text,applied_at timestamptz DEFAULT clock_timestamp());
     CREATE TABLE gridex_received_sources.permission_transitions(source_message_id uuid,company_id uuid,qualified_original_message_id uuid,
       qualified_expected_message_code text,resulting_state jsonb,payload_hash text,applied_at timestamptz);
-    CREATE TABLE public.customer_info_requests(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid,customer_id uuid,ediel_message_id uuid,status text,
+    CREATE TABLE public.customer_info_requests(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid,customer_id uuid,site_id uuid,metering_point_id uuid,ediel_message_id uuid,status text,
       blocker_code text,blocker_reason text,blocker_details jsonb DEFAULT '{}',next_required_action text,response_ediel_message_id uuid,updated_by uuid,updated_at timestamptz DEFAULT now());
     CREATE TABLE public.customer_info_request_events(id uuid DEFAULT gen_random_uuid(),company_id uuid,customer_info_request_id uuid,customer_id uuid,event_type text,
       message text,payload jsonb,created_by uuid,created_at timestamptz DEFAULT now());
-    CREATE TABLE public.customer_operation_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid,customer_id uuid,job_type text,status text,result jsonb,last_error text,updated_at timestamptz);
+    CREATE TABLE public.customer_operation_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid,customer_id uuid,job_type text,status text,payload jsonb DEFAULT '{}',request_snapshot jsonb,
+      result jsonb,last_error text,created_by uuid,updated_at timestamptz);
+    CREATE TABLE public.customer_sites(id uuid PRIMARY KEY,company_id uuid,customer_id uuid,facility_id text,normalized_facility_id text);
+    CREATE TABLE public.customer_operation_tasks(id uuid DEFAULT gen_random_uuid(),company_id uuid,customer_id uuid,site_id uuid,metering_point_id uuid,task_type text,status text,
+      priority text,title text,description text,metadata jsonb,created_by uuid,updated_by uuid);
+    ALTER TABLE gridex_received_sources.z02_core_applications ADD COLUMN customer_id uuid,ADD COLUMN site_id uuid,ADD COLUMN result jsonb;
+    CREATE TABLE gridex_received_sources.sources(source_message_id uuid,company_id uuid,environment text,message_code text,raw_payload text,payload_hash text);
+    CREATE SCHEMA gridex_ediel_inbound_context; CREATE SCHEMA gridex_ediel_source_rules;
+    CREATE FUNCTION gridex_ediel_inbound_context.require_v1(uuid,uuid) RETURNS jsonb LANGUAGE sql AS 'SELECT ''{}''::jsonb';
+    CREATE FUNCTION gridex_ediel_source_rules.require_v1(uuid,uuid) RETURNS jsonb LANGUAGE sql AS 'SELECT ''{}''::jsonb';
+    CREATE FUNCTION gridex_received_sources.require_prodat_application_objects_v1(uuid,uuid) RETURNS jsonb LANGUAGE sql AS 'SELECT ''{"headerDecision":"accepted","objects":[{}]}''::jsonb';
+    CREATE FUNCTION gridex_received_sources.prodat_application_object_accepted_v1(uuid,uuid,uuid,jsonb) RETURNS boolean LANGUAGE sql AS 'SELECT true';
+    -- Den ersätter själva införandet: svaret visar bara att spärren släppte igenom Z02.
+    CREATE FUNCTION gridex_received_sources.gridex_apply_exact_z02_core_before_current_source_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid) RETURNS jsonb LANGUAGE sql AS 'SELECT ''{"ok":true}''::jsonb';
+    -- Den ersätter de senare kontrollerna i jobbet, som flyttar ärendet till granskning när de faller.
+    CREATE FUNCTION public.later_z02_gate() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN
+      IF NEW.job_type=''apply_inbound_grid_owner_response'' AND NEW.status IN (''queued'',''running'') THEN
+       UPDATE public.customer_info_requests SET status=''manual_review_required'' WHERE id=(NEW.payload->>''customer_info_request_id'')::uuid AND company_id=NEW.company_id; END IF;
+      RETURN NEW; END';
+    CREATE TRIGGER trg_customer_operation_job_z02_correlation BEFORE INSERT OR UPDATE ON public.customer_operation_jobs FOR EACH ROW EXECUTE FUNCTION public.later_z02_gate();
     SET check_function_bodies=off;
     -- Z08-grenens funktioner måste finnas för att Z01-grenen ska kunna planeras, men får aldrig anropas här.
     CREATE FUNCTION gridex_supply_rescission.sender_v1(uuid,uuid) RETURNS boolean LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''z08_only''; END';
@@ -300,8 +319,116 @@ describe('avgränsning', () => {
   it('ingen klientroll får köra de nya funktionerna', async () => {
     const rows = (await db.query<{ callable: boolean }>(`SELECT has_function_privilege(role.name,p.oid,'EXECUTE') callable FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
       CROSS JOIN (VALUES('anon'),('authenticated'),('service_role')) role(name) WHERE n.nspname='gridex_business_expectations'
-      AND p.proname IN ('z01_object_refusal_v1','close_rejected_z01_request_v1','reconcile_on_negative_aperak_v1','reconcile_before_supply_rescission_v1')`)).rows
-    expect(rows).toHaveLength(12)
+      AND p.proname IN ('z01_object_refusal_v1','close_rejected_z01_request_v1','reconcile_on_negative_aperak_v1','reconcile_before_supply_rescission_v1',
+        'z01_request_refused_v1','hold_z02_after_refusal_v1','hold_refused_z02_job_v1')`)).rows
+    expect(rows).toHaveLength(21)
     expect(rows.every(row => !row.callable)).toBe(true)
+  })
+})
+
+/** Ett sent Z02 på kundärendet, köat som appen gör det. Returnerar jobbet efter databasens spärrar. */
+async function lateZ02(sent: Sent, options: { company?: string; request?: string; message?: string } = {}) {
+  const company = options.company ?? sent.company, message = options.message ?? randomUUID(), raw = `Z02-${message}`
+  if (!options.message) {
+    await db.query(`INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,immutable_payload_hash) VALUES($1,$2,$3,'inbound','PRODAT','Z02',$4,$5)`, [message, company, sent.environment, raw, sha(raw)])
+    await db.query(`INSERT INTO gridex_received_sources.sources VALUES($1,$2,$3,'Z02',$4,$5)`, [message, company, sent.environment, raw, sha(raw)])
+  }
+  const job = (await db.query<{ id: string; status: string; last_error: string | null; result: Record<string, unknown> | null }>(`INSERT INTO public.customer_operation_jobs(company_id,customer_id,job_type,status,payload,created_by)
+    VALUES($1,$2,'apply_inbound_grid_owner_response','queued',$3::jsonb,$4) RETURNING *`, [company, sent.customer, JSON.stringify({ customer_info_request_id: options.request ?? sent.request, ediel_message_id: message }), actor])).rows[0]
+  return { message, job }
+}
+async function atSite(sent: Sent, facility: string) {
+  const site = randomUUID()
+  await db.query('INSERT INTO public.customer_sites VALUES($1,$2,$3,$4,$4)', [site, sent.company, sent.customer, facility])
+  await db.query('UPDATE public.customer_info_requests SET site_id=$1 WHERE id=$2', [site, sent.request])
+  return site
+}
+const tasks = async () => (await db.query<{ company_id: string; customer_id: string; status: string; title: string; description: string; metadata: Record<string, unknown> }>('SELECT * FROM public.customer_operation_tasks')).rows
+const refuse = (sent: Sent, point = ONE) => receiveAperak(sent, aperakWire(sent, [{ ...point, code: '40', field: '209' }]))
+
+describe('ett sent Z02 häver inte avvisningen (F02)', () => {
+  it('stoppas: ärendet förblir avvisat, inget införs och en person får ett ärende', async () => {
+    const sent = await sentZ01(); await atSite(sent, ONE.id); await refuse(sent)
+    const before = await request(sent), { message, job } = await lateZ02(sent)
+    expect(job).toMatchObject({ status: 'needs_review', result: { reason_code: 'z02_original_refused', z02_atomic_core_applied: false } })
+    expect(await request(sent)).toEqual(before)
+    expect((await watch(sent)).status).toBe('rejected')
+    expect(await tasks()).toEqual([expect.objectContaining({ company_id: sent.company, customer_id: sent.customer, status: 'open', title: 'Z02 kom efter avvisad Z01',
+      metadata: expect.objectContaining({ edielMessageId: message, customerInfoRequestId: sent.request, automaticResendAllowed: false }) })])
+    // Jobbet körs igen, och samma Z02 köas en gång till.
+    await db.query(`UPDATE public.customer_operation_jobs SET status='queued' WHERE id=$1`, [job.id])
+    expect((await lateZ02(sent, { message })).job.status).toBe('needs_review')
+    expect(await request(sent)).toEqual(before); expect(await tasks()).toHaveLength(1)
+  })
+  it.each(['waiting_for_z02', 'cancelled'])('stoppas: kvittot avgör även när ärendet står i %s', async status => {
+    const sent = await sentZ01(); await atSite(sent, ONE.id); await refuse(sent)
+    await db.query('UPDATE public.customer_info_requests SET status=$1 WHERE id=$2', [status, sent.request])
+    expect((await lateZ02(sent)).job.status).toBe('needs_review')
+    expect((await request(sent)).status).toBe(status); expect(await tasks()).toHaveLength(1)
+  })
+  it('en rättad Z01 som redan väntar påverkas inte av det gamla svaret, och får sitt eget', async () => {
+    const old = await sentZ01(); await atSite(old, ONE.id); await refuse(old)
+    const corrected = { ...await sentZ01({ company: old.company }), customer: old.customer }; await atSite(corrected, ONE.id)
+    const before = [await request(corrected), await watch(corrected)]
+    expect((await lateZ02(old)).job.status).toBe('needs_review')
+    expect([await request(corrected), await watch(corrected)]).toEqual(before)
+    expect((await lateZ02(corrected)).job.status).toBe('queued')
+    expect(await tasks()).toHaveLength(1); expect((await request(old)).status).toBe('negative_aperak')
+  })
+  it('bara den egna anläggningens avvisning stoppar', async () => {
+    const mixed = await sentZ01({ points: [ONE, TWO] }); await atSite(mixed, ONE.id); await refuse(mixed, TWO)
+    expect((await lateZ02(mixed)).job.status).toBe('queued')
+    const own = await sentZ01({ points: [ONE, TWO] }); await atSite(own, TWO.id); await refuse(own, TWO)
+    expect((await lateZ02(own)).job.status).toBe('needs_review')
+    // Anläggningen har bytt identitet sedan Z01: då avgör en person.
+    const changed = await sentZ01({ points: [ONE, TWO] }); await atSite(changed, '735000000000000035'); await refuse(changed, TWO)
+    expect((await lateZ02(changed)).job.status).toBe('needs_review')
+  })
+  it('positivt APERAK, eller ett Z02 som infördes före avvisningen, stoppas inte', async () => {
+    const positive = await sentZ01(); await atSite(positive, ONE.id)
+    await receiveAperak(positive, aperakWire(positive, [{ ...ONE, code: '100' }]))
+    expect((await lateZ02(positive)).job.status).toBe('queued')
+    const applied = await sentZ01(); await atSite(applied, ONE.id)
+    const message = await receiveZ02(applied, ONE)
+    await db.query('UPDATE gridex_received_sources.z02_core_applications SET request_id=$1 WHERE source_message_id=$2', [applied.request, message])
+    await refuse(applied)
+    expect((await lateZ02(applied, { message })).job.status).toBe('queued')
+    expect(await tasks()).toEqual([])
+  })
+  it('stoppas: ett annat bolag varken håller, läser eller får ärende på begäran', async () => {
+    const sent = await sentZ01(); await atSite(sent, ONE.id); await refuse(sent)
+    const before = await request(sent)
+    expect((await lateZ02(sent, { company: randomUUID() })).job).toMatchObject({ status: 'queued', result: null })
+    expect(await request(sent)).toEqual(before); expect(await tasks()).toEqual([])
+    const other = await sentZ01({ document: sent.document }); await atSite(other, ONE.id)
+    expect((await lateZ02(other)).job.status).toBe('queued')
+  })
+  it('stoppas i själva införandet, även utan jobbets spärr', async () => {
+    const refused = await sentZ01(), open = await sentZ01()
+    const apply = async (sent: Sent) => {
+      const site = await atSite(sent, ONE.id), { message } = await lateZ02(sent)
+      await db.exec('SET ROLE service_role')
+      try { return (await db.query<{ r: unknown }>('SELECT public.gridex_apply_exact_z02_core($1,$2,$3,$4,$5,NULL,$6) r', [sent.company, sent.customer, site, sent.request, message, actor])).rows[0].r }
+      finally { await db.exec('RESET ROLE') }
+    }
+    await refuse(refused)
+    expect(await apply(refused)).toEqual({ ok: false, code: 'z02_original_refused' })
+    expect(await apply(open)).toEqual({ ok: true })
+  })
+  it('appens fråga kräver tjänsterollen och behörighet, och ger ett ärende', async () => {
+    const sent = await sentZ01(); await refuse(sent)
+    const { message } = await lateZ02({ ...sent, request: randomUUID() })
+    const ask = async () => (await db.query<{ r: unknown }>('SELECT public.gridex_hold_z02_after_refusal_v1($1,$2,$3,$4) r', [sent.company, sent.request, message, actor])).rows[0].r
+    await expect(ask()).rejects.toThrow('z02_source_service_required')
+    for (const role of ['anon', 'authenticated']) {
+      await db.exec(`SET ROLE ${role}`); await expect(ask()).rejects.toThrow('permission denied'); await db.exec('RESET ROLE')
+    }
+    await db.exec('SET ROLE service_role')
+    expect(await ask()).toMatchObject({ code: 'z02_original_refused', created: true })
+    expect(await ask()).toMatchObject({ code: 'z02_original_refused', created: false })
+    await db.exec('RESET ROLE')
+    await db.exec(`CREATE OR REPLACE FUNCTION public.gridex_actor_has_company_permission(uuid,uuid,text) RETURNS boolean LANGUAGE sql AS 'SELECT false'; SET ROLE service_role`)
+    await expect(ask()).rejects.toThrow('z02_execution_actor_required')
+    await db.exec('RESET ROLE'); expect(await tasks()).toHaveLength(1)
   })
 })

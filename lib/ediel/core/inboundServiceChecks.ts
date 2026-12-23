@@ -8,6 +8,7 @@
 // Källa: T 24.A r7 (FELREGISTER granskning-main-f7d0e58).
 import { segmentComposite, segmentElementCount, segmentUntrimmedRaw, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import { parseInterchange, type ParsedInterchange } from '@/lib/ediel/core/parsedInterchange'
+import { numericLeadingZeroFields } from '@/lib/ediel/core/unsmGrammar'
 import { param } from '@/lib/ediel/rules/registry'
 
 export type InboundServiceDefectId =
@@ -20,7 +21,9 @@ export const INBOUND_SERVICE_CHECK_MODES: Readonly<Record<InboundServiceDefectId
   'FK-ENV-UNB-S002-0007': 'logg',
   'FK-ENV-UNB-S003-0007': 'logg',
   'V2-UNOC': 'logg',
-  'A-NUM-NOLLOR': 'logg',
+  // TR.37: aktiv. Leading zeros in a numeric field (UNT/0074, UNZ/0036 or a
+  // variable-length numeric field of the message) give a negative CONTRL.
+  'A-NUM-NOLLOR': 'aktiv',
   'A-BLANK-CRLF': 'logg',
   'G2-UNA-SAKNAS': 'logg',
   // Steg 8 del 2: aktiv. A reused UNB/0020 from the same sender in the same
@@ -45,13 +48,15 @@ export type InboundServiceFinding = Readonly<{
   message: string
   /** UCS/0085 syntax error code for the negative CONTRL. */
   syntaxErrorCode?: string
+  /** Recorded only, whatever the mode of the defect. */
+  recordOnly?: true
 }>
 
 export type InboundServiceCheckResult = Readonly<{
   findings: readonly InboundServiceFinding[]
   /** Findings whose mode is 'aktiv': these make the technical receipt negative. */
   rejecting: readonly InboundServiceFinding[]
-  /** Findings whose mode is 'logg': recorded only. */
+  /** Findings whose mode is 'logg', or that are recordOnly: recorded only. */
   logged: readonly InboundServiceFinding[]
 }>
 
@@ -123,14 +128,19 @@ export function checkInboundInterchangeService(rawPayload: string | null | undef
       findings.push(finding('V2-UNOC', 'unb_syntax_identifier_not_unoc3', 'PRODAT, UTILTS och APERAK ska ha UNOC:3 i UNB.', '2'))
     }
   }
-  // A-NUM-NOLLOR: no leading zeros in UNT/0074 or UNZ/0036 (word form before numeric reading).
+  // A-NUM-NOLLOR: no leading zeros in numeric fields (word form before numeric reading).
+  // A CONTRL is never answered with CONTRL, so in a received CONTRL it is recorded only.
+  const onlyContrl = parsed.messages.length > 0 && parsed.messages.every(message => message.family === 'CONTRL')
+  const leadingZero = (code: string, message: string) => findings.push(Object.freeze({
+    ...finding('A-NUM-NOLLOR', code, message, '37'), ...(onlyContrl ? { recordOnly: true as const } : {}) }))
   for (const message of parsed.messages) {
     const count = message.unt ? segmentComposite(message.unt, 1, una)[0] ?? '' : ''
-    if (/^0\d/.test(count)) findings.push(finding('A-NUM-NOLLOR', 'unt_count_leading_zero', 'UNT/0074 får inte ha inledande nollor.', '37'))
+    if (/^0\d/.test(count)) leadingZero('unt_count_leading_zero', 'UNT/0074 får inte ha inledande nollor.')
+    // One finding per message, naming the first field only and never the received value.
+    const [first] = numericLeadingZeroFields(message.segments, una)
+    if (first) leadingZero('numeric_field_leading_zero', `Det numeriska fältet ${first.field} i segment ${first.segmentIndex + 1} får inte ha inledande nollor.`)
   }
-  if (unz && /^0\d/.test(segmentComposite(unz, 1, una)[0] ?? '')) {
-    findings.push(finding('A-NUM-NOLLOR', 'unz_count_leading_zero', 'UNZ/0036 får inte ha inledande nollor.', '37'))
-  }
+  if (unz && /^0\d/.test(segmentComposite(unz, 1, una)[0] ?? '')) leadingZero('unz_count_leading_zero', 'UNZ/0036 får inte ha inledande nollor.')
   // A-BLANK-CRLF: no trailing blank or NBSP in a data element or component.
   trailing: for (const segment of parsed.segments) {
     for (const element of wireElements(segment, una)) {
@@ -165,10 +175,11 @@ export function applyInboundServiceCheckModes(
   findings: readonly InboundServiceFinding[],
   modes: Readonly<Record<InboundServiceDefectId, InboundServiceCheckMode>> = INBOUND_SERVICE_CHECK_MODES,
 ): InboundServiceCheckResult {
+  const rejects = (item: InboundServiceFinding) => modes[item.defectId] === 'aktiv' && !item.recordOnly
   return Object.freeze({
     findings: Object.freeze([...findings]),
-    rejecting: Object.freeze(findings.filter(item => modes[item.defectId] === 'aktiv')),
-    logged: Object.freeze(findings.filter(item => modes[item.defectId] !== 'aktiv')),
+    rejecting: Object.freeze(findings.filter(rejects)),
+    logged: Object.freeze(findings.filter(item => !rejects(item))),
   })
 }
 
