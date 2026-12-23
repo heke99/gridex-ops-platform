@@ -187,6 +187,11 @@ const reviewedServiceClientFiles = new Set([
   //    and must equal the access company. The service client only calls gridex_ediel_smode_* RPCs
   //    with that company and actor, and each function checks the actor again.
   "app/admin/ediel/energy-sharing/s-mode-actions.ts",
+  // Reviewed 2026-12-23 (R44.5.6): production-actions requires requirePlatformAdminActionAccess in every
+  //    action. vat-status-actions requires assertUserCanOperateCompany for the stated company and the
+  //    protected customer check. Both only call RPCs that check the actor again.
+  "app/admin/companies/[id]/production-actions.ts",
+  "app/admin/customers/[id]/vat-status-actions.ts",
   // Reviewed 2026-12-08 (step-3 train PR #1354):
   //  - ediel/ombud page + actions: requirePlatformAdminAccess / requirePlatformAdminActionAccess
   //    before any service read or audit insert; reads filter by the chosen company_id, writes go
