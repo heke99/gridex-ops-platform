@@ -17,7 +17,7 @@ import { assertEdielTenantActor } from "@/lib/ediel/services/authorization"
 import type { Database } from "@/supabase/database.types"
 import { listEdielMessageEvents, listEdielTestRunMessages, listEdielMessagesByIds } from "@/lib/ediel/db"
 import { isPlatformSharedMailbox, NO_ACTIVE_EDIEL_MAILBOX_ERROR, edielMailboxLeaseMs, envInt, listConfiguredEdielMailboxes, mailboxDebugItem, normalizeEnvironment, nowIso, selectDueEdielMailboxes } from './edielMailboxPoller.part-1'
-import { ensureDiagnosticEdielMessagesForInboundEmails, listEdielMessageIdsForInboundEmails, listRecentParsedInboundEmailIds, logInboundPollRun, mapWithConcurrency, pollEdielMailbox, processQueuedInboundProcessingJobs } from './edielMailboxPoller.part-2'
+import { ensureDiagnosticEdielMessagesForInboundEmails, listEdielMessageIdsForInboundEmails, listRecentParsedInboundEmailIds, listSplitPartEdielMessageIds, logInboundPollRun, mapWithConcurrency, pollEdielMailbox, processQueuedInboundProcessingJobs } from './edielMailboxPoller.part-2'
 
 export async function runInboundEdielMailEngine(
   input: {
@@ -162,7 +162,8 @@ export async function runInboundEdielMailEngine(
         (!input.environment || input.environment === mailbox.environment)
       ? [original.edielMessageId] : [];
   });
-  const edielMessageIds = [...new Set([...fetchedEdielMessageIds, ...recoveredAckIds])];
+  const splitPartIds = await listSplitPartEdielMessageIds(diagnosticInboundEmailIds);
+  const edielMessageIds = [...new Set([...fetchedEdielMessageIds, ...splitPartIds, ...recoveredAckIds])];
   let autoProcessedEdielMessages = 0;
   const qualificationReviews: import("./runDurableE66").QualificationReviewCounts = {};
   let deferredE66Requests = 0;

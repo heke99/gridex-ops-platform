@@ -36,6 +36,17 @@ export async function findInterchangeReferenceReuse(input: {
     if (strict) throw new Error('interchange_reception_unproven')
     return []
   }
+  if (!data.some(row => row.id === input.inboundEmailMessageId) && strict && !requireOwn && !input.allowUnindexedSource) {
+    // A linked IMAP original must still exist in the same scope in S2.
+    // Split and manual originals can lack physical cleartext UNB keys.
+    const linked = await mail('id,imap_uid,split_parent_id').eq('id', input.inboundEmailMessageId).maybeSingle()
+    const source = linked.data
+    if (linked.error || !source || source.id !== input.inboundEmailMessageId) throw new Error('interchange_reception_unproven')
+    // NY.54: en del är härledd ur sin fil och har ingen egen mottagning. Filen avgör om referensen är
+    // återanvänd, så delen räknas aldrig som dubblett av den fil den själv kom med.
+    if (source.split_parent_id) return findInterchangeReferenceReuse({ ...input, inboundEmailMessageId: source.split_parent_id })
+    if (source.imap_uid != null && data.length < 3) throw new Error('interchange_reception_unproven')
+  }
   let candidates = data
   if (data.length === 3) {
     // The sample may omit the first arrival or a receipt whose clock cannot
@@ -55,14 +66,6 @@ export async function findInterchangeReferenceReuse(input: {
     own = match.data[0]
   }
   if (!own && requireOwn) throw new Error('interchange_reception_unproven')
-  if (!own && strict && !input.allowUnindexedSource) {
-    // A linked IMAP original must still exist in the same scope in S2.
-    // Split and manual originals can lack physical cleartext UNB keys.
-    const linked = await mail('id,imap_uid,split_parent_id').eq('id', input.inboundEmailMessageId).maybeSingle()
-    const source = linked.data
-    if (linked.error || !source || source.id !== input.inboundEmailMessageId ||
-        (source.imap_uid != null && !source.split_parent_id)) throw new Error('interchange_reception_unproven')
-  }
   const earlier = candidates.some(row => row.id !== input.inboundEmailMessageId)
   // Two workers can start after both mail rows have arrived. Neither query
   // order nor the first job to finish establishes the physical original.

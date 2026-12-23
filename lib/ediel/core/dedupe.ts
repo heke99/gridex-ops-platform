@@ -59,7 +59,9 @@ export function buildInboundCanonicalIdentity(params: {
 }
 
 export async function findInboundDuplicateByCanonicalIdentity(
-  identity: InboundCanonicalIdentity
+  identity: InboundCanonicalIdentity,
+  /** Meddelandet kom i en fil med flera meddelanden. Då skiljs det från filens övriga med UNH/0062. */
+  options: { oneOfSeveral?: boolean } = {},
 ): Promise<EdielMessageRow | null> {
   if(!identity.environment)throw new Error('ediel_inbound_duplicate_scope_required')
   const scoped=()=>{
@@ -88,10 +90,12 @@ export async function findInboundDuplicateByCanonicalIdentity(
   if(!identity.companyId)return null
 
   if (identity.senderEdielId && identity.interchangeReference) {
-    const { data, error } = await scoped()
+    let sameInterchange = scoped()
       .eq('sender_ediel_id', identity.senderEdielId)
       .eq('interchange_reference', identity.interchangeReference)
-      .limit(2)
+    if (options.oneOfSeveral) sameInterchange = identity.transactionReference
+      ? sameInterchange.eq('transaction_reference', identity.transactionReference) : sameInterchange.is('transaction_reference', null)
+    const { data, error } = await sameInterchange.limit(2)
 
     if (error) throw error
     // An explicit new interchange is a new original even when its BGM/IDE
