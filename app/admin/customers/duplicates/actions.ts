@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { CUSTOMER_MERGE_ACCESS } from '@/lib/customers/mergeAccess'
+import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { supabaseService } from '@/lib/supabase/service'
 
 type CustomerForMerge = {
@@ -56,6 +57,12 @@ export async function mergeCustomersAction(formData: FormData) {
 
   const admin = await requireCompanyOperationalActionAccess(primary.company_id, CUSTOMER_MERGE_ACCESS)
   const actorUserId = admin.userId
+  // R19. Asked here so that a refusal is logged; the function below refuses again and would roll the log back.
+  let restricted = false
+  for (const customerId of [primaryCustomerId, ...sourceCustomerIds]) {
+    if (await protectedCustomerAccess({ companyId: primary.company_id, actorUserId, customerId, subject: 'merge' }) === 'denied') restricted = true
+  }
+  if (restricted) throw new Error(RESTRICTED_CUSTOMER_MESSAGE)
   // All sources move, are marked merged and are audited in one tenant-bound transaction.
   const { error } = await supabaseService.rpc('gridex_merge_customers_v1', {
     p_company_id: primary.company_id,
@@ -68,6 +75,7 @@ export async function mergeCustomersAction(formData: FormData) {
     if (error.message === 'customer_merge_source_not_found_for_tenant') {
       throw new Error('Merge mellan olika bolag/tenants är blockerad.')
     }
+    if (error.message === 'protected_customer_handler_required') throw new Error(RESTRICTED_CUSTOMER_MESSAGE)
     throw error
   }
 

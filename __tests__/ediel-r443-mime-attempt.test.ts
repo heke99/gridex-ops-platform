@@ -263,7 +263,7 @@ it.each(['active','activated','unavailable','clear'])('rechecks ordinary custome
   })
   await expect(sendEdielMessageViaSmtp(row as Parameters<typeof sendEdielMessageViaSmtp>[0],{actorUserId:'staff'}))
     .rejects.toThrow(fault==='clear' ? 'synthetic provider boundary' : 'prodat_protected_identity_source_required')
-  expect(protection).toHaveBeenCalledWith('a','customer_protected_identities','revoked_at','customer_id','customer','revoked_at',null,1)
+  expect(protection).toHaveBeenCalledWith('a','customer_protected_identities','revoked_at,protection_class','customer_id','customer','revoked_at',null,500)
   expect(provider).toHaveBeenCalledTimes(fault==='clear'?1:0)
 })
 
@@ -281,7 +281,7 @@ it.each([['Z13','active'],['Z18','active'],['Z18','unavailable'],['Z13','clear']
   const sent = sendEdielMessageViaSmtp(row as Parameters<typeof sendEdielMessageViaSmtp>[0],{actorUserId:'staff'})
   if (fault === 'clear') await expect(sent).rejects.not.toThrow('prodat_protected_identity_source_required')
   else await expect(sent).rejects.toThrow('prodat_protected_identity_source_required')
-  expect(protection).toHaveBeenCalledWith('a','customer_protected_identities','revoked_at','customer_id','customer','revoked_at',null,1)
+  expect(protection).toHaveBeenCalledWith('a','customer_protected_identities','revoked_at,protection_class','customer_id','customer','revoked_at',null,500)
   expect(av07.fence).not.toHaveBeenCalled()
 })
 
@@ -324,6 +324,22 @@ it.each((['AI','Z09','Z13','Z18'] as const).flatMap(code => [[code,'activated'],
   expect(provider).toHaveBeenCalledTimes(fault === 'clear' ? 1 : 0)
 })
 
+// r4456: F12. The same question for the customer's own registration, also when it cannot be read in full.
+it.each([[[{protection_class:'secrecy_marking'}],true],[[{protection_class:'fictitious_identity'}],true],[[{protection_class:'secrecy_marking'},{protection_class:'population_registration'}],false],
+  [[{protection_class:'unknown'}],false],[Array(500).fill({protection_class:'secrecy_marking'}),false]] as const)('holds a queued Z13 by the type of protection: %#', async (data, sends) => {
+  attempt.accepted.mockReset().mockResolvedValue(null)
+  attempt.route.mockReset().mockResolvedValue({})
+  protection.mockReset().mockResolvedValue({data,error:null})
+  av07.fence.mockReset().mockRejectedValue(Error('synthetic provider boundary'))
+  ownSources.qualified = true
+  try {
+    await expect(sendEdielMessageViaSmtp({ id:'m',company_id:'a',customer_id:'customer',environment:'test',direction:'outbound',receiver_email:'one@example.invalid',
+      message_standard:'edifact',message_family:'PRODAT',message_code:'Z13',
+      raw_payload:"UNB+UNOC:3+1+2+261214:1200+I'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z13+M'LIN+1++735123456789012345:::9'NAD+UD+199001011239:SE2:260++X'UNT+5+1'UNZ+1+I'" } as unknown as Parameters<typeof sendEdielMessageViaSmtp>[0],{actorUserId:'staff'}))
+      .rejects.toThrow(sends ? 'synthetic provider boundary' : 'prodat_protected_identity_source_required')
+  } finally { ownSources.qualified = false }
+})
+
 // R19. Merging customer cards moves the message to the main card but leaves the protection on the merged one.
 describe('a protected customer card merged with the customer of the message', () => {
   afterEach(() => { cards.mockReset().mockImplementation(() => ({data:[],error:null})); ownSources.qualified = false })
@@ -348,8 +364,19 @@ describe('a protected customer card merged with the customer of the message', ()
   it.each([['queued',0],['activated',1]] as const)('holds the message through the whole chain, %s', async (before, entered) => {
     cards.mockImplementation(chain)
     expect(await send(() => ({data:[{}],error:null}), before)).toEqual({ message:'prodat_protected_identity_source_required', provider:0, entered })
-    expect(protection).toHaveBeenCalledWith('a','customer_protected_identities','revoked_at','customer_id',['protected','older'],'revoked_at',null)
+    expect(protection).toHaveBeenCalledWith('a','customer_protected_identities','revoked_at,protection_class','customer_id',['protected','older'],'revoked_at',null)
     expect(cards.mock.calls.every(([key,company]) => key === 'company_id' && company === 'a')).toBe(true)
+  })
+  // r4456: F12. Secrecy marking and fictitious details keep the ordinary id; a type that is not known holds the message.
+  it.each([['secrecy_marking',1],['fictitious_identity',1],['population_registration',0],['unknown',0],[null,0]] as const)('reads the type of protection on the merged card: %s', async (protection_class, provider) => {
+    cards.mockImplementation(chain)
+    expect(await send(() => ({data:[{protection_class}],error:null}), 'queued')).toMatchObject({ provider, message: provider ? 'synthetic provider boundary' : 'prodat_protected_identity_source_required' })
+    expect(await send(() => ({data:[{protection_class},{protection_class:'population_registration'}],error:null}), 'activated')).toMatchObject({ provider:0 })
+  })
+  // r4456: R19. A full page may hide a row that replaces the ordinary id.
+  it.each([[499,1],[500,0]])('holds when the protection rows of the merged cards may be cut off: %i rows', async (count, provider) => {
+    cards.mockImplementation(chain)
+    expect(await send(() => ({data:Array(count).fill({protection_class:'secrecy_marking'}),error:null}), 'queued')).toMatchObject({ provider })
   })
   it('sends when no merged card is protected', async () => {
     cards.mockImplementation(chain)
@@ -358,6 +385,9 @@ describe('a protected customer card merged with the customer of the message', ()
   it.each([
     ['the merged cards cannot be read', () => ({data:null,error:new Error('x')})],
     ['the list may be cut off', () => ({data:Array.from({length:500},(_, i) => ({id:`c${i}`,merged_into_customer_id:null})),error:null})],
+    // r4456: R19. No single read is full, but the person has more cards than one read of the register may name.
+    ['the person has too many cards', (_key: string, _company: string, filter: string) => ({data:[{id:'customer',merged_into_customer_id:null},
+      ...Array.from({length:300},(_, i) => filter.includes('a0') ? {id:`b${i}`,merged_into_customer_id:'a0'} : {id:`a${i}`,merged_into_customer_id:'customer'})],error:null})],
   ])('holds the message when %s', async (_name, read) => {
     cards.mockImplementation(read)
     expect(await send(() => ({data:[],error:null}), 'queued')).toMatchObject({ message:'prodat_protected_identity_source_required', provider:0 })
