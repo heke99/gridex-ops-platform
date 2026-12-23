@@ -27,9 +27,10 @@ import {loadCustomerLifeEventValidationContext} from '@/lib/ediel/production/lif
 import {applyInboundCustomerLifeEvent} from '@/lib/ediel/flows/inboundCustomerLifeEvent';
 import {applySupplyMarketSource,supplyMarketHasBusinessEffects} from '@/lib/ediel/flows/supplyMarketTransition';
 import {projectSupplyEndFollowup} from '@/lib/ediel/flows/supplyEndFollowup';
-import {applyPermissionMarketSource} from '@/lib/ediel/permissions/permissionMarketTransition';
+import {applyPermissionMarketSource,type PermissionMarketTransitionResult} from '@/lib/ediel/permissions/permissionMarketTransition';
 import {publishSourceSwitchCommit} from '@/lib/ediel/flows/sourceSwitchCommit';
 import {createReceivedProdatCommittedEffectAcks} from '@/lib/ediel/flows/receivedProdatStructuralAcks';
+import {readReceivedProdatFinalResponsePlan} from '@/lib/ediel/core/receivedProdatFinalResponsePlan';
 // lib/ediel/flows/inboundProcessing.ts
 import {hasReceivedProdatHeaderRejection} from '@/lib/ediel/prodat/receivedProdatHeaderRejection';
 import {isQualifiedProdatApplicationError} from "@/lib/ediel/prodat/prodatDiagnosticProjection";
@@ -698,6 +699,16 @@ async function createCommittedDomainAcks(actorUserId:string,message:EdielMessage
       reason:formatErrorMessage(error,'Egna positiva svar inväntar beständiga skrivkvitton.')});
     return[];
   }
+}
+
+/** KQ7, NY.44: a permission notice held for review is still answered in time when
+ * its own held-answer receipt says so. The receipt carries the reply only. */
+async function hasHeldPermissionAnswer(message:EdielMessageRow,permission:PermissionMarketTransitionResult|null,hasOwnNegative:boolean):Promise<boolean>{
+  if(!message.company_id||!message.raw_payload||!permission?.manifest?.some(entry=>entry.status==='held'))return false;
+  try{return await readReceivedProdatFinalResponsePlan({companyId:message.company_id,sourceMessageId:message.id,rawPayload:message.raw_payload})!==null}
+  // Own negatives never wait for this read. Otherwise the committed path
+  // reports the same failure as a blocked reply.
+  catch{return !hasOwnNegative}
 }
 
 async function linkInboundProdatMessageCanonically(params: {
@@ -1465,7 +1476,8 @@ export async function processInboundEdielMessage(params: {
         const reviewRequired=supply?.reviewRequired??permission?.reviewRequired??!fullyApplied;
         // Complete the immutable own partition before projecting the final
         // negative/positive national reply; a failed effect port returns held.
-        const ownAckIds=applied?await createCommittedDomainAcks(actorUserId,runtimeMessage)
+        const answersFromReceipts=applied||await hasHeldPermissionAnswer(runtimeMessage,permission,hasOwnNegative);
+        const ownAckIds=answersFromReceipts?await createCommittedDomainAcks(actorUserId,runtimeMessage)
           :hasOwnNegative?await createAutomaticPositiveAcks({actorUserId,sourceMessage:runtimeMessage,deferProdatPositive:true}):[];
         // Preserve the established single-supply projections through an exact
         // native replay only after every scope is committed. Multipart and

@@ -7,6 +7,7 @@ const io=vi.hoisted(()=>({message:{} as EdielMessageRow,tables:{} as Record<stri
  calls:[] as {name:string;args:Record<string,unknown>}[],trace:[] as string[],events:[] as Record<string,unknown>[],
  drafts:[] as Record<string,unknown>[],updates:0,readFailure:false,effectFailure:false,copyDecision:false,
  domainResult:null as Record<string,unknown>|null,domainAckFailure:false,followupFailure:false,
+ heldAnswer:'none' as 'none'|'stored'|'unreadable',
  retained:null as Record<string,unknown>|null,append:null as Record<string,unknown>|null,
  actualDecision:null as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision|null,
  deliveredDecision:null as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision|null,ownSourceReadings:null as ProdatOwnSourceReadingSdk|null}))
@@ -48,6 +49,13 @@ vi.mock('@/lib/ediel/flows/receivedProdatStructuralAcks',()=>({createReceivedPro
  if(io.domainAckFailure)throw Error('Declared committed ACK projection failure')
  return [id(98)]
 }}))
+vi.mock('@/lib/ediel/core/receivedProdatFinalResponsePlan',async importOriginal=>({
+ ...await importOriginal<typeof import('@/lib/ediel/core/receivedProdatFinalResponsePlan')>(),
+ readReceivedProdatFinalResponsePlan:async(input:Record<string,unknown>)=>{
+  io.trace.push('held-answer-read');expect(input).toEqual({companyId:company,sourceMessageId:io.message.id,rawPayload:io.message.raw_payload})
+  if(io.heldAnswer==='unreadable')throw Error('Declared held answer read failure')
+  return io.heldAnswer==='stored'?{sourceMessage:io.message,plans:[],totalObjectCount:1}:null
+ }}))
 vi.mock('@/lib/ediel/actorTestingEngine',()=>({syncActorTestingForMessage:async()=>null}))
 vi.mock('@/lib/ediel/inboundCases',()=>({createOrUpdateInboundProdatCase:async()=>{io.trace.push('source-bound-case');return {id:'declared-case'}}}))
 vi.mock('@/lib/ediel/orchestrator/edielProcessingPipeline',()=>({analyzeEdielProcessingPipeline:async()=>null}))
@@ -212,7 +220,7 @@ const native=(name:string)=>io.calls.filter(call=>call.name===name)
 const aperak=()=>io.drafts.filter(draft=>draft.messageFamily==='APERAK')
 const finalPositive=()=>aperak().filter(draft=>String(draft.rawPayload).includes('ERC+100'))
 beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-09-30T13:00:00Z'))
- io.calls=[];io.trace=[];io.events=[];io.drafts=[];io.updates=0;io.readFailure=false;io.effectFailure=false;io.copyDecision=false;io.domainResult=null;io.domainAckFailure=false;io.followupFailure=false;io.retained=null;io.append=null;io.actualDecision=null;io.deliveredDecision=null
+ io.calls=[];io.trace=[];io.events=[];io.drafts=[];io.updates=0;io.readFailure=false;io.effectFailure=false;io.copyDecision=false;io.domainResult=null;io.domainAckFailure=false;io.followupFailure=false;io.heldAnswer='none';io.retained=null;io.append=null;io.actualDecision=null;io.deliveredDecision=null
  io.tables={user_profiles:[{id:actor,user_status:'active'}],company_memberships:[{company_id:company,user_id:actor,status:'active',is_active:true,accepted_at:'2026-01-01T00:00:00Z'}]};setMessage(eventMessage())})
 afterEach(()=>vi.useRealTimers())
 
@@ -340,4 +348,38 @@ it.each(['supply','permission'])('native %s failure preserves source and emits n
  await expect(run()).rejects.toThrow('Declared own domain effect failure')
  expect(io.message.raw_payload).toBe(original);expect(aperak()).toEqual([])
  expect(io.trace).not.toContain('committed-domain-ack')
+})
+
+// r4456: KQ7, NY.44. A held permission notice is answered from its own stored
+// receipt only; a hold without one keeps today's path. Nothing is applied.
+function heldPermission(){
+ const result=permissionResult(true)
+ return {...result,applied:false,status:null,permissionResults:[],manifest:result.manifest.map(entry=>({...entry,status:'held',reason:'Declared deviating start'}))}
+}
+it('a held permission with a stored answer is answered once through the committed path and stays in review',async()=>{
+ setMessage(permissionMessage(false));io.domainResult=heldPermission();io.heldAnswer='stored';await run()
+ expect(io.trace.filter(step=>step==='committed-domain-ack')).toHaveLength(1);expect(aperak()).toEqual([])
+ expect(io.events).toEqual(expect.arrayContaining([expect.objectContaining({payload:expect.objectContaining({applied:false,reviewRequired:true,createdAckMessageIds:expect.arrayContaining([id(98)])})})]))
+})
+it('a held permission without a stored answer gets no positive APERAK',async()=>{
+ setMessage(permissionMessage(false));io.domainResult=heldPermission();await run()
+ expect(io.trace).toContain('held-answer-read');expect(io.trace).not.toContain('committed-domain-ack');expect(aperak()).toEqual([])
+})
+// The own-negative path is entered as before. Its renderer requires an outcome
+// for every object, so an unanswered held sibling still blocks that reply.
+it.each(['none','unreadable'] as const)('own negatives keep their own path when nothing is applied and the held answer is %s',async heldAnswer=>{
+ setMessage(permissionMessage());const all=heldPermission();io.heldAnswer=heldAnswer
+ io.domainResult={...all,manifest:[all.manifest[0],permissionResult().manifest[1]]};await run()
+ expect(io.trace).not.toContain('committed-domain-ack');expect(finalPositive()).toEqual([])
+ expect(io.events).toEqual(expect.arrayContaining([expect.objectContaining({message:'APERAK skapades inte: APERAK_PRODAT_OBJECT_OUTCOME_MISSING'})]))
+})
+it('an unreadable held answer is reported as a blocked reply, never as an answer',async()=>{
+ setMessage(permissionMessage(false));io.domainResult=heldPermission();io.heldAnswer='unreadable';io.domainAckFailure=true;await run()
+ expect(aperak()).toEqual([])
+ expect(io.events).toEqual(expect.arrayContaining([expect.objectContaining({payload:expect.objectContaining({blockedBy:'canonical_inbound_ack_guard',ackFamily:'APERAK'})})]))
+})
+it('a mixed message with a stored held answer is answered completely through the committed path',async()=>{
+ setMessage(permissionMessage());const all=heldPermission();io.heldAnswer='stored'
+ io.domainResult={...all,manifest:[all.manifest[0],permissionResult().manifest[1]]};await run()
+ expect(io.trace.filter(step=>step==='committed-domain-ack')).toHaveLength(1);expect(aperak()).toEqual([])
 })

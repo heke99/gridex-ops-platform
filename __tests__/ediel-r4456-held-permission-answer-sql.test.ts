@@ -1,0 +1,313 @@
+// r4456: KQ7, NY.44, R5.15, T.05
+// Ett besked om tillstånd (Z14, Z15) som hålls för en handläggare ska ändå kunna besvaras i tid, men
+// bara när uppgifterna är kända och rätt. Hela kedjan körs mot databasens egna funktioner i PGlite med
+// hela exportschemat. Portarna mot andra ägare är fixturer: transportjournalens kvitto, godkännandet av
+// ansökan och mottagarens juridiska sammanhang. Påhittade parter, inget sänds.
+import { createHash, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import type { PGlite } from '@electric-sql/pglite'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RULE_REVIEW_RESULTS, RULE_REVIEW_SUBJECT_LABELS } from '@/lib/ediel/reviews/ruleReviewText'
+import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+
+const MIGRATIONS = ['20261226200000_ediel_z15c_keep_closed_permission', '20261227900000_ediel_z15_ending_review', '20261230800000_ediel_held_permission_answer']
+const id = (n: number) => `d2330000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const A = id(1), B = id(2), ACTOR_A = id(3), ACTOR_B = id(4), CUSTOMER_A = id(5), CUSTOMER_B = id(6)
+const ESCO: Record<string, string> = { [A]: '12345', [B]: '67890' }
+const ACTOR: Record<string, string> = { [A]: ACTOR_A, [B]: ACTOR_B }
+const CUSTOMER: Record<string, string> = { [A]: CUSTOMER_A, [B]: CUSTOMER_B }
+const DSO = '54321', PRODUCT = '8716867000030', ENDING = '202701200000'
+const hash = (value: string) => createHash('sha256').update(value).digest('hex')
+
+type Own = { point: string, li?: string, start?: string, end?: string, status?: string, reason?: string, permissionEnd?: string, endReason?: string, permissionId?: string, customer?: string }
+type Permission = { id: string, li: string, company: string, points: string[] }
+type Result = { applied: boolean, idempotent?: boolean, manifest?: { status: string, reason?: string | null }[] }
+type Answer = { receiptId: string, effectKind: string, effectFactsHash: string, objectScope: { objectId: string, registers: { segmentIndex: number }[] } }
+
+vi.setConfig({ testTimeout: 120_000 })
+
+let db: PGlite, serial = 0
+const query = async <T>(sql: string, args: unknown[] = []) => (await db.query<T>(sql, args)).rows
+/** Bara fixturrader: utan främmande nycklar och triggrar. Koden som prövas körs alltid med dem på. */
+async function seed(sql: string, args: unknown[] = []) {
+  await db.exec('set session_replication_role = replica')
+  try { return await db.query(sql, args) } finally { await db.exec('set session_replication_role = origin') }
+}
+async function asService<T>(sql: string, args: unknown[]) {
+  await db.exec('set role service_role')
+  try { return (await db.query<T>(sql, args)).rows } finally { await db.exec('reset role') }
+}
+function wire(code: string, li: string, company: string, objects: Own[]) {
+  const outbound = code === 'Z13' || code === 'Z18', sender = outbound ? ESCO[company] : DSO, receiver = outbound ? DSO : ESCO[company]
+  const segments = [`UNB+UNOC:3+${sender}:14+${receiver}:14+270110:1200+I++23-DGI-PRODAT`, 'UNH+M+PRODAT:D:97A:UN:E2SE6A', `BGM+${code}+DOC${++serial}+9`,
+    `NAD+FR+${sender}:160:SVK`, `NAD+DO+${receiver}:160:SVK`, ...objects.flatMap((own, i) => [
+      own.point ? `LIN+${i + 1}++${own.point}:::9` : `LIN+${i + 1}`, `RFF+LI:${own.li ?? li}`, 'RFF+Z05:TES', `RFF+Z09:${own.permissionId ?? `PERM-${own.point.slice(-5)}`}`, `NAD+UD+${own.customer ?? 'PERSON-A'}:SE1:260`, 'CCI++Z13', `CAV+${own.reason ?? 'S17'}`,
+      ...(own.status ? ['CCI++Z23', `CAV+${own.status}`] : []), `DTM+90:${own.start ?? '202601010000'}:203`, ...(own.end === '' ? [] : [`DTM+91:${own.end ?? '202801010000'}:203`]),
+      ...(own.permissionEnd ? [`DTM+164:${own.permissionEnd}:203`] : []), ...(own.endReason ? ['CCI++Z25', `CAV+${own.endReason}`] : []), 'CCI++Z14', `CAV+::::${PRODUCT}`]), 'UNT', 'UNZ+1+I']
+  segments[segments.length - 2] = `UNT+${segments.length - 2}+M`
+  return `${segments.join("'")}'`
+}
+
+async function sentZ13(li: string, company: string, objects: Own[], environment: string) {
+  const message = randomUUID(), raw = wire('Z13', li, company, objects)
+  await seed(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,message_sent_at,immutable_rendered_at,immutable_payload_hash,customer_id)
+    values($1,$2,$3,'outbound','PRODAT','Z13',$4,'sent',now(),now(),$5,$6)`, [message, company, environment, raw, hash(raw), CUSTOMER[company]])
+  return message
+}
+async function inbound(code: string, permission: Pick<Permission, 'li' | 'company'>, objects: Own[], environment = 'test', rejected: number[] = []) {
+  const message = randomUUID(), assessment = randomUUID(), raw = wire(code, permission.li, permission.company, objects), company = permission.company
+  const [{ w }] = await query<{ w: { objects: { firstLineIndex: number, point: string, identityAgency: string }[] } }>('select gridex_received_sources.permission_partition_wire_v1($1) w', [raw])
+  const scopes = w.objects.map((o, i) => ({ messageIndex: 0, messageReference: 'M', objectId: o.point, identityAgency: o.identityAgency,
+    registers: [{ lineIndex: i, lineNumber: String(i + 1), registerIndex: null, registerPosition: 0, segmentIndex: o.firstLineIndex }] }))
+  const facts = JSON.stringify({ syntaxDecision: 'accepted', functionalDecision: 'accepted', applicationDecision: 'accepted', rulePackEvidence: { declared: 'fixture' },
+    registerValidation: { owner: 'validateProdatRegisterPolicy', coverage: 'canonical_register_only', objects: scopes.map(scope => ({ ...scope, disposition: 'accepted', reasons: [] })) } })
+  const application = JSON.stringify({ version: 1, owner: 'canonical-prodat-application-all-v1', coverage: 'canonical_own_application_only', sourcePayloadHash: hash(raw), headerDecision: 'accepted',
+    objects: scopes.map((scope, i) => ({ ...scope, applicationDecision: rejected.includes(i) ? 'rejected' : 'accepted', reasonCodes: rejected.includes(i) ? ['OWN'] : [] })) })
+  const responses = JSON.stringify({ responses: scopes.map(scope => ({ scope: 'object', lineIndex: scope.registers[0].segmentIndex, ercCode: '100' })) })
+  await seed(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,customer_id,message_received_at) values($1,$2,$6,'inbound','PRODAT',$3,$4,'received',$5,now())`,
+    [message, company, code, raw, CUSTOMER[company], environment])
+  await seed(`insert into gridex_received_sources.validation_assessments(id,source_message_id,company_id,environment,source_payload_hash,facts_text,facts_hash) values($1,$2,$3,$7,$4,$5,$6)`,
+    [assessment, message, company, hash(raw), facts, hash(facts), environment])
+  await seed(`insert into gridex_received_sources.prodat_application_facets(assessment_id,source_message_id,company_id,environment,source_payload_hash,application_facts_text,application_facts_hash)
+    values($1,$2,$3,$7,$4,$5,$6)`, [assessment, message, company, hash(raw), application, hash(application), environment])
+  await seed(`insert into gridex_received_sources.prodat_response_facets(assessment_id,source_message_id,company_id,environment,source_payload_hash,response_facts_text,response_facts_hash)
+    values($1,$2,$3,$7,$4,$5,$6)`, [assessment, message, company, hash(raw), responses, hash(responses), environment])
+  return message
+}/** Den verkliga inkommande vägen: samma funktion som permissionMarketTransition.ts anropar. */
+const apply = async (message: string, company = A) => (await asService<{ r: Result }>('select public.ediel_apply_permission_source_v1($1,$2,$3) r', [company, message, ACTOR[company]]))[0].r
+async function receive(code: string, permission: Pick<Permission, 'li' | 'company'>, objects: Own[], environment = 'test', rejected: number[] = []) {
+  const message = await inbound(code, permission, objects, environment, rejected)
+  return { message, result: await apply(message, permission.company) }
+}
+/** Z13 som vi sände. */
+async function requested(points = 1, company = A): Promise<Permission> {
+  const permission: Permission = { id: randomUUID(), li: `LI-${++serial}`, company, points: Array.from({ length: points }, () => `7359990000${String(++serial).padStart(8, '0')}`) }
+  const z13 = await sentZ13(permission.li, company, permission.points.map(point => ({ point })), 'test')
+  await seed(`insert into metering_permissions(id,company_id,customer_id,status,source_z13_message_id,outbound_z13_message_id,rff_li_reference,grid_owner_ediel_id) values($1,$2,$3,'z13_sent',$4,$4,$5,$6)`,
+    [permission.id, company, CUSTOMER[company], z13, permission.li, DSO])
+  return permission
+}
+/** Nätföretagets Z14 som öppnade tillståndet. */
+async function openPermission(points = 1, company = A) {
+  const permission = await requested(points, company)
+  expect((await receive('Z14', permission, permission.points.map(point => ({ point, status: 'A74' })))).result).toMatchObject({ applied: true })
+  return permission
+}
+const ending = (point: string, own: Partial<Own> = {}): Own => ({ point, status: 'A75', permissionEnd: ENDING, endReason: 'B78', ...own })
+const withdrawal = (point: string, own: Partial<Own> = {}): Own => ending(point, { reason: 'Z24', status: 'A74', ...own })
+
+const answers = async (message: string, company = A) => (await query<{ r: Answer[] }>('select gridex_received_sources.committed_permission_effects_v1($1,$2,null) r', [company, message]))[0].r
+const alarms = async (message: string) => (await query<{ result: string }>(`select outcome->>'result' result from ediel_rule_reviews where rule_id='NY.44' and input_refs->>'edielMessageId'=$1 order by (input_refs->>'segmentIndex')::int`, [message])).map(row => row.result)
+/** Allt som ett svar aldrig får röra: tillståndet, anläggningarna, åtkomsten, leveransen och skiftena. */
+const untouched = async () => (await query<{ s: string }>(`select jsonb_build_array((select jsonb_agg(to_jsonb(x) order by x.id) from metering_permissions x),(select jsonb_agg(to_jsonb(x) order by x.id) from metering_permission_sites x),
+  (select count(*) from ediel_data_access_grants),(select count(*) from customer_supply_periods),(select count(*) from gridex_received_sources.permission_effect_receipts))::text s`))[0].s
+/** Hålls utan att något ändras. Svaret är vilka anläggningar som ska besvaras. */
+async function held(code: string, permission: Pick<Permission, 'li' | 'company'>, objects: Own[], environment = 'test') {
+  const before = await untouched(), { message, result } = await receive(code, permission, objects, environment)
+  expect(result).toMatchObject({ applied: false, manifest: objects.map(() => ({ status: 'held' })) })
+  expect(await untouched()).toBe(before)
+  return { message, reasons: result.manifest!.map(entry => entry.reason), answered: (await answers(message, permission.company)).map(answer => answer.objectScope.objectId), alarms: await alarms(message) }
+}
+
+beforeAll(async () => {
+  db = await createFullCanonicalDatabase()
+  // Seedrader som inte ingår i schemaexporten: revisionsjournalen för tillståndstabellerna.
+  await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_proc p on p.oid=t.tgfoid
+      join pg_namespace n on n.oid=p.pronamespace where n.nspname='gridex_correction_process' on conflict do nothing;
+    insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body','facts','fixture') on conflict do nothing`)
+  await db.exec(`alter role service_role with bypassrls;
+    create or replace function gridex_ediel_transport.accepted_source_basis_v1(p_message public.ediel_messages) returns jsonb language sql as $$ select '{"fixture":"provider journal"}'::jsonb $$;
+    create or replace function gridex_received_sources.require_prodat_application_objects_v1(c uuid, source_id uuid) returns jsonb language sql as
+      $$ select f.application_facts_text::jsonb||jsonb_build_object('assessmentId',f.assessment_id) from gridex_received_sources.prodat_application_facets f where f.company_id=c and f.source_message_id=source_id $$;
+    create or replace function gridex_ediel_inbound_context.require_v1(p_company_id uuid, p_message_id uuid) returns jsonb language sql as
+      $$ select jsonb_build_object('actorRole','energy_service_company','legalEdielId',case p_company_id when '${A}' then '${ESCO[A]}' else '${ESCO[B]}' end,'environment',m.environment,'family',m.message_family,'code',m.message_code)
+         from public.ediel_messages m where m.id=p_message_id and m.company_id=p_company_id $$`)
+  await seed(`insert into auth.users(id,email_confirmed_at) select unnest($1::uuid[]),now()`, [[ACTOR_A, ACTOR_B]])
+  await seed(`insert into user_profiles(id,user_status) select unnest($1::uuid[]),'active'`, [[ACTOR_A, ACTOR_B]])
+  await seed(`insert into companies(id,name,status) values($1,'ALFA','active'),($2,'BETA','active')`, [A, B])
+  await seed(`insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at) values($1,$2,'member','active',true,now()),($3,$4,'member','active',true,now())`, [A, ACTOR_A, B, ACTOR_B])
+  await seed(`insert into permissions(key,name,is_active) values('metering.write','metering.write',true) on conflict do nothing`)
+  await seed(`insert into user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active) select m.u,m.c,p.id,p.key,'allow','active',true
+    from (values($1::uuid,$2::uuid),($3,$4)) m(u,c) join permissions p on p.key='metering.write'`, [ACTOR_A, A, ACTOR_B, B])
+  await seed(`insert into customers(id,company_id,customer_type,status,customer_number,full_name) values($1,$2,'private','active','K-1','Testkund A'),($3,$4,'private','active','K-2','Testkund B')`, [CUSTOMER_A, A, CUSTOMER_B, B])
+  for (const name of MIGRATIONS) await db.exec(readFileSync(`supabase/migrations/${name}.sql`, 'utf8'))
+}, 120_000)
+afterAll(async () => { await db?.close() })
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-21T09:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
+
+describe('återtagande (Z15C) som hålls', () => {
+  it.each<[string, Partial<Own>, string]>([
+    ['status A75', { status: 'A75' }, 'z15c_status_differs'],
+    ['ett annat datum än avslutet', { permissionEnd: '202701210000' }, 'z15c_end_date_differs'],
+  ])('%s: besvaras, larmar och öppnar inget', async (_name, own, alarm) => {
+    const permission = await openPermission(), [point] = permission.points
+    expect((await receive('Z15', permission, [ending(point)])).result.applied).toBe(true)
+    expect(await held('Z15', permission, [withdrawal(point, own)])).toMatchObject({ answered: [point], alarms: [alarm] })
+  })
+  it('utan något tidigare avslut: besvaras och larmar', async () => {
+    const permission = await openPermission(), [point] = permission.points
+    expect(await held('Z15', permission, [withdrawal(point)])).toMatchObject({ reasons: ['z15c_original_ending_not_bound'], answered: [point], alarms: ['z15c_ending_not_matched'] })
+  })
+  it('helt okänt: besvaras och larmar', async () => {
+    const point = '735999999900000001'
+    expect(await held('Z15', { li: 'LI-UNKNOWN', company: A }, [withdrawal(point)])).toMatchObject({ reasons: ['permission_independent_source_unavailable'], answered: [point], alarms: ['z15c_ending_not_matched'] })
+  })
+  it.each(['ärendereferensen', 'tillståndet', 'anläggningen'])('bara %s är känd: inget svar, handläggaren får det', async known => {
+    const permission = await openPermission(), [point] = permission.points
+    const own = { point: known === 'anläggningen' ? point : '735999999900000002', permissionId: known === 'tillståndet' ? `PERM-${point.slice(-5)}` : 'PERM-OTHER' }
+    expect(await held('Z15', { li: known === 'ärendereferensen' ? permission.li : 'LI-UNKNOWN', company: A }, [withdrawal(own.point, own)])).toMatchObject({ answered: [], alarms: [known === 'ärendereferensen' ? 'z15c_not_applied' : 'z15c_ending_not_matched'] })
+  })
+})
+
+describe('avslut (Z15V, Z15VH) som hålls', () => {
+  it.each(['A74', 'A75'])('annan undertyp än tillståndet, status %s: besvaras och larmar', async status => {
+    const permission = await openPermission(), [point] = permission.points
+    expect(await held('Z15', permission, [ending(point, { reason: 'S18', endReason: 'B77', status })])).toMatchObject({ reasons: ['z15_mode_or_reason_unqualified'], answered: [point], alarms: ['held_z15_answered'] })
+  })
+  it.each<[string, Partial<Own>]>([['status', { status: 'A13' }], ['orsak', { endReason: 'B99' }], ['undertyp', { reason: 'Z99' }]])('en okänd kod för %s: inget svar, men larm', async (_name, own) => {
+    const permission = await openPermission(), [point] = permission.points
+    expect(await held('Z15', permission, [ending(point, own)])).toMatchObject({ answered: [], alarms: ['held_z15_unanswered'] })
+  })
+  it('fel tillstånds-id eller okänd ärendereferens: inget svar, men larm', async () => {
+    const permission = await openPermission(), [point] = permission.points
+    expect(await held('Z15', permission, [ending(point, { permissionId: 'PERM-OTHER' })])).toMatchObject({ reasons: ['z15_permission_object_mismatch'], answered: [], alarms: ['held_z15_unanswered'] })
+    expect(await held('Z15', { li: 'LI-UNKNOWN', company: A }, [ending('735999999900000003')])).toMatchObject({ answered: [], alarms: ['held_z15_unanswered'] })
+  })
+  it('ett tillstånd som inte längre gäller hos oss: besvaras och larmar', async () => {
+    const permission = await openPermission(), [point] = permission.points
+    await seed(`update metering_permissions set status='cancelled' where id=$1`, [permission.id])
+    expect(await held('Z15', permission, [ending(point)])).toMatchObject({ reasons: ['permission_current_approved_source_required'], answered: [point], alarms: ['held_z15_answered'] })
+    // Där hinner databasen inte jämföra uppgifterna själv, så fel tillstånds-id eller anläggning får inget svar.
+    for (const own of [ending(point, { permissionId: 'PERM-OTHER' }), ending('735999999900000006', { permissionId: `PERM-${point.slice(-5)}` })]) {
+      expect(await held('Z15', permission, [own])).toMatchObject({ reasons: ['permission_current_approved_source_required'], answered: [], alarms: ['held_z15_unanswered'] })
+    }
+  })
+})
+
+describe('besked om tillstånd (Z14) som hålls', () => {
+  it('avvikande startdatum: besvaras. Uppgiften finns redan, så inget andra larm', async () => {
+    const permission = await requested(), [point] = permission.points
+    expect(await held('Z14', permission, [{ point, status: 'A74', start: '202602010000' }])).toMatchObject({ reasons: ['permission_report_start_review_required'], answered: [point], alarms: [] })
+  })
+  it('avvikande startdatum och slut före start: inget svar', async () => {
+    const permission = await requested(), [point] = permission.points
+    expect((await held('Z14', permission, [{ point, status: 'A74', start: '202602010000', end: '202601010000' }])).answered).toEqual([])
+  })
+  it('annan kund, annan undertyp, okänd referens eller redan avgjort: inget svar, men larm', async () => {
+    const permission = await requested(), [point] = permission.points, open = await openPermission()
+    for (const [target, own] of [[permission, { point, customer: 'PERSON-B' }], [permission, { point, reason: 'S18' }], [{ li: 'LI-UNKNOWN', company: A }, { point }], [open, { point: open.points[0] }]] as const) {
+      expect(await held('Z14', target, [{ ...own, status: 'A74' }])).toMatchObject({ answered: [], alarms: ['held_z14_unanswered'] })
+    }
+  })
+})
+
+describe('flera anläggningar, omkörning, bolag och miljö', () => {
+  it('blandat meddelande: verkställt och hållet besvaras var för sig, okänt och avvisat inte', async () => {
+    const permission = await openPermission(3), [first, second, third] = permission.points
+    const { message, result } = await receive('Z15', permission, [ending(first), withdrawal(second), ending(third, { permissionId: 'PERM-OTHER' }), ending('735999999900000004')], 'test', [3])
+    expect(result.manifest!.map(entry => entry.status)).toEqual(['applied', 'held', 'held', 'rejected'])
+    const given = await answers(message), effects = await query<{ id: string }>('select id from gridex_received_sources.permission_effect_receipts where source_message_id=$1', [message])
+    expect(given.map(answer => answer.objectScope.objectId)).toEqual([first, second])
+    expect(given[0].receiptId).toBe(effects[0].id)
+    expect(given[1].receiptId).not.toBe(effects[0].id)
+    expect(await query('select status from metering_permission_sites where metering_permission_id=$1 order by facility_id', [permission.id])).toEqual([{ status: 'ended' }, { status: 'approved' }, { status: 'approved' }])
+    // Ett urval som innehåller en anläggning utan kvitto stoppas helt.
+    const line = given[1].objectScope.registers[0].segmentIndex
+    expect((await query<{ r: Answer[] }>('select gridex_received_sources.committed_permission_effects_v1($1,$2,$3) r', [A, message, [line]]))[0].r).toEqual([given[1]])
+    await expect(query('select gridex_received_sources.committed_permission_effects_v1($1,$2,$3)', [A, message, [line, 9999]])).rejects.toThrow('permission_final_response_own_effect_uncommitted')
+  })
+  it('omkörning ger samma svar och inga nya kvitton eller larm', async () => {
+    const permission = await openPermission(), { message } = await held('Z15', permission, [withdrawal(permission.points[0])]), before = await answers(message)
+    expect(await apply(message)).toMatchObject({ applied: false, idempotent: true })
+    expect(await answers(message)).toEqual(before)
+    expect(before).toHaveLength(1)
+    expect(await alarms(message)).toHaveLength(1)
+  })
+  it('svaret finns först när mottagningen är sparad', async () => {
+    const permission = await openPermission(), message = await inbound('Z15', permission, [withdrawal(permission.points[0])])
+    await db.exec('begin; set local role service_role')
+    let during: Answer[]
+    try {
+      await db.query('select public.ediel_apply_permission_source_v1($1,$2,$3)', [A, message, ACTOR_A])
+      await db.exec('reset role')
+      during = await answers(message)
+    } finally { await db.exec('commit') }
+    expect(during).toEqual([])
+    expect(await answers(message)).toHaveLength(1)
+  })
+  it('ett annat bolag ser varken tillståndet eller svaret', async () => {
+    const permission = await openPermission(), [point] = permission.points
+    const own = await held('Z15', permission, [withdrawal(point)])
+    expect(await answers(own.message, B)).toEqual([])
+    // Samma avslut till B: A:s tillstånd används aldrig, så B kan inte koppla det.
+    expect(await held('Z15', { li: permission.li, company: B }, [ending(point)])).toMatchObject({ reasons: ['permission_independent_source_unavailable'], answered: [] })
+    // B:s behörighet kan inte verkställa A:s meddelande.
+    const message = await inbound('Z15', permission, [withdrawal(point)])
+    expect(await apply(message, B)).toMatchObject({ applied: false })
+    expect(await answers(message)).toEqual([])
+  })
+  it('en annan miljö: tillståndet finns i test men beskedet kom i drift, så inget svar', async () => {
+    const permission = await openPermission()
+    expect(await held('Z15', permission, [withdrawal(permission.points[0])], 'production')).toMatchObject({ reasons: ['permission_independent_source_unavailable'], answered: [] })
+  })
+})
+
+describe('kvittot', () => {
+  it('kan inte läsas eller skrivas av någon roll och inte ändras', async () => {
+    const [{ open }] = await query<{ open: boolean }>(`select bool_or(has_table_privilege(r,'gridex_received_sources.permission_held_answer_receipts','select,insert,update,delete')) open from unnest(array['anon','authenticated','service_role']) r`)
+    expect(open).toBe(false)
+    for (const name of ['permission_held_answerable_v1', 'permission_held_answer_v1', 'committed_permission_effects_v1']) {
+      expect(await query(`select bool_or(has_function_privilege(r,p.oid,'execute')) open from pg_proc p, unnest(array['anon','authenticated','service_role']) r where p.proname=$1`, [name])).toEqual([{ open: false }])
+    }
+    await held('Z15', { li: 'LI-UNKNOWN', company: A }, [withdrawal('735999999900000005')])
+    await expect(query('delete from gridex_received_sources.permission_held_answer_receipts')).rejects.toThrow()
+    await expect(query('truncate gridex_received_sources.permission_held_answer_receipts')).rejects.toThrow()
+  })
+  it('kan det inte sparas tas beskedet ändå emot, utan svar och med larm', async () => {
+    const permission = await openPermission()
+    await db.exec(`alter table gridex_received_sources.permission_held_answer_receipts add constraint fixture_stop check (first_line_index < 0) not valid`)
+    try {
+      expect(await held('Z15', permission, [ending(permission.points[0], { reason: 'S18', endReason: 'B77' })])).toMatchObject({ answered: [], alarms: ['held_z15_unanswered'] })
+    } finally { await db.exec('alter table gridex_received_sources.permission_held_answer_receipts drop constraint fixture_stop') }
+  })
+})
+
+describe('spärren vid sändning', () => {
+  const projection = async (message: string, lines: number[]) => {
+    const [{ outcomes }] = await query<{ outcomes: unknown }>(`select jsonb_agg(jsonb_build_object('scope','object','outcome','positive','physicalReference',jsonb_build_object('lineIndex',o->'firstLineIndex','id',o->'point','li',o->'li'))) outcomes
+      from ediel_messages m, jsonb_array_elements(gridex_received_sources.permission_partition_wire_v1(m.raw_payload)->'objects') o where m.id=$1 and (o->>'firstLineIndex')::int=any($2)`, [message, lines])
+    await db.exec('begin')
+    try {
+      // Rollen, regelutgåvan och tolkningen av svaret ägs av andra och prövas i sina egna prov.
+      await db.exec(`create or replace function gridex_ediel_ack_replay.lock_current_graph_v2() returns void language sql as 'select';
+        create or replace function gridex_ediel_ack_replay.require_current_source_role_v2(c uuid, env text, source_id uuid) returns jsonb language sql as $$ select jsonb_build_object('actorRole','energy_service_company','family','PRODAT','code','Z15') $$;
+        create or replace function gridex_ediel_source_rules.require_v1(p_company_id uuid, p_message_id uuid) returns jsonb language sql as $$ select '{}'::jsonb $$;
+        create or replace function gridex_ediel_ack_guide.prodat_outcomes_v1(raw text, source_raw text) returns jsonb language sql as $$ select raw::jsonb $$`)
+      return (await query<{ p: { permissionTransitions: unknown[], dataAccessGranted: boolean } }>(`select gridex_ediel_ack_replay.prodat_permission_scope_projection_v2($1,'test',$2,$3) p`, [A, message, JSON.stringify(outcomes)]))[0].p
+    } finally { await db.exec('rollback') }
+  }
+  const lines = async (message: string) => (await answers(message)).map(answer => answer.objectScope.registers[0].segmentIndex)
+  it('ett hållet besked släpps igenom utan skifte och utan åtkomst', async () => {
+    const permission = await openPermission(), { message } = await held('Z15', permission, [withdrawal(permission.points[0])])
+    expect(await projection(message, await lines(message))).toMatchObject({ permissionTransitions: [], dataAccessGranted: false })
+  })
+  it('ett verkställt avslut visar sitt skifte som förut, och ett obesvarat stoppas', async () => {
+    const permission = await openPermission(), { message } = await receive('Z15', permission, [ending(permission.points[0])])
+    expect((await projection(message, await lines(message))).permissionTransitions).toHaveLength(1)
+    const unanswered = await held('Z15', permission, [ending(permission.points[0], { permissionId: 'PERM-OTHER' })])
+    const [{ line }] = await query<{ line: number }>(`select (gridex_received_sources.permission_partition_wire_v1(raw_payload)#>>'{objects,0,firstLineIndex}')::int line from ediel_messages where id=$1`, [unanswered.message])
+    await expect(projection(unanswered.message, [line])).rejects.toThrow('permission_final_response_own_effect_uncommitted')
+  })
+})
+
+describe('larmtexterna', () => {
+  it('finns för varje nytt larm och säger om beskedet är besvarat och vad som ska göras', () => {
+    expect(RULE_REVIEW_SUBJECT_LABELS.permission_decision).toBeTruthy()
+    for (const code of ['held_z15_answered', 'held_z15_unanswered', 'held_z14_unanswered']) {
+      expect(RULE_REVIEW_RESULTS[code], code).toMatch(/för anläggningen/)
+      expect(RULE_REVIEW_RESULTS[code], code).toMatch(/Kontrollera/)
+      expect(RULE_REVIEW_RESULTS[code].includes('inte besvarat'), code).toBe(code.endsWith('unanswered'))
+    }
+  })
+})

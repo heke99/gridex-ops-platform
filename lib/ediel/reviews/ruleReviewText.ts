@@ -9,7 +9,7 @@ export const RULE_REVIEW_LABELS: Readonly<Record<string, string>> = {
   'NY.44': 'Återtaget avslut av tillstånd (Z15C)',
 }
 /** Rubrik för ett ämne som skiljer sig från regelns vanliga. */
-export const RULE_REVIEW_SUBJECT_LABELS: Readonly<Record<string, string>> = { permission_ending: 'Avslut av tillstånd (Z15)' }
+export const RULE_REVIEW_SUBJECT_LABELS: Readonly<Record<string, string>> = { permission_ending: 'Avslut av tillstånd (Z15)', permission_decision: 'Besked om tillstånd (Z14)' }
 
 /** Varför prövningen behöver en person. Okända koder visas aldrig. */
 export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
@@ -44,6 +44,9 @@ export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
   z15_own_termination_rejected: 'Nätföretaget har avslutat med orsaken att tillståndet är uppsagt (B80), men har avvisat vår uppsägning för anläggningen. Avslutet är registrerat. Fråga nätföretaget varför tillståndet avslutades.',
   z15_own_termination_later: 'Nätföretaget har avslutat med orsaken att tillståndet är uppsagt (B80), men vår uppsägning för anläggningen skickades först efter att avslutet kom in. Avslutet är registrerat. Fråga nätföretaget varför tillståndet avslutades.',
   z15_not_checked: 'Nätföretaget har avslutat, men det gick inte att kontrollera avslutet mot det vi har skickat. Avslutet är registrerat för anläggningen. Kontrollera uppgifterna mot våra egna meddelanden och fråga nätföretaget om något inte stämmer.',
+  held_z15_answered: 'Nätföretaget har avslutat, men avslutet stämmer inte med tillståndet hos oss. Beskedet är godtaget, men tillståndet är oförändrat för anläggningen. Kontrollera uppgifterna med nätföretaget.',
+  held_z15_unanswered: 'Nätföretaget har avslutat, men avslutet kan inte kopplas säkert till något tillstånd hos oss. Inget är ändrat för anläggningen och beskedet är inte besvarat. Kontrollera uppgifterna och svara nätföretaget inom 30 minuter från att meddelandet kom in.',
+  held_z14_unanswered: 'Nätföretaget har lämnat besked om ett tillstånd, men det kan inte kopplas säkert till vår begäran. Inget är ändrat för anläggningen och beskedet är inte besvarat. Kontrollera uppgifterna och svara nätföretaget inom 30 minuter från att meddelandet kom in.',
 }
 
 export const RULE_REVIEW_STATUS_LABELS: Readonly<Record<string, string>> = {
