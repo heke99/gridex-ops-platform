@@ -1,35 +1,9 @@
 {
- "sha": "1c8ba2acdd82ab841289a02dd10e25e6a8b466e7",
- "shards": 4,
- "typecheck": false,
- "files": [
-  "__tests__/mut-aldrig-sparat-cancel.test.ts",
-  "__tests__/mut-aldrig-sparat-correc.test.ts",
-  "__tests__/mut-behorighet-saknas-cancel.test.ts",
-  "__tests__/mut-behorighet-saknas-correc.test.ts",
-  "__tests__/mut-bolag-i-underlag-cancel.test.ts",
-  "__tests__/mut-bolag-i-underlag-correc.test.ts",
-  "__tests__/mut-ej-sant-godtas-cancel.test.ts",
-  "__tests__/mut-ej-sant-godtas-correc.test.ts",
-  "__tests__/mut-ersatt-av-aterkallad-cancel.test.ts",
-  "__tests__/mut-ersatt-av-aterkallad-correc.test.ts",
-  "__tests__/mut-ersattare-efter-stopp-cancel.test.ts",
-  "__tests__/mut-ersattare-efter-stopp-correc.test.ts",
-  "__tests__/mut-gallrad-kopia-cancel.test.ts",
-  "__tests__/mut-gallrad-kopia-correc.test.ts",
-  "__tests__/mut-gallrad-rad-cancel.test.ts",
-  "__tests__/mut-gallrad-rad-correc.test.ts",
-  "__tests__/mut-gallring-stoppar-sant-cancel.test.ts",
-  "__tests__/mut-gallring-stoppar-sant-correc.test.ts",
-  "__tests__/mut-hash-ej-provad-cancel.test.ts",
-  "__tests__/mut-hash-ej-provad-correc.test.ts",
-  "__tests__/mut-rev16a-own.test.ts",
-  "__tests__/mut-stopp-ej-visad-cancel.test.ts",
-  "__tests__/mut-stopp-ej-visad-correc.test.ts",
-  "__tests__/mut-stopp-trots-ersattare-cancel.test.ts",
-  "__tests__/mut-stopp-trots-ersattare-correc.test.ts",
-  "__tests__/mut-underlag-ej-jamfort-cancel.test.ts",
-  "__tests__/mut-underlag-ej-jamfort-correc.test.ts"
- ],
- "native": []
+ "sha": "bee52c9446f69a9ce456dec7fa322d83f8edb6da",
+ "shards": 5,
+ "typecheck": true,
+ "files": [],
+ "native": [
+  "scripts/zz-future-start-t0-native.test.ts"
+ ]
 }
