@@ -1281,7 +1281,7 @@ CREATE FUNCTION gridex_ack_authority.wire_v1(p_raw text) RETURNS jsonb
     LANGUAGE plpgsql IMMUTABLE
     SET search_path TO 'pg_catalog'
     AS $_$
-DECLARE tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(p_raw);t jsonb;e jsonb;out jsonb:=jsonb_build_object('refs','{}'::jsonb);first_detail integer;family text;legal_sender text;legal_receiver text;erc text;group_index integer:=-1;group_key text;
+DECLARE tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(p_raw));t jsonb;e jsonb;out jsonb:=jsonb_build_object('refs','{}'::jsonb);first_detail integer;family text;legal_sender text;legal_receiver text;erc text;group_index integer:=-1;group_key text;
 BEGIN
  IF tokens IS NULL OR EXISTS(SELECT FROM unnest(ARRAY['UNB','UNH','UNT','UNZ']) tag WHERE (SELECT count(*) FROM jsonb_array_elements(tokens) x WHERE x->>'tag'=tag)<>1) THEN RETURN NULL; END IF;
  SELECT min((x->>'index')::integer) INTO first_detail FROM jsonb_array_elements(tokens) x WHERE x->>'tag' IN ('IDE','LIN');
@@ -19429,7 +19429,7 @@ CREATE FUNCTION gridex_ediel_ack_guide.prodat_outcomes_v1(raw text, source_raw t
     LANGUAGE plpgsql IMMUTABLE
     SET search_path TO 'pg_catalog'
     AS $$
-DECLARE a jsonb:=gridex_ack_authority.wire_v1(raw);s jsonb:=gridex_ack_authority.wire_v1(source_raw);tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(raw);original jsonb:=gridex_utilts_binding.wire_tokens_v1(source_raw);t jsonb;g jsonb;source_objects jsonb;matches jsonb;result jsonb:='[]';group_end integer;own_li text;own_object text;erc_index integer:=0;outcome text;
+DECLARE a jsonb:=gridex_ack_authority.wire_v1(raw);s jsonb:=gridex_ack_authority.wire_v1(source_raw);tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(raw);original jsonb:=gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(source_raw));t jsonb;g jsonb;source_objects jsonb;matches jsonb;result jsonb:='[]';group_end integer;own_li text;own_object text;erc_index integer:=0;outcome text;
 BEGIN
  IF a IS NULL OR s IS NULL OR a->>'family'<>'APERAK' OR a#>>'{type,2}'<>'96A' OR a#>>'{type,4}'<>'E2SE6A' OR s->>'family'<>'PRODAT' OR NOT coalesce(gridex_ack_authority.source_match_v1(a,s),false) THEN RAISE EXCEPTION 'ediel_prodat_ack_physical_scope_required';END IF;
  IF a->>'function'='27' THEN
@@ -19991,7 +19991,7 @@ CREATE FUNCTION gridex_ediel_ack_guide.validate_before_registered_responses_v1(p
     LANGUAGE plpgsql IMMUTABLE
     SET search_path TO 'pg_catalog'
     AS $$
-DECLARE tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(p_raw);original jsonb:=gridex_utilts_binding.wire_tokens_v1(p_source_raw);a jsonb:=gridex_ack_authority.wire_v1(p_raw);s jsonb:=gridex_ack_authority.wire_v1(p_source_raw);cfg jsonb;common jsonb:=p_projection#>'{constraints,common}';is_utilts boolean;first_erc integer;t jsonb;e jsonb;part jsonb;opposite jsonb;group_start integer;group_end integer;g jsonb;erc text;reference text;literal text;label text;dm text[]:='{}';ref_count integer;party_count integer;family text;own_li text;own_object text;source_objects jsonb;matches jsonb;answered text[]:='{}';
+DECLARE tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(p_raw);original jsonb:=gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(p_source_raw));a jsonb:=gridex_ack_authority.wire_v1(p_raw);s jsonb:=gridex_ack_authority.wire_v1(p_source_raw);cfg jsonb;common jsonb:=p_projection#>'{constraints,common}';is_utilts boolean;first_erc integer;t jsonb;e jsonb;part jsonb;opposite jsonb;group_start integer;group_end integer;g jsonb;erc text;reference text;literal text;label text;dm text[]:='{}';ref_count integer;party_count integer;family text;own_li text;own_object text;source_objects jsonb;matches jsonb;answered text[]:='{}';
 BEGIN
  IF tokens IS NULL OR (SELECT count(*) FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='UNH')<>1 THEN RETURN false;END IF;
  SELECT x#>>'{elements,2,0}' INTO family FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='UNH';
@@ -20083,7 +20083,7 @@ CREATE FUNCTION gridex_ediel_ack_guide.validate_prodat_planned_v1(p_raw text, p_
     LANGUAGE plpgsql IMMUTABLE
     SET search_path TO 'pg_catalog'
     AS $$
-DECLARE tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(p_raw);original jsonb:=gridex_utilts_binding.wire_tokens_v1(p_source_raw);a jsonb:=gridex_ack_authority.wire_v1(p_raw);s jsonb:=gridex_ack_authority.wire_v1(p_source_raw);cfg jsonb;common jsonb:=p_projection#>'{constraints,common}';is_utilts boolean;first_erc integer;t jsonb;e jsonb;part jsonb;opposite jsonb;group_start integer;group_end integer;g jsonb;erc text;reference text;literal text;label text;dm text[]:='{}';ref_count integer;party_count integer;family text;own_li text;own_object text;source_objects jsonb;matches jsonb;answered text[]:='{}';
+DECLARE tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(p_raw);original jsonb:=gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(p_source_raw));a jsonb:=gridex_ack_authority.wire_v1(p_raw);s jsonb:=gridex_ack_authority.wire_v1(p_source_raw);cfg jsonb;common jsonb:=p_projection#>'{constraints,common}';is_utilts boolean;first_erc integer;t jsonb;e jsonb;part jsonb;opposite jsonb;group_start integer;group_end integer;g jsonb;erc text;reference text;literal text;label text;dm text[]:='{}';ref_count integer;party_count integer;family text;own_li text;own_object text;source_objects jsonb;matches jsonb;answered text[]:='{}';
 BEGIN
  IF tokens IS NULL OR (SELECT count(*) FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='UNH')<>1 THEN RETURN false;END IF;
  SELECT x#>>'{elements,2,0}' INTO family FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='UNH';
@@ -22124,7 +22124,7 @@ CREATE FUNCTION gridex_ediel_duplicate_responses.require_wire_v1(raw text, sourc
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog'
     AS $_$
-DECLARE tokens jsonb:=gridex_received_sources.closure_wire_tokens_v2(raw);src jsonb:=gridex_received_sources.closure_wire_tokens_v2(source_raw);tags text[];missing boolean;mixed boolean;BEGIN
+DECLARE tokens jsonb:=gridex_received_sources.closure_wire_tokens_v2(raw);src jsonb:=gridex_received_sources.closure_wire_tokens_v2(gridex_received_sources.z02_readable_wire_v1(source_raw));tags text[];missing boolean;mixed boolean;BEGIN
  IF gridex_ediel_ack_guide.validate_v1(raw,source_raw,projection) IS NOT TRUE THEN RAISE EXCEPTION 'ediel_duplicate_native_103_wire_required';END IF;
  PERFORM gridex_ediel_ack_guide.require_fresh_ack_envelope_v1(raw,'APERAK');
  SELECT array_agg(x->>'tag' ORDER BY(x->>'index')::int) INTO tags FROM jsonb_array_elements(tokens)x;
@@ -22755,7 +22755,7 @@ DECLARE tokens jsonb; family text; code text; reason text; reasons jsonb; own_pr
  source public.ediel_messages%rowtype; basis gridex_ediel_inbound_context.receipts%rowtype; facts jsonb;
 BEGIN
  IF m.company_id IS NULL OR m.environment NOT IN('test','production') OR m.direction NOT IN('inbound','outbound') THEN RAISE EXCEPTION 'ediel_inbound_legal_context_required'; END IF;
- tokens:=gridex_utilts_binding.wire_tokens_v1(m.raw_payload);
+ tokens:=gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(m.raw_payload));
  IF tokens IS NULL OR (SELECT count(*) FROM jsonb_array_elements(tokens) x WHERE x->>'tag'='UNB')<>1 OR (SELECT count(*) FROM jsonb_array_elements(tokens) x WHERE x->>'tag'='UNH')<>1 THEN RAISE EXCEPTION 'ediel_inbound_legal_context_required'; END IF;
  SELECT x#>>'{elements,2,0}' INTO family FROM jsonb_array_elements(tokens) x WHERE x->>'tag'='UNH';
  SELECT x#>>'{elements,1,0}' INTO code FROM jsonb_array_elements(tokens) x WHERE x->>'tag'='BGM';
@@ -40675,7 +40675,7 @@ BEGIN
  IF s.payload_hash IS DISTINCT FROM p_source_payload_hash OR a.source_message_id IS DISTINCT FROM s.source_message_id
   OR a.facts_text IS DISTINCT FROM p_facts_text OR a.facts_hash IS DISTINCT FROM receipt->>'factsHash' THEN RAISE EXCEPTION 'prodat_ignored_same_original_required';END IF;
  IF p_ignored_fields_text IS NOT NULL THEN
-  tokens:=gridex_received_sources.closure_wire_tokens_v2(s.raw_payload);
+  tokens:=gridex_received_sources.closure_wire_tokens_v2(gridex_received_sources.z02_readable_wire_v1(s.raw_payload));
   IF tokens IS NULL OR (SELECT count(*) FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='UNH' AND t#>>'{elements,2,0}'='PRODAT')<>1 THEN RAISE EXCEPTION 'prodat_ignored_same_original_required';END IF;
   IF octet_length(p_ignored_fields_text)>262144 THEN RAISE EXCEPTION 'prodat_ignored_field_budget_exceeded';END IF;fields:=p_ignored_fields_text::jsonb;
   IF jsonb_typeof(fields) IS DISTINCT FROM 'array' OR jsonb_array_length(fields)>8192 OR a.facts_text::jsonb->'registerValidation' IS NULL THEN RAISE EXCEPTION 'prodat_ignored_canonical_scope_required';END IF;
@@ -47413,7 +47413,7 @@ CREATE FUNCTION gridex_received_sources.validate_prodat_responses_v1(raw text, f
     LANGUAGE plpgsql IMMUTABLE
     SET search_path TO 'pg_catalog'
     AS $_$
-DECLARE tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(raw);object jsonb;response jsonb;register_object jsonb;first_line jsonb;line jsonb;indices jsonb;seen integer[]:='{}';idx integer;own_li text;first_end integer;n integer;
+DECLARE tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(raw));object jsonb;response jsonb;register_object jsonb;first_line jsonb;line jsonb;indices jsonb;seen integer[]:='{}';idx integer;own_li text;first_end integer;n integer;
 BEGIN
  IF tokens IS NULL OR (SELECT count(*) FROM jsonb_array_elements(tokens)t WHERE t->>'tag'='UNH' AND t#>>'{elements,2,0}'='PRODAT')<>1
   OR jsonb_typeof(facet) IS DISTINCT FROM 'object' OR(SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(facet)k) IS DISTINCT FROM ARRAY['objects','responses','sourcePayloadHash','version']::text[]
@@ -47829,7 +47829,7 @@ BEGIN
  source_wire:=gridex_received_sources.z02_core_wire_v1(s.raw_payload);
  IF source_wire IS NULL OR source_wire->>'code' IS DISTINCT FROM 'Z02' THEN RETURN NULL;END IF;
  SELECT x->'elements' INTO source_transport FROM jsonb_array_elements(
-  gridex_received_sources.closure_wire_tokens_v2(s.raw_payload)) x WHERE x->>'tag'='UNB';
+  gridex_received_sources.closure_wire_tokens_v2(gridex_received_sources.z02_readable_wire_v1(s.raw_payload))) x WHERE x->>'tag'='UNB';
  SELECT count(*) INTO object_matches FROM jsonb_array_elements(source_wire->'objects') x
   WHERE x->>'objectId'=expected_object;
  IF object_matches<>1 THEN RETURN NULL;END IF;
@@ -47935,11 +47935,41 @@ END $$;
 -- Name: z02_core_wire_v1(text); Type: FUNCTION; Schema: gridex_received_sources; Owner: -
 --
 
+CREATE FUNCTION gridex_received_sources.z02_readable_wire_v1(p_raw text) RETURNS text
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE body text;advice text:='';marks text[]:=ARRAY['+','?',''''];ending text;readable text;tokens jsonb;
+BEGIN
+ -- Returns a received Z02 without blanks last in NAD+UD, NAD+IT and NAD+IV. The country (316, 237) stands last there,
+ -- and when it is missing the field before it does. Values and any other text are returned as they are.
+ IF p_raw IS NULL OR octet_length(p_raw)>262144 THEN RETURN p_raw;END IF;
+ body:=p_raw;
+ IF left(body,3)='UNA' THEN
+  advice:=left(body,9);body:=substr(body,10);marks:=ARRAY[substr(advice,5,1),substr(advice,7,1),substr(advice,9,1)];
+ END IF;
+ body:=replace(replace(body,E'\r\n',''),E'\n','');
+ IF strpos(body,' '||marks[3])=0 AND strpos(body,E'\t'||marks[3])=0 AND strpos(body,E'\r'||marks[3])=0 THEN RETURN p_raw;END IF;
+ -- Each mark is written as a code point, so no separator can act as a pattern character.
+ SELECT array_agg('\u'||lpad(to_hex(ascii(mark)),4,'0') ORDER BY place) INTO marks FROM unnest(marks) WITH ORDINALITY listed(mark,place);
+ ending:='^([ \t]*NAD'||marks[1]||'(?:UD|IT|IV)(?:'||marks[1]||'(?:(?:'||marks[2]||'.|[^'||marks[2]||marks[3]||'])*(?:'||marks[2]||'[^ \t\r]|[^'||marks[2]||marks[3]||' \t\r]))?)?)(?:'||marks[2]||'?[ \t\r])+('||marks[3]||')$';
+ -- Every match ends in a terminator or at the end of the text: nothing is left out and the reading stays linear.
+ -- The shared lexer below refuses the text when its separators are not allowed.
+ SELECT string_agg(regexp_replace(segment[1],ending,'\1\2'),'' ORDER BY place) INTO readable
+  FROM regexp_matches(body,'((?:'||marks[2]||'.|[^'||marks[2]||marks[3]||'])*(?:'||marks[3]||'|'||marks[2]||'?$))','g') WITH ORDINALITY listed(segment,place);
+ IF readable=body THEN RETURN p_raw;END IF;
+ tokens:=gridex_received_sources.closure_wire_tokens_v2(advice||readable);
+ IF tokens IS NULL OR (SELECT count(*) FROM jsonb_array_elements(tokens) t WHERE t->>'tag' IN ('UNH','BGM'))<>2
+  OR NOT EXISTS(SELECT FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='UNH' AND t#>>'{elements,2,0}'='PRODAT')
+  OR NOT EXISTS(SELECT FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='BGM' AND t#>>'{elements,1,0}'='Z02') THEN RETURN p_raw;END IF;
+ RETURN advice||readable;
+END$$;
+
 CREATE FUNCTION gridex_received_sources.z02_core_wire_v1(p_raw text) RETURNS jsonb
     LANGUAGE plpgsql IMMUTABLE
     SET search_path TO 'pg_catalog'
     AS $$
-DECLARE tokens jsonb:=gridex_received_sources.closure_wire_tokens_v2(p_raw);t jsonb;e jsonb;
+DECLARE tokens jsonb:=gridex_received_sources.closure_wire_tokens_v2(gridex_received_sources.z02_readable_wire_v1(p_raw));t jsonb;e jsonb;
  result jsonb:='{}';objects jsonb:='[]';obj jsonb;key text;value text;characteristic text;line_index integer:=-1;
 BEGIN
  IF tokens IS NULL OR (SELECT count(*) FROM jsonb_array_elements(tokens) x WHERE x->>'tag'='UNH')<>1
@@ -106968,7 +106998,6 @@ declare
   v_ud_name text;
   v_ud_postcode text;
   v_ud_city text;
-  v_ud_country text;
   v_it_composite text;
   v_it_id text;
   v_it_address text;
@@ -107023,14 +107052,13 @@ begin
     v_ud_name := public.gridex_edifact_nad_element(v_message.raw_payload, 'UD', 4);
     v_ud_postcode := public.gridex_edifact_nad_element(v_message.raw_payload, 'UD', 8);
     v_ud_city := public.gridex_edifact_nad_element(v_message.raw_payload, 'UD', 6);
-    v_ud_country := public.gridex_edifact_nad_element(v_message.raw_payload, 'UD', 9);
 
     v_it_composite := public.gridex_edifact_nad_element(v_message.raw_payload, 'IT', 2);
     v_it_id := nullif(btrim(split_part(coalesce(v_it_composite,''), ':', 1)), '');
     v_it_address := public.gridex_edifact_nad_element(v_message.raw_payload, 'IT', 5);
     v_it_postcode := public.gridex_edifact_nad_element(v_message.raw_payload, 'IT', 8);
     v_it_city := public.gridex_edifact_nad_element(v_message.raw_payload, 'IT', 6);
-    v_it_country := public.gridex_edifact_nad_element(v_message.raw_payload, 'IT', 9);
+    v_it_country := public.gridex_edifact_nad_element(gridex_received_sources.z02_readable_wire_v1(v_message.raw_payload), 'IT', 9);
 
     v_expected_customer_id := public.gridex_swedish_legal_identity_v1(v_customer.org_number,v_customer.personal_number,(statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date);
     v_expected_customer_qualifier := case
@@ -107050,8 +107078,8 @@ begin
       v_reason_code := 'z02_required_measure_method_missing'; v_reason_text := 'Z02 saknar obligatorisk mätmetod CCI++Z04/CAV (fält 217).';
     elsif v_reason is null then
       v_reason_code := 'z02_required_reason_missing'; v_reason_text := 'Z02 saknar obligatorisk transaktionsorsak CCI++Z13/CAV (fält 223).';
-    elsif v_ud_id is null or v_ud_name is null or v_ud_postcode is null or v_ud_city is null or v_ud_country is null then
-      v_reason_code := 'z02_required_end_user_fields_missing'; v_reason_text := 'Z02 saknar obligatoriska elanvändaruppgifter i NAD+UD (fält 227/228/231/232/316).';
+    elsif v_ud_id is null or v_ud_name is null or v_ud_postcode is null or v_ud_city is null then
+      v_reason_code := 'z02_required_end_user_fields_missing'; v_reason_text := 'Z02 saknar obligatoriska elanvändaruppgifter i NAD+UD (fält 227/228/231/232).';
     elsif v_it_id is null or v_it_address is null then
       v_reason_code := 'z02_required_installation_fields_missing'; v_reason_text := 'Z02 saknar obligatoriskt anläggnings-ID eller anläggningsadress i NAD+IT (fält 233/234).';
     elsif regexp_replace(upper(v_it_id), '[^0-9A-Z]', '', 'g') <> regexp_replace(upper(v_lin), '[^0-9A-Z]', '', 'g') then
@@ -107069,8 +107097,6 @@ begin
       v_reason_code := 'z02_installation_postcode_conflict'; v_reason_text := 'Z02 anläggningens postnummer matchar inte originating site.';
     elsif v_it_city is not null and lower(btrim(v_it_city)) <> lower(btrim(coalesce(v_site.city,''))) then
       v_reason_code := 'z02_installation_city_conflict'; v_reason_text := 'Z02 anläggningens ort matchar inte originating site.';
-    elsif v_it_country is not null and upper(btrim(v_it_country)) <> upper(btrim(coalesce(v_site.country,'SE'))) then
-      v_reason_code := 'z02_installation_country_conflict'; v_reason_text := 'Z02 anläggningens land matchar inte originating site.';
     end if;
   end if;
 
@@ -107087,6 +107113,7 @@ begin
     'end_user_qualifier', v_ud_qualifier,
     'installation_id', v_it_id,
     'installation_address', v_it_address,
+    'installation_country', v_it_country,
     'evaluated_at', now()
   );
 
@@ -136734,7 +136761,7 @@ BEGIN
  SELECT * INTO c FROM gridex_received_sources.validation_assessments WHERE id=p_assessment_id AND company_id=p_company_id AND environment=p_environment AND source_message_id=m.id AND source_payload_hash=p_source_payload_hash FOR SHARE;
  IF NOT FOUND OR EXISTS(SELECT FROM gridex_received_sources.validation_assessments child WHERE child.previous_assessment_id=c.id) THEN RAISE EXCEPTION 'prodat_full_object_current_assessment_required';END IF;
  PERFORM gridex_ediel_inbound_context.require_v1(p_company_id,m.id);
- facts:=p_facts_text::jsonb;facet:=c.facts_text::jsonb->'registerValidation';tokens:=gridex_received_sources.closure_wire_tokens_v2(m.raw_payload);
+ facts:=p_facts_text::jsonb;facet:=c.facts_text::jsonb->'registerValidation';tokens:=gridex_received_sources.closure_wire_tokens_v2(gridex_received_sources.z02_readable_wire_v1(m.raw_payload));
  IF NOT facts ?& ARRAY['version','owner','coverage','sharedAccepted','reasonCodes','objects'] OR facts-ARRAY['version','owner','coverage','sharedAccepted','reasonCodes','objects']<>'{}'::jsonb OR facts->'version' IS DISTINCT FROM '1'::jsonb
   OR facts->>'owner' IS DISTINCT FROM 'canonical-full-prodat-object-validation-v1' OR facts->>'coverage' IS DISTINCT FROM 'full_canonical_guide_objects_only'
   OR jsonb_typeof(facts->'sharedAccepted') IS DISTINCT FROM 'boolean' OR (facts->>'sharedAccepted'='true' AND c.facts_text::jsonb->>'syntaxDecision' IS DISTINCT FROM 'accepted')
