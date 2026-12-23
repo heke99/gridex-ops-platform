@@ -3,8 +3,8 @@
 // kill switch, dry-run och automationsaktör:
 // * avvikelserapporten: 24 månader efter resolved_at;
 // * bevakningen av saknade serier: mottagna rader 13 månader efter received_at;
-// * mätvärden under ett DGI-tillstånd: när tillståndets raderingstidsstämpel
-//   passerats (standard: upphörande + 30 dagar).
+// * mätvärden (SV.09, R5.14): raderingen är inte påslagen. Jobbet räknar bara vad
+//   som får gallras, även när resten körs skarpt.
 // Legal hold spärrar i databasen. Ett fel i ett bolag stoppar inte övriga bolag.
 // Varje RPC får exakt ett p_company_id.
 import type { Rpc } from '@/lib/gdpr/portalRetentionCron'
@@ -43,7 +43,7 @@ export async function runDataAttributionRetentionForCompanies(input: {
       const result = await input.rpc<Record<string, unknown>>(fn, {
         p_company_id: companyId,
         p_actor_user_id: input.actorUserId,
-        p_dry_run: input.dryRun,
+        p_dry_run: input.dryRun || key === 'permissionData',
       }).catch((error: unknown) => ({ data: null, error: { message: String((error as Error)?.message ?? error) } as { message: string; code?: string } }))
       if (result.error) {
         outcome.ok = false

@@ -646,6 +646,7 @@
     "20261226410000_ediel_rule_edition_agt_retest_window.sql": "14fc0c52d25ed16a2efac8bd89e2befdbd03098c3e99d5898a10fbda313057c3",
     "20261227000000_ediel_supply_reception.sql": "ec7d9cdea9429d6a3d12a927dbea214343884ddb4930ef91cbbe39efff50e1c3",
     "20261227800000_ediel_z18v_send_date_z13_subtype.sql": "69c7b46ac4e9ea44269c5379aaa394e2837ef3e1b05148483fe3c3f928afbed4",
-    "20261230100000_ediel_resend_requires_proof_of_loss.sql": "a61e7bd21443f3cfdf7cdef593749cc8faa9b675eea11342000594e52afd819f"
+    "20261230100000_ediel_resend_requires_proof_of_loss.sql": "a61e7bd21443f3cfdf7cdef593749cc8faa9b675eea11342000594e52afd819f",
+    "20261227700000_metering_value_retention_period.sql": "fec7e7cf5655480e55cfe9c76e520adc58e5de379f3f27a5e7bae28ce9c516c6"
   }
 }
