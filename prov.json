@@ -1,10 +1,9 @@
 {
- "sha": "498f45d92014494dc3c77f6ac2b5c4e2ba55a62c",
+ "sha": "14105e0e8917d6506763f5bd96bbaa51c838c737",
  "shards": 1,
  "typecheck": false,
  "files": [],
  "native": [
-  "scripts/ediel-corrected-customer-sources-native.test.ts",
-  "scripts/r4456-ordinary-z03-native.test.ts"
+  "scripts/zz-tid-native.test.ts"
  ]
 }
