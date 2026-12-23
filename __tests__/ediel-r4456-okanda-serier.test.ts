@@ -200,6 +200,19 @@ describe('ägarens beslut: alla koder i listan tas emot', () => {
 })
 
 describe('koder som inte är avsedda för en elleverantör', () => {
+  // The owner's decision is about suppliers. The rules still reject an unknown area to a balance responsible party.
+  it.each([['E31', 'L917'], ['S03', 'M350']])('%s %s till en balansansvarig nekas som förut när området är okänt', async (code, product) => {
+    const { rows, acks } = await run(receipt(code, `23-DDK-${code}-S`, [listedArea(code, 'ONE', product)]))
+    expect(rows).toMatchObject([{ transactionId: 'ONE', disposition: 'processability_rejected' }])
+    expect(acks).not.toContainEqual(APERAK)
+  })
+
+  // No approved rules exist for this combination, so the message stops before any answer.
+  it('S04 till en elleverantör stoppas utan svar', async () => {
+    await expect(run(receipt('S04', '23-DDQ-S04-S', [listedArea('S04', 'ONE', listed('S04')[0])]))).rejects.toThrow('utilts_initial_canonical_owner_context_mismatch')
+    expect(io.ack).not.toHaveBeenCalled()
+  })
+
   it.each(listed('S05'))('S01 %s till en balansansvarig går till handläggare, utan positivt APERAK', async product => {
     // L359 to a balance responsible party is stored in the test environment since before.
     for (const environment of product === 'L359' ? ['production'] as const : ['test', 'production'] as const) {

@@ -75,7 +75,7 @@ export function explainAreaSeries(raw: string, code: AreaCode, states: ReadonlyM
     const why = (): ReceivedProductReason => {
       const unb = headers.find(item => item.messageIndex === scope.messageIndex)?.segments.find(segment => segment.tag === 'UNB')
       const app = segmentComposite(unb, 7, una)[0]?.trim().toUpperCase().split('-') ?? []
-      if (code === 'S04' || (app[1] && app[1] !== 'DDQ')) return 'SERIES_ROLE'
+      if (app[1] && app[1] !== 'DDQ') return 'SERIES_ROLE'
       if (state === undefined) return 'ANSWERS_UNREAD'
       if (state === 'sender_unknown' && code === 'S05') return 'S05_SENDER'
       if (state !== 'unstorable') return STATE_REASON[state]
