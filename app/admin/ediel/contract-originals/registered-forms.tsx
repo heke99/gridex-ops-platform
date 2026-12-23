@@ -32,8 +32,7 @@ export default function RegisteredContractForms({ contractId }: { contractId: st
       </details>
       <details>
         <summary>Kundens uppgifter</summary>
-        <p className="mt-3">Rätta eller förnya godkända uppgifter genom att registrera en ny version, till exempel ”1, rättad”. Den ersätter den förra från sin första dag, som inte får vara tidigare än den förras eller ligga i framtiden.</p>
-        <p className="mt-2">Kommande inflyttning: uppgifter som börjar gälla en senare dag kan inte godkännas i förväg. Anges dagens datum kan bytet förberedas, men uppgifterna används då även för de leveranser kunden redan har.</p>
+        <p className="mt-3">Rätta eller förnya godkända uppgifter genom att registrera en ny version, till exempel ”1, rättad”. Den ersätter den förra från sin första dag, som inte får vara tidigare än den förras. Flyttar kunden in senare: ange den nya adressen och inflyttningsdagen. Uppgifterna används inte för något före den dagen.</p>
         <form action={registerContractSourceAction} className="mt-3 grid gap-4 sm:grid-cols-2">
           <Common kind="masterdata_declaration" contractId={contractId} />
           <label className={label}>Kundtyp<select name="identityType" required defaultValue="" className={control}><option value="">Välj kundtyp</option><option value="person">Privatperson</option><option value="organization">Företag</option></select></label>
