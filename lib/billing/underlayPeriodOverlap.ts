@@ -34,7 +34,7 @@ export type HeldUnderlayPoint = {
   meteringPointId: string
   /** null: riktningen är okänd och hela mätpunkten hålls. */
   energyDirection: string | null
-  reason: 'overlap' | 'invoiced' | 'exported' | 'locked' | 'not_ready' | 'direction_unknown'
+  reason: 'overlap' | 'invoiced' | 'exported' | 'locked' | 'not_ready' | 'rebilled' | 'direction_unknown'
   underlayId: string | null
   message: string
 }
@@ -43,6 +43,7 @@ const HELD_MESSAGES: Record<Exclude<HeldUnderlayPoint['reason'], 'overlap'>, str
   exported: 'billing_source_finalized_underlay_requires_correction: Mätvärdena har rättats efter att underlaget exporterats. Underlaget är oförändrat tills någon har beslutat i uppgiften om rättad mätuppgift.',
   locked: 'billing_source_finalized_underlay_requires_correction: Mätvärdena har rättats men underlaget eller perioden är låst. Underlaget är oförändrat och behöver granskas.',
   not_ready: 'billing_source_finalized_underlay_requires_correction: Mätvärdena har rättats men mätpunkten är inte klar för ett nytt underlag. Det tidigare underlaget faktureras inte.',
+  rebilled: 'billing_source_finalized_underlay_requires_correction: Perioden faktureras om på ett eget underlag. Är den nya fakturan krediterad väljer du Fakturera om på den. Är den inte skapad räknar du om det nya underlaget.',
   direction_unknown: 'billing_underlay_direction_unknown: Det framgår inte om mätpunktens värden är förbrukning eller produktion. Kontrollera mätpunktens riktning.',
 }
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/

@@ -742,7 +742,7 @@
     "20261224990300_facility_takeover_before_confirmed_end.sql": "6d3f3b6091e3c9e771165c213b9c9b4f2e292e132e0d82758b784dc9bf665285",
     "20261224990400_stored_values_follow_new_supply.sql": "90fa19e1183d31678e3ccdf52d6ce1d2a3c8f790193c545865570522e04e6b8a",
     "20261224999500_refund_and_credit_amounts.sql": "cb80e9ff55d0d0338ab7bc5fa34ff46d7ddda401aea2de9244ec46ac8373d0d1",
-    "20261224999100_invoice_rebill_after_full_credit.sql": "9ba0824bdf09cd1c5d999c9be6b3e63ffdeefc5d87fb51bf6a091e97c5ee2aba",
+    "20261224999100_invoice_rebill_after_full_credit.sql": "24dd584d481b26397bb9e9f95e1b4de9324bfe03c19d91d02900179d732affdb",
     "20261224990500_held_switch_recheck_and_withdrawn_supply_end.sql": "7851a77fe974a644abb793db2c1efb80131873849f5f27cb0a378fbd78abe24a",
     "20261224985600_metering_point_gets_grid_area_from_its_site.sql": "bab636225d785c2c537f71ef28be027b675f461dc443806fdfbbbb202af087ea",
     "20261224999600_reopen_cancelled_refund.sql": "7142fab551b6cea2f5267722e2d2b910d7d2e45e43700e268c0bd2d19b99c7b5",
@@ -831,7 +831,7 @@
     "20261223580000_protected_customer_undecided.sql": "e7a2c580afae5d68c7e191d79727fc5c762ff3c89c85695320ba54b861f9f24a",
     "20261223920000_ediel_message_standard_email.sql": "4d374a125268d0f35ae4a5830796fa291c7f41bc9eea70f3cf1e0370ef9eb7af",
     "20261223920100_inert_client_policy_cleanup.sql": "3589f2c9455ddb3795c8973fbb0b3327b54f9c615c3493dd9e711a2f8284a91d",
-    "20261224999990_replaced_and_rebilled_underlays_together.sql": "297eef56e2918acf4ad5bd14eecf364195b9684ab0f7b2621e5880c4fd9c4cc0",
+    "20261224999990_replaced_and_rebilled_underlays_together.sql": "c00e96092c982ed0a903c800152bb2fe78b82e1274b202eb57c96cbf15c15c37",
     "20261224999980_sender_domain_tasks_without_customer.sql": "992b37f0784edb391b7bf3bd4013e134268e109840fc48f9c600c9cdf4c3fc52",
     "20261224992100_company_source_statements.sql": "58d4722df3e5dd8b1c59ae98761ec689749d4723875a725a7ee4128af9302bf9",
     "20261224992200_switch_route_and_send_lock.sql": "a24396378eb91f9d3217923ea93fad154995225869c0a5f81e2282b57d1e651d",
@@ -839,6 +839,7 @@
     "20261224999995_new_tables_follow_tenant_invariants.sql": "b718e17604d4a44b854c76215011b60f4e634706d3963cdabb1c20709f95b37b",
     "20261224999996_poa_scope_facility_information.sql": "d89133ceee1c33d8c2d350099d6ead9ae307492d0b60b86a4ae552876956c4e7",
     "20261224999997_agreement_confirmation_text_without_withdrawal.sql": "6e47fcc846b2c98e2b3d8e3ecb499d93bb069b6a525ee5d658628d265412e1df",
-    "20261224999999_protected_file_access_knows_invoices.sql": "f714709d0278234b4a391888b8ca18946049f9b40bf0982a287450b855411002"
+    "20261224999999_protected_file_access_knows_invoices.sql": "f714709d0278234b4a391888b8ca18946049f9b40bf0982a287450b855411002",
+    "20261224999998_correction_decision_for_credited_and_rebilled.sql": "bee60e0e86640f6efb70261d3bf7e52854645cb0060624a0b8219bcd859c4b87"
   }
 }

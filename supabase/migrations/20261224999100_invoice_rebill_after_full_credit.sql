@@ -173,6 +173,56 @@ language sql stable set search_path = pg_catalog as $body$
   where (r.company_id, r.request_key) = (p_company, p_request_key)
 $body$;
 
+-- Finns ett annat underlag som fakturerar samma mätpunkt, riktning och tid, helt eller delvis? Ett mottaget meddelande och ett
+-- ofärdigt månadsunderlag faktureras inte. Ett ersatt, omfakturerat eller helt krediterat underlag tar inte betalt. En
+-- avstämning ersätter sin uppskattning, som därför får ligga kvar.
+create function gridex_billing_source.period_has_other_underlay_v1(p_original public.billing_underlays, p_periods tstzmultirange) returns boolean
+language plpgsql stable set search_path = pg_catalog as $body$
+begin
+  return exists (select from public.billing_underlays u
+    where u.company_id = p_original.company_id and u.metering_point_id = p_original.metering_point_id and u.energy_direction = p_original.energy_direction
+      and u.id <> p_original.id and u.status in ('pending', 'received', 'validated', 'exported') and u.source_system is distinct from 'ediel_utilts'
+      and (u.source_system is distinct from 'normalized_metering_values' or exists (select from gridex_billing_source.underlay_bindings b where b.underlay_id = u.id))
+      and u.id::text is distinct from coalesce(p_original.payload->>'reconciliation_of', p_original.payload->>'rebill_settles_estimate')
+      and not gridex_billing_source.is_rebilled_underlay_v1(u.company_id, u.id)
+      and not gridex_billing_source.underlay_is_fully_credited_v1(u.company_id, u.id)
+      and gridex_billing_source.underlay_time_v1(u) && p_periods);
+end
+$body$;
+
+-- Det nya underlaget bygger på de mätvärden som gäller nu. Mottagna uppgifter som väntade på det är därmed medräknade, och
+-- uppgifterna om rättade mätvärden för det gamla underlaget är lösta.
+create function gridex_billing_source.settle_rebilled_corrections_v1(p_company uuid, p_original uuid, p_rebill uuid, p_actor uuid) returns void
+language plpgsql set search_path = pg_catalog as $body$
+declare
+  v_waiting public.billing_underlays%rowtype;
+  v_new uuid;
+  v_periods tstzmultirange;
+  v_settled uuid[] := '{}';
+begin
+  select min(u.id::text)::uuid, range_agg(p.period) into v_new, v_periods
+    from gridex_billing_source.underlay_rebill_parts x join public.billing_underlays u on u.id = x.new_underlay_id
+    cross join lateral unnest(gridex_billing_source.underlay_time_v1(u)) p(period) where x.rebill_id = p_rebill;
+  for v_waiting in select b.* from public.billing_underlays b join public.billing_underlays o on (o.company_id, o.id) = (p_company, p_original)
+    where b.company_id = p_company and b.metering_point_id = o.metering_point_id and b.energy_direction = o.energy_direction and b.id <> o.id and not b.payload ? 'rebill_of'
+      and ((b.source_system = 'ediel_utilts' and gridex_billing_source.is_live_underlay_v1(b))
+        or (b.source_system = 'normalized_metering_values' and gridex_billing_source.is_live_underlay_v1(b)
+          and not exists (select from gridex_billing_source.underlay_bindings s where s.underlay_id = b.id))
+        or (b.status = 'failed' and b.billing_block_reason = 'billing_underlay_awaiting_month' and b.metadata#>>'{billing_replacement,reason}' is distinct from 'direction_unknown'))
+    order by b.id for update of b loop
+    if isempty(gridex_billing_source.underlay_time_v1(v_waiting)) or not gridex_billing_source.underlay_time_v1(v_waiting) <@ v_periods
+      or gridex_billing_source.underlay_finance_hold_v1(p_company, v_waiting.id) = any (array['invoiced', 'exported']) then continue; end if;
+    perform gridex_billing_source.replace_underlay_v1(p_company, v_waiting.id, v_new, 'rebilled_from_metering_values', p_actor);
+    v_settled := v_settled || v_waiting.id;
+  end loop;
+  update public.customer_operation_tasks t set status = 'done', resolved_at = now(), updated_at = now(), updated_by = coalesce(p_actor, t.updated_by),
+    metadata = t.metadata || jsonb_build_object('resolvedByUnderlayId', v_new)
+  where t.company_id = p_company and t.task_type = 'billing_underlay_correction_review' and t.status in ('open', 'in_progress', 'blocked', 'action_required')
+    and (t.metadata->>'billingUnderlayId' = p_original::text
+      or (t.metadata->>'reason' in ('partial', 'recalculate') and t.metadata->>'correctedUnderlayId' = any (v_settled::text[])));
+end
+$body$;
+
 -- p_commands: [{"originalUnderlayId", "stores": [{"underlay", "items"}]}], ett element per ersatt underlag. Faktureringsmotorn
 -- räknar fram dem; underlagsskrivaren kontrollerar mätvärden, leverans, avtal och pris precis som för vilket underlag som helst.
 create function public.gridex_rebill_underlays_v1(p_company_id uuid, p_actor_user_id uuid, p_request_key text, p_invoice_id uuid,
@@ -195,6 +245,7 @@ declare
   v_month date;
   v_start timestamptz;
   v_end timestamptz;
+  v_periods tstzmultirange;
 begin
   if auth.role() is distinct from 'service_role'
     or public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'billing_adjustment.full_credit_decide') is not true
@@ -286,6 +337,13 @@ begin
       raise exception 'invoice_rebill_nothing_changed' using errcode = '55000';
     end if;
 
+    -- Perioden kan ha beräknats på nytt efter ett beslut om krediterad faktura. Då är den redan fakturerad på det underlaget.
+    select range_agg(tstzrange((s.value#>>'{underlay,billing_period_start}')::timestamptz, (s.value#>>'{underlay,billing_period_end}')::timestamptz, '[)')) into v_periods
+      from jsonb_array_elements(v_stores) s;
+    if gridex_billing_source.period_has_other_underlay_v1(v_original, v_periods) then
+      raise exception 'invoice_rebill_period_has_underlay' using errcode = '55000';
+    end if;
+
     insert into gridex_billing_source.underlay_rebills (company_id, original_underlay_id, credited_invoice_id, credited_invoice_number, request_key, reason, decided_by)
     values (p_company_id, v_original_id, p_invoice_id, case when p_invoice_id is not null then v_invoice.invoice_number end, p_request_key, v_reason, p_actor_user_id)
     returning id into v_rebill_id;
@@ -334,6 +392,7 @@ begin
       if v_new_id is null or v_new_id = v_original_id then raise exception 'invoice_rebill_input_invalid' using errcode = '22023'; end if;
       insert into gridex_billing_source.underlay_rebill_parts (new_underlay_id, rebill_id, company_id) values (v_new_id, v_rebill_id, p_company_id);
     end loop;
+    perform gridex_billing_source.settle_rebilled_corrections_v1(p_company_id, v_original_id, v_rebill_id, p_actor_user_id);
 
     perform public.gridex_invoice_export_hold_audit_v1(p_company_id, p_actor_user_id, 'billing_underlay', v_original_id,
       case when p_invoice_id is not null then 'invoice.rebilled_after_full_credit' else 'billing_underlay.recalculated_before_invoicing' end,
@@ -401,7 +460,8 @@ declare
   v_signature text;
 begin
   foreach v_signature in array array['gridex_billing_source.underlay_rebill_immutable_v1()', 'gridex_billing_source.is_rebilled_underlay_v1(uuid,uuid)',
-    'gridex_billing_source.guard_rebilled_source_v1()', 'gridex_billing_source.underlay_rebill_receipt_v1(uuid,text,boolean)'] loop
+    'gridex_billing_source.guard_rebilled_source_v1()', 'gridex_billing_source.underlay_rebill_receipt_v1(uuid,text,boolean)',
+    'gridex_billing_source.period_has_other_underlay_v1(public.billing_underlays,tstzmultirange)', 'gridex_billing_source.settle_rebilled_corrections_v1(uuid,uuid,uuid,uuid)'] loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', v_signature::regprocedure);
   end loop;
   foreach v_signature in array array['public.gridex_rebill_underlays_v1(uuid,uuid,text,uuid,uuid,text,jsonb)', 'public.gridex_invoice_rebill_links_v1(uuid,uuid[])',

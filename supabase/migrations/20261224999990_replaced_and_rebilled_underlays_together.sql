@@ -1,6 +1,8 @@
 -- Rättade underlag (20261223820000) och omfakturering, uppskattningar, ångerersättning och avtalsbyten (20261224*) tillsammans.
 -- 1. En omfakturering täcker samma dagar som underlaget den ersätter, som ligger kvar som historik för den krediterade fakturan.
 --    Den räknas därför inte in i spärren mot två levande underlag, precis som slutregleringen av en preliminär faktura.
+--    I stället nekas ett vanligt underlag för en tid som redan faktureras om, helt eller delvis. Spärren i omfaktureringen
+--    (20261224999100) gäller åt andra hållet, och båda tar samma lås.
 -- 2. Ett ersatt underlag är historik. Det håller inte kvar mätvärden, stoppar inga beslut och räknas inte som fakturerat.
 BEGIN;
 SET LOCAL lock_timeout = '10s';
@@ -26,6 +28,42 @@ LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
   AND NOT (u.source_system='consumption_estimate_reconciliation' AND u.payload ? 'reconciliation_of')
   AND NOT u.payload ? 'rebill_of'
 $$;
+
+-- p_existing är det underlag som redan finns för månaden: är det omfakturerat går perioden vidare på sitt eget underlag.
+CREATE FUNCTION gridex_billing_source.refuse_rebilled_period_v1(p_company uuid, p_point uuid, p_direction text, p_period tstzmultirange, p_payload jsonb, p_existing uuid) RETURNS void
+LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $$
+DECLARE v_rebill uuid;
+BEGIN
+  IF p_payload ? 'rebill_of' THEN RETURN; END IF;
+  SELECT u.id INTO v_rebill FROM public.billing_underlays u
+  WHERE u.company_id = p_company AND u.metering_point_id = p_point AND u.energy_direction = p_direction AND u.payload ? 'rebill_of'
+    AND u.status IN ('pending', 'received', 'validated', 'exported')
+    AND (p_payload->>'reconciliation_of' IS NULL OR u.payload->>'rebill_settles_estimate' IS DISTINCT FROM p_payload->>'reconciliation_of')
+    AND NOT gridex_billing_source.is_rebilled_underlay_v1(u.company_id, u.id) AND NOT gridex_billing_source.underlay_is_fully_credited_v1(u.company_id, u.id)
+    AND gridex_billing_source.underlay_time_v1(u) && p_period ORDER BY u.id LIMIT 1;
+  IF v_rebill IS NULL AND NOT coalesce(p_payload ? 'reconciliation_of', false) AND gridex_billing_source.is_rebilled_underlay_v1(p_company, p_existing) THEN v_rebill := p_existing; END IF;
+  IF v_rebill IS NOT NULL THEN
+    RAISE EXCEPTION 'billing_source_finalized_underlay_requires_correction' USING ERRCODE = '55000', DETAIL = jsonb_build_object('companyId', p_company,
+      'meteringPointId', p_point, 'energyDirection', p_direction, 'underlayId', v_rebill, 'reason', 'rebilled')::text;
+  END IF;
+END $$;
+-- Alla vägar som skapar ett underlag, också import och uppskattning. Ett mottaget meddelande faktureras inte och får sparas.
+CREATE FUNCTION gridex_billing_source.guard_rebilled_period_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended(NEW.company_id::text || ':billing-underlay-batch', 0));
+  PERFORM gridex_billing_source.refuse_rebilled_period_v1(NEW.company_id, NEW.metering_point_id, NEW.energy_direction, gridex_billing_source.underlay_time_v1(NEW), NEW.payload, NULL);
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION gridex_billing_source.refuse_rebilled_period_v1(uuid,uuid,text,tstzmultirange,jsonb,uuid), gridex_billing_source.guard_rebilled_period_v1()
+  FROM PUBLIC, anon, authenticated, service_role;
+CREATE TRIGGER billing_underlay_rebilled_period_guard BEFORE INSERT ON public.billing_underlays FOR EACH ROW
+  WHEN (NEW.metering_point_id IS NOT NULL AND NEW.source_system IS DISTINCT FROM 'ediel_utilts' AND NEW.status IN ('pending','received','validated','exported') AND NOT coalesce(NEW.payload ? 'rebill_of', false))
+  EXECUTE FUNCTION gridex_billing_source.guard_rebilled_period_v1();
+CREATE TRIGGER billing_underlay_rebilled_period_update_guard BEFORE UPDATE OF status ON public.billing_underlays FOR EACH ROW
+  WHEN (NEW.metering_point_id IS NOT NULL AND NEW.source_system IS DISTINCT FROM 'ediel_utilts' AND NEW.status IN ('validated','exported') AND OLD.status NOT IN ('validated','exported')
+    AND NOT coalesce(NEW.payload ? 'rebill_of', false))
+  EXECUTE FUNCTION gridex_billing_source.guard_rebilled_period_v1();
 
 -- Mätvärdena i ett ersatt underlag får faktureras i underlaget som ersätter det.
 CREATE OR REPLACE FUNCTION gridex_billing_source.billed_meter_values_immutable_v1() RETURNS trigger
@@ -55,6 +93,11 @@ DECLARE
   definition text;
 BEGIN
   FOREACH edit SLICE 1 IN ARRAY ARRAY[
+    -- Månadskörningen skriver inte ett eget underlag för en tid som faktureras om.
+    ['public.gridex_store_billing_underlay(uuid,jsonb,jsonb,uuid)',
+     ' PERFORM public.ediel_require_invoice_source_copies_available_v1(p_company_id,(p_underlay->>''id'')::uuid);',
+     ' PERFORM gridex_billing_source.refuse_rebilled_period_v1(p_company_id,(p_underlay->>''metering_point_id'')::uuid,p_underlay->>''energy_direction'',tstzmultirange(tstzrange(start_at,end_at,''[)'')),p_underlay->''payload'',u.id);
+ PERFORM public.ediel_require_invoice_source_copies_available_v1(p_company_id,(p_underlay->>''id'')::uuid);'],
     -- En nyare mätuppgift prövas mot omfaktureringen, inte mot det krediterade underlaget den ersatte.
     ['gridex_billing_source.settle_source_underlay_v1(uuid,uuid,text,text,uuid)',
      'AND gridex_billing_source.is_live_underlay_v1(b) AND gridex_billing_source.underlay_days_v1(b)',

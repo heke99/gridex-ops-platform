@@ -18,6 +18,7 @@ vi.mock('@/lib/billing/sourceBasis', async original => ({ ...await original<obje
     .map(({ row }) => [row.id, { ...row, quantity_kwh: String(row.quantity_kwh), billing_source_basis: { qualified: true, qualityEstablished: true, quality: null } }])) }))
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { calculatePricingPreviewForUnderlay } from '@/lib/pricing/engine'
+import { decideUnderlayCorrection } from '@/lib/billing/underlayCorrectionDecision'
 import { rebillCreditedInvoice, recalculateUninvoicedUnderlay } from '@/lib/billing/invoiceRebill'
 import { readInvoiceRebillLinks } from '@/lib/billing/invoiceRebillLinks'
 
@@ -95,6 +96,8 @@ beforeAll(async () => {
   // Only the functions that are installed here are amended; the full chain is replayed in the journeys.
   await db.exec(readMigration('20261224999990_replaced_and_rebilled_underlays_together.sql')
     .replace('    definition := pg_get_functiondef(', '    CONTINUE WHEN to_regprocedure(edit[1]) IS NULL;\n    definition := pg_get_functiondef('))
+  await db.exec(readMigration('20261224999998_correction_decision_for_credited_and_rebilled.sql'))
+  await db.exec(readMigration('20261001015945_ediel_process_journal_class_retention.sql').match(/^INSERT INTO gridex_ediel_retention\.\w+_class_catalog[\s\S]*?;$/m)![0])
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid
     where p.proname = 'capture_v1' and p.pronamespace = 'gridex_correction_process'::regnamespace`)
   for (const [file, table] of [['20261001070000_ediel_finance_copy_class_retention.sql', 'finance_class_catalog'], ['20261001071000_ediel_invoice_file_copy_class_retention.sql', 'invoice_file_catalog']]) {
@@ -102,7 +105,7 @@ beforeAll(async () => {
   }
   await db.exec(`create or replace function private.gridex_normalize_fixed_area_snapshot_v1(jsonb) returns jsonb language sql immutable as $$select $1$$;
     create or replace function public.gridex_actor_has_company_permission(p_actor_user_id uuid, p_company_id uuid, p_permission text) returns boolean language sql stable as
-      $$ select p_actor_user_id='${staff}' and p_company_id='${A}' and p_permission in ('billing_underlay.export','billing_adjustment.full_credit_decide') $$;`)
+      $$ select p_actor_user_id='${staff}' and p_company_id='${A}' and p_permission in ('billing_underlay.export','billing_underlay.write','billing_adjustment.full_credit_decide') $$;`)
   for (const [name, body] of [['billing_supply_basis_v1', `select '{"qualified":true}'::jsonb`]] as const) await replace('gridex_received_sources', name, body)
   await replace('gridex_billing_source', 'basis_v1', `select jsonb_build_object('id', $2, 'qualified', true, 'quality', null, 'qualityEstablished', true)`)
   await replace('gridex_billing_source', 'bases_v1', `select jsonb_agg(jsonb_build_object('id', id, 'qualified', true, 'quality', null, 'qualityEstablished', true) order by ord) from unnest($2) with ordinality u(id, ord)`)
@@ -151,7 +154,8 @@ beforeEach(async () => {
   await fixture(() => db.exec(`delete from public.pricing_preview_lines; delete from public.pricing_runs; delete from public.customer_invoice_lines; delete from public.customer_invoices; delete from gridex_billing_source.billed_meter_values;
     delete from gridex_billing_source.underlay_bindings; delete from public.billing_underlay_items; delete from public.billing_underlay_events; delete from public.billing_underlays; delete from public.normalized_metering_values;
     delete from public.billing_period_locks; delete from gridex_billing_source.underlay_rebill_parts; delete from gridex_billing_source.underlay_rebills; delete from gridex_invoice_groups.single_credit_note_lines; delete from gridex_invoice_groups.single_credit_events; delete from gridex_invoice_groups.single_credit_notes; delete from gridex_invoice_groups.sources; delete from gridex_invoice_groups.manual_invoice_lines; delete from public.contract_charge_ledger;
-    delete from public.contract_price_snapshots where id<>'${snapshot}'; update public.contract_price_snapshots set valid_to=null; update public.metering_points set customer_id='${customer}' where id='${point}'; delete from public.price_period_locks; delete from gridex_consumption_estimates.intervals; delete from gridex_consumption_estimates.approvals; delete from public.audit_logs;`))
+    delete from public.contract_price_snapshots where id<>'${snapshot}'; update public.contract_price_snapshots set valid_to=null; update public.metering_points set customer_id='${customer}' where id='${point}'; delete from public.price_period_locks; delete from gridex_consumption_estimates.intervals; delete from gridex_consumption_estimates.approvals; delete from public.audit_logs;
+    delete from gridex_billing_source.correction_journal; delete from gridex_billing_source.correction_decisions; delete from public.customer_operation_tasks;`))
 })
 
 const bill = (month = MONTH) => generateBillingUnderlaysForMonth({ companyId: A, billingMonth: month, customerId: customer, meteringPointId: point, createdBy: staff })
@@ -417,4 +421,249 @@ describe('a finished basis that was never invoiced', () => {
     await expect(recalculate(underlay.id)).rejects.toThrow('ingår redan i en godkänd eller utfärdad faktura')
     expect(await rows('select status from public.pricing_runs')).toEqual([{ status: 'locked' }])
   }, 60_000)
+})
+
+// Granskarens prov D1–D6. 1 kr/kWh, 40 kr i månaden och 25 % moms: en månad med h timmar och k kWh i timmen kostar (h × k + 40) × 1,25 kr.
+describe('rättade mätvärden och omfakturering fakturerar perioden en gång', () => {
+  let trigger = ''
+  beforeAll(async () => {
+    trigger = (await rows<{ t: string }>(`select tgname t from pg_trigger where tgrelid='public.normalized_metering_values'::regclass and tgfoid='gridex_billing_source.capture_correction_v1'::regproc`))[0].t
+    await fixture(() => db.query(`insert into auth.users(id) values ($1) on conflict do nothing`, [staff]))
+    for (const { sql } of await rows<{ sql: string }>(`select format('alter table %s drop constraint %I', conrelid::regclass, conname) as sql from pg_constraint where conrelid='public.normalized_metering_values'::regclass and contype='f'`)) await db.exec(sql)
+  })
+  // Rows deleted between the tests would otherwise mislead the planner.
+  beforeEach(async () => { for (const table of ['public.normalized_metering_values', 'public.billing_underlay_items', 'public.billing_underlays', 'gridex_billing_source.billed_meter_values', 'gridex_billing_source.underlay_bindings', 'gridex_billing_source.correction_journal']) await db.exec(`vacuum analyze ${table}`) })
+  const hours = async () => { const [{ s, e }] = await start(); return (Date.parse(String(e)) - Date.parse(String(s))) / 3_600_000 }
+  const cost = async (kwh: number) => (await hours() * kwh + 40) * 1.25
+  /** New values for the month: the old ones become history, and the real trigger writes the correction journal. */
+  async function correct(kwh: number) {
+    const old = (await rows<{ id: string }>(`select id from public.normalized_metering_values where revision_status='current'`)).map(row => row.id)
+    await fixture(() => db.query(`update public.normalized_metering_values set revision_status='superseded' where id=any($1)`, [old]))
+    await db.exec(`alter table public.normalized_metering_values disable trigger user; alter table public.normalized_metering_values enable trigger ${trigger}`)
+    try {
+      await db.query(`insert into public.normalized_metering_values(id, company_id, customer_id, metering_point_id, supply_period_id, period_start, period_end, quantity_kwh, unit, direction,
+          revision_status, billing_status, billing_gate_status, billing_gate_snapshot, price_area, revision_number, source_message_id, source_metering_value_id, status, previous_value_id)
+        select gen_random_uuid(), company_id, customer_id, metering_point_id, supply_period_id, period_start, period_end, $2, 'kWh', 'consumption', 'current', 'billable', 'eligible', '{"status":"eligible"}', 'SE3', revision_number + 1, gen_random_uuid(), gen_random_uuid(), 'valid', source_metering_value_id
+        from public.normalized_metering_values where id = any($1)`, [old, kwh])
+    } finally { await db.exec('alter table public.normalized_metering_values enable trigger user') }
+  }
+  let number = 500
+  async function openTask(underlay: string) {
+    const taskId = id(number += 1)
+    await fixture(() => db.query(`insert into public.customer_operation_tasks(id, company_id, customer_id, task_type, status, priority, title, metadata)
+      values ($1, $2, $3, 'billing_underlay_correction_review', 'open', 'high', 'Rättad', jsonb_build_object('reason', 'invoiced', 'billingUnderlayId', $4::text))`, [taskId, A, customer, underlay]))
+    return taskId
+  }
+  const decide = (taskId: string, decision: 'invoice_stands' | 'credited', companyId = A) => decideUnderlayCorrection({ companyId, taskId, actorUserId: staff, decision, reason: 'Prövat av personal', creditReference: decision === 'credited' ? 'KR-1' : null })
+  const issue = async (n: number, underlay: string) => {
+    const priced = await price(underlay)
+    expect(priced).toMatchObject({ status: 'success', errors: [] })
+    await lock(priced.pricingRunId!)
+    await fixture(async () => {
+      await insert('public.customer_invoices', { id: id(n), company_id: A, customer_id: customer, billing_underlay_id: underlay, invoice_number: `F-${n}`, partner_invoice_reference: `P-${n}`, status: 'sent', currency: 'SEK', amount_ex_vat: priced.totalExVat, vat_amount: priced.vatAmount,
+        amount_inc_vat: priced.totalIncVat, source_system: 'canonical_invoice_export', issued_at: now.toISOString(), metadata: {}, created_at: now.toISOString(), updated_at: now.toISOString() })
+      for (const [i, line] of priced.lines.entries()) await insert('public.customer_invoice_lines', { id: id(n * 1000 + i), company_id: A, invoice_id: id(n), customer_id: customer, line_type: line.lineType, description: line.description, quantity: line.quantity, unit: line.unit,
+        unit_price: line.unitPriceExVat, amount_ex_vat: line.amountExVat, vat_rate: line.vatRate, vat_amount: line.vatAmount, amount_inc_vat: line.amountIncVat, sort_order: i, metadata: {}, created_at: now.toISOString() })
+    })
+    return priced.totalIncVat
+  }
+  /** What the customer owes when every invoice and credit note is counted. */
+  const owed = async () => Number((await rows<{ n: string }>(`select sum(amount_inc_vat) n from (select amount_inc_vat from public.customer_invoices where status <> 'cancelled' union all select amount_inc_vat from gridex_invoice_groups.single_credit_notes) x`))[0].n)
+  const rebills = () => rows<{ id: string }>(`select id from public.billing_underlays where payload ? 'rebill_of' and status <> 'failed'`)
+  const taskOf = async (taskId: string) => (await rows('select status from public.customer_operation_tasks where id=$1', [taskId]))[0].status
+  async function firstInvoice() {
+    const { underlay, priced } = await billedMonth(1)
+    expect(priced.totalIncVat).toBe(await cost(1))
+    await invoiced(underlay.id, priced, false)
+    return underlay
+  }
+  /** F-1 is credited, the task is decided and the month is calculated again with 2 kWh. */
+  async function calculatedAgain() {
+    const underlay = await firstInvoice()
+    await correct(2)
+    const taskId = await openTask(underlay.id)
+    await credit()
+    expect(await decide(taskId, 'credited')).toBe('credited')
+    expect(await bill()).toMatchObject({ readyForPricing: 1 })
+    return { underlay, next: (await underlays()).find(row => row.status === 'validated')! }
+  }
+  /** The stored basis as a command from the monthly run, past the filter in the app. */
+  const monthCommand = async (source: string, change: Row = {}) => {
+    const [row] = await rows<{ row: Row }>('select to_jsonb(u) as row from public.billing_underlays u where id=$1', [source])
+    const items = await rows<{ row: Row }>('select to_jsonb(i) as row from public.billing_underlay_items i where billing_underlay_id=$1', [source])
+    const payload = row.row.payload as Row
+    return rpc('gridex_store_billing_underlay_batch', { p_company_id: A, p_actor_user_id: staff, p_commands: JSON.stringify([{ items: items.map(item => item.row),
+      underlay: { ...row.row, status: 'validated', readiness_status: 'ready', billing_block_reason: null, billing_period_start: payload.billing_period_start_instant, billing_period_end: payload.billing_period_end_instant, ...change } }]) })
+  }
+
+  it('D4: är månaden beräknad på nytt efter beslutet kan den gamla fakturan inte också faktureras om', async () => {
+    const { next } = await calculatedAgain()
+    await expect(rebill()).rejects.toThrow('redan ett annat underlag')
+    expect(await issue(72, next.id)).toBe(await cost(2))
+    await expect(rebill()).rejects.toThrow('redan ett annat underlag')
+    await correct(3)
+    await expect(rebill()).rejects.toThrow('redan ett annat underlag')
+    expect(await rebills()).toEqual([])
+    expect(await rows('select 1 from gridex_billing_source.underlay_rebills')).toEqual([])
+    expect(await owed()).toBe(await cost(2))
+    // The way forward is the invoice that stands: credited in full it is invoiced again, once.
+    await credit(id(72))
+    const { underlays: [third] } = await rebill({ invoiceId: id(72) })
+    await expect(rebill()).rejects.toThrow('redan ett annat underlag')
+    expect(await issue(73, third.underlayId)).toBe(await cost(3))
+    expect(await owed()).toBe(await cost(3))
+  }, 240_000)
+
+  it('ett underlag för en del av perioden räcker; en annan riktning, tid eller mätpunkt gör det inte', async () => {
+    const { next } = await calculatedAgain()
+    const set = (sql: string) => fixture(() => db.query(`update public.billing_underlays set ${sql} where id=$1`, [next.id]))
+    const [{ s }] = await start()
+    const span = (from: number, to: number) => {
+      const day = (n: number) => new Date(Date.parse(String(s)) + n * 86_400_000).toISOString()
+      return `payload = payload || '${JSON.stringify({ billing_period_start_instant: day(from), billing_period_end_instant: day(to) })}'`
+    }
+    await set(span(10, 11))
+    await expect(rebill()).rejects.toThrow('redan ett annat underlag')
+    await set(`company_id='${B}'`)
+    await fixture(() => db.exec('delete from gridex_billing_source.billed_meter_values'))
+    const command = () => rebill().then(() => 'ok', error => String(error.message))
+    // Each neighbour alone lets the rebill through; the rebill itself is then removed.
+    for (const change of [`company_id='${B}'`, `company_id='${A}', energy_direction='production', settlement_type='self_billing'`, `energy_direction='consumption', settlement_type='invoice', ${span(-5, 0)}`]) {
+      await set(change)
+      expect(await command(), change).toBe('ok')
+      await fixture(() => db.exec(`delete from gridex_billing_source.underlay_rebill_parts; delete from gridex_billing_source.underlay_rebills; delete from gridex_billing_source.billed_meter_values; delete from gridex_billing_source.underlay_bindings b using public.billing_underlays u where u.id=b.underlay_id and u.payload ? 'rebill_of'; delete from public.billing_underlay_items i using public.billing_underlays u where u.id=i.billing_underlay_id and u.payload ? 'rebill_of'; delete from public.billing_underlays where payload ? 'rebill_of'`))
+    }
+  }, 240_000)
+
+  it('åt andra hållet: månaden får inget eget underlag när den faktureras om, inte heller en låst månad', async () => {
+    const underlay = await firstInvoice()
+    await correct(2)
+    const taskId = await openTask(underlay.id)
+    await credit()
+    await decide(taskId, 'credited')
+    await fixture(() => insert('public.billing_period_locks', { id: id(90), company_id: A, billing_year: Number(MONTH.slice(0, 4)), billing_month: Number(MONTH.slice(5)), status: 'locked', created_at: now.toISOString(), updated_at: now.toISOString() }))
+    // The basis is replaced and the month is locked: a real rebill still works.
+    const { underlays: [next] } = await rebill()
+    expect(next.month).toBe(CURRENT)
+    await fixture(() => db.exec('delete from public.billing_period_locks'))
+    expect(await bill()).toMatchObject({ readyForPricing: 0, needsReview: 0 })
+    const refusal = async (run: Promise<unknown>) => run.then(() => null, (error: { message: string; detail?: string }) => [error.message, JSON.parse(error.detail ?? '{}').reason])
+    const refused = ['billing_source_finalized_underlay_requires_correction', 'rebilled']
+    expect(await refusal(monthCommand(next.underlayId, { underlay_year: Number(MONTH.slice(0, 4)), underlay_month: Number(MONTH.slice(5)), payload: {} }))).toEqual(refused)
+    // An import, or an estimate, for one day of the period.
+    const manual = (change: Row) => insert('public.billing_underlays', { id: id(number += 1), company_id: A, customer_id: customer, metering_point_id: point, status: 'validated', source_system: 'manual_import', energy_direction: 'consumption', underlay_year: Number(MONTH.slice(0, 4)), underlay_month: Number(MONTH.slice(5)),
+      billing_period_start: `${MONTH}-10`, billing_period_end: `${MONTH}-11`, total_kwh: 5, currency: 'SEK', payload: {}, metadata: {}, pricing_snapshot: {}, readiness_issues: [], readiness_status: 'blocked', invoice_readiness_status: 'not_ready', source_meter_value_count: 0, missing_values_count: 0, received_at: now.toISOString(), created_at: now.toISOString(), updated_at: now.toISOString(), ...change })
+    expect(await refusal(manual({}))).toEqual(refused)
+    expect(await manual({ energy_direction: 'production' }).then(() => 'ok', error => String(error.message))).toBe('ok')
+    await fixture(() => db.exec(`delete from public.billing_underlays where source_system='manual_import'`))
+    expect(await issue(72, next.underlayId)).toBe(await cost(2))
+    expect(await owed()).toBe(await cost(2))
+  }, 240_000)
+
+  it('D1: omfaktureringen löser uppgiften, och en senare rättelse gäller den nya fakturan', async () => {
+    const underlay = await firstInvoice()
+    await correct(2)
+    const taskId = await openTask(underlay.id)
+    await credit()
+    const { underlays: [next] } = await rebill()
+    expect(await taskOf(taskId)).toBe('done')
+    await expect(decide(taskId, 'credited')).rejects.toThrow('kan inte avgöras')
+    await correct(3)
+    expect(await bill()).toMatchObject({ readyForPricing: 0 })
+    const { underlays: [again] } = await recalculateUninvoicedUnderlay({ companyId: A, actorUserId: staff, underlayId: next.underlayId, requestKey: `rebill-key-${key += 1}`, reason: 'Rättade värden.' }) // D3
+    expect(await issue(72, again.underlayId)).toBe(await cost(3))
+    expect(await owed()).toBe(await cost(3))
+  }, 240_000)
+
+  it('D2: en rättelse av en utfärdad omfakturering avgörs med samma beslut', async () => {
+    const underlay = await firstInvoice()
+    await credit()
+    const { underlays: [next] } = await rebill()
+    await issue(72, next.underlayId)
+    await correct(2)
+    // The replaced basis has nothing left to decide.
+    await expect(decide(await openTask(underlay.id), 'invoice_stands')).rejects.toThrow('kan inte avgöras')
+    const stands = await openTask(next.underlayId)
+    await expect(decide(stands, 'invoice_stands', B)).rejects.toThrow('behörighet')
+    expect(await decide(stands, 'invoice_stands')).toBe('invoice_stands')
+    expect(await rows('select gridex_billing_source.underlay_correction_block_v1($1,$2) b', [A, next.underlayId])).toEqual([{ b: null }])
+    await fixture(() => db.exec('delete from gridex_billing_source.correction_journal'))
+    await correct(3)
+    const credited = await openTask(next.underlayId)
+    await expect(decide(credited, 'credited')).rejects.toThrow('inte helt krediterad')
+    await credit(id(72))
+    expect(await decide(credited, 'credited')).toBe('credited_rebill')
+    const { underlays: [third] } = await rebill({ invoiceId: id(72) })
+    expect(await issue(73, third.underlayId)).toBe(await cost(3))
+    expect(await owed()).toBe(await cost(3))
+  }, 240_000)
+
+  it('D5: en delvis krediterad faktura är inte krediterad', async () => {
+    const underlay = await firstInvoice()
+    await correct(2)
+    const taskId = await openTask(underlay.id)
+    await credit(invoiceId, [{ line_id: id(100), amount_ex_vat: '10.00' }])
+    await expect(decide(taskId, 'credited')).rejects.toThrow('inte helt krediterad')
+    expect(await taskOf(taskId)).toBe('open')
+    expect((await bill()).readyForPricing).toBe(0)
+    await credit()
+    expect(await decide(taskId, 'credited')).toBe('credited')
+    expect(await bill()).toMatchObject({ readyForPricing: 1 })
+    const next = (await underlays()).find(row => row.status === 'validated')!
+    expect(await issue(72, next.id)).toBe(await cost(2))
+    expect(await owed()).toBe(await cost(2))
+  }, 240_000)
+
+  it('D5: finns fakturan bara hos fakturapartnern räcker kreditfakturans nummer', async () => {
+    const { underlay } = await billedMonth(1)
+    await fixture(() => db.query(`update public.billing_underlays set status='exported', exported_at=now() where id=$1`, [underlay.id]))
+    await correct(2)
+    expect(await decide(await openTask(underlay.id), 'credited')).toBe('credited')
+  }, 120_000)
+
+  it.each([false, true])('D6: en rättad mätuppgift för en omfakturering visar rätt väg (fakturerad: %s)', async issued => {
+    await firstInvoice()
+    await credit()
+    const { underlays: [next] } = await rebill()
+    if (issued) await issue(72, next.underlayId)
+    await correct(2)
+    const message = crypto.randomUUID(), request = crypto.randomUUID(), transaction = `T1${message}`, [{ s, e }] = await start()
+    const from = new Date(s).toISOString(), to = new Date(e).toISOString(), kwh = await hours() * 2
+    const contractRow = { version: 2, companyId: A, environment: 'test', messageCode: 'E66', transactionId: transaction, observations: [{ ordinal: 0, sourceOrdinal: 0, periodStart: from, periodEnd: to, quantity: String(kwh), direction: 'consumption', unit: 'kWh', registerCode: null, productCode: null }],
+      billing: { capability: 'write', requestScope: 'billing_underlay', customerId: customer, siteId: site, customerSiteId: site, meteringPointId: point, gridOwnerId: null, sourceRequestId: request, periodStart: from, periodEnd: to, month: Number(MONTH.slice(5)), year: Number(MONTH.slice(0, 4)), status: 'received', sourceSystem: 'ediel_utilts', currency: 'SEK' }, billingContributionOrdinals: [0] }
+    const [{ body }] = await rows<{ body: string }>(`select pg_get_functiondef('gridex_utilts_binding.stored_contract_v1(uuid,uuid,text)'::regprocedure) body`)
+    try {
+      await fixture(async () => {
+        await db.query(`insert into public.ediel_messages(id, company_id, direction, message_family, message_code, environment, raw_payload) values ($1, $2, 'inbound', 'UTILTS', 'E66', 'test', $3)`, [message, A,
+          `UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66+1+9+AB'IDE+24+${transaction}'LOC+172+735999260731000007::9'CCI+++E02::260'CAV+E01::260'CCI+++E12::260'CAV+E17::260'SEQ++1'UNT+9+1'`])
+        await db.query(`insert into public.ediel_ack_transaction_results(company_id, environment, source_message_id, source_transaction_id, syntax_result, guide_validation_result, processability_result, disposition, persistence_status, planned_response_type) values ($1, 'test', $2, $3, 'positive', 'positive', 'positive', 'accepted', 'persisted', 'positive_aperak')`, [A, message, transaction])
+        await db.query(`insert into gridex_utilts_binding.contracts(series_id, company_id, environment, source_message_id, transaction_id, contract_version, contract, contract_hash) values (gen_random_uuid(), $1, 'test', $2, $3, 2, $4, repeat('a',64))`, [A, message, transaction, JSON.stringify(contractRow)])
+        await db.query(`insert into public.grid_owner_data_requests(id, company_id, customer_id, site_id, metering_point_id, request_scope) values ($1, $2, $3, $4, $5, 'billing_underlay')`, [request, A, customer, site, point])
+        await db.query(`insert into public.metering_values(id, company_id, customer_id, metering_point_id, value_kwh, period_start, period_end, read_at, canonical_dedupe_key, source_message_id) values (gen_random_uuid(), $1, $2, $3, $7, $4::timestamptz, $5::timestamptz, $5::timestamptz, $6, $8)`,
+          [A, customer, point, from, to, [A, point, from, to, 'default-register', 'default-product', 'consumption', 'kWh'].join('|'), kwh, message])
+        await db.query(`insert into public.meter_reading_series(company_id, source_ediel_message_id, source_transaction_reference, dedupe_key, message_code, latest_update_date) values ($1, $2, $3, $3, 'E66', now())`, [A, message, transaction])
+      })
+      await db.exec(`create or replace function gridex_utilts_binding.stored_contract_v1(p_company uuid, p_source uuid, p_transaction text) returns jsonb language sql as $f$ select contract from gridex_utilts_binding.contracts where (company_id, source_message_id, transaction_id) = (p_company, p_source, p_transaction) $f$;
+        alter role service_role with bypassrls`)
+      const received = await rpc<Row>('gridex_consume_utilts_billing_v1', { p_company_id: A, p_source_message_id: message, p_actor_id: staff, p_expected_contracts: JSON.stringify([contractRow]) })
+      expect(received).toBeTruthy()
+      const tasks = () => rows<{ id: string; status: string; reason: string; underlay: string; description: string }>(`select id, status, metadata->>'reason' reason, metadata->>'billingUnderlayId' underlay, description from public.customer_operation_tasks`)
+      const [task] = await tasks()
+      expect(await tasks()).toHaveLength(1)
+      if (issued) {
+        expect(task).toMatchObject({ status: 'open', reason: 'invoiced', underlay: next.underlayId })
+        expect(await decide(task.id, 'invoice_stands')).toBe('invoice_stands')
+      } else {
+        expect(task).toMatchObject({ status: 'open', reason: 'rebill_recalculate', underlay: next.underlayId, description: expect.stringContaining('Räkna om underlaget') })
+        // The old amount cannot be invoiced while the task is open, and the month does not bill the period.
+        expect(await rows('select gridex_billing_source.underlay_correction_block_v1($1,$2) b', [A, next.underlayId])).toEqual([{ b: 'billing_source_correction_required' }])
+        expect(await bill()).toMatchObject({ readyForPricing: 0 })
+        const { underlays: [again] } = await recalculateUninvoicedUnderlay({ companyId: A, actorUserId: staff, underlayId: next.underlayId, requestKey: `rebill-key-${key += 1}`, reason: 'Rättade värden.' })
+        expect(await issue(72, again.underlayId)).toBe(await cost(2))
+        expect(await owed()).toBe(await cost(2))
+      }
+      expect((await tasks()).map(row => row.status)).toEqual(['done'])
+      expect(await rows(`select status, billing_block_reason b from public.billing_underlays where source_system='ediel_utilts'`)).toEqual([{ status: 'failed', b: 'billing_underlay_replaced' }])
+    } finally { await db.exec(body); await fixture(() => db.exec('delete from public.metering_values; delete from public.meter_reading_series; delete from public.grid_owner_data_requests; delete from gridex_utilts_binding.contracts')) }
+  }, 240_000)
 })
