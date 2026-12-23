@@ -485,7 +485,9 @@ describe('TR.15 one directory search per address and hour', () => {
   it('the daily job also takes a receiver whose certificates are all revoked, in the row or in the current CRL', async () => {
     authority = { companyId: A, environment: 'production', receiverEdielId: RECEIVER, registrationId: uid(70), registerVersion: '1', originalReference: 'synthetic', originalSha256: 'a'.repeat(64), authorizationReference: 'synthetic',
       validFrom: past, validTo: future, intermediates: [], ...trust, recipientFingerprints: [createHash('sha256').update(certs.withdrawn.der).digest('hex')] }
-    await registered('withdrawn'); await registered('withdrawn', { company_id: B }); await registered('long', { owner_ediel_id: '33333' }); await registered('long', { owner_ediel_id: '44444', status: 'revoked' })
+    await registered('withdrawn'); await registered('withdrawn', { company_id: B }); await registered('long', { owner_ediel_id: '33333' });
+    // Another company's usable certificate for the same receiver changes nothing for this one.
+    await registered('long', { company_id: B }); await registered('long', { owner_ediel_id: '44444', status: 'revoked' })
     const asked: string[] = []
     const result = await refreshExpiringRecipientCertificates({ ports: { ...supabaseProactiveRefreshPorts(), findGridOwnerId: async (company, edielId) => { asked.push(`${company === A ? 'A' : 'B'}:${edielId}`); return null } } })
     expect(asked).toEqual([`A:${RECEIVER}`, 'A:44444']); expect(result.errors).toEqual([])

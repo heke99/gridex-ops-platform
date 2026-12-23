@@ -280,6 +280,8 @@ describe('the checks behind an approval and a customer flow', () => {
     const profile = arrange('explicit')
     Object.assign(profile, { message_family: 'UTILTS', message_code: null, business_code: 'err', encryption_mode: 'none', transport_security_mode: 'unencrypted', tls_required: true, production_mode: 'disabled' })
     expect(await approve()).toMatchObject({ ready: true, blockers: [] })
+    Object.assign(profile, { message_code: 'ERR', business_code: null, production_mode: 'disabled' })
+    expect(await approve()).toMatchObject({ ready: true, blockers: [] })
     Object.assign(profile, { message_code: 'ERR', business_code: 'E66', production_mode: 'disabled' })
     expect((await approve()).blockers.map(blocker => blocker.code)).toContain('production_smime_required')
   })
