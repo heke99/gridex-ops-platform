@@ -157,7 +157,39 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$BEGIN
  PERFORM gridex_ediel_duplicate_responses.require_response_read_actor_v1(c,actor,phase,NULL);
 END$$;
 
+-- UTILTS: resultatet per transaktion sparas innan UTILTS-ERR, APERAK och CONTRL skapas.
+CREATE FUNCTION gridex_utilts_binding.require_response_execution_actor_v1(p_company_id uuid, p_actor_user_id uuid, p_original_id uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$BEGIN
+ IF p_company_id IS NULL OR p_actor_user_id IS NULL
+  OR NOT EXISTS(SELECT FROM auth.users u WHERE u.id=p_actor_user_id AND u.deleted_at IS NULL
+    AND (u.banned_until IS NULL OR u.banned_until<=clock_timestamp()))
+  OR NOT(EXISTS(SELECT FROM public.companies c WHERE c.id=p_company_id AND coalesce(c.is_active,true)
+    AND coalesce(c.status,'active') NOT IN('archived','suspended','pending_deletion','deleted'))
+   OR gridex_ediel_responses.company_may_respond_v1(p_company_id,p_original_id))
+  OR NOT EXISTS(SELECT FROM public.user_profiles u WHERE u.id=p_actor_user_id AND u.user_status='active')
+  OR NOT EXISTS(SELECT FROM public.company_memberships m WHERE m.company_id=p_company_id AND m.user_id=p_actor_user_id
+    AND m.status='active' AND m.is_active AND m.accepted_at IS NOT NULL)
+  OR gridex_bilateral_customer_sources.classified_scoped_permission_wallclock_v1(p_company_id,p_actor_user_id,'metering.write') IS NOT TRUE THEN
+  RAISE EXCEPTION 'utilts_execution_actor_forbidden' USING ERRCODE='42501';END IF;
+END$$;
+-- Fakturaunderlag och nya begäranden av mätvärden kräver fortfarande ett aktivt bolag.
+CREATE OR REPLACE FUNCTION gridex_utilts_binding.require_execution_actor_v1(p_company_id uuid, p_actor_user_id uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$BEGIN
+ PERFORM gridex_utilts_binding.require_response_execution_actor_v1(p_company_id,p_actor_user_id,NULL);
+END$$;
+-- Kön för mottagna E66 arbetar per bolag och brevlåda. Undantaget kräver en mottagen E66 med skyddad rad i samma brevlåda.
+CREATE FUNCTION gridex_ediel_responses.received_e66_v1(p_company_id uuid, p_environment text, p_mailbox_id uuid) RETURNS uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+ SELECT w.source_id FROM gridex_e66_intake.work w WHERE w.company_id=p_company_id AND w.environment=p_environment AND w.mailbox_id=p_mailbox_id
+  AND gridex_ediel_responses.company_may_respond_v1(p_company_id,w.source_id) LIMIT 1
+$$;
+
 -- Skapa och läsa svaret
+SELECT pg_temp.replace_in_function(f::regprocedure,'require_execution_actor_v1(p_company_id,p_actor_user_id)','require_response_execution_actor_v1(p_company_id,p_actor_user_id,p_source_message_id)',n)
+ FROM (VALUES('public.gridex_persist_utilts_consumption_v1(uuid,text,uuid,text,text,jsonb,uuid)',1),('gridex_e66_intake.persist_owned_utilts_v1(uuid,text,uuid,text,text,jsonb,uuid)',2)) x(f,n);
+SELECT pg_temp.replace_in_function('gridex_e66_intake.consume_owned_e66_meter_scoped_v1(uuid,uuid,text,integer,uuid,jsonb,uuid[])','require_execution_actor_v1(p_company_id,p_actor_id)','require_response_execution_actor_v1(p_company_id,p_actor_id,p_source_message_id)',2);
+SELECT pg_temp.replace_in_function('gridex_e66_intake.require_dispatch_scope(uuid,text,uuid,uuid)','require_execution_actor_v1(c,a)',$new$require_response_execution_actor_v1(c,a,
+  CASE WHEN EXISTS(SELECT FROM public.companies WHERE id=c AND status='active' AND is_active) THEN NULL ELSE gridex_ediel_responses.received_e66_v1(c,e,b) END)$new$,1);
 SELECT pg_temp.replace_in_function('public.ediel_read_technical_source_endpoint_v2(uuid,uuid,text)',$old$require_actor_v1((e->>'companyId')::uuid,e->>'environment',p_actor_user_id,p_phase)$old$,$new$require_response_actor_v1((e->>'companyId')::uuid,e->>'environment',p_actor_user_id,p_phase,p_source_message_id)$new$,1);
 SELECT pg_temp.replace_in_function('public.ediel_record_technical_syntax_facet_v2(uuid,uuid,text,text,uuid,text)','require_actor_v1(p_company_id,env,p_actor_user_id,p_phase)','require_response_actor_v1(p_company_id,env,p_actor_user_id,p_phase,p_source_message_id)',2);
 SELECT pg_temp.replace_in_function('public.ediel_capture_technical_syntax_ack_basis_v2(uuid,uuid,uuid,text)','require_actor_v1(p_company_id,env,p_actor_user_id,p_phase)','require_response_actor_v1(p_company_id,env,p_actor_user_id,p_phase,p_message_id)',2);
@@ -192,6 +224,7 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA gridex_ediel_responses FROM PUBLIC,anon,au
 REVOKE ALL ON FUNCTION gridex_ediel_technical_ack.require_response_actor_v1(uuid,text,uuid,text,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION gridex_ediel_technical_ack.require_response_actor_v1(uuid,text,uuid,text,uuid) TO service_role;
 REVOKE ALL ON FUNCTION gridex_ediel_ack_replay.require_response_service_actor_v1(uuid,uuid,uuid),
+ gridex_utilts_binding.require_response_execution_actor_v1(uuid,uuid,uuid),
  gridex_ediel_duplicate_responses.require_response_actor_v1(uuid,uuid,text,uuid),
  gridex_ediel_duplicate_responses.require_response_read_actor_v1(uuid,uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
 

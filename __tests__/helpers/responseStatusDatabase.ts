@@ -6,7 +6,7 @@ import { CLIENT_A, CLIENT_B, createNewBusinessDatabase, EDIEL_ID, seed, uid } fr
 
 export const MIGRATION = '20261230200000_ediel_responses_any_company_status'
 export const PARTNER = '91101', PORTAL = '91100'
-/** Plattformens tekniska person: super_admin och medlem i båda bolagen. */
+/** Plattformens tekniska person: super_admin och medlem i båda bolagen, med uttrycklig rätt till mätvärden. */
 export const AUTOMATION = uid(15)
 /** Vanlig medlem i bolag A med behörighet att sända. */
 export const MEMBER = uid(16)
@@ -19,11 +19,13 @@ export async function createResponseDatabase(before?: (db: PGlite) => Promise<un
   await seed(db, `
     ${people.map(([id, name]) => `insert into auth.users(id,email,email_confirmed_at) values ('${id}','${name}@person.test',now()); insert into user_profiles(id,email,full_name,user_status) values ('${id}','${name}@person.test','Person ${name}','active')`).join(';')};
     insert into admin_users(user_id,role,is_active) values ('${AUTOMATION}','super_admin',true),('${NO_MEMBERSHIP}','super_admin',true);
-    insert into permissions(key,name,is_active) select key,key,true from unnest(array['communication.read','communication.write','communication.send','ediel.send']) key on conflict do nothing;
+    insert into permissions(key,name,is_active) select key,key,true from unnest(array['communication.read','communication.write','communication.send','ediel.send','metering.write']) key on conflict do nothing;
     insert into company_memberships(company_id,user_id,status,is_active,accepted_at,role_key) values
       ('${CLIENT_A}','${AUTOMATION}','active',true,now(),'operations'),('${CLIENT_B}','${AUTOMATION}','active',true,now(),'operations'),('${CLIENT_A}','${MEMBER}','active',true,now(),'operations');
     insert into user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active) select '${MEMBER}','${CLIENT_A}',id,key,'allow','active',true
-      from permissions where key in ('communication.read','communication.write','communication.send','ediel.send')`)
+      from permissions where key in ('communication.read','communication.write','communication.send','ediel.send','metering.write');
+    insert into user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active) select '${AUTOMATION}',c,id,key,'allow','active',true
+      from permissions, unnest(array['${CLIENT_A}','${CLIENT_B}']::uuid[]) c where key='metering.write'`)
   await before?.(db)
   await applyForwardMigration(db, MIGRATION)
   return db
