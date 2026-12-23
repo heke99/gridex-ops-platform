@@ -23,6 +23,7 @@ import {
   listPortalSites,
 } from "@/lib/customer-portal/db";
 import { listPortalContractNoticeDates } from "@/lib/customer-portal/contractNoticeDates";
+import { listPortalContractsWithTerms } from "@/lib/customer-portal/signedContractDocument";
 import { formatSek } from "@/lib/customer-portal/format";
 import { PortalCursorError } from "@/lib/customer-portal/keysetPagination";
 import type { CustomerPortalSiteRow } from "@/lib/customer-portal/types";
@@ -246,7 +247,8 @@ export default async function PortalContractsPage({
     }
   }
   const contracts = page?.contracts ?? [];
-  const [noticeDates, deliveryEnds, sites] = await Promise.all([
+  const [contractsWithTerms, noticeDates, deliveryEnds, sites] = await Promise.all([
+    listPortalContractsWithTerms(context, contracts.map((contract) => contract.id)).catch(() => null),
     listPortalContractNoticeDates(context, contracts).catch(() => null),
     listPortalContractDeliveryEnds(context, contracts).catch(() => null),
     selectedSite ? [selectedSite] : listPortalSites(
@@ -370,6 +372,15 @@ export default async function PortalContractsPage({
                 className="mt-3 inline-block text-sm font-semibold text-emerald-800 underline underline-offset-4"
               >
                 Ladda ner avtal (PDF)
+              </a>
+            ) : null}
+            {contract.signed_at && (contractsWithTerms === null || contractsWithTerms.has(contract.id)) ? (
+              <a
+                href={`/portal/avtal/${encodeURIComponent(contract.id)}/villkor`}
+                download
+                className="mt-3 block text-sm font-semibold text-emerald-800 underline underline-offset-4"
+              >
+                Ladda ner villkoren (PDF)
               </a>
             ) : null}
 

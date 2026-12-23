@@ -22,6 +22,7 @@ vi.mock('@/lib/supabase/service', async () => {
 vi.mock('@/lib/env/supabaseServer', () => ({
   getSupabaseServiceEnv: () => ({ serviceRoleKey: 'local-cursor-fixture' }),
 }))
+vi.mock('@/lib/customer-portal/signedContractDocument', () => ({ listPortalContractsWithTerms: async () => new Set() }))
 vi.mock('@/lib/customer-portal/contractNoticeDates', () => ({ listPortalContractNoticeDates: io.notice }))
 vi.mock('@/lib/customer-portal/contractDeliveryEnds', () => ({ listPortalContractDeliveryEnds: io.delivery }))
 

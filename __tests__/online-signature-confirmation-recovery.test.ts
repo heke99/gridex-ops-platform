@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const io = vi.hoisted(() => ({ rows: {} as Record<string, Record<string, unknown>[]>, blob: new Uint8Array(), writes: [] as string[], mail: [] as Record<string, unknown>[], downloads: [] as string[], bindRace: false }))
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customer-contracts/frozenContractTerms', async (original) => (await import('./helpers/contractTermsMock')).contractTermsMock(original))
 vi.mock('@/lib/customer-legal/withdrawalLinks', () => ({ withdrawalInformationMail: async () => ({
   withdrawalUrl: 'https://sign.example.test/sign/anger/link', attachments: [{ filename: 'angerratt-och-angerblankett.pdf', content: 'JVBERg==', contentType: 'application/pdf' }] }),
 }))

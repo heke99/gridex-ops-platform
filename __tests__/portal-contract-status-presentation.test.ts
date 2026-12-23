@@ -9,6 +9,7 @@ vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children: React.ReactNode }) =>
     React.createElement('a', { href }, children),
 }))
+vi.mock('@/lib/customer-portal/signedContractDocument', () => ({ listPortalContractsWithTerms: async () => new Set() }))
 vi.mock('@/lib/customer-portal/contractNoticeDates', () => ({ listPortalContractNoticeDates: async () => new Map() }))
 vi.mock('@/lib/customer-portal/contractDeliveryEnds', () => ({ listPortalContractDeliveryEnds: async () => new Map() }))
 vi.mock('@/lib/customer-portal/db', () => ({

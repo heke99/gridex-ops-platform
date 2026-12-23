@@ -16,6 +16,7 @@ const contract = (suffix: string, name: string, status: string, signedAt: string
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement('a', { href }, children),
 }))
+vi.mock('@/lib/customer-portal/signedContractDocument', () => ({ listPortalContractsWithTerms: async () => new Set(['00000000-0000-4000-8000-000000000102']) }))
 vi.mock('@/lib/customer-portal/contractNoticeDates', () => ({ listPortalContractNoticeDates: async () => new Map() }))
 vi.mock('@/lib/customer-portal/contractDeliveryEnds', () => ({ listPortalContractDeliveryEnds: async () => new Map() }))
 vi.mock('@/lib/customer-portal/db', () => ({
@@ -41,5 +42,11 @@ describe('Ladda ner avtal (PDF) in Mina sidor', () => {
     expect(html).toContain('href="/portal/avtal/00000000-0000-4000-8000-000000000102/pdf"')
     expect(html).not.toContain('href="/portal/avtal/00000000-0000-4000-8000-000000000103/pdf"')
     expect(html.match(/Ladda ner avtal \(PDF\)/g)).toHaveLength(2)
+  })
+
+  it('links the full terms (lag 2005:59 2 kap. 4 §) of a contract that has them', async () => {
+    const html = renderToStaticMarkup(await PortalContractsPage({ searchParams: Promise.resolve({}) }))
+    expect(html).toContain('href="/portal/avtal/00000000-0000-4000-8000-000000000102/villkor"')
+    expect(html.match(/Ladda ner villkoren \(PDF\)/g)).toHaveLength(1)
   })
 })

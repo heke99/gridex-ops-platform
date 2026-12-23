@@ -42,6 +42,8 @@ export type SignedContractArchiveContract = {
   signed_at: string | null
   document_sha256: string | null
   signature_snapshot: Record<string, unknown> | null
+  /** The locked legal version of the contract; null when it has none. */
+  legal_bundle_version_id: string | null
 }
 
 export type VerifiedSignedContractArchive = {
@@ -51,7 +53,7 @@ export type VerifiedSignedContractArchive = {
   sha256: string
 }
 
-const CONTRACT_COLUMNS = 'id,company_id,customer_id,contract_number,customer_number,contract_name,status,signed_at,document_sha256,signature_snapshot'
+const CONTRACT_COLUMNS = 'id,company_id,customer_id,contract_number,customer_number,contract_name,status,signed_at,document_sha256,signature_snapshot,legal_bundle_version_id'
 const SHA256 = /^[a-f0-9]{64}$/
 
 /** The contract's bound hash, or null when the contract binds no archive. */

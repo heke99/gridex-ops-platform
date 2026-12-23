@@ -123,6 +123,7 @@ import { sha256Hex } from '@/lib/contract-documents/validate'
 import { loadOnlineSignatureContractDocument } from '@/lib/customer-contracts/contractTemplateSigning'
 import { finalizeOnlineContractSignature, hashOnlineSignatureToken, loadOnlineSignatureReceipt, sendOnlineContractSignatureRequest } from '@/lib/customer-contracts/onlineSigning'
 import { loadSigningPageContractDocument } from '@/lib/customer-contracts/signingPageContractDocument'
+import { legalVersion } from './helpers/contractTermsFixture'
 import { starterSource } from './helpers/contractDocumentFixtures'
 import { FACTS_COMPANY_A as A, FACTS_COMPANY_B as B, syntheticFacts } from './helpers/contractTemplateFacts'
 
@@ -195,7 +196,7 @@ function rpc(name: string, args: Row): { data: unknown; error: { message: string
       const ticked = new Set(args.p_contract_checkboxes as string[])
       const facts = h.facts as ReturnType<typeof syntheticFacts>
       const snapshot = {
-        signature_request_id: REQUEST, recipient_email: 'kund@exempel.example',
+        schema: 'gridex_online_contract_signature_v2', legal_bundle_version_id: 'bundle-1', signature_request_id: REQUEST, recipient_email: 'kund@exempel.example',
         customer_identity_snapshot: { full_name: facts.customer.name, personal_number: facts.customer.personalNumber },
         power_of_attorney_snapshot: args.p_poa_accepted ? { power_of_attorney_id: 'poa-1', scopes: args.p_poa_scopes } : null,
         contract_document: {
@@ -256,10 +257,12 @@ function setup(productKey: 'kvartspris' | 'fastpris', kind: 'private' | 'busines
   // Owner decision 2026-12-20 (plan §11.1): sent and signed without the facility ids.
   h.facts = { ...facts, site: { ...facts.site, facilityId: null, gridAreaId: null, priceArea: null } }
   h.templates = { [`${A}:${productKey}:${kind}`]: published(productKey, kind) }
+  const locked = legalVersion('bundle-1', A, 'A')
   h.tables = {
+    legal_bundle_versions: [locked.bundle], legal_bundle_version_documents: locked.documents, customer_legal_acceptances: [],
     customer_contracts: [
       { id: CONTRACT, company_id: A, customer_id: CUSTOMER, contract_name: 'Avtal', contract_number: 'AVT-2027-0001', updated_at: '2027-01-10T08:00:00.000Z',
-        contract_product_version_id: 'product-1', customer_site_id: facts.site.siteId, site_id: null, contract_publication_version_id: 'publication-1',
+        legal_bundle_version_id: 'bundle-1', contract_product_version_id: 'product-1', customer_site_id: facts.site.siteId, site_id: null, contract_publication_version_id: 'publication-1',
         document_sha256: null, withdrawal_deadline_at: null, tenant_communication_snapshot_sha256: 'c'.repeat(64), signature_snapshot: {}, signed_at: null },
       { id: CONTRACT, company_id: B, customer_id: CUSTOMER, contract_name: 'Fel bolag', document_sha256: null, signature_snapshot: {} },
     ],
@@ -337,7 +340,13 @@ describe.each(CASES)('$productKey / $kind: send → sign → archived PDF', ({ p
     // The package mail carries the signed contract PDF once and the separate fullmakt PDF.
     const packageMail = h.mails.find((mail) => mail.eventKey === 'contract.package_sent')!
     const attachments = packageMail.attachments as Array<{ filename: string; content: string }>
-    expect(attachments.map((file) => file.filename)).toEqual(['avtal-AVT-2027-0001.pdf', 'fullmakt-FM-1.pdf'])
+    expect(attachments.map((file) => file.filename)).toEqual(['avtal-AVT-2027-0001.pdf', 'fullmakt-FM-1.pdf', 'villkor.pdf'])
+    // Lag 2005:59 2 kap. 4 §: the full text of the terms; no withdrawal texts for an AB.
+    const terms = pdfText(Buffer.from(attachments[2].content, 'base64'))
+    expect(terms).toContain('Villkorstext A rad ett.')
+    if (kind === 'business') expect(terms).not.toMatch(/ångra|ångerrätt/i)
+    else expect(terms).toContain('Du kan ångra avtalet inom fjorton dagar A.')
+    expect((packageMail.variables as Row).agreement_pdf_note).toContain('Bifogade filer: avtal-AVT-2027-0001.pdf, fullmakt-FM-1.pdf och villkor.pdf.')
     expect(Buffer.from(attachments[0].content, 'base64').equals(archive.pdfBuffer)).toBe(true)
     // The withdrawal information has only its own PDF, never the agreement.
     expect(h.mails.filter((mail) => mail.attachments).map((mail) => mail.eventKey).sort()).toEqual(
@@ -377,11 +386,13 @@ describe('after signing', () => {
     const delivery = h.tables.customer_contract_confirmation_deliveries[0]
     Object.assign(delivery, { state: 'pending', next_attempt_at: '1970-01-01T00:00:00.000Z' })
     const { processPendingContractConfirmations } = await import('@/lib/customer-contracts/onlineSigning')
+    const terms = (h.mails.find((mail) => mail.eventKey === 'contract.package_sent')!.attachments as Array<{ content: string }>)[2]
     h.mails = []
     await processPendingContractConfirmations(5)
     expect(h.archived).toHaveLength(1)
     const resent = (h.mails.find((mail) => mail.eventKey === 'contract.package_sent')!.attachments as Array<{ content: string }>)[0]
     expect(Buffer.from(resent.content, 'base64').equals(first)).toBe(true)
+    expect((h.mails.find((mail) => mail.eventKey === 'contract.package_sent')!.attachments as Array<{ content: string }>)[2].content).toBe(terms.content)
   })
 
   it('a held package mail (unverified sender) is not counted as sent: the delivery stays pending for retry', { timeout: PDF_TIMEOUT }, async () => {

@@ -3,6 +3,7 @@
 // two-company in-memory Data API; the queue command v3, the facts loader, the template store and
 // the mail transport are ports. Synthetic companies and people only.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { termSha } from './helpers/contractTermsFixture'
 import type { FakeRead, Row } from './helpers/twoTenantTableFake'
 
 vi.mock('server-only', () => ({}))
@@ -260,9 +261,9 @@ describe('a sales call to a consumer: the mail carries the whole offer (lag 2005
   })
   beforeEach(() => {
     io.tables.customer_contracts[0].legal_bundle_version_id = 'bundle-a'
-    io.tables.legal_bundle_versions = [{ id: 'bundle-a', company_id: A }]
+    io.tables.legal_bundle_versions = [{ id: 'bundle-a', company_id: A, rendered_snapshot: { schema: 'gridex_legal_bundle_v5' } }]
     io.tables.legal_bundle_version_documents = ['terms', 'withdrawal_right', 'withdrawal_form'].map((module_key, sort_order) =>
-      ({ id: module_key, legal_bundle_version_id: 'bundle-a', module_key, title: module_key, rendered_body: 'Text.', unresolved_variables: [], sort_order }))
+      ({ id: module_key, legal_bundle_version_id: 'bundle-a', module_key, title: module_key, rendered_body: 'Text.', unresolved_variables: [], sort_order, content_sha256: termSha(module_key, 'Text.') }))
   })
 
   it('sends the offer, the contract to sign and the withdrawal information in one command', async () => {

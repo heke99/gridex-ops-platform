@@ -26,6 +26,7 @@ import {
  listCustomerContractsByCustomerId,
 } from '@/lib/customer-contracts/db'
 import type { CustomerContractRow } from '@/lib/customer-contracts/types'
+import { listUndeliveredContractMail } from '@/lib/customer-contracts/confirmationDelivery'
 import { listCustomerContractDocuments } from '@/lib/customer-contracts/documents'
 import { loadManualContractFormOptions } from '@/lib/customer-contracts/documentFields'
 import { listContractPowerOfAttorneyDocuments, type ContractPowerOfAttorneyDocument } from '@/lib/customer-contracts/signedContractAccess'
@@ -198,6 +199,9 @@ export default async function CustomerContractsCard({
  listWithdrawalSettlements(companyId, customerId).catch(() => null),
  listContractWithdrawals(companyId, customerId).catch(() => null),
  ])
+ const undeliveredContractMail = companyId
+ ? await listUndeliveredContractMail(companyId, contracts.map((contract) => contract.id)).catch(() => null)
+ : null
  const today = stockholmDateForInstant(new Date())
  const documentHashesByContractId = new Map(contracts.map((contract) => [contract.id, contract.document_sha256] as const))
  const documentsByContractId = new Map(
@@ -429,6 +433,12 @@ export default async function CustomerContractsCard({
  <p className="mt-1 text-xs font-medium text-amber-800">Arkiverad avtals-PDF saknas</p>
  ) : null}
 
+ {undeliveredContractMail?.get(contract.id) ? (
+ <p role="status" className="mt-1 text-xs font-medium text-amber-800">{undeliveredContractMail.get(contract.id)}</p>
+ ) : undeliveredContractMail === null && contract.signed_at ? (
+ <p role="status" className="mt-1 text-xs text-amber-800">Uppgiften om mejlen efter tecknandet kunde inte läsas. Ladda om sidan.</p>
+ ) : null}
+
  {contract.override_reason ? (
  <div className="mt-2 text-xs text-amber-700 ">
  Kommentar: {contract.override_reason}
@@ -511,6 +521,15 @@ export default async function CustomerContractsCard({
  <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 font-semibold text-amber-800">
  Arkiverad PDF saknas
  </span>
+ ) : null}
+ {contract.signed_at && contract.legal_bundle_version_id ? (
+ <Link
+ href={`/api/admin/customers/${customerId}/contracts/${contract.id}/terms`}
+ prefetch={false}
+ className="inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-700 hover:bg-slate-100"
+ >
+ Avtalsvillkor (PDF)
+ </Link>
  ) : null}
  {contractPowersOfAttorney.map((powerOfAttorney) => (
  <Link

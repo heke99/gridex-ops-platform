@@ -1,5 +1,7 @@
 import "server-only";
 import { supabaseService } from "@/lib/supabase/service";
+import { tenantSelect } from "@/lib/supabase/tenantQuery";
+import { CONTRACT_TERMS_MESSAGES, type ContractTermsErrorCode } from "./frozenContractTerms";
 import type { OnlineSignatureReceipt } from "./onlineSigning";
 
 // Durable signed-contract confirmation continuation (OPS API review F27).
@@ -134,5 +136,34 @@ export async function listDueContractConfirmations(limit: number) {
     companyId: String(row.company_id),
     signatureRequestId: String(row.signature_request_id),
     attempts: Number(row.attempts ?? 0),
+  }));
+}
+
+const MAIL_NAMES: Array<[RegExp, string]> = [
+  [/summary/, "sammanfattningen"],
+  [/package/, "avtalet med villkoren"],
+  [/confirmation/, "avtalsbekräftelsen"],
+  [/cooling_off/, "ångerinformationen"],
+];
+
+/**
+ * For staff on the customer card: the mails after signing that have not gone out, per contract,
+ * with the reason when it is the contract's terms. A contract without a problem is not listed.
+ */
+export async function listUndeliveredContractMail(companyId: string, contractIds: readonly string[]): Promise<Map<string, string>> {
+  if (contractIds.length === 0) return new Map();
+  const { data, error } = await tenantSelect(companyId, TABLE, "customer_contract_id,state,last_error")
+    .in("customer_contract_id", [...contractIds]).in("state", ["pending", "failed"]);
+  if (error) throw error;
+  return new Map((data as unknown as Array<{ customer_contract_id: string; state: string; last_error: string | null }> ?? []).filter((row) => row.last_error).map((row) => {
+    const failure = row.last_error ?? "";
+    const named = /signed_contract_([a-z_]+)_queue_failed/.exec(failure)?.[1] ?? "";
+    const mails = MAIL_NAMES.filter(([key]) => key.test(named)).map(([, name]) => name);
+    const terms = /contract_(terms_[a-z_]+)/.exec(failure)?.[1] as ContractTermsErrorCode | undefined;
+    return [row.customer_contract_id, [
+      `Mejl efter tecknandet har inte skickats till kunden${mails.length ? `: ${mails.join(", ")}` : ""}.`,
+      terms && CONTRACT_TERMS_MESSAGES[terms] ? CONTRACT_TERMS_MESSAGES[terms] : null,
+      row.state === "failed" ? `Systemet försöker inte igen.${/package/.test(named) ? " Rätta felet och använd Skicka kopia till kunden." : ""}` : "Systemet försöker igen automatiskt.",
+    ].filter(Boolean).join(" ")] as const;
   }));
 }

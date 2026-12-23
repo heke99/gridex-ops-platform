@@ -20,6 +20,7 @@ vi.mock('@/lib/customer-contracts/agreementSummaryData', async () => {
 
 import { SalesChannelError } from '@/lib/customer-contracts/salesChannel'
 import { telephoneOfferAttachments, type TelephoneOfferInput } from '@/lib/customer-contracts/telephoneOffer'
+import { termSha } from './helpers/contractTermsFixture'
 import { embeddedPdfText } from './helpers/pdfText'
 
 const input: TelephoneOfferInput = {
@@ -28,14 +29,15 @@ const input: TelephoneOfferInput = {
   salesChannel: { sales_channel: 'telephone_company_initiative', customer_kind: 'consumer', call_at: '2026-12-01T09:00:00Z' },
 }
 const term = (bundle: string, module_key: string, title: string, rendered_body: string, sort_order: number) =>
-  ({ id: `${bundle}-${module_key}`, legal_bundle_version_id: bundle, module_key, title, rendered_body, unresolved_variables: [], sort_order })
+  ({ id: `${bundle}-${module_key}`, legal_bundle_version_id: bundle, module_key, title, rendered_body, unresolved_variables: [], sort_order, content_sha256: termSha(title, rendered_body) })
 
 beforeEach(() => {
   io.log.length = 0; io.summaryCalls = []; io.summary = 'ok'
   io.tables = {
     customer_contracts: [{ id: 'contract-a', company_id: 'company-a', customer_id: 'customer-a', legal_bundle_version_id: 'bundle-a' },
       { id: 'contract-b', company_id: 'company-a', customer_id: 'customer-a', legal_bundle_version_id: 'bundle-b' }],
-    legal_bundle_versions: [{ id: 'bundle-a', company_id: 'company-a' }, { id: 'bundle-b', company_id: 'company-b' }],
+    legal_bundle_versions: [{ id: 'bundle-a', company_id: 'company-a', rendered_snapshot: { schema: 'gridex_legal_bundle_v5' } },
+      { id: 'bundle-b', company_id: 'company-b', rendered_snapshot: { schema: 'gridex_legal_bundle_v5' } }],
     legal_bundle_version_documents: [
       term('bundle-a', 'terms', 'Allmänna villkor', 'Villkorstext A', 1), term('bundle-a', 'withdrawal_right', 'Information om ångerrätt', 'Du kan ångra avtalet inom fjorton dagar.', 2),
       term('bundle-a', 'withdrawal_form', 'Ångerblankett', 'Fyll i formuläret.', 3), term('bundle-b', 'terms', 'Allmänna villkor', 'Villkorstext B', 1),
@@ -68,6 +70,7 @@ describe('the offer as attachments', () => {
     ['an unreadable price', () => { io.summary = 'failed' }, 'offer_document_failed'],
     ['a term with an unresolved value', () => { io.tables.legal_bundle_version_documents[0].unresolved_variables = ['x'] }, 'offer_document_failed'],
     ['an empty term', () => { io.tables.legal_bundle_version_documents[0].rendered_body = ' ' }, 'offer_document_failed'],
+    ['a text that does not match its checksum', () => { io.tables.legal_bundle_version_documents[0].rendered_body = 'Ändrad text' }, 'offer_document_failed'],
     ['no terms on the contract', () => { io.tables.customer_contracts[0].legal_bundle_version_id = null }, 'offer_document_failed'],
     ['no withdrawal form', () => { io.tables.legal_bundle_version_documents[2].module_key = 'other' }, 'withdrawal_information_incomplete'],
   ])('refuses with a staff text: %s', async (_name, change, key) => {

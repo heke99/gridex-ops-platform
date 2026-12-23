@@ -40,6 +40,8 @@ vi.mock('@/lib/customers/protectedIdentity', () => ({
   maskProtectedCustomers: <T>(value: T) => value, RESTRICTED_CUSTOMER_MESSAGE: 'Kunden hanteras av behörig handläggare.',
 }))
 vi.mock('server-only', () => ({}))
+const undelivered = vi.hoisted(() => ({ mail: new Map<string, string>() }))
+vi.mock('@/lib/customer-contracts/confirmationDelivery', () => ({ listUndeliveredContractMail: async () => undelivered.mail }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({}) }))
 vi.mock('@/lib/cis/db', () => ({ listOutboundRequestsByCustomerId: async () => [] }))
 vi.mock('@/lib/customer-contracts/db', () => ({
@@ -52,6 +54,7 @@ vi.mock('@/lib/customer-contracts/db', () => ({
       site_id: ids.site, metering_point_id: ids.meter, status: contractStatus,
       contract_name: 'Syntetiskt avtal', signed_at: signedAt, starts_at: marketStart,
       document_sha256: signedHash, withdrawal_deadline_at: withdrawalDeadlineAt,
+      legal_bundle_version_id: ids.site,
     }]
   },
 }))
@@ -215,6 +218,15 @@ describe('signed contract PDF in Staff customer history', () => {
       privateCache: response.headers.get('cache-control'),
     }).toEqual({ documentId: ids.bound, bytesMatch: true, hash: signedHash, privateCache: 'private, no-store, max-age=0' })
     expect(download).toHaveBeenCalledExactlyOnceWith(documentPath(digest(signedPdf)))
+  })
+
+  it('links the full terms of a signed contract and shows a mail that did not go out', async () => {
+    const plain = await card()
+    expect(plain).toContain(`href="/api/admin/customers/${ids.customer}/contracts/${ids.contract}/terms"`)
+    expect(plain).not.toContain('Mejl efter tecknandet')
+    undelivered.mail.set(ids.contract, 'Mejl efter tecknandet har inte skickats till kunden: avtalet med villkoren.')
+    expect(await card()).toContain('Mejl efter tecknandet har inte skickats till kunden: avtalet med villkoren.')
+    undelivered.mail.clear()
   })
 
   it('does not substitute a different archive when the bound signed PDF is absent', async () => {

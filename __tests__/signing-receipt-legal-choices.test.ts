@@ -14,6 +14,7 @@ const io = vi.hoisted(() => ({
 }))
 
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customer-contracts/frozenContractTerms', async (original) => (await import('./helpers/contractTermsMock')).contractTermsMock(original))
 vi.mock('@/lib/customer-legal/withdrawalLinks', () => ({ withdrawalInformationMail: async () => ({
   withdrawalUrl: 'https://sign.example.test/sign/anger/link', attachments: [{ filename: 'angerratt-och-angerblankett.pdf', content: 'JVBERg==', contentType: 'application/pdf' }] }),
 }))
@@ -196,7 +197,7 @@ describe('AVT-044: the receipt is built from the customer\'s proven choices', ()
       'Godkända villkor: Allmänna villkor v3, Prisvillkor v2. Information: Integritetspolicy v1, Ångerrätt v1. Ingen fullmakt lämnad')
     // AVT-021: the files travel in the package; the confirmation carries none.
     expect(confirmation.attachments).toBeUndefined()
-    expect(mailFor('contract.package_sent')[0].attachments).toHaveLength(1)
+    expect(mailFor('contract.package_sent')[0].attachments.map((attachment: Row) => attachment.filename)).toEqual(['avtalsbekraftelse-AVT-1001.pdf', 'villkor.pdf'])
     // The withdrawal information carries no document list at all.
     expect(mailFor('contract.cooling_off_sent')[0].variables).not.toHaveProperty('legal_versions_summary')
     expect(io.completions).toEqual([])
@@ -227,7 +228,7 @@ describe('AVT-044: the receipt is built from the customer\'s proven choices', ()
     const [confirmation] = mailFor('contract.confirmation_sent')
     expect(confirmation.variables.legal_versions_summary).toBe(
       'Godkända villkor: Allmänna villkor v3, Prisvillkor v2. Information: Integritetspolicy v1, Ångerrätt v1. Fullmakt lämnad: Fullmakt v1')
-    expect(mailFor('contract.package_sent')[0].attachments.map((attachment: Row) => attachment.filename)).toEqual(['avtalsbekraftelse-AVT-1001.pdf', 'fullmakt-FM-1.pdf'])
+    expect(mailFor('contract.package_sent')[0].attachments.map((attachment: Row) => attachment.filename)).toEqual(['avtalsbekraftelse-AVT-1001.pdf', 'fullmakt-FM-1.pdf', 'villkor.pdf'])
     expect(confirmation.attachments).toBeUndefined()
     expect(io.completions).toHaveLength(1)
     expect(io.archived[0].generationSnapshot.receipt_legal_choices.power_of_attorney).toEqual({
@@ -275,11 +276,12 @@ describe('AVT-023: the contract number appears once in the confirmation PDF', ()
 // the files are attached to the package e-mail, which carries that note.
 describe('the package e-mail describes exactly the attached PDFs', () => {
   it.each([
-    { poaGiven: false, note: 'Din avtalsbekräftelse bifogas som PDF.', files: 1 },
+    { poaGiven: false, note: 'Din avtalsbekräftelse bifogas som PDF. Villkoren i sin helhet finns i villkor.pdf. Bifogade filer: avtalsbekraftelse-AVT-1001.pdf och villkor.pdf.', files: 2 },
     // AVT-026/AVT-067: with the fullmakt attached the note also names what it covers.
     { poaGiven: true, note: 'Din avtalsbekräftelse och din fullmakt bifogas som PDF-filer. Fullmakten omfattar: 1) Byta elleverantör för din räkning (leverantörsbyte). '
       + '2) Hämta dina kunduppgifter och uppgifter om anläggningen från nätägaren, inklusive att begära anläggnings-id. '
-      + '3) Hämta uppgifter om ditt nuvarande elavtal från din nuvarande elleverantör, inklusive när bindningstid och uppsägningstid slutar och när du tidigast kan byta elleverantör.', files: 2 },
+      + '3) Hämta uppgifter om ditt nuvarande elavtal från din nuvarande elleverantör, inklusive när bindningstid och uppsägningstid slutar och när du tidigast kan byta elleverantör. '
+      + 'Villkoren i sin helhet finns i villkor.pdf. Bifogade filer: avtalsbekraftelse-AVT-1001.pdf, fullmakt-FM-1.pdf och villkor.pdf.', files: 3 },
   ])('fullmakt given: $poaGiven', async ({ poaGiven, note, files }) => {
     seed({ signedAt: '2026-12-05T10:00:00Z', withdrawalDeadlineAt: null, poaGiven })
 

@@ -27,6 +27,7 @@ import { withdrawalLastDay, withdrawalLastDayForDisplay } from "@/lib/time/withd
 import { databaseRefusal, DatabaseRefusalError } from '@/lib/errors/databaseRefusals';
 import { salesChannelErrorFrom, withTelephoneSalesNotice, type SigningSalesChannel } from "./salesChannel";
 import { telephoneOfferAttachments } from "./telephoneOffer";
+import { ContractTermsError, signedContractTermsAttachment, termsAttachmentNote } from "./frozenContractTerms";
 import { frozenPriceLines, frozenPriceSummary, priceCustomerKind, pricingFacts, type FrozenPriceTextOptions } from "./customerPriceText";
 import { companyEmailContext } from "@/lib/website/customerApplicationCommunication";
 import { customerFacingSupportEmail, customerSupportContactText } from '@/lib/tenant/customerFacingSupport';
@@ -1006,9 +1007,23 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     documentsError = error;
   }
   const failed: SignedContractDelivery[] = [];
+  let termsError: string | null = null;
   if (documents) {
     for (const delivery of SIGNED_CONTRACT_DELIVERIES) {
-      if (!await legalEmailQueued(() => sendCompanyEmail(signedContractDeliveryEmail(delivery, receipt, context, documents!)))) failed.push(delivery);
+      let files = documents;
+      if (delivery === "package") {
+        try {
+          files = await withContractTerms(receipt, documents);
+        } catch (error) {
+          termsError = error instanceof ContractTermsError ? error.message : "contract_terms_unavailable";
+          console.error("[contracts] signed contract terms not attached", {
+            companyId: receipt.company_id, contractId: receipt.contract_id, error: error instanceof Error ? error.message : String(error),
+          });
+          failed.push(delivery);
+          continue;
+        }
+      }
+      if (!await legalEmailQueued(() => sendCompanyEmail(signedContractDeliveryEmail(delivery, receipt, context, files)))) failed.push(delivery);
     }
   }
   // Sent to every holder of the right, a sole trader included (no stored deadline).
@@ -1044,7 +1059,7 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     throw new Error(`signed_contract_cooling_off_queue_failed: ${message}`);
   }
   if (!coolingOffQueued) failed.push("cooling_off");
-  if (failed.length > 0) throw new Error(`signed_contract_${failed.join("_and_")}_queue_failed`);
+  if (failed.length > 0) throw new Error(`signed_contract_${failed.join("_and_")}_queue_failed${termsError ? `: ${termsError}` : ""}`);
 
   return { documentSha256: documents.documentSha256, confirmationQueued: true };
 }
@@ -1116,6 +1131,18 @@ function signedContractDeliveryEmail(
       ...assignmentMetadata(receipt, context.contractNumber, delivery),
     },
   };
+}
+
+/**
+ * Lag 2005:59 2 kap. 4 §: the package carries the full text of the signed terms. Without them the
+ * package stops (named in the delivery's last_error and retried); the other mails still go.
+ */
+async function withContractTerms(receipt: OnlineSignatureReceipt, documents: SignedContractDocuments): Promise<SignedContractDocuments> {
+  const terms = await signedContractTermsAttachment({
+    companyId: receipt.company_id, contractId: receipt.contract_id, customerIds: [receipt.customer_id],
+  });
+  const attachments = [...documents.attachments, terms];
+  return { ...documents, attachments, packageNote: termsAttachmentNote(documents.packageNote, attachments) };
 }
 
 /** Archives and binds the signed agreement PDF and the fullmakt for the package. */

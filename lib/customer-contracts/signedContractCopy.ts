@@ -4,9 +4,11 @@ import { numberText } from '@/lib/customer-contracts/numberText'
 import { customerFacingSupportEmail, customerSupportContactText } from '@/lib/tenant/customerFacingSupport'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { sendCompanyEmail } from '@/lib/email/sendCompanyEmail'
+import type { EmailAttachment } from '@/lib/email/providers/types'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { isUuid } from '@/lib/validation/uuid'
 import { companyEmailContext } from '@/lib/website/customerApplicationCommunication'
+import { CONTRACT_TERMS_MESSAGES, ContractTermsError, signedContractTermsAttachment, termsAttachmentNote } from './frozenContractTerms'
 import {
   readVerifiedSignedContractArchive,
   SignedContractArchiveError,
@@ -28,6 +30,10 @@ import {
 //     contract and its document hash only, so the same signing is never mailed
 //     twice.
 //
+// A contract with a locked legal version also carries villkor.pdf, the full text of its
+// terms (lag 2005:59 2 kap. 4 §). If those texts cannot be proven the copy is refused
+// with the reason, and can be sent again. A contract without a version gets the PDF only.
+//
 // Customer mail goes only from the company's verified domain (owner decision
 // 2026-12-20). While the sender is unverified sendCompanyEmail holds the mail
 // ({ ok: false, held: true, error: 'verified_sender_required' }); the copy is
@@ -38,13 +44,13 @@ export const SIGNED_CONTRACT_COPY_PDF_NOTE = 'Ditt signerade avtal bifogas som P
 
 export type SignedContractCopySource = 'staff_resend' | 'signed_upload'
 
-export type SignedContractCopyRefusal = SignedContractArchiveErrorCode | 'request_invalid' | 'recipient_missing' | 'event_disabled' | 'delivery_uncertain' | 'sender_unverified' | 'send_failed'
+export type SignedContractCopyRefusal = SignedContractArchiveErrorCode | 'request_invalid' | 'recipient_missing' | 'event_disabled' | 'delivery_uncertain' | 'sender_unverified' | 'terms_unavailable' | 'send_failed'
 
 export type SignedContractCopyResult =
   | { ok: true; status: 'queued' | 'duplicate'; recipient: string; documentSha256: string; communicationLogId: string | null }
   | { ok: false; code: SignedContractCopyRefusal; message: string }
 
-const REFUSAL_MESSAGES: Record<Exclude<SignedContractCopyRefusal, SignedContractArchiveErrorCode | 'send_failed'>, string> = {
+const REFUSAL_MESSAGES: Record<Exclude<SignedContractCopyRefusal, SignedContractArchiveErrorCode | 'terms_unavailable' | 'send_failed'>, string> = {
   request_invalid: 'Begäran kunde inte kontrolleras. Ladda om kundkortet och försök igen.',
   recipient_missing: 'Kunden saknar e-postadress för avtalet. Lägg till en e-postadress på kundkortet och försök igen. Ingen kopia har skickats.',
   event_disabled: 'Utskick av avtalskopior är avstängt i bolagets e-postinställningar. Ingen kopia har skickats.',
@@ -155,6 +161,20 @@ export async function sendSignedContractCopy(input: {
     return { ok: false, code: 'recipient_missing', message: REFUSAL_MESSAGES.recipient_missing }
   }
 
+  const attachments: EmailAttachment[] = [{ filename: signedContractFilename(contract), content: archive.bytes.toString('base64'), contentType: 'application/pdf' }]
+  if (contract.legal_bundle_version_id) {
+    try {
+      attachments.push(await signedContractTermsAttachment({ companyId: input.companyId, contractId: contract.id, customerIds: [contract.customer_id] }))
+    } catch (error) {
+      const reason = error instanceof ContractTermsError ? error.code : 'terms_unavailable'
+      console.error('[signed-contract-copy] contract terms not attached', { companyId: input.companyId, contractId: contract.id, reason, error: error instanceof Error ? error.message : String(error) })
+      await audit({ companyId: input.companyId, actorUserId: input.actorUserId, customerId: contract.customer_id, contractId: contract.id,
+        source: input.source, action: 'customer_contract.signed_copy_refused', metadata: { outcome: 'terms_unavailable', reason, document_sha256: archive.sha256 } })
+      const explanation = error instanceof ContractTermsError ? CONTRACT_TERMS_MESSAGES[error.code] : 'Avtalets villkorstexter kunde inte läsas just nu. Försök igen om en stund.'
+      return { ok: false, code: 'terms_unavailable', message: `${explanation} Ingen kopia har skickats.` }
+    }
+  }
+
   const company = await companyEmailContext(input.companyId, contract.id)
   const contractNumber = numberText(text(contract.contract_number))
   const customerName = text(customer?.full_name) ?? [text(customer?.first_name), text(customer?.last_name)].filter(Boolean).join(' ')
@@ -188,13 +208,13 @@ export async function sendSignedContractCopy(input: {
         contract_name: text(contract.contract_name) ?? 'Elavtal',
         contract_number: contractNumber,
         signed_at: contract.signed_at,
-        agreement_pdf_note: SIGNED_CONTRACT_COPY_PDF_NOTE,
+        agreement_pdf_note: attachments.length > 1 ? termsAttachmentNote(SIGNED_CONTRACT_COPY_PDF_NOTE, attachments) : SIGNED_CONTRACT_COPY_PDF_NOTE,
         support_email: customerSupportContactText(customerFacingSupportEmail({
           companyContacts: [company.supportEmail, company.replyTo], recipientEmails: [recipient],
         }), company.name),
         portal_url: company.portalUrl,
       },
-      attachments: [{ filename: signedContractFilename(contract), content: archive.bytes.toString('base64'), contentType: 'application/pdf' }],
+      attachments,
     })
   } catch (error) {
     // Two clicks at the same moment: the other request holds the log row.

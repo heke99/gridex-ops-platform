@@ -695,12 +695,25 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
     });
   };
 
+  // Lag 2005:59 2 kap. 4 §: the package carries the signed agreement and the full text of its
+  // terms. Without the terms only that e-mail stops, and is reported like any failed e-mail.
+  const packageMail = async () => {
+    if (!contract?.id || !agreementAttachment) throw new Error("contract_package_contract_missing");
+    const { signedContractTermsAttachment, termsAttachmentNote } = await import("@/lib/customer-contracts/frozenContractTerms");
+    const attachments = [agreementAttachment, await signedContractTermsAttachment({
+      companyId: input.companyId, contractId: contract.id, customerIds: [input.customer.id],
+      contractNumber: recipient.contractNumber,
+    })];
+    return { attachments, note: termsAttachmentNote(variables.agreement_pdf_note, attachments) };
+  };
+
   // Preserve the legal communication order. The next message is not queued
   // until the previous event has produced its canonical communication row.
   const results: WebsiteEmailDispatchResult[] = [];
   for (const eventKey of events) {
       const result = await (async () => {
        const information = eventKey === "contract.cooling_off_sent" ? await withdrawalMail() : null;
+       const contractPackage = eventKey === "contract.package_sent" ? await packageMail() : null;
        return triggerEmailEvent({
         companyId: input.companyId,
         customerId: input.customer.id,
@@ -711,11 +724,9 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
         adminTo: company.adminEmail,
         variables: eventKey === "contract.confirmation_sent"
           ? { ...variables, agreement_pdf_note: SIGNED_CONTRACT_CONFIRMATION_DOCUMENT_NOTE }
+          : contractPackage ? { ...variables, agreement_pdf_note: contractPackage.note }
           : information ? { ...variables, withdrawal_url: information.withdrawalUrl } : variables,
-        attachments:
-          eventKey === "contract.package_sent" && agreementAttachment
-            ? [agreementAttachment]
-            : information?.attachments ?? [],
+        attachments: contractPackage?.attachments ?? information?.attachments ?? [],
         idempotencyKey: `website_application:${input.applicationId}:${eventKey}`,
         metadata: {
           application_id: input.applicationId,

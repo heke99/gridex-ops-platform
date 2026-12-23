@@ -4,10 +4,9 @@ import { renderContractDocumentPdf } from '@/lib/contract-documents/pdf'
 import type { RenderedContractBlock, RenderedContractDocument } from '@/lib/contract-documents/render'
 import { legalTextBlocks } from '@/lib/customer-legal/withdrawalInformationPdf'
 import type { EmailAttachment } from '@/lib/email/providers/types'
-import { tenantDb } from '@/lib/supabase/tenantDb'
-import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { AGREEMENT_SUMMARY_HEADING, FIXED_PRICE_INFORMATION_HEADING, type AgreementSummaryItem } from './agreementSummary'
 import { loadAgreementSummary } from './agreementSummaryData'
+import { ContractTermsError, readContractTerms, type ContractTerm } from './frozenContractTerms'
 import { SalesChannelError, telephoneSalesNotice, type SigningSalesChannel } from './salesChannel'
 
 /**
@@ -17,7 +16,6 @@ import { SalesChannelError, telephoneSalesNotice, type SigningSalesChannel } fro
  * with its form. The texts are the ones the signing page shows for this contract.
  */
 
-type LegalDocument = { module_key: string; title: string; rendered_body: string }
 const WITHDRAWAL_MODULES = ['withdrawal_right', 'withdrawal_form']
 
 const inline = (text: string, bold = false) => [{ text, bold }]
@@ -26,25 +24,14 @@ const paragraph = (lines: string[]): RenderedContractBlock => ({ type: 'paragrap
 const item = (entry: AgreementSummaryItem): RenderedContractBlock =>
   ({ type: 'paragraph', lines: [inline(entry.label, true), ...entry.lines.map((line) => inline(line))] })
 
-/** The terms of the contract, as published for it. Throws when one of them is not complete. */
-async function loadContractTerms(companyId: string, customerId: string, contractId: string): Promise<LegalDocument[]> {
-  const contract = await tenantSelect(companyId, 'customer_contracts', 'legal_bundle_version_id')
-    .eq('id', contractId).eq('customer_id', customerId).maybeSingle()
-  if (contract.error) throw contract.error
-  const bundleId = (contract.data as { legal_bundle_version_id?: string | null } | null)?.legal_bundle_version_id
-  if (!bundleId) throw new Error('telephone_offer_terms_missing')
-  const bundle = await tenantSelect(companyId, 'legal_bundle_versions', 'id').eq('id', bundleId).maybeSingle()
-  if (bundle.error) throw bundle.error
-  if (!bundle.data) throw new Error('telephone_offer_terms_missing')
-  // The documents have no company column; the version above is read in the contract's company.
-  const { data, error } = await tenantDb(companyId).unscoped().from('legal_bundle_version_documents')
-    .select('module_key,title,rendered_body,unresolved_variables,sort_order')
-    .eq('legal_bundle_version_id', bundleId).order('sort_order', { ascending: true }).order('module_key', { ascending: true })
-  if (error) throw error
-  const rows = (data ?? []) as Array<LegalDocument & { unresolved_variables: unknown[] | null }>
-  if (rows.some((row) => (row.unresolved_variables ?? []).length > 0 || !row.rendered_body?.trim())) throw new Error('telephone_offer_terms_incomplete')
-  if (WITHDRAWAL_MODULES.some((module) => !rows.some((row) => row.module_key === module))) throw new SalesChannelError('withdrawal_information_incomplete')
-  return rows
+/** The terms of the contract, from the shared reader. The withdrawal texts are part of the offer. */
+async function loadContractTerms(companyId: string, customerId: string, contractId: string): Promise<ContractTerm[]> {
+  const { terms } = await readContractTerms({ companyId, contractId, customerIds: [customerId] }).catch((error: unknown) => {
+    if (error instanceof ContractTermsError && error.missingModules.some((module) => WITHDRAWAL_MODULES.includes(module))) throw new SalesChannelError('withdrawal_information_incomplete')
+    throw error
+  })
+  if (WITHDRAWAL_MODULES.some((module) => !terms.some((term) => term.module_key === module))) throw new SalesChannelError('withdrawal_information_incomplete')
+  return terms
 }
 
 function document(title: string, input: TelephoneOfferInput, blocks: RenderedContractBlock[]): RenderedContractDocument {

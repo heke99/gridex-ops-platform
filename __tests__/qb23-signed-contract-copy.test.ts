@@ -43,6 +43,8 @@ vi.mock('@/lib/audit/actionLogger', () => ({ logAdminActionAndUsage: async (inpu
 
 import { readVerifiedSignedContractArchive, signedContractFilename, SignedContractArchiveError } from '@/lib/customer-contracts/signedContractArchive'
 import { sendSignedContractCopy } from '@/lib/customer-contracts/signedContractCopy'
+import { acceptances, legalVersion } from './helpers/contractTermsFixture'
+import { embeddedPdfText } from './helpers/pdfText'
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const companyA = uuid(1), companyB = uuid(2)
@@ -211,6 +213,45 @@ describe('sending a copy of the signed contract', () => {
     expect(await auto()).toMatchObject({ ok: true, status: 'duplicate' })
     expect(io.outbox).toHaveLength(1)
     expect(String(fake.tables.communication_logs[0].idempotency_key)).toContain(`signed_contract_copy_${contractA}_${sha(bytesA)}`)
+  })
+})
+
+// Lag 2005:59 2 kap. 4 §: an uploaded agreement with a locked legal version also carries its full terms.
+describe('the copy carries the full terms of the contract', () => {
+  const withTerms = () => {
+    const [a, b] = [legalVersion(uuid(301), companyA, 'A'), legalVersion(uuid(302), companyB, 'B')]
+    Object.assign(fake.tables, { legal_bundle_versions: [a.bundle, b.bundle], legal_bundle_version_documents: [...a.documents, ...b.documents], customer_legal_acceptances: acceptances(companyA, customerA, contractA, a.documents) })
+    Object.assign(fake.tables.customer_contracts[0], { legal_bundle_version_id: uuid(301) })
+    Object.assign(fake.tables.customers[0], { customer_type: 'private', org_number: null })
+  }
+  const upload = () => sendSignedContractCopy({ companyId: companyA, contractId: contractA, customerId: customerA, source: 'signed_upload', actorUserId: staffA })
+  type Mail = { text: string; attachments: Array<{ filename: string; content: string }> }
+
+  it('attaches villkor.pdf, names both files and gives the same file when sent again', async () => {
+    withTerms()
+    expect(await upload()).toMatchObject({ ok: true, status: 'queued' })
+    expect(await resend()).toMatchObject({ ok: true, status: 'queued' })
+    const [first, again] = io.outbox as unknown as Mail[]
+    expect(first.attachments.map((file) => file.filename)).toEqual(['avtal-AVT-A1.pdf', 'villkor.pdf'])
+    expect(first.text).toContain('Bifogade filer: avtal-AVT-A1.pdf och villkor.pdf.')
+    const text = embeddedPdfText(Buffer.from(first.attachments[1].content, 'base64')).join(' ')
+    // No mail of its own about withdrawal goes with an uploaded agreement: the form is here.
+    for (const part of ['Villkorstext A rad ett.', 'Fyll i och skicka in blanketten A.']) expect(text).toContain(part)
+    expect(again.attachments[1].content).toBe(first.attachments[1].content)
+  })
+
+  it('terms that fail the check stop the copy with the reason; it can be sent when they are right', async () => {
+    withTerms()
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const [terms] = fake.tables.legal_bundle_version_documents
+    const body = terms.rendered_body
+    terms.rendered_body = 'Ändrad text'
+    expect(await upload()).toMatchObject({ ok: false, code: 'terms_unavailable', message: expect.stringMatching(/kontrollsumma.*Ingen kopia har skickats/) })
+    expect(io.outbox).toEqual([])
+    expect(io.audits.at(-1)).toMatchObject({ action: 'customer_contract.signed_copy_refused', metadata: { outcome: 'terms_unavailable', reason: 'terms_hash_mismatch' } })
+    terms.rendered_body = body
+    expect(await upload()).toMatchObject({ ok: true, status: 'queued' })
+    log.mockRestore()
   })
 })
 

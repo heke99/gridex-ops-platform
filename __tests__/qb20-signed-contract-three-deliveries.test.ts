@@ -26,10 +26,11 @@ vi.mock('@/lib/supabase/service', () => {
     select() { return this }
     eq(key: string, value: unknown) { this.filters[key] = value; return this }
     is(key: string, value: unknown) { this.filters[key] = value; return this }
+    in(key: string, values: unknown[]) { this.filters[`in:${key}`] = values; return this }
     not(key: string, _comparison: string, value: unknown) { this.filters[`not:${key}`] = value; return this }
     async run(single = false) {
       const rows = (io.rows[this.table] ?? []).filter(row => Object.entries(this.filters).every(([key, value]) =>
-        key.startsWith('not:') ? (row[key.slice(4)] ?? null) !== value : (row[key] ?? null) === value))
+        key.startsWith('in:') ? (value as unknown[]).includes(row[key.slice(3)]) : key.startsWith('not:') ? (row[key.slice(4)] ?? null) !== value : (row[key] ?? null) === value))
       return { data: single ? rows[0] ?? null : rows, error: null }
     }
     single() { return this.run(true) }
@@ -45,6 +46,9 @@ vi.mock('@/lib/supabase/service', () => {
 import { deliverSignedContractReceipt, SIGNED_CONTRACT_CONFIRMATION_DOCUMENT_NOTE, type OnlineSignatureReceipt } from '@/lib/customer-contracts/onlineSigning'
 import { DEFAULT_EMAIL_TEMPLATES, SIGNED_CONTRACT_DELIVERY_TEMPLATE_KEYS, type CompanyEmailTemplate } from '@/lib/email/emailTemplates'
 import { renderEmailTemplate } from '@/lib/email/templateRenderer'
+
+import { acceptances, legalVersion, recordedVersions } from './helpers/contractTermsFixture'
+import { embeddedPdfText } from './helpers/pdfText'
 
 const pdf = (company: string) => Buffer.from(`%PDF-1.4\nSigned agreement of ${company}\n%%EOF`)
 const hash = (company: string) => createHash('sha256').update(pdf(company)).digest('hex')
@@ -66,13 +70,19 @@ beforeEach(() => {
   io.fail = new Set()
   io.information = []
   io.informationFails = false
-  io.rows = { customer_contracts: [], customer_contract_evidence: [], customer_contract_documents: [] }
+  io.rows = { customer_contracts: [], customer_contract_evidence: [], customer_contract_documents: [], customers: [], legal_bundle_versions: [], legal_bundle_version_documents: [], customer_legal_acceptances: [] }
   for (const company of ['company-a', 'company-b'] as const) {
     const r = receipt(company)
+    const locked = legalVersion(r.legal_bundle_version_id!, company, company.slice(-1).toUpperCase())
+    io.rows.customers.push({ id: r.customer_id, company_id: company, customer_type: null, org_number: null })
+    io.rows.legal_bundle_versions.push(locked.bundle)
+    io.rows.legal_bundle_version_documents.push(...locked.documents)
+    io.rows.customer_legal_acceptances.push(...acceptances(company, r.customer_id, r.contract_id, locked.documents))
     const path = `${company}/${r.contract_id}/signed-contract-${hash(company)}.pdf`
     io.blobs.set(path, pdf(company))
-    io.rows.customer_contracts.push({ id: r.contract_id, company_id: company, withdrawal_deadline_at: null, document_sha256: hash(company),
-      tenant_communication_snapshot_sha256: 'a'.repeat(64), signature_snapshot: { recipient_email: r.customer_email, customer_identity_snapshot: { full_name: r.customer_name } } })
+    io.rows.customer_contracts.push({ id: r.contract_id, company_id: company, customer_id: r.customer_id, contract_number: r.contract_number, contract_name: r.contract_name, signed_at: r.signed_at,
+      legal_bundle_version_id: r.legal_bundle_version_id, withdrawal_deadline_at: null, document_sha256: hash(company),
+      tenant_communication_snapshot_sha256: 'a'.repeat(64), signature_snapshot: { schema: 'gridex_online_contract_signature_v2', legal_versions: recordedVersions(locked.documents), recipient_email: r.customer_email, customer_identity_snapshot: { full_name: r.customer_name } } })
     io.rows.customer_contract_documents.push({ id: `document-${company}`, company_id: company, customer_contract_id: r.contract_id, document_type: 'signed_contract_pdf',
       document_sha256: hash(company), storage_bucket: 'customer-contract-documents', storage_path: path, mime_type: 'application/pdf',
       archived_at: '2026-12-05T10:00:01Z', verified_at: '2026-12-05T10:00:01Z' })
@@ -108,7 +118,7 @@ describe('AVT-021: a signed contract reaches the customer as three separate deli
     expect(summary.attachments).toBeUndefined()
     expect(confirmation.attachments).toBeUndefined()
     const files = pkg.attachments as Array<{ filename: string; content: string }>
-    expect(files.map((file) => file.filename)).toEqual(['avtalsbekraftelse-AVT-A1.pdf'])
+    expect(files.map((file) => file.filename)).toEqual(['avtalsbekraftelse-AVT-A1.pdf', 'villkor.pdf'])
     expect(Buffer.from(files[0].content, 'base64')).toEqual(pdf('company-a'))
     for (const mail of io.mail) expect(mail).toMatchObject({ legalOrCritical: true, to: 'kund-A@example.test', companyId: 'company-a', customerId: 'customer-A' })
     expect(Object.values(SIGNED_CONTRACT_DELIVERY_TEMPLATE_KEYS)).toEqual(['contract.summary_sent', 'contract.package_sent', 'contract.confirmation_sent'])
@@ -117,7 +127,7 @@ describe('AVT-021: a signed contract reaches the customer as three separate deli
   it('the package names the attached file; the confirmation points to the package instead of promising a file', async () => {
     await deliverSignedContractReceipt(receipt('company-a'))
     const [, pkg, confirmation] = io.mail
-    expect((pkg.variables as Row).agreement_pdf_note).toBe('Din avtalsbekräftelse bifogas som PDF.')
+    expect((pkg.variables as Row).agreement_pdf_note).toBe('Din avtalsbekräftelse bifogas som PDF. Villkoren i sin helhet finns i villkor.pdf. Bifogade filer: avtalsbekraftelse-AVT-A1.pdf och villkor.pdf.')
     expect((confirmation.variables as Row).agreement_pdf_note).toBe(SIGNED_CONTRACT_CONFIRMATION_DOCUMENT_NOTE)
     expect(render(confirmation).text).toContain('separat mejl med rubriken "Ditt avtal och dina villkor"')
     expect(render(confirmation).text).not.toContain('bifogas')
@@ -140,6 +150,46 @@ describe('AVT-021: a signed contract reaches the customer as three separate deli
     io.fail = new Set(['contract.summary_sent', 'contract.package_sent'])
     await expect(deliverSignedContractReceipt(receipt('company-a'))).rejects.toThrow('signed_contract_summary_and_package_queue_failed')
     expect(io.mail.map((mail) => mail.eventKey)).toEqual(['contract.summary_sent', 'contract.package_sent', 'contract.confirmation_sent'])
+  })
+})
+
+// Lag 2005:59 2 kap. 4 §: the full terms, from the version the contract was signed on.
+describe('the package carries the full text of the signed terms', () => {
+  const termsText = () => {
+    const pkg = io.mail.filter((mail) => mail.eventKey === 'contract.package_sent').at(-1)!
+    return embeddedPdfText(Buffer.from((pkg.attachments as Array<{ content: string }>).at(-1)!.content, 'base64')).join(' ')
+  }
+
+  it('the customer gets every text; a newer version and a retry change nothing', async () => {
+    await deliverSignedContractReceipt(receipt('company-a'))
+    const first = (io.mail[1].attachments as Array<{ content: string }>)[1].content
+    for (const part of ['Villkorstext A rad ett.', 'Fullmaktstext A.', 'inom fjorton dagar A']) expect(termsText()).toContain(part)
+    const newer = legalVersion('bundle-NY', 'company-a', 'NY')
+    io.rows.legal_bundle_versions.push(newer.bundle)
+    io.rows.legal_bundle_version_documents.push(...newer.documents)
+    await deliverSignedContractReceipt(receipt('company-a'))
+    expect((io.mail[4].attachments as Array<{ content: string }>)[1].content).toBe(first)
+  })
+
+  it('an AB gets the terms without withdrawal texts', async () => {
+    Object.assign(io.rows.customers[0], { customer_type: 'business', org_number: '556016-0680' })
+    await deliverSignedContractReceipt(receipt('company-a'))
+    expect(termsText()).toContain('Villkorstext A rad ett.')
+    expect(termsText()).not.toMatch(/ånger|ångra/i)
+  })
+
+  it('a text that fails its check stops only the package; the reason is recorded and a later try sends it', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    io.rows.customer_contracts[0].withdrawal_deadline_at = '2026-12-21T22:59:59Z'
+    const [terms] = io.rows.legal_bundle_version_documents
+    const body = terms.rendered_body
+    terms.rendered_body = 'Ändrad text'
+    await expect(deliverSignedContractReceipt(receipt('company-a'))).rejects.toThrow('signed_contract_package_queue_failed: contract_terms_hash_mismatch')
+    expect(io.mail.map((mail) => mail.eventKey)).toEqual(['contract.summary_sent', 'contract.confirmation_sent', 'contract.cooling_off_sent'])
+    terms.rendered_body = body
+    await deliverSignedContractReceipt(receipt('company-a'))
+    expect(termsText()).toContain('Villkorstext A rad ett.')
+    log.mockRestore()
   })
 })
 

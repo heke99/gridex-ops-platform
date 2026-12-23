@@ -212,6 +212,11 @@ export const ROUTE_HEADER_OVERRIDES = [
     source: '/portal/avtal/:contractId/pdf',
     headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
   },
+  {
+    // app/portal/avtal/[contractId]/villkor/route.ts (the full terms of the contract)
+    source: '/portal/avtal/:contractId/villkor',
+    headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+  },
 ] as const
 
 /**
