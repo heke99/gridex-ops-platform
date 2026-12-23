@@ -1114,6 +1114,19 @@ it.each([
  await expectWholeMessageAnswer(aperak)
  expect(state.effects).toEqual([])
 })
+it.each([['1:2'],['1:BAD'],['1:'],['1:1'],['1:3'],['2:2']])('accepts two registers with the second index %s and the database reads one positive answer per meter (GR.15)',async index=>{
+ await receiveSequence('Z04',threeLines(['1','2','3']).replace('735123456789012345:::9+1:2',`735123456789012345:::9+${index}`))
+ expect(await recordInDatabase()).toMatchObject({version:6,companyId:fixtureCompany})
+ const {application,response}=recordedFacets()
+ expect(application.objects.map((object:{registers:{lineNumber:string}[]})=>object.registers.map(register=>register.lineNumber))).toEqual([['1','2'],['3']])
+ const raw=String(state.source!.raw_payload),lines=application.objects.map((object:{registers:{segmentIndex:number}[]})=>object.registers[0].segmentIndex)
+ const aperak=String(buildAperakDraft({sourceMessage:state.source!,outcome:'positive',prodatAcknowledgementLineIndices:lines}).rawPayload)
+ const answer=await sourceValidationSql.answer(aperak,raw,response)
+ // The recorded plan has no positive answer before the delivery is applied, with a right index (1:2) as well.
+ expect(response?.responses??[]).toEqual([])
+ expect(answer).toMatchObject({planned:true})
+ expect((answer.outcomes as {outcome:string}[]).map(row=>row.outcome)).toEqual(['positive','positive'])
+})
 it('notes a register number with a blank (GR.15) instead of stopping the reception',async()=>{
  await receiveSequence('Z04',threeLines(['1','2','3']).replace('735123456789012345:::9+1:2','735123456789012345:::9+1: 2'))
  expect(await recordInDatabase()).toMatchObject({version:6,companyId:fixtureCompany})

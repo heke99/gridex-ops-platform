@@ -327,7 +327,7 @@ async function selectedInvoiceeOriginal(f: Fixture, original: Original) {
   return sealed(original.id)
 }
 async function intake(f: Fixture, raw: string, environment: 'test' | 'production' = 'test', missingAssociation = false) {
-  const mailbox = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment, raw,
+  const mailbox = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment, raw, reuseCompanyMailbox: true,
     smtpFrom: 'synthetic@example.invalid', senderEmail: 'recipient@example.invalid' }), parsed = mailbox.parsed
   if (missingAssociation) expect(parsed).toMatchObject({ messageFamily: 'PRODAT', messageCode: 'Z04',
     messageTypeVersion: { directoryVersion: 'D', release: '97A', controllingAgency: 'UN', associationAssignedCode: null } })

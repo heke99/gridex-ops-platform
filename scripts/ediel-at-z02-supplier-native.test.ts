@@ -295,7 +295,7 @@ async function stage(f: Fixture, rawPayload: string, environment: 'test' | 'prod
   // Keep the shared input/parser helper and all custody triggers unchanged.
   const mailbox = await seedOriginalMailboxNative(
     <T = unknown>(statement: string): T => sql<T>(`BEGIN;\nSET LOCAL ROLE service_role;\n${statement}\nCOMMIT;`),
-    literal, { companyId: f.companyId, environment, raw: rawPayload,
+    literal, { companyId: f.companyId, environment, raw: rawPayload, reuseCompanyMailbox: true,
       smtpFrom: edielSmtpConfig().from, senderEmail: 'recipient@example.invalid' })
   const parsed = mailbox.parsed
   const [match, pointMatch] = await Promise.all([

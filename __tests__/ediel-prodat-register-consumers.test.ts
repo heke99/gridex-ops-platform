@@ -48,8 +48,9 @@ for (const alphabet of alphabets) describe(`register consumers with UNA ${alphab
   const payload=raw([line('1','A','1'),qty('1'),...common('A','A'),line('2','A','3'),qty('2')],'Z04',alphabet)
   expect(validateProdat(payload).issues.some(i=>i.code==='prodat_register_invalid')).toBe(true)
  })
- it('invalid register chain is stopped before customer lookups or staging writes',async()=>{
-  const payload=raw([line('1','A','1'),qty('1'),line('2','A','1'),qty('2')],'Z04',alphabet)
+ // GR.15: a wrong register index (258) alone no longer stops the case. A wrong LIN number (314) still does.
+ it('a wrong LIN number is stopped before customer lookups or staging writes',async()=>{
+  const payload=raw([line('1','A','1'),qty('1'),line('3','A','2'),qty('2')],'Z04',alphabet)
   await expect(createOrUpdateInboundProdatCase({actorUserId:'actor',message:message(payload)})).rejects.toThrow('PRODAT_REGISTER_STRUCTURE_INVALID')
   expect(db.from).not.toHaveBeenCalled()
  })
@@ -75,6 +76,29 @@ for (const alphabet of alphabets) describe(`register consumers with UNA ${alphab
  it('TGT compares constants as exact values, not punctuation-stripped numbers',()=>{
   const payload=raw([line('1','A'),qty('1'),...characteristic('Z02','1.2',3)],'Z04',alphabet)
   expect(compareInboundPayloadToTgtTestData({message:message(payload),testData:td([{'209':'A','214':'12'}])}).some(i=>i.fieldCode==='214')).toBe(true)
+ })
+})
+
+describe('GR.15 a received wrong register index (258) does not stop the case',()=>{
+ const register=(number:string,index:string|null,quantity:string,id:string|null):Parts[]=>[
+  index===null?line(number,'735123456789012345',undefined,'9'):[...line(number,'735123456789012345',undefined,'9'),['1',index]] as Parts,
+  qty(quantity),...(id===null?[]:characteristic('Z16',id,3))]
+ const two=(first:string|null,second:string|null,ids:(string|null)[]=['201','202'])=>raw([...register('1',first,'10',ids[0]),...register('2',second,'20',ids[1])],'Z04')
+ const outcome=(payload:string,direction='inbound')=>createOrUpdateInboundProdatCase({actorUserId:'actor',message:{...message(payload),direction} as EdielMessageRow})
+  .then(()=>'stored',(error:Error)=>error.message)
+ it.each([['no value','1',''],['text','1','BAD'],['the same twice','1','1'],['the order reversed','2','1'],['a gap','1','3'],['no element','1',null]] as const)(
+  'keeps every register on its own line with %s',async(_name,first,second)=>{
+  const payload=two(first,second)
+  // The case goes on to its own lookup; this fixture has no database behind it.
+  expect(await outcome(payload)).toBe('Unexpected database access')
+  // Quantity and register number (259) come from the own LIN, never from the wrong index.
+  expect(parseInboundProdatBusinessData(message(payload)).meteringPoint.registers).toMatchObject([
+   {lineSequenceNumber:'1',annualConsumption:'10',meterTimeFrame:'201'},{lineSequenceNumber:'2',annualConsumption:'20',meterTimeFrame:'202'}])
+  expect(await outcome(payload,'outbound')).toContain('PRODAT_REGISTER_STRUCTURE_INVALID')
+ })
+ it('still stops a wrong LIN number (314) next to the wrong index',async()=>{
+  expect(await outcome(two('1','BAD').replace('LIN+2+','LIN+3+'))).toContain('PRODAT_REGISTER_STRUCTURE_INVALID')
+  expect(db.from).not.toHaveBeenCalled()
  })
 })
 

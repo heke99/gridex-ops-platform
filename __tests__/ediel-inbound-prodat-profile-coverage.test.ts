@@ -173,7 +173,8 @@ describe('inbound PRODAT profile coverage', () => {
     .map(item => [name(item), item] as const))('stores %s without its own reference or with a malformed register index', async (_name, item) => {
     for (const raw of [inboundProdatWire(item, [item.reason], { references: [] }), inboundProdatWire(item, [item.reason], { references: [''] }),
       recount(inboundProdatWire(item, [item.reason, item.reason]).replace("RFF+LI:OWN-2'", '')),
-      inboundProdatWire(item).replace(":::9'", ":::9+1:BAD'"), inboundProdatWire(item).replace(":::9'", ":::9+2:1'")]) {
+      inboundProdatWire(item).replace(":::9'", ":::9+1:BAD'"), inboundProdatWire(item).replace(":::9'", ":::9+2:1'"),
+      inboundProdatWire(item).replace(":::9'", ":::9+1:0'")]) {
       const result = await receive(raw)
       expect(result.refusal).toBeNull()
       expect(result.stored).toEqual([{ company_id: company, raw_payload: raw, rule_profile_key: profileKey(item) }])

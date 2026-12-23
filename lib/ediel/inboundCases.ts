@@ -428,8 +428,10 @@ export async function createOrUpdateInboundProdatCase(params: {
     if(!application||application.headerDecision!=='accepted')throw new Error('structural_apply_complete_own_application_required')
   }else{
     const found = validateProdatRegisterPayload({code:source.messageCode ?? '',rawSegments:source.rawSegments,una:parseUna(params.message.raw_payload),direction:params.message.direction==='outbound'?'outbound':'inbound'})
-    // Z14 and Z15 do not use field 258. A wrong one was noted when the message was accepted (GR.15) and must not stop the case.
-    const registerIssues = params.message.direction!=='outbound'&&['Z14','Z15'].includes(source.messageCode??'') ? greyFindingsAsInternalNotes(found) : found
+    // The same rule as when the message was judged: a wrong grey field, such as the register index (258, GR.15), is a note and
+    // must not stop the case of an accepted message. Every register keeps the values of its own LIN; the index is never used
+    // to place them. Other structural faults, such as a wrong LIN number (314), still stop it.
+    const registerIssues = params.message.direction!=='outbound' ? greyFindingsAsInternalNotes(found) : found
     if (registerIssues.some(issue => issue.blocking)) throw new Error('PRODAT_REGISTER_STRUCTURE_INVALID: ' + registerIssues.map(issue=>issue.description).join(' | '))
   }
   const parsed = parseInboundProdatBusinessData(params.message)
