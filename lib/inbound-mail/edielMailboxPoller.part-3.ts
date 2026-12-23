@@ -3,6 +3,7 @@
 
 
 
+import { eraseAnsweredWrongRecipientContent } from '@/lib/ediel/operations/wrongRecipientErasure'
 import { postgrestEq } from "@/lib/ediel/matching/postgrestFilter"
 import { createInboundOverdueTasks } from "@/lib/inbound-mail/inboundOverdueMonitor"
 import { watchZ03lDeadlines } from "@/lib/ediel/operations/z03lDeadlineWatch"
@@ -87,6 +88,12 @@ export async function runInboundEdielMailEngine(
     eligibilityOptions,
     input.pollLimit ?? envInt("EDIEL_INBOUND_MAILBOX_POLL_LIMIT", 10),
   );
+  // SV.11: innehåll till fel mottagare töms före hämtningen, så att brevet kan tas bort i samma körning.
+  if (sharedOnly) {
+    await eraseAnsweredWrongRecipientContent().catch((error: unknown) => {
+      console.warn("[wrong-recipient-erasure] Innehållet kunde inte tas bort", error instanceof Error ? error.message : (error as { code?: string } | null)?.code);
+    });
+  }
   const results = await mapWithConcurrency(
     mailboxes,
     envInt("EDIEL_INBOUND_MAILBOX_CONCURRENCY", 3),

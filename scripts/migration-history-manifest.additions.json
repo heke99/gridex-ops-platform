@@ -644,6 +644,7 @@
     "20261226500000_corrected_underlay_exits.sql": "ccfbd364a928e3754aceab9eba6e10bfbc39821669f479ca6355347ed2109e05",
     "20261226400000_company_new_business_gate.sql": "9fc3d55ed2ee13203a609bfac1a1378eee58beeb48ee914c4b7b3937a6dd6c6e",
     "20261226410000_ediel_rule_edition_agt_retest_window.sql": "14fc0c52d25ed16a2efac8bd89e2befdbd03098c3e99d5898a10fbda313057c3",
-    "20261227200000_ediel_wrong_recipient_negative_aperak.sql": "6b8efee58f4d53ab1ad9a96d8ae19377569c9016cdc8537ccc003fa58e00d5e5"
+    "20261227200000_ediel_wrong_recipient_negative_aperak.sql": "6b8efee58f4d53ab1ad9a96d8ae19377569c9016cdc8537ccc003fa58e00d5e5",
+    "20261227300000_ediel_wrong_recipient_erasure.sql": "384db028dac8022447afcccf00bdf82b2f0b4e0322ef08a404ae28ee8bb14d0f"
   }
 }

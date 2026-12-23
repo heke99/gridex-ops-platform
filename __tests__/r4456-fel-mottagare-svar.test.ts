@@ -29,11 +29,14 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(
 } }) }))
 
 import { resolveWrongRecipientNoticeAction } from '@/app/admin/ediel/unresolved/actions'
+import { eraseAnsweredWrongRecipientContent, readWrongRecipientErasureSetting, saveWrongRecipientErasureSetting } from '@/lib/ediel/operations/wrongRecipientErasure'
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
 import { prodatAperakInvalidPrefix } from '@/lib/ediel/prodat/prodatAperakText'
 import { processInboundEmailMessage } from '@/lib/inbound-mail/edielInboundProcessor'
 import { storeMailboxFetchMessage } from '@/lib/inbound-mail/edielMailboxPoller.part-2'
+import { removeWrongRecipientMail } from '@/lib/inbound-mail/removeWrongRecipientMail'
 
+const SCOPE = 'a'.repeat(64)
 const SENDER = '7350000000001', RECEIVER = '21660', WRONG = '7300000000099'
 let reference = 0
 const z04 = (receiver = WRONG, patch: (wire: string) => string = wire => wire) => {
@@ -46,16 +49,17 @@ const rows = async <T,>(sql: string) => (await io.db.query<T>(sql)).rows
 const seed = (sql: string) => io.db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin;`)
 const mimeOf = (wire: string) => `Content-Type: application/edifact\r\n\r\n${wire}`
 
-async function receive(wire: string, mime = mimeOf(wire)) {
+async function receive(wire: string, mime = mimeOf(wire), uid?: number) {
   const [mailbox] = await rows<{ row: never }>(`select to_jsonb(m) row from ediel_mailboxes m where id='${MAILBOX}'`)
   const source = `From: sender@example.invalid\r\nTo: ediel@example.invalid\r\nMessage-ID: <${wire.match(/UNZ\+\d\+(\w+)/)![1]}@example.invalid>\r\nMIME-Version: 1.0\r\n${mime}`
-  const stored = await storeMailboxFetchMessage({ mailbox: mailbox.row, actorUserId: OPERATOR, message: { source: Buffer.from(source), internalDate: new Date() } })
+  const stored = await storeMailboxFetchMessage({ mailbox: mailbox.row, actorUserId: OPERATOR, message: { source: Buffer.from(source), internalDate: new Date(), uid },
+    ...(uid ? { transport: { accountScope: SCOPE, folder: 'INBOX', uidValidity: 7 } } : {}) })
   expect(await processInboundEmailMessage({ inboundEmailMessageId: stored.id, actorUserId: OPERATOR })).toMatchObject({ status: 'manual_review', companyId: null })
   return stored.id
 }
 const originals = () => rows<{ id: string; company_id: string | null; raw_payload: string }>(`select id, company_id, raw_payload from ediel_messages where direction='inbound' and message_family='PRODAT'`)
-async function answer(wire: string, mime?: string) {
-  const mail = await receive(wire, mime)
+async function answer(wire: string, mime?: string, uid?: number) {
+  const mail = await receive(wire, mime, uid)
   const [original] = await originals()
   if (original) await processInboundEdielMessage({ actorUserId: OPERATOR, edielMessageId: original.id })
   return { mail, original }
@@ -77,7 +81,9 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
   // Går att köra om: samma resultat före och efter att schema.sql har fångat migreringen.
-  for (let pass = 0; pass < 2; pass += 1) await io.db.exec(readFileSync('supabase/migrations/20261227200000_ediel_wrong_recipient_negative_aperak.sql', 'utf8'))
+  for (const file of ['20261227200000_ediel_wrong_recipient_negative_aperak.sql', '20261227300000_ediel_wrong_recipient_erasure.sql']) {
+    for (let pass = 0; pass < 2; pass += 1) await io.db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
+  }
   const generator = createRequire(import.meta.url)('../scripts/generate-ediel-rule-edition-sql.cjs') as { buildEdition: (root: string) => unknown; renderBlock: (edition: unknown) => string }
   await io.db.exec(generator.renderBlock(generator.buildEdition(process.cwd())))
   await insertMigrationReferenceRows(io.db, ['gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions',
@@ -112,7 +118,8 @@ afterEach(async () => {
     or schemaname='gridex_unattributed_intake' or (schemaname='gridex_ediel_common_header' and tablename<>'source_editions')`)
   await seed(`delete from ediel_outbox; delete from ediel_message_events; delete from ediel_messages; delete from inbound_ediel_parse_results; delete from inbound_email_attachments; delete from ediel_message_payloads;
     delete from inbound_email_messages; delete from ediel_unresolved_items; delete from audit_logs; delete from tenant_actor_identifiers where identifier_value<>'${RECEIVER}' or company_id<>'${COMPANY}';
-    update communication_routes set is_active=true; ${tables.map(({ t }) => `delete from ${t}`).join('; ')}`)
+    update communication_routes set is_active=true; update ediel_wrong_recipient_erasure_settings set enabled=false,changed_by=null,changed_at=null,reason=null;
+    update ediel_mailboxes set locked_by=null,locked_at=null; ${tables.map(({ t }) => `delete from ${t}`).join('; ')}`)
 }, 30_000)
 
 describe('SV.11 rätt adress, fel juridisk mottagare', () => {
@@ -295,4 +302,147 @@ describe('korsbolag', () => {
     } finally { await io.db.exec('rollback') }
     expect(await rows(`select has_function_privilege(r,'public.ediel_decide_prodat_wrong_recipient_v1(uuid,uuid)','execute') ok from unnest(array['anon','authenticated']) r`)).toEqual([{ ok: false }, { ok: false }])
   }, 60_000)
+})
+
+describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte loggen', () => {
+  const OBJECT = '735999000000000001'
+  const enable = () => saveWrongRecipientErasureSetting({ enabled: true, reason: 'Godkänt av ägaren', actorUserId: OPERATOR })
+  const markSent = (where = 'true') => io.db.exec(`alter table ediel_messages disable trigger all; alter table ediel_messages enable trigger gridex_close_wrong_recipient_case;
+    update ediel_messages set message_sent_at=now(),status='sent' where direction='outbound' and ${where}; alter table ediel_messages enable trigger all`)
+  /** Tabellerna där meddelandets anläggning fortfarande går att läsa. */
+  const traces = async () => {
+    const tables = await rows<{ t: string }>(`select format('%I.%I', schemaname, tablename) t from pg_tables where schemaname not in ('pg_catalog','information_schema') order by 1`)
+    const found: string[] = []
+    for (const { t } of tables) if ((await rows(`select 1 from ${t} x where to_jsonb(x)::text like '%${OBJECT}%' limit 1`)).length) found.push(t)
+    return found
+  }
+  const erase = async () => {
+    const result = await eraseAnsweredWrongRecipientContent()
+    expect(vi.mocked(console.warn).mock.calls.filter(([text]) => String(text).startsWith('[wrong-recipient-erasure]'))).toEqual([])
+    return result.erased
+  }
+  const mails = () => rows<Record<string, unknown>>(`select raw_email, raw_edifact_payload, body_text, body_html, match_status, raw_message_sha256 is not null hash, received_at is not null received, sender_ediel_id, receiver_ediel_id from inbound_email_messages`)
+
+  it('rör ingenting när inställningen är av, och bara en plattformsadministratör slår på den', async () => {
+    await answer(z04())
+    await markSent()
+    expect(await readWrongRecipientErasureSetting()).toMatchObject({ enabled: false })
+    expect(await erase()).toBe(0)
+    expect(await saveWrongRecipientErasureSetting({ enabled: true, reason: 'Godkänt av ägaren', actorUserId: OUTSIDER })).toBe('not_saved')
+    expect(await saveWrongRecipientErasureSetting({ enabled: true, reason: 'nej', actorUserId: OPERATOR })).toBe('invalid')
+    expect((await originals())[0].raw_payload).toContain(OBJECT)
+    expect(await enable()).toBe('saved')
+    expect(await readWrongRecipientErasureSetting()).toMatchObject({ enabled: true, reason: 'Godkänt av ägaren' })
+    expect(await rows(`select action, new_values->>'enabled' enabled from audit_logs where entity_type='ediel_wrong_recipient_erasure_settings'`)).toEqual([{ action: 'ediel_wrong_recipient_erasure_enabled', enabled: 'true' }])
+  }, 60_000)
+
+  it.each([['inget svar är sänt', 'false'], ['bara CONTRL är sänt', `message_family='CONTRL'`], ['bara APERAK är sänt', `message_family='APERAK'`]])('tar inte bort något när %s', async (_label, where) => {
+    await answer(z04())
+    await enable()
+    await markSent(where)
+    expect(await erase()).toBe(0)
+    expect((await originals())[0].raw_payload).toContain(OBJECT)
+    expect((await mails())[0].raw_email).toContain(OBJECT)
+  }, 60_000)
+
+  it.each([['okrypterat', false], ['krypterat', true]])('tömmer ett %s meddelande överallt och behåller hash, tider, svar och händelser', async (_label, encrypted) => {
+    const wire = z04()
+    if (encrypted) io.plain = mimeOf(wire)
+    const { mail, original } = await answer(wire, encrypted ? 'Content-Type: application/pkcs7-mime\r\n\r\nAAAA' : undefined)
+    const before = await rows(`select immutable_payload_hash, message_received_at, sender_ediel_id, receiver_ediel_id, interchange_reference from ediel_messages where id='${original.id}'`)
+    const events = (await rows(`select id from ediel_message_events`)).length
+    const [reply] = await acks()
+    await enable()
+    await markSent()
+    expect((await traces()).length).toBeGreaterThan(3)
+    expect(await erase()).toBe(1)
+    // Ändringsloggen är loggen: den behålls och har sin egen gallring.
+    expect(await traces()).toEqual(['public.audit_logs'])
+    expect(await rows(`select immutable_payload_hash, message_received_at, sender_ediel_id, receiver_ediel_id, interchange_reference from ediel_messages where id='${original.id}'`)).toEqual(before)
+    expect(await mails()).toEqual([{ raw_email: null, raw_edifact_payload: null, body_text: null, body_html: null, match_status: 'wrong_recipient_erased', hash: true, received: true, sender_ediel_id: SENDER, receiver_ediel_id: RECEIVER }])
+    expect((await acks())[0]).toEqual(reply)
+    expect((await cases()).map(item => [item.issue_type, item.status])).toEqual([['tenant_unresolved', 'resolved'], ['ediel_wrong_recipient_notice', 'open']])
+    expect(await rows(`select message from ediel_message_events`)).toHaveLength(events + 1)
+    // Omkörning gör inget mer, och ett tömt mejl kan inte få sitt innehåll tillbaka eller behandlas igen.
+    expect(await erase()).toBe(0)
+    expect(await processInboundEmailMessage({ inboundEmailMessageId: mail, actorUserId: OPERATOR })).toEqual({ status: 'manual_review', companyId: null, parseResultId: null })
+    await expect(io.db.query(`update inbound_email_messages set raw_email='x' where id='${mail}'`)).rejects.toThrow()
+    await expect(io.db.query(`update ediel_messages set raw_payload='x' where id='${original.id}'`)).rejects.toThrow()
+    expect(await acks()).toHaveLength(1)
+  }, 90_000)
+
+  it('spärren släpper inte igenom något annat än en tömning med kvitto', async () => {
+    const { mail, original } = await answer(z04())
+    const attempts = [`update ediel_messages set raw_payload=null,parsed_payload='{}',validation_report='{}' where id='${original.id}'`, `update inbound_email_messages set raw_email=null,raw_edifact_payload=null,body_text=null,body_html=null where id='${mail}'`,
+      `update inbound_ediel_parse_results set raw_payload=null,parsed_payload='{}',validation_report='{}'`, `delete from inbound_email_messages where id='${mail}'`]
+    for (const sql of attempts) await expect(io.db.query(sql), sql).rejects.toThrow()
+    expect((await originals())[0].raw_payload).toContain(OBJECT)
+    await enable()
+    await markSent()
+    expect(await erase()).toBe(1)
+    for (const sql of [`delete from inbound_email_messages where id='${mail}'`, `delete from ediel_messages where id='${original.id}'`, `update inbound_email_messages set received_at=now()+interval '1 hour' where id='${mail}'`]) {
+      await expect(io.db.query(sql), sql).rejects.toThrow()
+    }
+  }, 60_000)
+
+  it('ett meddelande till vårt eget bolag eller med oklar part töms aldrig', async () => {
+    await seed(actorId(OTHER, WRONG))
+    await answer(z04())
+    await enable()
+    await markSent()
+    expect(await erase()).toBe(0)
+    expect((await mails())[0].raw_email).toContain(OBJECT)
+  }, 60_000)
+
+  describe('brevet i brevlådan', () => {
+    const claim = { id: MAILBOX, locked_by: 'arbetare', locked_at: '2026-12-24T10:00:00+00:00' } as never
+    const transport = { accountScope: SCOPE, folder: 'INBOX', uidValidity: 7 }
+    const lock = () => seed(`update ediel_mailboxes set locked_by='arbetare',locked_at='2026-12-24T10:00:00+00:00'`)
+    const mailbox = (letters: Map<number, string>, deletes = true) => ({
+      fetchOne: async (uid: string) => ({ uid: Number(uid), source: Buffer.from(letters.get(Number(uid))!) }),
+      search: async ({ uid }: { uid: string }) => [...letters.keys()].filter(key => uid === `${key}:${key}`),
+      messageDelete: vi.fn(async (uid: string) => deletes && letters.delete(Number(uid))),
+    })
+    const letter = async () => (await rows<{ raw_email: string }>('select raw_email from inbound_email_messages'))[0].raw_email
+
+    it('tas bort först när innehållet är tömt, och bara det brevet', async () => {
+      await answer(z04(), undefined, 41)
+      await lock()
+      const letters = new Map([[41, await letter()], [42, 'ett annat brev']]), client = mailbox(letters)
+      const remove = () => removeWrongRecipientMail({ client, claim, transport, known: [41, 42] })
+      await enable()
+      expect(await remove()).toEqual({ removed: [], failed: false })
+      await markSent()
+      expect(await remove()).toEqual({ removed: [], failed: false })
+      expect(await erase()).toBe(1)
+      expect(await remove()).toEqual({ removed: [41], failed: false })
+      expect([...letters.keys()]).toEqual([42])
+      // Avbröts hämtningen efter borttagningen släpps bevakningen ändå, utan en ny borttagning.
+      expect(await remove()).toEqual({ removed: [41], failed: false })
+      expect(client.messageDelete).toHaveBeenCalledTimes(1)
+      expect(await rows(`select 1 from ediel_message_events where message='Brevet är borttaget ur brevlådan.'`)).toHaveLength(1)
+    }, 60_000)
+
+    it('ligger kvar när byten inte stämmer, när borttagningen inte går igenom eller när inställningen har stängts av', async () => {
+      await answer(z04(), undefined, 41)
+      await lock()
+      const original = await letter()
+      await enable()
+      await markSent()
+      expect(await erase()).toBe(1)
+      const other = mailbox(new Map([[41, 'ett annat brev']]))
+      expect(await removeWrongRecipientMail({ client: other, claim, transport, known: [41] })).toEqual({ removed: [], failed: true })
+      expect(other.messageDelete).not.toHaveBeenCalled()
+      expect(await removeWrongRecipientMail({ client: mailbox(new Map([[41, original]]), false), claim, transport, known: [41] })).toEqual({ removed: [], failed: true })
+      expect(await removeWrongRecipientMail({ client: mailbox(new Map([[41, original]])), claim: { id: MAILBOX, locked_by: 'annan', locked_at: '2026-12-24T10:00:00+00:00' } as never, transport, known: [41] })).toEqual({ removed: [], failed: true })
+      expect(await saveWrongRecipientErasureSetting({ enabled: false, reason: 'Stängs av igen', actorUserId: OPERATOR })).toBe('saved')
+      expect(await removeWrongRecipientMail({ client: mailbox(new Map([[41, original]])), claim, transport, known: [41] })).toEqual({ removed: [], failed: false })
+    }, 60_000)
+  })
+
+  it('bara tjänsterollen kommer åt funktionerna och inställningen', async () => {
+    expect(await rows(`select f, r from unnest(array['public.ediel_erase_wrong_recipient_content_v1(integer)','public.ediel_wrong_recipient_mail_due_v1(uuid,text,timestamptz,text,text,bigint,bigint[])',
+      'public.ediel_confirm_wrong_recipient_mail_removed_v1(uuid,text,timestamptz,uuid)','public.ediel_set_wrong_recipient_erasure_v1(uuid,boolean,text)']) f, unnest(array['anon','authenticated']) r where has_function_privilege(r,f,'execute')`)).toEqual([])
+    expect(await rows(`select r from unnest(array['anon','authenticated']) r where has_table_privilege(r,'public.ediel_wrong_recipient_erasure_settings','select')`)).toEqual([])
+  })
 })
