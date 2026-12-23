@@ -1,7 +1,7 @@
 import { applyPermissionMarketSource } from '@/lib/ediel/permissions/permissionMarketTransition';
 import { queueManualSupplierInformationRequest } from '@/lib/customer-operations/manualSupplierInformationRequest';
 import { validateInfoRequestClosure } from "@/lib/onboarding/infoRequestClosure";
-import { REJECTED_Z01_REASON } from "@/lib/onboarding/rejectedZ01";
+import { isRejectedZ01Request, REJECTED_Z01_REASON } from "@/lib/onboarding/rejectedZ01";
 import { prepareManualServicePermission } from '@/lib/ediel/services/manualPermission';
 import type { EdielMessageRow } from '@/lib/ediel/types';
 import { supabaseService } from "@/lib/supabase/service";
@@ -1327,7 +1327,7 @@ export async function queueCustomerInfoRequestForDispatch(input: {
     companyId,
     requestId: requireUuid(input.requestId, "customer_info_request_id"),
   });
-  if (refused?.status === "negative_aperak") {
+  if (refused && isRejectedZ01Request(refused)) {
     return {
       customerInfoRequest: refused,
       gridOwnerDataRequestId: refused.grid_owner_data_request_id ?? null,

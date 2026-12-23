@@ -4,6 +4,7 @@
 // consumers. These cases do not approve source intake, issuers or whole P-01.
 // SMTP and counterparties are explicitly synthetic external ports.
 // masterplan: AT-Z01L-SUPPLIER, AT-Z01LK-SUPPLIER
+import {spawn} from 'node:child_process'
 import {createHash, randomUUID} from 'node:crypto'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {getEdielMessageById} from '@/lib/ediel/db'
@@ -786,6 +787,31 @@ describe.each(['L', 'LK'] as const)('actual SUPPLIER Z01%s information chain', v
     expect(ownRequest(f, original).status).toBe('negative_aperak')
   })
 
+  // The Z02 owner locks the request before the watch. The refusal must not wait for that lock.
+  it('leaves the watch for the next run when another transaction holds the request', async () => {
+    const {f, original} = await sent(variant)
+    await receiveZ01SupplierReply(f, externalZ01Aperak({source: source(original), ...references(), outcome: 'negative',
+      documentMinute: minute(), error: {ercCode: '40', fieldCode: '107', text: PRODAT_APERAK_APPLICATION_TEXTS['107']}}))
+    const reconcile = () => sql<string>(`BEGIN; SET LOCAL lock_timeout='1s';
+      UPDATE public.ediel_business_expectations SET status='pending',fulfilled_by_message_id=NULL WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(original.originalZ01.id)} AND expected_code='Z02';
+      DO $$ BEGIN PERFORM gridex_business_expectations.reconcile_v1(id) FROM public.ediel_business_expectations WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(original.originalZ01.id)} AND expected_code='Z02'; END $$;
+      SELECT to_jsonb(status) FROM public.ediel_business_expectations WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(original.originalZ01.id)} AND expected_code='Z02'; ROLLBACK;`)
+    const holder = spawn('psql', ['postgresql://postgres:postgres@127.0.0.1:54322/postgres', '-XAtq', '-v', 'ON_ERROR_STOP=1'])
+    const closed = new Promise(resolve => holder.once('close', resolve))
+    try {
+      const locked = new Promise<void>((resolve, reject) => {
+        holder.stdout.on('data', data => {if (String(data).includes('held')) resolve()}); holder.once('error', reject)
+        holder.once('close', () => reject(Error('lock_holder_closed')))
+      })
+      holder.stdin.write(`BEGIN; SELECT 'held' FROM public.customer_info_requests WHERE id=${literal(original.requestId)} AND company_id=${literal(f.companyId)} FOR UPDATE;\n`)
+      await locked
+      expect(reconcile()).toBe('pending')
+    } finally {
+      holder.stdin.end('ROLLBACK;\n'); await closed
+    }
+    expect(reconcile()).toBe('rejected')
+  })
+
   // F02: a late Z02 never revives a refused Z01, neither when it is valid nor when a later gate would refuse it.
   it.each([['valid', false], ['wrong grid area', true]] as const)('a late Z02 (%s) after the refusal applies nothing and leaves the corrected Z01 waiting', async (_label, wrongArea) => {
     const {f, original} = await sent(variant)
@@ -804,12 +830,18 @@ describe.each(['L', 'LK'] as const)('actual SUPPLIER Z01%s information chain', v
     expect(customerState(f)).toEqual(before); expect(tasks()).toBe(1); expect(switchJobs()).toBe(jobs)
     await processInboundEdielMessage({actorUserId: f.actorUserId, edielMessageId: first.id}); expect(tasks()).toBe(1)
 
+    // The address was saved just before, so an automatic job already waits. It sends nothing and does not take over the handler's request.
+    const automatic = await enqueueCustomerDataRequestAutomation({companyId: f.companyId, customerId: f.customerId,
+      siteId: f.siteId, meteringPointId: f.pointId, actorUserId: f.actorUserId, source: 'synthetic_z01_native_saved_site'})
     // The handler's corrected Z01 is a new request with new references. The old answer does not touch it.
     const corrected = await originateZ01SupplierRequest(f, undefined, true)
     expect(corrected.requestId).not.toBe(original.requestId)
     expect(corrected.wire.lineReference).not.toBe(original.wire.lineReference)
     expect(corrected.wire.documentReference).not.toBe(original.wire.documentReference)
     expect(corrected.originalZ01.interchange_reference).not.toBe(original.originalZ01.interchange_reference)
+    expect(sql(`SELECT jsonb_build_object('status',status,'reason',result->>'reason') FROM public.customer_operation_jobs WHERE id=${literal(automatic.id)} AND company_id=${literal(f.companyId)}`))
+      .toEqual({status: 'needs_review', reason: 'negative_aperak'})
+    expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND message_code='Z01'`)).toBe(2)
     const waiting = ownRequest(f, corrected)
     await late(original)
     expect(ownRequest(f, corrected)).toEqual(waiting); expect((await watches(f, corrected))[0].status).toBe('pending')

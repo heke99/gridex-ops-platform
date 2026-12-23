@@ -10,6 +10,7 @@ const port = vi.hoisted(() => ({ createGodr: vi.fn(), prepare: vi.fn() }))
 vi.mock('@/lib/supabase/service', async () => {
   const { memoryTable } = await import('./helpers/r4456MemoryDb')
   return { supabaseService: {
+    auth: { getUser: async () => ({ data: { user: null } }) },
     from: memoryTable(db),
     rpc: async (name: string, input: { p_request: Row; p_company_id: string }) => {
       if (name !== 'gridex_create_customer_info_request_v1') throw Error(`Okänt anrop ${name}`)
@@ -27,12 +28,23 @@ vi.mock('@/lib/ediel/customerInfoEnvironmentResolver', () => ({ resolveCustomerI
 vi.mock('@/lib/customer-operations/customerIntakeOrchestrator', () => ({ evaluateSiteFacilityIdentity: async () => ({ siteExists: true, facilityReady: true }), resumeCustomerIntake: vi.fn() }))
 vi.mock('@/lib/ediel/permissions/permissionMarketTransition', () => ({ applyPermissionMarketSource: vi.fn() }))
 vi.mock('@/lib/ediel/services/manualPermission', () => ({ prepareManualServicePermission: vi.fn() }))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('next/server', async original => ({ ...await original<typeof import('next/server')>(), after: vi.fn() }))
+vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: async () => ({ userId: ACTOR }) }))
+vi.mock('@/lib/tenant/entityGuards', () => ({ assertCustomerSiteTenant: async () => undefined, assertMeteringPointTenant: async () => undefined }))
+vi.mock('@/app/admin/customers/[id]/actions.part-4', () => ({ requireCustomerMutationContext: async () => ({ companyId: OWN }) }))
+vi.mock('@/lib/customer-operations/customerProcessEvents', () => ({ emitCustomerProcessEvent: async () => null }))
+vi.mock('@/lib/customer-operations/customerProcessRouteReadiness', () => ({ evaluateCustomerProcessRouteReadiness: async () => ({ ready: true, blockers: [] }) }))
+vi.mock('@/lib/customer-operations/switchReadiness', () => ({ persistSwitchReadinessSnapshot: async () => undefined,
+  checkSupplierSwitchReadiness: async () => ({ ready: false, blockers: [{ code: 'not_ready', message: 'Inte klart.' }], readinessSnapshot: {}, siteReadiness: { siteId: SITE, customerId: CUSTOMER, issues: [] } }) }))
 vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: async () => null }))
 vi.mock('@/lib/customer-operations/automation.part-1', async original => ({
   ...await original<typeof import('@/lib/customer-operations/automation.part-1')>(),
   resolveCustomerSiteGridOwner: async () => ({ state: 'verified', result: { gridOwnerId: GRID } }),
 }))
 
+import { startAutomaticOnboardingAction } from '@/app/admin/customers/[id]/actions.part-2'
+import { evaluateAndRunNextCustomerStep } from '@/lib/customer-operations/customerProcessNextStepEngine'
 import { enqueueCustomerDataRequestAutomation, type JobRow } from '@/lib/customer-operations/automation.part-1'
 import { processCustomerDataRequest } from '@/lib/customer-operations/automation.part-2'
 import { finalizeStuckZ01GridOwnerDataRequest } from '@/lib/customer-operations/z01Finalizer'
@@ -51,6 +63,7 @@ const rejected = (extra: Row = {}): Row => ({ id: REJECTED, company_id: OWN, cus
   grid_owner_data_request_id: OLD_GODR, outbound_request_id: id(13), ediel_message_id: id(14), operation_id: OPERATION, created_at: '2026-10-05T10:00:00.000Z', updated_at: '2026-10-06T10:00:00.000Z', ...extra })
 const job = (payload: Row = {}) => ({ id: id(40), company_id: OWN, customer_id: CUSTOMER, customer_site_id: SITE, metering_point_id: POINT, created_by: ACTOR, operation_id: id(41), payload }) as unknown as JobRow
 const requests = () => db.rows.customer_info_requests
+const nextStep = () => evaluateAndRunNextCustomerStep({ companyId: OWN, customerId: CUSTOMER, siteId: SITE, trigger: 'facility_data_received', source: 'system', actorUserId: ACTOR })
 const nothingSent = () => { expect(port.createGodr).not.toHaveBeenCalled(); expect(port.prepare).not.toHaveBeenCalled() }
 
 beforeEach(() => {
@@ -116,9 +129,61 @@ describe('automatiken sänder aldrig en ny Z01 efter en avvisning', () => {
     expect(asked.corrected_request_id).toBe(REJECTED)
     nothingSent()
   })
+  // Ett senare ärende som ingen har fått: utkastet avbröts, kundärendet stoppade det, eller det ligger kvar.
+  it.each([
+    ['utkast', { status: 'draft' }], ['avbrutet utkast', { status: 'cancelled' }], ['förberett och avbrutet', { status: 'cancelled', ediel_message_id: id(24) }],
+    ['stoppat före sändning', { status: 'failed', ediel_message_id: id(24) }], ['väntar på fullmakt', { status: 'missing_authorization' }],
+  ])('stoppas: ett nyare ärende som aldrig sändes döljer inte avvisningen (%s)', async (_fall, newer) => {
+    requests().push(rejected({ id: id(22), blocker_code: null, ediel_message_id: null, grid_owner_data_request_id: null, sent_at: null, created_at: '2026-10-06T12:00:00.000Z', ...newer }))
+    expect(await processCustomerDataRequest(job())).toMatchObject({ status: 'needs_review', result: { customer_info_request_id: REJECTED } })
+    expect(await nextStep()).toMatchObject({ decision: 'manual_review', blockers: [{ code: 'negative_aperak' }] })
+    expect(requests()).toHaveLength(2); nothingSent()
+  })
+  it('stoppas: många avbrutna utkast döljer inte avvisningen', async () => {
+    for (let n = 0; n < 30; n += 1) requests().push(rejected({ id: id(500 + n), status: 'cancelled', blocker_code: null, ediel_message_id: null, sent_at: null, created_at: `2026-10-06T12:00:${n + 10}.000Z` }))
+    expect(await processCustomerDataRequest(job())).toMatchObject({ status: 'needs_review' }); nothingSent()
+  })
+  it('stoppas: ett kundärende har stoppat den avvisade begäran', async () => {
+    requests()[0] = rejected({ status: 'cancelled', blocker_reason: 'Stoppat av kundärende.' })
+    expect(await processCustomerDataRequest(job())).toMatchObject({ status: 'needs_review' }); nothingSent()
+  })
+  it.each(['cancelled', 'manual_review_required'])('stoppas: händelsen räcker när ärendet har skrivits över till %s', async status => {
+    requests()[0] = rejected({ status, blocker_code: 'z02_processing_enqueue_failed' })
+    db.rows.customer_info_request_events = [{ company_id: OWN, customer_id: CUSTOMER, customer_info_request_id: REJECTED, event_type: 'z01_negative_aperak' }]
+    expect(await processCustomerDataRequest(job())).toMatchObject({ status: 'needs_review', result: { customer_info_request_id: REJECTED } }); nothingSent()
+    db.rows.customer_info_request_events[0].company_id = OTHER
+    expect(await findLatestRejectedZ01Request({ companyId: OWN, customerId: CUSTOMER, siteId: SITE })).toBeNull()
+  })
+  it('stoppas: kundprocessens nästa steg förbereder inte den avvisade, och ett stängt ärende går vidare utan ny Z01', async () => {
+    const before = structuredClone(requests())
+    expect(await nextStep()).toMatchObject({ decision: 'manual_review', blockers: [{ code: 'negative_aperak' }] })
+    expect(requests()).toEqual(before)
+    requests()[0] = rejected({ status: 'cancelled' })
+    expect(await nextStep()).toMatchObject({ decision: 'wait_for_ack', actionTaken: null })
+    expect(requests()).toHaveLength(1); nothingSent()
+  })
 })
 
 describe('handläggarens nya Z01', () => {
+  it('försvinner inte när anläggningen sparades strax innan, och två klick ger en begäran', async () => {
+    await enqueueCustomerDataRequestAutomation({ companyId: OWN, customerId: CUSTOMER, siteId: SITE, meteringPointId: POINT, actorUserId: ACTOR, source: 'site_saved' })
+    const form = new FormData()
+    for (const [key, value] of [['customer_id', CUSTOMER], ['site_id', SITE], ['metering_point_id', POINT]]) form.set(key, value)
+    expect(await startAutomaticOnboardingAction({} as never, form)).toMatchObject({ ok: true, status: 'started' })
+    await startAutomaticOnboardingAction({} as never, form)
+    const jobs = db.rows.customer_operation_jobs
+    expect(jobs.map(row => (row.payload as Row).corrected_request_id)).toEqual([undefined, REJECTED])
+    // Det automatiska jobbet körs först och sänder inget. Handläggarens jobb ger en ny Z01.
+    expect(await processCustomerDataRequest(jobs[0] as unknown as JobRow)).toMatchObject({ status: 'needs_review' }); nothingSent()
+    expect(await processCustomerDataRequest(jobs[1] as unknown as JobRow)).toMatchObject({ result: { reason: 'z01_prepared_pending_send_guard' } })
+    expect(port.prepare).toHaveBeenCalledTimes(1); expect(requests()).toHaveLength(2)
+  })
+  it('som är förberedd eller sänd ersätter avvisningen, så nästa steg blockeras inte', async () => {
+    for (const newer of [{ status: 'z01_prepared', sent_at: null }, { status: 'waiting_for_z02', sent_at: now }]) {
+      requests().splice(1, 1, rejected({ id: id(23), blocker_code: null, ediel_message_id: id(24), created_at: '2026-10-06T12:00:00.000Z', ...newer }))
+      expect(await findLatestRejectedZ01Request({ companyId: OWN, customerId: CUSTOMER, siteId: SITE, meteringPointId: POINT })).toBeNull()
+    }
+  })
   it('blir ett nytt ärende med nytt meddelande-id, och det avvisade ärendet är oförändrat', async () => {
     const old = structuredClone(requests()[0])
     expect(await processCustomerDataRequest(job({ corrected_request_id: REJECTED }))).toMatchObject({ result: { reason: 'z01_prepared_pending_send_guard' } })
@@ -155,7 +220,7 @@ describe('avgränsning', () => {
     expect(await findLatestRejectedZ01Request({ companyId: OWN, customerId: CUSTOMER, siteId: SITE, meteringPointId: POINT })).toBeNull()
   })
   it('ett nyare besvarat ärende betyder att avvisningen är passerad', async () => {
-    requests().push(rejected({ id: id(21), status: 'ready_for_switch', created_at: '2026-10-06T12:00:00.000Z' }))
+    requests().push(rejected({ id: id(21), status: 'ready_for_switch', blocker_code: null, created_at: '2026-10-06T12:00:00.000Z' }))
     expect(await findLatestRejectedZ01Request({ companyId: OWN, customerId: CUSTOMER, siteId: SITE, meteringPointId: POINT })).toBeNull()
   })
 })

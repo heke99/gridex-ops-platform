@@ -1,5 +1,5 @@
 import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
-import { supabaseService } from '@/lib/supabase/service'
+import { tenantInsert, tenantSelect } from '@/lib/supabase/tenantQuery'
 
 // A Z04 the grid company sent has already started the supply period. A negative receipt
 // that arrives later never moves the switch: a person has to contact the grid company.
@@ -18,9 +18,8 @@ export type SwitchHeldAfterZ04 = {
 
 /** Returns the company's own switch when a Z04 has been carried out on it, otherwise null. */
 export async function readSwitchHeldAfterZ04(companyId: string, switchRequestId: string): Promise<SwitchHeldAfterZ04 | null> {
-  const { data, error } = await supabaseService.from('supplier_switch_requests')
-    .select('id,status,customer_id,site_id,metering_point_id')
-    .eq('company_id', companyId).eq('id', switchRequestId).maybeSingle()
+  const { data, error } = await tenantSelect(companyId, 'supplier_switch_requests', 'id,status,customer_id,site_id,metering_point_id')
+    .eq('id', switchRequestId).maybeSingle()
   if (error) throw new Error('negative_ack_switch_state_required', { cause: error })
   const row = data as { id: string; status: string; customer_id?: string | null; site_id?: string | null; metering_point_id?: string | null } | null
   if (!row || !SWITCH_STATUSES_AFTER_Z04.includes(row.status)) return null
@@ -42,8 +41,8 @@ export async function recordNegativeAckAfterZ04(input: {
   inboundEmailMessageId?: string | null
   actorUserId?: string | null
 }): Promise<void> {
-  const prior = await supabaseService.from('supplier_switch_events').select('id')
-    .eq('company_id', input.companyId).eq('switch_request_id', input.switchRequest.id)
+  const prior = await tenantSelect(input.companyId, 'supplier_switch_events', 'id')
+    .eq('switch_request_id', input.switchRequest.id)
     .eq('event_type', EVENT_TYPE).eq('payload->>ackEdielMessageId', input.ackMessageId).limit(1).maybeSingle()
   if (prior.error) throw new Error('negative_ack_switch_event_required', { cause: prior.error })
   if (prior.data) return
@@ -73,14 +72,13 @@ export async function recordNegativeAckAfterZ04(input: {
 
   // The task writer only logs a failed insert. The event ends every retry, so it waits for the task.
   if (input.switchRequest.customerId) {
-    const saved = await supabaseService.from('customer_operation_tasks').select('id')
-      .eq('company_id', input.companyId).eq('customer_id', input.switchRequest.customerId)
+    const saved = await tenantSelect(input.companyId, 'customer_operation_tasks', 'id')
+      .eq('customer_id', input.switchRequest.customerId)
       .eq('task_type', taskType).contains('metadata', { sourceId }).limit(1).maybeSingle()
     if (saved.error || !saved.data) throw new Error('negative_ack_switch_task_required', { cause: saved.error })
   }
 
-  const event = await supabaseService.from('supplier_switch_events').insert({
-    company_id: input.companyId,
+  const event = await tenantInsert(input.companyId, 'supplier_switch_events', {
     switch_request_id: input.switchRequest.id,
     event_type: EVENT_TYPE,
     event_status: 'warning',
