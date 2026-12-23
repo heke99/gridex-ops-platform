@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { HeldPackagingContrlError, releaseHeldPackagingContrl } from '@/lib/ediel/ack/heldPackagingContrl'
+import { resolveWrongRecipientNotice } from '@/lib/ediel/operations/unattributedNotices'
 import { isUuid } from '@/lib/validation/uuid'
 
 const text = (form: FormData, key: string) => { const value = form.get(key); return typeof value === 'string' ? value.trim() : '' }
@@ -28,4 +29,13 @@ export async function releaseHeldPackagingContrlAction(form: FormData): Promise<
   revalidatePath('/admin/ediel/unresolved')
   revalidatePath('/admin/ediel/outbox')
   redirect(`/admin/ediel/unresolved?status=${ok ? 'ok' : 'error'}&message=${outcome}#hallna-utbyten`)
+}
+
+/** SV.11, IN.09: handläggaren har underrättat avsändaren om att meddelandet kom fel. */
+export async function resolveWrongRecipientNoticeAction(form: FormData): Promise<void> {
+  const operator = await requirePlatformAdminActionAccess()
+  const id = text(form, 'id')
+  if (!isUuid(id)) throw new Error('Uppgiften saknas.')
+  await resolveWrongRecipientNotice({ id, actorUserId: operator.userId })
+  revalidatePath('/admin/ediel/unresolved')
 }

@@ -1,5 +1,9 @@
 import { UNREADABLE_MAIL_ISSUE_TYPE } from '@/lib/inbound-mail/unreadableMailCase'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { unattributedDb } from '@/lib/supabase/tenantDb'
+
+/** SV.11, IN.09: uppgiften att underrätta avsändaren. Databasen skapar den med färdig text i `reason`. */
+export const WRONG_RECIPIENT_NOTICE_ISSUE_TYPE = 'ediel_wrong_recipient_notice'
 
 export type UnattributedNotice = { id: string; environment: string | null; reason: string | null; messageCode: string | null; createdAt: string; dueAt: string | null }
 
@@ -32,12 +36,23 @@ export async function listUnattributedCases(limit = 100): Promise<{ items: Unatt
   const items = data.map((row): UnattributedCase => {
     const named = (row.extracted_identifiers as { inboundEmailMessageId?: unknown } | null)?.inboundEmailMessageId
     return { id: row.id, environment: row.environment, issueType: row.issue_type, createdAt: row.created_at,
-      // Orsaken visas bara för oläsbara mejl. Övriga ärendetyper har tekniska orsakstexter.
-      reason: row.issue_type === UNREADABLE_MAIL_ISSUE_TYPE ? row.reason : null,
+      // Orsaken visas för oläsbara mejl och för uppgiften att underrätta avsändaren. Övriga ärendetyper har tekniska orsakstexter.
+      reason: row.issue_type === UNREADABLE_MAIL_ISSUE_TYPE || row.issue_type === WRONG_RECIPIENT_NOTICE_ISSUE_TYPE ? row.reason : null,
       mailId: row.inbound_email_message_id ?? (typeof named === 'string' ? named : null),
       messageId: row.source_message_id ?? row.ediel_message_id }
   })
   return { items, total: count ?? items.length }
+}
+
+/** Avsändaren är underrättad. Anroparen har redan prövat att användaren är plattformsadministratör.
+ * Bara plattformens egen uppgift träffas. Falskt betyder att den redan var klar eller inte finns. */
+export async function resolveWrongRecipientNotice(input: { id: string; actorUserId: string }): Promise<boolean> {
+  const now = new Date().toISOString()
+  const { data, error } = await unattributedDb().from('ediel_unresolved_items')
+    .update({ status: 'resolved', resolution_status: 'sender_notified', resolved_at: now, resolved_by: input.actorUserId, updated_at: now })
+    .eq('id', input.id).eq('issue_type', WRONG_RECIPIENT_NOTICE_ISSUE_TYPE).in('status', ['open', 'manual_review']).select('id')
+  if (error) throw new Error('wrong_recipient_notice_not_saved')
+  return data?.length === 1
 }
 
 /** Alla öppna ärenden utan bolag, för nyckeltalen. Null betyder att de inte kunde räknas. */

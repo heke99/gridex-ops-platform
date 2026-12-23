@@ -246,7 +246,7 @@ BEGIN
   -- SV.11, IN.09: avsändaren underrättas genast. Uppgiften är plattformens och har färdig text.
   INSERT INTO public.ediel_unresolved_items (id, company_id, source_message_id, inbound_email_message_id, environment, issue_type, severity, status, reason,
     message_family, message_code, raw_sender, raw_receiver, raw_interchange_reference, extracted_identifiers)
-  VALUES (md5('ediel_wrong_recipient_notice:' || m.id::text)::uuid, NULL, m.id, m.inbound_email_message_id, m.environment, 'ediel_wrong_recipient_notice', 'critical', 'open',
+  VALUES (overlay(overlay(md5('ediel_wrong_recipient_notice:' || m.id::text) PLACING '5' FROM 13) PLACING 'a' FROM 17)::uuid, NULL, m.id, m.inbound_email_message_id, m.environment, 'ediel_wrong_recipient_notice', 'critical', 'open',
     'Underrätta avsändaren genast. Färdig text: "Ert PRODAT-meddelande med referens ' || coalesce(u ->> 'interchangeReference', 'okänd') || ' kom till oss '
       || to_char(m.message_received_at AT TIME ZONE 'Europe/Stockholm', 'YYYY-MM-DD "kl." HH24.MI') || '. Mottagaren i meddelandet är ' || receiver_id
       || ', som inte finns hos oss. Vi svarar med negativt APERAK, använder inte innehållet och sänder det inte vidare. Sänd meddelandet till rätt mottagare."',

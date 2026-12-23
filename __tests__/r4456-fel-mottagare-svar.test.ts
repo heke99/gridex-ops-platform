@@ -1,6 +1,7 @@
 // r4456: SV.11, F01, B.Q22, R5.01, PV.01, KQ4, KQ7, IN.01, IN.09, IN.10, VA10
 // Hela kedjan mot verklig SQL (hela schemat i PGlite): brevlådans lagring, tolkningen, den tekniska
 // förvaringen, beslutet i databasen, kvittensmotorn, rutten och utkorgen. Ingenting sänds: nodemailer kastar.
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { PGlite } from '@electric-sql/pglite'
@@ -11,14 +12,23 @@ import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteService
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const COMPANY = id(1), OTHER = id(2), OPERATOR = id(10), OUTSIDER = id(11), MAILBOX = id(20)
-const io = vi.hoisted(() => ({ db: null as unknown as PGlite, fail: '' }))
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite, fail: '', admin: true, plain: null as string | null, boundTo: null as string | null }))
 const delivery = vi.hoisted(() => vi.fn(async () => { throw new Error('external_delivery_forbidden') }))
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: delivery }) } }))
 vi.mock('server-only', () => ({}))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => { if (!io.admin) throw new Error('forbidden'); return { userId: '00000000-0000-4000-8000-000000000010' } } }))
+vi.mock('@/lib/ediel/transport/smime', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/ediel/transport/smime')>()
+  return { ...actual, unpackInboundSmimeIfNeeded: async (input: Parameters<typeof actual.unpackInboundSmimeIfNeeded>[0]) => io.plain === null ? actual.unpackInboundSmimeIfNeeded(input)
+    : { detected: true, decryptedText: io.plain, encryptedPayloadRef: `inbound-smime://${createHash('sha256').update(io.boundTo ?? input.rawEmail ?? '').digest('hex').slice(0, 32)}`,
+      securityStatus: 'decrypted' as const, validationError: null, matchedCertificateId: '00000000-0000-4000-8000-000000000050' } }
+})
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db, { fault: ({ kind, target }) => {
   if (io.fail === `${kind}:${target}`) { io.fail = ''; throw new Error('connection lost') }
 } }) }))
 
+import { resolveWrongRecipientNoticeAction } from '@/app/admin/ediel/unresolved/actions'
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
 import { prodatAperakInvalidPrefix } from '@/lib/ediel/prodat/prodatAperakText'
 import { processInboundEmailMessage } from '@/lib/inbound-mail/edielInboundProcessor'
@@ -90,7 +100,7 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-  io.fail = ''
+  Object.assign(io, { fail: '', admin: true, plain: null, boundTo: null })
   for (const [key, value] of Object.entries({ EDIEL_EMAIL_PROVIDER: 'strato', EMAIL_PROVIDER: 'resend', EDIEL_SMTP_FROM: 'ediel@example.invalid', EDIEL_SMTP_HOST: 'smtp.example.invalid',
     EDIEL_SMTP_PORT: '465', EDIEL_SMTP_USER: 'fixture', EDIEL_SMTP_PASS: 'fixture' })) vi.stubEnv(key, value)
 })
@@ -163,6 +173,47 @@ describe('SV.11 rätt adress, fel juridisk mottagare', () => {
   }, 60_000)
 })
 
+describe('krypterade mejl', () => {
+  const encrypted = 'Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name="smime.p7m"\r\nContent-Transfer-Encoding: base64\r\n\r\nMIIB\r\n'
+  it('besvarar ett krypterat mejl när klartexten är bunden till mejlets byte', async () => {
+    const wire = z04()
+    io.plain = `Content-Type: application/edifact\r\nContent-Transfer-Encoding: base64\r\n\r\n${Buffer.from(wire).toString('base64')}\r\n`
+    await answer(wire, encrypted)
+    expect(await acks()).toHaveLength(1)
+  }, 60_000)
+  it.each(['annat mejl', 'annan klartext'])('inget svar när klartexten hör till %s', async kind => {
+    const wire = z04()
+    io.plain = mimeOf(wire)
+    if (kind === 'annat mejl') io.boundTo = 'ett annat mejl'
+    const mail = await (async () => {
+      if (kind === 'annat mejl') return receive(wire, encrypted)
+      await io.db.exec(`create or replace function public.prov_plain() returns trigger language plpgsql as $f$ begin if new.filename='smime.p7m' then new.raw_text := replace(new.raw_text,'DOC','DOX'); end if; return new; end $f$;
+        create trigger a_prov_plain before insert on inbound_email_attachments for each row execute function public.prov_plain()`)
+      try { return await receive(wire, encrypted) } finally { await io.db.exec('drop trigger a_prov_plain on inbound_email_attachments') }
+    })()
+    expect(mail).toBeTruthy()
+    expect(await rows('select 1 from gridex_unattributed_intake.technical_births')).toEqual([])
+    expect(await acks()).toEqual([])
+    expect((await cases())[0]).toMatchObject({ status: 'open', cause: 'wrong_recipient' })
+  }, 60_000)
+})
+
+describe('uppgiften att underrätta avsändaren', () => {
+  it('avslutas bara av plattformens handläggare och rör inga andra ärenden', async () => {
+    await answer(z04())
+    const [open] = await rows<{ id: string }>(`select id from ediel_unresolved_items where issue_type='ediel_wrong_recipient_notice'`)
+    const [other] = await rows<{ id: string }>(`select id from ediel_unresolved_items where issue_type<>'ediel_wrong_recipient_notice'`)
+    const form = (value: string) => { const data = new FormData(); data.set('id', value); return data }
+    io.admin = false
+    await expect(resolveWrongRecipientNoticeAction(form(open.id))).rejects.toThrow('forbidden')
+    io.admin = true
+    await resolveWrongRecipientNoticeAction(form(other.id))
+    expect((await cases()).map(item => item.status)).toEqual(['open', 'open'])
+    await resolveWrongRecipientNoticeAction(form(open.id))
+    expect(await rows(`select resolution_status, resolved_by from ediel_unresolved_items where status='resolved'`)).toEqual([{ resolution_status: 'sender_notified', resolved_by: OPERATOR }])
+  }, 60_000)
+})
+
 describe('IN.10, VA10 när det inte är fel mottagare', () => {
   it.each([
     ['ett annat av våra bolag har id:t', actorId(OTHER, WRONG)],
@@ -215,10 +266,11 @@ describe('korsbolag', () => {
     expect(await acks()).toHaveLength(1)
     await io.db.exec('begin')
     try {
-      await io.db.exec(`select set_config('request.jwt.claims','{"sub":"${OUTSIDER}","role":"authenticated"}',true); set local role authenticated`)
-      for (const table of ['ediel_messages', 'ediel_outbox', 'ediel_unresolved_items', 'inbound_email_messages']) {
+      await io.db.exec(`select set_config('request.jwt.claims','{"sub":"${OUTSIDER}","role":"authenticated"}',true); set local role authenticated; set local row_security = on`)
+      for (const table of ['ediel_messages', 'ediel_unresolved_items', 'inbound_email_messages']) {
         expect((await io.db.query(`select id from ${table}`)).rows, table).toEqual([])
       }
+      await expect(io.db.query('select id from ediel_outbox')).rejects.toThrow('permission denied')
     } finally { await io.db.exec('rollback') }
     expect(await rows(`select has_function_privilege(r,'public.ediel_decide_prodat_wrong_recipient_v1(uuid,uuid)','execute') ok from unnest(array['anon','authenticated']) r`)).toEqual([{ ok: false }, { ok: false }])
   }, 60_000)
