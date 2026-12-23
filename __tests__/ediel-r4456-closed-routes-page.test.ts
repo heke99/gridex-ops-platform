@@ -9,22 +9,23 @@ const io = vi.hoisted(() => ({
 }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error(`redirect:${url}`) } }))
-vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => {
+vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
+vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: async () => { if (!io.admin) throw new Error('page denied') }, requirePlatformAdminActionAccess: async () => {
   if (!io.admin) throw new Error('action denied')
   return { userId: 'synthetic-admin' }
 } }))
 vi.mock('@/lib/ediel/routeProfileProductionReadiness', () => ({ approveRouteProfileForProduction: io.approve }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string) {
-  const rows = table === 'companies' ? [{ id: 'company-a', name: 'Bolag A' }, { id: 'company-b', name: 'Bolag B' }] : io.routes
+  const rows = table === 'companies' ? [{ id: 'company-a', name: 'Bolag A' }, { id: 'company-b', name: 'Bolag B' }] : table === 'ediel_route_profiles' ? io.routes : []
   const query: Record<string, unknown> = {
     insert: async (row: Record<string, unknown>) => { io.logs.push(row); return { error: io.failLog ? { code: 'PGRST204' } : null } },
-    then: (resolve: (value: unknown) => unknown) => Promise.resolve(io.failRead ? { data: null, error: { code: 'XX000' } } : { data: rows, error: null }).then(resolve),
+    then: (resolve: (value: unknown) => unknown) => Promise.resolve(io.failRead && table === 'ediel_route_profiles' ? { data: null, error: { code: 'XX000' } } : { data: rows, error: null }).then(resolve),
   }
   for (const name of ['select', 'eq', 'or', 'in', 'order', 'limit']) query[name] = (...args: unknown[]) => { io.filters.push([table, name, ...args]); return query }
   return query
 } } }))
 
-import { ClosedRoutes } from '@/app/admin/ediel/route-readiness/ClosedRoutes'
+import Page from '@/app/admin/ediel/route-readiness/page'
 import { approveRouteProfileProductionAction } from '@/app/admin/ediel/route-readiness/actions'
 
 const routeId = '10000000-0000-4000-8000-000000000001'
@@ -36,7 +37,7 @@ const approve = async () => {
   const form = new FormData(); form.set('routeProfileId', routeId)
   return approveRouteProfileProductionAction(form).then(() => '', (error: Error) => error.message)
 }
-const page = async () => { const element = await ClosedRoutes(); return element ? renderToStaticMarkup(element) : null }
+const page = async () => /<section(?:(?!<\/section>)[^])*Stängda produktionsrutter[^]*?<\/section>/.exec(renderToStaticMarkup(await Page({})))?.[0] ?? null
 
 beforeEach(() => {
   Object.assign(io, { admin: true, failRead: false, failLog: false, routes: [], logs: [], filters: [] })
@@ -72,6 +73,7 @@ it('approves as the platform admin and logs the route', async () => {
 it('refuses anyone else before anything is read or changed', async () => {
   io.admin = false
   expect(await approve()).toBe('action denied')
+  await expect(page()).rejects.toThrow('page denied'); expect(io.filters).toEqual([])
   expect(io.approve).not.toHaveBeenCalled(); expect(io.logs).toEqual([])
 })
 it('says why a route stays closed, that a save failed, and that the log is missing', async () => {

@@ -309,7 +309,7 @@ describe('TR.12 the outbox check before the transport', () => {
   })
   it('another fault in the transport of the route is the reason given, and no search is made', async () => {
     const answer = await contract(null, { transport_security_mode: 'unencrypted', encryption_mode: 'none', certificate_required: true })
-    expect(answer.ok).toBe(false); expect(answer.blocker).not.toMatch(/certificate/)
+    expect(answer).toMatchObject({ ok: false, blocker: expect.not.stringMatching(/certificate/) })
     expect(io.search).not.toHaveBeenCalled()
   })
   it('a certificate found in the directory holds the message until it is used', async () => {

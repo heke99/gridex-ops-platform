@@ -14,7 +14,7 @@ import {
   approveFirstProductionSendAction,
   bulkMaterializeOperationalRoutesAction,
 } from './actions'
-import { ClosedRoutes } from './ClosedRoutes'
+import { CLOSED_ROUTES_SHOWN, ClosedRoutes, type ClosedRoute } from './ClosedRoutes'
 
 export const dynamic = 'force-dynamic'
 
@@ -155,6 +155,18 @@ async function loadCompanyRouteReadiness(filters: CompanyRouteFilters) {
     throw result.error
   }
   return (result.data ?? []) as CompanyRouteReadinessRow[]
+}
+
+async function loadClosedRoutes() {
+  const { data, error } = await supabaseService.from('ediel_route_profiles')
+    .select('id,company_id,message_family,message_code,receiver_ediel_id,updated_at,metadata')
+    .eq('environment', 'production').or('is_enabled.is.null,is_enabled.eq.true').or('is_active.is.null,is_active.eq.true')
+    .or('production_mode.eq.disabled,is_production_ready.eq.false')
+    .order('updated_at', { ascending: false }).order('id').limit(CLOSED_ROUTES_SHOWN)
+  const routes = (data ?? []) as ClosedRoute[]
+  const companyIds = [...new Set(routes.flatMap(route => route.company_id ? [route.company_id] : []))]
+  const companies = companyIds.length ? await supabaseService.from('companies').select('id,name').in('id', companyIds) : null
+  return { routes, names: new Map((companies?.data ?? []).map(company => [company.id, company.name])), unreadable: Boolean(error) }
 }
 
 async function loadContacts(actorIds: string[]) {
@@ -318,6 +330,7 @@ export default async function EdielRouteReadinessPage(props: {
 
   const { rows, error } = await loadRouteReadiness()
   const companyRouteRows = await loadCompanyRouteReadiness(filters)
+  const closedRoutes = await loadClosedRoutes()
   const testCompanyRows = companyRouteRows.filter((row) => row.environment === 'test')
   const productionCompanyRows = companyRouteRows.filter((row) => row.environment === 'production')
   const otherCompanyRows = companyRouteRows.filter((row) => row.environment !== 'test' && row.environment !== 'production')
@@ -435,7 +448,7 @@ export default async function EdielRouteReadinessPage(props: {
         </section>
       ) : null}
 
-      <ClosedRoutes />
+      <ClosedRoutes {...closedRoutes} />
 
       {testCompanyRows.length > 0 ? (
         <section className="rounded-2xl border border-sky-200 bg-sky-50 p-4 shadow-sm">

@@ -30,9 +30,9 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
 
 import { saveEdielRouteProfileAction } from '@/app/admin/ediel/routes/actions'
 
-const save = async (values: Record<string, string>) => {
+const save = async (values: Record<string, string | undefined>) => {
   const form = new FormData()
-  for (const [key, value] of Object.entries({ communicationRouteId: ROUTE, environment: 'production', messageFamily: 'UTILTS', isEnabled: 'true', encryptionMode: 'none', ...values })) form.set(key, value)
+  for (const [key, value] of Object.entries({ communicationRouteId: ROUTE, environment: 'production', messageFamily: 'UTILTS', isEnabled: 'true', encryptionMode: 'none', ...values })) if (value !== undefined) form.set(key, value)
   await saveEdielRouteProfileAction(form)
   return io.written[0]
 }
