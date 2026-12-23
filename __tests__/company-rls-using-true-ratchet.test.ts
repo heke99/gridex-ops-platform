@@ -115,6 +115,12 @@ describe('open predicates', () => {
   ])('%s is not open', (predicate) => {
     expect(check.isOpenPredicate(predicate, columns, 'public.t')).toBe(false)
   })
+  // A column name is matched literally: the dot in "a.b" must not stand for any character.
+  it('does not read another name as the column a.b', () => {
+    const dotted = new Set(['a.b'])
+    expect(check.isOpenPredicate('(axb = auth.uid())', dotted, 'public.t')).toBe(true)
+    expect(check.isOpenPredicate('(a.b = auth.uid())', dotted, 'public.t')).toBe(false)
+  })
 })
 
 describe('open company reads', () => {

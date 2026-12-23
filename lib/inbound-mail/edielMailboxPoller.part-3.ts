@@ -146,9 +146,10 @@ export async function runInboundEdielMailEngine(
     ? await listRecentParsedInboundEmailIds(historyMailboxes.map(mailbox => mailbox.id), environment, input.processLimit ?? 50)
     : new Map<string, { mailboxId: string; environment: 'test' | 'production' }>();
   const diagnosticInboundEmailIds = [...new Set([...allInboundEmailMessageIds, ...history.keys()])];
+  const autoProcessErrors: string[] = [];
   const fetchedEdielMessageIds = input.createDiagnosticMessagesForUnresolved
     ? await ensureDiagnosticEdielMessagesForInboundEmails(
-        diagnosticInboundEmailIds, history,
+        diagnosticInboundEmailIds, history, (failure) => autoProcessErrors.push(failure),
       )
     : await listEdielMessageIdsForInboundEmails(allInboundEmailMessageIds);
   // A queue retry can complete even when IMAP returns no (unseen) mail.
@@ -163,7 +164,6 @@ export async function runInboundEdielMailEngine(
   });
   const edielMessageIds = [...new Set([...fetchedEdielMessageIds, ...recoveredAckIds])];
   let autoProcessedEdielMessages = 0;
-  const autoProcessErrors: string[] = [];
   const qualificationReviews: import("./runDurableE66").QualificationReviewCounts = {};
   let deferredE66Requests = 0;
   let e66RequestRetryStatus: InboundEngineRunResult["debug"]["e66RequestRetryStatus"];

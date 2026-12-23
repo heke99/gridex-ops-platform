@@ -1,13 +1,15 @@
-// Lagring av interna regelprövningar (supabase/migrations/20261223200100). Anroparen läser
-// underlaget ur databasen och kör prövningsfunktionen; här sparas underlagets referenser,
-// utfallet och regelutgåvan. Samma prövning två gånger ändrar ingenting.
-import { manifest } from '@/lib/ediel/rulebook/r443'
+// Lagring av interna regelprövningar (supabase/migrations/20261223200100 och 20261226900000).
+// Anroparen läser underlaget ur databasen och kör prövningsfunktionen; här sparas underlagets
+// referenser, utfallet och regelutgåvan. Samma prövning två gånger ändrar ingenting.
+import { activeRuleEdition, ruleManifests, type RuleEdition } from '@/lib/ediel/rulebook/r443'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { isUuid } from '@/lib/validation/uuid'
 
-/** Regelunderlaget som prövningsfunktionerna är byggda på (R44.3, manifestets SHA-256). */
-export const RULE_REVIEW_EDITION = `R44.3:${manifest.slice(0, 16)}`
+/** Så sparas en utgåva i rule_edition: namnet och början av manifestets SHA-256. */
+export const ruleEditionReference = (edition: RuleEdition) => `${edition}:${ruleManifests[edition].slice(0, 16)}`
+/** Den aktiva utgåvan. Databasen ger den bara till nya prövningar; en befintlig behåller sin. */
+export const RULE_REVIEW_EDITION = ruleEditionReference(activeRuleEdition)
 
 export type RuleReviewStatus = 'watch' | 'action_required' | 'observed' | 'late'
 export type RuleReviewRecord = {
