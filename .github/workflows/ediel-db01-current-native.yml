@@ -1855,7 +1855,14 @@ jobs:
            {'path': 'supabase/migrations/20261223800000_complaint_block_review_all_users.sql',
             'sha256': 'd6b5d5916824bba715493b579139278ec08d6c2fab615a948cba47cdd958898a',
             'scope': 'exact nullable municipality_code',
-            'installed_sql_sha256': 'c9590c13fe2a574af5c613cf1e61fdaa4f0ad522d094fec5270bd73ece1ae39e'}]
+            'installed_sql_sha256': 'c9590c13fe2a574af5c613cf1e61fdaa4f0ad522d094fec5270bd73ece1ae39e'},
+           # Protection class read by lib/cis/db-shared.ts and lib/ediel/transport/index.part-2.ts, with the unique
+           # index per class. The functions of the same migration need the gridex_protected_customers register and
+           # are not part of this chain. Outside the writer and guard closures.
+           {'path': 'supabase/migrations/20261226600000_protected_person_across_merged_cards.sql',
+            'sha256': 'd480a4a8421d52973e1d31cd8e9f57c5c1611c6d1edbca6c3851d1d130155f02',
+            'scope': 'exact protection_class column, class constraint and unique index of customer_protected_identities',
+            'installed_sql_sha256': '8efe8b5254133ce43feda1093c1f83f16dd43657f7b2359b9f6384c4161b91d3'}]
 
           # Statements taken verbatim from a dependency: each start is unique, each end is the first one after it.
           dependency_extracts={
@@ -1864,7 +1871,8 @@ jobs:
             'supabase/migrations/20261222200400_customer_disconnection_assessment.sql':[('ALTER TABLE public.customer_disconnection_reviews\n  ADD COLUMN cause','\n\nCREATE TABLE public.customer_payment_demands'),
               ('CREATE INDEX customer_disconnection_reviews_superseded_by_idx','\n\nALTER TABLE public.customer_payment_demands')],
             'supabase/migrations/20261223560000_protected_customer_review_followup.sql':[('CREATE OR REPLACE FUNCTION public.gridex_record_customer_disconnection_review_v1(','\n\nCREATE OR REPLACE FUNCTION public.gridex_record_customer_payment_demand_v1(')],
-            'supabase/migrations/20261223800000_complaint_block_review_all_users.sql':[('ALTER TABLE public.customer_disconnection_reviews ALTER COLUMN municipality_code DROP NOT NULL;','\n\n-- Hindren enligt 9 kap.')]}
+            'supabase/migrations/20261223800000_complaint_block_review_all_users.sql':[('ALTER TABLE public.customer_disconnection_reviews ALTER COLUMN municipality_code DROP NOT NULL;','\n\n-- Hindren enligt 9 kap.')],
+            'supabase/migrations/20261226600000_protected_person_across_merged_cards.sql':[('ALTER TABLE public.customer_protected_identities\n  ADD COLUMN protection_class',"\n\nUPDATE public.permissions SET name = 'Hantera skyddade kunder'")]}
 
           def apply_qualified_dependencies(specs):
               for spec in specs:

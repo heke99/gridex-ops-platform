@@ -668,17 +668,21 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       // The disconnection review (C01/C05) which the national rescission fixture records through the
       // production writer: table, rule column, assessment columns, final writer, nullable municipality.
       '20261222200000', '20261222200100', '20261222200400', '20261223560000', '20261223800000',
+      // The protection class of customer_protected_identities (bounded extract), read by lib/cis/db-shared.ts.
+      '20261226600000',
       'guard-donors', 'provider-status',
     ])
     expect(result.runs).toBe(1)
     expect(result.receipt.current_contrl_source_install?.status).toBe('PASS')
   })
-  it('installs the two bounded prefixes on the preceding capture with the exact ROOT table columns', async () => {
+  it('installs the three bounded prefixes on the preceding capture with the exact ROOT table columns', async () => {
     const workflow = readFileSync('.github/workflows/ediel-db01-current-native.yml', 'utf8')
     const release = readFileSync('supabase/migrations/20261223340000_ediel_held_packaging_contrl_release.sql', 'utf8')
     const binding = readFileSync('supabase/migrations/20261223500000_customer_protected_identity_grid_binding.sql', 'utf8')
+    const protection = readFileSync('supabase/migrations/20261226600000_protected_person_across_merged_cards.sql', 'utf8')
     const prefixes = [release.slice(0, release.indexOf('\nINSERT INTO public.platform_table_classification')),
-      binding.slice(binding.indexOf('ALTER TABLE public.customer_protected_identities\n  ADD COLUMN grid_owner_id'), binding.indexOf('\n-- The existing site flag stops'))]
+      binding.slice(binding.indexOf('ALTER TABLE public.customer_protected_identities\n  ADD COLUMN grid_owner_id'), binding.indexOf('\n-- The existing site flag stops')),
+      protection.slice(protection.indexOf('ALTER TABLE public.customer_protected_identities\n  ADD COLUMN protection_class'), protection.indexOf('\n\nUPDATE public.permissions SET name'))]
       .map((sql) => `BEGIN;\n${sql}\nCOMMIT;`)
     for (const sql of prefixes) expect(workflow).toContain(`'installed_sql_sha256': '${createHash('sha256').update(sql).digest('hex')}'`)
     const tables = ['ediel_packaging_contrl_releases', 'customer_protected_identities']
@@ -710,7 +714,7 @@ values={n.targets[0].id:ast.literal_eval(n.value) for n in tree.body if isinstan
   and getattr(n.targets[0],'id','') in {'current_reader_dependencies','dependency_extracts'}}
 out=[]
 for item in values['current_reader_dependencies']:
-  if item['path'] not in values['dependency_extracts']:continue
+  if item['path'] not in values['dependency_extracts'] or 'customer_protected_identities' in item['scope']:continue
   text=pathlib.Path(item['path']).read_text();parts=[]
   for a,b in values['dependency_extracts'][item['path']]:
     assert text.count(a)==1
