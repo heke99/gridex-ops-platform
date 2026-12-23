@@ -62,8 +62,12 @@ it('SV.07/NY.47: the registered rescission alone, approved by a second person, q
  // 2. The rescission is registered on the contract through the ordinary registration.
  const legalReviewer=nationalNativeOperator(f.companyId,['contracts.write','customers.read']),reviewDay=(actionOn:string)=>recordDisconnectionReview({companyId:f.companyId,customerId:f.customerId,contractId:f.contractId,meteringPointId:f.pointId,
   matter:ground,actionOn,assessedOn:lastDay,source:'SYNTHETIC native review; not a real legal assessment',applicableLawReviewed:true,complaint:'none',resolution:'none',decision:'proceed',actorUserId:legalReviewer})
+ // One review, made on the termination day for the day the mandate starts to apply, covers registration, queueing and sending.
+ // A review for the termination day itself does not cover the rescission.
  await reviewDay(lastDay)
  const termination={companyId:f.companyId,customerContractId:f.contractId,customerId:f.customerId,terminatedAt:clock(),ground,actorUserId:f.actorUserId,kind:'rescission' as const,disconnectionRequested:false}
+ await expect(registerSupplierTerminationWithdrawal({...termination,supplyEndOn:lastDay})).rejects.toThrow('_provning_avser_annan_atgardsdag')
+ await reviewDay(stockholmDateForInstant(effectiveAt))
  await expect(registerSupplierTerminationWithdrawal({...termination,supplyEndOn:null})).rejects.toThrow('supplier_termination_end_required')
  const {taskId}=await registerSupplierTerminationWithdrawal({...termination,supplyEndOn:lastDay})
  // SV.07 and T26 apply from 2027-01-01: before that day no same-day task is opened, but Z08H goes the same way.
@@ -83,7 +87,6 @@ it('SV.07/NY.47: the registered rescission alone, approved by a second person, q
  const approved=await reviewSupplyRescission({companyId:f.companyId,actorUserId:f.reviewer,...review})
  expect(approved.status,JSON.stringify(approved)).toBe('authorized')
  // 4. Z08H is queued and sent the same day with the day after the last supply day in field 211.
- await reviewDay(stockholmDateForInstant(effectiveAt))
  const queued=await prepareAndQueueSupplyRescissionZ08({companyId:f.companyId,actorUserId:f.actorUserId,mandateId:String(approved.mandateId),preferredRouteId:f.routeId})
  expect(queued.status,JSON.stringify(queued)).toBe('queued');if(!('message'in queued))throw Error('registered rescission held')
  expect(queued.message.raw_payload).toContain(`${nextDay.replaceAll('-','')}0000:203`)

@@ -10,9 +10,83 @@ SET statement_timeout = '60s';
 -- 1. Uppsägningens slag och villkoren för hävning
 -- ---------------------------------------------------------------------------
 
--- NY.13: ett anvisat avtal får inte hävas, och efter en begärd frånkoppling ska sex månader ha gått.
+-- Prövningen av klagomål och tvist (C01/C05) för en uppsägning. Den görs på uppsägningsdagen och gäller den dag
+-- åtgärden får verkan: vid hävning dygnet efter sista leveransdagen, samma dag som mandatet för Z08H börjar
+-- gälla, annars uppsägningsdagen. Då räcker en prövning för registrering, köning och sändning samma dag.
+-- Den strängare regeln av de två dagarna gäller. Klagomål, tvist, betalning och ärenden efter prövningen
+-- stoppar som tidigare. Allt utom de två dagarna är oförändrat från 20261223800000.
+CREATE FUNCTION public.gridex_complaint_block_gaps_v2(p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_metering_point_id uuid,
+  p_assessed_on date, p_action_on date, p_matter text) RETURNS text[]
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  v_rule constant text := CASE WHEN greatest(p_assessed_on, p_action_on) < DATE '2027-01-01' THEN 'C01' ELSE 'C05' END;
+  v_count integer;
+  r public.customer_disconnection_reviews%ROWTYPE;
+  v_gaps text[] := '{}';
+BEGIN
+  IF p_company_id IS NULL OR p_customer_id IS NULL OR p_contract_id IS NULL OR p_metering_point_id IS NULL OR p_assessed_on IS NULL OR p_action_on IS NULL THEN
+    RETURN ARRAY[v_rule || '_provning_saknas'];
+  END IF;
+  SELECT count(*) INTO v_count FROM public.customer_disconnection_reviews x
+   WHERE x.company_id = p_company_id AND x.customer_id = p_customer_id AND x.contract_id = p_contract_id
+     AND x.metering_point_id = p_metering_point_id AND x.superseded_at IS NULL;
+  IF v_count = 0 THEN RETURN ARRAY[v_rule || '_provning_saknas']; END IF;
+  IF v_count > 1 THEN RETURN ARRAY['flera_oppna_avbrottsprovningar']; END IF;
+  SELECT * INTO r FROM public.customer_disconnection_reviews x
+   WHERE x.company_id = p_company_id AND x.customer_id = p_customer_id AND x.contract_id = p_contract_id
+     AND x.metering_point_id = p_metering_point_id AND x.superseded_at IS NULL;
+  IF r.action_on IS DISTINCT FROM p_action_on OR r.action_rule IS DISTINCT FROM v_rule THEN
+    RETURN ARRAY[v_rule || '_provning_avser_annan_atgardsdag'];
+  END IF;
+  IF r.assessed_on IS DISTINCT FROM p_assessed_on THEN RETURN ARRAY[v_rule || '_provning_inaktuell']; END IF;
+  IF r.applicable_law_reviewed IS NOT TRUE OR btrim(coalesce(r.source, '')) = '' OR r.created_by IS NULL THEN
+    RETURN ARRAY[v_rule || '_provning_ofullstandig'];
+  END IF;
+  IF r.matter IS DISTINCT FROM p_matter THEN RETURN ARRAY[v_rule || '_provning_avser_annan_omstandighet']; END IF;
+  -- Samma efterhandskontroll som Z08H (lib/customer-legal/disconnectionReview.ts): en status som
+  -- ändrar fordran för avtalet eller utan avtal, eller ett kundärende för kunden som skapats,
+  -- ändrats eller fått en händelse efter prövningen, kräver en ny prövning.
+  IF EXISTS (SELECT 1 FROM public.invoice_export_items i
+      WHERE i.company_id = p_company_id AND i.customer_id = p_customer_id
+        AND (i.customer_contract_id IS NULL OR i.customer_contract_id = p_contract_id) AND i.updated_at > r.created_at
+        AND (i.provider_status IN ('partially_paid', 'paid', 'credited', 'cancelled', 'disputed')
+          OR i.status IN ('cancelled', 'credited', 'disputed')))
+    OR EXISTS (SELECT 1 FROM public.customer_invoices i
+      WHERE i.company_id = p_company_id AND i.customer_id = p_customer_id
+        AND coalesce(i.customer_contract_id, i.contract_id, p_contract_id) = p_contract_id AND i.updated_at > r.created_at
+        AND i.status IN ('paid', 'cancelled', 'credited')) THEN
+    v_gaps := v_gaps || 'betalningsstatus_andrad_efter_provning'::text;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.customer_cases c WHERE c.company_id = p_company_id AND c.customer_id = p_customer_id
+        AND (c.created_at > r.created_at OR c.updated_at > r.created_at))
+    OR EXISTS (SELECT 1 FROM public.customer_case_events e WHERE e.company_id = p_company_id AND e.customer_id = p_customer_id
+        AND e.created_at > r.created_at)
+    OR EXISTS (SELECT 1 FROM public.audit_logs a JOIN public.customer_cases c
+          ON c.company_id = p_company_id AND c.customer_id = p_customer_id AND a.entity_id = c.id::text
+        WHERE a.company_id = p_company_id AND a.entity_type = 'customer_cases' AND a.created_at > r.created_at) THEN
+    v_gaps := v_gaps || 'kundarende_efter_provning'::text;
+  END IF;
+  IF r.complaint = 'unanswered' AND NOT r.complaint_abuse_established THEN v_gaps := v_gaps || (v_rule || '_klagomal_obesvarat'); END IF;
+  IF r.resolution = 'pending' AND NOT r.resolution_abuse_established THEN v_gaps := v_gaps || (v_rule || '_tvistlosning_pagar'); END IF;
+  IF cardinality(v_gaps) = 0 AND r.decision IS DISTINCT FROM 'proceed' THEN v_gaps := ARRAY['manuellt_beslut_saknas']; END IF;
+  RETURN v_gaps;
+END;
+$$;
+
+-- Samma prövning när uppsägningen verkar direkt.
+CREATE OR REPLACE FUNCTION public.gridex_complaint_block_gaps_v1(p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_metering_point_id uuid, p_action_on date, p_matter text) RETURNS text[]
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT public.gridex_complaint_block_gaps_v2(p_company_id, p_customer_id, p_contract_id, p_metering_point_id, p_action_on, p_action_on, p_matter)
+$$;
+
+-- NY.13: ett anvisat avtal får inte hävas, och efter en frånkoppling ska sex månader ha gått. Tiden räknas från den
+-- bekräftade frånkopplingsdagen, inte från begäran. Saknas dagen går det inte att veta, och då stoppas hävningen.
 CREATE FUNCTION public.gridex_rescission_bars_v1(p_company_id uuid, p_customer_id uuid, p_metering_point_id uuid, p_day date,
-  p_disconnection_requested boolean, p_disconnection_requested_on date) RETURNS text[]
+  p_disconnection_requested boolean, p_disconnected_on date) RETURNS text[]
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
@@ -20,8 +94,8 @@ CREATE FUNCTION public.gridex_rescission_bars_v1(p_company_id uuid, p_customer_i
     CASE WHEN EXISTS (SELECT 1 FROM public.customer_supply_periods p WHERE p.company_id = p_company_id AND p.customer_id = p_customer_id
         AND p.metering_point_id = p_metering_point_id AND p.source_process = 'assigned_supply' AND p.source_end_message_id IS NULL
         AND p.status IN ('active','confirmed_by_grid_owner') AND (p.end_date IS NULL OR p.end_date >= p_day)) THEN 'NY13_anvisat_avtal' END,
-    CASE WHEN p_disconnection_requested AND (p_disconnection_requested_on IS NULL
-        OR (p_disconnection_requested_on + interval '6 months')::date > p_day) THEN 'NY13_franskoppling_under_sex_manader' END
+    CASE WHEN p_disconnection_requested AND p_disconnected_on IS NULL THEN 'NY13_franskopplingsdag_saknas'
+      WHEN p_disconnection_requested AND (p_disconnected_on + interval '6 months')::date > p_day THEN 'NY13_franskoppling_under_sex_manader' END
   ], NULL)
 $$;
 
@@ -45,7 +119,7 @@ $$;
 -- Skriver slaget på händelsen och på uppgiften. Prövar villkoren för hävning. Mandatet för Z08H är bundet
 -- till händelsens innehåll, så en rättelse gör att ett redan godkänt mandat slutar gälla.
 CREATE FUNCTION public.gridex_apply_termination_kind_v1(p_company_id uuid, p_event_id uuid, p_kind text, p_supply_end_on date,
-  p_disconnection_requested boolean, p_disconnection_requested_on date, p_actor_user_id uuid, p_at timestamp with time zone) RETURNS public.customer_contract_events
+  p_disconnection_requested boolean, p_disconnected_on date, p_disconnection_source text, p_actor_user_id uuid, p_at timestamp with time zone) RETURNS public.customer_contract_events
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
@@ -53,6 +127,7 @@ DECLARE
   v_event public.customer_contract_events%ROWTYPE;
   v_task public.customer_operation_tasks%ROWTYPE;
   v_today date := (p_at AT TIME ZONE 'Europe/Stockholm')::date;
+  v_source text := nullif(btrim(p_disconnection_source), '');
   v_day date;
   v_bars text[];
   v_facts jsonb;
@@ -72,12 +147,14 @@ BEGIN
     IF p_supply_end_on < greatest(v_today, v_day) THEN
       RAISE EXCEPTION 'supplier_termination_end_in_past' USING ERRCODE = '22023';
     END IF;
-    IF p_disconnection_requested IS NULL OR (p_disconnection_requested AND p_disconnection_requested_on IS NULL)
-       OR (NOT p_disconnection_requested AND p_disconnection_requested_on IS NOT NULL) OR p_disconnection_requested_on > v_today THEN
+    IF p_disconnection_requested IS NULL OR NOT p_disconnection_requested AND (p_disconnected_on IS NOT NULL OR v_source IS NOT NULL) THEN
       RAISE EXCEPTION 'supplier_termination_disconnection_answer_required' USING ERRCODE = '22023';
     END IF;
+    IF p_disconnection_requested AND (p_disconnected_on IS NULL OR p_disconnected_on > v_today OR v_source IS NULL OR length(v_source) > 300) THEN
+      RAISE EXCEPTION 'supplier_termination_disconnection_day_required' USING ERRCODE = '22023';
+    END IF;
     v_bars := public.gridex_rescission_bars_v1(p_company_id, v_event.customer_id, (v_event.metadata ->> 'meteringPointId')::uuid, v_day,
-      p_disconnection_requested, p_disconnection_requested_on);
+      p_disconnection_requested, p_disconnected_on);
     IF cardinality(v_bars) > 0 THEN
       RAISE EXCEPTION 'supplier_termination_blocked:%', array_to_string(v_bars, ',') USING ERRCODE = '23514';
     END IF;
@@ -86,7 +163,8 @@ BEGIN
   END IF;
   v_facts := jsonb_build_object('termination_kind', p_kind, 'supplyEndOn', p_supply_end_on,
     'disconnectionRequested', CASE WHEN p_kind = 'rescission' THEN p_disconnection_requested END,
-    'disconnectionRequestedOn', CASE WHEN p_kind = 'rescission' THEN p_disconnection_requested_on END,
+    'disconnectedOn', CASE WHEN p_kind = 'rescission' THEN p_disconnected_on END,
+    'disconnectionSource', CASE WHEN p_kind = 'rescission' THEN v_source END,
     'terminationKindSetBy', p_actor_user_id, 'terminationKindSetAt', p_at);
   UPDATE public.customer_contract_events e SET metadata = e.metadata || v_facts WHERE e.company_id = p_company_id AND e.id = v_event.id
     RETURNING * INTO v_event;
@@ -116,12 +194,12 @@ BEGIN
 END;
 $$;
 
--- Som v2, med slaget. Högst en uppsägning finns per avtal. En upprepad registrering ändrar inga uppgifter.
+-- Som v2, med slaget och en prövning som räcker hela vägen till Z08H. Högst en uppsägning finns per avtal. En upprepad registrering ändrar inga uppgifter.
 CREATE FUNCTION public.gridex_record_supplier_termination_withdrawal_v3(
   p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_terminated_at timestamp with time zone, p_registered_at timestamp with time zone,
   p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text,
   p_supply_end_on date, p_note text, p_ground text, p_actor_user_id uuid,
-  p_kind text, p_disconnection_requested boolean, p_disconnection_requested_on date) RETURNS jsonb
+  p_kind text, p_disconnection_requested boolean, p_disconnected_on date, p_disconnection_source text) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
@@ -129,6 +207,10 @@ DECLARE
   v_result jsonb;
   v_event public.customer_contract_events%ROWTYPE;
   v_existed boolean;
+  v_point uuid;
+  v_day date;
+  v_action date;
+  v_gaps text[];
 BEGIN
   IF p_company_id IS NULL THEN
     RAISE EXCEPTION 'supplier_termination_company_required' USING ERRCODE = '22023';
@@ -136,15 +218,38 @@ BEGIN
   IF p_kind IS NULL OR p_kind NOT IN ('rescission','other') THEN
     RAISE EXCEPTION 'supplier_termination_kind_required' USING ERRCODE = '22023';
   END IF;
-  PERFORM 1 FROM public.customer_contracts c WHERE c.company_id = p_company_id AND c.id = p_customer_contract_id AND c.customer_id = p_customer_id FOR UPDATE;
+  IF p_ground IS NULL OR p_ground <> btrim(p_ground) OR length(p_ground) NOT BETWEEN 1 AND 64 THEN
+    RAISE EXCEPTION 'supplier_termination_ground_required' USING ERRCODE = '22023';
+  END IF;
+  IF p_terminated_at IS NULL OR NOT isfinite(p_terminated_at) THEN
+    RAISE EXCEPTION 'supplier_termination_invalid_input' USING ERRCODE = '22023';
+  END IF;
+  SELECT c.metering_point_id INTO v_point FROM public.customer_contracts c
+   WHERE c.company_id = p_company_id AND c.id = p_customer_contract_id AND c.customer_id = p_customer_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'supplier_termination_contract_not_in_company' USING ERRCODE = '42501';
+  END IF;
   v_existed := EXISTS (SELECT 1 FROM public.customer_contract_events e WHERE e.company_id = p_company_id
     AND e.customer_contract_id = p_customer_contract_id AND e.event_type = 'supplier_termination_withdrawal');
-  IF NOT v_existed AND p_kind = 'rescission' AND p_supply_end_on < (greatest(p_registered_at, p_terminated_at) AT TIME ZONE 'Europe/Stockholm')::date THEN
-    RAISE EXCEPTION 'supplier_termination_end_in_past' USING ERRCODE = '22023';
+  IF NOT v_existed THEN
+    IF p_kind = 'rescission' AND p_supply_end_on IS NULL THEN
+      RAISE EXCEPTION 'supplier_termination_end_required' USING ERRCODE = '22023';
+    END IF;
+    IF p_kind = 'rescission' AND p_supply_end_on < (greatest(p_registered_at, p_terminated_at) AT TIME ZONE 'Europe/Stockholm')::date THEN
+      RAISE EXCEPTION 'supplier_termination_end_in_past' USING ERRCODE = '22023';
+    END IF;
+    v_day := (p_terminated_at AT TIME ZONE 'Europe/Stockholm')::date;
+    v_action := CASE WHEN p_kind = 'rescission' THEN p_supply_end_on + 1 ELSE v_day END;
+    IF v_point IS NOT NULL THEN
+      v_gaps := public.gridex_complaint_block_gaps_v2(p_company_id, p_customer_id, p_customer_contract_id, v_point, v_day, v_action, p_ground);
+      IF cardinality(v_gaps) > 0 THEN
+        RAISE EXCEPTION 'supplier_termination_blocked:%', array_to_string(v_gaps, ',') USING ERRCODE = '23514';
+      END IF;
+    END IF;
   END IF;
-  -- v2 prövar bolag, avtal, uttag, mätpunkt, tider, frist, klagomål och tvist.
-  v_result := public.gridex_record_supplier_termination_withdrawal_v2(p_company_id, p_customer_contract_id, p_customer_id, p_terminated_at,
-    p_registered_at, p_due_at, p_rule_id, p_edition_hash, p_period_from, p_period_mode, p_supply_end_on, p_note, p_ground, p_actor_user_id);
+  -- v1 prövar uttagsavtal, mätpunkt, tider och frist och skriver händelse och uppgift. Utan mätpunkt vägrar den.
+  v_result := public.gridex_record_supplier_termination_withdrawal_v1(p_company_id, p_customer_contract_id, p_customer_id, p_terminated_at,
+    p_registered_at, p_due_at, p_rule_id, p_edition_hash, p_period_from, p_period_mode, p_supply_end_on, p_note, p_actor_user_id);
   IF v_existed THEN
     IF v_result #>> '{event,metadata,termination_kind}' IS DISTINCT FROM p_kind THEN
       RAISE EXCEPTION 'supplier_termination_other_kind_recorded' USING ERRCODE = '23514';
@@ -152,7 +257,8 @@ BEGIN
     -- En ny registrering ändrar aldrig den gamla. Skiljer sig uppgifterna ska den som registrerar få veta det.
     IF (v_result #>> '{event,metadata,supplyEndOn}')::date IS DISTINCT FROM p_supply_end_on
        OR p_kind = 'rescission' AND ((v_result #>> '{event,metadata,disconnectionRequested}')::boolean IS DISTINCT FROM p_disconnection_requested
-         OR (v_result #>> '{event,metadata,disconnectionRequestedOn}')::date IS DISTINCT FROM p_disconnection_requested_on) THEN
+         OR (v_result #>> '{event,metadata,disconnectedOn}')::date IS DISTINCT FROM p_disconnected_on
+         OR v_result #>> '{event,metadata,disconnectionSource}' IS DISTINCT FROM nullif(btrim(p_disconnection_source), '')) THEN
       RAISE EXCEPTION 'supplier_termination_other_facts_recorded' USING ERRCODE = '23514';
     END IF;
     IF v_result #>> '{event,metadata,ground}' IS DISTINCT FROM p_ground
@@ -161,8 +267,14 @@ BEGIN
     END IF;
     RETURN v_result;
   END IF;
+  UPDATE public.customer_contract_events e
+     SET metadata = e.metadata || jsonb_build_object('ground', p_ground, 'complaintActionOn', v_action,
+       'complaintRule', CASE WHEN greatest(v_day, v_action) < DATE '2027-01-01' THEN 'C01' ELSE 'C05' END,
+       'complaintReviewId', (SELECT r.id FROM public.customer_disconnection_reviews r WHERE r.company_id = p_company_id AND r.customer_id = p_customer_id
+         AND r.contract_id = p_customer_contract_id AND r.metering_point_id = v_point AND r.superseded_at IS NULL))
+   WHERE e.company_id = p_company_id AND e.id = (v_result #>> '{event,id}')::uuid;
   v_event := public.gridex_apply_termination_kind_v1(p_company_id, (v_result #>> '{event,id}')::uuid, p_kind, p_supply_end_on,
-    p_disconnection_requested, p_disconnection_requested_on, p_actor_user_id, p_registered_at);
+    p_disconnection_requested, p_disconnected_on, p_disconnection_source, p_actor_user_id, p_registered_at);
   IF v_result ->> 'taskId' IS NOT NULL THEN
     PERFORM public.gridex_set_termination_notice_responsible_v1(p_company_id, (v_result ->> 'taskId')::uuid);
   END IF;
@@ -176,14 +288,15 @@ $$;
 -- En Z08H som nätföretaget har avvisat hindrar inte. En Z08H som ligger osänd i utkorgen stoppas av rättelsen,
 -- eftersom dess mandat slutar gälla. Låset är samma som sändningen tar, så att de två inte kan korsa varandra.
 CREATE FUNCTION public.gridex_correct_supplier_termination_kind_v1(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_kind text,
-  p_supply_end_on date, p_disconnection_requested boolean, p_disconnection_requested_on date, p_reason text, p_actor_user_id uuid) RETURNS jsonb
+  p_supply_end_on date, p_disconnection_requested boolean, p_disconnected_on date, p_disconnection_source text, p_reason text, p_actor_user_id uuid) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
 DECLARE
   v_before public.customer_contract_events%ROWTYPE;
   v_after public.customer_contract_events%ROWTYPE;
-  v_keys constant text[] := ARRAY['termination_kind','supplyEndOn','disconnectionRequested','disconnectionRequestedOn'];
+  v_keys constant text[] := ARRAY['termination_kind','supplyEndOn','disconnectionRequested','disconnectedOn','disconnectionSource'];
+  v_task uuid;
 BEGIN
   IF p_company_id IS NULL THEN
     RAISE EXCEPTION 'supplier_termination_company_required' USING ERRCODE = '22023';
@@ -220,7 +333,11 @@ BEGIN
   -- Vid annan uppsägning är dagen valfri. Lämnas den tom står den registrerade dagen kvar.
   v_after := public.gridex_apply_termination_kind_v1(p_company_id, v_before.id, p_kind,
     CASE WHEN p_kind = 'other' THEN coalesce(p_supply_end_on, (v_before.metadata ->> 'supplyEndOn')::date) ELSE p_supply_end_on END, p_disconnection_requested,
-    p_disconnection_requested_on, p_actor_user_id, now());
+    p_disconnected_on, p_disconnection_source, p_actor_user_id, now());
+  -- Den som rättar kan inte själv godkänna Z08H och ska därför inte stå som ansvarig för den.
+  SELECT t.id INTO v_task FROM public.customer_operation_tasks t WHERE t.company_id = p_company_id AND t.task_type = 'grid_termination_notice'
+    AND t.metadata ->> 'eventId' = v_before.id::text;
+  PERFORM public.gridex_set_termination_notice_responsible_v1(p_company_id, v_task);
   INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, old_values, new_values, metadata)
   SELECT p_company_id, p_actor_user_id, 'customer_contract_event', v_before.id::text, 'supplier_termination_kind_corrected',
     (SELECT jsonb_object_agg(k, v_before.metadata -> k) FROM unnest(v_keys) k), (SELECT jsonb_object_agg(k, v_after.metadata -> k) FROM unnest(v_keys) k),
@@ -246,23 +363,47 @@ CREATE FUNCTION public.gridex_company_handler_eligible_v1(p_user_id uuid, p_comp
       OR public.gridex_actor_has_company_permission(p_user_id, p_company_id, 'customers.protected_identity.manage'))
 $$;
 
+-- Den som kan stå som ansvarig för en uppsägning. Annan uppsägning: den som får ändra uppgifterna.
+-- Hävning: den som får godkänna underlaget till Z08H, med samma behörigheter som granskningen kräver. Den som
+-- registrerade eller rättade uppsägningen, eller laddade upp det senaste underlaget, får inte godkänna den och räknas inte.
+CREATE FUNCTION public.gridex_termination_handler_eligible_v1(p_user_id uuid, p_task public.customer_operation_tasks) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT CASE WHEN p_user_id IS NULL THEN false
+    WHEN p_task.metadata ->> 'termination_kind' IS DISTINCT FROM 'rescission' THEN
+      public.gridex_company_handler_eligible_v1(p_user_id, p_task.company_id, 'masterdata.write', p_task.customer_id)
+    ELSE public.gridex_company_handler_eligible_v1(p_user_id, p_task.company_id, 'ediel.supply_rescission.review', p_task.customer_id)
+      AND public.gridex_actor_has_company_permission(p_user_id, p_task.company_id, 'communication.write')
+      AND public.gridex_actor_has_company_permission(p_user_id, p_task.company_id, 'contracts.read')
+      AND public.gridex_actor_has_company_permission(p_user_id, p_task.company_id, 'metering.write')
+      AND EXISTS (SELECT 1 FROM public.company_memberships m JOIN auth.users u ON u.id = m.user_id
+        WHERE m.company_id = p_task.company_id AND m.user_id = p_user_id AND m.accepted_at IS NOT NULL
+          AND u.deleted_at IS NULL AND (u.banned_until IS NULL OR u.banned_until <= now()))
+      AND NOT EXISTS (SELECT 1 FROM public.customer_contract_events e WHERE e.company_id = p_task.company_id
+        AND e.id::text = p_task.metadata ->> 'eventId'
+        AND (e.actor_user_id = p_user_id OR e.metadata ->> 'terminationKindSetBy' = p_user_id::text))
+      AND p_user_id IS DISTINCT FROM (SELECT a.submitted_by FROM gridex_supply_rescission.artifacts a WHERE a.company_id = p_task.company_id
+        AND a.scope ->> 'contractId' = p_task.metadata ->> 'contractId' ORDER BY a.archived_at DESC, a.id LIMIT 1) END
+$$;
+
 -- Ansvarig ur en verklig uppgift: handläggaren i avtalets öppna ärende, sedan i kundens, sedan bolagets
--- driftkontakt. Den som registrerade uppsägningen räknas inte. Finns ingen behörig ges ingen rad.
-CREATE FUNCTION public.gridex_termination_notice_responsible_v1(p_company_id uuid, p_customer_id uuid, p_contract_id uuid)
+-- driftkontakt. Finns ingen som får sköta uppgiften ges ingen rad.
+CREATE FUNCTION public.gridex_termination_notice_responsible_v1(p_task public.customer_operation_tasks)
     RETURNS TABLE(user_id uuid, source text)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
   SELECT x.user_id, x.source FROM (
-    SELECT c.assigned_to AS user_id, CASE WHEN c.customer_contract_id = p_contract_id THEN 'contract_case' ELSE 'customer_case' END AS source,
-        CASE WHEN c.customer_contract_id = p_contract_id THEN 1 ELSE 2 END AS rank, c.updated_at, c.id
+    SELECT c.assigned_to AS user_id, CASE WHEN c.customer_contract_id::text = p_task.metadata ->> 'contractId' THEN 'contract_case' ELSE 'customer_case' END AS source,
+        CASE WHEN c.customer_contract_id::text = p_task.metadata ->> 'contractId' THEN 1 ELSE 2 END AS rank, c.updated_at, c.id
       FROM public.customer_cases c
-     WHERE c.company_id = p_company_id AND c.customer_id = p_customer_id AND c.assigned_to IS NOT NULL
+     WHERE c.company_id = p_task.company_id AND c.customer_id = p_task.customer_id AND c.assigned_to IS NOT NULL
        AND c.status NOT IN ('resolved','cancelled','closed')
     UNION ALL
-    SELECT public.gridex_company_operations_contact_user_v1(p_company_id, 'production'), 'operations_contact', 3, NULL, NULL
+    SELECT public.gridex_company_operations_contact_user_v1(p_task.company_id, 'production'), 'operations_contact', 3, NULL, NULL
   ) x
-   WHERE public.gridex_company_handler_eligible_v1(x.user_id, p_company_id, 'masterdata.write', p_customer_id)
+   WHERE public.gridex_termination_handler_eligible_v1(x.user_id, p_task)
    ORDER BY x.rank, x.updated_at DESC, x.id LIMIT 1
 $$;
 
@@ -284,11 +425,11 @@ BEGIN
   RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('taskId', t.id,
       'responsible', CASE WHEN t.assigned_to IS NOT NULL THEN jsonb_build_object('id', t.assigned_to,
         'name', (SELECT coalesce(nullif(btrim(p.full_name), ''), nullif(btrim(p.email), '')) FROM public.user_profiles p WHERE p.id = t.assigned_to),
-        'eligible', public.gridex_company_handler_eligible_v1(t.assigned_to, p_company_id, 'masterdata.write', t.customer_id)) END,
+        'eligible', public.gridex_termination_handler_eligible_v1(t.assigned_to, t)) END,
       'candidates', CASE WHEN v_write THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name) ORDER BY c.name, c.id), '[]'::jsonb)
         FROM (SELECT DISTINCT p.id, coalesce(nullif(btrim(p.full_name), ''), nullif(btrim(p.email), ''), p.id::text) AS name
           FROM public.company_memberships m JOIN public.user_profiles p ON p.id = m.user_id
-         WHERE m.company_id = p_company_id AND public.gridex_company_handler_eligible_v1(p.id, p_company_id, 'masterdata.write', t.customer_id)) c)
+         WHERE m.company_id = p_company_id AND public.gridex_termination_handler_eligible_v1(p.id, t)) c)
         ELSE '[]'::jsonb END)), '[]'::jsonb)
     FROM public.customer_operation_tasks t
    WHERE t.company_id = p_company_id AND t.task_type = 'grid_termination_notice' AND t.id = ANY (p_task_ids)
@@ -316,7 +457,7 @@ BEGIN
   IF v_task.status IN ('done','completed','cancelled') THEN
     RAISE EXCEPTION 'termination_notice_task_closed' USING ERRCODE = '55000';
   END IF;
-  IF NOT public.gridex_company_handler_eligible_v1(p_responsible_user_id, p_company_id, 'masterdata.write', v_task.customer_id) THEN
+  IF NOT public.gridex_termination_handler_eligible_v1(p_responsible_user_id, v_task) THEN
     RAISE EXCEPTION 'termination_notice_responsible_not_allowed' USING ERRCODE = '42501';
   END IF;
   IF v_task.assigned_to IS DISTINCT FROM p_responsible_user_id THEN
@@ -332,22 +473,51 @@ BEGIN
 END;
 $$;
 
--- Uppgiften får en ansvarig när det finns en verklig sådan. Uppsägningen faller aldrig för det:
--- vid fel står uppgiften utan ansvarig, larmet går ändå och en behörig person tilldelar den.
+-- Uppgiften får en ansvarig när det finns en verklig sådan. Vid hävning byts en ansvarig som inte längre får
+-- godkänna, och finns ingen annan står uppgiften utan. Uppsägningen och arkiveringen faller aldrig för det:
+-- vid fel larmas bolagets driftkontakt och larmadressen, och en behörig person tilldelar uppgiften.
 CREATE FUNCTION public.gridex_set_termination_notice_responsible_v1(p_company_id uuid, p_task_id uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
+DECLARE
+  v_task public.customer_operation_tasks%ROWTYPE;
+  v_user uuid;
+  v_source text;
 BEGIN
-  UPDATE public.customer_operation_tasks t
-     SET assigned_to = s.user_id, metadata = t.metadata || jsonb_build_object('responsibleSource', s.source)
-    FROM public.customer_operation_tasks x
-    CROSS JOIN LATERAL public.gridex_termination_notice_responsible_v1(x.company_id, x.customer_id, (x.metadata ->> 'contractId')::uuid) s
-   WHERE x.company_id = p_company_id AND x.id = p_task_id AND t.id = x.id AND t.assigned_to IS NULL;
+  SELECT * INTO v_task FROM public.customer_operation_tasks t WHERE t.company_id = p_company_id AND t.id = p_task_id
+    AND t.task_type = 'grid_termination_notice' AND t.status IN ('open','in_progress','blocked','action_required') FOR UPDATE;
+  IF NOT FOUND OR v_task.assigned_to IS NOT NULL AND (v_task.metadata ->> 'termination_kind' IS DISTINCT FROM 'rescission'
+      OR public.gridex_termination_handler_eligible_v1(v_task.assigned_to, v_task)) THEN
+    RETURN;
+  END IF;
+  SELECT s.user_id, s.source INTO v_user, v_source FROM public.gridex_termination_notice_responsible_v1(v_task) s;
+  IF v_user IS DISTINCT FROM v_task.assigned_to THEN
+    UPDATE public.customer_operation_tasks t
+       SET assigned_to = v_user, metadata = (t.metadata - 'responsibleSource') || jsonb_strip_nulls(jsonb_build_object('responsibleSource', v_source,
+         -- Den nya ansvariga har inte fått något larm. Larmets nyckel följer därför bytet.
+         'responsibleReplacedBy', CASE WHEN v_task.assigned_to IS NOT NULL THEN v_user END))
+     WHERE t.company_id = p_company_id AND t.id = p_task_id;
+  END IF;
 EXCEPTION WHEN OTHERS THEN
   RAISE WARNING 'termination_notice_responsible_not_set: %', SQLSTATE;
 END;
 $$;
+
+-- Den som laddar upp underlaget får inte godkänna det. Var det den ansvariga utses en annan direkt.
+CREATE FUNCTION gridex_supply_rescission.artifact_responsible_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+  PERFORM public.gridex_set_termination_notice_responsible_v1(t.company_id, t.id) FROM public.customer_operation_tasks t
+   WHERE t.company_id = NEW.company_id AND t.task_type = 'grid_termination_notice' AND t.metadata ->> 'contractId' = NEW.scope ->> 'contractId'
+     AND t.metadata ->> 'termination_kind' = 'rescission';
+  RETURN NULL;
+END;
+$$;
+CREATE TRIGGER supply_rescission_artifact_responsible AFTER INSERT ON gridex_supply_rescission.artifacts
+  FOR EACH ROW EXECUTE FUNCTION gridex_supply_rescission.artifact_responsible_v1();
 
 -- ---------------------------------------------------------------------------
 -- 3. Z08H: rätt slag av uppsägning, samma dag och aldrig efter hävningsdagen
@@ -383,12 +553,15 @@ BEGIN
       v_blocks := v_blocks || 'registered_rescission_kind_missing'::text;
     ELSE
       v_bars := public.gridex_rescission_bars_v1(a.company_id, e.customer_id, (a.scope ->> 'pointId')::uuid, (e.happened_at AT TIME ZONE 'Europe/Stockholm')::date,
-        (e.metadata ->> 'disconnectionRequested')::boolean, (e.metadata ->> 'disconnectionRequestedOn')::date);
+        (e.metadata ->> 'disconnectionRequested')::boolean, (e.metadata ->> 'disconnectedOn')::date);
     END IF;
   END IF;
   IF 'NY13_anvisat_avtal' = ANY (v_bars) OR EXISTS (SELECT 1 FROM public.customer_supply_periods p WHERE p.company_id = a.company_id
       AND p.id = (a.scope ->> 'periodId')::uuid AND p.source_process = 'assigned_supply') THEN
     v_blocks := v_blocks || 'registered_rescission_assigned_supply'::text;
+  END IF;
+  IF 'NY13_franskopplingsdag_saknas' = ANY (v_bars) THEN
+    v_blocks := v_blocks || 'registered_rescission_disconnection_day_missing'::text;
   END IF;
   IF 'NY13_franskoppling_under_sex_manader' = ANY (v_bars) THEN
     v_blocks := v_blocks || 'registered_rescission_disconnection_under_six_months'::text;
@@ -653,6 +826,10 @@ BEGIN
   IF p_checked_at IS NULL THEN
     RAISE EXCEPTION 'termination_notice_invalid_input' USING ERRCODE = '22023';
   END IF;
+  -- Behörigheter kan ha ändrats sedan den ansvariga utsågs.
+  PERFORM public.gridex_set_termination_notice_responsible_v1(t.company_id, t.id) FROM public.customer_operation_tasks t
+   WHERE t.task_type = 'grid_termination_notice' AND t.metadata ->> 'termination_kind' = 'rescission'
+     AND t.status IN ('open','in_progress','blocked','action_required') AND NOT public.gridex_termination_handler_eligible_v1(t.assigned_to, t);
   FOR r IN SELECT t.id, t.company_id, t.status, t.metadata, z.*
       FROM public.customer_operation_tasks t
       CROSS JOIN LATERAL gridex_supply_rescission.sent_rescission_v1(t.company_id, t.metadata ->> 'contractId') z
@@ -734,19 +911,28 @@ CREATE INDEX customer_operation_tasks_open_termination_notice_idx ON public.cust
   WHERE task_type = 'grid_termination_notice' AND status IN ('open','in_progress','blocked','action_required');
 
 -- Ett larm per uppgift och läge: direkt, när dagen har passerat, när svaret saknas och när Z08H har avvisats.
+-- Vid hävning är den ansvariga alltid någon som får godkänna. Annars säger larmet att ansvarig saknas, eller att
+-- ingen i bolaget får godkänna.
 CREATE FUNCTION public.gridex_termination_notice_alarms_v1() RETURNS TABLE(event_key text, kind text, company_id uuid, environment text,
   occurred_at timestamp with time zone, due_at timestamp with time zone, link_path text, responsible uuid, critical boolean)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
-  SELECT 'task:' || t.id || ':' || s.state || CASE WHEN s.state = 'rescission_rejected' THEN ':' || (t.metadata ->> 'aperakMessageId') ELSE '' END,
-      'termination_' || s.state, t.company_id, NULL::text, t.created_at, t.due_at, '/admin/operations/lagkrav#uppsagning'::text, t.assigned_to, true
+  SELECT 'task:' || t.id || ':' || s.state || CASE WHEN s.state = 'rescission_rejected' THEN ':' || (t.metadata ->> 'aperakMessageId') ELSE '' END
+        || CASE WHEN s.state LIKE 'rescission%' THEN coalesce(':' || (t.metadata ->> 'responsibleReplacedBy'), '') ELSE '' END,
+      'termination_' || s.state, t.company_id, NULL::text, t.created_at, t.due_at, '/admin/operations/lagkrav#uppsagning'::text, p.responsible, true
     FROM public.customer_operation_tasks t
+    CROSS JOIN LATERAL (SELECT CASE WHEN t.metadata ->> 'termination_kind' IS DISTINCT FROM 'rescission'
+      OR public.gridex_termination_handler_eligible_v1(t.assigned_to, t) THEN t.assigned_to END AS responsible) p
     CROSS JOIN LATERAL (SELECT CASE
       WHEN t.metadata ->> 'termination_kind' IS DISTINCT FROM 'rescission' THEN CASE WHEN t.due_at < now() THEN 'notice_late' ELSE 'notice_today' END
       WHEN t.metadata ->> 'aperakOutcome' = 'negative' THEN 'rescission_rejected'
-      WHEN t.metadata ->> 'z08hSentAt' IS NULL THEN CASE WHEN t.due_at < now() THEN 'rescission_late' ELSE 'rescission_today' END
-      WHEN t.due_at < now() THEN 'rescission_unanswered' END AS state) s
+      WHEN t.metadata ->> 'z08hSentAt' IS NOT NULL THEN CASE WHEN t.due_at < now() THEN 'rescission_unanswered' END
+      WHEN t.due_at < now() THEN 'rescission_late'
+      WHEN p.responsible IS NOT NULL THEN 'rescission_today'
+      WHEN EXISTS (SELECT 1 FROM public.company_memberships m WHERE m.company_id = t.company_id
+        AND public.gridex_termination_handler_eligible_v1(m.user_id, t)) THEN 'rescission_unassigned'
+      ELSE 'rescission_no_approver' END AS state) s
    WHERE t.task_type = 'grid_termination_notice' AND t.status IN ('open','in_progress','blocked','action_required') AND t.company_id IS NOT NULL AND s.state IS NOT NULL
 $$;
 
@@ -778,17 +964,22 @@ CREATE OR REPLACE FUNCTION public.gridex_ops_alarm_mail_queue_v1() RETURNS TABLE
   SELECT * FROM public.gridex_ops_alarm_mail_queue_sources_v1()
   UNION ALL
   -- Bolagets egen uppsägning av ett uttagsavtal: Z08H eller skriftlig anmälan samma dag.
-  -- Mottagaren väljs som för övriga larm: den ansvariga, bolagets driftkontakt, driftens adress.
-  SELECT a.event_key, a.kind, a.company_id, c.name, a.environment, a.occurred_at, a.due_at, a.link_path, a.company_id,
-    coalesce(public.gridex_ops_alarm_staff_email_v1(a.responsible, a.company_id),
-      public.gridex_ops_alarm_staff_email_v1(public.gridex_company_operations_contact_user_v1(a.company_id, coalesce(a.environment, 'production')), a.company_id),
-      s.recipient_email),
+  -- Mottagaren väljs som för övriga larm: den ansvariga, bolagets driftkontakt, driftens adress. En hävning utan
+  -- någon som får godkänna larmar både bolagets driftkontakt och driftens adress.
+  SELECT a.event_key || r.suffix, a.kind, a.company_id, c.name, a.environment, a.occurred_at, a.due_at, a.link_path, a.company_id, r.email,
     coalesce(a.critical, false) OR coalesce(a.due_at <= now() + 2 * public.gridex_ops_alarm_gather_window_v1(), false)
     FROM public.gridex_termination_notice_alarms_v1() a
     JOIN public.companies c ON c.id = a.company_id
     LEFT JOIN public.ops_alarm_mail_settings s ON s.id
-   WHERE NOT EXISTS (SELECT 1 FROM public.ops_alarm_mails m WHERE m.event_key = a.event_key)
+    CROSS JOIN LATERAL (SELECT public.gridex_ops_alarm_staff_email_v1(a.responsible, a.company_id) AS responsible,
+      public.gridex_ops_alarm_staff_email_v1(public.gridex_company_operations_contact_user_v1(a.company_id, coalesce(a.environment, 'production')), a.company_id) AS contact) e
+    CROSS JOIN LATERAL (SELECT '' AS suffix, coalesce(e.responsible, e.contact, s.recipient_email) AS email
+      UNION ALL
+      SELECT ':larmadress', s.recipient_email WHERE a.kind LIKE 'termination\_rescission\_%' AND e.responsible IS NULL
+        AND e.contact IS NOT NULL AND lower(s.recipient_email) <> lower(e.contact)) r
+   WHERE NOT EXISTS (SELECT 1 FROM public.ops_alarm_mails m WHERE m.event_key = a.event_key || r.suffix)
 $$;
+
 
 -- ---------------------------------------------------------------------------
 -- 5. Annan uppsägning: skriftlig anmälan på en godkänd kontaktväg
@@ -840,6 +1031,39 @@ END;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- 6. Underlagen som väntar, så att granskaren hittar dem utan referens
+-- ---------------------------------------------------------------------------
+
+-- Underlag i bolaget som inte är avslagna, inte är sända och vars hävningsdag inte har passerat. Samma läsrätt som
+-- för ett enskilt underlag. En skyddad kunds underlag visas bara för den som har rätten till skyddade kunder.
+CREATE FUNCTION public.ediel_list_waiting_supply_rescissions_v1(p_company_id uuid, p_actor_user_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  v_protected boolean;
+BEGIN
+  IF gridex_supply_rescission.actor_v1(p_company_id, p_actor_user_id, 'read') IS NOT TRUE THEN
+    RAISE EXCEPTION 'supply_rescission_actor_forbidden' USING ERRCODE = '42501';
+  END IF;
+  v_protected := public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'customers.protected_identity.manage');
+  RETURN (SELECT coalesce(jsonb_agg(x.item ORDER BY x.archived_at DESC, x.id), '[]'::jsonb) FROM (
+    SELECT a.id, a.archived_at, jsonb_build_object('artifactId', a.id, 'reference', a.source_reference, 'point', a.scope ->> 'externalPoint',
+        'effectiveAt', a.scope ->> 'effectiveAt', 'archivedAt', a.archived_at, 'own', a.submitted_by = p_actor_user_id,
+        'status', CASE WHEN m.id IS NOT NULL THEN 'approved' WHEN r.id IS NOT NULL THEN 'held' ELSE 'archived' END) AS item
+      FROM gridex_supply_rescission.artifacts a
+      LEFT JOIN gridex_supply_rescission.mandates m ON m.artifact_id = a.id AND m.company_id = a.company_id
+      LEFT JOIN LATERAL (SELECT v.id, v.decision FROM gridex_supply_rescission.reviews v WHERE v.artifact_id = a.id AND v.company_id = a.company_id
+        ORDER BY v.reviewed_at DESC, v.id DESC LIMIT 1) r ON true
+     WHERE a.company_id = p_company_id AND r.decision IS DISTINCT FROM 'rejected'
+       AND gridex_supply_rescission.calendar_cutoff_v1((a.scope ->> 'effectiveAt')::timestamptz, clock_timestamp())
+       AND NOT EXISTS (SELECT 1 FROM gridex_supply_rescission.outbound_operations o WHERE o.company_id = a.company_id AND o.mandate_id = m.id)
+       AND (v_protected OR NOT gridex_protected_customers.is_protected_v1(p_company_id, (a.scope ->> 'customerId')::uuid))
+     ORDER BY a.archived_at DESC, a.id LIMIT 100) x);
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- Behörigheter: bara servern kör kommandona, de interna funktionerna når ingen klient.
 -- ---------------------------------------------------------------------------
 
@@ -848,11 +1072,14 @@ DECLARE
   v_function regprocedure;
 BEGIN
   FOREACH v_function IN ARRAY ARRAY[
+    'public.gridex_complaint_block_gaps_v2(uuid,uuid,uuid,uuid,date,date,text)',
     'public.gridex_rescission_bars_v1(uuid,uuid,uuid,date,boolean,date)',
     'public.gridex_termination_notice_text_v1(public.customer_operation_tasks,text)',
-    'public.gridex_apply_termination_kind_v1(uuid,uuid,text,date,boolean,date,uuid,timestamptz)',
+    'public.gridex_apply_termination_kind_v1(uuid,uuid,text,date,boolean,date,text,uuid,timestamptz)',
     'public.gridex_company_handler_eligible_v1(uuid,uuid,text,uuid)',
-    'public.gridex_termination_notice_responsible_v1(uuid,uuid,uuid)',
+    'public.gridex_termination_handler_eligible_v1(uuid,public.customer_operation_tasks)',
+    'public.gridex_termination_notice_responsible_v1(public.customer_operation_tasks)',
+    'gridex_supply_rescission.artifact_responsible_v1()',
     'public.gridex_set_termination_notice_responsible_v1(uuid,uuid)',
     'public.gridex_ops_alarm_mail_queue_sources_v1()',
     'public.gridex_termination_notice_alarms_v1()',
@@ -863,9 +1090,10 @@ BEGIN
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', v_function);
   END LOOP;
   FOREACH v_function IN ARRAY ARRAY[
-    'public.gridex_record_supplier_termination_withdrawal_v3(uuid,uuid,uuid,timestamptz,timestamptz,timestamptz,text,text,date,text,date,text,text,uuid,text,boolean,date)',
-    'public.gridex_correct_supplier_termination_kind_v1(uuid,uuid,uuid,text,date,boolean,date,text,uuid)',
+    'public.gridex_record_supplier_termination_withdrawal_v3(uuid,uuid,uuid,timestamptz,timestamptz,timestamptz,text,text,date,text,date,text,text,uuid,text,boolean,date,text)',
+    'public.gridex_correct_supplier_termination_kind_v1(uuid,uuid,uuid,text,date,boolean,date,text,text,uuid)',
     'public.gridex_termination_notice_people_v1(uuid,uuid,uuid[])',
+    'public.ediel_list_waiting_supply_rescissions_v1(uuid,uuid)',
     'public.gridex_assign_termination_notice_v1(uuid,uuid,uuid,uuid)',
     'public.ediel_approve_late_supply_rescission_v1(uuid,uuid,uuid,text)',
     'public.gridex_settle_rescission_notices_v1(timestamptz,integer)',
@@ -878,7 +1106,7 @@ BEGIN
 END
 $$;
 
--- De gamla vägarna frågade inte efter slaget och godtog Ediel som kontaktväg.
+-- De gamla vägarna frågade inte efter slaget, prövade klagomål bara för uppsägningsdagen och godtog Ediel som kontaktväg.
 REVOKE EXECUTE ON FUNCTION public.gridex_record_supplier_termination_withdrawal_v2(uuid,uuid,uuid,timestamptz,timestamptz,timestamptz,text,text,date,text,date,text,text,uuid) FROM service_role;
 REVOKE EXECUTE ON FUNCTION public.gridex_complete_termination_grid_notice_v2(uuid,uuid,timestamptz,text,text,text,uuid,timestamptz) FROM service_role;
 

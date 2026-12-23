@@ -8,6 +8,7 @@ import { deflateSync } from 'node:zlib'
 import type { PGlite } from '@electric-sql/pglite'
 import { createFullCanonicalDatabase } from './fullCanonicalSchemaDatabase'
 import { applyForwardMigration } from './forwardMigration'
+import { pgliteServiceClient } from './pgliteServiceClient'
 import { seedTwoTenants } from './twoTenantNativeSql'
 
 export const MIGRATION = '20261226700000_registered_supply_basis.sql'
@@ -192,10 +193,23 @@ export const brpFieldSource = (db: PGlite, t: Tenant, day: string, changes: Reco
 export const revokeBrp = (db: PGlite, t: Tenant, registrationId: string) =>
   must(call(db, 'service_role', 'ediel_revoke_company_brp_v1', { p_company_id: t.company, p_actor_user_id: t.registrar, p_registration_id: registrationId, p_reason: 'Avtalet är uppsagt' }))
 
-/** supabaseService mot samma databas och samma transaktion som provet. Bara databasanrop, inga tabelläsningar. */
-export const serviceBridge = (db: () => PGlite) => ({
+/** Tabelläsningar i provets egen transaktion, en i taget. Sparpunkten tas alltid tillbaka, så inget skrivs. */
+function readBridge(db: () => PGlite) {
+  let last: Promise<unknown> = Promise.resolve()
+  const transaction = (work: (tx: PGlite) => Promise<unknown>) => {
+    const run = last.then(async () => {
+      await db().exec('savepoint registered_read')
+      try { return await work(db()) } finally { await db().exec('rollback to savepoint registered_read; release savepoint registered_read') }
+    })
+    last = run.catch(() => undefined)
+    return run
+  }
+  return pgliteServiceClient(() => ({ transaction }) as unknown as PGlite)
+}
+/** supabaseService mot samma databas och samma transaktion som provet. Tabelläsningar bara när provet begär dem. */
+export const serviceBridge = (db: () => PGlite, reads = false) => ({
   rpc: async (name: string, args: Record<string, unknown>) => call<unknown>(db(), 'service_role', name, args),
-  from: (table: string) => { throw Error(`oväntad tabelläsning ${table}`) },
+  from: reads ? readBridge(db).from : (table: string) => { throw Error(`oväntad tabelläsning ${table}`) },
 })
 
 /** En pågående leverans som en gång anmäldes med Z03. Kedjan bakåt till nätägarens svar är ersatt:
@@ -236,13 +250,13 @@ export async function recordTermination(db: PGlite, t: Tenant, supplyEndOn: stri
   const ground = 'Väsentligt kontraktsbrott'
   await db.exec('set local session_replication_role = replica')
   await db.query(`insert into public.customer_disconnection_reviews(company_id, customer_id, contract_id, metering_point_id, matter, action_on, assessed_on, source, applicable_law_reviewed, complaint, resolution, decision, created_by)
-    select $1, $2, $3, $4, $5, d.day, d.day, 'syntetisk prövning', true, 'none', 'none', 'proceed', $6 from (select (now() at time zone 'Europe/Stockholm')::date as day) d`, [t.company, t.customer, t.contract, t.point, ground, t.registrar])
+    select $1, $2, $3, $4, $5, d.day + $7::int, d.day, 'syntetisk prövning', true, 'none', 'none', 'proceed', $6 from (select (now() at time zone 'Europe/Stockholm')::date as day) d`, [t.company, t.customer, t.contract, t.point, ground, t.registrar, kind === 'rescission' && supplyEndOn ? 1 + Math.round((Date.parse(supplyEndOn) - Date.parse(stockholmDay(0))) / 86_400_000) : 0])
   await db.exec('set local session_replication_role = origin')
   const { at, day } = (await db.query<{ at: string; day: string }>(`select now()::text as at, ((now() at time zone 'Europe/Stockholm')::date)::text as day`)).rows[0]
   return must(call<{ event: { id: string } }>(db, 'service_role', 'gridex_record_supplier_termination_withdrawal_v3', {
     p_company_id: t.company, p_customer_contract_id: t.contract, p_customer_id: t.customer, p_terminated_at: at, p_registered_at: at, p_due_at: at, p_rule_id: 'UPPSAGNING-ANMALAN-FRIST',
     p_edition_hash: 'a'.repeat(64), p_period_from: day, p_period_mode: 'logg', p_supply_end_on: supplyEndOn, p_note: null, p_ground: ground, p_actor_user_id: t.registrar,
-    p_kind: kind, p_disconnection_requested: kind === 'rescission' ? false : null, p_disconnection_requested_on: null }))
+    p_kind: kind, p_disconnection_requested: kind === 'rescission' ? false : null, p_disconnected_on: null, p_disconnection_source: null }))
 }
 
 /** En PDF med texten i en komprimerad ström, så som vanliga program skriver den, eller i klartext. */

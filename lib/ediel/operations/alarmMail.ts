@@ -32,6 +32,8 @@ const TEXT: Readonly<Record<string, string>> = {
   last_resort_urgent_review: 'Ett ärende om sistahandsleverans kräver skyndsam prövning.',
   last_resort_notice: 'En anmälan om sistahandsleverans har kommit in och ska registreras.',
   termination_rescission_today: 'Bolaget har hävt ett elavtal. Z08H ska granskas och sändas till nätföretaget i dag.',
+  termination_rescission_unassigned: 'Bolaget har hävt ett elavtal och Z08H ska sändas till nätföretaget i dag, men ingen ansvarig är utsedd. Utse någon som får godkänna underlaget.',
+  termination_rescission_no_approver: 'Bolaget har hävt ett elavtal och Z08H ska sändas till nätföretaget i dag, men ingen i bolaget får godkänna underlaget. Ge en annan person än den som registrerade hävningen behörigheten.',
   termination_rescission_late: 'Bolaget har hävt ett elavtal men Z08H sändes inte samma dag. Den sänds inte automatiskt. Avgör vad som ska göras.',
   termination_rescission_unanswered: 'Z08H för ett hävt elavtal är sänd men nätföretaget har inte svarat med positivt APERAK.',
   termination_rescission_rejected: 'Nätföretaget har avvisat Z08H för ett hävt elavtal. Rätta underlaget i dag.',

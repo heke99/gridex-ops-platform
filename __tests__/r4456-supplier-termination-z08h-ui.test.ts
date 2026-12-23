@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({
   session: vi.fn(), service: vi.fn(), mandate: vi.fn(), queue: vi.fn(), late: vi.fn(), correct: vi.fn(), event: vi.fn(),
-  required: [] as unknown[], tasks: [] as Array<Record<string, unknown>>, updated: [] as string[],
+  required: [] as unknown[], outbox: [] as Array<{ status: string }>, tasks: [] as Array<Record<string, unknown>>, updated: [] as string[],
 }))
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const COMPANY = id(1), REVIEWER = id(2), ARTIFACT = id(3), MANDATE = id(4), HASH = 'a'.repeat(64)
@@ -29,16 +29,16 @@ vi.mock('@/lib/ediel/core/kernel', () => ({ resolveCanonicalOutboundContext: asy
 vi.mock('@/lib/ediel/core/referenceGenerator', () => ({ generateEdielInterchangeReference: async () => 'I1' }))
 vi.mock('@/lib/ediel/intent/intentEngine', () => ({ createEdielMessageIntent: async () => ({ id: 'intent' }) }))
 vi.mock('@/lib/cis/db', () => ({ createOutboundRequest: async () => ({ id: 'request' }) }))
-vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: () => ({ from: () => { const query: Record<string, unknown> = {}; for (const name of ['select', 'eq', 'limit']) query[name] = () => query; query.returns = async () => ({ data: [], error: null }); return query } }) }))
+vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: () => ({ from: (table: string) => { const query: Record<string, unknown> = {}; for (const name of ['select', 'eq', 'order', 'limit']) query[name] = () => query; query.returns = async () => ({ data: table === 'ediel_outbox' ? io.outbox : [], error: null }); return query } }) }))
 vi.mock('@/lib/ediel/intent/supplyRescissionGateway', () => ({ renderAndQueueSupplyRescission: io.queue }))
 
 import { POST as reviewRoute } from '@/app/api/ediel/supply-rescission-sources/[artifactId]/review/route'
 import { POST as queueRoute } from '@/app/api/ediel/supply-rescission-sources/[artifactId]/queue/route'
-import { disconnectionGapText } from '@/app/admin/ediel/supply-rescission-sources/disconnection-form'
-import { reviewFeedback } from '@/app/admin/ediel/supply-rescission-sources/workspace'
+import { disconnectionGapText, suggestedActionDay } from '@/app/admin/ediel/supply-rescission-sources/disconnection-form'
+import { existingZ08hText, reviewFeedback } from '@/app/admin/ediel/supply-rescission-sources/workspace'
 import { logContractEventAction, saveContractEventAction } from '@/components/admin/customers/contracts/actions'
 import { EditContractForm } from '@/components/admin/customers/contracts/ContractForms'
-import { supplierTerminationRequirements } from '@/components/admin/customers/contracts/SupplierTerminationKindFields'
+import { supplierTerminationRequirements, terminationReviewDayText } from '@/components/admin/customers/contracts/SupplierTerminationKindFields'
 import type { CustomerContractRow } from '@/lib/customer-contracts/types'
 import { registeredBasisText } from '@/lib/ediel/production/registeredBasisText'
 import { syncOperationTasksFromReadiness } from '@/lib/operations/db.part-2'
@@ -55,7 +55,7 @@ beforeEach(() => {
   vi.stubGlobal('React', React)
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-05T17:00:00+01:00') })
   for (const mock of [io.session, io.service, io.mandate, io.queue, io.late, io.correct, io.event]) mock.mockReset()
-  io.required.length = 0; io.tasks = []; io.updated = []
+  io.required.length = 0; io.outbox = []; io.tasks = []; io.updated = []
   io.mandate.mockResolvedValue(basis); io.queue.mockResolvedValue({ status: 'queued' }); io.late.mockResolvedValue(undefined); io.correct.mockResolvedValue(undefined); io.event.mockResolvedValue({ id: 'event' })
 })
 
@@ -99,6 +99,22 @@ describe('Z08H köas när den andra personen godkänner', () => {
   })
 })
 
+describe('en Z08H som redan finns', () => {
+  it.each([
+    ['queued', 'sänds vid nästa försök'], ['prepared', 'sänds vid nästa försök'], ['sent', 'redan sänd'],
+    ['failed', 'sänds inte av sig själv'], ['blocked', 'sänds inte av sig själv'], ['superseded', 'sänds inte av sig själv'], ['delivery_uncertain', 'osäkert'],
+  ])('i läget %s visas rätt besked i båda vägarna', async (status, text) => {
+    io.outbox = [{ status }]
+    io.queue.mockResolvedValue({ status: 'existing', message: { id: id(9) } })
+    io.session.mockResolvedValue({ data: { ...authorized, sourceHash: HASH, scopeHash: HASH, sendBlock: null }, error: null })
+    const reviewed = await (await reviewRoute(post(decision), params)).json()
+    expect(reviewFeedback(reviewed)).toContain(text)
+    const queued = await (await queueRoute(post({}), params)).json()
+    expect(existingZ08hText(queued.outboxStatus)).toContain(text)
+    if (!['queued', 'prepared'].includes(status)) expect(existingZ08hText(status)).not.toContain('nästa försök')
+  })
+})
+
 describe('försenad Z08H', () => {
   const artifact = (changes: Record<string, unknown>) => ({ data: { ...authorized, sourceHash: HASH, scopeHash: HASH, sendBlock: null, ...changes }, error: null })
   const late = artifact({ status: 'held', missing: ['z08h_late_send_requires_reason'], sendBlock: 'z08h_late_send_requires_reason' })
@@ -127,7 +143,7 @@ describe('försenad Z08H', () => {
     for (const body of [{ lateReason: ' ' }, { force: true }]) expect((await queueRoute(post(body), params)).status).toBe(400)
   })
   it('varje hinder har en svensk förklaring', () => {
-    for (const code of ['registered_rescission_kind_missing', 'registered_rescission_other_termination', 'registered_rescission_assigned_supply', 'registered_rescission_disconnection_under_six_months',
+    for (const code of ['registered_rescission_kind_missing', 'registered_rescission_other_termination', 'registered_rescission_assigned_supply', 'registered_rescission_disconnection_under_six_months', 'registered_rescission_disconnection_day_missing',
       'z08h_late_send_requires_reason', 'national_z08h_effective_calendar_day_cutoff_passed', 'z08h_rescission_day_passed']) {
       expect(registeredBasisText([code])).toMatch(/\.$/)
       expect(registeredBasisText([code])).not.toContain('_')
@@ -145,7 +161,7 @@ describe('formuläret för bolagets uppsägning', () => {
   it('frågar efter slaget, hävningsdagen och begärd frånkoppling', () => {
     const contract = { id: 'contract-a', customer_id: 'customer-a', company_id: 'company-a', status: 'active', metadata: {}, price_snapshot: {}, contract_type: 'variable_monthly', energy_direction: 'consumption', green_fee_mode: 'none', vat_rate: 0.25 } as unknown as CustomerContractRow
     const html = renderToStaticMarkup(React.createElement(EditContractForm, { contract, customerId: 'customer-a', siteOptions: [], meteringPointOptions: [] }))
-    for (const name of ['termination_kind', 'supply_end_on', 'disconnection_requested', 'disconnection_requested_on', 'termination_correction_reason']) expect(html).toContain(`name="${name}"`)
+    for (const name of ['termination_kind', 'supply_end_on', 'disconnection_requested', 'disconnected_on', 'disconnection_source', 'termination_correction_reason']) expect(html).toContain(`name="${name}"`)
     expect(html).toContain('Ett produktionsavtal avslutas aldrig med Z08H')
   })
   it('en hävning skickas vidare med hävningsdag och svar om frånkoppling', async () => {
@@ -157,7 +173,9 @@ describe('formuläret för bolagets uppsägning', () => {
     ['utan slag', { ...rescission, termination_kind: '' }, 'Välj om uppsägningen är en hävning'],
     ['utan hävningsdag', { ...rescission, supply_end_on: '' }, 'Ange hävningsdagen'],
     ['utan svar om frånkoppling', { ...rescission, disconnection_requested: '' }, 'Svara på om frånkoppling har begärts'],
-    ['med ja utan dag', { ...rescission, disconnection_requested: 'yes' }, 'Svara på om frånkoppling har begärts'],
+    ['med ja utan dag', { ...rescission, disconnection_requested: 'yes', disconnection_source: 'Besked' }, 'Ange den bekräftade dagen'],
+    ['med ja och dag utan källa', { ...rescission, disconnection_requested: 'yes', disconnected_on: '2026-01-10' }, 'varifrån uppgiften kommer'],
+    ['med nej och en frånkopplingsdag', { ...rescission, disconnected_on: '2026-01-10' }, 'Svara på om frånkoppling har begärts'],
   ])('%s sparas ingenting', async (_name, values, message) => {
     await expect(logContractEventAction(form(values))).rejects.toThrow(message)
     expect(io.event).not.toHaveBeenCalled(); expect(io.correct).not.toHaveBeenCalled()
@@ -175,15 +193,37 @@ describe('formuläret för bolagets uppsägning', () => {
       expect(await saveContractEventAction(form(rescission))).toEqual({ status: 'invalid', message })
     }
   })
+  it('en frånkopplingsdag sparas med sin källa', async () => {
+    await expect(logContractEventAction(form({ ...rescission, disconnection_requested: 'yes', disconnected_on: '2026-01-10', disconnection_source: ' Nätföretagets besked ' }))).resolves.toBeUndefined()
+    expect(io.event).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ disconnection_requested: true, disconnected_on: '2026-01-10', disconnection_source: 'Nätföretagets besked' }) }))
+  })
+  it('säger vilken dag prövningen ska gälla, i båda formulären och i kön', () => {
+    expect(terminationReviewDayText('rescission', '2027-01-20')).toContain('åtgärdsdagen 2027-01-21, dygnet efter sista leveransdagen')
+    expect(terminationReviewDayText('other', '')).toContain('gäller samma dag')
+    expect(suggestedActionDay('rescission', '2027-01-20', '2027-01-05')).toMatchObject({ actionOn: '2027-01-21', text: expect.stringContaining('2027-01-21') })
+    expect(suggestedActionDay('rescission', '', '2027-01-05')).toBeNull()
+    expect(suggestedActionDay('other', '', '2027-01-05')?.actionOn).toBe('2027-01-05')
+    expect(suggestedActionDay('disconnection', '2027-01-20', '2027-01-05')).toBeNull()
+    for (const gap of ['C05_provning_saknas', 'C05_provning_avser_annan_atgardsdag', 'C05_provning_inaktuell'])
+      expect(reviewFeedback({ status: 'authorized', queue: { status: 'held', missing: [gap] } }, '2027-01-20T23:00:00Z')).toContain('2027-01-21')
+  })
+  it.each([
+    ['hävning', rescission, 'C05_provning_avser_annan_atgardsdag', 'Den ska gälla åtgärdsdagen 2027-01-21, dygnet efter sista leveransdagen'],
+    ['hävning utan prövning', rescission, 'C05_provning_saknas', 'saknas för åtgärdsdagen 2027-01-21'],
+    ['annan uppsägning', { termination_kind: 'other' }, 'C05_provning_avser_annan_atgardsdag', 'åtgärdsdagen 2027-01-05.'],
+  ])('stoppet säger vad som saknas och för vilken dag: %s', async (_name, values, gap, text) => {
+    io.event.mockRejectedValue(Error(`supplier_termination_failed:supplier_termination_blocked:${gap}`))
+    await expect(logContractEventAction(form(values as Record<string, string>))).rejects.toThrow(text)
+  })
   it('en rättelse kräver orsak och ändrar den registrerade uppsägningen i stället för att skapa en ny', async () => {
     await logContractEventAction(form({ termination_kind: 'other', termination_correction_reason: 'Fel val', terminated_at: '', termination_ground: '' }))
-    expect(io.correct).toHaveBeenCalledExactlyOnceWith({ companyId: 'company-a', customerContractId: 'contract-a', customerId: 'customer-a', reason: 'Fel val', actorUserId: REVIEWER, kind: 'other', supplyEndOn: null, disconnectionRequested: null, disconnectionRequestedOn: null })
+    expect(io.correct).toHaveBeenCalledExactlyOnceWith({ companyId: 'company-a', customerContractId: 'contract-a', customerId: 'customer-a', reason: 'Fel val', actorUserId: REVIEWER, kind: 'other', supplyEndOn: null, disconnectionRequested: null, disconnectedOn: null, disconnectionSource: null })
     expect(io.event).not.toHaveBeenCalled()
   })
   it('hävning kräver sista leveransdag och svar redan i formuläret, annan uppsägning gör det inte', () => {
-    expect(supplierTerminationRequirements('rescission', '')).toEqual({ supplyEndOn: true, disconnectionRequested: true, disconnectionRequestedOn: false })
-    expect(supplierTerminationRequirements('rescission', 'yes').disconnectionRequestedOn).toBe(true)
-    for (const kind of ['', 'other']) expect(supplierTerminationRequirements(kind, 'yes')).toEqual({ supplyEndOn: false, disconnectionRequested: false, disconnectionRequestedOn: false })
+    expect(supplierTerminationRequirements('rescission', '')).toEqual({ supplyEndOn: true, disconnectionRequested: true, disconnectionDay: false })
+    expect(supplierTerminationRequirements('rescission', 'yes').disconnectionDay).toBe(true)
+    for (const kind of ['', 'other']) expect(supplierTerminationRequirements(kind, 'yes')).toEqual({ supplyEndOn: false, disconnectionRequested: false, disconnectionDay: false })
   })
   it.each([
     ['supplier_termination_other_facts_recorded', 'Inget har ändrats. Rätta den med en orsak till rättelse.'],

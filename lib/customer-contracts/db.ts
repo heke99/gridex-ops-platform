@@ -1324,9 +1324,13 @@ export async function addCustomerContractEvent(input: {
         typeof input.metadata?.disconnection_requested === "boolean"
           ? input.metadata.disconnection_requested
           : null,
-      disconnectionRequestedOn:
-        typeof input.metadata?.disconnection_requested_on === "string"
-          ? input.metadata.disconnection_requested_on
+      disconnectedOn:
+        typeof input.metadata?.disconnected_on === "string"
+          ? input.metadata.disconnected_on
+          : null,
+      disconnectionSource:
+        typeof input.metadata?.disconnection_source === "string"
+          ? input.metadata.disconnection_source
           : null,
       actorUserId: input.actorUserId ?? null,
     });

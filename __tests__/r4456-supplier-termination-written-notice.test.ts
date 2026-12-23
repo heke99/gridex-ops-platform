@@ -164,6 +164,11 @@ describe('annan uppsägning anmäls skriftligt samma dag', { timeout: 60_000 }, 
     await seed(`update customer_operation_tasks set metadata = metadata || '{"termination_kind":"rescission"}'`)
     expect(await receipt(taskId!)).toContain('Uppsägningen är en hävning')
     expect(await page()).not.toContain('name="content"')
+    // Den som registrerade är enda personen med rätt att ändra uppgifterna här, men ingen får godkänna Z08H.
+    expect(await page()).toContain('Ingen i bolaget får godkänna underlaget till Z08H')
+    expect(await page()).not.toContain('produktionsavtal')
+    await seed(`insert into customer_contracts(id,company_id,customer_id,contract_name,energy_direction,status) values ('${id(33)}','${COMPANY}','${CUSTOMER}','Produktion','production','active')`)
+    try { expect(await page()).toContain('Kunden har också ett produktionsavtal. Z08H avslutar inte det.') } finally { await seed(`delete from customer_contracts where id = '${id(33)}'`) }
     await seed(`update customer_operation_tasks set metadata = metadata - 'termination_kind'`)
     expect(await receipt(taskId!)).toContain('saknar uppgift om den är en hävning')
     expect((await task()).status).toBe('open')
@@ -278,13 +283,13 @@ describe('ansvarig och larm', { timeout: 60_000 }, () => {
   })
 
   it('uppsägningen registreras även när ansvarig inte kan utses och larmet inte kan skickas', async () => {
-    await io.db.exec('alter function gridex_termination_notice_responsible_v1(uuid,uuid,uuid) rename to responsible_away')
+    await io.db.exec('alter function gridex_termination_notice_responsible_v1(customer_operation_tasks) rename to responsible_away')
     io.send.mockRejectedValue(new Error('leverantören svarar inte'))
     try {
       expect((await terminate()).result).toBe('created')
       expect(await task()).toMatchObject({ assigned_to: null, status: 'open' })
       await tick()
       expect(await rows(`select count(*)::int n from customer_contract_events where event_type='supplier_termination_withdrawal'`)).toEqual([{ n: 1 }])
-    } finally { await io.db.exec('alter function responsible_away(uuid,uuid,uuid) rename to gridex_termination_notice_responsible_v1') }
+    } finally { await io.db.exec('alter function responsible_away(customer_operation_tasks) rename to gridex_termination_notice_responsible_v1') }
   })
 })

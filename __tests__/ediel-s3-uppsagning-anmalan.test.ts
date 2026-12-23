@@ -152,7 +152,7 @@ beforeAll(async () => {
     await db().exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   // Uppsägningens slag och den skriftliga anmälan. Bevis för sänd Z08H finns inte i det här lilla schemat.
   const sameDay = readFileSync('supabase/migrations/20261227100000_supplier_termination_same_day.sql', 'utf8')
-  for (const name of ['gridex_termination_notice_text_v1', 'gridex_apply_termination_kind_v1', 'gridex_record_supplier_termination_withdrawal_v3',
+  for (const name of ['gridex_complaint_block_gaps_v2', 'gridex_complaint_block_gaps_v1', 'gridex_termination_notice_text_v1', 'gridex_apply_termination_kind_v1', 'gridex_record_supplier_termination_withdrawal_v3',
     'gridex_set_termination_notice_responsible_v1', 'gridex_mark_termination_grid_notice_overdue_v1', 'gridex_complete_termination_grid_notice_v3']) {
     const from = sameDay.search(new RegExp(`CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(`))
     if (from < 0) throw Error(name)
@@ -301,7 +301,7 @@ describe('R10: uppsägning lördag 23.50 som registreras efter midnatt', () => {
       p_terminated_at: R10.terminatedAt, p_registered_at: R10.registeredAt, p_due_at: plan.dueAt, p_rule_id: plan.ruleId,
       p_edition_hash: plan.editionHash, p_period_from: plan.periodFrom, p_period_mode: plan.lage,
       p_supply_end_on: null, p_note: null, p_ground: GROUND, p_actor_user_id: actor,
-      p_kind: 'other', p_disconnection_requested: null, p_disconnection_requested_on: null,
+      p_kind: 'other', p_disconnection_requested: null, p_disconnected_on: null, p_disconnection_source: null,
     })
     expect(result.error?.message).toMatch(/supplier_termination_invalid_input/)
     expect(await tasks()).toEqual([])

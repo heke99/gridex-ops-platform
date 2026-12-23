@@ -79,6 +79,12 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
     companyId: access.companyId, actorUserId: access.userId, taskIds: terminations.map((task) => task.id),
   }).catch(() => null)
 
+  // PM.11, NY.15: Z08H gäller bara förbrukning. Kundens produktionsavtal måste avslutas för sig.
+  const rescinded = [...new Set(terminations.filter((task) => textOf(task.metadata, 'termination_kind') === 'rescission').map((task) => task.customer_id).filter((id): id is string => !!id))]
+  const { data: productionRows } = rescinded.length ? await db.from('customer_contracts').select('id,customer_id').eq('company_id', access.companyId)
+    .eq('energy_direction', 'production').in('status', ['signed', 'active']).in('customer_id', rescinded) : { data: [] }
+  const production = (productionRows ?? []) as Array<{ id: string; customer_id: string }>
+
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <AdminHeader title="Lagkrav mot kund och nät" subtitle="Leverantörens uppsägningar och kvartalsinformation till kunder med anvisat avtal." />
@@ -96,9 +102,9 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
           (12 kap. 12 § elmarknadslagen). Kundens egen uppsägning hanteras inte här.
         </p>
         <ul className="list-disc space-y-1 pl-5 text-sm">
-          <li><strong>Hävning:</strong> Z08H sänds samma dag. En annan person än den som registrerade hävningen granskar underlaget. Uppgiften stängs när nätföretaget har svarat med positivt APERAK.</li>
-          <li><strong>Annan uppsägning:</strong> anmäl den skriftligt till nätföretaget samma dag. Spara tid, mottagare och innehåll. Ett internt köbesked räcker inte.</li>
-          <li>Uppgiften ska ha en ansvarig. Systemet utser handläggaren i kundens öppna ärende eller bolagets driftkontakt och skickar ett larm. Saknas ansvarig går larmet till bolagets driftkontakt, annars till larmadressen.</li>
+          <li><strong>Hävning:</strong> från den 1 januari 2027 sänds Z08H samma dag. En annan person än den som registrerade hävningen och den som laddade upp underlaget granskar det. Uppgiften stängs när nätföretaget har svarat med positivt APERAK.</li>
+          <li><strong>Annan uppsägning:</strong> från den 1 januari 2027 anmäls den skriftligt till nätföretaget samma dag. Spara tid, mottagare och innehåll. Ett internt köbesked räcker inte.</li>
+          <li>Uppgiften ska ha en ansvarig. Systemet utser handläggaren i kundens öppna ärende eller bolagets driftkontakt och skickar ett larm. Vid hävning utses bara den som får godkänna underlaget. Finns ingen sådan går larmet till både bolagets driftkontakt och larmadressen. Vid annan uppsägning går det till driftkontakten, annars till larmadressen.</li>
           <li>Är mottagaren eller kontaktvägen oklar: ta upp det genast. Vänta inte till nästa dag.</li>
         </ul>
         <p className="text-sm text-slate-700">
@@ -159,12 +165,17 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
                 </label>
                 <button type="submit" className="rounded border border-slate-900 px-4 py-2">Spara ansvarig</button>
               </form>
-            ) : <p className="mt-2 text-sm text-slate-700">Ingen i bolaget kan väljas som ansvarig. Ge en person rätt behörighet först.</p> : null}
+            ) : <p className="mt-2 text-sm text-slate-700">{kind === 'rescission' ? 'Ingen i bolaget får godkänna underlaget till Z08H. Ge en annan person än den som registrerade hävningen eller laddade upp underlaget den behörigheten.' : 'Ingen i bolaget kan väljas som ansvarig. Ge en person rätt behörighet först.'}</p> : null}
             {kind === 'rescission' && (
               <p className="mt-2 text-sm">
                 <Link href="/admin/ediel/supply-rescission-sources" className="font-semibold text-emerald-800 underline">Granska underlaget och sänd Z08H</Link>
               </p>
             )}
+            {kind === 'rescission' && production.filter((contract) => contract.customer_id === task.customer_id).map((contract) => (
+              <p key={contract.id} className="mt-2 text-sm">
+                Kunden har också ett produktionsavtal. Z08H avslutar inte det. {canOpenCustomer ? <Link href={`/admin/customers/${contract.customer_id}#contract-${contract.id}`} className="font-semibold text-emerald-800 underline">Öppna produktionsavtalet</Link> : 'Be någon med rätt till kundkortet att hantera det.'}
+              </p>
+            ))}
             {canWrite && !withTime && (
               <p className="mt-2 text-sm text-slate-700">Uppgiften saknar uppsägningstid. Registrera leverantörens uppsägning på avtalet och eskalera.</p>
             )}

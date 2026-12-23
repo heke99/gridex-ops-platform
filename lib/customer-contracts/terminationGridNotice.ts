@@ -18,13 +18,15 @@ export const SUPPLIER_TERMINATION_WITHDRAWAL_EVENT = 'supplier_termination_withd
 /** Hävning anmäls med Z08H, annan uppsägning skriftligt till nätföretaget. */
 export const SUPPLIER_TERMINATION_KINDS = ['rescission', 'other'] as const
 export type SupplierTerminationKind = (typeof SUPPLIER_TERMINATION_KINDS)[number]
-/** NY.13: vid hävning anges om frånkoppling har begärts, och i så fall vilken dag. */
+/** NY.13: vid hävning anges om frånkoppling har begärts, och i så fall den bekräftade frånkopplingsdagen med källa. */
 export type SupplierTerminationFacts = {
   kind: SupplierTerminationKind | null
   /** Sista leveransdagen. Vid hävning är det hävningsdagen, och den krävs. */
   supplyEndOn?: string | null
   disconnectionRequested?: boolean | null
-  disconnectionRequestedOn?: string | null
+  /** Den bekräftade dagen då anläggningen kopplades från, och varifrån uppgiften kommer. Sex månader räknas från den. */
+  disconnectedOn?: string | null
+  disconnectionSource?: string | null
 }
 /** Typer av kontaktväg som kan godkännas för ett enskilt nätföretag. */
 export const TERMINATION_NOTICE_CHANNEL_TYPES = ['email', 'portal', 'other'] as const
@@ -113,7 +115,8 @@ export async function registerSupplierTerminationWithdrawal(input: {
   note?: string | null
   /**
    * C01/C05: den omständighet som uppsägningen grundas på (ellagen 9 kap. 23 c §,
-   * elmarknadslagen 12 kap. 25 §). Databasen kräver en prövning av just den.
+   * elmarknadslagen 12 kap. 25 §). Databasen kräver en prövning av just den,
+   * gjord på uppsägningsdagen och för åtgärdsdagen (vid hävning dygnet efter sista leveransdagen).
    */
   ground: string
   actorUserId: string | null
@@ -145,7 +148,8 @@ export async function registerSupplierTerminationWithdrawal(input: {
     p_actor_user_id: input.actorUserId,
     p_kind: input.kind,
     p_disconnection_requested: input.disconnectionRequested ?? null,
-    p_disconnection_requested_on: input.disconnectionRequestedOn ?? null,
+    p_disconnected_on: input.disconnectedOn ?? null,
+    p_disconnection_source: input.disconnectionSource ?? null,
   })
   if (error) throw new Error(`supplier_termination_failed:${error.message ?? 'okänt fel'}`)
   const row = (data ?? {}) as { result?: unknown; event?: CustomerContractEventRow; taskId?: string | null }
@@ -170,7 +174,7 @@ export async function correctSupplierTerminationKind(input: {
   const { error } = await rpc('gridex_correct_supplier_termination_kind_v1', {
     p_company_id: input.companyId, p_customer_contract_id: input.customerContractId, p_customer_id: input.customerId, p_kind: input.kind,
     p_supply_end_on: input.supplyEndOn ?? null, p_disconnection_requested: input.disconnectionRequested ?? null,
-    p_disconnection_requested_on: input.disconnectionRequestedOn ?? null, p_reason: input.reason, p_actor_user_id: input.actorUserId,
+    p_disconnected_on: input.disconnectedOn ?? null, p_disconnection_source: input.disconnectionSource ?? null, p_reason: input.reason, p_actor_user_id: input.actorUserId,
   })
   if (error) throw new Error(`supplier_termination_failed:${error.message ?? 'okänt fel'}`)
 }

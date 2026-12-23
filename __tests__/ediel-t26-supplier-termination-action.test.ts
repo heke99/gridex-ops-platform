@@ -113,7 +113,7 @@ describe('registrering av leverantörens uppsägning av uttagsavtal', () => {
     expect(error?.message).toContain('tvistlösning utanför domstol')
     io.error = Error('supplier_termination_failed:supplier_termination_blocked:C01_provning_saknas')
     await expect(logContractEventAction(form({ event_type: 'supplier_termination_withdrawal', terminated_at: '2027-01-04T09:00', termination_ground: 'G' })))
-      .rejects.toThrow('Registrera dagens prövning')
+      .rejects.toThrow('saknas för åtgärdsdagen 2027-01-04')
   }, 30_000)
 
   it('formuläret erbjuder leverantörens uppsägning med datum och klockslag', () => {

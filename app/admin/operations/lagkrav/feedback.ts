@@ -17,7 +17,7 @@ export const NOTICE_WITHOUT_TERMINATION = 'Uppgiften saknar uppsägningstid och 
 
 export const ASSIGN_FAILURE = 'Ansvarig kunde inte sparas. Läs sidan på nytt innan du försöker igen.'
 export const ASSIGN_CHOOSE = 'Välj en person.'
-const ASSIGN_NOT_ALLOWED = 'Personen kan inte väljas. Ansvarig måste vara aktiv i bolaget och få ändra uppgifterna. För en skyddad kund krävs också rätten till skyddade kunder.'
+const ASSIGN_NOT_ALLOWED = 'Personen kan inte väljas. Ansvarig måste vara aktiv i bolaget och få ändra uppgifterna. Vid hävning måste personen få godkänna underlaget till Z08H, och kan inte vara den som registrerade eller rättade hävningen eller laddade upp underlaget. För en skyddad kund krävs också rätten till skyddade kunder.'
 const ASSIGN_CLOSED = 'Uppgiften är redan stängd.'
 
 const ASSIGN_REFUSALS: ReadonlyArray<readonly [string, string]> = [

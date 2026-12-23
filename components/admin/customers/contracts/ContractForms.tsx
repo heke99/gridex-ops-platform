@@ -986,7 +986,7 @@ export function EditContractForm({
           </legend>
           <p className="text-sm text-slate-600 md:col-span-3">
             Gäller bara när vi som leverantör säger upp avtalet. Ange när uppsägningen faktiskt gjordes; registreringstiden sparas separat.
-            Hävning anmäls till nätföretaget med Z08H samma dag. Annan uppsägning anmäls skriftligt till nätföretaget samma dag. Båda följs upp under Lagkrav.
+            Från den 1 januari 2027 anmäls hävning till nätföretaget med Z08H samma dag, och annan uppsägning skriftligt samma dag. Båda följs upp under Lagkrav.
             Det här gäller förbrukning. Ett produktionsavtal avslutas aldrig med Z08H, utan med nätföretagets Z05L eller egen Z09D.
           </p>
           <SupplierTerminationKindFields className={inputClassName()} />
@@ -1022,11 +1022,11 @@ export function EditContractForm({
             Lämna uppsägningstid, omständighet och notering tomma. De gamla uppgifterna står kvar i loggen. När Z08H har sänts går det inte att rätta.
           </p>
           <p className="text-sm text-slate-600 md:col-span-3">
-            Har frånkoppling begärts måste det ha gått minst sex månader innan avtalet hävs. Ett anvisat avtal får inte hävas.
+            Har anläggningen kopplats från måste det ha gått minst sex månader från frånkopplingsdagen innan avtalet hävs. Ett anvisat avtal får inte hävas.
           </p>
           <p className="text-sm text-slate-600 md:col-span-3">
             Avtalet får inte sägas upp på en omständighet som är föremål för ett obesvarat klagomål eller tvistlösning utanför domstol.
-            Registrera prövningen av omständigheten samma dag under Hävningsunderlag; ange samma omständighet här.
+            Registrera prövningen av omständigheten på uppsägningsdagen under Hävningsunderlag, innan du sparar här. Ange samma omständighet på båda ställena.
           </p>
         </fieldset>
 

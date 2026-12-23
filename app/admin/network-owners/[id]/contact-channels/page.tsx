@@ -161,7 +161,7 @@ export default async function GridOwnerContactChannelsPage({ params, searchParam
         <section aria-labelledby="t26-kanaler" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 id="t26-kanaler" className="text-base font-bold text-slate-950">Kontaktväg för skriftlig anmälan av uppsägning</h3>
           <p className="mt-1 text-sm text-slate-600">
-            När en leverantör säger upp ett uttagsavtal på annat sätt än genom hävning anmäls det skriftligt till nätföretaget samma dag.
+            Från den 1 januari 2027: när en leverantör säger upp ett uttagsavtal på annat sätt än genom hävning anmäls det skriftligt till nätföretaget samma dag.
             Registrera en kontaktväg som nätföretaget uttryckligen har godkänt, och ange var beviset finns. Den gäller bara det här nätföretaget och bara
             anmälningar som görs efter godkännandet. Ett internt köbesked kan aldrig godkännas. Hävning anmäls med Z08H och behöver ingen kontaktväg här.
           </p>

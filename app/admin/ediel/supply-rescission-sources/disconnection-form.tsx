@@ -6,9 +6,13 @@
 // som kontrollerar behörighet och bolag och skriver granskningsloggen. Ett ja/nej-val som
 // lämnas obesvarat skickas inte, så ingenting antas till kundens nackdel eller fördel.
 import { useState, type FormEvent } from 'react'
+import { rescissionActionDay, reviewDayText } from '@/lib/customer-legal/complaintReviewDay'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { REVIEW_CHANGE_TEXT } from '@/lib/customer-legal/reviewChangeText'
 
-export type DisconnectionChoice = { key: string; customerId: string; contractId: string; meteringPointId: string; label: string }
+export type DisconnectionChoice = { key: string; customerId: string; contractId: string; meteringPointId: string; label: string
+  /** Sista leveransdag i den hävning som redan är registrerad på avtalet. */
+  supplyEndOn?: string | null }
 export type DisconnectionKind = 'review' | 'payment_demand' | 'payment_demand_service'
 
 const control = 'mt-1 w-full rounded border border-gray-400 bg-white p-2 text-black disabled:bg-gray-100'
@@ -70,9 +74,9 @@ const GAP_TEXT: [RegExp, string][] = [
   [/kundarende_efter_provning/, REVIEW_CHANGE_TEXT.kundarende_efter_provning],
   [/efterhandskontroll_kunde_inte_lasas/, 'Fakturor och kundärenden efter prövningen kunde inte läsas. Avbrottet hålls.'],
 ]
-/** Klartext för avbrottsprövningens luckor i kön. Tom när ingen lucka gäller prövningen. */
-export function disconnectionGapText(missing: string[]): string {
-  return [...new Set(missing.flatMap(m => GAP_TEXT.filter(([pattern]) => pattern.test(m)).map(([, text]) => text)))].join(' ')
+/** Klartext för avbrottsprövningens luckor i kön, med åtgärdsdagen när den är känd. Tom när ingen lucka gäller prövningen. */
+export function disconnectionGapText(missing: string[], actionOn?: string): string {
+  return [...new Set(missing.flatMap(m => (actionOn && reviewDayText(m, { actionOn, assessed: 'i dag', rescission: true })) || GAP_TEXT.filter(([pattern]) => pattern.test(m)).map(([, text]) => text)))].join(' ')
 }
 
 function YesNo({ name, label }: { name: string; label: string }) {
@@ -86,9 +90,35 @@ function Text({ name, label, max }: { name: string; label: string; max: number }
   return <label className="block">{label}<input aria-label={label} name={name} required maxLength={max} className={control}/></label>
 }
 
+export type ReviewSubject = 'rescission' | 'other' | 'disconnection'
+/** Åtgärdsdagen som prövningen ska gälla, och varför. null när uppgifter saknas. */
+export function suggestedActionDay(subject: string, supplyEndOn: string, assessedOn: string): { actionOn: string; text: string } | null {
+  if (subject === 'rescission') {
+    const actionOn = rescissionActionDay(supplyEndOn)
+    return actionOn ? { actionOn, text: `Prövningen gäller åtgärdsdagen ${actionOn}, dygnet efter sista leveransdagen. Då börjar hävningen gälla.` } : null
+  }
+  return subject === 'other' && assessedOn ? { actionOn: assessedOn, text: `Prövningen gäller åtgärdsdagen ${assessedOn}, dagen då avtalet sägs upp.` } : null
+}
+
+/** Dagarna för prövningen. Formuläret räknar ut åtgärdsdagen vid hävning och annan uppsägning. */
+function ReviewDays({ supplyEndOn }: { supplyEndOn: string }) {
+  const [subject, setSubject] = useState<ReviewSubject>('rescission'), [lastDay, setLastDay] = useState(supplyEndOn), [assessedOn, setAssessedOn] = useState(() => currentStockholmCalendarDate())
+  const suggested = suggestedActionDay(subject, lastDay, assessedOn)
+  return <>
+    <label className="block">Prövningen gäller<select aria-label="Prövningen gäller" value={subject} onChange={event => setSubject(event.target.value as ReviewSubject)} className={control}>
+      <option value="rescission">Hävning av avtalet (Z08H)</option><option value="other">Annan uppsägning av avtalet</option><option value="disconnection">Avbrott på en annan dag</option></select></label>
+    <label className="block">Prövningsdag<input aria-label="Prövningsdag" type="date" name="assessedOn" required value={assessedOn} onChange={event => setAssessedOn(event.target.value)} className={control}/></label>
+    {subject === 'rescission' && <label className="block">Sista leveransdag<input aria-label="Sista leveransdag" type="date" required value={lastDay} onChange={event => setLastDay(event.target.value)} className={control}/></label>}
+    {subject === 'disconnection' ? <Day name="actionOn" label="Åtgärdsdag" required/> : <>
+      <input type="hidden" name="actionOn" value={suggested?.actionOn ?? ''}/>
+      <p role="status">{suggested?.text ?? 'Fyll i sista leveransdagen. Då visas vilken dag prövningen gäller.'}</p>
+    </>}
+  </>
+}
+
 export default function DisconnectionAssessmentForms({ choices }: { choices: DisconnectionChoice[] }) {
   const [busy, setBusy] = useState(false), [feedback, setFeedback] = useState('')
-  const [cause, setCause] = useState('')
+  const [cause, setCause] = useState(''), [reviewScope, setReviewScope] = useState(choices[0]?.key ?? '')
   async function submit(kind: DisconnectionKind, event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -107,14 +137,15 @@ export default function DisconnectionAssessmentForms({ choices }: { choices: Dis
     <option value="">Välj anläggning</option>{choices.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
   return <section aria-labelledby="disconnection-title" className="space-y-6" aria-busy={busy}>
     <h2 id="disconnection-title" className="text-xl font-semibold">Prövning före avbrott eller uppsägning</h2>
-    <p>Prövningen görs samma dag som åtgärden och gäller kunden, avtalet och anläggningen. Klagomål och tvistlösning prövas för alla kunder, även företag, före begäran om avbrott och före leverantörens uppsägning. Bedömningen, betalningsuppmaningen och socialnämnden gäller konsumenter. Kön går vidare först när alla villkor är styrkta och du uttryckligen har beslutat att gå vidare.</p>
+    <p>Prövningen görs samma dag som uppsägningen eller begäran om avbrott och gäller kunden, avtalet och anläggningen. Vid hävning räcker en prövning för både registreringen av uppsägningen och Z08H samma dag. Klagomål och tvistlösning prövas för alla kunder, även företag, före begäran om avbrott och före leverantörens uppsägning. Bedömningen, betalningsuppmaningen och socialnämnden gäller konsumenter. Kön går vidare först när alla villkor är styrkta och du uttryckligen har beslutat att gå vidare.</p>
     <p role="status" aria-live="polite" className="break-words">{feedback}</p>
     <form onSubmit={event => void submit('review', event)} className="space-y-3">
       <h3 className="text-lg font-semibold">Prövning och bedömning</h3>
-      {scope}
+      <label className="block">Kund, avtal och anläggning<select aria-label="Kund, avtal och anläggning" name="scope" required value={reviewScope} onChange={event => setReviewScope(event.target.value)} className={control}>
+        <option value="">Välj anläggning</option>{choices.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
+      <ReviewDays key={reviewScope} supplyEndOn={choices.find(c => c.key === reviewScope)?.supplyEndOn ?? ''}/>
       <Text name="matter" label="Omständighet: betalningsuppmaningens eller ärendets referens" max={64}/>
       <label className="block">Kommunkod (konsument)<input aria-label="Kommunkod (konsument)" name="municipalityCode" pattern="\d{4}" inputMode="numeric" className={control}/></label>
-      <Day name="actionOn" label="Åtgärdsdag" required/><Day name="assessedOn" label="Prövningsdag" required/>
       <Text name="source" label="Underlag för prövningen" max={300}/>
       <YesNo name="applicableLawReviewed" label="Tillämplig lag är prövad"/>
       <label className="block">Klagomål<select aria-label="Klagomål" name="complaint" required defaultValue="" className={control}><option value="" disabled>Välj</option><option value="none">Inget klagomål</option><option value="answered">Besvarat</option><option value="unanswered">Obesvarat</option></select></label>
