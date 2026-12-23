@@ -40,6 +40,13 @@ const productLines = new Map<string, string | null>([
   ['S307', '7331507000051'], ...['S398', 'S399', 'S402', 'S403'].map(code => [code, null] as const),
 ])
 
+/** The product a series names in the list, with its own process type and its identity in LIN. */
+export function listedS05Product(series: string): { product: string; process: string | null; line: string | null } | null {
+  const product = productCodes.get(series)
+  return product ? { product, process: processTypes.get(product) ?? null,
+    line: productLines.has(product) ? productLines.get(product)! : '8716867000030' } : null
+}
+
 /** The unexpected series in the original. S05 still has to be compared with the agreement. */
 export function unexpectedReceivedProducts(raw: string, code: 'S05' | 'E31'): ReceivedProductFinding[] {
   const { headers, transactions, una } = observeUtiltsFieldScopes(raw)
@@ -74,7 +81,7 @@ export function unexpectedReceivedProducts(raw: string, code: 'S05' | 'E31'): Re
 }
 
 /** Transactions that this company already accepted from the same message keep their answer. Null when they cannot be read. */
-async function alreadyAccepted(message: EdielMessageRow): Promise<Set<string> | null> {
+export async function alreadyAccepted(message: EdielMessageRow): Promise<Set<string> | null> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const { data, error } = await tenantSelect(message.company_id!, 'ediel_ack_transaction_results', 'source_transaction_id')

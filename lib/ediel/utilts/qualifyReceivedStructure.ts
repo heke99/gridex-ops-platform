@@ -1,5 +1,6 @@
 import { settlementRecipientReview } from './settlementRecipientReview'
-import { reviewReceivedProducts, type ReceivedProductFinding, type ReceivedProductReason } from './receivedProductReview'
+import { alreadyAccepted, reviewReceivedProducts, type ReceivedProductFinding, type ReceivedProductReason } from './receivedProductReview'
+import { storableAreaTransactions } from './settlementAreaIdentity'
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { observeUtiltsFieldScopes } from './fieldMatrixOccurrences'
 import { resolveUtiltsFieldConditions } from './fieldMatrixConditions'
@@ -25,6 +26,8 @@ export type ReceivedStructureQualification={
   manualReviewReason?: 'E16' | 'E33' | ReceivedProductReason
   productReview?: { reason: ReceivedProductReason; transactions: ReceivedProductFinding[] }
   answersUnread?: boolean
+  /** S05 and E31 series that the database cannot store for a grid area. */
+  areaReview?: { text: string; transactionIds: string[] }
   evidence:{version:1;owner:'received-structure-comparison-v1'|'regulating-object-ownership-v1';status:'not_applicable'|'evaluated';
     cutoffAt:string|null;snapshotId:string|null;readsetHash:string|null;comparisons:StructuralComparison[]}
 }
@@ -103,6 +106,31 @@ function qualifiedL359AreaTransactions(message:EdielMessageRow,policy:CanonicalE
   return found
 }
 
+const AREA_REVIEW='Nätområde, produkt, period eller upplösning kan inte fastställas säkert. Kontrollera serien och bevaka kvittensfristen.'
+
+/** Hold only the accepted S05 and E31 series whose area the database cannot store exactly.
+ * One such series would otherwise roll back the whole message, without an answer or a case. */
+async function holdUnstorableAreas(message:EdielMessageRow,code:'S05'|'E31',runtime:UtiltsRuntimeResult):Promise<{runtime:UtiltsRuntimeResult;held:string[];answersUnread?:boolean}>{
+  const accepted=runtime.transactionDispositions.filter(item=>item.disposition==='accepted')
+  if(!accepted.length||!runtime.validation.syntaxOk)return {runtime,held:[]}
+  const linked=[message.customer_id,message.site_id,message.metering_point_id].some(id=>id!=null)
+  const storable=linked?new Set<string>():storableAreaTransactions(message.raw_payload??'',code)
+  const unstorable=accepted.filter(item=>!storable.has(item.transactionId)).map(item=>item.transactionId)
+  if(!unstorable.length||!message.company_id)return {runtime,held:[]}
+  // An answer that is already saved is never replaced here.
+  const saved=await alreadyAccepted(message),held=unstorable.filter(id=>!saved?.has(id))
+  if(!held.length)return {runtime,held}
+  const dispositions=runtime.transactionDispositions.map(item=>item.disposition==='accepted'&&held.includes(item.transactionId)
+    ?{...item,disposition:'internal_review' as const,responseType:'none' as const,issueCodes:[...item.issueCodes,'UTILTS_STRUCTURE_UNAVAILABLE']}:item)
+  const text=`${AREA_REVIEW} Transaktion: ${held.join(', ')}.`
+  return {held,answersUnread:saved===null,runtime:{...runtime,transactionDispositions:dispositions,
+    validation:{...runtime.validation,ok:false,classification:runtime.validation.classification==='accepted'?'internal_review':runtime.validation.classification,
+      issues:[...runtime.validation.issues,...held.map(transactionId=>({severity:'warning' as const,kind:'functional' as const,
+        code:'UTILTS_STRUCTURE_UNAVAILABLE',title:'Områdesserien kan inte sparas',description:AREA_REVIEW,referenceNumber:transactionId,lineItemReference:transactionId}))]},
+    ackPlan:{...runtime.ackPlan,reason:runtime.validation.classification==='accepted'?text:runtime.ackPlan.reason,
+      ...(dispositions.every(item=>item.disposition==='internal_review')?{shouldSendAperak:false,aperakOutcome:null}:{})}}}
+}
+
 /** The only active comparison boundary: it obtains its OWN immutable service
  * snapshot and immediately applies the result to the current invocation. There
  * is no parameter for cached/serialized approvals or caller-supplied readsets.
@@ -137,10 +165,16 @@ async function qualifyReceivedUtiltsStructureCore(input:{message:EdielMessageRow
     } }
   }
   const productReview = await reviewReceivedProducts(message, code, runtime)
+  const area = code === 'S05' || code === 'E31' ? await holdUnstorableAreas(message, code, productReview?.runtime ?? runtime) : undefined
+  if (area?.held.length) result.evidence = { ...result.evidence, status: 'evaluated', comparisons: area.held.map(transactionId => ({
+    transactionId, status: 'unavailable', reason: 'utilts_consumption_identity_unsupported', codes: [], selected: [] })) }
+  const areaReview = area?.held.length ? { text: `${AREA_REVIEW} Transaktion: ${area.held.join(', ')}.`, transactionIds: area.held } : undefined
   if (productReview) {
     const { runtime: held, answersUnread, ...review } = productReview
-    return { ...result, hasInternalReview: true, manualReviewReason: review.reason, productReview: review, answersUnread, runtime: held }
+    return { ...result, hasInternalReview: true, manualReviewReason: review.reason, productReview: review, answersUnread: answersUnread || area?.answersUnread, runtime: area?.runtime ?? held,
+      ...(areaReview ? { areaReview } : {}) }
   }
+  if (area && areaReview) return { ...result, hasInternalReview: true, answersUnread: area.answersUnread, runtime: area.runtime, areaReview }
   // U 25-A-4 requires LOC+172 for E72 (UF-request-209-63) and
   // S02 (UF-planning-209-51), including empty nonbilling observations. Other
   // profiles below permit LOC+175, but a valid field

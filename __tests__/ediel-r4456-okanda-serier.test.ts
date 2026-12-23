@@ -51,7 +51,7 @@ const BRP = '55555555-5555-4555-8555-555555555501'
 const PIA = {
   '5031': ['Z58', 'Z51', 'Z88', 'Z55', 'Z01'], M346Q: ['Z04', 'Z51', 'Z02', 'Z54', 'Z05'], L359: ['Z04', 'U46', 'Z02', 'Z58', 'Z05'],
   L562Q: ['Z04', 'U90', 'Z04', 'Z54', 'Z05'],
-  L917: ['Z04', 'U85', 'Z06', 'Z58', 'Z04'], L633Q: ['Z01', 'U65', 'Z06', 'Z54', 'Z04'], M908: ['Z04', 'Z79', 'Z04', 'Z55', 'Z04'],
+  L917: ['Z04', 'U85', 'Z06', 'Z58', 'Z04'], L918: ['Z04', 'Z86', 'Z05', 'Z58', 'Z04'], U917: ['Z04', 'U85', 'Z04', 'Z58', 'Z04'], U918: ['Z04', 'Z86', 'Z04', 'Z58', 'Z04'], L633Q: ['Z01', 'U65', 'Z06', 'Z54', 'Z04'], M908: ['Z04', 'Z79', 'Z04', 'Z55', 'Z04'],
   S195: ['Z51', 'Z24', 'Z14', 'Z55', 'Z05'],
   // Not in the product list at all.
   OKAND: ['Z04', 'X99', 'Z02', 'Z58', 'Z05'],
@@ -293,6 +293,7 @@ describe('SV.05: S05 med okänd produkt går till handläggare', () => {
     expect(io.rpc.mock.calls.filter(([name]) => name === 'gridex_finalize_utilts_transaction_ack_v1').map(([, args]) => args.p_transaction_id)).toEqual(['KNOWN'])
     expect(result).toMatchObject({ internalReviewRequired: true, manualReviewReason: 'S05_PRODUCT' })
     expect(warnings()).toHaveLength(1)
+    expect(warnings()[0]).toMatchObject({ company_id: utiltsOwnerCompany, ediel_message_id: message.id })
     expect(String(warnings()[0].message)).toContain('UNKNOWN')
     // The known series keeps its answer in the stored plan too.
     expect(message.validation_report).toMatchObject({ utiltsRuntime: { ackPlan: { shouldSendAperak: true, aperakOutcome: 'positive' } } })
@@ -341,8 +342,45 @@ describe('SV.06, R5.16: E31 per kvart eller dygn går till handläggare', () => 
     expect(acks).toEqual([CONTRL, APERAK])
   })
 
-  it('rör inte den avräkningsansvariges serier', async () => {
-    expectApproved(await run(receipt('E31', '23-DDX-E31-T', [e31('ONE', 'L633Q', QUARTER)], { role: 'DDX' })), 'ONE')
+  // The settlement party's series is not an SV.06 case, but the database cannot store it: it rolled the whole message back.
+  it('håller den avräkningsansvariges serie i stället för att låta databasen stoppa meddelandet', async () => {
+    const { result, rows, acks } = await run(receipt('E31', '23-DDX-E31-T', [e31('ONE', 'L633Q', QUARTER)], { role: 'DDX' }))
+    expect(rows).toMatchObject([held('ONE', 'UTILTS_STRUCTURE_UNAVAILABLE')])
+    expect(result).toMatchObject({ internalReviewRequired: true })
+    expect(acks).toEqual([CONTRL])
+    expect(warnings()).toMatchObject([{ company_id: utiltsOwnerCompany, message: expect.stringContaining('Nätområde, produkt, period eller upplösning kan inte fastställas säkert.') }])
+  })
+
+  it('godkänner L918 och håller U917 i samma meddelande', async () => {
+    const loss = e31('LOSS', 'L918', MONTH).filter(segment => !segment.startsWith('NAD+DDK'))
+    const { rows, acks } = await run(receipt('E31', E31, [loss, e31('ONE', 'L917', MONTH), e31('TOTAL', 'U917', MONTH).filter(segment => !segment.startsWith('NAD+DDQ'))]))
+    expect(rows).toMatchObject([approved('LOSS'), approved('ONE'), held('TOTAL', 'UTILTS_STRUCTURE_UNAVAILABLE')])
+    expect(acks).toEqual([CONTRL, APERAK, APERAK])
+    // One warning in the receiving company, and it names only the held series.
+    expect(warnings()).toMatchObject([{ company_id: utiltsOwnerCompany, message: expect.stringMatching(/kan inte fastställas säkert\..*Transaktion: TOTAL\.$/) }])
+  })
+
+  it('nämner varje hållen serie i en enda varning när ett S05 blandar godkänd, okänd produkt och kundens mätpunkt', async () => {
+    const message = receipt('S05', S05, [s05('GOOD', 'M346Q'), s05('UNKNOWN', 'L562Q'), s05('POINT', 'M346Q').flatMap((segment, i) => i ? [segment] : [segment, 'LOC+172+735999260731000007::9'])])
+    for (let i = 0; i < 2; i++) {
+      const { rows, acks } = await run(message)
+      expect(rows).toMatchObject([approved('GOOD'), held('UNKNOWN', 'S05_PRODUCT'), held('POINT', 'UTILTS_STRUCTURE_UNAVAILABLE')])
+      if (!i) expect(acks).toEqual([CONTRL, APERAK])
+    }
+    expect(warnings()).toMatchObject([{ company_id: utiltsOwnerCompany, ediel_message_id: message.id }])
+    expect(String(warnings()[0].message)).toMatch(/UNKNOWN.*Transaktion: POINT\.$/)
+    expect(String(warnings()[0].message)).not.toContain('GOOD')
+  })
+
+  // The receiver of U917 and U918 is the settlement party. To us they get no answer that approves them.
+  it.each(['U917', 'U918'] as const)('håller %s ensam utan positivt APERAK och varnar en gång', async product => {
+    const message = receipt('E31', E31, [e31('ONE', product, MONTH).filter(segment => !segment.startsWith('NAD+DDQ'))])
+    const { result, rows, acks } = await run(message)
+    expect(rows).toMatchObject([held('ONE', 'UTILTS_STRUCTURE_UNAVAILABLE')])
+    expect(result).toMatchObject({ internalReviewRequired: true })
+    expect(acks).toEqual([CONTRL])
+    await run(message)
+    expect(warnings()).toMatchObject([{ company_id: utiltsOwnerCompany, message: expect.stringContaining('Transaktion: ONE.') }])
   })
 
   it.each([['23-DDQ-E31-T', 'DDQ', 'E16'], [E31, 'DDK', 'E33']] as const)('behåller det tidigare skälet för %s till %s', async (app, role, reason) => {
@@ -446,6 +484,32 @@ describe('handläggaren och omkörning', () => {
     io.rpc.mockImplementation((name: string, args: Row) => name === 'gridex_persist_utilts_consumption_v1'
       ? Promise.resolve({ data: null, error: { message: 'other' } }) : own(name, args))
     await expect(run(cases[0][1]())).rejects.toThrow('other')
+  })
+
+  it('lämnar en varning i rätt bolag när databasen stoppar meddelandet, och bara en', async () => {
+    const own = io.rpc.getMockImplementation()!
+    io.rpc.mockImplementation((name: string, args: Row) => name === 'gridex_persist_utilts_consumption_v1'
+      ? Promise.resolve({ data: null, error: { message: 'utilts_consumption_identity_unsupported' } }) : own(name, args))
+    const message = receipt('E31', E31, [e31('ONE', 'L917', MONTH)])
+    for (let i = 0; i < 2; i++) await expect(run(message)).rejects.toThrow('utilts_transaction_persistence_failed:utilts_consumption_identity_unsupported')
+    expect(warnings()).toMatchObject([{ company_id: utiltsOwnerCompany, ediel_message_id: message.id, message: expect.stringContaining('Meddelandet kunde inte sparas i databasen.'),
+      payload: { reason: 'UTILTS_NOT_SAVED', databaseReason: 'utilts_consumption_identity_unsupported' } }])
+    expect(io.ack).not.toHaveBeenCalled()
+  })
+
+  it.each([['utilts_transaction_persistence_failed:utilts_source_binding_conflict', false, 1], ['e66_sg11_format_review_failed:x', false, 1], ['utilts_transaction_persistence_failed:canceling statement due to lock timeout', true, 0],
+    ['e66_durable_request_scope_invalid', true, 0], ['Ediel-meddelande hittades inte', false, 0]] as const)('E66: %s (hämtas igen av sig själv: %s) ger %s varning', async (text, retried, count) => {
+    const { noteUtiltsNotSaved } = await import('@/lib/ediel/flows/utiltsNotSaved')
+    const message = receipt('E31', E31, [e31('ONE', 'L917', MONTH)])
+    await noteUtiltsNotSaved({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id, error: new Error(text), retried })
+    expect(warnings()).toHaveLength(count)
+  })
+
+  it('behåller databasfelet när varningen inte kan sparas', async () => {
+    const { noteUtiltsNotSaved } = await import('@/lib/ediel/flows/utiltsNotSaved')
+    io.get.mockRejectedValueOnce(new Error('unavailable'))
+    await expect(noteUtiltsNotSaved({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: 'm', error: new Error('utilts_transaction_persistence_failed:x') })).resolves.toBeUndefined()
+    expect(warnings()).toEqual([])
   })
 
   // The actual writer against a table with a unique primary key.
