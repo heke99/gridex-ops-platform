@@ -539,10 +539,10 @@ describe('rulesForStage', () => {
     const ids = (rules: readonly { id: string }[]) => rules.map((rule) => rule.id)
     const h = { ursprung: 'handskriven' } as const
     expect(ids(rulesForStage('bevakning', { ...h, familj: 'PRODAT', variant: 'Z04L', roll: 'DDQ', riktning: 'tar_emot' }, at))).toEqual([Z04L])
-    expect(ids(rulesForStage('bevakning', { ...h, familj: 'PRODAT', roll: 'DGI' }, at))).toEqual(['KVITTENS-PATAL-FRIST', 'Z14-SVAR-FRIST'])
-    expect(ids(rulesForStage('bevakning', { ...h, riktning: 'skickar' }, at))).toEqual(['E73-INTERN-SVARSFRIST', 'KVITTENS-PATAL-FRIST'])
+    expect(ids(rulesForStage('bevakning', { ...h, familj: 'PRODAT', roll: 'DGI' }, at))).toEqual(['AGT-OMTEST-FRIST', 'KVITTENS-PATAL-FRIST', 'Z14-SVAR-FRIST'])
+    expect(ids(rulesForStage('bevakning', { ...h, riktning: 'skickar' }, at))).toEqual(['AGT-OMTEST-FRIST', 'E73-INTERN-SVARSFRIST', 'KVITTENS-PATAL-FRIST'])
     // Frister utan datumgräns (steg 6, spår 6a) gäller också före 2026.
-    expect(ids(rulesForStage('bevakning', h, '2025-06-01T12:00:00+02:00'))).toEqual(['AI-LISTA-TACKNING', 'E73-INTERN-SVARSFRIST', 'E73-SVAR-DATA', 'KVITTENS-PATAL-FRIST', 'Z02-SVAR-FRIST', 'Z06F-MATMETOD-FRIST', 'Z10M-FRIST', 'Z14-SVAR-FRIST'])
+    expect(ids(rulesForStage('bevakning', h, '2025-06-01T12:00:00+02:00'))).toEqual(['AGT-OMTEST-FRIST', 'AI-LISTA-TACKNING', 'E73-INTERN-SVARSFRIST', 'E73-SVAR-DATA', 'KVITTENS-PATAL-FRIST', 'Z02-SVAR-FRIST', 'Z06F-MATMETOD-FRIST', 'Z10M-FRIST', 'Z14-SVAR-FRIST'])
     expect(ids(rulesForStage('kvittens', { ...h, familj: 'APERAK', riktning: 'skickar', roll: 'OMBUD' }, at))).toEqual([ACK])
     // Spår 6a (version och sändfönster) och spår 6c (kodlistekontroller när Gridex bygger Z03, Z09 och Z13, läge logg).
     expect(ids(rulesForStage('sandning', h, at))).toEqual([

@@ -16,6 +16,7 @@ import { smtpErrorEvidence, smtpResultEvidence } from './smtpEvidence'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { OutboundDispatchOwner } from '@/lib/ediel/sources/correctionOutboundDispatch'
 import {transportExceptionBinding,type TransportExceptionAuthorization} from './exception/source'
+import { edielNewBusinessRefusal } from '@/lib/tenant/newBusinessGate'
 
 type ProviderResult = Awaited<ReturnType<typeof sendEdielEmail>> & { dispatchReplay?: boolean; dispatchObservedAt?: string }
 type Receipt = { proceed?: boolean; classification?: string; providerReceipt?: ProviderResult; observedAt?: string; state?: string; localTestWait?: unknown; transientRefusal?: unknown; transientRefusalExhausted?: unknown }
@@ -174,7 +175,7 @@ export function createGenericEdielAttemptGate(input: SendEdielEmailInput, contex
         authorization = await call('enter')
       } catch (error) {
         // This SQL refusal is only raised before entry and rolls back the RPC.
-        if (isCancelledAperakTransport(error) || isEdielWorkerFenceLost(error)) entered = false
+        if (isCancelledAperakTransport(error) || isEdielWorkerFenceLost(error) || edielNewBusinessRefusal(error)) entered = false
         throw error
       }
       if (authorization.proceed !== true) throw new Error('ediel_transport_entry_denied')
