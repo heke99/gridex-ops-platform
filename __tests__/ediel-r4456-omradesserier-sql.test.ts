@@ -315,7 +315,7 @@ describe('SV.05, SV.06 och R5.16: områdesserier i databasen', () => {
     await ground('91100')
     expect(await state(source)).toEqual({ ONE: 'ready' })
     await clear()
-    await ground('91100', '2026-10-01T00:00:00Z')
+    await ground('91100', '2026-09-30T23:10:00Z')
     expect(await state(source), 'gäller inte hela perioden').toEqual({ ONE: 'sender_unknown' })
     await clear()
     await balance(A, '91100')

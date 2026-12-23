@@ -77,7 +77,7 @@ export function storableAreaTransactions(raw: string, code: AreaCode): ReadonlyM
     if (!UNITS[line] || !exact(header, 'LIN', 3, [line, '', '', '9'])) return
     const detail = RESOLUTION[tuple[3]]
     if (!detail || !exact(header, 'DTM', 1, detail.value, '354') || !exact(header, 'STS', 1, ['7'])
-      || !exact(header, 'STS', 3, [code === 'S03' ? 'Z01' : detail.reason, '', '260']) || of(all, 'MEA').length !== 1
+      || !exact(header, 'STS', 3, code === 'S03' ? ['Z01', 'SVK', '260'] : [detail.reason, '', '260']) || of(all, 'MEA').length !== 1
       || !exact(header, 'MEA', 1, ['AAZ']) || !UNITS[line]!.some(unit => exact(header, 'MEA', 3, [unit]))) return
     const methods = header.flatMap((segment, at) => segment.tag === 'CCI' && same(own(segment, 3), ['E02', '', '260']) ? [header[at + 1]] : [])
     if (methods.length !== 1 || methods[0]?.tag !== 'CAV' || !same(own(methods[0], 1), [detail.method, '', '260'])) return

@@ -22,7 +22,7 @@ export function listedArea(code: string, id: string, product: string, options: S
     'PIA+1+' + tuple.map((item, i) => `${item}:${['PC', 'PT', 'OT', 'LOD', 'BAP'][i]}:SVK:260`).join('+'),
     `DTM+324:${period}:719`, `DTM+354:${resolution}`, `DTM+368:${options.latest ?? (month ? '202611010000' : '202611010130')}:203`,
     `STS+7++${reason}:${code === 'S03' ? 'SVK' : ''}:260`, `MEA+AAZ++${unit}`, 'CCI+++E02::260', `CAV+${month ? 'E01' : 'E02'}::260`,
-    ...(code === 'E31' ? ['CCI+++E12::260', 'CAV+E17::260'] : []),
+    ...(code === 'E31' || code === 'S03' ? ['CCI+++E12::260', 'CAV+E17::260'] : []),
     ...Array.from({ length: count }, (_, i) => i ? '3' : value).flatMap((amount, i) => ['SEQ++' + (i + 1),
       ...(price ? listed.flatMap((_row, at) => [`PRI+CAL:${amount}`, `CUX+2:${at ? 'EUR' : 'SEK'}`]) : [`QTY+${code === 'S03' ? '135' : '136'}:${amount}`])])]
 }

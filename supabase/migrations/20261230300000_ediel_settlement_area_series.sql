@@ -153,7 +153,7 @@ BEGIN
  SELECT jsonb_agg(t) INTO a FROM jsonb_array_elements(header)t WHERE t->>'tag'='DTM' AND t#>>'{elements,1,0}'='354';
  IF jsonb_array_length(a) IS DISTINCT FROM 1 OR a#>'{0,elements,1}' IS DISTINCT FROM resolution THEN RETURN NULL; END IF;
  SELECT jsonb_agg(t) INTO a FROM jsonb_array_elements(header)t WHERE t->>'tag'='STS';
- IF jsonb_array_length(a) IS DISTINCT FROM 1 OR a#>'{0,elements,1}' IS DISTINCT FROM '["7"]'::jsonb OR a#>'{0,elements,3}' IS DISTINCT FROM jsonb_build_array(reason,'','260') THEN RETURN NULL; END IF;
+ IF jsonb_array_length(a) IS DISTINCT FROM 1 OR a#>'{0,elements,1}' IS DISTINCT FROM '["7"]'::jsonb OR a#>'{0,elements,3}' IS DISTINCT FROM jsonb_build_array(reason,CASE reason WHEN 'Z01' THEN 'SVK' ELSE '' END,'260') THEN RETURN NULL; END IF;
  SELECT jsonb_agg(t) INTO a FROM jsonb_array_elements(own)t WHERE t->>'tag'='MEA';
  IF jsonb_array_length(a) IS DISTINCT FROM 1 OR a#>'{0,elements,1}' IS DISTINCT FROM '["AAZ"]'::jsonb OR (a#>>'{0,elements,3,0}'=ANY(units)) IS NOT TRUE OR jsonb_array_length(a#>'{0,elements,3}')<>1
   OR (a#>>'{0,index}')::integer>first_seq THEN RETURN NULL; END IF;
