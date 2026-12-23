@@ -3,35 +3,97 @@ import { supabaseService } from '@/lib/supabase/service'
 import { createOutboundRequest } from '@/lib/cis/db'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
 import { coordinateEdielServicePermission,resolveEdielServicePermissionCommand } from '@/lib/ediel/services/commands'
-import { readServicePermissionOrigin } from '@/lib/ediel/services/permissionOrigin'
+import { readServicePermissionOrigin, type ServicePermissionOriginBasis } from '@/lib/ediel/services/permissionOrigin'
 import { resolveCanonicalOutboundContext } from '@/lib/ediel/core/kernel'
 import { resolveApplicationReferenceForProcess } from '@/lib/ediel/intent/applicationReferencePolicy'
 import { createEdielMessageIntent } from '@/lib/ediel/intent/intentEngine'
 import { renderAndQueueServicePermission } from '@/lib/ediel/intent/renderGateway'
-import { Z13_UNAPPROVED_STATUSES, z13RepeatEarliestDate } from '@/lib/ediel/services/z13Repeat'
+import { cancelledPermissionRequestNotice } from '@/lib/ediel/services/cancelledPermissionRequest'
+import { Z13_ANSWERED_STATUSES, Z13_UNAPPROVED_STATUSES, z13RepeatEarliestDate } from '@/lib/ediel/services/z13Repeat'
 import { sharingStartQuestionOpen } from '@/lib/ediel/operations/sharingStartReviews'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
 export type PrepareServicePermissionParams = {
   providerCompanyId: string; assignmentId: string; actorUserId: string; expectedVersion: number;
   permissionId?: string; preferredRouteId?: string | null
 }
 
-/** V2-Z13-21D: tidigare ej godkända Z13 till samma kund och nätföretag spärrar i 21 dagar. */
-export async function unapprovedZ13RepeatEarliestDate(input: { companyId: string; customerId: string; permissionId: string; environment: 'test' | 'production'; receiverEdielId: string }, now = new Date()): Promise<string | null> {
-  const { data: previous, error } = await supabaseService.from('metering_permissions').select('id,outbound_z13_message_id')
+/**
+ * V2-Z13-21D, NY.45: tidigare ej godkända Z13 till samma kund och nätföretag spärrar i 21 dagar.
+ * Bara samma undertyp räknas, så Z13V och Z13VH prövas var för sig. En anläggning som ingen av de
+ * tidigare begärandena omfattade får begäras direkt. Godkändes bara en del av begäran gäller
+ * spärren de anläggningar som inte godkändes.
+ */
+export async function unapprovedZ13RepeatEarliestDate(input: { companyId: string; customerId: string; permissionId: string; assignmentId: string; mode: 'V' | 'VH'; environment: 'test' | 'production'; receiverEdielId: string }, now = new Date()): Promise<string | null> {
+  const { data: previous, error } = await supabaseService.from('metering_permissions').select('id,status,outbound_z13_message_id,permission_scope')
     .eq('company_id', input.companyId).eq('customer_id', input.customerId).neq('id', input.permissionId)
-    .in('status', [...Z13_UNAPPROVED_STATUSES]).not('outbound_z13_message_id', 'is', null)
+    .in('status', [...Z13_UNAPPROVED_STATUSES, ...Z13_ANSWERED_STATUSES]).not('outbound_z13_message_id', 'is', null)
   if (error) throw error
-  const ids = (previous ?? []).map(row => row.outbound_z13_message_id as string)
-  if (!ids.length) return null
+  // Okänd undertyp räknas som samma: hellre en väntan än en begäran för tidigt.
+  const same = (previous ?? []).filter(row => !row.permission_scope || row.permission_scope === input.mode)
+  if (!same.length) return null
   // The permission has no environment column. The original outbound Z13
   // supplies the environment and the renderer binds its receiver to the legal DSO.
   const { data: sent, error: sentError } = await supabaseService.from('ediel_messages').select('id,message_sent_at,receiver_ediel_id')
     .eq('company_id', input.companyId).eq('customer_id', input.customerId).eq('environment', input.environment)
-    .eq('direction', 'outbound').eq('message_family', 'PRODAT').eq('message_code', 'Z13').in('id', ids)
+    .eq('direction', 'outbound').eq('message_family', 'PRODAT').eq('message_code', 'Z13').in('id', same.map(row => row.outbound_z13_message_id as string))
   if (sentError) throw sentError
-  const times = (sent ?? []).filter(row => row.receiver_ediel_id === input.receiverEdielId && row.message_sent_at).map(row => String(row.message_sent_at))
-  return z13RepeatEarliestDate(times, now)
+  const sentAt = new Map((sent ?? []).filter(row => row.receiver_ediel_id === input.receiverEdielId && row.message_sent_at).map(row => [row.id as string, String(row.message_sent_at)]))
+  const blocking = same.flatMap(row => {
+    const from = z13RepeatEarliestDate([sentAt.get(row.outbound_z13_message_id as string)].filter(value => value !== undefined), now)
+    // Är omfattningen okänd spärrar en begäran alla anläggningar, om den inte är godkänd.
+    return from ? [{ permissionId: row.id as string, from, answered: isAnswered(row.status), unknownBlocks: !isAnswered(row.status) || row.status === 'partially_approved' }] : []
+  })
+  if (!blocking.length) return null
+  const latest = (dates: string[]) => dates.sort().at(-1) ?? null
+  const { wanted, covered } = await requestedSites(input, blocking)
+  if (!wanted?.length) return latest(blocking.filter(prior => prior.unknownBlocks).map(prior => prior.from))
+  // Begäran får sändas så snart en av anläggningarna är fri.
+  const perSite = wanted.map(site => latest(blocking.filter(prior => covered.get(prior.permissionId)?.has(site) ?? prior.unknownBlocks).map(prior => prior.from)))
+  return perSite.includes(null) ? null : perSite.sort()[0]
+}
+
+const isAnswered = (status: unknown) => (Z13_ANSWERED_STATUSES as readonly unknown[]).includes(status)
+
+/** Uppdragets egna anläggningar och de som varje tidigare begäran omfattade utan att de godkändes. */
+async function requestedSites(input: { companyId: string; assignmentId: string }, prior: { permissionId: string; answered: boolean }[]): Promise<{ wanted: string[] | null; covered: Map<string, Set<string>> }> {
+  const covered = new Map<string, Set<string>>(), permissionIds = prior.map(row => row.permissionId)
+  const { data: links, error } = await supabaseService.from('ediel_assignment_permission_links').select('permission_id,assignment_id')
+    .eq('company_id', input.companyId).in('permission_id', permissionIds)
+  if (error) throw error
+  if (!links?.length) return { wanted: null, covered }
+  const { data: assignments, error: assignmentError } = await supabaseService.from('ediel_service_assignments').select('id,object_ids')
+    .eq('company_id', input.companyId).in('id', [...new Set([input.assignmentId, ...links.map(link => link.assignment_id)])])
+  if (assignmentError) throw assignmentError
+  const sites = new Map((assignments ?? []).map(row => [row.id, row.object_ids]))
+  for (const link of links) {
+    const own = sites.get(link.assignment_id)
+    if (own) covered.set(link.permission_id, new Set([...(covered.get(link.permission_id) ?? []), ...own]))
+  }
+  const answered = prior.filter(row => row.answered).map(row => row.permissionId)
+  if (answered.length) {
+    const { data: approved, error: approvedError } = await supabaseService.from('metering_permission_sites').select('metering_permission_id,facility_id,status')
+      .eq('company_id', input.companyId).in('metering_permission_id', answered)
+    if (approvedError) throw approvedError
+    // En anläggning som senare har upphört var godkänd.
+    for (const site of approved ?? []) if (site.facility_id && !['pending', 'rejected'].includes(site.status)) covered.get(site.metering_permission_id)?.delete(site.facility_id)
+    // Utan en enda sparad anläggning går det inte att säga vad som godkändes.
+    for (const id of answered) if (!approved?.some(site => site.metering_permission_id === id)) covered.delete(id)
+  }
+  return { wanted: sites.get(input.assignmentId) ?? null, covered }
+}
+
+/** NY.43: datumet ingår i nyckeln, så en ny dag ger ett nytt Z18V. Nycklar från tiden före regeln
+ * saknar datum och gäller fortfarande för det Z18V som de skapade. */
+async function terminationKey(basis: ServicePermissionOriginBasis): Promise<string> {
+  const end = basis.objects[0]?.permissionEnd
+  if (!end) throw new Error('ediel_permission_origin_result_invalid')
+  const cycle = `service-permission:${basis.permissionId}:Z18:${basis.evidenceId}:${basis.permissionStateVersion}`
+  const { data: undated, error } = await supabaseService.from('ediel_message_intents').select('payload')
+    .eq('company_id', basis.companyId).eq('environment', basis.environment).eq('idempotency_key', cycle).maybeSingle()
+  if (error) throw error
+  const source = (undated?.payload as { sourcePermissionBasis?: Partial<ServicePermissionOriginBasis> } | null | undefined)?.sourcePermissionBasis
+  return source?.objects?.[0]?.permissionEnd === end ? cycle : `${cycle}:${stockholmDateForInstant(new Date(end))}`
 }
 
 async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18') {
@@ -54,7 +116,7 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
   if (basis.status === 'held') return basis
   if (code === 'Z13') {
     const repeatFrom = await unapprovedZ13RepeatEarliestDate({ companyId: basis.companyId, customerId: basis.customerId,
-      permissionId: basis.permissionId, environment: basis.environment, receiverEdielId: basis.legalReceiverId })
+      permissionId: basis.permissionId, assignmentId: basis.assignmentId, mode: basis.mode, environment: basis.environment, receiverEdielId: basis.legalReceiverId })
     if (repeatFrom) return { status: 'held' as const, missing: ['z13_repeat_within_21_days'], earliestRepeatDate: repeatFrom }
     // Sak.S07: samma kund och samma startdatum har en oavgjord fråga. Begäran väntar på beslutet.
     for (const start of new Set(basis.objects.map(object => object.reportStart).filter(value => value !== undefined))) {
@@ -74,6 +136,7 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
   // Protocol references are independent random wire values persisted by the
   // existing idempotent intent engine; no internal beneficiary/tenant ID leaks.
   const reference = generateEdielInterchangeReference()
+  const idempotencyKey = code === 'Z18' ? await terminationKey(basis) : `service-permission:${basis.permissionId}:${code}`
   const intent = await createEdielMessageIntent({ companyId: basis.companyId, environment: basis.environment,
     market: 'electricity', messageFamily: 'PRODAT', messageCode: code, businessProcess: 'metering_permission',
     senderEdielId: route.senderEdielId, senderSubaddress: route.senderSubAddress,
@@ -81,7 +144,7 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
     applicationReference, routeProfileId, communicationRouteId: route.route.id,
     customerId: basis.customerId, operationId: basis.permissionId,
     interchangeReference: reference, messageReference: '1', transactionReference: basis.li ?? generateEdielTransactionReference(code),
-    idempotencyKey: `service-permission:${basis.permissionId}:${code}${code === 'Z18' ? `:${basis.evidenceId}:${basis.permissionStateVersion}` : ''}`,
+    idempotencyKey,
     payload: { sourcePermissionBasis: basis, actorRole: 'esco', externalReference: reference, authorizationReference: basis.agreementReference ?? null }, actorUserId: input.actorUserId,
     routeProfile: { actorRole: 'esco', applicationReference: route.applicationReference } })
   if(draftResume?.intentId&&intent.id!==draftResume.intentId)throw new Error('ediel_permission_resume_intent_mismatch')
@@ -97,7 +160,10 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
     communicationRouteId: route.route.id, operationId: basis.permissionId, environment: basis.environment, failOnMissingEnvironment: true,
     payload: { serviceAssignmentId: basis.assignmentId, permissionId: basis.permissionId, servicePermissionCommandKey:intent.id, messageCode: code, sourceEvidenceId: basis.evidenceId } })).id
   if(draftResume?.outboundRequestId&&outboundRequestId!==draftResume.outboundRequestId)throw new Error('ediel_permission_resume_request_mismatch')
-  return renderAndQueueServicePermission({ intentId: intent.id, origin, basis, routeContext: route, outboundRequestId })
+  const result = await renderAndQueueServicePermission({ intentId: intent.id, origin, basis, routeContext: route, outboundRequestId })
+  if (result.status !== 'existing' || result.message.status !== 'cancelled') return result
+  const notice = await cancelledPermissionRequestNotice({ companyId: basis.companyId, actorUserId: input.actorUserId, messageId: result.message.id, code })
+  return notice ? { ...result, notice } : result
 }
 
 export function prepareAndQueueServicePermissionZ13(input: PrepareServicePermissionParams) { return prepare(input, 'Z13') }
