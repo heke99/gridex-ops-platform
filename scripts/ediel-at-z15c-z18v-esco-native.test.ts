@@ -109,7 +109,9 @@ async function ownAcks(f:Fixture,source:EdielMessageRow,profile:string){
 }
 function z18Count(f:Fixture){return sql<number>(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${lit(f.ids.company)} AND message_code='Z18'`)}
 
-it('unsolicited received Z15 then exact Z15C restores only its market permission, with genuine own ACKs and a still-revoked grant',async()=>{
+// NY.44, R5.15: kunden har återkallat hos oss. Z15C verkställs och besvaras positivt, men öppnar
+// inte tillståndet. Testet krävde förut 'active' här, vilket regeln säger är fel.
+it('unsolicited received Z15 then exact Z15C keeps the permission closed after an own revocation, with genuine own ACKs and one handler review',async()=>{
  const f=await seed(),a=await qualify(f),profile=ackRoute(f)
  const grantVersion=sql<number>(`SELECT to_jsonb(version) FROM public.ediel_data_access_grants WHERE id=${lit(a.grantId)}`)
  expect(await f.command({action:'revoke_grant',commandId:randomUUID(),assignmentId:f.assignment,expectedVersion:f.current().version,grantId:a.grantId,expectedGrantVersion:grantVersion})).toMatchObject({status:'revoked'})
@@ -117,15 +119,18 @@ it('unsolicited received Z15 then exact Z15C restores only its market permission
  expect(before.permission.status).toBe('active');expect(before.grants.find(g=>g.id===a.grantId)?.status).toBe('revoked')
  const ended=await receive(f,z15(f,a,false),'PRODAT','Z15','PRODAT:Z15:V:26.A:r3')
  await process(f,ended);await ownAcks(f,ended,profile)
- expect(market(f,a.permissionId).permission.status).toBe('ended');expect(z18Count(f)).toBe(0)
+ const closed=market(f,a.permissionId)
+ expect(closed.permission.status).toBe('ended');expect(z18Count(f)).toBe(0)
  const cancellation=await receive(f,z15(f,a,true),'PRODAT','Z15','PRODAT:Z15:C:26.A:r3')
  await process(f,cancellation);const acks=await ownAcks(f,cancellation,profile)
  const restored=market(f,a.permissionId)
- expect(restored.permission.status).toBe('active')
- expect(restored.sites.map(({updated_at,...s})=>s)).toEqual(before.sites.map(({updated_at,...s})=>s))
+ expect(restored.permission.status).toBe('ended')
+ expect(restored.sites).toEqual(closed.sites)
  expect(restored.grants).toEqual(before.grants);expect(z18Count(f)).toBe(0)
+ const reviews=()=>sql(`SELECT coalesce(jsonb_agg(jsonb_build_object('company',company_id,'status',status,'result',outcome->>'result')),'[]') FROM public.ediel_rule_reviews WHERE rule_id='NY.44' AND input_refs->>'edielMessageId'=${lit(cancellation.id)}`)
+ expect(reviews()).toEqual([{company:f.ids.company,status:'action_required',result:'z15c_consent_revoked'}])
  await process(f,cancellation)
- expect(market(f,a.permissionId)).toEqual(restored)
+ expect(market(f,a.permissionId)).toEqual(restored);expect(reviews()).toHaveLength(1)
  expect(await ownAcks(f,cancellation,profile)).toEqual(acks)
  const revoked=restored.grants.find(g=>g.id===a.grantId)!
  await expect(f.command({action:'publish_grant',commandId:randomUUID(),assignmentId:f.assignment,expectedVersion:f.current().version,grantId:a.grantId,expectedGrantVersion:revoked.version})).rejects.toThrow(/revoked_grant_requires_new_basis/)
