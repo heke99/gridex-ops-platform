@@ -67,13 +67,26 @@ it('missing 223 entirely is a negative APERAK, never positive', () => {
 it.each([
   ['DTM+157 boundary time', '"157"', 'DTM+157'],
   ['RFF+LI correlation', '"LI"', 'RFF+LI'],
-  ['RFF+Z02 old meter', '"Z02","METER-1"', 'RFF+Z02'],
   ['RFF+MG new meter', '"MG"', 'RFF+MG'],
   ['NAD+FR grid owner', '"FR"', 'NAD+FR/C082/3039 + NAD+FR/3207'],
 ])('missing required %s is a new blocking canonical failure', (_name, marker, fieldPath) => {
   const issues = blocking(wire([marker]))
   expect(issues).toContain(`FIELD_MATRIX_REQUIRED_FIELD_MISSING@${fieldPath}`)
   expect(baseline().has(`FIELD_MATRIX_REQUIRED_FIELD_MISSING@${fieldPath}`)).toBe(false)
+})
+
+// GR.05 (R44.5.6): field 225, the old meter number, is grey in annex 4. Its absence is noted on
+// receipt and never rejects the message, while a message we send ourselves still requires it.
+it('a received Z10M without the old meter is noted and answered positively, an outbound one is stopped', () => {
+  const rawPayload = wire(['"Z02","METER-1"'])
+  const missing = (direction: 'inbound' | 'outbound') => validateRulebookMessage({ family: 'PRODAT', code: 'Z10', rawPayload, mode: 'parse', direction })
+    .issues.filter(issue => issue.code === 'FIELD_MATRIX_REQUIRED_FIELD_MISSING' && issue.fieldPath === 'RFF+Z02')
+  expect(missing('inbound')).toHaveLength(1)
+  expect(missing('inbound')[0]).toMatchObject({ severity: 'warning', blocking: false })
+  expect(new Set(blocking(rawPayload))).toEqual(baseline())
+  expect(decideProdatAperak({ rawPayload, testKind: 'production' })).toMatchObject({ ackFamily: 'APERAK', outcome: 'positive' })
+  expect(missing('outbound')).toHaveLength(1)
+  expect(missing('outbound')[0]).toMatchObject({ severity: 'error', blocking: true })
 })
 
 function policy(rawPayload: string, direction: 'inbound' | 'outbound', facts?: ReturnType<typeof meterChange>) {
