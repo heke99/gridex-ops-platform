@@ -2,9 +2,10 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { requireAdminApiAccess, requireAdminOperationalCompany } from '@/lib/admin/apiGuards'
 import { creditNotePdfResponse, loadCreditNotePdf } from '@/lib/billing/creditNotePdf'
 import { InvoiceCopyUnavailableError } from '@/lib/billing/invoiceCopyPdf'
-import { customerFileAccess, RESTRICTED_FILE_MESSAGE } from '@/lib/customers/protectedIdentity'
+import { protectedCustomerAccess, RESTRICTED_FILE_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { internalApiError } from '@/lib/http/apiError'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -23,8 +24,12 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const missing = () => NextResponse.json({ error: 'Kreditnotan hittades inte.' }, { status: 404, headers })
     if (!UUID_PATTERN.test(id) || !UUID_PATTERN.test(noteId)) return missing()
     const companyId = await requireAdminOperationalCompany(access.guard)
-    // R19. The copy carries the customer's name and address.
-    if (await customerFileAccess({ companyId, userId: access.guard.userId }, id, 'invoice') === 'denied') {
+    const invoice = await tenantSelect(companyId, 'customer_invoices', 'customer_id').eq('id', id).maybeSingle()
+    if (invoice.error) throw invoice.error
+    const customerId = (invoice.data as unknown as { customer_id: string | null } | null)?.customer_id
+    if (!customerId) return missing()
+    // R19. The copy carries the customer's name and address. Asked with the invoice's customer: the file lookup does not know customer_invoices.
+    if (await protectedCustomerAccess({ companyId, actorUserId: access.guard.userId, customerId, subject: 'invoice' }) === 'denied') {
       return NextResponse.json({ error: RESTRICTED_FILE_MESSAGE }, { status: 403, headers })
     }
     const loaded = await loadCreditNotePdf(companyId, id, noteId)

@@ -1,5 +1,6 @@
 // En kund med två anläggningar får en samlingsfaktura med egen fil, en annan kund en enskild faktura i filen till Nordfin. Samlingsfakturan
 // krediteras helt och faktureras om genom Nordfins fil, en faktura per anläggning. Vad som simuleras står överst i kundresan.e2e.test.ts.
+import { NextRequest } from 'next/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { runCustomerCron, startJourney, type Journey } from './helpers/kundresan/resa'
 import type { Company } from './helpers/kundresan/bolag'
@@ -70,5 +71,22 @@ describe('samlingsfaktura och enskild faktura i samma månad', () => {
     expect(await creditInvoice(j, company, again[0].id)).toMatchObject({ status: 201 })
     expect(await rebill(j, company, again[0].id)).toHaveLength(1)
     expect(await j.stack.failures()).toEqual([])
+  }, 120_000)
+
+  // R19: samlingsfakturan har ingen exportpost, så spärren måste känna fakturans och kreditnotans egna id:n.
+  it('skyddad kunds samlingsfaktura och dess kreditnota lämnas bara till behörig handläggare', async () => {
+    const [note] = await j.stack.query<{ id: string }>('select id from gridex_invoice_groups.single_credit_notes where company_id = $1 and original_invoice_id = $2', [company.companyId, group])
+    const invoicePdf = await import('@/app/api/internal/invoices/[id]/pdf/route'), creditPdf = await import('@/app/api/internal/invoices/[id]/credit/[noteId]/route')
+    const request = () => new NextRequest('https://ops.example.invalid/x')
+    const read = async () => {
+      await j.actAs(company.staff, company.companyId)
+      return [(await invoicePdf.GET(request(), { params: Promise.resolve({ id: group }) })).status, (await creditPdf.GET(request(), { params: Promise.resolve({ id: group, noteId: note.id }) })).status]
+    }
+    const gate = async () => (await j.stack.query<{ a: string }>(`select public.gridex_protected_file_access_v1($1, $2, id, 'invoice') ->> 'access' a from unnest(array[$3::uuid, $4::uuid]) with ordinality f(id, n) order by n`, [company.companyId, company.staff, group, note.id])).map(({ a }) => a)
+    expect([await read(), await gate()]).toEqual([[200, 200], ['none', 'none']])
+    await j.stack.query(`insert into public.customer_protected_identities(company_id, customer_id, evidence_reference, evidence_date, registered_by) values ($1, $2, 'intyg', '2027-01-01', $3)`, [company.companyId, home.customerId, company.admin])
+    expect([await read(), await gate()]).toEqual([[403, 403], ['denied', 'denied']])
+    await j.stack.query(`insert into public.user_permissions(company_id, user_id, permission_id, permission_key, effect, status, is_active) select $1, $2, id, key, 'allow', 'active', true from public.permissions where key = 'customers.protected_identity.manage'`, [company.companyId, company.staff])
+    expect([await read(), await gate()]).toEqual([[200, 200], ['allowed', 'allowed']])
   }, 120_000)
 })

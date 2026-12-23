@@ -54,11 +54,15 @@ const companyContext = (companyId: string | null, isPlatformAdmin: boolean, perm
   userId: 'staff-a', companyId, isPlatformAdmin, permissions, roles: [],
 })
 
+/** Importen kräver customers.write; en enskild kund får även den registrera som får registrera kundavtal. */
+const CREATE = { anyOf: ['customers.write', 'customer_contracts.register'] }
+const IMPORT = { allOf: ['customers.write'] }
+type Requirement = { allOf?: string[]; anyOf?: string[] }
+
 const setContext = (context: ReturnType<typeof companyContext>) => {
-  fixture.access.mockImplementation(async (requirement: unknown) => {
-    // Importen kräver customers.write; en enskild kund får även den registrera som får registrera kundavtal.
-    expect([{ allOf: ['customers.write'] }, { anyOf: ['customers.write', 'customer_contracts.register'] }]).toContainEqual(requirement)
-    if (!context.isPlatformAdmin && !context.permissions.includes('customers.write')) throw new Error('Forbidden')
+  fixture.access.mockImplementation(async ({ allOf, anyOf }: Requirement) => {
+    const held = (key: string) => context.permissions.includes(key)
+    if (!context.isPlatformAdmin && !(allOf ? allOf.every(held) : anyOf!.some(held))) throw new Error('Forbidden')
     return context
   })
 }
@@ -87,6 +91,27 @@ const runActions = (data: FormData) => Promise.all([
   previewCustomerImportAction(initialCustomerImportActionState, data),
   commitCustomerImportAction(initialCustomerImportActionState, data),
 ])
+
+it.each([
+  ['skapa kund', CREATE, () => createCustomerAction(initialIntakeActionState, new FormData())],
+  ['förhandsgranska import', IMPORT, () => previewCustomerImportAction(initialCustomerImportActionState, new FormData())],
+  ['spara import', IMPORT, () => commitCustomerImportAction(initialCustomerImportActionState, new FormData())],
+] as const)('%s kräver exakt sin behörighet', async (_, requirement, run) => {
+  setContext(companyContext('company-a', false))
+  await run()
+  expect(fixture.access.mock.calls.length).toBeGreaterThan(0)
+  for (const [asked] of fixture.access.mock.calls) expect(asked).toEqual(requirement)
+
+  // Den som bara får registrera kundavtal når kundregistreringen men inte importen.
+  vi.clearAllMocks()
+  setContext(companyContext('company-a', false, ['customer_contracts.register']))
+  const result = await run()
+  if (requirement === CREATE) expect(result.message).not.toContain('Forbidden')
+  else {
+    expect(result).toMatchObject({ status: 'error', message: expect.stringContaining('Forbidden') })
+    for (const port of [fixture.parse, fixture.insert, fixture.matching, fixture.importRowsRead]) expect(port).not.toHaveBeenCalled()
+  }
+})
 
 it.each([
   ['company-a', false], ['company-b', false], ['company-a', true],

@@ -27,7 +27,7 @@ function query(table: string) {
 }
 vi.mock('server-only', () => ({}))
 const guarded = vi.hoisted(() => ({ file: vi.fn(async () => 'none') }))
-vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), customerFileAccess: guarded.file }))
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), protectedCustomerAccess: guarded.file }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: query, rpc: io.rpc } }))

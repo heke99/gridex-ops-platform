@@ -2,6 +2,8 @@
 // real migration in PGlite with synthetic data; only the Supabase transport and the session are replaced.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
+import React, { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
@@ -53,6 +55,11 @@ vi.mock('@/lib/customer-contracts/db', () => ({
 }))
 
 import { logContractEventAction, updateContractAction } from '@/components/admin/customers/contracts/actions'
+import { EditContractForm } from '@/components/admin/customers/contracts/ContractForms'
+import { SupplierTerminationFields } from '@/components/admin/customers/contracts/SupplierTerminationFields'
+import type { CustomerContractRow } from '@/lib/customer-contracts/types'
+
+vi.stubGlobal('React', React)
 
 const insertEvent = (type: string, metadata: Row, contractId = contract) => db().query(
   'INSERT INTO customer_contract_events(company_id,customer_contract_id,customer_id,event_type,metadata) VALUES($1,$2,$3,$4,$5)', [A, contractId, customer, type, metadata])
@@ -146,6 +153,34 @@ describe('the supplier may not terminate while a complaint or dispute is open', 
     expect(await events()).toEqual([])
     await logContractEventAction(event({ ended_by: 'switch' }))
     expect(await events()).toEqual([{ event_type: 'terminated', metadata: { ended_by: 'switch' } }])
+  })
+
+  it.each<Record<string, string>>([
+    { ended_by: 'supplier', termination_initiator: 'customer' }, { ended_by: 'customer', termination_initiator: 'supplier' }, { ended_by: 'switch', termination_initiator: 'supplier' },
+    { event_type: 'cancelled', ended_by: 'customer', termination_initiator: 'supplier' }, { event_type: 'supplier_termination_withdrawal', termination_initiator: 'customer', terminated_at: '2026-12-01T10:00' },
+  ])('refuses two different answers to who ends the contract: %o', async (values) => {
+    await expect(logContractEventAction(event(values))).rejects.toThrow('Du har angett olika svar på vem som avslutar avtalet. Välj samma svar på båda ställena, eller ladda om sidan, och försök igen. Ingenting är registrerat.')
+    if (!values.event_type) await expect(updateContractAction(event({ ...values, status: 'terminated', vat_rate: '25' }))).rejects.toThrow('Du har angett olika svar')
+    expect(await events()).toEqual([])
+  })
+
+  it('the one question also answers for a cancelled contract, and stops the supplier there', async () => {
+    await openCase()
+    await expect(logContractEventAction(event({ event_type: 'cancelled', ended_by: 'supplier' }))).rejects.toThrow(/Vi får inte säga upp avtalet/)
+    await logContractEventAction(event({ event_type: 'cancelled', ended_by: 'customer' }))
+    expect(await events()).toEqual([{ event_type: 'cancelled', metadata: { termination_initiator: 'customer' } }])
+    await logContractEventAction(event({ ended_by: 'customer', termination_initiator: 'customer' }))
+    expect(await events()).toHaveLength(2)
+  })
+
+  it('the contract forms ask it once', () => {
+    const contractRow = { id: contract, customer_id: customer, company_id: A, status: 'active', metadata: {}, price_snapshot: {}, contract_type: 'variable_monthly', energy_direction: 'consumption', green_fee_mode: 'none', vat_rate: 0.25 } as unknown as CustomerContractRow
+    const html = renderToStaticMarkup(createElement(EditContractForm, { contract: contractRow, customerId: customer, siteOptions: [], meteringPointOptions: [] }))
+    const forms = html.split('<form').slice(1).filter((part) => part.includes('name="ended_by"'))
+    expect(forms).toHaveLength(2)
+    for (const part of forms) { expect(part.match(/name="ended_by"/g)).toHaveLength(1); expect(part).not.toContain('name="termination_initiator"'); expect(part).toContain('name="complaint_assessment"') }
+    // Där inget annat fält frågar finns frågan kvar.
+    expect(renderToStaticMarkup(createElement(SupplierTerminationFields))).toContain('name="termination_initiator"')
   })
 
   it('a reasoned assessment releases that case for this contract, is audited, and is void after a new customer message', async () => {

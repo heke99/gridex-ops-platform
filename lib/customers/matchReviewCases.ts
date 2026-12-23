@@ -1,5 +1,6 @@
 import 'server-only'
 import type { PermissionRequirement } from '@/lib/admin/accessModel'
+import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
@@ -60,6 +61,7 @@ const ERROR_MESSAGES = {
   website_application_not_finished: 'Beslutet är sparat, men ansökan kunde inte slutföras. Orsaken står på ansökan under Webbansökningar. Välj Slutför ansökan för att försöka igen.',
   website_application_in_progress: 'Ansökan slutförs redan. Vänta några minuter och ladda om sidan.',
   customer_match_review_rerun_not_committed: 'Ansökan kunde inte slutföras och ingenting ändrades. Försök igen.',
+  match_review_protected_customer: 'En av kunderna som matchar hanteras av behörig handläggare. Bara den som har behörigheten för särskild hantering kan avgöra ärendet. Ingenting ändrades.',
   unsupported_match_review_decision: 'Välj ett av besluten.',
   invalid_match_review_reference: 'Ärendet hittades inte i ert bolag.',
 } as const
@@ -159,11 +161,16 @@ function parseOutcome(data: unknown, input: { caseId: string; decision: Customer
 }
 
 /** Where the case comes from; an unknown case is left to the database to refuse. */
-async function caseOperation(companyId: string, caseId: string): Promise<{ id: string; channel: string; source_record_id: string | null } | null> {
-  const reviewCase = await tenantSelect(companyId, 'customer_match_review_cases', 'onboarding_operation_id').eq('id', caseId).maybeSingle()
+async function caseOperation(companyId: string, caseId: string, actorUserId: string): Promise<{ id: string; channel: string; source_record_id: string | null } | null> {
+  const reviewCase = await tenantSelect(companyId, 'customer_match_review_cases', 'onboarding_operation_id,candidate_customer_ids').eq('id', caseId).maybeSingle()
   if (reviewCase.error) throw reviewCase.error
-  const operationId = (reviewCase.data as unknown as { onboarding_operation_id: string } | null)?.onboarding_operation_id
-  if (!operationId) return null
+  const found = reviewCase.data as unknown as { onboarding_operation_id: string; candidate_customer_ids: string[] | null } | null
+  if (!found) return null
+  // R19. Every decision needs the matched customers' data. The answer is logged; the database refuses too.
+  for (const customerId of found.candidate_customer_ids ?? []) {
+    if (await protectedCustomerAccess({ companyId, actorUserId, customerId }) === 'denied') throw new CustomerMatchReviewError('match_review_protected_customer')
+  }
+  const operationId = found.onboarding_operation_id
   const operation = await tenantSelect(companyId, 'customer_onboarding_operations', 'id,channel,source_record_id:command_snapshot->application->>source_record_id')
     .eq('id', operationId).maybeSingle()
   if (operation.error) throw operation.error
@@ -206,7 +213,7 @@ export async function decideCustomerMatchReviewCase(input: CustomerMatchReviewDe
     selectedCustomerId = input.selectedCustomerId
   }
 
-  const operation = await caseOperation(input.companyId, input.caseId)
+  const operation = await caseOperation(input.companyId, input.caseId, input.actorUserId)
   const source: MatchReviewSource = operation?.channel === 'website' ? 'website' : 'external_contract'
   // Read first: without the stored submission the application could not be finished.
   const submission = source === 'website' && decision !== 'reject' && operation && isUuid(operation.source_record_id)

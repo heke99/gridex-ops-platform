@@ -258,6 +258,11 @@ begin
   if v_claim.id is null then
     raise exception 'portal_claim_not_found' using errcode = 'P0002';
   end if;
+  -- R19: only the person with the permission decides who reaches a customer with protected identity.
+  if gridex_protected_customers.is_protected_v1(p_company_id, v_claim.customer_id)
+     and public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'customers.protected_identity.manage') is not true then
+    raise exception 'portal_claim_protected_customer' using errcode = '42501';
+  end if;
   if v_claim.status = v_status then
     return jsonb_build_object('ok', true, 'claim_id', v_claim.id, 'customer_id', v_claim.customer_id, 'status', v_status, 'replayed', true);
   end if;
@@ -616,5 +621,31 @@ end
 $_$;
 COMMENT ON FUNCTION public.gridex_commit_website_portal_identity() IS
   'Fails the canonical website onboarding transaction unless the paired auth subject, portal identity and owner portal account commit for the same tenant/customer. A login that is not linked to a customer that already existed gets a pending claim instead (gridex_website_portal_access_v1).';
+
+-- R19: the other decisions under "Kontrollera kund" (link, create, reject) are held to the same rule,
+-- whichever function writes them.
+CREATE FUNCTION public.gridex_guard_protected_match_review_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if public.gridex_actor_has_company_permission(new.resolved_by, new.company_id, 'customers.protected_identity.manage') is not true
+     and exists (
+       select 1 from unnest(old.candidate_customer_ids || new.candidate_customer_ids || new.resolved_customer_id) c(id)
+        where gridex_protected_customers.is_protected_v1(new.company_id, c.id)
+     ) then
+    raise exception 'match_review_protected_customer' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+REVOKE ALL ON FUNCTION public.gridex_guard_protected_match_review_v1() FROM PUBLIC, anon, authenticated, service_role;
+COMMENT ON FUNCTION public.gridex_guard_protected_match_review_v1() IS
+  'A review case where a matched customer has protected identity can only be decided by a person with customers.protected_identity.manage.';
+CREATE TRIGGER customer_match_review_cases_protected_guard_tg
+  BEFORE UPDATE ON public.customer_match_review_cases
+  FOR EACH ROW WHEN (old.status = 'open' AND new.status <> 'open')
+  EXECUTE FUNCTION public.gridex_guard_protected_match_review_v1();
 
 COMMIT;

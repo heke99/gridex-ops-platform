@@ -98,6 +98,17 @@ function qualifiedLegacyCoreDefinition(schema: string): string {
   return captured.replace(capturedBody, () => legacy).replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION')
 }
 
+// R19: the real register and the real questions about it. The actor's permission is a stand-in: nobody
+// holds it here (protected-customer-invoice-files-and-decisions.e2e.test.ts has the real one).
+async function installProtectedCustomers(db: PGlite, schema: string) {
+  const fn = (owner: string, name: string) => capture(schema, new RegExp(String.raw`CREATE FUNCTION ${owner}\.${name}\(.*?\$\$;\n`, 's'), `function ${owner}.${name}`)
+  await db.exec([`CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS 'SELECT NULL::uuid'; CREATE SCHEMA gridex_protected_customers;`,
+    capture(schema, /CREATE TABLE public\.customer_protected_identities \([\s\S]*?\n\);/, 'table customer_protected_identities'),
+    `CREATE FUNCTION public.gridex_actor_has_company_permission(p_actor_user_id uuid, p_company_id uuid, p_permission text) RETURNS boolean LANGUAGE sql AS 'SELECT false';`,
+    fn('gridex_protected_customers', 'person_v1'), fn('gridex_protected_customers', 'is_protected_v1'),
+    fn('public', 'gridex_protected_identity_audit_v1'), fn('public', 'gridex_protected_customer_access_v1')].join('\n\n'))
+}
+
 export async function createMatchReviewDatabase(options: { withDecisionMigration?: boolean; laterMigrations?: string[] } = {}): Promise<PGlite> {
   const schema = fs.readFileSync(path.join(process.cwd(), 'supabase', 'schema.sql'), 'utf8')
   const db = new PGlite()
@@ -120,6 +131,7 @@ CREATE TRIGGER test_customers_assign_customer_number BEFORE INSERT ON public.cus
   for (const file of options.laterMigrations ?? []) {
     await db.exec(fs.readFileSync(path.join(migrationDirectory, file), 'utf8'))
   }
+  await installProtectedCustomers(db, schema)
   // Every call below runs as PostgREST would for the service client.
   await db.query(`SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false)`)
   return db
