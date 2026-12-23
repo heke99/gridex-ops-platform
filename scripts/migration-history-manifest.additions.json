@@ -634,6 +634,8 @@
     "20261223580000_protected_customer_undecided.sql": "e7a2c580afae5d68c7e191d79727fc5c762ff3c89c85695320ba54b861f9f24a",
     "20261223920000_ediel_message_standard_email.sql": "4d374a125268d0f35ae4a5830796fa291c7f41bc9eea70f3cf1e0370ef9eb7af",
     "20261223920100_inert_client_policy_cleanup.sql": "3589f2c9455ddb3795c8973fbb0b3327b54f9c615c3493dd9e711a2f8284a91d",
+    "20261226400000_company_new_business_gate.sql": "9fc3d55ed2ee13203a609bfac1a1378eee58beeb48ee914c4b7b3937a6dd6c6e",
+    "20261226410000_ediel_rule_edition_agt_retest_window.sql": "14fc0c52d25ed16a2efac8bd89e2befdbd03098c3e99d5898a10fbda313057c3",
     "20261226600000_protected_person_across_merged_cards.sql": "523c3cc8af12169663d0836be9eebd3bfc316f22385c4bdad62669bb903bdcce",
     "20261226800000_switch_t24_from_messages.sql": "4776df86ff595c9fec51a73af275bd56636d4d19119241ebcab690165fba8192",
     "20261228200000_ediel_crl_refresh_due_times.sql": "341fbcfcd3f40fdda5b735cd5c6543033d04e9f0fa87e96d591ed817c0baa5b1",

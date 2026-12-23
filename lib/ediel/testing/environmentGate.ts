@@ -50,13 +50,14 @@ export async function evaluateEdielEnvironmentGate(input: {
     if (!readiness) {
       blockingIssues.push('AGT-readiness saknas för valt bolag, roll och message family.')
     } else {
-      if (readiness.needs_retest === true) blockingIssues.push(`AGT kräver omtest: ${readiness.retest_reason ?? 'route/certifikat/aktörsdata har ändrats.'}`)
+      // NY.68: Under test hävs bara av ett nytt aktörstest. Omtestet får därför inte hindra att testet startar.
+      if (readiness.needs_retest === true) warnings.push(`Under test: ${readiness.retest_reason ?? 'uppgifterna har ändrats.'} Kör aktörstestet och registrera det nya beviset.`)
       if (readiness.test_resource_confirmed !== true) blockingIssues.push('Testresurs är inte bekräftad.')
       if (readiness.ediel_portal_login_confirmed !== true) blockingIssues.push('Edielportalen-login är inte bekräftad.')
       if (readiness.application_system_selected !== true) blockingIssues.push('Application system är inte valt.')
       if (readiness.edi_system_selected !== true) blockingIssues.push('EDI system är inte valt.')
       if (['blocked', 'not_ready'].includes(String(readiness.readiness_status ?? 'not_ready'))) {
-        blockingIssues.push(`AGT-readiness är ${readiness.readiness_status ?? 'not_ready'}.`)
+        blockingIssues.push(readiness.readiness_status === 'blocked' ? 'Förberedelserna för aktörstestet är stoppade.' : 'Förberedelserna för aktörstestet är inte klara.')
       }
     }
 

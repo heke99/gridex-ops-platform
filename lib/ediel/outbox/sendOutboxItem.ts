@@ -10,6 +10,7 @@ import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 import { claimEdielOutboxItem } from '@/lib/ediel/outbox/claimOutboxItems'
 import { projectSentEdielSourceState } from '@/lib/ediel/outbox/projectSentSources'
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
+import { edielNewBusinessRefusal } from '@/lib/tenant/newBusinessGate'
 import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
 import { isSmtpDeliveryUncertain, SmtpDeliveryUncertainError } from '@/lib/ediel/transport/smtpOutcome'
 import { readAcceptedEdielTransportProjection } from '@/lib/ediel/transport/acceptedProjection'
@@ -395,6 +396,14 @@ export async function sendOutboxItem(params: {
     // transaction; the server did not take the message, so a later attempt is safe.
     if (!providerAccepted && error instanceof SmtpTransientRefusalWaitError) {
       return { status: 'blocked', messageId: null, error: error.code }
+    }
+    // NY.68: spärren för nya affärer sa nej före SMTP. Raden stannar med läsbar orsak och sänds inte om av sig själv.
+    const newBusinessRefusal = providerAccepted ? null : edielNewBusinessRefusal(error)
+    if (newBusinessRefusal) {
+      await updateOutboxStatus({ outboxItemId: params.outboxItemId, sendAttemptId, workerId,
+        payload: { status: 'blocked', last_error: newBusinessRefusal, locked_at: null, locked_by: null,
+          updated_by: params.actorUserId, updated_at: new Date().toISOString() } })
+      return { status: 'blocked', messageId: null, error: newBusinessRefusal }
     }
     const errorMessage = describeOutboxError(error)
     // The directory failed in the transport's own check, before anything was sent: wait and try again as above.
