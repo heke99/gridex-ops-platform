@@ -98,6 +98,8 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:(name:string,args:Re
   return {data:null,error:state.protectedSourceAvailable&&message.raw_payload?null:new Error('ediel_source_original_bytes_unavailable')}
  }
  if(['gridex_record_prodat_source_validation_v6','gridex_record_source_validation_v1','gridex_record_source_object_decisions_v1','gridex_witness_source_objects_v1'].includes(name))return prodatFixtureSourceRpc(name,args)
+ if(name==='gridex_read_outbound_acks_for_source_v1')return {data:{version:1,sourceMessageId:message.id,sourcePayloadHash:payloadHash(String(message.raw_payload)),companyId:fixtureCompany,environment:'test',
+  originals:state.messages.filter(row=>row.message_family===args.p_ack_family).map(row=>({message:row}))},error:null}
  if(name==='ediel_probe_source_rule_pack_capture_v1'){
   expect(args).toEqual({p_company_id:fixtureCompany,p_message_id:message.id})
   return state.protectedSourceAvailable?{data:{status:'captured',evidence:sourcePack(message)},error:null}:{data:null,error:new Error('protected original unavailable')}
@@ -1001,6 +1003,9 @@ it.each(([
  ['starts at two in a denied permission','Z14',()=>permissionWire('Z14','Z96',['2'])],
  ['skips a number in a denied permission','Z14',()=>permissionWire('Z14','Z96',['1','3'])],
  ['skips a number when a service ends','Z15',()=>permissionWire('Z15','S17',['1','3'])],
+ ['starts at two in Z02L','Z02',()=>z02(['2'])],
+ ['skips a number in Z02LK','Z02',()=>z02(['1','3'],'Z23')],
+ ['is missing in Z02L','Z02',()=>z02(['']),'41'],
  ['skips a number in Z05L','Z05',()=>twoEnds(['1','3']).replace(/(LIN\+3\+\+)735123456789012345/,'$1735123456789012352')],
  ['starts at two in a service answer','Z14',()=>permissionWire('Z14','S17',['2'])],
  ['skips a number in a historic answer','Z14',()=>permissionWire('Z14','S18',['1','3'])],
@@ -1034,20 +1039,6 @@ it.each(([
  const retained=structuredClone({messages:state.messages,outbox:state.outbox})
  await processInboundEdielMessage({actorUserId:fixtureActor,edielMessageId:state.source!.id})
  expect({messages:state.messages,outbox:state.outbox}).toEqual(retained)
-})
-// Here the Z01 behind a Z02 is unknown, so no evidence row is recorded. The native Z02 test records it and repeats it.
-it.each([
- ['starts at two','Z02L',()=>z02(['2']),'42'],
- ['skips a number','Z02LK',()=>z02(['1','3'],'Z23'),'42'],
- ['is missing','Z02L',()=>z02(['']),'41'],
-] as ReadonlyArray<readonly [string,string,()=>string,string]>)('answers the whole Z02 when the LIN number %s (%s)',async(_name,_kind,wire,erc)=>{
- await receiveSequence('Z02',wire())
- expect(state.messages.map(row=>[row.message_family,row.ack_outcome]),JSON.stringify(state.events.map(row=>row.message))).toEqual([['CONTRL','positive'],['APERAK','negative']])
- const aperak=String(state.messages[1].raw_payload)
- expect(aperak).toContain('BGM+++27')
- expect(new Set([...aperak.matchAll(/ERC\+(\d+)::260'FTX\+AAO\+\+(\d+)::260/g)].map(match=>`${match[1]}/${match[2]}`))).toEqual(new Set([`${erc}/314`]))
- expect(state.outbox.map(row=>row.company_id)).toEqual([fixtureCompany,fixtureCompany])
- expect(state.effects).toEqual([])
 })
 /** One meter, another meter, and then the first meter again. */
 const returningMeter=(numbers:readonly string[])=>{
@@ -1163,6 +1154,27 @@ it('holds a Z14N with neither installation nor own reference, because an answer 
  await receiveSequence('Z14',permissionWire('Z14','Z96',['1']).replace("RFF+LI:CASE-0'","RFF+LI:'"))
  expect(state.messages.map(row=>[row.message_family,row.ack_outcome])).toEqual([['CONTRL','positive']])
  expect(state.events.map(row=>row.message)).toContain('APERAK skapades inte: aperak_prodat_requested_scope_unqualified')
+ expect(state.effects.filter(effect=>effect!=='actor')).toEqual([])
+})
+// A note about an unused field on a line without its number or installation cannot refuse the evidence of the answer.
+it.each([
+ ['Z15V with a missing number','Z15',()=>permissionWire('Z15','S17',['']).replace(":::9'",":::9+1:1'"),'negative'],
+ ['Z14V with a missing number','Z14',()=>permissionWire('Z14','S17',['']).replace(":::9'",":::9+1:1'"),'negative'],
+ ['Z14V with a padded number','Z14',()=>permissionWire('Z14','S17',['1 ']).replace(":::9'",":::9+1:1'"),'negative'],
+ ['Z14N without an installation','Z14',()=>permissionWire('Z14','Z96',['1']).replace("LIN+1'","LIN+1+++1:1'"),'positive'],
+] as ReadonlyArray<readonly [string,'Z14'|'Z15',()=>string,string]>)('records the evidence of a %s and an unused register index',async(_name,code,wire,outcome)=>{
+ expect(wire()).toContain('+1:1')
+ await receiveSequence(code,wire())
+ expect(await recordInDatabase(undefined,code)).toMatchObject({version:6,companyId:fixtureCompany})
+ expect(resolveCanonicalRuntimeDecision(state.source!).responsePlan.find(plan=>plan.family==='APERAK')).toMatchObject({outcome})
+ if(outcome==='negative')expect(state.messages.map(row=>[row.message_family,row.ack_outcome])).toEqual([['CONTRL','positive'],['APERAK','negative']])
+})
+// This fixture has no own request that the Z14N answers, so both wait for review in the same way.
+it.each(["LIN+1'","LIN+1+++1:1'"])('treats a Z14N without an installation the same with the line %s',async line=>{
+ await receiveSequence('Z14',permissionWire('Z14','Z96',['1']).replace("LIN+1'",line))
+ expect(resolveCanonicalRuntimeDecision(state.source!)).toMatchObject({syntaxDecision:'accepted',applicationDecision:'accepted'})
+ expect(state.messages.map(row=>[row.message_family,row.ack_outcome])).toEqual([['CONTRL','positive']])
+ expect(state.events.map(row=>row.message)).toContain('AGT-kopplingen kunde inte bekräftas. Originalet inväntar granskning.')
  expect(state.effects.filter(effect=>effect!=='actor')).toEqual([])
 })
 // GR.15: field 258 is not used in Z14. An extra or malformed register index is noted and never rejects.
