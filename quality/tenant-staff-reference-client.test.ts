@@ -112,6 +112,11 @@ function mounted() {
     commands.push({ name, args })
     if (name === 'gridex_resolve_staff_identity_v1') return { data: binding, error: null }
     if (name === 'gridex_validate_staff_identity_binding_v1') return { data: bindingActive ? binding : null, error: null }
+    // The protected customers of one company, as the database answers.
+    if (name === 'gridex_protected_customer_ids_v1') {
+      const ids = db.customer_protected_identities.filter(row => row.company_id === args.p_company_id && row.revoked_at === null).map(row => row.customer_id)
+      return { data: [...new Set(ids)], error: null }
+    }
     if (name === 'gridex_staff_customer_search_v1') return { data: { customer_ids: [], total: 0 }, error: null }
     if (name === 'gridex_staff_customer_id_for_reference_v1') return { data: args.p_company_id === TENANT_A && args.p_reference === publicReference('customer', TENANT_A, CUSTOMER_A1) ? CUSTOMER_A1 : null, error: null }
     if (name === 'gridex_create_staff_support_case_v1') {
