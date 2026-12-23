@@ -193,6 +193,21 @@ describe('SV.05, SV.06 och R5.16: områdesserier i databasen', () => {
     expect((await db.query(`select 1 from public.metering_values union all select 1 from public.billing_underlays`)).rows).toEqual([])
   }, 240_000)
 
+  it('sparar E66 med var och en av listans koder på mätpunkten som förut, aldrig som områdesserie', async () => {
+    const products = [...new Map(UTILTS_TIME_SERIES_PRODUCTS.filter(row => row.messageCode === 'E66').map(row => [row.productCode, row.tuple] as const))]
+    expect(products).toHaveLength(11)
+    for (const [i, [product, tuple]] of products.entries()) {
+      const pia = `PIA+1+${tuple.map((code, at) => `${code}:${['PC', 'PT', 'OT', 'LOD', 'BAP'][at]}:SVK:260`).join('+')}'`
+      const raw = edit(e66(`E66-${product}`, '500'), "LIN+++8716867000030:::9'", `LIN+++8716867000030:::9'\n${pia}`)
+        .replace('202607010000202607010015:719', `2026070${i ? 2 : 3}${String(i).padStart(2, '0')}002026070${i ? 2 : 3}${String(i).padStart(2, '0')}15:719`)
+        .replace('DTM+597:202607010000:203', `DTM+597:2026070${i ? 2 : 3}${String(i).padStart(2, '0')}00:203`).replace('DTM+597:202607010020:203', 'DTM+597:202607040020:203')
+        .replace(/UNT\+(\d+)/, (_, n) => `UNT+${Number(n) + 1}`)
+      const source = await store('E66', raw, '23-DDQ-E66-T'), [first] = await save(source, await rows(source, [], true))
+      expect(first, product).toMatchObject({ disposition: 'accepted', persistenceStatus: 'persisted' })
+      expect(await saved(source), product).toEqual([expect.objectContaining({ company_id: A, metering_point_id: POINT.point, product_id: '8716867000030' })])
+    }
+  })
+
   it('låter aldrig timme, kvart eller E31-T ersätta månadens andelstal', async () => {
     const month = await receive('E31', [e31Area('M917', { latest: '202612020000' }), e31Area('M918', { product: 'L918', latest: '202612020000' })])
     await save(month, await rows(month))
