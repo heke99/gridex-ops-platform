@@ -759,7 +759,7 @@ DECLARE
   v_queue regprocedure := to_regprocedure('public.gridex_ops_alarm_mail_queue_v1()');
   v_sources regprocedure := to_regprocedure('public.gridex_ops_alarm_mail_queue_sources_v1()');
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = coalesce(v_sources, v_queue) AND strpos(p.prosrc, '''switch_24h''') > 0) THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = coalesce(v_sources, v_queue) AND strpos(p.prosrc, '''switch24h:''') > 0) THEN
     RAISE EXCEPTION 'supplier_termination_alarm_queue_requires_20261226800000' USING ERRCODE = '55000',
       HINT = 'Kör 20261226800000_switch_t24_from_messages.sql först. Annars skriver den över larmen för uppsägningar.';
   END IF;

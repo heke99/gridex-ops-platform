@@ -491,7 +491,8 @@ describe('larmkön med uppsägningarna ovanpå de äldre källorna', () => {
         [alarmId(11), A.company, JSON.stringify({ switchRequestId: alarmId(10) }), JSON.stringify({ limitAt: '2027-01-05T10:00:00Z', alarm: { step: '15', phase: 'passed' }, alarms: [{ event: '15', step: '15', dueAt: '2027-01-05T10:00:00Z', phase: 'passed' }] }), 'a'.repeat(64)])
     })
     const queue = await rows<{ event_key: string; kind: string }>('select event_key, kind from public.gridex_ops_alarm_mail_queue_v1()')
-    expect(queue.map(alarm => alarm.kind).sort()).toEqual(['ack_overdue', 'certificate_expiring', 'delivery_uncertain', 'last_resort_notice', 'last_resort_urgent_review', 'mandate_missing',
+    // Bytets larm känns igen på nyckeln. Slagets namn säger också om tiden är hotad eller har gått ut.
+    expect(queue.map(alarm => alarm.event_key === `switch24h:${alarmId(11)}:15` ? 'switch_24h' : alarm.kind).sort()).toEqual(['ack_overdue', 'certificate_expiring', 'delivery_uncertain', 'last_resort_notice', 'last_resort_urgent_review', 'mandate_missing',
       'party_unclear', 'response_aperak', 'response_contrl', 'switch_24h', 'termination_rescission_today'])
     expect(new Set(queue.map(alarm => alarm.event_key)).size).toBe(queue.length)
   })
