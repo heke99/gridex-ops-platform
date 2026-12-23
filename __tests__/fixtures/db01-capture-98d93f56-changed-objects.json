@@ -1,0 +1,1013 @@
+{
+ "changed": [
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION assert_protected_handler_v1(u public.billing_underlays, p_actor uuid)"
+  ],
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION export_attempted_v1(i public.billing_export_run_items)"
+  ],
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION grouped_invoice_status_v1(p_company uuid, p_underlay uuid)"
+  ],
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION invoice_group_corrected_v1(p_company uuid, p_invoice uuid)"
+  ],
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION is_invoice_mirror_v1(i public.billing_export_run_items)"
+  ],
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION is_stopped_export_item_v1(i public.billing_export_run_items)"
+  ],
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION keep_corrected_export_item_v1()"
+  ],
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION keep_corrected_underlay_v1()"
+  ],
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION keep_delivery_trace_v1()"
+  ],
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION keep_void_invoice_v1()"
+  ],
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION open_correction_reason_v1(p_company uuid, p_underlay uuid)"
+  ],
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION other_export_active_v1(i public.billing_export_run_items)"
+  ],
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION stop_queued_partner_export_v1(i public.billing_export_run_items, p_reason text, p_actor uuid)"
+  ],
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION stopped_partner_exports_v1(p_company uuid, p_underlay uuid)"
+  ],
+  [
+   "gridex_billing_source",
+   "CONSTRAINT",
+   "corrected_exits corrected_exits_pkey"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "assert_invoice_sources_uncorrected_v1(uuid, uuid[])"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "assert_protected_handler_v1(public.billing_underlays, uuid)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "export_attempted_v1(public.billing_export_run_items)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "grouped_invoice_status_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "invoice_group_corrected_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "is_invoice_mirror_v1(public.billing_export_run_items)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "is_stopped_export_item_v1(public.billing_export_run_items)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "keep_corrected_export_item_v1()"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "keep_corrected_underlay_v1()"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "keep_delivery_trace_v1()"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "keep_void_invoice_v1()"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "open_correction_reason_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "other_export_active_v1(public.billing_export_run_items)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "stop_queued_partner_export_v1(public.billing_export_run_items, text, uuid)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "stopped_partner_exports_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "underlay_finance_hold_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_billing_source",
+   "INDEX",
+   "corrected_exits_underlay_idx"
+  ],
+  [
+   "gridex_billing_source",
+   "ROW SECURITY",
+   "corrected_exits"
+  ],
+  [
+   "gridex_billing_source",
+   "TABLE",
+   "corrected_exits"
+  ],
+  [
+   "gridex_billing_source",
+   "TRIGGER",
+   "corrected_exits immutable_truncate"
+  ],
+  [
+   "gridex_billing_source",
+   "TRIGGER",
+   "corrected_exits immutable_update_delete"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION apply_portal_lapse_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION current_portal_identity_v1(p_company_id uuid, p_actor_role text, p_message_family text, p_at timestamp with time zone)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION guard_portal_status_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION is_portal_lapse_source_v1(p_source_type text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION last_portal_lapse_v1(p_company_id uuid, p_actor_role text, p_message_family text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION mail_address_v1(p_value text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION new_business_companies_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION new_business_gate_enabled_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION new_business_role_v1(p_role text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION new_business_status_v1(p_company_id uuid, p_actor_role text, p_message_family text, p_message jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION not_new_business_v1(p_company_id uuid, p_actor_role text, p_message_family text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION portal_evidence_identity_v1(r public.ediel_agt_readiness)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION portal_identity_changed_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION portal_identity_changes_v1(p_previous jsonb, p_present jsonb, p_evidence jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION portal_identity_gaps_v1(p_evidence jsonb, p_current jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION portal_lapses_v1(p_company_id uuid, p_actor_role text, p_message_family text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION portal_retest_until_v1(p_from timestamp with time zone)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION portal_status_log_v1(r public.ediel_agt_readiness)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION reconcile_portal_identity_v1(p_company_id uuid, p_written boolean)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION require_new_business_v1(p_company_id uuid, p_message_id uuid, p_smtp_from text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION scheduled_identity_changes_v1(r public.ediel_agt_readiness)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "apply_portal_lapse_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "current_portal_identity_v1(uuid, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "guard_portal_status_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "is_portal_lapse_source_v1(text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "last_portal_lapse_v1(uuid, text, text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "mail_address_v1(text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "new_business_companies_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "new_business_gate_enabled_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "new_business_role_v1(text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "new_business_status_v1(uuid, text, text, jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "not_new_business_v1(uuid, text, text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "portal_evidence_identity_v1(public.ediel_agt_readiness)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "portal_identity_changed_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "portal_identity_changes_v1(jsonb, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "portal_identity_gaps_v1(jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "portal_lapses_v1(uuid, text, text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "portal_retest_until_v1(timestamp with time zone)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "portal_status_log_v1(public.ediel_agt_readiness)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "reconcile_portal_identity_v1(uuid, boolean)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "require_new_business_v1(uuid, uuid, text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "scheduled_identity_changes_v1(public.ediel_agt_readiness)"
+  ],
+  [
+   "gridex_ediel_transport",
+   "ACL",
+   "FUNCTION mutate_before_new_business_v1(p_input jsonb)"
+  ],
+  [
+   "gridex_ediel_transport",
+   "FUNCTION",
+   "mutate_before_new_business_v1(jsonb)"
+  ],
+  [
+   "gridex_ediel_transport",
+   "FUNCTION",
+   "mutate_v1(jsonb)"
+  ],
+  [
+   "gridex_outbound_dispatch",
+   "ACL",
+   "FUNCTION mutate_before_new_business_v1(p_input jsonb)"
+  ],
+  [
+   "gridex_outbound_dispatch",
+   "FUNCTION",
+   "mutate_before_new_business_v1(jsonb)"
+  ],
+  [
+   "gridex_outbound_dispatch",
+   "FUNCTION",
+   "mutate_v1(jsonb)"
+  ],
+  [
+   "gridex_protected_customers",
+   "ACL",
+   "FUNCTION flag_sites_v1(p_company_id uuid, p_customer_id uuid)"
+  ],
+  [
+   "gridex_protected_customers",
+   "ACL",
+   "FUNCTION person_cards_v1(p_company_id uuid, p_customer_id uuid)"
+  ],
+  [
+   "gridex_protected_customers",
+   "FUNCTION",
+   "flag_sites_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_protected_customers",
+   "FUNCTION",
+   "log_handover_v1(uuid, uuid, uuid[], text, uuid)"
+  ],
+  [
+   "gridex_protected_customers",
+   "FUNCTION",
+   "person_cards_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_protected_customers",
+   "FUNCTION",
+   "person_v1(boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION company_new_business_decision_v1(p_company_id uuid, p_actor_role text, p_action text, p_message jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_approve_portal_status_v1(p_company_id uuid, p_actor_user_id uuid, p_actor_role text, p_message_family text, p_evidence_registered_at timestamp with time zone)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_new_business_message_decision_v1(p_company_id uuid, p_message_id uuid, p_smtp_from text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_new_business_overview_v1(p_actor_user_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_register_portal_status_v1(p_company_id uuid, p_actor_user_id uuid, p_actor_role text, p_message_family text, p_evidence jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_save_portal_system_v1(p_actor_user_id uuid, p_message_family text, p_system_name text, p_system_version text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_set_new_business_gate_v1(p_actor_user_id uuid, p_enabled boolean, p_acknowledged_company_ids uuid[], p_reason text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_corrected_billing_underlays_v1(p_company_id uuid, p_underlay_ids uuid[])"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_corrected_underlay_exits_v1(p_company_id uuid, p_underlay_ids uuid[])"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_hold_corrected_billing_export_items_v1(p_company_id uuid, p_export_run_id uuid, p_actor_user_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_list_corrected_invoice_holds_v1(p_company_id uuid, p_billing_month text, p_provider text, p_environment text, p_actor_user_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_protected_customer_ids_v1(p_company_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_register_protected_identity_v1(p_company_id uuid, p_actor_user_id uuid, p_customer_id uuid, p_evidence_reference text, p_evidence_date date)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_register_protected_identity_v1(p_company_id uuid, p_actor_user_id uuid, p_customer_id uuid, p_evidence_reference text, p_evidence_date date, p_protection_class text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_release_corrected_underlay_v1(p_company_id uuid, p_task_id uuid, p_underlay_id uuid, p_actor_user_id uuid, p_action text, p_reason text, p_partner_checked boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_settle_rejected_partner_export_v1(p_company_id uuid, p_export_id uuid, p_actor_user_id uuid, p_action text, p_reason text, p_partner_checked boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE ediel_new_business_gate_settings"
+  ],
+  [
+   "public",
+   "COMMENT",
+   "COLUMN ediel_agt_readiness.evidence_links"
+  ],
+  [
+   "public",
+   "COMMENT",
+   "COLUMN ediel_agt_readiness.identity_snapshot"
+  ],
+  [
+   "public",
+   "COMMENT",
+   "COLUMN ediel_agt_readiness.portal_transport_agent_ediel_id"
+  ],
+  [
+   "public",
+   "COMMENT",
+   "COLUMN ediel_agt_readiness.portal_unb_ediel_id"
+  ],
+  [
+   "public",
+   "COMMENT",
+   "FUNCTION company_new_business_decision_v1(p_company_id uuid, p_actor_role text, p_action text, p_message jsonb)"
+  ],
+  [
+   "public",
+   "COMMENT",
+   "TABLE invoice_export_file_stops"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "ediel_agt_readiness ediel_agt_readiness_evidence_one_company_excl"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "ediel_new_business_gate_settings ediel_new_business_gate_settings_pkey"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "company_new_business_decision_v1(uuid, text, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "customer_protected_identity_erase_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "customer_protected_identity_site_flag_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_approve_portal_status_v1(uuid, uuid, text, text, timestamp with time zone)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_new_business_message_decision_v1(uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_new_business_overview_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_read_grouped_invoice_retention_basis_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_register_portal_status_v1(uuid, uuid, text, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_save_portal_system_v1(uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_set_new_business_gate_v1(uuid, boolean, uuid[], text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_begin_invoice_file_transfer_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_bind_protected_identity_v1(uuid, uuid, uuid, uuid, text, text, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_corrected_billing_underlays_v1(uuid, uuid[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_corrected_underlay_exits_v1(uuid, uuid[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_decide_billing_underlay_correction_v1(uuid, uuid, uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_hold_corrected_billing_export_items_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_list_corrected_invoice_holds_v1(uuid, text, text, text, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_merge_customers_v1(uuid, uuid, uuid[], uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_portal_relationship_state_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_prepare_billing_export_retry(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_preview_invoice_file_selection_v2(uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_preview_mixed_invoice_group_selection_v1(uuid, text, text, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_protected_customer_access_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_protected_customer_ids_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_queue_billing_export_run(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_read_consolidated_invoice_neutral_file_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_read_protected_identities_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_register_protected_identity_v1(uuid, uuid, uuid, text, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_register_protected_identity_v1(uuid, uuid, uuid, text, date, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_release_corrected_underlay_v1(uuid, uuid, uuid, uuid, text, text, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_revoke_protected_identity_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_settle_rejected_partner_export_v1(uuid, uuid, uuid, text, text, boolean)"
+  ],
+  [
+   "public",
+   "INDEX",
+   "customer_protected_identities_protection_uidx"
+  ],
+  [
+   "public",
+   "POLICY",
+   "ediel_new_business_gate_settings ediel_new_business_gate_settings_service_role_read"
+  ],
+  [
+   "public",
+   "ROW SECURITY",
+   "ediel_new_business_gate_settings"
+  ],
+  [
+   "public",
+   "TABLE",
+   "customer_invoices"
+  ],
+  [
+   "public",
+   "TABLE",
+   "customer_protected_identities"
+  ],
+  [
+   "public",
+   "TABLE",
+   "ediel_agt_readiness"
+  ],
+  [
+   "public",
+   "TABLE",
+   "ediel_new_business_gate_settings"
+  ],
+  [
+   "public",
+   "TABLE",
+   "invoice_export_file_stops"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "billing_export_run_items billing_underlay_corrected_guard"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "billing_export_run_items billing_underlay_delivery_trace_guard"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "billing_export_runs billing_underlay_delivery_trace_guard"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "billing_underlays billing_underlay_corrected_guard"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_invoices billing_underlay_delivery_trace_guard"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_invoices customer_invoices_partner_api_events_v2"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_invoices void_invoice_is_final"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_actor_settings ediel_portal_identity_changed"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_agt_readiness ediel_agt_readiness_portal_status_guard"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_mailboxes ediel_portal_identity_changed"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_retest_invalidations ediel_retest_invalidations_portal_lapse"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_route_profiles ediel_portal_identity_changed"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "partner_exports billing_underlay_delivery_trace_guard"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "platform_actor_identifiers ediel_portal_identity_changed"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "tenant_actor_identifiers ediel_portal_identity_changed"
+  ]
+ ],
+ "modified": [
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "assert_invoice_sources_uncorrected_v1(uuid, uuid[])"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "underlay_finance_hold_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_ediel_transport",
+   "FUNCTION",
+   "mutate_v1(jsonb)"
+  ],
+  [
+   "gridex_outbound_dispatch",
+   "FUNCTION",
+   "mutate_v1(jsonb)"
+  ],
+  [
+   "gridex_protected_customers",
+   "FUNCTION",
+   "log_handover_v1(uuid, uuid, uuid[], text, uuid)"
+  ],
+  [
+   "gridex_protected_customers",
+   "FUNCTION",
+   "person_v1(boolean)"
+  ],
+  [
+   "public",
+   "COMMENT",
+   "TABLE invoice_export_file_stops"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "customer_protected_identity_erase_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "customer_protected_identity_site_flag_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_read_grouped_invoice_retention_basis_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_begin_invoice_file_transfer_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_bind_protected_identity_v1(uuid, uuid, uuid, uuid, text, text, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_decide_billing_underlay_correction_v1(uuid, uuid, uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_merge_customers_v1(uuid, uuid, uuid[], uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_portal_relationship_state_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_prepare_billing_export_retry(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_preview_invoice_file_selection_v2(uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_preview_mixed_invoice_group_selection_v1(uuid, text, text, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_protected_customer_access_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_queue_billing_export_run(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_read_consolidated_invoice_neutral_file_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_read_protected_identities_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_revoke_protected_identity_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "INDEX",
+   "customer_protected_identities_protection_uidx"
+  ],
+  [
+   "public",
+   "TABLE",
+   "customer_invoices"
+  ],
+  [
+   "public",
+   "TABLE",
+   "customer_protected_identities"
+  ],
+  [
+   "public",
+   "TABLE",
+   "ediel_agt_readiness"
+  ],
+  [
+   "public",
+   "TABLE",
+   "invoice_export_file_stops"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_invoices customer_invoices_partner_api_events_v2"
+  ]
+ ],
+ "removed": [
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_register_protected_identity_v1(p_company_id uuid, p_actor_user_id uuid, p_customer_id uuid, p_evidence_reference text, p_evidence_date date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_register_protected_identity_v1(uuid, uuid, uuid, text, date)"
+  ]
+ ]
+}

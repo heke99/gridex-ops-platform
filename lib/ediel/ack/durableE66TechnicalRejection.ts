@@ -3,9 +3,14 @@ import { captureEdielTechnicalSyntaxAckEvidence, readEdielTechnicalSourceEndpoin
 import { prepareSourceAckDraft } from '@/lib/ediel/ack/prepareSourceAckDraft'
 import { createCanonicalAckMessage } from '@/lib/ediel/core/kernel'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { withActiveInboundServiceRejections } from '@/lib/ediel/core/inboundServiceChecks'
+import { inboundServiceModesForSource } from '@/lib/ediel/core/savedSyntaxDecision'
 import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
 import type { EdielMessageRow } from '@/lib/ediel/types'
+
+/** The trailer count (TR.31) and leading zeros in a numeric field (TR.37). The database proves the same reasons. */
+const DURABLE_REJECTION_REASONS = ['unt_count_mismatch', 'unt_count_leading_zero', 'unz_count_leading_zero', 'numeric_field_leading_zero']
 
 /** Native transport authority over the retained bytes confers no business authority. */
 export async function captureOwnedE66TechnicalSyntax(
@@ -44,12 +49,12 @@ export async function prepareDurableE66TechnicalRejection(input: {
       message.message_family !== 'UTILTS' || message.message_code !== 'E66' || !message.raw_payload) {
     throw new Error('e66_technical_rejection_source_scope_changed')
   }
-  const syntax = validateEdifactSyntax({
+  const syntax = withActiveInboundServiceRejections(validateEdifactSyntax({
     ...message, status: 'received', syntax_check_status: 'not_checked', validation_report: {}, failure_reason: null,
-  })
+  }), message.raw_payload, await inboundServiceModesForSource(message))
   if (syntax.ok || syntax.grammarQualification === 'unavailable') return null
   const reasonCodes = syntax.issues.filter(issue => issue.severity === 'error').map(issue => issue.code)
-  if (!reasonCodes.includes('unt_count_mismatch')) return null
+  if (!reasonCodes.some(code => DURABLE_REJECTION_REASONS.includes(code))) return null
   const wire = tokenizeEdifact(message.raw_payload)
   const headings = wire.segments.filter(segment => segment.tag === 'UNH')
   const trailers = wire.segments.filter(segment => segment.tag === 'UNT')

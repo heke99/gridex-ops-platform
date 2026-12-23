@@ -33,6 +33,7 @@ import {createReceivedProdatCommittedEffectAcks} from '@/lib/ediel/flows/receive
 // lib/ediel/flows/inboundProcessing.ts
 import {hasReceivedProdatHeaderRejection} from '@/lib/ediel/prodat/receivedProdatHeaderRejection';
 import {isQualifiedProdatApplicationError} from "@/lib/ediel/prodat/prodatDiagnosticProjection";
+import {prodatSequenceRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction';
 import {prodatHeaderFieldRejection} from "@/lib/ediel/prodat/prodatHeaderDateRejection";
 import {tokenizeEdifact,segmentComposite} from "@/lib/ediel/core/edifactTokenizer";
 import {prodatCharacteristicValues} from "@/lib/ediel/prodat/prodatCharacteristicFields";
@@ -89,6 +90,7 @@ import { applyInboundBusinessStateMachine } from "@/lib/ediel/flows/inboundBusin
 import { processAiBiInboundReconciliation } from "@/lib/ediel/aiBiInboundReconciliation";
 import { inboundBusinessEffectsSuppressed, TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY } from "@/lib/ediel/inbound/environmentGate";
 import { withActiveInboundServiceRejections, type InboundServiceFinding } from "@/lib/ediel/core/inboundServiceChecks";
+import { inboundServiceModesForSource } from "@/lib/ediel/core/savedSyntaxDecision";
 import { findInterchangeReferenceReuse } from "@/lib/inbound-mail/interchangeReferenceReuse";
 
 class InterchangeLookupError extends Error {
@@ -1040,7 +1042,7 @@ export async function processInboundEdielMessage(params: {
   // A-UNB-DUBBLETT (aktiv): a reused UNB/0020 from the same sender in the same
   // environment is answered with a negative CONTRL and gets no business effect.
   const interchangeReuse=await findInboundInterchangeReuseForMessage(message);
-  const selectedSyntax=withActiveInboundServiceRejections(validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null}),message.raw_payload,undefined,interchangeReuse);
+  const selectedSyntax=withActiveInboundServiceRejections(validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null}),message.raw_payload,await inboundServiceModesForSource(message),interchangeReuse);
   if(selectedSyntax.grammarQualification==='unavailable') {
     await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
       message:'Selected UNSM-directory saknar kvalificerad full källgrammatik; inbound hålls före kvittens och affärseffekter.',
@@ -1305,16 +1307,17 @@ export async function processInboundEdielMessage(params: {
       ? tokenizeEdifact(runtimeMessage.raw_payload) : null;
   const header202 = headerWire ? prodatHeaderFieldRejection({field:'202',sourceWire:headerWire,
     errors:headerPlan?.applicationErrors}) : null;
-  const header204 = headerWire ? prodatHeaderFieldRejection({field:'204',sourceWire:headerWire,
-    errors:headerPlan?.applicationErrors}) : null;
   const header313 = headerWire ? prodatHeaderFieldRejection({field:'313',sourceWire:headerWire,
     errors:headerPlan?.applicationErrors}) : null;
   const header205 = headerWire ? prodatHeaderFieldRejection({field:'205',sourceWire:headerWire,
     errors:headerPlan?.applicationErrors}) : null;
   const header206 = headerWire ? prodatHeaderFieldRejection({field:'206',sourceWire:headerWire,
     errors:headerPlan?.applicationErrors}) : null;
+  // R5.22: a wrong LIN sequence (314) also rejects the whole message.
+  const sequence = headerWire ? prodatSequenceRejection({sourceWire:headerWire,messageCode:runtimeMessage.message_code,
+    errors:headerPlan?.applicationErrors}) : null;
   if (runtimeMessage.message_family === "PRODAT" &&
-      (header202?.defect || header204?.defect || header313?.defect || header205?.defect || header206?.defect)) {
+      (header202?.defect || header313?.defect || header205?.defect || header206?.defect || sequence?.defect)) {
     try {
       const negative = canonicalRuntime.decision.responsePlan.some(item =>
         item.family === "APERAK" && item.outcome === "negative" && Boolean(item.applicationErrors?.length));

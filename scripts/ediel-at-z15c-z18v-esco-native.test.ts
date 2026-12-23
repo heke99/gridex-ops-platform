@@ -1,10 +1,13 @@
 // masterplan: AT-Z15C-ESCO, AT-Z18V-ESCO
+// r4456: GR.20, R5.22
 // Actual native evidence includes the frozen negative/field matrix, physical
 // ACK consumers and durable effects; executed receipts retain their own head.
 // Only upstream legal/issuer/mail input and SMTP provider are synthetic.
+import {spawn} from 'node:child_process'
 import {createHash,randomUUID} from 'node:crypto'
+import {once} from 'node:events'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
-import {seedNativeEscoFixture as seed,qualifyNativeEscoFixture as qualify,resetNativeEscoFixture,nativeEscoSql as sql,nativeEscoLiteral as lit,nativeEscoExternal} from './fixtures/ediel-service-evidence-native'
+import {seedNativeEscoFixture as seed,qualifyNativeEscoFixture as qualify,resetNativeEscoFixture,nativeEscoSql as sql,nativeEscoLiteral as lit,nativeEscoExternal,NATIVE_ESCO_DB} from './fixtures/ediel-service-evidence-native'
 import {seedOriginalMailboxNative,recordOriginalMailboxNativeReception} from './helpers/originalMailboxNative'
 import {renderProdat} from '@/lib/ediel/prodatEngine'
 import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
@@ -18,6 +21,7 @@ import {getEdielMessageById} from '@/lib/ediel/db'
 import {buildContrlDraft,buildAperakDraft} from '@/lib/ediel/ack'
 import {readCommittedInboundAck} from '@/lib/ediel/ack/committedInboundAck'
 import {prodatDate203} from '@/lib/ediel/prodat/render/dates'
+import {PRODAT_APERAK_APPLICATION_TEXTS} from '@/lib/ediel/prodat/prodatAperakText'
 import {resolveCanonicalRuntimeDecisionWithRegistry} from '@/lib/ediel/core/runtimeDecision'
 import {executeEdielServiceAdministration} from '@/lib/ediel/services/administration'
 import {applyPermissionMarketSource} from '@/lib/ediel/permissions/permissionMarketTransition'
@@ -26,6 +30,7 @@ import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenize
 import {buildReceivedSourceValidationEvidence} from '@/lib/ediel/core/receivedSourceValidationEvidence'
 import {supabaseService} from '@/lib/supabase/service'
 import type {EdielMessageRow} from '@/lib/ediel/types'
+import {expectGreyNote,expectStoredGreyNote} from '../__tests__/helpers/greyNote'
 
 beforeEach(resetNativeEscoFixture)
 afterEach(()=>{vi.unstubAllEnvs();vi.restoreAllMocks()})
@@ -107,7 +112,9 @@ async function ownAcks(f:Fixture,source:EdielMessageRow,profile:string){
 }
 function z18Count(f:Fixture){return sql<number>(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${lit(f.ids.company)} AND message_code='Z18'`)}
 
-it('unsolicited received Z15 then exact Z15C restores only its market permission, with genuine own ACKs and a still-revoked grant',async()=>{
+// NY.44, R5.15: kunden har återkallat hos oss. Z15C verkställs och besvaras positivt, men öppnar
+// inte tillståndet. Testet krävde förut 'active' här, vilket regeln säger är fel.
+it('unsolicited received Z15 then exact Z15C keeps the permission closed after an own revocation, with genuine own ACKs and one handler review',async()=>{
  const f=await seed(),a=await qualify(f),profile=ackRoute(f)
  const grantVersion=sql<number>(`SELECT to_jsonb(version) FROM public.ediel_data_access_grants WHERE id=${lit(a.grantId)}`)
  expect(await f.command({action:'revoke_grant',commandId:randomUUID(),assignmentId:f.assignment,expectedVersion:f.current().version,grantId:a.grantId,expectedGrantVersion:grantVersion})).toMatchObject({status:'revoked'})
@@ -115,15 +122,18 @@ it('unsolicited received Z15 then exact Z15C restores only its market permission
  expect(before.permission.status).toBe('active');expect(before.grants.find(g=>g.id===a.grantId)?.status).toBe('revoked')
  const ended=await receive(f,z15(f,a,false),'PRODAT','Z15','PRODAT:Z15:V:26.A:r3')
  await process(f,ended);await ownAcks(f,ended,profile)
- expect(market(f,a.permissionId).permission.status).toBe('ended');expect(z18Count(f)).toBe(0)
+ const closed=market(f,a.permissionId)
+ expect(closed.permission.status).toBe('ended');expect(z18Count(f)).toBe(0)
  const cancellation=await receive(f,z15(f,a,true),'PRODAT','Z15','PRODAT:Z15:C:26.A:r3')
  await process(f,cancellation);const acks=await ownAcks(f,cancellation,profile)
  const restored=market(f,a.permissionId)
- expect(restored.permission.status).toBe('active')
- expect(restored.sites.map(({updated_at,...s})=>s)).toEqual(before.sites.map(({updated_at,...s})=>s))
+ expect(restored.permission.status).toBe('ended')
+ expect(restored.sites).toEqual(closed.sites)
  expect(restored.grants).toEqual(before.grants);expect(z18Count(f)).toBe(0)
+ const reviews=()=>sql(`SELECT coalesce(jsonb_agg(jsonb_build_object('company',company_id,'status',status,'result',outcome->>'result')),'[]') FROM public.ediel_rule_reviews WHERE rule_id='NY.44' AND input_refs->>'edielMessageId'=${lit(cancellation.id)}`)
+ expect(reviews()).toEqual([{company:f.ids.company,status:'action_required',result:'z15c_consent_revoked'}])
  await process(f,cancellation)
- expect(market(f,a.permissionId)).toEqual(restored)
+ expect(market(f,a.permissionId)).toEqual(restored);expect(reviews()).toHaveLength(1)
  expect(await ownAcks(f,cancellation,profile)).toEqual(acks)
  const revoked=restored.grants.find(g=>g.id===a.grantId)!
  await expect(f.command({action:'publish_grant',commandId:randomUUID(),assignmentId:f.assignment,expectedVersion:f.current().version,grantId:a.grantId,expectedGrantVersion:revoked.version})).rejects.toThrow(/revoked_grant_requires_new_basis/)
@@ -165,7 +175,8 @@ it('every required common/own/UD Z15C omission reaches its actual syntax/guide/f
  const before=market(f,a.permissionId);expect(before.permission.status).toBe('ended')
  const processingFailures:string[]=[]
  // ediel-defect: V2-313 — ett utelämnat 313 i ett mottaget Z15 är inget fel (PRODAT-MOTT-313-KRAV, steg 6c).
- for(const field of permissionRequiredFields.filter(field=>field!=='313')){
+ // GR.20: a missing 316 is a grey field and never rejects; its accepted path is proven in the test after this one.
+ for(const field of permissionRequiredFields.filter(field=>field!=='313'&&field!=='316')){
   reportOmissionPhase('field_enter',field)
   if(field==='202'){
    // A physical message without BGM code has no selectable guide. The actual
@@ -407,6 +418,23 @@ it('every required common/own/UD Z15C omission reaches its actual syntax/guide/f
 // under clean-replay load (observed 122-125 s with every assertion passing).
 },300000)
 
+it('Z15C without the grey field 316 restores the permission like a complete original and keeps an internal note',async()=>{
+ const f=await seed(),a=await qualify(f),profile=ackRoute(f),before=market(f,a.permissionId)
+ await process(f,await receive(f,z15(f,a,false),'PRODAT','Z15','PRODAT:Z15:V:26.A:r3'))
+ expect(market(f,a.permissionId).permission.status).toBe('ended')
+ const source=await receive(f,omitPermissionField(z15(f,a,true),'316'),'PRODAT','Z15','PRODAT:Z15:C:26.A:r3')
+ const decision=await resolveCanonicalRuntimeDecisionWithRegistry(source)
+ expect([decision.syntaxDecision,decision.applicationDecision,decision.functionalDecision],JSON.stringify(decision.issues)).toEqual(['accepted','accepted','accepted'])
+ expectGreyNote(decision.issues,'316')
+ const stored=await process(f,source),acks=await ownAcks(f,source,profile),restored=market(f,a.permissionId)
+ expectStoredGreyNote(stored.validation_report,'316')
+ expect(restored.permission.status).toBe('active')
+ expect(restored.sites.map(({updated_at,...s})=>s)).toEqual(before.sites.map(({updated_at,...s})=>s))
+ expect(restored.grants).toEqual(before.grants);expect(z18Count(f)).toBe(0)
+ await process(f,source)
+ expect(market(f,a.permissionId)).toEqual(restored);expect(await ownAcks(f,source,profile)).toEqual(acks)
+})
+
 it('actual Z15C consumer refuses foreign tenant/actor selectors and native source raw/direction mutation before restoring the unchanged qualified original',async()=>{
  const f=await seed(),a=await qualify(f),foreign=await seed(),profile=ackRoute(f)
  const ended=await receive(f,z15(f,a,false),'PRODAT','Z15','PRODAT:Z15:V:26.A:r3');await process(f,ended)
@@ -535,6 +563,50 @@ it('actual ESCO terminate command protects a shared active mission then sends it
  expect(sql(`SELECT jsonb_build_object('original',qualified_original_message_id,'code',qualified_expected_message_code,'hash',payload_hash) FROM gridex_received_sources.permission_effect_receipts WHERE company_id=${lit(f.ids.company)} AND source_message_id=${lit(received.id)} AND permission_id=${lit(a.permissionId)}`)).toEqual({original:sent.id,code:'Z15',hash:createHash('sha256').update(received.raw_payload!).digest('hex')})
  expect(sql<Record<string,unknown>[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('status',status,'fulfilled',fulfilled_by_message_id)),'[]') FROM public.ediel_business_expectations WHERE company_id=${lit(f.ids.company)} AND source_message_id=${lit(sent.id)} AND expected_family='PRODAT' AND expected_code='Z15'`)).toContainEqual({status:'fulfilled',fulfilled:received.id})
  await process(f,received);expect(market(f,a.permissionId)).toEqual(completed);expect(z18Count(f)).toBe(1)
+})
+
+// r4456: NY.44. B80 is expected only after our own Z18V that the grid owner has not rejected. The ending is applied and answered positively either way.
+it.each([['after',[]],['after the rejection of',['z15_own_termination_rejected']],['without',['z15_no_own_termination']]] as const)('received Z15V with status A75 and reason B80 %s our own sent Z18V ends the permission and gives the expected handler reviews',async(own,expected)=>{
+ const f=await seed(),a=await qualify(f,undefined,{reason:'B80',at:end}),profile=ackRoute(f)
+ let z18:EdielMessageRow|null=null
+ if(own!=='without'){
+  expect(await f.command({action:'end_assignment',assignmentId:f.assignment,expectedVersion:f.current().version})).toMatchObject({status:'market_termination_required',permissionId:a.permissionId})
+  const queued=await f.command({action:'terminate_permission',assignmentId:f.assignment,expectedVersion:f.current().version,permissionId:a.permissionId,preferredRouteId:f.ids.route})
+  expect(queued).toMatchObject({status:'queued',message:{message_code:'Z18'}})
+  const outgoing=queued.message as EdielMessageRow
+  await sendEdielMessageViaSmtp(outgoing,{actorUserId:f.ids.actor,smtpMimeMode:'nodemailer-attachment'})
+  z18=(await getEdielMessageById(outgoing.id))!
+  expect(z18.status).toBe('sent')
+ }
+ if(z18&&own==='after the rejection of'){
+  const accepted=buildAperakDraft({sourceMessage:{...z18,direction:'inbound'},outcome:'positive'}).rawPayload!
+  const refused=accepted.replace('ERC+100::260','ERC+40::260').replace(/FTX\+AAO\+\+\+[^']*'/,`FTX+AAO++107::260+${PRODAT_APERAK_APPLICATION_TEXTS['107']}'`)
+  expect(refused).toMatch(/ERC\+40::260'FTX\+AAO\+\+107/)
+  const reply=await process(f,await receive(f,refused,'APERAK','APERAK'))
+  expect(await readCommittedInboundAck({actorUserId:f.ids.actor,message:reply})).toMatchObject({sourceMessageId:z18.id,result:{outcome:'negative'}})
+  // An object rejection leaves the message itself as sent.
+  expect((await getEdielMessageById(z18.id))!.status).toBe('sent')
+ }
+ expect(z18Count(f)).toBe(z18?1:0)
+ const received=await receive(f,z15(f,a,false,{permissionStatus:'A75',permissionEndReason:'B80'}),'PRODAT','Z15','PRODAT:Z15:V:26.A:r3')
+ await process(f,received);await ownAcks(f,received,profile)
+ expect(market(f,a.permissionId).permission).toMatchObject({status:'ended',inbound_z15_message_id:received.id})
+ const reviews=()=>sql(`SELECT coalesce(jsonb_agg(outcome->>'result'),'[]') FROM public.ediel_rule_reviews WHERE company_id=${lit(f.ids.company)} AND rule_id='NY.44' AND subject_type='permission_ending' AND input_refs->>'edielMessageId'=${lit(received.id)}`)
+ expect(reviews()).toEqual(expected)
+ await process(f,received);expect(reviews()).toEqual(expected)
+ if(!z18||own!=='after')return
+ // The check waits a bounded time for a Z18V that another session holds.
+ const deviation=()=>sql(`SELECT coalesce(gridex_received_sources.z15_ending_deviation_v1(m,${lit(a.permissionId)},gridex_received_sources.permission_partition_wire_v1(m.raw_payload)#>'{objects,0}'),'{}') FROM public.ediel_messages m WHERE id=${lit(received.id)}`)
+ expect(deviation()).toEqual({})
+ const holder=spawn('psql',[NATIVE_ESCO_DB,'-XAtq','-v','ON_ERROR_STOP=1'],{stdio:['pipe','pipe','ignore']}),closed=once(holder,'close')
+ try{
+  holder.stdin.write(`BEGIN;SELECT id FROM public.ediel_messages WHERE id=${lit(z18.id)} FOR UPDATE;\n`)
+  expect(String((await once(holder.stdout,'data'))[0]).trim()).toBe(z18.id)
+  const started=Date.now()
+  expect(deviation()).toEqual({result:'z15_not_checked',busy:true})
+  expect(Date.now()-started).toBeGreaterThan(1_500);expect(Date.now()-started).toBeLessThan(6_000)
+ }finally{holder.stdin.end('ROLLBACK;\n');await closed}
+ expect(deviation()).toEqual({})
 })
 
 it('actual Z18 origination rejects a foreign tenant actor and a missing current legal ESCO role before any wire or provider effect',async()=>{

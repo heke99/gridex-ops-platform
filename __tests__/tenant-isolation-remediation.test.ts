@@ -400,6 +400,21 @@ describe('F-3: only protected technical originals and their own diagnostics may 
       await notice(event, environment)
       await expect(db.exec(gate)).rejects.toThrow(/F-3: tenant table ediel_unresolved_items holds 1 row/)
     })
+
+    it('is rejected while it is under manual review and its original has a company', async () => {
+      await original(null)
+      await notice(mailId, 'production', 'manual_review')
+      await expect(db.exec(gate)).resolves.toBeDefined()
+      await db.query('UPDATE public.inbound_email_messages SET company_id=$1', [foreignId])
+      await expect(db.exec(gate)).rejects.toThrow(/F-3: tenant table ediel_unresolved_items holds 1 row/)
+    })
+
+    it('is rejected when it names its original but does not point at it', async () => {
+      await original(null)
+      await notice(mailId)
+      await db.exec('UPDATE public.ediel_unresolved_items SET inbound_email_message_id=NULL')
+      await expect(db.exec(gate)).rejects.toThrow(/F-3: tenant table ediel_unresolved_items holds 1 row/)
+    })
   })
 
   it('keeps restrictive company guards mandatory when a client reaches only one column', async () => {

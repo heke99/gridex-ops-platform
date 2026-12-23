@@ -1,4 +1,5 @@
 // r443: M01, M02, M03, M04, M05, M06, M07, M08, M09, M10, M11, M12, M13, A28, J12
+// r4456: 0.3 (klassen följer underlaget även efter ett byte av aktiv utgåva)
 // (R44.3 rad 40–46, 47, 48–52, 130, 231). Den schemalagda körningen läser underlaget ur databasen,
 // reviewMetering avgör och utfallet sparas per objekt. Tabellerna kommer ur schema.sql,
 // funktionerna ur schema.sql och framåtmigreringarna. Ersatta portar: Supabase-transporten,
@@ -9,7 +10,7 @@ import { asUser, callRpc, companyA, companyB, createRuleReviewDb, functionFromSc
 
 const SETS = ['gridex_metering_class_candidates_v1', 'gridex_metering_day_candidates_v1', 'gridex_metering_month_candidates_v1',
   'gridex_metering_start_candidates_v1', 'gridex_metering_series_candidates_v1']
-const port = vi.hoisted(() => ({ db: null as PGlite | null, structure: {} as Record<string, { settlementMethod: string | null, measurementMethod: string | null }>, reads: [] as Row[] }))
+const port = vi.hoisted(() => ({ db: null as PGlite | null, structure: {} as Record<string, { settlementMethod: string | null, measurementMethod: string | null }>, reads: [] as Row[], edition: null as string | null }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (name: string, args: Row) => rpc(name, args), from: (table: string) => tableReader(() => port.db!, ['ediel_rule_reviews'])(table) } }))
 vi.mock('@/lib/ediel/tenant/tenantEdielIdentity', () => ({ resolveCanonicalTenantEdielIdentity: async () => ({ legalEdielId: '21660' }) }))
 vi.mock('@/lib/ediel/sources/qualifiedCustomerStructure', () => ({ readQualifiedCustomerStructure: async (request: Row) => {
@@ -18,6 +19,8 @@ vi.mock('@/lib/ediel/sources/qualifiedCustomerStructure', () => ({ readQualified
   return fields ? { status: 'selected', fields, selection: { coverage: { baselineSourceMessageId: uid(700) } } } : { status: 'unavailable', reason: 'dated_structure_owned_period_missing' }
 } }))
 async function rpc(name: string, args: Row) {
+  // Den aktiva utgåvan skickas bara med när en prövning sparas. Här byts den som av en ny version av koden.
+  if (port.edition && name === 'gridex_ediel_rule_review_record_v1') args = { ...args, p_review: { ...args.p_review as Row, ruleEdition: port.edition } }
   const result = await callRpc(port.db!, name, args, SETS)
   // PostgREST ger en lista med funktionens värden för SETOF jsonb.
   return SETS.includes(name) && Array.isArray(result.data) ? { ...result, data: result.data.map(row => (row as Row)[name]) } : result
@@ -58,7 +61,7 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => { await db.close() })
 beforeEach(async () => {
-  port.reads = []
+  port.reads = []; port.edition = null
   port.structure = {
     [quarterPoint]: { settlementMethod: 'Z32', measurementMethod: 'Z04' }, [monthlyPoint]: { settlementMethod: 'Z31', measurementMethod: 'Z04' },
     [productionPoint]: { settlementMethod: 'Z32', measurementMethod: 'Z04' }, [foreignPoint]: { settlementMethod: 'Z32', measurementMethod: 'Z04' },
@@ -113,6 +116,42 @@ describe('klass per leverans', () => {
   test('utan konfigurerat jobbkonto läses ingen struktur och det syns i resultatet', async () => {
     await supply(Q, quarterPoint)
     expect(await sweep('2027-01-10T04:00:00Z', null)).toMatchObject({ classified: 0, configurationBlocked: true })
+  })
+
+  // Dygns-, månads- och startfrågorna läser klassen ur utfallet, även när prövningen är avgjord. En avgjord
+  // klass måste därför följa ändrade fakta också när den aktiva utgåvan är en annan än radens.
+  const klass = async () => (await db.query<Row>(`SELECT id, status, outcome, input_refs, resolution, rule_edition FROM ediel_rule_reviews WHERE subject_type = 'supply_settlement_class'`)).rows[0]
+  async function decidedUnprovenClass() {
+    port.structure[unprovenPoint] = { settlementMethod: null, measurementMethod: null }
+    await supply(U, unprovenPoint)
+    await sweep('2027-01-03T04:00:00Z')
+    const { id } = await klass()
+    expect((await callRpc(db, 'gridex_ediel_rule_review_act_v1', { p_company_id: companyA, p_actor_user_id: operatorA, p_review_id: id, p_action: 'resolve', p_input: { note: 'Klart.' } })).error).toBeNull()
+    const decided = await klass()
+    expect(decided).toMatchObject({ status: 'resolved', outcome: { kind: null, result: 'settlement_method_not_proven' }, rule_edition: expect.stringMatching(/^R44\.3:/) })
+    // Klassen prövas högst en gång per dygn. Databasens klocka är inte testtiden.
+    await db.exec(`UPDATE ediel_rule_reviews SET last_reviewed_at = '2027-01-03T04:00:00Z'`)
+    port.edition = 'R44.5.6:d139bf090d2c9c25'
+    return decided
+  }
+  it.each([
+    ['en strukturuppgift ger avräknings- och mätmetoden', 'M02', 'daily_withdrawal_quarter', async () => { port.structure[unprovenPoint] = { settlementMethod: 'Z32', measurementMethod: 'Z04' } }],
+    ['mätpunkten rättas till produktion', 'M01', 'production', async () => { await db.query(`UPDATE metering_points SET measurement_type = 'production' WHERE id = $1`, [unprovenPoint]) }],
+  ] as const)('en avgjord klass följer nya fakta efter ett utgåvebyte: %s', async (_name, rule, kind, change) => {
+    const decided = await decidedUnprovenClass()
+    await change()
+    await control('2027-01-04', '2027-01-05T03:25:00Z', '2027-01-18')
+    expect(await sweep('2027-01-05T09:00:00Z')).toMatchObject({ classified: 1, failed: 0 })
+    // Samma källreferenser, nytt utfall. Beslutet och utgåvan står kvar.
+    expect(await klass()).toMatchObject({ status: 'resolved', resolution: 'Klart.', input_refs: decided.input_refs, outcome: { kind }, rule_edition: decided.rule_edition })
+    // Det försenade dygnet får sin bevakning.
+    expect(await reviews(rule)).toMatchObject([{ status: 'late', outcome: { rule, result: 'missing' }, rule_edition: port.edition }])
+  }, 30_000)
+  test('en avgjord klass med samma fakta rörs inte av ett utgåvebyte', async () => {
+    const decided = await decidedUnprovenClass()
+    expect(await sweep('2027-01-05T09:00:00Z')).toMatchObject({ classified: 1, failed: 0 })
+    expect(await klass()).toEqual(decided)
+    expect((await db.query('SELECT event_type FROM ediel_rule_review_events WHERE review_id = $1 ORDER BY created_at', [decided.id])).rows).toEqual([{ event_type: 'created' }, { event_type: 'resolved' }])
   })
 })
 

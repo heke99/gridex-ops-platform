@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-22T17:52:24.416816+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 51127144195",
-  "sha256": "ea71cc8a740d2c8aa801b1784f39d5b0346198caa8b731370e2d22b04e1e2c4a",
-  "latest_migration": "20261223920100_inert_client_policy_cleanup.sql",
-  "latest_migration_schema_effect": "Ediel R44.3 combined delivery (20261222100000 to 20261223920100): S-mode request ledger and retention, disconnection reviews, switch T24 evidence, metering report times, last-resort supply cases, rule and deadline reviews, producer mandates, certificate renewal cases, held packaging CONTRL releases, protected customer register with row policies, alarm mail, billing underlay corrections and production NOT NULL alignment; 20261223910000 itself grants company admin permissions to the owner role as rows only; 20261223920000 lets ediel_messages.message_standard hold email for mail that cannot be read; 20261223920100 drops 90 client policies on tables where no client role has any privilege left.",
+  "generated_at": "2026-12-23T02:30:05.955279+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 51225262559",
+  "sha256": "a137286d2095d3f19907216758e3f8c31d6b10b56b23429e3ccb25be7592ca7e",
+  "latest_migration": "20261228600000_ediel_leading_zero_rejection_and_saved_syntax_decision.sql",
+  "latest_migration_schema_effect": "Ediel R44.3 combined delivery (20261222100000 to 20261223920100): S-mode request ledger and retention, disconnection reviews, switch T24 evidence, metering report times, last-resort supply cases, rule and deadline reviews, producer mandates, certificate renewal cases, held packaging CONTRL releases, protected customer register with row policies, alarm mail, billing underlay corrections and production NOT NULL alignment; 20261223910000 itself grants company admin permissions to the owner role as rows only; 20261223920000 lets ediel_messages.message_standard hold email for mail that cannot be read; 20261223920100 drops 90 client policies on tables where no client role has any privilege left; 20261222060000 lets the staff role normalizer recognise owner and keeps OPS's own user management (channel ops) unchanged for owner; R44.5.6 collection 1 keeps a decided rule review on its own edition, requires a new interruption review for a change at the same instant, returns next update and last failure for each CRL source, and records leading zero rejections without changing earlier syntax decisions; Z15C keeps a revoked or expired permission closed, and a permission ended without our own termination is reviewed by a handler; adds the protection class of a protected customer, the one released copy of a corrected billing underlay and the shared new-business decision with its gate, delivered off.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "fea58bd51f7cd086f68ffdec5cec193334886242",
-    "source_tree": "02075f4f9d0df68f4774f57dce1259dc40debc6b",
+    "source_head": "3ac2137e66f2d0cfef76256f8813f90106805b25",
+    "source_tree": "355b84b3d09cbb4f759be77786733ee9e701412a",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 51127144195,
-    "workflow_job_id": 157887840092,
+    "workflow_run_id": 51225262559,
+    "workflow_job_id": 158224912565,
     "attempt": 1,
-    "artifact_id": 17577391551,
-    "artifact_name": "staff-schema-capture-fea58bd51f7cd086f68ffdec5cec193334886242",
-    "artifact_archive_sha256": "c468123426d69f544539eb3465e7faa6a03af90001eb8367ede1f7efe294e36b",
-    "artifact_archive_bytes": 2587300,
-    "capture_receipt_sha256": "44b03d2e1f874143291ed82d58f7edcc97486a4a804d7c130ef5a5a9f2e9b571",
+    "artifact_id": 17618337941,
+    "artifact_name": "staff-schema-capture-3ac2137e66f2d0cfef76256f8813f90106805b25",
+    "artifact_archive_sha256": "79c5ed2c8c6fa438491cf74137f3250611100603dd76788e7c86b5efc2a96c6f",
+    "artifact_archive_bytes": 2626376,
+    "capture_receipt_sha256": "e03dc80df3021fe420dc257d3e9b261dbd660a390ee96725ceb5d55e22815a1a",
     "raw_output_sha256": {
-      "schema.sql": "3f59de29ef803d344613edebbdfabf8732f677c60ad2d538f7e324ca1a996099",
-      "database.types.ts": "ea71cc8a740d2c8aa801b1784f39d5b0346198caa8b731370e2d22b04e1e2c4a",
-      "schema.fingerprint.json": "89ab0632aa919d37266ff51bae45736582d61595814c5a88a5fd9cc1523526db"
+      "schema.sql": "98d93f56c8b48a3b9a85f74c2e6e33dbaeb592e8dde12a56d2fafa8c91d77afb",
+      "database.types.ts": "a137286d2095d3f19907216758e3f8c31d6b10b56b23429e3ccb25be7592ca7e",
+      "schema.fingerprint.json": "cf31cfd93e7799daeae268b7d098da75183d69ce26e6441a61eaa32305c2d70d"
     },
-    "schema_fingerprint": "195bdd88d81f8eb343dc26a5c43faebe870ce8e40b18383b33858160b57207bd",
-    "actual_capture_completed_at": "2026-12-22T17:52:24.416816+00:00",
+    "schema_fingerprint": "8332157fbd140a301c7ecdbd5e92ef773869c226a69fc474b11477db3f827e86",
+    "actual_capture_completed_at": "2026-12-23T02:30:05.955279+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,8 +2300,8 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 2005,
-      "sha256": "e264b10443d3ef593b3e545da4baf1e61965e79fa5bdca407daf08deb087f040"
+      "count": 2016,
+      "sha256": "11f9d2a3cdb8fe316e1ee07116a9ce583328efb2a08600086bffd6601ef485b1"
     }
   },
   "pre_20261215_ops1474_active_generated_outputs_origin": {

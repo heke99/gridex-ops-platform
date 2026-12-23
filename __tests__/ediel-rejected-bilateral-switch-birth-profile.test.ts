@@ -1,4 +1,5 @@
 // masterplan: AT-Z03H-SUPPLIER, AT-Z04H-SUPPLIER
+// r4456: GR.15
 // Real parser/grouping/dated registry; only the external catalog RPC is declared.
 // These catalog witnesses do not validate registers or authorize private effects.
 import {beforeEach,expect,it,vi} from 'vitest'
@@ -29,13 +30,14 @@ function expectWitness(result:Awaited<ReturnType<typeof resolve>>){
   rule_profile_version_id:'00000000-0000-4000-8000-000000000011',rule_profile_version:'26.A:r3',rule_pack_checksum:'a'.repeat(64),
   rule_pack_snapshot:{...registry().original_snapshot,profileKey:key,profileVersionId:'00000000-0000-4000-8000-000000000011',version:'26.A:r3',checksum:'a'.repeat(64)}})
 }
-it('selects only six dated catalog columns while real258 validation stays blocking and inheritance stays disabled',async()=>{
+// r4456 GR.15: a wrong field 258 is only noted when received, so the two lines stay one object.
+it('selects only six dated catalog columns while real258 validation stays blocking for sending',async()=>{
  const payload=wire();expect(await resolveBilateralSwitchBirthProfile({rawPayload:payload,receivedAt:receipt})).toBeNull()
  expect(validate(payload,['258']).some(i=>i.blocking)).toBe(true)
  const t=tokenizeEdifact(payload),before=prodatRegisterGroups(t.segments,t.una,'Z04')
  expectWitness(await resolve(payload))
  expect(prodatRegisterGroups(t.segments,t.una,'Z04')).toEqual(before)
- expect(before.groups.map(g=>[g.validRegisterChain,g.firstLineIndex,g.effectiveSegments])).toEqual(before.groups.map(g=>[false,null,g.segments]))
+ expect(before.groups.map(g=>[g.validRegisterChain,g.firstLineIndex,g.effectiveSegments])).toEqual([[true,0,before.groups[0].segments],[true,0,expect.arrayContaining([...before.groups[1].segments])]])
  expect(io.rpc).toHaveBeenCalledExactlyOnceWith('resolve_canonical_ediel_rule_pack_with_witness_v1',{
   p_market:'electricity',p_family:'PRODAT',p_message_code:'Z04',p_transaction_subtype:'H',p_direction:'inbound',p_business_date:'2026-10-07'})
 })

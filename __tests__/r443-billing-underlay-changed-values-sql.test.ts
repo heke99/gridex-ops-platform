@@ -155,9 +155,9 @@ describe('personens beslut', () => {
   }, LIMIT)
 
   it.each([
-    ['fakturan makuleras', () => seed(`update public.customer_invoices set status = 'cancelled' where company_id = $1`, [A])],
-    ['månadens låsning hävs', () => seed(`delete from public.billing_period_locks where company_id = $1`, [A])],
-  ])('fakturan står fast, men sedan %s: månaden får den rätta mängden en gång', async (name, release) => {
+    ['fakturan står fast, men sedan makuleras den', () => seed(`update public.customer_invoices set status = 'cancelled' where company_id = $1`, [A])],
+    ['en låst månad utan faktura kan inte stå fast, men sedan hävs låsningen', () => seed(`delete from public.billing_period_locks where company_id = $1`, [A])],
+  ])('%s: månaden får den rätta mängden en gång', async (name, release) => {
     const locked = name.includes('låsning')
     await deliver(whole(500))
     const [ready] = await calculate([month])
@@ -165,8 +165,12 @@ describe('personens beslut', () => {
     else await invoice(ready)
     await deliver(whole(11))
     const { id: task } = await one<{ id: string }>(`select id from public.customer_operation_tasks where task_type = 'billing_underlay_correction_review'`)
-    await decide(task, 'invoice_stands')
-    expect(await calculate([month])).toEqual([ready])
+    // Utan en utfärdad faktura finns inget som kan stå fast.
+    if (locked) await expect(decide(task, 'invoice_stands')).rejects.toThrow('billing_correction_invoice_not_issued')
+    else {
+      await decide(task, 'invoice_stands')
+      expect(await calculate([month])).toEqual([ready])
+    }
     await release()
     const [fresh] = await calculate([month])
     expect(fresh).not.toBe(ready)
@@ -330,13 +334,15 @@ describe('rättad mängd för en redan påbörjad import', () => {
     expect((await tasks()).map((task) => task.status)).toEqual(['done', 'done'])
   }, LIMIT)
 
-  it('en låst period: beslutet att mängden står fast släpper fram fakturan', async () => {
+  it('en låst period: beslutet att mängden står fast kräver en utfärdad faktura och släpper då fram den', async () => {
     const id = await imported()
     await seed(`insert into public.billing_period_locks(company_id, billing_year, billing_month, status) values ($1, 2026, 11, 'locked')`, [A])
     try {
       await deliver(whole(11))
       expect(await tasks()).toMatchObject([{ reason: 'locked', existing: id }])
       await onlyGuard('partner_exports', () => expect(exported(id)).rejects.toThrow('billing_underlay_correction_review_required'))
+      await expect(decide(await taskId(), 'invoice_stands')).rejects.toThrow('billing_correction_invoice_not_issued')
+      await invoice(id)
       await decide(await taskId(), 'invoice_stands')
       await onlyGuard('partner_exports', () => exported(id))
     } finally { await seed('delete from public.billing_period_locks') }
@@ -386,9 +392,9 @@ describe('rättad mängd för en redan påbörjad import', () => {
     await service('select public.gridex_apply_billing_export_partner_result($1, $2, $3, $4, $5, $6) r', [A, RUN, [ids[accepted]], JSON.stringify([id, refused].map((each) => ({ id: ids[each], error: 'nej' }))), '{}', ACTOR])
     expect(await item(accepted)).toMatchObject({ export_status: 'sent' })
     await service('select public.gridex_prepare_billing_export_retry($1, $2, $3) r', [A, RUN, ACTOR])
-    // Den friska avvisade raden köas om. Den rättade stoppas ensam.
-    expect(await queue()).toMatchObject({ queued: 1, blocked: 1 })
-    expect([(await item(refused)).export_status, (await item(id)).export_status]).toEqual(['queued', 'blocked'])
+    // Partnerns avslag väntar på en persons beslut. Den rättade raden stoppas ensam.
+    expect(await queue()).toMatchObject({ queued: 0, skipped: 2, blocked: 1 })
+    expect([(await item(refused)).export_status, (await item(id)).export_status]).toEqual(['failed', 'blocked'])
     expect((await item(id)).codes).toContain('billing_underlay_correction_review_required')
   }, LIMIT)
 

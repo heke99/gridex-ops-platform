@@ -1,7 +1,9 @@
+// r4456: GR.06, GR.13, R5.22
 // Finite private-port probe. All database tables/RPCs are declared mocked READ
 // results. Real syntax, actor, legal/reception decoders, immutable source/draft
 // qualifiers, protected customer adapter, policy selection/binding and typed
 // diagnostic projection execute. No native provenance or effects are asserted.
+import {expectGreyNote} from './helpers/greyNote'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {ownerSource,ownerRulePack,ownerId} from '@/__tests__/helpers/sourceOwnerFixtures'
@@ -135,6 +137,10 @@ function policy(q:Awaited<ReturnType<typeof qualified>>,context?:ReceivedZ04HAdd
  const selected=resolveCanonicalMessagePolicy(source,undefined,{prodatSourceCapability:q,receivedZ04HAddressContext:context,receivedZ04HAddressActorUserId:actor})
  expect(selected).not.toBeNull();expect(Object.isFrozen(selected)).toBe(true);return selected!
 }
+// r4456 R5.22, GR.06, GR.13: fields 229 and 252 are grey. The finding used to become 41/229 or 41/252;
+// it keeps its own object identity but is now only a note.
+const expectAddressNote=(issues:ReturnType<typeof observe>,field:string)=>expectGreyNote(issues,field,{prodatDiagnostic:expect.objectContaining({errorKind:'missing',
+ occurrence:expect.objectContaining({scope:'object',lineIndex:0,objectId:ownPoint,identityAgency:'9',lineItemReference:ownLI})})})
 function observe(selected:ReturnType<typeof policy>,raw:string){const t=tokenizeEdifact(raw);return validateReceivedZ04HAddressPresence({policy:selected,rawPayload:raw,rawSegments:t.segments.map(row=>row.raw),una:t.una})}
 const fields=(issues:ReturnType<typeof observe>)=>issues.flatMap(row=>row.prodatDiagnostic?.kind==='field'?[row.prodatDiagnostic.fieldNumber]:[])
 function originalStreetFixture(streetParts:string[],wireStreet:string){
@@ -155,7 +161,7 @@ function originalStreetFixture(streetParts:string[],wireStreet:string){
 it.each([
  ['second',['','Own extra'],'.:Own extra'],
  ['third',['','','Own extra'],'.::Own extra'],
-] as const)('private229 with empty first and known %s slot retains ERC41 after wire formatting',async(_slot,streetParts,wireStreet)=>{
+] as const)('private229 with empty first and known %s slot keeps the missing address as a note after wire formatting',async(_slot,streetParts,wireStreet)=>{
  originalStreetFixture([...streetParts],wireStreet)
  const read=await loadCustomerMasterdataOriginalRead(f.original,actor)
  expect(readCustomerMasterdataOriginalProjection(read,f.original,actor)?.endUserMasterdata.streetParts).toEqual(streetParts)
@@ -163,10 +169,7 @@ it.each([
  expect(token).not.toBeNull()
  const selected=policy(q,token),missing=omitted(f.source.raw_payload!,'UD'),t=tokenizeEdifact(missing)
  const issues=validateCanonicalPolicyFields({policy:selected,rawPayload:missing,rawSegments:t.segments.map(row=>row.raw),una:t.una})
- expect(projectProdatDiagnostics(issues).applicationErrors.filter(error=>error.fieldCode==='229')).toMatchObject([
-  {fieldCode:'229',ercCode:'41',referenceNumber:ownPoint,lineItemReference:ownLI,
-   prodatOccurrence:{scope:'object',lineIndex:0,objectId:ownPoint,identityAgency:'9',lineItemReference:ownLI}},
- ])
+ expectAddressNote(issues,'229')
  expect((io.customer!.endUserMasterdata as Row).streetParts).toEqual(streetParts)
 })
 it('a dot-only original street cannot create private229 availability',async()=>{
@@ -175,7 +178,7 @@ it('a dot-only original street cannot create private229 availability',async()=>{
  await expect(loadReceivedZ04HAddressContext(f.source,actor,q)).rejects.toThrow('customer_masterdata_original_read_result_invalid')
  expect(observe(policy(q),omitted(f.source.raw_payload!,'UD'))).toEqual([])
 })
-it.each([['UD','229'],['IV','252']] as const)('a protected first-reception READ replay flag preserves own %s%s missing-address rejection',async(role,field)=>{
+it.each([['UD','229'],['IV','252']] as const)('a protected first-reception READ replay flag preserves own %s%s missing-address note',async(role,field)=>{
  // The installed READ marks a lookup of the recorded reception as isReplay.
  // This says nothing about the physical classification of that reception.
  io.reception!.isReplay=true
@@ -183,10 +186,7 @@ it.each([['UD','229'],['IV','252']] as const)('a protected first-reception READ 
  expect(token).not.toBeNull()
  const selected=policy(q,token),raw=omitted(f.source.raw_payload!,role),t=tokenizeEdifact(raw)
  const issues=validateCanonicalPolicyFields({policy:selected,rawPayload:raw,rawSegments:t.segments.map(row=>row.raw),una:t.una})
- expect(projectProdatDiagnostics(issues).applicationErrors.filter(error=>error.fieldCode===field)).toMatchObject([
-  {fieldCode:field,ercCode:'41',referenceNumber:ownPoint,lineItemReference:ownLI,
-   prodatOccurrence:{scope:'object',lineIndex:0,objectId:ownPoint,identityAgency:'9',lineItemReference:ownLI}},
- ])
+ expectAddressNote(issues,field)
 })
 it.each([
  ['protocol_duplicate','UD','229'],['protocol_duplicate','IV','252'],
@@ -532,16 +532,13 @@ function actualCodecTransportFixture(adverse?:'qualifier'|'subaddress') {
  io.rows.inbound_email_messages[0].raw_edifact_payload=sourceRaw
  io.rows.inbound_ediel_parse_results[0].raw_payload=sourceRaw
 }
-it.each([['UD','229'],['IV','252']] as const)('actual-codec ZZ original with reversed qualified transport retains own %s%s rejection',async(role,field)=>{
+it.each([['UD','229'],['IV','252']] as const)('actual-codec ZZ original with reversed qualified transport retains own %s%s note',async(role,field)=>{
  actualCodecTransportFixture()
  const q=await qualified(),token=await loadReceivedZ04HAddressContext(f.source,actor,q)
  expect(token).not.toBeNull()
  const selected=policy(q,token),raw=omitted(f.source.raw_payload!,role),t=tokenizeEdifact(raw)
  const issues=validateCanonicalPolicyFields({policy:selected,rawPayload:raw,rawSegments:t.segments.map(row=>row.raw),una:t.una})
- expect(projectProdatDiagnostics(issues).applicationErrors.filter(error=>error.fieldCode===field)).toMatchObject([
-  {fieldCode:field,ercCode:'41',referenceNumber:ownPoint,lineItemReference:ownLI,
-   prodatOccurrence:{scope:'object',lineIndex:0,objectId:ownPoint,identityAgency:'9',lineItemReference:ownLI}},
- ])
+ expectAddressNote(issues,field)
  expect(io.rpc.some(read=>read.name==='ediel_read_prodat_h_accepted_original_v1')).toBe(true)
  expect(io.rpc.some(read=>read.name==='ediel_read_prodat_customer_masterdata_original_v1')).toBe(true)
 })

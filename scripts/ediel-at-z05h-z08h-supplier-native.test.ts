@@ -1,4 +1,5 @@
 // masterplan: AT-Z05H-SUPPLIER, AT-Z08H-SUPPLIER
+// r4456: GR.11, GR.12, GR.14, GR.20, GR.21, GR.22, R5.22
 // Retained665/9c1c668f: original96 cases preserved, then two strict H209 tails.
 // Two additional H05 country omissions retain 100 cases. The additive payment
 // consumer contrast makes 101 planned cases; current native NOT RUN.
@@ -67,6 +68,7 @@ import {SmtpDeliveryUncertainError} from '@/lib/ediel/transport/smtpOutcome'
 import {readSupplyRescissionMandate} from '@/lib/ediel/production/supplyRescissionOperation'
 import {processPendingInvoiceProviderEvents} from '@/lib/billing/providerEventProcessor'
 import {supabaseService} from '@/lib/supabase/service'
+import {expectGreyNote,expectStoredGreyNote} from '../__tests__/helpers/greyNote'
 
 const {historicalOriginal,historicalAcceptance}=historicalHFixture({send:provider,createTransport})
 const {originate,actualNationalSourceSession,nationalNativeOperator}=nationalRescissionNativeChain({provider,sourceSession})
@@ -735,7 +737,25 @@ it('public H05 without 313 (kvittensbegäran) has no field error on receipt',asy
  expect(typed.filter(x=>x.blocking||x.severity==='error'),JSON.stringify(typed)).toEqual([])
  expect(typed.some(x=>x.prodatDiagnostic?.kind==='field'&&x.prodatDiagnostic.fieldNumber==='313')).toBe(false)
 },120000)
-for(const field of [...h05Required.filter(required=>required!=='313'),'UD','IT'])it('public H05 refuses missing physical '+field+' without end, billing, history or positive business ACK',async()=>{
+// GR.12, GR.14, GR.20-GR.22: these fields are grey on receipt. The omission is found and noted, and
+// the supply ends exactly as from a complete original with positive answers.
+for(const field of ['316','251','253','317','318'])it('public H05 without the grey field '+field+' ends the same supply, replies positively and keeps an internal note',async()=>{
+ const f=await hEndGround(),body=[...endBody(f,'Z25',f.li),...(field==='316'?[]:[['NAD','IV',['SYNTHETIC-BILL','','89'],'','Invoicee','Invoice Street','Invoice Town','','12345','SE'] as Parts])]
+ const control=await accepted(f,wire(f,'Z05',body))
+ const m=await accepted(f,omitSupplyEndField(wire(f,'Z05',body),field)),tokens=tokenizeEdifact(m.wire)
+ expectGreyNote(validateCanonicalPolicyFields({policy:control.decision.policy!,rawPayload:m.wire,rawSegments:tokens.segments.map(x=>x.raw),una:tokens.una}),field)
+ expectGreyNote(m.decision.issues,field)
+ const before=graph(),inputBefore=custody(m.sourceId),startBefore=custody(f.startSourceId),started=clock()
+ await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:m.sourceId})
+ const after=graph();commercialEnd(before,after,f,m.sourceId,started,clock())
+ expect(custody(m.sourceId)).toEqual(inputBefore);expect(custody(f.startSourceId)).toEqual(startBefore)
+ expectStoredGreyNote((await getEdielMessageById(m.sourceId))!.validation_report,field)
+ await sendOwnAcks(f,m,f.li)
+ const saved=effects(f.companyId),calls=provider.mock.calls.length
+ await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:m.sourceId})
+ expect(graph()).toEqual(after);expect(effects(f.companyId)).toEqual(saved);expect(provider).toHaveBeenCalledTimes(calls)
+},120000)
+for(const field of [...h05Required.filter(required=>required!=='313'&&required!=='316'),'UD','IT'])it('public H05 refuses missing physical '+field+' without end, billing, history or positive business ACK',async()=>{
  const f=await hEndGround(),valid=wire(f,'Z05',endBody(f,'Z25',f.li))
  const control=await accepted(f,valid)
  expect(control.decision.functionalDecision).toBe('accepted')
@@ -747,7 +767,8 @@ for(const field of ['207country','208country'])it('public H05 refuses missing ph
  await rejectPhysicalEnd(f,omitSupplyEndField(wire(f,'Z05',endBody(f,'Z25',f.li)),field),field,control)
 },120000)
 
-for(const field of ['250','251','253','317','318'])it('public H05 physical IV activates its own '+field+' requirement and a missing value never ends supply',async()=>{
+// An empty party identity breaks the EDIFACT syntax itself, so 250 stays a technical refusal.
+for(const field of ['250'])it('public H05 physical IV activates its own '+field+' requirement and a missing value never ends supply',async()=>{
  const f=await hEndGround(),body=[...endBody(f,'Z25',f.li),['NAD','IV',['SYNTHETIC-BILL','','89'],'','Invoicee','Invoice Street','Invoice Town','','12345','SE'] as Parts]
  const control=await accepted(f,wire(f,'Z05',body))
  await rejectPhysicalEnd(f,omitSupplyEndField(wire(f,'Z05',body),field),field,control)

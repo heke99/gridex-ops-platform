@@ -1,4 +1,5 @@
 // masterplan: AT-Z03C-SUPPLIER, AT-Z05C-SUPPLIER
+// r4456: GR.14, R5.22
 // Component-only profiles/consumer probes; both whole rows remain NOT_EXECUTED.
 // No native restoration, physical ACK, SMTP250 or complete Z04C chain is asserted.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,6 +8,7 @@ import { head, own as switchObject, source } from './fixtures/prodat-identity'
 import { characteristic, raw, type Parts } from './fixtures/prodat-register'
 import { msg as permissionFixture } from './fixtures/prodat-prior-flow'
 import { selectedAddressFact, selectedInvoiceeFact } from './fixtures/prodat-ud'
+import { expectGreyNote } from './helpers/greyNote'
 
 const io = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), event: vi.fn(), notification: vi.fn(), workflow: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
@@ -128,10 +130,12 @@ describe.each(profiles)('$code C canonical component profile', profile => {
       severity: 'error', code: 'prodat_party_structure_invalid', message: expect.stringContaining('233') }))
   })
 
-  it('holds incomplete selected invoicee children even for cancellation', () => {
+  // r4456 R5.22, GR.14: the invoicee is grey. A received Z05C used to be held; sending Z03C still is.
+  it('blocks incomplete selected invoicee children when sending and only notes them when received', () => {
     const wire = message(profile).raw_payload!.replace('UNT+', "NAD+IV+199001011234:SE2:260++Synthetic+Other Street+City+++SE'UNT+")
-    expect(blocking(profile, wire)).toContainEqual(expect.objectContaining({
+    if (profile.code === 'Z03') expect(blocking(profile, wire)).toContainEqual(expect.objectContaining({
       prodatDiagnostic: expect.objectContaining({ fieldNumber: '253' }) }))
+    else expectGreyNote(issues(profile, wire), '253')
   })
 
   it('cannot use the ESCO DGI application profile', () => {

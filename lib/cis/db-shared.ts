@@ -2,7 +2,7 @@ import { mergedCustomerProtection } from '@/lib/customers/mergedCustomerProtecti
 import type {QualifiedCustomerStructure} from '@/lib/ediel/sources/qualifiedCustomerStructure'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
-import { selectProtectedGridIdentity, type ProtectedIdentityRow } from '@/lib/ediel/prodat/protectedGridIdentity'
+import { replacesOrdinaryIdentity, selectProtectedGridIdentity, type ProtectedIdentityRow } from '@/lib/ediel/prodat/protectedGridIdentity'
 import type {
   CommunicationRouteRow,
   GridOwnerDataRequestRow,
@@ -109,6 +109,8 @@ function preferPrimaryContact(contacts: CustomerContactRow[]): CustomerContactRo
   )
 }
 
+const PROTECTION_COLUMNS = 'grid_owner_customer_id,birth_date,revoked_at,grid_owner_id,metering_point_id,protection_class'
+
 async function getCustomerRow(customerId:string,companyId?:string):Promise<{row:CustomerRow|null;protection:ProtectedIdentityRow[]}>{
  let q=supabaseService.from('customers').select('*').eq('id',customerId)
  if(companyId)q=q.eq('company_id',companyId)
@@ -124,7 +126,7 @@ async function getCustomerRow(customerId:string,companyId?:string):Promise<{row:
    limit(count: number): PromiseLike<{ data: unknown; error: unknown }>
  }
  const query = tenantDb(row.company_id).from('customer_protected_identities')
-   .select('grid_owner_customer_id,birth_date,revoked_at,grid_owner_id,metering_point_id') as ProtectionQuery
+   .select(PROTECTION_COLUMNS) as ProtectionQuery
  // One row for the protection and one per bound metering point.
  const protection = await query.eq('customer_id', row.id).is('revoked_at', null).limit(500)
  if (protection.error) throw protection.error
@@ -132,10 +134,11 @@ async function getCustomerRow(customerId:string,companyId?:string):Promise<{row:
  if (!Array.isArray(active) || active.length >= 500 || active.some(entry => entry?.revoked_at !== null)) {
    throw new Error('customer_protected_identity_read_invalid')
  }
- if (active.length > 0) return { row, protection: active as ProtectedIdentityRow[] }
- // The protection stays on the card it was registered on when customer cards are merged.
- return { row, protection: await mergedCustomerProtection(row.company_id, row.id,
-   'grid_owner_customer_id,birth_date,revoked_at,grid_owner_id,metering_point_id') as ProtectedIdentityRow[] }
+ // One card has one registration of the type that replaces the ordinary id. Merged cards may have one each.
+ if ((active as ProtectedIdentityRow[]).filter(row => row.grid_owner_id == null && replacesOrdinaryIdentity(row)).length > 1) throw new Error('customer_protected_identity_ambiguous')
+ // The protection stays on the card it was registered on when customer cards are merged. The other cards are always
+ // read: one may carry protected population registration while this one only carries another type.
+ return { row, protection: [...active, ...await mergedCustomerProtection(row.company_id, row.id, PROTECTION_COLUMNS)] as ProtectedIdentityRow[] }
 }
 async function getCustomerContacts(customerId:string,companyId?:string):Promise<CustomerContactRow[]>{
  let q=supabaseService.from('customer_contacts').select('*').eq('customer_id',customerId)
@@ -272,8 +275,11 @@ export async function getCustomerExportContext(params: {
   // R19. The grid company's id is read for this metering point and its own grid company only.
   const protectedIdentity = selectProtectedGridIdentity(customerRead.protection, {
     gridOwnerId: meteringPoint?.grid_owner_id, meteringPointId: meteringPoint?.id })
-  const customer = customerRead.row && protectedIdentity
-    ? { ...customerRead.row, protected_identity: protectedIdentity } as CustomerRow : customerRead.row
+  // F12. Secrecy marking and fictitious details keep the ordinary id in market messages, but the details stay
+  // restricted in everything that is built for other recipients.
+  const restricted = customerRead.protection.length > 0
+  const customer = customerRead.row && restricted
+    ? { ...customerRead.row, details_restricted: true, ...(protectedIdentity ? { protected_identity: protectedIdentity } : {}) } as CustomerRow : customerRead.row
   const tenant = resolveTenantConsistency({
     customer,
     site,
@@ -302,12 +308,15 @@ export async function getCustomerExportContext(params: {
     tenantIssues: tenant.tenantIssues,
     customer: customer && customerLifeEvent ? { ...customer, ...customerLifeEvent.customerFields } : customer,
     contacts,
-    site,
+    site: site && restricted ? { ...site, details_restricted: true } as CustomerSiteRow : site,
     meteringPoint,
     contract,
     customerLifeEvent,
   }
 }
+
+/** Set by getCustomerExportContext for every type of protection. */
+const detailsRestricted = (row: object | null): boolean => (row as { details_restricted?: unknown } | null)?.details_restricted === true
 
 export function buildCustomerIdentityPayload(
   context: CustomerExportContext,
@@ -316,7 +325,7 @@ export function buildCustomerIdentityPayload(
   const customer = context.customer
   // R19. Grid companies and other recipients get the own customer number only. The billing
   // partner gets all details (owner decision 2026-12-22).
-  if (!options.billingPartner && customer && 'protected_identity' in customer && customer.protected_identity) {
+  if (!options.billingPartner && customer && (detailsRestricted(customer) || ('protected_identity' in customer && customer.protected_identity))) {
     return {
       tenant: { company_id: context.companyId, issues: context.tenantIssues },
       customer: { id: customer.id, customer_type: customer.customer_type ?? null, status: customer.status ?? null,
@@ -368,8 +377,8 @@ export function buildCustomerIdentityPayload(
 }
 
 export function buildSitePayload(site: CustomerSiteRow | null, options: { billingPartner?: boolean } = {}): Record<string, unknown> {
-  // R19. The register of protected customers sets this flag on every site of the customer.
-  const restricted = !options.billingPartner && (site as { protected_identity?: boolean | null } | null)?.protected_identity === true
+  // R19. The register sets the flag on every site of a customer with protected population registration.
+  const restricted = !options.billingPartner && (detailsRestricted(site) || (site as { protected_identity?: boolean | null } | null)?.protected_identity === true)
   return {
     site: site
       ? {

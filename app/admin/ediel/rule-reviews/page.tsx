@@ -1,7 +1,10 @@
 // Interna regelprövningar (R44.3): bevakade frister och frågor som en person ska avgöra.
+import Link from 'next/link'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
+import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
+import { edielCodeLabel } from '@/lib/ediel/codeLabels'
 import { RULE_REVIEW_PERMISSION } from '@/lib/ediel/reviews/ruleReviewAccess'
-import { RULE_REVIEW_LABELS, RULE_REVIEW_RESULTS, RULE_REVIEW_STATUS_LABELS, ruleReviewError } from '@/lib/ediel/reviews/ruleReviewText'
+import { RULE_REVIEW_LABELS, RULE_REVIEW_RESULTS, RULE_REVIEW_STATUS_LABELS, RULE_REVIEW_SUBJECT_LABELS, ruleReviewError } from '@/lib/ediel/reviews/ruleReviewText'
 import { isDocumentableRule } from '@/lib/metering/meteringDeadlineReviews'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
@@ -14,7 +17,24 @@ const title = 'Prövningar och frister'
 const field = 'block rounded border px-2 py-1'
 
 type Review = { id: string, rule_id: string, subject_type: string, documentation: Record<string, unknown>, environment: string, status: string, due_on: string | null, due_at: string | null, metering_point_id: string | null
-  outcome: Record<string, unknown>, responsible_user_id: string | null, first_reviewed_at: string, resolution: string | null, resolution_reference: string | null }
+  input_refs: Record<string, unknown> | null, outcome: Record<string, unknown>, responsible_user_id: string | null, first_reviewed_at: string, resolution: string | null, resolution_reference: string | null }
+
+/** Ärendereferensen är den uppgift nätföretaget känner igen. Meddelandet länkas för den som får öppna det. */
+function WithdrawalSource({ refs, guard }: { refs: Review['input_refs'], guard: { permissions: string[], isPlatformAdmin: boolean } }) {
+  const reference = typeof refs?.caseReference === 'string' ? refs.caseReference : null
+  const href = isUuid(refs?.edielMessageId) ? `/admin/ediel/messages/${String(refs?.edielMessageId)}` : null
+  const link = href && canOpenAdminHref(guard, href) ? <Link href={href} className="underline">Öppna meddelandet</Link> : null
+  return reference || link ? <p className="text-sm">{reference ? `Ärendereferens ${reference}` : ''}{reference && link ? ' · ' : ''}{link}</p> : null
+}
+
+/** Vad nätföretaget angav i ett avslut som avviker: koder med klartext och datum. */
+function EndingFacts({ refs }: { refs: Review['input_refs'] }) {
+  const text = (key: string) => typeof refs?.[key] === 'string' ? String(refs[key]) : null
+  const facts = [text('messageType'), text('permissionStatus') && `status ${edielCodeLabel('permission_status', text('permissionStatus'))}`,
+    text('endReason') && `orsak ${edielCodeLabel('permission_end_reason', text('endReason'))}`,
+    text('endDate') && `slutdatum ${formatAdminDate(text('endDate'))}`].filter(Boolean)
+  return facts.length ? <p className="text-sm">Nätföretaget angav {facts.join(' · ')}{text('requestedEndDate') ? `. Vi begärde slutdatum ${formatAdminDate(text('requestedEndDate'))}` : ''}.</p> : null
+}
 
 export default async function RuleReviewsPage({ searchParams }: { searchParams: Promise<{ error?: string, ok?: string, view?: string, id?: string }> }) {
   const guard = await requireAdminPageAccess({ allOf: [RULE_REVIEW_PERMISSION] })
@@ -22,7 +42,7 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
   if (!guard.companyId) return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p>Välj ett bolag.</p></main>
   const supabase = await createSupabaseServerClient()
   let query = supabase.from('ediel_rule_reviews' as never)
-    .select('id,rule_id,subject_type,documentation,environment,status,due_on,due_at,metering_point_id,outcome,responsible_user_id,first_reviewed_at,resolution,resolution_reference')
+    .select('id,rule_id,subject_type,documentation,environment,status,due_on,due_at,metering_point_id,input_refs,outcome,responsible_user_id,first_reviewed_at,resolution,resolution_reference')
     .eq('company_id', guard.companyId)
   if (typeof params.id === 'string' && isUuid(params.id)) query = query.eq('id', params.id)
   else if (params.view !== 'all') query = query.in('status', ['action_required', 'late'])
@@ -54,14 +74,16 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
         <ul className="divide-y rounded border" aria-label="Prövningar">
           {rows.map(row => (
             <li key={row.id} className="space-y-2 p-3">
-              <p className="font-medium">{RULE_REVIEW_LABELS[row.rule_id] ?? row.rule_id} ({row.rule_id}) · {RULE_REVIEW_STATUS_LABELS[row.status] ?? row.status}</p>
+              <p className="font-medium">{RULE_REVIEW_SUBJECT_LABELS[row.subject_type] ?? RULE_REVIEW_LABELS[row.rule_id] ?? row.rule_id} ({row.rule_id}) · {RULE_REVIEW_STATUS_LABELS[row.status] ?? row.status}</p>
               <p className="text-sm">
-                {row.due_on ? `Senast ${formatAdminDate(row.due_on)}` : row.due_at ? `Senast ${formatAdminDateTime(row.due_at)}` : 'Ingen frist kan räknas på underlaget'}
-                {row.metering_point_id && pointNumber.get(row.metering_point_id) ? ` · mätpunkt ${pointNumber.get(row.metering_point_id)}` : ''}
-                {` · prövad första gången ${formatAdminDateTime(row.first_reviewed_at)} · ${row.environment === 'test' ? 'test' : 'produktion'}`}
+                {row.due_on ? `Senast ${formatAdminDate(row.due_on)} · ` : row.due_at ? `Senast ${formatAdminDateTime(row.due_at)} · ` : row.rule_id === 'NY.44' ? '' : 'Ingen frist kan räknas på underlaget · '}
+                {row.metering_point_id && pointNumber.get(row.metering_point_id) ? `mätpunkt ${pointNumber.get(row.metering_point_id)} · ` : ''}
+                {`prövad första gången ${formatAdminDateTime(row.first_reviewed_at)} · ${row.environment === 'test' ? 'test' : 'produktion'}`}
                 {row.responsible_user_id === guard.userId ? ' · du är ansvarig' : row.responsible_user_id ? ' · har en ansvarig' : ' · saknar ansvarig'}
               </p>
               {row.status !== 'resolved' && typeof row.outcome.result === 'string' && RULE_REVIEW_RESULTS[row.outcome.result] ? <p className="text-sm">{RULE_REVIEW_RESULTS[row.outcome.result]}</p> : null}
+              {row.subject_type === 'permission_ending' ? <EndingFacts refs={row.input_refs} /> : null}
+              {row.rule_id === 'NY.44' ? <WithdrawalSource refs={row.input_refs} guard={guard} /> : null}
               {row.resolution ? <p className="text-sm">Beslut: {row.resolution}{row.resolution_reference ? ` (${row.resolution_reference})` : ''}</p> : null}
               {row.status !== 'resolved' && (isDocumentableRule(row.rule_id) || ['Sak.S07', 'J13', 'J12'].includes(row.rule_id)) && row.subject_type !== 'supply_settlement_class' ? <FactForm reviewId={row.id} ruleId={row.rule_id} documentation={row.documentation} reports={reports} /> : null}
               {row.status !== 'resolved' ? (

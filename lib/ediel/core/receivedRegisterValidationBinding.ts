@@ -12,6 +12,9 @@ function text(value: unknown): value is string {
   return typeof value === 'string' && /^[^\x00-\x1f\x7f]{1,128}$/.test(value) && value === value.trim()
 }
 const nullableText = (value:unknown) => value === null || text(value)
+/** A LIN number (314) or register number (258) as received. A blank in it is a fault the answer must
+ * report, so it stays in the evidence; the comparison with the original below is exact. */
+const receivedNumber = (value:unknown) => value === null || typeof value === 'string' && /^[^\x00-\x1f\x7f]{1,128}$/.test(value)
 const integer = (value:unknown, min:number) => Number.isSafeInteger(value) && (value as number) >= min && (value as number) < 8192
 
 /** Bind the fresh canonical register projection to every original physical LIN.
@@ -68,7 +71,7 @@ export function bindReceivedRegisterValidation(value: unknown, raw: string): Pro
       for (const [index, register] of object.registers.entries()) {
         if (!keys(register,['lineIndex','lineNumber','registerIndex','registerPosition','segmentIndex'])
           || !integer(register.lineIndex,0) || !integer(register.segmentIndex,0) || !integer(register.registerPosition,1)
-          || !nullableText(register.lineNumber) || !nullableText(register.registerIndex)) return null
+          || !receivedNumber(register.lineNumber) || !receivedNumber(register.registerIndex)) return null
         const actual=physical[index]
         if (register.lineIndex!==actual.lineIndex || register.lineNumber!==actual.lineNumber || register.registerIndex!==actual.registerIndex
           || register.registerPosition!==actual.registerPosition || register.segmentIndex!==actual.segments[0].index) return null
