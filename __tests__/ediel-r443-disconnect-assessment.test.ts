@@ -28,6 +28,7 @@ function from(table: string) {
       if (op === 'is') return `${col} IS NULL`
       if (op === 'in') { params.push(value); return `${col} = ANY($${params.length})` }
       if (op === 'gt') { params.push(value); return `${col} > $${params.length}` }
+      if (op === 'gte') { params.push(value); return `${col} >= $${params.length}` }
       params.push(value); return `${col} = $${params.length}`
     }).join(' AND ')
     if (mode === 'insert') {
@@ -55,6 +56,7 @@ function from(table: string) {
     eq: (col: string, value: unknown) => { filters.push([col, 'eq', value]); return q },
     in: (col: string, value: unknown) => { filters.push([col, 'in', value]); return q },
     gt: (col: string, value: unknown) => { filters.push([col, 'gt', value]); return q },
+    gte: (col: string, value: unknown) => { filters.push([col, 'gte', value]); return q },
     is: (col: string) => { filters.push([col, 'is', null]); return q },
     order: () => q,
     limit: (n: number) => { limit = n; return q },
@@ -479,6 +481,32 @@ describe('C01/C05 betalning, kreditering, makulering, bestridande eller ändrat 
         await review(day)
         expect(await both(day)).toEqual(['queued', 'qualified'])
       }
+      await db().exec(clean)
+    }
+  }, 60_000)
+
+  it('en ändring med exakt samma tidpunkt som prövningen håller; en ny prövning räcker', async () => {
+    const same = `(SELECT created_at FROM customer_disconnection_reviews WHERE superseded_at IS NULL)`
+    const caseId = id(77)
+    const oldCase = `INSERT INTO customer_cases (id, company_id, customer_id, created_at, updated_at) VALUES ('${caseId}','${A}','${cust}',${before},${before})`
+    for (const [insert, gap] of [
+      [`INSERT INTO invoice_export_items (company_id, customer_id, customer_contract_id, status, provider_status, updated_at)
+        VALUES ('${A}','${cust}','${contract}','sent','paid',${same})`, 'betalningsstatus_andrad_efter_provning'],
+      [`INSERT INTO invoice_export_items (company_id, customer_id, customer_contract_id, status, provider_status, updated_at)
+        VALUES ('${A}','${cust}','${contract}','credited',NULL,${same})`, 'betalningsstatus_andrad_efter_provning'],
+      [`INSERT INTO customer_invoices (company_id, customer_id, customer_contract_id, status, updated_at)
+        VALUES ('${A}','${cust}','${contract}','paid',${same})`, 'betalningsstatus_andrad_efter_provning'],
+      [`INSERT INTO customer_cases (company_id, customer_id, created_at, updated_at) VALUES ('${A}','${cust}',${same},${before})`, 'kundarende_efter_provning'],
+      [`INSERT INTO customer_cases (company_id, customer_id, created_at, updated_at) VALUES ('${A}','${cust}',${before},${same})`, 'kundarende_efter_provning'],
+      [`${oldCase}; INSERT INTO customer_case_events (company_id, customer_case_id, customer_id, message, created_at) VALUES ('${A}','${caseId}','${cust}','x',${same})`, 'kundarende_efter_provning'],
+      [`${oldCase}; INSERT INTO audit_logs (company_id, entity_type, entity_id, action, created_at) VALUES ('${A}','customer_cases','${caseId}','customer_cases_update',${same})`, 'kundarende_efter_provning'],
+    ] as const) {
+      await review(day)
+      await db().exec(insert)
+      expect([insert, await both(day)]).toEqual([insert, held(gap)])
+      await pause()
+      await review(day)
+      expect([insert, await both(day)]).toEqual([insert, ['queued', 'qualified']])
       await db().exec(clean)
     }
   }, 60_000)
