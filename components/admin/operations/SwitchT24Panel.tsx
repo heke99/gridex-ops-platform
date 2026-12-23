@@ -9,7 +9,7 @@ import type { SwitchT24Assessment } from '@/lib/ediel/operations/switchT24Watch'
 
 const STATUS: Record<string, string> = {
   within: 'Stegen 1.13–1.15 slutfördes inom 24 timmar.',
-  late: 'Stegen 1.13–1.19 tog mer än 24 timmar.',
+  late: 'Stegen 1.13–1.15 tog mer än 24 timmar.',
   excluded: 'Bytet slutfördes före 2026-12-31 och omfattas inte av T24.',
 }
 const control = 'mt-1 w-full rounded border border-slate-400 bg-white p-2 text-sm text-black'
