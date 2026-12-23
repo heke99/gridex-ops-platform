@@ -154,6 +154,7 @@ describe('NY.53, NY.58: UTILTS E66 med fel till ett bolag som inte är aktivt', 
       INSERT INTO auth.users(id,aud,role,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at,is_sso_user,is_anonymous) VALUES(${literal(actor)},'authenticated','authenticated',${literal(`${actor}@example.invalid`)},now(),'{}','{}',now(),now(),false,false);
       INSERT INTO public.user_profiles(id,email,full_name,user_status) VALUES(${literal(actor)},${literal(`${actor}@example.invalid`)},'Synthetic automation','active') ON CONFLICT(id) DO UPDATE SET user_status='active';
       INSERT INTO public.company_memberships(company_id,user_id,membership_role,status,accepted_at,metadata,role,is_active,joined_at,role_key) VALUES(${literal(company)},${literal(actor)},'operations','active',now(),'{}','member',true,now(),'operations');
+      INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active) SELECT ${literal(actor)},${literal(company)},id,key,'allow','active',true FROM public.permissions WHERE key='metering.write' AND is_active;
       INSERT INTO public.tenant_ediel_profiles(company_id,environment,market,is_enabled,valid_from) VALUES(${literal(company)},'test','electricity',true,clock_timestamp()-interval '1 day');
       INSERT INTO public.tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) VALUES(${literal(company)},'test',${literal(actor)},'EdielId',${literal(own)},clock_timestamp()-interval '1 day');
       INSERT INTO public.tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from) VALUES(${literal(company)},'test',${literal(actor)},'electricity_supplier',clock_timestamp()-interval '1 day');
@@ -167,8 +168,8 @@ describe('NY.53, NY.58: UTILTS E66 med fel till ett bolag som inte är aktivt', 
     registerUtiltsIssuer(sql, literal, issuer, actor)
     return { company, actor, customer, site, point, grid, own, issuer }
   }
-  async function receiveE66(f: Awaited<ReturnType<typeof meterCase>>) {
-    const fixture = utiltsErrGatewayFixture({ company: f.company, receiver: f.own, issuer: f.issuer, transactions: [{ reference: `R4456-${randomRef(10)}`, outcome: 'processability_rejected' }] })
+  async function receiveE66(f: Awaited<ReturnType<typeof meterCase>>, outcome: 'accepted' | 'processability_rejected' = 'processability_rejected') {
+    const fixture = utiltsErrGatewayFixture({ company: f.company, receiver: f.own, issuer: f.issuer, transactions: [{ reference: `R4456-${randomRef(10)}`, outcome }] })
     const { id, raw, parsed } = utiltsNativeSourceFixture(fixture.raw_payload!.replaceAll('GRIDEX2607E66MSG001', `D${randomRef(16)}`), randomUUID()), receivedAt = '2026-10-15T20:00:00Z'
     const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.company, environment: 'test', raw, parsed, receivedAt, smtpFrom: FROM, senderEmail: 'recipient@example.invalid' })
     sql(`INSERT INTO public.ediel_messages(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,parsed_payload,validation_report,message_received_at,execution_context_snapshot,application_reference,sender_ediel_id,receiver_ediel_id,interchange_reference,inbound_email_message_id,mailbox_message_id)
@@ -187,5 +188,13 @@ describe('NY.53, NY.58: UTILTS E66 med fel till ett bolag som inte är aktivt', 
     if (when === 'efter') setStatus(f.company, status)
     await processInboundEdielMessage({ actorUserId: f.actor, edielMessageId: source })
     await sendReplies(f.company, f.actor, source, [['CONTRL', 'positive'], ['UTILTS_ERR', 'negative']])
+  }, 180_000)
+
+  it('en korrekt E66 till ett pausat bolag tas emot och kvitteras', async () => {
+    const f = await meterCase()
+    setStatus(f.company, 'paused')
+    const source = await receiveE66(f, 'accepted')
+    await processInboundEdielMessage({ actorUserId: f.actor, edielMessageId: source })
+    await sendReplies(f.company, f.actor, source, [['APERAK', 'positive'], ['CONTRL', 'positive']])
   }, 180_000)
 })

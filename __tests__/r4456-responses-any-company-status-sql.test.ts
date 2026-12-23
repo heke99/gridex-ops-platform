@@ -144,6 +144,7 @@ describe('NY.53, NY.58: personen prövas som förut', () => {
     ['teknisk kvittens', 'gridex_ediel_technical_ack.require_response_actor_v1($1,\'production\',$2,\'prepare\',$3)', 'gridex_ediel_technical_ack.require_actor_v1($1,\'production\',$2,\'prepare\')', 'ediel_technical_ack_current_actor_required'],
     ['affärskvittens', 'gridex_ediel_ack_replay.require_response_service_actor_v1($1,$2,$3)', 'gridex_ediel_ack_replay.require_current_service_actor_v1($1,$2)', 'ediel_ack_service_actor_not_authorized'],
     ['svar på dubblett', 'gridex_ediel_duplicate_responses.require_response_actor_v1($1,$2,\'send\',$3)', 'gridex_ediel_duplicate_responses.require_actor_v1($1,$2,\'send\')', 'ediel_duplicate_current_actor_required'],
+    ['mottagen UTILTS', 'gridex_utilts_binding.require_response_execution_actor_v1($1,$2,$3)', 'gridex_utilts_binding.require_execution_actor_v1($1,$2)', 'utilts_execution_actor_forbidden'],
     ['läsning före sändning', 'gridex_ediel_duplicate_responses.require_response_read_actor_v1($1,$2,\'send\',$3)', 'gridex_ediel_duplicate_responses.require_business_read_actor_v1($1,$2,\'send\')', 'ediel_business_ack_current_actor_required'],
   ] as const
   const run = (call: string, actor: string, source?: string | null) => refusal(db, () => db.query(`select ${call}`, source === undefined ? [CLIENT_A, actor] : [CLIENT_A, actor, source]))
@@ -165,8 +166,10 @@ describe('NY.53, NY.58: personen prövas som förut', () => {
     await setStatus(db, CLIENT_A, 'paused')
     expect(await run(gate, NO_MEMBERSHIP, own)).toMatchObject({ code: '42501', message })
     // En vanlig medlem har inga behörigheter i ett bolag som inte är aktivt. Den regeln är orörd.
-    expect(await run(gate, MEMBER, own)).toMatchObject({ code: '42501', message })
-    await seed(db, `insert into user_permissions(user_id,company_id,permission_key,effect,status,is_active) select '${AUTOMATION}','${CLIENT_A}',key,'deny','active',true from unnest(array['communication.read','communication.write','communication.send','ediel.send']) key`)
+    // Rätten till mätvärden läses utan bolagets status, så där stoppas medlemmen av kontrollerna före och efter.
+    if (message === 'utilts_execution_actor_forbidden') expect(await run(gate, MEMBER, own)).toBeNull()
+    else expect(await run(gate, MEMBER, own)).toMatchObject({ code: '42501', message })
+    await seed(db, `delete from user_permissions where user_id='${AUTOMATION}'; insert into user_permissions(user_id,company_id,permission_key,effect,status,is_active) select '${AUTOMATION}','${CLIENT_A}',key,'deny','active',true from unnest(array['communication.read','communication.write','communication.send','ediel.send','metering.write']) key`)
     expect(await run(gate, AUTOMATION, own)).toMatchObject({ code: '42501', message })
     await seed(db, `delete from user_permissions where user_id='${AUTOMATION}'; update user_profiles set user_status='locked_security' where id='${AUTOMATION}'`)
     expect(await run(gate, AUTOMATION, own)).toMatchObject({ code: '42501', message })
@@ -174,6 +177,23 @@ describe('NY.53, NY.58: personen prövas som förut', () => {
   it.each(gates)('%s: en vanlig medlem i ett aktivt bolag släpps som förut', async (_name, gate, old) => {
     expect(await run(gate, MEMBER, await original(db, 100, 'Z04'))).toBeNull()
     expect(await run(old, MEMBER)).toBeNull()
+  })
+  it('kön för mottagna E66 går bara vidare för bolaget och brevlådan som har en mottagen E66', async () => {
+    const source = await original(db, 100, 'E66'), box = uid(950), other = uid(951)
+    await seed(db, `insert into ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,is_active,is_shared_platform_mailbox) values ('${box}',null,'production','Ett','ett@example.invalid',true,true),('${other}',null,'production','Två','tva@example.invalid',true,true);
+      insert into gridex_e66_intake.work(source_id,reception_id,company_id,environment,mailbox_id,mail_id,payload_sha256) values ('${source}','${uid(952)}','${CLIENT_A}','production','${box}','${uid(953)}','prov');
+      create function public.prov_scope(c uuid,b uuid,a uuid) returns void language sql security definer as $$select gridex_e66_intake.require_dispatch_scope(c,'production',b,a)$$`)
+    const scope = (company: string, mailbox: string, actor = AUTOMATION) => refusal(db, async () => {
+      await db.exec('set local role service_role')
+      await db.query('select public.prov_scope($1,$2,$3)', [company, mailbox, actor])
+      await db.exec('reset role')
+    })
+    expect(await scope(CLIENT_A, box)).toBeNull()
+    expect(await scope(CLIENT_A, other)).toBeNull()
+    for (const company of [CLIENT_A, CLIENT_B]) await setStatus(db, company, 'paused')
+    expect(await scope(CLIENT_A, box)).toBeNull()
+    for (const [company, mailbox, actor] of [[CLIENT_A, other, AUTOMATION], [CLIENT_B, box, AUTOMATION], [CLIENT_A, box, NO_MEMBERSHIP], [CLIENT_A, box, MEMBER]] as const)
+      expect(await scope(company, mailbox, actor)).toMatchObject({ code: '42501' })
   })
   it('ärenden om affärssvar och kontrollerad sändning kräver fortfarande ett aktivt bolag', async () => {
     const allowed = async () => [await value<boolean>(`select gridex_ediel_business_incidents.actor_v2($1,$2,'read') as value`, [CLIENT_A, AUTOMATION]), await value<boolean>(`select gridex_ediel_ops04.authorized_v1($1,$2,'send') as value`, [CLIENT_A, AUTOMATION])]
