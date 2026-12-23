@@ -66,7 +66,7 @@ import {
 import { createCanonicalAckMessage } from "@/lib/ediel/core/kernel";
 import type { PolledE66RequestScope } from '@/lib/inbound-mail/e66RequestRetry'
 import { processInboundUtiltsMessage } from "@/lib/ediel/flows/utiltsDataRequest";
-import { processInboundAckMessage } from "@/lib/ediel/flows/inboundAckProcessing";
+import { completeCommittedRefusal, processInboundAckMessage } from "@/lib/ediel/flows/inboundAckProcessing";
 import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine";
 import {
   resolveCanonicalRuntimeDecisionWithRegistry,
@@ -89,6 +89,7 @@ import { applyInboundBusinessStateMachine } from "@/lib/ediel/flows/inboundBusin
 import { processAiBiInboundReconciliation } from "@/lib/ediel/aiBiInboundReconciliation";
 import { inboundBusinessEffectsSuppressed, TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY } from "@/lib/ediel/inbound/environmentGate";
 import { withActiveInboundServiceRejections, type InboundServiceFinding } from "@/lib/ediel/core/inboundServiceChecks";
+import { inboundServiceModesForSource } from "@/lib/ediel/core/savedSyntaxDecision";
 import { findInterchangeReferenceReuse } from "@/lib/inbound-mail/interchangeReferenceReuse";
 
 class InterchangeLookupError extends Error {
@@ -1004,6 +1005,7 @@ export async function processInboundEdielMessage(params: {
     // loaders and public projection writes. Legacy summaries stay unknown.
     const committed=await readCommittedInboundAck({actorUserId,message});
     if(committed){
+      await completeCommittedRefusal({actorUserId,ackMessage:message,committed});
       if(message.message_family==='UTILTS_ERR')await acknowledgeCommittedReceivedErr(actorUserId,message);
       return message;
     }
@@ -1040,7 +1042,7 @@ export async function processInboundEdielMessage(params: {
   // A-UNB-DUBBLETT (aktiv): a reused UNB/0020 from the same sender in the same
   // environment is answered with a negative CONTRL and gets no business effect.
   const interchangeReuse=await findInboundInterchangeReuseForMessage(message);
-  const selectedSyntax=withActiveInboundServiceRejections(validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null}),message.raw_payload,undefined,interchangeReuse);
+  const selectedSyntax=withActiveInboundServiceRejections(validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null}),message.raw_payload,await inboundServiceModesForSource(message),interchangeReuse);
   if(selectedSyntax.grammarQualification==='unavailable') {
     await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
       message:'Selected UNSM-directory saknar kvalificerad full källgrammatik; inbound hålls före kvittens och affärseffekter.',

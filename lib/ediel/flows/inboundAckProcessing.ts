@@ -1,7 +1,7 @@
 // lib/ediel/flows/inboundAckProcessing.ts
 
-import { qualifyInboundAckSourceCandidates, readInboundAckSourceCorrelation } from '@/lib/ediel/ack/sourceCorrelation';
-import {readCommittedInboundAck} from '@/lib/ediel/ack/committedInboundAck';
+import { qualifyInboundAckSourceCandidates, readInboundAckSourceCorrelation, readPhysicalAckSourceCorrelation } from '@/lib/ediel/ack/sourceCorrelation';
+import {readCommittedInboundAck,type CommittedInboundAck} from '@/lib/ediel/ack/committedInboundAck';
 import { readSwitchHeldAfterZ04, recordNegativeAckAfterZ04 } from '@/lib/ediel/ack/negativeAckAfterZ04';
 import { supabaseService } from "@/lib/supabase/service";
 import type {
@@ -330,6 +330,7 @@ async function syncSwitchFromInboundAck(params: {
         switchRequest: heldSwitch,
         ackMessageId: params.ackMessage.id,
         ackFamily: params.ackMessage.message_family as InboundAckFamily,
+        wholeOriginalRefused: true,
         outboundRequestId: params.outboundRequest?.id ?? null,
         inboundEmailMessageId: params.ackMessage.inbound_email_message_id ?? null,
         actorUserId: params.actorUserId,
@@ -415,6 +416,73 @@ async function syncSwitchFromInboundAck(params: {
   return current;
 }
 
+/** The refused object is the switch's own: the same LI, or the only object when the receipt names no LI. */
+function refusesOwnZ03Object(ackMessage: EdielMessageRow, sourceMessage: EdielMessageRow, lineReference: string | null): boolean {
+  if (ackMessage.message_family !== "APERAK" || sourceMessage.message_family !== "PRODAT" || sourceMessage.message_code !== "Z03") return false;
+  const outcomes = readPhysicalAckSourceCorrelation(ackMessage, sourceMessage).prodatObjectOutcomes ?? [];
+  return outcomes.some((own) => own.outcome === "negative"
+    && (own.lineItemReference !== null ? own.lineItemReference === lineReference : outcomes.length === 1));
+}
+
+const SWITCH_STATUSES_OPEN_FOR_REFUSAL: readonly string[] = ["draft", "prepared", "queued", "submitted"];
+
+/**
+ * Ends the switch when the grid company refused its own object, and completes a refusal that was
+ * interrupted after the receipt was saved. Only the switch's current Z03 counts, so an old receipt
+ * never moves a switch that has been sent again.
+ */
+async function applyRefusalToCurrentSwitch(params: {
+  actorUserId: string;
+  ackMessage: EdielMessageRow;
+  sourceMessage: EdielMessageRow;
+  wholeSourceRejected: boolean;
+  failureReason: string | null;
+}): Promise<SupplierSwitchRequestRow | null> {
+  const { ackMessage, sourceMessage } = params;
+  const companyId = sourceMessage.company_id;
+  if (!companyId || sourceMessage.message_family !== "PRODAT" || sourceMessage.message_code !== "Z03") return null;
+  const outboundRequest = !sourceMessage.switch_request_id && sourceMessage.outbound_request_id
+    ? await getOutboundRequestById(sourceMessage.outbound_request_id) : null;
+  const switchRequestId = resolveSwitchRequestId({ sourceMessage, outboundRequest });
+  const current = switchRequestId ? await getSwitchRequestById(switchRequestId, companyId) : null;
+  if (!current || current.outbound_z03_message_id !== sourceMessage.id) return null;
+  if (!params.wholeSourceRejected && !refusesOwnZ03Object(ackMessage, sourceMessage, current.rff_li_reference ?? null)) return null;
+
+  const held = await readSwitchHeldAfterZ04(companyId, current.id);
+  if (held) {
+    await recordNegativeAckAfterZ04({
+      companyId, switchRequest: held, ackMessageId: ackMessage.id, ackFamily: ackMessage.message_family as InboundAckFamily,
+      wholeOriginalRefused: params.wholeSourceRejected, outboundRequestId: sourceMessage.outbound_request_id ?? null,
+      inboundEmailMessageId: ackMessage.inbound_email_message_id ?? null, actorUserId: params.actorUserId,
+    });
+    return current;
+  }
+  if (!SWITCH_STATUSES_OPEN_FOR_REFUSAL.includes(current.status)) return current;
+
+  const updated = await updateSupplierSwitchRequestStatus(supabaseService, {
+    requestId: current.id, status: "failed",
+    failureReason: params.failureReason ?? `${ackMessage.message_family} negativ kvittens.`,
+    externalReference: ackMessage.external_reference ?? current.external_reference ?? null,
+  });
+  await createSupplierSwitchEvent(supabaseService, {
+    switchRequestId: current.id, eventType: "ediel_ack_received", eventStatus: "failed",
+    message: `${ackMessage.message_family} negativ kvittens mottagen. Switch markerad som failed.`,
+    payload: { sourceEdielMessageId: sourceMessage.id, ackEdielMessageId: ackMessage.id, outcome: "negative", wholeSourceRejected: params.wholeSourceRejected },
+  });
+  return updated;
+}
+
+/** A saved receipt is never evaluated again, but what it means for the switch must be completed. */
+export async function completeCommittedRefusal(params: {
+  actorUserId: string;
+  ackMessage: EdielMessageRow;
+  committed: CommittedInboundAck;
+}): Promise<void> {
+  if (params.committed.kind !== "exact_receipt" || params.committed.result.outcome !== "negative") return;
+  const { sourceMessage, wholeSourceRejected, failureReason } = params.committed.result;
+  await applyRefusalToCurrentSwitch({ actorUserId: params.actorUserId, ackMessage: params.ackMessage, sourceMessage, wholeSourceRejected, failureReason });
+}
+
 async function syncGridOwnerDataRequestFromInboundAck(params: {
   actorUserId: string;
   sourceMessage: EdielMessageRow;
@@ -472,6 +540,7 @@ export async function processInboundAckMessage(params: {
   const committed=await readCommittedInboundAck({actorUserId,message:ackMessage});
   if(committed) {
     if(committed.kind==='legacy_diagnostic') return {ackMessage,sourceMessage:null,outcome:committed.outcome,finalAckReached:null,wholeSourceRejected:null,sourceAccepted:null,summaryUnavailable:true,outboundRequestId:null,switchRequestId:null,gridOwnerDataRequestId:null};
+    await completeCommittedRefusal({actorUserId,ackMessage,committed});
     const receipt=committed.result,source=receipt.sourceMessage;
     return {ackMessage,sourceMessage:source,outcome:receipt.outcome,finalAckReached:receipt.finalAckReached,wholeSourceRejected:receipt.wholeSourceRejected,sourceAccepted:receipt.sourceAccepted,
       outboundRequestId:source.outbound_request_id,switchRequestId:source.switch_request_id,gridOwnerDataRequestId:source.grid_owner_data_request_id};
@@ -580,6 +649,12 @@ export async function processInboundAckMessage(params: {
     outcome,
     finalAckReached: sourcePatch.finalAckReached,
     failureReason: sourcePatch.failureReason,
+  }) : outcome === "negative" ? await applyRefusalToCurrentSwitch({
+    actorUserId,
+    ackMessage,
+    sourceMessage,
+    wholeSourceRejected: false,
+    failureReason: buildAckFailureReason(ackMessage, outcome),
   }) : null;
 
   const gridOwnerDataRequest = allowBusinessTransition ? await syncGridOwnerDataRequestFromInboundAck({

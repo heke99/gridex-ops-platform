@@ -41,6 +41,8 @@ vi.mock('@/lib/inbound-mail/edielEmailParser', async (orig) => {
 })
 vi.mock('@/lib/inbound-mail/inboundStatusUpdater', () => ({updateInboundEmailProcessingStatus: io.status}))
 vi.mock('@/lib/inbound-mail/inboundTaskFactory', () => ({createInboundMailTask: io.task}))
+// The parser double returns nothing, so the mail counts as unreadable. The case itself is proven in ediel-r4456-unreadable-mail-case.test.ts.
+vi.mock('@/lib/inbound-mail/unreadableMailCase', async original => ({...await original<object>(), recordUnreadableInboundMail: vi.fn()}))
 vi.mock('@/lib/inbound-mail/dsnTransportCandidates', () => ({projectDsnTransportCandidates: vi.fn().mockResolvedValue([])}))
 vi.mock('@/lib/admin/guards', () => ({requirePlatformAdminAccess: io.platformAccess}))
 vi.mock('@/components/admin/AdminHeader', () => ({default: () => null}))

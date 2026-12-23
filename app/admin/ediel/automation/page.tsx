@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { isPlatformAdminContext, requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
+import { countUnattributedItems } from '@/lib/ediel/operations/unattributedNotices'
 import { getEdielAutomationDashboard, type ClosedSlaBreach, type EdielAutomationRow } from '@/lib/ediel/operations/automationDashboard'
 
 export const dynamic = 'force-dynamic'
@@ -125,9 +126,9 @@ export default async function EdielAutomationPage() {
   const isPlatformAdmin = isPlatformAdminContext(context)
   const companyScope = await getOperationalCompanyScope(context.userId)
   const canReadHistory = isPlatformAdmin || Boolean(companyScope.companyId)
-  const dashboard = await getEdielAutomationDashboard({
+  const [dashboard, unattributedOpen] = await Promise.all([getEdielAutomationDashboard({
     companyId: companyScope.companyId, limit: 50, includeClosedSlaHistory: canReadHistory,
-  })
+  }), countUnattributedItems().catch(() => null)])
   const unresolvedOpen = dashboard.metrics.unresolvedOpen
   const criticalSlaCount = dashboard.metrics.slaCritical
 
@@ -150,7 +151,7 @@ export default async function EdielAutomationPage() {
           </section>
         ) : null}
 
-        <section className="grid gap-4 md:grid-cols-4 xl:grid-cols-7">
+        <section className="grid gap-4 md:grid-cols-4">
           <Metric label="Decision traces" value={dashboard.metrics.decisionTraces} severity="ok" />
           <Metric label="Manual review" value={dashboard.metrics.manualReviews} severity={dashboard.metrics.manualReviews > 0 ? 'warn' : 'ok'} />
           <Metric label="Outbox kö" value={dashboard.metrics.outboxQueued} href="/admin/ediel/outbox" severity={dashboard.metrics.outboxQueued === null ? 'neutral' : dashboard.metrics.outboxQueued > 0 ? 'warn' : 'ok'} />
@@ -158,6 +159,7 @@ export default async function EdielAutomationPage() {
           <Metric label="SLA kritisk" value={criticalSlaCount} severity={criticalSlaCount === null ? 'neutral' : criticalSlaCount > 0 ? 'bad' : 'ok'} />
           <Metric label="Portaldiff" value={dashboard.metrics.portalMismatches} href="/admin/ediel/portal-feedback" severity={dashboard.metrics.portalMismatches > 0 ? 'warn' : 'ok'} />
           <Metric label="Unresolved" value={unresolvedOpen} href="/admin/ediel/unresolved" severity={unresolvedOpen === null ? 'neutral' : unresolvedOpen > 0 ? 'warn' : 'ok'} />
+          <Metric label="Utan bolag" value={unattributedOpen} href="/admin/ediel/unresolved" severity={unattributedOpen === null ? 'neutral' : unattributedOpen > 0 ? 'warn' : 'ok'} />
         </section>
 
         {canReadHistory ? <ClosedSlaHistory rows={dashboard.closedSlaHistory} /> : null}

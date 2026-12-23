@@ -36,6 +36,8 @@ export async function recordNegativeAckAfterZ04(input: {
   switchRequest: SwitchHeldAfterZ04
   ackMessageId: string
   ackFamily: 'CONTRL' | 'APERAK' | 'UTILTS_ERR'
+  /** The receipt refuses the whole Z03. The supply then has no valid basis for billing. */
+  wholeOriginalRefused: boolean
   outboundRequestId?: string | null
   inboundEmailMessageId?: string | null
   actorUserId?: string | null
@@ -46,18 +48,21 @@ export async function recordNegativeAckAfterZ04(input: {
   if (prior.error) throw new Error('negative_ack_switch_event_required', { cause: prior.error })
   if (prior.data) return
 
+  const taskType = input.ackFamily === 'CONTRL' ? 'ediel_negative_contrl' : 'ediel_negative_aperak'
+  // The same key as the ordinary negative receipt case, so a receipt never opens two.
+  const sourceId = `ediel-ack:${input.ackMessageId}`
   await createInboundMailTask({
     companyId: input.companyId,
     customerId: input.switchRequest.customerId,
     siteId: input.switchRequest.siteId,
     meteringPointId: input.switchRequest.meteringPointId,
     title: `Negativt ${input.ackFamily} kom efter Z04`,
-    description: 'Nätföretaget har redan bekräftat leveransen med Z04. Bytet och leveransperioden är oförändrade. Kontakta nätföretaget och utred vad som gäller.',
+    description: 'Nätföretaget har redan bekräftat leveransen med Z04. Bytet och leveransperioden är oförändrade. Kontakta nätföretaget och utred vad som gäller.'
+      + (input.wholeOriginalRefused ? ' Faktureringen av leveransen hålls eftersom hela Z03 är avvisat.' : ''),
     priority: 'urgent',
-    taskType: input.ackFamily === 'CONTRL' ? 'ediel_negative_contrl' : 'ediel_negative_aperak',
+    taskType,
     metadata: {
-      // The same key as the ordinary negative receipt case, so a receipt never opens two.
-      sourceId: `ediel-ack:${input.ackMessageId}`,
+      sourceId,
       inboundEdielMessageId: input.ackMessageId,
       inboundEmailMessageId: input.inboundEmailMessageId ?? null,
       switchRequestId: input.switchRequest.id,
@@ -65,6 +70,14 @@ export async function recordNegativeAckAfterZ04(input: {
     },
     actorUserId: input.actorUserId ?? null,
   })
+
+  // The task writer only logs a failed insert. The event ends every retry, so it waits for the task.
+  if (input.switchRequest.customerId) {
+    const saved = await supabaseService.from('customer_operation_tasks').select('id')
+      .eq('company_id', input.companyId).eq('customer_id', input.switchRequest.customerId)
+      .eq('task_type', taskType).contains('metadata', { sourceId }).limit(1).maybeSingle()
+    if (saved.error || !saved.data) throw new Error('negative_ack_switch_task_required', { cause: saved.error })
+  }
 
   const event = await supabaseService.from('supplier_switch_events').insert({
     company_id: input.companyId,
@@ -76,6 +89,7 @@ export async function recordNegativeAckAfterZ04(input: {
       ackEdielMessageId: input.ackMessageId,
       outboundRequestId: input.outboundRequestId ?? null,
       currentSwitchStatus: input.switchRequest.status,
+      wholeOriginalRefused: input.wholeOriginalRefused,
     },
     created_by: input.actorUserId ?? null,
   })

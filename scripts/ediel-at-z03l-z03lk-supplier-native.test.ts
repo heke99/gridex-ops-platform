@@ -1071,25 +1071,26 @@ async function physicalAck(f: Fixture, family:'CONTRL'|'APERAK') {
   expect(effects(f)).toEqual(before)
   return received
 }
-/** The grid company refuses the whole Z03 (BGM 27). The positive reply supplies the references of the own original. */
-async function negativeAperak(f: Fixture) {
+/** The grid company refuses the whole Z03 (BGM 27) or its own object (BGM 34). The positive reply supplies the references of the own original. */
+async function negativeAperak(f: Fixture, whole=true) {
   const positive=buildAperakDraft({ actorUserId:f.actorUserId,sourceMessage:{ ...f.original,direction:'inbound' as const },outcome:'positive' }).rawPayload!
   const envelope=EdifactEnvelopeCodec.decode(positive)
   const body=envelope.segments.filter(s=>!['UNA','UNB','UNH','UNT','UNZ','ERC','FTX'].includes(s.tag)
       &&!(s.tag==='RFF'&&segmentComposite(s,1,envelope.una)[0]!=='ACW'))
-    .map(s=>s.tag==='BGM'?'BGM+++27':s.raw)
+    .map(s=>s.tag==='BGM'?`BGM+++${whole?'27':'34'}`:s.raw)
+  const own=whole?[]:envelope.segments.filter(s=>s.tag==='RFF'&&['Z07','LI'].includes(segmentComposite(s,1,envelope.una)[0])).map(s=>s.raw)
   const raw=EdifactEnvelopeCodec.encode({ sender:envelope.sender!,receiver:envelope.receiver!,
     senderQualifier:envelope.senderQualifier,receiverQualifier:envelope.receiverQualifier,
     senderSubAddress:envelope.senderSubAddress,receiverSubAddress:envelope.receiverSubAddress,
     applicationReference:envelope.applicationReference,acknowledgementRequest:false,environment:'test',
     interchangeReference:randomUUID().replaceAll('-','').slice(0,14),
     messages:[{ messageReference:'1',messageTypeToken:'APERAK:D:96A:UN:E2SE6A',
-      businessSegments:[...body,'ERC+40::260',`FTX+AAO++110::260+${PRODAT_APERAK_APPLICATION_TEXTS['110']}`] }] })
+      businessSegments:[...body,'ERC+40::260',`FTX+AAO++110::260+${PRODAT_APERAK_APPLICATION_TEXTS['110']}`,...own] }] })
   const ack=await receive(f,raw)
   const decision=await resolveCanonicalRuntimeDecisionWithRegistry(ack)
   expect(await recordReceivedSourceValidation({ original:ack,validated:ack,resolvedCompanyId:f.companyId,decision })).toMatchObject({ status:'recorded' })
   expect(await processInboundAckMessage({ actorUserId:f.actorUserId,message:ack }))
-    .toMatchObject({ outcome:'negative',wholeSourceRejected:true,sourceMessage:{ id:f.original.id } })
+    .toMatchObject({ outcome:'negative',wholeSourceRejected:whole,sourceMessage:{ id:f.original.id } })
   return ack
 }
 const switchAndSupply=(f: Fixture)=>sql(`SELECT jsonb_build_object(
@@ -1537,14 +1538,18 @@ describe.each(['L','LK'] as const)('ordinary supplier Z03%s native proposals',va
   })
 
   // F02 and finding 8: the switch and the supply period never contradict each other.
-  it.runIf(variant==='L')('keeps the executed Z04 when a negative APERAK on the Z03 arrives afterwards, with one case for the handler',async()=>{
+  it.runIf(variant==='L').each([true,false])('keeps the executed Z04 when a negative APERAK on the Z03 arrives afterwards, with one case for the handler (whole=%s)',async whole=>{
     const f=await originate(await stage(variant,days(today(),14),false,true))
     configureOwnContrlReturn(f,true)
     await send(f); await physicalAck(f,'CONTRL'); noActivation(f)
     const source=await receive(f,confirmation(f,body=>withOwnReadings(body,true),true))
     await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:source.id})
     expect(switchAndSupply(f)).toEqual({switch:'accepted',periods:['confirmed_by_grid_owner']})
-    const ack=await negativeAperak(f)
+    const basis=()=>sql<boolean>(`SELECT to_jsonb(gridex_received_sources.supply_period_source_basis_v1(company_id,id,market_start_at,market_start_at+interval '1 day') IS NOT NULL)
+      FROM public.customer_supply_periods WHERE company_id=${literal(f.companyId)}`)
+    expect(basis()).toBe(true)
+    const ack=await negativeAperak(f,whole)
+    expect(basis()).toBe(!whole)
     expect(switchAndSupply(f)).toEqual({switch:'accepted',periods:['confirmed_by_grid_owner']})
     await processInboundAckMessage({actorUserId:f.actorUserId,message:ack})
     expect(switchAndSupply(f)).toEqual({switch:'accepted',periods:['confirmed_by_grid_owner']})
@@ -1552,13 +1557,20 @@ describe.each(['L','LK'] as const)('ordinary supplier Z03%s native proposals',va
       'events',(SELECT count(*) FROM public.supplier_switch_events WHERE company_id=${literal(f.companyId)} AND switch_request_id=${literal(f.switchId)} AND event_type='negative_ack_after_z04' AND payload->>'ackEdielMessageId'=${literal(ack.id)}),
       'tasks',(SELECT count(*) FROM public.customer_operation_tasks WHERE company_id=${literal(f.companyId)} AND customer_id=${literal(f.customerId)} AND task_type='ediel_negative_aperak' AND status='open' AND metadata->>'sourceId'=${literal(`ediel-ack:${ack.id}`)}))`))
       .toEqual({events:1,tasks:1})
+    // The run stopped after the receipt was saved: the next run opens the case again, and only then.
+    sql(`WITH e AS (DELETE FROM public.supplier_switch_events WHERE company_id=${literal(f.companyId)} AND event_type='negative_ack_after_z04' RETURNING id),
+      t AS (DELETE FROM public.customer_operation_tasks WHERE company_id=${literal(f.companyId)} AND metadata->>'sourceId'=${literal(`ediel-ack:${ack.id}`)} RETURNING description)
+      SELECT jsonb_build_object('events',(SELECT count(*) FROM e),'tasks',(SELECT count(*) FROM t))`)
+    for(let run=0;run<2;run++) await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:ack.id})
+    const reopened=sql<string[]>(`SELECT coalesce(jsonb_agg(description),'[]') FROM public.customer_operation_tasks WHERE company_id=${literal(f.companyId)} AND metadata->>'sourceId'=${literal(`ediel-ack:${ack.id}`)}`)
+    expect(reopened).toHaveLength(1); expect(reopened[0].includes('Faktureringen av leveransen hålls')).toBe(whole)
   })
 
-  it.runIf(variant==='L')('holds a Z04 that arrives after the grid company refused the Z03',async()=>{
+  it.runIf(variant==='L').each([true,false])('holds a Z04 that arrives after the grid company refused the Z03 (whole=%s)',async whole=>{
     const f=await originate(await stage(variant,days(today(),14),false,true))
     configureOwnContrlReturn(f,true)
     await send(f); await physicalAck(f,'CONTRL')
-    await negativeAperak(f); noActivation(f)
+    await negativeAperak(f,whole); noActivation(f)
     expect(switchAndSupply(f)).toEqual({switch:'failed',periods:[]})
     const source=await receive(f,confirmation(f,body=>withOwnReadings(body,true),true))
     await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:source.id})

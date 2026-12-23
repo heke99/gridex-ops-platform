@@ -1,6 +1,7 @@
 -- R44.5.6 F02, PV.02, PV.03, NY.02: the wait for Z02 also ends when the grid
 -- company answers the Z01 with a negative APERAK. The watch becomes rejected and
--- the customer request goes to correction. No new Z01 is ever sent from here.
+-- the customer request goes to correction. A late Z02 does not revive the request.
+-- No new Z01 is ever sent from here.
 BEGIN;
 SET LOCAL lock_timeout='10s';
 
@@ -52,7 +53,7 @@ BEGIN
   -- The watch proves that the Z01 was sent, so a request whose own projection
   -- lagged behind (ready_to_send, z01_prepared) waits for the same answer.
   AND (r.status IN ('ready_to_send','z01_prepared','sent_to_grid_owner','sent','waiting_response','waiting_for_contrl','waiting_for_aperak','waiting_for_z02')
-   OR (r.status='manual_review_required' AND r.blocker_code='response_overdue')) ORDER BY r.id FOR UPDATE LOOP
+   OR (r.status='manual_review_required' AND r.blocker_code IN ('response_overdue','z02_original_refused'))) ORDER BY r.id FOR UPDATE LOOP
   UPDATE public.customer_info_requests SET status='negative_aperak',blocker_code='negative_aperak',blocker_reason=reason,
    blocker_details=jsonb_build_object('blocker_code','negative_aperak','blocker_reason',reason,'next_required_action',next_step,'ackMessageId',p_ack,'errors',errors,'automaticResendAllowed',false),
    next_required_action=next_step,updated_by=actor,updated_at=now() WHERE id=request.id AND company_id=p_company;
@@ -160,8 +161,164 @@ END $$;
 CREATE CONSTRAINT TRIGGER reconcile_z01_watch_on_negative_aperak AFTER INSERT ON gridex_ack_authority.source_correlations
  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.ack_family='APERAK') EXECUTE FUNCTION gridex_business_expectations.reconcile_on_negative_aperak_v1();
 
+-- F02: true when the grid company refused the own object of the request's Z01.
+-- The immutable acknowledgement authority decides, also when the projection of
+-- the request lags behind or a handler has closed the request.
+CREATE FUNCTION gridex_business_expectations.z01_request_refused_v1(p_company uuid,p_request uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE request public.customer_info_requests%rowtype;original public.ediel_messages%rowtype;wire jsonb;own jsonb;facility text;
+ own_found boolean:=false;any_refused boolean:=false;
+BEGIN
+ SELECT * INTO request FROM public.customer_info_requests WHERE id=p_request AND company_id=p_company;
+ IF NOT FOUND THEN RETURN false; END IF;
+ IF request.status='negative_aperak' THEN RETURN true; END IF;
+ SELECT * INTO original FROM public.ediel_messages WHERE id=request.ediel_message_id AND company_id=p_company
+  AND direction='outbound' AND message_family='PRODAT' AND message_code='Z01';
+ IF NOT FOUND OR NOT EXISTS(SELECT FROM gridex_ack_authority.scope_outcomes x WHERE x.source_message_id=original.id AND x.ack_family='APERAK' AND x.outcome='negative') THEN RETURN false; END IF;
+ wire:=gridex_received_sources.z02_core_wire_v1(original.raw_payload);
+ IF wire IS NULL THEN RETURN true; END IF;
+ SELECT coalesce(nullif(btrim(s.normalized_facility_id),''),nullif(btrim(s.facility_id),'')) INTO facility
+  FROM public.customer_sites s WHERE s.id=request.site_id AND s.company_id=p_company;
+ FOR own IN SELECT o FROM jsonb_array_elements(wire->'objects') o LOOP
+  IF EXISTS(SELECT FROM gridex_business_expectations.z01_object_refusal_v1(p_company,original.environment,original.id,original.immutable_payload_hash,(own->>'segmentIndex')::integer)) THEN
+   IF own->>'objectId'=facility THEN RETURN true; END IF;
+   any_refused:=true;
+  ELSIF own->>'objectId'=facility THEN own_found:=true; END IF;
+ END LOOP;
+ -- The site no longer names an object of the Z01: any refusal needs a person.
+ RETURN any_refused AND NOT own_found;
+END $$;
+
+-- F02: holds a late Z02 for a refused Z01 under the request lock and opens one
+-- case per Z02. The request keeps its status. Returns NULL when nothing is held.
+CREATE FUNCTION gridex_business_expectations.hold_z02_after_refusal_v1(p_company uuid,p_request uuid,p_message uuid,p_actor uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE request public.customer_info_requests%rowtype;created boolean:=false;source_key text:='z02-after-refusal:'||p_message;
+ reason constant text:='Nätföretaget har avvisat Z01 och sänt Z02 för samma begäran. Uppgifterna är inte införda och inget byte är startat.';
+ next_step constant text:='Kontakta nätföretaget. Rätta uppgifterna och sänd en ny Z01, om det inte redan är gjort.';
+BEGIN
+ SELECT * INTO request FROM public.customer_info_requests WHERE id=p_request AND company_id=p_company FOR UPDATE;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ IF NOT EXISTS(SELECT FROM public.ediel_messages m WHERE m.id=p_message AND m.company_id=p_company AND m.direction='inbound' AND m.message_family='PRODAT' AND m.message_code='Z02')
+  OR EXISTS(SELECT FROM public.ediel_messages own JOIN public.ediel_messages m ON m.id=p_message WHERE own.id=request.ediel_message_id AND own.environment IS DISTINCT FROM m.environment)
+  -- A Z02 that was applied before the refusal stays the answer.
+  OR EXISTS(SELECT FROM gridex_received_sources.z02_core_applications a WHERE a.source_message_id=p_message AND a.request_id=p_request)
+  OR NOT gridex_business_expectations.z01_request_refused_v1(p_company,p_request) THEN RETURN NULL; END IF;
+ IF NOT EXISTS(SELECT FROM public.customer_operation_tasks t WHERE t.company_id=p_company AND t.customer_id=request.customer_id
+  AND t.task_type='inbound_ediel_mail_review' AND t.metadata->>'sourceId'=source_key) THEN
+  INSERT INTO public.customer_operation_tasks(company_id,customer_id,site_id,metering_point_id,task_type,status,priority,title,description,metadata,created_by,updated_by)
+   VALUES(p_company,request.customer_id,request.site_id,request.metering_point_id,'inbound_ediel_mail_review','open','high','Z02 kom efter avvisad Z01',reason||' '||next_step,
+    jsonb_build_object('sourceId',source_key,'edielMessageId',p_message,'customerInfoRequestId',p_request,'originatingZ01MessageId',request.ediel_message_id,'automaticResendAllowed',false),p_actor,p_actor);
+  created:=true;
+ END IF;
+ RETURN jsonb_build_object('code','z02_original_refused','reason',reason,'nextStep',next_step,'created',created);
+END $$;
+
+-- The application asks before it queues the answer.
+CREATE FUNCTION public.gridex_hold_z02_after_refusal_v1(p_company_id uuid,p_request_id uuid,p_message_id uuid,p_actor_user_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+BEGIN
+ IF current_setting('role',true) IS DISTINCT FROM 'service_role' AND session_user<>'service_role' THEN
+  RAISE EXCEPTION 'z02_source_service_required' USING ERRCODE='42501'; END IF;
+ IF public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'metering.write') IS NOT TRUE THEN
+  RAISE EXCEPTION 'z02_execution_actor_required' USING ERRCODE='42501'; END IF;
+ RETURN gridex_business_expectations.hold_z02_after_refusal_v1(p_company_id,p_request_id,p_message_id,p_actor_user_id);
+END $$;
+
+-- Runs before every other Z02 gate on the job (the trigger name sorts first).
+-- Those gates move the request to review, and automation would then resume it.
+CREATE FUNCTION gridex_business_expectations.hold_refused_z02_job_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE held jsonb;own_uuid constant text:='^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$';
+BEGIN
+ IF NEW.job_type<>'apply_inbound_grid_owner_response' OR NEW.status NOT IN ('queued','running')
+  OR (NEW.payload->>'customer_info_request_id'~own_uuid AND NEW.payload->>'ediel_message_id'~own_uuid) IS NOT TRUE THEN RETURN NEW; END IF;
+ held:=gridex_business_expectations.hold_z02_after_refusal_v1(NEW.company_id,(NEW.payload->>'customer_info_request_id')::uuid,(NEW.payload->>'ediel_message_id')::uuid,NEW.created_by);
+ IF held IS NULL THEN RETURN NEW; END IF;
+ NEW.status:='needs_review';NEW.last_error:=held->>'reason';
+ NEW.result:=coalesce(NEW.result,'{}'::jsonb)||jsonb_build_object('reason',held->>'code','reason_code',held->>'code',
+  'blocker_reason',held->>'reason','next_required_action',held->>'nextStep','z02_atomic_core_applied',false);
+ RETURN NEW;
+END $$;
+CREATE TRIGGER trg_customer_operation_job_z02_a_refused_original BEFORE INSERT OR UPDATE OF status,payload,job_type,request_snapshot,result
+ ON public.customer_operation_jobs FOR EACH ROW EXECUTE FUNCTION gridex_business_expectations.hold_refused_z02_job_v1();
+
+CREATE OR REPLACE FUNCTION public.gridex_apply_exact_z02_core(p_company_id uuid, p_customer_id uuid, p_site_id uuid, p_request_id uuid, p_message_id uuid, p_operation_id uuid DEFAULT NULL::uuid, p_actor_user_id uuid DEFAULT NULL::uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE m public.ediel_messages%rowtype;s gridex_received_sources.sources%rowtype;
+ prior gridex_received_sources.z02_core_applications%rowtype;application jsonb;obj jsonb;
+BEGIN
+ IF current_setting('role',true) IS DISTINCT FROM 'service_role' AND session_user<>'service_role' THEN
+  RAISE EXCEPTION 'z02_source_service_required' USING ERRCODE='42501';END IF;
+ -- Preserve the deployed atomic-core request -> message -> site lock order.
+ -- These are the same tenant/customer/site predicates as the protected kernel.
+ IF NOT EXISTS(SELECT FROM gridex_received_sources.z02_core_applications
+  WHERE source_message_id=p_message_id AND request_id=p_request_id) THEN
+  PERFORM r.id FROM public.customer_info_requests r WHERE r.id=p_request_id
+   AND r.company_id=p_company_id AND r.customer_id=p_customer_id AND r.site_id=p_site_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','z02_request_site_customer_mismatch');END IF;
+ END IF;
+ SELECT * INTO m FROM public.ediel_messages WHERE id=p_message_id AND company_id=p_company_id FOR UPDATE;
+ IF m.id IS NULL OR m.direction IS DISTINCT FROM 'inbound' OR m.message_family IS DISTINCT FROM 'PRODAT' OR m.message_code IS DISTINCT FROM 'Z02' THEN
+  RETURN jsonb_build_object('ok',false,'code','z02_inbound_message_not_found');END IF;
+ IF NOT EXISTS(SELECT FROM gridex_received_sources.z02_core_applications
+  WHERE source_message_id=p_message_id AND request_id=p_request_id) THEN
+  PERFORM site.id FROM public.customer_sites site WHERE site.id=p_site_id
+   AND site.company_id=p_company_id AND site.customer_id=p_customer_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','z02_site_not_found');END IF;
+ END IF;
+ SELECT * INTO s FROM gridex_received_sources.sources WHERE source_message_id=m.id AND company_id=p_company_id AND environment=m.environment AND message_code='Z02';
+ IF s.source_message_id IS NULL OR s.raw_payload IS NULL OR s.raw_payload IS DISTINCT FROM m.raw_payload
+  OR s.payload_hash IS DISTINCT FROM m.immutable_payload_hash OR s.payload_hash IS DISTINCT FROM encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex') THEN
+  RETURN jsonb_build_object('ok',false,'code','z02_frozen_source_unavailable');END IF;
+ SELECT * INTO prior FROM gridex_received_sources.z02_core_applications WHERE source_message_id=m.id AND request_id=p_request_id;
+ IF prior.source_message_id IS NOT NULL AND (prior.company_id IS DISTINCT FROM p_company_id OR prior.environment IS DISTINCT FROM m.environment
+   OR prior.customer_id IS DISTINCT FROM p_customer_id OR prior.site_id IS DISTINCT FROM p_site_id OR prior.source_payload_hash IS DISTINCT FROM s.payload_hash) THEN
+  RETURN jsonb_build_object('ok',false,'code','z02_applied_source_scope_mismatch');END IF;
+ -- Fixed history remains confidential. Current READ authorization does not
+ -- relabel, replay or apply the old result and does not reselect its rulepack.
+ PERFORM cm.user_id FROM public.company_memberships cm WHERE cm.company_id=p_company_id AND cm.user_id=p_actor_user_id
+  AND cm.status='active' AND cm.is_active AND cm.accepted_at IS NOT NULL FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'z02_execution_actor_required' USING ERRCODE='42501';END IF;
+ PERFORM u.id FROM public.user_profiles u WHERE u.id=p_actor_user_id AND u.user_status='active' FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'z02_execution_actor_required' USING ERRCODE='42501';END IF;
+ IF prior.source_message_id IS NOT NULL THEN
+  IF NOT(coalesce(public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'communication.read'),false)
+   OR coalesce(public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'metering.read'),false)) THEN
+   RAISE EXCEPTION 'z02_history_actor_read_required' USING ERRCODE='42501';END IF;
+  RETURN prior.result;
+ END IF;
+ IF public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'metering.write') IS NOT TRUE THEN
+  RAISE EXCEPTION 'z02_execution_actor_required' USING ERRCODE='42501';END IF;
+ PERFORM gridex_ediel_inbound_context.require_v1(p_company_id,m.id);
+ PERFORM gridex_ediel_source_rules.require_v1(p_company_id,m.id);
+ application:=gridex_received_sources.require_prodat_application_objects_v1(p_company_id,m.id);
+ IF application->>'headerDecision' IS DISTINCT FROM 'accepted' OR jsonb_typeof(application->'objects') IS DISTINCT FROM 'array'
+  OR jsonb_array_length(application->'objects')=0 THEN RETURN jsonb_build_object('ok',false,'code','z02_own_application_scope_unavailable');END IF;
+ -- The legacy whole-source Z02 operation still requires global acceptance.
+ -- Its exact own LIN/register correlation is unchanged in the delegate. Full
+ -- canonical field-owner acceptance is additionally required, never inferred
+ -- from a register-only or ACK-planning facet.
+ FOR obj IN SELECT e FROM jsonb_array_elements(application->'objects') e LOOP
+  IF gridex_received_sources.prodat_application_object_accepted_v1(p_company_id,m.id,(application->>'assessmentId')::uuid,obj-'applicationDecision'-'reasonCodes') IS DISTINCT FROM true THEN
+   RETURN jsonb_build_object('ok',false,'code','z02_own_application_scope_unavailable');END IF;
+ END LOOP;
+ -- F02: a refused Z01 is never revived by a late Z02. The request lock taken
+ -- above keeps the answer stable until this apply is committed.
+ IF gridex_business_expectations.z01_request_refused_v1(p_company_id,p_request_id) THEN
+  RETURN jsonb_build_object('ok',false,'code','z02_original_refused');END IF;
+ RETURN gridex_received_sources.gridex_apply_exact_z02_core_before_current_source_v1(p_company_id,p_customer_id,p_site_id,p_request_id,m.id,p_operation_id,p_actor_user_id);
+END $$;
+
 REVOKE ALL ON FUNCTION gridex_business_expectations.z01_object_refusal_v1(uuid,text,uuid,text,integer) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION gridex_business_expectations.close_rejected_z01_request_v1(uuid,text,uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION gridex_business_expectations.reconcile_before_supply_rescission_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION gridex_business_expectations.reconcile_on_negative_aperak_v1() FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_business_expectations.z01_request_refused_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_business_expectations.hold_z02_after_refusal_v1(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_business_expectations.hold_refused_z02_job_v1() FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.gridex_hold_z02_after_refusal_v1(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_hold_z02_after_refusal_v1(uuid,uuid,uuid,uuid) TO service_role;
 COMMIT;
