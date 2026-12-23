@@ -361,7 +361,9 @@ describe('en fil med fel', () => {
     expect(await originals()).toEqual([])
     expect((await mails()).map(row => [row.company_id, row.processing_status, row.match_status])).toEqual([[companyA, 'manual_review', STOPPED]])
     expect((await cases()).map(item => [item.company_id, item.status])).toEqual([[companyA, 'open']])
-    expect(await mailPage((await mails())[0].id)).toContain(NOT_SENT)
+    const page = await casePage()
+    expect(page.split(NOT_SENT)).toHaveLength(2)
+    expect(page).toContain(`/admin/inbound-mail/${(await mails())[0].id}`)
     // Ärenderader och hela mejl läses bara av plattformen, inte av bolagets egna användare.
     for (const user of [memberA, memberB]) for (const table of ['inbound_email_messages', 'ediel_unresolved_items']) expect(await visibleTo(user, table)).toBe('[]')
     expect(await f3()).toEqual([])
