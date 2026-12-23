@@ -67,7 +67,7 @@ REVOKE ALL ON FUNCTION gridex_certificate_trust.certificate_serial_v1(text) FROM
 
 -- Säger bolagets sparade spärrlistor för mottagaren att certifikatet, eller en CA i utgåvan, är spärrat?
 -- Svaret finns kvar även om spärren inte kunde sparas när den sågs: listorna ändras och raderas aldrig. Listan som
--- gällde vid slutdatum avgör, och nästa lista tas med för en spärr som kom sist. Går en lista inte att läsa blir svaret ja.
+-- gällde vid slutdatum avgör, och nästa lista tas med för en spärr som kom sist. Går en lista eller certifikatet inte att läsa blir svaret ja.
 CREATE FUNCTION gridex_certificate_trust.recipient_revocation_listed_v1(p_company_id uuid,x public.ediel_certificates) RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE v_end timestamptz:=coalesce(greatest(x.valid_to,x.certificate_valid_to),'infinity'); v_leaf bytea:=gridex_certificate_trust.certificate_serial_v1(x.public_certificate_pem);
@@ -76,15 +76,15 @@ BEGIN
  FOR a IN SELECT v.id,v.crls,v.intermediates FROM gridex_certificate_trust.authority_versions v
   WHERE v.company_id=p_company_id AND v.receiver_ediel_id=x.owner_ediel_id
    AND v.recipient_fingerprints ? gridex_certificate_trust.certificate_fingerprint_v1(x) LOOP
+  IF v_leaf IS NULL THEN RETURN true; END IF;
   serials:=ARRAY[v_leaf]||ARRAY(SELECT gridex_certificate_trust.certificate_serial_v1(i) FROM jsonb_array_elements_text(a.intermediates) i);
   lists:=ARRAY(SELECT l.crl_pem FROM gridex_certificate_trust.crl_sources s CROSS JOIN LATERAL (
     (SELECT n.crl_pem FROM gridex_certificate_trust.crl_snapshots n WHERE n.source_id=s.id AND n.company_id=p_company_id AND n.this_update<=v_end ORDER BY n.this_update DESC,n.recorded_at DESC LIMIT 1)
     UNION ALL
     (SELECT n.crl_pem FROM gridex_certificate_trust.crl_snapshots n WHERE n.source_id=s.id AND n.company_id=p_company_id AND n.this_update>v_end ORDER BY n.this_update,n.recorded_at LIMIT 1)) l
    WHERE s.authority_version_id=a.id AND s.company_id=p_company_id);
-  -- Utgåvans egen startlista gäller tills en nyare från samma CA har hämtats.
-  lists:=lists||ARRAY(SELECT c FROM jsonb_array_elements_text(a.crls) c WHERE NOT EXISTS(
-   SELECT FROM unnest(lists) l WHERE gridex_certificate_trust.crl_issuer_v1(l)=gridex_certificate_trust.crl_issuer_v1(c)));
+  -- Utgåvans egen startlista läses alltid. Den kan ha varit den enda som gällde före slutdatum.
+  lists:=lists||ARRAY(SELECT jsonb_array_elements_text(a.crls));
   FOREACH list IN ARRAY lists LOOP
    IF list NOT LIKE '%-----BEGIN X509 CRL-----%' THEN RETURN true; END IF;
    FOR block IN SELECT part FROM regexp_split_to_table(list,'-----BEGIN X509 CRL-----') WITH ORDINALITY p(part,n) WHERE n>1 LOOP

@@ -612,9 +612,10 @@ describe('TR.14 the database and the code agree when the certificate on the rout
       expect(await recipientPlaintextDecision({ ...receiver, companyId: B, receiverSubaddress: null, smtpEmail: EMAIL })).toBe('plaintext')
       expect(await recipientPlaintextDecision({ ...receiver, companyId: A, receiverSubaddress: null, smtpEmail: EMAIL })).toBe('revoked')
     })
-    it.each([['in the list of the edition', false], ['in a fetched list', true]])('a revocation that could not be saved never opens for plaintext after the end date: %s', async (_where, fetched) => {
+    it.each([['in the list of the edition', () => [crl(), null]], ['in a fetched list', () => [trust.empty, crl()]],
+      ['in the list of the edition, when the first fetched list came after the end date without it', () => [crl(), trust.empty]]] as [string, () => [string, string | null]][])('a revocation that could not be saved never opens for plaintext after the end date: %s', async (_where, lists) => {
       const only = await stored('withdrawn'), save = io.rpc.getMockImplementation()!
-      await publish(A, 'withdrawn', fetched ? trust.empty : crl(), fetched ? crl() : null)
+      await publish(A, 'withdrawn', ...lists())
       let attempts = 0
       io.rpc.mockImplementation(async (name: string, args: Row) => name === 'gridex_ediel_recipient_revocations_record_v1' ? (attempts += 1, { data: null, error: { code: 'XX000' } }) : save(name, args))
       const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -627,6 +628,11 @@ describe('TR.14 the database and the code agree when the certificate on the rout
       // The same check with a certificate that no list names: only ended.
       await q('DELETE FROM public.ediel_certificates'); await stored('old')
       expect(await decide(A)).toBe('plaintext')
+    })
+    it('a certificate in the edition whose text cannot be read is never seen as only ended', async () => {
+      await stored('old'); await publish(A, 'withdrawn', trust.empty, null)
+      await q('UPDATE public.ediel_certificates SET public_certificate_pem=NULL,fingerprint_sha256=$1', [print('old')])
+      expect(await q('SELECT ended FROM gridex_certificate_trust.recipient_certificates_v1($1,$2)', [A, RECEIVER])).toEqual([{ ended: false }])
     })
     it('only ended, or only company B has a valid one: both hold', async () => {
       const ended = await stored('old')
