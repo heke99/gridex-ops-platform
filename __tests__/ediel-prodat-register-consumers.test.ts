@@ -1,4 +1,5 @@
 // masterplan: SC-031
+// r4456: GR.15
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseInboundProdat } from '@/lib/ediel/prodat/compatAdapter'
 import { parseInboundProdatBusinessData, createOrUpdateInboundProdatCase } from '@/lib/ediel/inboundCases'
@@ -87,6 +88,15 @@ describe('SC-031 the inbound case caller keeps the received direction (P26.A p11
   expect(await reachesLookup(z01([]))).toEqual({structural:false,db:true})
   db.from.mockClear()
   expect(await reachesLookup(z01([['QTY',['31','777','KWH']]]))).toEqual({structural:false,db:true})
+ })
+ // FK-PF-Z14V-258, FK-PF-Z15V-258 and the same rows for the other subtypes: 258 is not used there.
+ it.each(['Z14','Z15'])('a malformed register index (C829) on an only register does not stop the case for %s',async code=>{
+  const row=(...lines:Parts[])=>({...message(raw(lines,code)),message_code:code} as EdielMessageRow)
+  const only=row(line('1','735123456789012345','BAD'))
+  expect(await reachesLookup(only)).toEqual({structural:false,db:true})
+  db.from.mockClear()
+  expect(await reachesLookup({...only,direction:'outbound'} as EdielMessageRow)).toEqual({structural:true,db:false})
+  expect(await reachesLookup(row(line('1','735123456789012345','1'),line('2','735123456789012345','2')))).toEqual({structural:true,db:false})
  })
  it('the same extra field on an own outbound row is still rejected before any lookup',async()=>{
   expect(await reachesLookup({...z01([['QTY',['31','777','KWH']]]),direction:'outbound'} as EdielMessageRow)).toEqual({structural:true,db:false})

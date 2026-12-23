@@ -21,7 +21,9 @@ export function incomingReportingPurposeIssues(input:ReportingPolicyInput):Ediel
   if(reason==='Z96')continue
   const pairs=own.filter(t=>t.tag==='CCI'&&segmentComposite(t,2,una)[0]?.trim().toUpperCase()==='Z24')
   if(!pairs.length)continue // Receiver-local U absence is not missing323.
-  if(!reason||!group.itemId||!['9','89'].includes(group.identityAgency??'')||prodatRegisterFieldState('258',own,una)?.present){internal('Supplied323 has no qualified own process/first object');continue}
+  // FK-PF-Z14V-258, FK-PF-Z14VH-258: an extra register index on the only register is ignored on receipt. It says
+  // nothing about the purpose. Between repeated registers it still leaves the owner of the purpose unclear.
+  if(!reason||!group.itemId||!['9','89'].includes(group.identityAgency??'')||group.registerCount!==1&&prodatRegisterFieldState('258',own,una)?.present){internal('Supplied323 has no qualified own process/first object');continue}
   if(!['S17','S18'].includes(reason))continue
   if(pairs.length!==1||pairs.some(t=>!common.includes(t))){internal('Supplied323 has ambiguous own CCI/CAV placement');continue}
   const cci=pairs[0],index=own.indexOf(cci),cav=own[index+1]

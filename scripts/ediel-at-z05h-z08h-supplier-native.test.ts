@@ -109,14 +109,14 @@ async function receive(f:Ground,raw:string,actor=f.actorUserId,company=f.company
  const outboundMatch=await matchOutboundRequestForInbound({companyId:company,environment:mail.environment,parsed:mail.parsed,inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId})
  const meteringPointMatch=await matchMeteringPointForInbound({companyId:company,parsed:mail.parsed})
  let id:string|null
- const observedOmission=!!omittedField&&['311','314','223'].includes(omittedField)
+ const observedOmission=!!omittedField&&['311','223'].includes(omittedField)
  const retainedInput=()=>sql<{mail:{received_at:string;raw_edifact_payload:string};parse:{inbound_email_message_id:string};utcDate:string}>(`SELECT jsonb_build_object(
   'mail',(SELECT to_jsonb(m) FROM public.inbound_email_messages m WHERE company_id=${literal(company)} AND id=${literal(mail.inboundEmailMessageId)}),
   'parse',(SELECT to_jsonb(p) FROM public.inbound_ediel_parse_results p WHERE company_id=${literal(company)} AND id=${literal(mail.parseResultId)}),
   'utcDate',(SELECT to_char(received_at AT TIME ZONE 'UTC','YYYY-MM-DD') FROM public.inbound_email_messages WHERE company_id=${literal(company)} AND id=${literal(mail.inboundEmailMessageId)}))`)
  const retainedBefore=observedOmission?retainedInput():null
  // Call-through observation around only the real public creator; no error or
- // result is supplied by the spy. Only these three diagnosed omissions qualify.
+ // result is supplied by the spy. Only these two diagnosed omissions qualify.
  const warning=vi.spyOn(console,'warn')
  try{
   try{id=await createInboundEdielMessage({companyId:company,actorUserId:actor,environment:'test',inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId,parsed:mail.parsed,outboundMatch,meteringPointMatch})}
@@ -124,7 +124,7 @@ async function receive(f:Ground,raw:string,actor=f.actorUserId,company=f.company
    // Only the actual birth call is eligible. Parser/matcher/auth/network/setup
    // failures and our own assertions always propagate as test failures.
    const message=error&&typeof error==='object'&&'message'in error?String(error.message):''
-   const selectors=['311','312','202','203','314','209','223']
+   const selectors=['311','312','202','203','209','223']
    if(omittedField&&selectors.includes(omittedField)&&(message==='canonical_ediel_rule_pack_required'||omittedField==='312'&&message==='supply_end_birth_association_mismatch'))throw new ExpectedPhysicalBirthRefusal(message)
    throw error
   }
@@ -708,6 +708,12 @@ async function rejectPhysicalEnd(f:Awaited<ReturnType<typeof hEndGround>>,raw:st
   expect([decision.syntaxDecision,decision.applicationDecision,decision.functionalDecision],JSON.stringify(decision.issues)).not.toEqual(['accepted','accepted','accepted'])
   await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:m.sourceId})
   expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE related_message_id=${literal(m.sourceId)} AND message_family='APERAK' AND ack_outcome='positive'`)).toBe(0)
+  // R5.22: a missing LIN number rejects the whole message with 41/314 and BGM 27.
+  if(diagnosticField==='314'){
+   const answers=sql<{raw:string}[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('raw',raw_payload)),'[]') FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND related_message_id=${literal(m.sourceId)} AND message_family='APERAK' AND ack_outcome='negative'`)
+   expect(answers,JSON.stringify(decision.issues)).toHaveLength(1)
+   expect(answers[0].raw).toContain('BGM+++27');expect(answers[0].raw).toContain("ERC+41::260'FTX+AAO++314::260")
+  }
  }else expect(birthError).toBeInstanceOf(ExpectedPhysicalBirthRefusal)
  expect(graph()).toEqual(before)
  // Genuine technical/negative responses can be created; all business receipts
