@@ -1,4 +1,4 @@
-// r4456: NY.42, NY.44, R5.15, R5.22, NY.21, F37
+// r4456: NY.42, NY.44, R5.15, R5.22, NY.21, F37, GR.15, T.02, FK-PF-Z02L-209, FK-PF-Z04C-209, FK-PF-Z05L-209, FK-PF-Z15C-209, FK-PF-Z02L-258, FK-PF-Z04C-258, FK-PF-Z05L-258
 // Every PRODAT code and subtype we can receive must get its rule profile when it
 // arrives by mail. Real public creator, parser and selectors; real catalogue rows,
 // resolver and birth trigger in PGlite. A new subtype without a selector, or a
@@ -199,16 +199,27 @@ describe('inbound PRODAT profile coverage', () => {
       expect(result.stored).toEqual([{ company_id: company, raw_payload: indexed, rule_profile_key: profileKey(item) }])
     }
   })
+  // GR.15: a register index (258) never stops a message, also outside Z14 and Z15. FK-PF rows for 209: a missing installation is
+  // answered with 41/209 in every code that requires it. T.02: two own references in Z15 are kept for a person. All need the original.
+  const answered = ['Z02', 'Z04', 'Z05', 'Z15'].flatMap(code => inboundProdatKinds.filter(item => item.code === code && !(code === 'Z04' && ['A', 'D'].includes(item.subtype))))
+  it.each(answered.map(item => [name(item), item] as const))('stores %s with an unused register index or without its installation', async (_name, item) => {
+    const one = inboundProdatWire(item), two = inboundProdatWire(item, [item.reason, item.reason]), own = "LIN+1++735999000000000001:::9'"
+    expect(one).toContain(own)
+    for (const raw of [one.replace(own, own.replace(":::9'", ":::9+1:1'")), one.replace(own, own.replace(":::9'", ":::9+1:BAD'")), one.replace(own, "LIN+1'"), one.replace(own, "LIN+1+++1:1'"),
+      two.replace(own, "LIN+1'"), ...(item.code === 'Z15' ? [inboundProdatWire(item, [item.reason], { references: ['OWN-1', 'OTHER'] })] : [])]) {
+      const result = await receive(raw)
+      expect(result.refusal).toBeNull()
+      expect(result.stored).toEqual([{ company_id: company, raw_payload: raw, rule_profile_key: profileKey(item) }])
+    }
+  })
   it.each([
     ['Z15V with two registers on one installation', inboundProdatWire(kind('Z15', 'V'), ['S17'], { registers: true })],
     ['Z15C with two registers on one installation', inboundProdatWire(kind('Z15', 'C'), ['Z24'], { registers: true })],
-    ['Z15V with a register index but no installation', inboundProdatWire(kind('Z15', 'V')).replace("LIN+1++735999000000000001:::9'", "LIN+1+++1:1'")],
     ['Z15V and Z15VH objects together', inboundProdatWire(kind('Z15', 'V'), ['S17', 'S18'])],
     ['Z15V and Z15C objects together', inboundProdatWire(kind('Z15', 'V'), ['S17', 'Z24'])],
     ['Z15V with the supplier application reference', inboundProdatWire(kind('Z15', 'V'), ['S17'], { application: '23-DDQ-PRODAT' })],
     ['Z15VH with the supplier application reference', inboundProdatWire(kind('Z15', 'VH'), ['S18'], { application: '23-DDQ-PRODAT' })],
     ['Z15 with the refusal reason of Z14', inboundProdatWire(kind('Z15', 'V'), ['Z96'])],
-    ['Z15V with two references', inboundProdatWire(kind('Z15', 'V'), ['S17'], { references: ['OWN-1', 'OTHER'] })],
     ['Z15V with the reason in the header', inboundProdatWire(kind('Z15', 'V')).replace("LIN+1++735999000000000001:::9'CCI++Z13'CAV+S17'", "CCI++Z13'CAV+S17'LIN+1++735999000000000001:::9'")],
   ])('gives %s no profile', async (_name, raw) => {
     const result = await receive(raw)

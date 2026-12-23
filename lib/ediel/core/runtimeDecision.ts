@@ -1,6 +1,6 @@
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import {fetchReceivedZ02EndUserAddressContext,type ReceivedZ02EndUserAddressContext} from '@/lib/ediel/prodat/receivedZ02EndUserAddressContext'
-import {prodatSequenceRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction'
+import {prodatSequenceRejection,prodatUnidentifiedRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction'
 import {resolveReceivedZ05RejectedIdentityRuntime} from '@/lib/ediel/prodat/receivedZ05RejectedIdentityRuntime'
 import {hasReceivedZ05RejectedIdentityRejection} from '@/lib/ediel/prodat/receivedZ05RejectedIdentityRejection'
 import {loadReceivedZ04HAddressContext,type ReceivedZ04HAddressContext} from '@/lib/ediel/core/receivedZ04HAddressAvailability'
@@ -936,7 +936,10 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
    // R5.22: a wrong LIN number (314) already rejects the whole message. The address (229) of the Z01 then decides
    // nothing, and its read, which needs one correct line, must not take the rule evidence that the answer needs.
    &&!prodatSequenceRejection({sourceWire:message.raw_payload?tokenizeEdifact(message.raw_payload):null,messageCode:'Z02',
-    errors:base.responsePlan.find(plan=>plan.family==='APERAK'&&plan.outcome==='negative')?.applicationErrors}).qualified){
+    errors:base.responsePlan.find(plan=>plan.family==='APERAK'&&plan.outcome==='negative')?.applicationErrors}).qualified
+   // The same holds when every line is already rejected because it lacks its own installation (209) or reference (226).
+   &&!prodatUnidentifiedRejection({sourceWire:message.raw_payload?tokenizeEdifact(message.raw_payload):null,messageCode:'Z02',
+    errors:base.responsePlan.find(plan=>plan.family==='APERAK'&&plan.outcome==='negative')?.applicationErrors})){
    // Syntax and the resolved physical subtype qualify before lazy caller actor
    // access. Only this invocation's fresh READ enters the private core port;
    // caller opaque-context properties are never read or spread.

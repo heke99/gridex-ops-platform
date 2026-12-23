@@ -7,6 +7,7 @@ import { prodatRegisterGroups, prodatRegisterRuleScopes } from '@/lib/ediel/prod
 import { evaluateProdatTransactionReason } from '@/lib/ediel/prodat/prodatTransactionReason'
 import { resolveCanonicalRulePack } from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
 import { isProdatRejectedIdentityScope } from '@/lib/ediel/prodat/prodatRejectedIdentityScope'
+import { blockingRegisterProblems } from '@/lib/inbound-mail/unusedRegisterIndex'
 
 /** Catalog evidence only: original custody, bilateral/legal admission and
  * business effects remain with the existing reception and SQL consumers.
@@ -20,7 +21,12 @@ export async function resolveSupplyEndBirthProfile(input: {
   if (canonical.family !== 'PRODAT' || canonical.messageCode !== 'Z05' || canonical.applicationReference !== '23-DDQ-PRODAT') return null
   const { segments, una } = tokenizeEdifact(input.rawPayload)
   const grouped = prodatRegisterGroups(segments, una, 'Z05')
-  if (!grouped.groups.length || grouped.problems.length) return null
+  // This separate catalog purpose retains a malformed H original for later
+  // canonical rejection. It never supplies an identity or operational H cap.
+  const rejectedIdentity = input.purpose === 'rejected_identity'
+  // There, a register index (C829) only repeats that the installation is missing (GR.15).
+  if (!grouped.groups.length || blockingRegisterProblems(grouped, 'Z05', una).some(problem => !rejectedIdentity
+    || problem.reason !== 'register_requires_explicit_object_identity' || grouped.groups[problem.lineIndex].registerCount !== 1)) return null
   const scopes = prodatRegisterRuleScopes('223', segments, una, 'Z05') ?? []
   const qualifiers = segments.filter(token => token.tag === 'CCI' && (segmentComposite(token, 2, una)[0] ?? '').trim().toUpperCase() === 'Z13')
   if (qualifiers.length !== scopes.length) return null
@@ -28,9 +34,6 @@ export async function resolveSupplyEndBirthProfile(input: {
   const reason = reasons[0]
   if (reason !== 'Z25' && reason !== 'Z22' && reason !== 'Z23') return null
   if (reasons.length !== scopes.length || reasons.some(value => value !== reason)) return null
-  // This separate catalog purpose retains a malformed H original for later
-  // canonical rejection. It never supplies an identity or operational H cap.
-  const rejectedIdentity = input.purpose === 'rejected_identity'
   if (rejectedIdentity && (reason !== 'Z25' || !grouped.groups.some(group => group.itemId === null))) return null
   if (!scopes.every(scope => {
     const identity = prodatRegisterFieldState('209', scope, una)

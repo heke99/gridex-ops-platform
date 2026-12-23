@@ -100,8 +100,6 @@ it.each([
  ['missing sequence as well',(s:string)=>s.replace('LIN+1++','LIN+++')],
  ['wrong identity agency',(s:string)=>s.replace(':::9',':::XX')],
  ['extra identity component',(s:string)=>s.replace(':::9',':::9:EXTRA')],
- ['register metadata',(s:string)=>s.replace(":::9'",":::9+1:1'")],
- ['foreign process',(s:string)=>s.replace('CAV+Z25','CAV+Z22')],
  ['missing reason',(s:string)=>s.replace("CCI++Z13'CAV+Z25'",'')],
  ['padded selector',(s:string)=>s.replace('CCI++Z13',' CCI++Z13')],
  ['released selector spelling',(s:string)=>s.replace('CCI++Z13','CCI++Z1?3')],
@@ -115,6 +113,16 @@ it.each([
  const changed=change(raw);expect(changed).not.toBe(raw)
  const own=actual(changed)
  expect(isProdatRejectedIdentityScope({code:'Z04',group:own.groups.groups[0],rawSegments:own.wire.segments.map(segmentUntrimmedRaw),una:own.wire.una})).toBe(false)
+ expect(await accepted(changed,own.scope)).toBe(false)
+})
+// r4456: GR.15, FK-PF-Z04L-209. A missing installation is rejected on its own line in every Z04 subtype, with or without a
+// register index. The older H-only SQL function still refuses both; the shared one answers for them.
+it.each([
+ ['register metadata',(s:string)=>s.replace(":::9'",":::9+1:1'")],
+ ['foreign process',(s:string)=>s.replace('CAV+Z25','CAV+Z22')],
+] as const)('the shared scope keeps %s, the H-only SQL does not',async(_name,change)=>{
+ const changed=change(raw),own=actual(changed);expect(changed).not.toBe(raw)
+ expect(isProdatRejectedIdentityScope({code:'Z04',group:own.groups.groups[0],rawSegments:own.wire.segments.map(segmentUntrimmedRaw),una:own.wire.una})).toBe(true)
  expect(await accepted(changed,own.scope)).toBe(false)
 })
 it('actual forward changes only rejected-only H scope and revokes every direct role',async()=>{

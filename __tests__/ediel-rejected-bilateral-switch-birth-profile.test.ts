@@ -1,3 +1,4 @@
+// r4456: GR.15
 // masterplan: AT-Z03H-SUPPLIER, AT-Z04H-SUPPLIER
 // r4456: GR.15
 // Real parser/grouping/dated registry; only the external catalog RPC is declared.
@@ -32,7 +33,9 @@ function expectWitness(result:Awaited<ReturnType<typeof resolve>>){
 }
 // r4456 GR.15: a wrong field 258 is only noted when received, so the two lines stay one object.
 it('selects only six dated catalog columns while real258 validation stays blocking for sending',async()=>{
- const payload=wire();expect(await resolveBilateralSwitchBirthProfile({rawPayload:payload,receivedAt:receipt})).toBeNull()
+ const payload=wire()
+ // GR.15: the ordinary selection keeps the same original too, since a wrong register number is only noted.
+ expectWitness(await resolveBilateralSwitchBirthProfile({rawPayload:payload,receivedAt:receipt}));io.rpc.mockClear()
  expect(validate(payload,['258']).some(i=>i.blocking)).toBe(true)
  const t=tokenizeEdifact(payload),before=prodatRegisterGroups(t.segments,t.una,'Z04')
  expectWitness(await resolve(payload))

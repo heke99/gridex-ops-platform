@@ -70,10 +70,12 @@ function bornWitness(source: EdielMessageRow): Witness | null {
     snapshot: {rulePack: snapshot.rulePack, messageProfile: snapshot.messageProfile, guideSources: snapshot.guideSources}})
 }
 
-/** An exact physical required209 finding precedes any policy or source READ. */
+/** An exact physical required209 finding precedes any policy or source READ. A register index (C829) is not used here and never
+ * stops the answer (GR.15). */
 export function observeReceivedZ05RejectedIdentity(input: Input): EdielRulebookIssue[] {
   const una = input.una ?? DEFAULT_UNA, grouped = prodatRegisterGroups(input.rawSegments, una, 'Z05')
-  if (!grouped.groups.length || grouped.problems.length || prodatCharacteristicValues('223', grouped.tokens, una).some(reason => reason !== 'Z25')
+  if (!grouped.groups.length || grouped.problems.some(problem => grouped.groups[problem.lineIndex].registerCount !== 1
+      || problem.fieldNumber !== '258' && problem.reason !== 'register_requires_explicit_object_identity') || prodatCharacteristicValues('223', grouped.tokens, una).some(reason => reason !== 'Z25')
     || grouped.groups.some(group => {
       const field = prodatRegisterFieldState('209', group.segments, una)
       return !(field?.present && !field.malformed) && !isProdatRejectedIdentityScope({code: 'Z05', group, rawSegments: input.rawSegments, una})

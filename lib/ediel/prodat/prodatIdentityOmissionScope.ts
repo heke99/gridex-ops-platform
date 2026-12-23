@@ -18,11 +18,12 @@ export function prodatIdentityOmissionCases() {
 }
 
 /** Exact absent C212, valid mandatory LIN314 and one actual own field223.
- * Partial identities and register chains cannot borrow omission privileges. */
+ * Partial identities and register chains cannot borrow omission privileges. A register index (C829) on the
+ * only line is not used here and is ignored on receipt (GR.15, FK-PF-Z14N-258). */
 export function isProdatIdentityOmissionScope(code:string,group:ProdatRegisterGroup,una:EdifactServiceStringAdvice):boolean {
   const lin=group.segments[0]
-  if(group.itemId!==null||group.identityAgency!==null||!group.validRegisterChain||group.registerCount!==1
-    ||group.registerIndex!==null||lin?.tag!=='LIN'||segmentElementCount(lin,una)>3
+  if(group.itemId!==null||group.identityAgency!==null||group.registerCount!==1
+    ||lin?.tag!=='LIN'||!group.validRegisterChain&&segmentElementCount(lin,una)<4
     ||segmentComposite(lin,3,una).some(value=>value!==''))return false
   const sequence=segmentComposite(lin,1,una)
   if(sequence.length!==1||!/^\d{1,6}$/.test(sequence[0])||Number(sequence[0])<1)return false

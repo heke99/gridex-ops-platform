@@ -11,8 +11,9 @@ import { isUnusedRegisterProblem } from '@/lib/inbound-mail/unusedRegisterIndex'
 /** Rule edition of an original that the ordinary rules will judge as wrong in a named field. Without it the
  * original cannot be stored, and a message that is not stored gets neither CONTRL nor APERAK.
  *
- * It covers only a wrong or missing LIN number (314) in any code (R5.22, NY.21, F37), and a missing or empty own
- * reference (226) in Z14 and Z15.
+ * It covers only a wrong or missing LIN number (314) in any code (R5.22, NY.21, F37), a missing or empty own
+ * reference (226) in Z14 and Z15, two own references in Z15, and a missing installation (209) in every code that
+ * requires one.
  *
  * Every installation must state the same subtype itself, on its own first line. A subtype is never borrowed from
  * another installation or the header. Mixed and unknown subtypes get no profile. The profile is evidence of the
@@ -35,7 +36,8 @@ export async function resolveRejectedOriginalBirthProfile(input: {
   const permission = messageCode === 'Z14' || messageCode === 'Z15'
   const sequence = grouping.problems.some(problem => problem.fieldNumber === '314')
   const other = grouping.problems.filter(problem => problem.fieldNumber !== '314' && !isUnusedRegisterProblem(grouping, problem, messageCode, una))
-  if (other.some(problem => !sequence || problem.fieldNumber !== '258')) return null
+  // Without an installation a register index only repeats that the installation is missing.
+  if (other.some(problem => problem.reason !== 'register_requires_explicit_object_identity' && (!sequence || problem.fieldNumber !== '258'))) return null
 
   const later = prodatLaterRegistersWithWrongSequence(segments, una, messageCode)
   const owners = grouping.groups.filter(group => !later.has(group.lineIndex) && (!group.validRegisterChain || group.registerPosition === 1))
@@ -43,8 +45,8 @@ export async function resolveRejectedOriginalBirthProfile(input: {
   const qualifiers = segments.filter(token => token.tag === 'CCI' && segmentComposite(token, 2, una)[0]?.trim().toUpperCase() === 'Z13')
   if (qualifiers.length !== owners.length) return null
   const separator = una.dataElementSeparator, reasons = new Set<string>()
-  let missingReference = false
-  for (const { segments: own } of owners) {
+  let wrongReference = false, missingIdentity = false
+  for (const { segments: own, itemId } of owners) {
     const supplied = own.filter(token => qualifiers.includes(token)), index = own.indexOf(supplied[0]), cav = own[index + 1]
     const parent = own.findIndex(token => token.tag === 'RFF' || token.tag === 'NAD')
     if (supplied.length !== 1 || parent >= 0 && index >= parent || segmentUntrimmedRaw(supplied[0]) !== `CCI${separator}${separator}Z13`
@@ -54,11 +56,13 @@ export async function resolveRejectedOriginalBirthProfile(input: {
       || segmentUntrimmedRaw(cav) !== `CAV${separator}${value[0]}${una.componentDataElementSeparator.repeat(value.length - 1)}`) return null
     reasons.add(value[0])
     const references = own.filter(token => token.tag === 'RFF' && segmentComposite(token, 1, una)[0] === 'LI')
-    missingReference ||= permission && (!references.length || references.length === 1 && !segmentComposite(references[0], 1, una)[1]?.trim())
+    wrongReference ||= permission && (!references.length || references.length === 1 && !segmentComposite(references[0], 1, una)[1]?.trim())
+      || messageCode === 'Z15' && references.length > 1
+    missingIdentity ||= !itemId?.trim() && value[0] !== 'Z96'
   }
   const [reason] = reasons
   if (reasons.size !== 1 || !catalogue.subtypeRules.some(rule => rule.transactionReasonCode === reason)) return null
-  if (!sequence && !missingReference) return null
+  if (!sequence && !wrongReference && !missingIdentity) return null
 
   if (parseSourceReceiptInstant(input.receivedAt) === null) throw new Error('rejected_original_birth_receipt_clock_invalid')
   const evidence = await resolveCanonicalRulePack({ family: 'PRODAT', messageCode, transactionSubtype: reason,

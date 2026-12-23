@@ -1,3 +1,4 @@
+// r4456: GR.15
 // Explicit rejection catalog/source-birth prerequisite only. SDK, actor, mail,
 // INSERT and reception ports are synthetic: no native authorization, source
 // approval, business capability, real negative ACK or whole H proof is granted.
@@ -83,7 +84,6 @@ it('requires an actually rejected identity and preserves a healthy sibling as ca
 it.each([
   ['duplicate LI', () => wire([...object(), ...object('2', '', 'OWN-1')])],
   ['sequence', () => wire(object('2'))],
-  ['register', () => wire(object().map(p => p[0] === 'LIN' ? ['LIN', '1', '', ['', '', '', '9'], ['1', '1']] as Parts : p))],
   ['missing LI', () => wire(object().filter(p => p[0] !== 'RFF'))],
   ['mixed reason', () => wire([...object(), ...object('2', '', 'OWN-2', 'Z22')])],
   ['L reason', () => wire(object('1', '', 'OWN-1', 'Z22'))],
@@ -92,6 +92,12 @@ it.each([
 ] as const)('refuses explicit rejection catalog for %s without source or registry effects', async (_name, raw) => {
   expect(await resolveSupplyEndBirthProfile(explicitInput(raw()))).toBeNull()
   expect(catalogCalls()).toEqual([]); expect(db.writes('ediel_messages')).toEqual([])
+})
+// GR.15: a register index changes nothing when the installation is missing.
+it('keeps the explicit rejection catalog for a missing installation with a register index', async () => {
+  const raw = wire(object().map(p => p[0] === 'LIN' ? ['LIN', '1', '', ['', '', '', '9'], ['1', '1']] as Parts : p))
+  expect(await resolveSupplyEndBirthProfile(explicitInput(raw))).not.toBeNull()
+  expect(await resolveSupplyEndBirthProfile({ ...explicitInput(raw), purpose: undefined })).toBeNull()
 })
 it('refuses an invalid receipt clock before catalog access', async () => {
   await expect(resolveSupplyEndBirthProfile(explicitInput(wire(), 'invalid'))).rejects.toThrow('supply_end_birth_receipt_clock_invalid')

@@ -40,6 +40,22 @@ export function prodatSequenceRejection(params:{
  }))}
 }
 
+/** True when every installation lacks its own metering point (209) or case reference (226) and has a qualified error for it.
+ * No line can then be matched with an earlier message, and the answer needs no such match. */
+export function prodatUnidentifiedRejection(params:{
+ sourceWire:ReturnType<typeof tokenizeEdifact>|null;messageCode?:string|null;errors?:readonly AperakEngineApplicationError[]|null
+}):boolean{
+ const {sourceWire,errors}=params
+ if(!sourceWire||!errors?.length||!errors.every(isQualifiedProdatApplicationError))return false
+ const {groups}=prodatRegisterGroups(prodatRegisterMessageSegments(sourceWire.segments,sourceWire.una),sourceWire.una,params.messageCode)
+ const owners=groups.filter(group=>group.registerPosition===1)
+ return owners.length>0&&owners.every(group=>{
+  const references=group.segments.filter(token=>token.tag==='RFF'&&segmentComposite(token,1,sourceWire.una)[0]==='LI')
+  const missing=[...(group.itemId?[]:['209']),...(references.some(token=>segmentComposite(token,1,sourceWire.una)[1]?.trim())?[]:['226'])]
+  return missing.some(field=>errors.some(error=>error.fieldCode===field&&error.prodatOccurrence?.lineIndex===group.lineIndex))
+ })
+}
+
 /** True when the metering point and case reference together belong to exactly one installation of
  * the original, as its first LIN states them. The answer guide and the database match an answer the
  * same way: on the case reference, or on the metering point when the original has none. */

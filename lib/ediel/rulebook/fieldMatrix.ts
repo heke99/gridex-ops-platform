@@ -679,8 +679,10 @@ export function validateFieldMatrixPayload(
       } else invalidLines.add(problem.lineIndex)
     }
     for (const problem of problems) {
-      if (unusedSequence && !invalidLines.has(problem.lineIndex) &&
-          (problem.reason === extraSequence || (problem.reason === identityRequired && derivative.has(problem.lineIndex)))) {
+      // A malformed C829 on Z14N is as unused as a correct one, so it does not ask for an installation either (GR.15).
+      if (unusedSequence && (problem.reason === extraSequence ? !invalidLines.has(problem.lineIndex)
+          : problem.reason === identityRequired && derivative.has(problem.lineIndex)
+            && problems.every(other => other.lineIndex !== problem.lineIndex || other.fieldNumber === '258' || other === problem))) {
         // The normal forbidden-field branch below records the exact ignored occurrence.
         continue
       }

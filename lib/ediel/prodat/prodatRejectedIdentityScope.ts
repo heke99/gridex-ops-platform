@@ -5,6 +5,9 @@ import {prodatRegisterFieldState} from './prodatRegisterFields'
 import {prodatCharacteristicValues} from './prodatCharacteristicFields'
 import {evaluateProdatTransactionReason} from './prodatTransactionReason'
 import {edifactInterchangeIsoDate,prodatInboundUnhAccepted} from '@/lib/ediel/rulebook/versionSelector'
+import {prodatIdentityOmissionCases} from './prodatIdentityOmissionScope'
+import {canonicalProdatApplicationReferenceForProcessGroup} from '@/lib/ediel/rulebook/prodatApplicationReference'
+import {findProdatSubtypeRule} from '@/lib/ediel/rulebook/prodatSubtypeRegistry'
 import {prodatErrorOccurrence, validProdatWireDiagnostic, type ProdatDiagnostic} from './prodatFieldDiagnostic'
 
 type Input = {code: string; group: ProdatRegisterGroup; rawSegments: readonly string[]; una: EdifactServiceStringAdvice}
@@ -16,31 +19,53 @@ const reference = (group: ProdatRegisterGroup, una: EdifactServiceStringAdvice) 
   return parts.length === 2 && /^[^\x00-\x1f\x7f]{1,128}$/.test(parts[1]) && parts[1] === parts[1].trim() ? parts[1] : null
 }
 
-/** Physical serialization boundary for a rejected Z05 H/L or exact Z04 H identity.
+/** Physical serialization boundary for an original whose installation (209) is required but missing or malformed: any code
+ * and subtype that requires it (FK-PF-Z02L-209, FK-PF-Z04C-209, FK-PF-Z05L-209, FK-PF-Z15C-209 and the same rows for the other
+ * subtypes). A register index (C829) without an installation changes nothing (GR.15).
  * This is not lawful identity omission, a field decision or accepted authority.
  * Keep each null identity keyed by its exact first LIN and unique own LI.
  */
 export function isProdatRejectedIdentityScope(input: Input): boolean {
-  if (input.code === 'Z04') return isRejectedZ04HIdentityScope(input)
-  if (input.code !== 'Z05' || input.group.itemId !== null) return false
+  if (input.group.itemId !== null) return false
+  if (input.code === 'Z04' && isRejectedZ04HIdentityScope(input)) return true
   const all = prodatRegisterGroups(input.rawSegments, input.una, input.code)
-  const bgms = all.tokens.filter(token => token.tag === 'BGM')
-  if (all.tokens.filter(token => token.tag === 'UNH').length !== 1 || bgms.length !== 1
+  const bgms = all.tokens.filter(token => token.tag === 'BGM'), unhs = all.tokens.filter(token => token.tag === 'UNH')
+  const unb = all.tokens.find(token => token.tag === 'UNB')
+  if (unhs.length !== 1 || bgms.length !== 1
+    || unb && !prodatInboundUnhAccepted(segmentComposite(unhs[0], 2, input.una), edifactInterchangeIsoDate(segmentComposite(unb, 4, input.una)[0]))
     || segmentComposite(bgms[0], 1, input.una)[0] !== input.code
     || all.problems.some(problem => problem.fieldNumber === '314')) return false
   const own = all.groups.find(group => group.lineIndex === input.group.lineIndex
     && group.segments[0].index === input.group.segments[0]?.index && group.segments[0].raw === input.group.segments[0]?.raw)
   if (!own || own.messageIndex !== 0 || own.itemId !== null || own.identityAgency !== input.group.identityAgency
-    || own.lineNumber !== input.group.lineNumber || !own.validRegisterChain || own.registerCount !== 1
-    || own.registerPosition !== 1 || own.registerIndex !== null) return false
+    || own.lineNumber !== input.group.lineNumber || own.registerCount !== 1 || own.registerPosition !== 1) return false
   const state = prodatRegisterFieldState('209', own.segments, input.una)
   if (!state || state.value !== null || state.present && !state.malformed) return false
-  const reasons = prodatCharacteristicValues('223', all.tokens, input.una)
-  if (reasons.length !== all.groups.length || !['Z25', 'Z22'].includes(reasons[0])
+  // Only the first register of an installation carries the subtype.
+  const owners = all.groups.filter(group => group.registerPosition === 1)
+  const reasons = prodatCharacteristicValues('223', all.tokens, input.una), rule = findProdatSubtypeRule(reasons[0], input.code)
+  if (reasons.length !== owners.length || rule?.transactionReasonCode !== reasons[0]
+    || prodatIdentityOmissionCases().some(entry => entry.messageCode === input.code && entry.transactionReason === reasons[0])
     || reasons.some(reason => reason !== reasons[0])
-    || evaluateProdatTransactionReason({rawSegments: input.rawSegments, una: input.una, code: input.code}).issues.length) return false
+    || evaluateProdatTransactionReason({rawSegments: input.rawSegments, una: input.una, code: input.code}).issues.length
+    || input.code !== 'Z05' && !isPlainOriginal(input, all.tokens, own, unb)) return false
   const li = reference(own, input.una)
-  return li !== null && all.groups.filter(group => reference(group, input.una) === li).length === 1
+  return li !== null && owners.filter(group => reference(group, input.una) === li).length === 1
+}
+
+/** The application of the code, no foreign value in the installation's place, and field 223 written exactly as the guide
+ * writes it. An original that differs there is held for a person. */
+function isPlainOriginal(input: Input, tokens: ReturnType<typeof prodatRegisterGroups>['tokens'], own: ProdatRegisterGroup, unb: (typeof tokens)[number] | undefined): boolean {
+  const {una} = input, element = una.dataElementSeparator, item = segmentComposite(own.segments[0], 3, una)
+  const application = canonicalProdatApplicationReferenceForProcessGroup(input.code === 'Z14' || input.code === 'Z15' ? 'metering_access' : 'masterdata')
+  if (!unb || segmentComposite(unb, 7, una).join() !== application || item.length > 4 || item.slice(0, 3).some(value => value !== '')
+    || ![null, '9', '89'].includes(own.identityAgency)) return false
+  return tokens.every((token, index) => {
+    if (token.tag !== 'CCI' || segmentComposite(token, 2, una)[0]?.trim().toUpperCase() !== 'Z13') return true
+    const value = tokens[index + 1], parts = value ? segmentComposite(value, 1, una) : []
+    return segmentUntrimmedRaw(token) === `CCI${element}${element}Z13` && !!value
+      && segmentUntrimmedRaw(value) === `CAV${element}${parts[0]}${una.componentDataElementSeparator.repeat(parts.length - 1)}`
+  })
 }
 
 /** The projection/negative-response edge additionally needs the real typed209

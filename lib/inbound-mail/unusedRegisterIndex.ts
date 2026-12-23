@@ -6,13 +6,16 @@ import type { prodatRegisterGroups, ProdatRegisterProblem } from '@/lib/ediel/pr
 type Grouping = ReturnType<typeof prodatRegisterGroups>
 type Una = ReturnType<typeof parseUna>
 
-/** Z14 and Z15 do not use field 258, so a C829 on the only register of an installation is ignored on receipt,
- * also a malformed one (GR.15; PRODAT-MOTT-258-EXTRA for Z15; FK-PF-Z14V-258, FK-PF-Z14VH-258, FK-PF-Z14N-258: an extra X alone gives no
- * negative APERAK). Z14N does not use the installation (209) either. Without one, the unused C829 is the only
- * thing that asks for it, so that question falls away too. */
+/** Field 258 (C829) never rejects a received message (GR.15). On the only register of an installation it is not used and is
+ * ignored on receipt, also a malformed one (PRODAT-MOTT-258-EXTRA for Z15; FK-PF-Z14V-258, FK-PF-Z14VH-258, FK-PF-Z14N-258,
+ * FK-PF-Z02L-258, FK-PF-Z04C-258, FK-PF-Z05L-258, FK-PF-Z05C-258). Z04 may repeat an installation, one LIN per register, and a
+ * wrong register number there is only noted. No other code here may repeat one. Z14N does not use the installation (209) either.
+ * Without one, the unused C829 is the only thing that asks for it, so that question falls away too. */
 export function isUnusedRegisterProblem(grouping: Grouping, problem: ProdatRegisterProblem, messageCode: string, una: Una) {
   const group = grouping.groups[problem.lineIndex]
-  if (!['Z14', 'Z15'].includes(messageCode) || group?.registerCount !== 1) return false
+  if (!['Z02', 'Z04', 'Z05', 'Z14', 'Z15'].includes(messageCode) || !group) return false
+  if (messageCode === 'Z04' && problem.fieldNumber === '258') return true
+  if (group.registerCount !== 1) return false
   if (['single_register_must_omit_C829', 'invalid_C829_indicator_or_index'].includes(problem.reason)) return true
   return messageCode === 'Z14' && problem.reason === 'register_requires_explicit_object_identity'
     && group.itemId === null && segmentComposite(group.segments[0], 3, una).length === 1
