@@ -212,6 +212,8 @@ export async function resetInvoiceTestCustomerRun(input: {
       .eq('company_id', input.companyId)
       .eq('customer_id', input.customerId)
       .in('invoice_export_item_id', cancellable)
+      // A voided draft is already final and cannot change state.
+      .neq('status', 'void')
     if (invoiceUpdate.error) throw invoiceUpdate.error
   }
   return { cancelledDrafts: cancellable.length }

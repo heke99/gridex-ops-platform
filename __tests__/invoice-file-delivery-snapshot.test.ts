@@ -720,4 +720,15 @@ describe('approval snapshot freezes every file field read after approval', () =>
         await run();
         expect(state.calls[0].args.p_rows[0]).toMatchObject({ identity_number: '19900101-1234', street: 'Frozen approved street', due_date: '2026-11-28' });
     });
+
+    // r443: rättelsen kan komma mellan att sidan visades och att filen skapas.
+    it('säger att mätvärdena är rättade när underlaget rättas före filen eller medan den skrivs', async () => {
+        const corrected = { code: 'billing_source_correction_required', message: expect.stringContaining('Mätvärdena har rättats') };
+        Object.assign(state.tables.billing_underlays[0], { readiness_status: 'blocked', billing_block_reason: 'billing_underlay_correction_review_required' });
+        await expect(run()).rejects.toMatchObject(corrected);
+        expect(state.calls).toEqual([]);
+        Object.assign(state.tables.billing_underlays[0], { readiness_status: 'ready', billing_block_reason: null });
+        state.writeError = { code: '23514', message: 'billing_source_correction_required' };
+        await expect(run()).rejects.toMatchObject(corrected);
+    });
 });

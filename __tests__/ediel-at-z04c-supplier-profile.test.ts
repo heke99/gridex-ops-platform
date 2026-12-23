@@ -1,8 +1,10 @@
 // masterplan: AT-Z04C-SUPPLIER
+// r4456: GR.11, GR.12, GR.14, GR.20, GR.21, GR.22, R5.22
 // Component profile and consumer probes for a received DDQ Z04/Z24 (Z04C).
 // Every 26.A Z04 "R" field of the frozen matrix is omitted individually and must
 // produce its own national diagnostic. Native intake, owner SQL, ACK and
 // compensation evidence are separate (SQL regression and native test).
+import { expectGreyNote } from './helpers/greyNote'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildCancellationProspectiveZ04 } from '../scripts/helpers/ediel-cancellation-prospective-source-2ea'
 import { source } from './fixtures/prodat-identity'
@@ -44,10 +46,11 @@ function counted(wire: string) {
   const count = segments.findIndex(segment => segment.tag === 'UNT') - segments.findIndex(segment => segment.tag === 'UNH') + 1
   return wire.replace(/UNT\+\d+\+/, `UNT+${count}+`)
 }
-function blocking(wire: string) {
+const blocking = (wire: string) => issues(wire).filter(issue => issue.blocking)
+function issues(wire: string) {
   const physical = counted(wire), tokens = tokenizeEdifact(physical)
   return validateCanonicalPolicyFields({ policy: policy(), rawPayload: physical,
-    rawSegments: tokens.segments.map(segment => segment.raw), una: tokens.una }).filter(issue => issue.blocking)
+    rawSegments: tokens.segments.map(segment => segment.raw), una: tokens.una })
 }
 const segments = () => complete.split("'")
 function dropSegment(prefix: string, withValue = false) {
@@ -120,14 +123,20 @@ describe('received Z04C canonical profile and R-field omissions', () => {
   it('accepts an omitted 313 without a 313 diagnostic (V2-313)', () => {
     expect(blocking(omissions['313']())).not.toContainEqual(expect.objectContaining({ prodatDiagnostic: expect.objectContaining({ fieldNumber: '313' }) }))
   })
-  it.each(requiredFields.filter(field => field !== '313'))('holds individually omitted required Z04C field %s with its own diagnostic', field => {
+  // r4456 GR.20: field 316 is grey, so its omission is a note and not a hold.
+  it('notes an omitted 316 without holding the message', () => {
+    expect(omissions['316']()).not.toBe(complete)
+    expectGreyNote(issues(omissions['316']()), '316')
+    expect(blocking(omissions['316']())).toEqual([])
+  })
+  it.each(requiredFields.filter(field => !['313', '316'].includes(field)))('holds individually omitted required Z04C field %s with its own diagnostic', field => {
     const mutated = omissions[field]()
     expect(mutated).not.toBe(complete)
     expect(blocking(mutated)).toContainEqual(expect.objectContaining({
       prodatDiagnostic: expect.objectContaining({ fieldNumber: field }) }))
   })
 
-  it.each([['NAD+UD', 'END_USER_GROUP', ['227', '228', '231', '232', '316']], ['NAD+IT', 'INSTALLATION_GROUP', ['233', '234']]] as const)(
+  it.each([['NAD+UD', 'END_USER_GROUP', ['227', '228', '231', '232']], ['NAD+IT', 'INSTALLATION_GROUP', ['233', '234']]] as const)(
     'holds a missing required %s group and each of its own required children', (prefix, group, children) => {
       const issues = blocking(dropSegment(prefix))
       expect(issues).toContainEqual(expect.objectContaining({ code: 'FIELD_MATRIX_REQUIRED_FIELD_MISSING', fieldPath: prefix,
@@ -170,9 +179,11 @@ describe('received Z04C dependent fields with their condition met', () => {
     expect(blocking(dropSegment(prefix, true))).toContainEqual(expect.objectContaining({ code: 'PRODAT_DEPENDENT_FIELD_MISSING',
       prodatDiagnostic: expect.objectContaining({ fieldNumber: field }) }))
   })
-  it.each([['250', 2], ['251', 4], ['317', 6], ['253', 8], ['318', 9]] as const)('holds an omitted invoicee child %s inside a present NAD+IV group', (field, element) => {
-    expect(blocking(blankIn(withInvoicee, 'NAD+IV', element))).toContainEqual(expect.objectContaining({ code: 'PRODAT_INVOICEE_FORMAT_INVALID',
-      prodatDiagnostic: expect.objectContaining({ fieldNumber: field }) }))
+  // r4456 R5.22, GR.11, GR.12, GR.14, GR.21, GR.22: the invoicee is grey. These omissions used to hold Z04.
+  it.each([['250', 2], ['251', 4], ['317', 6], ['253', 8], ['318', 9]] as const)('notes an omitted invoicee child %s inside a present NAD+IV group', (field, element) => {
+    const found = issues(blankIn(withInvoicee, 'NAD+IV', element))
+    expectGreyNote(found, field, { code: 'PRODAT_INVOICEE_FORMAT_INVALID' })
+    expect(found.filter(issue => issue.blocking)).toEqual([])
   })
 })
 

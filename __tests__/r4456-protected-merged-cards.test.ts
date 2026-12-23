@@ -30,6 +30,7 @@ import { requestIdentityChangeAction } from '@/app/admin/customers/[id]/identity
 import { findIntakeDuplicateMatches, INTAKE_FOR_AUTHORISED_HANDLER, mapUnknownErrorToIntakeState } from '@/app/admin/customers/actions.part-2'
 import { previewCustomerImportAction } from '@/app/admin/customers/actions.part-4'
 import { mergeCustomersAction } from '@/app/admin/customers/duplicates/actions'
+import { personCustomerCards } from '@/lib/customers/mergedCustomerProtection'
 import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import {
   bindProtectedIdentity, customerFileAccess, protectedCustomerAccess, protectedCustomerIds, readProtectedIdentityCases, registerProtectedIdentity, revokeProtectedIdentity,
@@ -44,7 +45,7 @@ const KEY = 'customers.protected_identity.manage'
 const LABEL = 'Begränsade uppgifter'
 const uid = (n: number) => `7a000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const other = (id: string, kind: number) => `${id.slice(0, 6)}${String(kind).padStart(2, '0')}${id.slice(8)}`
-const alfa = uid(0xa), beta = uid(0xb), handler = uid(0xa1), ordinary = uid(0xa2), foreignHandler = uid(0xb1), grid = uid(0xd1)
+const alfa = uid(0xa0), beta = uid(0xb0), handler = uid(0xa1), ordinary = uid(0xa2), foreignHandler = uid(0xb1), foreignOrdinary = uid(0xb2), grid = uid(0xd1)
 const site = (card: string) => other(card, 1), point = (card: string) => other(card, 2), message = (card: string) => other(card, 3), caseId = (card: string) => other(card, 4)
 
 // En person per rad: korten i den ordning de slogs ihop, och vilket kort skyddet registrerades på.
@@ -56,6 +57,9 @@ const PEOPLE = [
 ]
 const [oldOpen, open] = [uid(11), uid(12)] // en vanlig kund med ett sammanslaget kort
 const foreignCard = uid(13) // BETA:s kort som felaktigt pekar på ALFA:s skyddade kort
+// BETA: foreignOld → foreignMain är en person. foreignMain och foreignOther pekar båda felaktigt på ALFA:s oskyddade kort.
+const [foreignOld, foreignMain, foreignOther] = [uid(14), uid(15), uid(16)]
+const foreignCards = [foreignCard, foreignOld, foreignMain, foreignOther]
 // Kort som slås ihop i proven.
 const [source, primary, plainSource, protectedPrimary, last, openSource, openPrimary] = [21, 22, 23, 24, 25, 26, 27].map(uid)
 const cards = [...PEOPLE.flatMap(person => person.cards), oldOpen, open, source, primary, plainSource, protectedPrimary, last, openSource, openPrimary]
@@ -91,18 +95,18 @@ beforeAll(async () => {
     insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body', 'facts', 'fixture') on conflict do nothing`)
   for (const table of ['ediel_messages', 'customer_cases']) await db.exec(`alter table public.${table} disable trigger user`)
   await db.exec('set session_replication_role = replica')
-  const users = [handler, ordinary, foreignHandler]
+  const users = [handler, ordinary, foreignHandler, foreignOrdinary]
   await db.query(`insert into auth.users(id,email_confirmed_at) select unnest($1::uuid[]),now()`, [users])
   await db.query(`insert into public.user_profiles(id,user_status) select unnest($1::uuid[]),'active'`, [users])
   await db.query(`insert into public.companies(id,name,status) values($1,'ALFA','active'),($2,'BETA','active')`, [alfa, beta])
   await db.query(`insert into public.company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at) values
-    ($1,$2,'member','active',true,now()),($1,$3,'admin','active',true,now()),($4,$5,'member','active',true,now())`, [alfa, handler, ordinary, beta, foreignHandler])
+    ($1,$2,'member','active',true,now()),($1,$3,'admin','active',true,now()),($4,$5,'member','active',true,now()),($4,$6,'admin','active',true,now())`, [alfa, handler, ordinary, beta, foreignHandler, foreignOrdinary])
   await db.exec(`insert into public.permissions(key,name) values('${KEY}','r') on conflict do nothing`)
   await db.query(`insert into public.user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active)
     select m.u,m.c,p.id,p.key,'allow','active',true from (values($1::uuid,$2::uuid),($3,$4)) m(u,c) join public.permissions p on p.key='${KEY}'`, [handler, alfa, foreignHandler, beta])
   await db.query(`insert into public.grid_owners(id,company_id,name,ediel_id,environment,owner_code) values($1,$2,'Nätbolag Nord','91100','production','91100')`, [grid, alfa])
-  for (const card of [...cards, foreignCard]) {
-    const company = card === foreignCard ? beta : alfa
+  for (const card of [...cards, ...foreignCards]) {
+    const company = foreignCards.includes(card) ? beta : alfa
     await db.query(`insert into public.customers(id,company_id,customer_type,status,customer_number,full_name,personal_number,email) values($1,$2,'private','active',$3,$4,$5,$6)`,
       [card, company, `K-${digits(card)}`, nameOf(card), personalNumber(card), mail(card)])
     await db.query(`insert into public.customer_sites(id,company_id,customer_id,site_name,facility_id) values($1,$2,$3,'A',$4)`, [site(card), company, card, facility(card)])
@@ -116,6 +120,7 @@ beforeAll(async () => {
   for (const person of PEOPLE) for (const [index, card] of person.cards.slice(0, -1).entries()) await link(card, person.cards[index + 1])
   await link(oldOpen, open)
   await link(foreignCard, PEOPLE[0].registered)
+  for (const [from, into] of [[foreignOld, foreignMain], [foreignMain, open], [foreignOther, open]]) await link(from, into)
   // Den första personen slogs ihop före migreringen: raden finns, men inte flaggan på det andra kortets anläggning.
   await db.query(`insert into public.customer_protected_identities(company_id,customer_id,evidence_reference,evidence_date,registered_by) values($1,$2,'UNDERLAG-0','2026-12-01',$3)`, [alfa, PEOPLE[0].registered, handler])
   await db.exec('set session_replication_role = origin')
@@ -238,8 +243,11 @@ describe('vanliga kunder och andra bolag', () => {
     Object.assign(io, { broken: 'gridex_protected_customer_ids_v1', answer: undefined })
     await expect(protectedCustomerIds(alfa)).rejects.toThrow()
     await expect(findStaffCase(alfa, publicReference('support_case', alfa, caseId(card))!)).rejects.not.toMatchObject({ code: 'support_case_not_found' })
-    io.answer = { oväntat: true }
-    await expect(protectedCustomerIds(alfa)).rejects.toThrow()
+    // Registret har rader, så ett tomt eller trasigt svar kan inte betyda att ingen är skyddad.
+    for (const answer of [{ oväntat: true }, null, [], ['inte-ett-id'], [card, null]]) {
+      io.answer = answer
+      await expect(protectedCustomerIds(alfa), JSON.stringify(answer)).rejects.toThrow('protected_identity_unavailable')
+    }
   }, 30_000)
 })
 
@@ -287,6 +295,21 @@ describe('sammanslagning när någon part är skyddad', () => {
     for (const card of [source, primary, plainSource, protectedPrimary, last]) for (const value of [nameOf(card), mail(card), personalNumber(card)]) expect(history).not.toContain(value)
     // Fullmaktens arkiv hittar det gamla kortet genom kortets id i händelsen.
     expect(await rows(`select source_snapshot->>'id' id from public.customer_merge_events where merged_customer_id=$1`, [source])).toEqual([{ id: source }])
+  }, 60_000)
+
+  it('nekas och loggas även när skyddet står på ett kort som redan är sammanslaget, och när bara en av flera källor är skyddad', async () => {
+    // Skyddet står på source, längst in i kedjan source → primary → last.
+    const count = () => logged('merge_denied', ordinary, source)
+    for (const [into, from] of [[last, [openSource]], [openPrimary, [last]], [openPrimary, [openSource, last]]] as const) {
+      asUser(ordinary)
+      const before = await count()
+      await expect(merge(into, [...from])).rejects.toThrow('Kunden hanteras av behörig handläggare.')
+      expect(await count()).toBe(before + 1)
+      const { error } = await supabaseService.rpc('gridex_merge_customers_v1' as never, { p_company_id: alfa, p_primary_customer_id: into,
+        p_source_customer_ids: from, p_actor_user_id: ordinary, p_reason: 'direkt' } as never) as unknown as { error: { code: string; message: string } | null }
+      expect(error).toMatchObject({ code: '42501', message: 'protected_customer_handler_required' })
+      for (const card of [last, openSource, openPrimary]) expect(await mergedInto(card)).toBeNull()
+    }
   }, 60_000)
 
   it('alla anläggningar hos personen spärras, även de som fanns på det andra kortet och nya', async () => {
@@ -346,5 +369,49 @@ describe('registret efter en sammanslagning', () => {
     expect(await protectedCustomerAccess({ companyId: alfa, actorUserId: ordinary, customerId: person.cards[2] })).toBe('denied')
     await anonymise(person.cards[2])
     expect(await rows('select 1 from public.customer_protected_identities where customer_id=any($1::uuid[])', [person.cards])).toEqual([])
+  }, 60_000)
+})
+
+describe('en felaktig länk till ett annat bolags kort', () => {
+  const scope = { companyId: beta, actorUserId: foreignHandler }
+  const session = async (userId: string, id: string) => (await selectAs(io.db, { role: 'authenticated', userId }, 'select id from public.customers where id=$1', [id])).data
+
+  it('skydd som BETA registrerar gäller BETA:s person men aldrig ALFA:s kort', async () => {
+    expect([await session(ordinary, open), await session(foreignOrdinary, foreignMain)]).toEqual([[{ id: open }], [{ id: foreignMain }]])
+    const before = [...await protectedCustomerIds(alfa)].sort()
+    await registerProtectedIdentity(scope, { customerId: foreignMain, evidenceReference: 'UNDERLAG-3', evidenceDate: '2026-12-01' })
+
+    // ALFA ser sina egna kort som förut, i appen och med den egna sessionen.
+    expect([...await protectedCustomerIds(beta)].sort()).toEqual([foreignOld, foreignMain].sort())
+    expect([...await protectedCustomerIds(alfa)].sort()).toEqual(before)
+    expect([...await protectedCustomerIds(null)].sort()).toEqual([...before, foreignOld, foreignMain].sort())
+    for (const card of [open, oldOpen]) {
+      expect(await session(ordinary, card)).toEqual([{ id: card }])
+      expect(await protectedCustomerAccess({ companyId: alfa, actorUserId: ordinary, customerId: card })).toBe('none')
+      expect(await findStaffCase(alfa, publicReference('support_case', alfa, caseId(card))!)).toMatchObject({ customer_id: card })
+    }
+
+    // Skyddet gäller båda BETA:s kort, men inte det kort som bara delar den felaktiga länken.
+    for (const card of [foreignOld, foreignMain]) {
+      expect(await session(foreignOrdinary, card)).toEqual([])
+      expect(await session(foreignHandler, card)).toEqual([{ id: card }])
+      expect(await protectedCustomerAccess({ companyId: beta, actorUserId: foreignOrdinary, customerId: card })).toBe('denied')
+      expect(await protectedCustomerAccess({ companyId: beta, actorUserId: foreignHandler, customerId: card })).toBe('allowed')
+    }
+    expect(await session(foreignOrdinary, foreignOther)).toEqual([{ id: foreignOther }])
+    expect(await protectedCustomerAccess({ companyId: beta, actorUserId: foreignOrdinary, customerId: foreignOther })).toBe('none')
+    expect([...await personCustomerCards(beta, foreignMain)].sort()).toEqual([foreignOld, foreignMain].sort())
+    expect([...await personCustomerCards(beta, foreignOther)]).toEqual([foreignOther])
+  }, 60_000)
+
+  it('att BETA öppnar sitt kort öppnar inte ALFA:s skyddade kort i samma vy', async () => {
+    const target = PEOPLE[0].registered
+    await registerProtectedIdentity(scope, { customerId: foreignCard, evidenceReference: 'UNDERLAG-4', evidenceDate: '2026-12-01' })
+    const names = await withProtectedCustomerMask(async () => {
+      expect(await protectedCustomerAccess({ companyId: beta, actorUserId: foreignHandler, customerId: foreignCard })).toBe('allowed')
+      const { data } = await supabaseService.from('customers').select('id,full_name').in('id', [foreignCard, target])
+      return Object.fromEntries((data as { id: string; full_name: string }[]).map(row => [row.id, row.full_name]))
+    })()
+    expect(names).toEqual({ [foreignCard]: nameOf(foreignCard), [target]: LABEL })
   }, 60_000)
 })

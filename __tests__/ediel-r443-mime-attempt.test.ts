@@ -373,6 +373,11 @@ describe('a protected customer card merged with the customer of the message', ()
     expect(await send(() => ({data:[{protection_class}],error:null}), 'queued')).toMatchObject({ provider, message: provider ? 'synthetic provider boundary' : 'prodat_protected_identity_source_required' })
     expect(await send(() => ({data:[{protection_class},{protection_class:'population_registration'}],error:null}), 'activated')).toMatchObject({ provider:0 })
   })
+  // r4456: R19. A full page may hide a row that replaces the ordinary id.
+  it.each([[499,1],[500,0]])('holds when the protection rows of the merged cards may be cut off: %i rows', async (count, provider) => {
+    cards.mockImplementation(chain)
+    expect(await send(() => ({data:Array(count).fill({protection_class:'secrecy_marking'}),error:null}), 'queued')).toMatchObject({ provider })
+  })
   it('sends when no merged card is protected', async () => {
     cards.mockImplementation(chain)
     expect(await send(() => ({data:[],error:null}), 'queued')).toMatchObject({ message:'synthetic provider boundary', provider:1 })
@@ -380,6 +385,9 @@ describe('a protected customer card merged with the customer of the message', ()
   it.each([
     ['the merged cards cannot be read', () => ({data:null,error:new Error('x')})],
     ['the list may be cut off', () => ({data:Array.from({length:500},(_, i) => ({id:`c${i}`,merged_into_customer_id:null})),error:null})],
+    // r4456: R19. No single read is full, but the person has more cards than one read of the register may name.
+    ['the person has too many cards', (_key: string, _company: string, filter: string) => ({data:[{id:'customer',merged_into_customer_id:null},
+      ...Array.from({length:300},(_, i) => filter.includes('a0') ? {id:`b${i}`,merged_into_customer_id:'a0'} : {id:`a${i}`,merged_into_customer_id:'customer'})],error:null})],
   ])('holds the message when %s', async (_name, read) => {
     cards.mockImplementation(read)
     expect(await send(() => ({data:[],error:null}), 'queued')).toMatchObject({ message:'prodat_protected_identity_source_required', provider:0 })

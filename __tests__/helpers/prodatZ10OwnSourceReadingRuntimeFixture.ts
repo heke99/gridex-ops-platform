@@ -40,7 +40,7 @@ export function prodatZ10OwnSourceReadingMessage(options:Options={}):EdielMessag
   ['RFF',['MG','NEW-METER']],['RFF',['Z02','OLD-METER']],['RFF',['Z05','TES']],['RFF',['LI','M-OWN-'+String(sequence)]],
   ...(declared&&kind==='nonlocal-first'?characteristic('Z16','101',3):[]),
   ['NAD','Z02',['99876','160','SVK']],
-  line(String(sequence+1),p,options.invalidChain?'3':'2','9'),...readings(102,false),
+  line(String(sequence+(options.invalidChain?2:1)),p,'2','9'),...readings(102,false),
  ]
  const body:Parts[]=[
   ['NAD','FR',['54321','160','SVK']],['NAD','DO',['12345','160','SVK']],

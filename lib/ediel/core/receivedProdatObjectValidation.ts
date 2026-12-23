@@ -19,10 +19,13 @@ export function projectReceivedProdatObjectValidation(raw:string,decision:Pick<C
   const wire=tokenizeEdifact(raw),groups=prodatRegisterGroups(wire.segments,wire.una).groups
   const blocking=decision.issues.filter(issue=>issue.severity==='error'||issue.originalSeverity==='error')
   let sharedAccepted=decision.syntaxDecision==='accepted'
+  let sequenceRejected=false
   const own=new Map<number,typeof blocking>()
   for(const issue of blocking){
     const diagnostic=issue.prodatDiagnostic
     if(!validProdatWireDiagnostic(diagnostic)||diagnostic.occurrence.scope==='header'){sharedAccepted=false;continue}
+    // R5.22: a wrong LIN sequence (314) is a fault of the whole message.
+    if(diagnostic.kind==='field'&&diagnostic.fieldNumber==='314'){sharedAccepted=false;sequenceRejected=true}
     const occurrence=diagnostic.occurrence,group=groups.find(g=>g.lineIndex===occurrence.lineIndex)
     if(!group||group.messageIndex!==0||group.itemId!==occurrence.objectId||group.identityAgency!==occurrence.identityAgency
       ||group.lineNumber!==occurrence.lineNumber||group.registerPosition!==occurrence.registerPosition){sharedAccepted=false;continue}
@@ -30,6 +33,14 @@ export function projectReceivedProdatObjectValidation(raw:string,decision:Pick<C
     if(first===null){sharedAccepted=false;continue}
     own.set(first,[...(own.get(first)??[]),issue])
   }
+  // The database binds an own-object row to its LIN by that number and its identity. Where a wrong
+  // sequence repeats or omits the number, or the object lacks an identity or its agency, there is no such row:
+  // no object has authority of its own and the whole-message rejection stays in the response evidence.
+  if(sequenceRejected&&groups.some(group=>!group.itemId||!group.identityAgency
+    ||groups.length>1&&(!group.lineNumber||groups.filter(row=>row.lineNumber===group.lineNumber).length>1)))return null
+  // The same holds for an accepted Z14N without installation that carries an unused C829 (258): it has no object the
+  // database can bind, and nothing in it is wrong. The object part is left out; the message evidence stays.
+  if(sharedAccepted&&!blocking.length&&register.objects.some(object=>!object.objectId&&object.reasons.includes('REGISTER_SCOPE_UNAVAILABLE')))return null
   const errors=decision.responsePlan.flatMap(plan=>plan.family==='APERAK'?plan.applicationErrors??[]:[]).filter(isQualifiedProdatApplicationError)
   return {version:1,owner:'canonical-full-prodat-object-validation-v1',coverage:'full_canonical_guide_objects_only',sharedAccepted,
     reasonCodes:[...new Set(decision.issues.map(issue=>issue.code))],objects:register.objects.map(object=>{

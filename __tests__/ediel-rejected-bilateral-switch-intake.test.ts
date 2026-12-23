@@ -1,4 +1,5 @@
 // masterplan: AT-Z03H-SUPPLIER, AT-Z04H-SUPPLIER
+// r4456: GR.15
 // Component-only first-reception proof. External catalog/DB ports are declared
 // finite IO; native SQL/private negative ACK and whole H require separate proof.
 import {beforeEach,expect,it,vi} from 'vitest'
@@ -42,12 +43,13 @@ function setup(rawPayload:string){
 }
 const input=(rawPayload:string)=>({companyId:company,actorUserId:actor,environment:'test',inboundEmailMessageId:mailId,parseResultId:parseId,parsed:parse(rawPayload)})
 beforeEach(()=>{vi.clearAllMocks();setup(payload())})
-it('binds a recognizable rejected second258 source before its first INSERT without validating the register chain',async()=>{
+// r4456 GR.15: the register number is reported but no longer splits the identified object.
+it('binds a recognizable second258 source before its first INSERT without accepting the register number',async()=>{
  const rawPayload=payload(), t=tokenizeEdifact(rawPayload),grouping=prodatRegisterGroups(t.segments,t.una,'Z04')
  expect(grouping.problems.map(p=>[p.fieldNumber,p.lineIndex,p.reason])).toEqual([
   ['258',1,'invalid_C829_indicator_or_index'],['258',1,'per_object_register_sequence_invalid'],
  ])
- expect(grouping.groups.map(g=>[g.validRegisterChain,g.firstLineIndex])).toEqual([[false,null],[false,null]])
+ expect(grouping.groups.map(g=>[g.validRegisterChain,g.firstLineIndex])).toEqual([[true,0],[true,0]])
  expect(await resolveBilateralSwitchBirthProfile({rawPayload,receivedAt})).toBeNull()
  expect(await createInboundEdielMessage(input(rawPayload))).toBe(newId)
  const writes=db.writes('ediel_messages');expect(writes).toHaveLength(1)

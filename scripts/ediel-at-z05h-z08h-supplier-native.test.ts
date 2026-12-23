@@ -1,4 +1,5 @@
 // masterplan: AT-Z05H-SUPPLIER, AT-Z08H-SUPPLIER
+// r4456: GR.11, GR.12, GR.14, GR.20, GR.21, GR.22, R5.22
 // Retained665/9c1c668f: original96 cases preserved, then two strict H209 tails.
 // Two additional H05 country omissions retain 100 cases. The additive payment
 // consumer contrast makes 101 planned cases; current native NOT RUN.
@@ -67,6 +68,7 @@ import {SmtpDeliveryUncertainError} from '@/lib/ediel/transport/smtpOutcome'
 import {readSupplyRescissionMandate} from '@/lib/ediel/production/supplyRescissionOperation'
 import {processPendingInvoiceProviderEvents} from '@/lib/billing/providerEventProcessor'
 import {supabaseService} from '@/lib/supabase/service'
+import {expectGreyNote,expectStoredGreyNote} from '../__tests__/helpers/greyNote'
 
 const {historicalOriginal,historicalAcceptance}=historicalHFixture({send:provider,createTransport})
 const {originate,actualNationalSourceSession,nationalNativeOperator}=nationalRescissionNativeChain({provider,sourceSession})
@@ -107,14 +109,14 @@ async function receive(f:Ground,raw:string,actor=f.actorUserId,company=f.company
  const outboundMatch=await matchOutboundRequestForInbound({companyId:company,environment:mail.environment,parsed:mail.parsed,inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId})
  const meteringPointMatch=await matchMeteringPointForInbound({companyId:company,parsed:mail.parsed})
  let id:string|null
- const observedOmission=!!omittedField&&['311','314','223'].includes(omittedField)
+ const observedOmission=!!omittedField&&['311','223'].includes(omittedField)
  const retainedInput=()=>sql<{mail:{received_at:string;raw_edifact_payload:string};parse:{inbound_email_message_id:string};utcDate:string}>(`SELECT jsonb_build_object(
   'mail',(SELECT to_jsonb(m) FROM public.inbound_email_messages m WHERE company_id=${literal(company)} AND id=${literal(mail.inboundEmailMessageId)}),
   'parse',(SELECT to_jsonb(p) FROM public.inbound_ediel_parse_results p WHERE company_id=${literal(company)} AND id=${literal(mail.parseResultId)}),
   'utcDate',(SELECT to_char(received_at AT TIME ZONE 'UTC','YYYY-MM-DD') FROM public.inbound_email_messages WHERE company_id=${literal(company)} AND id=${literal(mail.inboundEmailMessageId)}))`)
  const retainedBefore=observedOmission?retainedInput():null
  // Call-through observation around only the real public creator; no error or
- // result is supplied by the spy. Only these three diagnosed omissions qualify.
+ // result is supplied by the spy. Only these two diagnosed omissions qualify.
  const warning=vi.spyOn(console,'warn')
  try{
   try{id=await createInboundEdielMessage({companyId:company,actorUserId:actor,environment:'test',inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId,parsed:mail.parsed,outboundMatch,meteringPointMatch})}
@@ -122,7 +124,7 @@ async function receive(f:Ground,raw:string,actor=f.actorUserId,company=f.company
    // Only the actual birth call is eligible. Parser/matcher/auth/network/setup
    // failures and our own assertions always propagate as test failures.
    const message=error&&typeof error==='object'&&'message'in error?String(error.message):''
-   const selectors=['311','312','202','203','314','209','223']
+   const selectors=['311','312','202','203','209','223']
    if(omittedField&&selectors.includes(omittedField)&&(message==='canonical_ediel_rule_pack_required'||omittedField==='312'&&message==='supply_end_birth_association_mismatch'))throw new ExpectedPhysicalBirthRefusal(message)
    throw error
   }
@@ -706,6 +708,12 @@ async function rejectPhysicalEnd(f:Awaited<ReturnType<typeof hEndGround>>,raw:st
   expect([decision.syntaxDecision,decision.applicationDecision,decision.functionalDecision],JSON.stringify(decision.issues)).not.toEqual(['accepted','accepted','accepted'])
   await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:m.sourceId})
   expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE related_message_id=${literal(m.sourceId)} AND message_family='APERAK' AND ack_outcome='positive'`)).toBe(0)
+  // R5.22: a missing LIN number rejects the whole message with 41/314 and BGM 27.
+  if(diagnosticField==='314'){
+   const answers=sql<{raw:string}[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('raw',raw_payload)),'[]') FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND related_message_id=${literal(m.sourceId)} AND message_family='APERAK' AND ack_outcome='negative'`)
+   expect(answers,JSON.stringify(decision.issues)).toHaveLength(1)
+   expect(answers[0].raw).toContain('BGM+++27');expect(answers[0].raw).toContain("ERC+41::260'FTX+AAO++314::260")
+  }
  }else expect(birthError).toBeInstanceOf(ExpectedPhysicalBirthRefusal)
  expect(graph()).toEqual(before)
  // Genuine technical/negative responses can be created; all business receipts
@@ -735,7 +743,25 @@ it('public H05 without 313 (kvittensbegäran) has no field error on receipt',asy
  expect(typed.filter(x=>x.blocking||x.severity==='error'),JSON.stringify(typed)).toEqual([])
  expect(typed.some(x=>x.prodatDiagnostic?.kind==='field'&&x.prodatDiagnostic.fieldNumber==='313')).toBe(false)
 },120000)
-for(const field of [...h05Required.filter(required=>required!=='313'),'UD','IT'])it('public H05 refuses missing physical '+field+' without end, billing, history or positive business ACK',async()=>{
+// GR.12, GR.14, GR.20-GR.22: these fields are grey on receipt. The omission is found and noted, and
+// the supply ends exactly as from a complete original with positive answers.
+for(const field of ['316','251','253','317','318'])it('public H05 without the grey field '+field+' ends the same supply, replies positively and keeps an internal note',async()=>{
+ const f=await hEndGround(),body=[...endBody(f,'Z25',f.li),...(field==='316'?[]:[['NAD','IV',['SYNTHETIC-BILL','','89'],'','Invoicee','Invoice Street','Invoice Town','','12345','SE'] as Parts])]
+ const control=await accepted(f,wire(f,'Z05',body))
+ const m=await accepted(f,omitSupplyEndField(wire(f,'Z05',body),field)),tokens=tokenizeEdifact(m.wire)
+ expectGreyNote(validateCanonicalPolicyFields({policy:control.decision.policy!,rawPayload:m.wire,rawSegments:tokens.segments.map(x=>x.raw),una:tokens.una}),field)
+ expectGreyNote(m.decision.issues,field)
+ const before=graph(),inputBefore=custody(m.sourceId),startBefore=custody(f.startSourceId),started=clock()
+ await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:m.sourceId})
+ const after=graph();commercialEnd(before,after,f,m.sourceId,started,clock())
+ expect(custody(m.sourceId)).toEqual(inputBefore);expect(custody(f.startSourceId)).toEqual(startBefore)
+ expectStoredGreyNote((await getEdielMessageById(m.sourceId))!.validation_report,field)
+ await sendOwnAcks(f,m,f.li)
+ const saved=effects(f.companyId),calls=provider.mock.calls.length
+ await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:m.sourceId})
+ expect(graph()).toEqual(after);expect(effects(f.companyId)).toEqual(saved);expect(provider).toHaveBeenCalledTimes(calls)
+},120000)
+for(const field of [...h05Required.filter(required=>required!=='313'&&required!=='316'),'UD','IT'])it('public H05 refuses missing physical '+field+' without end, billing, history or positive business ACK',async()=>{
  const f=await hEndGround(),valid=wire(f,'Z05',endBody(f,'Z25',f.li))
  const control=await accepted(f,valid)
  expect(control.decision.functionalDecision).toBe('accepted')
@@ -747,7 +773,8 @@ for(const field of ['207country','208country'])it('public H05 refuses missing ph
  await rejectPhysicalEnd(f,omitSupplyEndField(wire(f,'Z05',endBody(f,'Z25',f.li)),field),field,control)
 },120000)
 
-for(const field of ['250','251','253','317','318'])it('public H05 physical IV activates its own '+field+' requirement and a missing value never ends supply',async()=>{
+// An empty party identity breaks the EDIFACT syntax itself, so 250 stays a technical refusal.
+for(const field of ['250'])it('public H05 physical IV activates its own '+field+' requirement and a missing value never ends supply',async()=>{
  const f=await hEndGround(),body=[...endBody(f,'Z25',f.li),['NAD','IV',['SYNTHETIC-BILL','','89'],'','Invoicee','Invoice Street','Invoice Town','','12345','SE'] as Parts]
  const control=await accepted(f,wire(f,'Z05',body))
  await rejectPhysicalEnd(f,omitSupplyEndField(wire(f,'Z05',body),field),field,control)

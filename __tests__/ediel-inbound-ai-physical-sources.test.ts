@@ -1,6 +1,6 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest'
 const io = vi.hoisted(() => ({row: {} as Record<string, unknown>, attachments: [] as Record<string, unknown>[],
-  limits: [] as number[], register: vi.fn(), status: vi.fn(), parse: vi.fn(), task: vi.fn()}))
+  limits: [] as number[], register: vi.fn(), status: vi.fn(), parse: vi.fn(), task: vi.fn(), unreadable: vi.fn()}))
 vi.mock('@/lib/supabase/service', () => ({supabaseService: {
   rpc: async (name: string, args: Record<string, unknown>) => {
     if (name !== 'ediel_read_unattributed_technical_intake_v1') throw new Error(`Undeclared AI fixture RPC: ${name}`)
@@ -19,6 +19,7 @@ vi.mock('@/lib/inbound-mail/inboundStatusUpdater', () => ({updateInboundEmailPro
 vi.mock('@/lib/inbound-mail/edielEmailParser', () => ({parseInboundEmailContent: io.parse}))
 vi.mock('@/lib/inbound-mail/inboundTaskFactory', () => ({createInboundMailTask: io.task}))
 vi.mock('@/lib/inbound-mail/dsnTransportCandidates', () => ({projectDsnTransportCandidates: vi.fn().mockResolvedValue([])}))
+vi.mock('@/lib/inbound-mail/unreadableMailCase', async original => ({...await original<object>(), recordUnreadableInboundMail: io.unreadable}))
 import {processInboundEmailMessage} from '@/lib/inbound-mail/edielInboundProcessor'
 const raw = 'AI;54321;Network;12345;Supplier;202610011200;;20261001;20261101;Ver20140401\nNET;735123456789012345;9;;;;;Street;12345;Town;12345;;;;;;;199001011234;Person;;;'
 beforeEach(() => {
@@ -48,6 +49,8 @@ describe('whole physical AI/BI mailbox sources before EDIFACT extraction', () =>
     io.attachments = Array.from({length: 129}, () => ({raw_text: raw}))
     expect(await process()).toMatchObject({status: 'manual_review', parseResultId: null})
     expect(io.limits).toEqual([129]); expect(io.status).toHaveBeenCalledWith(expect.objectContaining({matchStatus: 'physical_attachment_limit_exceeded'}))
+    // The held mail becomes a visible case (ediel-r4456-unreadable-mail-case.test.ts proves the stored row).
+    expect(io.unreadable).toHaveBeenCalledTimes(1)
     expect(io.register).not.toHaveBeenCalled(); expect(io.parse).not.toHaveBeenCalled()
   })
   it('classifies a delivery report before an embedded AI source', async () => {

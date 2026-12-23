@@ -51,6 +51,12 @@ export function projectProdatApplicationObjects(input: {
         &&register.lineNumber===occurrence.lineNumber&&register.registerPosition===occurrence.registerPosition))
     if(own.length!==1){headerDecision='held';globalReasons.push(finding.code);continue}
     own[0].applicationDecision='rejected';own[0].reasonCodes.push(finding.code)
+    // R5.22: a wrong LIN sequence (314) rejects the whole message, so no sibling
+    // object may stay accepted beside the single whole-message answer.
+    if(diagnostic.kind==='field'&&diagnostic.fieldNumber==='314'){
+      if(headerDecision!=='held')headerDecision='rejected'
+      globalReasons.push(finding.code)
+    }
   }
   if(headerDecision!=='accepted')for(const object of objects){
     object.applicationDecision=headerDecision==='rejected'?'rejected':'held'

@@ -574,9 +574,15 @@ export async function createInboundEdielMessage(input: {
       applicationReference: insertPayload.application_reference, environment: insertPayload.environment })
     if (birthProfile) Object.assign(insertPayload, birthProfile)
   }
-  if (input.parsed.messageFamily === 'PRODAT' && insertPayload.message_code === 'Z14') {
+  if (input.parsed.messageFamily === 'PRODAT' && (insertPayload.message_code === 'Z14' || insertPayload.message_code === 'Z15')) {
     const { resolvePermissionReportingBirthProfile } = await import('@/lib/inbound-mail/permissionReportingBirthProfile')
     const birthProfile = await resolvePermissionReportingBirthProfile({ rawPayload: insertPayload.raw_payload, receivedAt: mailSource.received_at })
+    if (birthProfile) Object.assign(insertPayload, birthProfile)
+  }
+  // Last: an original that the ordinary rules will reject, with a subtype no selector above accepted. Z10 has one profile.
+  if (insertPayload.message_family === 'PRODAT' && insertPayload.message_code !== 'Z10' && !('canonical_rule_pack_id' in insertPayload)) {
+    const { resolveRejectedOriginalBirthProfile } = await import('@/lib/inbound-mail/rejectedOriginalBirthProfile')
+    const birthProfile = await resolveRejectedOriginalBirthProfile({ rawPayload: insertPayload.raw_payload, receivedAt: mailSource.received_at })
     if (birthProfile) Object.assign(insertPayload, birthProfile)
   }
   const result=await supabaseService.from('ediel_messages').insert(insertPayload).select('id').maybeSingle()

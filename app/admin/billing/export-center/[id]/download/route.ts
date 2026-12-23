@@ -10,6 +10,7 @@ import {
   BillingExportValidationError,
   buildBillingExportFile,
   getBillingExportRunWithItems,
+  partitionCorrectedExportRows,
 } from '@/lib/billing/exportCenter'
 
 export const dynamic = 'force-dynamic'
@@ -78,6 +79,25 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
       status: 409, headers: { 'cache-control': 'no-store' },
     })
   }
+  // Rows whose metering values were corrected, and where nobody has decided the correction, are
+  // left out: the file would carry the old quantity. Rows already sent stay.
+  let corrected = 0
+  try {
+    const partition = await partitionCorrectedExportRows(companyId, items)
+    items = partition.allowed
+    corrected = partition.corrected.length
+  } catch {
+    return new NextResponse('Kontrollen av rättade mätvärden kunde inte göras. Ingen fil skapades.', {
+      status: 503, headers: { 'cache-control': 'no-store' },
+    })
+  }
+  if (items.length === 0 && corrected > 0) {
+    return new NextResponse(
+      `Ingen fil skapades. Mätvärdena är rättade för ${corrected} ${corrected === 1 ? 'rad' : 'rader'}, och raderna har kvar den gamla mängden. ` +
+      `Beräkna om månaden eller avgör rättelsen först.${held > 0 ? ` ${held} ${held === 1 ? 'annan rad är spärrad' : 'andra rader är spärrade'} för granskning (GDPR art. 18).` : ''}`,
+      { status: 409, headers: { 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8' } },
+    )
+  }
   let file: ReturnType<typeof buildBillingExportFile>
   try {
     file = buildBillingExportFile({ run, items, format })
@@ -90,15 +110,19 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
   }
 
   if (access === 'allowed') await logProtectedExportHandover(scoped, id, 'export_run')
+  // The file is downloaded without a page in between, so its name says what is missing and why.
+  const fileName = corrected === 0 ? file.fileName
+    : file.fileName.replace(/(\.[a-z]+)$/, `-UTAN-${corrected}-${corrected === 1 ? 'rad' : 'rader'}-med-rattade-matvarden$1`)
   const responseBody = typeof file.body === 'string' ? file.body : new Blob([file.body as BlobPart], { type: file.contentType })
 
   return new NextResponse(responseBody, {
     headers: {
       'content-type': file.contentType,
-      'content-disposition': `attachment; filename="${file.fileName}"`,
+      'content-disposition': `attachment; filename="${fileName}"`,
       'cache-control': 'no-store',
       'x-gridex-exported-rows': String(items.length),
       'x-gridex-restricted-review-rows': String(held),
+      'x-gridex-corrected-rows': String(corrected),
     },
   })
 }

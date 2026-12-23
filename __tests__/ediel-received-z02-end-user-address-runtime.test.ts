@@ -1,9 +1,11 @@
 // masterplan: AT-Z02L-SUPPLIER, AT-Z02LK-SUPPLIER
+// r4456: GR.06, R5.22
 // Component integration only. Readonly RPC/catalog rows are finite ports;
 // parser, policy, field diagnostics, rulebook and canonical runtime stay real.
 import {createHash} from 'node:crypto'
 import {beforeEach,expect,it,vi} from 'vitest'
 import {source} from './fixtures/prodat-identity'
+import {expectGreyNote} from './helpers/greyNote'
 import {line,characteristic,raw,type Parts} from './fixtures/prodat-register'
 import {ownerRulePack} from './helpers/sourceOwnerFixtures'
 import {externalZ02Reply,type Z02OmittableField} from '../scripts/helpers/ediel-z02-supplier-native-wire'
@@ -55,19 +57,20 @@ it('positive changed reply survives actual source-bound fields, rulebook and asy
  const facts={actorUserId:id(10)},decision=await resolveCanonicalRuntimeDecisionWithRegistry(f.message,facts)
  expect(decision.issues).toEqual([]);expect(decision.applicationDecision).toBe('accepted')
 })
-it('available original makes physical missing229 a mapped own-field error',async()=>{
+// r4456 R5.22, GR.06: field 229 is grey. The findings below used to reject Z02; they are now notes.
+it('available original makes physical missing229 a mapped own-field note',async()=>{
  const f=fixture(['229']),context=await f.context();expect(context).toBeDefined()
- expect(fields(f,context)).toEqual(expect.arrayContaining([expect.objectContaining({code:missingCode,blocking:true,prodatDiagnostic:expect.objectContaining({kind:'field',fieldNumber:'229',errorKind:'missing'})})]))
+ expectGreyNote(fields(f,context),'229',{code:missingCode,prodatDiagnostic:expect.objectContaining({errorKind:'missing'})})
 })
 it('actual rulebook consumes protected original availability',async()=>{
  const f=fixture(['229']),context=await f.context(),result=await validateRulebookMessageWithRegistry(rulebookInput(f,context))
- expect(result.blocking).toBe(true);expect(result.issues.some(i=>i.code===missingCode)).toBe(true)
+ expect(result.blocking).toBe(false);expect(result.issues.filter(i=>i.code===missingCode).map(i=>i.severity)).toEqual(['warning'])
 })
-it('actual async runtime freshly reads availability with current executor and rejects missing229',async()=>{
+it('actual async runtime freshly reads availability with current executor and notes missing229',async()=>{
  const f=fixture(['229']),facts={actorUserId:id(10)},result=await resolveCanonicalRuntimeDecisionWithRegistry(f.message,facts)
  expect(io.rpc).toHaveBeenCalledWith('gridex_ediel_received_z02_address_source_basis_v1',{p_source_message_id:f.message.id,p_actor_user_id:id(10)})
- expect(result.issues.some(i=>i.code===missingCode)).toBe(true);expect(result.applicationDecision).toBe('rejected')
- expect(result.responsePlan).toEqual(expect.arrayContaining([expect.objectContaining({family:'APERAK',outcome:'negative',applicationErrors:expect.arrayContaining([expect.objectContaining({fieldCode:'229',ercCode:'41',referenceNumber:point,lineItemReference:li})])})]))
+ expectGreyNote(result.issues,'229',{code:missingCode});expect(result.applicationDecision).toBe('accepted')
+ expect(result.responsePlan.find(plan=>plan.family==='APERAK')).toMatchObject({outcome:'positive'})
 })
 it('source-unavailable address permits omission without upgrading incoming facts',async()=>{
  const f=fixture(['229'],[]),context=await f.context();expect(context).toBeDefined();expect(fields(f,context).filter(i=>i.blocking)).toEqual([])
@@ -134,7 +137,7 @@ it.each([
 ])('validates physical C059 format: $label',async({address,invalid})=>{
  const f=addressFixture(address),context=await f.context();expect(context).toBeDefined()
  const issues=fields(f,context)
- if(invalid)expect(issues).toEqual(expect.arrayContaining([expect.objectContaining({code:'PRODAT_RECEIVED_Z02_END_USER_ADDRESS_FORMAT_INVALID',blocking:true,prodatDiagnostic:expect.objectContaining({kind:'field',fieldNumber:'229',errorKind:'invalid'})})]))
+ if(invalid)expectGreyNote(issues,'229',{code:'PRODAT_RECEIVED_Z02_END_USER_ADDRESS_FORMAT_INVALID',prodatDiagnostic:expect.objectContaining({errorKind:'invalid'})})
  else expect(issues.filter(i=>i.blocking)).toEqual([])
 })
 it('a retained prior READ token cannot supply D229 after the current executor is denied',async()=>{
