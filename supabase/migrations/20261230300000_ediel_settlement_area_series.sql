@@ -206,7 +206,8 @@ BEGIN
   'resolutionValue',resolution->>1,'resolutionFormat',resolution->>2,'reason',reason,'productLine',line,'agreement',agreement,
   'unit',units[1],'sender',sender,'areas',to_jsonb(areas),
   -- LIN is the same for many products. PIA and the parties keep them apart as versions.
-  'productId',line||':'||series||coalesce((SELECT string_agg('|'||e.key||':'||e.value,'' ORDER BY e.key) FROM jsonb_each_text(parties)e),'')||coalesce('|233:'||areas[2],''));
+  -- Daily settlement has its own versions, so that it never replaces the final monthly shares.
+  'productId',line||':'||series||coalesce((SELECT string_agg('|'||e.key||':'||e.value,'' ORDER BY e.key) FROM jsonb_each_text(parties)e),'')||coalesce('|233:'||areas[2],'')||CASE WHEN app LIKE '%-T' THEN '|T' ELSE '' END);
 EXCEPTION WHEN OTHERS THEN RETURN NULL;
 END $$;
 
@@ -301,16 +302,16 @@ LANGUAGE sql STABLE SET search_path TO 'pg_catalog' SET "TimeZone" TO 'UTC' AS $
   ELSE EXISTS(SELECT FROM public.ediel_brp_settings b, period
    WHERE b.company_id=p_company AND b.environment=p_environment AND btrim(b.brp_ediel_id)=p_identity->>'sender'
     AND (b.is_active OR b.valid_to<current_date)
-    AND (b.valid_from IS NULL OR b.valid_from<=(period.a AT TIME ZONE '+01')::date)
-    AND (b.valid_to IS NULL OR b.valid_to>=((period.z-interval '1 minute') AT TIME ZONE '+01')::date)) END
+    AND (b.valid_from IS NULL OR b.valid_from<=(period.a AT TIME ZONE interval '1 hour')::date)
+    AND (b.valid_to IS NULL OR b.valid_to>=((period.z-interval '1 minute') AT TIME ZONE interval '1 hour')::date)) END
 $$;
 
 -- The legal ids that own one of the areas during the whole period: the company's own row
 -- that is named by the area code, and the platform's area register. Empty when nobody is known.
 CREATE FUNCTION gridex_utilts_binding.area_owner_ids_v1(p_company uuid, p_environment text, p_identity jsonb) RETURNS text[]
 LANGUAGE sql STABLE SET search_path TO 'pg_catalog' SET "TimeZone" TO 'UTC' AS $$
- WITH period AS (SELECT ((p_identity->>'periodStart')::timestamptz AT TIME ZONE '+01')::date a,
-  (((p_identity->>'periodEnd')::timestamptz-interval '1 minute') AT TIME ZONE '+01')::date z),
+ WITH period AS (SELECT ((p_identity->>'periodStart')::timestamptz AT TIME ZONE interval '1 hour')::date a,
+  (((p_identity->>'periodEnd')::timestamptz-interval '1 minute') AT TIME ZONE interval '1 hour')::date z),
  owners AS (
   SELECT o.ediel_id id FROM public.grid_owners o WHERE o.company_id=p_company AND o.environment=p_environment AND o.is_active
    AND p_identity->'areas' ? o.owner_code

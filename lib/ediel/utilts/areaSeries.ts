@@ -1,5 +1,3 @@
-import 'server-only'
-
 import { supabaseService } from '@/lib/supabase/service'
 import type { EdielEnvironment } from '@/lib/ediel/types'
 

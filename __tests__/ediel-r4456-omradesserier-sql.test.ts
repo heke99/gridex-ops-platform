@@ -8,13 +8,13 @@ import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { prepareUtiltsConsumptionContracts } from '@/lib/ediel/utilts/consumptionPreparation'
-import { unexpectedReceivedProducts, listedS05Product } from '@/lib/ediel/utilts/receivedProductReview'
-import { storableAreaTransactions } from '@/lib/ediel/utilts/settlementAreaIdentity'
+import { explainAreaSeries, listedProduct, listedS05Product } from '@/lib/ediel/utilts/receivedProductReview'
+import { storableAreaTransactions } from './helpers/areaSeriesModel'
 import { buildUtiltsTransactionPersistencePayload, prepareUtiltsPersistenceRpcArguments } from '@/lib/ediel/utilts/transactionPersistence'
 import { UTILTS_TIME_SERIES_PRODUCTS } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
 import { applyForwardMigration, isCaptured } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
-import { areaMessage, e31Area, s05Area } from './helpers/omradesserieMeddelande'
+import { areaMessage, e31Area, listedArea, s05Area } from './helpers/omradesserieMeddelande'
 import { retainDeclaredUtiltsReceipt } from './helpers/utiltsCanonicalOwnerIo'
 import { energyHandoffMessage, observationHandoffMessage } from './helpers/utiltsObservationHandoff'
 import { s01L359AggregateWire } from '../scripts/helpers/utiltsS01AggregateFixture'
@@ -24,15 +24,18 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: vi.fn(), rpc
 
 const MIGRATION = '20261230300000_ediel_settlement_area_series.sql'
 const A = '10000000-0000-4000-8000-000000000001', B = '10000000-0000-4000-8000-000000000002'
-const USER = '70000000-0000-4000-8000-000000000001', BRP = '50000000-0000-4000-8000-000000000001'
+const USER = '70000000-0000-4000-8000-000000000001', OTHER = '70000000-0000-4000-8000-000000000002', GROUND = '60000000-0000-4000-8000-000000000009', OKAND = 'Z04+X99+Z02+Z58+Z05', GRID = '60000000-0000-4000-8000-000000000001', BRP = '50000000-0000-4000-8000-000000000001'
 const GUIDE = 'b76a61b9aa6f136771e5db4948296d1b632b8d775314eb6c93783595ae419db2'
-const UNSUPPORTED = /utilts_consumption_identity_unsupported/, MISSING = /utilts_settlement_area_agreement_missing/
+const UNSUPPORTED = /utilts_consumption_identity_unsupported/, MISSING = /utilts_settlement_area_agreement_missing/, SENDER = /utilts_settlement_area_sender_unknown/
+// Every product that the list has for a message to a supplier, once.
+const LISTED = (['S05', 'E31', 'S03'] as const).flatMap(code => [...new Set(UTILTS_TIME_SERIES_PRODUCTS.filter(row => row.messageCode === (code === 'S05' ? 'S01' : code)).map(row => row.productCode))]
+  .map(product => ({ code, product, phase: product === 'L920Q' ? 'E03' : undefined })))
 let db: PGlite, ordinal = 0
 type Answer = { transactionId: string; disposition: string; persistenceStatus: string; seriesId: string; idempotentReplay?: boolean; versionState?: string }
 type Received = { id: string; company: string; code: string; raw: string; row: EdielMessageRow }
 const POINT = { customer: '30000000-0000-4000-8000-000000000001', site: '30000000-0000-4000-8000-000000000002', point: '30000000-0000-4000-8000-000000000003', grid: '30000000-0000-4000-8000-000000000004' }
 
-async function receive(code: 'S05' | 'E31', transactions: string[][], options: Parameters<typeof areaMessage>[3] & { company?: string; customer?: string } = {}): Promise<Received> {
+async function receive(code: 'S05' | 'E31' | 'S03', transactions: string[][], options: Parameters<typeof areaMessage>[3] & { company?: string; customer?: string } = {}): Promise<Received> {
   const raw = areaMessage(code, `R${ordinal + 1}`, transactions, options)
   return store(code, raw, options.app ?? `23-DDQ-${code}-S`, options.company, options.customer)
 }
@@ -49,7 +52,7 @@ async function store(code: string, raw: string, app: string, company = A, custom
     guideSources: [{ source_type: 'technical_guide', revision: '25-A-5', source_hash: GUIDE, source_locator: 'https://www.ediel.se/Portal/Document/3364' }] } })])
   await db.exec('set session_replication_role = origin')
   const row = { ...observationHandoffMessage(code === 'E66' ? '2026-10-01' : '2026-11-07', company), id, message_code: code, raw_payload: raw, application_reference: app,
-    message_received_at: code === 'E66' ? '2026-10-01T20:00:00Z' : '2026-11-07T15:10:00Z', customer_id: null, site_id: null, metering_point_id: null, grid_owner_id: code === 'E31' ? POINT.grid : null, sender_ediel_id: '91100', receiver_ediel_id: '21660' } as EdielMessageRow
+    message_received_at: code === 'E66' ? '2026-10-01T20:00:00Z' : '2026-11-07T15:10:00Z', customer_id: null, site_id: null, metering_point_id: null, grid_owner_id: code === 'E31' || code === 'S03' ? POINT.grid : null, sender_ediel_id: '91100', receiver_ediel_id: '21660' } as EdielMessageRow
   return { id, company, code, raw, row: retainDeclaredUtiltsReceipt(row) }
 }
 /** The rows the app sends. `held` are the series that a person decides on. */
@@ -73,6 +76,21 @@ async function save(source: Received, items: unknown[], company = source.company
       [company, source.id, source.code, source.raw, JSON.stringify(items), USER])).rows[0].answer
   })
 }
+const state = async (source: Received, company = source.company) => (await db.query<{ states: Record<string, string> }>(
+  `select public.gridex_read_utilts_area_series_v1($1,'test',$2) states`, [company, source.id])).rows[0].states
+const approve = async (source: Received, transaction: string, over: { company?: string; actor?: string; reason?: string } = {}) => db.transaction(async tx => {
+  await tx.exec('set local role service_role')
+  return (await tx.query<{ answer: { approvalId: string; replayed: boolean } }>(`select public.gridex_approve_utilts_area_series_v1($1,'test',$2,$3,$4,$5) answer`,
+    [over.company ?? source.company, over.actor ?? USER, source.id, transaction, over.reason ?? 'Överenskommet med avsändaren'])).rows[0].answer
+})
+/** The balance responsible party of one company. The column list of the table is long, so only the used ones are set. */
+async function balance(company: string, ediel: string, over: { from?: string | null; until?: string | null; active?: boolean; environment?: string } = {}) {
+  await db.exec('set session_replication_role = replica')
+  await db.query(`insert into public.ediel_brp_settings(company_id,environment,brp_name,brp_ediel_id,is_default,is_active,valid_from,valid_to) values($1,$2,'Syntetisk',$3,false,$4,$5,$6)`,
+    [company, over.environment ?? 'test', ediel, over.active ?? true, over.from ?? null, over.until ?? null])
+  await db.exec('set session_replication_role = origin')
+}
+const noBalance = () => db.exec(`set session_replication_role = replica; delete from public.ediel_brp_settings; set session_replication_role = origin`)
 async function saved(source: Received) {
   return (await db.query<Record<string, unknown>>(`select s.* from public.meter_reading_series s where s.source_ediel_message_id=$1 order by source_transaction_reference`, [source.id])).rows
 }
@@ -95,7 +113,7 @@ describe('SV.05, SV.06 och R5.16: områdesserier i databasen', () => {
     db = await createFullCanonicalDatabase()
     await db.exec(`alter role service_role bypassrls; grant usage on schema public, extensions, auth to service_role;
       set session_replication_role = replica;
-      insert into auth.users(id,email) values('${USER}','r4456-2-22@example.invalid');
+      insert into auth.users(id,email,email_confirmed_at) values('${USER}','r4456-2-22@example.invalid',now());
       insert into public.user_profiles(id,email,full_name,user_status) values('${USER}','r4456-2-22@example.invalid','Syntetisk','active') on conflict(id) do update set user_status='active';
       insert into public.permissions(key,name) values('metering.write','metering.write') on conflict do nothing;
       insert into public.platform_market_actors(id,name) values('${BRP}','Syntetisk balansansvarig');
@@ -128,6 +146,11 @@ describe('SV.05, SV.06 och R5.16: områdesserier i databasen', () => {
       older.push({ name, source, items, own, first, series: (await saved(source))[0] })
     }
     await applyForwardMigration(db, MIGRATION)
+    await db.exec(`set session_replication_role = replica;
+      insert into public.platform_grid_owners(id,name,ediel_id,is_active) values('${GRID}','Syntetisk nätägare','91100',true);
+      insert into public.platform_grid_areas(grid_area_code,grid_area_name,grid_owner_id,is_active) values('TES','Syntetiskt område','${GRID}',true);
+      set session_replication_role = origin`)
+    await balance(A, '91100')
   }, 240_000)
 
   it('låter redan lagrade S01 och E66 behålla sin nyckel, sin rad och sin plats', async () => {
@@ -152,53 +175,166 @@ describe('SV.05, SV.06 och R5.16: områdesserier i databasen', () => {
     for (const name of ['5031', 'M346Q', 'L917']) expect(before[name]).toMatch(UNSUPPORTED)
   })
 
-  it.each([['5031', 'S05', s05Area('ONE', '5031'), '60'], ['M346Q', 'S05', s05Area('ONE', 'M346Q'), '15'], ['L917', 'E31', e31Area('ONE'), '1'],
-    ['L918', 'E31', e31Area('ONE', { product: 'L918' }), '1']] as const)(
-    '%s sparas ensam för området och svaret är detsamma vid omkörning', async (_name, code, transaction, resolution) => {
-      const source = await receive(code, [transaction]), items = await rows(source)
-      const [first] = await save(source, items)
-      expect(first).toMatchObject({ transactionId: 'ONE', disposition: 'accepted', persistenceStatus: 'persisted', versionState: 'current' })
-      const [series] = await saved(source)
-      expect(series).toMatchObject({ company_id: A, grid_area_id: 'TES', metering_point_id: null, external_metering_point_id: null, attributed_customer_id: null, resolution, unit: 'KWH', series_kind: 'aggregate' })
-      expect((await save(source, items))[0]).toMatchObject({ seriesId: first.seriesId, idempotentReplay: true })
-      expect(await saved(source)).toHaveLength(1)
-      expect((await db.query(`select 1 from public.metering_values where company_id=$1`, [A])).rows).toEqual([])
-      expect((await db.query(`select 1 from public.billing_underlays where company_id=$1`, [A])).rows).toEqual([])
-    })
-
-  it('håller den okända serien, sparar den kända och godkänner den okända när avtalet har lagts in', async () => {
-    const source = await receive('S05', [s05Area('KNOWN', 'M346Q', '5', '202611010145'), s05Area('UNKNOWN', 'L562Q')])
+  it('tar emot och sparar alla 71 områdesprodukter i S05, E31 och S03, och hela E31 även i -T', async () => {
+    expect(['S05', 'E31', 'S03'].map(code => LISTED.filter(item => item.code === code).length)).toEqual([42, 24, 5])
     await db.query(`delete from public.tenant_bilateral_agreements`)
+    for (const { code, product, phase, app } of LISTED.flatMap(item => [{ ...item, app: `23-DDQ-${item.code}-S` }, ...(item.code === 'E31' ? [{ ...item, app: '23-DDQ-E31-T' }] : [])])) {
+      const name = `${product} ${app}`, source = await receive(code, [listedArea(code, 'ONE', product, { latest: '202612010000' })], { app, phase })
+      expect(await state(source), name).toEqual({ ONE: 'ready' })
+      const items = await rows(source), [first] = await save(source, items)
+      expect(first, name).toMatchObject({ transactionId: 'ONE', disposition: 'accepted', persistenceStatus: 'persisted', versionState: 'current' })
+      const kept = await saved(source), high = listedProduct(code, source.raw.match(/PIA\+1\+([^']+)/)![1].split('+').map(part => part.split(':')[0]).join('+'))!.tuple[3]
+      expect(kept, name).toEqual([expect.objectContaining({ company_id: A, grid_area_id: 'TES', metering_point_id: null, external_metering_point_id: null, attributed_customer_id: null,
+        resolution: { Z58: '1', Z54: '15', Z55: '60' }[high], series_kind: 'aggregate', is_current: true, supersedes_series_id: null })])
+      expect((await save(source, items))[0], name).toMatchObject({ seriesId: first.seriesId, idempotentReplay: true })
+      expect(await state(source), name).toEqual({ ONE: 'saved' })
+      expect(await saved(source), name).toEqual(kept)
+    }
+    expect((await db.query(`select 1 from public.metering_values union all select 1 from public.billing_underlays`)).rows).toEqual([])
+  }, 240_000)
+
+  it('låter aldrig timme, kvart eller E31-T ersätta månadens andelstal', async () => {
+    const month = await receive('E31', [e31Area('M917', { latest: '202612020000' }), e31Area('M918', { product: 'L918', latest: '202612020000' })])
+    await save(month, await rows(month))
+    const before = await saved(month)
+    expect(before.map(row => row.is_current)).toEqual([true, true])
+    const products = LISTED.filter(item => item.code === 'E31')
+    for (const { product, phase } of products) {
+      const daily = await receive('E31', [e31Area('LATER', { product, latest: '202612090000', quantity: '99' })], { app: '23-DDQ-E31-T', phase })
+      await save(daily, await rows(daily))
+      expect((await saved(daily))[0].supersedes_series_id, product).not.toBe(before[0].id)
+    }
+    for (const { product, phase } of products.filter(item => !['L917', 'L918'].includes(item.product))) {
+      const other = await receive('E31', [e31Area('LATER', { product, latest: '202612090000', quantity: '99' })], { phase })
+      await save(other, await rows(other))
+    }
+    expect(await saved(month)).toEqual(before)
+    expect((await db.query(`select 1 from public.metering_values union all select 1 from public.billing_underlays`)).rows).toEqual([])
+  }, 240_000)
+
+  it('håller serien utanför listan, sparar den kända och tar den okända när avtalet har lagts in', async () => {
+    const source = await receive('S05', [s05Area('KNOWN', 'L359', '5', '202612020145'), s05Area('UNKNOWN', 'OKAND')])
+    await db.query(`delete from public.tenant_bilateral_agreements`)
+    expect(await state(source)).toEqual({ KNOWN: 'ready', UNKNOWN: 'not_listed' })
     await expect(save(source, await rows(source))).rejects.toThrow(MISSING)
     expect(await answers(source)).toEqual([])
     await save(source, await rows(source, ['UNKNOWN']))
     expect(await answers(source)).toEqual([{ t: 'KNOWN', d: 'accepted' }, { t: 'UNKNOWN', d: 'internal_review' }])
     expect((await saved(source)).map(row => row.source_transaction_reference)).toEqual(['KNOWN'])
-    await agree(A, ['L562Q'])
+    await agree(A, [OKAND])
     await save(source, await rows(source))
     expect(await answers(source)).toEqual([{ t: 'KNOWN', d: 'accepted' }, { t: 'UNKNOWN', d: 'accepted' }])
-    // A saved answer stays when the agreement ends.
+    // A saved answer stays when the agreement and the balance responsible party end.
     await db.query(`delete from public.tenant_bilateral_agreements`)
+    await noBalance()
+    expect(await state(source)).toEqual({ KNOWN: 'saved', UNKNOWN: 'saved' })
     expect(await save(source, await rows(source))).toEqual([expect.objectContaining({ idempotentReplay: true }), expect.objectContaining({ idempotentReplay: true })])
+    await balance(A, '91100')
   })
 
   it('läser avtalet i det egna bolaget, i rätt miljö och bara när det gäller', async () => {
-    const source = await receive('S05', [s05Area('ONE', 'L359')]), items = await rows(source)
-    for (const wrong of [() => agree(B, ['L359']), () => agree(A, ['L562Q']), () => agree(A, ['L359'], { enabled: false }),
-      () => agree(A, ['L359'], { until: '2026-11-07T15:10:00Z' }), () => agree(A, ['L359'], { environment: 'production' }),
-      () => agree(A, ['L359'], { counterparty: USER })]) {
+    const source = await receive('S05', [s05Area('ONE', 'OKAND')]), items = await rows(source)
+    for (const wrong of [() => agree(B, [OKAND]), () => agree(A, ['L562Q']), () => agree(A, [OKAND], { enabled: false }),
+      () => agree(A, [OKAND], { until: '2026-11-07T15:10:00Z' }), () => agree(A, [OKAND], { environment: 'production' }),
+      () => agree(A, [OKAND], { counterparty: USER })]) {
       await wrong()
+      expect(await state(source)).toEqual({ ONE: 'not_listed' })
       await expect(save(source, items)).rejects.toThrow(MISSING)
       await db.query(`delete from public.tenant_bilateral_agreements`)
     }
-    await agree(A, ['L359'])
+    await agree(A, [OKAND])
     expect((await save(source, items))[0]).toMatchObject({ persistenceStatus: 'persisted' })
-    const outside = await receive('S05', [s05Area('ONE', 'OKAND')])
-    await agree(A, ['Z04+X99+Z02+Z58+Z05'])
-    expect((await save(outside, await rows(outside)))[0]).toMatchObject({ persistenceStatus: 'persisted' })
-    const own = await receive('S05', [s05Area('ONE', 'L562Q')], { app: '23-DDQ-S05-A08' })
-    await agree(A, ['L562Q'])
-    expect((await save(own, await rows(own)))[0]).toMatchObject({ persistenceStatus: 'persisted' })
+    await db.query(`delete from public.tenant_bilateral_agreements`)
+  })
+
+  it('låter en behörig handläggare godkänna just den serien, en gång', async () => {
+    const source = await receive('S05', [s05Area('G1', 'OKAND', '7', '202701050130'), s05Area('G2', 'OKAND', '8', '202701060130')]), other = await receive('S05', [s05Area('G1', 'OKAND', '7', '202701050130')])
+    await expect(approve(source, 'G1', { actor: OTHER })).rejects.toThrow(/operator_required/)
+    expect((await db.query(`select public.gridex_actor_has_company_permission('${USER}',c,'metering.write') ok from unnest(array['${A}','${B}']::uuid[]) c`)).rows).toEqual([{ ok: true }, { ok: true }])
+    await expect(approve(source, 'G1', { company: B })).rejects.toThrow(/not_found/)
+    await expect(approve(source, 'G1', { reason: ' ' })).rejects.toThrow(/reason_invalid/)
+    await expect(approve(source, 'SAKNAS')).rejects.toThrow(/not_approvable:unstorable/)
+    const first = await approve(source, 'G1')
+    expect(first.replayed).toBe(false)
+    expect(await approve(source, 'G1')).toEqual({ approvalId: first.approvalId, replayed: true })
+    expect([await state(source), await state(other)]).toEqual([{ G1: 'ready', G2: 'not_listed' }, { G1: 'not_listed' }])
+    await save(source, await rows(source, ['G2']))
+    expect(await answers(source)).toEqual([{ t: 'G1', d: 'accepted' }, { t: 'G2', d: 'internal_review' }])
+    const trail = (await db.query<{ company_id: string; actor_user_id: string }>(`select company_id,actor_user_id from public.audit_logs where action='utilts_area_series_approved' and entity_id=$1`, [first.approvalId])).rows
+    expect(trail).toEqual([{ company_id: A, actor_user_id: USER }])
+    await expect(db.query(`update gridex_utilts_binding.area_series_approvals set reason='Annan'`)).rejects.toThrow()
+    await expect(db.query(`delete from gridex_utilts_binding.area_series_approvals`)).rejects.toThrow()
+    // A listed product or an unknown sender is never a question for this approval.
+    const listed = await receive('S05', [s05Area('ONE', 'M346Q')])
+    await expect(approve(listed, 'ONE')).rejects.toThrow(/not_approvable:ready/)
+    await noBalance()
+    const stranger = await receive('S05', [s05Area('ONE', 'OKAND')])
+    await expect(approve(stranger, 'ONE')).rejects.toThrow(/not_approvable:sender_unknown/)
+    await balance(A, '91100')
+  })
+
+  it('kräver att S05 kommer från bolagets registrerade balansansvariga för området och hela perioden', async () => {
+    const source = await receive('S05', [s05Area('ONE', 'M346Q', '6')]), items = await rows(source)
+    // The period is the first half hour of October 2026.
+    for (const [name, register, expected] of [
+      ['ingen', async () => undefined, false], ['en annan', () => balance(A, '55555'), false], ['ett annat bolag', () => balance(B, '91100'), false],
+      ['en annan miljö', () => balance(A, '91100', { environment: 'production' }), false], ['utgången', () => balance(A, '91100', { until: '2026-09-30' }), false],
+      ['börjar senare', () => balance(A, '91100', { from: '2026-10-02' }), false], ['avstängd', () => balance(A, '91100', { active: false }), false],
+      ['avslutad efter perioden', () => balance(A, '91100', { active: false, until: '2026-10-01' }), true], ['gäller', () => balance(A, '91100', { from: '2026-10-01' }), true],
+    ] as const) {
+      await noBalance()
+      await register()
+      expect([name, await state(source)]).toEqual([name, { ONE: expected ? 'ready' : 'sender_unknown' }])
+      if (!expected) await expect(save(source, items), name).rejects.toThrow(SENDER)
+    }
+    // The register for the area goes before the general setting.
+    const ground = async (ediel: string, from = '2026-01-01T00:00:00Z') => { await db.exec('set session_replication_role = replica'); await db.query(`insert into gridex_brp_changes.registry_grounds(id,company_id,environment,dso_actor_id,brp_actor_id,dso_ediel_id,brp_ediel_id,grid_area_code,registry_version,source_reference,source_sha256,registry_snapshot,approved_by,approved_at,valid_from)
+      values($5,$1,'test',$2,$2,'91100',$3,'TES','1','ref',repeat('a',64),'{}',$4,now(),$6)`, [A, BRP, ediel, USER, GROUND, from]); await db.exec('set session_replication_role = origin') }
+    const clear = () => db.exec(`set session_replication_role = replica; delete from gridex_brp_changes.registry_grounds; delete from gridex_brp_changes.revocations; set session_replication_role = origin`)
+    await ground('55555')
+    expect(await state(source)).toEqual({ ONE: 'sender_unknown' })
+    await db.exec(`set session_replication_role = replica; insert into gridex_brp_changes.revocations(target_kind,target_id,source_reference,source_sha256,actor_user_id) values('registry','${GROUND}','ref',repeat('a',64),'${USER}'); set session_replication_role = origin`)
+    expect(await state(source)).toEqual({ ONE: 'ready' })
+    await clear()
+    await noBalance()
+    await ground('91100')
+    expect(await state(source)).toEqual({ ONE: 'ready' })
+    await clear()
+    await ground('91100', '2026-10-01T00:00:00Z')
+    expect(await state(source), 'gäller inte hela perioden').toEqual({ ONE: 'sender_unknown' })
+    await clear()
+    await balance(A, '91100')
+  })
+
+  it('kräver att E31 och S03 kommer från områdets kända nätägare', async () => {
+    const register = (sql: string) => db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin`)
+    for (const [code, transaction] of [['E31', e31Area('ONE', { quantity: '31' })], ['S03', listedArea('S03', 'ONE', 'L915', { quantity: '31' })]] as const) {
+      const source = await receive(code, [transaction]), items = await rows(source)
+      const stops = async (expected: string) => { expect([code, await state(source)]).toEqual([code, { ONE: expected }]); await expect(save(source, items)).rejects.toThrow(SENDER) }
+      await register(`update public.platform_grid_owners set ediel_id='55555'`)
+      await stops('sender_unknown')
+      await register(`update public.platform_grid_areas set valid_to='2026-09-30'`)
+      await stops('area_unknown')
+      // Another company's own register row is not evidence for this company.
+      await register(`insert into public.grid_owners(id,company_id,name,ediel_id,environment,is_active,lifecycle_status,owner_code) values('${GROUND}','${B}','Syntetisk','91100','test',true,'active','TES')`)
+      await stops('area_unknown')
+      await register(`update public.grid_owners set company_id='${A}' where id='${GROUND}'`)
+      expect(await state(source)).toEqual({ ONE: 'ready' })
+      await register(`delete from public.grid_owners where id='${GROUND}'; update public.platform_grid_owners set ediel_id='91100'; update public.platform_grid_areas set valid_to=null`)
+      expect(await state(source)).toEqual({ ONE: 'ready' })
+    }
+  })
+
+  it('släpper E31-T bara när leverantören är enda mottagarroll', async () => {
+    const guard = async (raw: string, code = 'E31') => (await db.query<{ hold: string | null }>(`select gridex_utilts_binding.settlement_recipient_review_v1($1,$2) hold`, [raw, code])).rows[0].hold
+    const daily = areaMessage('E31', 'T1', [e31Area('ONE')], { app: '23-DDQ-E31-T' })
+    expect(await guard(daily)).toBeNull()
+    for (const [name, raw] of [['DDK', daily.replace('23-DDQ-E31-T', '23-DDK-E31-T').replace("NAD+DDQ'", "NAD+DDK'")], ['DDQ och DDK', daily.replace("NAD+DDQ'", "NAD+DDQ'NAD+DDK'")],
+      ['DDK i UNB', daily.replace('23-DDQ-E31-T', '23-DDK-E31-T')], ['DDK i NAD', daily.replace("NAD+DDQ'", "NAD+DDK'")],
+      ['utan roll', daily.replace("NAD+DDQ'", '')], ['dubbel roll', daily.replace("NAD+DDQ'", "NAD+DDQ'NAD+DDQ'")]] as const) {
+      expect(raw, name).not.toBe(daily)
+      expect([name, await guard(raw)]).toEqual([name, 'E16'])
+    }
   })
 
   it('nekar ett annat bolag och skriver ingenting', async () => {
@@ -226,24 +362,24 @@ describe('SV.05, SV.06 och R5.16: områdesserier i databasen', () => {
   })
 
   it('skiljer på balansansvarig och produkt, och ersätter bara samma serie', async () => {
-    const source = await receive('E31', [e31Area('BRP1', { latest: '202611020000' }), e31Area('BRP2', { balance: '88888', latest: '202611020000' })])
+    const source = await receive('E31', [e31Area('BRP1', { latest: '202701020000' }), e31Area('BRP2', { balance: '88888', latest: '202701020000' })])
     await save(source, await rows(source))
     expect((await saved(source)).map(row => [row.source_transaction_reference, row.is_current])).toEqual([['BRP1', true], ['BRP2', true]])
-    const newer = await receive('E31', [e31Area('BRP1N', { latest: '202611030000', quantity: '-14' })])
+    const newer = await receive('E31', [e31Area('BRP1N', { latest: '202701030000', quantity: '-14' })])
     await save(newer, await rows(newer))
     expect((await saved(source)).map(row => [row.source_transaction_reference, row.is_current])).toEqual([['BRP1', false], ['BRP2', true]])
     expect((await saved(newer))[0]).toMatchObject({ is_current: true, supersedes_series_id: (await saved(source))[0].id })
   })
 
-  it('har samma regel i appen som i databasen', async () => {
+  it('har samma regel i provens modell som i databasen', async () => {
     const s05 = areaMessage('S05', 'P1', [s05Area('ONE', 'M346Q')]), price = areaMessage('S05', 'P2', [s05Area('ONE', '5031')]), e31 = areaMessage('E31', 'P3', [e31Area('ONE')])
-    const cases: [string, 'S05' | 'E31', string, boolean][] = [
+    const cases: [string, 'S05' | 'E31' | 'S03', string, boolean][] = [
       ['M346Q', 'S05', s05, true], ['5031', 'S05', price, true], ['L917', 'E31', e31, true],
       ['egen process', 'S05', areaMessage('S05', 'P4', [s05Area('ONE', 'M346Q')], { app: '23-DDQ-S05-A05' }), true],
       ['fel process', 'S05', areaMessage('S05', 'P5', [s05Area('ONE', 'M346Q')], { app: '23-DDQ-S05-A06' }), false],
       ['L918', 'E31', areaMessage('E31', 'P6', [e31Area('ONE', { product: 'L918' })]), true],
       ['L918 med balansansvarig', 'E31', edit(areaMessage('E31', 'P9', [e31Area('ONE', { product: 'L918' })]), 'NAD+DDQ+21660:SVK:260', "NAD+DDQ+21660:SVK:260'NAD+DDK+77777:SVK:260"), false],
-      ['U917 till eSett', 'E31', areaMessage('E31', 'P10', [e31Area('ONE', { product: 'U917' })]), false],
+      ['U917 till balansansvarig och leverantör', 'E31', edit(areaMessage('E31', 'P10', [e31Area('ONE', { product: 'U917' })]), 'NAD+DDK+77777:SVK:260', "NAD+DDK+77777:SVK:260'NAD+DDQ+21660:SVK:260"), false],
       ['okänd månadsserie utan balansansvarig', 'E31', edit(areaMessage('E31', 'P11', [e31Area('ONE', { product: 'L918' })]), 'Z86:PT', 'X99:PT'), false],
       ['leverantör som mottagare i UNB', 'E31', edit(e31, 'NAD+MR+21660', 'NAD+MR+33388'), true],
       ['eget antal mätpunkter', 'E31', edit(e31, "QTY+136:-12'", "QTY+136:-12'CCI+++Z01:SVK:260'CAV+:::11'"), true],
@@ -267,6 +403,17 @@ describe('SV.05, SV.06 och R5.16: områdesserier i databasen', () => {
       ['utan metod', 'S05', edit(s05, "CCI+++E02::260'", ''), false], ['annan tidszon', 'S05', edit(s05, '?+0100:406', '?+0200:406'), false],
       ['annan roll i MKS', 'S05', edit(s05, 'MKS+23+E03', 'MKS+23+E02'), false], ['utan uppdateringstid', 'S05', edit(s05, "DTM+368:202611010130:203'", ''), false],
       ['avlästidpunkt', 'S05', edit(s05, "DTM+354:15:806'", "DTM+354:15:806'DTM+597:202610010000:203'"), false],
+      ['E31-T', 'E31', areaMessage('E31', 'P12', [e31Area('ONE')], { app: '23-DDQ-E31-T' }), true],
+      ['S03 med -T', 'S03', areaMessage('S03', 'P13', [listedArea('S03', 'ONE', 'L915')], { app: '23-DDQ-S03-T' }), false],
+      ['utbyte med ett område', 'E31', edit(areaMessage('E31', 'P14', [e31Area('ONE', { product: 'K120Q' })]), "LOC+233+ABC:SVK:260'", ''), false],
+      ['utbyte med samma område', 'E31', edit(areaMessage('E31', 'P15', [e31Area('ONE', { product: 'K120Q' })]), 'LOC+233+ABC', 'LOC+233+TES'), false],
+      ['L920Q med fas för balansansvar', 'E31', areaMessage('E31', 'P16', [e31Area('ONE', { product: 'L920Q' })]), false],
+      ['reservmarknad i MWh', 'S05', areaMessage('S05', 'P17', [listedArea('S05', 'ONE', 'S398', { unit: 'MWH' })]), true],
+      ['reservmarknad med effekt i LIN', 'S05', areaMessage('S05', 'P18', [listedArea('S05', 'ONE', 'S398', { unit: 'KWT' })]), false],
+      ['effekt som energi', 'S05', areaMessage('S05', 'P19', [listedArea('S05', 'ONE', 'S444', { unit: 'KWH' })]), false],
+      ['reservmarknad utan BY', 'S05', edit(areaMessage('S05', 'P20', [listedArea('S05', 'ONE', 'S444')]), "NAD+BY+33333:SVK:260'", ''), false],
+      ['tre priser', 'S05', edit(areaMessage('S05', 'P21', [listedArea('S05', 'ONE', '5032')]), "CUX+2:EUR'", "CUX+2:EUR'PRI+CAL:9'CUX+2:NOK'"), false],
+      ['dygn i S05', 'S05', edit(s05, 'DTM+354:15:806', 'DTM+354:1:804'), false],
       ['två PIA', 'S05', edit(s05, 'DTM+324', "PIA+1+Z04:PC:SVK:260'DTM+324"), false],
     ]
     for (const [name, code, raw, expected] of cases) {
@@ -274,24 +421,40 @@ describe('SV.05, SV.06 och R5.16: områdesserier i databasen', () => {
       expect([name, 'databas', found]).toEqual([name, 'databas', expected])
       expect([name, 'app', storableAreaTransactions(raw, code).has('ONE')]).toEqual([name, 'app', expected])
     }
-    // Every agreed series the app can approve is one the database can compare with the agreement.
-    expect(unexpectedReceivedProducts(areaMessage('S05', 'P8', [s05Area('ONE', 'L359')]), 'S05')).toHaveLength(1)
+    for (const { code, product, phase } of LISTED) {
+      const raw = areaMessage(code, 'P30', [listedArea(code, 'ONE', product)], { phase })
+      const { found } = (await db.query<{ found: boolean }>(`select gridex_utilts_binding.settlement_area_identity_v1(gridex_utilts_binding.wire_tokens_v1($1),'ONE') is not null found`, [raw])).rows[0]
+      expect([product, found, storableAreaTransactions(raw, code).has('ONE')]).toEqual([product, true, true])
+    }
+    // The app names what is wrong when the database cannot store a series.
+    const why = (raw: string, code: 'S05' | 'E31' = 'S05') => explainAreaSeries(raw, code, new Map([['ONE', 'unstorable']]))[0].reason
+    const reserve = areaMessage('S05', 'P31', [listedArea('S05', 'ONE', 'S444')])
+    expect([why(edit(reserve, 'LIN+++8716867000016', 'LIN+++8716867000030')), why(edit(reserve, "LIN+++8716867000016:::9'", '')), why(edit(s05, 'S05-S', 'S05-A06')),
+      why(edit(s05, 'DTM+354:15:806', 'DTM+354:60:806')), why(edit(reserve, "NAD+BY+33333:SVK:260'", '')), why(edit(e31, 'Z06:OT', 'X99:OT'), 'E31'), why(edit(s05, 'MEA+AAZ++KWH', 'MEA+AAZ++KWT'))])
+      .toEqual(['SERIES_LINE', 'SERIES_LINE', 'SERIES_PROCESS', 'SERIES_RESOLUTION', 'SERIES_PARTY', 'SERIES_UNKNOWN', 'SERIES_UNCLEAR'])
   })
 
   it('har samma produktlista i appen som i databasen', async () => {
-    for (const row of UTILTS_TIME_SERIES_PRODUCTS) {
-      const series = row.tuple.join('+'), app = listedS05Product(series)
-      const [own] = (await db.query<{ product_code: string; process_type: string | null; product_line: string | null }>(`select * from gridex_utilts_binding.s05_area_product_v1($1)`, [series])).rows
-      // Only the settlement series are S05. The rest have no row here and no S05 product in the app.
-      if (row.messageCode === 'S01') expect({ product: own?.product_code, process: own?.process_type, line: own?.product_line }, series).toEqual(app)
-      else expect({ own: own?.product_code, app: app?.product }, series).toEqual({ own: app?.product, app: own?.product_code })
+    for (const row of UTILTS_TIME_SERIES_PRODUCTS) for (const code of ['S05', 'E31', 'S03']) {
+      const series = row.tuple.join('+'), app = listedProduct(code, series), s05 = code === 'S05' ? listedS05Product(series) : null
+      const [own] = (await db.query<{ product_code: string; process_type: string | null; product_line: string; parties: string | null }>(`select * from gridex_utilts_binding.area_product_v1($1,$2)`, [series, code])).rows
+      expect({ code, product: own?.product_code }, series).toEqual({ code, product: app?.productCode })
+      if (!app) continue
+      if (s05) expect({ product: own.product_code, process: own.process_type, line: own.product_line }, series).toEqual(s05)
+      expect(own.parties ? own.parties.split(',') : [], series).toEqual(app.identityFields.flatMap(field => ({ '262': ['DDK'], '510': ['DDQ'], '524': ['BY'], '525': ['SE'] } as Record<string, string[]>)[field] ?? []))
     }
   })
 
   it('kan inte köras direkt av inloggade eller av tjänsten', async () => {
     const { rows: open } = await db.query(`select p.proname, r.rolname from pg_proc p join pg_namespace n on n.oid=p.pronamespace, pg_roles r
-      where n.nspname='gridex_utilts_binding' and p.proname in ('s05_area_product_v1','settlement_area_identity_v1','settlement_area_item_matches_v1','s05_product_agreed_v1')
+      where n.nspname='gridex_utilts_binding' and p.proname in ('area_product_v1','s05_sender_registered_v1','area_owner_ids_v1','area_series_state_v1','settlement_area_identity_v1','settlement_area_item_matches_v1','s05_product_agreed_v1')
        and r.rolname in ('anon','authenticated','service_role') and has_function_privilege(r.oid,p.oid,'execute')`)
     expect(open).toEqual([])
+    const { rows: callers } = await db.query(`select p.proname, r.rolname from pg_proc p join pg_namespace n on n.oid=p.pronamespace, pg_roles r
+      where n.nspname='public' and p.proname in ('gridex_read_utilts_area_series_v1','gridex_approve_utilts_area_series_v1')
+       and r.rolname in ('anon','authenticated','service_role') and has_function_privilege(r.oid,p.oid,'execute') order by 1`)
+    expect(callers).toEqual(['gridex_approve_utilts_area_series_v1', 'gridex_read_utilts_area_series_v1'].map(proname => ({ proname, rolname: 'service_role' })))
+    const { rows: tables } = await db.query(`select r.rolname from pg_roles r where r.rolname in ('anon','authenticated','service_role') and has_table_privilege(r.oid,'gridex_utilts_binding.area_series_approvals','select,insert,update,delete')`)
+    expect(tables).toEqual([])
   })
 })
