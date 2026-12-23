@@ -35,7 +35,7 @@ const REMAINING: Record<string, string> = {
   independent_source_review_held: 'Granskaren avvaktar.',
   current_exact_signed_contract_actor_network_scope: 'Avtalet, anläggningen eller nätägaren har ändrats sedan uppgiften lämnades. Lämna den på nytt.',
   current_authentic_issuer_receipt_and_legal_representation: 'Utgivarens intyg saknas eller är inte giltigt, och uppgiften är inte registrerad mot avtalets PDF.',
-  exact_signed_native_domain_claims: 'Uppgifterna är ofullständiga eller ogiltiga. Kontrollera dem, och att första dagen inte ligger i framtiden.',
+  exact_signed_native_domain_claims: 'Uppgifterna är ofullständiga eller ogiltiga. Kontrollera dem och lämna dem på nytt.',
   current_exact_native_domain_relation: 'Uppgiften kunde inte läggas in. Kontrollera om en godkänd uppgift redan gäller för samma tid. En ny version måste ha ett eget versionsnamn, och kunduppgifter får inte börja gälla tidigare än den version som redan är godkänd.',
   current_qualified_contract_original: 'Den godkända uppgiften gäller inte nu. Kontrollera avtalet, nätägaren, balansansvarig och granskarens behörighet.',
 }
