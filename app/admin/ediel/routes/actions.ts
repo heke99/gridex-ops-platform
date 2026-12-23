@@ -194,7 +194,11 @@ async function upsertEdielRouteProfileLocal(input: {
     actorDefaults?.senderSubAddress
   )
   const requestedMessageFamily = coalesceString(input.messageFamily, existing?.message_family ?? null)
-  const transportSecurityMode = normalizeTransportSecurityMode(
+  const businessCode = coalesceString(input.businessCode, existing?.business_code ?? null)
+  // TR.11: UTILTS in production is encrypted with the certificate of the receiver. The negative receipt is not.
+  const encryptedUtilts = input.environment === 'production' && requestedMessageFamily?.toUpperCase() === 'UTILTS' && businessCode?.toUpperCase() !== 'ERR'
+  if (encryptedUtilts && input.allowUnencryptedProduction) throw new Error('UTILTS i produktion krypteras alltid. Undantaget för okrypterad produktion går inte att använda.')
+  const requestedSecurityMode = normalizeTransportSecurityMode(
     input.transportSecurityMode ??
     (input.environment === 'production' && (requestedMessageFamily ?? '').toUpperCase() === 'PRODAT'
       ? 'required_encrypted'
@@ -202,13 +206,14 @@ async function upsertEdielRouteProfileLocal(input: {
         ? 'required_encrypted'
         : 'unencrypted')
   )
+  const transportSecurityMode = encryptedUtilts && requestedSecurityMode === 'unencrypted' ? 'required_encrypted' : requestedSecurityMode
 
   const payload = {
     company_id: input.companyId,
     communication_route_id: input.communicationRouteId,
     is_enabled: input.isEnabled,
     message_family: requestedMessageFamily,
-    business_code: coalesceString(input.businessCode, existing?.business_code ?? null),
+    business_code: businessCode,
     sender_ediel_id: coalesceString(
       input.senderEdielId,
       existing?.sender_ediel_id ?? null,
@@ -263,18 +268,18 @@ async function upsertEdielRouteProfileLocal(input: {
     imap_host: coalesceString(input.imapHost, existing?.imap_host ?? null),
     imap_port: input.imapPort ?? existing?.imap_port ?? null,
     mailbox: coalesceString(input.mailbox, existing?.mailbox ?? null, actorDefaults?.mailbox),
-    encryption_mode: input.encryptionMode ?? existing?.encryption_mode ?? null,
+    encryption_mode: encryptedUtilts ? 'smime' : input.encryptionMode ?? existing?.encryption_mode ?? null,
     transport_security_mode: transportSecurityMode,
     signing_mode: input.signingMode ?? existing?.signing_mode ?? 'none',
     certificate_id: input.receiverCertificateId ?? input.certificateId ?? existing?.receiver_certificate_id ?? existing?.certificate_id ?? null,
     receiver_certificate_id: input.receiverCertificateId ?? input.certificateId ?? existing?.receiver_certificate_id ?? existing?.certificate_id ?? null,
-    certificate_required:
+    certificate_required: encryptedUtilts || (
       input.certificateRequired ??
       (
         transportSecurityMode === 'required_encrypted' ||
         transportSecurityMode === 'encrypted' ||
         existing?.certificate_required === true
-      ),
+      )),
     allow_unencrypted_production: input.allowUnencryptedProduction,
     allow_unencrypted_production_expires_at: input.allowUnencryptedProduction
       ? input.allowUnencryptedProductionExpiresAt
