@@ -8,6 +8,7 @@ import { sendSingleEdielOutboxItemAction } from '@/app/admin/ediel/outbox/action
 import { outboxErrorText } from '@/lib/ediel/outbox/errorText'
 import { DELIVERY_UNCERTAIN_OUTBOX_SECTION, isEdielOutboxArchiveHeld, readEdielOutboxReconciliation } from '@/lib/ediel/outbox/readDeliveryUncertain'
 
+import { readPossiblyDelivered } from '@/lib/ediel/sla/withdrawalWatch'
 import ProcessOutboxForm from './queue-form'
 
 export const dynamic = 'force-dynamic'
@@ -46,7 +47,7 @@ function lockText(row: EdielAutomationRow): string | null {
   return `Låst ${dateText(row.locked_at)}${row.locked_by ? ` av ${text(row.locked_by)}` : ''}`
 }
 
-function OutboxRow({ row }: { row: EdielAutomationRow }) {
+function OutboxRow({ row, possiblyDelivered }: { row: EdielAutomationRow; possiblyDelivered?: ReadonlySet<string> | null }) {
   const lock = lockText(row)
   const deliveryUncertain = row.status === 'delivery_uncertain'
   const archiveHeld = isEdielOutboxArchiveHeld(row)
@@ -76,7 +77,7 @@ function OutboxRow({ row }: { row: EdielAutomationRow }) {
       <td className="px-4 py-4">
         <div className="flex flex-wrap gap-2">
           {row.ediel_message_id ? <Link className="rounded-2xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50" href={`/admin/ediel/messages/${row.ediel_message_id}`}>{messageLinkLabel}</Link> : null}
-          {deliveryUncertain && typeof row.id === 'string' && typeof row.current_send_attempt_id === 'string'
+          {typeof row.id === 'string' && (deliveryUncertain || possiblyDelivered?.has(row.id)) && typeof row.current_send_attempt_id === 'string'
             ? <Link href={`/admin/ediel/outbox/${row.id}/attempt/${row.current_send_attempt_id}`} className="underline">Öppna sändningsförsök</Link> : null}
           {canSend(row) ? (
             <form action={sendSingleEdielOutboxItemAction}>
@@ -105,7 +106,7 @@ function WorkloadStatus({ ready, problems }: Workload) {
   )
 }
 
-function OutboxSection({ id, title, subtitle, tone, rows, workload, emptyMessage = 'Inga outbox-poster i urvalet.' }: { id?: string; title: string; subtitle: string; tone: string; rows: EdielAutomationRow[]; workload?: Workload; emptyMessage?: string }) {
+function OutboxSection({ id, title, subtitle, tone, rows, possiblyDelivered, workload, emptyMessage = 'Inga outbox-poster i urvalet.' }: { id?: string; title: string; subtitle: string; tone: string; rows: EdielAutomationRow[]; possiblyDelivered?: ReadonlySet<string> | null; workload?: Workload; emptyMessage?: string }) {
   const listIncomplete = workload?.ready.warning || workload?.problems.warning
   return (
     <section id={id} aria-label={title} className={`overflow-hidden rounded-3xl border ${tone} shadow-sm`}>
@@ -121,7 +122,7 @@ function OutboxSection({ id, title, subtitle, tone, rows, workload, emptyMessage
           </thead>
           <tbody>
             {rows.length === 0 ? <tr><td className="px-4 py-6 text-slate-500" colSpan={6}><span role="status">{listIncomplete ? 'Urvalet av outbox-poster är ofullständigt.' : emptyMessage}</span></td></tr> : null}
-            {rows.map((row) => <OutboxRow key={text(row.id)} row={row} />)}
+            {rows.map((row) => <OutboxRow key={text(row.id)} row={row} possiblyDelivered={possiblyDelivered} />)}
           </tbody>
         </table>
       </div>
@@ -178,6 +179,9 @@ export default async function EdielOutboxPage() {
     if (!visible.has(row.id) && (typeof row.id !== 'string' || !reconciliationIds.has(row.id))) visible.set(row.id, row)
   }
   const recentItems = Array.from(visible.values())
+  // NY.03: en misslyckad, blockerad eller sänd rad vars fil kan ha lämnat oss länkas till försökssidan.
+  const possiblyDelivered = await readPossiblyDelivered({ companyId: companyScope.companyId, outboxIds: recentItems.flatMap(row =>
+    typeof row.id === 'string' && typeof row.current_send_attempt_id === 'string' && ['failed', 'blocked', 'sent'].includes(String(row.status)) ? [row.id] : []) })
   const productionReady = workload.production.ready.count
   const testReady = workload.test.ready.count
   const readyCount = productionReady === null || testReady === null ? null : productionReady + testReady
@@ -247,6 +251,8 @@ export default async function EdielOutboxPage() {
           )}
         </section>
 
+        {possiblyDelivered === null ? <p role="status" className="text-sm">Det kunde inte läsas vilka sändningar som kan ha lämnat oss. Länkar till deras sändningsförsök kan saknas.</p> : null}
+
         {dashboard.warnings.length > 0 ? (
           <section className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-950">
             {dashboard.warnings.join(' · ')}
@@ -267,6 +273,7 @@ export default async function EdielOutboxPage() {
           subtitle="Produktionsskick är låst tills send-guard passerar (företagsscope, produktions-route, produktions-avsändare, produktionsgodkännande, certifikat). Send-guardens orsak visas i felkolumnen. Produktionsgodkännande sker på route-readiness, inte här."
           tone="border-amber-200 bg-amber-50/40"
           rows={productionItems}
+          possiblyDelivered={possiblyDelivered}
           workload={workload.production}
         />
 
@@ -275,6 +282,7 @@ export default async function EdielOutboxPage() {
           subtitle="Testskick använder enbart test-route och test-avsändare och kräver aldrig produktionsgodkännande."
           tone="border-sky-200 bg-sky-50/40"
           rows={testItems}
+          possiblyDelivered={possiblyDelivered}
           workload={workload.test}
         />
 

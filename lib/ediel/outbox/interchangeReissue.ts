@@ -2,8 +2,9 @@
 // En omsänd överföring ska ha en ny unik referens i UNB/0020 och samma i
 // UNZ/0020; en återanvänd referens ger negativt CONTRL hos mottagaren
 // (T 24.A r7 s. 24). Köbara lägen för operatörens omsändning är blocked,
-// failed och delivery_uncertain.
-export const REQUEUEABLE_OUTBOUND_STATUSES = ['blocked', 'failed', 'delivery_uncertain'] as const
+// failed, sent och delivery_uncertain.
+/** NY.03: 'sent' prövas av databasen, som kräver motpartens besked att filen saknas och inget svar. */
+export const REQUEUEABLE_OUTBOUND_STATUSES = ['blocked', 'failed', 'sent', 'delivery_uncertain'] as const
 export type RequeueableOutboundStatus = typeof REQUEUEABLE_OUTBOUND_STATUSES[number]
 
 export function isRequeueableOutboundStatus(status: unknown): status is RequeueableOutboundStatus {
