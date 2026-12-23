@@ -125,6 +125,8 @@ export async function findOrCreateSwitchOutbound(params: {
   forceCreateNewAttempt?: boolean
   environment?: EdielEnvironment | null
   failOnMissingEnvironment?: boolean
+  /** Prövas bara när ett nytt utskick ska skapas, innan något skrivs eller ett äldre försök avbryts. */
+  beforeCreate?: () => Promise<void>
 }) {
   if (!params.forceCreateNewAttempt) {
     const existing = await findOpenOutboundBySource({
@@ -142,7 +144,9 @@ export async function findOrCreateSwitchOutbound(params: {
       }
       return existing
     }
-  } else {
+  }
+  await params.beforeCreate?.()
+  if (params.forceCreateNewAttempt) {
     await cancelSupplierSwitchOutboundAttemptsForReplacement({
       actorUserId: params.actorUserId,
       sourceId: params.switchRequestId,

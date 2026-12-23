@@ -1,6 +1,7 @@
 import SupplierSwitchBusinessView, { SupplierSwitchRetryFields, supplierSwitchRequestTypeLabel } from '@/components/admin/customers/SupplierSwitchBusinessView'
 import { canPresentAdminAction, canPresentAdminLink } from '@/lib/admin/actionPresentation'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
+import PrepareZ03Form from '@/components/admin/customers/PrepareZ03Form'
 import PrepareSwitchOutboundForm from '@/components/admin/customers/PrepareSwitchOutboundForm'
 import CustomerName from '@/components/admin/CustomerName'
 import Link from 'next/link'
@@ -39,7 +40,6 @@ import {
  validateSupplierSwitchBeforeProcessingAction,
 } from '@/app/admin/operations/actions'
 import {
- prepareSwitchZ03Action,
  prepareSwitchZ05Action,
  prepareSwitchZ09Action,
  sendEdielMessageAction,
@@ -888,7 +888,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  </p>
 
  <div className="mt-5 grid gap-4 md:grid-cols-3">
- <form action={prepareSwitchZ03Action} className="rounded-2xl border border-slate-200 bg-white p-4 ">
+ <PrepareZ03Form className="rounded-2xl border border-slate-200 bg-white p-4 ">
  <input type="hidden" name="switchRequestId" value={request.id} />
  <input type="hidden" name="forceRegenerate" value="true" />
  <div className="text-sm font-semibold text-slate-900 ">Förbered Z03</div>
@@ -901,7 +901,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  <button className="mt-4 w-full rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white ">
  Förbered Z03
  </button>
- </form>
+ </PrepareZ03Form>
 
  <form action={prepareSwitchZ05Action} className="rounded-2xl border border-slate-200 bg-white p-4 ">
  <input type="hidden" name="switchRequestId" value={request.id} />

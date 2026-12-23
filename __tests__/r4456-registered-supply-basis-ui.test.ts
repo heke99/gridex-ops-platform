@@ -251,6 +251,13 @@ describe('återkallelse av kunduppgifter', () => {
     expect(await page({ replacedFrom: '2026-12-31T23:00:00+00:00' })).toContain('Ersätts av en senare godkänd version från och med 2027-01-01.')
     expect(await page()).not.toContain('Ersätts av')
   })
+  it('sidan visar att uppgiften slutar gälla när en senare version är återkallad, utan att lova en ersättning', async () => {
+    const text = await page({ stoppedFrom: '2026-12-31T23:00:00+00:00' })
+    expect(text).toContain('Gäller inte från och med 2027-01-01: en senare version är återkallad.')
+    expect(text).not.toContain('Ersätts av')
+    expect(await page()).not.toContain('Gäller inte från')
+    expect(await page({ status: 'revoked', stoppedFrom: '2026-12-31T23:00:00+00:00' })).not.toContain('Gäller inte från')
+  })
   it('skickar uppgiften och skälet och går tillbaka till uppgiften', async () => {
     io.revoke.mockResolvedValue({ status: 'revoked', artifactId: id(7) })
     await expect(revokeCustomerMasterdataAction(form({ artifactId: id(7), reason: ' Fel adress ', companyId: id(99) }))).rejects.toThrow(new Error(`redirect:/admin/ediel/contract-originals?artifactId=${id(7)}`))

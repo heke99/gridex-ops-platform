@@ -1,11 +1,20 @@
 // r4456: PB.03, NY.53, NY.63
 // Två personer beslutar samtidigt på en riktig databas med riktiga inloggningar: högst en version av
-// kunduppgifterna gäller, och en återkallelse låter aldrig en äldre version börja gälla. Inget sänds.
+// kunduppgifterna gäller, och en återkallelse låter aldrig en äldre version börja gälla. Ett redan sänt Z03
+// går att återta hela vägen från handläggarens begäran, även när uppgifterna har rättats eller återkallats.
+// E-postservern är ersatt; inget lämnar provet.
+import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
+const smtp = vi.hoisted(() => vi.fn())
+vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: smtp }) } }))
 import { decisionUser } from './helpers/ediel-decision-original-native-fixture'
-import { seedNormalSwitchNativeFixture, futureNativeSupplyDate, nativeSql as sql, literal } from './helpers/ediel-normal-switch-native-fixture'
+import { seedNormalSwitchNativeFixture, futureNativeSupplyDate, nativeSql as sql, literal, type NormalSwitchStageNativeFixture } from './helpers/ediel-normal-switch-native-fixture'
 import { supabaseService } from '@/lib/supabase/service'
+import { getEdielMessageById } from '@/lib/ediel/db'
+import { prepareAndQueueEdielZ03 } from '@/lib/ediel/flows/prodatSwitch'
+import { prepareAndQueueSwitchCancellation } from '@/lib/ediel/flows/prodatSwitchCancellation'
+import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport'
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/customer-notifications/notificationOrchestrator', () => ({ enqueueCustomerLifecycleNotification: async () => null }))
@@ -14,8 +23,10 @@ vi.mock('@/lib/website/customerApplicationWorkflowBridge', () => ({ transitionCo
 const permissions = ['communication.read', 'communication.write', 'customers.read', 'customers.write', 'contracts.read', 'contracts.write', 'metering.read', 'metering.write', 'ediel.source.review']
 type Archived = { artifactId: string; sourceHash: string; agreementHash: string; claimsHash: string }
 
-it('samtidiga granskningar och återkallelser ger högst en gällande version', async () => {
-  const f = await seedNormalSwitchNativeFixture()
+type Fixture = Awaited<ReturnType<typeof seedNormalSwitchNativeFixture>> | NormalSwitchStageNativeFixture
+
+/** Tre handläggare i bolaget som registrerar, godkänner och återkallar kunduppgifter ur fixturens avtal. */
+async function handlers(f: Fixture) {
   const password = randomUUID() + 'Aa1!'
   const [uploader, reviewer, second] = [await decisionUser(f.companyId, permissions, password), await decisionUser(f.companyId, permissions, password), await decisionUser(f.companyId, permissions, password)]
   const document = sql<{ bucket: string; path: string }>(`SELECT jsonb_build_object('bucket',storage_bucket,'path',storage_path) FROM public.customer_contract_documents
@@ -25,10 +36,6 @@ it('samtidiga granskningar och återkallelser ger högst en gällande version', 
   const pdf = Buffer.from(await stored.data!.arrayBuffer())
   // Fixturens egen uppgift är den äldre version som aldrig får börja gälla igen.
   const seeded = sql<{ identity: unknown; masterdata: Record<string, unknown> }>(`SELECT jsonb_build_object('identity',customer_identity,'masterdata',end_user_masterdata) FROM gridex_customer_masterdata.signed_declarations WHERE company_id=${literal(f.companyId)}`)
-  const sent = () => sql(`SELECT jsonb_agg(jsonb_build_object('id',id,'payload',raw_payload,'hash',immutable_payload_hash) ORDER BY id) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND direction='outbound'`)
-  const before = sent()
-  expect(before).toHaveLength(1)
-
   const archive = async (street: string) => {
     const claims = { customerIdentity: seeded.identity, endUserMasterdata: { ...seeded.masterdata, streetParts: [street] }, sourceReference: 'Syntetiskt avtal', sourceVersion: street, validFrom: '2026-02-01T00:00:00+01:00', validTo: null }
     const packet = { format: 'ediel_contract_registered_source_v1', kind: 'masterdata_declaration', environment: 'test', contractId: f.contractId, agreementHash: createHash('sha256').update(pdf).digest('hex'), claims }
@@ -48,11 +55,22 @@ it('samtidiga granskningar och återkallelser ger högst en gällande version', 
     const result = await supabaseService.rpc('ediel_revoke_customer_masterdata_source_v1', { p_company_id: f.companyId, p_actor_user_id: reviewer.id, p_artifact_id: a.artifactId, p_reason: 'Syntetisk återkallelse' })
     return result.error?.message ?? String(result.data.status)
   }
+  const prepare = () => supabaseService.rpc('ediel_prepare_customer_masterdata_v1', { p_company_id: f.companyId, p_customer_id: f.customerId, p_actor_user_id: uploader.id, p_as_of: `${futureNativeSupplyDate()}T00:00:00+01:00`, p_environment: 'test' })
   const applies = async () => {
-    const result = await supabaseService.rpc('ediel_prepare_customer_masterdata_v1', { p_company_id: f.companyId, p_customer_id: f.customerId, p_actor_user_id: uploader.id, p_as_of: `${futureNativeSupplyDate()}T00:00:00+01:00`, p_environment: 'test' })
+    const result = await prepare()
     expect(result.error).toBeNull()
     return result.data.status === 'authorized' ? result.data.endUserMasterdata.streetParts[0] as string : (result.data.missing as string[]).join()
   }
+  return { archive, approve, revoke, prepare, applies, reviewer, second }
+}
+
+it('samtidiga granskningar och återkallelser ger högst en gällande version', async () => {
+  const f = await seedNormalSwitchNativeFixture()
+  const { archive, approve, revoke, applies, reviewer, second } = await handlers(f)
+  const sent = () => sql(`SELECT jsonb_agg(jsonb_build_object('id',id,'payload',raw_payload,'hash',immutable_payload_hash) ORDER BY id) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND direction='outbound'`)
+  const before = sent()
+  expect(before).toHaveLength(1)
+
   const latest = () => sql<string>(`SELECT to_jsonb(end_user_masterdata#>>'{streetParts,0}') FROM gridex_customer_masterdata.signed_declarations WHERE company_id=${literal(f.companyId)} ORDER BY valid_from DESC,approved_at DESC LIMIT 1`)
 
   let current = await applies()
@@ -78,4 +96,79 @@ it('samtidiga granskningar och återkallelser ger högst en gällande version', 
     expect(await applies()).toBe(settled.street)
   }
   expect(sent()).toEqual(before)
+})
+
+afterEach(() => { vi.unstubAllEnvs() })
+/** E-postservern tar emot allt, utan att något skickas. */
+function mail(email = 'recipient@example.invalid') {
+  for (const [key, value] of Object.entries({ EDIEL_SHARED_MAILBOX_ADDRESS: 'synthetic@example.invalid', EDIEL_APP_DKIM_ENABLED: 'false', EMAIL_PROVIDER: 'resend', EDIEL_SMTP_FROM: 'synthetic@example.invalid',
+    EDIEL_SMTP_USER: 'synthetic@example.invalid', EDIEL_SMTP_PASS: 'synthetic-only', EDIEL_EMAIL_PROVIDER: 'strato' })) vi.stubEnv(key, value)
+  smtp.mockImplementation(async () => ({ accepted: [email], rejected: [], messageId: randomUUID(), response: '250 synthetic accepted' }))
+}
+/** Ett leverantörsbyte vars Z03 bygger på en registrerad och godkänd uppgift som går att återkalla. */
+async function switchWithApprovedSource() {
+  mail()
+  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, requestedStartDate: futureNativeSupplyDate(20), provider: mail })
+  const people = await handlers(f)
+  const source = await people.archive('Testgatan 1')
+  expect(await people.approve(people.reviewer, source)).toBe('authorized')
+  const queued = await prepareAndQueueEdielZ03({ actorUserId: f.actorUserId, switchRequestId: f.switchId, communicationRouteId: f.routeId, environment: 'test' })
+  const send = async (id: string) => sendEdielMessageViaSmtp((await getEdielMessageById(id))!, { actorUserId: f.actorUserId, smtpMimeMode: 'nodemailer-attachment' })
+  return { f, ...people, source, queued, send }
+}
+const correct = async (c: Awaited<ReturnType<typeof switchWithApprovedSource>>) => { expect(await c.approve(c.second, await c.archive('Rättgatan 2'))).toBe('authorized') }
+const withdraw = async (c: Awaited<ReturnType<typeof switchWithApprovedSource>>) => { expect(await c.revoke(c.source)).toBe('revoked') }
+
+it.each([['rättats', correct, 'Rättgatan 2'], ['återkallats', withdraw, 'registered_masterdata_revoked']] as const)('ett sänt Z03 går att återta och sända när uppgifterna har %s efteråt', async (_, change, now) => {
+  const c = await switchWithApprovedSource()
+  await c.send(c.queued.id)
+  const original = (await getEdielMessageById(c.queued.id))!
+  expect(original.status).toBe('sent')
+  await change(c)
+  expect(await c.applies()).toBe(now)
+  const result = await prepareAndQueueSwitchCancellation({ companyId: c.f.companyId, switchRequestId: c.f.switchId, actorUserId: c.f.actorUserId, preferredRouteId: c.f.routeId, environment: 'test' })
+  expect(result.status).toBe('queued')
+  if (!('message' in result)) throw Error('z03c_message_required')
+  const customer = (raw: string) => raw.split("'").filter(segment => segment.startsWith('NAD+UD'))
+  expect(customer(result.message.raw_payload!)).toEqual(customer(original.raw_payload!))
+  expect(customer(result.message.raw_payload!).join()).toContain('Testgatan 1')
+  expect(result.message).toMatchObject({ company_id: c.f.companyId, message_code: 'Z03', original_message_id: original.id })
+  await c.send(result.message.id)
+  expect((await getEdielMessageById(result.message.id))!.status).toBe('sent')
+  expect((await getEdielMessageById(original.id))!.raw_payload).toBe(original.raw_payload)
+})
+
+it.each([['rättats', correct], ['återkallats', withdraw]] as const)('ett Z03 som inte är sänt stoppas när uppgifterna har %s', async (_, change) => {
+  const c = await switchWithApprovedSource()
+  smtp.mockClear()
+  await change(c)
+  await expect(c.send(c.queued.id)).rejects.toThrow(/customer_masterdata|registered_masterdata/)
+  expect(smtp).not.toHaveBeenCalled()
+  expect((await getEdielMessageById(c.queued.id))!.status).not.toBe('sent')
+})
+
+it('en förberedelse och en återkallelse som möts väntar på varandra utan att låsa sig', async () => {
+  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true })
+  const { archive, approve, revoke, prepare, reviewer } = await handlers(f)
+  const source = await archive('Testgatan 1')
+  expect(await approve(reviewer, source)).toBe('authorized')
+  const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+  // En tredje anslutning håller kunden, så att förberedelsen stannar mitt i medan återkallelsen börjar.
+  const holder = spawn('psql', ['postgresql://postgres:postgres@127.0.0.1:54322/postgres', '-XAtq', '-v', 'ON_ERROR_STOP=1'])
+  const released = new Promise(resolve => holder.on('close', resolve))
+  holder.stdin.write(`BEGIN; SELECT 'held' FROM public.customers WHERE id=${literal(f.customerId)} AND company_id=${literal(f.companyId)} FOR UPDATE;\n`)
+  await new Promise<void>(resolve => holder.stdout.on('data', data => { if (String(data).includes('held')) resolve() }))
+  const waiting = () => sql<number>(`SELECT to_jsonb(count(*)) FROM pg_stat_activity WHERE wait_event_type='Lock' AND datname=current_database()`)
+  const until = async (count: number) => { for (let n = 0; n < 40 && waiting() < count; n++) await pause(50); expect(waiting()).toBeGreaterThanOrEqual(count) }
+  const prepared = Promise.resolve(prepare())
+  await until(1)
+  const revoked = revoke(source)
+  await until(2)
+  holder.stdin.end('COMMIT;\n')
+  expect(await released).toBe(0)
+  const [first, second] = await Promise.all([prepared, revoked])
+  expect(first.error).toBeNull()
+  expect(first.data).toMatchObject({ status: 'authorized', endUserMasterdata: { streetParts: ['Testgatan 1'] } })
+  expect(second).toBe('revoked')
+  expect((await prepare()).data).toMatchObject({ status: 'held' })
 })

@@ -30,7 +30,7 @@ const TEXT: Record<string, string> = {
   unique_authentic_new_agreement_requested_method_declaration: 'Begärd mätmetod enligt kundens avtal är inte registrerad och godkänd.',
   current_unpurged_signed_method_declaration: 'Den godkända mätmetoden gäller inte längre. Kontrollera avtalet, nätägaren och balansansvarig och registrera uppgiften på nytt.',
   registered_masterdata_revoked: 'Kunduppgifterna ur avtalet är återkallade. Registrera rätt uppgifter på nytt och låt en annan person godkänna.',
-  same_authentic_signed_masterdata_customer_contract: 'De godkända kunduppgifterna gäller ett avtal som har ändrats eller upphört. Registrera kundens uppgifter ur det nya avtalet och låt en annan person godkänna.',
+  same_authentic_signed_masterdata_customer_contract: 'De godkända kunduppgifterna gäller ett avtal som har ändrats eller upphört. Registrera kundens uppgifter ur det avtal som gäller och låt en annan person godkänna.',
   current_unpurged_signed_masterdata_originals: 'De godkända kunduppgifterna gäller inte nu. Kontrollera avtalet, nätägaren, balansansvarig och granskarens behörighet, eller registrera uppgifterna på nytt.',
   unique_owned_registered_customer_address: 'Kunden har flera registrerade adresser som gäller samtidigt. Avsluta den som är fel.',
   source_qualified_customer_identity_registered_address_at_requested_time: 'Kundens namn, person- eller organisationsnummer eller adress är inte styrkt för datumet. Registrera kundens uppgifter ur avtalet och låt en annan person godkänna.',

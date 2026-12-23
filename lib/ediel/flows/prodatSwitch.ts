@@ -1,3 +1,4 @@
+import { assertSwitchBasisAvailable } from '@/lib/ediel/production/switchBasisPreflight'
 import { assertZ03ContractStart } from '@/lib/ediel/production/z03StartAuthority'
 import { randomInt } from 'node:crypto'
 import { assertSwitchRouteOwner } from '../prodat/legalReceiver'
@@ -246,6 +247,10 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     externalReference,
     forceCreateNewAttempt,
     environment:routeContext.environment,failOnMissingEnvironment:true,
+    beforeCreate: () => assertSwitchBasisAvailable({
+      companyId, contractId, customerId: switchRequest.customer_id, siteId: switchRequest.site_id, meteringPointId: switchRequest.metering_point_id,
+      actorUserId, environment: routeContext.environment, requestedStartDate: switchRequest.requested_start_date,
+    }),
     payload: {
       edielCode: 'Z03',
       transactionSubtype: subtype,
