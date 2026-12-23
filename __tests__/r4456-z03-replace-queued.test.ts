@@ -155,6 +155,13 @@ describe('kommandot som tar bort ett osänt Z03 ur ärendet', () => {
     expect(await statuses()).toMatchObject({ prod_message: 'queued', prod_request: 'waiting_attention', prod_outbox: 'queued' })
   })
 
+  it('ärendets Z03 i den andra miljön lämnas även när dess utskick inte längre är öppet', async () => {
+    await tamper(`update public.outbound_requests set status = 'cancelled' where id = $1`, [REQUEST])
+    const before = await snapshot()
+    expect(await must(release({ p_environment: 'production' }))).toEqual({ status: 'kept', reason: 'other_environment' })
+    expect(await snapshot()).toEqual(before)
+  })
+
   it('ett öppet utskick i den andra miljön stoppar försöket även när ärendet saknar Z03', async () => {
     await tamper(`update public.supplier_switch_requests set outbound_z03_message_id = null where id = $1`, [SWITCH])
     await tamper(`update public.outbound_requests set status = case when id = $1 then 'cancelled' else 'queued' end where source_id = $2`, [REQUEST, SWITCH])
