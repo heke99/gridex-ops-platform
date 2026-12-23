@@ -1,5 +1,5 @@
 // masterplan: AT-Z02L-SUPPLIER, AT-Z02LK-SUPPLIER
-// r4456: GR.06, R5.22
+// r4456: GR.06, GR.08, GR.15, GR.20, R5.22
 // Component integration only. Readonly RPC/catalog rows are finite ports;
 // parser, policy, field diagnostics, rulebook and canonical runtime stay real.
 import {createHash} from 'node:crypto'
@@ -139,6 +139,43 @@ it.each([
  const issues=fields(f,context)
  if(invalid)expectGreyNote(issues,'229',{code:'PRODAT_RECEIVED_Z02_END_USER_ADDRESS_FORMAT_INVALID',prodatDiagnostic:expect.objectContaining({errorKind:'invalid'})})
  else expect(issues.filter(i=>i.blocking)).toEqual([])
+})
+// The country is the last element of NAD+UD (316) and of NAD+IT (237).
+function countryFixture(party:'UD'|'IT'|'IV',ending:string,siteCountry?:string){
+ const f=fixture(),before=f.message.raw_payload!
+ const changed=party==='IV'?before.replace("'NAD+IT+",`'NAD+IV+${user}::SVK++Payer+Street+City++12345${ending}'NAD+IT+`)
+  .replace(/'UNT\+(\d+)\+/,(_,count:string)=>`'UNT+${Number(count)+1}+`)
+  :before.replace(new RegExp(`('NAD\\+${party}\\+[^']*\\+12345)\\+SE'`),(_,start:string)=>`${start}${ending}'`)
+ if(ending!=='+SE'||party==='IV')expect(changed).not.toBe(before)
+ f.message.raw_payload=changed;f.message.immutable_payload_hash=hash(changed)
+ f.proof.sourceRawPayload=changed;f.proof.sourcePayloadHash=hash(changed)
+ if(siteCountry!==undefined)Object.assign(f.proof.site,{country:siteCountry})
+ return f
+}
+const COUNTRY_DIFFERS='PRODAT_RECEIVED_Z02_COUNTRY_DIFFERS'
+it.each((['UD','IT'] as const).flatMap(party=>[['missing',''],['empty','+'],['blank','+ '],['blank with a tab','+ \t'],['released blank','+? '],['another','+NO']]
+ .map(([form,ending])=>[party==='UD'?'316':'237',form,party,ending] as const)))('field %s %s is an internal note next to a positive answer',async(field,form,party,ending)=>{
+ const decision=await resolveCanonicalRuntimeDecisionWithRegistry(countryFixture(party,ending).message,{actorUserId:id(10)})
+ expectGreyNote(decision.issues,field,form==='another'?{code:COUNTRY_DIFFERS,prodatDiagnostic:expect.objectContaining({errorKind:'invalid'})}:{prodatDiagnostic:expect.objectContaining({errorKind:'missing'})})
+ expect(decision.issues.filter(issue=>issue.code===COUNTRY_DIFFERS)).toHaveLength(form==='another'?1:0)
+ expect(decision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'accepted'})
+ expect(decision.responsePlan.find(plan=>plan.family==='APERAK')).toMatchObject({outcome:'positive'})
+})
+it('compares the country of the installation with the site, and says nothing when they agree or none is known',async()=>{
+ const codes=async(f:ReturnType<typeof fixture>)=>fields(f,await f.context()).filter(issue=>issue.code===COUNTRY_DIFFERS).map(issue=>[issue.severity,issue.blocking,issue.fieldPath])
+ expect(await codes(countryFixture('IT','+se'))).toEqual([])
+ expect(await codes(countryFixture('IT','+NO','NO'))).toEqual([])
+ expect(await codes(countryFixture('IT','+SE','NO'))).toEqual([['warning',false,'NAD+IT/3207']])
+ expect(await codes(countryFixture('IT','+NO','unknown'))).toEqual([])
+ // The end user is compared with our own Z01, not with the installation.
+ expect(await codes(countryFixture('UD','+SE','SE'))).toEqual([])
+ expect(await codes(countryFixture('UD','+NO','NO'))).toEqual([['warning',false,'NAD+IT/3207'],['warning',false,'NAD+UD/3207']])
+})
+it.each([['blank','+ '],['with a trailing blank','+SE '],['correct','+SE']])('an invoicee country that is %s never stops the answer',async(_form,ending)=>{
+ const decision=await resolveCanonicalRuntimeDecisionWithRegistry(countryFixture('IV',ending).message,{actorUserId:id(10)})
+ expect(decision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'accepted'})
+ expect(decision.issues.filter(issue=>issue.severity==='error')).toEqual([])
+ expect(decision.responsePlan.find(plan=>plan.family==='APERAK')).toMatchObject({outcome:'positive'})
 })
 it('a retained prior READ token cannot supply D229 after the current executor is denied',async()=>{
  const f=fixture(['229']),context=await f.context();expect(context).toBeDefined()

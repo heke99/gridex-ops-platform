@@ -1307,13 +1307,18 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
   })
 
   it.each([
-    ['316', 'UD', 'empty', "+'", true], ['316', 'UD', 'blank', "+ '", true], ['316', 'UD', 'of another country', "+NO'", false],
-    ['237', 'IT', 'missing', "'", true], ['237', 'IT', 'blank', "+ '", true], ['237', 'IT', 'of another country', "+NO'", false],
+    ['316', 'UD', 'empty', "+'", true], ['316', 'UD', 'blank', "+ '", true], ['316', 'UD', 'blank with a tab', "+\t'", true], ['316', 'UD', 'of another country', "+NO'", true],
+    ['237', 'IT', 'missing', "'", true], ['237', 'IT', 'blank', "+ '", true], ['237', 'IT', 'released blank', "+? '", true], ['237', 'IT', 'of another country', "+NO'", true],
+    ['318', 'IV', 'blank', "+12345+ '", false], ['253', 'IV', 'blank', "+ '", false],
   ] as const)('own Z02 with field %s (NAD+%s) %s is applied like a complete reply', async (field, party, _form, ending, noted) => {
     const { f, original } = await sent(variant), complete = reply(f, original)
-    const segment = complete.match(new RegExp(`NAD\\+${party}\\+[^']*\\+SE'`))?.[0]
+    const segment = complete.match(new RegExp(`NAD\\+${party === 'IV' ? 'IT' : party}\\+[^']*\\+SE'`))?.[0]
     expect(segment, complete).toBeDefined()
-    const rawPayload = complete.replace(segment!, segment!.replace(/\+SE'$/, ending))
+    // A Z02 has no invoicee group of its own. One that is sent anyway may never stop it.
+    const rawPayload = party === 'IV'
+      ? complete.replace(segment!, `NAD+IV+199001011234::SVK++Payer+Street+City+${ending}${segment}`)
+        .replace(/'UNT\+(\d+)\+/, (_, count: string) => `'UNT+${Number(count) + 1}+`)
+      : complete.replace(segment!, segment!.replace(/\+SE'$/, ending))
     expect(rawPayload).not.toBe(complete)
     const sealed = frozen(original.originalZ01.id), nonActivation = supply(f)
     const received = await receiveZ01SupplierReply(f, rawPayload)
@@ -1327,7 +1332,7 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
     // The installation country is only traced on the job; a different one never stops the reply.
     expect(sql<unknown>(`SELECT result->'z02_payload_validation'->'installation_country' FROM public.customer_operation_jobs
       WHERE company_id=${literal(f.companyId)} AND job_type='apply_inbound_grid_owner_response'
-        AND payload->>'ediel_message_id'=${literal(received.id)}`)).toBe(field === '316' ? 'SE' : noted ? null : 'NO')
+        AND payload->>'ediel_message_id'=${literal(received.id)}`)).toBe(field !== '237' ? 'SE' : ending === "+NO'" ? 'NO' : null)
     expect(supply(f)).toEqual(nonActivation); expect(frozen(original.originalZ01.id)).toEqual(sealed)
     await physicalReplies(f, original, received)
   })
