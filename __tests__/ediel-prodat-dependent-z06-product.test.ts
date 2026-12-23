@@ -1,3 +1,4 @@
+// r4456: GR.15
 import {qualifyDateEventTestRow} from './fixtures/prodat-date-events'
 import {evaluateEdielProductionSendLock} from '@/lib/ediel/core/productionGuards'
 import { ud, udInvoiceeFact, udAddressFact } from './fixtures/prodat-ud'
@@ -151,7 +152,9 @@ for (const alphabet of alphabets) for (const scope of ['payload','all','dependen
         expect(errors.length).toBeGreaterThan(0); expect(errors.some(issue => issue.description.includes(`${pair[1]} / ${pair[3]}`))).toBe(true)
       }
       expect(check([line('1','A','1'),...reason(),line('2','A','2'),...reason('E34'),...product()],alphabet,scope).length).toBeGreaterThan(0)
-      expect(check([line('1','A','1'),...reason(),...product(),line('2','A','3'),...reason()],alphabet,scope).length).toBeGreaterThan(0)
+      expect(check([line('1','A','1'),...reason(),...product(),line('3','A','2'),...reason()],alphabet,scope).length).toBeGreaterThan(0)
+      // r4456 GR.15: a wrong register number (258) does not split one identified object.
+      expect(check([line('1','A','1'),...reason(),...product(),line('2','A','3')],alphabet,scope)).toEqual([])
     })
     it('derives market from the actual UNB, never an EL snapshot or product presence', () => {
       for (const reference of ['27-DDQ-PRODAT','23-DDQ-UTILTS','','INVALID']) {

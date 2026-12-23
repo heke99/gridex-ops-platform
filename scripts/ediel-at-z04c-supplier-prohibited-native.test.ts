@@ -1,3 +1,4 @@
+// r4456: GR.20, R5.22
 // AT-Z04C-SUPPLIER prohibited effects on a genuinely received DDQ Z04/Z24.
 // Constructed tenant/market/mail inputs and one SMTP provider double; public
 // intake, canonical runtime, native owners and ACK producers are real. Untagged
@@ -27,6 +28,7 @@ import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactToken
 import { evaluateProdatTransactionReason } from '@/lib/ediel/prodat/prodatTransactionReason'
 import { isQualifiedProdatApplicationError } from '@/lib/ediel/prodat/prodatDiagnosticProjection'
 import type { EdielMessageRow } from '@/lib/ediel/types'
+import { expectGreyNote, expectStoredGreyNote } from '../__tests__/helpers/greyNote'
 
 type Fixture = Awaited<ReturnType<typeof seedNormalSwitchNativeFixture>>
 type Period = { id: string; company_id: string; customer_id: string; metering_point_id: string; status: string;
@@ -252,7 +254,28 @@ describe('actual native received Z04C prohibited effects', () => {
     expect(switchState(f)).toMatchObject({ status: 'cancelled_before_start', inbound: first.id })
   }, 180000)
 
-  it.each(['226', '260', '223', '210', '227', '228', '232', '231', '316', '233', '234', '262'])('holds individually omitted required Z04C field %s with its actual national diagnostic', async fieldNumber => {
+  it('cancels the own start on a Z04C without the grey field 316 and keeps an internal note (GR.20)', async () => {
+    const f = await seed(), { period } = await confirmed(f)
+    const c = await receiveProdat(f, z04c(f, wire => {
+      const parsed = tokenizeEdifact(wire), separator = parsed.una.dataElementSeparator
+      const user = parsed.segments.filter(segment => segment.tag === 'NAD' && segmentComposite(segment, 1, parsed.una)[0] === 'UD')
+      expect(user).toHaveLength(1)
+      const children = user[0].raw.split(separator)
+      expect(children[9]).toBeTruthy()
+      children[9] = ''
+      return wire.replace(user[0].raw, children.join(separator))
+    }), 'C')
+    expectGreyNote((await resolveCanonicalRuntimeDecisionWithRegistry(c, { actorUserId: f.actorUserId })).issues, '316')
+    await process(f, c)
+    expectStoredGreyNote((await getEdielMessageById(c.id))!.validation_report, '316')
+    expect(periods(f)).toHaveLength(1)
+    expect(periods(f)[0]).toMatchObject({ id: period.id, status: 'cancelled', metadata: { startCancellationSource: c.id } })
+    expect(switchState(f)).toMatchObject({ status: 'cancelled_before_start', inbound: c.id })
+    expect(ownTransitions(f, c.id)).toBe(1)
+    expect(refusal(f, c.id).replies).toEqual([['APERAK', 'positive'], ['CONTRL', 'positive']])
+  }, 180000)
+
+  it.each(['226', '260', '223', '210', '227', '228', '232', '231', '233', '234', '262'])('holds individually omitted required Z04C field %s with its actual national diagnostic', async fieldNumber => {
     const f = await seed(); await confirmed(f)
     const before = business(f)
     const wire = z04c(f, wire => {
@@ -274,7 +297,7 @@ describe('actual native received Z04C prohibited effects', () => {
       const qualifier = ['233', '234'].includes(fieldNumber) ? 'IT' : fieldNumber === '262' ? 'Z02' : 'UD'
       const party = parsed.segments.find(segment => segment.tag === 'NAD' && segmentComposite(segment, 1, parsed.una)[0] === qualifier)
       expect(party).toBeDefined()
-      const element = ({ '227': 2, '228': 4, '232': 6, '231': 8, '316': 9, '233': 2, '234': 5, '262': 2 } as Record<string, number>)[fieldNumber]
+      const element = ({ '227': 2, '228': 4, '232': 6, '231': 8, '233': 2, '234': 5, '262': 2 } as Record<string, number>)[fieldNumber]
       // The synthetic NADs contain no released separators; keep every other child.
       const children = party!.raw.split(parsed.una.dataElementSeparator)
       expect(children[element]).toBeTruthy()

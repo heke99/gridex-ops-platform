@@ -1,5 +1,7 @@
 // masterplan: SC-029
+// r4456: GR.15, R5.22
 import {expectOwnReferencePair} from './helpers/p16bHold'
+import {expectGreyNote} from './helpers/greyNote'
 import {guideOrderedFixtureRaw as raw} from './helpers/prodatGuideOrderedFixture'
 import {beforeEach,it,expect,vi} from 'vitest'
 import {line,qty,common,characteristic,type Parts} from './fixtures/prodat-register'
@@ -121,6 +123,15 @@ it('rejects an explicitly gas volume unit on the electricity PRODAT field 213',a
  await run()
  expectHeldOwnField('213','735123456789012345','42')
 })
+// r4456 GR.15: field 258 is grey. This case used to require 42/258; it is now an internal note.
+it('notes a malformed Z10 object register without rejecting the message',()=>{
+ const rows=z10(),index=rows.findIndex(item=>item[0]==='LIN')
+ rows[index]=['LIN','1','',['735123456789012345','','','9'],['1','1']];rows.push(['LIN','2','',['735123456789012345','','','9'],['1','1']])
+ const decision=resolveCanonicalRuntimeDecision(source(raw(rows,'Z10'),'Z10'))
+ expect(decision).toMatchObject({applicationDecision:'accepted',prodatRegisterValidation:{objects:[{registers:[{lineNumber:'1'},{lineNumber:'2'}]}]}})
+ expect(decision.responsePlan.find(plan=>plan.family==='APERAK')).toMatchObject({outcome:'positive'})
+ expectGreyNote(decision.issues,'258')
+})
 it('keeps the electricity QTY+31 without an optional unit eligible for the existing positive path',()=>{
  const parts=z04TwoObjects()
  const second=parts.findIndex(part=>part[0]==='LIN'&&part[1]==='2')
@@ -131,21 +142,22 @@ it('keeps the electricity QTY+31 without an optional unit eligible for the exist
 })
 for(const [name,invalid,field] of [
  ['global LIN',z10().map(item=>item[0]==='LIN'?['LIN','2',...item.slice(2)]:item),'314'],
- ['object register',(()=>{const rows=z10();const i=rows.findIndex(item=>item[0]==='LIN');rows[i]=['LIN','1','',['735123456789012345','','','9'],['1','1']];rows.push(['LIN','2','',['735123456789012345','','','9'],['1','1']]);return rows})(),'258'],
-] as const)it(`retains malformed ${name} diagnosis while the real source-qualified case writer holds`,async()=>{
+] as const)it(`answers malformed ${name} for the whole message before the real case writer (R5.22)`,async()=>{
  state.realRegisterConsumer=true
  state.message={...state.message,...source(raw(invalid,'Z10'),'Z10')}
  const decision=resolveCanonicalRuntimeDecision(state.message)
  expect(decision).toMatchObject({applicationDecision:'rejected',prodatRegisterValidation:{objects:[{disposition:'rejected'}]}})
  expect(decision.responsePlan).toContainEqual(expect.objectContaining({family:'APERAK',outcome:'negative'}))
- await expect(run()).rejects.toThrow('structural_apply_complete_own_application_required')
+ // R5.22: the reception ends with the answer. The case writer is never reached, so nothing throws.
+ await run()
  expect(state.message.validation_report).toMatchObject({applicationDecision:'rejected'})
  expect(retainedErrors()).toContainEqual(expect.objectContaining({fieldCode:field,ercCode:'42'}))
  const wire=state.drafts.map(d=>d.rawPayload).join('')
  expect(wire).not.toContain('ERC+100::260')
- // P16B resolved: field 314's own ERC renders with Z07+LI; others stay unqualified.
- if(field==='314')expectOwnReferencePair(state.drafts.filter(d=>d.messageFamily==='APERAK').map(d=>String(d.rawPayload)))
- else{expect(state.drafts.filter(d=>d.messageFamily==='APERAK')).toEqual([]);expect(state.events.some(event=>String(event.message).includes('aperak_prodat_requested_scope_unqualified'))).toBe(true)}
+ // P16B resolved: field 314's own ERC renders with Z07+LI.
+ const answers=state.drafts.filter(d=>d.messageFamily==='APERAK').map(d=>String(d.rawPayload))
+ expect(answers).toHaveLength(1);expect(answers[0]).toContain('BGM+++27');expect(answers[0]).toContain('ERC+42::260')
+ expectOwnReferencePair(answers)
  expect(state.effects).toEqual([])
 })
 it('holds an own QTY31/213 omission before the case writer without an invented positive response',async()=>{

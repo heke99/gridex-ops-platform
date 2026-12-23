@@ -1,10 +1,13 @@
-// Finite H258 rejection-only regression. Real canonical syntax, physical
+// r4456: GR.15, R5.22
+// Field 258 is grey: a wrong register number in Z04H is an internal note and never an
+// APERAK. These tests used to require 42/258 through a protected rejection. They now
+// require the same outcome as a healthy second register, plus the note. The protected
+// reader itself is unchanged and keeps its tenant, actor and source refusals.
+// Finite H258 regression. Real canonical syntax, physical
 // register validators, fresh actor/source/legal/catalog decoders and public
 // receiver execute. Database transport is declared and the canonical writer
 // refuses persistence: no ledger, private prepare receipt or business authority is seeded.
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
-import {readFileSync} from 'node:fs'
-import {PGlite} from '@electric-sql/pglite'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {ownerId,ownerRows,ownerSource,ownerRulePack} from './helpers/sourceOwnerFixtures'
 import {withProdatFixtureInsertContext} from './helpers/prodatInboundSourceFixture'
@@ -12,7 +15,11 @@ import {tokenizeEdifact,segmentComposite} from '@/lib/ediel/core/edifactTokenize
 import {validateEdifactSyntax} from '@/lib/ediel/core/syntaxValidator'
 import {resolveCanonicalRuntimeDecisionWithRegistry,readReceivedCanonicalProdatResponseValidation,
  readReceivedCanonicalProdatApplicationObjects,readReceivedCanonicalProdatSourceFunction} from '@/lib/ediel/core/runtimeDecision'
-import {prodatAckObjectScopes} from '@/lib/ediel/prodat/prodatAckMessageFunction'
+import {prodatAckObjectScopes,resolveProdatAckMessageFunction} from '@/lib/ediel/prodat/prodatAckMessageFunction'
+import {projectProdatDiagnostics} from '@/lib/ediel/prodat/prodatDiagnosticProjection'
+import {canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodatFaltPlacering'
+import {validateFieldMatrixPayload} from '@/lib/ediel/rulebook/fieldMatrix'
+import {expectGreyNote} from './helpers/greyNote'
 import {prepareSourceAckDraft} from '@/lib/ediel/ack/prepareSourceAckDraft'
 import {processInboundEdielMessage} from '@/lib/ediel/flows/inboundProcessing'
 import {evidenceHash} from '@/lib/ediel/utilts/durableSourceDiscovery'
@@ -148,48 +155,62 @@ function qualified(){
    identifiers:io.rows.tenant_actor_identifiers,roles:io.rows.tenant_actor_roles,transportRelation:null,transportIdentifiers:null}}
 }
 
+/** The same qualified source with a correct second register number. */
+function healthy(){
+ const {legal,registry}=io
+ setSource(withProdatFixtureInsertContext({...io.source,raw_payload:io.source.raw_payload!.replace(':::9+1:\'',':::9+1:2\'')}))
+ expect(io.source.raw_payload).toContain(':::9+1:2\'')
+ io.legal=legal;io.registry=registry
+}
+const outcome=(decision:Awaited<ReturnType<typeof resolveCanonicalRuntimeDecisionWithRegistry>>)=>({policy:decision.policy,
+ syntax:decision.syntaxDecision,application:decision.applicationDecision,functional:decision.functionalDecision,
+ disposition:decision.prodatProcessingDisposition,plan:decision.responsePlan,blocking:decision.issues.filter(issue=>issue.severity==='error')})
+/** The error the old flow sent, rebuilt from the unfiltered field matrix. */
+function sent258(){
+ const wire=tokenizeEdifact(io.source.raw_payload!)
+ const errors=projectProdatDiagnostics(validateFieldMatrixPayload({family:'PRODAT',code:'Z04',direction:'inbound',mode:'parse',
+  rawSegments:wire.segments.map(row=>row.raw),una:wire.una},canonicalProdat26AFieldRules('Z04').filter(rule=>rule.fieldNumber==='258'))).applicationErrors
+ expect(errors.length).toBeGreaterThan(0)
+ return errors
+}
+function expectNoResponseAuthority(decision:Awaited<ReturnType<typeof resolveCanonicalRuntimeDecisionWithRegistry>>){
+ expect(errors258(decision)).toEqual([])
+ expect(readReceivedCanonicalProdatResponseValidation(decision,io.source)).toBeNull()
+ expect(readReceivedCanonicalProdatApplicationObjects(decision,io.source)).toBeNull()
+ expect(readReceivedCanonicalProdatSourceFunction(decision,io.source)).toBeNull()
+}
 beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-09-30T13:00:00Z'));qualified()})
 afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks()})
 const errors258=(decision:Awaited<ReturnType<typeof resolveCanonicalRuntimeDecisionWithRegistry>>)=>
  decision.responsePlan.filter(plan=>plan.family==='APERAK'&&plan.outcome==='negative').flatMap(plan=>plan.applicationErrors??[]).filter(error=>error.fieldCode==='258')
-it('actorless H observation keeps the actual malformed second-register258 and prospective negative plan without a response capability',async()=>{
+it.each([['no actor',undefined],['the qualified actor',actor]])('a wrong second register number gives %s the healthy outcome plus an internal note',async(_name,actorUserId)=>{
+ const options=actorUserId?{actorUserId}:undefined
  expect(validateEdifactSyntax(io.source).ok).toBe(true)
- const before=structuredClone(io.source),decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source)
- expect(decision.issues).toEqual(expect.arrayContaining([expect.objectContaining({prodatDiagnostic:expect.objectContaining({kind:'field',fieldNumber:'258'})})]))
+ const before=structuredClone(io.source),decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source,options)
+ expectGreyNote(decision.issues,'258')
+ expect(decision.issues.filter(issue=>issue.prodatDiagnostic?.kind==='field'&&issue.prodatDiagnostic.fieldNumber==='258')
+  .every(issue=>issue.prodatDiagnostic?.kind==='field'&&issue.prodatDiagnostic.occurrence.lineIndex===1)).toBe(true)
  expect(decision.applicationDecision).not.toBe('accepted');expect(decision.policy).toBeNull()
- expect(errors258(decision).length).toBeGreaterThan(0)
- expect(errors258(decision).every(error=>error.prodatFieldDiagnostic?.kind==='field'&&error.prodatFieldDiagnostic.occurrence.lineIndex===1)).toBe(true)
- expect(readReceivedCanonicalProdatResponseValidation(decision,io.source)).toBeNull()
- expect(readReceivedCanonicalProdatApplicationObjects(decision,io.source)).toBeNull()
- expect(readReceivedCanonicalProdatSourceFunction(decision,io.source)).toBeNull()
+ expectNoResponseAuthority(decision)
+ expect(hasReceivedZ04HRegisterRejection(decision,io.source)).toBe(false)
  expect(buildReceivedSourceValidationEvidence({original:io.source,validated:io.source,resolvedCompanyId:company,decision})?.prodatResponseValidation).toBeUndefined()
- expect(io.calls.some(call=>call.name==='gridex_actor_has_company_permission')).toBe(false)
+ // No rejection, so none of its private reads.
+ expect(io.calls.map(call=>call.name)).toEqual(['ediel_read_prodat_bilateral_source_capability_v1'])
  expect(io.writes).toEqual([]);expect(io.source).toEqual(before)
+ healthy()
+ expect(outcome(decision)).toEqual(outcome(await resolveCanonicalRuntimeDecisionWithRegistry(io.source,options)))
 })
-it('genuine actor-qualified H rejection yields only rejected register and negative response facets',async()=>{
- const decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source,{actorUserId:actor})
- expect(errors258(decision).length).toBeGreaterThan(0)
- expect(decision).toMatchObject({policy:null,syntaxDecision:'accepted',applicationDecision:'rejected',functionalDecision:'not_applicable'})
- expect(decision.prodatRegisterValidation?.objects).toEqual(expect.arrayContaining([expect.objectContaining({disposition:'rejected'})]))
- const facet=readReceivedCanonicalProdatResponseValidation(decision,io.source)
- expect(facet?.responses).toEqual(expect.arrayContaining([expect.objectContaining({fieldCode:'258',ercCode:'42'})]))
- expect(facet?.responses.some(response=>response.ercCode==='100')).toBe(false)
- const evidence=buildReceivedSourceValidationEvidence({original:io.source,validated:io.source,resolvedCompanyId:company,decision})
- expect(evidence?.prodatResponseValidation).toEqual(facet)
- expect(evidence?.prodatObjectValidation).toBeUndefined();expect(evidence?.prodatApplicationValidation).toBeUndefined()
- expect(evidence?.prodatSourceFunctionValidation).toBeUndefined()
-})
-it('public actor-qualified receiver attempts the real rejected canonical writer and halts on refusal without business/status/ACK writes',async()=>{
- const before=structuredClone({source:io.source,graphs:io.rows})
+it('public receiver records the held source without a rejection, an ACK or business writes',async()=>{
+ const graphs=structuredClone(io.rows)
  const error=await processInboundEdielMessage({actorUserId:actor,edielMessageId:io.source.id}).catch(error=>error)
- expect(error?.message).toBe('prodat_canonical_source_validation_unconfirmed')
+ // The declared first status write ends the run, exactly as for a healthy second register.
+ expect(error?.message).toBe('DECLARED_FIRST_STATUS_BOUNDARY_NO_PERSISTENCE')
  const writes=io.writes.filter(write=>write.port==='gridex_record_prodat_source_validation_v6')
  expect(writes).toHaveLength(1)
- const value=writes[0].value
- expect(JSON.parse(String(value.p_facts_text))).toMatchObject({applicationDecision:'rejected',functionalDecision:'not_applicable'})
- expect(JSON.parse(String(value.p_response_facts_text)).responses).toEqual(expect.arrayContaining([expect.objectContaining({fieldCode:'258'})]))
- expect(value.p_object_facts_text).toBeNull();expect(value.p_application_facts_text).toBeNull();expect(value.p_source_function_facts_text).toBeNull()
- expect(io.status).toBeNull();expect({source:io.source,graphs:io.rows}).toEqual(before)
+ const facts=String(writes[0].value.p_facts_text)
+ expect(JSON.parse(facts)).toMatchObject({applicationDecision:'manual_review',functionalDecision:'not_applicable'})
+ for(const key of ['p_response_facts_text','p_object_facts_text','p_application_facts_text','p_source_function_facts_text'])expect(writes[0].value[key]).toBeNull()
+ expect(io.rows).toEqual(graphs)
 })
 it('healthy second register never borrows the rejection-only H route when positive bilateral grounds are absent',async()=>{
  const healthy=message(true),raw=tokenizeEdifact(healthy.raw_payload!).segments.map(segment=>segment.raw)
@@ -210,20 +231,15 @@ it.each(['copy','wrong actor','expired','changed source'] as const)('the fresh H
  expect(readReceivedZ04HRegisterWitness(candidate,source,adverse==='wrong actor'?foreign:actor)).toBeNull()
  expect(io.writes).toEqual([])
 })
-it('copied or changed decisions and consumed structural proofs cannot acquire an H258 owner',async()=>{
+it('no decision, original or copied, can acquire an H258 owner and a token is redeemed once',async()=>{
  const decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source,{actorUserId:actor})
- expect(hasReceivedZ04HRegisterRejection(decision,io.source,actor)).toBe(true)
- expect(hasReceivedZ04HRegisterRejection(decision,io.source,foreign)).toBe(false)
- const copy=structuredClone(decision)
- expect(readReceivedCanonicalProdatResponseValidation(copy,io.source)).toBeNull()
- const token=await loadReceivedZ04HRegisterRejection(io.source,actor)
- expect(ownReceivedZ04HRegisterRejection(copy,io.source,actor,token!)).toBe(false)
- expect(readReceivedZ04HRegisterWitness(token!,io.source,actor)).toBeNull()
- const later=await loadReceivedZ04HRegisterRejection(io.source,actor)
- expect(ownReceivedZ04HRegisterRejection(decision,io.source,actor,later!)).toBe(false)
- decision.responsePlan[decision.responsePlan.length-1].outcome='positive'
- expect(hasReceivedZ04HRegisterRejection(decision,io.source,actor)).toBe(false)
- expect(readReceivedCanonicalProdatResponseValidation(decision,io.source)).toBeNull()
+ for(const candidate of [decision,structuredClone(decision)]){
+  const token=await loadReceivedZ04HRegisterRejection(io.source,actor)
+  expect(ownReceivedZ04HRegisterRejection(candidate,io.source,actor,token!)).toBe(false)
+  expect(readReceivedZ04HRegisterWitness(token!,io.source,actor)).toBeNull()
+  expect(hasReceivedZ04HRegisterRejection(candidate,io.source,actor)).toBe(false)
+  expect(readReceivedCanonicalProdatResponseValidation(candidate,io.source)).toBeNull()
+ }
  expect(io.writes).toEqual([])
 })
 it.each([
@@ -252,39 +268,6 @@ it.each(wireChanges)('physical %s cannot borrow the exact second258 rejection',(
  expect(observeReceivedZ04HRegister({rawSegments:wire.segments.map(row=>row.raw),una:wire.una})).toEqual([])
  expect(io.writes).toEqual([])
 })
-it('the actual captured SQL response validator accepts only the real negative facet, without a ledger or prepare receipt',async()=>{
- const decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source,{actorUserId:actor})
- const evidence=buildReceivedSourceValidationEvidence({original:io.source,validated:io.source,resolvedCompanyId:company,decision})
- expect(evidence?.prodatResponseValidation).toBeDefined()
- const schema=readFileSync('supabase/schema.sql','utf8')
- const captured=(name:string)=>{
-  const start=schema.indexOf('CREATE FUNCTION '+name+'(')
-  if(start<0)throw Error('ACTUAL_CAPTURED_FUNCTION_REQUIRED:'+name)
-  const rest=schema.slice(start),tag=/\bAS (\$[a-zA-Z0-9_]*\$)/.exec(rest)
-  if(!tag)throw Error('ACTUAL_CAPTURED_FUNCTION_BODY_REQUIRED:'+name)
-  const end=rest.indexOf(tag[1]+';',tag.index+tag[0].length)
-  if(end<0)throw Error('ACTUAL_CAPTURED_FUNCTION_END_REQUIRED:'+name)
-  return rest.slice(0,end+tag[1].length+1)
- }
- // Only genuine pure SQL lexer/validator bodies run here. No accepted source,
- // canonical ledger, current roles or native ACK prepare is declared or seeded.
- const db=new PGlite()
- try{
-  await db.exec('CREATE SCHEMA gridex_utilts_binding;CREATE SCHEMA gridex_received_sources;')
-  await db.exec(captured('gridex_utilts_binding.wire_tokens_v1'))
-  await db.exec(captured('gridex_received_sources.validate_prodat_responses_v1'))
-  const accepts=async(raw:string,facts:string,facet:unknown)=>(await db.query<{accepted:boolean}>(
-   'SELECT gridex_received_sources.validate_prodat_responses_v1($1,$2::jsonb,$3::jsonb) AS accepted',[raw,facts,JSON.stringify(facet)])).rows[0].accepted
-  expect(await accepts(io.source.raw_payload!,evidence!.factsText,evidence!.prodatResponseValidation)).toBe(true)
-  const positive=structuredClone(evidence!.prodatResponseValidation!)
-  positive.objects[0].outcome='positive';positive.responses[0].ercCode='100'
-  expect(await accepts(io.source.raw_payload!,evidence!.factsText,positive)).toBe(false)
-  expect(await accepts(io.source.raw_payload!+' ',evidence!.factsText,evidence!.prodatResponseValidation)).toBe(false)
-  const facts=JSON.parse(evidence!.factsText);facts.registerValidation.owner='CALLER_REGISTER'
-  expect(await accepts(io.source.raw_payload!,JSON.stringify(facts),evidence!.prodatResponseValidation)).toBe(false)
-  expect(io.writes).toEqual([])
- }finally{await db.close()}
-},30000)
 const adverseReads:readonly [string,()=>void][]=[
  ['missing protected original',()=>{io.rows.ediel_messages=[]}],
  ['different protected raw/hash',()=>{io.rows.ediel_messages[0].raw_payload=String(io.rows.ediel_messages[0].raw_payload)+' '}],
@@ -312,26 +295,18 @@ const adverseReads:readonly [string,()=>void][]=[
  ['missing execution membership',()=>{io.rows.company_memberships=[]}],
  ['revoked execution permission',()=>{io.permission=false}],
 ]
-it.each(adverseReads)('unqualified %s cannot own a rejection response or positive/full facet',async(_name,change)=>{
+it.each(adverseReads)('unqualified %s refuses the protected H258 READ and adds no response authority',async(_name,change)=>{
  change();const before=structuredClone({source:io.source,graphs:io.rows})
- // Current execution denials retain their actual security taxonomy, stronger
- // than a missing/unknown authority hold. Collect once only to observe writes.
+ const denied=_name==='missing execution membership'||_name==='revoked execution permission'
  let failure:unknown
- const decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source,{actorUserId:actor}).catch(error=>{failure=error;return null})
- if(_name==='missing execution membership'||_name==='revoked execution permission'){
-  if(decision){
-   expect(readReceivedCanonicalProdatResponseValidation(decision,io.source)).toBeNull()
-   expect(readReceivedCanonicalProdatApplicationObjects(decision,io.source)).toBeNull()
-   expect(readReceivedCanonicalProdatSourceFunction(decision,io.source)).toBeNull()
-   expect(decision.applicationDecision).not.toBe('accepted');expect(decision.functionalDecision).not.toBe('accepted')
-  }
-  expect(io.writes).toEqual([]);expect({source:io.source,graphs:io.rows}).toEqual(before)
+ const token=await loadReceivedZ04HRegisterRejection(io.source,actor).catch(error=>{failure=error;return null})
+ expect(token).toBeNull()
+ if(denied){
   expect(failure).toBeInstanceOf(EdielExecutionFailure)
   expect(failure).toMatchObject({disposition:{kind:'security_quarantine',code:_name==='missing execution membership'?'EDIEL_TENANT_ACTOR_FORBIDDEN':'EDIEL_TENANT_PERMISSION_FORBIDDEN'},
    message:_name==='missing execution membership'?'ediel_tenant_actor_forbidden':'ediel_tenant_permission_forbidden'})
-  expect(decision).toBeNull();return
- }
- // A prior early policy hold cannot credit the new reader's protection.
+ }else expect(failure).toBeUndefined()
+ // A prior early policy hold cannot credit the reader's protection.
  const legalReadRequired=['missing protected legal receipt','foreign legal company','wrong legal environment','wrong born legal receiver',
   'different protected receipt clock','missing born edition','malformed born edition','wrong born physical projection',
   'protected legal READ refusal','elapsed protected READ deadline']
@@ -339,13 +314,10 @@ it.each(adverseReads)('unqualified %s cannot own a rejection response or positiv
   'mismatched named rule-pack hash','expired named catalogue window','named catalogue READ refusal']
  if(legalReadRequired.includes(_name)||registryReadRequired.includes(_name))expect.soft(io.calls.some(call=>call.name==='ediel_require_inbound_legal_context_v1')).toBe(true)
  if(registryReadRequired.includes(_name))expect.soft(io.calls.some(call=>call.name==='resolve_canonical_ediel_rule_pack_with_witness_v1')).toBe(true)
- expect(failure).toBeUndefined();expect(decision).not.toBeNull()
- if(!decision)throw Error('EXPECTED_ACTUAL_HELD_DECISION')
+ const decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source,{actorUserId:actor})
  expect(decision.policy).toBeNull();expect(decision.applicationDecision).not.toBe('accepted')
  expect(decision.functionalDecision).not.toBe('accepted')
- expect(readReceivedCanonicalProdatResponseValidation(decision,io.source)).toBeNull()
- expect(readReceivedCanonicalProdatApplicationObjects(decision,io.source)).toBeNull()
- expect(readReceivedCanonicalProdatSourceFunction(decision,io.source)).toBeNull()
+ expectNoResponseAuthority(decision)
  expect(io.writes).toEqual([]);expect({source:io.source,graphs:io.rows}).toEqual(before)
 })
 it('malformed international grammar reaches no rejection authority reads',async()=>{
@@ -364,40 +336,18 @@ it.each(wireChanges.filter(([name])=>!['wrong code','wrong reason'].includes(nam
  expect(io.writes).toEqual([])
 })
 
-it('actual operational mapper selects the genuine first ACK object for its source-qualified second258 without inheriting register authority',async()=>{
- const decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source,{actorUserId:actor}),wire=tokenizeEdifact(io.source.raw_payload!)
- const errors=errors258(decision),first=wire.segments.find(row=>row.tag==='LIN')!
- expect(errors.length).toBeGreaterThan(0)
- expect(errors.every(error=>error.prodatFieldDiagnostic?.kind==='field'&&error.prodatFieldDiagnostic.occurrence.registerPosition===2)).toBe(true)
- expect(prodatAckObjectScopes({sourceWire:wire,messageCode:'Z04',outcome:'negative',applicationErrors:errors})).toEqual([
-  {objectId:'735123456789012345',identityAgency:'9',firstLineIndex:first.index,lineItemReference:'CASE-1'},
- ])
+it('ACK preparation refuses a caller-supplied 258 rejection before any protected write',async()=>{
+ await expect(prepareSourceAckDraft({actorUserId:actor,sourceMessage:io.source,ackFamily:'APERAK',outcome:'negative',applicationErrors:sent258()}))
+  .rejects.toThrow('aperak_prodat_grey_field_rejection_forbidden')
  expect(io.writes).toEqual([])
 })
-it('actual ACK preparation reads protected existing scopes then renders the exact negative258 draft without a write or invented receipt',async()=>{
- const decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source,{actorUserId:actor})
- const prepared=await prepareSourceAckDraft({actorUserId:actor,sourceMessage:io.source,ackFamily:'APERAK',outcome:'negative',applicationErrors:errors258(decision)})
- expect(prepared.kind).toBe('draft')
- if(prepared.kind!=='draft')throw Error('EXPECTED_FRESH_FINITE_DRAFT')
- expect(prepared.draft).toMatchObject({direction:'outbound',messageFamily:'APERAK',environment:'test'})
- const wire=tokenizeEdifact(prepared.draft.rawPayload!),bgm=wire.segments.find(row=>row.tag==='BGM')!
- expect(segmentComposite(bgm,3,wire.una)[0]).toBe('34')
- expect(wire.segments.some(row=>row.tag==='ERC'&&segmentComposite(row,1,wire.una)[0]==='42')).toBe(true)
- expect(wire.segments.some(row=>row.tag==='FTX'&&segmentComposite(row,3,wire.una)[0]==='258')).toBe(true)
- expect(io.calls.filter(call=>call.name==='gridex_read_outbound_acks_for_source_v2').length).toBeGreaterThan(0)
- expect(io.writes).toEqual([])
+it.each([['the exact source',(raw:string)=>raw],...wireChanges] as const)('the ACK owner refuses a 258 rejection on %s',(_name,change)=>{
+ const applicationErrors=sent258(),sourceWire=tokenizeEdifact(change(io.source.raw_payload!))
+ expect(()=>resolveProdatAckMessageFunction({sourceWire,hasProdatWire:true,messageCode:'Z04',outcome:'negative',applicationErrors}))
+  .toThrow('aperak_prodat_grey_field_rejection_forbidden')
 })
-
-it.each(wireChanges.filter(([name])=>name!=='valid second'))('actual negative mapper refuses borrowed H258 scope on %s source',async(_name,change)=>{
- const decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source,{actorUserId:actor})
- const sourceWire=tokenizeEdifact(change(io.source.raw_payload!))
- expect(()=>prodatAckObjectScopes({sourceWire,messageCode:'Z04',outcome:'negative',applicationErrors:errors258(decision)}))
-  .toThrow('aperak_prodat_requested_scope_unqualified')
- expect(io.writes).toEqual([])
-})
-it.each(['erc','field','text','national-text','physical-coordinate'] as const)('actual negative mapper refuses %s substitution on genuine H258 source',async(change)=>{
- const decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source,{actorUserId:actor})
- const applicationErrors=structuredClone(errors258(decision)),error=applicationErrors[0]
+it.each(['erc','field','text','national-text','physical-coordinate'] as const)('the negative mapper refuses %s substitution on a genuine 258 finding',change=>{
+ const applicationErrors=structuredClone(sent258()),error=applicationErrors[0]
  if(change==='erc')error.ercCode='100'
  if(change==='field')error.fieldCode='209'
  if(change==='text')error.text+=' forged'
@@ -405,52 +355,31 @@ it.each(['erc','field','text','national-text','physical-coordinate'] as const)('
  if(change==='physical-coordinate')error.prodatOccurrence!.registerPosition=1
  expect(()=>prodatAckObjectScopes({sourceWire:tokenizeEdifact(io.source.raw_payload!),messageCode:'Z04',outcome:'negative',applicationErrors}))
   .toThrow('aperak_prodat_requested_scope_unqualified')
- expect(io.writes).toEqual([])
 })
-it('actual positive selected scope retains invalid register chain refusal',()=>{
- const sourceWire=tokenizeEdifact(io.source.raw_payload!),first=sourceWire.segments.find(row=>row.tag==='LIN')!
- expect(()=>prodatAckObjectScopes({sourceWire,messageCode:'Z04',outcome:'positive',prodatAcknowledgementLineIndices:[first.index]}))
-  .toThrow('aperak_prodat_selected_scope_invalid')
- expect(io.writes).toEqual([])
-})
-
-it.each([undefined,[]])('actual negative H258 mapper refuses empty application errors %s',applicationErrors=>{
- expect(()=>prodatAckObjectScopes({sourceWire:tokenizeEdifact(io.source.raw_payload!),messageCode:'Z04',outcome:'negative',applicationErrors}))
-  .toThrow('aperak_prodat_requested_scope_unqualified')
- expect(io.writes).toEqual([])
-})
-it('actual negative mapper refuses unrelated physical raw substitution with preserved coarse coordinates',async()=>{
- const decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source,{actorUserId:actor})
- const sourceWire=tokenizeEdifact(io.source.raw_payload!.replace('LIN+2++735123456789012345:::9+1:', 'LIN+2++735123456789012345:::9+2:'))
- expect(()=>prodatAckObjectScopes({sourceWire,messageCode:'Z04',outcome:'negative',applicationErrors:errors258(decision)}))
-  .toThrow('aperak_prodat_requested_scope_unqualified')
- expect(io.writes).toEqual([])
+it('a positive answer can name the object although its second register number is wrong, but not when 314 is broken',()=>{
+ const scopes=(raw:string)=>{const sourceWire=tokenizeEdifact(raw),first=sourceWire.segments.find(row=>row.tag==='LIN')!
+  return prodatAckObjectScopes({sourceWire,messageCode:'Z04',outcome:'positive',prodatAcknowledgementLineIndices:[first.index]})}
+ expect(scopes(io.source.raw_payload!)).toEqual([expect.objectContaining({objectId:'735123456789012345',identityAgency:'9',lineItemReference:'CASE-1'})])
+ expect(()=>scopes(io.source.raw_payload!.replace('LIN+2++','LIN+3++'))).toThrow('aperak_prodat_selected_scope_invalid')
 })
 
-it('ordinary positive capability refusal must not bypass the actor-qualified physical H258 negative owner',async()=>{
- io.bilateralError={code:'P0001',message:'ediel_historical_rule_pack_basis_unavailable'}
- const decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source,{actorUserId:actor})
- expect(io.calls.some(call=>call.name==='ediel_read_prodat_bilateral_source_capability_v1')).toBe(true)
- expect(io.calls.some(call=>call.name==='ediel_require_inbound_legal_context_v1')).toBe(true)
- expect(decision).toMatchObject({policy:null,syntaxDecision:'accepted',applicationDecision:'rejected',functionalDecision:'not_applicable'})
- const facet=readReceivedCanonicalProdatResponseValidation(decision,io.source)
- expect(facet?.responses).toEqual(expect.arrayContaining([expect.objectContaining({fieldCode:'258',ercCode:'42'})]))
- expect(readReceivedCanonicalProdatApplicationObjects(decision,io.source)).toBeNull()
- expect(readReceivedCanonicalProdatSourceFunction(decision,io.source)).toBeNull()
+it.each([['no actor',undefined],['the qualified actor',actor]])('a capability refusal leaves %s the healthy hold plus the note, without private reads',async(_name,actorUserId)=>{
+ const options=actorUserId?{actorUserId}:undefined
+ const refusal={code:'P0001',message:'ediel_historical_rule_pack_basis_unavailable'}
+ io.bilateralError=refusal
+ const decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source,options)
+ expectGreyNote(decision.issues,'258');expectNoResponseAuthority(decision)
+ expect(io.calls.map(call=>call.name)).toEqual(['ediel_read_prodat_bilateral_source_capability_v1'])
  expect(io.writes).toEqual([])
+ healthy();io.bilateralError=refusal
+ expect(outcome(decision)).toEqual(outcome(await resolveCanonicalRuntimeDecisionWithRegistry(io.source,options)))
 })
-it('ordinary positive capability refusal still reaches the actual H258 canonical writer before any public effects',async()=>{
+it('a capability refusal never records a 258 response in the canonical writer',async()=>{
  io.bilateralError={code:'P0001',message:'ediel_historical_rule_pack_basis_unavailable'}
- const error=await processInboundEdielMessage({actorUserId:actor,edielMessageId:io.source.id}).catch(error=>error)
- expect(error?.message).toBe('prodat_canonical_source_validation_unconfirmed')
+ await processInboundEdielMessage({actorUserId:actor,edielMessageId:io.source.id}).catch(()=>null)
  const writes=io.writes.filter(write=>write.port==='gridex_record_prodat_source_validation_v6')
  expect(writes).toHaveLength(1)
- expect(JSON.parse(String(writes[0].value.p_response_facts_text)).responses)
-  .toEqual(expect.arrayContaining([expect.objectContaining({fieldCode:'258',ercCode:'42'})]))
- expect(writes[0].value.p_object_facts_text).toBeNull()
- expect(writes[0].value.p_application_facts_text).toBeNull()
- expect(writes[0].value.p_source_function_facts_text).toBeNull()
- expect(io.status).toBeNull()
+ for(const key of ['p_response_facts_text','p_object_facts_text','p_application_facts_text','p_source_function_facts_text'])expect(writes[0].value[key]).toBeNull()
 })
 it('positive capability security quarantine must throw before all H258 negative authority reads',async()=>{
  const error=new EdielExecutionFailure({kind:'security_quarantine',code:'DECLARED_SECURITY_STOP'},'DECLARED_SECURITY_STOP')
@@ -470,16 +399,6 @@ it.each(wireChanges)('ordinary positive capability refusal retains the pre-exist
  expect(io.writes).toEqual([])
 })
 
-it('ordinary positive capability refusal leaves actorless H258 observation prospective with no private reads or facet',async()=>{
- io.bilateralError={code:'P0001',message:'ediel_historical_rule_pack_basis_unavailable'}
- const decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source)
- expect(errors258(decision).length).toBeGreaterThan(0)
- expect(readReceivedCanonicalProdatResponseValidation(decision,io.source)).toBeNull()
- expect(readReceivedCanonicalProdatApplicationObjects(decision,io.source)).toBeNull()
- expect(readReceivedCanonicalProdatSourceFunction(decision,io.source)).toBeNull()
- expect(io.calls.map(call=>call.name)).toEqual(['ediel_read_prodat_bilateral_source_capability_v1'])
- expect(io.writes).toEqual([])
-})
 it.each(adverseReads.filter(([name])=>['missing protected original','wrong born legal receiver','missing named catalogue row'].includes(name)))
  ('ordinary positive capability refusal does not replace %s proof with negative authority',async(_name,change)=>{
   io.bilateralError={code:'P0001',message:'ediel_historical_rule_pack_basis_unavailable'}
@@ -491,10 +410,11 @@ it.each(adverseReads.filter(([name])=>['missing protected original','wrong born 
   expect(decision.policy).toBeNull();expect(decision.applicationDecision).not.toBe('accepted')
   expect(io.writes).toEqual([])
  })
-it('ordinary positive capability refusal does not bypass actual rejection actor quarantine',async()=>{
+it('a denied actor gets no response authority and no private legal read',async()=>{
  io.bilateralError={code:'P0001',message:'ediel_historical_rule_pack_basis_unavailable'}
  io.permission=false
- await expect(resolveCanonicalRuntimeDecisionWithRegistry(io.source,{actorUserId:actor}))
+ expectNoResponseAuthority(await resolveCanonicalRuntimeDecisionWithRegistry(io.source,{actorUserId:actor}))
+ await expect(loadReceivedZ04HRegisterRejection(io.source,actor))
   .rejects.toMatchObject({disposition:{kind:'security_quarantine',code:'EDIEL_TENANT_PERMISSION_FORBIDDEN'}})
  expect(io.calls.some(call=>call.name==='ediel_require_inbound_legal_context_v1')).toBe(false)
  expect(io.writes).toEqual([])
