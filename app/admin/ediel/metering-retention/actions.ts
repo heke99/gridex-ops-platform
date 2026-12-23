@@ -20,6 +20,7 @@ export async function saveFiscalYearEndAction(form: FormData): Promise<void> {
     const remove = form.get('intent') === 'remove'
     if (!remove && (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))) throw new MeteringRetentionError('company_fiscal_year_end_invalid')
     await setFiscalYearEnd({ companyId: selected.companyId, actorUserId: userId, fiscalYearEnd: remove ? null : String(value) })
+    if (remove) query = 'ok=removed'
   } catch (error) {
     query = `error=${error instanceof Error && error.message === 'Forbidden' ? 'company_fiscal_year_end_forbidden' : retentionErrorCode(error)}`
   }

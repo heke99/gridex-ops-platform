@@ -42,6 +42,10 @@ beforeAll(async () => {
       await db.query(`insert into public.normalized_metering_values(id,company_id,customer_id,metering_point_id,period_start,period_end,quantity_kwh,source_type,source_message_id)
         values($1,$2,$3,$4,'2027-02-28T23:00:00Z','2027-03-31T22:00:00Z',4711.5,'ediel',$5)`, [uid(n + 4), company, uid(n), uid(n + 1), uid(n + 3)])
     }
+    // Fler anläggningar än en sida rymmer, i eget bolag.
+    await db.query(`insert into public.metering_points(id,company_id,customer_id,site_id,metering_point_id) select gen_random_uuid(),$1,$2,$3,'7359990000000300'||lpad(n::text,2,'0') from generate_series(1,11) n`, [BETA, uid(30), uid(32)])
+    await db.query(`insert into public.normalized_metering_values(id,company_id,customer_id,metering_point_id,period_start,period_end,quantity_kwh,source_type)
+      select gen_random_uuid(),company_id,customer_id,id,'2027-02-28T23:00:00Z','2027-03-31T22:00:00Z',4711.5,'ediel' from public.metering_points where metering_point_id like '7359990000000300%'`)
     await db.exec('set session_replication_role = origin')
     // Schemaexporten har ändringen eller inte. Grundraderna ingår aldrig i den.
     const [{ exported }] = (await db.query<{ exported: boolean }>(`select to_regclass('public.company_fiscal_year_ends') is not null exported`)).rows
@@ -74,11 +78,23 @@ describe('sidan Lagringstid för mätvärden', { timeout: 60_000 }, () => {
     expect(due).toContain('Får gallras')
     expect(due).toContain('72 månader')
     expect(due).toContain('84 månader')
+    expect(due).toMatch(/energitjänsteföretag, eller i okänd roll, får inte gallras före [^<]*2029/)
     expect(early).toContain(RETENTION_REASONS.within_retention_period)
     expect(early).not.toContain('Får gallras')
     for (const html of [due, early]) expect(html).not.toMatch(/4711|Testkund Hemlig/)
     expect(due).not.toContain(POINT_BETA)
     expect(await page(FOREIGN, BETA, { day: '2034-01-01' })).not.toContain(POINT_ALFA)
+  })
+
+  it('bläddrar till nästa anläggningar med länken, för samma dag', async () => {
+    const first = await page(FOREIGN, BETA, { day: '2034-01-01' }), href = /href="([^"]+)"[^>]*>Visa fler anläggningar/.exec(first)?.[1]
+    expect(href).toBeDefined()
+    const next = Object.fromEntries(new URLSearchParams(href!.replaceAll('&amp;', '&').split('?')[1]))
+    expect(next.day).toBe('2034-01-01')
+    const second = await page(FOREIGN, BETA, next), shown = (html: string) => [...new Set(html.match(/73599900\d{10}/g))]
+    expect(shown(first)).toHaveLength(10)
+    expect([...shown(first), ...shown(second)].sort()).toEqual([POINT_BETA, ...Array.from({ length: 11 }, (_, i) => `7359990000000300${String(i + 1).padStart(2, '0')}`)].sort())
+    expect(second).not.toContain('Visa fler anläggningar')
   })
 
   it('stoppar den som inte får läsa mätvärden', async () => {
@@ -90,7 +106,9 @@ describe('sidan Lagringstid för mätvärden', { timeout: 60_000 }, () => {
     expect(await save(STAFF, ALFA, { fiscal_year_end: '2027-04-30', intent: 'save' })).toBe(OK)
     expect(await page(STAFF, ALFA)).toContain('Räkenskapsåret slutar')
     expect(await page(FOREIGN, BETA)).toContain('Räkenskapsårets slut är inte angivet')
-    expect(await save(STAFF, ALFA, { intent: 'remove' })).toBe(OK)
+    expect(await save(STAFF, ALFA, { intent: 'remove' })).toBe(OK.replace('ok=1', 'ok=removed'))
+    expect(await page(STAFF, ALFA, { ok: 'removed' })).toContain('Räkenskapsårets slut är borttaget')
+    expect(await page(STAFF, ALFA, { ok: '1' })).toContain('Räkenskapsårets slut är sparat')
     expect(await page(STAFF, ALFA)).toContain('Räkenskapsårets slut är inte angivet')
   })
 

@@ -639,6 +639,6 @@
     "20261228600000_ediel_leading_zero_rejection_and_saved_syntax_decision.sql": "de7a2e86b008813fffd92381724d5ae5e1a16f3b14a26355da278b46766f76f0",
     "20261228200000_ediel_crl_refresh_due_times.sql": "341fbcfcd3f40fdda5b735cd5c6543033d04e9f0fa87e96d591ed817c0baa5b1",
     "20261226900000_ediel_rule_review_edition_kept.sql": "17cd9c6816d1ae815d1ec1d7a0cf19b6bcd5c3a5320a413ab562c721218416b3",
-    "20261227700000_metering_value_retention_period.sql": "7ed46c50db5ba35f3ee8d225d01568393c070c6e93d2a2edcbd24383285c7a6e"
+    "20261227700000_metering_value_retention_period.sql": "fec7e7cf5655480e55cfe9c76e520adc58e5de379f3f27a5e7bae28ce9c516c6"
   }
 }

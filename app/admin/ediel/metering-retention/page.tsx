@@ -33,7 +33,7 @@ export default async function MeteringRetentionPage({ searchParams }: { searchPa
     <main className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
       <AdminHeader title={TITLE} subtitle="Vad som får gallras en viss dag, och varför resten behålls." />
       {error ? <p role="alert" className="rounded bg-red-50 p-3 text-red-800">{retentionErrorMessage(error)}</p> : null}
-      {params.ok ? <p role="status" className="rounded bg-emerald-50 p-3 text-emerald-800">Räkenskapsåret är sparat.</p> : null}
+      {params.ok ? <p role="status" className="rounded bg-emerald-50 p-3 text-emerald-800">{one(params.ok) === 'removed' ? 'Räkenskapsårets slut är borttaget. Fakturadatum plus 18 månader används i stället.' : 'Räkenskapsårets slut är sparat.'}</p> : null}
       <p className="text-sm">Raderingen av mätvärden är inte påslagen. Listan är bara ett underlag, och den visar inga mätvärden.</p>
       {list ? <>
         <section aria-labelledby="tider" className="space-y-3 text-sm">
@@ -41,6 +41,7 @@ export default async function MeteringRetentionPage({ searchParams }: { searchPa
           <ul className="list-disc space-y-1 pl-5">
             <li>Mätvärden bakom en faktura: {months(list.policy.accountingMonths)} efter det kalenderår då räkenskapsåret slutade.</li>
             <li>Övriga mätvärden: {months(list.policy.otherMonths)} efter det kalenderår de avser.</li>
+            <li>Mätvärden som tagits emot som energitjänsteföretag, eller i okänd roll, får inte gallras före {formatAdminDate('2029-01-01')}.</li>
             <li>{list.policy.fiscalYearEnd ? `Räkenskapsåret slutar ${formatAdminDate(list.policy.fiscalYearEnd)}, och samma månad varje år därefter.`
               : 'Räkenskapsårets slut är inte angivet. Fakturadatum plus 18 månader används i stället, så värdena kan sparas längre än nödvändigt.'}</li>
           </ul>

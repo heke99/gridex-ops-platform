@@ -100,8 +100,8 @@ const fiscalYear = (company: string, actor: string, end: string | null) => asSer
 const counts = async () => (await query<{ m: number, n: number }>('select (select count(*)::int from metering_values) m,(select count(*)::int from normalized_metering_values) n'))[0]
 
 // Rader som fanns före ändringen.
-const old = Object.fromEntries(['standard', 'standardByAudit', 'standardWithoutEnd', 'agreed', 'agreedThenClosed', 'emptyReceipt', 'realReceipt'].map((key, i) => [key, id(100 + i)])) as Record<
-  'standard' | 'standardByAudit' | 'standardWithoutEnd' | 'agreed' | 'agreedThenClosed' | 'emptyReceipt' | 'realReceipt', string>
+const old = Object.fromEntries(['standard', 'standardByAudit', 'standardWithoutEnd', 'agreed', 'agreedThenClosed', 'emptyReceipt', 'realReceipt', 'neverEnded', 'agreedExactThenClosed', 'agreedAtClosing', 'agreedInReceipt', 'standardInReceipt'].map((key, i) => [key, id(100 + i)])) as Record<
+  'standard' | 'standardByAudit' | 'standardWithoutEnd' | 'agreed' | 'agreedThenClosed' | 'emptyReceipt' | 'realReceipt' | 'neverEnded' | 'agreedExactThenClosed' | 'agreedAtClosing' | 'agreedInReceipt' | 'standardInReceipt', string>
 async function oldPermission(key: keyof typeof old, own: { status?: string, end?: string | null, erase: string, erased?: string }) {
   await insert('metering_permissions', { id: old[key], company_id: A, customer_id: id(20), status: own.status ?? 'ended', approved_end_at: own.end ?? null, data_erase_at: own.erase, data_erased_at: own.erased ?? null })
 }
@@ -135,13 +135,29 @@ beforeAll(async () => {
   await insert('customers', { id: id(20), company_id: A, customer_type: 'private', status: 'active', customer_number: 'K-0', full_name: 'Testkund' })
   await oldPermission('standard', { end: '2026-10-01T00:00:00Z', erase: '2026-10-31T00:00:00Z' })
   await oldPermission('standardByAudit', { end: '2026-09-01T00:00:00Z', erase: '2026-10-31T00:00:00Z' })
-  await audit('standardByAudit', { status: 'active', data_erase_at: null }, { status: 'ended', data_erase_at: '2026-10-31T00:00:00+00:00' }, '2026-10-01T09:00:00Z')
+  await audit('standardByAudit', { status: 'active', data_erase_at: null }, { status: 'ended', approved_end_at: '2026-10-01T00:00:00+00:00', data_erase_at: '2026-10-31T00:00:00+00:00' }, '2026-10-01T09:00:00Z')
   await oldPermission('standardWithoutEnd', { erase: '2027-01-14T09:00:02Z' })
   await audit('standardWithoutEnd', { status: 'ended', data_erase_at: null }, { status: 'ended', data_erase_at: '2027-01-14T09:00:02+00:00' }, '2026-12-15T09:00:00Z')
   await oldPermission('agreed', { status: 'active', end: '2027-06-01T00:00:00Z', erase: '2027-09-01T00:00:00Z' })
   await oldPermission('agreedThenClosed', { end: '2027-06-01T00:00:00Z', erase: '2027-09-01T00:00:00Z' })
   await audit('agreedThenClosed', { status: 'active', data_erase_at: null }, { status: 'active', data_erase_at: '2027-09-01T00:00:00+00:00' }, '2026-10-01T09:00:00Z')
   await audit('agreedThenClosed', { status: 'active', data_erase_at: '2027-09-01T00:00:00+00:00' }, { status: 'ended', data_erase_at: '2027-09-01T00:00:00+00:00' }, '2026-11-01T09:00:00Z')
+  // Avtalad tid som råkar vara slutet plus 30 dagar, på ett tillstånd som aldrig har avslutats.
+  await oldPermission('neverEnded', { status: 'active', end: '2027-06-01T00:00:00Z', erase: '2027-07-01T00:00:00Z' })
+  // Samma tid, skriven medan tillståndet var öppet och avslutad senare.
+  const agreedExact = { approved_end_at: '2027-06-01T00:00:00+00:00', data_erase_at: '2027-07-01T00:00:00+00:00' }
+  await oldPermission('agreedExactThenClosed', { end: '2027-06-01T00:00:00Z', erase: '2027-07-01T00:00:00Z' })
+  await audit('agreedExactThenClosed', { status: 'active', data_erase_at: null }, { status: 'active', ...agreedExact }, '2026-10-01T09:00:00Z')
+  await audit('agreedExactThenClosed', { status: 'active', ...agreedExact }, { status: 'ended', ...agreedExact }, '2026-11-01T09:00:00Z')
+  // Avtalad tid i samma ändring som avslutet.
+  await oldPermission('agreedAtClosing', { end: '2026-10-01T00:00:00Z', erase: '2027-10-01T00:00:00Z' })
+  await audit('agreedAtClosing', { status: 'active', data_erase_at: null }, { status: 'ended', approved_end_at: '2026-10-01T00:00:00+00:00', data_erase_at: '2027-10-01T00:00:00+00:00' }, '2026-10-01T09:00:00Z')
+  // Utan rad i loggen avgör mottagningens kvitto.
+  for (const [key, before] of [['agreedInReceipt', { status: 'active', ...agreedExact }], ['standardInReceipt', { status: 'active', data_erase_at: null }]] as const) {
+    await oldPermission(key, { end: '2027-06-01T00:00:00Z', erase: '2027-07-01T00:00:00Z' })
+    await insert('gridex_received_sources.permission_transitions', { source_message_id: randomUUID(), company_id: A, permission_id: old[key], payload_hash: 'a'.repeat(64), previous_state: before, previous_sites: '[]',
+      resulting_state: { status: 'ended', market_state_version: 1, ...agreedExact }, resulting_sites: '[]', applied_at: '2026-11-01T09:00:00Z', actor_user_id: ACTOR_A })
+  }
   await oldPermission('emptyReceipt', { end: '2026-10-01T00:00:00Z', erase: '2026-10-31T00:00:00Z', erased: '2026-11-01T03:00:00Z' })
   await receipt('emptyReceipt', 0)
   await oldPermission('realReceipt', { end: '2026-10-01T00:00:00Z', erase: '2026-10-31T00:00:00Z', erased: '2026-11-01T03:00:00Z' })
@@ -268,6 +284,14 @@ describe('R5.14: listan över värden som får gallras', () => {
     for (const at of [pending, billed]) expect(await list(at, '2060-01-01')).toMatchObject([{ earliestErasureDay: null, erasable: false, reasonCodes: ['accounting_information', 'accounting_date_missing'] }])
   })
 
+  it('räknar från exporten när fakturan skickades av en partner', async () => {
+    const at = await point()
+    const underlay = await invoice(at, '2027-03-01', '2027-04-01', { issued: null, values: await value(at, ...MARCH_2027) })
+    await insert('invoice_export_items', { id: randomUUID(), company_id: A, export_run_id: randomUUID(), customer_id: at.customer, billing_underlay_id: underlay, status: 'sent', sent_at: '2027-04-10T08:00:00Z', period_start: '2027-03-01', period_end: '2027-04-01' })
+    expect(await list(at, '2035-12-31')).toMatchObject([{ earliestErasureDay: '2036-01-01', reasonCodes: ['accounting_information'] }])
+    expect(await list(at, '2036-01-01')).toMatchObject([{ erasable: true, reasonCodes: [] }])
+  })
+
   it('behåller värden när en av flera fakturor saknar datum', async () => {
     const at = await point()
     await value(at, ...MARCH_2027)
@@ -312,18 +336,22 @@ describe('R5.14: listan över värden som får gallras', () => {
   })
 
   it('behåller värden vid öppen tvist, begränsad behandling och rättelse', async () => {
-    const disputed = await point(), contract = await point(), restricted = await point(), corrected = await point()
+    const disputed = await point(), partner = await point(), contract = await point(), restricted = await point(), corrected = await point()
     await insert('invoice_export_items', { id: randomUUID(), company_id: A, export_run_id: randomUUID(), customer_id: disputed.customer, status: 'disputed', period_start: '2027-03-01', period_end: '2027-04-01' })
+    await insert('invoice_export_items', { id: randomUUID(), company_id: A, export_run_id: randomUUID(), customer_id: partner.customer, status: 'sent', provider_status: 'disputed', period_start: '2027-03-01', period_end: '2027-04-01' })
     await insert('customer_cases', { id: randomUUID(), company_id: A, customer_id: contract.customer, case_type: 'contract_validity_disputed', status: 'open', title: 'Prov' })
     await insert('customer_processing_restrictions', { id: randomUUID(), company_id: A, customer_id: restricted.customer, status: 'active', reference: 'GDPR18-20270401-0000ABCD', gridex_role: 'controller', request_channel: 'customer',
       reason_code: 'accuracy_contested', reason: 'Påhittat skäl för provet', categories: ['identity_master'], operations: ['communications'], effective_from: '2027-04-01T00:00:00Z', reassessment_responsible: ACTOR_A, reassessment_due: '2027-05-01', applied_by: ACTOR_A })
     const first = await value(corrected, ...MARCH_2027)
-    for (const at of [disputed, contract, restricted]) await value(at, ...MARCH_2027)
+    for (const at of [disputed, partner, contract, restricted]) await value(at, ...MARCH_2027)
     await insert('billing_adjustment_cases', { id: randomUUID(), company_id: A, original_billing_underlay_id: randomUUID(), source_normalized_metering_value_id: first.normalized, reason: 'prov', currency: 'SEK' })
-    for (const [at, reason] of [[disputed, 'open_dispute'], [contract, 'open_dispute'], [restricted, 'processing_restriction_active'], [corrected, 'correction_basis']] as const) {
+    for (const [at, reason] of [[disputed, 'open_dispute'], [partner, 'open_dispute'], [contract, 'open_dispute'], [restricted, 'processing_restriction_active'], [corrected, 'correction_basis']] as const) {
       expect(await list(at, '2034-01-01'), reason).toMatchObject([{ erasable: false, reasonCodes: [reason] }])
     }
     await seed(`update customer_cases set status='closed' where customer_id=$1`, [contract.customer])
+    // Ett beslut om att häva gäller inte förrän begränsningen är hävd.
+    await seed(`update customer_processing_restrictions set status='lift_decided',lift_decided_at='2027-05-01Z',lift_decided_by=$2,lift_rationale='Påhittat skäl för provet' where customer_id=$1`, [restricted.customer, ACTOR_A])
+    expect(await list(restricted, '2034-01-01')).toMatchObject([{ erasable: false, reasonCodes: ['processing_restriction_active'] }])
     await seed('delete from customer_processing_restrictions where customer_id=$1', [restricted.customer])
     for (const at of [contract, restricted]) expect(await list(at, '2034-01-01')).toMatchObject([{ erasable: true, reasonCodes: [] }])
   })
@@ -470,6 +498,7 @@ describe('det som fanns före ändringen', () => {
       from metering_permissions where id=any($1::uuid[])`, [Object.values(old)])).map(row => [row.id, [row.erase, row.erased]]))
     expect(Object.fromEntries(Object.entries(old).map(([key, permissionId]) => [key, rows[permissionId]]))).toEqual({
       standard: [null, null], standardByAudit: [null, null], standardWithoutEnd: [null, null], agreed: ['2027-09-01', null], agreedThenClosed: ['2027-09-01', null],
+      neverEnded: ['2027-07-01', null], agreedExactThenClosed: ['2027-07-01', null], agreedAtClosing: ['2027-10-01', null], agreedInReceipt: ['2027-07-01', null], standardInReceipt: [null, null],
       emptyReceipt: [null, null], realReceipt: [null, '2026-11-01'],
     })
   })

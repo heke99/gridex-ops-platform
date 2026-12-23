@@ -26,23 +26,33 @@ COMMENT ON COLUMN public.metering_permissions.data_erase_at IS
 COMMENT ON COLUMN public.metering_permissions.data_erased_at IS
   'När mätvärdena under tillståndet raderades. NULL så länge inget har raderats.';
 
--- En tid är 30-dagarstiden om den kom in samtidigt som tillståndet avslutades, eller är exakt
--- 30 dagar efter slutet, eller 30 dagar efter att den skrevs. Går det inte att visa står den kvar.
+-- Första gången tiden syns avgör, i revisionsloggen och i mottagningens kvitton. Var tillståndet
+-- öppet då är tiden avtalad. Var det avslutat är den 30-dagarstiden bara om den är exakt slutet
+-- plus 30 dagar, eller utan känt slut 30 dagar efter att den skrevs. Saknas spår krävs dessutom att
+-- tillståndet är avslutat nu. Går det inte att visa står tiden kvar.
 UPDATE public.metering_permissions p SET data_erase_at = NULL
- WHERE p.data_erase_at IS NOT NULL
-   AND (gridex_received_sources.z15c_agreed_erase_at_v1(p.company_id, p.id, p.data_erase_at) IS NULL
-     OR p.data_erase_at = public.gridex_permission_ended_at_v1(p.company_id, p.id, p.approved_end_at) + interval '30 days'
-     OR EXISTS (
-       SELECT FROM (
-         SELECT a.old_values, a.new_values, a.created_at FROM public.audit_logs a
-          WHERE a.company_id = p.company_id AND a.entity_type = 'metering_permissions' AND a.entity_id = p.id::text
-            AND (a.new_values ->> 'data_erase_at')::timestamptz = p.data_erase_at
-            AND (a.old_values ->> 'data_erase_at')::timestamptz IS DISTINCT FROM p.data_erase_at
-          ORDER BY a.created_at, a.id LIMIT 1) first_seen
-        WHERE (first_seen.new_values ->> 'status' IN ('ended', 'cancelled', 'rejected_active', 'rejected_passive_timeout')
-               AND first_seen.old_values ->> 'status' IS DISTINCT FROM first_seen.new_values ->> 'status')
-           OR p.data_erase_at = (first_seen.new_values ->> 'approved_end_at')::timestamptz + interval '30 days'
-           OR p.data_erase_at - first_seen.created_at BETWEEN interval '30 days' AND interval '30 days 1 hour'));
+  FROM public.metering_permissions own
+  LEFT JOIN LATERAL (
+    SELECT a.new_values AS state, a.created_at AS at FROM public.audit_logs a
+     WHERE a.company_id = own.company_id AND a.entity_type = 'metering_permissions' AND a.entity_id = own.id::text
+       AND (a.new_values ->> 'data_erase_at')::timestamptz = own.data_erase_at
+       AND (a.old_values ->> 'data_erase_at')::timestamptz IS DISTINCT FROM own.data_erase_at
+     ORDER BY a.created_at, a.id LIMIT 1) logged ON true
+  LEFT JOIN LATERAL (
+    SELECT s.state, tr.applied_at AS at FROM gridex_received_sources.permission_effect_transitions_v1 tr
+     CROSS JOIN LATERAL (VALUES (0, tr.previous_state), (1, tr.resulting_state)) s(ord, state)
+     WHERE tr.company_id = own.company_id AND tr.permission_id = own.id AND (s.state ->> 'data_erase_at')::timestamptz = own.data_erase_at
+     ORDER BY (tr.resulting_state ->> 'market_state_version')::bigint, s.ord LIMIT 1) received ON true
+  CROSS JOIN LATERAL (
+    SELECT coalesce(logged.state, received.state, to_jsonb(own)) AS state, coalesce(logged.at, received.at) AS at,
+           (SELECT max(ps.end_at) FROM public.metering_permission_sites ps WHERE ps.company_id = own.company_id AND ps.metering_permission_id = own.id) AS site_end) first_seen
+ WHERE p.id = own.id AND p.company_id = own.company_id AND own.data_erase_at IS NOT NULL
+   AND first_seen.state ->> 'status' IN ('ended', 'cancelled', 'rejected_active', 'rejected_passive_timeout')
+   AND (received.state IS NULL OR received.state ->> 'status' IN ('ended', 'cancelled', 'rejected_active', 'rejected_passive_timeout'))
+   AND CASE WHEN first_seen.state ->> 'approved_end_at' IS NOT NULL
+         THEN own.data_erase_at = (first_seen.state ->> 'approved_end_at')::timestamptz + interval '30 days'
+         ELSE coalesce(own.data_erase_at = first_seen.site_end + interval '30 days', false)
+           OR coalesce(own.data_erase_at - first_seen.at BETWEEN interval '30 days' AND interval '30 days 1 hour', false) END;
 
 -- Kvitton på en radering som inte tog något värde är inte sanna.
 UPDATE public.metering_permissions p SET data_erased_at = NULL
