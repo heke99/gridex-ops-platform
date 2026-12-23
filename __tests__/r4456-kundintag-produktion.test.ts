@@ -17,6 +17,8 @@ vi.mock('@/lib/customers/matchingService', () => ({ matchCustomerIdentity: async
 vi.mock('@/lib/grid-owners/platformGridOwnerResolver', () => ({ normalizeGridOwnerIdToOps: async () => ({ opsGridOwnerId: null }) }))
 vi.mock('@/lib/customers/canonicalOnboarding', async original => ({ ...await original<Record<string, unknown>>(),
   onboardCustomerGraph: async (command: never) => { io.commands.push(command); throw Error('command captured') } }))
+vi.mock('@/lib/customer-contracts/db', async original => ({ ...await original<Record<string, unknown>>(),
+  getContractOfferById: async (offerId: string, companyId: string) => companyId === A ? { id: offerId, company_id: A, energy_direction: offerId, contract_type: 'variable_monthly', name: 'Syntetiskt' } : null }))
 import { createCustomerGraph } from '@/app/admin/customers/actions.part-2'
 
 const intake = (values: Record<string, unknown>, company = A) => createCustomerGraph({ companyId: company, actorUserId: 'staff-a', customerType: 'private', firstName: 'Syntet', lastName: 'Testsson',
@@ -35,5 +37,18 @@ describe('a customer specific contract for a production facility', () => {
   it('does not stop a consumption contract, or a production facility without a contract', async () => {
     await expect(intake({ siteType: 'consumption' })).rejects.toThrow('command captured'); expect(io.commands[0].contract).not.toHaveProperty('energy_direction')
     await expect(intake({ siteType: 'production', contractTypeOverride: null })).rejects.toThrow('command captured'); expect(io.commands[1].contract).toBeNull()
+  })
+  it('is refused with its own reason when the offer is for the other kind of facility, whether production is on or off', async () => {
+    for (const open of [false, true]) {
+      if (open) io.open.add(A)
+      for (const [offer, siteType] of [['consumption', 'production'], ['production', 'consumption']]) {
+        await expect(intake({ contractOfferId: offer, siteType })).rejects.toThrow('Anläggningens typ stämmer inte med det valda avtalet')
+      }
+    }
+    await expect(intake({ contractOfferId: 'consumption', siteType: 'production' }, B)).rejects.toThrow('Det valda avtalet finns inte för bolaget')
+    expect(io.commands).toEqual([])
+    await expect(intake({ contractOfferId: 'consumption', siteType: 'consumption' })).rejects.toThrow('command captured')
+    await expect(intake({ contractOfferId: 'production', siteType: 'production' })).rejects.toThrow('command captured')
+    expect(io.commands.map(command => command.contract?.energy_direction)).toEqual([undefined, 'production'])
   })
 })

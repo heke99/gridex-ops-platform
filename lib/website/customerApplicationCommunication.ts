@@ -10,6 +10,7 @@ import { triggerEmailEvent } from "@/lib/email/emailEvents";
 import { legalAcceptanceTypeForModule, type PublicContractOffer } from "@/lib/website/publicContracts";
 import { buildAgreementPdfAttachment } from "@/lib/customer-contracts/agreementPdf";
 import { frozenPriceLines, frozenPriceSummary } from "@/lib/customer-contracts/frozenPriceDisplay";
+import { isProductionOffersClosed, PRODUCTION_OFFERS_CLOSED, PRODUCTION_OFFERS_CLOSED_MESSAGE } from "@/lib/production/offerGate";
 import { requireContractRecordsAvailable } from "@/lib/ediel/retention/customerRecordClasses";
 import {
   archiveSignedCustomerContractPdf,
@@ -1004,6 +1005,15 @@ export async function finalizeWebsiteContractSignature(input: {
     },
   );
 
+  if (isProductionOffersClosed(error)) {
+    throw new WebsiteApplicationError({
+      message: PRODUCTION_OFFERS_CLOSED_MESSAGE,
+      status: 409,
+      code: PRODUCTION_OFFERS_CLOSED,
+      field: "contract",
+      stage: "legal_acceptance",
+    });
+  }
   if (error) {
     throw new WebsiteApplicationError({
       message:

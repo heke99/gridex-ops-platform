@@ -789,6 +789,11 @@ export async function createCustomerGraph(
   if (params.contractOfferId && !offer) {
     throw new Error("Det valda avtalet finns inte för bolaget. Välj avtal igen.");
   }
+  // Production is a facility of its own, so an offer never crosses over. The partner API refuses the same mix.
+  const offerDirection = offer ? offer.energy_direction ?? "consumption" : null;
+  if (offerDirection && ["consumption", "production"].includes(params.siteType ?? "") && offerDirection !== params.siteType) {
+    throw new Error("Anläggningens typ stämmer inte med det valda avtalet. Välj ett avtal för samma typ av el.");
+  }
   // Without an offer the facility type is the only thing that tells the direction.
   const productionContract = Boolean(params.contractOfferId || params.contractTypeOverride)
     && (offer?.energy_direction === "production" || params.siteType === "production");
