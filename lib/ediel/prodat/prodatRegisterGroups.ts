@@ -1,4 +1,4 @@
-import { segmentComposite, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
+import { segmentComposite, tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import { parseUna } from '@/lib/ediel/core/una'
 import { prodatRegisterFieldState, prodatRegisterLocalSegments, prodatRegisterTokens, type ProdatRegisterSegment } from '@/lib/ediel/prodat/prodatRegisterFields'
 import { prodatRegisterFieldScope } from '@/lib/ediel/prodat/prodatFaltPlacering'
@@ -94,7 +94,11 @@ export function prodatRegisterGroups(source: readonly ProdatRegisterSegment[], u
         problems.push({fieldNumber:'209',lineIndex:current.lineIndex,segmentIndex:current.segments[0].index,reason:'register_requires_explicit_object_identity'})
       }
     }
-    const invalid = siblings.some(row => problems.some(problem => problem.lineIndex === row.lineIndex))
+    // GR.15: a wrong register number stays in `problems` and still blocks sending, but it does not
+    // turn the lines of one explicitly identified object into separate objects. Where registers
+    // are not used, a repeated identity is no register chain at all.
+    const invalid = siblings.some(row => problems.some(problem => problem.lineIndex === row.lineIndex
+      && (problem.fieldNumber !== '258' || (multi && !supported))))
     const firstLocal = prodatRegisterLocalSegments(first.segments,una)
     const firstNonLocal = first.segments.filter(token => !firstLocal.has(token))
     for (const current of siblings) {
@@ -138,6 +142,29 @@ export function prodatRegisterMessageSegments(source: readonly ProdatRegisterSeg
   const selected = tokens.slice(Math.max(0,start))
   const end = selected.findIndex((token,index) => ['UNT','UNZ'].includes(token.tag) || (index > 0 && token.tag === 'UNH'))
   return end < 0 ? selected : selected.slice(0,end)
+}
+
+/** R5.22: a wrong LIN number (314) rejects the whole message, but it does not decide which lines form
+ * one identified meter. Its later registers still owe no field that only the first register carries.
+ * Returns those lines by lineIndex. The chain itself stays invalid for every other consumer. */
+export function prodatLaterRegistersWithWrongSequence(source: readonly ProdatRegisterSegment[], una = parseUna(null), code?: string | null): ReadonlySet<number> {
+  if (!['Z04','Z06','Z10'].includes(code ?? '')) return new Set()
+  const {groups,problems} = prodatRegisterGroups(prodatRegisterMessageSegments(source,una),una,code)
+  return new Set(groups.filter(group => group.registerPosition > 1 && !group.validRegisterChain && group.itemId && group.identityAgency
+    && groups.filter(row => row.messageIndex === group.messageIndex && row.itemId === group.itemId && row.identityAgency === group.identityAgency)
+      .every(row => problems.every(problem => problem.lineIndex !== row.lineIndex || ['314','258'].includes(problem.fieldNumber))))
+    .map(group => group.lineIndex))
+}
+
+/** GR.15: a received register number (258) never rejects a message by itself, so its lines keep their
+ * chain. A test comparison and a manual choice of one object still have to see every register fault.
+ * Returns all lines, by lineIndex, of the objects that have one. */
+export function prodatRegisterFaultLines(rawPayload: string | null | undefined): ReadonlySet<number> {
+  const wire = tokenizeEdifact(rawPayload ?? '')
+  const {groups,problems} = prodatRegisterGroups(wire.segments,wire.una)
+  const objectKey = (group: ProdatRegisterGroup) => JSON.stringify([group.messageIndex,group.itemId,group.identityAgency,group.itemId ? null : group.lineIndex])
+  const faulty = new Set(groups.filter(group => problems.some(problem => problem.lineIndex === group.lineIndex)).map(objectKey))
+  return new Set(groups.filter(group => faulty.has(objectKey(group))).map(group => group.lineIndex))
 }
 
 /** Pick actual wire scopes; first-register-only fields are not revalidated in

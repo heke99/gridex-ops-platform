@@ -1,4 +1,5 @@
 // masterplan: AT-Z14N-ESCO
+// r4456: R5.22
 // Genuine local archive/review/Z13/intake/permission/ACK consumers. Only
 // upstream issuer/mail/counterparty bytes and SMTP responses are synthetic.
 import {createHash,randomUUID} from 'node:crypto'
@@ -168,16 +169,21 @@ it.each(required.filter(field=>field!=='313'))('actual N source independently om
   const rejected=await resolveCanonicalRuntimeDecisionWithRegistry(source)
   expect(rejected.applicationDecision).toBe('rejected')
   expect(rejected.issues).toEqual(expect.arrayContaining([expect.objectContaining({prodatDiagnostic:expect.objectContaining({fieldNumber:'314',errorKind:'missing'})})]))
-  // Without a physical sequence or an N object identity the source owner
-  // cannot confirm this malformed scope. Keep that fail-closed boundary;
-  // a technical CONTRL may already exist, never a positive business effect.
-  await expect(consume(f,source)).rejects.toThrow(/^prodat_canonical_source_validation_unconfirmed$/)
+  // R5.22: a missing or wrong LIN number rejects the whole message with BGM 27.
+  // The reception must finish with that answer, never with an exception.
+  await consume(f,source)
+  const answers=ackRows(f,source)
+  expect(answers.acks.map(ack=>[ack.message_family,ack.ack_outcome])).toEqual([['APERAK','negative'],['CONTRL','positive']])
+  expect(answers.outbox).toHaveLength(2)
+  const response=tokenizeEdifact(answers.acks.find(ack=>ack.message_family==='APERAK')!.raw_payload!)
+  expect(segmentComposite(response.segments.find(t=>t.tag==='BGM'),3,response.una)[0]).toBe('27')
+  expect(response.segments.filter(t=>t.tag==='ERC').map(t=>segmentComposite(t,1,response.una)[0])).toEqual(['41'])
+  expect(response.segments.filter(t=>t.tag==='FTX').map(t=>segmentComposite(t,3,response.una)[0])).toEqual(['314'])
  }else await consume(f,source)
  expect(market(f)).toEqual(before);expect(reporting(f)).toEqual(reports);expect(original(p)).toEqual(old)
  expect(ackRows(f,source).acks.filter(a=>a.message_family==='APERAK'&&a.ack_outcome==='positive')).toEqual([])
  const first=ackRows(f,source)
- if(field==='314')await expect(consume(f,source)).rejects.toThrow(/^prodat_canonical_source_validation_unconfirmed$/)
- else await consume(f,source)
+ await consume(f,source)
  expect(market(f)).toEqual(before);expect(reporting(f)).toEqual(reports);expect(original(p)).toEqual(old);expect(ackRows(f,source)).toEqual(first);expect(nativeEscoExternal.send).toHaveBeenCalledTimes(calls)
 },120000)
 

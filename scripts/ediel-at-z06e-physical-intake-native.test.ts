@@ -1,3 +1,4 @@
+// r4456: GR.12, R5.22
 import {createHash,randomUUID} from 'node:crypto'
 import {afterEach,expect,it,vi} from 'vitest'
 vi.mock('server-only',()=>({}))
@@ -23,14 +24,19 @@ import {assertEdielSmtpReadiness} from '@/lib/ediel/mailReadiness'
 import {resolveCanonicalRuntimeDecisionWithRegistry} from '@/lib/ediel/core/runtimeDecision'
 import {requireEdielInboundLegalContext} from '@/lib/ediel/tenant/sourceLegalContext'
 import {supabaseService} from '@/lib/supabase/service'
+import {expectGreyNote,expectStoredGreyNote} from '../__tests__/helpers/greyNote'
 type Fixture=Awaited<ReturnType<typeof createBilateralCustomerSourceFixture>>
 function business(f:Fixture){return sql(`SELECT jsonb_build_object('customer',(SELECT to_jsonb(c) FROM public.customers c WHERE id=${literal(f.customerId)}),'supply',(SELECT to_jsonb(p) FROM public.customer_supply_periods p WHERE id=${literal(f.period)}),'point',(SELECT to_jsonb(p) FROM public.metering_points p WHERE id=${literal(f.pointId)}),'site',(SELECT to_jsonb(s) FROM public.customer_sites s WHERE id=${literal(f.siteId)}))`)}
 function durable(f:Fixture){return sql(`SELECT jsonb_build_object('versions',(SELECT count(*) FROM gridex_customer_life_events.customer_versions WHERE source_message_id=${literal(f.sourceMessageId)}),'primary',(SELECT count(*) FROM gridex_received_sources.customer_primary_response_receipts WHERE source_message_id=${literal(f.sourceMessageId)}),'transitions',(SELECT count(*) FROM gridex_customer_life_events.transitions WHERE source_message_id=${literal(f.sourceMessageId)}),'acks',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'raw',raw_payload,'family',message_family,'outcome',ack_outcome) ORDER BY id),'[]') FROM public.ediel_messages WHERE related_message_id=${literal(f.sourceMessageId)} AND direction='outbound'),'outboxes',(SELECT count(*) FROM public.ediel_outbox WHERE company_id=${literal(f.companyId)} AND ediel_message_id IN(SELECT id FROM public.ediel_messages WHERE related_message_id=${literal(f.sourceMessageId)})))`)}
 afterEach(()=>{vi.unstubAllEnvs();delivery.smtp.mockReset()})
-it.each(['bankruptcy','customer_change'] as const)('prospective original %s reaches actual processor and its own committed primary ACK, retry stable',async kind=>{
+const withoutInvoiceeName='customer_change without the grey invoicee name 251'
+it.each(['bankruptcy','customer_change',withoutInvoiceeName] as const)('prospective original %s reaches actual processor and its own committed primary ACK, retry stable',async variant=>{
+ // GR.12: a missing 251 is only noted, so the original gets the same effect and answer as a complete one.
+ const grey=variant===withoutInvoiceeName,kind=grey?'customer_change':variant
  for(const[k,v]of Object.entries({EDIEL_SHARED_MAILBOX_ADDRESS:'synthetic@example.invalid',EDIEL_APP_DKIM_ENABLED:'false',EMAIL_PROVIDER:'resend',EDIEL_SMTP_FROM:'synthetic@example.invalid',EDIEL_SMTP_USER:'synthetic@example.invalid',EDIEL_SMTP_PASS:'synthetic-only',EDIEL_EMAIL_PROVIDER:'strato'}))vi.stubEnv(k,v)
- const f=await createBilateralCustomerSourceFixture(email=>delivery.smtp.mockResolvedValue({accepted:[email],rejected:[],messageId:randomUUID(),response:'250 synthetic accepted'}),{physicalBirth:true,repeatRegister:false})
+ const f=await createBilateralCustomerSourceFixture(email=>delivery.smtp.mockResolvedValue({accepted:[email],rejected:[],messageId:randomUUID(),response:'250 synthetic accepted'}),{physicalBirth:true,repeatRegister:false,...(grey?{invoiceeName:''}:{})})
  const before=business(f),hash=createHash('sha256').update(f.wire).digest('hex')
+ if(grey)expectGreyNote((await resolveCanonicalRuntimeDecisionWithRegistry(f.message)).issues,'251',{prodatDiagnostic:expect.objectContaining({errorKind:'missing'})})
  // The actual technical owner identifies originals globally by this tuple.
  // A fresh interchange must not collide with the fixture's earlier Z04.
  expect(sql(`WITH own AS(SELECT gridex_ediel_technical_ack.envelope(raw_payload)e FROM public.ediel_messages WHERE id=${literal(f.sourceMessageId)}) SELECT jsonb_build_object('ids',jsonb_agg(old.id ORDER BY old.id),'reference',(SELECT e->>'uciReference' FROM own)) FROM public.ediel_messages old CROSS JOIN own CROSS JOIN LATERAL(SELECT gridex_ediel_technical_ack.envelope(old.raw_payload)e)p WHERE old.direction='inbound' AND p.e IS NOT NULL AND p.e->>'environment'=own.e->>'environment' AND p.e->'sender'=own.e->'sender' AND p.e->'receiver'=own.e->'receiver' AND p.e->>'applicationReference'=own.e->>'applicationReference' AND p.e->>'uciReference'=own.e->>'uciReference'`)).toMatchObject({ids:[f.sourceMessageId],reference:expect.stringMatching(/^[A-F0-9]{14}$/)})
@@ -49,6 +55,7 @@ it.each(['bankruptcy','customer_change'] as const)('prospective original %s reac
  expect(final.plans).toHaveLength(1)
  const plan=final.plans[0]
  expect(plan.effectKind).toBe('customer_version')
+ if(grey)expectStoredGreyNote((await getEdielMessageById(f.sourceMessageId))!.validation_report,'251')
  expect(plan.canonicalAssessmentId).not.toBe(initial)
  expect(sql(`WITH RECURSIVE chain AS(SELECT id,previous_assessment_id FROM gridex_received_sources.validation_assessments WHERE id=${literal(plan.canonicalAssessmentId)} UNION ALL SELECT a.id,a.previous_assessment_id FROM gridex_received_sources.validation_assessments a JOIN chain c ON a.id=c.previous_assessment_id) SELECT to_jsonb(EXISTS(SELECT FROM chain WHERE id=${literal(initial)}))`)).toBe(true)
  expect(sql(`SELECT jsonb_build_object('canonical',p.canonical_assessment_id,'object',p.object_assessment_id,'witnesses',(SELECT count(*) FROM gridex_received_sources.object_availability_witnesses w WHERE w.assessment_id=p.object_assessment_id)) FROM gridex_received_sources.customer_primary_response_receipts p WHERE p.source_message_id=${literal(f.sourceMessageId)}`)).toEqual({canonical:plan.canonicalAssessmentId,object:plan.objectAssessmentId,witnesses:1})
@@ -127,7 +134,7 @@ it('prospectively expired supplier role permits only correlated technical CONTRL
  expect(delivery.smtp).toHaveBeenCalledTimes(sentBefore)
 },120000)
 
-it.each(['216','251'] as const)('fresh physical original missing own field %s has its actual diagnostic and no customer effect or positive APERAK',async field=>{
+it.each(['216'] as const)('fresh physical original missing own field %s has its actual diagnostic and no customer effect or positive APERAK',async field=>{
  for(const[k,v]of Object.entries({EDIEL_SHARED_MAILBOX_ADDRESS:'synthetic@example.invalid',EDIEL_APP_DKIM_ENABLED:'false',EMAIL_PROVIDER:'resend',EDIEL_SMTP_FROM:'synthetic@example.invalid',EDIEL_SMTP_USER:'synthetic@example.invalid',EDIEL_SMTP_PASS:'synthetic-only',EDIEL_EMAIL_PROVIDER:'strato'}))vi.stubEnv(k,v)
  // The strict helper independently exercises a fresh complete original first.
  // The malformed original uses actual mail/intake directly, without weakening
@@ -135,11 +142,9 @@ it.each(['216','251'] as const)('fresh physical original missing own field %s ha
  const f=await createBilateralCustomerSourceFixture(email=>delivery.smtp.mockResolvedValue({accepted:[email],rejected:[],messageId:randomUUID(),response:'250 synthetic accepted'}),{physicalBirth:true,repeatRegister:false})
  const before=business(f),e=EdifactEnvelopeCodec.decode(f.wire),reference=randomUUID().replaceAll('-','').slice(0,14).toUpperCase(),ownLi='LI'+reference
  expect(e.segments.filter(s=>s.tag==='DTM'&&segmentComposite(s,1,e.una)[0]==='157')).toHaveLength(1)
- expect(e.segments.find(s=>s.tag==='NAD'&&segmentComposite(s,1,e.una)[0]==='IV')!.elements[4]).toBe('SYNTHETIC INVOICEE')
  const body=e.segments.filter(s=>!['UNB','UNH','UNT','UNZ'].includes(s.tag)&&!(field==='216'&&s.tag==='DTM'&&segmentComposite(s,1,e.una)[0]==='157')).map(s=>{
   if(s.tag==='BGM')return 'BGM+Z06+'+reference+'+9+AB'
   if(s.tag==='RFF'&&segmentComposite(s,1,e.una)[0]==='LI')return 'RFF+LI:'+ownLi
-  if(field==='251'&&s.tag==='NAD'&&segmentComposite(s,1,e.una)[0]==='IV')return s.raw.replace('+SYNTHETIC INVOICEE+','++')
   return s.raw
  })
  const wire=EdifactEnvelopeCodec.encode({sender:e.sender!,receiver:e.receiver!,senderQualifier:e.senderQualifier,receiverQualifier:e.receiverQualifier,senderSubAddress:e.senderSubAddress,receiverSubAddress:e.receiverSubAddress,applicationReference:e.applicationReference,acknowledgementRequest:true,environment:'test',interchangeReference:reference,una:e.una,messages:[{messageReference:reference,messageTypeToken:e.segments.find(s=>s.tag==='UNH')!.elements[2],businessSegments:body}]})

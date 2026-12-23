@@ -5,6 +5,7 @@ import {readReceivedProdatFinalResponsePlan,receivedProdatFinalResponseQualifica
 import {readExistingAckBeforeDraft} from '@/lib/ediel/core/ackDraftSource'
 import {readSourceBoundOutboundAckRulePackEvidence} from '@/lib/ediel/core/ackSourceRulePackEvidence'
 import {createCanonicalAckMessage} from '@/lib/ediel/core/kernel'
+import type {ProdatAckObjectScope} from '@/lib/ediel/ack/sourceCorrelation'
 import {createOutboxItem} from '@/lib/ediel/outbox/createOutboxItem'
 import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
@@ -42,9 +43,15 @@ export async function createReceivedProdatCommittedEffectAcks(input:{actorUserId
  }
  const remaining=selected.filter(group=>!fixed.has(group.segments[0].index)).map(group=>group.segments[0].index)
  if(!remaining.length)return ids
- const final=await readReceivedProdatFinalResponsePlan({companyId:input.companyId,sourceMessageId:source.id,rawPayload:source.raw_payload,
+ let final=await readReceivedProdatFinalResponsePlan({companyId:input.companyId,sourceMessageId:source.id,rawPayload:source.raw_payload,
   objectLineIndices:input.objectLineIndices?remaining:undefined})
  if(!final){if(ids.length&&input.objectLineIndices===undefined)return ids;throw new Error('prodat_structural_response_own_effect_unavailable')}
+ // Objects approved one at a time: the last approval completes the original, and
+ // the one reply must then carry every object, not only the ones just requested.
+ if(input.objectLineIndices&&!fixed.size&&final.plans.length<physical.length){
+  const whole=await readReceivedProdatFinalResponsePlan({companyId:input.companyId,sourceMessageId:source.id,rawPayload:source.raw_payload})
+  if(whole?.plans.length===physical.length)final=whole
+ }
  // A mixed source is answered once, completely: its own qualified negatives
  // and ERC 100 for exactly the objects whose committed effect receipts the
  // final response plan returns. No sibling is answered without its receipt.
@@ -68,14 +75,22 @@ export async function createReceivedProdatCommittedEffectAcks(input:{actorUserId
     effectReceiptIds:final.plans.map(plan=>plan.effectReceiptId),ackFamily:'APERAK',outcome:'mixed'}})
   return [ack.id]
  }
- for(const plan of final.plans){
-  if(fixed.has(plan.objectLineIndices[0]))continue
-  const indices=receivedProdatFinalResponseQualification({plan,sourceMessage:final.sourceMessage})
-  if(!indices)throw new Error('prodat_structural_response_own_effect_unavailable')
-  const own=physical.find(group=>group.segments[0].index===indices[0])
-  if(!own||indices.length!==1)throw new Error('prodat_structural_response_scope_required')
-  let ack=await readExistingAckBeforeDraft({actorUserId:input.actorUserId,sourceMessage:final.sourceMessage,ackFamily:'APERAK',outcome:'positive',ackScope:'object',acknowledgedReferences:plan.acknowledgedReferences,
-   acknowledgedProdatObjects:[{objectId:own.itemId,identityAgency:own.identityAgency,firstLineIndex:indices[0],lineItemReference:plan.acknowledgedReferences[0]??null}]})
+ // BGM34 answers every physical object of the original. When each object has its
+ // own committed receipt and none is answered, they share one positive reply.
+ const complete=!fixed.size&&final.plans.length>1&&final.plans.length===physical.length
+ const replies=complete?[final.plans]:final.plans.filter(plan=>!fixed.has(plan.objectLineIndices[0])).map(plan=>[plan])
+ for(const plans of replies){
+  const indices:number[]=[],references:string[]=[],objects:ProdatAckObjectScope[]=[]
+  for(const plan of plans){
+   const own=receivedProdatFinalResponseQualification({plan,sourceMessage:final.sourceMessage})
+   if(!own)throw new Error('prodat_structural_response_own_effect_unavailable')
+   const group=physical.find(candidate=>candidate.segments[0].index===own[0])
+   if(!group||own.length!==1)throw new Error('prodat_structural_response_scope_required')
+   indices.push(own[0]);references.push(...plan.acknowledgedReferences)
+   objects.push({objectId:group.itemId,identityAgency:group.identityAgency,firstLineIndex:own[0],lineItemReference:plan.acknowledgedReferences[0]??null})
+  }
+  let ack=await readExistingAckBeforeDraft({actorUserId:input.actorUserId,sourceMessage:final.sourceMessage,ackFamily:'APERAK',outcome:'positive',ackScope:'object',
+   acknowledgedReferences:references,acknowledgedProdatObjects:objects})
   const retained=ack!==null
   if(!ack){
    const qualification=await readSourceBoundOutboundAckRulePackEvidence({companyId:input.companyId,environment:source.environment,sourceMessageId:source.id})
@@ -83,10 +98,11 @@ export async function createReceivedProdatCommittedEffectAcks(input:{actorUserId
     ackSourceQualification:qualification,prodatAcknowledgementLineIndices:indices})
    ack=await createCanonicalAckMessage({actorUserId:input.actorUserId,sourceMessage:qualification.sourceMessage,ackFamily:'APERAK',outcome:'positive',draft})
   }
+  const [plan]=plans
   await createOutboxItem({actorUserId:input.actorUserId,message:ack,sourceMessageId:source.id,status:retained?'prepared':'queued',queueOnlyIfInserted:true,
    payload:{createdBy:'reviewed_structural_source_effect',sourceMessageId:source.id,objectLineIndices:indices,
-    canonicalAssessmentId:plan.canonicalAssessmentId,objectAssessmentId:plan.objectAssessmentId,effectReceiptId:plan.effectReceiptId,
-    effectFactsHash:plan.effectFactsHash,effectKind:plan.effectKind,ackFamily:'APERAK',outcome:'positive'}})
+    ...(complete?{effectReceiptIds:plans.map(own=>own.effectReceiptId)}:{canonicalAssessmentId:plan.canonicalAssessmentId,objectAssessmentId:plan.objectAssessmentId,
+     effectReceiptId:plan.effectReceiptId,effectFactsHash:plan.effectFactsHash,effectKind:plan.effectKind}),ackFamily:'APERAK',outcome:'positive'}})
   ids.push(ack.id)
  }
  return ids

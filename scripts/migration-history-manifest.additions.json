@@ -633,6 +633,7 @@
     "20261223580000_protected_customer_undecided.sql": "e7a2c580afae5d68c7e191d79727fc5c762ff3c89c85695320ba54b861f9f24a",
     "20261223920000_ediel_message_standard_email.sql": "4d374a125268d0f35ae4a5830796fa291c7f41bc9eea70f3cf1e0370ef9eb7af",
     "20261223920100_inert_client_policy_cleanup.sql": "3589f2c9455ddb3795c8973fbb0b3327b54f9c615c3493dd9e711a2f8284a91d",
+    "20261227000000_ediel_supply_reception.sql": "1a0d6a3b06b870591e0051e67846bbd2ef841772a34a25eff517b1dc2a6db9f7",
     "20261229000000_ediel_production_direction_and_consumption_link.sql": "f71c88591d2993ddaaf4440a9df95b049ec40d572ea0ccba3e26ba18ea3d37bd",
     "20261229100000_ediel_production_company_settings.sql": "e72e6d36feadc8783c622857820307aec6fa51b6400ae09c588d392b1787f87d",
     "20261229400000_ediel_customer_vat_status.sql": "b59f05b8770c8fe9b08a835c249c9e7db8a341b74c84f8378d9a6ff1d8117e37",

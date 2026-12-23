@@ -10,10 +10,10 @@ function sameFailureEvidence(a:ProdatFailureEvidence|undefined,b:ProdatFailureEv
     item.raw === b[index]?.raw && item.locator === b[index]?.locator && item.content === b[index]?.content))
 }
 
-/** The actual first PRODAT header owns fields 202, 204, 313, 205 and 206; no object DTM or caller text
- * can turn a processed-message response into a whole-message rejection. */
+/** The actual first PRODAT header owns fields 202, 313, 205 and 206; no object DTM or caller text
+ * can turn a processed-message response into a whole-message rejection. Field 204 is grey (GR.01). */
 export function prodatHeaderFieldRejection(params:{
-  field:'202'|'204'|'313'|'205'|'206'
+  field:'202'|'313'|'205'|'206'
   sourceWire:ReturnType<typeof tokenizeEdifact>|null
   errors:readonly AperakEngineApplicationError[]|null|undefined
 }):{defect:'missing'|'invalid'|null;qualified:boolean;hasHeaderError:boolean} {
@@ -29,11 +29,11 @@ export function prodatHeaderFieldRejection(params:{
   const messageCode=complete?prodatDocumentValue('202',rows,sourceWire.una):null
   const listedCode=isListedProdatDocumentCode(messageCode)
   const date=complete && (field==='205'||field==='206')?prodatDateState(field,rows,sourceWire.una):null
-  const document=complete && (field==='202'||field==='204'||field==='313')?prodatDocumentState(field,rows,sourceWire.una):null
+  const document=complete && (field==='202'||field==='313')?prodatDocumentState(field,rows,sourceWire.una):null
   const defect=date ? date.present ? date.malformed ? 'invalid' : null : 'missing'
-    : document ? document.present ? document.malformed || (field==='202' ? !listedCode : !(field==='204'?['9','5']:['AB','NA']).includes(document.value??'')) ? 'invalid' : null
+    : document ? document.present ? document.malformed || (field==='202' ? !listedCode : !['AB','NA'].includes(document.value??'')) ? 'invalid' : null
       // Utelämnad 313 är inget fel vid mottagning (T 24.A r7 §2.2; registerregeln PRODAT-MOTT-313-KRAV, båda perioderna).
-      : field==='204'||field==='313'||messageCode==='Z01' ? null : 'missing' : null
+      : field==='313'||messageCode==='Z01' ? null : 'missing' : null
   const failureEvidence=date?.failureEvidence??document?.failureEvidence
   const message=start>=0?rows[start]:null
   const messageReference=message?segmentComposite(message,1,sourceWire.una)[0]||null:null

@@ -135,17 +135,16 @@ describe('PRODAT 26.A semantic hardening', () => {
     expect(fallbackMessageSemantics({ messageFamily: 'UTILTS', messageCode: 'E31' })?.requiredFields).toEqual(['grid_area_id', 'period'])
   })
 
-  it('enforces Z04A bilateral use and context-sensitive E34 rules', () => {
-    expect(resolveProdatSubtype({ messageCode: 'Z04', subtypeOrReasonCode: 'A' })).toMatchObject({
-      ok: false,
-      subtype: 'A',
-      bilateralRequired: true,
-    })
-    expect(resolveProdatSubtype({ messageCode: 'Z04', subtypeOrReasonCode: 'Z26', bilateralCapabilityVerified: true })).toMatchObject({
-      ok: true,
-      subtype: 'A',
-      bilateralRequired: true,
-    })
+  it('reads Z04A without a bilateral agreement and enforces context-sensitive E34 rules', () => {
+    // NY.19, NY.35, SV.08: a received Z04A is always validated and answered. Executing it still needs its ground.
+    for (const subtypeOrReasonCode of ['A', 'Z26']) {
+      expect(resolveProdatSubtype({ messageCode: 'Z04', subtypeOrReasonCode })).toMatchObject({
+        ok: true,
+        subtype: 'A',
+        bilateralRequired: false,
+      })
+    }
+    expect(resolveProdatSubtype({ messageCode: 'Z04', subtypeOrReasonCode: 'H' })).toMatchObject({ ok: false, bilateralRequired: true })
 
     expect(resolveProdatBusinessContext({
       messageCode: 'Z06',

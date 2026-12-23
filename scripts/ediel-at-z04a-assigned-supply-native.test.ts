@@ -1,4 +1,5 @@
 // masterplan: AT-Z04A-SUPPLIER
+// r4456: GR.11, R5.22, NY.19, NY.35
 // Whole code-contract evidence is recorded in
 // quality/audits/ediel-masterplan-v2/z04ad-supplier-95bc00df11da/contract-proof.json.
 // Current-head mandatory checks and external market activation remain separate.
@@ -10,6 +11,7 @@ import { createHash, createHmac, randomUUID } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vitest'
 import { guideOrderedFixtureRaw } from '../__tests__/helpers/prodatGuideOrderedFixture'
 import { characteristic, line, qty, type Parts } from '../__tests__/fixtures/prodat-register'
+import { expectGreyNote, expectStoredGreyNote } from '../__tests__/helpers/greyNote'
 import { createRegulatedSupplyGroundNativeFixture } from './helpers/ediel-regulated-supply-ground-native-fixture'
 import { seedNormalSwitchNativeFixture, nativeActorRoleSql, nativeSql as sql, literal } from './helpers/ediel-normal-switch-native-fixture'
 import { seedOriginalMailboxNative, recordOriginalMailboxNativeReception } from './helpers/originalMailboxNative'
@@ -30,7 +32,7 @@ vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: pr
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks() })
 type Ground = (Awaited<ReturnType<typeof createRegulatedSupplyGroundNativeFixture>> & { z03Mode: 'legacy_unsent' })
   | (Awaited<ReturnType<typeof createAssignedGroundWithoutOwnZ03>> & { z03Mode: 'absent' })
-type WireOptions = { withoutOwnZ03?: boolean; omitStart?: boolean; omitAnnualVolume?: boolean; omitReadingField?: '214' | '218'; invoiceeIdentity?: string; startOffsetMinutes?: number; revokeSupplierRole?: boolean }
+type WireOptions = { withoutOwnZ03?: boolean; omitStart?: boolean; omitAnnualVolume?: boolean; omitReadingField?: '214' | '218'; invoiceeIdentity?: string; startOffsetMinutes?: number; revokeSupplierRole?: boolean; receivedBeforeGround?: boolean }
 
 // Proposed local A-test producer, same original legal/archive/review mechanism.
 // Sole change: existing real normal-stage producer deferOriginal:true; no delete or privately minted acceptance.
@@ -113,6 +115,7 @@ async function ground(options: WireOptions = {}) {
   const f: Ground = options.withoutOwnZ03
     ? { ...await createAssignedGroundWithoutOwnZ03(), z03Mode: 'absent' }
     : { ...await createRegulatedSupplyGroundNativeFixture(), z03Mode: 'legacy_unsent' }
+  const beforeGround = new Date().toISOString()
   const artifact = await archiveRegulatedSupplyGround({ companyId: f.companyId, actorUserId: f.actorUserId, ...f.signed() })
   const authorized = await reviewRegulatedSupplyGround({ companyId: f.companyId, actorUserId: f.reviewer,
     artifactId: String(artifact.artifactId), sourceHash: String(artifact.sourceHash), scopeHash: String(artifact.scopeHash),
@@ -125,7 +128,7 @@ async function ground(options: WireOptions = {}) {
   if (f.z03Mode === 'legacy_unsent') expect(reference).not.toBe(f.caseReference)
   if (options.revokeSupplierRole) sql(`UPDATE public.tenant_actor_roles SET valid_to=clock_timestamp()-interval '1 second'
     WHERE company_id=${literal(f.companyId)} AND environment='test' AND actor_id=${literal(f.actorUserId)} AND role_code='electricity_supplier'`)
-  const wire = assignedWire(f, reference, options), smtp = assertEdielSmtpReadiness(), receivedAt = new Date().toISOString()
+  const wire = assignedWire(f, reference, options), smtp = assertEdielSmtpReadiness(), receivedAt = options.receivedBeforeGround ? beforeGround : new Date().toISOString()
   const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment: 'test', raw: wire, receivedAt, smtpFrom: smtp.from })
   const ackRoute = randomUUID(), ackProfile = randomUUID()
   sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email)
@@ -301,6 +304,7 @@ async function assertAssignedEffects(f: Awaited<ReturnType<typeof source>>) {
     status: 'confirmed_by_grid_owner', ground: f.authorized.groundId })
   expect(Date.parse(first.periods[0].start)).toBe(Date.parse(f.submission.startAt))
   expect(first.acks.map(a => a.family)).toEqual(['APERAK', 'CONTRL'])
+  expect(receptionTasks(f)).toHaveLength(1)
   expect(first.acks.every(a => a.company === f.companyId && a.route === f.ackRoute && a.profile === f.ackProfile)).toBe(true)
   expect(first.acks[0].wire).toContain('ERC+100::260')
   expect(first.acks[0].wire).toContain(`RFF+LI:${f.reference}`)
@@ -333,20 +337,73 @@ it.each(['raw', 'direction', 'clock'] as const)('actual A original rejects %s mu
   preserves(f)
 }, 120000)
 
-function holds(f: Awaited<ReturnType<typeof source>>) {
+const receptionTasks = (f: Awaited<ReturnType<typeof source>>) => sql<{ company: string; type: string; status: string }[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object(
+  'company',company_id,'type',task_type,'status',status)),'[]') FROM public.customer_operation_tasks WHERE metadata->>'lastResortMessageId'=${literal(f.sourceId)}`)
+
+/** NY.19, NY.35: a valid A that cannot be executed is still answered in time and left to a person. */
+function receivedWithoutEffects(f: Awaited<ReturnType<typeof source>>) {
+  holds(f, true)
+  const answers = state(f).acks.filter(ack => ack.family === 'APERAK')
+  expect(answers).toHaveLength(1)
+  expect(answers[0]).toMatchObject({ company: f.companyId, route: f.ackRoute, profile: f.ackProfile })
+  expect(answers[0].wire).toContain('ERC+100::260')
+  expect(answers[0].wire).toContain(`RFF+LI:${f.reference}`)
+  expect(answers[0].wire).toContain(`RFF+Z07:${f.external}`)
+}
+
+/** `task`: a person is told even when no answer can be given. */
+function holds(f: Awaited<ReturnType<typeof source>>, received = false, task = received) {
   assertSourceGuard(f)
   const result = state(f)
   expect(result).toMatchObject({ raw: f.wire, periods: [], effects: 0, partitions: 0, transitions: 0, normalConfirmations: 0 })
   assertOwnedAckOutputs(f, result)
   expect(result.companyPeriodCount).toBe(0)
-  expect(result.acks.some(a => a.family === 'APERAK' && a.wire.includes('ERC+100'))).toBe(false)
+  expect(result.acks.some(a => a.family === 'APERAK' && a.wire.includes('ERC+100'))).toBe(received)
+  expect(receptionTasks(f)).toEqual(task ? [{ company: f.companyId, type: 'ediel_supply_reception', status: 'open' }] : [])
   preserves(f)
 }
+
+const receptionText = (f: Awaited<ReturnType<typeof source>>) => sql<string>(`SELECT to_jsonb(description) FROM public.customer_operation_tasks WHERE metadata->>'lastResortMessageId'=${literal(f.sourceId)}`)
+
+/** NY.19, NY.35: the reception is answered first; the obstacle to the supply is removed later. */
+it('a reception answered before its ground can be used gives one answer and, on replay, exactly one supply', async () => {
+  const f = await source(), input = { actorUserId: f.actorUserId, edielMessageId: f.sourceId }
+  const agreement = (enabled: boolean) => sql(`UPDATE public.tenant_bilateral_agreements SET is_enabled=${enabled} WHERE id=${literal(f.agreement)} AND company_id=${literal(f.companyId)}`)
+  agreement(false)
+  await processInboundEdielMessage(input)
+  const answered = state(f)
+  expect(answered.acks.map(a => a.family)).toEqual(['APERAK', 'CONTRL'])
+  expect(answered.acks[0].wire).toContain('ERC+100::260')
+  expect(answered).toMatchObject({ periods: [], effects: 0, companyPeriodCount: 0 })
+  expect(receptionText(f)).toContain('startar inte av sig själv')
+  agreement(true)
+  for (let replay = 0; replay < 2; replay += 1) {
+    await processInboundEdielMessage(input)
+    const supplied = state(f)
+    expect(supplied).toMatchObject({ effects: 1, partitions: 1, transitions: 1, companyPeriodCount: 1, acks: answered.acks, outbox: answered.outbox })
+    expect(supplied.periods).toHaveLength(1)
+    expect(supplied.periods[0]).toMatchObject({ process: 'assigned_supply', ground: f.authorized.groundId })
+    expect(receptionTasks(f)).toHaveLength(1)
+    expect(receptionText(f)).toContain('Leveransen är registrerad.')
+  }
+  preserves(f)
+}, 120000)
+
+/** The supply owner accepts only a ground that was approved before the reception. That limit is unchanged. */
+it('a ground approved after the reception is not used on replay: one answer, no supply and an open task', async () => {
+  const f = await source({ receivedBeforeGround: true })
+  for (let replay = 0; replay < 2; replay += 1) {
+    await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: f.sourceId })
+    expect(state(f)).toMatchObject({ periods: [], effects: 0, companyPeriodCount: 0 })
+    expect(state(f).acks.map(a => a.family)).toEqual(['APERAK', 'CONTRL'])
+    expect(receptionTasks(f)).toEqual([{ company: f.companyId, type: 'ediel_supply_reception', status: 'open' }])
+  }
+  preserves(f)
+}, 120000)
 
 it.each([
   { name: 'missing own required start field210', options: { omitStart: true }, field: '210' },
   { name: 'missing own required annual volume field213', options: { omitAnnualVolume: true }, field: '213' },
-  { name: 'missing identity field250 activated by physical invoicee', options: { invoiceeIdentity: '' }, field: '250' },
   { name: 'missing own constant field214 required by physical259', options: { omitReadingField: '214' as const }, field: '214' },
   { name: 'missing own number of digits field218 required by physical259', options: { omitReadingField: '218' as const }, field: '218' },
 ])('actual adapter/processor holds $name without an invented dependency fact', async ({ options, field }) => {
@@ -385,7 +442,21 @@ it('physically complete invoicee is accepted by the declared prospective-source 
   await assertAssignedEffects(await source({ invoiceeIdentity: '199001011234' }))
 }, 120000)
 
-it('actual A source cannot borrow the archived ground start one minute away', async () => {
+it('an invoicee without identity, grey field250, starts the assigned supply and keeps an internal note (GR.11)', async () => {
+  const f = await adapterSource({ invoiceeIdentity: '' })
+  const read = async () => {
+    const { data, error } = await supabaseService.from('ediel_messages').select('*').eq('id', f.sourceId).eq('company_id', f.companyId).single()
+    expect(error).toBeNull()
+    return data as EdielMessageRow
+  }
+  const decision = await resolveCanonicalRuntimeDecisionWithRegistry(await read())
+  expect([decision.syntaxDecision, decision.applicationDecision, decision.functionalDecision], JSON.stringify(decision.issues)).toEqual(['accepted', 'accepted', 'accepted'])
+  expectGreyNote(decision.issues, '250')
+  await assertAssignedEffects(f)
+  expectStoredGreyNote((await read()).validation_report, '250')
+}, 120000)
+
+it('actual A source cannot borrow the archived ground start one minute away; it is answered without effects', async () => {
   const f = await adapterSource({ startOffsetMinutes: 1 })
   const actualStart = sql<string>(`SELECT to_jsonb(gridex_received_sources.permission_time_v1(
     gridex_received_sources.normal_switch_wire_v1(raw_payload)#>>'{objects,0,start}')) FROM public.ediel_messages WHERE id=${literal(f.sourceId)}`)
@@ -397,34 +468,29 @@ it('actual A source cannot borrow the archived ground start one minute away', as
   expect(own.data).toMatchObject({ id: f.sourceId, company_id: f.companyId, direction: 'inbound' })
   const original = own.data as EdielMessageRow
   expect(await readSourceQualifiedProdatBilateralCapability(original)).toBeNull()
+  // NY.19, NY.35: the received A is validated without its ground. The ground still decides the execution below.
   const decision = await resolveCanonicalRuntimeDecisionWithRegistry(original)
-  expect(decision.policy).toBeNull()
-  expect(decision.syntaxDecision).toBe('accepted')
-  expect(decision.applicationDecision).toBe('manual_review')
-  expect(decision.issues).toContainEqual(expect.objectContaining({
-    code: 'CANONICAL_POLICY_RESOLUTION_FAILED', description: 'prodat_bilateral_capability_required:Z04:A',
-  }))
+  expect(decision.policy).toMatchObject({ family: 'PRODAT', code: 'Z04', subtype: 'A' })
+  expect([decision.syntaxDecision, decision.applicationDecision, decision.functionalDecision]).toEqual(['accepted', 'accepted', 'accepted'])
   const ruleReceipts = () => sql(`SELECT to_jsonb(count(*)) FROM gridex_ediel_source_rules.receipts
     WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(f.sourceId)}`)
   expect(ruleReceipts()).toBe(0)
   await processWithDiagnostics(f)
-  holds(f)
-  expect(ruleReceipts()).toBe(0)
+  receivedWithoutEffects(f)
+  expect(ruleReceipts()).toBe(1)
   const { data, error } = await supabaseService.rpc('ediel_apply_supply_source_v1', {
     p_company_id: f.companyId, p_source_message_id: f.sourceId, p_actor_user_id: f.actorUserId,
   })
-  // This source never obtained a bilateral policy or frozen rule receipt.
-  // The public effect owner refuses at that exact earlier barrier; it cannot
-  // reach a ground partition. Other errors and timeouts are not this refusal.
-  expect(error).toMatchObject({ code: 'P0001', message: 'ediel_historical_rule_pack_basis_unavailable' })
-  expect(data).toBeNull()
-  expect(ruleReceipts()).toBe(0)
-  holds(f)
+  // The public effect owner reaches the object and holds it: no reviewed
+  // ground covers this exact start. Other errors and timeouts are not this hold.
+  expect(error).toBeNull()
+  expect(data).toMatchObject({ applied: false, reason: 'no_qualified_supply_objects', partition: [{ disposition: 'held' }] })
+  receivedWithoutEffects(f)
   const first = state(f)
   await processWithDiagnostics(f)
   expect(state(f)).toEqual(first)
-  expect(ruleReceipts()).toBe(0)
-  holds(f)
+  expect(ruleReceipts()).toBe(1)
+  receivedWithoutEffects(f)
 }, 120000)
 
 it('dated supplier role loss before actual source birth holds the original legal scope without removing user permission', async () => {
@@ -434,11 +500,11 @@ it('dated supplier role loss before actual source birth holds the original legal
     contractId: f.contractId, meteringPointId: f.pointId, identityAgency: '9', bilateralAgreementId: f.agreement, startAt: f.submission.startAt })
   expect(scope).toMatchObject({ status: 'held', missing: ['actual_current_own_contract_point_legal_registry_and_bilateral_scope'] })
   await processWithDiagnostics(f)
-  holds(f)
+  holds(f, false, true)
   const first = state(f)
   await processWithDiagnostics(f)
   expect(state(f)).toEqual(first)
-  holds(f)
+  holds(f, false, true)
 }, 120000)
 
 it('real public outbound owner rejects supplier-originated physical A before any draft, outbox or source effects', async () => {
@@ -461,25 +527,19 @@ it('real public outbound owner rejects supplier-originated physical A before any
   preserves(f)
 }, 120000)
 
-it('revoked separate reviewer permission holds current ground with no source effect or positive own APERAK', async () => {
+it('revoked separate reviewer permission answers the source and leaves it to a person without any source effect', async () => {
   const f = await source()
   sql(`UPDATE public.user_permissions SET effect='deny' WHERE user_id=${literal(f.reviewer)} AND company_id=${literal(f.companyId)} AND permission_key='ediel.regulated_supply.review'`)
   expect(sql(`SELECT to_jsonb(gridex_regulated_supply.ground_current_v1(${literal(f.authorized.groundId)},${literal(f.companyId)},${literal(f.pointId)},${literal(f.submission.startAt)}))`)).toBe(false)
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: f.sourceId })
-  const result = state(f)
-  assertSourceGuard(f)
-  assertOwnedAckOutputs(f, result)
-  expect(result).toMatchObject({ raw: f.wire, periods: [], effects: 0, transitions: 0, normalConfirmations: 0 })
-  expect(result.companyPeriodCount).toBe(0)
-  expect(result.acks.some(a => a.family === 'APERAK' && a.wire.includes('ERC+100'))).toBe(false)
-  preserves(f)
+  receivedWithoutEffects(f)
   const first = state(f)
   await processWithDiagnostics(f)
   expect(state(f)).toEqual(first)
-  holds(f)
+  receivedWithoutEffects(f)
 }, 120000)
 
-it('actual final partition failure rolls back assigned period/effect/audit before any positive own APERAK escapes', async () => {
+it('actual final partition failure rolls back assigned period/effect/audit, and the source is answered and left to a person', async () => {
   const f = await source(), constraint = `synthetic_assigned_partition_${randomUUID().replaceAll('-', '')}`
   sql(`ALTER TABLE gridex_received_sources.supply_object_partitions ADD CONSTRAINT ${constraint} CHECK(source_message_id<>${literal(f.sourceId)}::uuid) NOT VALID`)
   try {
@@ -488,13 +548,7 @@ it('actual final partition failure rolls back assigned period/effect/audit befor
       WHERE ediel_message_id=${literal(f.sourceId)} AND payload->>'supplySourceApply'='rolled_back'`)
     expect(rollbacks).toHaveLength(1)
     expect(rollbacks[0].reason).toContain(constraint)
-    const result = state(f)
-    assertSourceGuard(f)
-    assertOwnedAckOutputs(f, result)
-    expect(result).toMatchObject({ raw: f.wire, periods: [], effects: 0, partitions: 0, transitions: 0, normalConfirmations: 0 })
-    expect(result.companyPeriodCount).toBe(0)
-    expect(result.acks.some(a => a.family === 'APERAK' && a.wire.includes('ERC+100'))).toBe(false)
-    preserves(f)
+    receivedWithoutEffects(f)
   } finally { sql(`ALTER TABLE gridex_received_sources.supply_object_partitions DROP CONSTRAINT ${constraint}`) }
 }, 120000)
 

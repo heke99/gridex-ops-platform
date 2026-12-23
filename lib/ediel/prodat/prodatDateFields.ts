@@ -81,6 +81,20 @@ export function prodatDateState(field: string, segments: readonly Segment[], una
   return { failureEvidence, value: malformed ? null : parts[1], format: malformed ? null : parts[2], present: true, malformed, raw: row.raw }
 }
 
+/** A genuine period where one point in time belongs: exactly one DTM whose own format code is an
+ * interval (718 dates, 719 minutes) and whose two halves are real, ordered calendar values.
+ * A broken value or only a wrong format code is no period. */
+export function prodatDateIsInterval(field: string, segments: readonly Segment[], una = parseUna(null)): boolean {
+  const qualifier = prodatDateField(field)?.dateQualifier
+  const matches = (prodatDateRuleScopes(field, segments, una)[0] ?? []).filter(row => row.tag === 'DTM' && segmentComposite(row, 1, una)[0] === qualifier)
+  if (matches.length !== 1 || segmentElementCount(matches[0], una) !== 1) return false
+  const [, value = '', format = '', ...extra] = segmentComposite(matches[0], 1, una)
+  const length = format === '719' ? 12 : format === '718' ? 8 : 0
+  if (!length || extra.length || value.length !== length * 2) return false
+  const from = value.slice(0, length), to = value.slice(length), real = length === 12 ? isProdatCalendarMinute : isProdatCalendarDate
+  return real(from) && real(to) && from < to
+}
+
 /** Scalar projection is intentionally first-object scoped. */
 export function prodatDateValue(field: string, segments: readonly Segment[], una = parseUna(null)): string | null {
   return prodatDateState(field, segments, una).value

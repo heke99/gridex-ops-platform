@@ -26,6 +26,9 @@ import {createReceivedErrApplicationAcks} from '@/lib/ediel/flows/receivedErrApp
 import {loadCustomerLifeEventValidationContext} from '@/lib/ediel/production/lifeEventSource';
 import {applyInboundCustomerLifeEvent} from '@/lib/ediel/flows/inboundCustomerLifeEvent';
 import {applySupplyMarketSource,supplyMarketHasBusinessEffects} from '@/lib/ediel/flows/supplyMarketTransition';
+import {recordSupplyReception} from '@/lib/ediel/lastResort/noticeTask';
+import {readSupplyReceptionNotice,type SupplyAnswer,type SupplyReceptionState} from '@/lib/ediel/lastResort/supplyReception';
+import {tenantSelect} from '@/lib/supabase/tenantQuery';
 import {projectSupplyEndFollowup} from '@/lib/ediel/flows/supplyEndFollowup';
 import {applyPermissionMarketSource} from '@/lib/ediel/permissions/permissionMarketTransition';
 import {publishSourceSwitchCommit} from '@/lib/ediel/flows/sourceSwitchCommit';
@@ -33,6 +36,7 @@ import {createReceivedProdatCommittedEffectAcks} from '@/lib/ediel/flows/receive
 // lib/ediel/flows/inboundProcessing.ts
 import {hasReceivedProdatHeaderRejection} from '@/lib/ediel/prodat/receivedProdatHeaderRejection';
 import {isQualifiedProdatApplicationError} from "@/lib/ediel/prodat/prodatDiagnosticProjection";
+import {prodatSequenceRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction';
 import {prodatHeaderFieldRejection} from "@/lib/ediel/prodat/prodatHeaderDateRejection";
 import {tokenizeEdifact,segmentComposite} from "@/lib/ediel/core/edifactTokenizer";
 import {prodatCharacteristicValues} from "@/lib/ediel/prodat/prodatCharacteristicFields";
@@ -698,6 +702,50 @@ async function createCommittedDomainAcks(actorUserId:string,message:EdielMessage
   }
 }
 
+/** NY.19, NY.35, NY.60, SV.08: a received Z04A or Z04D always leaves a task for a
+ * person the same day. Null for every other source. `answerable` is true when its
+ * reception receipt also qualifies a positive APERAK. The receipt executes nothing;
+ * the supply still needs its own ground. A failure is thrown: the source must never
+ * look handled without its task. Until the answer is known the task says it is
+ * missing; without `refresh` an existing task is left as it is. */
+async function receiveSupplyNotice(message:EdielMessageRow,state:SupplyReceptionState,answer:SupplyAnswer='missing',refresh=false):Promise<{answerable:boolean}|null>{
+  if(message.message_family!=='PRODAT'||message.message_code!=='Z04'||message.direction!=='inbound'||!message.company_id||!message.raw_payload)return null;
+  return recordSupplyReception({companyId:message.company_id,messageId:message.id,rawPayload:message.raw_payload,
+    receivedAt:message.message_received_at??message.created_at,state,answer,refresh});
+}
+
+/** The APERAK that actually exists for the source. It counts as answered when it is
+ * sent or in a status that the outbox sends by itself, 'prepared' included. An uncertain
+ * delivery may already have arrived. 'rejected' is a complete negative answer. */
+async function readSupplyAnswer(companyId:string,messageId:string):Promise<SupplyAnswer|'rejected'>{
+  // The stored rows themselves: the source may have failed before it got the
+  // confirmed rule basis that the ordinary status read requires.
+  const stored=await tenantSelect(companyId,'ediel_messages','id,ack_outcome,raw_payload')
+    .eq('related_message_id',messageId).eq('direction','outbound').eq('message_family','APERAK');
+  if(stored.error)throw stored.error;
+  const answers=(stored.data??[]) as unknown as Pick<EdielMessageRow,'id'|'ack_outcome'|'raw_payload'>[];
+  if(!answers.length)return 'missing';
+  const accepts=(answer:{raw_payload:string|null})=>{const {segments,una}=tokenizeEdifact(answer.raw_payload??'');
+    return segments.some(token=>token.tag==='ERC'&&segmentComposite(token,1,una)[0]==='100')};
+  if(!answers.some(accepts))return 'rejected';
+  const {data,error}=await tenantSelect(companyId,'ediel_outbox','ediel_message_id,status').in('ediel_message_id',answers.map(answer=>answer.id));
+  if(error)throw error;
+  const outbox=(data??[]) as unknown as {ediel_message_id:string;status:string}[];
+  if(outbox.some(row=>row.status==='delivery_uncertain'))return 'uncertain';
+  const underway=new Set(outbox.filter(row=>['prepared','queued','sending','sent'].includes(row.status)).map(row=>row.ediel_message_id));
+  if(answers.some(answer=>!underway.has(answer.id)))return 'unsent';
+  return answers.every(answer=>answer.ack_outcome==='positive')?'positive':'partial';
+}
+
+/** Brings the task in line with the stored answer. A path that did not execute the
+ * supply knows only the answer, so an already settled task keeps its text there. */
+async function settleSupplyNotice(message:EdielMessageRow,state?:SupplyReceptionState,unrouted=false):Promise<void>{
+  if(message.message_family!=='PRODAT'||message.message_code!=='Z04'||message.direction!=='inbound'||!message.company_id||!message.raw_payload
+    ||inboundBusinessEffectsSuppressed(message)||!readSupplyReceptionNotice(message.raw_payload))return;
+  const stored=await readSupplyAnswer(message.company_id,message.id),answer=stored==='missing'&&unrouted?'unrouted':stored;
+  if(answer!=='rejected')await receiveSupplyNotice(message,state??'ground_missing',answer,state!==undefined||(answer!=='positive'&&answer!=='partial'));
+}
+
 async function linkInboundProdatMessageCanonically(params: {
   actorUserId: string;
   message: EdielMessageRow;
@@ -1165,6 +1213,9 @@ export async function processInboundEdielMessage(params: {
         ackDecision: "no_negative_contrl_for_routing_unresolved",
       },
     });
+    // A Z04A/Z04D in the company's own inbox without a confirmed supplier role
+    // gets no answer, but a person must know about it.
+    await settleSupplyNotice(tenantResolvedMessage,undefined,true);
     return tenantResolvedMessage;
   }
 
@@ -1191,6 +1242,17 @@ export async function processInboundEdielMessage(params: {
     message: tenantResolvedMessage,
     originalMessage: message,
     resolvedCompanyId: tenantResolution.companyId,
+  }).catch(async (error: unknown) => {
+    // A Z04A/Z04D that could not be examined at all still gets its task. A
+    // security refusal writes nothing. The failure itself is unchanged. A
+    // task that cannot be created is reported on the message.
+    if (!(error instanceof EdielExecutionFailure) && !inboundBusinessEffectsSuppressed(tenantResolvedMessage))
+      await settleSupplyNotice(tenantResolvedMessage).catch((taskError: unknown) => createEdielMessageEvent({
+        actorUserId, edielMessageId: tenantResolvedMessage.id, eventType: 'manual_note', eventStatus: 'error',
+        message: `Uppgiften till handläggare kunde inte skapas: ${formatErrorMessage(taskError, 'okänt fel')}`,
+        payload: { supplyReceptionTask: 'failed' },
+      }));
+    throw error;
   });
   const runtimeMessage = canonicalRuntime.message;
   // Only include the technical draft produced here, and only for the same
@@ -1294,6 +1356,7 @@ export async function processInboundEdielMessage(params: {
   if (prodatInternalReview(runtimeMessage) && !canonicalRuntime.authorizedPartialOwner && !canonicalRuntime.domainObjectCount) {
     await canonicalRuntime.sourceOwnerSession?.finish();
     await createAutomaticPositiveAcks({actorUserId, sourceMessage: runtimeMessage});
+    await settleSupplyNotice(runtimeMessage);
     return runtimeMessage;
   }
 
@@ -1305,16 +1368,17 @@ export async function processInboundEdielMessage(params: {
       ? tokenizeEdifact(runtimeMessage.raw_payload) : null;
   const header202 = headerWire ? prodatHeaderFieldRejection({field:'202',sourceWire:headerWire,
     errors:headerPlan?.applicationErrors}) : null;
-  const header204 = headerWire ? prodatHeaderFieldRejection({field:'204',sourceWire:headerWire,
-    errors:headerPlan?.applicationErrors}) : null;
   const header313 = headerWire ? prodatHeaderFieldRejection({field:'313',sourceWire:headerWire,
     errors:headerPlan?.applicationErrors}) : null;
   const header205 = headerWire ? prodatHeaderFieldRejection({field:'205',sourceWire:headerWire,
     errors:headerPlan?.applicationErrors}) : null;
   const header206 = headerWire ? prodatHeaderFieldRejection({field:'206',sourceWire:headerWire,
     errors:headerPlan?.applicationErrors}) : null;
+  // R5.22: a wrong LIN sequence (314) also rejects the whole message.
+  const sequence = headerWire ? prodatSequenceRejection({sourceWire:headerWire,messageCode:runtimeMessage.message_code,
+    errors:headerPlan?.applicationErrors}) : null;
   if (runtimeMessage.message_family === "PRODAT" &&
-      (header202?.defect || header204?.defect || header313?.defect || header205?.defect || header206?.defect)) {
+      (header202?.defect || header313?.defect || header205?.defect || header206?.defect || sequence?.defect)) {
     try {
       const negative = canonicalRuntime.decision.responsePlan.some(item =>
         item.family === "APERAK" && item.outcome === "negative" && Boolean(item.applicationErrors?.length));
@@ -1326,6 +1390,7 @@ export async function processInboundEdielMessage(params: {
     } finally {
       await canonicalRuntime.sourceOwnerSession?.finish();
     }
+    await settleSupplyNotice(runtimeMessage);
     return runtimeMessage;
   }
 
@@ -1435,10 +1500,18 @@ export async function processInboundEdielMessage(params: {
         // The native apply is one transaction: a database failure (e.g. its
         // final audit write) is rolled back server-side and leaves nothing
         // committed. Hold such a source for review; no positive reply follows.
-        // Client-side invariant errors still reject the reception.
+        // Client-side invariant errors still reject the reception, but a valid
+        // Z04A/Z04D is answered and given its task first.
         const supply=['Z04','Z05'].includes(runtimeMessage.message_code)
           ?await applySupplyMarketSource({actorUserId,message:runtimeMessage}).catch(async(error:unknown)=>{
-            if(error instanceof Error||!error||typeof error!=='object'||typeof (error as {code?:unknown}).code!=='string')throw error;
+            if(error instanceof Error||!error||typeof error!=='object'||typeof (error as {code?:unknown}).code!=='string'){
+              if((await receiveSupplyNotice(runtimeMessage,'ground_missing'))?.answerable){
+                await canonicalRuntime.sourceOwnerSession?.finish();
+                await createCommittedDomainAcks(actorUserId,runtimeMessage);
+              }
+              await settleSupplyNotice(runtimeMessage,'ground_missing');
+              throw error;
+            }
             await createEdielMessageEvent({actorUserId,edielMessageId:runtimeMessage.id,eventType:'manual_note',eventStatus:'warning',
               message:'Leveranskällan kunde inte verkställas och har rullats tillbaka; den hålls för granskning.',
               payload:{supplySourceApply:'rolled_back',reason:formatErrorMessage(error,'Leveranskällans transaktion misslyckades.')}})
@@ -1456,14 +1529,25 @@ export async function processInboundEdielMessage(params: {
               payload:{effectReceiptId,supplyEndFollowup:'held',reason:formatErrorMessage(error,'Operativ uppgift kunde inte projiceras.')}})}
           }
         }
+        // The reception is recorded before the answer: with or without a supply
+        // effect, a valid Z04A/Z04D is answered and gets its task. No answer is
+        // chosen here. A rejection belongs in the canonical decision, next to the
+        // required start rejection, so that an error never becomes a reception.
+        let receptionFailure:{error:unknown}|null=null;
+        const supplyState=supply?.fullyApplied?'supply_started':'ground_missing';
+        const received=await receiveSupplyNotice(runtimeMessage,supplyState)
+          .catch((error:unknown)=>{receptionFailure={error};return null});
         await canonicalRuntime.sourceOwnerSession?.finish();
         const applied=supply?.applied??permission?.applied??false;
         const fullyApplied=supply?.fullyApplied??permission?.fullyApplied??false;
         const reviewRequired=supply?.reviewRequired??permission?.reviewRequired??!fullyApplied;
         // Complete the immutable own partition before projecting the final
         // negative/positive national reply; a failed effect port returns held.
-        const ownAckIds=applied?await createCommittedDomainAcks(actorUserId,runtimeMessage)
+        const ownAckIds=received?.answerable||applied?await createCommittedDomainAcks(actorUserId,runtimeMessage)
           :hasOwnNegative?await createAutomaticPositiveAcks({actorUserId,sourceMessage:runtimeMessage,deferProdatPositive:true}):[];
+        // A failed effect port keeps the qualified answers above and is then reported.
+        if(receptionFailure)throw (receptionFailure as {error:unknown}).error;
+        if(received)await settleSupplyNotice(runtimeMessage,supplyState);
         // Preserve the established single-supply projections through an exact
         // native replay only after every scope is committed. Multipart and
         // permission responses never select a first parsed target here.
@@ -1490,8 +1574,10 @@ export async function processInboundEdielMessage(params: {
       // before legacy single-target processing; they grant no graph writes.
       if(canonicalRuntime.decision.prodatApplicationValidation?.objects.some(object=>object.applicationDecision!=='accepted')){
         await createAutomaticPositiveAcks({actorUserId,sourceMessage:runtimeMessage});
+        await settleSupplyNotice(runtimeMessage);
         return runtimeMessage;
       }
+      await settleSupplyNotice(runtimeMessage);
       await processInboundProdatMessage({ actorUserId, message: runtimeMessage, technicalAckIds,
         onSourceSwitchCommitted: canonicalRuntime.sourceOwnerSession?.onSwitchCommitted });
     } finally {

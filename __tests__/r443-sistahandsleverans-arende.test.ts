@@ -38,7 +38,8 @@ const rpc = (name: string, args: Record<string, unknown>) => serialized(() => ca
 async function callRpc(name: string, args: Record<string, unknown>) {
   const keys = Object.keys(args)
   const values = keys.map(key => args[key] !== null && typeof args[key] === 'object' ? JSON.stringify(args[key]) : args[key])
-  const casts: Record<string, string> = { p_case: 'jsonb', p_change: 'jsonb', p_source: 'jsonb', p_expected_revision: 'integer', p_decision: 'text', p_note: 'text', p_point_reference: 'text' }
+  const casts: Record<string, string> = { p_urgent: 'boolean', p_refresh: 'boolean', p_case: 'jsonb', p_change: 'jsonb', p_source: 'jsonb', p_expected_revision: 'integer', p_decision: 'text', p_note: 'text', p_point_reference: 'text',
+    p_title: 'text', p_description: 'text', p_due_at: 'timestamptz' }
   await io.db.exec('begin; set local role service_role')
   try {
     const rows = (await io.db.query<{ result: unknown }>(
@@ -101,9 +102,10 @@ import CasePage from '@/app/admin/ediel/last-resort/[caseId]/page'
 import AreasPage from '@/app/admin/ediel/last-resort/areas/page'
 import ListPage from '@/app/admin/ediel/last-resort/page'
 import { LAST_RESORT_RULE_EDITION, type LastResortState } from '@/lib/ediel/lastResort/caseModel'
-import { ensureLastResortNoticeTask } from '@/lib/ediel/lastResort/noticeTask'
+import { recordSupplyReception } from '@/lib/ediel/lastResort/noticeTask'
 import { stockholmDayEndUtc } from '@/lib/time/stockholm'
 import { applyForwardMigration } from './helpers/forwardMigration'
+import { clientA as noticeReceiver, noticeWire } from './helpers/supplyReceptionStack'
 
 const as = (userId: string, companyId = A, permissions = WRITE) => { io.session = { userId, companyId, permissions } }
 const at = (day: string, time = 'T12:00:00+02:00') => vi.setSystemTime(new Date(`${day}${time}`))
@@ -125,6 +127,11 @@ const tasks = (caseId: string) => all<TaskRow>(`select task_type,status,assigned
   to_char(due_at at time zone 'Europe/Stockholm','YYYY-MM-DD HH24:MI') as due from public.customer_operation_tasks where metadata->>'lastResortCaseId'=$1 order by task_type`, [caseId])
 const events = (caseId: string) => all<{ event_type: string; created_by: string; payload: { state: LastResortState; sources: { id: string; areaVersion: string }[] } }>(
   `select event_type,created_by,payload from public.customer_case_events where customer_case_id=$1 order by (payload->'state'->>'revision')::int`, [caseId])
+
+// SV.08, NY.51: startdatumet i originalet avgör, inte mottagningsdagen. Junimeddelandet tas emot den 1 juli.
+const wire = { [messageA]: noticeWire(noticeReceiver, { subtype: 'A', document: '202707010800', start: '202707010000' }),
+  [juneMessage]: noticeWire(noticeReceiver, { subtype: 'A', document: '202706301000', start: '202706300000' }) }
+const quoted = (messageId: string) => `'${wire[messageId].replaceAll("'", "''")}'`
 
 const link = (patch: Record<string, string> = {}) => ({ kind: 'area_link', point_reference: ref.pointA, grid_area_code: 'ABC', area_code: 'RAM-1', area_version: 'v2',
   grid_owner_id: gridA, valid_from: '2027-07-01', open_ended: 'yes', source_reference: 'https://nat.example.test/karta', publisher: 'Nätbolaget AB', ...patch })
@@ -156,6 +163,7 @@ beforeAll(async () => {
   await applyForwardMigration(io.db, '20261223110000_last_resort_due_day_end')
   // Den senare migreringen ersätter funktionerna utan att röra signaturer eller körrättigheter.
   expect(await all(`select oid::text, proname, proacl::text from pg_proc where proname like 'gridex_last_resort_%' order by oid`)).toEqual(before)
+  await applyForwardMigration(io.db, '20261227000000_ediel_supply_reception')
   await io.db.exec('alter role service_role with bypassrls')
   // Migreringsdata som inte ingår i schemaexporten: tabellerna vars ändringar bokförs.
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name)
@@ -186,8 +194,8 @@ beforeAll(async () => {
       ('${offerSpot}','${A}','Rörligt','variable','consumption',true,'2027-06-01T10:00:00Z','2027-06-01',null),
       ('${offerFixed}','${A}','Fast 1 år','fixed','consumption',true,'2027-06-01T10:00:00Z','2027-06-01',null);
     insert into public.customer_contracts(id,company_id,customer_id,metering_point_id,contract_number,status,contract_type) values ('${contractA}','${A}','${customerA}','${pointA}','A-1','signed','variable');
-    insert into public.ediel_messages(id,company_id,direction,message_family,message_code,customer_id,metering_point_id,message_received_at) values
-      ('${messageA}','${A}','inbound','PRODAT','Z04','${customerA}','${pointA}','2027-07-01T08:00:00Z'),('${juneMessage}','${A}','inbound','PRODAT','Z04',null,null,'2027-06-30T21:59:59Z');
+    insert into public.ediel_messages(id,company_id,direction,message_family,message_code,customer_id,metering_point_id,message_received_at,raw_payload) values
+      ('${messageA}','${A}','inbound','PRODAT','Z04','${customerA}','${pointA}','2027-07-01T08:00:00Z',${quoted(messageA)}),('${juneMessage}','${A}','inbound','PRODAT','Z04',null,null,'2027-07-01T08:00:00Z',${quoted(juneMessage)});
     set session_replication_role = origin;`)
 }, 300_000)
 afterAll(async () => { vi.useRealTimers(); await io.db?.close() })
@@ -596,26 +604,26 @@ describe('Bolag och behörighet', () => {
 })
 
 describe('J06: mottagen anmälan från nätet', () => {
-  const notice = (messageId: string, receivedAt = '2027-07-01T08:00:00Z', companyId = A) => ensureLastResortNoticeTask({ companyId, messageId, receivedAt })
+  const notice = (messageId: string, companyId = A) => recordSupplyReception({ companyId, messageId, rawPayload: wire[messageId], receivedAt: '2027-07-01T08:00:00Z', state: 'ground_missing', answer: 'positive', refresh: true })
   const open = () => all<{ status: string; metadata: { lastResortMessageId: string } }>(`select status,metadata from public.customer_operation_tasks where task_type='last_resort_notice'`)
 
-  it('ger en uppgift per Z04A från 2027-07-01 och stänger den när ärendet registreras', async () => {
-    expect(await notice(messageA)).toBe('created')
-    expect(await notice(messageA)).toBe('existing')
+  it('ger en uppgift per Z04A med startdag från 2027-07-01 och stänger den när ärendet registreras', async () => {
+    expect(await notice(messageA)).toMatchObject({ taskStatus: 'created', periods: ['last_resort'] })
+    expect(await notice(messageA)).toMatchObject({ taskStatus: 'existing' })
     expect(await open()).toMatchObject([{ status: 'open', metadata: { lastResortMessageId: messageA } }])
     const form = renderToStaticMarkup(await ListPage({ searchParams: Promise.resolve({ message: messageA }) }))
     expect(form).toContain(`value="${messageA}"`)
     const { caseId } = await submit(openLastResortCaseAction, takeover({ basis_source: 'ediel', basis_reference: messageA }))
     expect(await all(`select source_ediel_message_id from public.customer_cases where id=$1`, [caseId])).toEqual([{ source_ediel_message_id: messageA }])
     expect(await open()).toMatchObject([{ status: 'done' }])
-    expect(await notice(messageA)).toBe('registered')
+    expect(await notice(messageA)).toMatchObject({ taskStatus: 'registered', taskId: null })
   }, T)
 
-  it('ger ingen uppgift före 2027-07-01 svensk tid eller i ett annat bolag', async () => {
-    expect(await notice(juneMessage, '2027-06-30T21:59:59Z')).toBe('not_applicable')
-    // Databasen läser meddelandets egen mottagningstid.
-    expect(await notice(juneMessage, '2027-07-01T08:00:00Z')).toBe('not_applicable')
-    await expect(notice(messageA, undefined, B)).rejects.toThrow('last_resort_message_not_in_company')
+  it('en startdag före 2027-07-01 är ingen sistahandsleverans, och ett annat bolag får ingen uppgift', async () => {
+    expect(await notice(juneMessage)).toMatchObject({ taskStatus: 'created', periods: ['transition'] })
+    // Den serverversion som körs under driftsättningen får samma svar av databasen.
+    expect(await all(`select public.gridex_last_resort_notice_task_v1($1,$2) r`, [A, juneMessage])).toEqual([{ r: 'not_applicable' }])
+    await expect(notice(messageA, B)).rejects.toThrow('supply_reception_message_not_in_company')
     expect(await open()).toEqual([])
   }, T)
 })
