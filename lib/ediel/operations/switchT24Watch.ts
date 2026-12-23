@@ -222,6 +222,7 @@ async function readSwitchT24Facts(companyId: string, requestId: string): Promise
   if (found.error) throw found.error
   const request = found.data as unknown as { status: string | null, customer_id: string, confirmed_start_date: string | null, requested_start_date: string | null } | null
   if (!request) return { evidence, switchRequestId, ...none }
+  // Bara om en adress finns lämnar funktionen, aldrig adressen. Därför maskas läsningen inte för skyddade kunder.
   const customer = await tenantSelect(companyId, 'customers', 'id,email').eq('id', request.customer_id).maybeSingle()
   if (customer.error) throw customer.error
   return {
