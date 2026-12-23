@@ -11,6 +11,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
 import { handlePartnerApi } from './core'
 import { PARTNER_API_VERSION } from './openApi'
+import { PARTNER_READ_SCOPES } from '@/lib/partner-api/readScopes'
 
 type JsonObject = Record<string, unknown>
 type CanonicalMethod = 'GET' | 'POST' | 'DELETE'
@@ -193,7 +194,7 @@ async function getCanonicalSite(
 ) {
   const relation = await requireCustomerSite(
     request,
-    ['customer_sites.read'],
+    [PARTNER_READ_SCOPES.sites],
     customerReference,
     siteReference,
   )
@@ -208,7 +209,7 @@ async function getCanonicalMeasurements(
 ) {
   const relation = await requireCustomerSite(
     request,
-    ['customer_metering.read'],
+    [PARTNER_READ_SCOPES.metering],
     customerReference,
     siteReference,
   )
@@ -224,7 +225,7 @@ async function getCanonicalPowerOfAttorney(
   try {
     const relation = await requireCustomerSite(
       request,
-      ['customer_power_of_attorney.read'],
+      [PARTNER_READ_SCOPES.powerOfAttorney],
       customerReference,
       siteReference,
     )
@@ -280,7 +281,7 @@ async function getCanonicalSiteInvoices(
   try {
     const relation = await requireCustomerSite(
       request,
-      ['customer_invoices.read'],
+      [PARTNER_READ_SCOPES.invoices],
       customerReference,
       siteReference,
     )

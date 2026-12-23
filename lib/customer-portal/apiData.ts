@@ -75,7 +75,7 @@ async function writePortalAccess(input: PortalAccess) {
   // preserving standalone endpoint audit behavior unchanged.
   if (!shouldLogPortalAccess(input.route)) return
 
-  await supabaseService.from('customer_portal_api_access_logs').insert({
+  const { error } = await supabaseService.from('customer_portal_api_access_logs').insert({
     company_id: input.context.companyId,
     customer_id: input.context.customerId,
     external_customer_id: input.context.externalCustomerId,
@@ -85,7 +85,9 @@ async function writePortalAccess(input: PortalAccess) {
       customer_number: input.context.customerNumber,
       ...(input.metadata ?? {}),
     },
-  }).then(() => null)
+  })
+  // A failed personal-data access log write must be visible, but never blocks the customer read.
+  if (error) reportPortalAccessLogFailure(input, error)
 }
 
 async function logPortalAccess(input: PortalAccess) {
@@ -101,7 +103,7 @@ async function readWithPortalAccessOutcome<T>(input: PortalAccess, read: () => P
     outcome = 'succeeded'
     return result
   } finally {
-    await writePortalAccess({ ...input, metadata: { ...input.metadata, outcome } }).catch(() => undefined)
+    await writePortalAccess({ ...input, metadata: { ...input.metadata, outcome } }).catch((error: unknown) => reportPortalAccessLogFailure(input, { code: error instanceof Error ? 'transport_error' : 'unknown' }))
   }
 }
 
@@ -982,5 +984,15 @@ export async function listPortalNotificationsPage(
   return portalTablePage({
     context, page, resource: 'notifications', table: 'customer_notifications',
     selects: [NOTIFICATION_SELECT, NOTIFICATION_LEGACY_SELECT], orderColumn: 'created_at',
+  })
+}
+
+/** Structured, PII-free report of a failed personal-data access log write. */
+// Only the error code is reported: database messages can echo row values.
+export function reportPortalAccessLogFailure(input: Pick<PortalAccess, 'route' | 'action'>, error: { code?: string | null }) {
+  console.error('[portal-access-log] write failed', {
+    route: input.route,
+    action: input.action,
+    code: error.code ?? 'unknown',
   })
 }

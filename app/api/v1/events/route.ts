@@ -7,7 +7,7 @@ import { listDomainEventsForCompany } from '@/lib/events/domainEvents'
 import { customerPortalJson } from '@/lib/customer-portal/externalApi'
 import { decodePortalCursor, encodePortalCursor, PortalCursorError } from '@/lib/customer-portal/keysetPagination'
 import { resolvePortalCustomer } from '@/lib/customer-portal/customerResolver'
-import { isSupportEvent, parseCustomerEventPayload, recordWebsiteCustomerEvent } from '@/lib/customer-portal/customerEvents'
+import { isSupportEvent, parseCustomerEventPayload, recordWebsiteCustomerEvent, supportEventScopeMissing, SUPPORT_EVENT_REQUIRED_SCOPE } from '@/lib/customer-portal/customerEvents'
 import { createSupportCaseFromCustomerEvent } from '@/lib/customer-cases/support'
 import { buildPublicWebhookPayload, WEBHOOK_EVENT_REGISTRY } from '@/lib/integrations/webhooks'
 import { loadExternalTenantReference } from '@/lib/integrations/tenantContext'
@@ -159,6 +159,10 @@ async function publishEvent(request: NextRequest) {
     const body = await readJsonObject(request)
     const parsed = parseCustomerEventPayload(body)
     if (!parsed.success) throw new ApiInputError(parsed.error.issues[0]?.message ?? 'Invalid customer event.', 'validation_error', 422, parsed.error.issues[0]?.path.join('.') || null)
+    if (supportEventScopeMissing(auth.client, parsed.data.event_type)) {
+      await logIntegrationApiRequest({ client: auth.client, request, statusCode: 403, startedAt, errorCode: 'api_scope_missing', metadata: { request_id: requestId, missing_scope: SUPPORT_EVENT_REQUIRED_SCOPE } })
+      return customerPortalJson(canonicalApiError({ code: 'api_scope_missing', message: 'Support events require the customer_support.write scope.', requestId }), { status: 403 })
+    }
 
     const data = await recordWebsiteCustomerEvent({ request, client: auth.client, payload: parsed.data, operation: '/api/v1/events', source: 'website' })
     const { _internal_customer_id: internalCustomerId, ...responseData } = data

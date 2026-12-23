@@ -8,7 +8,7 @@ import {
   logIntegrationApiRequest,
   requireIntegrationApiAccess,
 } from '@/lib/integrations/apiAuth'
-import { isSupportEvent, parseCustomerEventPayload, recordWebsiteCustomerEvent } from '@/lib/customer-portal/customerEvents'
+import { isSupportEvent, parseCustomerEventPayload, recordWebsiteCustomerEvent, supportEventScopeMissing, SUPPORT_EVENT_REQUIRED_SCOPE } from '@/lib/customer-portal/customerEvents'
 import { createSupportCaseFromCustomerEvent } from '@/lib/customer-cases/support'
 
 export const runtime = 'nodejs'
@@ -36,6 +36,10 @@ async function publishCustomerEvent(request: NextRequest) {
         requestId,
         details: parsed.error.issues,
       }), { status: 422 })
+    }
+    if (supportEventScopeMissing(auth.client, parsed.data.event_type)) {
+      await logIntegrationApiRequest({ client: auth.client, request, statusCode: 403, startedAt, errorCode: 'api_scope_missing', metadata: { request_id: requestId, missing_scope: SUPPORT_EVENT_REQUIRED_SCOPE } })
+      return customerPortalJson(canonicalApiError({ code: 'api_scope_missing', message: 'Support events require the customer_support.write scope.', requestId }), { status: 403 })
     }
 
     const data = await recordWebsiteCustomerEvent({

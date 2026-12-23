@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The real mounted event handlers and shared support/event/idempotency writes run; only
 // database transport, verified identity, authentication and secondary telemetry are replaced.
@@ -152,6 +152,12 @@ beforeEach(() => {
 vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: async () => ({ id: '10000000-0000-4000-8000-000000000001' }), attemptWebhookFanoutFastPath: async () => undefined, listDomainEventsForCompany: async () => [] }))
 vi.mock('@/lib/audit/actionLogger', () => ({ logUsageEvent: async () => undefined }))
 
+// Load both route modules once, with their own timeout, so the first case does
+// not pay the cold module graph import inside its 5 s test timeout under load.
+beforeAll(async () => {
+  await Promise.all([import('@/app/api/v1/events/route'), import('@/app/api/v1/website/customer-events/route')])
+}, 60_000)
+
 describe('mounted customer event merge conflicts', () => {
   it.each([
     ['/api/v1/events', 'customer_portal_write_idempotency'],
@@ -163,7 +169,8 @@ describe('mounted customer event merge conflicts', () => {
     ['/api/v1/website/customer-events', 'customer_cases'],
     ['/api/v1/website/customer-events', 'customer_case_events'],
   ])('%s returns a controlled 409 for exact guard from %s', async (path, table) => {
-    auth.scopes = ['website_events.write']
+    // Support events (customer_case* guards) belong to the opt-in support module.
+    auth.scopes = table.startsWith('customer_case') ? ['website_events.write', 'customer_support.write'] : ['website_events.write']
     injectedGuardTable = table
     const route = path === '/api/v1/events' ? await import('@/app/api/v1/events/route') : await import('@/app/api/v1/website/customer-events/route')
     const response = await route.POST(request('POST', path, {

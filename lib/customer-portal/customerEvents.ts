@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { NextRequest } from 'next/server'
 import { z } from 'zod'
-import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
+import { missingIntegrationApiScopes, type IntegrationApiClient } from '@/lib/integrations/apiAuth'
 import { attemptWebhookFanoutFastPath } from '@/lib/events/domainEvents'
 import { supabaseService } from '@/lib/supabase/service'
 import { logUsageEvent } from '@/lib/audit/actionLogger'
@@ -67,6 +67,27 @@ export function parseCustomerEventPayload(body: unknown) {
 
 export function isSupportEvent(eventType: string): boolean {
   return /^customer\.(support|case)(?:_|$)/i.test(eventType)
+}
+
+/** Scope that support events need besides website_events.write. */
+export const SUPPORT_EVENT_REQUIRED_SCOPE = 'customer_support.write'
+
+/**
+ * Support cases belong to the customer support module. A credential configured
+ * for that module (it holds any customer_support.* scope) must hold
+ * customer_support.write to send support events; with only customer_support.read
+ * it is refused before any write. Website event credentials without any
+ * customer_support.* scope predate the module and have always created support
+ * cases through these routes with website_events.write; they keep doing so.
+ * The tenant still comes only from the credential, and the routes' own
+ * website_events.write requirement is unchanged.
+ */
+export function supportEventScopeMissing(client: Pick<IntegrationApiClient, 'scopes'>, eventType: string): boolean {
+  if (!isSupportEvent(eventType)) return false
+  const scopes = client.scopes ?? []
+  const configuredForSupportModule = scopes.some((scope) => scope.startsWith('customer_support.'))
+  if (!configuredForSupportModule) return false
+  return missingIntegrationApiScopes(scopes, [SUPPORT_EVENT_REQUIRED_SCOPE]).length > 0
 }
 
 async function resolveCustomerIdentity(client: IntegrationApiClient, payload: CustomerEventInput) {

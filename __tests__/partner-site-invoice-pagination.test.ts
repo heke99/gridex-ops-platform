@@ -214,7 +214,7 @@ it('returns the invoice on the 3,301st contract with one bounded native page rea
   })
   expect(response.headers.get('x-gridex-next-cursor')).toBeNull()
   expect(m.tableReads).toEqual(['customers', 'customer_sites'])
-  expect(requireIntegrationApiAccess).toHaveBeenCalledExactlyOnceWith(expect.any(NextRequest), ['customer_invoices.read'])
+  expect(requireIntegrationApiAccess).toHaveBeenCalledExactlyOnceWith(expect.any(NextRequest), ['partner_invoices.read'])
   expect(m.rpcCalls).toEqual([{
     method: 'POST',
     pathname: '/rest/v1/rpc/gridex_read_partner_site_invoice_page_v1',
