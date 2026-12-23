@@ -1,17 +1,11 @@
 {
- "sha": "62b7adfca60a469d31ac94baff69c632e505d598",
+ "sha": "6fa30cd7b69ce976bc438f7f941e7336632fcf06",
  "shards": 2,
- "typecheck": true,
+ "typecheck": false,
  "files": [
-  "__tests__/ediel-r443-protected-review-followup.test.ts",
-  "__tests__/ediel-r443-regulation-source.test.ts",
-  "__tests__/ediel-r443-sharing-start-reviews.test.ts",
-  "__tests__/ediel-r443-system-certificate-reviews.test.ts",
   "__tests__/ediel-r4456-z15c-permission-reopen-sql.test.ts",
-  "__tests__/ediel-r4456-z15c-rule-review-page.test.ts",
-  "__tests__/migration-inventory-runtime.test.ts",
-  "__tests__/migration-manifest-conflict.test.ts",
-  "__tests__/r443-value-vocabulary-guard.test.ts"
+  "__tests__/ediel-r4456-z18v-datum-z13-undertyp-sql.test.ts",
+  "__tests__/ediel-r4456-z18v-rattelse-datum.test.ts"
  ],
  "native": [
   "scripts/ediel-at-z15c-z18v-esco-native.test.ts"
