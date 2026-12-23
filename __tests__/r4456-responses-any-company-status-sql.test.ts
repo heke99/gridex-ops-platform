@@ -96,6 +96,25 @@ describe('NY.53, NY.58, NY.68: vilket meddelande får lämna bolaget', () => {
     await setStatus(db, CLIENT_A, 'paused')
     expect(await open(await response(db, 101, 'APERAK', 100, { related: uid(105) }))).toBe(false)
   })
+  it('ett original med fel i huvudet kan inte jämföras: negativ APERAK med eget underlag går ut, men aldrig en affär', async () => {
+    const source = await original(db, 100, 'Z04')
+    const witness = (message: string, change = 'raw_payload') => seed(db, `update ediel_messages set execution_context_snapshot='{"prodatCommonHeaderNegativeWitnessId":"${uid(900)}"}',raw_payload=${change} where id='${message}'`)
+    await seed(db, `update ediel_messages set raw_payload=replace(raw_payload,'UNT+','UNT+9') where id='${source}';
+      update gridex_ediel_technical_ack.sources set payload_sha256=(select encode(sha256(convert_to(raw_payload,'UTF8')),'hex') from ediel_messages where id='${source}') where source_message_id='${source}'`)
+    await setStatus(db, CLIENT_A, 'paused')
+    const ack = await response(db, 101, 'APERAK', 100)
+    expect(await open(ack)).toBe(false)
+    await witness(ack)
+    expect(await open(ack)).toBe(true)
+    await witness(ack, "replace(raw_payload,'+91101:14+','+91102:14+')")
+    expect(await open(ack)).toBe(false)
+    for (const [id, code] of [[102, 'Z03'], [103, 'Z13']] as const) {
+      await seed(db, `delete from ediel_messages where direction='outbound' and related_message_id='${source}'`)
+      const message = await business(db, id, code, { stored: ['APERAK', 'APERAK'], related: source })
+      await witness(message)
+      expect(await open(message)).toBe(false)
+    }
+  })
   it.each([['utan skyddad rad', { custody: false }], ['med hållen rad', { status: 'held' }], ['med ändrat innehåll', { sha: 'a'.repeat(64) }], ['som togs emot för ett annat bolag', { custody: CLIENT_B }]] as const)('ett original %s ger inget undantag', async (_name, input) => {
     await original(db, 100, 'Z04', input)
     const ack = await response(db, 101, 'APERAK', 100)
