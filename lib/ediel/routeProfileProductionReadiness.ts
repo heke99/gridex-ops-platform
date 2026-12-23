@@ -324,7 +324,7 @@ async function evaluateOnce(
   }
   // Approval requires what sending requires: S/MIME, except for the receipts. The certificate is checked below.
   if (production && input.approveProduction) {
-    const { issues } = evaluateProductionTransportSecurity({ messageFamily: family === 'UTILTS' && text(profile.message_code) === 'ERR' ? 'UTILTS_ERR' : family,
+    const { issues } = evaluateProductionTransportSecurity({ messageFamily: family === 'UTILTS' && (text(profile.business_code) ?? text(profile.message_code))?.toUpperCase() === 'ERR' ? 'UTILTS_ERR' : family,
       runtime: { ...profile, environment: 'production', allow_unencrypted_production: false } as never })
     for (const issue of issues) if (issue.key !== 'certificate_missing') addIssue(blockers, issue.key, issue.label)
   }

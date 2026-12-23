@@ -276,6 +276,13 @@ describe('the checks behind an approval and a customer flow', () => {
     profile.tls_required = false
     expect((await approve()).blockers.map(blocker => blocker.code)).toEqual(['production_ack_tls_required'])
   })
+  it('the business code decides whether the route is a receipt, as when the route is saved', async () => {
+    const profile = arrange('explicit')
+    Object.assign(profile, { message_family: 'UTILTS', message_code: null, business_code: 'err', encryption_mode: 'none', transport_security_mode: 'unencrypted', tls_required: true, production_mode: 'disabled' })
+    expect(await approve()).toMatchObject({ ready: true, blockers: [] })
+    Object.assign(profile, { message_code: 'ERR', business_code: 'E66', production_mode: 'disabled' })
+    expect((await approve()).blockers.map(blocker => blocker.code)).toContain('production_smime_required')
+  })
   it.each<[string, Row]>([
     ['UTILTS with an old plaintext permission', { message_family: 'UTILTS', message_code: 'E66', business_code: 'E66', allow_unencrypted_production: true }],
     ['UTILTS with only the agreed mode encrypted', { message_family: 'UTILTS', message_code: 'E66', business_code: 'E66', encryption_mode: 'none', transport_security_mode: 'required_encrypted' }],
