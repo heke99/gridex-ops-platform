@@ -11,6 +11,7 @@ import {
 import { outboundRecipientCertificateScopeBlocker, recipientCertificateHasEnded, recipientCertificateRowStatus, RECIPIENT_CERTIFICATE_READ_STATUSES } from '@/lib/ediel/security/outboundRecipientCertificate'
 import { missingRecipientCertificatePlaintextApplies, recipientPlaintextDecision } from '@/lib/ediel/security/recipientCertificatePlaintext'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { expectedApplicationReference } from '@/lib/routes/routeReadiness'
 
 type CertificateRow = {
@@ -140,7 +141,7 @@ const CERTIFICATE_COLUMNS = 'id,company_id,scope,environment,owner_ediel_id,owne
 async function anotherCertificateUsable(row: CertificateRow, message: EdielMessageRow, runtime: EdielRouteRuntimeRow, certificateEnvironment: string): Promise<boolean> {
   const companyId = clean(message.company_id)?.toLowerCase(), receiverEdielId = clean(runtime.receiver_ediel_id)
   if (!companyId || !receiverEdielId || !recipientCertificateHasEnded(row) || certificateScopeBlocker(row, message, runtime, certificateEnvironment)) return false
-  const { data, error } = await supabaseService.from('ediel_certificates').select(CERTIFICATE_COLUMNS)
+  const { data, error } = await tenantDb(companyId).unscoped().from('ediel_certificates').select(CERTIFICATE_COLUMNS)
     .or(`company_id.eq.${companyId},and(company_id.is.null,scope.eq.platform_shared)`)
     .eq('environment', certificateEnvironment).eq('usage', 'outbound_recipient').eq('owner_ediel_id', receiverEdielId).in('purpose', ['encryption', 'both'])
     .in('status', RECIPIENT_CERTIFICATE_READ_STATUSES).order('valid_to', { ascending: false, nullsFirst: false }).limit(100)

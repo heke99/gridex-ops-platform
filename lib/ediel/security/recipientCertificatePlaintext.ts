@@ -2,6 +2,7 @@
 import { fetchReceiverCertificatesFromExpisoft } from '@/lib/ediel/security/expisoftCertificateDirectory'
 import { recipientRevocationRemembered } from '@/lib/ediel/security/recipientRevocations'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 
 /** Pure rule: a production PRODAT whose receiver has no encryption certificate
  * that is still running is sent in plaintext over mandatory TLS with an administrator
@@ -30,7 +31,7 @@ type RecipientCertificateScope = { companyId: string; receiverEdielId: string | 
 
 export async function recipientCertificateState(input: RecipientCertificateScope): Promise<'present' | 'revoked' | 'expired' | 'missing'> {
   if (!input.receiverEdielId) return 'present' // unknown receiver: never downgrade
-  const { data, error } = await supabaseService.from('ediel_certificates').select('id,valid_to,certificate_valid_to,status,encryption_status,metadata')
+  const { data, error } = await tenantDb(input.companyId).unscoped().from('ediel_certificates').select('id,valid_to,certificate_valid_to,status,encryption_status,metadata')
     .or(`company_id.eq.${input.companyId},and(company_id.is.null,scope.eq.platform_shared)`)
     .eq('usage', 'outbound_recipient').eq('owner_ediel_id', input.receiverEdielId)
     .in('purpose', ['encryption', 'both']).not('status', 'in', '(archived,deleted)').limit(LISTED)

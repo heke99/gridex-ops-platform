@@ -1,6 +1,6 @@
 import 'server-only'
 import { X509Certificate } from 'node:crypto'
-import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 
 export type AffectedCompany = { companyId: string; name: string; responsible: string | null }
 export type CertificateImpact = {
@@ -28,16 +28,18 @@ const issuedTo = (certificate: X509Certificate, value: string) => certificate.ch
 /** NY.55, C07: which companies each own certificate concerns, who is responsible there, and whether the
  * certificate was issued to the mailbox address in use. Reads the selected company and shared rows only. */
 export async function readCertificateImpact(companyId: string): Promise<Map<string, CertificateImpact>> {
+  // The company's own rows and the shared ones: the filter below names both.
+  const db = tenantDb(companyId).unscoped()
   const [certificates, mailboxes] = await Promise.all([
-    supabaseService.from('ediel_certificates').select('id,company_id,environment,public_certificate_pem')
+    db.from('ediel_certificates').select('id,company_id,environment,public_certificate_pem')
       .or(`company_id.eq.${companyId},and(company_id.is.null,scope.eq.platform_shared)`)
       .in('usage', OWN_USAGES).in('status', IN_USE_STATUSES).limit(200),
-    supabaseService.from('ediel_mailboxes').select('company_id,environment,email_address')
+    db.from('ediel_mailboxes').select('company_id,environment,email_address')
       .or(`company_id.eq.${companyId},and(company_id.is.null,is_shared_platform_mailbox.eq.true)`).eq('is_active', true),
   ])
   if (certificates.error) throw certificates.error
   if (mailboxes.error) throw mailboxes.error
-  const call = supabaseService.rpc.bind(supabaseService) as unknown as (name: 'gridex_certificate_affected_companies_v1', args: { p_certificate_id: string }) => PromiseLike<{ data: AffectedRow[] | null; error: unknown }>
+  const call = db.rpc.bind(db) as unknown as (name: 'gridex_certificate_affected_companies_v1', args: { p_certificate_id: string }) => PromiseLike<{ data: AffectedRow[] | null; error: unknown }>
   return new Map(await Promise.all((certificates.data ?? []).map(async (row): Promise<[string, CertificateImpact]> => {
     const { data, error } = await call('gridex_certificate_affected_companies_v1', { p_certificate_id: row.id })
     if (error) throw error

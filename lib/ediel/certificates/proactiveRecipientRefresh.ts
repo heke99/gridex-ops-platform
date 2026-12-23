@@ -2,6 +2,7 @@
 import { RECIPIENT_CERTIFICATE_READ_STATUSES } from '@/lib/ediel/security/outboundRecipientCertificate'
 import { directorySearchLeadDays, recipientCertificateRevoked } from '@/lib/ediel/security/expisoftCertificateDirectory'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 
 export type RecipientCertificateRow = { company_id: string | null; owner_ediel_id: string | null; valid_to: string | null; environment: string | null; status?: string | null }
 export type ExpiringRecipient = { companyId: string; edielId: string; environment: string | null; validTo: string; revoked?: true }
@@ -103,7 +104,7 @@ export function supabaseProactiveRefreshPorts(): ProactiveRefreshPorts {
       return (shared.data ?? []).filter(row => RECIPIENT_CERTIFICATE_READ_STATUSES.includes(row.status ?? ''))
     },
     async onlyRevoked({ companyId, edielId, environment }) {
-      const { data, error } = await supabaseService.from('ediel_certificates').select('public_certificate_pem,valid_to')
+      const { data, error } = await tenantDb(companyId).unscoped().from('ediel_certificates').select('public_certificate_pem,valid_to')
         .or(`company_id.eq.${companyId},and(company_id.is.null,scope.eq.platform_shared)`).eq('owner_ediel_id', edielId).eq('environment', environment ?? 'production')
         .eq('usage', 'outbound_recipient').in('purpose', ['encryption', 'both']).in('status', ['active', 'renewal_available', 'valid', 'expiring', 'expires_soon', 'critical']).limit(100)
       if (error) throw error
