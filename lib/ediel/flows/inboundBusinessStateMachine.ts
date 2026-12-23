@@ -3,7 +3,7 @@ import type {SourceSwitchCommitObserver} from './sourceSwitchCommit'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { resolveUtiltsInboundBusinessOutcome } from '@/lib/ediel/utilts/inboundBusinessOutcome'
-import { receivedProductText, type ReceivedProductReason } from '@/lib/ediel/utilts/receivedProductReview'
+import { isReceivedProductReason, receivedProductText, type ReceivedProductReason } from '@/lib/ediel/utilts/receivedProductReview'
 import {
   applyInboundBusinessStateMachine as applyLegacyInboundBusinessStateMachine,
   type InboundBusinessOutcome as LegacyInboundBusinessOutcome,
@@ -195,9 +195,8 @@ export async function applyInboundBusinessStateMachine(
       tenantMessage: 'Mätvärdesansvarig behöver granska bytesdatum omgående. Ursprunglig tidsfrist gäller.',
       metadata: { reason: 'S02_SWITCH_DATE', owner: 'metering', sideEffectsApplied: false, billingConsumptionAllowed: false },
     }
-    if (input.utiltsInternalReviewRequired && ((input.message.message_code === 'S05' && input.utiltsManualReviewReason === 'S05_PRODUCT')
-      || (input.message.message_code === 'E31' && input.utiltsManualReviewReason === 'E31_RESOLUTION')
-      || ((input.message.message_code === 'S05' || input.message.message_code === 'E31') && input.utiltsManualReviewReason === 'ANSWERS_UNREAD'))) return {
+    if (input.utiltsInternalReviewRequired && ['S01', 'S03', 'S04', 'S05', 'S08', 'E31'].includes(input.message.message_code ?? '')
+      && isReceivedProductReason(input.utiltsManualReviewReason)) return {
       outcome: 'manual_review_required', reviewRequired: true, updated: [],
       tenantMessage: receivedProductText[input.utiltsManualReviewReason],
       metadata: { reason: input.utiltsManualReviewReason, sideEffectsApplied: false, billingConsumptionAllowed: false },

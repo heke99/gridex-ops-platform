@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { cleanE30SourceFixture } from './helpers/utiltsConsumptionSourceFixture'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { s01L359AggregateWire } from './helpers/utiltsS01AggregateFixture'
-import { areaMessage, e31Area, s05Area } from '../__tests__/helpers/omradesserieMeddelande'
+import { areaMessage, listedArea } from '../__tests__/helpers/omradesserieMeddelande'
 import { energyHandoffMessage } from '../__tests__/helpers/utiltsObservationHandoff'
 import { e72PointRequestMessage } from '../__tests__/helpers/utiltsE72PointRequest'
 import { utiltsNativeSourceFixture, utiltsRecountUnt, utiltsTestEnvironmentWire } from '../__tests__/helpers/utiltsNativeSourceFixture'
@@ -103,7 +103,7 @@ async function seed({ matchSentRequest = false, withImapReceipt = false, withDat
       companyId: ids.company, actorUserId: ids.actor, raw, parsed, receivedAt,
     }) : null
     sql(`INSERT INTO public.ediel_messages(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,grid_owner_data_request_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,parsed_payload,message_received_at,execution_context_snapshot,application_reference,sender_ediel_id,receiver_ediel_id,interchange_reference,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot,inbound_email_message_id,mailbox_message_id)
-     SELECT ${lit(id)},${lit(ids.company)},${code === 'E31' ? `NULL,NULL,NULL,${lit(ids.grid)},NULL` : ['S01', 'S05'].includes(code) ? 'NULL,NULL,NULL,NULL,NULL' : [ids.customer,ids.site,ids.point,ids.grid,linkRequest ? ids.request : null].map(lit).join(',')},${lit(environment)},'inbound','edifact','UTILTS',${lit(code)},'received',${lit(raw)},'{}',${lit(receivedAt)},'{}',${lit(parsed.applicationReference)},${lit(ids.issuer)},${lit(ids.ediel)},${lit(parsed.interchangeReference)},pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile,${lit(mailbox?.inboundEmailMessageId ?? null)},${lit(mailbox?.inboundEmailMessageId ?? null)}
+     SELECT ${lit(id)},${lit(ids.company)},${code === 'E31' || code === 'S03' ? `NULL,NULL,NULL,${lit(ids.grid)},NULL` : ['S01', 'S05'].includes(code) ? 'NULL,NULL,NULL,NULL,NULL' : [ids.customer,ids.site,ids.point,ids.grid,linkRequest ? ids.request : null].map(lit).join(',')},${lit(environment)},'inbound','edifact','UTILTS',${lit(code)},'received',${lit(raw)},'{}',${lit(receivedAt)},'{}',${lit(parsed.applicationReference)},${lit(ids.issuer)},${lit(ids.ediel)},${lit(parsed.interchangeReference)},pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile,${lit(mailbox?.inboundEmailMessageId ?? null)},${lit(mailbox?.inboundEmailMessageId ?? null)}
      FROM public.ediel_message_profiles profile JOIN public.ediel_rule_packs pack ON pack.id=profile.rule_pack_id WHERE profile.message_code=${lit(code)} AND profile.direction IN ('inbound','both') AND profile.is_enabled ORDER BY profile.profile_key LIMIT 1;`)
     if (mailbox) {
       const receipt = await recordInboundReception({ companyId: ids.company, actorUserId: ids.actor, messageId: id, ...mailbox })
@@ -572,9 +572,12 @@ it('native accepted S01 persists only SG5 field 532 and no individual consumptio
   expect(sql(`SELECT jsonb_build_object('registrationAbsent',registration_date IS NULL,'latest',latest_update_date='2026-06-30T23:20:00Z'::timestamptz,
     'rawLatest',raw_transaction->>'latestUpdateDate','kind',series_kind,'tenant',company_id) FROM public.meter_reading_series WHERE id=${lit(first[0].seriesId)}`)).toEqual(stored)
 })
-it.each(['5031', 'M346Q', 'L917', 'L918'] as const)('native area series %s is stored for the grid area only, and the same on retry', async product => {
-  const f = await seed(), code = product.startsWith('L') ? 'E31' as const : 'S05' as const
-  const source = await f.insertSource(areaMessage(code, 'AREA1', [code === 'S05' ? s05Area('AREA-' + product, product) : e31Area('AREA-' + product, { product: product as 'L917' | 'L918', supplier: f.ids.ediel })]), code, 'test', '2026-11-07T15:10:00Z')
+it.each([['S05', '5031', 'S'], ['S05', 'M346Q', 'S'], ['S05', 'L359', 'S'], ['S05', 'S398', 'S'], ['E31', 'L917', 'S'], ['E31', 'L918', 'S'], ['E31', 'L633Q', 'S'], ['E31', 'L917', 'T'], ['E31', 'K120Q', 'T'], ['S03', 'L915', 'S']] as const)('native %s area series %s in -%s is stored for the grid area only, and the same on retry', async (code, product, process) => {
+  const f = await seed()
+  // The registers of the company: the balance responsible party for S05, the grid owner of the area for E31 and S03.
+  sql(`INSERT INTO public.ediel_brp_settings(company_id,environment,brp_name,brp_ediel_id) SELECT ${lit(f.ids.company)},'test','Synthetic',${lit(f.ids.issuer)} WHERE ${lit(code)}='S05';
+    UPDATE public.grid_owners SET owner_code='TES' WHERE id=${lit(f.ids.grid)}; SELECT 1`)
+  const source = await f.insertSource(areaMessage(code, 'AREA1', [listedArea(code, 'AREA-' + product, product, { supplier: f.ids.ediel })], { app: `23-DDQ-${code}-${process}` }), code, 'test', '2026-11-07T15:10:00Z')
   const runtime = await recordUtiltsFinalRuntime(source), policy = resolveCanonicalMessagePolicy(source)!
   expect(runtime.validation.ok, JSON.stringify(runtime.validation.issues)).toBe(true)
   expect(runtime.transactionDispositions).toMatchObject([{ disposition: 'accepted', responseType: 'positive_aperak' }])

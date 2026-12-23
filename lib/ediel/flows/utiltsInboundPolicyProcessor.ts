@@ -132,14 +132,14 @@ async function processExplicitNonBillingOutcome(params: {
   // G2-S02-AVTAL / G2-UTILTS-DOKID-UNIK: the logg-rule prefetches are made once, in the
   // initial canonical decision (runtimeDecision), before the one runtime evaluation.
   const structuralQualification = await qualifyReceivedUtiltsStructure({
-    message: params.message, canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority,
+    message: params.message, canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority,certifiedTestCase: Boolean(runtimeTestCaseCode),
     // Steg 8: one UTILTS runtime per message. A deferred initial decision has no
     // runtime, so this is its one evaluation; a retained non-deferred decision's
     // own sealed runtime is reused; a copied decision or changed original runs it afresh.
     runtime: takeInitialUtiltsRuntime({ decision: params.canonicalDecision, message: params.message, policy })
       ?? runUtiltsRuntimeForMessage(params.message, { canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority }),
   })
-  const { runtime, manualReviewReason, productReview, areaReview } = structuralQualification
+  const { runtime, manualReviewReason, productReview } = structuralQualification
   // G2-UTILTS-DOKID-UNIK (läge logg): bara en strukturellt kvalificerad källa läser avsändarens
   // dokument-id-historik i det egna bolaget. Ett återanvänt id mäts som en händelse; kvittensen ändras inte.
   const dokumentIdBedomd = runtime.validation.ok && !structuralQualification.hasInternalReview && !structuralQualification.hasNationalMismatch
@@ -338,12 +338,12 @@ async function processExplicitNonBillingOutcome(params: {
 
   await createEdielMessageEvent({
     // SV.05, SV.06. New and simultaneous runs of the same message give the handler one case.
-    ...(productReview || areaReview ? { eventCompanyId: params.message.company_id ?? '', onceKey: [productReview, areaReview].filter(Boolean).map(item => JSON.stringify(item)).join('|') } : {}),
+    ...(productReview ? { eventCompanyId: params.message.company_id ?? '', onceKey: JSON.stringify(productReview) } : {}),
     actorUserId: params.actorUserId,
     edielMessageId: params.message.id,
     eventType: 'validated',
     eventStatus: hasS02Warning || !runtime.validation.ok || internalReviewRequired ? 'warning' : 'success',
-    message: manualReviewReason ? [ackPlan.reason, areaReview?.text].filter(Boolean).join(' ') : areaReview ? areaReview.text : bilateralReview
+    message: manualReviewReason ? ackPlan.reason : bilateralReview
       ? 'Inbound UTILTS S07 väntar på manuell granskning av bilateral överenskommelse och strukturunderlag.'
       : structuralQualification.hasInternalReview
       ? `Inbound UTILTS ${policy.code} väntar på godkänt strukturunderlag utan mätvärdes- eller faktureringsskrivningar.`
@@ -446,6 +446,17 @@ export async function processInboundUtiltsMessageByCanonicalPolicy(params: {
       payload: { reason: 'E31_BPI', field: '311', reviewRequired: true, sideEffectsApplied: false },
     })
     return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true, manualReviewReason: 'E31_BPI',
+      outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null }
+  }
+  // S08 has no rules after 14 April 2026. The original is kept and a person sees it.
+  if (message.message_code === 'S08' && message.direction === 'inbound' && !params.canonicalPolicy
+    && !(retained ?? await resolveCanonicalRuntimeDecisionWithRegistry(message, {}, { deferInitialUtiltsRuntime: true })).policy) {
+    await createEdielMessageEvent({
+      actorUserId, edielMessageId: message.id, eventType: 'validated', eventStatus: 'warning',
+      eventCompanyId: message.company_id, onceKey: 'S08_RETIRED', message: receivedProductText.S08_RETIRED,
+      payload: { reason: 'S08_RETIRED', reviewRequired: true, sideEffectsApplied: false },
+    })
+    return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true, manualReviewReason: 'S08_RETIRED',
       outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null }
   }
   if (verifyProcess && retained) throw new Error('utilts_initial_canonical_owner_context_mismatch')
