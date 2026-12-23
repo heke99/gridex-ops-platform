@@ -38,7 +38,7 @@ export async function seedOriginalMailboxNative(sql: Sql, literal: Literal, inpu
   const existing = input.reuseCompanyMailbox
     ? sql<string[]>(`SELECT coalesce(jsonb_agg(id), '[]'::jsonb) FROM public.ediel_mailboxes
         WHERE company_id=${literal(input.companyId)} AND environment=${literal(input.environment)}
-          AND is_active AND NOT is_shared_platform_mailbox AND lower(email_address)=lower(${literal(input.smtpFrom)})`)
+          AND is_active AND NOT is_shared_platform_mailbox AND lower(email_address)=lower(${literal(input.smtpFrom)});`)
     : []
   if (existing.length > 1) throw new Error('native_ambiguous_company_mailbox')
   const mailboxId = existing[0] ?? randomUUID(), inboundEmailMessageId = randomUUID()
