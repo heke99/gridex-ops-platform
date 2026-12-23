@@ -111,7 +111,7 @@ BEGIN
    SELECT coalesce(array_agg(r.id),'{}') INTO bound_requests FROM public.customer_info_requests r
     WHERE r.company_id=b.company_id AND r.ediel_message_id=b.source_message_id;
    SELECT coalesce(array_agg(held.id),'{}') INTO held_requests FROM (SELECT r.id FROM public.customer_info_requests r
-    WHERE r.company_id=b.company_id AND r.id=ANY(bound_requests) ORDER BY r.id FOR UPDATE SKIP LOCKED) held;
+    WHERE r.company_id=b.company_id AND r.id=ANY(bound_requests) ORDER BY r.id FOR UPDATE) held;
    IF cardinality(held_requests)<>cardinality(bound_requests) THEN RETURN; END IF;
    UPDATE public.ediel_business_expectations SET status='rejected',fulfilled_by_message_id=resolved,updated_at=now(),
     metadata=metadata||jsonb_build_object('resolvedBy','negative_aperak','resolvedAt',now(),'rejectedObjects',rejected) WHERE id=e.id;
