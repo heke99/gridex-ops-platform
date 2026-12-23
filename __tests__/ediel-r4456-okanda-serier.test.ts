@@ -235,7 +235,7 @@ describe('SV.05: S05 med okänd produkt går till handläggare', () => {
   })
 
   // The agreement names the series, but LIN belongs to another kind of product.
-  it.each([['8716867000016', 'fel'], [null, 'inget']] as const)('håller den avtalade serien utanför listan när LIN är %s (%s) och säger varför', async line => {
+  it.each(['8716867000016', null] as const)('håller den avtalade serien utanför listan när LIN är %s och säger varför', async line => {
     io.tables.tenant_bilateral_agreements = [agreement({ terms: { productCodes: ['Z04+X99+Z02+Z58+Z05'] } })]
     const series = s05('ONE', 'OKAND').map(segment => segment.startsWith('LIN') ? `LIN+++${line}:::9` : segment)
     const { transactions } = await reviewOf(line ? series : s05('ONE', 'OKAND').filter(segment => !segment.startsWith('LIN')))
