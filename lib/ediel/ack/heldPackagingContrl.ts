@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { buildAckDraftForSource } from '@/lib/ediel/ack'
 import { captureEdielTechnicalSyntaxAckEvidence, readEdielTechnicalSourceEndpoint, recordEdielTechnicalSyntaxDecision } from '@/lib/ediel/ack/technicalSyntaxAuthority'
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
-import { withActiveInboundServiceRejections } from '@/lib/ediel/core/inboundServiceChecks'
+import { INBOUND_SERVICE_CHECK_MODES, withActiveInboundServiceRejections } from '@/lib/ediel/core/inboundServiceChecks'
 import { createCanonicalAckMessage } from '@/lib/ediel/core/kernel'
 import { parseInterchange } from '@/lib/ediel/core/parsedInterchange'
 import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
@@ -102,9 +102,12 @@ export async function releaseHeldPackagingContrl(input: {
   const reuse = await findInterchangeReferenceReuse({ inboundEmailMessageId: input.inboundEmailMessageId, environment: retained.environment,
     senderEdielId: parsed.senderEdielId, interchangeReference: parsed.interchangeReference, requireSuccessfulRead: true, allowUnindexedSource: true })
     .catch((cause: unknown) => stop('packaging_release_reuse_unproven', cause))
-  const assess = (message: EdielMessageRow) => withActiveInboundServiceRejections(
-    validateEdifactSyntax({ ...message, status: 'received', syntax_check_status: 'not_checked', validation_report: {}, failure_reason: null }), retained.original, undefined, reuse)
   const outcome = retained.plan.outcome === 'positive' ? 'positive' : 'negative'
+  // TR.37: en positiv plan för ett original med inledande nollor gjordes innan regeln gällde. Den är
+  // bolagets svar på det utbytet och står kvar; en nyare plan är redan negativ. Allt annat prövas som i dag.
+  const modes = outcome === 'positive' ? { ...INBOUND_SERVICE_CHECK_MODES, 'A-NUM-NOLLOR': 'logg' as const } : INBOUND_SERVICE_CHECK_MODES
+  const assess = (message: EdielMessageRow) => withActiveInboundServiceRejections(
+    validateEdifactSyntax({ ...message, status: 'received', syntax_check_status: 'not_checked', validation_report: {}, failure_reason: null }), retained.original, modes, reuse)
   const preview = assess({ id: input.inboundEmailMessageId, company_id: null, direction: 'inbound', message_standard: 'edifact', message_family: parsed.messageFamily,
     message_code: parsed.messageCode, environment: retained.environment, raw_payload: retained.original, message_received_at: text(retained.row.received_at) } as unknown as EdielMessageRow)
   if (preview.grammarQualification === 'unavailable' || preview.ok !== (outcome === 'positive')) return stop('packaging_release_outcome_changed')

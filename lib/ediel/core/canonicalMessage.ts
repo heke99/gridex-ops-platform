@@ -383,11 +383,15 @@ function parseXmlCanonical(rawPayload: string, direction: EdielMessageRow['direc
   }
 }
 
+export const UNREADABLE_MAIL_NOT_EDIEL = 'ediel_message_is_unreadable_mail'
+
 export function parseCanonicalEdielPayload(params: {
   rawPayload: string | null | undefined
   direction?: EdielMessageRow['direction'] | null
   standardHint?: EdielMessageStandard | null
 }): CanonicalEdielMessage {
+  // Diagnosen för ett oläsbart mejl är inget Ediel-meddelande. Den får aldrig tolkas utifrån sitt innehåll.
+  if (String(params.standardHint ?? '').trim().toLowerCase() === 'email') throw new Error(UNREADABLE_MAIL_NOT_EDIEL)
   const rawPayload = String(params.rawPayload ?? '').trim()
   const standardHint = params.standardHint ?? null
 

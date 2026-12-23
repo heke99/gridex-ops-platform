@@ -1043,7 +1043,11 @@ export async function cancelEdielMessageAction(formData: FormData) {
 
   if (!edielMessageId) throw new Error("edielMessageId saknas");
 
-  await requireScopedEdielMessageForAction(edielMessageId, context);
+  const message = await requireScopedEdielMessageForAction(edielMessageId, context);
+  // Diagnosen för ett mejl följer granskningen av mejlet. Döljs den blir ärendet kvar utan sin diagnos.
+  if (String(message.message_standard) === "email") {
+    throw new Error("Raden är ett mejl som mottagningen inte kunde läsa in. Avsluta granskningen på mejlets sida i stället.");
+  }
 
   await updateEdielMessageStatus({
     actorUserId: context.userId,

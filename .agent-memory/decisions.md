@@ -306,3 +306,12 @@ vara godkända i coverage.json innan nästa par påbörjas. Allt dokumenteras f�
 - Lagringstid 3 år för avbrottsprövningar är ett antagande utan källa.
 - Staging innehåller bara testkunder.
 - Omgång 1–3 levereras i en PR. S-lägets rest (srest-r443) levereras separat och är stängd till 2027-04-01. Källa för F321/F323: PRODAT-anvisning 27-A, sha256 ef2e066f307bce0ece2190cade990ea19bacb2f58b56f0cf8071edceebd4376e.
+
+## 2026-12-22 – R44.5.6 ersätter R44.3 (ägarbeslut)
+
+- Inget nytt arbete startas från R44.3. Öppna R44.3-PR:er är stängda. Påbörjade grenar återanvänds bara där de stämmer med R44.5.6.
+- Planen (69 små PR:er i sju etapper) är godkänd. En gren per PR, högst tre byggen samtidigt, högst cirka 30 filer. Regelpaketet är privat och får inte läggas i repot.
+- Varje regel får minst ett prov som ska gå och ett som ska stoppas. Testfiler märks `// r4456: <regel-ID>`.
+- Ägaren säger ja före varje driftsättning. Leveranser samlas och listas.
+- Radering av mätvärden och portaluppgifter körs bara som provkörning tills SV.09 och NY.42 är byggda.
+- Avtalsmallarna (del B) ägs av en egen session.

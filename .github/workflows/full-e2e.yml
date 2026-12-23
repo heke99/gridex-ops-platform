@@ -70,7 +70,9 @@ jobs:
     # (coverage step 05:11-05:54); the summed file time is ~5250 s, led by
     # ediel-db01-native-source-basis (380 s) and other replay-heavy SQL suites.
     # Growth of the suite, not a hang; the job ceiling only is raised.
-    timeout-minutes: 60
+    # Run 51166250255 was cancelled at 60 min on a slow runner after the last test file
+    # had reported at 55 min (normally 37-40 min), while the report was being written.
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
         with:

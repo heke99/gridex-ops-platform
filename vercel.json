@@ -63,7 +63,7 @@
     },
     {
       "path": "/api/cron/ediel/crl-refresh",
-      "schedule": "19 * * * *"
+      "schedule": "* * * * *"
     },
     {
       "path": "/api/cron/ediel/crl-source-proposals",

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Omkörbar omnumrering av våra migreringar. Kör i worktree-roten:
-   python3 -I numrera.py [--torr] [--main origin/main] [--dag 20261224]
+   python3 -I numrera.py [--torr] [--main origin/main] [--dag 20261231]
 Vår migrering = finns i arbetsträdet men inte i main. 20261222HHMMSS -> <dag>HHMMSS (samma ordning, samma ändelse).
 Redan körda i ops-dev (KORDA) och filer som redan ligger på <dag> rörs inte. Avbryter vid krock eller om main gått förbi <dag>.
 Därefter uppdateras referenser (hela namnet alltid; bart nummer bara där det är entydigt) och manifestet."""
 import re,sys,os,subprocess,json,hashlib
 A=sys.argv[1:]; dry='--torr' in A
 opt=lambda k,d:A[A.index(k)+1] if k in A else d
-main=opt('--main','origin/main'); dag=opt('--dag','20261224'); TAK='20261226200000'
+main=opt('--main','origin/main'); dag=opt('--dag','20261231'); TAK='20270101000000'
 KORDA={'20261219360000','20261219400000','20261219809000'}
 D='supabase/migrations/'; M='scripts/migration-history-manifest.additions.json'
 R=re.compile(r'^(\d{14})_(.+)\.sql$')

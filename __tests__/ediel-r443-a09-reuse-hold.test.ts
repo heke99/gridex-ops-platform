@@ -37,6 +37,7 @@ function setup(mode: string, stored?: Record<string, unknown>, attachments: unkn
       select() { return this }, order() { return this }, limit() { return this },
       eq(key: string, value: string) { if (patch) guards[key] = value; else filters[key] = value; return this },
       is(key: string, value: unknown) { guards[key] = value; return this },
+      in() { return this }, neq() { return this },
       update(values: Record<string, unknown>) { patch = true; writes.push(values); return this },
       async maybeSingle() { return { data: patch && mode === 'race' ? null : mail, error: null } },
       then(resolve: (result: unknown) => void, reject: (error: Error) => void) {
