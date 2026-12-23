@@ -35,17 +35,16 @@ export async function decideUnderlayCorrectionAction(formData: FormData): Promis
   if (error) throw error
   if (!task?.company_id) done('billing_correction_task_not_found')
   await requireCompanyScopedActionAccess(task.company_id, PERMISSION)
-  let refusal: string | null = null
+  let outcome: string
   try {
-    await decideUnderlayCorrection({ companyId: task.company_id, taskId, actorUserId: context.userId, decision,
+    outcome = await decideUnderlayCorrection({ companyId: task.company_id, taskId, actorUserId: context.userId, decision,
       reason: text(formData, 'reason'), creditReference: decision === 'credited' ? text(formData, 'credit_reference') || null : null })
   } catch (failure) {
     if (!(failure instanceof UnderlayCorrectionRefused)) throw failure
-    refusal = failure.code
+    done(failure.code)
   }
-  if (refusal) done(refusal)
   revalidatePath(PAGE)
   revalidatePath('/admin/work-queue')
   revalidatePath('/admin/billing')
-  done(decision)
+  done(outcome)
 }

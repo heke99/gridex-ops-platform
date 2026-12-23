@@ -73,3 +73,16 @@ it('formuläret visas bara för en öppen uppgift om en faktura, och bara för d
   // Ett verkligt beslut stänger uppgiften. Ett beslut inskrivet direkt i en öppen uppgift döljer inte frågan.
   expect(needsUnderlayCorrectionDecision(task({ reason: 'exported', decision: { kind: 'credited' } }))).toBe(true)
 })
+it('säger rätt nästa steg för en omfakturering', async () => {
+  // Krediterad: den faktureras om från fakturan, inte av månadens körning.
+  io.rpc.mockResolvedValue({ data: { rebill: true }, error: null })
+  expect(await submit({ decision: 'credited', credit_reference: 'K-1' })).toBe('credited_rebill')
+  expect(await submit({})).toBe('invoice_stands')
+  io.rpc.mockResolvedValue({ data: null, error: { message: 'billing_correction_full_credit_required' } })
+  expect(await submit({ decision: 'credited', credit_reference: 'K-1' })).toBe('billing_correction_full_credit_required')
+  // Inte fakturerad: inget fakturabeslut, utan en länk till underlaget som ska räknas om.
+  const task = (status: string) => ({ id: TASK, task_type: 'billing_underlay_correction_review', status, metadata: { reason: 'rebill_recalculate', billingUnderlayId: OWN } }) as never
+  const html = (status: string) => renderToStaticMarkup(UnderlayCorrectionDecision({ task: task(status), canDecide: true }))
+  expect(html('open')).toMatch(new RegExp(`^<a[^>]*href="/admin/billing/underlays/${OWN}"[^>]*>Öppna underlaget och räkna om det</a>$`))
+  expect(html('done')).toBe('')
+})

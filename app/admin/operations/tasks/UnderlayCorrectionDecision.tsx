@@ -1,4 +1,5 @@
-import { needsUnderlayCorrectionDecision } from '@/lib/billing/underlayCorrectionTask'
+import Link from 'next/link'
+import { needsUnderlayCorrectionDecision, underlayToRecalculate } from '@/lib/billing/underlayCorrectionTask'
 import type { CustomerOperationTaskRow } from '@/lib/operations/types'
 import { decideUnderlayCorrectionAction } from './correctionActions'
 
@@ -7,6 +8,8 @@ const button = 'rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs fo
 
 /** De två besluten en person kan fatta när en faktura redan bygger på det gamla mätvärdet. */
 export default function UnderlayCorrectionDecision({ task, canDecide }: { task: CustomerOperationTaskRow; canDecide: boolean }) {
+  const recalculate = underlayToRecalculate(task)
+  if (recalculate) return <Link href={`/admin/billing/underlays/${recalculate}`} className="mt-2 inline-block text-sm font-semibold text-slate-900 underline">Öppna underlaget och räkna om det</Link>
   if (!needsUnderlayCorrectionDecision(task)) return null
   if (!canDecide) return <p className="mt-2 text-xs text-slate-600">Beslutet kräver behörighet att ändra fakturaunderlag.</p>
   return (

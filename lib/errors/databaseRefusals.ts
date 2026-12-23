@@ -251,6 +251,7 @@ const REFUSALS: Record<string, Entry> = {
   invoice_rebill_full_credit_required: 'Fakturan kan inte faktureras om: den är inte helt krediterad. Kreditera först hela fakturan.',
   invoice_rebill_not_supported: 'Fakturan kan inte faktureras om här. Det går för vanliga fakturor och samlingsfakturor på förbrukning.',
   invoice_rebill_already_done: 'Underlaget är redan ersatt av ett nytt. Perioden faktureras inte en gång till.',
+  invoice_rebill_period_has_underlay: { message: 'Fakturan kan inte faktureras om: mätpunkten har redan ett annat underlag för hela eller en del av perioden. Perioden faktureras på det underlaget.', ...UNDERLAYS },
   invoice_rebill_underlay_open: { message: 'Underlaget är inte färdigt och räknas om när månadens underlag skapas. Skapa månadens underlag igen.', ...UNDERLAYS },
   invoice_rebill_already_invoiced: { message: 'Underlaget kan inte räknas om: det ingår redan i en godkänd eller utfärdad faktura, eller i en samlingsfaktura. Är fakturan utfärdad krediterar du den och fakturerar om den.', ...BILLING },
   invoice_rebill_nothing_changed: 'Underlaget räknades inte om: priset och mätvärdena är desamma som förut.',
