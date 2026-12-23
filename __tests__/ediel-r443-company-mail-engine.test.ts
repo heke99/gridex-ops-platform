@@ -18,7 +18,7 @@ vi.mock("@/lib/inbound-mail/edielMailboxPoller.part-2", async original => ({
   ...await original<typeof import("@/lib/inbound-mail/edielMailboxPoller.part-2")>(),
   processQueuedInboundProcessingJobs: port.queue, pollEdielMailbox: port.poll,
   listEdielMessageIdsForInboundEmails: port.ids, ensureDiagnosticEdielMessagesForInboundEmails: port.diagnostic,
-  logInboundPollRun: async () => undefined,
+  logInboundPollRun: async () => undefined, listSplitPartEdielMessageIds: async () => [],
 }));
 vi.mock("@/lib/inbound-mail/inboundOverdueMonitor", () => ({ createInboundOverdueTasks: port.jobs }));
 vi.mock("@/lib/ediel/brpLoss", () => ({ watchBrpLossDeadlines: port.jobs }));

@@ -1392,6 +1392,7 @@ export async function listSplitPartEdielMessageIds(fileMailIds: string[]): Promi
   const messageIds: string[] = []
   for (let start = 0; start < files.length; start += SPLIT_PART_PAGE) {
     for (let from = 0; ; from += SPLIT_PART_PAGE) {
+      // service-role-undantag BOLAGSUPPLOSNING_FORE_KANT_BOLAG: delarna av de hämtade filerna hör till olika bolag. Bara mejlradens id läses.
       const { data, error } = await supabaseService.from('inbound_email_messages').select('id')
         .in('split_parent_id', files.slice(start, start + SPLIT_PART_PAGE))
         .order('id', { ascending: true }).range(from, from + SPLIT_PART_PAGE - 1)

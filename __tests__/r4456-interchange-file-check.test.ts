@@ -197,7 +197,7 @@ describe('en felfri fil till flera bolag', () => {
     expect(children.map(row => row.company_id).sort()).toEqual([companyA, companyA, companyB])
     expect(children.map(row => row.match_status)).not.toContain('interchange_reuse_review')
     for (const child of children) expect(await findInterchangeReferenceReuse({ inboundEmailMessageId: child.id, environment: 'production', senderEdielId: '11111',
-      receiverEdielId: '22222', interchangeReference: 'FIL1', requireSuccessfulRead: true })).toEqual([])
+      interchangeReference: 'FIL1', requireSuccessfulRead: true })).toEqual([])
     const messages = await originals()
     expect(messages).toHaveLength(3)
     // Hämtaren behandlar delarnas original vidare, vart och ett en gång.
@@ -274,7 +274,7 @@ describe('en felfri fil till flera bolag', () => {
     expect((await parts()).map(row => row.split_parent_id)).toEqual([original.id, original.id, original.id])
     expect((await cases()).filter(item => item.issue_type === 'inbound_mail_processing_blocked').map(item => item.mail)).toEqual([duplicate.id])
     // En del i den första filen är fortfarande ingen dubblett. En del i den andra vore det.
-    const look = { environment: 'production', senderEdielId: '11111', receiverEdielId: '22222', interchangeReference: 'FIL1', requireSuccessfulRead: true }
+    const look = { environment: 'production' as const, senderEdielId: '11111', interchangeReference: 'FIL1', requireSuccessfulRead: true }
     for (const part of await parts()) expect(await findInterchangeReferenceReuse({ ...look, inboundEmailMessageId: part.id })).toEqual([])
     await seed(`update inbound_email_messages set split_parent_id = '${duplicate.id}' where id = '${(await parts())[0].id}'`)
     const [moved] = (await parts()).filter(part => part.split_parent_id === duplicate.id)
