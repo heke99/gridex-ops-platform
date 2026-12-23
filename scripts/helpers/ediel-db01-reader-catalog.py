@@ -244,6 +244,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 51200425407: Collection 1 of R44.5.6 changes the rule review, interruption review, CRL source and leading zero functions. Same reader scope.
     'db8324cd2e13193c70597924a73a9bee5f34d92f5ca43ce15d9d1d809fbc29e8':
         'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
+    # Capture 51223054102: Z15C keep-closed and Z15 ending review functions. Same reader scope.
+    '8d67c98b513bdeed51109cf5b834e4bc6b3d051f7d772deda05166bc885c1d59':
+        'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
