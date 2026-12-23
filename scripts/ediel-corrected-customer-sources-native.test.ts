@@ -177,7 +177,7 @@ it('Förbered Z03 med stoppat underlag lämnar det köade orört, och ett godkä
   await correct(c)
   const logged = vi.spyOn(console, 'error')
   const replaced = await press(c)
-  expect(replaced, JSON.stringify(logged.mock.calls)).toBeNull()
+  expect(replaced, `${replaced?.error} ${JSON.stringify(logged.mock.calls)}`).toBeNull()
   logged.mockRestore()
   const after = switchState(c), replacement = after.switch.outbound_z03_message_id
   expect(replacement).not.toBe(c.queued.id)
