@@ -52,7 +52,7 @@ export async function queueWrongRecipientAck(input: { actorUserId: string; sourc
     messageTypeToken: version.messageTypeToken, applicationReference,
     segments: [
       // Felet står i huvudet: hela meddelandet är avvisat och inga anläggningar räknas upp.
-      `BGM+++${guide.rejectedMessageFunction}`,
+      'BGM+++27',
       `DTM+137:${prodatNowDate203(createdAt)}:203`,
       `DTM+178:${prodatNowDate203(new Date(evidence.sourceReceivedAt))}:203`,
       `RFF+ACW:${escapeEdifactValue(document)}`,

@@ -29,7 +29,7 @@ let reference = 0
 const z04 = (receiver = WRONG, patch: (wire: string) => string = wire => wire) => {
   const ref = `WR${reference += 1}`
   return patch(["UNA:+.? '", `UNB+UNOC:3+${SENDER}:14+${RECEIVER}:ZZ:SUB1+261210:1000+${ref}++23-DDQ-PRODAT'`,
-    "UNH+M1+PRODAT:D:96B:UN:E2SE6A'", `BGM+Z04+DOC${ref}+9'`, "DTM+137:202612101000:203'", `NAD+FR+${SENDER}::9+++++++SE'`, `NAD+DO+${receiver}::9+++++++SE'`,
+    "UNH+M1+PRODAT:D:97A:UN:E2SE6A'", `BGM+Z04+DOC${ref}+9'`, "DTM+137:202612101000:203'", `NAD+FR+${SENDER}:160:SVK+++++++SE'`, `NAD+DO+${receiver}:160:SVK+++++++SE'`,
     "LIN+1++735999000000000001:::9'", "RFF+LI:OBJ1'", "LIN+2++735999000000000002:::9'", "RFF+LI:OBJ2'", "UNT+10+M1'", `UNZ+1+${ref}'`].join(''))
 }
 const rows = async <T,>(sql: string) => (await io.db.query<T>(sql)).rows
@@ -54,7 +54,7 @@ const acks = (family = 'APERAK') => rows<{ id: string; company_id: string; raw_p
   `select id, company_id, raw_payload, ack_outcome, related_message_id from ediel_messages where direction='outbound' and message_family='${family}'`)
 const queue = () => rows(`select company_id, message_family, status, send_attempt_count from ediel_outbox order by message_family`)
 const cases = () => rows<{ issue_type: string; status: string; cause: string | null; reason: string; company_id: string | null }>(
-  `select issue_type, status, extracted_identifiers#>>'{responseRisk,cause}' cause, reason, company_id from ediel_unresolved_items order by issue_type`)
+  `select issue_type, status, extracted_identifiers#>>'{responseRisk,cause}' cause, reason, company_id from ediel_unresolved_items order by issue_type desc`)
 const notes = () => rows<{ message: string }>(`select message from ediel_message_events where message like 'APERAK skapades inte%'`)
 const decide = (source: string, actor: string) => io.db.transaction(async tx => {
   await tx.exec('set local role service_role')
@@ -118,18 +118,18 @@ describe('SV.11 rätt adress, fel juridisk mottagare', () => {
     expect(all('ERC')).toEqual(['ERC+42::260'])
     expect(all('FTX')).toEqual([`FTX+AAO++208::260+${prodatAperakInvalidPrefix('208')} ${WRONG}`])
     expect(all('RFF')).toEqual([`RFF+ACW:DOCWR${reference}`])
-    expect(all('NAD').map(segment => segment.split('+').slice(1, 3))).toEqual([['FR', `${WRONG}::9`], ['DO', `${SENDER}::9`]])
+    expect(all('NAD').map(segment => segment.split('+').slice(1, 3))).toEqual([['FR', `${WRONG}:160:SVK`], ['DO', `${SENDER}:160:SVK`]])
     expect(await acks('CONTRL')).toHaveLength(1)
     expect(await queue()).toEqual(['APERAK', 'CONTRL'].map(family => ({ company_id: COMPANY, message_family: family, status: 'queued', send_attempt_count: 0 })))
     // Originalet har inget bolag och inget sänds vidare.
     expect(await originals()).toEqual([{ id: original.id, company_id: null, raw_payload: wire }])
     const open = await cases()
     expect(open.map(({ issue_type, status, cause, company_id }) => [issue_type, status, cause, company_id])).toEqual([
-      ['ediel_unattributed_original', 'open', 'wrong_recipient', null], ['ediel_wrong_recipient_notice', 'open', null, null]])
+      ['tenant_unresolved', 'open', 'wrong_recipient', null], ['ediel_wrong_recipient_notice', 'open', null, null]])
     expect(open[0].reason).toMatch(/^Fel mottagare, svar saknas\./)
     expect(open[1].reason).toContain(WRONG)
     // KQ4: fristen är 30 minuter från att mejlet nådde brevlådan.
-    expect(await rows(`select (extracted_identifiers#>>'{responseRisk,dueAt}')::timestamptz = m.received_at + interval '30 minutes' ok from ediel_unresolved_items, inbound_email_messages m where issue_type='ediel_unattributed_original'`)).toEqual([{ ok: true }])
+    expect(await rows(`select (extracted_identifiers#>>'{responseRisk,dueAt}')::timestamptz = m.received_at + interval '30 minutes' ok from ediel_unresolved_items, inbound_email_messages m where issue_type='tenant_unresolved'`)).toEqual([{ ok: true }])
   }, 60_000)
 
   it('omkörning och avbrott ger fortfarande exakt ett svar', async () => {
@@ -143,7 +143,7 @@ describe('SV.11 rätt adress, fel juridisk mottagare', () => {
     await run()
     expect(await acks()).toHaveLength(1)
     expect((await queue()).filter(item => (item as { message_family: string }).message_family === 'APERAK')).toHaveLength(1)
-    expect((await cases()).map(item => item.issue_type)).toEqual(['ediel_unattributed_original', 'ediel_wrong_recipient_notice'])
+    expect((await cases()).map(item => item.issue_type)).toEqual(['tenant_unresolved', 'ediel_wrong_recipient_notice'])
   }, 60_000)
 
   it('ärendet stängs när svaret är sänt, men uppgiften att underrätta avsändaren står kvar', async () => {
@@ -151,7 +151,7 @@ describe('SV.11 rätt adress, fel juridisk mottagare', () => {
     const [ack] = await acks()
     await io.db.exec(`alter table ediel_messages disable trigger all; alter table ediel_messages enable trigger gridex_close_wrong_recipient_case;
       update ediel_messages set message_sent_at=now() where id='${ack.id}'; alter table ediel_messages enable trigger all`)
-    expect((await cases()).map(item => [item.issue_type, item.status])).toEqual([['ediel_unattributed_original', 'resolved'], ['ediel_wrong_recipient_notice', 'open']])
+    expect((await cases()).map(item => [item.issue_type, item.status])).toEqual([['tenant_unresolved', 'resolved'], ['ediel_wrong_recipient_notice', 'open']])
   }, 60_000)
 
   it.each(['base64', 'quoted-printable'])('besvarar även ett mejl kodat med %s', async encoding => {
@@ -173,7 +173,7 @@ describe('IN.10, VA10 när det inte är fel mottagare', () => {
     await answer(z04())
     expect(await acks()).toEqual([])
     const open = await cases()
-    expect(open.filter(item => item.status === 'open' && item.issue_type === 'ediel_unattributed_original')).toHaveLength(1)
+    expect(open.filter(item => item.status === 'open' && item.issue_type === 'tenant_unresolved')).toHaveLength(1)
     expect(open.map(item => item.cause)).not.toContain('wrong_recipient')
     expect(open.map(item => item.issue_type)).not.toContain('ediel_wrong_recipient_notice')
   }, 60_000)
@@ -190,7 +190,7 @@ describe('IN.10, VA10 när det inte är fel mottagare', () => {
     await seed(`update communication_routes set is_active=false where id='${id(31)}'`)
     await answer(z04())
     expect(await acks()).toEqual([])
-    expect((await cases())[0]).toMatchObject({ issue_type: 'ediel_unattributed_original', status: 'open', cause: 'wrong_recipient' })
+    expect((await cases())[0]).toMatchObject({ issue_type: 'tenant_unresolved', status: 'open', cause: 'wrong_recipient' })
     expect(await notes()).toHaveLength(1)
   }, 60_000)
 

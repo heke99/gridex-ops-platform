@@ -76,7 +76,7 @@ BEGIN
     source := plain[1];
     IF source ~* '(application/(x-)?pkcs7|multipart/(encrypted|signed))' THEN RETURN ''; END IF;
   END IF;
-  FOR part IN SELECT regexp_split_to_table(replace(source, E'\r\n', E'\n'), E'(?:^|\\n)--[^\\n]*') LOOP
+  FOREACH part IN ARRAY regexp_split_to_array(replace(source, E'\r\n', E'\n'), E'(?:^|\\n)--[^\\n]*') LOOP
     -- Delen efter en gränsrad börjar med radbrytning och sedan rubrikerna.
     part := ltrim(part, E'\n');
     split := strpos(part, E'\n\n');
@@ -99,10 +99,12 @@ BEGIN
       -- Teckenuppsättningen följer den läsning som tolkningen redan sparat, men byten är mejlets egna.
       view := '';
       IF position('\x00'::bytea IN coalesce(bytes, ''::bytea)) = 0 THEN
-        view := gridex_unattributed_intake.wire_view_v1(convert_from(coalesce(bytes, ''::bytea), 'LATIN1'));
+        decoded := NULL;
         BEGIN decoded := gridex_unattributed_intake.wire_view_v1(convert_from(coalesce(bytes, ''::bytea), 'UTF8'));
-          IF strpos(decoded, p_wire) > 0 THEN view := decoded; END IF;
         EXCEPTION WHEN data_exception THEN NULL; END;
+        -- Ren ASCII är lika i båda. Annars gäller UTF-8 bara när det är den läsning som har sparats.
+        IF decoded IS NOT NULL AND (decoded !~ '[^\x01-\x7f]' OR strpos(decoded, p_wire) > 0) THEN view := decoded;
+        ELSE view := gridex_unattributed_intake.wire_view_v1(convert_from(bytes, 'LATIN1')); END IF;
       END IF;
     END IF;
     result := result || E'\x01' || coalesce(view, '');
@@ -223,7 +225,7 @@ BEGIN
   SELECT CASE WHEN count(*) = 1 THEN jsonb_agg(t -> 'elements') -> 0 END INTO sender FROM jsonb_array_elements(tokens) t
    WHERE t ->> 'tag' = 'NAD' AND t #>> '{elements,1,0}' = 'FR' AND (t ->> 'index')::integer < first_detail;
   IF EXISTS (SELECT FROM (VALUES (sender), (receiver)) p(party) WHERE party IS NULL OR jsonb_array_length(party -> 2) <> 3 OR coalesce(party #>> '{2,0}', '') = ''
-      OR (party #>> '{2,1}', party #>> '{2,2}') NOT IN (('160', 'SVK'), ('', '9')) OR coalesce(party #>> '{9,0}', '') !~ '^[A-Z]{2}$') THEN
+      OR (party #>> '{2,1}', party #>> '{2,2}') IS DISTINCT FROM ('160', 'SVK') OR coalesce(party #>> '{9,0}', '') !~ '^[A-Z]{2}$') THEN
     RETURN jsonb_build_object('status', 'held', 'reason', 'legal_parties_unclear');
   END IF;
 

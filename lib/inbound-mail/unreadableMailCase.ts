@@ -236,6 +236,19 @@ export async function recordUnreadableInboundMail(input: UnreadableMailInput): P
   await ensureUnreadableMailCase(message, review)
 }
 
+/** Ett mejljobb som har gjort sina försök lämnar alltid ett öppet ärende. Falskt betyder att ärendet inte kunde sparas. */
+export async function recordGaveUpInboundMail(input: { mailId: string; companyId: string | null; mailboxId: string | null; environment: EdielEnvironment | null; attempts: number }): Promise<boolean> {
+  try {
+    await ensureUnreadableMailCase({ inbound_email_message_id: input.mailId, company_id: input.companyId, id: null, environment: input.environment,
+      failure_reason: `Mejlet kunde inte behandlas efter ${input.attempts} försök. Öppna mejlet, åtgärda felet och välj "Processa om".${input.environment ? '' : ` ${ENVIRONMENT_REASON}`}` },
+    { reopen: true, mailboxId: input.mailboxId })
+    return true
+  } catch (error) {
+    console.error('[inbound-mail] gave_up_case_not_saved', { inboundEmailMessageId: input.mailId, code: error instanceof Error ? error.message : null })
+    return false
+  }
+}
+
 /** Avslutar ärendet när mejlet har blivit läsbart eller när granskningen är avslutad av en operatör. */
 export async function closeUnreadableMailCase(input: {
   mailId: string
@@ -265,24 +278,29 @@ export async function closeUnreadableMailCase(input: {
 /**
  * Databasen lägger aviseringen om oklar part på ett ärende som redan är öppet. När mejlet har blivit läsbart är
  * bara aviseringen sann. Ärendet blir då samma avisering som för ett mejl som var läsbart från början.
+ * Det gäller även när granskningen av det oläsbara mejlet hann avslutas: beslutet gällde att mejlet inte gick att
+ * läsa, inte vem originalet gäller. Databasen gör en avisering per mejl, så den öppnas igen här.
  */
 async function keepNoticeOnly(mailId: string, now: string): Promise<void> {
   const cases = () => db(null).from('ediel_unresolved_items')
-  const merged = await (cases().select('id,reason') as ScopedQuery).eq('issue_type', UNREADABLE_MAIL_ISSUE_TYPE)
-    .eq('extracted_identifiers->>inboundEmailMessageId', mailId).not('extracted_identifiers->>responseRisk', 'is', null).in('status', OPEN_STATUSES)
+  const merged = await (cases().select('id,reason,status,resolution_status,issue_type') as ScopedQuery).in('issue_type', [UNREADABLE_MAIL_ISSUE_TYPE, NOTICE_ISSUE_TYPE])
+    .eq('extracted_identifiers->>inboundEmailMessageId', mailId).not('extracted_identifiers->>responseRisk', 'is', null)
   if (merged.error || !merged.data) throw new UnreadableMailCaseError('unreadable_mail_case_read_failed', merged.error)
-  if (!merged.data.length) return
+  const kept = merged.data.filter((item) => item.resolution_status === 'manual_review_resolved' && !OPEN_STATUSES.includes(String(item.status))
+    || item.issue_type === UNREADABLE_MAIL_ISSUE_TYPE && OPEN_STATUSES.includes(String(item.status)))
+  if (!kept.length) return
   const read = await (db(null).from('inbound_email_messages').select('environment,message_family,message_code,sender_ediel_id,receiver_ediel_id,interchange_reference') as ScopedQuery).eq('id', mailId)
   if (read.error || !read.data) throw new UnreadableMailCaseError('unreadable_mail_case_read_failed', read.error)
   const [mail] = read.data
   // Mejlet har fått sitt bolag. Då har databasen redan avslutat aviseringen.
   if (!mail) return
-  for (const item of merged.data) {
+  for (const item of kept) {
     const saved = await (cases().update({
       issue_type: NOTICE_ISSUE_TYPE, reason: NOTICE_REASONS.find((reason) => String(item.reason).startsWith(reason)) ?? item.reason,
       inbound_email_message_id: mailId, source_message_id: null, environment: mail.environment, raw_message_type: null,
       message_family: mail.message_family, message_code: mail.message_code, raw_sender: mail.sender_ediel_id, raw_receiver: mail.receiver_ediel_id,
       raw_interchange_reference: mail.interchange_reference, updated_at: now,
+      ...(OPEN_STATUSES.includes(String(item.status)) ? {} : { status: 'open', resolution_status: null, resolved_at: null, resolved_by: null }),
     }) as ScopedQuery).eq('id', String(item.id)).select('id')
     if (saved.error) throw new UnreadableMailCaseError('unreadable_mail_case_not_saved', saved.error)
   }

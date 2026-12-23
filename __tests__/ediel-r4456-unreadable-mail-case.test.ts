@@ -423,13 +423,34 @@ describe('avslut', () => {
     await breakCase(mail)
     await seed(`update inbound_processing_jobs set attempts_count = 4 where inbound_email_message_id = '${mail}'; delete from inbound_processing_jobs where inbound_email_message_id = '${withoutJob}'`)
     await runJob()
-    expect(await job(mail)).toMatchObject({ status: 'failed', attempts_count: 5 })
+    // Ärendet kunde inte sparas. Då får jobbet inte ge upp, annars syns mejlet ingenstans.
+    expect(await job(mail)).toMatchObject({ status: 'retry', attempts_count: 5 })
     await repairCase()
     for (const item of [mail, withoutJob]) {
       await reprocess(item)
       await concludeInUi(item, 'done')
     }
     expect((await cases()).map(item => item.status)).toEqual(['resolved', 'resolved'])
+  }, 60_000)
+
+  it.each([true, false])('ett jobb som ger upp efter fem försök lämnar alltid ett öppet ärende, känd miljö: %s', async known => {
+    const mail = await receive({ bodyText: EDIFACT, rawEdifactPayload: EDIFACT })
+    await seed(`update inbound_processing_jobs set attempts_count = ${known ? 3 : 4} where inbound_email_message_id = '${mail}'`)
+    const stop = known ? { table: 'inbound_ediel_parse_results', when: 'before insert' } : { table: 'inbound_email_messages', when: 'before update' }
+    await stack.db().exec(`create or replace function public.prov_parse_stop() returns trigger language plpgsql as $f$ begin raise exception 'prov: avbruten'; end $f$;
+      create trigger prov_parse_stop ${stop.when} on ${stop.table} for each row execute function public.prov_parse_stop()`)
+    try {
+      if (known) {
+        await runJob()
+        expect(await job(mail)).toMatchObject({ status: 'retry', attempts_count: 4 })
+        expect((await cases()).filter(item => item.reason.startsWith('Mejlet kunde inte behandlas'))).toEqual([])
+        await seed(`update inbound_processing_jobs set updated_at = now() - interval '1 day', locked_at = null`)
+      }
+      expect((await runJob()).result).toMatchObject({ failedJobs: 1 })
+    } finally { await stack.db().exec(`drop trigger prov_parse_stop on ${stop.table}`) }
+    expect((await cases()).filter(item => item.status === 'open' && item.mail === mail)).toEqual([expect.objectContaining({ company_id: null, reason: expect.stringMatching(/^Mejlet kunde inte behandlas efter 5 försök\./) })])
+    await concludeInUi(mail, 'done')
+    expect((await cases()).map(item => item.status)).toEqual(['resolved'])
   }, 60_000)
 
   it('den manuella hämtningen öppnar inget nytt ärende för en avslutad granskning, men väl för ett jobb som gav upp', async () => {
@@ -500,6 +521,19 @@ describe('avslut', () => {
     expect(notices.map(notice => notice.messageCode)).toEqual(['Z04', 'Z04'])
     expect(await page()).not.toContain('Mejlet saknar ett läsbart Ediel-meddelande.')
     expect((await f3()).filter(line => line.includes('ediel_unresolved_items'))).toEqual([])
+  }, 60_000)
+
+  it('ett mejl som bedömts klart som oläsbart får en öppen avisering när det blir läsbart men parten är oklar', async () => {
+    const mail = await receive({ rawEdifactPayload: EDIFACT })
+    await attach(mail, 129, { filename: 'bilaga.txt', mime_type: 'text/plain', metadata: {} })
+    await runJob()
+    await concludeInUi(mail, 'done')
+    expect((await cases()).map(item => item.status)).toEqual(['resolved'])
+    await seed(`delete from inbound_email_attachments where inbound_email_message_id = '${mail}'`)
+    await reprocess(mail)
+    expect((await cases()).filter(item => item.status === 'open')).toEqual([expect.objectContaining({ mail, resolution_status: null, resolved_by: null, reason: 'Mottagande part är oklar. Avgör vem originalet gäller.' })])
+    stack.signIn(operator, companyA)
+    expect(await listUnattributedNotices()).toHaveLength(1)
   }, 60_000)
 
   it('behåller ett öppet ärende när mejlet ska behandlas igen och fortfarande är oläsbart', async () => {

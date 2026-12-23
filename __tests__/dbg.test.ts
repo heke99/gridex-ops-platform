@@ -1,0 +1,232 @@
+// r4456: SV.11, F01, B.Q22, R5.01, PV.01, KQ4, KQ7, IN.01, IN.09, IN.10, VA10
+// Hela kedjan mot verklig SQL (hela schemat i PGlite): brevlådans lagring, tolkningen, den tekniska
+// förvaringen, beslutet i databasen, kvittensmotorn, rutten och utkorgen. Ingenting sänds: nodemailer kastar.
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import type { PGlite } from '@electric-sql/pglite'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
+import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const COMPANY = id(1), OTHER = id(2), OPERATOR = id(10), OUTSIDER = id(11), MAILBOX = id(20)
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite, fail: '' }))
+const delivery = vi.hoisted(() => vi.fn(async () => { throw new Error('external_delivery_forbidden') }))
+vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: delivery }) } }))
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db, { fault: ({ kind, target }) => {
+  if (io.fail === `${kind}:${target}`) { io.fail = ''; throw new Error('connection lost') }
+} }) }))
+
+import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
+import { prodatAperakInvalidPrefix } from '@/lib/ediel/prodat/prodatAperakText'
+import { processInboundEmailMessage } from '@/lib/inbound-mail/edielInboundProcessor'
+import { storeMailboxFetchMessage } from '@/lib/inbound-mail/edielMailboxPoller.part-2'
+
+const SENDER = '7350000000001', RECEIVER = '21660', WRONG = '7300000000099'
+let reference = 0
+const z04 = (receiver = WRONG, patch: (wire: string) => string = wire => wire) => {
+  const ref = `WR${reference += 1}`
+  return patch(["UNA:+.? '", `UNB+UNOC:3+${SENDER}:14+${RECEIVER}:ZZ:SUB1+261210:1000+${ref}++23-DDQ-PRODAT'`,
+    "UNH+M1+PRODAT:D:97A:UN:E2SE6A'", `BGM+Z04+DOC${ref}+9'`, "DTM+137:202612101000:203'", `NAD+FR+${SENDER}:160:SVK+++++++SE'`, `NAD+DO+${receiver}:160:SVK+++++++SE'`,
+    "LIN+1++735999000000000001:::9'", "RFF+LI:OBJ1'", "LIN+2++735999000000000002:::9'", "RFF+LI:OBJ2'", "UNT+10+M1'", `UNZ+1+${ref}'`].join(''))
+}
+const rows = async <T,>(sql: string) => (await io.db.query<T>(sql)).rows
+const seed = (sql: string) => io.db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin;`)
+const mimeOf = (wire: string) => `Content-Type: application/edifact\r\n\r\n${wire}`
+
+async function receive(wire: string, mime = mimeOf(wire)) {
+  const [mailbox] = await rows<{ row: never }>(`select to_jsonb(m) row from ediel_mailboxes m where id='${MAILBOX}'`)
+  const source = `From: sender@example.invalid\r\nTo: ediel@example.invalid\r\nMessage-ID: <${wire.match(/UNZ\+\d\+(\w+)/)![1]}@example.invalid>\r\nMIME-Version: 1.0\r\n${mime}`
+  const stored = await storeMailboxFetchMessage({ mailbox: mailbox.row, actorUserId: OPERATOR, message: { source: Buffer.from(source), internalDate: new Date() } })
+  expect(await processInboundEmailMessage({ inboundEmailMessageId: stored.id, actorUserId: OPERATOR })).toMatchObject({ status: 'manual_review', companyId: null })
+  return stored.id
+}
+const originals = () => rows<{ id: string; company_id: string | null; raw_payload: string }>(`select id, company_id, raw_payload from ediel_messages where direction='inbound' and message_family='PRODAT'`)
+async function answer(wire: string, mime?: string) {
+  const mail = await receive(wire, mime)
+  const [original] = await originals()
+  if (original) await processInboundEdielMessage({ actorUserId: OPERATOR, edielMessageId: original.id })
+  return { mail, original }
+}
+const acks = (family = 'APERAK') => rows<{ id: string; company_id: string; raw_payload: string; ack_outcome: string; related_message_id: string }>(
+  `select id, company_id, raw_payload, ack_outcome, related_message_id from ediel_messages where direction='outbound' and message_family='${family}'`)
+const queue = () => rows(`select company_id, message_family, status, send_attempt_count from ediel_outbox order by message_family`)
+const cases = () => rows<{ issue_type: string; status: string; cause: string | null; reason: string; company_id: string | null }>(
+  `select issue_type, status, extracted_identifiers#>>'{responseRisk,cause}' cause, reason, company_id from ediel_unresolved_items order by issue_type desc`)
+const notes = () => rows<{ message: string }>(`select message from ediel_message_events where message like 'APERAK skapades inte%'`)
+const decide = (source: string, actor: string) => io.db.transaction(async tx => {
+  await tx.exec('set local role service_role')
+  return (await tx.query<{ d: { status: string; reason?: string } }>('select public.ediel_decide_prodat_wrong_recipient_v1($1,$2) d', [source, actor])).rows[0].d
+}).catch((error: Error) => error.message)
+const actorId = (company: string, value: string, extra = '') => `insert into tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from${extra ? ',valid_to' : ''})
+  values ('${company}','production','${id(company === COMPANY ? 40 : 41)}','EdielId','${value}',now()-interval '9 days'${extra})`
+
+beforeAll(async () => {
+  io.db = await createFullCanonicalDatabase()
+  await prepareServiceRole(io.db)
+  // Går att köra om: samma resultat före och efter att schema.sql har fångat migreringen.
+  for (let pass = 0; pass < 2; pass += 1) await io.db.exec(readFileSync('supabase/migrations/20261227200000_ediel_wrong_recipient_negative_aperak.sql', 'utf8'))
+  const generator = createRequire(import.meta.url)('../scripts/generate-ediel-rule-edition-sql.cjs') as { buildEdition: (root: string) => unknown; renderBlock: (edition: unknown) => string }
+  await io.db.exec(generator.renderBlock(generator.buildEdition(process.cwd())))
+  await insertMigrationReferenceRows(io.db, ['gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions',
+    'gridex_ediel_common_header.source_editions', 'public.ediel_rule_packs', 'public.ediel_rule_pack_sources'])
+  await io.db.exec('select gridex_ediel_wire_namespace.inspect_legacy_v1()')
+  const route = (n: number, family: string) => `insert into communication_routes(id,company_id,route_name,route_scope,environment_type,target_email,is_active,target_system) values ('${id(n)}','${COMPANY}','${family}','ediel_ack','production','sender@example.invalid',true,'production_ediel');
+    insert into ediel_route_profiles(id,company_id,communication_route_id,environment,is_active,is_enabled,message_family,business_code,sender_ediel_id,sender_sub_address,receiver_ediel_id,application_reference,mailbox,smtp_host,smtp_port)
+      values ('${id(n + 1)}','${COMPANY}','${id(n)}','production',true,true,'${family}','${family}','${RECEIVER}','SUB1','${SENDER}','23-DDQ-PRODAT','ediel@example.invalid','smtp.example.invalid',465);`
+  await seed(`insert into auth.users(id,email) values ('${OPERATOR}','drift@example.test'),('${OUTSIDER}','annan@example.test');
+    insert into user_profiles(id,email,user_status) values ('${OPERATOR}','drift@example.test','active'),('${OUTSIDER}','annan@example.test','active');
+    insert into admin_users(user_id,role,is_active) values ('${OPERATOR}','super_admin',true);
+    insert into permissions(key,name,is_active) select key, key, true from unnest(array['communication.read','communication.write','communication.send','ediel.send']) key on conflict do nothing;
+    insert into companies(id,name,status,is_active) values ('${COMPANY}','A','active',true),('${OTHER}','B','active',true);
+    insert into company_memberships(company_id,user_id,status,is_active,accepted_at,role_key) values ('${COMPANY}','${OPERATOR}','active',true,now(),'operations'),('${OTHER}','${OUTSIDER}','active',true,now(),'operations');
+    ${actorId(COMPANY, RECEIVER)};
+    insert into ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,mailbox_type,is_active,is_shared_platform_mailbox) values ('${MAILBOX}',null,'production','Ediel','ediel@example.invalid','shared',true,true);
+    ${route(21, 'CONTRL')} ${route(31, 'APERAK')}`)
+}, 240_000)
+
+beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation((...a) => { process.stdout.write('ERR ' + JSON.stringify(a).slice(0, 500) + '\n') })
+  vi.spyOn(console, 'warn').mockImplementation((...a) => { process.stdout.write('WARN ' + JSON.stringify(a).slice(0, 500) + '\n') })
+  io.fail = ''
+  for (const [key, value] of Object.entries({ EDIEL_EMAIL_PROVIDER: 'strato', EMAIL_PROVIDER: 'resend', EDIEL_SMTP_FROM: 'ediel@example.invalid', EDIEL_SMTP_HOST: 'smtp.example.invalid',
+    EDIEL_SMTP_PORT: '465', EDIEL_SMTP_USER: 'fixture', EDIEL_SMTP_PASS: 'fixture' })) vi.stubEnv(key, value)
+})
+afterEach(async () => {
+  expect(delivery).not.toHaveBeenCalled()
+  vi.unstubAllEnvs()
+  vi.restoreAllMocks()
+  const tables = await rows<{ t: string }>(`select format('%I.%I', schemaname, tablename) t from pg_tables where schemaname in ('gridex_ediel_technical_ack','gridex_ediel_ack_replay')
+    or schemaname='gridex_unattributed_intake' or (schemaname='gridex_ediel_common_header' and tablename<>'source_editions')`)
+  await seed(`delete from ediel_outbox; delete from ediel_message_events; delete from ediel_messages; delete from inbound_ediel_parse_results; delete from inbound_email_attachments; delete from ediel_message_payloads;
+    delete from inbound_email_messages; delete from ediel_unresolved_items; delete from audit_logs; delete from tenant_actor_identifiers where identifier_value<>'${RECEIVER}' or company_id<>'${COMPANY}';
+    update communication_routes set is_active=true; ${tables.map(({ t }) => `delete from ${t}`).join('; ')}`)
+}, 30_000)
+
+it('mini', async () => {
+  const wire = z04(), body = Buffer.from(wire).toString('base64')
+  for (const q of [`select gridex_unattributed_intake.encoded_wire_view_v1(jsonb_populate_record(null::inbound_email_messages, '${'{'}"raw_email":"Content-Type: x\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n${'${body}'}\\r\\n"}'), $1) v`]) {
+    try { process.stdout.write(JSON.stringify((await io.db.query(q, [wire])).rows) + '\n') } catch (e) { process.stdout.write('FEL ' + (e as Error).message + '\n') }
+  }
+})
+describe('SV.11 rätt adress, fel juridisk mottagare', () => {
+  it('svarar med ett negativt APERAK för hela meddelandet och underrättar avsändaren', async () => {
+    const wire = z04(), { original } = await answer(wire)
+    process.stdout.write(JSON.stringify([await rows('select event_type, message from ediel_message_events'), await rows('select match_status, processing_status, match_payload#>\'{tenant,shared}\' s from inbound_email_messages'), await acks('CONTRL'), await decide(original.id, OPERATOR)], null, 1))
+    expect((await notes()).map(note => note.message)).toEqual([])
+    const sent = await acks()
+    expect(sent).toEqual([expect.objectContaining({ company_id: COMPANY, ack_outcome: 'negative', related_message_id: original.id })])
+    const segments = sent[0].raw_payload.replace(/^UNA.{6}/, '').split("'")
+    const all = (tag: string) => segments.filter(segment => segment.startsWith(`${tag}+`))
+    expect(all('UNB')[0]).toContain(`+${RECEIVER}:ZZ:SUB1+${SENDER}:14+`)
+    expect(all('BGM')).toEqual(['BGM+++27'])
+    expect(all('ERC')).toEqual(['ERC+42::260'])
+    expect(all('FTX')).toEqual([`FTX+AAO++208::260+${prodatAperakInvalidPrefix('208')} ${WRONG}`])
+    expect(all('RFF')).toEqual([`RFF+ACW:DOCWR${reference}`])
+    expect(all('NAD').map(segment => segment.split('+').slice(1, 3))).toEqual([['FR', `${WRONG}:160:SVK`], ['DO', `${SENDER}:160:SVK`]])
+    expect(await acks('CONTRL')).toHaveLength(1)
+    expect(await queue()).toEqual(['APERAK', 'CONTRL'].map(family => ({ company_id: COMPANY, message_family: family, status: 'queued', send_attempt_count: 0 })))
+    // Originalet har inget bolag och inget sänds vidare.
+    expect(await originals()).toEqual([{ id: original.id, company_id: null, raw_payload: wire }])
+    const open = await cases()
+    expect(open.map(({ issue_type, status, cause, company_id }) => [issue_type, status, cause, company_id])).toEqual([
+      ['tenant_unresolved', 'open', 'wrong_recipient', null], ['ediel_wrong_recipient_notice', 'open', null, null]])
+    expect(open[0].reason).toMatch(/^Fel mottagare, svar saknas\./)
+    expect(open[1].reason).toContain(WRONG)
+    // KQ4: fristen är 30 minuter från att mejlet nådde brevlådan.
+    expect(await rows(`select (extracted_identifiers#>>'{responseRisk,dueAt}')::timestamptz = m.received_at + interval '30 minutes' ok from ediel_unresolved_items, inbound_email_messages m where issue_type='tenant_unresolved'`)).toEqual([{ ok: true }])
+  }, 60_000)
+
+  it('omkörning och avbrott ger fortfarande exakt ett svar', async () => {
+    const mail = await receive(z04()), [original] = await originals()
+    io.fail = 'rpc:ediel_create_outbound_ack_atomic_v1'
+    const run = () => processInboundEdielMessage({ actorUserId: OPERATOR, edielMessageId: original.id })
+    await run(); await run()
+    io.fail = 'insert:ediel_outbox'
+    await run(); await run(); await run()
+    await processInboundEmailMessage({ inboundEmailMessageId: mail, actorUserId: OPERATOR })
+    await run()
+    expect(await acks()).toHaveLength(1)
+    expect((await queue()).filter(item => (item as { message_family: string }).message_family === 'APERAK')).toHaveLength(1)
+    expect((await cases()).map(item => item.issue_type)).toEqual(['tenant_unresolved', 'ediel_wrong_recipient_notice'])
+  }, 60_000)
+
+  it('ärendet stängs när svaret är sänt, men uppgiften att underrätta avsändaren står kvar', async () => {
+    await answer(z04())
+    const [ack] = await acks()
+    await io.db.exec(`alter table ediel_messages disable trigger all; alter table ediel_messages enable trigger gridex_close_wrong_recipient_case;
+      update ediel_messages set message_sent_at=now() where id='${ack.id}'; alter table ediel_messages enable trigger all`)
+    expect((await cases()).map(item => [item.issue_type, item.status])).toEqual([['tenant_unresolved', 'resolved'], ['ediel_wrong_recipient_notice', 'open']])
+  }, 60_000)
+
+  it.each(['base64', 'quoted-printable'])('besvarar även ett mejl kodat med %s', async encoding => {
+    const wire = z04()
+    const body = encoding === 'base64' ? Buffer.from(wire).toString('base64').replace(/.{76}/g, '$&\r\n') : wire.replace(/=/g, '=3D').replace(/\+/g, '=2B').replace(/.{60}(?<!=.?)/g, '$&=\r\n')
+    await answer(wire, `Content-Type: application/edifact\r\nContent-Transfer-Encoding: ${encoding}\r\n\r\n${body}\r\n`)
+    expect(await acks()).toHaveLength(1)
+    expect((await originals())[0].raw_payload).toBe(wire)
+  }, 60_000)
+})
+
+describe('IN.10, VA10 när det inte är fel mottagare', () => {
+  it.each([
+    ['ett annat av våra bolag har id:t', actorId(OTHER, WRONG)],
+    ['två av våra bolag har id:t', `${actorId(OTHER, WRONG)}; ${actorId(COMPANY, WRONG)}`],
+    ['id:t har nyss gått ut hos oss', actorId(OTHER, WRONG, `,now()-interval '1 day'`)],
+  ])('inget svar när %s, bara ett ärende', async (_name, sql) => {
+    await seed(sql)
+    await answer(z04())
+    expect(await acks()).toEqual([])
+    const open = await cases()
+    expect(open.filter(item => item.status === 'open' && item.issue_type === 'tenant_unresolved')).toHaveLength(1)
+    expect(open.map(item => item.cause)).not.toContain('wrong_recipient')
+    expect(open.map(item => item.issue_type)).not.toContain('ediel_wrong_recipient_notice')
+  }, 60_000)
+
+  it('mottagaren blir vår innan svaret skapats: beslutet gäller inte längre', async () => {
+    await receive(z04())
+    await seed(actorId(OTHER, WRONG))
+    const [original] = await originals()
+    await processInboundEdielMessage({ actorUserId: OPERATOR, edielMessageId: original.id })
+    expect(await acks()).toEqual([])
+  }, 60_000)
+
+  it('utan konfigurerad rutt skapas inget svar och ärendet ligger kvar med orsaken', async () => {
+    await seed(`update communication_routes set is_active=false where id='${id(31)}'`)
+    await answer(z04())
+    expect(await acks()).toEqual([])
+    expect((await cases())[0]).toMatchObject({ issue_type: 'tenant_unresolved', status: 'open', cause: 'wrong_recipient' })
+    expect(await notes()).toHaveLength(1)
+  }, 60_000)
+
+  it('en regel som inte är aktiv ger inget svar', async () => {
+    await receive(z04())
+    const [original] = await originals()
+    await io.db.exec('begin')
+    try {
+      await io.db.exec(`create or replace function gridex_ediel_rules.current_edition() returns jsonb language sql stable set search_path to 'pg_catalog' as $$
+        select jsonb_set(edition, '{regler,PRODAT-MOTT-208-FEL-MOTTAGARE,perioder,0,lage}', '"logg"') from gridex_ediel_rules.editions order by published_at desc limit 1 $$`)
+      await io.db.exec('set local role service_role')
+      const { rows: [row] } = await io.db.query('select public.ediel_decide_prodat_wrong_recipient_v1($1,$2) d', [original.id, OPERATOR])
+      expect(row).toEqual({ d: { status: 'held', reason: 'rule_not_active' } })
+    } finally { await io.db.exec('rollback') }
+  }, 60_000)
+})
+
+describe('korsbolag', () => {
+  it('bolag B kan varken besluta om svaret eller läsa original, svar och ärende', async () => {
+    const { original } = await answer(z04())
+    expect(await decide(original.id, OUTSIDER)).toMatch(/actor|required/)
+    expect(await acks()).toHaveLength(1)
+    await io.db.exec('begin')
+    try {
+      await io.db.exec(`select set_config('request.jwt.claims','{"sub":"${OUTSIDER}","role":"authenticated"}',true); set local role authenticated`)
+      for (const table of ['ediel_messages', 'ediel_outbox', 'ediel_unresolved_items', 'inbound_email_messages']) {
+        expect((await io.db.query(`select id from ${table}`)).rows, table).toEqual([])
+      }
+    } finally { await io.db.exec('rollback') }
+    expect(await rows(`select has_function_privilege(r,'public.ediel_decide_prodat_wrong_recipient_v1(uuid,uuid)','execute') ok from unnest(array['anon','authenticated']) r`)).toEqual([{ ok: false }, { ok: false }])
+  }, 60_000)
+})
