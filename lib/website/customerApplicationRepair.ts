@@ -607,7 +607,7 @@ export async function continueWebsiteCustomerApplication(input: {
   const failedCommunication = communication.results.filter((item) => !item.ok);
   if (failedCommunication.length > 0) {
     throw new Error(
-      `initial_customer_communication_failed:${failedCommunication.map((item) => item.eventKey).join(",")}`,
+      `initial_customer_communication_failed:${failedCommunication.map((item) => item.error_code ? `${item.eventKey}(${item.error_code})` : item.eventKey).join(",")}`,
     );
   }
   const communicationStatus = communicationStatusSnapshot(communication);

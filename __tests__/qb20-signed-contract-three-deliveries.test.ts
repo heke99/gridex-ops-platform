@@ -5,6 +5,7 @@
 // archive download logic; the e-mail queue and Storage are finite stand-ins.
 // Two companies prove that each delivery stays in its own company.
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
@@ -47,7 +48,7 @@ import { deliverSignedContractReceipt, SIGNED_CONTRACT_CONFIRMATION_DOCUMENT_NOT
 import { DEFAULT_EMAIL_TEMPLATES, SIGNED_CONTRACT_DELIVERY_TEMPLATE_KEYS, type CompanyEmailTemplate } from '@/lib/email/emailTemplates'
 import { renderEmailTemplate } from '@/lib/email/templateRenderer'
 
-import { acceptances, legalVersion, recordedVersions } from './helpers/contractTermsFixture'
+import { acceptances, legalVersion, recordedVersions, termSha } from './helpers/contractTermsFixture'
 import { embeddedPdfText } from './helpers/pdfText'
 
 const pdf = (company: string) => Buffer.from(`%PDF-1.4\nSigned agreement of ${company}\n%%EOF`)
@@ -176,6 +177,28 @@ describe('the package carries the full text of the signed terms', () => {
     await deliverSignedContractReceipt(receipt('company-a'))
     expect(termsText()).toContain('Villkorstext A rad ett.')
     expect(termsText()).not.toMatch(/ånger|ångra/i)
+  })
+
+  it('a sole trader has the right of withdrawal: the terms, with the form in its own mail', async () => {
+    Object.assign(io.rows.customers[0], { customer_type: 'business', org_number: '19811218-9876' })
+    io.rows.customer_contracts[0].withdrawal_deadline_at = '2026-12-21T22:59:59Z'
+    await deliverSignedContractReceipt(receipt('company-a'))
+    for (const part of ['Villkorstext A rad ett.', 'inom fjorton dagar A', 'Ångerblanketten finns i filen angerratt-och-angerblankett.pdf']) expect(termsText()).toContain(part)
+    expect(termsText()).not.toContain('Fyll i och skicka in blanketten A')
+    expect(io.mail.map((mail) => mail.eventKey)).toContain('contract.cooling_off_sent')
+  })
+
+  it('an AB\'s own confirmation text comes with the terms, without the right of withdrawal', async () => {
+    const [body] = readFileSync('supabase/migrations/20260716223000_legal_defaults_readiness_and_profile_repair.sql', 'utf8').match(/Avtalsbekräftelsen ska minst innehålla:[\s\S]*?(?=\$gridex\$)/)!
+    const [, phrase] = readFileSync('supabase/migrations/20261224999997_agreement_confirmation_text_without_withdrawal.sql', 'utf8').match(/v_phrase constant text := '([^']+)'/)!
+    const text = body.replace(phrase, '').replace(/\{\{\w+\}\}/g, 'Elbolaget A')
+    Object.assign(io.rows.customers[0], { customer_type: 'business', org_number: '556016-0680' })
+    io.rows.legal_bundle_version_documents.push({ ...io.rows.legal_bundle_version_documents[0], id: 'confirmation-text', legal_bundle_version_id: 'bundle-A', module_key: 'agreement_confirmation',
+      title: 'Avtalsbekräftelse', rendered_body: text, content_sha256: termSha('Avtalsbekräftelse', text) })
+    await deliverSignedContractReceipt(receipt('company-a'))
+    expect(termsText()).toContain('dokument-ID, versioner och hash.')
+    expect(termsText()).not.toMatch(/ånger|ångra/i)
+    expect(io.mail.map((mail) => mail.eventKey)).not.toContain('contract.cooling_off_sent')
   })
 
   it('a text that fails its check stops only the package; the reason is recorded and a later try sends it', async () => {

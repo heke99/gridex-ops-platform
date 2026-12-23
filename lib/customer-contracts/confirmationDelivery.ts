@@ -140,30 +140,78 @@ export async function listDueContractConfirmations(limit: number) {
 }
 
 const MAIL_NAMES: Array<[RegExp, string]> = [
+  [/application_received/, "bekräftelsen på ansökan"],
   [/summary/, "sammanfattningen"],
   [/package/, "avtalet med villkoren"],
   [/confirmation/, "avtalsbekräftelsen"],
   [/cooling_off/, "ångerinformationen"],
 ];
 
+const mailNames = (named: string) => {
+  const mails = MAIL_NAMES.filter(([key]) => key.test(named)).map(([, name]) => name);
+  return mails.length ? `: ${mails.join(", ")}` : "";
+};
+const termsReason = (failure: string): string | null => {
+  const code = /contract_(contract_not_found|terms_[a-z_]+)/.exec(failure)?.[1] as ContractTermsErrorCode | undefined;
+  return code ? CONTRACT_TERMS_MESSAGES[code] ?? null : null;
+};
+
+const APPLICATION_JOB = "customer_application_continuation";
+const APPLICATION_MAIL_FAILURE = "initial_customer_communication_failed:";
+type ApplicationJob = { job_type?: unknown; status?: unknown; last_error?: unknown };
+
+/**
+ * For staff: why the mails of a website application have not gone out and what to do. The case goes on
+ * only when they have (lib/website/customerApplicationRepair.ts). Null when the stop is something else.
+ */
+export function applicationMailFailure(job: ApplicationJob): string | null {
+  const failure = typeof job.last_error === "string" ? job.last_error : "";
+  if (job.job_type !== APPLICATION_JOB || !failure.startsWith(APPLICATION_MAIL_FAILURE)) return null;
+  return [
+    `Mejl om avtalet har inte skickats till kunden${mailNames(failure.slice(APPLICATION_MAIL_FAILURE.length))}.`,
+    termsReason(failure),
+    "Ärendet går vidare först när mejlen har skickats.",
+    job.status === "failed"
+      ? "Systemet försöker inte igen. När felet är rättat startar supporten om ärendet med Återkö automation på ansökan."
+      : "Systemet försöker igen automatiskt.",
+  ].filter(Boolean).join(" ");
+}
+
 /**
  * For staff on the customer card: the mails after signing that have not gone out, per contract,
- * with the reason when it is the contract's terms. A contract without a problem is not listed.
+ * with the reason when it is the contract's terms. Signing by link has its own delivery row; a
+ * website application has its job. A contract without a problem is not listed.
  */
 export async function listUndeliveredContractMail(companyId: string, contractIds: readonly string[]): Promise<Map<string, string>> {
   if (contractIds.length === 0) return new Map();
-  const { data, error } = await tenantSelect(companyId, TABLE, "customer_contract_id,state,last_error")
-    .in("customer_contract_id", [...contractIds]).in("state", ["pending", "failed"]);
+  const [{ data, error }, applications] = await Promise.all([
+    tenantSelect(companyId, TABLE, "customer_contract_id,state,last_error")
+      .in("customer_contract_id", [...contractIds]).in("state", ["pending", "failed"]),
+    listApplicationMailFailures(companyId, contractIds),
+  ]);
   if (error) throw error;
-  return new Map((data as unknown as Array<{ customer_contract_id: string; state: string; last_error: string | null }> ?? []).filter((row) => row.last_error).map((row) => {
+  const signing = (data as unknown as Array<{ customer_contract_id: string; state: string; last_error: string | null }> ?? []).filter((row) => row.last_error).map((row) => {
     const failure = row.last_error ?? "";
     const named = /signed_contract_([a-z_]+)_queue_failed/.exec(failure)?.[1] ?? "";
-    const mails = MAIL_NAMES.filter(([key]) => key.test(named)).map(([, name]) => name);
-    const terms = /contract_(terms_[a-z_]+)/.exec(failure)?.[1] as ContractTermsErrorCode | undefined;
     return [row.customer_contract_id, [
-      `Mejl efter tecknandet har inte skickats till kunden${mails.length ? `: ${mails.join(", ")}` : ""}.`,
-      terms && CONTRACT_TERMS_MESSAGES[terms] ? CONTRACT_TERMS_MESSAGES[terms] : null,
+      `Mejl efter tecknandet har inte skickats till kunden${mailNames(named)}.`,
+      termsReason(failure),
       row.state === "failed" ? `Systemet försöker inte igen.${/package/.test(named) ? " Rätta felet och använd Skicka kopia till kunden." : ""}` : "Systemet försöker igen automatiskt.",
     ].filter(Boolean).join(" ")] as const;
-  }));
+  });
+  return new Map([...applications, ...signing]);
+}
+
+async function listApplicationMailFailures(companyId: string, contractIds: readonly string[]): Promise<Array<readonly [string, string]>> {
+  const applications = await tenantSelect(companyId, "website_customer_applications", "id,contract_id").in("contract_id", [...contractIds]);
+  if (applications.error) throw applications.error;
+  const contractOf = new Map((applications.data as unknown as Array<{ id: string; contract_id: string }> ?? []).map((row) => [row.id, row.contract_id]));
+  if (contractOf.size === 0) return [];
+  const jobs = await tenantSelect(companyId, "customer_operation_jobs", "job_type,status,last_error,application_id:payload->>application_id")
+    .eq("job_type", APPLICATION_JOB).in("payload->>application_id", [...contractOf.keys()]).in("status", ["queued", "running", "failed"]);
+  if (jobs.error) throw jobs.error;
+  return (jobs.data as unknown as Array<ApplicationJob & { application_id: string }> ?? []).flatMap((job) => {
+    const contractId = contractOf.get(job.application_id), text = applicationMailFailure(job);
+    return contractId && text ? [[contractId, text] as const] : [];
+  });
 }

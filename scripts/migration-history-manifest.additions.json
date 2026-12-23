@@ -838,6 +838,7 @@
     "20261224999720_withdrawal_after_invoiced_supply.sql": "4af79a6ba0e2c900803465dc58eea03fb54029cd9192c6d3d0ca5164986653ec",
     "20261224999995_new_tables_follow_tenant_invariants.sql": "b718e17604d4a44b854c76215011b60f4e634706d3963cdabb1c20709f95b37b",
     "20261224999996_poa_scope_facility_information.sql": "d89133ceee1c33d8c2d350099d6ead9ae307492d0b60b86a4ae552876956c4e7",
+    "20261224999997_agreement_confirmation_text_without_withdrawal.sql": "6e47fcc846b2c98e2b3d8e3ecb499d93bb069b6a525ee5d658628d265412e1df",
     "20261224999999_protected_file_access_knows_invoices.sql": "f714709d0278234b4a391888b8ca18946049f9b40bf0982a287450b855411002"
   }
 }

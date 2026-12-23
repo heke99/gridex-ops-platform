@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({
   rows: {} as Record<string, Row[]>, links: [] as Row[], sales: [] as Row[], mails: 0, events: [] as Row[], transitions: [] as Row[], sendError: null as Error | null, withheld: false,
+  mailResults: [] as Row[],
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: async (name: string, args: Row) => { io.sales.push({ name, ...args }); return { data: { id: 'sale', customer_kind: 'consumer' }, error: null } }, from(table: string) {
@@ -35,7 +36,7 @@ vi.mock('@/lib/customer-contracts/onlineSigning', () => {
   } }
 })
 vi.mock('@/lib/website/customerApplicationCommunication', async (original) => ({ ...await original<Row>(),
-  dispatchInitialWebsiteApplicationEmails: async () => { io.mails += 1; return { events: [], results: [] } } }))
+  dispatchInitialWebsiteApplicationEmails: async () => { io.mails += 1; return { events: [], results: io.mailResults } } }))
 vi.mock('@/lib/website/applicationWorkflow', () => ({ transitionCustomerApplicationWorkflow: async (input: Row) => { io.transitions.push(input) } }))
 vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: async (input: Row) => { io.events.push(input) } }))
 vi.mock('@/lib/website/portalAccess', () => ({ applicationDetailsWithheld: async () => io.withheld }))
@@ -61,7 +62,7 @@ const run = (n: number) => continueWebsiteCustomerApplication({ companyId: compa
 const status = (n: number) => loadWebsiteCustomerApplicationStatus({ companyId: company(n), applicationNumber: `ANS-${n}`, includeWebhookDiagnostics: false })
 
 beforeEach(() => {
-  Object.assign(io, { rows: {}, links: [], sales: [], mails: 0, events: [], transitions: [], sendError: null, withheld: false })
+  Object.assign(io, { rows: {}, links: [], sales: [], mails: 0, events: [], transitions: [], sendError: null, withheld: false, mailResults: [] })
   seed(1); seed(2)
 })
 
@@ -110,5 +111,18 @@ describe('an application that waits for the customer to sign', () => {
     Object.assign(io.rows.customer_contracts[0], { status: 'signed', signed_at: '2026-12-22T10:00:00Z' })
     expect(await status(1)).toMatchObject({ status: 'processing', missing_customer_action: false, next_step: 'automatic_processing', signed_at: '2026-12-22T10:00:00Z' })
     expect(await status(2)).toMatchObject({ next_step: 'sign_contract' })
+  })
+})
+
+// The continuation stops when a mail to the customer fails (as before) and now says why.
+describe('a signed application whose mails fail', () => {
+  it('carries the reason of the terms in the error, and goes on when the text is right', async () => {
+    Object.assign(io.rows.customer_contracts[0], { status: 'signed', signed_at: '2026-12-22T10:00:00Z' })
+    io.mailResults = [{ eventKey: 'contract.summary_sent', ok: false }, { eventKey: 'contract.package_sent', ok: false, error_code: 'contract_terms_incomplete' }, { eventKey: 'contract.confirmation_sent', ok: true }]
+    await expect(run(1)).rejects.toThrow(/^initial_customer_communication_failed:contract\.summary_sent,contract\.package_sent\(contract_terms_incomplete\)$/)
+    io.mailResults = [{ eventKey: 'contract.package_sent', ok: true, dispatch_status: 'queued', result: [] }]
+    const outcome = await run(1).then((value) => JSON.stringify(value), (error: unknown) => String(error))
+    expect(io.mails).toBe(2)
+    expect(outcome).not.toContain('initial_customer_communication_failed')
   })
 })

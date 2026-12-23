@@ -6,6 +6,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { WebsiteApplicationAdminRow } from '@/lib/admin/websiteIntegrationOps'
 
 const io = vi.hoisted(() => ({ platform: false, rows: [] as WebsiteApplicationAdminRow[], item: null as WebsiteApplicationAdminRow | null, tables: {} as Record<string, Array<Record<string, unknown>>> }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminPageAccess: async () => ({ userId: 'synthetic-operator', permissions: ['customers.write'] }),
   isPlatformAdminContext: () => io.platform,
@@ -215,4 +216,17 @@ it('links a duplicate review to Kontrollera kund instead of sending staff to sup
   expect(html.match(/href="\/admin\/customers\/match-reviews#arende-synthetic-case"/g)?.length).toBeGreaterThanOrEqual(1)
   expect(visibleText(html)).toContain('Kontrollera kund')
   expect(visibleText(html)).not.toContain('kontakta supporten')
+})
+
+it('tells the staff why the customer\'s mails stopped and what to do, without internal codes', async () => {
+  io.item = application({ customer_id: 'synthetic-customer', contract_id: 'synthetic-contract' })
+  io.tables.customer_application_workflows = [{ id: 'synthetic-workflow', company_id: 'synthetic-company', customer_application_id: 'synthetic-application', state: 'failed' }]
+  io.tables.customer_operation_jobs = [{ id: 'synthetic-job', company_id: 'synthetic-company', workflow_id: 'synthetic-workflow', job_type: 'customer_application_continuation', status: 'failed',
+    last_error: 'initial_customer_communication_failed:contract.package_sent(contract_terms_hash_mismatch)' }]
+  const shown = async () => visibleText(renderToStaticMarkup(await ApplicationDetailPage({ params: Promise.resolve({ id: 'synthetic-application' }) })))
+  const text = await shown()
+  expect(text).toMatch(/har inte skickats till kunden: avtalet med villkoren\..*kontrollsumma.*Kontakta support/)
+  expect(text).not.toMatch(/contract_terms|initial_customer/)
+  io.tables.customer_operation_jobs[0].last_error = null
+  expect(await shown()).not.toContain('har inte skickats till kunden')
 })

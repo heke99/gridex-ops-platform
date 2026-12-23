@@ -1,3 +1,4 @@
+import { applicationMailFailure } from '@/lib/customer-contracts/confirmationDelivery'
 import { SUPPLY_START_TYPES, SUPPLY_START_TYPE_LABELS, parseSupplyStartType } from '@/lib/operations/supplyStartType'
 import { applicationCustomerDifferences, type ApplicationCustomerDifference } from '@/lib/website/applicationCustomerDifferences'
 import Link from 'next/link'
@@ -492,6 +493,7 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
     canPresentCompanyOperationalAction({ anyOf: REVIEW_WRITE_PERMISSIONS }, item.company_id),
     canPresentCompanyOperationalAction({ anyOf: ['customers.write'] }, item.company_id),
   ])
+  const mailFailure = chain.workflowJobs.map(applicationMailFailure).find(Boolean)
   const reviewCaseHref = matchReviewCaseHref(chain.matchReviewCase)
   const mirror = isRecord(item.response_payload?.external_contract_intake) ? item.response_payload.external_contract_intake : null
   const sourceFacts = compactObject({
@@ -529,6 +531,10 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
             </form>
           ) : null}
         </div>
+      ) : null}
+
+      {mailFailure ? (
+        <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950">{mailFailure}</div>
       ) : null}
 
       {errorMessage ? (

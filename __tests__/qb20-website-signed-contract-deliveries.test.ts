@@ -165,6 +165,21 @@ describe('the website package carries the full text of the signed terms', () => 
     expect(results.filter((result) => !result.ok).map((result) => result.eventKey)).toEqual(['contract.package_sent'])
     expect(io.triggered.map((input) => input.eventKey)).toEqual(['contract.application_received', 'contract.summary_sent', 'contract.confirmation_sent', 'contract.cooling_off_sent'])
   })
+
+  it('names and logs the reason, and a new run after the text is right sends the package once', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const [terms] = io.rows.legal_bundle_version_documents
+    const body = terms.rendered_body
+    terms.rendered_body = 'Ändrad text'
+    const failed = await dispatch('A')
+    expect(failed.results.map((result) => result.error_code ?? null)).toEqual([null, null, 'contract_terms_hash_mismatch', null, null])
+    expect(log.mock.calls).toEqual([[expect.any(String), { companyId: companies.A, applicationId: 'application-A', contractId: 'contract-A', eventKey: 'contract.package_sent', error: 'contract_terms_hash_mismatch' }]])
+    terms.rendered_body = body
+    const again = await dispatch('A')
+    expect(again.results.every((result) => result.ok && !result.error_code)).toBe(true)
+    expect(io.triggered.filter((input) => input.eventKey === 'contract.package_sent').map((input) => input.idempotencyKey)).toEqual(['website_application:application-A:contract.package_sent'])
+    log.mockRestore()
+  })
 })
 
 describe('two companies: the website deliveries stay in their own company', () => {

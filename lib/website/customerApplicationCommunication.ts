@@ -336,8 +336,13 @@ type WebsiteEmailDispatchResult = {
   eventKey: string;
   ok: boolean;
   dispatch_status: "sent" | "queued" | "skipped" | "failed";
+  /** Why the mail could not be made, when the reason has a code (contract_terms_…). */
+  error_code?: string;
   result: unknown;
 };
+
+const mailErrorCode = (error: unknown): string | null =>
+  error instanceof Error && /^[a-z][a-z0-9_]+$/.test(error.message) ? error.message : null;
 
 async function acceptedContractPricing(input: {
   companyId: string;
@@ -711,6 +716,7 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
   // until the previous event has produced its canonical communication row.
   const results: WebsiteEmailDispatchResult[] = [];
   for (const eventKey of events) {
+      let failureCode: string | null = null;
       const result = await (async () => {
        const information = eventKey === "contract.cooling_off_sent" ? await withdrawalMail() : null;
        const contractPackage = eventKey === "contract.package_sent" ? await packageMail() : null;
@@ -755,14 +761,21 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
           } : {}),
         },
        });
-      })().catch((error: unknown) => [
-        { ok: false, eventKey, error: errorMessage(error) },
-      ]);
+      })().catch((error: unknown) => {
+        failureCode = mailErrorCode(error);
+        // Only the code: a provider's message may name the recipient.
+        console.error("[website-applications] customer mail could not be made", {
+          companyId: input.companyId, applicationId: input.applicationId, contractId: input.contract?.id ?? null, eventKey,
+          error: failureCode ?? (error instanceof Error ? error.name : "unknown"),
+        });
+        return [{ ok: false, eventKey, error: errorMessage(error) }];
+      });
 
       results.push({
         eventKey,
         ok: emailTriggerSucceeded(result),
         dispatch_status: emailDispatchStatus(result),
+        ...(failureCode ? { error_code: failureCode } : {}),
         result,
       });
   }

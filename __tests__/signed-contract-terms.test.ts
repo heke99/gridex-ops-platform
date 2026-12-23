@@ -215,4 +215,23 @@ describe('mejl som inte gick iväg syns för personalen', () => {
     expect(shown.get(contractA)).toContain('Skicka kopia till kunden')
     expect((await listUndeliveredContractMail(companyB, [contractB])).get(contractB)).toMatch(/ångerinformationen.*försöker igen/)
   })
+  it('a website application whose mails stopped shows the mail, the reason and what to do, in the own company', async () => {
+    io.tables.website_customer_applications = [{ id: 'app-a', company_id: companyA, contract_id: contractA }, { id: 'app-b', company_id: companyB, contract_id: contractB }]
+    const job = (id: string, companyId: string, application: string, status: string, last_error: string | null) =>
+      ({ id, company_id: companyId, job_type: 'customer_application_continuation', 'payload->>application_id': application, application_id: application, status, last_error })
+    io.tables.customer_operation_jobs = [
+      job('j1', companyA, 'app-a', 'failed', 'initial_customer_communication_failed:contract.package_sent(contract_terms_incomplete)'),
+      job('j2', companyB, 'app-b', 'queued', 'initial_customer_communication_failed:contract.package_sent(contract_contract_not_found)'),
+    ]
+    const shown = await listUndeliveredContractMail(companyA, [contractA, contractB])
+    expect([...shown.keys()]).toEqual([contractA])
+    expect(shown.get(contractA)).toMatch(/avtalet med villkoren.*inte ifyllda.*under bolagets juridiska texter.*försöker inte igen.*på ansökan/)
+    expect(shown.get(contractA)).not.toMatch(/contract[._]|initial_/)
+    expect((await listUndeliveredContractMail(companyB, [contractB])).get(contractB)).toMatch(/Avtalet hittades inte.*försöker igen/)
+    // Another stop, or a run that has started again, is not about the mails.
+    io.tables.customer_operation_jobs = [job('j1', companyA, 'app-a', 'failed', 'fetch failed')]
+    expect((await listUndeliveredContractMail(companyA, [contractA])).size).toBe(0)
+    io.tables.customer_operation_jobs = [job('j1', companyA, 'app-a', 'queued', null)]
+    expect((await listUndeliveredContractMail(companyA, [contractA])).size).toBe(0)
+  })
 })

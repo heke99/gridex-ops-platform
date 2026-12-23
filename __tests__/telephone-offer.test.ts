@@ -20,7 +20,8 @@ vi.mock('@/lib/customer-contracts/agreementSummaryData', async () => {
 
 import { SalesChannelError } from '@/lib/customer-contracts/salesChannel'
 import { telephoneOfferAttachments, type TelephoneOfferInput } from '@/lib/customer-contracts/telephoneOffer'
-import { termSha } from './helpers/contractTermsFixture'
+import { renderSignedContractTerms } from '@/lib/customer-contracts/frozenContractTerms'
+import { recordedVersions, termSha } from './helpers/contractTermsFixture'
 import { embeddedPdfText } from './helpers/pdfText'
 
 const input: TelephoneOfferInput = {
@@ -80,6 +81,20 @@ describe('the offer as attachments', () => {
     expect(refused).toBeInstanceOf(SalesChannelError)
     expect(refused).toMatchObject({ key })
     log.mockRestore()
+  })
+
+  it('after the signing the customer gets the same terms as in the offer, from the same reader', async () => {
+    const [offer] = (await telephoneOfferAttachments(input))!
+    Object.assign(io.tables.customer_contracts[0], { contract_number: 'AV-1', contract_name: 'Rörligt elavtal', signed_at: '2026-12-02T09:00:00Z', withdrawal_deadline_at: '2026-12-16T22:59:59Z',
+      signature_snapshot: { schema: 'gridex_online_contract_signature_v2', legal_bundle_version_id: 'bundle-a', legal_versions: recordedVersions(io.tables.legal_bundle_version_documents.slice(0, 3)) } })
+    io.tables.customers = [{ id: 'customer-a', company_id: 'company-a', customer_type: 'private', org_number: null }]
+    io.tables.companies = [{ id: 'company-a', name: 'Bolag A AB' }]
+    const signed = text((await renderSignedContractTerms({ companyId: 'company-a', contractId: 'contract-a', customerIds: ['customer-a'] })).bytes.toString('base64'))
+    for (const part of ['Allmänna villkor', 'Villkorstext A']) { expect(text(offer.content)).toContain(part); expect(signed).toContain(part) }
+    expect(signed).toContain('inom fjorton dagar')
+    expect(signed).toContain('angerratt-och-angerblankett.pdf')
+    io.tables.legal_bundle_version_documents[0].rendered_body = 'Ändrad efter samtalet'
+    await expect(renderSignedContractTerms({ companyId: 'company-a', contractId: 'contract-a', customerIds: ['customer-a'] })).rejects.toThrow('contract_terms_hash_mismatch')
   })
 
   it('never uses another company\'s terms', async () => {

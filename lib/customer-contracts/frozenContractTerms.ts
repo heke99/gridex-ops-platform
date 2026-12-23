@@ -25,8 +25,8 @@ export const WITHDRAWAL_TERM_MODULES: readonly string[] = ['withdrawal', 'withdr
 export type ContractTermsErrorCode = 'contract_not_found' | 'terms_missing' | 'terms_incomplete' | 'terms_hash_mismatch'
 
 export const CONTRACT_TERMS_MESSAGES: Record<ContractTermsErrorCode, string> = {
-  contract_not_found: 'Avtalet hittades inte för kunden i det här bolaget.',
-  terms_missing: 'Avtalet är inte kopplat till några låsta villkorstexter.',
+  contract_not_found: 'Avtalet hittades inte för kunden i det här bolaget. Kontakta support så att avtalet kan kontrolleras.',
+  terms_missing: 'Avtalet är inte kopplat till några låsta villkorstexter. Kontakta support så att avtalet kan kopplas till rätt villkor.',
   terms_incomplete: 'En eller flera av avtalets villkorstexter saknas eller är inte ifyllda. Kontrollera avtalets villkorsversion under bolagets juridiska texter.',
   terms_hash_mismatch: 'Avtalets villkorstexter stämmer inte med den kontrollsumma som sparades när avtalet tecknades. Kontakta support så att texterna kan kontrolleras.',
 }
