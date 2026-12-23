@@ -789,7 +789,10 @@ export async function createCustomerGraph(
   if (params.contractOfferId && !offer) {
     throw new Error("Det valda avtalet finns inte för bolaget. Välj avtal igen.");
   }
-  if (offer?.energy_direction === "production" && !(await productionOffersOpen(params.companyId))) {
+  // Without an offer the facility type is the only thing that tells the direction.
+  const productionContract = Boolean(params.contractOfferId || params.contractTypeOverride)
+    && (offer?.energy_direction === "production" || params.siteType === "production");
+  if (productionContract && !(await productionOffersOpen(params.companyId))) {
     throw new Error(PRODUCTION_OFFERS_CLOSED_MESSAGE);
   }
   if (params.contractOfferId || params.contractTypeOverride) {
@@ -980,6 +983,7 @@ export async function createCustomerGraph(
     contract: hasContract
       ? {
           contract_offer_id: offer?.id ?? null,
+          ...(productionContract ? { energy_direction: "production" } : {}),
           source_type: params.contractOfferId && !params.overrideReason ? "catalog" : "manual_override",
           price_snapshot: deferManualPdfReceipt ? intakePriceSnapshot?.snapshot_json : undefined,
           status: contractStatus,

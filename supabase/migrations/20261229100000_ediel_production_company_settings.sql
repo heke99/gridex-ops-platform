@@ -142,7 +142,8 @@ CREATE FUNCTION gridex_production_settings.missing_flows_v1() RETURNS jsonb
 LANGUAGE sql IMMUTABLE SET search_path TO '' AS $$ SELECT '["compensation","self_billing","payout"]'::jsonb $$;
 
 -- Some ways to a contract leave energy_direction at its default. The offer or version the contract
--- is bound to then tells that it is about production.
+-- is bound to, or the facility it is for, then tells that it is about production. The metering point
+-- decides before the site, and a site with both directions decides nothing.
 CREATE FUNCTION gridex_production_settings.production_contract_v1(k public.customer_contracts) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $$
  SELECT k.energy_direction = 'production'
@@ -150,6 +151,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $$
   OR EXISTS (SELECT FROM public.contract_product_versions v WHERE v.id = k.contract_product_version_id AND v.energy_direction = 'production')
   OR EXISTS (SELECT FROM public.public_contract_offers o WHERE o.id = k.public_contract_offer_id AND o.energy_direction = 'production')
   OR EXISTS (SELECT FROM public.contract_offers o WHERE o.id = k.contract_offer_id AND o.energy_direction = 'production')
+  OR coalesce((SELECT coalesce(p.product_direction, p.measurement_type) FROM public.metering_points p WHERE p.company_id = k.company_id AND p.id = k.metering_point_id),
+   (SELECT s.site_type FROM public.customer_sites s WHERE s.company_id = k.company_id AND s.id = coalesce(k.site_id, k.customer_site_id)), '') = 'production'
 $$;
 
 -- NY.60, PB.12: what is running on the day of the shutdown. Without the flows above no period with
@@ -300,7 +303,7 @@ BEGIN
  RETURN NEW;
 END $$;
 CREATE TRIGGER zz_customer_contracts_production_offer_open BEFORE INSERT OR UPDATE OF status, energy_direction, contract_offer_id, public_contract_offer_id,
-  contract_product_version_id, contract_publication_version_id ON public.customer_contracts
+  contract_product_version_id, contract_publication_version_id, metering_point_id, site_id, customer_site_id ON public.customer_contracts
  FOR EACH ROW EXECUTE FUNCTION gridex_production_settings.require_open_offer_v1();
 
 -- The website feed answers 304 on this fingerprint alone, so it must follow the setting.

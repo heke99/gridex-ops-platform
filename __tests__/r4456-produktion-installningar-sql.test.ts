@@ -140,6 +140,30 @@ describe('production contracts are off until a decision turns them on (NY.60, PB
     await ready(A); await decide(A, true, await today()); await write(A, links)
     expect((await refused(() => write(B, { contract_product_version_id: id(60) }))).message).toBe('production_offers_closed')
   })
+  it('sees a production contract by its facility, for the own company only', async () => {
+    await onlyBarrier()
+    const place = async (company: string, n: number, siteType: string, direction: string | null) => {
+      await seed('INSERT INTO public.customer_sites(id,company_id,customer_id,site_name,site_type) VALUES($1,$2,$3,$4,$5)', [id(n), company, CUSTOMER[company], 'S', siteType])
+      if (direction) await seed('INSERT INTO public.metering_points(id,company_id,customer_id,site_id,meter_point_id,metering_point_id,measurement_type,product_direction) VALUES($1,$2,$3,$4,$5,$5,$6,$6)', [id(n + 1), company, CUSTOMER[company], id(n), `7359991000000000${n}`, direction])
+    }
+    await place(A, 70, 'production', null); await place(A, 72, 'mixed', 'production'); await place(A, 74, 'mixed', 'consumption'); await place(B, 76, 'production', 'production')
+    const write = (company: string, link: Json) => db.query("SELECT public.gridex_insert_jsonb_row('public.customer_contracts'::regclass,$1)", [JSON.stringify({ company_id: company, customer_id: CUSTOMER[company], status: 'draft', ...link })])
+    const production = [{ site_id: id(70) }, { customer_site_id: id(70) }, { site_id: id(72), metering_point_id: id(73) }]
+    for (const link of production) {
+      expect((await refused(() => write(A, link))).message).toBe('production_offers_closed')
+      const draft = await contract(A, 'draft', { direction: 'consumption' }), before = (await shutdown(A)).counts.runningContracts, [column, target] = Object.entries(link).at(-1)!
+      expect((await refused(() => db.query(`UPDATE public.customer_contracts SET ${column}=$2 WHERE id=$1`, [draft, target]))).message).toBe('production_offers_closed')
+      await seed(`UPDATE public.customer_contracts SET ${column}=$2, status='signed' WHERE id=$1`, [draft, target])
+      expect((await shutdown(A)).counts.runningContracts).toBe(Number(before) + 1)
+      await db.query('UPDATE public.customer_contracts SET status=status WHERE id=$1', [draft]); await move(draft, 'active'); await move(draft, 'terminated')
+    }
+    await write(A, { site_id: id(74), metering_point_id: id(75) })
+    // Another company's facility says nothing about this company's contract.
+    await db.exec('SET session_replication_role=replica;ALTER TABLE public.customer_contracts ENABLE ALWAYS TRIGGER zz_customer_contracts_production_offer_open')
+    await write(A, { site_id: id(76), metering_point_id: id(77) }); await db.exec('SET session_replication_role=origin')
+    await ready(A); await decide(A, true, await today()); for (const link of production) await write(A, link)
+    expect((await refused(() => write(B, { metering_point_id: id(77) }))).message).toBe('production_offers_closed')
+  })
   it('changes the fingerprint of the website list for the own company only', async () => {
     const print = (company: string) => value<string>("SELECT fingerprint FROM public.public_contract_feed_fingerprint_v1($1,'private','website')", [company])
     const before = [await print(A), await print(B)]
