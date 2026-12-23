@@ -32,7 +32,7 @@ vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: pr
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks() })
 type Ground = (Awaited<ReturnType<typeof createRegulatedSupplyGroundNativeFixture>> & { z03Mode: 'legacy_unsent' })
   | (Awaited<ReturnType<typeof createAssignedGroundWithoutOwnZ03>> & { z03Mode: 'absent' })
-type WireOptions = { withoutOwnZ03?: boolean; omitStart?: boolean; omitAnnualVolume?: boolean; omitReadingField?: '214' | '218'; invoiceeIdentity?: string; startOffsetMinutes?: number; revokeSupplierRole?: boolean }
+type WireOptions = { withoutOwnZ03?: boolean; omitStart?: boolean; omitAnnualVolume?: boolean; omitReadingField?: '214' | '218'; invoiceeIdentity?: string; startOffsetMinutes?: number; revokeSupplierRole?: boolean; receivedBeforeGround?: boolean }
 
 // Proposed local A-test producer, same original legal/archive/review mechanism.
 // Sole change: existing real normal-stage producer deferOriginal:true; no delete or privately minted acceptance.
@@ -115,6 +115,7 @@ async function ground(options: WireOptions = {}) {
   const f: Ground = options.withoutOwnZ03
     ? { ...await createAssignedGroundWithoutOwnZ03(), z03Mode: 'absent' }
     : { ...await createRegulatedSupplyGroundNativeFixture(), z03Mode: 'legacy_unsent' }
+  const beforeGround = new Date().toISOString()
   const artifact = await archiveRegulatedSupplyGround({ companyId: f.companyId, actorUserId: f.actorUserId, ...f.signed() })
   const authorized = await reviewRegulatedSupplyGround({ companyId: f.companyId, actorUserId: f.reviewer,
     artifactId: String(artifact.artifactId), sourceHash: String(artifact.sourceHash), scopeHash: String(artifact.scopeHash),
@@ -127,7 +128,7 @@ async function ground(options: WireOptions = {}) {
   if (f.z03Mode === 'legacy_unsent') expect(reference).not.toBe(f.caseReference)
   if (options.revokeSupplierRole) sql(`UPDATE public.tenant_actor_roles SET valid_to=clock_timestamp()-interval '1 second'
     WHERE company_id=${literal(f.companyId)} AND environment='test' AND actor_id=${literal(f.actorUserId)} AND role_code='electricity_supplier'`)
-  const wire = assignedWire(f, reference, options), smtp = assertEdielSmtpReadiness(), receivedAt = new Date().toISOString()
+  const wire = assignedWire(f, reference, options), smtp = assertEdielSmtpReadiness(), receivedAt = options.receivedBeforeGround ? beforeGround : new Date().toISOString()
   const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment: 'test', raw: wire, receivedAt, smtpFrom: smtp.from })
   const ackRoute = randomUUID(), ackProfile = randomUUID()
   sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email)
@@ -350,16 +351,55 @@ function receivedWithoutEffects(f: Awaited<ReturnType<typeof source>>) {
   expect(answers[0].wire).toContain(`RFF+Z07:${f.external}`)
 }
 
-function holds(f: Awaited<ReturnType<typeof source>>, received = false) {
+/** `task`: a person is told even when no answer can be given. */
+function holds(f: Awaited<ReturnType<typeof source>>, received = false, task = received) {
   assertSourceGuard(f)
   const result = state(f)
   expect(result).toMatchObject({ raw: f.wire, periods: [], effects: 0, partitions: 0, transitions: 0, normalConfirmations: 0 })
   assertOwnedAckOutputs(f, result)
   expect(result.companyPeriodCount).toBe(0)
   expect(result.acks.some(a => a.family === 'APERAK' && a.wire.includes('ERC+100'))).toBe(received)
-  expect(receptionTasks(f)).toEqual(received ? [{ company: f.companyId, type: 'ediel_supply_reception', status: 'open' }] : [])
+  expect(receptionTasks(f)).toEqual(task ? [{ company: f.companyId, type: 'ediel_supply_reception', status: 'open' }] : [])
   preserves(f)
 }
+
+const receptionText = (f: Awaited<ReturnType<typeof source>>) => sql<string>(`SELECT to_jsonb(description) FROM public.customer_operation_tasks WHERE metadata->>'lastResortMessageId'=${literal(f.sourceId)}`)
+
+/** NY.19, NY.35: the reception is answered first; the obstacle to the supply is removed later. */
+it('a reception answered before its ground can be used gives one answer and, on replay, exactly one supply', async () => {
+  const f = await source(), input = { actorUserId: f.actorUserId, edielMessageId: f.sourceId }
+  const agreement = (enabled: boolean) => sql(`UPDATE public.tenant_bilateral_agreements SET is_enabled=${enabled} WHERE id=${literal(f.agreement)} AND company_id=${literal(f.companyId)}`)
+  agreement(false)
+  await processInboundEdielMessage(input)
+  const answered = state(f)
+  expect(answered.acks.map(a => a.family)).toEqual(['APERAK', 'CONTRL'])
+  expect(answered.acks[0].wire).toContain('ERC+100::260')
+  expect(answered).toMatchObject({ periods: [], effects: 0, companyPeriodCount: 0 })
+  expect(receptionText(f)).toContain('startar inte av sig själv')
+  agreement(true)
+  for (let replay = 0; replay < 2; replay += 1) {
+    await processInboundEdielMessage(input)
+    const supplied = state(f)
+    expect(supplied).toMatchObject({ effects: 1, partitions: 1, transitions: 1, companyPeriodCount: 1, acks: answered.acks, outbox: answered.outbox })
+    expect(supplied.periods).toHaveLength(1)
+    expect(supplied.periods[0]).toMatchObject({ process: 'assigned_supply', ground: f.authorized.groundId })
+    expect(receptionTasks(f)).toHaveLength(1)
+    expect(receptionText(f)).toContain('Leveransen är registrerad.')
+  }
+  preserves(f)
+}, 120000)
+
+/** The supply owner accepts only a ground that was approved before the reception. That limit is unchanged. */
+it('a ground approved after the reception is not used on replay: one answer, no supply and an open task', async () => {
+  const f = await source({ receivedBeforeGround: true })
+  for (let replay = 0; replay < 2; replay += 1) {
+    await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: f.sourceId })
+    expect(state(f)).toMatchObject({ periods: [], effects: 0, companyPeriodCount: 0 })
+    expect(state(f).acks.map(a => a.family)).toEqual(['APERAK', 'CONTRL'])
+    expect(receptionTasks(f)).toEqual([{ company: f.companyId, type: 'ediel_supply_reception', status: 'open' }])
+  }
+  preserves(f)
+}, 120000)
 
 it.each([
   { name: 'missing own required start field210', options: { omitStart: true }, field: '210' },
@@ -460,11 +500,11 @@ it('dated supplier role loss before actual source birth holds the original legal
     contractId: f.contractId, meteringPointId: f.pointId, identityAgency: '9', bilateralAgreementId: f.agreement, startAt: f.submission.startAt })
   expect(scope).toMatchObject({ status: 'held', missing: ['actual_current_own_contract_point_legal_registry_and_bilateral_scope'] })
   await processWithDiagnostics(f)
-  holds(f)
+  holds(f, false, true)
   const first = state(f)
   await processWithDiagnostics(f)
   expect(state(f)).toEqual(first)
-  holds(f)
+  holds(f, false, true)
 }, 120000)
 
 it('real public outbound owner rejects supplier-originated physical A before any draft, outbox or source effects', async () => {

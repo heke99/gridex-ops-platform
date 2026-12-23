@@ -146,7 +146,8 @@ function receivedWithoutEffects(f: Awaited<ReturnType<typeof source>>) {
   return result
 }
 
-function noEffects(f: Awaited<ReturnType<typeof source>>, received = false) {
+/** `task`: a person is told even when no answer can be given. */
+function noEffects(f: Awaited<ReturnType<typeof source>>, received = false, task = received) {
   assertSourceGuard(f)
   const result = effects(f)
   expect(result).toMatchObject({ periods: [], effects: 0, partitions: 0, transitions: 0, normalConfirmations: 0 })
@@ -154,7 +155,7 @@ function noEffects(f: Awaited<ReturnType<typeof source>>, received = false) {
   expect(result.companyPeriodCount).toBe(f.companyPeriodCountBeforeBirth)
   if (!f.sameCompanyContrast) expect(result.companyPeriodCount).toBe(1)
   expect(result.acks.some(ack => ack.family === 'APERAK' && ack.wire.includes('ERC+100'))).toBe(received)
-  expect(receptionTasks(f)).toEqual(received ? [{ company: f.companyId, type: 'ediel_supply_reception', status: 'open', periods: ['mandatory_purchase'] }] : [])
+  expect(receptionTasks(f)).toEqual(task ? [{ company: f.companyId, type: 'ediel_supply_reception', status: 'open', periods: ['mandatory_purchase'] }] : [])
   return result
 }
 
@@ -334,7 +335,7 @@ it('dated supplier role loss before actual D birth holds its genuine ground with
   expect(sql(`SELECT to_jsonb(gridex_regulated_supply.ground_current_v1(${literal(f.authorized.groundId)},${literal(f.companyId)},${literal(f.productionPointId)},${literal(f.selector.startAt)}))`)).toBe(false)
   const input = await source(f), providerCalls = smtp.provider.mock.calls.length
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
-  const first = noEffects(input)
+  const first = noEffects(input, false, true)
   expect(graph(f, f)).toEqual(before)
   expect(sql(`SELECT to_jsonb(raw_payload) FROM public.ediel_messages WHERE id=${literal(input.sourceId)}`)).toBe(input.wire)
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
