@@ -70,6 +70,7 @@ export type SupplyAnswer =
   | 'positive'   // positivt APERAK på väg eller sänt
   | 'partial'    // ett APERAK som godtar vissa anläggningar och avvisar andra
   | 'unsent'     // svaret är sparat men ligger inte i utskickskön
+  | 'uncertain'  // svaret kan redan vara sänt, men leveransen är osäker
   | 'missing'    // inget svar finns
   | 'unrouted'   // inget svar: bolagets Ediel-id eller roll som elleverantör kunde inte fastställas
 
@@ -95,11 +96,12 @@ export function supplyReceptionTask(notice: SupplyReceptionNotice, state: Supply
     positive: 'Meddelandet besvaras med ett positivt APERAK. Svaret skapar inget avtal, ingen faktura och inget utskick till kunden. ' + done,
     partial: 'Meddelandet besvaras med ett APERAK som godtar vissa anläggningar och avvisar andra. Se svaret på meddelandet. Svaret skapar inget avtal, ingen faktura och inget utskick till kunden. ' + done,
     unsent: 'Svaret är sparat men har inte lagts i utskickskön. ' + sender,
+    uncertain: 'Svaret kan redan vara sänt, men leveransen är osäker. Kontrollera om svaret har gått fram. Sänd det inte igen. ' + done,
     missing: 'Meddelandet är inte besvarat. Det gick inte att svara automatiskt. ' + sender,
     unrouted: 'Meddelandet är inte besvarat. Systemet kunde inte fastställa bolagets Ediel-id och roll som elleverantör. Kontrollera dem i dag. ' + sender,
   }[answered]
   const customer = state === 'supply_started' ? ['Leveransen är registrerad. Kontrollera kunden, anläggningen och startdagen.']
-    : ['Hitta kunden och anläggningen, eller lägg upp dem.', 'Registrera underlaget för leveransen. Leveransen startar inte av sig själv, och ett underlag som godkänns efter meddelandet räknas inte automatiskt.']
+    : ['Hitta kunden och anläggningen, eller lägg upp dem.', 'Registrera underlaget för leveransen. Leveransen startar inte av sig själv, och ett underlag som godkänns efter meddelandet räknas inte automatiskt. Lämna i så fall över till en plattformsadministratör, som avgör nästa steg.']
 
   if (subtype === 'mixed') return { dueAt, title: 'Avgör en anmälan med både Z04A och Z04D', description: [
     'Nätföretaget har anmält leverans (Z04A) och mottagning av el (Z04D) i samma meddelande.', facts, answer,

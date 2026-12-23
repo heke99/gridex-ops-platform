@@ -113,6 +113,8 @@ describe('regeln väljs av leveransens startdatum', () => {
     const production = supplyReceptionTask(read({ subtype: 'D' }), 'ground_missing', 'positive', at).description
     expect(production).toContain('Svara inte nej för att bolaget saknar öppna produktionsavtal')
     expect(production).toContain('Leveransen startar inte av sig själv')
+    expect(production).toContain('Lämna i så fall över till en plattformsadministratör, som avgör nästa steg.')
+    expect(production).not.toContain('nytt Z04')
     expect(supplyReceptionTask(read({ subtype: 'D' }), 'supply_started', 'positive', at).description).toContain('Leveransen är registrerad.')
     // Ett sparat svar som inte är köat är inte besvarat, och många olika dagar ryms i uppgiften.
     expect(supplyReceptionTask(read({ subtype: 'A' }), 'ground_missing', 'unsent', at)).toMatchObject({ dueAt: '2027-01-10T09:30:00.000Z', description: expect.stringContaining('har inte lagts i utskickskön') })
@@ -278,13 +280,26 @@ describe('uppgiften följer det svar som faktiskt finns', () => {
     expect(unsent).toMatchObject({ priority: 'critical', description: expect.stringContaining('har inte lagts i utskickskön') })
     expect(unsent.description).not.toContain('besvaras med')
     expect(new Date(unsent.due).toISOString()).toBe('2026-12-22T11:35:00.000Z')
-    // Omkörningen lägger tillbaka samma svar men köar det inte själv. Först när det är köat är det besvarat.
+    // Omkörningen lägger tillbaka samma svar som förberett. Utkorgen hämtar det själv, så ingen ombeds sända det.
     await again(clientA, messageId)
     expect(await summary(messageId)).toEqual(['APERAK:positive:prepared', 'CONTRL:positive:queued'])
-    expect(await tasks(messageId)).toEqual([unsent])
-    await rows(`update ediel_outbox set status='queued' where source_message_id=$1 and message_family='APERAK'`, [messageId])
-    await again(clientA, messageId)
-    expect(await tasks(messageId)).toMatchObject([{ id: unsent.id, priority: 'high', description: expect.stringContaining('besvaras med ett positivt APERAK') }])
+    const [prepared] = await tasks(messageId)
+    expect(prepared).toMatchObject({ id: unsent.id, priority: 'high', description: expect.stringContaining('besvaras med ett positivt APERAK') })
+    expect(prepared.description).not.toContain('plattformsadministratör sänder')
+    expect(await rows(`select status from gridex_ediel_outbox_claim.claim_v1('test',$1,50,'prov','10 minutes'::interval) c cross join lateral unnest(c.items) o where o.source_message_id=$2 and o.message_family='APERAK'`, [clientA.id, messageId])).toEqual([{ status: 'sending' }])
+  }, T)
+
+  it('ett svar med osäker leverans ska kontrolleras och inte sändas igen', async () => {
+    const messageId = await arrive(clientB, notice(clientB, { subtype: 'D' }), '2026-12-22T11:05:00Z')
+    await rows('begin'); await rows('set local session_replication_role = replica')
+    await rows(`update ediel_outbox set status='delivery_uncertain' where source_message_id=$1 and message_family='APERAK'`, [messageId]); await rows('commit')
+    await again(clientB, messageId)
+    expect(await summary(messageId)).toEqual(['APERAK:positive:delivery_uncertain', 'CONTRL:positive:queued'])
+    const own = await tasks(messageId)
+    expect(own).toMatchObject([{ company: clientB.id, status: 'open', priority: 'critical' }])
+    expect(own[0].description).toContain('Kontrollera om svaret har gått fram. Sänd det inte igen.')
+    expect(own[0].description).not.toContain('plattformsadministratör sänder')
+    expect(new Date(own[0].due).toISOString()).toBe('2026-12-22T11:35:00.000Z')
   }, T)
 
   it('en omkörning som misslyckas säger inte att ett besvarat meddelande är obesvarat', async () => {

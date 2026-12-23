@@ -714,8 +714,9 @@ async function receiveSupplyNotice(message:EdielMessageRow,state:SupplyReception
     receivedAt:message.message_received_at??message.created_at,state,answer,refresh});
 }
 
-/** The APERAK that actually exists for the source. It counts as answered only when
- * it is in the send queue or sent. 'rejected' is a complete negative answer. */
+/** The APERAK that actually exists for the source. It counts as answered when it is
+ * sent or in a status that the outbox sends by itself, 'prepared' included. An uncertain
+ * delivery may already have arrived. 'rejected' is a complete negative answer. */
 async function readSupplyAnswer(companyId:string,messageId:string):Promise<SupplyAnswer|'rejected'>{
   // The stored rows themselves: the source may have failed before it got the
   // confirmed rule basis that the ordinary status read requires.
@@ -729,7 +730,9 @@ async function readSupplyAnswer(companyId:string,messageId:string):Promise<Suppl
   if(!answers.some(accepts))return 'rejected';
   const {data,error}=await tenantSelect(companyId,'ediel_outbox','ediel_message_id,status').in('ediel_message_id',answers.map(answer=>answer.id));
   if(error)throw error;
-  const underway=new Set(((data??[]) as unknown as {ediel_message_id:string;status:string}[]).filter(row=>['queued','sending','sent'].includes(row.status)).map(row=>row.ediel_message_id));
+  const outbox=(data??[]) as unknown as {ediel_message_id:string;status:string}[];
+  if(outbox.some(row=>row.status==='delivery_uncertain'))return 'uncertain';
+  const underway=new Set(outbox.filter(row=>['prepared','queued','sending','sent'].includes(row.status)).map(row=>row.ediel_message_id));
   if(answers.some(answer=>!underway.has(answer.id)))return 'unsent';
   return answers.every(answer=>answer.ack_outcome==='positive')?'positive':'partial';
 }
