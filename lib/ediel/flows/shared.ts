@@ -113,6 +113,7 @@ export async function getGridOwnerDataRequestById(
 }
 
 export async function findOrCreateSwitchOutbound(params: {
+  companyId: string
   actorUserId: string
   switchRequestId: string
   customerId: string
@@ -150,6 +151,7 @@ export async function findOrCreateSwitchOutbound(params: {
     const environment = normalizeEdielEnvironment(params.environment)
     if (!environment) throw new Error('switch_outbound_owned_operation_required')
     await cancelSupplierSwitchOutboundAttemptsForReplacement({
+      companyId: params.companyId,
       actorUserId: params.actorUserId,
       sourceId: params.switchRequestId,
       environment,

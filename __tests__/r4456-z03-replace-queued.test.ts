@@ -205,7 +205,7 @@ describe('kommandot som tar bort ett osänt Z03 ur ärendet', () => {
     expect((await release()).error?.message).toBe('switch_z03_release_actor_required')
   })
 
-  it.each(['anon', 'authenticated'] as const)('%s får inte köra det', async role => {
-    expect((await call(db, role, 'ediel_release_unsent_switch_z03_v1', { p_company_id: A.company, p_switch_id: SWITCH, p_environment: 'test', p_actor_user_id: A.registrar })).error?.message).toContain('permission denied')
+  it.each([['anon', 'anon'], ['inloggad', { user: A.registrar }]] as const)('en %s klient får inte köra det', async (_, caller) => {
+    expect((await call(db, caller, 'ediel_release_unsent_switch_z03_v1', { p_company_id: A.company, p_switch_id: SWITCH, p_environment: 'test', p_actor_user_id: A.registrar })).error?.message).toContain('permission denied')
   })
 })

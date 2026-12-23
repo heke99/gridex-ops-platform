@@ -261,11 +261,20 @@ it('a prepared correction cannot queue after its actual current network source i
   expect(originals(f)).toEqual(archive); expect(smtp).toHaveBeenCalledTimes(1)
 },120000)
 // r4456: PB.03, NY.53, NY.63
-it.each(['prepare','queue'] as const)('the operator gets the actual reason when customer details stop applying before %s, and nothing is created',async step => {
+const stopCustomerDetails=(f:Fixture)=>sql(`INSERT INTO gridex_customer_masterdata.revocations(declaration_id,source_reference,source_sha256,actor_user_id)
+  SELECT id,'Synthetic revocation',${literal('a'.repeat(64))},${literal(f.actorUserId)} FROM gridex_customer_masterdata.signed_declarations WHERE company_id=${literal(f.companyId)}`)
+it('a queued correction is never sent after its customer details have stopped applying',async () => {
+  const f=await seed(),ack=await receiveAck(f,externalAck(f,'contrl'))
+  const prepared=await prepareProdatRecoveryDraft({companyId:f.companyId,actorUserId:f.actorUserId,originalMessageId:f.originalZ03.id,sourceAckMessageId:ack.id,operationId:randomUUID(),correctedRawPayload:correction(f)})
+  if(!('messageId' in prepared))throw Error('actual_correction_not_prepared')
+  stopCustomerDetails(f)
+  expect(await queuePersistedProdatRecovery({companyId:f.companyId,actorUserId:f.actorUserId,messageId:prepared.messageId})).toMatchObject({status:'queued'})
+  await expect(sendEdielMessageViaSmtp((await getEdielMessageById(prepared.messageId))!,{actorUserId:f.actorUserId,smtpMimeMode:'nodemailer-attachment'})).rejects.toThrow(/customer_masterdata/)
+  expect(smtp).toHaveBeenCalledTimes(1)
+})
+it('the operator gets the actual reason when customer details have stopped applying, and nothing is created',async () => {
   const f=await seed(),ack=await receiveAck(f,externalAck(f,'contrl')),operationId=randomUUID(),correctedRawPayload=correction(f)
-  const prepared=step==='queue'?await prepareProdatRecoveryDraft({companyId:f.companyId,actorUserId:f.actorUserId,originalMessageId:f.originalZ03.id,sourceAckMessageId:ack.id,operationId,correctedRawPayload}):null
-  sql(`INSERT INTO gridex_customer_masterdata.revocations(declaration_id,source_reference,source_sha256,actor_user_id)
-    SELECT id,'Synthetic revocation',${literal('a'.repeat(64))},${literal(f.actorUserId)} FROM gridex_customer_masterdata.signed_declarations WHERE company_id=${literal(f.companyId)}`)
+  stopCustomerDetails(f)
   const rows=()=>sql(`SELECT jsonb_build_object('messages',(SELECT jsonb_agg(to_jsonb(m) ORDER BY id) FROM public.ediel_messages m WHERE company_id=${literal(f.companyId)}),'outbox',(SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM public.ediel_outbox o WHERE company_id=${literal(f.companyId)}))`)
   const before=rows()
   vi.resetModules()
@@ -274,7 +283,7 @@ it.each(['prepare','queue'] as const)('the operator gets the actual reason when 
   try {
     const {prodatRecoveryAction}=await import('@/app/admin/ediel/prodat-recovery/actions')
     const form=new FormData()
-    for (const [key,value] of Object.entries(prepared && 'messageId' in prepared ? {action:'queue',messageId:prepared.messageId} : {action:'prepare',originalMessageId:f.originalZ03.id,sourceAckMessageId:ack.id,operationId,correctedRawPayload})) form.set(key,value)
+    for (const [key,value] of Object.entries({action:'prepare',originalMessageId:f.originalZ03.id,sourceAckMessageId:ack.id,operationId,correctedRawPayload})) form.set(key,value)
     expect(await prodatRecoveryAction({status:'idle',message:''},form)).toEqual({status:'held',message:'Kundens uppgifter har ändrats eller slutat gälla sedan originalet skickades. Omsändningen är därför stoppad, och inget nytt har skickats.'})
   } finally {vi.doUnmock('next/cache');vi.doUnmock('@/lib/admin/guards');vi.resetModules()}
   expect(rows()).toEqual(before);expect(smtp).toHaveBeenCalledTimes(1)
