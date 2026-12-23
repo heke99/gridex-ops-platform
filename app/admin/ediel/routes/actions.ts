@@ -196,7 +196,7 @@ async function upsertEdielRouteProfileLocal(input: {
   const requestedMessageFamily = coalesceString(input.messageFamily, existing?.message_family ?? null)
   const businessCode = coalesceString(input.businessCode, existing?.business_code ?? null)
   // TR.11: UTILTS in production is encrypted with the certificate of the receiver. The negative receipt is not.
-  const encryptedUtilts = input.environment === 'production' && requestedMessageFamily?.toUpperCase() === 'UTILTS' && businessCode?.toUpperCase() !== 'ERR'
+  const encryptedUtilts = input.environment === 'production' && requestedMessageFamily?.toUpperCase() === 'UTILTS' && ![businessCode, existing?.message_code].some(code => code?.trim().toUpperCase() === 'ERR')
   if (encryptedUtilts && input.allowUnencryptedProduction) throw new Error('UTILTS i produktion krypteras alltid. Undantaget för okrypterad produktion går inte att använda.')
   const requestedSecurityMode = normalizeTransportSecurityMode(
     input.transportSecurityMode ??

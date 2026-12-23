@@ -629,6 +629,14 @@ describe('TR.14 the database and the code agree when the certificate on the rout
       await q('DELETE FROM public.ediel_certificates'); await stored('old')
       expect(await decide(A)).toBe('plaintext')
     })
+    it.each([['cut off', (pem: string) => pem.replace(/\n[^\n]+\n[^\n]*(?=\n-----END)/, '')], ['empty', () => '-----BEGIN X509 CRL-----\n-----END X509 CRL-----\n'], ['not a list', () => 'x']])('a stored list that is %s is never read as free of revocations', async (_what, change) => {
+      await stored('old'); await publish(A, 'withdrawn', change(trust.empty), null)
+      expect(await q('SELECT ended FROM gridex_certificate_trust.recipient_certificates_v1($1,$2)', [A, RECEIVER])).toEqual([{ ended: false }])
+    })
+    it('the lists of another company do not decide', async () => {
+      await stored('withdrawn'); await q('UPDATE public.ediel_certificates SET valid_to=$1,certificate_valid_to=$1', [past]); await publish(B, 'withdrawn', crl(), null)
+      expect(await q('SELECT ended FROM gridex_certificate_trust.recipient_certificates_v1($1,$2)', [A, RECEIVER])).toEqual([{ ended: true }])
+    })
     it('a certificate in the edition whose text cannot be read is never seen as only ended', async () => {
       await stored('old'); await publish(A, 'withdrawn', trust.empty, null)
       await q('UPDATE public.ediel_certificates SET public_certificate_pem=NULL,fingerprint_sha256=$1', [print('old')])

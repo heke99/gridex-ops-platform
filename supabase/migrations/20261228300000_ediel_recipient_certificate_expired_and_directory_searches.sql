@@ -71,7 +71,7 @@ REVOKE ALL ON FUNCTION gridex_certificate_trust.certificate_serial_v1(text) FROM
 CREATE FUNCTION gridex_certificate_trust.recipient_revocation_listed_v1(p_company_id uuid,x public.ediel_certificates) RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE v_end timestamptz:=coalesce(greatest(x.valid_to,x.certificate_valid_to),'infinity'); v_leaf bytea:=gridex_certificate_trust.certificate_serial_v1(x.public_certificate_pem);
- a record; list text; block text; b bytea; serial bytea; serials bytea[]; lists text[];
+ a record; list text; block text; b bytea; h integer[]; serial bytea; serials bytea[]; lists text[];
 BEGIN
  FOR a IN SELECT v.id,v.crls,v.intermediates FROM gridex_certificate_trust.authority_versions v
   WHERE v.company_id=p_company_id AND v.receiver_ediel_id=x.owner_ediel_id
@@ -89,6 +89,10 @@ BEGIN
    IF list NOT LIKE '%-----BEGIN X509 CRL-----%' THEN RETURN true; END IF;
    FOR block IN SELECT part FROM regexp_split_to_table(list,'-----BEGIN X509 CRL-----') WITH ORDINALITY p(part,n) WHERE n>1 LOOP
     b:=decode(split_part(block,'-----END',1),'base64');
+    -- En tom eller avkortad lista är oläslig.
+    IF length(b)<16 THEN RETURN true; END IF;
+    h:=gridex_certificate_trust.der_header_v1(b,0);
+    IF h[1] IS DISTINCT FROM 48 OR length(b)<>h[2]+h[3] THEN RETURN true; END IF;
     -- Efter serienumret i en spärrpost står alltid en tid (UTCTime eller GeneralizedTime).
     FOREACH serial IN ARRAY serials LOOP
      IF serial IS NOT NULL AND (position(serial||'\x17'::bytea IN b)>0 OR position(serial||'\x18'::bytea IN b)>0) THEN RETURN true; END IF;

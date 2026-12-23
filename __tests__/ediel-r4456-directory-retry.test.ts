@@ -96,6 +96,10 @@ it('down in the transport and the wait cannot be saved: failed as before, never 
   io.sendSmtp.mockRejectedValueOnce(new Error(DOWN)); io.waitError = { message: 'synthetic outage' }
   expect(await run(0)).toBe('failed'); expect(row).toMatchObject({ status: 'failed', last_error: DOWN })
 })
+it('another fault in the transport is failed and does not wait', async () => {
+  io.sendSmtp.mockRejectedValueOnce(new Error('synthetic fault'))
+  expect(await run(0)).toBe('failed'); expect(row).toMatchObject({ status: 'failed', last_error: 'synthetic fault' }); expect(waits).toEqual([])
+})
 it('an uncertain delivery that names the directory is never tried again', async () => {
   io.sendSmtp.mockRejectedValueOnce(new SmtpDeliveryUncertainError(DOWN))
   expect(await run(0)).toBe('delivery_uncertain'); expect(row.status).toBe('delivery_uncertain'); expect(waits).toEqual([])
