@@ -60,7 +60,7 @@ describe('NY.44: avslut som avviker på sidan Prövningar och frister', { timeou
     expect(row).toContain(`${RULE_REVIEW_SUBJECT_LABELS.permission_ending} (NY.44)`)
     expect(row).not.toContain(RULE_REVIEW_LABELS['NY.44'])
     expect(row).toContain(RULE_REVIEW_RESULTS.z15_no_own_termination)
-    expect(row).toContain('Nätföretaget angav Z15V · status A75 · orsak B80.')
+    expect(row).toContain('Nätföretaget angav Z15V · status A75 – ogiltigt tillstånd · orsak B80 – tillståndet uppsagt.')
     expect(row).toContain('mätpunkt 735999000000007233 · prövad första gången')
     expect(row).toContain('Ärendereferens LI-1')
     expect(row).not.toContain('Ingen frist kan räknas på underlaget')
@@ -70,7 +70,7 @@ describe('NY.44: avslut som avviker på sidan Prövningar och frister', { timeou
   it('visar båda slutdatumen när de skiljer', async () => {
     const row = (await rows(STAFF, ALFA)).find(html => html.includes('LI-2'))!
     expect(row).toContain(RULE_REVIEW_RESULTS.z15_vh_end_date_differs)
-    expect(row).toContain('Nätföretaget angav Z15VH · status A75 · orsak B77 · slutdatum 2026-11-30. Vi begärde slutdatum 2026-12-01.')
+    expect(row).toContain('Nätföretaget angav Z15VH · status A75 – ogiltigt tillstånd · orsak B77 – syftet uppnått · slutdatum 2026-11-30. Vi begärde slutdatum 2026-12-01.')
   })
   it('ett återtaget avslut har kvar sin rubrik och får ingen ny rad', async () => {
     const row = (await rows(STAFF, ALFA)).find(html => html.includes('LI-3'))!

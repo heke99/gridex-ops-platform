@@ -50,13 +50,14 @@ BEGIN
   IF p_own ->> 'endReason' <> 'B80' THEN RETURN NULL; END IF;
 
   -- B80 väntas bara efter en egen Z18V, skickad innan avslutet kom in och inte avvisad. Har
-  -- nätföretaget återtagit ett avslut för anläggningen ska den vara skickad efter det senaste återtagandet.
+  -- nätföretaget återtagit ett avslut som kan bygga på en uppsägning eller en återkallelse ska den vara
+  -- skickad efter det senaste återtagandet. Ett återtaget avslut av annat skäl ändrar inte vår uppsägning.
   SELECT max(coalesce(m.message_received_at, tr.applied_at)) INTO v_withdrawn_at
     FROM gridex_received_sources.permission_effect_transitions_v1 tr
     JOIN public.ediel_messages m ON m.company_id = tr.company_id AND m.id = tr.source_message_id
     WHERE tr.company_id = p_message.company_id AND tr.permission_id = p_permission_id AND tr.qualified_expected_message_code = 'Z15'
       AND EXISTS (SELECT FROM jsonb_array_elements(tr.resulting_state #> '{metadata,z15,objects}') x
-        WHERE x ->> 'reason' = 'Z24' AND x ->> 'point' = p_own ->> 'point');
+        WHERE x ->> 'reason' = 'Z24' AND x ->> 'endReason' IN ('B79', 'B80') AND x ->> 'point' = p_own ->> 'point');
   -- Tillståndet pekar bara på den Z18V som senast kopplades. En rättad kan sakna koppling, så kundens
   -- övriga söks också. Anläggningen och ärendereferensen i meddelandet avgör. Datumet får skilja.
   FOR v_sent IN SELECT m.* FROM public.ediel_messages m

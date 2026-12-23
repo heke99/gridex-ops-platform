@@ -20,7 +20,7 @@ const CUSTOMER: Record<string, string> = { [A]: CUSTOMER_A, [B]: CUSTOMER_B }
 const DSO = '54321', PRODUCT = '8716867000030', ENDING = '202701200000'
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 
-type Own = { point: string, end?: string, status?: string, reason?: string, permissionEnd?: string, endReason?: string }
+type Own = { point: string, li?: string, end?: string, status?: string, reason?: string, permissionEnd?: string, endReason?: string }
 type Permission = { id: string, li: string, company: string, mode: string, points: string[], ends: string[] }
 type Result = { applied: boolean, idempotent?: boolean, status: string | null, manifest?: { status: string, reason?: string | null }[] }
 type Review = { id: string, company_id: string, environment: string, status: string, subject_type: string, subject_key: string, rule_edition: string, metering_point_id: string | null, input_refs: Record<string, unknown>, outcome: { result: string } }
@@ -44,7 +44,7 @@ function wire(code: string, li: string, company: string, objects: Own[]) {
   const outbound = code === 'Z13' || code === 'Z18', sender = outbound ? ESCO[company] : DSO, receiver = outbound ? DSO : ESCO[company]
   const segments = [`UNB+UNOC:3+${sender}:14+${receiver}:14+270110:1200+I++23-DGI-PRODAT`, 'UNH+M+PRODAT:D:97A:UN:E2SE6A', `BGM+${code}+DOC${++serial}+9`,
     `NAD+FR+${sender}:160:SVK`, `NAD+DO+${receiver}:160:SVK`, ...objects.flatMap((own, i) => [
-      `LIN+${i + 1}++${own.point}:::9`, `RFF+LI:${li}`, 'RFF+Z05:TES', `RFF+Z09:PERM-${own.point.slice(-5)}`, 'NAD+UD+PERSON-A:SE1:260', 'CCI++Z13', `CAV+${own.reason ?? 'S17'}`,
+      own.point ? `LIN+${i + 1}++${own.point}:::9` : `LIN+${i + 1}`, `RFF+LI:${own.li ?? li}`, 'RFF+Z05:TES', `RFF+Z09:PERM-${own.point.slice(-5)}`, 'NAD+UD+PERSON-A:SE1:260', 'CCI++Z13', `CAV+${own.reason ?? 'S17'}`,
       ...(own.status ? ['CCI++Z23', `CAV+${own.status}`] : []), 'DTM+90:202601010000:203', ...(own.end === '' ? [] : [`DTM+91:${own.end ?? '202801010000'}:203`]),
       ...(own.permissionEnd ? [`DTM+164:${own.permissionEnd}:203`] : []), ...(own.endReason ? ['CCI++Z25', `CAV+${own.endReason}`] : []), 'CCI++Z14', `CAV+::::${PRODUCT}`]), 'UNT', 'UNZ+1+I']
   segments[segments.length - 2] = `UNT+${segments.length - 2}+M`
@@ -107,11 +107,11 @@ async function receive(code: string, permission: Permission, objects: Own[]) {
 }
 
 /** Z13 som vi sände och nätföretagets Z14 som öppnade tillståndet. */
-async function openPermission(input: { mode?: string, ends?: string[], company?: string } = {}): Promise<Permission> {
+async function openPermission(input: { mode?: string, ends?: string[], company?: string, request?: (requested: Own[]) => Own[] } = {}): Promise<Permission> {
   const mode = input.mode ?? 'S17', company = input.company ?? A, ends = input.ends ?? [mode === 'S18' ? '202612010000' : '202801010000']
   const permission: Permission = { id: randomUUID(), li: `LI-${++serial}`, company, mode, ends, points: ends.map(() => `7359990000${String(++serial).padStart(8, '0')}`) }
   const requested = permission.points.map((point, i) => ({ point, reason: mode, end: ends[i] }))
-  const z13 = await outbound('Z13', permission, requested)
+  const z13 = await outbound('Z13', permission, input.request?.(requested) ?? requested)
   await seed(`insert into metering_permissions(id,company_id,customer_id,status,source_z13_message_id,outbound_z13_message_id,rff_li_reference,grid_owner_ediel_id) values($1,$2,$3,'z13_sent',$4,$4,$5,$6)`,
     [permission.id, company, CUSTOMER[company], z13, permission.li, DSO])
   for (const point of permission.points) await seed(`insert into metering_points(id,company_id,customer_id,site_id,metering_point_id) values(gen_random_uuid(),$1,$2,$3,$4)`, [company, CUSTOMER[company], id(9), point])
@@ -124,8 +124,8 @@ const ends = (permission: Permission, own: Ending | Ending[] = {}, points = perm
   const given = Array.isArray(own) ? own[i] : own, end = permission.ends[permission.points.indexOf(point)], history = permission.mode === 'S18'
   return { point, reason: permission.mode, end, status: given.status ?? 'A75', permissionEnd: given.permissionEnd ?? (history ? end : ENDING), endReason: given.endReason ?? (history ? 'B77' : 'B80') }
 }))
-const withdraws = (permission: Permission, endReason = 'B80', status = 'A74') => receive('Z15', permission,
-  permission.points.map((point, i) => ({ point, reason: 'Z24', end: permission.ends[i], status, permissionEnd: ENDING, endReason })))
+const withdraws = (permission: Permission, endReason = 'B80', status = 'A74', points = permission.points) => receive('Z15', permission,
+  points.map(point => ({ point, reason: 'Z24', end: permission.ends[permission.points.indexOf(point)], status, permissionEnd: ENDING, endReason })))
 
 const status = async (permission: Permission) => (await query<{ status: string, sites: string[] }>(`select p.status,(select jsonb_agg(s.status order by s.facility_id) from metering_permission_sites s where s.metering_permission_id=p.id) sites from metering_permissions p where p.id=$1`, [permission.id]))[0]
 const reviews = (message: string) => query<Review>(`select id,company_id,environment,status,subject_type,subject_key,rule_edition,metering_point_id,input_refs,outcome from ediel_rule_reviews where rule_id='NY.44' and input_refs->>'edielMessageId'=$1 order by (input_refs->>'segmentIndex')::int`, [message])
@@ -295,6 +295,12 @@ describe('NY.44: en uppsägning som inte gäller', () => {
       expect(await closedWith(permission, { message, result: await apply(message) })).toEqual([expected])
     }
   })
+  it('en nyare oklar Z18V stoppar inte sökningen: en äldre styrkt räcker', async () => {
+    const permission = await openPermission()
+    await terminate(permission, permission.points, { sentAt: BEFORE })
+    await terminate(permission, permission.points, { link: undefined, receipt: 'missing' })
+    expect(await closedWith(permission, await ends(permission))).toEqual([])
+  })
   it.each<[string, Sent]>([['har läget dispatching trots sändtid', { status: 'dispatching', sentAt: BEFORE }], ['har läget provider_accepted', { status: 'provider_accepted', sentAt: BEFORE }],
     ['har läget failed trots sändtid', { status: 'failed', sentAt: BEFORE }], ['har ändrats efter förseglingen', { altered: true }]])(
     'en Z18V som %s är oklar', async (_name, own) => {
@@ -342,6 +348,29 @@ describe('NY.44: nytt avslut efter ett återtagande (Z15C)', () => {
     step(2); expect((await withdraws(permission, 'B80', 'A75')).result).toMatchObject({ applied: false })
     step(3); expect(await closedWith(permission, await ends(permission))).toEqual([])
   })
+  it('ett återtaget avslut av annat skäl ändrar inte vår uppsägning: svaret på den larmar inte', async () => {
+    const permission = await openPermission()
+    await terminate(permission)
+    step(1); await ends(permission, { endReason: 'E37' })
+    step(2); expect((await withdraws(permission, 'E37')).result).toMatchObject({ applied: true })
+    step(3); expect(await closedWith(permission, await ends(permission))).toEqual([])
+  })
+  it('det senaste av flera återtaganden avgör', async () => {
+    const permission = await withdrawn()
+    await terminate(permission)
+    step(4); await ends(permission)
+    step(5); expect((await withdraws(permission)).result).toMatchObject({ applied: true })
+    step(6); expect(await closedWith(permission, await ends(permission))).toEqual([NO_NEW_TERMINATION])
+  })
+  it('ett återtagande för en annan anläggning räknas inte', async () => {
+    const permission = await openPermission({ ends: ['202801010000', '202801010000'] }), [first, second] = permission.points
+    await terminate(permission)
+    step(1); await ends(permission)
+    step(2); expect((await withdraws(permission, 'B80', 'A74', [first])).result).toMatchObject({ applied: true })
+    step(3)
+    expect(await alarms((await ends(permission, {}, [second])).message)).toEqual([])
+    expect(await alarms((await ends(permission, {}, [first])).message)).toEqual([NO_NEW_TERMINATION])
+  })
   it('ett återtagande utan att vi någonsin har sagt upp ger det vanliga larmet', async () => {
     const permission = await openPermission()
     await ends(permission, { endReason: 'E37' })
@@ -361,6 +390,16 @@ describe('NY.44: slutdatumet i Z15VH', () => {
     expect(await closedWith(permission, await ends(permission))).toEqual([])
     const swapped = await openPermission({ mode: 'S18', ends: ['202611010000', '202612010000'] })
     expect(await closedWith(swapped, await ends(swapped, [{ permissionEnd: '202612010000' }, { permissionEnd: '202612010000' }]))).toEqual([END_DATE])
+  })
+  it('en Z13VH utan anläggning gäller alla som nätföretaget godkände', async () => {
+    const whole = { mode: 'S18', request: ([own]: Own[]) => [{ ...own, point: '' }] }
+    const same = await openPermission(whole), other = await openPermission(whole)
+    expect(await closedWith(same, await ends(same))).toEqual([])
+    expect(await closedWith(other, await ends(other, { permissionEnd: '202611300000' }))).toEqual([END_DATE])
+  })
+  it('bara raden med samma ärendereferens i Z13VH jämförs', async () => {
+    const permission = await openPermission({ mode: 'S18', request: ([own]) => [own, { ...own, li: 'LI-ANNAN', end: '202611300000', point: '' }] })
+    expect(await closedWith(permission, await ends(permission))).toEqual([])
   })
   it('avviker både orsaken och datumet blir det ett larm, om kombinationen', async () => {
     const permission = await openPermission({ mode: 'S18' })
@@ -426,6 +465,12 @@ describe('omtag och bolag', () => {
     await asService('select public.gridex_ediel_rule_review_act_v1($1,$2,$3,$4,$5)', [A, ACTOR_A, review.id, 'resolve', { note: 'Nätföretaget sade upp av misstag.', reference: 'besked-1' }])
     expect(await apply(message)).toMatchObject({ applied: true, idempotent: true })
     expect(await reviews(message)).toMatchObject([{ id: review.id, status: 'resolved' }])
+  })
+  it('raden pekar på bolagets egen mätpunkt även när ett annat bolag har samma anläggning', async () => {
+    const permission = await openPermission()
+    await seed('insert into metering_points(id,company_id,customer_id,site_id,metering_point_id) values(gen_random_uuid(),$1,$2,$3,$4)', [B, CUSTOMER_B, id(9), permission.points[0]])
+    const [point] = await query<{ id: string }>('select id from metering_points where company_id=$1 and metering_point_id=$2', [A, permission.points[0]])
+    expect((await reviews((await ends(permission)).message))[0].metering_point_id).toBe(point.id)
   })
   it('ett annat bolags Z18V tar inte bort larmet, och larmet hamnar bara i rätt bolag', async () => {
     const permission = await openPermission(), foreign: Permission = { ...permission, company: B }

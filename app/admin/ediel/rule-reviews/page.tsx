@@ -2,6 +2,7 @@
 import Link from 'next/link'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
+import { edielCodeLabel } from '@/lib/ediel/codeLabels'
 import { RULE_REVIEW_PERMISSION } from '@/lib/ediel/reviews/ruleReviewAccess'
 import { RULE_REVIEW_LABELS, RULE_REVIEW_RESULTS, RULE_REVIEW_STATUS_LABELS, RULE_REVIEW_SUBJECT_LABELS, ruleReviewError } from '@/lib/ediel/reviews/ruleReviewText'
 import { isDocumentableRule } from '@/lib/metering/meteringDeadlineReviews'
@@ -26,10 +27,11 @@ function WithdrawalSource({ refs, guard }: { refs: Review['input_refs'], guard: 
   return reference || link ? <p className="text-sm">{reference ? `Ärendereferens ${reference}` : ''}{reference && link ? ' · ' : ''}{link}</p> : null
 }
 
-/** Vad nätföretaget angav i ett avslut som avviker. Bara koder och datum. */
+/** Vad nätföretaget angav i ett avslut som avviker: koder med klartext och datum. */
 function EndingFacts({ refs }: { refs: Review['input_refs'] }) {
   const text = (key: string) => typeof refs?.[key] === 'string' ? String(refs[key]) : null
-  const facts = [text('messageType'), text('permissionStatus') && `status ${text('permissionStatus')}`, text('endReason') && `orsak ${text('endReason')}`,
+  const facts = [text('messageType'), text('permissionStatus') && `status ${edielCodeLabel('permission_status', text('permissionStatus'))}`,
+    text('endReason') && `orsak ${edielCodeLabel('permission_end_reason', text('endReason'))}`,
     text('endDate') && `slutdatum ${formatAdminDate(text('endDate'))}`].filter(Boolean)
   return facts.length ? <p className="text-sm">Nätföretaget angav {facts.join(' · ')}{text('requestedEndDate') ? `. Vi begärde slutdatum ${formatAdminDate(text('requestedEndDate'))}` : ''}.</p> : null
 }
