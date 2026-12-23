@@ -23,6 +23,7 @@ import {
 import { isTaskLikelyResolved } from '@/lib/operations/taskResolution'
 import { needsUnderlayCorrectionDecision, UNDERLAY_DECISION_MESSAGES } from '@/lib/billing/underlayCorrectionTask'
 import UnderlayCorrectionDecision from './UnderlayCorrectionDecision'
+import ProductionReceiptButton from './ProductionReceiptButton'
 import type {
  CustomerSiteRow,
  MeteringPointRow,
@@ -113,7 +114,7 @@ function LastResortCaseLink({ id }: { id: string | null }) {
 }
 
 /** Ett mottaget Z04A eller Z04D. Ärendet om sistahandsleverans öppnas när startdatumet kräver det eller när datumen inte avgör. */
-function SupplyNoticeLinks({ task }: { task: CustomerOperationTaskRow }) {
+function SupplyNoticeLinks({ task, canWrite }: { task: CustomerOperationTaskRow; canWrite: boolean }) {
  const received = task.task_type === 'ediel_supply_reception'
  const id = (received || task.task_type === 'last_resort_notice') && task.status !== 'done' ? task.metadata?.lastResortMessageId : null
  if (typeof id !== 'string') return null
@@ -122,6 +123,7 @@ function SupplyNoticeLinks({ task }: { task: CustomerOperationTaskRow }) {
  const className = 'inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 '
  return <>
   {received ? <Link href={`/admin/messages/${encodeURIComponent(id)}`} className={className}>Öppna meddelandet</Link> : null}
+  {canWrite && received && task.status !== 'cancelled' && periods.includes('mandatory_purchase') ? <ProductionReceiptButton taskId={task.id} /> : null}
   {lastResort ? <Link href={`/admin/ediel/last-resort?message=${encodeURIComponent(id)}`} className={className}>Registrera ärende</Link> : null}
  </>
 }
@@ -509,7 +511,7 @@ export default async function AdminOperationsTasksPage({
  label="Blockerad"
  />
  ) : null}
- <SupplyNoticeLinks task={task} />
+ <SupplyNoticeLinks task={task} canWrite={canWriteTask(task)} />
  {lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && !needsUnderlayCorrectionDecision(task) ? (
  <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label={reviewCopy ? "Markera uppgiften som klar" : "Klar"} />
  ) : null}
@@ -738,7 +740,7 @@ export default async function AdminOperationsTasksPage({
  label="Blockerad"
  />
  ) : null}
- <SupplyNoticeLinks task={task} />
+ <SupplyNoticeLinks task={task} canWrite={canWriteTask(task)} />
  {lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && !needsUnderlayCorrectionDecision(task) ? (
  <ActionButton canWrite={canWriteTask(task)}
  taskId={task.id}

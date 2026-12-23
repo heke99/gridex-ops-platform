@@ -70,6 +70,26 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION gridex_regulated_supply.settle_reception_task_v1(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 
+-- A closed task may not hide an answer that never left. A task that the system closed opens again; one that a person
+-- closed or changed stays as it is, and the minute sweep of the answer deadlines warns about both.
+CREATE FUNCTION gridex_regulated_supply.follow_reception_answer_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE source_id uuid;
+BEGIN
+ SELECT a.related_message_id INTO source_id FROM public.ediel_messages a WHERE a.id=new.ediel_message_id AND a.company_id=new.company_id AND a.direction='outbound' AND a.message_family='APERAK';
+ IF source_id IS NULL OR NOT EXISTS(SELECT FROM gridex_received_sources.regulated_supply_ground_versions g WHERE g.company_id=new.company_id AND g.source_message_id=source_id AND g.ground_kind='received_z04d') THEN RETURN NULL;END IF;
+ IF new.status IN('prepared','queued','sending','sent') THEN
+  PERFORM gridex_regulated_supply.settle_reception_task_v1(new.company_id,source_id);
+ ELSE
+  UPDATE public.customer_operation_tasks t SET status='open',resolved_at=NULL,updated_at=now(),metadata=t.metadata-'closedBy'||jsonb_build_object('reopenedBy','answer_not_sent')
+   WHERE t.company_id=new.company_id AND t.metadata->>'lastResortTaskKey'='notice:'||source_id AND t.status='done' AND t.metadata->>'closedBy'='production_receipt';
+ END IF;
+ RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION gridex_regulated_supply.follow_reception_answer_v1() FROM PUBLIC, anon, authenticated, service_role;
+CREATE TRIGGER ediel_outbox_reception_answer AFTER UPDATE OF status ON public.ediel_outbox
+ FOR EACH ROW WHEN (new.message_family='APERAK' AND new.status IS DISTINCT FROM old.status) EXECUTE FUNCTION gridex_regulated_supply.follow_reception_answer_v1();
+
 -- One facility of a received Z04D. Every check comes before the first write, so a
 -- held facility leaves nothing behind. The caller has qualified the actor, the
 -- canonical decision and the company's own legal actor.
@@ -173,9 +193,38 @@ BEGIN
   'payload',jsonb_build_object('company_id',m.company_id,'customer_id',customer.id,'metering_point_id',point.id,'supply_period_id',period,'start_date',start_day,'start_at',event_at,
    'consumption_metering_point_id',consumption.id,'consumption_point_reference',own->>'consumptionPoint','has_production_contract',EXISTS(SELECT FROM public.customer_contracts c WHERE c.company_id=m.company_id AND c.customer_id=customer.id
     AND c.energy_direction='production' AND c.status IN('signed','active') AND (c.metering_point_id IS NULL OR c.metering_point_id=point.id) AND (coalesce(c.site_id,c.customer_site_id) IS NULL OR coalesce(c.site_id,c.customer_site_id)=site.id)))));
+ -- The last facility of an answered message closes its task. In the first run no answer exists yet.
+ PERFORM gridex_regulated_supply.settle_reception_task_v1(m.company_id,m.id);
  RETURN jsonb_build_object('received',true,'plan',jsonb_build_object('kind','regulated','periodId',period,'pointId',point.id,'customerId',customer.id,'eventAt',event_at,'groundId',ground,'object',own));
 END $$;
 REVOKE ALL ON FUNCTION gridex_regulated_supply.receive_production_v1(uuid, uuid, uuid, jsonb, uuid) FROM PUBLIC, anon, authenticated, service_role;
+
+-- A message keeps one immutable receipt of what it started, so a facility left out of it could
+-- never be received later. The facilities of one Z04D are therefore received together. The trial
+-- run writes nothing: it is always rolled back. NULL means that nothing waits.
+CREATE FUNCTION gridex_regulated_supply.waiting_production_objects_v1(p_company_id uuid, p_source_message_id uuid, p_actor_user_id uuid, p_application jsonb, p_source_cohort uuid[], p_canonical_id uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE wire jsonb;entry jsonb;scope jsonb;result jsonb;waiting jsonb:='{}';held boolean:=false;
+BEGIN
+ IF jsonb_array_length(p_application->'objects')<2 THEN RETURN NULL;END IF;
+ SELECT gridex_received_sources.normal_switch_wire_v1(m.raw_payload) INTO wire FROM public.ediel_messages m WHERE m.id=p_source_message_id AND m.company_id=p_company_id;
+ IF wire->>'code' IS DISTINCT FROM 'Z04' OR EXISTS(SELECT FROM jsonb_array_elements(wire->'objects') o WHERE o->>'reason' IS DISTINCT FROM 'Z70') THEN RETURN NULL;END IF;
+ BEGIN
+  FOR entry IN SELECT o FROM jsonb_array_elements(p_application->'objects') o ORDER BY (o#>>'{registers,0,segmentIndex}')::integer LOOP
+   scope:=entry-'applicationDecision'-'reasonCodes';
+   -- A refused or ambiguous object can never be received and holds nobody else back.
+   CONTINUE WHEN gridex_received_sources.prodat_application_object_accepted_v1(p_company_id,p_source_message_id,p_canonical_id,scope) IS NOT TRUE
+    OR (SELECT count(*) FROM jsonb_array_elements(p_application->'objects') o WHERE o->>'objectId'=scope->>'objectId')<>1;
+   result:=gridex_received_sources.other_supply_scope_effect_v1(p_company_id,p_source_message_id,p_actor_user_id,scope,p_source_cohort,p_canonical_id);
+   held:=held OR result->>'applied' IS DISTINCT FROM 'true';
+   waiting:=waiting||jsonb_build_object(scope#>>'{registers,0,segmentIndex}',CASE WHEN result->>'applied'='true' THEN 'production_receipt_waits_for_message' ELSE coalesce(result->>'reason','own_supply_business_unqualified') END);
+  END LOOP;
+  RAISE EXCEPTION 'production_receipt_trial_done' USING ERRCODE='GX702';
+ EXCEPTION WHEN SQLSTATE 'GX702' THEN NULL;
+ END;
+ RETURN CASE WHEN held THEN waiting END;
+END $$;
+REVOKE ALL ON FUNCTION gridex_regulated_supply.waiting_production_objects_v1(uuid, uuid, uuid, jsonb, uuid[], uuid) FROM PUBLIC, anon, authenticated, service_role;
 
 -- The callers get a branch for the received ground. Everything about reviewed grounds,
 -- Z26 included, keeps its wording. CREATE OR REPLACE keeps owner, settings and grants.
@@ -187,9 +236,10 @@ BEGIN
   (2,'gridex_regulated_supply.ground_wire_current_v1(uuid,uuid,uuid,timestamp with time zone,jsonb)','489a2a1b4d4d0868f762b9416efcc3fa852d384848be779c440a30a0f18d3129','c5109bb70478d6f2ad2eac65851ffc5a8caf964a76ebab86d95e770d7eb453b1'),
   (3,'gridex_received_sources.other_supply_scope_effect_v1(uuid,uuid,uuid,jsonb,uuid[],uuid)','c30e7398338c7b0a39da7220ea62bffa4d8ae0134f1c7d8b272b09e07736e03e','85c11bd0544d08117cf014de0cd010be1987d0cb0ca377fb37773ba095cab04e'),
   (4,'gridex_received_sources.advance_supply_before_normal_switch_v1(uuid,uuid,integer)','1ffbf0639688e1207c91343b045dc6be97b92a14372cf58c0ce691ddaaa9e3c4','823545e10ed9e8971f1818679266c26336f6e20c42b9bc7baccab2b57f5e7863'),
-  (5,'gridex_regulated_supply.source_capability_v1(public.ediel_messages)','4da8940323bd96052ca308fada44eb5367bb2696a7359f71f6fe0140354e14b0','7fc4694d9260c3e1f2b2a95d864ef779b745db0f889cc1ce8f32d1bff48f629d'),
-  (6,'gridex_bilateral_prodat.own_source_capability_v1(public.ediel_messages,jsonb,jsonb)','eaf32eb272a1c696eb0215929d688a2fc7aa50b59a3756eca6894f0cee8a090e','e797ef6fe954f6b3d81d2bd0464729249a5090d6592a6321a93e745d2b94a505'),
-  (7,'public.ediel_record_supply_reception_v1(uuid,uuid,text,text,timestamp with time zone,boolean,boolean)','a5ca395c03eb1079f1c3e7b5a4bdd34f1ced3dc62a908542a5dacd7f62d8df0d','a15608335297b60bc94e35b7331ab61f6d701a553c9681dce3465ee5391b48f3')
+  (5,'gridex_bilateral_prodat.apply_supply_before_h_v1(uuid,uuid,uuid)','7a77d389b0b19572e388a555627eea238273efc044197b7779a60365acf2c72e','38222a5a46bef989f1d85e461d5c79d14f67888cc7314b3e7b4a8eacc7ae238c'),
+  (6,'gridex_regulated_supply.source_capability_v1(public.ediel_messages)','4da8940323bd96052ca308fada44eb5367bb2696a7359f71f6fe0140354e14b0','7fc4694d9260c3e1f2b2a95d864ef779b745db0f889cc1ce8f32d1bff48f629d'),
+  (7,'gridex_bilateral_prodat.own_source_capability_v1(public.ediel_messages,jsonb,jsonb)','eaf32eb272a1c696eb0215929d688a2fc7aa50b59a3756eca6894f0cee8a090e','e797ef6fe954f6b3d81d2bd0464729249a5090d6592a6321a93e745d2b94a505'),
+  (8,'public.ediel_record_supply_reception_v1(uuid,uuid,text,text,timestamp with time zone,boolean,boolean)','3a2013cce41319a0203ba5ab2e71b91bef5efc71b2ae187316dee9250daebcb4','ae2b1dd5bc4082595f011a45c1947bbcf7da4ce9c62d1bd83d6430a1bb18f4fa')
  ) v(position,signature,predecessor,successor) ORDER BY position LOOP
   target_oid:=to_regprocedure(target.signature);
   IF target_oid IS NULL THEN RAISE EXCEPTION 'r4456_receipt_existing_function_required:%',target.signature;END IF;
@@ -248,10 +298,17 @@ $old9$,$new9$
     AND ba.is_enabled AND ba.source_reference=g.source_reference AND ba.valid_from<=now() AND (ba.valid_to IS NULL OR now()<ba.valid_to)))
 $new9$),
     (10,4,$old10$FOR SHARE OF g,ba,role,profile$old10$,$new10$FOR SHARE OF g,role,profile$new10$),
-    (11,5,$old11$ground.approved_at<=m.message_received_at$old11$,$new11$(ground.ground_kind='received_z04d' OR ground.approved_at<=m.message_received_at AND NOT EXISTS(SELECT FROM gridex_received_sources.regulated_supply_ground_versions received WHERE received.company_id=m.company_id AND received.source_message_id=m.id))$new11$),
-    (12,6,$old12$ground.approved_at<=m.message_received_at$old12$,$new12$(ground.ground_kind='received_z04d' OR ground.approved_at<=m.message_received_at AND NOT EXISTS(SELECT FROM gridex_received_sources.regulated_supply_ground_versions received WHERE received.company_id=m.company_id AND received.source_message_id=m.id))$new12$),
-    (13,7,$old13$  RETURN jsonb_build_object('version', 1, 'messageId'$old13$,$new13$  PERFORM gridex_regulated_supply.settle_reception_task_v1(p_company_id, m.id);
-  RETURN jsonb_build_object('version', 1, 'messageId'$new13$)
+    (11,5,$old11$outcome jsonb;applied_count integer:=0;$old11$,$new11$outcome jsonb;waiting jsonb;applied_count integer:=0;$new11$),
+    (12,5,$old12$ FOR entry IN SELECT o FROM jsonb_array_elements(application->'objects')o ORDER BY$old12$,$new12$ waiting:=gridex_regulated_supply.waiting_production_objects_v1(m.company_id,m.id,p_actor_user_id,application,coalesce(source_ids,ARRAY[]::uuid[]),canonical);
+ FOR entry IN SELECT o FROM jsonb_array_elements(application->'objects')o ORDER BY$new12$),
+    (13,5,$old13$  -- Each private adapter has no effect until$old13$,$new13$  IF waiting ? (scope#>>'{registers,0,segmentIndex}') THEN
+   partition:=partition||jsonb_build_array(jsonb_build_object('object',scope,'disposition','held','reason',waiting->>(scope#>>'{registers,0,segmentIndex}')));CONTINUE;
+  END IF;
+  -- Each private adapter has no effect until$new13$),
+    (14,6,$old14$ground.approved_at<=m.message_received_at$old14$,$new14$(ground.ground_kind='received_z04d' OR ground.approved_at<=m.message_received_at AND NOT EXISTS(SELECT FROM gridex_received_sources.regulated_supply_ground_versions received WHERE received.company_id=m.company_id AND received.source_message_id=m.id))$new14$),
+    (15,7,$old15$ground.approved_at<=m.message_received_at$old15$,$new15$(ground.ground_kind='received_z04d' OR ground.approved_at<=m.message_received_at AND NOT EXISTS(SELECT FROM gridex_received_sources.regulated_supply_ground_versions received WHERE received.company_id=m.company_id AND received.source_message_id=m.id))$new15$),
+    (16,8,$old16$  RETURN jsonb_build_object('version', 1, 'messageId'$old16$,$new16$  PERFORM gridex_regulated_supply.settle_reception_task_v1(p_company_id, m.id);
+  RETURN jsonb_build_object('version', 1, 'messageId'$new16$)
    ) v(position,target_position,old_text,new_text) WHERE target_position=target.position ORDER BY position LOOP
     IF (length(after_source)-length(replace(after_source,edit.old_text,'')))/length(edit.old_text)<>1 THEN RAISE EXCEPTION 'r4456_receipt_unique_anchor_required:%',edit.position;END IF;
     after_source:=replace(after_source,edit.old_text,edit.new_text);

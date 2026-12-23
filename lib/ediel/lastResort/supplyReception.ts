@@ -107,10 +107,14 @@ export function supplyReceptionTask(notice: SupplyReceptionNotice, state: Supply
     'Nätföretaget har anmält leverans (Z04A) och mottagning av el (Z04D) i samma meddelande.', facts, answer,
     steps(['Fråga nätföretaget i dag vad som gäller för varje anläggning.', ...customer])].join('\n') }
 
+  // NY.59, NY.62: ett mottaget Z04D är sin egen grund. Inget underlag eller avtal behöver registreras.
+  const receive = state === 'supply_started' ? customer : ['Hitta kunden och anläggningen i fält 319, eller lägg upp dem.',
+    'Välj Registrera mottagningen här på uppgiften. Inget nytt svar sänds. Alla anläggningar i meddelandet registreras samtidigt, och då stängs uppgiften.']
+
   if (subtype === 'D') return { dueAt, title: 'Ta hand om anmälan om mottagning av el (Z04D)', description: [
     'Nätföretaget har anmält att bolaget ska ta emot el från en anläggning.', facts, answer,
     'Mottagningsplikten gäller alltid. Svara inte nej för att bolaget saknar öppna produktionsavtal eller för att anläggningens storlek är ovanlig.',
-    steps(['Kontrollera att uttagspunkten i fält 319 hör till samma kund.', ...customer, 'Fråga nätföretaget i dag om något i anmälan är oklart.'])].join('\n') }
+    steps(['Kontrollera att uttagspunkten i fält 319 hör till samma kund.', ...receive, 'Fråga nätföretaget i dag om något i anmälan är oklart.'])].join('\n') }
 
   if (periods.has('crosses_2027_07_01') || periods.has('undetermined')) return { dueAt, title: 'Avgör vilken regel som gäller för Z04A', description: [
     'Nätföretaget har anmält bolaget som elleverantör. Datumen avgör inte ensamma om det gäller anvisning (före den 1 juli 2027) eller sistahandsleverans (från den 1 juli 2027).',

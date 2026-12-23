@@ -15,6 +15,7 @@ const REASONS: Readonly<Record<string, string>> = {
   production_receipt_network_unverified: 'Avsändaren är inte ett verifierat nätföretag för bolaget. Registrera ett aktuellt underlag för nätföretaget.',
   production_receipt_network_mismatch: 'Avsändaren eller nätområdet stämmer inte med förbrukningsanläggningen i fält 319. Kontrollera nätuppgifterna på anläggningen.',
   production_receipt_own_point_conflict: 'Anläggningen finns redan med uppgifter som inte stämmer med meddelandet. Kontrollera kund, riktning, nätområde och koppling.',
+  production_receipt_waits_for_message: 'En annan anläggning i samma meddelande saknar uppgifter. Alla anläggningar i meddelandet registreras samtidigt.',
   regulated_supply_conflicting_period: 'Anläggningen har redan en leverans under samma tid. Kontrollera perioderna.',
 }
 
@@ -23,21 +24,29 @@ export function productionReceiptReasons(result: Pick<SupplyMarketResult, 'parti
   return [...new Set(codes.map(code => REASONS[code] ?? 'Mottagningen kunde inte registreras automatiskt. Lämna ärendet till en plattformsadministratör.'))]
 }
 
-/** An approved case can have added the customer that was missing. The same original is then tried again: no new
- * answer is created. The approval stands whatever the outcome, so a failure is reported and never thrown. */
-export async function receiveProductionAfterApproval(input: { actorUserId: string; message: EdielMessageRow | null }): Promise<void> {
-  const { actorUserId, message } = input
-  if (message?.message_family !== 'PRODAT' || message.message_code !== 'Z04' || message.direction !== 'inbound' || !message.raw_payload
-    || readSupplyReceptionNotice(message.raw_payload)?.subtype !== 'D') return
+/** Tries a received Z04D that still waits, for example when a missing customer has been added. Its facilities are
+ * received together and no new answer is created. Empty when every facility is received. */
+export async function registerReceivedProduction(input: { actorUserId: string; message: EdielMessageRow }): Promise<string[]> {
   let reasons: string[]
   try {
-    const result = await applySupplyMarketSource({ actorUserId, message })
-    if (result.fullyApplied) return
+    const result = await applySupplyMarketSource(input)
+    if (result.fullyApplied) return []
     reasons = productionReceiptReasons(result)
   } catch (error) {
-    console.error('[production-receipt] retry after approval failed', { messageId: message.id, error })
+    console.error('[production-receipt] registration failed', { messageId: input.message.id, error })
     reasons = ['Ett tekniskt fel stoppade registreringen. Lämna ärendet till en plattformsadministratör.']
   }
-  await createEdielMessageEvent({ actorUserId, edielMessageId: message.id, eventType: 'manual_note', eventStatus: 'warning',
-    message: `Ärendet är godkänt, men mottagningen av el är inte registrerad. ${reasons.join(' ')}`, payload: { productionReceipt: 'held' } })
+  await createEdielMessageEvent({ actorUserId: input.actorUserId, edielMessageId: input.message.id, eventType: 'manual_note', eventStatus: 'warning',
+    message: `Mottagningen av el är inte registrerad. ${reasons.join(' ')}`, payload: { productionReceipt: 'held' } })
+  return reasons
+}
+
+export function isReceivedProduction(message: EdielMessageRow | null): message is EdielMessageRow {
+  return message?.message_family === 'PRODAT' && message.message_code === 'Z04' && message.direction === 'inbound' && Boolean(message.raw_payload)
+    && readSupplyReceptionNotice(message.raw_payload!)?.subtype === 'D'
+}
+
+/** The approval of a case can have added the customer that was missing. It stands whatever the outcome. */
+export async function receiveProductionAfterApproval(input: { actorUserId: string; message: EdielMessageRow | null }): Promise<void> {
+  if (isReceivedProduction(input.message)) await registerReceivedProduction({ actorUserId: input.actorUserId, message: input.message })
 }

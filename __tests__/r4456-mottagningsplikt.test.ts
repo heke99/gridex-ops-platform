@@ -20,6 +20,15 @@ vi.mock('@/lib/supabase/service', () => {
   } } }
 })
 
+// Vem som är inloggad och får skriva i bolaget. Raderna läses ur databasen med bolagsvillkoret från åtgärden.
+const page = vi.hoisted(() => ({ context: { userId: '', companyId: '' }, writable: true }))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('@/lib/admin/guards', async original => ({ ...await original<object>(), requireAdminActionAccess: async () => page.context }))
+vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminTenantReadScope: async () => ({ companyId: page.context.companyId }) }))
+vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => pgliteServiceClient(() => io.db) }))
+vi.mock('@/lib/operations/db', async original => ({ ...await original<object>(), canWriteOperationTaskCompany: async () => page.writable }))
+
+import { registerProductionReceiptAction } from '@/app/admin/operations/tasks/productionReceiptAction'
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
 import { getEdielMessageById } from '@/lib/ediel/db'
 import { productionReceiptReasons, receiveProductionAfterApproval } from '@/lib/ediel/production/productionReceipt'
@@ -62,6 +71,7 @@ const apply = async (c: Company, messageId: string) => {
   await io.db.exec('set role service_role')
   try { return (await one<{ r: Record<string, unknown> }>('select ediel_apply_supply_source_v1($1,$2,$3) r', [c.id, messageId, c.actor])).r } finally { await io.db.exec('reset role') }
 }
+const fromTask = (id: string) => { const form = new FormData(); form.set('task_id', id); return registerProductionReceiptAction(null, form) }
 const grounds = async (c: Company) => (await one<{ n: number }>(`select count(*)::int n from gridex_received_sources.regulated_supply_ground_versions where company_id=$1`, [c.id])).n
 const untouched = async () => rows(`select (select jsonb_agg(to_jsonb(p) order by p.id) from customer_supply_periods p where source='synthetic') periods,
   (select jsonb_agg(to_jsonb(p) order by p.id) from metering_points p where product_direction is distinct from 'production') points`)
@@ -147,14 +157,18 @@ describe('mottagning av inmatad el', () => {
     expect(await taskStatus(messageId)).toEqual(['done'])
   }, T)
 
-  it('kan bara en av två anläggningar tas emot svaras båda, och uppgiften ligger kvar för den andra', async () => {
+  it('saknas kunden till en av två anläggningar svaras båda, men ingen registreras förrän båda kan tas emot', async () => {
     const f = facilities()
     await consumptionCustomer(io.db, clientA, f.consumptionPoint)
+    const before = [await grounds(clientA), await one(`select count(*)::int n from metering_points where company_id=$1`, [clientA.id])]
     const wire = notice(clientA, { ...f, count: 2 }), at = wire.lastIndexOf(`RFF+Z07:${f.consumptionPoint}'`)
     const messageId = await arrive(clientA, wire.slice(0, at) + `RFF+Z07:${facilities().consumptionPoint}'` + wire.slice(wire.indexOf("'", at) + 1))
-    expect((await supplies(clientA, f.point)).map(s => s.own)).toEqual([f.point])
+    expect(await rows(`select id from customer_supply_periods where source_message_id=$1`, [messageId])).toEqual([])
+    expect([await grounds(clientA), await one(`select count(*)::int n from metering_points where company_id=$1`, [clientA.id])]).toEqual(before)
     expect(await summary(messageId)).toEqual(positive)
     expect(await taskStatus(messageId)).toEqual(['open'])
+    const result = await apply(clientA, messageId)
+    expect((result.partition as { disposition: string; reason: string }[]).map(entry => [entry.disposition, entry.reason])).toEqual([['held', 'production_receipt_waits_for_message'], ['held', 'production_receipt_consumption_unknown']])
   }, T)
 
   it.each(['production', 'mixed', 'consumption'])('en produktionspunkt som redan finns på en anläggning av typen %s återanvänds och får bara det som saknas', async siteType => {
@@ -230,6 +244,55 @@ describe('det som en person måste avgöra', () => {
     await again(clientA, messageId)
     expect(await summary(messageId)).toEqual(before)
     expect(await taskStatus(messageId)).toEqual(['done'])
+  }, T)
+
+  it('två anläggningar: båda slutförs från den öppna uppgiften när den andra kunden är upplagd, utan nytt svar', async () => {
+    const f = facilities(), second = facilities().consumptionPoint
+    await consumptionCustomer(io.db, clientA, f.consumptionPoint)
+    const wire = notice(clientA, { ...f, count: 2 }), at = wire.lastIndexOf(`RFF+Z07:${f.consumptionPoint}'`)
+    const messageId = await arrive(clientA, wire.slice(0, at) + `RFF+Z07:${second}'` + wire.slice(wire.indexOf("'", at) + 1))
+    const answers = await summary(messageId), received = () => rows<{ point: string }>(`select p.id, mp.ediel_metering_point_id point from customer_supply_periods p join metering_points mp on mp.id=p.metering_point_id where p.source_message_id=$1`, [messageId])
+    expect(answers).toEqual(positive); expect(await taskStatus(messageId)).toEqual(['open'])
+    await consumptionCustomer(io.db, clientA, second)
+    // Fel bolag och en användare utan rätt i bolaget stoppas före varje skrivning.
+    const [{ id }] = await rows<{ id: string }>(`select id from customer_operation_tasks where metadata->>'lastResortMessageId'=$1`, [messageId])
+    page.context = { userId: clientB.actor, companyId: clientB.id }
+    await expect(fromTask(id)).rejects.toThrow('kan inte ändras i det här bolaget')
+    expect(await received()).toEqual([])
+    page.context = { userId: clientA.actor, companyId: clientA.id }; page.writable = false
+    await expect(fromTask(id)).rejects.toThrow('kan inte ändras i det här bolaget')
+    page.writable = true
+    expect(await fromTask(id)).toEqual({ registered: true, reasons: [] })
+    const done = await received()
+    expect(done.map(p => p.point).sort()).toEqual([f.point, ownPoint(1, f.point)].sort())
+    expect(await fromTask(id)).toEqual({ registered: true, reasons: [] }); expect(await received()).toEqual(done)
+    expect(await summary(messageId)).toEqual(answers)
+    expect(await taskStatus(messageId)).toEqual(['done'])
+  }, T)
+
+  it('uppgiften säger varför mottagningen ännu inte går att registrera', async () => {
+    const messageId = await arrive(clientB, notice(clientB, facilities()))
+    const [{ id }] = await rows<{ id: string }>(`select id from customer_operation_tasks where metadata->>'lastResortMessageId'=$1`, [messageId])
+    page.context = { userId: clientB.actor, companyId: clientB.id }
+    expect(await fromTask(id)).toEqual({ registered: false, reasons: [expect.stringContaining('fält 319 finns inte hos bolaget')] })
+    expect(await taskStatus(messageId)).toEqual(['open'])
+  }, T)
+
+  it('ett svar som inte gick iväg öppnar systemets stängda uppgift, en person som stängt den får den inte öppnad', async () => {
+    const f = facilities()
+    await consumptionCustomer(io.db, clientA, f.consumptionPoint)
+    const messageId = await arrive(clientA, notice(clientA, f)), task = `where metadata->>'lastResortMessageId'='${messageId}'`
+    // Sändarens egna spärrar prövas i sina prov. Här sätts bara läget, med uppföljningen påslagen.
+    const answer = (status: string) => io.db.exec(`alter table ediel_outbox disable trigger user; alter table ediel_outbox enable trigger ediel_outbox_reception_answer;
+      update ediel_outbox set status='${status}' where source_message_id='${messageId}' and message_family='APERAK'; alter table ediel_outbox enable trigger user`)
+    for (const failed of ['failed', 'blocked', 'delivery_uncertain']) {
+      await answer(failed); expect(await taskStatus(messageId)).toEqual(['open'])
+      await again(clientA, messageId); expect(await taskStatus(messageId)).toEqual(['open'])
+      await answer('sent'); expect(await taskStatus(messageId)).toEqual(['done'])
+    }
+    await answer('failed')
+    await io.db.exec(`update customer_operation_tasks set status='done' ${task}`)
+    await answer('blocked'); expect(await taskStatus(messageId)).toEqual(['done'])
   }, T)
 
   it('utan kund efter godkännandet sparas skälet på meddelandet', async () => {
