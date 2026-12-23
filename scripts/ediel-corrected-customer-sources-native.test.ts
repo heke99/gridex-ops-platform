@@ -182,6 +182,10 @@ it('ett vanligt ärende utan sparat val: rättad och godkänd adress ger ett nyt
   const first = (await getEdielMessageById(c.queued.id))!
   expect(first.status).toBe('queued')
   expect(parties(first.raw_payload, 'UD').join()).toContain('Testgatan 1')
+  // Fält 261 är avtalets eget nummer.
+  const agreement = sql<string>(`SELECT to_jsonb(contract_number) FROM public.customer_contracts WHERE id=${literal(c.f.contractId)}`)
+  expect(agreement).toBeTruthy()
+  expect((first.raw_payload ?? '').split("'")).toContain(`RFF+ANJ:${agreement}`)
   // Avtalet faktureras till kundens adress. Då skickas ingen fakturamottagare.
   expect(parties(first.raw_payload, 'IV')).toEqual([])
 

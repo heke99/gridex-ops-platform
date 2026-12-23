@@ -151,7 +151,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
   const contractId =
     switchRequest.customer_contract_id
     ?? switchRequest.contract_id
-  if (!contractId) throw new Error('PRODAT Z03 stoppades: switchärendet saknar exakt customer_contract_id.')
+  if (!contractId) throw new Error('Ärendet saknar ett bestämt avtal. Inget Z03 har skapats.')
 
   const switchGate = await supabaseService.rpc('gridex_assert_supplier_switch_ready', {
     p_company_id: companyId,
@@ -163,7 +163,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
 
   if (subtype === 'L' || subtype === 'LK') {
     if (switchRequest.contract_id != null && switchRequest.contract_id !== contractId) {
-      throw new Error('Z03 har motstridiga avtalsreferenser.')
+      throw new Error('Ärendet pekar på två olika avtal. Inget Z03 har skapats.')
     }
     await assertZ03ContractStart({
       companyId, contractId, customerId: switchRequest.customer_id, siteId: site.id,

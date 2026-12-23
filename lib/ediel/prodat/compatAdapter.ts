@@ -44,7 +44,7 @@ import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { resolveCanonicalTenantEdielIdentity } from '@/lib/ediel/tenant/tenantEdielIdentity'
 import { getCustomerExportContext, requireContextCompanyId, type CustomerExportContext } from '@/lib/cis/db-shared'
 import { resolveSwedishProdatEndUserExport, prodatAddressFactsFromExportContext } from '@/lib/ediel/prodat/customerIdentity'
-import { readContractInvoicee } from '@/lib/ediel/production/contractInvoicee'
+import { readContractAgreementReference, readContractInvoicee } from '@/lib/ediel/production/contractInvoicee'
 import { isProdatCodeSendable } from '@/lib/ediel/prodat/prodatMessageSupportRegistry'
 import {
   PRODAT_CANONICAL_PROFILES,
@@ -487,6 +487,7 @@ function renderProdatSegments(params: {
   requestedMethodSource: ContractRequestedMethodBasis | null
   brpSource: BrpFieldBasis | null
   contractInvoicee: Awaited<ReturnType<typeof readContractInvoicee>> | null
+  agreementReference: string | null
   sourceStartDate: string | null
   bilateralPreparation:QualifiedBilateralProdatSwitchPreparation|null
   actorUserId:string
@@ -587,7 +588,7 @@ function renderProdatSegments(params: {
       permissionTimestamp: portalPartyText(portalData, 'permissionTimestamp'),
       permissionEndDate: portalPartyText(portalData, 'permissionEndDate'),
       energyProductId: portalString(portalData, 'energyProductId'),
-      powerOfAttorneyReference: portalString(portalData, 'powerOfAttorneyReference'),
+      powerOfAttorneyReference: portalString(portalData, 'powerOfAttorneyReference') ?? params.agreementReference,
       balanceResponsibleId: portalPartyText(portalData, 'balanceResponsibleId'),
       invoicee: params.contractInvoicee?.invoicee ?? null,
     },
@@ -660,6 +661,7 @@ function buildProdatSwitchOutboundDraft(
 
     let requestedMethodSource:ContractRequestedMethodBasis|null=null
     let contractInvoicee:Awaited<ReturnType<typeof readContractInvoicee>>|null=null
+    let agreementReference:string|null=null
     let brpSource:BrpFieldBasis|null=null,sourceStartDate:string|null=null
     if(code==='Z03'){
       const storedContractId=input.switchRequest.customer_contract_id??input.switchRequest.contract_id
@@ -677,6 +679,7 @@ function buildProdatSwitchOutboundDraft(
       if(brp.status==='held')throw new Error(heldBasisMessage('prodat_new_agreement_brp_held',brp.missing))
       if(brp.pointId!==basis.pointId||brp.identityAgency!==basis.identityAgency||brp.legalActorId!==basis.legalActorId||brp.legalSenderId!==basis.legalSenderId||brp.legalReceiverId!==basis.legalReceiverId||brp.gridArea!==basis.gridArea)throw new Error('prodat_new_agreement_brp_source_scope_mismatch')
       brpSource=brp
+      if(!portalString(saved,'powerOfAttorneyReference'))agreementReference=await readContractAgreementReference({companyId:sourceCompanyId,customerId:input.switchRequest.customer_id,contractId})
       // Utan ett val i ärendet är fakturamottagaren den som avtalet faktureras till. Ett sparat val rörs aldrig.
       const saved=portalSnapshot(input.switchRequest)
       if(!Object.hasOwn(saved??{},'invoicee')&&objectValue(saved?.dependentConditionFacts)?.invoiceeObjects===undefined){
@@ -736,7 +739,7 @@ function buildProdatSwitchOutboundDraft(
     const legalSenderId = await resolveSwitchLegalSenderId({ companyId: sourceCompanyId, environment, senderEdielId: input.senderEdielId, requestedMethodSource })
     const prodatRendered = renderProdatSegments({
       legalReceiverCountry: input.legalReceiverCountry,
-      bilateralPreparation,actorUserId:input.actorUserId,environment,sourceContext,legalSenderId,requestedMethodSource,brpSource,contractInvoicee,sourceStartDate,selectedVersion:messageVersion,applicationReference,
+      bilateralPreparation,actorUserId:input.actorUserId,environment,sourceContext,legalSenderId,requestedMethodSource,brpSource,contractInvoicee,agreementReference,sourceStartDate,selectedVersion:messageVersion,applicationReference,
       code,
       bgmReference: externalReference,
       transactionReference,
