@@ -7,7 +7,7 @@ import regel from '@/lib/ediel/rules/frist/AGT-OMTEST-FRIST'
 import { beraknaFristMedTak } from '@/lib/ediel/rules/utvarderare/frist'
 import {
   APPROVER, CLIENT_A, CLIENT_B, GRIDEX, GRIDEX_ACTOR, OUTSIDER, PLATFORM_ADMIN, REGISTRAR, approve, approveFully, begin, createNewBusinessDatabase, decide, decideMessage,
-  message, refusal, register, rollback, saveSystem, seed, setGate, uid,
+  message, refusal, register, rollback, saveSystem, seed, setGate, SHARED_ADDRESS, uid,
 } from './helpers/newBusinessGateDatabase'
 
 let db: PGlite
@@ -545,6 +545,36 @@ describe('NY.68: Under test hävs bara med nytt bevis efter ändringen', () => {
   })
 })
 
+describe('NY.68: en adress som sparas i samma ögonblick som den första registreringen', () => {
+  // Bytet hann inte se den nya raden, så ingen händelse finns. Här görs det genom att triggern inte körs.
+  const unseen = () => seed(db, `update ediel_mailboxes set email_address='ny@plattform.test' where id='${uid(41)}'`)
+  const change = { edielAddress: 'ny@plattform.test', evidenceReference: 'bevis/nytt' }
+
+  it('bolaget fastnar inte: beviset med den nya adressen går att registrera och godkänna', async () => {
+    await saveSystem(db)
+    await register(db, CLIENT_A)
+    await unseen()
+    expect((await refusal(db, () => approve(db, CLIENT_A)))?.message).toBe('ediel_portal_evidence_identity_mismatch')
+    const at = (await rows<{ at: string }>('select clock_timestamp()::text at'))[0].at
+    await register(db, CLIENT_A, { at, change })
+    expect(await approve(db, CLIENT_A)).toMatchObject({ status: 'approved' })
+    expect(await rows('select 1 from ediel_retest_invalidations')).toEqual([])
+  })
+
+  it('en rad som har varit godkänd får inget undantag', async () => {
+    await approveFully(db, [CLIENT_A])
+    await unseen()
+    const at = (await rows<{ at: string }>('select clock_timestamp()::text at'))[0].at
+    expect((await refusal(db, () => register(db, CLIENT_A, { at, change })))?.message).toBe('ediel_portal_evidence_older_than_change')
+    // Inte heller medan ett nytt bevis väntar på den andra personen.
+    await register(db, CLIENT_A, { change: { portalStatus: 'under_test', edielAddress: 'ny@plattform.test', evidenceReference: 'bevis/test' } })
+    await register(db, CLIENT_A, { change })
+    await seed(db, `update ediel_mailboxes set email_address='tredje@plattform.test' where id='${uid(41)}'`)
+    const later = (await rows<{ at: string }>('select clock_timestamp()::text at'))[0].at
+    expect((await refusal(db, () => register(db, CLIENT_A, { at: later, change: { edielAddress: 'tredje@plattform.test', evidenceReference: 'bevis/tredje' } })))?.message).toBe('ediel_portal_evidence_older_than_change')
+  })
+})
+
 describe('NY.68: vilka meddelanden spärren gäller', () => {
   it('Z03, Z08, Z09, Z13 och Z18 stoppas; undantagen med egen frist går till handläggare', async () => {
     const answer = async (code: string, variant?: string, followsZ04d?: boolean) => (await decide(db, GRIDEX, { message: { code, variant, followsZ04d } })).outcome
@@ -603,6 +633,19 @@ describe('NY.68: vilka meddelanden spärren gäller', () => {
     expect((await decideMessage(db, GRIDEX, await message(db, 125, GRIDEX, { code: 'Z09', variant: 'B' }))).outcome).toBe('handlägg')
   })
 
+  it.each<[string, string, string]>([
+    ['en Z04D utan kopplad mätpunkt', `metering_point_id=null`, 'handlägg'],
+    ['en Z04 vars fil är gallrad och som saknar variant på raden', `raw_payload=null`, 'handlägg'],
+    ['en gallrad fil utan kopplad mätpunkt', `raw_payload=null,metering_point_id=null`, 'handlägg'],
+    ['en gallrad Z04D med varianten på raden', `raw_payload=null,rule_profile_key='PRODAT:Z04:D:26.A:r3'`, 'handlägg'],
+    ['en gallrad Z04L med varianten på raden', `raw_payload=null,metering_point_id=null,rule_profile_key='PRODAT:Z04:L:26.A:r3'`, 'stoppa'],
+    ['en Z04D utan kopplad mätpunkt i ett annat bolag', `metering_point_id=null,company_id='${CLIENT_A}'`, 'stoppa'],
+  ])('Z09B efter %s', async (_name, change, outcome) => {
+    const received = await message(db, 126, GRIDEX, { code: 'Z04', variant: 'D', direction: 'inbound', point: uid(81) })
+    await seed(db, `update ediel_messages set ${change} where id='${received}'`)
+    expect((await decideMessage(db, GRIDEX, await message(db, 127, GRIDEX, { code: 'Z09', variant: 'B', point: uid(81) }))).outcome).toBe(outcome)
+  })
+
   it('Z13 prövas i den roll filen gäller', async () => {
     await seed(db, `insert into tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from) values ('${GRIDEX}','production','${GRIDEX_ACTOR}','energy_service_company','2026-01-01')`)
     await approveFully(db, [GRIDEX])
@@ -640,12 +683,29 @@ describe('NY.68: vilka meddelanden spärren gäller', () => {
 describe('NY.68: spärren precis före utskick', () => {
   // Alla äldre kontroller i de två sändningsvägarna prövas i egna test. Här svarar de ja, så att bara den nya syns.
   const SCHEMAS = ['gridex_ediel_transport', 'gridex_outbound_dispatch'] as const
-  const send = (schema: string, company: string, messageId: string, action = 'prepare') => db.query(`select ${schema}.mutate_v1($1)`, [JSON.stringify({ action, companyId: company, messageId, environment: 'production' })])
+  // Som i koden: avsändaren finns bara i reservationen. Vid starten läses den från det sparade försöket.
+  let attempts = new Map<string, string>(), next = 600
+  const send = async (schema: string, company: string, messageId: string, action = 'prepare', from: string | null = SHARED_ADDRESS) => {
+    const attemptId = action === 'prepare' ? uid(next += 1) : attempts.get(messageId)
+    await db.query(`select ${schema}.mutate_v1($1)`, [JSON.stringify({ action, companyId: company, messageId, attemptId, actorUserId: REGISTRAR, environment: 'production', ...(action === 'prepare' ? { binding: from === null ? {} : { from } } : {}) })])
+    if (action === 'prepare') attempts.set(messageId, attemptId!)
+  }
+  const refused = (...args: Parameters<typeof send>) => refusal(db, () => send(...args))
   beforeEach(async () => {
+    attempts = new Map()
     await db.exec('create table public.prov_reservation(message_id text)')
     for (const schema of SCHEMAS) {
       await db.exec(`create or replace function ${schema}.mutate_before_new_business_v1(p_input jsonb) returns jsonb language plpgsql security definer set search_path to 'pg_catalog' as $$
-        begin insert into public.prov_reservation values (p_input->>'messageId'); return '{"proceed":true}'; end $$`)
+        begin
+          insert into public.prov_reservation values (p_input->>'messageId');
+          if p_input->>'action'='prepare' then
+            ${schema === 'gridex_outbound_dispatch' ? `insert into ${schema}.originals(message_id,company_id,environment,raw_payload,payload_hash,facts)
+              select id,company_id,environment,raw_payload,'x','{}' from public.ediel_messages where id=(p_input->>'messageId')::uuid on conflict do nothing;` : ''}
+            insert into ${schema}.attempts(id,message_id,company_id,environment,actor_user_id,owner,binding)
+            values ((p_input->>'attemptId')::uuid,(p_input->>'messageId')::uuid,(p_input->>'companyId')::uuid,p_input->>'environment',(p_input->>'actorUserId')::uuid,'{"kind":"direct"}',p_input->'binding');
+          end if;
+          return '{"proceed":true}';
+        end $$`)
     }
   })
   const reserved = async () => (await rows('select 1 from prov_reservation')).length
@@ -665,18 +725,93 @@ describe('NY.68: spärren precis före utskick', () => {
     // Ett gammalt godkännande slutar gälla när uppgiften ändras.
     await db.query(`update ediel_mailboxes set email_address='ny@plattform.test' where id='${uid(41)}'`)
     for (const action of ['prepare', 'enter']) {
-      const refused = await refusal(db, () => send(schema, CLIENT_A, id, action))
-      expect(refused).toMatchObject({ code: 'GX168', message: 'ediel_new_business_stopped' })
-      expect(JSON.parse(refused!.detail!)).toMatchObject({ reasonCode: 'evidence_older_than_change', status: 'under_test', deadlineAt: expect.any(String) })
+      const no = await refused(schema, CLIENT_A, id, action)
+      expect(no).toMatchObject({ code: 'GX168', message: 'ediel_new_business_stopped' })
+      expect(JSON.parse(no!.detail!)).toMatchObject({ reasonCode: 'evidence_older_than_change', status: 'under_test', deadlineAt: expect.any(String) })
     }
     expect(await reserved()).toBe(1)
     await send(schema, CLIENT_A, id, 'release')
     await send(schema, CLIENT_A, id, 'observe')
     await register(db, CLIENT_A, { change: { edielAddress: 'ny@plattform.test', evidenceReference: 'bevis/nytt' } })
     await approve(db, CLIENT_A)
-    await send(schema, CLIENT_A, id)
+    await send(schema, CLIENT_A, id, 'prepare', 'ny@plattform.test')
     // Bolag B delar adressen men har inget nytt bevis.
     expect((await refusal(db, async () => send(schema, CLIENT_B, await message(db, 203, CLIENT_B, { code: 'Z03', variant: 'L' }))))?.code).toBe('GX168')
+  })
+
+  describe.each(SCHEMAS)('mejlets avsändare ska vara bevisets Ediel-adress: %s', (schema) => {
+    const NEW = 'ny@plattform.test'
+    const addMailbox = () => db.query(`insert into ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,is_active,is_shared_platform_mailbox) values ('${uid(42)}',null,'production','Ny','${NEW}',true,true)`)
+    let id = ''
+    beforeEach(async () => { await approveFully(db, ALL); await setGate(db, true); id = await message(db, 260, CLIENT_A, { code: 'Z03', variant: 'L' }) })
+    const wrongSender = { code: 'GX168', message: 'ediel_new_business_stopped', hint: 'Mejlet sänds från en annan adress än den Ediel-adress som beviset gäller. Rätta avsändaren eller registrera ett nytt aktörstest.' }
+
+    it('stoppar när en ny brevlåda har lagts till, den gamla är kvar och mejlen går från den nya', async () => {
+      await addMailbox()
+      expect(await refused(schema, CLIENT_A, id, 'prepare', NEW)).toMatchObject(wrongSender)
+      expect(await reserved()).toBe(0)
+    })
+
+    it('stoppar när bara SMTP-kontot har bytts', async () => {
+      const no = await refused(schema, CLIENT_A, id, 'prepare', NEW)
+      expect(no).toMatchObject(wrongSender)
+      expect(JSON.parse(no!.detail!)).toMatchObject({ reasonCode: 'sender_address_differs_from_evidence', status: 'under_test' })
+    })
+
+    it('en extra brevlåda som bara tar emot post ger inget omtest', async () => {
+      await addMailbox()
+      await send(schema, CLIENT_A, id)
+      await send(schema, CLIENT_A, id, 'enter')
+      expect(await statuses()).toEqual(['approved', 'approved', 'approved'])
+      expect(await reserved()).toBe(2)
+    })
+
+    it.each([[null], [''], ['  ']])('saknad avsändare stoppar: %j', async (from) => {
+      const no = await refused(schema, CLIENT_A, id, 'prepare', from)
+      expect(no).toMatchObject({ code: 'GX168', message: 'ediel_new_business_stopped', hint: 'Mejlets avsändaradress saknas. Den måste vara den Ediel-adress som beviset gäller.' })
+      expect(JSON.parse(no!.detail!)).toMatchObject({ reasonCode: 'sender_address_missing' })
+    })
+
+    it.each(['EDIEL@Plattform.test', ' ediel@plattform.test ', 'Gridex Ediel <Ediel@plattform.test>', '"Gridex, Ediel" <ediel@plattform.test>', '<ediel@plattform.test>'])('skiftläge och visningsnamn spelar ingen roll: %s', async (from) => {
+      expect(await refused(schema, CLIENT_A, id, 'prepare', from)).toBeNull()
+    })
+
+    it.each(['ediel@plattform.test <ny@plattform.test>', '"ediel@plattform.test" <ny@plattform.test>', 'ny@plattform.test, Gridex <ediel@plattform.test>', 'ediel@plattform.test.annan.test', 'ediel'])('bevisets adress i visningsnamnet eller i en lista räcker inte: %s', async (from) => {
+      expect(await refused(schema, CLIENT_A, id, 'prepare', from)).toMatchObject(wrongSender)
+    })
+
+    it('starten prövar avsändaren som reserverades, och nekar ett försök som inte finns', async () => {
+      await send(schema, CLIENT_A, id)
+      await db.exec(`create temp table forsok as select * from ${schema}.attempts`)
+      await seed(db, `delete from ${schema}.attempts; update forsok set binding='{"from":"${NEW}"}'; insert into ${schema}.attempts select * from forsok; drop table forsok`)
+      expect(await refused(schema, CLIENT_A, id, 'enter')).toMatchObject(wrongSender)
+      attempts.set(id, uid(599))
+      expect(JSON.parse((await refused(schema, CLIENT_A, id, 'enter'))!.detail!)).toMatchObject({ reasonCode: 'sender_address_missing' })
+    })
+
+    it('ett återtagande från fel adress går till handläggare, och kvittenser och 91100 släpps', async () => {
+      expect(await refused(schema, CLIENT_A, await message(db, 261, CLIENT_A, { code: 'Z03', variant: 'C' }), 'prepare', NEW)).toMatchObject({ code: 'GX168', message: 'ediel_new_business_handler_required', hint: wrongSender.hint })
+      for (const [n, input] of [{ family: 'CONTRL', code: 'CONTRL' }, { family: 'APERAK', code: 'APERAK' }, { family: 'UTILTS_ERR', code: 'UTILTS-ERR' }, { code: 'Z03', variant: 'L', receiver: '91100' }].entries()) {
+        const other = await message(db, 262 + n, CLIENT_A, input)
+        for (const from of [NEW, null]) expect(await refused(schema, CLIENT_A, other, 'prepare', from), input.code).toBeNull()
+        expect(await refused(schema, CLIENT_A, other, 'enter'), input.code).toBeNull()
+      }
+    })
+
+    it('spärren av: fel eller saknad avsändare stoppar inget', async () => {
+      await setGate(db, false)
+      for (const from of [NEW, null]) expect(await refused(schema, CLIENT_A, id, 'prepare', from)).toBeNull()
+    })
+
+    it('ett äldre skäl syns före avsändaren', async () => {
+      await db.query(`update ediel_mailboxes set email_address='${NEW}' where id='${uid(41)}'`)
+      expect((await refused(schema, CLIENT_A, id, 'prepare', NEW))?.hint).toBe('Ediel-adressen har ändrats. Nytt aktörstest krävs.')
+    })
+  })
+
+  it('frågan utan avsändare, som före utskick, säger inget om den', async () => {
+    await approveFully(db, [CLIENT_A])
+    expect(await decideMessage(db, CLIENT_A, await message(db, 270, CLIENT_A, { code: 'Z03', variant: 'L' }))).toMatchObject({ status: 'approved', outcome: 'tillåt' })
   })
 
   it('stoppar en fil med Z18 och släpper den när bolaget är godkänt', async () => {

@@ -20,6 +20,11 @@ export function operationalProfileRole(profile: { actor_role?: unknown; role?: u
   return profile.role == null || storedProfileRole(profile.role) === role ? role : null
 }
 
+export function isUtiltsReference(applicationReference: string | null | undefined): boolean {
+  const reference = typeof applicationReference === 'string' ? applicationReference.trim().toUpperCase() : ''
+  return /^23-(DDQ|DGI)-UTILTS$/.test(reference) || listedUtiltsReference(reference)
+}
+
 export function processActorRole(applicationReference: string | null | undefined): EdielActorRole | null {
   if (typeof applicationReference !== 'string') return null
   const reference = applicationReference.trim().toUpperCase()

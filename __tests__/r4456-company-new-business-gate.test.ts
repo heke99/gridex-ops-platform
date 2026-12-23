@@ -142,7 +142,9 @@ describe('gränssnittet som avtal, portal, API och kundtjänst anropar', () => {
   })
 
   it('känner bara igen databasens exakta nej', () => {
-    expect(edielNewBusinessRefusal({ code: 'GX168', message: 'ediel_new_business_stopped', hint: 'x' })).toBe('ediel_new_business_stopped: Bolagets aktörstest är inte godkänt. Nya affärer får inte sändas.')
+    expect(edielNewBusinessRefusal({ code: 'GX168', message: 'ediel_new_business_stopped', hint: 'Ediel-adressen har ändrats. Nytt aktörstest krävs.' }))
+      .toBe('ediel_new_business_stopped: Ediel-adressen har ändrats. Nytt aktörstest krävs. Nya affärer får inte sändas.')
+    for (const hint of [undefined, null, '', 7]) expect(edielNewBusinessRefusal({ code: 'GX168', message: 'ediel_new_business_stopped', hint })).toBe('ediel_new_business_stopped: Bolagets aktörstest är inte godkänt. Nya affärer får inte sändas.')
     expect(edielNewBusinessRefusal({ code: 'GX168', message: 'ediel_new_business_handler_required' })).toContain('handläggare')
     for (const other of [null, new Error('ediel_new_business_stopped'), { code: 'P0001', message: 'ediel_new_business_stopped' }, { code: 'GX168', message: 'annat' }]) expect(edielNewBusinessRefusal(other)).toBeNull()
   })
@@ -182,6 +184,13 @@ describe('sparade formulär häver inte Under test', () => {
     // Kravet på godkänt systemtest finns kvar.
     expect(gate.blockingIssues).toEqual(['TGT/systemkombination måste vara godkänd innan AGT kan starta.'])
     expect(gate.warnings.join()).toContain('Under test: Ediel-adressen har ändrats.')
+    // Statusen visas på svenska, inte som databasens kod.
+    for (const [status, text] of [['not_ready', 'Förberedelserna för aktörstestet är inte klara.'], ['blocked', 'Förberedelserna för aktörstestet är stoppade.']]) {
+      await seed(io.db, `update ediel_agt_readiness set readiness_status='${status}'`)
+      const { blockingIssues } = await evaluateEdielEnvironmentGate({ companyId: CLIENT_A, actorRole: 'supplier', messageFamily: 'PRODAT', environmentType: 'agt_test' })
+      expect(blockingIssues).toContain(text)
+      expect(blockingIssues.join()).not.toMatch(/not_ready|blocked/)
+    }
   })
 
   it('en sparad rutt eller ett certifikat loggas men sätter inte Under test; andra anrop gör det', async () => {
@@ -213,6 +222,7 @@ describe('adminvyn', () => {
     await seed(io.db, `delete from ediel_agt_readiness where company_id<>'${GRIDEX}'`)
     const html = await render()
     expect(html).toContain('Spärren är av. Nya affärer stoppas inte, även om bolaget inte är godkänt.')
+    expect(html).toContain('Jämför först adressen som mejlen verkligen sänds från med Ediel-adressen i Edielportalen.')
     expect(html.match(/name="acknowledgedCompanyIds"/g)).toHaveLength(2)
     expect(html).toContain('Saknas: portalens status Godkänd med bevis, godkännande av en andra person.')
     expect(renderToStaticMarkup(React.createElement(NewBusinessSection, { overview: null, currentUserId: '', feedback: null }))).toContain('Uppgifterna kunde inte läsas.')
@@ -261,7 +271,7 @@ describe('adminvyn', () => {
   it('säger vilken behörighet godkännandet kräver och vad ett systembyte kräver', async () => {
     await seed(io.db, `delete from ediel_agt_readiness where company_id='${CLIENT_A}'`)
     await register(io.db, CLIENT_A, { change: { evidenceReference: 'bevis/väntar' } })
-    expect(await render(APPROVER)).toContain('Godkännandet kräver behörigheten ediel_testing.attest i bolaget.')
+    expect(await render(APPROVER)).toContain('Godkännandet kräver behörigheten Attestera Ediel-test i bolaget.')
     expect(await render()).toContain('Byter du system krävs både ett nytt systemtest (TGT) och ett nytt aktörstest (AGT).')
   })
 
@@ -296,7 +306,7 @@ describe('hela vägen: subadressen från bolagets avsändarinställning', () => 
     const route = await resolve()
     expect(route.senderEdielId).toBe('54321')
     const messageId = await message(io.db, id, CLIENT_A, { code, variant, subaddress: route.senderSubAddress ?? undefined })
-    return io.db.query('select gridex_ediel_transport.mutate_v1($1)', [JSON.stringify({ action: 'prepare', companyId: CLIENT_A, messageId, environment: 'production' })])
+    return io.db.query('select gridex_ediel_transport.mutate_v1($1)', [JSON.stringify({ action: 'prepare', companyId: CLIENT_A, messageId, environment: 'production', binding: { from: SHARED_ADDRESS } })])
       .then(() => null, (error: unknown) => error)
   }
   let original = ''
@@ -324,6 +334,15 @@ describe('hela vägen: subadressen från bolagets avsändarinställning', () => 
     expect((await resolve()).senderSubAddress).toBe('NY')
     expect(await send(411, 'Z03', 'L')).toMatchObject({ code: 'GX168', message: 'ediel_new_business_stopped' })
     expect(await decide(CLIENT_A)).toMatchObject({ status: 'under_test', deadlineAt: expect.any(String) })
+  })
+
+  it('UTILTS får sin egen subadress, PRODAT sin', async () => {
+    await io.db.query(`update ediel_actor_settings set sender_subaddress_prodat='PSUB', sender_subaddress_utilts='USUB' where id='${SETTING}'`)
+    const subaddress = async (applicationReference: string) => (await resolveCanonicalOutboundContext({ companyId: CLIENT_A, environment: 'production', requestType: 'supplier_switch', preferredRouteId: ROUTE, receiverEdielId: '91101', applicationReference })).senderSubAddress
+    expect(await subaddress('23-DDQ-PRODAT')).toBe('PSUB')
+    expect(await subaddress('23-DDQ-E66-T')).toBe('USUB')
+    await io.db.query(`update ediel_actor_settings set sender_subaddress_utilts=null where id='${SETTING}'`)
+    expect(await subaddress('23-DDQ-E66-T')).toBe('SUB')
   })
 
   it('en rutt med egen subadress går före inställningen, och sätter Under test', async () => {
