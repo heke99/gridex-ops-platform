@@ -142,7 +142,8 @@ BEGIN
   THEN RETURN jsonb_build_object('received',false,'reason','regulated_supply_conflicting_period');END IF;
  SELECT * INTO site FROM public.customer_sites s WHERE s.company_id=m.company_id AND CASE WHEN is_new_point THEN s.normalized_facility_id=public.gridex_normalize_facility_id(own_id) ELSE s.id=point.site_id END FOR UPDATE;
  is_new_site:=NOT FOUND;
- IF NOT is_new_site AND (site.customer_id IS DISTINCT FROM customer.id OR site.site_type IS DISTINCT FROM 'production') OR is_new_site AND NOT is_new_point
+ -- A registered point states its own direction. The type of its site decides only when the point is new.
+ IF NOT is_new_site AND (site.customer_id IS DISTINCT FROM customer.id OR is_new_point AND site.site_type IS DISTINCT FROM 'production') OR is_new_site AND NOT is_new_point
   THEN RETURN jsonb_build_object('received',false,'reason','production_receipt_own_point_conflict');END IF;
 
  SELECT array_agg(o.id) INTO ids FROM public.grid_owners o WHERE o.company_id=m.company_id AND o.ediel_id=sender AND o.is_active;

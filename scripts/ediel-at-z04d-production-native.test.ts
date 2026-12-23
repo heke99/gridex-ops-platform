@@ -135,6 +135,14 @@ function assertOwnedAckOutputs(f: Awaited<ReturnType<typeof source>>, result: Re
 const receptionTasks = (f: Awaited<ReturnType<typeof source>>) => sql<{ company: string; type: string; status: string; periods: string[] }[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object(
   'company',company_id,'type',task_type,'status',status,'periods',metadata->'receptionPeriods')),'[]') FROM public.customer_operation_tasks WHERE metadata->>'lastResortMessageId'=${literal(f.sourceId)}`)
 
+/** NY.61: the reception fills in the missing link from the production point to its consumption, and nothing else. */
+function linkedGraph(f: Fixture, before: unknown) {
+  const own = before as { productionPoint: Record<string, unknown> }
+  expect(own.productionPoint).toMatchObject({ consumption_point_reference: null, consumption_metering_point_id: null })
+  return { ...own, productionPoint: { ...own.productionPoint, consumption_point_reference: f.external, consumption_metering_point_id: f.pointId,
+    updated_at: expect.any(String), updated_by: f.actorUserId } }
+}
+
 /** NY.59, NY.62: the received Z04D is its own ground. No reviewed original is used, not even an existing one. */
 function receivedGround(f: Awaited<ReturnType<typeof source>>) {
   const grounds = sql<{ id: string; kind: string; company: string; agreement: string | null; approver: string | null }[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object(
@@ -196,13 +204,14 @@ async function assertProductionEffects(f: Fixture) {
   expect(first.acks[0].wire).toContain(`RFF+Z07:${f.productionExternal}`)
   expect(first.outbox).toHaveLength(2)
   expect(first.outbox.every(item => item.company === f.companyId && item.source === input.sourceId && item.status === 'queued' && /^[a-f0-9]{64}$/.test(item.hash))).toBe(true)
-  expect(graph(f, f)).toEqual(before)
+  const after = graph(f, f)
+  expect(after).toEqual(linkedGraph(f, before))
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
   expect(effects(input)).toEqual(first)
   assertSourceGuard(input)
   assertOwnedAckOutputs(input, effects(input))
   expect(productionZ03Count()).toBe(0)
-  expect(graph(f, f)).toEqual(before)
+  expect(graph(f, f)).toEqual(after)
   return { input, first }
 }
 
@@ -514,12 +523,13 @@ it('actual healthy D intake without259 declares that no readings follow and comm
   expect(first.outbox).toHaveLength(2)
   // NY.62: the reception is registered and answered, so nothing is left for a person.
   expect(receptionTasks(input)).toEqual([expect.objectContaining({ company: f.companyId, status: 'done' })])
-  expect(graph(f, f)).toEqual(before)
+  const after = graph(f, f)
+  expect(after).toEqual(linkedGraph(f, before))
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
   expect(effects(input)).toEqual(first)
   assertSourceGuard(input)
   assertOwnedAckOutputs(input, effects(input))
-  expect(graph(f, f)).toEqual(before)
+  expect(graph(f, f)).toEqual(after)
 }, 120000)
 
 it('actual D final partition failure rolls back production and preserves consumption, and the source is answered and left to a person', async () => {
@@ -600,8 +610,9 @@ it('actual D intake cannot borrow another customer consumption319 within the sam
   expect(effects(input)).toEqual({ ...first, companyPeriodCount: 3 })
   assertSourceGuard(input)
   assertOwnedAckOutputs(input, effects(input))
-  expect(graph(f, f)).toEqual(before)
+  expect(graph(f, f)).toEqual(linkedGraph(f, before))
   expect(graph(other)).toEqual(otherBefore)
   expect(consumptionSources()).toEqual(sourcesBefore)
-  expect(ground()).toBe(true)
+  // NY.59: the reviewed original was not used. It binds the exact point row, which now carries the link to the consumption.
+  expect(ground()).toBe(false)
 }, 120000)

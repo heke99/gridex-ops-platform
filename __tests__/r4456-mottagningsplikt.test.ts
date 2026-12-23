@@ -157,16 +157,25 @@ describe('mottagning av inmatad el', () => {
     expect(await taskStatus(messageId)).toEqual(['open'])
   }, T)
 
-  it('en anläggning som redan finns återanvänds och får bara det som saknas', async () => {
+  it.each(['production', 'mixed', 'consumption'])('en produktionspunkt som redan finns på en anläggning av typen %s återanvänds och får bara det som saknas', async siteType => {
     const f = facilities(), own = await consumptionCustomer(io.db, clientA, f.consumptionPoint), site = crypto.randomUUID(), point = crypto.randomUUID()
     await io.db.exec(`set session_replication_role = replica;
-      insert into customer_sites(id,company_id,customer_id,site_name,facility_id,site_type,status) values ('${site}','${clientA.id}','${own.customer}','Solceller','${f.point}','production','active');
+      insert into customer_sites(id,company_id,customer_id,site_name,facility_id,site_type,status) values ('${site}','${clientA.id}','${own.customer}','Solceller','${f.point}','${siteType}','active');
       insert into metering_points(id,company_id,customer_id,site_id,meter_point_id,metering_point_id,status,measurement_type,product_direction) values ('${point}','${clientA.id}','${own.customer}','${site}','${f.point}','${f.point}','active','production','production');
       set session_replication_role = origin`)
     await arrive(clientA, notice(clientA, f))
     expect(await supplies(clientA, f.point)).toEqual([expect.objectContaining({ site, linked: own.point })])
     expect(await one(`select id, site_id site from metering_points where company_id=$1 and ediel_metering_point_id=$2`, [clientA.id, f.point])).toEqual({ id: point, site })
     expect(await one(`select site_name name from customer_sites where id=$1`, [site])).toEqual({ name: 'Solceller' })
+  }, T)
+
+  it('en ny produktionspunkt läggs aldrig på en anläggning som står som förbrukning', async () => {
+    const f = facilities(), own = await consumptionCustomer(io.db, clientA, f.consumptionPoint)
+    await io.db.exec(`set session_replication_role = replica; insert into customer_sites(company_id,customer_id,site_name,facility_id,site_type,status)
+      values ('${clientA.id}','${own.customer}','Hem 2','${f.point}','consumption','active'); set session_replication_role = origin`)
+    const messageId = await arrive(clientA, notice(clientA, f))
+    expect(await supplies(clientA, f.point)).toEqual([])
+    expect(JSON.stringify(await apply(clientA, messageId))).toContain('production_receipt_own_point_conflict')
   }, T)
 })
 
