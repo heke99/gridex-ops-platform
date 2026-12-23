@@ -153,7 +153,7 @@ beforeAll(async () => {
     await db().exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   // Uppsägningens slag och den skriftliga anmälan. Bevis för sänd Z08H finns inte i det här lilla schemat.
   const sameDay = readFileSync('supabase/migrations/20261227100000_supplier_termination_same_day.sql', 'utf8')
-  for (const name of ['gridex_complaint_block_gaps_v2', 'gridex_complaint_block_gaps_v1', 'gridex_termination_notice_text_v1', 'gridex_apply_termination_kind_v1', 'gridex_record_supplier_termination_withdrawal_v3',
+  for (const name of ['gridex_complaint_block_gaps_v2', 'gridex_termination_notice_text_v1', 'gridex_apply_termination_kind_v1', 'gridex_record_supplier_termination_withdrawal_v3',
     'gridex_set_termination_notice_responsible_v1', 'gridex_mark_termination_grid_notice_overdue_v1', 'gridex_complete_termination_grid_notice_v3']) {
     const from = sameDay.search(new RegExp(`CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(`))
     if (from < 0) throw Error(name)

@@ -14,7 +14,9 @@ SET statement_timeout = '60s';
 -- åtgärden får verkan: vid hävning dygnet efter sista leveransdagen, samma dag som mandatet för Z08H börjar
 -- gälla, annars uppsägningsdagen. Då räcker en prövning för registrering, köning och sändning samma dag.
 -- Den strängare regeln av de två dagarna gäller. Klagomål, tvist, betalning och ärenden efter prövningen
--- stoppar som tidigare. Allt utom de två dagarna är oförändrat från 20261223800000.
+-- stoppar som tidigare.
+-- Samma tidpunkt som prövningen räknas som efter. Allt utom de två dagarna är som gridex_complaint_block_gaps_v1 efter
+-- 20261227600000. v1 ändras inte här: den migreringen har ett högre nummer men är redan körd i drift.
 CREATE FUNCTION public.gridex_complaint_block_gaps_v2(p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_metering_point_id uuid,
   p_assessed_on date, p_action_on date, p_matter text) RETURNS text[]
     LANGUAGE plpgsql STABLE SECURITY DEFINER
@@ -50,22 +52,22 @@ BEGIN
   -- ändrats eller fått en händelse efter prövningen, kräver en ny prövning.
   IF EXISTS (SELECT 1 FROM public.invoice_export_items i
       WHERE i.company_id = p_company_id AND i.customer_id = p_customer_id
-        AND (i.customer_contract_id IS NULL OR i.customer_contract_id = p_contract_id) AND i.updated_at > r.created_at
+        AND (i.customer_contract_id IS NULL OR i.customer_contract_id = p_contract_id) AND i.updated_at >= r.created_at
         AND (i.provider_status IN ('partially_paid', 'paid', 'credited', 'cancelled', 'disputed')
           OR i.status IN ('cancelled', 'credited', 'disputed')))
     OR EXISTS (SELECT 1 FROM public.customer_invoices i
       WHERE i.company_id = p_company_id AND i.customer_id = p_customer_id
-        AND coalesce(i.customer_contract_id, i.contract_id, p_contract_id) = p_contract_id AND i.updated_at > r.created_at
+        AND coalesce(i.customer_contract_id, i.contract_id, p_contract_id) = p_contract_id AND i.updated_at >= r.created_at
         AND i.status IN ('paid', 'cancelled', 'credited')) THEN
     v_gaps := v_gaps || 'betalningsstatus_andrad_efter_provning'::text;
   END IF;
   IF EXISTS (SELECT 1 FROM public.customer_cases c WHERE c.company_id = p_company_id AND c.customer_id = p_customer_id
-        AND (c.created_at > r.created_at OR c.updated_at > r.created_at))
+        AND (c.created_at >= r.created_at OR c.updated_at >= r.created_at))
     OR EXISTS (SELECT 1 FROM public.customer_case_events e WHERE e.company_id = p_company_id AND e.customer_id = p_customer_id
-        AND e.created_at > r.created_at)
+        AND e.created_at >= r.created_at)
     OR EXISTS (SELECT 1 FROM public.audit_logs a JOIN public.customer_cases c
           ON c.company_id = p_company_id AND c.customer_id = p_customer_id AND a.entity_id = c.id::text
-        WHERE a.company_id = p_company_id AND a.entity_type = 'customer_cases' AND a.created_at > r.created_at) THEN
+        WHERE a.company_id = p_company_id AND a.entity_type = 'customer_cases' AND a.created_at >= r.created_at) THEN
     v_gaps := v_gaps || 'kundarende_efter_provning'::text;
   END IF;
   IF r.complaint = 'unanswered' AND NOT r.complaint_abuse_established THEN v_gaps := v_gaps || (v_rule || '_klagomal_obesvarat'); END IF;
@@ -73,14 +75,6 @@ BEGIN
   IF cardinality(v_gaps) = 0 AND r.decision IS DISTINCT FROM 'proceed' THEN v_gaps := ARRAY['manuellt_beslut_saknas']; END IF;
   RETURN v_gaps;
 END;
-$$;
-
--- Samma prövning när uppsägningen verkar direkt.
-CREATE OR REPLACE FUNCTION public.gridex_complaint_block_gaps_v1(p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_metering_point_id uuid, p_action_on date, p_matter text) RETURNS text[]
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO 'pg_catalog', 'pg_temp'
-    AS $$
-  SELECT public.gridex_complaint_block_gaps_v2(p_company_id, p_customer_id, p_contract_id, p_metering_point_id, p_action_on, p_action_on, p_matter)
 $$;
 
 -- NY.13: ett anvisat avtal får inte hävas, och efter en frånkoppling ska sex månader ha gått. Tiden räknas från den

@@ -635,7 +635,7 @@
     "20261223920100_inert_client_policy_cleanup.sql": "3589f2c9455ddb3795c8973fbb0b3327b54f9c615c3493dd9e711a2f8284a91d",
     "20261226700000_registered_supply_basis.sql": "d8b761feda13fe2c408a1593d400b61419174d3bda68905f89c257e0a16562df",
     "20261226800000_switch_t24_from_messages.sql": "4776df86ff595c9fec51a73af275bd56636d4d19119241ebcab690165fba8192",
-    "20261227100000_supplier_termination_same_day.sql": "73c49c849a649c62b377ccbadf2ff897e6710adcc0881fed65d42192e3b5343a",
+    "20261227100000_supplier_termination_same_day.sql": "3040536a3c6426c53cd2590b8f0f81aead7155fedfa85fefc2d5931d942a5178",
     "20261227600000_complaint_block_same_instant.sql": "984c5c5641582b2fd2263bc6ba08a46cd87c897f506b00b8970cd49b0ba9cc73"
   }
 }
