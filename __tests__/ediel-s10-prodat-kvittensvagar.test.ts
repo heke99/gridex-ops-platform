@@ -43,10 +43,10 @@ describe('steg 10: inga PRODAT-vägar till intern granskning utan kvittens',()=>
   expect(errors(med327(varde,format))).toEqual([expect.objectContaining({erc:'42',falt:'327',outcome:'negative'})])
  })
  it.each([
-  ['två tidpunkter',['202610010000','203'],['202610020000','203']],
-  ['två perioder',['202610010000202610020000','719'],['202610010000202610020000','719']],
-  ['en tidpunkt och en period',['202610010000','203'],['202610010000202610020000','719']],
- ] as const)('Z15 med %s i två DTM+164 får 42/327, inte 40/109',(_namn,...tider)=>{
+  ['två tidpunkter',[['202610010000','203'],['202610020000','203']]],
+  ['två perioder',[['202610010000202610020000','719'],['202610010000202610020000','719']]],
+  ['en tidpunkt och en period',[['202610010000','203'],['202610010000202610020000','719']]],
+ ] as const)('Z15 med %s i två DTM+164 får 42/327, inte 40/109',(_namn,tider)=>{
   expect(errors(resolveCanonicalRuntimeDecision(z15(...tider)))).toEqual([expect.objectContaining({erc:'42',falt:'327',outcome:'negative'})])
  })
  it('svaret 40/109 byggs med egen kod, föreskriven text och eget ärende',()=>{
