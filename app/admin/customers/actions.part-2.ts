@@ -791,7 +791,8 @@ export async function createCustomerGraph(
   }
   // Production is a facility of its own, so an offer never crosses over. The partner API refuses the same mix.
   const offerDirection = offer ? offer.energy_direction ?? "consumption" : null;
-  if (offerDirection && ["consumption", "production"].includes(params.siteType ?? "") && offerDirection !== params.siteType) {
+  // The point of a "mixed" site is saved as consumption, so a production offer needs a site of its own type.
+  if (offerDirection && (offerDirection === "production") !== (params.siteType === "production")) {
     throw new Error("Anläggningens typ stämmer inte med det valda avtalet. Välj ett avtal för samma typ av el.");
   }
   // Without an offer the facility type is the only thing that tells the direction.

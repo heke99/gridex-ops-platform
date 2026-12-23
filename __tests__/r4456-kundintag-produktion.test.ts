@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const A = 'company-a', B = 'company-b'
-const io = vi.hoisted(() => ({ open: new Set<unknown>(), commands: [] as Array<{ company_id: string; contract: Record<string, unknown> | null }> }))
+const io = vi.hoisted(() => ({ open: new Set<unknown>(), commands: [] as Array<{ company_id: string; contract: Record<string, unknown> | null; metering_point?: unknown }> }))
 /** No customer is registered yet, so every lookup is empty. */
 const empty = vi.hoisted(() => () => { const query: Record<string, unknown> = new Proxy({}, { get: (_target, key) => key === 'then' ? (resolve: (value: unknown) => void) => resolve({ data: [], error: null }) : () => query }); return query })
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: empty, rpc: async (name: string, args: Record<string, unknown>) => {
@@ -41,7 +41,7 @@ describe('a customer specific contract for a production facility', () => {
   it('is refused with its own reason when the offer is for the other kind of facility, whether production is on or off', async () => {
     for (const open of [false, true]) {
       if (open) io.open.add(A)
-      for (const [offer, siteType] of [['consumption', 'production'], ['production', 'consumption']]) {
+      for (const [offer, siteType] of [['consumption', 'production'], ['production', 'consumption'], ['production', 'mixed'], ['production', undefined]]) {
         await expect(intake({ contractOfferId: offer, siteType })).rejects.toThrow('Anläggningens typ stämmer inte med det valda avtalet')
       }
     }
@@ -49,6 +49,7 @@ describe('a customer specific contract for a production facility', () => {
     expect(io.commands).toEqual([])
     await expect(intake({ contractOfferId: 'consumption', siteType: 'consumption' })).rejects.toThrow('command captured')
     await expect(intake({ contractOfferId: 'production', siteType: 'production' })).rejects.toThrow('command captured')
-    expect(io.commands.map(command => command.contract?.energy_direction)).toEqual([undefined, 'production'])
+    await expect(intake({ contractOfferId: 'consumption', siteType: 'mixed', meterPointId: '735999900000000017' })).rejects.toThrow('command captured'); expect(io.commands.at(-1)!.metering_point).toMatchObject({ measurement_type: 'consumption' })
+    expect(io.commands.map(command => command.contract?.energy_direction)).toEqual([undefined, 'production', undefined])
   })
 })
