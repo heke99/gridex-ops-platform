@@ -26,6 +26,7 @@ vi.mock('@/lib/customers/dataTasks', () => ({ createCustomerDataTask: ports.task
 import { prepareAndQueueServicePermissionZ13, prepareAndQueueServicePermissionZ18 } from '@/lib/ediel/flows/prodatServicePermission'
 import { loadRecoveryReportingValidationContext } from '@/lib/ediel/recovery/reportingContext'
 import { executeEdielServiceAdministration } from '@/lib/ediel/services/administration'
+import { gridOwnerStateText, readHistoryPermissionStates } from '@/lib/ediel/services/closeHistoryPermission'
 import { prepareManualServicePermission } from '@/lib/ediel/services/manualPermission'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
@@ -789,9 +790,15 @@ describe('ett Z13VH stängs för hand när Z15VH uteblir', () => {
   it('väntar på svar: stängs, men en ny begäran väntar fortfarande till dag 22', async () => {
     const own = { customer: await customer(), points: place() }, first = await history(own, 'waiting'), again = await mission({ ...own, ...HISTORY })
     expect(await close(first.permission)).toMatchObject({ status: 'closed_locally' })
+    const state = async () => (await readHistoryPermissionStates(A.company, [first.permission])).get(first.permission)!
+    expect(await state()).toMatchObject({ closure: { awaitingAnswer: true }, approved: false })
+    expect(gridOwnerStateText(await state())).toBe('Nätföretagets tillstånd är inte avslutat.')
     expect(await requestZ13(again)).toEqual({ ...held('z13_repeat_within_21_days'), earliestRepeatDate: '2027-01-13' })
     at('2027-01-13T09:00:00Z')
     await queued(requestZ13(again))
+    // Godkänner nätföretaget efter stängningen ska det synas.
+    await approve(first, { start: HISTORY.start, end: HISTORY.end })
+    expect(gridOwnerStateText(await state())).toBe('Nätföretaget har godkänt begäran efter stängningen. Nätföretagets tillstånd är inte avslutat.')
   })
   it('omkörning: samma svar, en rad och en logg, första orsaken står kvar', async () => {
     const m = await history({ customer: await customer(), points: place() })
@@ -857,7 +864,7 @@ describe('ett Z13VH stängs för hand när Z15VH uteblir', () => {
     const { data } = await rpc('ediel_service_permission_manual_context_v1', { p_company_id: A.company, p_actor_user_id: A.actor, p_customer_id: own.customer, p_selection: { assignmentId: first.assignment, permissionId: first.permission, expectedVersion: 1, code: 'Z13' } })
     expect(data).toMatchObject(held(CLOSED))
     expect(await query(`select title,description from customer_operation_tasks where metadata->>'serviceCommandRequestId'=$1`, [(data as { requestId: string }).requestId]))
-      .toEqual([{ title: 'Tillståndet är stängt hos er', description: expect.stringMatching(/Registrera ett nytt uppdrag.*nätföretagets tillstånd är inte avslutat/) }])
+      .toEqual([{ title: 'Tillståndet är stängt hos er', description: expect.stringMatching(/Registrera ett nytt uppdrag.*avslutar inte nätföretagets tillstånd/) }])
   })
   it('en rättelse av en stängd och nekad begäran lämnar oss inte', async () => {
     const m = await history({ customer: await customer(), points: place() }, 'waiting')
@@ -891,7 +898,7 @@ describe('ett Z13VH stängs för hand när Z15VH uteblir', () => {
       expect(own2.permissionId).not.toBe(first.permission)
       const text = await task({ ...other, permission: own2.permissionId }, own.customer)
       expect(text).toContain('kan inte användas för det här uppdraget, eftersom ändamålet är ett annat')
-      if (mode === 'VH') expect(text).toContain('Kommer inget Z15VH kan ni stänga tillståndet')
+      if (mode === 'VH') expect(text).toMatch(/Kommer inget Z15VH kan ni stänga tillståndet.*har den förra begäran inte besvarats tidigast dag 22/)
       else expect(text).not.toContain('Z15VH')
     })
     it('samma ändamål: texten säger inget om ändamålet', async () => {

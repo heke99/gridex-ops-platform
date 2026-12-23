@@ -532,23 +532,32 @@ it('finite Z14VH opens its history job and same-chain Z15VH closes it without en
 })
 
 // NY.42, NY.45: a handler closes the Z13VH permission on our side. Two real database sessions race;
-// whichever comes first, Z15VH is applied, answered and linked exactly once.
-it.each(['closure first','both at once'])('Z15VH and a local closure of the same history permission: %s',async order=>{
+// whichever comes first, Z15VH is applied, answered and linked exactly once. A Z15VH that is already received
+// but not applied always stops the closure.
+it.each(['closure first','received first','both at once','reception at once'])('Z15VH and a local closure of the same history permission: %s',async order=>{
  const p=await pendingVH({start:'2026-01-01T00:00:00Z',end:'2026-06-01T00:00:00Z'}),{f}=p
  const close=()=>closeHistoryPermissionLocally({companyId:f.ids.company,actorUserId:f.ids.actor,permissionId:p.permissionId,reason:'Synthetic: no Z15VH has come.'})
  const opening=await receive(f,z14vh(p),'Z14',VH_PROFILE);await processed(f,opening)
  const opened=historyRows(p.permissionId),before=market(f,p.permissionId)
+ const early=order==='closure first'?await close():null,racing=order==='reception at once'?close():null
  const closing=await receive(f,z15vh(p),'Z15','PRODAT:Z15:VH:26.A:r3')
  let results:Awaited<ReturnType<typeof close>>[]
  if(order==='closure first'){
-  results=[await close()]
+  results=[early!]
   expect(results[0]).toMatchObject({status:'closed_locally',alreadyClosed:false})
   expect(market(f,p.permissionId)).toEqual(before);expect(historyRows(p.permissionId)).toEqual(opened)
   await processed(f,closing)
+ }else if(order==='received first'){
+  results=[await close()]
+  expect(results[0]).toMatchObject({status:'held',missing:['history_delivery_end_unhandled']})
+  await processed(f,closing)
+ }else if(racing){
+  results=[await racing];await processed(f,closing)
  }else results=(await Promise.all([processed(f,closing).then(()=>null),close(),close()])).filter(result=>result!==null)
  const stored=sql<{closures:number;audits:number}>(`SELECT jsonb_build_object('closures',(SELECT count(*) FROM public.ediel_history_permission_local_closures WHERE permission_id=${lit(p.permissionId)}),'audits',(SELECT count(*) FROM public.audit_logs WHERE action='ediel_history_permission_closed_locally' AND entity_id=${lit(p.permissionId)}))`)
  const closed=results.filter(result=>result.status==='closed_locally')
- for(const result of results)if(result.status==='held')expect(result.missing).toEqual(['history_delivery_end_received'])
+ for(const result of results)if(result.status==='held')expect(['history_delivery_end_received','history_delivery_end_unhandled']).toContain(result.missing[0])
+ if(order==='received first'||order==='both at once')expect(closed).toEqual([])
  expect(closed.filter(result=>!result.alreadyClosed)).toHaveLength(closed.length?1:0)
  expect(stored).toEqual({closures:closed.length?1:0,audits:closed.length?1:0})
  await ownAcks(f,closing,p.profile)
@@ -556,6 +565,9 @@ it.each(['closure first','both at once'])('Z15VH and a local closure of the same
  expect(after.jobs[0]).toMatchObject({state:'historical_delivery_closed'});expect(after.closures).toHaveLength(1);expect(after.objects).toEqual(opened.objects)
  expect(market(f,p.permissionId).permission).toMatchObject({status:'ended',inbound_z15_message_id:closing.id})
  await processed(f,closing);expect(historyRows(p.permissionId)).toEqual(after);expect(positiveAperaks(f,closing)).toBe(1)
+ // The closure reads the scope of our own answer by the position of the object in the original. The real answer stores exactly that.
+ expect(sql(`SELECT jsonb_agg(jsonb_build_object('kind',r.scope_kind,'own',r.scope_reference=gridex_received_sources.permission_partition_wire_v1(m.raw_payload)#>>'{objects,0,firstLineIndex}','hash',r.source_payload_sha256=encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex')))
+  FROM gridex_ediel_ack_guide.outbound_prodat_scopes r JOIN public.ediel_messages m ON m.id=r.source_message_id WHERE m.id=${lit(closing.id)}`)).toEqual([{kind:'object',own:true,hash:true}])
 })
 
 // The actual signed request is bounded. Omitting its own reply end is a

@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
-import { tenantSelect } from '@/lib/supabase/tenantQuery'
 
 /** NY.42, NY.45: Z15VH uteblir och en handläggare stänger Z13VH hos oss. Inget meddelande skickas och
  * nätföretagets tillstånd ändras inte. Behörighet, bolag och läge prövas i databasen. */
@@ -11,6 +10,7 @@ const REFUSED: Record<string, string> = {
   history_permission_required: 'Bara ett tillstånd för historiska mätvärden kan stängas här.',
   history_permission_not_open: 'Tillståndet är varken öppet eller godkänt, så det finns inget att stänga.',
   history_request_not_sent: 'Begäran har inte skickats ännu, så det finns inget slutbesked att vänta på.',
+  history_delivery_end_unhandled: 'Ett slutbesked från nätföretaget har kommit men är inte infört. Hantera det mottagna meddelandet först.',
   history_delivery_end_received: 'Nätföretagets slutbesked har redan kommit, så tillståndet behöver inte stängas för hand.',
 }
 
@@ -28,13 +28,26 @@ export async function closeHistoryPermissionLocally(input: { companyId: string; 
   return { ...data, message: CLOSED_LOCALLY_TEXT }
 }
 
-export type HistoryPermissionClosure = { permission_id: string; reason: string; closed_at: string }
-/** Stängningarna för tillstånden på sidan, bara det egna bolagets. */
-export async function readHistoryPermissionClosures(companyId: string, permissionIds: readonly string[]): Promise<Map<string, HistoryPermissionClosure>> {
+const historyPermissionState = z.object({
+  permissionId: z.string().uuid(),
+  closure: z.object({ reason: z.string(), closedAt: z.string(), awaitingAnswer: z.boolean() }).nullable(),
+  approved: z.boolean(), ended: z.boolean(), partlyEnded: z.boolean(),
+  unhandledEnds: z.array(z.object({ messageId: z.string().uuid(), receivedAt: z.string() })),
+})
+export type HistoryPermissionState = z.infer<typeof historyPermissionState>
+/** Stängningar, nätföretagets besked och ohanterade slutbesked för tillstånden på sidan, bara det egna bolagets. */
+export async function readHistoryPermissionStates(companyId: string, permissionIds: readonly string[]): Promise<Map<string, HistoryPermissionState>> {
   if (!permissionIds.length) return new Map()
-  const { data, error } = await tenantSelect(companyId, 'ediel_history_permission_local_closures', 'permission_id,reason,closed_at').in('permission_id', [...permissionIds])
+  const { data, error } = await supabaseService.rpc('ediel_history_permission_states_v1', { p_company_id: companyId, p_permission_ids: [...permissionIds] })
   if (error) throw error
-  return new Map((data as unknown as HistoryPermissionClosure[]).map(row => [row.permission_id, row]))
+  return new Map(z.array(historyPermissionState).parse(data).map(state => [state.permissionId, state]))
+}
+
+/** Vad nätföretaget har gjort med ett tillstånd som är stängt hos oss. */
+export function gridOwnerStateText(state: HistoryPermissionState): string {
+  if (state.ended) return 'Nätföretaget har avslutat tillståndet.'
+  const approval = state.closure?.awaitingAnswer && state.approved ? 'Nätföretaget har godkänt begäran efter stängningen. ' : ''
+  return approval + (state.partlyEnded ? 'Nätföretaget har avslutat tillståndet för några av anläggningarna.' : 'Nätföretagets tillstånd är inte avslutat.')
 }
 
 /** Knappen visas för ett Z13VH som kan vara öppet eller godkänt. Databasen avgör om det får stängas. */

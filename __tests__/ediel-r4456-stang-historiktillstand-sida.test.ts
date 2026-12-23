@@ -4,8 +4,8 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const COMPANY = 'c2200000-0000-4000-8000-000000000001', ACTOR = 'c2200000-0000-4000-8000-000000000002', PERMISSION = 'c2200000-0000-4000-8000-000000000003'
-const io = vi.hoisted(() => ({ permissions: [] as string[], row: {} as Record<string, unknown>, closures: [] as Record<string, unknown>[], readFails: false, rpc: vi.fn(), access: vi.fn(), read: vi.fn() }))
+const COMPANY = 'c2200000-0000-4000-8000-000000000001', ACTOR = 'c2200000-0000-4000-8000-000000000002', PERMISSION = 'c2200000-0000-4000-8000-000000000003', MESSAGE = 'c2200000-0000-4000-8000-000000000004'
+const io = vi.hoisted(() => ({ permissions: [] as string[], row: {} as Record<string, unknown>, state: {} as Record<string, unknown>, readFails: false, rpc: vi.fn(), access: vi.fn() }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }))
 vi.mock('next/navigation', () => ({ redirect: (path: string) => { throw new Error(`REDIRECT ${decodeURIComponent(path)}`) } }))
@@ -20,7 +20,6 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
   rpc: async () => ({ data: { authorized: true, user_id: ACTOR, selected_company_id: COMPANY, roles: [], permissions: io.permissions, is_platform_admin: false }, error: null }),
 }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
-vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: io.read }))
 vi.mock('@/lib/ediel/services/manualPermissionOptions', () => ({ readManualServicePermissionOptions: async () => [] }))
 vi.mock('@/lib/ediel/operations/processNextAction', () => ({ readEdielProcessNextActions: async () => new Map() }))
 vi.mock('@/lib/onboarding/infoRequests', () => ({
@@ -40,10 +39,10 @@ beforeEach(() => {
   vi.clearAllMocks()
   io.permissions = ['customers.read', 'customers.write', 'metering.write']
   io.row = { id: PERMISSION, customer_id: 'customer', status: 'active', permission_scope: 'VH' }
-  io.closures = []
+  io.state = { permissionId: PERMISSION, closure: null, approved: true, ended: false, partlyEnded: false, unhandledEnds: [] }
   io.readFails = false
   io.access.mockResolvedValue({ userId: ACTOR, companyId: COMPANY })
-  io.read.mockImplementation(() => ({ in: async () => io.readFails ? { data: null, error: new Error('läsfel') } : { data: io.closures, error: null } }))
+  io.rpc.mockImplementation(async () => io.readFails ? { data: null, error: new Error('läsfel') } : { data: [io.state], error: null })
 })
 
 describe('sidan', () => {
@@ -52,21 +51,48 @@ describe('sidan', () => {
     expect(html).toContain(BUTTON)
     expect(html).toMatch(/<textarea[^>]*name="reason"[^>]*required/)
     expect(html).toContain('Tillståndet stängs bara hos er. Inget meddelande skickas och nätföretagets tillstånd avslutas inte.')
-    expect(io.read).toHaveBeenCalledWith(COMPANY, 'ediel_history_permission_local_closures', expect.any(String))
+    expect(html).toContain('Stängningen går inte att ångra.')
+    expect(html).toContain('Skriv inga personuppgifter.')
+    expect(html).toContain('måste ni registrera ett nytt uppdrag. Har nätföretaget inte svarat på den förra begäran kan den nya skickas tidigast dag 22.')
+    expect(html).not.toContain('stängs hela tillståndet')
+    expect(io.rpc).toHaveBeenCalledWith('ediel_history_permission_states_v1', { p_company_id: COMPANY, p_permission_ids: [PERMISSION] })
   })
   it.each([
     ['tillståndet gäller löpande värden', () => { io.row.permission_scope = 'V' }],
     ['tillståndet är avslutat', () => { io.row.status = 'ended' }],
     ['handläggaren saknar behörighet', () => { io.permissions = ['customers.read', 'customers.write'] }],
-    ['stängningarna inte går att läsa', () => { io.readFails = true }],
+    ['läget inte går att läsa', () => { io.readFails = true }],
   ])('visar inget formulär när %s', async (_name, change) => {
     change()
     expect(await page()).not.toContain(BUTTON)
   })
-  it('ett stängt tillstånd visar när och varför, utan formulär', async () => {
-    io.closures = [{ permission_id: PERMISSION, reason: 'Inget svar.', closed_at: '2026-12-22T09:00:00Z' }]
+  it('några anläggningar har fått slutbesked: säger att hela tillståndet stängs', async () => {
+    io.state.partlyEnded = true
     const html = await page()
-    expect(html).toMatch(/Stängt hos er .*2026.*: Inget svar\. Nätföretagets tillstånd är inte avslutat\./)
+    expect(html).toContain('Nätföretaget har lämnat slutbesked för några av anläggningarna. Stänger ni nu stängs hela tillståndet hos er, för alla anläggningar.')
+    expect(html).toContain(BUTTON)
+  })
+  it.each([['med', ['customers.read', 'metering.write']], ['utan', ['customers.read']]])('ett mottaget slutbesked som inte är infört visas i stället för formuläret, %s rätt att stänga', async (_name, permissions) => {
+    io.permissions = permissions
+    io.state.unhandledEnds = [{ messageId: MESSAGE, receivedAt: '2026-12-21T09:00:00Z' }]
+    const html = await page()
+    expect(html).toMatch(/Ett slutbesked från nätföretaget kom .*2026.* men är inte infört\. Hantera det mottagna meddelandet innan tillståndet kan stängas\./)
+    expect(html).toContain(`href="/admin/ediel/messages/${MESSAGE}"`)
+    expect(html).not.toContain(BUTTON)
+  })
+  const OPEN = 'Nätföretagets tillstånd är inte avslutat.'
+  it.each<[string, Record<string, unknown>, string, boolean]>([
+    ['inget mer har hänt', {}, OPEN, true],
+    ['begäran var obesvarad och är det fortfarande', { awaitingAnswer: true, approved: false }, OPEN, true],
+    ['nätföretaget har godkänt efter stängningen', { awaitingAnswer: true }, `Nätföretaget har godkänt begäran efter stängningen. ${OPEN}`, true],
+    ['slutbeskedet har kommit efteråt', { ended: true, approved: false }, 'Nätföretaget har avslutat tillståndet.', false],
+    ['slutbeskedet gäller några av anläggningarna', { partlyEnded: true }, 'Nätföretaget har avslutat tillståndet för några av anläggningarna.', false],
+  ])('ett stängt tillstånd visar när och varför, utan formulär: %s', async (_name, { awaitingAnswer = false, ...own }, text, open) => {
+    Object.assign(io.state, own, { closure: { reason: 'Inget svar.', closedAt: '2026-12-22T09:00:00Z', awaitingAnswer } })
+    const html = await page()
+    expect(html).toMatch(/Stängt hos er .*2026.*: Inget svar\. /)
+    expect(html).toContain(`Inget svar. ${text}`)
+    expect(html.includes(OPEN)).toBe(open)
     expect(html).not.toContain(BUTTON)
   })
 })
@@ -86,6 +112,8 @@ describe('åtgärden', () => {
   it('ett nej från databasen visas som ett fel med skälet', async () => {
     io.rpc.mockResolvedValue({ data: { status: 'held', missing: ['history_delivery_end_received'] }, error: null })
     await expect(submit('Inget svar.')).rejects.toThrow(/error=Nätföretagets slutbesked har redan kommit/)
+    io.rpc.mockResolvedValue({ data: { status: 'held', missing: ['history_delivery_end_unhandled'] }, error: null })
+    await expect(submit('Inget svar.')).rejects.toThrow(/error=.*har kommit men är inte infört\. Hantera det mottagna meddelandet först/)
     io.rpc.mockResolvedValue({ data: null, error: new Error('ediel_service_manual_permission_not_owned') })
     await expect(submit('Inget svar.')).rejects.toThrow(/error=Tillståndet kunde inte stängas/)
   })
