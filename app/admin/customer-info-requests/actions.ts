@@ -7,6 +7,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAdminActionAccess } from "@/lib/admin/guards";
 import { requireOperationalCompanyId } from "@/lib/tenant/scope";
 import { parseManualServiceAssignmentSelection } from '@/lib/ediel/services/manualPermission';
+import { closeHistoryPermissionFields, closeHistoryPermissionLocally } from '@/lib/ediel/services/closeHistoryPermission';
 import {
   createAuthorizationScope,
   createCustomerInfoRequest,
@@ -180,6 +181,32 @@ export async function queueMeteringPermissionZ13Action(formData: FormData) {
   revalidatePath("/admin/customer-info-requests");
   revalidatePath("/admin/metering");
   revalidatePath("/admin/outbound");
+}
+
+/** NY.45: stänger ett Z13VH hos oss när Z15VH uteblir. Inget skickas till nätföretaget. */
+export async function closeHistoryPermissionAction(formData: FormData) {
+  const actor = await currentActor(customerInfoRequestActionAccess.closeHistoryPermission);
+  const permissionId = closeHistoryPermissionFields.permissionId.safeParse(text(formData, "permission_id"));
+  const reason = closeHistoryPermissionFields.reason.safeParse(text(formData, "reason"));
+  if (!permissionId.success) throw new Error("Tillståndet kunde inte identifieras. Ladda om sidan och försök igen.");
+
+  let notice = `error=${encodeURIComponent("Skriv varför tillståndet stängs, med minst 3 och högst 1000 tecken.")}`;
+  if (reason.success) {
+    try {
+      const result = await closeHistoryPermissionLocally({
+        companyId: actor.companyId,
+        actorUserId: actor.userId,
+        permissionId: permissionId.data,
+        reason: reason.data,
+      });
+      notice = `${result.status === "held" ? "error" : "success"}=${encodeURIComponent(result.message)}`;
+    } catch {
+      notice = `error=${encodeURIComponent("Tillståndet kunde inte stängas. Kontrollera att du har behörighet och försök igen.")}`;
+    }
+  }
+
+  revalidatePath("/admin/customer-info-requests");
+  redirect(`/admin/customer-info-requests?${notice}`);
 }
 
 export async function applyZ14SnapshotAction(formData: FormData) {

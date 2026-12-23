@@ -153,6 +153,8 @@ export default async function probe({db,id,incoming,permission}){
   '@/lib/supabase/tenantQuery':moduleConsumers('lib/supabase/tenantQuery.ts',tenantBindings),
   // Steg 11: Z18-uppgiften skapas bara när ett uppdrag avslutas med market_termination_required; det sker inte här.
   './cancelledPermissionRequest':{cancelledPermissionRequestNotice:()=>{throw Error('unexpected cancelled permission request')}},
+  // NY.45: stängningen av ett Z13VH hos oss är ett eget kommando som inte ingår här. Schemat behöver fälten.
+  './closeHistoryPermission':{closeHistoryPermissionFields:{},closeHistoryPermissionLocally:()=>{throw Error('unexpected history permission closure')}},
   './z18Trigger':{createZ18TerminationTask:()=>{throw Error('unexpected Z18 termination task')}},
   // M-06: ombearbetning av hållna DGI-E66 efter uppdragsbeslut. SC-016 har inga hållna E66;
   // porten är ett avgränsat nej-svar som inte ändrar kommandots utfall.
