@@ -16,7 +16,9 @@ import {
   saveEdielMessageRuleAction,
 } from "@/app/admin/ediel/settings/actions";
 import AlarmMailSettings from "@/app/admin/ediel/settings/AlarmMailSettings";
+import WrongRecipientErasureSettings from "@/app/admin/ediel/settings/WrongRecipientErasureSettings";
 import { readAlarmMailStatus } from "@/lib/ediel/operations/alarmMail";
+import { readWrongRecipientErasureSetting } from "@/lib/ediel/operations/wrongRecipientErasure";
 import type {
   EdielActorSettingsRow,
   EdielMessageRuleRow,
@@ -205,7 +207,7 @@ export default async function AdminEdielSettingsPage({
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 } = {}) {
   const context = await requirePlatformAdminAccess();
-  const alarmMailFeedback = (await searchParams)?.alarmMail;
+  const { alarmMail: alarmMailFeedback, felMottagare: erasureFeedback } = (await searchParams) ?? {};
   const isPlatformAdmin = isPlatformAdminContext(context);
   const companyScope = await getOperationalCompanyScope(context.userId);
 
@@ -225,8 +227,9 @@ export default async function AdminEdielSettingsPage({
     );
   }
 
-  const [alarmMail, companiesResult, actorSettingsResult, messageRulesResult] = await Promise.all([
+  const [alarmMail, erasureSetting, companiesResult, actorSettingsResult, messageRulesResult] = await Promise.all([
     readAlarmMailStatus().catch(() => null),
+    readWrongRecipientErasureSetting().catch(() => null),
     supabase.from("companies").select("id,name").eq("status", "active").order("name", { ascending: true }).limit(1000),
     actorSettingsQuery
       .order("environment", { ascending: true })
@@ -381,6 +384,11 @@ export default async function AdminEdielSettingsPage({
         status={alarmMail}
         companies={(companiesResult.data ?? []) as Array<{ id: string; name: string }>}
         feedback={typeof alarmMailFeedback === "string" ? alarmMailFeedback : null}
+      />
+
+      <WrongRecipientErasureSettings
+        setting={erasureSetting}
+        feedback={typeof erasureFeedback === "string" ? erasureFeedback : null}
       />
 
       <section className="grid gap-4 md:grid-cols-3 xl:grid-cols-6">
