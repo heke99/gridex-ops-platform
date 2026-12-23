@@ -636,6 +636,7 @@
     "20261226700000_registered_supply_basis.sql": "d8b761feda13fe2c408a1593d400b61419174d3bda68905f89c257e0a16562df",
     "20261226800000_switch_t24_from_messages.sql": "4776df86ff595c9fec51a73af275bd56636d4d19119241ebcab690165fba8192",
     "20261227100000_supplier_termination_same_day.sql": "66d507af540e29f50c6cbfac9c3df1aca380f64bd83052dbae05a6c7b3bff78a",
-    "20261230000000_correct_customer_sources.sql": "dbbad91d40c3b7bcb6a3d4d5968999a69eea1a3ad5e3e0609da743da4308bbe9"
+    "20261230000000_correct_customer_sources.sql": "dbbad91d40c3b7bcb6a3d4d5968999a69eea1a3ad5e3e0609da743da4308bbe9",
+    "20261230500000_future_customer_declaration_start.sql": "411cfb583e1f9e4a4f0eee2781c55ab86c3edf941e1fb2b8de0ae5adab7112d7"
   }
 }
