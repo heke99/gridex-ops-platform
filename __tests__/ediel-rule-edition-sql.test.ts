@@ -5,7 +5,8 @@
 // Tabellen är oföränderlig och kan inte skrivas av klientroller.
 // Begränsning: PGlite är inte Supabase. Rollerna anon/authenticated/service_role
 // skapas här (service_role med BYPASSRLS som i Supabase). Ingen JWT eller PostgREST.
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { PGlite } from '@electric-sql/pglite'
@@ -36,6 +37,8 @@ const generator = require('../scripts/generate-ediel-rule-edition-sql.cjs') as {
   checkPublished: (root: string) => string[]
   buildEdition: (root: string) => { editionHash: string; editionDataHash: string; regler: Record<string, unknown> }
   renderBlock: (edition: unknown) => string
+  publish: (root: string, target: string) => unknown
+  PLACEHOLDER: string
 }
 const MIGRATIONS = [
   '20261208610000_ediel_rule_editions.sql',
@@ -50,6 +53,7 @@ const MIGRATIONS = [
   '20261221200001_ediel_rule_edition_t26_anchor.sql',
   '20261223700300_ediel_rule_edition_z13s_repeat.sql',
   '20261226410000_ediel_rule_edition_agt_retest_window.sql',
+  '20261230700000_ediel_rule_edition_termination_notice.sql',
 ]
 // Antal publicerade utgåvor: alla migreringar i listan utom den som skapar schemat.
 const PUBLICERADE = MIGRATIONS.length - 1
@@ -128,6 +132,22 @@ describe('utgåvan i migreringarna', { timeout: 60_000 }, () => {
   it('den senast publicerade utgåvan är lika med registrets (--check)', () => {
     expect(generator.checkPublished(root)).toEqual([])
     expect(currentEdition).toMatchObject({ editionHash: editionHash(), editionDataHash: editionDataHash() })
+  })
+
+  it('samma data med ändrad källtext läggs som en ny rad, men samma utgåva publiceras aldrig två gånger', async () => {
+    const rows = await db.query<{ edition_data_hash: string; edition_hash: string }>('select edition_data_hash, edition_hash from gridex_ediel_rules.editions order by ordinal desc limit 2')
+    expect(rows.rows[0]).toEqual({ edition_data_hash: editionDataHash(), edition_hash: editionHash() })
+    expect(rows.rows[1].edition_data_hash).toBe(editionDataHash())
+    expect(rows.rows[1].edition_hash).not.toBe(editionHash())
+    const folder = mkdtempSync(path.join(tmpdir(), 'regelutgava-'))
+    const target = path.join(folder, 'ny.sql')
+    writeFileSync(target, generator.PLACEHOLDER)
+    try {
+      expect(() => generator.publish(root, target)).toThrow(/redan publicerad/)
+      expect(readFileSync(target, 'utf8')).toBe(generator.PLACEHOLDER)
+    } finally {
+      rmSync(folder, { recursive: true })
+    }
   })
 
   it('databasens gällande utgåva har registrets datahash och källhash', async () => {
