@@ -1,16 +1,13 @@
 {
- "sha": "dde0af54a46b0a582ae8ec87706ab80a704f5ebd",
- "shards": 6,
+ "sha": "cbeb6f59cd141321984cf26ff779df2c25a18879",
+ "shards": 7,
  "typecheck": true,
  "files": [
-  "__tests__/r443-value-vocabulary-guard.test.ts"
+  "__tests__/r4456-negativt-svar-efter-z04.test.ts",
+  "__tests__/r4456-ny-z01-efter-avvisning.test.ts",
+  "__tests__/r4456-z01-negativt-svar.test.ts"
  ],
  "native": [
-  "scripts/ediel-at-z04d-production-native.test.ts",
-  "scripts/ediel-at-z06f-supplier-acceptance-native.test.ts",
-  "scripts/ediel-at-z06g-supplier-acceptance-native.test.ts",
-  "scripts/ediel-at-z10m-supplier-acceptance-native.test.ts",
-  "scripts/ediel-at-z14vh-z15v-esco-native.test.ts",
-  "scripts/ediel-prodat-object-batch-current-source-native.test.ts"
+  "scripts/ediel-at-z03l-z03lk-supplier-native.test.ts"
  ]
 }
