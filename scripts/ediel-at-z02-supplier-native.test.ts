@@ -1250,6 +1250,9 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
       // D229 is conditioned by the actually accepted own Z01 C059, not a
       // fixture address or a detached policy. A fresh complete reply proves
       // this real source can qualify even when its incoming address changes.
+      // It has its own fixture: a second registration of the same mailbox address
+      // would make the sending mailbox of the replies below ambiguous.
+      const { f, original } = await sent(variant)
       const originalTokens = tokenizeEdifact(original.originalZ01.raw_payload!)
       const originalUd = originalTokens.segments.filter(s => s.tag === 'NAD' && segmentComposite(s, 1, originalTokens.una)[0] === 'UD')
       expect(originalUd).toHaveLength(1)
@@ -1311,6 +1314,39 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
     const beforeReplay = durableReplay(f, original)
     await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: received.id })
     expect(durableReplay(f, original)).toEqual(beforeReplay)
+  })
+
+  it.each([
+    ['316', 'UD', 'empty', "+'", true], ['316', 'UD', 'blank', "+ '", true], ['316', 'UD', 'blank with a tab', "+\t'", true], ['316', 'UD', 'of another country', "+NO'", true],
+    ['316', 'UD', 'right with a trailing blank', "+SE '", false], ['316', 'UD', 'of another country with a trailing blank', "+NO '", true], ['316', 'UD', 'missing after a postcode with a trailing blank', " '", true],
+    ['237', 'IT', 'missing', "'", true], ['237', 'IT', 'blank', "+ '", true], ['237', 'IT', 'released blank', "+? '", true], ['237', 'IT', 'of another country', "+NO'", true],
+    ['237', 'IT', 'right with a trailing blank', "+SE '", false], ['237', 'IT', 'of another country with a trailing blank', "+NO '", true], ['237', 'IT', 'right with a released blank', "+SE? '", false],
+    ['318', 'IV', 'blank', "+12345+ '", false], ['253', 'IV', 'blank', "+ '", false],
+  ] as const)('own Z02 with field %s (NAD+%s) %s is applied like a complete reply', async (field, party, _form, ending, noted) => {
+    const { f, original } = await sent(variant), complete = reply(f, original)
+    const segment = complete.match(new RegExp(`NAD\\+${party === 'IV' ? 'IT' : party}\\+[^']*\\+SE'`))?.[0]
+    expect(segment, complete).toBeDefined()
+    // A Z02 has no invoicee group of its own. One that is sent anyway may never stop it.
+    const rawPayload = party === 'IV'
+      ? complete.replace(segment!, `NAD+IV+199001011234::SVK++Payer+Street+City+${ending}${segment}`)
+        .replace(/'UNT\+(\d+)\+/, (_, count: string) => `'UNT+${Number(count) + 1}+`)
+      : complete.replace(segment!, segment!.replace(/\+SE'$/, ending))
+    expect(rawPayload).not.toBe(complete)
+    const sealed = frozen(original.originalZ01.id), nonActivation = supply(f)
+    const received = await receiveZ01SupplierReply(f, rawPayload)
+    const accepted = await acceptedPhysical(f, received)
+    if (noted) { expectGreyNote(accepted.issues, field); expectStoredGreyNote(received.message.validation_report, field) }
+    const applied = applications(f, original)
+    expect(applied).toHaveLength(1)
+    expect(applied[0]).toMatchObject({ source_message_id: received.id, company_id: f.companyId, source_payload_hash: hash(rawPayload),
+      originating_z01_message_id: original.originalZ01.id, request_id: original.requestId, object_id: f.external, metering_point_id: f.pointId })
+    expect(request(f, original)).toMatchObject({ status: 'ready_for_switch', response_ediel_message_id: received.id, metering_point_id: f.pointId })
+    // The installation country is only traced on the job; a different one never stops the reply.
+    expect(sql<unknown>(`SELECT result->'z02_payload_validation'->'installation_country' FROM public.customer_operation_jobs
+      WHERE company_id=${literal(f.companyId)} AND job_type='apply_inbound_grid_owner_response'
+        AND payload->>'ediel_message_id'=${literal(received.id)}`)).toBe(field !== '237' || ending.startsWith('+SE') ? 'SE' : ending.startsWith('+NO') ? 'NO' : null)
+    expect(supply(f)).toEqual(nonActivation); expect(frozen(original.originalZ01.id)).toEqual(sealed)
+    await physicalReplies(f, original, received)
   })
 
   it.each([
