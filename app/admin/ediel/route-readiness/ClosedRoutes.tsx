@@ -10,15 +10,15 @@ const LIMIT = 200
 
 function reasons(metadata: unknown): string[] {
   const blockers = metadata && typeof metadata === 'object' ? (metadata as Record<string, unknown>).production_readiness_blockers : null
-  if (!Array.isArray(blockers)) return []
-  return blockers.flatMap(blocker => blocker && typeof blocker === 'object' && typeof blocker.message === 'string' ? [blocker.message] : [])
+  const messages = !Array.isArray(blockers) ? [] : blockers.flatMap(blocker => blocker && typeof blocker === 'object' && typeof blocker.message === 'string' ? [blocker.message as string] : [])
+  return messages.length ? messages : ['Ingen orsak sparad.']
 }
 
 /** TR.11: production routes in use that are closed. The page itself requires a platform admin. */
 export async function ClosedRoutes() {
   const { data, error } = await supabaseService.from('ediel_route_profiles')
     .select('id,company_id,message_family,message_code,receiver_ediel_id,updated_at,metadata')
-    .eq('environment', 'production').eq('is_enabled', true).eq('is_active', true)
+    .eq('environment', 'production').or('is_enabled.is.null,is_enabled.eq.true').or('is_active.is.null,is_active.eq.true')
     .or('production_mode.eq.disabled,is_production_ready.eq.false')
     .order('updated_at', { ascending: false }).order('id').limit(LIMIT)
   const routes = (data ?? []) as ClosedRoute[]
@@ -37,7 +37,7 @@ export async function ClosedRoutes() {
         {routes.map(route => (
           <div key={route.id} className="rounded-xl border border-slate-200 bg-white p-3 text-sm">
             <div className="font-medium text-slate-950">
-              {(route.company_id && names.get(route.company_id)) || 'Okänt bolag'} · {route.message_family ?? '—'}/{route.message_code ?? '—'} · mottagare {route.receiver_ediel_id ?? '—'}
+              {(route.company_id && names.get(route.company_id)) || `Bolag ${route.company_id ?? 'saknas'}`} · {route.message_family ?? '—'}/{route.message_code ?? '—'} · mottagare {route.receiver_ediel_id ?? '—'}
             </div>
             <ul className="mt-1 text-xs text-slate-600">{reasons(route.metadata).map(reason => <li key={reason}>{reason}</li>)}</ul>
             <form action={approveRouteProfileProductionAction} className="mt-3">

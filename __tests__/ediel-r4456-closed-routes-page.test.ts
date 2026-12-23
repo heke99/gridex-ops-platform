@@ -17,7 +17,7 @@ vi.mock('@/lib/ediel/routeProfileProductionReadiness', () => ({ approveRouteProf
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string) {
   const rows = table === 'companies' ? [{ id: 'company-a', name: 'Bolag A' }, { id: 'company-b', name: 'Bolag B' }] : io.routes
   const query: Record<string, unknown> = {
-    insert: async (row: Record<string, unknown>) => { io.logs.push(row); return { error: io.failLog ? { code: 'XX000' } : null } },
+    insert: async (row: Record<string, unknown>) => { io.logs.push(row); return { error: io.failLog ? { code: 'PGRST204' } : null } },
     then: (resolve: (value: unknown) => unknown) => Promise.resolve(io.failRead ? { data: null, error: { code: 'XX000' } } : { data: rows, error: null }).then(resolve),
   }
   for (const name of ['select', 'eq', 'or', 'in', 'order', 'limit']) query[name] = (...args: unknown[]) => { io.filters.push([table, name, ...args]); return query }
@@ -48,13 +48,21 @@ it('shows each closed route with its own company and reason, and a button for th
   const [first, second] = (await page())!.split('<form').map((part, index, all) => part + (all[index + 1]?.split('</form>')[0] ?? ''))
   expect(first).toContain('Bolag A'); expect(first).toContain('Orsak A'); expect(first).toContain(`value="${routeId}"`)
   expect(first).not.toContain('Bolag B'); expect(second).toContain('Bolag B'); expect(second).toContain('Orsak B')
+  expect(second).toContain('value="10000000-0000-4000-8000-000000000002"'); expect(second.slice(second.indexOf('</form>'))).not.toContain(routeId)
   expect(io.filters).toContainEqual(['ediel_route_profiles', 'eq', 'environment', 'production'])
-  expect(io.filters).toContainEqual(['ediel_route_profiles', 'eq', 'is_enabled', true])
+  expect(io.filters).toContainEqual(['ediel_route_profiles', 'or', 'is_enabled.is.null,is_enabled.eq.true'])
+  expect(io.filters).toContainEqual(['ediel_route_profiles', 'or', 'is_active.is.null,is_active.eq.true'])
+  expect(io.filters).toContainEqual(['ediel_route_profiles', 'or', 'production_mode.eq.disabled,is_production_ready.eq.false'])
 })
 it('shows nothing without closed routes, and says so when they cannot be read', async () => {
   expect(await page()).toBeNull()
   io.failRead = true
   expect(await page()).toContain('kunde inte läsas')
+})
+it('shows the company id when the name is unknown, and that no reason was saved', async () => {
+  io.routes = [{ ...route(routeId, 'company-x', ''), metadata: {} }]
+  const html = await page()
+  expect(html).toContain('Bolag company-x'); expect(html).toContain('Ingen orsak sparad.')
 })
 it('approves as the platform admin and logs the route', async () => {
   expect(await approve()).toContain('code=route_profile_production_approved')

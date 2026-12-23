@@ -58,7 +58,8 @@ async function auditLaunchAction(input: {
       created_at: new Date().toISOString(),
     })
     .then((result) => {
-      if (result.error && !['42P01', '42703', 'PGRST204', 'PGRST205'].includes(result.error.code ?? '')) throw result.error
+      // An approval must be told when it was not logged, whatever the reason.
+      if (result.error && (input.entityType || !['42P01', '42703', 'PGRST204', 'PGRST205'].includes(result.error.code ?? ''))) throw result.error
     })
 }
 

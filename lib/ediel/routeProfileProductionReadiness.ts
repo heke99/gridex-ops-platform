@@ -1,5 +1,6 @@
 import { certificateMessageScopeBlocker } from '@/lib/ediel/certificateScope'
 import { evaluateProductionTransportSecurity } from '@/lib/ediel/config'
+import { resolveRouteTransportSecurityMode } from '@/lib/ediel/partyRegistry'
 import { supabaseService } from '@/lib/supabase/service'
 import { describeCertificate, resolveOutboundRecipientCertificate, routeReceiverSubaddress } from '@/lib/ediel/security/outboundRecipientCertificate'
 import type { EdielEnvironment } from '@/lib/ediel/types'
@@ -231,6 +232,9 @@ function productionLockStatus(profile: RouteProfileRow): string | null {
   return text(metadata(profile.metadata).production_send_lock_status)
 }
 
+const CHECK_ATTEMPTS = 5
+class RouteChangedDuringCheck extends Error {}
+
 async function applyRouteProfileUpdates(input: {
   profile: RouteProfileRow
   updates: JsonRecord
@@ -254,10 +258,23 @@ async function applyRouteProfileUpdates(input: {
   if (typeof input.profile.route_version === 'number') query = query.eq('route_version', input.profile.route_version)
   const { data, error } = await query.select('id')
   if (error) throw error
-  if (data?.length !== 1) throw new Error('route_profile_changed_during_check')
+  if (data?.length !== 1) throw new RouteChangedDuringCheck('route_profile_changed_during_check')
 }
 
+/** A check that met a change of the route is made again on the new row. An approval is not: the admin reads the page again. */
 export async function evaluateRouteProfileProductionReadiness(
+  input: RouteProfileProductionReadinessInput,
+): Promise<RouteProfileProductionReadinessResult> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await evaluateOnce(input)
+    } catch (error) {
+      if (input.approveProduction || attempt >= CHECK_ATTEMPTS || !(error instanceof RouteChangedDuringCheck)) throw error
+    }
+  }
+}
+
+async function evaluateOnce(
   input: RouteProfileProductionReadinessInput,
 ): Promise<RouteProfileProductionReadinessResult> {
   const profile = await loadRouteProfile(input.routeProfileId)
@@ -283,7 +300,11 @@ export async function evaluateRouteProfileProductionReadiness(
   const receiverId = receiverEdielId(profile, route)
   const receiverEmail = bestReceiverEmail(profile, route)
   const production = env === 'production'
-  const smimeRequired = production && lower(profile.encryption_mode) === 'smime' && profile.allow_unencrypted_production !== true
+  // Before an approval the mode that sending uses decides, and a plaintext permission counts only for PRODAT.
+  const agreedMode = resolveRouteTransportSecurityMode({ transportSecurityMode: text(profile.transport_security_mode), encryptionMode: text(profile.encryption_mode) })
+  const approvalNeedsSmime = input.approveProduction === true && ['required_encrypted', 'encrypted'].includes(agreedMode) &&
+    (profile.allow_unencrypted_production !== true || family !== 'PRODAT')
+  const smimeRequired = production && (approvalNeedsSmime || (lower(profile.encryption_mode) === 'smime' && profile.allow_unencrypted_production !== true))
 
   if (profile.is_enabled === false) addIssue(blockers, 'route_profile_disabled', 'Route profile är avstängd.')
   if (profile.is_active === false) addIssue(blockers, 'route_profile_inactive', 'Route profile är inte aktiv.')
@@ -297,7 +318,7 @@ export async function evaluateRouteProfileProductionReadiness(
   }
   // Approval requires what sending requires: S/MIME, except for the receipts. The certificate is checked below.
   if (production && input.approveProduction) {
-    const { issues } = evaluateProductionTransportSecurity({ messageFamily: family === 'UTILTS' && text(profile.message_code) === 'ERR' ? 'UTILTS-ERR' : family,
+    const { issues } = evaluateProductionTransportSecurity({ messageFamily: family === 'UTILTS' && text(profile.message_code) === 'ERR' ? 'UTILTS_ERR' : family,
       runtime: { ...profile, environment: 'production', allow_unencrypted_production: false } as never })
     for (const issue of issues) if (issue.key !== 'certificate_missing') addIssue(blockers, issue.key, issue.label)
   }
