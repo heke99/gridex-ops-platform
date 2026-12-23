@@ -103,6 +103,8 @@ beforeAll(async()=>{
  await seed('public.ediel_messages',{id:id(6),company_id:COMPANY,direction:'inbound',message_family:'PRODAT',message_code:'Z02',raw_payload:wire()})
  await db.exec('set session_replication_role=origin')
  rightsBefore=await rights()
+ // A live database checks every new function body; loading the schema turned that off.
+ await db.exec('set check_function_bodies=on')
  await db.exec(MIGRATION);await attach()
 },600_000)
 afterAll(async()=>{await db?.close()})

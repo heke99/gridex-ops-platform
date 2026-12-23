@@ -74,44 +74,47 @@ END$$;
 REVOKE ALL ON FUNCTION gridex_received_sources.z02_readable_wire_v1(text) FROM PUBLIC, anon, authenticated, service_role;
 
 -- Varje funktion ändras genom att text som ska finnas exakt en gång byts ut. Är den redan utbytt händer inget.
--- Resten av funktionen, ägaren och rättigheterna är orörda. Sist kontrolleras att varje funktion har det väntade innehållet.
+-- Resten av funktionen, ägaren och rättigheterna är orörda. Därefter kontrolleras att funktionen har det väntade innehållet.
 DO $z02_country$
-DECLARE part record; target record; definition text; places integer;
+DECLARE part record; target record; definition text; changed boolean; places integer;
 BEGIN
-  FOR part IN SELECT * FROM (VALUES
-    (1, 'public.gridex_gate_inbound_z02_required_payload()', $x$  v_ud_country text;
+  FOR target IN SELECT * FROM z02_country_functions LOOP
+    definition := pg_catalog.pg_get_functiondef(pg_catalog.to_regprocedure(target.signature));
+    changed := false;
+    FOR part IN SELECT * FROM (VALUES
+      ('public.gridex_gate_inbound_z02_required_payload()', $x$  v_ud_country text;
 $x$, $x$$x$),
-    (2, 'public.gridex_gate_inbound_z02_required_payload()', $x$    v_ud_country := public.gridex_edifact_nad_element(v_message.raw_payload, 'UD', 9);
+      ('public.gridex_gate_inbound_z02_required_payload()', $x$    v_ud_country := public.gridex_edifact_nad_element(v_message.raw_payload, 'UD', 9);
 $x$, $x$$x$),
-    (3, 'public.gridex_gate_inbound_z02_required_payload()', $x$ or v_ud_country is null$x$, $x$$x$),
-    (4, 'public.gridex_gate_inbound_z02_required_payload()', $x$(fält 227/228/231/232/316)$x$, $x$(fält 227/228/231/232)$x$),
-    (5, 'public.gridex_gate_inbound_z02_required_payload()', $x$    elsif v_it_country is not null and upper(btrim(v_it_country)) <> upper(btrim(coalesce(v_site.country,'SE'))) then
+      ('public.gridex_gate_inbound_z02_required_payload()', $x$ or v_ud_country is null$x$, $x$$x$),
+      ('public.gridex_gate_inbound_z02_required_payload()', $x$(fält 227/228/231/232/316)$x$, $x$(fält 227/228/231/232)$x$),
+      ('public.gridex_gate_inbound_z02_required_payload()', $x$    elsif v_it_country is not null and upper(btrim(v_it_country)) <> upper(btrim(coalesce(v_site.country,'SE'))) then
       v_reason_code := 'z02_installation_country_conflict'; v_reason_text := 'Z02 anläggningens land matchar inte originating site.';
 $x$, $x$$x$),
-    (6, 'public.gridex_gate_inbound_z02_required_payload()', $x$v_it_address,
+      ('public.gridex_gate_inbound_z02_required_payload()', $x$v_it_address,
     'evaluated_at'$x$, $x$v_it_address,
     'installation_country', v_it_country,
     'evaluated_at'$x$),
-    (7, 'public.gridex_gate_inbound_z02_required_payload()', $x$gridex_edifact_nad_element(v_message.raw_payload, 'IT', 9)$x$, $x$gridex_edifact_nad_element(gridex_received_sources.z02_readable_wire_v1(v_message.raw_payload), 'IT', 9)$x$),
-    (8, 'gridex_received_sources.z02_core_wire_v1(text)', $x$gridex_received_sources.closure_wire_tokens_v2(p_raw)$x$, $x$gridex_received_sources.closure_wire_tokens_v2(gridex_received_sources.z02_readable_wire_v1(p_raw))$x$),
-    (9, 'gridex_received_sources.z02_address_source_basis_v1(uuid,uuid)', $x$gridex_received_sources.closure_wire_tokens_v2(s.raw_payload)$x$, $x$gridex_received_sources.closure_wire_tokens_v2(gridex_received_sources.z02_readable_wire_v1(s.raw_payload))$x$),
-    (10, 'gridex_ediel_inbound_context.derive_before_received_err_response_v1(public.ediel_messages,timestamptz)', $x$gridex_utilts_binding.wire_tokens_v1(m.raw_payload)$x$, $x$gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(m.raw_payload))$x$),
-    (11, 'gridex_received_sources.validate_prodat_responses_v1(text,jsonb,jsonb)', $x$gridex_utilts_binding.wire_tokens_v1(raw)$x$, $x$gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(raw))$x$),
-    (12, 'gridex_received_sources.append_prodat_validation_v2(uuid,text,uuid,text,text,text)', $x$gridex_received_sources.closure_wire_tokens_v2(s.raw_payload)$x$, $x$gridex_received_sources.closure_wire_tokens_v2(gridex_received_sources.z02_readable_wire_v1(s.raw_payload))$x$),
-    (13, 'public.gridex_record_prodat_object_validation_v1(uuid,text,uuid,text,uuid,text)', $x$gridex_received_sources.closure_wire_tokens_v2(m.raw_payload)$x$, $x$gridex_received_sources.closure_wire_tokens_v2(gridex_received_sources.z02_readable_wire_v1(m.raw_payload))$x$),
-    (14, 'gridex_ack_authority.wire_v1(text)', $x$gridex_utilts_binding.wire_tokens_v1(p_raw)$x$, $x$gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(p_raw))$x$),
-    (15, 'gridex_ediel_ack_guide.validate_prodat_planned_v1(text,text,jsonb,jsonb)', $x$gridex_utilts_binding.wire_tokens_v1(p_source_raw)$x$, $x$gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(p_source_raw))$x$),
-    (16, 'gridex_ediel_ack_guide.prodat_outcomes_v1(text,text)', $x$gridex_utilts_binding.wire_tokens_v1(source_raw)$x$, $x$gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(source_raw))$x$),
-    (17, 'gridex_ediel_ack_guide.validate_before_registered_responses_v1(text,text,jsonb)', $x$gridex_utilts_binding.wire_tokens_v1(p_source_raw)$x$, $x$gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(p_source_raw))$x$),
-    (18, 'gridex_ediel_duplicate_responses.require_wire_v1(text,text,jsonb)', $x$gridex_received_sources.closure_wire_tokens_v2(source_raw)$x$, $x$gridex_received_sources.closure_wire_tokens_v2(gridex_received_sources.z02_readable_wire_v1(source_raw))$x$)
-  ) AS parts(place, signature, before_text, after_text) ORDER BY place LOOP
-    definition := pg_catalog.pg_get_functiondef(pg_catalog.to_regprocedure(part.signature));
-    places := (pg_catalog.length(definition) - pg_catalog.length(pg_catalog.replace(definition, part.before_text, ''))) / pg_catalog.length(part.before_text);
-    CONTINUE WHEN places = 0;
-    IF places <> 1 THEN RAISE EXCEPTION 'z02_country_text_not_unique: %', part.signature USING ERRCODE = '55000'; END IF;
-    EXECUTE pg_catalog.replace(definition, part.before_text, part.after_text);
-  END LOOP;
-  FOR target IN SELECT * FROM z02_country_functions LOOP
+      ('public.gridex_gate_inbound_z02_required_payload()', $x$gridex_edifact_nad_element(v_message.raw_payload, 'IT', 9)$x$, $x$gridex_edifact_nad_element(gridex_received_sources.z02_readable_wire_v1(v_message.raw_payload), 'IT', 9)$x$),
+      ('gridex_received_sources.z02_core_wire_v1(text)', $x$gridex_received_sources.closure_wire_tokens_v2(p_raw)$x$, $x$gridex_received_sources.closure_wire_tokens_v2(gridex_received_sources.z02_readable_wire_v1(p_raw))$x$),
+      ('gridex_received_sources.z02_address_source_basis_v1(uuid,uuid)', $x$gridex_received_sources.closure_wire_tokens_v2(s.raw_payload)$x$, $x$gridex_received_sources.closure_wire_tokens_v2(gridex_received_sources.z02_readable_wire_v1(s.raw_payload))$x$),
+      ('gridex_ediel_inbound_context.derive_before_received_err_response_v1(public.ediel_messages,timestamptz)', $x$gridex_utilts_binding.wire_tokens_v1(m.raw_payload)$x$, $x$gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(m.raw_payload))$x$),
+      ('gridex_received_sources.validate_prodat_responses_v1(text,jsonb,jsonb)', $x$gridex_utilts_binding.wire_tokens_v1(raw)$x$, $x$gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(raw))$x$),
+      ('gridex_received_sources.append_prodat_validation_v2(uuid,text,uuid,text,text,text)', $x$gridex_received_sources.closure_wire_tokens_v2(s.raw_payload)$x$, $x$gridex_received_sources.closure_wire_tokens_v2(gridex_received_sources.z02_readable_wire_v1(s.raw_payload))$x$),
+      ('public.gridex_record_prodat_object_validation_v1(uuid,text,uuid,text,uuid,text)', $x$gridex_received_sources.closure_wire_tokens_v2(m.raw_payload)$x$, $x$gridex_received_sources.closure_wire_tokens_v2(gridex_received_sources.z02_readable_wire_v1(m.raw_payload))$x$),
+      ('gridex_ack_authority.wire_v1(text)', $x$gridex_utilts_binding.wire_tokens_v1(p_raw)$x$, $x$gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(p_raw))$x$),
+      ('gridex_ediel_ack_guide.validate_prodat_planned_v1(text,text,jsonb,jsonb)', $x$gridex_utilts_binding.wire_tokens_v1(p_source_raw)$x$, $x$gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(p_source_raw))$x$),
+      ('gridex_ediel_ack_guide.prodat_outcomes_v1(text,text)', $x$gridex_utilts_binding.wire_tokens_v1(source_raw)$x$, $x$gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(source_raw))$x$),
+      ('gridex_ediel_ack_guide.validate_before_registered_responses_v1(text,text,jsonb)', $x$gridex_utilts_binding.wire_tokens_v1(p_source_raw)$x$, $x$gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(p_source_raw))$x$),
+      ('gridex_ediel_duplicate_responses.require_wire_v1(text,text,jsonb)', $x$gridex_received_sources.closure_wire_tokens_v2(source_raw)$x$, $x$gridex_received_sources.closure_wire_tokens_v2(gridex_received_sources.z02_readable_wire_v1(source_raw))$x$)
+    ) AS parts(signature, before_text, after_text) WHERE parts.signature = target.signature LOOP
+      places := (pg_catalog.length(definition) - pg_catalog.length(pg_catalog.replace(definition, part.before_text, ''))) / pg_catalog.length(part.before_text);
+      CONTINUE WHEN places = 0;
+      IF places <> 1 THEN RAISE EXCEPTION 'z02_country_text_not_unique: %', part.signature USING ERRCODE = '55000'; END IF;
+      definition := pg_catalog.replace(definition, part.before_text, part.after_text);
+      changed := true;
+    END LOOP;
+    IF changed THEN EXECUTE definition; END IF;
     IF (SELECT pg_catalog.md5(prosrc) = target.after_md5 FROM pg_catalog.pg_proc
         WHERE oid = pg_catalog.to_regprocedure(target.signature)) IS NOT TRUE THEN
       RAISE EXCEPTION 'z02_country_result_unexpected: %', target.signature USING ERRCODE = '55000';
