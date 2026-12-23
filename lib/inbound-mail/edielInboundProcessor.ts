@@ -321,6 +321,8 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
   if (error) throw error
   const row = data as Record<string, unknown> | null
   if (!row) throw new Error('Inbound email hittades inte.')
+  // SV.11: svaret är sänt och innehållet borttaget. Det finns inget kvar att behandla.
+  if (row.match_status === 'wrong_recipient_erased') return { status: 'manual_review', companyId: null, parseResultId: null }
 
   if (row.imap_uid != null && row.id !== input.inboundEmailMessageId) throw new Error('inbound_reuse_source_changed')
 

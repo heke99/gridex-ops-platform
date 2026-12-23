@@ -1,0 +1,112 @@
+// r4456: SV.11, IN.09
+// Tömningen på riktig Postgres: verkliga ägare, roller, spärrar och PostgREST. Bara påhittade uppgifter, och ingenting sänds.
+import { randomUUID } from 'node:crypto'
+import { createRequire } from 'node:module'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
+import { eraseAnsweredWrongRecipientContent, readWrongRecipientErasureSetting, saveWrongRecipientErasureSetting } from '@/lib/ediel/operations/wrongRecipientErasure'
+import { processInboundEmailMessage } from '@/lib/inbound-mail/edielInboundProcessor'
+import type { EdielMailboxRow } from '@/lib/inbound-mail/edielMailboxPoller.part-1'
+import { storeMailboxFetchMessage } from '@/lib/inbound-mail/edielMailboxPoller.part-2'
+import { supabaseService } from '@/lib/supabase/service'
+import { decisionNativeSql as sql, decisionUser, literal } from './helpers/ediel-decision-original-native-fixture'
+
+const delivery = vi.hoisted(() => vi.fn(async () => { throw new Error('external_delivery_forbidden') }))
+vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: delivery }) } }))
+
+const SENDER = '7350000000001', WRONG = '7300000000099'
+const company = randomUUID(), other = randomUUID(), mailboxId = randomUUID()
+const list = <T,>(query: string) => sql<T[]>(`SELECT coalesce(jsonb_agg(to_jsonb(q)),'[]') FROM (${query}) q`)
+let operator = '', outsider = '', receiver = '', settingAtBirth: unknown
+
+beforeAll(async () => {
+  settingAtBirth = list('SELECT enabled, updated_by FROM public.ediel_wrong_recipient_erasure_settings')
+  sql(`INSERT INTO public.companies(id,name,status) VALUES(${literal(company)},'PROV tekniskt bolag','active'),(${literal(other)},'PROV annat bolag','active')`)
+  operator = (await decisionUser(company, ['communication.read', 'communication.write', 'communication.send', 'ediel.send'], randomUUID() + 'Aa1!')).id
+  outsider = (await decisionUser(other, ['communication.write'], randomUUID() + 'Aa1!')).id
+  sql(`INSERT INTO public.admin_users(user_id,role,is_active) VALUES(${literal(operator)},'super_admin',true)`)
+  receiver = sql<string>(`SELECT to_jsonb(min(n)::text) FROM generate_series(50000,59999) n WHERE NOT EXISTS(SELECT FROM public.tenant_actor_identifiers WHERE identifier_value=n::text)
+    AND NOT EXISTS(SELECT FROM public.platform_actor_identifiers WHERE identifier_value=n::text)`)
+  const route = (family: string) => {
+    const id = randomUUID()
+    return `INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,target_system,target_email,is_active)
+      VALUES(${literal(id)},${literal(company)},'PROV ${family}','ediel_ack','production','production_ediel','sender@example.invalid',true);
+      INSERT INTO public.ediel_route_profiles(company_id,communication_route_id,environment,is_active,is_enabled,message_family,business_code,sender_ediel_id,sender_sub_address,receiver_ediel_id,application_reference,mailbox,smtp_host,smtp_port)
+      VALUES(${literal(company)},${literal(id)},'production',true,true,'${family}','${family}',${literal(receiver)},'SUB1','${SENDER}','23-DDQ-PRODAT','ediel@example.invalid','smtp.example.invalid',465);`
+  }
+  sql(`INSERT INTO public.tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from)
+      VALUES(${literal(company)},'production',${literal(operator)},'EdielId',${literal(receiver)},now()-interval '9 days');
+    INSERT INTO public.ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,mailbox_type,is_active,is_shared_platform_mailbox)
+      VALUES(${literal(mailboxId)},NULL,'production','PROV Ediel','ediel@example.invalid','shared',true,true);
+    ${route('CONTRL')} ${route('APERAK')}`)
+  // Utgåvan med svarsregeln publiceras av samlingen. Här publiceras den bara i den tillfälliga provdatabasen.
+  const generator = createRequire(import.meta.url)('./generate-ediel-rule-edition-sql.cjs') as { buildEdition: (root: string) => { sourceSha256: string }; renderBlock: (edition: unknown) => string }
+  sql(`SET client_min_messages=warning;BEGIN;${generator.renderBlock(generator.buildEdition(process.cwd()))}\nCOMMIT;`)
+  for (const [key, value] of Object.entries({ EDIEL_EMAIL_PROVIDER: 'strato', EMAIL_PROVIDER: 'resend', EDIEL_SMTP_FROM: 'ediel@example.invalid', EDIEL_SMTP_HOST: 'smtp.example.invalid',
+    EDIEL_SMTP_PORT: '465', EDIEL_SMTP_USER: 'fixture', EDIEL_SMTP_PASS: 'fixture' })) vi.stubEnv(key, value)
+}, 180_000)
+afterEach(async () => {
+  expect(delivery).not.toHaveBeenCalled()
+  await saveWrongRecipientErasureSetting({ enabled: false, reason: 'Provet är klart', actorUserId: operator })
+})
+
+const setting = (enabled: boolean) => saveWrongRecipientErasureSetting({ enabled, reason: 'Prov i tillfällig databas', actorUserId: operator })
+const sent = (source: string) => sql(`BEGIN;ALTER TABLE public.ediel_messages DISABLE TRIGGER USER;UPDATE public.ediel_messages SET message_sent_at=now(),status='sent' WHERE direction='outbound' AND related_message_id=${literal(source)};
+  ALTER TABLE public.ediel_messages ENABLE TRIGGER USER;COMMIT;`)
+/** Tabellerna där anläggningen fortfarande går att läsa, i hela databasen. */
+const traces = (object: string) => sql<string[]>(`CREATE TEMP TABLE found(t text);DO $$DECLARE r record;hit boolean;BEGIN
+  FOR r IN SELECT format('%I.%I',n.nspname,c.relname) t FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind='r' AND (n.nspname IN('public','storage') OR n.nspname LIKE 'gridex%') LOOP
+    EXECUTE format('SELECT EXISTS(SELECT FROM %s x WHERE to_jsonb(x)::text LIKE %L)',r.t,'%${object}%') INTO hit;IF hit THEN INSERT INTO found VALUES(r.t);END IF;
+  END LOOP;END$$;SELECT coalesce(jsonb_agg(t ORDER BY t),'[]') FROM found`)
+
+async function answered() {
+  const ref = randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase(), object = `735999${String(Date.now()).slice(-6)}${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}`
+  const wire = ["UNA:+.? '", `UNB+UNOC:3+${SENDER}:14+${receiver}:ZZ:SUB1+261210:1000+${ref}++23-DDQ-PRODAT'`, "UNH+M1+PRODAT:D:97A:UN:E2SE6A'", `BGM+Z04+DOC${ref}+9'`, "DTM+137:202612101000:203'",
+    `NAD+FR+${SENDER}:160:SVK+++++++SE'`, `NAD+DO+${WRONG}:160:SVK+++++++SE'`, `LIN+1++${object}:::9'`, "RFF+LI:OBJ1'", "UNT+8+M1'", `UNZ+1+${ref}'`].join('')
+  const mailbox = sql<EdielMailboxRow>(`SELECT to_jsonb(m) FROM public.ediel_mailboxes m WHERE id=${literal(mailboxId)}`)
+  const stored = await storeMailboxFetchMessage({ mailbox, actorUserId: operator, message: { internalDate: new Date(),
+    source: Buffer.from(`From: sender@example.invalid\r\nTo: ediel@example.invalid\r\nMessage-ID: <${ref}@example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: application/edifact\r\n\r\n${wire}`) } })
+  expect(await processInboundEmailMessage({ inboundEmailMessageId: stored.id, actorUserId: operator })).toMatchObject({ status: 'manual_review', companyId: null })
+  const [original] = list<{ id: string }>(`SELECT id FROM public.ediel_messages WHERE inbound_email_message_id=${literal(stored.id)} AND direction='inbound'`)
+  await processInboundEdielMessage({ actorUserId: operator, edielMessageId: original.id })
+  const answers = list<{ message_family: string; ack_outcome: string; company_id: string }>(`SELECT message_family, ack_outcome, company_id FROM public.ediel_messages WHERE related_message_id=${literal(original.id)} AND direction='outbound' ORDER BY 1`)
+  const why = JSON.stringify({ answers, decision: await supabaseService.rpc('ediel_decide_prodat_wrong_recipient_v1' as never, { p_source_message_id: original.id, p_actor_user_id: operator } as never).then(({ data, error }) => error?.message ?? data),
+    events: list(`SELECT event_type, event_status, message FROM public.ediel_message_events WHERE ediel_message_id=${literal(original.id)} ORDER BY created_at`), cases: list(`SELECT issue_type, status, reason FROM public.ediel_unresolved_items WHERE source_message_id=${literal(original.id)}`) })
+  expect(answers.map(item => `${item.message_family} ${item.company_id === company}`), why).toEqual(['APERAK true', 'CONTRL true'])
+  expect(answers[0].ack_outcome).toBe('negative')
+  return { id: original.id, mail: stored.id, object }
+}
+
+describe('SV.11 tömning efter sänt svar, riktig databas', () => {
+  it('är av från början och kan bara slås på av en plattformsadministratör', async () => {
+    expect(settingAtBirth).toEqual([{ enabled: false, updated_by: null }])
+    expect(await saveWrongRecipientErasureSetting({ enabled: true, reason: 'Prov i tillfällig databas', actorUserId: outsider })).toBe('not_saved')
+    expect(await readWrongRecipientErasureSetting()).toMatchObject({ enabled: false })
+    const message = await answered()
+    sent(message.id)
+    expect(await eraseAnsweredWrongRecipientContent()).toEqual({ erased: 0 })
+    expect(traces(message.object)).toContain('public.ediel_messages')
+  })
+
+  it('tömmer bara det besvarade meddelandet, och en andra körning gör inget mer', async () => {
+    const done = await answered(), waiting = await answered()
+    sent(done.id)
+    expect(await setting(true)).toBe('saved')
+    expect((await eraseAnsweredWrongRecipientContent()).erased).toBeGreaterThanOrEqual(1)
+    expect(traces(done.object)).toEqual(['public.audit_logs'])
+    expect(traces(waiting.object)).toContain('public.ediel_messages')
+    expect(list(`SELECT raw_payload, immutable_payload_hash IS NOT NULL hash FROM public.ediel_messages WHERE id=${literal(done.id)}`)).toEqual([{ raw_payload: null, hash: true }])
+    expect(await eraseAnsweredWrongRecipientContent()).toEqual({ erased: 0 })
+  })
+
+  it('spärrarna släpper inte igenom en tömning utan kvitto eller en ändring av ett tömt original', async () => {
+    const message = await answered()
+    const empty = `UPDATE public.ediel_messages SET raw_payload=NULL,parsed_payload='{}',validation_report='{}' WHERE id=${literal(message.id)}`
+    expect(() => sql(empty)).toThrow()
+    sent(message.id)
+    expect(await setting(true)).toBe('saved')
+    expect((await eraseAnsweredWrongRecipientContent()).erased).toBeGreaterThanOrEqual(1)
+    expect(() => sql(`UPDATE public.ediel_messages SET raw_payload='x' WHERE id=${literal(message.id)}`)).toThrow()
+    expect(() => sql(`DELETE FROM public.ediel_messages WHERE id=${literal(message.id)}`)).toThrow()
+  })
+})
