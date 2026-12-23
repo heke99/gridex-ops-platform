@@ -30,6 +30,7 @@ END $$;
 
 -- The customer request of a fully rejected Z01 leaves the wait and names what
 -- the grid company refused. Only requests that still wait for that answer move.
+-- The refusal is recorded on every request, so that a closed one is known too.
 CREATE FUNCTION gridex_business_expectations.close_rejected_z01_request_v1(p_company uuid,p_environment text,p_source uuid,p_ack uuid,p_rejected jsonb)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE request public.customer_info_requests%rowtype;actor uuid;errors jsonb;reason text;
@@ -50,13 +51,15 @@ BEGIN
  reason:='Nätföretaget avvisade begäran med negativt APERAK'||coalesce((SELECT ' ('||string_agg('felkod '||(x->>'code')||coalesce(', fält '||nullif(x->>'field',''),''),'; ' ORDER BY x->>'code',x->>'field')||')'
   FROM jsonb_array_elements(errors) x WHERE nullif(x->>'code','') IS NOT NULL),'')||'.';
  FOR request IN SELECT r.* FROM public.customer_info_requests r WHERE r.company_id=p_company AND r.ediel_message_id=p_source
+  ORDER BY r.id FOR UPDATE LOOP
   -- The watch proves that the Z01 was sent, so a request whose own projection
   -- lagged behind (ready_to_send, z01_prepared) waits for the same answer.
-  AND (r.status IN ('ready_to_send','z01_prepared','sent_to_grid_owner','sent','waiting_response','waiting_for_contrl','waiting_for_aperak','waiting_for_z02')
-   OR (r.status='manual_review_required' AND r.blocker_code IN ('response_overdue','z02_original_refused'))) ORDER BY r.id FOR UPDATE LOOP
-  UPDATE public.customer_info_requests SET status='negative_aperak',blocker_code='negative_aperak',blocker_reason=reason,
-   blocker_details=jsonb_build_object('blocker_code','negative_aperak','blocker_reason',reason,'next_required_action',next_step,'ackMessageId',p_ack,'errors',errors,'automaticResendAllowed',false),
-   next_required_action=next_step,updated_by=actor,updated_at=now() WHERE id=request.id AND company_id=p_company;
+  IF request.status IN ('ready_to_send','z01_prepared','sent_to_grid_owner','sent','waiting_response','waiting_for_contrl','waiting_for_aperak','waiting_for_z02')
+   OR (request.status='manual_review_required' AND request.blocker_code IN ('response_overdue','z02_original_refused')) THEN
+   UPDATE public.customer_info_requests SET status='negative_aperak',blocker_code='negative_aperak',blocker_reason=reason,
+    blocker_details=jsonb_build_object('blocker_code','negative_aperak','blocker_reason',reason,'next_required_action',next_step,'ackMessageId',p_ack,'errors',errors,'automaticResendAllowed',false),
+    next_required_action=next_step,updated_by=actor,updated_at=now() WHERE id=request.id AND company_id=p_company;
+  END IF;
   INSERT INTO public.customer_info_request_events(company_id,customer_info_request_id,customer_id,event_type,message,payload,created_by)
    VALUES(p_company,request.id,request.customer_id,'z01_negative_aperak',reason||' '||next_step,
     jsonb_build_object('ackMessageId',p_ack,'sourceMessageId',p_source,'previousStatus',request.status,'errors',errors,'rejectedObjects',p_rejected,'automaticResendAllowed',false),actor);
@@ -108,7 +111,7 @@ BEGIN
    SELECT coalesce(array_agg(r.id),'{}') INTO bound_requests FROM public.customer_info_requests r
     WHERE r.company_id=b.company_id AND r.ediel_message_id=b.source_message_id;
    SELECT coalesce(array_agg(held.id),'{}') INTO held_requests FROM (SELECT r.id FROM public.customer_info_requests r
-    WHERE r.company_id=b.company_id AND r.id=ANY(bound_requests) ORDER BY r.id FOR UPDATE SKIP LOCKED) held;
+    WHERE r.company_id=b.company_id AND r.id=ANY(bound_requests) ORDER BY r.id FOR UPDATE) held;
    IF cardinality(held_requests)<>cardinality(bound_requests) THEN RETURN; END IF;
    UPDATE public.ediel_business_expectations SET status='rejected',fulfilled_by_message_id=resolved,updated_at=now(),
     metadata=metadata||jsonb_build_object('resolvedBy','negative_aperak','resolvedAt',now(),'rejectedObjects',rejected) WHERE id=e.id;

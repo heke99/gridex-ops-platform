@@ -3,7 +3,7 @@ import { findCustomerSiteById, listMeteringPointsForSite, listPowersOfAttorneyBy
 import { evaluateSiteSwitchReadiness } from '@/lib/operations/readiness'
 import { ensureInitialSwitchEdielAutomation } from '@/lib/operations/edielAutomation'
 import { finalizeStuckZ01GridOwnerDataRequest } from '@/lib/customer-operations/z01Finalizer'
-import { isRejectedZ01Request, REJECTED_Z01_NEXT_ACTION, REJECTED_Z01_REASON } from '@/lib/onboarding/rejectedZ01'
+import { findLatestRejectedZ01Request, isRejectedZ01Request, REJECTED_Z01_NEXT_ACTION, REJECTED_Z01_REASON } from '@/lib/onboarding/rejectedZ01'
 import { emitCustomerProcessEvent } from '@/lib/customer-operations/customerProcessEvents'
 import { evaluateCustomerProcessRouteReadiness } from '@/lib/customer-operations/customerProcessRouteReadiness'
 import { checkSupplierSwitchReadiness, persistSwitchReadinessSnapshot } from '@/lib/customer-operations/switchReadiness'
@@ -95,12 +95,14 @@ async function tryPrepareZ01(input: {
   operationId?: string | null
   actorUserId: string
 }): Promise<CustomerProcessNextStepResult | null> {
-  const cir = await findLatestFacilityBlockedCustomerInfo({ companyId: input.companyId, customerId: input.customerId, siteId: input.siteId })
-  // F02: a refused Z01 is corrected and sent again only by a person.
-  if (cir && isRejectedZ01Request(cir)) {
-    if (cir.status !== 'negative_aperak') return null
+  // F02: a refused Z01 is corrected and sent again only by a person. A newer draft does not change that.
+  const refused = await findLatestRejectedZ01Request(input)
+  if (refused) {
+    if (!refused.open) return null
     return { decision: 'manual_review', actionTaken: null, blockers: [{ code: 'negative_aperak', message: `${REJECTED_Z01_REASON} ${REJECTED_Z01_NEXT_ACTION}` }] }
   }
+  const cir = await findLatestFacilityBlockedCustomerInfo({ companyId: input.companyId, customerId: input.customerId, siteId: input.siteId })
+  if (cir && isRejectedZ01Request(cir)) return null
   const gridOwnerDataRequestId = text(cir?.grid_owner_data_request_id) ?? text(cir?.verified_payload && asRecord(cir.verified_payload).gridOwnerDataRequestId)
   if (!gridOwnerDataRequestId && !text(cir?.id)) return null
 
