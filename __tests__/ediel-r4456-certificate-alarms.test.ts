@@ -15,10 +15,14 @@ const io = vi.hoisted(() => {
   return { db: null as unknown as PGlite, send: vi.fn() }
 })
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db) }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/email/providers', () => ({ EmailProviderBeforeRequestError: class extends Error {}, getEmailProvider: () => ({ sendEmail: io.send }) }))
 vi.mock('@/lib/email/withdrawalConfirmation', () => ({ preparePendingWithdrawalConfirmations: async () => ({ deferred: 0 }) }))
 
 import { GET as alarmCron } from '@/app/api/cron/ediel/alarm-mail/route'
+import type { EdielCertificateTrustAuthority } from '@/lib/ediel/security/certificateTrust'
+import { assertCrlAllowsEncryptedSend } from '@/lib/ediel/security/crl/crlSendGate'
+import { selectRecipientCertificateSet } from '@/lib/ediel/security/outboundRecipientCertificate'
 import { describeOutboxError } from '@/lib/ediel/outbox/sendOutboxItem'
 import { SmtpCertificateRejectedBeforeSmtpError } from '@/lib/ediel/transport/smtpOutcome'
 import { A, ADMIN, B, C, createAlarmMailDatabase, DRIFT, DRIFT_A, id, PERSON, seed as seedDatabase } from './helpers/alarmMailDatabase'
@@ -164,12 +168,34 @@ describe('TR.12, TR.14 och TR.15 larm för meddelanden som hålls', () => {
     await held(230, 'receiver_certificate_missing', { status: 'sent' }); await held(240, 'receiver_certificate_missing', { status: 'superseded' })
     expect(await kinds()).toEqual([])
   })
+  it('felen som den riktiga koden sparar larmar med rätt orsak', async () => {
+    const authority = { recipientFingerprints: ['a'.repeat(64)] } as unknown as EdielCertificateTrustAuthority, scope = { companyId: A, environment: 'production' as const, receiverEdielId: '22222' }
+    const failures: [string, () => Promise<unknown>][] = [
+      ['held_certificate_crl', () => assertCrlAllowsEncryptedSend({ message: { id: id(990), company_id: A, environment: 'production', message_family: 'UTILTS', message_code: 'E66' } as never, receiverEdielId: '22222', actorUserId: ADMIN, requireAuthority: true })],
+      ['held_certificate_unusable', () => selectRecipientCertificateSet({ rows: [], scope, authority })],
+      ['held_certificate_unusable', () => selectRecipientCertificateSet({ rows: [], scope, authority: { ...authority, recipientFingerprints: [] } })],
+    ]
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    for (const [index, [kind, fail]] of failures.entries()) {
+      const error = describeOutboxError(await fail().then(() => 'inget fel', (reason: unknown) => reason))
+      await held(200 + index * 10, error, { status: 'failed' })
+      expect([error, await kinds()]).toEqual([error, [kind]])
+      await seed('delete from ediel_outbox')
+    }
+    warn.mockRestore()
+  })
+  it.each(['Obligatoriskt mottagarcertifikat är inte giltigt i aktuell scope.', 'certificate_policy_oid_missing', 'Sändning stoppad: receiver_certificate_owner_mismatch.', 'Certifikatet är spärrat, inaktivt eller har ogiltiga/ännu inte giltiga tidsgränser.',
+    'certificate_missing: Certifikat saknas. Välj certifikat', 'Sending blocked: S/MIME envelope does not include expected receiver certificate for 22222.'])('%s räknas som mottagarens certifikat', async error => {
+    await held(200, error, { status: 'failed' })
+    expect(await kinds()).toEqual(['held_certificate_unusable'])
+  })
   it.each([
+    ['ruttens inställning', 'Sändning stoppad: Ediel i produktion kräver required_encrypted/S/MIME för alla meddelandefamiljer.'],
     ['e-postserverns certifikat', describeOutboxError(SmtpCertificateRejectedBeforeSmtpError.fromTlsHandshake(Object.assign(new Error('x'), { code: 'CERT_HAS_EXPIRED' })))],
     ['bolagets egen inställning', 'production_smime_required'],
   ])('ett fel på %s är inte mottagarens certifikat', async (_what, error) => {
     await held(200, error, { status: 'failed' })
-    expect(error).toMatch(/ertifi|smime/)
+    expect(error).toMatch(/ertifi|smime|S\/MIME/)
     expect(await kinds()).toEqual([])
   })
   it('ett meddelande som är sänt, avbrutet, ersatt eller inkommande larmar inte', async () => {

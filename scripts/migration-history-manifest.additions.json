@@ -647,6 +647,6 @@
     "20261228700000_ediel_e73_dgi_any_valid_recipient_certificate.sql": "8f22bf82f6bb51de9cdd7e44676e93bc68533179bc740ae2b9ff973325290d40",
     "20261228800000_ediel_ended_route_certificate_uses_other_valid.sql": "6db750e5d14b35be3f00cb969dfc627bd32806a23d54c530058b57dea4629055",
     "20261228900000_ediel_outbox_claim_skips_waiting_items.sql": "88cde0adbc7ee89cf1d920ca35748a637dd09659832e0936e93bbf8c90638508",
-    "20261228950000_ediel_certificate_alarms.sql": "50a4e0165d6e22bee7f0a6d394bb736a44a39c8f7b6843fa3cea1bb945a8025d"
+    "20261228950000_ediel_certificate_alarms.sql": "32338f5ddf3c7448e037ee9ad27ed5a8038f9ebf2aa7c8518a8c4629a3141137"
   }
 }

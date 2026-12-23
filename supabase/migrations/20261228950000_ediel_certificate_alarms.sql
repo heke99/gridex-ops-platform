@@ -43,8 +43,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
     AND coalesce(n.valid_to,n.certificate_valid_to)>now() AND coalesce(n.valid_from,n.certificate_valid_from,now())<=now())) c
  WHERE c.state IS NOT NULL
  UNION ALL
- -- Meddelanden som inte sänds på grund av mottagarens certifikat. Bara kända orsaker räknas: ett fel på e-postserverns certifikat
- -- hör inte hit. Ett larm per meddelande, köning och orsak. Ett meddelande som är sänt, avbrutet eller ersatt larmar inte.
+ -- Meddelanden som inte sänds på grund av mottagarens certifikat. Ett larm per meddelande, köning och orsak. Ett meddelande som är sänt, avbrutet eller ersatt larmar inte.
  SELECT 'held:'||o.id||':'||extract(epoch FROM h.since)::bigint||':'||h.reason,'held_certificate_'||h.reason,o.company_id,NULL,o.environment,o.updated_at,NULL,'/admin/ediel/outbox',NULL
  FROM public.ediel_outbox o JOIN public.ediel_messages m ON m.id=o.ediel_message_id AND m.company_id=o.company_id
  CROSS JOIN LATERAL (SELECT greatest(o.created_at,coalesce(o.queued_at,o.created_at)) since,CASE
@@ -52,10 +51,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
    WHEN o.last_error='receiver_certificate_directory_unavailable' THEN CASE WHEN o.status<>'queued' THEN 'directory_stopped'
      WHEN greatest(o.created_at,coalesce(o.queued_at,o.created_at))<=now()-interval '30 minutes' THEN 'directory' END
    WHEN o.status='queued' THEN NULL
-   WHEN o.last_error='receiver_certificate_status_revoked' THEN 'revoked'
-   WHEN o.last_error='crl_missing_encrypted_send_stopped' THEN 'crl'
-   WHEN o.last_error ~ '^(receiver_certificate_|certificate_trust_|certificate_missing$|ediel_cms_recipient_certificate_invalid|S/MIME|CMS recipientInfo|Publikt S/MIME-certifikat|Valt explicit certifikat|Certifikatet är spärrat|Sändning stoppad: .*(certifikat|S/MIME))'
-    OR o.last_error ~ '^(prodat|utilts)_receiver_not_ready:.*missing_or_invalid_certificate' THEN 'unusable' END reason) h
+   WHEN o.last_error ~ 'crl_missing_encrypted_send_stopped' THEN 'crl'
+   WHEN o.last_error ~ 'receiver_certificate_status_revoked' THEN 'revoked'
+   -- E-postserverns eget certifikat är ett annat fel. Alla andra texter om certifikat gäller mottagarens.
+   WHEN o.last_error ~* '(certifikat|certificate)' AND o.last_error !~* '(smtp-certifikat|smtp_certificate)' THEN 'unusable' END reason) h
  WHERE h.reason IS NOT NULL AND o.status IN ('queued','blocked','failed') AND o.sent_at IS NULL
   AND m.direction='outbound' AND upper(btrim(m.message_family)) IN ('PRODAT','UTILTS')
   AND m.status NOT IN ('sent','provider_accepted','delivered','acknowledged','cancelled')
