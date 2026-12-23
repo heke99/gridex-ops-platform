@@ -147,9 +147,12 @@ export async function findOrCreateSwitchOutbound(params: {
   }
   await params.beforeCreate?.()
   if (params.forceCreateNewAttempt) {
+    const environment = normalizeEdielEnvironment(params.environment)
+    if (!environment) throw new Error('switch_outbound_owned_operation_required')
     await cancelSupplierSwitchOutboundAttemptsForReplacement({
       actorUserId: params.actorUserId,
       sourceId: params.switchRequestId,
+      environment,
       reason: 'Avbrutet automatiskt för nytt Edielportal TGT/IMAP-testförsök.',
     })
   }

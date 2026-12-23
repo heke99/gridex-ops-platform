@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const id = (n: number) => `16160000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const io = vi.hoisted(() => ({ order: [] as string[], existing: null as unknown, context: vi.fn(), method: vi.fn(), brp: vi.fn(), gateway: vi.fn(), createInput: null as unknown }))
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: async () => ({ data: { ok: true }, error: null }) } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: async (name: string) => ({ data: name === 'ediel_release_unsent_switch_z03_v1' ? { status: 'none' } : { ok: true }, error: null }) } }))
 vi.mock('@/lib/cis/db', () => ({
   findOpenOutboundBySource: async () => io.existing, repairOutboundRequestCommunicationRoute: vi.fn(), updateOutboundRequestStatus: vi.fn(),
   createOutboundRequest: async (input: unknown) => { io.order.push('utskick skapat'); io.createInput = input; return { id: id(50) } },

@@ -13,10 +13,15 @@ import { seedNormalSwitchNativeFixture, futureNativeSupplyDate, nativeSql as sql
 import { supabaseService } from '@/lib/supabase/service'
 import { getEdielMessageById } from '@/lib/ediel/db'
 import { prepareAndQueueEdielZ03 } from '@/lib/ediel/flows/prodatSwitch'
+import { prepareZ03WithReasonAction } from '@/app/admin/operations/switches/prepare-outbound-action'
 import { prepareAndQueueSwitchCancellation } from '@/lib/ediel/flows/prodatSwitchCancellation'
 import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport'
 
 vi.mock('server-only', () => ({}))
+// Knappens åtgärd körs på riktigt. Bara inloggningen och sidans uppdatering är ersatta.
+const signedIn = vi.hoisted(() => ({ companyId: '', userId: '', permissions: ['communication.read', 'communication.write'] }))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('@/lib/admin/guards', async original => ({ ...await original<Record<string, unknown>>(), requireAdminActionAccess: async () => signedIn }))
 vi.mock('@/lib/customer-notifications/notificationOrchestrator', () => ({ enqueueCustomerLifecycleNotification: async () => null }))
 vi.mock('@/lib/website/customerApplicationWorkflowBridge', () => ({ transitionCorrelatedCustomerApplicationWorkflow: async () => null }))
 
@@ -145,6 +150,52 @@ it.each([['rättats', correct], ['återkallats', withdraw]] as const)('ett Z03 s
   await expect(c.send(c.queued.id)).rejects.toThrow(/customer_masterdata|registered_masterdata/)
   expect(smtp).not.toHaveBeenCalled()
   expect((await getEdielMessageById(c.queued.id))!.status).not.toBe('sent')
+})
+
+/** Handläggaren trycker "Förbered Z03". */
+const press = (c: Awaited<ReturnType<typeof switchWithApprovedSource>>, environment = 'test') => {
+  signedIn.companyId = c.f.companyId; signedIn.userId = c.f.actorUserId
+  const form = new FormData()
+  for (const [key, value] of Object.entries({ switchRequestId: c.f.switchId, communicationRouteId: c.f.routeId, forceRegenerate: 'true', environment })) form.set(key, value)
+  return prepareZ03WithReasonAction(null, form)
+}
+const switchState = (c: Awaited<ReturnType<typeof switchWithApprovedSource>>) => sql<{ switch: { outbound_z03_message_id: string }, messages: unknown[], outbox: { ediel_message_id: string, status: string }[], requests: { status: string }[] }>(`SELECT jsonb_build_object(
+  'switch',(SELECT to_jsonb(s) FROM public.supplier_switch_requests s WHERE id=${literal(c.f.switchId)}),
+  'messages',(SELECT jsonb_agg(to_jsonb(m) ORDER BY m.created_at,m.id) FROM public.ediel_messages m WHERE switch_request_id=${literal(c.f.switchId)}),
+  'outbox',(SELECT jsonb_agg(to_jsonb(o) ORDER BY o.created_at,o.id) FROM public.ediel_outbox o WHERE company_id=${literal(c.f.companyId)}),
+  'requests',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.created_at,r.id) FROM public.outbound_requests r WHERE source_id=${literal(c.f.switchId)}))`)
+
+it('Förbered Z03 med stoppat underlag lämnar det köade orört, och ett godkänt försök ger ett nytt Z03 som köas och sänds', async () => {
+  const c = await switchWithApprovedSource()
+  const before = switchState(c)
+  expect(before.switch.outbound_z03_message_id).toBe(c.queued.id)
+  expect(before.outbox.map(row => row.status)).toEqual(['queued'])
+  await withdraw(c)
+  expect((await press(c))?.error).toContain('Kunduppgifterna ur avtalet är återkallade.')
+  expect(switchState(c)).toEqual(before)
+
+  await correct(c)
+  expect(await press(c)).toBeNull()
+  const after = switchState(c), replacement = after.switch.outbound_z03_message_id
+  expect(replacement).not.toBe(c.queued.id)
+  expect((await getEdielMessageById(c.queued.id))!.status).toBe('cancelled')
+  const queued = (await getEdielMessageById(replacement))!
+  expect(queued).toMatchObject({ company_id: c.f.companyId, environment: 'test', status: 'queued', message_code: 'Z03' })
+  expect(queued.raw_payload).toContain('Rättgatan 2')
+  expect(Object.fromEntries(after.outbox.map(row => [row.ediel_message_id, row.status]))).toEqual({ [c.queued.id]: 'superseded', [replacement]: 'queued' })
+  expect(after.requests.map(row => row.status)).toEqual(['cancelled', 'queued'])
+
+  smtp.mockClear()
+  await expect(c.send(c.queued.id)).rejects.toThrow()
+  expect(smtp).not.toHaveBeenCalled()
+  await c.send(replacement)
+  expect(smtp).toHaveBeenCalledOnce()
+  expect((await getEdielMessageById(replacement))!.status).toBe('sent')
+
+  // Ett skickat Z03 ersätts aldrig.
+  const sent = switchState(c)
+  expect(await press(c)).toEqual({ error: 'Ärendets Z03 är redan skickat eller håller på att skickas. Inget nytt har skapats.' })
+  expect(switchState(c)).toEqual(sent)
 })
 
 it('en förberedelse och en återkallelse som möts väntar på varandra utan att låsa sig', async () => {

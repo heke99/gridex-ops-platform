@@ -120,7 +120,7 @@ describe('återkallelse av kunduppgifter', () => {
 })
 
 it.each([
-  ['registered_rescission_kind_missing', 'Rätta händelsen "Leverantören sade upp uttagsavtalet" på kundens avtal'], ['registered_rescission_clause_page_outside_original', 'ange rätt sida'],
+  ['registered_rescission_kind_missing', 'Rätta den registrerade uppsägningen på avtalet'], ['registered_rescission_clause_page_outside_original', 'ange rätt sida'],
   ['registered_masterdata_revoked', 'Registrera rätt uppgifter på nytt'], ['current_unpurged_signed_masterdata_originals', 'Kontrollera avtalet'],
 ])('%s säger vad som ska göras', (code, text) => {
   expect(registeredBasisText([code])).toContain(text)

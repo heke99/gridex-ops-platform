@@ -476,6 +476,90 @@ RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
 $$;
 
 -- ---------------------------------------------------------------------------
+-- Ett Z03 som är köat men inte skickat kan ersättas av ett nytt i samma ärende.
+-- Ett ärende bär ett Z03 åt gången. Därför måste det gamla lämna ärendet i samma steg som det avbryts,
+-- annars går det nya aldrig att köa. Bara den valda miljön berörs. Har sändningen börjat ändras ingenting.
+--   none     - inget avbrutet Z03 finns, första försöket kan fortsätta
+--   released - ärendet är fritt för ett nytt försök med egen referens
+--   kept     - ärendets Z03 är orört, reason säger varför
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION public.ediel_release_unsent_switch_z03_v1(p_company_id uuid, p_switch_id uuid, p_environment text, p_actor_user_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE
+  s public.supplier_switch_requests%rowtype;
+  m public.ediel_messages%rowtype;
+  bound gridex_received_sources.switch_originals%rowtype;
+  why CONSTANT text := 'Ersatt av ett nytt försök innan det skickades.';
+  cancelled uuid[] := '{}';
+BEGIN
+  -- Samma låsordning som när ett Z03 binds och köas.
+  PERFORM gridex_contract_source_intake.lock_graph_v1();
+  PERFORM gridex_bilateral_prodat.lock_source_receipts_v1();
+  PERFORM gridex_bilateral_prodat.lock_outbound_v1();
+  IF p_company_id IS NULL OR p_actor_user_id IS NULL OR NOT EXISTS (SELECT FROM public.user_profiles WHERE id = p_actor_user_id AND user_status = 'active')
+    OR NOT EXISTS (SELECT FROM public.company_memberships WHERE company_id = p_company_id AND user_id = p_actor_user_id AND status = 'active' AND is_active IS TRUE AND accepted_at IS NOT NULL)
+    OR public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'communication.write') IS NOT TRUE THEN
+    RAISE EXCEPTION 'switch_z03_release_actor_required' USING ERRCODE = '42501';
+  END IF;
+  IF (p_environment IN ('test', 'production')) IS NOT TRUE THEN RAISE EXCEPTION 'switch_z03_release_environment_required'; END IF;
+  PERFORM id FROM public.ediel_messages WHERE company_id = p_company_id AND switch_request_id = p_switch_id AND direction = 'outbound' ORDER BY id FOR UPDATE NOWAIT;
+  SELECT * INTO s FROM public.supplier_switch_requests WHERE id = p_switch_id AND company_id = p_company_id FOR UPDATE NOWAIT;
+  IF s.id IS NULL THEN RAISE EXCEPTION 'switch_z03_release_scope_required'; END IF;
+
+  -- Ett ärende har högst ett öppet utskick, oavsett miljö.
+  IF EXISTS (SELECT FROM public.outbound_requests r WHERE r.company_id = p_company_id AND r.source_type = 'supplier_switch_request' AND r.source_id = s.id AND r.request_type = 'supplier_switch'
+    AND r.status IN ('queued', 'prepared', 'sent', 'acknowledged') AND r.payload ->> 'environment' <> p_environment) THEN RETURN jsonb_build_object('status', 'kept', 'reason', 'other_environment'); END IF;
+  IF s.outbound_z03_message_id IS NOT NULL THEN
+    SELECT * INTO m FROM public.ediel_messages WHERE id = s.outbound_z03_message_id AND company_id = p_company_id;
+    SELECT * INTO bound FROM gridex_received_sources.switch_originals WHERE message_id = m.id AND company_id = p_company_id AND switch_id = s.id;
+    IF m.environment IS DISTINCT FROM p_environment THEN RETURN jsonb_build_object('status', 'kept', 'reason', 'other_environment'); END IF;
+    IF bound.message_id IS NULL OR bound.recovery_operation_id IS NOT NULL OR s.inbound_z04_message_id IS NOT NULL OR (s.status IN ('prepared', 'queued')) IS NOT TRUE
+      OR (m.status IN ('draft', 'prepared', 'queued', 'failed', 'validation_failed', 'cancelled')) IS NOT TRUE THEN RETURN jsonb_build_object('status', 'kept', 'reason', 'in_transport'); END IF;
+  END IF;
+
+  FOR m IN SELECT * FROM public.ediel_messages x WHERE x.company_id = p_company_id AND x.switch_request_id = s.id AND x.environment = p_environment AND x.direction = 'outbound'
+      AND x.message_family = 'PRODAT' AND x.message_code = 'Z03' AND x.original_message_id IS NULL
+      AND (x.id = s.outbound_z03_message_id OR x.status IN ('draft', 'prepared', 'queued', 'failed', 'validation_failed')) ORDER BY x.id LOOP
+    PERFORM id FROM public.ediel_outbox WHERE ediel_message_id = m.id ORDER BY id FOR UPDATE NOWAIT;
+    IF EXISTS (SELECT FROM gridex_ediel_transport.attempts WHERE message_id = m.id) OR EXISTS (SELECT FROM gridex_outbound_dispatch.attempts WHERE message_id = m.id)
+      OR EXISTS (SELECT FROM gridex_outbound_dispatch.events WHERE message_id = m.id)
+      OR EXISTS (SELECT FROM public.ediel_outbox WHERE ediel_message_id = m.id AND ((status IN ('draft', 'prepared', 'queued', 'failed', 'superseded', 'blocked', 'blocked_tenant_state')) IS NOT TRUE
+        OR attempts <> 0 OR send_attempt_count <> 0 OR current_send_attempt_id IS NOT NULL OR locked_by IS NOT NULL OR locked_at IS NOT NULL)) THEN
+      -- Ett enda påbörjat försök räcker för att ärendet ska lämnas som det är.
+      IF cardinality(cancelled) > 0 THEN RAISE EXCEPTION 'switch_z03_release_transport_started'; END IF;
+      RETURN jsonb_build_object('status', 'kept', 'reason', 'in_transport');
+    END IF;
+    UPDATE public.ediel_outbox SET status = 'superseded', updated_by = p_actor_user_id, updated_at = clock_timestamp() WHERE ediel_message_id = m.id AND status <> 'superseded';
+    IF m.status <> 'cancelled' THEN
+      UPDATE public.ediel_messages SET status = 'cancelled', processing_status = 'cancelled', failure_reason = why, updated_by = p_actor_user_id, updated_at = clock_timestamp() WHERE id = m.id;
+      INSERT INTO public.ediel_message_events(company_id, ediel_message_id, message_id, event_type, event_status, message, created_by) VALUES (p_company_id, m.id, m.id, 'cancelled', 'warning', why, p_actor_user_id);
+      cancelled := cancelled || m.id;
+    END IF;
+  END LOOP;
+
+  WITH gone AS (
+    UPDATE public.outbound_requests r SET status = 'cancelled', failure_reason = why, updated_by = p_actor_user_id, updated_at = clock_timestamp()
+    WHERE r.company_id = p_company_id AND r.source_type = 'supplier_switch_request' AND r.source_id = s.id AND r.request_type = 'supplier_switch'
+      AND r.payload ->> 'environment' = p_environment AND r.status IN ('queued', 'prepared')
+      AND NOT EXISTS (SELECT FROM public.ediel_messages x WHERE x.outbound_request_id = r.id AND x.status <> 'cancelled')
+    RETURNING r.id)
+  INSERT INTO public.outbound_dispatch_events(company_id, outbound_request_id, event_type, event_status, message, created_by)
+    SELECT p_company_id, gone.id, 'cancelled', 'cancelled', why, p_actor_user_id FROM gone;
+
+  IF s.outbound_z03_message_id IS NOT NULL THEN
+    -- Tillbaka till läget före Z03:t, som sparades när det bands.
+    UPDATE public.supplier_switch_requests SET outbound_z03_message_id = NULL, rff_li_reference = bound.previous_switch ->> 'rff_li_reference',
+      status = CASE WHEN bound.previous_switch ->> 'status' IN ('draft', 'prepared', 'queued') THEN bound.previous_switch ->> 'status' ELSE 'draft' END,
+      updated_by = p_actor_user_id, updated_at = clock_timestamp() WHERE id = s.id;
+  END IF;
+  RETURN jsonb_build_object('cancelledMessageIds', to_jsonb(cancelled), 'status', CASE WHEN EXISTS (SELECT FROM public.ediel_messages x WHERE x.company_id = p_company_id AND x.switch_request_id = s.id
+    AND x.environment = p_environment AND x.direction = 'outbound' AND x.message_family = 'PRODAT' AND x.message_code = 'Z03' AND x.status = 'cancelled') THEN 'released' ELSE 'none' END);
+EXCEPTION WHEN lock_not_available THEN
+  RETURN jsonb_build_object('status', 'kept', 'reason', 'busy');
+END
+$$;
+
+-- ---------------------------------------------------------------------------
 -- Behörigheter: bara servern kör kommandot, de interna funktionerna når ingen klient.
 -- ---------------------------------------------------------------------------
 REVOKE ALL ON FUNCTION gridex_customer_masterdata.declaration_at_v1(uuid, uuid, text, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
@@ -484,4 +568,6 @@ REVOKE ALL ON FUNCTION gridex_customer_masterdata.stopped_from_v1(uuid) FROM PUB
 REVOKE ALL ON FUNCTION gridex_customer_masterdata.sent_basis_v1(gridex_customer_masterdata.preparations, public.ediel_messages) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.ediel_revoke_customer_masterdata_source_v1(uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION gridex_supply_rescission.pdf_page_count_v1(bytea) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.ediel_release_unsent_switch_z03_v1(uuid, uuid, text, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ediel_revoke_customer_masterdata_source_v1(uuid, uuid, uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.ediel_release_unsent_switch_z03_v1(uuid, uuid, text, uuid) TO service_role;

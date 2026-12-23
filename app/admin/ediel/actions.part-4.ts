@@ -483,6 +483,7 @@ export async function createProdatDraftAction(formData: FormData) {
   await revalidateRelatedMessage(message.id);
 }
 
+/** Avbryter gamla testutkast när ärendets testdata har ändrats. Produktion rörs aldrig härifrån. */
 export async function cancelSupersededSwitchProdatDrafts(params: {
   actorUserId: string;
   switchRequestId: string;
@@ -498,6 +499,7 @@ export async function cancelSupersededSwitchProdatDrafts(params: {
     .eq("direction", "outbound")
     .eq("message_family", "PRODAT")
     .eq("message_code", params.messageCode)
+    .eq("environment", "test")
     .in("status", ["draft", "prepared", "queued", "failed"])
     .order("created_at", { ascending: false });
 
@@ -531,14 +533,6 @@ export async function prepareSwitchProdatAction(
   const forceRegenerate =
     formString(formData.get("forceRegenerate")) === "true";
   if (!switchRequestId) throw new Error("switchRequestId saknas");
-
-  if (forceRegenerate) {
-    await cancelSupersededSwitchProdatDrafts({
-      actorUserId: context.userId,
-      switchRequestId,
-      messageCode,
-    });
-  }
 
   const params = {
     actorUserId: context.userId,

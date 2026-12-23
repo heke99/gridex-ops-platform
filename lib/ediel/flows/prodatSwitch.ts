@@ -1,4 +1,4 @@
-import { assertSwitchBasisAvailable } from '@/lib/ediel/production/switchBasisPreflight'
+import { assertSwitchBasisAvailable, releaseUnsentZ03 } from '@/lib/ediel/production/switchBasisPreflight'
 import { assertZ03ContractStart } from '@/lib/ediel/production/z03StartAuthority'
 import { randomInt } from 'node:crypto'
 import { assertSwitchRouteOwner } from '../prodat/legalReceiver'
@@ -74,6 +74,11 @@ function reasonForSubtype(subtype: 'L' | 'LK' | 'C' | 'H'): 'Z22' | 'Z23' | 'Z24
 
 function defaultExternalReference(switchRequestId: string): string {
   return `SWITCH-${switchRequestId}`
+}
+
+/** Ett nytt försök får en egen referens. Annars hittas det avbrutna försökets avsikt och meddelande igen. */
+function makeRetryReference(switchRequestId: string): string {
+  return `${defaultExternalReference(switchRequestId)}-${new Date().toISOString().replace(/[-:TZ.]/g, '')}`
 }
 
 function makeTgtRetryReference(switchRequestId: string): string {
@@ -222,9 +227,20 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     throw new Error('AV05 är inte aktiverad för Z03 med Z25.')
   }
 
-  const forceCreateNewAttempt = Boolean(params.forceRegenerate) && isEdielPortalParty(routeContext.receiverEdielId)
+  // Underlaget prövas först. Stoppas det ligger det köade försöket kvar orört.
+  const assertBasis = () => assertSwitchBasisAvailable({
+    companyId, contractId, customerId: switchRequest.customer_id, siteId: switchRequest.site_id, meteringPointId: switchRequest.metering_point_id,
+    actorUserId, environment: routeContext.environment, requestedStartDate: switchRequest.requested_start_date,
+  })
+  let released: Awaited<ReturnType<typeof releaseUnsentZ03>> | null = null
+  if (params.forceRegenerate) {
+    await assertBasis()
+    released = await releaseUnsentZ03({ companyId, switchRequestId: switchRequest.id, environment: routeContext.environment, actorUserId })
+  }
+  const portal = isEdielPortalParty(routeContext.receiverEdielId)
+  const forceCreateNewAttempt = released === 'released' || (released === 'none' && portal)
   const externalReference = forceCreateNewAttempt
-    ? makeTgtRetryReference(switchRequest.id)
+    ? (portal ? makeTgtRetryReference : makeRetryReference)(switchRequest.id)
     : switchRequest.external_reference ?? defaultExternalReference(switchRequest.id)
 
   const authorizationDocumentId =
@@ -247,10 +263,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     externalReference,
     forceCreateNewAttempt,
     environment:routeContext.environment,failOnMissingEnvironment:true,
-    beforeCreate: () => assertSwitchBasisAvailable({
-      companyId, contractId, customerId: switchRequest.customer_id, siteId: switchRequest.site_id, meteringPointId: switchRequest.metering_point_id,
-      actorUserId, environment: routeContext.environment, requestedStartDate: switchRequest.requested_start_date,
-    }),
+    beforeCreate: params.forceRegenerate ? undefined : assertBasis,
     payload: {
       edielCode: 'Z03',
       transactionSubtype: subtype,

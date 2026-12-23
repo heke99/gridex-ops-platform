@@ -134,6 +134,8 @@ async function getOutboundRequestByCanonicalBusinessEvent(input: {
 export async function cancelSupplierSwitchOutboundAttemptsForReplacement(input: {
   actorUserId: string
   sourceId: string
+  /** Bara försök i den här miljön avbryts. */
+  environment: EdielEnvironment
   reason?: string | null
 }): Promise<OutboundRequestRow[]> {
   const now = new Date().toISOString()
@@ -152,6 +154,7 @@ export async function cancelSupplierSwitchOutboundAttemptsForReplacement(input: 
     .eq('source_type', 'supplier_switch_request')
     .eq('source_id', input.sourceId)
     .eq('request_type', 'supplier_switch')
+    .eq('payload->>environment', input.environment)
     .neq('status', 'cancelled')
     .select('*')
 
@@ -300,9 +303,11 @@ export async function createOutboundRequest(input: {
   }
 
   if (shouldReplaceSupplierSwitchAttempt && input.sourceId) {
+    if (!input.environment) throw new Error('switch_outbound_owned_operation_required')
     await cancelSupplierSwitchOutboundAttemptsForReplacement({
       actorUserId: input.actorUserId,
       sourceId: input.sourceId,
+      environment: input.environment,
     })
   }
 
@@ -390,10 +395,11 @@ export async function createOutboundRequest(input: {
   if (error) {
     const errorCode = findPostgresErrorCode(error)
 
-    if (errorCode === '23505' && shouldReplaceSupplierSwitchAttempt && input.sourceId) {
+    if (errorCode === '23505' && shouldReplaceSupplierSwitchAttempt && input.sourceId && input.environment) {
       await cancelSupplierSwitchOutboundAttemptsForReplacement({
         actorUserId: input.actorUserId,
         sourceId: input.sourceId,
+        environment: input.environment,
         reason:
           'Avbrutet automatiskt efter unik nyckel-krock inför nytt Edielportal/IMAP-testförsök.',
       })
