@@ -34,6 +34,7 @@ function UnattributedNotices({ items }: { items: UnattributedNotice[] | null }) 
         <article key={item.id} role="alert" className="rounded-2xl border border-red-200 bg-white p-4 text-sm">
           <p className="font-semibold">{text(item.reason)} {item.dueAt ? `Svaret ska vara sänt senast ${formatAdminDateTime(item.dueAt)}.` : 'Svarsfristen kunde inte räknas. Kontrollera mottagningstiden.'}</p>
           <p className="mt-2 text-xs text-slate-500">Meddelande: {text(item.messageCode)} · Miljö: {text(item.environment)} · {dateText(item.createdAt)}</p>
+          {item.mailId ? <p className="mt-3"><Link className="font-bold underline" href={`/admin/inbound-mail/${item.mailId}`}>Öppna mejlet</Link></p> : null}
         </article>
       ))}
     </section>
