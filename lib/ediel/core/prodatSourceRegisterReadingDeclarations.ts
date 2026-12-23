@@ -10,6 +10,9 @@ type Wire=ReturnType<typeof tokenizeEdifact>
 type Grouped=ReturnType<typeof prodatRegisterGroups>
 const has259=(tokens:Wire['segments'],una:Wire['una'])=>tokens.some(token=>token.tag==='CCI'&&segmentComposite(token,2,una)[0]?.trim().toUpperCase()==='Z16')
 
+// The supplier process group. Both readers below require the policy to carry it.
+const SUPPLIER_REFERENCE='23-DDQ-PRODAT'
+
 /** One object's own declaration in a received Z04A/Z04D or bilateral start.
  * In Z04A/Z04D field 259 is left out exactly when no readings follow, so its
  * complete absence declares FALSE. A misplaced or malformed value stays unknown. */
@@ -32,7 +35,8 @@ export function sourceProdatSupplyNoticeReadingDeclarations(input:{message:Ediel
  :Pick<ProdatDependentConditionFacts,'registerObjects'|'meterReadingsSentInUtilts'>|null{
  const {message,policy}=input,subtype=policy.subtype??''
  if(message.direction!=='inbound'||message.message_code!=='Z04'||!message.raw_payload||policy.family!=='PRODAT'||policy.code!=='Z04'
-  ||policy.direction!=='inbound'||!['A','D'].includes(subtype)||policy.applicationReference!=='23-DDQ-PRODAT')return null
+  ||policy.direction!=='inbound'||!['A','D'].includes(subtype)
+  ||policy.applicationReference!==SUPPLIER_REFERENCE)return null
  const wire=tokenizeEdifact(message.raw_payload),firstLine=wire.segments.findIndex(token=>token.tag==='LIN')
  if(firstLine<0||wire.segments.filter(token=>token.tag==='UNH').length!==1)return null
  const grouped=prodatRegisterGroups(wire.segments,wire.una,'Z04')
@@ -59,7 +63,7 @@ export function sourceProdatRegisterReadingDeclarations(input:{
  const explicit=input.admissionAt instanceof Date?input.admissionAt.toISOString():input.admissionAt
  if(explicit!==undefined&&explicit!==''&&parseSourceReceiptInstant(explicit)!==parseSourceReceiptInstant(message.message_received_at))throw Error('prodat_source_readings_admission_clock_mismatch')
  if(policy.guide.guideRevision!=='26-A'||policy.guide.associationAssignedCode!=='E2SE6A'||policy.associationAssignedCode!=='E2SE6A'
-  ||policy.guide.fieldMatrixStatus!=='certified'||policy.direction!=='inbound'||policy.applicationReference!=='23-DDQ-PRODAT')throw Error('prodat_source_readings_guide_unqualified')
+  ||policy.guide.fieldMatrixStatus!=='certified'||policy.direction!=='inbound'||policy.applicationReference!==SUPPLIER_REFERENCE)throw Error('prodat_source_readings_guide_unqualified')
  const wire=tokenizeEdifact(message.raw_payload!),headers=wire.segments.filter(token=>token.tag==='UNH'),interchanges=wire.segments.filter(token=>token.tag==='UNB'),documents=wire.segments.filter(token=>token.tag==='BGM')
  const identity=headers.length===1?segmentComposite(headers[0],2,wire.una):[]
  const application=interchanges.length===1?segmentComposite(interchanges[0],7,wire.una):[]
