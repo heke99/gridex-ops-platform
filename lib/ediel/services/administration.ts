@@ -5,6 +5,7 @@ import {tenantSelect} from '@/lib/supabase/tenantQuery'
 import {assertEdielTenantActor} from './authorization'
 import {coordinateEdielServicePermission} from './commands'
 import {createZ18TerminationTask} from './z18Trigger'
+import {cancelledPermissionRequestNotice} from './cancelledPermissionRequest'
 import {prepareAndQueueServicePermissionZ13,prepareAndQueueServicePermissionZ18} from '@/lib/ediel/flows/prodatServicePermission'
 import {EDIEL_SERVICE_PURPOSE_MAX_LENGTH,OWN_TERMINATION_REASONS} from './limits'
 import {reprocessHeldDgiE66AfterAssignmentDecision} from './heldDgiE66Reprocess'
@@ -59,7 +60,12 @@ export function revocationDelaySeconds(revokedAt:unknown,effectiveAt:unknown):nu
 export async function executeEdielServiceAdministration(input:{companyId:string;actorUserId:string;command:unknown}):Promise<unknown>{
  const command=edielServiceCommandSchema.parse(input.command)
  await assertEdielTenantActor({companyId:input.companyId,actorUserId:input.actorUserId,permission:'metering.write'})
- if(command.action==='request_access')return prepareAndQueueServicePermissionZ13({...command,providerCompanyId:input.companyId,actorUserId:input.actorUserId})
+ if(command.action==='request_access'){
+  const requested=await prepareAndQueueServicePermissionZ13({...command,providerCompanyId:input.companyId,actorUserId:input.actorUserId})
+  if(requested?.status!=='reuse_permission'||!requested.messageId)return requested
+  const notice=await cancelledPermissionRequestNotice({companyId:input.companyId,actorUserId:input.actorUserId,messageId:requested.messageId,code:'Z13'})
+  return notice?{...requested,notice}:requested
+ }
  if(command.action==='terminate_permission')return prepareAndQueueServicePermissionZ18({...command,providerCompanyId:input.companyId,actorUserId:input.actorUserId})
  if(command.action==='end_assignment'){
   const ended=await coordinateEdielServicePermission({...command,providerCompanyId:input.companyId,actorUserId:input.actorUserId,command:'end_assignment'})

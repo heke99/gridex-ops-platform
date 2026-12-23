@@ -71,8 +71,7 @@ beforeEach(() => {
     throw Error('unexpected authority RPC: ' + name)
   })
   ports.from.mockImplementation((table: string) => {
-    // Det väntande meddelandet läses för att kunna säga till om det är annullerat (NY.45).
-    if (table === 'metering_permissions' || table === 'ediel_messages') return emptyQuery()
+    if (table === 'metering_permissions') return emptyQuery()
     if (table !== 'outbound_requests') throw Error('unexpected table access: ' + table)
     const query = { select: vi.fn(), eq: vi.fn(), contains: vi.fn(), order: vi.fn(), limit: vi.fn() }
     for (const key of ['select', 'eq', 'contains', 'order'] as const) query[key].mockReturnValue(query)

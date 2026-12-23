@@ -108,10 +108,6 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
   let draftResume: {intentId?:string;outboundRequestId?:string}|undefined
   if(code==='Z13'){
     const resolution=await resolveEdielServicePermissionCommand({...input,permissionId})
-    if(resolution.status==='reuse_permission'&&resolution.messageId){
-      const notice=await cancelledPermissionRequestNotice({companyId:input.providerCompanyId,actorUserId:input.actorUserId,messageId:resolution.messageId,code})
-      return notice?{...resolution,notice}:resolution
-    }
     if(resolution.status==='held'||resolution.status==='reuse_permission')return resolution
     draftResume=resolution
   }

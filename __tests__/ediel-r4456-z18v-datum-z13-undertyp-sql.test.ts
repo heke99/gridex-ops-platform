@@ -26,6 +26,7 @@ vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: vi.fn(() => { throw Error(
 
 import { prepareAndQueueServicePermissionZ13, prepareAndQueueServicePermissionZ18 } from '@/lib/ediel/flows/prodatServicePermission'
 import { loadRecoveryReportingValidationContext } from '@/lib/ediel/recovery/reportingContext'
+import { executeEdielServiceAdministration } from '@/lib/ediel/services/administration'
 import { prepareManualServicePermission } from '@/lib/ediel/services/manualPermission'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
@@ -687,7 +688,8 @@ describe('uppgiften när en begäran för hand hålls', () => {
     expect(ports.task).not.toHaveBeenCalled()
     await seed(`update ediel_messages set status='cancelled' where id=$1`, [message])
     expect(await request()).toMatchObject({ status: 'reuse_permission', notice: expect.stringContaining('Inget nytt Z13 skapades') })
-    expect(await requestZ13(m)).toMatchObject({ status: 'reuse_permission', notice: expect.stringContaining('Inget nytt Z13 skapades') })
+    const command = { action: 'request_access', assignmentId: m.assignment, permissionId: m.permission, expectedVersion: 1 }
+    expect(await executeEdielServiceAdministration({ companyId: A.company, actorUserId: A.actor, command })).toMatchObject({ status: 'reuse_permission', notice: expect.stringContaining('Inget nytt Z13 skapades') })
     expect(ports.task).toHaveBeenCalledTimes(2)
   })
   it('fel orsak: välj B79 eller B80', async () => {
