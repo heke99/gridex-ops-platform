@@ -3,7 +3,7 @@
 // 2026-12-19). Pure: shared by the server actions, the staff forms, the public
 // signing pages and the tests. The database repeats every rule
 // (gridex_poa_validity_choice_v1 / gridex_poa_validity_resolve_v1, migration
-// 20261224260000) and is the authority; this file gives the same answer early
+// 20261231260000) and is the authority; this file gives the same answer early
 // and renders the text the customer reads.
 //
 // * Start: the signing day (default) or a chosen Stockholm date that is not in

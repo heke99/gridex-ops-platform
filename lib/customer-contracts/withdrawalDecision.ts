@@ -1,4 +1,4 @@
-// Personalens beslut om en ånger (20261224992000). Här finns typerna, texterna och reglerna för vad som visas.
+// Personalens beslut om en ånger (20261231992000). Här finns typerna, texterna och reglerna för vad som visas.
 
 export type WithdrawalDecision = 'valid' | 'invalid'
 

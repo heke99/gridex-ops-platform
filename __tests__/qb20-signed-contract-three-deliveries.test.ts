@@ -190,7 +190,7 @@ describe('the package carries the full text of the signed terms', () => {
 
   it('an AB\'s own confirmation text comes with the terms, without the right of withdrawal', async () => {
     const [body] = readFileSync('supabase/migrations/20260716223000_legal_defaults_readiness_and_profile_repair.sql', 'utf8').match(/Avtalsbekräftelsen ska minst innehålla:[\s\S]*?(?=\$gridex\$)/)!
-    const [, phrase] = readFileSync('supabase/migrations/20261224999997_agreement_confirmation_text_without_withdrawal.sql', 'utf8').match(/v_phrase constant text := '([^']+)'/)!
+    const [, phrase] = readFileSync('supabase/migrations/20261231999997_agreement_confirmation_text_without_withdrawal.sql', 'utf8').match(/v_phrase constant text := '([^']+)'/)!
     const text = body.replace(phrase, '').replace(/\{\{\w+\}\}/g, 'Elbolaget A')
     Object.assign(io.rows.customers[0], { customer_type: 'business', org_number: '556016-0680' })
     io.rows.legal_bundle_version_documents.push({ ...io.rows.legal_bundle_version_documents[0], id: 'confirmation-text', legal_bundle_version_id: 'bundle-A', module_key: 'agreement_confirmation',

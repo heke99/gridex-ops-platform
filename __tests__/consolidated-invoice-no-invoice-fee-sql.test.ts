@@ -1,6 +1,6 @@
 // masterplan: FK-12 P5 (owner decision B3 with AVT-059, 2026-12-19)
 // Proved on embedded PostgreSQL with the real grouped preparation body (20261129215200), its later patches
-// (20261203100300, 20261203100500) and the forward migration 20261224300000:
+// (20261203100300, 20261203100500) and the forward migration 20261231300000:
 // - the highest invoice fee of a group is always 0 kr: a source run with a positive invoice-fee line is refused
 //   with invoice_group_invoice_fee_forbidden, whichever way the line marks itself as a fee;
 // - 0 kr invoice-fee rows, discounts, monthly fees and a per-invoice portfolio management fee pass the gate;
@@ -21,7 +21,7 @@ const points = ['00000000-0000-4000-8000-000000000401', '00000000-0000-4000-8000
 const runs = ['00000000-0000-4000-8000-000000000501', '00000000-0000-4000-8000-000000000502']
 const snapshots = ['00000000-0000-4000-8000-000000000601', '00000000-0000-4000-8000-000000000602']
 const updatedAt = '2026-11-30T10:00:00+00:00'
-const MIGRATION = 'supabase/migrations/20261224300000_consolidated_invoice_no_invoice_fee.sql'
+const MIGRATION = 'supabase/migrations/20261231300000_consolidated_invoice_no_invoice_fee.sql'
 
 function between(source: string, tag: string): string {
   const open = source.indexOf(`$${tag}$`) + tag.length + 2
@@ -131,7 +131,7 @@ const feeRefused = { message: 'invoice_group_invoice_fee_forbidden', code: '2351
 // Sources carry no delivery: reaching this later check proves the fee gate let the group through.
 const feeAccepted = { message: 'invoice_group_delivery_missing', code: '23514' }
 
-describe('migration 20261224300000: a consolidated invoice never carries an invoice fee', () => {
+describe('migration 20261231300000: a consolidated invoice never carries an invoice fee', () => {
   it('refuses a positive invoice fee however the line marks it', async () => {
     const fees: Line[] = [
       { lineType: 'invoice_fee', amount: 19 },
@@ -174,12 +174,12 @@ describe('migration 20261224300000: a consolidated invoice never carries an invo
   })
 
   it('accepts a former customer\'s facility after a takeover and refuses estimated consumption', async () => {
-    const [helper, statements] = ['20261224998400_invoices_after_facility_takeover.sql', '20261224998500_preliminary_invoice_reconciliation.sql'].map(file => {
+    const [helper, statements] = ['20261231998400_invoices_after_facility_takeover.sql', '20261231998500_preliminary_invoice_reconciliation.sql'].map(file => {
       const source = readFileSync(`supabase/migrations/${file}`, 'utf8')
       const start = source.indexOf("select pg_temp.gridex_patch_v1('public.gridex_prepare_consolidated_invoice_v1(")
       return [source.slice(source.indexOf('create function pg_temp.'), source.indexOf('$patch$;') + 8), source.slice(start, source.indexOf(']);', start) + 3)]
     }).reduce((all, [create, patch]) => [create, all[1] + patch], ['', ''])
-    const takeover = readFileSync('supabase/migrations/20261224990100_facility_takeover_after_previous_customer.sql', 'utf8')
+    const takeover = readFileSync('supabase/migrations/20261231990100_facility_takeover_after_previous_customer.sql', 'utf8')
     const siteOf = takeover.indexOf('CREATE OR REPLACE FUNCTION gridex_private.metering_point_site_for_customer_v1(')
     await db.exec(`CREATE SCHEMA gridex_private; ALTER TABLE public.billing_underlays ADD source_system text;
       CREATE TABLE public.metering_point_handovers(id uuid DEFAULT gen_random_uuid(), company_id uuid, metering_point_id uuid, previous_customer_id uuid,

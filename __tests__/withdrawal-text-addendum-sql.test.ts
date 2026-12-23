@@ -81,17 +81,17 @@ beforeAll(async () => {
     set session_replication_role = origin;
     alter table public.domain_events disable trigger user;
     insert into gridex_correction_process.epochs(table_name) select distinct tgrelid::regclass::text from pg_trigger where tgname='e035_process_after_write' on conflict do nothing;`)
-  await db.exec(migration('20261224872000_withdrawal_information_standard_modules.sql'))
-  await db.exec(migration('20261224911000_legal_text_version_identity_and_audit.sql'))
-  await db.exec(migration('20261224912000_legal_text_choice_per_product.sql'))
+  await db.exec(migration('20261231872000_withdrawal_information_standard_modules.sql'))
+  await db.exec(migration('20261231911000_legal_text_version_identity_and_audit.sql'))
+  await db.exec(migration('20261231912000_legal_text_choice_per_product.sql'))
   await db.exec(`create table public.customer_contract_sales_channels(company_id uuid, customer_contract_id uuid, seq int, customer_kind text, sales_channel text);
     create function public.gridex_sales_channel_customer_kind_v1(p_type text, p_org text) returns text language sql as $$select case p_type when 'business' then 'business' else 'consumer' end$$;`)
-  await db.exec(definition('20261224873000_customer_withdrawal_links_and_late_review.sql', 'gridex_withdrawal_information_proof_v1'))
-  await db.exec(definition('20261224931000_telephone_offer_attachment_and_withdrawal_information.sql', 'gridex_contract_withdrawal_information_complete_v1'))
-  await db.exec(definition('20261224931000_telephone_offer_attachment_and_withdrawal_information.sql', 'gridex_signature_request_offer_guard_v1'))
+  await db.exec(definition('20261231873000_customer_withdrawal_links_and_late_review.sql', 'gridex_withdrawal_information_proof_v1'))
+  await db.exec(definition('20261231931000_telephone_offer_attachment_and_withdrawal_information.sql', 'gridex_contract_withdrawal_information_complete_v1'))
+  await db.exec(definition('20261231931000_telephone_offer_attachment_and_withdrawal_information.sql', 'gridex_signature_request_offer_guard_v1'))
   // An own whole text that was published before the rule existed.
   await asService(() => db.query(`select public.gridex_create_tenant_legal_override($1,'withdrawal_form','replacement','gammal','Egen blankett','Egen blankett',true,$2)`, [A, ACTOR]))
-  if (process.env.WITHOUT_FIX !== '1') await db.exec(migration('20261224991500_withdrawal_text_with_company_addendum.sql'))
+  if (process.env.WITHOUT_FIX !== '1') await db.exec(migration('20261231991500_withdrawal_text_with_company_addendum.sql'))
   await db.exec(`create table public.test_signature_requests(company_id uuid, customer_id uuid, customer_contract_id uuid, channel text);
     create trigger guard before insert on public.test_signature_requests for each row execute function public.gridex_signature_request_offer_guard_v1();`)
   await unlocked(() => db.exec(`insert into public.contract_offers(id,company_id,offer_version,name,slug,contract_type,customer_type,energy_direction,lifecycle_status,contract_product_id,

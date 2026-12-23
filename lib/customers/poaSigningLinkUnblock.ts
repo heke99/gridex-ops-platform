@@ -27,7 +27,7 @@ import { contractMatches, loadSiteSwitchJobs, poaStart, requeueHeldSwitchJob, to
 //
 // Row 3v: the customer_blockers rows the fullmakt resolves (missing fullmakt for
 // this facility and contract) are closed by the system actor through
-// gridex_resolve_poa_signing_link_blockers_v1 (migration 20261224600000), which
+// gridex_resolve_poa_signing_link_blockers_v1 (migration 20261231600000), which
 // checks the fullmakt again, never closes another facility's or contract's
 // blocker and writes one audit row per blocker. Like the facility request, it
 // waits for the first valid day.

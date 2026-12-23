@@ -35,7 +35,7 @@ if (production && !input.approveProduction && (profile.is_production_ready === f
 
 **Fil:** `lib/ediel/routeMaterializer.ts:130` (`defaultMessageCode` ger `Z01` för PRODAT) och rad 433 (kopian av sändlåset).
 
-**Förslag:** utan kod skapas en väg för Z01 och en för Z03, som databasfunktionen gör efter `20261224992200`. Referensen hämtas med `resolveProdatApplicationReferenceForProcess`. Kopian av låset tas bort; läs `ediel_actor_settings` i stället. Raderna 633 och 904 stoppar vägar med `auto_send_allowed = false`, men `ediel_verify_registry_el_actor_v1` sätter alltid det värdet efter kontroll. Där behövs ett beslut om vilket som ska gälla.
+**Förslag:** utan kod skapas en väg för Z01 och en för Z03, som databasfunktionen gör efter `20261231992200`. Referensen hämtas med `resolveProdatApplicationReferenceForProcess`. Kopian av låset tas bort; läs `ediel_actor_settings` i stället. Raderna 633 och 904 stoppar vägar med `auto_send_allowed = false`, men `ediel_verify_registry_el_actor_v1` sätter alltid det värdet efter kontroll. Där behövs ett beslut om vilket som ska gälla.
 
 **Test:** en PRODAT-väg utan kod ger både Z01 och Z03, och ett godkänt lås syns utan ny körning.
 

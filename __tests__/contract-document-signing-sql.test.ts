@@ -1,7 +1,7 @@
 // Avtalsmallar step C: the filled contract template is frozen on the signing request
-// (20261224770000) and signed with its checkboxes (20261224771000).
+// (20261231770000) and signed with its checkboxes (20261231771000).
 // Runs the real forward migrations in PostgreSQL (PGlite) over table columns from
-// supabase/schema.sql, after the finalize body they change (20261224260000 + 20261224480000).
+// supabase/schema.sql, after the finalize body they change (20261231260000 + 20261231480000).
 // The v1 signature command is a bounded fixture (it inserts and revokes requests the way
 // gridex_prepare_customer_contract_signature_request_v1 does). Two companies prove isolation.
 // Not hosted RLS or production qualification.
@@ -19,8 +19,8 @@ import { COMPANY_B, starterSource, syntheticValues, templateInput } from './help
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const FREEZE = read('supabase/migrations/20261224770000_contract_document_signing_freeze.sql')
-const FINALIZE = read('supabase/migrations/20261224771000_contract_document_signing_finalize.sql')
+const FREEZE = read('supabase/migrations/20261231770000_contract_document_signing_freeze.sql')
+const FINALIZE = read('supabase/migrations/20261231771000_contract_document_signing_finalize.sql')
 const FINALIZE_SIGNATURE = 'public.gridex_finalize_customer_contract_signature_v2(text,text,text,text,boolean,text[],text)'
 
 const tables = ['companies', 'customers', 'customer_sites', 'metering_points', 'customer_contracts', 'legal_bundle_versions',
@@ -181,8 +181,8 @@ beforeAll(async () => {
     })
     await db.exec(`create table public.${name} (${columns.join(', ')})`)
   }
-  // Columns added after schema.sql was dumped (20261224620000, 20261224740000) and the template
-  // catalogue (20261224730000), reduced to what these functions read.
+  // Columns added after schema.sql was dumped (20261231620000, 20261231740000) and the template
+  // catalogue (20261231730000), reduced to what these functions read.
   await db.exec(`alter table public.customer_contracts add column notice_days integer,
       add column business_representative_name text, add column business_representative_personal_number text,
       add column discount_months integer;
@@ -203,8 +203,8 @@ beforeAll(async () => {
       from public.customer_contract_signature_requests r join public.customer_contracts c on c.id = r.customer_contract_id where r.token_hash = $1$$;
     create function public.gridex_record_customer_contract_event_v1(uuid, uuid, uuid, text, timestamptz, text, jsonb, uuid, uuid, text)
       returns jsonb language sql as $$select '{}'::jsonb$$;`)
-  for (const file of ['20261224110000_poa_ended_state_and_signed_evidence_guard.sql', '20261224130000_freeze_poa_acceptance_parties.sql',
-    '20261224190000_poa_signing_links.sql', '20261028091248_allow_contract_signature_before_supply_start.sql']) {
+  for (const file of ['20261231110000_poa_ended_state_and_signed_evidence_guard.sql', '20261231130000_freeze_poa_acceptance_parties.sql',
+    '20261231190000_poa_signing_links.sql', '20261028091248_allow_contract_signature_before_supply_start.sql']) {
     await db.exec(read(`supabase/migrations/${file}`))
   }
   // Bounded fixture of the v1 signature command: revokes the earlier unused links, inserts the
@@ -231,8 +231,8 @@ beforeAll(async () => {
         where id = r.id;
       return jsonb_build_object('request', jsonb_build_object('request_id', r.id), 'replayed', false);
     end $$;`)
-  await db.exec(read('supabase/migrations/20261224260000_poa_validity_choice.sql'))
-  await db.exec(read('supabase/migrations/20261224480000_contract_signature_raw_ip_and_identity.sql'))
+  await db.exec(read('supabase/migrations/20261231260000_poa_validity_choice.sql'))
+  await db.exec(read('supabase/migrations/20261231480000_contract_signature_raw_ip_and_identity.sql'))
   await db.query(`insert into public.companies(id, name, legal_name, org_number, is_active, lifecycle_status)
     values ($1, 'Alpha El', 'Alpha El AB', '5599999984', true, 'active'), ($2, 'Beta El', 'Beta El AB', '5599999976', true, 'active')`, [A, B])
 })
@@ -474,13 +474,13 @@ describe('signing a frozen document', () => {
 })
 
 // Last: the migration adds guards that every internal link from then on must pass.
-describe('N37: the real signing commands with the sales-channel guards (20261224930000)', () => {
+describe('N37: the real signing commands with the sales-channel guards (20261231930000)', () => {
   beforeAll(async () => {
     await db.exec(`create unique index if not exists contracts_company_id on public.customer_contracts(company_id, id);
       create or replace function public.gridex_contract_actor_has_permission(uuid, uuid, text) returns boolean language sql as $$select true$$;
       create or replace function public.gridex_customer_withdrawal_right_v1(text, text, date) returns text language sql immutable as
         $$select case when $1 = 'private' then 'consumer' end$$;`)
-    await db.exec(read('supabase/migrations/20261224930000_contract_sales_channel_registration.sql'))
+    await db.exec(read('supabase/migrations/20261231930000_contract_sales_channel_registration.sql'))
   })
   beforeEach(resetTenants)
   const register = (channel: string) => rpc('gridex_register_contract_sales_channel_v1', [A, PRIVATE_A.customer, PRIVATE_A.contract, ACTOR, 'signing_link',

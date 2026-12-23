@@ -1,4 +1,4 @@
-// FK-10 N4 / N31: the consolidated invoice's payment reference (20261224892200) equals the ordinary invoice's
+// FK-10 N4 / N31: the consolidated invoice's payment reference (20261231892200) equals the ordinary invoice's
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -30,15 +30,15 @@ beforeAll(async () => {
     CREATE TABLE gridex_invoice_groups.customer_documents(company_id uuid, invoice_id uuid, customer_id uuid, body bytea, body_sha256 text);
     ${schema.slice(start, schema.indexOf('\n$$;\n', start) + 5)}
     CREATE TRIGGER freeze_document AFTER UPDATE OF status ON public.customer_invoices FOR EACH ROW EXECUTE FUNCTION gridex_invoice_groups.freeze_customer_document();`)
-  await db.exec(migration('20261224890300_consolidated_invoice_legal_information.sql'))
-  // The body that applies when the migration runs is the one 20261224890700 leaves behind.
-  const credit = migration('20261224890700_group_invoice_credit_notes.sql')
+  await db.exec(migration('20261231890300_consolidated_invoice_legal_information.sql'))
+  // The body that applies when the migration runs is the one 20261231890700 leaves behind.
+  const credit = migration('20261231890700_group_invoice_credit_notes.sql')
   const cut = (from: string, to: string) => credit.slice(credit.indexOf(from), credit.indexOf(to, credit.indexOf(from)) + to.length)
   await db.exec(`CREATE FUNCTION gridex_invoice_groups.deduct_credits_on_group_invoice_v1(uuid,uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$;
     ${cut('create function pg_temp.gridex_group_credit_patch_v1(', '$patch$;')}
     ${cut("select pg_temp.gridex_group_credit_patch_v1(\n  'gridex_invoice_groups.freeze_customer_document()'", ');\n\ndrop').slice(0, -4)}`)
   await db.exec('SET check_function_bodies = on')
-  await db.exec(migration('20261224892200_consolidated_invoice_payment_reference.sql'))
+  await db.exec(migration('20261231892200_consolidated_invoice_payment_reference.sql'))
 }, 60_000)
 afterAll(() => db?.close())
 

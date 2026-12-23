@@ -1,4 +1,4 @@
-// N26: a preliminary invoice on estimated consumption (20261224892000), the whole chain in the complete schema (PGlite):
+// N26: a preliminary invoice on estimated consumption (20261231892000), the whole chain in the complete schema (PGlite):
 // the real billing engine proposes and stores, the real approval, writer, pricing, price lock and reconciliation run.
 // Ported as given facts, with tests of their own: the qualified supply source and the qualification of meter values.
 import type { PGlite } from '@electric-sql/pglite'
@@ -76,13 +76,13 @@ async function rpc<T>(name: string, args: Row): Promise<T> {
   } finally { await db.exec(`reset role; select set_config('request.jwt.claims', '', false)`) }
 }
 
-const CREDITS = ['20261224282000_capway_credit_note_deduction_on_next_invoice.sql', '20261224330000_capway_credit_partial_carry_forward.sql', '20261224331000_capway_credit_release_on_cancel.sql',
-  '20261224332000_invoice_credit_deduction_amount_to_pay.sql', '20261224380000_credit_note_capped_at_amount_to_pay.sql', '20261224381000_customer_credit_balance_read.sql', '20261224641000_invoice_file_credit_deduction.sql',
-  '20261224660000_credit_deduction_all_delivery_paths.sql', '20261224690000_manual_credit_deduction_approval.sql', '20261224890300_consolidated_invoice_legal_information.sql',
-  '20261224890400_single_credit_note_preview_and_read.sql', '20261224890500_credit_guards_run_as_owner.sql', '20261224890700_group_invoice_credit_notes.sql']
+const CREDITS = ['20261231282000_capway_credit_note_deduction_on_next_invoice.sql', '20261231330000_capway_credit_partial_carry_forward.sql', '20261231331000_capway_credit_release_on_cancel.sql',
+  '20261231332000_invoice_credit_deduction_amount_to_pay.sql', '20261231380000_credit_note_capped_at_amount_to_pay.sql', '20261231381000_customer_credit_balance_read.sql', '20261231641000_invoice_file_credit_deduction.sql',
+  '20261231660000_credit_deduction_all_delivery_paths.sql', '20261231690000_manual_credit_deduction_approval.sql', '20261231890300_consolidated_invoice_legal_information.sql',
+  '20261231890400_single_credit_note_preview_and_read.sql', '20261231890500_credit_guards_run_as_owner.sql', '20261231890700_group_invoice_credit_notes.sql']
 // The supply contract change and the takeover of a facility, which the last two build on.
-const LATER = ['20261224980000_supply_contract_change.sql', '20261224995300_contract_without_metering_point_follows_site.sql', '20261224990100_facility_takeover_after_previous_customer.sql',
-  '20261224998400_invoices_after_facility_takeover.sql', '20261224998500_preliminary_invoice_reconciliation.sql']
+const LATER = ['20261231980000_supply_contract_change.sql', '20261231995300_contract_without_metering_point_follows_site.sql', '20261231990100_facility_takeover_after_previous_customer.sql',
+  '20261231998400_invoices_after_facility_takeover.sql', '20261231998500_preliminary_invoice_reconciliation.sql']
 
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
@@ -90,7 +90,7 @@ beforeAll(async () => {
   // As on the platform: the retention objects have their own owner. The schema export does not carry it.
   await db.exec(`alter schema gridex_ediel_retention owner to gridex_ediel_retention_owner;
     alter function gridex_ediel_retention.finance_guard_v1_2a0dd5ac4e9330f1c07d8aae314f6f3b() owner to gridex_ediel_retention_owner;`)
-  for (const file of ['20261224340000_store_preliminary_reconciliation_pair.sql', '20261224640000_meter_value_billed_once.sql', '20261224890200_final_invoice_watch_and_invoice_deadline_tasks.sql', ...CREDITS, '20261224892000_estimated_consumption_invoicing.sql', '20261224965000_manual_invoice_lines.sql', ...LATER]) await db.exec(readMigration(file))
+  for (const file of ['20261231340000_store_preliminary_reconciliation_pair.sql', '20261231640000_meter_value_billed_once.sql', '20261231890200_final_invoice_watch_and_invoice_deadline_tasks.sql', ...CREDITS, '20261231892000_estimated_consumption_invoicing.sql', '20261231965000_manual_invoice_lines.sql', ...LATER]) await db.exec(readMigration(file))
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid
     where p.proname = 'capture_v1' and p.pronamespace = 'gridex_correction_process'::regnamespace`)
   for (const [file, table] of [['20261001070000_ediel_finance_copy_class_retention.sql', 'finance_class_catalog'], ['20261001071000_ediel_invoice_file_copy_class_retention.sql', 'invoice_file_catalog']]) {

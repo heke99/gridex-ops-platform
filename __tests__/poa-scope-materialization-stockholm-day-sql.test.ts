@@ -5,7 +5,7 @@
 // captured production definitions of powers_of_attorney, power_of_attorney_scopes,
 // their validity triggers and the materialization trigger in PGlite with the
 // session in UTC (as on Supabase), applies the earlier validity migrations, then
-// the forward migration 20261224540000, and proves that the relational scopes
+// the forward migration 20261231540000, and proves that the relational scopes
 // carry the fullmakt's own period around midnight and both summer-time changes,
 // for two companies. Not hosted RLS or production qualification.
 import assert from 'node:assert/strict'
@@ -19,7 +19,7 @@ import { stockholmDateForInstant } from '@/lib/time/stockholm'
 type Row = Record<string, unknown>
 const migrations = path.join(process.cwd(), 'supabase', 'migrations')
 const schema = fs.readFileSync(path.join(process.cwd(), 'supabase', 'schema.sql'), 'utf8')
-const MIGRATION = '20261224540000_poa_scope_materialization_stockholm_day.sql'
+const MIGRATION = '20261231540000_poa_scope_materialization_stockholm_day.sql'
 
 function fixtureSql(): string {
   const statements: string[] = []
@@ -82,8 +82,8 @@ create function auth.role() returns text language sql stable as $$ select coales
   await db.query(`insert into public.companies(id, name, legal_name, org_number) values ($1, 'Synthetic El AB', 'Synthetic El AB', '5599999984'), ($2, 'Other Tenant AB', 'Other Tenant AB', '5599999976')`, [A, B])
   await db.query(`insert into public.customers(id, company_id, full_name, personal_number) values ($1, $2, 'Synthetic Alpha', '199001010000'), ($3, $4, 'Synthetic Beta', '199002020000')`, [CA, A, CB, B])
   await db.query("select set_config('test.role', 'service_role', false)")
-  for (const file of ['20261224110000_poa_ended_state_and_signed_evidence_guard.sql', '20261224130000_freeze_poa_acceptance_parties.sql',
-    '20261224180000_poa_default_validity_twelve_months.sql', '20261224310000_poa_default_validity_inclusive_end.sql']) {
+  for (const file of ['20261231110000_poa_ended_state_and_signed_evidence_guard.sql', '20261231130000_freeze_poa_acceptance_parties.sql',
+    '20261231180000_poa_default_validity_twelve_months.sql', '20261231310000_poa_default_validity_inclusive_end.sql']) {
     await db.exec(fs.readFileSync(path.join(migrations, file), 'utf8'))
   }
   // Supabase sessions run in UTC: a timestamptz cast to date is the UTC date.
@@ -91,14 +91,14 @@ create function auth.role() returns text language sql stable as $$ select coales
 }, 30000)
 afterAll(async () => { await db?.close() })
 
-describe('before 20261224540000 the relational scopes took the UTC date', () => {
+describe('before 20261231540000 the relational scopes took the UTC date', () => {
   it('an acceptance at 23:30 UTC got the day before the Stockholm day', async () => {
     const id = await insertPoa({ accepted_at: '2026-12-18T23:30:00Z', valid_from: '2026-12-19' })
     expect((await scopes(id)).map(scope => scope.valid_from)).toEqual(['2026-12-18', '2026-12-18'])
   })
 })
 
-describe('after 20261224540000 the relational scopes carry the fullmakt period', () => {
+describe('after 20261231540000 the relational scopes carry the fullmakt period', () => {
   beforeAll(async () => {
     await db.exec(fs.readFileSync(path.join(migrations, MIGRATION), 'utf8'))
   })

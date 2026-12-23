@@ -1,4 +1,4 @@
-// Migration 20261224841000: a grid owner's answer that conflicts with the stored data gives a
+// Migration 20261231841000: a grid owner's answer that conflicts with the stored data gives a
 // conflict result and an open blocking row, not a 23514 that rolls the answer back. The real
 // function (20261012190000) runs on the real table definitions of supabase/schema.sql.
 // Two companies, synthetic ids and GSRNs.
@@ -7,7 +7,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 type Row = Record<string, unknown>
-const MIGRATION = 'supabase/migrations/20261224841000_facility_response_conflict_issue_severity.sql'
+const MIGRATION = 'supabase/migrations/20261231841000_facility_response_conflict_issue_severity.sql'
 const SIGNATURE = 'public.gridex_complete_facility_response(uuid,uuid,uuid,text,uuid,text,text,text,text,uuid,jsonb,text)'
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const source = readFileSync('supabase/migrations/20261012190000_ediel_z02_generated_facility_id_write.sql', 'utf8')

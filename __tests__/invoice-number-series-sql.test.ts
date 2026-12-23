@@ -1,4 +1,4 @@
-// Bolagets nummerserie för fakturor (20261224998700), på hela databasschemat och som service_role.
+// Bolagets nummerserie för fakturor (20261231998700), på hela databasschemat och som service_role.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { readMigration } from './helpers/canonicalPgliteSchema'
@@ -24,11 +24,11 @@ const audit = () => rows(`select actor_user_id, old_values, new_values, metadata
 
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
-  const files = readMigration('20261224998600_invoice_file_delivery_issues_invoices.sql')
+  const files = readMigration('20261231998600_invoice_file_delivery_issues_invoices.sql')
   await db.exec(/create function pg_temp\.gridex_patch_v1[\s\S]*?\$patch\$;/.exec(files)![0])
   await db.exec(/select pg_temp\.gridex_patch_v1\('public\.gridex_issue_nordfin_invoice_numbers_v1[\s\S]*?\]\);/.exec(files)![0])
   await db.exec('drop function pg_temp.gridex_patch_v1(text,text[],text[])')
-  await db.exec(readMigration('20261224998700_invoice_number_series_by_staff.sql'))
+  await db.exec(readMigration('20261231998700_invoice_number_series_by_staff.sql'))
   await db.exec(`create or replace function public.gridex_actor_has_company_permission(p_actor_user_id uuid, p_company_id uuid, p_permission text) returns boolean language sql stable as
     $$ select p_actor_user_id = '${staff}' and p_company_id = '${A}' and p_permission = 'billing.settings.manage' $$;`)
 }, 120_000)

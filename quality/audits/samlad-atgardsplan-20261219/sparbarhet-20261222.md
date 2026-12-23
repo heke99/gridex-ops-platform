@@ -34,8 +34,8 @@ Gren b4ecd55b7d. "Kod läst" = öppnad i denna granskning. Tom kontroll = status
 | AVT-012 P1 | Prisavvikelse upptäcks bara för vissa fält | Kvar, SAKNAS i planen | lib/customer-contracts/pricingValidation.ts:36-46 jämför bara fyra priser | kod läst |
 | AVT-013 P1 | Mixpris kräver ett uttalat underlag för påslaget | Kvar, SAKNAS i planen | Ingen beräkningsbas för påslaget per produkt hittad; §4 nämner den inte | inte uttömmande sökt |
 | AVT-014 P0 | Rabatten kan leva kvar en trettonde månad | Klar | campaignCoversPeriod, priceSourceResolver.ts:275-298 (kalendermånader) | kod läst |
-| AVT-015 P1 | Fjorton dagars uppsägning kan inte uttryckas i månadsfält | Klar | lib/customer-contracts/contractTerm.ts, 20261224620000 (rest R9/R10 klar) | kod läst |
-| AVT-016 P1 | Slutdatum kan få Mix att kallas bundet | Klar | contractTerm.ts, 20261224620000 | kod läst |
+| AVT-015 P1 | Fjorton dagars uppsägning kan inte uttryckas i månadsfält | Klar | lib/customer-contracts/contractTerm.ts, 20261231620000 (rest R9/R10 klar) | kod läst |
+| AVT-016 P1 | Slutdatum kan få Mix att kallas bundet | Klar | contractTerm.ts, 20261231620000 | kod läst |
 | AVT-017 P1 | 20 dagar stöds men är inte garanterat per avtal | Kvar, i planen | §4 Pris och faktura |  |
 | AVT-018 P1 | Hel månadsavgift måste räknas en gång | Kvar, i planen | §4 Pris och faktura |  |
 | AVT-019 P1 | En totalsumma per kWh behöver kunna härledas | Kvar, SAKNAS i planen | Slutpris per kWh med redovisad uppdelning; i §13 11v som kö men inte i §4 |  |
@@ -47,22 +47,22 @@ Gren b4ecd55b7d. "Kod läst" = öppnad i denna granskning. Tom kontroll = status
 | AVT-025 P1 | Äldre PDF-filer har andra betalningsvillkor | Ersatt/avfärdad | Mallarna i lib/contract-documents ersätter de gamla PDF:erna; 0 avtal i produktion |  |
 | AVT-026 P1 | En kryssruta ger två befogenheter | Klar | lib/customers/poaConfirmationTemplate.ts:45 | plan/test-hänvisning, inte omprövad |
 | AVT-027 P1 | Webbens olika bevisnivåer är avsiktliga | Ersatt/avfärdad | "Behåll" (historik §4): avsiktliga nivåer |  |
-| AVT-028 P1 | Länkens giltighet är låst till tolv månader | Klar | 20261224180000 + valbar giltighet; rest valet på två ställen (§4) | kod läst |
+| AVT-028 P1 | Länkens giltighet är låst till tolv månader | Klar | 20261231180000 + valbar giltighet; rest valet på två ställen (§4) | kod läst |
 | AVT-029 P0 | Återkallelse måste nå operativa uppdrag | Codex/Ediel | §4 Fullmakt: gemensam spärr före varje användning; ingen gridex_assert_message_power_of_attorney i migrationerna | kod läst |
 | AVT-030 P1 | Originalkontroller finns och måste överleva mallbytet | Ersatt/avfärdad | "Behåll" (historik §4) |  |
-| AVT-031 P0 | Samma ånger bedöms olika i olika kanaler | Klar | lib/customer-legal/portalWithdrawal.ts:348-370, 20261224100000 | kod läst |
-| AVT-032 P0 | Tidigare samtycke kan ligga kvar som bevis för ny risktext | Klar | lib/customer-legal/dynamicPriceConsent.ts:8, 20261224700000 | plan/test-hänvisning, inte omprövad |
-| AVT-033 P1 | Samtycke före signering behöver knytas till rätt försök | Klar | lib/customer-legal/dynamicPriceConsent.ts:8, 20261224700000 | plan/test-hänvisning, inte omprövad |
+| AVT-031 P0 | Samma ånger bedöms olika i olika kanaler | Klar | lib/customer-legal/portalWithdrawal.ts:348-370, 20261231100000 | kod läst |
+| AVT-032 P0 | Tidigare samtycke kan ligga kvar som bevis för ny risktext | Klar | lib/customer-legal/dynamicPriceConsent.ts:8, 20261231700000 | plan/test-hänvisning, inte omprövad |
+| AVT-033 P1 | Samtycke före signering behöver knytas till rätt försök | Klar | lib/customer-legal/dynamicPriceConsent.ts:8, 20261231700000 | plan/test-hänvisning, inte omprövad |
 | AVT-034 P1 | Äldre signeringslänkar återkallas redan i ett flöde | Klar | Signeringssidan visar pris och dokument; plan §4 | plan/test-hänvisning, inte omprövad |
 | AVT-035 P1 | Portalens ångerfunktion finns redan | Klar | plan §4 Ånger | plan/test-hänvisning, inte omprövad |
 | AVT-036 P2 | Webbens ordinarie erbjudande väljer rätt paket | Kvar, i planen | §4 Villkor och bolag; väntar Ä9 |  |
-| AVT-037 P1 | Webbintag och bekräftelse läser tid från olika håll | Klar | contractTerm.ts, 20261224620000 | kod läst |
+| AVT-037 P1 | Webbintag och bekräftelse läser tid från olika håll | Klar | contractTerm.ts, 20261231620000 | kod läst |
 | AVT-038 P1 | Kundportalen visar bara ett av två pristillägg | Kvar, SAKNAS i planen | app/portal/avtal/page.tsx:401-405: `spot_markup ?? variable_fee` visar bara den ena; 5+3 öre visas som 5, 0+3 som 0 | kod läst |
 | AVT-039 P1 | Elhandelsföretag och varumärke behöver hållas isär | Klar | lib/tenant/customerFacingSupport.ts:34 | kod läst |
 | AVT-040 P1 | Obligatoriska egna villkor måste kunna blockera standardval | Kvar, i planen | §4 Villkor och bolag; väntar Ä9 |  |
 | AVT-041 P1 | Gridex kan vara den som lägger in villkoren | Klar | plan §4 | plan/test-hänvisning, inte omprövad |
 | AVT-042 P1 | Det behövs en tydlig väg tillbaka till standard | Kvar, i planen | §4 Villkor och bolag; väntar Ä9 |  |
-| AVT-043 P0 | Obligatorisk företagsfullmakt blockerar signeringslänken | Klar | __tests__/poa-signing-link-service.test.ts, 20261224190000 | kod läst |
+| AVT-043 P0 | Obligatorisk företagsfullmakt blockerar signeringslänken | Klar | __tests__/poa-signing-link-service.test.ts, 20261231190000 | kod läst |
 | AVT-044 P0 | Avböjd fullmakt kan listas som accepterad | Klar | __tests__/signing-receipt-legal-choices.test.ts | plan/test-hänvisning, inte omprövad |
 | AVT-045 P0 | Faktisk leveransstart loggas som uttrycklig begäran | Klar | lib/customer-legal/portalWithdrawal.ts:7-9,363-370 | kod läst |
 | AVT-046 P0 | Det granskade portalflödet visar inte ett fullständigt mottagningsbevis | Klar | lib/customer-legal/portalWithdrawal.ts:7-9,363-370 | kod läst |
@@ -70,7 +70,7 @@ Gren b4ecd55b7d. "Kod läst" = öppnad i denna granskning. Tom kontroll = status
 | AVT-048 P1 | Blanksteg tolkas som noll kronor | Kvar, SAKNAS i planen | lib/pricing/snapshotComponents.ts:8-15: "  " blir 0; körprov gav amount: 0 | kod läst |
 | AVT-049 P1 | En tom lista återinför katalogens tillval | Kvar, SAKNAS i planen | lib/customers/intakePriceSnapshot.ts:57 och app/admin/customers/actions.part-2.ts:1018 | kod läst |
 | AVT-050 P2 | Genvägen till villkor pekar på fel avsnitt | Kvar, i planen | §4 Villkor och bolag; väntar Ä9 |  |
-| AVT-051 P1 | Dubblettskyddet har en dygnsgräns | Klar | 20261224100000_portal_withdrawal_case.sql | kod läst |
+| AVT-051 P1 | Dubblettskyddet har en dygnsgräns | Klar | 20261231100000_portal_withdrawal_case.sql | kod läst |
 | AVT-052 P1 | En delad länk kan visa endast bolagets tillägg | Kvar, i planen | §4 Villkor och bolag; väntar Ä9 |  |
 | AVT-053 P0 | Uteblivet slutbesked registreras som skickat | Codex/Ediel | §4 Utskick |  |
 | AVT-054 P1 | Nytt slutdatum kan döljas av en äldre registrering | Codex/Ediel | §4 Utskick |  |
@@ -80,9 +80,9 @@ Gren b4ecd55b7d. "Kod läst" = öppnad i denna granskning. Tom kontroll = status
 | AVT-058 P1 | Fakturaköp och byte av avtalspart kräver olika beslut | Kvar, SAKNAS i planen | Fakturaköp skilt från byte av avtalspart; bara §13 11v som kö |  |
 | AVT-059 P0 | Prismotorn accepterar en separat fakturaavgift för el | Klar | lib/pricing/electricityInvoiceFee.ts | kod läst |
 | AVT-060 P1 | Rabattens slut saknas i den testade pristexten | Klar | lib/customer-contracts/frozenPriceDisplay.ts:96-118 | kod läst |
-| AVT-061 P0 | Första PDF kan få uppgifter från en senare bolagsprofil | Klar | 20261224130000_freeze_poa_acceptance_parties.sql; lib/customers/poaDocuments.ts:295 | kod läst |
-| AVT-062 P1 | Fullmaktsbeviset saknar egna fält för giltighet och uttagspunkt | Klar | 20261224130000; __tests__/poa-document-frozen-parties.test.ts | plan/test-hänvisning, inte omprövad |
-| AVT-063 P0 | Tom lista kan räcka för leverantörsbyte | Klar | 20261224110000_poa_ended_state_and_signed_evidence_guard.sql:20,90-92 | kod läst |
+| AVT-061 P0 | Första PDF kan få uppgifter från en senare bolagsprofil | Klar | 20261231130000_freeze_poa_acceptance_parties.sql; lib/customers/poaDocuments.ts:295 | kod läst |
+| AVT-062 P1 | Fullmaktsbeviset saknar egna fält för giltighet och uttagspunkt | Klar | 20261231130000; __tests__/poa-document-frozen-parties.test.ts | plan/test-hänvisning, inte omprövad |
+| AVT-063 P0 | Tom lista kan räcka för leverantörsbyte | Klar | 20261231110000_poa_ended_state_and_signed_evidence_guard.sql:20,90-92 | kod läst |
 | AVT-064 P1 | Kontrollsumman för bevisuppgifterna täcker bara vissa fält | Klar | __tests__/poa-document-evidence-fingerprint.test.ts | plan/test-hänvisning, inte omprövad |
 | AVT-065 P1 | Vissa kundnamn stoppar fullmaktsfilen | Klar | __tests__/poa-document-unicode.test.ts | plan/test-hänvisning, inte omprövad |
 | AVT-066 P1 | Återläsning bevarar originalet och upptäcker ändrade filbytes | Ersatt/avfärdad | "Behåll" (historik §4) |  |
@@ -99,7 +99,7 @@ Gren b4ecd55b7d. "Kod läst" = öppnad i denna granskning. Tom kontroll = status
 | AVT-077 P0 | Första mejlet kan passera med noll eller två filer | Klar | manualEmailOutbox.ts:421-440 exakt en bilaga, samma bytes | kod läst |
 | AVT-078 P0 | Den sista kontrollen binder inte bilagans bytes till arkivets filhash | Klar | manualEmailOutbox.ts:428-440 sha256 | kod läst |
 | AVT-079 P0 | Ändamålet för inhämtning av nätuppgifter kan härledas för brett | Klar | manualGridOwnerSendGuards.ts:70-130 | kod läst |
-| AVT-080 P1 | Verifierad elhandlare är inte samma sak som särskild fullmaktsadress | Klar | manualGridOwnerSendGuards.ts:257; 20261224200000 | kod läst |
+| AVT-080 P1 | Verifierad elhandlare är inte samma sak som särskild fullmaktsadress | Klar | manualGridOwnerSendGuards.ts:257; 20261231200000 | kod läst |
 | AVT-081 P1 | Avsändare och svarsadress kan ändras efter köläggning | Klar | manualGridOwnerFollowUps.ts:389 | plan/test-hänvisning, inte omprövad |
 | AVT-082 P1 | Köposten läses innan arbetaren reserverar den | Klar | manualEmailOutbox.ts:402 | plan/test-hänvisning, inte omprövad |
 | AVT-083 P1 | Fullmaktens händelselogg kan sakna ett köat utskick | Klar | __tests__/manual-mail-guard-purpose-selection.test.ts | plan/test-hänvisning, inte omprövad |
@@ -107,7 +107,7 @@ Gren b4ecd55b7d. "Kod läst" = öppnad i denna granskning. Tom kontroll = status
 | AVT-085 P1 | Kundkortets tidslinje saknar en direkt kedja för manuella mejl | Klar | components/admin/customers/document-card/helpers.ts:675 | plan/test-hänvisning, inte omprövad |
 | AVT-086 P1 | Öppna original och lämna ut kopia behöver särskild spårbarhet | Klar | app/api/admin/customer-documents/[documentId]/route.ts:126 | plan/test-hänvisning, inte omprövad |
 | AVT-087 P0 | Dokumentet tappar avtalsreferensen mellan Ops och webben | Klar | lib/customer-portal/publicDto.ts:102,470,544 | kod läst |
-| AVT-088 P1 | Fullmaktslistan använder samma rubrik för olika uppdrag | Klar | lib/customer-contracts/onlineSigning.ts, 20261224710000 | plan/test-hänvisning, inte omprövad |
+| AVT-088 P1 | Fullmaktslistan använder samma rubrik för olika uppdrag | Klar | lib/customer-contracts/onlineSigning.ts, 20261231710000 | plan/test-hänvisning, inte omprövad |
 | AVT-089 P1 | Översikten väljer en fullmakt för hela kundprofilen | Klar | publicDto.ts, lib/customers/poaPurposes.ts | plan/test-hänvisning, inte omprövad |
 | AVT-090 P1 | Hela historiken och kundens kopia måste gå att återfinna | Klar | publicDto.ts, apiData.ts | plan/test-hänvisning, inte omprövad |
 | AVT-091 P0 | Nätavtalets innehavare behöver styrkas före det bindande steget | Kvar, i planen | §4 Signering. Endast observation: 20261212530000 skapar uppgift; gridAgreementGap saknar anropare | kod läst |
@@ -127,9 +127,9 @@ Gren b4ecd55b7d. "Kod läst" = öppnad i denna granskning. Tom kontroll = status
 
 | Id | Krav | Status | Bevis eller planrad | Kontroll |
 |---|---|---|---|---|
-| L1 | Slutlägen i databasen | Klar | 20261224110000 |  |
-| L2 | Integrationssynken återupplivar inte | Klar | 20261224110000; plan §4 |  |
-| L3 | Granskningsärenden | Klar | 20261224120000, 20261224832000 |  |
+| L1 | Slutlägen i databasen | Klar | 20261231110000 |  |
+| L2 | Integrationssynken återupplivar inte | Klar | 20261231110000; plan §4 |  |
+| L3 | Granskningsärenden | Klar | 20261231120000, 20261231832000 |  |
 | L4 | Kö för insamling av fullmakt | Ersatt/avfärdad | Ägarbeslut: egen länk. lib/customers/poaSigningLink.ts, sitePoaReadiness. Koden collect_power_of_attorney_manually (lib/website/poaCompletionRequest.ts:28) har fortfarande ingen läsare |  |
 | L5 | E3: unik träff, egna referenser | Codex/Ediel | Inte i nuvarande §4 |  |
 | L6 | OCR-fält till granskning, AI per bolag | Kvar, SAKNAS i planen | Ingen bolagsinställning hittad |  |
@@ -138,7 +138,7 @@ Gren b4ecd55b7d. "Kod läst" = öppnad i denna granskning. Tom kontroll = status
 | L9 | Småanmärkningar | Kvar, SAKNAS i planen | Inte uppräknade i nuvarande plan |  |
 | Steg 0 | Baslinje | Klar | fm §2.1 |  |
 | Steg 1a | Ingen återaktivering | Klar | main (#1546) |  |
-| Steg 1b | Databasspärr | Klar | 20261224110000 |  |
+| Steg 1b | Databasspärr | Klar | 20261231110000 |  |
 | Steg 2 | Verifiera | Klar | main |  |
 | Steg 3 | Gemensam fullmaktsgrind i SQL | Codex/Ediel | §4 Fullmakt |  |
 | Steg 4 | Webbansökans fullmaktsbegäran | Klar | main + fullmaktslänk |  |
@@ -155,15 +155,15 @@ Gren b4ecd55b7d. "Kod läst" = öppnad i denna granskning. Tom kontroll = status
 | Steg 15 | Go-live-grind (#1481) | Codex/Ediel | Inte i nuvarande §4 |  |
 | Steg 16 | Ediel | Codex/Ediel | Inte i nuvarande §4 |  |
 | Steg 17 | Mejltolkning 5.1–5.6 | Kvar, SAKNAS i planen | Se 5.1–5.6 |  |
-| Steg 18/6A,6B | Livscykel, signeringsbevis | Klar | 20261224180000; 6B kort sikt |  |
+| Steg 18/6A,6B | Livscykel, signeringsbevis | Klar | 20261231180000; 6B kort sikt |  |
 | Steg 19 | 3.1–3.5 utgående Ediel | Codex/Ediel | Inte i nuvarande §4 |  |
 | J1 | Avtalsslut registreras som skickat | Codex/Ediel | AVT-053; #1529/#1567 |  |
-| J3 | Dynamisk samtyckesbevisning | Klar | 20261224160000, 700000 |  |
+| J3 | Dynamisk samtyckesbevisning | Klar | 20261231160000, 700000 |  |
 | J5 | Villkorsändring från plattformen | Klar | app/admin/contracts/villkorsandring, lib/customer-legal/termsChange.ts registrerar. Utskicket görs utanför systemet |  |
 | J6 | Dödsbo och socialnämnd registreras | Kvar, SAKNAS i planen | Läsare lib/customer-legal/gates.ts:26,45, ingen skrivare i lib/app; final_invoice_watch stängs inte vid avbrutet |  |
 | 4.2 | legal_identity_key | Klar | §4 |  |
 | 4.4 | GSRN vid all inmatning och före PRODAT | Kvar, SAKNAS i planen | isValidGsrn används bara i två filer |  |
-| 4.5 | Unikt kundnummer | Klar | 20261224452000 |  |
+| 4.5 | Unikt kundnummer | Klar | 20261231452000 |  |
 | 5.1–5.4 | Mejlsvar: nätområde, årsförbrukning, bindning, ordgränser | Kvar, SAKNAS i planen | lib/inbound-mail/** (Codex zon); nämns inte i nuvarande plan |  |
 | 5.5 | OCR och personnummer till granskning | Kvar, SAKNAS i planen | Se L6 |  |
 | 5.6 | Storleksgräns och egen process | Klar | lib/inbound-mail/manualMailDocumentParser.ts:59, manualMailDocumentParserWorker.cjs |  |
@@ -466,13 +466,13 @@ Gren b4ecd55b7d. "Kod läst" = öppnad i denna granskning. Tom kontroll = status
 | Id | Krav | Status | Bevis eller planrad | Kontroll |
 |---|---|---|---|---|
 | 2 | Avböjd fullmakt listas bland villkoren | Klar | app/sign/contract/[token]/page.tsx:192 |  |
-| 2 | "Juridiska versioner:" | Klar | Ingen träff i kod; 20261224170000 |  |
+| 2 | "Juridiska versioner:" | Klar | Ingen träff i kod; 20261231170000 |  |
 | 3 | OpenAPI-koder för fullmakt | Klar | docs/openapi/customer-portal-v1.json |  |
-| 1 | Dubbla ångerärenden (personal + portal) | Klar | 20261224100000/170000 (inte körprovad) |  |
+| 1 | Dubbla ångerärenden (personal + portal) | Klar | 20261231100000/170000 (inte körprovad) |  |
 | 4 | Oanvänd omslagsfunktion | Klar | resolveCustomerMatchReviewCase finns inte kvar |  |
 | 4 | Länk till "Kontrollera kund" | Klar | app/admin/website-applications/[id]/page.tsx:353 |  |
 | 5 | Arkivknapp för fullmakter | Kvar, SAKNAS i planen | Ingen träff i app/admin/powers-of-attorney/page.tsx |  |
-| 6 | general-kontakter | Klar | 20261224200000 |  |
+| 6 | general-kontakter | Klar | 20261231200000 |  |
 | 8 | Signeringsförsökets id i samtycket | Klar | onlineSigning.ts:1394,1469 |  |
 | 10v | Stavfel "Platformens" | Klar | Borta |  |
 | 10v | "kr/faktura" på prissidan | Klar | Borta |  |
@@ -518,7 +518,7 @@ Gren b4ecd55b7d. "Kod läst" = öppnad i denna granskning. Tom kontroll = status
 | 7,16 | Radera fullmakter och testdata | Klar | §8.1 |  |
 | 11 | Bara ops-dev är produktion | Klar | logg |  |
 | 15.2 | Egen länk för fullmakt | Klar | poaSigningLink.ts |  |
-| 15.4 | Till behörig företrädare direkt | Klar | 20261224190000 |  |
+| 15.4 | Till behörig företrädare direkt | Klar | 20261231190000 |  |
 | 15.5,17,18 | "Teckna elavtal" med liten text | Klar | page.tsx:366,400 |  |
 | 15.9,19 | 14 dagars ånger; sen ånger nekas; mejl | Klar | portalWithdrawal.ts:344-352. Krock med lag, se rapporten |  |
 | 16 | En fullmakt per bolag och kund gäller alla | Kvar, i planen | Bytesspärren kräver koppling. Ä1 frågar igen |  |
@@ -531,15 +531,15 @@ Gren b4ecd55b7d. "Kod läst" = öppnad i denna granskning. Tom kontroll = status
 | 30.9 | Kundens produktion på fakturan | Klar | Produktion är radtyp: underlayEngine.ts:1624, invoiceCopyPdf.ts:140. Nordfin/Capway-text inte prövad |  |
 | 31,33 | Radera prisböcker och prisplaner | Klar | logg |  |
 | 32 | Enkelt att verifiera domän | Kvar, i planen | §6.7; UI inte prövat |  |
-| 33,34 | Faktura till slutdag / uppsägningstid | Klar | 20261224390000 |  |
-| 38 | "Stämmer inte" ger misslyckad signering | Klar | 20261224500000 |  |
+| 33,34 | Faktura till slutdag / uppsägningstid | Klar | 20261231390000 |  |
+| 38 | "Stämmer inte" ger misslyckad signering | Klar | 20261231500000 |  |
 | 38–41 | Fullmakten täcker uppgifter; flytt också | Kvar, i planen | Ä16 frågar igen |  |
-| 43 | Alla krediter dras | Klar | 20261224690000 m.fl.; Capway sale väntar |  |
-| 45 | Bindning från leveransstart | Klar | 20261224670000 |  |
+| 43 | Alla krediter dras | Klar | 20261231690000 m.fl.; Capway sale väntar |  |
+| 45 | Bindning från leveransstart | Klar | 20261231670000 |  |
 | 45 | Hela fullmakten till nätägaren | Klar | manualEmailOutbox.ts:421 |  |
 | 45 | Manuellt avdrag i UI | Klar | CreditDeductionApprovalForm.tsx |  |
 | 45 | Sammanfattning efter signering | Klar | onlineSigning.ts:946. Krock med lag |  |
-| 45,49 | Kvartsprissamtycke | Klar | 20261224700000 |  |
+| 45,49 | Kvartsprissamtycke | Klar | 20261231700000 |  |
 | 46 | IP till nätägare om lagligt | Kvar, i planen | Ä8 |  |
 | 54 | Mallar, alla fält ändringsbara vid utskick | Klar | contractTemplateStaff.ts; fältvis täckning inte prövad |  |
 | 55 | Fastpris och timpris | Klar | registry.ts |  |

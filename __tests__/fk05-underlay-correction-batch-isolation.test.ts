@@ -7,7 +7,7 @@
 // its batch RPC is the real gridex_store_billing_underlay_batch + gridex_store_billing_underlay from supabase/schema.sql
 // in PGlite (harness from term0105-price-basis-batch-isolation.test.ts).
 // R11: the same rollback happened when a new underlay contains a meter value that is already in another finalized
-// underlay (23505 billing_meter_value_already_billed, trigger of 20261224640000, installed here unchanged): a corrected
+// underlay (23505 billing_meter_value_already_billed, trigger of 20261231640000, installed here unchanged): a corrected
 // supply start gives the month a new period, so the store sees a new underlay with an already billed value.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
@@ -217,7 +217,7 @@ beforeAll(async () => {
   await db.exec(schemaFunction('gridex_billing_source.require_contract_price_timeline_v1', ' END\n $$;'))
   await db.exec(schemaFunction('public.gridex_store_billing_underlay_batch', '$$;'))
   await db.exec(schemaFunction('public.gridex_store_billing_underlay', 'END $_$;'))
-  await db.exec(readFileSync('supabase/migrations/20261224640000_meter_value_billed_once.sql', 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/20261231640000_meter_value_billed_once.sql', 'utf8'))
   for (const s of SITES) {
     await db.query('insert into public.customer_supply_periods values($1,$2,$3,$4,$5,$6,$7,null)', [s.sp, C, s.cu, s.mp, s.ct, 'active', '2026-09-01'])
     await db.query('insert into public.customer_contracts values($1,$2,$3,$4,$5,$6,null)', [s.ct, C, s.cu, s.mp, 'active', '2026-09-01'])

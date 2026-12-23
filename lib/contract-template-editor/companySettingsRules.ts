@@ -1,9 +1,9 @@
 /**
- * The three company settings the contract templates print (20261224741000):
+ * The three company settings the contract templates print (20261231741000):
  * the withdrawal information web address (bolag.angerratt_webb), the district
  * court for disputes with business customers (bolag.tingsratt) and the payment
  * method (avtal.betalningssatt). The payment method text is derived from the
- * company's list of payment methods (20261224940000,
+ * company's list of payment methods (20261231940000,
  * /admin/company-settings/betalsatt) and is not edited here. The checks are the column constraints'
  * conditions, so the editor can explain a refusal in Swedish before the
  * database is asked; the writer (gridex_update_company_contract_document_settings_v1)
@@ -98,7 +98,7 @@ const CONTROL = /\p{Cc}/u
 const HTTPS_URL = /^https:\/\/[^\s\p{Cc}/?#]+\.[^\s\p{Cc}/?#.]+([/?#][^\s\p{Cc}]*)?$/u
 const DISTRICT_COURT = /^\S.* tingsrätt$/u
 
-/** The column constraint of the setting (the same conditions as 20261224741000). */
+/** The column constraint of the setting (the same conditions as 20261231741000). */
 export function isValidContractDocumentCompanySetting(key: ContractDocumentCompanySettingKey, value: string): boolean {
   const length = characters(value)
   if (key === 'withdrawalInfoUrl') return length >= 12 && length <= 500 && HTTPS_URL.test(value)

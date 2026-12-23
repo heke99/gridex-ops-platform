@@ -151,7 +151,7 @@ const sameId = (left: unknown, right: unknown): boolean => {
 
 /**
  * The fullmakt the contract's supplier switch uses, or null. The same rule as
- * gridex_poa_signing_link_contract_poa_exists_v1 (20261224260000), which follows the Z03
+ * gridex_poa_signing_link_contract_poa_exists_v1 (20261231260000), which follows the Z03
  * send gate: the newest fullmakt of the contract, its facility and scope supplier_switch
  * governs; it must be signed, not revoked and not ended. A first valid day ahead counts.
  */

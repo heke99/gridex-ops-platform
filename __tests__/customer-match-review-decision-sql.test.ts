@@ -1,4 +1,4 @@
-// Operator decision on a customer match review case (20261224120000). The review
+// Operator decision on a customer match review case (20261231120000). The review
 // case is produced by the real public intake (lib/external-contracts/intake.ts,
 // matching_policy create_only) running the real onboarding SQL in PGlite; the
 // decision is the real SQL function. Synthetic ids, no personal data.

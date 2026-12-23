@@ -2,10 +2,10 @@
 // The database refuses a fullmakt period that has already ended through the
 // website, partner and customer-portal sync APIs: the last valid day is before
 // (now() at time zone 'Europe/Stockholm')::date. Runs the actual forward
-// migrations 20261224420000, 20261224510000 and 20261224560000 in PostgreSQL
+// migrations 20261231420000, 20261231510000 and 20261231560000 in PostgreSQL
 // (PGlite) over the powers_of_attorney columns from supabase/schema.sql, with
-// the real validity functions of 20261224260000 and gridex_poa_validity_end_v1.
-// Rows stored before 20261224560000 and rows of other writers are not
+// the real validity functions of 20261231260000 and gridex_poa_validity_end_v1.
+// Rows stored before 20261231560000 and rows of other writers are not
 // re-judged. Two companies. The trigger compares with the real now(), so the
 // trigger cases use dates relative to today's Stockholm date; the midnight
 // boundary is proved on gridex_poa_validity_ended_v1, which takes the instant.
@@ -20,10 +20,10 @@ import { addCalendarDays, currentStockholmCalendarDate } from '@/lib/time/stockh
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const CHOICE_MIGRATION = read('supabase/migrations/20261224260000_poa_validity_choice.sql')
-const API_MIGRATION = read('supabase/migrations/20261224420000_poa_api_validity_choice.sql')
-const SYNC_MIGRATION = read('supabase/migrations/20261224510000_poa_portal_sync_validity_choice.sql')
-const MIGRATION = read('supabase/migrations/20261224560000_poa_api_validity_elapsed_today.sql')
+const CHOICE_MIGRATION = read('supabase/migrations/20261231260000_poa_validity_choice.sql')
+const API_MIGRATION = read('supabase/migrations/20261231420000_poa_api_validity_choice.sql')
+const SYNC_MIGRATION = read('supabase/migrations/20261231510000_poa_portal_sync_validity_choice.sql')
+const MIGRATION = read('supabase/migrations/20261231560000_poa_api_validity_elapsed_today.sql')
 
 const A = 'a0000000-0000-4000-8000-000000000001'
 const B = 'b0000000-0000-4000-8000-000000000001'
@@ -49,7 +49,7 @@ async function failure(promise: Promise<unknown>): Promise<string> {
   throw new Error('expected the database call to fail')
 }
 
-/** A database with the predecessors of 20261224560000; the caller applies it. */
+/** A database with the predecessors of 20261231560000; the caller applies it. */
 async function databaseBefore(): Promise<PGlite> {
   const db = new PGlite()
   await db.exec(`create schema auth; create role anon; create role authenticated; create role service_role;
@@ -108,7 +108,7 @@ const count = async (companyId: string) => Number((await q<{ n: number }>(
 beforeAll(async () => {
   db = await databaseBefore()
   await db.exec(`select set_config('test.role', 'service_role', false)`)
-  // Stored before 20261224560000: periods that have ended since are kept as they are.
+  // Stored before 20261231560000: periods that have ended since are kept as they are.
   existing.syncChoice = (await insertPoa(A, CUSTOMER_A, { evidence_payload: { ...SYNC, validity_choice: endingOn(YESTERDAY) } })).id
   existing.syncDates = (await insertPoa(B, CUSTOMER_B, { status: 'draft', signed_at: null, valid_from: ACCEPTED_ON, valid_to: YESTERDAY })).id
   existing.website = (await insertPoa(A, CUSTOMER_A, { source: 'website_api', evidence_payload: { validity_choice: endingOn(YESTERDAY) } })).id
@@ -194,7 +194,7 @@ describe('customer-portal sync rows (gridex_poa_portal_sync_validity_v1)', () =>
   })
 })
 
-describe('rows stored before 20261224560000 are not re-judged', () => {
+describe('rows stored before 20261231560000 are not re-judged', () => {
   it('later writes that keep the choice, status changes and evidence completion still work, in both companies', async () => {
     expect(await updatePoa(existing.syncChoice, { status: 'expired' })).toMatchObject({ status: 'expired', valid_to: YESTERDAY })
     expect(await updatePoa(existing.syncChoice, { evidence_payload: { ...SYNC, validity_choice: endingOn(YESTERDAY), verification_reference: 'poa_verification_x' } }))

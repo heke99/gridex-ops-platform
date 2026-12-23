@@ -73,8 +73,8 @@ beforeAll(async () => {
   await db.exec(readFileSync('supabase/migrations/20261203100100_invoice_approval_company_payment_terms.sql', 'utf8')
     .replace(/DO \$change\$[\s\S]*END \$change\$;/, ''))
   if (process.env.PAYMENT_PERIOD_BASELINE !== '1') await db.exec(migration)
-  // One consumer definition (20261224996000); the rest of that migration changes functions outside this schema.
-  await db.exec(readFileSync('supabase/migrations/20261224996000_one_consumer_definition.sql', 'utf8').split('-- The two bodies')[0] + 'commit;')
+  // One consumer definition (20261231996000); the rest of that migration changes functions outside this schema.
+  await db.exec(readFileSync('supabase/migrations/20261231996000_one_consumer_definition.sql', 'utf8').split('-- The two bodies')[0] + 'commit;')
 }, 60_000)
 afterAll(async () => { await db?.close() })
 

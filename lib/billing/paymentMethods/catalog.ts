@@ -4,7 +4,7 @@
  * invoice reaches the customer, this says how the customer pays it.
  *
  * Pure module: usable on the server, in client components and in tests. The database checks the
- * same values and derives the same contract text (20261224940000).
+ * same values and derives the same contract text (20261231940000).
  */
 export const PAYMENT_METHODS = ['bankgiro_ocr', 'direct_debit', 'e_invoice_bank', 'swish', 'card'] as const
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number]

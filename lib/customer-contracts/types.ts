@@ -268,9 +268,9 @@ export type CustomerContractRow = {
   green_fee_value: number | null;
   binding_months: number | null;
   notice_months: number | null;
-  /** AVT-015 (migration 20261224620000): notice period in days; at most one of notice_days and notice_months is set. */
+  /** AVT-015 (migration 20261231620000): notice period in days; at most one of notice_days and notice_months is set. */
   notice_days?: number | null;
-  /** Avtalsmallar step D (migration 20261224740000): the person signing a business contract; no BankID or ID check. */
+  /** Avtalsmallar step D (migration 20261231740000): the person signing a business contract; no BankID or ID check. */
   business_representative_name?: string | null;
   /** Optional 12-digit personal number of the business representative; only with a name. */
   business_representative_personal_number?: string | null;

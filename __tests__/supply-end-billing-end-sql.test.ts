@@ -1,8 +1,8 @@
 // finding: ägarbeslut 2026-12-19 — tidsbestämt avtal faktureras till marknadsslut, högst avtalets slut (ends_at);
 // tillsvidare enligt uppsägningstid eller bekräftelse på upphört; slutfakturauppgiften anger sista faktureringsdag.
-// 20261224411000: a fixed-term contract terminated with supply_end is capped at ends_at, not at the ended_at that the
+// 20261231411000: a fixed-term contract terminated with supply_end is capped at ends_at, not at the ended_at that the
 // supply-end follow-up stamps with the civil end. supply_billing_end_v1 and gridex_read_contract_billing_ends_v1 give the
-// application the database's own values. 20261224412000: the Slutfaktura task states the last billing day and basis.
+// application the database's own values. 20261231412000: the Slutfaktura task states the last billing day and basis.
 // Two companies throughout. Migrations 341000, 390000, 410000, 411000 and 412000 run unchanged.
 import { PGlite } from '@electric-sql/pglite'
 import { createHash } from 'node:crypto'
@@ -10,12 +10,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { functionDdl, readMigration } from './helpers/canonicalPgliteSchema'
 
 const CHAIN = [
-  '20261224341000_bill_supply_to_market_end.sql',
-  '20261224390000_cap_market_end_billing_at_contract_end.sql',
-  '20261224410000_bill_open_ended_contract_to_notice_end.sql',
+  '20261231341000_bill_supply_to_market_end.sql',
+  '20261231390000_cap_market_end_billing_at_contract_end.sql',
+  '20261231410000_bill_open_ended_contract_to_notice_end.sql',
 ]
-const M411 = '20261224411000_fixed_term_supply_end_bills_to_agreed_end.sql'
-const M412 = '20261224412000_final_invoice_task_states_last_billing_day.sql'
+const M411 = '20261231411000_fixed_term_supply_end_bills_to_agreed_end.sql'
+const M412 = '20261231412000_final_invoice_task_states_last_billing_day.sql'
 const id = (value: number) => `41100000-0000-4000-8000-${value.toString(16).padStart(12, '0')}`
 // Civil end 10 Nov 2026; market end 16 Nov 00:00 local (15 Nov 23:00Z). Both contracts are fixed-term (ends_at
 // 20 November for A, 13 November for B), terminated with supply_end, ended_at stamped with the civil end.
@@ -115,7 +115,7 @@ const prosrc = async (target: PGlite, name: string) =>
   (await target.query<{ src: string }>(`select prosrc src from pg_proc where proname = $1`, [name])).rows[0].src
 const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex')
 
-describe('20261224411000: fixed-term supply end billed to min(market end, ends_at)', () => {
+describe('20261231411000: fixed-term supply end billed to min(market end, ends_at)', () => {
   it('ignores the stamped ended_at: A (ends after the market end) to the market end, B to its ends_at', async () => {
     expect(await extension(A, MARKET_END)).toBe(true)
     expect(await extension(A, day(16))).toBe(false)
@@ -188,7 +188,7 @@ describe('gridex_read_contract_billing_ends_v1', () => {
   })
 })
 
-describe('20261224412000: the Slutfaktura task states the last billing day', () => {
+describe('20261231412000: the Slutfaktura task states the last billing day', () => {
   async function endSupply(t: typeof A) {
     await db.exec(`update public.customer_supply_periods set status = 'active', end_date = null where id = '${t.supply}';
       update public.customer_contracts set status = 'active', termination_reason = null, ended_at = null where id = '${t.contract}';
@@ -241,7 +241,7 @@ describe('20261224412000: the Slutfaktura task states the last billing day', () 
   })
 })
 
-describe('20261224411000 pins', () => {
+describe('20261231411000 pins', () => {
   it('replaces the 410000 helper body, is a no-op on re-apply and refuses another pre-image', async () => {
     const reference = new PGlite()
     try {

@@ -7,13 +7,13 @@
 // (422 POWER_OF_ATTORNEY_VALIDITY_INVALID / _ELAPSED). The older valid_from and
 // valid_to keep working; sent together with a validity they must be exactly the
 // resolved period, otherwise the request is refused rather than one of them
-// silently chosen. The database repeats the check (20261224510000). Pure.
+// silently chosen. The database repeats the check (20261231510000). Pure.
 //
 // Owner decision 2026-12-19: a period that has already ended is refused with
 // 422 POWER_OF_ATTORNEY_VALIDITY_ELAPSED, whether its last valid day comes from
 // validity, from the older valid_to or from the default rule (acceptance day and
 // 12 months): ended means the last valid day is before today in Stockholm. The
-// database repeats it (20261224560000, 20261224561000). The route judges this
+// database repeats it (20261231560000, 20261231561000). The route judges this
 // after its idempotency lookup (syncPoaPeriodEndedError as invalidRequest), so a
 // retry of a completed request keeps its stored answer.
 import { ApiInputError } from '@/lib/api/strictRequest'

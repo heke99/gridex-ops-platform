@@ -1,5 +1,5 @@
 // Hela migreringskedjan ska gå med de rättigheter som finns i ops-dev: postgres är inte superanvändare och får inte
-// köra vaktfunktioner som ägs av låsta roller. Utan det här testet syntes ett sådant fel (20261224892000) först vid utrullning.
+// köra vaktfunktioner som ägs av låsta roller. Utan det här testet syntes ett sådant fel (20261231892000) först vid utrullning.
 // Kedjan byggs av helpers/kundresan/databas.ts. En migrering som nekas stoppar uppsättningen med sitt filnamn.
 import { readdirSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'

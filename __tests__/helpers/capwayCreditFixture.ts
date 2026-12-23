@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 
 // Shared PGlite fixture for the QB6 credit-deduction SQL tests: the captured tables from
-// supabase/schema.sql, FK-02 (20261224282000) unchanged, and a recording canonical reservation v1.
+// supabase/schema.sql, FK-02 (20261231282000) unchanged, and a recording canonical reservation v1.
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
-const fk02 = readFileSync('supabase/migrations/20261224282000_capway_credit_note_deduction_on_next_invoice.sql', 'utf8')
-export const carryForward = readFileSync('supabase/migrations/20261224330000_capway_credit_partial_carry_forward.sql', 'utf8')
+const fk02 = readFileSync('supabase/migrations/20261231282000_capway_credit_note_deduction_on_next_invoice.sql', 'utf8')
+export const carryForward = readFileSync('supabase/migrations/20261231330000_capway_credit_partial_carry_forward.sql', 'utf8')
 
 function table(qualified: string) {
   const escaped = qualified.replace('.', '\\.')

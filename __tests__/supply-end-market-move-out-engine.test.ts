@@ -204,7 +204,7 @@ describe('supply end: the engine bills to the confirmed market end, capped at th
     expect(lastItemEnd(items)).toBe('2026-11-13T23:00:00.000Z')
   })
 
-  it('the ended_at stamped by the supply end does not cap a fixed-term contract (20261224411000: ends_at governs)', async () => {
+  it('the ended_at stamped by the supply end does not cap a fixed-term contract (20261231411000: ends_at governs)', async () => {
     seed({ contractEndedAt: '2026-11-10T00:00:00.000Z' })
     const { underlay } = await november()
     expect(underlay.billing_period_end).toBe(MARKET_END)

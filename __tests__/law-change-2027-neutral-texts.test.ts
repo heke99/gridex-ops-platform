@@ -47,7 +47,7 @@ it('webbplatsens API-beskrivning och driftstoppet nämner ingen upphävd lag', a
   expect(readFileSync('docs/openapi/website-integration-v1.json', 'utf8')).not.toMatch(/ellagen/i)
   const db = new PGlite()
   await db.exec(`create table public.companies(id uuid); create table public.company_payment_method_settings(company_id uuid, methods text[]);`)
-  await db.exec(readFileSync('supabase/migrations/20261224991600_company_activation_message_neutral_law.sql', 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/20261231991600_company_activation_message_neutral_law.sql', 'utf8'))
   await db.exec('create trigger t before insert on public.companies for each row execute function public.gridex_company_activation_payment_methods_v1()')
   await expect(db.query('insert into public.companies values (gen_random_uuid())')).rejects.toThrow(/minst två betalsätt under Bolagsinställningar, Betalsätt\. Lagen kräver att/)
   await db.close()

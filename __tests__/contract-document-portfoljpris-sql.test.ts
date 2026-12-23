@@ -1,6 +1,6 @@
 // Owner request 2026-12-20: the portfoljpris product key (100 % portfolio contracts) in the
-// contract template tables. Runs the real forward migrations 20261224730000 and
-// 20261224780000 in PostgreSQL (PGlite), over table columns from supabase/schema.sql and
+// contract template tables. Runs the real forward migrations 20261231730000 and
+// 20261231780000 in PostgreSQL (PGlite), over table columns from supabase/schema.sql and
 // the real gridex_can_read_company. Proves: before 780000 the key is refused by the CHECK
 // constraint and by save_draft; after it the database accepts exactly the TypeScript registry's
 // product keys; the validation hash the database recomputes equals the TypeScript one for the
@@ -26,8 +26,8 @@ import { COMPANY_A, COMPANY_B, starterSource } from './helpers/contractDocumentF
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const BASE_MIGRATION = read('supabase/migrations/20261224730000_contract_document_templates.sql')
-const PORTFOLJPRIS_MIGRATION = read('supabase/migrations/20261224780000_contract_document_templates_portfoljpris.sql')
+const BASE_MIGRATION = read('supabase/migrations/20261231730000_contract_document_templates.sql')
+const PORTFOLJPRIS_MIGRATION = read('supabase/migrations/20261231780000_contract_document_templates_portfoljpris.sql')
 const tables = ['companies', 'company_memberships', 'audit_logs']
 
 const uid = (n: number) => `e7800000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -124,7 +124,7 @@ function validationHash(d: Draft): string {
   return result.validationSha256!
 }
 
-describe('before 20261224780000: portfoljpris is not a database product', () => {
+describe('before 20261231780000: portfoljpris is not a database product', () => {
   let db: PGlite
   const c = client(() => db)
   beforeAll(async () => { db = await bootstrap([BASE_MIGRATION]) })
@@ -137,7 +137,7 @@ describe('before 20261224780000: portfoljpris is not a database product', () => 
   })
 })
 
-describe('after 20261224780000', () => {
+describe('after 20261231780000', () => {
   let db: PGlite
   const c = client(() => db)
   beforeAll(async () => { db = await bootstrap([BASE_MIGRATION, PORTFOLJPRIS_MIGRATION]) })

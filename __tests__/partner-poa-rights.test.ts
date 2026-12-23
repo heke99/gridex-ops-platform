@@ -7,9 +7,9 @@
 // The real partner handlers (simple POST /customer/{id}/site/{id}/powerofattorney,
 // simple POST /contract, core POST /powers-of-attorney and /contracts) write
 // through a PostgREST port into PostgreSQL (PGlite) with the real triggers:
-// the forward migration 20261224570000 (scope list as declared by the partner),
-// the validity trigger 20261224420000, the immutability rule and the
-// authorization-scope insert check 20261224520000. The partner contract
+// the forward migration 20261231570000 (scope list as declared by the partner),
+// the validity trigger 20261231420000, the immutability rule and the
+// authorization-scope insert check 20261231520000. The partner contract
 // registration runs the exact fullmakt INSERT of gridex_create_partner_contract_v1
 // (20261203080000) inside a bounded fixture. Staff verification runs the real
 // getSignedPowerOfAttorneyCoverage and ensureAuthorizationScopeFromPowerOfAttorney.
@@ -151,8 +151,8 @@ const { partnerOpenApi } = await import('@/lib/partner-api/openApi')
 
 const read = (file: string) => fs.readFileSync(file, 'utf8')
 const schema = read('supabase/schema.sql')
-const MIGRATION = read('supabase/migrations/20261224570000_partner_poa_scope_snapshot.sql')
-const MOVE_OUT_MIGRATION = read('supabase/migrations/20261224590000_move_out_poa_information_rights.sql')
+const MIGRATION = read('supabase/migrations/20261231570000_partner_poa_scope_snapshot.sql')
+const MOVE_OUT_MIGRATION = read('supabase/migrations/20261231590000_move_out_poa_information_rights.sql')
 const PARTNER_CONTRACT = read('supabase/migrations/20261203080000_partner_contract_auto_renew_term.sql')
 const sliceBetween = (text: string, start: string, end: string) => {
   const from = text.indexOf(start)
@@ -189,24 +189,24 @@ beforeAll(async () => {
   await db.exec(`create table public.powers_of_attorney (${columns('powers_of_attorney').join(', ')});
     alter table public.powers_of_attorney alter column power_of_attorney_reference set default 'poa_' || replace(gen_random_uuid()::text, '-', '');
     create table public.authorization_scopes (${columns('authorization_scopes').join(', ')});`)
-  // Immutable scope list (schema) and the authorization-scope rules (20260720110000 update rule, 20261224520000 insert check).
+  // Immutable scope list (schema) and the authorization-scope rules (20260720110000 update rule, 20261231520000 insert check).
   await db.exec(sliceBetween(schema, 'CREATE FUNCTION public.gridex_protect_signed_poa_scope()', '\n$$;'))
   await db.exec(`create trigger powers_of_attorney_signed_scope_immutable_tg before update of signed_scope_snapshot, legal_snapshot_id
     on public.powers_of_attorney for each row execute function public.gridex_protect_signed_poa_scope()`)
   await db.exec(sliceBetween(schema, 'CREATE FUNCTION public.gridex_protect_authorization_scope_coverage()', '\n$$;'))
   await db.exec(`create trigger authorization_scopes_no_widen_tg before update of covers_grid_owner_data, covers_current_supplier_contract,
     covers_metering_data, signed_scope_snapshot on public.authorization_scopes for each row execute function public.gridex_protect_authorization_scope_coverage()`)
-  await db.exec(read('supabase/migrations/20261224520000_authorization_scope_insert_matches_signed_scopes.sql'))
-  // The validity trigger and contract wrapper of 20261224420000 with their real validity functions.
-  const choice = read('supabase/migrations/20261224260000_poa_validity_choice.sql')
+  await db.exec(read('supabase/migrations/20261231520000_authorization_scope_insert_matches_signed_scopes.sql'))
+  // The validity trigger and contract wrapper of 20261231420000 with their real validity functions.
+  const choice = read('supabase/migrations/20261231260000_poa_validity_choice.sql')
   await db.exec(sliceBetween(schema, 'CREATE FUNCTION public.gridex_poa_validity_end_v1(', '\n$$;'))
   await db.exec(sliceBetween(choice, 'create function public.gridex_poa_validity_choice_v1(', 'end $$;'))
   await db.exec(sliceBetween(choice, 'create function public.gridex_poa_validity_resolve_v1(', 'end $$;'))
-  // The real partner contract function (its body is what 20261224570000 pins).
+  // The real partner contract function (its body is what 20261231570000 pins).
   await db.exec(sliceBetween(PARTNER_CONTRACT, 'CREATE OR REPLACE FUNCTION public.gridex_create_partner_contract_v1(', '\n$$;'))
-  await db.exec(read('supabase/migrations/20261224420000_poa_api_validity_choice.sql'))
+  await db.exec(read('supabase/migrations/20261231420000_poa_api_validity_choice.sql'))
   await db.exec(MIGRATION)
-  // Owner decision 2026-12-19: a move-out fullmakt gives the same information rights (20261224590000).
+  // Owner decision 2026-12-19: a move-out fullmakt gives the same information rights (20261231590000).
   await db.exec(MOVE_OUT_MIGRATION)
   // Bounded fixture: the registration's own fullmakt INSERT, verbatim, with fixed customer/site/contract.
   const poaInsert = sliceBetween(PARTNER_CONTRACT, '    insert into public.powers_of_attorney(', 'into v_poa_id, v_poa_reference;')
@@ -348,7 +348,7 @@ describe('partner fullmakt gives the same rights as every other fullmakt', () =>
   })
 })
 
-describe('the database keeps the partner list honest (20261224570000)', () => {
+describe('the database keeps the partner list honest (20261231570000)', () => {
   const insertPartner = (company: string, extra: Row) => {
     const columns: Row = { company_id: company, customer_id: CUSTOMER[company], source: 'partner_api', status: 'signed', scope: 'supplier_switch',
       accepted_at: new Date().toISOString(), signed_at: new Date().toISOString(), evidence_payload: { transaction_type: 'SWITCH' }, ...extra }
@@ -402,7 +402,7 @@ describe('the database keeps the partner list honest (20261224570000)', () => {
     expect(await failure(db.exec(MIGRATION))).toBe('partner_contract_poa_insert_preimage_changed')
     await db.exec('rollback')
     await db.exec(fixture)
-    // The re-run of 20261224570000 put its own trigger body back; the move-out migration accepts it and replaces it again.
+    // The re-run of 20261231570000 put its own trigger body back; the move-out migration accepts it and replaces it again.
     await db.exec(MOVE_OUT_MIGRATION)
   })
 
@@ -418,11 +418,11 @@ describe('the database keeps the partner list honest (20261224570000)', () => {
   })
 })
 
-// Owner decision 2026-12-19 (20261224590000): a move-out fullmakt gives the same
+// Owner decision 2026-12-19 (20261231590000): a move-out fullmakt gives the same
 // information rights as a switch: grid-owner data (incl. anläggnings-id) and the
 // current supplier's contract (incl. binding, notice end and when the customer can
 // move); a stated facility lookup adds metering data. It never gives switch rights.
-describe('a move-out fullmakt gives information rights, never switch rights (20261224590000)', () => {
+describe('a move-out fullmakt gives information rights, never switch rights (20261231590000)', () => {
   const MOVE = ['move_out']
   const MOVE_LOOKUP = ['move_out', 'facility_information_lookup']
   const MOVE_CODES = ['move_out', 'grid_owner_data', 'current_supplier_contract']
@@ -514,7 +514,7 @@ describe('a move-out fullmakt gives information rights, never switch rights (202
   })
 })
 
-describe('the coverage rule is the same in TypeScript, the insert check and the update rule (20261224520000, 20261224590000)', () => {
+describe('the coverage rule is the same in TypeScript, the insert check and the update rule (20261231520000, 20261231590000)', () => {
   const LISTS = [['supplier_switch'], ['move_out'], ['move_out', 'facility_information_lookup'], ['supplier_switch', 'facility_information_lookup'],
     ['facility_information_lookup'], ['grid_owner_data'], ['current_supplier_contract'], ['metering_data'], ['move_out', 'metering_data'],
     ['supplier_switch', 'move_out'], ['other_scope']]
@@ -569,7 +569,7 @@ describe('the coverage rule is the same in TypeScript, the insert check and the 
   })
 })
 
-describe('authorization scopes for partner fullmakter (20261224520000 still applies)', () => {
+describe('authorization scopes for partner fullmakter (20261231520000 still applies)', () => {
   const insertScope = (company: string, scopes: string[], flags: { grid: boolean; contract: boolean; metering: boolean }) =>
     q(`insert into public.authorization_scopes(company_id, customer_id, scope_type, status, covers_grid_owner_data, covers_current_supplier_contract,
       covers_metering_data, signed_scope_snapshot) values ($1, $2, 'supplier_switch_data', 'active', $3, $4, $5, $6::jsonb)`,

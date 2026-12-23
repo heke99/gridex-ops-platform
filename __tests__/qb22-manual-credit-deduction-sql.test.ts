@@ -8,18 +8,18 @@ import { invoiceFileCreditSection } from '@/lib/billing/invoiceFileExport'
 
 vi.mock('server-only', () => ({}))
 
-// Tables come from supabase/schema.sql; the credit migrations run unchanged, then 20261224690000. The permission
+// Tables come from supabase/schema.sql; the credit migrations run unchanged, then 20261231690000. The permission
 // check is a stub that grants exactly the rows in fixture_permissions, so the test proves which permission and
 // which company the functions ask for.
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const migrations = [
-  'supabase/migrations/20261224331000_capway_credit_release_on_cancel.sql',
-  'supabase/migrations/20261224332000_invoice_credit_deduction_amount_to_pay.sql',
-  'supabase/migrations/20261224381000_customer_credit_balance_read.sql',
-  'supabase/migrations/20261224641000_invoice_file_credit_deduction.sql',
-  'supabase/migrations/20261224660000_credit_deduction_all_delivery_paths.sql',
+  'supabase/migrations/20261231331000_capway_credit_release_on_cancel.sql',
+  'supabase/migrations/20261231332000_invoice_credit_deduction_amount_to_pay.sql',
+  'supabase/migrations/20261231381000_customer_credit_balance_read.sql',
+  'supabase/migrations/20261231641000_invoice_file_credit_deduction.sql',
+  'supabase/migrations/20261231660000_credit_deduction_all_delivery_paths.sql',
 ].map(path => readFileSync(path, 'utf8'))
-const qb22 = readFileSync('supabase/migrations/20261224690000_manual_credit_deduction_approval.sql', 'utf8')
+const qb22 = readFileSync('supabase/migrations/20261231690000_manual_credit_deduction_approval.sql', 'utf8')
 const captured = (name: string) => schema.match(new RegExp(`CREATE TABLE ${name.replace('.', '\\.')} \\([\\s\\S]*?\\n\\);`))![0]
 
 const staffA = id(100)
@@ -114,7 +114,7 @@ async function balance(company = companyA) {
     [company, customerA])).rows
 }
 
-describe('20261224690000 manual credit deduction approval', () => {
+describe('20261231690000 manual credit deduction approval', () => {
   it('applies only on the exact QB21 deduction function body', async () => {
     await setup({ applyQb22: false })
     await db.exec(`create or replace function gridex_invoice_groups.provider_credit_deductions_v1(p_company uuid, p_invoice uuid, p_provider text)

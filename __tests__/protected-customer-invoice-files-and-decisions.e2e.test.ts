@@ -1,5 +1,5 @@
 // R19: en kund med skyddade personuppgifter. Fakturan och kreditnotan har fakturans id, som
-// gridex_protected_file_access_v1 inte kände före 20261224999999, och besluten under "Kontrollera kund" ger åtkomst
+// gridex_protected_file_access_v1 inte kände före 20261231999999, och besluten under "Kontrollera kund" ger åtkomst
 // till kunden. Samlingsfakturan provas i kundresan-samlingsfaktura-fil.e2e.test.ts. Hela migreringskedjan, riktiga rutter och åtgärder, riktiga id:n och två bolag.
 import { NextRequest } from 'next/server'
 import { randomUUID } from 'node:crypto'

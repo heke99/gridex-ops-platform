@@ -1,7 +1,7 @@
 // Fullmakt validity chosen through the website and partner APIs (owner decision
-// 2026-12-19). Runs the actual forward migration 20261224420000 in PostgreSQL
+// 2026-12-19). Runs the actual forward migration 20261231420000 in PostgreSQL
 // (PGlite) over the powers_of_attorney columns from supabase/schema.sql, with
-// the real validity functions of 20261224260000 and gridex_poa_validity_end_v1.
+// the real validity functions of 20261231260000 and gridex_poa_validity_end_v1.
 // gridex_create_partner_contract_v1 is a bounded fixture that inserts the
 // fullmakt row the way the real function does (source partner_api, no dates).
 // Not hosted RLS or production qualification.
@@ -14,8 +14,8 @@ import { normalizePoaValidityChoice, resolvePoaValidity } from '@/lib/customers/
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const CHOICE_MIGRATION = read('supabase/migrations/20261224260000_poa_validity_choice.sql')
-const MIGRATION = read('supabase/migrations/20261224420000_poa_api_validity_choice.sql')
+const CHOICE_MIGRATION = read('supabase/migrations/20261231260000_poa_validity_choice.sql')
+const MIGRATION = read('supabase/migrations/20261231420000_poa_api_validity_choice.sql')
 
 const A = 'a0000000-0000-4000-8000-000000000001'
 const B = 'b0000000-0000-4000-8000-000000000001'

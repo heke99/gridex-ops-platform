@@ -7,7 +7,7 @@ import {
 } from '@/lib/customer-contracts/salesChannel'
 
 // N37: how the contract was sold, and the evidence lag 2005:59 asks for in each case. The server
-// and the database check every value (parseSalesChannelForm, 20261224930000).
+// and the database check every value (parseSalesChannelForm, 20261231930000).
 
 export type SalesChannelMode = 'signing_link' | 'uploaded_agreement' | 'none'
 

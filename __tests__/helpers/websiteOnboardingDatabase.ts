@@ -10,12 +10,12 @@ import { createMatchReviewDatabase, syntheticFacilityId } from './customerMatchR
 
 type Row = Record<string, unknown>
 
-export const RESOLVER_MIGRATION = '20261224450000_customer_match_review_company_bound_resolver.sql'
-export const LEGAL_IDENTITY_MIGRATION = '20261224451000_onboarding_core_legal_identity_match.sql'
-export const KEEP_CUSTOMER_MIGRATION = '20261224830000_public_application_keeps_existing_customer.sql'
+export const RESOLVER_MIGRATION = '20261231450000_customer_match_review_company_bound_resolver.sql'
+export const LEGAL_IDENTITY_MIGRATION = '20261231451000_onboarding_core_legal_identity_match.sql'
+export const KEEP_CUSTOMER_MIGRATION = '20261231830000_public_application_keeps_existing_customer.sql'
 
-export const AMBIGUOUS_CASE_MIGRATION = '20261224831000_website_ambiguous_match_opens_review_case.sql'
-export const WEBSITE_DECISION_MIGRATION = '20261224832000_customer_match_review_website_decision.sql'
+export const AMBIGUOUS_CASE_MIGRATION = '20261231831000_website_ambiguous_match_opens_review_case.sql'
+export const WEBSITE_DECISION_MIGRATION = '20261231832000_customer_match_review_website_decision.sql'
 
 export const WEBSITE_OFFER = {
   id: '00000000-0000-4000-8000-00000000f001',

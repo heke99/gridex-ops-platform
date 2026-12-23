@@ -5,7 +5,7 @@
 //   is told at the latest two months before it applies.
 // Both hold when the notice is sent on the earlier of the two last days. The same rule applies to
 // private and business customers. Mirrored by gridex_contract_renewal_notice_last_day_v1
-// (migration 20261224880000); the PGlite test runs the same days through both.
+// (migration 20261231880000); the PGlite test runs the same days through both.
 import { addCalendarMonths } from '@/lib/customer-contracts/contractTerm'
 import { addCalendarDays } from '@/lib/time/stockholm'
 

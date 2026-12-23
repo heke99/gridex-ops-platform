@@ -8,7 +8,7 @@ import type { CapwayConnectionConfig } from '@/lib/integrations/billing/capway/t
  * sent. The company UUID is never used as creditor reference.
  *
  * F-tax (owner decision A, 2026-12-19): the company's own setting `companies.f_tax_approved`
- * decides (a workspace mirrors its legal owner, see migration 20261224350000). TRUE prints the
+ * decides (a workspace mirrors its legal owner, see migration 20261231350000). TRUE prints the
  * statement, FALSE never does. Only while the company field is unset (NULL/missing) is the old
  * Capway connection setting `seller_f_tax_approved: true` read as a fallback; `fTaxSource` reports
  * which one decided. The statement is never assumed.

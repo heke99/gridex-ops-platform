@@ -1,5 +1,5 @@
 // masterplan-free: plan 20261219 AVT-015, AVT-016, AVT-037.
-// The real migration 20261224620000 is applied on top of the real predecessor guard
+// The real migration 20261231620000 is applied on top of the real predecessor guard
 // (20261028091248) and the live add-months helper (20261203090000). Two companies.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
@@ -11,7 +11,7 @@ import {
   storedContractEndsAt,
 } from '@/lib/customer-contracts/contractTerm'
 
-const MIGRATION = readFileSync('supabase/migrations/20261224620000_contract_term_single_source.sql', 'utf8')
+const MIGRATION = readFileSync('supabase/migrations/20261231620000_contract_term_single_source.sql', 'utf8')
 const companyA = 'a6200000-0000-4000-8000-00000000000a'
 const companyB = 'b6200000-0000-4000-8000-00000000000b'
 
@@ -99,7 +99,7 @@ beforeAll(async () => {
 
 afterAll(async () => { await db?.close() })
 
-describe('20261224620000: binding separate from the end date (AVT-016)', () => {
+describe('20261231620000: binding separate from the end date (AVT-016)', () => {
   it('the predecessor stored the binding end as ends_at for renewing contracts in both companies, and the migration leaves those rows unchanged', async () => {
     expect(legacyRenewingA.ends_at).toBe('2027-02-28')
     expect(legacyRenewingB.ends_at).toBe('2028-03-15')
@@ -141,7 +141,7 @@ describe('20261224620000: binding separate from the end date (AVT-016)', () => {
   })
 })
 
-describe('20261224620000: notice period in days (AVT-015)', () => {
+describe('20261231620000: notice period in days (AVT-015)', () => {
   it('a notice on a renewing contract ends it at the later of the binding end and notice day + notice_days', async () => {
     const insideBinding = await insert({
       company_id: companyA, starts_at: '2027-01-15', binding_months: 12, auto_renew_enabled: true,
@@ -170,7 +170,7 @@ describe('20261224620000: notice period in days (AVT-015)', () => {
   })
 })
 
-describe('20261224620000: one source for the term (AVT-037)', () => {
+describe('20261231620000: one source for the term (AVT-037)', () => {
   const bindingVectors: Array<[string | null, number | null]> = [
     ['2027-01-31', 1], ['2027-01-31', 13], ['2028-02-29', 12], ['2028-02-29', 48], ['2027-12-31', 2],
     ['2027-03-15', 0], ['2027-03-15', null], [null, 12], ['2027-08-31', 6],
@@ -225,7 +225,7 @@ describe('20261224620000: one source for the term (AVT-037)', () => {
   })
 })
 
-describe('20261224620000: fail closed and re-apply', () => {
+describe('20261231620000: fail closed and re-apply', () => {
   it('re-applying the migration is a no-op', async () => {
     await db.exec(MIGRATION)
     const renewing = await insert({ company_id: companyA, starts_at: '2027-01-15', binding_months: 12, auto_renew_enabled: true })

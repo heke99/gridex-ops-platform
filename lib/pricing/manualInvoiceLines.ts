@@ -2,7 +2,7 @@ import { finalizePricingPreview } from "@/lib/pricing/pricePreviewBuilder";
 import type { PricingPreviewResult, UnfinalizedPricingLine } from "@/lib/pricing/types";
 import { tenantDb } from "@/lib/supabase/tenantDb";
 
-// Manual invoice lines (20261224965000): lines that one person added and another attested are priced together with
+// Manual invoice lines (20261231965000): lines that one person added and another attested are priced together with
 // the contract's own lines, so totals, VAT, PDF, file, Capway and credit note all read one stored calculation.
 // The database takes a line into use when the pricing run is locked, exactly once.
 

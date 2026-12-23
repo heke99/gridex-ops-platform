@@ -1,4 +1,4 @@
-// N7: ett nytt avtal tar över en pågående leverans hos samma bolag (20261224980000).
+// N7: ett nytt avtal tar över en pågående leverans hos samma bolag (20261231980000).
 // Rena regler utan databas, delade av faktureringens spärr och kundkortet.
 
 type RecordLike = Record<string, unknown> | null | undefined

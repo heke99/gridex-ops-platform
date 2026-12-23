@@ -6,7 +6,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
-const migration = readFileSync('supabase/migrations/20261224351000_company_email_sender_identity_guard.sql', 'utf8')
+const migration = readFileSync('supabase/migrations/20261231351000_company_email_sender_identity_guard.sql', 'utf8')
 const A = 'a0000000-0000-4000-8000-00000000000a'
 const B = 'b0000000-0000-4000-8000-00000000000b'
 const A2 = 'a0000000-0000-4000-8000-0000000000a2'

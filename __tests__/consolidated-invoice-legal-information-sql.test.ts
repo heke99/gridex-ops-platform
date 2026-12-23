@@ -4,7 +4,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
-const migration = readFileSync('supabase/migrations/20261224890300_consolidated_invoice_legal_information.sql', 'utf8')
+const migration = readFileSync('supabase/migrations/20261231890300_consolidated_invoice_legal_information.sql', 'utf8')
 const [companyA, companyB, customer, actor] = ['a', 'b', 'c', 'd'].map(c => `00000000-0000-4000-8000-00000000000${c}`)
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const hash = 'a'.repeat(64)

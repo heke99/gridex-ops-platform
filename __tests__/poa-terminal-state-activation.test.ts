@@ -498,7 +498,7 @@ describe('steg 2: granskningens tillägg', () => {
   })
 })
 
-// Databasspärren 20261224110000 vägrar varje statusbyte ut ur ett slutläge.
+// Databasspärren 20261231110000 vägrar varje statusbyte ut ur ett slutläge.
 // Formuläret kan bara skicka draft, sent, signed, expired eller revoked, så en
 // anteckning på en ersatt eller avvisad fullmakt behåller sin lagrade status i
 // stället för att byta till en annan slutstatus.

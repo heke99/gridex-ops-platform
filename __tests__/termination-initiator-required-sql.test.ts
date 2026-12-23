@@ -51,8 +51,8 @@ beforeAll(async () => {
   await db.exec('CREATE UNIQUE INDEX ON customer_contract_events(company_id, event_idempotency_key)').catch(() => undefined)
   for (const name of ['gridex_record_customer_contract_event_v1', 'gridex_close_customer_lifecycle_v1', 'gridex_archive_customer_v1', 'gridex_register_customer_lifecycle_decision_v1', 'gridex_end_customer_supply_v1'])
     await db.exec(fn(name))
-  await db.exec(readFileSync('supabase/migrations/20261224921000_supplier_termination_complaint_guard.sql', 'utf8'))
-  await db.exec(readFileSync('supabase/migrations/20261224922000_termination_requires_initiator_on_open_complaint.sql', 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/20261231921000_supplier_termination_complaint_guard.sql', 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/20261231922000_termination_requires_initiator_on_open_complaint.sql', 'utf8'))
 }, 60_000)
 afterAll(async () => { await db?.close() })
 beforeEach(async () => {

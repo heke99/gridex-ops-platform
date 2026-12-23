@@ -1,4 +1,4 @@
-// Owner decision 2026-12-20: migration 20261224812000 replaces
+// Owner decision 2026-12-20: migration 20261231812000 replaces
 // gridex_register_contract_facility_values_v1 again (810000 and 811000 applied first, as in
 // production). A confirmed overwrite of a grid-owner verified value with a different value
 // resets the verification (site facility_data_status 'unverified', metering point
@@ -11,9 +11,9 @@ import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 const MIGRATIONS = [
-  'supabase/migrations/20261224810000_contract_send_facility_write_back.sql',
-  'supabase/migrations/20261224811000_contract_facility_confirmed_overwrite.sql',
-  'supabase/migrations/20261224812000_contract_facility_overwrite_resets_verification.sql',
+  'supabase/migrations/20261231810000_contract_send_facility_write_back.sql',
+  'supabase/migrations/20261231811000_contract_facility_confirmed_overwrite.sql',
+  'supabase/migrations/20261231812000_contract_facility_overwrite_resets_verification.sql',
 ]
 const A = 'a5000000-0000-4000-8000-00000000000a'
 const B = 'b5000000-0000-4000-8000-00000000000b'

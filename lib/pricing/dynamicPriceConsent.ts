@@ -3,7 +3,7 @@
 // flow already records it (lib/customer-legal/dynamicPriceConsent.ts); a
 // website purchase signs the contract directly in
 // gridex_finalize_website_contract_signature, so without its own consent the
-// database trigger gridex_require_dynamic_price_consent_v1 (20261224160000)
+// database trigger gridex_require_dynamic_price_consent_v1 (20261231160000)
 // refused the signature with a generic 500.
 //
 // The website sends dynamic_price_consent = { accepted: true,

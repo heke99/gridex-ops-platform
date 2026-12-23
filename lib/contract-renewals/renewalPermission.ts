@@ -1,6 +1,6 @@
 // F2 (owner decision 2026-12-22): the sentences of the contract the customer signed that decide what
 // the system may do after the binding. The database looks for them, word for word, in the frozen
-// text of the latest signed request (migration 20261224880000); the contract templates carry them.
+// text of the latest signed request (migration 20261231880000); the contract templates carry them.
 // An older or uploaded contract without them never changes product and never keeps the old price by
 // itself: staff decide.
 

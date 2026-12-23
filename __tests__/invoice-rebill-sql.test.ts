@@ -1,4 +1,4 @@
-// Omfakturering (20261224999100): a fully credited invoice gets a new basis for the same customer and period, the whole chain in
+// Omfakturering (20261231999100): a fully credited invoice gets a new basis for the same customer and period, the whole chain in
 // the complete schema (PGlite) with the real engine, writer, pricing, price lock, credit and triggers, as service_role.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -75,14 +75,14 @@ async function rpc<T>(name: string, args: Row): Promise<T> {
   } finally { await db.exec(`reset role; select set_config('request.jwt.claims', '', false)`) }
 }
 
-const CREDITS = ['20261224282000_capway_credit_note_deduction_on_next_invoice.sql', '20261224330000_capway_credit_partial_carry_forward.sql', '20261224331000_capway_credit_release_on_cancel.sql',
-  '20261224332000_invoice_credit_deduction_amount_to_pay.sql', '20261224380000_credit_note_capped_at_amount_to_pay.sql', '20261224381000_customer_credit_balance_read.sql', '20261224641000_invoice_file_credit_deduction.sql',
-  '20261224660000_credit_deduction_all_delivery_paths.sql', '20261224690000_manual_credit_deduction_approval.sql', '20261224890300_consolidated_invoice_legal_information.sql',
-  '20261224890400_single_credit_note_preview_and_read.sql', '20261224890500_credit_guards_run_as_owner.sql', '20261224890700_group_invoice_credit_notes.sql']
+const CREDITS = ['20261231282000_capway_credit_note_deduction_on_next_invoice.sql', '20261231330000_capway_credit_partial_carry_forward.sql', '20261231331000_capway_credit_release_on_cancel.sql',
+  '20261231332000_invoice_credit_deduction_amount_to_pay.sql', '20261231380000_credit_note_capped_at_amount_to_pay.sql', '20261231381000_customer_credit_balance_read.sql', '20261231641000_invoice_file_credit_deduction.sql',
+  '20261231660000_credit_deduction_all_delivery_paths.sql', '20261231690000_manual_credit_deduction_approval.sql', '20261231890300_consolidated_invoice_legal_information.sql',
+  '20261231890400_single_credit_note_preview_and_read.sql', '20261231890500_credit_guards_run_as_owner.sql', '20261231890700_group_invoice_credit_notes.sql']
 // The supply contract change and the takeover of a facility, which the last two build on.
-const LATER = ['20261224980000_supply_contract_change.sql', '20261224995100_customer_refunds.sql', '20261224995200_credit_follows_customer_to_next_invoice.sql', '20261224995300_contract_without_metering_point_follows_site.sql', '20261224990100_facility_takeover_after_previous_customer.sql',
-  '20261224998400_invoices_after_facility_takeover.sql', '20261224998500_preliminary_invoice_reconciliation.sql', '20261224998600_invoice_file_delivery_issues_invoices.sql',
-  '20261224999100_invoice_rebill_after_full_credit.sql']
+const LATER = ['20261231980000_supply_contract_change.sql', '20261231995100_customer_refunds.sql', '20261231995200_credit_follows_customer_to_next_invoice.sql', '20261231995300_contract_without_metering_point_follows_site.sql', '20261231990100_facility_takeover_after_previous_customer.sql',
+  '20261231998400_invoices_after_facility_takeover.sql', '20261231998500_preliminary_invoice_reconciliation.sql', '20261231998600_invoice_file_delivery_issues_invoices.sql',
+  '20261231999100_invoice_rebill_after_full_credit.sql']
 
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
@@ -90,13 +90,13 @@ beforeAll(async () => {
   // As on the platform: the retention objects have their own owner. The schema export does not carry it.
   await db.exec(`alter schema gridex_ediel_retention owner to gridex_ediel_retention_owner;
     alter function gridex_ediel_retention.finance_guard_v1_2a0dd5ac4e9330f1c07d8aae314f6f3b() owner to gridex_ediel_retention_owner;`)
-  await db.exec(/CREATE TABLE public\.customer_withdrawal_settlements \([\s\S]*?\n\);/.exec(readMigration('20261224982000_withdrawal_after_supply_start.sql'))![0])
-  for (const file of ['20261224340000_store_preliminary_reconciliation_pair.sql', '20261224640000_meter_value_billed_once.sql', '20261224890200_final_invoice_watch_and_invoice_deadline_tasks.sql', ...CREDITS, '20261224892000_estimated_consumption_invoicing.sql', '20261224965000_manual_invoice_lines.sql', ...LATER]) await db.exec(readMigration(file))
-  await db.exec(/create function gridex_billing_source\.underlay_is_fully_credited_v1[\s\S]*?\$body\$;/.exec(readMigration('20261224999410_terms_change_price_after_full_credit.sql'))![0])
+  await db.exec(/CREATE TABLE public\.customer_withdrawal_settlements \([\s\S]*?\n\);/.exec(readMigration('20261231982000_withdrawal_after_supply_start.sql'))![0])
+  for (const file of ['20261231340000_store_preliminary_reconciliation_pair.sql', '20261231640000_meter_value_billed_once.sql', '20261231890200_final_invoice_watch_and_invoice_deadline_tasks.sql', ...CREDITS, '20261231892000_estimated_consumption_invoicing.sql', '20261231965000_manual_invoice_lines.sql', ...LATER]) await db.exec(readMigration(file))
+  await db.exec(/create function gridex_billing_source\.underlay_is_fully_credited_v1[\s\S]*?\$body\$;/.exec(readMigration('20261231999410_terms_change_price_after_full_credit.sql'))![0])
   // Only the functions that are installed here are amended; the full chain is replayed in the journeys.
-  await db.exec(readMigration('20261224999990_replaced_and_rebilled_underlays_together.sql')
+  await db.exec(readMigration('20261231999990_replaced_and_rebilled_underlays_together.sql')
     .replace('    definition := pg_get_functiondef(', '    CONTINUE WHEN to_regprocedure(edit[1]) IS NULL;\n    definition := pg_get_functiondef('))
-  await db.exec(readMigration('20261224999998_correction_decision_for_credited_and_rebilled.sql'))
+  await db.exec(readMigration('20261231999998_correction_decision_for_credited_and_rebilled.sql'))
   await db.exec(readMigration('20261001015945_ediel_process_journal_class_retention.sql').match(/^INSERT INTO gridex_ediel_retention\.\w+_class_catalog[\s\S]*?;$/m)![0])
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid
     where p.proname = 'capture_v1' and p.pronamespace = 'gridex_correction_process'::regnamespace`)

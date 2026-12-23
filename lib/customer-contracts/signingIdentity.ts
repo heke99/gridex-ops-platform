@@ -10,8 +10,8 @@ import { assertSignatureEvidenceReady, evidenceIpHash, hashOnlineSignatureToken,
 // signing fail: every open link of the contract is revoked, the contract moves
 // to signature_failed through the contract event command (owner decision
 // 2026-12-19) and a reasoned staff follow-up is recorded in the contract's own
-// company (gridex_dispute_contract_signature_identity_v1, 20261224481000,
-// replaced by 20261224500000). Staff check the identity and send a new signing
+// company (gridex_dispute_contract_signature_identity_v1, 20261231481000,
+// replaced by 20261231500000). Staff check the identity and send a new signing
 // link; the ordinary send path accepts signature_failed.
 
 export const SIGNING_IDENTITY_DISPUTE_REASONS = {
@@ -33,7 +33,7 @@ type CustomerIdentityRow = { customer_type: string | null; personal_number: stri
 
 /**
  * The same identity the signing function freezes as personal_number
- * (20261224480000): a private customer's personal_number, else identity_number;
+ * (20261231480000): a private customer's personal_number, else identity_number;
  * for other customer types only a stored personal_number. Never the full number.
  */
 export function signingIdentityView(customer: CustomerIdentityRow | null, signed: boolean): SigningIdentityView {
@@ -94,7 +94,7 @@ export async function disputeSigningIdentity(input: {
     || (row.contract_status !== undefined && row.contract_status !== null && typeof row.contract_status !== 'string')) {
     throw new Error('signature_identity_dispute_receipt_invalid')
   }
-  // contract_status is 'signature_failed' from 20261224500000 on; absent before it.
+  // contract_status is 'signature_failed' from 20261231500000 on; absent before it.
   return { replayed: row.replayed, taskId: row.task_id, companyId: row.company_id, contractId: row.contract_id,
     contractStatus: typeof row.contract_status === 'string' ? row.contract_status : null }
 }

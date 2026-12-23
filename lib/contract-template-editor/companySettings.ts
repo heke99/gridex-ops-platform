@@ -1,7 +1,7 @@
 /**
  * Reading and writing the company settings the contract templates print
  * (companySettingsRules.ts). Reads are bound to the one company; the write goes
- * through gridex_update_company_contract_document_settings_v1 (20261224750000),
+ * through gridex_update_company_contract_document_settings_v1 (20261231750000),
  * which checks the owner, the values and writes the audit row. Database
  * refusals become Swedish messages; raw database text never leaves this module.
  */
@@ -172,7 +172,7 @@ export async function updateContractDocumentCompanySettings(input: {
     throw new ContractDocumentCompanySettingsError('company_contract_document_settings_invalid', validation.errors)
   }
   // The payment text is derived from the company's payment methods. The database ignores the value; the current
-  // text is sent so that nothing is cleared where 20261224940000 is not applied yet.
+  // text is sent so that nothing is cleared where 20261231940000 is not applied yet.
   const current = await loadContractDocumentCompanySettings(companyId)
   const { data, error } = await rpc('gridex_update_company_contract_document_settings_v1', {
     p_company_id: companyId,

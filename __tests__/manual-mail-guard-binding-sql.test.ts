@@ -35,8 +35,8 @@ beforeAll(async () => {
   const schema = fs.readFileSync(path.join(process.cwd(), 'supabase', 'schema.sql'), 'utf8')
   db = new PGlite()
   for (const name of ['grid_owner_information_requests', 'powers_of_attorney', 'manual_email_outbox']) await db.exec(tableDdl(schema, name))
-  for (const name of ['20261224150000_manual_outbox_fullmakt_binding_guard.sql', '20261224210000_manual_outbox_customer_wide_fullmakt.sql',
-    '20261224720000_manual_outbox_grid_owner_follow_up_fullmakt.sql']) {
+  for (const name of ['20261231150000_manual_outbox_fullmakt_binding_guard.sql', '20261231210000_manual_outbox_customer_wide_fullmakt.sql',
+    '20261231720000_manual_outbox_grid_owner_follow_up_fullmakt.sql']) {
     await db.exec(fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', name), 'utf8'))
   }
 }, 60_000)

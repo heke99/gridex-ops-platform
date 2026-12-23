@@ -1,7 +1,7 @@
 /**
  * What an applicant wrote compared with what is stored on the linked customer.
  * An application never overwrites an existing customer (migration
- * 20261224830000), so staff compare the two here and change the customer card
+ * 20261231830000), so staff compare the two here and change the customer card
  * themselves after checking with the customer. The same comparison rules as
  * public.gridex_application_customer_differences_v1.
  */

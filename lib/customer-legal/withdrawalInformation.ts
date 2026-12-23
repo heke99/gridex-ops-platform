@@ -1,7 +1,7 @@
 // Den enda källan till kundtexten om ångerrätt (lag 2005:59 2 kap. 2 § p 10,
 // 2 a §, 4 § och 10 a §): standardversionen av villkorsmodulerna withdrawal_right
 // och withdrawal_form, bilagan i ångermejlet och beviset för fullständig
-// information. Migreringen 20261224872000 publicerar exakt samma text;
+// information. Migreringen 20261231872000 publicerar exakt samma text;
 // __tests__/withdrawal-information-module.test.ts jämför dem med hash.
 //
 // Blanketten följer standardformuläret för utövande av ångerrätten (direktiv

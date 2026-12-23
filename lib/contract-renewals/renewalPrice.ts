@@ -1,5 +1,5 @@
 // QB23 renewal pricing (owner decision 2026-12-20): an expired fixed price must not continue.
-// Pure: no database, no clock. The decision rows are those of migration 20261224820000
+// Pure: no database, no clock. The decision rows are those of migration 20261231820000
 // (contract_renewal_price_decisions).
 //
 // Timing per contract (E = binding end, the first day after the binding; L = the company's notice
@@ -324,7 +324,7 @@ export const RENEWAL_PRICE_SNAPSHOT_SOURCE = 'contract_renewal_price_v1'
 // renewal successor of the same end. valid_from is E, or E - 1 when the successor already has E (one
 // version per contract and day); effective_on in snapshot_json is always E.
 export const OLD_PRICE_CONTINUED_SNAPSHOT_SOURCE = 'contract_old_price_continued_v1'
-// The price after a notice about changed terms, approved by staff (gridex_apply_terms_change_price_v1, 20261224996400).
+// The price after a notice about changed terms, approved by staff (gridex_apply_terms_change_price_v1, 20261231996400).
 // It takes over from every version that began earlier, as a renewal version does.
 export const TERMS_CHANGE_PRICE_SNAPSHOT_SOURCE = 'contract_terms_change_price_v1'
 

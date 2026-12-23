@@ -2,9 +2,9 @@
 // months from the acceptance. Runs the captured production definitions of the
 // powers_of_attorney table and its validity, revocation, verification and
 // online-capture triggers plus the expiry sweep in PGlite, then the merged
-// guards 20261224110000 (terminal state) and 20261224130000 (acceptance
-// freeze), then the forward migration 20261224180000 and its inclusive-end
-// replacement 20261224310000 (one standard for 12 months: through the day
+// guards 20261231110000 (terminal state) and 20261231130000 (acceptance
+// freeze), then the forward migration 20261231180000 and its inclusive-end
+// replacement 20261231310000 (one standard for 12 months: through the day
 // before the same date 12 months later), and proves they work together. Not hosted RLS or production qualification.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -17,8 +17,8 @@ import { lastDayAfterMonths } from '@/lib/customers/poaValidity'
 type Row = Record<string, unknown>
 const migrations = path.join(process.cwd(), 'supabase', 'migrations')
 const schema = fs.readFileSync(path.join(process.cwd(), 'supabase', 'schema.sql'), 'utf8')
-const MIGRATION = '20261224180000_poa_default_validity_twelve_months.sql'
-const INCLUSIVE_END = '20261224310000_poa_default_validity_inclusive_end.sql'
+const MIGRATION = '20261231180000_poa_default_validity_twelve_months.sql'
+const INCLUSIVE_END = '20261231310000_poa_default_validity_inclusive_end.sql'
 
 function fixtureSql(): string {
   const statements: string[] = []
@@ -88,7 +88,7 @@ create function auth.role() returns text language sql stable as $$ select coales
   await insertPoa({ id: LEGACY_REVOKED, status: 'revoked', revoked_at: '2026-05-01T08:00:00Z' })
   await insertPoa({ id: LEGACY_ONLINE, source: 'ops_online_signature' })
   await insertPoa({ id: LEGACY_GIVEN, valid_to: '2026-12-31' })
-  for (const file of ['20261224110000_poa_ended_state_and_signed_evidence_guard.sql', '20261224130000_freeze_poa_acceptance_parties.sql', MIGRATION, INCLUSIVE_END]) {
+  for (const file of ['20261231110000_poa_ended_state_and_signed_evidence_guard.sql', '20261231130000_freeze_poa_acceptance_parties.sql', MIGRATION, INCLUSIVE_END]) {
     await db.exec(fs.readFileSync(path.join(migrations, file), 'utf8'))
   }
 }, 30000)
@@ -218,7 +218,7 @@ describe('one standard for 12 months', () => {
     const id = await insertPoa({})
     const old = { schema: 'gridex_poa_default_validity_v1', rule: '12_months_from_acceptance', calendar: 'Europe/Stockholm',
       accepted_at: '2026-10-01T10:00:00+00:00', valid_to: '2027-10-01' }
-    // Simulate a row written before 20261224310000: the trigger is bypassed for the setup only.
+    // Simulate a row written before 20261231310000: the trigger is bypassed for the setup only.
     await db.exec('alter table public.powers_of_attorney disable trigger user')
     await update(id, "evidence_payload = jsonb_set(evidence_payload, '{validity_default}', $1::jsonb), valid_to = '2027-10-01', valid_until = '2027-10-01'", [JSON.stringify(old)])
     await db.exec('alter table public.powers_of_attorney enable trigger user')
@@ -231,7 +231,7 @@ describe('one standard for 12 months', () => {
 
 describe('existing fullmakter', () => {
   it('keeps the end date and marker an accepted legacy fullmakt got from the earlier same-date rule', async () => {
-    // 20261224180000 gave it the same-date end; 20261224310000 runs no backfill.
+    // 20261231180000 gave it the same-date end; 20261231310000 runs no backfill.
     const row = await poa(LEGACY)
     expect(row).toMatchObject({ status: 'signed', valid_to: '2027-03-15', valid_until: '2027-03-15', expires_at: '2027-03-15T23:00:00Z' })
     expect((row.evidence_payload as Row).validity_default).toMatchObject({ rule: '12_months_from_acceptance', valid_to: '2027-03-15' })

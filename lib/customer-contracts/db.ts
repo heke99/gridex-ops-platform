@@ -315,7 +315,7 @@ type ManualBindingInput = {
 };
 
 /**
- * Avtalsmallar step D (migration 20261224740000): the campaign length and the business
+ * Avtalsmallar step D (migration 20261231740000): the campaign length and the business
  * representative stored on the contract row. A column is only written when it has a value,
  * so an unchanged writer keeps working before the migration is deployed and an existing
  * value is never cleared by an omitted field.
@@ -972,7 +972,7 @@ export async function listCustomerContractEventsByCustomerId(
   return (data ?? []) as CustomerContractEventRow[];
 }
 
-/** F2: an unsigned contract with a fixed price or share gets no end date from its binding (migration 20261224882000). */
+/** F2: an unsigned contract with a fixed price or share gets no end date from its binding (migration 20261231882000). */
 function runsOnAfterBinding(input: { contractType: string; priceSnapshot?: Record<string, unknown> | null; status?: string | null; signedAt?: string | null }): boolean {
   return contractHasFixedShare(input.contractType, input.priceSnapshot) && !input.signedAt &&
     !["signed", "active", "terminated", "cancelled", "expired"].includes(input.status ?? "");

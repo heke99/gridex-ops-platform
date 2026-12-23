@@ -1,4 +1,4 @@
-// A signing link for a website or partner contract is sent without a staff member (20261224990000).
+// A signing link for a website or partner contract is sent without a staff member (20261231990000).
 // Runs the real v1 signature command, its prepare step and the v2/v3 wrappers in PostgreSQL (PGlite)
 // over table columns from supabase/schema.sql. Two companies prove isolation. Synthetic data only.
 import { createHash } from 'node:crypto'
@@ -85,7 +85,7 @@ beforeAll(async () => {
     create function public.ediel_require_contract_records_available_v1(uuid, uuid) returns void language plpgsql as $$begin return; end$$;
     create function public.gridex_record_customer_contract_event_v1(uuid, uuid, uuid, text, timestamptz, text, jsonb, uuid, uuid, text)
       returns jsonb language sql as $$select '{}'::jsonb$$;
-    -- The company-bound permission check (20261224461000): nobody holds contracts.create here, null included.
+    -- The company-bound permission check (20261231461000): nobody holds contracts.create here, null included.
     create function public.gridex_assert_contract_permission(uuid, uuid, text) returns void language plpgsql as $$
       begin raise exception using errcode = '42501', message = 'contract_permission_denied:' || $3; end$$;`)
   const signing = read('migrations/20260818165847_canonical_online_signature_v1.sql')
@@ -98,11 +98,11 @@ beforeAll(async () => {
       $$select public.gridex_prepare_signature_before_record_retention_v1($1, $2, $3, $4, $5, $6, $7, $8)$$;`)
   await db.exec(bound(between(read('migrations/20261124041100_queue_customer_contract_signature_command.sql'),
     'CREATE FUNCTION public.gridex_queue_customer_contract_signature_command_v1(', '$signature_command$;')))
-  const validity = read('migrations/20261224260000_poa_validity_choice.sql')
+  const validity = read('migrations/20261231260000_poa_validity_choice.sql')
   await db.exec(`create function public.gridex_poa_validity_choice_v1(jsonb, date) returns jsonb language sql as $$select coalesce($1, '{}'::jsonb)$$;
     alter table public.customer_contract_signature_requests add column poa_validity_choice jsonb;`)
   await db.exec(between(validity, 'create function public.gridex_queue_customer_contract_signature_command_v2(', 'end $$;'))
-  await db.exec(read('migrations/20261224770000_contract_document_signing_freeze.sql'))
+  await db.exec(read('migrations/20261231770000_contract_document_signing_freeze.sql'))
   await db.exec(`insert into companies(id, name, is_active, lifecycle_status) values ('${A}', 'Alpha', true, 'active'), ('${B}', 'Beta', true, 'active');
     insert into integration_api_clients(id, company_id, status) values ('${CLIENT_A}', '${A}', 'active'), ('${CLIENT_B}', '${B}', 'active'), ('${CLIENT_OFF}', '${A}', 'revoked');`)
   await seedContract(A, 1, 'external_website')
@@ -122,7 +122,7 @@ describe('signing link without a staff member', () => {
     const profile = () => q(`select proname, prosecdef, proconfig, proacl::text from pg_proc where proname in
       ('gridex_queue_customer_contract_signature_command_v1', 'gridex_prepare_signature_before_record_retention_v1') order by 1`)
     const before = await profile()
-    await db.exec(read('migrations/20261224990000_api_contract_signing_link_without_staff_actor.sql'))
+    await db.exec(read('migrations/20261231990000_api_contract_signing_link_without_staff_actor.sql'))
     expect(await profile()).toEqual(before)
     const grants = (await q<{ grantee: string }>(`select grantee from information_schema.routine_privileges
       where routine_name = 'gridex_queue_customer_contract_signature_command_api_v1'`)).map((row) => row.grantee)
@@ -198,9 +198,9 @@ describe('together with the sales channel registration', () => {
   beforeAll(async () => {
     await db.exec('create unique index on public.customer_contracts(company_id, id); create function public.gridex_contract_actor_has_permission(uuid, uuid, text) returns boolean language sql as $$select true$$;')
     await db.exec(between(schema, 'CREATE FUNCTION public.gridex_normalize_swedish_identity(', '\n$$;'))
-    await db.exec(between(read('migrations/20261224170000_withdrawal_fourteen_days_early_start.sql'), 'CREATE OR REPLACE FUNCTION public.gridex_customer_withdrawal_right_v1(', '$body$;'))
-    await db.exec(read('migrations/20261224930000_contract_sales_channel_registration.sql'))
-    await db.exec(read('migrations/20261224991000_api_contract_sales_channel.sql'))
+    await db.exec(between(read('migrations/20261231170000_withdrawal_fourteen_days_early_start.sql'), 'CREATE OR REPLACE FUNCTION public.gridex_customer_withdrawal_right_v1(', '$body$;'))
+    await db.exec(read('migrations/20261231930000_contract_sales_channel_registration.sql'))
+    await db.exec(read('migrations/20261231991000_api_contract_sales_channel.sql'))
     await db.exec(`create function public.gridex_create_partner_contract_v1(p_company_id uuid, p_client uuid, p jsonb) returns jsonb language plpgsql as $f$
       begin
         insert into public.customers(id, company_id, customer_type) values ((p->>'customer_id')::uuid, p_company_id, p->>'customer_type');

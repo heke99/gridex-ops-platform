@@ -1,4 +1,4 @@
-// N18 / FK-07 (3): energy mix and invoice information per company, on embedded PostgreSQL with migration 20261224890000
+// N18 / FK-07 (3): energy mix and invoice information per company, on embedded PostgreSQL with migration 20261231890000
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -17,7 +17,7 @@ beforeAll(async () => {
     create function public.gridex_actor_has_company_permission(a uuid, c uuid, p text) returns boolean language sql as $$
       select a='${admin}' and c in ('${A}','00000000-0000-4000-8000-00000000000c') and p='billing.settings.manage' $$;
     insert into public.companies values ('${A}','active'),('${B}','active'),('00000000-0000-4000-8000-00000000000c','paused');`)
-  await db.exec(readFileSync('supabase/migrations/20261224890000_company_invoice_information.sql', 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/20261231890000_company_invoice_information.sql', 'utf8'))
 }, 60_000)
 afterAll(() => db?.close())
 beforeEach(() => db.exec('delete from public.audit_logs; delete from public.company_energy_mixes; delete from public.company_invoice_information'))

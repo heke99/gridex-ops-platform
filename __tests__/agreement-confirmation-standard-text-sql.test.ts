@@ -8,7 +8,7 @@ const schema = readFileSync('supabase/schema.sql', 'utf8')
 const file = (name: string) => readFileSync(`supabase/migrations/${name}`, 'utf8')
 const ddl = (table: string) => schema.match(new RegExp(String.raw`CREATE TABLE public\.${table} \(.*?\n\);`, 's'))![0]
 const functionOf = (sql: string, name: string) => sql.match(new RegExp(String.raw`create or replace function public\.${name}\(.*?\nend \$\$;`, 's'))![0]
-const versions = file('20261224911000_legal_text_version_identity_and_audit.sql')
+const versions = file('20261231911000_legal_text_version_identity_and_audit.sql')
 const [oldText] = file('20260716223000_legal_defaults_readiness_and_profile_repair.sql').match(/Avtalsbekräftelsen ska minst innehålla:[\s\S]*?(?=\$gridex\$)/)!
 const newer = readdirSync('supabase/migrations').filter((name) => name.endsWith('_agreement_confirmation_text_without_withdrawal.sql'))
 

@@ -1,6 +1,6 @@
 // A website application whose personnummer and organisationsnummer belong to
 // different customers opens a review case and waits; an operator decides it in
-// the database (20261224831000, 20261224832000). Real onboarding SQL in PGlite,
+// the database (20261231831000, 20261231832000). Real onboarding SQL in PGlite,
 // two companies, synthetic identities.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'

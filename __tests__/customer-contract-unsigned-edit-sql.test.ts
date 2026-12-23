@@ -83,13 +83,13 @@ beforeAll(async()=>{
  await db.exec('create trigger trg_gridex_customer_contracts_auto_renew_guard before insert or update on customer_contracts for each row execute function gridex_customer_contracts_auto_renew_guard()')
  await db.exec(schema.match(/CREATE VIEW public\.gridex_billing_launch_readiness_v[\s\S]*?;(?=\n\n--)/)![0])
  await db.exec(fs.readFileSync(forward,'utf8'))
- // QB25 R10: every test below runs on the current body. notice_days and its rules (20261224620000),
- // the Stockholm-day body (20261224551000; that migration is proven in its own test) and the forward.
+ // QB25 R10: every test below runs on the current body. notice_days and its rules (20261231620000),
+ // the Stockholm-day body (20261231551000; that migration is proven in its own test) and the forward.
  await db.exec(`alter table customer_contracts add column notice_days integer,
    add constraint customer_contracts_notice_one_unit_check check (notice_days is null or notice_months is null);
   do $$ begin execute replace(pg_get_functiondef('public.gridex_edit_unsigned_customer_contract_v1(uuid,uuid,uuid,uuid,uuid,timestamptz,jsonb,boolean)'::regprocedure),
    'current_date', '(now() at time zone ''Europe/Stockholm'')::date'); end $$;`)
- await db.exec(fs.readFileSync('supabase/migrations/20261224861000_unsigned_contract_edit_notice_days.sql','utf8'))
+ await db.exec(fs.readFileSync('supabase/migrations/20261231861000_unsigned_contract_edit_notice_days.sql','utf8'))
 })
 afterAll(async()=>{await db.close()})
 beforeEach(async()=>{
@@ -297,7 +297,7 @@ describe('actual atomic unsigned agreement edit transaction',()=>{
   expect(await counts()).toEqual(before)
  })
  it('the forward refuses to run twice or on an unknown body',async()=>{
-  await expect(db.exec(fs.readFileSync('supabase/migrations/20261224861000_unsigned_contract_edit_notice_days.sql','utf8'))).rejects.toMatchObject({message:expect.stringContaining('contract_notice_days_preimage_changed')})
+  await expect(db.exec(fs.readFileSync('supabase/migrations/20261231861000_unsigned_contract_edit_notice_days.sql','utf8'))).rejects.toMatchObject({message:expect.stringContaining('contract_notice_days_preimage_changed')})
   await db.exec('rollback')
  })
  it('rejects client-injected identities and signature fields before any effect',async()=>{

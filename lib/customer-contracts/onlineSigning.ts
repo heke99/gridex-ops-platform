@@ -431,14 +431,14 @@ export async function sendOnlineContractSignatureRequest(input: {
   salesChannel?: SigningSalesChannel | null;
 } & (
   | { actorUserId: string; apiClientId?: undefined }
-  /** A contract from the website or the partner API: no staff member sends the link (20261224990000). */
+  /** A contract from the website or the partner API: no staff member sends the link (20261231990000). */
   | { apiClientId: string; actorUserId?: undefined }
 )) {
   await requireContractRecordsAvailable({ companyId: input.companyId, contractId: input.contractId });
   // Throws a Swedish staff message for an invalid choice; the database checks it again.
   const poaValidity = normalizePoaValidityChoice(input.poaValidity);
-  // v3 = v2 plus the filled contract template frozen on the inserted request (20261224770000);
-  // v4 = v3 plus the whole offer as PDFs on the mail after a sales call by staff (20261224931000).
+  // v3 = v2 plus the filled contract template frozen on the inserted request (20261231770000);
+  // v4 = v3 plus the whole offer as PDFs on the mail after a sales call by staff (20261231931000).
   const commandName = input.apiClientId
     ? 'gridex_queue_customer_contract_signature_command_api_v1' as const
     : 'gridex_queue_customer_contract_signature_command_v3' as const;

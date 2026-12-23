@@ -485,7 +485,7 @@ const POA_SCOPE_BY_TRANSACTION = PARTNER_POA_SCOPE_BY_TRANSACTION
  * The frozen scope list of a partner fullmakt (owner decision 2026-12-19): a switch
  * covers the switch, grid-owner data and the current contract; the optional
  * facility_information_lookup adds metering data. Recorded by the database as
- * declared by the partner for its uploaded document (20261224570000).
+ * declared by the partner for its uploaded document (20261231570000).
  */
 function simplePoaScopes(transactionType: 'SWITCH' | 'MOVE_OUT', value: unknown, field: string) {
   try {
@@ -760,7 +760,7 @@ async function createPowerOfAttorney(request: NextRequest, customerReference: st
             status: 'signed',
             signed_at: acceptedAt,
             accepted_at: acceptedAt,
-            // A validity choice is applied as resolved; the database verifies it (20261224420000).
+            // A validity choice is applied as resolved; the database verifies it (20261231420000).
             ...(validity ? { valid_from: validity.validFrom, valid_to: validity.validTo, valid_until: validity.validTo } : {}),
             signer_name: signerName,
             signer_identity_number: customer.customer_type === 'private' ? customer.identity_number : customer.organization_number,
@@ -770,7 +770,7 @@ async function createPowerOfAttorney(request: NextRequest, customerReference: st
             document_path: file.path,
             document_hash: file.sha256,
             // The partner's declared scope list for its uploaded document; the database
-            // records that basis and refuses any other list (20261224570000).
+            // records that basis and refuses any other list (20261231570000).
             ...(poaScopes.scopes.length ? { signed_scope_snapshot: poaScopes.scopes } : {}),
             evidence_payload: {
               evidence_reference: `sha256:${file.sha256}`,
@@ -949,20 +949,20 @@ async function createContract(request: NextRequest) {
           field: 'site.site_electricity_type',
         })
         const result = await withStoredPoaPdf(poaFile, () => sale
-          // The contract and how it was sold are stored in one transaction (20261224991000).
+          // The contract and how it was sold are stored in one transaction (20261231991000).
           ? supabaseService.rpc('gridex_create_partner_contract_with_sales_channel_v1', {
             p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: rpcPayload,
             p_poa_validity: poaValidity?.choice ?? null, p_poa_facility_lookup: poaFacilityLookup, p_price_consent: null,
             p_sales_method: 'signing_link', p_sales_registration: signingLinkSale(sale).registration,
           })
           : poaFacilityLookup
-          // The declared facility lookup is frozen with the fullmakt and read back (20261224570000).
+          // The declared facility lookup is frozen with the fullmakt and read back (20261231570000).
           ? supabaseService.rpc('gridex_create_partner_contract_with_poa_scope_v1', {
             p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: rpcPayload,
             p_poa_validity: poaValidity?.choice ?? null,
           })
           : poaValidity
-          // The chosen fullmakt validity is applied and read back in the same transaction (20261224420000).
+          // The chosen fullmakt validity is applied and read back in the same transaction (20261231420000).
           ? supabaseService.rpc('gridex_create_partner_contract_with_poa_validity_v1', {
             p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: rpcPayload,
             p_poa_validity: poaValidity.choice,

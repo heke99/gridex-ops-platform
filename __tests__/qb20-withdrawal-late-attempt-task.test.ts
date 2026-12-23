@@ -4,7 +4,7 @@
 // Swedish attempt day, whether or not the customer has an e-mail address.
 // submitPortalWithdrawal is called end to end over PGlite with the real table
 // DDL, the real composite customer/company foreign key and migration
-// 20261224610000. Two companies (A and B) prove tenant isolation.
+// 20261231610000. Two companies (A and B) prove tenant isolation.
 import fs from 'node:fs'
 import path from 'node:path'
 import type { PGlite } from '@electric-sql/pglite'
@@ -38,7 +38,7 @@ let contractNumber = 900
 
 const SIGNED = '2026-12-05T10:00:00Z'
 const DEADLINE = '2026-12-19T22:59:59.999Z'
-const MIGRATION = path.join(process.cwd(), 'supabase', 'migrations', '20261224610000_withdrawal_late_attempt_task.sql')
+const MIGRATION = path.join(process.cwd(), 'supabase', 'migrations', '20261231610000_withdrawal_late_attempt_task.sql')
 
 function realDdl(table: string) {
   const schema = fs.readFileSync(path.join(process.cwd(), 'supabase', 'schema.sql'), 'utf8')

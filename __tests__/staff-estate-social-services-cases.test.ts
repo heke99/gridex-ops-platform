@@ -71,7 +71,7 @@ beforeAll(async () => {
       entity_id text not null, action text not null, old_values jsonb, new_values jsonb, metadata jsonb);
     grant all on all tables in schema public to service_role;`)
   await db().exec(fs.readFileSync('supabase/migrations/20261212510000_customer_legal_records.sql', 'utf8'))
-  await db().exec(fs.readFileSync('supabase/migrations/20261224924000_staff_estate_and_social_services_cases.sql', 'utf8'))
+  await db().exec(fs.readFileSync('supabase/migrations/20261231924000_staff_estate_and_social_services_cases.sql', 'utf8'))
   // The existing block of new contracts for an open estate, as stored in the schema.
   const schema = fs.readFileSync('supabase/schema.sql', 'utf8')
   const start = schema.indexOf('CREATE FUNCTION public.gridex_block_contract_for_open_estate_v1()')

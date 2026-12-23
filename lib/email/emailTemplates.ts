@@ -39,7 +39,7 @@ type TemplateInput = {
 
 // Customer-facing defaults: no technical references; the withdrawal right is
 // always 14 days from signing (owner decision 2026-12-19). Stored company rows
-// that still equal an earlier default are updated by 20261224170000.
+// that still equal an earlier default are updated by 20261231170000.
 export const DEFAULT_EMAIL_TEMPLATES = [
   {
     template_key: 'contract.application_received',
@@ -62,7 +62,7 @@ export const DEFAULT_EMAIL_TEMPLATES = [
   // concluded (contract.confirmation_sent, without attachments). AVT-088: each
   // subject and first heading names the assignment (contract name and number),
   // and the package has a heading per part. Seeded per company by
-  // 20261224611000; a template a company has saved is never overwritten.
+  // 20261231611000; a template a company has saved is never overwritten.
   {
     template_key: 'contract.summary_sent',
     name: 'Avtalssammanfattning',
@@ -79,7 +79,7 @@ export const DEFAULT_EMAIL_TEMPLATES = [
   },
   // QB23 (avtalsmallar-plan avsnitt 7): a copy of the archived signed contract,
   // the exact archived bytes attached, sent by staff from the customer card or
-  // once after a staff-uploaded signed PDF. Seeded per company by 20261224760000.
+  // once after a staff-uploaded signed PDF. Seeded per company by 20261231760000.
   {
     template_key: 'contract.copy_sent',
     name: 'Kopia av signerat avtal',

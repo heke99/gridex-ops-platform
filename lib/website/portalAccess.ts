@@ -17,7 +17,7 @@ export type WebsitePortalAccess = {
 
 /**
  * Whether a committed website application may give its applicant portal access.
- * The database decides (gridex_website_portal_access_v1, 20261224833000), the
+ * The database decides (gridex_website_portal_access_v1, 20261231833000), the
  * same way for the application trigger: a customer that already existed needs an
  * active link, otherwise one claim waits for staff under "Kontrollera kund".
  */

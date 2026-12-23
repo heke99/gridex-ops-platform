@@ -130,7 +130,7 @@ describe('vägar och sändlås', () => {
   }, 120000)
 
   it('ett sparat godkännande öppnar låset en gång, bara för bolag i drift', async () => {
-    const file = readFileSync('supabase/migrations/20261224992200_switch_route_and_send_lock.sql', 'utf8'), at = file.indexOf('-- Engångsuppdatering.')
+    const file = readFileSync('supabase/migrations/20261231992200_switch_route_and_send_lock.sql', 'utf8'), at = file.indexOf('-- Engångsuppdatering.')
     const once = () => (at < 0 ? Promise.resolve([]) : q(file.slice(at)))
     const state = (value: string, approved: boolean) => q(`insert into public.ediel_production_state(company_id, state, first_live_send_approved_at, first_live_send_approved_by) values ($1, $2, case when $3::boolean then '2027-01-10T08:00:00Z'::timestamptz end, case when $3::boolean then $4::uuid end)
       on conflict (company_id) do update set state = excluded.state, first_live_send_approved_at = excluded.first_live_send_approved_at, first_live_send_approved_by = excluded.first_live_send_approved_by`, [company.companyId, value, approved, company.admin])

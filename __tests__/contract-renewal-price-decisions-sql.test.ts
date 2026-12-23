@@ -1,7 +1,7 @@
 // QB23 renewal pricing (owner decision 2026-12-20): an expired fixed price must not continue.
-// Runs the real forward migrations 20261224790000 and 20261224820000 in PostgreSQL (PGlite) over
+// Runs the real forward migrations 20261231790000 and 20261231820000 in PostgreSQL (PGlite) over
 // table columns from supabase/schema.sql, the real gridex_can_read_company and the binding-end
-// functions of 20261224620000/20261224670000. gridex_actor_has_company_permission is a stub
+// functions of 20261231620000/20261231670000. gridex_actor_has_company_permission is a stub
 // (active owner or admin membership = pricing.write); the hosted permission catalogue is not
 // exercised. The production insert triggers of contract_price_snapshots other than this
 // migration's origin guard are not installed here. Two companies.
@@ -10,7 +10,7 @@
 // successor price version from the binding end with a full audit; idempotency; never after an
 // invoiced period; only the lock function writes a renewal successor; tenant isolation; no price is
 // chosen, locked or billed unless the customer is told exactly that price in time.
-// The chain ends with 20261224880000 (samlad åtgärdsplan N14/N19, ellagen 9 kap. 15 and 18 b §§): the
+// The chain ends with 20261231880000 (samlad åtgärdsplan N14/N19, ellagen 9 kap. 15 and 18 b §§): the
 // last notice day is the earlier of two calendar months and 60 days before the binding end (never
 // earlier than 90 days), every price carries the company's reason, and clients cannot read the rows.
 import fs from 'node:fs'
@@ -23,12 +23,12 @@ import { OLD_PRICE_CONTINUES_SENTENCE, RENEWAL_MIX_VARIABLE_PERMISSION_SENTENCE,
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const noticesMigration = read('supabase/migrations/20261224790000_contract_renewal_notices.sql')
-const migration = read('supabase/migrations/20261224820000_contract_renewal_price_decisions.sql')
-const rulesMigration = read('supabase/migrations/20261224880000_contract_renewal_notice_deadline_and_reason.sql')
-const runsOnMigration = read('supabase/migrations/20261224882000_fixed_price_contract_runs_on_after_binding.sql')
-const termSource = read('supabase/migrations/20261224620000_contract_term_single_source.sql')
-const bindingStart = read('supabase/migrations/20261224670000_contract_binding_from_supply_start.sql')
+const noticesMigration = read('supabase/migrations/20261231790000_contract_renewal_notices.sql')
+const migration = read('supabase/migrations/20261231820000_contract_renewal_price_decisions.sql')
+const rulesMigration = read('supabase/migrations/20261231880000_contract_renewal_notice_deadline_and_reason.sql')
+const runsOnMigration = read('supabase/migrations/20261231882000_fixed_price_contract_runs_on_after_binding.sql')
+const termSource = read('supabase/migrations/20261231620000_contract_term_single_source.sql')
+const bindingStart = read('supabase/migrations/20261231670000_contract_binding_from_supply_start.sql')
 const tables = ['companies', 'company_memberships', 'audit_logs', 'customers', 'customer_contracts', 'contract_price_snapshots',
   'customer_legal_records', 'platform_table_classification', 'contract_price_options', 'contract_price_option_area_prices',
   'billing_underlays', 'customer_invoices', 'customer_contract_signature_requests', 'price_plan_versions',

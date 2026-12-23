@@ -18,7 +18,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
 import { readCustomerIdentityRequired } from '@/lib/customer-portal/identityRequirement'
 import CustomerLoginStatus from '@/components/admin/customer-login/CustomerLoginStatus'
 
-const migration = readFileSync('supabase/migrations/20261224972000_new_companies_require_verified_customer.sql', 'utf8')
+const migration = readFileSync('supabase/migrations/20261231972000_new_companies_require_verified_customer.sql', 'utf8')
 
 describe('migrationen', () => {
   let db: PGlite

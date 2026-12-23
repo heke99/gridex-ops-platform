@@ -53,7 +53,7 @@ import {
 
 /**
  * Names the format of the hash input; the database recomputes the hash with the same tag. Stricter
- * rules do not change it: the publish RPC re-checks the required content itself (20261224910000).
+ * rules do not change it: the publish RPC re-checks the required content itself (20261231910000).
  */
 export const CONTRACT_TEMPLATE_VALIDATION_VERSION = 'gridex-contract-document-validation-v1'
 

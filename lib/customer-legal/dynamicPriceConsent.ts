@@ -3,7 +3,7 @@
 // dynamiskt elpris (timpris eller kvartspris) kan bara signeras när kunden
 // särskilt samtyckt efter information om riskerna. Samtycket sparas i
 // customer_legal_records före signaturen; databasen spärrar att ett sådant
-// avtal blir signerat utan samtycke (20261212530000, skärpt i 20261224160000).
+// avtal blir signerat utan samtycke (20261212530000, skärpt i 20261231160000).
 //
 // AVT-032/AVT-033: samtycket är bevis bara för den risktext kunden faktiskt såg,
 // för avtalets aktuella erbjudandeversion och (när försöket är känt) för just det
@@ -39,7 +39,7 @@ export function dynamicPriceRiskVersion(lines: readonly string[], label: string 
 export const DYNAMIC_PRICE_RISK_TEXT_SHA256 = dynamicPriceRiskTextSha256(DYNAMIC_PRICE_RISK_INFORMATION)
 
 /**
- * Must equal public.gridex_dynamic_price_risk_version_v1() (20261224160000).
+ * Must equal public.gridex_dynamic_price_risk_version_v1() (20261231160000).
  * A text change without a forward migration makes the database refuse signing
  * (fail closed) and the parity test fail.
  */
@@ -120,7 +120,7 @@ async function snapshotJson(companyId: string, table: 'price_plan_versions' | 'c
  * The owner's rule (2026-12-20) for one stored contract, read in its company:
  * its type, its own price_snapshot, its price plan version's snapshot and its
  * frozen price snapshot, the same sources as the database trigger
- * gridex_require_dynamic_price_consent_v1 (20261224700000).
+ * gridex_require_dynamic_price_consent_v1 (20261231700000).
  */
 export async function contractQuarterHourPriceConsentRequirement(
   companyId: string,

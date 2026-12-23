@@ -17,7 +17,7 @@
 // Operators see one open task per company ("Verifiera avsändardomänen – kundmejl stoppas",
 // unique per company while open) and, for every held legal or critical mail, a task to send the
 // information by post (unique per held mail). Both unique indexes are in
-// 20261224800000_verified_sender_customer_mail_hold.sql. Every query is scoped to one company
+// 20261231800000_verified_sender_customer_mail_hold.sql. Every query is scoped to one company
 // through tenantDb, except the bounded scan that finds companies with held mail.
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantInsert, tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'

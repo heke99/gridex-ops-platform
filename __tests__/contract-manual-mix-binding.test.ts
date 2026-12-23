@@ -4,7 +4,7 @@
 // readiness requires. Before the fix the manual binding froze a 100 % "manual" fixed row
 // and no portfolio method, so readiness refused the binding (portfolio_id_missing,
 // pricing_weights_invalid). The campaign length and the business representative are stored
-// on the contract row (migration 20261224740000).
+// on the contract row (migration 20261231740000).
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({

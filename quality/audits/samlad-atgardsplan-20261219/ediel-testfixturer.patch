@@ -80,7 +80,7 @@ index 987f79757d..e1506a745f 100644
      '20261223800100_supplier_termination_complaint_block.sql',
      '20261223810000_contract_terminated_initiator.sql',
    ]) await db().exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
-+  // Uppsägningstid och startdatum läses från avtalet (20261224620000 och 20261224670000).
++  // Uppsägningstid och startdatum läses från avtalet (20261231620000 och 20261231670000).
 +  await db().exec(`ALTER TABLE public.customer_contracts ADD COLUMN IF NOT EXISTS notice_days integer, ADD COLUMN IF NOT EXISTS binding_start_basis text,
 +    ADD COLUMN IF NOT EXISTS confirmed_start_date date, ADD COLUMN IF NOT EXISTS confirmed_start_at timestamptz, ADD COLUMN IF NOT EXISTS grid_owner_confirmed_start_at timestamptz,
 +    ADD COLUMN IF NOT EXISTS ediel_confirmed_start_at timestamptz, ADD COLUMN IF NOT EXISTS starts_at date, ADD COLUMN IF NOT EXISTS expected_start_at timestamptz,

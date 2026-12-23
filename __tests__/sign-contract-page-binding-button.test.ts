@@ -90,7 +90,7 @@ describe('AVT-095: the signing invitation', () => {
 
   it('a stored row that is still the earlier default gets the new text; an edited row is kept', async () => {
     const { SIGNATURE_REQUEST_TEMPLATE_DEFAULT: invitation } = await vi.importActual<typeof import('@/lib/customer-contracts/onlineSigning')>('@/lib/customer-contracts/onlineSigning')
-    const migration = fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', '20261224170000_withdrawal_fourteen_days_early_start.sql'), 'utf8')
+    const migration = fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', '20261231170000_withdrawal_fourteen_days_early_start.sql'), 'utf8')
     const update = migration.slice(migration.lastIndexOf('UPDATE public.company_email_templates'))
     const [, oldHtml, oldText] = update.match(/AND t\.body_html = \$tpl\$([\s\S]*?)\$tpl\$\s+AND t\.body_text IS NOT DISTINCT FROM \$tpl\$([\s\S]*?)\$tpl\$/)!
     expect(oldHtml).toContain('Signera avtal')

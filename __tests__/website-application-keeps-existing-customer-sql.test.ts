@@ -1,7 +1,7 @@
 // A website application is filled in by an applicant whose identity is not proven.
 // It may be linked to the customer with the same personnummer, but it must never
 // change what is stored about that customer. The real onboarding SQL runs in
-// PGlite (20261224830000). Two companies; synthetic identities.
+// PGlite (20261231830000). Two companies; synthetic identities.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { syntheticFacilityId, syntheticPersonnummer } from './helpers/customerMatchReviewDatabase'

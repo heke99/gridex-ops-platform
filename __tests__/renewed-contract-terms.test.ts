@@ -57,7 +57,7 @@ it('the invoice copy reads the price version of its own underlay in its own comp
 describe('after a notice about changed terms', () => {
   const part = (code: string, unit: string, amount: number) => ({ component_code: code, component_type: code, calculation_type: unit === 'sek_month' ? 'fixed_monthly' : 'per_kwh', unit, amount, status: 'active' })
   const spot = { id: 'k1', contract_type: 'spot', fixed_price_ore_per_kwh: null, monthly_fee_sek: 39, spot_markup_ore_per_kwh: 5, markup_ore_per_kwh: null, variable_fee_ore_per_kwh: 2, contract_name: 'Timpris' }
-  // As 20261224996400 writes it: only what changed stands as an amount of its own, and there is no renewal decision.
+  // As 20261231996400 writes it: only what changed stands as an amount of its own, and there is no renewal decision.
   const changed = { source: 'contract_terms_change_price_v1', terms_change_price_id: 't1', notice_id: 'n1', effective_on: '2027-03-01', contract_type: 'spot',
     base_price_components_snapshot: [{ source_type: 'spot', weight_percent: 100 }], price_components_snapshot: [part('monthly_fee', 'sek_month', 59), part('spot_markup', 'ore_per_kwh', 5)], monthly_fee_sek: 59 }
   const fileRow = (contract: Row, pricing: unknown) => buildInvoiceFileRow({ item: { id: 'i', amount_ex_vat: 95.5, vat_amount: 23.88, amount_inc_vat: 119.38 }, underlay: { pricing_snapshot: pricing }, contract, customer: { customer_type: 'private', full_name: 'Test Test' },

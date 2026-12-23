@@ -17,7 +17,7 @@ beforeAll(async () => {
     create table public.contract_document_templates(id uuid primary key, company_id uuid, product_key text, customer_kind text);
     create table public.contract_document_template_versions(id uuid primary key, template_id uuid, company_id uuid, status text);`)
   if (!await has('company_payment_method_settings')) await db.exec('create table public.company_payment_method_settings(company_id uuid primary key, methods text[])')
-  await db.exec(readFileSync('supabase/migrations/20261224943500_company_operations_facts.sql', 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/20261231943500_company_operations_facts.sql', 'utf8'))
   await db.exec(`
     set session_replication_role = replica;
     insert into public.companies(id, name, status, phone, website) values

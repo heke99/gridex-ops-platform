@@ -273,7 +273,7 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
     matching_policy: input.existingCustomerId ? "link_selected" : "link_unique",
     existing_customer_id: input.existingCustomerId ?? null,
     // The applicant is not proven to be the existing customer: link, never overwrite.
-    // The database enforces the same for this channel (20261224830000).
+    // The database enforces the same for this channel (20261231830000).
     update_existing: false,
     customer: {
       customer_type: customer.customer_type,
@@ -561,7 +561,7 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
           accepted_at: input.structuredPoa.acceptedAt ?? now,
           // The Stockholm day of the acceptance, not the UTC date of accepted_at.
           valid_from: input.structuredPoa.validity?.validFrom ?? stockholmDateForInstant(input.structuredPoa.acceptedAt ?? now),
-          // A chosen validity is stored resolved; the database verifies it (20261224420000). Without one the default rule applies.
+          // A chosen validity is stored resolved; the database verifies it (20261231420000). Without one the default rule applies.
           ...(input.structuredPoa.validity ? { valid_to: input.structuredPoa.validity.validTo, valid_until: input.structuredPoa.validity.validTo } : {}),
           legal_text_version_id: poaLegal?.id ?? input.structuredPoa.textVersionId ?? null,
           fullmakt_snapshot: {

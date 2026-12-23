@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-const migration = readFileSync('supabase/migrations/20261224350000_company_f_tax_approval.sql', 'utf8')
+const migration = readFileSync('supabase/migrations/20261231350000_company_f_tax_approval.sql', 'utf8')
 const owner = '10000000-0000-4000-8000-000000000001'
 const workspace = '10000000-0000-4000-8000-000000000002'
 const other = '10000000-0000-4000-8000-000000000003'

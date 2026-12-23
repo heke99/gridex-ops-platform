@@ -4,14 +4,14 @@
 // Skrivarens och grindens kroppar läses ur supabase/schema.sql och migreringen körs oförändrad. Den
 // kvalificerade avslutskontrollen (ordinary_ended_supply_v1) ersätts av en stubbe som bara jämför
 // marknadsgränserna; den har egna tester.
-// Detta testar migreringen 20261224341000 för sig. Taket vid avtalets slut (20261224390000) testas i
+// Detta testar migreringen 20261231341000 för sig. Taket vid avtalets slut (20261231390000) testas i
 // supply-end-market-contract-cap-sql.test.ts.
 import { PGlite } from '@electric-sql/pglite'
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { functionBody, functionDdl, readMigration } from './helpers/canonicalPgliteSchema'
 
-const MIGRATION = '20261224341000_bill_supply_to_market_end.sql'
+const MIGRATION = '20261231341000_bill_supply_to_market_end.sql'
 const id = (value: number) => `35000000-0000-4000-8000-${value.toString(16).padStart(12, '0')}`
 const company = id(1), otherCompany = id(2), customer = id(10), supply = id(12), contract = id(13), site = id(14)
 // Civil end 10 November 2026 (to 10 Nov 23:00Z); market end 16 November 00:00 local (15 Nov 23:00Z).

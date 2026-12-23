@@ -1,5 +1,5 @@
 // /teckna-avtal has no login: a source is limited per company and network address before anything
-// is saved. The real server action, limiter and migration 20261224993100 (PGlite, as service_role);
+// is saved. The real server action, limiter and migration 20261231993100 (PGlite, as service_role);
 // the company, offer and onboarding reads are recorded fakes. Two companies, synthetic addresses.
 import fs from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
@@ -53,7 +53,7 @@ beforeAll(async () => {
     create function auth.role() returns text language sql stable as $$select current_setting('test.role', true)$$;
     create table public.companies(id uuid primary key);
     insert into public.companies values ('${COMPANIES['bolag-a']}'), ('${COMPANIES['bolag-b']}');`)
-  await db.exec(fs.readFileSync('supabase/migrations/20261224993100_public_application_form_rate_limit.sql', 'utf8'))
+  await db.exec(fs.readFileSync('supabase/migrations/20261231993100_public_application_form_rate_limit.sql', 'utf8'))
   io.db = db
 }, 60_000)
 afterAll(async () => { await db.close() })

@@ -1,7 +1,7 @@
 // masterplan: G2-ANGERFUNKTION
 // Samlad åtgärdsplan 2026-12-19, avsnitt 13 "2v": staff registering a
 // withdrawal on a contract that already has an open withdrawal case get the
-// database refusal contract_withdrawal_case_already_open (20261224170000). The
+// database refusal contract_withdrawal_case_already_open (20261231170000). The
 // customer card shows a plain Swedish message that names the open case, read in
 // the same company for the same customer and contract, instead of the raw error.
 import { beforeEach, describe, expect, it, vi } from 'vitest'

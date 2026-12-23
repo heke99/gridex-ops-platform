@@ -1,6 +1,6 @@
 // R9: a contract created from an offer gets the offer's notice period in the offer's unit.
 // Runs the production body of gridex_create_internal_customer_contract_v1 (supabase/schema.sql)
-// and migrations 20261224860000 on the real table columns in PGlite. Permission, publication
+// and migrations 20261231860000 on the real table columns in PGlite. Permission, publication
 // and price-area normalization are finite ports. Two companies. Not hosted RLS qualification.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 type Notice = { notice_days: number | null; notice_months: number | null }
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const MIGRATION = read('supabase/migrations/20261224860000_offer_notice_days_to_contract.sql')
+const MIGRATION = read('supabase/migrations/20261231860000_offer_notice_days_to_contract.sql')
 const id = (prefix: string, n: number) => `${prefix}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = id('a', 1), B = id('b', 1), CA = id('c', 1), CB = id('c', 2), ACTOR = id('e', 1)
 const customerOf = { [A]: CA, [B]: CB }

@@ -1,4 +1,4 @@
-// Vad som ska krediteras på en utfärdad faktura när kunden har ångrat avtalet och bara betalar elen före ångern (20261224999720).
+// Vad som ska krediteras på en utfärdad faktura när kunden har ångrat avtalet och bara betalar elen före ångern (20261231999720).
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { asRole, createWaveDatabase, insertFixture } from './helpers/waveDatabase'

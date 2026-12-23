@@ -1,6 +1,6 @@
 // Samlad åtgärdsplan 2026-12-19: plan 4.3 punkt 4.2 (matching on
-// customers.legal_identity_key in the onboarding RPC, 20261224451000) and
-// avsnitt 13 delspår 4 (company-bound review case resolver, 20261224450000).
+// customers.legal_identity_key in the onboarding RPC, 20261231451000) and
+// avsnitt 13 delspår 4 (company-bound review case resolver, 20261231450000).
 // The real public intake and the real onboarding/decision SQL run in PGlite.
 // Two companies; synthetic identities, no personal data.
 import fs from 'node:fs'
@@ -27,8 +27,8 @@ vi.mock('@/lib/customers/matchingService', () => ({
 
 import { createExternalContractIntake } from '@/lib/external-contracts/intake'
 
-const RESOLVER_MIGRATION = '20261224450000_customer_match_review_company_bound_resolver.sql'
-const CORE_MIGRATION = '20261224451000_onboarding_core_legal_identity_match.sql'
+const RESOLVER_MIGRATION = '20261231450000_customer_match_review_company_bound_resolver.sql'
+const CORE_MIGRATION = '20261231451000_onboarding_core_legal_identity_match.sql'
 const COMPANY = '00000000-0000-4000-8000-0000000045a0'
 const OTHER_COMPANY = '00000000-0000-4000-8000-0000000045b0'
 const ACTOR = '00000000-0000-4000-8000-0000000045d1'

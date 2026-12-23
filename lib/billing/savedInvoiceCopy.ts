@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 
 /**
- * FK-06: the stored copy of an issued invoice or credit note (20261224891200). The first document made is saved in the
+ * FK-06: the stored copy of an issued invoice or credit note (20261231891200). The first document made is saved in the
  * database and the same bytes are given out from then on, whatever happens to the company's details or our layout.
  */
 export type SavedCopyKind = 'invoice' | 'credit_note'

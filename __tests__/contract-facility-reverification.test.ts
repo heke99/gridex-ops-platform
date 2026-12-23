@@ -1,4 +1,4 @@
-// Owner decision 2026-12-20 (migration 20261224812000): after a confirmed overwrite resets a
+// Owner decision 2026-12-20 (migration 20261231812000): after a confirmed overwrite resets a
 // grid-owner verification, the grid owner is asked once through the existing facility lookup
 // (ensureGridOwnerInformationRequest, request_type facility_lookup) only when the site has a
 // bound grid owner and a valid fullmakt; otherwise the database follow-up is the operator

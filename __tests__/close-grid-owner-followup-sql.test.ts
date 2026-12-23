@@ -1,4 +1,4 @@
-// Migration 20261224840000: the follow-up that 812000 opens when a verified value is
+// Migration 20261231840000: the follow-up that 812000 opens when a verified value is
 // overwritten is resolved, with audit, when the grid owner has confirmed the stored value:
 // only for exactly that company, site and field, from each of the three places a confirmation
 // is stored, at commit (after the same transaction has written the site), and never at the
@@ -8,10 +8,10 @@ import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 const MIGRATIONS = [
-  'supabase/migrations/20261224810000_contract_send_facility_write_back.sql',
-  'supabase/migrations/20261224811000_contract_facility_confirmed_overwrite.sql',
-  'supabase/migrations/20261224812000_contract_facility_overwrite_resets_verification.sql',
-  'supabase/migrations/20261224840000_close_grid_owner_followup_on_confirmation.sql',
+  'supabase/migrations/20261231810000_contract_send_facility_write_back.sql',
+  'supabase/migrations/20261231811000_contract_facility_confirmed_overwrite.sql',
+  'supabase/migrations/20261231812000_contract_facility_overwrite_resets_verification.sql',
+  'supabase/migrations/20261231840000_close_grid_owner_followup_on_confirmation.sql',
 ]
 const A = 'a5000000-0000-4000-8000-00000000000a'
 const B = 'b5000000-0000-4000-8000-00000000000b'

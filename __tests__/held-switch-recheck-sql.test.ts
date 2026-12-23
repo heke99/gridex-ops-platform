@@ -1,6 +1,6 @@
 // Held switches that shall be checked again, and the review task when the grid
 // owner withdraws the previous customer's supply end after the new customer's
-// start is confirmed (20261224990500). Complete database schema, every call made
+// start is confirmed (20261231990500). Complete database schema, every call made
 // as service_role. Synthetic data only.
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
@@ -8,9 +8,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { CLOSURE_OBJECT, closureFixture } from './helpers/closureWireFixtures'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
-const MIGRATIONS = ['20261224990100_facility_takeover_after_previous_customer.sql', '20261224990200_facility_takeover_registration_paths.sql',
-  '20261224990300_facility_takeover_before_confirmed_end.sql', '20261224990400_stored_values_follow_new_supply.sql',
-  '20261224990500_held_switch_recheck_and_withdrawn_supply_end.sql']
+const MIGRATIONS = ['20261231990100_facility_takeover_after_previous_customer.sql', '20261231990200_facility_takeover_registration_paths.sql',
+  '20261231990300_facility_takeover_before_confirmed_end.sql', '20261231990400_stored_values_follow_new_supply.sql',
+  '20261231990500_held_switch_recheck_and_withdrawn_supply_end.sql']
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = id(1), B = id(2), OLD = id(11), NEW = id(12), SITE = id(21), POINT = id(31), OLD_PERIOD = id(41), NEW_PERIOD = id(42), MESSAGE = id(51), REQUEST = id(61)
 const FACILITY = '735999100000000010'

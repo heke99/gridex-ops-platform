@@ -98,7 +98,7 @@ export const CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES = [
   },
 ]
 
-/** The earlier defaults (20261224791000), kept so 20261224881000 and its test can find unchanged rows. */
+/** The earlier defaults (20261231791000), kept so 20261231881000 and its test can find unchanged rows. */
 export const PREVIOUS_CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES = [
   {
     template_key: 'contract.renewal_information',
@@ -137,7 +137,7 @@ export const PREVIOUS_CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES = [
  * The fixed-term 12 kap. 11 § notice (G2-AVTALSSLUT-INFO): end date, form, binding, notice
  * period and price after the end, and what happens then. Replaces the earlier default, which
  * said "vanligtvis till ett tillsvidarepris som kan vara högre" without the price. Stored
- * company rows that still equal the earlier default are updated by 20261224791000.
+ * company rows that still equal the earlier default are updated by 20261231791000.
  */
 export const CONTRACT_END_INFORMATION_DEFAULT_TEMPLATE = {
   template_key: 'contract.end_information',
@@ -155,7 +155,7 @@ export const CONTRACT_END_INFORMATION_DEFAULT_TEMPLATE = {
     + 'Pris efter avtalets slut: {{price_after_term}} Vad händer sedan? {{after_term_text}} {{termination_text}} ' + SIGNATURE_TEXT,
 }
 
-/** The earlier contract.end_information default, kept so 20261224791000 and its test can find unchanged rows. */
+/** The earlier contract.end_information default, kept so 20261231791000 and its test can find unchanged rows. */
 export const PREVIOUS_CONTRACT_END_INFORMATION_DEFAULT_TEMPLATE = {
   template_key: 'contract.end_information',
   name: 'Information inför avtalets slut',

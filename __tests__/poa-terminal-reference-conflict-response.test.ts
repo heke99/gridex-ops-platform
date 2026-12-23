@@ -48,7 +48,7 @@ function query(table: string) {
     limit: (value: number) => { maximum = value; return port },
     update: (value: Row) => {
       patch = value
-      // gridex_power_of_attorney_terminal_guard_v1 (20261224110000): the signer
+      // gridex_power_of_attorney_terminal_guard_v1 (20261231110000): the signer
       // of a signed fullmakt is never replaced.
       if (table === 'powers_of_attorney' && database.evidenceGuard) {
         const replacesSigner = (row: Row) => row.status === 'signed' && Boolean(row.signer_name) &&

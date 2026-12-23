@@ -1,5 +1,5 @@
 // Lag 2005:59 2 kap. 15 § 4: vad kunden ska betala för el som levererats före en ånger.
-// Databasen (20261224982000) prövar bevisen och beslutar; här finns bara texterna.
+// Databasen (20261231982000) prövar bevisen och beslutar; här finns bara texterna.
 
 export type WithdrawalSettlementDecision = 'charge' | 'none' | 'released'
 

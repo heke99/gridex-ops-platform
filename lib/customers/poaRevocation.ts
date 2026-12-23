@@ -3,7 +3,7 @@ import { supabaseService } from '@/lib/supabase/service'
 
 // 6A (samlad åtgärdsplan 2026-12-19, 4.2): revoking a fullmakt, for staff and
 // for the customer, through one database command
-// (gridex_revoke_power_of_attorney_v1, migration 20261224421000). The caller
+// (gridex_revoke_power_of_attorney_v1, migration 20261231421000). The caller
 // has verified the staff permission in the company, or the portal customer's
 // binding to the customer, before calling. Replay-safe: an already revoked
 // fullmakt returns its first revocation time.

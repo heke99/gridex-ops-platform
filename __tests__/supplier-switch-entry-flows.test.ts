@@ -902,7 +902,7 @@ describe('pågående egen leverans', () => {
     const base = { company_id: COMPANY, customer_id: contract.customer_id, metering_point_id: point }
     io.db.rows('customer_contracts').push({ ...contract, id: OLD_CONTRACT, status: 'active', signed_at: '2025-01-01T08:00:00Z' })
     io.db.rows('customer_supply_periods').push({ id: id(82), ...base, contract_id: OLD_CONTRACT, status: 'active', start_date: '2025-02-01', end_date: null, actual_end_date: null, market_end_at: null, source_end_message_id: null, ...supply })
-    // 20261224980000: the signature's trigger has asked for the change.
+    // 20261231980000: the signature's trigger has asked for the change.
     io.db.rows('customer_supply_contract_changes').push({ id: CHANGE, company_id: COMPANY, customer_id: contract.customer_id, old_contract_id: OLD_CONTRACT, new_contract_id: contract.id, origin: 'contract_signed', status: 'requested', effective_on: null, result_code: null, result_message: null })
     io.db.rows('customer_contract_lifecycle_readiness_v').push({ company_id: COMPANY, customer_id: contract.customer_id, customer_site_id: contract.site_id,
       customer_contract_id: contract.id, accepted_document_count: 4, blockers: [], switch_ready: true, agreement_ready: true, agreement_signed: true })
