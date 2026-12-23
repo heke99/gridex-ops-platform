@@ -2,7 +2,7 @@ import { bilateralProdatSwitchPreparationQualified, type BilateralSwitchPreparat
   type QualifiedBilateralProdatSwitchPreparation } from '../production/bilateralProdatSwitchPreparation'
 import type { ContractRequestedMethodBasis } from '../production/contractRequestedMethodSource'
 import { prodatMessageTypeToken } from './registry'
-import { storedPointDirection } from './productDirection'
+import { statedPointId } from './productDirection'
 
 type Selection = BilateralSwitchPreparationScope & {
   pointId: string
@@ -40,8 +40,5 @@ export function switchPointIdentifier(
   const actual = 'ediel_metering_point_id' in point ? point.ediel_metering_point_id : null
   if (typeof actual === 'string' && actual.trim()) return actual.trim()
   if (bilateral) return ''
-  // NY.61: the point's own id first. The older reference column of a fed-in point can hold the consumption
-  // facility's id, so it only names a point that is not production and has no id of its own.
-  const own = point.meter_point_id?.trim()
-  return own || (storedPointDirection(point) === 'production' ? '' : point.ediel_reference?.trim() ?? '')
+  return statedPointId(point)
 }

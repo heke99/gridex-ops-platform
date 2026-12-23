@@ -332,7 +332,7 @@ export function parseInboundProdatBusinessData(message: EdielMessageRow, object?
     },
   }
 }
-type InboundPointCandidate = { id: string; site_id?: string | null; meter_point_id?: string | null; site_facility_id?: string | null; product_direction?: string | null; measurement_type?: string | null }
+type InboundPointCandidate = { id: string; site_id?: string | null; meter_point_id?: string | null; metering_point_id?: string | null; site_facility_id?: string | null; product_direction?: string | null; measurement_type?: string | null }
 
 /** NY.61: the point's own id wins. A row found only through a reference column is another facility when it
  * measures fed-in energy, so a consumption id never resolves to the production point that refers to it. */
@@ -341,8 +341,8 @@ async function findPointForInboundId(companyId: string, meterPointId: string, di
   opposite: InboundPointCandidate | null
 }> {
   const { data, error } = await (tenantDb(companyId).from('metering_points')
-    .select('id,site_id,meter_point_id,site_facility_id,product_direction,measurement_type') as ScopedSelect)
-    .or(postgrestEqAny(['meter_point_id', 'ediel_reference', 'site_facility_id'], [], [meterPointId]))
+    .select('id,site_id,meter_point_id,metering_point_id,site_facility_id,product_direction,measurement_type') as ScopedSelect)
+    .or(postgrestEqAny(['meter_point_id', 'metering_point_id', 'ediel_reference', 'site_facility_id'], [], [meterPointId]))
     .limit(50)
   if (error) throw error
   const rows = (Array.isArray(data) ? data : []) as unknown as InboundPointCandidate[]
@@ -350,9 +350,9 @@ async function findPointForInboundId(companyId: string, meterPointId: string, di
     const stored = storedPointDirection(row)
     return direction !== null && stored !== null && stored !== direction
   }
-  const own = rows.find(row => row.meter_point_id === meterPointId)
+  const own = rows.find(row => row.meter_point_id === meterPointId) ?? rows.find(row => row.metering_point_id === meterPointId)
   if (own) return isOpposite(own) ? { point: null, opposite: own } : { point: own, opposite: null }
-  const usable = pointsWithOwnId(rows, [meterPointId], ['meter_point_id', 'site_facility_id'])
+  const usable = pointsWithOwnId(rows, [meterPointId])
   return { point: usable.find(row => storedPointDirection(row) !== 'production' && !isOpposite(row)) ?? null, opposite: null }
 }
 

@@ -238,10 +238,10 @@ function physicalSupplierReplyPoint(rawPayload: string): string | null | undefin
 /** NY.61: ediel_reference on a production point can hold the consumption facility's id. Such a point is
  * another facility, so a point found only that way is never chosen: a handler decides. */
 function matchPointByOwnId(rows: Array<Record<string, unknown>>, ids: string[], reasons: string[]): InboundEntityMatch {
-  const points = pointsWithOwnId(rows, ids, ['meter_point_id', 'metering_point_id', 'site_facility_id'])
+  const points = pointsWithOwnId(rows, ids)
   if (points.length || !rows.length) return singleOrAmbiguous('metering_point', points, reasons)
   return { status: 'ambiguous', entityType: null, entityId: null, confidence: 0.5, candidates: rows,
-    reasons: [...reasons, 'Bara en produktionsanläggning som hänvisar till detta id hittades. Välj rätt mätpunkt.'] }
+    reasons: [...reasons, 'Bara en annan anläggning som hänvisar till detta id hittades. Välj rätt mätpunkt.'] }
 }
 
 export async function matchMeteringPointForInbound(input: {

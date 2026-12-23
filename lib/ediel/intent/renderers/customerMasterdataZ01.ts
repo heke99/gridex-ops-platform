@@ -13,6 +13,7 @@ import { inferEdielFileName } from '@/lib/ediel/classify'
 import { resolveSwedishProdatEndUserExport, prodatAddressFactsFromExportContext } from '@/lib/ediel/prodat/customerIdentity'
 import { renderProdat } from '@/lib/ediel/prodatEngine'
 import { computeOutboundAckDueAt, deriveEdielAckDefaults } from '@/lib/ediel/references'
+import { statedPointId } from '@/lib/ediel/prodat/productDirection'
 import type { CreateEdielMessageInput } from '@/lib/ediel/types'
 import {
   resolveAuthorizationForOperation,
@@ -88,7 +89,7 @@ function date102(value?: string | null): string | null {
 
 function meterPointIdentifier(context: Awaited<ReturnType<typeof getCustomerExportContext>>): string | null {
   // NY.61: ediel_reference can hold another facility's id and is never sent as this point's own.
-  return clean(context.meteringPoint?.meter_point_id)
+  return clean(statedPointId(context.meteringPoint))
     ?? clean(context.site?.normalized_facility_id)
     ?? clean(context.site?.facility_id)
 }

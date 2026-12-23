@@ -1,7 +1,7 @@
 import { supabaseService } from "@/lib/supabase/service";
 import { ensureGridOwnerInformationRequest } from "@/lib/energy/gridOwnerRequests";
 import { makeCustomerOperationBlocker } from "@/lib/customer-operations/blockers";
-import { storedPointDirection } from "@/lib/ediel/prodat/productDirection";
+import { statedPointId, storedPointDirection } from "@/lib/ediel/prodat/productDirection";
 
 export const Z01_FACILITY_IDENTIFIER_BLOCKER_CODE =
   "facility_or_metering_point_missing";
@@ -117,13 +117,6 @@ async function listCandidateMeteringPoints(input: {
     .filter(Boolean) as Array<Record<string, unknown>>;
 }
 
-/** NY.61: on a fed-in point the older reference column can hold the consumption facility's id. */
-function ownReference(candidate: Record<string, unknown> | null): unknown {
-  return storedPointDirection(candidate) === "production"
-    ? null
-    : candidate?.ediel_reference;
-}
-
 function identifierBelongsToCandidate(
   candidate: Record<string, unknown> | null,
   identifier: string | null,
@@ -131,7 +124,7 @@ function identifierBelongsToCandidate(
   if (!candidate || !identifier) return false;
   return [
     candidate.id,
-    ownReference(candidate),
+    statedPointId(candidate),
     candidate.ediel_metering_point_id,
     candidate.meter_point_id,
     candidate.metering_point_id,
@@ -235,10 +228,8 @@ export async function evaluateZ01Prerequisites(
   const firstPoint =
     meteringPoints.find((row) =>
       firstText(
-        row.ediel_metering_point_id,
-        row.meter_point_id,
+        statedPointId(row),
         row.metering_point_id,
-        ownReference(row),
         row.site_facility_id,
         row.facility_id,
       ),
@@ -260,10 +251,8 @@ export async function evaluateZ01Prerequisites(
           : null,
         customerInfoMatchesSite ? customerInfoRequest?.metering_point_id : null,
         gridOwnerDataMatchesSite ? gridOwnerDataRequest?.metering_point_id : null,
-        firstPoint?.ediel_metering_point_id,
-        firstPoint?.meter_point_id,
+        statedPointId(firstPoint),
         firstPoint?.metering_point_id,
-        ownReference(firstPoint),
       )
     : null;
 

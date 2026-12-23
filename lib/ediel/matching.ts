@@ -51,7 +51,7 @@ export async function matchMeteringPointIdByIdentifier(params: {
 
   const { data, error } = await supabaseService
     .from('metering_points')
-    .select('id,company_id,meter_point_id,metering_point_id,ediel_reference,product_direction,measurement_type')
+    .select('id,company_id,meter_point_id,metering_point_id,site_facility_id,ediel_reference,product_direction,measurement_type')
     .eq('company_id', params.companyId)
     .or(
       identifiers
@@ -64,7 +64,7 @@ export async function matchMeteringPointIdByIdentifier(params: {
     .limit(5)
 
   if (error) throw error
-  const points = pointsWithOwnId((data ?? []) as Array<{ id: string }>, identifiers, ['meter_point_id', 'metering_point_id'])
+  const points = pointsWithOwnId((data ?? []) as Array<{ id: string }>, identifiers)
   if (params.requireUnique && points.length !== 1) return null
   return points[0]?.id ?? null
 }

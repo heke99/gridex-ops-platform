@@ -18,15 +18,32 @@ export function prodatProductDirection(productCode: string | null | undefined): 
 }
 
 const FACILITY_ID = /^\d{18}$/
-/** NY.61: the point's own id wins. ediel_reference on a production point may hold the consumption facility's id, and
- * an older fed-in point can be stored as consumption. A point found only through the reference is therefore never
- * used when it is production, or when it has a facility id of its own and another facility was asked for. */
-export function pointsWithOwnId<T extends Record<string, unknown>>(rows: readonly T[], ids: readonly string[], ownKeys: readonly string[]): T[] {
-  const own = rows.filter(row => ownKeys.some(key => typeof row[key] === 'string' && ids.includes((row[key] as string).trim())))
+const POINT_ID_COLUMNS = ['ediel_metering_point_id', 'meter_point_id', 'metering_point_id', 'normalized_metering_point_id'] as const
+const values = (row: object, columns: readonly string[]): string[] => columns.map(column => (row as Record<string, unknown>)[column])
+  .filter((value): value is string => typeof value === 'string').map(value => value.trim()).filter(Boolean)
+
+/** The rows that are the facility asked for. NY.61: a point's own id wins, then the id of its site. ediel_reference on a
+ * fed-in point may hold the consumption facility's id, also on an older point stored as consumption. A point found only
+ * through it is therefore never used when it is production, or when it has another facility id of its own. */
+export function pointsWithOwnId<T extends object>(rows: readonly T[], ids: readonly string[]): T[] {
+  const named = (columns: readonly string[]) => rows.filter(row => values(row, columns).some(value => ids.includes(value)))
+  const own = named(POINT_ID_COLUMNS)
   if (own.length) return own
+  const notProduction = (row: T) => storedPointDirection(row) !== 'production'
+  const site = named(['site_facility_id']).filter(notProduction)
+  if (site.length) return site
   const asked = ids.some(id => FACILITY_ID.test(id))
-  return rows.filter(row => storedPointDirection(row) !== 'production'
-    && !(asked && ownKeys.some(key => typeof row[key] === 'string' && FACILITY_ID.test((row[key] as string).trim()))))
+  return rows.filter(row => notProduction(row) && !(asked && values(row, [...POINT_ID_COLUMNS, 'site_facility_id']).some(value => FACILITY_ID.test(value))))
+}
+
+/** The id a message may state for a point, '' when it has none. The older reference column only names a point that is
+ * not production and has no facility id of its own. */
+export function statedPointId(row: object | null | undefined): string {
+  if (!row) return ''
+  const facility = values(row, [...POINT_ID_COLUMNS, 'site_facility_id']).find(value => FACILITY_ID.test(value))
+  if (facility) return facility
+  const reference = storedPointDirection(row) === 'production' ? '' : values(row, ['ediel_reference'])[0] ?? ''
+  return FACILITY_ID.test(reference) ? reference : values(row, ['ediel_metering_point_id', 'meter_point_id'])[0] ?? reference
 }
 
 /** Reason Z70 (duty to receive) without a code is fed-in energy. Z70 with a consumption code is a
