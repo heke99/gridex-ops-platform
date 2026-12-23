@@ -132,10 +132,10 @@ describe('Spärr mot ny Z13 inom 21 dagar (V2-Z13-21D)', () => {
       await expect(ask({ sites: ['B'] })).resolves.toBe('2027-01-06')
       await expect(ask({ sites: ['A', 'B', 'C'] })).resolves.toBeNull()
     })
-    it('delvis godkänd begäran spärrar de anläggningar som inte godkändes', async () => {
+    it.each([['partially_approved', 'approved'], ['ended', 'ended']])('delvis godkänd begäran (%s) spärrar de anläggningar som inte godkändes', async (status, site) => {
       prior({ sent, sites: ['A', 'B'] })
-      rows.permissions[0].status = 'partially_approved'
-      rows.sites = [{ company_id: 'c1', metering_permission_id: 'p0', facility_id: 'A', status: 'approved' }, { company_id: 'c2', metering_permission_id: 'p0', facility_id: 'B', status: 'approved' }]
+      rows.permissions[0].status = status
+      rows.sites = [{ company_id: 'c1', metering_permission_id: 'p0', facility_id: 'A', status: site }, { company_id: 'c2', metering_permission_id: 'p0', facility_id: 'B', status: 'approved' }]
       await expect(ask({ sites: ['B'] })).resolves.toBe('2027-01-01')
       // A är godkänd och prövas mot tillståndet i databasen, inte mot 21 dagar.
       await expect(ask({ sites: ['A'] })).resolves.toBeNull()

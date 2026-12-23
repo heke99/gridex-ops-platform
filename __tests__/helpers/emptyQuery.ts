@@ -4,6 +4,7 @@
 export function emptyQuery(): Record<string, unknown> {
   const query: Record<string, unknown> = {}
   for (const key of ['select', 'eq', 'neq', 'in', 'not', 'is', 'contains', 'order', 'limit']) query[key] = () => query
+  query.maybeSingle = async () => ({ data: null, error: null })
   query.then = (resolve: (value: { data: never[]; error: null }) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve)
   return query
 }

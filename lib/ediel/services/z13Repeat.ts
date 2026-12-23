@@ -18,8 +18,9 @@ import { addCalendarDays, stockholmDateForInstant } from '@/lib/time/stockholm'
 
 /** Statusar för en tidigare begäran som skickats men inte godkänts. */
 export const Z13_UNAPPROVED_STATUSES = Object.freeze(['z13_sent', 'waiting_for_customer_approval', 'rejected_active', 'rejected_passive_timeout'] as const)
-/** Statusar där nätföretaget har godkänt minst en anläggning. De övriga i begäran är inte godkända. */
-export const Z13_ANSWERED_STATUSES = Object.freeze(['partially_approved', 'approved', 'z14_received', 'active'] as const)
+/** Statusar där nätföretaget har godkänt minst en anläggning, även när tillståndet sedan har avslutats.
+ * De övriga i begäran är inte godkända. */
+export const Z13_ANSWERED_STATUSES = Object.freeze(['partially_approved', 'approved', 'z14_received', 'active', 'ended'] as const)
 
 /**
  * Första dagen (Stockholm) då en ny Z13 får sändas (dag 22), eller null om ingen

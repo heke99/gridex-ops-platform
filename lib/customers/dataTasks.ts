@@ -49,7 +49,8 @@ export type CustomerDataTaskType =
   | "contact_customer"
   | "contact_grid_owner"
   | "request_customer_completion"
-  | "send_z18_market_termination";
+  | "send_z18_market_termination"
+  | "cancelled_permission_request";
 
 export async function createCustomerDataTask(input: {
   companyId: string;

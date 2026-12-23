@@ -17,6 +17,7 @@ vi.mock('@/lib/ediel/recovery/correctionReferences', () => ({ prepareProdatCorre
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { assertPermissionEndIsToday } from '@/lib/ediel/prodat/dayBoundary327'
 import { prepareProdatRecoveryDraft } from '@/lib/ediel/recovery/prodatRecovery'
+import { outboxErrorText } from '@/lib/ediel/outbox/errorText'
 import { loadRecoveryReportingValidationContext } from '@/lib/ediel/recovery/reportingContext'
 
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -58,7 +59,7 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers() })
 
-const NOT_TODAY = 'ediel_permission_termination_date_not_today'
+const NOT_TODAY = 'ediel_permission_correction_date_not_today'
 describe('NY.43: en rättelse av eget Z18V bär dagens datum', () => {
   it('rättelsen med dagens datum förbereds', async () => {
     expect(await prepare(wire('202612220000'))).toMatchObject({ status: 'prepared', messageId: correctionId })
@@ -73,6 +74,13 @@ describe('NY.43: en rättelse av eget Z18V bär dagens datum', () => {
     vi.setSystemTime(new Date('2026-12-22T23:00:00Z'))
     await expect(send(wire('202612220000'))).rejects.toThrow(NOT_TODAY)
     await expect(send(wire('202612230000'))).resolves.toEqual({ status: 'qualified', context: undefined })
+  })
+  it('utkorgen säger att rättelsen måste göras om, inte att uppsägningen ska begäras igen', async () => {
+    const reason = await send(wire('202612210000')).then(() => '', (error: Error) => error.message)
+    expect(outboxErrorText(reason)).toBe('Rättelsen skickades inte: den bär ett tidigare datum. Gör om rättelsen med dagens datum.')
+    expect(outboxErrorText('P0001: ediel_permission_termination_date_not_today')).toContain('Begär uppsägningen igen')
+    expect(outboxErrorText('ett annat fel')).toBeNull()
+    expect(outboxErrorText(null)).toBeNull()
   })
   it('varje anläggning prövas', async () => {
     await expect(send(wire('202612220000', '202612210000'))).rejects.toThrow(NOT_TODAY)

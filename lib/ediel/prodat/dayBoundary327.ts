@@ -21,5 +21,5 @@ export function assertPermissionEndIsToday(rawPayload: string, now = new Date())
   const wire = tokenizeEdifact(rawPayload)
   const today = stockholmDateForInstant(now).replaceAll('-', '')
   const ends = wire.segments.filter(segment => segment.tag === 'DTM').map(segment => segmentComposite(segment, 1, wire.una)).filter(parts => parts[0] === '164')
-  if (ends.some(parts => !parts[1]?.startsWith(today))) throw new Error('ediel_permission_termination_date_not_today')
+  if (ends.some(parts => !parts[1]?.startsWith(today))) throw new Error('ediel_permission_correction_date_not_today')
 }

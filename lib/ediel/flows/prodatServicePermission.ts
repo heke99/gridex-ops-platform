@@ -8,6 +8,7 @@ import { resolveCanonicalOutboundContext } from '@/lib/ediel/core/kernel'
 import { resolveApplicationReferenceForProcess } from '@/lib/ediel/intent/applicationReferencePolicy'
 import { createEdielMessageIntent } from '@/lib/ediel/intent/intentEngine'
 import { renderAndQueueServicePermission } from '@/lib/ediel/intent/renderGateway'
+import { cancelledPermissionRequestNotice } from '@/lib/ediel/services/cancelledPermissionRequest'
 import { Z13_ANSWERED_STATUSES, Z13_UNAPPROVED_STATUSES, z13RepeatEarliestDate } from '@/lib/ediel/services/z13Repeat'
 import { sharingStartQuestionOpen } from '@/lib/ediel/operations/sharingStartReviews'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
@@ -107,6 +108,10 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
   let draftResume: {intentId?:string;outboundRequestId?:string}|undefined
   if(code==='Z13'){
     const resolution=await resolveEdielServicePermissionCommand({...input,permissionId})
+    if(resolution.status==='reuse_permission'&&resolution.messageId){
+      const notice=await cancelledPermissionRequestNotice({companyId:input.providerCompanyId,actorUserId:input.actorUserId,messageId:resolution.messageId,code})
+      return notice?{...resolution,notice}:resolution
+    }
     if(resolution.status==='held'||resolution.status==='reuse_permission')return resolution
     draftResume=resolution
   }
@@ -159,7 +164,10 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
     communicationRouteId: route.route.id, operationId: basis.permissionId, environment: basis.environment, failOnMissingEnvironment: true,
     payload: { serviceAssignmentId: basis.assignmentId, permissionId: basis.permissionId, servicePermissionCommandKey:intent.id, messageCode: code, sourceEvidenceId: basis.evidenceId } })).id
   if(draftResume?.outboundRequestId&&outboundRequestId!==draftResume.outboundRequestId)throw new Error('ediel_permission_resume_request_mismatch')
-  return renderAndQueueServicePermission({ intentId: intent.id, origin, basis, routeContext: route, outboundRequestId })
+  const result = await renderAndQueueServicePermission({ intentId: intent.id, origin, basis, routeContext: route, outboundRequestId })
+  if (result.status !== 'existing') return result
+  const notice = await cancelledPermissionRequestNotice({ companyId: basis.companyId, actorUserId: input.actorUserId, messageId: result.message.id, code })
+  return notice ? { ...result, notice } : result
 }
 
 export function prepareAndQueueServicePermissionZ13(input: PrepareServicePermissionParams) { return prepare(input, 'Z13') }
