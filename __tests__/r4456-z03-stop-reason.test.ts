@@ -5,12 +5,13 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const io = vi.hoisted(() => ({ queue: vi.fn(), serviceRpc: vi.fn(), protect: vi.fn(), trace: vi.fn(), state: null as { error: string } | null, required: [] as unknown[], operational: null as string | null }))
+const io = vi.hoisted(() => ({ queue: vi.fn(), z03: vi.fn(), serviceRpc: vi.fn(), protect: vi.fn(), trace: vi.fn(), state: null as { error: string } | null, required: [] as unknown[], operational: null as string | null }))
 const id = (n: number) => `16160000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const company = id(1), actor = id(2), artifactId = id(3)
 vi.mock('server-only', () => ({}))
 vi.mock('react', async original => ({ ...await original<typeof import('react')>(), useActionState: (action: unknown) => [io.state, action, false] }))
 vi.mock('@/app/admin/cis/actions', () => ({ queueSupplierSwitchOutboundAction: io.queue }))
+vi.mock('@/app/admin/ediel/actions', () => ({ prepareSwitchZ03Action: io.z03 }))
 vi.mock('@/lib/http/apiError', async original => ({ ...await original<typeof import('@/lib/http/apiError')>(), traceApiError: io.trace }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.serviceRpc } }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ rpc: vi.fn() }) }))
@@ -18,8 +19,9 @@ vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await origi
 vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: async (requirement: unknown) => { io.required.push(requirement); return { companyId: company, userId: actor } } }))
 vi.mock('@/lib/tenant/governance', async original => ({ ...await original<Record<string, unknown>>(), requireCompanyOperationalForWrites: async (value: string) => { io.operational = value } }))
 
-import { prepareSwitchOutboundAction } from '@/app/admin/operations/switches/prepare-outbound-action'
+import { prepareSwitchOutboundAction, prepareZ03WithReasonAction } from '@/app/admin/operations/switches/prepare-outbound-action'
 import PrepareSwitchOutboundForm from '@/components/admin/customers/PrepareSwitchOutboundForm'
+import PrepareZ03Form from '@/components/admin/customers/PrepareZ03Form'
 import { revokeCustomerMasterdataSource } from '@/lib/ediel/production/contractOriginalSourceIntake'
 import { heldBasisMessage, registeredBasisText } from '@/lib/ediel/production/registeredBasisText'
 import { isSafeUserMessage } from '@/lib/http/userMessage'
@@ -37,7 +39,7 @@ describe('skälet när Z03 stoppas', () => {
     ['prodat_new_agreement_brp_held', 'registered_brp_not_approved', 'Balansansvarig är registrerad men inte godkänd.'],
     ['prodat_new_agreement_requested_method_held', 'unique_authentic_new_agreement_requested_method_declaration', 'Begärd mätmetod'],
     ['customer_masterdata_source_held', 'registered_masterdata_revoked', 'Kunduppgifterna ur avtalet är återkallade.'],
-    ['customer_masterdata_source_held', 'same_authentic_signed_masterdata_customer_contract', 'Registrera kundens uppgifter ur det nya avtalet'],
+    ['customer_masterdata_source_held', 'same_authentic_signed_masterdata_customer_contract', 'Registrera kundens uppgifter ur det avtal som gäller'],
   ])('%s:%s visas i klartext utan koder', async (prefix, code, text) => {
     const result = await prepare(Error(heldBasisMessage(prefix, [code])))
     expect(result?.error).toContain(text)
@@ -72,6 +74,26 @@ describe('skälet när Z03 stoppas', () => {
     expect(html()).not.toContain('role="alert"')
     io.state = { error: 'Balansansvarig är registrerad men inte godkänd.' }
     expect(html()).toMatch(/role="alert"[^>]*>Balansansvarig är registrerad men inte godkänd\./)
+  })
+})
+
+describe('Förbered Z03 på kundkortet och i ärendet', () => {
+  it('visar skälet när Z03 stoppas och skickar annars formuläret oförändrat', async () => {
+    const data = new FormData(); data.set('switchRequestId', id(9)); data.set('forceRegenerate', 'true')
+    io.z03.mockRejectedValueOnce(Error(heldBasisMessage('customer_masterdata_source_held', ['registered_masterdata_revoked'])))
+    expect((await prepareZ03WithReasonAction(null, data))?.error).toBe(registeredBasisText(['registered_masterdata_revoked']))
+    io.z03.mockResolvedValueOnce(undefined)
+    expect(await prepareZ03WithReasonAction({ error: 'förra försöket' }, data)).toBeNull()
+    expect(io.z03).toHaveBeenLastCalledWith(data)
+    expect(io.queue).not.toHaveBeenCalled()
+  })
+  it('visar skälet i formuläret, och ett tekniskt fel utan detaljer', async () => {
+    const html = () => renderToStaticMarkup(createElement(PrepareZ03Form, null, createElement('button', null, 'Förbered Z03')))
+    expect(html()).not.toContain('role="alert"')
+    io.z03.mockRejectedValue(Object.assign(Error('relation "hemlig" does not exist'), { code: '42P01' }))
+    io.state = await prepareZ03WithReasonAction(null, new FormData())
+    expect(html()).toContain('Förbered Z03</button><p role="alert"')
+    expect(html()).not.toContain('hemlig')
   })
 })
 

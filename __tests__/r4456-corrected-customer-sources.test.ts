@@ -38,7 +38,7 @@ describe('kunduppgifter ur avtalet', () => {
   const applies = async (day = start, t: Tenant = A) => { const row = await basis(marketMidnight(day), t); return row.status === 'authorized' ? row.endUserMasterdata!.streetParts[0] : row.missing!.join() }
   const revoke = (artifact: Archived, changes: Record<string, unknown> = {}, caller: Caller = 'service_role') =>
     call<{ status: string }>(db, caller, 'ediel_revoke_customer_masterdata_source_v1', { p_company_id: A.company, p_actor_user_id: A.registrar, p_artifact_id: artifact.artifactId, p_reason: 'Fel adress', ...changes })
-  const read = (artifact: Archived) => must(call<{ status: string; replacedFrom: string | null; missing: string[]; sourceId: string | null }>(db, { user: A.registrar }, 'ediel_read_contract_original_source_v1', { p_company_id: A.company, p_actor_user_id: A.registrar, p_artifact_id: artifact.artifactId }))
+  const read = (artifact: Archived) => must(call<{ status: string; replacedFrom: string | null; stoppedFrom: string | null; missing: string[]; sourceId: string | null }>(db, { user: A.registrar }, 'ediel_read_contract_original_source_v1', { p_company_id: A.company, p_actor_user_id: A.registrar, p_artifact_id: artifact.artifactId }))
   const REVOKED = 'registered_masterdata_revoked'
   const CONTRACT = 'same_authentic_signed_masterdata_customer_contract'
   const NONE = 'source_qualified_customer_identity_registered_address_at_requested_time'
@@ -111,7 +111,7 @@ describe('kunduppgifter ur avtalet', () => {
     expect(await must(revoke(newer))).toMatchObject({ status: 'revoked' })
     expect(await applies()).toBe(REVOKED)
     expect(await read(newer)).toMatchObject({ status: 'revoked', sourceId: null, missing: [] })
-    expect(await read(older)).toMatchObject({ replacedFrom: expect.any(String) })
+    expect(await read(older)).toMatchObject({ replacedFrom: null, stoppedFrom: expect.any(String) })
     expect(await must(reviewContractSource(db, A, third))).toMatchObject({ status: 'authorized' })
     expect(await applies()).toBe('Tredje gatan 3')
   })
@@ -129,6 +129,28 @@ describe('kunduppgifter ur avtalet', () => {
     const third = await approve({ street: 'Tredje gatan 3', sourceVersion: '3', validFrom: marketMidnight(stockholmDay(-10)) })
     for (const day of [stockholmDay(-10), changed, start]) expect(await applies(day)).toBe('Tredje gatan 3')
     expect(await read(third)).toMatchObject({ status: 'authorized', replacedFrom: null })
+  })
+
+  it('en återkallad version visas inte som ersättare, utan som dagen då den förra slutar gälla', async () => {
+    const first = await approve({ street: 'Gamla gatan 1' })
+    const second = await approve({ street: 'Nya gatan 2', sourceVersion: '2', validFrom: marketMidnight(changed) })
+    const day = new Date(marketMidnight(changed)).toISOString().slice(0, 19)
+    expect(await read(first)).toMatchObject({ replacedFrom: expect.stringContaining(day), stoppedFrom: null })
+    await must(revoke(second))
+    expect(await read(first)).toMatchObject({ status: 'authorized', replacedFrom: null, stoppedFrom: expect.stringContaining(day) })
+    expect(await read(second)).toMatchObject({ status: 'revoked' })
+    const third = await approve({ street: 'Rätta gatan 3', sourceVersion: '3', validFrom: marketMidnight(changed) })
+    expect(await read(first)).toMatchObject({ replacedFrom: expect.stringContaining(day), stoppedFrom: null })
+    expect(await read(third)).toMatchObject({ replacedFrom: null, stoppedFrom: null })
+  })
+
+  it('börjar ersättaren efter den återkallade visas dagen då den förra slutar gälla', async () => {
+    const first = await approve({ street: 'Gamla gatan 1' })
+    await must(revoke(await approve({ street: 'Fel gata 2', sourceVersion: '2', validFrom: marketMidnight(stockholmDay(-10)) })))
+    await approve({ street: 'Nya gatan 3', sourceVersion: '3', validFrom: marketMidnight(changed) })
+    expect(await read(first)).toMatchObject({ replacedFrom: null, stoppedFrom: expect.stringContaining(new Date(marketMidnight(stockholmDay(-10))).toISOString().slice(0, 19)) })
+    expect(await applies(stockholmDay(-7))).toBe(REVOKED)
+    expect(await applies()).toBe('Nya gatan 3')
   })
 
   it('en återkallad äldre version påverkar inte den som gäller', async () => {
