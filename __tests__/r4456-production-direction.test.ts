@@ -35,6 +35,8 @@ vi.mock('@/lib/customers/canonicalOnboarding', async original => ({ ...await ori
 import EdielInboundCasesPanel, { directionNotice } from '@/components/admin/ediel/EdielInboundCasesPanel'
 import { describeProdatCaseType, edielCodeLabel } from '@/lib/ediel/codeLabels'
 import { approveEdielInboundCase, createOrUpdateInboundProdatCase, parseInboundProdatBusinessData, type EdielInboundCaseRow } from '@/lib/ediel/inboundCases'
+import { matchMeteringPointIdByIdentifier } from '@/lib/ediel/matching'
+import { matchMeteringPointForAutomation } from '@/lib/ediel/matching/meteringPointMatcher'
 import { prodatProductDirection, resolveProdatDirection } from '@/lib/ediel/prodat/productDirection'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { characteristic, common, line, qty, raw, type Parts } from './fixtures/prodat-register'
@@ -209,6 +211,53 @@ describe('staging finds the right point and shows a contradiction', () => {
     expect(missing).toContain('Meddelandet saknar referens till förbrukningsanläggningen (fält 319).'); expect(missing).not.toContain('Den kopplas till')
     io.tables.ediel_inbound_cases = []
     expect(directionNotice({ message_code: 'Z05', parsed_production: { directionIssue: 'unknown' }, proposed_action: {} }, false)).toEqual(['Meddelandet anger ingen riktning. Koppla ärendet till en registrerad mätpunkt. Ingen ny mätpunkt skapas.'])
+  })
+})
+
+describe('messages without a direction code in field 242 (Z14V, Z14N, Z01)', () => {
+  const ENERGY = '8716867000030'
+  const without = (messageCode: string, reason: string, installation?: string): EdielMessageRow => {
+    const source = message({ messageCode, reason, code: undefined })
+    const body = `PIA+5+${ENERGY}`
+    source.raw_payload = source.raw_payload!.replace(/(LIN\+1[^']*')/, `$1${body}'`).replace(/(CAV\+S17')/, `$1${installation ? `CCI++Z22'CAV+${installation}'` : ''}`)
+    return source
+  }
+  it.each([['E17', 'consumption'], ['E18', 'production']])('Z14V with %s in field 513 creates %s', async (installation, direction) => {
+    expect((await command(without('Z14', 'S17', installation))).metering_point).toMatchObject({ product_direction: direction, measurement_type: direction })
+  })
+  const undirected: [string, () => EdielMessageRow][] = [['Z14V with E19', () => without('Z14', 'S17', 'E19')], ['Z14V without field 513', () => without('Z14', 'S17')], ['Z14N', () => without('Z14', 'Z96')], ['Z01L', () => without('Z01', 'Z22')]]
+  it.each(undirected)('%s is staged for a handler, creates no point and uses a registered one unchanged', async (_name, source) => {
+    expect(await stage(source())).toMatchObject({ status: 'pending_review', parsed_production: { direction: null } })
+    await refused('PRODAT_DIRECTION_UNKNOWN', source())
+    io.tables.metering_points = [point(A, OWN, { product_direction: 'production', measurement_type: 'production' })]; io.tables.customer_sites = [site(A, OWN, { site_type: 'production' })]
+    const { metering_point: meter } = await command(source(), 'update_existing_customer')
+    expect({ ...io.tables.metering_points[0], ...meter }).toMatchObject({ product_direction: 'production', measurement_type: 'production' })
+  })
+  it('field 513 against an energy code is a contradiction, also when it says both directions', () => {
+    for (const installationType of ['E18', 'E19']) expect(resolveProdatDirection({ productCode: 'L639Q', installationType })).toEqual({ direction: null, issue: 'contradiction' })
+    expect(resolveProdatDirection({ productCode: 'L635Q', installationType: 'E18' })).toEqual({ direction: 'production', issue: null })
+    expect(resolveProdatDirection({ installationType: 'E20' })).toEqual({ direction: null, issue: 'unknown' })
+  })
+  it('field 513 in another message is ignored', () => {
+    const source = without('Z14', 'S17', 'E18'); source.raw_payload = source.raw_payload!.replace('BGM+Z14', 'BGM+Z04'); source.message_code = 'Z04'
+    expect(parseInboundProdatBusinessData(source).production.direction).toBeNull()
+  })
+})
+
+describe('a consumption id never leads to the production point that refers to it', () => {
+  const fedIn = () => point(A, OWN, { ediel_reference: REFERENCE, product_direction: 'production', measurement_type: 'production' })
+  const byId = (companyId = A, id = REFERENCE) => matchMeteringPointIdByIdentifier({ companyId, identifiers: [id], requireUnique: true })
+  it('finds the own point, nothing when only the production refers to the id, and never company B', async () => {
+    io.tables.metering_points = [fedIn()]
+    expect(await byId()).toBeNull(); expect(await byId(A, OWN)).toBe(`3a0-${OWN}`)
+    io.tables.metering_points.push(point(A, REFERENCE), point(B, REFERENCE))
+    expect(await byId()).toBe(`3a0-${REFERENCE}`); expect(await byId(B)).toBe(`3b0-${REFERENCE}`)
+    io.tables.metering_points = [point(A, OWN, { ediel_reference: 'OLD-REFERENCE' })]; expect(await byId(A, 'OLD-REFERENCE')).toBe(`3a0-${OWN}`)
+  })
+  it('the candidate list follows the same rule', async () => {
+    const find = async () => (await matchMeteringPointForAutomation({ message: message({ own: REFERENCE }), companyId: A } as never)).map(row => row.entityId)
+    io.tables.metering_points = [fedIn()]; expect(await find()).toEqual([])
+    io.tables.metering_points.push(point(A, REFERENCE), point(B, REFERENCE)); expect(await find()).toEqual([`3a0-${REFERENCE}`])
   })
 })
 

@@ -206,7 +206,10 @@ export function parseInboundProdatBusinessData(message: EdielMessageRow, object?
     ignoredCanonicalField('217') ? null : characteristic('217', 'meteringMethod', 'metering_method')
   const productCode =
     ignoredCanonicalField('242') ? null : characteristic('242', 'productCode', 'product_code')
-  const { direction, issue: directionIssue } = resolveProdatDirection({ productCode, reasonForTransaction: transactionType })
+  // 513 belongs to Z14 and is only read from the original.
+  const installationType = hasWireSource && messageCode === 'Z14' && resolveProdatSourceSubtypeRequirement({ messageCode, subtype: sourceSubtype, fieldNumber: '513' }) !== 'forbidden'
+    ? prodatCharacteristicValue('513', sourceSegments, una) : null
+  const { direction, issue: directionIssue } = resolveProdatDirection({ productCode, reasonForTransaction: transactionType, installationType })
   const settlementMethod =
     ignoredCanonicalField('254') ? null : characteristic('254', 'settlementMethod', 'settlement_method')
   const installationStatus =
@@ -288,6 +291,7 @@ export function parseInboundProdatBusinessData(message: EdielMessageRow, object?
     isMicroProduction: messageCode === 'Z04' && direction === 'production',
     direction,
     directionIssue,
+    installationType,
     productCode,
     productCodeLabel: edielCodeLabel('product_code', productCode),
     settlementMethod,
@@ -856,8 +860,10 @@ function wireCarriedGraphUpdate(command: CanonicalOnboardingCommand, inboundCase
 }
 
 type InboundDirection = { direction: ProductDirection | null; contradiction: boolean; meterPointId: string | null; consumptionReference: string | null; gridOwnerEdielId: string | null }
-function inboundDirection(parsed: Pick<ParsedInboundProdat, 'production' | 'meteringPoint' | 'transactionType'>): InboundDirection {
-  const { direction, issue } = resolveProdatDirection({ productCode: trimOrNull(parsed.production.productCode), reasonForTransaction: parsed.transactionType })
+/** The database compares an object batch with fields 242 and 223 only, so field 513 decides nothing there. */
+function inboundDirection(parsed: Pick<ParsedInboundProdat, 'production' | 'meteringPoint' | 'transactionType'>, objectBatch = false): InboundDirection {
+  const { direction, issue } = resolveProdatDirection({ productCode: trimOrNull(parsed.production.productCode), reasonForTransaction: parsed.transactionType,
+    installationType: objectBatch ? null : trimOrNull(parsed.production.installationType) })
   return { direction, contradiction: issue === 'contradiction', meterPointId: trimOrNull(parsed.meteringPoint.meterPointId),
     consumptionReference: trimOrNull(parsed.meteringPoint.referenceToMeteringPoint), gridOwnerEdielId: trimOrNull(parsed.meteringPoint.gridOwnerEdielId) }
 }
@@ -1206,6 +1212,25 @@ export async function approveEdielInboundCase(params: {
   }
 }
 
+const createsWrongDirection=(commands:readonly CanonicalOnboardingCommand[],decisions:readonly EdielInboundObjectDecision[],directions:readonly InboundDirection[]):boolean =>
+  commands.some((command,index)=>decisions[index].mode!=='link_existing_only'
+    && ((!command.existing_site_id && (command.site?.site_type ?? 'consumption') !== directions[index].direction)
+      || (!command.existing_metering_point_id && (command.metering_point?.measurement_type ?? 'consumption') !== directions[index].direction)))
+
+/** A locked plan can be rejected only when it can never be resumed and has saved nothing yet. */
+async function isObsoleteUnusedPlan(row: EdielInboundCaseRow): Promise<boolean> {
+  const plan=objectApplication(row)
+  if (!plan || plan.receipts.length) return false
+  const message=await getEdielMessageById(row.ediel_message_id)
+  if (!message?.raw_payload || message.company_id!==row.company_id) return false
+  // A graph write can have succeeded although its receipt was lost.
+  const {data,error}=await supabaseService.from('customer_onboarding_operations').select('id').eq('company_id',row.company_id).eq('channel','ediel_inbound')
+    .eq('status','completed').in('idempotency_key',plan.commands.map(command=>command.idempotency_key)).limit(1).maybeSingle()
+  if (error) throw error
+  if (data) return false
+  return createsWrongDirection(plan.commands,plan.decisions,plan.decisions.map(decision=>inboundDirection(parseInboundProdatBusinessData(message,decision),true)))
+}
+
 export async function rejectEdielInboundCase(params: {
   actorUserId: string
   caseId: string
@@ -1215,8 +1240,9 @@ export async function rejectEdielInboundCase(params: {
   const existing = await getEdielInboundCaseById(params.caseId)
   if (!existing) throw new Error('Inbound-caset hittades inte.')
   if (params.companyId && params.companyId !== existing.company_id) throw new Error('TENANT_CONTEXT_MISMATCH')
-  if (existing.review_decision?.objectApplication) throw new Error('PRODAT_OBJECT_APPLICATION_IN_PROGRESS')
-  if (!['pending_review','failed'].includes(existing.status)) throw new Error('PRODAT_INBOUND_CASE_CHANGED')
+  const locked = existing.review_decision?.objectApplication
+  if (locked && !await isObsoleteUnusedPlan(existing)) throw new Error('PRODAT_OBJECT_APPLICATION_IN_PROGRESS')
+  if (!['pending_review','failed',...(locked ? ['approved'] : [])].includes(existing.status)) throw new Error('PRODAT_INBOUND_CASE_CHANGED')
   let update = supabaseService
     .from('ediel_inbound_cases')
     .update({
@@ -1224,6 +1250,7 @@ export async function rejectEdielInboundCase(params: {
       review_decision: {
         note: trimOrNull(params.note),
         decision: 'rejected',
+        ...(locked ? { obsoleteObjectApplication: locked } : {}),
       },
       reviewed_by: params.actorUserId,
       reviewed_at: new Date().toISOString(),
@@ -1475,7 +1502,7 @@ async function applyInboundObjects(params:{actorUserId:string;caseId:string;comp
       // Object identity, not register index or array position, owns replay and
       // application identity. Changing a later decision cannot create a new key.
       const sourceId=`${current.id}:object:${digestObject([decision.meteringPointId,decision.identityAgency])}`
-      const own=inboundDirection(projection)
+      const own=inboundDirection(projection,true)
       const selectedGraph=selectedGraphs.get(objectKey(decision))!, graph=await matchedObjectGraph(params.companyId,decision,selectedGraph)
       assertDirectionForGraph(own,graph)
       // The command states every new-point column for a row nobody selected, so it would overwrite a registered one.
@@ -1490,10 +1517,7 @@ async function applyInboundObjects(params:{actorUserId:string;caseId:string;comp
   // A plan locked before the direction rule keeps its exact commands, because receipts and replay keys are bound
   // to them. It may only continue when every row it can create gets the direction the original states.
   if (plan && digestObject(commands) !== plan.commandHash && digestObject(legacyCommands) === plan.commandHash) {
-    const createsWrongDirection=legacyCommands.some((command,index)=>decisions[index].mode!=='link_existing_only'
-      && ((!command.existing_site_id && (command.site?.site_type ?? 'consumption') !== directions[index].direction)
-        || (!command.existing_metering_point_id && (command.metering_point?.measurement_type ?? 'consumption') !== directions[index].direction)))
-    if (createsWrongDirection) throw new Error(PRODAT_DIRECTION_ERRORS.obsoletePlan)
+    if (createsWrongDirection(legacyCommands,decisions,directions)) throw new Error(PRODAT_DIRECTION_ERRORS.obsoletePlan)
     commands=legacyCommands
   }
   // Checksums detect accidental drift, not authority. Rebuild the only allowed

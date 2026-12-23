@@ -18,14 +18,27 @@ export function prodatProductDirection(productCode: string | null | undefined): 
 }
 
 /** Reason Z70 (duty to receive) without a code is fed-in energy. Z70 with a consumption code is a
- * contradiction and any other missing or unknown code has no direction: neither is ever guessed. */
-export function resolveProdatDirection(input: { productCode?: string | null; reasonForTransaction?: string | null }): {
+ * contradiction and any other missing or unknown code has no direction: neither is ever guessed.
+ * Field 513 states the direction in Z14V and Z14VH, where field 242 carries no such code. */
+/** NY.61: the point's own id wins. ediel_reference on a production point may hold the consumption facility's id,
+ * so a production point found only through it is another facility than the one asked for. */
+export function pointsWithOwnId<T extends Record<string, unknown>>(rows: readonly T[], ids: readonly string[], ownKeys: readonly string[]): T[] {
+  const own = rows.filter(row => ownKeys.some(key => typeof row[key] === 'string' && ids.includes((row[key] as string).trim())))
+  return own.length ? own : rows.filter(row => storedPointDirection(row) !== 'production')
+}
+
+export function resolveProdatDirection(input: { productCode?: string | null; reasonForTransaction?: string | null; installationType?: string | null }): {
   direction: ProductDirection | null
   issue: ProductDirectionIssue | null
 } {
   const code = input.productCode?.trim() || null
   const mustReceive = input.reasonForTransaction?.trim() === 'Z70'
-  const direction = code ? prodatProductDirection(code) : mustReceive ? 'production' : null
+  const byCode = code ? prodatProductDirection(code) : mustReceive ? 'production' : null
+  const type = input.installationType?.trim() || null
+  const byType = type === 'E18' ? 'production' : type === 'E17' ? 'consumption' : null
+  // E19 is both directions, so it agrees with neither.
+  if (byCode && type && byType !== byCode) return { direction: null, issue: 'contradiction' }
+  const direction = byCode ?? byType
   if (mustReceive && direction === 'consumption') return { direction: null, issue: 'contradiction' }
   return { direction, issue: direction ? null : 'unknown' }
 }
@@ -38,9 +51,9 @@ export function storedPointDirection(row: { product_direction?: unknown; measure
 
 export const PRODAT_DIRECTION_ERRORS = {
   unknown: 'PRODAT_DIRECTION_UNKNOWN: Riktningen måste avgöras först. Fält 242 säger inte om anläggningen tar ut eller matar in el. Skapa mätpunkten med rätt riktning och koppla ärendet till den.',
-  contradiction: 'PRODAT_DIRECTION_CONTRADICTION: Riktningen måste avgöras först. Meddelandet gäller mottagningsplikt men produktkoden i fält 242 gäller förbrukning.',
+  contradiction: 'PRODAT_DIRECTION_CONTRADICTION: Riktningen måste avgöras först. Uppgifterna om riktning i meddelandet säger emot varandra.',
   opposite: 'PRODAT_DIRECTION_OPPOSITE: Den befintliga anläggningen eller mätpunkten har en annan riktning än meddelandet. Inget har sparats.',
   selectionRequired: 'PRODAT_OBJECT_GRAPH_SELECTION_REQUIRED: Anläggningen eller mätpunkten finns redan hos kunden. Välj den i ärendet, så ändras varken riktning, referens eller koppling. Inget har sparats.',
   sameFacility: 'PRODAT_PRODUCTION_OWN_ID_REQUIRED: Inmatningen har samma id som förbrukningsanläggningen i fält 319. Inmatning ska ha ett eget anläggnings-id. Inget har sparats.',
-  obsoletePlan: 'PRODAT_OBJECT_APPLICATION_PLAN_DIRECTION_OBSOLETE: Det låsta beslutet har en annan riktning än produktkoden i originalet och kan inte återupptas.',
+  obsoletePlan: 'PRODAT_OBJECT_APPLICATION_PLAN_DIRECTION_OBSOLETE: Det låsta beslutet har en annan riktning än produktkoden i originalet och kan inte återupptas. Avvisa ärendet.',
 } as const

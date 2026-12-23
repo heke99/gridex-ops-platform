@@ -42,7 +42,7 @@ export function directionNotice(item: Pick<EdielInboundCaseRow, 'message_code' |
  const issue = item.parsed_production?.directionIssue
  return [
  ...(Array.isArray(conflicts) && conflicts.length ? [`Riktningen i meddelandet stämmer inte med den registrerade mätpunkten: ${conflicts.join(', ')}. Mätpunktens riktning ändras inte. Avgör vilken som är rätt.`] : []),
- ...(!multi && issue === 'contradiction' ? ['Riktningen måste avgöras. Meddelandet gäller mottagningsplikt men produktkoden i fält 242 gäller förbrukning.'] : []),
+ ...(!multi && issue === 'contradiction' ? ['Riktningen måste avgöras. Uppgifterna om riktning i meddelandet säger emot varandra.'] : []),
  ...(!multi && issue === 'unknown' ? [['Z04', 'Z06', 'Z10'].includes(item.message_code)
    ? 'Riktningen måste avgöras. Fält 242 säger inte om anläggningen tar ut eller matar in el. Ingen ny mätpunkt skapas.'
    : 'Meddelandet anger ingen riktning. Koppla ärendet till en registrerad mätpunkt. Ingen ny mätpunkt skapas.'] : []),
@@ -169,11 +169,12 @@ function CaseRow({ item }: { item: EdielInboundCaseRow }) {
  </button>
  </form>
 
- {!objectReview.locked ? <form action={rejectEdielInboundCaseAction} className="rounded-2xl border border-slate-200 bg-white p-3">
+ {!objectReview.locked || objectReview.completed === 0 ? <form action={rejectEdielInboundCaseAction} className="rounded-2xl border border-slate-200 bg-white p-3">
  <input type="hidden" name="caseId" value={item.id} />
  <label className="text-xs font-semibold text-slate-700" htmlFor={`reject-${item.id}`}>
  Avvisa / kräver manuell handläggning
  </label>
+ {objectReview.locked ? <p className="mt-1 text-xs text-slate-700">Ett låst beslut kan bara avvisas om det är föråldrat och inget är sparat.</p> : null}
  <textarea
  id={`reject-${item.id}`}
  name="note"

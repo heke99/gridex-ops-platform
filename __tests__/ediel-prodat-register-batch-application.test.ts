@@ -40,7 +40,7 @@ const keyValue=(row:Record<string,unknown>,key:string)=>{
 }
 const reads=createProdatOwnSourceReadingSdk()
 beforeEach(async()=>{
- vi.clearAllMocks();boundary.event.mockResolvedValue(undefined);clock=0;failB=false;loseAResponse=false;committed=new Map();writes=[];graphRows={customers:[],customer_sites:[],metering_points:[]}
+ vi.clearAllMocks();boundary.event.mockResolvedValue(undefined);clock=0;failB=false;loseAResponse=false;committed=new Map();writes=[];graphRows={customers:[],customer_sites:[],metering_points:[],customer_onboarding_operations:[]}
  message=withProdatFixtureInsertContext({...source(withProdatOwnSourceReadings(raw([line('1','A','1'),qty('10'),...common('A','Customer A'),line('2','A','2'),qty('20'),...characteristic('Z02','1',3),...characteristic('Z05','6',3),...characteristic('Z16','222',3),line('3','B'),qty('30'),...common('B','Customer B')],'Z04')),'Z04'),inbound_email_message_id:ownerId(60),parsed_payload:{subtype:'L',prodatDependentFacts:{market:'electricity',meterReadingsSentInUtilts:false}}})
  resetProdatOwnSourceReadingSdk(reads)
  installProdatOwnSourceReadingFixture(reads,message,'L',{actorUserId:ownerId(2),receivedAt:message.message_received_at!,mailId:message.inbound_email_message_id!,parseId:ownerId(61),receptionId:ownerId(62),legalActorId:ownerId(9)})
@@ -430,6 +430,20 @@ describe.each([['L635Q','L639Q'],['L641Q','L917']])('one fed-in and one withdraw
    await expect(approve(params())).rejects.toThrow('PRODAT_OBJECT_APPLICATION_PLAN_DIRECTION_OBSOLETE')
    expect(boundary.graph).not.toHaveBeenCalled();expect(storedPlan()).toEqual(plan)
   }
+ })
+ // r4456: NY.61, PM.14
+ it('an obsolete plan can be rejected only when nothing is saved, and keeps the plan as evidence',async()=>{
+  failB=true;await expect(approve(params())).rejects.toThrow('B deliberately failed')
+  const reject=()=>rejectEdielInboundCase({actorUserId:ownerId(2),caseId:'00000000-0000-4000-8000-000000000003',companyId:ownerId(2),note:'manual review'})
+  const saved=()=>storedPlan() as unknown as {receipts:unknown[]},forget=()=>{saved().receipts=[]}
+  forget();await expect(reject()).rejects.toThrow('PRODAT_OBJECT_APPLICATION_IN_PROGRESS')
+  lockInOldShape(['consumption','consumption'],[oldLabel[fedIn]??fedIn,oldLabel[withdrawn]??withdrawn]);forget()
+  const plan=structuredClone(storedPlan());saved().receipts=[{key:'x'}]
+  await expect(reject()).rejects.toThrow('PRODAT_OBJECT_APPLICATION');forget()
+  await expect(rejectEdielInboundCase({actorUserId:ownerId(2),caseId:'00000000-0000-4000-8000-000000000003',companyId:'other-company'})).rejects.toThrow('TENANT_CONTEXT_MISMATCH')
+  graphRows.customer_onboarding_operations=[{id:'op',company_id:ownerId(2),channel:'ediel_inbound',status:'completed',idempotency_key:(plan.commands[0] as unknown as {idempotency_key:string}).idempotency_key}]
+  await expect(reject()).rejects.toThrow('PRODAT_OBJECT_APPLICATION_IN_PROGRESS');graphRows.customer_onboarding_operations[0].company_id='other-company'
+  expect(await reject()).toMatchObject({status:'rejected',review_decision:{decision:'rejected',obsoleteObjectApplication:plan}})
  })
  it('does not accept an old-shape plan that was changed afterwards',async()=>{
   failB=true;await expect(approve(params())).rejects.toThrow()

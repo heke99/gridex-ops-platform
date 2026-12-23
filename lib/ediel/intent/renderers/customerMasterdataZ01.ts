@@ -87,8 +87,8 @@ function date102(value?: string | null): string | null {
 }
 
 function meterPointIdentifier(context: Awaited<ReturnType<typeof getCustomerExportContext>>): string | null {
-  return clean(context.meteringPoint?.ediel_reference)
-    ?? clean(context.meteringPoint?.meter_point_id)
+  // NY.61: ediel_reference can hold another facility's id and is never sent as this point's own.
+  return clean(context.meteringPoint?.meter_point_id)
     ?? clean(context.site?.normalized_facility_id)
     ?? clean(context.site?.facility_id)
 }
