@@ -1,14 +1,16 @@
 {
- "sha": "297784641b38c6e822571aa163f00f6b1f39394e",
+ "sha": "06c28336218db84ac9868deec37fde6699831a8e",
  "shards": 1,
  "typecheck": true,
  "files": [
-  "__tests__/ediel-prodat-unresolved-tenant-matching.test.ts",
-  "__tests__/ediel-r4456-z15c-permission-reopen-sql.test.ts",
-  "__tests__/ediel-z02-terminal-protocol-replay.test.ts"
+  "__tests__/ediel-db01-native-source-basis.test.ts",
+  "__tests__/ediel-mailbox-poller-fetch-backpressure.test.ts",
+  "__tests__/ediel-r4456-unreadable-mail-case.test.ts",
+  "__tests__/ediel-rule-registry-matrix.test.ts",
+  "__tests__/ediel-s8-fel-mottagare-208.test.ts",
+  "__tests__/inbound-mailbox-lease-receipt-cas.test.ts",
+  "__tests__/inbound-processing-retry-budget.test.ts",
+  "__tests__/r4456-fel-mottagare-svar.test.ts"
  ],
- "native": [
-  "scripts/ediel-at-z02-supplier-native.test.ts",
-  "scripts/ediel-at-z05-supplier-native.test.ts"
- ]
+ "native": []
 }
