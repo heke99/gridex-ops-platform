@@ -226,6 +226,7 @@ DECLARE
   m public.ediel_messages%rowtype;
   v_task public.customer_operation_tasks%rowtype;
   v_received timestamptz;
+  v_answer_time interval;
   v_hash text;
   v_periods text[];
   v_application jsonb;
@@ -246,10 +247,15 @@ BEGIN
   IF v_periods IS NULL AND gridex_received_sources.closure_wire_tokens_v2(m.raw_payload) IS NULL AND m.raw_payload ~ 'Z26|Z70' THEN v_periods := ARRAY[]::text[]; END IF;
   IF v_periods IS NULL THEN RAISE EXCEPTION 'supply_reception_subtype_required' USING ERRCODE = '22023'; END IF;
   v_received := coalesce(m.message_received_at, m.created_at);
+  -- Svarstiden läses ur regelutgåvan, samma regel som servern använder.
+  IF gridex_ediel_rules.param('ACK-FRIST-30MIN', 'enhet', v_received) #>> '{}' IS DISTINCT FROM 'minuter' THEN
+    RAISE EXCEPTION 'supply_reception_answer_time_unit' USING ERRCODE = '22023';
+  END IF;
+  v_answer_time := make_interval(mins => (gridex_ediel_rules.param('ACK-FRIST-30MIN', 'langd', v_received) #>> '{}')::integer);
   -- Servern räknar ut tiden. Här prövas att den ligger på mottagningsdagen eller inom svarstiden.
   IF nullif(btrim(p_title), '') IS NULL OR length(p_title) > 200 OR nullif(btrim(p_description), '') IS NULL OR length(p_description) > 2000
     OR p_due_at IS NULL OR p_due_at < v_received OR p_urgent IS NULL OR p_refresh IS NULL
-    OR (p_due_at AT TIME ZONE 'Europe/Stockholm')::date > ((v_received + interval '30 minutes') AT TIME ZONE 'Europe/Stockholm')::date THEN
+    OR (p_due_at AT TIME ZONE 'Europe/Stockholm')::date > ((v_received + v_answer_time) AT TIME ZONE 'Europe/Stockholm')::date THEN
     RAISE EXCEPTION 'supply_reception_task_invalid' USING ERRCODE = '22023';
   END IF;
 
@@ -351,25 +357,23 @@ END
 $$;
 
 -- Svarsplanen: leveransens effekt går först, annars mottagningens kvitto.
-CREATE OR REPLACE FUNCTION gridex_received_sources.prodat_structural_response_v1(c uuid, source_id uuid, requested integer[] DEFAULT NULL::integer[]) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'pg_catalog'
-    AS $_$
-DECLARE m public.ediel_messages%rowtype;effects jsonb;effect jsonb;scope jsonb;initial jsonb;facet jsonb;planned jsonb;
- binding gridex_ediel_ack_guide.source_bindings%rowtype;projection jsonb;positive_text text;owned jsonb:='[]';changed jsonb;
- first_line integer;indices jsonb;expected_kind text;own_count integer;receptions jsonb:='[]';
+-- prodat_structural_response_v1: bara de rader som gäller mottagningskvittot byts i den funktion som redan
+-- finns. Resten, även svarskoderna, rörs inte. Annan utgångstext eller annat resultat stoppar migreringen.
+DO $patch$
+DECLARE
+  v_oid oid := 'gridex_received_sources.prodat_structural_response_v1(uuid,uuid,integer[])'::regprocedure;
+  v_old text;
+  v_new text;
 BEGIN
- SELECT * INTO m FROM public.ediel_messages WHERE id=source_id AND company_id=c FOR SHARE;
- IF m.id IS NULL OR m.direction IS DISTINCT FROM 'inbound' OR m.message_family IS DISTINCT FROM 'PRODAT' THEN RAISE EXCEPTION 'prodat_domain_response_source_required';END IF;
- IF m.message_code='Z06' AND EXISTS(SELECT FROM gridex_requested_changes.confirmed_customer_versions v WHERE v.source_message_id=m.id AND v.company_id=c AND v.environment=m.environment AND v.event_id IS NOT NULL AND v.bilateral_artifact_id IS NULL) THEN RETURN gridex_received_sources.confirmed_death_response_v1(c,source_id,requested);END IF;
- IF m.message_code IN('Z06','Z10') THEN RETURN gridex_received_sources.prodat_response_before_domain_effects_v1(c,source_id,requested);END IF;
- IF m.message_code NOT IN('Z04','Z05','Z14','Z15') THEN RAISE EXCEPTION 'prodat_domain_response_source_required';END IF;
- IF requested IS NOT NULL AND(cardinality(requested) NOT BETWEEN 1 AND 8192 OR EXISTS(SELECT FROM unnest(requested)x WHERE x IS NULL OR x<0)
-  OR cardinality(requested)<>(SELECT count(DISTINCT x) FROM unnest(requested)x)) THEN RAISE EXCEPTION 'prodat_domain_response_scope_required';END IF;
- -- These private getters qualify the stored effect's source/hash/full APP and
- -- admitted FUNCTION, its independent business proof, and real committed xmin.
- IF m.message_code IN('Z04','Z05') THEN
-  expected_kind:='supply';
+  SELECT p.prosrc INTO STRICT v_old FROM pg_catalog.pg_proc p WHERE p.oid = v_oid;
+  IF md5(v_old) = 'bc1af868f80d064d8dbb6cb7d3489d4d' THEN RETURN; END IF; -- Redan ändrad.
+  IF md5(v_old) <> '878874c05e234f8a5a4907f2b7395740' THEN RAISE EXCEPTION 'supply_reception_unexpected_function:%', md5(v_old); END IF;
+  v_new := v_old;
+  v_new := replace(v_new, $old$ first_line integer;indices jsonb;expected_kind text;own_count integer;
+$old$, $new$ first_line integer;indices jsonb;expected_kind text;own_count integer;receptions jsonb:='[]';
+$new$);
+  v_new := replace(v_new, $old$  expected_kind:='supply';effects:=gridex_received_sources.committed_supply_effects_v1(c,source_id,requested);
+$old$, $new$  expected_kind:='supply';
   -- A received Z04A/Z04D object has its own committed reception receipt. Its
   -- supply effect, when one is committed, always takes precedence.
   receptions:=gridex_received_sources.committed_supply_receptions_v1(c,source_id);
@@ -382,60 +386,20 @@ BEGIN
      WHERE supplied#>'{objectScope,registers,0,segmentIndex}'=e#>'{objectScope,registers,0,segmentIndex}'))committed
     WHERE requested IS NULL OR(own#>>'{objectScope,registers,0,segmentIndex}')::integer=ANY(requested);
   END IF;
- ELSE
-  expected_kind:='metering_permission';effects:=gridex_received_sources.committed_permission_effects_v1(c,source_id,requested);
- END IF;
- -- A legacy source without an authentic own-effect partition has no positive
- -- capability. Its already qualified own negatives remain renderable.
- IF effects IS NULL THEN
-  IF requested IS NOT NULL THEN RAISE EXCEPTION 'prodat_domain_response_own_effect_unavailable';END IF;RETURN NULL;
- END IF;
- IF jsonb_typeof(effects) IS DISTINCT FROM 'array' OR jsonb_array_length(effects)>8192 THEN RAISE EXCEPTION 'prodat_domain_response_own_effect_unavailable';END IF;
- IF jsonb_array_length(effects)=0 THEN
-  IF requested IS NOT NULL THEN RAISE EXCEPTION 'prodat_domain_response_own_effect_unavailable';END IF;RETURN NULL;
- END IF;
- SELECT * INTO binding FROM gridex_ediel_ack_guide.source_bindings WHERE source_message_id=m.id AND kind='national' FOR SHARE;
- IF binding.source_message_id IS NULL OR binding.company_id IS DISTINCT FROM c OR binding.environment IS DISTINCT FROM m.environment
-  OR binding.payload_sha256 IS DISTINCT FROM encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex') THEN RAISE EXCEPTION 'prodat_domain_response_original_guide_unavailable';END IF;
- projection:=gridex_ediel_ack_guide.projection_for_original_v1(binding.source_version);positive_text:=projection#>>'{constraints,common,positiveText}';
- IF positive_text IS NULL OR NOT(projection#>'{constraints,PRODAT,allowedErc}'@>'["100"]'::jsonb) THEN RAISE EXCEPTION 'prodat_domain_response_original_guide_unavailable';END IF;
- FOR effect IN SELECT e FROM jsonb_array_elements(effects)e ORDER BY(e#>>'{objectScope,registers,0,segmentIndex}')::integer LOOP
-  IF jsonb_typeof(effect) IS DISTINCT FROM 'object'
-   OR(SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(effect)k) IS DISTINCT FROM ARRAY['appliedAt','canonicalAssessmentId','effectFactsHash','effectKind','objectScope','receiptId','sourcePayloadHash']::text[]
-   OR(effect->>'effectKind' IS DISTINCT FROM expected_kind AND NOT(m.message_code='Z04' AND effect->>'effectKind' IS NOT DISTINCT FROM 'supply_reception')) OR effect->>'sourcePayloadHash' IS DISTINCT FROM binding.payload_sha256
-   OR effect->>'effectFactsHash' IS NULL OR effect->>'effectFactsHash'!~'^[a-f0-9]{64}$' OR effect->>'receiptId' IS NULL OR effect->>'canonicalAssessmentId' IS NULL
-   OR effect->>'appliedAt' IS NULL THEN RAISE EXCEPTION 'prodat_domain_response_own_effect_unavailable';END IF;
-  PERFORM(effect->>'receiptId')::uuid,(effect->>'canonicalAssessmentId')::uuid;
-  IF NOT isfinite((effect->>'appliedAt')::timestamptz) THEN RAISE EXCEPTION 'prodat_domain_response_own_effect_unavailable';END IF;
-  scope:=effect->'objectScope';first_line:=(scope#>>'{registers,0,segmentIndex}')::integer;
-  SELECT jsonb_agg(r->'segmentIndex' ORDER BY ord) INTO indices FROM jsonb_array_elements(scope->'registers') WITH ORDINALITY v(r,ord);
-  initial:=gridex_received_sources.read_prodat_response_assessment_v1(c,m.id,(effect->>'canonicalAssessmentId')::uuid);
-  IF facet IS NULL THEN
-   -- National APP-positive siblings are not business effects. Keep only their
-   -- already qualified negatives; a positive appears below for a real receipt.
-   SELECT jsonb_agg(CASE WHEN e->>'outcome'='positive' THEN e||jsonb_build_object('outcome','held') ELSE e END ORDER BY ord)
-    INTO changed FROM jsonb_array_elements(initial->'objects') WITH ORDINALITY v(e,ord);
-   facet:=jsonb_set(initial,'{objects}',changed);
-   SELECT coalesce(jsonb_agg(e ORDER BY ord),'[]') INTO changed FROM jsonb_array_elements(initial->'responses') WITH ORDINALITY v(e,ord) WHERE e->>'ercCode'<>'100';
-   facet:=jsonb_set(facet,'{responses}',changed);
+$new$);
+  v_new := replace(v_new, $old$   OR effect->>'effectKind' IS DISTINCT FROM expected_kind OR effect->>'sourcePayloadHash' IS DISTINCT FROM binding.payload_sha256
+$old$, $new$   OR(effect->>'effectKind' IS DISTINCT FROM expected_kind AND NOT(m.message_code='Z04' AND effect->>'effectKind' IS NOT DISTINCT FROM 'supply_reception')) OR effect->>'sourcePayloadHash' IS DISTINCT FROM binding.payload_sha256
+$new$);
+  v_new := replace(v_new, $old$   'objectAssessmentId',NULL,'effectReceiptId',effect->'receiptId','effectFactsHash',effect->'effectFactsHash','appliedAt',effect->'appliedAt','effectKind',expected_kind));
+$old$, $new$   'objectAssessmentId',NULL,'effectReceiptId',effect->'receiptId','effectFactsHash',effect->'effectFactsHash','appliedAt',effect->'appliedAt','effectKind',effect->'effectKind'));
+$new$);
+  IF md5(v_new) <> 'bc1af868f80d064d8dbb6cb7d3489d4d' THEN RAISE EXCEPTION 'supply_reception_patch_failed'; END IF;
+  EXECUTE replace(pg_catalog.pg_get_functiondef(v_oid), v_old, v_new);
+  IF (SELECT p.prosrc FROM pg_catalog.pg_proc p WHERE p.oid = v_oid) IS DISTINCT FROM v_new THEN
+    RAISE EXCEPTION 'supply_reception_patch_failed';
   END IF;
-  SELECT count(*) INTO own_count FROM jsonb_array_elements(initial->'objects')e WHERE e->'lineIndex'=to_jsonb(first_line);
-  SELECT e INTO planned FROM jsonb_array_elements(initial->'objects')e WHERE e->'lineIndex'=to_jsonb(first_line);
-  IF own_count<>1 OR first_line IS NULL OR planned->>'outcome'='negative' OR nullif(planned->>'li','') IS NULL
-   OR planned->'id' IS DISTINCT FROM scope->'objectId' OR planned->'registerLineIndices' IS DISTINCT FROM indices
-   OR NOT EXISTS(SELECT FROM jsonb_array_elements(facet->'objects')e WHERE e-'outcome'=planned-'outcome' AND e->>'outcome'<>'negative')
-   OR EXISTS(SELECT FROM jsonb_array_elements(owned)e WHERE e->'lineIndex'=to_jsonb(first_line))
-   OR(requested IS NOT NULL AND NOT(first_line=ANY(requested))) THEN RAISE EXCEPTION 'prodat_domain_response_own_plan_unavailable';END IF;
-  owned:=owned||jsonb_build_array(jsonb_build_object('lineIndex',first_line,'canonicalAssessmentId',effect->'canonicalAssessmentId',
-   'objectAssessmentId',NULL,'effectReceiptId',effect->'receiptId','effectFactsHash',effect->'effectFactsHash','appliedAt',effect->'appliedAt','effectKind',effect->'effectKind'));
-  SELECT jsonb_agg(CASE WHEN e->'lineIndex'=to_jsonb(first_line) THEN e||jsonb_build_object('outcome','positive') ELSE e END ORDER BY ord) INTO changed FROM jsonb_array_elements(facet->'objects') WITH ORDINALITY v(e,ord);
-  facet:=jsonb_set(facet,'{objects}',changed);
-  SELECT coalesce(jsonb_agg(e ORDER BY ord),'[]') INTO changed FROM jsonb_array_elements(facet->'responses') WITH ORDINALITY v(e,ord) WHERE e->'lineIndex' IS DISTINCT FROM to_jsonb(first_line);
-  facet:=jsonb_set(facet,'{responses}',changed||jsonb_build_array(jsonb_build_object('scope','object','lineIndex',first_line,'ercCode','100','fieldCode',NULL,'text',positive_text,'id',planned->'id','li',planned->'li')));
- END LOOP;
- IF requested IS NOT NULL AND cardinality(requested)<>jsonb_array_length(owned) THEN RAISE EXCEPTION 'prodat_domain_response_own_effect_unavailable';END IF;
- RETURN facet||jsonb_build_object('effectScopes',owned);
-END $_$;
+END
+$patch$;
 
 CREATE OR REPLACE FUNCTION public.ediel_require_prodat_bilateral_positive_source_v1(p_company_id uuid, p_source_message_id uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER

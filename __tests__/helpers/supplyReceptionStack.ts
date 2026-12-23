@@ -2,6 +2,7 @@
 // migreringarna och tre bolag (Gridex egen elhandel och två uppdragsbolag) med var sitt Ediel-id.
 // Det riktiga inkommande flödet körs mot stacken. Inget sänds: provet ersätter nodemailer.
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { characteristic, line, qty, type Parts } from '../fixtures/prodat-register'
 import { createFullCanonicalDatabase } from './fullCanonicalSchemaDatabase'
@@ -54,6 +55,8 @@ export async function startSupplyReceptionStack(migration: (db: PGlite) => Promi
   const db = await createFullCanonicalDatabase()
   await prepareServiceRole(db)
   await migration(db)
+  // Regelutgåvans rader ingår inte i schemaexporten. Svarstiden läses därifrån.
+  await db.exec(readFileSync('supabase/migrations/20261223700300_ediel_rule_edition_z13s_repeat.sql', 'utf8'))
   await insertMigrationReferenceRows(db, ['public.ediel_rule_packs', 'public.ediel_rule_pack_sources', 'gridex_ediel_readiness.source_editions',
     'gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog', 'gridex_ediel_transport.technical_expectation_editions',
     'gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions'])
