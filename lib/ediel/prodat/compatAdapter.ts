@@ -44,6 +44,7 @@ import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { resolveCanonicalTenantEdielIdentity } from '@/lib/ediel/tenant/tenantEdielIdentity'
 import { getCustomerExportContext, requireContextCompanyId, type CustomerExportContext } from '@/lib/cis/db-shared'
 import { resolveSwedishProdatEndUserExport, prodatAddressFactsFromExportContext } from '@/lib/ediel/prodat/customerIdentity'
+import { readContractInvoicee } from '@/lib/ediel/production/contractInvoicee'
 import { isProdatCodeSendable } from '@/lib/ediel/prodat/prodatMessageSupportRegistry'
 import {
   PRODAT_CANONICAL_PROFILES,
@@ -485,6 +486,7 @@ function renderProdatSegments(params: {
   legalSenderId: string
   requestedMethodSource: ContractRequestedMethodBasis | null
   brpSource: BrpFieldBasis | null
+  contractInvoicee: Awaited<ReturnType<typeof readContractInvoicee>> | null
   sourceStartDate: string | null
   bilateralPreparation:QualifiedBilateralProdatSwitchPreparation|null
   actorUserId:string
@@ -524,7 +526,7 @@ function renderProdatSegments(params: {
   const portalData={...(savedPortalData??{}),customerId:customer.id,customerIdCodeListQualifier:customer.qualifier,customerIdAgency:customer.agency,customerName:customer.name,customerNameLines:endUser.nameLines,
     customerAddress:addressLines[0],customerAddressLines:addressLines,customerPostalCode:postalCode,customerCity:city,customerCountry:country,
     facilityId:meterPointId,facilityIdAgency:'9',siteAddress:sourceContext.site?.street??null,sitePostalCode:sourceContext.site?.postal_code??null,siteCity:sourceContext.site?.city??null,siteCountry:sourceContext.site?.country??null,
-    dependentConditionFacts:{...(objectValue(savedPortalData?.dependentConditionFacts)??{}),endUserAddressObjects},
+    dependentConditionFacts:{...(objectValue(savedPortalData?.dependentConditionFacts)??{}),endUserAddressObjects,...(params.contractInvoicee?{invoiceeObjects:[params.contractInvoicee.fact]}:{})},
     ...(params.requestedMethodSource?{meteringMethod:params.requestedMethodSource.requestedMethod,balanceResponsibleId:params.brpSource?.brpEdielId??null,agreementStartDateTime:params.sourceStartDate,testCaseOverrides:{...(objectValue(savedPortalData?.testCaseOverrides)??{}),meteringMethod:undefined,balanceResponsibleId:undefined,agreementStartDateTime:undefined}}:{})}
   const customerName=customer.name
   const pointArea = sourceContext.meteringPoint?.grid_area_code
@@ -587,6 +589,7 @@ function renderProdatSegments(params: {
       energyProductId: portalString(portalData, 'energyProductId'),
       powerOfAttorneyReference: portalString(portalData, 'powerOfAttorneyReference'),
       balanceResponsibleId: portalPartyText(portalData, 'balanceResponsibleId'),
+      invoicee: params.contractInvoicee?.invoicee ?? null,
     },
   })
 
@@ -656,6 +659,7 @@ function buildProdatSwitchOutboundDraft(
       ||input.site.id!==sourceContext.site.id||input.meteringPoint.id!==sourceContext.meteringPoint.id)throw new Error('prodat_selected_customer_site_point_scope_mismatch')
 
     let requestedMethodSource:ContractRequestedMethodBasis|null=null
+    let contractInvoicee:Awaited<ReturnType<typeof readContractInvoicee>>|null=null
     let brpSource:BrpFieldBasis|null=null,sourceStartDate:string|null=null
     if(code==='Z03'){
       const storedContractId=input.switchRequest.customer_contract_id??input.switchRequest.contract_id
@@ -673,6 +677,15 @@ function buildProdatSwitchOutboundDraft(
       if(brp.status==='held')throw new Error(heldBasisMessage('prodat_new_agreement_brp_held',brp.missing))
       if(brp.pointId!==basis.pointId||brp.identityAgency!==basis.identityAgency||brp.legalActorId!==basis.legalActorId||brp.legalSenderId!==basis.legalSenderId||brp.legalReceiverId!==basis.legalReceiverId||brp.gridArea!==basis.gridArea)throw new Error('prodat_new_agreement_brp_source_scope_mismatch')
       brpSource=brp
+      // Utan ett val i ärendet är fakturamottagaren den som avtalet faktureras till. Ett sparat val rörs aldrig.
+      const saved=portalSnapshot(input.switchRequest)
+      if(!Object.hasOwn(saved??{},'invoicee')&&objectValue(saved?.dependentConditionFacts)?.invoiceeObjects===undefined){
+        const user=resolveSwedishProdatEndUserExport({customer:sourceContext.customer as unknown as Record<string,unknown>|null,customerLifeEvent:sourceContext.customerLifeEvent,customerMasterdata:sourceContext.customerMasterdata})
+        if(user.identity.agency!=='260'||user.identity.qualifier!=='SE1'&&user.identity.qualifier!=='SE2')throw new Error('prodat_customer_legal_identity_required')
+        contractInvoicee=await readContractInvoicee({companyId:sourceCompanyId,customerId:input.switchRequest.customer_id,contractId,meteringPointId:basis.pointId,identityAgency:basis.identityAgency,
+          endUser:{identity:{id:user.identity.id,qualifier:user.identity.qualifier,agency:'260'},nameParts:user.nameLines??[user.identity.name],streetParts:user.addressLines,postalCode:user.postalCode??'',city:user.city??'',country:user.country},
+          site:{street:sourceContext.site.street,postalCode:sourceContext.site.postal_code,city:sourceContext.site.city,country:sourceContext.site.country}})
+      }
     }
 
     const refs = buildCanonicalOutboundReferences({
@@ -723,7 +736,7 @@ function buildProdatSwitchOutboundDraft(
     const legalSenderId = await resolveSwitchLegalSenderId({ companyId: sourceCompanyId, environment, senderEdielId: input.senderEdielId, requestedMethodSource })
     const prodatRendered = renderProdatSegments({
       legalReceiverCountry: input.legalReceiverCountry,
-      bilateralPreparation,actorUserId:input.actorUserId,environment,sourceContext,legalSenderId,requestedMethodSource,brpSource,sourceStartDate,selectedVersion:messageVersion,applicationReference,
+      bilateralPreparation,actorUserId:input.actorUserId,environment,sourceContext,legalSenderId,requestedMethodSource,brpSource,contractInvoicee,sourceStartDate,selectedVersion:messageVersion,applicationReference,
       code,
       bgmReference: externalReference,
       transactionReference,

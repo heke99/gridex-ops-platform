@@ -110,10 +110,20 @@ function mail(email = 'recipient@example.invalid') {
     EDIEL_SMTP_USER: 'synthetic@example.invalid', EDIEL_SMTP_PASS: 'synthetic-only', EDIEL_EMAIL_PROVIDER: 'strato' })) vi.stubEnv(key, value)
   smtp.mockImplementation(async () => ({ accepted: [email], rejected: [], messageId: randomUUID(), response: '250 synthetic accepted' }))
 }
+type Billing = { street: string; postalCode: string; city: string }
+/** Ett vanligt ärende: ingen har sparat ett val av fakturamottagare, och avtalet har sin faktureringsadress. */
+function withoutChoice(f: Fixture, billing: Partial<Billing>) {
+  sql(`UPDATE public.supplier_switch_requests SET validation_snapshot='{}'::jsonb WHERE id=${literal(f.switchId)} AND company_id=${literal(f.companyId)}`)
+  bill(f, billing)
+}
+function bill(f: Fixture, billing: Partial<Billing>) {
+  sql(`UPDATE public.customer_contracts SET billing_address_same_as_site=false,billing_street=${literal(billing.street ?? '')},billing_postal_code=${literal(billing.postalCode ?? '')},billing_city=${literal(billing.city ?? '')} WHERE id=${literal(f.contractId)} AND company_id=${literal(f.companyId)}`)
+}
 /** Ett leverantörsbyte vars Z03 bygger på en registrerad och godkänd uppgift som går att återkalla. */
-async function switchWithApprovedSource() {
+async function switchWithApprovedSource(billing?: Billing) {
   mail()
   const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, requestedStartDate: futureNativeSupplyDate(20), provider: mail })
+  if (billing) withoutChoice(f, billing)
   const people = await handlers(f)
   const source = await people.archive('Testgatan 1')
   expect(await people.approve(people.reviewer, source)).toBe('authorized')
@@ -165,6 +175,62 @@ const switchState = (c: Awaited<ReturnType<typeof switchWithApprovedSource>>) =>
   'outbox',(SELECT jsonb_agg(to_jsonb(o) ORDER BY o.created_at,o.id) FROM public.ediel_outbox o WHERE company_id=${literal(c.f.companyId)}),
   'requests',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.created_at,r.id) FROM public.outbound_requests r WHERE source_id=${literal(c.f.switchId)}))`)
 
+const parties = (raw: string | null, role: string) => (raw ?? '').split("'").filter(segment => segment.startsWith(`NAD+${role}`))
+
+it('ett vanligt ärende utan sparat val: rättad och godkänd adress ger ett nytt Z03, och det gamla avbryts', async () => {
+  const c = await switchWithApprovedSource({ street: 'Testgatan 1', postalCode: '12345', city: 'Teststad' })
+  const first = (await getEdielMessageById(c.queued.id))!
+  expect(first.status).toBe('queued')
+  expect(parties(first.raw_payload, 'UD').join()).toContain('Testgatan 1')
+  // Avtalet faktureras till kundens adress. Då skickas ingen fakturamottagare.
+  expect(parties(first.raw_payload, 'IV')).toEqual([])
+
+  await correct(c)
+  // Avtalets faktureringsadress är nu en annan än kundens, och skickas därför med.
+  expect(await press(c)).toBeNull()
+  const after = switchState(c), replacement = (await getEdielMessageById(after.switch.outbound_z03_message_id))!
+  expect(replacement.id).not.toBe(first.id)
+  expect(replacement).toMatchObject({ company_id: c.f.companyId, environment: 'test', status: 'queued', message_code: 'Z03' })
+  expect(parties(replacement.raw_payload, 'UD').join()).toContain('Rättgatan 2')
+  expect(parties(replacement.raw_payload, 'IV').join()).toContain('Testgatan 1')
+  expect((await getEdielMessageById(first.id))!.status).toBe('cancelled')
+  expect(Object.fromEntries(after.outbox.map(row => [row.ediel_message_id, row.status]))).toEqual({ [first.id]: 'superseded', [replacement.id]: 'queued' })
+  expect(after.requests.map(row => row.status)).toEqual(['cancelled', 'prepared'])
+
+  smtp.mockClear()
+  await expect(c.send(first.id)).rejects.toThrow()
+  expect(smtp).not.toHaveBeenCalled()
+  mail()
+  await c.send(replacement.id)
+  expect((await getEdielMessageById(replacement.id))!.status).toBe('sent')
+})
+
+it('utan fullständig faktureringsadress i avtalet skapas inget Z03, varken första gången eller som ersättning', async () => {
+  const c = await switchWithApprovedSource({ street: 'Testgatan 1', postalCode: '12345', city: 'Teststad' })
+  bill(c.f, { street: 'Testgatan 1' })
+  const before = switchState(c), text = 'Avtalet saknar en fullständig faktureringsadress. Gata, postnummer och ort måste finnas för att Z03 ska kunna skapas.'
+  expect(await press(c)).toEqual({ error: text })
+  expect(switchState(c)).toEqual(before)
+
+  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, requestedStartDate: futureNativeSupplyDate(20), provider: mail })
+  withoutChoice(f, {})
+  await expect(prepareAndQueueEdielZ03({ actorUserId: f.actorUserId, switchRequestId: f.switchId, communicationRouteId: f.routeId, environment: 'test' })).rejects.toThrow(text)
+  expect(sql(`SELECT jsonb_build_object('messages',(SELECT count(*) FROM public.ediel_messages WHERE switch_request_id=${literal(f.switchId)}),'requests',(SELECT count(*) FROM public.outbound_requests WHERE source_id=${literal(f.switchId)}))`)).toEqual({ messages: 0, requests: 0 })
+})
+
+it('två samtidiga klick på Förbered Z03 ger ett nytt Z03', async () => {
+  const c = await switchWithApprovedSource({ street: 'Testgatan 1', postalCode: '12345', city: 'Teststad' })
+  await correct(c)
+  const answers = await Promise.all([press(c), press(c)])
+  expect(answers.filter(answer => answer === null)).toHaveLength(1)
+  const after = switchState(c), replacement = after.switch.outbound_z03_message_id
+  expect(replacement).not.toBe(c.queued.id)
+  expect(after.outbox.filter(row => row.status === 'queued').map(row => row.ediel_message_id)).toEqual([replacement])
+  expect(after.requests.filter(row => row.status === 'prepared')).toHaveLength(1)
+  expect(after.requests.every(row => ['prepared', 'cancelled'].includes(row.status))).toBe(true)
+  expect((after.messages as { status: string }[]).filter(row => row.status !== 'cancelled')).toHaveLength(1)
+})
+
 it('Förbered Z03 med stoppat underlag lämnar det köade orört, och ett godkänt försök ger ett nytt Z03 som köas och sänds', async () => {
   const c = await switchWithApprovedSource()
   const before = switchState(c)
@@ -174,10 +240,16 @@ it('Förbered Z03 med stoppat underlag lämnar det köade orört, och ett godkä
   expect((await press(c))?.error).toContain('Kunduppgifterna ur avtalet är återkallade.')
   expect(switchState(c)).toEqual(before)
 
+  // Ärendets valda fakturamottagare bär kundens gamla adress. Den gissas aldrig om, och det köade Z03:t ligger kvar.
   await correct(c)
+  expect(await press(c)).toEqual({ error: 'Z03 kunde inte skapas. Ärendets uppgift om fakturamottagare stämmer inte med de godkända kunduppgifterna.' })
+  expect(switchState(c)).toEqual(before)
+
+  // Ett nytt val för den rättade adressen. Provet skriver valet direkt i ärendet.
+  sql(`UPDATE public.supplier_switch_requests SET validation_snapshot=replace(validation_snapshot::text,'Testgatan 1','Rättgatan 2')::jsonb WHERE id=${literal(c.f.switchId)} AND company_id=${literal(c.f.companyId)}`)
   const logged = vi.spyOn(console, 'error')
   const replaced = await press(c)
-  expect(replaced, JSON.stringify(logged.mock.calls)).toBeNull()
+  expect(replaced, `${replaced?.error} ${JSON.stringify(logged.mock.calls)}`).toBeNull()
   logged.mockRestore()
   const after = switchState(c), replacement = after.switch.outbound_z03_message_id
   expect(replacement).not.toBe(c.queued.id)
@@ -186,11 +258,12 @@ it('Förbered Z03 med stoppat underlag lämnar det köade orört, och ett godkä
   expect(queued).toMatchObject({ company_id: c.f.companyId, environment: 'test', status: 'queued', message_code: 'Z03' })
   expect(queued.raw_payload).toContain('Rättgatan 2')
   expect(Object.fromEntries(after.outbox.map(row => [row.ediel_message_id, row.status]))).toEqual({ [c.queued.id]: 'superseded', [replacement]: 'queued' })
-  expect(after.requests.map(row => row.status)).toEqual(['cancelled', 'queued'])
+  expect(after.requests.map(row => row.status)).toEqual(['cancelled', 'prepared'])
 
   smtp.mockClear()
   await expect(c.send(c.queued.id)).rejects.toThrow()
   expect(smtp).not.toHaveBeenCalled()
+  mail()
   await c.send(replacement)
   expect(smtp).toHaveBeenCalledOnce()
   expect((await getEdielMessageById(replacement))!.status).toBe('sent')

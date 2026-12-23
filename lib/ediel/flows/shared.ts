@@ -128,6 +128,8 @@ export async function findOrCreateSwitchOutbound(params: {
   failOnMissingEnvironment?: boolean
   /** Prövas bara när ett nytt utskick ska skapas, innan något skrivs eller ett äldre försök avbryts. */
   beforeCreate?: () => Promise<void>
+  /** Det köade försöket ligger kvar tills det nya meddelandet är klart. Utskicket väntar så länge. */
+  replacesQueued?: boolean
 }) {
   if (!params.forceCreateNewAttempt) {
     const existing = await findOpenOutboundBySource({
@@ -147,7 +149,7 @@ export async function findOrCreateSwitchOutbound(params: {
     }
   }
   await params.beforeCreate?.()
-  if (params.forceCreateNewAttempt) {
+  if (params.forceCreateNewAttempt && !params.replacesQueued) {
     const environment = normalizeEdielEnvironment(params.environment)
     if (!environment) throw new Error('switch_outbound_owned_operation_required')
     await cancelSupplierSwitchOutboundAttemptsForReplacement({
@@ -171,7 +173,8 @@ export async function findOrCreateSwitchOutbound(params: {
     sourceId: params.switchRequestId,
     operationId: params.switchRequestId,
     externalReference: params.externalReference,
-    replaceOpenSupplierSwitchAttempt: Boolean(params.forceCreateNewAttempt),
+    replaceOpenSupplierSwitchAttempt: Boolean(params.forceCreateNewAttempt) && !params.replacesQueued,
+    awaitsReplacement: params.replacesQueued,
     authorizationDocumentId: (params.payload?.authorization_document_id as string | null | undefined) ?? null,
     payload: params.payload,
     environment: params.environment ?? null,
