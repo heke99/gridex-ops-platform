@@ -1,17 +1,23 @@
 {
- "sha": "8f5e45bed52e864e27a04706edb370a1eda425e2",
+ "sha": "9b382038b2fabd558f8e7236e0ddfd2f99f6597b",
  "shards": 2,
  "typecheck": true,
  "files": [
-  "__tests__/r4456-interchange-file-check.test.ts"
+  "__tests__/ediel-at-z02l-z02lk-supplier-profile.test.ts",
+  "__tests__/ediel-canonical-ack.test.ts",
+  "__tests__/ediel-db01-current-write-api-observation.test.ts",
+  "__tests__/ediel-db01-native-source-basis.test.ts",
+  "__tests__/ediel-e2e-08-fullmakt-identitet.test.ts",
+  "__tests__/ediel-prodat-grey-fields.test.ts",
+  "__tests__/ediel-prodat-z04-persisted-ack.test.ts",
+  "__tests__/ediel-received-z02-end-user-address-context.test.ts",
+  "__tests__/ediel-received-z02-end-user-address-runtime.test.ts",
+  "__tests__/ediel-s1e-identity-sql-twin-sql.test.ts",
+  "__tests__/ediel-z02-held-history-producer.test.ts",
+  "__tests__/r4456-inbound-aperak-27-whole-message.test.ts",
+  "__tests__/r4456-z02-end-user-country-sql.test.ts"
  ],
  "native": [
-  "scripts/ediel-cancellation-public-birth-native.test.ts",
-  "scripts/ediel-correction-context-native.test.ts",
-  "scripts/ediel-mail-ack-order-native.test.ts",
-  "scripts/ediel-mail-poller-native.test.ts",
-  "scripts/ediel-outbound-ack-replay-native.test.ts",
-  "scripts/ediel-sc014-technical-intake-native.test.ts",
-  "scripts/ediel-tr09-production-family-native.test.ts"
+  "scripts/ediel-at-z02-supplier-native.test.ts"
  ]
 }
