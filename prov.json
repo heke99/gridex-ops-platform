@@ -1,9 +1,17 @@
 {
- "sha": "fe30cbb1ee3a5ccdc9b19425aa84e76d67ba6f15",
+ "sha": "8f5e45bed52e864e27a04706edb370a1eda425e2",
  "shards": 2,
  "typecheck": true,
- "files": [],
+ "files": [
+  "__tests__/r4456-interchange-file-check.test.ts"
+ ],
  "native": [
-  "scripts/ediel-z05-rejected-sequence-mail-native.test.ts"
+  "scripts/ediel-cancellation-public-birth-native.test.ts",
+  "scripts/ediel-correction-context-native.test.ts",
+  "scripts/ediel-mail-ack-order-native.test.ts",
+  "scripts/ediel-mail-poller-native.test.ts",
+  "scripts/ediel-outbound-ack-replay-native.test.ts",
+  "scripts/ediel-sc014-technical-intake-native.test.ts",
+  "scripts/ediel-tr09-production-family-native.test.ts"
  ]
 }
