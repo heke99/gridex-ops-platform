@@ -1,6 +1,7 @@
 // Prövar underlaget för Z03 innan ett utskick skapas. Annars blir ett tomt utskick kvar när underlaget
 // saknas, och ärendet ser köat ut fast inget meddelande finns. Meddelandet prövar samma underlag igen.
 import { getCustomerExportContext } from '@/lib/cis/db-shared'
+import { traceApiError } from '@/lib/http/apiError'
 import { supabaseService } from '@/lib/supabase/service'
 import { prodatDate203, prodatMarketMinuteToUtc } from '@/lib/ediel/prodat/render/dates'
 import { prepareQualifiedBrpSource } from './brpFieldSource'
@@ -22,15 +23,42 @@ export async function assertSwitchBasisAvailable(input: {
   if (brp.status === 'held') throw new Error(heldBasisMessage('prodat_new_agreement_brp_held', brp.missing))
 }
 
-/**
- * Avbryter ärendets köade Z03 i den valda miljön, om det inte har börjat skickas, och gör ärendet fritt för ett nytt.
- * Har sändningen börjat, eller finns ärendets Z03 i den andra miljön, stoppas det nya försöket med ett skäl.
- */
-export async function releaseUnsentZ03(input: { companyId: string; switchRequestId: string; environment: 'test' | 'production'; actorUserId: string }): Promise<'none' | 'released'> {
-  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: string, args: Record<string, unknown>) => PromiseLike<{ data: { status?: string; reason?: string } | null; error: unknown }>
-  const { data, error } = await rpc('ediel_release_unsent_switch_z03_v1', { p_company_id: input.companyId, p_switch_id: input.switchRequestId, p_environment: input.environment, p_actor_user_id: input.actorUserId })
+type Replacement = { companyId: string; switchRequestId: string; environment: 'test' | 'production'; actorUserId: string }
+export type Z03Replacement = { replacesMessageId: string | null }
+type ReplacementResult = Record<string, unknown> | null
+
+async function replaceUnsentZ03(input: Replacement, draft: Record<string, unknown>): Promise<ReplacementResult> {
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: string, args: Record<string, unknown>) => PromiseLike<{ data: ReplacementResult; error: unknown }>
+  const { data, error } = await rpc('ediel_replace_unsent_switch_z03_v1', { p_company_id: input.companyId, p_switch_id: input.switchRequestId, p_environment: input.environment, p_actor_user_id: input.actorUserId, ...draft })
   if (error) throw error
   if (data?.status === 'kept') throw new Error(heldBasisMessage('switch_z03_replacement_held', [`switch_z03_${data.reason}`]))
-  if (data?.status !== 'none' && data?.status !== 'released') throw new Error('switch_z03_release_unconfirmed')
-  return data.status
+  return data
+}
+
+/**
+ * Prövar om ärendets köade Z03 i den valda miljön går att ersätta. Ingenting ändras.
+ * Null betyder att ärendet inte har något Z03 att ersätta. Har sändningen börjat, eller finns ärendets Z03 i den andra miljön, stoppas det nya försöket med ett skäl.
+ */
+export async function checkUnsentZ03(input: Replacement): Promise<Z03Replacement | null> {
+  const data = await replaceUnsentZ03(input, {})
+  if (data?.status === 'none') return null
+  const current = data?.replacesMessageId
+  if (data?.status !== 'released' || (current !== null && typeof current !== 'string')) throw new Error('switch_z03_release_unconfirmed')
+  return { replacesMessageId: current }
+}
+
+/** Byter det köade Z03:t mot det sparade utkastet i ett steg. Går det inte ligger det gamla kvar köat. Svaret är köns eget. */
+export async function swapUnsentZ03(input: Replacement & Z03Replacement & { messageId: string; payloadHash: string }): Promise<Record<string, unknown>> {
+  const data = await replaceUnsentZ03(input, { p_message_id: input.messageId, p_expected_payload_hash: input.payloadHash, p_replaces_message_id: input.replacesMessageId })
+  if (data?.status !== 'queued' || data.messageId !== input.messageId) throw new Error('switch_z03_replacement_unconfirmed')
+  return data
+}
+
+/** Tar undan ett utkast som inte ersatte det köade. Det gamla Z03:t rörs inte. */
+export async function discardZ03Draft(input: Replacement & { outboundRequestId: string }): Promise<void> {
+  const failure_reason = 'Det nya försöket stoppades innan det ersatte det köade Z03:t.'
+  for (const [table, key, status] of [['ediel_messages', 'outbound_request_id', 'draft'], ['outbound_requests', 'id', 'waiting_attention']] as const) {
+    const { error } = await supabaseService.from(table).update({ status: 'cancelled', failure_reason, updated_by: input.actorUserId }).eq('company_id', input.companyId).eq(key, input.outboundRequestId).eq('status', status)
+    if (error) traceApiError('switch_z03_draft_discard', error)
+  }
 }

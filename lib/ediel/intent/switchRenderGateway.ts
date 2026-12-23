@@ -11,6 +11,7 @@ import {getEdielMessageById} from '@/lib/ediel/db'
 import {getEdielMessageIntentById,evaluateIntentValidation,updateIntentLifecycle} from './intentEngine'
 import {finalizeOutboundDraft} from '@/lib/ediel/flows/shared'
 import {supabaseService} from '@/lib/supabase/service'
+import {swapUnsentZ03,type Z03Replacement} from '@/lib/ediel/production/switchBasisPreflight'
 import type {DecisionBackedOutboundContext} from '@/lib/ediel/flows/routeDecisionContext'
 
 function assertSwitchWire(raw:string,registry:SourceQualifiedRegistryDispatch|null) {
@@ -31,11 +32,49 @@ function assertSwitchWire(raw:string,registry:SourceQualifiedRegistryDispatch|nu
  }
 }
 
+type SwitchSource=Parameters<typeof buildProdatZ03FromSwitch>[0]
+type SwitchRegistryScope={companyId:string;environment:string;applicationReference:string;routeProfileId:string;receiverEdielId:string|null;receiverSubaddress?:string|null}
+
+async function resolveSwitchRegistry(input:{scope:SwitchRegistryScope;routeContext:DecisionBackedOutboundContext;source:SwitchSource}):Promise<SourceQualifiedRegistryDispatch|null>{
+ const {scope}=input,request=input.source.switchRequest
+ // Resolve once for this attempt. Both a new draft and the stored immutable
+ // original must name the same legal actor, even behind a transport agent.
+ let registry:SourceQualifiedRegistryDispatch|null=null
+ if(scope.environment==='production'){
+  const owner=input.source.gridOwner
+  const route=input.routeContext
+  if(!owner||owner.id!==request.grid_owner_id||(owner.company_id!==null&&owner.company_id!==scope.companyId)
+     ||route.companyId!==scope.companyId||route.applicationReference!==scope.applicationReference
+     ||input.source.environment!=='production')throw new Error('switch_registry_receiver_mismatch')
+  registry=await requireRegistryDispatchSource({companyId:scope.companyId,communicationRouteId:route.route.id,
+   routeProfileId:scope.routeProfileId,environment:scope.environment,messageFamily:'PRODAT',applicationReference:scope.applicationReference})
+  if(registry.companyId!==scope.companyId||registry.communicationRouteId!==route.route.id||registry.routeProfileId!==scope.routeProfileId
+     ||registry.market!=='EL'||registry.wire.family!=='PRODAT'||registry.wire.environment!==scope.environment
+     ||registry.actorId!==owner.platform_market_actor_id||registry.wire.actorId!==registry.actorId
+     ||registry.legalEdielId!==registry.wire.partyId||registry.selectedApplicationReference!==scope.applicationReference
+     ||registry.wire.interchangePartyId!==scope.receiverEdielId||registry.wire.subaddress!==(scope.receiverSubaddress??null)
+     ||(owner.ediel_id!==registry.legalEdielId&&owner.ediel_id!==scope.receiverEdielId)){
+   throw new Error('switch_registry_receiver_mismatch')
+  }
+ }
+ return registry
+}
+
+/** Skriver meddelandet utan att spara det. Stoppas det här har inget avbrutits eller skapats. */
+export async function assertSwitchRenders(input:{routeContext:DecisionBackedOutboundContext;source:SwitchSource}):Promise<void>{
+ const {routeContext,source}=input
+ const registry=await resolveSwitchRegistry({...input,scope:{companyId:source.switchRequest.company_id??'',environment:routeContext.environment,applicationReference:routeContext.applicationReference??'',
+  routeProfileId:routeContext.routeDecision.edielRouteProfileId??'',receiverEdielId:routeContext.receiverEdielId,receiverSubaddress:routeContext.receiverSubAddress??null}})
+ const draft=await buildProdatZ03FromSwitch({...source,legalReceiverCountry:registry?.countryCode})
+ if(!draft.rawPayload?.trim())throw new Error('switch_draft_payload_required')
+ assertSwitchWire(draft.rawPayload,registry)
+}
+
 /**
  * Normal switch business operations supply their source facts and an intent.
  * Only this gateway renders, binds the actual original, then queues it. */
 export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUserId:string;outboundRequestId:string;
- routeContext:DecisionBackedOutboundContext;source:Parameters<typeof buildProdatZ03FromSwitch>[0]}){
+ routeContext:DecisionBackedOutboundContext;source:SwitchSource;replacement?:Z03Replacement|null}){
  const intent=await getEdielMessageIntentById(input.intentId)
  if(!intent||!intent.companyId?.trim()||intent.validationStatus!=='validated'||!evaluateIntentValidation(intent).ok
   ||intent.companyId!==input.source.switchRequest.company_id||intent.messageFamily!=='PRODAT'||intent.messageCode!=='Z03'
@@ -51,26 +90,7 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
   ||[request.prodat_reason,intent.payload.reasonForTransaction].some(value=>String(value??'').trim().toUpperCase()==='Z25')){
   throw new Error('AV05 är inte aktiverad för Z03H.')
  }
- // Resolve once for this attempt. Both a new draft and the stored immutable
- // original must name the same legal actor, even behind a transport agent.
- let registry:SourceQualifiedRegistryDispatch|null=null
- if(intent.environment==='production'){
-  const owner=input.source.gridOwner
-  const route=input.routeContext
-  if(!owner||owner.id!==request.grid_owner_id||(owner.company_id!==null&&owner.company_id!==intent.companyId)
-     ||route.companyId!==intent.companyId||route.applicationReference!==intent.applicationReference
-     ||input.source.environment!=='production')throw new Error('switch_registry_receiver_mismatch')
-  registry=await requireRegistryDispatchSource({companyId:intent.companyId,communicationRouteId:route.route.id,
-   routeProfileId:intent.routeProfileId,environment:intent.environment,messageFamily:'PRODAT',applicationReference:intent.applicationReference})
-  if(registry.companyId!==intent.companyId||registry.communicationRouteId!==route.route.id||registry.routeProfileId!==intent.routeProfileId
-     ||registry.market!=='EL'||registry.wire.family!=='PRODAT'||registry.wire.environment!==intent.environment
-     ||registry.actorId!==owner.platform_market_actor_id||registry.wire.actorId!==registry.actorId
-     ||registry.legalEdielId!==registry.wire.partyId||registry.selectedApplicationReference!==intent.applicationReference
-     ||registry.wire.interchangePartyId!==intent.receiverEdielId||registry.wire.subaddress!==(intent.receiverSubaddress??null)
-     ||(owner.ediel_id!==registry.legalEdielId&&owner.ediel_id!==intent.receiverEdielId)){
-   throw new Error('switch_registry_receiver_mismatch')
-  }
- }
+ const registry=await resolveSwitchRegistry({...input,scope:{...intent,companyId:intent.companyId}})
  const scope={companyId:intent.companyId}
  let message=intent.edielMessageId?await getEdielMessageById(intent.edielMessageId,scope):null
  if(intent.edielMessageId!=null&&(!message||message.id!==intent.edielMessageId||message.environment!==intent.environment)){
@@ -102,18 +122,23 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
   ||createHash('sha256').update(message.raw_payload,'utf8').digest('hex')!==originalHash)throw new Error('switch_original_immutable_payload_required')
  assertSwitchWire(message.raw_payload,registry)
  const wasDraft=message.status==='draft'
- if(wasDraft){
+ let outcome:Record<string,unknown>|null=null
+ if(wasDraft&&input.replacement){
+  outcome=await swapUnsentZ03({...input.replacement,companyId:intent.companyId,switchRequestId:input.source.switchRequest.id,environment:input.routeContext.environment,actorUserId:input.actorUserId,messageId:message.id,payloadHash:originalHash})
+ }else if(wasDraft){
   const {data,error}=await supabaseService.rpc('ediel_bind_switch_original_v1',{p_company_id:intent.companyId,p_switch_id:input.source.switchRequest.id,p_message_id:message.id,p_actor_user_id:input.actorUserId})
   if(error)throw error
   if(!data||data.status!=='bound'||data.messageId!==message.id)throw new Error('switch_original_native_binding_required')
  }
+ if(!outcome){
  // This installed generated RPC owns all four queue projections and both
  // native history lanes. It never grants provider entry or delivery authority.
  const {data,error}=await supabaseService.rpc('gridex_enqueue_normal_supplier_switch_v1',{
   p_company_id:intent.companyId,p_switch_id:input.source.switchRequest.id,p_intent_id:intent.id,p_message_id:message.id,
   p_outbound_request_id:input.outboundRequestId,p_actor_user_id:input.actorUserId,p_expected_payload_hash:originalHash})
  if(error)throw error
- const outcome=data&&typeof data==='object'&&!Array.isArray(data)?data:null
+ outcome=data&&typeof data==='object'&&!Array.isArray(data)?data:null
+ }
  const outboxId=outcome?.outboxId
  if(!outcome||typeof outcome.status!=='string'||!['queued','in_progress','accepted'].includes(outcome.status)||outcome.messageId!==message.id
   ||outcome.authorizesProviderEntry!==false||outcome.deliveryProven!==false

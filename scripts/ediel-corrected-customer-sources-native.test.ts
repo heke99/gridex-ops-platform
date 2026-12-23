@@ -174,10 +174,16 @@ it('Förbered Z03 med stoppat underlag lämnar det köade orört, och ett godkä
   expect((await press(c))?.error).toContain('Kunduppgifterna ur avtalet är återkallade.')
   expect(switchState(c)).toEqual(before)
 
+  // Ärendets valda fakturamottagare bär kundens gamla adress. Den gissas aldrig om, och det köade Z03:t ligger kvar.
   await correct(c)
+  expect(await press(c)).toEqual({ error: 'Z03 kunde inte skapas. Ärendets uppgift om fakturamottagare stämmer inte med de godkända kunduppgifterna.' })
+  expect(switchState(c)).toEqual(before)
+
+  // Ett nytt val för den rättade adressen. Provet skriver valet direkt i ärendet.
+  sql(`UPDATE public.supplier_switch_requests SET validation_snapshot=replace(validation_snapshot::text,'Testgatan 1','Rättgatan 2')::jsonb WHERE id=${literal(c.f.switchId)} AND company_id=${literal(c.f.companyId)}`)
   const logged = vi.spyOn(console, 'error')
   const replaced = await press(c)
-  expect(replaced, JSON.stringify(logged.mock.calls)).toBeNull()
+  expect(replaced, `${replaced?.error} ${JSON.stringify(logged.mock.calls)}`).toBeNull()
   logged.mockRestore()
   const after = switchState(c), replacement = after.switch.outbound_z03_message_id
   expect(replacement).not.toBe(c.queued.id)
@@ -186,11 +192,12 @@ it('Förbered Z03 med stoppat underlag lämnar det köade orört, och ett godkä
   expect(queued).toMatchObject({ company_id: c.f.companyId, environment: 'test', status: 'queued', message_code: 'Z03' })
   expect(queued.raw_payload).toContain('Rättgatan 2')
   expect(Object.fromEntries(after.outbox.map(row => [row.ediel_message_id, row.status]))).toEqual({ [c.queued.id]: 'superseded', [replacement]: 'queued' })
-  expect(after.requests.map(row => row.status)).toEqual(['cancelled', 'queued'])
+  expect(after.requests.map(row => row.status)).toEqual(['cancelled', 'prepared'])
 
   smtp.mockClear()
   await expect(c.send(c.queued.id)).rejects.toThrow()
   expect(smtp).not.toHaveBeenCalled()
+  mail()
   await c.send(replacement)
   expect(smtp).toHaveBeenCalledOnce()
   expect((await getEdielMessageById(replacement))!.status).toBe('sent')

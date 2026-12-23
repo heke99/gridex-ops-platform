@@ -637,6 +637,6 @@
     "20261226800000_switch_t24_from_messages.sql": "4776df86ff595c9fec51a73af275bd56636d4d19119241ebcab690165fba8192",
     "20261227100000_supplier_termination_same_day.sql": "3040536a3c6426c53cd2590b8f0f81aead7155fedfa85fefc2d5931d942a5178",
     "20261227600000_complaint_block_same_instant.sql": "984c5c5641582b2fd2263bc6ba08a46cd87c897f506b00b8970cd49b0ba9cc73",
-    "20261230000000_correct_customer_sources.sql": "dbbad91d40c3b7bcb6a3d4d5968999a69eea1a3ad5e3e0609da743da4308bbe9"
+    "20261230000000_correct_customer_sources.sql": "05fe51929c30cf85d2590b9bc401d0a87a544a7756a4bd0cd7a70235e1ffe20e"
   }
 }
