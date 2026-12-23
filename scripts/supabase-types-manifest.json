@@ -3,7 +3,7 @@
   "generated_at": "2026-12-22T17:52:24.416816+00:00",
   "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 51127144195",
   "sha256": "ea71cc8a740d2c8aa801b1784f39d5b0346198caa8b731370e2d22b04e1e2c4a",
-  "latest_migration": "20261223920100_inert_client_policy_cleanup.sql",
+  "latest_migration": "20261226500000_corrected_underlay_exits.sql",
   "latest_migration_schema_effect": "Ediel R44.3 combined delivery (20261222100000 to 20261223920100): S-mode request ledger and retention, disconnection reviews, switch T24 evidence, metering report times, last-resort supply cases, rule and deadline reviews, producer mandates, certificate renewal cases, held packaging CONTRL releases, protected customer register with row policies, alarm mail, billing underlay corrections and production NOT NULL alignment; 20261223910000 itself grants company admin permissions to the owner role as rows only; 20261223920000 lets ediel_messages.message_standard hold email for mail that cannot be read; 20261223920100 drops 90 client policies on tables where no client role has any privilege left.",
   "composition_capture_pending": false,
   "capture": {
