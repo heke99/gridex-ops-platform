@@ -32,6 +32,7 @@ import {
   stringOrNull,
 } from './utiltsDataRequest.part-1'
 import type { PolledE66RequestScope } from '@/lib/inbound-mail/e66RequestRetry'
+import { noteUtiltsNotSaved } from './utiltsNotSaved'
 import { processInboundUtiltsMessage as processActualMeteringUtiltsMessage } from './utiltsDataRequest.part-2'
 import { prepareUtiltsConsumptionContracts } from '@/lib/ediel/utilts/consumptionPreparation'
 
@@ -138,7 +139,7 @@ async function processExplicitNonBillingOutcome(params: {
     runtime: takeInitialUtiltsRuntime({ decision: params.canonicalDecision, message: params.message, policy })
       ?? runUtiltsRuntimeForMessage(params.message, { canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority }),
   })
-  const { runtime, manualReviewReason, productReview } = structuralQualification
+  const { runtime, manualReviewReason, productReview, areaReview } = structuralQualification
   // G2-UTILTS-DOKID-UNIK (läge logg): bara en strukturellt kvalificerad källa läser avsändarens
   // dokument-id-historik i det egna bolaget. Ett återanvänt id mäts som en händelse; kvittensen ändras inte.
   const dokumentIdBedomd = runtime.validation.ok && !structuralQualification.hasInternalReview && !structuralQualification.hasNationalMismatch
@@ -160,9 +161,10 @@ async function processExplicitNonBillingOutcome(params: {
     messageCode: policy.code,
     runtime,
     policy,
-  }).catch((error: unknown) => {
+  }).catch(async (error: unknown) => {
     // The series was approved before, but that answer could not be read above. The database kept it.
     if (structuralQualification.answersUnread && error instanceof Error && error.message.includes('utilts_committed_transaction_retry_conflict')) return null
+    await noteUtiltsNotSaved({ actorUserId: params.actorUserId, edielMessageId: params.message.id, error })
     throw error
   })
   if (!persisted) {
@@ -336,12 +338,12 @@ async function processExplicitNonBillingOutcome(params: {
 
   await createEdielMessageEvent({
     // SV.05, SV.06. New and simultaneous runs of the same message give the handler one case.
-    ...(productReview ? { eventCompanyId: params.message.company_id ?? '', onceKey: JSON.stringify(productReview) } : {}),
+    ...(productReview || areaReview ? { eventCompanyId: params.message.company_id ?? '', onceKey: [productReview, areaReview].filter(Boolean).map(item => JSON.stringify(item)).join('|') } : {}),
     actorUserId: params.actorUserId,
     edielMessageId: params.message.id,
     eventType: 'validated',
     eventStatus: hasS02Warning || !runtime.validation.ok || internalReviewRequired ? 'warning' : 'success',
-    message: manualReviewReason ? ackPlan.reason : bilateralReview
+    message: manualReviewReason ? [ackPlan.reason, areaReview?.text].filter(Boolean).join(' ') : areaReview ? areaReview.text : bilateralReview
       ? 'Inbound UTILTS S07 väntar på manuell granskning av bilateral överenskommelse och strukturunderlag.'
       : structuralQualification.hasInternalReview
       ? `Inbound UTILTS ${policy.code} väntar på godkänt strukturunderlag utan mätvärdes- eller faktureringsskrivningar.`

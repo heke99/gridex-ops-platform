@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { expect } from 'vitest'
 import { lit, sql } from './utiltsConsumptionNativeSql'
 import {
-  committedDurableE66WrapperBody, committedMixedE66SealBody, committedPatchedBody, committedPersistenceBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, type PersistenceCatalogReceipt,
+  committedDurableE66WrapperBody, committedMixedE66SealBody, committedPatchedBody, committedPersistenceBody, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, type PersistenceCatalogReceipt,
 } from './utiltsPersistenceCatalog'
 import { createUtiltsPersistenceCatalogFixture, nativeCatalogDiscoverySource, persistenceCatalogBodyPatches, persistenceCatalogOwners, scannerCases } from './utiltsPersistenceCatalogFixture'
 
@@ -80,10 +80,10 @@ export function assertUtiltsConsumptionNativeCatalog() {
     const patch = persistenceCatalogBodyPatches[signature]
     const s01Precision=signature==='gridex_utilts_binding.persist_consumption_before_precision_v1(uuid,text,uuid,text,text,jsonb)'
     const installed = signature === publicEntry ? committedSc046ReturnStateBody(revision, committed)
-      : s01Precision ? committedS01AreaPrecisionBody(revision,committed)
+      : s01Precision ? committedAreaSeriesPrecisionBody(revision,committedS01AreaPrecisionBody(revision,committed))
       : patch ? patch.reduce((base, [patchMigration, block]) => committedPatchedBody(revision, base, patchMigration, block), committed) : committed
     return { signature, migration: signature === publicEntry ? '20261013141048_ediel_sc046_persistence_return_state_cb17b044.sql'
-      : s01Precision ? '20261023201053_ediel_s01_area_aggregate_identity.sql' : patch ? patch[patch.length - 1][0] : migration, ...installed }
+      : s01Precision ? '20261230300000_ediel_settlement_area_series.sql' : patch ? patch[patch.length - 1][0] : migration, ...installed }
   })
   // Cutover moved the complete SC046 body into the private writer. The public
   // wrapper retained its ABI and later gained the SG11 compatibility guard.

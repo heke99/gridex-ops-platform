@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { cleanE30SourceFixture } from './helpers/utiltsConsumptionSourceFixture'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { s01L359AggregateWire } from './helpers/utiltsS01AggregateFixture'
+import { areaMessage, e31Area, s05Area } from '../__tests__/helpers/omradesserieMeddelande'
 import { energyHandoffMessage } from '../__tests__/helpers/utiltsObservationHandoff'
 import { e72PointRequestMessage } from '../__tests__/helpers/utiltsE72PointRequest'
 import { utiltsNativeSourceFixture, utiltsRecountUnt, utiltsTestEnvironmentWire } from '../__tests__/helpers/utiltsNativeSourceFixture'
@@ -102,7 +103,7 @@ async function seed({ matchSentRequest = false, withImapReceipt = false, withDat
       companyId: ids.company, actorUserId: ids.actor, raw, parsed, receivedAt,
     }) : null
     sql(`INSERT INTO public.ediel_messages(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,grid_owner_data_request_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,parsed_payload,message_received_at,execution_context_snapshot,application_reference,sender_ediel_id,receiver_ediel_id,interchange_reference,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot,inbound_email_message_id,mailbox_message_id)
-     SELECT ${lit(id)},${lit(ids.company)},${code === 'S01' ? 'NULL,NULL,NULL,NULL,NULL' : [ids.customer,ids.site,ids.point,ids.grid,linkRequest ? ids.request : null].map(lit).join(',')},${lit(environment)},'inbound','edifact','UTILTS',${lit(code)},'received',${lit(raw)},'{}',${lit(receivedAt)},'{}',${lit(parsed.applicationReference)},${lit(ids.issuer)},${lit(ids.ediel)},${lit(parsed.interchangeReference)},pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile,${lit(mailbox?.inboundEmailMessageId ?? null)},${lit(mailbox?.inboundEmailMessageId ?? null)}
+     SELECT ${lit(id)},${lit(ids.company)},${['S01', 'S05', 'E31'].includes(code) ? 'NULL,NULL,NULL,NULL,NULL' : [ids.customer,ids.site,ids.point,ids.grid,linkRequest ? ids.request : null].map(lit).join(',')},${lit(environment)},'inbound','edifact','UTILTS',${lit(code)},'received',${lit(raw)},'{}',${lit(receivedAt)},'{}',${lit(parsed.applicationReference)},${lit(ids.issuer)},${lit(ids.ediel)},${lit(parsed.interchangeReference)},pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile,${lit(mailbox?.inboundEmailMessageId ?? null)},${lit(mailbox?.inboundEmailMessageId ?? null)}
      FROM public.ediel_message_profiles profile JOIN public.ediel_rule_packs pack ON pack.id=profile.rule_pack_id WHERE profile.message_code=${lit(code)} AND profile.direction IN ('inbound','both') AND profile.is_enabled ORDER BY profile.profile_key LIMIT 1;`)
     if (mailbox) {
       const receipt = await recordInboundReception({ companyId: ids.company, actorUserId: ids.actor, messageId: id, ...mailbox })
@@ -570,6 +571,27 @@ it('native accepted S01 persists only SG5 field 532 and no individual consumptio
   expect((await persistUtiltsTransactionResults(input))[0]).toMatchObject({ seriesId: first[0].seriesId, idempotentReplay: true })
   expect(sql(`SELECT jsonb_build_object('registrationAbsent',registration_date IS NULL,'latest',latest_update_date='2026-06-30T23:20:00Z'::timestamptz,
     'rawLatest',raw_transaction->>'latestUpdateDate','kind',series_kind,'tenant',company_id) FROM public.meter_reading_series WHERE id=${lit(first[0].seriesId)}`)).toEqual(stored)
+})
+it.each(['5031', 'M346Q', 'L917', 'L918'] as const)('native area series %s is stored for the grid area only, and the same on retry', async product => {
+  const f = await seed(), code = product.startsWith('L') ? 'E31' as const : 'S05' as const
+  const source = await f.insertSource(areaMessage(code, 'AREA1', [code === 'S05' ? s05Area('AREA-' + product, product) : e31Area('AREA-' + product, { product: product as 'L917' | 'L918', supplier: f.ids.ediel })]), code, 'test', '2026-11-07T15:10:00Z')
+  const runtime = await recordUtiltsFinalRuntime(source), policy = resolveCanonicalMessagePolicy(source)!
+  expect(runtime.validation.ok, JSON.stringify(runtime.validation.issues)).toBe(true)
+  expect(runtime.transactionDispositions).toMatchObject([{ disposition: 'accepted', responseType: 'positive_aperak' }])
+  const input = { actorUserId: f.ids.actor, companyId: f.ids.company, environment: source.environment, sourceMessageId: source.id, messageCode: code, rawPayload: source.raw_payload!,
+    contracts: await prepareUtiltsConsumptionContracts({ message: source, runtime, policy, matches: [], dataRequest: null,
+      fallback: { customerId: null, siteId: null, meteringPointId: null, gridOwnerId: null }, allowConsumption: false }),
+    transactions: buildUtiltsTransactionPersistencePayload({ messageCode: code, transactions: runtime.facts.transactions, rawPayload: source.raw_payload, dispositions: runtime.transactionDispositions, matches: [] }) }
+  const first = await persistUtiltsTransactionResults(input)
+  expect(first).toMatchObject([{ disposition: 'accepted', persistenceStatus: 'persisted', versionState: 'current' }])
+  const stored = () => sql(`SELECT jsonb_agg(jsonb_build_object('id',id,'tenant',company_id,'area',grid_area_id,'point',metering_point_id,'customer',attributed_customer_id,'current',is_current)) FROM public.meter_reading_series WHERE source_ediel_message_id=${lit(source.id)}`)
+  const before = stored()
+  expect(before).toEqual([{ id: first[0].seriesId, tenant: f.ids.company, area: 'TES', point: null, customer: null, current: true }])
+  await ingestBoundUtiltsMetering({ actorUserId: f.ids.actor, message: source, boundOutcomes: first })
+  await createBoundUtiltsBilling({ actorUserId: f.ids.actor, message: source, boundOutcomes: first, existingBillingUnderlayId: null })
+  expect(effects.meter).not.toHaveBeenCalled(); expect(effects.bill).not.toHaveBeenCalled()
+  expect((await persistUtiltsTransactionResults(input))[0]).toMatchObject({ seriesId: first[0].seriesId, idempotentReplay: true })
+  expect(stored()).toEqual(before)
 })
 it('cross-environment equal legacy identity cannot reuse test consumption authority', async () => {
   const f = await seed(), first = await persistUtiltsTransactionResults(await f.prepare())

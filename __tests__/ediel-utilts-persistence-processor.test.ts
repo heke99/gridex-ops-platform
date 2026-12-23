@@ -297,7 +297,8 @@ it.each([
   ['23-DDK-E31-T', 'DDK', true],
   ['23-DDX-E31-T', 'DDQ', true],
   ['23-DDQ-E31-T', 'DDX', true],
-  ['23-DDX-E31-T', 'DDX', false],
+  // Not E16, but the database cannot store the settlement party's series and stopped the whole message.
+  ['23-DDX-E31-T', 'DDX', 'area'],
   ['23-DDQ-E31-S', 'DDQ', false],
 ] as const)('E16 routes %s with own SG2 %s before persistence and ACK', async (app, role, held) => {
   const message = e31Receipt(app, role)
@@ -308,8 +309,12 @@ it.each([
   const rows = io.rpc.mock.calls.find(([name]) => name === 'gridex_persist_utilts_consumption_v1')?.[1].p_transactions
   const finalized = io.rpc.mock.calls.filter(([name]) => name === 'gridex_finalize_utilts_transaction_ack_v1')
   const acks = io.ack.mock.calls.map(([call]) => [call.ackFamily, call.outcome])
-  expect(result.internalReviewRequired).toBe(held)
-  if (held) {
+  expect(result.internalReviewRequired).toBe(held !== false)
+  if (held === 'area') {
+    expect(rows).toMatchObject([{ transactionId: 'OWN', disposition: 'internal_review', responseType: 'none', issueCodes: ['UTILTS_STRUCTURE_UNAVAILABLE'] }])
+    expect(acks).toEqual([['CONTRL', 'positive']])
+    expect(result.manualReviewReason).toBeUndefined()
+  } else if (held) {
     expect(rows).toMatchObject([{ transactionId: 'OWN', disposition: 'internal_review', responseType: 'none', quantities: [] }])
     expect(acks).toEqual([['CONTRL', 'positive']])
     expect(finalized).toEqual([])
@@ -1253,7 +1258,7 @@ it('records only S05 product and unit diagnostics without a meter or billing wri
   results = [accepted('TEST05')]
   const tx = "IDE+24+TEST05'LOC+239+TES:SVK:260'LIN+++8716867000030:::9'PIA+1+Z04:PC:SVK:260+Z51:PT:SVK:260+Z02:OT:SVK:260+Z54:LOD:SVK:260+Z05:BAP:SVK:260'DTM+324:202607010000202607010015:719'DTM+368:202607010130:203'DTM+354:15:806'STS+7++E44::260'MEA+AAZ++KWH'CCI+++E02::260'CAV+E02::260'SEQ++1'QTY+136:-2'"
   message.raw_payload = recountEdifactUnt((raw.slice(0, raw.indexOf('IDE+24')) + tx + raw.slice(raw.indexOf('UNT+')))
-    .replace('23-DDQ-E66-T', '23-DDQ-S05-S').replace('BGM+E66::260', 'BGM+S05:SVK:260').replace('MKS+23+E02::260', 'MKS+23+E03::260'))
+    .replace('23-DDQ-E66-T', '23-DDQ-S05-S').replace('?+0200:406', '?+0100:406').replace('BGM+E66::260', 'BGM+S05:SVK:260').replace('MKS+23+E02::260', 'MKS+23+E03::260'))
   io.get.mockResolvedValue(declaredTestSource(message))
   const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
   await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })

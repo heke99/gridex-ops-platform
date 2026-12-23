@@ -31,6 +31,7 @@ import { readAndRecordDurableReceivedSources } from '@/lib/ediel/utilts/received
 import { matUtiltsDokumentIdUnik } from '@/lib/ediel/utilts/dokumentIdHistorik'
 import { recordRuntimeRuleLog } from '@/lib/ediel/measurement/loggMatning'
 import { utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
+import { noteUtiltsNotSaved } from './utiltsNotSaved'
 import { createEdielMessageEvent, getEdielMessageById, linkEdielMessage, updateEdielMessageStatus } from '@/lib/ediel/db'
 
 import { ensureActorUserId } from '@/lib/ediel/flows/shared'
@@ -200,7 +201,11 @@ type ProcessInboundUtiltsParams = Parameters<typeof processInboundUtiltsMessageO
  * (readUtiltsFinalDecision), so callers read it instead of evaluating again. */
 export async function processInboundUtiltsMessage(params: ProcessInboundUtiltsParams): Promise<UtiltsProcessResult> {
   const finalDecision: FinalDecisionSink = {}
-  return withUtiltsFinalDecision(await processInboundUtiltsMessageOnce(params, finalDecision), finalDecision.decision,
+  const result = await processInboundUtiltsMessageOnce(params, finalDecision).catch(async (error: unknown) => {
+    await noteUtiltsNotSaved({ actorUserId: params.actorUserId, edielMessageId: params.edielMessageId, error, retried: !!params.commitDurableE66Qualification })
+    throw error
+  })
+  return withUtiltsFinalDecision(result, finalDecision.decision,
     { companyId: finalDecision.companyId, messageId: finalDecision.messageId })
 }
 
