@@ -1040,7 +1040,7 @@ type ApproveInboundCaseInput = {
 export async function approveEdielInboundCase(params: ApproveInboundCaseInput): Promise<EdielInboundCaseRow> {
   const approved = await approveInboundCase(params)
   // NY.62: the approval can have added what a received Z04D was waiting for.
-  if (approved.status === 'applied' && approved.message_code === 'Z04') await receiveProductionAfterApproval({ actorUserId: params.actorUserId, message: await getEdielMessageById(approved.ediel_message_id) })
+  if (approved.status === 'applied' && approved.message_code === 'Z04') await receiveProductionAfterApproval({ actorUserId: params.actorUserId, messageId: approved.ediel_message_id })
   return approved
 }
 

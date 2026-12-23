@@ -637,7 +637,7 @@
     "20261229000000_ediel_production_direction_and_consumption_link.sql": "f71c88591d2993ddaaf4440a9df95b049ec40d572ea0ccba3e26ba18ea3d37bd",
     "20261229100000_ediel_production_company_settings.sql": "e72e6d36feadc8783c622857820307aec6fa51b6400ae09c588d392b1787f87d",
     "20261229400000_ediel_customer_vat_status.sql": "b59f05b8770c8fe9b08a835c249c9e7db8a341b74c84f8378d9a6ff1d8117e37",
-    "20261229500000_ediel_production_receipt_obligation.sql": "26e4f16f917b33d8d00491ec69244ac869ff27f0813c1be80209b2379c97b88d",
+    "20261229500000_ediel_production_receipt_obligation.sql": "26fea8d71a4d4798c657dcb120c0e1e8cae523aa521f7855894b1102e0e6ade9",
     "20261229600000_ediel_production_request_coverage.sql": "2498d404c5ecce3f96a1a442b3f843fb315bf71829bbe3e759d9734352b503f2",
     "20261229700000_ediel_production_mixed_reply.sql": "a51625d51ccd19d2334417b112ca12501339a697fa2611d629f4c7f487de8d34",
     "20261229800000_ediel_z02_own_metering_point_id.sql": "faa6adb3ca6798ab3685eb3c633fac2ae12f2e78cbcd49d23125a1e1aa7e64b2"

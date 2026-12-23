@@ -30,7 +30,6 @@ vi.mock('@/lib/operations/db', async original => ({ ...await original<object>(),
 
 import { registerProductionReceiptAction } from '@/app/admin/operations/tasks/productionReceiptAction'
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
-import { getEdielMessageById } from '@/lib/ediel/db'
 import { productionReceiptReasons, receiveProductionAfterApproval, waitingProduction } from '@/lib/ediel/production/productionReceipt'
 
 const T = 120_000, DAY = 86_400_000
@@ -242,7 +241,7 @@ describe('det som en person måste avgöra', () => {
     expect(await taskStatus(messageId)).toEqual(['open'])
     const before = await summary(messageId)
     await consumptionCustomer(io.db, clientA, f.consumptionPoint)
-    await receiveProductionAfterApproval({ actorUserId: clientA.actor, message: await getEdielMessageById(messageId) })
+    await receiveProductionAfterApproval({ actorUserId: clientA.actor, messageId })
     expect(await supplies(clientA, f.point)).toHaveLength(1)
     expect(await summary(messageId)).toEqual(before)
     await again(clientA, messageId)
@@ -272,6 +271,47 @@ describe('det som en person måste avgöra', () => {
     expect(await fromTask(id)).toEqual({ registered: true, reasons: [] }); expect(await received()).toEqual(done)
     expect(await summary(messageId)).toEqual(answers)
     expect(await taskStatus(messageId)).toEqual(['done']); expect(await waiting(messageId)).toEqual([])
+  }, T)
+
+  it('ändras en leverans mitt i registreringen sparas ingenting, och allt kan registreras efteråt', async () => {
+    const f = facilities(), second = facilities().consumptionPoint, wire = notice(clientA, { ...f, count: 2 }), at = wire.lastIndexOf(`RFF+Z07:${f.consumptionPoint}'`)
+    const messageId = await arrive(clientA, wire.slice(0, at) + `RFF+Z07:${second}'` + wire.slice(wire.indexOf("'", at) + 1)), answers = await summary(messageId)
+    await consumptionCustomer(io.db, clientA, f.consumptionPoint); const own = await consumptionCustomer(io.db, clientA, second)
+    const [{ id }] = await rows<{ id: string }>(`select id from customer_operation_tasks where metadata->>'lastResortMessageId'=$1`, [messageId]), before = await grounds(clientA)
+    page.context = { userId: clientA.actor, companyId: clientA.id }; page.writable = true
+    // Provkörningen körs som vanligt. Direkt efter den upphör den andra förbrukningsleveransen, som om någon annan ändrade den.
+    const args = 'uuid,uuid,uuid,jsonb,uuid[],uuid', name = 'gridex_regulated_supply.waiting_production_objects_v1'
+    await io.db.exec(`alter function ${name}(${args}) rename to trial_v1; create function ${name}(${args}) returns jsonb language plpgsql security definer as $f$ declare r jsonb;
+      begin r:=gridex_regulated_supply.trial_v1($1,$2,$3,$4,$5,$6); perform set_config('session_replication_role','replica',true); update public.customer_supply_periods set status='cancelled' where metering_point_id='${own.point}'; perform set_config('session_replication_role','origin',true); return r; end $f$`)
+    const wrong = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try { expect(await fromTask(id)).toEqual({ registered: false, reasons: [expect.stringContaining('Inget är sparat. Försök igen.')] }) }
+    finally { wrong.mockRestore(); await io.db.exec(`drop function ${name}(${args}); alter function gridex_regulated_supply.trial_v1(${args}) rename to waiting_production_objects_v1`) }
+    expect(await rows(`select id from customer_supply_periods where source_message_id=$1`, [messageId])).toEqual([]); expect(await grounds(clientA)).toBe(before); expect(await taskStatus(messageId)).toEqual(['open'])
+    expect(await fromTask(id)).toEqual({ registered: true, reasons: [] })
+    expect(await rows(`select id from customer_supply_periods where source_message_id=$1`, [messageId])).toHaveLength(2)
+    expect(await summary(messageId)).toEqual(answers); expect(await taskStatus(messageId)).toEqual(['done'])
+  }, T)
+
+  it('uppgiften stängs bara när alla anläggningar är mottagna och svaret är positivt', async () => {
+    const f = facilities(); await consumptionCustomer(io.db, clientA, f.consumptionPoint)
+    const messageId = await arrive(clientA, notice(clientA, { ...f, count: 2 })); expect(await taskStatus(messageId)).toEqual(['done'])
+    const settle = async (change: string, restore: string) => {
+      const set = (sql: string) => io.db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin`)
+      await set(`${change}; update customer_operation_tasks set status='open' where metadata->>'lastResortMessageId'='${messageId}'`)
+      await io.db.query('select gridex_regulated_supply.settle_reception_task_v1($1,$2)', [clientA.id, messageId])
+      const status = await taskStatus(messageId); await set(restore); return status
+    }
+    const answer = (outcome: string) => `update ediel_messages set ack_outcome='${outcome}' where related_message_id='${messageId}' and message_family='APERAK'`
+    const ground = (at: string) => `update gridex_received_sources.regulated_supply_ground_versions set revoked_at=${at} where id=(select id from gridex_received_sources.regulated_supply_ground_versions where source_message_id='${messageId}' order by id limit 1)`
+    expect(await settle(answer('negative'), answer('positive'))).toEqual(['open'])
+    expect(await settle(ground('now()'), ground('null'))).toEqual(['open'])
+    expect(await settle('select 1', 'select 1')).toEqual(['done'])
+  }, T)
+
+  it('ett fel efter godkännandet når inte handläggaren, för godkännandet gäller', async () => {
+    const wrong = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await expect(receiveProductionAfterApproval({ actorUserId: clientA.actor, messageId: 'inte-ett-id' })).resolves.toBeUndefined()
+    expect(wrong).toHaveBeenCalledWith('[production-receipt] registration after approval failed', expect.anything()); wrong.mockRestore()
   }, T)
 
   it('uppgiften visar vad som väntar utan att påverka svaret, även när det inte går att spara', async () => {
@@ -346,7 +386,7 @@ describe('det som en person måste avgöra', () => {
 
   it('utan kund efter godkännandet sparas skälet på meddelandet', async () => {
     const f = facilities(), messageId = await arrive(clientA, notice(clientA, f))
-    await receiveProductionAfterApproval({ actorUserId: clientA.actor, message: await getEdielMessageById(messageId) })
+    await receiveProductionAfterApproval({ actorUserId: clientA.actor, messageId })
     expect(await one(`select message from ediel_message_events where ediel_message_id=$1 and payload->>'productionReceipt'='held'`, [messageId]))
       .toEqual({ message: expect.stringContaining('Förbrukningsanläggningen i fält 319 finns inte hos bolaget') })
   }, T)

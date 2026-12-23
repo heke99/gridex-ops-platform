@@ -1,4 +1,4 @@
-import { createEdielMessageEvent } from '@/lib/ediel/db'
+import { createEdielMessageEvent, getEdielMessageById } from '@/lib/ediel/db'
 import { applySupplyMarketSource, type SupplyMarketResult } from '@/lib/ediel/flows/supplyMarketTransition'
 import { readSupplyReceptionNotice } from '@/lib/ediel/lastResort/supplyReception'
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -61,7 +61,8 @@ export async function registerReceivedProduction(input: { actorUserId: string; m
     reasons = await noteWaitingProduction(input.message, result)
   } catch (error) {
     console.error('[production-receipt] registration failed', { messageId: input.message.id, error })
-    reasons = ['Ett tekniskt fel stoppade registreringen. Lämna ärendet till en plattformsadministratör.']
+    reasons = [(error as { code?: unknown } | null)?.code === 'GX703' ? 'Uppgifterna ändrades medan mottagningen registrerades. Inget är sparat. Försök igen.'
+      : 'Ett tekniskt fel stoppade registreringen. Lämna ärendet till en plattformsadministratör.']
   }
   await createEdielMessageEvent({ actorUserId: input.actorUserId, edielMessageId: input.message.id, eventType: 'manual_note', eventStatus: 'warning',
     message: `Mottagningen av el är inte registrerad. ${reasons.join(' ')}`, payload: { productionReceipt: 'held' } })
@@ -73,7 +74,11 @@ export function isReceivedProduction(message: EdielMessageRow | null): message i
     && readSupplyReceptionNotice(message.raw_payload!)?.subtype === 'D'
 }
 
-/** The approval of a case can have added the customer that was missing. It stands whatever the outcome. */
-export async function receiveProductionAfterApproval(input: { actorUserId: string; message: EdielMessageRow | null }): Promise<void> {
-  if (isReceivedProduction(input.message)) await registerReceivedProduction({ actorUserId: input.actorUserId, message: input.message })
+/** The approval of a case can have added the customer that was missing. It stands whatever the outcome,
+ * so an error here is logged and the open task remains. */
+export async function receiveProductionAfterApproval(input: { actorUserId: string; messageId: string }): Promise<void> {
+  try {
+    const message = await getEdielMessageById(input.messageId)
+    if (isReceivedProduction(message)) await registerReceivedProduction({ actorUserId: input.actorUserId, message })
+  } catch (error) { console.error('[production-receipt] registration after approval failed', { messageId: input.messageId, code: (error as { code?: unknown } | null)?.code ?? null }) }
 }
