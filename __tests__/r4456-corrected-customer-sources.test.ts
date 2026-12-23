@@ -181,11 +181,12 @@ describe('kunduppgifter ur avtalet', () => {
     expect(await applies()).toBe('Gamla gatan 1')
   })
 
-  it('en startdag i framtiden godtas inte förrän dagen är inne', async () => {
-    await approve({ street: 'Gamla gatan 1' })
-    const archived = await archive({ street: 'Nya gatan 2', sourceVersion: '2', validFrom: marketMidnight(start) })
-    expect((await must(reviewContractSource(db, A, archived))).missing).toContain('exact_signed_native_domain_claims')
-    expect(await applies()).toBe('Gamla gatan 1')
+  it('en startdag i framtiden godtas, och den förra versionen gäller till dess', async () => {
+    const old = await approve({ street: 'Gamla gatan 1' })
+    await approve({ street: 'Nya gatan 2', sourceVersion: '2', validFrom: marketMidnight(start) })
+    expect(await applies(stockholmDay(13))).toBe('Gamla gatan 1')
+    expect(await applies(start)).toBe('Nya gatan 2')
+    expect(Date.parse((await read(old)).replacedFrom!)).toBe(Date.parse(marketMidnight(start)))
   })
 
   it('en rad utan arkiverat och granskat original får fortfarande inte överlappa', async () => {
