@@ -55,6 +55,7 @@
  "lib/customer-contracts/autoSendSigningLink.ts": 1,
  "lib/customer-contracts/contractFacilityWriteBack.ts": 1,
  "lib/customer-contracts/documentFacts.ts": 4,
+ "lib/customer-contracts/frozenContractTerms.ts": 1,
  "lib/customer-contracts/onlineSigning.ts": 6,
  "lib/customer-contracts/salesChannelStore.ts": 2,
  "lib/customer-contracts/signedContractCopy.ts": 1,
