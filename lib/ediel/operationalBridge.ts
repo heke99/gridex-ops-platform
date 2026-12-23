@@ -208,7 +208,7 @@ export async function processEdielOperationalMessage(params: {
         summary: utilts.manualReviewReason === 'E31_BPI' ? 'Kontrollera processkoden i fält 311 och bevaka kvittensfristen.'
           : utilts.manualReviewReason === 'E16' ? 'Kontrollera mottagarrollen för E31-T och bevaka kvittensfristen.'
           : utilts.manualReviewReason === 'E33' ? 'Egen mottagning som balansansvarig är spärrad. Bevaka kvittensfristen.'
-          : utilts.manualReviewReason === 'S05_PRODUCT' || utilts.manualReviewReason === 'E31_RESOLUTION'
+          : utilts.manualReviewReason === 'S05_PRODUCT' || utilts.manualReviewReason === 'E31_RESOLUTION' || utilts.manualReviewReason === 'ANSWERS_UNREAD'
           ? receivedProductText[utilts.manualReviewReason]
           : `${message.message_code} väntar på manuell granskning.`,
       })

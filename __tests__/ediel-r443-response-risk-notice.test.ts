@@ -39,10 +39,10 @@ const items = () => rows<Item>(`select company_id, issue_type, severity, reason,
 /** Fixture rows only; every row under test is written by the real caller. */
 const seed = (sql: string) => io.db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin;`)
 
-async function original(input: { company?: string; environment?: string; receivedAt?: string } = {}) {
+async function original(input: { company?: string; environment?: string; receivedAt?: string; family?: string; code?: string; raw?: string } = {}) {
   const messageId = id(serial += 1)
   const row = { id: messageId, company_id: input.company ?? COMPANY, environment: input.environment ?? 'production', direction: 'inbound', message_standard: 'edifact',
-    message_family: 'PRODAT', message_code: 'Z04', raw_payload: RAW, message_received_at: input.receivedAt ?? RECEIVED, status: 'received' }
+    message_family: input.family ?? 'PRODAT', message_code: input.code ?? 'Z04', raw_payload: input.raw ?? RAW, message_received_at: input.receivedAt ?? RECEIVED, status: 'received' }
   await seed(`insert into ediel_messages(${Object.keys(row).join(',')}) values (${Object.values(row).map(value => `'${String(value).replaceAll("'", "''")}'`).join(',')})`)
   await createAckTimersForMessage({ actorUserId: ACTOR, message: row as unknown as EdielMessageRow })
   return messageId
@@ -108,6 +108,25 @@ describe('hotad svarstid', () => {
     await sweep('24:00')
     // Normaltiden på tre minuter är passerad men är inte svarsfristen.
     expect(await tasks()).toEqual([])
+  }, 30_000)
+
+  // r4456: SV.05, SV.06. En hållen serie har fått CONTRL men inget APERAK.
+  it.each(['S05', 'E31'])('larmar om APERAK för en hållen %s, svarar aldrig själv och stänger inte larmet av CONTRL', async code => {
+    const raw = `UNB+UNOC:3+11111:ZZ+22222:ZZ+261118:1100+X'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+${code}::260+X+9'IDE+24+ONE'UNT+4+1'UNZ+1+X'`
+    const message = await original({ family: 'UTILTS', code, raw })
+    await seed(`insert into ediel_ack_transaction_results(company_id,environment,source_message_id,source_transaction_id,syntax_result,guide_validation_result,processability_result,disposition,planned_response_type)
+      values ('${COMPANY}','production','${message}','ONE','positive','positive','pending','internal_review','none')`)
+    await sent(message, 'CONTRL', '2026-11-18T10:05:00Z')
+    await sweep('28:00')
+    expect(await tasks()).toEqual([])
+    await sweep('29:01')
+    expect(await tasks()).toEqual([expect.objectContaining({ company_id: COMPANY, status: 'open', answer: 'APERAK', title: 'Svarstiden hotas: APERAK är inte sänd', assigned_to: OPERATOR })])
+    await sweep('45:00')
+    expect(await tasks()).toEqual([expect.objectContaining({ answer: 'APERAK', status: 'open', title: 'Svarstiden har passerat: APERAK är inte sänd', level: 'expired' })])
+    expect((await tasks())[0].description).toContain(`UTILTS ${code}`)
+    expect(await rows(`select message_family from ediel_messages where direction='outbound'`)).toEqual([{ message_family: 'CONTRL' }])
+    expect(await rows('select 1 from ediel_outbox')).toEqual([])
+    await seed('delete from ediel_ack_transaction_results')
   }, 30_000)
 
   it('gissar aldrig en ansvarig och blandar inte bolag', async () => {

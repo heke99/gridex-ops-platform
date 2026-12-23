@@ -196,7 +196,8 @@ export async function applyInboundBusinessStateMachine(
       metadata: { reason: 'S02_SWITCH_DATE', owner: 'metering', sideEffectsApplied: false, billingConsumptionAllowed: false },
     }
     if (input.utiltsInternalReviewRequired && ((input.message.message_code === 'S05' && input.utiltsManualReviewReason === 'S05_PRODUCT')
-      || (input.message.message_code === 'E31' && input.utiltsManualReviewReason === 'E31_RESOLUTION'))) return {
+      || (input.message.message_code === 'E31' && input.utiltsManualReviewReason === 'E31_RESOLUTION')
+      || ((input.message.message_code === 'S05' || input.message.message_code === 'E31') && input.utiltsManualReviewReason === 'ANSWERS_UNREAD'))) return {
       outcome: 'manual_review_required', reviewRequired: true, updated: [],
       tenantMessage: receivedProductText[input.utiltsManualReviewReason],
       metadata: { reason: input.utiltsManualReviewReason, sideEffectsApplied: false, billingConsumptionAllowed: false },
