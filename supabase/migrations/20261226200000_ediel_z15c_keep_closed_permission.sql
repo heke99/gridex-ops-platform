@@ -52,10 +52,13 @@ BEGIN
   END IF;
 
   -- Uppdragen hos oss, vart och ett för sig. De som nämner anläggningen avgör, annars alla som är
-  -- kopplade till tillståndet: nätföretaget kan ha godkänt fler än uppdraget nämner. Uppdrag som
-  -- vilar eller ännu inte har börjat gälla avgör inget. Ett gällande uppdrag räcker för att
-  -- tillståndet behövs, även utan eget medgivande. Är ett medgivande för anläggningen återkallat
-  -- krävs däremot att ett annat gällande uppdrag har ett eget giltigt medgivande för den.
+  -- kopplade till tillståndet: nätföretaget kan ha godkänt fler än uppdraget nämner. En återkallelse
+  -- (B79) på ett uppdrag som inte nämner anläggningen hindrar därför inte ett annat gällande uppdrag
+  -- som gör det. Uppdrag som vilar eller ännu inte har börjat gälla avgör inget, men ett vilande
+  -- uppdrag vars tid har gått ut håller anläggningen stängd om inget annat uppdrag gäller. Ett
+  -- gällande uppdrag räcker för att tillståndet behövs, även utan eget medgivande. Är ett medgivande
+  -- för anläggningen återkallat krävs däremot att ett annat gällande uppdrag har ett eget giltigt
+  -- medgivande för den.
   WITH assignment AS (
     SELECT p_point = ANY (a.object_ids) AS named, own.valid AS own_valid,
       a.status = 'active' AND a.valid_from <= now() AS started,
@@ -73,10 +76,13 @@ BEGIN
       FROM (SELECT p_point = ANY (g.object_ids) AS covers,
           g.status = 'active' AND g.valid_from <= now() AND (g.valid_to IS NULL OR g.valid_to > now()) AS valid,
           g.status = 'expired' OR (g.status = 'active' AND g.valid_to <= now()) AS expired,
-          -- När ett uppdrag avslutas återkallas dess medgivanden i samma transaktion. Bara en
-          -- återkallelse före det, eller en med registrerad grund, är en återkallelse i sig.
-          g.status = 'revoked' AND (a.status <> 'ended' OR g.revoked_at < a.updated_at OR EXISTS (
-            SELECT FROM public.ediel_grant_revocation_bases b WHERE b.company_id = g.company_id AND b.grant_id = g.id)) AS withdrawn
+          -- När ett uppdrag avslutas återkallas dess medgivanden i samma transaktion, med samma tid.
+          -- Det är ingen återkallelse i sig. En annan tid, en registrerad grund eller ett genomfört
+          -- återkallelsekommando visar en sådan. Ett avvisat kommando sparas inte.
+          g.status = 'revoked' AND (a.status <> 'ended' OR g.revoked_at <> a.updated_at
+            OR EXISTS (SELECT FROM public.ediel_grant_revocation_bases b WHERE b.company_id = g.company_id AND b.grant_id = g.id)
+            OR EXISTS (SELECT FROM gridex_service_administration.commands c WHERE c.company_id = g.company_id
+              AND c.input ->> 'action' = 'revoke_grant' AND c.result ->> 'status' = 'revoked' AND c.result ->> 'grantId' = g.id::text)) AS withdrawn
         FROM public.ediel_data_access_grants g
         WHERE g.company_id = l.company_id AND g.permission_link_id = l.id AND g.assignment_id = a.id) k
     ) own
