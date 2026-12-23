@@ -140,6 +140,8 @@ describe('SV.03 larm när ingen ny spärrlista finns', () => {
     expect(await kinds()).toEqual(['crl_unreadable'])
     await tick(); await tick()
     expect(mails()).toHaveLength(1)
+    await edition(A, { environment: 'test', crls: ['trasig'] })
+    expect(await kinds()).toEqual(['crl_unreadable'])
     expect(mails()[0].text).toMatch(/går inte att läsa eller saknar tid.*\nGäller hela plattformen\.\nIngen frist är registrerad\./)
   }, 60_000)
   it('startlistan bedöms för varje utgåva: en hämtad lista i ett bolag tystar inte ett annat', async () => {
@@ -189,4 +191,14 @@ describe('SV.03 larm när ingen ny spärrlista finns', () => {
       expect((await db.query(`select to_regprocedure('public.gridex_ops_alarm_mail_queue_base_v1()') base, to_regprocedure('public.gridex_ops_alarm_mail_queue_v1()') is not null queue`)).rows).toEqual([{ base: null, queue: true }])
     } finally { await db.close() }
   }, 180_000)
+})
+
+describe('SV.03 när larmen för certifikat ligger ovanpå', () => {
+  it('spärrlistans larm mejlas fortfarande bara en gång', async () => {
+    for (const file of ['20261228400000_ediel_certificate_affected_companies', '20261228950000_ediel_certificate_alarms']) await applyForwardMigration(io.db, file)
+    await edition(A, { fetched: [{ ca: 'one', next: ago(2) }] })
+    await tick(); await tick()
+    expect(mails()).toHaveLength(1)
+    expect(await kinds()).toEqual([])
+  }, 60_000)
 })

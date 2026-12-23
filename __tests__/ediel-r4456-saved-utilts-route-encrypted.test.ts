@@ -60,6 +60,10 @@ describe('UTILTS-rutten som sparas för hand', () => {
     io.existing = { id: 'old', message_family: 'UTILTS', encryption_mode: 'none', ...code }
     expect(await save({})).toMatchObject({ encryption_mode: 'none', transport_security_mode: 'unencrypted' })
   })
+  it.each([{ message_code: 'ERR' }, { business_code: 'ERR' }])('en ny kod i formuläret går före den sparade kvittensen: %o', async code => {
+    io.existing = { id: 'old', message_family: 'UTILTS', encryption_mode: 'none', ...code }
+    expect(await save({ businessCode: 'E66' })).toMatchObject({ encryption_mode: 'smime', transport_security_mode: 'required_encrypted' })
+  })
   it('ett annat bolags rutt kan inte sparas', async () => {
     io.route = { id: ROUTE, company_id: OTHER }
     await expect(save({})).rejects.toThrow()

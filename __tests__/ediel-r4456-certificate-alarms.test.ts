@@ -215,6 +215,20 @@ describe('TR.12, TR.14 och TR.15 larm för meddelanden som hålls', () => {
     await tick()
     expect(mails().map(mail => mail.subject)).toEqual(['Larm i Gridex OPS: åtgärd behövs', '3 larm i Gridex OPS: åtgärd behövs'])
   }, 60_000)
+  it('ett nytt fel av annan typ mejlas en gång, men samma fel mejlas inte igen när raden ändras', async () => {
+    await held(200, 'receiver_certificate_missing')
+    await tick()
+    await seed('update ediel_outbox set updated_at=now()'); await tick()
+    expect(mails()).toHaveLength(1)
+    await seed(`update ediel_outbox set last_error='receiver_certificate_status_revoked'`); await tick(); await tick()
+    expect(mails()).toHaveLength(2)
+  }, 60_000)
+  it('ett certifikatlarm är brådskande men inte ett hållet meddelande, och ett annat bolags rad räknas inte', async () => {
+    await own(100, -1); await held(200, 'receiver_certificate_missing')
+    expect(await rows('select kind,urgent from gridex_ops_alarm_mail_queue_v1() order by kind')).toEqual([{ kind: 'certificate_expired', urgent: true }, { kind: 'held_certificate_unusable', urgent: false }])
+    await seed(`update ediel_messages set company_id='${B}'`)
+    expect(await kinds()).toEqual(['certificate_expired'])
+  })
   it('det som redan var stoppat när larmet infördes mejlas inte, men larmar om det köas om och stoppas igen', async () => {
     await held(200, 'receiver_certificate_missing', { minutes: 400_000 }); await own(100, -1)
     const file = readFileSync('supabase/migrations/20261228950000_ediel_certificate_alarms.sql', 'utf8')
