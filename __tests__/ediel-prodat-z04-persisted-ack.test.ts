@@ -920,6 +920,7 @@ it.each([['first LIN 2',['2','3','4']],['global order 1,3,2',['1','3','2']]] as 
  expect(state.messages.map(row=>[row.message_family,row.ack_outcome])).toEqual([['CONTRL','positive'],['APERAK','negative']])
  const aperak=String(state.messages[1].raw_payload)
  expect(aperak).toContain('BGM+++27');expect(aperak).toContain('FTX+AAO++314::260');expect(aperak).not.toContain('ERC+100')
+ await expectWholeMessageAnswer(aperak)
  expect(state.effects).toEqual([])
  const retained=structuredClone({messages:state.messages,outbox:state.outbox})
  await processInboundEdielMessage(input)
@@ -957,6 +958,11 @@ const recordedFacets=()=>{
 const receiveSequence=async(code:string,wire:string)=>{
  state.source={...state.source!,message_code:code,application_reference:code==='Z04'||code==='Z05'?'23-DDQ-PRODAT':'23-DGI-PRODAT',raw_payload:wire} as EdielMessageRow
  await processInboundEdielMessage({actorUserId:fixtureActor,edielMessageId:state.source.id})
+}
+/** The real database rules accept the answer as one rejection of the whole message, so it can be sent. */
+const expectWholeMessageAnswer=async(aperak:string)=>{
+ const whole=[{scope:'message',reference:expect.any(String),physicalReference:{documentId:expect.any(String)},outcome:'negative'}]
+ expect(await sourceValidationSql.answer(aperak,String(state.source!.raw_payload),recordedFacets().response)).toEqual({planned:true,recorded:true,outcomes:whole,physical:whole})
 }
 it.each([
  ['1, 2, 3','Z04',()=>threeLines(['1','2','3'])],
@@ -1006,6 +1012,7 @@ it.each(([
  // One APERAK for the message reaches the outbox row and is not sent.
  expect(state.messages.map(row=>[row.message_family,row.ack_outcome]),JSON.stringify(state.events.map(row=>row.message))).toEqual([['CONTRL','positive'],['APERAK','negative']])
  const aperak=String(state.messages[1].raw_payload)
+ await expectWholeMessageAnswer(aperak)
  expect(aperak).toContain('BGM+++27')
  expect(new Set(aperak.match(/ERC\+\d+::260/g))).toEqual(new Set([`ERC+${erc}::260`]))
  expect(new Set(aperak.match(/FTX\+AAO\+\+\d+::260/g))).toEqual(new Set(['FTX+AAO++314::260']))
@@ -1057,10 +1064,8 @@ it.each([
  expect(new Set(fieldsOf(aperak))).toEqual(new Set([...others,'42/314']))
  expect(aperak).not.toContain('ERC+100')
  expect(readPhysicalAckSourceCorrelation(state.messages[1] as never,state.source as never)).toMatchObject({scope:'message',wholeSourceOutcome:'negative'})
- // The real database rules accept both the evidence and the answer, as one whole-message rejection.
  expect(await recordInDatabase(undefined,code)).toMatchObject({version:6,companyId:fixtureCompany})
- const whole=[{scope:'message',reference:expect.any(String),physicalReference:{documentId:expect.any(String)},outcome:'negative'}]
- expect(await sourceValidationSql.answer(aperak,wire,recordedFacets().response)).toEqual({planned:true,recorded:true,outcomes:whole,physical:whole})
+ await expectWholeMessageAnswer(aperak)
  expect(state.outbox.map(row=>[row.message_family,row.ack_outcome,row.status,row.company_id])).toEqual([
   ['CONTRL','positive','queued',fixtureCompany],['APERAK','negative','queued',fixtureCompany]])
  expect(state.effects).toEqual([])
@@ -1070,15 +1075,28 @@ it.each([
  expect({messages:state.messages,outbox:state.outbox}).toEqual(retained)
 })
 it.each([
- ['a trailing blank in the right number',['1','2 ','3'],['42/314']],
- ['a leading blank in a wrong number',['1',' 3','4'],['42/314']],
- ['only a blank',['1',' ','3'],['41/314']],
-] as const)('answers a LIN number with %s instead of stopping the reception',async(_name,numbers,expected)=>{
- await receiveSequence('Z04',threeLines(numbers))
- expect(await recordInDatabase()).toMatchObject({version:6,companyId:fixtureCompany})
+ ['a trailing blank in the right number','Z04',()=>threeLines(['1','2 ','3']),['42/314'],'Felaktigt Sekvensnummer 2'],
+ ['a trailing blank in the first number','Z04',()=>threeLines(['1 ','2','3']),['42/314'],'Felaktigt Sekvensnummer 1'],
+ ['a trailing blank in the last number','Z04',()=>threeLines(['1','2','3 ']),['42/314'],'Felaktigt Sekvensnummer 3'],
+ ['a trailing blank in the first number','Z15',()=>permissionWire('Z15','S17',['1 ']),['42/314'],'Felaktigt Sekvensnummer 1'],
+ ['a trailing blank in the right number','Z14',()=>permissionWire('Z14','S17',['1','2 ']),['42/314'],'Felaktigt Sekvensnummer 2'],
+ ['a trailing blank in the right number','Z14',()=>permissionWire('Z14','Z96',['1','2 ']).replace("LIN+2 '","LIN+2 ++735123456789012352:::9'"),['42/314'],'Felaktigt Sekvensnummer 2'],
+ ['a trailing blank in the right number','Z15',()=>permissionWire('Z15','S17',['1','2 ']),['42/314'],'Felaktigt Sekvensnummer 2'],
+ ['a leading blank in a wrong number','Z04',()=>threeLines(['1',' 3','4']),['42/314'],'Felaktigt Sekvensnummer  3'],
+ ['only a blank','Z04',()=>threeLines(['1',' ','3']),['41/314'],'Sekvensnummer saknas'],
+ ['a trailing blank, and a message date of only blanks','Z04',()=>threeLines(['1','2 ','3']).replace('DTM+137:202609171200:203','DTM+137: :203'),['42/205','42/314'],'Felaktigt Meddelandedatum DTM?+137?: ?:203'],
+ ['a trailing blank, and a trailing blank in the message date','Z04',()=>threeLines(['1','2 ','3']).replace('DTM+137:202609171200:203','DTM+137:202609171200 :203'),['42/205','42/314'],'Felaktigt Meddelandedatum 202609171200'],
+ ['a trailing blank, and a trailing blank in the start date','Z04',()=>threeLines(['1','2 ','3']).replace('DTM+92:202610010000:203','DTM+92:202610010000 :203'),['42/210','42/314'],'Felaktigt Avtal, startdatum 202610010000'],
+] as ReadonlyArray<readonly [string,string,()=>string,readonly string[],string]>)('answers a LIN number with %s instead of stopping the reception (%s, case %#)',async(_name,code,build,expected,text)=>{
+ await receiveSequence(code,build())
+ expect(await recordInDatabase(undefined,code)).toMatchObject({version:6,companyId:fixtureCompany})
  expect(state.messages.map(row=>[row.message_family,row.ack_outcome]),JSON.stringify(state.events.map(row=>row.message))).toEqual([['CONTRL','positive'],['APERAK','negative']])
- expect(String(state.messages[1].raw_payload)).toContain('BGM+++27')
- expect(new Set(fieldsOf(String(state.messages[1].raw_payload)))).toEqual(new Set(expected))
+ const aperak=String(state.messages[1].raw_payload)
+ expect(aperak).toContain('BGM+++27')
+ expect(new Set(fieldsOf(aperak))).toEqual(new Set(expected))
+ expect(aperak).toContain(`::260+${text}'`)
+ expect(aperak.slice(aperak.indexOf('UNB'))).not.toMatch(/\s'/)
+ await expectWholeMessageAnswer(aperak)
  expect(state.effects).toEqual([])
 })
 it('notes a register number with a blank (GR.15) instead of stopping the reception',async()=>{

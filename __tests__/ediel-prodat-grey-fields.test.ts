@@ -2,6 +2,8 @@
 import {describe,expect,it} from 'vitest'
 import {characteristic,line,qty,raw,type Parts} from './fixtures/prodat-register'
 import {head,source,z10} from './fixtures/prodat-identity'
+import {closureFixture} from './helpers/closureWireFixtures'
+import {expectGreyNote} from './helpers/greyNote'
 import {mixedZ04Parts} from './helpers/mixedZ04Fixture'
 import {guideOrderedFixtureRaw} from './helpers/prodatGuideOrderedFixture'
 import {buildAperakDraft} from '@/lib/ediel/ack'
@@ -96,6 +98,57 @@ describe('an error in a grey field is an internal note, never a negative APERAK'
     expect(rejectedFields(decision).filter(error=>error.endsWith(`/${field}`))).toEqual([])
     expect(rejectedFields(decision)).toEqual(rejectedFields(baseline))
     expect(decision.applicationDecision).toBe(baseline.applicationDecision)
+  })
+})
+
+describe('a grey field that was sent but cannot be read is noted',()=>{
+  const z10Wire=()=>guideOrderedFixtureRaw(z10(),'Z10')
+  const z05Wire=()=>closureFixture({minute:'202610150000',count:1,li:'END'}).wire
+  const before=(wire:string,segments:string,anchor:string)=>replaced(wire,anchor,`${segments}${anchor}`)
+  const OFFSET="DTM+ZZZ:1:805'",REASON='CCI++Z13',CASE='RFF+LI:',FREQUENCY="DTM+354:15:806'"
+  it.each([
+    ['215','Z10',()=>before(z10Wire(),"CCI++Z03'CAV+1'",REASON)],
+    ['219','Z10',()=>before(z10Wire(),"CCI++Z06'CAV+5'",REASON)],
+    ['225','Z10',()=>replaced(z10Wire(),"RFF+Z02:OLD'",'')],
+    ['225','Z10',()=>replaced(z10Wire(),"RFF+Z02:OLD'","RFF+Z02'")],
+    ['229','Z04',()=>replaced(z04(),'++A+Street+City++','++A+Street:Line 2:C:D+City++')],
+    ['301','Z04',()=>replaced(z04(),OFFSET,`${OFFSET}FTX+AAI'`)],
+    ['301','Z04',()=>replaced(z04(),OFFSET,`${OFFSET}FTX+ZZZ+++TEXT'`)],
+    ['301','Z10',()=>replaced(z10Wire(),OFFSET,`${OFFSET}FTX+AAI+++ONE'FTX+AAI+++TWO'`)],
+    ['301','Z05',()=>replaced(z05Wire(),OFFSET,`${OFFSET}FTX+AAI'`)],
+    ['303','Z04',()=>replaced(z04(),FREQUENCY,`${FREQUENCY}FTX+ACB'`)],
+    ['303','Z10',()=>replaced(z10Wire(),FREQUENCY,`${FREQUENCY}FTX+ACB+++ONE'FTX+ACB+++TWO'`)],
+    ['308','Z05',()=>before(z05Wire(),"RFF+VC'",CASE)],
+  ] as const)('field %s in %s (case %#): one note, and the same answer as without it',(field,code,build)=>{
+    const correct=decide(code==='Z04'?z04():code==='Z05'?z05Wire():z10Wire(),code),decision=decide(build(),code)
+    expect(noted(correct,field)).toEqual([])
+    expect(correct).toMatchObject({syntaxDecision:'accepted',applicationDecision:'accepted'})
+    expect(decision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'accepted'})
+    expectGreyNote(decision.issues,field)
+    expect(aperak(decision)).toEqual(aperak(correct))
+    expect(decision.prodatApplicationValidation?.objects.map(object=>object.applicationDecision))
+      .toEqual(correct.prodatApplicationValidation?.objects.map(object=>object.applicationDecision))
+  })
+  it('makes no note for the same fields when they are correct',()=>{
+    const wires=[['Z10',before(before(z10Wire(),"CCI++Z03'CAV+:::1'",REASON),"CCI++Z06'CAV+:::5'",REASON)],
+      ['Z05',before(z05Wire(),"RFF+VC:CONTRACT'",CASE)],
+      ['Z04',replaced(replaced(z04(),OFFSET,`${OFFSET}FTX+AAI+++TEXT'`),FREQUENCY,`${FREQUENCY}FTX+ACB+++TEXT'`)]] as const
+    for(const [code,wire] of wires)expect(decide(wire,code).issues.filter(issue=>issue.prodatDiagnostic?.kind==='field')).toEqual([])
+  })
+  it('notes field 315 in Z03, the only message that uses it',()=>{
+    const validate=(own:string)=>{
+      const wire=before(guideOrderedFixtureRaw([...head(),line('1',POINT,undefined,'9'),...characteristic('Z13','Z22'),['RFF',['LI','OWN']]],'Z03'),own,'NAD+DO+')
+      const policy=resolveCanonicalEdielPolicy({family:'PRODAT',messageCode:'Z03',subtypeOrReasonCode:'L',direction:'inbound',referenceDate:'2026-09-17',mode:'parse',applicationReference:'23-DDQ-PRODAT'})
+      const tokens=tokenizeEdifact(wire)
+      return validateCanonicalPolicyFields({policy,rawPayload:wire,rawSegments:tokens.segments.map(row=>row.raw),una:tokens.una})
+    }
+    expect(validate("RFF+XA:5560360793'").filter(issue=>issue.prodatDiagnostic?.kind==='field'&&issue.prodatDiagnostic.fieldNumber==='315')).toEqual([])
+    expectGreyNote(validate("RFF+XA'"),'315')
+  })
+  it.each(["RFF+Z06'","RFF+Z06:A'RFF+Z06:B'"])('field 240 is not used in our messages; %s changes nothing',segments=>{
+    const decision=decide(before(z10Wire(),segments,CASE),'Z10'),correct=decide(z10Wire(),'Z10')
+    expect(decision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'accepted'})
+    expect(aperak(decision)).toEqual(aperak(correct))
   })
 })
 

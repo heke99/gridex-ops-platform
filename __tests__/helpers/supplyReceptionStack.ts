@@ -73,23 +73,30 @@ export async function startSupplyReceptionStack(migration: (db: PGlite) => Promi
   return db
 }
 
-export type Notice = { subtype: 'A' | 'D'; document: string; start: string; reference?: string; point?: string; consumptionPoint?: string; annualKwh?: string; reason?: string }
+export type Notice = { subtype: 'A' | 'D'; document: string; start: string; reference?: string; point?: string; consumptionPoint?: string; annualKwh?: string; reason?: string; count?: number }
 const POINT = '735123456789012345', CONSUMPTION = '735123456789012352'
 
-/** Fysiskt Z04 från nätet till bolaget. `document` är fält 205 och `start` fält 210, båda i svensk normaltid. */
+/** Anläggning nummer `own` (från 0) i ett meddelande: eget id och egen radreferens. */
+export const ownPoint = (own: number, point = POINT) => String(BigInt(point) + BigInt(own) * 100n)
+export const ownReference = (own: number, reference: string) => own ? `${reference}-${own + 1}` : reference
+
+/** Fysiskt Z04 från nätet till bolaget. `count` anläggningar, var och en med egna uppgifter. `document` är fält 205 och `start` fält 210, båda i svensk normaltid. */
 export function noticeWire(c: Company, n: Notice): string {
-  const reference = n.reference ?? `R${randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`, point = n.point ?? POINT
+  const reference = n.reference ?? `R${randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`
   const body: Parts[] = [
     ['NAD', 'FR', [NETWORK, '160', 'SVK'], '', '', '', '', '', '', 'SE'], ['NAD', 'DO', [c.ediel, '160', 'SVK'], '', '', '', '', '', '', 'SE'],
-    line('1', point, undefined, '9'), ['DTM', ['92', n.start, '203']], ['DTM', ['354', '15', '806']], qty(n.annualKwh ?? '1000'),
+    ...Array.from({ length: n.count ?? 1 }, (_, own) => object(own)).flat(),
+  ]
+  function object(own: number): Parts[] { const point = ownPoint(own, n.point), li = ownReference(own, reference); return [
+    line(String(own + 1), point, undefined, '9'), ['DTM', ['92', n.start, '203']], ['DTM', ['354', '15', '806']], qty(n.annualKwh ?? '1000'),
     ...characteristic('Z13', n.reason ?? (n.subtype === 'A' ? 'Z26' : 'Z70')), ...characteristic('Z04', 'Z04'), ...characteristic('Z07', 'Z12'),
     ...characteristic('Z12', 'D', 3), ...characteristic('Z15', 'Z32'), ['CCI', '', 'Z14'], ['CAV', ['', '', '', n.subtype === 'A' ? 'L639Q' : 'L641Q']],
     ...characteristic('Z02', '1', 3), ...characteristic('Z05', '6', 3), ...characteristic('Z16', '111', 3),
-    ['RFF', ['MG', `METER-${point}`]], ['RFF', ['Z05', 'TES']], ['RFF', ['LI', reference]],
+    ['RFF', ['MG', `METER-${point}`]], ['RFF', ['Z05', 'TES']], ['RFF', ['LI', li]],
     ...(n.subtype === 'D' ? [['RFF', ['Z07', n.consumptionPoint ?? CONSUMPTION]] as Parts] : []),
     ['NAD', 'UD', ['199001011234', 'SE2', '260'], '', 'Synthetic Customer', 'Street', 'City', '', '12345', 'SE'],
     ['NAD', 'IT', [point, '', '9'], '', '', 'Street', 'Town', '', '12345', 'SE'], ['NAD', 'Z02', [BRP, '160', 'SVK']],
-  ]
+  ] }
   return guideOrderedFixtureRaw(body, 'Z04')
     .replace('+S+R+260917:1200', `+${NETWORK}:14+${c.ediel}:14+${n.document.slice(2, 8)}:${n.document.slice(8)}`)
     .replace("+23-DDQ-PRODAT'", "+23-DDQ-PRODAT++1++1'").replace('+I++23-DDQ-PRODAT', `+${reference}++23-DDQ-PRODAT`).replace("UNZ+1+I'", `UNZ+1+${reference}'`)

@@ -21,7 +21,7 @@ import {segmentComposite,segmentElementCount,tokenizeEdifact} from '@/lib/ediel/
 import {DEFAULT_UNA,serializeUna} from '@/lib/ediel/core/una'
 import {prodatLaterRegistersWithWrongSequence,prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import {projectProdatRegisterValidation, type ProdatRegisterValidationEvidence} from '@/lib/ediel/prodat/prodatRegisterValidationEvidence'
-import { prodatFreeTextField, validateProdatFreeText } from '@/lib/ediel/prodat/prodatFreeText'
+import { prodatFreeTextField, receivedProdatFreeTextNotes, validateProdatFreeText } from '@/lib/ediel/prodat/prodatFreeText'
 import {evaluateIncomingSelectedProdatAck} from '@/lib/ediel/prodat/prodatIncomingSelectedAck'
 import {evaluateIncomingProdatPermissionAckFields} from '@/lib/ediel/prodat/prodatPermissionAckFields'
 import {evaluateIncomingProdatEnergyProduct,incomingProduct242IsFalse} from '@/lib/ediel/prodat/prodatEnergyProduct'
@@ -314,6 +314,7 @@ export function validateCanonicalPolicyFields(input: {
     .filter(issue=>!energySharingReasonSelectedByPolicy(input.policy,issue)))
   if (input.policy.direction === 'outbound') issues.push(...validateProdatFreeText({ code: input.policy.code, rawSegments: input.rawSegments ?? [], una: input.una }))
   if (input.policy.direction === 'inbound') {
+    if (input.scope !== 'dependent_only') issues.push(...receivedProdatFreeTextNotes({ code: input.policy.code, rawSegments: input.rawSegments ?? [], una: input.una }))
     const energy = evaluateIncomingProdatEnergyProduct({...matrixInput,rawSegments:input.rawSegments??[]})
     issues.push(...energy.issues)
     for (const object of energy.objects) if (object.applicability === 'false') {
