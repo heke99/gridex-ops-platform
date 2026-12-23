@@ -98,6 +98,9 @@ export type InvoiceFileTransfer =
       fileId: string
       heldItemIds: string[]
       heldGroupInvoiceIds: string[]
+      /** The held invoices that wait for a decision on corrected metering values, not for GDPR. */
+      correctedItemIds: string[]
+      correctedGroupInvoiceIds: string[]
       releasedItemIds: string[]
       releasedGroupInvoiceIds: string[]
       rebuiltFileId: string | null
@@ -125,6 +128,8 @@ export async function beginInvoiceFileTransfer(input: { companyId: string; fileI
   return {
     status: 'stopped', fileId: input.fileId,
     heldItemIds: ids(data.heldItemIds), heldGroupInvoiceIds: ids(data.heldGroupInvoiceIds),
+    // Absent until 20261226500000 is applied.
+    correctedItemIds: ids(data.correctedItemIds ?? []), correctedGroupInvoiceIds: ids(data.correctedGroupInvoiceIds ?? []),
     releasedItemIds: ids(data.releasedItemIds), releasedGroupInvoiceIds: ids(data.releasedGroupInvoiceIds),
     rebuiltFileId: (data.rebuiltFileId as string | null) ?? null,
     billingMonth: data.billingMonth, provider: data.provider, environment: data.environment,

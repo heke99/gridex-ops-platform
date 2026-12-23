@@ -21,7 +21,8 @@ import {
  updateOperationTaskStatusFromAdminAction,
 } from '@/app/admin/operations/actions'
 import { isTaskLikelyResolved } from '@/lib/operations/taskResolution'
-import { needsUnderlayCorrectionDecision, UNDERLAY_DECISION_MESSAGES } from '@/lib/billing/underlayCorrectionTask'
+import { needsUnderlayCorrectionDecision, UNDERLAY_CORRECTION_TASK_TYPE, UNDERLAY_DECISION_MESSAGES, UNDERLAY_DECISION_SAVED, UNDERLAY_RELEASE_SETTLED } from '@/lib/billing/underlayCorrectionTask'
+import { readCorrectedUnderlayExits } from '@/lib/billing/correctedInvoiceHolds'
 import UnderlayCorrectionDecision from './UnderlayCorrectionDecision'
 import type {
  CustomerSiteRow,
@@ -232,8 +233,11 @@ export default async function AdminOperationsTasksPage({
  const canEditTasks = await canPresentAdminAction(['masterdata.write'])
  const decisionCode = resolvedSearchParams.decision ?? ''
  const decisionMessage = Object.hasOwn(UNDERLAY_DECISION_MESSAGES, decisionCode) ? UNDERLAY_DECISION_MESSAGES[decisionCode] : null
- const decisionSaved = decisionCode === 'invoice_stands' || decisionCode === 'credited'
+ const decisionSaved = UNDERLAY_DECISION_SAVED.includes(decisionCode)
+ const decisionSettled = decisionCode === UNDERLAY_RELEASE_SETTLED
  const canDecideCorrection = await canPresentAdminAction(['billing_underlay.write'])
+ const correctionTasks = tasks.filter(task => task.task_type === UNDERLAY_CORRECTION_TASK_TYPE && !['done', 'cancelled', 'completed'].includes(task.status))
+ const correctionExits = canDecideCorrection && correctionTasks.length > 0 ? await readCorrectedUnderlayExits(correctionTasks).catch(() => null) : undefined
  let writableCompanyIds = new Set<string>()
  if (canEditTasks && tenantScope.isPlatformAdmin) {
    writableCompanyIds = await readWritableCompanyIds(supabase, [selectedCompany.companyId, ...tasks.map(task => task.company_id)])
@@ -337,8 +341,13 @@ export default async function AdminOperationsTasksPage({
  />
 
  <div className="min-w-0 space-y-4 p-4 lg:p-6">
+ {correctionExits === null ? (
+ <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+ Utkast och stoppade exporter för rättade mätvärden kunde inte läsas. Ladda om sidan.
+ </p>
+ ) : null}
  {decisionMessage ? (
- <p role={decisionSaved ? 'status' : 'alert'} className={`rounded-2xl border p-4 text-sm font-semibold ${decisionSaved ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-red-200 bg-red-50 text-red-950'}`}>
+ <p role={decisionSaved || decisionSettled ? 'status' : 'alert'} className={`rounded-2xl border p-4 text-sm font-semibold ${decisionSaved ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : decisionSettled ? 'border-slate-200 bg-slate-50 text-slate-800' : 'border-red-200 bg-red-50 text-red-950'}`}>
  {decisionMessage}
  </p>
  ) : null}
@@ -505,7 +514,7 @@ export default async function AdminOperationsTasksPage({
  <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label={reviewCopy ? "Markera uppgiften som klar" : "Klar"} />
  ) : null}
  </div>
- <UnderlayCorrectionDecision task={task} canDecide={canDecideCorrection} />
+ <UnderlayCorrectionDecision task={task} canDecide={canDecideCorrection} exit={correctionExits?.get(task.id)} />
  </div>
  )
  })}
@@ -738,7 +747,7 @@ export default async function AdminOperationsTasksPage({
  />
  ) : null}
  </div></details> : <span className="text-xs text-slate-600">Läsbehörighet</span>}
- <UnderlayCorrectionDecision task={task} canDecide={canDecideCorrection} />
+ <UnderlayCorrectionDecision task={task} canDecide={canDecideCorrection} exit={correctionExits?.get(task.id)} />
  </td>
  </tr>
  )

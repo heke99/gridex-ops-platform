@@ -463,7 +463,7 @@ describe('GDPR-RESTRICT-06: begränsning efter bygget, före överlämning', () 
         expect(rebuilt.p_file_id).not.toBe(original.fileId);
         expect(rebuilt.p_rows.map(row => row.invoice_export_item_id)).toEqual([b, c]);
         expect((rebuilt as unknown as { p_intent_id: string }).p_intent_id).toBe(rebuildIntentId(original.fileId));
-        expect(handoff).toEqual({ kind: 'stopped', billingMonth: '2026-11', heldForReview: 1, rebuiltFileId: rebuilt.p_file_id });
+        expect(handoff).toEqual({ kind: 'stopped', billingMonth: '2026-11', heldForReview: 1, corrected: 0, rebuiltFileId: rebuilt.p_file_id });
         expect(state.rpcLog.find(entry => entry.name === 'gridex_record_invoice_file_rebuild_v1')?.args).toEqual({
             p_company_id: 'company-A', p_stopped_file_id: original.fileId, p_rebuilt_file_id: rebuilt.p_file_id, p_actor_user_id: approverId });
         expect(state.tables.invoice_export_items.some(row => row.status === 'sent')).toBe(false);
