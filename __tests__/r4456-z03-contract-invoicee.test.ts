@@ -1,6 +1,7 @@
 // r4456: NY.41, NY.63
 // Har ingen sparat ett val av fakturamottagare i ärendet kommer uppgiften ur kundens avtal. NAD+IV skickas bara
 // när avtalet faktureras till en annan adress än kundens. En ofullständig adress stoppar med ett skäl.
+// Referensen till avtalet i fält 261 är avtalsnumret.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
@@ -17,7 +18,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
   return query
 } } }))
 
-import { readContractInvoicee } from '@/lib/ediel/production/contractInvoicee'
+import { readContractAgreementReference, readContractInvoicee } from '@/lib/ediel/production/contractInvoicee'
 import { heldBasisText } from '@/lib/ediel/production/registeredBasisText'
 
 const contract = (changes: Row = {}) => ({ id: 'avtal', company_id: 'bolag', customer_id: 'kund', invoice_recipient: null, billing_street: null, billing_postal_code: null, billing_city: null, billing_country: 'SE', billing_address_same_as_site: false, ...changes })
@@ -75,5 +76,24 @@ describe('fakturamottagaren ur kundens avtal', () => {
     io.contracts = [contract({ ...own, ...owner })]
     await expect(read()).rejects.toThrow('contract_invoicee_scope_mismatch')
     expect(io.filters).toContainEqual(['company_id', 'bolag'])
+  })
+})
+
+describe('referensen till avtalet i fält 261', () => {
+  const reference = () => readContractAgreementReference({ companyId: 'bolag', customerId: 'kund', contractId: 'avtal' })
+
+  it('är avtalsnumret', async () => {
+    io.contracts = [contract({ contract_number: ' AVT-2026/0001 ' })]
+    expect(await reference()).toBe('AVT-2026/0001')
+  })
+
+  it.each([null, '', 'A'.repeat(36), 'A+B', "A'B", 'A:B', 'A?B'])('avtalsnumret %j går inte att skicka: stopp med skäl', async contract_number => {
+    io.contracts = [contract({ contract_number })]
+    expect(await reason(reference())).toContain('Avtalsnumret saknas eller går inte att skicka i Z03.')
+  })
+
+  it.each([{ company_id: 'annat bolag' }, { customer_id: 'annan kund' }])('ett avtal med %j läses aldrig', async owner => {
+    io.contracts = [contract({ contract_number: 'AVT-1', ...owner })]
+    await expect(reference()).rejects.toThrow('contract_agreement_reference_scope_mismatch')
   })
 })

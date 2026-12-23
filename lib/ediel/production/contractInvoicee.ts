@@ -55,3 +55,16 @@ export async function readContractInvoicee(input:{companyId:string;customerId:st
  return{fact,invoicee:differs?{id:input.endUser.identity.id,idCodeListQualifier:input.endUser.identity.qualifier,idAgency:'260',name:nameLines[0]??'',nameLines,
   address:street[0]??'',addressLines:street,city:String(invoiceeAddress.city??''),postalCode:String(invoiceeAddress.postalCode??''),country:String(invoiceeAddress.country??'')}:null}
 }
+
+/** Field 261 (RFF+ANJ) refers to the agreement or mandate behind the message. The contract number is printed on
+ * the signed agreement and set by the database. A power of attorney's own reference may hold a signing token. */
+export async function readContractAgreementReference(input:{companyId:string;customerId:string;contractId:string}):Promise<string>{
+ const{data,error}=await(tenantDb(input.companyId).from('customer_contracts').select('id,company_id,customer_id,contract_number') as ScopedSelect)
+  .eq('id',input.contractId).returns<{id:string;company_id:string;customer_id:string;contract_number:string|null}[]>().maybeSingle()
+ if(error)throw error
+ const contract=data as {company_id:string;customer_id:string;contract_number:string|null}|null
+ if(!contract||contract.company_id!==input.companyId||contract.customer_id!==input.customerId)throw Error('contract_agreement_reference_scope_mismatch')
+ const reference=clean(contract.contract_number)
+ if(!/^[\p{L}\p{N} ._/-]{1,35}$/u.test(reference))throw Error(heldBasisMessage('prodat_agreement_reference_held',['contract_number_not_sendable']))
+ return reference
+}
