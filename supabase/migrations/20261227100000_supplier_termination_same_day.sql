@@ -320,11 +320,7 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM gridex_supply_rescission.outbound_operations o JOIN gridex_supply_rescission.mandates m ON m.id = o.mandate_id AND m.company_id = o.company_id
       WHERE o.company_id = p_company_id AND m.scope ->> 'contractId' = p_customer_contract_id::text
-        AND (EXISTS (SELECT 1 FROM public.ediel_messages msg WHERE msg.company_id = o.company_id AND msg.id = o.message_id AND msg.message_sent_at IS NOT NULL)
-          OR EXISTS (SELECT 1 FROM gridex_ediel_transport.attempts t WHERE t.company_id = o.company_id AND t.message_id = o.message_id)
-          OR EXISTS (SELECT 1 FROM gridex_outbound_dispatch.attempts t WHERE t.company_id = o.company_id AND t.message_id = o.message_id))
-        AND NOT EXISTS (SELECT 1 FROM gridex_ack_authority.source_correlations s WHERE s.company_id = o.company_id AND s.source_message_id = o.message_id
-          AND s.environment = o.environment AND s.source_payload_hash = o.payload_hash AND s.ack_outcome = 'negative')) THEN
+        AND gridex_supply_rescission.original_may_be_sent_v1(o)) THEN
     RAISE EXCEPTION 'supplier_termination_z08h_sent' USING ERRCODE = '55000';
   END IF;
   IF v_before.metadata ->> 'termination_kind' IS NOT NULL AND EXISTS (SELECT 1 FROM public.customer_operation_tasks t WHERE t.company_id = p_company_id
@@ -571,30 +567,92 @@ BEGIN
 END;
 $$;
 
--- Om avtalet har en annan Z08H som nätföretaget inte har avvisat. Z08H kan inte tas tillbaka, så ett avtal får bara
--- en. Har den andra sänts, eller finns ett försök att sända den, stoppar den alltid. Ligger den i kön stoppar den när
--- den skapades först. En som stoppades utan något försök har inte gått ut och hindrar inte ett nytt underlag.
-CREATE FUNCTION gridex_supply_rescission.other_original_v1(a gridex_supply_rescission.artifacts) RETURNS boolean
+-- Om en Z08H har gått ut eller kan ha gått ut. Ett försök räknas inte när det är säkert att mottagaren inte tog emot
+-- meddelandet: det nekades, anslutningen kom aldrig till stånd eller försöket släpptes innan det började. Är flera
+-- försök gjorda avgör det mest osäkra. En tillfälligt nekad sändning som väntar på nästa försök räknas däremot.
+-- Har försöken ett utfall gäller det före utkorgens läge. En Z08H som nätföretaget har avvisat räknas inte.
+CREATE FUNCTION gridex_supply_rescission.original_may_be_sent_v1(o gridex_supply_rescission.outbound_operations) RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
-  SELECT EXISTS (SELECT 1 FROM gridex_supply_rescission.mandates m
-    JOIN gridex_supply_rescission.outbound_operations o ON o.mandate_id = m.id AND o.company_id = m.company_id
-    LEFT JOIN LATERAL (SELECT x.recorded_at, x.message_id FROM gridex_supply_rescission.outbound_operations x
-        JOIN gridex_supply_rescission.mandates y ON y.id = x.mandate_id AND y.company_id = x.company_id
-       WHERE y.company_id = a.company_id AND y.artifact_id = a.id) own ON true
-   WHERE m.company_id = a.company_id AND m.artifact_id <> a.id AND o.environment = a.environment AND m.scope ->> 'contractId' = a.scope ->> 'contractId'
-     AND NOT EXISTS (SELECT 1 FROM gridex_ack_authority.source_correlations s WHERE s.company_id = o.company_id AND s.source_message_id = o.message_id
-       AND s.environment = o.environment AND s.source_payload_hash = o.payload_hash AND s.ack_outcome = 'negative')
-     AND (EXISTS (SELECT 1 FROM public.ediel_messages msg WHERE msg.company_id = o.company_id AND msg.id = o.message_id AND msg.message_sent_at IS NOT NULL)
-       OR EXISTS (SELECT 1 FROM gridex_ediel_transport.attempts t WHERE t.company_id = o.company_id AND t.message_id = o.message_id)
-       OR EXISTS (SELECT 1 FROM gridex_outbound_dispatch.attempts t WHERE t.company_id = o.company_id AND t.message_id = o.message_id)
-       OR EXISTS (SELECT 1 FROM public.ediel_outbox q WHERE q.company_id = o.company_id AND q.ediel_message_id = o.message_id AND q.status IN ('sent','delivery_uncertain'))
-       OR (own.message_id IS NULL OR (o.recorded_at, o.message_id) < (own.recorded_at, own.message_id))
-         AND (NOT EXISTS (SELECT 1 FROM public.ediel_outbox q WHERE q.company_id = o.company_id AND q.ediel_message_id = o.message_id)
-           OR EXISTS (SELECT 1 FROM public.ediel_outbox q WHERE q.company_id = o.company_id AND q.ediel_message_id = o.message_id
-             AND q.status NOT IN ('failed','blocked','superseded')))))
+  WITH tries AS (
+    SELECT coalesce(t.classification, CASE WHEN t.entered_at IS NULL AND EXISTS (SELECT 1 FROM gridex_ediel_transport.reservations r
+        WHERE r.message_id = t.message_id AND (r.attempt_id <> t.id OR r.state = 'released')) THEN 'released' ELSE 'unknown' END) AS outcome
+      FROM gridex_ediel_transport.attempts t WHERE t.company_id = o.company_id AND t.message_id = o.message_id
+    UNION ALL
+    SELECT coalesce((SELECT CASE e.kind WHEN 'released' THEN 'released' ELSE e.facts ->> 'classification' END FROM gridex_outbound_dispatch.events e
+        WHERE e.attempt_id = t.id AND e.kind IN ('released','provider_result') ORDER BY e.kind LIMIT 1), 'unknown')
+      FROM gridex_outbound_dispatch.attempts t WHERE t.company_id = o.company_id AND t.message_id = o.message_id
+  ), queue AS (
+    SELECT q.status FROM public.ediel_outbox q WHERE q.company_id = o.company_id AND q.ediel_message_id = o.message_id
+  )
+  SELECT NOT EXISTS (SELECT 1 FROM gridex_ack_authority.source_correlations s WHERE s.company_id = o.company_id AND s.source_message_id = o.message_id
+      AND s.environment = o.environment AND s.source_payload_hash = o.payload_hash AND s.ack_outcome = 'negative')
+    AND (EXISTS (SELECT 1 FROM public.ediel_messages msg WHERE msg.company_id = o.company_id AND msg.id = o.message_id AND msg.message_sent_at IS NOT NULL)
+      OR EXISTS (SELECT 1 FROM queue WHERE status = 'sent' OR status = 'delivery_uncertain' AND NOT EXISTS (SELECT 1 FROM tries))
+      OR EXISTS (SELECT 1 FROM tries WHERE outcome NOT IN ('explicit_negative','all_rejected','pre_connect_negative','released'))
+      OR EXISTS (SELECT 1 FROM tries WHERE outcome = 'explicit_negative')
+        AND EXISTS (SELECT 1 FROM queue WHERE status NOT IN ('failed','blocked','superseded','delivery_uncertain')))
 $$;
+
+-- Om avtalet har en annan Z08H som stoppar den här. Z08H kan inte tas tillbaka, så ett avtal får bara en. Har den
+-- andra gått ut, eller kan den ha gjort det, stoppar den alltid. Innan det här originalet är skapat stoppar även en
+-- osänd som ännu går att sända. Finns ett senare original har det här räknats bort och går aldrig att sända.
+-- Prövas vid granskning, köning och varje sändningsförsök.
+CREATE FUNCTION gridex_supply_rescission.other_original_v1(a gridex_supply_rescission.artifacts) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  own gridex_supply_rescission.outbound_operations%ROWTYPE;
+  other gridex_supply_rescission.outbound_operations%ROWTYPE;
+  m record;
+BEGIN
+  SELECT x.* INTO own FROM gridex_supply_rescission.outbound_operations x JOIN gridex_supply_rescission.mandates y ON y.id = x.mandate_id AND y.company_id = x.company_id
+   WHERE y.company_id = a.company_id AND y.artifact_id = a.id;
+  FOR other IN SELECT o.* FROM gridex_supply_rescission.outbound_operations o JOIN gridex_supply_rescission.mandates y ON y.id = o.mandate_id AND y.company_id = o.company_id
+     WHERE y.company_id = a.company_id AND y.artifact_id <> a.id AND o.environment = a.environment AND y.scope ->> 'contractId' = a.scope ->> 'contractId'
+  LOOP
+    IF (other.recorded_at, other.message_id) > (own.recorded_at, own.message_id) OR gridex_supply_rescission.original_may_be_sent_v1(other) THEN
+      RETURN true;
+    END IF;
+    -- Osänd: den väntar i utkorgen, eller har skapats utan plats där och utan något försök.
+    IF own.message_id IS NULL AND EXISTS (SELECT 1 FROM public.ediel_messages msg WHERE msg.company_id = other.company_id AND msg.id = other.message_id AND msg.message_sent_at IS NULL)
+       AND (EXISTS (SELECT 1 FROM public.ediel_outbox q WHERE q.company_id = other.company_id AND q.ediel_message_id = other.message_id
+           AND q.status NOT IN ('failed','blocked','superseded','delivery_uncertain'))
+         OR NOT EXISTS (SELECT 1 FROM public.ediel_outbox q WHERE q.company_id = other.company_id AND q.ediel_message_id = other.message_id)
+           AND NOT EXISTS (SELECT 1 FROM gridex_ediel_transport.attempts t WHERE t.company_id = other.company_id AND t.message_id = other.message_id)
+           AND NOT EXISTS (SELECT 1 FROM gridex_outbound_dispatch.attempts t WHERE t.company_id = other.company_id AND t.message_id = other.message_id)) THEN
+      SELECT y.scope, x.selector INTO m FROM gridex_supply_rescission.mandates y JOIN gridex_supply_rescission.artifacts x ON x.id = y.artifact_id AND x.company_id = y.company_id
+       WHERE y.company_id = other.company_id AND y.id = other.mandate_id;
+      IF gridex_supply_rescission.calendar_cutoff_v1((m.scope ->> 'effectiveAt')::timestamptz, clock_timestamp())
+         AND gridex_supply_rescission.mandate_current_v1(other.company_id, other.mandate_id, false)
+         AND gridex_supply_rescission.scope_v1(other.company_id, m.selector) IS NOT DISTINCT FROM m.scope THEN
+        RETURN true;
+      END IF;
+    END IF;
+  END LOOP;
+  RETURN false;
+END;
+$$;
+
+-- Ett original som har ersatts av ett senare för samma avtal går inte att lägga i kön igen. Utskicket prövar samma sak.
+CREATE FUNCTION gridex_supply_rescission.replaced_original_queue_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM gridex_supply_rescission.outbound_operations o JOIN gridex_supply_rescission.mandates m ON m.id = o.mandate_id AND m.company_id = o.company_id
+      JOIN gridex_supply_rescission.mandates n ON n.company_id = m.company_id AND n.scope ->> 'contractId' = m.scope ->> 'contractId'
+      JOIN gridex_supply_rescission.outbound_operations later ON later.mandate_id = n.id AND later.company_id = n.company_id AND later.environment = o.environment
+     WHERE o.company_id = NEW.company_id AND o.message_id = NEW.ediel_message_id AND (later.recorded_at, later.message_id) > (o.recorded_at, o.message_id)) THEN
+    RAISE EXCEPTION 'z08h_other_original_exists' USING ERRCODE = '55000';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER supply_rescission_replaced_original_queue BEFORE INSERT OR UPDATE OF status ON public.ediel_outbox
+  FOR EACH ROW WHEN (NEW.status IN ('draft','prepared','queued','blocked_tenant_state')) EXECUTE FUNCTION gridex_supply_rescission.replaced_original_queue_v1();
 
 -- Hindret för att sända just nu, eller NULL. Prövas vid granskning, utkast och varje sändningsförsök,
 -- så att en Z08H som ligger kvar i utkorgen över midnatt inte går ut av sig själv.
@@ -1132,6 +1190,8 @@ BEGIN
     'public.gridex_termination_notice_responsible_v1(public.customer_operation_tasks)',
     'gridex_supply_rescission.artifact_responsible_v1()',
     'gridex_supply_rescission.other_original_v1(gridex_supply_rescission.artifacts)',
+    'gridex_supply_rescission.original_may_be_sent_v1(gridex_supply_rescission.outbound_operations)',
+    'gridex_supply_rescission.replaced_original_queue_v1()',
     'public.gridex_set_termination_notice_responsible_v1(uuid,uuid)',
     'public.gridex_ops_alarm_mail_queue_sources_v1()',
     'public.gridex_termination_notice_alarms_v1()',

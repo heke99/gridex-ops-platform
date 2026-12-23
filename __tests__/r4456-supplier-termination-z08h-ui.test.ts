@@ -112,6 +112,9 @@ describe('en Z08H som redan finns', () => {
     const queued = await (await queueRoute(post({}), params)).json()
     expect(existingZ08hText(queued.outboxStatus)).toContain(text)
     if (!['queued', 'prepared'].includes(status)) expect(existingZ08hText(status)).not.toContain('nästa försök')
+    // Samma villkor som databasen: ett nytt original går bara när det gamla säkert inte har gått ut.
+    if (['failed', 'blocked', 'superseded'].includes(status)) expect(existingZ08hText(status)).toContain('säkert inte har gått ut')
+    if (status === 'delivery_uncertain') expect(existingZ08hText(status)).toContain('Bara om den säkert nekades')
   })
 })
 

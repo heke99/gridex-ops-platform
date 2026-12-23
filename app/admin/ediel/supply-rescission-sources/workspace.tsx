@@ -20,8 +20,8 @@ function missingText(missing:string[],effectiveAt?:string){const registered=regi
 export function existingZ08hText(outboxStatus:string|null|undefined):string{
  if(outboxStatus==='prepared'||outboxStatus==='queued'||outboxStatus==='sending')return 'Z08H finns redan i utkorgen och sänds vid nästa försök.'
  if(outboxStatus==='sent')return 'Z08H är redan sänd.'
- if(outboxStatus==='delivery_uncertain')return 'Z08H finns redan men det är osäkert om den kom fram. Stäm av försöket i utkorgen innan något sänds om.'
- if(outboxStatus)return 'Z08H finns redan men är stoppad i utkorgen och sänds inte av sig själv. Se orsaken i utkorgen och åtgärda den. För att sända igen behövs ett nytt arkiverat original som en annan person granskar.'
+ if(outboxStatus==='delivery_uncertain')return 'Z08H finns redan men det är osäkert om den kom fram. Den kan ha gått ut, så den sänds inte om. Se försökets utfall i utkorgen. Bara om den säkert nekades går det att godkänna ett nytt arkiverat original.'
+ if(outboxStatus)return 'Z08H finns redan men är stoppad i utkorgen och sänds inte av sig själv. Se orsaken i utkorgen och åtgärda den. För att sända igen behövs ett nytt arkiverat original som en annan person granskar. Det går att godkänna när den stoppade säkert inte har gått ut, och därefter kan den stoppade aldrig sändas.'
  return 'Z08H finns redan. Kontrollera läget i utkorgen.'
 }
 /** Vad som hände med Z08H direkt efter godkännandet. */

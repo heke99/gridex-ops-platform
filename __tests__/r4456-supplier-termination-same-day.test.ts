@@ -328,7 +328,28 @@ describe('ett avtal får bara en Z08H', () => {
     return (await rows<{ id: string }>('select id from gridex_supply_rescission.mandates where artifact_id = $1', [artifact.artifactId]))[0].id
   }
   const outbox = (message: string, status: string) => asOwner(() => db.query(`insert into public.ediel_outbox(company_id, ediel_message_id, status, lock_key) values ($1, $2, $3, $4)`, [A.company, message, status, message]))
-  const attempt = (message: string, schema: string) => asOwner(() => db.query(`insert into ${schema}.attempts(id, message_id, company_id, environment, actor_user_id, owner, binding) values ($1, $2, $3, 'test', $4, '{}', '{}')`, [messageId(), message, A.company, A.registrar]))
+  const SCHEMA = { transport: 'gridex_ediel_transport', dispatch: 'gridex_outbound_dispatch' }
+  /** Ett försök med det utfall som journalen skriver. */
+  const attempt = (message: string, schema: string, outcome = 'entered') => asOwner(async () => {
+    const attemptId = messageId(), observed = !['prepared', 'entered', 'released'].includes(outcome), state = outcome === 'released' || outcome === 'prepared' ? outcome : null
+    await db.query(`insert into ${schema}.attempts(id, message_id, company_id, environment, actor_user_id, owner, binding) values ($1, $2, $3, 'test', $4, '{}', '{}')`, [attemptId, message, A.company, A.registrar])
+    if (schema === SCHEMA.transport) {
+      if (!state) await db.query('update gridex_ediel_transport.attempts set entered_at = now(), observed_at = case when $2 then now() end, classification = $3 where id = $1', [attemptId, observed, observed ? outcome : null])
+      await db.query('insert into gridex_ediel_transport.reservations(message_id, attempt_id, state) values ($1, $2, $3) on conflict (message_id) do update set attempt_id = excluded.attempt_id, state = excluded.state', [message, attemptId, state ?? (observed ? 'observed' : 'entered')])
+      return
+    }
+    const event = (kind: string, facts: unknown) => db.query(`insert into gridex_outbound_dispatch.events(message_id, attempt_id, company_id, environment, kind, facts) values ($1, $2, $3, 'test', $4, $5)`, [message, attemptId, A.company, kind, JSON.stringify(facts)])
+    await event('prepared', {})
+    if (!state) await event('provider_call_entered', {})
+    if (outcome === 'released') await event('released', { proof: 'entry_never_committed' })
+    if (observed) await event('provider_result', { classification: outcome === 'unknown' ? 'uncertain' : outcome })
+  })
+  const tried = (journal: 'transport' | 'dispatch', outcome: string, status = 'failed') => async (message: string) => { await asOwner(() => db.query('delete from public.ediel_outbox where ediel_message_id = $1', [message])); await outbox(message, status); await attempt(message, SCHEMA[journal], outcome) }
+  /** Ändrar läget i utkorgen, som när någon försöker igen, med spärren för ersatta original på. Tabellens övriga villkor har egna prov. */
+  const requeue = async (message: string, status: string) => {
+    await db.exec('savepoint requeue')
+    try { await asOwner(async () => { await db.exec('alter table public.ediel_outbox enable always trigger supply_rescission_replaced_original_queue'); await db.query('update public.ediel_outbox set status = $2 where ediel_message_id = $1', [message, status]) }) } catch (error) { await db.exec('rollback to savepoint requeue'); throw error }
+  }
   const waiting = async () => (await must(call<Array<{ artifactId: string }>>(db, 'service_role', 'ediel_list_waiting_supply_rescissions_v1', { p_company_id: A.company, p_actor_user_id: A.reviewer }))).map(item => item.artifactId)
 
   it.each(['före', 'efter'])('ett andra underlag, arkiverat %s det positiva svaret, kan inte godkännas och väntar inte på granskning', async when => {
@@ -352,11 +373,67 @@ describe('ett avtal får bara en Z08H', () => {
     ['stoppad efter ett försök i utskicket', async message => { await outbox(message, 'blocked'); await attempt(message, 'gridex_outbound_dispatch') }, true],
     ['skapad utan plats i utkorgen', async () => undefined, true],
     ['stoppad utan något försök', message => outbox(message, 'blocked'), false],
+    ...(['transport', 'dispatch'] as const).flatMap(journal => ([
+      ...(['accepted', 'partial', 'unknown', 'prepared', 'entered'] as const).map(outcome => [`${outcome} i ${journal}`, tried(journal, outcome), true]),
+      ...(['explicit_negative', 'all_rejected', 'pre_connect_negative', 'released'] as const).map(outcome => [`${outcome} i ${journal}`, tried(journal, outcome), false]),
+      [`tillfälligt nekad i ${journal} och väntar på nästa försök`, tried(journal, 'explicit_negative', 'queued'), true],
+      [`nekad i ${journal} efter ett osäkert försök`, async message => { await tried(journal, 'unknown')(message); await attempt(message, SCHEMA[journal], 'explicit_negative') }, true],
+      [`osäker i ${journal} efter ett nekat försök`, async message => { await tried(journal, 'explicit_negative')(message); await attempt(message, SCHEMA[journal], 'unknown') }, true],
+      [`nekad i ${journal} med osäkert läge i utkorgen`, tried(journal, 'all_rejected', 'delivery_uncertain'), false],
+    ] as Array<[string, (message: string) => Promise<unknown>, boolean]>)),
+    ['nekad i den ena journalen och osäker i den andra', async message => { await tried('transport', 'explicit_negative')(message); await attempt(message, SCHEMA.dispatch, 'unknown') }, true],
   ])('en Z08H som är %s', async (_name, prepare, stops) => {
     await terminate()
     const { review } = await approved()
     await prepare((await sent(review.mandateId!, { unsent: true })).z08h)
-    expect(await must(reviewRescission(db, A, await second()))).toMatchObject(stops ? { status: 'held', missing: [BLOCK] } : { status: 'authorized' })
+    const other = await second()
+    expect(await waiting()).toEqual(stops ? [] : [other.artifactId])
+    expect(await must(reviewRescission(db, A, other))).toMatchObject(stops ? { status: 'held', missing: [BLOCK] } : { status: 'authorized' })
+  })
+
+  it.each<[string, (message: string) => Promise<unknown>, boolean]>([
+    ['osäkert försök', tried('transport', 'unknown'), true], ['osäkert försök i utskicket', tried('dispatch', 'unknown'), true],
+    ['tillfälligt nekat försök som väntar', tried('transport', 'explicit_negative', 'queued'), true],
+    ['nekat försök', tried('transport', 'explicit_negative'), false], ['släppt försök i utskicket', tried('dispatch', 'released'), false],
+  ])('%s: rättelsen av uppsägningen följer samma regel', async (_name, prepare, stops) => {
+    await terminate()
+    const { review } = await approved()
+    await prepare((await sent(review.mandateId!, { unsent: true })).z08h)
+    if (stops) await expect(correct({ supplyEndOn: '2027-01-25' })).rejects.toThrow('supplier_termination_z08h_sent')
+    else { await correct({ supplyEndOn: '2027-01-25' }); expect(await mandate(review.mandateId!)).toBeNull() }
+  })
+
+  it.each([['utan plats i utkorgen', null], ['i kön', 'queued']])('ett osänt original %s räknas inte när mandatet har slutat gälla', async (_name, status) => {
+    await terminate()
+    const { review } = await approved()
+    const { z08h } = await sent(review.mandateId!, { unsent: true })
+    if (status) await outbox(z08h, status)
+    const [supply] = await rows<{ period: string; rulePack: string }>(`select selector ->> 'supplyPeriodId' as period, selector ->> 'rulePackId' as "rulePack" from gridex_supply_rescission.artifacts`)
+    await correct({ supplyEndOn: '2027-01-25' })
+    expect(await must(reviewRescission(db, A, await must(archiveRescission(db, A, supply, '2027-01-25'))))).toMatchObject({ status: 'authorized' })
+  })
+
+  it('ett nekat original går inte att köa eller sända när ett nytt har skapats, även om det nya är nekat eller avvisat', async () => {
+    await terminate()
+    const { review } = await approved(), first = review.mandateId!
+    const one = await sent(first, { unsent: true })
+    await tried('transport', 'explicit_negative')(one.z08h)
+    // Innan det nya originalet finns går det gamla att sända, och då stoppas det nya.
+    const next = await must(reviewRescission(db, A, await second()))
+    expect(await mandate(first)).not.toBeNull()
+    expect(await mandate(next.mandateId!)).not.toBeNull()
+    await requeue(one.z08h, 'queued')
+    expect(await mandate(next.mandateId!)).toBeNull()
+    await requeue(one.z08h, 'failed')
+    const two = await sent(next.mandateId!, { unsent: true })
+    expect(await mandate(first)).toBeNull(); expect(await mandate(next.mandateId!)).not.toBeNull()
+    await expect(requeue(one.z08h, 'queued')).rejects.toThrow(BLOCK)
+    await requeue(one.z08h, 'superseded')
+    await tried('transport', 'explicit_negative')(two.z08h)
+    expect(await mandate(first)).toBeNull()
+    await answered(two.z08h, 'negative')
+    expect(await mandate(first)).toBeNull()
+    await expect(requeue(one.z08h, 'queued')).rejects.toThrow(BLOCK)
   })
 
   it('ett godkänt underlag som inte är köat stoppar nästa, tills uppsägningen har rättats', async () => {
@@ -384,12 +461,12 @@ describe('ett avtal får bara en Z08H', () => {
     const one = await sent(first, { unsent: true })
     await outbox(one.z08h, 'queued')
     expect(await mandate(first)).not.toBeNull(); expect(await mandate(other)).toBeNull()
-    // Båda låg i kön: den första går, aldrig båda.
+    // Finns två original går bara det senaste, aldrig båda. Har det första ett påbörjat försök går inget av dem.
     const two = await sent(other, { unsent: true })
     await outbox(two.z08h, 'queued')
-    expect(await mandate(first)).not.toBeNull(); expect(await mandate(other)).toBeNull()
-    await attempt(two.z08h, 'gridex_ediel_transport')
-    expect(await mandate(first)).toBeNull()
+    expect(await mandate(first)).toBeNull(); expect(await mandate(other)).not.toBeNull()
+    await attempt(one.z08h, 'gridex_ediel_transport')
+    expect(await mandate(first)).toBeNull(); expect(await mandate(other)).toBeNull()
   })
 
   it('en avvisad andra Z08H skriver inte över det positiva beviset', async () => {
@@ -877,6 +954,6 @@ it('ingen klientroll når de nya funktionerna', async () => {
   expect(await rows(`select p.oid::regprocedure::text as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace, unnest(array['anon', 'authenticated']) r
     where (n.nspname = 'public' and p.proname in ('gridex_complaint_block_gaps_v1', 'gridex_complaint_block_gaps_v2', 'gridex_termination_handler_eligible_v1', 'gridex_termination_notice_responsible_v1', 'gridex_set_termination_notice_responsible_v1', 'ediel_list_waiting_supply_rescissions_v1', 'gridex_rescission_bars_v1', 'gridex_apply_termination_kind_v1', 'gridex_record_supplier_termination_withdrawal_v3', 'gridex_correct_supplier_termination_kind_v1',
       'ediel_approve_late_supply_rescission_v1', 'gridex_settle_rescission_notices_v1', 'gridex_termination_notice_alarms_v1', 'gridex_ops_alarm_mail_queue_v1', 'gridex_complete_termination_grid_notice_v3')
-      or n.nspname = 'gridex_supply_rescission' and p.proname in ('termination_blocks_v1', 'send_day_block_v1', 'sent_rescission_v1', 'artifact_responsible_v1', 'other_original_v1')) and has_function_privilege(r, p.oid, 'execute')`)).toEqual([])
+      or n.nspname = 'gridex_supply_rescission' and p.proname in ('termination_blocks_v1', 'send_day_block_v1', 'other_original_v1', 'original_may_be_sent_v1', 'replaced_original_queue_v1', 'sent_rescission_v1', 'artifact_responsible_v1')) and has_function_privilege(r, p.oid, 'execute')`)).toEqual([])
   expect(await rows(`select has_function_privilege('service_role', 'public.gridex_record_supplier_termination_withdrawal_v2(uuid,uuid,uuid,timestamptz,timestamptz,timestamptz,text,text,date,text,date,text,text,uuid)', 'execute') as old`)).toEqual([{ old: false }])
 })
