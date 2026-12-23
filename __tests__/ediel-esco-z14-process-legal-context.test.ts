@@ -1,4 +1,5 @@
 // masterplan: AT-Z13V-ESCO, AT-Z13VH-ESCO, AT-Z14VH-ESCO
+// r4456: GR.08, GR.20
 // Upstream process correlation: the inbound legal-context capture (actual
 // captured gridex_ediel_inbound_context.derive_before_received_err_response_v1
 // and the current readiness catalog edition) refuses an ESCO Z14/Z15 response
@@ -6,6 +7,7 @@
 // (permission_frozen_legal_context_required). Tenant/profile tables are minimal
 // rowtype ports; the gate under test runs before any of them is read.
 import { readFileSync } from 'node:fs'
+import { z02ReadingSql } from './helpers/z02ReadingSql'
 import { describe, expect, it, beforeAll } from 'vitest'
 import { PGlite } from '@electric-sql/pglite'
 
@@ -32,6 +34,7 @@ beforeAll(async () => {
   await db.exec(table('gridex_ediel_readiness.source_editions'))
   await db.exec(edition)
   await db.exec(fn('gridex_utilts_binding.wire_tokens_v1'))
+  await db.exec(z02ReadingSql(schema))
   await db.exec(fn('gridex_ediel_inbound_context.derive_before_received_err_response_v1'))
 }, 60000)
 

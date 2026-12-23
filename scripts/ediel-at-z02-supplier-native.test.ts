@@ -1308,7 +1308,9 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
 
   it.each([
     ['316', 'UD', 'empty', "+'", true], ['316', 'UD', 'blank', "+ '", true], ['316', 'UD', 'blank with a tab', "+\t'", true], ['316', 'UD', 'of another country', "+NO'", true],
+    ['316', 'UD', 'right with a trailing blank', "+SE '", false], ['316', 'UD', 'of another country with a trailing blank', "+NO '", true], ['316', 'UD', 'missing after a postcode with a trailing blank', " '", true],
     ['237', 'IT', 'missing', "'", true], ['237', 'IT', 'blank', "+ '", true], ['237', 'IT', 'released blank', "+? '", true], ['237', 'IT', 'of another country', "+NO'", true],
+    ['237', 'IT', 'right with a trailing blank', "+SE '", false], ['237', 'IT', 'of another country with a trailing blank', "+NO '", true], ['237', 'IT', 'right with a released blank', "+SE? '", false],
     ['318', 'IV', 'blank', "+12345+ '", false], ['253', 'IV', 'blank', "+ '", false],
   ] as const)('own Z02 with field %s (NAD+%s) %s is applied like a complete reply', async (field, party, _form, ending, noted) => {
     const { f, original } = await sent(variant), complete = reply(f, original)
@@ -1332,7 +1334,7 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
     // The installation country is only traced on the job; a different one never stops the reply.
     expect(sql<unknown>(`SELECT result->'z02_payload_validation'->'installation_country' FROM public.customer_operation_jobs
       WHERE company_id=${literal(f.companyId)} AND job_type='apply_inbound_grid_owner_response'
-        AND payload->>'ediel_message_id'=${literal(received.id)}`)).toBe(field !== '237' ? 'SE' : ending === "+NO'" ? 'NO' : null)
+        AND payload->>'ediel_message_id'=${literal(received.id)}`)).toBe(field !== '237' || ending.startsWith('+SE') ? 'SE' : ending.startsWith('+NO') ? 'NO' : null)
     expect(supply(f)).toEqual(nonActivation); expect(frozen(original.originalZ01.id)).toEqual(sealed)
     await physicalReplies(f, original, received)
   })

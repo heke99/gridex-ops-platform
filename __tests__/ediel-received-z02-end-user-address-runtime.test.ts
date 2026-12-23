@@ -3,7 +3,10 @@
 // Component integration only. Readonly RPC/catalog rows are finite ports;
 // parser, policy, field diagnostics, rulebook and canonical runtime stay real.
 import {createHash} from 'node:crypto'
+import {readFileSync} from 'node:fs'
 import {beforeEach,expect,it,vi} from 'vitest'
+import {Z02_COUNTRY_ENDINGS} from './fixtures/z02-country-endings'
+import {createFullCanonicalDatabase} from './helpers/fullCanonicalSchemaDatabase'
 import {source} from './fixtures/prodat-identity'
 import {expectGreyNote} from './helpers/greyNote'
 import {line,characteristic,raw,type Parts} from './fixtures/prodat-register'
@@ -161,6 +164,27 @@ it.each((['UD','IT'] as const).flatMap(party=>[['missing',''],['empty','+'],['bl
  expect(decision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'accepted'})
  expect(decision.responsePlan.find(plan=>plan.family==='APERAK')).toMatchObject({outcome:'positive'})
 })
+// The decision and the database read the same received text, so the same values are given to both here: what the decision
+// answers positively must also be readable where the answer is stored, applied and sent.
+it('every country the decision accepts is also accepted by the database, with the decision that was made',async()=>{
+ const db=await createFullCanonicalDatabase()
+ try{
+  await db.exec(readFileSync('supabase/migrations/20261226300000_z02_country_never_stops_application.sql','utf8'))
+  const stored=async(f:ReturnType<typeof fixture>)=>{
+   const decision=await resolveCanonicalRuntimeDecisionWithRegistry(f.message,{actorUserId:id(10)}),raw=f.message.raw_payload!
+   const row=(await db.query<{core:{objects:unknown[]}|null;wire:object|null;answers:boolean}>(`select gridex_received_sources.z02_core_wire_v1($1) core,gridex_ack_authority.wire_v1($1) wire,
+    gridex_received_sources.validate_prodat_responses_v1($1,$2::text::jsonb,$3::text::jsonb) answers`,[raw,JSON.stringify({...decision,registerValidation:decision.prodatRegisterValidation,rulePackEvidence:decision.validationReport.rulePackEvidence}),JSON.stringify(readReceivedCanonicalProdatResponseValidation(decision,f.message))])).rows[0]
+   return {application:decision.applicationDecision,answer:decision.responsePlan.find(plan=>plan.family==='APERAK')?.outcome,objects:row.core?.objects.length,wire:row.wire!==null,answers:row.answers}
+  }
+  const accepted={application:'accepted',answer:'positive',objects:1,wire:true,answers:true}
+  expect(await stored(fixture())).toEqual(accepted)
+  // Other white space is a value to the database and nothing to the decision; neither may stop the reply.
+  const endings:(readonly [string,string])[]=[...Z02_COUNTRY_ENDINGS,['a no-break space','+\u00a0 '],['right with a vertical tab','+SE\v '],['a form feed','+\f'],['a letter outside A-Z','+Å ']]
+  const seen=[]
+  for(const party of ['UD','IT','IV'] as const)for(const [form,ending] of endings)seen.push([party,form,await stored(countryFixture(party,ending))])
+  expect(seen).toEqual((['UD','IT','IV'] as const).flatMap(party=>endings.map(([form])=>[party,form,accepted])))
+ }finally{await db.close()}
+},600_000)
 it('compares the country of the installation with the site, and says nothing when they agree or none is known',async()=>{
  const codes=async(f:ReturnType<typeof fixture>)=>fields(f,await f.context()).filter(issue=>issue.code===COUNTRY_DIFFERS).map(issue=>[issue.severity,issue.blocking,issue.fieldPath])
  expect(await codes(countryFixture('IT','+se'))).toEqual([])

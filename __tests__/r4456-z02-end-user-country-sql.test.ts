@@ -1,13 +1,13 @@
 // r4456: GR.08, GR.15, GR.16, GR.17, GR.18, GR.20, GR.21, GR.22
 // A received Z02 with a missing, empty, blank or wrong country (field 237 or 316), or with blanks last in
-// the invoicee group (NAD+IV), is applied like a
-// complete one, and answered like a complete one. The functions run from the migration text on the full schema;
-// the gate runs on a copy of the job table so that only this gate decides. All identities are synthetic.
+// NAD+UD, NAD+IT or the invoicee group (NAD+IV), is applied like a complete one, and answered
+// like a complete one. The functions run from the migration text on the full schema; the gate runs on a copy of the job table so that only this gate decides. All identities are synthetic.
 import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import type {PGlite} from '@electric-sql/pglite'
 import {afterAll,beforeAll,expect,it} from 'vitest'
 import {CANONICAL_ACK_GUIDE_CONSTRAINTS} from '@/lib/ediel/rulebook/ackGuidePolicy'
+import {Z02_COUNTRY_ENDINGS} from './fixtures/z02-country-endings'
 import {createFullCanonicalDatabase} from './helpers/fullCanonicalSchemaDatabase'
 
 const MIGRATION=readFileSync('supabase/migrations/20261226300000_z02_country_never_stops_application.sql','utf8')
@@ -39,7 +39,8 @@ const attach=()=>db.exec(`drop trigger if exists gate on z02_jobs;create trigger
 const withoutCountry=(raw:string)=>raw.replace("Teststad++12345+SE'NAD+IT","Teststad++12345'NAD+IT")
 // The country is the last element of NAD+UD (316) and of NAD+IT (237).
 const country=(raw:string,party:'UD'|'IT',ending:string)=>raw.replace(new RegExp(`(NAD\\+${party}\\+[^']*\\+12345)\\+SE'`),(_,start:string)=>start+ending)
-const FORMS=[['missing',"'"],['empty',"+'"],['blank',"+ '"],['blank with a tab',"+ \t'"],['released blank',"+? '"],['wrong',"+NO'"],['unknown',"+??'"]] as const
+// The complete Z02 (the right country as it is) is what every other form is compared with.
+const FORMS=Z02_COUNTRY_ENDINGS.filter(([form])=>form!=='right').map(([form,ending])=>[form,`${ending}'`] as const)
 const PARTIES=[['316','UD'],['237','IT']] as const
 const CASES=PARTIES.flatMap(([field,party])=>FORMS.map(([form,ending])=>[field,form,party,ending] as const))
 // The invoicee group before the installation, with any ending.
@@ -124,12 +125,15 @@ it('still stops another customer and another company',async()=>{
  expect(await gate(withoutCountry(wire()).replace('198112189876','199001011234'))).toMatchObject({status:'needs_review',reason:'z02_end_user_identity_conflict'})
  expect(await gate(withoutCountry(wire()),OTHER)).toMatchObject({status:'needs_review',reason:'z02_payload_context_missing'})
 })
-it.each(CASES)('applies a Z02 with field %s %s',async(field,form,party,ending)=>{
+it.each(CASES)('applies a Z02 with field %s %s',async(field,_form,party,ending)=>{
  const raw=country(wire(),party,ending)
  expect(raw).not.toBe(wire())
  expect(await gate(raw)).toEqual({status:'queued',reason:null,valid:'valid'})
- // The job keeps the country of the installation as it was sent, and nothing when it was blank.
- if(form!=='unknown')expect(stored).toBe(field==='316'?'SE':form==='wrong'?'NO':null)
+ // The job keeps the country of the installation as it was sent, and nothing when it was missing or blank.
+ if(field==='316')expect(stored).toBe('SE')
+ else if(ending.includes('SE'))expect(stored).toBe(ending.startsWith('+SES')?'SES':'SE')
+ else if(ending.includes('NO'))expect(stored).toBe('NO')
+ else if(/^\+?(?:\??\s)*'$/.test(ending))expect(stored).toBeNull()
  const full=interchange(),changed=country(full,party,ending)
  expect(changed).not.toBe(full)
  const expected=await core(full)
@@ -162,14 +166,11 @@ it.each(INVOICEE_FORMS)('applies and answers a Z02 with an invoicee group with %
 })
 // Each of these would be read if the pattern were wider: another party, another element, or text outside the segments.
 it.each([
- ['a blank postcode (235) last in NAD+IT',(raw:string)=>country(raw,'IT',"'").replace(/12345'(?=UNT)/,"12345 '")],
- ['only a blank postcode (231) last in NAD+UD',(raw:string)=>raw.replace(/(NAD\+UD[^']*Teststad\+)\+12345\+[^']*'/,"$1+ '")],
- ['a tenth element that is blank in NAD+IT',(raw:string)=>country(raw,'IT',"+SE+ '")],
- ['a second component that is blank in the country of NAD+IT',(raw:string)=>country(raw,'IT',"+SE: '")],
  ['a blank country in NAD+FR',(raw:string)=>raw.replace("NAD+FR+91100:160:SVK'","NAD+FR+91100:160:SVK+++++++ '")],
  ['a blank country in NAD+DO',(raw:string)=>raw.replace("NAD+DO+12345:160:SVK'","NAD+DO+12345:160:SVK+++++++ '")],
  ['a blank ninth element in another segment',(raw:string)=>raw.replace("RFF+LI:CASE-1'","RFF+LI:CASE-1'NAX+UD+++++++ '")],
  ['a party that only starts with IV',(raw:string)=>raw.replace("NAD+IT","NAD+IVX+ 'NAD+IT")],
+ ['a party that only starts with UD',(raw:string)=>raw.replace("NAD+IT","NAD+UDX+ 'NAD+IT")],
  ['a blank ending in RFF',(raw:string)=>raw.replace('CASE-1','CASE-1 ')],
  ['text after the last segment',(raw:string)=>raw+'X'],
  ['a released terminator at the end',(raw:string)=>raw.slice(0,-1)+"?'"],
@@ -178,11 +179,28 @@ it.each([
   expect(await core(raw)).toBeNull();expect(await readable(raw)).toBe(raw)
  }
 })
+it('removes only the blanks last in the three groups, and still stops a Z02 without a postcode for the end user',async()=>{
+ const inner=(raw:string)=>raw.replace('Test Person',' Test  Person ').replace(/\+12345\+/g,'+12345 +')
+ const blanks=inner(country(country(interchange(),'UD',"+SE '"),'IT',"+NO? '"))
+ expect(await readable(blanks)).toBe(inner(country(interchange(),'IT',"+NO'")))
+ // 231 is required: without it, or blank, the reply is read but never applied.
+ const blank=(raw:string)=>raw.replace(/(NAD\+UD[^']*Teststad\+)\+12345\+[^']*'/,"$1+ '")
+ expect(await gate(blank(wire()))).toEqual({status:'needs_review',reason:'z02_required_end_user_fields_missing',valid:null})
+ expect(await core(blank(interchange()))).toEqual(await core(interchange()))
+})
 it.each(['A','é','😀',' '])('leaves a text alone that declares %j as a separator',async mark=>{
  for(const una of [`UNA:${mark}.? '`,`UNA:+.${mark} '`,`UNA:+.? ${mark}`]){
   const raw=una+country(interchange(),'UD',"+ '")
   expect(await readable(raw)).toBe(raw);expect(await core(raw)).toBeNull()
  }
+})
+it('leaves a text over the size limit alone, also when it would be under the limit without its blanks',async()=>{
+ const small=country(interchange(),'UD',`+${' '.repeat(262_144-Buffer.byteLength(interchange())+2)}'`),over=country(interchange(),'UD',`+${' '.repeat(262_144)}'`)
+ expect(Buffer.byteLength(small)).toBe(262_144)
+ expect(await readable(small)).toBe(country(interchange(),'UD',"+'"))
+ expect(Buffer.byteLength(over)).toBeGreaterThan(262_144)
+ for(const raw of [over,small.replace(" '","  '")])expect(await readable(raw)).toBe(raw)
+ expect(await core(over)).toBeNull()
 })
 it('reads the longest accepted text in linear time, also when it can never be complete',async()=>{
  for(const raw of [" '"+'x'.repeat(262_000)+"?'"," '"+"?'".repeat(131_000),"NAD+UD"+'+'.repeat(262_000)+" '","NAD+IV+"+'x '.repeat(131_000)+"'","NAD+IV+"+' '.repeat(262_000)+"x '",
@@ -195,7 +213,7 @@ it('reads the longest accepted text in linear time, also when it can never be co
 it.each([['postcode (235)','12345+SE\'UNT','54321+SE\'UNT','z02_installation_postcode_conflict'],
  ['city (236)','Teststad++12345+SE\'UNT','Annanstad++12345+SE\'UNT','z02_installation_city_conflict']])
 ('still stops another installation %s, whatever the country',async(_name,from,to,reason)=>{
- for(const ending of ["+SE'","+ '","+NO'"]){
+ for(const ending of ["+SE'","+ '","+NO'","+SE '"," '"]){
   const changed=(wire()+'UNT').replace(from,to)
   expect(changed).not.toBe(wire()+'UNT')
   const raw=changed.slice(0,-3).replace(/\+SE'$/,ending)
@@ -228,10 +246,8 @@ it.each(PARTIES)('refuses every wrong original and wrong answer also when %s is 
  expect(await answer(blank(),APERAK.replace('LI:CASE-1','LI:CASE-1 '))).toEqual({matched:false,planned:false})
 })
 it.each([
- ['a blank postcode last in NAD+IT',(raw:string)=>country(raw,'IT',"'").replace(/12345'(?=UNT)/,"12345 '")],
  ['a blank ending in RFF',(raw:string)=>raw.replace('CASE-1','CASE-1 ')],
  ['a blank country in NAD+FR',(raw:string)=>raw.replace("NAD+FR+91100:160:SVK+++++++SE'","NAD+FR+91100:160:SVK+++++++ '")],
- ['a value that ends in a blank',(raw:string)=>country(raw,'IT',"+SE '")],
  ['two interchanged messages',(raw:string)=>raw.replace('UNT+14+1',"UNT+14+1'UNH+2+PRODAT:D:97A:UN:E2SE6A'BGM+Z02+E+9'UNT+3+2")],
 ])('still refuses an original with %s, also with a blank country',async(_name,edit)=>{
  for(const raw of [original(edit),original(value=>edit(country(value,'UD',"+ '")))]){
