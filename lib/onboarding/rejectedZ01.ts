@@ -45,7 +45,7 @@ export async function findLatestRejectedZ01Request(input: {
   ])
   if (requests.error) throw requests.error
   if (refusals.error) throw refusals.error
-  const refused = new Set((refusals.data ?? []).map((row) => String(row.customer_info_request_id)))
+  const refused = new Set(((refusals.data ?? []) as Array<{ customer_info_request_id: string }>).map((row) => row.customer_info_request_id))
   for (const row of (requests.data ?? []) as RequestRow[]) {
     if (input.meteringPointId && row.metering_point_id && row.metering_point_id !== input.meteringPointId) continue
     if (refused.has(row.id) || isRejectedZ01Request(row)) return { id: row.id, open: row.status === 'negative_aperak' }
