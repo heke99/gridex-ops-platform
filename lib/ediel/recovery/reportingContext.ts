@@ -4,6 +4,7 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { ExpectedContext } from '@/lib/ediel/prodat/prodatReportingPermissionContext'
 import { loadTgtReportingValidationContext } from '@/lib/ediel/testing/tgtReportingPermissionContext'
 import { loadServiceReportingRecoveryContext } from '@/lib/ediel/services/reporting'
+import { assertPermissionEndIsToday } from '@/lib/ediel/prodat/dayBoundary327'
 import { readRecoveryOperationBasis,readRecoveryOriginalBasis,type RecoverySourceBasis } from './sourceContext'
 
 function permissionScope(context: ExpectedContext, basis: RecoverySourceBasis): ExpectedContext {
@@ -20,7 +21,7 @@ async function original(companyId:string,id:string):Promise<EdielMessageRow>{
 /** Pre-insert and every send/replay use current protected source adapters. An
  * undefined context on a qualified Z13 correction is held, never a fallback to
  * the original's mutable payload facts or a caller-supplied source selector. */
-export async function loadRecoveryReportingContext(input:{companyId:string;operationId:string;actorUserId:string;phase?:'prepare'|'send'}):Promise<{originalMessage:EdielMessageRow;context:ExpectedContext|undefined}> {
+export async function loadRecoveryReportingContext(input:{companyId:string;operationId:string;actorUserId:string;phase?:'prepare'|'send';correctedRawPayload?:string}):Promise<{originalMessage:EdielMessageRow;context:ExpectedContext|undefined}> {
   const basis=await readRecoveryOperationBasis(input)
   if(!basis)throw new Error('prodat_recovery_reporting_operation_unqualified')
   const originalMessage=await original(input.companyId,basis.originalMessageId)
@@ -31,9 +32,11 @@ export async function loadRecoveryReportingContext(input:{companyId:string;opera
     if (service && (service.originalMessage.id !== originalMessage.id || service.sourceMessage.id !== basis.sourceOriginMessageId)) {
       throw new Error('prodat_recovery_reporting_original_conflict')
     }
+    // NY.43: a correction prepared yesterday must not leave with yesterday's date.
+    if (service && input.correctedRawPayload) assertPermissionEndIsToday(input.correctedRawPayload)
   }
   if(originalMessage.message_code!=='Z13')return {originalMessage,context:undefined}
-  const service=await loadServiceReportingRecoveryContext({...input,phase:input.phase??'prepare'})
+  const service=await loadServiceReportingRecoveryContext({companyId:input.companyId,operationId:input.operationId,actorUserId:input.actorUserId,phase:input.phase??'prepare'})
   if(service){
     if(service.originalMessage.id!==originalMessage.id)throw new Error('prodat_recovery_reporting_original_conflict')
     return {originalMessage,context:permissionScope(service.context,basis)}
@@ -55,7 +58,7 @@ export async function loadRecoveryReportingValidationContext(message:EdielMessag
     return undefined
   }
   if(basis.operationId!==message.source_operation_id||basis.originalMessageId!==message.original_message_id||!message.raw_payload||basis.correctedPayloadHash!==createHash('sha256').update(message.raw_payload,'utf8').digest('hex'))throw new Error('prodat_recovery_reporting_message_scope')
-  const current=await loadRecoveryReportingContext({companyId:message.company_id,operationId:basis.operationId,actorUserId,phase:'send'})
+  const current=await loadRecoveryReportingContext({companyId:message.company_id,operationId:basis.operationId,actorUserId,phase:'send',correctedRawPayload:message.raw_payload})
   if(current.originalMessage.environment!==message.environment||current.originalMessage.message_code!==message.message_code)throw new Error('prodat_recovery_reporting_original_scope')
   return {status:'qualified',context:current.context}
 }

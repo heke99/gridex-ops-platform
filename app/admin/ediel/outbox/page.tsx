@@ -5,6 +5,7 @@ import { listEdielOutboxBatches } from '@/lib/ediel/outbox/batchJournal'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { getEdielAutomationDashboard, getEdielOutboxWorkload, OUTBOX_PROBLEM_STATUSES, OUTBOX_READY_STATUSES, type EdielAutomationRow } from '@/lib/ediel/operations/automationDashboard'
 import { sendSingleEdielOutboxItemAction } from '@/app/admin/ediel/outbox/actions'
+import { outboxErrorText } from '@/lib/ediel/outbox/errorText'
 import { DELIVERY_UNCERTAIN_OUTBOX_SECTION, isEdielOutboxArchiveHeld, readEdielOutboxReconciliation } from '@/lib/ediel/outbox/readDeliveryUncertain'
 
 import ProcessOutboxForm from './queue-form'
@@ -52,7 +53,7 @@ function OutboxRow({ row }: { row: EdielAutomationRow }) {
   const statusLabel = archiveHeld ? 'Arkivspärr' : deliveryUncertain ? 'Leveransoviss' : text(row.status)
   const errorLabel = archiveHeld
     ? 'Arkivkopian för sändningsförsöket kunde inte verifieras. Kontrollera arkivet före avstämning.'
-    : deliveryUncertain ? 'Leveransen behöver stämmas av.' : text(row.last_error)
+    : deliveryUncertain ? 'Leveransen behöver stämmas av.' : outboxErrorText(row.last_error) ?? text(row.last_error)
   const messageLinkLabel = archiveHeld ? 'Öppna meddelandets arkiv'
     : deliveryUncertain ? 'Öppna meddelande för avstämning' : 'Meddelande'
   return (
