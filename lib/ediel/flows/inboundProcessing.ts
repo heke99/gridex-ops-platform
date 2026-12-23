@@ -65,6 +65,7 @@ import {
   type EdielAperakApplicationError,
 } from "@/lib/ediel/ack";
 import { createCanonicalAckMessage } from "@/lib/ediel/core/kernel";
+import { answerWrongRecipient } from '@/lib/ediel/ack/wrongRecipientAck'
 import type { PolledE66RequestScope } from '@/lib/inbound-mail/e66RequestRetry'
 import { processInboundUtiltsMessage } from "@/lib/ediel/flows/utiltsDataRequest";
 import { processInboundAckMessage } from "@/lib/ediel/flows/inboundAckProcessing";
@@ -1128,6 +1129,9 @@ export async function processInboundEdielMessage(params: {
     await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
       message:'Tekniskt original behålls i skyddad staging utan juridisk tenant eller affärseffekt.',
       payload:{disposition:protectedIntake.disposition,authorizesBusinessEffect:false}});
+    // SV.11: rätt adress men fel juridisk mottagare besvaras med ett negativt APERAK.
+    if(acceptedTechnicalAcknowledgementCompanyId&&message.message_family==='PRODAT')
+      await answerWrongRecipient({actorUserId,sourceMessage:message,companyId:acceptedTechnicalAcknowledgementCompanyId});
     return message;
   }
 
