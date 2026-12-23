@@ -54,7 +54,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
    WHEN o.last_error ~ 'crl_missing_encrypted_send_stopped' THEN 'crl'
    WHEN o.last_error ~ 'receiver_certificate_status_revoked' THEN 'revoked'
    -- E-postserverns eget certifikat är ett annat fel. Alla andra texter om certifikat gäller mottagarens.
-   WHEN o.last_error ~* '(certifikat|certificate)' AND o.last_error !~* '(smtp-certifikat|smtp_certificate)' THEN 'unusable' END reason) h
+   WHEN o.last_error ~* '(certifikat|certificate|S/MIME-kryptering misslyckades|recipientInfo)' AND o.last_error !~* '(smtp-certifikat|smtp_certificate)' THEN 'unusable' END reason) h
  WHERE h.reason IS NOT NULL AND o.status IN ('queued','blocked','failed') AND o.sent_at IS NULL
   AND m.direction='outbound' AND upper(btrim(m.message_family)) IN ('PRODAT','UTILTS')
   AND m.status NOT IN ('sent','provider_accepted','delivered','acknowledged','cancelled')

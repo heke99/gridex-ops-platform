@@ -1,6 +1,6 @@
 -- r4456 SV.03, R26: sändningen fortsätter med föregående spärrlista när ingen ny går att hämta, och driften larmas direkt.
 -- Larmet läser listornas egna tider och är därför oberoende av om sändningens händelse kunde sparas.
--- Ett larm per CA, miljö och lista, och ett till när listan har varit gammal i 24 timmar. Det försvinner när en ny lista har hämtats.
+-- Ett larm per CA, miljö och lista, och en påminnelse om listan förblir gammal. Det försvinner när en ny lista har hämtats.
 -- Larmkön behåller alla äldre källor: den som finns får ett eget namn och den här lägger till ett lager.
 SET lock_timeout='5s';
 
@@ -16,6 +16,11 @@ BEGIN
  END IF;
 END $$;
 REVOKE ALL ON FUNCTION public.gridex_ops_alarm_mail_queue_base_v1() FROM PUBLIC,anon,authenticated,service_role;
+
+-- Driftinställning: så många timmar en spärrlista får vara gammal innan driften påminns en gång till. Det är vår egen påminnelse och
+-- inte en regelfrist, så värdet hör inte till regelutgåvan.
+ALTER TABLE public.ops_alarm_mail_settings ADD COLUMN IF NOT EXISTS crl_reminder_hours smallint NOT NULL DEFAULT 24
+ CONSTRAINT ops_alarm_mail_settings_crl_reminder_hours_check CHECK (crl_reminder_hours BETWEEN 1 AND 168);
 
 -- Utfärdaren och tiden då nästa lista senast skulle ha kommit, ur listan själv. Bara början av listan avkodas, för kön läses varje
 -- minut och listorna kan vara stora. Svaret är tomt när listan inte går att läsa.
@@ -62,8 +67,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   WHERE g.issuer IS NULL OR NOT EXISTS(SELECT FROM newest n WHERE n.id=e.id AND n.issuer=g.issuer)),
  overdue AS (SELECT DISTINCT u.environment,u.issuer,date_trunc('second',u.next_update) next_update
   FROM (SELECT * FROM used UNION ALL SELECT t.environment,t.issuer,t.next_update FROM start t WHERE t.issuer IS NOT NULL) u WHERE u.next_update<=now())
- SELECT 'crl:'||encode(sha256(o.issuer),'hex')||':'||o.environment||':'||extract(epoch FROM o.next_update)::bigint||CASE WHEN o.next_update<=now()-interval '24 hours' THEN ':24h' ELSE '' END,
-  CASE WHEN o.next_update<=now()-interval '24 hours' THEN 'crl_overdue_24h' ELSE 'crl_overdue' END,o.environment,o.next_update,o.next_update FROM overdue o
+ SELECT 'crl:'||encode(sha256(o.issuer),'hex')||':'||o.environment||':'||extract(epoch FROM o.next_update)::bigint||CASE WHEN r.remind THEN ':reminder' ELSE '' END,
+  CASE WHEN r.remind THEN 'crl_overdue_reminder' ELSE 'crl_overdue' END,o.environment,o.next_update,o.next_update
+ FROM overdue o CROSS JOIN LATERAL (SELECT EXISTS(SELECT FROM public.ops_alarm_mail_settings s WHERE o.next_update<=now()-make_interval(hours=>s.crl_reminder_hours)) remind) r
  UNION ALL
  -- Utan läsbar tid går det inte att se när listan är för gammal. Det måste någon kontrollera.
  SELECT DISTINCT 'crl:'||encode(sha256(convert_to(t.pem,'UTF8')),'hex')||':'||t.environment||':unreadable','crl_unreadable',t.environment,now(),NULL::timestamptz

@@ -185,7 +185,7 @@ describe('TR.12, TR.14 och TR.15 larm för meddelanden som hålls', () => {
     warn.mockRestore()
   })
   it.each(['Obligatoriskt mottagarcertifikat är inte giltigt i aktuell scope.', 'certificate_policy_oid_missing', 'Sändning stoppad: receiver_certificate_owner_mismatch.', 'Certifikatet är spärrat, inaktivt eller har ogiltiga/ännu inte giltiga tidsgränser.',
-    'certificate_missing: Certifikat saknas. Välj certifikat', 'Sending blocked: S/MIME envelope does not include expected receiver certificate for 22222.'])('%s räknas som mottagarens certifikat', async error => {
+    'certificate_missing: Certifikat saknas. Välj certifikat', 'S/MIME-kryptering misslyckades med Node/forge-fallback. x', 'CMS saknar recipientInfo.', 'Sending blocked: S/MIME envelope does not include expected receiver certificate for 22222.'])('%s räknas som mottagarens certifikat', async error => {
     await held(200, error, { status: 'failed' })
     expect(await kinds()).toEqual(['held_certificate_unusable'])
   })

@@ -43,7 +43,7 @@ const TEXT: Readonly<Record<string, string>> = {
   held_certificate_crl: 'Ett Ediel-meddelande sänds inte, eftersom det inte finns någon spärrlista att kontrollera mottagarens certifikat mot.',
   crl_unreadable: 'En spärrlista i en certifikatutgåva går inte att läsa eller saknar tid för nästa lista. Kontrollera utgåvan.',
   crl_overdue: 'Ingen ny spärrlista har hämtats från en certifikatutfärdare. Krypterade meddelanden sänds vidare med den föregående listan.',
-  crl_overdue_24h: 'Spärrlistan från en certifikatutfärdare har varit gammal i mer än 24 timmar. Krypterade meddelanden sänds vidare med den föregående listan.',
+  crl_overdue_reminder: 'Påminnelse: spärrlistan från en certifikatutfärdare är fortfarande för gammal. Krypterade meddelanden sänds vidare med den föregående listan.',
   ack_overdue: 'Sända Ediel-meddelanden saknar kvittens efter fristen.',
   switch_24h_threatened: 'Leverantörsbyte, steg 1.15: nätföretagets besked har inte kommit och de 24 timmarna går snart ut. Kontrollera bytet.',
   switch_24h_passed: 'Leverantörsbyte, steg 1.15: de 24 timmarna för nätföretagets besked har gått ut. Kontrollera bytet.',

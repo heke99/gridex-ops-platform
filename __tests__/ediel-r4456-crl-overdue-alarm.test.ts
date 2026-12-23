@@ -94,7 +94,7 @@ beforeEach(async () => {
 })
 
 describe('SV.03 larm när ingen ny spärrlista finns', () => {
-  it('ett mejl när listan har gått ut, ett till efter 24 timmar och inget när en ny lista har hämtats', async () => {
+  it('ett mejl när listan har gått ut, en påminnelse efter 24 timmar och inget när en ny lista har hämtats', async () => {
     const version = await edition(A, { fetched: [{ ca: 'one', next: ago(2) }] })
     await tick(); await tick()
     expect(mails()).toHaveLength(1)
@@ -105,12 +105,23 @@ describe('SV.03 larm när ingen ny spärrlista finns', () => {
       update ops_alarm_mails set event_key=replace(event_key,'${ago(2) / 1000}','${ago(25) / 1000}')`)
     await tick(); await tick()
     expect(mails()).toHaveLength(2)
-    expect(mails()[1].text).toContain('mer än 24 timmar')
+    expect(mails()[1].text).toContain('Påminnelse: spärrlistan')
     await seed('delete from ops_alarm_mails')
-    expect(await kinds()).toEqual(['crl_overdue_24h'])
+    expect(await kinds()).toEqual(['crl_overdue_reminder'])
     await fetched(version, A, 'one', ago(-20))
     expect(await kinds()).toEqual([])
   }, 60_000)
+  it('påminnelsens tid är en driftinställning: 24 timmar från början, 1 till 168', async () => {
+    const column = async () => (await rows<{ hours: number }>('select crl_reminder_hours hours from ops_alarm_mail_settings'))[0].hours
+    expect(await column()).toBe(24)
+    await edition(A, { fetched: [{ ca: 'one', next: ago(23) }] })
+    expect(await kinds()).toEqual(['crl_overdue'])
+    try {
+      await io.db.exec('update ops_alarm_mail_settings set crl_reminder_hours=12')
+      expect(await kinds()).toEqual(['crl_overdue_reminder'])
+      for (const hours of [0, 169, 'null']) await expect(io.db.exec(`update ops_alarm_mail_settings set crl_reminder_hours=${hours}`)).rejects.toThrow()
+    } finally { await io.db.exec('update ops_alarm_mail_settings set crl_reminder_hours=24') }
+  })
   it('larmar inte medan listan gäller, inte för en avslutad utgåva och inte för en äldre lista när en nyare finns', async () => {
     await edition(A, { fetched: [{ ca: 'one', next: ago(-1) }, { ca: 'one', next: ago(30) }] })
     await edition(B, { fetched: [{ ca: 'one', next: ago(30) }], validTo: ago(1) })
