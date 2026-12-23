@@ -2,6 +2,7 @@ import { instant } from '@/lib/ediel/rules/tid'
 import { addEdielAckDeadline } from '@/lib/ediel/ackDeadline'
 import { preserveFraction } from '@/lib/ediel/sla/ackFollowUp'
 import { wireEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
+import { energySharingStartWindow } from '@/lib/ediel/energySharing/startWindow'
 import { isProdatCalendarDate } from '@/lib/ediel/prodat/render/dates'
 import { validProdatDateValue } from '@/lib/ediel/prodat/prodatDateFields'
 
@@ -17,7 +18,7 @@ type Proof = { scope: Scope, source: string, verified: boolean, basis: string }
 type DateProof = Proof & { value: string }
 export type ApplicationCase =
   | { kind: 'Z13S', k02: string, day: string, f302: string, subtype: string, edition: string,
-      role: string, quarter: boolean, purpose: string, verification: string }
+      role: string, quarter: boolean, purpose: string, verification: string, networkStart?: string | null }
   | { kind: 'Z14V', k02: string, f302: string, requested: DateProof | null, networkStart: DateProof | null }
   | { kind: 'producer', operation: 'start' | 'end', mandate: Proof | null, dgi?: Proof }
   | { kind: 'switch', k02: string, dates: readonly string[], guidePassed: boolean }
@@ -51,10 +52,14 @@ export function reviewApplication(scope: Scope, c: ApplicationCase) {
     case 'Z13S': {
       const day = c.day.replaceAll('-', '')
       const eligible = /^\d{4}-\d{2}-\d{2}$/.test(c.day) && isProdatCalendarDate(day)
-        && c.edition === 'P27' && c.subtype === 'S19' && c.role === 'DGI' && c.quarter === true
+        && c.role === 'DGI' && c.quarter === true
         && c.purpose === 'energy_sharing' && present(c.verification) && minute(c.f302)
-        && wireEdielCapability({ messageCode: 'Z13', subtypeOrReasonCode: c.subtype, referenceDate: c.day }) === c.purpose
-      const earlier = eligible && c.f302.slice(0, 8) < day
+        // D26: till och med den 31 mars 2027 S17 i P26, därefter S19 i P27.
+        && (c.subtype === 'S19' ? c.edition === 'P27' && wireEdielCapability({ messageCode: 'Z13', subtypeOrReasonCode: 'S19', referenceDate: c.day }) === c.purpose
+          : c.subtype === 'S17' && c.edition === 'P26' && wireEdielCapability({ messageCode: 'Z13', subtypeOrReasonCode: 'S19', referenceDate: c.day }) === null)
+      // SV.10: bara en start utanför fönstret är en fråga.
+      const f302 = c.f302.slice(0, 8)
+      const earlier = eligible && energySharingStartWindow({ start: `${f302.slice(0, 4)}-${f302.slice(4, 6)}-${f302.slice(6)}`, day: c.day, networkStart: c.networkStart ?? null }).result === 'outside'
       return { ...result('Sak.S07', eligible ? 'earlier_start' : 'sharing_basis', eligible && !earlier),
         f302: c.f302, subtype: c.subtype, verification: c.verification }
     }

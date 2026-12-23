@@ -182,7 +182,7 @@ describe('D43 DGI component review', () => {
         .toMatchObject({ ...noRights, status: 'continue_checks', reason: 'D43.6' })
     }
     const k02 = '2027-04-04T10:00:00+02:00'
-    for (const [requested, status] of [[historical, 'investigate'], ['202704050000', 'continue_checks']] as const) {
+    for (const [requested, status] of [['202612310000', 'investigate'], ['202704050000', 'continue_checks']] as const) {
       const sharing = { ...scope, reference: 'share-' + requested }
       const fields = { ...request, 226: sharing.reference, 302: requested }
       const sentAt = '2027-04-04T09:55:00+02:00'

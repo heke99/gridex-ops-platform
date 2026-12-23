@@ -644,6 +644,7 @@
     "20261226500000_corrected_underlay_exits.sql": "ccfbd364a928e3754aceab9eba6e10bfbc39821669f479ca6355347ed2109e05",
     "20261226400000_company_new_business_gate.sql": "9fc3d55ed2ee13203a609bfac1a1378eee58beeb48ee914c4b7b3937a6dd6c6e",
     "20261226410000_ediel_rule_edition_agt_retest_window.sql": "14fc0c52d25ed16a2efac8bd89e2befdbd03098c3e99d5898a10fbda313057c3",
-    "20261227800000_ediel_z18v_send_date_z13_subtype.sql": "69c7b46ac4e9ea44269c5379aaa394e2837ef3e1b05148483fe3c3f928afbed4"
+    "20261227800000_ediel_z18v_send_date_z13_subtype.sql": "69c7b46ac4e9ea44269c5379aaa394e2837ef3e1b05148483fe3c3f928afbed4",
+    "20261230600000_energy_sharing_v_requests.sql": "b626a203a0faf532666275d2408f79e0d058b476801460c5e3dc89ca591bdbd1"
   }
 }

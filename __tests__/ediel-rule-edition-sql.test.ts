@@ -29,6 +29,7 @@ vi.mock('@/lib/supabase/service', () => ({
 import { allRuleIds, editionDataHash, editionHash, getRule, param } from '@/lib/ediel/rules/registry'
 import { edielAckDeadlineMinutesAt } from '@/lib/ediel/ackDeadline'
 import { compareEdielRuleEdition, readEdielRuleEditionReadiness } from '@/lib/ediel/ruleEditionReadiness'
+import { ruleEditionBlock } from './helpers/smodeDb'
 
 const require = createRequire(import.meta.url)
 const root = path.resolve(__dirname, '..')
@@ -50,10 +51,15 @@ const MIGRATIONS = [
   '20261221200001_ediel_rule_edition_t26_anchor.sql',
   '20261223700300_ediel_rule_edition_z13s_repeat.sql',
   '20261226410000_ediel_rule_edition_agt_retest_window.sql',
+  '20261230600000_energy_sharing_v_requests.sql',
 ]
 // Antal publicerade utgåvor: alla migreringar i listan utom den som skapar schemat.
 const PUBLICERADE = MIGRATIONS.length - 1
-const migration = (name: string) => readFileSync(path.join(root, 'supabase/migrations', name), 'utf8')
+// Migreringen för energidelningen har annat innehåll med eget prov. Här körs bara dess utgåva.
+const migration = (name: string) => {
+  const sql = readFileSync(path.join(root, 'supabase/migrations', name), 'utf8')
+  return name === '20261230600000_energy_sharing_v_requests.sql' ? ruleEditionBlock(sql) : sql
+}
 
 let db: PGlite
 

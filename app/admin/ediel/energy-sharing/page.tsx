@@ -9,6 +9,7 @@ import {
   energySharingNextStatuses,
   isEnergySharingStatus,
 } from '@/lib/ediel/energySharing/manualCases'
+import { ServiceLinks, type ServiceLinkOverview } from './ServiceLinks'
 import { addEnergySharingPointAction, registerEnergySharingCaseAction, transitionEnergySharingCaseAction } from './actions'
 import { SModeActivationForm } from './SModeActivationForm'
 import { SModeInboundList, type SModeInboundRow } from './SModeInboundList'
@@ -35,6 +36,10 @@ const ENERGY_SHARING_ERROR_LABELS: Record<string, string> = {
   energy_sharing_point_not_in_company: 'Anläggningen tillhör inte valt bolag.',
   energy_sharing_forbidden: 'Du saknar behörighet att ändra energidelning i valt bolag.',
   energy_sharing_retention_invalid_command: 'Åtgärden kunde inte genomföras. Ladda om sidan och försök igen.',
+  energy_sharing_assignment_not_found: 'Uppdraget hittades inte i valt bolag. Ladda om sidan.',
+  energy_sharing_link_scope_mismatch: 'Uppdraget passar inte ärendet. Kund, miljö och anläggning måste vara samma och uppdraget måste gälla löpande mätvärden.',
+  energy_sharing_already_linked: 'Uppdraget är redan kopplat till ett annat öppet ärende.',
+  energy_sharing_link_already_requested: 'Mätvärden är redan begärda för uppdraget. Det kan inte kopplas i efterhand.',
   energy_sharing_failed: 'Åtgärden kunde inte genomföras. Kontrollera uppgifterna och försök igen.',
 }
 
@@ -118,6 +123,7 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
     .is('end_handed_off_at', null)
     .order('end_requested_at', { ascending: true })
     .limit(200)
+  const { data: linkData, error: linkError } = await supabase.rpc('gridex_energy_sharing_link_overview_v1' as never, { p_company_id: guard.companyId } as never)
   const pointsByCase = new Map<string, PointRow[]>()
   for (const point of (pointData ?? []) as PointRow[]) pointsByCase.set(point.case_id, [...(pointsByCase.get(point.case_id) ?? []), point])
   return (
@@ -193,6 +199,7 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
                   <button type="submit" className="rounded border px-3 py-1">Lägg till punkt</button>
                 </form>
               )}
+              {closed(row.status) ? null : <ServiceLinks caseId={row.id} overview={linkData as ServiceLinkOverview | null} failed={Boolean(linkError)} />}
               {isEnergySharingStatus(row.status) && energySharingNextStatuses(row.status).length > 0 ? (
                 <form action={transitionEnergySharingCaseAction} className="flex flex-wrap items-end gap-2">
                   <input type="hidden" name="case_id" value={row.id} />

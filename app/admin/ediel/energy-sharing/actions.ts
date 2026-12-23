@@ -126,3 +126,19 @@ export async function addEnergySharingPointAction(formData: FormData) {
   } as never)
   done(error ? rpcErrorCode(error.message) : null)
 }
+
+// D26, SV.10: S17 visar inte ändamålet, så ärendet kopplas till uppdraget innan begäran sänds.
+export async function linkEnergySharingServiceAction(formData: FormData) {
+  const { supabase, companyId, actorUserId } = await actor()
+  const caseId = text(formData, 'case_id')
+  const assignmentId = text(formData, 'assignment_id')
+  if (!caseId || !isUuid(caseId) || !assignmentId || !isUuid(assignmentId)) done('energy_sharing_invalid_command')
+  const { error } = await supabase.rpc('gridex_energy_sharing_link_service_v1' as never, {
+    p_company_id: companyId,
+    p_case_id: caseId,
+    p_assignment_id: assignmentId,
+  } as never)
+  // Nätavtalets start är känd först nu och kan ge en fråga om startdatumet.
+  if (!error) await registerStartQuestion(companyId, caseId, actorUserId)
+  done(error ? rpcErrorCode(error.message) : null)
+}

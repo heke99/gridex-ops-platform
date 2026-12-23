@@ -1,5 +1,7 @@
 // finding: V2-ED-DDQ (manuell del). Livscykel, validering, gallringskörning, adminåtgärdens
-// behörighet och att spärren för automatiskt avdrag/DGI ligger kvar.
+// behörighet, kopplingen till tjänsteuppdrag (r4456: SV.10, D26) och att spärren för automatiskt avdrag/DGI ligger kvar.
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { hasPermissionRequirement, getRoleProfilePermissions, type PermissionRequirement } from '@/lib/admin/accessModel'
 
@@ -30,7 +32,8 @@ import {
 } from '@/lib/ediel/energySharing/manualCases'
 import { runEnergySharingRetentionForCompanies } from '@/lib/gdpr/energySharingRetention'
 import { assertEdielFutureCapabilityHeld, requestedEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
-import { addEnergySharingPointAction, registerEnergySharingCaseAction, transitionEnergySharingCaseAction } from '@/app/admin/ediel/energy-sharing/actions'
+import { addEnergySharingPointAction, linkEnergySharingServiceAction, registerEnergySharingCaseAction, transitionEnergySharingCaseAction } from '@/app/admin/ediel/energy-sharing/actions'
+import { ServiceLinks } from '@/app/admin/ediel/energy-sharing/ServiceLinks'
 
 beforeEach(() => { io.permissions = []; io.rpcCalls.length = 0; io.redirects.length = 0 })
 
@@ -161,6 +164,33 @@ describe('ingående punkter (13 kap. 9 och 11 §§)', () => {
     expect(io.rpcCalls).toEqual([{ fn: 'gridex_energy_sharing_add_point_v1', args: {
       p_company_id: 'company-A', p_case_id: point.caseId, p_metering_point_id: point.meteringPointId, p_point_type: 'inmatning',
       p_share: '1', p_valid_from: '2027-02-01', p_valid_to: null, p_note: null } }])
+  })
+})
+
+describe('koppling av tjänsteuppdrag', () => {
+  const caseId = '11111111-1111-4111-8111-111111111111', assignmentId = '22222222-2222-4222-8222-222222222222'
+  const form = (assignment: string) => { const data = new FormData(); data.set('case_id', caseId); data.set('assignment_id', assignment); return data }
+
+  it('kopplar för valt bolag via databasfunktionen, och nekar utan behörighet eller giltigt id', async () => {
+    io.permissions = ['customers.write']
+    await expect(linkEnergySharingServiceAction(form(assignmentId))).rejects.toThrow('Forbidden')
+    io.permissions = [ENERGY_SHARING_PERMISSION]
+    await expect(linkEnergySharingServiceAction(form('x'))).rejects.toThrow('error=energy_sharing_invalid_command')
+    expect(io.rpcCalls).toEqual([])
+    await expect(linkEnergySharingServiceAction(form(assignmentId))).rejects.toThrow('redirect:/admin/ediel/energy-sharing?ok=1')
+    expect(io.rpcCalls).toEqual([{ fn: 'gridex_energy_sharing_link_service_v1', args: { p_company_id: 'company-A', p_case_id: caseId, p_assignment_id: assignmentId } }])
+  })
+
+  it('visar när begäran sänds, eller varför den hålls, för rätt ärende', () => {
+    const show = (link: { status: string, missing?: string[], sendDay?: string }, own = caseId) => renderToStaticMarkup(createElement(ServiceLinks, { caseId, failed: false,
+      overview: { links: [{ caseId: own, assignmentId, startDate: '2027-03-01', missing: [], sendDay: null, ...link }], options: [] } }))
+    const waiting = 'energy_sharing_waiting_for_start_day'
+    expect(show({ status: 'authorized' })).toContain('Begäran kan sändas i dag')
+    expect(show({ status: 'held', missing: [waiting], sendDay: '2027-03-01' })).toContain('Begäran sänds tidigast')
+    expect(show({ status: 'held', missing: [waiting, 'energy_sharing_activation_required'], sendDay: '2027-03-01' })).toMatch(/kan sändas tidigast.*Energidelning är inte aktiverad/)
+    expect(show({ status: 'held', missing: ['okänd_kod'] })).not.toContain('okänd_kod')
+    expect(show({ status: 'authorized' }, assignmentId)).not.toContain('<p')
+    expect(renderToStaticMarkup(createElement(ServiceLinks, { caseId, overview: null, failed: true }))).toContain('kunde inte läsas')
   })
 })
 
