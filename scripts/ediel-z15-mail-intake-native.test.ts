@@ -1,4 +1,4 @@
-// r4456: NY.42, NY.44, R5.15, PRODAT-MOTT-258-EXTRA
+// r4456: NY.42, NY.44, R5.15, R5.22, PRODAT-MOTT-258-EXTRA
 // A correct Z15V (S17), Z15VH (S18) and Z15C (Z24) that arrives through the
 // polled mailbox: IMAP -> storage -> job -> birth -> own CONTRL and APERAK ->
 // permission effect. The test never names a rule profile, so the database
@@ -160,6 +160,30 @@ it('Z15C by mail keeps its own profile and reopens the permission that the maile
  const cancellation=z15(a,'C')
  await mail(a,cancellation);expectAnswered(f.ids.company,[ending,cancellation],['V','C'])
  expect(permission(f,a.permissionId).status).toBe('active')
+})
+
+it.each([['starts at two',"LIN+2+",'42'],['is missing',"LIN++",'41']] as const)('a mailed Z15C whose LIN number (314) %s is rejected as a whole, once, and reopens nothing; the corrected one does',async(_name,lin,erc)=>{
+ const other=await activeV(),otherBefore=everything(other.f)
+ const a=await activeV(),{f}=a,ending=z15(a,'V','E37')
+ await mail(a,ending);expectAnswered(f.ids.company,[ending],['V'])
+ const ended=permission(f,a.permissionId);expect(ended.status).toBe('ended')
+ const correct=z15(a,'C'),wrong=correct.replace('LIN+1+',lin);expect(wrong).not.toBe(correct)
+ const run=await mail(a,wrong);expect(run.failedJobs,trail(f.ids.company)).toBe(0)
+ const answers=()=>sql<{family:string;outcome:string;raw:string}[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('family',a.message_family,'outcome',a.ack_outcome,'raw',a.raw_payload) ORDER BY a.message_family),'[]')
+  FROM public.ediel_messages a JOIN public.ediel_messages s ON s.id=a.related_message_id AND s.company_id=a.company_id WHERE a.company_id=${lit(f.ids.company)} AND a.direction='outbound' AND s.raw_payload=${lit(wrong)}`)
+ const now=state(f.ids.company),answered=answers()
+ expect(now.sources.map(source=>[source.raw,source.profile]),trail(f.ids.company)).toEqual([[ending,'PRODAT:Z15:V:26.A:r3'],[wrong,'PRODAT:Z15:C:26.A:r3']])
+ expect(answered.map(answer=>[answer.family,answer.outcome]),trail(f.ids.company)).toEqual([['APERAK','negative'],['CONTRL','positive']])
+ expect(answered[0].raw).toContain('BGM+++27')
+ expect([...answered[0].raw.matchAll(/ERC\+(\d+)::260'FTX\+AAO\+\+(\d+)::260/g)].map(match=>`${match[1]}/${match[2]}`)).toEqual([`${erc}/314`])
+ expect(permission(f,a.permissionId)).toEqual(ended)
+ await poll(a);await mail(a,wrong)
+ expect(answers()).toEqual(answered)
+ expect(permission(f,a.permissionId)).toEqual(ended)
+ expect(everything(other.f)).toEqual(otherBefore)
+ // The same case with the right number is applied as before.
+ await mail(a,z15(a,'C'))
+ expect(permission(f,a.permissionId).status,trail(f.ids.company)).toBe('active')
 })
 
 it('the real catalogue has exactly the inbound PRODAT profiles that the intake table test stores',()=>{

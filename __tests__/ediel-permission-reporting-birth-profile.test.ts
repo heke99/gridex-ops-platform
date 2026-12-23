@@ -133,7 +133,7 @@ describe('prospective physical Z14 catalog witness selection', () => {
     ['duplicate own LI', () => wire([...object(), 'RFF+LI:OTHER'])],
     ['header LI borrowing', () => wire(['RFF+LI:HEADER', ...object().filter(s => !s.startsWith('RFF'))])],
     ['repeated Z14 register', () => wire([...object('S17', '1', '735999000000000001'), ...object('S17', '2', '735999000000000001')])],
-    ['unsupported C829', () => wire(['LIN+1++735999000000000001:::9+1:1', ...object().slice(1)])],
+    ['C829 without an installation', () => wire(['LIN+1+++1:1', ...object().slice(1)])],
     ['bad LIN sequence', () => wire(object('S17', '2'))],
     ['wrong application', () => wire(object(), { application: '23-DDQ-PRODAT' })],
     ['padded application', () => wire().replace('23-DGI-PRODAT', ' 23-DGI-PRODAT')],
@@ -158,6 +158,13 @@ describe('prospective physical Z14 catalog witness selection', () => {
     ['wrong UNZ', () => wire().replace('UNZ+1+PERMTEST1', 'UNZ+2+PERMTEST1')],
     ['dangling release', () => wire() + '?'],
   ]
+  // FK-PF-Z14V-258, FK-PF-Z14VH-258, FK-PF-Z14N-258: an extra C829 alone gives no negative APERAK, so the original
+  // is stored with its ordinary profile. A malformed one is noted as well (GR.15).
+  it.each([['S17', '1:1', 'V'], ['S18', '1:1', 'VH'], ['Z96', '1:1', 'N'], ['S17', '1:BAD', 'V']])('ignores an unused C829 for %s with %s', async (reason, index, subtype) => {
+    const evidence = row(reason, subtype)
+    port.rpc.mockResolvedValue({ data: [evidence], error: null })
+    expectWitness(await select(wire([`LIN+1++735999000000000001:::9+${index}`, ...object(reason).slice(1)])), evidence)
+  })
   it.each(refusals)('declines %s without any database lookup', async (_name, payload) => {
     const rawPayload = payload()
     expect(await resolvePermissionReportingBirthProfile({ rawPayload, receivedAt: receipt })).toBeNull()

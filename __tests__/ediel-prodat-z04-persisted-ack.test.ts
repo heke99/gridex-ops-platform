@@ -1,11 +1,11 @@
 // masterplan: ACK-10, AT-ACK-10, P-17, AT-P-17, SC-034
-// r4456: F03, GR.01, GR.14, GR.15, R5.22
+// r4456: F03, GR.01, GR.14, GR.15, R5.22, NY.21, F37
 import {expectOwnReferencePair} from './helpers/p16bHold'
 import {afterAll,afterEach,beforeAll,beforeEach,expect,it,vi} from 'vitest'
-import {qty} from './fixtures/prodat-register'
+import {characteristic,qty} from './fixtures/prodat-register'
 import {msg as permissionMessage,object as permissionObject} from './fixtures/prodat-prior-flow'
 import {guideOrderedFixtureRaw as rawFixture} from './helpers/prodatGuideOrderedFixture'
-import {source} from './fixtures/prodat-identity'
+import {head,own as customerAnswer,source} from './fixtures/prodat-identity'
 import {mixedZ04Parts} from './helpers/mixedZ04Fixture'
 import {expectGreyNote} from './helpers/greyNote'
 import {closureFixture} from './helpers/closureWireFixtures'
@@ -98,6 +98,8 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:(name:string,args:Re
   return {data:null,error:state.protectedSourceAvailable&&message.raw_payload?null:new Error('ediel_source_original_bytes_unavailable')}
  }
  if(['gridex_record_prodat_source_validation_v6','gridex_record_source_validation_v1','gridex_record_source_object_decisions_v1','gridex_witness_source_objects_v1'].includes(name))return prodatFixtureSourceRpc(name,args)
+ if(name==='gridex_read_outbound_acks_for_source_v1')return {data:{version:1,sourceMessageId:message.id,sourcePayloadHash:payloadHash(String(message.raw_payload)),companyId:fixtureCompany,environment:'test',
+  originals:state.messages.filter(row=>row.message_family===args.p_ack_family).map(row=>({message:row}))},error:null}
  if(name==='ediel_probe_source_rule_pack_capture_v1'){
   expect(args).toEqual({p_company_id:fixtureCompany,p_message_id:message.id})
   return state.protectedSourceAvailable?{data:{status:'captured',evidence:sourcePack(message)},error:null}:{data:null,error:new Error('protected original unavailable')}
@@ -216,6 +218,7 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:(name:string,args:Re
     const read={columns,conditions,memberships,order:null as {column:string;ascending:boolean}|null};state.messageReads.push(read)
     const matches=(item:Record<string,unknown>)=>Object.entries(conditions).every(([k,v])=>item[k]===v)&&Object.entries(memberships).every(([k,v])=>v.includes(item[k]))
     return {eq(k:string,v:unknown){conditions[k]=v;return this},in(k:string,v:readonly unknown[]){memberships[k]=[...v];return this},
+     limit:async(count:number)=>({data:state.messages.filter(matches).slice(0,count),error:null}),
      async order(column:string,options:{ascending:boolean}){read.order={column,ascending:options.ascending};return {data:state.messages.filter(matches).sort((a,b)=>String(a[column]).localeCompare(String(b[column]))*(options.ascending?1:-1)),error:null}},
      maybeSingle:async()=>({data:state.messages.find(matches)??null,error:null})}
    }}
@@ -950,13 +953,17 @@ const twoMeters=(numbers:readonly string[])=>{
 }
 const permissionWire=(code:'Z14'|'Z15',reason:string,numbers:readonly string[])=>String(permissionMessage(code,reason,'CASE-0',
  numbers.flatMap((number,index)=>permissionObject(code,reason,'CASE-'+index,String(index+1)).map(part=>part[0]==='LIN'?[part[0],number,...part.slice(2)]:part) as never)).raw_payload)
+/** Z02 with one meter per number. */
+const z02=(numbers:readonly string[],reason='Z22')=>raw([...head(),...numbers.flatMap((_,index)=>customerAnswer(String(index+1),'735123456789012345,735123456789012352'.split(',')[index],'CASE-'+index)
+ .flatMap(part=>part[0]==='LIN'?[[part[0],numbers[index],...part.slice(2)] as typeof part]:part[0]==='CAV'&&part[1][0]==='Z22'?[[part[0],[reason]] as typeof part,...characteristic('Z04','Z03')]:[part])
+ .concat([['NAD','IT',['735123456789012345,735123456789012352'.split(',')[index],'','9'],'','','Street','City','','12345','SE']]))],'Z02')
 const recordedFacets=()=>{
  const args=state.authorityCalls.filter(call=>call.name==='gridex_record_prodat_source_validation_v6').at(-1)!.args
  const read=(key:string)=>args[key]?JSON.parse(String(args[key])):null
  return {application:read('p_application_facts_text'),own:read('p_object_facts_text'),response:read('p_response_facts_text')}
 }
 const receiveSequence=async(code:string,wire:string)=>{
- state.source={...state.source!,message_code:code,application_reference:code==='Z04'||code==='Z05'?'23-DDQ-PRODAT':'23-DGI-PRODAT',raw_payload:wire} as EdielMessageRow
+ state.source={...state.source!,message_code:code,application_reference:['Z02','Z04','Z05'].includes(code)?'23-DDQ-PRODAT':'23-DGI-PRODAT',raw_payload:wire} as EdielMessageRow
  await processInboundEdielMessage({actorUserId:fixtureActor,edielMessageId:state.source.id})
 }
 /** The real database rules accept the answer as one rejection of the whole message, so it can be sent. */
@@ -996,6 +1003,14 @@ it.each(([
  ['starts at two in a denied permission','Z14',()=>permissionWire('Z14','Z96',['2'])],
  ['skips a number in a denied permission','Z14',()=>permissionWire('Z14','Z96',['1','3'])],
  ['skips a number when a service ends','Z15',()=>permissionWire('Z15','S17',['1','3'])],
+ ['starts at two in Z02L','Z02',()=>z02(['2'])],
+ ['skips a number in Z02LK','Z02',()=>z02(['1','3'],'Z23')],
+ ['is missing in Z02L','Z02',()=>z02(['']),'41'],
+ ['skips a number in Z05L','Z05',()=>twoEnds(['1','3']).replace(/(LIN\+3\+\+)735123456789012345/,'$1735123456789012352')],
+ ['starts at two in a service answer','Z14',()=>permissionWire('Z14','S17',['2'])],
+ ['skips a number in a historic answer','Z14',()=>permissionWire('Z14','S18',['1','3'])],
+ ['is repeated when an ending is withdrawn','Z15',()=>permissionWire('Z15','Z24',['1','1'])],
+ ['starts at two when an ending is withdrawn','Z15',()=>permissionWire('Z15','Z24',['2'])],
  ['is missing for the second meter','Z04',()=>twoMeters(['1','']),'41'],
  ['is missing in a denied permission','Z14',()=>permissionWire('Z14','Z96',['']),'41'],
  ['is missing when a service ends','Z15',()=>permissionWire('Z15','S17',['']),'41'],
@@ -1099,6 +1114,19 @@ it.each([
  await expectWholeMessageAnswer(aperak)
  expect(state.effects).toEqual([])
 })
+it.each([['1:2'],['1:BAD'],['1:'],['1:1'],['1:3'],['2:2']])('accepts two registers with the second index %s and the database reads one positive answer per meter (GR.15)',async index=>{
+ await receiveSequence('Z04',threeLines(['1','2','3']).replace('735123456789012345:::9+1:2',`735123456789012345:::9+${index}`))
+ expect(await recordInDatabase()).toMatchObject({version:6,companyId:fixtureCompany})
+ const {application,response}=recordedFacets()
+ expect(application.objects.map((object:{registers:{lineNumber:string}[]})=>object.registers.map(register=>register.lineNumber))).toEqual([['1','2'],['3']])
+ const raw=String(state.source!.raw_payload),lines=application.objects.map((object:{registers:{segmentIndex:number}[]})=>object.registers[0].segmentIndex)
+ const aperak=String(buildAperakDraft({sourceMessage:state.source!,outcome:'positive',prodatAcknowledgementLineIndices:lines}).rawPayload)
+ const answer=await sourceValidationSql.answer(aperak,raw,response)
+ // The recorded plan has no positive answer before the delivery is applied, with a right index (1:2) as well.
+ expect(response?.responses??[]).toEqual([])
+ expect(answer).toMatchObject({planned:true})
+ expect((answer.outcomes as {outcome:string}[]).map(row=>row.outcome)).toEqual(['positive','positive'])
+})
 it('notes a register number with a blank (GR.15) instead of stopping the reception',async()=>{
  await receiveSequence('Z04',threeLines(['1','2','3']).replace('735123456789012345:::9+1:2','735123456789012345:::9+1: 2'))
  expect(await recordInDatabase()).toMatchObject({version:6,companyId:fixtureCompany})
@@ -1119,4 +1147,53 @@ it.each([['missing','BGM++D+9+AB','41/202'],['unlisted','BGM+Z99+D+9+AB','42/202
 it('the database refuses the sequence evidence for another company',async()=>{
  await receiveSequence('Z04',threeLines(['1','3','4']))
  expect(await recordInDatabase('00000000-0000-4000-8000-000000000999')).toEqual({refused:expect.any(String)})
+})
+// FK-PF-Z14V-226, FK-PF-Z15V-226 and the same rows for the other subtypes: RFF+LI is required. Missing or empty gives 41,
+// for that installation only (BGM 34).
+it.each((['S17','S18','Z96'].map(reason=>['Z14',reason]).concat(['S17','S18','Z24'].map(reason=>['Z15',reason])) as ['Z14'|'Z15',string][])
+ .flatMap(([code,reason])=>[['missing',''],['empty',"RFF+LI:'"]].map(([name,li])=>[name,code,reason,li] as const)))('answers a %s own reference in %s %s with 41/226',async(_name,code,reason,li)=>{
+ // A Z14N may leave out the installation. Here it names one, which the answer refers to.
+ const wire=permissionWire(code,reason,['1']).replace("RFF+LI:CASE-0'",li).replace("LIN+1'","LIN+1++735123456789012345:::9'")
+ await receiveSequence(code,li?wire:wire.replace(/UNT\+(\d+)/,(_all,count:string)=>`UNT+${Number(count)-1}`))
+ expect(state.messages.map(row=>[row.message_family,row.ack_outcome]),JSON.stringify(state.events.map(row=>row.message))).toEqual([['CONTRL','positive'],['APERAK','negative']])
+ const aperak=String(state.messages[1].raw_payload)
+ expect(aperak).toContain('BGM+++34')
+ expect(fieldsOf(aperak)).toEqual(['41/226'])
+ expect(await recordInDatabase(undefined,code)).toMatchObject({version:6,companyId:fixtureCompany})
+ // Only the record of the test case with the counterparty is updated.
+ expect(state.effects.filter(effect=>effect!=='actor')).toEqual([])
+})
+it('holds a Z14N with neither installation nor own reference, because an answer has nothing to refer to',async()=>{
+ await receiveSequence('Z14',permissionWire('Z14','Z96',['1']).replace("RFF+LI:CASE-0'","RFF+LI:'"))
+ expect(state.messages.map(row=>[row.message_family,row.ack_outcome])).toEqual([['CONTRL','positive']])
+ expect(state.events.map(row=>row.message)).toContain('APERAK skapades inte: aperak_prodat_requested_scope_unqualified')
+ expect(state.effects.filter(effect=>effect!=='actor')).toEqual([])
+})
+// A note about an unused field on a line without its number or installation cannot refuse the evidence of the answer.
+it.each([
+ ['Z15V with a missing number','Z15',()=>permissionWire('Z15','S17',['']).replace(":::9'",":::9+1:1'"),'negative'],
+ ['Z14V with a missing number','Z14',()=>permissionWire('Z14','S17',['']).replace(":::9'",":::9+1:1'"),'negative'],
+ ['Z14V with a padded number','Z14',()=>permissionWire('Z14','S17',['1 ']).replace(":::9'",":::9+1:1'"),'negative'],
+ ['Z14N without an installation','Z14',()=>permissionWire('Z14','Z96',['1']).replace("LIN+1'","LIN+1+++1:1'"),'positive'],
+] as ReadonlyArray<readonly [string,'Z14'|'Z15',()=>string,string]>)('records the evidence of a %s and an unused register index',async(_name,code,wire,outcome)=>{
+ expect(wire()).toContain('+1:1')
+ await receiveSequence(code,wire())
+ expect(await recordInDatabase(undefined,code)).toMatchObject({version:6,companyId:fixtureCompany})
+ expect(resolveCanonicalRuntimeDecision(state.source!).responsePlan.find(plan=>plan.family==='APERAK')).toMatchObject({outcome})
+ if(outcome==='negative')expect(state.messages.map(row=>[row.message_family,row.ack_outcome])).toEqual([['CONTRL','positive'],['APERAK','negative']])
+})
+// This fixture has no own request that the Z14N answers, so both wait for review in the same way.
+it.each(["LIN+1'","LIN+1+++1:1'"])('treats a Z14N without an installation the same with the line %s',async line=>{
+ await receiveSequence('Z14',permissionWire('Z14','Z96',['1']).replace("LIN+1'",line))
+ expect(resolveCanonicalRuntimeDecision(state.source!)).toMatchObject({syntaxDecision:'accepted',applicationDecision:'accepted'})
+ expect(state.messages.map(row=>[row.message_family,row.ack_outcome])).toEqual([['CONTRL','positive']])
+ expect(state.events.map(row=>row.message)).toContain('AGT-kopplingen kunde inte bekräftas. Originalet inväntar granskning.')
+ expect(state.effects.filter(effect=>effect!=='actor')).toEqual([])
+})
+// GR.15: field 258 is not used in Z14. An extra or malformed register index is noted and never rejects.
+it.each(['1:1','1:BAD','2:1'])('accepts a Z14V with the register index %s on its only register',async index=>{
+ await receiveSequence('Z14',permissionWire('Z14','S17',['1']).replace(":::9'",`:::9+${index}'`))
+ expect(resolveCanonicalRuntimeDecision(state.source!)).toMatchObject({syntaxDecision:'accepted',applicationDecision:'accepted'})
+ expect(await recordInDatabase(undefined,'Z14')).toMatchObject({version:6,companyId:fixtureCompany})
+ expect(state.messages.filter(row=>row.ack_outcome==='negative')).toEqual([])
 })
