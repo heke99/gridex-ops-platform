@@ -1,32 +1,47 @@
 // J01 / T24: tiderna för de tekniska stegen 1.13–1.19 hämtas från bytets egna meddelanden, och
-// en person larmas när 24 timmar är hotade eller har passerat. Gäller från 2026-12-31.
+// en person larmas när 24 timmar är hotade eller har passerat. Gäller byten som skickas från 2026-12-31.
+//
+// Så prövas stegen ((EU) 2026/855, tabell III.1):
+//   1.13–1.15 inom 24 timmar från att vi lämnar begäran (1.13). Bara de avgör utfallet. Starten är
+//        uppskattad: vilket svenskt klockslag som räknas är inte fastställt (VD01-113).
+//   1.16 vårt besked till kunden: så snart resultatet finns, om möjligt inom 24 timmar. Det är
+//        vår egen bevakning. Ett sent besked är ingen överträdelse av de 24 timmarna.
+//   1.17 direkt efter kontrollen och 1.18 från och med bytesdagen: tiden visas, utan egen frist.
+//   1.19 på bytesdagen. Den prövas mot dagen, aldrig mot 24 timmar.
 //
 // Det systemet självt kan se:
-//   1.13 nätföretagets styrkta mottagning av Z03L, enligt dess CONTRL eller APERAK. Vår egen
-//        sändtid är aldrig ett bevis på mottagning.
+//   1.13 när vi skickade Z03L.
 //   1.15 beskedet till oss: när Z04L med samma ärendereferens kom hit.
-//   1.16 vårt besked till kunden om just den Z04L: när mejlet lämnades till leverantören.
-// Stegen 1.14, 1.17, 1.18 och 1.19 görs hos nätföretaget och syns inte här. Z04L ersätter inget
-// av dem. De registreras med källa och står annars som "Uppgift saknas".
+//   1.16 beskedet till kunden om just den Z04L: när mejlet lämnades till leverantören.
+// Övriga steg görs hos nätföretaget. De registreras med källa och står annars som "Uppgift saknas".
+//
+// En CONTRL eller APERAK visar att nätföretaget hade tagit emot Z03L "senast" då. Den tiden startar
+// T25 och KQ7, inte T24. Här används den bara när beskedet kom mer än 24 timmar efter sändningen
+// men inom 24 timmar från mottagningen: då avgör en person.
 //
 // Registrerade tider kompletterar. Där systemet har en egen tid gäller den, och en avvikande
-// registrering visas. Ett byte räknas som klart i tid bara när alla sju stegen är kända.
+// registrering visas.
 //
 // T25/J02 (Z04L inom 24 timmar), T05 och KQ7 har egna bevakningar. Den här prövningen skickar
 // inget och ändrar varken bytet eller utskicket.
 import { RULE_REVIEW_EDITION, reviewRpc, type RuleReviewReceipt, type RuleReviewRecord, type RuleReviewStatus } from '@/lib/ediel/reviews/ruleReviewStore'
 import { switchProcessLimit } from '@/lib/ediel/rulebook/r443'
-import { observeSwitch } from '@/lib/ediel/operations/switchDeadlines'
 import { readSwitchT24Case, stepsOnWorkingDays, T24_STEPS, type SwitchT24Case } from '@/lib/ediel/operations/switchT24Evidence'
+import { switchT24TimeValid } from '@/lib/ediel/operations/switchT24Text'
 import { micros, provenReception, readZ03lEvidence, type Z03lEvidence } from '@/lib/ediel/operations/z03lEvidence'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
 /** Driftinställning: så lång tid före fristen varnas en person. Ingen marknadsfrist. */
 export const T24_WARNING_MINUTES = 60
+/** Driftinställning: så länge efter Z04L får kundens mejl vara på väg innan en person får ärendet. */
+export const T24_CUSTOMER_MINUTES = 15
+/** Egen gräns: en registrerad tid som skiljer högst så här mycket från systemets är samma händelse. */
+export const T24_SAME_TIME_MINUTES = 1
 const minutes = (count: number) => BigInt(count) * BigInt(60_000_000)
+const DAY = minutes(24 * 60)
 
-export type SwitchT24Basis = 'receipt_declared' | 'receipt_arrival' | 'confirmation_arrival' | 'customer_mail' | 'registered'
+export type SwitchT24Basis = 'sent' | 'confirmation_arrival' | 'customer_mail' | 'registered'
 export type SwitchT24Step = {
   step: number
   /** Null: uppgift saknas. */
@@ -36,106 +51,151 @@ export type SwitchT24Step = {
   /** En registrerad tid som avviker från det systemet självt har sett, eller som inte är möjlig. */
   deviation: { at: string, reference: string } | null
 }
-export type SwitchT24Result = 'pending' | 'threatened' | 'passed' | 'late' | 'within' | 'steps_missing' | 'registration_differs' | 'not_assessable'
-  | 'reception_not_proven' | 'process_unclear' | 'rejected' | 'withdrawn' | 'not_applicable'
+export type SwitchT24Result = 'pending' | 'threatened' | 'passed' | 'late' | 'within' | 'undetermined' | 'steps_missing'
+  | 'customer_not_informed' | 'customer_without_email' | 'switch_day_differs' | 'registration_differs' | 'not_assessable'
+  | 'process_unclear' | 'rejected' | 'withdrawn' | 'not_applicable' | 'review_failed'
+/**
+ * Ett larm om nätföretagets besked (steg 15) eller vårt besked till kunden (steg 16). `event` avgör vad som är
+ * samma mejl: för ett byte vars Z04L kom i tid skickas högst ett, vilket steg det än gäller.
+ */
+export type SwitchT24Alarm = { step: 15 | 16, phase: 'threatened' | 'passed' | 'open', event: 'answer' | 'customer', dueAt: string | null }
 export type SwitchT24Assessment = {
   result: SwitchT24Result
   status: RuleReviewStatus
-  /** Slutprövad. Prövas inte om av bevakningen. */
+  /** Systemet kan inte se något mer. Bara en ny registrering prövar om. */
   final: boolean
-  /** Bara en registrering kan ändra utfallet. Bevakningen prövar det då bara en gång per dygn. */
-  awaitsRegistration: boolean
   limitAt: string | null
-  /** Steget som hotar eller har passerat fristen. Ett larm per byte och steg. */
-  alarm: { step: number, phase: 'threatened' | 'passed' } | null
+  alarms: SwitchT24Alarm[]
+  /** Allt prövningen gäller just nu. Ett beslut täcker de sakerna. */
+  concerns: string[]
+  /** Det av `concerns` som kräver en person nu. En ny sak här öppnar ett beslutat ärende. */
+  actions: string[]
+  switchDate: string | null
+  /** Nätföretaget hade tagit emot begäran senast då. En övre gräns, aldrig starttiden. */
+  receivedBy: string | null
   steps: SwitchT24Step[]
 }
 export type SwitchT24Facts = {
   evidence: Z03lEvidence
   switchRequestId: string | null
   switchStatus: string | null
+  /** Bekräftad bytesdag, annars den begärda. */
+  switchDate: string | null
   /** Null: bytet kan inte knytas till det skickade Z03. */
   process: SwitchT24Case | null
+  customerHasEmail: boolean
   customerMail: { at: string, reference: string } | null
 }
 
-function buildSteps(facts: SwitchT24Facts, sent: bigint, now: bigint): SwitchT24Step[] {
+function buildSteps(facts: SwitchT24Facts, now: bigint): { steps: SwitchT24Step[], received: { at: string, registered: boolean } | null } {
   const { evidence } = facts
+  const sentAt = evidence.sentAt!, slack = minutes(T24_SAME_TIME_MINUTES)
   const reception = provenReception(evidence)
   const answer = confirmationOf(evidence)
-  const seen = new Map<number, { at: string, basis: SwitchT24Basis, reference: string }>()
-  if (reception) seen.set(13, { at: reception.at, basis: reception.basis, reference: reception.messageId })
+  const seen = new Map<number, { at: string, basis: SwitchT24Basis, reference: string | null }>([[13, { at: sentAt, basis: 'sent', reference: evidence.originalMessageId }]])
   if (answer) seen.set(15, { at: answer.receivedAt, basis: 'confirmation_arrival', reference: answer.id })
   if (facts.customerMail) seen.set(16, { at: facts.customerMail.at, basis: 'customer_mail', reference: facts.customerMail.reference })
-  return T24_STEPS.map(step => {
+  // En kvittens som kom efter beskedet säger inget om när begäran togs emot.
+  const useful = reception && micros(reception.at) <= now && (!answer || micros(reception.at) <= micros(answer.receivedAt))
+  let received = useful ? { at: reception.at, registered: false } : null
+  const steps = T24_STEPS.map((step): SwitchT24Step => {
     const own = seen.get(step)
     const system = own && micros(own.at) <= now ? own : null
     const row = facts.process?.registered.find(item => item.step === step)
     const registered = row ? { at: row.occurred_at, reference: row.reference } : null
-    // Inget steg kan ligga före sändningen eller i framtiden. Källor med hela minuter godtas.
-    const possible = registered !== null && micros(registered.at) <= now && micros(registered.at) + minutes(1) > sent
+    // Tiden måste finnas i kalendern och kan varken ligga före sändningen eller i framtiden. Källor med hela minuter godtas.
+    const possible = registered !== null && switchT24TimeValid(registered.at) && micros(registered.at) <= now && micros(registered.at) + slack >= micros(sentAt)
+    let differs = registered !== null && (!possible || (system !== null && !sameTime(system.at, registered.at)))
+    if (step === 13 && registered && possible) {
+      // Registrerad 1.13 är nätföretagets mottagning. Kvittensen och beskedet är övre gränser för den.
+      const bounds = [received?.at, answer && micros(answer.receivedAt) <= now ? answer.receivedAt : null].flatMap(at => at ? [micros(at)] : [])
+      differs = bounds.some(bound => micros(registered.at) > bound + slack)
+      if (!differs) received = { at: registered.at, registered: true }
+    }
     const used = system ?? (registered && possible ? { ...registered, basis: 'registered' as const } : null)
-    const differs = registered !== null && (!possible || (system !== null && micros(system.at) !== micros(registered.at)))
     return { step, at: used?.at ?? null, basis: used?.basis ?? null, reference: used?.reference ?? null, deviation: differs ? registered : null }
   })
+  return { steps, received }
+}
+function sameTime(a: string, b: string) {
+  const gap = micros(a) - micros(b)
+  return (gap < BigInt(0) ? -gap : gap) <= minutes(T24_SAME_TIME_MINUTES)
 }
 
 const confirmationOf = (evidence: Z03lEvidence) =>
   evidence.confirmations.find(row => evidence.sentAt !== null && micros(row.receivedAt) >= micros(evidence.sentAt)) ?? null
 
+type Issue = { key: string, result: SwitchT24Result, status?: RuleReviewStatus, alarm?: SwitchT24Alarm }
+
 /** Utfallet vid en given tidpunkt. Null när Z03L inte är skickad. */
 export function assessSwitchT24(facts: SwitchT24Facts, checkedAt: string): SwitchT24Assessment | null {
   const { evidence, process } = facts
   if (!evidence.sentAt) return null
-  const now = micros(checkedAt)
-  const steps = buildSteps(facts, micros(evidence.sentAt), now)
-  const time = (step: number) => steps.find(item => item.step === step)?.at ?? null
-  const started = time(13)
-  const limitAt = started ? switchProcessLimit(started) : null
+  const now = micros(checkedAt), sent = micros(evidence.sentAt)
+  const { steps, received } = buildSteps(facts, now)
+  const known = (step: number) => { const item = steps.find(row => row.step === step); return item?.at ? { ...item, at: item.at, time: micros(item.at) } : null }
+  const checked = known(14), answered = known(15), informed = known(16), updated = known(19)
+  const limitAt = switchProcessLimit(evidence.sentAt)
   const outcome = (result: SwitchT24Result, status: RuleReviewStatus, more: Partial<SwitchT24Assessment> = {}): SwitchT24Assessment =>
-    ({ result, status, final: false, awaitsRegistration: false, limitAt, alarm: null, steps, ...more })
+    ({ result, status, final: false, limitAt, alarms: [], concerns: [], actions: [], switchDate: facts.switchDate, receivedBy: received?.at ?? null, steps, ...more })
   const closed = (result: SwitchT24Result) => outcome(result, 'observed', { final: true })
 
-  if (!switchProcessLimit(evidence.sentAt)) return closed('not_applicable')
+  if (!limitAt) return closed('not_applicable')
   // Ett byte vid inflyttning (Z03LK) prövas aldrig automatiskt.
   if (process && (process.request !== 'Z03L' || !process.normal)) return closed('not_applicable')
   if (['cancelled', 'cancelled_before_start'].includes(facts.switchStatus ?? '')) return closed('withdrawn')
   // En begärd återkallelse kan nekas. Bytet bevakas då vidare.
   if (evidence.withdrawn || ['cancellation_requested', 'cancellation_sent'].includes(facts.switchStatus ?? '')) return outcome('withdrawn', 'watch')
-  const answered = time(15) !== null
-  if (!answered && evidence.receipts.some(row => row.outcome === 'negative' && micros(row.receivedAt) <= now)) return closed('rejected')
-  if (!process) return outcome('process_unclear', 'action_required')
-  if (!limitAt) {
-    // Utan styrkt mottagning finns ingen starttid att räkna från. Kvittensen bevakas för sig.
-    const overdue = answered || now > micros(evidence.sentAt) + minutes(24 * 60)
-    return outcome('reception_not_proven', overdue ? 'action_required' : 'watch')
+  if (!answered && evidence.receipts.some(row => row.outcome === 'negative' && micros(row.receivedAt) >= sent && micros(row.receivedAt) <= now)) return closed('rejected')
+  if (!process) return outcome('process_unclear', 'action_required', { concerns: ['process'], actions: ['process'] })
+
+  // Det viktigaste står först och blir ärendets utfall.
+  const issues: Issue[] = []
+  const waiting: string[] = []
+  const limit = micros(limitAt)
+  // Tiden räknas utan uppehåll för helg. Arbetsdagsvillkoret prövas av en person när det inte är styrkt.
+  const late = (): RuleReviewStatus => stepsOnWorkingDays(process.workingDaySource,
+    [evidence.sentAt, checked?.at, answered?.at, limitAt].flatMap(at => at ? [{ occurred_at: at }] : [])) ? 'late' : 'action_required'
+  const alarm = (phase: 'threatened' | 'passed'): SwitchT24Alarm => ({ step: 15, phase, event: 'answer', dueAt: limitAt })
+  if (!answered) {
+    if (now > limit) issues.push({ key: 'passed:15', result: 'passed', status: late(), alarm: alarm('passed') })
+    else if (now >= limit - minutes(T24_WARNING_MINUTES)) issues.push({ key: 'before:15', result: 'threatened', alarm: alarm('threatened') })
+    else waiting.push('before:15')
+  } else if (answered.time > limit) {
+    // Från sändningen är beskedet för sent. Håller det från mottagningen avgör en person.
+    const unsettled = received !== null && answered.time <= micros(received.at) + DAY
+    issues.push({ key: `${unsettled ? 'undetermined' : 'late:15'}:${answered.at}`, result: unsettled ? 'undetermined' : 'late',
+      status: unsettled ? 'action_required' : late(), alarm: alarm('passed') })
+  }
+  for (const item of steps) {
+    if (item.deviation) issues.push({ key: `differs:${item.step}:${item.deviation.at}`, result: 'registration_differs' })
+  }
+  const slack = minutes(T24_SAME_TIME_MINUTES)
+  const wrongOrder = checked && ((answered && checked.time > answered.time + slack) || (received?.registered && checked.time + slack < micros(received.at)))
+  if (wrongOrder) issues.push({ key: `order:${[received?.at, checked.at, answered?.at].map(at => at ?? '').join(':')}`, result: 'not_assessable' })
+  if (updated && facts.switchDate && stockholmDateForInstant(updated.at) !== facts.switchDate) {
+    issues.push({ key: `day:${updated.at}:${facts.switchDate}`, result: 'switch_day_differs' })
+  }
+  if (answered && !informed) {
+    // Mejlet får vara på väg en stund. Finns en adress väntar larmet dessutom tills fristen närmar sig.
+    const mailed = answered.time + minutes(T24_CUSTOMER_MINUTES)
+    const warned = limit - minutes(T24_WARNING_MINUTES)
+    if (!facts.customerHasEmail && now >= mailed) issues.push({ key: 'customer', result: 'customer_without_email' })
+    else if (facts.customerHasEmail && now >= mailed && now >= warned) {
+      issues.push({ key: 'customer', result: 'customer_not_informed',
+        alarm: { step: 16, phase: 'open', event: answered.time <= limit ? 'answer' : 'customer', dueAt: limitAt } })
+    } else waiting.push('customer')
   }
 
-  const limit = micros(limitAt)
-  // Systemet kan självt se om 1.15 och 1.16 har gjorts.
-  const open = steps.find(item => [15, 16].includes(item.step) && !item.at)
-  const late = steps.find(item => item.at && micros(item.at) > limit)
-  if (late || (open && now > limit)) {
-    const step = Math.min(late?.step ?? 99, open?.step ?? 99)
-    // Tiden räknas utan uppehåll för helg. Arbetsdagsvillkoret prövas av en person när det inte är styrkt.
-    const days = [...steps.flatMap(item => item.at ? [{ occurred_at: item.at }] : []), { occurred_at: limitAt }]
-    return outcome(open ? 'passed' : 'late', stepsOnWorkingDays(process.workingDaySource, days) ? 'late' : 'action_required',
-      { final: !open, alarm: { step, phase: 'passed' } })
-  }
-  if (open && now >= limit - minutes(T24_WARNING_MINUTES)) {
-    return outcome('threatened', 'action_required', { alarm: { step: open.step, phase: 'threatened' } })
-  }
-  const known = steps.flatMap(item => item.at && item.reference ? [{ step: item.step, at: item.at, reference: item.reference }] : [])
-  if (known.length < T24_STEPS.length) {
-    return now > limit ? outcome('steps_missing', 'action_required', { awaitsRegistration: true }) : outcome('pending', 'watch')
-  }
-  if (steps.some(item => item.deviation)) return outcome('registration_differs', 'action_required', { awaitsRegistration: true })
-  const observed = observeSwitch(process.scope, {
-    rule: 'T24', request: process.request, normal: process.normal,
-    workingDayVerified: stepsOnWorkingDays(process.workingDaySource, known.map(item => ({ occurred_at: item.at }))),
-    steps: known.map(item => ({ ...process.scope, ...item })),
-  })
-  return observed.status === 'within' ? closed('within') : outcome('not_assessable', 'action_required', { awaitsRegistration: true })
+  const actions = issues.map(item => item.key)
+  // När beskedet och kundens mejl är kända finns inget mer som systemet kan se.
+  const final = answered !== null && informed !== null
+  const common = { actions, concerns: [...actions, ...waiting], alarms: issues.flatMap(item => item.alarm ? [item.alarm] : []), final }
+  const first = issues.at(0)
+  if (first) return outcome(first.result, first.status ?? 'action_required', common)
+  if (!final) return outcome('pending', 'watch', common)
+  // Nätföretagets kontroll syns inte här. Det blir inget ärende, men räknas aldrig som uppfyllt.
+  return outcome(checked ? 'within' : 'steps_missing', 'observed', common)
 }
 
 /** Kundens besked om bytet för en viss Z04L. Bara ett mejl som har lämnats till leverantören räknas. */
@@ -156,12 +216,18 @@ async function readSwitchT24Facts(companyId: string, requestId: string): Promise
   const original = await tenantSelect(companyId, 'ediel_messages', 'id,switch_request_id').eq('id', evidence.originalMessageId).maybeSingle()
   if (original.error) throw original.error
   const switchRequestId = (original.data as unknown as { switch_request_id: string | null } | null)?.switch_request_id ?? null
-  if (!switchRequestId) return { evidence, switchRequestId, switchStatus: null, process: null, customerMail: null }
-  const found = await tenantSelect(companyId, 'supplier_switch_requests', 'id,status').eq('id', switchRequestId).maybeSingle()
+  const none = { switchStatus: null, switchDate: null, process: null, customerHasEmail: false, customerMail: null }
+  if (!switchRequestId) return { evidence, switchRequestId, ...none }
+  const found = await tenantSelect(companyId, 'supplier_switch_requests', 'id,status,customer_id,confirmed_start_date,requested_start_date').eq('id', switchRequestId).maybeSingle()
   if (found.error) throw found.error
+  const request = found.data as unknown as { status: string | null, customer_id: string, confirmed_start_date: string | null, requested_start_date: string | null } | null
+  if (!request) return { evidence, switchRequestId, ...none }
+  const customer = await tenantSelect(companyId, 'customers', 'id,email').eq('id', request.customer_id).maybeSingle()
+  if (customer.error) throw customer.error
   return {
-    evidence, switchRequestId, switchStatus: (found.data as unknown as { status: string | null } | null)?.status ?? null,
+    evidence, switchRequestId, switchStatus: request.status, switchDate: request.confirmed_start_date ?? request.requested_start_date,
     process: await readSwitchT24Case(companyId, switchRequestId, evidence.originalMessageId),
+    customerHasEmail: Boolean((customer.data as unknown as { email: string | null } | null)?.email?.trim()),
     customerMail: await readCustomerMail(companyId, confirmationOf(evidence)?.id ?? null),
   }
 }
@@ -184,34 +250,35 @@ export async function readSwitchT24Timeline(companyId: string | null, switchRequ
   return facts ? assessSwitchT24(facts, checkedAt) : null
 }
 
-/** Utfall som en ny registrering kan ge och som en person behöver ta ställning till även efter ett beslut. */
-const REOPENS_DECIDED: readonly SwitchT24Result[] = ['late', 'registration_differs', 'not_assessable']
 const resultCode = (result: SwitchT24Result) => `switch_24h_${result}`
 
 /**
- * Prövar och sparar T24 för ett skickat Z03. Samma underlag två gånger ändrar inget.
- * En beslutad prövning skrivs aldrig om av bevakningen, inte heller när tiden har gått eller
- * beräkningen har ändrats. Den öppnas bara när någon registrerar ett steg som ger ett nytt utfall
- * som kräver åtgärd.
+ * Prövar och sparar T24 för ett skickat Z03. Samma underlag två gånger ändrar inget. Ett beslutat
+ * ärende öppnas av databasen bara när `actions` har något som beslutet inte täckte: en tid
+ * som visar försening, en ny avvikelse, eller att en frist som bara var hotad har passerat.
  */
-async function reviewRequest(companyId: string, requestId: string, checkedAt: string, registeredBy: { actorUserId: string | null } | null) {
+async function reviewRequest(companyId: string, requestId: string, checkedAt: string, actorUserId: string | null) {
   const facts = await readSwitchT24Facts(companyId, requestId)
   const assessed = facts && assessSwitchT24(facts, checkedAt)
   if (!facts?.evidence.environment || !assessed) return null
-  // Prövningar som bara väntar på en registrering får dag i stället för klockslag. De sorteras
-  // då efter dem där en frist löper eller har passerat.
-  const { limitAt, awaitsRegistration } = assessed
+  const { limitAt, steps } = assessed
+  // Bara en löpande eller passerad frist har klockslag. Övriga sorteras efter dem, på dagen.
+  const running = limitAt !== null && !steps.find(item => item.step === 15)?.at
   const review: RuleReviewRecord & { ruleEdition: string } = {
     ruleEdition: RULE_REVIEW_EDITION,
     environment: facts.evidence.environment, ruleId: 'T24', subjectType: 'outbound_request', subjectKey: requestId,
     meteringPointId: facts.evidence.meteringPointId, status: assessed.status,
-    dueAt: awaitsRegistration ? null : limitAt, dueOn: awaitsRegistration && limitAt ? stockholmDateForInstant(limitAt) : null,
-    inputRefs: { originalMessageId: facts.evidence.originalMessageId, sentAt: facts.evidence.sentAt, switchRequestId: facts.switchRequestId },
-    outcome: { canSend: false, grantAccess: false, result: resultCode(assessed.result), final: assessed.final, awaitsRegistration, limitAt,
-      alarm: assessed.alarm, steps: assessed.steps, missingSteps: assessed.steps.filter(item => !item.at).map(item => item.step) },
+    dueAt: running ? limitAt : null, dueOn: !running && limitAt ? stockholmDateForInstant(limitAt) : null,
+    // Alla fakta. Databasen öppnar ett beslutat ärende bara när något av dem är nytt.
+    inputRefs: { originalMessageId: facts.evidence.originalMessageId, sentAt: facts.evidence.sentAt, receivedBy: assessed.receivedBy, switchRequestId: facts.switchRequestId,
+      switchDate: assessed.switchDate, limitPassed: assessed.alarms.some(item => item.phase === 'passed'),
+      request: facts.process?.request ?? null, withdrawn: assessed.result === 'withdrawn', customerHasEmail: facts.customerHasEmail,
+      steps: steps.filter(item => item.at || item.deviation).map(({ step, at, reference, deviation }) => ({ step, at, reference, deviation })) },
+    outcome: { canSend: false, grantAccess: false, result: resultCode(assessed.result), final: assessed.final, limitAt, alarms: assessed.alarms,
+      concerns: assessed.concerns, actions: assessed.actions, switchDate: assessed.switchDate, startEstimated: true, receivedBy: assessed.receivedBy, steps,
+      missingSteps: steps.filter(item => !item.at).map(item => item.step) },
   }
-  const { data, error } = await reviewRpc('gridex_switch_t24_record_v1', { p_company_id: companyId, p_actor_user_id: registeredBy?.actorUserId ?? null,
-    p_review: review, p_may_reopen: registeredBy !== null && REOPENS_DECIDED.includes(assessed.result) })
+  const { data, error } = await reviewRpc('gridex_switch_t24_record_v1', { p_company_id: companyId, p_actor_user_id: actorUserId, p_review: review })
   if (error) throw error
   const receipt = data as RuleReviewReceipt | null
   if (!receipt?.id || !['created', 'changed', 'unchanged'].includes(receipt.result)) throw new Error('ediel_rule_review_result_invalid')
@@ -221,12 +288,12 @@ async function reviewRequest(companyId: string, requestId: string, checkedAt: st
 /** Prövar bytet på nytt direkt efter en registrering. */
 export async function reviewSwitchT24(companyId: string, switchRequestId: string, actorUserId: string | null, checkedAt = new Date().toISOString()) {
   const requestId = await requestOfSwitch(companyId, switchRequestId)
-  return requestId ? (await reviewRequest(companyId, requestId, checkedAt, { actorUserId }))?.assessed ?? null : null
+  return requestId ? (await reviewRequest(companyId, requestId, checkedAt, actorUserId))?.assessed ?? null : null
 }
 
 export type SwitchT24WatchResult = { reviewed: number, changed: number, alarms: number, failed: number }
 
-/** Prövar varje skickat Z03 från 2026-12-31 som inte är slutprövat. Körs med T25-bevakningen. */
+/** Prövar varje skickat Z03 som systemet kan se mer om, eller som har fått en ny registrering. Körs med T25-bevakningen. */
 export async function watchSwitchT24(input: { checkedAt?: string, limit?: number } = {}): Promise<SwitchT24WatchResult> {
   const checkedAt = input.checkedAt ?? new Date().toISOString()
   const { data, error } = await reviewRpc('gridex_switch_t24_candidates_v1', { p_checked_at: checkedAt, p_limit: input.limit ?? 100 })
@@ -235,14 +302,16 @@ export async function watchSwitchT24(input: { checkedAt?: string, limit?: number
   for (const row of (data ?? []) as { company_id: string, request_id: string }[]) {
     try {
       const saved = await reviewRequest(row.company_id, row.request_id, checkedAt, null)
-      if (!saved) { result.failed += 1; continue }
+      if (!saved) throw new Error('switch_t24_evidence_incomplete')
       result.reviewed += 1
       if (saved.changed) result.changed += 1
-      if (saved.assessed.alarm) result.alarms += 1
+      if (saved.assessed.alarms.length) result.alarms += 1
     } catch (cause) {
-      // Ett fel på ett byte stoppar inte de övriga; det prövas igen vid nästa körning.
+      // Ett fel på ett byte stoppar inte de övriga. En person får ärendet, och bytet ställer sig sist i kön.
       result.failed += 1
       console.warn('[switch-t24] Prövningen kunde inte sparas', row.request_id, cause instanceof Error ? cause.message : (cause as { code?: string } | null)?.code)
+      const failed = await reviewRpc('gridex_switch_t24_failed_v1', { p_company_id: row.company_id, p_request_id: row.request_id, p_rule_edition: RULE_REVIEW_EDITION })
+      if (failed.error) console.warn('[switch-t24] Felet kunde inte sparas som ärende', row.request_id, failed.error.message)
     }
   }
   return result

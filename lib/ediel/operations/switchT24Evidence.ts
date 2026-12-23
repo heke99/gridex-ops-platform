@@ -55,15 +55,20 @@ export async function recordSwitchT24Process(input: SwitchT24ProcessInput): Prom
   return id
 }
 
-/** Sparar ett stegs faktiska tid oförändrad. Ett steg sparas en gång och ändras aldrig. */
+/**
+ * Sparar ett stegs faktiska tid oförändrad. Ett steg sparas en gång och ändras aldrig. En
+ * felregistrering rättas med en ny rad som pekar på den gamla och har ett skäl. Utan tid utgår uppgiften.
+ */
 export async function recordSwitchT24Step(input: {
-  companyId: string; processId: string; step: number; occurredAt: string; reference: string; source: string; actorUserId: string | null
+  companyId: string; processId: string; step: number; occurredAt: string | null; reference: string; source: string; actorUserId: string | null
+  corrects?: { stepId: string; reason: string }
 }): Promise<string> {
-  if (!(T24_STEPS as readonly number[]).includes(input.step)) throw new Error('switch_t24_step_invalid')
+  if (!(T24_STEPS as readonly number[]).includes(input.step) || (input.occurredAt === null && !input.corrects)) throw new Error('switch_t24_step_invalid')
   const id = randomUUID()
   const { error } = await tenantInsert(input.companyId, 'ediel_switch_t24_steps', {
     id, process_id: input.processId, step: input.step, occurred_at: input.occurredAt,
     reference: input.reference, source: input.source, recorded_by: input.actorUserId,
+    ...(input.corrects ? { corrects_step_id: input.corrects.stepId, correction_reason: input.corrects.reason } : {}),
   })
   if (error) throw error
   return id
@@ -75,6 +80,9 @@ type ProcessRow = {
   working_day_source: string | null
 }
 type StepRow = { step: number; occurred_at: string; reference: string }
+/** Alla registrerade rader. `current` är falskt för en rad som har rättats. Tiden är null när uppgiften har utgått. */
+export type SwitchT24Registration = { id: string; step: number; occurred_at: string | null; reference: string; source: string
+  corrects_step_id: string | null; correction_reason: string | null; current: boolean }
 const PROCESS_COLUMNS = 'id,environment,switch_request_id,point_id,legal_sender_id,legal_receiver_id,original_message_id,li,request,normal_process,working_day_source'
 
 const processScope = (companyId: string, row: Omit<ProcessRow, 'id' | 'request' | 'normal_process' | 'working_day_source'>): SwitchScope => ({
@@ -83,13 +91,19 @@ const processScope = (companyId: string, row: Omit<ProcessRow, 'id' | 'request' 
   originalMessageId: row.original_message_id, li: row.li, role: 'DDQ',
 })
 
-/** Processens registrerade steg i ordning, i samma bolag. */
-async function readRegisteredSteps(companyId: string, processId: string): Promise<StepRow[]> {
-  const steps = await tenantSelect(companyId, 'ediel_switch_t24_steps', 'step,occurred_at,reference')
-    .eq('process_id', processId).order('step', { ascending: true })
-  if (steps.error) throw steps.error
-  return ((steps.data ?? []) as unknown as StepRow[]).map(step => ({ ...step, step: Number(step.step) })).sort((a, b) => a.step - b.step)
+/** Processens registreringar i samma bolag, även de rättade, i ordning per steg. */
+async function readRegistrations(companyId: string, processId: string): Promise<SwitchT24Registration[]> {
+  const found = await tenantSelect(companyId, 'ediel_switch_t24_steps', 'id,step,occurred_at,reference,source,corrects_step_id,correction_reason')
+    .eq('process_id', processId).order('recorded_at', { ascending: true })
+  if (found.error) throw found.error
+  const rows = (found.data ?? []) as unknown as Omit<SwitchT24Registration, 'current'>[]
+  const corrected = new Set(rows.map(row => row.corrects_step_id))
+  return rows.map(row => ({ ...row, step: Number(row.step), current: !corrected.has(row.id) }))
+    .sort((a, b) => a.step - b.step || Number(a.current) - Number(b.current))
 }
+/** Gällande tid per steg. En rättad eller utgången uppgift räknas inte. */
+const currentSteps = (rows: readonly SwitchT24Registration[]): StepRow[] => rows.flatMap(row =>
+  row.current && row.occurred_at !== null ? [{ step: row.step, occurred_at: row.occurred_at, reference: row.reference }] : [])
 
 /**
  * T24 för en sparad process i bolaget. Stegen läses bara ur samma bolag och process.
@@ -101,10 +115,12 @@ export async function observeSwitchT24(companyId: string, processId: string) {
   if (process.error) throw process.error
   const row = process.data as unknown as ProcessRow | null
   if (!row) return { rule: 'T24' as const, status: 'investigate' as const, date: null, canSend: false as const,
-    grantAccess: false as const, externalCode: null, workingDayVerified: false, missingSteps: [...T24_STEPS], steps: [] as StepRow[] }
-  const recorded = await readRegisteredSteps(companyId, processId)
+    grantAccess: false as const, externalCode: null, workingDayVerified: false, missingSteps: [...T24_STEPS], steps: [] as StepRow[], registrations: [] as SwitchT24Registration[] }
+  const registrations = await readRegistrations(companyId, processId)
+  const recorded = currentSteps(registrations)
   const scope = processScope(companyId, row)
-  const workingDayVerified = stepsOnWorkingDays(row.working_day_source, recorded)
+  // Bara 1.13–1.15 omfattas av de 24 timmarna.
+  const workingDayVerified = stepsOnWorkingDays(row.working_day_source, recorded.filter(step => step.step <= 15))
   const observation = observeSwitch(scope, {
     rule: 'T24', request: row.request as 'Z03L' | 'Z03LK', normal: row.normal_process === true,
     workingDayVerified,
@@ -116,6 +132,7 @@ export async function observeSwitchT24(companyId: string, processId: string) {
     missingSteps: T24_STEPS.filter(step => !recorded.some(row => row.step === step)),
     // Klockslaget för varje händelse visas som det sparades.
     steps: recorded,
+    registrations,
   }
 }
 
@@ -125,6 +142,7 @@ type MessageRow = { id: string; environment: string; direction: string; message_
 type IntentRow = { id: string; supplier_switch_request_id: string | null; ediel_message_id: string | null; transaction_reference: string | null
   payload: unknown }
 
+export const SWITCH_T24_ORIGINAL_CHANGED = 'switch_t24_original_changed'
 type OwnZ03 = { switchRequestId: string; requestType: string | null; pointId: string; message: MessageRow & { sender_ediel_id: string; receiver_ediel_id: string; intent_id: string } }
 
 /** Bytesärendets gällande eget utskickade Z03 i samma bolag, eller null. */
@@ -180,11 +198,13 @@ async function deriveProcess(companyId: string, own: OwnZ03): Promise<Omit<Switc
  * Ingen tid för något steg härleds här: de registreras med egen källa. Tiderna som systemet
  * självt har sett läses av switchT24Watch.
  * Arbetsdagen avgörs av T24_WORKING_DAY_SOURCE, som sparas på processen. Returnerar null när
- * inget eget Z03L/Z03LK finns.
+ * inget eget Z03L/Z03LK finns. `originalMessageId` är det Z03 som användaren såg: har bytet fått
+ * ett nytt sedan dess registreras inget.
  */
-export async function ensureSwitchT24Process(companyId: string, switchRequestId: string, actorUserId: string | null): Promise<string | null> {
+export async function ensureSwitchT24Process(companyId: string, switchRequestId: string, originalMessageId: string, actorUserId: string | null): Promise<string | null> {
   const own = await readOwnZ03(companyId, switchRequestId)
   if (!own) return null
+  if (own.message.id !== originalMessageId) throw new Error(SWITCH_T24_ORIGINAL_CHANGED)
   const existing = await readStoredProcess(companyId, own)
   if (existing) return existing.id
   const derived = await deriveProcess(companyId, own)
@@ -208,7 +228,7 @@ export async function readSwitchT24Case(companyId: string, switchRequestId: stri
   const stored = await readStoredProcess(companyId, own)
   if (stored) {
     return { scope: processScope(companyId, stored), request: stored.request as SwitchT24Case['request'], normal: stored.normal_process === true,
-      workingDaySource: stored.working_day_source, registered: await readRegisteredSteps(companyId, stored.id) }
+      workingDaySource: stored.working_day_source, registered: currentSteps(await readRegistrations(companyId, stored.id)) }
   }
   const derived = await deriveProcess(companyId, own)
   if (!derived) return null

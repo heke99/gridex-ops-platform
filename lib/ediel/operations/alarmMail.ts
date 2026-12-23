@@ -40,11 +40,14 @@ const TEXT: Readonly<Record<string, string>> = {
   delivery_uncertain: 'En Ediel-sändning har osäker leverans. Kontrollera utfallet innan något skickas om.',
   certificate_expiring: 'Ett eget Ediel-certifikat går snart ut och förnyelsen är inte beställd.',
   ack_overdue: 'Sända Ediel-meddelanden saknar kvittens efter fristen.',
-  switch_24h: 'De 24 timmarna för de tekniska stegen i ett leverantörsbyte är hotade eller har passerat. Kontrollera bytet.',
+  switch_24h_threatened: 'Leverantörsbyte, steg 1.15: nätföretagets besked har inte kommit och de 24 timmarna går snart ut. Kontrollera bytet.',
+  switch_24h_passed: 'Leverantörsbyte, steg 1.15: de 24 timmarna för nätföretagets besked har gått ut. Kontrollera bytet.',
+  switch_customer_notice: 'Leverantörsbyte, steg 1.16: kunden har inte fått vårt besked. Det ska lämnas så snart resultatet finns, om möjligt inom 24 timmar.',
 }
 
 function deadline(alarm: QueuedAlarm): string {
   if (!alarm.due_at) return 'Ingen frist är registrerad.'
+  if (alarm.kind === 'switch_customer_notice') return `24 timmar från begäran: ${formatAdminDateTime(alarm.due_at)} svensk tid.`
   if (alarm.kind !== 'certificate_expiring') return `Frist: ${formatAdminDateTime(alarm.due_at)} svensk tid.`
   // C07: det nya certifikatet beställs senast 14 dagar innan det gamla går ut.
   const { lastOrderDay } = renewalOrderWindow(new Date(alarm.due_at).toISOString(), new Date().toISOString())
