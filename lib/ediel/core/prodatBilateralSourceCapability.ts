@@ -37,12 +37,16 @@ export async function readSourceQualifiedProdatBilateralCapability(message:Ediel
  const {data,error}=await rpc('ediel_read_prodat_bilateral_source_capability_v1',{p_company_id:message.company_id,p_source_message_id:message.id});if(error)throw error;if(data===null)return null
  const r=object(data),raw=message.raw_payload
  if(r?.version!==1||!['immutable-bilateral-prodat-profile-v1','immutable-regulated-supply-ground-v1'].includes(String(r.owner))||r.companyId!==message.company_id||r.environment!==message.environment||r.sourceMessageId!==message.id||r.sourcePayloadHash!==evidenceHash(raw)||r.messageCode!==message.message_code||!['A','D','H','LK'].includes(String(r.subtype))||!Array.isArray(r.objects))throw Error('prodat_bilateral_source_receipt_unqualified')
- const wire=tokenizeEdifact(raw),groups=prodatRegisterGroups(wire.segments,wire.una).groups.filter(g=>g.validRegisterChain&&g.firstLineIndex===g.lineIndex)
+ const wire=tokenizeEdifact(raw),grouping=prodatRegisterGroups(wire.segments,wire.una)
+ // R5.22: a wrong LIN number (314) rejects the whole message, but it does not change which installations the
+ // agreement covers. Without the agreement the message is only held and never gets its 41/42 for 314.
+ const wrongSequence=grouping.problems.some(p=>p.fieldNumber==='314')&&grouping.problems.every(p=>['314','258'].includes(p.fieldNumber))
+ const groups=grouping.groups.filter(g=>g.validRegisterChain?g.firstLineIndex===g.lineIndex:wrongSequence&&g.registerPosition===1)
  if(r.objects.length!==groups.length||!groups.length)throw Error('prodat_bilateral_whole_physical_scope_required')
  for(const [index,group]of groups.entries()){
   const own=object(r.objects[index]),refs=group.segments.filter(t=>t.tag==='RFF'&&segmentComposite(t,1,wire.una)[0]==='LI'),li=refs.length===1?segmentComposite(refs[0],1,wire.una)[1]:null
   const process=r.subtype==='A'?'assigned_supply':r.subtype==='D'?'production_receipt_obligation':r.subtype==='H'?(r.messageCode==='Z04'?'normal_start_h':'own_end_h'):'closure_request_lk'
-  if(group.messageIndex!==0||!own||own.objectId!==group.itemId||own.identityAgency!==group.identityAgency||own.firstLineIndex!==group.firstLineIndex||own.lineItemReference!==li||!li||!uuid(own.profileVersionId)||own.process!==process||!hash(own.sourceHash)||!hash(own.sourceGrammarHash))throw Error('prodat_bilateral_own_physical_scope_required')
+  if(group.messageIndex!==0||!own||own.objectId!==group.itemId||own.identityAgency!==group.identityAgency||own.firstLineIndex!==group.lineIndex||own.lineItemReference!==li||!li||!uuid(own.profileVersionId)||own.process!==process||!hash(own.sourceHash)||!hash(own.sourceGrammarHash))throw Error('prodat_bilateral_own_physical_scope_required')
  }
  // The receipt authenticates the stored original, not initially supplied row
  // metadata. Read its clocks/version/context before creating the private basis.

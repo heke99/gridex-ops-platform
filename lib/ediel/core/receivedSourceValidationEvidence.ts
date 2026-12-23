@@ -5,7 +5,7 @@ import type {CanonicalRuntimeDecision} from './runtimeDecision'
 import {bindReceivedProdatApplicationObjects,type ReceivedProdatApplicationObjectValidation} from '@/lib/ediel/prodat/prodatApplicationObjectValidation'
 import {readReceivedCanonicalProdatApplicationObjects,readReceivedCanonicalProdatResponseValidation,readReceivedCanonicalProdatSourceFunction} from './runtimeDecision'
 import {bindReceivedProdatResponseValidation,type ReceivedProdatResponseValidation} from './receivedProdatResponseValidation'
-import {bindReceivedProdatIgnoredFields} from './receivedProdatIgnoredFieldBinding'
+import {bindReceivedProdatIgnoredFields,storableProdatIgnoredFields} from './receivedProdatIgnoredFieldBinding'
 import type {ProdatIgnoredField} from '@/lib/ediel/rulebook/fieldMatrix'
 import { isEvidenceRecord, isEvidenceUuid, evidenceHash } from '@/lib/ediel/utilts/durableSourceDiscovery'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
@@ -79,8 +79,9 @@ export function buildReceivedSourceValidationEvidence(input: { original: SourceF
   const registerValidation = hasRegisterValidation ? bindReceivedRegisterValidation(decision.prodatRegisterValidation, original.raw_payload) : null
   if (hasRegisterValidation && (!registerValidation || !rulePackEvidence)) return null
   if ((ack||utilts) && decision.prodatIgnoredFields!==undefined) return null
-  const prodatIgnoredFields=decision.prodatIgnoredFields!==undefined?bindReceivedProdatIgnoredFields(decision.prodatIgnoredFields,original.raw_payload):null
-  if(decision.prodatIgnoredFields!==undefined && (!hasRegisterValidation||!prodatIgnoredFields)) return null
+  const boundIgnoredFields=decision.prodatIgnoredFields!==undefined?bindReceivedProdatIgnoredFields(decision.prodatIgnoredFields,original.raw_payload):null
+  if(decision.prodatIgnoredFields!==undefined && (!hasRegisterValidation||!boundIgnoredFields)) return null
+  const prodatIgnoredFields=boundIgnoredFields?storableProdatIgnoredFields(boundIgnoredFields,original.raw_payload):null
   const prodatObjectValidation=original.message_family==='PRODAT'&&decision.policy!==null&&!hasReceivedZ04RequiredStartRejection(decision,original)&&registerValidation&&rulePackEvidence&&Array.isArray(decision.responsePlan)
     ? projectReceivedProdatObjectValidation(original.raw_payload,decision as unknown as CanonicalRuntimeDecision):null
   const prospectiveFunction=original.message_family==='PRODAT'?readReceivedCanonicalProdatSourceFunction(decision,original):null

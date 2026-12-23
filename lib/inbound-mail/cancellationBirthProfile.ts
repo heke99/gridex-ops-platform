@@ -27,7 +27,7 @@ export async function resolveCancellationBirthProfile(input: {
   if (messageType.length !== 5 || messageType.some((part, index) => part !== ['PRODAT', 'D', '97A', 'UN', 'E2SE6A'][index])) return null
   if (segments.some((token, index) => token.tag === 'LIN' && (index <= positions[2] || index >= positions[3]))) return null
   const grouped = prodatRegisterGroups(segments, una, input.messageCode)
-  if (!grouped.groups.length || blockingRegisterProblems(grouped, input.messageCode).length || !grouped.groups.every(group => {
+  if (!grouped.groups.length || blockingRegisterProblems(grouped, input.messageCode, una).length || !grouped.groups.every(group => {
     const identity = prodatRegisterFieldState('209', group.segments, una)
     return identity?.present && !identity.malformed
   })) return null
