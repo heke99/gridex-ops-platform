@@ -29,20 +29,20 @@ export function pointsWithOwnId<T extends object>(rows: readonly T[], ids: reado
   const named = (columns: readonly string[]) => rows.filter(row => values(row, columns).some(value => ids.includes(value)))
   const own = named(POINT_ID_COLUMNS)
   if (own.length) return own
-  const notProduction = (row: T) => storedPointDirection(row) !== 'production'
-  const site = named(['site_facility_id']).filter(notProduction)
-  if (site.length) return site
   const asked = ids.some(id => FACILITY_ID.test(id))
-  return rows.filter(row => notProduction(row) && !(asked && values(row, [...POINT_ID_COLUMNS, 'site_facility_id']).some(value => FACILITY_ID.test(value))))
+  const without = (row: T, columns: readonly string[]) => storedPointDirection(row) !== 'production' && !(asked && values(row, columns).some(value => FACILITY_ID.test(value)))
+  const site = named(['site_facility_id']).filter(row => without(row, POINT_ID_COLUMNS))
+  return site.length ? site : rows.filter(row => without(row, [...POINT_ID_COLUMNS, 'site_facility_id']))
 }
 
-/** The id a message may state for a point, '' when it has none. The older reference column only names a point that is
- * not production and has no facility id of its own. */
+/** The id a message may state for a point, '' when it has none. The site's id and the older reference column can both
+ * hold the consumption facility's id, so they never name a production point. */
 export function statedPointId(row: object | null | undefined): string {
   if (!row) return ''
-  const facility = values(row, [...POINT_ID_COLUMNS, 'site_facility_id']).find(value => FACILITY_ID.test(value))
+  const production = storedPointDirection(row) === 'production'
+  const facility = values(row, production ? POINT_ID_COLUMNS : [...POINT_ID_COLUMNS, 'site_facility_id']).find(value => FACILITY_ID.test(value))
   if (facility) return facility
-  const reference = storedPointDirection(row) === 'production' ? '' : values(row, ['ediel_reference'])[0] ?? ''
+  const reference = production ? '' : values(row, ['ediel_reference'])[0] ?? ''
   return FACILITY_ID.test(reference) ? reference : values(row, ['ediel_metering_point_id', 'meter_point_id'])[0] ?? reference
 }
 

@@ -13,7 +13,7 @@ import { inferEdielFileName } from '@/lib/ediel/classify'
 import { resolveSwedishProdatEndUserExport, prodatAddressFactsFromExportContext } from '@/lib/ediel/prodat/customerIdentity'
 import { renderProdat } from '@/lib/ediel/prodatEngine'
 import { computeOutboundAckDueAt, deriveEdielAckDefaults } from '@/lib/ediel/references'
-import { statedPointId } from '@/lib/ediel/prodat/productDirection'
+import { statedPointId, storedPointDirection } from '@/lib/ediel/prodat/productDirection'
 import type { CreateEdielMessageInput } from '@/lib/ediel/types'
 import {
   resolveAuthorizationForOperation,
@@ -87,10 +87,11 @@ function date102(value?: string | null): string | null {
   return digits.length >= 8 ? digits.slice(0, 8) : null
 }
 
-function meterPointIdentifier(context: Awaited<ReturnType<typeof getCustomerExportContext>>): string | null {
-  // NY.61: ediel_reference can hold another facility's id and is never sent as this point's own.
-  return clean(statedPointId(context.meteringPoint))
-    ?? clean(context.site?.normalized_facility_id)
+export function meterPointIdentifier(context: Pick<Awaited<ReturnType<typeof getCustomerExportContext>>, 'meteringPoint' | 'site'>): string | null {
+  // NY.61: neither ediel_reference nor the id of a consumption site is ever sent as a production point's own.
+  const own = clean(statedPointId(context.meteringPoint))
+  if (own || (context.meteringPoint && storedPointDirection(context.meteringPoint) === 'production' && context.site?.site_type !== 'production')) return own
+  return clean(context.site?.normalized_facility_id)
     ?? clean(context.site?.facility_id)
 }
 
