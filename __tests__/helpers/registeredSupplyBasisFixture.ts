@@ -64,6 +64,8 @@ export async function seedContract(db: PGlite, t: Tenant) {
 
 /** Rätta, förnya och återkalla kunduppgifter, och intyga utdrag ur PDF. */
 export const CORRECTION_MIGRATION = '20261230000000_correct_customer_sources.sql'
+/** Kunduppgifter vars första dag inte är inne än. */
+export const FUTURE_START_MIGRATION = '20261230500000_future_customer_declaration_start.sql'
 
 /** Fyra användare: en som registrerar och en som granskar i vardera bolaget. */
 export async function createRegisteredSupplyDatabase(withMigration = true): Promise<PGlite> {
@@ -96,7 +98,7 @@ export async function createRegisteredSupplyDatabase(withMigration = true): Prom
     where t.tgname = 'e035_process_after_write' on conflict do nothing`)
   for (const t of [A, B]) await seedTenant(db, t)
   await db.exec('set session_replication_role = origin')
-  if (withMigration) await applyForwardMigration(db, CORRECTION_MIGRATION)
+  if (withMigration) for (const file of [CORRECTION_MIGRATION, FUTURE_START_MIGRATION]) await applyForwardMigration(db, file)
   await db.exec('alter role service_role with bypassrls')
   return db
 }
