@@ -49,6 +49,7 @@ vi.mock('@/app/admin/ediel/actions', () => ({
   prepareSwitchZ09Action: vi.fn(),
   sendEdielMessageAction: vi.fn(),
 }))
+vi.mock('@/app/admin/operations/switches/prepare-outbound-action', () => ({ prepareZ03WithReasonAction: vi.fn() }))
 vi.mock('@/components/admin/ediel/EdielRouteIssueActions', () => ({ default: () => null }))
 vi.mock('@/lib/ediel/recommendations', () => ({
   getRecommendationSummary: () => ({ routeHealth: {}, routeIssues: [], routeSummary: '' }),
