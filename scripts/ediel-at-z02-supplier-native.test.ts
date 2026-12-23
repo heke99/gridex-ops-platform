@@ -700,7 +700,8 @@ const stageConfigurationTables = [
 function copyCompleteRows(path: string, tables: readonly string[], excludeNewIngress?: Awaited<ReturnType<typeof seedOriginalMailboxNative>>) {
   if (process.env.NEXT_PUBLIC_SUPABASE_URL !== 'http://127.0.0.1:54321') throw new Error('owned_local_only')
   const exclusions: Record<string, string> = excludeNewIngress ? {
-    'public.ediel_mailboxes': `r.id IS DISTINCT FROM ${literal(excludeNewIngress.mailboxId)}::uuid`,
+    // A reused mailbox is no new ingress: its row must be there before and after, unchanged.
+    ...(excludeNewIngress.mailboxCreated ? { 'public.ediel_mailboxes': `r.id IS DISTINCT FROM ${literal(excludeNewIngress.mailboxId)}::uuid` } : {}),
     'public.inbound_email_messages': `r.id IS DISTINCT FROM ${literal(excludeNewIngress.inboundEmailMessageId)}::uuid`,
     'public.inbound_ediel_parse_results': `r.id IS DISTINCT FROM ${literal(excludeNewIngress.parseResultId)}::uuid`,
     'public.inbound_ediel_match_attempts': `r.inbound_email_message_id IS DISTINCT FROM ${literal(excludeNewIngress.inboundEmailMessageId)}::uuid`,
