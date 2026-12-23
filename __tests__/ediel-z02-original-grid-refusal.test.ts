@@ -204,3 +204,70 @@ describe('the authoritative own Z02 core preserves original grid and projects it
   } finally {await f.db.close()}
  })
 })
+// r4456: NY.61
+describe('a received Z02 selects the point by its own id, not by a reference on the fed-in facility', () => {
+ const CONSUMPTION='735123456789012345', PRODUCTION='735123456789012383', FED_IN='00000000-0000-4000-8000-0000000000a1'
+ const migration=read('supabase/migrations/20261229800000_ediel_z02_own_metering_point_id.sql')
+ // The body before this migration, also when a later capture already holds the new one.
+ const current=[...migration.matchAll(/\$old\d\$([\s\S]*?)\$old\d\$,\$new\d\$([\s\S]*?)\$new\d\$/g)].reduce((sql,[,before,after])=>sql.replace(after,()=>before),
+  definition(read('supabase/schema.sql'),'gridex_received_sources.gridex_apply_exact_z02_core_before_current_source_v1','CREATE FUNCTION')).replace('CREATE FUNCTION','CREATE OR REPLACE FUNCTION')
+ const upgraded=async(product='production',site='00000000-0000-4000-8000-0000000000a2')=>{
+  const f=await fixture()
+  await f.db.exec(`ALTER TABLE public.metering_points ADD product_direction text,ADD normalized_metering_point_id text;
+   CREATE UNIQUE INDEX metering_points_company_ediel_reference_uk ON public.metering_points(company_id,ediel_reference);`)
+  await f.db.exec(current)
+  await f.query("UPDATE public.metering_points SET status='active',product_direction='consumption'")
+  await f.query("INSERT INTO public.metering_points(id,company_id,customer_id,site_id,customer_site_id,meter_point_id,metering_point_id,ediel_reference,product_direction,status) VALUES($1,$2,$3,$4,$4,$5,$5,$6,$7,'active')",
+   [FED_IN,f.ids.company,f.ids.customer,site,PRODUCTION,CONSUMPTION,product])
+  return f
+ }
+ const point=async(f: Awaited<ReturnType<typeof fixture>>,id: string)=>(await f.query('SELECT to_jsonb(p) p FROM public.metering_points p WHERE id=$1',[id])).rows[0].p as Record<string,unknown>
+ it('was stopped as a duplicate before, and is now applied to the consumption point only',async()=>{
+  const f=await upgraded()
+  try {
+   const fedIn=await point(f,FED_IN)
+   expect(await f.call()).toMatchObject({ok:false,code:'duplicate_metering_point',conflictingMeteringPointId:FED_IN})
+   const before=await f.catalog(); await f.db.exec(migration); const after=await f.catalog()
+   expect(after.map(r=>r.metadata)).toEqual(before.map(r=>r.metadata))
+   expect(after.filter((r,i)=>r.body_hash!==before[i].body_hash)).toHaveLength(1)
+   expect(await f.call()).toMatchObject({ok:true})
+   expect(await point(f,FED_IN)).toEqual(fedIn)
+   expect(await point(f,f.ids.point)).toMatchObject({meter_point_id:CONSUMPTION,ediel_metering_point_id:CONSUMPTION,ediel_reference:null,verification_status:'verified'})
+  } finally {await f.db.close()}
+ })
+ it('chooses the consumption point when both facilities lie on the same site',async()=>{
+  const f=await fixture()
+  const site=f.ids.site; await f.db.close()
+  const g=await upgraded('production',site)
+  try {
+   await g.db.exec(migration); expect(await g.call()).toMatchObject({ok:true})
+   expect(await point(g,FED_IN)).toMatchObject({meter_point_id:PRODUCTION}); expect(await point(g,g.ids.point)).toMatchObject({verification_status:'verified'})
+  } finally {await g.db.close()}
+ })
+ it('still stops a real duplicate, and never chooses a fed-in point that only refers to the id',async()=>{
+  const f=await upgraded()
+  try {
+   await f.db.exec(migration)
+   await f.query('UPDATE public.metering_points SET ediel_metering_point_id=$2 WHERE id=$1',[FED_IN,CONSUMPTION])
+   expect(await f.call()).toMatchObject({ok:false,code:'duplicate_metering_point'})
+   await f.query('UPDATE public.metering_points SET ediel_metering_point_id=NULL,site_id=$2,customer_site_id=$2 WHERE id=$1',[FED_IN,f.ids.site])
+   await f.query('DELETE FROM public.metering_points WHERE id=$1',[f.ids.point])
+   const before=await point(f,FED_IN)
+   expect(await f.call()).toMatchObject({ok:false,code:'z02_source_qualified_point_creation_required'})
+   expect(await point(f,FED_IN)).toEqual(before)
+  } finally {await f.db.close()}
+ })
+ it('still stops an older consumption point that has nothing but the reference, and ignores another company',async()=>{
+  const f=await upgraded('consumption')
+  try {
+   await f.query('UPDATE public.metering_points SET meter_point_id=NULL,metering_point_id=NULL WHERE id=$1',[FED_IN]); await f.db.exec(migration)
+   expect(await f.call()).toMatchObject({ok:false,code:'duplicate_metering_point'})
+   await f.query('UPDATE public.metering_points SET company_id=$2 WHERE id=$1',[FED_IN,'00000000-0000-4000-8000-0000000000b1'])
+   expect(await f.call()).toMatchObject({ok:true}); expect(await point(f,f.ids.point)).toMatchObject({ediel_reference:CONSUMPTION})
+  } finally {await f.db.close()}
+ })
+ it('does not replace a function it does not know',async()=>{
+  const f=await upgraded()
+  try { await f.db.exec(migration); await expect(f.db.exec(migration)).rejects.toThrow() } finally {await f.db.close()}
+ })
+})
