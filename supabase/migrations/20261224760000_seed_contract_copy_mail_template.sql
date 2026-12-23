@@ -17,8 +17,8 @@ select c.id, d.template_key, d.name, d.subject, d.body_html, d.body_text, 'sv', 
   from public.companies c
  cross join (values
     ($tpl$contract.copy_sent$tpl$, $tpl$Kopia av signerat avtal$tpl$, $tpl$Kopia av ditt signerade avtal {{contract_name}} ({{contract_number}})$tpl$,
-     $tpl$<h2>Kopia av signerat avtal: {{contract_name}} ({{contract_number}})</h2><p>Hej {{customer_name}},</p><p>Här är en kopia av ditt signerade avtal hos {{company_name}}. Filen är densamma som vi har arkiverat.</p><p>{{agreement_pdf_note}}</p><p>Har du frågor når du oss på {{support_email}}.</p>$tpl$,
-     $tpl$Kopia av signerat avtal: {{contract_name}} ({{contract_number}}). Hej {{customer_name}}, här är en kopia av ditt signerade avtal hos {{company_name}}. Filen är densamma som vi har arkiverat. {{agreement_pdf_note}} Frågor: {{support_email}}.$tpl$)
+     $tpl$<h2>Kopia av signerat avtal: {{contract_name}} ({{contract_number}})</h2><p>Hej {{customer_name}},</p><p>Här är en kopia av ditt signerade avtal hos {{company_name}}. Det signerade avtalet är samma fil som vi har arkiverat.</p><p>{{agreement_pdf_note}}</p><p>Har du frågor når du oss på {{support_email}}.</p>$tpl$,
+     $tpl$Kopia av signerat avtal: {{contract_name}} ({{contract_number}}). Hej {{customer_name}}, här är en kopia av ditt signerade avtal hos {{company_name}}. Det signerade avtalet är samma fil som vi har arkiverat. {{agreement_pdf_note}} Frågor: {{support_email}}.$tpl$)
  ) as d(template_key, name, subject, body_html, body_text)
 on conflict (company_id, template_key, language) do nothing;
 

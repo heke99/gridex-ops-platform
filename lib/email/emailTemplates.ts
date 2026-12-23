@@ -84,8 +84,8 @@ export const DEFAULT_EMAIL_TEMPLATES = [
     template_key: 'contract.copy_sent',
     name: 'Kopia av signerat avtal',
     subject: 'Kopia av ditt signerade avtal {{contract_name}} ({{contract_number}})',
-    body_html: '<h2>Kopia av signerat avtal: {{contract_name}} ({{contract_number}})</h2><p>Hej {{customer_name}},</p><p>Här är en kopia av ditt signerade avtal hos {{company_name}}. Filen är densamma som vi har arkiverat.</p><p>{{agreement_pdf_note}}</p><p>Har du frågor når du oss på {{support_email}}.</p>',
-    body_text: 'Kopia av signerat avtal: {{contract_name}} ({{contract_number}}). Hej {{customer_name}}, här är en kopia av ditt signerade avtal hos {{company_name}}. Filen är densamma som vi har arkiverat. {{agreement_pdf_note}} Frågor: {{support_email}}.',
+    body_html: '<h2>Kopia av signerat avtal: {{contract_name}} ({{contract_number}})</h2><p>Hej {{customer_name}},</p><p>Här är en kopia av ditt signerade avtal hos {{company_name}}. Det signerade avtalet är samma fil som vi har arkiverat.</p><p>{{agreement_pdf_note}}</p><p>Har du frågor når du oss på {{support_email}}.</p>',
+    body_text: 'Kopia av signerat avtal: {{contract_name}} ({{contract_number}}). Hej {{customer_name}}, här är en kopia av ditt signerade avtal hos {{company_name}}. Det signerade avtalet är samma fil som vi har arkiverat. {{agreement_pdf_note}} Frågor: {{support_email}}.',
   },
   {
     template_key: 'contract.cooling_off_sent',

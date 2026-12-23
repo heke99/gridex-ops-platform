@@ -635,7 +635,7 @@
     "20261224750000_company_contract_document_settings_writer.sql": "fe56dc772142523b9d38d5d4e39db1dbc70a917172fbfa8f4a5d4f6ea61f806a",
     "20261224780000_contract_document_templates_portfoljpris.sql": "9148faf7cb38194bb3e020764edc23c3ca7636a0a2e8f28185cf8d81227ad178",
     "20261224781000_contract_document_template_draft_lost_update.sql": "560147aed244605f2fd2d78d0adc22e50a3620fa10e97c0233c2322d406e3cca",
-    "20261224760000_seed_contract_copy_mail_template.sql": "1b8e1d72964d2f9f2e8d298b4fd14cf74531e04514adafe49518965bd8463ebf",
+    "20261224760000_seed_contract_copy_mail_template.sql": "acaff05a20414845985fb1dc4dbbc034ae9fbccb9aba216b7aa0ca1a00df0528",
     "20261224761000_email_readiness_contract_copy_mail.sql": "0872e39d3433150d1d5664902d6dad6d2fc7d502678081db4070b6f5fb48585f",
     "20261224790000_contract_renewal_notices.sql": "8fa2da9726c18f0f4a2bdf1b4925773e0a5cbe2d4dfbe57b160a715f6082d910",
     "20261224791000_seed_contract_renewal_mail_templates.sql": "691df33a4fe5add01810d42dc6a47a978ff678dbaa5c1015f9414521092d9386",
