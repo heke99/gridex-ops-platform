@@ -9,6 +9,7 @@ const rows = vi.hoisted(() => ({
   messages: [] as Record<string, unknown>[],
   links: [] as Record<string, unknown>[],
   assignments: [] as Record<string, unknown>[],
+  sites: [] as Record<string, unknown>[],
   filters: [] as string[],
 }))
 vi.mock('@/lib/supabase/service', () => {
@@ -21,7 +22,7 @@ vi.mock('@/lib/supabase/service', () => {
       in: (c: string, v: unknown[]) => { filters.push(['in', c, v]); return chain },
       not: () => chain,
       then: (resolve: (value: { data: unknown; error: null }) => unknown) => {
-        const source = { metering_permissions: rows.permissions, ediel_messages: rows.messages, ediel_assignment_permission_links: rows.links, ediel_service_assignments: rows.assignments }[table]!
+        const source = { metering_permissions: rows.permissions, ediel_messages: rows.messages, ediel_assignment_permission_links: rows.links, ediel_service_assignments: rows.assignments, metering_permission_sites: rows.sites }[table]!
         const data = source.filter(row => filters.every(([op, c, v]) => op === 'eq' ? row[c] === v : op === 'neq' ? row[c] !== v : (v as unknown[]).includes(row[c])))
         return Promise.resolve({ data, error: null }).then(resolve)
       },
@@ -96,7 +97,7 @@ describe('Spärr mot ny Z13 inom 21 dagar (V2-Z13-21D)', () => {
     }
     /** Tidigare begäran som kunden inte har godkänt. */
     function prior(...own: { sent: string, mode?: string | null, sites?: string[], company?: string }[]) {
-      rows.permissions = []; rows.messages = []; rows.links = []; rows.assignments = []
+      rows.permissions = []; rows.messages = []; rows.links = []; rows.assignments = []; rows.sites = []
       own.forEach((o, i) => {
         rows.permissions.push({ id: `p${i}`, company_id: 'c1', customer_id: 'k1', status: 'rejected_passive_timeout', outbound_z13_message_id: `m${i}`, permission_scope: o.mode === undefined ? 'V' : o.mode })
         rows.messages.push({ id: `m${i}`, company_id: 'c1', customer_id: 'k1', receiver_ediel_id: '22222', environment: 'test', direction: 'outbound', message_family: 'PRODAT', message_code: 'Z13', message_sent_at: o.sent })
@@ -130,6 +131,15 @@ describe('Spärr mot ny Z13 inom 21 dagar (V2-Z13-21D)', () => {
       await expect(ask({ sites: ['A', 'B'] })).resolves.toBe('2027-01-01')
       await expect(ask({ sites: ['B'] })).resolves.toBe('2027-01-06')
       await expect(ask({ sites: ['A', 'B', 'C'] })).resolves.toBeNull()
+    })
+    it('delvis godkänd begäran spärrar de anläggningar som inte godkändes', async () => {
+      prior({ sent, sites: ['A', 'B'] })
+      rows.permissions[0].status = 'partially_approved'
+      rows.sites = [{ company_id: 'c1', metering_permission_id: 'p0', facility_id: 'A', status: 'approved' }, { company_id: 'c2', metering_permission_id: 'p0', facility_id: 'B', status: 'approved' }]
+      await expect(ask({ sites: ['B'] })).resolves.toBe('2027-01-01')
+      // A är godkänd och prövas mot tillståndet i databasen, inte mot 21 dagar.
+      await expect(ask({ sites: ['A'] })).resolves.toBeNull()
+      expect(rows.filters).toContain('metering_permission_sites.company_id')
     })
     it('okänd omfattning spärrar alla anläggningar', async () => {
       prior({ sent }, { sent, sites: ['A'] })

@@ -8,7 +8,7 @@ import { resolveCanonicalOutboundContext } from '@/lib/ediel/core/kernel'
 import { resolveApplicationReferenceForProcess } from '@/lib/ediel/intent/applicationReferencePolicy'
 import { createEdielMessageIntent } from '@/lib/ediel/intent/intentEngine'
 import { renderAndQueueServicePermission } from '@/lib/ediel/intent/renderGateway'
-import { Z13_UNAPPROVED_STATUSES, z13RepeatEarliestDate } from '@/lib/ediel/services/z13Repeat'
+import { Z13_ANSWERED_STATUSES, Z13_UNAPPROVED_STATUSES, z13RepeatEarliestDate } from '@/lib/ediel/services/z13Repeat'
 import { sharingStartQuestionOpen } from '@/lib/ediel/operations/sharingStartReviews'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
@@ -20,12 +20,13 @@ export type PrepareServicePermissionParams = {
 /**
  * V2-Z13-21D, NY.45: tidigare ej godkända Z13 till samma kund och nätföretag spärrar i 21 dagar.
  * Bara samma undertyp räknas, så Z13V och Z13VH prövas var för sig. En anläggning som ingen av de
- * tidigare begärandena omfattade får begäras direkt.
+ * tidigare begärandena omfattade får begäras direkt. Godkändes bara en del av begäran gäller
+ * spärren de anläggningar som inte godkändes.
  */
 export async function unapprovedZ13RepeatEarliestDate(input: { companyId: string; customerId: string; permissionId: string; assignmentId: string; mode: 'V' | 'VH'; environment: 'test' | 'production'; receiverEdielId: string }, now = new Date()): Promise<string | null> {
-  const { data: previous, error } = await supabaseService.from('metering_permissions').select('id,outbound_z13_message_id,permission_scope')
+  const { data: previous, error } = await supabaseService.from('metering_permissions').select('id,status,outbound_z13_message_id,permission_scope')
     .eq('company_id', input.companyId).eq('customer_id', input.customerId).neq('id', input.permissionId)
-    .in('status', [...Z13_UNAPPROVED_STATUSES]).not('outbound_z13_message_id', 'is', null)
+    .in('status', [...Z13_UNAPPROVED_STATUSES, ...Z13_ANSWERED_STATUSES]).not('outbound_z13_message_id', 'is', null)
   if (error) throw error
   // Okänd undertyp räknas som samma: hellre en väntan än en begäran för tidigt.
   const same = (previous ?? []).filter(row => !row.permission_scope || row.permission_scope === input.mode)
@@ -39,20 +40,23 @@ export async function unapprovedZ13RepeatEarliestDate(input: { companyId: string
   const sentAt = new Map((sent ?? []).filter(row => row.receiver_ediel_id === input.receiverEdielId && row.message_sent_at).map(row => [row.id as string, String(row.message_sent_at)]))
   const blocking = same.flatMap(row => {
     const from = z13RepeatEarliestDate([sentAt.get(row.outbound_z13_message_id as string)].filter(value => value !== undefined), now)
-    return from ? [{ permissionId: row.id as string, from }] : []
+    // Är omfattningen okänd spärrar en begäran alla anläggningar, om den inte är godkänd.
+    return from ? [{ permissionId: row.id as string, from, answered: isAnswered(row.status), unknownBlocks: !isAnswered(row.status) || row.status === 'partially_approved' }] : []
   })
   if (!blocking.length) return null
   const latest = (dates: string[]) => dates.sort().at(-1) ?? null
-  const { wanted, covered } = await requestedSites(input, blocking.map(prior => prior.permissionId))
-  if (!wanted?.length) return latest(blocking.map(prior => prior.from))
-  // Begäran får sändas så snart en av anläggningarna är fri. Är omfattningen okänd gäller spärren alla.
-  const perSite = wanted.map(site => latest(blocking.filter(prior => covered.get(prior.permissionId)?.has(site) ?? true).map(prior => prior.from)))
+  const { wanted, covered } = await requestedSites(input, blocking)
+  if (!wanted?.length) return latest(blocking.filter(prior => prior.unknownBlocks).map(prior => prior.from))
+  // Begäran får sändas så snart en av anläggningarna är fri.
+  const perSite = wanted.map(site => latest(blocking.filter(prior => covered.get(prior.permissionId)?.has(site) ?? prior.unknownBlocks).map(prior => prior.from)))
   return perSite.includes(null) ? null : perSite.sort()[0]
 }
 
-/** Uppdragets egna anläggningar och de som varje tidigare begäran omfattade. */
-async function requestedSites(input: { companyId: string; assignmentId: string }, permissionIds: string[]): Promise<{ wanted: string[] | null; covered: Map<string, Set<string>> }> {
-  const covered = new Map<string, Set<string>>()
+const isAnswered = (status: unknown) => (Z13_ANSWERED_STATUSES as readonly unknown[]).includes(status)
+
+/** Uppdragets egna anläggningar och de som varje tidigare begäran omfattade utan att de godkändes. */
+async function requestedSites(input: { companyId: string; assignmentId: string }, prior: { permissionId: string; answered: boolean }[]): Promise<{ wanted: string[] | null; covered: Map<string, Set<string>> }> {
+  const covered = new Map<string, Set<string>>(), permissionIds = prior.map(row => row.permissionId)
   const { data: links, error } = await supabaseService.from('ediel_assignment_permission_links').select('permission_id,assignment_id')
     .eq('company_id', input.companyId).in('permission_id', permissionIds)
   if (error) throw error
@@ -64,6 +68,16 @@ async function requestedSites(input: { companyId: string; assignmentId: string }
   for (const link of links) {
     const own = sites.get(link.assignment_id)
     if (own) covered.set(link.permission_id, new Set([...(covered.get(link.permission_id) ?? []), ...own]))
+  }
+  const answered = prior.filter(row => row.answered).map(row => row.permissionId)
+  if (answered.length) {
+    const { data: approved, error: approvedError } = await supabaseService.from('metering_permission_sites').select('metering_permission_id,facility_id,status')
+      .eq('company_id', input.companyId).in('metering_permission_id', answered)
+    if (approvedError) throw approvedError
+    // En anläggning som senare har upphört var godkänd.
+    for (const site of approved ?? []) if (site.facility_id && !['pending', 'rejected'].includes(site.status)) covered.get(site.metering_permission_id)?.delete(site.facility_id)
+    // Utan en enda sparad anläggning går det inte att säga vad som godkändes.
+    for (const id of answered) if (!approved?.some(site => site.metering_permission_id === id)) covered.delete(id)
   }
   return { wanted: sites.get(input.assignmentId) ?? null, covered }
 }

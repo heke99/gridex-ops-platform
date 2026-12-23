@@ -52,7 +52,9 @@ function OutboxRow({ row }: { row: EdielAutomationRow }) {
   const statusLabel = archiveHeld ? 'Arkivspärr' : deliveryUncertain ? 'Leveransoviss' : text(row.status)
   const errorLabel = archiveHeld
     ? 'Arkivkopian för sändningsförsöket kunde inte verifieras. Kontrollera arkivet före avstämning.'
-    : deliveryUncertain ? 'Leveransen behöver stämmas av.' : text(row.last_error)
+    : deliveryUncertain ? 'Leveransen behöver stämmas av.' : typeof row.last_error === 'string' && row.last_error.includes('ediel_permission_termination_date_not_today')
+      ? 'Uppsägningen skickades inte: den bär gårdagens datum. Begär uppsägningen igen, så skapas en ny med dagens datum.'
+      : text(row.last_error)
   const messageLinkLabel = archiveHeld ? 'Öppna meddelandets arkiv'
     : deliveryUncertain ? 'Öppna meddelande för avstämning' : 'Meddelande'
   return (

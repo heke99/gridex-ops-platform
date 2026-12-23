@@ -151,6 +151,9 @@ beforeAll(async () => {
          from public.ediel_assignment_permission_links l join public.ediel_service_evidence e on e.assignment_id=l.assignment_id and e.kind='end_user_contract' where l.company_id=c and l.assignment_id=aid $$;
     create or replace function gridex_service_permission.current_request_timing_v1(c uuid,aid uuid,actor uuid,expected_version bigint,require_recorded boolean) returns jsonb language sql as
       $$ select gridex_service_permission.request_timing_source_v1(c,aid,expected_version,require_recorded) $$`)
+  // Raderna finns i drift. Schemafilen har bara tabellerna.
+  await seed(`insert into gridex_ediel_retention.process_class_catalog values('correction_process_fact_body','facts','fixture') on conflict do nothing`)
+  await seed(`insert into gridex_correction_process.epochs(table_name) values('customer_operation_tasks') on conflict do nothing`)
   await seed(`insert into permissions(key,name,is_active) values('metering.write','metering.write',true) on conflict do nothing`)
   for (const t of [A, B]) {
     await seed('insert into auth.users(id,email_confirmed_at) values($1,now())', [t.actor])
@@ -217,12 +220,12 @@ describe('NY.43: Z18V bär dagens datum när det sänds', () => {
     const m = await ended({ at: '2026-12-21T09:30:00Z' }), old = await queued(requestZ18(m))
     expect(await wireDate(old)).toBe('202612210000')
     at('2026-12-22T07:00:00Z')
-    await expect(mayLeave(m, old)).rejects.toThrow('ediel_permission_origin_basis_stale')
+    await expect(mayLeave(m, old)).rejects.toThrow('ediel_permission_termination_date_not_today')
     const fresh = await queued(requestZ18(m))
     expect(fresh).not.toBe(old)
     expect(await wireDate(fresh)).toBe('202612220000')
     await expect(mayLeave(m, fresh)).resolves.toHaveLength(1)
-    await expect(mayLeave(m, old)).rejects.toThrow('ediel_permission_origin_basis_stale')
+    await expect(mayLeave(m, old)).rejects.toThrow('ediel_service_permission_message_cancelled')
     expect(await stored(old)).toMatchObject({ status: 'cancelled', processing_status: 'cancelled', failure_reason: 'ediel_permission_termination_replaced' })
     expect(await query('select status from ediel_outbox where ediel_message_id=$1', [old])).toEqual([{ status: 'superseded' }])
     expect(await query('select company_id,event_type,event_status,created_by from ediel_message_events where ediel_message_id=$1', [old])).toEqual([{ company_id: A.company, event_type: 'cancelled', event_status: 'warning', created_by: A.actor }])
@@ -236,9 +239,27 @@ describe('NY.43: Z18V bär dagens datum när det sänds', () => {
     at('2026-12-23T14:00:00Z')
     const third = await queued(requestZ18(m))
     expect(await wireDate(third)).toBe('202612230000')
-    for (const old of [first, second]) { expect((await stored(old)).status).toBe('cancelled'); await expect(mayLeave(m, old)).rejects.toThrow('ediel_permission_origin_basis_stale') }
+    for (const old of [first, second]) { expect((await stored(old)).status).toBe('cancelled'); await expect(mayLeave(m, old)).rejects.toThrow('ediel_service_permission_message_cancelled') }
     await expect(mayLeave(m, third)).resolves.toHaveLength(1)
     expect(await query(`select count(*)::int n from ediel_message_events where ediel_message_id=any($1)`, [[first, second]])).toEqual([{ n: 2 }])
+  })
+  it('ett annullerat Z18V lämnar oss inte', async () => {
+    const m = await ended(), message = await queued(requestZ18(m))
+    await seed(`update ediel_messages set status='cancelled' where id=$1`, [message])
+    await expect(mayLeave(m, message)).rejects.toThrow('ediel_service_permission_message_cancelled')
+  })
+  it('ett Z18V som stoppas vid dygnsskiftet ger en uppgift, och bara en', async () => {
+    at('2026-12-21T14:00:00Z')
+    const m = await ended({ at: '2026-12-21T09:30:00Z' }), message = await queued(requestZ18(m))
+    at('2026-12-22T00:10:00Z')
+    const error = await mayLeave(m, message).then(() => '', (reason: Error) => reason.message)
+    const fail = async (text: string) => { await db.query(`update ediel_outbox set status='failed',last_error=$2 where ediel_message_id=$1`, [message, text]); await seed(`update ediel_outbox set status='queued' where ediel_message_id=$1`, [message]) }
+    const tasks = () => query(`select company_id,customer_id,status,priority,assigned_to,title,description from customer_operation_tasks where metadata->>'edielMessageId'=$1`, [message])
+    await fail('ett annat fel')
+    expect(await tasks()).toEqual([])
+    await fail(`P0001: ${error}`)
+    await fail(`P0001: ${error}`)
+    expect(await tasks()).toEqual([{ company_id: A.company, customer_id: A.customer, status: 'open', priority: 'high', assigned_to: A.actor, title: 'Uppsägningen av tillståndet skickades inte', description: expect.stringContaining('Begär uppsägningen igen') }])
   })
   it('samma dag ger en ny begäran samma Z18V', async () => {
     const m = await ended(), message = await queued(requestZ18(m))
@@ -267,7 +288,7 @@ describe('NY.43: Z18V bär dagens datum när det sänds', () => {
     const m = await ended(), old = await queued(requestZ18(m))
     await attempt(m, old, classification)
     at('2026-12-23T09:00:00Z')
-    await expect(mayLeave(m, old)).rejects.toThrow('ediel_permission_origin_basis_stale')
+    await expect(mayLeave(m, old)).rejects.toThrow('ediel_permission_termination_date_not_today')
     expect(await wireDate(await queued(requestZ18(m)))).toBe('202612230000')
     expect((await stored(old)).status).toBe('cancelled')
   })
@@ -312,7 +333,7 @@ describe('NY.43: Z18V bär dagens datum när det sänds', () => {
     })
     it('inte sänt: det lämnar oss inte och ersätts', async () => {
       const m = await ended(), message = await before(m, false)
-      await expect(mayLeave(m, message)).rejects.toThrow('ediel_permission_origin_basis_stale')
+      await expect(mayLeave(m, message)).rejects.toThrow('ediel_permission_termination_date_not_today')
       expect(await wireDate(await queued(requestZ18(m)))).toBe('202612220000')
       expect((await stored(message)).status).toBe('cancelled')
     })
@@ -346,6 +367,17 @@ describe('NY.44: orsaken i eget Z18V', () => {
   it.each(['B79', 'B80'])('%s sänds', async reason => {
     const message = await queued(requestZ18(await ended({ at: '2026-12-21T09:30:00Z', reason })))
     expect((await stored(message)).raw_payload).toContain(`CAV+${reason}`)
+  })
+  it('B77 följt av ett rättat underlag med B80: Z18V sänds med B80', async () => {
+    const m = await ended({ at: '2026-12-21T09:30:00Z', reason: 'B77' })
+    expect(await requestZ18(m)).toEqual(held('own_termination_reason_not_allowed'))
+    await terminationEvidence(m, '2026-12-21T09:30:00Z', 'B80')
+    expect((await stored(await queued(requestZ18(m)))).raw_payload).toContain('CAV+B80')
+  })
+  it('två tillåtna underlag som säger olika hålls fortfarande', async () => {
+    const m = await ended({ at: '2026-12-21T09:30:00Z', reason: 'B79' })
+    await terminationEvidence(m, '2026-12-21T09:30:00Z', 'B80')
+    expect(await requestZ18(m)).toEqual(held('source_assessed_permission_termination'))
   })
   it.each(['B77', 'B78', 'E37'])('%s sänds inte, och den sparade raden ändras inte', async reason => {
     // Spärren mot E37 gäller nya rader. Äldre rader kan finnas kvar.
@@ -451,22 +483,50 @@ describe('NY.45: en andra Z13 prövas mot samma undertyp', () => {
     await waiting({ ...own, points: ['735999000090000009'] })
     expect(await requestZ13(await mission({ ...own, points: ['735999000090000008', '735999000090000009'] }))).toEqual(held(SAME))
   })
-  it('nätföretaget godkände bara en av två: den andra kan begäras igen', async () => {
-    const own = { customer: await customer() }
-    await approve(await waiting({ ...own, points: ['735999000090000010', '735999000090000011'] }), { points: ['735999000090000010'] })
-    expect(await requestZ13(await mission({ ...own, points: ['735999000090000010'] }))).toEqual(held(SAME))
-    await queued(requestZ13(await mission({ ...own, points: ['735999000090000011'] })))
+  it.each(['partially_approved', 'active'])('nätföretaget godkände bara en av två (%s): den andra väntar till dag 22', async status => {
+    const own = { customer: await customer() }, [yes, no] = status === 'active' ? ['735999000090000010', '735999000090000011'] : ['735999000090000050', '735999000090000051']
+    await approve(await waiting({ ...own, points: [yes, no] }), { points: [yes] })
+    await seed('update metering_permissions set status=$2 where customer_id=$1', [own.customer, status])
+    expect(await requestZ13(await mission({ ...own, points: [yes] }))).toEqual(held(SAME))
+    const again = await mission({ ...own, points: [no] })
+    expect(await requestZ13(again)).toEqual({ ...held('z13_repeat_within_21_days'), earliestRepeatDate: '2027-01-13' })
+    at('2027-01-12T22:59:00Z')
+    expect(await requestZ13(again)).toMatchObject(held('z13_repeat_within_21_days'))
+    at('2027-01-12T23:00:00Z')
+    await queued(requestZ13(again))
   })
   it.each([['rapportperioden har löpt ut', { end: '2026-12-22T09:00:00Z' }], ['tillståndet har upphört', { stopped: '2026-12-22T09:00:00Z' }]])('%s: ny Z13V sänds', async (_name, over) => {
     const own = { customer: await customer(), points: [`7359990000900001${_name.length}`] }
     await approve(await waiting(own), over)
     await queued(requestZ13(await mission(own)))
   })
-  it('Z13VH är godkänd: samma period sänds inte igen, en annan period går', async () => {
-    const own = { customer: await customer(), points: ['735999000090000014'] }
-    await approve(await waiting({ ...own, ...HISTORY }), { start: HISTORY.start, end: HISTORY.end })
+  it('Z13VH är godkänd eller väntar: ingen ny Z13VH för samma anläggning, oavsett period', async () => {
+    const own = { customer: await customer(), points: ['735999000090000014'] }, other = { ...own, ...HISTORY, end: '2026-10-31T23:00:00Z' }
+    const first = await waiting({ ...own, ...HISTORY })
+    expect(await requestZ13(await mission(other))).toEqual(held(SAME))
+    await approve(first, { start: HISTORY.start, end: HISTORY.end })
     expect(await requestZ13(await mission({ ...own, ...HISTORY, purpose: 'styrning' }))).toEqual(held(SAME))
-    await queued(requestZ13(await mission({ ...own, ...HISTORY, end: '2026-10-31T23:00:00Z' })))
+    expect(await requestZ13(await mission(other))).toEqual(held(SAME))
+    await seed(`update metering_permissions set status='ended' where id=$1`, [first.permission])
+    await queued(requestZ13(await mission(other)))
+  })
+  describe('annullerad Z13 som ligger kvar i utkorgen', () => {
+    const cancel = (message: string) => seed(`update ediel_messages set status='cancelled' where id=$1`, [message])
+    it.each(['prepared', 'queued', 'sending'])('%s: den lämnar oss inte, och ingen ny skapas förrän raden är avgjord', async status => {
+      const own = { customer: await customer(), points: [`7359990000900006${String(status.length).padStart(2, '0')}`] }
+      const first = await mission(own), message = await queued(requestZ13(first)), again = await mission({ ...own, purpose: 'styrning' })
+      await cancel(message)
+      await seed('update ediel_outbox set status=$2 where ediel_message_id=$1', [message, status])
+      await expect(mayLeave(first, message)).rejects.toThrow('ediel_service_permission_message_cancelled')
+      expect(await requestZ13(again)).toEqual(held(SAME))
+      await seed(`update ediel_outbox set status='failed' where ediel_message_id=$1`, [message])
+      await queued(requestZ13(again))
+    })
+    it('annullerad efter att den gått ut är fortfarande öppen', async () => {
+      const own = { customer: await customer(), points: ['735999000090000070'] }, first = await waiting(own)
+      await cancel(first.message)
+      expect(await requestZ13(await mission({ ...own, purpose: 'styrning' }))).toEqual(held(SAME))
+    })
   })
   it.each([
     ['ett annat nätföretag', { dso: OTHER_DSO }],
@@ -513,11 +573,49 @@ describe('NY.45: en andra Z13 prövas mot samma undertyp', () => {
   })
 })
 
+describe('uppgiften när en begäran för hand hålls', () => {
+  async function task(selection: Record<string, unknown>, customer: string) {
+    const { data, error } = await rpc('ediel_service_permission_manual_context_v1', { p_company_id: A.company, p_actor_user_id: A.actor, p_customer_id: customer, p_selection: selection })
+    expect(error).toBeNull()
+    expect(data).toMatchObject({ status: 'held' })
+    return (await query<{ title: string, description: string }>(`select title,description from customer_operation_tasks where company_id=$1 and metadata->>'serviceCommandRequestId'=$2`, [A.company, (data as { requestId: string }).requestId]))[0]
+  }
+  const ask = (m: Mission, code: string) => ({ assignmentId: m.assignment, permissionId: m.permission, expectedVersion: 1, code })
+  it('framtida slut: vänta till slutdagen', async () => {
+    expect((await task(ask(await ended({ at: '2026-12-24T09:00:00Z' }), 'Z18'), A.customer)).description).toContain('Vänta till slutdagen')
+  })
+  it('fel orsak: välj B79 eller B80', async () => {
+    expect((await task(ask(await ended({ at: '2026-12-21T09:30:00Z', reason: 'B77' }), 'Z18'), A.customer)).description).toMatch(/B80 .* B79 /)
+  })
+  it('tillstånd finns redan: vilket det är och vad som krävs', async () => {
+    const customer = randomUUID()
+    await addCustomer(customer, A.company)
+    const own = { customer, points: ['735999000090000080'] }, first = await mission(own)
+    await leaves(await queued(requestZ13(first)))
+    await approve(first)
+    await seed(`update metering_permissions set permission_reference='TILLSTAND-7' where id=$1`, [first.permission])
+    const again = await mission({ ...own, purpose: 'styrning' })
+    // Nödvändigt för att nå underlaget: vägen dit prövar bara att uppdraget äger sitt utkast.
+    await db.exec(`alter function public.ediel_resolve_service_permission_command_v1(uuid,uuid,uuid,bigint,uuid) rename to resolve_command_original;
+      create function public.ediel_resolve_service_permission_command_v1(uuid,uuid,uuid,bigint,uuid) returns jsonb language sql as $$ select jsonb_build_object('status','permission_required','permissionId',$5) $$`)
+    try {
+      expect(await task(ask(again, 'Z13'), customer)).toEqual({ title: 'Tillstånd finns redan för anläggningarna',
+        description: 'Uppdragets anläggningar ingår redan i ett tillstånd som är godkänt eller väntar på svar: TILLSTAND-7 (godkänt). Uppdraget kan inte få ett eget tillstånd förrän det är avslutat.' })
+    } finally {
+      await db.exec(`drop function public.ediel_resolve_service_permission_command_v1(uuid,uuid,uuid,bigint,uuid);
+        alter function public.resolve_command_original(uuid,uuid,uuid,bigint,uuid) rename to ediel_resolve_service_permission_command_v1`)
+    }
+  })
+  it('andra skäl har kvar den gamla texten', async () => {
+    expect((await task({ code: 'Z13' }, A.customer)).title).toBe('Mätvärdestillstånd behöver källunderlag')
+  })
+})
+
 describe('rättigheter', () => {
   it('de nya hjälpfunktionerna kan inte köras av någon roll utanför databasen', async () => {
     const rows = await query<{ name: string, role: string, ok: boolean }>(`select p.proname name, r role, has_function_privilege(r,p.oid,'execute') ok from pg_proc p join pg_namespace n on n.oid=p.pronamespace, unnest(array['anon','authenticated','service_role']) r
-      where n.nspname='gridex_service_permission' and p.proname in ('message_may_have_left_v1','z13_sites_covered_v1')`)
-    expect(rows).toHaveLength(6)
+      where n.nspname='gridex_service_permission' and p.proname in ('message_may_have_left_v1','z13_sites_covered_v1','z13_covering_v1','termination_not_sent_task_v1')`)
+    expect(rows).toHaveLength(12)
     expect(rows.filter(row => row.ok)).toEqual([])
   })
   it('migreringen kan köras en gång till utan att ändra något', async () => {

@@ -28,10 +28,10 @@ AS $function$
 $function$;
 REVOKE ALL ON FUNCTION gridex_service_permission.message_may_have_left_v1(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 
--- NY.45: ingår alla uppdragets anläggningar redan i en annan öppen eller godkänd Z13 med samma
--- undertyp? En begäran som själv har gått ut prövas inte igen, om den inte har nekats och ska rättas.
-CREATE OR REPLACE FUNCTION gridex_service_permission.z13_sites_covered_v1(a public.ediel_service_assignments, p public.metering_permissions)
-RETURNS boolean
+-- NY.45: anläggningar som ingår i en annan öppen eller godkänd Z13 med samma undertyp, för samma
+-- kund och nätföretag.
+CREATE OR REPLACE FUNCTION gridex_service_permission.z13_covering_v1(a public.ediel_service_assignments, p public.metering_permissions)
+RETURNS TABLE (point text, permission_id uuid, waiting boolean)
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path TO 'pg_catalog'
 SET "TimeZone" TO 'UTC'
@@ -45,7 +45,7 @@ AS $function$
     JOIN public.metering_permissions q ON q.company_id = l.company_id AND q.id = l.permission_id
     WHERE l.company_id = a.company_id AND b.environment = a.environment AND b.provider_actor_id = a.provider_actor_id
       AND b.customer_id = a.customer_id AND b.dso_actor_id = a.dso_actor_id AND b.mode = a.mode
-      AND q.customer_id = a.customer_id AND q.id <> p.id
+      AND q.customer_id = a.customer_id AND q.id IS DISTINCT FROM p.id
   ), request AS (
     -- Begäran och de rättelser som har gjorts av den.
     SELECT q.id AS permission_id, q.outbound_z13_message_id AS message_id FROM other q
@@ -54,27 +54,39 @@ AS $function$
     SELECT r.permission_id, corrected.message_id FROM request r
     JOIN gridex_received_sources.prodat_recovery_operations op ON op.company_id = a.company_id AND op.original_message_id = r.message_id
     JOIN gridex_received_sources.prodat_recovery_messages corrected ON corrected.operation_id = op.id
-  ), covered AS (
-    -- Godkänt och inte utlöpt. Historik täcks bara av ett godkännande för samma historiska period.
-    SELECT s.facility_id AS point FROM other q
-    JOIN public.metering_permission_sites s ON s.company_id = a.company_id AND s.metering_permission_id = q.id
-    WHERE q.status IN ('approved', 'partially_approved', 'active', 'z14_received') AND s.status IN ('approved', 'active')
-      AND (s.permission_end_at IS NULL OR s.permission_end_at > now())
-      AND CASE WHEN a.mode = 'VH' THEN s.start_at <= a.data_start AND s.end_at >= a.data_end
-        ELSE s.end_at IS NULL OR s.end_at > now() END
-    UNION ALL
-    -- Öppet: begäran väntar på svar. En Z13 bär en enda begäran, så ett negativt kvitto nekar hela.
-    -- Av två som ännu inte har gått ut gäller den äldsta.
-    SELECT unnest(b.object_ids) FROM request r
-    JOIN public.ediel_messages m ON m.company_id = a.company_id AND m.id = r.message_id AND m.status <> 'cancelled'
-    JOIN gridex_service_permission.origins o ON o.company_id = a.company_id AND o.permission_id = r.permission_id AND o.message_code = 'Z13'
-    JOIN public.ediel_service_assignments b ON b.company_id = a.company_id AND b.id = o.assignment_id
-    WHERE NOT EXISTS (SELECT FROM gridex_ack_authority.source_correlations k WHERE k.company_id = a.company_id AND k.source_message_id = m.id AND k.ack_outcome = 'negative')
-      AND (gridex_service_permission.message_may_have_left_v1(a.company_id, m.id)
-        OR m.status NOT IN ('failed', 'validation_failed') AND NOT EXISTS (SELECT FROM own WHERE (own.created_at, own.id) < (m.created_at, m.id)))
   )
-  SELECT NOT EXISTS (SELECT FROM own WHERE gridex_service_permission.message_may_have_left_v1(a.company_id, own.id)
-      AND NOT EXISTS (SELECT FROM gridex_ack_authority.source_correlations k WHERE k.company_id = a.company_id AND k.source_message_id = own.id AND k.ack_outcome = 'negative'))
+  -- Godkänt och inte utlöpt. Ett godkännande för historik gäller oavsett period.
+  SELECT s.facility_id, q.id, false FROM other q
+  JOIN public.metering_permission_sites s ON s.company_id = a.company_id AND s.metering_permission_id = q.id
+  WHERE q.status IN ('approved', 'partially_approved', 'active', 'z14_received') AND s.status IN ('approved', 'active')
+    AND (s.permission_end_at IS NULL OR s.permission_end_at > now())
+    AND (a.mode = 'VH' OR s.end_at IS NULL OR s.end_at > now())
+  UNION ALL
+  -- Öppet: begäran väntar på svar. En Z13 bär en enda begäran, så ett negativt kvitto nekar hela.
+  -- En annullerad begäran är öppen så länge den ligger kvar i utkorgen. Av två som ännu inte har
+  -- gått ut gäller den äldsta.
+  SELECT unnest(b.object_ids), r.permission_id, true FROM request r
+  JOIN public.ediel_messages m ON m.company_id = a.company_id AND m.id = r.message_id
+  JOIN gridex_service_permission.origins o ON o.company_id = a.company_id AND o.permission_id = r.permission_id AND o.message_code = 'Z13'
+  JOIN public.ediel_service_assignments b ON b.company_id = a.company_id AND b.id = o.assignment_id
+  WHERE NOT EXISTS (SELECT FROM gridex_ack_authority.source_correlations k WHERE k.company_id = a.company_id AND k.source_message_id = m.id AND k.ack_outcome = 'negative')
+    AND (gridex_service_permission.message_may_have_left_v1(a.company_id, m.id)
+      OR (m.status NOT IN ('failed', 'validation_failed', 'cancelled')
+          OR EXISTS (SELECT FROM public.ediel_outbox x WHERE x.company_id = a.company_id AND x.ediel_message_id = m.id AND x.status IN ('prepared', 'queued', 'sending')))
+        AND NOT EXISTS (SELECT FROM own WHERE (own.created_at, own.id) < (m.created_at, m.id)))
+$function$;
+REVOKE ALL ON FUNCTION gridex_service_permission.z13_covering_v1(public.ediel_service_assignments, public.metering_permissions) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Ingår alla uppdragets anläggningar redan? En begäran som själv har gått ut prövas inte igen, om den
+-- inte har nekats och ska rättas.
+CREATE OR REPLACE FUNCTION gridex_service_permission.z13_sites_covered_v1(a public.ediel_service_assignments, p public.metering_permissions)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path TO 'pg_catalog'
+AS $function$
+  WITH covered AS (SELECT c.point FROM gridex_service_permission.z13_covering_v1(a, p) c)
+  SELECT NOT (gridex_service_permission.message_may_have_left_v1(a.company_id, p.outbound_z13_message_id)
+      AND NOT EXISTS (SELECT FROM gridex_ack_authority.source_correlations k WHERE k.company_id = a.company_id AND k.source_message_id = p.outbound_z13_message_id AND k.ack_outcome = 'negative'))
     AND NOT EXISTS (SELECT FROM unnest(a.object_ids) wanted(point) WHERE NOT EXISTS (SELECT FROM covered c WHERE c.point = wanted.point))
 $function$;
 REVOKE ALL ON FUNCTION gridex_service_permission.z13_sites_covered_v1(public.ediel_service_assignments, public.metering_permissions) FROM PUBLIC, anon, authenticated, service_role;
@@ -85,7 +97,7 @@ DO $migration$
 DECLARE
   signature CONSTANT text := 'gridex_service_permission.context_source_base_v1(uuid,uuid,uuid,bigint,text,uuid)';
   predecessor_sha256 CONSTANT text := '3dabe9bc2cc18026219eeeeec999bea8e8f22ff54b839bc5f7e5b2789bf6aa94';
-  qualified_sha256 CONSTANT text := '4335c221043ec8164807657ce054118c74f9f20982b24e34fc8bfac0a1e7d4f8';
+  qualified_sha256 CONSTANT text := '5fc85002b36a1ac4fc468ff9af5732d1f5807a788d72fd2bff58f09fde35038d';
   edits CONSTANT text[] := ARRAY[
     -- 1. Variabel.
     $old$previous_origin gridex_service_permission.origins%rowtype;$old$,
@@ -96,11 +108,16 @@ DECLARE
     $new$  -- NY.45: a further Z13 is sent only for a site that no open or approved Z13 of the same subtype holds.
   IF gridex_service_permission.z13_sites_covered_v1(a,p) THEN RETURN jsonb_build_object('status','held','missing',ARRAY['z13_same_sites_open_or_approved']); END IF;
   objects:=jsonb_build_array(jsonb_build_object('point',NULL,$new$,
-    -- 3. Orsaken, det förra Z18V och dagens datum.
-    $old$  IF p.outbound_z18_message_id IS NOT NULL THEN$old$,
-    $new$  -- NY.44: our own Z18V says B80 (agreement ended) or B79 (customer revoked) and nothing else.
-  IF (e.permission_termination_reason IN ('B79','B80')) IS NOT TRUE THEN RETURN jsonb_build_object('status','held','missing',ARRAY['own_termination_reason_not_allowed']); END IF;
-  IF p.outbound_z18_message_id IS NOT NULL THEN$new$,
+    -- 3. Bara underlag med en tillåten orsak räknas. Ett rättat underlag gäller då direkt.
+    $old$ORDER BY x.id LIMIT 1;
+  IF NOT FOUND OR (SELECT count(DISTINCT (x.permission_termination_reason,$old$,
+    $new$AND x.permission_termination_reason IN ('B79','B80') ORDER BY x.id LIMIT 1;
+  -- NY.44: our own Z18V says B80 (agreement ended) or B79 (customer revoked) and nothing else.
+  IF NOT FOUND AND EXISTS(SELECT FROM public.ediel_service_evidence x WHERE x.company_id=c AND x.assignment_id=aid AND x.kind='service_contract' AND x.status='verified' AND x.approved_assignment_version=a.scope_basis_version AND x.valid_from<=now() AND (x.valid_to IS NULL OR x.valid_to>now()) AND x.approved_at<=now() AND x.permission_termination_reason IS NOT NULL) THEN RETURN jsonb_build_object('status','held','missing',ARRAY['own_termination_reason_not_allowed']); END IF;
+  IF e.id IS NULL OR (SELECT count(DISTINCT (x.permission_termination_reason,$new$,
+    $old$AND x.approved_at<=now())<>1 THEN RETURN jsonb_build_object('status','held','missing',ARRAY['source_assessed_permission_termination']); END IF;$old$,
+    $new$AND x.approved_at<=now() AND x.permission_termination_reason IN ('B79','B80'))<>1 THEN RETURN jsonb_build_object('status','held','missing',ARRAY['source_assessed_permission_termination']); END IF;$new$,
+    -- 4. Det förra Z18V och dagens datum.
     $old$   IF NOT FOUND OR (NOT(previous_origin.basis->>'evidenceId'=e.id::text AND (previous_origin.basis->>'permissionStateVersion')::bigint=p.market_state_version) AND (p.metadata#>>'{z15,reason}' IS DISTINCT FROM 'Z24' OR p.market_state_version<=(previous_origin.basis->>'permissionStateVersion')::bigint)) THEN RETURN jsonb_build_object('status','held','missing',ARRAY['prior_termination_cycle_not_source_cancelled']); END IF;
   END IF;$old$,
     $new$   IF NOT FOUND THEN RETURN jsonb_build_object('status','held','missing',ARRAY['prior_termination_cycle_not_source_cancelled']); END IF;
@@ -193,4 +210,84 @@ BEGIN
  SELECT * INTO STRICT saved FROM gridex_service_permission.origins WHERE company_id=c AND permission_id=pid AND message_code=code AND origins.command_key=v_command_key FOR UPDATE;
  IF saved.intent_id IS DISTINCT FROM iid OR saved.basis IS DISTINCT FROM b THEN RAISE EXCEPTION 'ediel_permission_origin_frozen_basis_conflict'; END IF;
  RETURN jsonb_build_object('status','reserved','messageId',saved.message_id);
+END $function$;
+
+-- Kontrollen före sändning. Ett annullerat Z13 eller Z18 går inte ut, och ett Z18V med ett tidigare
+-- datum får en egen felkod.
+CREATE OR REPLACE FUNCTION public.ediel_require_service_permission_origin_current_v1(p_company_id uuid, p_message_id uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path TO 'pg_catalog'
+AS $function$
+DECLARE op gridex_received_sources.prodat_recovery_operations%rowtype;origin jsonb;
+BEGIN
+ PERFORM gridex_ediel_ack_replay.lock_current_graph_v2();
+ LOCK TABLE public.ediel_messages IN SHARE ROW EXCLUSIVE MODE;
+ IF p_company_id IS NULL OR p_message_id IS NULL THEN RAISE EXCEPTION 'ediel_service_permission_scope_required';END IF;
+ IF EXISTS(SELECT FROM public.ediel_messages m WHERE m.company_id=p_company_id AND m.id=p_message_id AND m.direction='outbound' AND m.message_family='PRODAT' AND m.message_code IN('Z13','Z18') AND m.status='cancelled') THEN RAISE EXCEPTION 'ediel_service_permission_message_cancelled';END IF;
+ IF EXISTS(SELECT FROM gridex_service_permission.origins o WHERE o.company_id=p_company_id AND o.message_id=p_message_id AND o.message_code='Z18'
+   AND (o.basis#>>'{objects,0,permissionEnd}')::timestamptz<date_trunc('day',now() AT TIME ZONE 'Europe/Stockholm') AT TIME ZONE INTERVAL '01:00')
+  AND NOT gridex_service_permission.message_may_have_left_v1(p_company_id,p_message_id) THEN RAISE EXCEPTION 'ediel_permission_termination_date_not_today';END IF;
+ PERFORM gridex_service_permission.require_original_source_current_v1(p_company_id,p_message_id);
+ SELECT operation.* INTO op FROM gridex_received_sources.prodat_recovery_messages link JOIN gridex_received_sources.prodat_recovery_operations operation ON operation.id=link.operation_id WHERE link.message_id=p_message_id AND operation.company_id=p_company_id;
+ IF op.id IS NULL THEN RETURN;END IF;
+ PERFORM public.ediel_require_prodat_recovery_current_v1(p_company_id,p_message_id);
+ -- Same original service authority, without treating its preparer as today's
+ -- transport executor. No new intent is rebound to an old service origin.
+ origin:=gridex_received_sources.qualified_recovery_origin_v1(p_company_id,op.id);
+ PERFORM gridex_service_permission.require_original_source_current_v1(p_company_id,(origin->>'sourceOriginMessageId')::uuid);
+END$function$;
+
+-- Ett Z18V som blev liggande över dygnsskiftet ger en uppgift till den som begärde det.
+CREATE OR REPLACE FUNCTION gridex_service_permission.termination_not_sent_task_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path TO 'pg_catalog'
+AS $function$
+DECLARE o gridex_service_permission.origins%rowtype;
+BEGIN
+  SELECT * INTO o FROM gridex_service_permission.origins x WHERE x.company_id = NEW.company_id AND x.message_id = NEW.ediel_message_id AND x.message_code = 'Z18';
+  IF NOT FOUND OR EXISTS (SELECT FROM public.customer_operation_tasks t WHERE t.company_id = o.company_id AND t.customer_id = (o.basis ->> 'customerId')::uuid
+      AND t.task_type = 'ediel_termination_not_sent' AND t.metadata ->> 'edielMessageId' = o.message_id::text) THEN RETURN NULL; END IF;
+  INSERT INTO public.customer_operation_tasks (company_id, customer_id, task_type, status, priority, title, description, assigned_to, metadata, created_by, updated_by)
+    VALUES (o.company_id, (o.basis ->> 'customerId')::uuid, 'ediel_termination_not_sent', 'open', 'high', 'Uppsägningen av tillståndet skickades inte',
+      'Z18V hann inte skickas samma dag som det skapades och bär därför fel datum. Begär uppsägningen igen, så skapas ett nytt Z18V med dagens datum. Det gamla annulleras.',
+      o.actor_user_id, jsonb_build_object('edielMessageId', o.message_id, 'permissionId', o.permission_id, 'assignmentId', o.assignment_id), o.actor_user_id, o.actor_user_id);
+  RETURN NULL;
+END $function$;
+REVOKE ALL ON FUNCTION gridex_service_permission.termination_not_sent_task_v1() FROM PUBLIC, anon, authenticated, service_role;
+DROP TRIGGER IF EXISTS ediel_termination_not_sent_task ON public.ediel_outbox;
+CREATE TRIGGER ediel_termination_not_sent_task AFTER UPDATE OF status ON public.ediel_outbox FOR EACH ROW
+  WHEN (NEW.status = 'failed' AND OLD.status IS DISTINCT FROM NEW.status AND NEW.last_error LIKE '%ediel_permission_termination_date_not_today%')
+  EXECUTE FUNCTION gridex_service_permission.termination_not_sent_task_v1();
+
+-- Uppgiften när en begäran för hand hålls: en egen text för de nya skälen.
+CREATE OR REPLACE FUNCTION gridex_service_administration.manual_hold_v1(c uuid, customer uuid, actor uuid, selection jsonb, missing jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path TO 'pg_catalog'
+AS $function$DECLARE request_id uuid;task uuid;fingerprint text;v_title text:='Mätvärdestillstånd behöver källunderlag';v_description text:='Välj ett entydigt aktuellt tjänsteuppdrag och styrkt behörighetsunderlag innan marknadsbegäran skapas.';existing text;a public.ediel_service_assignments%rowtype;p public.metering_permissions%rowtype;BEGIN
+ fingerprint:=encode(sha256(convert_to(selection::text||':'||missing::text,'UTF8')),'hex');
+ PERFORM pg_advisory_xact_lock(hashtextextended('ediel_manual_permission:'||c::text||':'||customer::text||':'||actor::text||':'||fingerprint,0));
+ SELECT r.id INTO request_id FROM gridex_service_administration.manual_permission_requests r WHERE r.company_id=c AND r.customer_id=customer AND r.actor_user_id=actor AND r.selection_hash=fingerprint;
+ IF request_id IS NULL THEN
+  request_id:=gen_random_uuid();
+  IF missing ? 'z13_same_sites_open_or_approved' THEN
+   SELECT * INTO p FROM public.metering_permissions x WHERE x.company_id=c AND x.customer_id=customer AND x.id=(selection->>'permissionId')::uuid;
+   SELECT * INTO a FROM public.ediel_service_assignments x WHERE x.company_id=c AND x.customer_id=customer
+    AND x.id=coalesce((selection->>'assignmentId')::uuid,(SELECT l.assignment_id FROM public.ediel_assignment_permission_links l WHERE l.company_id=c AND l.permission_id=p.id LIMIT 1));
+   SELECT string_agg(format('%s (%s)',coalesce(nullif(q.permission_reference,''),nullif(q.rff_li_reference,''),q.id::text),CASE WHEN held.waiting THEN 'väntar på svar' ELSE 'godkänt' END),', ' ORDER BY q.created_at,q.id) INTO existing
+    FROM (SELECT k.permission_id,bool_and(k.waiting) AS waiting FROM gridex_service_permission.z13_covering_v1(a,p) k WHERE k.point=ANY(a.object_ids) GROUP BY k.permission_id) held
+    JOIN public.metering_permissions q ON q.company_id=c AND q.id=held.permission_id;
+   v_title:='Tillstånd finns redan för anläggningarna';
+   v_description:='Uppdragets anläggningar ingår redan i ett tillstånd som är godkänt eller väntar på svar'||coalesce(': '||existing,'')||'. Uppdraget kan inte få ett eget tillstånd förrän det är avslutat.';
+  ELSIF missing ? 'permission_termination_not_reached' THEN
+   v_title:='Avtalet har inte upphört ännu';
+   v_description:='Z18V skickas först när avtalet har upphört. Vänta till slutdagen och begär uppsägningen igen.';
+  ELSIF missing ? 'own_termination_reason_not_allowed' THEN
+   v_title:='Uppsägningen har fel orsak';
+   v_description:='Registrera ett nytt underlag med B80 när avtalet har upphört, eller B79 när kunden har återkallat. Begär sedan uppsägningen igen.';
+  END IF;
+  INSERT INTO public.customer_operation_tasks(company_id,customer_id,task_type,status,priority,title,description,assigned_to,metadata,created_by,updated_by)
+   VALUES(c,customer,'ediel_service_permission_source_held','open','high',v_title,v_description,actor,jsonb_build_object('serviceCommandRequestId',request_id,'selection',selection,'missing',missing,'marketActivationGranted',false),actor,actor) RETURNING id INTO task;
+  INSERT INTO gridex_service_administration.manual_permission_requests(id,company_id,customer_id,actor_user_id,selection,selection_hash,missing,task_id) VALUES(request_id,c,customer,actor,selection,fingerprint,missing,task);
+ END IF;
+ RETURN jsonb_build_object('status','held','requestId',request_id,'missing',missing);
 END $function$;
