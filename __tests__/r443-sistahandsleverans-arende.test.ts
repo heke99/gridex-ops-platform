@@ -38,7 +38,7 @@ const rpc = (name: string, args: Record<string, unknown>) => serialized(() => ca
 async function callRpc(name: string, args: Record<string, unknown>) {
   const keys = Object.keys(args)
   const values = keys.map(key => args[key] !== null && typeof args[key] === 'object' ? JSON.stringify(args[key]) : args[key])
-  const casts: Record<string, string> = { p_case: 'jsonb', p_change: 'jsonb', p_source: 'jsonb', p_expected_revision: 'integer', p_decision: 'text', p_note: 'text', p_point_reference: 'text',
+  const casts: Record<string, string> = { p_urgent: 'boolean', p_refresh: 'boolean', p_case: 'jsonb', p_change: 'jsonb', p_source: 'jsonb', p_expected_revision: 'integer', p_decision: 'text', p_note: 'text', p_point_reference: 'text',
     p_title: 'text', p_description: 'text', p_due_at: 'timestamptz' }
   await io.db.exec('begin; set local role service_role')
   try {
@@ -604,7 +604,7 @@ describe('Bolag och behörighet', () => {
 })
 
 describe('J06: mottagen anmälan från nätet', () => {
-  const notice = (messageId: string, companyId = A) => recordSupplyReception({ companyId, messageId, rawPayload: wire[messageId], receivedAt: '2027-07-01T08:00:00Z', state: 'ground_missing' })
+  const notice = (messageId: string, companyId = A) => recordSupplyReception({ companyId, messageId, rawPayload: wire[messageId], receivedAt: '2027-07-01T08:00:00Z', state: 'ground_missing', answer: 'positive', refresh: true })
   const open = () => all<{ status: string; metadata: { lastResortMessageId: string } }>(`select status,metadata from public.customer_operation_tasks where task_type='last_resort_notice'`)
 
   it('ger en uppgift per Z04A med startdag från 2027-07-01 och stänger den när ärendet registreras', async () => {

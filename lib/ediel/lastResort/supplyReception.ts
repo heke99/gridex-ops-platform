@@ -18,11 +18,14 @@ export type SupplyReceptionPeriod =
   | 'undetermined'         // ett av datumen kan inte läsas
 
 export type SupplyReceptionNotice = Readonly<{
-  subtype: 'A' | 'D'
+  /** 'mixed': både Z04A och Z04D i samma meddelande. */
+  subtype: 'A' | 'D' | 'mixed'
   /** Fält 205 som svensk dag. Det är anmälningsdagen (NY.51). */
   documentDay: string | null
   /** Fält 210 per anläggning, som svensk dag. */
   startDays: readonly (string | null)[]
+  /** Anläggningar med mätaruppgifter (fält 214 eller 218) men utan fält 259. */
+  withoutReadingFlag: number
 }>
 
 /** Tiden i PRODAT är svensk normaltid (UTC+1) hela året. Dagen är den svenska kalenderdagen. */
@@ -46,8 +49,10 @@ export function readSupplyReceptionNotice(rawPayload: string): SupplyReceptionNo
   if (!lines.length || !segments.some(token => token.tag === 'BGM' && segmentComposite(token, 1, una)[0] === 'Z04')) return null
   const objects = lines.map((position, own) => segments.slice(position, lines[own + 1]))
     .map(scope => ({ scope, reason: prodatCharacteristicValues('223', scope, una)[0] })).filter(own => own.reason === 'Z26' || own.reason === 'Z70')
-  if (!objects.length || objects.some(own => own.reason !== objects[0].reason)) return null
-  return { subtype: objects[0].reason === 'Z26' ? 'A' : 'D', documentDay: day('137', segments.slice(0, lines[0])), startDays: objects.map(own => day('92', own.scope)) }
+  if (!objects.length) return null
+  const own = new Set(objects.map(object => object.reason)), given = (field: string, scope: typeof segments) => prodatCharacteristicValues(field, scope, una).some(Boolean)
+  return { subtype: own.size > 1 ? 'mixed' : own.has('Z26') ? 'A' : 'D', documentDay: day('137', segments.slice(0, lines[0])), startDays: objects.map(object => day('92', object.scope)),
+    withoutReadingFlag: objects.filter(({ scope }) => !given('259', scope) && (given('214', scope) || given('218', scope))).length }
 }
 
 export function supplyReceptionPeriod(subtype: 'A' | 'D', documentDay: string | null, startDay: string | null): SupplyReceptionPeriod {
@@ -58,43 +63,66 @@ export function supplyReceptionPeriod(subtype: 'A' | 'D', documentDay: string | 
   return startDay >= transitionStart ? 'transition' : 'before_2027'
 }
 
-export type SupplyReceptionState =
-  | 'supply_started'   // underlaget räckte: leveransen är verkställd
-  | 'ground_missing'   // positivt svar, men leveransen saknar underlag
-  | 'answer_missing'   // inget automatiskt svar kunde lämnas
+/** 'supply_started': underlaget räckte och leveransen är verkställd. */
+export type SupplyReceptionState = 'supply_started' | 'ground_missing'
+/** Svaret som det faktiskt ligger, inte som det var planerat. */
+export type SupplyAnswer =
+  | 'positive'   // positivt APERAK på väg eller sänt
+  | 'partial'    // ett APERAK som godtar vissa anläggningar och avvisar andra
+  | 'unsent'     // svaret är sparat men ligger inte i utskickskön
+  | 'missing'    // inget svar finns
+  | 'unrouted'   // inget svar: bolagets Ediel-id eller roll som elleverantör kunde inte fastställas
 
+const swedishClock = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const steps = (rows: readonly string[]) => rows.map((row, position) => `${position + 1}. ${row}`).join('\n')
 
 /** Uppgiften till handläggaren: vad som ska göras och senast när. Den bär inga kunduppgifter. */
-export function supplyReceptionTask(notice: SupplyReceptionNotice, state: SupplyReceptionState, receivedAt: string) {
-  const periods = new Set(notice.startDays.map(start => supplyReceptionPeriod(notice.subtype, notice.documentDay, start)))
-  const starts = [...new Set(notice.startDays.map(start => start ?? 'okänd dag'))].join(', ')
+export function supplyReceptionTask(notice: SupplyReceptionNotice, state: SupplyReceptionState, answered: SupplyAnswer, receivedAt: string) {
+  const { subtype } = notice, unsettled = answered !== 'positive' && answered !== 'partial'
+  const periods = new Set(subtype === 'mixed' ? [] : notice.startDays.map(start => supplyReceptionPeriod(subtype, notice.documentDay, start)))
+  const days = [...new Set(notice.startDays.map(start => start ?? 'okänd dag'))].sort()
+  // Många olika dagar skrivs som första och sista, så att uppgiften alltid får plats.
+  const starts = days.length > 5 ? `${days[0]} till ${days.filter(day => day !== 'okänd dag').at(-1)}${days.includes('okänd dag') ? ' och okänd dag' : ''}` : days.join(', ')
   const received = stockholmDateForInstant(receivedAt)
   const answerBy = new Date(new Date(receivedAt).getTime() + edielAckDeadlineMinutesAt(receivedAt) * 60_000)
-  const dueAt = (state === 'answer_missing' ? answerBy : stockholmDayEndUtc(received)).toISOString()
-  const facts = `Startdag: ${starts}. Meddelandets datum: ${notice.documentDay ?? 'okänt'}.${notice.startDays.length > 1 ? ` Meddelandet gäller ${notice.startDays.length} anläggningar.` : ''}`
-  const answer = state === 'answer_missing'
-    ? 'Meddelandet är inte besvarat. Det gick inte att svara automatiskt. Avgör svaret före sluttiden.'
-    : 'Meddelandet besvaras med ett positivt APERAK. Svaret skapar inget avtal, ingen faktura och inget utskick till kunden.'
+  const due = unsettled ? answerBy : stockholmDayEndUtc(received), dueAt = due.toISOString()
+  const latest = `${stockholmDateForInstant(due)} kl. ${swedishClock.format(due)}`
+  const facts = `Startdag: ${starts}. Meddelandets datum: ${notice.documentDay ?? 'okänt'}.${notice.startDays.length > 1 ? ` Meddelandet gäller ${notice.startDays.length} anläggningar.` : ''}${notice.withoutReadingFlag
+    ? '\nFält 259 saknas trots att mätarens konstant eller antal siffror är ifyllt (fält 214 och 218). Fråga nätföretaget hur avläsningarna skickas.' : ''}`
+  const done = `Uppgiften ska vara klar senast ${latest} svensk tid.`
+  const sender = `Svaret ska vara sänt senast ${latest} svensk tid. En plattformsadministratör sänder det.`
+  const answer = {
+    positive: 'Meddelandet besvaras med ett positivt APERAK. Svaret skapar inget avtal, ingen faktura och inget utskick till kunden. ' + done,
+    partial: 'Meddelandet besvaras med ett APERAK som godtar vissa anläggningar och avvisar andra. Se svaret på meddelandet. Svaret skapar inget avtal, ingen faktura och inget utskick till kunden. ' + done,
+    unsent: 'Svaret är sparat men har inte lagts i utskickskön. ' + sender,
+    missing: 'Meddelandet är inte besvarat. Det gick inte att svara automatiskt. ' + sender,
+    unrouted: 'Meddelandet är inte besvarat. Systemet kunde inte fastställa bolagets Ediel-id och roll som elleverantör. Kontrollera dem i dag. ' + sender,
+  }[answered]
   const customer = state === 'supply_started' ? ['Leveransen är registrerad. Kontrollera kunden, anläggningen och startdagen.']
-    : ['Hitta kunden och anläggningen, eller lägg upp dem.', 'Registrera underlaget för leveransen. Utan underlag startar den inte.']
+    : ['Hitta kunden och anläggningen, eller lägg upp dem.', 'Registrera underlaget för leveransen. Leveransen startar inte av sig själv, och ett underlag som godkänns efter meddelandet räknas inte automatiskt.']
 
-  if (notice.subtype === 'D') return { dueAt, title: 'Ta hand om anmälan om mottagning av el (Z04D)', description: [
+  if (subtype === 'mixed') return { dueAt, title: 'Avgör en anmälan med både Z04A och Z04D', description: [
+    'Nätföretaget har anmält leverans (Z04A) och mottagning av el (Z04D) i samma meddelande.', facts, answer,
+    steps(['Fråga nätföretaget i dag vad som gäller för varje anläggning.', ...customer])].join('\n') }
+
+  if (subtype === 'D') return { dueAt, title: 'Ta hand om anmälan om mottagning av el (Z04D)', description: [
     'Nätföretaget har anmält att bolaget ska ta emot el från en anläggning.', facts, answer,
     'Mottagningsplikten gäller alltid. Svara inte nej för att bolaget saknar öppna produktionsavtal eller för att anläggningens storlek är ovanlig.',
-    steps([...customer, 'Fråga nätföretaget i dag om något i anmälan är oklart.'])].join('\n') }
+    steps(['Kontrollera att uttagspunkten i fält 319 hör till samma kund.', ...customer, 'Fråga nätföretaget i dag om något i anmälan är oklart.'])].join('\n') }
 
   if (periods.has('crosses_2027_07_01') || periods.has('undetermined')) return { dueAt, title: 'Avgör vilken regel som gäller för Z04A', description: [
     'Nätföretaget har anmält bolaget som elleverantör. Datumen avgör inte ensamma om det gäller anvisning (före den 1 juli 2027) eller sistahandsleverans (från den 1 juli 2027).',
-    facts, answer, steps(['Fråga nätföretaget i dag vad anmälan gäller.', 'Avgör vilken regel som gäller och anteckna varför.', ...customer])].join('\n') }
+    facts, answer, 'Systemet har inte kontrollerat att bolaget är anvisat eller sistahandsleverantör.', steps(['Fråga nätföretaget i dag vad anmälan gäller.', 'Avgör vilken regel som gäller och anteckna varför.', ...customer])].join('\n') }
 
   if (periods.has('last_resort')) return { dueAt, title: 'Registrera anmälan om sistahandsleverans', description: [
     'Nätföretaget har skickat ett Z04A. Övertagandet och informationen till kunden följs i ärendet.', facts, answer,
+    'Systemet har inte kontrollerat att bolaget är sistahandsleverantör i nätområdet.',
     steps([`Kontrollera i dag med nätföretaget att bolaget är sistahandsleverantör i nätområdet.`,
       ...(notice.startDays.some(start => start !== notice.documentDay) ? ['Anmälningsdagen och startdagen skiljer sig. Avgör vilken dag som gäller.'] : []),
       'Registrera ärendet. Då stängs uppgiften.'])].join('\n') }
 
   return { dueAt, title: 'Ta hand om anvisningen av leverantör (Z04A)', description: [
     `Nätföretaget har anmält bolaget som anvisad elleverantör.${periods.has('transition') ? ' Startdagen ligger i första halvåret 2027, då övergångsregeln gäller.' : ''}`, facts, answer,
+    'Systemet har inte kontrollerat att bolaget är anvisat.',
     steps(['Kontrollera i dag med nätföretaget att bolaget är anvisat i nätområdet.', ...customer])].join('\n') }
 }

@@ -220,7 +220,7 @@ $check$;
 -- samma kvitton och samma uppgift. Uppgiften bär samma nyckel som anmälan om sistahandsleverans, så att
 -- den stängs när ärendet registreras.
 CREATE OR REPLACE FUNCTION public.ediel_record_supply_reception_v1(
-  p_company_id uuid, p_message_id uuid, p_title text, p_description text, p_due_at timestamptz
+  p_company_id uuid, p_message_id uuid, p_title text, p_description text, p_due_at timestamptz, p_urgent boolean, p_refresh boolean
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   m public.ediel_messages%rowtype;
@@ -235,16 +235,20 @@ DECLARE
   v_lines jsonb := '[]';
   v_type text;
   v_status text;
+  v_priority text;
+  v_written jsonb;
 BEGIN
   SELECT * INTO m FROM public.ediel_messages WHERE id = p_message_id AND company_id = p_company_id
     AND direction = 'inbound' AND message_family = 'PRODAT' AND message_code = 'Z04' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'supply_reception_message_not_in_company' USING ERRCODE = '42501'; END IF;
   SELECT array_agg(DISTINCT o.period ORDER BY o.period) INTO v_periods FROM gridex_received_sources.supply_reception_objects_v1(m.raw_payload) o;
+  -- Ett original som är större än tolken här klarar ger inga anläggningar och inget kvitto, men ändå en uppgift.
+  IF v_periods IS NULL AND gridex_received_sources.closure_wire_tokens_v2(m.raw_payload) IS NULL AND m.raw_payload ~ 'Z26|Z70' THEN v_periods := ARRAY[]::text[]; END IF;
   IF v_periods IS NULL THEN RAISE EXCEPTION 'supply_reception_subtype_required' USING ERRCODE = '22023'; END IF;
   v_received := coalesce(m.message_received_at, m.created_at);
   -- Servern räknar ut tiden. Här prövas att den ligger på mottagningsdagen eller inom svarstiden.
   IF nullif(btrim(p_title), '') IS NULL OR length(p_title) > 200 OR nullif(btrim(p_description), '') IS NULL OR length(p_description) > 2000
-    OR p_due_at IS NULL OR p_due_at < v_received
+    OR p_due_at IS NULL OR p_due_at < v_received OR p_urgent IS NULL OR p_refresh IS NULL
     OR (p_due_at AT TIME ZONE 'Europe/Stockholm')::date > ((v_received + interval '30 minutes') AT TIME ZONE 'Europe/Stockholm')::date THEN
     RAISE EXCEPTION 'supply_reception_task_invalid' USING ERRCODE = '22023';
   END IF;
@@ -273,6 +277,7 @@ BEGIN
   END IF;
 
   v_type := CASE WHEN v_periods = ARRAY['last_resort'] THEN 'last_resort_notice' ELSE 'ediel_supply_reception' END;
+  v_priority := CASE WHEN v_type = 'last_resort_notice' OR p_urgent THEN 'critical' ELSE 'high' END;
   SELECT * INTO v_task FROM public.customer_operation_tasks t
     WHERE t.company_id = p_company_id AND t.metadata ->> 'lastResortTaskKey' = 'notice:' || m.id;
   IF EXISTS (SELECT FROM public.customer_cases c WHERE c.company_id = p_company_id
@@ -281,25 +286,37 @@ BEGIN
     v_task := NULL;
   ELSIF v_task.id IS NOT NULL THEN
     v_status := 'existing';
-    -- Läget kan ha ändrats sedan första mottagningen. En stängd uppgift öppnas inte igen.
-    UPDATE public.customer_operation_tasks t SET title = p_title, description = p_description, due_at = p_due_at,
-      priority = CASE WHEN v_task.task_type = 'last_resort_notice' OR v_lines = '[]' THEN 'critical' ELSE 'high' END, updated_at = now()
-      WHERE t.id = v_task.id AND t.status IN ('open', 'in_progress', 'blocked') AND (t.title, t.description) IS DISTINCT FROM (p_title, p_description);
+    -- Läget kan ha ändrats sedan första mottagningen. Bara det som systemet själv skrev får bytas: det en
+    -- handläggare har ändrat står kvar. En stängd uppgift öppnas inte igen.
+    v_written := v_task.metadata -> 'receptionWritten';
+    IF p_refresh AND v_written IS NOT NULL THEN
+      UPDATE public.customer_operation_tasks t SET
+        title = CASE WHEN t.title = v_written ->> 'title' THEN p_title ELSE t.title END,
+        description = CASE WHEN t.description = v_written ->> 'description' THEN p_description ELSE t.description END,
+        priority = CASE WHEN t.priority = v_written ->> 'priority' THEN v_priority ELSE t.priority END,
+        due_at = CASE WHEN t.due_at = (v_written ->> 'dueAt')::timestamptz THEN p_due_at ELSE t.due_at END,
+        metadata = t.metadata || jsonb_build_object('receptionWritten',
+          jsonb_build_object('title', p_title, 'description', p_description, 'priority', v_priority, 'dueAt', p_due_at)),
+        updated_at = now()
+      WHERE t.id = v_task.id AND t.status IN ('open', 'in_progress', 'blocked')
+        AND v_written IS DISTINCT FROM jsonb_build_object('title', p_title, 'description', p_description, 'priority', v_priority, 'dueAt', p_due_at);
+    END IF;
   ELSE
     v_status := 'created';
     INSERT INTO public.customer_operation_tasks (company_id, customer_id, site_id, metering_point_id, task_type, status, priority, title, description, due_at, metadata)
     VALUES (p_company_id, m.customer_id, m.site_id, m.metering_point_id, v_type, 'open',
-      CASE WHEN v_type = 'last_resort_notice' OR v_lines = '[]' THEN 'critical' ELSE 'high' END, p_title, p_description, p_due_at,
+      v_priority, p_title, p_description, p_due_at,
       jsonb_build_object('createdBy', CASE v_type WHEN 'last_resort_notice' THEN 'last_resort_supply' ELSE v_type END,
-        'lastResortTaskKey', 'notice:' || m.id, 'lastResortMessageId', m.id, 'receptionPeriods', to_jsonb(v_periods)))
+        'lastResortTaskKey', 'notice:' || m.id, 'lastResortMessageId', m.id, 'receptionPeriods', to_jsonb(v_periods), 'receptionWritten',
+        jsonb_build_object('title', p_title, 'description', p_description, 'priority', v_priority, 'dueAt', p_due_at)))
     RETURNING * INTO v_task;
   END IF;
   RETURN jsonb_build_object('version', 1, 'messageId', m.id, 'companyId', p_company_id, 'periods', to_jsonb(v_periods),
     'receivedLines', v_lines, 'taskId', v_task.id, 'taskStatus', v_status);
 END
 $$;
-REVOKE ALL ON FUNCTION public.ediel_record_supply_reception_v1(uuid, uuid, text, text, timestamptz) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.ediel_record_supply_reception_v1(uuid, uuid, text, text, timestamptz) TO service_role;
+REVOKE ALL ON FUNCTION public.ediel_record_supply_reception_v1(uuid, uuid, text, text, timestamptz, boolean, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ediel_record_supply_reception_v1(uuid, uuid, text, text, timestamptz, boolean, boolean) TO service_role;
 
 -- Anmälan om sistahandsleverans: startdatumet avgör, inte mottagningsdagen (SV.08, NY.51). Servern använder
 -- ediel_record_supply_reception_v1; funktionen finns kvar för den serverversion som körs under driftsättningen.
@@ -510,3 +527,56 @@ BEGIN
   ELSE RAISE EXCEPTION 'prodat_bilateral_recorded_source_authority_required';END IF;
  END LOOP;
 END$$;
+
+-- Blandat svar: bara tillägget om mottagningens kvitto är nytt. Övriga villkor står ordagrant kvar.
+CREATE OR REPLACE FUNCTION gridex_ediel_ack_guide.require_before_prodat_scope_v1(m public.ediel_messages) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE source public.ediel_messages%rowtype;tokens jsonb;t jsonb;group_tokens jsonb;next_group integer;li text;point text;r gridex_received_sources.prodat_mixed_object_receipts%rowtype;receptions jsonb:='[]';
+BEGIN
+ PERFORM gridex_ediel_ack_guide.require_before_mixed_object_results_v1(m);
+ IF m.message_family IS DISTINCT FROM 'APERAK' THEN RETURN;END IF;
+ SELECT * INTO source FROM public.ediel_messages WHERE id=m.related_message_id AND company_id=m.company_id AND environment=m.environment FOR SHARE;
+ IF source.message_family IS DISTINCT FROM 'PRODAT' THEN RETURN;END IF;
+ tokens:=gridex_received_sources.closure_wire_tokens_v2(m.raw_payload);
+ IF NOT EXISTS(SELECT FROM jsonb_array_elements(tokens) x WHERE x->>'tag'='ERC' AND x#>>'{elements,1,0}'='100') THEN RETURN;END IF;
+ IF NOT EXISTS(SELECT FROM jsonb_array_elements(tokens) x WHERE x->>'tag'='ERC' AND x#>>'{elements,1,0}'<>'100') THEN
+  IF EXISTS(SELECT FROM gridex_received_sources.validation_assessments a WHERE a.source_message_id=source.id AND a.company_id=m.company_id AND a.environment=m.environment AND a.source_payload_hash=encode(sha256(convert_to(source.raw_payload,'UTF8')),'hex') AND a.facts_text::jsonb->>'applicationDecision'='rejected' AND NOT EXISTS(SELECT FROM gridex_received_sources.validation_assessments child WHERE child.previous_assessment_id=a.id)) THEN RAISE EXCEPTION 'prodat_mixed_ack_whole_source_success_forbidden';END IF;
+  RETURN;
+ END IF;
+ SELECT * INTO r FROM gridex_received_sources.prodat_mixed_object_receipts WHERE source_message_id=source.id AND company_id=m.company_id AND environment=m.environment AND source_payload_hash=encode(sha256(convert_to(source.raw_payload,'UTF8')),'hex') FOR SHARE;
+ IF NOT FOUND AND EXISTS(SELECT FROM gridex_received_sources.supply_object_partitions p WHERE p.source_message_id=source.id AND p.company_id=m.company_id
+   AND p.environment=m.environment AND p.payload_hash=encode(sha256(convert_to(source.raw_payload,'UTF8')),'hex'))
+  AND EXISTS(SELECT FROM pg_trigger WHERE tgrelid='public.ediel_messages'::regclass AND tgname='domain_response_birth' AND tgenabled<>'D'
+   AND tgfoid='gridex_received_sources.require_domain_response_at_birth_v1()'::regprocedure) THEN RETURN;END IF;
+ -- Received Z04A/Z04D objects: ERC 100 is accepted for exactly the object, by
+ -- identity and own LI, that has a committed reception receipt. The negatives of
+ -- the same reply keep every other check.
+ IF NOT FOUND THEN receptions:=gridex_received_sources.committed_supply_receptions_v1(m.company_id,source.id);END IF;
+ IF jsonb_array_length(receptions)>0 AND EXISTS(SELECT FROM pg_trigger WHERE tgrelid='public.ediel_messages'::regclass AND tgname='domain_response_birth' AND tgenabled<>'D'
+   AND tgfoid='gridex_received_sources.require_domain_response_at_birth_v1()'::regprocedure) THEN
+  FOR t IN SELECT x FROM jsonb_array_elements(tokens) x WHERE x->>'tag'='ERC' AND x#>>'{elements,1,0}'='100' LOOP
+   SELECT min((x->>'index')::integer) INTO next_group FROM jsonb_array_elements(tokens) x WHERE (x->>'index')::integer>(t->>'index')::integer AND x->>'tag' IN('ERC','UNT');
+   SELECT jsonb_agg(x) INTO group_tokens FROM jsonb_array_elements(tokens) x WHERE (x->>'index')::integer>(t->>'index')::integer AND (x->>'index')::integer<next_group;
+   li:=NULL;point:=NULL;
+   SELECT x#>>'{elements,1,1}' INTO li FROM jsonb_array_elements(group_tokens) x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='LI';
+   SELECT x#>>'{elements,1,1}' INTO point FROM jsonb_array_elements(group_tokens) x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='Z07';
+   IF li IS NULL OR point IS NULL OR NOT EXISTS(SELECT FROM jsonb_array_elements(receptions) o
+     CROSS JOIN LATERAL jsonb_array_elements(gridex_received_sources.read_prodat_response_assessment_v1(m.company_id,source.id,(o->>'canonicalAssessmentId')::uuid)->'objects') own
+     WHERE own->'lineIndex'=o#>'{objectScope,registers,0,segmentIndex}' AND own->'id'=o#>'{objectScope,objectId}' AND own->>'id'=point AND own->>'li'=li)
+    THEN RAISE EXCEPTION 'prodat_mixed_ack_own_commit_mismatch';END IF;
+  END LOOP;
+  RETURN;
+ END IF;
+ IF NOT FOUND OR NOT EXISTS(SELECT FROM gridex_received_sources.validation_assessments a JOIN gridex_received_sources.prodat_object_validation_facets f ON f.assessment_id=a.id AND f.facts_hash=r.object_facts_hash AND f.source_payload_hash=r.source_payload_hash WHERE a.facts_hash=(SELECT initial.facts_hash FROM gridex_received_sources.validation_assessments initial WHERE initial.id=r.assessment_id) AND a.source_message_id=source.id AND a.company_id=m.company_id AND a.environment=m.environment AND a.source_payload_hash=r.source_payload_hash AND a.facts_text::jsonb->>'syntaxDecision'='accepted' AND a.facts_text::jsonb->>'functionalDecision'='accepted' AND NOT EXISTS(SELECT FROM gridex_received_sources.validation_assessments child WHERE child.previous_assessment_id=a.id))
+ OR NOT EXISTS(SELECT FROM gridex_received_sources.prodat_mixed_reply_outbox o WHERE o.source_message_id=source.id AND o.company_id=m.company_id AND o.environment=m.environment AND o.source_payload_hash=r.source_payload_hash AND o.object_facts_hash=r.object_facts_hash) THEN RAISE EXCEPTION 'prodat_mixed_ack_committed_own_results_required';END IF;
+ FOR t IN SELECT x FROM jsonb_array_elements(tokens) x WHERE x->>'tag'='ERC' AND x#>>'{elements,1,0}'='100' LOOP
+  SELECT min((x->>'index')::integer) INTO next_group FROM jsonb_array_elements(tokens) x WHERE (x->>'index')::integer>(t->>'index')::integer AND x->>'tag' IN('ERC','UNT');
+  SELECT jsonb_agg(x) INTO group_tokens FROM jsonb_array_elements(tokens) x WHERE (x->>'index')::integer>(t->>'index')::integer AND (x->>'index')::integer<next_group;
+  SELECT x#>>'{elements,1,1}' INTO li FROM jsonb_array_elements(group_tokens) x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='LI';
+  SELECT x#>>'{elements,1,1}' INTO point FROM jsonb_array_elements(group_tokens) x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='Z07';
+  IF li IS NULL OR point IS NULL OR NOT EXISTS(SELECT FROM jsonb_array_elements(r.processed_objects) o WHERE o->>'objectId'=point AND o->>'lineItemReference'=li AND o->>'disposition'='accepted')
+   OR NOT EXISTS(SELECT FROM gridex_received_sources.normal_switch_confirmations c WHERE c.company_id=m.company_id AND c.source_message_id=source.id AND c.source_object->>'point'=point AND c.source_object->>'li'=li) THEN RAISE EXCEPTION 'prodat_mixed_ack_own_commit_mismatch';END IF;
+ END LOOP;
+END $$;

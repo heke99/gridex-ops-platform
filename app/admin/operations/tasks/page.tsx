@@ -121,7 +121,7 @@ function SupplyNoticeLinks({ task }: { task: CustomerOperationTaskRow }) {
  const lastResort = !received || ['last_resort', 'crosses_2027_07_01', 'undetermined'].some((period) => periods.includes(period))
  const className = 'inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 '
  return <>
-  {received ? <Link href={`/admin/ediel/messages/${encodeURIComponent(id)}`} className={className}>Öppna meddelandet</Link> : null}
+  {received ? <Link href={`/admin/messages/${encodeURIComponent(id)}`} className={className}>Öppna meddelandet</Link> : null}
   {lastResort ? <Link href={`/admin/ediel/last-resort?message=${encodeURIComponent(id)}`} className={className}>Registrera ärende</Link> : null}
  </>
 }
@@ -480,7 +480,7 @@ export default async function AdminOperationsTasksPage({
  <div className="mt-3 text-sm font-semibold text-slate-900 ">
  {reviewCopy?.title ?? task.title}
  </div>
- <div className="mt-1 text-sm text-slate-700 ">
+ <div className="mt-1 whitespace-pre-line text-sm text-slate-700 ">
  {reviewCopy?.description ?? task.description ?? '—'}
  </div>
  <ResponseRiskNote task={task} userId={context.userId} />
@@ -563,7 +563,7 @@ export default async function AdminOperationsTasksPage({
  <div className="mt-3 text-sm font-semibold text-slate-900 ">
  {task.title}
  </div>
- <div className="mt-1 text-sm text-slate-700 ">
+ <div className="mt-1 whitespace-pre-line text-sm text-slate-700 ">
  {task.description ?? '—'}
  </div>
 
@@ -667,7 +667,7 @@ export default async function AdminOperationsTasksPage({
  </span>
  ) : null}
  </div>
- <div className="mt-2 text-sm text-slate-700 ">
+ <div className="mt-2 whitespace-pre-line text-sm text-slate-700 ">
  {reviewCopy?.description ?? task.description ?? '—'}
  </div>
  <ResponseRiskNote task={task} userId={context.userId} />

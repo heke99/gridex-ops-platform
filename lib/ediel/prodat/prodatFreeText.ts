@@ -2,6 +2,7 @@ import { segmentComposite, segmentElementCount, tokenizeEdifact, type EdifactTok
 import { parseUna, type EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import { PRODAT_26A_FIELD_MATRIX, canonicalProdat26AFieldRules } from './prodatFaltPlacering'
 import { prodatRegisterGroups, prodatRegisterMessageSegments } from './prodatRegisterGroups'
+import { prodatTokenFieldDiagnostic } from './prodatFieldDiagnostic'
 import { prodatRegisterTokens, type ProdatRegisterSegment } from './prodatRegisterFields'
 import type { EdielRulebookIssue } from '@/lib/ediel/rulebook/rulebook'
 
@@ -10,6 +11,8 @@ export type ProdatFreeTextOccurrence = {
   raw: string
   segmentIndex: number
   field: ProdatFreeTextField | null
+  /** The field that belongs at this place, also when the qualifier is another one. */
+  place: ProdatFreeTextField | null
   /** Later-register common duplicates stay raw, never become semantic input. */
   semantic: boolean
   values: readonly string[]
@@ -70,7 +73,7 @@ function inspectFreeText(source: readonly ProdatRegisterSegment[], una: EdifactS
     if (values.length > 5) malformed.push('too_many_literals')
     if (values.some(value => [...value].length > 70)) malformed.push('literal_too_long')
     if ([2, 3, 5].some(index => segmentComposite(token, index, una).some(value => value !== '')) || segmentElementCount(token, una) > 5) malformed.push('unused_element_supplied')
-    return { raw: token.raw, segmentIndex: token.index, field, semantic: Boolean(own?.semantic), values, malformed }
+    return { raw: token.raw, segmentIndex: token.index, field, place: own?.field ?? null, semantic: Boolean(own?.semantic), values, malformed }
   })
 }
 
@@ -91,6 +94,20 @@ export function validateProdatFreeText(input: { code: string; rawSegments: reado
     return [{ severity: 'error', blocking: true, code: 'PRODAT_FTX_SEND_CONFORMANCE', title: 'Ogiltig utgående PRODAT-fritext',
       description: `FTX segment ${entry.segmentIndex}: ${reason}.`, fieldPath: entry.field === '301' ? 'FTX[AAI]/C108' : entry.field === '303' ? 'SG8/FTX[ACB]/C108' : 'FTX',
       prodatDiagnostic: { kind: 'internal', sourceRule: 'PRODAT26A:P44/53:local-outbound-conformance', reason } }]
+  })
+}
+
+/** GR.16, GR.17: a received free text that breaks the guide is an internal note, never an answer. */
+export function receivedProdatFreeTextNotes(input: { code: string; rawSegments: readonly string[]; una?: EdifactServiceStringAdvice }): EdielRulebookIssue[] {
+  const una = input.una ?? parseUna(null), rules = canonicalProdat26AFieldRules(input.code)
+  const tokens = firstProdatFreeTextMessage(input.rawSegments, una)
+  return inspectFreeText(input.rawSegments, una, input.code, true).flatMap((entry): EdielRulebookIssue[] => {
+    const token = tokens.find(value => value.index === entry.segmentIndex)
+    const rule = rules.find(value => value.fieldNumber === entry.place && !['forbidden', 'not_used'].includes(value.requirement))
+    if (!token || !rule || !entry.semantic || !entry.malformed.length) return []
+    return [{ severity: 'warning', blocking: false, code: 'FIELD_MATRIX_FIELD_FORMAT_INVALID', title: 'Fritext följer inte anvisningen',
+      description: `FTX segment ${entry.segmentIndex}: ${entry.malformed.join(', ')}. Fältet kontrolleras inte vid mottagning och noteras bara internt.`,
+      fieldPath: rule.segmentPath, prodatDiagnostic: prodatTokenFieldDiagnostic(rule.fieldNumber, { ...input, una }, token, 'PRODAT26A:P44/53') }]
   })
 }
 
