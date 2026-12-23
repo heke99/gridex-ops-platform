@@ -52,3 +52,7 @@ Bara superadmin publicerar; allt loggas. Åtkomstregler, versionslås och spärr
 - Nya avtal stoppas i alla kanaler när bolaget är Under test och öppnas när det är godkänt.
 
 Redovisas per avsnitt: byggt, provat med resultat, kvar.
+
+## Uppgift från Ediel-sessionen 2026-12-23
+
+Funktionen som svarar på om ett bolag får göra nya affärer finns på grenen `claude/r4456-1-1-nya-affarer`, commit `c5ecb2a2aab562acc8904a4df77050dec89d2376`, enligt den sessionen granskad av två. Den är inte i main och är avstängd som standard. DEL B avsnitt 5 använder den funktionen, ingen egen status. Den slås inte ihop härifrån; vi väntar tills den ligger i main.
