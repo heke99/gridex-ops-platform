@@ -1,16 +1,10 @@
 {
- "sha": "bb83ca65494e3ebe34e44a3dedd59433fe68ae40",
+ "sha": "c8c8b937eb9d9b31d84f4b81ec251bee8e959c63",
  "shards": 1,
  "typecheck": false,
- "files": [
-  "__tests__/ediel-prodat-z04-persisted-ack.test.ts",
-  "__tests__/ediel-r443-e73-dgi-authority.test.ts",
-  "__tests__/ediel-received-z02-end-user-address-runtime.test.ts",
-  "__tests__/ediel-s10-duplicate-103-sg4.test.ts",
-  "__tests__/ediel-s1e-identity-sql-twin-sql.test.ts",
-  "__tests__/ediel-sc-014-unattributed-reception.test.ts",
-  "__tests__/r4456-inbound-aperak-27-whole-message.test.ts",
-  "__tests__/r4456-z02-end-user-country-sql.test.ts"
- ],
- "native": []
+ "files": [],
+ "native": [
+  "scripts/ediel-corrected-customer-sources-native.test.ts",
+  "scripts/ediel-tr-05-recovery-native.test.ts"
+ ]
 }
