@@ -244,6 +244,7 @@ describe('SV.05, SV.06 och R5.16: områdesserier i databasen', () => {
       ['L918', 'E31', areaMessage('E31', 'P6', [e31Area('ONE', { product: 'L918' })]), true],
       ['L918 med balansansvarig', 'E31', edit(areaMessage('E31', 'P9', [e31Area('ONE', { product: 'L918' })]), 'NAD+DDQ+21660:SVK:260', "NAD+DDQ+21660:SVK:260'NAD+DDK+77777:SVK:260"), false],
       ['U917 till eSett', 'E31', areaMessage('E31', 'P10', [e31Area('ONE', { product: 'U917' })]), false],
+      ['okänd månadsserie utan balansansvarig', 'E31', edit(areaMessage('E31', 'P11', [e31Area('ONE', { product: 'L918' })]), 'Z86:PT', 'X99:PT'), false],
       ['leverantör som mottagare i UNB', 'E31', edit(e31, 'NAD+MR+21660', 'NAD+MR+33388'), true],
       ['eget antal mätpunkter', 'E31', edit(e31, "QTY+136:-12'", "QTY+136:-12'CCI+++Z01:SVK:260'CAV+:::11'"), true],
       ['annan uppgift efter värdet', 'E31', edit(e31, "QTY+136:-12'", "QTY+136:-12'CCI+++E12::260'CAV+E17::260'"), false],
