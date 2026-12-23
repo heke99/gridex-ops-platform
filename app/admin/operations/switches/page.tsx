@@ -28,7 +28,7 @@ import {
  updateSupplierSwitchStatusFromAdminAction,
  validateSupplierSwitchBeforeProcessingAction,
 } from '@/app/admin/operations/actions'
-import { queueSupplierSwitchOutboundAction } from '@/app/admin/cis/actions'
+import PrepareSwitchOutboundForm from '@/components/admin/customers/PrepareSwitchOutboundForm'
 import type { CustomerSiteRow } from '@/lib/masterdata/types'
 import { formatStatusLabel } from '@/lib/ui/format'
 import { readWritableSwitchCompanyIds } from '@/lib/operations/switchCompanyWriteScope'
@@ -590,10 +590,7 @@ export default async function AdminOperationsSwitchesPage({
            <input type="hidden" name="request_id" value={request.id} />
            <button>Kontrollera uppgifter</button>
          </form> : null}
-         {canPrepare ? <form action={queueSupplierSwitchOutboundAction}>
-           <input type="hidden" name="request_id" value={request.id} />
-           <button>Förbered utskick</button>
-         </form> : null}
+         {canPrepare ? <PrepareSwitchOutboundForm requestId={request.id} label="Förbered utskick" /> : null}
          {queueLink ? <Link href="/admin/operations/ready-to-execute">Öppna aktiveringskön</Link> : null}
        </AdminActionsMenu> : null}
      </div>
