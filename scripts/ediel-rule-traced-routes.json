@@ -105,6 +105,7 @@
     "/admin/work-queue",
     "/api/admin/customer-documents/relations",
     "/api/admin/customer-legal/disconnection",
+    "/api/admin/customers/[customerId]/contracts/[contractId]/terms",
     "/api/admin/ediel/contract-originals",
     "/api/admin/ediel/production-contracts",
     "/api/admin/ediel/recovery",
@@ -194,7 +195,9 @@
     "/api/v1/website/quote",
     "/api/webhooks/manual-inbound",
     "/portal/avtal",
+    "/portal/avtal/[contractId]/pdf",
     "/portal/avtal/[contractId]/sammanfattning",
+    "/portal/avtal/[contractId]/villkor",
     "/sign/anger/[token]",
     "/sign/contract/[token]",
     "/sign/fullmakt/[token]"
