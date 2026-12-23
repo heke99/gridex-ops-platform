@@ -293,7 +293,9 @@ it('rechecks identical E31 content on the current row before routing field 311',
 })
 
 it.each([
-  ['23-DDQ-E31-T', 'DDQ', true],
+  // The owner decided (R44.5.6, SV.06): E31-T to a supplier alone is received like other E31.
+  ['23-DDQ-E31-T', 'DDQ', false],
+  ['23-DDQ-E31-T', 'DDK', true],
   ['23-DDK-E31-T', 'DDK', true],
   ['23-DDX-E31-T', 'DDQ', true],
   ['23-DDQ-E31-T', 'DDX', true],
@@ -311,9 +313,9 @@ it.each([
   const acks = io.ack.mock.calls.map(([call]) => [call.ackFamily, call.outcome])
   expect(result.internalReviewRequired).toBe(held !== false)
   if (held === 'area') {
-    expect(rows).toMatchObject([{ transactionId: 'OWN', disposition: 'internal_review', responseType: 'none', issueCodes: ['UTILTS_STRUCTURE_UNAVAILABLE'] }])
+    expect(rows).toMatchObject([{ transactionId: 'OWN', disposition: 'internal_review', responseType: 'none', issueCodes: ['SERIES_ROLE'] }])
     expect(acks).toEqual([['CONTRL', 'positive']])
-    expect(result.manualReviewReason).toBeUndefined()
+    expect(result.manualReviewReason).toBe('SERIES_ROLE')
   } else if (held) {
     expect(rows).toMatchObject([{ transactionId: 'OWN', disposition: 'internal_review', responseType: 'none', quantities: [] }])
     expect(acks).toEqual([['CONTRL', 'positive']])
@@ -332,9 +334,9 @@ it.each([
   expect(io.bill).not.toHaveBeenCalled()
 })
 
-it.each([['23-DDQ-E31-S', false], ['23-DDQ-E31-T', true]] as const)(
-  'E16 resolves %s afresh when given a policy without an initial decision', async (app, held) => {
-    const message = e31Receipt(app, 'DDQ')
+it.each([['23-DDQ-E31-S', 'DDQ', false], ['23-DDQ-E31-T', 'DDQ', false], ['23-DDQ-E31-T', 'DDK', true]] as const)(
+  'E16 resolves %s to %s afresh when given a policy without an initial decision', async (app, role, held) => {
+    const message = e31Receipt(app, role)
     io.get.mockResolvedValue(message)
     results = undefined
     const { resolveCanonicalMessagePolicy } = await import('@/lib/ediel/core/messagePolicy')
@@ -368,7 +370,7 @@ it('E16 preserves a real syntax rejection before considering the TIM recipient',
   expect(io.rpc.mock.calls.some(([name]) => name === 'gridex_persist_utilts_consumption_v1')).toBe(false)
 })
 
-it.each([['23-DDQ-E31-T', 'mottagarroll'], ['23-DDQ-E31-Z', '311'], ['23-DDK-E31-S', 'balansansvarig']])(
+it.each([['23-DDK-E31-T', 'mottagarroll'], ['23-DDQ-E31-Z', '311'], ['23-DDK-E31-S', 'balansansvarig']])(
   'E16 operator sees the held E31 reason for %s instead of a processed billing notice', async (app, reason) => {
     const message = e31Receipt(app, 'DDQ')
     io.get.mockResolvedValue(message)

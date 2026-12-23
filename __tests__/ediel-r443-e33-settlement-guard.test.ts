@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, afterAll, afterEach, describe, expect, it } from 'vitest'
+import { topLevelStatements } from './helpers/forwardMigration'
 import { settlementRecipientReview } from '@/lib/ediel/utilts/settlementRecipientReview'
 
 // Executes the actual persistence, decimal, contract and stored-return owners.
@@ -126,9 +127,14 @@ async function boot() {
     grant select,insert,update,delete on public.meter_reading_series, public.meter_reading_values to service_role;
     grant select,insert,delete on public.ediel_ack_transaction_results to service_role;`)
   await db.exec(readFileSync(MIGRATION, 'utf8'))
+  // The owner decided (R44.5.6, SV.06): E31-T to a supplier alone is received like other E31.
+  const later = topLevelStatements(readFileSync(SUPPLIER, 'utf8')).filter(sql => sql.startsWith('CREATE FUNCTION pg_temp.r4456_patch') || sql.includes('settlement_recipient_review_v1'))
+  expect(later).toHaveLength(2)
+  await db.exec(later.join('\n'))
 }
 
 const MIGRATION = 'supabase/migrations/20261221100000_ediel_e33_settlement_recipient_guard.sql'
+const SUPPLIER = 'supabase/migrations/20261230300000_ediel_settlement_area_series.sql'
 const ALLOWED = {
   E31: ['23-DDQ-E31-S','23-DDQ-E31-T','23-DDK-E31-S','23-DDK-E31-T','23-DEA-E31-T','23-DDX-E31-S','23-DDX-E31-T'],
   S01: ['23-DDK-S01-S','23-DEA-S01-T'],
@@ -170,7 +176,7 @@ describe('E33/E16 settlement recipient review: SQL parity with the application r
     let compared = 0
     for (const code of ['E31', 'S01'] as const) {
       const apps = [...ALLOWED[code], '23-DDK-E66-S', `23-DDQ-${code}-X`, '']
-      for (const app of apps) for (const nads of [[], ['DDK'], ['DDQ'], ['MR+BRP:SVK:260'], ['DDQ', 'DDK']])
+      for (const app of apps) for (const nads of [[], ['DDK'], ['DDQ'], ['MR+BRP:SVK:260'], ['DDQ', 'DDK'], ['DDQ', 'DDQ'], ['MR+BRP:SVK:260', 'DDQ']])
         for (const sg5 of [[], ['DDK']]) {
           const raw = interchange(code, app, nads, sg5)
           expect({ raw, sql: await sqlReview(raw, code) }).toEqual({ raw, sql: settlementRecipientReview(raw, code) })
@@ -180,13 +186,16 @@ describe('E33/E16 settlement recipient review: SQL parity with the application r
       const mixed = interchange(code, `23-DDQ-${code}-S`, [], [], { code: 'E66', nads: ['DDK'] })
       expect(await sqlReview(mixed, code)).toBe(settlementRecipientReview(mixed, code))
     }
-    expect(compared).toBe((7 + 3 + 2 + 3) * 5 * 2)
+    expect(compared).toBe((7 + 3 + 2 + 3) * 7 * 2)
   })
 
-  it('pins the business outcomes: own DDK is E33, E31-T to DDQ/DDK is E16, external SG5 DDK is not a recipient', async () => {
+  it('pins the business outcomes: own DDK is E33, E31-T to DDK or an unclear role is E16, E31-T to DDQ alone passes, external SG5 DDK is not a recipient', async () => {
     expect(await sqlReview(interchange('S01', '23-DDK-S01-S', []), 'S01')).toBe('E33')
     expect(await sqlReview(interchange('E31', '23-DDK-E31-S', []), 'E31')).toBe('E33')
     expect(await sqlReview(interchange('E31', '23-DDQ-E31-T', []), 'E31')).toBe('E16')
+    expect(await sqlReview(interchange('E31', '23-DDQ-E31-T', ['DDQ']), 'E31')).toBeUndefined()
+    expect(await sqlReview(interchange('E31', '23-DDK-E31-T', ['DDK']), 'E31')).toBe('E16')
+    expect(await sqlReview(interchange('E31', '23-DDQ-E31-T', ['DDQ', 'DDK']), 'E31')).toBe('E16')
     expect(await sqlReview(interchange('E31', '23-DDQ-E31-S', [], ['DDK']), 'E31')).toBeUndefined()
     expect(await sqlReview(interchange('E31', '23-DDQ-E31-S', ['DDK']), 'E31')).toBe('E33')
     expect(await sqlReview(interchange('E31', '23-DDK-E66-S', ['DDK']), 'E31')).toBeUndefined()
@@ -220,21 +229,21 @@ describe('E33/E16 guard through the ordinary RPC with service_role', () => {
   })
 
   for (const env of ['test', 'production'] as const) {
-    it.each([['DDK', 'S'], ['DDK', 'T'], ['DDQ', 'T']] as const)(`E31 ${env} %s/%s is held without partial writes`, async (role, period) => {
+    it.each([['DDK', 'S'], ['DDK', 'T']] as const)(`E31 ${env} %s/%s is held without partial writes`, async (role, period) => {
       environment = env
       await db.exec('begin')
-      if (role === 'DDQ') await db.exec("set local fixture.role = 'electricity_supplier'")
       const raw = settlementWire(role, 'E31', period)
       await seed(raw, source, 'E31')
       await denied(() => publicPersist(raw, [codedItem('E31')], source, 'E31'), 'utilts_settlement_recipient_review')
       expect(await effects()).toEqual({ receipts: 0, acks: 0, series: 0, values: 0, contracts: 0 })
     })
 
-    it(`E31 ${env} DDQ/S keeps an external BRP in SG5 and persists once`, async () => {
+    // The owner decided (R44.5.6, SV.06): E31-T to a supplier alone is received like other E31.
+    it.each(['S', 'T'] as const)(`E31 ${env} DDQ/%s keeps an external BRP in SG5 and persists once`, async period => {
       environment = env
       await db.exec('begin')
       await db.exec("set local fixture.role = 'electricity_supplier'")
-      const raw = settlementWire('DDQ', 'E31', 'S', true)
+      const raw = settlementWire('DDQ', 'E31', period, true)
       expect(settlementRecipientReview(raw, 'E31')).toBeUndefined()
       await seed(raw, source, 'E31')
       expect((await publicPersist(raw, [codedItem('E31')], source, 'E31'))[0]).toMatchObject({ persistenceStatus: 'persisted' })
