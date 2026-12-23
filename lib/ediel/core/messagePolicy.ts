@@ -10,7 +10,7 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 import { parseCanonicalMessageRow, type CanonicalEdielMessage } from '@/lib/ediel/core/canonicalMessage'
 import { resolveCanonicalEdielPolicy, type CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import {sourceQualifiedProdatBilateralCapability,type SourceQualifiedProdatBilateralCapability} from './prodatBilateralSourceCapability'
-import {sourceProdatRegisterReadingDeclarations} from './prodatSourceRegisterReadingDeclarations'
+import {sourceProdatRegisterReadingDeclarations,sourceProdatSupplyNoticeReadingDeclarations} from './prodatSourceRegisterReadingDeclarations'
 import {sourceProdatZ06ReadingDeclarations} from './prodatZ06SourceReadingDeclarations'
 
 // Shared protocol date selection; receipt/object matching must not reselect a guide.
@@ -171,7 +171,9 @@ export function resolveCanonicalMessagePolicy(message: EdielMessageRow, canonica
     mode: 'parse' as const,
     }
     const selected=resolveCanonicalEdielPolicy(input)
+    const supplyNotice=sourceProdatSupplyNoticeReadingDeclarations({message,policy:selected})
     const registerObjects=sourceProdatRegisterReadingDeclarations({message,qualification:options.prodatSourceCapability,policy:selected,admissionAt:options.admissionAt})
+      ??supplyNotice?.registerObjects
       ??(ownReadingsSource?sourceProdatOwnRegisterReadingDeclarations({message,actorUserId:options.ownSourceReadingActorUserId,
         context:options.ownSourceReadingContext,policy:selected,admissionAt:options.admissionAt}):null)
       ??(ownZ10ReadingsSource&&options.ownZ10SourceReadingActorUserId?sourceProdatZ10OwnRegisterReadingDeclarations({message,
@@ -183,8 +185,9 @@ export function resolveCanonicalMessagePolicy(message: EdielMessageRow, canonica
         :sourceProdatZ06ReadingDeclarations({message,policy:selected}))
     // Resolve final conditions from the same selected guide and exact object
     // declarations. Root hints cannot fill an object's unknown source fact.
-    const policy=registerObjects?resolveCanonicalEdielPolicy({...input,selectedGuideRevision:selected.guide.guideRevision,
-      prodatDependentFacts:{...input.prodatDependentFacts,meterReadingsSentInUtilts:undefined,registerObjects}}):selected
+    const own=registerObjects?{meterReadingsSentInUtilts:undefined,registerObjects}:supplyNotice
+    const policy=own?resolveCanonicalEdielPolicy({...input,selectedGuideRevision:selected.guide.guideRevision,
+      prodatDependentFacts:{...input.prodatDependentFacts,...own}}):selected
     const final=Object.freeze({...policy,timeAnchors})
     bindReceivedZ04HAddressPolicy(final,message,options.receivedZ04HAddressActorUserId,options.receivedZ04HAddressContext)
     return final
