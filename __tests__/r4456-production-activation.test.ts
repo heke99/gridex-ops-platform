@@ -287,7 +287,8 @@ describe('sändspärren efter godkännandet', () => {
     await live()
     await quiet(`insert into tenant_message_capabilities(company_id,environment,message_family,message_code,direction,is_enabled,valid_from) values ('${CLIENT_A}','production','PRODAT','Z03','outbound',true,'2026-01-01')`)
     expect(await gate(await prodat({ sender: '54322' }))).toBe(HELD)
-    expect(await gate(await outboundMessage(db, 903, { family: 'PRODAT', code: 'Z03', company: CLIENT_A }), CLIENT_A)).toBe(HELD)
+    // Meddelandet pekar på Gridex rutt.
+    expect(await gate(await outboundMessage(db, 903, { family: 'PRODAT', code: 'Z03', company: CLIENT_A }), CLIENT_A)).toBe('ediel_message_uses_other_company')
     expect(await gate(await outboundMessage(db, 904, { family: 'PRODAT', code: 'Z03' }), CLIENT_A)).toBe(HELD)
     expect(await gate(await outboundMessage(db, 905, { family: 'PRODAT', code: 'Z03', reason: 'Z25' }))).toBe(HELD)
     // Samma filer, med koden Z22, är öppna. Det är alltså koden som stoppar.

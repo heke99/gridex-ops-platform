@@ -671,6 +671,7 @@
     "20261231881000_ediel_production_activation_options.sql": "834153bf9148d51d9dde7ac69e82e5b46c408dae270b32a4adc9ca93c12dfa1a",
     "20261231882000_ediel_actor_test_opens_send_gate.sql": "57a30f23d6832b030ed2b344005305f14c7bc54a3b24c370bf171fddef6880f3",
     "20261231883000_ediel_production_one_way_live.sql": "539345ca8541ef80f58ade8c1f661cf410ec7dcf422b6d5599c47aa1cfcfe6c7",
-    "20261231884000_ediel_production_evidence_sources.sql": "6af7cdbc149f296ef6286f69ab5582399d2d81296b9c96fa03458b93f44d9232"
+    "20261231884000_ediel_production_evidence_sources.sql": "6af7cdbc149f296ef6286f69ab5582399d2d81296b9c96fa03458b93f44d9232",
+    "20261231885000_ediel_message_own_sender.sql": "da2f02e9d902390af3b361d7b7691543eceda25726a9874d1a9e7cc52f3913ff"
   }
 }
