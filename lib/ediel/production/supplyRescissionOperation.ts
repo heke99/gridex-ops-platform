@@ -27,6 +27,19 @@ export async function readSupplyRescissionMandate(input:{companyId:string;actorU
  const basis=Object.freeze({...b,customerIdentity:Object.freeze({...identity})}) as SupplyRescissionBasis;qualified.add(basis);return basis
 }
 
+/** En behörig person väljer att sända en försenad Z08H och skriver varför. Databasen prövar
+ * behörigheten att sända, att dagen har passerat och att hävningsdagen inte har det, och loggar orsaken. */
+export async function approveLateSupplyRescission(input:{companyId:string;actorUserId:string;artifactId:string;reason:string}):Promise<void>{
+ const{error}=await (supabaseService.rpc.bind(supabaseService) as unknown as (name:'ediel_approve_late_supply_rescission_v1',args:{p_company_id:string;p_actor_user_id:string;p_artifact_id:string;p_reason:string})=>PromiseLike<{error:unknown}>)('ediel_approve_late_supply_rescission_v1',{p_company_id:input.companyId,p_actor_user_id:input.actorUserId,p_artifact_id:input.artifactId,p_reason:input.reason});if(error)throw error
+}
+
+export type WaitingSupplyRescission={artifactId:string;reference:string;point:string|null;effectiveAt:string;archivedAt:string;own:boolean;status:'archived'|'held'|'approved'}
+/** Underlag som väntar på granskning eller sändning. Databasen prövar läsrätten i bolaget och rätten till skyddade kunder. */
+export async function listWaitingSupplyRescissions(input:{companyId:string;actorUserId:string}):Promise<WaitingSupplyRescission[]>{
+ const{data,error}=await (supabaseService.rpc.bind(supabaseService) as unknown as (name:'ediel_list_waiting_supply_rescissions_v1',args:{p_company_id:string;p_actor_user_id:string})=>PromiseLike<{data:unknown;error:unknown}>)('ediel_list_waiting_supply_rescissions_v1',{p_company_id:input.companyId,p_actor_user_id:input.actorUserId});if(error)throw error
+ if(!Array.isArray(data))throw Error('supply_rescission_waiting_list_invalid');return data as WaitingSupplyRescission[]
+}
+
 export function assertSupplyRescissionRoute(b:SupplyRescissionBasis,route:Awaited<ReturnType<typeof resolveCanonicalOutboundContext>>){
  if(!isQualifiedSupplyRescissionBasis(b)||route.companyId!==b.companyId||route.environment!==b.environment||route.actor.tenantIdentity?.legalActorId!==b.legalActorId||route.actor.legalActorEdielId!==b.legalSenderId||route.receiverEdielId!==b.legalReceiverId||!route.actor.marketRoles.includes('electricity_supplier')||route.applicationReference!=='23-DDQ-PRODAT')throw Error('supply_rescission_canonical_legal_route_mismatch')
 }

@@ -251,7 +251,7 @@ $$;
 
 CREATE FUNCTION gridex_received_sources.prodat_open_installations_v1(p_company_id uuid, p_message_id uuid) RETURNS jsonb
     LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
- WITH source AS MATERIALIZED (SELECT gridex_utilts_binding.wire_tokens_v1(m.raw_payload) t FROM public.ediel_messages m WHERE m.id=p_message_id AND m.company_id=p_company_id),
+ WITH source AS MATERIALIZED (SELECT gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(m.raw_payload)) t FROM public.ediel_messages m WHERE m.id=p_message_id AND m.company_id=p_company_id),
  -- Only an answer that the outbox sends, or has sent, counts.
  answers AS MATERIALIZED (SELECT a.id,a.message_family,a.ack_outcome,CASE WHEN a.message_family='APERAK' THEN gridex_utilts_binding.wire_tokens_v1(a.raw_payload) END t FROM public.ediel_messages a
   WHERE a.related_message_id=p_message_id AND a.company_id=p_company_id AND a.direction='outbound' AND a.message_family IN('CONTRL','APERAK')
@@ -286,7 +286,7 @@ BEGIN
   RETURN jsonb_build_object('version',1,'messageId',m.id,'openLines',lines,'contrlMissing',contrl_missing);
  END IF;
  SELECT r.evidence->>'heldReason' INTO held FROM gridex_ediel_header_negative_birth.receipts r WHERE r.source_message_id=m.id;
- IF lines<>'[]'::jsonb THEN held:=coalesce(held,gridex_received_sources.prodat_answer_obstacle_v1(m.message_code,gridex_utilts_binding.wire_tokens_v1(m.raw_payload),lines));ELSE held:=NULL;END IF;
+ IF lines<>'[]'::jsonb THEN held:=coalesce(held,gridex_received_sources.prodat_answer_obstacle_v1(m.message_code,gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(m.raw_payload)),lines));ELSE held:=NULL;END IF;
  v_title:='Svara på PRODAT '||m.message_code||CASE WHEN m.environment='test' THEN ' (test)' ELSE '' END;
  v_text:='PRODAT '||m.message_code||' med referens '||coalesce(m.external_reference,'okänd')||'. ';
  IF contrl_missing THEN v_text:=v_text||'Syntaxkvittensen (CONTRL) är inte skickad. Behandla meddelandet igen. ';END IF;
@@ -610,6 +610,8 @@ SELECT pg_temp.swap_v1('public.ediel_require_prodat_bilateral_positive_source_v1
 SELECT pg_temp.swap_v1('public.ediel_require_prodat_bilateral_positive_source_v1(uuid,uuid)'::regprocedure,'gridex_bilateral_prodat.first_line_index_v1(m.raw_payload,o)=','(first_lines->>(jsonb_build_array(o->>''point'',o->>''identityAgency'')::text))::integer=');
 
 -- The sizes one PRODAT with 999 installations needs, for the file and for each saved decision about it.
+-- A Z02 with a blank country is read the same way at every size that is received.
+SELECT pg_temp.swap_v1('gridex_received_sources.z02_readable_wire_v1(text)'::regprocedure,$old$octet_length(p_raw)>262144$old$,$new$octet_length(p_raw)>1048576$new$);
 SELECT pg_temp.swap_v1('gridex_ediel_common_header.capture_source()'::regprocedure,$old$octet_length(NEW.raw_payload)>262144$old$,$new$octet_length(NEW.raw_payload)>1048576$new$);
 SELECT pg_temp.swap_v1('gridex_ediel_header_negative_birth.classify_utilts_missing_bgm_v1(text)'::regprocedure,$old$octet_length(raw)>262144$old$,$new$octet_length(raw)>1048576$new$);
 SELECT pg_temp.swap_v1('gridex_received_sources.rejected_z04h_identity_scope_v1(text,jsonb)'::regprocedure,$old$octet_length(raw)>262144$old$,$new$octet_length(raw)>1048576$new$);
@@ -1054,7 +1056,9 @@ BEGIN
  IF family='PRODAT' AND p_answer IS NULL AND NOT p_supply THEN
   SELECT raw_payload INTO p_answer FROM public.ediel_messages WHERE related_message_id=p_message_id AND direction='outbound' AND message_family='APERAK' ORDER BY created_at DESC LIMIT 1;
  END IF;
- PERFORM gridex_utilts_binding.prepare_readings_v1(raw,p_supply);PERFORM gridex_utilts_binding.prepare_readings_v1(p_answer);
+ PERFORM gridex_utilts_binding.prepare_readings_v1(raw,p_supply);
+ IF family='PRODAT' AND gridex_received_sources.z02_readable_wire_v1(raw)<>raw THEN PERFORM gridex_utilts_binding.prepare_readings_v1(gridex_received_sources.z02_readable_wire_v1(raw));END IF;
+ PERFORM gridex_utilts_binding.prepare_readings_v1(p_answer);
  IF family IS DISTINCT FROM 'PRODAT' OR p_answer IS NULL THEN RETURN;END IF;
  -- Nothing is decided here: a text that cannot be read is met by the same error under the locks.
  BEGIN
@@ -1098,11 +1102,11 @@ SELECT pg_temp.variant_v1('gridex_ediel_technical_ack.envelope(text)'::regproced
  IF octet_length(p_raw)>=32768 THEN DECLARE own jsonb:=gridex_utilts_binding.prepared_reading_v1('gridex_ediel_technical_ack.envelope',p_raw);BEGIN IF own IS NOT NULL THEN RETURN nullif(own,'null'::jsonb);END IF;END;END IF;
  IF p_raw IS NULL$t$]]);
 SELECT pg_temp.variant_v1('gridex_ack_authority.wire_v1(text)'::regprocedure,ARRAY[
- [$t$tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(p_raw);$t$,$t$tokens jsonb;$t$],
+ [$t$tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(p_raw));$t$,$t$tokens jsonb;$t$],
  [$t$BEGIN
  IF tokens IS NULL$t$,$t$BEGIN
  IF octet_length(p_raw)>=32768 THEN DECLARE own jsonb:=gridex_utilts_binding.prepared_reading_v1('gridex_ack_authority.wire_v1',p_raw);BEGIN IF own IS NOT NULL THEN RETURN nullif(own,'null'::jsonb);END IF;END;END IF;
- tokens:=gridex_utilts_binding.wire_tokens_v1(p_raw);
+ tokens:=gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(p_raw));
  IF tokens IS NULL$t$]]);
 SELECT pg_temp.variant_v1('gridex_received_sources.normal_switch_wire_v1(text)'::regprocedure,ARRAY[
  [$t$w jsonb:=gridex_received_sources.supply_wire_v1(p_raw);tokens jsonb:=gridex_received_sources.closure_wire_tokens_v2(p_raw);$t$,$t$w jsonb;tokens jsonb;$t$],
@@ -1140,12 +1144,22 @@ SELECT pg_temp.variant_v1('gridex_bilateral_prodat.apply_supply_before_h_v1(uuid
  IF public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'metering.write') IS NOT TRUE THEN RAISE EXCEPTION 'supply_execution_actor_unqualified' USING ERRCODE='42501';END IF;
  IF gridex_received_sources.require_prodat_application$t$]]);
 -- The checks of the answer against the original are also functions of texts alone.
+-- The alarm for a held Z05 reads the message only when there is a delivery to compare it with.
+SELECT pg_temp.variant_v1('public.gridex_ediel_held_supply_deviations_v1(uuid,uuid,jsonb)'::regprocedure,ARRAY[
+ [$t$  v_wire := gridex_received_sources.supply_wire_for_scope_v1(v_message.raw_payload, p_object);
+  v_own := v_wire #> '{objects,0}';
+$t$,''],
+ [$t$      IF v_confirmed IS NULL THEN$t$,$t$      IF v_confirmed IS NOT NULL THEN
+        v_wire := gridex_received_sources.supply_wire_for_scope_v1(v_message.raw_payload, p_object);
+        v_own := v_wire #> '{objects,0}';
+      END IF;
+      IF v_confirmed IS NULL THEN$t$]]);
 SELECT pg_temp.variant_v1('gridex_received_sources.validate_prodat_responses_v1(text,jsonb,jsonb)'::regprocedure,ARRAY[
- [$t$tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(raw);$t$,$t$tokens jsonb;$t$],
+ [$t$tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(raw));$t$,$t$tokens jsonb;$t$],
  [$t$BEGIN
  IF tokens IS NULL$t$,$t$BEGIN
  IF octet_length(raw)>=32768 THEN DECLARE known jsonb:=gridex_utilts_binding.prepared_reading_v1('gridex_received_sources.validate_prodat_responses_v1',gridex_utilts_binding.readings_key_v1(raw,facts::text,facet::text));BEGIN IF known IS NOT NULL THEN RETURN nullif(known,'null'::jsonb)::boolean;END IF;END;END IF;
- tokens:=gridex_utilts_binding.wire_tokens_v1(raw);
+ tokens:=gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(raw));
  IF tokens IS NULL$t$]]);
 SELECT pg_temp.variant_v1('gridex_ediel_ack_guide.prodat_wire_responses_v1(text,jsonb)'::regprocedure,ARRAY[
  [$t$tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(raw);a jsonb:=gridex_ack_authority.wire_v1(raw);$t$,$t$tokens jsonb;a jsonb;$t$],
@@ -1162,18 +1176,18 @@ SELECT pg_temp.variant_v1('gridex_ediel_ack_guide.prodat_outcomes_v2(text,text,j
  a:=gridex_ack_authority.wire_v1(raw);s:=gridex_ack_authority.wire_v1(source_raw);tokens:=gridex_utilts_binding.wire_tokens_v1(raw);
  IF a IS NULL$t$]]);
 SELECT pg_temp.variant_v1('gridex_ediel_ack_guide.validate_prodat_planned_v1(text,text,jsonb,jsonb)'::regprocedure,ARRAY[
- [$t$tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(p_raw);original jsonb:=gridex_utilts_binding.wire_tokens_v1(p_source_raw);a jsonb:=gridex_ack_authority.wire_v1(p_raw);s jsonb:=gridex_ack_authority.wire_v1(p_source_raw);$t$,$t$tokens jsonb;original jsonb;a jsonb;s jsonb;$t$],
+ [$t$tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(p_raw);original jsonb:=gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(p_source_raw));a jsonb:=gridex_ack_authority.wire_v1(p_raw);s jsonb:=gridex_ack_authority.wire_v1(p_source_raw);$t$,$t$tokens jsonb;original jsonb;a jsonb;s jsonb;$t$],
  [$t$BEGIN
  IF tokens IS NULL$t$,$t$BEGIN
  IF octet_length(p_source_raw)>=32768 THEN DECLARE known jsonb:=gridex_utilts_binding.prepared_reading_v1('gridex_ediel_ack_guide.validate_prodat_planned_v1',gridex_utilts_binding.readings_key_v1(p_raw,p_source_raw,p_projection::text,gridex_ediel_ack_guide.object_names_v1(p_source_objects)));BEGIN IF known IS NOT NULL THEN RETURN nullif(known,'null'::jsonb)::boolean;END IF;END;END IF;
- tokens:=gridex_utilts_binding.wire_tokens_v1(p_raw);original:=gridex_utilts_binding.wire_tokens_v1(p_source_raw);a:=gridex_ack_authority.wire_v1(p_raw);s:=gridex_ack_authority.wire_v1(p_source_raw);
+ tokens:=gridex_utilts_binding.wire_tokens_v1(p_raw);original:=gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(p_source_raw));a:=gridex_ack_authority.wire_v1(p_raw);s:=gridex_ack_authority.wire_v1(p_source_raw);
  IF tokens IS NULL$t$]]);
 SELECT pg_temp.variant_v1('gridex_ediel_ack_guide.prodat_outcomes_v1(text,text)'::regprocedure,ARRAY[
- [$t$a jsonb:=gridex_ack_authority.wire_v1(raw);s jsonb:=gridex_ack_authority.wire_v1(source_raw);tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(raw);original jsonb:=gridex_utilts_binding.wire_tokens_v1(source_raw);$t$,$t$a jsonb;s jsonb;tokens jsonb;original jsonb;$t$],
+ [$t$a jsonb:=gridex_ack_authority.wire_v1(raw);s jsonb:=gridex_ack_authority.wire_v1(source_raw);tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(raw);original jsonb:=gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(source_raw));$t$,$t$a jsonb;s jsonb;tokens jsonb;original jsonb;$t$],
  [$t$BEGIN
  IF a IS NULL$t$,$t$BEGIN
  IF octet_length(source_raw)>=32768 THEN DECLARE known jsonb:=gridex_utilts_binding.prepared_reading_v1('gridex_ediel_ack_guide.prodat_outcomes_v1',gridex_utilts_binding.readings_key_v1(raw,source_raw));BEGIN IF known IS NOT NULL THEN RETURN nullif(known,'null'::jsonb);END IF;END;END IF;
- a:=gridex_ack_authority.wire_v1(raw);s:=gridex_ack_authority.wire_v1(source_raw);tokens:=gridex_utilts_binding.wire_tokens_v1(raw);original:=gridex_utilts_binding.wire_tokens_v1(source_raw);
+ a:=gridex_ack_authority.wire_v1(raw);s:=gridex_ack_authority.wire_v1(source_raw);tokens:=gridex_utilts_binding.wire_tokens_v1(raw);original:=gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(source_raw));
  IF a IS NULL$t$]]);
 SELECT pg_temp.variant_v1('gridex_ediel_ack_guide.bound_prodat_response_before_domain_effects_v1(public.ediel_messages,public.ediel_messages)'::regprocedure,ARRAY[
  [$t$ IF b.source_message_id IS DISTINCT FROM s.id$t$,$t$ facet:=b.facet_text::jsonb;

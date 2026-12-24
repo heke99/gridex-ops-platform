@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InboundProcessingJobRow } from '@/lib/inbound-mail/edielMailboxPoller.part-1'
 
-const io = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), process: vi.fn() }))
+const io = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), process: vi.fn(), gaveUp: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
 vi.mock('@/lib/inbound-mail/edielInboundProcessor', () => ({ processInboundEmailMessage: io.process }))
+// Ärendet om ett uppgivet jobb provas mot databasen i ediel-r4456-unreadable-mail-case. Här räknas bara försöken.
+vi.mock('@/lib/inbound-mail/unreadableMailCase', async original => ({ ...await original<typeof import('@/lib/inbound-mail/unreadableMailCase')>(), recordGaveUpInboundMail: io.gaveUp }))
 
 import { processQueuedInboundProcessingJobs } from '@/lib/inbound-mail/edielMailboxPoller.part-2'
 
@@ -74,6 +76,7 @@ beforeEach(() => {
   vi.stubEnv('EDIEL_INBOUND_MAX_JOB_ATTEMPTS', '5')
   processorCalls = 0
   claimError = null
+  io.gaveUp.mockResolvedValue(true)
   job = {
     id: 'unit-job', company_id: 'unit-company', mailbox_id: 'unit-mailbox',
     inbound_email_message_id: 'unit-message', status: 'queued', step: null,
@@ -105,9 +108,16 @@ describe.each(['rpc', 'fallback'] as const)('inbound retry budget through %s cla
       { attempt: 5, status: 'failed' },
     ])
     expect(processorCalls).toBe(5)
+    expect(io.gaveUp.mock.calls.map(([call]) => call.attempts)).toEqual([5, 5])
     expect(job).toMatchObject({ step: 'processor_failed', locked_at: null, locked_by: null })
     await expect(processQueuedInboundProcessingJobs()).resolves.toEqual({ processed: 0, failed: 0 })
     expect(processorCalls).toBe(5)
+  })
+
+  // Reservvägen utan databasens hämtning tar aldrig ett jobb efter det sista försöket.
+  it.runIf(path === 'rpc')('keeps retrying after the fifth failure until the case is saved', async () => {
+    io.gaveUp.mockResolvedValueOnce(false)
+    expect((await runUntilTerminal()).slice(4)).toEqual([{ attempt: 5, status: 'retry' }, { attempt: 6, status: 'failed' }])
   })
 
   it('can complete successfully on the fifth and final allowed attempt', async () => {

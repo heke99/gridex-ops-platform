@@ -1,14 +1,14 @@
 // E-FEL-MOTTAGARE-208 (ägarbeslut): när NAD+DO (fält 208) är ett korrekt formaterat juridiskt id som
 // inget bolag bakom ombudet har, svarar ombudet (originalets UNB-mottagare) med negativt APERAK 42/208
-// med vänd UNB, per anläggning. Meddelandet ligger kvar i teknisk förvaring utan affärseffekt.
-// Läge logg: svaret planeras och sparas på tolkningsraden (lib/ediel/ack/ombudFelMottagare.ts) men skickas inte.
+// med vänd UNB. Felet står i huvudet och gäller hela meddelandet: BGM 27 och ett enda ERC. Meddelandet ligger kvar i teknisk förvaring utan affärseffekt.
+// Läge aktiv: databasen beslutar (ediel_decide_prodat_wrong_recipient_v1) och lib/ediel/ack/wrongRecipientAck.ts köar svaret.
 import { defineRule } from '../defineRule'
 
 export default defineRule({
   id: 'PRODAT-MOTT-208-FEL-MOTTAGARE',
   namn: 'Fel juridisk mottagare (NAD+DO) ger negativt APERAK 42/208 från ombudet',
-  beskrivning: 'Om PRODAT-meddelandet skickas till fel mottagare ska ett negativt APERAK sändas även när kvittens inte begärts (P 27.A r1 s. 90; APERAK 05.B.5 s. 9). Källan anger ingen kod; Gridex använder ERC 42 med A904 208 per anläggning, och kvittensen sänds från den adress och aktör som originalet var adresserat till.',
-  gor: 'Planerar ett APERAK 42/208 med vänd UNB när meddelandets enda NAD+DO inte tillhör något bolag hos ombudet; inget bolag väljs och ingen affärseffekt uppstår.',
+  beskrivning: 'Om PRODAT-meddelandet skickas till fel mottagare ska ett negativt APERAK sändas även när kvittens inte begärts (P 27.A r1 s. 90; APERAK 05.B.5 s. 9). Koden är 42 (felaktigt innehåll i fältet) med A904 208 och ett enda ERC för hela meddelandet (P 27.A r1 s. 95–96, 100, 105). Källan har inget färdigt exempel på just detta svar; koden följer SV.11. Kvittensen sänds från den adress och aktör som originalet var adresserat till.',
+  gor: 'Köar ett APERAK 42/208 med vänd UNB när meddelandets enda NAD+DO inte tillhör något bolag hos ombudet; inget bolag väljs och ingen affärseffekt uppstår.',
   kategori: 'process',
   steg: 'kvittens',
   scope: {
@@ -32,9 +32,9 @@ export default defineRule({
         matrisFalt: 'regel',
       },
       matrisId: ['P-35'],
-      lage: 'logg',
+      lage: 'aktiv',
     },
   ],
-  vidFel: { typ: 'ERC', kod: '42', beskrivning: 'Negativt APERAK (BGM 27) från ombudet med ERC 42 och A904 208 per anläggning.' },
+  vidFel: { typ: 'ERC', kod: '42', beskrivning: 'Negativt APERAK (BGM 27) från ombudet med ett ERC 42 och A904 208 för hela meddelandet.' },
   alias: ['err:E-FEL-MOTTAGARE-208'],
 })

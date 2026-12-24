@@ -1,8 +1,8 @@
 'use server'
 
-// T26 (ägarbeslut 2026-12-21): Ediel är standardkanal för anmälan av leverantörens
-// uppsägning till systemansvarig. En annan kanal godtas för en enskild nätägare först när
-// en plattformsadministratör uttryckligen godkänt den här, med bevisreferens. Godkännandets
+// SV.07, B.Q28: en annan uppsägning än hävning anmäls skriftligt till nätföretaget, på en kontaktväg
+// som registreras per nätföretag. Den godtas först när en plattformsadministratör uttryckligen har
+// godkänt den här, med bevisreferens. Ediel är ingen sådan kontaktväg. Godkännandets
 // tid och godkännare sätts i databasen; behörigheten prövas både här och i databasen.
 import { revalidatePath } from 'next/cache'
 import { redirect, unstable_rethrow } from 'next/navigation'

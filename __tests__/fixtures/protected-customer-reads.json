@@ -81,6 +81,7 @@
  "lib/ediel/aiListOrigination.ts": 1,
  "lib/ediel/flows/aiListFlow.ts": 1,
  "lib/ediel/operationalVerification.ts": 1,
+ "lib/ediel/operations/switchT24Watch.ts": 1,
  "lib/ediel/portalTestCustomer.ts": 3,
  "lib/ediel/prodatContext.ts": 3,
  "lib/ediel/testing/invoiceTestCenterWorkspace.ts": 2,

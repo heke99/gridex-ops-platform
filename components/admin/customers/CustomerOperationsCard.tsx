@@ -5,7 +5,7 @@ import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import type {
  CustomerOperationTaskRow,
  PowerOfAttorneyRow,
- SupplierSwitchEventRow,
+ SupplierSwitchEventListRow,
  SupplierSwitchRequestRow,
  SwitchReadinessResult,
 } from '@/lib/operations/types'
@@ -23,7 +23,7 @@ type CustomerOperationsCardProps = {
  powersOfAttorney: PowerOfAttorneyRow[]
  tasks: CustomerOperationTaskRow[]
  switchRequests: SupplierSwitchRequestRow[]
- switchEvents: SupplierSwitchEventRow[]
+ switchEvents: SupplierSwitchEventListRow[]
  readinessResults: SwitchReadinessResult[]
 }
 
@@ -80,8 +80,8 @@ function getSwitchRequestsForSite(
 
 function getEventsForRequest(
  requestId: string,
- events: SupplierSwitchEventRow[]
-): SupplierSwitchEventRow[] {
+ events: SupplierSwitchEventListRow[]
+): SupplierSwitchEventListRow[] {
  return events.filter((event) => event.switch_request_id === requestId)
 }
 
@@ -481,7 +481,9 @@ export default function CustomerOperationsCard({
  </div>
 
  <div className="mt-3 flex flex-wrap gap-2">
- {task.status !== 'done' ? (
+ {task.task_type === 'grid_termination_notice' ? (
+ <a href="/admin/operations/lagkrav#uppsagning" className="text-sm font-semibold text-emerald-800 underline">Öppna uppsägningen på sidan Lagkrav</a>
+ ) : task.status !== 'done' ? (
  <form action={updateOperationTaskStatusAction}>
  <input type="hidden" name="customer_id" value={customerId} />
  <input type="hidden" name="task_id" value={task.id} />

@@ -12,8 +12,8 @@
 // - fullDataHash: helhetens hash, samma data för alla regler inklusive de genererade
 //   (generated/*.json), som alltså inte läggs i databasen.
 // editionDataHash = sha256 över { fullDataHash, regler, schema }. En ändrad
-// kommentar eller formatering ger ingen ny utgåva. Källhashen (editionHash)
-// följer med för spårbarhet. Äldre utgåvor (utan fullDataHash) har datahash v1.
+// kommentar eller formatering ger samma datahash. Källhashen (editionHash) följer med
+// för spårbarhet, så att en ändrad källtext kan publiceras med samma datahash. Äldre utgåvor (utan fullDataHash) har datahash v1.
 //
 // Användning:
 //   node scripts/generate-ediel-rule-edition-sql.cjs --migration supabase/migrations/<ny>.sql
@@ -137,7 +137,7 @@ function publish(root, target) {
   if (!content.includes(PLACEHOLDER)) throw new Error('Platshållaren saknas: en publicerad utgåva skrivs aldrig om')
   const edition = buildEdition(root)
   const latest = publishedEditions(root).at(-1)
-  if (latest && latest.edition.editionDataHash === edition.editionDataHash) {
+  if (latest && latest.edition.editionDataHash === edition.editionDataHash && latest.edition.editionHash === edition.editionHash) {
     throw new Error(`Utgåvan ${edition.editionDataHash} är redan publicerad i ${latest.file}`)
   }
   fs.writeFileSync(target, content.replace(PLACEHOLDER, () => renderBlock(edition)))

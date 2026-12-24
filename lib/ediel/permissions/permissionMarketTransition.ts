@@ -139,15 +139,15 @@ export async function applyPermissionMarketSource(params: {
   const partition = nativePartition(result, params.message.id, String(params.message.message_code ?? '').toUpperCase().slice(0, 3))
   try {
     await projectReportStartReview(params.message.company_id, partition)
-  } catch (error) {
-    // Committed siblings retain their own ACK path. An operator can replay
-    // the same receipt to repair only the missing review projection.
-    if (!result.applied && !partition.manifest?.some(entry => entry.status === 'rejected')) throw error
+  } catch {
+    // KQ7: the partition and its replies are already committed, so a missing
+    // review task never stops the reply. The failure is recorded on the
+    // message, and a replay of the same receipt repairs only the task.
     try {
       const { createEdielMessageEvent } = await import('@/lib/ediel/db')
       await createEdielMessageEvent({
         actorUserId: params.actorUserId, edielMessageId: params.message.id,
-        eventType: 'manual_note', eventStatus: 'warning',
+        eventType: 'manual_note', eventStatus: 'error',
         message: 'Granskningsuppgiften för F302 kunde inte verifieras. Kontrollera spärrade anläggningar och läs om det sparade resultatet.',
         payload: { rule: 'T.05', reviewProjection: 'unverified' },
       })

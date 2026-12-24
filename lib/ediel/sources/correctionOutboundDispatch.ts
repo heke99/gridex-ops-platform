@@ -14,6 +14,7 @@ import {SmtpCertificateRejectedBeforeSmtpError,SmtpDeliveryUncertainError} from 
 import {smtpErrorEvidence,smtpResultEvidence} from '@/lib/ediel/transport/smtpEvidence'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {transportExceptionBinding,type TransportExceptionAuthorization} from '@/lib/ediel/transport/exception/source'
+import {edielNewBusinessRefusal} from '@/lib/tenant/newBusinessGate'
 
 export type OutboundDispatchOwner={kind:'direct'}|{kind:'worker';outboxId:string;sendAttemptId:string;workerId:string}
 type Receipt={scoped:boolean;unscopedReason?:string;proceed?:boolean;eventId?:string;witnessed?:boolean;facts?:{classification?:string};acceptedReceipt?:unknown;observedAt?:string;observationClock?:string}
@@ -91,7 +92,10 @@ export async function sendCorrectionFencedEmail(input:SendEdielEmailInput,contex
    assertEdielAdmissionDateCurrent(context.admissionDecision)
    // Set before RPC: response loss after commit is not proof that entry failed.
    entryAttempted=true
-   const entered=await call('enter')
+   let entered:Receipt
+   try{entered=await call('enter')}
+   // NY.68: spärrens nej rullar tillbaka anropet. Försöket är bara reserverat och släpps.
+   catch(error){if(edielNewBusinessRefusal(error))entryAttempted=false;throw error}
    if(entered.proceed!==true)throw Error('outbound_dispatch_entry_denied')
    await witness(entered)
    assertEdielAdmissionDateCurrent(context.admissionDecision)

@@ -3,6 +3,7 @@
 
 
 
+import { eraseAnsweredWrongRecipientContent } from '@/lib/ediel/operations/wrongRecipientErasure'
 import { postgrestEq } from "@/lib/ediel/matching/postgrestFilter"
 import { createInboundOverdueTasks } from "@/lib/inbound-mail/inboundOverdueMonitor"
 import { watchZ03lDeadlines } from "@/lib/ediel/operations/z03lDeadlineWatch"
@@ -87,6 +88,12 @@ export async function runInboundEdielMailEngine(
     eligibilityOptions,
     input.pollLimit ?? envInt("EDIEL_INBOUND_MAILBOX_POLL_LIMIT", 10),
   );
+  // SV.11: innehåll till fel mottagare töms före hämtningen, så att brevet kan tas bort i samma körning.
+  if (sharedOnly) {
+    await eraseAnsweredWrongRecipientContent().catch((error: unknown) => {
+      console.warn("[wrong-recipient-erasure] Innehållet kunde inte tas bort", error instanceof Error ? error.message : (error as { code?: string } | null)?.code);
+    });
+  }
   const results = await mapWithConcurrency(
     mailboxes,
     envInt("EDIEL_INBOUND_MAILBOX_CONCURRENCY", 3),
@@ -205,7 +212,7 @@ export async function runInboundEdielMailEngine(
       const { E66RequestDeferred } = await import("@/lib/inbound-mail/e66RequestRetry");
       const { processInboundEdielMessage } =
         await import("@/lib/ediel/flows/inboundProcessing");
-      const { isInterruption } = await import("@/lib/ediel/flows/interruptedAnswers");
+      const { isInterruption } = await import("@/lib/ediel/core/interruptedAnswers");
       const processOne = async (edielMessageId: string) => {
           try {
             const message = await processInboundEdielMessage({

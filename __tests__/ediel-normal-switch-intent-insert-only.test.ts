@@ -19,6 +19,8 @@ vi.mock('@/lib/ediel/intent/switchRenderGateway', () => ({ renderAndQueueNormalS
 vi.mock('@/lib/ediel/db', () => ({ linkEdielMessage: vi.fn() }))
 vi.mock('@/lib/legal/authorizationChain', () => ({ resolveAuthorizationDocumentIdForPowerOfAttorney: vi.fn() }))
 vi.mock('@/lib/ediel/core/productionGuards', () => ({ isEdielPortalParty: () => false }))
+// Bolagets läge har egna prov i r4456-z03-production-environment. Här är bolaget i test.
+vi.mock('@/lib/ediel/flows/switchEnvironment', () => ({ resolveSwitchRuntimeEnvironment: async () => 'test' }))
 vi.mock('@/lib/ediel/flows/routeDecisionContext', () => ({ resolveDecisionBackedOutboundContext: async () => io.route }))
 
 vi.mock('@/lib/ediel/rulebook/canonicalRulePackRegistry', () => ({ resolveCanonicalRulePack: async () => ({

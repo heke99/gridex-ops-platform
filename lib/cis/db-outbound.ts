@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import type {
   CommunicationRouteRow,
@@ -14,6 +15,7 @@ import { decideCommunicationRoute, routeDecisionPayload } from '@/lib/routes/rou
 import type { BusinessProcess } from '@/lib/routes/routeDecisionTypes'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { makeCustomerOperationBlocker } from '@/lib/customer-operations/blockers'
+import { heldBasisMessage } from '@/lib/ediel/production/registeredBasisText'
 import {
   buildBatchKey,
   buildContractPayload,
@@ -132,8 +134,11 @@ async function getOutboundRequestByCanonicalBusinessEvent(input: {
 }
 
 export async function cancelSupplierSwitchOutboundAttemptsForReplacement(input: {
+  companyId: string
   actorUserId: string
   sourceId: string
+  /** Bara försök i den här miljön avbryts. */
+  environment: EdielEnvironment
   reason?: string | null
 }): Promise<OutboundRequestRow[]> {
   const now = new Date().toISOString()
@@ -149,9 +154,11 @@ export async function cancelSupplierSwitchOutboundAttemptsForReplacement(input: 
       updated_by: input.actorUserId,
       updated_at: now,
     })
+    .eq('company_id', input.companyId)
     .eq('source_type', 'supplier_switch_request')
     .eq('source_id', input.sourceId)
     .eq('request_type', 'supplier_switch')
+    .eq('payload->>environment', input.environment)
     .neq('status', 'cancelled')
     .select('*')
 
@@ -206,6 +213,8 @@ export async function createOutboundRequest(input: {
   operationId?: string | null
   authorizationDocumentId?: string | null
   replaceOpenSupplierSwitchAttempt?: boolean
+  /** Ärendet har redan ett öppet utskick. Det nya sparas inte här, utan av bytet när det gamla är avbrutet. */
+  awaitsReplacement?: boolean
   environment?: EdielEnvironment | null
   failOnMissingEnvironment?: boolean
 }): Promise<OutboundRequestRow> {
@@ -300,9 +309,12 @@ export async function createOutboundRequest(input: {
   }
 
   if (shouldReplaceSupplierSwitchAttempt && input.sourceId) {
+    if (!input.environment) throw new Error('switch_outbound_owned_operation_required')
     await cancelSupplierSwitchOutboundAttemptsForReplacement({
+      companyId,
       actorUserId: input.actorUserId,
       sourceId: input.sourceId,
+      environment: input.environment,
     })
   }
 
@@ -381,6 +393,11 @@ export async function createOutboundRequest(input: {
         : null,
   }
 
+  if (input.awaitsReplacement) {
+    if (insertPayload.status === 'failed') throw new Error(heldBasisMessage('switch_z03_replacement_held', ['switch_z03_route_blocked']))
+    return { ...insertPayload, id: randomUUID() } as unknown as OutboundRequestRow
+  }
+
   const { data, error } = await supabaseService
     .from('outbound_requests')
     .insert(insertPayload)
@@ -390,10 +407,12 @@ export async function createOutboundRequest(input: {
   if (error) {
     const errorCode = findPostgresErrorCode(error)
 
-    if (errorCode === '23505' && shouldReplaceSupplierSwitchAttempt && input.sourceId) {
+    if (errorCode === '23505' && shouldReplaceSupplierSwitchAttempt && input.sourceId && input.environment) {
       await cancelSupplierSwitchOutboundAttemptsForReplacement({
+        companyId,
         actorUserId: input.actorUserId,
         sourceId: input.sourceId,
+        environment: input.environment,
         reason:
           'Avbrutet automatiskt efter unik nyckel-krock inför nytt Edielportal/IMAP-testförsök.',
       })

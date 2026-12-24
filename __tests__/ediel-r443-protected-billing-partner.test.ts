@@ -55,7 +55,7 @@ const handovers = () => rows<{ actor_user_id: string; metadata: Record<string, s
 beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   const db = io.db
-  for (const file of fs.readdirSync('supabase/migrations').filter(name => /^202612235[0-4]/.test(name)).sort()) await applyForwardMigration(db, file)
+  for (const file of fs.readdirSync('supabase/migrations').filter(name => /^(202612235[0-4]|20261226600000)/.test(name)).sort()) await applyForwardMigration(db, file)
   // The two that are not yet applied anywhere can be run again.
   for (const file of ['20261223530000_protected_customer_message_guards.sql', '20261223540000_protected_customer_billing_partner.sql']) await db.exec(fs.readFileSync(`supabase/migrations/${file}`, 'utf8'))
   await db.exec('alter role service_role with bypassrls; grant usage on schema extensions to service_role; grant execute on all functions in schema extensions to service_role')

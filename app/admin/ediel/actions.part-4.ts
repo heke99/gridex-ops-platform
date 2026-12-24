@@ -3,8 +3,8 @@ import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAc
 import { resolveCertifiedUtiltsAckPlan } from '@/lib/ediel/rulebook/utiltsAckPolicy'
 import { revalidatePath } from "next/cache"
 
-import { requireAdminActionAccess, type GuardResult } from "@/lib/admin/guards"
-import { requireEdielSendActionAccess, requireEdielWriteActionAccess } from "@/lib/ediel/actionAccess"
+import { isPlatformAdminContext, requireAdminActionAccess, type GuardResult } from "@/lib/admin/guards"
+import { EDIEL_PERMISSION_KEYS, requireEdielSendActionAccess, requireEdielWriteActionAccess } from "@/lib/ediel/actionAccess"
 import { assertUserCanOperateCompany, getOperationalCompanyScope } from "@/lib/tenant/scope"
 import { createAckDraftForMessage, createNegativeUtiltsResponse, prepareAndQueueAiList, prepareAndQueueEdielZ03, prepareAndQueueEdielZ04, prepareAndQueueEdielZ05, prepareAndQueueEdielZ06, prepareAndQueueEdielZ09, prepareAndQueueEdielZ10, prepareAndQueueEdielZ13, prepareAndQueueEdielZ14, prepareAndQueueEdielZ15, prepareAndQueueEdielZ18, prepareAndQueueUtiltsE66, prepareAndQueueUtiltsE73, sendQueuedEdielMessage } from "@/lib/ediel/orchestrator"
 import type { AckFamily, EdielAperakApplicationError } from "@/lib/ediel/ack"
@@ -483,6 +483,7 @@ export async function createProdatDraftAction(formData: FormData) {
   await revalidateRelatedMessage(message.id);
 }
 
+/** Avbryter gamla testutkast när ärendets testdata har ändrats. Produktion rörs aldrig härifrån. */
 export async function cancelSupersededSwitchProdatDrafts(params: {
   actorUserId: string;
   switchRequestId: string;
@@ -498,6 +499,7 @@ export async function cancelSupersededSwitchProdatDrafts(params: {
     .eq("direction", "outbound")
     .eq("message_family", "PRODAT")
     .eq("message_code", params.messageCode)
+    .eq("environment", "test")
     .in("status", ["draft", "prepared", "queued", "failed"])
     .order("created_at", { ascending: false });
 
@@ -516,6 +518,15 @@ export async function cancelSupersededSwitchProdatDrafts(params: {
   }
 }
 
+/** Allt nedanför läser med serverns fulla åtkomst, så ärendets bolag prövas mot handläggaren först. */
+async function requireOwnSwitchRequest(context: GuardResult, switchRequestId: string) {
+  const request = await getSupplierSwitchRequestById(await makeServerClient(), switchRequestId);
+  if (!request?.company_id || (!isPlatformAdminContext(context) && context.companyId !== request.company_id)) {
+    throw new Error("Ärendet hittades inte");
+  }
+  await assertUserCanOperateCompany(context.userId, request.company_id);
+}
+
 export async function prepareSwitchProdatAction(
   formData: FormData,
   messageCode: ProdatSwitchCode,
@@ -523,29 +534,20 @@ export async function prepareSwitchProdatAction(
   const context = await requireEdielWriteActionAccess();
   const switchRequestId = formString(formData.get("switchRequestId"));
   const communicationRouteId = formString(formData.get("communicationRouteId"));
-  const environment = (
-    formString(formData.get("environment")) === "production"
-      ? "production"
-      : "test"
-  ) as EdielEnvironment;
+  // Miljön läses aldrig ur formuläret. Bolagets sparade läge avgör den i prepareAndQueueEdielZ03,
+  // men den som bara får testa Ediel stannar i test.
+  const testOnly = !isPlatformAdminContext(context) && !context.permissions.includes(EDIEL_PERMISSION_KEYS.write);
   const forceRegenerate =
     formString(formData.get("forceRegenerate")) === "true";
   if (!switchRequestId) throw new Error("switchRequestId saknas");
-
-  if (forceRegenerate) {
-    await cancelSupersededSwitchProdatDrafts({
-      actorUserId: context.userId,
-      switchRequestId,
-      messageCode,
-    });
-  }
+  await requireOwnSwitchRequest(context, switchRequestId);
 
   const params = {
     actorUserId: context.userId,
     switchRequestId,
     communicationRouteId,
-    environment,
     forceRegenerate,
+    ...(testOnly ? { environment: "test" as const } : {}),
   };
 
   const message =

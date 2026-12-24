@@ -666,6 +666,107 @@ export async function queueReadyBillingExportRunItems(input: {
   };
 }
 
+// Added by 20261226500000; not yet in the generated Database types.
+const correctionRpc = (
+  name:
+    | "gridex_hold_corrected_billing_export_items_v1"
+    | "gridex_corrected_billing_underlays_v1",
+  args: Record<string, unknown>,
+) =>
+  (
+    supabaseService as unknown as {
+      rpc(
+        name: string,
+        args: Record<string, unknown>,
+      ): PromiseLike<{ data: unknown; error: unknown }>;
+    }
+  ).rpc(name, args);
+
+/**
+ * Stops the queued rows whose metering values were corrected after they were queued, and
+ * returns the rows that must be left out: every unsent corrected row, every cancelled row and
+ * every row whose underlay already is on its way out in another export. The rest of the run is
+ * sent. Must be the last database call before the network call. A correction that is
+ * being saved right now makes the call fail, and an unknown answer throws: nothing is sent.
+ */
+async function holdCorrectedBillingExportItems(input: {
+  companyId: string;
+  actorUserId: string | null;
+  exportRunId: string;
+}): Promise<Set<string>> {
+  const { data, error } = await correctionRpc(
+    "gridex_hold_corrected_billing_export_items_v1",
+    {
+      p_company_id: input.companyId,
+      p_export_run_id: input.exportRunId,
+      p_actor_user_id: input.actorUserId,
+    },
+  );
+  if (error) throw error;
+  const answer = data as {
+    correctedItemIds?: unknown;
+    cancelledItemIds?: unknown;
+    duplicateItemIds?: unknown;
+  } | null;
+  const lists = [
+    answer?.correctedItemIds,
+    answer?.cancelledItemIds,
+    answer?.duplicateItemIds,
+  ];
+  if (!lists.every(Array.isArray)) {
+    throw new Error("Kontrollen av rättade mätvärden kunde inte göras.");
+  }
+  return new Set(lists.flat().map(String));
+}
+
+const wasSentToPartner = (item: BillingExportRunItemRow) =>
+  [item.status, item.export_status].some(
+    (status) => status === "sent" || status === "acknowledged",
+  ) || item.partner_result_type === "accepted";
+
+/**
+ * Splits the rows of a run for the export file. A row whose metering values were corrected,
+ * and where nobody has decided the correction, is left out. A row that already was sent is
+ * history and stays. Throws if the check fails.
+ */
+export async function partitionCorrectedExportRows(
+  companyId: string,
+  items: BillingExportRunItemRow[],
+): Promise<{ allowed: BillingExportRunItemRow[]; corrected: BillingExportRunItemRow[] }> {
+  const ids = [
+    ...new Set(
+      items.flatMap((item) =>
+        item.billing_underlay_id && !wasSentToPartner(item)
+          ? [item.billing_underlay_id]
+          : [],
+      ),
+    ),
+  ];
+  const blocked = new Set<string>();
+  for (let offset = 0; offset < ids.length; offset += 1000) {
+    const { data, error } = await correctionRpc(
+      "gridex_corrected_billing_underlays_v1",
+      {
+        p_company_id: companyId,
+        p_underlay_ids: ids.slice(offset, offset + 1000),
+      },
+    );
+    if (error) throw error;
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("Kontrollen av rättade mätvärden kunde inte göras.");
+    }
+    for (const id of Object.keys(data)) blocked.add(id);
+  }
+  const isCorrected = (item: BillingExportRunItemRow) =>
+    Boolean(item.billing_underlay_id) &&
+    blocked.has(String(item.billing_underlay_id)) &&
+    !wasSentToPartner(item);
+  return {
+    allowed: items.filter((item) => !isCorrected(item)),
+    corrected: items.filter(isCorrected),
+  };
+}
+
 export type BillingExportRunItemRow = {
   id: string;
   company_id: string;
@@ -697,6 +798,7 @@ export type BillingExportRunItemRow = {
   last_partner_response_at?: string | null;
   payload_snapshot: Record<string, unknown>;
   export_status?: string | null;
+  partner_result_type?: string | null;
   partner_export_id?: string | null;
   idempotency_key?: string | null;
   queued_at?: string | null;
@@ -1176,10 +1278,18 @@ export async function sendBillingExportRunToPartnerApi(input: {
     },
     run: async () => {
       await queueReadyBillingExportRunItems(input);
-      const { run, items } = await getBillingExportRunWithItems({
+      const { run, items: runItems } = await getBillingExportRunWithItems({
         companyId: input.companyId,
         exportRunId: input.exportRunId,
       });
+      const route = await findPartnerApiRoute(
+        input.companyId,
+        run.target_system,
+      );
+      // A row can be corrected after it was queued, also while this run was read. The check is
+      // therefore last: nothing but building the payload stands between it and the network call.
+      const leftOut = await holdCorrectedBillingExportItems(input);
+      const items = runItems.filter((item) => !leftOut.has(item.id));
       const readyItems = items.filter(
         (item) =>
           ["ready", "ready_for_retry"].includes(item.status) &&
@@ -1204,10 +1314,6 @@ export async function sendBillingExportRunToPartnerApi(input: {
         );
       }
 
-      const route = await findPartnerApiRoute(
-        input.companyId,
-        run.target_system,
-      );
       if (!route) {
         const responsePayload = {
           error: "partner_api_route_missing",
@@ -1232,7 +1338,20 @@ export async function sendBillingExportRunToPartnerApi(input: {
 
       const payload = buildBillingPartnerPayload({ run, items: readyItems });
       const rawBody = JSON.stringify(payload);
-      const idempotencyKey = `billing-export:${input.companyId}:${input.exportRunId}`;
+      // Samma rader med samma innehåll ger samma nyckel vid ett nytt försök, oavsett radernas ordning.
+      // Andra rader eller ett annat innehåll får en egen, annars kan partnern svara med det förra
+      // kvittot utan att ta emot det nya.
+      const contentDigest = createHash("sha256")
+        .update(
+          JSON.stringify({
+            ...payload,
+            rows: [...payload.rows].sort((a, b) =>
+              a.exportRunItemId < b.exportRunItemId ? -1 : 1,
+            ),
+          }),
+        )
+        .digest("hex");
+      const idempotencyKey = `billing-export:${input.companyId}:${input.exportRunId}:${contentDigest}`;
       const controller = new AbortController();
       const timeout = setTimeout(
         () => controller.abort(new Error("Fakturapartner timeout")),

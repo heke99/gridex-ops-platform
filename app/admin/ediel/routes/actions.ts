@@ -403,7 +403,7 @@ export async function saveEdielRouteProfileAction(formData: FormData) {
     companyId,
     sourceType: 'route_change',
     sourceId: communicationRouteId,
-    reason: 'Route profile/adressering ändrades och AGT behöver verifieras på nytt.',
+    reason: 'Ruttprofilen ändrades. Under test sätts bara om bolagets egen subadress ändrades.',
     actorUserId: userId,
   })
 
@@ -462,7 +462,7 @@ export async function saveEdielCommunicationRouteAction(formData: FormData) {
     companyId,
     sourceType: 'route_change',
     sourceId: saved.id,
-    reason: 'Communication route ändrades och AGT behöver verifieras på nytt.',
+    reason: 'Kommunikationsrutten ändrades. Den ändrar inte bolagets egna uppgifter i Edielportalen.',
     actorUserId: userId,
   })
 
@@ -550,7 +550,7 @@ export async function createEdielBootstrapRouteAction(formData: FormData) {
     companyId,
     sourceType: 'route_change',
     sourceId: saved.id,
-    reason: 'Ny Ediel bootstrap-route skapades och AGT behöver verifieras.',
+    reason: 'En ny Ediel-rutt skapades. Den ändrar inte bolagets egna uppgifter i Edielportalen.',
     actorUserId: userId,
   })
 

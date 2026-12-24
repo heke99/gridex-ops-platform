@@ -12,6 +12,7 @@ import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import {tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {copyReportingSelection} from '@/lib/ediel/prodat/prodatReportingPermissionContext'
 import {readContractInvoicee} from '@/lib/ediel/production/contractInvoicee'
+import {readZ03InvoiceeChoice} from '@/lib/ediel/production/z03InvoiceeChoice'
 import {tenantDb} from '@/lib/supabase/tenantDb'
 
 type DraftParams = Parameters<typeof finalizeCanonicalOutboundDraft>[0]
@@ -62,8 +63,9 @@ export async function finalizeRecoveryDraft(input: { companyId: string; operatio
         const contractId=source?.customer_contract_id??source?.contract_id
         if(!source||source.id!==draft.switchRequestId||source.company_id!==input.companyId||source.customer_id!==draft.customerId||!contractId
           ||source.customer_contract_id&&source.contract_id&&source.customer_contract_id!==source.contract_id)throw Error('prodat_recovery_invoicee_contract_required')
+        const choice=(await readZ03InvoiceeChoice({companyId:input.companyId,switchRequestId:draft.switchRequestId,contractId}))?.choice
         for(const object of objects){
-          const invoicee=await readContractInvoicee({companyId:input.companyId,customerId:draft.customerId,contractId,...object,
+          const invoicee=await readContractInvoicee({companyId:input.companyId,customerId:draft.customerId,contractId,choice,...object,
             endUser:{identity:context.projection.customerIdentity,...context.projection.endUserMasterdata}})
           invoiceeObjects.push(invoicee.fact)
         }

@@ -28,16 +28,29 @@ const TEXT: Readonly<Record<string, string>> = {
   response_contrl: 'Svarstiden för en CONTRL är hotad eller har passerat. Svaret är inte sänt.',
   response_aperak: 'Svarstiden för en APERAK är hotad eller har passerat. Svaret är inte sänt.',
   party_unclear: 'Ett mottaget meddelande saknar känt bolag. Svarstiden löper och någon måste avgöra vem det gäller.',
+  wrong_recipient: 'Ett mottaget PRODAT är ställt till en aktör som inte finns hos oss. Det negativa svaret är inte bekräftat sänt och svarstiden löper. Meddelandet ska inte sändas vidare.',
   mandate_missing: 'Ett mottaget meddelande kan inte fördelas, eftersom ombudets mandat saknas eller är ofullständigt. Svarstiden löper.',
   last_resort_urgent_review: 'Ett ärende om sistahandsleverans kräver skyndsam prövning.',
   last_resort_notice: 'En anmälan om sistahandsleverans har kommit in och ska registreras.',
+  termination_rescission_today: 'Bolaget har hävt ett elavtal. Z08H ska granskas och sändas till nätföretaget i dag.',
+  termination_rescission_unassigned: 'Bolaget har hävt ett elavtal och Z08H ska sändas till nätföretaget i dag, men ingen ansvarig är utsedd. Utse någon som får godkänna underlaget.',
+  termination_rescission_no_approver: 'Bolaget har hävt ett elavtal och Z08H ska sändas till nätföretaget i dag, men ingen i bolaget får godkänna underlaget. Ge en annan person än den som registrerade hävningen behörigheten.',
+  termination_rescission_late: 'Bolaget har hävt ett elavtal men Z08H sändes inte samma dag. Den sänds inte automatiskt. Avgör vad som ska göras.',
+  termination_rescission_unanswered: 'Z08H för ett hävt elavtal är sänd men nätföretaget har inte svarat med positivt APERAK.',
+  termination_rescission_rejected: 'Nätföretaget har avvisat Z08H för ett hävt elavtal. Rätta underlaget i dag.',
+  termination_notice_today: 'Bolaget har sagt upp ett elavtal. Uppsägningen ska anmälas skriftligt till nätföretaget i dag.',
+  termination_notice_late: 'Bolaget har sagt upp ett elavtal men uppsägningen anmäldes inte till nätföretaget samma dag.',
   delivery_uncertain: 'En Ediel-sändning har osäker leverans. Kontrollera utfallet innan något skickas om.',
   certificate_expiring: 'Ett eget Ediel-certifikat går snart ut och förnyelsen är inte beställd.',
   ack_overdue: 'Sända Ediel-meddelanden saknar kvittens efter fristen.',
+  switch_24h_threatened: 'Leverantörsbyte, steg 1.15: nätföretagets besked har inte kommit och de 24 timmarna går snart ut. Kontrollera bytet.',
+  switch_24h_passed: 'Leverantörsbyte, steg 1.15: de 24 timmarna för nätföretagets besked har gått ut. Kontrollera bytet.',
+  switch_customer_notice: 'Leverantörsbyte, steg 1.16: kunden har inte fått vårt besked. Det ska lämnas så snart resultatet finns, om möjligt inom 24 timmar.',
 }
 
 function deadline(alarm: QueuedAlarm): string {
   if (!alarm.due_at) return 'Ingen frist är registrerad.'
+  if (alarm.kind === 'switch_customer_notice') return `24 timmar från begäran: ${formatAdminDateTime(alarm.due_at)} svensk tid.`
   if (alarm.kind !== 'certificate_expiring') return `Frist: ${formatAdminDateTime(alarm.due_at)} svensk tid.`
   // C07: det nya certifikatet beställs senast 14 dagar innan det gamla går ut.
   const { lastOrderDay } = renewalOrderWindow(new Date(alarm.due_at).toISOString(), new Date().toISOString())

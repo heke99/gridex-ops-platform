@@ -275,8 +275,12 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
     }
     const basis = (await functionState('gridex_customer_masterdata.basis_v1')).src
     if (captured) {
-      expect(basis).toBe(before.get('gridex_customer_masterdata.basis_v1')!.src)
-      expect(basis).toContain('public.gridex_normalize_swedish_identity(')
+      // 20261230000000 rewrites basis_v1 so that a corrected declaration takes over. The captured body holds that later
+      // reviewed forward and reapplying restores this migration's body. Both must carry the same identity expression.
+      const identity = /IF identity IS NOT NULL THEN identity:=jsonb_set\(identity,'\{id\}',coalesce\(to_jsonb\(public\.gridex_normalize_swedish_identity\([^\n]*/g
+      const own = basis.match(identity)
+      expect(own).toHaveLength(1)
+      expect(before.get('gridex_customer_masterdata.basis_v1')!.src.match(identity)).toEqual(own)
       return
     }
     expect(basis.replace(/ -- The projected identity[^\n]*\n -- An invalid value[^\n]*\n IF identity IS NOT NULL THEN identity:=jsonb_set\(identity,'\{id\}',coalesce\(to_jsonb\(public\.gridex_normalize_swedish_identity\([^\n]*\n/, ''))

@@ -25,7 +25,7 @@ import { createAckDraftForMessage } from '@/lib/ediel/orchestrator'
 
 beforeAll(async () => {
   for (const [key, value] of Object.entries(smtpEnvironment)) vi.stubEnv(key, value)
-  io.db = await startProdatMailStack(['20261230900000_ediel_prodat_receive_every_subtype'])
+  io.db = await startProdatMailStack(['20261231900000_ediel_prodat_receive_every_subtype'])
 }, 300_000)
 afterAll(() => io.db?.close())
 beforeEach(() => { io.slow = null; io.locked = { name: '', times: 0 } })

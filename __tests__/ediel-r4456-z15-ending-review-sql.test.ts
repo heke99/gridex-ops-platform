@@ -9,8 +9,8 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RULE_REVIEW_RESULTS } from '@/lib/ediel/reviews/ruleReviewText'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { runZ15cMigration } from './helpers/z15cMigration'
 
-const Z15C_MIGRATION = 'supabase/migrations/20261226200000_ediel_z15c_keep_closed_permission.sql'
 const MIGRATION = 'supabase/migrations/20261227900000_ediel_z15_ending_review.sql'
 const id = (n: number) => `d2330000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = id(1), B = id(2), ACTOR_A = id(3), ACTOR_B = id(4), CUSTOMER_A = id(5), CUSTOMER_B = id(6), OTHER_CUSTOMER = id(7)
@@ -166,7 +166,7 @@ beforeAll(async () => {
   await seed(`insert into user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active) select m.u,m.c,p.id,p.key,'allow','active',true
     from (values($1::uuid,$2::uuid),($3,$4)) m(u,c) join permissions p on p.key='metering.write'`, [ACTOR_A, A, ACTOR_B, B])
   await seed(`insert into customers(id,company_id,customer_type,status,customer_number,full_name) values($1,$2,'private','active','K-1','Testkund A'),($3,$4,'private','active','K-2','Testkund B')`, [CUSTOMER_A, A, CUSTOMER_B, B])
-  await db.exec(readFileSync(Z15C_MIGRATION, 'utf8'))
+  await runZ15cMigration(db)
   await db.exec(readFileSync(MIGRATION, 'utf8'))
 }, 120_000)
 afterAll(async () => { await db?.close() })

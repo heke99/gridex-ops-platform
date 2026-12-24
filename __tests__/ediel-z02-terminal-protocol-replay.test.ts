@@ -181,7 +181,7 @@ function fixture(variant: 'L' | 'LK' = 'L', responseFunction = 'AB', secondObjec
 function coordinator() {
   const file = readFileSync('lib/ediel/flows/inboundProcessing.ts', 'utf8')
   const ast = ts.createSourceFile('inboundProcessing.ts', file, ts.ScriptTarget.Latest, true)
-  const names = new Set(['isActorTestingInboundCandidate', 'processInboundEdielMessage', 'processInboundMessage', 'processInboundProdatMessage', 'shouldProcessInboundMessage', 'technicalActorRefusal', 'inboundActorRefusal', 'prodatInternalReview', 'hasRetainedPositiveZ02Protocol'])
+  const names = new Set(['isActorTestingInboundCandidate', 'processInboundEdielMessage', 'processInboundMessage', 'processInboundProdatMessage', 'shouldProcessInboundMessage', 'technicalActorRefusal', 'inboundActorRefusal', 'prodatInternalReview', 'hasRetainedPositiveZ02Protocol', 'settleSupplyNotice'])
   const code = ast.statements.filter(node => ts.isFunctionDeclaration(node) && node.name && names.has(node.name.text))
     .map(node => node.getText(ast).replace(/^export\s+/, '')).join('\n')
   const canonical = async ({ message }: { message: EdielMessageRow }) => ({ message, domainObjectCount: 0, authorizedPartialOwner: false,
@@ -204,7 +204,8 @@ function coordinator() {
     applyInboundBusinessStateMachine: async () => ({ outcome: 'declared_unrelated_projection' }),
     createAutomaticPositiveAcks: async () => [], readCanonicalAckSnapshot: async () => ({ canonicalAckState: 'declared', ackMessages: [] }),
     // The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
-    recordAnswerReview: async () => undefined,
+    withAnswerReview: async (input: object, work: (params: object) => unknown) => work({ ...input, message: structuredClone(tables.ediel_messages.find(row => row.id === own.source)) }),
+    noteFailedAnswer: () => undefined, noCaseWhenAllAreRejected: () => (error: unknown) => { throw error },
     // Z04A and Z04D notices do not concern a Z02, and this Z02 has its own rule profile.
     settleSupplyNotice: async () => undefined, isStoredWithSubtypeProblem: () => false,
     createEdielMessageEvent: async () => undefined, ACTIVE_EDIEL_MESSAGE_FAMILIES: ['PRODAT'], isActiveEdielMessageFamily: () => true,

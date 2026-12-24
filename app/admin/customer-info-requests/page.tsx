@@ -2,9 +2,11 @@ import InfoRequestProcessDetails from '@/components/admin/customers/InfoRequestP
 import AdminDisclosurePanel from "@/components/admin/ui/AdminDisclosurePanel"
 import Link from 'next/link'
 import { readManualServicePermissionOptions, type ManualServicePermissionOption } from '@/lib/ediel/services/manualPermissionOptions'
+import { gridOwnerStateText, mayCloseHistoryPermission, readHistoryPermissionStates, type HistoryPermissionState } from '@/lib/ediel/services/closeHistoryPermission'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { isPlatformAdminContext, requireAdminPageKeyAccess } from '@/lib/admin/guards'
+import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
 import { canOpenCustomerDetail, hasPermissionRequirement, type PermissionRequirement } from '@/lib/admin/accessModel'
 import { customerInfoRequestActionAccess } from './actionAccess'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
@@ -23,6 +25,7 @@ import {
 import {
   applyZ14SnapshotAction,
   closeCustomerInfoRequestAction,
+  closeHistoryPermissionAction,
   createAuthorizationScopeAction,
   createCustomerInfoRequestAction,
   createMeteringPermissionDraftAction,
@@ -240,6 +243,49 @@ function ListPagination({ pageKey, page, total, label, resolvedSearch }: { pageK
     return <nav aria-label={`Sidor för ${label}`} className="flex flex-wrap items-center gap-3 border-t px-4 py-3 text-sm"><span>{total} inlästa · sida {page}</span>{page > 1 ? <Link className="underline" href={href(page - 1)}>Föregående {label}</Link> : null}{page * 12 < total ? <Link className="underline" href={href(page + 1)}>Nästa {label}</Link> : null}</nav>
   }
 
+function HistoryPermissionClosing({ permission, state, canClose, access }: { permission: { id: string; status: string; permission_scope?: string | null; rff_li_reference?: string | null }; state: HistoryPermissionState | undefined; canClose: boolean; access: { permissions: string[]; isPlatformAdmin: boolean } }) {
+  if (!state) return null
+  const unhandled = state.unhandledEnds.map((end) => {
+    const href = `/admin/ediel/messages/${end.messageId}`
+    const open = canOpenAdminHref(access, href)
+    const reference = permission.rff_li_reference ? `Ärendereferens ${permission.rff_li_reference}.` : ''
+    return (
+      <p key={end.messageId} className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        {end.readable
+          ? <>Ett slutbesked från nätföretaget kom {formatAdminDateTime(end.receivedAt)} men är inte infört.</>
+          : <>Ett meddelande från nätföretaget med ärendets referens kom {formatAdminDateTime(end.receivedAt)} men går inte att läsa. Det kan vara slutbeskedet.</>}{' '}
+        {open ? 'Hantera det mottagna meddelandet.' : 'En plattformsadministratör hanterar meddelandet. Kontakta plattformsadministratören och ange uppgifterna här.'}{' '}
+        {state.closure ? '' : 'Tillståndet kan inte stängas innan dess. '}{reference}{' '}
+        {open ? <Link href={href} className="font-semibold underline">Öppna meddelandet</Link> : null}
+      </p>
+    )
+  })
+  if (state.closure) return (
+    <>
+      <p className="rounded-xl bg-slate-100 px-3 py-2 text-xs text-slate-800">Stängt hos er {formatAdminDateTime(state.closure.closedAt)}: {state.closure.reason} {gridOwnerStateText(state)}</p>
+      {unhandled}
+    </>
+  )
+  if (!mayCloseHistoryPermission(permission)) return null
+  if (unhandled.length) return <>{unhandled}</>
+  if (!canClose) return null
+  return (
+    <details className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+      <summary className="cursor-pointer text-xs font-semibold text-slate-700">Stäng hos er när slutbeskedet inte kommer</summary>
+      <form action={closeHistoryPermissionAction} className="mt-3 grid gap-2">
+        <input type="hidden" name="permission_id" value={permission.id} />
+        <p className="text-xs text-slate-700">Använd detta när nätföretaget inte har meddelat att historiken är levererad. Tillståndet stängs bara hos er. Inget meddelande skickas och nätföretagets tillstånd avslutas inte. Kommer slutbeskedet senare tas det emot som vanligt.</p>
+        {state.partlyEnded ? <p className="text-xs font-semibold text-slate-800">Nätföretaget har lämnat slutbesked för några av anläggningarna. Stänger ni nu stängs hela tillståndet hos er, för alla anläggningar.</p> : null}
+        <p className="text-xs text-slate-700">Vill ni begära historiken igen måste ni registrera ett nytt uppdrag. Har nätföretaget inte svarat på den förra begäran kan den nya skickas tidigast dag 22.</p>
+        <p className="text-xs font-semibold text-slate-800">Stängningen går inte att ångra.</p>
+        <label htmlFor={`history-closing-reason-${permission.id}`} className="text-xs text-slate-700">Orsak till stängningen. Skriv inga personuppgifter.</label>
+        <textarea id={`history-closing-reason-${permission.id}`} name="reason" required minLength={3} maxLength={1000} rows={2} className="rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+        <button className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white">Stäng tillståndet hos er</button>
+      </form>
+    </details>
+  )
+}
+
 export default async function CustomerInfoRequestsPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   const evaluatedAt = new Date()
   const resolvedSearch = searchParams ? await searchParams : {}
@@ -263,6 +309,7 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
     currentWritable && scope?.companyId === companyId && (isPlatformAdmin || hasPermissionRequirement(admin.permissions, requirement))
   const canPrepareRequest = canUseRequestAction(customerInfoRequestActionAccess.prepareRequest)
   const canPrepareSourceProcess = currentWritable && admin.permissions.includes('customers.write') && admin.permissions.includes('communication.send')
+  const canCloseHistoryPermission = currentWritable && admin.permissions.includes('metering.write')
   const canPreparePermission = currentWritable&&admin.permissions.includes('metering.write')&&admin.permissions.includes('communication.send')
 
   const requestedId = (key: string) => {
@@ -346,6 +393,16 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
       permissionAssignmentOptions = await readManualServicePermissionOptions({ companyId, actorUserId: user.id, permissionIds: visiblePermissions.map((permission) => permission.id) })
     } catch {
       permissionAssignmentReadFailed = true
+    }
+  }
+  // Går lägena inte att läsa visas ingen knapp för de tillstånden.
+  let historyStates: Map<string, HistoryPermissionState> | null = null
+  const historyPermissionIds = visiblePermissions.filter(permission => permission.permission_scope === 'VH').map(permission => permission.id)
+  if (companyId && user && historyPermissionIds.length) {
+    try {
+      historyStates = await readHistoryPermissionStates(companyId, historyPermissionIds)
+    } catch {
+      historyStates = null
     }
   }
 
@@ -633,6 +690,7 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
                         Kontrollera och förbered begäran
                       </button>
                     </form>:null}
+                    <HistoryPermissionClosing permission={permission} state={historyStates?.get(permission.id)} canClose={canCloseHistoryPermission} access={{ permissions: admin.permissions, isPlatformAdmin }} />
                     {isPlatformAdmin && canPreparePermission?<details className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                       <summary className="cursor-pointer text-xs font-semibold text-slate-700">Koppla mottaget Z14-svar</summary>
                       <form action={applyZ14SnapshotAction} className="mt-3 grid gap-2">

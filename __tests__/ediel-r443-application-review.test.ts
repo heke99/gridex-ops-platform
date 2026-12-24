@@ -5,6 +5,7 @@ const scope = { tenant: 'A', principal: 'DGI', counterpart: 'DSO', point: 'P', r
 const k02 = '2027-04-04T10:00:00+02:00'
 const start = '202704010000'
 const later = '202704050000'
+const tooEarly = '202612310000'
 const proof = { scope, source: 'original', basis: 'producer_mandate', verified: true }
 const sharing = { kind: 'Z13S', k02, day: '2027-04-04', f302: start, subtype: 'S19', edition: 'P27',
   role: 'DGI', quarter: true, purpose: 'energy_sharing', verification: 'case-1' } as const
@@ -14,16 +15,22 @@ const dates = { kind: 'switch', k02, dates: [start, later], guidePassed: true } 
 const check = (c: ApplicationCase) => reviewApplication(scope, c)
 
 it('R03 Sak.S07 preserves the earlier F302, subtype, verification and original KQ7', () => {
-  expect(check(sharing)).toMatchObject({ status: 'investigate', rule: 'Sak.S07', question: 'earlier_start',
-    f302: start, subtype: 'S19', verification: 'case-1', deadline: { rule: 'KQ7', due: '2027-04-04T08:30:00.000Z' }, externalCode: null })
+  expect(check({ ...sharing, f302: tooEarly })).toMatchObject({ status: 'investigate', rule: 'Sak.S07', question: 'earlier_start',
+    f302: tooEarly, subtype: 'S19', verification: 'case-1', deadline: { rule: 'KQ7', due: '2027-04-04T08:30:00.000Z' }, externalCode: null })
   expect(check({ ...sharing, f302: later }).status).toBe('continue_checks')
+  // SV.10: en start före i dag räcker inte. Nätavtalets start flyttar gränsen.
+  expect(check(sharing).status).toBe('continue_checks')
+  expect(check({ ...sharing, networkStart: '2027-04-01' }).status).toBe('continue_checks')
+  expect(check({ ...sharing, networkStart: '2027-04-02' })).toMatchObject({ status: 'investigate', question: 'earlier_start' })
 })
-// R14: a historic S19 start requires investigation on either side of the
-// three-year VH boundary. The event day itself can proceed to further checks.
+// R14, SV.10: energy sharing never starts before 1 January 2027, on either side of the
+// three-year VH boundary. From that day the start can proceed to further checks.
 it.each([
   ['202404032345', 'investigate'],
   ['202404040000', 'investigate'],
-  ['202704032345', 'investigate'],
+  ['202612312345', 'investigate'],
+  ['202701010000', 'continue_checks'],
+  ['202704032345', 'continue_checks'],
   ['202704040000', 'continue_checks'],
 ] as const)('nya_prov R14 Sak.S07 reviews Z13S F302 %s without importing the VH limit', (f302, status) => {
   const request = Object.freeze({ ...sharing, f302 })
@@ -35,6 +42,19 @@ it.each([
 it.each([{ day: '2027-03-31' }, { role: 'DDQ' }, { subtype: 'S17' }, { quarter: false },
   { purpose: 'other' }, { edition: 'P26' }, { verification: '' }, { f302: '202704310000' }])('S19 does not borrow conditions %j', patch => {
   expect(check({ ...sharing, f302: later, ...patch }).status).toBe('investigate')
+})
+it('D26 before April the sharing request is S17 in P26, and only then', () => {
+  const s17 = { ...sharing, day: '2027-03-31', subtype: 'S17', edition: 'P26', f302: '202702010000' }
+  expect(check(s17)).toMatchObject({ status: 'continue_checks', question: 'earlier_start', subtype: 'S17' })
+  expect(check({ ...s17, f302: tooEarly })).toMatchObject({ status: 'investigate', question: 'earlier_start' })
+  for (const patch of [{ day: '2027-04-01' }, { edition: 'P27' }, { subtype: 'S18' }, { subtype: 'S19' }]) {
+    expect(check({ ...s17, ...patch })).toMatchObject({ status: 'investigate', question: 'sharing_basis' })
+  }
+})
+it('SV.10 the three-year limit applies once it passes 1 January 2027', () => {
+  const later = { ...sharing, day: '2030-06-01' }
+  expect(check({ ...later, f302: '202706010000' }).status).toBe('continue_checks')
+  expect(check({ ...later, f302: '202705310000' })).toMatchObject({ status: 'investigate', question: 'earlier_start' })
 })
 it('R15 T.05 accepts explained deviation only for F302 and leaves F321 for separate checks', () => {
   expect(check(reply)).toMatchObject({ status: 'continue_checks', question: 'network_start', separate: 'F321', externalCode: null })

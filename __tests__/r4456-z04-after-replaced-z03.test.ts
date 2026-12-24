@@ -1,0 +1,158 @@
+// r4456: PB.03, NY.53, NY.63
+// Ett köat Z03 har ersatts och bara ersättaren har sänts. Nätets Z04 med framtida start hör till ersättaren.
+// Hela databasen i PGlite, och meddelandet går genom det riktiga inkommande flödet. Två delar är ersatta: bindningen
+// och köandet av det nya Z03:t, som kräver ett helt marknadsunderlag. De körs på riktigt i det nativa provet
+// scripts/ediel-corrected-customer-sources-native.test.ts, där samma fall finns. Inget sänds.
+import { createHash, randomUUID } from 'node:crypto'
+import type { PGlite } from '@electric-sql/pglite'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { applyForwardMigration } from './helpers/forwardMigration'
+import { pgliteServiceClient } from './helpers/pgliteServiceClient'
+import { stockholmDay } from './helpers/registeredSupplyBasisFixture'
+import { clientA, gridex, NETWORK, receive, smtpEnvironment, startSupplyReceptionStack, type Company } from './helpers/supplyReceptionStack'
+import { buildCancellationProspectiveZ04 } from '@/scripts/helpers/ediel-cancellation-prospective-source-2ea'
+
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite }))
+const delivery = vi.hoisted(() => vi.fn(async () => { throw new Error('external_delivery_forbidden') }))
+vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: delivery }) } }))
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/supabase/service', () => {
+  const client = pgliteServiceClient(() => io.db)
+  return { supabaseService: { from: client.from, rpc: (name: string, args?: Record<string, unknown>) => { const reply = client.rpc(name, args); return Object.assign(reply, { abortSignal: () => reply }) } } }
+})
+import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
+import { advanceSupplyMarketDeadlines } from '@/lib/ediel/flows/supplyMarketTransition'
+import { supabaseService } from '@/lib/supabase/service'
+
+type Subtype = 'L' | 'LK'
+const T = 120_000, START = stockholmDay(20), BRP = '99876', IDENTITY = '199001011234'
+const REASON = { L: 'Z22', LK: 'Z23' } as const
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
+const rows = async <R,>(sql: string, params: unknown[] = []) => (await io.db.query<R>(sql, params)).rows
+/** Skriver det som provet inte skapar genom appen, utan att starta tabellens regler. */
+async function tamper(statement: string, params: unknown[] = []) {
+  await io.db.exec('set session_replication_role = replica')
+  try { await io.db.query(statement, params) } finally { await io.db.exec('set session_replication_role = origin') }
+}
+
+beforeAll(async () => {
+  for (const [key, value] of Object.entries(smtpEnvironment)) vi.stubEnv(key, value)
+  io.db = await startSupplyReceptionStack(db => applyForwardMigration(db, '20261231900000_ediel_prodat_receive_every_subtype'))
+  for (const [subtype, process, event] of [['L', 'supplier_switch_confirmation', 'confirm_supplier_change'], ['LK', 'customer_and_supplier_change_confirmation', 'confirm_customer_and_supplier_change']] as const) {
+    await io.db.query(`insert into ediel_message_profiles(rule_pack_id,message_code,transaction_subtype,direction,business_process,profile_key,profile,is_enabled)
+      select id,'Z04',$1,'inbound',$2,'PRODAT:Z04:'||$1||':26.A:r3',$3::jsonb,true from ediel_rule_packs where family='PRODAT' and guide_version='26.A'`,
+    [subtype, process, JSON.stringify({ family: 'PRODAT', source: 'canonical-db-rule-pack', senderRole: 'grid_owner', messageCode: 'Z04', guideVersion: '26.A', receiverRole: 'supplier', businessEvent: event, guideRevision: '3',
+      semanticSource: 'Swedish PRODAT 26.A', businessProcess: process, canonicalDirection: 'inbound', transactionSubtype: subtype, reasonForTransaction: REASON[subtype], semanticHardeningVersion: '2026-08-22.prodat-26a.v1' })])
+    await io.db.query(`insert into ediel_runtime_capabilities(rule_pack_id,message_code,transaction_subtype,direction,parser_ready,validator_ready,ack_ready,state_machine_ready)
+      select id,'Z04',$1,'inbound',true,true,true,true from ediel_rule_packs where family='PRODAT' and guide_version='26.A'`, [subtype])
+  }
+  // Bindningen för över ärendereferensen ur meddelandet till ärendet, som den riktiga gör.
+  await io.db.exec(`
+    create or replace function public.ediel_bind_switch_original_v1(p_company_id uuid, p_switch_id uuid, p_message_id uuid, p_actor_user_id uuid) returns jsonb language plpgsql security definer set search_path to 'pg_catalog' set session_replication_role to 'replica' as $f$ begin
+      if (select outbound_z03_message_id from public.supplier_switch_requests where id = p_switch_id) is not null then raise exception 'already_bound'; end if;
+      update public.supplier_switch_requests set outbound_z03_message_id = p_message_id, status = 'queued',
+        rff_li_reference = (select gridex_received_sources.switch_origin_wire_v1(raw_payload) #>> '{objects,0,li}' from public.ediel_messages where id = p_message_id) where id = p_switch_id;
+      return jsonb_build_object('status', 'bound', 'messageId', p_message_id); end $f$;
+    create or replace function public.gridex_enqueue_normal_supplier_switch_v1(p_company_id uuid, p_switch_id uuid, p_intent_id uuid, p_message_id uuid, p_outbound_request_id uuid, p_actor_user_id uuid, p_expected_payload_hash text) returns jsonb language plpgsql security definer set search_path to 'pg_catalog' set session_replication_role to 'replica' as $f$ begin
+      update public.ediel_messages set status = 'queued' where id = p_message_id;
+      return jsonb_build_object('status', 'queued', 'messageId', p_message_id); end $f$`)
+}, 300_000)
+afterAll(async () => { vi.unstubAllEnvs(); expect(delivery).not.toHaveBeenCalled(); await io.db?.close() })
+
+type Case = Awaited<ReturnType<typeof replacedAndSent>>
+const z03Wire = (c: Company, point: string, li: string, subtype: Subtype) => {
+  const body = ['UNH+1+PRODAT:D:97A:UN:E2SE6A', `BGM+Z03+${li}D+9+AB`, `NAD+FR+${c.ediel}:160:SVK`, `NAD+DO+${NETWORK}:160:SVK`, `LIN+1++${point}:::9`, `DTM+92:${START.replaceAll('-', '')}0000:203`,
+    'CCI++Z13', `CAV+${REASON[subtype]}`, 'RFF+Z05:TES', `RFF+LI:${li}`, `NAD+UD+${IDENTITY}:SE2:260++Syntetisk Kund+Provgatan 1+Provstad++12345+SE`, `NAD+IT+${point}::9`]
+  return `UNA:+.? '${[`UNB+UNOC:3+${c.ediel}:14+${NETWORK}:14+261201:1200+${li.slice(-10)}++23-DDQ-PRODAT`, ...body, `UNT+${body.length + 1}+1`, `UNZ+1+${li.slice(-10)}`].join("'")}'`
+}
+const reference = () => `LI${randomUUID().replaceAll('-', '').toUpperCase()}`
+
+/** Ärendet med ett köat Z03 som ersätts av ett nytt, och ett kvitto på att e-postservern tog emot det nya. */
+async function replacedAndSent(c: Company, subtype: Subtype, point: string) {
+  const [customer, site, pointId, contract, switchId, oldId, newId, oldRequest, newRequest] = Array.from({ length: 9 }, () => randomUUID())
+  const oldLi = reference(), newLi = reference()
+  await tamper(`insert into customers(id,company_id,customer_type,full_name,personal_number) values ($1,$2,'private','Syntetisk Kund',$3)`, [customer, c.id, IDENTITY])
+  await tamper(`insert into customer_sites(id,company_id,customer_id,facility_id,grid_owner_id) values ($1,$2,$3,$4,$5)`, [site, c.id, customer, point, c.grid])
+  await tamper(`insert into metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,ediel_metering_point_id,meter_point_id,grid_owner_id,grid_owner_ediel_id,grid_area_code)
+    values ($1,$2,$3,$4,$4,$5,$5,$5,$6,$7,'TES')`, [pointId, c.id, customer, site, point, c.grid, NETWORK])
+  await tamper(`insert into customer_contracts(id,company_id,customer_id,site_id,metering_point_id,status,signed_at,contract_version,signed_version,requested_start_date) values ($1,$2,$3,$4,$5,'signed',now()-interval '1 day','v1','v1',$6)`, [contract, c.id, customer, site, pointId, START])
+  await tamper(`insert into supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,customer_contract_id,contract_id,grid_owner_id,request_type,incoming_supplier_name,status,outbound_z03_message_id,rff_li_reference,requested_start_date,prodat_variant,prodat_reason)
+    values ($1,$2,$3,$4,$5,$6,$6,$7,$8,'Syntetisk leverantör','queued',$9,$10,$11,$12,$13)`, [switchId, c.id, customer, site, pointId, contract, c.grid, subtype === 'L' ? 'switch' : 'move_in', oldId, oldLi, START, subtype, REASON[subtype]])
+  await tamper(`insert into outbound_requests(id,company_id,customer_id,request_type,source_type,source_id,status,payload) values ($1,$2,$3,'supplier_switch','supplier_switch_request',$4,'queued','{"environment":"test"}')`, [oldRequest, c.id, customer, switchId])
+  const save = async (id: string, li: string, status: string, request: string | null) => {
+    const raw = z03Wire(c, point, li, subtype)
+    await tamper(`insert into ediel_messages(id,company_id,direction,message_standard,message_family,message_code,environment,customer_id,site_id,metering_point_id,switch_request_id,source_operation_id,intent_id,outbound_request_id,status,raw_payload,immutable_payload_hash,immutable_rendered_at,created_by,sender_ediel_id,receiver_ediel_id,application_reference,communication_route_id,route_profile_id,canonical_rule_pack_id,rule_profile_version_id,rule_pack_checksum)
+      select $1,$2,'outbound','edifact','PRODAT','Z03','test',$3,$4,$5,$6::uuid,$6::uuid::text,$7,$8,$9,$10,$11,now(),$12,$13,$14,'23-DDQ-PRODAT',$15,$16,id,gen_random_uuid(),source_hash from ediel_rule_packs where family='PRODAT' and guide_version='26.A'`, [id, c.id, customer, site, pointId, switchId, randomUUID(), request, status, raw, sha256(raw), c.actor, c.ediel, NETWORK, c.route, c.profile])
+    return raw
+  }
+  const oldRaw = await save(oldId, oldLi, 'queued', oldRequest)
+  await tamper(`insert into ediel_outbox(company_id,ediel_message_id,lock_key,status) values ($1,$2::uuid,$2::uuid::text,'queued')`, [c.id, oldId])
+  await tamper(`insert into gridex_received_sources.switch_originals(message_id,company_id,switch_id,intent_id,outbound_request_id,payload_hash,contract_id,contract_hash,original_object,previous_switch,resulting_switch,actor_user_id)
+    values ($1,$2,$3,$4,$5,$6,$7,'h','{}','{"status":"draft","rff_li_reference":null}','{}',$8)`, [oldId, c.id, switchId, randomUUID(), oldRequest, sha256(oldRaw), contract, c.actor])
+
+  const newRaw = await save(newId, newLi, 'draft', null)
+  const replaced = await supabaseService.rpc('ediel_replace_unsent_switch_z03_v1', { p_company_id: c.id, p_switch_id: switchId, p_environment: 'test', p_actor_user_id: c.actor, p_message_id: newId, p_expected_payload_hash: sha256(newRaw), p_replaces_message_id: oldId,
+    p_outbound_request: { id: newRequest, customer_id: customer, channel_type: 'ediel_partner', ack_policy: {}, blocking_reasons: [], required_admin_actions: [], route_decision_payload: {}, payload: { environment: 'test' } } })
+  expect(replaced.error).toBeNull()
+  expect(replaced.data).toMatchObject({ status: 'queued', messageId: newId, cancelledMessageIds: [oldId] })
+  expect(await rows(`select id,status from ediel_messages where switch_request_id=$1 order by status`, [switchId])).toEqual([{ id: oldId, status: 'cancelled' }, { id: newId, status: 'queued' }])
+  expect(await rows(`select outbound_z03_message_id message,rff_li_reference li from supplier_switch_requests where id=$1`, [switchId])).toEqual([{ message: newId, li: newLi }])
+
+  await tamper(`update ediel_messages set status='sent',message_sent_at=now() where id=$1`, [newId])
+  await tamper(`insert into gridex_ediel_transport.attempts(id,message_id,company_id,environment,actor_user_id,owner,binding,entered_at,observed_at,classification,provider_result)
+    values (gen_random_uuid(),$1,$2,'test',$3,'{}',$4::jsonb,now(),now(),'accepted','{"accepted":["recipient@example.invalid"],"rejected":[]}')`, [newId, c.id, c.actor, JSON.stringify({ originalHash: sha256(newRaw), to: 'recipient@example.invalid' })])
+  return { c, subtype, point, customer, site, pointId, contract, switchId, oldId, newId, oldRequest, newRequest, oldLi, newLi }
+}
+
+const z04 = (k: Case, li: string) => {
+  const wire = buildCancellationProspectiveZ04({ external: k.point, receiver: NETWORK, sender: k.c.ediel, brpEdielId: BRP, customerIdentity: { id: IDENTITY }, gridAreaCode: 'TES', caseReference: li, requestedStartDate: START })
+  const own = wire.replace("CAV+Z22'", `CAV+${REASON[k.subtype]}'`)
+  expect(own).toContain(`CAV+${REASON[k.subtype]}'`)
+  return own
+}
+const arrive = async (k: Case, li: string) => {
+  const id = await receive(io.db, k.c, z04(k, li), undefined, k.subtype)
+  // Intaget hittar utskicket på ärendereferensen, även det avbrutna, och länkar meddelandet till det.
+  await tamper(`update ediel_messages set outbound_request_id=$2,customer_id=$3,site_id=$4,metering_point_id=$5 where id=$1`, [id, li === k.newLi ? k.newRequest : k.oldRequest, k.customer, k.site, k.pointId])
+  await processInboundEdielMessage({ actorUserId: k.c.actor, edielMessageId: id })
+  return id
+}
+/** Allt som en bekräftad eller startad leverans skulle ändra i bolaget. */
+const market = async (c: Company) => (await rows<{ state: Record<string, unknown> }>(`select jsonb_build_object(
+  'periods',(select coalesce(jsonb_agg(to_jsonb(p) order by id),'[]') from customer_supply_periods p where company_id=$1),
+  'switches',(select jsonb_agg(to_jsonb(s) order by id) from supplier_switch_requests s where company_id=$1),
+  'contracts',(select jsonb_agg(to_jsonb(k) order by id) from customer_contracts k where company_id=$1),
+  'originals',(select jsonb_agg(to_jsonb(m) order by id) from ediel_messages m where company_id=$1 and direction='outbound' and message_code='Z03'),
+  'requests',(select jsonb_agg(to_jsonb(r) order by id) from outbound_requests r where company_id=$1),
+  'confirmations',(select coalesce(jsonb_agg(to_jsonb(n) order by source_message_id),'[]') from gridex_received_sources.normal_switch_confirmations n where company_id=$1),
+  'activations',(select coalesce(jsonb_agg(to_jsonb(a) order by period_id),'[]') from gridex_received_sources.normal_supply_activations a where company_id=$1)) state`, [c.id]))[0].state
+const partition = async (id: string) => (await rows<{ own: unknown }>(`select payload->'sourceObjectPartition' own from ediel_message_events where ediel_message_id=$1 and payload ? 'sourceObjectPartition' order by created_at desc limit 1`, [id]))[0]?.own
+
+describe.each([['L', gridex, '735123456789012345'], ['LK', clientA, '735123456789012352']] as const)('Z04%s med framtida start när Z03 har ersatts', (subtype, c, point) => {
+  let k: Case
+  beforeAll(async () => { k = await replacedAndSent(c, subtype, point) }, T)
+
+  it('med det avbrutna Z03:ts referens hålls, och ingenting ändras', async () => {
+    const before = await market(c), id = await arrive(k, k.oldLi)
+    expect(await partition(id)).toEqual([expect.objectContaining({ disposition: 'held', reason: 'normal_z04_exact_sent_original_required' })])
+    expect(await market(c)).toEqual(before)
+    expect(await rows(`select id from ediel_messages where related_message_id=$1 and message_family='APERAK' and ack_outcome='positive'`, [id])).toEqual([])
+  }, T)
+
+  it('med ersättarens referens ger en leveransperiod, bunden till det nya originalet, och tidskörningen före startdagen ändrar ingenting', async () => {
+    const id = await arrive(k, k.newLi)
+    expect(await partition(id)).toEqual([expect.objectContaining({ disposition: 'applied' })])
+    const periods = await rows(`select status,start_date::text start,market_start_at at,actual_start_date actual,contract_id contract,metering_point_id point,source_message_id source,source_switch_request_id switch,metadata#>>'{normalSourceBasis,originalMessageId}' original
+      from customer_supply_periods where company_id=$1`, [c.id])
+    expect(periods).toEqual([{ status: 'confirmed_by_grid_owner', start: START, at: new Date(`${START}T00:00:00+01:00`), actual: null, contract: k.contract, point: k.pointId, source: id, switch: k.switchId, original: k.newId }])
+    expect(await rows(`select original_message_id original,switch_id switch,source_object->>'li' li,source_object->>'reason' reason from gridex_received_sources.normal_switch_confirmations where company_id=$1`, [c.id])).toEqual([{ original: k.newId, switch: k.switchId, li: k.newLi, reason: REASON[subtype] }])
+    expect(await rows(`select status,inbound_z04_message_id z04,outbound_z03_message_id z03,confirmed_start_date::text start from supplier_switch_requests where id=$1`, [k.switchId])).toEqual([{ status: 'accepted', z04: id, z03: k.newId, start: START }])
+
+    const before = await market(c)
+    expect(await advanceSupplyMarketDeadlines({ actorUserId: c.actor, companyId: c.id, limit: 10 })).toEqual({ updated: 0 })
+    // Ett svar utan skäl: handläggaren har rätt att köra, och det är startdagen som håller leveransen.
+    const swept = await supabaseService.rpc('ediel_advance_supply_deadlines_v1', { p_company_id: c.id, p_actor_user_id: c.actor, p_limit: 10 })
+    expect(swept.data).toEqual({ updated: 0, normalActivated: 0 })
+    expect(await market(c)).toEqual(before)
+  }, T)
+})

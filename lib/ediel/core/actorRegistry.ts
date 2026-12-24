@@ -47,6 +47,8 @@ export async function resolveCanonicalActorContext(
   environment: EdielEnvironment = 'test',
   companyId?: string | null,
   actorRole?: EdielActorRole | null,
+  /** UTILTS has its own sender subaddress. Without a family the PRODAT one is used. */
+  messageFamily: 'PRODAT' | 'UTILTS' = 'PRODAT',
 ): Promise<CanonicalActorContext> {
   // TEN-01: tenant, legal actor, operational role and transport identity are
   // resolved together for one tenant; a tenant-less global profile is never used.
@@ -85,7 +87,7 @@ export async function resolveCanonicalActorContext(
   const legalActorEdielId = tenantIdentity?.legalEdielId ?? legacySenderEdielId
   const senderName = trimOrNull(actor.sender_name) ?? trimOrNull(actor.legal_name) ?? trimOrNull(actor.actor_name)
   const senderSubAddress =
-    trimOrNull(actor.sender_subaddress_prodat) ??
+    trimOrNull(messageFamily === 'UTILTS' ? actor.sender_subaddress_utilts : actor.sender_subaddress_prodat) ??
     trimOrNull(actor.sender_subaddress) ??
     trimOrNull(actor.sender_sub_address)
 

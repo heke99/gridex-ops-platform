@@ -56,12 +56,16 @@ export async function POST(request: NextRequest) {
     // R44.3 D43.5/R21: S-lägets bevakning (utlöpta 21-dagarsspärrar, uteblivet Z15S efter eget Z18S).
     // Före 2027-04-01 och utan bolagets P27-bevis görs ingenting; utfallet står i sammanfattningen.
     const sModeEndWatch = await runSModeEndWatchSweep(environments)
+    // r4456 SV.10: begäranden om energidelning som har väntat på sin startdag. Utan koppling, bekräftat
+    // ärende och bolagets aktivering ger databasen inga rader.
+    const energySharingStartDay = await runEnergySharingStartDaySweep(environments)
     return NextResponse.json({
       ok: !degraded,
       purged,
       purgeError,
       heldDgiE66,
       sModeEndWatch,
+      energySharingStartDay,
       runs: runs.map(({ alarms, ...run }) => ({ ...run, alarmKinds: alarms.map((alarm) => alarm.kind) })),
     }, { status: degraded ? 503 : 200 })
   } catch (error) {
@@ -77,6 +81,16 @@ async function runSModeEndWatchSweep(environments: Array<'test' | 'production'>)
     // Orsaken stannar i serverloggen; svaret bär bara en felkod.
     console.error('[ediel-drift-alarms] s-mode watch failed', { reason: error instanceof Error ? error.message : 'unknown' })
     return { skipped: null, runs: [], error: 'ediel_smode_watch_failed' }
+  }
+}
+
+async function runEnergySharingStartDaySweep(environments: Array<'test' | 'production'>) {
+  try {
+    const { runDefaultEnergySharingStartDay } = await import('@/lib/ediel/energySharing/serviceRequest')
+    return await runDefaultEnergySharingStartDay(environments)
+  } catch (error) {
+    console.error('[ediel-drift-alarms] energy sharing start day failed', { reason: error instanceof Error ? error.message : (error as { code?: string } | null)?.code ?? 'unknown' })
+    return { skipped: null, runs: [], error: 'energy_sharing_start_day_failed' }
   }
 }
 
