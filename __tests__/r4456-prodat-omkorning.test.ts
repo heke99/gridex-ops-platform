@@ -14,7 +14,7 @@ vi.mock('@/lib/ediel/operations/z03lDeadlineWatch', () => ({ watchZ03lDeadlines:
 vi.mock('@/lib/customer-contracts/terminationGridNotice', () => ({ watchGridTerminationNotices: port.jobs }))
 vi.mock('@/lib/customer-operations/automation', () => ({ processCustomerOperationJobs: port.jobs }))
 import { runInboundEdielMailEngine } from '@/lib/inbound-mail/edielMailboxPoller'
-import { InboundAnswerInterruptedError } from '@/lib/ediel/flows/interruptedAnswers'
+import { InboundAnswerInterruptedError } from '@/lib/ediel/core/interruptedAnswers'
 
 const box = { id: 'shared', is_active: true, company_id: null, is_shared_platform_mailbox: true, environment: 'test' }
 beforeEach(() => {

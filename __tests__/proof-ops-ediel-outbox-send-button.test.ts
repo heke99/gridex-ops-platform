@@ -31,6 +31,10 @@ vi.mock('@/lib/ediel/operations/automationDashboard', async importOriginal => ({
   }),
 }))
 
+// r4456: NY.03
+const possiblyDelivered = vi.hoisted(() => vi.fn<(input: unknown) => Promise<Set<string> | null>>(async () => new Set()))
+vi.mock('@/lib/ediel/sla/withdrawalWatch', () => ({ readPossiblyDelivered: possiblyDelivered }))
+
 import EdielOutboxPage from '@/app/admin/ediel/outbox/page'
 
 it('renders the send form only for the claimable queued row, not for failed or blocked rows', async () => {
@@ -38,4 +42,15 @@ it('renders the send form only for the claimable queued row, not for failed or b
   const forms = [...html.matchAll(/name="outboxItemId" value="([^"]+)"/g)].map(match => match[1])
   expect(forms).toEqual(['row-queued'])
   expect(html).toContain('smtp_550')
+})
+
+it('links a failed or blocked row to its attempt only when the database says that the file may have left us', async () => {
+  const attempts = { 'row-failed': 'attempt-1', 'row-blocked': 'attempt-2' } as Record<string, string>
+  for (const row of rows) Object.assign(row, { current_send_attempt_id: attempts[row.id] ?? 'attempt-3' })
+  possiblyDelivered.mockResolvedValueOnce(new Set(['row-failed']))
+  const html = renderToStaticMarkup(await EdielOutboxPage())
+  expect(possiblyDelivered).toHaveBeenLastCalledWith({ companyId: 'c', outboxIds: ['row-failed', 'row-blocked'] })
+  expect([...html.matchAll(/\/attempt\/([a-z0-9-]+)/g)].map(match => match[1])).toEqual(['attempt-1'])
+  possiblyDelivered.mockResolvedValueOnce(null)
+  expect(renderToStaticMarkup(await EdielOutboxPage())).toContain('Det kunde inte läsas vilka sändningar som kan ha lämnat oss.')
 })

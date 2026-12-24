@@ -9,7 +9,7 @@ vi.mock('@/lib/ediel/db', () => ({getEdielMessageById: vi.fn()}))
 vi.mock('@/lib/ediel/outbox/createOutboxItem', () => ({createOutboxItem: vi.fn()}))
 import {findOrCreateSwitchOutbound} from '@/lib/ediel/flows/shared'
 
-const input = {actorUserId: 'actor', switchRequestId: 'switch', customerId: 'customer', siteId: 'site',
+const input = {companyId: 'company', actorUserId: 'actor', switchRequestId: 'switch', customerId: 'customer', siteId: 'site',
   meteringPointId: 'point', gridOwnerId: null, externalReference: null, payload: {}, environment: 'test' as const}
 const row = () => ({id: 'existing', operation_id: 'switch', customer_id: 'customer', site_id: 'site',
   metering_point_id: 'point', payload: {environment: 'test'}})

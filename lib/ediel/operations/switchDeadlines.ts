@@ -43,6 +43,9 @@ function micros(at: string) {
   return BigInt(ms) * BigInt(1000) + BigInt(digits.padEnd(6, '0').slice(3))
 }
 
+// Each step of T24 and the step it cannot precede. 1.16 follows the answer, 1.17-1.19 the validation.
+const T24_ORDER: ReadonlyMap<number, number | null> = new Map([[13, null], [14, 13], [15, 14], [16, 15], [17, 14], [18, 14], [19, 14]])
+
 // R44.3 fristprovning. Dates are nominal observations only. Dispatch, timely
 // receipt, ACK and any special calendar rule each require independent evidence.
 export function observeSwitch(scope: SwitchScope, input: SwitchCase): Observation {
@@ -135,20 +138,26 @@ export function observeSwitch(scope: SwitchScope, input: SwitchCase): Observatio
           || (input.request === 'Z03LK' && input.inquiry === 'Z01LK'))) return held
         return time(input.asked) < time(input.submitted) ? { ...held, status: 'ordered' } : held
       case 'T24': {
-        // EU24, not the Z04L monitor. Only a documented normal working-day
-        // process has a comparable duration. No inferred pause or dispensation.
-        if (input.request !== 'Z03L' || input.normal !== true || input.workingDayVerified !== true
-          || input.steps.length !== 7) return held
-        const times: bigint[] = []
+        // EU24 (table III.1, BD-03), not the Z04L monitor. The 24 hours cover steps 1.13-1.19.
+        // 1.14, 1.15 and 1.17 are plain work steps: a late one makes the process late. 1.16 is
+        // conditional on technical possibility, and the sources differ on whether 1.18 and 1.19 are
+        // done within the 24 hours with future validity or on the switch day (VD01-119, GT7-01). A
+        // late 1.16, 1.18 or 1.19 is therefore neither within nor late: a person decides.
+        // Only a documented normal working-day process has a comparable duration. No inferred pause.
+        if (input.request !== 'Z03L' || input.normal !== true || input.workingDayVerified !== true) return held
+        const times = new Map<number, bigint>()
         for (const step of input.steps) {
-          if (step.step !== 13 + times.length) return held
-          const at = time(step)
-          if (times.length && at < times[times.length - 1]) return held
-          times.push(at)
+          if (!T24_ORDER.has(step.step) || times.has(step.step)) return held
+          const at = time(step), after = T24_ORDER.get(step.step)
+          if (after != null && (!times.has(after) || at < times.get(after)!)) return held
+          times.set(step.step, at)
         }
-        if (day(input.steps[0]) < '2026-12-31')
-          return day(input.steps[6]) < '2026-12-31' ? { ...held, status: 'excluded' } : held
-        return { ...held, status: times[6] - times[0] <= BigInt(86_400_000_000) ? 'within' : 'late' }
+        const [begun, answered] = [13, 15].map(step => input.steps.find(item => item.step === step))
+        if (!begun || !answered) return held
+        if (day(begun) < '2026-12-31') return day(answered) < '2026-12-31' ? { ...held, status: 'excluded' } : held
+        const over = (step: number) => times.has(step) && times.get(step)! - times.get(13)! > BigInt(86_400_000_000)
+        if ([14, 15, 17].some(over)) return { ...held, status: 'late' }
+        return times.size === T24_ORDER.size && ![16, 18, 19].some(over) ? { ...held, status: 'within' } : held
       }
       default: return held
     }

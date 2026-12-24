@@ -11,7 +11,7 @@ const retentionSql=<T>(query:string)=>decisionNativeSql<T>(`BEGIN;SET LOCAL ROLE
 export const literal=(v:unknown)=>v===null?'NULL':"'"+String(typeof v==='object'?JSON.stringify(v):v).replaceAll("'","''")+"'"
 export function decisionNativeSql<T>(input:string):T{
  if(process.env.NEXT_PUBLIC_SUPABASE_URL!=='http://127.0.0.1:54321')throw Error('decision_original_owned_local_only')
- const out=execFileSync('psql',['postgresql://postgres:postgres@127.0.0.1:54322/postgres','-XAtq','-v','ON_ERROR_STOP=1'],{input,encoding:'utf8',timeout:15000,maxBuffer:2_000_000}).trim();return out?JSON.parse(out) as T:undefined as T
+ const out=execFileSync('psql',['postgresql://postgres:postgres@127.0.0.1:54322/postgres','-XAtq','-v','ON_ERROR_STOP=1'],{input,encoding:'utf8',timeout:15000,maxBuffer:64_000_000}).trim();return out?JSON.parse(out) as T:undefined as T
 }
 export const hash=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex')
 export const syntheticDecisionIssuerKey=Buffer.from('SYNTHETIC ONLY decision original HMAC 01234567890123456789')

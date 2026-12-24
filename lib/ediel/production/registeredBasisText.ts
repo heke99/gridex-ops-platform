@@ -1,0 +1,73 @@
+// Vad handläggaren behöver göra när ett registrerat underlag för Z03 eller Z08H inte räcker.
+// Koderna kommer från databasen. Filen läser ingenting och kan användas i klienten.
+const TEXT: Record<string, string> = {
+  registered_brp_missing: 'Bolaget har ingen godkänd balansansvarig. Registrera balansansvarig för nätområdet och låt en annan person godkänna.',
+  registered_brp_not_approved: 'Balansansvarig är registrerad men inte godkänd. En annan behörig person måste godkänna uppgiften.',
+  registered_brp_revoked: 'Balansansvarig för datumet är återkallad. Registrera rätt balansansvarig på nytt och låt en annan person godkänna.',
+  registered_brp_outside_period: 'Den godkända balansansvariga gäller inte det datum meddelandet avser. Registrera rätt giltighetstid.',
+  registered_brp_wrong_grid_area: 'Den godkända balansansvariga gäller ett annat nätområde. Registrera balansansvarig för anläggningens nätområde.',
+  registered_brp_wrong_direction: 'Den godkända balansansvariga gäller den andra riktningen. Förbrukning och produktion registreras var för sig.',
+  registered_brp_wrong_grid_owner: 'Balansansvarig är registrerad för en annan nätägare än anläggningens. Kontrollera nätägaren och registrera om uppgiften.',
+  registered_brp_market_registry_changed: 'Nätägaren eller den balansansvariga har ändrats i aktörsregistret sedan godkännandet. Registrera uppgiften på nytt.',
+  registered_brp_point_direction_unknown: 'Anläggningens riktning är oklar eller skiljer sig från avtalets. Rätta förbrukning eller produktion på anläggningen.',
+  registered_brp_signed_contract_scope: 'Kundens signerade och arkiverade avtal gäller inte vald kund, anläggning och mätpunkt.',
+  registered_brp_differs_from_supply: 'Godkänd balansansvarig är en annan än den leveransen anmäldes med. Utred skillnaden innan hävningen skickas.',
+  registered_rescission_original_unavailable: 'Originalet är ändrat, borttaget eller återkallat. Arkivera det på nytt.',
+  registered_rescission_termination_missing: 'Avtalet saknar registrerad uppsägning med angiven omständighet. Lägg till händelsen "Leverantören sade upp uttagsavtalet" på kundens avtal och fyll i omständigheten.',
+  registered_rescission_termination_other_supply: 'Den registrerade hävningen gäller en annan kund, anläggning eller riktning.',
+  registered_rescission_end_day_missing: 'Den registrerade uppsägningen saknar sista leveransdag. Rätta den registrerade uppsägningen på avtalet och fyll i den.',
+  registered_rescission_clause_attestation_required: 'Originalet är en PDF. Öppna det, kontrollera att utdraget står där och intyga på vilken sida.',
+  registered_rescission_clause_page_outside_original: 'Sidnumret är högre än antalet sidor i originalet. Öppna originalet och ange rätt sida.',
+  actual_original_legal_source_clause_required: 'Utdraget finns inte ordagrant i originalet. Ange var det rättsliga stödet finns och kopiera texten exakt som den står.',
+  registered_rescission_termination_other_end: 'Hävningstiden stämmer inte med den registrerade hävningen. Den ska vara klockan 00.00 dygnet efter sista leveransdagen.',
+  registered_rescission_separate_reviewer: 'Den som registrerade hävningen får inte godkänna underlaget. En annan behörig person måste granska.',
+  registered_rescission_separate_review: 'En annan behörig person måste granska originalet och den registrerade hävningen.',
+  registered_rescission_consumption_only: 'Hävning med Z08H gäller bara uttag. Kontrollera anläggningens och avtalets riktning.',
+  registered_rescission_kind_missing: 'Uppsägningen saknar uppgift om den är en hävning och om frånkoppling har begärts. Rätta den registrerade uppsägningen på avtalet.',
+  registered_rescission_other_termination: 'Uppsägningen är registrerad som en annan uppsägning än hävning. Då används inte Z08H. Anmäl den skriftligt till nätföretaget på sidan Lagkrav.',
+  registered_rescission_assigned_supply: 'Kunden har en anvisad leverans. Ett anvisat avtal får inte hävas.',
+  registered_rescission_disconnection_under_six_months: 'Det har gått mindre än sex månader sedan anläggningen kopplades från. Avtalet får inte hävas än.',
+  registered_rescission_disconnection_day_missing: 'Frånkoppling är begärd men den bekräftade frånkopplingsdagen saknas. Rätta den registrerade uppsägningen på avtalet och fyll i dagen och källan.',
+  z08h_other_original_exists: 'Avtalet har en annan Z08H som är godkänd, köad, sänd eller kan ha gått ut och som nätföretaget inte har avvisat, eller som har ersatt den här. Z08H går inte att ta tillbaka, så den här kan inte godkännas eller sändas.',
+  z08h_late_send_requires_reason: 'Avtalet hävdes en tidigare dag. Från den 1 januari 2027 ska Z08H sändas samma dag. Den sänds inte automatiskt. En behörig person kan sända den för sent och skriva varför.',
+  national_z08h_effective_calendar_day_cutoff_passed: 'Hävningsdagen har passerat. Z08H kan inte sändas för en dag som har varit.',
+  z08h_rescission_day_passed: 'Hävningsdagen har passerat. Z08H kan inte sändas för en dag som har varit.',
+  current_signed_brp_agreement: 'Kundens avtal är inte signerat eller gäller inte längre.',
+  current_signed_new_customer_agreement: 'Kundens avtal är inte signerat eller gäller inte längre.',
+  unique_authentic_new_agreement_requested_method_declaration: 'Begärd mätmetod enligt kundens avtal är inte registrerad och godkänd.',
+  current_unpurged_signed_method_declaration: 'Den godkända mätmetoden gäller inte längre. Kontrollera avtalet, nätägaren och balansansvarig och registrera uppgiften på nytt.',
+  contract_billing_address_incomplete: 'Avtalet saknar en fullständig faktureringsadress. Välj fakturaadress under "Fakturamottagare i Z03" på ärendets sida och förbered Z03 på nytt.',
+  contract_billing_address_too_long: 'Avtalets faktureringsadress är för lång för Z03. Gata och ort får ha högst 35 tecken var. Välj fakturaadress under "Fakturamottagare i Z03" på ärendets sida.',
+  contract_invoicee_identity_missing: 'Avtalet har en annan fakturamottagare än kunden, och mottagarens eget id saknas. Fyll i mottagarens namn, id och adress under "Fakturamottagare i Z03" på ärendets sida.',
+  invoicee_id_is_customers: 'Fakturamottagaren är en annan än kunden, men id:t är kundens eget. Fyll i mottagarens eget id under "Fakturamottagare i Z03" på ärendets sida.',
+  invoicee_name_too_long: 'Fakturamottagarens namn är för långt för Z03. En person får ha högst 35 tecken och ett företag högst 70.',
+  invoicee_not_sendable: 'Fakturamottagarens namn eller adress har tecken som inte går att skicka i Z03. Fyll i uppgifterna under "Fakturamottagare i Z03" på ärendets sida.',
+  contract_number_not_sendable: 'Avtalsnumret saknas eller går inte att skicka i Z03. Det får ha högst 35 tecken: bokstäver, siffror, mellanslag, punkt, bindestreck, understreck och snedstreck. Bokstäver som Ł går inte att skicka.',
+  switch_z03_replaced: 'Ärendets Z03 har just ersatts av ett annat försök. Inget mer har skapats. Läs in sidan på nytt.',
+  switch_z03_other_environment: 'Ärendet har redan ett Z03 i den andra miljön. Det är orört, och inget nytt har skapats.',
+  switch_z03_in_transport: 'Ärendets Z03 är redan skickat eller håller på att skickas. Inget nytt har skapats.',
+  switch_z03_open_request: 'Ärendet har redan ett annat öppet utskick. Det är orört, och inget nytt har skapats.',
+  switch_z03_route_blocked: 'Sändningsvägen till nätägaren går inte att använda. Rätta vägen och förbered Z03 på nytt.',
+  switch_z03_busy: 'Ärendets Z03 behandlas just nu. Vänta en stund och försök igen.',
+  registered_masterdata_revoked: 'Kunduppgifterna ur avtalet är återkallade. Registrera rätt uppgifter på nytt och låt en annan person godkänna.',
+  same_authentic_signed_masterdata_customer_contract: 'De godkända kunduppgifterna gäller ett avtal som har ändrats eller upphört. Registrera kundens uppgifter ur det avtal som gäller och låt en annan person godkänna.',
+  current_unpurged_signed_masterdata_originals: 'De godkända kunduppgifterna gäller inte nu. Kontrollera avtalet, nätägaren, balansansvarig och granskarens behörighet, eller registrera uppgifterna på nytt.',
+  unique_owned_registered_customer_address: 'Kunden har flera registrerade adresser som gäller samtidigt. Avsluta den som är fel.',
+  source_qualified_customer_identity_registered_address_at_requested_time: 'Kundens namn, person- eller organisationsnummer eller adress är inte styrkt för datumet. Registrera kundens uppgifter ur avtalet och låt en annan person godkänna.',
+}
+
+/** Svensk text för kända koder, en gång var. Tom när ingen kod är känd. */
+export function registeredBasisText(missing: readonly string[]): string {
+  return [...new Set(missing.flatMap(code => Object.hasOwn(TEXT, code) ? [TEXT[code]] : []))].join(' ')
+}
+
+/** Felkoden först, så att den går att söka på, och därefter vad som behöver göras. */
+export function heldBasisMessage(prefix: string, missing: readonly string[]): string {
+  const text = registeredBasisText(missing)
+  return `${prefix}:${missing.join(',')}${text ? ` ${text}` : ''}`
+}
+
+/** Bara det handläggaren behöver göra, ur ett meddelande som heldBasisMessage har skrivit. Tom för andra fel. */
+export function heldBasisText(message: string): string {
+  return registeredBasisText(/(?:^|\s)[a-z0-9_]+_held:([a-z0-9_,]+)/.exec(message)?.[1].split(',') ?? [])
+}

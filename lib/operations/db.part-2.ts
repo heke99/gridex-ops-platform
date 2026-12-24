@@ -5,6 +5,7 @@ import type { CustomerSiteRow, MeteringPointRow } from "@/lib/masterdata/types"
 import { evaluateSiteSwitchReadiness } from "@/lib/operations/readiness"
 import { resolveOwnElectricitySupplier } from "@/lib/masterdata/selfSupplier"
 import { calculateEarliestSwitchStartDate } from "@/lib/operations/switchStartDate"
+import { terminationNoticeStatusRefusal } from "@/lib/operations/terminationNoticeStatus"
 import { strictIsoDate } from "@/lib/time/stockholm"
 import {
   getSupplierSwitchActivationReadiness, getVerifiedSupplierSwitchActivationReadiness, stockholmMarketDate,
@@ -17,7 +18,7 @@ import { loadSupplierSwitchPolicy } from "@/lib/operations/supplierSwitchSchedul
 import { resolveAuthorizationDocumentIdForPowerOfAttorney } from "@/lib/legal/authorizationChain"
 import { supabaseService } from "@/lib/supabase/service"
 import { assertNoActiveSwitchLifecycleBlock, OPEN_SUPPLIER_SWITCH_STATUSES } from "@/lib/operations/switchLifecycleBlocks"
-import type { CustomerOperationTaskRow, CustomerOperationTaskStatus, SupplierSwitchEventRow, SupplierSwitchRequestRow, SupplierSwitchRequestStatus, SupplierSwitchRequestType, SwitchReadinessResult } from "@/lib/operations/types"
+import type { CustomerOperationTaskRow, CustomerOperationTaskStatus, SupplierSwitchEventListRow, SupplierSwitchEventRow, SupplierSwitchRequestRow, SupplierSwitchRequestStatus, SupplierSwitchRequestType, SwitchReadinessResult } from "@/lib/operations/types"
 import { getActorId, getSupplierSwitchRequestById, listPowersOfAttorneyByCustomerId } from './db.part-1'
 
 type SupplierSwitchCandidate = Omit<SupplierSwitchRequestRow, 'metering_point_id'> & { metering_point_id: string | null }
@@ -188,13 +189,13 @@ export async function listAllSupplierSwitchRequests(
 }
 
 const switchBusinessEventFields =
-  "id,company_id,switch_request_id,event_type,event_status,message,payload,archived_at,archived_by,archive_reason,created_at,created_by,metadata,updated_at";
+  "id,switch_request_id,event_type,event_status,message,created_at";
 
 export async function listSupplierSwitchEventsByRequestIds(
   supabase: SupabaseClient,
   requestIds: string[],
   options: { companyId?: string | null; limit?: number } = {},
-): Promise<SupplierSwitchEventRow[]> {
+): Promise<SupplierSwitchEventListRow[]> {
   if (requestIds.length === 0) return [];
 
   let query = supabase
@@ -214,13 +215,13 @@ export async function listSupplierSwitchEventsByRequestIds(
     .limit(options.limit ?? 100);
 
   if (error) throw error;
-  return (data ?? []) as SupplierSwitchEventRow[];
+  return (data ?? []) as SupplierSwitchEventListRow[];
 }
 
 export async function listRecentSupplierSwitchEvents(
   supabase: SupabaseClient,
   limit = 50,
-): Promise<SupplierSwitchEventRow[]> {
+): Promise<SupplierSwitchEventListRow[]> {
   const { data, error } = await supabase
     .from("gridex_supplier_switch_business_events_v")
     .select(switchBusinessEventFields)
@@ -231,7 +232,7 @@ export async function listRecentSupplierSwitchEvents(
     .limit(limit);
 
   if (error) throw error;
-  return (data ?? []) as SupplierSwitchEventRow[];
+  return (data ?? []) as SupplierSwitchEventListRow[];
 }
 
 export async function findExistingOpenTask(
@@ -314,7 +315,9 @@ export async function syncOperationTasksFromReadiness(
   const tasks = (existingOpenTasks ?? []) as CustomerOperationTaskRow[];
 
   for (const task of tasks) {
-    if (activeTaskTypes.has(task.task_type)) {
+    // Bara uppgifter som den här kontrollen själv har skapat får stängas av den. Andra uppgifter
+    // på anläggningen, till exempel anmälan av en uppsägning, har egna villkor.
+    if (activeTaskTypes.has(task.task_type) || !task.metadata?.readinessCode) {
       continue;
     }
 
@@ -438,7 +441,7 @@ export async function updateOperationTaskStatus(
     .select("*")
     .single();
 
-  if (error) throw error;
+  if (error) throw terminationNoticeStatusRefusal(error) ?? error;
   return data as CustomerOperationTaskRow;
 }
 

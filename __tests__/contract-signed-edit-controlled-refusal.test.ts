@@ -119,11 +119,11 @@ describe('customer-card edit of signed contracts', () => {
   it.each([['signed', 'cancelled'], ['active', 'terminated'], ['active', 'cancelled']])('records terminal %s -> %s only through the event RPC that sets ended_at and status_reason_code', async (from, to) => {
     io.row = {...sealed(), status: from}
     const f = form(); f.set('status', to); f.set('termination_reason', 'move_out')
-    // C01/C05: Avslutat kräver uppgift om vem som avslutar; kundens flytt spärras inte.
-    if (to === 'terminated') f.set('ended_by', 'customer')
+    // C01/C05, J03: avslut av ett aktivt avtal kräver uppgift om vem som avslutar; kundens flytt spärras inte.
+    if (from === 'active') f.set('ended_by', 'customer')
     await expect(updateContractAction(f)).resolves.toBeUndefined()
     expect(io.updateCalls).toHaveLength(0); expect(io.lifecycleCalls).toHaveLength(0)
-    expect(io.events).toEqual([expect.objectContaining({eventType: to, companyId: 'company-a', customerId: 'customer-a', customerContractId: 'contract-a', metadata: expect.objectContaining({reason_code: 'move_out', termination_reason: 'move_out', ...(to === 'terminated' ? {ended_by: 'customer'} : {})})})])
+    expect(io.events).toEqual([expect.objectContaining({eventType: to, companyId: 'company-a', customerId: 'customer-a', customerContractId: 'contract-a', metadata: expect.objectContaining({reason_code: 'move_out', termination_reason: 'move_out', ...(from === 'active' ? {ended_by: 'customer'} : {})})})])
   })
 
   it('validates a refused status change before writing a termination notice', async () => {

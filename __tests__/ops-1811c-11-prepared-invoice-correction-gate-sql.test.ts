@@ -18,7 +18,10 @@ function source(pattern: RegExp) {
   return found
 }
 const approve = source(/CREATE FUNCTION public\.gridex_approve_invoice_export_item_v1\(p_company_id uuid[\s\S]*?\nEND \$_\$;/)
-const gate = source(/CREATE FUNCTION gridex_billing_source\.assert_invoice_sources_uncorrected_v1\([\s\S]*?\n\$\$;/)
+// The gate asks open_correction_reason_v1 since 20261226500000. The captured functions it calls run
+// unchanged; only underlay_finance_hold_v1 is a stub (a finance hold exists), its real body runs in r443-corrected-underlay-exits-sql.test.ts.
+const gate = ['invoice_stands_v1', 'underlay_correction_block_v1', 'open_correction_reason_v1', 'assert_invoice_sources_uncorrected_v1']
+  .map((name) => source(new RegExp(`CREATE FUNCTION gridex_billing_source\\.${name}\\([\\s\\S]*?\\n\\$\\$;`))).join('\n')
 
 const id = (value: number) => `50000000-0000-4000-8000-${value.toString(16).padStart(12, '0')}`
 const company = id(1), otherCompany = id(2), actor = id(3), customer = id(4), contract = id(5)
@@ -81,7 +84,7 @@ beforeAll(async () => {
       total_inc_vat numeric, locked_at timestamptz);
     create table public.billing_underlays (id uuid primary key, company_id uuid, customer_id uuid, customer_contract_id uuid, contract_id uuid, status text,
       readiness_status text, missing_values_count integer, total_kwh numeric, price_area text, pricing_snapshot jsonb, pricing_snapshot_id uuid,
-      contract_price_snapshot_id uuid);
+      contract_price_snapshot_id uuid, metering_point_id uuid, metadata jsonb, billing_block_reason text);
     create table public.customers (id uuid primary key, company_id uuid, name text);
     create table public.customer_sites (id uuid primary key, company_id uuid);
     create table public.metering_points (id uuid primary key, company_id uuid);
@@ -92,8 +95,13 @@ beforeAll(async () => {
     create table public.event_outbox (id uuid primary key default gen_random_uuid(), company_id uuid, domain_event_id uuid, destination_type text,
       destination_key text, status text, max_attempts integer, payload jsonb);
     create table gridex_billing_source.underlay_bindings (underlay_id uuid primary key, company_id uuid, source_basis jsonb, source_basis_hash text);
-    create table gridex_billing_source.correction_journal (id uuid primary key default gen_random_uuid(), company_id uuid not null, underlay_id uuid not null);
-    create table gridex_e66_intake.mixed_billing_correction_holds (underlay_id uuid primary key, company_id uuid not null);
+    create table gridex_billing_source.correction_journal (id uuid primary key default gen_random_uuid(), company_id uuid not null, underlay_id uuid not null,
+      created_at timestamptz not null default clock_timestamp());
+    create table gridex_billing_source.correction_decisions (task_id uuid primary key default gen_random_uuid(), company_id uuid not null, underlay_id uuid not null,
+      decision text not null, decided_at timestamptz not null);
+    create function gridex_billing_source.underlay_finance_hold_v1(uuid, uuid) returns text language sql as $$ select 'invoiced' $$;
+    create table gridex_e66_intake.mixed_billing_correction_holds (underlay_id uuid primary key, company_id uuid not null,
+      recorded_at timestamptz not null default clock_timestamp());
     create function gridex_billing_source.lock_ordinary_invoice_pricing_source_v1(uuid, uuid, boolean default false) returns text language sql as $$ select null::text $$;
     create function gridex_billing_source.frozen_ordinary_invoice_source_v1(jsonb) returns boolean language sql as $$ select false $$;
     create function gridex_billing_source.require_current_invoice_price_timeline_v1(uuid, uuid) returns void language sql as $$ select $$;
@@ -109,7 +117,7 @@ afterAll(async () => db?.close())
 beforeEach(async () => {
   await db.exec(`truncate public.companies, public.invoice_export_runs, public.invoice_export_items, public.customer_invoices, public.pricing_runs,
     public.billing_underlays, public.customers, public.domain_events, public.event_outbox, auth.users, public.user_profiles,
-    gridex_billing_source.correction_journal, gridex_e66_intake.mixed_billing_correction_holds;
+    gridex_billing_source.correction_journal, gridex_billing_source.correction_decisions, gridex_e66_intake.mixed_billing_correction_holds;
     select set_config('fixture.role', 'service_role', false)`)
   await db.query(`insert into auth.users values ($1, null, now(), null)`, [actor])
   await db.query(`insert into public.user_profiles values ($1, 'active')`, [actor])

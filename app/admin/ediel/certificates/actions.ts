@@ -360,7 +360,7 @@ async function invalidateRoutesForCertificateChange(input: {
       sourceType: "certificate_change",
       sourceId: input.certificateId,
       reason:
-        "S/MIME-certifikat eller mailbox-default ändrades och AGT behöver verifieras på nytt.",
+        "S/MIME-certifikatet ändrades. Det ändrar inte bolagets godkännande i Edielportalen.",
       actorUserId: input.actorUserId,
     });
   }

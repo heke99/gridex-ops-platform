@@ -21,6 +21,7 @@ function text(value: unknown): string | null { return typeof value === 'string' 
 export async function buildServicePermissionDraft(input: {
   actorUserId: string; basis: ServicePermissionOriginBasis; intent: EdielMessageIntent;
   routeContext: Awaited<ReturnType<typeof resolveCanonicalOutboundContext>>; outboundRequestId: string
+  installationDirection?: 'E17' | 'E18' | 'E19'
 }): Promise<CreateEdielMessageInput> {
   const { basis: b, intent: i, routeContext: route } = input
   const requestReason = servicePermissionRequestReason(b.mode)
@@ -68,7 +69,8 @@ export async function buildServicePermissionDraft(input: {
         // Field 513 (CCI++Z22) is required for Z13. A grid-area request names no
         // metering point and the evidence terms define no direction, so it covers
         // both directions (E19), as Ediel's own TGT reference data does for Z13.
-        installationDirection: b.code === 'Z13' ? 'E19' : null,
+        // A request linked to an energy sharing case carries the customer's role (NY.04).
+        installationDirection: b.code === 'Z13' ? input.installationDirection ?? 'E19' : null,
         permissionEndReason: b.code === 'Z18' ? b.terminationReason : null,
         permissionId: b.code === 'Z18' ? object.permissionId : null,
         permissionEndDate: b.code === 'Z18' ? permissionEndDayBoundary(object.permissionEnd) : null,

@@ -38,7 +38,7 @@ import {
 import { archiveSupplierSwitchEventFromAdminAction } from './actions'
 import type { GridOwnerDataRequestRow } from '@/lib/cis/types'
 import type { CustomerSiteRow } from '@/lib/masterdata/types'
-import type { SupplierSwitchEventRow } from '@/lib/operations/types'
+import type { SupplierSwitchEventListRow } from '@/lib/operations/types'
 import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
 
 export const dynamic = 'force-dynamic'
@@ -319,7 +319,7 @@ async function queueReadyBillingExportsFormAction(formData: FormData): Promise<v
  await bulkQueueReadyBillingExportsAction(formData)
 }
 
-function SwitchEventItem({ event, canArchive, canOpenSwitch }: { event: SupplierSwitchEventRow; canArchive: boolean; canOpenSwitch: boolean }) {
+function SwitchEventItem({ event, canArchive, canOpenSwitch }: { event: SupplierSwitchEventListRow; canArchive: boolean; canOpenSwitch: boolean }) {
  return (
  <details className="group rounded-2xl border border-slate-200 p-4 ">
  <summary className="flex cursor-pointer list-none flex-wrap items-start justify-between gap-3">

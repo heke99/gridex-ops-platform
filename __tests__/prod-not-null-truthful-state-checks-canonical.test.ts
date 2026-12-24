@@ -9,6 +9,10 @@ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDataba
 
 const notNull = fs.readFileSync('supabase/migrations/20261223900000_main_align_prod_not_null.sql', 'utf8')
 const checks = fs.readFileSync('supabase/migrations/20261223900100_prod_not_null_truthful_state_checks.sql', 'utf8')
+// 20261227000000 bygger ut uppgifternas CHECK med mottagningsuppgiften. Utbyggnaden tas bort före provet och
+// läggs på igen efteråt: då måste villkoret bli exakt det som schema.sql har.
+const TASK_CHECK = 'customer_operation_tasks_customer_id_state_check'
+const extension = /DO \$check\$[\s\S]*?\$check\$;/.exec(fs.readFileSync('supabase/migrations/20261227000000_ediel_supply_reception.sql', 'utf8'))![0]
 
 describe('r443 20261223900100 mot hela schema.sql', () => {
   let db: PGlite
@@ -31,19 +35,31 @@ describe('r443 20261223900100 mot hela schema.sql', () => {
       ['customer_operation_tasks.customer_id', false, 'customer_operation_tasks_customer_id_state_check', true],
       ['ediel_business_expectations.due_at', false, 'ediel_business_expectations_due_at_state_check', true],
       ['metering_values.customer_id', false, 'metering_values_customer_id_state_check', true]]
+    const taskCheck = async () => (await db.query<{ d: string }>(
+      `select pg_get_constraintdef(oid) d from pg_constraint where conrelid = 'public.customer_operation_tasks'::regclass and conname = $1`, [TASK_CHECK])).rows[0]?.d
+    const captured = await taskCheck()
+    const extended = captured?.includes('ediel_supply_reception') ?? false
+    if (extended) await db.exec(`alter table public.customer_operation_tasks drop constraint ${TASK_CHECK}`)
     await db.exec(notNull)
     const before = await state()
     // Efter att schema.sql regenererats med migreringen finns tillståndens CHECK redan, och
     // migreringen är då en ren no-op; före det saknas de.
-    const regenerated = before.every(({ con }) => con !== null)
+    const kept = before.filter(({ k }) => !(extended && k === 'customer_operation_tasks.customer_id'))
+    const regenerated = kept.every(({ con }) => con !== null)
     expect(before.map(({ k, nn, con }) => [k, nn, con])).toEqual(
-      expected.map(([k, nn, con]) => [k, nn, regenerated ? con : null]))
+      expected.map(([k, nn, con]) => [k, nn, regenerated && !(extended && con === TASK_CHECK) ? con : null]))
     await db.exec(checks)
     const once = await state()
     expect(once.map(({ k, nn, con, valid }) => [k, nn, con, valid])).toEqual(expected)
-    if (regenerated) expect(once).toEqual(before)
+    if (regenerated) expect(once.filter(({ k }) => kept.some((row) => row.k === k))).toEqual(kept)
     await db.exec(checks)
     expect(await state()).toEqual(once)
     expect((await db.query(`select count(*)::int n from pg_constraint where conname = 'r443_state_check_probe'`)).rows).toEqual([{ n: 0 }])
+    await db.exec(extension)
+    const rebuilt = await taskCheck()
+    expect(rebuilt).toContain('ediel_supply_reception')
+    if (extended) expect(rebuilt).toBe(captured)
+    await db.exec(extension)
+    expect(await taskCheck()).toBe(rebuilt)
   }, 120_000)
 })

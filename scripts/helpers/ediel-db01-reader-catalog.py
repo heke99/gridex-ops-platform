@@ -247,6 +247,24 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 51223054102: Z15C keep-closed and Z15 ending review functions. Same reader scope.
     '8d67c98b513bdeed51109cf5b834e4bc6b3d051f7d772deda05166bc885c1d59':
         'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
+    # Capture 51225262559: protection classes, corrected billing underlay exits and the new-business gate. Same reader scope.
+    '98d93f56c8b48a3b9a85f74c2e6e33dbaeb592e8dde12a56d2fafa8c91d77afb':
+        'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
+    # Capture 51534254639: the readable received Z02 (20261226300000). Same reader scope.
+    'efefef384713cd554fe9aa16d77847f8a5d5d36dba5fdc04398eb9702d645278':
+        'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
+    # Capture 51547749540: collection 5 (20261227000000, 20261227800000). Same reader scope.
+    '1dffd96ad3c83355c028d96a278b4d29868f1048358a6ef7888ac5d1e7df296c':
+        'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
+    # Capture 51556392815: collection 4 (20261226700000, 20261226800000, 20261227100000). Same reader scope.
+    '86d9716aa012f5a66036a93bb2bdf9c6e2bf07902e876b82c3c474fce4c9a608':
+        'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
+    # Capture 51578143885: collection 6 (20261227200000 to 20261231850000). Same reader scope.
+    '2c968466a09631f1a11c594559c2a10c8081cda97b31029baae26dcd5f9dac02':
+        'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
+    # Capture 51586895434: collection 7 (20261230000000 to 20261231870000). Same reader scope.
+    '1017ed7259f95b859d273553ecd1975c8d8fde1541244898632a0ed2086ee5a6':
+        'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

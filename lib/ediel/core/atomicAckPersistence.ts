@@ -13,12 +13,15 @@ export async function persistAtomicOutboundAck(input:CreateEdielMessageInput,aut
  outcome:'positive'|'negative'|null;commonSmtp?:{from:string;host:string;port:number}
 }):Promise<EdielMessageRow> {
  assertNoTgtLeakageInProductionInput(input)
+ // The native command stores its own answer as not awaiting any answer. A deadline
+ // without an awaited answer is refused (ediel_messages_ack_due_requires_pending_ack
+ // in production), so ackDueAt never crosses this port.
  const keys=['rawPayload','messageVersion','processType','transportType','mailbox','senderEdielId','senderName','senderSubAddress',
   'receiverEdielId','receiverName','receiverSubAddress','senderEmail','receiverEmail','subject','fileName','mimeType',
   'interchangeReference','externalReference','correlationReference','transactionReference','applicationReference',
   'originalMessageId','originalTransactionId','originalMessageCode','communicationRouteId','routeProfileId',
   'parsedPayload','validationReport','requiresContrl','requiresAperak','syntaxCheckStatus','functionalCheckStatus',
-  'messageCreatedAt','validatedAt','ackDueAt'] as const
+  'messageCreatedAt','validatedAt'] as const
  const draft=Object.fromEntries(keys.filter(key=>input[key]!==undefined).map(key=>[key,input[key]]))
  const rawScope=authority.sourceMessage.message_family==='PRODAT'&&authority.ackFamily==='APERAK'
  const rpc=supabaseService.rpc.bind(supabaseService) as unknown as (name:string,args:Record<string,unknown>)=>PromiseLike<{data:unknown;error:unknown;status?:number}>

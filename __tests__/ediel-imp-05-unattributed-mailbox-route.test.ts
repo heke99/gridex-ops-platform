@@ -125,7 +125,11 @@ beforeEach(async () => {
       if (/ADD CONSTRAINT .* PRIMARY KEY \(/.test(match[0])) await db.exec(match[0])
     }
   }
-  for (const name of ['gridex_ediel_retention.public_content_v1(', 'public.ediel_is_qualified_retention_transition_v1(',
+  await db.exec(definition('FUNCTION', 'gridex_ediel_retention.public_content_v1('))
+  // 20261227300000 (1.8): the retention check also accepts an erasure receipt from the private intake schema, which the intake migration
+  // creates later. Keep the exact captured body; its real receipt reader and table follow directly after that migration.
+  await db.exec(`set check_function_bodies=off;${definition('FUNCTION', 'public.ediel_is_qualified_retention_transition_v1(')};reset check_function_bodies`)
+  for (const name of [
     'gridex_utilts_binding.wire_tokens_v1(', 'gridex_ediel_technical_ack.envelope(', 'gridex_ediel_technical_ack.capture_source(',
     'gridex_ediel_technical_ack.read_endpoint_v1(', 'gridex_ediel_technical_ack.require_actor_v1(',
     'public.ediel_read_technical_source_endpoint_v2(', 'public.gridex_validate_ediel_message_contract(',
@@ -151,6 +155,8 @@ beforeEach(async () => {
     await db.exec(schema.slice(start, end + 1))
   }
   await db.exec(intake)
+  await db.exec(definition('TABLE', 'gridex_unattributed_intake.wrong_recipient_erasures ('))
+  await db.exec(definition('FUNCTION', 'gridex_unattributed_intake.is_wrong_recipient_erasure_v1('))
   await db.exec('grant usage on schema public,gridex_ediel_technical_ack to service_role; grant select,insert,update,delete on all tables in schema public to service_role;')
   await db.query('insert into companies(id,name) values($1,$2)', [company, 'Synthetic technical owner'])
   await db.query('insert into user_profiles(id) values($1)', [actor])

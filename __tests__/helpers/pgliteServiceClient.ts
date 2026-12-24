@@ -10,6 +10,8 @@ const ident = (name: string) => {
   if (!/^[a-z_][a-z0-9_]*$/.test(name)) throw new Error(`unsupported identifier ${name}`)
   return `"${name}"`
 }
+/** PostgREST tillåter citerade värden i or(). */
+const unquoted = (value: string) => /^"[^"\\]*"$/.test(value) ? value.slice(1, -1) : value
 const failure = (error: unknown): Result => ({
   data: null, count: null, status: 400,
   error: { code: (error as { code?: string }).code, message: (error as Error).message },
@@ -91,11 +93,13 @@ class Query implements PromiseLike<Result> {
   private condition(expression: string): string {
     const group = /^(and|or)\((.*)\)$/.exec(expression)
     if (group) return `(${this.conditions(group[2]).join(` ${group[1]} `)})`
+    const list = /^([a-z_][a-z0-9_]*)\.in\.\(([^()]*)\)$/.exec(expression)
+    if (list) return list[2] ? `(${list[2].split(',').map(value => `${this.left(list[1])} = ${this.right(list[1], unquoted(value))}`).join(' or ')})` : 'false'
     const match = /^([a-z_][a-z0-9_]*(?:->>[A-Za-z_]+)?)\.(is|eq|neq|gt|gte|lt|lte)\.(.*)$/.exec(expression)
     if (!match) throw new Error(`unsupported filter ${expression}`)
     const [, column, operator, value] = match
     if (operator === 'is') return `${this.left(column)} is ${['null', 'true', 'false'].includes(value) ? value : (() => { throw new Error(`unsupported is ${value}`) })()}`
-    return `${this.left(column)} ${{ eq: '=', neq: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=' }[operator]} ${this.right(column, value)}`
+    return `${this.left(column)} ${{ eq: '=', neq: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=' }[operator]} ${this.right(column, unquoted(value))}`
   }
   private conditions(expression: string): string[] {
     const parts: string[] = []

@@ -72,6 +72,19 @@ beforeEach(() => {
   io.rpc.mockResolvedValue({ data:receipt(), error:null })
 })
 
+// KQ7: ett hållet besked ska besvaras i tid. Uppgiften som inte kunde sparas stoppar därför inte
+// svaret. Felet sparas i stället på meddelandet, och inget säger att uppgiften finns.
+async function expectUnverified() {
+  expect(await run()).toMatchObject({ applied:false, reviewRequired:true })
+  expect(io.event).toHaveBeenCalledOnce()
+  expect(io.event).toHaveBeenCalledWith(expect.objectContaining({ eventStatus:'error', edielMessageId:id(1), payload:{ rule:'T.05', reviewProjection:'unverified' } }))
+}
+
+it('a held notice continues to its reply when the task cannot be stored', async () => {
+  io.writes.mockReturnValueOnce(new Error('private database details'))
+  await expectUnverified()
+  expect(JSON.stringify(io.event.mock.calls)).not.toContain('private database details')
+})
 it('routes only held physical scopes in the correct company without guessing K02 or persisting raw identifiers', async () => {
   const result = await run()
   expect(result).toMatchObject({ applied:false, reviewRequired:true })
@@ -99,7 +112,7 @@ it('keeps already committed sibling effects when task storage fails and heals fr
   io.rpc.mockResolvedValue({data,error:null})
   io.writes.mockReturnValueOnce(new Error('private database details'))
   expect(await run()).toMatchObject({ applied:true, fullyApplied:false, reviewRequired:true })
-  expect(io.event).toHaveBeenCalledWith(expect.objectContaining({eventStatus:'warning',edielMessageId:id(1)}))
+  expect(io.event).toHaveBeenCalledWith(expect.objectContaining({eventStatus:'error',edielMessageId:id(1)}))
   expect(JSON.stringify(io.event.mock.calls)).not.toContain('private database details')
   io.rpc.mockResolvedValue({data:{...data,idempotent:true},error:null})
   expect(await run()).toMatchObject({applied:true,idempotent:true})
@@ -107,12 +120,12 @@ it('keeps already committed sibling effects when task storage fails and heals fr
 })
 it.each([{companyId:id(8)},{direction:'outbound'},{actorRole:'supplier'},{environment:'invalid'}])('no queue entry when legal scope is inconsistent %o', async change => {
   io.legal.mockResolvedValue({...legal,...change})
-  await expect(run()).rejects.toThrow('ediel_report_start_review_scope_invalid')
+  await expectUnverified()
   expect(io.writes).not.toHaveBeenCalled()
 })
 it('never accepts a cross-company conflict as a successfully persisted review', async () => {
   queue().push({company_id:id(8),issue_type:'ediel_z14v_f302_review',ediel_message_id:id(1)})
-  await expect(run()).rejects.toThrow('ediel_report_start_review_persistence_failed')
+  await expectUnverified()
 })
 it('other holds and historical results do not enqueue date review', async () => {
   io.rpc.mockResolvedValueOnce({data:{...receipt(),manifest:[{...held(0),reason:'other'}]},error:null})
@@ -166,7 +179,7 @@ it('does not mask a stale receipt on replay, or overwrite its resolution', async
   queue()[0].status='ignored'
   const first=structuredClone(queue())
   io.rpc.mockResolvedValue({data:{...receipt(),sourcePayloadHash:'b'.repeat(64),idempotent:true},error:null})
-  await expect(run()).rejects.toThrow('ediel_report_start_review_persistence_failed')
+  await expectUnverified()
   expect(queue()).toEqual(first)
 })
 it('even a second failure recording the warning cannot suppress an already committed sibling', async () => {

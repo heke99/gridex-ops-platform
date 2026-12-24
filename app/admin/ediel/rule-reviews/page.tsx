@@ -4,7 +4,7 @@ import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
 import { edielCodeLabel } from '@/lib/ediel/codeLabels'
 import { RULE_REVIEW_PERMISSION } from '@/lib/ediel/reviews/ruleReviewAccess'
-import { RULE_REVIEW_LABELS, RULE_REVIEW_RESULTS, RULE_REVIEW_STATUS_LABELS, RULE_REVIEW_SUBJECT_LABELS, ruleReviewError } from '@/lib/ediel/reviews/ruleReviewText'
+import { RULE_REVIEW_LABELS, RULE_REVIEW_RESULTS, RULE_REVIEW_STATUS_LABELS, RULE_REVIEW_SUBJECT_LABELS, heldReplyFacts, ruleReviewError } from '@/lib/ediel/reviews/ruleReviewText'
 import { isDocumentableRule } from '@/lib/metering/meteringDeadlineReviews'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
@@ -25,6 +25,12 @@ function WithdrawalSource({ refs, guard }: { refs: Review['input_refs'], guard: 
   const href = isUuid(refs?.edielMessageId) ? `/admin/ediel/messages/${String(refs?.edielMessageId)}` : null
   const link = href && canOpenAdminHref(guard, href) ? <Link href={href} className="underline">Öppna meddelandet</Link> : null
   return reference || link ? <p className="text-sm">{reference ? `Ärendereferens ${reference}` : ''}{reference && link ? ' · ' : ''}{link}</p> : null
+}
+
+/** Bytet som prövningen gäller. Bytessidan prövar själv bolaget; länken visas bara för den som får öppna den. */
+function SwitchLink({ refs, guard }: { refs: Review['input_refs'], guard: { permissions: string[], isPlatformAdmin: boolean } }) {
+  const href = isUuid(refs?.switchRequestId) ? `/admin/operations/switches/${String(refs?.switchRequestId)}` : null
+  return href && canOpenAdminHref(guard, href) ? <p className="text-sm"><Link href={href} className="underline">Öppna bytet</Link></p> : null
 }
 
 /** Vad nätföretaget angav i ett avslut som avviker: koder med klartext och datum. */
@@ -83,7 +89,9 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
               </p>
               {row.status !== 'resolved' && typeof row.outcome.result === 'string' && RULE_REVIEW_RESULTS[row.outcome.result] ? <p className="text-sm">{RULE_REVIEW_RESULTS[row.outcome.result]}</p> : null}
               {row.subject_type === 'permission_ending' ? <EndingFacts refs={row.input_refs} /> : null}
-              {row.rule_id === 'NY.44' ? <WithdrawalSource refs={row.input_refs} guard={guard} /> : null}
+              {row.subject_type === 'held_reply' ? <p className="text-sm">{heldReplyFacts(row.input_refs)}</p> : null}
+              {row.rule_id === 'NY.44' || row.subject_type === 'held_reply' ? <WithdrawalSource refs={row.input_refs} guard={guard} /> : null}
+              {row.rule_id === 'T24' ? <SwitchLink refs={row.input_refs} guard={guard} /> : null}
               {row.resolution ? <p className="text-sm">Beslut: {row.resolution}{row.resolution_reference ? ` (${row.resolution_reference})` : ''}</p> : null}
               {row.status !== 'resolved' && (isDocumentableRule(row.rule_id) || ['Sak.S07', 'J13', 'J12'].includes(row.rule_id)) && row.subject_type !== 'supply_settlement_class' ? <FactForm reviewId={row.id} ruleId={row.rule_id} documentation={row.documentation} reports={reports} /> : null}
               {row.status !== 'resolved' ? (

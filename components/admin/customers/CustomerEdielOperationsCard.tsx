@@ -7,12 +7,12 @@ import type {
  GridOwnerRow,
  MeteringPointRow,
 } from '@/lib/masterdata/types'
+import PrepareZ03Form from '@/components/admin/customers/PrepareZ03Form'
 import EdielRouteIssueActions from '@/components/admin/ediel/EdielRouteIssueActions'
 import type { SupplierSwitchRequestRow } from '@/lib/operations/types'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import {
  pollMailboxAction,
- prepareSwitchZ03Action,
  prepareSwitchZ09Action,
  sendEdielMessageAction,
 } from '@/app/admin/ediel/actions'
@@ -969,8 +969,7 @@ aperak_status: normalizeRecommendationAckStatus(
  <div className="mt-3">{renderSwitchAckBadges(ackState)}</div>
 
  <div className="mt-4 grid gap-3 md:grid-cols-2">
- <form
- action={prepareSwitchZ03Action}
+ <PrepareZ03Form
  className="rounded-2xl border border-slate-200 p-4 "
  >
  <input type="hidden" name="actorUserId" value={user?.id ?? ''} />
@@ -1035,7 +1034,7 @@ aperak_status: normalizeRecommendationAckStatus(
  >
  Skapa Z03-utkast
  </button>
- </form>
+ </PrepareZ03Form>
 
  <form
  action={prepareSwitchZ09Action}

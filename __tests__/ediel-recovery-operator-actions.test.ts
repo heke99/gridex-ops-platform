@@ -20,3 +20,11 @@ it('rejects duplicate identity fields and missing current phase permission even 
 it('a foreign/current-read denial cannot reach preparation or queue',async()=>{io.read.mockRejectedValue(Error('workspace_message_unavailable'));expect((await prodatRecoveryAction(idle,prepare())).status).toBe('unavailable');expect(io.prepare).not.toHaveBeenCalled();expect(io.queue).not.toHaveBeenCalled()})
 it('does not report rollback when mutation committed but current read authority was revoked',async()=>{io.read.mockResolvedValueOnce({record}).mockRejectedValueOnce(Error('current_read_revoked'));expect(await prodatRecoveryAction(idle,prepare())).toMatchObject({status:'unavailable',message:expect.stringContaining('beständigt meddelande')});expect(io.prepare).toHaveBeenCalledOnce()})
 it('requires separate write/send gates for actual failed transport replay and binds source proof selection',async()=>{const f=form('retry',{originalMessageId:id(3),operationId:id(6),previousAttemptId:id(8)});expect((await prodatRecoveryAction(idle,f)).status).toBe('queued');expect(io.guard).toHaveBeenCalledExactlyOnceWith({allOf:['communication.read','communication.write','communication.send']});expect(io.retry).toHaveBeenCalledExactlyOnceWith({companyId:id(1),actorUserId:id(2),originalMessageId:id(3),operationId:id(6),previousAttemptId:id(8)})})
+// r4456: PB.03, NY.53, NY.63
+it.each(['customer_masterdata_recovery_current_source_changed','customer_masterdata_current_source_changed','customer_masterdata_prepared_source_changed','customer_masterdata_consumed_original_copy_tombstoned'])('en omsändning som stoppas av %s får ett eget skäl utan kod',async code=>{
+  io.prepare.mockRejectedValue({code:'P0001',message:code})
+  const result=await prodatRecoveryAction(idle,prepare())
+  expect(result).toEqual({status:'held',message:'Kundens uppgifter har ändrats eller slutat gälla sedan originalet skickades. Omsändningen är därför stoppad, och inget nytt har skickats.'})
+  expect(io.revalidate).not.toHaveBeenCalled()
+})
+it('andra databasfel behåller det allmänna svaret',async()=>{io.prepare.mockRejectedValue({code:'P0001',message:'customer_masterdata_recovery_terminal_source_required'});expect((await prodatRecoveryAction(idle,prepare())).status).toBe('unavailable')})

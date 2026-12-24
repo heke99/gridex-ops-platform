@@ -6,7 +6,7 @@ import type {
   MeteringPointRow,
 } from '@/lib/masterdata/types'
 import type {
-  SupplierSwitchEventRow,
+  SupplierSwitchEventListRow,
   SupplierSwitchRequestRow,
 } from '@/lib/operations/types'
 import type {
@@ -280,8 +280,8 @@ export function getLatestOutboundForRequest(
 
 export function getLatestEventForRequest(
   requestId: string,
-  events: SupplierSwitchEventRow[]
-): SupplierSwitchEventRow | null {
+  events: SupplierSwitchEventListRow[]
+): SupplierSwitchEventListRow | null {
   const rows = events
     .filter((event) => event.switch_request_id === requestId)
     .sort(
@@ -296,7 +296,7 @@ export function buildSiteLifecycleSummaries(params: {
   sites: CustomerSiteRow[]
   switchRequests: SupplierSwitchRequestRow[]
   activationByRequestId?: SwitchActivationByRequest
-  switchEvents: SupplierSwitchEventRow[]
+  switchEvents: SupplierSwitchEventListRow[]
   switchOutboundRequests: OutboundRequestRow[]
 }): SiteLifecycleSummary[] {
   const { sites, switchRequests, switchEvents, switchOutboundRequests } = params
@@ -348,7 +348,7 @@ export function buildSiteLifecycleSummaries(params: {
 export function buildSwitchRecommendationSummary(params: {
   switchRequests: SupplierSwitchRequestRow[]
   activationByRequestId?: SwitchActivationByRequest
-  switchEvents: SupplierSwitchEventRow[]
+  switchEvents: SupplierSwitchEventListRow[]
   switchOutboundRequests: OutboundRequestRow[]
 }): SwitchRecommendationSummary {
   const { switchRequests, switchEvents, switchOutboundRequests } = params

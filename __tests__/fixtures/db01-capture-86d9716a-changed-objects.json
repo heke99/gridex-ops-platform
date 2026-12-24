@@ -1,0 +1,863 @@
+{
+ "changed": [
+  [
+   "gridex_ai_processing",
+   "ACL",
+   "FUNCTION header_tenant_basis_v1(c uuid, env text, supplier_id text)"
+  ],
+  [
+   "gridex_ai_processing",
+   "FUNCTION",
+   "header_company_basis_v1(uuid, text, text, text)"
+  ],
+  [
+   "gridex_ai_processing",
+   "FUNCTION",
+   "header_tenant_basis_v1(uuid, text, text)"
+  ],
+  [
+   "gridex_brp_changes",
+   "ACL",
+   "FUNCTION registered_brp_v1(c uuid, env text, dso text, grid text, dir text, at timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "ACL",
+   "FUNCTION registered_contract_brp_v1(c uuid, ct uuid, env text, customer uuid, site uuid, point uuid, p_at timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "ACL",
+   "FUNCTION registered_ground_v1(c uuid, env text, grid text, dir text, at timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "ACL",
+   "FUNCTION registered_market_actor_v1(p_ediel_id text, p_role text)"
+  ],
+  [
+   "gridex_brp_changes",
+   "ACL",
+   "FUNCTION registered_point_direction_v1(p_point public.metering_points, p_contract public.customer_contracts)"
+  ],
+  [
+   "gridex_brp_changes",
+   "ACL",
+   "FUNCTION supply_network_v1(c uuid, env text, network text, grid text)"
+  ],
+  [
+   "gridex_brp_changes",
+   "CONSTRAINT",
+   "registry_registration_reviews registry_registration_reviews_pkey"
+  ],
+  [
+   "gridex_brp_changes",
+   "CONSTRAINT",
+   "registry_registrations registry_registrations_pkey"
+  ],
+  [
+   "gridex_brp_changes",
+   "CONSTRAINT",
+   "registry_registrations registry_registrations_registrant_key"
+  ],
+  [
+   "gridex_brp_changes",
+   "FK CONSTRAINT",
+   "registry_grounds registry_grounds_registration_id_fkey"
+  ],
+  [
+   "gridex_brp_changes",
+   "FK CONSTRAINT",
+   "registry_registration_reviews registry_registration_reviews_registration_fkey"
+  ],
+  [
+   "gridex_brp_changes",
+   "FK CONSTRAINT",
+   "registry_registration_reviews registry_registration_reviews_reviewer_user_id_fkey"
+  ],
+  [
+   "gridex_brp_changes",
+   "FK CONSTRAINT",
+   "registry_registrations registry_registrations_brp_actor_id_fkey"
+  ],
+  [
+   "gridex_brp_changes",
+   "FK CONSTRAINT",
+   "registry_registrations registry_registrations_company_id_fkey"
+  ],
+  [
+   "gridex_brp_changes",
+   "FK CONSTRAINT",
+   "registry_registrations registry_registrations_dso_actor_id_fkey"
+  ],
+  [
+   "gridex_brp_changes",
+   "FK CONSTRAINT",
+   "registry_registrations registry_registrations_registered_by_fkey"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "registered_brp_v1(uuid, text, text, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "registered_contract_brp_v1(uuid, uuid, text, uuid, uuid, uuid, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "registered_ground_v1(uuid, text, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "registered_market_actor_v1(text, text)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "registered_point_direction_v1(public.metering_points, public.customer_contracts)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "supply_network_v1(uuid, text, text, text)"
+  ],
+  [
+   "gridex_brp_changes",
+   "INDEX",
+   "registry_grounds_registration_uidx"
+  ],
+  [
+   "gridex_brp_changes",
+   "INDEX",
+   "registry_registrations_brp_actor_idx"
+  ],
+  [
+   "gridex_brp_changes",
+   "INDEX",
+   "registry_registrations_dso_actor_idx"
+  ],
+  [
+   "gridex_brp_changes",
+   "INDEX",
+   "registry_registrations_scope_idx"
+  ],
+  [
+   "gridex_brp_changes",
+   "ROW SECURITY",
+   "registry_registration_reviews"
+  ],
+  [
+   "gridex_brp_changes",
+   "ROW SECURITY",
+   "registry_registrations"
+  ],
+  [
+   "gridex_brp_changes",
+   "TABLE",
+   "registry_grounds"
+  ],
+  [
+   "gridex_brp_changes",
+   "TABLE",
+   "registry_registration_reviews"
+  ],
+  [
+   "gridex_brp_changes",
+   "TABLE",
+   "registry_registrations"
+  ],
+  [
+   "gridex_brp_changes",
+   "TRIGGER",
+   "registry_registration_reviews gridex_history_truncate_guard"
+  ],
+  [
+   "gridex_brp_changes",
+   "TRIGGER",
+   "registry_registration_reviews registry_registration_reviews_immutable"
+  ],
+  [
+   "gridex_brp_changes",
+   "TRIGGER",
+   "registry_registration_reviews registry_registration_reviews_no_truncate"
+  ],
+  [
+   "gridex_brp_changes",
+   "TRIGGER",
+   "registry_registrations gridex_history_truncate_guard"
+  ],
+  [
+   "gridex_brp_changes",
+   "TRIGGER",
+   "registry_registrations registry_registrations_immutable"
+  ],
+  [
+   "gridex_brp_changes",
+   "TRIGGER",
+   "registry_registrations registry_registrations_no_truncate"
+  ],
+  [
+   "gridex_brp_declaration_intake",
+   "FUNCTION",
+   "scope_v1(uuid, text, uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_brp_sources",
+   "ACL",
+   "FUNCTION new_supply_source_v1(c uuid, ct uuid, actor uuid, phase text, env text, customer uuid, site uuid, point uuid, p_at timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_sources",
+   "FUNCTION",
+   "new_supply_source_v1(uuid, uuid, uuid, text, text, uuid, uuid, uuid, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_sources",
+   "FUNCTION",
+   "registry_basis_v1(uuid, text, text, text, text, timestamp with time zone, uuid)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "ACL",
+   "FUNCTION registered_v1(a gridex_contract_source_intake.artifacts)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "receipt_v1(gridex_contract_source_intake.artifacts)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "registered_v1(gridex_contract_source_intake.artifacts)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "scope_v1(uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_metering_method_changes",
+   "FUNCTION",
+   "contract_request_basis_v1(uuid, uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "switch_brp_source_basis_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "ACL",
+   "FUNCTION artifact_responsible_v1()"
+  ],
+  [
+   "gridex_supply_rescission",
+   "ACL",
+   "FUNCTION clause_attested_page_v1(review jsonb)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "ACL",
+   "FUNCTION clause_basis_v1(a gridex_supply_rescission.artifacts, review jsonb)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "ACL",
+   "FUNCTION original_may_be_sent_v1(o gridex_supply_rescission.outbound_operations, replaced boolean)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "ACL",
+   "FUNCTION other_original_v1(a gridex_supply_rescission.artifacts)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "ACL",
+   "FUNCTION registered_source_v1(a gridex_supply_rescission.artifacts, reviewer uuid)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "ACL",
+   "FUNCTION send_day_block_v1(a gridex_supply_rescission.artifacts, observed timestamp with time zone)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "ACL",
+   "FUNCTION sent_rescission_v1(c uuid, contract text)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "ACL",
+   "FUNCTION source_basis_v1(a gridex_supply_rescission.artifacts, reviewer uuid)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "ACL",
+   "FUNCTION termination_blocks_v1(a gridex_supply_rescission.artifacts)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "FUNCTION",
+   "artifact_responsible_v1()"
+  ],
+  [
+   "gridex_supply_rescission",
+   "FUNCTION",
+   "calendar_cutoff_v1(timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "FUNCTION",
+   "clause_attested_page_v1(jsonb)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "FUNCTION",
+   "clause_basis_v1(gridex_supply_rescission.artifacts, jsonb)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "FUNCTION",
+   "mandate_current_v1(uuid, uuid, boolean)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "FUNCTION",
+   "original_may_be_sent_v1(gridex_supply_rescission.outbound_operations, boolean)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "FUNCTION",
+   "other_original_v1(gridex_supply_rescission.artifacts)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "FUNCTION",
+   "registered_source_v1(gridex_supply_rescission.artifacts, uuid)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "FUNCTION",
+   "send_day_block_v1(gridex_supply_rescission.artifacts, timestamp with time zone)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "FUNCTION",
+   "sent_rescission_v1(uuid, text)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "FUNCTION",
+   "source_basis_v1(gridex_supply_rescission.artifacts, uuid)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "FUNCTION",
+   "termination_blocks_v1(gridex_supply_rescission.artifacts)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "TABLE",
+   "mandates"
+  ],
+  [
+   "gridex_supply_rescission",
+   "TABLE",
+   "reviews"
+  ],
+  [
+   "gridex_supply_rescission",
+   "TRIGGER",
+   "artifacts supply_rescission_artifact_responsible"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_approve_late_supply_rescission_v1(p_company_id uuid, p_actor_user_id uuid, p_artifact_id uuid, p_reason text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_list_company_brp_v1(p_company_id uuid, p_actor_user_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_list_waiting_supply_rescissions_v1(p_company_id uuid, p_actor_user_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_read_company_brp_original_v1(p_company_id uuid, p_actor_user_id uuid, p_registration_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_register_company_brp_v1(p_company_id uuid, p_actor_user_id uuid, p_registration jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_review_company_brp_v1(p_company_id uuid, p_actor_user_id uuid, p_registration_id uuid, p_source_sha256 text, p_decision text, p_reason text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_revoke_company_brp_v1(p_company_id uuid, p_actor_user_id uuid, p_registration_id uuid, p_reason text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_supply_rescission_replaced_v1(p_company_id uuid, p_message_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_apply_termination_kind_v1(p_company_id uuid, p_event_id uuid, p_kind text, p_supply_end_on date, p_disconnection_requested boolean, p_disconnected_on date, p_disconnection_source text, p_actor_user_id uuid, p_at timestamp with time zone)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_assign_termination_notice_v1(p_company_id uuid, p_actor_user_id uuid, p_task_id uuid, p_responsible_user_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_company_handler_eligible_v1(p_user_id uuid, p_company_id uuid, p_permission text, p_customer_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_complaint_block_gaps_v2(p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_metering_point_id uuid, p_assessed_on date, p_action_on date, p_matter text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_complete_termination_grid_notice_v2(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel text, p_receipt_reference text, p_recipient_ediel_id text, p_actor_user_id uuid, p_recorded_at timestamp with time zone)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_complete_termination_grid_notice_v3(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel_id uuid, p_receipt_reference text, p_recipient_ediel_id text, p_content text, p_actor_user_id uuid, p_recorded_at timestamp with time zone)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_correct_supplier_termination_kind_v1(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_kind text, p_supply_end_on date, p_disconnection_requested boolean, p_disconnected_on date, p_disconnection_source text, p_reason text, p_actor_user_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_guard_termination_notice_task_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_ops_alarm_mail_queue_sources_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_record_supplier_termination_withdrawal_v2(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_terminated_at timestamp with time zone, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_supply_end_on date, p_note text, p_ground text, p_actor_user_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_record_supplier_termination_withdrawal_v3(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_terminated_at timestamp with time zone, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_supply_end_on date, p_note text, p_ground text, p_actor_user_id uuid, p_kind text, p_disconnection_requested boolean, p_disconnected_on date, p_disconnection_source text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_rescission_bars_v1(p_company_id uuid, p_customer_id uuid, p_metering_point_id uuid, p_day date, p_disconnection_requested boolean, p_disconnected_on date)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_set_termination_notice_responsible_v1(p_company_id uuid, p_task_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_settle_rescission_notices_v1(p_checked_at timestamp with time zone, p_limit integer)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_switch_t24_candidates_v1(p_checked_at timestamp with time zone, p_limit integer)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_switch_t24_failed_v1(p_company_id uuid, p_request_id uuid, p_rule_edition text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_switch_t24_record_v1(p_company_id uuid, p_actor_user_id uuid, p_review jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_termination_handler_eligible_v1(p_user_id uuid, p_task public.customer_operation_tasks)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_termination_notice_alarms_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_termination_notice_people_v1(p_company_id uuid, p_actor_user_id uuid, p_task_ids uuid[])"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_termination_notice_responsible_v1(p_task public.customer_operation_tasks)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_termination_notice_text_v1(p_task public.customer_operation_tasks, p_kind text)"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "ediel_switch_t24_processes ediel_switch_t24_processes_request_uk"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "ediel_switch_t24_steps ediel_switch_t24_steps_corrected_once"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "ediel_switch_t24_steps ediel_switch_t24_steps_once"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "ediel_switch_t24_steps ediel_switch_t24_steps_scope_uk"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "ediel_switch_t24_steps ediel_switch_t24_steps_corrects_fk"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_approve_late_supply_rescission_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_brp_field_source_v1(uuid, uuid, uuid, text, uuid, uuid, uuid, timestamp with time zone, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_list_company_brp_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_list_waiting_supply_rescissions_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_read_company_brp_original_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_read_supply_rescission_artifact_v1(uuid, uuid, uuid, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_register_company_brp_v1(uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_review_company_brp_v1(uuid, uuid, uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_review_supply_rescission_v1(uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_revoke_company_brp_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_supply_rescission_replaced_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_apply_termination_kind_v1(uuid, uuid, text, date, boolean, date, text, uuid, timestamp with time zone)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_assign_termination_notice_v1(uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_audit_ediel_switch_t24_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_company_handler_eligible_v1(uuid, uuid, text, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_complaint_block_gaps_v2(uuid, uuid, uuid, uuid, date, date, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_complete_termination_grid_notice_v3(uuid, uuid, timestamp with time zone, uuid, text, text, text, uuid, timestamp with time zone)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_correct_supplier_termination_kind_v1(uuid, uuid, uuid, text, date, boolean, date, text, text, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_guard_termination_notice_task_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_mark_termination_grid_notice_overdue_v1(uuid, uuid, timestamp with time zone, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ops_alarm_mail_queue_sources_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ops_alarm_mail_queue_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_record_supplier_termination_withdrawal_v3(uuid, uuid, uuid, timestamp with time zone, timestamp with time zone, timestamp with time zone, text, text, date, text, date, text, text, uuid, text, boolean, date, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_rescission_bars_v1(uuid, uuid, uuid, date, boolean, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_set_termination_notice_responsible_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_settle_rescission_notices_v1(timestamp with time zone, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_switch_t24_candidates_v1(timestamp with time zone, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_switch_t24_failed_v1(uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_switch_t24_record_v1(uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_termination_handler_eligible_v1(uuid, public.customer_operation_tasks)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_termination_notice_alarms_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_termination_notice_people_v1(uuid, uuid, uuid[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_termination_notice_responsible_v1(public.customer_operation_tasks)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_termination_notice_text_v1(public.customer_operation_tasks, text)"
+  ],
+  [
+   "public",
+   "INDEX",
+   "customer_operation_tasks_open_termination_notice_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "ediel_switch_t24_steps_once"
+  ],
+  [
+   "public",
+   "TABLE",
+   "ediel_switch_t24_steps"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_operation_tasks customer_operation_tasks_termination_notice_guard"
+  ]
+ ],
+ "modified": [
+  [
+   "gridex_ai_processing",
+   "FUNCTION",
+   "header_company_basis_v1(uuid, text, text, text)"
+  ],
+  [
+   "gridex_brp_changes",
+   "TABLE",
+   "registry_grounds"
+  ],
+  [
+   "gridex_brp_declaration_intake",
+   "FUNCTION",
+   "scope_v1(uuid, text, uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_brp_sources",
+   "FUNCTION",
+   "registry_basis_v1(uuid, text, text, text, text, timestamp with time zone, uuid)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "receipt_v1(gridex_contract_source_intake.artifacts)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "scope_v1(uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_metering_method_changes",
+   "FUNCTION",
+   "contract_request_basis_v1(uuid, uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "switch_brp_source_basis_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "FUNCTION",
+   "calendar_cutoff_v1(timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "FUNCTION",
+   "mandate_current_v1(uuid, uuid, boolean)"
+  ],
+  [
+   "gridex_supply_rescission",
+   "TABLE",
+   "mandates"
+  ],
+  [
+   "gridex_supply_rescission",
+   "TABLE",
+   "reviews"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_complete_termination_grid_notice_v2(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel text, p_receipt_reference text, p_recipient_ediel_id text, p_actor_user_id uuid, p_recorded_at timestamp with time zone)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_record_supplier_termination_withdrawal_v2(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_terminated_at timestamp with time zone, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_supply_end_on date, p_note text, p_ground text, p_actor_user_id uuid)"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "ediel_switch_t24_processes ediel_switch_t24_processes_request_uk"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_brp_field_source_v1(uuid, uuid, uuid, text, uuid, uuid, uuid, timestamp with time zone, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_read_supply_rescission_artifact_v1(uuid, uuid, uuid, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_review_supply_rescission_v1(uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_audit_ediel_switch_t24_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_mark_termination_grid_notice_overdue_v1(uuid, uuid, timestamp with time zone, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ops_alarm_mail_queue_v1()"
+  ],
+  [
+   "public",
+   "TABLE",
+   "ediel_switch_t24_steps"
+  ]
+ ],
+ "removed": [
+  [
+   "public",
+   "CONSTRAINT",
+   "ediel_switch_t24_steps ediel_switch_t24_steps_once"
+  ]
+ ]
+}

@@ -32,3 +32,7 @@ it('propagates native transaction failure without a fallback public insert/event
  const error={code:'P0001',message:'atomic_last_write_failure'};io.rpc.mockResolvedValue({data:null,error})
  await expect(persistAtomicOutboundAck(draft,authority)).rejects.toEqual(error);expect(io.rpc).toHaveBeenCalledTimes(1)
 })
+it('never sends a deadline for an answer the native command stores as awaiting nothing',async()=>{
+ await persistAtomicOutboundAck({...draft,ackDueAt:'2026-12-24T12:30:00.000Z'} as CreateEdielMessageInput,authority)
+ expect(io.rpc.mock.calls[0][1].p_draft).not.toHaveProperty('ackDueAt')
+})

@@ -5,7 +5,8 @@
 // Tabellen är oföränderlig och kan inte skrivas av klientroller.
 // Begränsning: PGlite är inte Supabase. Rollerna anon/authenticated/service_role
 // skapas här (service_role med BYPASSRLS som i Supabase). Ingen JWT eller PostgREST.
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { PGlite } from '@electric-sql/pglite'
@@ -29,6 +30,7 @@ vi.mock('@/lib/supabase/service', () => ({
 import { allRuleIds, editionDataHash, editionHash, getRule, param } from '@/lib/ediel/rules/registry'
 import { edielAckDeadlineMinutesAt } from '@/lib/ediel/ackDeadline'
 import { compareEdielRuleEdition, readEdielRuleEditionReadiness } from '@/lib/ediel/ruleEditionReadiness'
+import { ruleEditionBlock } from './helpers/smodeDb'
 
 const require = createRequire(import.meta.url)
 const root = path.resolve(__dirname, '..')
@@ -36,6 +38,8 @@ const generator = require('../scripts/generate-ediel-rule-edition-sql.cjs') as {
   checkPublished: (root: string) => string[]
   buildEdition: (root: string) => { editionHash: string; editionDataHash: string; regler: Record<string, unknown> }
   renderBlock: (edition: unknown) => string
+  publish: (root: string, target: string) => unknown
+  PLACEHOLDER: string
 }
 const MIGRATIONS = [
   '20261208610000_ediel_rule_editions.sql',
@@ -49,10 +53,18 @@ const MIGRATIONS = [
   '20261216000710_ediel_aggregate_sign.sql',
   '20261221200001_ediel_rule_edition_t26_anchor.sql',
   '20261223700300_ediel_rule_edition_z13s_repeat.sql',
+  '20261226410000_ediel_rule_edition_agt_retest_window.sql',
+  '20261230600000_energy_sharing_v_requests.sql',
+  '20261230700000_ediel_rule_edition_termination_notice.sql',
+  '20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql',
 ]
 // Antal publicerade utgåvor: alla migreringar i listan utom den som skapar schemat.
 const PUBLICERADE = MIGRATIONS.length - 1
-const migration = (name: string) => readFileSync(path.join(root, 'supabase/migrations', name), 'utf8')
+// Migreringen för energidelningen har annat innehåll med eget prov. Här körs bara dess utgåva.
+const migration = (name: string) => {
+  const sql = readFileSync(path.join(root, 'supabase/migrations', name), 'utf8')
+  return name === '20261230600000_energy_sharing_v_requests.sql' ? ruleEditionBlock(sql) : sql
+}
 
 let db: PGlite
 
@@ -127,6 +139,27 @@ describe('utgåvan i migreringarna', { timeout: 60_000 }, () => {
   it('den senast publicerade utgåvan är lika med registrets (--check)', () => {
     expect(generator.checkPublished(root)).toEqual([])
     expect(currentEdition).toMatchObject({ editionHash: editionHash(), editionDataHash: editionDataHash() })
+  })
+
+  it('samma data med ändrad källtext läggs som en ny rad, men samma utgåva publiceras aldrig två gånger', async () => {
+    const { rows } = await db.query<{ edition_data_hash: string; edition_hash: string }>('select edition_data_hash, edition_hash from gridex_ediel_rules.editions order by ordinal')
+    expect(rows.at(-1)).toEqual({ edition_data_hash: editionDataHash(), edition_hash: editionHash() })
+    // 20261230700000 har samma data som 20261226410000 men en annan källtext.
+    const published = (name: string) => /"editionDataHash":"([0-9a-f]{64})","editionHash":"([0-9a-f]{64})"/.exec(migration(name))!.slice(1)
+    const [data, source] = published('20261230700000_ediel_rule_edition_termination_notice.sql')
+    const [earlierData, earlierSource] = published('20261226410000_ediel_rule_edition_agt_retest_window.sql')
+    expect(data).toBe(earlierData)
+    expect(source).not.toBe(earlierSource)
+    expect(rows.filter((row) => row.edition_data_hash === data).map((row) => row.edition_hash)).toEqual([earlierSource, source])
+    const folder = mkdtempSync(path.join(tmpdir(), 'regelutgava-'))
+    const target = path.join(folder, 'ny.sql')
+    writeFileSync(target, generator.PLACEHOLDER)
+    try {
+      expect(() => generator.publish(root, target)).toThrow(/redan publicerad/)
+      expect(readFileSync(target, 'utf8')).toBe(generator.PLACEHOLDER)
+    } finally {
+      rmSync(folder, { recursive: true })
+    }
   })
 
   it('databasens gällande utgåva har registrets datahash och källhash', async () => {

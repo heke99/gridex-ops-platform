@@ -17,13 +17,13 @@ vi.mock('@/lib/supabase/service', () => {
   } } }
 })
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
-import { isInterruption, readInTurn, takeTurn } from '@/lib/ediel/flows/interruptedAnswers'
+import { isInterruption, readInTurn, takeTurn } from '@/lib/ediel/core/interruptedAnswers'
 import { PRODAT_MAX_INSTALLATIONS, prodatRpcDeadlineMs, rememberMessageReading } from '@/lib/ediel/prodat/prodatLargeMessage'
 import { parseUna } from '@/lib/ediel/core/una'
 
 beforeAll(async () => {
   for (const [key, value] of Object.entries(smtpEnvironment)) vi.stubEnv(key, value)
-  io.db = await startProdatMailStack(['20261230900000_ediel_prodat_receive_every_subtype'])
+  io.db = await startProdatMailStack(['20261231900000_ediel_prodat_receive_every_subtype'])
 }, 300_000)
 afterAll(() => io.db?.close())
 
@@ -138,6 +138,18 @@ describe('den snabba läsningen ger samma svar som den gamla', () => {
     expect(id).toBeTruthy()
     expect(together).toEqual(apart)
     expect(together).toEqual(Array.from({ length: 18 }, (_, index) => String(index + 1)).filter(line => line !== '3' && line !== '5'))
+  }, T)
+
+  it('ett blankt land sist i en adress stoppar inte ett Z02 (GR.08), oavsett storlek', async () => {
+    const read = async (count: number) => {
+      const clean = mailWire(clientB, { code: 'Z02', objects: many(count, { reason: 'Z22' }) }), blank = clean.replaceAll(/(NAD\+(?:UD|IT)[^']*\+)SE'/g, "$1 '")
+      expect(blank).not.toBe(clean)
+      const [{ ok, lines }] = await rows<{ ok: boolean; lines: number }>(`select gridex_ack_authority.wire_v1($1) is not null ok,
+        (select count(*)::int from jsonb_array_elements(gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1($1))) t where t->>'tag'='LIN') lines`, [blank])
+      return { ok, lines, big: blank.length > 262144 }
+    }
+    expect(await read(2)).toEqual({ ok: true, lines: 2, big: false })
+    expect(await read(999)).toEqual({ ok: true, lines: 999, big: true })
   }, T)
 
   it('en anläggning som får saknas (Z14N) känns igen likadant en i taget och alla på en gång', async () => {

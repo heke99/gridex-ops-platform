@@ -5,9 +5,8 @@
 // kontrolleradAt (bevakningens tid). Ankaret (`at`) är när leverantören faktiskt sade
 // upp avtalet i uttagspunkten (R44.3 J03, T26, B.Q28), inte när uppsägningen
 // registrerades i OPS; registreringstiden sparas separat. Langd 0 kalenderdagar =
-// samma dag (Stockholm), utan helgflytt: lagen säger samma dag. Kanal och format saknas
-// (L27-01), så ingen Ediel-sändning sker och ingen Z-kod (inte Z08H) väljs; läget är
-// manuell enligt Svk37 (manuell rutin med kvitto och tidsstämpel).
+// samma dag (Stockholm), utan helgflytt: lagen säger samma dag. Hävning anmäls med Z08H (SV.07, NY.47).
+// Annan uppsägning anmäls skriftligt med kvitto och tidsstämpel; därför är läget manuell.
 import { defineRule } from '../defineRule'
 
 export default defineRule({

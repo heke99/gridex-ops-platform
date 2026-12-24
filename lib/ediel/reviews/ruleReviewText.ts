@@ -1,6 +1,8 @@
 // Visningstexter för regelprövningarna. Bara text; ingen regel avgörs här.
+import { SWITCH_T24_LABEL, SWITCH_T24_REVIEW_RESULTS } from '@/lib/ediel/operations/switchT24Text'
+
 export const RULE_REVIEW_LABELS: Readonly<Record<string, string>> = {
-  T25: 'Z04L inom 24 timmar från mottagen Z03L', T05: 'Besked senast tredje dagen efter mottagen anmälan', KQ7: 'APERAK inom 30 minuter',
+  T24: SWITCH_T24_LABEL, T25: 'Z04L inom 24 timmar från mottagen Z03L', T05: 'Besked senast tredje dagen efter mottagen anmälan', KQ7: 'APERAK inom 30 minuter',
   'B.Q20': 'Uppdrag från elproducent', J13: 'Löptid för eget systemcertifikat', J12: 'Mätföreskriften EIFS 2025:1 efter årsskiftet', 'Sak.S07': 'Energidelning med start före anmälan',
   M01: 'Mätvärden för produktion senast kl. 09.00 nästa dag', M02: 'Mätvärden för uttag senast kl. 09.00 nästa dag',
   M03: 'Månadsvärde senast femte vardagen', M04: 'Saknat värde rapporterat inom en vardag', M05: 'Slutvärde efter preliminärt värde',
@@ -9,15 +11,16 @@ export const RULE_REVIEW_LABELS: Readonly<Record<string, string>> = {
   'NY.44': 'Återtaget avslut av tillstånd (Z15C)',
 }
 /** Rubrik för ett ämne som skiljer sig från regelns vanliga. */
-export const RULE_REVIEW_SUBJECT_LABELS: Readonly<Record<string, string>> = { permission_ending: 'Avslut av tillstånd (Z15)' }
+export const RULE_REVIEW_SUBJECT_LABELS: Readonly<Record<string, string>> = { permission_ending: 'Avslut av tillstånd (Z15)', held_reply: 'Svar till nätföretaget saknas' }
 
 /** Varför prövningen behöver en person. Okända koder visas aldrig. */
 export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
+  ...SWITCH_T24_REVIEW_RESULTS,
   regulation_recheck_due: 'Enligt Ei gäller föreskriften oförändrad när föreskriftsrätten övergår den 1 januari 2027. Kontrollera hos Ei om den har ändrats och registrera kontrollen. Mätreglerna gäller under tiden.',
   regulation_not_proven: 'Det är inte styrkt att föreskriften gäller oförändrad. Mätperioder från och med den 1 januari 2027 bedöms inte förrän en ny kontroll är registrerad.', regulation_rechecked: 'Föreskriften är kontrollerad hos Ei och gäller oförändrad.',
   regulation_source_held: 'Fristen bedöms inte eftersom det inte är styrkt att EIFS 2025:1 gäller oförändrad. Se prövningen av föreskriften.',
   missing: 'Uppgiften har inte kommit.', certificate_issue_not_proven: 'Utfärdandet är inte registrerat. Certifikatets egna giltighetsdatum gäller.',
-  certificate_issue_not_consistent: 'Utfärdandet stämmer inte med certifikatets giltighet. Kontrollera uppgiften med utfärdaren.', certificate_lifetime_reviewed: 'Löptiden är prövad mot utfärdandet. Certifikatets egna giltighetsdatum gäller.', earlier_start_question: 'Den begärda starten ligger före anmälan. Invänta ett uttryckligt besked. Datumet ändras inte och begäran skickas inte.', late: 'Uppgiften kom efter fristen.', settlement_method_not_proven: 'Avräknings- och mätmetoden är inte styrkt i nätföretagets underlag. Kontrollera anläggningens uppgifter.',
+  certificate_issue_not_consistent: 'Utfärdandet stämmer inte med certifikatets giltighet. Kontrollera uppgiften med utfärdaren.', certificate_lifetime_reviewed: 'Löptiden är prövad mot utfärdandet. Certifikatets egna giltighetsdatum gäller.', earlier_start_question: 'Den begärda starten är för tidig för energidelning. Den får ligga högst tre år bakåt och varken före nätavtalets start eller före den 1 januari 2027. Datumet ändras inte och begäran skickas inte.', start_within_window: 'Den begärda starten är tillåten. Frågan är avslutad.', late: 'Uppgiften kom efter fristen.', settlement_method_not_proven: 'Avräknings- och mätmetoden är inte styrkt i nätföretagets underlag. Kontrollera anläggningens uppgifter.',
   scope_not_proven: 'Parter eller anläggning är inte styrkta.', visit_and_fuse_missing: 'Fråga nätföretaget om ett felavhjälpande besök krävdes och vilken huvudsäkring som gällde.',
   availability_not_proven: 'Det framgår inte när värdet blev tillgängligt.', calendar_incomplete: 'Seriens rapportkalender är inte fullständig.',
   reading_off_cycle: 'Avläsningen gjordes utanför månadsskiftet.', reading_disconnected: 'Anläggningen var frånkopplad.', start_kind_not_proven: 'Det framgår inte om leveransen övertogs eller påbörjades.',
@@ -44,6 +47,25 @@ export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
   z15_own_termination_rejected: 'Nätföretaget har avslutat med orsaken att tillståndet är uppsagt (B80), men har avvisat vår uppsägning för anläggningen. Avslutet är registrerat. Fråga nätföretaget varför tillståndet avslutades.',
   z15_own_termination_later: 'Nätföretaget har avslutat med orsaken att tillståndet är uppsagt (B80), men vår uppsägning för anläggningen skickades först efter att avslutet kom in. Avslutet är registrerat. Fråga nätföretaget varför tillståndet avslutades.',
   z15_not_checked: 'Nätföretaget har avslutat, men det gick inte att kontrollera avslutet mot det vi har skickat. Avslutet är registrerat för anläggningen. Kontrollera uppgifterna mot våra egna meddelanden och fråga nätföretaget om något inte stämmer.',
+  held_z15_answered: 'Nätföretaget har avslutat, men avslutet stämmer inte med tillståndet hos oss. Beskedet ska besvaras som godtaget, men tillståndet är oförändrat för anläggningen. Kontrollera uppgifterna med nätföretaget.',
+  held_reply_unanswered: 'Nätföretagets besked är inte besvarat, eftersom det inte kan kopplas säkert till det vi har registrerat. Inget är ändrat för anläggningen. Kontrollera uppgifterna och svara nätföretaget inom tiden ovan.',
+}
+
+const HELD_REPLY_DEVIATIONS: Readonly<Record<string, string>> = {
+  caseReference: 'ärendereferensen finns inte hos oss', permissionId: 'tillståndets id saknas eller finns inte hos oss', meteringPoint: 'anläggningen finns inte hos oss',
+  meteringPointWithoutPermission: 'anläggningen ingår inte i något tillstånd eller någon begäran hos oss',
+  combination: 'uppgifterna finns hos oss men hör inte ihop', customer: 'kunden saknas eller är en annan än hos oss', permissionType: 'typen av tillstånd är en annan än i vår begäran',
+  status: 'statusen är okänd eller passar inte beskedet', endReason: 'orsaken till avslutet är okänd', endDate: 'slutdatumet saknas eller är fel', period: 'perioden saknas eller är fel',
+  decided: 'ärendet är redan avgjort hos oss', purpose: 'ändamålet är ett annat än i vår begäran', gridArea: 'nätområdet är ett annat än i den bekräftade leveransen',
+  gridOwner: 'nätföretaget är ett annat än det som bekräftade leveransen', supply: 'ingen leverans finns att avsluta för anläggningen',
+  supplyEnded: 'leveransen är redan avslutad eller har redan ett leveransslut', supplyUnconfirmed: 'leveransen finns men nätföretagets bekräftelse saknas hos oss',
+}
+/** Vad som inte stämmer i ett obesvarat besked. Okända koder visas aldrig. */
+export function heldReplyFacts(refs: Record<string, unknown> | null): string | null {
+  const facts = (Array.isArray(refs?.deviations) ? refs.deviations : []).map(code => HELD_REPLY_DEVIATIONS[String(code)]).filter(Boolean)
+  const message = typeof refs?.messageCode === 'string' && /^Z(05|14|15)$/.test(refs.messageCode) ? `${refs.messageCode}: ` : ''
+  const found = facts.length ? facts.join(', ') : 'det gick inte att avgöra automatiskt vad som inte stämmer'
+  return `${message}${found}.${refs?.rejectionWaits === true ? ' Meddelandet gäller också en anläggning som ska avvisas. Därför är inget svar skickat för någon anläggning i meddelandet.' : ''}`
 }
 
 export const RULE_REVIEW_STATUS_LABELS: Readonly<Record<string, string>> = {

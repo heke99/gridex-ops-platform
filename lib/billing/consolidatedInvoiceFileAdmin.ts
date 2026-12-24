@@ -38,7 +38,7 @@ export async function createConsolidatedInvoiceNeutralFileForAdmin(invoiceId: un
 
 type ArchivedFileRead =
   | { kind: 'ready'; bodyBase64: string; sha256: string }
-  | { kind: 'denied' | 'company_required' | 'missing' | 'tombstoned' | 'unavailable' | 'invalid' | 'restricted' | 'handler_required' }
+  | { kind: 'denied' | 'company_required' | 'missing' | 'tombstoned' | 'unavailable' | 'invalid' | 'restricted' | 'corrected' | 'handler_required' }
 
 export async function readConsolidatedInvoiceNeutralFileForAdmin(id: string): Promise<ArchivedFileRead> {
   const actor = await requireAdminPageKeyAccess('billing.workspace')
@@ -59,6 +59,7 @@ export async function readConsolidatedInvoiceNeutralFileForAdmin(id: string): Pr
   if (error?.code === '42501') return { kind: 'denied' }
   if (error?.code === '23514') {
     if (error.message === 'finance_copy_retention_tombstoned') return { kind: 'tombstoned' }
+    if (error.message === 'billing_source_correction_required') return { kind: 'corrected' }
     if (error.message === 'invoice_group_file_receipt_invalid' || error.message === 'invoice_group_file_source_invalid') {
       return { kind: 'invalid' }
     }

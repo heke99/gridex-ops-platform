@@ -8,6 +8,9 @@ import { readProdatRecoveryWorkspace,type RecoveryRecord } from '@/lib/ediel/rec
 
 export type RecoveryActionState = { status: 'idle' | 'read' | 'prepared' | 'queued' | 'existing' | 'held' | 'unavailable'; message: string; record?: RecoveryRecord; operationId?: string }
 
+/** Databasens svar när kunduppgifterna i en omsändning inte är de som gäller nu: när den förbereds, och när ett sparat utkast köas. */
+const SOURCE_CHANGED=['customer_masterdata_recovery_current_source_changed','customer_masterdata_current_source_changed','customer_masterdata_prepared_source_changed','customer_masterdata_consumed_original_copy_tombstoned']
+
 function only(form: FormData, keys: string[]) {
   for (const key of form.keys()) if (!keys.includes(key) && !key.startsWith('$ACTION_')) throw Error('recovery_form_field_invalid')
   for (const key of keys) if (form.getAll(key).length > 1) throw Error('recovery_form_field_duplicate')
@@ -48,7 +51,10 @@ export async function prodatRecoveryAction(_state: RecoveryActionState, form: Fo
     revalidatePath('/admin/ediel/prodat-recovery');revalidatePath('/admin/ediel/messages');revalidatePath('/admin/ediel/outbox')
     const record=await readRecord(companyId,actor.userId,result.messageId)
     return {status:result.status,message:result.status==='prepared'?'Rättelsen är sparad som eget utkast. En behörig avsändare kan därefter köa den.':result.status==='existing'?'Den tidigare beständiga rättelsen är återläst.':'Den beständiga leveransavsikten är köad. Leveransstatus följs separat.',operationId:result.operationId,record}
-  } catch {
+  } catch (error) {
+    // Databasen stoppar en omsändning som skulle bära uppgifter som inte längre gäller. Inget är sparat eller köat då.
+    if (!persistedMessageId && typeof error==='object' && error!==null && 'message' in error && SOURCE_CHANGED.includes(String(error.message)))
+      return {status:'held',message:'Kundens uppgifter har ändrats eller slutat gälla sedan originalet skickades. Omsändningen är därför stoppad, och inget nytt har skickats.'}
     return {status:'unavailable',message:persistedMessageId?'Åtgärden har ett beständigt meddelande, men aktuell återläsning kunde inte verifieras. Återläs meddelandet när läsbehörigheten är tillgänglig.':'Åtgärden kunde inte verifieras. Kontrollera aktuell behörighet, valt original, faktiskt ACK eller transportförsök och rättelsens innehåll.'}
   }
 }

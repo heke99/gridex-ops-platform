@@ -1,9 +1,11 @@
 // masterplan: SC-014
+// r4456: GR.08, GR.20
 // Ordinary SC014 qualification. Actual current admission
 // prospective custody and technical-source functions execute in WASM
 // PostgreSQL. The finite DB/permission/MIME ports do not establish native
 // full-trigger/RLS/FK, mailbox credentials, legal mandate, SMTP or SEND authority.
 import { readFileSync } from 'node:fs'
+import { z02ReadingSql } from './helpers/z02ReadingSql'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EdielMailboxRow } from '@/lib/inbound-mail/edielMailboxPoller.part-1'
@@ -224,6 +226,10 @@ async function installUnattributedTechnicalIntake() {
   }
   if (!intakeMigrationSql.trim()) throw Error('Forward technical intake migration is not implemented')
   await db.exec(intakeMigrationSql)
+  await db.exec(definition('TABLE', 'gridex_unattributed_intake.wrong_recipient_erasures ('))
+  await db.exec(definition('FUNCTION', 'gridex_unattributed_intake.is_wrong_recipient_erasure_v1('))
+  // The current reply basis asks this reader whether the source was answered before its erasure.
+  await db.exec(definition('FUNCTION', 'gridex_unattributed_intake.answered_before_erasure_v1('))
   // Current IMP05 custody is prospective: install its actual capture function
   // and triggers after intake, without scanning or attesting older raw mail.
   for (const match of schema.matchAll(/ALTER TABLE ONLY gridex_ediel_inbound_receptions\.technical_mailbox_births\n[\s\S]*?;/g)) await db.exec(match[0])
@@ -276,6 +282,7 @@ $$;`)
     'gridex_ediel_wire_namespace.legacy_ledger', 'gridex_ediel_wire_namespace.legacy_sources', 'gridex_ediel_wire_namespace.legacy_keys']) {
     for (const match of schema.matchAll(new RegExp(`ALTER TABLE ONLY ${table.replaceAll('.', '\\.') }\\n[\\s\\S]*?;`, 'g'))) if (/ADD CONSTRAINT .* (PRIMARY KEY|UNIQUE) \(/.test(match[0])) await db.exec(match[0])
   }
+  await db.exec(z02ReadingSql(schema))
   for (const name of [...locks, 'gridex_prodat_object_batch.require_service_v1', 'gridex_ack_authority.wire_v1', 'gridex_ediel_duplicate_responses.is_duplicate_ack_v1', 'gridex_ediel_duplicate_responses.allows_message_v1',
     'gridex_ediel_technical_ack.retained_source_v1', 'gridex_ediel_technical_ack.require_contrl_v1', 'gridex_ack_authority.read_outbound_originals_v1', 'gridex_ediel_common_header.require_ack_v1', 'gridex_ediel_source_rules.require_v1',
     'gridex_ediel_duplicate_responses.require_business_read_actor_v1', 'gridex_ediel_duplicate_responses.require_business_binding_v1', 'gridex_ediel_duplicate_responses.require_business_creation_outcome_v1',
@@ -356,7 +363,9 @@ beforeEach(async () => {
     'gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.source_bindings', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions']) await db.exec(definition('TABLE', `${table} (`))
   await db.exec(definition('TABLE', 'gridex_ediel_retention.blob_tombstones ('))
   await db.exec(definition('FUNCTION', 'gridex_ediel_retention.public_content_v1('))
-  await db.exec(definition('FUNCTION', 'public.ediel_is_qualified_retention_transition_v1('))
+  // 20261227300000 (1.8): the retention check also accepts an erasure receipt from the private intake schema, which the intake migration
+  // creates later. Keep the exact captured body; its real receipt reader and table follow directly after that migration.
+  await db.exec(`set check_function_bodies=off;${definition('FUNCTION', 'public.ediel_is_qualified_retention_transition_v1(')};reset check_function_bodies`)
   for (const name of ['gridex_utilts_binding.wire_tokens_v1(', 'gridex_ediel_technical_ack.envelope(', 'gridex_ediel_technical_ack.capture_source(',
     'gridex_ediel_technical_ack.read_endpoint_v1(', 'gridex_ediel_technical_ack.require_actor_v1(', 'public.ediel_read_technical_source_endpoint_v2(',
     'public.gridex_validate_ediel_message_contract(', 'gridex_ediel_technical_ack.record_syntax_v1(',
@@ -495,6 +504,7 @@ describe('SC014 actual intake/admission qualification', () => {
   it('persists a fresh actual kernel CONTRL through current atomic SQL and requalifies its immutable custody with WRITE-only PREPARE authority', async () => {
     const basis = await captureKnownSyntax()
     await installCurrentAtomicCustody()
+    await installUnattributedTechnicalIntake()
     const source = (await rows('public.ediel_messages'))[0] as unknown as EdielMessageRow
     const beforeSource = structuredClone(source), beforeGuide = await rows('gridex_ediel_ack_guide.source_bindings'), beforeBusiness = structuredClone(port.business)
     const domainTables = ['customers', 'customer_sites', 'metering_points', 'customer_contracts', 'metering_permissions']

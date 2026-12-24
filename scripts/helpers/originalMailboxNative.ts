@@ -18,6 +18,8 @@ export type OriginalMailboxNativeInput = {
 }
 export type OriginalMailboxNative = {
   mailboxId: string
+  /** False when the company's existing mailbox was used and no mailbox row was added. */
+  mailboxCreated: boolean
   environment: OriginalMailboxNativeInput['environment']
   inboundEmailMessageId: string
   parseResultId: string
@@ -38,7 +40,7 @@ export async function seedOriginalMailboxNative(sql: Sql, literal: Literal, inpu
   const existing = input.reuseCompanyMailbox
     ? sql<string[]>(`SELECT coalesce(jsonb_agg(id), '[]'::jsonb) FROM public.ediel_mailboxes
         WHERE company_id=${literal(input.companyId)} AND environment=${literal(input.environment)}
-          AND is_active AND NOT is_shared_platform_mailbox AND lower(email_address)=lower(${literal(input.smtpFrom)})`)
+          AND is_active AND NOT is_shared_platform_mailbox AND lower(email_address)=lower(${literal(input.smtpFrom)});`)
     : []
   if (existing.length > 1) throw new Error('native_ambiguous_company_mailbox')
   const mailboxId = existing[0] ?? randomUUID(), inboundEmailMessageId = randomUUID()
@@ -51,7 +53,7 @@ export async function seedOriginalMailboxNative(sql: Sql, literal: Literal, inpu
     INSERT INTO public.inbound_email_messages(id,company_id,environment,mailbox_id,internet_message_id,received_at,from_address,to_address,raw_email,raw_edifact_payload,body_text,processing_status,match_status)
     VALUES(${literal(inboundEmailMessageId)},${literal(input.companyId)},${literal(input.environment)},${literal(mailboxId)},${literal(`${inboundEmailMessageId}@example.invalid`)},${literal(receivedAt)}::timestamptz,${literal(senderEmail)},${literal(input.smtpFrom)},${literal(rawEmail)},${literal(input.raw)},${literal(input.raw)},'received','not_checked');`)
   const parseResultId = await createParseResult({ inboundEmailMessageId, companyId: input.companyId, parsed })
-  return { mailboxId, environment: input.environment, inboundEmailMessageId, parseResultId, parsed, sourcePayloadHash: createHash('sha256').update(input.raw, 'utf8').digest('hex') }
+  return { mailboxId, mailboxCreated: !existing.length, environment: input.environment, inboundEmailMessageId, parseResultId, parsed, sourcePayloadHash: createHash('sha256').update(input.raw, 'utf8').digest('hex') }
 }
 
 /** Actual canonical SEND-authorized production RPC; no private receipts or extra grants.

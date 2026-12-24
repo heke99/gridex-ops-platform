@@ -77,6 +77,11 @@ try {
       SELECT CASE WHEN allowed THEN jsonb_build_object('status','authorized','requestDay',current_date,'scope','{}'::jsonb,'proof',jsonb_build_object('scopeBasisVersion',1))
         ELSE jsonb_build_object('status','held','missing',ARRAY['finite_current_ESCO_source_evidence_missing']) END FROM public.current_timing_source_fixture$$;
     CREATE FUNCTION gridex_service_permission.resolve_before_request_timing_v1(uuid,uuid,uuid,bigint,uuid) RETURNS jsonb LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'unexpected_retained_resolver_entry';END$$;`)
+  // 20261230600000: the coordinator and resolver ask the real energy sharing gate first. No assignment here is linked to a sharing case.
+  await db.exec(table('public.energy_sharing_service_links'))
+  await db.exec('SET check_function_bodies=off')
+  for (const name of ['requested_v1', 'request_state_v1', 'request_gate_v1']) await db.exec(definition(`public.gridex_energy_sharing_${name}`))
+  await db.exec('RESET check_function_bodies')
   for (const name of owners) {
     const sql = definition(name)
     await db.exec(sql)

@@ -9,7 +9,7 @@ import {validateCanonicalAckGuide} from '@/lib/ediel/rulebook/ackGuidePolicy'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import type {RulebookValidationInput,RulebookValidationResult} from '@/lib/ediel/rulebook/validator'
 
-/** Extension for independently source-owned negative311/223 only. The legacy
+/** Extension for independently source-owned negative 311/223 and wrong recipient 208 (SV.11) only. The legacy
  * field202 validator keeps its existing guide and scope checks unchanged. */
 export function qualifyAssignedProdatHeaderNegativeAck(input:RulebookValidationInput,result:RulebookValidationResult,
  supplied:ProdatCommonHeaderRejectionEvidence|null):RulebookValidationResult|null{
@@ -17,12 +17,12 @@ export function qualifyAssignedProdatHeaderNegativeAck(input:RulebookValidationI
  if(!field||field.fieldCode==='202')return null
  const unavailable=()=>({...result,ok:false,blocking:true,rulePackSnapshot:null,issues:[...result.issues,{
   severity:'error' as const,blocking:true,code:'CANONICAL_COMMON_HEADER_NEGATIVE_SCOPE_INVALID',title:'Negativ nationell originalomfattning avviker',
-  description:'Negativ311/223 kräver sitt privata faktiska original, frysta P-anvisning och exakta fysiska fel.'}]})
+  description:'Negativ 311/223/208 kräver sitt privata faktiska original, frysta P-anvisning och exakta fysiska fel.'}]})
  const evidence=supplied?prodatCommonHeaderRejectionQualification({evidence:supplied,companyId:input.companyId??'',environment:supplied.environment}):null
  if(!evidence||input.environment!==evidence.environment||input.direction!=='outbound'||input.mode!=='send'||result.family!=='APERAK'
-  ||!input.rawPayload||!result.parsed||field.fieldCode!=='223'&&field.ercCode!=='41')return unavailable()
+  ||!input.rawPayload||!result.parsed||(field.fieldCode==='208'?evidence.basis!=='legal_receiver_unknown':field.fieldCode!=='223'&&field.ercCode!=='41'))return unavailable()
  const source=commonHeaderOriginalSource(evidence)
- if(!source?.raw_payload||source.company_id!==evidence.companyId)return unavailable()
+ if(!source?.raw_payload||source.company_id!==(field.fieldCode==='208'?null:evidence.companyId))return unavailable()
  const referenceDate=stockholmBusinessDate(new Date(evidence.sourceReceivedAt))
  const template=resolveCanonicalEdielPolicy({family:'APERAK',messageCode:'APERAK',direction:'outbound',
   referenceDate,associationAssignedCode:evidence.guide.associationAssignedCode,

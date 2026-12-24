@@ -22,7 +22,11 @@ vi.mock('@/lib/ediel/intent/intentEngine', () => ({ createEdielMessageIntent: po
 vi.mock('@/lib/cis/db', () => ({ createOutboundRequest: ports.createRequest }))
 vi.mock('@/lib/ediel/flows/shared', () => ({ finalizeOutboundDraft: ports.finalize, queuePreparedEdielMessage: ports.queue }))
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: vi.fn(() => { throw Error('unexpected retained-message read') }) }))
-vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: vi.fn(() => { throw Error('unexpected tenant mutation') }) }))
+// Reads go through the real company filter. A write is still unexpected.
+vi.mock('@/lib/supabase/tenantDb', async original => {
+  const { tenantDb } = await original<typeof import('@/lib/supabase/tenantDb')>(), mutation = () => { throw Error('unexpected tenant mutation') }
+  return { tenantDb: (companyId: string) => ({ from: (table: string) => ({ select: tenantDb(companyId).from(table).select, insert: mutation, update: mutation, upsert: mutation, delete: mutation }) }) }
+})
 
 import { prepareAndQueueServicePermissionZ13 } from '@/lib/ediel/flows/prodatServicePermission'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
@@ -70,7 +74,7 @@ beforeEach(() => {
     throw Error('unexpected authority RPC: ' + name)
   })
   ports.from.mockImplementation((table: string) => {
-    if (table === 'metering_permissions') return emptyQuery()
+    if (table === 'metering_permissions' || table === 'ediel_assignment_permission_links') return emptyQuery()
     if (table !== 'outbound_requests') throw Error('unexpected table access: ' + table)
     const query = { select: vi.fn(), eq: vi.fn(), contains: vi.fn(), order: vi.fn(), limit: vi.fn() }
     for (const key of ['select', 'eq', 'contains', 'order'] as const) query[key].mockReturnValue(query)
