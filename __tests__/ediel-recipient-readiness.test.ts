@@ -209,6 +209,13 @@ describe('UTILTS readiness with the certificate registered as PRODAT', () => {
   it('is ready', async () => {
     expect(await utilts()).toMatchObject({ ready: true, blockers: [], evidence: { certificate: { id: 'recipient' } } })
   })
+  it('a route without a business code uses its message code, also against a certificate for one code', async () => {
+    for (const [message_code, ready] of [['E66', true], ['E31', false]] as const) {
+      const profile = arrange('explicit', { business_code: null, message_family: 'UTILTS', message_type: 'E66', owner_subaddress: null })
+      Object.assign(profile, { message_family: 'UTILTS', message_code, business_code: null, receiver_message_subaddress: null })
+      expect((await evaluate(false)).ready).toBe(ready)
+    }
+  })
   it.each([['of another company', { company_id: otherCompanyId }], ['limited to one PRODAT code', { message_type: 'Z01' }], ['for another subaddress', { owner_subaddress: 'OTHER' }], ['of another receiver', { owner_ediel_id: '99999' }]])(
     'is held with a certificate %s', async (_name, changes) => { expect((await utilts(changes)).ready).toBe(false) })
 })

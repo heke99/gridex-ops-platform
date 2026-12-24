@@ -30,12 +30,15 @@ afterAll(async () => { for (const db of Object.values(databases)) await db.close
 
 const OWN = "n.nspname !~ '^(pg_|information_schema)'"
 const STATE = {
-  funktioner: `select p.oid::regprocedure::text as name, pg_get_functiondef(p.oid) as body, (select array_agg(a::text order by a::text) from unnest(p.proacl) a) as acl
+  funktioner: `select p.oid::regprocedure::text as name, p.proowner::regrole::text as owner, pg_get_functiondef(p.oid) as body, (select array_agg(a::text order by a::text) from unnest(p.proacl) a) as acl
     from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.prokind='f' and ${OWN} order by 1`,
-  tabeller: `select c.oid::regclass::text as name, c.relrowsecurity, c.relforcerowsecurity, (select array_agg(a::text order by a::text) from unnest(c.relacl) a) as acl,
-    (select array_agg(format('%s %s %s %s',a.attname,format_type(a.atttypid,a.atttypmod),a.attnotnull,pg_get_expr(d.adbin,d.adrelid)) order by a.attname)
+  tabeller: `select c.oid::regclass::text as name, c.relowner::regrole::text as owner, c.relrowsecurity, c.relforcerowsecurity, (select array_agg(a::text order by a::text) from unnest(c.relacl) a) as acl,
+    (select array_agg(format('%s %s %s %s %s',a.attname,(select array_agg(g::text order by g::text) from unnest(a.attacl) g),format_type(a.atttypid,a.atttypmod),a.attnotnull,pg_get_expr(d.adbin,d.adrelid)) order by a.attname)
      from pg_attribute a left join pg_attrdef d on d.adrelid=a.attrelid and d.adnum=a.attnum where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped) as columns
-    from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','p','v','m') and ${OWN} order by 1`,
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','p','v','m','S') and ${OWN} order by 1`,
+  scheman: `select nspname, nspowner::regrole::text as owner, (select array_agg(a::text order by a::text) from unnest(nspacl) a) as acl from pg_namespace n where ${OWN} order by 1`,
+  radantal: `select c.oid::regclass::text as name, (xpath('/row/n/text()', query_to_xml(format('select count(*) n from %s', c.oid::regclass), false, true, '')))[1]::text as rows
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','p') and ${OWN} order by 1`,
   villkor: `select conrelid::regclass::text as name, conname, pg_get_constraintdef(c.oid) as body from pg_constraint c join pg_namespace n on n.oid=c.connamespace where ${OWN} order by 1,2,3`,
   index: `select indexdef from pg_indexes where schemaname !~ '^(pg_|information_schema)' order by 1`,
   vyer: `select c.oid::regclass::text as name, pg_get_viewdef(c.oid) as body from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('v','m') and ${OWN} order by 1`,

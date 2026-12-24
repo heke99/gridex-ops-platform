@@ -1,15 +1,17 @@
 // r4456: TR.12, TR.15
 // En post som väntar får inte stoppa kön. Hela schemat med riktig hämtning och riktiga triggrar.
+import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
-import { applyForwardMigration } from './helpers/forwardMigration'
 import { prepareServiceRole } from './helpers/pgliteServiceClient'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = id(1), B = id(2), waiting = id(100)
 let db: PGlite
-const MIGRATION = '20261228900000_ediel_outbox_claim_skips_waiting_items'
+// Schemat före ändringen, så att provet gäller även när en senare fångst innehåller den.
+const BEFORE = '2b32d0b18'
+const migrate = () => db.exec(readFileSync('supabase/migrations/20261228900000_ediel_outbox_claim_skips_waiting_items.sql', 'utf8'))
 const seed = (sql: string) => db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin;`)
 const item = (n: number, company: string, priority: number, family: string) => `insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,rule_profile_version_id,rule_pack_checksum) values('${id(n + 1000)}','${company}','production','outbound','edifact','${family}','${family === 'PRODAT' ? 'Z03' : family}','queued','synthetic','${id(7)}','synthetic');
   insert into ediel_outbox(id,company_id,ediel_message_id,status,priority,lock_key,message_family,environment) values('${id(n)}','${company}','${id(n + 1000)}','queued',${priority},'k${n}','${family}','production');`
@@ -20,7 +22,7 @@ const claim = async (limit = 1) => db.transaction(async tx => {
 })
 const claimed = async (limit?: number) => JSON.stringify(await claim(limit)).match(/"id":\s*"[0-9a-f-]+"/g)?.map(text => text.slice(-37, -1)) ?? []
 
-beforeAll(async () => { db = await createFullCanonicalDatabase(); await prepareServiceRole(db) }, 180_000)
+beforeAll(async () => { db = await createFullCanonicalDatabase(BEFORE); await prepareServiceRole(db) }, 180_000)
 afterAll(async () => { await db?.close() })
 beforeEach(async () => {
   await seed(`delete from ediel_smtp_throttle_waits; delete from ediel_outbox; delete from ediel_messages; delete from companies; insert into companies(id,name,status) values('${A}','Bolag A','active'),('${B}','Bolag B','active');
@@ -30,7 +32,7 @@ beforeEach(async () => {
 it('före ändringen stoppar en väntande post hela kön, också för andra bolag', async () => {
   await wait('15 minutes')
   expect(await claimed()).toEqual([])
-  await applyForwardMigration(db, MIGRATION)
+  await migrate()
 })
 it('en väntande post hoppas över, och nästa bolags post hämtas', async () => {
   await wait('15 minutes')
@@ -47,5 +49,5 @@ it('hjälpfunktionen svarar inte en inloggad användare', async () => {
   expect([await answer('authenticated'), await answer('service_role')]).toEqual([false, true])
 })
 it('körs inte mot en annan version av hämtningen', async () => {
-  await expect(applyForwardMigration(db, MIGRATION)).rejects.toThrow(/ediel_outbox_claim_prerequisite_changed/)
+  await expect(migrate()).rejects.toThrow(/ediel_outbox_claim_prerequisite_changed/)
 })

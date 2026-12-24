@@ -194,9 +194,10 @@ describe('SV.03 larm när ingen ny spärrlista finns', () => {
     expect(await can('service_role')).toEqual(['public.gridex_ops_alarm_mail_queue_v1()'])
   })
   it('migreringen stannar med ett tydligt fel och ändrar inget när uppsägningens larmlager saknas', async () => {
-    const db = await createFullCanonicalDatabase()
+    // Schemat före bytets och uppsägningens larm. Senare fångster innehåller redan båda.
+    const db = await createFullCanonicalDatabase('2b32d0b18')
     try {
-      for (const file of OLDER_ALARMS.slice(0, 4)) await applyForwardMigration(db, file)
+      await db.exec(readFileSync(`supabase/migrations/${OLDER_ALARMS[3]}.sql`, 'utf8'))
       await expect(db.exec(`begin;${readFileSync(`supabase/migrations/${MIGRATION}.sql`, 'utf8')}`)).rejects.toThrow('ediel_crl_overdue_alarm_requires_20261227100000')
       await db.exec('rollback')
       expect((await db.query(`select to_regprocedure('public.gridex_ops_alarm_mail_queue_base_v1()') base, to_regprocedure('public.gridex_ops_alarm_mail_queue_v1()') is not null queue`)).rows).toEqual([{ base: null, queue: true }])
