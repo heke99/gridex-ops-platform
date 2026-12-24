@@ -73,6 +73,12 @@ export function validateProdatOptionalInstallationPolicy(
       || address.slice(0, 3).some(value => value.length > 35) || address.slice(3).some(value => value.trim())) {
       fail('INSTALLATION_GROUP', 'PRODAT_DEPENDENT_OPTIONAL_INSTALLATION_FORMAT_INVALID', 'avkodade identitets- eller adresskomponenter överskrider källtabellens gränser')
     }
+    // A dependent installation postcode is a single component. Do not
+    // take a missing one from a different party or a neighbouring LIN.
+    const postcode = segmentComposite(token, 8, una)
+    if (ruleFor('235')?.requirement === 'dependent' && postcode.some(value => /\s/u.test(value))) {
+      fail('235', 'PRODAT_DEPENDENT_OPTIONAL_INSTALLATION_FORMAT_INVALID', 'Postnumret innehåller blanksteg')
+    }
     if (prodatPartySyntaxIssues([token], una).length) {
       fail('INSTALLATION_GROUP', 'PRODAT_DEPENDENT_OPTIONAL_INSTALLATION_FORMAT_INVALID', 'vald IT innehåller tomma obligatoriska, ogiltiga eller oanvända komponenter')
     }

@@ -229,7 +229,7 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     expect(await rows('select status from customer_supply_periods where id=$1', [periods[0].id])).toEqual([{ status: 'active' }])
     return periods[0].id
   }
-  async function moveOut(a: Account, period: string) {
+  async function moveOut(a: Account, period: string, waitForMarketEnd?: () => Promise<void>) {
     const { c } = a
     const endRef = 'END' + a.point.slice(-4)
     const raw = EdifactEnvelopeCodec.encode({
@@ -245,6 +245,12 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     const source = await receive(stack.db(), c, raw, 'Z05')
     await processInboundEdielMessage({ actorUserId: c.actor, edielMessageId: source })
     await advanceSupplyMarketDeadlines({ actorUserId: c.actor, companyId: c.id, limit: 10 })
+    if (waitForMarketEnd) {
+      expect(await rows('select status,source_end_message_id from customer_supply_periods where company_id=$1 and id=$2', [c.id, period]))
+        .toEqual([{ status: 'ending', source_end_message_id: source }])
+      await waitForMarketEnd()
+      await advanceSupplyMarketDeadlines({ actorUserId: c.actor, companyId: c.id, limit: 10 })
+    }
     expect(await rows('select status,source_end_message_id from customer_supply_periods where company_id=$1 and id=$2', [c.id, period]),
       JSON.stringify(await rows('select message,payload from ediel_message_events where ediel_message_id=$1 order by created_at desc limit 2', [source]))).toEqual([{ status: 'ended', source_end_message_id: source }])
   }
