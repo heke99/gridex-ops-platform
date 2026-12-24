@@ -45,6 +45,7 @@ import { resolveCanonicalTenantEdielIdentity } from '@/lib/ediel/tenant/tenantEd
 import { getCustomerExportContext, requireContextCompanyId, type CustomerExportContext } from '@/lib/cis/db-shared'
 import { resolveSwedishProdatEndUserExport, prodatAddressFactsFromExportContext } from '@/lib/ediel/prodat/customerIdentity'
 import { readContractAgreementReference, readContractInvoicee } from '@/lib/ediel/production/contractInvoicee'
+import { readZ03InvoiceeChoice } from '@/lib/ediel/production/z03InvoiceeChoice'
 import { isProdatCodeSendable } from '@/lib/ediel/prodat/prodatMessageSupportRegistry'
 import {
   PRODAT_CANONICAL_PROFILES,
@@ -681,12 +682,13 @@ function buildProdatSwitchOutboundDraft(
       brpSource=brp
       const saved=portalSnapshot(input.switchRequest)
       if(!portalString(saved,'powerOfAttorneyReference'))agreementReference=await readContractAgreementReference({companyId:sourceCompanyId,customerId:input.switchRequest.customer_id,contractId})
-      // Utan ett val i ärendet är fakturamottagaren den som avtalet faktureras till. Ett sparat val rörs aldrig.
+      // Utan ett val i ärendet är fakturamottagaren den som avtalet faktureras till. Ett sparat val går före.
       if(!Object.hasOwn(saved??{},'invoicee')&&objectValue(saved?.dependentConditionFacts)?.invoiceeObjects===undefined){
         const user=resolveSwedishProdatEndUserExport({customer:sourceContext.customer as unknown as Record<string,unknown>|null,customerLifeEvent:sourceContext.customerLifeEvent,customerMasterdata:sourceContext.customerMasterdata})
         if(!user.identity.id||!user.identity.name||user.identity.agency!=='260'||user.identity.qualifier!=='SE1'&&user.identity.qualifier!=='SE2')throw new Error('prodat_customer_legal_identity_required')
         contractInvoicee=await readContractInvoicee({companyId:sourceCompanyId,customerId:input.switchRequest.customer_id,contractId,meteringPointId:basis.pointId,identityAgency:basis.identityAgency,
           endUser:{identity:{id:user.identity.id,qualifier:user.identity.qualifier,agency:'260'},nameParts:user.nameLines??[user.identity.name],streetParts:user.addressLines,postalCode:user.postalCode??'',city:user.city??'',country:user.country},
+          choice:(await readZ03InvoiceeChoice({companyId:sourceCompanyId,switchRequestId:input.switchRequest.id,contractId}))?.choice,
           site:{street:sourceContext.site.street,postalCode:sourceContext.site.postal_code,city:sourceContext.site.city,country:sourceContext.site.country}})
       }
     }

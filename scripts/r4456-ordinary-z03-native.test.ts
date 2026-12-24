@@ -9,11 +9,15 @@ const smtp = vi.hoisted(() => vi.fn())
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: smtp }) } }))
 vi.mock('server-only', () => ({}))
 const signedIn = vi.hoisted(() => ({ companyId: '', userId: '', permissions: ['communication.read', 'communication.write'] }))
+// Handläggarens klient, med databasens riktiga rader. Radskyddet för handläggarens egen roll prövas i r4456-z03-invoicee-choice.
+vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => Object.assign(Object.create((await import('@/lib/supabase/service')).supabaseService), { auth: { getUser: async () => ({ data: { user: { id: signedIn.userId } } }) } }) }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/admin/guards', async original => ({ ...await original<Record<string, unknown>>(), requireAdminActionAccess: async () => signedIn }))
 import { seedNormalSwitchNativeFixture, futureNativeSupplyDate, nativeSql as sql, literal, type NormalSwitchNativeRequestInput } from './helpers/ediel-normal-switch-native-fixture'
 import { prepareZ03WithReasonAction } from '@/app/admin/operations/switches/prepare-outbound-action'
+import { saveZ03InvoiceeAction } from '@/app/admin/operations/switches/[id]/invoicee-actions'
 import { getEdielMessageById } from '@/lib/ediel/db'
+import { prepareAndQueueSwitchCancellation } from '@/lib/ediel/flows/prodatSwitchCancellation'
 import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport'
 import { saveCustomerSite, saveElectricitySupplier } from '@/lib/masterdata/db'
 import { setOwnElectricitySupplier } from '@/lib/masterdata/selfSupplier'
@@ -78,4 +82,34 @@ it.each([
   await sendEdielMessageViaSmtp(message, { actorUserId: f.actorUserId, smtpMimeMode: 'nodemailer-attachment' })
   expect(smtp).toHaveBeenCalledOnce()
   expect((await getEdielMessageById(id))!.status).toBe('sent')
+})
+
+it('avtalet saknar faktureringsadress och någon annan betalar: handläggaren fyller i mottagaren på ärendets sida, och Z03 och återtagandet bär mottagarens eget id', async () => {
+  mail()
+  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, generatedCustomerNumber: true, requestedStartDate: futureNativeSupplyDate(20), provider: mail, createSwitchRequest: input => createCase(input, 'switch') })
+  signedIn.companyId = f.companyId; signedIn.userId = f.actorUserId
+  const form = (fields: Record<string, string>) => { const data = new FormData(); for (const [key, value] of Object.entries(fields)) data.set(key, value); return data }
+  const press = () => prepareZ03WithReasonAction(null, form({ switchRequestId: f.switchId, communicationRouteId: f.routeId, environment: 'test' }))
+  const contract = () => sql(`SELECT to_jsonb(c) FROM public.customer_contracts c WHERE id=${literal(f.contractId)} AND company_id=${literal(f.companyId)}`)
+  const before = contract()
+  expect(await press()).toEqual({ error: 'Avtalet saknar en fullständig faktureringsadress. Välj fakturaadress under "Fakturamottagare i Z03" på ärendets sida och förbered Z03 på nytt.' })
+
+  signedIn.permissions = ['communication.read', 'communication.write', 'switching.write']
+  expect(await saveZ03InvoiceeAction(null, form({ switch_request_id: f.switchId, kind: 'other', name: 'Annan Betalare AB', id_type: 'SE1', payer_id: '556036-2138', street: 'Valgatan 5', postal_code: '543 21', city: 'Valstad', country: 'SE', basis: 'Syntetiskt underlag' }))).toEqual({ saved: true })
+  const logged = vi.spyOn(console, 'error')
+  const answer = await press()
+  expect(answer, `${answer?.error} ${JSON.stringify(logged.mock.calls)}`).toBeNull()
+  logged.mockRestore()
+  expect(contract()).toEqual(before)
+
+  const parties = (raw: string | null, role: string) => (raw ?? '').split("'").filter(segment => segment.startsWith(`NAD+${role}`))
+  const message = (await getEdielMessageById(sql<string>(`SELECT to_jsonb(outbound_z03_message_id) FROM public.supplier_switch_requests WHERE id=${literal(f.switchId)}`)))!
+  const payer = ['NAD+IV+5560362138:SE1:260++Annan Betalare AB+Valgatan 5+Valstad++54321+SE']
+  expect(parties(message.raw_payload, 'IV')).toEqual(payer)
+  await sendEdielMessageViaSmtp(message, { actorUserId: f.actorUserId, smtpMimeMode: 'nodemailer-attachment' })
+  expect((await getEdielMessageById(message.id))!.status).toBe('sent')
+
+  const withdrawal = await prepareAndQueueSwitchCancellation({ companyId: f.companyId, switchRequestId: f.switchId, actorUserId: f.actorUserId, preferredRouteId: f.routeId, environment: 'test' })
+  if (!('message' in withdrawal)) throw Error(`z03c_message_required ${JSON.stringify(withdrawal)}`)
+  expect(parties(withdrawal.message.raw_payload, 'IV')).toEqual(payer)
 })
