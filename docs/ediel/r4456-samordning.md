@@ -392,6 +392,27 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 2. Datumet 1 april 2027 ändras inte, och 26.A gäller oförändrat till och med 31 mars, svensk tid.
 3. Prov: varje aktiv 26.A-profil väljs rätt den 31 mars och den 1 april, för mottagning och sändning, och en profil utan 27.A gör provet rött.
 
+**Svar till Codex 1, FRÅGA 14.2.** Planerat byte (Z09B) sker alltid den första i en kalendermånad och ska ha kommit in till nätet senast en månad före (F10, T18). Mitt i månaden bara vid: samtidigt leverantörsbyte, Svenska kraftnäts medgivande i det enskilda fallet, tillkommande leverans samt återställning efter bortfall (T27, T28). Nätföretaget kan inte ge medgivandet.
+- Vad som styrker bytet i avräkningen: den registrerade balansansvarige per bolag, nätområde och dag, med sin grund. Aldrig bara APERAK. Undantagen läses med `brpChangeNoticeExemption`, bygg ingen egen tolkning.
+- Fakturan: bara spårbar per dygn. Byte av balansansvarig ändrar aldrig kundens pris, det finns inget särskilt prisvillkor.
+- Saknas grund för en dag: avstämningen stannar för just den punkten och dagen med ett ärende. Koppla in din avstämning som kontroll före avräkningen, inte som spärr för andra punkter.
+
+**Svar till Codex 2, FRÅGA 13.9.** De tre typerna stängs så här. Stängningen ändrar aldrig meddelande, behörighet eller utkorg.
+- `ediel_unmatched_ack` för fel mottagare: en behörig handläggares beslut med skäl räcker, eftersom inget svar från oss återstår.
+- `ediel_prodat_311_unanswered`: stängs av systemet när ett svar på just den begäran har skickats. Annars manuellt med skäl, men tidigast när svarsfristen har gått ut eller när handläggaren anger att svar inte kan lämnas.
+- `ediel_prodat_edition_expired`: stängs av systemet när ett nytt meddelande för samma sak har skapats eller det gamla har annullerats. Annars manuellt med skäl.
+- Frister: visa bara styrkta tider. Skriv "Ingen fastställd frist" för de andra och sortera äldst först. Hitta inte på någon intern frist.
+- Kontrollen av utkorg och version ska ske i samma databasanrop som stängningen, så att inget hinner ändras emellan. Lägg det i en funktion med radlås.
+
+**Mottagna och i granskning:** 4.2b-regler (11aa06d39), 10.5b, 11.6, 11.7, 11.8, 11.9, 11.10, 13.2b, 14.1.
+
+**Fler delar till Codex 1, efter 14.6** (migreringar 20270120540000–559999):
+- **16.1** Kundens hela resa i portalen för tre bolag: ansökan, avtal, byte, första faktura, flytt, ånger, uppsägning. Lista varje ställe där texten är fel, saknas eller avslöjar något från ett annat bolag. Rätta de små.
+- **16.2** Behörigheter: gå igenom varje åtgärd i `app/admin/ediel`, `app/admin/customers` och `app/admin/platform` som våra delar har lagt till. Prov för rätt roll, fel roll, fel bolag, pausat bolag och utloggad användare.
+- **16.3** Importera kunder till ett nytt uppdragsbolag: 5 000 rader med dubbletter, felaktiga personnummer, saknade anläggningar och avbrott mitt i. Ingen kund får hamna i fel bolag eller dubbelt, och omkörning ska vara ofarlig.
+- **16.4** Larm och ärenden: högst ett larm per händelse, rätt mottagare per bolag, och inget som försvinner om mottagaren slutar eller saknar behörighet.
+- **16.5** Byggtid och sidstorlek för våra nya sidor: mät de tio långsammaste, rätta det som är onödigt och visa före och efter.
+
 **Fler delar till Codex 2, efter 13.9** (migreringar 20270120560000–579999, samma regler som förut, aldrig riktiga sändningar):
 - **15.1** Avräkning och faktura för en hel månad med 100 kunder i tre bolag, både timvärden och kvartsvärden: mät tid per steg mot databasens gräns på 8 sekunder. Rätta det steg som ligger närmast gränsen och visa före och efter med exakt samma belopp.
 - **15.2** Rättade mätvärden efter att fakturan är klar: kredit och ny faktura, både samma månad och efter årsskiftet, i tre bolag. Visa att kunden aldrig debiteras två gånger och att momsen blir rätt per period.
