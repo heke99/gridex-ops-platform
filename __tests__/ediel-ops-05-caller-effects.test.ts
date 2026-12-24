@@ -54,6 +54,7 @@ vi.mock('@/lib/supabase/service', () => {
     contains(key: string, value: Row) { this.filters.push(row => Object.entries(value).every(([k, v]) => (row[key] as Row | undefined)?.[k] === v)); return this }
     order() { return this }
     limit(maximum: number) { this.maximum = maximum; return this }
+    range(from: number, to: number) { if (from !== 0) throw Error('Unexpected second page'); this.maximum = to + 1; return this }
     abortSignal() { return this }
     update(value: Row) { this.operation = 'update'; this.value = value; return this }
     insert(value: Row | Row[]) { this.operation = 'insert'; this.value = value; return this }
@@ -141,6 +142,7 @@ vi.mock('@/lib/supabase/service', () => {
       if (name === 'gridex_terminalize_exhausted_customer_operation_jobs') return { data: 0, error: null }
       // The internal Z14 reminder is one set-based command; no Z13 requests exist here.
       if (name === 'gridex_ediel_z14_reminders_v1') return { data: 0, error: null }
+      if (name === 'ediel_list_file_part_mails_v1') return { data: [], error: null }
       if (name === 'gridex_z04l_watch_candidates_v1') return { data: [], error: null }
       throw Error(`Unexpected RPC ${name}`)
     })

@@ -1,10 +1,10 @@
-// r4456: NY.68, NY.41
+// r4456: NY.68, NY.41, NY.54, NY.58
 // masterplan: TEN-02
 // Bolag A och B sänder genom samma ombud, med samma id i UNB och samma brevlåda (1.16e, ägarens krav om ombud).
 // De riktiga åtgärderna och databasfunktionerna körs i PGlite mot hela schemat. Inget sänds. Varje prov körs åt båda hållen.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, outboundMessage, prepareAgentClients } from './helpers/productionActivationDatabase'
+import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, outboundMessage, prepareAgentClients, PRODAT_ROUTE } from './helpers/productionActivationDatabase'
 import { APPROVER, GRIDEX, OUTSIDER, PLATFORM_ADMIN, approve, register, uid } from './helpers/newBusinessGateDatabase'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 
@@ -210,6 +210,37 @@ describe('omedelbart före sändningen', () => {
   })
 })
 
+describe('NY.58: uppdragets slut', () => {
+  const G = { company: GRIDEX, ediel: '54321', route: PRODAT_ROUTE } as Client
+  /** Första dygnet utan uppdrag, i svensk tid. 1 betyder att i dag är sista dagen. */
+  const endsIn = (days: number) => db.exec(`update tenant_counterparty_relations set valid_to=((now() at time zone 'Europe/Stockholm')::date+${days})::timestamp at time zone 'Europe/Stockholm' where id='${A.relation}'`)
+  async function all() {
+    await register(db, GRIDEX); await approve(db, GRIDEX); await live(A, B, G)
+    // Spärren för nya affärer (NY.68) är av. Stoppet får inte bero på den.
+    expect((await db.query('select gridex_ediel_readiness.new_business_gate_enabled_v1() as v')).rows).toEqual([{ v: false }])
+    return [await business(A, 900), await business(B, 901), await business(G, 902)]
+  }
+  it('sista dagen går affärer från alla tre, och från slutdagen stoppas bara det avslutade bolagets', async () => {
+    const [a, b, g] = await all()
+    await endsIn(1)
+    expect([await gate(A, a), await gate(B, b), await gate(G, g)]).toEqual(['gick', 'gick', 'gick'])
+    await endsIn(0)
+    expect([await gate(A, a), await gate(B, b), await gate(G, g)]).toEqual([HELD, 'gick', 'gick'])
+  })
+  it('ett aktörstest med ombudets id kan inte registreras efter slutet och öppnar inget', async () => {
+    const [a, b, g] = await all()
+    await endsIn(0)
+    await db.exec('savepoint prov')
+    await expect(register(db, A.company, { change: { evidenceReference: 'efter-slutet' } })).rejects.toThrow('ediel_portal_evidence_identity_mismatch')
+    await db.exec('rollback to savepoint prov')
+    expect([await gate(A, a), await gate(B, b), await gate(G, g)]).toEqual([HELD, 'gick', 'gick'])
+  })
+  it('bolaget kan inte gå runt slutet med sitt eget id i UNB', async () => {
+    await all(); await endsIn(0)
+    expect(await gate(A, await business(A, 903, { sender: A.ediel }))).toBe(HELD)
+  })
+})
+
 describe('behörighet', () => {
   const PAUSE = `select canonical_transition_ediel_production($1,'paused',null,null,null,null,'prov',$2,gen_random_uuid()::text)`
   it('en handläggare i A kan pausa A men inte pausa, förbereda, godkänna eller aktivera B', async () => {
@@ -252,10 +283,17 @@ describe('behörighet', () => {
   })
 })
 
-it('en mottagen fil till ombudets delade id får ingen kvittens på en gissning', async () => {
-  // Databasen kan inte avgöra bolaget av UNB när flera har samma ombud. Filen hålls, och inget bolag pekas ut.
+it('en mottagen fil till ombudets delade id hör till bolaget som meddelandet gäller', async () => {
+  // NY.54: svaret går från den delade adressen, men originalet hör till bolaget i meddelandet, också för bolaget som
+  // själv har id:t. Ett bolag som inte använder adressen får inget: filen hålls.
   // Bara den del av mottagningen som avgör den tekniska mottagaren körs här.
   await db.exec('alter table ediel_messages disable trigger all; alter table ediel_messages enable trigger ediel_capture_technical_source')
-  await db.exec(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,raw_payload,status) values ('${uid(930)}','${A.company}','production','inbound','edifact','PRODAT','Z04',$w$UNB+UNOC:3+91101:ZZ+54321:ZZ+261224:1200+I930++23-DDQ-PRODAT'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z04+D+9'UNT+3+1'UNZ+1+I930'$w$,'received')`)
-  expect((await db.query(`select status,reason,company_id as company from gridex_ediel_technical_ack.sources where source_message_id='${uid(930)}'`)).rows).toEqual([{ status: 'held', reason: 'ediel_technical_endpoint_unqualified', company: null }])
+  const receive = async (n: number, company: string) => {
+    await db.query(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,raw_payload,status) values ($1,$2,'production','inbound','edifact','PRODAT','Z04',$3,'received')`,
+      [uid(n), company, `UNB+UNOC:3+91101:ZZ+54321:ZZ+261224:1200+I${n}++23-DDQ-PRODAT'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z04+D+9'UNT+3+1'UNZ+1+I${n}'`])
+    return (await db.query(`select status,reason,company_id as company from gridex_ediel_technical_ack.sources where source_message_id=$1`, [uid(n)])).rows
+  }
+  for (const [index, client] of [A.company, B.company, GRIDEX].entries()) expect(await receive(930 + index, client)).toEqual([{ status: 'ready', reason: null, company: client }])
+  await db.query(`update tenant_counterparty_relations set is_enabled = false where company_id = $1`, [B.company])
+  expect(await receive(940, B.company)).toEqual([{ status: 'held', reason: 'ediel_technical_endpoint_unqualified', company: null }])
 })

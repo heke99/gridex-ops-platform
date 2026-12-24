@@ -129,7 +129,7 @@ function isUnsafeBatch7aTransactionConflict(error: unknown): boolean {
 }
 
 async function findExistingInboundEdielMessageByCanonicalIdentity(input: {
-  companyId: string; environment: 'test' | 'production'; inboundEmailMessageId?: string | null; parsed: ParsedEdifactEnvelope
+  companyId: string; environment: 'test' | 'production'; inboundEmailMessageId?: string | null; parsed: ParsedEdifactEnvelope; oneOfSeveral?: boolean
 }): Promise<EdielMessageRow | null> {
   if (input.inboundEmailMessageId) {
     let query=supabaseService.from('ediel_messages').select('*').eq('company_id',input.companyId).eq('direction','inbound').eq('environment',input.environment).eq('inbound_email_message_id',input.inboundEmailMessageId)
@@ -142,7 +142,7 @@ async function findExistingInboundEdielMessageByCanonicalIdentity(input: {
     if((data??[]).length>1)throw new Error('ediel_inbound_duplicate_identity_ambiguous')
     if(data?.[0])return data[0] as EdielMessageRow
   }
-  return findInboundDuplicateByCanonicalIdentity(buildInboundCanonicalIdentity({companyId:input.companyId,environment:input.environment,senderEdielId:input.parsed.senderEdielId,receiverEdielId:input.parsed.receiverEdielId,applicationReference:input.parsed.applicationReference,interchangeReference:input.parsed.interchangeReference,transactionReference:input.parsed.transactionReference,externalReference:input.parsed.bgmReference}))
+  return findInboundDuplicateByCanonicalIdentity(buildInboundCanonicalIdentity({companyId:input.companyId,environment:input.environment,senderEdielId:input.parsed.senderEdielId,receiverEdielId:input.parsed.receiverEdielId,applicationReference:input.parsed.applicationReference,interchangeReference:input.parsed.interchangeReference,transactionReference:input.parsed.transactionReference,externalReference:input.parsed.bgmReference}),...(input.oneOfSeveral?[{oneOfSeveral:true}]:[]))
 }
 function assertSameInboundSource(row:EdielMessageRow,input:{companyId:string;environment:'test'|'production';parsed:ParsedEdifactEnvelope}):void {
   if(row.company_id!==input.companyId||row.environment!==input.environment||row.direction!=='inbound'||row.message_standard!=='edifact'
@@ -368,6 +368,8 @@ type DuplicateReception = Readonly<{ receivedAt: string | null; verifiedOrder: b
 
 export async function createInboundEdielMessage(input: {
   duplicateReception?: DuplicateReception
+  /** NY.54: filen hade flera meddelanden. Ett annat meddelande i samma fil är aldrig en tidigare mottagning av detta. */
+  oneOfSeveral?: boolean
   companyId: string
   actorUserId?: string | null
   environment?: string | null
@@ -509,7 +511,7 @@ export async function createInboundEdielMessage(input: {
     const r=await recordInboundReception({companyId:companyId,messageId,actorUserId:actorUserId,inboundEmailMessageId:inboundEmailMessageId,parseResultId:parseResultId})
     requireFirstReception(r)
   }
-  const existing = await findExistingInboundEdielMessageByCanonicalIdentity({companyId:companyId,environment:normalizedEnvironment,inboundEmailMessageId:inboundEmailMessageId,parsed:input.parsed})
+  const existing = await findExistingInboundEdielMessageByCanonicalIdentity({companyId:companyId,environment:normalizedEnvironment,inboundEmailMessageId:inboundEmailMessageId,parsed:input.parsed,oneOfSeveral:input.oneOfSeveral})
   if (duplicate !== undefined) {
     // A held technical original may have no legal company. Only proven IMAP
     // order supports waiting for an earlier business original. Never insert a copy.
@@ -609,6 +611,7 @@ export async function createInboundEdielMessage(input: {
         environment: normalizedEnvironment,
         inboundEmailMessageId: inboundEmailMessageId,
         parsed: input.parsed,
+        oneOfSeveral: input.oneOfSeveral,
       })
 
       if (existingAfterConflict) {
@@ -899,6 +902,7 @@ async function holdUtiltsWithoutCanonicalMeteringWriter(input: {
 
 export async function applySafeInboundStatusUpdate(input: {
   duplicateReception?: DuplicateReception
+  oneOfSeveral?: boolean
   companyId: string
   environment?: string | null
   parsed: ParsedEdifactEnvelope
@@ -916,6 +920,7 @@ export async function applySafeInboundStatusUpdate(input: {
 
   const inboundEdielMessageId = await createInboundEdielMessage({
     duplicateReception: input.duplicateReception,
+    oneOfSeveral: input.oneOfSeveral,
     companyId: input.companyId,
     actorUserId: input.actorUserId,
     environment: input.environment,

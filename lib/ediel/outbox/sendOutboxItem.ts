@@ -191,7 +191,6 @@ export async function sendOutboxItem(params: {
     })
     return { status: 'blocked', messageId: null, error: 'missing_company_scope' }
   }
-  const operation = environment === 'production' ? 'ediel.production.send' : 'ediel.test.process'
   let missingCanonicalMessage = false
   let providerAccepted = false
   let attemptedMessage: Awaited<ReturnType<typeof getEdielMessageById>> | null = null
@@ -245,6 +244,9 @@ export async function sendOutboxItem(params: {
       return { status: 'blocked', messageId: null, error: 'ediel_historical_transport_receipt_unavailable' }
     }
 
+    // NY.53, NY.58, NY.68: ett svar till motparten stoppas varken av bolagets status eller av sändningslåset.
+    const isResponse = isPrescribedEdielResponse(message)
+    const operation = isResponse ? 'ediel.response.send' : environment === 'production' ? 'ediel.production.send' : 'ediel.test.process'
     const tenantDecision = await getTenantOperationDecision(companyId, operation)
     if (!tenantDecision.allowed) {
       await updateOutboxStatus({ outboxItemId: params.outboxItemId, sendAttemptId, workerId,
@@ -253,7 +255,7 @@ export async function sendOutboxItem(params: {
           locked_at: null, locked_by: null, updated_at: new Date().toISOString() } })
       return { status: 'blocked', messageId: null, error: tenantDecision.reason_code }
     }
-    const sendLockReason = await assertNoActiveSendLock({ companyId, environment, outboxItemId: params.outboxItemId })
+    const sendLockReason = isResponse ? null : await assertNoActiveSendLock({ companyId, environment, outboxItemId: params.outboxItemId })
     if (sendLockReason) {
       await updateOutboxStatus({ outboxItemId: params.outboxItemId, sendAttemptId, workerId,
         payload: { status: 'blocked', last_error: sendLockReason, locked_at: null, locked_by: null,
@@ -268,7 +270,7 @@ export async function sendOutboxItem(params: {
     let throttleReason: string | null = null
     // A prescribed response never reaches the bucket, so a missing receiver or
     // an RPC failure can never requeue a receipt past its 30-minute deadline.
-    if (!isPrescribedEdielResponse(message)) try {
+    if (!isResponse) try {
       const throttle = await takeEdielSmtpToken(message, { outboxId: params.outboxItemId })
       if (!throttle.allowed) throttleReason = throttle.reason
     } catch (error) {

@@ -60,7 +60,8 @@ export async function readRetainedProdatDocumentHold(input:{
   senderEdielId:canonical.sender,senderSubaddress:canonical.senderSubAddress,
   receiverEdielId:canonical.receiver,receiverSubaddress:canonical.receiverSubAddress,
   marketActorEdielId:inboundLegalReceiverEdielId(raw,canonical.receiver),
-  applicationReference:canonical.applicationReference,messageFamily:canonical.messageFamilyForStorage,messageCode:canonical.messageCode})
+  applicationReference:canonical.applicationReference,messageFamily:canonical.messageFamilyForStorage,messageCode:canonical.messageCode,
+  receivedAt:source.message_received_at})
  if(tenant.status!=='resolved'||tenant.companyId!==companyId)
   throw new Error('ediel_retained_document_hold_current_tenant_required')
  // Retained whole/object originals and their current actor/source refusals

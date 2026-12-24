@@ -61,6 +61,8 @@ export type ResolveInboundTenantInput = {
   mailboxId?: string | null
   mailbox?: string | null
   referenceCandidates?: string[]
+  /** When the mail reached the mailbox. Only used after a transport-agent assignment has ended. */
+  receivedAt?: string | null
 }
 
 function clean(value: unknown): string | null {
@@ -483,7 +485,21 @@ function resolutionFromEvidence(params: {
   }
 }
 
+/** NY.58: a message that arrived while the agent represented the company is still that company's after the
+ * assignment has ended. Only then is the arrival time used, and only when nobody holds the message today. */
 export async function resolveInboundTenantFromIdentifiers(input: ResolveInboundTenantInput): Promise<InboundTenantResolution> {
+  const now = new Date().toISOString()
+  const current = await resolveInboundTenantAt(input, now)
+  const receivedAt = clean(input.receivedAt)
+  const heldToday = current.status === 'resolved' || current.evidence.some(item => item.source === 'verified_legal_identity')
+  if (heldToday || current.legalReceiverUnknown || current.identityHold || !receivedAt || !(Date.parse(receivedAt) < Date.parse(now))) return current
+  const arrived = await resolveInboundTenantAt(input, new Date(receivedAt).toISOString())
+  const represented = arrived.evidence.some(item => item.source === 'verified_legal_identity' && item.companyId === arrived.companyId
+    && item.details.representedByTransportAgent === true)
+  return arrived.status === 'resolved' && represented ? arrived : current
+}
+
+async function resolveInboundTenantAt(input: ResolveInboundTenantInput, at: string): Promise<InboundTenantResolution> {
   const normalized = normalizeInput(input)
 
   if (!normalized.environment) {
@@ -504,7 +520,6 @@ export async function resolveInboundTenantFromIdentifiers(input: ResolveInboundT
   }
 
   // Use one instant for profile validity, identifier scope and the mandate lookup.
-  const at = new Date().toISOString()
   const now = Date.parse(at)
   const held = resolutionFromEvidence({ input: normalized, evidence: [] })
   if (!['test', 'production'].includes(normalized.environment) || !normalized.marketActorEdielId || !normalized.receiverEdielId) return held

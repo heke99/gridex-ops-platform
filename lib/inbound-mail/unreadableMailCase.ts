@@ -52,7 +52,7 @@ export class UnreadableMailCaseError extends Error {
 }
 
 /** Samma mejl ger alltid samma id. Två samtidiga körningar kan därför inte skapa två rader. */
-function rowId(kind: 'message' | 'case' | 'review', mailId: string, companyId: string | null): string {
+function rowId(kind: 'message' | 'case' | 'review' | 'file', mailId: string, companyId: string | null): string {
   const bytes = createHash('sha256').update(JSON.stringify(['gridex.inbound.unreadable-mail.v1', kind, mailId, companyId])).digest()
   bytes[6] = (bytes[6] & 0x0f) | 0x80
   bytes[8] = (bytes[8] & 0x3f) | 0x80
@@ -249,12 +249,59 @@ export async function recordGaveUpInboundMail(input: { mailId: string; companyId
   }
 }
 
+/** Mottagningens slutsats när ett fel i en fil med flera meddelanden stoppade hela filen. */
+export const INTERCHANGE_FILE_REJECTED = 'interchange_file_rejected'
+
+/**
+ * NY.54, R5.20: en fil med flera meddelanden stoppades som helhet. Ärendet sparas innan mejlet hålls, så att en
+ * stoppad fil aldrig saknar ärende. Det bär samma nyckel som databasens avisering om svarstid, och därför skriver
+ * databasen ingen egen avisering om oklar part. Filens innehåll och möjliga bolag kopieras inte.
+ */
+export async function recordRejectedInterchangeCase(input: {
+  mailId: string
+  /** Bolaget bara när alla filens meddelanden är dess egna. Annars null: då ser bara plattformen ärendet. */
+  companyId: string | null
+  /** Mejlets bolag före beslutet. Granskningen kan ligga där. */
+  storedCompanyId: string | null
+  mailboxId: string | null
+  environment: EdielEnvironment
+  reason: string
+  receivedAt: string | null
+  dueAt: string | null
+  /** Filen är behandlad men dess CONTRL kunde inte skapas. */
+  cause?: 'interchange_file_contrl_held'
+}): Promise<void> {
+  await openReview(await readReview(input.mailId, input.storedCompanyId), { id: input.mailId, companyId: input.companyId, mailboxId: input.mailboxId })
+  const now = new Date().toISOString()
+  // Nyckeln är unik över alla bolag. Ett tidigare ärende utan bolag får inte dölja bolagets eget.
+  const eventKey = input.companyId ? `${input.companyId}:${input.mailId}` : input.mailId
+  const cases = () => db(input.companyId).from('ediel_unresolved_items')
+  const fields = {
+    inbound_email_message_id: input.mailId, source_message_id: null, environment: input.environment, reason: input.reason,
+    issue_type: UNREADABLE_MAIL_ISSUE_TYPE, severity: 'critical', status: 'open', updated_at: now,
+    extracted_identifiers: { inboundEmailMessageId: input.mailId, responseRisk: { eventKey, cause: input.cause ?? INTERCHANGE_FILE_REJECTED,
+      matchStatus: INTERCHANGE_FILE_REJECTED, receivedAt: input.receivedAt, dueAt: input.dueAt, notifiedAt: now } },
+  }
+  const read = await (cases().select('id') as ScopedQuery).eq('extracted_identifiers->responseRisk->>eventKey', eventKey)
+  if (read.error || !read.data) throw new UnreadableMailCaseError('interchange_file_case_read_failed', read.error)
+  if (read.data[0]) {
+    const saved = await (cases().update({ ...fields, resolved_at: null, resolved_by: null, resolution_status: null }) as ScopedQuery)
+      .eq('id', String(read.data[0].id)).select('id')
+    if (saved.error || saved.data?.length !== 1) throw new UnreadableMailCaseError('interchange_file_case_not_saved', saved.error)
+    return
+  }
+  const inserted = await (cases().insert({ id: rowId('file', input.mailId, input.companyId), ...fields }) as ScopedQuery).select('id')
+  // En samtidig körning har redan skapat samma ärende.
+  if (inserted.error?.code === '23505') return
+  if (inserted.error || inserted.data?.length !== 1) throw new UnreadableMailCaseError('interchange_file_case_not_saved', inserted.error)
+}
+
 /** Avslutar ärendet när mejlet har blivit läsbart eller när granskningen är avslutad av en operatör. */
 export async function closeUnreadableMailCase(input: {
   mailId: string
   companyId: string | null
   resolution: 'mail_became_readable' | 'manual_review_resolved'
-  /** Granskningen gällde ett oläsbart mejl. Då är även aviseringen om oklar part besvarad. */
+  /** Granskningen gällde ett oläsbart mejl eller en stoppad fil. Då är även aviseringen om svarstid besvarad. */
   includeNotice?: boolean
   actorUserId?: string | null
 }): Promise<void> {
