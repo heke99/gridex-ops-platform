@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { maintainBillingLease, renewMonthlyBillingLease } from './monthLease'
 import { supabaseService } from '@/lib/supabase/service'
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
+import { reviewBrpDays } from './brpDayReview'
 import { getBillingPeriodLock } from '@/lib/billing/invoiceReadiness'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
 import { AutomationAlreadyRunningError, releaseAutomationLock } from '@/lib/automation/locks'
@@ -137,6 +138,9 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
           separateProductionPeriodIds: production.receipts.map(row => row.supplyPeriodId),
           automationRun: { id: automationRunId, lockToken },
         })
+        const brp = environment === 'production'
+          ? await reviewBrpDays(input.companyId, automationRunId, lockToken, underlayResult.results)
+          : { receipts: [], blocked: 0 }
         const preparation = await prepareInvoiceDraftsForReview({
           companyId: input.companyId, billingMonth: periodMonth, environment, provider, actorUserId,
           priceTimelineReviewContractIds: underlayResult.priceTimelineReviewContractIds,
@@ -152,11 +156,11 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
         // to preparation; stored review underlays are already counted there.
         const unsavedReviewUnderlays = underlayResult.results.filter(row =>
           row.status === 'needs_review' && !row.underlayId).length
-        const blocked = preparation.blocked + meteringBlockers + production.blocked +
+        const blocked = brp.blocked + preparation.blocked + meteringBlockers + production.blocked +
           (preparation.timelineReviewsWithoutUnderlays ?? 0) + reconciliationBlockers + unsavedReviewUnderlays
         const status: MonthlyBillingAutomationStatus = blocked > 0 || preparation.failed > 0 ? 'completed_with_blockers' : 'completed'
         return {
-          terminal: { status, totalUnderlays: preparation.underlays, totalBlocked: blocked, totalPrepared: preparation.created, metadata: { source: 'monthly_billing_prepare_only_v3', approval_required: true, metering_autopilot: metering, production: production.receipts, held_points: underlayResult.heldPoints ?? [], underlay_result: underlayResult, preparation } },
+          terminal: { status, totalUnderlays: preparation.underlays, totalBlocked: blocked, totalPrepared: preparation.created, metadata: { source: 'monthly_billing_prepare_only_v3', approval_required: true, metering_autopilot: metering, production: production.receipts, ...(brp.receipts.length ? { brp_days: brp.receipts } : {}), held_points: underlayResult.heldPoints ?? [], underlay_result: underlayResult, preparation } },
           result: { companyId: input.companyId, billingMonth: periodMonth, status, automationRunId, metering, underlayResult, preparation, prepared: preparation.created, blocked, failed: preparation.failed },
         }
       } catch (error) {
