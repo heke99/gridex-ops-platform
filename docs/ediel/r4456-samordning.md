@@ -388,6 +388,14 @@ Gren från `claude/r4456-samling-12` (9.4, admin och begäran är redan inslagna
 
 Mottaget till samling 12: 10.1 a3feefa74 och 12.1 7c6a0691a. Fortsätt i kön.
 
+**Codex 1: 10.2 ÄNDRA → 10.2b (efter 9.4c, före resten av kön).** Granskaren körde hela kedjan på PostgreSQL 16. Den ordinarie köhämtningen stannar fortfarande för alla bolag.
+- Triggern sätter `current_send_attempt_id` till NULL, men `claim_v1` lämnar ändå ut raden. `gridex_claim_ediel_outbox_batch_v1` ska sedan spara den i `gridex_ediel_outbox_batches.items`, där `attempt_id` är NOT NULL. Allt rullas tillbaka, även för andra bolag. `processEdielOutbox.ts` går alltid den vägen. Ditt prov använde `progress_v1` och såg det inte.
+- Rätta: `claim_v1` lämnar bara ut rader som verkligen blev `sending`. Gör samma sak i `claim_ediel_outbox_item`. Lägg till prov genom `gridex_claim_ediel_outbox_batch_v1` med två bolag, både för tömt original och för kvitto som inte går att läsa.
+- Triggern låser inte originalet, så en samtidig tömning kan missas. Lås originalraden och visa det med två anslutningar. Triggern får fortfarande aldrig kasta fel.
+- Utgå från `claude/r4456-samling-12`, köfunktionerna är ändrade där. Nytt migreringsnummer, eller ändra 20270120540200 eftersom den inte har körts någonstans.
+
+Mottaget: 12.2 69e0d78f2 och 12.3. 12.1 och 12.2 är hos granskarna.
+
 **OMGÅNG 31: LÅNG KÖ FÖR BÅDA (ägaren vill att ni arbetar vidare utan uppehåll).**
 Så arbetar ni: ta delarna uppifrån. Direkt efter ett KLAR börjar ni på nästa, utan att vänta på svar eller granskning. Dela gärna upp er på flera agenter, högst en skrivare per fil. Kör ni fast: skriv FRÅGA och ta nästa del under tiden. **Kontrollera alltid först i koden om delen redan är gjord eller har flyttat**, då räcker en rad om det. Först rött prov, sedan rättning. Är något bara kosmetiskt, hoppa över det. Bas: senaste `claude/r4456-samling-12`. En gren och ett KLAR per del. Allt nedan är samling 12.
 
