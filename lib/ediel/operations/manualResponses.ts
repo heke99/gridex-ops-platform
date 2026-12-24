@@ -87,7 +87,7 @@ export async function listManualResponses(companyId: string, page = 1) {
       version:item.updated_at, issueType:item.issue_type,
       canDecide:decisions.has(item.id) || (writable && message.message_family==='PRODAT' &&
         ((item.issue_type===unanswered && message.direction==='inbound') ||
-          (item.issue_type===expired && message.direction==='outbound'))) }]
+          (item.issue_type===expired && ['inbound','outbound'].includes(message.direction)))) }]
   })
   return { items, page, hasNext:data.length>100 }
 }
@@ -102,5 +102,5 @@ export async function verifyManualResponse(companyId: string, id: string, messag
   if (!message || item.issue_type!==type) return false
   if (type===STOPPED_RESPONSE) return (await decidable(companyId,[item],messages)).has(item.id)
   return message.message_family==='PRODAT' && ((type===unanswered && message.direction==='inbound') ||
-    (type===expired && message.direction==='outbound'))
+    (type===expired && ['inbound','outbound'].includes(message.direction)))
 }
