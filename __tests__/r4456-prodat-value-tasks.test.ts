@@ -130,3 +130,31 @@ it('NY.20 och NY.25 blir uppgifter för sparat utkast och rättelse utan kundvä
     [message,false,'207','error'],[message,false,'210','error'],[another,true,'207','error'],[another,true,'210','error']])
   expect(JSON.stringify(result.tasks)).not.toMatch(/11111|20270710|22222/)
 })
+
+it('NY.20 och NY.25 isolerar två uppdragsbolag och egen elhandel vid samtidiga läsningar', async () => {
+  const { reviewProdatValues } = await vi.importActual<typeof import('@/lib/ediel/prodat/outboundValueReview')>('@/lib/ediel/prodat/outboundValueReview')
+  io.review.mockImplementation(reviewProdatValues)
+  const expected = [
+    { tenant:company, sender:'11111', country:'DK', time:'0000', field:'207' },
+    { tenant:another, sender:'22222', country:'SE', time:'2315', field:'210' },
+    { tenant:'00000000-0000-4000-8000-000000000005', sender:'21660', country:'SE', time:'0000', field:null },
+  ]
+  const rows = expected.map(({tenant,sender,country,time}, i) => ({
+    ...row, company_id:tenant, id:'00000000-0000-4000-8000-00000000001'+i,
+    raw_payload:"UNB+UNOC:3+21660+54321+270101:1200+I"+i+"++23-DDQ-PRODAT'UNH+1+PRODAT:D:97A:UN:E2SE6A'NAD+FR+"+
+      sender+":160:SVK+++++++"+country+"'NAD+DO+54321:160:SVK+++++++SE'LIN+1'DTM+92:20270710"+time+":203'UNT+6+1'UNZ+1+I"+i+"'",
+  }))
+  for (const {tenant} of expected) io.auth.mockResolvedValueOnce({...access,companyId:tenant})
+  io.select.mockImplementation((tenant:string) => ({
+    eq: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(), range: async()=>({data:rows.filter(r=>r.company_id===tenant),error:null}),
+  }))
+  const results=await Promise.all(expected.map(()=>readProdatValueTasks(request)))
+  for(const [i,result] of results.entries()) {
+    expect(result.checked).toBe(1)
+    expect(result.tasks.map(t=>[t.messageId,t.field])).toEqual(expected[i].field ? [[rows[i].id,expected[i].field]] : [])
+    expect(JSON.stringify(result.tasks)).not.toMatch(/11111|22222|21660|54321/)
+  }
+  data(rows)
+  await expect(readProdatValueTasks(request)).rejects.toThrow('prodat_row_scope')
+})
