@@ -1,5 +1,5 @@
 // r4456: NY.54, NY.63, PM.10. One in-memory database for the agent and three principals.
-import { setupMeters, meterDay } from './agentMeterDay'
+import { setupMeters, meterDay, type MeterOptions } from './agentMeterDay'
 import { selectedAddressFact, selectedInvoiceeFact } from '../fixtures/prodat-ud'
 import { readFileSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
@@ -207,13 +207,14 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
       where i.company_id=$1 and u.underlay_year=$2 and u.underlay_month=$3`, [c.id, ...month.split('-').map(Number)])
     expect(generated).toEqual([{ customer_id: a.customer, customer_contract_id: a.contract, kwh: hours * c.n, amount: hours * c.n * (100 + 20 * c.n) / 80, supply_period_id: period, status: 'draft', due_days: 20 + c.n }])
   }
-  async function readings(a: Account, day: string, hours = 24) {
+  async function readings(a: Account, day: string, hours = 24, options: MeterOptions = {}) {
     const { c } = a
     const saved = await meterDay(stack.db(), {
       companyId: c.id, actorUserId: c.actor, pointId: a.pointId, external: a.point, customerId: a.customer,
       siteId: a.site, gridId: c.grid, sender: c.ediel, agent: gridex.ediel, receiver: NETWORK
-    }, day, c.n)
+    }, day, options.quarter ? c.n / 4 : c.n, options)
     expect(saved.count).toBe(hours)
+    return saved.source
   }
   async function activate(a: Account) {
     const { c } = a
