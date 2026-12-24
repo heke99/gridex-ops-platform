@@ -66,6 +66,7 @@ function database(currentSite: CustomerSiteRow | null, proofFloor: string | null
       const read: (typeof reads)[number] = { table, filters }
       reads.push(read)
       const result = () => {
+        if (table === 'customer_contracts') return { data: null, error: null }
         if (table === 'electricity_suppliers') return { data: { id: 'own', name: 'Synthetic tenant supplier', company_id: companyId, org_number: null }, error: null }
         if (table === 'customer_sites') {
           operations.push('caller:scoped-site-read')
@@ -79,6 +80,11 @@ function database(currentSite: CustomerSiteRow | null, proofFloor: string | null
         eq(field: string, value: unknown) { filters[field] = value; return query },
         in() { return query },
         or(scope: string) {
+          if (table === 'customer_contracts') {
+            expect(scope).toBe(`customer_site_id.eq.${siteId},site_id.eq.${siteId}`)
+            expect(filters).toEqual({company_id:companyId,customer_id:customerId,status:'signed'})
+            return query
+          }
           // OPS-1711-42 (55394858a) scopes lifecycle tasks by object before the row limit.
           if (!['customer_lifecycle_decisions', 'customer_operation_tasks'].includes(table)) throw new Error(`Undeclared OR filter on ${table}`)
           read.lifecycleScope = scope

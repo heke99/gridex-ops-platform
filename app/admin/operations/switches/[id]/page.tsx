@@ -1,3 +1,4 @@
+import SwitchWithdrawalWarning from '@/components/admin/customers/SwitchWithdrawalWarning'
 import SupplierSwitchBusinessView, { SupplierSwitchRetryFields, supplierSwitchRequestTypeLabel } from '@/components/admin/customers/SupplierSwitchBusinessView'
 import { canPresentAdminAction, canPresentAdminLink } from '@/lib/admin/actionPresentation'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
@@ -421,7 +422,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  const bilateralPanel = bilateralChoice ? <BilateralSwitchPanel key={String(bilateralChoice.chosen)} switchRequestId={request.id} chosen={bilateralChoice.chosen} /> : null
 
  if (!tenantScope.isPlatformAdmin) {
-   return <><SupplierSwitchBusinessView
+   return <><SwitchWithdrawalWarning request={request} /><SupplierSwitchBusinessView
      request={{
        id: request.id,
        customer_id: request.customer_id,
@@ -483,6 +484,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  />
 
  <div className="space-y-6 p-8">
+ <SwitchWithdrawalWarning request={request} />
  {bilateralPanel}
  {invoiceePanel}
  {t24Panel}

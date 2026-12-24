@@ -17,10 +17,10 @@ import type { EdielEnvironment } from '@/lib/ediel/types'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import { isUuid } from '@/lib/validation/uuid'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
-import { assessSwitchWithdrawal, type SwitchWithdrawalContract } from './switchWithdrawal'
+import { assessSwitchWithdrawal, withdrawalWarningsForAssessment, type SwitchWithdrawalContract } from './switchWithdrawal'
 import { customerIdentityChecksumValid } from '@/lib/ediel/prodat/customerIdentity'
 
-// NY.12: ägaren har inte beslutat att bytet ska stoppas. Tills dess varnas handläggaren bara.
+// NY.12: ångerrätten ska varna handläggaren utan att stoppa bytet.
 const WITHDRAWAL_REVIEW_BLOCKS: boolean = false
 
 /**
@@ -423,17 +423,12 @@ export async function checkSupplierSwitchReadiness(
     }
   }
 
+  const start = selectedSwitch ? selectedSwitch.requested_start_date : input.requestedStartDate ?? null
   const withdrawal = effectiveContractId && manualSupplierReadiness.snapshot?.applies !== false
-    ? assessSwitchWithdrawal(withdrawalContract, selectedSwitch ? selectedSwitch.requested_start_date : input.requestedStartDate ?? null, customerType)
+    ? assessSwitchWithdrawal(withdrawalContract, start, customerType)
     : null
   if (withdrawal?.blocked) {
-    (WITHDRAWAL_REVIEW_BLOCKS ? blockers : warnings).push({
-      code: 'switch_withdrawal_review_required',
-      message: withdrawal.lastWithdrawalDay
-        ? `Ångerrätten gäller till ${withdrawal.lastWithdrawalDay}. Bytet måste kunna återtas senast ${withdrawal.lastRecallDay}. Kontrollera startdatumet och välj en senare dag.`
-        : 'Kontrollera avtalet, när kunden fick information om ångerrätten och vilket datum bytet ska ske.',
-      source: 'contract',
-    })
+    (WITHDRAWAL_REVIEW_BLOCKS ? blockers : warnings).push(...withdrawalWarningsForAssessment(withdrawal, start))
   }
 
   // 4. Lifecycle blocks ---------------------------------------------------------
@@ -595,6 +590,7 @@ export async function checkSupplierSwitchReadiness(
     authorization_scope: authorizationScopeSnapshot,
     manual_supplier_commercial: manualSupplierReadiness.snapshot,
     contract: contractSnapshot,
+    requested_start_date: start,
     switch_withdrawal: withdrawal,
     legal_acceptance_count: legalAcceptanceCount,
     lifecycle_block: lifecycleBlock
