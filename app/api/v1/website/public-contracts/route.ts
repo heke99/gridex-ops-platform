@@ -29,6 +29,8 @@ import { mapContractPublicationToPublicDto } from '@/lib/external-contracts/publ
 import { supabaseService } from '@/lib/supabase/service'
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
 import { publicOrganizationReference } from '@/lib/integrations/publicReferences'
+import { publicEnergyDirection } from '@/lib/website/publicContracts.part-1'
+import { filterProductionOffers } from '@/lib/production/offerGate'
 import { publicContractOfferCache } from '@/lib/website/publicContractOfferCache'
 
 export const runtime = 'nodejs'
@@ -150,7 +152,7 @@ async function getPublicContracts(request: NextRequest) {
       const branchStart = Date.now()
       return work.then((value) => { timings[`load_${name}`] = Date.now() - branchStart; return value })
     }
-    const [revision, tenantReference, offers] = await Promise.all([
+    const [revision, tenantReference, publishedOffers] = await Promise.all([
       branch('revision', loadPublicationRevision(auth.context.companyId, 'website')),
       // Catalogue output only needs identity. The full integration-context
       // loader also evaluates automation/mail/facility readiness, whose result
@@ -177,6 +179,8 @@ async function getPublicContracts(request: NextRequest) {
         })),
     ])
     lap('load')
+    // Filtered after the shared cache. The fingerprint carries the setting, so an old 304 cannot remain.
+    const { offers, hidden: hiddenProduction } = await filterProductionOffers(auth.context.companyId, publishedOffers, publicEnergyDirection)
     const organizationReference = publicOrganizationReference(tenantReference)
     if (!organizationReference) throw new Error('PUBLIC_ORGANIZATION_REFERENCE_UNAVAILABLE')
     const headers = responseHeaders({
@@ -271,7 +275,7 @@ async function getPublicContracts(request: NextRequest) {
       : null
     const emptyFeedAuthorization = (() => {
       if (data.length > 0) return null
-      if (!canonicalDiagnostics || canonicalDiagnostics.visible !== 0) {
+      if (!canonicalDiagnostics || canonicalDiagnostics.visible !== hiddenProduction) {
         throw new PublicContractFeedConsistencyError([
           {
             canonical_offer_reference: 'canonical_feed',
@@ -281,7 +285,10 @@ async function getPublicContracts(request: NextRequest) {
         ])
       }
       const blockers = Array.from(
-        new Set(canonicalDiagnostics.offers.flatMap((offer) => offer.blockers)),
+        new Set([
+          ...canonicalDiagnostics.offers.flatMap((offer) => offer.blockers),
+          ...(hiddenProduction > 0 ? ['PRODUCTION_OFFERS_CLOSED'] : []),
+        ]),
       ).sort()
       const affectedOfferReferences = Array.from(
         new Set(

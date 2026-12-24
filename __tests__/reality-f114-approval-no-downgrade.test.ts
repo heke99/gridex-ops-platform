@@ -65,12 +65,13 @@ const point = (): Row => ({ id: POINT, company_id: TENANT, customer_id: CUSTOMER
   normalized_metering_point_id: GSRN, site_facility_id: GSRN, ediel_reference: 'REF-1', status: 'active', measurement_type: 'consumption',
   reading_frequency: 'monthly', start_date: '2026-01-01', is_settlement_relevant: true, created_by: CREATOR, updated_by: CREATOR, created_at: '2026-01-01T00:00:00Z' })
 
-/** The inbound message carries the customer's name and the point; no personal number, address or annual consumption. */
+/** The inbound message carries the customer's name and the point; no personal number, address or annual consumption.
+ * NY.61/PM.14: field 242 gives the direction, because a new point is never created without one. */
 const inboundCase = (extra: { customer?: Row; site?: Row; meter?: Row; caseRow?: Row } = {}): Row => ({
   id: CASE, company_id: TENANT, ediel_message_id: '00000000-0000-4000-8000-0000000002c6', case_type: 'Z04', message_family: 'PRODAT',
   message_code: 'Z04', transaction_type: 'Z22', status: 'pending_review', customer_id: CUSTOMER, site_id: SITE, metering_point_id: POINT,
   parsed_customer: { fullName: 'Syntet Testsson', ...extra.customer }, parsed_site: { facilityId: GSRN, gridAreaCode: null, ...extra.site },
-  parsed_metering_point: { meterPointId: GSRN, ...extra.meter }, parsed_contract: {}, parsed_production: {}, proposed_action: {}, review_decision: null,
+  parsed_metering_point: { meterPointId: GSRN, ...extra.meter }, parsed_contract: {}, parsed_production: { productCode: 'L639Q' }, proposed_action: {}, review_decision: null,
   ...extra.caseRow,
 })
 
@@ -131,7 +132,9 @@ describe('update or link of an existing graph never downgrades or erases it', ()
     expect(after.site).toMatchObject({ street: 'Nygatan 2', postal_code: '54321', city: 'Nystad', annual_consumption_kwh: 8000, status: 'active' })
     // The staged site name is a generated label (`Ediel <point>`), not a wire value: it never renames an existing site.
     expect(after.site.site_name).toBe('Hemma')
-    expect(after.point).toMatchObject({ reading_frequency: 'daily', ediel_reference: 'REF-2', status: 'active' })
+    // NY.61: field 319 names another facility, so it never replaces the existing point's own reference.
+    expect(after.point).toMatchObject({ reading_frequency: 'daily', ediel_reference: 'REF-1', status: 'active' })
+    expect(JSON.stringify(command.metering_point)).not.toContain('REF-2')
   })
 
   it('resolves the existing graph like the RPC when nothing is selected: personal number, then facility and point of that customer', async () => {
