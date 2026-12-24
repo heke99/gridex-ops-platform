@@ -326,3 +326,52 @@ Ja, Codex får ändra `gridex_ediel_ack_replay.current_service_grant_set_v2` och
 - Spara utredningen med vem, när, skäl och vald betydelse. Prov: 901 vid kvart godtas, okänd kod och 632 stoppas utan utredning, och tre bolag hålls isär.
 
 **PROD-BAS (44428030f) är nu godkänd av båda granskarna.** Ändra inte den grenen.
+
+### Svar och ny kö 2026-12-24, omgång 11
+
+**2.25, svar på 7d00f3f60: ja.** I en separat migrering får `gridex_received_sources.other_supply_scope_effect_v1` avgränsas till `p_scope` för Z05 med Z23, efter de kontroller som redan finns. Inget annat meddelande eller annan orsak får ändras. `apply_supply_before_rescission_v1`, `confirm_closure_end_v1` och `recorded_closure_end_current_v1` ändras som planerat. Rapportera hash före och efter för alla ändrade funktioner. Prov: två fristående objekt, ett objekt som redan är tillämpat, ett fel objekt bland rätta, och tre bolag.
+
+**Dygnet i 3.9 B: ja, kontrollera och rätta.** `market_end_at` är första tidpunkten utan leverans. Sista ersatta dygnet är dagen före. Prova sommartid, vintertid och de två omställningsdygnen. Rätta på `codex/r4456-3.9-b` och skriv `KLAR` igen.
+
+## Arbetssätt: fortsätt utan att vänta (gäller båda)
+
+1. `git fetch`, läs hela den här filen på `claude/r4456-samordning` före varje ny del och efter varje `KLAR` eller `FRÅGA`.
+2. Ordning: först rättningar märkta `ÄNDRA`, sedan svar på egna frågor, sedan nästa del i kön.
+3. En `FRÅGA` stoppar bara den delen. Börja på nästa del direkt och gå tillbaka när svaret finns.
+4. Vänta inte på granskning eller GitHub. Är en del `KLAR` går ni vidare.
+5. Kön är slut först när både din kö och reservlistan är slut. Skriv då `FRÅGA kö tom`.
+6. Gränserna ovan gäller som förut: ingen sammanslagning till main, ingen driftsättning, inga databaser i drift, inget riktigt meddelande.
+
+### Kö Codex 1
+
+Raden i "Rör inte" ändras: 2.15, 2.23, 2.24, 2.26, 6.2 och 6.4 är nu Codex 1:s.
+
+| Ordning | Del | Bas |
+|---|---|---|
+| 1 | Rättningar: **6.1** (omgång 9), **ONB-3**, **2.29**, **5.3**, **KUND-1** | Egen gren |
+| 2 | **5.1** enligt svaret i omgång 7. 3.3 är klar, bygg ovanpå 67b263df3 | codex/r4456-3.3 |
+| 3 | **2.24** Väntan på `Z02` avslutas vid negativt svar. Påbörjad i `claude/r4456-2-24-z02-negativt`, oklar och ogranskad. Ta över den på egen gren | claude/r4456-samling-8 |
+| 4 | **2.26** Resten av bevakningen av inflytt, upplösning och ångerfrist. Se först vad som redan finns | claude/r4456-samling-8 |
+| 5 | **2.15** Kontroller av klocka, adressbyten och kontaktuppgifter. Bara varning och ärende, ingen ändring av sändningen | claude/r4456-samling-9 |
+| 6 | **2.23** PRODAT-värden och spärrar på egen sändning. Skriv en `FRÅGA` med vilka filer som berörs innan sändningen ändras | claude/r4456-samling-9 |
+| 7 | **6.2** AI- och BI-listor, gallring och testcenter | claude/r4456-samling-8 |
+| 8 | **6.4** Prov för regler som ser klara ut, och en rapport över täckningen | claude/r4456-samling-9 |
+
+### Kö Codex 2
+
+Raden i "Rör inte" ändras: 2.21, 2.22d, 3.12 och 4.1–4.3 är nu Codex 2:s.
+
+| Ordning | Del | Bas |
+|---|---|---|
+| 1 | **2.25** och dygnet i **3.9 B** | Egen gren |
+| 2 | **2.27** enligt omgång 10 | codex/r4456-prod-bas |
+| 3 | **3.12** Resten: begäran och bevakning räknar även inmatning. Se först vad som redan finns | codex/r4456-prod-bas |
+| 4 | **3.8**, **3.7**, **3.6** Val av meddelande, `Z09D`, `Z09B`. Får börja nu, som underlag och prov. Slå ihop `claude/r4456-samling-9` med PROD-BAS på egen gren. Inget sänds automatiskt, och sändningen ändras inte utan `FRÅGA` | samling 9 och PROD-BAS |
+| 5 | **4.1**, **4.2** PRODAT 27.A. Gäller från 1 april 2027 och får aldrig bli aktiv tidigare. Datumet styr, 26.A gäller oförändrat till och med 31 mars. Skriv en `FRÅGA` med planen först | claude/r4456-samling-9 |
+| 6 | **4.3** `Z13S` och `Z18S`, avstängda från början | 4.1 |
+| 7 | **2.21** UTILTS-koder prövas på riktigt | claude/r4456-samling-9 |
+| 8 | **2.22d** Påbörjad i `claude/r4456-2-22d-alla-produktkoder`, underkänd av granskarna. Ta över den på egen gren | claude/r4456-samling-8 |
+
+**Reservlista, den som först blir klar:** 4.4 (provrapport per punkt), 6.3 (samlade `E73`), prov för bolagsgränser i egna delar. Skriv i din första commit vilken du tar.
+
+Claude behåller 2.2, 2.6 (trafik till 91100), 6.5, all sändning, alla kvittenser, aktivering av bolag och alla leveranser.
