@@ -1,6 +1,7 @@
 // Extracted from actions.ts; keep public imports on the facade module.
 
 import { redirect } from "next/navigation"
+import { cancellationRefusal } from "@/lib/ediel/production/draftCancellation";
 import { revalidatePath } from "next/cache"
 
 import { isPlatformAdminContext, type GuardResult } from "@/lib/admin/guards"
@@ -1063,6 +1064,8 @@ export async function cancelEdielMessageAction(formData: FormData) {
       "message" in error && error.message === "ediel_prodat_cancellation_transport_started") {
       redirect(`/admin/ediel/messages/${encodeURIComponent(message.id)}?cancellation=transport`);
     }
+    const refusal = cancellationRefusal(error);
+    if (refusal) throw new Error(refusal, { cause: error });
     throw error;
   }
 

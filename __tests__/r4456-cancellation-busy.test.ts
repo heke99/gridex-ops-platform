@@ -17,3 +17,14 @@ it('behåller den vanliga felhanteringen och rensar beskedet efter ett lyckat f�
   await expect(cancelWithFeedback('',new FormData())).rejects.toBe(failure)
   expect(await cancelWithFeedback('Försök igen om en stund.',new FormData())).toBe('')
 })
+
+// r4456: 3.13. Den riktiga åtgärden översätter felet och lägger databasens svar i cause.
+it('visar väntan och beroendet även när åtgärden har översatt felet',async()=>{
+  cancel.mockRejectedValueOnce(new Error('översatt',{cause:{code:'55P03',message:'private detail'}}))
+    .mockRejectedValueOnce(new Error('översatt',{cause:{code:'23514',message:'production_contract_end_depends_on_start'}}))
+  expect(await cancelWithFeedback('',new FormData())).toBe('Försök igen om en stund.')
+  expect(await cancelWithFeedback('',new FormData())).toMatch(/Avtalets slut har redan ett påbörjat meddelande/)
+  const other=new Error('översatt',{cause:{code:'42501'}})
+  cancel.mockRejectedValueOnce(other)
+  await expect(cancelWithFeedback('',new FormData())).rejects.toBe(other)
+})

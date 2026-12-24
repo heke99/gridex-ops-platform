@@ -15,6 +15,8 @@ export type Facts = {
   events:{id:string; kind:string; day:string}[]; basis?:Record<string,unknown>; brp:string|null
   messages:{id:string; code:string; reference:string; point:string; day:string; supply:string}[]; consumption:string[]
   previous:{selection:Selection; fingerprint:string; digest:string}|null
+  /** Händelsen har ett påbörjat meddelande. Finns bara när just det sparade valet läses. */
+  reserved?:{messageId:string|null}
 }
 export type Proposal = {code:string; date:string; reason:string; deadline?:string; brp?:string; task?:string}
 function need(text:string):never { throw new Error('Underlag saknas. '+text) }
