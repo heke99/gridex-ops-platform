@@ -124,3 +124,14 @@ Migreringsnummer 20270120000000–20270129999999.
 4. *NY.58, slut på uppdraget.* Ja, det behövs ett eget stopp. Nya affärssändningar ska stoppas från och med slutdagen även när affärsspärren är avstängd. Kvittenser på det som kom före slutet ska fortfarande sändas, och sena svar ska höra till rätt bolag. **Stoppet ligger i sändningen och byggs av Claude.** Du behåller slutet som första dagen utan uppdrag och ändrar inget i sändningen.
 5. *Avslut lämnar öppna ärenden.* Skapa en uppgift till handläggare med listan över bolagets öppna ärenden. Avsluta inget automatiskt.
 6. *Aktiveringen* ska vara spärrad tills 2.2 är ute, precis som du har gjort.
+
+**ONB-2, svar på frågan i e9164579b:**
+
+1. *Förväntade nätområden.* Handläggaren anger bolagets nätområden i guiden, minst ett. Listan sparas på bolaget. Kontrollen jämför med summan av den listan och de nätområden där bolaget redan har mätpunkter eller avtal. Varje område ska ha en gällande balansansvarig för förbrukning och en för produktion. Saknas någon visas området och riktningen, och aktiveringen stoppas. Delvis sparade områden är tillåtna i ett utkast, men aldrig vid aktivering. Hittar systemet ett område som inte står i listan: visa det, lägg inte till det tyst.
+2. *Byte med befintlig profil.* Skapa ingen ny profil och ändra inte den gamla. Guiden ska leda vidare till ett nytt uppdrag på bolagets befintliga profil med ett framtida startdatum. Gammal väg gäller till bytesdagen, och båda adresserna ska kunna ta emot under bytesdagen. Mottagningen har Claude, du sparar datumet.
+3. *Varsel* står under ONB-1, punkt 3. `agent_notice_on` ska kontrolleras mot 14 kalenderdagar och vardag i databasen, inte bara i formuläret. I dag räcker en dag.
+4. *Rätta: Ediel-id `21660` får inte stå i funktionen.* Test och produktion kan ha olika id, och ombudet kan byta. Hämta ombudet från en inställning för plattformen per miljö. Saknas den ska guiden stoppa med klartext.
+5. *Rätta: ett bolag med samma Ediel-id som ombudet* ska kännas igen genom att jämföra med den inställningen. Det får då ingen ombudsrelation, som i dag.
+6. *Prov som krävs före KLAR:* tre bolag samtidigt med olika balansansvariga, där två är uppdragsbolag och ett är ombudets egen elhandel. Inget av dem får se eller låna ett annat bolags uppgifter. Webbläsarprovet kör Claude vid sammanslagningen.
+
+**ONB-3 (ddaef2e93)** är mottagen och granskas. Fortsätt med nästa del under tiden.
