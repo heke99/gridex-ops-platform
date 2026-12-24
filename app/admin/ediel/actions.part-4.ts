@@ -485,7 +485,8 @@ export async function createProdatDraftAction(formData: FormData) {
 }
 
 /** Avbryter gamla testutkast när ärendets testdata har ändrats. Produktion rörs aldrig härifrån. */
-export async function cancelSupersededSwitchProdatDrafts(params: {
+async function cancelSupersededSwitchProdatDrafts(params: {
+  companyId: string;
   actorUserId: string;
   switchRequestId: string;
   messageCode: ProdatSwitchCode;
@@ -496,6 +497,7 @@ export async function cancelSupersededSwitchProdatDrafts(params: {
     .select(
       "id,status,message_family,message_code,external_reference,created_at",
     )
+    .eq("company_id", params.companyId)
     .eq("switch_request_id", params.switchRequestId)
     .eq("direction", "outbound")
     .eq("message_family", "PRODAT")
@@ -506,13 +508,17 @@ export async function cancelSupersededSwitchProdatDrafts(params: {
 
   if (error) throw error;
 
-  const rows = (data ?? []) as Array<{ id: string; status: string | null }>;
+  const rows = (data ?? []) as Array<{ id: string; status: "queued" | "draft" | "prepared" | "failed" }>;
 
   for (const row of rows) {
     await updateEdielMessageStatus({
       actorUserId: params.actorUserId,
       edielMessageId: row.id,
       status: "cancelled",
+      switchCancellation: {
+        companyId: params.companyId, switchRequestId: params.switchRequestId,
+        expectedStatus: row.status, messageCode: params.messageCode,
+      },
       failureReason:
         "Automatiskt avbrutet innan nytt PRODAT-utkast skapades. Ej skickat utkast ska inte återanvändas efter ändrat underlag eller generatorfix.",
     });
@@ -526,6 +532,7 @@ async function requireOwnSwitchRequest(context: GuardResult, switchRequestId: st
     throw new Error("Ärendet hittades inte");
   }
   await assertUserCanOperateCompany(context.userId, request.company_id);
+  return request.company_id;
 }
 
 export async function prepareSwitchProdatAction(
@@ -743,10 +750,12 @@ export async function updateEdielPortalSwitchTestDataAction(
     throw new Error("Inget testdatafält att uppdatera valdes.");
   }
 
+  const companyId = await requireOwnSwitchRequest(context, switchRequestId);
   const supabase = await makeServerClient();
   const { data: row, error } = await supabase
     .from("supplier_switch_requests")
     .select("id,validation_snapshot")
+    .eq("company_id", companyId)
     .eq("id", switchRequestId)
     .single();
 
@@ -792,11 +801,13 @@ export async function updateEdielPortalSwitchTestDataAction(
       validation_snapshot: nextSnapshot,
       updated_by: context.userId,
     })
+    .eq("company_id", companyId)
     .eq("id", switchRequestId);
 
   if (updateError) throw updateError;
 
   await supabase.from("supplier_switch_events").insert({
+    company_id: companyId,
     switch_request_id: switchRequestId,
     event_type: "ediel_portal_test_data_updated",
     event_status: "success",
@@ -807,11 +818,13 @@ export async function updateEdielPortalSwitchTestDataAction(
   });
 
   await cancelSupersededSwitchProdatDrafts({
+    companyId,
     actorUserId: context.userId,
     switchRequestId,
     messageCode: "Z03",
   });
   await cancelSupersededSwitchProdatDrafts({
+    companyId,
     actorUserId: context.userId,
     switchRequestId,
     messageCode: "Z04",

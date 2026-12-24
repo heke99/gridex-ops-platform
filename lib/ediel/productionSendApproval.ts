@@ -56,6 +56,7 @@ export async function approveFirstProductionSend(params: {
   await supabaseService
     .from('audit_logs')
     .insert({
+      company_id: params.companyId,
       action: 'ediel.production_send_approved',
       actor_user_id: params.actorUserId,
       entity_type: 'companies',

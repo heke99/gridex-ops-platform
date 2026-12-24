@@ -1,6 +1,6 @@
 {
   "description": "supabaseService.from() chains in lib/ediel and lib/inbound-mail without a company filter, by file and table. Checked by scripts/check-ediel-service-role-company-filter.cjs. The list may only shrink: a new file/table pair, a higher count or a total above maxExceptions (which must equal MAX_EXCEPTIONS_CEILING in the script) fails. Fix a query, then run the check with --prune. ATT_RATTA marks a defect waiting for its fix, not an accepted exception, and has its own ceiling (MAX_ATT_RATTA_CEILING) that never rises. A new query with a legitimate reason is listed with `kommenterade` (not `count`), a note, and a `// service-role-undantag <REASON>: <why>` comment at the call; it does not count against the ceilings. Never add an entry to make new code pass; bind the query to the company instead.",
-  "maxExceptions": 230,
+  "maxExceptions": 204,
   "reasons": {
     "PLATTFORMSTABELL_UTAN_COMPANY_ID": "The relation has no company_id column in supabase/schema.sql (the company registry itself, platform actors and their certificates/routes, user profiles, market calendar, rule versions, poll runs). Checked against the schema.",
     "COMPANY_ID_NULL_UTTRYCKLIGT": "Every listed query carries .is('company_id', null): it reads only company-less rows (platform default profile, shared platform mailbox, technical storage) and no company's rows. Checked against the code.",
@@ -105,7 +105,7 @@
     {
       "file": "lib/ediel/certificates/actorCertificateRefresh.ts",
       "table": "platform_actor_certificates",
-      "count": 3,
+      "count": 2,
       "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
     },
     {
@@ -212,7 +212,7 @@
     {
       "file": "lib/ediel/db.ts",
       "table": "ediel_message_events",
-      "count": 2,
+      "count": 1,
       "reason": "ATT_RATTA"
     },
     {
@@ -248,12 +248,6 @@
     },
     {
       "file": "lib/ediel/flows/prodatCustomerMasterdata.ts",
-      "table": "outbound_requests",
-      "count": 2,
-      "reason": "ATT_RATTA"
-    },
-    {
-      "file": "lib/ediel/flows/prodatCustomerMasterdata.ts",
       "table": "platform_actor_routes",
       "count": 1,
       "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
@@ -279,13 +273,7 @@
     {
       "file": "lib/ediel/intent/resumeStuckIntents.ts",
       "table": "ediel_message_intents",
-      "count": 3,
-      "reason": "ATT_RATTA"
-    },
-    {
-      "file": "lib/ediel/intent/resumeStuckIntents.ts",
-      "table": "ediel_messages",
-      "count": 1,
+      "count": 2,
       "reason": "ATT_RATTA"
     },
     {
@@ -318,13 +306,13 @@
     {
       "file": "lib/ediel/operations/actorAutoReadiness.ts",
       "table": "ediel_certificates",
-      "count": 2,
+      "count": 1,
       "reason": "ATT_RATTA"
     },
     {
       "file": "lib/ediel/operations/actorAutoReadiness.ts",
       "table": "platform_actor_certificates",
-      "count": 3,
+      "count": 2,
       "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
     },
     {
@@ -410,12 +398,6 @@
       "note": "Driftlarmscronen (steg 4) läser den inkommande kön för miljöns brevlådor; varje larm skrivs sedan per bolag."
     },
     {
-      "file": "lib/ediel/orchestrator.ts",
-      "table": "ediel_outbox",
-      "count": 1,
-      "reason": "ATT_RATTA"
-    },
-    {
       "file": "lib/ediel/orchestrator/edielProcessingPipeline.ts",
       "table": "ediel_processing_runs",
       "count": 1,
@@ -480,36 +462,11 @@
       "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
     },
     {
-      "file": "lib/ediel/productionSendApproval.ts",
-      "table": "audit_logs",
-      "count": 1,
-      "reason": "ATT_RATTA",
-      "note": "payload utan company_id"
-    },
-    {
-      "file": "lib/ediel/routeMaterializer.ts",
-      "table": "communication_routes",
-      "count": 1,
-      "reason": "ATT_RATTA"
-    },
-    {
-      "file": "lib/ediel/routeMaterializer.ts",
-      "table": "company_market_party_routes",
-      "count": 1,
-      "reason": "ATT_RATTA"
-    },
-    {
       "file": "lib/ediel/routeMaterializer.ts",
       "table": "tenant_actor_roles",
       "kommenterade": 1,
       "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
       "note": "Steg 12: materialisering av en plattformsaktörs rutter till alla bolag med giltig roll i tenant_actor_roles (ersätter läsningen ur ediel_actor_settings)."
-    },
-    {
-      "file": "lib/ediel/routeMaterializer.ts",
-      "table": "ediel_route_profiles",
-      "count": 1,
-      "reason": "ATT_RATTA"
     },
     {
       "file": "lib/ediel/routeMaterializer.ts",
@@ -526,14 +483,8 @@
     },
     {
       "file": "lib/ediel/routeProfileProductionReadiness.ts",
-      "table": "communication_routes",
-      "count": 1,
-      "reason": "ATT_RATTA"
-    },
-    {
-      "file": "lib/ediel/routeProfileProductionReadiness.ts",
       "table": "ediel_route_profiles",
-      "count": 3,
+      "count": 2,
       "reason": "ATT_RATTA",
       "note": "Varav 1 produktionssvep över alla profiler; läsning och uppdatering på id ska bolagsbindas."
     },
@@ -564,12 +515,6 @@
     },
     {
       "file": "lib/ediel/security/expisoftCertificateDirectory.ts",
-      "table": "ediel_certificate_directory_cache",
-      "count": 1,
-      "reason": "ATT_RATTA"
-    },
-    {
-      "file": "lib/ediel/security/expisoftCertificateDirectory.ts",
       "table": "ediel_certificates",
       "count": 2,
       "reason": "ATT_RATTA"
@@ -586,13 +531,6 @@
       "count": 1,
       "reason": "ATT_RATTA",
       "note": "bolagsfilter endast i villkorlig gren"
-    },
-    {
-      "file": "lib/ediel/sendContextConsistency.ts",
-      "table": "ediel_message_events",
-      "count": 1,
-      "reason": "ATT_RATTA",
-      "note": "payload utan company_id"
     },
     {
       "file": "lib/ediel/sendContextConsistency.ts",
@@ -629,29 +567,8 @@
     {
       "file": "lib/ediel/systemTestSettings.ts",
       "table": "ediel_counterparties",
-      "count": 2,
+      "count": 1,
       "reason": "ATT_RATTA"
-    },
-    {
-      "file": "lib/ediel/tenant/resolveInboundTenant.ts",
-      "table": "communication_routes",
-      "count": 1,
-      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
-      "note": "Inkommande meddelandes bolag slås upp på Ediel-id, rutt och profil över alla bolag."
-    },
-    {
-      "file": "lib/ediel/tenant/resolveInboundTenant.ts",
-      "table": "ediel_actor_settings",
-      "count": 1,
-      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
-      "note": "Inkommande meddelandes bolag slås upp på Ediel-id, rutt och profil över alla bolag."
-    },
-    {
-      "file": "lib/ediel/tenant/resolveInboundTenant.ts",
-      "table": "ediel_route_profiles",
-      "count": 1,
-      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
-      "note": "Inkommande meddelandes bolag slås upp på Ediel-id, rutt och profil över alla bolag."
     },
     {
       "file": "lib/ediel/tenant/resolveInboundTenant.ts",
@@ -691,13 +608,6 @@
       "table": "ediel_aperak_error_rules",
       "count": 1,
       "reason": "ATT_RATTA"
-    },
-    {
-      "file": "lib/ediel/testing/aperakErrorRuleRegistry.ts",
-      "table": "ediel_message_events",
-      "count": 1,
-      "reason": "ATT_RATTA",
-      "note": "payload utan company_id"
     },
     {
       "file": "lib/ediel/testing/aperakErrorRuleRegistry.ts",
@@ -791,12 +701,6 @@
       "reason": "ATT_RATTA"
     },
     {
-      "file": "lib/ediel/testing/testRunTransportMetadata.ts",
-      "table": "ediel_test_runs",
-      "count": 2,
-      "reason": "ATT_RATTA"
-    },
-    {
       "file": "lib/ediel/testing/tgtTestDataStore.ts",
       "table": "ediel_tgt_test_data",
       "count": 4,
@@ -839,7 +743,7 @@
     {
       "file": "lib/inbound-mail/edielMailboxPoller.part-1.ts",
       "table": "ediel_mailboxes",
-      "count": 4,
+      "count": 3,
       "kommenterade": 1,
       "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
       "note": "Brevlådepollaren läser och låser alla aktiva brevlådor (delad plattformsbrevlåda); leasens hjärtslag (steg 4) skrivs på brevlådans id och låsägare."
@@ -898,12 +802,6 @@
       "count": 1,
       "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
       "note": "Förfallosvep över alla bolag; raderna bär company_id och larmen skrivs per bolag."
-    },
-    {
-      "file": "lib/inbound-mail/inboundStatusUpdater.ts",
-      "table": "ediel_messages",
-      "count": 1,
-      "reason": "ATT_RATTA"
     },
     {
       "file": "lib/inbound-mail/inboundStatusUpdater.ts",

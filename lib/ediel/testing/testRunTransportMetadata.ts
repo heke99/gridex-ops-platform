@@ -442,6 +442,7 @@ export async function prepareEdielTestRunTransportMetadata(input: {
       updated_by: input.actorUserId,
       updated_at: new Date().toISOString(),
     })
+    .eq('company_id', input.companyId)
     .eq('id', run.id)
     .select('*')
     .single()
@@ -456,6 +457,7 @@ export async function prepareEdielTestRunTransportMetadata(input: {
         updated_by: input.actorUserId,
         updated_at: new Date().toISOString(),
       })
+      .eq('company_id', input.companyId)
       .eq('id', run.id)
       .select('*')
       .single()
