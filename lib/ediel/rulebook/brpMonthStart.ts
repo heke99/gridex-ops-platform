@@ -5,19 +5,17 @@
 // leveranser i månaden före bytet är undantagna och går inte genom denna väg.
 
 import { toInstant } from '@/lib/ediel/rules/tid'
-import { stockholmDateForInstant, stockholmLocalToUtc } from '@/lib/time/stockholm'
+import { prodatNowDate203 } from '@/lib/ediel/prodat/render/dates'
 
 export const BRP_MONTH_START_MATRIS_ID = 'R-ALLM-X-043'
 
-/** Sant när tidpunkten är dygnsgränsen den första i en svensk kalendermånad. */
+/** Sant när tidpunkten är den första i månaden kl. 00.00 i svensk normaltid (UTC+1). */
 export function isStockholmMonthStart(effectiveAt: string): boolean {
   // Date drops submillisecond digits. A nonzero fraction cannot be midnight.
   if (typeof effectiveAt !== 'string' || /\.\d*[1-9]/.test(effectiveAt)) return false
   try {
     const instant = toInstant(effectiveAt)
-    const date = stockholmDateForInstant(instant)
-    const [year, month, day] = date.split('-').map(Number)
-    return day === 1 && stockholmLocalToUtc({ year, month, day }).getTime() === instant.getTime()
+    return instant.getUTCSeconds() === 0 && prodatNowDate203(instant).endsWith('010000')
   } catch {
     return false
   }

@@ -14,8 +14,8 @@ function build(subtype: Variant, override: Record<string, unknown> = {}) {
     supplyStateVersion: 4, supplySourceMessageId: id(4), customerId: id(5), meteringPointId: id(6),
     legalActorId: id(7), legalSenderId: '12345', legalReceiverId: '54321', siteId: id(8), subtype,
     reason: subtype === 'F' ? 'E64' : subtype === 'G' ? 'E32' : 'Z70', method: subtype === 'F' ? 'Z04' : 'Z03',
-    contractId: id(9), contractRevision: 'REV1', contractReference: 'AGREEMENT', eventKind: 'signed', boundaryAt: '2027-06-11T00:00:00+02:00', pointId: '735999888000000017', identityAgency: '9',
-    gridArea: 'TES', effectiveAt: '2027-06-11T00:00:00+02:00', sourceReference: 'EVENT',
+    contractId: id(9), contractRevision: 'REV1', contractReference: 'AGREEMENT', eventKind: 'signed', boundaryAt: '2027-06-11T00:00:00+01:00', pointId: '735999888000000017', identityAgency: '9',
+    gridArea: 'TES', effectiveAt: '2027-06-11T00:00:00+01:00', sourceReference: 'EVENT',
     sourceVersion: 'fixture', sourceDigest: 'b'.repeat(64), brpEdielId: '11111', ...override,
   }
   const intent = { id: id(10), companyId: id(1), environment: 'test', applicationReference: '23-DDQ-PRODAT',

@@ -268,7 +268,9 @@ function previousBrpMonth(effectiveAt: string) {
   if (!isStockholmMonthStart(effectiveAt) || micros(effectiveAt) % BigInt(1000) !== BigInt(0)) {
     throw new Error('Unqualified month start')
   }
-  return addCalendarDays(stockholmDatum(effectiveAt), -1).slice(0, 7)
+  const day = prodatDateToIsoDate(effectiveAt)
+  if (!day) throw new Error('Unqualified month start')
+  return addCalendarDays(day, -1).slice(0, 7)
 }
 
 function beforeInterveningMonth(previousMonth: string) {
