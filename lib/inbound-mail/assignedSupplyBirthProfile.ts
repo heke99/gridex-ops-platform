@@ -1,3 +1,4 @@
+import { applicationReview } from '@/lib/ediel/lastResort/applicationReview'
 import { parseCanonicalEdielPayload } from '@/lib/ediel/core/canonicalMessage'
 import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
@@ -27,6 +28,8 @@ export async function resolveAssignedSupplyBirthProfile(input: { rawPayload: str
     && prodatCharacteristicValues('223', scope, una).length === 1
     && prodatCharacteristicValues('223', scope, una)[0] === reason)) return null
   if (evaluateProdatTransactionReason({ rawSegments: canonical.rawSegments, una, code: 'Z04' }).issues.length) return null
+  // Fel 311 i Z04A får liksom tomt 311 inget automatiskt affärsunderlag.
+  if (reason === 'Z26' && input.rawPayload && applicationReview(input.rawPayload)) return null
   const received = new Date(input.receivedAt)
   if (!Number.isFinite(received.getTime())) throw new Error('assigned_supply_birth_receipt_clock_invalid')
   const evidence = await resolveCanonicalRulePack({ family: 'PRODAT', messageCode: 'Z04', transactionSubtype: reason,

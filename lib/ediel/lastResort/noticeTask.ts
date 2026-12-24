@@ -1,6 +1,7 @@
 // Mottagen Z04A eller Z04D: kvitto på mottagningen och en uppgift till en handläggare samma dag.
 // Kvittot ger rätt till ett positivt APERAK. Leveransen kräver fortfarande sitt eget underlag.
 // Omkörning av samma meddelande ger samma kvitto och samma uppgift.
+import { reviewTask } from './applicationReview'
 import { readSupplyReceptionNotice, supplyReceptionTask, type SupplyAnswer, type SupplyReceptionState } from '@/lib/ediel/lastResort/supplyReception'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -14,7 +15,9 @@ export type SupplyReception = { periods: string[]; answerable: boolean; taskId: 
 export async function recordSupplyReception(input: { companyId: string; messageId: string; rawPayload: string; receivedAt: string; state: SupplyReceptionState; answer: SupplyAnswer; refresh: boolean }): Promise<SupplyReception | null> {
   const notice = readSupplyReceptionNotice(input.rawPayload)
   if (!notice) return null
-  const task = supplyReceptionTask(notice, input.state, input.answer, input.receivedAt)
+  const ordinary = supplyReceptionTask(notice, input.state, input.answer, input.receivedAt)
+  const task = notice.subtype === 'A' && ['missing', 'unrouted'].includes(input.answer)
+    ? await reviewTask(input, notice, ordinary.dueAt) ?? ordinary : ordinary
   const { data, error } = await rpc('ediel_record_supply_reception_v1', { p_company_id: input.companyId, p_message_id: input.messageId,
     p_title: task.title, p_description: task.description, p_due_at: task.dueAt,
     p_urgent: input.answer !== 'positive' && input.answer !== 'partial', p_refresh: input.refresh })

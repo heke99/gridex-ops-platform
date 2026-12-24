@@ -32,6 +32,7 @@ import {recordSupplyReception} from '@/lib/ediel/lastResort/noticeTask';
 import {AREA_DECISION_PENDING} from '@/lib/ediel/lastResort/receivedArea';
 import {ensureZ04DReferenceTask,Z04DReferenceDecisionHold} from '@/lib/ediel/prodat/receivedZ04DReferenceLookup';
 import {isReceivedProduction,noteWaitingProduction} from '@/lib/ediel/production/productionReceipt';
+import { applicationReview } from '@/lib/ediel/lastResort/applicationReview';
 import {readSupplyReceptionNotice,type SupplyAnswer,type SupplyReceptionState} from '@/lib/ediel/lastResort/supplyReception';
 import {tenantSelect} from '@/lib/supabase/tenantQuery';
 import {recordHeldAreaReplies,recordHeldSupplyReplies} from '@/lib/ediel/flows/heldSupplyReplyReview';
@@ -1237,9 +1238,16 @@ export async function processInboundEdielMessage(params: {
     return tenantResolvedMessage;
   }
 
+  // 13.2b. Ett fel i 311 på Z04A kräver ett eget beslut, även vid känt områdesbesked.
+  const applicationHeld = Boolean(selectedSyntax.ok && tenantResolvedMessage.message_family === 'PRODAT' && tenantResolvedMessage.message_code === 'Z04'
+    && tenantResolvedMessage.direction === 'inbound' && tenantResolvedMessage.raw_payload
+    && applicationReview(tenantResolvedMessage.raw_payload));
+  if (applicationHeld) await settleSupplyNotice(tenantResolvedMessage);
   // A missing physical country blocks either APERAK outcome. The interchange CONTRL is independent.
+  // Both defects may occur in one file, and each keeps its own task.
   if (selectedSyntax.ok && await holdMissingPartyCountry(tenantResolvedMessage, actorUserId, tenantResolution.companyId))
     return tenantResolvedMessage;
+  if (applicationHeld) return tenantResolvedMessage;
 
   const canonicalRuntime = await applyCanonicalRuntimeDecision({
     actorUserId,
