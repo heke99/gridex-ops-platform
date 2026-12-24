@@ -1,5 +1,5 @@
 {
- "sha": "42203048c45735d42c6e9da056209fc5cdde59ae",
+ "sha": "c3a9eb4b5cb2e2ff05421c4e284e33257cb0030d",
  "shards": 8,
  "typecheck": true,
  "files": [
@@ -1034,8 +1034,7 @@
   "__tests__/r4456-z04a-z04d-svar.test.ts",
   "__tests__/rad51-current-task-review.test.ts",
   "__tests__/reality-f107-utilts-resume-action-report.test.ts",
-  "__tests__/wire-namespace-ledger-rebuild-guard.test.ts",
-  "__tests__/zz-svar.test.ts"
+  "__tests__/wire-namespace-ledger-rebuild-guard.test.ts"
  ],
  "native": [
   "scripts/ediel-at-z02-supplier-native.test.ts",
