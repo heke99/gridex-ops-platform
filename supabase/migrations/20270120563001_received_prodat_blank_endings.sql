@@ -143,4 +143,7 @@ BEGIN
   THEN RAISE EXCEPTION 'prodat_spacing_properties_changed: %',p.signature; END IF;
  END LOOP;
 END $change$;
+
+-- Nyckelfunktionerna bygger på texterna ovan. Räkna om de äldre raderna i samma transaktion.
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 COMMIT;

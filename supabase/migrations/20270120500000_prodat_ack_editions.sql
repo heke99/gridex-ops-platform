@@ -239,4 +239,7 @@ $helpers$,'@PRODAT26@',prior_codes->>0),'@PRODAT27@',next_codes->>0);
   THEN RAISE EXCEPTION 'prodat_27b_properties:%',target; END IF;
  END LOOP;
 END $editions$;
+
+-- Nyckelfunktionerna bygger på texterna ovan. Räkna om de äldre raderna i samma transaktion.
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 COMMIT;
