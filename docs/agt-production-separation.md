@@ -62,7 +62,7 @@ failure modes (identity, route, tenant state, first-send, transport, ops pause).
 
 ## What happens when a tenant is made live
 
-`activateLiveEdielAction` (see
+`approveCompanyProductionAction` (see
 `docs/electricity-company-onboarding-production-readiness.md` Step 8):
 sets live flags + audit trail. It does **not** dispatch messages; it only allows
 future production outbound to pass guard layer 3.

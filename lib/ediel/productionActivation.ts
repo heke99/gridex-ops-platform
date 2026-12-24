@@ -8,8 +8,9 @@ export type ProductionCapability = {
   actorTestApproved: boolean; actorTestMessage: string; evidenceReference: string | null; approvedAt: string | null
   codes: string[]; routes: Array<{ id: string; name: string; receiverEdielId: string | null }>; missing: string[]; ready: boolean
 }
-/** heldMessages: meddelanden som sändlåset har stoppat. Databasen köar dem igen när låset släpps. */
-export type ProductionActivationOptions = { companyId: string; capabilities: ProductionCapability[]; heldMessages: number }
+/** heldMessages: meddelanden som sändlåset har stoppat. Databasen köar dem igen när låset släpps, om just de raderna (heldDigest)
+ * är bekräftade. ownChanges: egna uppgifter som har ändrats utan nytt godkännande. mayActivate: personen är superadmin. */
+export type ProductionActivationOptions = { companyId: string; capabilities: ProductionCapability[]; heldMessages: number; heldDigest: string | null; ownChanges: string[]; mayActivate: boolean }
 /** Det som administratören väljer att provköra. Allt prövas på nytt mot databasen. */
 export type ProductionSelection = { actorRole: string; messageFamily: string; messageCode: string; routeProfileId: string }
 
@@ -37,8 +38,25 @@ export async function readProductionActivationOptions(companyId: string, actorUs
   const { data, error } = await rpc('ediel_production_activation_options_v1', { p_actor_user_id: actorUserId, p_company_id: companyId, p_capability_fingerprint: fingerprint })
   if (error) throw error
   const options = data as ProductionActivationOptions | null
-  if (options?.companyId !== companyId || !Array.isArray(options.capabilities) || !Number.isInteger(options.heldMessages)) throw new Error('Uppgifterna om bolagets roller kunde inte läsas.')
+  if (options?.companyId !== companyId || !Array.isArray(options.capabilities) || !Number.isInteger(options.heldMessages) || !Array.isArray(options.ownChanges) || (options.heldMessages > 0) !== Boolean(options.heldDigest)) throw new Error('Uppgifterna om bolagets roller kunde inte läsas.')
   return options
+}
+
+/** Sätter bolaget i drift i en enda databastransaktion (20261231883000). */
+export async function activateCompanyProduction(input: {
+  mode: 'approve' | 'resume'; actorUserId: string; companyId: string; expectedStateVersion: number | null
+  configurationSnapshotId: string; readinessCheckId: string; dryRunId: string; heldDigest: string | null
+}): Promise<{ included: string; requeuedMessages: number }> {
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
+  const { data, error } = await rpc('ediel_activate_company_production_v1', {
+    p_mode: input.mode, p_actor_user_id: input.actorUserId, p_company_id: input.companyId, p_expected_state_version: input.expectedStateVersion,
+    p_configuration_snapshot_id: input.configurationSnapshotId, p_readiness_check_id: input.readinessCheckId, p_dry_run_id: input.dryRunId,
+    p_held_digest: input.heldDigest, p_capability_fingerprint: currentEdielCapabilityFingerprint(),
+  })
+  if (error) throw error
+  const result = data as { companyId?: unknown; state?: unknown; included?: unknown; requeuedMessages?: unknown } | null
+  if (result?.companyId !== input.companyId || result.state !== 'live' || typeof result.included !== 'string' || !Number.isInteger(result.requeuedMessages)) throw new Error('Svaret från databasen kunde inte läsas')
+  return { included: result.included, requeuedMessages: result.requeuedMessages as number }
 }
 
 /** Formulärets val: roll|meddelandetyp|kod och rutt. */
@@ -65,6 +83,7 @@ export const readyCapabilities = (options: ProductionActivationOptions) => optio
 const CHANGED: Readonly<Record<string, string>> = {
   company: 'bolagets Ediel-uppgifter', actor_profiles: 'aktörsuppgifterna', routes: 'rutterna', mailboxes: 'brevlådan', certificates: 'certifikaten',
 }
+export const changedText = (names: readonly string[]) => names.map((name) => CHANGED[name] ?? name).join(', ')
 export type ProductionBlock = { state: string; text: string }
 
 /** Varför bolaget inte är i drift, i klartext. */
@@ -82,8 +101,8 @@ export async function readProductionBlock(companyId: string): Promise<Production
   if (row?.state !== 'blocked') return { state: row?.state ?? 'disabled', text: 'Bolaget är inte aktiverat för produktion än.' }
   if (row.blocked_reason !== 'configuration_changed') return { state: 'blocked', text: `Bolaget är spärrat: ${row.blocked_reason ?? 'ingen orsak är sparad'}` }
   const changed = (event.data?.metadata as { changed?: unknown } | null)?.changed
-  const names = Array.isArray(changed) ? changed.map((name) => CHANGED[String(name)] ?? String(name)) : []
+  const names = Array.isArray(changed) ? changedText(changed.map(String)) : ''
   return { state: 'blocked', text: names.length > 0
-    ? `Bolaget är spärrat för att bolagets egna uppgifter har ändrats: ${names.join(', ')}. Kontrollera ändringen och godkänn bolaget på nytt.`
+    ? `Bolaget är spärrat för att bolagets egna uppgifter har ändrats: ${names}. Kontrollera ändringen och godkänn bolaget på nytt.`
     : 'Bolaget är spärrat för att sparade uppgifter ändrades. Spärren sattes innan systemet skilde på bolagets egna ändringar och våra systemuppdateringar. Kontrollera uppgifterna och godkänn bolaget på nytt.' }
 }

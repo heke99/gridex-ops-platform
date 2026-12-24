@@ -46,7 +46,7 @@ Detta är den operativa målprocessen för att köra ett elbolag live i Ediel ut
 
 8. **Aktivera live**
    - Kräver superadmin.
-   - Kräver exakt bekräftelse: `ACTIVATE PRODUCTION`.
+   - Görs på driftsidan med **Kontrollera och aktivera**. Meddelanden som spärren har stoppat visas och måste bekräftas.
    - Låser upp production-send först efter godkänd readiness och dry run.
 
 9. **Godkänn första live-send**

@@ -10,11 +10,19 @@
 -- * Spärren för nya affärer (NY.68) ändras inte och slås inte på. Kontrollen av varje meddelande vid sändning är oförändrad.
 SET lock_timeout = '5s';
 
+-- Meddelandena som sändlåset har stoppat och som köas igen när det släpps (20260903161000). Fingeravtrycket gäller exakt
+-- de raderna. Den som sätter bolaget i drift bekräftar det, och databasen jämför när låset släpps (20261231883000).
+CREATE OR REPLACE FUNCTION gridex_ediel_readiness.held_digest_v1(p_ids uuid[]) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
+ SELECT encode(sha256(convert_to(string_agg(x.id::text,',' ORDER BY x.id),'UTF8')),'hex') FROM unnest(p_ids) x(id)
+$$;
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.held_digest_v1(uuid[]) FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.ediel_production_activation_options_v1(p_actor_user_id uuid, p_company_id uuid, p_capability_fingerprint text) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE
  general text[]:=ARRAY[]::text[]; legal_actor uuid; legal_id text; legal_count integer; release_fingerprint text; agents integer;
- relation public.tenant_counterparty_relations%rowtype; item record; missing text[]; decision jsonb; codes text[]; routes jsonb; unb_id text; result jsonb:='[]'::jsonb;
+ held uuid[]; relation public.tenant_counterparty_relations%rowtype; item record; missing text[]; decision jsonb; codes text[]; routes jsonb; unb_id text; result jsonb:='[]'::jsonb;
 BEGIN
  IF NOT coalesce(public.canonical_actor_is_platform_admin(p_actor_user_id),false) THEN RAISE EXCEPTION 'ediel_production_activation_forbidden' USING ERRCODE='42501'; END IF;
  IF NOT EXISTS(SELECT FROM public.companies c WHERE c.id=p_company_id) THEN RAISE EXCEPTION 'tenant_not_found' USING ERRCODE='22023'; END IF;
@@ -90,9 +98,11 @@ BEGIN
    'actorTestMessage',decision->>'message','evidenceReference',decision->>'evidenceReference','approvedAt',decision->>'approvedAt',
    'codes',to_jsonb(coalesce(codes,ARRAY[]::text[])),'routes',coalesce(routes,'[]'::jsonb),'missing',to_jsonb(missing),'ready',cardinality(missing)=0));
  END LOOP;
- -- När sändlåset släpps köar databasen om de meddelanden som låset har stoppat (20260903161000). Antalet visas och måste bekräftas.
- RETURN jsonb_build_object('companyId',p_company_id,'capabilities',result,'heldMessages',(SELECT count(*) FROM public.ediel_outbox o WHERE o.company_id=p_company_id
-  AND coalesce(o.environment,'production')='production' AND o.status='blocked' AND o.last_error='active_ediel_send_lock' AND o.sent_at IS NULL));
+ -- Antalet visas och måste bekräftas. Fingeravtrycket är NULL när inget är stoppat.
+ SELECT array_agg(o.id) INTO held FROM public.ediel_outbox o WHERE o.company_id=p_company_id AND coalesce(o.environment,'production')='production'
+  AND o.status='blocked' AND o.last_error='active_ediel_send_lock' AND o.sent_at IS NULL;
+ RETURN jsonb_build_object('companyId',p_company_id,'capabilities',result,'heldMessages',coalesce(cardinality(held),0),'heldDigest',gridex_ediel_readiness.held_digest_v1(held),
+  'ownChanges',to_jsonb(gridex_ediel_readiness.pending_own_changes_v1(p_company_id)),'mayActivate',coalesce(gridex_ediel_readiness.actor_is_super_admin_v1(p_actor_user_id),false));
 END $$;
 REVOKE ALL ON FUNCTION public.ediel_production_activation_options_v1(uuid,uuid,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ediel_production_activation_options_v1(uuid,uuid,text) TO service_role;

@@ -78,7 +78,7 @@ it('a dry run for an approved role does not authorize a message without its own 
   const selection = { actorRole: 'supplier', messageFamily: 'PRODAT', messageCode: 'Z01', routeProfileId: 'route' }
   const approved = { actorRole: 'supplier', messageFamily: 'PRODAT', actorTestApproved: true, actorTestMessage: 'ok', evidenceReference: 'x', approvedAt: '2026-01-01', codes: ['Z01'], routes: [{ id: 'route', name: 'r', receiverEdielId: null }], missing: [], ready: true }
   io.rpc.mockImplementation(async (name: string) => name === 'ediel_production_activation_options_v1'
-    ? { data: { companyId: company, capabilities: [approved], heldMessages: 0 }, error: null }
+    ? { data: { companyId: company, capabilities: [approved], heldMessages: 0, heldDigest: null, ownChanges: [], mayActivate: true }, error: null }
     : { data: { ...result(), ready: false, evidenceId: null, expiresAt: null }, error: null })
   const dryRun = await runProductionDryRun(company, 'operator', selection)
   expect(dryRun.success).toBe(true)

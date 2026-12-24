@@ -448,53 +448,6 @@ export async function prepareProductionAction(formData: FormData) {
   )
 }
 
-export async function activateLiveEdielAction(formData: FormData) {
-  const companyId = readRequiredString(formData, 'company_id')
-  const confirmation = String(formData.get('confirmation') ?? '').trim()
-  const admin = await requireEdielProductionActivateActionAccess()
-  await assertActorTestingCompanyAccess(admin, companyId)
-  const returnPath = readReturnPath(formData, companyId)
-
-  if (confirmation !== 'ACTIVATE PRODUCTION') {
-    goLiveRedirect(companyId, 'error', 'Skriv “ACTIVATE PRODUCTION” för att aktivera production Ediel.', returnPath)
-  }
-
-  const readiness = await getCompanyProductionReadiness(companyId, { checkedBy: admin.userId, persist: true })
-  if (readiness.blockingIssues.length > 0) {
-    const reason = readiness.blockingIssues.map((issue) => issue.message).join(' · ')
-    await transitionCanonicalEdielProduction({
-      companyId,
-      targetState: 'blocked',
-      actorUserId: admin.userId,
-      reason,
-      readinessCheckId: readiness.latestCheck.id,
-      dryRunId: readiness.latestDryRun.id,
-      configurationSnapshotId: readiness.configurationSnapshot.id,
-      idempotencyKey: readIdempotencyKey(formData, `production-blocked:${companyId}:${readiness.latestCheck.id ?? 'none'}`),
-    })
-    revalidateActorTestingViews(companyId)
-    goLiveRedirect(companyId, 'blocked', `Live är blockerat: ${reason}`, returnPath)
-  }
-
-  if (!['allowed', 'warning'].includes(readiness.latestDryRun.status ?? '')) {
-    goLiveRedirect(companyId, 'blocked', 'Live är blockerat: kör production dry run utan blockerare innan aktivering.', returnPath)
-  }
-
-  await transitionCanonicalEdielProduction({
-    companyId,
-    targetState: 'live',
-    actorUserId: admin.userId,
-    reason: 'Production Ediel aktiverad efter aktuell readiness och dry run.',
-    readinessCheckId: readiness.latestCheck.id,
-    dryRunId: readiness.latestDryRun.id,
-    configurationSnapshotId: readiness.configurationSnapshot.id,
-    idempotencyKey: readIdempotencyKey(formData, `production-live:${companyId}:${readiness.latestDryRun.id ?? 'none'}`),
-  })
-
-  revalidateActorTestingViews(companyId)
-  goLiveRedirect(companyId, 'live', 'Live Ediel aktiverades.', returnPath)
-}
-
 export async function runProductionReadinessAction(formData: FormData) {
   const companyId = readRequiredString(formData, 'company_id')
   const admin = await requirePlatformAdminActionAccess()
@@ -530,62 +483,28 @@ export async function runProductionDryRunAction(formData: FormData) {
 
 export async function pauseProductionEdielAction(formData: FormData) {
   const companyId = readRequiredString(formData, 'company_id')
-  const reason = readRequiredString(formData, 'reason')
+  const reason = String(formData.get('reason') ?? '').trim() || 'Pausad av administratör.'
   const admin = await requireEdielProductionPauseActionAccess()
   await assertActorTestingCompanyAccess(admin, companyId)
   const returnPath = readReturnPath(formData, companyId)
-  const readiness = await getCompanyProductionReadiness(companyId, { checkedBy: admin.userId, persist: true })
 
+  // Paus ska alltid gå att göra. Ingen kontroll körs först, och varje paus har en egen nyckel även när orsaken är densamma.
   await transitionCanonicalEdielProduction({
     companyId,
     targetState: 'paused',
     actorUserId: admin.userId,
     reason,
-    readinessCheckId: readiness.latestCheck.id,
-    dryRunId: readiness.latestDryRun.id,
-    configurationSnapshotId: readiness.configurationSnapshot.id,
-    idempotencyKey: readIdempotencyKey(formData, `production-pause:${companyId}:${reason}`),
+    idempotencyKey: `production-pause:${companyId}:${crypto.randomUUID()}`,
   })
 
   revalidateActorTestingViews(companyId)
   goLiveRedirect(companyId, 'blocked', 'Production sending pausades. Inbound kan fortfarande tas emot och loggas.', returnPath)
 }
 
-export async function resumeProductionEdielAction(formData: FormData) {
-  const companyId = readRequiredString(formData, 'company_id')
-  const confirmation = String(formData.get('confirmation') ?? '').trim()
-  const admin = await requireEdielProductionActivateActionAccess()
-  await assertActorTestingCompanyAccess(admin, companyId)
-  const returnPath = readReturnPath(formData, companyId)
-  if (confirmation !== 'RESUME PRODUCTION') {
-    goLiveRedirect(companyId, 'error', 'Skriv “RESUME PRODUCTION” för att återuppta production sending.', returnPath)
-  }
-
-  const readiness = await getCompanyProductionReadiness(companyId, { checkedBy: admin.userId, persist: true })
-  if (readiness.blockingIssues.length > 0) {
-    goLiveRedirect(companyId, 'blocked', `Production kan inte återupptas: ${readiness.blockingIssues.map((issue) => issue.message).join(' · ')}`, returnPath)
-  }
-
-  await transitionCanonicalEdielProduction({
-    companyId,
-    targetState: 'live',
-    actorUserId: admin.userId,
-    reason: 'Production sending återupptogs efter aktuell readiness-kontroll.',
-    readinessCheckId: readiness.latestCheck.id,
-    dryRunId: readiness.latestDryRun.id,
-    configurationSnapshotId: readiness.configurationSnapshot.id,
-    idempotencyKey: readIdempotencyKey(formData, `production-resume:${companyId}:${readiness.latestCheck.id ?? 'none'}`),
-  })
-
-  revalidateActorTestingViews(companyId)
-  goLiveRedirect(companyId, 'live', 'Production sending återupptogs.', returnPath)
-}
-
 export async function approveFirstLiveSendAction(formData: FormData) {
   const companyId = readRequiredString(formData, 'company_id')
   const confirmation = String(formData.get('confirmation') ?? '').trim()
-  const admin = await requireEdielProductionActivateActionAccess()
-  await assertActorTestingCompanyAccess(admin, companyId)
+  const admin = await requirePlatformAdminActionAccess()
   const returnPath = readReturnPath(formData, companyId)
   if (confirmation !== 'APPROVE FIRST LIVE SEND') {
     goLiveRedirect(companyId, 'error', 'Skriv “APPROVE FIRST LIVE SEND” för att godkänna första live-send.', returnPath)
@@ -596,12 +515,17 @@ export async function approveFirstLiveSendAction(formData: FormData) {
     goLiveRedirect(companyId, 'blocked', 'Första live-send kan inte godkännas innan readiness saknar blockerare.', returnPath)
   }
 
-  await approveCanonicalFirstLiveSend({
-    companyId,
-    actorUserId: admin.userId,
-    readinessCheckId: readiness.latestCheck.id,
-    idempotencyKey: readIdempotencyKey(formData, `first-live-send:${companyId}:${readiness.latestCheck.id ?? 'none'}`),
-  })
+  try {
+    await approveCanonicalFirstLiveSend({
+      companyId,
+      actorUserId: admin.userId,
+      readinessCheckId: readiness.latestCheck.id,
+      idempotencyKey: readIdempotencyKey(formData, `first-live-send:${companyId}:${readiness.latestCheck.id ?? 'none'}`),
+    })
+  } catch (error) {
+    if (!String((error as { message?: unknown } | null)?.message ?? '').includes('actor_not_authorized')) throw error
+    goLiveRedirect(companyId, 'blocked', 'Bara en superadmin får godkänna den första sändningen. Inget ändrades.', returnPath)
+  }
 
   revalidateActorTestingViews(companyId)
   goLiveRedirect(companyId, 'prepared', 'Första live-send är godkänd.', returnPath)

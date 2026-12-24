@@ -51,17 +51,27 @@ beforeAll(async () => {
   })).rawPayload!
 }, 300_000)
 afterAll(async () => { for (const key of Object.keys(BUILD)) delete process.env[key]; await db?.close() })
-beforeEach(async () => { io.user = PLATFORM_ADMIN; io.before = null; await db.exec('begin') })
+beforeEach(async () => { io.user = APPROVER; io.before = null; await db.exec('begin') })
 afterEach(async () => { await last; await db.exec('rollback') })
 
 const form = (values: Record<string, string>) => { const data = new FormData(); for (const [key, value] of Object.entries(values)) data.set(key, value); return data }
-async function press(change: Record<string, string> = {}) {
-  const { approveCompanyProductionAction } = await import('@/app/admin/platform/go-live/approval-actions')
-  try { await approveCompanyProductionAction(form({ company_id: GRIDEX, capability: 'supplier|PRODAT|Z03', route_profile_id: PRODAT_ROUTE, ...change })) } catch (error) {
+async function submit(action: (data: FormData) => Promise<unknown>, values: Record<string, string>) {
+  try { await action(form({ company_id: GRIDEX, ...values })) } catch (error) {
+    if (!(error as { url?: string }).url) throw error
     const url = new URL((error as { url: string }).url, 'https://x.test'); return { status: url.searchParams.get('status'), message: url.searchParams.get('message') ?? '' }
   }
   throw Error('ingen omdirigering')
 }
+const CHOICE = { capability: 'supplier|PRODAT|Z03', route_profile_id: PRODAT_ROUTE }
+const press = async (change: Record<string, string> = {}) => submit((await import('@/app/admin/platform/go-live/approval-actions')).approveCompanyProductionAction, { ...CHOICE, ...change })
+const resume = async (change: Record<string, string> = {}) => submit((await import('@/app/admin/platform/go-live/approval-actions')).resumeCompanyProductionAction, { ...CHOICE, confirmation: 'RESUME PRODUCTION', ...change })
+const pause = async (reason = 'Prov') => submit((await import('@/app/admin/platform/actor-testing/actions')).pauseProductionEdielAction, { reason })
+/** Klockan står still i transaktionen. Det som redan är sparat görs äldre, så att den senaste raden är entydig. */
+const age = () => quiet(`update ediel_go_live_events set created_at=created_at-interval '1 hour'; update ediel_production_readiness_checks set checked_at=checked_at-interval '1 hour',created_at=created_at-interval '1 hour'`)
+const digest = async (company = GRIDEX) => (await (await import('@/lib/ediel/productionActivation')).readProductionActivationOptions(company, APPROVER)).heldDigest ?? ''
+const held = (n: number, company = GRIDEX) => quiet(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,raw_payload,rule_profile_version_id,rule_pack_checksum,immutable_payload_hash) values ('${uid(n)}','${company}','production','outbound','edifact','PRODAT','Z03','syntetiskt','${uid(310)}','a','${'a'.repeat(64)}');
+  insert into ediel_outbox(company_id,ediel_message_id,environment,lock_key,status,last_error) values ('${company}','${uid(n)}','production','k${n}','blocked','active_ediel_send_lock')`)
+const outbox = async () => (await db.query<{ status: string }>('select status from ediel_outbox order by ediel_message_id')).rows.map(row => row.status)
 const quiet = (sql: string) => db.exec(`set local session_replication_role=replica; ${sql}; set local session_replication_role=origin`)
 const state = async (company = GRIDEX) => (await db.query<{ state: string; version: number; locked: boolean; live: boolean }>(`select s.state,s.state_version::int as version,l.locked,c.live_ediel_enabled as live
   from ediel_production_state s join companies c on c.id=s.company_id left join ediel_send_locks l on l.company_id=c.id and l.environment='production' where s.company_id=$1`, [company])).rows[0]
@@ -83,7 +93,7 @@ describe('häva spärren', () => {
     expect((dryRun[0].metadata.previewMetadata.approvedCapabilities as Array<{ actorRole: string }>).map(item => item.actorRole)).toEqual(['supplier', 'supplier'])
     expect(dryRun[0].metadata.previewMetadata.excludedCapabilities).toEqual([expect.objectContaining({ actorRole: 'esco', messageFamily: 'PRODAT' }), expect.objectContaining({ actorRole: 'esco', messageFamily: 'UTILTS' })])
     expect((await db.query(`select actor_user_id,before_state->>'state' as before,after_state->>'state' as after from canonical_audit_events where event_type='EDIEL_PRODUCTION_ACTIVATED'`)).rows)
-      .toEqual([{ actor_user_id: PLATFORM_ADMIN, before: 'blocked', after: 'live' }])
+      .toEqual([{ actor_user_id: APPROVER, before: 'blocked', after: 'live' }])
     expect((await db.query(`select enforcement_enabled from ediel_new_business_gate_settings`)).rows).toEqual([{ enforcement_enabled: false }])
   })
 
@@ -100,15 +110,21 @@ describe('häva spärren', () => {
     expect((await press()).status).toBe('live')
   })
 
-  it('meddelanden som spärren har stoppat kräver en egen bekräftelse', async () => {
-    await quiet(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,raw_payload,rule_profile_version_id,rule_pack_checksum,immutable_payload_hash) values ('${uid(901)}','${GRIDEX}','production','outbound','edifact','PRODAT','Z03','syntetiskt','${uid(310)}','a','${'a'.repeat(64)}');
-      insert into ediel_outbox(company_id,ediel_message_id,environment,lock_key,status,last_error) values ('${GRIDEX}','${uid(901)}','production','k','blocked','active_ediel_send_lock')`)
-    const status = async () => (await db.query('select status from ediel_outbox')).rows
+  it('meddelanden som spärren har stoppat kräver en egen bekräftelse av exakt de raderna', async () => {
+    await held(901)
     expect((await press()).message).toMatch(/stoppat 1 meddelanden/)
-    expect((await press({ confirm_held_messages: '2' })).message).toMatch(/stoppat 1 meddelanden/)
-    expect(await state()).toEqual(BLOCKED); expect(await status()).toEqual([{ status: 'blocked' }])
-    expect(await press({ confirm_held_messages: '1' })).toEqual({ status: 'live', message: expect.stringMatching(/1 meddelanden som spärren hade stoppat har köats igen/) })
-    expect(await status()).toEqual([{ status: 'queued' }])
+    expect((await press({ confirm_held_messages: '1' })).message).toMatch(/inte är bekräftade/)
+    expect(await state()).toEqual(BLOCKED); expect(await outbox()).toEqual(['blocked'])
+    expect(await press({ confirm_held_messages: await digest() })).toEqual({ status: 'live', message: expect.stringMatching(/1 meddelanden som spärren hade stoppat har köats igen/) })
+    expect(await outbox()).toEqual(['queued'])
+  })
+
+  it('ett annat meddelande som stoppas efter bekräftelsen hindrar aktiveringen, även när antalet är detsamma', async () => {
+    await held(901)
+    const confirmed = await digest()
+    io.before = async (name) => { if (name === 'ediel_activate_company_production_v1') { io.before = null; await quiet(`delete from ediel_outbox where ediel_message_id='${uid(901)}'`); await held(902) } }
+    expect(await press({ confirm_held_messages: confirmed })).toEqual({ status: 'blocked', message: expect.stringMatching(/inte är bekräftade.*Bolaget är inte i drift\. Inget skickades\./) })
+    expect(await state()).toEqual(BLOCKED); expect(await outbox()).toEqual(['blocked'])
   })
 
   it('ett andra klick ändrar inget', async () => {
@@ -148,9 +164,9 @@ describe('nekas', () => {
     await nothingToSend()
   })
 
-  it('någon som inte är plattformsadministratör', async () => {
-    io.user = OUTSIDER
-    expect(await press()).toEqual({ status: 'blocked', message: expect.stringMatching(/Bara en plattformsadministratör/) })
+  it.each([['någon utan behörighet', OUTSIDER], ['en plattformsadministratör som inte är superadmin', PLATFORM_ADMIN]])('%s', async (_, user) => {
+    io.user = user
+    expect(await press()).toEqual({ status: 'blocked', message: 'Bara en superadmin får sätta bolaget i drift. Inget ändrades. Inget skickades.' })
     expect(await state()).toEqual(BLOCKED)
   })
 
@@ -167,9 +183,10 @@ describe('nekas', () => {
     ['provkörningen har gått ut', `set local session_replication_role=replica; update ediel_go_live_events set expires_at=now()-interval '1 minute'; set local session_replication_role=origin`],
     ['bolaget pausas under tiden', `update ediel_production_state set state='paused',state_version=state_version+1`],
   ])('%s', async (_, sql) => {
-    io.before = async (name) => { if (name === 'canonical_transition_ediel_production') { io.before = null; await db.exec(sql) } }
+    io.before = async (name) => { if (name === 'ediel_activate_company_production_v1') { io.before = null; await db.exec(sql) } }
     const result = await press()
     expect(result.status).toBe('blocked'); expect(result.message).toMatch(/Ladda om sidan/)
+    expect(result.message).toMatch(/Bolaget är inte i drift\. Inget skickades\.$/)
     expect((await state()).live).toBe(false)
     expect((await db.query(`select 1 from canonical_audit_events where event_type='EDIEL_PRODUCTION_ACTIVATED'`)).rows).toHaveLength(0)
   })
@@ -309,28 +326,138 @@ describe('sändspärren efter godkännandet', () => {
   })
 })
 
-describe('återuppta efter paus', () => {
-  it('ett pausat bolag går i drift igen med en ny provkörning, och får sända', async () => {
-    const { pauseProductionEdielAction, resumeProductionEdielAction, runProductionDryRunAction } = await import('@/app/admin/platform/actor-testing/actions')
-    const run = async (action: (data: FormData) => Promise<void>, values: Record<string, string>) => {
-      try { await action(form({ company_id: GRIDEX, ...values })) } catch (error) { if ((error as { url?: string }).url) return new URL((error as { url: string }).url, 'https://x.test').searchParams.get('status'); throw error }
-    }
-    await press()
-    await run(pauseProductionEdielAction, { reason: 'Prov' })
+describe('paus och återuppta', () => {
+  it('ett pausat bolag går i drift igen med samma prövning, och får sända', async () => {
+    await press(); expect((await pause()).status).toBe('blocked')
     expect(await state()).toMatchObject({ state: 'paused', locked: true, live: false })
-    // Klockan står still i transaktionen. Raderna från före pausen görs äldre, så att den senaste är entydig.
-    await quiet(`update ediel_go_live_events set created_at=created_at-interval '1 hour'; update ediel_production_readiness_checks set checked_at=checked_at-interval '1 hour',created_at=created_at-interval '1 hour'`)
-    await run(runProductionDryRunAction, { capability: 'supplier|PRODAT|Z03', route_profile_id: PRODAT_ROUTE })
-    expect((await state()).state).toBe('paused')
-    expect(await run(resumeProductionEdielAction, { confirmation: 'RESUME PRODUCTION' })).toBe('live')
+    await age()
+    expect(await resume()).toEqual({ status: 'live', message: 'Bolaget är i drift igen: Elhandlare, PRODAT; Elhandlare, UTILTS. Inget skickades.' })
     expect(await state()).toMatchObject({ state: 'live', locked: false, live: true })
   })
 
-  it('ett pausat bolag med ett hinder går inte i drift', async () => {
-    const { resumeProductionEdielAction } = await import('@/app/admin/platform/actor-testing/actions')
-    await press()
-    await quiet(`update ediel_production_state set state='paused'; update companies set ediel_production_status='paused' where id='${GRIDEX}'; delete from ediel_certification_evidence where evidence_type='TGT'`)
-    await expect(resumeProductionEdielAction(form({ company_id: GRIDEX, confirmation: 'RESUME PRODUCTION' }))).rejects.toMatchObject({ url: expect.stringContaining('status=blocked') })
+  it('samma orsak går att använda för varje paus, och kontrollen behöver inte fungera', async () => {
+    for (let n = 0; n < 2; n += 1) {
+      await press(); await age()
+      io.before = async (name) => { if (name === 'canonical_capture_ediel_configuration_snapshot') throw Error('kontrollen är nere') }
+      expect((await pause('Samma orsak')).message).toMatch(/pausades/)
+      io.before = null
+      expect(await state()).toMatchObject({ state: 'paused', locked: true })
+      if (n === 0) expect((await resume()).status).toBe('live')
+      await age()
+    }
+  })
+
+  it('en administratör som inte är superadmin får pausa men inte återuppta', async () => {
+    await press(); io.user = PLATFORM_ADMIN
+    expect((await pause()).message).toMatch(/pausades/)
+    await age()
+    expect((await resume()).message).toBe('Bara en superadmin får sätta bolaget i drift. Inget ändrades. Inget skickades.')
     expect((await state()).state).toBe('paused')
+  })
+
+  it('stoppade meddelanden visas och måste bekräftas även vid Återuppta', async () => {
+    await press(); await pause(); await age(); await held(901)
+    expect((await resume()).message).toMatch(/stoppat 1 meddelanden/)
+    expect((await state()).state).toBe('paused'); expect(await outbox()).toEqual(['blocked'])
+    const { readProductionActivationOptions, readProductionBlock } = await import('@/lib/ediel/productionActivation')
+    const { ProductionApprovalPanel } = await import('@/components/admin/go-live/ProductionApprovalPanel')
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const html = renderToStaticMarkup(ProductionApprovalPanel({ companyId: GRIDEX, readiness: { blockingIssues: [] } as never, options: await readProductionActivationOptions(GRIDEX, APPROVER), block: await readProductionBlock(GRIDEX) }))
+    expect(html).toContain('Jag har kontrollerat de 1 stoppade meddelandena'); expect(html).toContain('RESUME PRODUCTION'); expect(html).toMatch(/<button class="[^"]*">Återuppta/)
+    expect((await resume({ confirm_held_messages: await digest() })).message).toMatch(/1 meddelanden som spärren hade stoppat har köats igen/)
+    expect(await outbox()).toEqual(['queued'])
+  })
+
+  it.each([
+    ['utan bekräftelsetexten', async () => undefined, { confirmation: '' }, /Skriv RESUME PRODUCTION/],
+    ['ett hinder', () => quiet(`delete from ediel_certification_evidence where evidence_type='TGT'`), {}, /TGT/],
+    ['rollen har inte längre ett godkänt test', () => quiet(`update ediel_agt_readiness set evidence_approved_at=null,evidence_approved_by=null where message_family='PRODAT'`), {}, /inte godkänt av en superadmin/],
+    ['bolaget är inte pausat', () => quiet(`update ediel_production_state set state='blocked'`), {}, /inte pausat/],
+  ] as Array<[string, () => Promise<unknown>, Record<string, string>, RegExp]>)('förblir stoppat: %s', async (_, arrange, change, reason) => {
+    await press(); await pause(); await age(); await arrange()
+    const before = await state()
+    expect(await resume(change)).toEqual({ status: 'blocked', message: expect.stringMatching(reason) })
+    expect(await state()).toEqual(before)
+  })
+
+  it('en egen ändring under pausen visas innan bolaget återupptas', async () => {
+    await press(); await pause(); await age()
+    await db.exec(`insert into ediel_certificates(company_id,certificate_fingerprint,secret_reference,environment,source,has_private_material) values ('${GRIDEX}','AB','x','production','manual',true)`)
+    const { readProductionActivationOptions } = await import('@/lib/ediel/productionActivation')
+    expect((await readProductionActivationOptions(GRIDEX, APPROVER)).ownChanges).toEqual(['certificates'])
+    expect((await resume()).status).toBe('live')
+    expect((await readProductionActivationOptions(GRIDEX, APPROVER)).ownChanges).toEqual([])
+  })
+})
+
+describe('allt eller inget', () => {
+  it('misslyckas godkännandet av den första sändningen är bolaget inte i drift', async () => {
+    await db.exec(`create function pg_temp.stopp() returns trigger language plpgsql as $$ begin raise exception 'prov av fel'; end $$;
+      create trigger prov before update of first_live_send_approved_at on ediel_production_state for each row when (new.first_live_send_approved_at is not null) execute function pg_temp.stopp()`)
+    expect(await press()).toEqual({ status: 'blocked', message: 'prov av fel. Bolaget är inte i drift. Inget skickades.' })
+    expect(await state()).toEqual(BLOCKED)
+  })
+
+  it('går svaret förlorat efter aktiveringen säger sidan att bolaget är i drift', async () => {
+    const service = (await import('@/lib/supabase/service')).supabaseService as unknown as { rpc: (name: string, args: unknown) => Promise<{ data: unknown; error: unknown }> }
+    const real = service.rpc
+    service.rpc = async (name, args) => { const result = await real(name, args); return name === 'ediel_activate_company_production_v1' ? { data: null, error: { message: 'anslutningen bröts' } } : result }
+    try { expect(await press()).toEqual({ status: 'blocked', message: 'anslutningen bröts. Bolaget är i drift nu. Kontrollera läget på sidan innan du gör något mer.' }) } finally { service.rpc = real }
+    expect((await state()).state).toBe('live')
+  })
+})
+
+describe('databasen, utan sidan', () => {
+  const attempt = async (sql: string, params: unknown[] = []) => {
+    await db.exec('savepoint direkt')
+    try { await db.query(sql, params); return 'gick' } catch (error) { await db.exec('rollback to savepoint direkt'); return (error as Error).message }
+  }
+  const TRANSITION = `select canonical_transition_ediel_production($1,$2,null,s.configuration_snapshot_id,s.readiness_check_id,s.dry_run_id,'prov',$3,gen_random_uuid()::text) from ediel_production_state s where company_id=$1`
+  const blockedAfterLive = async () => {
+    await press()
+    await db.query(TRANSITION, [GRIDEX, 'blocked', APPROVER])
+  }
+
+  it('bara en superadmin går i drift och godkänner första sändningen, men paus kräver bara behörigheten', async () => {
+    await blockedAfterLive()
+    expect(await attempt(TRANSITION, [GRIDEX, 'live', PLATFORM_ADMIN])).toBe('actor_not_authorized_for_ediel_production_transition')
+    expect(await attempt(TRANSITION, [GRIDEX, 'live', APPROVER])).toBe('gick')
+    await quiet('update ediel_production_state set first_live_send_approved_at=null')
+    const first = `select canonical_approve_first_live_send($1,s.readiness_check_id,$2,gen_random_uuid()::text) from ediel_production_state s where company_id=$1`
+    expect(await attempt(first, [GRIDEX, PLATFORM_ADMIN])).toBe('actor_not_authorized_for_first_live_send')
+    expect(await attempt(first, [GRIDEX, APPROVER])).toBe('gick')
+    expect(await attempt(TRANSITION, [GRIDEX, 'paused', PLATFORM_ADMIN])).toBe('gick')
+  })
+
+  it('varje väg som släpper låset kräver att exakt de stoppade raderna är bekräftade', async () => {
+    await blockedAfterLive(); await held(901); await held(902)
+    const confirmed = await digest()
+    expect(await attempt(TRANSITION, [GRIDEX, 'live', APPROVER])).toBe('ediel_production_held_messages_unconfirmed')
+    expect(await state()).toMatchObject({ state: 'blocked', locked: true }); expect(await outbox()).toEqual(['blocked', 'blocked'])
+    await quiet(`update ediel_production_state set state='live'`)
+    expect(await attempt(`update ediel_send_locks set locked=false,status='released'`)).toBe('ediel_production_held_messages_unconfirmed')
+    await db.query(`select set_config('gridex.ediel_held_messages_confirmed',$1,true)`, [`${CLIENT_A}:${confirmed}`])
+    expect(await attempt(`update ediel_send_locks set locked=false,status='released'`)).toBe('ediel_production_held_messages_unconfirmed')
+    await db.query(`select set_config('gridex.ediel_held_messages_confirmed',$1,true)`, [`${GRIDEX}:${confirmed}`])
+    expect(await attempt(`update ediel_send_locks set locked=false,status='released'`)).toBe('gick')
+    expect(await outbox()).toEqual(['queued', 'queued'])
+  })
+
+  it('läget kan inte skrivas till drift direkt, och den gamla återställningen är stängd', async () => {
+    expect(await attempt(`update ediel_production_state set state='live'`)).toBe('ediel_production_live_requires_approval')
+    expect(await attempt(`insert into ediel_production_state(company_id,state) values ('${CLIENT_A}','live')`)).toBe('ediel_production_live_requires_approval')
+    expect((await db.query(`select has_function_privilege('service_role','canonical_restore_pre_engine_live_ediel_approval(uuid,uuid,text)','execute') as may`)).rows).toEqual([{ may: false }])
+  })
+
+  it('ett bolag med bara energitjänstetestet behöver den rollens profil, inte elhandlarens', async () => {
+    const blockers = async () => (await db.query<{ b: string[] }>(`select canonical_company_readiness($1)->'blockers' as b`, [GRIDEX])).rows[0].b.filter(code => code.startsWith('production_profile'))
+    expect(await blockers()).toEqual([])
+    await quiet(`update ediel_agt_readiness set actor_role='esco'`)
+    expect(await blockers()).toEqual(['production_profile_identity_ambiguous'])
+    await quiet(`update ediel_actor_settings set role='esco',actor_role='esco' where id='${ACTOR_SETTING}'; update canonical_ediel_profile_identities set actor_role='esco'`)
+    expect(await blockers()).toEqual([])
+    // Utan godkända test, eller med ett elhandlartest, krävs elhandlarprofilen som förut.
+    await quiet(`update ediel_agt_readiness set actor_role='supplier' where message_family='PRODAT'`); expect(await blockers()).toEqual(['production_profile_identity_ambiguous'])
+    await quiet('delete from ediel_agt_readiness'); expect(await blockers()).toEqual(['production_profile_identity_ambiguous'])
   })
 })

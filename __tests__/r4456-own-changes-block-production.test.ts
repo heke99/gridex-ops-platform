@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { ACTOR_SETTING, PACK, PRODAT_ROUTE, TEST_ROUTE, createProductionActivationDatabase } from './helpers/productionActivationDatabase'
+import { ACTOR_SETTING, MAILBOX, PACK, PRODAT_ROUTE, TEST_ROUTE, UTILTS_ROUTE, createProductionActivationDatabase } from './helpers/productionActivationDatabase'
 import { CLIENT_A, GRIDEX, uid } from './helpers/newBusinessGateDatabase'
 
 let db: PGlite
@@ -27,7 +27,7 @@ beforeAll(async () => {
   db = await createProductionActivationDatabase()
   await db.exec(`set session_replication_role=replica;
     insert into platform_actor_routes(id,actor_id,message_family,environment,party_id,interchange_party_id,communication_address,is_verified,auto_send_allowed,status) values ('${REGISTRY}','${REGISTRY_ACTOR}','PRODAT','production','61234','61234','nat@nat.test',true,true,'active');
-    insert into communication_routes(id,company_id,route_name,target_system,environment_type) values ('${COMMUNICATION}','${GRIDEX}','Nytt nät','ediel','production');
+    insert into communication_routes(id,company_id,route_name,target_system,environment_type,target_email,endpoint) values ('${COMMUNICATION}','${GRIDEX}','Nytt nät','ediel','production','nat@nat.test','nat@nat.test');
     insert into ediel_production_state(company_id,state,state_version) values ('${CLIENT_A}','live',8);
     insert into ediel_send_locks(company_id,environment,lock_key,locked) values ('${CLIENT_A}','production','b',false);
     set session_replication_role=origin`)
@@ -105,10 +105,86 @@ describe('bolagets egna uppgifter spärrar', () => {
     expect(await state()).toEqual(BLOCKED)
   })
 
-  it('ett pausat bolag förblir pausat', async () => {
-    await quiet(`update ediel_production_state set state='paused' where company_id='${GRIDEX}'`)
-    await db.exec(`update ediel_actor_settings set sender_subaddress='NY' where id='${ACTOR_SETTING}'`)
-    expect((await state()).state).toBe('paused')
+  it('ett certifikat som ruttens certificate_id pekar ut är bolagets eget, även när det är märkt som mottagarens', async () => {
+    await quiet(`${certificate('expisoft_ldap', false)}; update ediel_route_profiles set certificate_id='${CERTIFICATE}' where id='${PRODAT_ROUTE}'`)
+    await capture(); await approved()
+    await db.exec(`update ediel_certificates set certificate_fingerprint='CD' where id='${CERTIFICATE}'`)
+    expect(await state()).toMatchObject({ state: 'blocked' }); expect(await changed()).toEqual(['certificates'])
+  })
+
+  it('ett eget certifikat som märks om till mottagarens i samma ändring', async () => {
+    await quiet(certificate('manual', false)); await capture(); await approved()
+    await db.exec(`update ediel_certificates set source='expisoft_ldap',certificate_fingerprint='CD' where id='${CERTIFICATE}'`)
+    expect(await state()).toMatchObject({ state: 'blocked' }); expect(await changed()).toEqual(['certificates'])
+  })
+})
+
+/** Bolaget godkänns med den bild som gäller nu, utan att läget i övrigt ändras. */
+async function approved(company = GRIDEX) {
+  await quiet(`with c as (insert into ediel_production_readiness_checks(company_id,status,configuration_snapshot_id) select '${company}','ready',id from ediel_configuration_snapshots where company_id='${company}' and payload ? 'active_rule_packs' order by snapshot_version desc limit 1 returning id)
+    update ediel_production_state set readiness_check_id=(select id from c),state='live',blocked_reason=null where company_id='${company}'`)
+}
+const changed = async (company = GRIDEX) => (await read<{ c: string[] }>(`select gridex_ediel_readiness.pending_own_changes_v1('${company}') as c`))[0].c
+const communication = (route: string) => route.replace(/^0{8}/, '00000001')
+
+describe('mottagarens adress', () => {
+  it.each([
+    ['kommunikationsruttens adress', `update communication_routes set target_email='annan@okand.test' where id='${communication(PRODAT_ROUTE)}'`],
+    ['kommunikationsruttens adress när target_email är tom', `update communication_routes set endpoint='annan@okand.test' where id='${communication(PRODAT_ROUTE)}'`],
+    ['ruttens smtp_to', `update ediel_route_profiles set smtp_to='annan@okand.test' where id='${PRODAT_ROUTE}'`],
+    ['ruttens receiver_email', `update ediel_route_profiles set receiver_email='annan@okand.test' where id='${UTILTS_ROUTE}'`],
+    ['en registerrutt till en adress som registret inte har', `${registryRoute()}; update communication_routes set target_email='annan@okand.test' where id='${COMMUNICATION}'`],
+    ['en ny registerrutt som redan har en annan adress', `update communication_routes set target_email='annan@okand.test' where id='${COMMUNICATION}'; ${registryRoute()}`],
+  ])('%s spärrar', async (_, sql) => {
+    await db.exec(sql)
+    expect(await state()).toEqual(BLOCKED); expect(await changed()).toEqual(['routes'])
+    expect(await state(CLIENT_A)).toMatchObject({ state: 'live', locked: false })
+  })
+
+  it('en kommunikationsrutt utan bolag spärrar de bolag som använder den', async () => {
+    await quiet(`update communication_routes set company_id=null where id='${communication(PRODAT_ROUTE)}'`)
+    await db.exec(`update communication_routes set target_email='annan@okand.test' where id='${communication(PRODAT_ROUTE)}'`)
+    expect(await state()).toEqual(BLOCKED); expect(await state(CLIENT_A)).toMatchObject({ state: 'live' })
+  })
+
+  it('registrets nya adress spärrar inte när systemet hämtar den', async () => {
+    await db.exec(registryRoute())
+    await db.exec(`update platform_actor_routes set communication_address='ny@nat.test' where id='${REGISTRY}'`)
+    // Ett regelpaket mellan registrets ändring och hämtningen ändrar inget för bolaget.
+    await db.exec(NEW_PACK)
+    await db.exec(`update communication_routes set target_email='ny@nat.test',endpoint='ny@nat.test' where id='${COMMUNICATION}'`)
+    await db.exec(`update ediel_route_profiles set smtp_to='ny@nat.test',receiver_email='ny@nat.test' where id='${NEW_ROUTE}'`)
+    expect(await state()).toEqual(LIVE)
+  })
+})
+
+describe('en egen ändring som görs när bolaget inte är i drift', () => {
+  const change = `update communication_routes set target_email='annan@okand.test' where id='${communication(PRODAT_ROUTE)}'`
+  it('spärrar när ett avstängt bolag öppnas igen, även om systemet har ändrat sitt emellan', async () => {
+    await quiet(`update companies set status='suspended' where id='${GRIDEX}'`)
+    await db.exec(change); await db.exec(NEW_PACK)
+    expect((await state()).state).toBe('live')
+    await db.exec(`update companies set status='active' where id='${GRIDEX}'`)
+    expect(await state()).toEqual(BLOCKED); expect(await changed()).toEqual(['routes'])
+  })
+
+  it('ett avstängt bolag utan egen ändring öppnas som förut', async () => {
+    await quiet(`update companies set status='suspended' where id='${GRIDEX}'`)
+    await db.exec(NEW_PACK); await db.exec(`update companies set status='active' where id='${GRIDEX}'`)
+    expect(await state()).toEqual(LIVE)
+  })
+
+  it.each(['paused', 'blocked'])('väntar tills bolaget godkänns på nytt när läget är %s', async (current) => {
+    await quiet(`update ediel_production_state set state='${current}' where company_id='${GRIDEX}'`)
+    await db.exec(change); await db.exec(NEW_PACK)
+    expect((await state()).state).toBe(current); expect(await changed()).toEqual(['routes'])
+    // Kommer bolaget i drift utan ett nytt godkännande spärras det vid nästa bild.
+    await quiet(`update ediel_production_state set state='live' where company_id='${GRIDEX}'`)
+    await db.exec(`update ediel_rule_packs set guide_revision='3' where id='${PACK}'`)
+    expect((await state()).state).toBe('blocked')
+    await approved(); expect(await changed()).toEqual([])
+    await db.exec(`update ediel_rule_packs set guide_revision='4' where id='${PACK}'`)
+    expect((await state()).state).toBe('live')
   })
 })
 
@@ -130,6 +206,29 @@ describe('migreringen över de kända formerna av bildfunktionen', () => {
   const NAME = 'public.canonical_capture_ediel_configuration_snapshot_v1_unchecked'
   const migration = readFileSync('supabase/migrations/20261231880000_ediel_own_changes_block_production.sql', 'utf8')
   const body = (file: string) => readFileSync(`supabase/migrations/${file}.sql`, 'utf8').match(/^create or replace function public\.canonical_capture_ediel_configuration_snapshot_v1_unchecked\([\s\S]*?^\$\$;/m)![0]
+  /** Databasen som den ser ut före migreringen: bilden saknar de nya fälten och bolaget är i drift med den. */
+  async function before() {
+    await quiet(`delete from ediel_configuration_snapshots; drop trigger canonical_snapshot_communication_routes on communication_routes; update ediel_production_state set state='blocked' where company_id='${GRIDEX}'`)
+    await db.exec(body('20260930145202_ediel_scoped_capability_readiness')); await capture(); await approved()
+  }
+
+  it('den första bilden efter migreringen spärrar ingen, men nästa ändring av adressen gör det', async () => {
+    await before(); await db.exec(migration)
+    expect(await state()).toMatchObject({ state: 'live', locked: false })
+    expect(await read(`select own_changes from ediel_configuration_snapshots where company_id='${GRIDEX}' order by snapshot_version desc limit 1`)).toEqual([{ own_changes: [] }])
+    await db.exec(`update communication_routes set target_email='annan@okand.test' where id='${communication(PRODAT_ROUTE)}'`)
+    expect((await state()).state).toBe('blocked')
+  })
+
+  it('en egen ändring som ingen godkände före migreringen syns i den första bilden', async () => {
+    await before()
+    // Formen som aldrig spärrade tog en ny bild utan att säga till.
+    await db.exec(`update ediel_route_profiles set mailbox_id=null where id='${PRODAT_ROUTE}' and mailbox_id='${MAILBOX}'`)
+    expect((await state()).state).toBe('live')
+    await db.exec(migration)
+    expect((await state()).state).toBe('blocked'); expect(await changed()).toEqual(['routes'])
+  })
+
   const form = async () => (await read<{ h: string }>(`select md5(prosrc) as h from pg_proc where oid='${NAME}(uuid,uuid,text)'::regprocedure`))[0].h
 
   it.each(['20260903162000_ediel_tenant_readiness_revalidation', '20260930145202_ediel_scoped_capability_readiness'])('ersätter formen från %s', async (file) => {

@@ -1,6 +1,6 @@
 import Link from 'next/link'
-import { approveCompanyProductionAction } from '@/app/admin/platform/go-live/approval-actions'
-import { capabilityLabel, missingText, type ProductionActivationOptions, type ProductionBlock } from '@/lib/ediel/productionActivation'
+import { approveCompanyProductionAction, resumeCompanyProductionAction } from '@/app/admin/platform/go-live/approval-actions'
+import { capabilityLabel, changedText, missingText, type ProductionActivationOptions, type ProductionBlock } from '@/lib/ediel/productionActivation'
 import type { ProductionReadinessResult } from '@/lib/ediel/productionReadiness'
 
 const SELECT = 'mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-950'
@@ -38,12 +38,14 @@ export function ProductionApprovalPanel({ companyId, readiness, options, block }
 }) {
   const wizard = `/admin/platform/go-live/${companyId}/route-wizard`
   const held = options?.heldMessages ?? 0
-  const canApprove = Boolean(readiness && readiness.blockingIssues.length === 0 && options?.capabilities.some((item) => item.ready) && block && block.state !== 'paused' && block.state !== 'live')
+  const canApprove = Boolean(readiness && readiness.blockingIssues.length === 0 && options?.capabilities.some((item) => item.ready) && block && block.state !== 'live' && options.mayActivate)
+  const paused = block?.state === 'paused'
   return (
     <section aria-labelledby="godkann-bolaget" className="space-y-6 rounded-3xl border border-emerald-300 bg-white p-6 shadow-sm">
       <div className="max-w-3xl">
         <h2 id="godkann-bolaget" className="text-2xl font-black text-slate-950">Godkänn bolaget för produktion</h2>
         <p className="mt-2 text-sm font-semibold leading-6 text-slate-900">{block?.text ?? 'Bolagets läge kunde inte läsas.'}</p>
+        {options && options.ownChanges.length > 0 ? <p className="mt-2 text-sm font-semibold leading-6 text-amber-900">Ändrat sedan det senaste godkännandet: {changedText(options.ownChanges)}. Kontrollera ändringen innan du fortsätter.</p> : null}
         <p className="mt-2 text-sm leading-6 text-slate-700">
           Knappen kontrollerar bolaget, gör en provkörning och aktiverar det om allt är grönt. {held > 0
             ? <strong>Spärren har stoppat {held} meddelanden. De köas igen när bolaget aktiveras och kan då skickas.</strong>
@@ -83,18 +85,24 @@ export function ProductionApprovalPanel({ companyId, readiness, options, block }
         </div>
       ) : null}
 
-      <form action={approveCompanyProductionAction} className="max-w-xl space-y-3">
+      <form action={paused ? resumeCompanyProductionAction : approveCompanyProductionAction} className="max-w-xl space-y-3">
         <input type="hidden" name="company_id" value={companyId} />
         <input type="hidden" name="redirect_to" value={`/admin/platform/go-live/${companyId}`} />
         <ProductionChoiceFields options={options} />
         {held > 0 ? (
           <label className="flex items-start gap-2 text-sm font-semibold text-amber-950">
-            <input type="checkbox" name="confirm_held_messages" value={held} required className="mt-1" />
+            <input type="checkbox" name="confirm_held_messages" value={options?.heldDigest ?? ''} required className="mt-1" />
             Jag har kontrollerat de {held} stoppade meddelandena och vill att de köas igen.
           </label>
         ) : null}
+        {paused ? (
+          <label className="block text-sm font-bold text-slate-950">Skriv RESUME PRODUCTION för att avsluta pausen
+            <input name="confirmation" required autoComplete="off" className={SELECT} />
+          </label>
+        ) : null}
+        {options && !options.mayActivate ? <p className="text-sm font-semibold text-amber-900">Bara en superadmin får sätta bolaget i drift.</p> : null}
         <button disabled={!canApprove} className="rounded-2xl bg-emerald-700 px-6 py-3 text-sm font-black text-white shadow-sm hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-400">
-          {block?.state === 'blocked' ? 'Häv spärren och aktivera' : 'Kontrollera och aktivera'}
+          {paused ? 'Återuppta' : block?.state === 'blocked' ? 'Häv spärren och aktivera' : 'Kontrollera och aktivera'}
         </button>
       </form>
     </section>

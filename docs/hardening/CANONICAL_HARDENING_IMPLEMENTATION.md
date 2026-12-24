@@ -72,9 +72,8 @@
 
 - `saveActorProfileAction` → `canonical_save_ediel_actor_profile`
 - `prepareProductionAction` → `canonical_transition_ediel_production`
-- `activateLiveEdielAction` → `canonical_transition_ediel_production`
+- `approveCompanyProductionAction` and `resumeCompanyProductionAction` → `ediel_activate_company_production_v1`
 - `pauseProductionEdielAction` → `canonical_transition_ediel_production`
-- `resumeProductionEdielAction` → `canonical_transition_ediel_production`
 - `approveFirstLiveSendAction` → `canonical_approve_first_live_send`
 - Machine evidence completion → `canonical_record_actor_test_evidence`
 - Manual attestation request → `canonical_request_actor_test_attestation`

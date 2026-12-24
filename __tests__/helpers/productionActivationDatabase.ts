@@ -8,7 +8,7 @@ import { applyForwardMigration, topLevelStatements } from './forwardMigration'
 import { loadRetentionCatalogs } from './registeredSupplyBasisFixture'
 import { APPROVER, GRIDEX, GRIDEX_ACTOR, CLIENT_A, createNewBusinessDatabase, seed, uid } from './newBusinessGateDatabase'
 
-export const BUILD = { EDIEL_CAPABILITY_MIGRATION_HEAD: '20261231882000', EDIEL_CAPABILITY_BUNDLE_HASH: 'b'.repeat(64) }
+export const BUILD = { EDIEL_CAPABILITY_MIGRATION_HEAD: '20261231883000', EDIEL_CAPABILITY_BUNDLE_HASH: 'b'.repeat(64) }
 export const FINGERPRINT = computeEdielCapabilityFingerprint({ editionHash: EDIEL_RULE_EDITION_PUBLISHED.dataHash, migrationHead: BUILD.EDIEL_CAPABILITY_MIGRATION_HEAD, bundleHash: BUILD.EDIEL_CAPABILITY_BUNDLE_HASH })
 export const ACTOR_SETTING = uid(201), PRODAT_ROUTE = uid(211), UTILTS_ROUTE = uid(212), TEST_ROUTE = uid(213), OTHER_ROUTE = uid(214)
 export const PACK = uid(221), MAILBOX = uid(41)
@@ -30,6 +30,7 @@ export async function createProductionActivationDatabase(): Promise<PGlite> {
   await applyForwardMigration(db, '20261231880000_ediel_own_changes_block_production')
   await applyForwardMigration(db, '20261231881000_ediel_production_activation_options')
   await applyForwardMigration(db, '20261231882000_ediel_actor_test_opens_send_gate')
+  await applyForwardMigration(db, '20261231883000_ediel_production_one_way_live')
   // Regelutgåvans riktiga förteckning över koder och roller.
   await db.exec(topLevelStatements(readFileSync('supabase/migrations/20261021052940_ediel_swedish_utilts25a5_registry_and_source_editions.sql', 'utf8'))
     .find(statement => statement.startsWith('INSERT INTO gridex_ediel_readiness.source_editions'))!)
@@ -53,8 +54,8 @@ export async function createProductionActivationDatabase(): Promise<PGlite> {
     insert into ediel_message_profiles(id,rule_pack_id,message_code,transaction_subtype,direction,business_process,profile_key,profile,is_enabled) values
       ('${uid(223)}','${PACK}','Z03','L','outbound','x','a','{"reasonForTransaction":"Z22"}',true),('${uid(226)}','${PACK}','Z03','H','outbound','x','d','{"reasonForTransaction":"Z25"}',true),('${uid(224)}','${PACK}','Z13','V','outbound','x','b','{"reasonForTransaction":"S17"}',true),('${uid(225)}','${uid(222)}','E73','','outbound','x','c','{}',true);
     insert into platform_release_receipts(release_sha,ci_run_id,deployment_id,environment,schema_migration_version,status,verified_at,capability_fingerprint,capability_components)
-      values ('${'c'.repeat(40)}','1','1','production','20261231882000','verified',now(),'${FINGERPRINT}','{"editionHash":"${EDIEL_RULE_EDITION_PUBLISHED.dataHash}","migrationHead":"${BUILD.EDIEL_CAPABILITY_MIGRATION_HEAD}","bundleHash":"${BUILD.EDIEL_CAPABILITY_BUNDLE_HASH}"}');
-    insert into platform_runtime_readiness(id,schema_version,schema_fingerprint,is_ready,verified_at,migration_version) values (true,'1','${'d'.repeat(64)}',true,now(),'20261231882000') on conflict (id) do update set is_ready=true;
+      values ('${'c'.repeat(40)}','1','1','production','20261231883000','verified',now(),'${FINGERPRINT}','{"editionHash":"${EDIEL_RULE_EDITION_PUBLISHED.dataHash}","migrationHead":"${BUILD.EDIEL_CAPABILITY_MIGRATION_HEAD}","bundleHash":"${BUILD.EDIEL_CAPABILITY_BUNDLE_HASH}"}');
+    insert into platform_runtime_readiness(id,schema_version,schema_fingerprint,is_ready,verified_at,migration_version) values (true,'1','${'d'.repeat(64)}',true,now(),'20261231883000') on conflict (id) do update set is_ready=true;
     insert into ediel_certification_evidence(company_id,environment,evidence_type,status,engine_schema_version,external_reference,evidence_document_reference,tested_at,approved_by,approved_at)
       select '${GRIDEX}','production',t,'passed',public.canonical_current_ediel_engine_schema_version(),'ref','dok','2026-09-01','${APPROVER}','2026-09-02' from unnest(array['TGT','AGT','SHADOW_PRODUCTION','LIVE_TENANT_INTEGRITY','RESTORE_REPLAY']) t;
     insert into ediel_production_state(company_id,state,state_version,blocked_reason,approved_at) values ('${GRIDEX}','blocked',7,'configuration_changed','2026-09-01');
