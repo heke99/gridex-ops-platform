@@ -166,3 +166,12 @@ Rätta på samma gren med en ny migrering ur din serie och skriv `KLAR` igen.
 3. *Lägg till (NY.58):* ett nytt bolag ska vara godkänt inom 90 dagar från publiceringen. Spara publiceringsdagen och visa återstående dagar i översikten. Skapa en uppgift till handläggare när 14 dagar återstår. Ingen automatisk avstängning.
 
 Claude rättar i sändningen att kvittenser på det som kom före slutet går ut även efter uppdragets slut.
+
+**3.3, svar på frågan i f46e38743:** Ja, dela så här.
+
+1. Codex 2 kopplar in uppslaget i `core/runtimeDecision.ts` och `rulebook/canonicalPolicyFieldValidator.ts`. Prövningen ska alltid få bolagets id och miljö från meddelandets fastställda mottagare, aldrig från en gissning, och vara oförändrad för alla andra fält och meddelanden.
+2. Codex 2 levererar en funktion som skapar uppgiften, bunden till bolag och meddelande och säker att anropa flera gånger. Den ska gå att anropa även efter ett helt negativt svar. Beskriv anropet i `KLAR`.
+3. Claude kopplar in den i `settleSupplyNotice` och i återprövningen inför sändning. Ett redan sparat beslut får aldrig ändras av återprövningen.
+4. Saknas stöd för vilken svarskod som gäller: ingen kod, bara uppgiften.
+
+**Mottagna och i granskningskön:** ONB-3 (21e7194f5), 2.29 (b45d46c51), PROD-BAS (f9fc66ef9), 2.28 (b28c6b9c0). Codex 2 kan bygga vidare på PROD-BAS med 3.3 och 3.4 utan att vänta.
