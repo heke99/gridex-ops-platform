@@ -52,6 +52,7 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number, cust
   const at = lines.findIndex(entry => entry.startsWith('SEQ+'))
   // The local civil day in UTC (23, 24 or 25 hours), written in the single fixed offset of local noon.
   const civilStart = localMidnightUtc(year, month, day), civilEnd = localMidnightUtc(year, month, day + 1)
+  if (lateDelivery) must(civilEnd <= Date.now(), 'E66 delivery requested before the end of the measured day')
   const hours = Math.round((civilEnd - civilStart) / 3600_000)
   const stampAt = (utcMs: number) => { const d = new Date(utcMs + offset * 60000); return `${d.getUTCFullYear()}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}` }
   const startStamp = stampAt(civilStart), endStamp = stampAt(civilEnd)
@@ -60,7 +61,7 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number, cust
   const nextDay = endStamp.slice(0, 8)
   const plannedMs = Date.UTC(Number(nextDay.slice(0, 4)), Number(nextDay.slice(4, 6)) - 1, Number(nextDay.slice(6, 8)), 6, 0) - offset * 60000
   // A late delivery (historical period sent today) carries today's document time instead of the planned next morning.
-  const documentLocal = new Date((lateDelivery ? Date.now() - 120000 : Math.min(plannedMs, Date.now() - 120000)) + offset * 60000)
+  const documentLocal = new Date((lateDelivery ? Math.max(civilEnd, Date.now() - 120000) : Math.min(plannedMs, Date.now() - 120000)) + offset * 60000)
   const documentStamp = `${documentLocal.getUTCFullYear()}${pad2(documentLocal.getUTCMonth() + 1)}${pad2(documentLocal.getUTCDate())}${pad2(documentLocal.getUTCHours())}${pad2(documentLocal.getUTCMinutes())}`
   const head = lines.slice(0, at).map(entry => entry
     .replace("DTM+735:?+0200:406'", `DTM+735:?${edifactOffset(offset)}:406'`)
@@ -79,7 +80,7 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number, cust
   for (let hour = 0; hour < hours; hour++) observations.push(`SEQ++${hour + 1}'`, `QTY+136:${quantity(hour)}'`, `DTM+597:${stampAt(civilStart + hour * 3600_000)}:203'`, "STS+7++21::260'")
   const fixture = utiltsNativeSourceFixture(utiltsRecountUnt(utiltsTestEnvironmentWire([...head, ...observations, "UNT+0+1'", lines[lines.length - 1]].join('\n'))), sourceId)
   const receivedMs = Date.UTC(Number(nextDay.slice(0, 4)), Number(nextDay.slice(4, 6)) - 1, Number(nextDay.slice(6, 8)), 6, 30) - offset * 60000
-  return { sourceId, raw: fixture.raw, parsed: fixture.parsed, receivedAt: new Date(lateDelivery ? Date.now() - 60000 : Math.min(receivedMs, Date.now() - 60000)).toISOString() }
+  return { sourceId, raw: fixture.raw, parsed: fixture.parsed, receivedAt: new Date(lateDelivery ? Math.max(civilEnd, Date.now() - 60000) : Math.min(receivedMs, Date.now() - 60000)).toISOString() }
 }
 
 
