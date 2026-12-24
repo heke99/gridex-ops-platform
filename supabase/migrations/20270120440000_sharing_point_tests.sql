@@ -45,6 +45,7 @@ DECLARE
   previous public.energy_sharing_point_tests;
   field text;
   report boolean;
+  versions jsonb;
 BEGIN
   IF (public.gridex_can_read_company(p_company_id) AND
       public.gridex_actor_has_company_permission(actor,p_company_id,'ediel.energy_sharing.manage')) IS NOT TRUE THEN
@@ -61,10 +62,19 @@ BEGIN
   IF (p_environment IN ('test','production') AND jsonb_typeof(p_evidence)='object'
       AND jsonb_typeof(p_evidence->'participant')='boolean') IS NOT TRUE THEN RAISE EXCEPTION 'sharing_test_invalid'; END IF;
   report:=(p_evidence-ARRAY['participant','scopeDecision'])<>'{}'::jsonb;
+  -- Rapporten gäller samma utgåva för PRODAT och dess APERAK, även före provstart.
+  IF report THEN
+    versions:=gridex_ediel_rules.param('PRODAT-VERSION-SAND','versioner',
+      TIMESTAMP '2027-04-01' AT TIME ZONE 'Europe/Stockholm');
+    IF jsonb_typeof(versions) IS DISTINCT FROM 'array' OR versions IS DISTINCT FROM jsonb_build_array(versions->0)
+       OR jsonb_typeof(versions->0) IS DISTINCT FROM 'string' OR btrim(versions->>0)='' THEN
+      RAISE EXCEPTION 'sharing_test_invalid';
+    END IF;
+  END IF;
   IF report AND (p_evidence->'participant'='true'::jsonb
       AND p_evidence-ARRAY['scopeDecision','decision','reference','participant']=jsonb_build_object(
         'pointFunction',CASE kind WHEN 'uttag' THEN 'consumption' WHEN 'inmatning' THEN 'production' END,
-        'process','measurementAccess','role','DGI','purpose','S19','minutes',15,'prodat','E2SE7A','aperak','E2SE7A')) IS NOT TRUE
+        'process','measurementAccess','role','DGI','purpose','S19','minutes',15,'prodat',versions->0,'aperak',versions->0)) IS NOT TRUE
     THEN RAISE EXCEPTION 'sharing_test_invalid'; END IF;
   FOREACH field IN ARRAY ARRAY['scopeDecision','decision','reference'] LOOP
     CONTINUE WHEN NOT report AND field<>'scopeDecision';
