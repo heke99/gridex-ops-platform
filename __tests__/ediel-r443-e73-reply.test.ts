@@ -518,6 +518,97 @@ describe('mixed E66 per IDE',()=>{
     expect((await db.query('SELECT * FROM gridex_ediel_wire_namespace.calls')).rows).toHaveLength(2)
   })
 
+  // PM.14. A business coverage change must not authorize an extra response.
+  // Local ports for E50 and persisted replies. No transport or mailbox writes.
+  it.each([false,true])('keeps mixed production reply and Seen decisions stable on replay, missing quarter %s',missing=>withMixed('DGI','DGI',async()=>{
+    await db.exec(sql('20261229700000_ediel_production_mixed_reply'))
+    await db.exec(`
+      ALTER TABLE metering_points ADD product_direction text DEFAULT 'production',ADD measurement_type text DEFAULT 'production';
+      UPDATE metering_values SET reading_type='production',direction='production';
+      UPDATE gridex_utilts_binding.metering_application_receipts r SET value_hash=gridex_e66_intake.mixed_e73_value_fingerprint_v1(v) FROM metering_values v WHERE v.id=r.value_id;
+      ALTER TABLE ediel_ack_transaction_results ADD finalized_at timestamptz, ADD response_message_id uuid;
+      ALTER TABLE ediel_messages ADD ack_outcome text, ADD related_message_id uuid;
+      CREATE TABLE gridex_e66_intake.mixed_prelinked_holds(source_id uuid);
+      CREATE TABLE gridex_e66_intake.sg11_format_holds(source_id uuid);
+      CREATE TABLE gridex_e66_intake.sg11_compatibility_holds(source_id uuid);
+      CREATE TABLE gridex_e66_intake.registration_rejections(source_id uuid);
+      CREATE TABLE gridex_e66_intake.mixed_worker_attempts(source_id uuid,lease_expires_at timestamptz);
+      CREATE FUNCTION gridex_e66_intake.require_mixed_e50_original_v1(gridex_e66_intake.work,uuid,text) RETURNS void LANGUAGE sql AS 'SELECT';
+      CREATE FUNCTION gridex_e66_intake.require_mixed_e50_wire_v1(text,text) RETURNS void LANGUAGE sql AS 'SELECT';
+      ${routine('gridex_e66_intake.mixed_e66_seen_proof_v1')}
+    `)
+    if (missing) await db.exec(`UPDATE ediel_messages SET raw_payload=replace(raw_payload,'202607010030:719','202607010045:719') WHERE message_code='E73';
+        UPDATE ediel_messages SET immutable_payload_hash=encode(sha256(convert_to(raw_payload,'UTF8')),'hex') WHERE message_code='E73'`)
+    const sealed = [await seal(),await seal(secondIde)]
+    expect(await seal()).toEqual({...Object(sealed[0]),replayed:true})
+    expect(await seal(secondIde)).toEqual({...Object(sealed[1]),replayed:true})
+    const before = await coverage()
+    expect(before).toMatchObject({combinedObservedComplete:!missing,combinedObservedCoveredSeconds:1800})
+    for (const ide of [firstIde,secondIde]) {
+      const first = await ready(ide)
+      expect(first).toMatchObject({transactionId:ide,responseType:'positive_aperak',dispatchAuthorized:false,
+        status:missing?'hold_partial_coverage':'ready_for_reply_evaluation'})
+      expect(await ready(ide)).toEqual(first)
+    }
+    // Even pre-existing finalized ACK receipts cannot make partial coverage
+    // sufficient for Seen. These synthetic replies are not a dispatch decision.
+    await db.exec(`
+      UPDATE ediel_ack_transaction_results SET finalized_at=now(), final_response_type=planned_response_type,response_message_id=gen_random_uuid();
+      INSERT INTO ediel_messages(id,company_id,environment,direction,message_family,message_standard,ack_outcome,related_message_id,raw_payload)
+      SELECT response_message_id,company_id,environment,'outbound',case when disposition='accepted' then 'APERAK' else 'UTILTS_ERR' end,
+      'edifact',case when disposition='accepted' then 'positive' else 'negative' end,source_message_id,
+      'UNB+UNOC:3+11111:ZZ+22222:ZZ+260701:1234+1++UTILTS''UNH+1+APERAK:D:96A:UN''RFF+ACW:' || source_transaction_id || '''UNT+3+1''UNZ+1+1'''
+      FROM ediel_ack_transaction_results;
+      UPDATE ediel_messages SET immutable_payload_hash=encode(sha256(convert_to(raw_payload,'UTF8')),'hex') WHERE related_message_id IS NOT NULL;
+      CREATE TABLE gridex_ediel_ack_replay.creation_receipts AS
+        SELECT m.id AS ack_message_id,m.related_message_id AS source_message_id,m.company_id,m.environment,'${actor}'::uuid as actor_user_id,
+          w.payload_sha256 AS source_payload_hash,m.message_family AS family,'relatedTransactionReference'::text AS sequence_field,
+          a.source_transaction_id AS sequence_value,m.ack_outcome AS outcome,m.immutable_payload_hash AS ack_payload_hash
+        FROM ediel_messages m JOIN ediel_ack_transaction_results a ON a.response_message_id=m.id JOIN gridex_e66_intake.work w ON w.source_id=m.related_message_id;
+      CREATE TABLE gridex_e66_intake.mixed_e73_ide_completions AS
+        SELECT b.source_id,b.transaction_id,b.actor_id,c.source_payload_hash AS source_sha256,b.evidence_sha256 AS basis_sha256,c.ack_payload_hash AS wire_sha256
+        FROM gridex_e66_intake.mixed_e73_request_basis b JOIN gridex_ediel_ack_replay.creation_receipts c ON b.transaction_id=c.sequence_value;
+      CREATE TABLE gridex_e66_intake.mixed_e50_attempts AS
+        SELECT source_message_id as source_id,sequence_value AS transaction_id,ack_message_id AS response_id,null::uuid AS lease_token,
+          now() AS completed_at,ack_payload_hash AS response_sha256,null::timestamptz AS lease_expires_at
+        FROM gridex_ediel_ack_replay.creation_receipts WHERE family='UTILTS_ERR';
+    `)
+    const responses = async () => (await db.query(`select a.source_transaction_id, a.response_message_id,
+      a.final_response_type, a.finalized_at, m.raw_payload, m.immutable_payload_hash
+      from ediel_ack_transaction_results a join ediel_messages m on m.id=a.response_message_id
+      order by a.source_transaction_id`)).rows
+    const saved=await responses()
+    expect(saved).toHaveLength(3)
+    // Exercise the real mailbox disposition RPC with a synthetic claim and
+    // the same mailbox UID and canonical reception on both local polls.
+    await db.exec(`
+      CREATE TABLE ediel_mailboxes AS SELECT mailbox_id id,company_id,environment,false is_shared_platform_mailbox,
+        'worker'::text locked_by,now() locked_at FROM gridex_e66_intake.work;
+      CREATE TABLE inbound_email_messages AS SELECT source_id id,mailbox_id,company_id,environment,'account'::text imap_account_scope,
+        'INBOX'::text imap_folder,1::bigint imap_uid_validity,2::bigint imap_uid,repeat('a',64) raw_mailbox_bytes_sha256
+        FROM gridex_e66_intake.work;
+      CREATE TABLE gridex_ediel_transport.legacy_imap_job_recoveries(inbound_email_message_id uuid,mailbox_id uuid,
+        account_scope text,folder text,uid_validity bigint,uid bigint,physical_sha256 text);
+      CREATE TABLE gridex_ack_authority.source_correlations(ack_message_id uuid,company_id uuid,environment text,ack_payload_hash text);
+      CREATE TABLE gridex_ack_authority.applied_receipts(ack_message_id uuid);
+      ALTER TABLE ediel_messages ADD inbound_email_message_id uuid;
+      ALTER TABLE gridex_ediel_inbound_receptions.receptions ADD inbound_email_message_id uuid, ADD environment text,
+        ADD classification text, ADD received_payload_hash text, ADD canonical_payload_hash text;
+      INSERT INTO gridex_ediel_inbound_receptions.receptions(company_id,source_message_id,inbound_email_message_id,
+          environment,classification,received_payload_hash,canonical_payload_hash)
+        SELECT company_id,source_id,source_id,environment,'first_reception',payload_sha256,payload_sha256
+        FROM gridex_e66_intake.work;
+      ${routine('public.gridex_can_acknowledge_verified_imap_source_v1')}
+      SET LOCAL ROLE service_role;
+    `)
+    const seen=async()=> (await db.query<{ok:boolean}>(`select public.gridex_can_acknowledge_verified_imap_source_v1(
+      $1,'worker',now(),$1,'account','INBOX',1,2,repeat('a',64)) as ok`,[incoming])).rows[0].ok
+    expect([await seen(),await seen()]).toEqual([!missing,!missing])
+    await db.exec('reset role')
+    expect(await responses()).toEqual(saved)
+    expect(await coverage()).toEqual(before)
+  }))
+
   it('preserves the private reader and refuses a changed predecessor',async()=>{
     await expect(db.exec(migration)).rejects.toThrow('mixed_e73_reader_predecessor_changed')
     await db.exec('ROLLBACK')

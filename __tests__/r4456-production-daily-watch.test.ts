@@ -29,7 +29,11 @@ beforeAll(async () => {
     CREATE TABLE customer_contracts (id uuid, company_id uuid, customer_id uuid, metering_point_id uuid,
       energy_direction text, status text, actual_start_date date, actual_start_at date, confirmed_start_date date,
       confirmed_start_at date, grid_owner_confirmed_start_at date, ediel_confirmed_start_at date, ends_at date);
-    CREATE TABLE ediel_messages (id uuid primary key, company_id uuid, message_received_at timestamptz);
+    CREATE TABLE ediel_messages (id uuid primary key, company_id uuid, message_received_at timestamptz, environment text default 'test',
+      message_family text default 'UTILTS', message_code text default 'E66', direction text default 'inbound');
+    ${tableDdl('public.ediel_rule_reviews')}
+    ${tableDdl('public.ediel_rule_review_events')}
+    ${functionDdl('public.gridex_ediel_rule_review_record_v1')}
     CREATE TABLE data_attribution_anomalies (company_id uuid, resolved_at timestamptz);
     ${tableDdl('public.normalized_metering_values')}
     ${tableDdl('public.metering_series_watch')}
@@ -62,8 +66,10 @@ beforeAll(async () => {
   await db.exec(readMigration('20270120312000_production_daily_watch.sql'))
   expect(await state(client2)).toEqual({coverage_seconds:0,final_seconds:0})
   expect(await state(own)).toEqual({coverage_seconds:85500,final_seconds:85500})
+  await db.exec('drop view public.normalized_metering_values_readable_v1')
   await db.exec(functionDdl('public.gridex_metering_day_values_v1').replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION'))
   await db.exec(readMigration('20270120312000_production_daily_watch.sql'))
+  await db.exec(readMigration('20270120312002_production_withdrawal_review.sql'))
 }, 30_000)
 beforeEach(async () => {
   await db.exec('BEGIN')
@@ -74,8 +80,8 @@ afterAll(async () => { await db.close() })
 async function lastQuarter(t: Tenant, options: {revision?:string; quality?:string; source?:string; direction?:string;
   quantity?:number; duration?:number; offset?:number; status?:string} = {}) {
   await db.query(`insert into normalized_metering_values(company_id,customer_id,metering_point_id,source_message_id,
-    period_start,period_end,quantity_kwh,source_type,direction,revision_status,quality_status,status)
-    select $1,$2,$3,$4,stop-make_interval(mins=>$6),stop,$7,$8,$9,$10,$11,$12
+    period_start,period_end,quantity_kwh,source_type,direction,revision_status,quality_status,status,created_at,updated_at)
+    select $1,$2,$3,$4,stop-make_interval(mins=>$6),stop,$7,$8,$9,$10,$11,$12,'2027-06-04 09:02+02','2027-06-04 09:02+02'
     from (select $5::timestamptz+interval '24 hours'+make_interval(mins=>$13) as stop) x`,
     [t.company,t.customer,t.production,t.message,start,options.duration??15,options.quantity??1,options.source??'ediel_utilts',
       options.direction??'production',options.revision??'current',options.quality??null,options.status??'stored',options.offset??0])
@@ -123,4 +129,108 @@ it('alerts on a completely empty production day despite complete consumption', a
   await db.query('delete from normalized_metering_values where metering_point_id=$1',[own.production])
   expect(await state(own)).toEqual({coverage_seconds:0,final_seconds:0})
   expect(await control(own)).toMatchObject({requested:1,open:1})
+})
+
+async function receive(t: Tenant) {
+  expect(await control(t)).toMatchObject({requested:1})
+  await lastQuarter(t,{quantity:47.625})
+  expect(await control(t,'2027-06-04 09:05+02')).toMatchObject({received:1,open:0})
+  const [watch]=(await db.query<{id:string;supply_period_id:string}>(
+    "select id,supply_period_id from metering_series_watch where company_id=$1 and metering_point_id=$2 and status='mottagen'",
+    [t.company,t.production])).rows
+  return watch
+}
+
+async function withdraw(t: Tenant, revision='void') {
+  await db.query(`update normalized_metering_values set revision_status=$2,updated_at='2027-06-05 08:00+02'
+    where company_id=$1 and metering_point_id=$3 and source_message_id=$4 and revision_status='current'`,
+    [t.company,revision,t.production,t.message])
+}
+
+async function nextControl(t: Tenant) {
+  await db.query("select gridex_metering_daily_control_v1($1,'2027-06-04',null,'2027-06-05 09:00+02')",[t.company])
+}
+
+const reviews=async()=>(await db.query(`select company_id,environment,rule_id,status,metering_point_id,input_refs,outcome
+  from ediel_rule_reviews order by company_id`)).rows
+
+it('reviews only the affected days on the next run and never reopens a received watch',async()=>{
+  const completed=await Promise.all(tenants.map(async t=>({t,watch:await receive(t)})))
+  const snapshot=async()=>(await db.query("select * from metering_series_watch where status='mottagen' order by company_id")).rows
+  const before=await snapshot()
+  for (const t of tenants) await withdraw(t)
+  expect(await reviews()).toEqual([])
+  await nextControl(client1)
+  expect(await reviews()).toHaveLength(1)
+  for(const t of tenants) {
+    await nextControl(t)
+    await nextControl(t)
+  }
+  expect(await reviews()).toEqual(completed.map(({t,watch})=>({
+    company_id:t.company,environment:'test',rule_id:'PM.14',status:'action_required',metering_point_id:t.production,
+    input_refs:{customerId:t.customer,watchId:watch.id,supplyPeriodId:watch.supply_period_id,measurementDay:'2027-06-03'},
+    outcome:{result:'production_day_withdrawn'},
+  })))
+  expect((await db.query('select event_type from ediel_rule_review_events')).rows).toEqual(tenants.map(()=>({event_type:'created'})))
+  expect(await snapshot()).toEqual(before)
+})
+
+it('does not report a transient gap in a correction or an unrelated missing interval', async()=>{
+  await receive(own)
+  await withdraw(own,'replaced')
+  await lastQuarter(own,{quantity:0})
+  await nextControl(own)
+  expect(await reviews()).toEqual([])
+  await db.query("delete from normalized_metering_values where company_id=$1 and metering_point_id=$2 and period_start=$3",[own.company,own.production,start])
+  await nextControl(own)
+  expect(await reviews()).toEqual([])
+})
+
+it('does not report a withdrawal on inaccessible rows or another customer’s period',async()=>{
+  await receive(own)
+  await receive(client1)
+  await withdraw(own)
+  await withdraw(client1)
+  await db.exec(`create view public.normalized_metering_values_readable_v1 as select * from public.normalized_metering_values
+    where company_id <> '${own.company}'`)
+  await db.query('update customer_supply_periods set customer_id=$2 where company_id=$1',[client1.company,client2.customer])
+  for(const t of [own,client1]) await nextControl(t)
+  expect(await reviews()).toEqual([])
+})
+
+it('detects replacement with a withdrawn reading and keeps the original environment',async()=>{
+  await db.query("update ediel_messages set environment='production' where company_id=$1",[own.company])
+  await receive(own)
+  await withdraw(own,'replaced')
+  await lastQuarter(own,{quality:'46'})
+  await nextControl(own)
+  expect(await reviews()).toMatchObject([{company_id:own.company,environment:'production',status:'action_required'}])
+})
+
+it('separates a different source environment and ignores a withdrawal from before acceptance',async()=>{
+  await receive(own)
+  await receive(client1)
+  await db.query("insert into ediel_messages values($1,$2,'2027-06-04 08:00+02','production')",[id(99),own.company])
+  await db.query(`update normalized_metering_values set revision_status='void',source_message_id=$1,updated_at='2027-06-05 08:00+02'
+    where metering_point_id=$2 and period_start=$3`,[id(99),own.production,start])
+  await db.query("update normalized_metering_values set revision_status='void',updated_at='2027-06-04 09:03+02' where source_message_id=$1",[client1.message])
+  for(const t of [own,client1]) {
+    expect(await state(t)).toMatchObject({final_seconds:85500})
+    await nextControl(t)
+  }
+  expect(await reviews()).toEqual([])
+})
+
+it('detects a later withdrawal even after an intervening valid correction',async()=>{
+  await receive(own)
+  await withdraw(own,'replaced')
+  await lastQuarter(own,{quantity:0})
+  await db.query(`update normalized_metering_values set created_at='2027-06-05 08:00+02',updated_at='2027-06-05 08:00+02'
+    where source_message_id=$1 and revision_status='current'`,[own.message])
+  await nextControl(own)
+  expect(await reviews()).toEqual([])
+  await db.query(`update normalized_metering_values set revision_status='void',updated_at='2027-06-05 10:00+02'
+    where source_message_id=$1 and revision_status='current'`,[own.message])
+  await db.query("select gridex_metering_daily_control_v1($1,'2027-06-05',null,'2027-06-06 09:00+02')",[own.company])
+  expect(await reviews()).toMatchObject([{company_id:own.company,environment:'test',status:'action_required'}])
 })
