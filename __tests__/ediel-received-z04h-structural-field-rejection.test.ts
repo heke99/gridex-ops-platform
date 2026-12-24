@@ -1,4 +1,6 @@
+// r4456: GR.08, GR.20
 import {readFileSync} from 'node:fs'
+import {z02ReadingSql} from './helpers/z02ReadingSql'
 import {PGlite} from '@electric-sql/pglite'
 // Finite H structural-field producer regression. Actual syntax, runtime, actor,
 // source/legal/catalog decoders and negative renderer execute. Database READs
@@ -267,6 +269,7 @@ it.each(fields)('captured SQL response validator accepts actual H%s negative fac
  try{
   await db.exec('CREATE SCHEMA gridex_utilts_binding;CREATE SCHEMA gridex_received_sources;')
   await db.exec(captured('gridex_utilts_binding.wire_tokens_v1'))
+  await db.exec(z02ReadingSql(schema))
   await db.exec(captured('gridex_received_sources.validate_prodat_responses_v1'))
   const accepts=async(raw:string,facts:string,facet:unknown)=>(await db.query<{accepted:boolean}>(
    'SELECT gridex_received_sources.validate_prodat_responses_v1($1,$2::jsonb,$3::jsonb) AS accepted',[raw,facts,JSON.stringify(facet)])).rows[0].accepted

@@ -42,7 +42,7 @@ export async function resolvePermissionReportingBirthProfile(input: {
     || !association[4] || code.length !== 1 || !allowed
     || application.length !== 1 || application[0] !== '23-DGI-PRODAT') return null
   const grouping = prodatRegisterGroups(segments, una, messageCode)
-  if (!grouping.groups.length || blockingRegisterProblems(grouping, messageCode).length || segments.indexOf(bgms[0]) > segments.indexOf(grouping.groups[0].segments[0])) return null
+  if (!grouping.groups.length || blockingRegisterProblems(grouping, messageCode, una).length || segments.indexOf(bgms[0]) > segments.indexOf(grouping.groups[0].segments[0])) return null
 
   // Count supplied selectors before normalization: header, late, malformed,
   // empty or duplicate pairs must not disappear into a scalar projection.
