@@ -48,7 +48,7 @@ Migreringsnummer 20270110000000–20270119999999.
 |---|---|---|---|
 | 1 | **ONB-1 (plan 2.5)** Uppdrag per bolag | claude/r4456-samling-8 | Nu |
 | 2 | **ONB-2 (plan 2.32)** Enkel anslutningsguide och avslut | ONB-1 | Efter ONB-1 |
-| 3 | **ONB-3 (plan 2.7)** Kontaktprofil per bolag och mejlmall till nätföretag | ONB-2 | Efter ONB-2 |
+| 3 | **ONB-3 (plan 2.7)** Ombudets gemensamma kontakt mot nätföretag, bolagets egen mot kunder, och mejlmall till nätföretag | ONB-2 | Efter ONB-2 |
 | 4 | **2.29** AI läser fullmakter och jämför med valt bolag. AI föreslår, en människa avgör. Till stor del byggd | claude/r4456-samling-8 | Efter ONB-3 |
 | 5 | **2.30** Flera handläggare per producentuppdrag. Till stor del byggd | claude/r4456-samling-8 | Efter 2.29 |
 | 6 | **KUND-1** Två fel, se nedan | claude/r4456-samling-8 | Efter 2.30 |
@@ -61,7 +61,7 @@ Migreringsnummer 20270110000000–20270119999999.
 - Ett steg i taget. Det går att spara halvklart och fortsätta senare. Varje steg visar vad som saknas och vem som ska göra det.
 - Fråga bara efter det som inte redan finns i systemet.
 - Från Gridex, visas men skrivs aldrig in per bolag: certifikat, Ediel-adress och id i UNB. Bolagets eget Ediel-id anges per bolag.
-- Eget för varje bolag: balansansvarig, roller, priser och villkor, avsändardomän, kontaktuppgifter, faktureringspartner och övriga inställningar. Saknat värde visas som saknat. Det hämtas aldrig från ett annat bolag eller från Gridex.
+- Eget för varje bolag: balansansvarig, roller, priser och villkor, avsändardomän, kontaktuppgifter mot kunder, faktureringspartner och övriga inställningar. Saknat värde visas som saknat. Det hämtas aldrig från ett annat bolag eller från Gridex. **Undantag: mot nätföretag** används ombudets mejladress, telefon och kontaktperson för alla bolag (NY.56).
 - **Balansansvarig** anges per bolag och nätområde, för förbrukning och produktion var för sig. Aldrig ett förval. Flera nätområden ska kunna väljas och sparas på en gång. Använd registret som finns, `lib/ediel/production/brpRegister.ts`, med dess godkännande.
 - Två vägar: nytt bolag, och bolag som byter till Gridex från ett annat ombud. För Gridex El AB visas "Eget Ediel-id, inget ombud" och stegen om ombud gäller inte.
 - Dagens checklista kan aldrig bli klar. Varje punkt ska gå att uppfylla för ett ensamt bolag. Kravet på provkörning med två bolag får inte hindra ett enskilt bolag.
@@ -139,3 +139,13 @@ Migreringsnummer 20270120000000–20270129999999.
 **Till båda: regelpaketet är nu bifogat av ägaren.** Delar som lämnades in innan ni hade det ska stämmas av mot reglerna: ONB-1, ONB-2 och ONB-3 för Codex 1, och F1, F2 och 2.28 för Codex 2. Stämmer allt behövs ingen ny commit. Annars rättar ni på samma gren och skriver `KLAR` igen, med en rad om vad som ändrades. Fortsätt sedan med nästa del i tabellen. Vänta inte på granskningen.
 
 Mottagna och i granskning: ONB-1 (8d41c84ae), ONB-3 (ddaef2e93), F1 (3b7548e98), F2 (76c33622c), 2.28 (b28c6b9c0). Synpunkter skrivs här per del.
+
+**ONB-3 (ddaef2e93): ÄNDRA.** Punkt 1 berodde på ett fel i Claudes instruktion, som nu är rättad ovan.
+
+1. *NY.56.* Mot nätföretag är kontakten en enda för ombudet och används för alla bolag: mejladress, telefon och kontaktperson. Den sparas som en inställning för plattformen per miljö, inte per bolag. Utkastet anger alltid vilket bolag det gäller, bolagets organisationsnummer och Ediel-id, och vem som är ombud. Provet som i dag kräver bolagets egen adress ska vändas.
+2. Mot kunder är det tvärtom (NY.57): bara bolagets egna uppgifter, aldrig ombudets. Saknas de stoppas utskicket.
+3. Telefonnummer saknas i tabell, formulär och utkast.
+4. Varje utkast ska ha en ärendereferens som pekar på rätt bolag. Ett svar utan säker koppling läggs hos handläggare och aldrig på ett gissat bolag.
+5. Utkastet får inte ange ett ombud förrän uppdraget är aktivt och startdagen är inne. Är startdagen framtida: skriv ut den. Är uppdraget avstängt: stoppa.
+
+Rätta på samma gren med en ny migrering ur din serie och skriv `KLAR` igen.
