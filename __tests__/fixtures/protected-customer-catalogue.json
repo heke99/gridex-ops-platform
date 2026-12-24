@@ -48,6 +48,8 @@
    "names": ["gridex_retry_supplier_switch_outbound_v1(uuid,uuid,uuid,uuid,text,timestamp with time zone,text,timestamp with time zone)", "gridex_update_manual_supplier_switch_status_v1(uuid,uuid,text,timestamp with time zone,text,text,text)"] }
  ],
  "unanswered": [
+  { "reason": "3.13 kräver ett produktionsval för en bestämd mätpunkt. R19 prövar kundbehörigheten separat med samma ogiltiga val. r4456-proposals-sql prövar giltigt val per bolag.",
+   "names": ["public.gridex_production_proposal_v1(uuid,uuid,uuid,uuid,jsonb,text,text,uuid)"] },
   { "reason": "r4456-metering-archive-access prövar beslut, personal och nekad åtkomst. r4456-metering-archive-read prövar läsningen med ett giltigt beslut och med skyddad kund.",
    "names": ["gridex_metering_archive_access_v1(uuid)", "gridex_metering_archive_members_v1(uuid)", "gridex_set_metering_archive_access_v1(uuid,uuid,boolean)", "gridex_list_metering_archive_v1(uuid,uuid)", "gridex_read_metering_archive_v1(uuid,uuid,uuid,date,date,text)"] },
   { "reason": "Skrivningarna kräver rätt ärende och giltiga punkter. Kundkontroll genom assert_caller_v1 eller may_review_pair_v1. Särskilda prov i r4456-sharing-end-external, r4456-energy-sharing-pair och r4456-sharing-test-report.",
