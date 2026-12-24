@@ -4,6 +4,7 @@ import {publishSourceSwitchCommit, type SourceSwitchCommitObserver} from './sour
 import { supabaseService } from '@/lib/supabase/service'
 import { createEdielMessageEvent } from '@/lib/ediel/db'
 import type { EdielMessageRow } from '@/lib/ediel/types'
+import { productionReceiptReasons } from '@/lib/ediel/production/productionReceipt'
 import { gridexBusinessMessageLabel } from '@/lib/ediel/businessLabels'
 import { decideProdatLifecycle } from '@/lib/ediel/stateMachines/prodatLifecycle'
 import { applyInboundZ15PermissionState } from '@/lib/ediel/flows/prodatPermissionLifecycle'
@@ -245,9 +246,11 @@ export async function applyInboundBusinessStateMachine(input: {
   if (['assigned_supply_started', 'mandatory_purchase_supply_started', 'supplier_switch_cancelled_before_start', 'supply_terminated', 'supply_continuation_confirmed'].includes(outcome)) {
     const sourceResult = sourceSupplyResult ?? await applySupplyMarketSource({ actorUserId: input.actorUserId, message: input.message })
     if (!sourceResult.applied) {
+      const production = outcome === 'mandatory_purchase_supply_started'
       reviewRequired = true; outcome = 'manual_review_required'
       tenantMessage = sourceResult.reason === 'regulated_supply_authentic_ground_required'
         ? 'Anvisning eller mottagningsplikt inväntar dokumenterat mandat, rätt nätområde och verifierad rättslig grund.'
+        : production ? `Mottagningen av el inväntar en handläggare. ${productionReceiptReasons(sourceResult).join(' ')}`
         : 'Leveranshändelsen inväntar säker koppling till rätt original, objekt och giltighetstid.'
     } else {
       updated.push('customer_supply_periods')

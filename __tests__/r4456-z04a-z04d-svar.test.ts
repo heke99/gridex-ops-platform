@@ -115,8 +115,10 @@ describe('regeln väljs av leveransens startdatum', () => {
     expect(unanswered.description).toContain('inte besvarat')
     const production = supplyReceptionTask(read({ subtype: 'D' }), 'ground_missing', 'positive', at).description
     expect(production).toContain('Svara inte nej för att bolaget saknar öppna produktionsavtal')
-    expect(production).toContain('Leveransen startar inte av sig själv')
-    expect(production).toContain('Lämna i så fall över till en plattformsadministratör, som avgör nästa steg.')
+    // NY.59, NY.62: grunden för Z04A gäller inte Z04D. Handläggaren slutför mottagningen från uppgiften.
+    expect(production).toContain('Välj Registrera mottagningen här på uppgiften. Inget nytt svar sänds.')
+    expect(production).not.toContain('Registrera underlaget')
+    expect(unanswered.description).toContain('Leveransen startar inte av sig själv')
     expect(production).not.toContain('nytt Z04')
     expect(supplyReceptionTask(read({ subtype: 'D' }), 'supply_started', 'positive', at).description).toContain('Leveransen är registrerad.')
     // Ett sparat svar som inte är köat är inte besvarat, och många olika dagar ryms i uppgiften.

@@ -2,6 +2,7 @@ import { resolveContractStartDate } from "./operationalDates";
 import { createHash, randomUUID } from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
 import { tenantDb } from "@/lib/supabase/tenantDb";
+import { filterProductionOffers, readableProductionOfferError } from "@/lib/production/offerGate";
 import type {
   ContractOfferRow,
   ContractType,
@@ -572,7 +573,9 @@ export async function listContractOffers(
   const { data, error } = await query;
   if (error) throw error;
 
-  return (data ?? []).map(mapCanonicalContractOfferRow);
+  const offers = (data ?? []).map(mapCanonicalContractOfferRow);
+  // NY.60: production cannot be sold while the company takes no new production contracts.
+  return options.activeOnly && options.companyId ? (await filterProductionOffers(options.companyId, offers)).offers : offers;
 }
 
 export async function getContractOfferById(
@@ -973,7 +976,7 @@ export async function createCustomerContract(input: {
     .select("*")
     .single();
 
-  if (error) throw error;
+  if (error) throw readableProductionOfferError(error);
   return data as CustomerContractRow;
 }
 
@@ -1195,7 +1198,7 @@ export async function updateCustomerContract(input: {
     .select("*")
     .single();
 
-  if (error) throw error;
+  if (error) throw readableProductionOfferError(error);
   return data as CustomerContractRow;
 }
 

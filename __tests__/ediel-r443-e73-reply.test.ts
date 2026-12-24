@@ -583,6 +583,25 @@ describe('mixed E66 per IDE',()=>{
     expect((await db.query('SELECT * FROM gridex_e66_intake.mixed_e73_request_basis')).rows).toHaveLength(0)
     expect(await requestState()).toEqual(untouched)
   }))
+  // r4456: NY.61, PM.14
+  it('counts fed-in energy for a production point only, and withdrawn energy as before',()=>withMixed('DGI','DGI',async()=>{
+    const production = sql('20261229700000_ediel_production_mixed_reply')
+    const store = (direction:string) => db.exec(`UPDATE metering_values SET reading_type='${direction}',direction='${direction}';
+      UPDATE gridex_utilts_binding.metering_application_receipts r SET value_hash=gridex_e66_intake.mixed_e73_value_fingerprint_v1(v) FROM metering_values v WHERE v.id=r.value_id`)
+    const point = (direction:string|null) => db.query('UPDATE metering_points SET product_direction=$1',[direction])
+    await db.exec('ALTER TABLE metering_points ADD IF NOT EXISTS product_direction text, ADD IF NOT EXISTS measurement_type text')
+    await point('production'); await store('production')
+    await expect(evidence()).resolves.toBeNull()
+    const before = (await db.query('SELECT oid,proowner,proacl::text FROM pg_proc WHERE oid=$1::regprocedure',[signature])).rows
+    await db.exec(production); await db.exec(production)
+    expect((await db.query('SELECT oid,proowner,proacl::text FROM pg_proc WHERE oid=$1::regprocedure',[signature])).rows).toEqual(before)
+    await expect(evidence()).resolves.toMatchObject({transactionId:firstIde,requestId:request})
+    await seal(); await seal(secondIde)
+    await expect(coverage()).resolves.toMatchObject(entire)
+    await point(null); await expect(evidence()).resolves.toBeNull()
+    await store('consumption'); await expect(evidence()).resolves.toMatchObject({transactionId:firstIde})
+    await point('production'); await expect(evidence()).resolves.toBeNull()
+  }))
   for (const requested of ['DDQ','DGI']) for (const reply of ['DDQ','DGI']) {
     it('checks '+requested+' to '+reply,()=>withMixed(requested,reply,async()=>{
       if (requested!==reply) return heldBeforeSeal()

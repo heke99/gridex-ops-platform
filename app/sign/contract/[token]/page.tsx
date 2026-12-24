@@ -78,6 +78,7 @@ export default async function ContractSigningPage({
   const { token } = await params
   const errorParam = (searchParams ? await searchParams : {}).error
   const signError = errorParam === 'not_signed'
+  const offerClosed = errorParam === 'offer_closed'
   const outcomeUnknown = errorParam === 'outcome_unknown'
 
   let receipt: Awaited<ReturnType<typeof loadOnlineSignatureReceipt>> | null = null
@@ -266,6 +267,11 @@ export default async function ContractSigningPage({
             {signError ? (
               <p role="alert" className="mt-4 rounded-2xl bg-red-100 p-3 text-sm text-red-900">
                 Avtalet kunde inte signeras. Försök igen, eller kontakta din elhandlare om felet kvarstår. Du behöver inte begära en ny länk för ett tillfälligt fel.
+              </p>
+            ) : null}
+            {offerClosed ? (
+              <p role="alert" className="mt-4 rounded-2xl bg-red-100 p-3 text-sm text-red-900">
+                Avtalet är inte signerat. Elhandlaren tar just nu inte emot nya avtal om elproduktion. Kontakta din elhandlare om du har frågor.
               </p>
             ) : null}
             {outcomeUnknown ? (

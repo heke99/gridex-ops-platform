@@ -9,6 +9,7 @@
 // provisioning it has to call the canonical processor instead.
 import { createHash } from "crypto";
 import { supabaseService } from "@/lib/supabase/service";
+import { productionOffersOpen } from "@/lib/production/offerGate";
 import { logUsageEvent } from "@/lib/audit/actionLogger";
 import { isBusinessCustomerType } from "@/lib/customers/normalizeCustomerType";
 import { canonicalIdempotencyKey, onboardCustomerGraph } from "@/lib/customers/canonicalOnboarding";
@@ -249,6 +250,9 @@ async function resolveCanonicalPublicOffer(input: {
     (validFrom && validFrom > today) ||
     (validTo && validTo < today)
   ) {
+    throw new Error(EXTERNAL_CONTRACT_OFFER_UNAVAILABLE_MESSAGE);
+  }
+  if (row.energy_direction === "production" && !(await productionOffersOpen(input.companyId))) {
     throw new Error(EXTERNAL_CONTRACT_OFFER_UNAVAILABLE_MESSAGE);
   }
 

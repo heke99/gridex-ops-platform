@@ -27,6 +27,7 @@ import {loadCustomerLifeEventValidationContext} from '@/lib/ediel/production/lif
 import {applyInboundCustomerLifeEvent} from '@/lib/ediel/flows/inboundCustomerLifeEvent';
 import {applySupplyMarketSource,supplyMarketHasBusinessEffects} from '@/lib/ediel/flows/supplyMarketTransition';
 import {recordSupplyReception} from '@/lib/ediel/lastResort/noticeTask';
+import {isReceivedProduction,noteWaitingProduction} from '@/lib/ediel/production/productionReceipt';
 import {readSupplyReceptionNotice,type SupplyAnswer,type SupplyReceptionState} from '@/lib/ediel/lastResort/supplyReception';
 import {tenantSelect} from '@/lib/supabase/tenantQuery';
 import {recordHeldSupplyReplies} from '@/lib/ediel/flows/heldSupplyReplyReview';
@@ -1569,6 +1570,7 @@ export async function processInboundEdielMessage(params: {
         // A failed effect port keeps the qualified answers above and is then reported.
         if(receptionFailure)throw (receptionFailure as {error:unknown}).error;
         if(received)await settleSupplyNotice(runtimeMessage,supplyState);
+        if(supply&&!supply.fullyApplied&&isReceivedProduction(runtimeMessage))await noteWaitingProduction(runtimeMessage,supply);
         // Preserve the established single-supply projections through an exact
         // native replay only after every scope is committed. Multipart and
         // permission responses never select a first parsed target here.
