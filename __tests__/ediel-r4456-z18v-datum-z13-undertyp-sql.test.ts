@@ -132,6 +132,14 @@ type Stored = { status: string, processing_status: string | null, failure_reason
 const stored = async (message: string) => (await query<Stored>('select status,processing_status,failure_reason,raw_payload from ediel_messages where id=$1', [message]))[0]
 const wireDate = async (message: string) => /DTM\+164:(\d{12}):203/.exec((await stored(message)).raw_payload)?.[1]
 const messages = async (m: Mission, code: string) => (await query<{ id: string }>('select o.message_id id from gridex_service_permission.origins o where o.permission_id=$1 and o.message_code=$2 and o.message_id is not null order by o.created_at', [m.permission, code])).map(row => row.id)
+async function correct(m: Mission & { message: string }) {
+  const operation = randomUUID(), message = randomUUID(), raw = `rättelse ${operation}`
+  await seed(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,message_sent_at) values($1,$2,'test','outbound','PRODAT','Z13',$3,'sent',now())`, [message, m.tenant.company, raw])
+  await seed(`insert into gridex_received_sources.prodat_recovery_operations(id,company_id,environment,original_message_id,original_payload_hash,kind,source_ack_message_id,source_ack_hash,corrected_payload_hash,corrected_raw_payload,actor_user_id)
+    values($1,$2,'test',$3,$4,'aperak_correction',gen_random_uuid(),$4,$5,$6,$7)`, [operation, m.tenant.company, m.message, hash('original'), hash(raw), raw, m.tenant.actor])
+  await seed('insert into gridex_received_sources.prodat_recovery_messages(operation_id,message_id) values($1,$2)', [operation, message])
+  return message
+}
 /** Den verkliga kontrollen när arbetaren ska sända: både när försöket förbereds och när det börjar. */
 const mayLeave = (m: Mission, message: string) => query('select public.ediel_require_service_permission_origin_current_v1($1,$2)', [m.tenant.company, message])
 /** Den första kontrollen i sändvägen, innan försöket förbereds: samma anrop som transporten gör. */
@@ -533,14 +541,6 @@ describe('NY.45: en andra Z13 prövas mot samma undertyp', () => {
   describe('nätföretaget nekade begäran med ett negativt kvitto', () => {
     const refuse = (m: Mission & { message: string }, message = m.message) => seed(`insert into gridex_ack_authority.source_correlations(ack_message_id,source_message_id,company_id,environment,ack_payload_hash,source_payload_hash,canonical_assessment_id,ack_family,ack_outcome,ack_scope,acknowledged_references,scope_outcomes,actor_user_id)
       values(gen_random_uuid(),$1,$2,'test',$3,$3,gen_random_uuid(),'APERAK','negative','object','[]','[]',$4)`, [message, m.tenant.company, hash('svar'), m.tenant.actor])
-    async function correct(m: Mission & { message: string }) {
-      const operation = randomUUID(), message = randomUUID(), raw = `rättelse ${operation}`
-      await seed(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,message_sent_at) values($1,$2,'test','outbound','PRODAT','Z13',$3,'sent',now())`, [message, m.tenant.company, raw])
-      await seed(`insert into gridex_received_sources.prodat_recovery_operations(id,company_id,environment,original_message_id,original_payload_hash,kind,source_ack_message_id,source_ack_hash,corrected_payload_hash,corrected_raw_payload,actor_user_id)
-        values($1,$2,'test',$3,$4,'aperak_correction',gen_random_uuid(),$4,$5,$6,$7)`, [operation, m.tenant.company, m.message, hash('original'), hash(raw), raw, m.tenant.actor])
-      await seed('insert into gridex_received_sources.prodat_recovery_messages(operation_id,message_id) values($1,$2)', [operation, message])
-      return message
-    }
     const refused = async (own: Parameters<typeof mission>[0]) => {
       const m = await waiting(own)
       await seed(`update metering_permissions set status='z13_ready' where id=$1`, [m.permission])
@@ -768,7 +768,7 @@ describe('ett Z13VH stängs för hand när Z15VH uteblir', () => {
     const m = await history({ customer: await customer(), points: place() }), before = await permissionRow(m.permission), sent = await outgoing()
     const result = await close(m.permission, { reason: `  ${REASON}  ` })
     expect(result).toMatchObject({ status: 'closed_locally', permissionId: m.permission, alreadyClosed: false, message: expect.stringContaining('bara hos er') })
-    expect((result as { message: string }).message).toMatch(/Inget meddelande har skickats.*nätföretagets tillstånd är inte avslutat/)
+    expect((result as { message: string }).message).toBe('Tillståndet är stängt, men bara hos er. Inget meddelande har skickats. Nätföretagets tillstånd är inte avslutat. Sparad historik finns kvar.')
     expect(await closures(m.permission)).toEqual([{ company_id: A.company, closed_by: A.actor, closed_at: new Date('2026-12-22T09:00:00Z'), reason: REASON }])
     const [log, ...more] = await logged(m.permission)
     expect(more).toEqual([])
@@ -789,7 +789,7 @@ describe('ett Z13VH stängs för hand när Z15VH uteblir', () => {
   })
   it('väntar på svar: stängs, men en ny begäran väntar fortfarande till dag 22', async () => {
     const own = { customer: await customer(), points: place() }, first = await history(own, 'waiting'), again = await mission({ ...own, ...HISTORY })
-    expect(await close(first.permission)).toMatchObject({ status: 'closed_locally' })
+    expect(await close(first.permission)).toMatchObject({ status: 'closed_locally', message: 'Begäran är stängd, men bara hos er. Inget meddelande har skickats. Nätföretaget har inte svarat på begäran.' })
     const state = async () => (await readHistoryPermissionStates(A.company, [first.permission])).get(first.permission)!
     expect(await state()).toMatchObject({ closure: { awaitingAnswer: true }, approved: false })
     expect(gridOwnerStateText(await state())).toBe('Nätföretaget har inte svarat på begäran.')
@@ -799,6 +799,20 @@ describe('ett Z13VH stängs för hand när Z15VH uteblir', () => {
     // Godkänner nätföretaget efter stängningen ska det synas.
     await approve(first, { start: HISTORY.start, end: HISTORY.end })
     expect(gridOwnerStateText(await state())).toBe('Nätföretaget har godkänt begäran efter stängningen. Nätföretagets tillstånd är inte avslutat.')
+  })
+  it('nätföretaget avvisar begäran efter stängningen: det visas, tills en rättelse har gått ut', async () => {
+    const m = await history({ customer: await customer(), points: place() }, 'waiting')
+    await close(m.permission)
+    const text = async () => gridOwnerStateText((await readHistoryPermissionStates(A.company, [m.permission])).get(m.permission)!)
+    expect(await text()).toBe('Nätföretaget har inte svarat på begäran.')
+    await refused(m, m.message)
+    expect(await text()).toBe('Nätföretaget har avvisat begäran.')
+    expect(await close(m.permission)).toMatchObject({ alreadyClosed: true, message: expect.stringMatching(/^Begäran är stängd.*Nätföretaget har avvisat begäran\.$/) })
+    const corrected = await correct(m)
+    expect(await text()).toBe('Nätföretaget har inte svarat på begäran.')
+    // En rättelse som inte har gått ut ändrar inget.
+    await seed(`update ediel_messages set status='queued',message_sent_at=null where id=$1`, [corrected])
+    expect(await text()).toBe('Nätföretaget har avvisat begäran.')
   })
   it('omkörning: samma svar, en rad och en logg, första orsaken står kvar', async () => {
     const m = await history({ customer: await customer(), points: place() })

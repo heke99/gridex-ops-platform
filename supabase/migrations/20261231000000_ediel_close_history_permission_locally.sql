@@ -152,13 +152,14 @@ BEGIN
 END
 $migration$;
 
--- Mottagna Z15VH för samma bolag, ärende och anläggning som varken är införda eller slutgiltigt avvisade.
+-- Mottagna Z14 eller Z15VH för samma bolag och ärende som inte är införda. Ett Z15VH ska också gälla ärendets anläggning.
 -- Prövas per anläggning, eftersom samma meddelande kan vara infört för en och avvisat för en annan.
 -- Samma meddelande som har kommit två gånger räknas som ett: innehållets summa avgör.
--- readable är falskt för ett Z15 som bär ärendets referens men inte går att tolka. Innehållet är då okänt, så bara
--- en sänd negativ kvittens på filen gör att det inte längre räknas.
-CREATE OR REPLACE FUNCTION gridex_service_permission.unhandled_history_ends_v1(p_company_id uuid, p_permission_id uuid)
-RETURNS TABLE (message_id uuid, received_at timestamptz, readable boolean)
+-- readable är falskt för en fil som bär ärendets referens men inte går att tolka. Innehållet är då okänt, så bara
+-- en sänd negativ kvittens på filen gör att den räknas som avvisad.
+-- refused är sant när vi slutgiltigt har avvisat allt i meddelandet som gäller ärendet och inte är infört.
+CREATE OR REPLACE FUNCTION gridex_service_permission.unapplied_history_messages_v1(p_company_id uuid, p_permission_id uuid, p_code text)
+RETURNS TABLE (message_id uuid, received_at timestamptz, readable boolean, refused boolean)
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path TO 'pg_catalog'
 AS $function$
@@ -174,37 +175,80 @@ AS $function$
     SELECT m.id, coalesce(m.message_received_at, m.created_at) AS received_at, encode(sha256(convert_to(m.raw_payload, 'UTF8')), 'hex') AS payload_hash,
       m.raw_payload, gridex_received_sources.permission_partition_wire_v1(m.raw_payload) AS wire
     FROM permission p JOIN public.ediel_messages m ON m.company_id = p_company_id AND m.environment = p.environment
-      AND m.direction = 'inbound' AND m.message_family = 'PRODAT' AND m.message_code = 'Z15'
+      AND m.direction = 'inbound' AND m.message_family = 'PRODAT' AND m.message_code = p_code
     -- Bara originalen som kan bära ärendets referens tolkas. Tecken som skrivs om i filen får inte sålla bort något.
     WHERE p.li ~ '[^A-Za-z0-9 _./-]' OR position(p.li IN m.raw_payload) > 0
+  ), refusal AS MATERIALIZED (
+    -- En negativ kvittens räknas först när den är sänd. Dess omfattning kan inte ändras efteråt.
+    SELECT a.id, a.related_message_id, a.message_family FROM permission p JOIN public.ediel_messages a ON a.company_id = p_company_id AND a.environment = p.environment
+      AND a.direction = 'outbound' AND a.message_family IN ('CONTRL', 'APERAK') AND a.ack_outcome = 'negative' AND a.message_sent_at IS NOT NULL
+      AND a.status IN ('sent', 'provider_accepted', 'delivered', 'acknowledged')
+    WHERE a.related_message_id IN (SELECT r.id FROM received r)
   )
-  SELECT m.id, m.received_at, m.wire IS NOT NULL FROM permission p CROSS JOIN received m
-  WHERE CASE WHEN m.wire IS NULL THEN replace(m.raw_payload, '?', '') ~ p.li_pattern
-      AND NOT EXISTS (SELECT FROM public.ediel_messages a JOIN received same ON same.id = a.related_message_id AND same.payload_hash = m.payload_hash
-        WHERE a.company_id = p_company_id AND a.environment = p.environment AND a.direction = 'outbound' AND a.message_family = 'APERAK' AND a.ack_outcome = 'negative'
-          AND a.message_sent_at IS NOT NULL AND a.status IN ('sent', 'provider_accepted', 'delivered', 'acknowledged'))
-  ELSE EXISTS (
-    SELECT FROM jsonb_array_elements(m.wire -> 'objects') o
-    WHERE o ->> 'li' = p.li AND o ->> 'reason' = 'S18'
-      AND (EXISTS (SELECT FROM public.metering_permission_sites s WHERE s.company_id = p_company_id AND s.metering_permission_id = p.id AND s.facility_id = o ->> 'point')
-        OR EXISTS (SELECT FROM jsonb_array_elements(p.request -> 'objects') w WHERE w ->> 'li' = p.li AND (w ->> 'point' IS NULL OR w ->> 'point' = o ->> 'point')))
+  SELECT m.id, m.received_at, m.wire IS NOT NULL,
+    own.refused OR EXISTS (SELECT FROM refusal a WHERE a.related_message_id = m.id AND a.message_family = 'CONTRL')
+  FROM permission p CROSS JOIN received m CROSS JOIN LATERAL (
+    SELECT EXISTS (SELECT FROM refusal a JOIN received same ON same.id = a.related_message_id AND same.payload_hash = m.payload_hash WHERE a.message_family = 'APERAK') AS refused
+    WHERE m.wire IS NULL AND replace(m.raw_payload, '?', '') ~ p.li_pattern
+    UNION ALL
+    SELECT bool_and(EXISTS (SELECT FROM gridex_ediel_ack_guide.outbound_prodat_scopes r
+        JOIN public.ediel_messages a ON a.id = r.ack_message_id AND a.company_id = r.company_id
+        WHERE r.company_id = p_company_id AND r.environment = p.environment AND r.source_payload_sha256 = m.payload_hash AND r.outcome = 'negative'
+          AND (r.scope_kind = 'message' OR r.scope_reference = o ->> 'firstLineIndex')
+          AND a.direction = 'outbound' AND a.message_sent_at IS NOT NULL AND a.status IN ('sent', 'provider_accepted', 'delivered', 'acknowledged')))
+    FROM jsonb_array_elements(m.wire -> 'objects') o
+    WHERE o ->> 'li' = p.li
+      AND (p_code = 'Z14' OR o ->> 'reason' = 'S18'
+        AND (EXISTS (SELECT FROM public.metering_permission_sites s WHERE s.company_id = p_company_id AND s.metering_permission_id = p.id AND s.facility_id = o ->> 'point')
+          OR EXISTS (SELECT FROM jsonb_array_elements(p.request -> 'objects') w WHERE w ->> 'li' = p.li AND (w ->> 'point' IS NULL OR w ->> 'point' = o ->> 'point'))))
       AND NOT EXISTS (SELECT FROM gridex_received_sources.permission_transitions t
         WHERE t.company_id = p_company_id AND t.permission_id = p.id AND t.payload_hash = m.payload_hash)
       AND NOT EXISTS (SELECT FROM gridex_received_sources.permission_effect_receipts e CROSS JOIN jsonb_array_elements(e.object_scopes) scope
         WHERE e.company_id = p_company_id AND e.permission_id = p.id AND e.payload_hash = m.payload_hash
           AND scope #> '{registers,0,segmentIndex}' = o -> 'firstLineIndex')
-      -- En negativ kvittens räknas först när den är sänd. Dess omfattning kan inte ändras efteråt.
-      AND NOT EXISTS (SELECT FROM gridex_ediel_ack_guide.outbound_prodat_scopes r
-        JOIN public.ediel_messages a ON a.id = r.ack_message_id AND a.company_id = r.company_id
-        WHERE r.company_id = p_company_id AND r.environment = p.environment AND r.source_payload_sha256 = m.payload_hash AND r.outcome = 'negative'
-          AND (r.scope_kind = 'message' OR r.scope_reference = o ->> 'firstLineIndex')
-          AND a.direction = 'outbound' AND a.message_sent_at IS NOT NULL AND a.status IN ('sent', 'provider_accepted', 'delivered', 'acknowledged'))) END
-    AND NOT EXISTS (SELECT FROM public.ediel_messages a WHERE a.company_id = p_company_id AND a.environment = p.environment AND a.related_message_id = m.id
-      AND a.direction = 'outbound' AND a.message_family = 'CONTRL' AND a.ack_outcome = 'negative'
-      AND a.message_sent_at IS NOT NULL AND a.status IN ('sent', 'provider_accepted', 'delivered', 'acknowledged'))
-  ORDER BY m.received_at, m.id
+    HAVING m.wire IS NOT NULL AND count(*) > 0
+  ) own
+$function$;
+REVOKE ALL ON FUNCTION gridex_service_permission.unapplied_history_messages_v1(uuid, uuid, text) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Mottagna Z15VH som varken är införda eller slutgiltigt avvisade.
+CREATE OR REPLACE FUNCTION gridex_service_permission.unhandled_history_ends_v1(p_company_id uuid, p_permission_id uuid)
+RETURNS TABLE (message_id uuid, received_at timestamptz, readable boolean)
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path TO 'pg_catalog'
+AS $function$
+  SELECT u.message_id, u.received_at, u.readable FROM gridex_service_permission.unapplied_history_messages_v1(p_company_id, p_permission_id, 'Z15') u
+  WHERE NOT u.refused ORDER BY u.received_at, u.message_id
 $function$;
 REVOKE ALL ON FUNCTION gridex_service_permission.unhandled_history_ends_v1(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Vad som har kommit på en begäran som varken är godkänd eller nekad:
+--   received         ett Z14 har kommit men är inte infört
+--   request_refused  nätföretaget har avvisat begäran, och varje rättelse som kan ha gått ut, med en negativ kvittens
+--   answer_refused   ett Z14 har kommit men vi har avvisat det
+--   none             inget svar
+CREATE OR REPLACE FUNCTION gridex_service_permission.history_request_answer_v1(p_company_id uuid, p_permission_id uuid) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path TO 'pg_catalog'
+AS $function$
+  WITH RECURSIVE answers AS MATERIALIZED (
+    SELECT u.refused FROM gridex_service_permission.unapplied_history_messages_v1(p_company_id, p_permission_id, 'Z14') u
+  ), request AS (
+    SELECT p.outbound_z13_message_id AS message_id FROM public.metering_permissions p WHERE p.company_id = p_company_id AND p.id = p_permission_id
+    UNION
+    SELECT corrected.message_id FROM request r
+    JOIN gridex_received_sources.prodat_recovery_operations op ON op.company_id = p_company_id AND op.original_message_id = r.message_id
+    JOIN gridex_received_sources.prodat_recovery_messages corrected ON corrected.operation_id = op.id
+  )
+  SELECT CASE
+    WHEN EXISTS (SELECT FROM answers WHERE NOT refused) THEN 'received'
+    WHEN (SELECT bool_and(EXISTS (SELECT FROM gridex_ack_authority.source_correlations k
+        WHERE k.company_id = p_company_id AND k.source_message_id = r.message_id AND k.ack_outcome = 'negative'))
+      FROM request r WHERE gridex_service_permission.message_may_have_left_v1(p_company_id, r.message_id)) THEN 'request_refused'
+    WHEN EXISTS (SELECT FROM answers) THEN 'answer_refused'
+    ELSE 'none' END
+$function$;
+REVOKE ALL ON FUNCTION gridex_service_permission.history_request_answer_v1(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 
 -- Det sidan visar om historiktillstånden: stängningen hos oss, vad nätföretaget har gjort och ohanterade Z15VH.
 CREATE OR REPLACE FUNCTION public.ediel_history_permission_states_v1(p_company_id uuid, p_permission_ids uuid[]) RETURNS jsonb
@@ -220,6 +264,8 @@ BEGIN
       'closure', CASE WHEN x.permission_id IS NOT NULL THEN jsonb_build_object('reason', x.reason, 'closedAt', x.closed_at, 'awaitingAnswer', x.awaiting_answer) END,
       'approved', p.status IN ('approved', 'partially_approved', 'active', 'z14_received'),
       'rejected', p.status IN ('rejected_active', 'rejected_passive_timeout'),
+      'answer', CASE WHEN x.awaiting_answer AND p.status NOT IN ('approved', 'partially_approved', 'active', 'z14_received', 'rejected_active', 'rejected_passive_timeout', 'ended')
+        THEN gridex_service_permission.history_request_answer_v1(p.company_id, p.id) END,
       'ended', p.status = 'ended', 'partlyEnded', p.status <> 'ended' AND s.ended,
       'unhandledEnds', (SELECT coalesce(jsonb_agg(jsonb_build_object('messageId', u.message_id, 'receivedAt', u.received_at, 'readable', u.readable) ORDER BY u.received_at, u.message_id), '[]')
         FROM gridex_service_permission.unhandled_history_ends_v1(p.company_id, p.id) u)) ORDER BY p.id), '[]')

@@ -39,7 +39,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   io.permissions = ['customers.read', 'customers.write', 'metering.write']
   io.row = { id: PERMISSION, customer_id: 'customer', status: 'active', permission_scope: 'VH', rff_li_reference: 'ARENDE-1' }
-  io.state = { permissionId: PERMISSION, closure: null, approved: true, rejected: false, ended: false, partlyEnded: false, unhandledEnds: [] }
+  io.state = { permissionId: PERMISSION, closure: null, approved: true, rejected: false, answer: null, ended: false, partlyEnded: false, unhandledEnds: [] }
   io.readFails = false
   io.platform = false
   io.access.mockResolvedValue({ userId: ACTOR, companyId: COMPANY })
@@ -101,7 +101,10 @@ describe('sidan', () => {
   const OPEN = 'Nätföretagets tillstånd är inte avslutat.'
   it.each<[string, Record<string, unknown>, string, boolean]>([
     ['inget mer har hänt', {}, OPEN, true],
-    ['begäran var obesvarad och är det fortfarande', { awaitingAnswer: true, approved: false }, 'Nätföretaget har inte svarat på begäran.', false],
+    ['begäran var obesvarad och är det fortfarande', { awaitingAnswer: true, approved: false, answer: 'none' }, 'Nätföretaget har inte svarat på begäran.', false],
+    ['ett svar har kommit men är inte infört', { awaitingAnswer: true, approved: false, answer: 'received' }, 'Ett svar från nätföretaget har kommit och väntar på granskning.', false],
+    ['nätföretaget har avvisat begäran', { awaitingAnswer: true, approved: false, answer: 'request_refused' }, 'Nätföretaget har avvisat begäran.', false],
+    ['vi har avvisat nätföretagets svar', { awaitingAnswer: true, approved: false, answer: 'answer_refused' }, 'Nätföretaget har svarat, men vi har avvisat svaret. Inget nytt svar har kommit.', false],
     ['nätföretaget har nekat efter stängningen', { awaitingAnswer: true, approved: false, rejected: true }, 'Nätföretaget har nekat begäran efter stängningen.', false],
     ['nätföretaget har godkänt efter stängningen', { awaitingAnswer: true }, `Nätföretaget har godkänt begäran efter stängningen. ${OPEN}`, true],
     ['slutbeskedet har kommit efteråt', { ended: true, approved: false }, 'Nätföretaget har avslutat tillståndet.', false],
@@ -123,6 +126,16 @@ describe('åtgärden', () => {
     await expect(submit(' Inget svar. ')).rejects.toThrow(/REDIRECT .*success=.*bara hos er.*Inget meddelande har skickats/)
     expect(io.access).toHaveBeenCalledWith({ anyOf: ['metering.write'] })
     expect(io.rpc).toHaveBeenCalledWith('ediel_close_history_permission_locally_v1', { p_company_id: COMPANY, p_actor_user_id: ACTOR, p_permission_id: PERMISSION, p_reason: 'Inget svar.' })
+  })
+  it.each([
+    ['ett tillstånd som finns', {}, /success=Tillståndet är stängt, men bara hos er\..*Nätföretagets tillstånd är inte avslutat\. Sparad historik finns kvar\./],
+    ['en obesvarad begäran', { approved: false, answer: 'none' }, /success=Begäran är stängd, men bara hos er\. Inget meddelande har skickats\. Nätföretaget har inte svarat på begäran\.$/],
+    ['ett läge som inte går att läsa', null, /success=Stängningen är sparad, men bara hos er\. Inget meddelande har skickats\.$/],
+  ])('bekräftelsen stämmer för %s', async (_name, own, text) => {
+    const state = { ...io.state, ...own, closure: { reason: 'Inget svar.', closedAt: '2026-12-22T09:00:00Z', awaitingAnswer: own !== null && 'answer' in own } }
+    io.rpc.mockImplementation(async (name: string) => name === 'ediel_close_history_permission_locally_v1' ? { data: { status: 'closed_locally', permissionId: PERMISSION, alreadyClosed: false }, error: null }
+      : own ? { data: [state], error: null } : { data: null, error: new Error('läsfel') })
+    await expect(submit('Inget svar.')).rejects.toThrow(text)
   })
   it('utan orsak anropas inte databasen', async () => {
     await expect(submit('  ')).rejects.toThrow(/error=Skriv varför/)

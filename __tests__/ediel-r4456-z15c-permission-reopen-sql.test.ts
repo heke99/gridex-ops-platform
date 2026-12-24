@@ -997,7 +997,7 @@ describe('ett Z13VH som en handläggare har stängt hos oss', () => {
       await consent(permission)
       const message = await arrives(permission)
       expect(await close(permission)).toEqual(REFUSED)
-      expect(await states(permission)).toEqual([{ permissionId: permission.id, closure: null, approved: true, rejected: false, ended: false, partlyEnded: false, unhandledEnds: [{ messageId: message, receivedAt: expect.any(String), readable: true }] }])
+      expect(await states(permission)).toEqual([{ permissionId: permission.id, closure: null, approved: true, rejected: false, answer: null, ended: false, partlyEnded: false, unhandledEnds: [{ messageId: message, receivedAt: expect.any(String), readable: true }] }])
       expect((await rows(permission)).closures).toBe(0)
       expect(await apply(message)).toMatchObject({ applied: true })
       expect(await close(permission)).toEqual({ status: 'held', missing: ['history_delivery_end_received'] })
@@ -1125,18 +1125,56 @@ describe('ett Z13VH som en handläggare har stängt hos oss', () => {
       const permission = await openPermission(VH)
       await arrives(permission)
       expect(await states(permission, B)).toEqual([])
-      expect(await query(`select r,f from unnest(array['anon','authenticated','service_role']) r, unnest(array['public.ediel_history_permission_states_v1(uuid,uuid[])','gridex_service_permission.unhandled_history_ends_v1(uuid,uuid)']) f where has_function_privilege(r,f,'execute')`))
+      expect(await query(`select r,f from unnest(array['anon','authenticated','service_role']) r, unnest(array['public.ediel_history_permission_states_v1(uuid,uuid[])','gridex_service_permission.unhandled_history_ends_v1(uuid,uuid)','gridex_service_permission.unapplied_history_messages_v1(uuid,uuid,text)','gridex_service_permission.history_request_answer_v1(uuid,uuid)']) f where has_function_privilege(r,f,'execute')`))
         .toEqual([{ r: 'service_role', f: 'public.ediel_history_permission_states_v1(uuid,uuid[])' }])
     })
-    it.each([['A13', 'rejected_active'], ['A76', 'rejected_passive_timeout']])('nätföretaget nekar begäran (Z14 %s) efter stängningen: läget är nekat, inte öppet', async (status, stored) => {
-      const permission = await openPermission({ ...VH, answered: false }), { assignment } = await consent(permission)
-      // Kopplingen mellan begäran och uppdraget, som sändvägen sparar den.
-      await seed(`insert into gridex_service_permission.origins(intent_id,company_id,assignment_id,permission_id,actor_user_id,message_code,command_key,basis) values(gen_random_uuid(),$1,$2,$3,$4,'Z13','z13','{}')`, [A, assignment, permission.id, ACTOR_A])
-      expect(await close(permission)).toMatchObject({ status: 'closed_locally' })
-      const waiting = { closure: { awaitingAnswer: true }, approved: false, ended: false, partlyEnded: false }
-      expect(await states(permission)).toMatchObject([{ ...waiting, rejected: false }])
-      expect((await receive('Z14', permission, permission.points.map(point => ({ point, reason: 'Z96', end: permission.end, status })))).result).toMatchObject({ applied: true, status: stored })
-      expect(await states(permission)).toMatchObject([{ ...waiting, rejected: true }])
+    describe('en begäran som inte var besvarad vid stängningen', () => {
+      const denial = (permission: Permission, status = 'A13') => permission.points.map(point => ({ point, reason: 'Z96', end: permission.end, status }))
+      async function closedRequest() {
+        const permission = await openPermission({ ...VH, answered: false }), { assignment } = await consent(permission)
+        // Kopplingen mellan begäran och uppdraget, som sändvägen sparar den.
+        await seed(`insert into gridex_service_permission.origins(intent_id,company_id,assignment_id,permission_id,actor_user_id,message_code,command_key,basis) values(gen_random_uuid(),$1,$2,$3,$4,'Z13','z13','{}')`, [A, assignment, permission.id, ACTOR_A])
+        expect(await close(permission)).toMatchObject({ status: 'closed_locally' })
+        expect(await states(permission)).toMatchObject([{ closure: { awaitingAnswer: true }, approved: false, rejected: false, ended: false, partlyEnded: false, answer: 'none' }])
+        return permission
+      }
+      it.each([['A13', 'rejected_active'], ['A76', 'rejected_passive_timeout']])('nätföretaget nekar (Z14 %s): läget är nekat, inte öppet', async (status, stored) => {
+        const permission = await closedRequest()
+        expect((await receive('Z14', permission, denial(permission, status))).result).toMatchObject({ applied: true, status: stored })
+        expect(await states(permission)).toMatchObject([{ approved: false, rejected: true, answer: null }])
+      })
+      it.each<[string, (permission: Permission) => Own[]]>([
+        ['ett nekande', denial],
+        ['ett godkännande', permission => permission.points.map(point => ({ point, reason: 'S18', end: permission.end, status: 'A74' }))],
+      ])('%s har kommit men är inte infört: svaret väntar tills det är infört', async (_name, own) => {
+        const permission = await closedRequest(), message = await inbound('Z14', permission, own(permission))
+        expect(await states(permission)).toMatchObject([{ approved: false, rejected: false, answer: 'received' }])
+        expect(await apply(message)).toMatchObject({ applied: true })
+        expect(await states(permission)).toMatchObject([{ answer: null }])
+      })
+      it('vi har avvisat svaret: det räknas först när kvittensen är sänd, och ett nytt svar väntar igen', async () => {
+        const permission = await closedRequest(), message = await inbound('Z14', permission, denial(permission))
+        await answered(message, { status: 'queued' })
+        expect(await states(permission)).toMatchObject([{ answer: 'received' }])
+        await seed(`update ediel_messages set status='sent',message_sent_at=now() where related_message_id=$1`, [message])
+        expect(await states(permission)).toMatchObject([{ answer: 'answer_refused' }])
+        await inbound('Z14', permission, denial(permission))
+        expect(await states(permission)).toMatchObject([{ answer: 'received' }])
+      })
+      it('ett svar som inte går att tolka väntar också på granskning', async () => {
+        const permission = await closedRequest(), raw = `Hej\r\n${wire('Z14', permission.li, A, denial(permission))}`
+        await seed(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status) values(gen_random_uuid(),$1,'test','inbound','PRODAT','Z14',$2,'received')`, [A, raw])
+        expect(await query('select gridex_received_sources.permission_partition_wire_v1($1) w', [raw])).toEqual([{ w: null }])
+        expect(await states(permission)).toMatchObject([{ answer: 'received' }])
+      })
+      it.each<[string, (permission: Permission) => Permission]>([
+        ['ett annat bolag', permission => ({ ...permission, company: B })],
+        ['ett annat ärende', permission => ({ ...permission, li: `LI-${++serial}` })],
+      ])('ett svar till %s räknas inte', async (_name, other) => {
+        const permission = await closedRequest()
+        await inbound('Z14', other(permission), denial(permission))
+        expect(await states(permission)).toMatchObject([{ answer: 'none' }])
+      })
     })
     it('efter stängningen: ett nytt slutbesked syns, och när det är infört är tillståndet avslutat', async () => {
       const permission = await openPermission({ ...VH, points: 2 })
