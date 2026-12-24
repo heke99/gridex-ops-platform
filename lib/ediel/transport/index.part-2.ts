@@ -1,3 +1,4 @@
+import { cancelledOutboundProdat, CANCELLED_PRODAT_TRANSPORT } from '@/lib/ediel/transport/cancelledProdat'
 import { z03StartAuthority } from '@/lib/ediel/production/z03StartAuthority'
 import { z01SendAuthority } from '@/lib/ediel/production/z01SendAuthority'
 import { z08hSendAuthority } from '@/lib/ediel/production/z08hSendAuthority'
@@ -388,6 +389,7 @@ export async function sendEdielMessageViaSmtp(
   if (['provider_accepted','sent','delivered','acknowledged'].includes(String(message.status))) {
     throw new Error('ediel_historical_transport_receipt_unavailable')
   }
+  if (cancelledOutboundProdat(message)) throw new Error(CANCELLED_PRODAT_TRANSPORT)
   const checkZ01 = z01SendAuthority(message)
   const checkZ08H = isEdifactMessage(message) ? z08hSendAuthority(message, actorUserId) : null
   let checkZ03: ReturnType<typeof z03StartAuthority> = null
