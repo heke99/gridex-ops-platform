@@ -158,3 +158,11 @@ Rätta på samma gren med en ny migrering ur din serie och skriv `KLAR` igen.
 - Rätta: förberedelsen stoppas med tydlig text när bolagets senaste körning för månaden pågår eller har misslyckats. Lägg kontrollen så att alla anropare får den, helst i databasen och under samma lås som körningen tar.
 - Prov: tre anläggningar, avbrott efter två, manuell förberedelse och den interna vägen nekas, omstart ger en faktura med tre. Ett annat bolags körning får inte stoppa bolaget.
 - Mät också körtiden för 200 mätpunkter och skriv i rapporten vad som händer om processen dör: låset kan i dag ligga kvar i sex timmar.
+
+**ONB-1 (8d41c84ae): ÄNDRA, två saker.** Övrigt är godkänt.
+
+1. *NY.58, överlämningslistan.* Ärendena låses när avslutet registreras, alltså minst 14 dagar före slutet, och ett ärende som skapas därefter kommer inte med. Läs öppna ärenden på nytt fram till slutdagen. Uppgiften får kvitteras först när slutdagen är nådd och listan är aktuell. Kvittensen ska in i granskningsloggen.
+2. *NY.53, bevis på ett aktivt uppdrag.* Bevis går att tömma medan uppdraget är aktivt, även de gemensamma som gäller alla uppdrag. Neka tömning så länge ett berört uppdrag är aktivt. Byte till en ny giltig uppgift ska gå.
+3. *Lägg till (NY.58):* ett nytt bolag ska vara godkänt inom 90 dagar från publiceringen. Spara publiceringsdagen och visa återstående dagar i översikten. Skapa en uppgift till handläggare när 14 dagar återstår. Ingen automatisk avstängning.
+
+Claude rättar i sändningen att kvittenser på det som kom före slutet går ut även efter uppdragets slut.
