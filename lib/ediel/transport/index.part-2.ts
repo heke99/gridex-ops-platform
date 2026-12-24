@@ -49,7 +49,7 @@ import { resolveSourceQualifiedNegativeFixtureForMessage } from '@/lib/ediel/tes
 import { readProdatTransportRetryBasis } from '@/lib/ediel/recovery/transportRetry'
 import { readAcceptedEdielTransportProjection } from './acceptedProjection'
 import { repairAcceptedEdielMessageProjection, repairObservedEdielSmtpProjection } from './acceptedProjectionRepair'
-import {missingRecipientCertificatePlaintextApplies,recipientCertificatePresent,recordPlaintextNoCertificateAlarm} from '@/lib/ediel/security/recipientCertificatePlaintext'
+import {missingRecipientCertificatePlaintextApplies,recipientCertificatePresent,recipientPlaintextDecision,recordPlaintextNoCertificateAlarm} from '@/lib/ediel/security/recipientCertificatePlaintext'
 import {assertCrlAllowsEncryptedSend} from '@/lib/ediel/security/crl/crlSendGate'
 import {readTransportExceptionAuthorization,plaintextTransportException,withTransportExceptionCertificateScope,type TransportExceptionAuthorization} from './exception/source'
 // Extracted from index.ts; keep public imports on the facade module.
@@ -521,12 +521,21 @@ export async function sendEdielMessageViaSmtp(
     'none'
   // G2-TLS-KLARTEXT (T A.3.2.1): no registered receiver certificate means PRODAT
   // on an encrypted route goes in plaintext over mandatory verified TLS with an administrator alarm.
-  const certificateMissingPlaintext=missingRecipientCertificatePlaintextApplies({environment:message.environment,
-    messageFamily:message.message_family,hasTransportException:Boolean(transportException),hasControlledBinding:Boolean(controlledBinding),
-    certificatePresent:requestedEncryptionMode==='smime'&&message.environment==='production'&&message.message_family==='PRODAT'&&!transportException&&!controlledBinding
-      ?await recipientCertificatePresent({companyId:message.company_id,receiverEdielId:routeProfile?.receiver_ediel_id??message.receiver_ediel_id??null,
-        routeCertificateId:routeProfile?.receiver_certificate_id??routeProfile?.certificate_id??null})
-      :true})
+  // TR.12: the directory is asked first, also when the message did not come through the outbox.
+  const plaintextPossible=requestedEncryptionMode==='smime'&&missingRecipientCertificatePlaintextApplies({environment:message.environment,
+    messageFamily:message.message_family,hasTransportException:Boolean(transportException),hasControlledBinding:Boolean(controlledBinding),certificatePresent:false})
+  if(plaintextPossible&&(!routeProfile||routeProfile.tls_required!==true||routeProfile.transport_security_mode==='needs_verification')
+    &&!await recipientCertificatePresent({companyId:message.company_id,receiverEdielId:routeProfile?.receiver_ediel_id??message.receiver_ediel_id??null,
+      routeCertificateId:routeProfile?.receiver_certificate_id??routeProfile?.certificate_id??null}))
+    throw new Error('transport_exception_current_verified_tls_route_required')
+  const plaintextDecision=plaintextPossible
+    ?await recipientPlaintextDecision({companyId:message.company_id,receiverEdielId:routeProfile?.receiver_ediel_id??message.receiver_ediel_id??null,
+      routeCertificateId:routeProfile?.receiver_certificate_id??routeProfile?.certificate_id??null,
+      receiverSubaddress:message.receiver_sub_address??null,smtpEmail:recipient})
+    :null
+  if(plaintextDecision==='directory_unavailable')throw new Error('receiver_certificate_directory_unavailable')
+  if(plaintextDecision==='revoked')throw new Error('receiver_certificate_status_revoked')
+  const certificateMissingPlaintext=plaintextDecision==='plaintext'
   if(certificateMissingPlaintext)plaintextException=true
   const effectiveEncryptionMode = plaintextException?'none':applyMessageFamilyEncryptionPolicy({
     messageFamily: message.message_family,
@@ -684,7 +693,7 @@ export async function sendEdielMessageViaSmtp(
       fresh.profileId !== e73Evidence.profileId || message.raw_payload !== e73Original.raw_payload ||
       message.id !== e73Original.id || message.receiver_email !== e73Original.receiver_email ||
       JSON.stringify(fresh.fingerprints) !== JSON.stringify(e73Evidence.fingerprints) ||
-      (mimeMode === 'ediel-smime-enveloped' && (usedReceiverCertificateId !== fresh.certificateId ||
+      (mimeMode === 'ediel-smime-enveloped' && (!fresh.fingerprints.some(value => value.startsWith(`${usedReceiverCertificateId}:`)) ||
         JSON.stringify(encryptedRecipients) !== JSON.stringify(fresh.fingerprints)))) {
       throw new Error('utilts_e73_agreement_required')
     }
@@ -931,6 +940,7 @@ export async function sendEdielMessageViaSmtp(
       }
       const decision = await assertCrlAllowsEncryptedSend({
         ...crlInput, verifiedRecipients: current.recipientCertificates.map(leaf => leaf.trustEvidence),
+        skippedRecipients: current.skippedCertificates,
       })
       if (!decision?.assertStillCurrent || !isDeepStrictEqual(transportIdentity(), original)) throw hold()
       return decision.assertStillCurrent

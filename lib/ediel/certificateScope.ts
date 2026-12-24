@@ -7,14 +7,27 @@ function upper(value: unknown): string | null {
   return output ? output.toUpperCase() : null
 }
 
+type CertificateMessage = { message_family?: unknown; message_type?: unknown }
+type Message = { message_family?: unknown; message_code?: unknown }
+
+/** TR.11: a party has one receiver certificate. The directory registers it as PRODAT, and UTILTS to the same
+ * Ediel-id is encrypted with it. A certificate limited to one message code still serves only that code.
+ * E73 has a registered certificate of its own and keeps the strict check. */
+function prodatCertificateServes(certificate: CertificateMessage, message: Message): boolean {
+  const family = upper(certificate.message_family), type = upper(certificate.message_type)
+  return (family ?? type) === 'PRODAT' && (type ?? 'PRODAT') === 'PRODAT' && upper(message.message_family) === 'UTILTS' && upper(message.message_code) !== 'E73'
+}
+
 export function certificateMessageScopeBlocker(
-  certificate: { message_family?: unknown; message_type?: unknown },
-  message: { message_family?: unknown; message_code?: unknown },
+  certificate: CertificateMessage,
+  message: Message,
 ): 'receiver_certificate_message_family_mismatch' | 'receiver_certificate_message_code_mismatch' | null {
   const certificateFamily = upper(certificate.message_family)
   const certificateType = upper(certificate.message_type)
   const messageFamily = upper(message.message_family)
   const messageCode = upper(message.message_code)
+
+  if (prodatCertificateServes(certificate, message)) return null
 
   if (certificateFamily && certificateFamily !== messageFamily) {
     return 'receiver_certificate_message_family_mismatch'
@@ -40,6 +53,8 @@ export function certificateMessageScopeBlocker(
 export function certificateSubaddressScopeBlocker(
   certificateOwnerSubaddress: unknown,
   receiverSubaddress: unknown,
+  certificate: CertificateMessage = {},
+  message: Message = {},
 ): 'receiver_certificate_subaddress_mismatch' | null {
   const certificateSubaddress = upper(certificateOwnerSubaddress)
   const routeSubaddress = upper(receiverSubaddress)
@@ -49,6 +64,7 @@ export function certificateSubaddressScopeBlocker(
   // explicitly carries a subaddress it is restrictive: the route must also
   // carry that exact subaddress, otherwise the certificate must not be used.
   if (!certificateSubaddress) return null
+  if (certificateSubaddress === 'PRODAT' && prodatCertificateServes(certificate, message)) return null
   if (!routeSubaddress || certificateSubaddress !== routeSubaddress) {
     return 'receiver_certificate_subaddress_mismatch'
   }

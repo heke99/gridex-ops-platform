@@ -14,6 +14,7 @@ import {
   approveFirstProductionSendAction,
   bulkMaterializeOperationalRoutesAction,
 } from './actions'
+import { CLOSED_ROUTES_SHOWN, ClosedRoutes, type ClosedRoute } from './ClosedRoutes'
 
 export const dynamic = 'force-dynamic'
 
@@ -156,6 +157,18 @@ async function loadCompanyRouteReadiness(filters: CompanyRouteFilters) {
   return (result.data ?? []) as CompanyRouteReadinessRow[]
 }
 
+async function loadClosedRoutes() {
+  const { data, error } = await supabaseService.from('ediel_route_profiles')
+    .select('id,company_id,message_family,message_code,receiver_ediel_id,updated_at,metadata')
+    .eq('environment', 'production').or('is_enabled.is.null,is_enabled.eq.true').or('is_active.is.null,is_active.eq.true')
+    .or('production_mode.eq.disabled,is_production_ready.eq.false')
+    .order('updated_at', { ascending: false }).order('id').limit(CLOSED_ROUTES_SHOWN)
+  const routes = (data ?? []) as ClosedRoute[]
+  const companyIds = [...new Set(routes.flatMap(route => route.company_id ? [route.company_id] : []))]
+  const companies = companyIds.length ? await supabaseService.from('companies').select('id,name').in('id', companyIds) : null
+  return { routes, names: new Map((companies?.data ?? []).map(company => [company.id, company.name])), unreadable: Boolean(error) }
+}
+
 async function loadContacts(actorIds: string[]) {
   if (actorIds.length === 0) return [] as ContactRow[]
   const result = await supabaseService
@@ -220,6 +233,17 @@ function renderCompanyRouteCard(row: CompanyRouteReadinessRow) {
 }
 
 const STATUS_BANNERS: Record<string, string> = {
+  route_profile_production_approved: 'Rutten är godkänd och öppen för sändning.',
+  route_profile_approval_failed: 'Rutten kunde inte godkännas. Den kan ha ändrats under tiden. Läs om sidan och försök igen.',
+  route_profile_approved_without_log: 'Rutten är godkänd, men händelsen kunde inte sparas i loggen. Meddela driften.',
+  receiver_certificate_missing: 'Rutten är fortfarande stängd: mottagarens certifikat saknas eller kan inte användas.',
+  production_send_locked: 'Rutten är fortfarande stängd: produktionssändning är inte frisläppt för bolaget.',
+  transport_security_needs_verification: 'Rutten är fortfarande stängd: den är inte kontrollerad för säker överföring.',
+  production_ack_tls_required: 'Rutten är fortfarande stängd: kvittenser kräver en okrypterad rutt med TLS.',
+  communication_route_inactive: 'Rutten är fortfarande stängd: kommunikationsrutten är inte aktiv.',
+  security_policy_not_approved: 'Rutten är fortfarande stängd: säkerhetskraven är inte uppfyllda.',
+  production_smime_required: 'Rutten är fortfarande stängd: den är inte inställd på kryptering.',
+  production_prodat_smime_required: 'Rutten är fortfarande stängd: den är inte inställd på kryptering.',
   materialized: 'Operativ route materialiserades.',
   production_approved: 'Första produktionssändningen godkändes.',
   platform_route_missing: 'Verifierad global route saknas för nätägaren.',
@@ -306,6 +330,7 @@ export default async function EdielRouteReadinessPage(props: {
 
   const { rows, error } = await loadRouteReadiness()
   const companyRouteRows = await loadCompanyRouteReadiness(filters)
+  const closedRoutes = await loadClosedRoutes()
   const testCompanyRows = companyRouteRows.filter((row) => row.environment === 'test')
   const productionCompanyRows = companyRouteRows.filter((row) => row.environment === 'production')
   const otherCompanyRows = companyRouteRows.filter((row) => row.environment !== 'test' && row.environment !== 'production')
@@ -422,6 +447,8 @@ export default async function EdielRouteReadinessPage(props: {
           </div>
         </section>
       ) : null}
+
+      <ClosedRoutes {...closedRoutes} />
 
       {testCompanyRows.length > 0 ? (
         <section className="rounded-2xl border border-sky-200 bg-sky-50 p-4 shadow-sm">
