@@ -25,7 +25,7 @@ beforeAll(async () => {
     await db.exec(readFileSync('supabase/migrations/20270110176000_bi_supplier_point_identity.sql','utf8'))
   const before = await shared()
   expect(before).toHaveLength(4)
-  for(const name of ['20270110174500_bi_points','20270110175500_bi_network', '20270110176000_bi_supplier_point_identity','20270120492000_review_limits']) {
+  for(const name of ['20270110174500_bi_points','20270110175500_bi_network', '20270110176000_bi_supplier_point_identity','20270120498001_review_limits']) {
     await applyForwardMigration(db, name)
   }
   expect(await shared()).toEqual(before)

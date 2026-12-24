@@ -11,7 +11,7 @@ const company = id(1), user = id(2)
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await applyForwardMigration(db,'20270110175000_prodat_received_values')
-  await applyForwardMigration(db,'20270120492000_review_limits')
+  await applyForwardMigration(db,'20270120498001_review_limits')
   await db.exec(`begin; set local session_replication_role=replica;
     insert into auth.users(id,email) values ('${user}','test@prodat.test');
     insert into public.user_profiles(id,email,full_name,user_status) values ('${user}','test@prodat.test','Prov','active');

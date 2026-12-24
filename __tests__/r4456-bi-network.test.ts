@@ -104,7 +104,7 @@ beforeAll(async () => {
   original = await ordinary(supplier)
   expect(original).toMatchObject({ status: 'authorized' })
   hashes = await sharedHashes()
-  for (const migration of ['20270110174500_bi_points', '20270110175500_bi_network', '20270110176000_bi_supplier_point_identity','20270120492000_review_limits']) {
+  for (const migration of ['20270110174500_bi_points', '20270110175500_bi_network', '20270110176000_bi_supplier_point_identity','20270120498001_review_limits']) {
     await applyForwardMigration(db, migration)
   }
 }, 300000)
