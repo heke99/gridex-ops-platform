@@ -166,6 +166,7 @@ beforeAll(async () => {
   expect(await all(`select oid::text, proname, proacl::text from pg_proc where proname like 'gridex_last_resort_%' order by oid`)).toEqual(before)
   await applyForwardMigration(io.db, '20261227000000_ediel_supply_reception')
   await applyForwardMigration(io.db, '20270110140000_last_resort_request')
+  await applyForwardMigration(io.db, '20270110164000_preserve_offer_choice')
   // Ett rollbeslut per bolag, miljö och nätområde till den sista juni.
   await io.db.exec(`
     CREATE OR REPLACE FUNCTION public.gridex_last_resort_lookup_v1(p_company_id uuid,p_environment text,p_grid_area text,
@@ -331,6 +332,31 @@ describe('J07, PROV.A25 och R24: begäran, mängdvillkoret och valet', () => {
     expect(choice?.offeredIds?.slice().sort()).toEqual([offerFixed,offerSpot].sort())
     expect(await submit(closeLastResortCaseAction, { ...await target(caseId), outcome:'contract_started', contract_id:contractA, note:'Fel avtal' }))
       .toMatchObject({ error:'last_resort_contract_offer_mismatch' })
+  }, T)
+
+  it.each([offerSpot, offerFixed])('NY.50 avslutar med sparat val när erbjudande %s har arkiverats tio dagar senare', async archived => {
+    await evidence(link()); await evidence(publication())
+    const { caseId } = await submit(openLastResortCaseAction, request())
+    expect(await submit(recordLastResortChoiceAction, { ...await target(caseId), offer_id:offerSpot, selected_on:'2027-07-02', reference:'Beslut' }))
+      .toMatchObject({ ok:'choice' })
+    const original = (await stored(caseId)).state.choice
+    expect(original?.offeredIds?.slice().sort()).toEqual([offerFixed,offerSpot].sort())
+    at('2027-07-12')
+    const setOffer = async (active:boolean) => {
+      await io.db.exec('set session_replication_role = replica')
+      try {
+        await io.db.query("update public.public_contract_offers set is_public=$3, archived_at=case when $3 then null else timestamptz '2027-07-12T08:00:00Z' end where company_id=$1 and id=$2", [A, archived, active])
+      } finally { await io.db.exec('set session_replication_role = origin') }
+    }
+    await setOffer(false)
+    try {
+      expect(await submit(closeLastResortCaseAction, { ...await target(caseId), outcome:'contract_started', contract_id:contractA, note:'Avtal A-1' }))
+        .toMatchObject({ ok:'closed' })
+      expect(await stored(caseId)).toMatchObject({ status:'resolved',customer_contract_id:contractA,state:{choice:original,
+        review:{decision:{agreementChoice:{status:'matched',catalogueReference:offerSpot,choiceReference:'Beslut'}}}} })
+    } finally {
+      await setOffer(true)
+    }
   }, T)
 
   it('sparar beslutet med prognos, område, betalning och kundval och avslutar med kundens avtal', async () => {

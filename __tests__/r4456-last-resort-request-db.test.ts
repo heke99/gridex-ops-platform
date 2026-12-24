@@ -18,6 +18,7 @@ beforeAll(async () => {
   db = await createRegisteredSupplyDatabase()
   await db.exec('set check_function_bodies=on; set row_security=on')
   await applyForwardMigration(db,'20270110140000_last_resort_request.sql')
+  await applyForwardMigration(db,'20270110164000_preserve_offer_choice.sql')
   await seed(db,`
     insert into permissions(key,name,is_active) values ('switching.read','Läsa',true),('switching.write','Skriva',true) on conflict do nothing;
     insert into user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active)
@@ -133,4 +134,16 @@ it('äldre val kan omprövas men måste bekräftas med hela utbudet före avslut
   expect((await refusal(db,()=>change({choice:old,close})))?.message).toBe('last_resort_offers_invalid')
   await change({choice})
   await change({choice,close})
+})
+
+it.each([fixed,spot])('utbudet på valdagen består när %s arkiveras tio dagar senare',async id=>{
+  await activate()
+  await open()
+  await change({choice})
+  await seed(db,`update public_contract_offers set is_public=false, archived_at='2027-08-20T12:00Z' where id='${id}' and company_id='${A.company}'`)
+  expect((await refusal(db,()=>change({choice:{...choice,offeredIds:[fixed]}})))?.message).toBe('last_resort_offers_invalid')
+  expect((await refusal(db,()=>change({choice:null})))?.message).toBe('last_resort_offers_invalid')
+  await change({choice,close})
+  const saved=await db.query("select metadata#>'{lastResort,choice}' as value from customer_cases where company_id=$1 and id=$2",[A.company,caseId])
+  expect(saved.rows).toEqual([{value:choice}])
 })

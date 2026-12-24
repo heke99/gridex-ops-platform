@@ -298,8 +298,22 @@ function reviewIdentity(publication: AreaSource, context: LastResortContext, env
 }
 
 /** Prövar ärendet på nytt mot de uppgifter som gällde händelsedagen. Beslutet kommer från reviewLastResort. */
-export function reviewCase(caseId: string, state: LastResortStateInput, context: LastResortContext, reviewedOn: string): LastResortReview {
-  const decision = reviewLastResort(decisionInput(caseId, state, context, reviewedOn))
+export function reviewCase(caseId: string, state: LastResortStateInput, context: LastResortContext, reviewedOn: string,
+  snapshot?: LastResortReview['decision']): LastResortReview {
+  // NY.50. Pröva villkoren på nytt men använd den ursprungliga prövningen
+  // av valdagens utbud endast så länge den avser exakt samma ärende och parter.
+  const input = decisionInput(caseId, snapshot || (state.kind === 'request' && state.close?.outcome === 'contract_started') ? { ...state, choice:null } : state, context, reviewedOn)
+  let decision = reviewLastResort(input)
+  if (decision.status === 'request_conditions_met' && snapshot?.status === 'request_conditions_met' &&
+    snapshot.agreementChoice?.status === 'matched' && snapshot.agreementChoice.catalogueReference === state.choice?.offerId &&
+    snapshot.agreementChoice.choiceReference === state.choice.reference && snapshot.agreementChoice.selectedOn === state.choice.selectedOn &&
+    state.choice.selectedOn <= reviewedOn && decision.day === snapshot.day && decision.eventId === snapshot.eventId &&
+    decision.tenant === snapshot.tenant && decision.environment === snapshot.environment && decision.grid === snapshot.grid &&
+    decision.point === snapshot.point && decision.party === snapshot.party && decision.direction === snapshot.direction &&
+    decision.supplier.organisation === snapshot.supplier.organisation && decision.supplier.ediel === snapshot.supplier.ediel &&
+    decision.supplier.mapping === snapshot.supplier.mapping && decision.supplier.publication === snapshot.supplier.publication) {
+    decision = { ...decision, agreementChoice: snapshot.agreementChoice }
+  }
   const result = (effect: LastResortEffect, reasons: LastResortReason[] = [], linkSourceId: string | null = null, publicationSourceId: string | null = null) =>
     ({ reviewedOn, edition: LAST_RESORT_RULE_EDITION, decision, effect, reasons, linkSourceId, publicationSourceId })
 

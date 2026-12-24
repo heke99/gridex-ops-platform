@@ -678,6 +678,7 @@
     "20270101100000_new_business_waits_for_actor_test.sql": "0f8057d29938cbe7c44a484fd3c12fec5fc3876214d05d43b23885729e56250f",
     "20270101110000_new_business_gate_lists_every_stopped_company.sql": "4c84394f0edb1afcc9aa1d1fd0af2c25c20c0b92dd9e0595b3f3d030d8c26628",
     "20270102100000_ediel_actor_test_watch.sql": "25f045d9be7d97f22e8714bb2f9a178c37c0f8fbf8923d054a1530582c3e5032",
-    "20270110140000_last_resort_request.sql": "dd4d13cd451674036709b246135bea4f979ff2732dc5220a503af12ac5e1ffb3"
+    "20270110140000_last_resort_request.sql": "dd4d13cd451674036709b246135bea4f979ff2732dc5220a503af12ac5e1ffb3",
+    "20270110164000_preserve_offer_choice.sql": "88790bac776f6f04fb64657f482e9c682d085ecdc2d49a1dea20e8c108e504a0"
   }
 }

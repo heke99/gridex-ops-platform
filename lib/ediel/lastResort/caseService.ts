@@ -147,7 +147,15 @@ async function change(actor: LastResortActor, caseId: string, revision: number |
   const base: LastResortStateInput = {
     ...stored, gridAreaCode: gridAreaForEvent(stored, bundle), ...apply({ ...stored, review }, bundle, reviewedOn),
   }
-  const state: LastResortState = { ...base, review: reviewCase(caseId, base, bundle, reviewedOn) }
+  // NY.50. Använd ärendets eget ursprungliga val även efter senare omprövningar.
+  const snapshot = event !== 'last_resort_choice' && base.kind === 'request' && base.choice?.offeredIds
+    ? bundle.events.find(entry => entry.type === 'last_resort_choice' &&
+      entry.payload.state?.choice?.offerId === base.choice?.offerId &&
+      entry.payload.state?.choice?.selectedOn === base.choice?.selectedOn &&
+      entry.payload.state?.choice?.reference === base.choice?.reference &&
+      JSON.stringify(entry.payload.state?.choice?.offeredIds) === JSON.stringify(base.choice?.offeredIds))?.payload.state
+    : undefined
+  const state: LastResortState = { ...base, review: reviewCase(caseId, base, bundle, reviewedOn, snapshot?.review.decision) }
   await checkRequestRole(actor, state, bundle)
   verify?.(state)
   await call('gridex_last_resort_update_case_v1', {
