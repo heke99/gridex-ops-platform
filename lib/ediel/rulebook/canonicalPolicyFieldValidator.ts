@@ -418,6 +418,12 @@ export function validateCanonicalPolicyFields(input: {
     if (register.handledFields.has(fieldNumber) || prodatSourceSubtypeRule(input.policy.code, fieldNumber)
       || isSourceBoundEndUserField(input.policy.code, fieldNumber)
       || isSourceBoundOptionalInstallationField(input.policy.code, fieldNumber)) continue
+    // D02/D03. The sender selects NAD+IT per object. Its renderer
+    // writes each available field independently. The selected party
+    // is validated in validateProdatOptionalInstallationPolicy above.
+    if (input.policy.direction === 'outbound' && input.policy.guide?.guideRevision === '27-A'
+      && (fieldNumber === '235' || fieldNumber === '236')
+      && ['Z01','Z03','Z08'].includes(input.policy.code)) continue
     // P27 p23, R44.3 D02/D03. Only the sender knows availability.
     // The receiver checks supplied values on their own NAD+IT in baseRules.
     // Missing postal information alone is not a reason for a negative ACK.
