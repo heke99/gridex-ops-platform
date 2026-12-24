@@ -44,6 +44,14 @@ function functionBody(definition:string){
  return definition.slice(start,end)
 }
 const sharedFileHash='690a675a3b10b92da56e8fe5cfdb7f781c553abb63d3176097f6bf8f1167654a'
+// 2.6: a repeated file never competes with its original.
+const repeatedFileHash='0f063b70a5154094be4120b9d3e4549b6617c405c9ac5fb17eb25a23ca5fe9c2'
+function repeatedFileEdit(){
+  const file=readFileSync(resolve('supabase/migrations/20270103150000_ediel_file_contrl_every_family.sql'),'utf8')
+  const edits=[...file.matchAll(/replace_in_function\('gridex_ediel_technical_ack\.require_contrl_v1\(public\.ediel_messages\)',\s*\$old\$([\s\S]*?)\$old\$,\s*\$new\$([\s\S]*?)\$new\$,1\);/g)]
+  expect(edits).toHaveLength(1)
+  return edits[0]
+}
 function fileGuardEdits(){
   const file=readFileSync(resolve('supabase/migrations/20270103110000_ediel_shared_address_file_contrl.sql'),'utf8')
   const edits=[...file.matchAll(/replace_in_function\('gridex_ediel_technical_ack\.require_contrl_v1\(public\.ediel_messages\)',\s*\$old\$([\s\S]*?)\$old\$,\s*\$new\$([\s\S]*?)\$new\$,1\);/g)]
@@ -53,6 +61,13 @@ function fileGuardEdits(){
 function closedEpochDefinition(definition:string,epoch:Epoch){
  let body=functionBody(definition),hash=digest(body)
  // NY.54 added two file-level guards. Reverse both only for this pinned historical test.
+ if(hash===repeatedFileHash){
+  const [,original,patch]=repeatedFileEdit(),repeated=body
+  expect(repeated.split(patch)).toHaveLength(2)
+  body=repeated.replace(patch,()=>original);hash=digest(body)
+  expect(hash).toBe(sharedFileHash)
+  definition=definition.replace(repeated,()=>body)
+ }
  if(hash===sharedFileHash){
   const edits=fileGuardEdits()
   for(const [,original,patch] of edits){
@@ -250,7 +265,7 @@ it('an independently changed predecessor is refused without altering its body or
 })
 it('the current capture reconstructs the exact source-qualified prefix body and round-trips every byte',()=>{
  const actual=definition('gridex_ediel_technical_ack.require_contrl_v1'),body=functionBody(actual)
- expect(digest(body)).toBe(sharedFileHash)
+ expect(digest(body)).toBe(repeatedFileHash)
  const historical=functionBody(closedEpochDefinition(actual,'new'))
  expect(digest(historical)).toBe(epochHashes.new)
  expect(historical.split(prefixParentLookup)).toHaveLength(2)
@@ -260,6 +275,10 @@ it('the current capture reconstructs the exact source-qualified prefix body and 
   expect(rebuilt.split(original)).toHaveLength(2)
   rebuilt=rebuilt.replace(original,()=>patch)
  }
+ const [,original,patch]=repeatedFileEdit()
+ expect(digest(rebuilt)).toBe(sharedFileHash)
+ expect(rebuilt.split(original)).toHaveLength(2)
+ rebuilt=rebuilt.replace(original,()=>patch)
  expect(rebuilt).toBe(body)
 })
 it('a capture outside the source-qualified bodies fails before guard installation',()=>{
