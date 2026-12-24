@@ -34,7 +34,7 @@ function finding(item: Partial<UtiltsReviewFinding> | null, i: number) {
   const location = [position('Meddelande', item.messageIndex), position('transaktion', item.transactionIndex),
     position('observation', item.observationIndex)].filter(Boolean).join(' · ')
   const response = item.status === 'error' && item.response && ['APERAK 41','APERAK 42','UTILTS-ERR E90','UTILTS-ERR E97'].includes(item.response)
-    ? 'Skulle ge ' + item.response : 'Kräver manuell bedömning'
+    ? 'Skulle ge ' + item.response : 'Enbart logg'
   return <li key={i}>
     <strong>{item.rule} · fält {item.field}</strong> · {response}
     <p>{descriptions[item.problem]} {location}</p>

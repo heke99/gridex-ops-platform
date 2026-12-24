@@ -21,12 +21,14 @@ export async function measureUtiltsCodes(message:EdielMessageRow) {
     if (!log?.findings.length) return measured
     for (const f of log.findings) {
       // The measurement table only accepts upper case letters, digits and hyphens.
-      if (f.response) measured.push({ruleId:'UTILTS-'+f.rule.replace('.','-')+'-V1',vidFel:f.field+' '+f.response})
+      if (f.status==='error' && f.response) measured.push({ruleId:'UTILTS-'+f.rule.replace('.','-')+'-V1',vidFel:f.field+' '+f.response})
     }
+    // Keep the original key on replay, even when a review precedes the error.
+    const requiresAction=log.findings.some(f=>f.status==='error')
     const { recordRuleReview }=await import('@/lib/ediel/reviews/ruleReviewStore')
     await recordRuleReview(message.company_id,null,{
       environment:message.environment,ruleId:log.findings[0].rule,
-      subjectType:'utilts_code_review',subjectKey:message.id,status:'action_required',
+      subjectType:'utilts_code_review',subjectKey:message.id,status:requiresAction?'action_required':'observed',
       inputRefs:{edielMessageId:message.id},outcome:{result:'utilts_code_review',...log},
     })
   } catch {

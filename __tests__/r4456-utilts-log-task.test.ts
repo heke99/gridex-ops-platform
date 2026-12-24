@@ -47,3 +47,29 @@ it('does not infer absence of an agreement from an unexpected reason',async()=>{
   expect(results.map(x=>x.vidFel)).toEqual([])
   expect(record.mock.calls[0][2].outcome.findings[0]).toMatchObject({field:'223',status:'review',response:null})
 })
+
+it.each([
+  ["SEQ++1'QTY+42:7", '521'],
+  ["DTM+354:60:806'SEQ++1'QTY+136:2", '508'],
+])('keeps an unproven E66 condition in the log only (%s)', async (body,field) => {
+  const raw = raw_payload.replace("STS+7++E23::999'SEQ++1'QTY+42:0", body.replace('SEQ++', "STS+7++E88::260'SEQ++"))
+    .replace('UNT+10', field === '508' ? 'UNT+11' : 'UNT+10')
+  expect(await measureUtiltsCodes({...message,raw_payload:raw})).toEqual([])
+  expect(record).toHaveBeenCalledOnce()
+  expect(record.mock.calls[0][2]).toMatchObject({
+    status:'observed',outcome:{mode:'logg',findings:[{field,status:'review',response:null}]},
+  })
+})
+
+it('only counts the error as a possible rejection when a review comes first', async () => {
+  const raw = raw_payload.replace("STS+7++E23::999'SEQ++1'QTY+42:0", "DTM+354:60:806'STS+7++E88::260'SEQ++1'QTY+220:2")
+    .replace('UNT+10','UNT+11')
+  expect(await measureUtiltsCodes({...message,raw_payload:raw})).toEqual([{ruleId:'UTILTS-F05-V1',vidFel:'527 APERAK 41'}])
+  expect(record).toHaveBeenCalledOnce()
+  expect(record.mock.calls[0][2]).toMatchObject({
+    status:'action_required',outcome:{findings:[
+      {field:'508',status:'review',response:null},
+      {field:'527',status:'error',response:'APERAK 41'},
+    ]},
+  })
+})

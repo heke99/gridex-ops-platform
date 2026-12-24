@@ -16,6 +16,7 @@ import { FactForm, type ReportOption } from './FactForm'
 export const dynamic = 'force-dynamic'
 const title = 'Prövningar och frister'
 const field = 'block rounded border px-2 py-1'
+const loggedOnly = (row: Review) => row.subject_type === 'utilts_code_review' && row.status === 'observed'
 
 type Review = { id: string, rule_id: string, subject_type: string, documentation: Record<string, unknown>, environment: string, status: string, due_on: string | null, due_at: string | null, metering_point_id: string | null
   input_refs: Record<string, unknown> | null, outcome: Record<string, unknown>, responsible_user_id: string | null, first_reviewed_at: string, resolution: string | null, resolution_reference: string | null }
@@ -81,7 +82,7 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
         <ul className="divide-y rounded border" aria-label="Prövningar">
           {rows.map(row => (
             <li key={row.id} className="space-y-2 p-3">
-              <p className="font-medium">{RULE_REVIEW_SUBJECT_LABELS[row.subject_type] ?? RULE_REVIEW_LABELS[row.rule_id] ?? row.rule_id} ({row.rule_id}) · {RULE_REVIEW_STATUS_LABELS[row.status] ?? row.status}</p>
+              <p className="font-medium">{loggedOnly(row) ? 'Loggad UTILTS-kontroll' : RULE_REVIEW_SUBJECT_LABELS[row.subject_type] ?? RULE_REVIEW_LABELS[row.rule_id] ?? row.rule_id} ({row.rule_id}) · {RULE_REVIEW_STATUS_LABELS[row.status] ?? row.status}</p>
               <p className="text-sm">
                 {row.due_on ? `Senast ${formatAdminDate(row.due_on)} · ` : row.due_at ? `Senast ${formatAdminDateTime(row.due_at)} · ` : row.rule_id === 'NY.44' || row.subject_type === 'utilts_code_review' ? '' : 'Ingen frist kan räknas på underlaget · '}
                 {row.metering_point_id && pointNumber.get(row.metering_point_id) ? `mätpunkt ${pointNumber.get(row.metering_point_id)} · ` : ''}
@@ -96,7 +97,7 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
               {row.rule_id === 'T24' ? <SwitchLink refs={row.input_refs} guard={guard} /> : null}
               {row.resolution ? <p className="text-sm">Beslut: {row.resolution}{row.resolution_reference ? ` (${row.resolution_reference})` : ''}</p> : null}
               {row.status !== 'resolved' && (isDocumentableRule(row.rule_id) || ['Sak.S07', 'J13', 'J12'].includes(row.rule_id)) && row.subject_type !== 'supply_settlement_class' ? <FactForm reviewId={row.id} ruleId={row.rule_id} documentation={row.documentation} reports={reports} /> : null}
-              {row.status !== 'resolved' ? (
+              {row.status !== 'resolved' && !loggedOnly(row) ? (
                 <div className="flex flex-wrap items-end gap-3 text-sm">
                   {row.responsible_user_id !== guard.userId ? <form action={takeRuleReviewAction}><input type="hidden" name="review_id" value={row.id} /><button type="submit" className="rounded border px-3 py-1">Ta ansvar</button></form> : null}
                   {row.rule_id === 'J12' ? null : <form action={resolveRuleReviewAction} className="flex flex-wrap items-end gap-2">

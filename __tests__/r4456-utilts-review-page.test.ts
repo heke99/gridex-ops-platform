@@ -40,13 +40,18 @@ beforeAll(async () => {
   }
   await measureUtiltsCodes(source)
   await measureUtiltsCodes(source)
+  const observed = { ...energyHandoffMessage('2026-12-10', uid(2)), id: uid(22),
+    raw_payload: "UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66::260+DOC+9'IDE+24+SECRET'DTM+354:60:806'STS+7++E88::260'SEQ++1'QTY+42:7'UNT+8+1'",
+  }
+  await measureUtiltsCodes(observed)
+  await measureUtiltsCodes(observed)
 }, 180_000)
 afterAll(async () => { await stack.stop() })
 
-async function page(user: string, tenant = company) {
+async function page(user: string, tenant = company, view?: string) {
   stack.signIn(user, tenant)
   const { default: Page } = await import('@/app/admin/ediel/rule-reviews/page')
-  return renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }))
+  return renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ view }) }))
 }
 
 it('visar en uppgift med avvikelser och möjliga svar även vid upprepad prövning', async () => {
@@ -69,4 +74,18 @@ it('visar en uppgift med avvikelser och möjliga svar även vid upprepad prövni
 it('visar källan bara med meddelandebehörighet och rätt bolag', async () => {
   expect(await page(platform)).toContain('/admin/ediel/messages/' + message)
   for (const n of [2,3]) expect(await page(staff(n), uid(n))).toContain('Inget att hantera.')
+}, 60_000)
+
+it('behåller rena observationer i historiken utan att öppna en uppgift', async () => {
+  expect(await page(staff(2), uid(2))).toContain('Inget att hantera.')
+  const html = await page(staff(2), uid(2), 'all')
+  expect(html.match(/F04 · fält 508/g)).toHaveLength(1)
+  expect(html.match(/NY.29 · fält 521/g)).toHaveLength(1)
+  expect(html).toContain('Prövad')
+  expect(html).toContain('Enbart logg')
+  expect(html).not.toContain('Kontrollera UTILTS-meddelandet')
+  expect(html).not.toContain('Ta ansvar')
+  expect(html).not.toContain('Avgör')
+  expect(html).not.toContain('Skulle ge')
+  expect(html).not.toContain('SECRET')
 }, 60_000)
