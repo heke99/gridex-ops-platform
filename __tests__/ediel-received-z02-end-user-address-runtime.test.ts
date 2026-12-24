@@ -1,9 +1,14 @@
 // masterplan: AT-Z02L-SUPPLIER, AT-Z02LK-SUPPLIER
+// r4456: GR.06, GR.08, GR.15, GR.20, R5.22
 // Component integration only. Readonly RPC/catalog rows are finite ports;
 // parser, policy, field diagnostics, rulebook and canonical runtime stay real.
 import {createHash} from 'node:crypto'
+import {readFileSync} from 'node:fs'
 import {beforeEach,expect,it,vi} from 'vitest'
+import {Z02_COUNTRY_ENDINGS} from './fixtures/z02-country-endings'
+import {createFullCanonicalDatabase} from './helpers/fullCanonicalSchemaDatabase'
 import {source} from './fixtures/prodat-identity'
+import {expectGreyNote} from './helpers/greyNote'
 import {line,characteristic,raw,type Parts} from './fixtures/prodat-register'
 import {ownerRulePack} from './helpers/sourceOwnerFixtures'
 import {externalZ02Reply,type Z02OmittableField} from '../scripts/helpers/ediel-z02-supplier-native-wire'
@@ -55,19 +60,20 @@ it('positive changed reply survives actual source-bound fields, rulebook and asy
  const facts={actorUserId:id(10)},decision=await resolveCanonicalRuntimeDecisionWithRegistry(f.message,facts)
  expect(decision.issues).toEqual([]);expect(decision.applicationDecision).toBe('accepted')
 })
-it('available original makes physical missing229 a mapped own-field error',async()=>{
+// r4456 R5.22, GR.06: field 229 is grey. The findings below used to reject Z02; they are now notes.
+it('available original makes physical missing229 a mapped own-field note',async()=>{
  const f=fixture(['229']),context=await f.context();expect(context).toBeDefined()
- expect(fields(f,context)).toEqual(expect.arrayContaining([expect.objectContaining({code:missingCode,blocking:true,prodatDiagnostic:expect.objectContaining({kind:'field',fieldNumber:'229',errorKind:'missing'})})]))
+ expectGreyNote(fields(f,context),'229',{code:missingCode,prodatDiagnostic:expect.objectContaining({errorKind:'missing'})})
 })
 it('actual rulebook consumes protected original availability',async()=>{
  const f=fixture(['229']),context=await f.context(),result=await validateRulebookMessageWithRegistry(rulebookInput(f,context))
- expect(result.blocking).toBe(true);expect(result.issues.some(i=>i.code===missingCode)).toBe(true)
+ expect(result.blocking).toBe(false);expect(result.issues.filter(i=>i.code===missingCode).map(i=>i.severity)).toEqual(['warning'])
 })
-it('actual async runtime freshly reads availability with current executor and rejects missing229',async()=>{
+it('actual async runtime freshly reads availability with current executor and notes missing229',async()=>{
  const f=fixture(['229']),facts={actorUserId:id(10)},result=await resolveCanonicalRuntimeDecisionWithRegistry(f.message,facts)
  expect(io.rpc).toHaveBeenCalledWith('gridex_ediel_received_z02_address_source_basis_v1',{p_source_message_id:f.message.id,p_actor_user_id:id(10)})
- expect(result.issues.some(i=>i.code===missingCode)).toBe(true);expect(result.applicationDecision).toBe('rejected')
- expect(result.responsePlan).toEqual(expect.arrayContaining([expect.objectContaining({family:'APERAK',outcome:'negative',applicationErrors:expect.arrayContaining([expect.objectContaining({fieldCode:'229',ercCode:'41',referenceNumber:point,lineItemReference:li})])})]))
+ expectGreyNote(result.issues,'229',{code:missingCode});expect(result.applicationDecision).toBe('accepted')
+ expect(result.responsePlan.find(plan=>plan.family==='APERAK')).toMatchObject({outcome:'positive'})
 })
 it('source-unavailable address permits omission without upgrading incoming facts',async()=>{
  const f=fixture(['229'],[]),context=await f.context();expect(context).toBeDefined();expect(fields(f,context).filter(i=>i.blocking)).toEqual([])
@@ -134,8 +140,66 @@ it.each([
 ])('validates physical C059 format: $label',async({address,invalid})=>{
  const f=addressFixture(address),context=await f.context();expect(context).toBeDefined()
  const issues=fields(f,context)
- if(invalid)expect(issues).toEqual(expect.arrayContaining([expect.objectContaining({code:'PRODAT_RECEIVED_Z02_END_USER_ADDRESS_FORMAT_INVALID',blocking:true,prodatDiagnostic:expect.objectContaining({kind:'field',fieldNumber:'229',errorKind:'invalid'})})]))
+ if(invalid)expectGreyNote(issues,'229',{code:'PRODAT_RECEIVED_Z02_END_USER_ADDRESS_FORMAT_INVALID',prodatDiagnostic:expect.objectContaining({errorKind:'invalid'})})
  else expect(issues.filter(i=>i.blocking)).toEqual([])
+})
+// The country is the last element of NAD+UD (316) and of NAD+IT (237).
+function countryFixture(party:'UD'|'IT'|'IV',ending:string,siteCountry?:string){
+ const f=fixture(),before=f.message.raw_payload!
+ const changed=party==='IV'?before.replace("'NAD+IT+",`'NAD+IV+${user}::SVK++Payer+Street+City++12345${ending}'NAD+IT+`)
+  .replace(/'UNT\+(\d+)\+/,(_,count:string)=>`'UNT+${Number(count)+1}+`)
+  :before.replace(new RegExp(`('NAD\\+${party}\\+[^']*\\+12345)\\+SE'`),(_,start:string)=>`${start}${ending}'`)
+ if(ending!=='+SE'||party==='IV')expect(changed).not.toBe(before)
+ f.message.raw_payload=changed;f.message.immutable_payload_hash=hash(changed)
+ f.proof.sourceRawPayload=changed;f.proof.sourcePayloadHash=hash(changed)
+ if(siteCountry!==undefined)Object.assign(f.proof.site,{country:siteCountry})
+ return f
+}
+const COUNTRY_DIFFERS='PRODAT_RECEIVED_Z02_COUNTRY_DIFFERS'
+it.each((['UD','IT'] as const).flatMap(party=>[['missing',''],['empty','+'],['blank','+ '],['blank with a tab','+ \t'],['released blank','+? '],['another','+NO']]
+ .map(([form,ending])=>[party==='UD'?'316':'237',form,party,ending] as const)))('field %s %s is an internal note next to a positive answer',async(field,form,party,ending)=>{
+ const decision=await resolveCanonicalRuntimeDecisionWithRegistry(countryFixture(party,ending).message,{actorUserId:id(10)})
+ expectGreyNote(decision.issues,field,form==='another'?{code:COUNTRY_DIFFERS,prodatDiagnostic:expect.objectContaining({errorKind:'invalid'})}:{prodatDiagnostic:expect.objectContaining({errorKind:'missing'})})
+ expect(decision.issues.filter(issue=>issue.code===COUNTRY_DIFFERS)).toHaveLength(form==='another'?1:0)
+ expect(decision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'accepted'})
+ expect(decision.responsePlan.find(plan=>plan.family==='APERAK')).toMatchObject({outcome:'positive'})
+})
+// The decision and the database read the same received text, so the same values are given to both here: what the decision
+// answers positively must also be readable where the answer is stored, applied and sent.
+it('every country the decision accepts is also accepted by the database, with the decision that was made',async()=>{
+ const db=await createFullCanonicalDatabase()
+ try{
+  await db.exec(readFileSync('supabase/migrations/20261226300000_z02_country_never_stops_application.sql','utf8'))
+  const stored=async(f:ReturnType<typeof fixture>)=>{
+   const decision=await resolveCanonicalRuntimeDecisionWithRegistry(f.message,{actorUserId:id(10)}),raw=f.message.raw_payload!
+   const row=(await db.query<{core:{objects:unknown[]}|null;wire:object|null;answers:boolean}>(`select gridex_received_sources.z02_core_wire_v1($1) core,gridex_ack_authority.wire_v1($1) wire,
+    gridex_received_sources.validate_prodat_responses_v1($1,$2::text::jsonb,$3::text::jsonb) answers`,[raw,JSON.stringify({...decision,registerValidation:decision.prodatRegisterValidation,rulePackEvidence:decision.validationReport.rulePackEvidence}),JSON.stringify(readReceivedCanonicalProdatResponseValidation(decision,f.message))])).rows[0]
+   return {application:decision.applicationDecision,answer:decision.responsePlan.find(plan=>plan.family==='APERAK')?.outcome,objects:row.core?.objects.length,wire:row.wire!==null,answers:row.answers}
+  }
+  const accepted={application:'accepted',answer:'positive',objects:1,wire:true,answers:true}
+  expect(await stored(fixture())).toEqual(accepted)
+  // Other white space is a value to the database and nothing to the decision; neither may stop the reply.
+  const endings:(readonly [string,string])[]=[...Z02_COUNTRY_ENDINGS,['a no-break space','+\u00a0 '],['right with a vertical tab','+SE\v '],['a form feed','+\f'],['a letter outside A-Z','+Å ']]
+  const seen=[]
+  for(const party of ['UD','IT','IV'] as const)for(const [form,ending] of endings)seen.push([party,form,await stored(countryFixture(party,ending))])
+  expect(seen).toEqual((['UD','IT','IV'] as const).flatMap(party=>endings.map(([form])=>[party,form,accepted])))
+ }finally{await db.close()}
+},600_000)
+it('compares the country of the installation with the site, and says nothing when they agree or none is known',async()=>{
+ const codes=async(f:ReturnType<typeof fixture>)=>fields(f,await f.context()).filter(issue=>issue.code===COUNTRY_DIFFERS).map(issue=>[issue.severity,issue.blocking,issue.fieldPath])
+ expect(await codes(countryFixture('IT','+se'))).toEqual([])
+ expect(await codes(countryFixture('IT','+NO','NO'))).toEqual([])
+ expect(await codes(countryFixture('IT','+SE','NO'))).toEqual([['warning',false,'NAD+IT/3207']])
+ expect(await codes(countryFixture('IT','+NO','unknown'))).toEqual([])
+ // The end user is compared with our own Z01, not with the installation.
+ expect(await codes(countryFixture('UD','+SE','SE'))).toEqual([])
+ expect(await codes(countryFixture('UD','+NO','NO'))).toEqual([['warning',false,'NAD+IT/3207'],['warning',false,'NAD+UD/3207']])
+})
+it.each([['blank','+ '],['with a trailing blank','+SE '],['correct','+SE']])('an invoicee country that is %s never stops the answer',async(_form,ending)=>{
+ const decision=await resolveCanonicalRuntimeDecisionWithRegistry(countryFixture('IV',ending).message,{actorUserId:id(10)})
+ expect(decision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'accepted'})
+ expect(decision.issues.filter(issue=>issue.severity==='error')).toEqual([])
+ expect(decision.responsePlan.find(plan=>plan.family==='APERAK')).toMatchObject({outcome:'positive'})
 })
 it('a retained prior READ token cannot supply D229 after the current executor is denied',async()=>{
  const f=fixture(['229']),context=await f.context();expect(context).toBeDefined()

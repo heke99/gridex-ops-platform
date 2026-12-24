@@ -637,6 +637,13 @@
     "20261227600000_complaint_block_same_instant.sql": "984c5c5641582b2fd2263bc6ba08a46cd87c897f506b00b8970cd49b0ba9cc73",
     "20261228600000_ediel_leading_zero_rejection_and_saved_syntax_decision.sql": "de7a2e86b008813fffd92381724d5ae5e1a16f3b14a26355da278b46766f76f0",
     "20261228200000_ediel_crl_refresh_due_times.sql": "341fbcfcd3f40fdda5b735cd5c6543033d04e9f0fa87e96d591ed817c0baa5b1",
-    "20261226900000_ediel_rule_review_edition_kept.sql": "17cd9c6816d1ae815d1ec1d7a0cf19b6bcd5c3a5320a413ab562c721218416b3"
+    "20261226900000_ediel_rule_review_edition_kept.sql": "17cd9c6816d1ae815d1ec1d7a0cf19b6bcd5c3a5320a413ab562c721218416b3",
+    "20261226200000_ediel_z15c_keep_closed_permission.sql": "91451b5cb4d7793b53e3ed2cd00160a13c3146b43e17e412da43ac35dd8bc540",
+    "20261227900000_ediel_z15_ending_review.sql": "a19cc222a8913cb3abc6b5791d0c6671b3cf451eb0d88803caec63afee480eb5",
+    "20261226600000_protected_person_across_merged_cards.sql": "d480a4a8421d52973e1d31cd8e9f57c5c1611c6d1edbca6c3851d1d130155f02",
+    "20261226500000_corrected_underlay_exits.sql": "ccfbd364a928e3754aceab9eba6e10bfbc39821669f479ca6355347ed2109e05",
+    "20261226400000_company_new_business_gate.sql": "e39471d991d313475b209f2c23df88eccfd50e968263c56e07d37bfc909f8baf",
+    "20261226410000_ediel_rule_edition_agt_retest_window.sql": "14fc0c52d25ed16a2efac8bd89e2befdbd03098c3e99d5898a10fbda313057c3",
+    "20261226300000_z02_country_never_stops_application.sql": "4871eefec4adaaa154e872d2dfc9a34a72f9b12e8259e9e97df828ed76f668e2"
   }
 }

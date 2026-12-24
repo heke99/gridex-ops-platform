@@ -1,4 +1,5 @@
 // masterplan: AT-Z03H-SUPPLIER, AT-Z04H-SUPPLIER
+// r4456: GR.06, GR.11, GR.12, GR.13, GR.14, GR.15, GR.20, GR.21, GR.22, R5.22
 // Executable H proposals, NOT whole acceptance. Synthetic issuer configuration
 // and counterparty/SMTP ports are GIVEN; archive, review, original, mail birth,
 // current capability, kernel, effect receipts and ACK originals are real.
@@ -10,6 +11,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { nationalRescissionNativeChain, historicalHFixture, selectedHProfiles } from './helpers/nationalRescissionNative'
 import { assertInvalid306NativeContract } from './helpers/ediel-h-invalid306-native-assertions'
 import { createHNativeSourceInspection } from './helpers/ediel-h-native-source-inspection'
+import { assertFirstHBusinessDelta } from './helpers/ediel-h-first-business-delta-native'
 import { observeAckTransportRpcErrors } from './helpers/ediel-h-ack-rpc-observation-native'
 import { nativeSql as sql, literal, futureNativeSupplyDate } from './helpers/ediel-normal-switch-native-fixture'
 import { seedOriginalMailboxNative } from './helpers/originalMailboxNative'
@@ -52,6 +54,7 @@ import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
 import { resolveCanonicalTenantEdielIdentityWithEvidence } from '@/lib/ediel/tenant/tenantEdielIdentity'
 import { readRegistryDispatchSource } from '@/lib/actor-registry/registryMarketSource'
 import { guideOrderedFixtureBody } from '../__tests__/helpers/prodatGuideOrderedFixture'
+import { expectGreyNote, expectStoredGreyNote } from '../__tests__/helpers/greyNote'
 import { characteristic, common, line, qty, type Parts } from '../__tests__/fixtures/prodat-register'
 const smtp = vi.hoisted(() => {
   const send=vi.fn()
@@ -79,42 +82,6 @@ beforeEach(() => {
     messageId: `<synthetic-${randomUUID()}@example.invalid>`, response: '250 explicitly synthetic SMTP acceptance' }))
 })
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks() })
-function assertFirstHBusinessDelta(f: Fixture, original: Original, sourceId: string, raw: string,
-  before: ReturnType<typeof business>, after: ReturnType<typeof business>, startedAt: number, completedAt: number) {
-  for (const key of ['customers', 'sites', 'points', 'contracts', 'permissions', 'activations'] as const)
-    expect(after[key], key).toEqual(before[key])
-  for (const key of ['periods', 'confirmations', 'transitions', 'bilateral'] as const) {
-    expect(after[key], key).toHaveLength(before[key].length + 1)
-    expect(after[key], key).toEqual(expect.arrayContaining(before[key]))
-    expect(before[key].filter(r => r.source_message_id === sourceId), key).toEqual([])
-    expect(after[key].filter(r => r.source_message_id === sourceId), key).toHaveLength(1)
-  }
-  const period = after.periods.find(r => r.source_message_id === sourceId)!
-  expect(period).toMatchObject({ company_id: f.companyId, source_message_id: sourceId,
-    source_switch_request_id: f.switchId, customer_id: f.customerId, metering_point_id: f.pointId,
-    contract_id: f.contractId, start_date: f.requestedStartDate, status: 'confirmed_by_grid_owner', market_state_version: 1 })
-  expect(after.confirmations.find(r => r.source_message_id === sourceId)).toMatchObject({ company_id: f.companyId,
-    period_id: period.id, switch_id: f.switchId, original_message_id: original.id,
-    original_payload_hash: digest(original.raw_payload!), contract_id: f.contractId, confirmed_period: period })
-  expect(after.transitions.find(r => r.source_message_id === sourceId)).toMatchObject({ company_id: f.companyId,
-    payload_hash: digest(raw), source_code: 'Z04', qualified_switch_ids: [f.switchId], actor_user_id: f.actorUserId })
-  expect(after.bilateral.find(r => r.source_message_id === sourceId)).toMatchObject({ company_id: f.companyId,
-    payload_hash: digest(raw), profiles: [expect.objectContaining({ profileVersionId: f.profileVersionId,
-      process: 'normal_start_h', sourceHash: f.sourceHash })] })
-  expect(after.switches).toHaveLength(before.switches.length)
-  expect(before.switches.filter(r => r.id === f.switchId)).toHaveLength(1)
-  expect(after.switches.filter(r => r.id === f.switchId)).toHaveLength(1)
-  expect(after.switches.filter(r => r.id !== f.switchId)).toEqual(before.switches.filter(r => r.id !== f.switchId))
-  const prior = before.switches.find(r => r.id === f.switchId)!, current = after.switches.find(r => r.id === f.switchId)!
-  expect(current).toMatchObject({ status: 'accepted', site_id: f.siteId, inbound_z04_message_id: sourceId,
-    confirmed_start_date: f.requestedStartDate, updated_by: f.actorUserId })
-  const updatedAt = Date.parse(String(current.updated_at))
-  expect(Number.isFinite(updatedAt)).toBe(true)
-  expect(updatedAt).toBeGreaterThanOrEqual(startedAt); expect(updatedAt).toBeLessThanOrEqual(completedAt)
-  const allowed = new Set(['status', 'site_id', 'inbound_z04_message_id', 'confirmed_start_date', 'updated_by', 'updated_at'])
-  const unchanged = (r: Row) => Object.fromEntries(Object.entries(r).filter(([key]) => !allowed.has(key)))
-  expect(unchanged(current)).toEqual(unchanged(prior))
-}
 function ackSendFailureDiagnostic(f: Fixture, sourceId: string, ack: Original, outboxId: string, providerMessageId: string | null, ordinal: number) {
   try {
     return sql(`WITH source AS (SELECT id FROM public.ediel_messages WHERE company_id=${literal(f.companyId)}
@@ -325,7 +292,7 @@ async function selectedInvoiceeOriginal(f: Fixture, original: Original) {
   return sealed(original.id)
 }
 async function intake(f: Fixture, raw: string, environment: 'test' | 'production' = 'test', missingAssociation = false) {
-  const mailbox = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment, raw,
+  const mailbox = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment, raw, reuseCompanyMailbox: true,
     smtpFrom: 'synthetic@example.invalid', senderEmail: 'recipient@example.invalid' }), parsed = mailbox.parsed
   if (missingAssociation) expect(parsed).toMatchObject({ messageFamily: 'PRODAT', messageCode: 'Z04',
     messageTypeVersion: { directoryVersion: 'D', release: '97A', controllingAgency: 'UN', associationAssignedCode: null } })
@@ -603,8 +570,9 @@ async function negativeAcknowledgement(f:Fixture,source:Original,decision:Awaite
     }
   }
 }
+// GR.20: a received Z04 without 316 is not refused, so 316 is in the grey cases below and not in required.Z04.
 const required = { Z03: ['311','312','202','203','313','205','206','207','208','314','209','210','217','223','260','261','226','227','228','231','232','316','262'],
-  Z04: ['311','312','202','203','205','206','207','208','314','209','210','508','213','217','306','222','223','254','242','224','260','226','227','228','231','232','316','233','234','262'] } as const
+  Z04: ['311','312','202','203','205','206','207','208','314','209','210','508','213','217','306','222','223','254','242','224','260','226','227','228','231','232','233','234','262'] } as const
 const chars: Record<string, string> = { '217': 'Z04', '223': 'Z13', '306': 'Z07', '222': 'Z12', '254': 'Z15', '242': 'Z14' }
 const dtms: Record<string, string> = { '205': '137', '206': 'ZZZ', '210': '92', '508': '354' }
 const rffs: Record<string, string> = { '260': 'Z05', '261': 'ANJ', '226': 'LI', '224': 'MG' }
@@ -756,6 +724,22 @@ async function actualSyntaxReply(f: Fixture, message: NonNullable<Awaited<Return
   expect(outboxes[0]).toMatchObject({ ediel_message_id: ack.id, company_id: f.companyId, environment: 'test',
     source_message_id: message.id, message_family: 'CONTRL', immutable_payload_hash: digest(raw), created_by: f.actorUserId })
   assertUnchangedCriticalRefusalGraph(before, after, [message.id, ack.id], [outboxes[0].id])
+}
+/** GR.01-GR.22: a received Z04 without a grey field is applied like a complete original. The finding
+ * stays in the stored validation report, both answers are positive and a replay changes nothing. */
+async function actualIncomingGreyOmission(f:Fixture,original:Original,field:string,raw:string) {
+  const {message,decision}=await ready(f,original,raw), before=business(f), originalBefore=sealed(original.id), startedAt=Date.now()
+  expectGreyNote(decision.issues,field)
+  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:message.id})
+  const applied=business(f)
+  expect(applied.periods,JSON.stringify(effectFailureDiagnostic(f.companyId,message.id))).toHaveLength(before.periods.length+1)
+  assertFirstHBusinessDelta(f,original,message.id,raw,before,applied,startedAt,Date.now())
+  expect(sealed(original.id)).toEqual(originalBefore)
+  expectStoredGreyNote((await getEdielMessageById(message.id))!.validation_report,field)
+  await acknowledgements(f,original,message.id,raw)
+  const frozen=durable(f,original,message.id)
+  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:message.id})
+  expect(durable(f,original,message.id)).toEqual(frozen)
 }
 async function actualIncomingOmission(f:Fixture,original:Original,field:string,complete:string,control:Awaited<ReturnType<typeof ready>>) {
   expect(control.message.raw_payload).toBe(complete)
@@ -1225,17 +1209,25 @@ describe('H actual public chain proposals; whole NOT_EXECUTED', () => {
       if(field==='306')await actualIncomingInvalidInstallationStatusGate(f,original,baselineRaw,baseline)
     } else await actualOutboundOmission(f,original,field,malformed)
   })
+  it('Z04 received without 316 keeps an internal note and is applied with positive answers (GR.20)', async () => {
+    const { f, original } = await sent(), complete = reply(f,original), policy = (await ready(f,original,complete)).decision.policy!
+    const missing = omit(freshPhysicalIdentity(complete),'316')
+    expectGreyNote(validateCanonicalPolicyFields({policy,rawPayload:missing,rawSegments:tokenizeEdifact(missing).segments.map(s=>s.raw)}),'316')
+    await actualIncomingGreyOmission(f,original,'316',missing)
+  })
   it('Z04 received without 313 is no field error (PRODAT-MOTT-313-KRAV, so 313 is not in required.Z04) and has no effects', async () => { const { f, original } = await sent(), complete = reply(f,original); expectOmitted313Accepted({ policy: (await ready(f,original,complete)).decision.policy, complete, omitted: omit(complete,'313'), effects: () => [business(f), sealed(original.id), smtp.send.mock.calls.length] }) })
-  it.each(['250','251','252','253','317','318'])('selected actual Z04 IV parent activates child %s and refuses its omission', async field => {
+  // GR.11-GR.14, GR.21, GR.22: the omitted child is found and noted but never refused by itself. An empty
+  // party identity (250) also breaks the EDIFACT syntax; that refusal is technical and has no APERAK.
+  it.each(['250','251','252','253','317','318'])('selected actual Z04 IV parent activates child %s and notes its omission', async field => {
     const {f,original}=await sent(true), selectedOriginal=await selectedInvoiceeOriginal(f,original), refs=references(), complete=reply(f,original,replyBody(f,original,refs,true),refs)
     const baseline=await ready(f,original,complete)
     expect(baseline.decision.policy).toBeDefined(); const policy=baseline.decision.policy!
     expect(validateCanonicalPolicyFields({policy,rawPayload:complete,rawSegments:tokenizeEdifact(complete).segments.map(s=>s.raw)}).filter(i=>i.blocking||i.severity==='error')).toEqual([])
     const missing=omit(complete,field), before=business(f)
-    const issues=validateCanonicalPolicyFields({policy,rawPayload:missing,rawSegments:tokenizeEdifact(missing).segments.map(s=>s.raw)})
-    expect(issues.some(i=>(i.blocking||i.severity==='error')&&i.prodatDiagnostic?.kind==='field'&&i.prodatDiagnostic.fieldNumber===field),JSON.stringify(issues)).toBe(true)
+    expectGreyNote(validateCanonicalPolicyFields({policy,rawPayload:missing,rawSegments:tokenizeEdifact(missing).segments.map(s=>s.raw)}),field)
     expect(business(f)).toEqual(before)
-    await actualIncomingOmission(f,original,field,complete,baseline)
+    if(field==='250')await actualIncomingOmission(f,original,field,complete,baseline)
+    else await actualIncomingGreyOmission(f,original,field,omit(freshPhysicalIdentity(complete),field))
     expect(await selectedInvoiceeOriginal(f,original)).toEqual(selectedOriginal)
   })
   it.each(['233','234'])('actual source-selected Z03 IT makes child %s mandatory before another original can persist',async field=>{
@@ -1260,7 +1252,7 @@ describe('H actual public chain proposals; whole NOT_EXECUTED', () => {
     expect((await loadCustomerMasterdataValidationContext((await getEdielMessageById(original.id))!,f.actorUserId))!.projection).toEqual(context!.projection)
     expect(business(f)).toEqual(before)
   })
-  it('incoming D229 is refused when its genuine accepted original independently supplies available own address',async()=>{
+  it('incoming D229 is noted and applied when its genuine accepted original independently supplies available own address (GR.06)',async()=>{
     const {f,original}=await sent(), control=await ready(f,original), originalContext=await loadCustomerMasterdataValidationContext(original,f.actorUserId)
     expect(originalContext).toBeDefined()
     const current=await prepareCustomerMasterdataSource({companyId:f.companyId,customerId:f.customerId,actorUserId:f.actorUserId,environment:'test',asOf:originalContext!.projection.asOf})
@@ -1273,17 +1265,11 @@ describe('H actual public chain proposals; whole NOT_EXECUTED', () => {
     expect(typeof ud[5]==='string'?[ud[5]]:ud[5]).toEqual(current.endUserMasterdata.streetParts)
     // No parsed availability flag or copied original context enters the source.
     // This strict expectation exposes a missing incoming consumer if reached.
-    const raw=omit(freshPhysicalIdentity(control.message.raw_payload!),'229'), before=business(f), staged=await intake(f,raw)
-    expect(staged.id).not.toBeNull(); const message=(await getEdielMessageById(staged.id!))!
-    const decision=await resolveCanonicalRuntimeDecisionWithRegistry(message,{actorUserId:f.actorUserId})
-    expect(decision.issues).toEqual(expect.arrayContaining([expect.objectContaining({prodatDiagnostic:expect.objectContaining({kind:'field',fieldNumber:'229'})})]))
-    expect(decision.applicationDecision).toBe('rejected')
-    await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:message.id})
-    await negativeAcknowledgement(f,message,decision,'229')
-    expect(business(f)).toEqual(before); await reread(f,control)
+    await actualIncomingGreyOmission(f,original,'229',omit(freshPhysicalIdentity(control.message.raw_payload!),'229'))
+    await reread(f,control)
     expect((await loadCustomerMasterdataValidationContext((await getEdielMessageById(original.id))!,f.actorUserId))!.projection).toEqual(originalContext!.projection)
   })
-  it('actual two-register Z04 inheritance makes each declared physical subline258 necessary',async()=>{
+  it('actual two-register Z04 with a faulty physical subline258 keeps an internal note and is applied with positive answers (GR.15)',async()=>{
     // Prospective cumulative tariff counters, original RK v1.7 normal-time convention:
     // 201 high-load 06–22 Mon–Fri Nov–Mar/Lista0; 202 low-load for all remaining time.
     const {f,original}=await sent(), refs=references(), first=replyBody(f,original,refs,false,'201').map((p):Parts=>p[0]==='LIN'?line('1',f.external,'1','9'):p)
@@ -1299,10 +1285,20 @@ describe('H actual public chain proposals; whole NOT_EXECUTED', () => {
     expect(staged.id).not.toBe(control.message.id)
     const message=(await getEdielMessageById(staged.id!))!, decision=await resolveCanonicalRuntimeDecisionWithRegistry(message)
     expect(decision.issues).toEqual(expect.arrayContaining([expect.objectContaining({prodatDiagnostic:expect.objectContaining({kind:'field',fieldNumber:'258'})})]))
-    expect(decision.applicationDecision).not.toBe('accepted')
+    expect(message.raw_payload).toBe(malformed)
+    expectGreyNote(decision.issues,'258')
+    expect([decision.syntaxDecision,decision.applicationDecision,decision.functionalDecision],JSON.stringify(decision.issues)).toEqual(['accepted','accepted','accepted'])
+    const originalBefore=sealed(original.id), startedAt=Date.now()
     await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:message.id})
-    await negativeAcknowledgement(f,message,decision,'258')
-    expect(business(f)).toEqual(before); await reread(f,control)
+    const applied=business(f)
+    expect(applied.periods,JSON.stringify(effectFailureDiagnostic(f.companyId,message.id))).toHaveLength(before.periods.length+1)
+    assertFirstHBusinessDelta(f,original,message.id,malformed,before,applied,startedAt,Date.now())
+    expect(sealed(original.id)).toEqual(originalBefore)
+    expectStoredGreyNote((await getEdielMessageById(message.id))!.validation_report,'258')
+    await acknowledgements(f,original,message.id,malformed)
+    const frozen=durable(f,original,message.id)
+    await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:message.id})
+    expect(durable(f,original,message.id)).toEqual(frozen); await reread(f,control)
   })
   it('fresh incoming H from a genuinely known SUPPLIER issuer cannot borrow the original DSO scope',async()=>{
     const {f,original}=await sent(), refs=references(), control=await ready(f,original,reply(f,original,replyBody(f,original,refs),refs))

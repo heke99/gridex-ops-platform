@@ -45,6 +45,9 @@ await db.exec(`CREATE SCHEMA gridex_utilts_binding;CREATE SCHEMA gridex_ack_auth
  CREATE TABLE public.tenant_counterparty_relations(id uuid,company_id uuid,environment text,counterparty_actor_id uuid,relation_type text,is_enabled boolean,valid_from timestamptz,valid_to timestamptz);
  CREATE TABLE public.platform_actor_identifiers(id uuid,actor_id uuid,identifier_type text,identifier_value text,valid_from date,valid_to date);
  CREATE TABLE probe.envelope_calls(n integer NOT NULL);INSERT INTO probe.envelope_calls VALUES(0);`)
+// wire_v1 calls this function once the captured schema has it.
+const z02Reading='gridex_received_sources.z02_readable_wire_v1'
+if(schema.includes('CREATE FUNCTION '+z02Reading+'('))await db.exec(extractFunction(schema,z02Reading).definition)
 for(const name of ['gridex_utilts_binding.wire_tokens_v1','gridex_ack_authority.wire_v1','gridex_ediel_technical_ack.envelope','gridex_ediel_wire_namespace.keys','gridex_ediel_technical_ack.require_source_v1','gridex_ediel_technical_ack.require_current_endpoint_v1','gridex_ediel_technical_ack.capture_reply_before_native_ack_guide_v1','gridex_ediel_technical_ack.require_contrl_v1'])await db.exec(definitions[name].definition)
 await db.exec(`ALTER FUNCTION gridex_ediel_technical_ack.envelope(text) RENAME TO actual_envelope_for_probe;
  CREATE FUNCTION gridex_ediel_technical_ack.envelope(p_raw text) RETURNS jsonb LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog AS $$BEGIN UPDATE probe.envelope_calls SET n=n+1;RETURN gridex_ediel_technical_ack.actual_envelope_for_probe(p_raw);END$$;`)

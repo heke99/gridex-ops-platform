@@ -19,7 +19,10 @@ function source(pattern: RegExp) {
   return found
 }
 const predecessor = source(/CREATE FUNCTION public\.gridex_approve_invoice_test_item_v1\(p_company_id uuid[\s\S]*?\nEND \$_\$;/)
-const gate = source(/CREATE FUNCTION gridex_billing_source\.assert_invoice_sources_uncorrected_v1\([\s\S]*?\n\$\$;/)
+// The gate asks open_correction_reason_v1 since 20261226500000. The captured functions it calls run
+// unchanged; only underlay_finance_hold_v1 is a stub (a finance hold exists), its real body runs in r443-corrected-underlay-exits-sql.test.ts.
+const gate = ['invoice_stands_v1', 'underlay_correction_block_v1', 'open_correction_reason_v1', 'assert_invoice_sources_uncorrected_v1']
+  .map((name) => source(new RegExp(`CREATE FUNCTION gridex_billing_source\\.${name}\\([\\s\\S]*?\\n\\$\\$;`))).join('\n')
 const forward = readFileSync('supabase/migrations/20261203000210_invoice_test_approval_correction_gate.sql', 'utf8')
 
 const id = (value: number) => `70000000-0000-4000-8000-${value.toString(16).padStart(12, '0')}`
@@ -61,12 +64,17 @@ beforeAll(async () => {
       calculation_snapshot_sha256 text, metadata jsonb, updated_at timestamptz);
     create table public.customers (id uuid primary key, company_id uuid, archived_at timestamptz, is_test_data boolean, source text, metadata jsonb);
     create table public.billing_provider_connections (company_id uuid, provider text, environment text, status text);
-    create table public.billing_underlays (id uuid primary key, company_id uuid);
+    create table public.billing_underlays (id uuid primary key, company_id uuid, status text, metering_point_id uuid, metadata jsonb, billing_block_reason text);
     create table public.audit_logs (id uuid primary key, company_id uuid, actor_user_id uuid, actor_type text, entity_type text, entity_id text,
       action text, new_values jsonb, resource_type text, resource_id text);
     create table gridex_billing_source.underlay_bindings (underlay_id uuid primary key, company_id uuid);
-    create table gridex_billing_source.correction_journal (id uuid primary key default gen_random_uuid(), company_id uuid not null, underlay_id uuid not null);
-    create table gridex_e66_intake.mixed_billing_correction_holds (underlay_id uuid primary key, company_id uuid not null);
+    create table gridex_billing_source.correction_journal (id uuid primary key default gen_random_uuid(), company_id uuid not null, underlay_id uuid not null,
+      created_at timestamptz not null default clock_timestamp());
+    create table gridex_billing_source.correction_decisions (task_id uuid primary key default gen_random_uuid(), company_id uuid not null, underlay_id uuid not null,
+      decision text not null, decided_at timestamptz not null);
+    create function gridex_billing_source.underlay_finance_hold_v1(uuid, uuid) returns text language sql as $$ select 'invoiced' $$;
+    create table gridex_e66_intake.mixed_billing_correction_holds (underlay_id uuid primary key, company_id uuid not null,
+      recorded_at timestamptz not null default clock_timestamp());
   `)
   await db.exec(gate)
   await db.exec(predecessor)
@@ -76,7 +84,7 @@ afterAll(async () => db?.close())
 
 beforeEach(async () => {
   await db.exec(`truncate public.companies, public.invoice_export_runs, public.invoice_export_items, public.customer_invoices, public.customers,
-    public.billing_provider_connections, public.billing_underlays, public.audit_logs, gridex_billing_source.correction_journal,
+    public.billing_provider_connections, public.billing_underlays, public.audit_logs, gridex_billing_source.correction_journal, gridex_billing_source.correction_decisions,
     gridex_e66_intake.mixed_billing_correction_holds`)
   await db.query(`insert into public.companies values ($1,'active',true,'capway_aptic','test',true)`, [company])
   await db.query(`insert into public.invoice_export_runs values ($1,$2,'capway_aptic','test')`, [run, company])
@@ -107,6 +115,19 @@ describe('invoice test center approval checks the correction journal (OPS-1811C-
       await expect(approve()).rejects.toMatchObject({ code: '23514', message: 'billing_source_correction_required' })
       expect(await state()).toEqual({ item_approval: null, invoice_approval: null, audits: 0 })
     })
+
+    it.each([['a journalled correction', 'gridex_billing_source.correction_journal'], ['an E66 hold', 'gridex_e66_intake.mixed_billing_correction_holds']])(
+      '%s stays closed for a credited or older decision and opens when the invoice is decided to stand', async (_name, table) => {
+        await db.query(`insert into ${table}(company_id, underlay_id) values ($1, $2)`, [company, underlay])
+        const decide = (decision: string, age: string) => db.query(`insert into gridex_billing_source.correction_decisions(company_id, underlay_id, decision, decided_at)
+          values ($1, $2, $3, clock_timestamp() - $4::interval)`, [company, underlay, decision, age])
+        await decide('invoice_stands', '1 hour')
+        await decide('credited', '0')
+        await expect(approve()).rejects.toMatchObject({ code: '23514', message: 'billing_source_correction_required' })
+        expect(await state()).toEqual({ item_approval: null, invoice_approval: null, audits: 0 })
+        await decide('invoice_stands', '0')
+        await expect(approve()).resolves.toMatchObject({ approved_now: true })
+      })
 
     it('is not blocked by a correction of another underlay or another tenant', async () => {
       await journal(company, otherUnderlay)

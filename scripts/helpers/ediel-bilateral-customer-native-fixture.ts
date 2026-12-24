@@ -42,7 +42,7 @@ export async function createBilateralSourceOperator(companyId:string,keys=bilate
 export function customerChangeMinute(requestedStartDate:string){
  const date=new Date(`${requestedStartDate}T00:00:00Z`);date.setUTCDate(date.getUTCDate()+2);return `${date.toISOString().slice(0,10).replaceAll('-','')}0000`
 }
-export async function captureBilateralCustomerNativeSource(f:Awaited<ReturnType<typeof createRequestedChangeSupplyFixture>>,options:{repeatRegister?:boolean;invoicee?:boolean;name?:string;physicalBirth?:boolean;sourceWire?:string}={}){
+export async function captureBilateralCustomerNativeSource(f:Awaited<ReturnType<typeof createRequestedChangeSupplyFixture>>,options:{repeatRegister?:boolean;invoicee?:boolean;invoiceeName?:string;name?:string;physicalBirth?:boolean;sourceWire?:string}={}){
  const {physicalBirth,sourceWire,...wireOptions}=options
  let sourceMessageId:string=randomUUID()
  let wire=sourceWire??bilateralCustomerNativeWire({sender:f.receiver,receiver:f.sender,point:f.external,customerIdentity:f.customerIdentity.id,reference:'LI'+randomUUID().replaceAll('-','').toUpperCase(),marketMinute:customerChangeMinute(f.requestedStartDate),...wireOptions})
@@ -87,8 +87,8 @@ export async function captureBilateralCustomerNativeSource(f:Awaited<ReturnType<
  return {sourceMessageId,message,wire}
 }
 
-export async function createBilateralCustomerSourceFixture(provider:(email:string)=>void,options:{physicalBirth?:boolean;repeatRegister?:boolean;existingSupply?:Awaited<ReturnType<typeof createRequestedChangeSupplyFixture>>;sourceWire?:string}={}){
- const f=options.existingSupply??await createRequestedChangeSupplyFixture(provider,{requestedStartDate:futureNativeSupplyDate()}),source=await captureBilateralCustomerNativeSource(f,{repeatRegister:options.repeatRegister??true,invoicee:true,physicalBirth:options.physicalBirth,sourceWire:options.sourceWire})
+export async function createBilateralCustomerSourceFixture(provider:(email:string)=>void,options:{physicalBirth?:boolean;repeatRegister?:boolean;invoiceeName?:string;existingSupply?:Awaited<ReturnType<typeof createRequestedChangeSupplyFixture>>;sourceWire?:string}={}){
+ const f=options.existingSupply??await createRequestedChangeSupplyFixture(provider,{requestedStartDate:futureNativeSupplyDate()}),source=await captureBilateralCustomerNativeSource(f,{repeatRegister:options.repeatRegister??true,invoicee:true,invoiceeName:options.invoiceeName,physicalBirth:options.physicalBirth,sourceWire:options.sourceWire})
  const uploader=await createBilateralSourceOperator(f.companyId),reviewer=await createBilateralSourceOperator(f.companyId),reader=await createBilateralSourceOperator(f.companyId,['communication.read','customers.read','contracts.read'])
  // The actual original structural review qualifies only a post-ledger future
  // supply anchor. It cannot backfill the old default September start.

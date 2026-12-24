@@ -1,4 +1,5 @@
 // masterplan: AT-Z04A-SUPPLIER
+// r4456: GR.11, R5.22
 // Whole code-contract evidence is recorded in
 // quality/audits/ediel-masterplan-v2/z04ad-supplier-95bc00df11da/contract-proof.json.
 // Current-head mandatory checks and external market activation remain separate.
@@ -10,6 +11,7 @@ import { createHash, createHmac, randomUUID } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vitest'
 import { guideOrderedFixtureRaw } from '../__tests__/helpers/prodatGuideOrderedFixture'
 import { characteristic, line, qty, type Parts } from '../__tests__/fixtures/prodat-register'
+import { expectGreyNote, expectStoredGreyNote } from '../__tests__/helpers/greyNote'
 import { createRegulatedSupplyGroundNativeFixture } from './helpers/ediel-regulated-supply-ground-native-fixture'
 import { seedNormalSwitchNativeFixture, nativeActorRoleSql, nativeSql as sql, literal } from './helpers/ediel-normal-switch-native-fixture'
 import { seedOriginalMailboxNative, recordOriginalMailboxNativeReception } from './helpers/originalMailboxNative'
@@ -346,7 +348,6 @@ function holds(f: Awaited<ReturnType<typeof source>>) {
 it.each([
   { name: 'missing own required start field210', options: { omitStart: true }, field: '210' },
   { name: 'missing own required annual volume field213', options: { omitAnnualVolume: true }, field: '213' },
-  { name: 'missing identity field250 activated by physical invoicee', options: { invoiceeIdentity: '' }, field: '250' },
   { name: 'missing own constant field214 required by physical259', options: { omitReadingField: '214' as const }, field: '214' },
   { name: 'missing own number of digits field218 required by physical259', options: { omitReadingField: '218' as const }, field: '218' },
 ])('actual adapter/processor holds $name without an invented dependency fact', async ({ options, field }) => {
@@ -383,6 +384,20 @@ it('physically complete invoicee is accepted by the declared prospective-source 
   // This public/profile INSERT remains narrower than actual adapter intake.
   // Its legacy FALSE hint is overridden by qualified physical259, not credited.
   await assertAssignedEffects(await source({ invoiceeIdentity: '199001011234' }))
+}, 120000)
+
+it('an invoicee without identity, grey field250, starts the assigned supply and keeps an internal note (GR.11)', async () => {
+  const f = await adapterSource({ invoiceeIdentity: '' })
+  const read = async () => {
+    const { data, error } = await supabaseService.from('ediel_messages').select('*').eq('id', f.sourceId).eq('company_id', f.companyId).single()
+    expect(error).toBeNull()
+    return data as EdielMessageRow
+  }
+  const decision = await resolveCanonicalRuntimeDecisionWithRegistry(await read())
+  expect([decision.syntaxDecision, decision.applicationDecision, decision.functionalDecision], JSON.stringify(decision.issues)).toEqual(['accepted', 'accepted', 'accepted'])
+  expectGreyNote(decision.issues, '250')
+  await assertAssignedEffects(f)
+  expectStoredGreyNote((await read()).validation_report, '250')
 }, 120000)
 
 it('actual A source cannot borrow the archived ground start one minute away', async () => {

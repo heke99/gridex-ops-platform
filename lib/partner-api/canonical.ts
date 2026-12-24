@@ -11,6 +11,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
 import { handlePartnerApi } from './core'
 import { PARTNER_API_VERSION } from './openApi'
+import { PARTNER_VISIBLE_INVOICE_STATUSES } from './partnerTime'
 
 type JsonObject = Record<string, unknown>
 type CanonicalMethod = 'GET' | 'POST' | 'DELETE'
@@ -303,6 +304,8 @@ async function getCanonicalSiteInvoices(
       .select('invoice_reference,invoice_number,period_start,period_end,amount_inc_vat,currency,due_date,issued_at,paid_at,status,contract_id,customer_contract_id')
       .eq('company_id', context.client.company_id)
       .eq('customer_id', context.customer.id)
+      // A draft has not been issued: its quantity can still be corrected or voided.
+      .in('status', [...PARTNER_VISIBLE_INVOICE_STATUSES])
       .order('issued_at', { ascending: false, nullsFirst: false })
       .limit(200)
 

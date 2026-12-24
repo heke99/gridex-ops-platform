@@ -1,4 +1,5 @@
 // masterplan: AT-Z15C-ESCO, AT-Z18V-ESCO
+// r4456: GR.20
 // Profile/correlation components accompany the actual native source, ACK and
 // durable-effect proof in scripts/ediel-at-z15c-z18v-esco-native.test.ts.
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -8,6 +9,7 @@ import { applyPermissionMarketSource } from '@/lib/ediel/permissions/permissionM
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { omitPermissionField, permissionRequiredFields } from '../scripts/helpers/ediel-permission-field-omissions'
 import { alphabets, msg, object, prior, scopeRecords } from './fixtures/prodat-prior-flow'
+import { expectGreyNote } from './helpers/greyNote'
 
 const io = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: io }))
@@ -121,6 +123,11 @@ for (const code of ['Z15', 'Z18'] as const) for (const field of permissionRequir
     // cached row app must not qualify application/effect acceptance.
     expect(decision.applicationDecision).toBe('manual_review')
     expect(decision.issues).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'CANONICAL_POLICY_RESOLUTION_FAILED' })]))
+  } else if (code === 'Z15' && field === '316') {
+    // r4456 GR.20: the country code is grey. A missing one is noted and the message is accepted.
+    expectGreyNote(decision.issues, '316', { prodatDiagnostic: expect.objectContaining({ errorKind: 'missing' }) })
+    expect(decision.applicationDecision).toBe('accepted')
+    return
   } else {
     expect(decision.applicationDecision).toBe('rejected')
     expect(decision.issues).toEqual(expect.arrayContaining([expect.objectContaining({ prodatDiagnostic: expect.objectContaining({ fieldNumber: field, errorKind: 'missing' }) })]))

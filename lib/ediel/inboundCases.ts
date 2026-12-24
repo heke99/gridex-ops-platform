@@ -5,6 +5,8 @@ import {isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceD
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 import { parseProdatMessage, parsedProdatObjects } from '@/lib/ediel/prodat/parser'
 import { prodatRegisterFieldValue } from '@/lib/ediel/prodat/prodatRegisterFields'
+import { greyFindingsAsInternalNotes } from '@/lib/ediel/prodat/prodatGreyFields'
+import { prodatRegisterFaultLines } from '@/lib/ediel/prodat/prodatRegisterGroups'
 import { validateProdatRegisterPayload } from '@/lib/ediel/rulebook/prodatRegisterPolicy'
 import { prodatDateState, prodatDateValue } from '@/lib/ediel/prodat/prodatDateFields'
 import { prodatDateToIsoDate } from '@/lib/ediel/prodat/render/dates'
@@ -158,7 +160,8 @@ export function parseInboundProdatBusinessData(message: EdielMessageRow, object?
   const source = parseProdatMessage(message)
   const allObjects = parsedProdatObjects(source)
   const objects = object ? allObjects.filter(row => row.meteringPointId === object.meteringPointId && row.identityAgency === object.identityAgency) : allObjects
-  if (object && (objects.length !== 1 || !objects[0].validRegisterChain || !message.raw_payload?.trim())) {
+  if (object && (objects.length !== 1 || !objects[0].validRegisterChain || !message.raw_payload?.trim()
+    || prodatRegisterFaultLines(message.raw_payload).has(objects[0].registers[0].sourceOrder))) {
     throw new Error('PRODAT_OBJECT_SELECTION_INVALID')
   }
   const selectedLine = object ? objects[0].registers[0] : source.lineItems[0]
@@ -424,7 +427,11 @@ export async function createOrUpdateInboundProdatCase(params: {
   if(structural){
     if(!application||application.headerDecision!=='accepted')throw new Error('structural_apply_complete_own_application_required')
   }else{
-    const registerIssues = validateProdatRegisterPayload({code:source.messageCode ?? '',rawSegments:source.rawSegments,una:parseUna(params.message.raw_payload),direction:params.message.direction==='outbound'?'outbound':'inbound'})
+    const found = validateProdatRegisterPayload({code:source.messageCode ?? '',rawSegments:source.rawSegments,una:parseUna(params.message.raw_payload),direction:params.message.direction==='outbound'?'outbound':'inbound'})
+    // The same rule as when the message was judged: a wrong grey field, such as the register index (258, GR.15), is a note and
+    // must not stop the case of an accepted message. Every register keeps the values of its own LIN; the index is never used
+    // to place them. Other structural faults, such as a wrong LIN number (314), still stop it.
+    const registerIssues = params.message.direction!=='outbound' ? greyFindingsAsInternalNotes(found) : found
     if (registerIssues.some(issue => issue.blocking)) throw new Error('PRODAT_REGISTER_STRUCTURE_INVALID: ' + registerIssues.map(issue=>issue.description).join(' | '))
   }
   const parsed = parseInboundProdatBusinessData(params.message)

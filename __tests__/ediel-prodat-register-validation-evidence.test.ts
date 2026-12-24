@@ -1,3 +1,4 @@
+// r4456: GR.15
 import {prodatFieldDiagnostic} from '@/lib/ediel/prodat/prodatFieldDiagnostic'
 import type {EdielRulebookIssue} from '@/lib/ediel/rulebook/rulebook'
 import {resolveCanonicalRuntimeDecision,resolveCanonicalRuntimeDecisionWithRegistry} from '@/lib/ediel/core/runtimeDecision'
@@ -8,6 +9,7 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:(name:string,args:Re
 import {resolveCanonicalEdielPolicy} from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import {validateCanonicalPolicyFields} from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator'
 import {input, raw, line, characteristic, qty} from './fixtures/prodat-register'
+import {expectGreyNote} from './helpers/greyNote'
 import {createProdatOwnSourceReadingSdk,resetProdatOwnSourceReadingSdk,installProdatOwnSourceReadingFixture,withProdatOwnSourceReadings,prodatOwnSourceReadingMessage,prodatOwnSourceReadingActor} from './helpers/prodatOwnSourceReadingFixture'
 import {prodatOwnSourceReadingFixtureDatabase,finiteProdatRulePack} from './helpers/prodatOwnSourceReadingAdapter'
 const reads=createProdatOwnSourceReadingSdk()
@@ -46,8 +48,14 @@ describe('actual canonical register validation evidence', () => {
     const {evidence} = assess(raw([line('1','A'),...reason,qty('10')]),{prodatDependentFacts:{market:'electricity'}})
     expect(evidence.objects[0].disposition).toBe('unavailable')
   })
-  it('rejects malformed repeated register numbering', () => {
-    const {evidence} = assess(raw([line('1','A','1'),...reason,qty('10'),line('2','A','1'),qty('20')]))
+  // r4456 GR.15: field 258 is grey. A repeated register number used to reject the object.
+  it('keeps one accepted object with a note when the register number is repeated', () => {
+    const {evidence,issues} = assess(raw([line('1','A','1'),...reason,qty('10'),line('2','A','1'),qty('20')]))
+    expect(evidence.objects.map(object=>[object.disposition,object.registers.length])).toEqual([['accepted',2]])
+    expectGreyNote(issues,'258')
+  })
+  it('rejects a repeated LIN number', () => {
+    const {evidence} = assess(raw([line('1','A','1'),...reason,qty('10'),line('1','A','2'),qty('20')]))
     expect(evidence.objects[0].disposition).toBe('rejected')
   })
   it('keeps the field 209 length boundary local to each agency-qualified object', () => {

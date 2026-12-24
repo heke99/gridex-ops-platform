@@ -1,9 +1,11 @@
 // masterplan: AT-Z06F-SUPPLIER, AT-Z06G-SUPPLIER
+// r4456: GR.15
 // A received grid-owner Z06F/Z06G carries its own first-register 259. Only that
 // physical own declaration may stand in for the absent root reading fact; a
 // header 259, a malformed or sibling value, or another reason never does.
 // Independent oracle: P26.A r3 p18-20 (214/218/259 in Z06F "då mätarställningar
 // skickas i MSCONS/UTILTS"; 259 voluntary in Z06G) and the frozen AT-Z06F/G cards.
+import {expectGreyNote} from './helpers/greyNote'
 import {expect,it,vi} from 'vitest'
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:vi.fn(),rpc:vi.fn()}}))
 vi.mock('@/lib/ediel/db',()=>({getEdielMessageById:vi.fn(),createEdielMessageEvent:vi.fn(),linkEdielMessage:vi.fn()}))
@@ -156,9 +158,17 @@ it('a malformed 259 on the second register voids the first register declaration;
   expect(h).not.toBe('accepted')
 })
 
-it('a broken register chain (second 258 out of sequence) declares nothing; F is not accepted',()=>{
-  // An invalid chain clears firstLineIndex for every register of the object, so no first register remains to declare it.
+// r4456 GR.15: field 258 is grey. A wrong register number used to void the declaration and hold Z06F.
+it('a second 258 out of sequence is a note; the first register still declares and F is accepted',()=>{
   const message=received('F',raw=>twoRegisters('CAV+:::102')(raw).replace("LIN+2++735123456789012345:::9+1:2'","LIN+2++735123456789012345:::9+1:3'"))
+  const {decision,header:h}=header(message)
+  expect(sourceProdatZ06ReadingDeclarations({message,policy:decision.policy!})).toEqual([{meteringPointId:OWNER.external,identityAgency:'9',meterReadingsSentInUtilts:true}])
+  expect(h).toBe('accepted')
+  expectGreyNote(decision.issues,'258')
+})
+it('a broken LIN sequence (314) declares nothing; F is not accepted',()=>{
+  // An invalid chain clears firstLineIndex for every register of the object, so no first register remains to declare it.
+  const message=received('F',raw=>twoRegisters('CAV+:::102')(raw).replace("LIN+2++735123456789012345:::9+1:2'","LIN+3++735123456789012345:::9+1:2'"))
   expect(message.raw_payload).toContain(OWN259);expect(untMatches(message.raw_payload!)).toBe(true)
   const {decision,header:h}=header(message)
   expect(sourceProdatZ06ReadingDeclarations({message,policy:decision.policy!})).toBeNull()

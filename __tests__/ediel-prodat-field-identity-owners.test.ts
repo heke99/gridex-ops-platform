@@ -1,5 +1,7 @@
 // masterplan: SC-043
+// r4456: GR.11, GR.12, GR.14, GR.15, R5.22
 import {expectOwnReferencePair} from './helpers/p16bHold'
+import {PRODAT_GREY_FIELDS} from '@/lib/ediel/prodat/prodatGreyFields'
 import {it,expect,vi} from 'vitest'
 import {validateCanonicalPolicyFields} from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator'
 import {resolveCanonicalEdielPolicy} from '@/lib/ediel/rulebook/canonicalEdielPolicy'
@@ -42,13 +44,21 @@ it('reports missing327 from its source descriptor rather than DTM164',()=>{
  const reply=String(buildAperakDraft({sourceMessage:source(wire,'Z15'),outcome:'negative',applicationErrors:check(wire,'Z15','C',['327']).applicationErrors}).rawPayload)
  expect(reply).toContain('ERC+41');expect(reply).toMatch(/FTX\+AAO\+\+327::260/);expect(reply).not.toMatch(/FTX\+AAO\+\+164/)
 })
-it('preserves known numeric invoicee errors beside a genuine aggregate parent hold',()=>{
+// r4456 R5.22, GR.11–GR.14: the invoicee is grey. Its errors are notes, not 42/253 and not a hold.
+it('notes numeric invoicee errors beside a repeated invoicee group without a rejection or hold',()=>{
  const party=['NAD','IV',['I','','89'],'','Invoicee','Street','City','','12 345','SE'] as const
  const wire=raw([...head(),...own('1','A','CASE'),[...party] as never,[...party] as never],'Z03'),p=check(wire,'Z03','L',['250','251','252','253','317','INVOICEE_GROUP'])
- expect(p.disposition.kind).toBe('internal_review');expect(p.applicationErrors).toEqual(expect.arrayContaining([expect.objectContaining({ercCode:'42',fieldCode:'253'})]))
+ expect(p.disposition.kind).toBe('continue');expect(p.applicationErrors).toEqual([])
+ expect(p.observations).toEqual(expect.arrayContaining([expect.objectContaining({severity:'warning',prodatDiagnostic:expect.objectContaining({fieldNumber:'253'})}),
+  expect.objectContaining({severity:'warning',code:'PRODAT_INVOICEE_CARDINALITY_INVALID'})]))
 })
+// r4456 GR.15: field 258 is grey and only noted. Field 314 is still rejected (R5.22).
 it('keeps repeated-register topology258 and sequence314 distinct with exact own register',()=>{
- for(const [second,want] of [[line('2','A','3'),'258'],[line('7','A','2'),'314']] as const){
+ expect(PRODAT_GREY_FIELDS.has('258')).toBe(true)
+ const noted=check(raw([...head(),line('1','A','1'),['RFF',['LI','OWN']],line('2','A','3')],'Z04'),'Z04','L',['258','314'])
+ expect(noted.disposition.kind).toBe('continue');expect(noted.applicationErrors).toEqual([])
+ expect(noted.observations).toEqual(expect.arrayContaining([expect.objectContaining({severity:'warning',prodatDiagnostic:expect.objectContaining({fieldNumber:'258',occurrence:expect.objectContaining({lineNumber:'2',registerPosition:2})})})]))
+ for(const [second,want] of [[line('7','A','2'),'314']] as const){
   const wire=raw([...head(),line('1','A','1'),['RFF',['LI','OWN']],second],'Z04'),p=check(wire,'Z04','L',['258','314'])
   expect(p.disposition.kind).toBe('continue');expect(p.applicationErrors).toEqual(expect.arrayContaining([expect.objectContaining({ercCode:'42',fieldCode:want,prodatOccurrence:expect.objectContaining({lineNumber:want==='314'?'7':'2',registerPosition:2,objectId:'A'})})]))
   const params={sourceMessage:source(wire,'Z04'),outcome:'negative' as const,applicationErrors:p.applicationErrors}

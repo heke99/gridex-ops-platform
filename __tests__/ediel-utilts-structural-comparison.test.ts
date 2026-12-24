@@ -91,3 +91,17 @@ describe('original UTILTS against independently selected structure (pure)',()=>{
   it('keeps observation times outside the selected period internal',()=>expect(check({readingEnd:'202611150000'})).toMatchObject({status:'unavailable',codes:[]}))
   it('does not infer dates from receipt when period/reading date is invalid',()=>expect(check({period:'202602300000202611010000'})).toMatchObject({status:'unavailable',codes:[]}))
 })
+
+// r4456: GR.15. A wrong register index (258) no longer stops a Z04, so a reading is placed by register number (259) only.
+describe('registers that the source does not tell apart',()=>{
+ it.each([['the same number twice',['201','201']],['no number on one register',['201',null]]] as [string,(string|null)[]][])('leaves the readings to a person with %s',(_name,ids)=>{
+  const version=structureVersion()
+  version.wire.registers=ids.map((registerId,index)=>({position:index+1,registerId}))
+  expect(compareUtiltsStructure(comparisonInput(undefined,[version]))).toMatchObject({status:'unavailable',reason:'structural_expected_inventory_unknown',codes:[]})
+ })
+ it('places them by number, whatever the order of the lines',()=>{
+  const version=structureVersion()
+  version.wire.registers=['202','201'].map((registerId,index)=>({position:index+1,registerId}))
+  expect(compareUtiltsStructure(comparisonInput(undefined,[version]))).toMatchObject({status:'matched',codes:[]})
+ })
+})

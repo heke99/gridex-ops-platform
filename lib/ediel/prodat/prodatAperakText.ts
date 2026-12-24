@@ -69,7 +69,7 @@ export function composeProdatAperakText(diagnostic: ProdatDiagnostic): ProdatApe
       const own = diagnostic.occurrence.ownReferences
       if(!own || ![own.objectId,own.lineItemReference,own.customerId].every(v=>v&&(['absent','unavailable'].includes(v.kind)||v.kind==='present'&&typeof v.value==='string'&&v.value.length>0))) return {kind:'unready',reason:'failure_evidence_unavailable'}
       if (own && (own.objectId.kind === 'absent' || own.lineItemReference.kind === 'absent')) {
-        if (own.customerId.kind === 'present') {text += `, kundid=${own.customerId.value}`;fallback = 'included'}
+        if (own.customerId.kind === 'present' && own.customerId.value.trim()) {text += `, kundid=${own.customerId.value}`;fallback = 'included'}
         else fallback = 'unavailable'
       }
     } else {
@@ -78,10 +78,16 @@ export function composeProdatAperakText(diagnostic: ProdatDiagnostic): ProdatApe
       const prefix = prodatAperakInvalidPrefix(diagnostic.fieldNumber) ?? `Felaktigt ${label}`
       // Beslut E6 / P 26.A r4 §3.5 s. 106 (G2-E6-A905-KAPNING): citatet kortas så att
       // texten ryms i an..70; det utelämnas bara när inget säkert citat ryms.
-      const quote = Array.from(evidence.map(e=>e.content).join(' / '))
       const room = 70 - Array.from(prefix).length - 1
-      text = room > 0 ? `${prefix} ${quote.slice(0, room).join('')}` : prefix
+      const quoted = (content: string) => Array.from(content).slice(0, Math.max(room, 0)).join('').trimEnd()
+      const received = evidence.map(e=>e.content).join(' / ')
+      // Ett värde av bara blanksteg syns inte i ett citat; då återges segmentet som det kom.
+      const quote = evidence.some(e=>e.content.trim())
+        ? quoted(received) || quoted(received.trimStart()) : quoted(evidence.map(e=>e.raw).join(' / '))
+      text = quote ? `${prefix} ${quote}` : prefix
     }
   } else return {kind:'unready',reason:'failure_evidence_unavailable'}
+  // R5.22: ett blanksteg före segmentslut gör svaret oläsbart i databasens kontroll, och då sänds inget.
+  text = text.trimEnd()
   return Array.from(text).length > 70 ? {kind:'unready',reason:'capacity'} : {kind:'ready',text,fallback}
 }

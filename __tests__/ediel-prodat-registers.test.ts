@@ -1,5 +1,6 @@
 // masterplan: P-15
 // masterplan: SC-033, P-05, P-17, AT-P-05, AT-P-17
+// r4456: GR.15
 import { describe, expect, it } from 'vitest'
 import { parseProdatMessage } from '@/lib/ediel/prodat/parser'
 import { parseCanonicalEdifactAst } from '@/lib/ediel/core/canonicalEdifactAst'
@@ -120,8 +121,14 @@ describe('P annex2: first-register authority, register-local measurements', () =
     expect(parseProdatMessage(payload).lineItems).toMatchObject([{registerCount:1,endUserName:'Alice'},{registerCount:1,endUserName:'Bob'}])
   })
   it('does not manufacture a first-register authority for an invalid chain', () => {
-    const payload = raw([line('1','A','2'),...common('A','Not register one'),line('2','A','3')])
+    const payload = raw([line('1','A','1'),...common('A','Not in sequence'),line('3','A','2')])
     expect(blocked(payload)).toBe(true)
     expect(parseProdatMessage(payload).lineItems[1].endUserName).toBeNull()
+  })
+  // r4456 GR.15: a wrong register number still blocks sending, but the lines stay one object.
+  it('reads the first register for one identified object with a wrong register number', () => {
+    const payload = raw([line('1','A','2'),...common('A','Own first line'),line('2','A','3')])
+    expect(blocked(payload)).toBe(true)
+    expect(parseProdatMessage(payload).lineItems[1].endUserName).toBe('Own first line')
   })
 })

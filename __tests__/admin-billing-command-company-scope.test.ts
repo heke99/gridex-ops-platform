@@ -7,7 +7,7 @@ const fixture = vi.hoisted(() => ({
   access: vi.fn(), pageAccess: vi.fn(), membershipScope: vi.fn(), lifecycle: vi.fn(),
   companyRead: vi.fn(), prepare: vi.fn(), approve: vi.fn(), path: vi.fn(), unexpectedRead: vi.fn(),
   readIntent: vi.fn(), readFrozen: vi.fn(), createFile: vi.fn(), recover: vi.fn(), revalidate: vi.fn(),
-  readSelection: vi.fn(), reviewRows: vi.fn(), rpc: vi.fn(),
+  readSelection: vi.fn(), reviewRows: vi.fn(), rpc: vi.fn(), corrected: [] as Record<string, unknown>[],
 }))
 
 vi.mock('server-only', () => ({}))
@@ -61,6 +61,8 @@ const defaultRows = [{
 vi.mock('@/lib/billing/invoiceReviewPrepare', () => ({ prepareInvoiceDraftsForReview: fixture.prepare }))
 vi.mock('@/lib/billing/invoiceApprovedDispatch', () => ({ approveAndSendReadyInvoicesForMonth: fixture.approve }))
 vi.mock('@/lib/billing/consolidatedInvoiceAdmin', () => ({}))
+// Listan från databasen prövas i r443-corrected-underlay-exits-sql.test.ts.
+vi.mock('@/lib/billing/correctedInvoiceHolds', () => ({ listCorrectedInvoiceHolds: async () => fixture.corrected }))
 vi.mock('@/lib/billing/invoiceFileExport', () => ({
   createInvoiceFile: fixture.createFile,
   readFrozenInvoiceFileIntent: fixture.readFrozen,
@@ -218,6 +220,13 @@ it('GDPR-RESTRICT-06: the batch result shows sent and held invoices, and a stopp
   const stopped = renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve({ month, file_stopped: '37000000-0000-4000-8000-000000000003', held: '1' }) }))
   expect(stopped).toContain('Fakturafil 37000000-0000-4000-8000-000000000003 stoppades före överlämning: 1 faktura omfattas')
   expect(stopped).toContain('Filen lämnas inte ut.')
+  expect(stopped).not.toContain('rättade mätvärden')
+  const corrected = renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve({ month, file_stopped: '37000000-0000-4000-8000-000000000003', corrected: '2' }) }))
+  expect(corrected).toContain('2 fakturor har rättade mätvärden och hålls utanför nya filer. Vad som behöver göras står under Rättade mätvärden och i uppgiften.')
+  expect(corrected).toContain('Filen lämnas inte ut.')
+  fixture.corrected = [{ invoiceExportItemId: 'a', groupInvoiceId: null, invoiceReference: null, customerNumber: '1001' }]
+  try { expect(renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve({ month }) }))).toMatch(/Rättade mätvärden \(1\).*kund 1001/) } finally { fixture.corrected = [] }
+  expect(corrected).not.toContain('GDPR art. 18) och spärrades')
 })
 
 it('shows feedback when a batch approval has an invalid month', async () => {

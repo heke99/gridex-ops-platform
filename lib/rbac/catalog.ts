@@ -446,8 +446,8 @@ const PERMISSION_CATALOG: BehörighetCatalogItem[] = [
   },
   {
     key: 'customers.protected_identity.manage',
-    label: 'Hantera skyddad folkbokföring',
-    description: 'Kan registrera och följa kunder med skyddad folkbokföring och läsa nätföretagets kund-id. Ges till ett fåtal namngivna personer, aldrig till en roll.',
+    label: 'Hantera skyddade kunder',
+    description: 'Kan registrera och följa kunder med skyddad folkbokföring, sekretessmarkering eller fingerade uppgifter och läsa nätföretagets kund-id. Ges till ett fåtal namngivna personer, aldrig till en roll.',
     area: 'Kunder',
     risk: 'high',
   },

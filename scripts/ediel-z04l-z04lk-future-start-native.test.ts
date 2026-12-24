@@ -1,3 +1,4 @@
+// r4456: GR.06, GR.11, GR.12, GR.13, GR.14, GR.20, GR.21, GR.22, R5.22
 // SOURCE acceptance proposal for AT-Z04L-SUPPLIER, AT-Z04LK-SUPPLIER and SC-037.
 // Untagged until qualified execution and the complete literal-effect review.
 // Synthetic tenants/mail/registry issuer competence and external SMTP only.
@@ -42,6 +43,8 @@ import {validateEdifactSyntax} from '@/lib/ediel/core/syntaxValidator'
 import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
 import {tokenizeEdifact,segmentComposite} from '@/lib/ediel/core/edifactTokenizer'
 import {serializeUna} from '@/lib/ediel/core/una'
+import type {EdielRulebookIssue} from '@/lib/ediel/rulebook/rulebook'
+import {expectGreyNote,expectStoredGreyNote} from '../__tests__/helpers/greyNote'
 import {GET as runCustomerOperationsCron} from '@/app/api/internal/customer-operations/cron/route'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 
@@ -50,7 +53,7 @@ type Row=Record<string,unknown>
 type Fixture=NormalSwitchStageNativeFixture&{subtype:Subtype;originalZ03:EdielMessageRow;caseReference:string;
   startAt:string;originalSeal:unknown;confirmation?:EdielMessageRow;periodId?:string;confirmed?:Row;invoiceBaseline?:Row}
 const password=randomUUID()+randomUUID(),cronSecret=randomUUID()+randomUUID()
-const fixtures:Fixture[]=[],valid={} as Record<Subtype,Fixture>,cancelled={} as Record<Subtype,Fixture>,expires={} as Record<Subtype,Fixture>,pending={} as Record<Subtype,Fixture>,invoiceePositive={} as Record<Subtype,Fixture>
+const fixtures:Fixture[]=[],valid={} as Record<Subtype,Fixture>,cancelled={} as Record<Subtype,Fixture>,expires={} as Record<Subtype,Fixture>,pending={} as Record<Subtype,Fixture>,invoiceePositive={} as Record<Subtype,Fixture>,greyPositive={} as Record<Subtype,Fixture>
 const heldAttempts:Row[]=[],correlationProgress:Row[]=[],ackInventoryFailures:Row[]=[],healthyRpcFailures:Row[]=[]
 let decoy:Fixture,ordinaryDay:string
 const evidence:FutureStartNativeReceipt={schema:'ediel_z04_future_start_native_v1',accelerated_execution:true,
@@ -399,12 +402,16 @@ async function confirm(f:Fixture,raw=wire(f)){
 }
 // Independent P26.A-r3 physical omission oracle. Expected fields do not come
 // from the runtime matrix. Electrical L/LK exclude gas240/320 and D-only319.
-const required=['311','312','202','203','313','205','206','207','208','314','209','210','508','213','217','306','222','223','254','242','224','260','226','227','228','231','232','316','233','234','262']
+const required=['311','312','202','203','313','205','206','207','208','314','209','210','508','213','217','306','222','223','254','242','224','260','226','227','228','231','232','233','234','262']
 // Own supplied259 selects reading214/218. Omitting259 removes that declaration
 // and cannot be relabelled as proof of a separately known reading prerequisite.
-const selectedDependent=['214','218','250','251','253','317','318']
+// An empty250 is refused because it breaks the EDIFACT syntax, not as a grey field.
+const selectedDependent=['214','218','250']
+// Grey fields never refuse a received Z04. Their omission is noted and the start is confirmed as usual.
+const greyOmissions=['316','251','253','317','318'] as const
 // A supplied address does not establish the sender's knowledge after omission.
 // These separate controls prove supplied-format refusal, not missing229/252.
+// The refusal is technical: a negative CONTRL and never an APERAK for the grey field.
 const malformedSuppliedAddressFields=['229','252'] as const
 function omit(raw:string,field:string){
   if(field==='209')return omitRequired209(raw)
@@ -443,6 +450,14 @@ function malformSuppliedAddress(raw:string,field:'229'|'252'){
   parts[5]='A'.repeat(36)
   return serializeUna(p.una)+p.segments.map(s=>s===target?parts.join(p.una.dataElementSeparator):s.raw)
     .join(p.una.segmentTerminator)+p.una.segmentTerminator
+}
+// confirm() proves the same period, positive CONTRL/APERAK and replay as for a complete original.
+async function confirmWithGreyNotes(f:Fixture){
+  const complete=withInvoicee(wire(f))
+  await confirm(f,greyOmissions.reduce<string>((raw,field)=>omit(raw,field),complete))
+  const report=(await getEdielMessageById(f.confirmation!.id))!.validation_report
+  const issues=(report as {canonicalRuntime:{issues:EdielRulebookIssue[]}}).canonicalRuntime.issues
+  for(const field of greyOmissions){expectGreyNote(issues,field);expectStoredGreyNote(report,field)}
 }
 type HeldCause={field:string;missing209HealthyRaw?:string;syntaxHealthyRaw?:string}|{dimension:'customerIdentity'|'point'|'start'|'reason';reasons:string[]}|{party:'sender'}|{party:'receiver';healthyRaw:string}|{cancelled:true}
 // This explicit contrast has one earlier routing owner. Freeze the healthy
@@ -932,6 +947,8 @@ function requireSelectedSyntaxRefusal(f:Fixture,message:EdielMessageRow,raw:stri
   assert.deepEqual(decision.validationReport.syntax,syntax);assert.deepEqual(decision.validationReport.issues,decision.issues)
   assert.equal(decision.validationReport.syntaxDecision,'rejected');assert.equal(decision.validationReport.applicationDecision,'not_applicable');assert.equal(decision.validationReport.functionalDecision,'not_applicable')
   assert.equal(decision.validationReport.canonicalPolicy,null)
+  assert.deepEqual(decision.responsePlan.filter(plan=>plan.family==='APERAK'),[],'syntax_refusal_plans_no_APERAK')
+  assert.equal(sql<number>(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND related_message_id=${literal(message.id)} AND message_family='APERAK';`),0,'syntax_refusal_has_no_APERAK')
   const bound=buildReceivedSourceValidationEvidence(input);assert(bound,'actual_selected_syntax_source_context_binder_required')
   const reference=segmentComposite(wire.segments.find(s=>s.tag==='UNH')!,1,wire.una)[0]
   assert.deepEqual(JSON.parse(bound.factsText),{version:1,owner:'canonical-runtime-with-registry-v1',sourceDisposition:'not_established',
@@ -1099,7 +1116,7 @@ async function cron(f:Fixture,relation:'strictly-before'|'at-or-after'){
       Object.values(expires).includes(own!)?'normal_supply_activation_current_legal_actor_required':null
     return reason?[{requestId:c.id,companyId:c.company_id,code:'supplier_switch_activation_failed',message:reason}]:[]
   })
-  // Every cron is global. Preserve all ten other prospective fixture graphs,
+  // Every cron is global. Preserve all twelve other prospective fixture graphs,
   // including already-active LK through L and still-future L through LK.
   const otherActors=()=>fixtures.filter(own=>own.actorUserId!==f.actorUserId).map(own=>({
     actorUserId:own.actorUserId,companyId:own.companyId,switchId:own.switchId,subtype:own.subtype,
@@ -1178,6 +1195,7 @@ describe.sequential('actual prospective normal supplier starts under one admitte
       expires[subtype]=await prospective('expires-'+subtype,subtype,day,true)
       pending[subtype]=await prospective('omission-positive-control-'+subtype,subtype,plusDays(ordinaryDay,30))
       invoiceePositive[subtype]=await prospective('invoicee-positive-premise-'+subtype,subtype,plusDays(ordinaryDay,30))
+      greyPositive[subtype]=await prospective('grey-omission-positive-'+subtype,subtype,plusDays(ordinaryDay,30))
     }
     for(const own of fixtures)requireNoInvoices(activationSnapshot(own))
   })
@@ -1186,6 +1204,7 @@ describe.sequential('actual prospective normal supplier starts under one admitte
     const decoyBefore=business(decoy)
     for(const f of [...Object.values(valid),...Object.values(cancelled),...Object.values(expires)])await confirm(f)
     for(const f of Object.values(invoiceePositive))await confirm(f,withInvoicee(wire(f)))
+    for(const f of Object.values(greyPositive))await confirmWithGreyNotes(f)
     expect(business(decoy)).toEqual(decoyBefore)
     passed('Z04-T0-PROSPECTIVE-L-LK-ORIGINALS',{ordinaryDay,clock:readActualMarketClocks(),periods:fixtures.filter(f=>f.confirmation).map(f=>({subtype:f.subtype,original:f.originalZ03.id,source:f.confirmation!.id,period:f.periodId,start:f.startAt,invoice_before_business:f.invoiceBaseline,state:activationSnapshot(f)}))})
   })
@@ -1262,7 +1281,7 @@ describe.sequential('actual prospective normal supplier starts under one admitte
       expect(result.error).toMatchObject({code:'23514',message});expect(result.data).toBeNull()
       expect(business(own)).toEqual(before);expect(sourceCustody(own,own.confirmation!)).toEqual(custody)
     }
-    passed('Z04-T0-CORRELATION-R-D-REFUSALS',{required_fields:required,selected_dependent_fields:selectedDependent,malformed_supplied_address_fields:malformedSuppliedAddressFields,missing_address_availability:'NOT_CLAIMED',results})
+    passed('Z04-T0-CORRELATION-R-D-REFUSALS',{required_fields:required,selected_dependent_fields:selectedDependent,accepted_grey_omissions:greyOmissions,malformed_supplied_address_fields:malformedSuppliedAddressFields,missing_address_availability:'NOT_CLAIMED',results})
   },1_500_000)
   it('Z04-T0-CAUSAL-CANCELLATION',async()=>{
     const results=[]
