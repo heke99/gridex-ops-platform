@@ -21,6 +21,7 @@ import { linkEdielMessage } from '@/lib/ediel/db'
 import { resolveAuthorizationDocumentIdForPowerOfAttorney } from '@/lib/legal/authorizationChain'
 import { isEdielPortalParty } from '@/lib/ediel/core/productionGuards'
 import { resolveDecisionBackedOutboundContext } from '@/lib/ediel/flows/routeDecisionContext'
+import { resolveSwitchRuntimeEnvironment } from '@/lib/ediel/flows/switchEnvironment'
 import { createEdielMessageIntent } from '@/lib/ediel/intent/intentEngine'
 import { resolveCanonicalRulePack } from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
 import type { EdielEnvironment, EdielMessageRow } from '@/lib/ediel/types'
@@ -37,6 +38,7 @@ type PrepareProdatSwitchParams = {
   actorUserId: string
   switchRequestId: string
   communicationRouteId?: string | null
+  /** Sätts bara av servern när ett påbörjat ärende återupptas. Annars avgör bolagets läge. */
   environment?: EdielEnvironment
   forceRegenerate?: boolean
 }
@@ -138,8 +140,11 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
       site.customer_id !== switchRequest.customer_id || meteringPoint.customer_id !== switchRequest.customer_id) {
     throw new Error('prodat_selected_customer_site_point_scope_mismatch')
   }
+  const environment = await resolveSwitchRuntimeEnvironment({
+    companyId, preferredRouteId: params.communicationRouteId, heldEnvironment: params.environment,
+  })
   assertSwitchRouteOwner({
-    companyId, environment: params.environment ?? 'test', owner: gridOwner,
+    companyId, environment, owner: gridOwner,
     switchOwner: switchRequest.grid_owner_id, siteOwner: site.grid_owner_id, pointOwner: meteringPoint.grid_owner_id,
   })
   const contractId =
@@ -185,7 +190,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     siteId: switchRequest.site_id,
     meteringPointId: switchRequest.metering_point_id,
     supplierSwitchRequestId: switchRequest.id,
-    environment: params.environment ?? 'test',
+    environment,
     messageFamily: 'PRODAT',
     messageCode: 'Z03',
     messageStandard: 'edifact',
