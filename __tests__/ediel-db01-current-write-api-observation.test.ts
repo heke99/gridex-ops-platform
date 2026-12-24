@@ -3540,10 +3540,13 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     // The preimage is projected row by row from DB01 run 51563979924, see the workflow profile.
     s47WriterProfileCheck: { canonical: true, delta: { function_count: 280,
       canonical_definitions_sha256: '8e89b8e0591b2c380a5c6a1aac6e4a7d9b604d56b06e3304999e272d3f37ff3a',
+      baseline_observed_rows_sha256: 'bfaa31e0ad543884ee2ca58d6c97ee5282dd2edcd97bef906e0aa670e8b1bb6d',
       before_catalog_sha256: '21ade5a927806121f3dbce9668a57aa1904702894b1d348806b6108b57794d48',
     } },
     s21WriterNamesAndAclUnchanged: true,
     s21OnlySelectorBodyChanged: true,
-    baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
+    baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
+      // The same rows and gridex_normalize_org_number, which BASE56 already has (from capture 2c968466).
+      'bfaa31e0ad543884ee2ca58d6c97ee5282dd2edcd97bef906e0aa670e8b1bb6d'],
   })
 })
