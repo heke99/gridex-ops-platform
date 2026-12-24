@@ -144,6 +144,8 @@ it('SV.04: riktiga CONTRL med alla spärrar på hämtas efter mottagningstid', a
   await io.db.exec(`update ediel_outbox set status='superseded' where status in ('prepared','queued')`)
   const sent = { ...summer, document: '202707051059' } as const
   const late = await arrive(clientA, ['TES'], sent, '2027-07-05T09:05:00Z'), early = await arrive(clientB, ['TES'], sent, '2027-07-05T09:00:00Z')
+  // Svaren köades när originalen kom in, inte när provet körs.
+  await io.db.exec(`update ediel_outbox set created_at='2027-07-05T09:10:00Z' where status in ('prepared','queued')`)
   const { rows: claimed } = await io.db.transaction(async tx => {
     await tx.exec('set local role service_role')
     const found = await tx.query<{ source: string; family: string }>(`select source_message_id source, message_family family from public.claim_ediel_outbox_items('test',null,10,'prov','10 minutes')`)

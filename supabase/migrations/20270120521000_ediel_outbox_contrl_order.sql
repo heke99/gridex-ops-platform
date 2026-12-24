@@ -64,22 +64,23 @@ BEGIN
  REVOKE ALL ON FUNCTION gridex_ediel_outbox_claim.unb_sent_v1(text) FROM PUBLIC,anon,authenticated,service_role;
 
  -- Bara servern hämtar ur kön och får köra hjälpen. Ett fel i reglerna stoppar inte kön; då gäller den gamla
- -- ordningen. En tidsgräns för frågan fångas inte, så arbetet hålls litet: hämtningen frågar om högst de äldsta.
+ -- ordningen. En tidsgräns för frågan fångas inte, så arbetet hålls litet: bara de 500 äldsta räknas.
  CREATE FUNCTION gridex_ediel_outbox_claim.contrl_target_v1(p_outbox_ids uuid[]) RETURNS TABLE(outbox_id uuid,target_at timestamptz)
  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
  BEGIN
   RETURN QUERY
   WITH originals AS MATERIALIZED (
    SELECT o.id,least(m.message_received_at,e.received_at,o.created_at) AS received,gridex_ediel_outbox_claim.unb_sent_v1(m.raw_payload) AS sent
-   FROM public.ediel_outbox o
+   -- Arbetet begränsas till de äldsta. Fönstret flyttas när de har hämtats, så ingen post hamnar utanför för gott.
+   -- Saknas originalet räknas målet från kötiden.
+   FROM (SELECT x.* FROM public.ediel_outbox x WHERE x.id=ANY(p_outbox_ids) AND x.message_family='CONTRL' ORDER BY x.priority,x.created_at,x.id LIMIT 500) o
    -- Varje rad slås upp på sitt id. Bolag och miljö prövas efteråt, så gammal tabellstatistik ger aldrig en genomläsning.
-   JOIN LATERAL (SELECT x.* FROM public.ediel_messages x WHERE x.id=o.ediel_message_id OFFSET 0) reply
-    ON reply.company_id=o.company_id AND reply.environment=o.environment
-   JOIN LATERAL (SELECT x.* FROM public.ediel_messages x WHERE x.id=coalesce(o.source_message_id,reply.related_message_id) OFFSET 0) m
+   LEFT JOIN LATERAL (SELECT x.* FROM public.ediel_messages x WHERE x.id=o.ediel_message_id OFFSET 0) reply
+    ON reply.message_family='CONTRL' AND reply.direction='outbound' AND reply.company_id=o.company_id AND reply.environment=o.environment
+   LEFT JOIN LATERAL (SELECT x.* FROM public.ediel_messages x WHERE reply.id IS NOT NULL AND x.id=coalesce(o.source_message_id,reply.related_message_id) OFFSET 0) m
     ON m.company_id=o.company_id AND m.environment=o.environment AND m.direction='inbound'
    LEFT JOIN LATERAL (SELECT x.* FROM public.inbound_email_messages x WHERE x.id=m.inbound_email_message_id OFFSET 0) e
     ON e.company_id=m.company_id AND e.environment=m.environment
-   WHERE o.id=ANY(p_outbox_ids) AND reply.message_family='CONTRL' AND reply.direction='outbound'
   ), days AS MATERIALIZED (
    -- Regelutgåvan läses en gång per svensk dag och inte en gång per post.
    SELECT d.day,gridex_ediel_rules.param('CONTRL-FRIST-3MIN','langd',d.at)#>>'{}' AS normal,gridex_ediel_rules.param('CONTRL-FRIST-3MIN','enhet',d.at)#>>'{}' AS normal_unit,
@@ -97,8 +98,7 @@ BEGIN
  GRANT EXECUTE ON FUNCTION gridex_ediel_outbox_claim.contrl_target_v1(uuid[]) TO service_role;
 
  definition:=replace(definition,candidates_old,$new$    WITH waiting AS MATERIALIZED (
-      -- De äldsta av varje slag. Fönstret flyttas när de äldsta har hämtats, så ingen post hamnar utanför för gott.
-      -- Marginalen gör att poster som en annan körning håller kan hoppas över.
+      -- Alla väntande CONTRL, och så många övriga att platser som en annan körning håller kan hoppas över.
       (SELECT o.id, o.priority, o.created_at, false AS contrl FROM public.ediel_outbox o
       WHERE o.status IN ('prepared', 'queued') AND o.message_family IS DISTINCT FROM 'CONTRL'
         AND (o.locked_at IS NULL OR o.locked_at < stale_threshold)
@@ -110,9 +110,9 @@ BEGIN
           ELSE true
         END
       ORDER BY o.priority, o.created_at, o.id
-      LIMIT greatest(1, least(coalesce(p_limit, 25), 100)) + 100)
+      LIMIT greatest(1, least(coalesce(p_limit, 25), 100)) + 500)
       UNION ALL
-      (SELECT o.id, o.priority, o.created_at, true FROM public.ediel_outbox o
+      SELECT o.id, o.priority, o.created_at, true FROM public.ediel_outbox o
       WHERE o.status IN ('prepared', 'queued') AND o.message_family = 'CONTRL'
         AND (o.locked_at IS NULL OR o.locked_at < stale_threshold)
         AND (p_environment IS NULL OR o.environment = p_environment)
@@ -122,12 +122,10 @@ BEGIN
            AND NOT gridex_ediel_outbox_claim.waiting_v1(o.id)
           ELSE true
         END
-      ORDER BY o.priority, o.created_at, o.id
-      LIMIT 500)
     ), ranked AS MATERIALIZED (
       SELECT w.*, row_number() OVER (PARTITION BY w.priority, w.contrl ORDER BY w.created_at, w.id) AS slot,
         row_number() OVER (PARTITION BY w.priority, w.contrl
-          ORDER BY CASE WHEN w.contrl THEN coalesce(t.target_at, w.created_at) END, w.created_at, w.id) AS turn
+          ORDER BY CASE WHEN w.contrl THEN t.target_at END NULLS LAST, w.created_at, w.id) AS turn
       FROM waiting w LEFT JOIN gridex_ediel_outbox_claim.contrl_target_v1(
         ARRAY(SELECT c.id FROM waiting c WHERE c.contrl)) t ON t.outbox_id = w.id
     ), ordered AS MATERIALIZED (
