@@ -10,10 +10,11 @@ import {
   type ContractFollowUpResult, type LastResortOutcome, type LastResortState,
 } from '@/lib/ediel/lastResort/caseModel'
 import {
-  closeCase, LastResortError, openLastResortCase, recordChoice, recordStep, registerAreaSource, reviewAreaSource, reviewStoredCase,
+  closeCase, readLastResortOptions, LastResortError, openLastResortCase, recordChoice, recordStep, registerAreaSource, reviewAreaSource, reviewStoredCase,
   type LastResortActor, type LastResortStepInput,
 } from '@/lib/ediel/lastResort/caseService'
-import { parseSwedishAnnualKwh } from '@/lib/ediel/rulebook/lastResort'
+import { supabaseService } from '@/lib/supabase/service'
+import { lastResortStart, parseSwedishAnnualKwh } from '@/lib/ediel/rulebook/lastResort'
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { validUtiltsEdielIdentity } from '@/lib/ediel/utilts/headerIdentityGuide'
 import { isValidSwedishOrganizationNumber } from '@/lib/identity/swedish'
@@ -238,5 +239,43 @@ export async function reviewLastResortAreaSourceAction(form: FormData): Promise<
     const result = await reviewAreaSource(by, uuid(form, 'source_id', 'last_resort_source_not_found'), decision,
       required(form, 'note', 'last_resort_note_required', 1000))
     return { path: AREAS_PATH, ok: result.failed ? 'source_reviewed_partly' : 'source_reviewed' }
+  })
+}
+
+export async function saveLastResortRoleAction(form: FormData): Promise<void> {
+  const by = await actor()
+  await finish(form, AREAS_PATH, async () => {
+    const code = 'last_resort_role_invalid'
+    const id = optionalUuid(form,'role_id',code)
+    const mode = required(form,'mode',code)
+    if (!['enabled','disabled','never'].includes(mode)) throw new LastResortError(code)
+    const validFrom = date(form,'valid_from',code)
+    const validUntil = optionalDate(form,'valid_until',code)
+    if (validFrom < lastResortStart) throw new LastResortError('last_resort_role_too_early')
+    if (validUntil && validUntil <= validFrom) throw new LastResortError(code)
+    const gridAreas = [...new Set(String(form.get('grid_areas') ?? '').split(/[\s,]+/).filter(Boolean))]
+    if (!gridAreas.length || gridAreas.some(area => !/^[A-Z0-9]{3}$/.test(area))) throw new LastResortError(code)
+    const publicationId = optionalUuid(form,'publication_id',code)
+    const gridOwnerId = uuid(form,'grid_owner_id',code)
+    const sourceReference = required(form,'source_reference',code)
+    const mandateReference = text(form,'mandate_reference',code)
+    const channel = text(form,'channel',code)
+    if (mode === 'enabled' && !publicationId) throw new LastResortError('last_resort_role_publication')
+    if (mode === 'never' && (publicationId || form.get('confirmed_never') !== 'yes')) {
+      throw new LastResortError('last_resort_role_confirmation')
+    }
+    if ((mode === 'enabled' && !channel) || (channel && !['written','z26'].includes(channel)) ||
+        (channel === 'z26' && form.get('confirmed_z26') !== 'yes')) throw new LastResortError('last_resort_role_channel')
+    const { company } = await readLastResortOptions(by)
+    if (company.id !== by.companyId || !['production','test'].includes(company.environment ?? '')) {
+      throw new LastResortError('last_resort_environment_unknown')
+    }
+    const { error } = await supabaseService.rpc('gridex_last_resort_set_role_v1', {
+      p_company_id:by.companyId, p_actor_user_id:by.actorUserId, p_environment:company.environment,
+      p_role:{ ...(id ? {id} : {}), publicationId, gridOwnerId, gridAreas, validFrom, validUntil,
+        sourceReference, mode, channel, ...(mandateReference ? {mandateReference} : {}) },
+    })
+    if (error) throw new LastResortError(/^last_resort_[a-z_]+$/.test(error.message) ? error.message : code)
+    return {path:AREAS_PATH,ok:'role_saved'}
   })
 }

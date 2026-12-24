@@ -685,6 +685,8 @@
     "20261229600000_ediel_production_request_coverage.sql": "2498d404c5ecce3f96a1a442b3f843fb315bf71829bbe3e759d9734352b503f2",
     "20261229700000_ediel_production_mixed_reply.sql": "a51625d51ccd19d2334417b112ca12501339a697fa2611d629f4c7f487de8d34",
     "20261229800000_ediel_z02_own_metering_point_id.sql": "faa6adb3ca6798ab3685eb3c633fac2ae12f2e78cbcd49d23125a1e1aa7e64b2",
-    "20270120330000_ediel_match_production_reference.sql": "bcb4a6df078de886b8acb1f1e885cf3830573bf0eb27d404b65c251829717c10"
+    "20270120330000_ediel_match_production_reference.sql": "bcb4a6df078de886b8acb1f1e885cf3830573bf0eb27d404b65c251829717c10",
+    "20270110120000_last_resort_role.sql": "c5c20b893272512478e1bf59c6ee39abe14684f0a1c2e2ce53dbfd2e4015de54",
+    "20270110166000_last_resort_read_only.sql": "169a894198347f6998a6987e30532ea8d72c607253a39fe6f49e4a78ff579ae5"
   }
 }
