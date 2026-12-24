@@ -85,18 +85,24 @@ const CHANGED: Readonly<Record<string, string>> = {
   company: 'bolagets Ediel-uppgifter', actor_profiles: 'aktörsuppgifterna', routes: 'rutterna', mailboxes: 'brevlådan', certificates: 'certifikaten',
 }
 export const changedText = (names: readonly string[]) => names.map((name) => CHANGED[name] ?? name).join(', ')
+export type ProductionState = { state: string; state_version: number; first_live_send_approved_at: string | null; blocked_reason: string | null; pause_reason: string | null }
+
+/** Bolagets läge. Det enda stället som läser det, alltid för ett bolag i taget. */
+export async function readProductionState(companyId: string): Promise<ProductionState | null> {
+  const { data, error } = await supabaseService.from('ediel_production_state').select('state,state_version,first_live_send_approved_at,blocked_reason,pause_reason').eq('company_id', companyId).maybeSingle()
+  if (error) throw error
+  return data as ProductionState | null
+}
 export type ProductionBlock = { state: string; text: string }
 
 /** Varför bolaget inte är i drift, i klartext. */
 export async function readProductionBlock(companyId: string): Promise<ProductionBlock> {
-  const [state, event] = await Promise.all([
-    supabaseService.from('ediel_production_state').select('state,blocked_reason,pause_reason').eq('company_id', companyId).maybeSingle(),
+  const [row, event] = await Promise.all([
+    readProductionState(companyId),
     supabaseService.from('ediel_go_live_events').select('metadata,created_at').eq('company_id', companyId).eq('event_type', 'configuration_change_blocked')
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
   ])
-  if (state.error) throw state.error
   if (event.error) throw event.error
-  const row = state.data as { state: string; blocked_reason: string | null; pause_reason: string | null } | null
   if (row?.state === 'live') return { state: 'live', text: 'Bolaget är i drift.' }
   if (row?.state === 'paused') return { state: 'paused', text: `Bolaget är pausat${row.pause_reason ? `: ${row.pause_reason}` : ''}. Pausen avslutas bara med Återuppta.` }
   if (row?.state !== 'blocked') return { state: row?.state ?? 'disabled', text: 'Bolaget är inte aktiverat för produktion än.' }

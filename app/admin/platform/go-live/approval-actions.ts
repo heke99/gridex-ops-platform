@@ -4,8 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { getCompanyProductionReadiness, runProductionDryRun } from '@/lib/ediel/productionReadiness'
-import { supabaseService } from '@/lib/supabase/service'
-import { activateCompanyProduction, readProductionActivationOptions, readProductionSelection, selectionProblem, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
+import { activateCompanyProduction, readProductionActivationOptions, readProductionSelection, readProductionState, selectionProblem, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
 
 function required(formData: FormData, key: string): string {
   const value = String(formData.get(key) ?? '').trim()
@@ -23,14 +22,6 @@ function revalidate(companyId: string) {
   revalidatePath(`/admin/companies/${companyId}`)
   revalidatePath('/admin/platform/go-live')
   revalidatePath('/admin/platform/work-queue')
-}
-
-type ProductionState = { state: string; state_version: number; first_live_send_approved_at: string | null }
-
-async function readState(companyId: string): Promise<ProductionState | null> {
-  const { data, error } = await supabaseService.from('ediel_production_state').select('state,state_version,first_live_send_approved_at').eq('company_id', companyId).maybeSingle()
-  if (error) throw error
-  return data as ProductionState | null
 }
 
 /** Ett nekande med färdig text till användaren. */
@@ -58,7 +49,7 @@ const heldProblem = (options: ProductionActivationOptions, confirmed: string) =>
 async function outcomeText(companyId: string, attempted: boolean, version: number | null): Promise<string> {
   if (!attempted) return 'Inget ändrades. Inget skickades.'
   try {
-    const now = await readState(companyId)
+    const now = await readProductionState(companyId)
     if (now?.state !== 'live') return 'Bolaget är inte i drift. Inget skickades.'
     return now.state_version === version ? 'Bolaget var redan i drift.' : 'Bolaget är i drift nu. Kontrollera läget på sidan innan du gör något mer.'
   } catch { return 'Det gick inte att läsa om bolaget är i drift. Ladda om sidan och kontrollera.' }
@@ -79,7 +70,7 @@ async function activate(formData: FormData, mode: Mode) {
     if (mode === 'resume' && String(formData.get('confirmation') ?? '').trim() !== 'RESUME PRODUCTION') throw new Refusal('Skriv RESUME PRODUCTION för att återuppta sändningen.')
     const selection = readProductionSelection(formData)
     // Läget läses först. Pausas eller spärras bolaget medan kontrollerna går stämmer versionen inte, och inget aktiveras.
-    const before = await readState(companyId)
+    const before = await readProductionState(companyId)
     version = before?.state_version ?? null
     if (mode === 'approve' && before?.state === 'paused') throw new Refusal('Bolaget är pausat. Använd Återuppta när pausen ska avslutas.')
     if (mode === 'approve' && before?.state === 'live' && before.first_live_send_approved_at) throw new Refusal('Bolaget är redan i drift.')

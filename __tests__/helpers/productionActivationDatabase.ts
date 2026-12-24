@@ -33,6 +33,9 @@ export async function createProductionActivationDatabase(): Promise<PGlite> {
   await applyForwardMigration(db, '20261231881000_ediel_production_activation_options')
   await applyForwardMigration(db, '20261231882000_ediel_actor_test_opens_send_gate')
   await applyForwardMigration(db, '20261231883000_ediel_production_one_way_live')
+  // Fångsten visar inte att schemat private har ändrats, så den nya funktionen läggs på här även när fångsten går förbi migreringen.
+  await db.exec(topLevelStatements(readFileSync('supabase/migrations/20261231883000_ediel_production_one_way_live.sql', 'utf8'))
+    .find(statement => statement.startsWith('CREATE OR REPLACE FUNCTION private.ediel_requeue_outbox_after_send_lock_release_trigger'))!)
   await applyForwardMigration(db, '20261231884000_ediel_production_evidence_sources')
   await applyForwardMigration(db, '20261231885000_ediel_message_own_sender')
   await applyForwardMigration(db, '20261231886000_ediel_tenant_tables_forced_row_security')
