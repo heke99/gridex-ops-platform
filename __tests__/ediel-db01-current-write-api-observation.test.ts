@@ -155,9 +155,8 @@ const captured51586895434Schema = '1017ed7259f95b859d273553ecd1975c8d8fde1541244
 const captured51625818591Schema = '6bcb65121da0f6729ab87a6826363676c8bc16ab0d653027d639fc7ab421e187'
 // Capture 51641968002: Two function bodies outside the reviewed closures changed: the waiting queue claim and the rejected sender reading..
 const captured51641968002Schema = '48916f2e01f52c4dbfa4a027cbf91600186b979ee182cd939e3db332d363b529'
-// Capture 51641992666: collection 9 (20270102200000 to 20270102213000).
-const captured51641992666Schema = 'e21ac3ce506587d9ce8350f20b6ae2937554fc14d810a9bbe5f7348585dae760'
-const changed51641992666 = JSON.parse(readFileSync('__tests__/fixtures/db01-capture-e21ac3ce-changed-objects.json', 'utf8')) as { changed: string[][]; modified: string[][]; removed: string[][] }
+// Capture 51671183104: Tenant lifecycle guards on ediel_outbox for every role.
+const captured51671183104Schema = 'cb9c950e1fc3893a863efd362ee1671218264baad7715035e82402cb630cf821'
 const changed51625818591 = JSON.parse(readFileSync('__tests__/fixtures/db01-capture-6bcb6512-changed-objects.json', 'utf8')) as { changed: string[][]; modified: string[][]; removed: string[][] }
 const changed51586895434 = JSON.parse(readFileSync('__tests__/fixtures/db01-capture-1017ed72-changed-objects.json', 'utf8')) as { changed: string[][]; modified: string[][]; removed: string[][] }
 const changed51578143885 = JSON.parse(readFileSync('__tests__/fixtures/db01-capture-2c968466-changed-objects.json', 'utf8')) as { changed: string[][]; modified: string[][]; removed: string[][] }
@@ -401,7 +400,7 @@ describe('DB01 closed current write API source projection', () => {
   it('installs the same successor for the combined delivery capture 3f59de29', () => {
     expect(installProbe({ builder: true, schema: capturedCombinedDeliverySchema }).sql).toBe(installProbe({ builder: true, schema: capturedValueConstraintsSchema }).sql)
   })
-  it.each([capturedValueConstraintsSchema, capturedCombinedDeliverySchema, captured51156461620Schema, captured51200425407Schema, captured51223054102Schema, captured51225262559Schema, captured51534254639Schema, captured51547749540Schema, captured51556392815Schema, captured51578143885Schema, captured51586895434Schema, captured51625818591Schema, captured51641968002Schema, captured51641992666Schema])('qualifies capture %s only when the successor body is the installed one', (schema) => {
+  it.each([capturedValueConstraintsSchema, capturedCombinedDeliverySchema, captured51156461620Schema, captured51200425407Schema, captured51223054102Schema, captured51225262559Schema, captured51534254639Schema, captured51547749540Schema, captured51556392815Schema, captured51578143885Schema, captured51586895434Schema, captured51625818591Schema, captured51641968002Schema, captured51671183104Schema])('qualifies capture %s only when the successor body is the installed one', (schema) => {
     const result = installProbe({ schema })
     expect(result.error).toBeNull()
     expect(result.receipt.current_write_api_projection).toMatchObject({ status: 'PASS', native_or_approval_credit: false, source_schema_sha256: schema })
@@ -762,7 +761,7 @@ for name in ['supply_reception','supplier_termination_anchor','registered_supply
 # The ROOT body of the declaration guard is a step of its own, after the forward that creates the function (ediel-db01-forward-order.test.ts).
 root_body=[e['expected'][e['declaration_guard_function']].replace('CREATE FUNCTION ','CREATE OR REPLACE FUNCTION ',1)] if e['corrected_sources_schema'] else []
 assert not any('.reject_overlapping_declaration_v1(' in g for g in e['current_guard_replacements']())
-print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered_basis_schema'],'recipient':e['wrong_recipient_schema'],'corrected':e['corrected_sources_schema'],'replies':e['reply_routes_schema'],'tables':tables,'guards':e['current_guard_replacements']()+root_body}))`], { encoding: 'utf8', maxBuffer: 32 << 20 })) as { reception: boolean; basis: boolean; recipient: boolean; corrected: boolean; replies: boolean; tables: string[]; guards: string[] }
+print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered_basis_schema'],'recipient':e['wrong_recipient_schema'],'corrected':e['corrected_sources_schema'],'tables':tables,'guards':e['current_guard_replacements']()+root_body}))`], { encoding: 'utf8', maxBuffer: 32 << 20 })) as { reception: boolean; basis: boolean; recipient: boolean; corrected: boolean; tables: string[]; guards: string[] }
     if (!plan.reception) return
     const tables = ['gridex_received_sources.supply_reception_receipts', ...(plan.basis ? ['public.customer_contract_events',
       'gridex_brp_changes.registry_grounds', 'gridex_brp_changes.registry_registrations', 'gridex_brp_changes.registry_registration_reviews',
@@ -820,11 +819,6 @@ print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered
         'gridex_customer_masterdata.bind_original_v1', 'gridex_customer_masterdata.prelock_message_v1',
         'gridex_switch_cancellations.prelock_customer_source_v1', 'gridex_switch_cancellations.customer_source_v1',
         'gridex_received_sources.committed_permission_effects_v1', 'gridex_ediel_ack_replay.prodat_permission_scope_projection_v2',
-      ] : []),
-      ...(plan.replies ? [
-        'gridex_ediel_technical_ack.reply_family_v1', 'gridex_ediel_technical_ack.reply_route_current_v1',
-        'gridex_ediel_technical_ack.reply_reference_matches_v1', 'gridex_ediel_technical_ack.select_configured_reply_route_v2',
-        'gridex_ediel_ack_replay.create_scope_v2',
       ] : [])]
     const [before, root] = [await createFullCanonicalDatabase('5e1589d087d1c9b7272aff842d26d8d0adfc18a7'), await createFullCanonicalDatabase()]
     // The export has no owners. The retention owner owns this function, and its public_content_v1, in every real database.
@@ -879,7 +873,7 @@ print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered
       expect(installed.filter(isGate)).toEqual([])
       expect(current.filter(isGate)).toHaveLength(gate.length)
       expect(installed).toEqual(current.filter((row) => !isGate(row)))
-      expect(installed.filter((row) => row.kind === 'guard')).toHaveLength(plan.replies ? 64 : plan.corrected ? 59 : plan.recipient ? 43 : plan.basis ? 35 : 11)
+      expect(installed.filter((row) => row.kind === 'guard')).toHaveLength(plan.corrected ? 59 : plan.recipient ? 43 : plan.basis ? 35 : 11)
     } finally { await before.close(); await root.close() }
   }, 240_000)
   it('installs the readiness table and the wrong recipient guards on BASE56 itself with the exact ROOT columns, access and bodies', async () => {
@@ -1049,7 +1043,7 @@ print(json.dumps(out))`], { encoding: 'utf8' })) as string[]
       active_generated_outputs_origin?: {raw_output_sha256?: Record<string, string>}
     }
     const schemaSha256 = createHash('sha256').update(capture).digest('hex')
-    expect(schemaSha256).toBe(captured51641992666Schema)
+    expect(schemaSha256).toBe(captured51671183104Schema)
     expect(schemaSha256).toBe(manifest.active_generated_outputs_origin?.raw_output_sha256?.['schema.sql'])
     expect(schemaSha256).not.toBe(db01ContrlSchemaSha256)
     expect(contrlProbe({}, capture, schemaSha256)).toMatchObject({
@@ -1236,7 +1230,7 @@ def captures():
   'bf081848c841b1a5590c99a1f14ebb4c49fd70d2',
   '9668630db495fd5a4d2167ce088f50fc4fb84fd9',
   '43921d1a62908cde4599b347a2bc160d576fbe9f',
-  'b119d644c23db79ceab0155402c766cb594c5da6',
+  'ddb072ccd69cccec86f16224afb09513ca8b7cdd',
  ):
   if revision=='historical':yield historical
   elif revision=='current':yield current
@@ -1852,9 +1846,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
    's51ChangedList':changed_objects(s50,s51),
    's51Modified':[key for key in changed_objects(s50,s51) if tuple(key) in s50['catalog'] and tuple(key) in s51['catalog']],
    's51Removed':[key for key in changed_objects(s50,s51) if tuple(key) not in s51['catalog']],
-   's51WriterNamesAdded':[sorted(set(s51['names'])-set(s50['names'])),sorted(set(s50['names'])-set(s51['names'])),len(s51['names'])],
-   's51WriterAclChanged':[list(k) for k in sorted(set(s51['acl'])|set(s50['acl'])) if s51['acl'].get(k)!=s50['acl'].get(k)],
-   's51WriterDefinitionsChanged':sorted(list(d['identity']) for d in s51['definitions'] if d not in s50['definitions']),
+   's51WriterUnchanged':s51['names']==s50['names'] and s51['acl']==s50['acl'] and s51['definitions']==s50['definitions'],
    's51WriterProfileCheck':{'canonical':sha(json.dumps(s51['definitions'],sort_keys=True,separators=(',',':')))==namespace['current_write_api_schema_profile'](s51['schema'])['canonical_definitions_sha256'],
      'delta':{k:v for k,v in namespace['current_write_api_schema_profile'](s51['schema']).items() if namespace['current_write_api_schema_profile'](s50['schema']).get(k)!=v}},
    's27Schema':s27['schema'],
@@ -1911,7 +1903,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 150_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3PreGuardSchema, capturedS3PreAckSchema, capturedS3TrainSchema, capturedS4TrainSchema, capturedS4RestSchema, capturedS4ProtSchema, capturedS8RestSchema, capturedS8WithdrawalSchema, capturedS8SplitScopeSchema, capturedReleaseReceiptSchema, capturedCrlProposalSchema, capturedHeldE66SweepAlarmSchema, capturedRevokeTruncateSchema, capturedEdi07CrlAdminSchema, capturedAvtalslankPreparationSchema, capturedTerminationFirstNoticeSchema, capturedWorkspaceSchema, capturedNoticeCalendarSchema, capturedInitialInviteSchema, capturedDb176Schema, capturedAckValiditySchema, capturedK06Schema, capturedDirectionCoverageSchema, capturedWatchSupplySchema, capturedMixedWatchSchema, capturedE66SeparateSchema, capturedApprovalSchema, capturedAgtScopeSchema, capturedE73MonthSchema, capturedBindingSchema, capturedR15Schema, capturedNoticePrecisionSchema, capturedE33SettlementSchema, capturedT26G03Schema, capturedConvergenceSchema, capturedTerminationNoticeReceivedSchema, capturedNoticeReceivedGuardSchema, capturedValueConstraintsSchema, capturedCombinedDeliverySchema, captured51156461620Schema, captured51200425407Schema, captured51223054102Schema, captured51225262559Schema, captured51534254639Schema, captured51547749540Schema, captured51556392815Schema, captured51578143885Schema, captured51586895434Schema, captured51625818591Schema, captured51641968002Schema, captured51641992666Schema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3PreGuardSchema, capturedS3PreAckSchema, capturedS3TrainSchema, capturedS4TrainSchema, capturedS4RestSchema, capturedS4ProtSchema, capturedS8RestSchema, capturedS8WithdrawalSchema, capturedS8SplitScopeSchema, capturedReleaseReceiptSchema, capturedCrlProposalSchema, capturedHeldE66SweepAlarmSchema, capturedRevokeTruncateSchema, capturedEdi07CrlAdminSchema, capturedAvtalslankPreparationSchema, capturedTerminationFirstNoticeSchema, capturedWorkspaceSchema, capturedNoticeCalendarSchema, capturedInitialInviteSchema, capturedDb176Schema, capturedAckValiditySchema, capturedK06Schema, capturedDirectionCoverageSchema, capturedWatchSupplySchema, capturedMixedWatchSchema, capturedE66SeparateSchema, capturedApprovalSchema, capturedAgtScopeSchema, capturedE73MonthSchema, capturedBindingSchema, capturedR15Schema, capturedNoticePrecisionSchema, capturedE33SettlementSchema, capturedT26G03Schema, capturedConvergenceSchema, capturedTerminationNoticeReceivedSchema, capturedNoticeReceivedGuardSchema, capturedValueConstraintsSchema, capturedCombinedDeliverySchema, captured51156461620Schema, captured51200425407Schema, captured51223054102Schema, captured51225262559Schema, captured51534254639Schema, captured51547749540Schema, captured51556392815Schema, captured51578143885Schema, captured51586895434Schema, captured51625818591Schema, captured51641968002Schema, captured51671183104Schema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
@@ -3679,28 +3671,26 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s50Removed: [],
     s50WriterUnchanged: true,
     s50WriterProfileCheck: { canonical: true, delta: {} },
-    // Capture 51641992666: collection 9 (20270102200000 to 20270102213000).
-    s51Schema: captured51641992666Schema,
-    s51ChangedList: changed51641992666.changed,
-    s51Modified: changed51641992666.modified,
-    s51Removed: changed51641992666.removed,
-    s51WriterNamesAdded: [['gridex_ediel_technical_ack.reply_family_v1', 'gridex_ediel_technical_ack.reply_reference_matches_v1', 'gridex_ediel_technical_ack.reply_route_current_v1'], [], 283],
-    s51WriterAclChanged: [
-      ['gridex_ediel_technical_ack', 'ACL', 'FUNCTION reply_family_v1(p_message_family text, p_application text)'],
-      ['gridex_ediel_technical_ack', 'ACL', 'FUNCTION reply_reference_matches_v1(p public.ediel_route_profiles, p_address text, p_application text, p_source_family text)'],
-      ['gridex_ediel_technical_ack', 'ACL', 'FUNCTION reply_route_current_v1(p public.ediel_route_profiles, p_address text)'],
+    // Capture 51671183104: Tenant lifecycle guards on ediel_outbox for every role.
+    s51Schema: captured51671183104Schema,
+    s51ChangedList: [
+      ['public', 'POLICY', 'ediel_outbox tenant_lifecycle_delete_guard'],
+      ['public', 'POLICY', 'ediel_outbox tenant_lifecycle_insert_guard'],
+      ['public', 'POLICY', 'ediel_outbox tenant_lifecycle_select_guard'],
+      ['public', 'POLICY', 'ediel_outbox tenant_lifecycle_update_guard'],
+      ['public', 'POLICY', 'manual_email_outbox tenant_lifecycle_anon_deny_guard'],
     ],
-    s51WriterDefinitionsChanged: [
-      ['gridex_ediel_technical_ack', 'FUNCTION', 'reply_family_v1(text, text)'],
-      ['gridex_ediel_technical_ack', 'FUNCTION', 'reply_reference_matches_v1(public.ediel_route_profiles, text, text, text)'],
-      ['gridex_ediel_technical_ack', 'FUNCTION', 'reply_route_current_v1(public.ediel_route_profiles, text)'],
-      ['gridex_ediel_technical_ack', 'FUNCTION', 'select_configured_reply_route_v2(uuid, jsonb, text, text, text, integer)'],
+    s51Modified: [
+      ['public', 'POLICY', 'ediel_outbox tenant_lifecycle_delete_guard'],
+      ['public', 'POLICY', 'ediel_outbox tenant_lifecycle_insert_guard'],
+      ['public', 'POLICY', 'ediel_outbox tenant_lifecycle_select_guard'],
+      ['public', 'POLICY', 'ediel_outbox tenant_lifecycle_update_guard'],
     ],
-    // The preimage is projected row by row from the 279 rows pinned for 1017ed72, see the workflow profile.
-    s51WriterProfileCheck: { canonical: true, delta: { function_count: 283,
-      canonical_definitions_sha256: '3b2d8e0116202f3c3233caea6ea4f40678e22bf2a5d55802b505d637f9215f1f',
-      before_catalog_sha256: '1b72818b9514f4380d2a58fc4d0973054f7fa1a0467e31a16422f430b2aa59b4',
-    } },
+    s51Removed: [
+      ['public', 'POLICY', 'manual_email_outbox tenant_lifecycle_anon_deny_guard'],
+    ],
+    s51WriterUnchanged: true,
+    s51WriterProfileCheck: { canonical: true, delta: {} },
     s21WriterNamesAndAclUnchanged: true,
     s21OnlySelectorBodyChanged: true,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',

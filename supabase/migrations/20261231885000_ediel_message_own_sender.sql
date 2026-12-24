@@ -69,3 +69,5 @@ BEGIN
   END IF;
   EXECUTE replace(definition, found, found || E' PERFORM gridex_ediel_readiness.require_own_sender_v1(m);\n');
 END $migration$;
+
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();

@@ -230,9 +230,11 @@ export async function uploadCustomerIntakeDocuments(params: {
     result.uploadedDocumentIds.push(document.id);
     // NY.68: dokumentet är sparat, men avtalet kan vänta på bolagets aktörstest.
     const wait = params.contractId
-      ? await getNewBusinessWait({ companyId: params.companyId, customerId: params.customerId, contractId: params.contractId, action: "contract_sign" }).catch(() => null)
+      ? await getNewBusinessWait({ companyId: params.companyId, customerId: params.customerId, contractId: params.contractId, action: "contract_sign" }).catch(() => "unknown" as const)
       : null;
-    result.uploadedLabels.push(wait?.waiting ? "signerat avtal (avtalet är inte tecknat ännu, det väntar på bolagets aktörstest)" : "signerat avtal");
+    result.uploadedLabels.push(wait === "unknown"
+      ? "signerat avtal (det gick inte att kontrollera om avtalet väntar på bolagets aktörstest)"
+      : wait?.waiting ? "signerat avtal (avtalet är inte tecknat ännu, det väntar på bolagets aktörstest)" : "signerat avtal");
 
     await insertAuditLog({
       actorUserId: params.actorUserId,
