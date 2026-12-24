@@ -61,6 +61,28 @@ describe('all-family durable outbound journal',()=>{
   expect(mocks.providerCalls).toBe(0)
   expect(mocks.rpc.mock.calls.map(c=>c[1].p_input.action)).toEqual(actions)
  })
+ // r4456: 12.6
+ it.each(['Z03','Z08'])('releases %s only on a definite cancellation refusal before entry',async message_code=>{
+  const {sendCorrectionFencedEmail}=await import('@/lib/ediel/sources/correctionOutboundDispatch')
+  const refusal={code:'23514',message:'ediel_transport_prodat_cancelled'}
+  const message={...context.message,direction:'outbound' as const,message_family:'PRODAT' as const,message_code}
+  mocks.rpc.mockImplementation(async(_name,{p_input})=>p_input.action==='enter'
+   ? {data:null,error:refusal}
+   : {data:{proceed:true,scoped:true,eventId:'event',witnessed:true},error:null})
+  await expect(sendCorrectionFencedEmail(input,{...context,message})).rejects.toBe(refusal)
+  expect(mocks.providerCalls).toBe(0)
+  expect(mocks.rpc.mock.calls.map(c=>c[1].p_input.action)).toEqual(message_code==='Z08'
+   ? ['prepare','witness','enter','release','witness'] : ['prepare','enter','release'])
+ })
+ it('keeps possible entry on an unverified PRODAT cancellation error',async()=>{
+  mocks.rpc.mockImplementation(async(_name,{p_input})=>p_input.action==='enter'
+   ? {data:null,error:{code:'P0001',message:'ediel_transport_prodat_cancelled'}}
+   : {data:{proceed:true},error:null})
+  const message={...context.message,direction:'outbound' as const,message_family:'PRODAT' as const,message_code:'Z03'}
+  await expect(sendGenericFencedEdielEmail(input,{...context,message})).rejects.toBeInstanceOf(SmtpDeliveryUncertainError)
+  expect(mocks.providerCalls).toBe(0)
+  expect(mocks.rpc.mock.calls.map(c=>c[1].p_input.action)).toEqual(['prepare','enter','observe'])
+ })
  it('requires the exact database refusal before clearing possible entry',async()=>{
   mocks.rpc.mockImplementation(async(_name,{p_input})=>p_input.action==='enter'
    ? {data:null,error:{code:'P0001',message:'ediel_transport_aperak_cancelled'}}

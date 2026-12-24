@@ -1,3 +1,4 @@
+import { cancelledOutboundProdat, isCancelledProdatTransport, CANCELLED_PRODAT_TRANSPORT } from '@/lib/ediel/transport/cancelledProdat'
 import type { Database } from '@/supabase/database.types'
 import { getEdielMessageById } from '@/lib/ediel/db'
 import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport'
@@ -194,6 +195,7 @@ export async function sendOutboxItem(params: {
   }
   let missingCanonicalMessage = false
   let providerAccepted = false
+  let cancelledBeforeEntry = false
   let attemptedMessage: Awaited<ReturnType<typeof getEdielMessageById>> | null = null
   let providerMessageId: string | null = null
   let reconciliationCustomerId: string | null = null
@@ -238,11 +240,18 @@ export async function sendOutboxItem(params: {
       })
       return { status: 'sent', messageId: providerMessageId, delivery: 'repaired_projection' }
     }
-    if (['provider_accepted','sent','delivered','acknowledged'].includes(String(message.status))) {
+    const cancelledProdat = cancelledOutboundProdat(message)
+    if (['provider_accepted','sent','delivered','acknowledged'].includes(String(message.status))
+      || (cancelledProdat && message.message_sent_at)) {
       await updateOutboxStatus({ outboxItemId: params.outboxItemId, sendAttemptId, workerId,
         payload: { status: 'blocked', last_error: 'ediel_historical_transport_receipt_unavailable', locked_at: null,
           locked_by: null, updated_by: params.actorUserId, updated_at: new Date().toISOString() } })
       return { status: 'blocked', messageId: null, error: 'ediel_historical_transport_receipt_unavailable' }
+    }
+
+    if (cancelledProdat) {
+      cancelledBeforeEntry = true
+      throw new Error(CANCELLED_PRODAT_TRANSPORT)
     }
 
     // NY.53, NY.58, NY.68: ett svar till motparten stoppas varken av bolagets status eller av sändningslåset.
@@ -415,11 +424,12 @@ export async function sendOutboxItem(params: {
     const directoryWait = !providerAccepted && !isSmtpDeliveryUncertain(error) && errorMessage === DIRECTORY_UNAVAILABLE && attemptedMessage
       ? await waitForCertificateDirectory(attemptedMessage, params.outboxItemId) : false
 
-    const cancelled = isCancelledAperakTransport(error)
+    const prodatCancelled = cancelledBeforeEntry || (attemptedMessage && isCancelledProdatTransport(error, attemptedMessage))
+    const cancelled = prodatCancelled || isCancelledAperakTransport(error)
     const permanentRejection = error instanceof SmtpPermanentRejectionError
     if (!providerAccepted && sendAttemptId && environment && (cancelled || permanentRejection)) {
       const finalStatus = cancelled ? 'superseded' : 'failed'
-      const lastError = cancelled ? CANCELLED_APERAK_TRANSPORT : errorMessage
+      const lastError = prodatCancelled ? CANCELLED_PRODAT_TRANSPORT : cancelled ? CANCELLED_APERAK_TRANSPORT : errorMessage
       const updatedAt = new Date().toISOString()
       const { data: updated, error: updateError, status } = await supabaseService.from('ediel_outbox').update({
         status: finalStatus, last_error: lastError,

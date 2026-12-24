@@ -1,4 +1,5 @@
 // masterplan: GOV-04, AT-GOV-04
+import { isCancelledProdatTransport } from '@/lib/ediel/transport/cancelledProdat'
 import {createHash,randomUUID} from 'node:crypto'
 import {supabaseService} from '@/lib/supabase/service'
 import {sendEdielEmail,type SendEdielEmailInput} from '@/lib/email/sendEdielEmail'
@@ -96,7 +97,7 @@ export async function sendCorrectionFencedEmail(input:SendEdielEmailInput,contex
    let entered:Receipt
    try{entered=await call('enter')}
    // NY.68, J10: spärrens nej, eller en PRODAT-utgåva som gick ut vid midnatt, rullar tillbaka anropet. Försöket är bara reserverat och släpps.
-   catch(error){if(edielNewBusinessRefusal(error)||prodatEditionExpired(error))entryAttempted=false;throw error}
+   catch(error){if(edielNewBusinessRefusal(error)||prodatEditionExpired(error)||isCancelledProdatTransport(error,message))entryAttempted=false;throw error}
    if(entered.proceed!==true)throw Error('outbound_dispatch_entry_denied')
    await witness(entered)
    assertEdielAdmissionDateCurrent(context.admissionDecision)
