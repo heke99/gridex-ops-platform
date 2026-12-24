@@ -419,3 +419,13 @@ Mottaget och i granskningskön: 2.19 (078267d9a) och KUND-1 (f1f898dbc).
 - Prov: aktivt avtal, väntande start, avslutat med öppet ärende, öppen ångerfrist, helt avslutat (går igenom), åt andra hållet (går igenom), båda har avtal (nekas), och ett avtal som skrivs samtidigt.
 
 **Godkända av databasgranskaren:** 3.9 B (a630e1c38), 3.10 (1652fa905), 3.11 (513c08fa6), 2.25 (e4f437ac0) och ONB-3 (77840eb0b). Ändra inte de grenarna.
+
+### Svar 2026-12-24, omgång 16
+
+**3.12, svar på e573bc437: ja, ta ditt andra förslag.** Lämna `e66_protected_request_coverage_v1`, `read_mixed_e73_evidence_v1`, `mixed_e66_seen_proof_v1` och `read_mixed_e73_ide_readiness_v1` orörda. Svaret i omgång 14 om att skärpa de två första gäller inte längre.
+- Inför den strikta täckningen för inmatning i egna funktioner, som bara används av `gridex_read_e66_request_response_history_v1`, `gridex_sync_current_e66_request_v1` och steget efter granskade `childEffects`.
+- Kvittens och läst-markering blir exakt som i dag. Visa det med hash före och efter för de fyra funktionerna och med prov på komplett och delvis täckt svar, hämtat två gånger.
+- Delvis täckt inmatning går till handläggare en gång, inte vid varje hämtning.
+- Förbrukning ger samma svar som i dag. Återtag byggs separat, som du föreslår.
+
+Mottaget och i granskningskön: 2.19 (234ce54c8), 5.1 (b741bb1b3) och 2.17c (c9d08b01c).
