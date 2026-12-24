@@ -1942,10 +1942,10 @@
    "expected": "deny_403",
    "evidence": [
     "app/api/admin/ediel/contract-originals/route.ts:14#export async function GET(request:Request){try{const u=new U",
-    "lib/ediel/production/contractOriginalSourceIntake.ts:24#const actor=await requireAdminActionAccess({allOf:[write?'communication.write'",
-    "lib/ediel/production/contractOriginalSourceIntake.ts:25#if(!actor.companyId)throw Error('contract_original_current_tenant_required')",
-    "lib/ediel/production/contractOriginalSourceIntake.ts:26#if(write)await requireCompanyOperationalForWrites(actor.companyId)",
-    "lib/ediel/production/contractOriginalSourceIntake.ts:30#p_company_id:context.companyId"
+    "lib/ediel/production/contractOriginalSourceIntake.ts:28#const actor=await requireAdminActionAccess({allOf:[write?'communication.write'",
+    "lib/ediel/production/contractOriginalSourceIntake.ts:29#if(!actor.companyId)throw Error('contract_original_current_tenant_required')",
+    "lib/ediel/production/contractOriginalSourceIntake.ts:30#if(write)await requireCompanyOperationalForWrites(actor.companyId)",
+    "lib/ediel/production/contractOriginalSourceIntake.ts:34#p_company_id:context.companyId"
    ],
    "coverage": "COVERED",
    "tests": [
