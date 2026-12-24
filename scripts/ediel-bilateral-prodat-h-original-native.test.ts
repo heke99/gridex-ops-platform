@@ -47,36 +47,21 @@ it('actual H operation without authenticated archived profile holds before the f
  expect(counts(f)).toEqual(before)
  expect(sql(`SELECT jsonb_build_object('variant',prodat_variant,'reason',prodat_reason,'original',outbound_z03_message_id) FROM public.supplier_switch_requests WHERE id=${literal(f.switchId)}`)).toEqual({variant:'H',reason:'Z25',original:null})
 },120000)
-// R44.3 AV05. A qualified bilateral profile is still evidence, but can no
-// longer authorize a new Z03H. The independent historic SQL registration and
-// rollback cases live in ediel-bilateral-prodat-outbound-sql-regression.mjs.
-async function assertInactiveH(f:Awaited<ReturnType<typeof authorized>>){
- const scope={companyId:f.companyId,actorUserId:f.actorUserId,switchId:f.switchId,environment:'test' as const}
- const qualified=await qualifyBilateralProdatSwitchPreparation(scope)
- expect(qualified).toMatchObject({...scope,profileVersionId:f.profileVersionId,objectId:f.external,
-  contractId:f.contractId,customerId:f.customerId,siteId:f.siteId})
- const state=()=>sql(`SELECT to_jsonb(s) FROM public.supplier_switch_requests s
-  WHERE s.company_id=${literal(f.companyId)} AND s.id=${literal(f.switchId)}`)
- const before=state(),beforeCounts=counts(f)
- expect(before).toMatchObject({prodat_variant:'H',prodat_reason:'Z25',outbound_z03_message_id:null})
- expect(beforeCounts).toMatchObject({originals:0,operations:0,receipts:0,witnesses:0,consumptions:0,
-  switchOriginals:0,requests:0,intents:0,periods:0,acks:0,mixedReplies:0,outbox:0})
- provider.mockClear()
- for(let attempt=0;attempt<2;attempt++){
-  await expect(originate(f)).rejects.toMatchObject({message:'AV05 är inte aktiverad för Z03 med Z25.'})
-  expect(provider).not.toHaveBeenCalled()
-  expect(counts(f)).toEqual(beforeCounts)
-  expect(state()).toEqual(before)
- }
- expect(await qualifyBilateralProdatSwitchPreparation(scope)).toEqual(qualified)
-}
-it('AV05 blocks new and repeated Z03H before intent, original, witness or provider despite a qualified profile',async()=>{
- await assertInactiveH(await authorized())
+// r4456: AV05. A current reviewed agreement authorizes exactly one own Z03H. A failure in the last write leaves nothing behind.
+const switchState=(f:{companyId:string;switchId:string})=>sql(`SELECT jsonb_build_object('variant',prodat_variant,'reason',prodat_reason,'original',outbound_z03_message_id) FROM public.supplier_switch_requests WHERE company_id=${literal(f.companyId)} AND id=${literal(f.switchId)}`)
+it('AV05 a qualified profile queues one own Z03H and a repeated preparation creates nothing more; no provider call or supply',async()=>{
+ const f=await authorized();provider.mockClear()
+ expect(await qualifyBilateralProdatSwitchPreparation({companyId:f.companyId,actorUserId:f.actorUserId,switchId:f.switchId,environment:'test'})).toMatchObject({profileVersionId:f.profileVersionId})
+ const first=await originate(f),after=counts(f)
+ expect(after).toMatchObject({originals:1,operations:1,receipts:1,requests:1,intents:1,periods:0})
+ expect(switchState(f)).toEqual({variant:'H',reason:'Z25',original:first.id})
+ expect((await originate(f)).id).toBe(first.id);expect(counts(f)).toEqual(after)
+ expect(provider).not.toHaveBeenCalled()
 },120000)
-it('AV05 stops before the last original audit even when that write would fail',async()=>{
+it('AV05 a failed last original audit leaves no bound original, operation or receipt',async()=>{
  const f=await authorized(),constraint=`bilateral_h_lastwrite_${randomUUID().replaceAll('-','')}`
  sql(`ALTER TABLE public.audit_logs ADD CONSTRAINT ${constraint} CHECK(NOT(company_id=${literal(f.companyId)}::uuid AND action='ediel.bilateral_profile.original_registered')) NOT VALID`)
- try{await assertInactiveH(f)}finally{sql(`ALTER TABLE public.audit_logs DROP CONSTRAINT ${constraint}`)}
+ try{await expect(originate(f)).rejects.toThrow();expect(counts(f)).toMatchObject({originals:0,operations:0,receipts:0,periods:0});expect(switchState(f)).toEqual({variant:'H',reason:'Z25',original:null})}finally{sql(`ALTER TABLE public.audit_logs DROP CONSTRAINT ${constraint}`)}
 },120000)
 it('current reviewer DENY blocks H preparation even with active uploader, reviewer and memberships; no first intent or market effects',async()=>{
  const f=await authorized(),before=counts(f)

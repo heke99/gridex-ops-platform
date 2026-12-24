@@ -24,7 +24,7 @@ export function bilateralClosureNativeChain(deps:{
 }) {
  const {provider}=deps
 async function lkOperation(){
- // LK needs a genuine open supply period. AV05 excludes a new Z03H/Z25.
+ // LK needs a genuine open supply period. An ordinary start is enough; no H agreement is involved.
  for(const [name,value] of Object.entries({
   EDIEL_SHARED_MAILBOX_ADDRESS:'synthetic@example.invalid',EDIEL_APP_DKIM_ENABLED:'false',
   EMAIL_PROVIDER:'resend',EDIEL_SMTP_FROM:'synthetic@example.invalid',

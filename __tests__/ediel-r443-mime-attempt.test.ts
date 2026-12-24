@@ -176,11 +176,13 @@ describe('bound APERAK at the final SMTP gate', () => {
       expect(selectRecipient).toHaveBeenCalledTimes(encrypted ? 3 : 0)
     })
 })
-// R44.3 AV05 and R10. A queued original may have been prepared with an old bilateral receipt.
+// R44.3 AV05 and R10. A lone own Z03 with Z25 goes on to the agreement check in z03StartAuthority
+// (ediel-r4456-z03h-agreement.test.ts). Z04, Z05 and mixed messages with Z25 are always stopped here.
 it.each([
-  ['Z03', 'Z25', true], ['Z04', 'Z25', true], ['Z05', 'Z25', true],
+  ['Z03', 'Z25', false], ['Z04', 'Z25', true], ['Z05', 'Z25', true],
   ['Z08', 'Z25', false], ['Z03', 'Z22', false], ['Z03', 'Z23', false], ['Z03', 'Z24', false],
   ['Z03', 'Z22\'LIN+2\'CCI++Z13\'CAV+Z25', true],
+  ['Z03', "Z25'UNT+6+1'UNH+2+PRODAT:D:97A:UN:E2SE7A'BGM+Z08+N'LIN+1'CCI++Z13'CAV+Z25", true],
   ['Z08', "Z25'UNT+6+1'UNH+2+PRODAT:D:97A:UN:E2SE7A'BGM+Z05+N'LIN+1'CCI++Z13'CAV+Z25", true],
   ['Z03', "Z22'UNT+6+1'UNH+2+PRODAT:D:97A:UN:E2SE7A'BGM+Z08+N'LIN+1'CCI++Z13'CAV+Z25", false],
   ['Z03', "Z22'CCI++Z25'CAV+B79", false],
