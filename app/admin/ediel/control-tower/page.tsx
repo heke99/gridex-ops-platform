@@ -8,6 +8,7 @@ import { countUnattributedItems } from '@/lib/ediel/operations/unattributedNotic
 import { getEdielOperationsEngineStatus } from '@/lib/ediel/operations/engineStatus'
 import {
   buildEdielControlTowerOperationsSummary,
+  type EdielIncidentPage,
   type EdielOpsIncident,
   type EdielOpsMonitor,
   type EdielOpsMetric,
@@ -190,12 +191,14 @@ function ReadinessList({ title, items }: { title: string; items: EdielOpsReadine
   )
 }
 
-function IncidentList({ title, items }: { title: string; items: EdielOpsIncident[] }) {
+function IncidentList({ title, items, incomplete }: { title: string; items: EdielOpsIncident[]; incomplete?: boolean }) {
   return (
     <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
       <h2 className="text-lg font-semibold text-slate-950">{title}</h2>
       <div className="mt-4 space-y-3">
-        {items.length === 0 ? <p className="text-sm text-slate-500">Inga händelser hittades.</p> : null}
+        {incomplete ? <p role="status" className="rounded-xl bg-amber-50 p-4 text-amber-950">
+          Hela listan eller antalet kunde inte hämtas. Försök igen.
+        </p> : items.length === 0 ? <p className="text-sm text-slate-500">Inga händelser hittades.</p> : null}
         {items.map((item) => {
           const body = (
             <div className={`rounded-2xl border p-4 ${toneClass(item.tone)}`}>
@@ -205,19 +208,49 @@ function IncidentList({ title, items }: { title: string; items: EdielOpsIncident
             </div>
           )
 
-          return item.href ? <Link key={item.id} href={item.href}>{body}</Link> : <div key={item.id}>{body}</div>
+          return item.href ? <Link key={item.id} href={item.href} className="block rounded-2xl focus-visible:ring-2">{body}</Link> : <div key={item.id}>{body}</div>
         })}
       </div>
     </div>
   )
 }
 
-function reviewPageHref(page: number) {
-  return `/admin/ediel/control-tower?reportStartPage=${page}#rapportstart`
+type PageKey = 'warningPage' | 'failedPage' | 'reportStartPage'
+type Pages = Record<PageKey, number>
+
+function pageNumber(value: string | string[] | undefined) {
+  return typeof value === 'string' && /^[1-9][0-9]{0,5}$/.test(value) ? Number(value) : 1
+}
+
+function pageHref(pages: Pages, key: PageKey, page: number, anchor: string) {
+  const params = new URLSearchParams()
+  for (const [other, current] of Object.entries(pages)) {
+    if (other !== key && current > 1) params.set(other, String(current))
+  }
+  params.set(key, String(page))
+  return `/admin/ediel/control-tower?${params}#${anchor}`
+}
+
+function IncidentPages({ title, data, pages, pageKey, anchor }: {
+  title: string; data: EdielIncidentPage; pages: Pages; pageKey: PageKey; anchor: string
+}) {
+  const heading = data.total === null ? title : `${title} (${data.total})`
+  return (
+    <section id={anchor} aria-label={title} className="scroll-mt-24 space-y-3">
+      <IncidentList title={heading} items={data.items} incomplete={data.incomplete} />
+      {data.page > 1 || data.hasMore ? (
+        <nav aria-label={`Sidor för ${title.toLowerCase()}`} className="flex flex-wrap items-center gap-4 text-sm">
+          {data.page > 1 ? <Link className="rounded p-2 underline focus-visible:ring-2" href={pageHref(pages, pageKey, data.page - 1, anchor)}>Föregående sida</Link> : null}
+          <span aria-current="page">Sida {data.page}</span>
+          {data.hasMore ? <Link className="rounded p-2 underline focus-visible:ring-2" href={pageHref(pages, pageKey, data.page + 1, anchor)}>Nästa sida</Link> : null}
+        </nav>
+      ) : null}
+    </section>
+  )
 }
 
 export default async function EdielControlTowerPage({ searchParams }: {
-  searchParams: Promise<{ reportStartPage?: string | string[] }>
+  searchParams: Promise<Partial<Record<PageKey, string | string[]>>>
 }) {
   // Technical Ediel diagnostics (ACK chains, duplicates, route blockers) are a
   // platform surface. Tenant operators work from the business views
@@ -228,8 +261,21 @@ export default async function EdielControlTowerPage({ searchParams }: {
   const tenantScope = await resolveAdminTenantReadScope(context)
   const companyScope = await getOperationalCompanyScope(context.userId)
   const companyId = tenantScope.companyId
-  const requested = (await searchParams).reportStartPage
-  const reportStartPage = typeof requested === 'string' && /^[1-9][0-9]{0,5}$/.test(requested) ? Number(requested) : 1
+  if (!tenantScope.isPlatformAdmin && !companyId?.trim()) {
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <AdminHeader title="Ediel Control Tower" userEmail={context.email} workspaceName="Bolag saknas" workspaceMode="tenant" />
+        <main className="p-6">
+          <section className="rounded-3xl border border-amber-200 bg-amber-50 p-6 text-amber-950 shadow-sm">
+            <h2 className="text-lg font-semibold">Bolagskoppling saknas</h2>
+            <p>Koppla användaren till rätt bolag för att visa bolagets Ediel-flöden.</p>
+          </section>
+        </main>
+      </div>
+    )
+  }
+  const requested = await searchParams
+  const reportStartPage = pageNumber(requested.reportStartPage)
 
   const [
     totalMessages,
@@ -276,12 +322,16 @@ export default async function EdielControlTowerPage({ searchParams }: {
     ),
     buildEdielControlTowerOperationsSummary({
       reportStartPage,
+      warningPage: pageNumber(requested.warningPage),
+      failedPage: pageNumber(requested.failedPage),
       companyId,
       scope: tenantScope.isPlatformAdmin ? 'platform' : 'tenant',
     }),
   ])
 
   const reviews = operations.reportStarts
+  const pages = { reportStartPage, warningPage: operations.warnings.page, failedPage: operations.failedMessages.page }
+  const reviewPageHref = (page: number) => pageHref(pages, 'reportStartPage', page, 'rapportstart')
   const engineStatus = getEdielOperationsEngineStatus()
   const workspaceName = tenantScope.isPlatformAdmin
     ? 'Gridex Platform'
@@ -298,15 +348,6 @@ export default async function EdielControlTowerPage({ searchParams }: {
       />
 
       <main className="space-y-6 p-6 lg:p-8">
-        {!tenantScope.isPlatformAdmin && !companyId ? (
-          <section className="rounded-3xl border border-amber-200 bg-amber-50 p-6 text-amber-950 shadow-sm">
-            <h2 className="text-lg font-semibold">Bolagskoppling saknas</h2>
-            <p className="mt-2 text-sm leading-6">
-              Kontot har Ediel-behörighet men saknar aktiv bolagskoppling. Koppla användaren till rätt bolag för att visa tenantens Ediel-flöden.
-            </p>
-          </section>
-        ) : null}
-
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
@@ -457,10 +498,11 @@ export default async function EdielControlTowerPage({ searchParams }: {
           </section>
         ) : null}
 
-        <section className="grid gap-6 xl:grid-cols-2">
-          <IncidentList title="Driftincidenter" items={operations.incidents} />
-          <IncidentList title="Audit timeline" items={operations.auditTimeline} />
-        </section>
+        <div className="grid gap-6 xl:grid-cols-2">
+          <IncidentPages title="Varningar och fel" data={operations.warnings} pages={pages} pageKey="warningPage" anchor="varningar" />
+          <IncidentPages title="Misslyckade meddelanden" data={operations.failedMessages} pages={pages} pageKey="failedPage" anchor="misslyckade-meddelanden" />
+        </div>
+        <IncidentList title="Audit timeline" items={operations.auditTimeline} />
       </main>
     </div>
   )
