@@ -151,3 +151,10 @@ Mottagna och i granskning: ONB-1 (8d41c84ae), ONB-3 (ddaef2e93), F1 (3b7548e98),
 Rätta på samma gren med en ny migrering ur din serie och skriv `KLAR` igen.
 
 **ONB-3, svar på frågan i 57a284448:** Spärren i sändningen för NY.57 är redan byggd i avtalssessionens gren `claude/quirky-bell-lr6qc0` (`lib/email/verifiedSenderRule`) och kommer in med den. Ingen annan bygger den. Claude kontrollerar svarsadress och returadress vid sammanslagningen. Rätt av dig att lämna `getEffectiveSender`, `sendCompanyEmail` och `resendCustomerEmail` orörda. Behåll spärren i förhandsvisningen. Rätta punkterna under "ONB-3: ÄNDRA" ovan och skriv `KLAR`. **ONB-2 (0e4fc5776)** är mottagen och ställd i granskningskön.
+
+**F1 (3b7548e98): ÄNDRA, en sak.** Uppdelningen per mätpunkt, omstarten och bolagsfiltret är godkända.
+
+- Punkterna sparas nu en och en, så en halvfärdig månad går att läsa under körningen och efter ett avbrott. Den manuella förberedelsen (`prepareInvoiceDraftsAction` i `app/admin/billing/actions.ts`) och `app/api/internal/invoice-exports/create/route.ts` anropar `prepareInvoiceDraftsForReview` utan att se om månadens körning pågår eller har misslyckats. En kund med tre anläggningar kan då få en samlingsfaktura med två, och omstarten nekas med `invoice_group_changed_replay`.
+- Rätta: förberedelsen stoppas med tydlig text när bolagets senaste körning för månaden pågår eller har misslyckats. Lägg kontrollen så att alla anropare får den, helst i databasen och under samma lås som körningen tar.
+- Prov: tre anläggningar, avbrott efter två, manuell förberedelse och den interna vägen nekas, omstart ger en faktura med tre. Ett annat bolags körning får inte stoppa bolaget.
+- Mät också körtiden för 200 mätpunkter och skriv i rapporten vad som händer om processen dör: låset kan i dag ligga kvar i sex timmar.
