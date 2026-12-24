@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { getCompanyProductionReadiness, runProductionDryRun } from '@/lib/ediel/productionReadiness'
 import { supabaseService } from '@/lib/supabase/service'
-import { getEdielMessageById } from '@/lib/ediel/db'
+import { capabilityLabel, readProductionActivationOptions, readProductionSelection, readyCapabilities, selectionProblem } from '@/lib/ediel/productionActivation'
 
 function required(formData: FormData, key: string): string {
   const value = String(formData.get(key) ?? '').trim()
@@ -25,83 +25,92 @@ function revalidate(companyId: string) {
   revalidatePath('/admin/platform/work-queue')
 }
 
+type ProductionState = { state: string; state_version: number; first_live_send_approved_at: string | null }
+
+async function readState(companyId: string): Promise<ProductionState | null> {
+  const { data, error } = await supabaseService.from('ediel_production_state').select('state,state_version,first_live_send_approved_at').eq('company_id', companyId).maybeSingle()
+  if (error) throw error
+  return data as ProductionState | null
+}
+
+/** Ett nekande med färdig text till användaren. */
+class Refusal extends Error {}
+
+function failureText(error: unknown): string {
+  if (error instanceof Refusal) return error.message
+  const text = String((error as { message?: unknown } | null)?.message ?? '')
+  if (text.includes('version_conflict')) return 'Bolagets läge ändrades under tiden. Ladda om sidan och försök igen.'
+  if (text.includes('ediel_outbox_')) return 'Ett meddelande som spärren har stoppat saknar uppgifter och kan inte köas igen. Bolaget är inte aktiverat.'
+  if (/readiness|snapshot|dry_run/.test(text)) return 'Kontrollen eller provkörningen är inte längre aktuell. Ladda om sidan och försök igen.'
+  if (/_not_authorized|_forbidden/.test(text)) return 'Bara en plattformsadministratör får godkänna bolaget.'
+  return text || 'Bolaget kunde inte godkännas för produktion.'
+}
+
+const heldProblem = (held: number, confirmed: number) => held === 0 || held === confirmed ? null
+  : `Spärren har stoppat ${held} meddelanden. De köas igen när bolaget aktiveras. Kontrollera dem och bekräfta antalet.`
+
+/** Häver spärren eller aktiverar bolaget för de roller som har godkända aktörstester. Inget meddelande skapas. */
 export async function approveCompanyProductionAction(formData: FormData) {
   const companyId = required(formData, 'company_id')
   const target = returnPath(formData, companyId)
   const admin = await requirePlatformAdminActionAccess()
+  const confirmedHeld = Number(String(formData.get('confirm_held_messages') ?? '0'))
+  let included = ''
+  let held = 0
 
   try {
-    const messageId = required(formData, 'message_id')
-    const message = await getEdielMessageById(messageId, { companyId })
-    if (!message || message.company_id !== companyId || message.environment !== 'production' || message.direction !== 'outbound') {
-      throw new Error('Välj ett sparat utgående produktionsmeddelande för detta bolag.')
-    }
-    const preflight = await getCompanyProductionReadiness(companyId, {
-      checkedBy: admin.userId,
-      persist: true,
-    })
+    const selection = readProductionSelection(formData)
+    // Läget läses först. Pausas eller spärras bolaget medan kontrollerna går stämmer versionen inte, och inget aktiveras.
+    const before = await readState(companyId)
+    if (before?.state === 'paused') throw new Refusal('Bolaget är pausat. Använd Återuppta när pausen ska avslutas.')
+    if (before?.state === 'live' && before.first_live_send_approved_at) throw new Refusal('Bolaget är redan i drift. Inget ändrades.')
 
-    if (preflight.blockingIssues.length > 0) {
-      throw new Error(
-        `Bolaget kan inte godkännas: ${preflight.blockingIssues.map((issue) => issue.message).join(' · ')}`,
-      )
-    }
+    const first = await readProductionActivationOptions(companyId, admin.userId)
+    const problem = selectionProblem(first, selection) ?? heldProblem(first.heldMessages, confirmedHeld)
+    if (problem) throw new Refusal(problem)
 
-    const dryRun = await runProductionDryRun(companyId, admin.userId, message)
+    // Provkörningen gör och sparar en egen kontroll först.
+    const dryRun = await runProductionDryRun(companyId, admin.userId, selection)
     if (!dryRun.success) {
-      throw new Error(
-        `Production dry run blockerades: ${dryRun.blockingIssues.map((issue) => issue.message).join(' · ')}`,
-      )
+      throw new Refusal(`Bolaget kan inte godkännas: ${dryRun.blockingIssues.map((issue) => issue.message).join(' · ')}`)
     }
 
-    // Read once more after dry-run so transition uses the newest persisted
-    // readiness row and the current, non-stale dry-run for the same snapshot.
-    const readiness = await getCompanyProductionReadiness(companyId, {
-      checkedBy: admin.userId,
-      persist: true,
-    })
-
+    // Läs en gång till, så att övergången använder den senast sparade kontrollen och provkörningen för samma uppgifter.
+    const readiness = await getCompanyProductionReadiness(companyId, { checkedBy: admin.userId, persist: true })
     if (readiness.blockingIssues.length > 0) {
-      throw new Error(
-        `Bolaget kan inte aktiveras: ${readiness.blockingIssues.map((issue) => issue.message).join(' · ')}`,
-      )
+      throw new Refusal(`Bolaget kan inte aktiveras: ${readiness.blockingIssues.map((issue) => issue.message).join(' · ')}`)
     }
-    if (!['allowed', 'warning'].includes(readiness.latestDryRun.status ?? '')) {
-      throw new Error('Aktuell production dry run saknas eller är inte godkänd.')
+    if (!['allowed', 'warning'].includes(readiness.latestDryRun.status ?? '')) throw new Refusal('En aktuell och godkänd provkörning saknas.')
+    if (!readiness.latestCheck.id || !readiness.latestDryRun.id || !readiness.configurationSnapshot.id) throw new Refusal('Kontrollen är ofullständig.')
+    // Aktörstestet kan ha upphört att gälla medan kontrollerna gick.
+    const options = await readProductionActivationOptions(companyId, admin.userId)
+    const late = selectionProblem(options, selection) ?? heldProblem(options.heldMessages, confirmedHeld)
+    if (late) throw new Refusal(late)
+    held = options.heldMessages
+    included = readyCapabilities(options).map(capabilityLabel).join('; ')
+
+    const transition = async (state: 'prepared' | 'live', version: number | null) => {
+      const { data, error } = await supabaseService.rpc('canonical_transition_ediel_production', {
+        p_company_id: companyId,
+        p_target_state: state,
+        p_expected_state_version: version,
+        p_configuration_snapshot_id: readiness.configurationSnapshot.id,
+        p_readiness_check_id: readiness.latestCheck.id,
+        p_dry_run_id: readiness.latestDryRun.id,
+        p_reason: `Godkänt efter aktuell kontroll och provkörning. Omfattar: ${included}.`,
+        p_actor_user_id: admin.userId,
+        p_idempotency_key: `one-click-production-${state === 'live' ? 'approval' : 'prepare'}:${companyId}:${readiness.latestCheck.id}`,
+      })
+      if (error) throw error
+      return Number((data as { state_version?: unknown } | null)?.state_version)
     }
-    if (!readiness.latestCheck.id || !readiness.latestDryRun.id || !readiness.configurationSnapshot.id) {
-      throw new Error('Aktuell canonical readiness-evidens är ofullständig.')
-    }
+    let version = before?.state_version ?? null
+    // Ett nytt bolag går först till förberett, med samma kontroll.
+    if (!before || ['disabled', 'configuring'].includes(before.state)) version = await transition('prepared', version)
+    await transition('live', version)
 
-    const stateResult = await supabaseService
-      .from('ediel_production_state')
-      .select('state_version,first_live_send_approved_at')
-      .eq('company_id', companyId)
-      .single()
-    if (stateResult.error) throw stateResult.error
-
-    const state = stateResult.data as {
-      state_version: number
-      first_live_send_approved_at: string | null
-    }
-
-    const transition = await supabaseService.rpc('canonical_transition_ediel_production', {
-      p_company_id: companyId,
-      p_target_state: 'live',
-      p_expected_state_version: state.state_version,
-      p_configuration_snapshot_id: readiness.configurationSnapshot.id,
-      p_readiness_check_id: readiness.latestCheck.id,
-      p_dry_run_id: readiness.latestDryRun.id,
-      p_reason: 'Bolaget godkändes via one-click production approval efter aktuell readiness och dry run.',
-      p_actor_user_id: admin.userId,
-      p_idempotency_key: `one-click-production-approval:${companyId}:${readiness.latestCheck.id}`,
-    })
-    if (transition.error) throw transition.error
-
-    // The one-click button is itself the explicit superadmin approval. For a
-    // brand-new tenant we therefore approve the first live-send in the same
-    // audited flow instead of forcing a second confirmation screen.
-    if (!state.first_live_send_approved_at) {
+    // Knappen är också administratörens godkännande av den första sändningen.
+    if (!before?.first_live_send_approved_at) {
       const firstSend = await supabaseService.rpc('canonical_approve_first_live_send', {
         p_company_id: companyId,
         p_readiness_check_id: readiness.latestCheck.id,
@@ -112,10 +121,9 @@ export async function approveCompanyProductionAction(formData: FormData) {
     }
   } catch (error) {
     revalidate(companyId)
-    const message = error instanceof Error ? error.message : 'Bolaget kunde inte godkännas för production.'
-    redirect(`${target}?status=blocked&message=${encodeURIComponent(message)}`)
+    redirect(`${target}?status=blocked&message=${encodeURIComponent(`${failureText(error)} Inget skickades.`)}`)
   }
 
   revalidate(companyId)
-  redirect(`${target}?status=live&message=${encodeURIComponent('Bolaget är godkänt och live. Readiness, dry run och production-aktivering är klara.')}`)
+  redirect(`${target}?status=live&message=${encodeURIComponent(`Bolaget är godkänt för produktion: ${included}. ${held > 0 ? `${held} meddelanden som spärren hade stoppat har köats igen.` : 'Inget skickades.'}`)}`)
 }

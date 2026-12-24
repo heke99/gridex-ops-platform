@@ -11,7 +11,7 @@ import {
   requireEdielProfileWriteActionAccess,
 } from '@/lib/ediel/actionAccess'
 import { supabaseService } from '@/lib/supabase/service'
-import { getEdielMessageById } from '@/lib/ediel/db'
+import { readProductionSelection } from '@/lib/ediel/productionActivation'
 import {
   buildActorTestResultEvidence,
   getActorTestCase,
@@ -518,17 +518,14 @@ export async function runProductionReadinessAction(formData: FormData) {
 
 export async function runProductionDryRunAction(formData: FormData) {
   const companyId = readRequiredString(formData, 'company_id')
-  const messageId = readRequiredString(formData, 'message_id')
   const admin = await requirePlatformAdminActionAccess()
   await assertActorTestingCompanyAccess(admin, companyId)
   const returnPath = readReturnPath(formData, companyId)
-  const message = await getEdielMessageById(messageId, { companyId })
-  if (!message || message.company_id !== companyId || message.environment !== 'production' || message.direction !== 'outbound') {
-    throw new Error('Välj ett sparat utgående produktionsmeddelande för detta bolag.')
-  }
-  const result = await runProductionDryRun(companyId, admin.userId, message)
+  let selection
+  try { selection = readProductionSelection(formData) } catch (error) { goLiveRedirect(companyId, 'error', (error as Error).message, returnPath) }
+  const result = await runProductionDryRun(companyId, admin.userId, selection)
   revalidateActorTestingViews(companyId)
-  goLiveRedirect(companyId, result.success ? 'prepared' : 'blocked', result.success ? 'Production dry run kördes utan blockerande fel. Inget skick gjordes.' : 'Production dry run blockerades. Inget skick gjordes.', returnPath)
+  goLiveRedirect(companyId, result.success ? 'prepared' : 'blocked', result.success ? 'Provkörningen är godkänd. Inget skickades.' : `Provkörningen stoppades: ${result.blockingIssues.map((issue) => issue.message).join(' · ')} Inget skickades.`, returnPath)
 }
 
 export async function pauseProductionEdielAction(formData: FormData) {
