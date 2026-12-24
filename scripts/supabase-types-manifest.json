@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-24T07:22:06.904995+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 51534254639",
-  "sha256": "a137286d2095d3f19907216758e3f8c31d6b10b56b23429e3ccb25be7592ca7e",
-  "latest_migration": "20261228600000_ediel_leading_zero_rejection_and_saved_syntax_decision.sql",
-  "latest_migration_schema_effect": "Ediel R44.3 combined delivery (20261222100000 to 20261223920100): S-mode request ledger and retention, disconnection reviews, switch T24 evidence, metering report times, last-resort supply cases, rule and deadline reviews, producer mandates, certificate renewal cases, held packaging CONTRL releases, protected customer register with row policies, alarm mail, billing underlay corrections and production NOT NULL alignment; 20261223910000 itself grants company admin permissions to the owner role as rows only; 20261223920000 lets ediel_messages.message_standard hold email for mail that cannot be read; 20261223920100 drops 90 client policies on tables where no client role has any privilege left; 20261222060000 lets the staff role normalizer recognise owner and keeps OPS's own user management (channel ops) unchanged for owner; R44.5.6 collection 1 keeps a decided rule review on its own edition, requires a new interruption review for a change at the same instant, returns next update and last failure for each CRL source, and records leading zero rejections without changing earlier syntax decisions; Z15C keeps a revoked or expired permission closed, and a permission ended without our own termination is reviewed by a handler; adds the protection class of a protected customer, the one released copy of a corrected billing underlay and the shared new-business decision with its gate, delivered off; 20261226300000 lets eleven readers of a received Z02 ignore a blank country and adds z02_readable_wire_v1.",
+  "generated_at": "2026-12-24T08:45:04.381368+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 51547749540",
+  "sha256": "72043c4f05e8cf716153c6b7f6f0b8af7bdf34f5f7a8e0d984ce5b26d8b4357d",
+  "latest_migration": "20261231400000_billing_underlay_items_expand_once.sql",
+  "latest_migration_schema_effect": "Ediel R44.3 combined delivery (20261222100000 to 20261223920100): S-mode request ledger and retention, disconnection reviews, switch T24 evidence, metering report times, last-resort supply cases, rule and deadline reviews, producer mandates, certificate renewal cases, held packaging CONTRL releases, protected customer register with row policies, alarm mail, billing underlay corrections and production NOT NULL alignment; 20261223910000 itself grants company admin permissions to the owner role as rows only; 20261223920000 lets ediel_messages.message_standard hold email for mail that cannot be read; 20261223920100 drops 90 client policies on tables where no client role has any privilege left; 20261222060000 lets the staff role normalizer recognise owner and keeps OPS's own user management (channel ops) unchanged for owner; R44.5.6 collection 1 keeps a decided rule review on its own edition, requires a new interruption review for a change at the same instant, returns next update and last failure for each CRL source, and records leading zero rejections without changing earlier syntax decisions; Z15C keeps a revoked or expired permission closed, and a permission ended without our own termination is reviewed by a handler; adds the protection class of a protected customer, the one released copy of a corrected billing underlay and the shared new-business decision with its gate, delivered off; 20261226300000 lets eleven readers of a received Z02 ignore a blank country and adds z02_readable_wire_v1; samling 5 adds supply reception (1.2), metering retention period (2.16), the Z18V send date and Z13 subtype (2.20), proof of loss before a resend (2.13) and expands billing rows once.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "0d304210f212f82f8da14fd0ed4d00cdb33cb65f",
-    "source_tree": "b1abad8adad852def2b60289b6c4c3f5f80549aa",
+    "source_head": "5a682c1d3bd6a094196f9b6cfa1fe63337260c9d",
+    "source_tree": "44b92f7e89d37cabdcd1dcba8bcd61ce04088bfd",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 51534254639,
-    "workflow_job_id": 159267642846,
+    "workflow_run_id": 51547749540,
+    "workflow_job_id": 159311972617,
     "attempt": 1,
-    "artifact_id": 17747870267,
-    "artifact_name": "staff-schema-capture-0d304210f212f82f8da14fd0ed4d00cdb33cb65f",
-    "artifact_archive_sha256": "b628689a006796708865512d9001d916da5589f04b786d11ac579f2052410a03",
-    "artifact_archive_bytes": 2627036,
-    "capture_receipt_sha256": "b4654a7be82988d6083784b24c01e0f846a9801edd46034de70015997b772d38",
+    "artifact_id": 17751574051,
+    "artifact_name": "staff-schema-capture-5a682c1d3bd6a094196f9b6cfa1fe63337260c9d",
+    "artifact_archive_sha256": "93db9f1caae8717b7a1bc97c4d20bd4b5c20b4d52561525355b84545f5504ac1",
+    "artifact_archive_bytes": 2644125,
+    "capture_receipt_sha256": "4784a72ad50b8f5d158cbaafa680fe1b0ec05ac7cf809cee7900f32b09885a5d",
     "raw_output_sha256": {
-      "schema.sql": "efefef384713cd554fe9aa16d77847f8a5d5d36dba5fdc04398eb9702d645278",
-      "database.types.ts": "a137286d2095d3f19907216758e3f8c31d6b10b56b23429e3ccb25be7592ca7e",
-      "schema.fingerprint.json": "453a9db6b21134ccc3ddfcab32cd40725ff3072dd046742e0429a352d780a2ca"
+      "schema.sql": "1dffd96ad3c83355c028d96a278b4d29868f1048358a6ef7888ac5d1e7df296c",
+      "database.types.ts": "72043c4f05e8cf716153c6b7f6f0b8af7bdf34f5f7a8e0d984ce5b26d8b4357d",
+      "schema.fingerprint.json": "ac6bbf969e28faadc8122c85d2e1731a1b9b0042e29883c2c73456aa3e8f31e1"
     },
-    "schema_fingerprint": "3affd4dbee08804a7fe820159844c130c0a0b6fd8bb33089b7dac0a4863ac1c0",
-    "actual_capture_completed_at": "2026-12-24T07:22:06.904995+00:00",
+    "schema_fingerprint": "eae423a4c45ba4f8f054680dc2fa12353c27027e889a630aca87cb91eed895a8",
+    "actual_capture_completed_at": "2026-12-24T08:45:04.381368+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,8 +2300,8 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 2017,
-      "sha256": "faf7369e011f1a3466f828ca5b2ed1cc252bd4ccb287778b91e1af250440c7d6"
+      "count": 2022,
+      "sha256": "2613461666afdf23284208340c7a056214832a8d7771e0bf67337cc679620e7b"
     }
   },
   "pre_20261215_ops1474_active_generated_outputs_origin": {
