@@ -11,7 +11,9 @@ const evidence = () => ({ rulePackId: '40000000-0000-4000-8000-000000000001', me
 it.each([
   ['E31', 'production', '23-DDK-E31-S', 'DDK', '312', true],
   ['E31', 'test', '23-DDQ-E31-S', 'DDK', '312', true],
-  ['E31', 'production', '23-DDQ-E31-T', 'DDQ', '312', true],
+  // The owner decided (R44.5.6, SV.06): E31-T to a supplier alone is received like other E31.
+  ['E31', 'production', '23-DDQ-E31-T', 'DDQ', '312', false],
+  ['E31', 'production', '23-DDQ-E31-T', 'DDK', '312', true],
   ['S01', 'production', '23-DDK-S01-S', 'DDK', '312', true],
   ['S01', 'test', '23-DDK-S01-S', 'DDK', '312', false],
   ['E31', 'production', '23-DDQ-E31-S', 'DDQ', '312', false],

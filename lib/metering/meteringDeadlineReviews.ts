@@ -214,18 +214,28 @@ const seriesSchema = z.object({ companyId: uuid, seriesId: uuid, messageCode: z.
 type Series = z.infer<typeof seriesSchema>
 const SERIES = 'meter_reading_series'
 
-/** Förbrukning eller förlust enligt tidsserieproduktens PT-kod. Okänd produkt gissas aldrig. */
-function shareCategory(productId: string | null, messageCode: string): 'consumption' | 'loss' | null {
-  const types = new Set(UTILTS_TIME_SERIES_PRODUCTS.filter(row => row.productCode === productId && row.messageCode === messageCode && row.tuple[3] === 'Z58').map(row => row.tuple[1]))
-  if (types.size !== 1) return null
-  return types.has('U82') || types.has('U85') ? 'consumption' : types.has('Z83') || types.has('Z86') ? 'loss' : null
+/** Förbrukning eller förlust enligt tidsserieproduktens PT-kod. Okänd produkt gissas aldrig.
+ * Nyckeln är den som databasen sparar: LIN, de fem PIA-koderna och parterna. Dygnsavräkningen slutar på |T. */
+function shareCategory(productId: string | null, messageCode: string): 'consumption' | 'loss' | 'not_share' | null {
+  const series = /^\d{13}:([A-Z0-9]+(?:\+[A-Z0-9]+){4})(?:\|[A-Z0-9]+:[A-Z0-9]+)*(?:\|T)?$/.exec(productId ?? '')?.[1]
+  if (!series) return null
+  const product = UTILTS_TIME_SERIES_PRODUCTS.find(row => row.tuple.join('+') === series && row.messageCode === messageCode)
+  if (!product) return null
+  if (productId?.endsWith('|T') || product.tuple[3] !== 'Z58') return 'not_share'
+  switch (product.tuple[1]) {
+    case 'U82': case 'U85': return 'consumption'
+    case 'Z83': case 'Z86': return 'loss'
+    default: return 'not_share'
+  }
 }
 
 async function reviewShares(context: Context, row: Series, actor: string | null) {
+  const category = shareCategory(row.productId, row.messageCode)
+  if (category === 'not_share') return []
   const rule = row.messageCode === 'S03' ? 'M11' as const : row.version > 1 ? 'M13' as const : 'M12' as const
   const scope = await scopeOf(context, { companyId: row.companyId, environment: row.environment, counterpart: row.senderEdielId, object: row.gridAreaId, series: row.seriesId })
   const refs = { seriesId: row.seriesId, messageId: row.messageId, receivedAt: row.receivedAt, previousSeriesId: row.previousSeriesId, productId: row.productId }
-  const category = shareCategory(row.productId, row.messageCode), month = row.periodStart ? meteringDate(row.periodStart).slice(0, 7) : null
+  const month = row.periodStart ? meteringDate(row.periodStart).slice(0, 7) : null
   if (!category || !month) return [await save(row, actor, rule, SERIES, row.seriesId, investigate('share_category_not_proven'), null, refs)]
   if (rule !== 'M13') {
     const decision = decide(scope, row.messageId, { rule, month, category })
