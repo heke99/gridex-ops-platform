@@ -20,7 +20,7 @@ BEGIN
 
  FOR p IN SELECT * FROM (VALUES
   ('gridex_unattributed_intake.selection_v1(public.inbound_ediel_parse_results)',
-   '07b9491f3d631fde7af2ea1f77552274740fbf93b7e77d275f283801a45967e1'),
+   'f74de362f540eed784fb1af0290aa9d71933fd7563515e86dec578387db22642'),
   ('gridex_ediel_technical_ack.capture_source()',
    '5860ee086c1b553223f2ff9ccb7469180dca5d10fb65323318b26153009b27ff'),
   ('gridex_unattributed_intake.prodat_receiver_v1(text)',

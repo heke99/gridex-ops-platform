@@ -49,6 +49,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       eq(column: string, value: unknown) { filters.push(row => row[column] === value); return query },
       in(column: string, values: unknown[]) { filters.push(row => values.includes(row[column])); return query },
       or(expression: string) {
+        const owned = expression.match(/^company_id\.eq\.([^,]+),company_id\.is\.null$/)
+        if (owned) { filters.push(row => (row.company_id ?? null) === null || row.company_id === owned[1]); return query }
         if (expression === 'message_family.is.null,message_family.neq.EDIEL_ACK') { filters.push(row => row.message_family !== 'EDIEL_ACK'); return query }
         const tenant = expression.match(/^company_id\.eq\.([^,]+),and\(company_id\.is\.null,scope\.eq\.platform_shared\)$/)
         if (!tenant) throw new Error(`unexpected_or:${expression}`)

@@ -188,6 +188,7 @@ async function loadCommunicationRoute(routeId: string | null, companyId: string 
     .from('communication_routes')
     .select('*')
     .eq('id', routeId)
+    .or(`company_id.eq.${companyId},company_id.is.null`)
     .maybeSingle()
   if (error) throw error
   const route = (data as CommunicationRouteRow | null) ?? null
