@@ -684,6 +684,7 @@
     "20261229500000_ediel_production_receipt_obligation.sql": "257a02a3a390fd38959411d626817d1c38c3ec3787a54ae511882cbba5e95b73",
     "20261229600000_ediel_production_request_coverage.sql": "2498d404c5ecce3f96a1a442b3f843fb315bf71829bbe3e759d9734352b503f2",
     "20261229700000_ediel_production_mixed_reply.sql": "a51625d51ccd19d2334417b112ca12501339a697fa2611d629f4c7f487de8d34",
-    "20261229800000_ediel_z02_own_metering_point_id.sql": "faa6adb3ca6798ab3685eb3c633fac2ae12f2e78cbcd49d23125a1e1aa7e64b2"
+    "20261229800000_ediel_z02_own_metering_point_id.sql": "faa6adb3ca6798ab3685eb3c633fac2ae12f2e78cbcd49d23125a1e1aa7e64b2",
+    "20270120340000_cancel_received_production.sql": "e81f8c8b81b46ded70937bbc564c8861f8328416e03a138bcc52f7fc522e2194"
   }
 }
