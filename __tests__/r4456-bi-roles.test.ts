@@ -21,7 +21,7 @@ beforeAll(async () => {
   await db.exec(readFileSync('supabase/migrations/20270110174000_bi_roles.sql','utf8'))
   const before = await shared()
   expect(before).toHaveLength(4)
-  for(const name of ['20270110174500_bi_points','20270110175500_bi_network']) {
+  for(const name of ['20270110174500_bi_points','20270110175500_bi_network', '20270110176000_bi_supplier_point_identity']) {
     await db.exec(readFileSync('supabase/migrations/'+name+'.sql','utf8'))
   }
   expect(await shared()).toEqual(before)
@@ -132,5 +132,14 @@ it('DDQ får eget svar även om DGI upphör på giltighetsdagen',async()=>{
   await db.exec(`update public.tenant_actor_roles set valid_to='${at}' where role_code='energy_service_company'`)
   expect(await binding('DGI')).toBeNull()
   expect(await binding('DDQ')).toMatchObject({roles:['electricity_supplier'],allowed:[0]})
+  // BI ska jämföra den identifierare som användes i Ediel, även när
+  // mätpunkten också har ett annat internt id. Det äldre fältet får
+  // inte ersätta en avvikande Ediel-identitet.
+  await db.exec(`update public.metering_points set metering_point_id='internal',
+    meter_point_id='legacy',ediel_metering_point_id='P1' where id='${id(51)}'`)
+  expect(await binding('DDQ')).toMatchObject({roles:['electricity_supplier'],allowed:[0]})
+  await db.exec(`update public.metering_points set meter_point_id='P1',
+    ediel_metering_point_id='OTHER' where id='${id(51)}'`)
+  expect(await binding('DDQ')).toMatchObject({roles:['electricity_supplier'],allowed:[]})
   await expect(binding('DDQ',id(44))).rejects.toThrow()
 })
