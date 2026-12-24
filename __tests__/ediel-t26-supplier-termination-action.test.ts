@@ -27,6 +27,8 @@ vi.mock('@/lib/admin/guards', () => ({
   },
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: async (name: string, args: Record<string, unknown>) => {
+  // NY.68: spärren för nya affärer är av i de här proven. Den provas i r4456-new-business-waiting-channels.
+  if (name === 'gridex_new_business_wait_v1') return { data: { hold: null, waiting: null }, error: null }
   io.rpc.push([name, args])
   return io.rpcResult as { data: unknown; error: unknown }
 } } }))

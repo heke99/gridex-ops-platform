@@ -19,6 +19,8 @@ import {
 } from "@/lib/customer-service/contactChange"
 import { identityNumbersEqual } from "@/lib/customer-service/identityChange"
 import { currentStockholmCalendarDate, strictIsoDate } from "@/lib/time/stockholm"
+import { parseContractEndedBy } from "@/lib/customer-contracts/endedBy"
+import { companyEndingRefusal } from "@/lib/customer-contracts/waitingNewBusiness"
 
 export class CustomerActionError extends Error {
   code: string;
@@ -409,6 +411,14 @@ export async function closeCustomerLifecycleAction(
   return runCustomerCardAction(() => closeCustomerLifecycleImpl(formData));
 }
 
+export async function requireCompanyMayEndCustomer(
+  formData: FormData,
+  scope: { companyId: string; customerId: string },
+): Promise<void> {
+  const refusal = await companyEndingRefusal({ ...scope, endedBy: parseContractEndedBy(formData.get("ended_by")) });
+  if (refusal) throw new CustomerActionError("company_ending_waits", refusal);
+}
+
 export async function closeCustomerLifecycleImpl(
   formData: FormData,
 ): Promise<CustomerActionState> {
@@ -459,6 +469,9 @@ export async function closeCustomerLifecycleImpl(
   }
 
   const companyId = await assertUserCanOperateCompany(actorUserId, customerBefore.company_id);
+
+  // NY.68: avslutar bolaget kundrelationen väntar det på ett godkänt aktörstest. Kundens flytt går alltid.
+  if (mode === "terminate") await requireCompanyMayEndCustomer(formData, { companyId, customerId });
 
   const note = buildMoveOutNote({ moveOutDate, reason, mode });
 

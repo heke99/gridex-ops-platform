@@ -9,7 +9,7 @@ import { assertUserCanOperateCompany } from "@/lib/tenant/scope"
 
 import { logUsageEvent } from "@/lib/audit/actionLogger"
 import type { CustomerActionState } from "./customer-action-state"
-import { CustomerActionError, getActorUserId, getNullableString, getString, insertAuditLog, runCustomerCardAction } from './profile-actions.part-1'
+import { CustomerActionError, getActorUserId, getNullableString, getString, insertAuditLog, requireCompanyMayEndCustomer, runCustomerCardAction } from './profile-actions.part-1'
 
 export async function deleteStorageObjectsForCustomer(
   customerId: string,
@@ -191,6 +191,8 @@ export async function archiveCustomerImpl(
     actorUserId,
     typeof customerBefore.company_id === "string" ? customerBefore.company_id : null,
   );
+
+  await requireCompanyMayEndCustomer(formData, { companyId, customerId });
 
   const archiveReason = reason ?? "Arkiverad via kundkort.";
 

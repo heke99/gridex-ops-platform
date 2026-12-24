@@ -2,6 +2,7 @@
 
 import { useActionState, useMemo, useState } from 'react'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+import { CONTRACT_ENDED_BY, CONTRACT_ENDED_BY_LABELS } from '@/lib/customer-contracts/endedBy'
 import {
  archiveCustomerAction,
  closeCustomerLifecycleAction,
@@ -13,6 +14,21 @@ import {
  IDLE_CUSTOMER_ACTION_STATE,
  type CustomerActionState,
 } from '@/app/admin/customers/[id]/customer-action-state'
+
+// NY.68: frågan ställs bara när bolagets aktörstest gör att svaret behövs.
+const needsEndedBy = (state: CustomerActionState) => state.code === 'company_ending_waits'
+
+function EndedByField() {
+ return (
+ <label className="grid min-w-0 gap-1 text-sm">
+ <span className="text-slate-700 ">Vem avslutar avtalet?</span>
+ <select name="ended_by" required defaultValue="" className="h-11 rounded-2xl border border-slate-300 bg-white px-4 text-slate-950 ">
+ <option value="">Välj vem</option>
+ {CONTRACT_ENDED_BY.map((value) => <option key={value} value={value}>{CONTRACT_ENDED_BY_LABELS[value]}</option>)}
+ </select>
+ </label>
+ )
+}
 
 function ActionBanner({ state }: { state: CustomerActionState }) {
  if (state.status === 'error') {
@@ -371,6 +387,7 @@ export default function CustomerProfileCard({
  />
  </label>
 
+ {needsEndedBy(lifecycleState) ? <EndedByField /> : null}
  <label className="flex items-start gap-3 rounded-2xl border border-emerald-100 bg-white/80 px-4 py-3 text-sm text-slate-700 md:col-span-2">
  <input name="create_follow_up_task" type="checkbox" defaultChecked disabled={isArchived} className="mt-1 h-4 w-4 rounded border-emerald-300 text-emerald-700 disabled:cursor-not-allowed disabled:opacity-60" />
  <span>
@@ -452,6 +469,7 @@ export default function CustomerProfileCard({
  className="h-11 rounded-2xl border border-slate-300 bg-white px-4 text-slate-950 disabled:cursor-not-allowed disabled:opacity-60 "
  />
  </label>
+ {needsEndedBy(archiveState) ? <EndedByField /> : null}
  <label className="grid min-w-0 gap-1 text-sm">
  <span className="text-slate-700 ">Skriv ARKIVERA för att bekräfta</span>
  <input

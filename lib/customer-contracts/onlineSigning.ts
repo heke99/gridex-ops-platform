@@ -786,6 +786,8 @@ export async function finalizeOnlineContractSignature(input: {
     },
   );
   if (error) throw error;
+  // NY.68: the approval is saved, but the agreement waits for the company's actor test.
+  if (asObject(data).waiting === true) return { waiting: true as const };
   const receipt = parseReceipt(data);
 
   await requireContractRecordsAvailable({ companyId: receipt.company_id, contractId: receipt.contract_id });
@@ -801,7 +803,7 @@ export async function finalizeOnlineContractSignature(input: {
     });
   }
 
-  return { receipt, deliveryError: delivery.error, confirmationState: delivery.state };
+  return { waiting: false as const, receipt, deliveryError: delivery.error, confirmationState: delivery.state };
 }
 
 /**

@@ -105,6 +105,7 @@ export type CustomerPageProps = {
     editMeteringPoint?: string;
     tab?: string;
     resend?: string | string[];
+    decision?: string;
   }>;
 };
 

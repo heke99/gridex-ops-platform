@@ -56,6 +56,7 @@ function taskTypeLabel(value: string): string {
    last_resort_urgent_review: 'Sistahandsleverans: skyndsam prövning', last_resort_request: 'Sistahandsleverans: begäran',
    last_resort_takeover: 'Sistahandsleverans: övertagande', last_resort_information: 'Sistahandsleverans: information',
    last_resort_contract_followup: 'Sistahandsleverans: avtalsuppmaning', last_resort_notice: 'Sistahandsleverans: mottagen anmälan',
+   waiting_new_business: 'Väntar på godkänt aktörstest',
    ediel_supply_reception: 'Mottagen anvisning eller mottagning av el',
  }
  return labels[value] ?? 'Uppgift att följa upp'
