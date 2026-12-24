@@ -1,14 +1,23 @@
 {
- "sha": "b69c56d485fdc5f14c0d0ffd02f648af4c412a6c",
+ "sha": "ab1b323a30eb9624237d352031b995d54d727491",
  "shards": 2,
- "typecheck": false,
+ "typecheck": true,
  "files": [
-  "__tests__/ediel-imp-05-route-version-readiness.test.ts",
-  "__tests__/ediel-imp-05-unattributed-mailbox-route.test.ts",
-  "__tests__/ediel-sc-014-unattributed-reception.test.ts",
-  "__tests__/r4456-prodat-27a-edition-locks-sql.test.ts",
-  "__tests__/r4456-prodat-27a-edition-send.test.ts",
-  "__tests__/r4456-prodat27-inbound-probes.test.ts"
+  "__tests__/ediel-r443-held-packaging-contrl.test.ts",
+  "__tests__/ediel-r443-multiple-utilts.test.ts",
+  "__tests__/ediel-s8-fel-mottagare-208.test.ts",
+  "__tests__/ediel-s8-inbound-transport-import-guard.test.ts",
+  "__tests__/ediel-service-role-company-filter-check.test.ts",
+  "__tests__/ediel-technical-ack-long-reference-prefix.test.ts",
+  "__tests__/ediel-transport-service-role-company-scope.test.ts",
+  "__tests__/ediel-wire-namespace-native-proof-ci.test.ts",
+  "__tests__/r4456-file-contrl-every-family.test.ts",
+  "__tests__/r4456-interchange-file-check.test.ts",
+  "__tests__/r4456-production-routes-page.test.ts",
+  "__tests__/r4456-reply-routes-production.test.ts",
+  "__tests__/r4456-shared-address-contrl.test.ts",
+  "__tests__/r4456-test-system-traffic.test.ts",
+  "__tests__/wire-namespace-ledger-rebuild-guard.test.ts"
  ],
  "native": []
 }
