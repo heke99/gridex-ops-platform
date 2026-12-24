@@ -644,13 +644,9 @@
     "20261226900000_ediel_rule_review_edition_kept.sql": "17cd9c6816d1ae815d1ec1d7a0cf19b6bcd5c3a5320a413ab562c721218416b3",
     "20261226200000_ediel_z15c_keep_closed_permission.sql": "91451b5cb4d7793b53e3ed2cd00160a13c3146b43e17e412da43ac35dd8bc540",
     "20261227900000_ediel_z15_ending_review.sql": "a19cc222a8913cb3abc6b5791d0c6671b3cf451eb0d88803caec63afee480eb5",
-    "20261226600000_protected_person_across_merged_cards.sql": "d480a4a8421d52973e1d31cd8e9f57c5c1611c6d1edbca6c3851d1d130155f02",
     "20261226500000_corrected_underlay_exits.sql": "ccfbd364a928e3754aceab9eba6e10bfbc39821669f479ca6355347ed2109e05",
     "20261226300000_z02_country_never_stops_application.sql": "4871eefec4adaaa154e872d2dfc9a34a72f9b12e8259e9e97df828ed76f668e2",
-    "20261226400000_company_new_business_gate.sql": "e39471d991d313475b209f2c23df88eccfd50e968263c56e07d37bfc909f8baf",
-    "20261226410000_ediel_rule_edition_agt_retest_window.sql": "14fc0c52d25ed16a2efac8bd89e2befdbd03098c3e99d5898a10fbda313057c3",
     "20261226700000_registered_supply_basis.sql": "d8b761feda13fe2c408a1593d400b61419174d3bda68905f89c257e0a16562df",
-    "20261226800000_switch_t24_from_messages.sql": "49bd2c63f30d83cb6de95d0e7c382a36987fb03841c0ac6a7efddaf87b914c77",
     "20261227000000_ediel_supply_reception.sql": "ec7d9cdea9429d6a3d12a927dbea214343884ddb4930ef91cbbe39efff50e1c3",
     "20261227100000_supplier_termination_same_day.sql": "b4d7efcf016efb5b5dedb4c11e28a9a13b638c6219a02b82b39433794feb5f3f",
     "20261227200000_ediel_wrong_recipient_negative_aperak.sql": "c2c56485cb187168dc6d40c3a5c3fdd0dc52196062337c10806b5b8a6d0f5c9c",
@@ -670,11 +666,6 @@
     "20261231700000_ops_alarm_mail_wrong_recipient.sql": "5af71a5c59234118517263170d91a9c28cc40c775d1651980c10caba0373c53b",
     "20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql": "2dd315c681235fe917b8867a06177c404ec6cd4547b3ef26e8eee40df5d69efb",
     "20261231850000_termination_notice_task_client_origin.sql": "1fd39b740100e257e0cedc019b96a6aaaf7bb23b3413c7dd25302ccd78cb7cde",
-    "20261230000000_correct_customer_sources.sql": "41289425a00ae0f02c8cf375aaa9ad052547fe94699f6397bb7ab43930ac7a6c",
-    "20261230500000_future_customer_declaration_start.sql": "411cfb583e1f9e4a4f0eee2781c55ab86c3edf941e1fb2b8de0ae5adab7112d7",
-    "20261230800000_ediel_held_permission_answer.sql": "83383ef48eb9bd159ab4b2446d37b6770d3b5ed491f6bef2c2dd6c77e719e292",
-    "20261231000000_ediel_close_history_permission_locally.sql": "99c0b40793c5b394aff269c56b16d90fcb3c2ff6d83447f809678efa671ec79f",
-    "20261231600000_ediel_z15_same_customer.sql": "dbeb9b0f18b29aca46f3e114fba4173462fb136e2f300b27e9cad12c5077a571",
     "20261231870000_ediel_portal_proof_super_admin_approval.sql": "513af0192d3a598968f5533ee26c2a8831de24c25ea83061f22c2645d33d2cc7",
     "20261231880000_ediel_own_changes_block_production.sql": "0cfe1cc6db31a322e667e59b7561a20d70d69751c547af5e73cd6cdb80e2854a",
     "20261231881000_ediel_production_activation_options.sql": "834153bf9148d51d9dde7ac69e82e5b46c408dae270b32a4adc9ca93c12dfa1a",
@@ -696,6 +687,7 @@
     "20270102210000_ediel_outbox_claim_skips_waiting_items.sql": "88cde0adbc7ee89cf1d920ca35748a637dd09659832e0936e93bbf8c90638508",
     "20270102211000_ediel_certificate_alarms.sql": "1404bac230f18df6589840deb73c876a5906a0f600560ff4286a90aa101c94d8",
     "20270102212000_ediel_release_quarantined_utilts_routes.sql": "ad9087daddbd753f36c068e4be9dc3d6164c2b8a848e0860b2b9d428b9a02458",
-    "20270102213000_ediel_reply_routes_from_registry.sql": "8d691637911b4ee3296f40b812292687f9b55c2b5c88f8f263c081b400eeae96"
+    "20270102213000_ediel_reply_routes_from_registry.sql": "8d691637911b4ee3296f40b812292687f9b55c2b5c88f8f263c081b400eeae96",
+    "20270110172000_transport_reviews.sql": "20329ecb5780db7f3cd9bbd5a847c65893b8ed5e8ebe9f17188ceef16856bc17"
   }
 }
