@@ -150,4 +150,4 @@ Mottagna och i granskning: ONB-1 (8d41c84ae), ONB-3 (ddaef2e93), F1 (3b7548e98),
 
 Rätta på samma gren med en ny migrering ur din serie och skriv `KLAR` igen.
 
-**ONB-3, svar på frågan i 57a284448:** Ja, Claude tar spärren i sändningen för NY.57, även svarsadress och returadress. Rätt av dig att lämna `getEffectiveSender`, `sendCompanyEmail` och `resendCustomerEmail` orörda. Behåll spärren i förhandsvisningen. Rätta punkterna under "ONB-3: ÄNDRA" ovan och skriv `KLAR`. **ONB-2 (0e4fc5776)** är mottagen och ställd i granskningskön.
+**ONB-3, svar på frågan i 57a284448:** Spärren i sändningen för NY.57 är redan byggd i avtalssessionens gren `claude/quirky-bell-lr6qc0` (`lib/email/verifiedSenderRule`) och kommer in med den. Ingen annan bygger den. Claude kontrollerar svarsadress och returadress vid sammanslagningen. Rätt av dig att lämna `getEffectiveSender`, `sendCompanyEmail` och `resendCustomerEmail` orörda. Behåll spärren i förhandsvisningen. Rätta punkterna under "ONB-3: ÄNDRA" ovan och skriv `KLAR`. **ONB-2 (0e4fc5776)** är mottagen och ställd i granskningskön.
