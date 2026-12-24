@@ -34,6 +34,7 @@ function fixture(){
 // No live SQL/native permission or whole cancellation acceptance is asserted.
 let originals:Row[]
 let billing:Row[]
+let chosenInvoicee:Record<string,unknown>[]=[]
 let switches:Row[]
 let reads:ReturnType<typeof createFakeSupabase>[]
 function originalWire(f:ReturnType<typeof fixture>,agreement='ORIGINAL:AGREEMENT+EXACT',alphabet:readonly string[]=alphabets[0]){
@@ -51,7 +52,7 @@ function declareOriginal(f:ReturnType<typeof fixture>,wire=originalWire(f)){
  const originalMasterdata={nameParts:[...sourceUser.nameLines],streetParts:sourceUser.addressLines[0]==='.'?['',...sourceUser.addressLines.slice(1)]:[...sourceUser.addressLines],
   postalCode:sourceUser.postalCode,city:sourceUser.city,country:sourceUser.country}
 
- reads=[]
+ reads=[];chosenInvoicee=[]
  originals=[{id:f.basis.originalMessageId,company_id:f.basis.companyId,environment:f.basis.environment,
   direction:'outbound',message_standard:'edifact',message_family:'PRODAT',message_code:'Z03',customer_id:f.basis.customerId,intent_id:id(80),communication_route_id:id(81),created_by:f.actorUserId,
   immutable_rendered_at:'2026-10-06T12:00:00Z',immutable_payload_hash:f.basis.originalHash,raw_payload:wire}]
@@ -63,8 +64,8 @@ function declareOriginal(f:ReturnType<typeof fixture>,wire=originalWire(f)){
   throw Error('undeclared_rpc:'+name)
  })
  io.from.mockImplementation((table:string)=>{
-  if(!['ediel_messages','supplier_switch_requests','customer_contracts'].includes(table))throw Error('undeclared_table:'+table)
-  const db=createFakeSupabase({tables:{ediel_messages:originals,supplier_switch_requests:switches,customer_contracts:billing}})
+  if(!['ediel_messages','supplier_switch_requests','customer_contracts','supplier_switch_events'].includes(table))throw Error('undeclared_table:'+table)
+  const db=createFakeSupabase({tables:{ediel_messages:originals,supplier_switch_requests:switches,customer_contracts:billing,supplier_switch_events:chosenInvoicee}})
   reads.push(db)
   const q=db.client.from(table)
   return Object.assign(q,{returns:()=>q})
@@ -98,9 +99,12 @@ function mutators(w:string){
 const z03=PRODAT_26A_MESSAGE_CODES.indexOf('Z03')
 const required=PRODAT_26A_FIELD_MATRIX.filter(r=>r.requirements[z03]==='R').map(r=>r.fieldNumber)
 const dependent=PRODAT_26A_FIELD_MATRIX.filter(r=>r.requirements[z03]==='D').map(r=>r.fieldNumber)
+const chosen=(f:ReturnType<typeof fixture>)=>{chosenInvoicee=[{id:id(90),company_id:f.basis.companyId,switch_request_id:f.basis.switchRequestId,event_type:'z03_invoicee_selected',archived_at:null,created_at:'2026-10-06T11:00:00Z',
+ payload:{kind:'other',contractId:id(70),name:'Synthetic Invoicee',idType:'SE1',id:'5560362138',street:'Invoice Street',postalCode:'54321',city:'Invoice City',country:'SE',basis:'Synthetic'}}]}
 async function built(separateInvoicee=false){
  const f=fixture();declareOriginal(f)
- if(separateInvoicee)Object.assign(billing[0],{invoice_recipient:'Synthetic Invoicee',billing_street:'Invoice Street',billing_postal_code:'54321',billing_city:'Invoice City',billing_country:'SE',billing_address_same_as_site:false})
+ // R44.5.6: another payer is sent with its own id, saved by staff on the case.
+ if(separateInvoicee)chosen(f)
  const basis=await readSwitchCancellationSource({companyId:f.basis.companyId,switchRequestId:f.basis.switchRequestId,actorUserId:f.actorUserId})
  if(basis.status!=='authorized')throw Error('fixture_held:'+JSON.stringify(basis))
  const {draft}=await buildSwitchCancellationDraft({...f,basis})

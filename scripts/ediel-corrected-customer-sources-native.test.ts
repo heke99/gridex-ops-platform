@@ -120,10 +120,13 @@ function withoutChoice(f: Fixture, billing: Partial<Billing>) {
 function bill(f: Fixture, billing: Partial<Billing>) {
   sql(`UPDATE public.customer_contracts SET billing_address_same_as_site=false,billing_street=${literal(billing.street ?? '')},billing_postal_code=${literal(billing.postalCode ?? '')},billing_city=${literal(billing.city ?? '')} WHERE id=${literal(f.contractId)} AND company_id=${literal(f.companyId)}`)
 }
+/** Fixturens kundnummer är ett långt internt id. Avtalet får här ett nummer av den längd som databasen ger en vanlig kund. */
+const numberContract = (f: { companyId: string; contractId: string }) => { sql(`UPDATE public.customer_contracts SET contract_number=public.gridex_next_contract_number(company_id,'100001') WHERE id=${literal(f.contractId)} AND company_id=${literal(f.companyId)}`) }
 /** Ett leverantörsbyte vars Z03 bygger på en registrerad och godkänd uppgift som går att återkalla. */
 async function switchWithApprovedSource(billing?: Billing) {
   mail()
-  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, generatedCustomerNumber: true, requestedStartDate: futureNativeSupplyDate(20), provider: mail })
+  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, requestedStartDate: futureNativeSupplyDate(20), provider: mail })
+  numberContract(f)
   if (billing) withoutChoice(f, billing)
   const people = await handlers(f)
   const source = await people.archive('Testgatan 1')
@@ -222,7 +225,8 @@ it('utan fullständig faktureringsadress i avtalet skapas inget Z03, varken för
   expect(await press(c)).toEqual({ error: text })
   expect(switchState(c)).toEqual(before)
 
-  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, generatedCustomerNumber: true, requestedStartDate: futureNativeSupplyDate(20), provider: mail })
+  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, requestedStartDate: futureNativeSupplyDate(20), provider: mail })
+  numberContract(f)
   withoutChoice(f, {})
   await expect(prepareAndQueueEdielZ03({ actorUserId: f.actorUserId, switchRequestId: f.switchId, communicationRouteId: f.routeId, environment: 'test' })).rejects.toThrow(text)
   expect(sql(`SELECT jsonb_build_object('messages',(SELECT count(*) FROM public.ediel_messages WHERE switch_request_id=${literal(f.switchId)}),'requests',(SELECT count(*) FROM public.outbound_requests WHERE source_id=${literal(f.switchId)}))`)).toEqual({ messages: 0, requests: 0 })

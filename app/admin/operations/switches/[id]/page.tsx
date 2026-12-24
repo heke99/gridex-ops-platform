@@ -53,6 +53,7 @@ import type { CustomerSiteRow, MeteringPointRow, GridOwnerRow } from '@/lib/mast
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { formatStatusLabel } from '@/lib/ui/format'
 import SwitchT24Panel, { readSwitchT24Observation } from '@/components/admin/operations/SwitchT24Panel'
+import Z03InvoiceePanel, { readZ03InvoiceeForSwitch } from '@/components/admin/operations/Z03InvoiceePanel'
 import { readSwitchT24Timeline } from '@/lib/ediel/operations/switchT24Watch'
 
 export const dynamic = 'force-dynamic'
@@ -396,6 +397,8 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
    canRecord={access.permissions.includes('switching.write')} observed={await readSwitchT24Observation(requestCompanyId, request.id, hasOwnZ03)}
    timeline={hasOwnZ03 ? await readSwitchT24Timeline(requestCompanyId, request.id) : null} />
 
+ const invoiceePanel = <Z03InvoiceePanel request={request} saved={await readZ03InvoiceeForSwitch(requestCompanyId, request)} canSave={access.permissions.includes('switching.write')} />
+
  if (!tenantScope.isPlatformAdmin) {
    return <><SupplierSwitchBusinessView
      request={{
@@ -424,7 +427,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
      canActivate={canActivate}
      canManage={access.permissions.includes(MASTERDATA_PERMISSIONS.WRITE)}
      canQueue={access.permissions.includes('switching.write')}
-   /><div className="px-8 pb-8">{t24Panel}</div></>
+   /><div className="px-8 pb-8">{invoiceePanel}{t24Panel}</div></>
  }
 
  const outboundDispatchEvents = outboundRequest ? await listOutboundDispatchEventsByRequestIds([outboundRequest.id]) : []
@@ -459,6 +462,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  />
 
  <div className="space-y-6 p-8">
+ {invoiceePanel}
  {t24Panel}
  <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <div className="flex flex-wrap items-start justify-between gap-4">

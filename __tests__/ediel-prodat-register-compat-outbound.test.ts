@@ -30,11 +30,15 @@ const input=():Input=>({actorUserId:'actor',senderEdielId:'12345',receiverEdielI
 } as unknown as Input)
 beforeEach(()=>{vi.clearAllMocks();io.from.mockImplementation(()=>{throw new Error('unexpected database access')});io.assertEdielTenantActor.mockResolvedValue(undefined);io.readContractRequestedMethodSource.mockResolvedValue({status:'authorized',companyId:'company',environment:'test',contractId:'contract',customerId:'customer',siteId:'site',meteringPointId:'meter',pointId:id,gridArea:'TES',identityAgency:'9',legalSenderId:'12345',legalReceiverId:'54321',legalActorId:'legal',requestedMethod:'Z04'});io.prepareQualifiedBrpSource.mockResolvedValue({status:'authorized',sourceKind:'signed_contract_brp_declaration',companyId:'company',environment:'test',contractId:'contract',customerId:'customer',siteId:'site',meteringPointId:'meter',pointId:id,gridArea:'TES',identityAgency:'9',legalSenderId:'12345',legalReceiverId:'54321',legalActorId:'legal',brpEdielId:'11111'});const p=input();io.getCustomerExportContext.mockResolvedValue({companyId:'company',tenantIssues:[],customer:{id:'customer',company_id:'company',personal_number:'198112189876',full_name:'Source Customer'},site:{...p.site,country:'SE'},meteringPoint:{...p.meteringPoint,grid_area_code:'TES'},contacts:[],contract:null,customerLifeEvent:{status:'authorized',companyId:'company',customerId:'customer',sourceMessageId:'source',customerVersion:1,effectiveVersionCount:1,customerFields:{},endUserMasterdata:{street:['Street'],postCode:'12345',city:'Town',country:'SE'}}})})
 
-/** Avtalet, den enda rad som ett Z03 utan sparat val läser direkt. */
+/** Avtalet, och ett ärende där handläggaren inte har valt fakturamottagare. */
 function contractRow(changes:Record<string,unknown>={}){
   const row={id:'contract',company_id:'company',customer_id:'customer',contract_number:'AVT-1',invoice_recipient:null,billing_street:'Street',billing_postal_code:'12345',billing_city:'Town',billing_country:'SE',billing_address_same_as_site:false,...changes}
-  const query={select:()=>query,eq:()=>query,returns:()=>query,maybeSingle:async()=>({data:row,error:null})}
-  io.from.mockImplementation(((table:string)=>{if(table!=='customer_contracts')throw new Error('unexpected database access');return query}) as never)
+  const rows:Record<string,unknown>={customer_contracts:row,supplier_switch_events:null}
+  io.from.mockImplementation(((table:string)=>{
+    if(!(table in rows))throw new Error('unexpected database access')
+    const query={select:()=>query,eq:()=>query,is:()=>query,order:()=>query,limit:()=>query,returns:()=>query,maybeSingle:async()=>({data:rows[table],error:null})}
+    return query
+  }) as never)
 }
 
 function validSwitchInput(){
