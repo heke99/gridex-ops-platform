@@ -107,7 +107,7 @@ export default async function EdielReadinessPage({ searchParams }: { searchParam
           ))}
         </section>
 
-        <NewBusinessSection overview={newBusiness} currentUserId={context.userId} feedback={typeof feedback === 'string' ? feedback : null} />
+        <NewBusinessSection overview={newBusiness} feedback={typeof feedback === 'string' ? feedback : null} />
 
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 className="text-xl font-black text-slate-950">AGT readiness</h2>
