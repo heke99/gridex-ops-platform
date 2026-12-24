@@ -271,6 +271,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 51641968002: Two function bodies outside the reviewed closures changed: the waiting queue claim and the rejected sender reading.. Same reader scope.
     '48916f2e01f52c4dbfa4a027cbf91600186b979ee182cd939e3db332d363b529':
         '0999452715ee9303e67a234f001a63fed3d70e0badb023f1426e80fc299d237d',
+    # Capture 51671183104: Tenant lifecycle guards on ediel_outbox for every role. Same reader scope.
+    'cb9c950e1fc3893a863efd362ee1671218264baad7715035e82402cb630cf821':
+        '0999452715ee9303e67a234f001a63fed3d70e0badb023f1426e80fc299d237d',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

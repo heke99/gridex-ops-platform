@@ -266255,12 +266255,6 @@ CREATE POLICY tenant_lifecycle_anon_deny_guard ON public.legal_text_versions AS 
 CREATE POLICY tenant_lifecycle_anon_deny_guard ON public.manual_communication_mailboxes AS RESTRICTIVE TO anon USING (false) WITH CHECK (false);
 
 --
--- Name: manual_email_outbox tenant_lifecycle_anon_deny_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_anon_deny_guard ON public.manual_email_outbox AS RESTRICTIVE TO anon USING (false) WITH CHECK (false);
-
---
 -- Name: manual_inbound_messages tenant_lifecycle_anon_deny_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -267284,7 +267278,7 @@ CREATE POLICY tenant_lifecycle_delete_guard ON public.ediel_outbound_queue AS RE
 -- Name: ediel_outbox tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY tenant_lifecycle_delete_guard ON public.ediel_outbox AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
+CREATE POLICY tenant_lifecycle_delete_guard ON public.ediel_outbox AS RESTRICTIVE FOR DELETE USING (public.gridex_can_write_company(company_id));
 
 --
 -- Name: ediel_permission_cases tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
@@ -268916,7 +268910,7 @@ CREATE POLICY tenant_lifecycle_insert_guard ON public.ediel_outbound_queue AS RE
 -- Name: ediel_outbox tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY tenant_lifecycle_insert_guard ON public.ediel_outbox AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
+CREATE POLICY tenant_lifecycle_insert_guard ON public.ediel_outbox AS RESTRICTIVE FOR INSERT WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
 -- Name: ediel_permission_cases tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
@@ -270548,7 +270542,7 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_outbound_queue AS RE
 -- Name: ediel_outbox tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_outbox AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
+CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_outbox AS RESTRICTIVE FOR SELECT USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: ediel_permission_cases tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
@@ -272180,7 +272174,7 @@ CREATE POLICY tenant_lifecycle_update_guard ON public.ediel_outbound_queue AS RE
 -- Name: ediel_outbox tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY tenant_lifecycle_update_guard ON public.ediel_outbox AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
+CREATE POLICY tenant_lifecycle_update_guard ON public.ediel_outbox AS RESTRICTIVE FOR UPDATE USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
 -- Name: ediel_permission_cases tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
