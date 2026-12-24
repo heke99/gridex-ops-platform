@@ -419,13 +419,39 @@ function analyzeSource(source, fileName = 'file.ts') {
     visit(file)
   }
 
+  // Calling unscoped() returns the service client. A normal tenantDb
+  // receiver still supplies its own filter and is deliberately excluded.
+  const tenantFactories = new Set(['tenantDb'])
+  for (const statement of file.statements) {
+    if (!t.isImportDeclaration(statement)) continue
+    const bindings = statement.importClause?.namedBindings
+    if (!bindings || !t.isNamedImports(bindings)) continue
+    for (const binding of bindings.elements) {
+      if (binding.propertyName?.text === 'tenantDb') tenantFactories.add(binding.name.text)
+    }
+  }
+  function followLocal(node, seen = new Set()) {
+    const inner = unwrap(node)
+    if (!t.isIdentifier(inner) || seen.has(inner)) return inner
+    seen.add(inner)
+    const value = constInitializer(inner, inner)
+    return value ? followLocal(value, seen) : inner
+  }
+  function isUnscoped(node) {
+    const call = followLocal(node)
+    if (!t.isCallExpression(call) || !t.isPropertyAccessExpression(call.expression)
+        || call.expression.name.text !== 'unscoped') return false
+    const tenant = followLocal(call.expression.expression)
+    return t.isCallExpression(tenant) && t.isIdentifier(tenant.expression) && tenantFactories.has(tenant.expression.text)
+  }
+
   const isClient = (node) => {
     let inner = unwrap(node)
     // supabaseService.schema('x').from(...)
     if (t.isCallExpression(inner) && t.isPropertyAccessExpression(inner.expression) && inner.expression.name.text === 'schema') {
       inner = unwrap(inner.expression.expression)
     }
-    return t.isIdentifier(inner) && clients.has(inner.text)
+    return (t.isIdentifier(inner) && clients.has(inner.text)) || isUnscoped(inner)
   }
 
   const chains = []
@@ -447,7 +473,8 @@ function analyzeSource(source, fileName = 'file.ts') {
     }
     if (name === null) return `(dynamisk: ${argument ? argument.getText(file).replace(/\s+/g, ' ').slice(0, 60) : ''})`
     const receiver = unwrap(fromCall.expression.expression)
-    if (t.isCallExpression(receiver)) {
+    if (t.isCallExpression(receiver) && t.isPropertyAccessExpression(receiver.expression)
+      && receiver.expression.name.text === 'schema') {
       const schema = stringValue(receiver.arguments[0])
       return `${schema ?? '(dynamiskt schema)'}.${name}`
     }

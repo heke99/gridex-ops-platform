@@ -397,10 +397,16 @@ describe('repository', () => {
       'lib/ediel/ops/driftAlarms.ts|inbound_processing_jobs|1',
       'lib/ediel/routeMaterializer.ts|tenant_actor_roles|1',
       'lib/inbound-mail/unattributedPackagingHold.ts|inbound_email_messages|1',
+      'lib/inbound-mail/edielInboundProcessor.ts|inbound_email_messages|1',
       'lib/inbound-mail/edielMailboxPoller.part-1.ts|ediel_mailboxes|1',
       'lib/inbound-mail/interchangeReferenceReuse.ts|inbound_email_messages|1',
       'lib/ediel/testing/testCenterRuntimeChain.ts|companies|1',
       'lib/ediel/flows/switchEnvironment.ts|companies|1',
+      'lib/ediel/operations/reviewReferredS02.ts|platform_actor_identifiers|1',
+      "lib/ediel/security/certificateRenewal.ts|(dynamisk: table as 'ediel_certificates')|1",
+      'lib/ediel/security/crlSourceProposals.ts|platform_actor_certificates|1',
+      'lib/ediel/security/crlSourceProposals.ts|ediel_certificate_directory_cache|1',
+      'lib/ediel/transport/productionRecipient.ts|ediel_messages|1',
     ])
     expect(Object.keys(baseline.reasons).sort()).toEqual([...check.KNOWN_REASONS].sort())
     expect(new Set(baseline.exceptions.map((entry) => `${entry.file}|${entry.table}`)).size).toBe(baseline.exceptions.length)
@@ -419,5 +425,22 @@ describe('repository', () => {
       "- 'scripts/ediel-service-role-company-filter-baseline.json'"]) {
       expect(workflow.split(trigger).length - 1, trigger).toBe(2)
     }
+  })
+})
+
+describe('tenantDb without automatic filtering',()=>{
+  it.each([
+    "tenantDb(companyId).unscoped().from('cases')",
+    "const client = tenantDb(companyId).unscoped(); client.from('cases')",
+    "const scoped = tenantDb(companyId); const client = scoped.unscoped(); client.from('cases')",
+    "const scoped = tenantDb(companyId); scoped.unscoped().from('cases')",
+    "import {tenantDb as tenant} from '@/lib/supabase/tenantDb'; tenant(companyId).unscoped().from('cases')",
+  ])('checks %s',expr=>{
+    expect(one(expr+".update({active:true}).eq('id',id)")).toMatchObject({table:'cases',operation:'update',filtered:false})
+    expect(one(expr+".select('*').eq('company_id',companyId)")).toMatchObject({table:'cases',filtered:true})
+  })
+  it('distinguishes an explicit schema from unscoped() and a filtered tenant client',()=>{
+    expect(one("tenantDb(a).unscoped().schema('ops').from('cases').delete()")).toMatchObject({table:'ops.cases',filtered:false})
+    expect(check.analyzeSource("tenantDb(a).from('cases').select('*')")).toEqual([])
   })
 })

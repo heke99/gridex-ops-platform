@@ -6,6 +6,7 @@ import { isSentByTestSystem, isTestSystemReply } from '@/lib/ediel/core/testSyst
 
 /** NY.68: an answer may only go to the test system when the stored original came from it. */
 async function assertTestSystemOriginal(message: EdielMessageRow): Promise<void> {
+  // service-role-undantag BOLAGSUPPLOSNING_FORE_KANT_BOLAG: Filoriginal kan sakna bolag. Uppslaget gäller endast svarets original och ett annat bolag nekas direkt.
   const query = tenantDb(message.company_id).unscoped().from('ediel_messages').select('company_id,raw_payload')
     .eq('id', message.related_message_id!).eq('direction', 'inbound').eq('environment', 'production')
   const { data, error } = await query.maybeSingle()

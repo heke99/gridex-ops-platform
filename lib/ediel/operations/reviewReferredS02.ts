@@ -157,6 +157,7 @@ export async function reviewRegisteredS02(original: Receipt[0], dispositions: Re
     const receivedAt = message.message_received_at!
     // Global directory has no company column. Require the exact identifier
     // selected by the tenant's owner at both receipt and review.
+    // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: Aktörskatalogen är gemensam och identiteten matchas mot bolagets nätägare.
     const directory = await db.unscoped().from('platform_actor_identifiers')
       .select('actor_id,valid_from,valid_to', { count: 'exact' })
       .eq('identifier_value', actor).eq('is_verified', true)

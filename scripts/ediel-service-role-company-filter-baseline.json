@@ -738,7 +738,8 @@
       "table": "inbound_email_messages",
       "count": 1,
       "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
-      "note": "Råposten läses på id ur teknisk förvaring innan bolaget är känt."
+      "note": "Råposten saknar bolag före första tilldelning. Uppdateringen kräver fortfarande tomt bolag.",
+      "kommenterade": 1
     },
     {
       "file": "lib/inbound-mail/edielMailboxPoller.part-1.ts",
@@ -953,6 +954,41 @@
       "kommenterade": 1,
       "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
       "note": "Miljön för Z03 (1.16c): bolagets egen rad läses per id (companies saknar company_id) för driftläget."
+    },
+    {
+      "file": "lib/ediel/operations/reviewReferredS02.ts",
+      "table": "platform_actor_identifiers",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
+      "note": "Aktörskatalogen är gemensam och identiteten matchas mot bolagets nätägare."
+    },
+    {
+      "file": "lib/ediel/security/certificateRenewal.ts",
+      "table": "(dynamisk: table as 'ediel_certificates')",
+      "kommenterade": 1,
+      "reason": "COMPANY_ID_NULL_UTTRYCKLIGT",
+      "note": "Plattformens gemensamma certifikat och förnyelser saknar bolag."
+    },
+    {
+      "file": "lib/ediel/security/crlSourceProposals.ts",
+      "table": "platform_actor_certificates",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
+      "note": "Aktörernas publika certifikat ligger i den gemensamma katalogen."
+    },
+    {
+      "file": "lib/ediel/security/crlSourceProposals.ts",
+      "table": "ediel_certificate_directory_cache",
+      "kommenterade": 1,
+      "reason": "COMPANY_ID_NULL_UTTRYCKLIGT",
+      "note": "Endast gemensamma katalogposter utan bolag hämtas här."
+    },
+    {
+      "file": "lib/ediel/transport/productionRecipient.ts",
+      "table": "ediel_messages",
+      "kommenterade": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Filoriginal kan sakna bolag. Uppslaget gäller endast svarets original och ett annat bolag nekas direkt."
     }
   ]
 }

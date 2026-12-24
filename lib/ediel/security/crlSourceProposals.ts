@@ -126,9 +126,12 @@ export function supabaseCrlSourceProposalPort(): CrlSourceProposalPort {
   return {
     async listCertificates(companyIds) {
       const shared = tenantDb(companyIds[0]).unscoped() as unknown as { from: (t: string) => { select: (c: string) => Rows & { is: (c: string, v: null) => Rows } } }
+      // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: Aktörernas publika certifikat ligger i den gemensamma katalogen.
+      const readActors = () => pages(() => shared.from('platform_actor_certificates').select('id,status,raw_certificate_pem').not('raw_certificate_pem', 'is', null))
+      // service-role-undantag COMPANY_ID_NULL_UTTRYCKLIGT: Endast gemensamma katalogposter utan bolag hämtas här.
+      const readShared = () => pages(() => shared.from('ediel_certificate_directory_cache').select('id,company_id,status,public_certificate_pem,certificate_pem').is('company_id', null))
       const [actors, sharedCache, ...companyCache] = await Promise.all([
-        pages(() => shared.from('platform_actor_certificates').select('id,status,raw_certificate_pem').not('raw_certificate_pem', 'is', null)),
-        pages(() => shared.from('ediel_certificate_directory_cache').select('id,company_id,status,public_certificate_pem,certificate_pem').is('company_id', null)),
+        readActors(), readShared(),
         ...companyIds.map(companyId => pages(() => tenantDb(companyId).from('ediel_certificate_directory_cache').select('id,company_id,status,public_certificate_pem,certificate_pem') as Rows)),
       ])
       return [
