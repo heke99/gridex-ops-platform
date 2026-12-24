@@ -36,6 +36,9 @@ export function isCaptured(file: string): boolean {
   // 3.13 lades till efter den första bilden av samling 12.
   if (sha256 === '8d882b14c88b81d1f38016dc32fff08c3367f0fe9691224c1f6798ae4c028b99' &&
       file === '20270120431301_production_notice_reviews.sql') return false
+  // Trafik med testsystemet (2.6), en CONTRL per fil och bilaterala avtal för Z03H (1.16d) lades till efter den här bilden av samling 12.
+  if (sha256 === '8d882b14c88b81d1f38016dc32fff08c3367f0fe9691224c1f6798ae4c028b99' &&
+      /^(20270103140000|20270103150000|20270103400000)_/.test(file)) return false
   return file.slice(0, 14) <= captured.slice(0, 14)
 }
 

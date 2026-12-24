@@ -7,6 +7,8 @@ const io = vi.hoisted(() => ({
   rpc: vi.fn().mockResolvedValue({ data: null, error: null }), from: vi.fn(), tenant: vi.fn(), parse: vi.fn(), link: vi.fn(), unresolved: vi.fn(),
   safe: vi.fn(), status: vi.fn(), task: vi.fn(),
 }))
+// Ärendet om filen har egna prov med riktig databas (r4456-file-contrl-every-family).
+vi.mock('@/lib/inbound-mail/unreadableMailCase', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/inbound-mail/unreadableMailCase')>(), recordRejectedInterchangeCase: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
 vi.mock('@/lib/inbound-mail/inboundStatusUpdater', () => ({
   updateInboundEmailProcessingStatus: io.status, createParseResult: io.parse,

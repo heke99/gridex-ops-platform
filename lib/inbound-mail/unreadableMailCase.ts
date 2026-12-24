@@ -268,8 +268,8 @@ export async function recordRejectedInterchangeCase(input: {
   reason: string
   receivedAt: string | null
   dueAt: string | null
-  /** Filen är behandlad men dess CONTRL kunde inte skapas. */
-  cause?: 'interchange_file_contrl_held'
+  /** Filen är behandlad men dess CONTRL kunde inte skapas, eller felfri men med ett innehåll som en person avgör. */
+  cause?: 'interchange_file_contrl_held' | 'interchange_file_content_held'
 }): Promise<void> {
   await openReview(await readReview(input.mailId, input.storedCompanyId), { id: input.mailId, companyId: input.companyId, mailboxId: input.mailboxId })
   const now = new Date().toISOString()
@@ -280,7 +280,7 @@ export async function recordRejectedInterchangeCase(input: {
     inbound_email_message_id: input.mailId, source_message_id: null, environment: input.environment, reason: input.reason,
     issue_type: UNREADABLE_MAIL_ISSUE_TYPE, severity: 'critical', status: 'open', updated_at: now,
     extracted_identifiers: { inboundEmailMessageId: input.mailId, responseRisk: { eventKey, cause: input.cause ?? INTERCHANGE_FILE_REJECTED,
-      matchStatus: INTERCHANGE_FILE_REJECTED, receivedAt: input.receivedAt, dueAt: input.dueAt, notifiedAt: now } },
+      matchStatus: input.cause === 'interchange_file_content_held' ? 'utilts_packaging_review' : INTERCHANGE_FILE_REJECTED, receivedAt: input.receivedAt, dueAt: input.dueAt, notifiedAt: now } },
   }
   const read = await (cases().select('id') as ScopedQuery).eq('extracted_identifiers->responseRisk->>eventKey', eventKey)
   if (read.error || !read.data) throw new UnreadableMailCaseError('interchange_file_case_read_failed', read.error)
@@ -294,6 +294,18 @@ export async function recordRejectedInterchangeCase(input: {
   // En samtidig körning har redan skapat samma ärende.
   if (inserted.error?.code === '23505') return
   if (inserted.error || inserted.data?.length !== 1) throw new UnreadableMailCaseError('interchange_file_case_not_saved', inserted.error)
+}
+
+/** Granskningen gäller hela filen. Avslutas den av en operatör är även filens ärende avgjort. */
+export const concludedFileReview = (matchStatus: unknown): boolean =>
+  typeof matchStatus === 'string' && [INTERCHANGE_FILE_REJECTED, 'utilts_packaging_review', 'multiple_messages_partial_review'].includes(matchStatus)
+
+/** Filens original finns nu, så svaret skapas av kvittensmotorn. Bara ärendet om att svaret saknades avslutas. */
+export async function closeMissingFileReplyCase(mailId: string): Promise<void> {
+  const now = new Date().toISOString()
+  const closed = await (unattributedDb().from('ediel_unresolved_items').update({ status: 'resolved', resolution_status: 'file_reply_authorized', resolved_at: now, updated_at: now }) as ScopedQuery)
+    .eq('extracted_identifiers->responseRisk->>eventKey', mailId).eq('extracted_identifiers->responseRisk->>cause', 'interchange_file_contrl_held').in('status', OPEN_STATUSES).select('id')
+  if (closed.error) throw new UnreadableMailCaseError('unreadable_mail_case_not_closed', closed.error)
 }
 
 /** Avslutar ärendet när mejlet har blivit läsbart eller när granskningen är avslutad av en operatör. */

@@ -2,6 +2,7 @@
 
 import type { EdielEnvironment, EdielMessageRow } from '@/lib/ediel/types'
 import type { EdielPayloadPreflightResult } from '@/lib/ediel/core/messageBuilder'
+import { isTestSystemReply } from '@/lib/ediel/core/testSystem'
 import addressparser from 'nodemailer/lib/addressparser'
 
 type ProductionGuardMessageLike = {
@@ -33,6 +34,11 @@ type ProductionGuardInputLike = {
   receiverEdielId?: string | null
   receiverEmail?: string | null
   applicationReference?: string | null
+  direction?: string | null
+  messageFamily?: string | null
+  messageCode?: string | null
+  relatedMessageId?: string | null
+  rawPayload?: string | null
 }
 
 export type EdielSendLockIssue = {
@@ -87,16 +93,18 @@ function assertNoProductionTgtFields(params: {
   receiverEdielId?: string | null
   receiverEmail?: string | null
   applicationReference?: string | null
+  /** NY.68: our CONTRL, APERAK or UTILTS-ERR back to the test system. Nothing else may go there. */
+  testSystemReply: boolean
 }) {
   if (params.environment !== 'production') return
 
-  if (isEdielPortalEmail(params.receiverEmail)) {
+  if (!params.testSystemReply && isEdielPortalEmail(params.receiverEmail)) {
     throw new Error('ediel_portal_email_in_production: Produktionsruntime innehåller TGT-mottagare för SMTP. Live-send stoppas.')
   }
 
   if (
     isEdielPortalParty(params.senderEdielId) ||
-    isEdielPortalParty(params.receiverEdielId) ||
+    (!params.testSystemReply && isEdielPortalParty(params.receiverEdielId)) ||
     isTgtApplicationReference(params.applicationReference)
   ) {
     throw new Error(
@@ -113,6 +121,7 @@ export function assertNoTgtLeakageInProductionMessage(message: ProductionGuardMe
     receiverEdielId: message.receiver_ediel_id ?? null,
     receiverEmail: message.receiver_email ?? null,
     applicationReference: message.application_reference ?? null,
+    testSystemReply: isTestSystemReply(message),
   })
 }
 
@@ -124,6 +133,8 @@ export function assertNoTgtLeakageInProductionInput(input: ProductionGuardInputL
     receiverEdielId: input.receiverEdielId,
     receiverEmail: input.receiverEmail,
     applicationReference: input.applicationReference,
+    testSystemReply: isTestSystemReply({ direction: input.direction, message_family: input.messageFamily, message_code: input.messageCode,
+      related_message_id: input.relatedMessageId, receiver_ediel_id: input.receiverEdielId, receiver_email: input.receiverEmail, raw_payload: input.rawPayload }),
   })
 }
 
@@ -138,6 +149,7 @@ export function evaluateEdielProductionSendLock(
   }
 
   const family = upper(message.message_family)
+  const testSystemReply = isTestSystemReply(message)
   const requiresApplicationReference = !['CONTRL', 'NBS_XML', 'AI_LIST'].includes(family)
   const requiresVersion = ['PRODAT', 'UTILTS', 'APERAK', 'UTILTS_ERR'].includes(family)
 
@@ -158,7 +170,7 @@ export function evaluateEdielProductionSendLock(
   }
 
   if (
-    (isEdielPortalParty(message.sender_ediel_id) || isEdielPortalParty(message.receiver_ediel_id))
+    isEdielPortalParty(message.sender_ediel_id) || (!testSystemReply && isEdielPortalParty(message.receiver_ediel_id))
   ) {
     issues.push({
       code: 'ediel_portal_party_in_production',
@@ -199,7 +211,7 @@ export function evaluateEdielProductionSendLock(
     })
   }
 
-  if (isEdielPortalEmail(message.receiver_email)) {
+  if (!testSystemReply && isEdielPortalEmail(message.receiver_email)) {
     issues.push({ code: 'ediel_portal_email_in_production', severity: 'blocked',
       message: 'Produktionsmeddelande adresserar Edielportalens SMTP-mottagare. Live-send stoppas.' })
   }

@@ -1,15 +1,17 @@
-// R44.3 rad 217 (PROV.A14, B.Q3): vägen från den hållna CONTRL-planen för ett flerfaldigt
-// UTILTS till exakt en köad CONTRL. En behörig person beslutar. Beslutet föder originalet som
-// skyddat tekniskt original utan juridisk part och utan affärseffekt. Därefter gäller den
+// NY.54, R5.20, PROV.A14, B.Q3: vägen från en hållen fils CONTRL-plan till exakt en köad CONTRL.
+// Mottagningen köar svaret själv när adressens ägare är entydig (queueHeldFileContrl). Annars
+// beslutar en behörig person när felet är rättat (releaseHeldPackagingContrl). Båda föder samma
+// skyddade tekniska original utan juridisk part och utan affärseffekt. Därefter gäller den
 // befintliga kvittensmotorn, den tekniska rutten och utkorgen med alla deras spärrar.
 // Planens egna, granskade bytes köas. Ingenting sänds här: utkorgen sänder som vanligt.
 import { createHash } from 'node:crypto'
 import { buildAckDraftForSource } from '@/lib/ediel/ack'
+import { isInterchangeFile } from '@/lib/ediel/ack/interchangeFile'
 import { captureEdielTechnicalSyntaxAckEvidence, readEdielTechnicalSourceEndpoint, recordEdielTechnicalSyntaxDecision } from '@/lib/ediel/ack/technicalSyntaxAuthority'
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { INBOUND_SERVICE_CHECK_MODES, withActiveInboundServiceRejections } from '@/lib/ediel/core/inboundServiceChecks'
 import { createCanonicalAckMessage } from '@/lib/ediel/core/kernel'
-import { parseInterchange } from '@/lib/ediel/core/parsedInterchange'
+import { parseInterchange, splitInterchangePerMessage } from '@/lib/ediel/core/parsedInterchange'
 import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
 import { getEdielMessageById } from '@/lib/ediel/db'
 import { createOutboxItem } from '@/lib/ediel/outbox/createOutboxItem'
@@ -42,14 +44,14 @@ export type HeldPackagingContrl = {
   rejectingDefectIds: string[]
   planSha256: string
   /** Den köade kvittensen, när beslutet är taget och CONTRL har skapats. */
-  queued: { ackMessageId: string; outboxStatus: string | null; decidedAt: string } | null
+  queued: { ackMessageId: string; outboxStatus: string | null; decidedAt: string | null } | null
   released: boolean
 }
 
-type Rpc = (name: 'gridex_release_held_packaging_contrl_v1' | 'gridex_read_held_packaging_originals_v1', args: Row) => PromiseLike<{ data: unknown; error: { message?: string } | null }>
+type Rpc = (name: 'ediel_admit_held_file_v1' | 'gridex_release_held_packaging_contrl_v1' | 'gridex_read_held_packaging_originals_v1', args: Row) => PromiseLike<{ data: unknown; error: { message?: string } | null }>
 const rpc: Rpc = (name, args) => (supabaseService.rpc as unknown as Rpc).call(supabaseService, name, args)
 
-/** Bara olänkade original som hålls för meddelandepaketering kan läsas den här vägen. */
+/** Bara olänkade filer som hålls kan läsas den här vägen. */
 async function readHeld(inboundEmailMessageId: string | null, limit: number): Promise<Row[]> {
   const { data, error } = await rpc('gridex_read_held_packaging_originals_v1', { p_inbound_email_message_id: inboundEmailMessageId, p_limit: limit })
   if (error) throw error
@@ -71,7 +73,7 @@ function readRetainedPlan(row: Row): RetainedPlan {
   const projections = [row.raw_edifact_payload, row.body_text, mime.kind === 'verified' ? mime.mime.rawEdifactPayload : null, row.raw_email,
     ...(Array.isArray(row.attachments) ? row.attachments as unknown[] : [])]
   const original = projections.map(value => extractPhysicalEdifactCandidate(text(value))).find(value => value !== null && sha256(value) === sourceSha256)
-  if (!original || !requiresUtiltsPackagingReview(original)) return stop('packaging_release_original_unavailable')
+  if (!original || !(requiresUtiltsPackagingReview(original) || isInterchangeFile(original))) return stop('packaging_release_original_unavailable')
   return { row, environment: row.environment, plan, planPayload, planSha256, original }
 }
 
@@ -84,6 +86,20 @@ const REFUSALS: ReadonlyArray<readonly [string, string]> = [
   ['ediel_technical_intake_physical_original_exists', 'packaging_release_original_already_received'],
 ]
 
+type Queued = { result: 'queued' | 'already_queued'; ackMessageId: string; companyId: string }
+
+/** Mottagningens eget svar på en hållen fil: planens bytes, från adressens entydiga ägare. Säker att köra om. */
+export async function queueHeldFileContrl(input: { inboundEmailMessageId: string; actorUserId: string }): Promise<Queued> {
+  return queueRetainedPlan({ ...input, createdBy: 'inbound_held_file' }, null, args => rpc('ediel_admit_held_file_v1', args))
+}
+
+/** Filens första besvarade meddelande avgör dess familj, precis som i databasen. En CONTRL besvaras aldrig. */
+export function answeredFileIdentity<T extends { messageFamily: string; messageCode: string | null; rawPayload: string }>(parsed: T): T {
+  const first = splitInterchangePerMessage(parseInterchange(parsed.rawPayload)).map(raw => parseEdifactPayload(raw)).find(post => post.messageFamily !== 'CONTRL')
+  // Tolkningen skiljer ut en UTILTS-ERR. I UNH är familjen UTILTS.
+  return first ? { ...parsed, messageFamily: first.messageFamily === 'UTILTS_ERR' ? 'UTILTS' : first.messageFamily, messageCode: first.messageCode } : parsed
+}
+
 /**
  * Köar den hållna planens CONTRL efter en behörig persons beslut. Säker att köra om: samma
  * beslut, samma tekniska original och samma kvittens återanvänds. En redan köad eller sänd
@@ -91,12 +107,18 @@ const REFUSALS: ReadonlyArray<readonly [string, string]> = [
  */
 export async function releaseHeldPackagingContrl(input: {
   inboundEmailMessageId: string; expectedPlanSha256: string; decisionNote: string; actorUserId: string
-}): Promise<{ result: 'queued' | 'already_queued'; ackMessageId: string; companyId: string }> {
+}): Promise<Queued> {
+  return queueRetainedPlan({ ...input, createdBy: 'held_packaging_release' }, input.expectedPlanSha256,
+    args => rpc('gridex_release_held_packaging_contrl_v1', { ...args, p_decision_note: input.decisionNote }))
+}
+
+async function queueRetainedPlan(input: { inboundEmailMessageId: string; actorUserId: string; createdBy: string }, expectedPlanSha256: string | null,
+  admit: (args: Row) => PromiseLike<{ data: unknown; error: { message?: string } | null }>): Promise<Queued> {
   const [held] = await readHeld(input.inboundEmailMessageId, 1)
   if (!held) return stop('packaging_release_plan_changed')
   const retained = readRetainedPlan(held)
-  if (retained.planSha256 !== input.expectedPlanSha256) return stop('packaging_release_plan_changed')
-  const parsed = parseEdifactPayload(retained.original)
+  if (expectedPlanSha256 !== null && retained.planSha256 !== expectedPlanSha256) return stop('packaging_release_plan_changed')
+  const parsed = answeredFileIdentity(parseEdifactPayload(retained.original))
 
   // Utfallet prövas om med dagens regler innan något sparas. Avviker det gäller inte beslutet planen.
   const reuse = await findInterchangeReferenceReuse({ inboundEmailMessageId: input.inboundEmailMessageId, environment: retained.environment,
@@ -112,9 +134,8 @@ export async function releaseHeldPackagingContrl(input: {
     message_code: parsed.messageCode, environment: retained.environment, raw_payload: retained.original, message_received_at: text(retained.row.received_at) } as unknown as EdielMessageRow)
   if (preview.grammarQualification === 'unavailable' || preview.ok !== (outcome === 'positive')) return stop('packaging_release_outcome_changed')
 
-  const released = await rpc('gridex_release_held_packaging_contrl_v1', {
-    p_inbound_email_message_id: input.inboundEmailMessageId, p_expected_plan_sha256: input.expectedPlanSha256,
-    p_decision_note: input.decisionNote, p_actor_user_id: input.actorUserId,
+  const released = await admit({
+    p_inbound_email_message_id: input.inboundEmailMessageId, p_expected_plan_sha256: retained.planSha256, p_actor_user_id: input.actorUserId,
     p_parse: { message_family: parsed.messageFamily, message_code: normalizeEdifactMessageCode(parsed.messageFamily, parsed.messageCode),
       interchange_reference: parsed.interchangeReference, transaction_reference: parsed.transactionReference,
       sender_ediel_id: parsed.senderEdielId, sender_sub_address: parsed.senderSubAddress, receiver_ediel_id: parsed.receiverEdielId,
@@ -149,7 +170,7 @@ export async function releaseHeldPackagingContrl(input: {
   if (ack.raw_payload !== retained.planPayload) return stop('packaging_release_ack_conflict')
   const before = await readQueued(companyId, ack.id)
   await createOutboxItem({ actorUserId: input.actorUserId, message: ack, sourceMessageId: sourceId, status: 'queued', queueOnlyIfInserted: true,
-    payload: { createdBy: 'held_packaging_release', ackFamily: 'CONTRL', outcome, sourceMessageId: sourceId, inboundEmailMessageId: input.inboundEmailMessageId } })
+    payload: { createdBy: input.createdBy, ackFamily: 'CONTRL', outcome, sourceMessageId: sourceId, inboundEmailMessageId: input.inboundEmailMessageId } })
   return { result: before === null ? 'queued' : 'already_queued', ackMessageId: ack.id, companyId }
 }
 
@@ -170,7 +191,7 @@ export async function listHeldPackagingContrls(limit = 50): Promise<HeldPackagin
       senderEdielId: String(record(plan.receiver).id ?? ''), receiverEdielId: String(record(plan.sender).id ?? ''), interchangeReference: text(row.interchange_reference),
       outcome: plan.outcome === 'positive' ? 'positive' : 'negative', rejectingDefectIds: Array.isArray(plan.rejectingDefectIds) ? plan.rejectingDefectIds.map(String) : [],
       planSha256, released: Boolean(text(release.source_message_id)),
-      queued: ackMessageId ? { ackMessageId, outboxStatus: text(ack.outboxStatus), decidedAt: String(release.decided_at) } : null }]
+      queued: ackMessageId ? { ackMessageId, outboxStatus: text(ack.outboxStatus), decidedAt: text(release.decided_at) ?? text(ack.createdAt) } : null }]
   })
 }
 

@@ -63,8 +63,8 @@ class Query implements PromiseLike<Result> {
 
   private bind(value: unknown) { this.params.push(value); return `$${this.params.length}` }
   private left(column: string) {
-    const path = /^([a-z_][a-z0-9_]*)->>([A-Za-z_]+)$/.exec(column)
-    return path ? `${ident(path[1])} ->> '${path[2]}'` : ident(column)
+    const path = /^([a-z_][a-z0-9_]*)((?:->[A-Za-z_]+)*)->>([A-Za-z_]+)$/.exec(column)
+    return path ? `${ident(path[1])}${path[2].replace(/->([A-Za-z_]+)/g, " -> '$1'")} ->> '${path[3]}'` : ident(column)
   }
   private right(column: string, value: unknown) {
     if (column.includes('->>')) return this.bind(value === null ? null : String(value))

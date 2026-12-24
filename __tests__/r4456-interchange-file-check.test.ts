@@ -120,12 +120,12 @@ async function visibleTo(user: string, table: string): Promise<string> {
 const STOPPED = 'interchange_file_rejected'
 const NOT_SENT = 'Svaret (CONTRL) har ännu inte gått ut. Fristen är 30 minuter.'
 /** Filen är hållen med sina fel, och inget av dess meddelanden har lämnat ett spår hos något bolag. */
-async function expectStopped(code: string, plan: 'planned' | 'held' = 'planned') {
+async function expectStopped(code: string) {
   const [mail, ...others] = await mails()
   expect(others).toEqual([])
-  expect(mail).toMatchObject({ company_id: null, processing_status: 'manual_review', match_status: STOPPED, plan: plan === 'held' ? { status: 'held', sent: false } : { status: 'planned', outcome: 'negative', sent: false }, check: { outcome: 'rejected' } })
+  expect(mail).toMatchObject({ company_id: null, processing_status: 'manual_review', match_status: STOPPED, plan: { status: 'planned', outcome: 'negative', sent: false }, check: { outcome: 'rejected' } })
   expect(mail.check!.issues.map(issue => issue.code)).toContain(code)
-  if (plan === 'planned') expect(String(mail.plan!.rawPayload)).toMatch(/UCI\+FIL1\+11111:ZZ\+22222:ZZ\+4/)
+  expect(String(mail.plan!.rawPayload)).toMatch(/UCI\+FIL1\+11111:ZZ\+22222:ZZ\+4/)
   expect(await originals()).toEqual([])
   expect(await outbound()).toEqual([])
   expect(await parsed()).toBe(0)
@@ -411,8 +411,8 @@ describe('prövningen av hela filen', () => {
   it('stoppar även en fil som börjar med en CONTRL, men besvarar aldrig en fil av bara CONTRL', async () => {
     deliver(file([contrl('1'), prodat('2', A)], { count: 1 }))
     await runJob()
-    // En fil med en CONTRL får aldrig någon CONTRL till svar. Felet blir ändå ett ärende.
-    await expectStopped('unz_count_mismatch', 'held')
+    // Svaret gäller filens PRODAT. CONTRL i filen besvaras aldrig för sig.
+    await expectStopped('unz_count_mismatch')
     await seed('delete from ediel_unresolved_items; delete from inbound_processing_jobs; delete from inbound_email_messages')
     deliver(file([contrl('1'), contrl('2')], { count: 1 }))
     await runJob()

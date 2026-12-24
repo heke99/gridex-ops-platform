@@ -17,6 +17,7 @@ import {
 import { findReplyCommunicationRouteId } from '@/lib/ediel/replyRoutes'
 import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
 import { isEdielPortalParty, isEdielPortalEmail } from '@/lib/ediel/core/productionGuards'
+import { isTestSystemEmail, TEST_SYSTEM_EDIEL_ID } from '@/lib/ediel/core/testSystem'
 import { validateApplicationReferencePolicy } from '@/lib/ediel/intent/applicationReferencePolicy'
 
 export type CanonicalRouteRequestType =
@@ -238,7 +239,10 @@ export async function resolveCanonicalRouteContext(params: {
     }
     const normalizedApplicationReference = String(applicationReference).toUpperCase()
 
-    if (isEdielPortalTgtRoute || isEdielPortalParty(receiverEdielId) || isEdielPortalEmail(route.target_email)) {
+    // NY.68: the answers to the test system's own messages are the only production traffic that may go to it.
+    const testSystemReply = params.requestType === 'ediel_ack' && route.route_scope === 'ediel_ack'
+      && receiverEdielId === TEST_SYSTEM_EDIEL_ID && isTestSystemEmail(route.target_email)
+    if (isEdielPortalTgtRoute || (!testSystemReply && (isEdielPortalParty(receiverEdielId) || isEdielPortalEmail(route.target_email)))) {
       throw new Error(
         `Produktionsruntime får inte använda Edielportalens TGT-route (${route.route_name}). Välj testmiljö eller en riktig motpartsroute.`
       )

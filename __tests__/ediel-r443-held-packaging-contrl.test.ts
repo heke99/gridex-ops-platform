@@ -52,12 +52,13 @@ const rows = async <T,>(sql: string) => (await io.db.query<T>(sql)).rows
 const seed = (sql: string) => io.db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin;`)
 const sha = (value: string) => createHash('sha256').update(value).digest('hex')
 
-/** Tar emot ett original genom brevlådans lagring och låter tolkningen hålla det. */
+/** Tar emot ett original genom brevlådans lagring och låter tolkningen hålla det. Utan automatikens användare köas inget svar
+ * vid mottagningen, så här prövas handläggarens väg. Den automatiska vägen prövas i r4456-file-contrl-every-family. */
 async function receive(wire: string) {
   const [mailbox] = await rows<never>(`select to_jsonb(m) row from ediel_mailboxes m where id='${MAILBOX}'`)
   const source = `From: sender@example.invalid\r\nTo: ediel@example.invalid\r\nMessage-ID: <${sha(wire)}@example.invalid>\r\nContent-Type: application/edifact\r\n\r\n${wire}`
   const stored = await storeMailboxFetchMessage({ mailbox: (mailbox as { row: never }).row, actorUserId: OPERATOR, message: { source: Buffer.from(source), internalDate: new Date() } })
-  expect(await processInboundEmailMessage({ inboundEmailMessageId: stored.id, actorUserId: OPERATOR })).toMatchObject({ status: 'manual_review', companyId: null })
+  expect(await processInboundEmailMessage({ inboundEmailMessageId: stored.id })).toMatchObject({ status: 'manual_review', companyId: null })
   return stored.id
 }
 const plan = async (mail: string) => (await rows<{ plan: { rawPayload: string; rawPayloadSha256: string; outcome: string; sent: boolean } }>(
@@ -119,7 +120,7 @@ describe('PROV.A14 från hållen plan till exakt en köad CONTRL', () => {
     const wire = multi(), mail = await receive(wire), planned = await plan(mail)
     expect(await acks()).toEqual([])
     expect(await listHeldPackagingContrls()).toEqual([expect.objectContaining({ inboundEmailMessageId: mail, senderEdielId: SENDER, receiverEdielId: RECEIVER, outcome: 'positive', released: false, queued: null })])
-    expect(await rows(`select status, extracted_identifiers#>>'{responseRisk,cause}' cause from ediel_unresolved_items`)).toEqual([{ status: 'open', cause: 'party_unclear' }])
+    expect(await rows(`select status, extracted_identifiers#>>'{responseRisk,cause}' cause from ediel_unresolved_items`)).toEqual([{ status: 'open', cause: 'interchange_file_content_held' }])
 
     for (const outcome of await Promise.all([release(mail), release(mail)])) expect(['queued', 'already_queued']).toContain(outcome)
     expect(await release(mail)).toBe('already_queued')
@@ -214,7 +215,7 @@ describe('PROV.A14 från hållen plan till exakt en köad CONTRL', () => {
     }
   }, 60_000)
 
-  it('utan beslut kan ett flerfaldigt original aldrig bli ett tekniskt original', async () => {
+  it('ett flerfaldigt original med en entydig adressägare blir bara ett tekniskt original, utan bolag och utan affär', async () => {
     const wire = multi(), mail = await receive(wire)
     const admitted = await io.db.transaction(async tx => {
       await tx.exec('set local role service_role')
@@ -222,7 +223,8 @@ describe('PROV.A14 från hållen plan till exakt en köad CONTRL', () => {
         values ($1,'UTILTS','E66',$2,'${SENDER}','${RECEIVER}','SUB1','23-DDQ-UTILTS',$3,$4) returning id`, [mail, `ICREF${reference}`, JSON.stringify({ rawPayload: wire }), wire])).rows[0].id
       return tx.query('select public.ediel_admit_unattributed_technical_source_v1($1,$2,$3,$4,$5)', [mail, parse, OPERATOR, sha(wire), 'production'])
     }).catch((error: Error) => error.message)
-    expect(admitted).toBe('ediel_technical_intake_original_custody_required')
+    expect(admitted).toMatchObject({ rows: [{ ediel_admit_unattributed_technical_source_v1: { companyId: null, technicalCompanyId: COMPANY, authorizesBusinessEffect: false } }] })
+    expect(await acks()).toEqual([])
     expect(await rows(`select has_function_privilege(r, f, 'execute') ok from unnest(array['anon','authenticated']) r,
       unnest(array['gridex_release_held_packaging_contrl_v1(uuid,text,jsonb,text,uuid)','gridex_read_held_packaging_originals_v1(uuid,integer)']) f`)).toEqual(Array(4).fill({ ok: false }))
   }, 60_000)

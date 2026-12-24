@@ -46,6 +46,15 @@ beforeAll(async () => {
 afterAll(async () => { expect(delivery).not.toHaveBeenCalled(); vi.unstubAllEnvs(); await stack.stop() })
 beforeEach(async () => { await s.clear() }, 60_000)
 
+/** NY.54: den första filen har sin positiva CONTRL. En ny mottagning med samma referens har sin egen, negativa. */
+async function expectAnswerPerReception() {
+  const sent = (await s.outbound()).filter(row => row.message_family === 'CONTRL')
+  const outcome = (row: { raw_payload: string }) => /UCI\+[^']*\+(\d)'/.exec(row.raw_payload)?.[1]
+  expect(sent.map(outcome).sort()).toEqual(['1', '4'])
+  expect(new Set(sent.map(row => row.related_message_id)).size).toBe(2)
+  return sent.find(row => outcome(row) === '1')!
+}
+
 describe('en fil på den delade adressen', () => {
   it('till ombudet, A och B ger tre delar, ett filoriginal och en CONTRL', async () => {
     const wire = file([prodat('1', OWN), prodat('2', ID_A), prodat('3', ID_B)])
@@ -74,7 +83,7 @@ describe('en fil på den delade adressen', () => {
     expect(await readFileAcknowledgement({ companyId: A, messageId: part(A).id })).toMatchObject({ status: 'sent' })
   }, 180_000)
 
-  it('som kommer två gånger ger en CONTRL, och omkörning ger ingen ny', async () => {
+  it('som kommer två gånger behåller sin CONTRL, och bara dubbletten får en ny negativ', async () => {
     const wire = file([prodat('1', ID_A), prodat('2', ID_B)])
     s.deliver(wire)
     await s.runJob()
@@ -86,15 +95,17 @@ describe('en fil på den delade adressen', () => {
     expect(second.match_status).toBe('interchange_file_rejected')
     await processInboundEmailMessage({ inboundEmailMessageId: first.id, actorUserId: ACTOR })
     await s.runJob()
-    expect((await expectOneContrl()).id).toBe(answer.id)
-    expect((await s.inbound()).map(row => row.id)).toEqual(before)
+    const kept = await expectAnswerPerReception()
+    expect(kept.id).toBe(answer.id)
+    expect((await s.inbound()).map(row => row.id)).toEqual(expect.arrayContaining(before))
+    expect((await s.inbound()).filter(row => row.company_id !== null)).toHaveLength(2)
   }, 180_000)
 
-  it('som tas emot två gånger samtidigt ger en CONTRL', async () => {
+  it('som tas emot två gånger samtidigt ger en CONTRL per mottagning', async () => {
     const wire = file([prodat('1', ID_A), prodat('2', ID_B)])
     s.deliver(wire); s.deliver(wire)
     await s.runJob()
-    await expectOneContrl()
+    await expectAnswerPerReception()
     expect((await s.inbound()).filter(row => row.company_id !== null)).toHaveLength(2)
     expect((await s.cases()).map(item => item.cause)).toContain('interchange_file_rejected')
   }, 180_000)
@@ -104,8 +115,8 @@ describe('en fil på den delade adressen', () => {
     await s.runJob()
     s.deliver(file([prodat('3', ID_A), prodat('4', ID_B)]))
     await s.runJob()
-    await expectOneContrl()
-    expect((await s.inbound()).map(row => row.raw_payload).join('')).not.toMatch(/DOK3|DOK4/)
+    await expectAnswerPerReception()
+    expect((await s.inbound()).filter(row => row.company_id !== null).map(row => row.raw_payload).join('')).not.toMatch(/DOK3|DOK4/)
     expect((await s.cases()).map(item => item.cause)).toContain('interchange_file_rejected')
   }, 180_000)
 
