@@ -6,7 +6,7 @@ import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { assertEdifactUnocText } from '@/lib/ediel/core/edifactEncoding'
 import { prodatDate102 } from '@/lib/ediel/prodat/render/dates'
-import { invoiceeNameLines } from '@/lib/ediel/production/contractInvoicee'
+import { invoiceeNameLines, isCustomersOwnId } from '@/lib/ediel/production/contractInvoicee'
 import { Z03_INVOICEE_EVENT, Z03_INVOICEE_OPEN, type Z03InvoiceeChoice } from '@/lib/ediel/production/z03InvoiceeChoice'
 import { userFacingMessage } from '@/lib/http/userMessage'
 import { createSupplierSwitchEvent, getSupplierSwitchRequestById } from '@/lib/operations/db'
@@ -76,6 +76,13 @@ export async function saveZ03InvoiceeAction(_previous: Z03InvoiceeResult, form: 
     if (!Z03_INVOICEE_OPEN.includes(request.status)) return { error: 'Ärendet är avslutat. Valet är inte sparat.' }
     const read = readChoice(form)
     if ('error' in read) return read
+    if (read.payload.kind === 'other') {
+      const { data: customer, error } = await supabase.from('customers').select('personal_number,org_number').eq('id', request.customer_id).eq('company_id', companyId).maybeSingle<{ personal_number: string | null; org_number: string | null }>()
+      if (error) throw error
+      if (!customer) return { error: 'Kunden hittades inte. Valet är inte sparat.' }
+      const { idType, id } = read.payload
+      if ([customer.personal_number, customer.org_number].some(own => isCustomersOwnId(idType, id, own))) return { error: 'Det är kundens eget id. Fyll i mottagarens eget id, eller välj att kunden ska ha fakturan.' }
+    }
     await createSupplierSwitchEvent(supabase, {
       switchRequestId: request.id, companyId, eventType: Z03_INVOICEE_EVENT, eventStatus: 'success',
       // Namn, id och adress står bara i händelsens uppgifter, inte i texten som visas i tidslinjen.

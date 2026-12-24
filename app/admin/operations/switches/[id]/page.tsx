@@ -46,7 +46,7 @@ import {
 } from '@/app/admin/ediel/actions'
 import type { OutboundDispatchEventRow, OutboundRequestRow } from '@/lib/cis/types'
 import type {
- SupplierSwitchEventRow,
+ SupplierSwitchEventListRow,
  SupplierSwitchRequestRow,
 } from '@/lib/operations/types'
 import type { CustomerSiteRow, MeteringPointRow, GridOwnerRow } from '@/lib/masterdata/types'
@@ -173,7 +173,7 @@ function edielOccurredAt(message: EdielMessageRow): string {
 
 function buildTimeline(params: {
  request: SupplierSwitchRequestRow
- switchEvents: SupplierSwitchEventRow[]
+ switchEvents: SupplierSwitchEventListRow[]
  outboundRequest: OutboundRequestRow | null
  outboundDispatchEvents: OutboundDispatchEventRow[]
  edielMessages: EdielMessageRow[]

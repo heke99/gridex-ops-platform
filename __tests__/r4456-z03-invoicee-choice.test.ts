@@ -20,6 +20,7 @@ vi.mock('@/lib/tenant/entityGuards', () => ({ assertCompanyAccessForGuard: async
 import { saveZ03InvoiceeAction } from '@/app/admin/operations/switches/[id]/invoicee-actions'
 import Z03InvoiceePanel, { readZ03InvoiceeForSwitch } from '@/components/admin/operations/Z03InvoiceePanel'
 import { readZ03InvoiceeChoice } from '@/lib/ediel/production/z03InvoiceeChoice'
+import { listSupplierSwitchEventsByRequestIds } from '@/lib/operations/db'
 
 const id = (n: number) => `26900000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const MINE = id(1), THEIRS = id(2)
@@ -120,6 +121,17 @@ describe('spara valet', () => {
     expect(await events()).toHaveLength(2)
   })
 
+  it('arkiveras det senaste valet är valet borttaget, och ett äldre börjar inte gälla igen', async () => {
+    await save()
+    await db.exec(`update public.supplier_switch_events set created_at = created_at - interval '1 minute'`)
+    await save({ kind: 'customer', basis: 'Kunden ändrade sig' })
+    await db.exec(`update public.supplier_switch_events set archived_at = now() where payload ->> 'kind' = 'customer'`)
+    expect(await read()).toBeNull()
+    // Arkiveras bara det äldre gäller det senaste.
+    await db.exec(`update public.supplier_switch_events set archived_at = case when payload ->> 'kind' = 'customer' then null else now() end`)
+    expect((await read())?.choice).toEqual({ kind: 'customer' })
+  })
+
   it('efter att Z03 är skickat går valet att spara, för en omsändning eller ett återtagande', async () => {
     await db.exec(`set local session_replication_role = replica; update public.supplier_switch_requests set status = 'accepted' where id = '${MINE}'; set local session_replication_role = origin`)
     expect(await save()).toEqual({ saved: true })
@@ -147,6 +159,23 @@ describe('stopp', () => {
   ] as [Record<string, string>, string][])('%j sparas inte', async (changes, error) => {
     expect(await save(changes)).toEqual({ error })
     expect(await events()).toEqual([])
+  })
+
+  it.each([
+    ['SE2', '19900101-1239', { personal_number: '199001011239' }],
+    ['SE2', '900101-1239', { personal_number: '19900101-1239' }],
+    ['SE1', '556036-2138', { org_number: '5560362138' }],
+    ['SE1', '556036-2138', { org_number: '165560362138' }],
+    ['1', '1990-01-01', { personal_number: '19900101' }],
+  ])('kundens eget id för en annan mottagare: %s %s', async (id_type, payer_id, own) => {
+    const set = Object.entries({ personal_number: null, org_number: null, ...own })
+    await db.exec('set local session_replication_role = replica')
+    await db.query(`update public.customers set ${set.map(([key], n) => `${key} = $${n + 2}`).join(', ')} where id = $1`, [A.customer, ...set.map(([, value]) => value)])
+    await db.exec('set local session_replication_role = origin')
+    expect(await save({ id_type, payer_id, name: 'Annan Betalare' })).toEqual({ error: 'Det är kundens eget id. Fyll i mottagarens eget id, eller välj att kunden ska ha fakturan.' })
+    expect(await events()).toEqual([])
+    // Kunden själv till en annan adress går fortfarande att välja.
+    expect(await save({ kind: 'address' })).toEqual({ saved: true })
   })
 
   it('utan behörigheten switching.write', async () => {
@@ -189,6 +218,32 @@ describe('sidan', () => {
     expect(html).toContain('Valt: Annan Betalare AB, Valgatan 5, 54321 Valstad, SE.')
     expect(html).toContain('Underlag: Kundens mejl 1 mars')
     expect(html).not.toContain('5560362138')
+  })
+  it('mottagarens id finns inte i det som formuläret eller händelselistan får', async () => {
+    await save()
+    const request = { id: MINE, status: 'queued', ...contract }
+    const saved = await readZ03InvoiceeForSwitch(A.company, request)
+    expect(saved?.choice).toHaveProperty('id', '5560362138')
+    // Det klienten får är komponentens egenskaper, inte bara det som syns.
+    const sent = JSON.stringify(Z03InvoiceePanel({ request, saved, canSave: true }))
+    expect(sent).toContain('Annan Betalare AB')
+    expect(sent).not.toContain('5560362138')
+
+    let fields = ''
+    const list = { select: (columns: string) => { fields = columns; return list }, in: () => list, eq: () => list, is: () => list, order: () => list,
+      limit: () => as('authenticated', `select ${fields} from public.gridex_supplier_switch_business_events_v where switch_request_id = $1`, [MINE]) }
+    const rows = await listSupplierSwitchEventsByRequestIds({ from: () => list } as never, [MINE], { companyId: A.company })
+    expect(rows).toHaveLength(1)
+    expect(Object.keys(rows[0]).sort()).toEqual(['created_at', 'event_status', 'event_type', 'id', 'message', 'switch_request_id'])
+    expect(JSON.stringify(rows)).not.toContain('5560362138')
+  })
+  it('säger att mottagaren inte skickas när adressen är samma som kundens', async () => {
+    const text = 'Är adressen samma som kundens skickas ingen fakturamottagare i Z03'
+    await save()
+    expect(await show('queued', true)).toContain(text)
+    await db.exec(`update public.supplier_switch_events set created_at = created_at - interval '1 minute'`)
+    await save({ kind: 'customer' })
+    expect(await show('queued', true)).not.toContain(text)
   })
   it('utan behörighet eller i ett avslutat ärende finns inget formulär', async () => {
     expect(await show('draft', false)).toBe('')

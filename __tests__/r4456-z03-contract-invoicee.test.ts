@@ -128,6 +128,23 @@ describe('handläggarens val går före avtalet', () => {
     expect((await read({ choice: { kind: 'address', ...address } })).invoicee).toMatchObject({ id: '190001010000', nameLines: ['Test Kund'], address: 'Valgatan 5', postalCode: '54321' })
   })
 
+  it.each([['SE2', '190001010000'], ['SE1', '0001010000']])('kundens eget id för en annan mottagare stoppas även om valet redan är sparat (%s %s)', async (idType, id) => {
+    expect(await reason(read({ choice: { ...other, idType, id } }))).toContain('id:t är kundens eget')
+  })
+
+  it('samma typ och id som kundens stoppas även för födelsedatum; samma dag som i kundens personnummer gör det inte', async () => {
+    const born = { ...other, idType: '1', id: '19000101', name: 'Annan Person' }
+    const endUser = (id: string, qualifier: string) => ({ identity: { id, qualifier, agency: '260' }, nameParts: ['Test Kund'], streetParts: ['Testgatan 1'], postalCode: '12345', city: 'Teststad', country: 'SE' })
+    expect(await reason(read({ choice: born, endUser: endUser('19000101', '1') }))).toContain('id:t är kundens eget')
+    expect((await read({ choice: born, endUser: endUser('190001010000', 'SE2') })).invoicee).toMatchObject({ id: '19000101', nameLines: ['Annan Person'] })
+  })
+
+  it('samma adress med andra stora och små bokstäver är samma adress', async () => {
+    const same = { street: 'TESTGATAN 1', postalCode: '12345', city: 'teststad', country: 'SE' }
+    expect((await read({ choice: { ...other, ...same } })).invoicee).toBeNull()
+    expect((await read({ choice: { ...other, ...same, street: 'TESTGATAN 2' } })).invoicee).toMatchObject({ id: '5560362138', address: 'TESTGATAN 2' })
+  })
+
   it.each([[undefined], [site]])('en annan betalare: mottagarens eget namn och id, aldrig kundens (%j)', async given => {
     io.contracts = [contract(own)]
     const { fact, invoicee } = await read({ choice: other, site: given })

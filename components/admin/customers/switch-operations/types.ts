@@ -1,7 +1,7 @@
 import type { OutboundRequestRow } from '@/lib/cis/types'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import type {
-  SupplierSwitchEventRow,
+  SupplierSwitchEventListRow,
   SupplierSwitchRequestRow,
 } from '@/lib/operations/types'
 import type {
@@ -17,7 +17,7 @@ export type CustomerSwitchOperationsCardProps = {
   meteringPoints: MeteringPointRow[]
   switchRequests: SupplierSwitchRequestRow[]
   activationByRequestId?: SwitchActivationByRequest
-  switchEvents: SupplierSwitchEventRow[]
+  switchEvents: SupplierSwitchEventListRow[]
   outboundRequests: OutboundRequestRow[]
   edielMessages: CustomerEdielMessageRow[]
   edielRecommendationRoutes: EdielRecommendationRouteRow[]
@@ -48,7 +48,7 @@ export type SiteLifecycleSummary = {
   outbound: OutboundRequestRow | null
   validation: ValidationSummary | null
   lifecycle: ReturnType<typeof getSwitchLifecycle> | null
-  latestEvent: SupplierSwitchEventRow | null
+  latestEvent: SupplierSwitchEventListRow | null
   stuckReason: string
 }
 
@@ -57,7 +57,7 @@ export type SwitchRecommendationSummary = {
   latestOutbound: OutboundRequestRow | null
   latestLifecycle: ReturnType<typeof getSwitchLifecycle> | null
   latestValidation: ValidationSummary | null
-  latestEvent: SupplierSwitchEventRow | null
+  latestEvent: SupplierSwitchEventListRow | null
   nextStep: string
   primaryWorkspaceHref: string
   primaryWorkspaceLabel: string
