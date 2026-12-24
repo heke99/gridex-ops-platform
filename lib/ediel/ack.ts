@@ -903,9 +903,9 @@ function buildAckDraft(params: {
 
   // APERAK följer originalets familj; versionen är den som gäller när kvittensen sänds (registret:
   // PRODAT-VERSION-SAND och UTILTS-VERSION). Ett E2SE6A-original 2027-04-01–04-14 får E2SE7A (Ä9, VD-02).
-  const aperakVersion = params.ackFamily === 'APERAK'
+  const replyVersion = params.ackFamily === 'APERAK'
     ? selectRulebookVersion({ family: 'APERAK', sourceMessageFamily: usesUtiltsAperakProfile(params.sourceMessage.message_family) ? 'UTILTS' : 'PRODAT' })
-    : null
+    : params.ackFamily === 'UTILTS_ERR' ? selectRulebookVersion({ family: 'UTILTS_ERR', code: 'ERR' }) : null
   const envelope = buildEdifactEnvelope({
     acknowledgementRequest: ackStatuses.requiresContrl,
     testFlag: originalEnvelope.testIndicator==='1'?1:0,
@@ -916,9 +916,7 @@ function buildAckDraft(params: {
     messageTypeToken:
       params.ackFamily === 'CONTRL'
         ? 'CONTRL:2:2:UN:EDIEL2'
-        : params.ackFamily === 'APERAK'
-          ? aperakVersion!.messageTypeToken
-          : 'UTILTS:D:02B:UN:E5SE5A',
+        : replyVersion!.messageTypeToken,
     applicationReference,
     segments,
     companyId:params.sourceMessage.company_id,
@@ -964,9 +962,7 @@ function buildAckDraft(params: {
     messageVersion:
       params.ackFamily === 'CONTRL'
         ? 'EDIEL2'
-        : params.ackFamily === 'APERAK'
-          ? aperakVersion!.selectedVersion
-          : 'E5SE5A',
+        : replyVersion!.selectedVersion,
     processType,
     environment: params.sourceMessage.environment,
     testFlag: originalEnvelope.testIndicator==='1'?1:0,
