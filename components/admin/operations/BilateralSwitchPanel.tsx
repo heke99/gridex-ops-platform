@@ -3,7 +3,7 @@
 import { useActionState } from 'react'
 import { chooseBilateralSwitchAction } from '@/app/admin/operations/switches/[id]/bilateral-actions'
 
-/** Valet av H på ett byte. Visas bara när bolaget har en registrerad överenskommelse, eller när H redan är valt. */
+/** Valet av H på ett byte. Visas bara när bolaget har ett godkänt avtal, eller när H redan är valt. */
 export default function BilateralSwitchPanel({ switchRequestId, chosen }: { switchRequestId: string; chosen: boolean }) {
   const [result, action, pending] = useActionState(chooseBilateralSwitchAction, null)
   return <section className="mb-4 rounded-2xl border border-slate-200 bg-white p-4 text-slate-900" aria-labelledby="bilateral-switch-title">

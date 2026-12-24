@@ -9,7 +9,7 @@ const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{
 export function bilateralSourceVersionApplies(version:unknown,day=currentStockholmCalendarDate()):boolean{
  return day>='2027-04-01'?version==='27.A:r1':day>='2026-04-01'&&(version==='26.A:r3'||version==='26.A:r4')
 }
-export const Z03H_AGREEMENT_REQUIRED='Z03 med Z25 (AV05) stoppades. Det finns ingen gällande och granskad överenskommelse med nätföretaget som täcker bytet: bolag, miljö, nätområde och startdag. Inget nytt Z03 har skapats.'
+export const Z03H_AGREEMENT_REQUIRED='Z03 med Z25 (AV05) stoppades. Z03H är avstängt: inget godkänt avtal med nätföretaget täcker bytet (bolag, miljö, nätområde och startdag). Inget nytt Z03 har skapats.'
 export const Z03H_CONTENT_MISMATCH='Z03 med Z25 (AV05) stoppades. Orsaken i meddelandet stämmer inte med det som är valt på bytet.'
 /** Actual private archived profile and current own operation are read before
  * the first request/intent write. Native original persistence rechecks them. */

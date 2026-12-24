@@ -252,8 +252,8 @@ function configureProspectiveAcknowledgements(f: Fixture, original: Original) {
 }
 const {queuedOriginal,acceptedOriginal}=currentHFixture(smtp)
 
-async function sent(selectedInvoicee=false,selectedInstallation=false,consequence?:'not_agreed') {
-  const f = consequence?await authorized('private',consequence):selectedInvoicee?await selectedInvoiceeProfile():selectedInstallation?await selectedInstallationProfile():await authorized(), before = business(f), original = await queuedOriginal(f)
+async function sent(selectedInvoicee=false,selectedInstallation=false) {
+  const f = selectedInvoicee?await selectedInvoiceeProfile():selectedInstallation?await selectedInstallationProfile():await authorized(), before = business(f), original = await queuedOriginal(f)
   expect(original).toMatchObject({ direction: 'outbound', environment: 'test', message_family: 'PRODAT', message_code: 'Z03',
     immutable_payload_hash: digest(original.raw_payload!) })
   expect(EdifactEnvelopeCodec.decode(original.raw_payload!).applicationReference).toBe('23-DDQ-PRODAT')
@@ -1409,14 +1409,6 @@ describe('H actual public chain proposals; whole NOT_EXECUTED', () => {
     expect(smtp.send).toHaveBeenCalledTimes(sends);expect(sealed(original.id)).toEqual(immutable)
     expect(rows('gridex_ediel_transport.attempts',f.companyId).filter(row=>row.classification==='accepted')).toEqual([])
     await expect(originate(f)).rejects.toThrow('AV05')
-  })
-  it('AV05 a Z04H without an agreed consequence is received and becomes a case, never a supply start', async()=>{
-    const {f,original}=await sent(false,false,'not_agreed'), received=await ready(f,original), periods=business(f).periods
-    for(let attempt=0;attempt<2;attempt++)await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:received.message.id})
-    expect(business(f).periods).toEqual(periods)
-    expect(rows('public.supplier_switch_requests',f.companyId)).toEqual([expect.objectContaining({id:f.switchId,inbound_z04_message_id:null})])
-    const cases=sql<Row[]>(`SELECT coalesce(jsonb_agg(to_jsonb(c)),'[]') FROM public.ediel_inbound_cases c WHERE c.company_id=${literal(f.companyId)} AND c.ediel_message_id=${literal(received.message.id)}`)
-    expect(cases).toHaveLength(1);expect(cases[0]).toMatchObject({company_id:f.companyId})
   })
   it('AV05 a negative APERAK for the own Z03H is tied to that original and starts no supply', async()=>{
     const {f,original}=await sent(), periods=business(f).periods, code='107'

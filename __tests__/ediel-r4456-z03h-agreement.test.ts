@@ -110,7 +110,7 @@ describe('förberedelse och köläggning', () => {
   it.each([false, true])('utan gällande överenskommelse skapas inget, omskapa=%s', async forceRegenerate => {
     for (let attempt = 0; attempt < 2; attempt++) {
       current = [null]
-      await expect(prepare({ forceRegenerate })).rejects.toThrow(/AV05.*ingen gällande och granskad överenskommelse med nätföretaget/)
+      await expect(prepare({ forceRegenerate })).rejects.toThrow(/AV05.*Z03H är avstängt: inget godkänt avtal med nätföretaget/)
     }
     expect(io.order).toEqual([])
     expect(queued()).toBe(0)
