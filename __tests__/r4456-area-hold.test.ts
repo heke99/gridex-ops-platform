@@ -43,7 +43,7 @@ function areas(wire: string, own: readonly string[]) {
   let at = -1
   return wire.replace(/RFF\+Z05:TES/g, () => `RFF+Z05:${own[++at]}`)
 }
-async function arrive(c: Company, own: readonly string[], times: typeof summer | typeof winter = summer, receivedAt = '2027-07-05T09:00:00Z') {
+async function arrive(c: Company, own: readonly string[], times: { document: string; start: string; subtype: 'A' } = summer, receivedAt = '2027-07-05T09:00:00Z') {
   const id = await receive(io.db, c, areas(noticeWire(c, { ...times, count: own.length }), own), receivedAt)
   await run(c, id)
   return id
@@ -62,7 +62,7 @@ beforeAll(async () => {
   for (const [key, value] of Object.entries(smtpEnvironment)) vi.stubEnv(key, value)
   io.db = await startSupplyReceptionStack(async db => {
     for (const name of ['20261227000000_ediel_supply_reception', '20270110120000_last_resort_role', '20270120330000_ediel_match_production_reference',
-      '20270120335000_ediel_saved_production_reference', '20270120433001_ediel_first_production_reference', '20270120520000_last_resort_area_hold'])
+      '20270120335000_ediel_saved_production_reference', '20270120433001_ediel_first_production_reference', '20270120520000_last_resort_area_hold', '20270120521000_ediel_outbox_contrl_order'])
       await applyForwardMigration(db, name)
   })
   for (const c of [gridex, clientA, clientB]) await seed(io.db, `update companies set test_ediel_id='${c.ediel}', organization_number='55600${c.ediel}' where id='${c.id}'`)
@@ -138,6 +138,20 @@ it('avstängd roll svarar som förut och en redan besvarad anmälan hålls inte 
   expect(await answers(id)).toEqual(before)
   expect(await alarm(id)).toEqual([])
   expect(await summary(await arrive(clientB, ['EE1']))).toEqual(['CONTRL:positive'])
+}, T)
+
+it('SV.04: riktiga CONTRL med alla spärrar på hämtas efter mottagningstid', async () => {
+  await io.db.exec(`update ediel_outbox set status='superseded' where status in ('prepared','queued')`)
+  const sent = { ...summer, document: '202707051059' } as const
+  const late = await arrive(clientA, ['TES'], sent, '2027-07-05T09:05:00Z'), early = await arrive(clientB, ['TES'], sent, '2027-07-05T09:00:00Z')
+  const { rows: claimed } = await io.db.transaction(async tx => {
+    await tx.exec('set local role service_role')
+    const found = await tx.query<{ source: string; family: string }>(`select source_message_id source, message_family family from public.claim_ediel_outbox_items('test',null,10,'prov','10 minutes')`)
+    await tx.rollback()
+    return found
+  })
+  expect(claimed.filter(row => row.family === 'CONTRL').map(row => row.source)).toEqual([early, late])
+  expect(claimed).toHaveLength(4)
 }, T)
 
 it('kan rollen inte läsas väljs inget svar', async () => {
