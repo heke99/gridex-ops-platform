@@ -215,6 +215,9 @@ export function renderAperakEdiel(params: {
    * own-negative object may be projected before the processing owner has
    * supplied its siblings' outcomes. Object scope stays exact. */
   prodatProspectiveObjectProjection?: true
+  /** NY.02: installations that the stored evidence of a subtype rejection (223) leaves to a person. A faulty
+   * installation is rejected alone; these are named by their LIN ordinal and may not appear in the answer. */
+  prodatOpenObjectLineIndices?: readonly number[]
 }): AperakEngineResult {
   const isUtiltsSource = usesUtiltsAperakProfile(params.source.messageFamily)
   let headerRejected = Boolean(params.utiltsHeaderRejected)
@@ -411,7 +414,9 @@ export function renderAperakEdiel(params: {
       if (matches.length !== 1) throw new Error('APERAK_PRODAT_OBJECT_OUTCOME_SCOPE_MISMATCH')
       answered.add(matches[0].lineIndex)
     }
-    if (params.prodatProspectiveObjectProjection !== true && objects.some(object => !answered.has(object.lineIndex))) throw new Error('APERAK_PRODAT_OBJECT_OUTCOME_MISSING')
+    const open = params.prodatOpenObjectLineIndices ?? []
+    if (open.some(lineIndex => answered.has(lineIndex))) throw new Error('APERAK_PRODAT_OBJECT_OUTCOME_SCOPE_MISMATCH')
+    if (params.prodatProspectiveObjectProjection !== true && objects.some(object => !answered.has(object.lineIndex) && !open.includes(object.lineIndex))) throw new Error('APERAK_PRODAT_OBJECT_OUTCOME_MISSING')
   }
 
   for (const [errorIndex, error] of errors.entries()) {

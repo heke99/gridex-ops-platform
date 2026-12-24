@@ -373,6 +373,7 @@ function buildAperakSegments(params: {
   relatedTransactionReference?: string | null
   utiltsHeaderRejected?: boolean
   prodatAcknowledgementLineIndices?:readonly number[]
+  prodatOpenObjectLineIndices?:readonly number[]
 }) {
   const sourceDocument = usesUtiltsAperakProfile(params.sourceMessage.message_family)
     ? readPhysicalUtiltsDocumentIdentity(params.sourceMessage.raw_payload) : null
@@ -409,6 +410,7 @@ function buildAperakSegments(params: {
     utiltsAcknowledgementReference: params.relatedTransactionReference ?? null,
     utiltsHeaderRejected: params.utiltsHeaderRejected,
     prodatAcknowledgementLineIndices:params.prodatAcknowledgementLineIndices,
+    prodatOpenObjectLineIndices:params.prodatOpenObjectLineIndices,
   })
 
   return rendered.segments.filter((segment) => !segment.toUpperCase().startsWith('UNH+'))
@@ -859,7 +861,7 @@ function buildAckDraft(params: {
   const supplied=params.prodatCommonHeaderRejectionEvidence
   const common=supplied?prodatCommonHeaderRejectionQualification({evidence:supplied,companyId:params.sourceMessage.company_id??'',
     environment:params.sourceMessage.environment,sourceMessageId:params.sourceMessage.id}):null
-  if(supplied&&(!common||params.ackFamily!=='APERAK'||outcome!=='negative'||commonHeaderRejectionField(common)?.fieldCode!=='311'
+  if(supplied&&(!common||params.ackFamily!=='APERAK'||outcome!=='negative'||!['311','223'].includes(commonHeaderRejectionField(common)?.fieldCode??'')
     ||commonHeaderOriginalSource(common)?.raw_payload!==params.sourceMessage.raw_payload))throw Error('ack_common_header_source_scope_mismatch')
   const applicationReference = common?commonHeaderReplyApplicationReference(common):originalApplication[0]||null
 
@@ -882,6 +884,7 @@ function buildAckDraft(params: {
             relatedTransactionReference: params.relatedTransactionReference ?? null,
             utiltsHeaderRejected: params.utiltsHeaderRejected,
     prodatAcknowledgementLineIndices:params.prodatAcknowledgementLineIndices,
+            prodatOpenObjectLineIndices:common?.openObjects?.map(own=>own.lineIndex),
           })
         : buildUtiltsErrSegments({
             sourceMessage: params.sourceMessage,

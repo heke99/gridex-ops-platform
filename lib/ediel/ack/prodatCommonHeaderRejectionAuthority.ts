@@ -12,6 +12,10 @@ export type ProdatCommonHeaderRejectionEvidence=Readonly<{
  sourceMessageId:string;sourceHash:string;sourceReceivedAt:string;observedAt:string;syntaxAssessmentId:string
  field202?:{fieldCode:'202';ercCode:'41'|'42';text:string}
  negativeField?:{fieldCode:'202'|'311'|'223';ercCode:'41'|'42';text:string}
+ /** Field 223: every rejected installation, in the order of the original. The first one is also `negativeField`. */
+ negativeObjects?:readonly ProdatCommonHeaderRejectionField[]
+ /** The other installations of the same message: not answered, given to a person. */
+ openObjects?:readonly {lineIndex:number}[]
  replyApplicationReference?:string|null
  applicationReferenceCorrection?:Readonly<{sourceEdition:string;sourceSha256:string;tableIndex:105;page:120;fieldCode:'311';
   originalApplicationReference:null;expectedApplicationReference:'23-DDQ-PRODAT';processEdition:string;canonicalProjection:Record<string,unknown>;
@@ -26,6 +30,16 @@ export function commonHeaderRejectionField(e:ProdatCommonHeaderRejectionEvidence
  if(!field||!['202','311','223'].includes(field.fieldCode)||!['41','42'].includes(field.ercCode)||!field.text
   ||e.field202&&JSON.stringify(e.field202)!==JSON.stringify(field))return null
  return field
+}
+export type ProdatCommonHeaderRejectionField={fieldCode:string;ercCode:string;text:string;ownOccurrence?:{objectId:string;lineItemReference:string}}
+/** Every fault the evidence states: one, or one per rejected installation for field 223. Empty when it states none. */
+export function commonHeaderRejectionFields(e:ProdatCommonHeaderRejectionEvidence):readonly ProdatCommonHeaderRejectionField[]{
+ const first=commonHeaderRejectionField(e)
+ if(!first)return []
+ if(!e.negativeObjects)return [first]
+ const [own]=e.negativeObjects
+ return own&&own.fieldCode===first.fieldCode&&own.ercCode===first.ercCode&&own.text===first.text&&e.negativeObjects.every(row=>row.fieldCode==='223'
+  &&['41','42'].includes(row.ercCode)&&row.text&&row.ownOccurrence?.objectId&&row.ownOccurrence.lineItemReference)?e.negativeObjects:[]
 }
 /** Only the frozen private source READ can qualify the P page120 field311
  * exception. The original APP stays physically absent. Ordinary replies copy it. */

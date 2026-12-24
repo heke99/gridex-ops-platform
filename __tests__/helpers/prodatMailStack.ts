@@ -6,6 +6,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { characteristic, line, qty, raw, type Parts } from '../fixtures/prodat-register'
 import { inboundProdatKinds } from '../fixtures/prodat-inbound-intake-wires'
 import { applyForwardMigration, isCaptured } from './forwardMigration'
+import { insertMigrationReferenceRows } from './migrationReferenceRows'
 import { guideOrderedFixtureBody } from './prodatGuideOrderedFixture'
 import { clientB as esco, MAILBOX, NETWORK, OPS_ADDRESS, ownPoint, quietly, startSupplyReceptionStack, type Company } from './supplyReceptionStack'
 
@@ -20,6 +21,8 @@ export async function startProdatMailStack(migrations: readonly string[]): Promi
     else await applyForwardMigration(db, SUPPLY)
     for (const name of migrations) await applyForwardMigration(db, name)
   }).then(async db => {
+    // Den skyddade negativa mottagningen läser den frysta anvisningen.
+    await insertMigrationReferenceRows(db, ['gridex_ediel_common_header.source_editions', 'gridex_ediel_header_negative_birth.guide_extensions'])
     for (const kind of inboundProdatKinds.filter(item => !(item.code === 'Z04' && ['A', 'D'].includes(item.subtype)))) {
       await db.query(`insert into ediel_message_profiles(rule_pack_id,message_code,transaction_subtype,direction,business_process,profile_key,profile,is_enabled)
         select id,$1,$2,'inbound','synthetic','PRODAT:'||$1||':'||$2||':26.A:r3',$3::jsonb,true from ediel_rule_packs where family='PRODAT' and guide_version='26.A'`,
