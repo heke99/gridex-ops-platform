@@ -29,7 +29,7 @@ import { createInboundEdielMessage } from '@/lib/inbound-mail/inboundStatusUpdat
 
 vi.mock('server-only', () => ({}))
 // Knappens åtgärd körs på riktigt. Bara inloggningen och sidans uppdatering är ersatta.
-const signedIn = vi.hoisted(() => ({ companyId: '', userId: '', permissions: ['communication.read', 'communication.write'] }))
+const signedIn = vi.hoisted(() => ({ companyId: '', userId: '', roles: ['company_admin'], isPlatformAdmin: false, permissions: ['communication.read', 'communication.write'] }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/admin/guards', async original => ({ ...await original<Record<string, unknown>>(), requireAdminActionAccess: async () => signedIn }))
 vi.mock('@/lib/customer-notifications/notificationOrchestrator', () => ({ enqueueCustomerLifecycleNotification: async () => null }))
