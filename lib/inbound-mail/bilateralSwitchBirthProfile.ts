@@ -7,7 +7,7 @@ import {prodatRegisterFieldState} from '@/lib/ediel/prodat/prodatRegisterFields'
 import {prodatRegisterGroups,prodatRegisterRuleScopes} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import {evaluateProdatTransactionReason} from '@/lib/ediel/prodat/prodatTransactionReason'
 import {resolveCanonicalRulePack,type OriginalRulePackWitness} from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
-import {blockingRegisterProblems} from '@/lib/inbound-mail/unusedRegisterIndex'
+import {blockingRegisterProblems} from '@/lib/ediel/prodat/unusedRegisterIndex'
 
 export type BilateralSwitchBirthProfile = {
   canonical_rule_pack_id: string

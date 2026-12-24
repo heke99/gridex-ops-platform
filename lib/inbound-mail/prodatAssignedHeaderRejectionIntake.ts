@@ -5,7 +5,7 @@ import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenize
 import {validateEdifactEnvelope} from '@/lib/ediel/core/edifactValidation'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import {hasProdatSubtypeProblem} from '@/lib/ediel/prodat/prodatSubtypeProblem'
-import {rejectedOriginalSubtype} from '@/lib/inbound-mail/rejectedOriginalSubtype'
+import {rejectedOriginalSubtype} from '@/lib/ediel/prodat/rejectedOriginalSubtype'
 import {evidenceHash,isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 

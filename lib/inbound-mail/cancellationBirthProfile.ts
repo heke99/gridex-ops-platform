@@ -6,7 +6,7 @@ import { prodatRegisterFieldState } from '@/lib/ediel/prodat/prodatRegisterField
 import { prodatRegisterGroups, prodatRegisterRuleScopes } from '@/lib/ediel/prodat/prodatRegisterGroups'
 import { evaluateProdatTransactionReason } from '@/lib/ediel/prodat/prodatTransactionReason'
 import { resolveCanonicalRulePack } from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
-import { blockingRegisterProblems } from '@/lib/inbound-mail/unusedRegisterIndex'
+import { blockingRegisterProblems } from '@/lib/ediel/prodat/unusedRegisterIndex'
 
 /** Physical catalog evidence at public source birth only. Cancellation/original
  * custody, admission and business effects remain with their existing owners. */

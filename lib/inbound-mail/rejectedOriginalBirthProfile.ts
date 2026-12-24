@@ -2,7 +2,7 @@ import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
 import { resolveCanonicalRulePack } from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import type { PermissionReportingBirthProfile } from '@/lib/inbound-mail/permissionReportingBirthProfile'
-import { rejectedOriginalSubtype } from '@/lib/inbound-mail/rejectedOriginalSubtype'
+import { rejectedOriginalSubtype } from '@/lib/ediel/prodat/rejectedOriginalSubtype'
 
 /** Rule edition of an original that the ordinary rules will judge as wrong in a named field (rejectedOriginalSubtype). */
 export async function resolveRejectedOriginalBirthProfile(input: {

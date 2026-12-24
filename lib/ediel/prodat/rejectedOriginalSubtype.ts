@@ -2,7 +2,7 @@ import { segmentComposite, segmentElementCount, segmentUntrimmedRaw, tokenizeEdi
 import { validateEdifactEnvelope } from '@/lib/ediel/core/edifactValidation'
 import { prodatLaterRegistersWithWrongSequence, prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
 import { canonicalProdatProfiles } from '@/lib/ediel/rulebook/canonicalEdielFacade'
-import { isUnusedRegisterProblem } from '@/lib/inbound-mail/unusedRegisterIndex'
+import { isUnusedRegisterProblem } from '@/lib/ediel/prodat/unusedRegisterIndex'
 
 /** The one subtype that selects the rule edition of an original that the ordinary rules will judge as wrong in a named field. Without it the
  * original cannot be stored, and a message that is not stored gets neither CONTRL nor APERAK.

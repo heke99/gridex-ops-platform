@@ -7,7 +7,7 @@ import { prodatRegisterGroups, prodatRegisterRuleScopes } from '@/lib/ediel/prod
 import { evaluateProdatTransactionReason } from '@/lib/ediel/prodat/prodatTransactionReason'
 import { resolveCanonicalRulePack } from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
 import { isProdatRejectedIdentityScope } from '@/lib/ediel/prodat/prodatRejectedIdentityScope'
-import { blockingRegisterProblems } from '@/lib/inbound-mail/unusedRegisterIndex'
+import { blockingRegisterProblems } from '@/lib/ediel/prodat/unusedRegisterIndex'
 
 /** Catalog evidence only: original custody, bilateral/legal admission and
  * business effects remain with the existing reception and SQL consumers.

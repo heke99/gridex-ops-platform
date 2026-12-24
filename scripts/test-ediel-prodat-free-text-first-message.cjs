@@ -12,8 +12,6 @@ const root = path.resolve(__dirname, '..')
 // Load the actual pure header observation; its external ports remain denied.
 const headerNegativeIntake = '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
 const headerNegativeIntakeFile = path.join(root, 'lib/inbound-mail/prodatAssignedHeaderRejectionIntake.ts')
-// Pure readers of the original that the observer uses.
-const intakeReaders = ['rejectedOriginalSubtype', 'unusedRegisterIndex'].map(own => 'lib/inbound-mail/' + own)
 // The rule registry (ACK-FRIST-30MIN) reads Stockholm civil time; a pure helper without I/O.
 const pureStockholmTime = '@/lib/time/stockholm'
 const pureStockholmTimeFile = path.join(root, 'lib/time/stockholm.ts')
@@ -62,11 +60,11 @@ async function loadRuntime() {
     if (name === 'crypto' || name === 'node:crypto') return crypto
     // Only route configuration may load this pure microsecond comparator.
     const profileClock = name === '@/lib/time/instantMicros' && parent.identifier === path.join(root, 'lib/ediel/config.ts')
-    assert(name.startsWith('@/lib/ediel/') || name.startsWith('.') || name === headerNegativeIntake || intakeReaders.includes(name.slice(2)) || name === pureStockholmTime || profileClock, `Unexpected dependency: ${name}`)
+    assert(name.startsWith('@/lib/ediel/') || name.startsWith('.') || name === headerNegativeIntake || name === pureStockholmTime || profileClock, `Unexpected dependency: ${name}`)
     const base = name.startsWith('@/') ? path.join(root, name.slice(2)) : path.resolve(path.dirname(parent.identifier), name)
     const file = ['.ts', '/index.ts'].map(suffix => base + suffix).find(fs.existsSync)
     assert(file && (file.startsWith(path.join(root, 'lib/ediel/')) || file === pureStockholmTimeFile ||
-      (profileClock && file === path.join(root, 'lib/time/instantMicros.ts')) || file === headerNegativeIntakeFile || intakeReaders.some(own => file === path.join(root, own + '.ts'))), `Not a real Ediel source: ${name}`)
+      (profileClock && file === path.join(root, 'lib/time/instantMicros.ts')) || file === headerNegativeIntakeFile), `Not a real Ediel source: ${name}`)
     if (!modules.has(file)) modules.set(file, new SourceTextModule(
       stripTypeScriptTypes(fs.readFileSync(file, 'utf8'), { mode: 'transform', sourceUrl: file }),
       { context, identifier: file }))

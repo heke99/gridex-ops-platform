@@ -7,7 +7,7 @@ import { prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteris
 import { prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
 import { prodatRegisterFieldState } from '@/lib/ediel/prodat/prodatRegisterFields'
 import { evaluateProdatTransactionReason } from '@/lib/ediel/prodat/prodatTransactionReason'
-import { blockingRegisterProblems } from '@/lib/inbound-mail/unusedRegisterIndex'
+import { blockingRegisterProblems } from '@/lib/ediel/prodat/unusedRegisterIndex'
 
 export type SupplierDataBirthProfileInput = Readonly<{
   rawPayload: string | null | undefined
