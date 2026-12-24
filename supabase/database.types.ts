@@ -58950,6 +58950,30 @@ export type Database = {
         }
         Relationships: []
       }
+      ediel_wrong_recipient_erasure_settings: {
+        Row: {
+          enabled: boolean
+          id: boolean
+          reason: string | null
+          updated_at: string | null
+          updated_by: string | null
+        }
+        Insert: {
+          enabled?: boolean
+          id?: boolean
+          reason?: string | null
+          updated_at?: string | null
+          updated_by?: string | null
+        }
+        Update: {
+          enabled?: boolean
+          id?: boolean
+          reason?: string | null
+          updated_at?: string | null
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       electricity_suppliers: {
         Row: {
           actor_registry_status: string
@@ -59723,6 +59747,54 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "gridex_data_cleanup_customer_candidates_v"
             referencedColumns: ["customer_id"]
+          },
+        ]
+      }
+      energy_sharing_service_links: {
+        Row: {
+          assignment_id: string
+          case_id: string
+          company_id: string
+          created_at: string
+          created_by: string
+          id: string
+          last_attempt_at: string | null
+          last_hold: string[] | null
+        }
+        Insert: {
+          assignment_id: string
+          case_id: string
+          company_id: string
+          created_at?: string
+          created_by: string
+          id?: string
+          last_attempt_at?: string | null
+          last_hold?: string[] | null
+        }
+        Update: {
+          assignment_id?: string
+          case_id?: string
+          company_id?: string
+          created_at?: string
+          created_by?: string
+          id?: string
+          last_attempt_at?: string | null
+          last_hold?: string[] | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "energy_sharing_service_links_assignment_fkey"
+            columns: ["company_id", "assignment_id"]
+            isOneToOne: true
+            referencedRelation: "ediel_service_assignments"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "energy_sharing_service_links_case_fkey"
+            columns: ["company_id", "case_id"]
+            isOneToOne: false
+            referencedRelation: "energy_sharing_cases"
+            referencedColumns: ["company_id", "id"]
           },
         ]
       }
@@ -109456,6 +109528,15 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_confirm_wrong_recipient_mail_removed_v1: {
+        Args: {
+          p_claimed_at: string
+          p_mail: string
+          p_mailbox: string
+          p_worker: string
+        }
+        Returns: boolean
+      }
       ediel_confirmed_customer_snapshot_before_scope_fence_v1: {
         Args: {
           p_actor_user_id: string
@@ -109735,12 +109816,20 @@ export type Database = {
         Args: { p_company_id: string; p_customer_id: string }
         Returns: Json
       }
+      ediel_decide_prodat_wrong_recipient_v1: {
+        Args: { p_actor_user_id: string; p_source_message_id: string }
+        Returns: Json
+      }
       ediel_dispose_completed_parent_v1: {
         Args: {
           p_actor_user_id: string
           p_company_id: string
           p_policy_id: string
         }
+        Returns: Json
+      }
+      ediel_erase_wrong_recipient_content_v1: {
+        Args: { p_limit?: number }
         Returns: Json
       }
       ediel_execute_beneficiary_export_v1: {
@@ -110859,6 +110948,7 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_read_wrong_recipient_erasure_v1: { Args: never; Returns: Json }
       ediel_read_z06f_reading_followup_v1: {
         Args: {
           p_actor_user_id: string
@@ -111820,6 +111910,10 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_set_wrong_recipient_erasure_v1: {
+        Args: { p_actor_user_id: string; p_enabled: boolean; p_reason: string }
+        Returns: undefined
+      }
       ediel_signed_brp_declaration_scope_v1: {
         Args: {
           p_actor_user_id: string
@@ -111991,6 +112085,18 @@ export type Database = {
           p_actor_user_id: string
           p_company_id: string
           p_source_message_id: string
+        }
+        Returns: Json
+      }
+      ediel_wrong_recipient_mail_due_v1: {
+        Args: {
+          p_claimed_at: string
+          p_folder: string
+          p_known: number[]
+          p_mailbox: string
+          p_scope: string
+          p_validity: number
+          p_worker: string
         }
         Returns: Json
       }
@@ -115704,6 +115810,63 @@ export type Database = {
         }
         Returns: string
       }
+      gridex_energy_sharing_case_network_start_v1: {
+        Args: { p_case_id: string; p_company_id: string }
+        Returns: string
+      }
+      gridex_energy_sharing_direction_v1: {
+        Args: { p_case_id: string; p_company_id: string; p_day: string }
+        Returns: string
+      }
+      gridex_energy_sharing_due_requests_v1: {
+        Args: { p_environment: string; p_limit: number }
+        Returns: {
+          assignment_id: string
+          assignment_version: number
+          company_id: string
+        }[]
+      }
+      gridex_energy_sharing_link_fits_v1: {
+        Args: {
+          p_assignment: Database["public"]["Tables"]["ediel_service_assignments"]["Row"]
+          p_case: Database["public"]["Tables"]["energy_sharing_cases"]["Row"]
+        }
+        Returns: boolean
+      }
+      gridex_energy_sharing_link_overview_v1: {
+        Args: { p_company_id: string }
+        Returns: Json
+      }
+      gridex_energy_sharing_link_service_v1: {
+        Args: {
+          p_assignment_id: string
+          p_case_id: string
+          p_company_id: string
+        }
+        Returns: string
+      }
+      gridex_energy_sharing_network_start_v1: {
+        Args: { p_assignment_id: string; p_company_id: string }
+        Returns: string
+      }
+      gridex_energy_sharing_own_points_v1: {
+        Args: { p_case_id: string; p_company_id: string }
+        Returns: {
+          metering_point_id: string
+          own: boolean
+          point_type: string
+          valid_from: string
+          valid_to: string
+        }[]
+      }
+      gridex_energy_sharing_record_attempt_v1: {
+        Args: {
+          p_assignment_id: string
+          p_company_id: string
+          p_hold: string[]
+        }
+        Returns: undefined
+      }
       gridex_energy_sharing_register_v1: {
         Args: {
           p_company_id: string
@@ -115714,6 +115877,38 @@ export type Database = {
           p_sharing_start_date: string
         }
         Returns: string
+      }
+      gridex_energy_sharing_request_gate_v1: {
+        Args: { p_assignment_id: string; p_company_id: string }
+        Returns: Json
+      }
+      gridex_energy_sharing_request_state_v1: {
+        Args: { p_assignment_id: string; p_company_id: string }
+        Returns: Json
+      }
+      gridex_energy_sharing_requested_v1: {
+        Args: { p_assignment_id: string; p_company_id: string }
+        Returns: boolean
+      }
+      gridex_energy_sharing_require_send_v1: {
+        Args: { p_company_id: string; p_message_id: string }
+        Returns: undefined
+      }
+      gridex_energy_sharing_set_start_v1: {
+        Args: {
+          p_case_id: string
+          p_company_id: string
+          p_sharing_start_date: string
+        }
+        Returns: string
+      }
+      gridex_energy_sharing_start_outside_v1: {
+        Args: { p_day: string; p_network_start: string; p_start: string }
+        Returns: boolean
+      }
+      gridex_energy_sharing_start_window_v1: {
+        Args: { p_day: string; p_network_start: string; p_start: string }
+        Returns: Json
       }
       gridex_energy_sharing_transition_v1: {
         Args: {
