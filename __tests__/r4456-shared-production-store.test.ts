@@ -1,4 +1,4 @@
-// r4456: NY.66, PF.13, PB.06, GD3, GD5, GD6, SV.10
+// r4456: NY.66, PF.13, PB.06, GD3, GD4, NY.61, GD5, GD6, SV.10
 import { MANDATE_STEPS } from '@/lib/production/companySettings'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
@@ -30,7 +30,10 @@ beforeAll(async () => {
   }
   for (const migration of ['20261229000000_ediel_production_direction_and_consumption_link','20261229100000_ediel_production_company_settings','20261229400000_ediel_customer_vat_status','20270120000004_production_brp_gaps','20270120000005_production_brp_read_only','20270120390000_production_compensation','20270120390001_production_term_notice','20270120390002_production_term_selection','20270120390003_production_daily_mandate','20270120390004_production_vat_delivery_order','20270120390005_production_daily_registration',
     '20270120400000_production_self_billing_agreement','20270120400001_production_self_billing_documents','20270120400003_self_billing_response','20270120400004_self_billing_card',
-    '20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient','20270120409999_energy_sharing_pair_reviews','20270120410000_production_shared_intervals','20270120410001_production_concurrent_sharing','20270120410002_sharing_review_reason']) await applyForwardMigration(db, migration)
+    '20270120400005_self_billing_vat_limit','20270120400006_self_billing_corrections','20270120400007_self_billing_correction_target',
+    '20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient','20270120409999_energy_sharing_pair_reviews','20270120410000_production_shared_intervals','20270120410001_production_concurrent_sharing','20270120410002_sharing_review_reason',
+    '20270120410003_energy_sharing_end_date','20270120410004_energy_sharing_external_supplier',
+    '20270120410005_sharing_day_scope','20270120410006_sharing_delta']) await applyForwardMigration(db, migration)
   await db.exec('set session_replication_role=replica')
   for (const n of [1,2,3]) {
     const company = id(n), customer = id(n+20), site = id(n+30), point = id(n+40), supply = id(n+50)
@@ -99,9 +102,9 @@ async function sharing(brp=true) {
      ('${id(88)}','${id(1)}','${id(87)}','${input}','inmatning',1,'2027-01-01','${id(11)}'),
      ('${id(89)}','${id(1)}','${id(87)}','${output}','uttag',0.5,'2027-01-01','${id(11)}')`)
 }
-async function review(notice=87,source=88,target=89,fraction='0.50') {
+async function review(notice=87,source=88,target:number|string=89,fraction='0.50') {
   await db.exec(`set local request.jwt.claims='{"sub":"${id(11)}","role":"authenticated"}'; set local role authenticated`)
-  await value('select public.gridex_record_energy_sharing_pair_v1($1,$2,$3,$4,$5)',[id(1),id(notice),id(source),id(target),JSON.stringify({
+  await value('select public.gridex_record_energy_sharing_pair_v1($1,$2,$3,$4,$5)',[id(1),id(notice),id(source),typeof target==='string'?target:id(target),JSON.stringify({
     share:fraction, validFrom:'2027-01-01',validTo:null,requestDay:'2027-01-01',networkStart:'2026-01-01',
     decisionReason:'Kontrollerat mot anmälan',evidenceReference:'Granskat prov',checks:{GD1:true,GD2:true,GD3:true,GD4:true,GD5:true,GD6:true},revoked:false,
   })])
@@ -319,4 +322,67 @@ it('keeps unregistered own production on hold even with approved sharing',async(
   const [uncovered]=await read()
   expect(uncovered.agentCoverage).toEqual({'2027-01-01':null})
   expect((await save(uncovered)).holds).toMatchObject([{code:'mandate_missing',day:'2027-01-01'}])
+})
+
+it('GD4 keeps the last reviewed sharing day and removes the deduction only after it, including on correction',async()=>{
+  await seed(`update public.customer_supply_periods set end_date='2027-01-02' where id='${id(51)}';
+    insert into public.normalized_metering_values(company_id,customer_id,site_id,metering_point_id,supply_period_id,
+      period_start,period_end,quantity_kwh,source_type,source_message_id,source_metering_value_id,billing_status,
+      billing_gate_status,product_code,source_transaction_reference,direction)
+    select '${id(1)}','${id(21)}','${id(31)}','${id(41)}','${id(51)}',t,t+interval '15 minutes',1.25,
+      'ediel_utilts','${id(61)}',gen_random_uuid(),'billable','eligible','8716867000030',t::text,'production'
+    from generate_series('2027-01-02 00:00+01'::timestamptz,'2027-01-02 23:45+01',interval '15 minutes') t`)
+  await sharing()
+  await review()
+  const [before] = await read()
+  expect(calculateStatement(before).amountSekExVat).toBe(60)
+  const original = await save(before)
+  await db.exec(`set local request.jwt.claims='{"sub":"${id(11)}","role":"authenticated"}'; set local role authenticated`)
+  await value("select public.gridex_energy_sharing_end_v1($1,$2,'2027-01-01','Bekräftat avslut')",[id(1),id(87)])
+  await db.exec('reset role')
+  const [after] = await read()
+  expect(after.intervals[95]).toMatchObject({sharing:{caseId:id(87),share:'0.5'}})
+  expect(after.intervals[96]).not.toHaveProperty('sharing')
+  expect(calculateStatement(after)).toMatchObject({amountSekExVat:90,lines:[{kwh:'180',sharedKwh:'60',totalKwh:'240'}]})
+  expect(await save(after)).toMatchObject({supersedesId:original.id})
+  expect(await value("select gridex_production_settings.sharing_day_v1($1,$2,'2027-02-01','[]')",[id(1),id(41)])).toBeNull()
+})
+
+async function externalSharing() {
+  await sharing()
+  await seed(`delete from public.energy_sharing_case_points where id='${id(89)}'`)
+  await db.exec(`set local request.jwt.claims='{"sub":"${id(11)}","role":"authenticated"}'; set local role authenticated`)
+  const externalPoint = await value<string>("select public.gridex_energy_sharing_add_external_v1($1,$2,$3,0.5,'2027-01-01',null,$4)",
+    [id(1),id(87),'735999000000000022','Bekräftat av mottagarens elhandlare'])
+  await db.exec('reset role')
+  await review(87,88,externalPoint)
+  await value('select public.ediel_register_customer_vat_status_v1($1,$2,$3,$4)',[id(1),id(11),id(21),JSON.stringify({status:'exempt',validFrom:'2027-01-01',registeredForOtherBusiness:false,statedBy:'Kund',statedAt:'2026-01-01'})])
+  return externalPoint
+}
+
+it('NY.61 GD4 deducts a verified external share without fabricating a withdrawal quantity',async()=>{
+  const externalPoint = await externalSharing()
+  const [basis] = await read()
+  expect(basis.intervals[0].sharing).toMatchObject({share:'0.5',outputs:[{external:true,share:'0.5',pointId:externalPoint,reviewId:expect.any(String)}]})
+  expect(JSON.stringify(basis)).not.toContain('735999000000000022')
+  const result = calculateStatement(basis)
+  expect(result).toMatchObject({amountSekExVat:30,lines:[{kwh:'60',sharedKwh:'60',totalKwh:'120'}]})
+  expect(result.lines[0]).not.toHaveProperty('unusedSharedKwh')
+  expect(await save(basis)).toMatchObject({invoiceable:true})
+  const reversal = await value<{lines:unknown[]}>('select gridex_production_settings.self_billing_delta_v1($1,null)',[JSON.stringify(result)])
+  expect(reversal).not.toHaveProperty('unusedSharedKwh')
+  expect(reversal.lines[0]).not.toHaveProperty('unusedSharedKwh')
+  const wrong = structuredClone(result)
+  Object.assign(wrong.lines[0],{unusedSharedKwh:'0'})
+  await expect(save(basis,1,wrong)).rejects.toThrow(/result_invalid/)
+})
+it('NY.61 GD4 requires a measured withdrawal to reimburse unused energy',async()=>{
+  await externalSharing()
+  const prior = calculateStatement((await read())[0])
+  await db.query("insert into gridex_production_settings.term_versions(company_id,kind,valid_from,price_model,created_by) values ($1,'receipt_terms','2027-01-01',$2,$3)",
+    [id(1),JSON.stringify({...fixed,sharedUnusedCompensated:true}),id(11)])
+  const [basis] = await read()
+  expect(await save(basis)).toMatchObject({invoiceable:false,holds:[{code:'sharing_review'}]})
+  Object.assign(prior.lines[0],{modelId:basis.models.at(-1)?.id})
+  await expect(save(basis,1,prior)).rejects.toThrow(/result_invalid/)
 })

@@ -77,7 +77,7 @@ export function calculateCompensation(input: CompensationInput): CompensationRes
     if (known !== undefined && subtractInvoiceDecimals(invoiceDecimal(known), invoiceDecimal(price.orePerKwh)).numerator !== BigInt(0)) return refused({ code: 'spot_price_conflict', at: price.start })
     spot.set(at, price.orePerKwh)
   }
-  type Part = { day: string; lastDay: string; model: CompensationInput['models'][number]; status: CustomerVatStatus | null; kwh: ExactInvoiceDecimal; ore: ExactInvoiceDecimal; shared: ExactInvoiceDecimal; unused: ExactInvoiceDecimal; hasSharing: boolean }
+  type Part = { day: string; lastDay: string; model: CompensationInput['models'][number]; status: CustomerVatStatus | null; kwh: ExactInvoiceDecimal; ore: ExactInvoiceDecimal; shared: ExactInvoiceDecimal; unused: ExactInvoiceDecimal | null; hasSharing: boolean }
   const parts: Part[] = []
   const intervals = [...input.intervals].sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
   let expected: number | null = null
@@ -116,9 +116,9 @@ export function calculateCompensation(input: CompensationInput): CompensationRes
       if (split) {
         last.hasSharing = true
         last.shared = addInvoiceDecimals(last.shared,split.shared)
-        last.unused = addInvoiceDecimals(last.unused,split.unused)
+        last.unused = last.unused && split.unused && addInvoiceDecimals(last.unused,split.unused)
       }
-    } else parts.push({ day,lastDay,model,status,kwh,ore,shared:split?.shared ?? zero,unused:split?.unused ?? zero,hasSharing:!!split })
+    } else parts.push({ day,lastDay,model,status,kwh,ore,shared:split?.shared ?? zero,unused:split ? split.unused : zero,hasSharing:!!split })
   }
   if (expected === null || stockholmDateForInstant(new Date(expected - 1)) !== input.lastDay || stockholmDateForInstant(new Date(expected)) === input.lastDay)
     return refused({ code: 'values_incomplete', at: expected === null ? input.firstDay : new Date(expected).toISOString() })
@@ -139,7 +139,7 @@ export function calculateCompensation(input: CompensationInput): CompensationRes
     return {
       firstDay: part.day, lastDay: part.lastDay, kwh: kwhText(part.kwh), modelId: part.model.id, modelName: part.model.model.name,
       ...(invoiceDecimal(part.model.model.adjustmentOrePerKwh).numerator === BigInt(0) ? {} : { adjustmentOrePerKwh: part.model.model.adjustmentOrePerKwh }),
-      ...(part.hasSharing ? { totalKwh:kwhText(addInvoiceDecimals(part.kwh,part.shared)), sharedKwh:kwhText(part.shared), unusedSharedKwh:kwhText(part.unused) } : {}),
+      ...(part.hasSharing ? { totalKwh:kwhText(addInvoiceDecimals(part.kwh,part.shared)), sharedKwh:kwhText(part.shared), ...(part.unused && {unusedSharedKwh:kwhText(part.unused)}) } : {}),
       averageOrePerKwh: part.kwh.numerator === BigInt(0) ? null : decimalText(divideInvoiceDecimals(part.ore, part.kwh), 4),
       amountSekExVat: sek(amount), vatStatus: kind, vatPercent, vatSek: vat === null ? null : sek(vat), vatText: kind === 'exempt' ? VAT_EXEMPTION_TEXT : null,
     }

@@ -1,7 +1,7 @@
 import { formatAdminDateTime } from '@/lib/ui/format'
 import { savePairReview } from './pair-review-actions'
 
-type Point = { id:string; metering_point_id:string; point_type:string; valid_from:string; valid_to:string|null }
+type Point = { id:string; metering_point_id:string; point_type:string; external_supplier?:boolean; valid_from:string; valid_to:string|null }
 export type Review = {
   caseId:string; reviewId:string; inputPointId:string; outputPointId:string; share:string|null
   decisionReason:string|null; decidedAt:string; decidedBy:string
@@ -13,7 +13,7 @@ const checkLabels = [
   'Punkterna ligger i samma elområde. Jag har kontrollerat leveransavtal, balansansvar och skälen till eventuella skillnader i villkor.',
   'Berörda leverantörer har fått de anmälningar som krävs för den aktuella perioden.',
   'Anmälan är komplett och styrker punkterna och den angivna andelen.',
-  'Jag har kontrollerat att det finns underlag för avdrag per kvart och att mätvärdena gäller samma kvart.',
+  'Jag har kontrollerat underlaget för varje kvart och att de mätvärden som behövs gäller samma kvart.',
 ]
 const field = 'block rounded border px-2 py-1'
 function Scope({companyId,caseId}:{companyId:string;caseId:string}) {
@@ -26,7 +26,7 @@ export function PairReview({companyId,caseId,points,reviews}:{companyId:string;c
   function selectPoint(label:string,name:string,options:Point[]) {
     return <label>{label}<select name={name} required defaultValue="" className={field}>
       <option disabled value="">Välj registrerad punkt</option>
-      {options.map(p=><option key={p.id} value={p.id}>{p.metering_point_id} · {p.valid_from} – {p.valid_to ?? 'tills vidare'}</option>)}
+      {options.map(p=><option key={p.id} value={p.id}>{p.metering_point_id}{p.external_supplier ? ' · annan elhandlare' : ''} · {p.valid_from} – {p.valid_to ?? 'tills vidare'}</option>)}
     </select></label>
   }
   return <details className="space-y-3 rounded border p-3 text-sm">
@@ -50,6 +50,7 @@ export function PairReview({companyId,caseId,points,reviews}:{companyId:string;c
         </form>
       </>}
     </div>)}
+    {outputs.some(p=>p.external_supplier) && <p>När mottagaren har en annan elhandlare dras den anmälda andelen av från inmatningen. Om avtalet ger ersättning för oanvänd delad el behöver en handläggare kontrollera saknade uttagsvärden.</p>}
     <p>Om flera anmälningar tillsammans överstiger uttaget i en kvart stoppas underlaget. Kontrollera alla berörda andelar och dokumentera beslutet.</p>
     <p>Hämta andelen direkt från anmälan. Begär komplettering om andelen saknas. En ny prövning ersätter hela den tidigare prövningen för samma punktpar.</p>
     <form action={savePairReview} className="space-y-3">

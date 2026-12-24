@@ -4,7 +4,8 @@ import {
 
 export type QuarterSharing = {
   caseId: string; share: string; hold: string | null
-  outputs: Array<{ reviewId: string; pointId: string; share: string; kwh: string; valueId: string; sourceMessageId?: string }>
+  outputs: Array<{ external: true; reviewId: string; pointId: string; share: string; kwh?: never; valueId?: never; sourceMessageId?: never } |
+    { external?: false; reviewId: string; pointId: string; share: string; kwh: string; valueId: string; sourceMessageId?: string }>
 }
 
 const zero = invoiceDecimal(0)
@@ -17,26 +18,33 @@ const validShare = (v:unknown): v is string => quantity(v) && /^([01](\.\d{1,6})
 export function sharedQuarter(measured: ExactInvoiceDecimal, input: QuarterSharing | {hold:string}, compensateUnused:boolean) {
   if (!input || input.hold !== null || !('caseId' in input) || !present(input.caseId) || !validShare(input.share) ||
       !Array.isArray(input.outputs) || !input.outputs.length) return null
+  let external = false
   let sum = zero, deducted = zero
   const points = new Set<string>(), values = new Set<string>(), reviews = new Set<string>()
   const deductions = []
   for (const out of input.outputs) {
-    if (!present(out?.pointId) || !present(out.valueId) || !present(out.reviewId) ||
-        points.has(out.pointId) || values.has(out.valueId) || reviews.has(out.reviewId) ||
-        !validShare(out.share) || !quantity(out.kwh)) return null
+    if (!present(out?.pointId) || !present(out.reviewId) || points.has(out.pointId) ||
+        reviews.has(out.reviewId) || !validShare(out.share)) return null
     points.add(out.pointId)
-    values.add(out.valueId)
     reviews.add(out.reviewId)
-    const share = invoiceDecimal(out.share), consumption = invoiceDecimal(out.kwh)
+    const share = invoiceDecimal(out.share)
+    sum = addInvoiceDecimals(sum,share)
+    if (out.external === true) {
+      if (compensateUnused || 'kwh' in out || 'valueId' in out || 'sourceMessageId' in out) return null
+      external = true
+      continue
+    }
+    if (!present(out.valueId) || values.has(out.valueId) || !quantity(out.kwh)) return null
+    values.add(out.valueId)
+    const consumption = invoiceDecimal(out.kwh)
     const allocated = multiplyInvoiceDecimals(measured,share)
     const used = subtractInvoiceDecimals(allocated,consumption).numerator > BigInt(0) ? consumption : allocated
-    sum = addInvoiceDecimals(sum,share)
     deducted = addInvoiceDecimals(deducted,used)
     deductions.push({pointId:out.pointId,valueId:out.valueId,kwh:used})
   }
   if (subtractInvoiceDecimals(sum,invoiceDecimal(input.share)).numerator !== BigInt(0)) return null
   const allocated = multiplyInvoiceDecimals(measured,sum)
-  const unused = subtractInvoiceDecimals(allocated,deducted)
+  const unused = external ? null : subtractInvoiceDecimals(allocated,deducted)
   const shared = compensateUnused ? deducted : allocated
   return { deductions, unused, shared, purchased:subtractInvoiceDecimals(measured,shared) }
 }

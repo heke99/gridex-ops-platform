@@ -1,11 +1,11 @@
-// r4456: NY.66, PF.13, PB.06, GD3, GD5, GD6
+// r4456: NY.66, PF.13, PB.06, GD3, NY.61, GD4, GD5, GD6
 import { expect, it } from 'vitest'
 import { calculateCompensation, type CompensationInput } from '@/lib/production/compensation'
 import { productionPriceModelSchema } from '@/lib/production/priceModel'
 import type { QuarterSharing } from '@/lib/production/sharedProduction'
 
-function part(share: string, kwh: string, id='out'): QuarterSharing {
-  return { caseId:'case', share, hold:null, outputs:[{pointId:id,reviewId:'review',valueId:'value',share,kwh}] }
+function part(share: string, kwh: string, id='out') {
+  return { caseId:'case', share, hold:null as string | null, outputs:[{pointId:id,reviewId:'review',valueId:'value',share,kwh}] }
 }
 function period(values: [string, QuarterSharing?][], compensateUnused=false, day='2027-01-02') {
   const at = (n:number) => new Date(Date.parse(day+'T00:00:00+01:00')+900000*n).toISOString()
@@ -107,4 +107,25 @@ it('pekar ut den dag som saknar verifierad andel',()=>{
     ...value,start:shift(value.start),end:shift(value.end),sharing:{hold:'sharing_review'},
   }))]
   expect(calculateCompensation(data).holds).toEqual([{code:'sharing_review',day:'2027-01-03'}])
+})
+
+it('drar av anmäld andel för annan elhandlare utan att ange okänd förbrukning',()=>{
+  const external:QuarterSharing = {caseId:'case',hold:null,share:'0.3',
+    outputs:[{external:true,share:'0.3',reviewId:'r',pointId:'ext'}]}
+  for(const rows of [[external,part('0.5','2')],[part('0.5','2'),external]]) {
+    const data=rows.map(s=>['10',s] as [string,QuarterSharing])
+    const result=calculateCompensation(period(data))
+    expect(result).toMatchObject({invoiceable:true,amountSekIncVat:6,lines:[{kwh:'12',totalKwh:'20',sharedKwh:'8'}]})
+    expect(result.lines[0]).not.toHaveProperty('unusedSharedKwh')
+    expect(calculateCompensation(period(data,true))).toMatchObject({invoiceable:false,holds:[{code:'sharing_review'}]})
+  }
+})
+
+it('kräver prövning, unika mottagare och entydigt underlag även för externa par',()=>{
+  const out={external:true as const,share:'0.25',reviewId:'r',pointId:'ext'}
+  for(const other of [{...out,pointId:'p'},{...out,reviewId:'r2'},{...out,pointId:'p',reviewId:''},
+      {...out,pointId:'p',reviewId:'r2',kwh:'1'}]) {
+    const share={caseId:'case',hold:null,share:'0.5',outputs:[out,other]}
+    expect(calculateCompensation(period([['10',share as QuarterSharing]]))).toMatchObject({invoiceable:false,holds:[{code:'sharing_review'}]})
+  }
 })
