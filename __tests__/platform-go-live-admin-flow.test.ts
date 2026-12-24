@@ -21,7 +21,8 @@ describe('platform go-live admin flow', () => {
 
   it('keeps production mutation actions actor-bound and readiness-gated', () => {
     expect(actorActions).toContain('getCompanyProductionReadiness(companyId, { checkedBy: admin.userId, persist: true })')
-    expect(actorActions).toContain("confirmation !== 'ACTIVATE PRODUCTION'")
+    // Drift sätts bara från driftsidan (1.16e).
+    expect(actorActions).not.toMatch(/targetState: 'live'|activateLive/)
     expect(actorActions).toContain('readiness.blockingIssues.length > 0')
   })
 

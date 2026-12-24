@@ -6,12 +6,7 @@ import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
-import {
-  REQUIRED_PRODUCTION_EVIDENCE,
-  recordEdielCertificationEvidence,
-  type EdielCertificationEvidenceType,
-} from '@/lib/ediel/certificationEvidence'
-import { recordLimitedPilotEvidence } from '@/lib/ediel/capabilityGates'
+import { PLATFORM_EVIDENCE, registerPlatformEvidence, type PlatformEvidenceType } from '@/lib/ediel/certificationEvidence'
 import {
   provisionTenantWebsiteIntegration,
   TenantWebsiteProvisioningError,
@@ -61,103 +56,60 @@ function finish(companyId: string, status: 'prepared' | 'blocked' | 'error', mes
   throw new Error('redirect_failed')
 }
 
-export async function saveCertificationEvidenceAction(formData: FormData) {
+/** Registrerar eller återkallar TGT eller RESTORE_REPLAY för hela plattformen. Övriga bevis läser eller mäter systemet självt. */
+export async function savePlatformEvidenceAction(formData: FormData) {
   const admin = await requirePlatformAdminActionAccess()
   const companyId = text(formData, 'company_id')
-  const evidenceType = text(formData, 'evidence_type').toUpperCase() as EdielCertificationEvidenceType
-  const status = text(formData, 'evidence_status') || 'passed'
-  const externalReference = text(formData, 'external_reference')
-  const evidenceDocumentReference = text(formData, 'evidence_document_reference')
-  const pilot = evidenceType === 'LIMITED_PILOT'
-  const reason = text(formData, 'reason')
+  const evidenceType = text(formData, 'evidence_type').toUpperCase() as PlatformEvidenceType
+  const decision = text(formData, 'evidence_status') === 'revoked' ? 'revoked' : 'approved'
+  const externalReference = text(formData, 'external_reference') || null
+  const documentReference = text(formData, 'evidence_document_reference') || null
+  const reason = text(formData, 'reason') || null
 
   if (!companyId) throw new Error('Bolag saknas.')
-  if (!REQUIRED_PRODUCTION_EVIDENCE.includes(evidenceType)) throw new Error('Ogiltig evidenstyp.')
-  if (!['pending', 'passed', 'failed', 'revoked'].includes(status)) throw new Error('Ogiltig evidensstatus.')
+  if (!PLATFORM_EVIDENCE.includes(evidenceType)) throw new Error('Bara TGT och RESTORE_REPLAY registreras för hand.')
+  if (text(formData, 'confirmation') !== 'APPROVE EVIDENCE') finish(companyId, 'error', 'Skriv APPROVE EVIDENCE för att bekräfta. Beviset gäller alla bolag.')
+  if (decision === 'approved' && (!externalReference || !documentReference)) finish(companyId, 'error', 'Beviset kräver en extern referens och en dokumentreferens.')
+  if (decision === 'revoked' && !reason) finish(companyId, 'error', 'Skriv varför beviset återkallas.')
 
-  if (status === 'passed') {
-    if (text(formData, 'confirmation') !== 'APPROVE EVIDENCE') {
-      finish(companyId, 'error', 'Skriv APPROVE EVIDENCE för att attestera ett externt production-bevis.')
-    }
-    if (!externalReference || !evidenceDocumentReference) {
-      finish(companyId, 'error', 'Godkänd evidens kräver extern referens och dokument- eller bevisreferens.')
-    }
-  } else if (!reason) {
-    finish(companyId, 'error', 'Orsak krävs när evidensen inte markeras godkänd.')
-  }
-
-  let testedAt: string | null
-  let validUntil: string | null
+  let testedAt: string | null = null
+  let validUntil: string | null = null
   try {
-    testedAt = pilot ? null : evidenceInstant(formData, 'tested_at', 'tested_offset')
-    validUntil = evidenceInstant(formData, 'valid_until', 'valid_until_offset')
+    if (decision === 'approved') {
+      testedAt = evidenceInstant(formData, 'tested_at', 'tested_offset')
+      validUntil = evidenceInstant(formData, 'valid_until', 'valid_until_offset')
+    }
   } catch {
     finish(companyId, 'error', 'Kontrollera datum och svensk tid. Välj sommartid eller vintertid för klockslag som inträffar två gånger.')
   }
-  if (!pilot && status === 'passed' && !testedAt) finish(companyId, 'error', 'Testdatum krävs för godkänd evidens.')
-
-  if (pilot) {
-    // Pilotbeviset har en skrivare och bevisas av ett verkligt sänt
-    // produktionsmeddelande i bolaget (rättningsplanen steg 4).
-    if (status !== 'passed') finish(companyId, 'error', 'Pilotbeviset kan bara registreras som godkänt via pilotskrivaren.')
-    const messageId = text(formData, 'pilot_message_id')
-    if (!messageId) finish(companyId, 'error', 'Pilotbeviset kräver id för ett sänt produktionsmeddelande.')
-    const evidenceId = await recordLimitedPilotEvidence({
-      companyId, messageId, actorUserId: admin.userId, externalReference, evidenceDocumentReference,
-      validUntil,
-    })
-    await logAdminActionAndUsage({
-      companyId,
-      actorUserId: admin.userId,
-      action: 'certification_evidence.passed',
-      label: 'Production-evidens LIMITED_PILOT: passed',
-      entityType: 'ediel_certification_evidence',
-      entityId: String(evidenceId),
-      source: 'platform_go_live_superadmin',
-      metadata: { evidence_type: evidenceType, pilot_message_id: messageId, external_reference: externalReference, valid_until: validUntil },
-    })
-    revalidatePath(returnPath(companyId))
-    finish(companyId, 'prepared', 'LIMITED_PILOT sparades via pilotskrivaren.')
+  if (decision === 'approved') {
+    if (!testedAt) finish(companyId, 'error', 'Testdatum krävs.')
+    if (Date.parse(testedAt) > Date.now()) finish(companyId, 'error', 'Testdatumet får inte ligga i framtiden.')
+    if (validUntil && Date.parse(validUntil) <= Date.now()) finish(companyId, 'error', 'Beviset har redan gått ut.')
   }
 
-  const row = await recordEdielCertificationEvidence({
-    companyId,
-    evidenceType,
-    status: status as 'pending' | 'passed' | 'failed' | 'revoked',
-    externalReference: externalReference || null,
-    evidenceDocumentReference: evidenceDocumentReference || null,
-    testedAt,
-    validUntil,
-    approvedBy: status === 'passed' ? admin.userId : null,
-    metadata: {
-      source: 'platform_go_live_superadmin',
-      reason: reason || null,
-      actor_email: admin.email ?? null,
-    },
-  })
+  let evidenceId: string
+  try {
+    evidenceId = await registerPlatformEvidence({ actorUserId: admin.userId, type: evidenceType, decision, externalReference, documentReference, testedAt, validUntil, reason })
+  } catch (error) {
+    if (String((error as { message?: unknown } | null)?.message ?? '').includes('platform_evidence_forbidden')) finish(companyId, 'blocked', 'Bara en superadmin får godkänna plattformens bevis. Inget ändrades.')
+    throw error
+  }
 
-  const entityId = String((row as { id?: unknown }).id ?? '').trim()
-  if (!entityId) throw new Error('certification_evidence_id_missing')
-
+  // Beviset gäller plattformen. Därför står inget bolag i loggen.
   await logAdminActionAndUsage({
-    companyId,
+    companyId: null,
     actorUserId: admin.userId,
-    action: `certification_evidence.${status}`,
-    label: `Production-evidens ${evidenceType}: ${status}`,
-    entityType: 'ediel_certification_evidence',
-    entityId,
+    action: `platform_evidence.${decision}`,
+    label: `Plattformsbevis ${evidenceType}: ${decision}`,
+    entityType: 'ediel_platform_evidence',
+    entityId: evidenceId,
     source: 'platform_go_live_superadmin',
-    metadata: {
-      evidence_type: evidenceType,
-      external_reference: externalReference || null,
-      evidence_document_reference: evidenceDocumentReference || null,
-      tested_at: testedAt,
-      valid_until: validUntil,
-    },
+    metadata: { evidence_type: evidenceType, external_reference: externalReference, evidence_document_reference: documentReference, tested_at: testedAt, valid_until: validUntil, reason },
   })
 
-  revalidatePath(returnPath(companyId))
-  finish(companyId, 'prepared', `${evidenceType} sparades som ${status}. Readiness räknas om på sidan.`)
+  revalidatePath('/admin/platform/go-live', 'layout')
+  finish(companyId, 'prepared', decision === 'approved' ? `${evidenceType} är godkänt för hela plattformen.` : `${evidenceType} är återkallat för hela plattformen.`)
 }
 
 export async function verifyTenantWebsiteGoLiveAction(formData: FormData) {

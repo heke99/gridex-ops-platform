@@ -1,10 +1,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import {
-  activateLiveEdielAction,
   approveFirstLiveSendAction,
   pauseProductionEdielAction,
-  resumeProductionEdielAction,
   runProductionDryRunAction,
   runProductionReadinessAction,
 } from "@/app/admin/platform/actor-testing/actions";
@@ -13,6 +11,8 @@ import type {
   ProductionReadinessResult,
   ProductionReadinessStatus,
 } from "@/lib/ediel/productionReadiness";
+import { ProductionChoiceFields } from "@/components/admin/go-live/ProductionApprovalPanel";
+import type { ProductionActivationOptions } from "@/lib/ediel/productionActivation";
 
 function formatDate(value: string | null | undefined) {
   if (!value) return "–";
@@ -99,21 +99,14 @@ export function ProductionReadinessPanel({
   readiness,
   returnPath,
   canManageProduction,
+  activationOptions,
 }: {
   readiness: ProductionReadinessResult;
+  activationOptions: ProductionActivationOptions | null;
   returnPath: string;
   canManageProduction: boolean;
 }) {
   const s = readiness.summary;
-  const dryRunOk = ["allowed", "warning"].includes(
-    readiness.latestDryRun.status ?? "",
-  );
-  const canActivate =
-    canManageProduction &&
-    readiness.blockingIssues.length === 0 &&
-    dryRunOk &&
-    readiness.status !== "live";
-  const canResume = canManageProduction && readiness.status === "paused";
   const canPause =
     canManageProduction && (readiness.status === "live" || s.productionEnabled);
 
@@ -372,19 +365,12 @@ export function ProductionReadinessPanel({
               Kör production dry run
             </h4>
             <p className="mt-2 text-sm leading-6 text-emerald-800">
-              Kontrollerar ett sparat produktionsmeddelandes juridiska aktör,
-              roll, kapabilitet och aktuella bevis. Inget meddelande skickas.
+              Prövar roll, meddelandetyp, kod och rutt mot aktörstestet och
+              bolagets uppgifter. Inget skickas.
             </p>
-            <label className="mt-3 block text-sm font-semibold text-emerald-950">
-              Sparat produktionsmeddelande
-              <input aria-label="Sparat produktionsmeddelande"
-                name="message_id"
-                required
-                placeholder="Meddelandets UUID"
-                autoComplete="off"
-                className="mt-1 w-full rounded-lg border border-emerald-300 bg-white px-3 py-2 font-normal text-slate-950"
-              />
-            </label>
+            <div className="mt-3">
+              <ProductionChoiceFields options={activationOptions} />
+            </div>
             <button
               disabled={!canManageProduction}
               className="mt-4 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-400"
@@ -424,40 +410,6 @@ export function ProductionReadinessPanel({
           </form>
 
           <form
-            action={activateLiveEdielAction}
-            className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4"
-          >
-            <input
-              type="hidden"
-              name="company_id"
-              value={readiness.companyId}
-            />
-            <input type="hidden" name="redirect_to" value={returnPath} />
-            <h4 className="font-semibold text-emerald-950">
-              Aktivera production
-            </h4>
-            <p className="mt-2 text-sm leading-6 text-emerald-800">
-              Låser upp production-send när readiness saknar blockerare och
-              senaste dry run är godkänd.
-            </p>
-            <input aria-label="Skriv ACTIVATE PRODUCTION för att bekräfta"
-              name="confirmation"
-              placeholder="ACTIVATE PRODUCTION"
-              className="mt-3 w-full rounded-xl border border-emerald-300 bg-white px-3 py-2 text-sm"
-            />
-            <button
-              disabled={!canActivate}
-              className="mt-3 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-400"
-            >
-              {canActivate
-                ? "Aktivera production"
-                : dryRunOk
-                  ? "Aktivering blockerad"
-                  : "Kör dry run först"}
-            </button>
-          </form>
-
-          <form
             action={pauseProductionEdielAction}
             className="rounded-2xl border border-red-200 bg-red-50 p-4"
           >
@@ -475,7 +427,7 @@ export function ProductionReadinessPanel({
             </p>
             <input aria-label="Anledning"
               name="reason"
-              placeholder="Anledning krävs"
+              placeholder="Anledning (valfri)"
               className="mt-3 w-full rounded-xl border border-red-300 bg-white px-3 py-2 text-sm"
             />
             <button
@@ -486,35 +438,15 @@ export function ProductionReadinessPanel({
             </button>
           </form>
 
-          <form
-            action={resumeProductionEdielAction}
-            className="rounded-2xl border border-slate-200 bg-slate-50 p-4"
-          >
-            <input
-              type="hidden"
-              name="company_id"
-              value={readiness.companyId}
-            />
-            <input type="hidden" name="redirect_to" value={returnPath} />
-            <h4 className="font-semibold text-slate-950">
-              Återuppta production
-            </h4>
-            <p className="mt-2 text-sm leading-6 text-slate-700">
-              Kör readiness igen och låser upp sending om allt fortfarande
-              passerar.
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
+            <h4 className="font-semibold text-slate-950">Sätt i drift eller återuppta</h4>
+            <p className="mt-2">
+              Görs på ett ställe, av en superadmin:{" "}
+              <Link href={`/admin/platform/go-live/${readiness.companyId}#godkann-bolaget`} className="underline">
+                Godkänn bolaget för produktion
+              </Link>
             </p>
-            <input aria-label="RESUME PRODUCTION"
-              name="confirmation"
-              placeholder="RESUME PRODUCTION"
-              className="mt-3 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-            />
-            <button
-              disabled={!canResume}
-              className="mt-3 rounded-xl bg-slate-950 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-400"
-            >
-              Återuppta
-            </button>
-          </form>
+          </div>
         </div>
       </div>
 

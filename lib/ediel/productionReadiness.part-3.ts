@@ -8,28 +8,31 @@ import type { EdielMessageRow } from "@/lib/ediel/types"
 
 import { requireTenantOperationAllowed } from '@/lib/tenant/operationPolicy'
 import type { ProductionDryRunResult } from './productionReadiness.part-1'
-import { assertScopedEdielProductionCapability, getScopedEdielProductionReadiness } from './scopedCapabilityReadiness'
+import { assertScopedEdielProductionCapability } from './scopedCapabilityReadiness'
+import { readProductionActivationOptions, readyCapabilities, selectionProblem, type ProductionActivationOptions, type ProductionSelection } from './productionActivation'
 import { evaluateProductionSendGuardSnapshot, safeCount, upper } from './productionReadiness.part-1'
 import { getCompanyProductionReadiness } from './productionReadiness.part-2'
 
 export async function runProductionDryRun(
   companyId: string,
   actorUserId: string,
-  message?: EdielMessageRow,
+  selection?: ProductionSelection,
 ): Promise<ProductionDryRunResult> {
   const readiness = await getCompanyProductionReadiness(companyId, {
     checkedBy: actorUserId,
     persist: true,
   });
-  let scopeEvidence: Awaited<ReturnType<typeof getScopedEdielProductionReadiness>> | null = null
-  if (message?.company_id === companyId && message.environment === 'production' && message.direction === 'outbound') {
-    try { scopeEvidence = await getScopedEdielProductionReadiness(message) } catch { /* explicit held projection below */ }
+  // Valet prövas på nytt mot sparade uppgifter. Inget meddelande behövs, och varje verkligt meddelande prövas för sig vid sändning.
+  let options: ProductionActivationOptions | null = null
+  let problem: string | null = 'Välj roll, meddelandetyp och produktionsrutt.'
+  if (selection) {
+    try {
+      options = await readProductionActivationOptions(companyId, actorUserId)
+      problem = selectionProblem(options, selection)
+    } catch { problem = 'Bolagets roller och aktörstester kunde inte kontrolleras.' }
   }
-  const scopeReady = scopeEvidence?.ready === true && Boolean(scopeEvidence.evidenceId) &&
-    Number.isFinite(Date.parse(scopeEvidence.expiresAt ?? '')) && Date.parse(scopeEvidence.expiresAt!) > Date.now()
-  const scopeIssue = { code: 'capability_scope_evidence_required', label: 'Kapabilitetsbevis saknas',
-    message: 'Välj ett faktiskt produktionsmeddelande med aktuellt bevis för juridisk aktör, roll och kapabilitet.', severity: 'blocking' as const, area: 'tests' as const }
-  const blockingIssues = scopeReady ? readiness.blockingIssues : [...readiness.blockingIssues, scopeIssue]
+  const blockingIssues = problem === null ? readiness.blockingIssues : [...readiness.blockingIssues, {
+    code: 'production_capability_not_approved', label: 'Rollen är inte godkänd', message: problem, severity: 'blocking' as const, area: 'tests' as const }]
   const allowed = blockingIssues.length === 0;
   const result: ProductionDryRunResult = {
     success: allowed,
@@ -42,11 +45,9 @@ export async function runProductionDryRun(
     warnings: readiness.warnings,
     previewMetadata: {
       dryRunOnly: true,
-      capabilityScope: scopeEvidence?.scope ?? null,
-      capabilityEvidenceId: scopeEvidence?.evidenceId ?? null,
-      capabilityDependencyHash: scopeEvidence?.dependencyHash ?? null,
-      capabilityScopeReady: scopeReady,
-      messageId: message?.id ?? null,
+      selection: selection ?? null,
+      approvedCapabilities: options ? readyCapabilities(options).map(({ actorRole, messageFamily, evidenceReference, approvedAt }) => ({ actorRole, messageFamily, evidenceReference, approvedAt })) : [],
+      excludedCapabilities: options ? options.capabilities.filter((item) => !item.ready).map(({ actorRole, messageFamily, missing }) => ({ actorRole, messageFamily, missing })) : [],
       companyId,
       environment: "production",
       edielId: readiness.summary.edielId,
@@ -59,14 +60,13 @@ export async function runProductionDryRun(
       productionUtiltsRouteProfileId:
         readiness.summary.activeProductionUtiltsRouteProfileId,
       productionMailboxId: readiness.summary.productionMailboxId,
-      receiverResolution: message ? "saved_message_route" : "scope_unavailable",
+      receiverResolution: selection ? "selected_production_route" : "selection_missing",
       wouldResolveReceiverFrom:
         "kundprocess -> anläggning/mätpunkt -> verifierad nätägare -> Ediel route/certifikat",
       wouldSend: false,
       wouldBeBlocked: !allowed,
     },
-    edifactPreview: message?.company_id === companyId && message.environment === 'production' && message.direction === 'outbound'
-      ? message.raw_payload : null,
+    edifactPreview: null,
   };
 
   const { data: readinessRow, error: readinessRowError } = await supabaseService

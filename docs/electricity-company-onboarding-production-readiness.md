@@ -131,11 +131,11 @@ routes/certificates, AGT status, mailbox verification, no unresolved blockers.
 
 ## Step 8 — Make tenant live
 
-One canonical action: `activateLiveEdielAction`
-(`app/admin/platform/actor-testing/actions.ts`), surfaced on the go-live page.
+One canonical action: `approveCompanyProductionAction`
+(`app/admin/platform/go-live/approval-actions.ts`), surfaced on the go-live page.
 Verified properties:
 
-- requires platform admin (`requirePlatformAdminActionAccess`)
+- requires platform admin (`requirePlatformAdminActionAccess`) and, in the database, a super admin
 - refuses when readiness has blocking issues (sets `production_status='blocked'`
   and records the blocker reason)
 - refuses when the latest production dry-run is not `allowed`/`warning`
