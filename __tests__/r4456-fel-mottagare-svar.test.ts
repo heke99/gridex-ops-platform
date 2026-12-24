@@ -111,6 +111,8 @@ beforeAll(async () => {
     for (let pass = 0; pass < 2; pass += 1) await applyForwardMigration(io.db, file)
   }
   await applyForwardMigration(io.db, '20261231886000_ediel_tenant_tables_forced_row_security.sql')
+  await applyForwardMigration(io.db, '20270120520000_last_resort_area_hold.sql')
+  await applyForwardMigration(io.db, '20270120521000_ediel_outbox_contrl_order.sql')
   await applyForwardMigration(io.db, '20270120540200_ediel_wrong_recipient_answer_hold.sql')
   // Driftens villkor för svarsfristen. Det saknas i schema.sql: utan det märks inte att ett svar aldrig kan sparas i drift.
   const ackDue = [...ALIGNMENT.matchAll(/\$q\$(CHECK \(\(\(ack_due_at IS NULL\)[^$]*)\$q\$/g)].at(-1)![1]

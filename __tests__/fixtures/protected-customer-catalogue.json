@@ -26,6 +26,8 @@
    "names": ["gridex_received_sources.epoch"] }
  ],
  "functions": [
+  { "reason": "Svarar bara servern med köpostens id och måltid. En inloggad användare får inga rader. Prövas i r4456-contrl-order.",
+   "names": ["gridex_ediel_outbox_claim.contrl_target_v1(uuid[])"] },
   { "reason": "Endast personal och deras behörighet i det valda bolaget.",
    "names": ["gridex_producer_candidates_v1(uuid)", "gridex_metering_archive_access_v1(uuid)", "gridex_metering_archive_members_v1(uuid)", "gridex_set_metering_archive_access_v1(uuid,uuid,boolean)"] },
   { "reason": "Både listan och läsningen utgår från metering_archive_sites_v1 som utesluter skyddade kunder genom person_v1(true).",

@@ -1,3 +1,4 @@
+import { reviewedSourceStop, type ReviewedSource } from '@/lib/ediel/production/reviewedSource'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
@@ -11,7 +12,8 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 /** The BRP-change gateway is a narrow delegate of the same canonical
  * finalizer/outbox. It never renders from the intent's saved descriptive basis. */
 export async function renderAndQueueBrpChange(input: { intentId: string; actorUserId: string; companyId: string; eventId: string;
-  routeContext: Awaited<ReturnType<typeof resolveCanonicalOutboundContext>>; outboundRequestId: string }) {
+  routeContext: Awaited<ReturnType<typeof resolveCanonicalOutboundContext>>; outboundRequestId: string;
+  draftFor?: ReviewedSource }) {
   const intent = await getEdielMessageIntentById(input.intentId)
   if (!intent || intent.companyId !== input.companyId || intent.messageFamily !== 'PRODAT' || intent.messageCode !== 'Z09' || intent.operationId !== input.eventId) throw new Error('brp_change_intent_scope_mismatch')
   const validation = evaluateIntentValidation(intent)
@@ -19,6 +21,8 @@ export async function renderAndQueueBrpChange(input: { intentId: string; actorUs
   const source = { companyId: input.companyId, eventId: input.eventId, actorUserId: input.actorUserId }
   const basis = await readBrpChangeSource(source)
   if (basis.status === 'held') return basis
+  const changed = reviewedSourceStop(input.draftFor, basis)
+  if (changed) return changed
   let reservation = await reserveBrpChangeSource({ ...source, intentId: intent.id, outboundRequestId: input.outboundRequestId })
   if (reservation.status === 'held') return reservation
   const outboundRequestId = reservation.outboundRequestId
@@ -46,6 +50,8 @@ export async function renderAndQueueBrpChange(input: { intentId: string; actorUs
   if (reservation.messageId !== message.id || message.intent_id !== intent.id || message.outbound_request_id !== outboundRequestId) throw new Error('brp_change_final_message_unbound')
   if (message.status !== 'draft') return { status: 'existing' as const, message }
   await updateIntentLifecycle(intent.id, { renderStatus: 'rendered', edielMessageId: message.id, outboundRequestId, actorUserId: input.actorUserId })
+  // Handläggaren granskar utkastet och skickar det själv. Inget läggs i utkorgen.
+  if (input.draftFor) return { status: 'draft' as const, message }
   await queuePreparedEdielMessage({ actorUserId: input.actorUserId, messageId: message.id, outboundRequestId, intentId: intent.id,
     payload: { brpChangeEventId: basis.eventId, intentId: intent.id, operationId: basis.eventId, messageFamily: 'PRODAT', messageCode: 'Z09', routeId: input.routeContext.route.id } })
   await updateIntentLifecycle(intent.id, { outboxStatus: 'queued', actorUserId: input.actorUserId })

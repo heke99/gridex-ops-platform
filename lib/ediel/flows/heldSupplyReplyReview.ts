@@ -56,3 +56,21 @@ export async function recordHeldSupplyReplies(input: Input): Promise<number> {
   }
   return saved
 }
+
+/** NY.48: ett Z04A som väntar på ett områdesbesked. Samma larm och frist som ett hållet Z05. Kastar aldrig. */
+export async function recordHeldAreaReplies(input: Omit<Input, 'partition'>): Promise<number> {
+  const { message } = input, companyId = message.company_id
+  if (!companyId || message.message_code !== 'Z04') return 0
+  try {
+    const received = new Date(message.message_received_at ?? '')
+    await recordRuleReview(companyId, input.actorUserId, {
+      environment: message.environment, ruleId: 'KQ7', subjectType: 'held_reply', subjectKey: `${message.id}:area`, meteringPointId: null,
+      status: 'action_required',
+      dueAt: Number.isFinite(received.getTime()) ? new Date(received.getTime() + edielAckDeadlineMinutesAt(received) * 60_000).toISOString() : null,
+      inputRefs: { edielMessageId: message.id, messageCode: 'Z04', heldReason: 'last_resort_area_undecided', deviations: ['areaDecision'],
+        rejectionWaits: input.rejectionWaits },
+      outcome: { result: 'held_area_reply' },
+    })
+    return 1
+  } catch { await reportFailure({ ...input, partition: null }, 'reply_alarm', null); return 0 }
+}

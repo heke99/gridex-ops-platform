@@ -28,11 +28,12 @@ import {loadCustomerLifeEventValidationContext} from '@/lib/ediel/production/lif
 import {applyInboundCustomerLifeEvent} from '@/lib/ediel/flows/inboundCustomerLifeEvent';
 import {applySupplyMarketSource,supplyMarketHasBusinessEffects} from '@/lib/ediel/flows/supplyMarketTransition';
 import {recordSupplyReception} from '@/lib/ediel/lastResort/noticeTask';
+import {AREA_DECISION_PENDING} from '@/lib/ediel/lastResort/receivedArea';
 import {ensureZ04DReferenceTask,Z04DReferenceDecisionHold} from '@/lib/ediel/prodat/receivedZ04DReferenceLookup';
 import {isReceivedProduction,noteWaitingProduction} from '@/lib/ediel/production/productionReceipt';
 import {readSupplyReceptionNotice,type SupplyAnswer,type SupplyReceptionState} from '@/lib/ediel/lastResort/supplyReception';
 import {tenantSelect} from '@/lib/supabase/tenantQuery';
-import {recordHeldSupplyReplies} from '@/lib/ediel/flows/heldSupplyReplyReview';
+import {recordHeldAreaReplies,recordHeldSupplyReplies} from '@/lib/ediel/flows/heldSupplyReplyReview';
 import {projectSupplyEndFollowup} from '@/lib/ediel/flows/supplyEndFollowup';
 import {applyPermissionMarketSource,type PermissionMarketTransitionResult} from '@/lib/ediel/permissions/permissionMarketTransition';
 import {publishSourceSwitchCommit} from '@/lib/ediel/flows/sourceSwitchCommit';
@@ -690,13 +691,13 @@ async function readSupplyAnswer(companyId:string,messageId:string):Promise<Suppl
 
 /** Brings the task in line with the stored answer. A path that did not execute the
  * supply knows only the answer, so an already settled task keeps its text there. */
-async function settleSupplyNotice(message:EdielMessageRow,state?:SupplyReceptionState,unrouted=false):Promise<void>{
+async function settleSupplyNotice(message:EdielMessageRow,state?:SupplyReceptionState,noAnswer:'missing'|'unrouted'|'held'='missing'):Promise<void>{
   if(message.message_family!=='PRODAT'||message.message_code!=='Z04'||message.direction!=='inbound'||!message.company_id||!message.raw_payload
     ||inboundBusinessEffectsSuppressed(message))return;
   const notice=readSupplyReceptionNotice(message.raw_payload);
   if(!notice)return;
   try{
-    const stored=await readSupplyAnswer(message.company_id,message.id),answer=stored==='missing'&&unrouted?'unrouted':stored;
+    const stored=await readSupplyAnswer(message.company_id,message.id),answer=stored==='missing'?noAnswer:stored;
     if(answer!=='rejected')await receiveSupplyNotice(message,state??'ground_missing',answer,state!==undefined||(answer!=='positive'&&answer!=='partial'));
   }finally{
     // PM.13: an unknown or missing field 319 has its own task, also when everything
@@ -1204,7 +1205,7 @@ export async function processInboundEdielMessage(params: {
     });
     // A Z04A/Z04D in the company's own inbox without a confirmed supplier role
     // gets no answer, but a person must know about it.
-    await settleSupplyNotice(tenantResolvedMessage,undefined,true);
+    await settleSupplyNotice(tenantResolvedMessage,undefined,'unrouted');
     return tenantResolvedMessage;
   }
 
@@ -1340,6 +1341,19 @@ export async function processInboundEdielMessage(params: {
     } finally {
       await canonicalRuntime.sourceOwnerSession?.finish();
     }
+    return runtimeMessage;
+  }
+
+  // NY.48: an undecided area holds the one reply for the whole original. Nothing is
+  // guessed, not even when the reply time has passed. A rejected header still answers.
+  const areaPlan = canonicalRuntime.decision.responsePlan.find(plan=>plan.family==='APERAK'&&plan.outcome==='negative');
+  if (canonicalRuntime.decision.prodatProcessingDisposition?.reasons.some(reason=>reason.code===AREA_DECISION_PENDING)
+      && !inboundBusinessEffectsSuppressed(message) && !inboundBusinessEffectsSuppressed(runtimeMessage)
+      && !areaPlan?.applicationErrors?.some(error=>error.prodatOccurrence?.scope==='header')) {
+    await canonicalRuntime.sourceOwnerSession?.finish();
+    await createAckIfMissing({actorUserId,sourceMessage:runtimeMessage,ackFamily:'CONTRL',outcome:'positive'});
+    await recordHeldAreaReplies({actorUserId,message:runtimeMessage,rejectionWaits:Boolean(areaPlan?.applicationErrors?.length)});
+    await settleSupplyNotice(runtimeMessage,undefined,'held');
     return runtimeMessage;
   }
 

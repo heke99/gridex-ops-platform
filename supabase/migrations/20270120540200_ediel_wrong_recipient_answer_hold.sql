@@ -95,7 +95,7 @@ DECLARE
   body text;
 BEGIN
   IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=many)
-      IS DISTINCT FROM '845eb5c4bf0605e6130c8f648b0914ab4ac031f5cba93384ffea3cc7076dbfeb'
+      IS DISTINCT FROM 'a6683d94332c57cb81e98a7514076070bc2caaad900088c0dc95fe807e2e5f0c'
     OR (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=one)
       IS DISTINCT FROM '38c765caf8b3de750f2a6970b404816ad483bfa0aeccc7294d40cd993e3ecef1'
     OR (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=basis)
@@ -136,11 +136,11 @@ BEGIN
   -- Gå vidare om raden hölls. Begränsa arbetet till högst 100 rader liksom
   -- för den befintliga grupphämtningen, även när inga rader får lämnas ut.
   body := replace(pg_get_functiondef(many), 'stale record;', 'stale record; held boolean;');
-  body := replace(body, 'WITH candidates AS (', 'FOR pass IN 1..100 LOOP
-    WITH candidates AS (');
-  body := replace(body, $old$(u.item).id),
+  body := replace(body, 'WITH waiting AS MATERIALIZED (', 'FOR pass IN 1..100 LOOP
+    WITH waiting AS MATERIALIZED (');
+  body := replace(body, $old$(u.item).id)),
                     ARRAY[]::public.ediel_outbox[])
-    INTO items FROM updated u;$old$, $new$(u.item).id)
+    INTO items FROM updated u;$old$, $new$(u.item).id))
                       FILTER (WHERE (u.item).status = 'sending'),
                     ARRAY[]::public.ediel_outbox[]), bool_and((u.item).status = 'blocked')
     INTO items, held FROM updated u;

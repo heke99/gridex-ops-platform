@@ -72,6 +72,7 @@ export type SupplyAnswer =
   | 'unsent'     // svaret är sparat men ligger inte i utskickskön
   | 'uncertain'  // svaret kan redan vara sänt, men leveransen är osäker
   | 'missing'    // inget svar finns
+  | 'held'       // inget svar: det är inte avgjort vem som är utsedd för nätområdet
   | 'unrouted'   // inget svar: bolagets Ediel-id eller roll som elleverantör kunde inte fastställas
 
 const swedishClock = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -98,6 +99,8 @@ export function supplyReceptionTask(notice: SupplyReceptionNotice, state: Supply
     unsent: 'Svaret är sparat men har inte lagts i utskickskön. ' + sender,
     uncertain: 'Svaret kan redan vara sänt, men leveransen är osäker. Kontrollera om svaret har gått fram. Sänd det inte igen. ' + done,
     missing: 'Meddelandet är inte besvarat. Det gick inte att svara automatiskt. ' + sender,
+    held: 'Meddelandet är inte besvarat. Rollen som sistahandsleverantör är på, men det är inte avgjort vilken leverantör som är utsedd för nätområdet. Svaret väntar på ditt besked. '
+      + `Avgör området och kör om meddelandet före ${latest} svensk tid. Då skapas rätt svar. Inget svar sänds av sig självt när tiden har gått ut.`,
     unrouted: 'Meddelandet är inte besvarat. Systemet kunde inte fastställa bolagets Ediel-id och roll som elleverantör. Kontrollera dem i dag. ' + sender,
   }[answered]
   const customer = state === 'supply_started' ? ['Leveransen är registrerad. Kontrollera kunden, anläggningen och startdagen.']
@@ -124,7 +127,7 @@ export function supplyReceptionTask(notice: SupplyReceptionNotice, state: Supply
   if (periods.has('last_resort')) return { dueAt, title: 'Registrera anmälan om sistahandsleverans', description: [
     'Nätföretaget har skickat ett Z04A. Övertagandet och informationen till kunden följs i ärendet.', facts, answer,
     'Ett positivt svar betyder inte att rollen är på. Kontrollera offentliggörandet och beslutet för området.',
-    steps([`Kontakta nätföretaget i dag om uppgift eller orsak saknas. Om bolaget är utsett och rollen är av ska ansvarig genast pröva aktivering.`,
+    steps([...(answered === 'held' ? ['Kontrollera offentliggörandet och registrera beskedet för nätområdet innan du registrerar ärendet.'] : []), `Kontakta nätföretaget i dag om uppgift eller orsak saknas. Om bolaget är utsett och rollen är av ska ansvarig genast pröva aktivering.`,
       ...(notice.startDays.some(start => start !== notice.documentDay) ? ['Anmälningsdagen och startdagen skiljer sig. Avgör vilken dag som gäller.'] : []),
       'Registrera ärendet. Då stängs uppgiften.'])].join('\n') }
 
