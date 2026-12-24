@@ -3,6 +3,7 @@ import { savedS02Dates, s02SwitchWarning } from '@/lib/ediel/operations/s02Switc
 import { s02AgreementWarning, s02ReceiptReview } from '@/lib/ediel/operations/s02ReceiptReview'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { forhamtaUtiltsDokumentIdHistorik, utiltsDokumentIdUnikMatning } from '@/lib/ediel/utilts/dokumentIdHistorik'
+import { scheduleUtiltsCodeReview } from '@/lib/ediel/utilts/scheduleCodeReview'
 import { recordRuntimeRuleLog } from '@/lib/ediel/measurement/loggMatning'
 import { pointCountReceiptReview, s05ReceiptReview, utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
 import { createEdielMessageEvent, getEdielMessageById, updateEdielMessageStatus } from '@/lib/ediel/db'
@@ -149,6 +150,7 @@ async function processExplicitNonBillingOutcome(params: {
       message: 'Dokument-id (fält 203) har redan använts av avsändaren (UTILTS-MOTT-203-UNIK, läge logg).', payload: { regelMatning: dokumentIdMatning } })
   // Logg-utfallen sparas per bolag (ediel_rule_log_measurements). Sparandet kastar aldrig och styr inget.
   await recordRuntimeRuleLog(params.message, runtime, { bedomda: dokumentIdBedomd ? ['UTILTS-MOTT-203-UNIK'] : [], underkanda: dokumentIdMatning })
+  scheduleUtiltsCodeReview(params.message)
   const { decision: finalDecision } = await recordFinalCanonicalUtiltsDecision({original:params.message,validated:params.message,initialDecision:params.canonicalDecision,runtime})
   // Test-centre fixtures apply only to a verified test run; production keeps the canonical plan.
   const ackPlan = structuralQualification.hasInternalReview || structuralQualification.hasNationalMismatch
