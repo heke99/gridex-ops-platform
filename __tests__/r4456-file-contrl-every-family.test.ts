@@ -3,6 +3,7 @@
 // APERAK eller CONTRL. Riktig mottagning, motor, kvittensmotor och databas. Inget sänds och alla uppgifter är påhittade.
 import { NextRequest } from 'next/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { A, ACTOR, ADDRESS, AGENT, B, file, ID_A, ID_B, id, OPERATOR, prepareSharedAddress, prodat, SENDER, sharedAddress, SMTP_ENV } from './helpers/sharedAddressStack'
 
@@ -72,7 +73,10 @@ async function twoOwners(run: () => Promise<void>) {
 
 beforeAll(async () => {
   for (const [key, value] of Object.entries(SMTP_ENV)) vi.stubEnv(key, value)
-  await stack.start(prepareSharedAddress)
+  await stack.start(async db => {
+    await prepareSharedAddress(db)
+    await applyForwardMigration(db, '20270120540500_ediel_contrl_original_lookup')
+  })
   // Ombudets svarsrutt för filer med UTILTS.
   await s.seed(`insert into communication_routes(id,company_id,route_name,route_scope,environment_type,target_email,is_active,target_system) values ('${id(110)}','${AGENT}','Svar UTILTS','ediel_ack','production','motpart@example.invalid',true,'production_ediel');
     insert into ediel_route_profiles(id,company_id,communication_route_id,environment,is_active,is_enabled,sender_ediel_id,receiver_ediel_id,application_reference,mailbox,smtp_host,smtp_port)

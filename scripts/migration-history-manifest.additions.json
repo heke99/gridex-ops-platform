@@ -821,6 +821,7 @@
     "20270120540200_ediel_wrong_recipient_answer_hold.sql": "43432355aba9cdc9e61482ac5a8ff53fe4ba89a9022f22edf9564cdb101aa023",
     "20270120540300_ediel_rule_review_by_edition.sql": "6be069472b86c47cdce53c4f6508ff1ae57c149edbd15bc3514a82bc86720707",
     "20270120540400_response_own_identity_at_receipt.sql": "15d733f98872b6074f21990c74e0e3785395ee440638a04daf8c652f008ec0a0",
+    "20270120540500_ediel_contrl_original_lookup.sql": "86f5f543c8d6a6a0d8791b26d8a5dd66659221ec8413a34f94a41c319d5f4a64",
     "20270120541100_customer_merge_company.sql": "e931e98de7df0c2e10f3661e9a2b0ab7482810809c5b353b2bfe4c16a1f7c241",
     "20270120541200_staff_protected_customer_denied.sql": "4df0225c007126119ac5e9a88aa48a9f55db3bb4f2f524bab41747993e802cb2",
     "20270120541400_supply_reception_alarm.sql": "6f7a31db2fba2b4b1c6e4b4ae2e121cc0d753287d29ce719da51f15961707eb0",
