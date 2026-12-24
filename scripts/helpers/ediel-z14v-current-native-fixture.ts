@@ -34,7 +34,7 @@ export async function pendingZ14(bounded=false):Promise<PendingZ14>{
  let f=await seedNativeEscoFixture('V')
  if(bounded){
   // A second public prospective assignment, never an unsupported update action.
-  const fields={...f.fields,data_end:'2027-06-01T00:00:00Z'}
+  const fields={...f.fields,data_end:'2027-05-31T23:00:00Z'}
   const created=await f.command({action:'create_assignment',commandId:randomUUID(),fields})
   expect(created.status).toBe('held');f={...f,fields,assignment:String(created.assignmentId)}
  }

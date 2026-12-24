@@ -49,9 +49,10 @@ export type NationalRescissionFixturePlan=Readonly<{
 export function nationalRescissionFixturePlan(databaseClock:string):NationalRescissionFixturePlan{
  const observed=Date.parse(databaseClock)
  if(!Number.isFinite(observed))throw Error('national_native_database_clock_required')
- const effective=Math.floor(observed/60000)*60000,market=new Date(effective+3600000).toISOString()
+ // NY.25, T17: the supply ends at 00.00 market time on the day after the rescission day.
+ const effective=Date.parse(`${stockholmDateForInstant(new Date(observed))}T23:00:00.000Z`),market=new Date(effective+3600000).toISOString()
  return Object.freeze({observedAt:new Date(observed).toISOString(),effectiveAt:new Date(effective).toISOString(),
-  issuedAt:new Date(observed).toISOString(),completedAt:new Date(effective-1000).toISOString(),
+  issuedAt:new Date(observed).toISOString(),completedAt:new Date(Math.floor(observed/60000)*60000-1000).toISOString(),
   endWireMinute:market.slice(0,16).replace(/[-T:]/g,''),endDate:market.slice(0,10)})
 }
 

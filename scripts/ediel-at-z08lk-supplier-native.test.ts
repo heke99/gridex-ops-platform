@@ -32,7 +32,7 @@ afterEach(()=>{sourceSession.client=null;vi.unstubAllEnvs();vi.restoreAllMocks()
 // actual native correlation and the inbound consumer must refuse effects.
 it.each([
  ['LI',{lineItemReference:'LK-UNMATCHED-OWN-REFERENCE'}],
- ['end minute',{endDate:'202610161331'}],
+ ['end minute',{endDate:'202610170001'}],
 ] as const)('actual canonical LK end with wrong %s cannot execute any period end or positive closure',async(_label,candidate)=>{
  const f=await receivedLkEnd(true,candidate),before=lkEffects(f)
  const originalBefore=sourceSnapshot(f.original.id),receivedBefore=sourceSnapshot(f.sourceId),unrelatedBefore=unrelatedPeriods(f.periodId)
@@ -59,7 +59,7 @@ it.each(['outbound Z08 request','inbound Z05 end'] as const)(
  'actual sealed %s rejects byte mutation and preserves the unended period',async lane=>{
  const f=await receivedLkEnd(true),id=lane==='outbound Z08 request'?f.original.id:f.sourceId
  const before=lkEffects(f),originalBefore=sourceSnapshot(f.original.id),receivedBefore=sourceSnapshot(f.sourceId),unrelatedBefore=unrelatedPeriods(f.periodId)
- const mutated=(lane==='outbound Z08 request'?f.original.raw_payload!:f.wire).replace('202610161330','202610161331')
+ const mutated=(lane==='outbound Z08 request'?f.original.raw_payload!:f.wire).replace('202610170000','202610170001')
  expect(mutated).not.toBe(lane==='outbound Z08 request'?f.original.raw_payload:f.wire)
  expect(()=>sql(`UPDATE public.ediel_messages SET raw_payload=${literal(mutated)} WHERE id=${literal(id)}`))
   .toThrow(lane==='outbound Z08 request'?'bilateral_prodat_outbound_atomic_original_required':'immutable_ediel_payload_cannot_change')
