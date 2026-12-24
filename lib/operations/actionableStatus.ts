@@ -68,6 +68,7 @@ export function operationTypeLabel(value: unknown, fallback = 'Åtgärd'): strin
     current_supplier_contract: 'Kontroll av nuvarande elavtal',
     manual_customer_document_check: 'Kontroll av dokument',
     ediel_response_risk: 'Hotad svarstid i Ediel',
+    ediel_actor_test_watch: 'Aktörstest inte godkänt',
   }
   const label = labels[String(value ?? '').trim()]
   return typeof label === 'string' ? label : fallback
