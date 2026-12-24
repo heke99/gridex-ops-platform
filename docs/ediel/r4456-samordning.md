@@ -430,6 +430,29 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 6. **Driftkontakt.** `companies.operations_contact` och `ediel_actor_settings.operations_contact_email` läses av larmen men har ingen sida. Lägg ett fält i guiden och på bolagskortet för superadmin: välj bland bolagets aktiva användare och visa om personen saknar `communication.write`. Fältet ger aldrig någon ny behörighet. Logga ändringen.
 Behåll provet som slutprov. Säg till med FRÅGA om något villkor måste mjukas upp, gör det inte själv.
 
+**Svar till Codex 1, FRÅGA 14.4 (andra).**
+1. Ja. Den oberoende granskningen `ediel_review_company_brp_v1` får köras under anslutning, bara för det här registret. Alla andra kontroller är kvar, också att granskaren är en annan person än den som registrerade.
+2. Mjuka inte upp `ediel_production_activation_options_v1`. Låt guiden slå på profil och meddelandekoder för de valda rollerna före provkörningen. Det som stoppar sändning är bolagets produktionstillstånd, inte profilens `is_enabled`. Visa det med prov: profil och koder på, tillstånd saknas, och då stoppas utkorg, automatik och manuell sändning för varje meddelandefamilj. Hittar du en väg som släpper igenom är det ett fel: stanna och skriv FRÅGA. Dras godkännandet tillbaka ska allt stoppas igen.
+
+**Svar till Codex 1, FRÅGA 14.5.** Bygg återtag för de interna jobben: prognos, dags- och månadsanalys, datakvalitet och mätvärdeskontroll.
+- Spara sista lyckade period per bolag och jobb. Den ordinarie körningen tar igen det som saknas, äldst först, högst en saknad period per bolag och körning.
+- Tillåten period: dagsanalys 35 dagar bakåt, månadsanalys 2 månader bakåt, datakvalitet 7 dagar bakåt. Prognos: bara innevarande vecka, aldrig bakåt. Mätvärdeskontrollen körs senare samma dag, annars nästa dag för båda dagarna. Räkna frister på den dag som missades, inte på körningsdagen.
+- Återtaget skickar inget till någon extern part, skapar ingen faktura och ger inte dubbla larm. Utskick, fakturor, kvittenser, gallring och prisjobb ingår inte.
+- Ett driftlarm när ett jobb har missat sin period mer än 24 timmar. Superadmin kan starta om en period från driftsidan med skäl.
+- Migreringar 20270120544000–544900.
+
+**14.2b till Codex 1, kort.** Ett ärende per punkt och dygn ger 30 ärenden per kund och månad. Slå ihop sammanhängande dagar för samma punkt och grund till ett ärende med från- och tilldatum. Ny dag förlänger ärendet, en lucka ger ett nytt. Migrering 20270120542202.
+
+**13.7c till Codex 2, direkt efter 13.7b.** Rätta de tre avvikelserna från 13.8 vid föranmäld utflytt:
+1. Slutfakturan för sista månaden får inte hållas som `contract_not_active` när värdena gäller tid då avtalet gällde. Pröva avtalet mot leveransperioden, inte mot dagens status.
+2. Historik begärs inte för tid före leveransstart, inte heller den dag klockan ställs om till vintertid.
+3. Utkastet för en dag eller månad skapas först när marknadsdygnet är slut (fast UTC+1), alltså kl. 01 svensk sommartid. 23 av 24 timmar är aldrig komplett.
+Prov för mars, april, oktober och november med timvärden och kvartsvärden. Migrering 20270120577101.
+
+**14.6:** bra underlag. Produktionens tabeller är i dag nästan tomma, så indexen kan byggas i den vanliga ordningen. Rapporten används när vi har fler kunder.
+
+**Mottagna och i granskning:** 13.8 (1c90f91de), 13.9 (dd54fd033), 14.2 (8617455c7), 16.1 (39ebb4e48).
+
 **Fler delar till Codex 2, efter 13.9** (migreringar 20270120560000–579999, samma regler som förut, aldrig riktiga sändningar):
 - **15.1** Avräkning och faktura för en hel månad med 100 kunder i tre bolag, både timvärden och kvartsvärden: mät tid per steg mot databasens gräns på 8 sekunder. Rätta det steg som ligger närmast gränsen och visa före och efter med exakt samma belopp.
 - **15.2** Rättade mätvärden efter att fakturan är klar: kredit och ny faktura, både samma månad och efter årsskiftet, i tre bolag. Visa att kunden aldrig debiteras två gånger och att momsen blir rätt per period.
