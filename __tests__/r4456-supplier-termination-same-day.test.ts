@@ -543,6 +543,15 @@ describe('ett avtal får bara en Z08H', () => {
       await lock(true); await lock(false)
       expect(await queue()).toEqual(after)
       expect(await round()).toBe(0)
+    }, 60_000)
+
+    it('avbryts arbetet med den ersatta innan något försök har börjat hindras inte det nya originalet', async () => {
+      const { a, mandateA, mandateB } = await stopped()
+      await requeue(a, 'delivery_uncertain')
+      expect(await mandate(mandateA)).toBeNull(); expect(await mandate(mandateB)).not.toBeNull()
+      // Har ett försök däremot börjat kan den ha gått ut, och då går ingen ny.
+      await attempt(a, SCHEMA.transport, 'unknown')
+      expect(await mandate(mandateB)).toBeNull()
     })
 
     it('återgång till live släpper hela bolagets kö även när en ersatt Z08H är med', async () => {
