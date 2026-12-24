@@ -70,6 +70,24 @@ export function extractContractOrAuthorizationFields(rawText: string): DocumentE
   }
 }
 
+// Läs bara organisationsnumret i det utpekade mottagarblocket.
+// Kundens nummer eller en allmän hänvisning till ett ombud är inget bevis.
+async function recipientAssessment(companyId: string, raw: string) {
+  const blocks = raw.split(/(?:befullmäktigad(?:\s*\(ombud\))?|fullmaktstagare|fullmaktshavare|ombud)\s*:/iu)
+  if (blocks.length === 1) return 'unidentified'
+  if (blocks.length !== 2) return 'ambiguous'
+  const section = blocks[1].split(/\n\s*\n|omfattning\s*:|fullmaktsgivare\s*:|kund(?:en)?\s*:/iu)[0]
+  const matches = [...section.matchAll(/(?:organisationsnummer|org\.?\s*nr\.?)\s*:\s*((?:16)?\d{6}[- ]?\d{4})(?!\d)/giu)]
+  if (matches.length !== 1) return 'ambiguous'
+  const candidate = canonicalSwedishOrganizationNumber(matches[0][1])
+  if (!candidate) return 'ambiguous'
+  const {data,error} = await supabaseService.from('companies').select('id,org_number').eq('id',companyId).maybeSingle()
+  if (error) throw error
+  const expected = data?.id===companyId && canonicalSwedishOrganizationNumber(data.org_number)
+  if (!expected) return 'ambiguous'
+  return candidate===expected ? 'match' : 'mismatch'
+}
+
 export async function createDocumentAiExtraction(input: {
   companyId: string
   actorUserId: string
@@ -99,6 +117,9 @@ export async function createDocumentAiExtraction(input: {
     if (!customer) throw new Error('Kunden hittades inte i bolaget.')
   }
   const result = extractContractOrAuthorizationFields(input.rawText)
+  if (result.detectedAuthorizations.length) {
+    result.extractedFields.recipientAssessment = await recipientAssessment(input.companyId,input.rawText)
+  }
   const sourceFileSha256 = createHash('sha256').update(input.rawText).digest('hex')
   const { data, error } = await supabaseService
     .from('document_ai_extractions')
@@ -142,6 +163,15 @@ export async function reviewDocumentAiExtraction(input: {
   status: 'needs_review' | 'approved_for_manual_create' | 'rejected' | 'approved_for_apply'
   reviewNotes?: string | null
 }) {
+  if (input.status==='approved_for_apply' || input.status==='approved_for_manual_create') {
+    const {data,error} = await supabaseService.from('document_ai_extractions').select('raw_text')
+      .eq('company_id',input.companyId).eq('id',input.extractionId).maybeSingle()
+    if (error || !data) throw new Error('Dokumentet hittades inte i bolaget.')
+    const assessment = await recipientAssessment(input.companyId,data.raw_text ?? '')
+    if (assessment==='mismatch' || assessment==='ambiguous') {
+      throw new Error('Fullmaktens mottagare kan inte styrkas för valt bolag. Kontrollera originalet.')
+    }
+  }
   const { data, error } = await supabaseService
     .from('document_ai_extractions')
     .update({

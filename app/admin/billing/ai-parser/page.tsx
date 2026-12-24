@@ -90,6 +90,13 @@ export default async function BillingAiParserPage() {
                 </div>
                 <div className="mt-3 text-sm font-semibold text-slate-950">{row.source_file_name ?? 'Dokument utan filnamn'}</div>
                 <div className="mt-1 text-xs text-slate-600">Kund: {row.customer_id ?? 'Ej kopplad'}</div>
+                {Boolean(row.extracted_fields?.recipientAssessment) && <p className="mt-2 text-sm">
+                  {row.extracted_fields?.recipientAssessment==='match'
+                    ? 'Fullmaktstagarens organisationsnummer stämmer. Granska originalet och rätten att anlita ombud innan du beslutar.'
+                    : row.extracted_fields?.recipientAssessment==='mismatch'
+                      ? 'Fullmakten är ställd till ett annat bolag. Godkännande är spärrat.'
+                      : 'Kontrollera fullmaktens mottagare och omfattning i originalet.'}
+                </p>}
                 <div className="mt-4 grid gap-3 lg:grid-cols-2">
                   <pre className="max-h-52 overflow-auto rounded-2xl bg-slate-50 p-3 text-xs text-slate-700">{asJson(row.extracted_fields)}</pre>
                   <pre className="max-h-52 overflow-auto rounded-2xl bg-slate-50 p-3 text-xs text-slate-700">{asJson({ confidence: row.field_confidence, signatures: row.detected_signatures, authorizations: row.detected_authorizations, sites: row.detected_sites, invoiceAddress: row.detected_invoice_address })}</pre>
