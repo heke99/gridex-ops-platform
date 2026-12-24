@@ -1,3 +1,4 @@
+import SwitchWithdrawalWarning from '@/components/admin/customers/SwitchWithdrawalWarning'
 import SupplierSwitchBusinessView, { SupplierSwitchRetryFields, supplierSwitchRequestTypeLabel } from '@/components/admin/customers/SupplierSwitchBusinessView'
 import { canPresentAdminAction, canPresentAdminLink } from '@/lib/admin/actionPresentation'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
@@ -414,7 +415,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  const invoiceePanel = <Z03InvoiceePanel request={request} saved={await readZ03InvoiceeForSwitch(requestCompanyId, request)} canSave={access.permissions.includes('switching.write')} />
 
  if (!tenantScope.isPlatformAdmin) {
-   return <><SupplierSwitchBusinessView
+   return <><SwitchWithdrawalWarning request={request} /><SupplierSwitchBusinessView
      request={{
        id: request.id,
        customer_id: request.customer_id,
@@ -476,6 +477,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  />
 
  <div className="space-y-6 p-8">
+ <SwitchWithdrawalWarning request={request} />
  {invoiceePanel}
  {t24Panel}
  <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">

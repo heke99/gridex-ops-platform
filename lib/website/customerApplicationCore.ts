@@ -147,7 +147,8 @@ export function websiteSiteCanonicalFields(
   const gridAreaCode = explicitSiteGridAreaCode(input);
   const priceAreaCode = explicitSitePriceAreaCode(input);
   const gridOwnerId = explicitSiteGridOwnerId(input);
-  const moveInDate = requestedSiteMoveInDate(input);
+  // An agreed switch date does not turn a normal Z03L into a move-in.
+  const moveInDate = clean(input.site?.move_in_date);
   const annualConsumption = requestedAnnualConsumption(input);
   const site = input.site;
   const currentSupplierId =
@@ -394,14 +395,9 @@ function enrichApplicationWithEnergyResolution(
   resolution: EnergyResolverResult,
 ): ApplicationInput {
   const requestedStartMode = requestedStartModeFromInput(input);
-  const calculatedStart =
-    requestedStartMode === "earliest_possible"
-      ? (clean(input.calculated_earliest_start_date) ??
-        clean(input.calculatedEarliestStartDate) ??
-        clean(input.contract?.calculated_earliest_start_date) ??
-        clean(input.contract?.calculatedEarliestStartDate) ??
-        calculatedEarliestStartDate())
-      : undefined;
+  const calculatedStart = requestedStartMode === "earliest_possible"
+    ? clean(input.site?.move_in_date) ?? calculatedEarliestStartDate()
+    : undefined;
   return {
     ...input,
     // grid_owner_id intentionally never falls back to the raw explicit input:

@@ -1,3 +1,4 @@
+import { switchWithdrawalBySite } from "@/lib/customer-operations/switchWithdrawalPreview";
 import { includeRequestedCaseSite } from "@/lib/customer-portal/caseProjection";
 import { CustomerNewContractLink } from "@/components/admin/customers/CustomerContractCreatePanel";
 // Extracted from page.tsx; keep public imports on the facade module.
@@ -679,6 +680,7 @@ export async function CustomerAdminDetailPage({
   const displayEmail = getBestContactEmail(customer, contacts);
   const displayPhone = getBestContactPhone(customer, contacts);
   const normalizedCustomerType = normalizeCustomerType(customer.customer_type);
+  const withdrawalBySite = switchWithdrawalBySite(customerContracts as CustomerContractRow[], customerCompanyId, id, normalizedCustomerType);
   const customerTypeUiLabel = customerTypeLabel(customer.customer_type);
   const primaryIdentityLabel = identityPrimaryLabel(normalizedCustomerType);
   const primaryIdentityValue = identityPrimaryValue(
@@ -879,6 +881,7 @@ export async function CustomerAdminDetailPage({
           </section>
 
           <CustomerBusinessActionsCard
+            withdrawalBySite={withdrawalBySite}
             customerId={id}
             companyId={customerCompanyId ?? undefined}
             sites={sites}
@@ -1063,6 +1066,7 @@ export async function CustomerAdminDetailPage({
           description="Här startar du nytt leverantörsbyte och följer kundens switchflöde."
         >
           <CustomerSwitchOperationsCard
+            withdrawalBySite={withdrawalBySite}
             customerId={id}
             activationByRequestId={switchActivation.byRequestId}
             sites={sites}
@@ -1422,6 +1426,7 @@ export async function CustomerAdminDetailPage({
                 endast affärsstatus och handläggaråtgärder.
               </p>
               <CustomerBusinessActionsCard
+                withdrawalBySite={withdrawalBySite}
                 customerId={id}
                 companyId={customerCompanyId ?? undefined}
                 sites={sites}

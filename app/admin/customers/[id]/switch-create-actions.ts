@@ -1,5 +1,6 @@
 "use server";
 
+import { planSwitchStart, recordSwitchDateTask, signedSwitchStart, switchStartSnapshot } from "@/lib/operations/switchStartIntent";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAdminActionAccess } from "@/lib/admin/guards";
@@ -654,6 +655,17 @@ export async function createDynamicSupplierSwitchRequestAction(
     powersOfAttorney,
   });
 
+  const normalSwitch = switchDirection === "to_us" && requestType === "switch";
+  const scope = { companyId, customerId, siteId, pointId: readiness.candidateMeteringPointId ?? "" };
+  const intent = normalSwitch && scope.pointId ? await signedSwitchStart(supabase, scope) : null;
+  if (intent) {
+    await assertNoActiveSwitchLifecycleBlock(supabase, {
+      companyId, customerId, siteId, meteringPointId: scope.pointId, contractId: intent.contract.id,
+    });
+    readiness.issues = readiness.issues.filter(issue => issue.code !== "move_in_date_missing");
+    readiness.isReady = readiness.issues.length === 0;
+  }
+  const plan = intent ? planSwitchStart({ requestType, requestedStartDate }, intent) : null;
   await syncOperationTasksFromReadiness(supabase, readiness);
 
   if (!readiness.isReady || !readiness.candidateMeteringPointId) {
@@ -714,7 +726,9 @@ export async function createDynamicSupplierSwitchRequestAction(
     throw new Error("Leverantörsbyte kan inte startas eftersom nätägarens tekniska väg inte är klar. Kontakta plattformsadministratör eller kontrollera bolagets produktionsinställningar.");
   }
 
+  if (normalSwitch && !intent) throw new Error("Kontrollera kundens signerade avtal och startval.");
   const validationSnapshot = {
+    ...(plan ? { startDateCalculation: plan.calculation } : {}),
     isReady: readiness.isReady,
     issueCount: readiness.issues.length,
     issues: readiness.issues,
@@ -732,8 +746,12 @@ export async function createDynamicSupplierSwitchRequestAction(
       metering_point_id: meteringPoint.id,
       power_of_attorney_id: readiness.latestPowerOfAttorneyId,
       request_type: requestType,
-      status: "queued",
-      requested_start_date: requestedStartDate,
+      status: plan?.review ? "manual_followup_required" : "queued",
+      requested_start_date: plan?.date ?? requestedStartDate,
+      ...(intent && plan ? {
+        contract_id: intent.contract.id, customer_contract_id: intent.contract.id, customer_site_id: siteId,
+        ...switchStartSnapshot(scope, intent, plan.date),
+      } : {}),
       current_supplier_name:
         currentSupplierName ?? refreshedSite.current_supplier_name,
       current_supplier_org_number:
@@ -757,13 +775,14 @@ export async function createDynamicSupplierSwitchRequestAction(
     switchRequestId: requestRow.id,
     eventType: "created",
     eventStatus: "success",
-    message: "Switchärende skapat från kundkortets dynamiska switchpanel.",
+    message: plan?.review?.message ?? plan?.change ?? "Switchärende skapat från kundkortets dynamiska switchpanel.",
     companyId,
     payload: {
       requestType,
       switchDirection,
       ownSupplierResolution: ownSupplierLookup.resolution,
-      requestedStartDate,
+      requestedStartDate: plan?.requested ?? requestedStartDate,
+      effectiveStartDate: plan?.date ?? requestedStartDate,
       currentSupplierName,
       currentSupplierOrgNumber,
       incomingSupplierName,
@@ -772,6 +791,13 @@ export async function createDynamicSupplierSwitchRequestAction(
       markedIncomingAsOwn: markIncomingSupplierAsOwn,
     },
   });
+
+  if (plan?.review && intent) {
+    await recordSwitchDateTask(supabase, { ...scope, contractId: intent.contract.id }, requestRow.id, plan, user.id);
+    revalidatePath(`/admin/customers/${customerId}`);
+    revalidatePath("/admin/operations/tasks");
+    return;
+  }
 
   const outboundResult = await ensureOutboundForSwitch({
     supabase,

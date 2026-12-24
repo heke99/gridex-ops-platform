@@ -1,5 +1,6 @@
 // Extracted from document-actions.ts; keep public imports on the facade module.
 
+import { resolveSwitchReadinessDate } from '@/lib/operations/switchStartIntent'
 import { createHash } from 'node:crypto'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 
@@ -591,7 +592,7 @@ export async function ensureSwitchRequestAndOutboundFromDocument(params: {
   const supabase = await createSupabaseServerClient()
 
   const site = await findCustomerSiteById(supabase, params.siteId)
-  if (!site) {
+  if (!site?.company_id || site.customer_id !== params.customerId || site.company_id !== params.document.company_id) {
     throw new Error('Anläggningen hittades inte för switchskapande')
   }
 
@@ -600,10 +601,13 @@ export async function ensureSwitchRequestAndOutboundFromDocument(params: {
     listPowersOfAttorneyByCustomerId(supabase, params.customerId),
   ])
 
-  const readiness = evaluateSiteSwitchReadiness({
+  const siteReadiness = evaluateSiteSwitchReadiness({
     site,
     meteringPoints,
     powersOfAttorney,
+  })
+  const readiness = await resolveSwitchReadinessDate(supabase, {
+    readiness: siteReadiness, companyId: site.company_id, customerId: site.customer_id, siteId: site.id, normalSwitch: params.requestType === 'switch',
   })
 
   const point =
@@ -667,7 +671,7 @@ export async function ensureSwitchRequestAndOutboundFromDocument(params: {
 
   let switchOutboundId: string | null = null
 
-  if (params.autoQueueOutbound) {
+  if (params.autoQueueOutbound && switchRequest.metadata?.pending_review_reason !== 'supplier_switch_send_window_expired') {
     const existingOutbound =
       (await findOpenOutboundRequestByDocument(supabase, {
         customerId: switchRequest.customer_id,

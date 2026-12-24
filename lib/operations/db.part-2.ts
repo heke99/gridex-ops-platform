@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import type { CustomerSiteRow, MeteringPointRow } from "@/lib/masterdata/types"
 import { evaluateSiteSwitchReadiness } from "@/lib/operations/readiness"
 import { resolveOwnElectricitySupplier } from "@/lib/masterdata/selfSupplier"
-import { calculateEarliestSwitchStartDate } from "@/lib/operations/switchStartDate"
+import { planSwitchStart, recordSwitchDateTask, signedSwitchStart, switchStartSnapshot } from "./switchStartIntent"
 import { terminationNoticeStatusRefusal } from "@/lib/operations/terminationNoticeStatus"
 import { strictIsoDate } from "@/lib/time/stockholm"
 import {
@@ -653,7 +653,14 @@ export async function createSupplierSwitchRequest(
       if (!confirmedEarliestStart) manualSupplierTerms = null;
     }
   }
-  const startDateCalculation = calculateEarliestSwitchStartDate({
+  const scope = { companyId: switchCompanyId, customerId: params.readiness.customerId,
+    siteId: params.site.id, pointId: params.meteringPoint.id, contractId: params.contractId };
+  const intent = isMove ? null : await signedSwitchStart(supabase, scope);
+  if (intent && !scope.contractId) {
+    scope.contractId = intent.contract.id;
+    await assertNoActiveSwitchLifecycleBlock(supabase, { ...scope, meteringPointId: scope.pointId });
+  }
+  const plan = planSwitchStart({
     requestType: params.requestType,
     requestedStartDate: params.requestedStartDate,
     noticePeriod: confirmedEarliestStart ? null : switchSite.current_supplier_notice_period ?? null,
@@ -661,8 +668,8 @@ export async function createSupplierSwitchRequest(
     earliestSupplierStartDate: supplierStartFloor,
     moveInDate: switchSite.move_in_date ?? null,
     marketLeadDays: switchPolicy.marketLeadDays,
-  });
-  const effectiveRequestedStartDate = startDateCalculation.effectiveStartDate;
+  }, intent);
+  const { calculation: startDateCalculation, date: effectiveRequestedStartDate } = plan;
 
   // The authorization chain must not be dropped at switch creation: when the
   // caller does not pass an authorization document explicitly, resolve it from
@@ -681,15 +688,17 @@ export async function createSupplierSwitchRequest(
     }).catch(() => null);
   }
 
-  const businessBlockers = params.businessBlockers ?? [];
+  const businessBlockers = [...(params.businessBlockers ?? [])];
+  if (plan.review) businessBlockers.push(plan.review);
   const primaryBusinessBlocker = businessBlockers[0] ?? null;
   const initialStatus: SupplierSwitchRequestStatus =
-    params.initialStatus ?? (primaryBusinessBlocker ? "manual_followup_required" : "queued");
+    plan.review ? "manual_followup_required" : params.initialStatus ?? (primaryBusinessBlocker ? "manual_followup_required" : "queued");
 
   const insertPayload = {
     customer_id: params.readiness.customerId,
-    contract_id: params.contractId ?? null,
-    customer_contract_id: params.contractId ?? null,
+    contract_id: scope.contractId ?? null,
+    customer_contract_id: scope.contractId ?? null,
+    ...switchStartSnapshot(scope, intent, plan.date),
     site_id: params.site.id,
     // Keep the legacy alias column coherent: several read paths (e.g. the
     // customer intake orchestrator's open-switch detection) filter on
@@ -765,12 +774,14 @@ export async function createSupplierSwitchRequest(
     p_event: {
       event_type: "created",
       event_status: "success",
-      message: primaryBusinessBlocker
+      message: [plan.change, primaryBusinessBlocker
       ? `Switchärende skapat men väntar på komplettering: ${primaryBusinessBlocker.message}.`
-      : "Switchärende skapat och köat för vidare handläggning.",
+      : "Switchärende skapat och köat för vidare handläggning."].filter(Boolean).join(" "),
       payload: {
       requestType: params.requestType,
-      requestedStartDate: params.requestedStartDate,
+      requestedStartDate: plan.requested,
+      effectiveStartDate: plan.date,
+      requestedStartMode: intent?.mode,
       incomingSupplierName,
       incomingSupplierOrgNumber,
       ownSupplierResolution: ownSupplierLookup.resolution,
@@ -784,6 +795,9 @@ export async function createSupplierSwitchRequest(
 
   const request = (created as { request: SupplierSwitchRequestRow }).request;
 
+  if (!(created as {existing?: boolean}).existing && plan.review) {
+    await recordSwitchDateTask(supabase, scope, request.id, plan, actorId);
+  }
   if (currentSupplierInformationUnavailable.length > 0 && request?.id) {
     const { emitCustomerOperationEvent } = await import("@/lib/customers/customerOperationEvents");
     await emitCustomerOperationEvent({

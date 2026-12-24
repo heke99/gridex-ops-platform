@@ -1,3 +1,4 @@
+import SwitchWithdrawalWarning from '@/components/admin/customers/SwitchWithdrawalWarning'
 import { InvalidReadModelResponseError, readResult } from '@/lib/read-models/readResult'
 import { formatSupplierSwitchDate, getSupplierSwitchBusinessState, supplierSwitchRequestTypeLabel } from '@/components/admin/customers/SupplierSwitchBusinessView'
 import { readConfirmedMarketStarts } from '@/lib/operations/readyBulkCandidates'
@@ -577,6 +578,7 @@ export default async function AdminOperationsSwitchesPage({
 
  return (
  <article key={request.id} className="min-w-0 rounded-2xl border border-slate-200 p-4">
+   <SwitchWithdrawalWarning request={request} />
    <div className="flex flex-wrap items-start justify-between gap-3">
      <div className="min-w-0 flex-1 break-words">
        <h3 className="font-semibold text-slate-950">{customerName}</h3>
