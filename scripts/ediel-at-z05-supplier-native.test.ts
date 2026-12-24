@@ -65,9 +65,9 @@ async function configureAckProfile(companyId:string,raw:string){
 }
 async function receivedEnd(variant:typeof variants[number],candidate:ReceivedEndCandidate={},independent=false){
  candidate={...candidate,retainOriginalMailbox:true}
- if(variant==='L'){
+ if(variant==='L'||independent){
   const f=await receivedNationalRescissionEnd(true,false,candidate,
-   independent?sibling=>prepareIndependentNationalEndTarget(sibling,provider):undefined)
+   independent?sibling=>prepareIndependentNationalEndTarget(sibling,provider):undefined,variant)
   await configureAckProfile(f.companyId,f.endWire)
   return{...f,endPlan:f.nationalEndPlan,sourceId:f.endSourceId,wire:f.endWire,startSourceId:f.sourceId,effects:()=>nationalEndEffects(f)}
  }
@@ -340,7 +340,7 @@ it('C1 grid-owner name relationship preserves complete actual L/LK candidate and
  }finally{sqlObserver.mockRestore();rpcObserver.mockRestore()}
 },120000)
 
-it.each([{variant:'L',linked:true},{variant:'LK',linked:true},{variant:'L',linked:false}] as const)(
+it.each([{variant:'L',linked:true},{variant:'LK',linked:true},{variant:'L',linked:false},{variant:'LK',linked:false}] as const)(
  'actual Z05$variant (request linkage $linked) commits its own end, physical acknowledgements and scoped final-value task while preserving history and every unrelated graph',async({variant,linked})=>{
  const f=await receivedEnd(variant,linked?{}:{lineItemReference:'L-INDEPENDENT-OWN-NOTICE'},!linked),before=f.effects() as {period:Record<string,unknown>;watches?:unknown}
  const preserveSibling=()=>{
@@ -367,6 +367,7 @@ it.each([{variant:'L',linked:true},{variant:'LK',linked:true},{variant:'L',linke
   'followups',(SELECT jsonb_agg(to_jsonb(r) ORDER BY effect_receipt_id) FROM gridex_received_sources.supply_end_followups r WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(f.sourceId)}))`)
  const ordinaryAfter=linked?null:ordinaryReceiptState()
  if(!linked){
+  expect(sql(`SELECT to_jsonb(count(*)) FROM gridex_bilateral_prodat.closure_end_receipts WHERE source_message_id=${literal(f.sourceId)}`)).toBe(0)
   expect(before.watches).toMatchObject([{source:f.original.id,code:'Z05',subtype:'L',status:'pending',fulfilledBy:null,dueAt:null}])
   expect(after).toMatchObject({watches:before.watches})
   const receipts=sql<Record<string,unknown>[]>(`SELECT jsonb_agg(jsonb_build_object('id',r.id,'company',r.company_id,'environment',r.environment,'source',r.source_message_id,
@@ -374,7 +375,7 @@ it.each([{variant:'L',linked:true},{variant:'LK',linked:true},{variant:'L',linke
    'effect',r.effect_text::jsonb)) FROM gridex_received_sources.supply_object_effect_receipts r WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(f.sourceId)}`)
   expect(receipts).toHaveLength(1);expect(receipts[0]).toMatchObject({company:f.companyId,environment:'test',source:f.sourceId,hashesValid:true,
    effect:{owner:'inbound-supply-object-v1',sourceMessageId:f.sourceId,companyId:f.companyId,environment:'test',
-    wire:{reason:'Z22',li:'L-INDEPENDENT-OWN-NOTICE',point:f.external,customerIdentity:f.customerIdentity.id,end:f.endPlan.endWireMinute},
+    wire:{reason:variant==='LK'?'Z23':'Z22',li:'L-INDEPENDENT-OWN-NOTICE',point:f.external,customerIdentity:f.customerIdentity.id,end:f.endPlan.endWireMinute},
     plan:{kind:'end',periodId:f.periodId},resultingStates:[{id:f.periodId,source_end_message_id:f.sourceId}]}})
  }
  const source=(await getEdielMessageById(f.sourceId))!,acks=acknowledgements(f.sourceId)
