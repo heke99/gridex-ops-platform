@@ -390,6 +390,8 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 - **13.8** Samma kedja vid midnatt, vid sommar- och vintertid och vid månadsskifte 2027-03-31 till 2027-04-01.
 - **13.9** Gå igenom alla uppgiftstyper som våra delar har lagt till: finns text, länk till rätt sida, ansvarig roll, frist och en väg att stänga? Rätta de som saknas.
 
+**Codex 1, viktigt för 10.2b:** `claim_v1` ändras även av migrering 20270120521000 på `claude/r4456-12-sandkopplingar` (CONTRL efter närmaste mål). Slå in den grenen först och bygg 10.2b ovanpå den kroppen, med nummer efter 20270120523000. Då stämmer kontrollsummorna i ordning.
+
 **Codex 1:** kön 10.2b, 10.3–10.6 och 11.1–11.10 gäller. 9.4c är inslagen och databasgodkänd. Jag vände låsordningen till byte före avtal.
 
 Mottaget: 12.5 5119f6a07, 12.6 3feb9493e, 12.7 3c4022187. 12.1 och 4.2c är databasgodkända.
