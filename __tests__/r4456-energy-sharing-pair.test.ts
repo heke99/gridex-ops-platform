@@ -140,3 +140,26 @@ it('visar separata punkter utan förvald andel och kontrollerar bolaget vid spar
     }))
   } finally { vi.unstubAllGlobals() }
 })
+
+it('läser den styrkta fördelningen i en skrivskyddad transaktion även med kopplat nätunderlag', async () => {
+  const reviewId = await save(1)
+  await db.transaction(async tx => {
+    await tx.exec(`set local session_replication_role=replica;
+      insert into public.ediel_service_assignments(id,company_id,beneficiary_company_id,provider_actor_id,actor_profile_id,customer_id,dso_actor_id,
+        environment,mode,purpose,object_ids,product_ids,field_sets,data_start,valid_from,status,scope_basis_version)
+      values ('${id(125)}','${id(1)}','${id(4)}',gen_random_uuid(),gen_random_uuid(),'${id(21)}',gen_random_uuid(),
+        'test','V','analys',array['735000000000000001'],array['8716867000030'],array['quantity'],'2026-01-01','2026-01-01','active',1);
+      insert into public.energy_sharing_service_links(company_id,case_id,assignment_id,created_by)
+       values ('${id(1)}','${id(31)}','${id(125)}','${id(11)}');
+      insert into public.ediel_service_evidence(company_id,assignment_id,kind,source_reference,source_sha256,source_version,valid_from,
+        status,approved_by,approved_at,approved_assignment_version,permission_network_contract_start)
+       values ('${id(1)}','${id(125)}','dso_contract','Test',repeat('a',64),'1','2026-01-01',
+         'verified','${id(11)}',now(),1,'2026-01-01')`)
+  })
+  await db.exec('begin read only')
+  try {
+    expect((await db.query('show transaction_read_only')).rows).toEqual([{transaction_read_only:'on'}])
+    expect(await read(1)).toEqual({reviewId,share:'0.3'})
+    expect(await read(1,'2027-03-01')).toBeNull()
+  } finally { await db.exec('rollback') }
+})
