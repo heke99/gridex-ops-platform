@@ -14,9 +14,14 @@ import {
   approveFirstProductionSendAction,
   bulkMaterializeOperationalRoutesAction,
 } from './actions'
+import { ProductionRoutes } from './ProductionRoutes'
+import { loadProductionRouteOverview } from '@/lib/ediel/productionRouteOverview'
 import { CLOSED_ROUTES_SHOWN, ClosedRoutes, type ClosedRoute } from './ClosedRoutes'
 
 export const dynamic = 'force-dynamic'
+
+// The certificate directory can be slow to answer when a company's routes are checked.
+export const maxDuration = 300
 
 type RouteReadinessRow = {
   actor_id: string
@@ -157,16 +162,21 @@ async function loadCompanyRouteReadiness(filters: CompanyRouteFilters) {
   return (result.data ?? []) as CompanyRouteReadinessRow[]
 }
 
-async function loadClosedRoutes() {
+async function loadClosedRoutes(companies: Company[]) {
   const { data, error } = await supabaseService.from('ediel_route_profiles')
     .select('id,company_id,message_family,message_code,receiver_ediel_id,updated_at,metadata')
     .eq('environment', 'production').or('is_enabled.is.null,is_enabled.eq.true').or('is_active.is.null,is_active.eq.true')
     .or('production_mode.eq.disabled,is_production_ready.eq.false')
     .order('updated_at', { ascending: false }).order('id').limit(CLOSED_ROUTES_SHOWN)
   const routes = (data ?? []) as ClosedRoute[]
-  const companyIds = [...new Set(routes.flatMap(route => route.company_id ? [route.company_id] : []))]
-  const companies = companyIds.length ? await supabaseService.from('companies').select('id,name').in('id', companyIds) : null
-  return { routes, names: new Map((companies?.data ?? []).map(company => [company.id, company.name])), unreadable: Boolean(error) }
+  return { routes, names: new Map(companies.map(company => [company.id, company.name])), unreadable: Boolean(error) }
+}
+
+type Company = { id: string; name: string | null; is_active: boolean | null }
+async function loadCompanies() {
+  const { data, error } = await supabaseService.from('companies').select('id,name,is_active').order('id').limit(1000)
+  if (error) console.error('[route-readiness] companies could not be read', error)
+  return error ? null : (data ?? []) as Company[]
 }
 
 async function loadContacts(actorIds: string[]) {
@@ -233,6 +243,10 @@ function renderCompanyRouteCard(row: CompanyRouteReadinessRow) {
 }
 
 const STATUS_BANNERS: Record<string, string> = {
+  production_routes_opened: 'Bolagets rutter är prövade och öppna. Inget meddelande har skickats.',
+  production_routes_some_closed: 'Bolagets rutter är prövade. Några är fortfarande stängda. Orsakerna visas nedan.',
+  production_routes_remaining: 'Alla rutter hann inte prövas. Tryck på knappen igen för att fortsätta.',
+  production_routes_failed: 'Bolagets rutter kunde inte prövas. Försök igen.',
   route_profile_production_approved: 'Rutten är godkänd och öppen för sändning.',
   route_profile_approval_failed: 'Rutten kunde inte godkännas. Den kan ha ändrats under tiden. Läs om sidan och försök igen.',
   route_profile_approved_without_log: 'Rutten är godkänd, men händelsen kunde inte sparas i loggen. Meddela driften.',
@@ -330,7 +344,12 @@ export default async function EdielRouteReadinessPage(props: {
 
   const { rows, error } = await loadRouteReadiness()
   const companyRouteRows = await loadCompanyRouteReadiness(filters)
-  const closedRoutes = await loadClosedRoutes()
+  const companies = await loadCompanies()
+  const closedRoutes = await loadClosedRoutes(companies ?? [])
+  const productionRoutes = companies && await loadProductionRouteOverview(companies.filter(company => company.is_active !== false)).catch((error: unknown) => {
+    console.error('[route-readiness] production routes could not be read', error)
+    return null
+  })
   const testCompanyRows = companyRouteRows.filter((row) => row.environment === 'test')
   const productionCompanyRows = companyRouteRows.filter((row) => row.environment === 'production')
   const otherCompanyRows = companyRouteRows.filter((row) => row.environment !== 'test' && row.environment !== 'production')
@@ -447,6 +466,8 @@ export default async function EdielRouteReadinessPage(props: {
           </div>
         </section>
       ) : null}
+
+      <ProductionRoutes companies={productionRoutes} />
 
       <ClosedRoutes {...closedRoutes} />
 

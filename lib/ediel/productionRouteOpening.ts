@@ -1,0 +1,72 @@
+import { approveRouteProfileForProduction, findRecipientCertificate } from '@/lib/ediel/routeProfileProductionReadiness'
+import { UTILTS_ROUTE_QUARANTINE, utiltsRouteBlockerText } from '@/lib/ediel/utiltsRouteQuarantine'
+import { tenantDb } from '@/lib/supabase/tenantDb'
+
+export type OpenedRoute = { routeProfileId: string; messageFamily: string; receiverEdielId: string | null; opened: boolean; reasons: string[] }
+export type ProductionRouteOpening = { results: OpenedRoute[]; remaining: number }
+
+type Row = { id: string; message_family: string | null; receiver_ediel_id: string | null; route_version: number; is_enabled: boolean | null; metadata: unknown }
+const COLUMNS = 'id,message_family,receiver_ediel_id,route_version,is_enabled,metadata'
+const LISTED = 1000
+const text = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null
+
+/** Every closed production route of one company, the one that has waited longest first. Quarantined UTILTS routes are
+ * switched off. Other switched-off routes are somebody's choice and are left alone. */
+async function closedRoutes(companyId: string): Promise<Row[]> {
+  const base = () => tenantDb(companyId).unscoped().from('ediel_route_profiles').select(COLUMNS).eq('company_id', companyId).eq('environment', 'production').or('is_active.is.null,is_active.eq.true')
+    .order('updated_at', { ascending: true }).order('id').limit(LISTED)
+  const [quarantined, closed] = await Promise.all([
+    base().eq('is_enabled', false).eq('message_family', 'UTILTS').eq('metadata->>quarantineReason', UTILTS_ROUTE_QUARANTINE),
+    base().or('is_enabled.is.null,is_enabled.eq.true').in('message_family', ['PRODAT', 'UTILTS']).or('production_mode.eq.disabled,is_production_ready.eq.false'),
+  ])
+  if (quarantined.error) throw quarantined.error
+  if (closed.error) throw closed.error
+  return [...(quarantined.data ?? []), ...(closed.data ?? [])] as unknown as Row[]
+}
+
+/** Out of the quarantine. The database checks everything and decides. Here the certificate is found and tested as at sending. */
+async function releaseQuarantined(input: { companyId: string; actorUserId: string; row: Row }): Promise<string[]> {
+  const db = tenantDb(input.companyId).unscoped()
+  const { data: profile, error } = await db.from('ediel_route_profiles').select('*').eq('company_id', input.companyId).eq('id', input.row.id).maybeSingle()
+  if (error) throw error
+  if (!profile) return [utiltsRouteBlockerText('changed')]
+  const current = profile as unknown as Record<string, unknown> & { id: string; communication_route_id: string | null; route_version: number }
+  const route = current.communication_route_id
+    ? await db.from('communication_routes').select('target_email').eq('company_id', input.companyId).eq('id', current.communication_route_id).maybeSingle() : null
+  if (route?.error) throw route.error
+  const found = await findRecipientCertificate({ profile: { ...current, company_id: input.companyId } as never, receiverEdielId: text(current.receiver_ediel_id),
+    receiverEmail: text((route?.data as { target_email?: unknown } | null | undefined)?.target_email), environment: 'production', messageFamily: 'UTILTS', search: true })
+  const rpc = db.rpc.bind(db) as unknown as (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
+  const released = await rpc('ediel_release_utilts_route_v1', { p_actor_user_id: input.actorUserId, p_company_id: input.companyId, p_route_profile_id: current.id,
+    p_route_version: current.route_version, p_certificate_id: found.certificate?.id ?? null, p_certificate_problem: found.problem })
+  if (released.error) throw released.error
+  const result = released.data as { status?: string; blockers?: string[] } | null
+  if (result?.status === 'opened') return []
+  if (result?.status !== 'held') return [utiltsRouteBlockerText('changed')]
+  return (result.blockers ?? []).map(code => code === 'receiver_certificate_missing' && found.message ? found.message : utiltsRouteBlockerText(code))
+}
+
+/** Tries every closed production route of one company, on a platform administrator's order. Each route is judged on its
+ * own, with the same requirements as when it is approved by itself, and stays closed with its reasons if one is missing.
+ * Nothing is sent. What does not fit in the time is counted in `remaining`: a tried route goes to the end of the line. */
+export async function openCompanyProductionRoutes(input: { companyId: string; actorUserId: string; limit?: number; timeMs?: number }): Promise<ProductionRouteOpening> {
+  const rows = await closedRoutes(input.companyId), limit = input.limit ?? 200, deadline = Date.now() + (input.timeMs ?? 45_000)
+  const results: OpenedRoute[] = []
+  for (const row of rows) {
+    if (results.length >= limit || (results.length > 0 && Date.now() >= deadline)) break
+    const result: OpenedRoute = { routeProfileId: row.id, messageFamily: row.message_family ?? 'PRODAT', receiverEdielId: row.receiver_ediel_id, opened: false, reasons: [] }
+    try {
+      if (row.is_enabled === false) result.reasons = await releaseQuarantined({ ...input, row })
+      if (result.reasons.length === 0) {
+        const approval = await approveRouteProfileForProduction({ routeProfileId: row.id, actorUserId: input.actorUserId })
+        result.opened = approval.ready
+        result.reasons = approval.blockers.map(blocker => blocker.message)
+      }
+    } catch (error) {
+      console.error('[production-routes] route could not be checked', { routeProfileId: row.id, error })
+      result.reasons = ['Rutten kunde inte prövas. Försök igen.']
+    }
+    results.push(result)
+  }
+  return { results, remaining: rows.length - results.length }
+}
