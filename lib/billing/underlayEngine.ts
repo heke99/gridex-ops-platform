@@ -769,6 +769,7 @@ type GenerateUnderlaysInput = {
   customerId?: string | null;
   meteringPointId?: string | null;
   automationRun?: { id: string; lockToken: string };
+  separateProductionPeriodIds?: readonly string[];
   intentKey?: string;
 };
 
@@ -861,8 +862,12 @@ async function generateBillingUnderlaysOnce(
     bounds.start.slice(0, 10),
     addDays(bounds.endDateExclusive, -1),
   );
+  // Only periods with a saved production statement (including holds)
+  // leave the ordinary billing path. Never suppress a consumption value.
+  const separate = new Set(input.automationRun ? input.separateProductionPeriodIds : []);
   const periods = allPeriods.filter(
     (row) =>
+      !separate.has(String(row.id)) &&
       (!customerScope || text(row.customer_id) === customerScope) &&
       (!meteringPointScope || text(row.metering_point_id) === meteringPointScope),
   );
@@ -883,6 +888,7 @@ async function generateBillingUnderlaysOnce(
     if (customerScope && text(row.customer_id) !== customerScope) return false;
     if (meteringPointScope && text(row.metering_point_id) !== meteringPointScope) return false;
     const periodId = String(row.supply_period_id);
+    if (separate.has(periodId) && row.direction === "production") return false;
     const frame = receivedPeriodIds.has(periodId) && !civilPeriods.has(periodId) ? normalTime : bounds;
     return Date.parse(String(row.period_start)) < Date.parse(frame.end) &&
       Date.parse(String(row.period_end)) > Date.parse(frame.start);
@@ -1058,6 +1064,13 @@ async function generateBillingUnderlaysOnce(
       const clippedRows = (valuesByMeter.get(meteringPointId) ?? [])
         .map((row) => clipMeteringRowToSegment(row, entry.start, entry.end))
         .filter((row): row is JsonRecord => Boolean(row));
+      if (canonicalContractDirection === "production" && clippedRows.length === 0) {
+        results.push({
+          underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values", sourceRows: clippedRows.length,
+          warnings: ["production_settled_separately: Kör månadens beräkning av produktionsersättning separat."],
+        });
+        continue;
+      }
       if (clippedRows.length === 0) {
         if (!canonicalContractDirection) {
           results.push({
@@ -1325,6 +1338,13 @@ async function generateBillingUnderlaysOnce(
 
         warnings.push(...directionMismatchWarnings(canonicalContractDirection, energyDirection));
 
+        if (energyDirection === "production") {
+          results.push({
+            underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values", sourceRows: segmentRows.length,
+            warnings: [...warnings, "production_settled_separately: Kör månadens beräkning av produktionsersättning separat."],
+          });
+          continue;
+        }
         const totalKwh = sumUtiltsDecimals(segmentRows.map(absoluteQuantity));
         // A complete consumption period can still incur contracted fixed fees at 0 kWh.
         if (totalKwh === '0' && energyDirection !== "consumption") {
@@ -1472,14 +1492,7 @@ async function generateBillingUnderlaysOnce(
         const pricePlanId =
           text(contract?.price_plan_id) ?? text(snapshot?.price_plan_id);
         const pricePlanVersionId = text(snapshot?.price_plan_version_id);
-        const settlementType =
-          energyDirection === "production"
-            ? text(production.settlement_mode) === "self_billing"
-              ? "self_billing"
-              : "credit_invoice"
-            : energyDirection === "consumption_correction"
-              ? "credit_invoice"
-              : "invoice";
+        const settlementType = energyDirection === "consumption_correction" ? "credit_invoice" : "invoice";
 
         const items: JsonRecord[] = segmentRows.map((row) => ({
           source_normalized_metering_value_id: text(row.id),

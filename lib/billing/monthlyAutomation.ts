@@ -7,6 +7,7 @@ import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepar
 import { withAutomationLock } from '@/lib/automation/locks'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { parseBillingMonth, previousStockholmBillingMonth } from '@/lib/time/stockholm'
+import { prepareProductionMonth } from '@/lib/production/compensationMonth'
 import { runMeteringMarketDataAutopilot, type MeteringAutopilotResult } from '@/lib/metering/monthlyAutopilot'
 
 type JsonRecord = Record<string, unknown>
@@ -127,10 +128,15 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
           }
 
           const metering = await runMeteringMarketDataAutopilot({ companyId: input.companyId, billingMonth: periodMonth, actorUserId })
+          const production = await prepareProductionMonth({
+            companyId: input.companyId, billingMonth: periodMonth, actorUserId,
+            automationRun: { id: automationRunId, lockToken: lock.lockToken },
+          })
           const underlayResult = await generateBillingUnderlaysForMonth({
             companyId: input.companyId,
             billingMonth: periodMonth,
             createdBy: actorUserId,
+            separateProductionPeriodIds: production.receipts.map(row => row.supplyPeriodId),
             automationRun: { id: automationRunId, lockToken: lock.lockToken },
           })
           const preparation = await prepareInvoiceDraftsForReview({
@@ -148,11 +154,11 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
           // to preparation; stored review underlays are already counted there.
           const unsavedReviewUnderlays = underlayResult.results.filter(row =>
             row.status === 'needs_review' && !row.underlayId).length
-          const blocked = preparation.blocked + meteringBlockers +
+          const blocked = preparation.blocked + meteringBlockers + production.blocked +
             (preparation.timelineReviewsWithoutUnderlays ?? 0) + reconciliationBlockers + unsavedReviewUnderlays
           const status: MonthlyBillingAutomationStatus = blocked > 0 || preparation.failed > 0 ? 'completed_with_blockers' : 'completed'
           return {
-            terminal: { status, totalUnderlays: preparation.underlays, totalBlocked: blocked, totalPrepared: preparation.created, metadata: { source: 'monthly_billing_prepare_only_v3', approval_required: true, metering_autopilot: metering, held_points: underlayResult.heldPoints ?? [], underlay_result: underlayResult, preparation } },
+            terminal: { status, totalUnderlays: preparation.underlays, totalBlocked: blocked, totalPrepared: preparation.created, metadata: { source: 'monthly_billing_prepare_only_v3', approval_required: true, metering_autopilot: metering, production: production.receipts, held_points: underlayResult.heldPoints ?? [], underlay_result: underlayResult, preparation } },
             result: { companyId: input.companyId, billingMonth: periodMonth, status, automationRunId, metering, underlayResult, preparation, prepared: preparation.created, blocked, failed: preparation.failed },
           }
         } catch (error) {

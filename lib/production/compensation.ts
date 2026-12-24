@@ -1,5 +1,5 @@
 import {
-  addInvoiceDecimals, divideInvoiceDecimals, invoiceDecimal, invoiceMinorUnits, invoiceMinorUnitsToNumber, multiplyInvoiceDecimals, type ExactInvoiceDecimal,
+  addInvoiceDecimals, divideInvoiceDecimals, invoiceDecimal, invoiceMinorUnits, invoiceMinorUnitsToNumber, multiplyInvoiceDecimals, subtractInvoiceDecimals, type ExactInvoiceDecimal,
 } from '@/lib/pricing/exactInvoiceDecimal'
 import { addCalendarDays, stockholmDateForInstant } from '@/lib/time/stockholm'
 import type { ProductionPriceModel } from './priceModel'
@@ -20,11 +20,12 @@ export type CompensationInput = {
   confirmedFeeVatPercent: string | null
 }
 export type CompensationHold =
+  | { code: 'cancelled' | 'mandate_missing' | 'contract_price_unconfirmed' | 'production_values_invalid' | 'model_invalid'; day: string }
   | { code: 'values_incomplete' | 'values_invalid' | 'quarter_values_required' | 'spot_price_missing' | 'spot_price_conflict'; at: string }
   | { code: 'price_model_missing' | 'monthly_fee_undecided' | 'vat_status_missing' | 'vat_status_needs_decision'; day: string }
   | { code: 'fee_vat_unconfirmed' }
 export type CompensationLine = {
-  firstDay: string; lastDay: string; kwh: string; modelId: string; modelName: string
+  firstDay: string; lastDay: string; kwh: string; modelId: string; modelName: string; adjustmentOrePerKwh?: string
   /** Weighted average excluding VAT. Null when nothing was produced. */
   averageOrePerKwh: string | null
   amountSekExVat: number; vatStatus: VatStatusKind | null; vatPercent: number | null; vatSek: number | null; vatText: string | null
@@ -71,7 +72,7 @@ export function calculateCompensation(input: CompensationInput): CompensationRes
   const spot = new Map<number, string>()
   for (const price of input.spotPrices) {
     const at = Date.parse(price.start), known = spot.get(at)
-    if (known !== undefined && Number(known) !== Number(price.orePerKwh)) return refused({ code: 'spot_price_conflict', at: price.start })
+    if (known !== undefined && subtractInvoiceDecimals(invoiceDecimal(known), invoiceDecimal(price.orePerKwh)).numerator !== BigInt(0)) return refused({ code: 'spot_price_conflict', at: price.start })
     spot.set(at, price.orePerKwh)
   }
   type Part = { day: string; lastDay: string; model: CompensationInput['models'][number]; status: CustomerVatStatus | null; kwh: ExactInvoiceDecimal; ore: ExactInvoiceDecimal }
@@ -124,6 +125,7 @@ export function calculateCompensation(input: CompensationInput): CompensationRes
     } else holds.push({ code: kind === null ? 'vat_status_missing' : 'vat_status_needs_decision', day: part.day })
     return {
       firstDay: part.day, lastDay: part.lastDay, kwh: decimalText(part.kwh, 6), modelId: part.model.id, modelName: part.model.model.name,
+      ...(invoiceDecimal(part.model.model.adjustmentOrePerKwh).numerator === BigInt(0) ? {} : { adjustmentOrePerKwh: part.model.model.adjustmentOrePerKwh }),
       averageOrePerKwh: part.kwh.numerator === BigInt(0) ? null : decimalText(divideInvoiceDecimals(part.ore, part.kwh), 4),
       amountSekExVat: sek(amount), vatStatus: kind, vatPercent, vatSek: vat === null ? null : sek(vat), vatText: kind === 'exempt' ? VAT_EXEMPTION_TEXT : null,
     }
