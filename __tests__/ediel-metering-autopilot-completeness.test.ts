@@ -325,3 +325,13 @@ describe('production month', () => {
     expect(io.prepareRequest).not.toHaveBeenCalled()
   })
 })
+
+// r4456: F1b
+it('lämnar källfel utanför mätuppgiften och månadskörningen', async () => {
+  io.createRequest.mockRejectedValueOnce(new Error('UNB+SYNTHETIC 19000101-0000 Provgränd'))
+  const outcome = await decide()
+  expect(outcome.review).toBe(1)
+  expect(io.createTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({companyId:company,taskType:'contact_grid_owner'}))
+  expect(JSON.stringify([outcome,io.createTask.mock.calls])).not.toMatch(/UNB\+|19000101|Provgränd/)
+  expect(io.prepareRequest).not.toHaveBeenCalled()
+})

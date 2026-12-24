@@ -291,10 +291,10 @@ export async function runMeteringDeadlineReviews(input: { actorUserId: string | 
         const receipts = await work(row)
         result.reviewed += receipts.length
         result.changed += receipts.filter(receipt => receipt.result !== 'unchanged').length
-      } catch (error) {
-        // Ett fel på ett objekt stoppar inte de övriga; det prövas igen vid nästa körning.
+      } catch {
+        // Ett fel på ett objekt stoppar inte de övriga. Nästa körning försöker igen.
         result.failed += 1
-        console.warn('[metering-reviews] Prövningen kunde inte sparas', error instanceof Error ? error.message : (error as { code?: string } | null)?.code)
+        console.warn('[metering-reviews] Prövningen kunde inte sparas')
       }
     }
   }

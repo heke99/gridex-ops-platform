@@ -22,6 +22,20 @@ export type BrpLossObstacle = {
   evidenceReference: string
 }
 
+const registrationCodes = new Set([
+  'brp_loss_actor_forbidden', 'brp_loss_invalid_input', 'brp_loss_metering_point_not_in_company',
+  'brp_loss_not_open', 'brp_loss_obstacle_conflict', 'brp_loss_obstacle_invalid',
+])
+
+async function readBrpResult<T>(request: PromiseLike<{ data: T; error: { message: string } | null }>) {
+  const result = await Promise.resolve(request).catch(() => null)
+  if (!result || result.error) {
+    const code = result?.error?.message
+    throw new Error(code && registrationCodes.has(code) ? code : 'Bortfallet kunde inte behandlas.')
+  }
+  return result.data
+}
+
 function obstacleArgs(obstacle: BrpLossObstacle) {
   return {
     p_reason: obstacle.reason,
@@ -33,11 +47,10 @@ function obstacleArgs(obstacle: BrpLossObstacle) {
 export async function interruptBrpLoss(input: {
   companyId: string; actorUserId: string; lossId: string; obstacle: BrpLossObstacle
 }) {
-  const { data, error } = await supabaseService.rpc('ediel_interrupt_brp_loss_v1', {
+  const data = await readBrpResult(supabaseService.rpc('ediel_interrupt_brp_loss_v1', {
     p_company_id: input.companyId, p_actor_user_id: input.actorUserId, p_loss_id: input.lossId,
     ...obstacleArgs(input.obstacle),
-  })
-  if (error) throw new Error(error.message)
+  }))
   if (!data || !['interrupted', 'existing'].includes(data.status) || data.lossId !== input.lossId ||
       data.obstacleReason !== input.obstacle.reason || data.dueAt !== null) throw new Error('brp_loss_interrupt_result_invalid')
 }
@@ -64,7 +77,7 @@ export function brpLossRestoreDeadline(notifiedAt: string) {
 
 export async function registerBrpLoss(input: BrpLossRegistration): Promise<{ status: 'registered' | 'existing'; lossId: string; dueAt: string | null; obstacleReason?: BrpLossObstacle['reason'] }> {
   const { dueAt, editionHash, lage } = brpLossRestoreDeadline(input.notifiedAt)
-  const { data, error } = await supabaseService.rpc(input.obstacle ? 'ediel_register_brp_loss_v2' : 'ediel_register_brp_loss_v1', {
+  const data = await readBrpResult(supabaseService.rpc(input.obstacle ? 'ediel_register_brp_loss_v2' : 'ediel_register_brp_loss_v1', {
     ...(input.obstacle ? obstacleArgs(input.obstacle) : {}),
     p_company_id: input.companyId,
     p_actor_user_id: input.actorUserId,
@@ -77,8 +90,7 @@ export async function registerBrpLoss(input: BrpLossRegistration): Promise<{ sta
     p_rule_id: RULE_ID,
     p_edition_hash: editionHash,
     p_period_mode: lage,
-  })
-  if (error) throw new Error(error.message)
+  }))
   if (!data || !['registered', 'existing'].includes(data.status)) throw new Error('brp_loss_register_result_invalid')
   if (input.obstacle && (data.obstacleReason !== input.obstacle.reason || data.dueAt !== null)) {
     throw new Error('brp_loss_interrupt_result_invalid')
@@ -102,8 +114,7 @@ type Candidate = {
  */
 export async function watchBrpLossDeadlines(input: { checkedAt?: string; limit?: number } = {}) {
   const checkedAt = input.checkedAt ?? new Date().toISOString()
-  const { data, error } = await supabaseService.rpc('gridex_brp_loss_watch_candidates_v1', { p_limit: input.limit ?? 200 })
-  if (error) throw new Error(error.message)
+  const data = await readBrpResult(supabaseService.rpc('gridex_brp_loss_watch_candidates_v1', { p_limit: input.limit ?? 200 }))
   let restored = 0
   let overdue = 0
   let failed = 0
@@ -125,9 +136,9 @@ export async function watchBrpLossDeadlines(input: { checkedAt?: string; limit?:
       if (written !== 'updated') continue
       if (outcome === 'restored') restored += 1
       else overdue += 1
-    } catch (error) {
+    } catch {
       failed += 1
-      console.warn('[brp-loss-watch] Kunde inte bevaka BRP-bortfall', row.id, error instanceof Error ? error.message : error)
+      console.warn('[brp-loss-watch] Kunde inte bevaka BRP-bortfall', row.id)
     }
   }
   return { restored, overdue, failed }

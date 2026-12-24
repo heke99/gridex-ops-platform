@@ -1045,3 +1045,12 @@ describe('single invoice preparation freezes the company billing terms and profi
         expect(state.calls).toEqual([]);
     });
 });
+
+// r4456: F1b
+it('skyddar fakturakörningen när en prisuppgift ger ett oväntat fel',async()=>{
+    vi.mocked(loadLockedUnderlayPricingWithCore).mockRejectedValueOnce(new Error('UNB+SYNTHETIC 19000101-0000 Provgränd'))
+    const result = await run()
+    expect(result).toMatchObject({created:0,failed:1,errors:[{billingUnderlayId:'underlay-A'}]})
+    expect(JSON.stringify(result.errors)).not.toMatch(/UNB\+|19000101|Provgränd/)
+    expect(state.calls).toEqual([])
+})

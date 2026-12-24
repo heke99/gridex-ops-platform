@@ -312,6 +312,23 @@ it('keeps the qualified immutable source reference in a compact physical E66 ite
   expect(items[0].metadata).not.toHaveProperty('raw_payload')
 })
 
+// r4456: 15.5
+it.each([true, false])('keeps rejected history data out of both result and stored issues, partial=%s', async partial => {
+  seedEngine(partial)
+  if (partial) tables.normalized_metering_values = [{ ...meteringValue, period_end: '2026-09-01T22:00:00.000Z' }]
+  estimatesMissingConsumption.mockResolvedValueOnce(true)
+  requestHistoricalMetering.mockClear().mockRejectedValueOnce(new Error('19000101 Provgränd UNB+'))
+  const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+  const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
+  const store = rpcCalls.find(c => c.fn === 'gridex_store_billing_underlay_batch')
+  expect(requestHistoricalMetering).toHaveBeenCalledOnce()
+  expect(result).toMatchObject({ readyForPricing: 0, needsReview: 1 })
+  for (const data of [result, store?.args.p_commands]) {
+    expect(JSON.stringify(data)).toContain('history_request_failed')
+    expect(JSON.stringify(data)).not.toMatch(/19000101|Provgränd|UNB\+/)
+  }
+})
+
 it.each([
   [false, 'draft_for_operator'], [true, 'draft_for_operator'],
   [false, 'work_in_progress'], [true, 'work_in_progress'],

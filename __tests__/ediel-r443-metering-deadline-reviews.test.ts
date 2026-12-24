@@ -108,6 +108,23 @@ const document = async (rule: string, documentation: Row, now: string, actor = o
 const test = (name: string, run: () => Promise<void>) => it(name, run, 30_000)
 
 describe('klass per leverans', () => {
+  // r4456: 15.5
+  test('loggar endast fast text vid fel i ett enskilt objekt', async () => {
+    await supply(Q, quarterPoint)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { supabaseService } = await import('@/lib/supabase/service')
+    const original = supabaseService.rpc
+    const failure = vi.spyOn(supabaseService, 'rpc').mockImplementation((name, args) => {
+      if (name === 'gridex_ediel_rule_review_record_v1') throw new Error('19000101 Provgränd UNB+')
+      return original(name, args)
+    })
+    try {
+      expect(await sweep('2027-01-10T04:00:00Z')).toMatchObject({ classified: 1, failed: 1 })
+      expect(warn).toHaveBeenCalledOnce()
+      expect(JSON.stringify(warn.mock.calls)).not.toMatch(/19000101|Provgränd|UNB\+/)
+    } finally { warn.mockRestore(); failure.mockRestore() }
+  })
+
   test('styrks ur daterat underlag och en ostyrkt punkt blir en fråga till en person', async () => {
     await supply(Q, quarterPoint); await supply(U, unprovenPoint)
     expect(await sweep('2027-01-10T04:00:00Z')).toMatchObject({ classified: 2, failed: 0 })
