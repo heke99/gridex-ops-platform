@@ -457,6 +457,7 @@ Prov för mars, april, oktober och november med timvärden och kvartsvärden. Mi
 - Hämta öppna och blockerade uppgifter för sig, äldst först, och fyll på med de senast avslutade. Avslutade får aldrig tränga undan öppna.
 - Antalen öppna och blockerade räknas i databasen, inte på de hämtade raderna. Finns fler öppna än som visas ska sidan säga det och kunna bläddra.
 - Prov: 250 klara och en ny öppen, 250 öppna, två bolag och plattformsvyn över alla bolag.
+- **Ny punkt, viktig:** 4.2d (`lib/ediel/core/headerEditionReview.ts`, på `claude/r4456-samling-12b`) skapar `ediel_prodat_edition_expired` med det INKOMMANDE meddelandets id. `gridex_resolve_expired_prodat_task_v1` kräver ett utgående PRODAT, så de uppgifterna kan aldrig stängas. Tillåt även inkommande PRODAT: systemet stänger uppgiften när svaret på just det meddelandet är sänt i rätt utgåva, annars stänger en behörig person den med skäl. Bolag, version och utkorg prövas som för utgående. Prov med båda riktningarna och två bolag. Skriv en ny migrering 20270120579002, ändra inte 579001 (den är granskad).
 Allt annat i 13.9 är läst utan fynd.
 
 ## Ordning från 2026-12-24 23.25 UTC (gäller före äldre köer)
