@@ -869,9 +869,12 @@ jobs:
               # bodies change. The preimage is the 275 actual rows of DB01 run 51563979924 (artifact 17760150510, digest
               # e6f151b9) with those three body digests replaced and the rows of the four functions added from their
               # definitions; the replay must reproduce it exactly.
+              # gridex_normalize_org_number already exists in BASE56, so the baseline has 240 rows instead of 239: the same 239
+              # rows (96e5dbbc) and its row. DB01 run 51586533465 observed exactly that digest (artifact 17767209679).
               if schema=='2c968466a09631f1a11c594559c2a10c8081cda97b31029baae26dcd5f9dac02':
                   profile.update(function_count=280,
                       canonical_definitions_sha256='8e89b8e0591b2c380a5c6a1aac6e4a7d9b604d56b06e3304999e272d3f37ff3a',
+                      baseline_observed_rows_sha256='bfaa31e0ad543884ee2ca58d6c97ee5282dd2edcd97bef906e0aa670e8b1bb6d',
                       before_catalog_sha256='21ade5a927806121f3dbce9668a57aa1904702894b1d348806b6108b57794d48')
               return profile
 
