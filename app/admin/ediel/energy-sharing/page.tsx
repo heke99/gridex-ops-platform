@@ -9,6 +9,7 @@ import {
   energySharingNextStatuses,
   isEnergySharingStatus,
 } from '@/lib/ediel/energySharing/manualCases'
+import { PairReview, type Review } from './PairReview'
 import { ServiceLinks, type ServiceLinkOverview } from './ServiceLinks'
 import { addEnergySharingPointAction, registerEnergySharingCaseAction, setEnergySharingStartAction, transitionEnergySharingCaseAction } from './actions'
 import { SModeActivationForm } from './SModeActivationForm'
@@ -17,6 +18,9 @@ import { SModeRequestList, type SModeEndRow, type SModeRequestRow } from './SMod
 import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
 
 const ENERGY_SHARING_ERROR_LABELS: Record<string, string> = {
+  energy_sharing_review_invalid: 'Kontrollera valda punkter, andel, underlag och samtliga villkor.',
+  energy_sharing_review_missing: 'Det finns ingen aktuell prövning att återkalla. Läs in sidan igen.',
+  energy_sharing_review_dates: 'Kontrollera giltighetstiden, nätavtalets start, begärans datum och delningens startdag.',
   energy_sharing_customer_invalid: 'Kunden hittades inte i valt bolag.',
   energy_sharing_metering_point_invalid: 'Anläggnings-id måste vara 18 siffror och tillhöra bolaget.',
   energy_sharing_note_required: 'Skriv en anteckning om varför ärendet ändras.',
@@ -102,6 +106,10 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
       .in('case_id', caseIds)
       .order('point_type')
       .order('metering_point_id')
+  const confirmedIds = rows.filter(row => row.status === 'bekraftad').map(row => row.id)
+  const { data: reviews, error: reviewError } = pointError || !confirmedIds.length
+    ? { data: [], error: null }
+    : await supabase.rpc('gridex_energy_sharing_pair_overview_v1' as never, { p_company_id: guard.companyId, p_case_ids: confirmedIds } as never)
   const { data: inboundData, error: inboundError } = await supabase
     .from('ediel_energy_sharing_s_inbound' as never)
     .select('id,environment,profile,hold_reason,fields,created_at')
@@ -207,6 +215,10 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
                   <button type="submit" className="rounded border px-3 py-1">Spara startdatum</button>
                 </form>
               )}
+              {row.status === 'bekraftad' && !pointError && (reviewError
+                ? <p role="alert">Prövningarna kunde inte läsas. Läs in sidan igen.</p>
+                : <PairReview companyId={guard.companyId!} caseId={row.id} points={pointsByCase.get(row.id) ?? []}
+                    reviews={((reviews ?? []) as Review[]).filter(review => review.caseId === row.id)}/>)}
               {closed(row.status) ? null : <ServiceLinks caseId={row.id} overview={linkData as ServiceLinkOverview | null} failed={Boolean(linkError)} />}
               {isEnergySharingStatus(row.status) && energySharingNextStatuses(row.status).length > 0 ? (
                 <form action={transitionEnergySharingCaseAction} className="flex flex-wrap items-end gap-2">

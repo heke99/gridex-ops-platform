@@ -27,10 +27,12 @@ export default function SelfBillingDocument({document:d}: {document:Document}) {
     <p>{d.firstDay} – {d.lastDay}</p>
     {d.lines.map((l,i) => <div className="border-t pt-2" key={i}>
       <strong>{l.modelName} · {l.firstDay} – {l.lastDay}</strong>
+      {l.totalKwh !== undefined && l.sharedKwh !== undefined && <p>Inmatat {decimal(l.totalKwh)} kWh · Delad el utan ersättning {decimal(l.sharedKwh)} kWh</p>}
       <p>{decimal(l.kwh)} kWh {l.averageOrePerKwh !== null && <>· {decimal(l.averageOrePerKwh)} öre/kWh före moms</>}</p>
       {l.adjustmentOrePerKwh && <p>I priset ingår justering med {decimal(l.adjustmentOrePerKwh)} öre/kWh.</p>}
       <p>{money(l.amountSekExVat)} före moms · Moms {l.vatPercent} % · {money(l.vatSek)}</p>
     </div>)}
+    {d.totalKwh !== undefined && d.sharedKwh !== undefined && <p>Totalt {decimal(d.totalKwh)} kWh, varav {decimal(d.sharedKwh)} kWh utan ersättning på grund av eldelning.</p>}
     {d.groups.map((g,i) => <p key={i}>{money(g.amountSekExVat)} före moms · {g.vatText || ('Moms '+g.vatPercent+' %')} · {money(g.vatSek)}</p>)}
     <p className="font-semibold">{d.kind === 'adjustment' ? 'Skillnad' : 'Summa'} {decimal(d.kwh)} kWh · {kronor(d.amountOre)} före moms · Moms {kronor(d.vatOre)} · {kronor(d.totalOre)} inklusive moms</p>
     {d.fees.map((fee,i) => <p key={i}>{fee.description} · {fee.firstDay} – {fee.lastDay} · {money(fee.amountSekExVat)} före moms · Moms {fee.vatPercent} % · {money(fee.vatSek)}</p>)}

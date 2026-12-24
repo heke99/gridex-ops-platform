@@ -2,6 +2,7 @@ import {
   addInvoiceDecimals, divideInvoiceDecimals, invoiceDecimal, invoiceMinorUnits, invoiceMinorUnitsToNumber, multiplyInvoiceDecimals, subtractInvoiceDecimals, type ExactInvoiceDecimal,
 } from '@/lib/pricing/exactInvoiceDecimal'
 import { addCalendarDays, stockholmDateForInstant } from '@/lib/time/stockholm'
+import { kwhText, sharedQuarter, type QuarterSharing } from './sharedProduction'
 import type { ProductionPriceModel } from './priceModel'
 import { VAT_EXEMPTION_TEXT, vatStatusOn, type CustomerVatStatus, type VatStatusKind } from './vatStatus'
 
@@ -10,7 +11,7 @@ import { VAT_EXEMPTION_TEXT, vatStatusOn, type CustomerVatStatus, type VatStatus
 export type CompensationInput = {
   /** Swedish calendar days, both included, within one calendar month. */
   firstDay: string; lastDay: string
-  intervals: ReadonlyArray<{ start: string; end: string; kwh: string }>
+  intervals: ReadonlyArray<{ start: string; end: string; kwh: string; sharing?: QuarterSharing | {hold:string} }>
   /** Öre per kWh excluding VAT, one price per quarter. Only used by a quarter hour model. */
   spotPrices: ReadonlyArray<{ start: string; orePerKwh: string }>
   /** sequence is the order in which the versions were saved. */
@@ -20,12 +21,13 @@ export type CompensationInput = {
   confirmedFeeVatPercent: string | null
 }
 export type CompensationHold =
-  | { code: 'cancelled' | 'mandate_missing' | 'contract_price_unconfirmed' | 'production_values_invalid' | 'model_invalid'; day: string }
+  | { code: 'sharing_review' | 'cancelled' | 'mandate_missing' | 'contract_price_unconfirmed' | 'production_values_invalid' | 'model_invalid'; day: string }
   | { code: 'values_incomplete' | 'values_invalid' | 'quarter_values_required' | 'spot_price_missing' | 'spot_price_conflict'; at: string }
   | { code: 'price_model_missing' | 'monthly_fee_undecided' | 'vat_status_missing' | 'vat_status_needs_decision'; day: string }
   | { code: 'fee_vat_unconfirmed' }
 export type CompensationLine = {
   firstDay: string; lastDay: string; kwh: string; modelId: string; modelName: string; adjustmentOrePerKwh?: string
+  totalKwh?: string; sharedKwh?: string; unusedSharedKwh?: string
   /** Weighted average excluding VAT. Null when nothing was produced. */
   averageOrePerKwh: string | null
   amountSekExVat: number; vatStatus: VatStatusKind | null; vatPercent: number | null; vatSek: number | null; vatText: string | null
@@ -75,7 +77,7 @@ export function calculateCompensation(input: CompensationInput): CompensationRes
     if (known !== undefined && subtractInvoiceDecimals(invoiceDecimal(known), invoiceDecimal(price.orePerKwh)).numerator !== BigInt(0)) return refused({ code: 'spot_price_conflict', at: price.start })
     spot.set(at, price.orePerKwh)
   }
-  type Part = { day: string; lastDay: string; model: CompensationInput['models'][number]; status: CustomerVatStatus | null; kwh: ExactInvoiceDecimal; ore: ExactInvoiceDecimal }
+  type Part = { day: string; lastDay: string; model: CompensationInput['models'][number]; status: CustomerVatStatus | null; kwh: ExactInvoiceDecimal; ore: ExactInvoiceDecimal; shared: ExactInvoiceDecimal; unused: ExactInvoiceDecimal; hasSharing: boolean }
   const parts: Part[] = []
   const intervals = [...input.intervals].sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
   let expected: number | null = null
@@ -102,10 +104,21 @@ export function calculateCompensation(input: CompensationInput): CompensationRes
     price = addInvoiceDecimals(price, invoiceDecimal(model.model.adjustmentOrePerKwh))
     // The floor is put on the price the customer gets, after the deduction.
     if (model.model.negativePrice === 'floor_zero' && price.numerator < BigInt(0)) price = zero
-    const kwh = invoiceDecimal(interval.kwh), ore = multiplyInvoiceDecimals(kwh, price), last = parts.at(-1)
+    const measured = invoiceDecimal(interval.kwh)
+    const split = interval.sharing === undefined ? null : sharedQuarter(measured,interval.sharing,model.model.sharedUnusedCompensated)
+    if (interval.sharing !== undefined && (!split || day < '2027-01-01' || end-start !== QUARTER || start % QUARTER !== 0))
+      return refused({ code:'sharing_review', day })
+    const kwh = split?.purchased ?? measured, ore = multiplyInvoiceDecimals(kwh,price), last = parts.at(-1)
     if (last && last.model === model && last.status === status) {
-      last.kwh = addInvoiceDecimals(last.kwh, kwh); last.ore = addInvoiceDecimals(last.ore, ore); last.lastDay = lastDay
-    } else parts.push({ day, lastDay, model, status, kwh, ore })
+      last.kwh = addInvoiceDecimals(last.kwh,kwh)
+      last.ore = addInvoiceDecimals(last.ore,ore)
+      last.lastDay = lastDay
+      if (split) {
+        last.hasSharing = true
+        last.shared = addInvoiceDecimals(last.shared,split.shared)
+        last.unused = addInvoiceDecimals(last.unused,split.unused)
+      }
+    } else parts.push({ day,lastDay,model,status,kwh,ore,shared:split?.shared ?? zero,unused:split?.unused ?? zero,hasSharing:!!split })
   }
   if (expected === null || stockholmDateForInstant(new Date(expected - 1)) !== input.lastDay || stockholmDateForInstant(new Date(expected)) === input.lastDay)
     return refused({ code: 'values_incomplete', at: expected === null ? input.firstDay : new Date(expected).toISOString() })
@@ -124,8 +137,9 @@ export function calculateCompensation(input: CompensationInput): CompensationRes
       vat = vatPercent === 25 ? vatOf(totals[25], quarterVat) - before : BigInt(0)
     } else holds.push({ code: kind === null ? 'vat_status_missing' : 'vat_status_needs_decision', day: part.day })
     return {
-      firstDay: part.day, lastDay: part.lastDay, kwh: decimalText(part.kwh, 6), modelId: part.model.id, modelName: part.model.model.name,
+      firstDay: part.day, lastDay: part.lastDay, kwh: kwhText(part.kwh), modelId: part.model.id, modelName: part.model.model.name,
       ...(invoiceDecimal(part.model.model.adjustmentOrePerKwh).numerator === BigInt(0) ? {} : { adjustmentOrePerKwh: part.model.model.adjustmentOrePerKwh }),
+      ...(part.hasSharing ? { totalKwh:kwhText(addInvoiceDecimals(part.kwh,part.shared)), sharedKwh:kwhText(part.shared), unusedSharedKwh:kwhText(part.unused) } : {}),
       averageOrePerKwh: part.kwh.numerator === BigInt(0) ? null : decimalText(divideInvoiceDecimals(part.ore, part.kwh), 4),
       amountSekExVat: sek(amount), vatStatus: kind, vatPercent, vatSek: vat === null ? null : sek(vat), vatText: kind === 'exempt' ? VAT_EXEMPTION_TEXT : null,
     }

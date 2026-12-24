@@ -691,6 +691,8 @@
     "20270120400000_production_self_billing_agreement.sql": "1a93db2aa95026ef5d353cadeb06670eeb7e52c515c5241bca0dd9c9b54a5404",
     "20270120400001_production_self_billing_documents.sql": "81deef23a893514a50492245b028a7929ab164cb2faa20631361b7d2764dc37d",
     "20270120400003_self_billing_response.sql": "6f9a7fbd3cc38c527cb98f55e181270845e855b54953194eeccbe132105f8872",
-    "20270120400004_self_billing_card.sql": "17e961991c3109418aff16780ee5e161e3ab32e7ca9e8aa4d1cfd4a5df7c8a75"
+    "20270120400004_self_billing_card.sql": "17e961991c3109418aff16780ee5e161e3ab32e7ca9e8aa4d1cfd4a5df7c8a75",
+    "20270120409999_energy_sharing_pair_reviews.sql": "ba3305becd898d3e8ebb5ee4f5ced248684ca896a09bd173e770a2b4ee3043c3",
+    "20270120410000_production_shared_intervals.sql": "bb34ed67d6656f1cbad7ef89fcaf12c6d4443b389bcfaa40883ec6ad2ee542f8"
   }
 }

@@ -1,0 +1,186 @@
+// r4456: NY.66, PF.13, PB.06, GD3, GD5, GD6, SV.10
+import type { PGlite } from '@electric-sql/pglite'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { calculateStatement, type StatementBasis } from '@/lib/production/compensationMonth'
+import { applyForwardMigration } from './helpers/forwardMigration'
+import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { readMigration } from './helpers/canonicalPgliteSchema'
+import { addProductionConstraints } from './helpers/r443ProductionForm'
+import { seedTwoTenants } from './helpers/twoTenantNativeSql'
+
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
+let db: PGlite
+const id = (n: number) => `39000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const fixed = { name: 'Fast', kind: 'fixed', adjustmentOrePerKwh: '0', fixedOrePerKwh: '50', monthlyFeeSekExVat: '0', negativePrice: 'floor_zero' }
+const value = async <T>(sql: string, params: unknown[] = []) => Object.values((await db.query<Record<string, unknown>>(sql, params)).rows[0])[0] as T
+const read = (n = 1, actor = id(10 + n)) => value<StatementBasis[]>('select public.ediel_production_compensation_inputs_v1($1,$2,$3,null,null,$4)', [id(n), '2027-01', actor,id(n+50)])
+const save = (b: StatementBasis, n = 1, result = calculateStatement(b)) =>
+  value<{id: string; supersedesId: string | null; invoiceable: boolean; replayed: boolean; alert: string | null; holds: unknown[]}>(
+    'select public.ediel_save_production_compensation_v1($1,$2,$3,$4,$5,$6)', [id(n), '2027-01', id(10+n), b.supplyPeriodId, JSON.stringify(b), JSON.stringify(result)])
+beforeAll(async () => {
+  db = await createFullCanonicalDatabase()
+  for (const n of [1,3]) await seedTwoTenants(db, { companyA: id(n), companyB: id(n+1), adminA: id(n+10), adminB: id(n+11) }, ['ediel.energy_sharing.manage','billing_underlay.write','customers.read','masterdata.write'])
+  await db.exec(addProductionConstraints(false))
+  await db.exec('grant usage on schema auth to authenticated')
+  await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
+    where t.tgname='e035_process_after_write' on conflict do nothing`)
+  for (const file of ['20261001070000_ediel_finance_copy_class_retention.sql','20261001015945_ediel_process_journal_class_retention.sql']) {
+    await db.exec(readMigration(file).match(/^INSERT INTO gridex_ediel_retention\.\w+_class_catalog[\s\S]*?;$/m)![0])
+  }
+  for (const migration of ['20261229000000_ediel_production_direction_and_consumption_link','20261229100000_ediel_production_company_settings','20261229400000_ediel_customer_vat_status','20270120390000_production_compensation','20270120390001_production_term_notice','20270120390002_production_term_selection',
+    '20270120400000_production_self_billing_agreement','20270120400001_production_self_billing_documents',
+    '20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient','20270120409999_energy_sharing_pair_reviews','20270120410000_production_shared_intervals']) await applyForwardMigration(db, migration)
+  await db.exec('set session_replication_role=replica')
+  for (const n of [1,2,3]) {
+    const company = id(n), customer = id(n+20), site = id(n+30), point = id(n+40), supply = id(n+50)
+    await db.exec(`
+      insert into public.customers(id,company_id,customer_number) values ('${customer}','${company}','K-${n}');
+      insert into public.customer_sites(id,company_id,customer_id) values ('${site}','${company}','${customer}');
+      insert into public.metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,product_direction,price_area_code)
+        values ('${point}','${company}','${customer}','${site}','${site}','73599900000000000${n}','production','SE3');
+      update public.metering_points set grid_owner_ediel_id='99999',grid_area_code='TST',ediel_metering_point_id=metering_point_id where id='${point}';
+      insert into public.customer_supply_periods(id,company_id,customer_id,metering_point_id,start_date,end_date,source_process)
+        values ('${supply}','${company}','${customer}','${point}','2027-01-01','2027-01-01','production_receipt_obligation');
+      insert into gridex_production_settings.term_versions(company_id,kind,valid_from,price_model,created_by)
+        values ('${company}','receipt_terms','2026-01-01','${JSON.stringify(fixed)}','${id(n+10)}');
+      insert into public.normalized_metering_values(company_id,customer_id,site_id,metering_point_id,supply_period_id,period_start,period_end,quantity_kwh,source_type,source_message_id,source_metering_value_id,billing_status,billing_gate_status,product_code,source_transaction_reference,direction)
+        select '${company}','${customer}','${site}','${point}','${supply}',t,t+interval '15 minutes',1.25,'ediel_utilts','${id(n+60)}',gen_random_uuid(),'billable','eligible','8716867000030',t::text,'production'
+        from generate_series('2027-01-01 00:00+01'::timestamptz,'2027-01-01 23:45+01',interval '15 minutes') t;
+      ${n === 1 ? '' : `insert into public.tenant_counterparty_relations(company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from)
+        values ('${company}','production','${id(n+70)}','ediel_transport_agent',true,'2026-01-01');`}
+    `)
+  }
+  await db.exec('set session_replication_role=origin')
+}, 300_000)
+afterAll(async () => { await db?.close() })
+beforeEach(async () => { await db.exec('begin'); await qualified() })
+afterEach(async () => { await db.exec('rollback') })
+
+// Only the upstream wire validation is substituted, inside the individual transaction.
+async function qualified() {
+  await db.exec(`create or replace function gridex_received_sources.supply_period_source_basis_v1(p_company_id uuid,p_period_id uuid,p_start timestamptz,p_end timestamptz)
+    returns jsonb language sql as $f$ select '{"qualified":true}'::jsonb $f$`)
+  await db.exec(`create or replace function gridex_billing_source.bases_v1(p_company uuid,p_values uuid[],p_precision boolean,p_capture boolean)
+    returns jsonb language sql as $f$ select jsonb_agg(jsonb_build_object('b',jsonb_build_object('qualified',true,'qualityEstablished',true,'quality',null,
+      'version',1,'normalizedValueId',n.id,'sourceMessageId',n.source_message_id,'quantityKwh',gridex_utilts_binding.canonical_decimal_v2(n.quantity_kwh::text))) order by v.i)
+      from unnest(p_values) with ordinality v(id,i) join public.normalized_metering_values n on n.id=v.id and n.company_id=p_company $f$`)
+}
+const input = '735999000000000001', output = '735999000000000011'
+async function seed(sql:string) {
+  await db.exec(`set local session_replication_role=replica; ${sql}; set local session_replication_role=origin`)
+}
+async function sharing(brp=true) {
+  await db.exec(`create or replace function public.gridex_ediel_smode_now_v1() returns timestamptz language sql stable as $f$ select '2027-03-01 11:00Z'::timestamptz $f$`)
+  if (brp) await db.exec(`create or replace function gridex_brp_changes.registered_brp_v1(c uuid,env text,dso text,grid text,dir text,at timestamptz)
+    returns jsonb language sql as $f$ select '{"status":"authorized","brpEdielId":"99998","registryGroundId":"${id(111)}"}'::jsonb $f$`)
+  await seed(`
+    insert into public.ediel_energy_sharing_s_activations(company_id,environment,dgi_ediel_id,dgi_role_verification_ref,legal_authority_decision_ref,
+      process_authority_decision_ref,capability_owner_register_ref,individual_test_result_ref,role,purpose,quarter_metering_ref,tested_families,tested_messages,
+      edition,tested_association_code,effective_from,recorded_by) values ('${id(1)}','production','11111','test','test','test','test','test','DGI',
+      'energy_sharing','test','{PRODAT,APERAK}','{Z13,Z14,Z15,Z18}','P26','E2SE6A','2027-01-01','${id(11)}');
+    insert into public.customers(id,company_id,customer_number) values ('${id(81)}','${id(1)}','K-81');
+    insert into public.customer_sites(id,company_id,customer_id) values ('${id(82)}','${id(1)}','${id(81)}');
+    insert into public.metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,ediel_metering_point_id,product_direction,price_area_code)
+      values ('${id(83)}','${id(1)}','${id(81)}','${id(82)}','${id(82)}','${output}','${output}','consumption','SE3');
+    insert into public.customer_contracts(id,company_id,customer_id,metering_point_id,status,starts_at,energy_direction)
+      values ('${id(84)}','${id(1)}','${id(81)}','${id(83)}','active','2026-01-01','consumption');
+    insert into public.customer_supply_periods(id,company_id,customer_id,metering_point_id,start_date,contract_id)
+      values ('${id(85)}','${id(1)}','${id(81)}','${id(83)}','2026-01-01','${id(84)}');
+    insert into public.normalized_metering_values(company_id,customer_id,site_id,metering_point_id,supply_period_id,period_start,period_end,quantity_kwh,source_type,source_message_id,source_metering_value_id,billing_status,billing_gate_status,product_code,source_transaction_reference,direction)
+      select '${id(1)}','${id(81)}','${id(82)}','${id(83)}','${id(85)}',period_start,period_end,case when period_start='2027-01-01 00:00+01' then 0.125 else 1 end,
+       'ediel_utilts','${id(86)}',gen_random_uuid(),'billable','eligible','8716867000030',period_start::text,'consumption'
+      from public.normalized_metering_values where supply_period_id='${id(51)}';
+    insert into public.energy_sharing_cases(id,company_id,customer_id,metering_point_id,status,notified_at,sharing_start_date,confirmed_at,created_by)
+     values ('${id(87)}','${id(1)}','${id(21)}','${input}','bekraftad','2027-01-01','2027-01-01','2027-01-01','${id(11)}');
+    insert into public.energy_sharing_case_points(id,company_id,case_id,metering_point_id,point_type,share,valid_from,created_by) values
+     ('${id(88)}','${id(1)}','${id(87)}','${input}','inmatning',1,'2027-01-01','${id(11)}'),
+     ('${id(89)}','${id(1)}','${id(87)}','${output}','uttag',0.5,'2027-01-01','${id(11)}')`)
+}
+async function review() {
+  await db.exec(`set local request.jwt.claims='{"sub":"${id(11)}","role":"authenticated"}'; set local role authenticated`)
+  await value('select public.gridex_record_energy_sharing_pair_v1($1,$2,$3,$4,$5)',[id(1),id(87),id(88),id(89),JSON.stringify({
+    share:'0.50', validFrom:'2027-01-01',validTo:null,requestDay:'2027-01-01',networkStart:'2026-01-01',
+    evidenceReference:'Granskat prov',checks:{GD1:true,GD2:true,GD3:true,GD4:true,GD5:true,GD6:true},revoked:false,
+  })])
+  await db.exec('reset role')
+}
+it('deducts only the reviewed share, caps the exact quarter and freezes it through a reversal',async()=>{
+  await sharing()
+  await review()
+  const [basis] = await read()
+  expect(basis.intervals[0]).toMatchObject({ sharing:{caseId:id(87),hold:null,outputs:[{pointId:id(83),kwh:'0.125'}]} })
+  const result = calculateStatement(basis)
+  expect(result).toMatchObject({amountSekExVat:30,lines:[{kwh:'60',sharedKwh:'60',totalKwh:'120',unusedSharedKwh:'0.5'}]})
+  await save(basis)
+  const reversed = await value('select gridex_production_settings.self_billing_delta_v1($1,null)',[JSON.stringify(result)])
+  expect(reversed).toMatchObject({kwh:'-60',sharedKwh:'-60',totalKwh:'-120',lines:[{sharedKwh:'-60',totalKwh:'-120',unusedSharedKwh:'-0.5'}]})
+  for (const n of [2,3]) expect((await read(n))[0].intervals[0]).not.toHaveProperty('sharing')
+})
+it('refuses gross compensation despite a reviewed allocation',async()=>{
+  await sharing()
+  await review()
+  const [b] = await read()
+  const gross = structuredClone(b)
+  for(const row of gross.intervals) Reflect.deleteProperty(row,'sharing')
+  await expect(save(b,1,calculateStatement(gross))).rejects.toThrow(/result_invalid/)
+})
+it.each(['review','withdrawal','company','area','activation','brp','contract','quality'])('holds an unresolved %s',async part=>{
+  await sharing(part!=='brp')
+  if(part!=='review') await review()
+  const sql:Record<string,string> = {
+    withdrawal:`update public.normalized_metering_values set revision_status='replaced' where metering_point_id='${id(83)}'`,
+    company:`update public.metering_points set company_id='${id(2)}' where id='${id(83)}'`,
+    area:`update public.metering_points set price_area_code='SE4' where id='${id(83)}'`,
+    activation:`update public.ediel_energy_sharing_s_activations set revoked_at=now(),revoked_by='${id(11)}'`,
+    contract:`update public.customer_contracts set status='draft' where id='${id(84)}'`,
+    quality:`update public.normalized_metering_values set quality_status='99' where metering_point_id='${id(83)}'`,
+  }
+  if(sql[part]) await seed(sql[part])
+  const [basis] = await read()
+  expect(await save(basis)).toMatchObject({invoiceable:false,holds:[{code:'sharing_review'}]})
+})
+it('applies the signed unused-share decision without moving a shortfall between quarters',async()=>{
+  await sharing()
+  await review()
+  await db.query("insert into gridex_production_settings.term_versions(company_id,kind,valid_from,price_model,created_by) values ($1,'receipt_terms','2027-01-01',$2,$3)",
+    [id(1),JSON.stringify({...fixed,sharedUnusedCompensated:true}),id(11)])
+  const [basis] = await read()
+  expect(calculateStatement(basis)).toMatchObject({amountSekExVat:30.25,lines:[{kwh:'60.5',sharedKwh:'59.5',totalKwh:'120',unusedSharedKwh:'0.5'}]})
+  await save(basis)
+})
+it('keeps formerly reviewed production on hold if the current case no longer matches',async()=>{
+  await sharing()
+  await review()
+  const original = await save((await read())[0])
+  await seed(`update public.energy_sharing_cases set sharing_start_date='2027-02-01' where id='${id(87)}'`)
+  expect(await save((await read())[0])).toMatchObject({supersedesId:original.id,invoiceable:false,holds:[{code:'sharing_review'}]})
+})
+it('does not expose a protected recipient through the production basis',async()=>{
+  await sharing()
+  await review()
+  await seed(`insert into public.customer_protected_identities(company_id,customer_id,registered_by) values ('${id(1)}','${id(81)}','${id(11)}')`)
+  const [basis] = await read()
+  expect(basis.intervals[0]).toMatchObject({sharing:{hold:'sharing_review'}})
+  expect(JSON.stringify(basis)).not.toContain(id(83))
+})
+it('holds a closed case within its last day, then stops applying it after the declared end',async()=>{
+  await sharing()
+  await seed(`update public.energy_sharing_cases set status='avslutad',closed_at='2027-01-01 10:00Z',retain_until='2030-01-01'
+    where id='${id(87)}'; update public.energy_sharing_case_points set valid_to='2027-01-01' where case_id='${id(87)}'`)
+  expect((await read())[0].intervals[0]).toMatchObject({sharing:{hold:'sharing_review'}})
+  expect(await value("select gridex_production_settings.sharing_day_v1($1,$2,'2027-01-02','[]')",[id(1),id(41)])).toBeNull()
+})
+it('holds a monthly reading when sharing starts after the first day of that reading',async()=>{
+  const gross = calculateStatement((await read())[0])
+  expect(gross.amountSekExVat).toBe(60)
+  await sharing()
+  await seed(`update public.energy_sharing_cases set sharing_start_date='2027-01-15' where id='${id(87)}';
+    update public.customer_supply_periods set end_date='2027-01-31' where id='${id(51)}';
+    update public.normalized_metering_values set revision_status='replaced'
+      where supply_period_id='${id(51)}' and period_start>'2027-01-01 00:00+01';
+    update public.normalized_metering_values set period_end='2027-02-01 00:00+01',quantity_kwh=120
+      where supply_period_id='${id(51)}' and period_start='2027-01-01 00:00+01'`)
+  const [basis] = await read()
+  expect(calculateStatement(basis)).toMatchObject({invoiceable:false,holds:[{code:'production_values_invalid'}]})
+  await expect(save(basis,1,gross)).rejects.toThrow(/result_invalid/)
+})
