@@ -177,6 +177,7 @@ function receivedZ02AddressIssues(input: {
  * policy conditions for cells not yet migrated. Register overlays stay separate.
  */
 export function validateCanonicalPolicyFields(input: {
+  areaIssues?: readonly EdielRulebookIssue[]
   sourceMessage?:EdielMessageRow
   receivedZ02EndUserAddressContext?:ReceivedZ02EndUserAddressContext
   onIgnoredField?: (field: ProdatIgnoredField) => void
@@ -462,6 +463,7 @@ export function validateCanonicalPolicyFields(input: {
 
   if(input.policy.direction==='inbound')issues.push(...validateReceivedZ14ReportingContext({code:input.policy.code,
     rawPayload:input.rawPayload,rawSegments:input.rawSegments,una:input.una,context:input.receivedReportingContext}))
+  if(input.policy.direction==='inbound' && input.policy.code==='Z04' && input.areaIssues) issues.push(...input.areaIssues)
   issues.splice(0,issues.length,...settled(issues))
   input.onApplicationObjects?.(projectProdatApplicationObjects({register:registerEvidence,issues,
     completeInvocation:input.scope!=='dependent_only' && input.policy.direction==='inbound'

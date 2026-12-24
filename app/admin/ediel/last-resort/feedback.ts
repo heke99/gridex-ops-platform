@@ -5,6 +5,14 @@ export const BASIS_SOURCES: Record<string, string> = {
 }
 
 const ERRORS: Record<string, string> = {
+  last_resort_role_too_early: 'Rollen kan gälla tidigast 1 juli 2027.',
+  last_resort_role_invalid: 'Kontrollera nätföretag, nätområdes-id, giltighet, beslut och källa.',
+  last_resort_role_publication: 'Välj ett granskat offentliggörande som gäller för bolaget och området under perioden.',
+  last_resort_role_brp: 'Kontrollera att det finns en godkänd balansansvarig i varje nätområde.',
+  last_resort_role_mandate: 'Kontrollera att ombudets uppdrag omfattar sistahandsleverans och ange en referens till avtalet.',
+  last_resort_role_overlap: 'Det finns redan ett beslut för samma nätområde under den här perioden.',
+  last_resort_role_confirmation: 'Bekräfta bolagets uppgift om att det aldrig har levererat i området.',
+  last_resort_role_channel: 'Välj hur anmälan tas emot. För Z04A med Z26 behöver du bekräfta överenskommelsen med nätföretaget.',
   last_resort_basis_invalid: 'Ange hur begäran eller anmälan kom in och en referens till originalet.',
   last_resort_case_closed: 'Ärendet är avslutat och kan inte ändras.',
   last_resort_case_not_found: 'Ärendet hittades inte i valt bolag.',
@@ -58,6 +66,7 @@ const MESSAGES: Record<string, string> = {
   choice: 'Valet är registrerat.',
   step: 'Steget är registrerat.',
   closed: 'Ärendet är avslutat.',
+  role_saved: 'Beslutet om sistahandsleverans är sparat.',
   source_created: 'Uppgiften är registrerad. En annan person behöver granska den.',
   source_existing: 'Uppgiften fanns redan.',
   source_reviewed: 'Uppgiften är sparad och berörda ärenden är prövade på nytt.',

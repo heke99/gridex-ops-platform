@@ -29,7 +29,7 @@ export type SupplyReceptionNotice = Readonly<{
 }>
 
 /** Tiden i PRODAT är svensk normaltid (UTC+1) hela året. Dagen är den svenska kalenderdagen. */
-function swedishDay(value: string | undefined): string | null {
+export function swedishDay(value: string | undefined): string | null {
   const parts = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(value ?? '')
   const at = parts ? new Date(`${parts[1]}-${parts[2]}-${parts[3]}T${parts[4]}:${parts[5]}:00+01:00`) : null
   if (!at || !Number.isFinite(at.getTime())) return null
@@ -118,8 +118,8 @@ export function supplyReceptionTask(notice: SupplyReceptionNotice, state: Supply
 
   if (periods.has('last_resort')) return { dueAt, title: 'Registrera anmälan om sistahandsleverans', description: [
     'Nätföretaget har skickat ett Z04A. Övertagandet och informationen till kunden följs i ärendet.', facts, answer,
-    'Systemet har inte kontrollerat att bolaget är sistahandsleverantör i nätområdet.',
-    steps([`Kontrollera i dag med nätföretaget att bolaget är sistahandsleverantör i nätområdet.`,
+    'Ett positivt svar betyder inte att rollen är på. Kontrollera offentliggörandet och beslutet för området.',
+    steps([`Kontakta nätföretaget i dag om uppgift eller orsak saknas. Om bolaget är utsett och rollen är av ska ansvarig genast pröva aktivering.`,
       ...(notice.startDays.some(start => start !== notice.documentDay) ? ['Anmälningsdagen och startdagen skiljer sig. Avgör vilken dag som gäller.'] : []),
       'Registrera ärendet. Då stängs uppgiften.'])].join('\n') }
 
