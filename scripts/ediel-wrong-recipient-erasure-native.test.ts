@@ -68,8 +68,11 @@ async function answered() {
   expect(await processInboundEmailMessage({ inboundEmailMessageId: stored.id, actorUserId: operator })).toMatchObject({ status: 'manual_review', companyId: null })
   const [original] = list<{ id: string }>(`SELECT id FROM public.ediel_messages WHERE inbound_email_message_id=${literal(stored.id)} AND direction='inbound'`)
   await processInboundEdielMessage({ actorUserId: operator, edielMessageId: original.id })
-  expect(list(`SELECT message_family, ack_outcome, company_id FROM public.ediel_messages WHERE related_message_id=${literal(original.id)} AND direction='outbound' ORDER BY 1`)).toEqual([
-    { message_family: 'APERAK', ack_outcome: 'negative', company_id: company }, { message_family: 'CONTRL', ack_outcome: expect.any(String), company_id: company }])
+  const answers = list<{ message_family: string; ack_outcome: string; company_id: string }>(`SELECT message_family, ack_outcome, company_id FROM public.ediel_messages WHERE related_message_id=${literal(original.id)} AND direction='outbound' ORDER BY 1`)
+  const why = JSON.stringify({ answers, decision: sql(`SELECT public.ediel_decide_prodat_wrong_recipient_v1(${literal(original.id)},${literal(operator)})`),
+    events: list(`SELECT event_type, event_status, message FROM public.ediel_message_events WHERE ediel_message_id=${literal(original.id)} ORDER BY created_at`), cases: list(`SELECT issue_type, status, reason FROM public.ediel_unresolved_items WHERE source_message_id=${literal(original.id)}`) })
+  expect(answers.map(item => `${item.message_family} ${item.company_id === company}`), why).toEqual(['APERAK true', 'CONTRL true'])
+  expect(answers[0].ack_outcome).toBe('negative')
   return { id: original.id, mail: stored.id, object }
 }
 
