@@ -19,10 +19,25 @@ type ProductionForm = {
   canonicalIndexes: string[]
   functions: string[]
   triggers: string[]
+  /** Nycklar och villkor som bara finns i driften, avlästa 2026-12-24. De saknas i schema.sql och i staging. */
+  constraints: { table: string; name: string; definition: string }[]
 }
 export const productionForm = JSON.parse(
   readFileSync(new URL('../fixtures/r443-production-form.json', import.meta.url), 'utf8'),
 ) as ProductionForm
+
+/** Lägger på driftens egna nycklar och villkor. Rader som redan finns prövas inte om `existing` är falskt. */
+export const addProductionConstraints = (existing = true, except: string[] = []) => productionForm.constraints.filter(({ name }) => !except.includes(name)).map(({ table, name, definition }) =>
+  `alter table ${table} add constraint "${name}" ${definition}${existing ? '' : ' not valid'};`).join('\n')
+export const dropProductionConstraints = () => productionForm.constraints.map(({ table, name }) =>
+  `alter table ${table} drop constraint if exists "${name}";`).join('\n')
+
+/** Kunden och de anläggningar med mätpunkt som provens rader pekar på. Driftens nycklar kräver att de finns. */
+export const seedCustomerSite = ({ company, customer, places }: { company: string; customer: string; places: [site: string, point: string][] }) => [
+  `insert into public.customers(id, company_id) values ('${customer}', '${company}');`,
+  ...places.map(([site, point], n) => `insert into public.customer_sites(id, company_id, customer_id, site_name) values ('${site}', '${company}', '${customer}', 'Syntetisk anläggning');
+    insert into public.metering_points(id, company_id, customer_id, site_id, metering_point_id) values ('${point}', '${company}', '${customer}', '${site}', '73599900000000000${n + 1}');`),
+].join('\n')
 
 const PATCHED_FUNCTIONS = [
   'gridex_received_sources.assess_recovery_source_v1',
@@ -67,7 +82,8 @@ export async function bootConstraintDatabase(form: 'production' | 'main'): Promi
     create extension btree_gist with schema extensions;
     create function auth.role() returns text language sql stable as $f$ select 'service_role'::text $f$;`)
   for (const type of canonicalSchema.matchAll(/^CREATE TYPE public\.\S+ AS ENUM \([\s\S]*?\);$/gm)) await db.exec(type[0])
-  const tables = [...new Set([...productionForm.checks.map((check) => check.table), ...READ_TABLES])]
+  const referenced = form === 'production' ? productionForm.constraints.flatMap(({ definition }) => [...definition.matchAll(/REFERENCES (\w+)\(/g)].map((match) => `public.${match[1]}`)) : []
+  const tables = [...new Set([...productionForm.checks.map((check) => check.table), ...READ_TABLES, ...referenced])]
   const ddl = tables.map(tableDdl)
   // Genererade kolumner och spärrar anropar egna funktioner.
   for (const name of new Set(ddl.flatMap((sql) => [...sql.matchAll(/\b(public\.\w+)\(/g)].map((match) => match[1])))) await db.exec(functionDdl(name))
@@ -83,6 +99,10 @@ export async function bootConstraintDatabase(form: 'production' | 'main'): Promi
   }
   if (form === 'production') {
     for (const sql of [...productionForm.indexes, ...productionForm.functions, ...productionForm.triggers]) await db.exec(`${sql};`)
+    // Nycklarna med bolag pekar på ett unikt index, inte på ett villkor.
+    for (const index of canonicalSchema.matchAll(/^CREATE UNIQUE INDEX \S+ ON (public\.\S+) USING btree \(company_id, id\);$/gm)) if (referenced.includes(index[1])) await db.exec(index[0])
+    // De villkor som också står bland spärrarna ovan ligger redan på.
+    await db.exec(addProductionConstraints(true, productionForm.checks.map((check) => check.name)))
   }
   return db
 }

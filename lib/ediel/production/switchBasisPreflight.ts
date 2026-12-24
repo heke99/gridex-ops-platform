@@ -55,9 +55,9 @@ export async function swapUnsentZ03(input: Replacement & Z03Replacement & { mess
   return data
 }
 
-/** Tar undan ett utkast som inte ersatte det köade. Det gamla Z03:t rörs inte, och utskicket har aldrig sparats. */
-export async function discardZ03Draft(input: Replacement & { outboundRequestId: string }): Promise<void> {
+/** Tar undan ett utkast som inte ersatte det köade. Det gamla Z03:t rörs inte, och utskicket har aldrig sparats. Utkastet är inte länkat till något utskick och hittas på sin avsikt. */
+export async function discardZ03Draft(input: Replacement & { intentId: string }): Promise<void> {
   const change = { status: 'cancelled', failure_reason: 'Det nya försöket stoppades innan det ersatte det köade Z03:t.', updated_by: input.actorUserId }
-  const { error } = await (tenantDb(input.companyId).from('ediel_messages').update(change) as ReturnType<ReturnType<typeof supabaseService.from>['update']>).eq('outbound_request_id', input.outboundRequestId).eq('status', 'draft')
+  const { error } = await (tenantDb(input.companyId).from('ediel_messages').update(change) as ReturnType<ReturnType<typeof supabaseService.from>['update']>).eq('intent_id', input.intentId).eq('status', 'draft')
   if (error) traceApiError('switch_z03_draft_discard', error)
 }

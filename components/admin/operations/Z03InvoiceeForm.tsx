@@ -6,8 +6,11 @@ import type { Z03InvoiceeChoice } from '@/lib/ediel/production/z03InvoiceeChoice
 
 const control = 'mt-1 w-full rounded border border-slate-400 bg-white p-2 text-sm text-black'
 
-/** Valet av fakturamottagare i Z03. Id:t fylls aldrig i på nytt av sidan, så att det inte visas i onödan. */
-export default function Z03InvoiceeForm({ switchRequestId, choice }: { switchRequestId: string; choice: Z03InvoiceeChoice | null }) {
+/** Valet utan mottagarens id. Allt som formuläret får når webbläsaren. */
+type ShownChoice = Exclude<Z03InvoiceeChoice, { kind: 'other' }> | Omit<Extract<Z03InvoiceeChoice, { kind: 'other' }>, 'id'> & { id?: never }
+
+/** Valet av fakturamottagare i Z03. Id:t fylls aldrig i på nytt av sidan. */
+export default function Z03InvoiceeForm({ switchRequestId, choice }: { switchRequestId: string; choice: ShownChoice | null }) {
   const [result, action, pending] = useActionState(saveZ03InvoiceeAction, null)
   const address = choice && choice.kind !== 'customer' ? choice : null
   const other = choice?.kind === 'other' ? choice : null

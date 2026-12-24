@@ -16,12 +16,15 @@ export default function Z03InvoiceePanel({ request, saved, canSave }: { request:
   const open = canSave && Z03_INVOICEE_OPEN.includes(request.status)
   if (saved === undefined || (!saved && !open)) return null
   const choice = saved?.choice ?? null
+  // Formuläret körs i webbläsaren. Mottagarens id stannar på servern.
+  const shown = choice?.kind === 'other' ? { kind: choice.kind, name: choice.name, idType: choice.idType, street: choice.street, postalCode: choice.postalCode, city: choice.city, country: choice.country } : choice
   return <section className="mb-4 rounded-2xl border border-slate-200 bg-white p-4 text-slate-900" aria-label={Z03_INVOICEE_HEADING}>
     <h2 className="text-base font-semibold text-slate-950">{Z03_INVOICEE_HEADING}</h2>
     <p className="mt-2 text-sm">{!choice ? 'Inget är valt. Då används faktureringsadressen i kundens avtal. Saknas den går Z03 inte att förbereda.'
       : choice.kind === 'customer' ? 'Valt: kunden, till kundens egen adress. Valet går före avtalet.'
         : `Valt: ${choice.kind === 'other' ? choice.name : 'kunden'}, ${choice.street}, ${choice.postalCode} ${choice.city}, ${choice.country}. Valet går före avtalet.`}</p>
+    {!choice || choice.kind !== 'customer' ? <p className="mt-1 text-sm">Är adressen samma som kundens skickas ingen fakturamottagare i Z03, inte heller en annan mottagares namn och id.</p> : null}
     {saved ? <p className="mt-1 text-sm">Underlag: {saved.basis}</p> : null}
-    {open ? <Z03InvoiceeForm switchRequestId={request.id} choice={choice} /> : null}
+    {open ? <Z03InvoiceeForm switchRequestId={request.id} choice={shown} /> : null}
   </section>
 }

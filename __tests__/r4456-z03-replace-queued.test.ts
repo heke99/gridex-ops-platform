@@ -5,7 +5,7 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { A, B, call, createRegisteredSupplyDatabase, must, sha256 } from './helpers/registeredSupplyBasisFixture'
-import { OUTBOUND_BUSINESS_EVENT_INDEX } from './helpers/r443ProductionForm'
+import { addProductionConstraints, OUTBOUND_BUSINESS_EVENT_INDEX } from './helpers/r443ProductionForm'
 
 const id = (n: number) => `26800000-0000-4000-8000-0000000${String(n).padStart(5, '0')}`
 const SWITCH = id(1), OLD = id(2), REQUEST = id(3), OUTBOX = id(4), INTENT = id(5), PROD = id(12), PROD_REQUEST = id(13), PROD_OUTBOX = id(14), NEW = id(90), NEW_REQUEST = id(50), NEW_INTENT = id(91)
@@ -104,9 +104,10 @@ const byNew = { p_message_id: NEW, p_expected_payload_hash: sha256('nytt'), p_re
 /** Bara det första steget i bytet, som tar bort det gamla. Ingen roll når det utanför kommandot. */
 const release = async () => (await db.query<{ answer: Answer }>(`select gridex_received_sources.release_unsent_switch_z03_v1($1, $2, 'test', $3, null) answer`, [A.company, SWITCH, A.registrar])).rows[0].answer
 const swap = (input: Replaces) => swapUnsentZ03({ companyId: A.company, switchRequestId: SWITCH, environment: 'test', actorUserId: A.registrar, replacesMessageId: input.replacement!.replacesMessageId, messageId: NEW, payloadHash: sha256('nytt'), outboundRequest: input.replacement!.outboundRequest })
-async function draft(message = NEW, request = NEW_REQUEST) {
+/** Utkastet så som det sparas: utan länk, för utskicket finns inte än. Bytet länkar det. */
+async function draft(message = NEW) {
   await tamper(`insert into public.ediel_messages(id, company_id, direction, message_standard, message_family, message_code, environment, customer_id, raw_payload, immutable_payload_hash, created_by, intent_id, switch_request_id, outbound_request_id, status, rule_profile_version_id, rule_pack_checksum, canonical_rule_pack_id, communication_route_id, route_profile_id, application_reference, source_operation_id, immutable_rendered_at)
-    values ($1, $2, 'outbound', 'edifact', 'PRODAT', 'Z03', 'test', $3, 'nytt', $4, $5, $6, $7, $8, 'draft', '${id(22)}', 'syntetisk', '${id(20)}', '${id(11)}', '${id(10)}', '23-DDQ-PRODAT', '${SWITCH}', now())`, [message, A.company, A.customer, sha256('nytt'), A.registrar, NEW_INTENT, SWITCH, request])
+    values ($1, $2, 'outbound', 'edifact', 'PRODAT', 'Z03', 'test', $3, 'nytt', $4, $5, $6, $7, $8, 'draft', '${id(22)}', 'syntetisk', '${id(20)}', '${id(11)}', '${id(10)}', '23-DDQ-PRODAT', '${SWITCH}', now())`, [message, A.company, A.customer, sha256('nytt'), A.registrar, NEW_INTENT, SWITCH, null])
 }
 /** Bindningen och kön kräver ett helt marknadsunderlag och körs på riktigt i det nativa provet. Här gör de bara sin egen ändring. */
 const standIns = (enqueue = `jsonb_build_object('status', 'queued', 'messageId', p_message_id)`) => db.exec(`
@@ -132,9 +133,21 @@ function fromDatabase(table: string) {
   return chain
 }
 const created = async () => (await db.query<Record<string, unknown>>(`select (select status from public.ediel_messages where id = $1) message, (select status from public.outbound_requests where id = $2) request`, [NEW, NEW_REQUEST])).rows[0]
+/** Varje prov körs i stagings form och i driftens, som har egna nycklar. De ska gälla även för fixturens skrivningar, som annars stänger av dem. */
+const FORMS = [['stagings', false], ['driftens', true]] as const
+const forms = (name: string, body: () => void) => describe.each(FORMS)(`${name} (%s form)`, (_, production) => {
+  if (production) beforeEach(async () => {
+    await tamper(`insert into public.communication_routes(id, company_id, route_name, route_type, target_system) values ($1, $2, 'Syntetisk väg', 'ediel_partner', 'ediel')`, [id(11), A.company])
+    await db.exec(addProductionConstraints())
+    await db.exec(`do $f$ declare k record; begin for k in select c.conrelid::regclass t, g.tgname from pg_constraint c join pg_trigger g on g.tgconstraint = c.oid and g.tgrelid = c.conrelid
+      where c.conrelid in ('public.ediel_messages'::regclass, 'public.outbound_requests'::regclass) and c.contype = 'f' and c.conname in ('ediel_messages_outbound_request_id_fkey', 'ediel_messages_switch_request_id_fkey', 'outbound_requests_customer_id_fkey')
+      loop execute format('alter table %s enable always trigger %I', k.t, k.tgname); end loop; end $f$`)
+  })
+  body()
+})
 const RELEASED = { message: 'cancelled', request: 'cancelled', outbox: 'superseded', prod_message: 'queued', prod_request: 'waiting_attention', prod_outbox: 'queued', pointer: null, switch: 'draft', li: null }
 
-describe('knappen Förbered Z03 när ett Z03 redan är köat', () => {
+forms('knappen Förbered Z03 när ett Z03 redan är köat', () => {
   it.each([
     ['balansansvarig', () => io.brp.mockResolvedValue({ status: 'held', missing: ['registered_brp_not_approved'] }), 'Balansansvarig är registrerad men inte godkänd.'],
     ['kundens uppgifter', () => io.context.mockRejectedValue(Error('customer_masterdata_source_held:registered_masterdata_revoked')), 'Kunduppgifterna ur avtalet är återkallade.'],
@@ -200,7 +213,7 @@ describe('knappen Förbered Z03 när ett Z03 redan är köat', () => {
   })
 })
 
-describe('ett fel mellan provet och bytet lämnar det gamla köat', () => {
+forms('ett fel mellan provet och bytet lämnar det gamla köat', () => {
   /** Allt som fanns före försöket är orört, och utkastet som inte blev något är avbrutet. */
   const untouched = async (before: unknown) => {
     const after = await snapshot() as { messages: { id: string }[]; requests: { id: string }[] }
@@ -242,7 +255,7 @@ describe('ett fel mellan provet och bytet lämnar det gamla köat', () => {
     const OTHER = id(92)
     let first: unknown
     io.gateway.mockImplementation(async (input: Replaces) => {
-      await draft(OTHER, id(51))
+      await draft(OTHER)
       expect(await must(replace({ ...byNew, p_message_id: OTHER, p_outbound_request: { ...REQUESTED, id: id(51) } }))).toMatchObject({ status: 'queued', messageId: OTHER })
       first = await snapshot()
       await draft(); await swap(input)
@@ -253,7 +266,7 @@ describe('ett fel mellan provet och bytet lämnar det gamla köat', () => {
   })
 })
 
-describe.each([['utan', false], ['med', true]])('bytet %s produktionens spärr mot två levande utskick', (_, guarded) => {
+for (const guarded of [false, true]) forms(`bytet ${guarded ? 'med' : 'utan'} produktionens spärr mot två levande utskick`, () => {
   beforeEach(async () => {
     // Med spärren kan ärendet bara ha ett levande utskick.
     await tamper(`delete from public.outbound_requests where id = $1`, [PROD_REQUEST])
@@ -264,11 +277,12 @@ describe.each([['utan', false], ['med', true]])('bytet %s produktionens spärr m
   it('avbryter det gamla utskicket och sparar det nya', async () => {
     expect(await press()).toBeNull()
     expect(await requests()).toEqual([{ id: REQUEST, status: 'cancelled', company_id: A.company, source_id: SWITCH }, { id: NEW_REQUEST, status: 'queued', company_id: A.company, source_id: SWITCH }])
+    expect((await db.query(`select outbound_request_id from public.ediel_messages where id = $1`, [NEW])).rows).toEqual([{ outbound_request_id: NEW_REQUEST }])
     expect((await db.query(`select event_type, event_status from public.outbound_dispatch_events where outbound_request_id = $1`, [NEW_REQUEST])).rows).toEqual([{ event_type: 'queued', event_status: 'queued' }])
   })
 
   it('ett avbrott efter utkastet spärrar inte nästa försök', async () => {
-    io.gateway.mockImplementationOnce(async () => { await draft(id(93), id(53)); throw Error('processen avbröts') })
+    io.gateway.mockImplementationOnce(async () => { await draft(id(93)); throw Error('processen avbröts') })
     expect((await press())?.error).toBeTruthy()
     // Processen dog innan städningen: utkastet är kvar.
     await tamper(`update public.ediel_messages set status = 'draft' where id = $1`, [id(93)])
@@ -292,7 +306,7 @@ describe.each([['utan', false], ['med', true]])('bytet %s produktionens spärr m
   })
 })
 
-describe('kommandot som ersätter ett osänt Z03 i ärendet', () => {
+forms('kommandot som ersätter ett osänt Z03 i ärendet', () => {
   it('utan meddelande prövas bytet utan att något ändras', async () => {
     const before = await snapshot()
     expect(await must(replace())).toEqual({ status: 'released', replacesMessageId: OLD })
@@ -302,8 +316,7 @@ describe('kommandot som ersätter ett osänt Z03 i ärendet', () => {
   it.each([
     ['ett meddelande som inte är utkast', `update public.ediel_messages set status = 'validation_failed' where id = $1`, NEW, 'switch_z03_replacement_draft_required'],
     ['ett meddelande i ett annat ärende', `update public.ediel_messages set switch_request_id = null where id = $1`, NEW, 'switch_z03_replacement_draft_required'],
-    ['ett meddelande för ett annat utskick', `update public.ediel_messages set outbound_request_id = '${id(52)}' where id = $1`, NEW, 'switch_z03_replacement_request_required'],
-    ['ett meddelande utan utskick', `update public.ediel_messages set outbound_request_id = null where id = $1`, NEW, 'switch_z03_replacement_request_required'],
+    ['ett meddelande som redan är länkat till ett utskick', `update public.ediel_messages set outbound_request_id = '${REQUEST}' where id = $1`, NEW, 'switch_z03_replacement_request_required'],
   ])('%s ersätter ingenting', async (_, change, target, code) => {
     await draft()
     await tamper(change, [target])
@@ -314,7 +327,7 @@ describe('kommandot som ersätter ett osänt Z03 i ärendet', () => {
 
   it.each([
     ['inget utskick', null],
-    ['ett utskick med ett annat id', { ...REQUESTED, id: id(52) }],
+    ['ett utskick utan id', { ...REQUESTED, id: undefined }],
     ['ett utskick för en annan kund', { ...REQUESTED, customer_id: B.customer }],
     ['ett utskick för en annan miljö', { ...REQUESTED, payload: { environment: 'production' } }],
     ['ett utskick utan miljö', { ...REQUESTED, payload: {} }],

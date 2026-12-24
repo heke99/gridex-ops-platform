@@ -102,7 +102,10 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
   if(!draft.rawPayload?.trim())throw new Error('switch_draft_payload_required')
   assertSwitchWire(draft.rawPayload,registry)
   draft.intentId=intent.id
-  draft.outboundRequestId=input.outboundRequestId
+  // Vid ett byte finns utskicket inte än. Bytet sparar det och länkar sedan meddelandet, i samma transaktion.
+  // Dubblettkontrollen nedan söker ändå på det nya utskickets id, så att det gamla Z03:t inte tas för en dubblett.
+  const linkedRequestId=input.replacement?null:input.outboundRequestId
+  draft.outboundRequestId=linkedRequestId
   draft.sourceOperationId=input.source.switchRequest.id
   draft.parsedPayload={...(draft.parsedPayload??{}),
    prodatVariant:intent.payload.transactionSubtype,reasonForTransaction:intent.payload.reasonForTransaction,
@@ -111,7 +114,7 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
    canonical_profile_key:intent.payload.canonical_profile_key}
   message=await finalizeOutboundDraft({actorUserId:input.actorUserId,requestType:'supplier_switch',routeContext:input.routeContext,draft,outboundRequestId:input.outboundRequestId,
    duplicateCheck:{sourceType:'supplier_switch_request',sourceId:input.source.switchRequest.id,receiverEdielId:intent.receiverEdielId,messageFamily:'PRODAT',messageCode:'Z03',messageVersion:draft.messageVersion}})
-  if(message.environment!==intent.environment||message.intent_id!==intent.id||message.company_id!==intent.companyId||message.outbound_request_id!==input.outboundRequestId)throw new Error('switch_original_intent_binding_conflict')
+  if(message.environment!==intent.environment||message.intent_id!==intent.id||message.company_id!==intent.companyId||(message.outbound_request_id??null)!==linkedRequestId)throw new Error('switch_original_intent_binding_conflict')
   await updateIntentLifecycle(intent.id,{renderStatus:'rendered',edielMessageId:message.id,...(input.replacement?{}:{outboundRequestId:input.outboundRequestId}),actorUserId:input.actorUserId})
  }
  // Queueing may only use the persisted immutable original. A retry never

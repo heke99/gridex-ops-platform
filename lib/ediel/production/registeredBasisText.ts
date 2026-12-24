@@ -39,6 +39,7 @@ const TEXT: Record<string, string> = {
   contract_billing_address_incomplete: 'Avtalet saknar en fullständig faktureringsadress. Välj fakturaadress under "Fakturamottagare i Z03" på ärendets sida och förbered Z03 på nytt.',
   contract_billing_address_too_long: 'Avtalets faktureringsadress är för lång för Z03. Gata och ort får ha högst 35 tecken var. Välj fakturaadress under "Fakturamottagare i Z03" på ärendets sida.',
   contract_invoicee_identity_missing: 'Avtalet har en annan fakturamottagare än kunden, och mottagarens eget id saknas. Fyll i mottagarens namn, id och adress under "Fakturamottagare i Z03" på ärendets sida.',
+  invoicee_id_is_customers: 'Fakturamottagaren är en annan än kunden, men id:t är kundens eget. Fyll i mottagarens eget id under "Fakturamottagare i Z03" på ärendets sida.',
   invoicee_name_too_long: 'Fakturamottagarens namn är för långt för Z03. En person får ha högst 35 tecken och ett företag högst 70.',
   invoicee_not_sendable: 'Fakturamottagarens namn eller adress har tecken som inte går att skicka i Z03. Fyll i uppgifterna under "Fakturamottagare i Z03" på ärendets sida.',
   contract_number_not_sendable: 'Avtalsnumret saknas eller går inte att skicka i Z03. Det får ha högst 35 tecken: bokstäver, siffror, mellanslag, punkt, bindestreck, understreck och snedstreck. Bokstäver som Ł går inte att skicka.',
