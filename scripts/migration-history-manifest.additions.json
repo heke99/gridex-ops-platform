@@ -679,6 +679,7 @@
     "20270101110000_new_business_gate_lists_every_stopped_company.sql": "4c84394f0edb1afcc9aa1d1fd0af2c25c20c0b92dd9e0595b3f3d030d8c26628",
     "20270102100000_ediel_actor_test_watch.sql": "25f045d9be7d97f22e8714bb2f9a178c37c0f8fbf8923d054a1530582c3e5032",
     "20270103100000_ediel_responses_any_company_status.sql": "691ee9c14282d20ded4b1d01afc13e615542c7a79f9e80857e21539317cf370d",
-    "20270103110000_ediel_shared_address_file_contrl.sql": "71876aa319b066d7c8e6cdcdda445fe04ad3695beb8ac006b6363bdffab73527"
+    "20270103110000_ediel_shared_address_file_contrl.sql": "71876aa319b066d7c8e6cdcdda445fe04ad3695beb8ac006b6363bdffab73527",
+    "20270103120000_ediel_answers_after_agent_end.sql": "429fbdd37c370778f0d38eab9ee5da3c2f63be4090b4fc1586af68f682dba9d1"
   }
 }

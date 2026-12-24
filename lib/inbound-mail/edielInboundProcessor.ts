@@ -709,6 +709,8 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
     mailboxId,
     mailbox: mailboxAddress,
     environment,
+    // NY.58: en del har filens mottagningstid men inte dess tidskälla. Databasen prövar filens.
+    receivedAt: row.received_at_source || splitParentId ? text(row.received_at) : null,
     parsed,
   })
 

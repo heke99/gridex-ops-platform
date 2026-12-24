@@ -1,10 +1,10 @@
-// r4456: NY.68, NY.41, NY.54
+// r4456: NY.68, NY.41, NY.54, NY.58
 // masterplan: TEN-02
 // Bolag A och B sänder genom samma ombud, med samma id i UNB och samma brevlåda (1.16e, ägarens krav om ombud).
 // De riktiga åtgärderna och databasfunktionerna körs i PGlite mot hela schemat. Inget sänds. Varje prov körs åt båda hållen.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, outboundMessage, prepareAgentClients } from './helpers/productionActivationDatabase'
+import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, outboundMessage, prepareAgentClients, PRODAT_ROUTE } from './helpers/productionActivationDatabase'
 import { APPROVER, GRIDEX, OUTSIDER, PLATFORM_ADMIN, approve, register, uid } from './helpers/newBusinessGateDatabase'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 
@@ -207,6 +207,37 @@ describe('omedelbart före sändningen', () => {
     const theirs = await business(B, 901); await seal(theirs)
     expect(await transport(B, theirs, A.handler)).toBe('ediel_transport_actor_not_authorized')
     expect(await transport(B, theirs, APPROVER)).toBe('ediel_transport_actor_not_authorized')
+  })
+})
+
+describe('NY.58: uppdragets slut', () => {
+  const G = { company: GRIDEX, ediel: '54321', route: PRODAT_ROUTE } as Client
+  /** Första dygnet utan uppdrag, i svensk tid. 1 betyder att i dag är sista dagen. */
+  const endsIn = (days: number) => db.exec(`update tenant_counterparty_relations set valid_to=((now() at time zone 'Europe/Stockholm')::date+${days})::timestamp at time zone 'Europe/Stockholm' where id='${A.relation}'`)
+  async function all() {
+    await register(db, GRIDEX); await approve(db, GRIDEX); await live(A, B, G)
+    // Spärren för nya affärer (NY.68) är av. Stoppet får inte bero på den.
+    expect((await db.query('select gridex_ediel_readiness.new_business_gate_enabled_v1() as v')).rows).toEqual([{ v: false }])
+    return [await business(A, 900), await business(B, 901), await business(G, 902)]
+  }
+  it('sista dagen går affärer från alla tre, och från slutdagen stoppas bara det avslutade bolagets', async () => {
+    const [a, b, g] = await all()
+    await endsIn(1)
+    expect([await gate(A, a), await gate(B, b), await gate(G, g)]).toEqual(['gick', 'gick', 'gick'])
+    await endsIn(0)
+    expect([await gate(A, a), await gate(B, b), await gate(G, g)]).toEqual([HELD, 'gick', 'gick'])
+  })
+  it('ett aktörstest med ombudets id kan inte registreras efter slutet och öppnar inget', async () => {
+    const [a, b, g] = await all()
+    await endsIn(0)
+    await db.exec('savepoint prov')
+    await expect(register(db, A.company, { change: { evidenceReference: 'efter-slutet' } })).rejects.toThrow('ediel_portal_evidence_identity_mismatch')
+    await db.exec('rollback to savepoint prov')
+    expect([await gate(A, a), await gate(B, b), await gate(G, g)]).toEqual([HELD, 'gick', 'gick'])
+  })
+  it('bolaget kan inte gå runt slutet med sitt eget id i UNB', async () => {
+    await all(); await endsIn(0)
+    expect(await gate(A, await business(A, 903, { sender: A.ediel }))).toBe(HELD)
   })
 })
 
