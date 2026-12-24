@@ -75,6 +75,16 @@ export async function revealProtectedIdentity(scope: ProtectedIdentityScope, bin
 }
 
 /** The customer's merged cards are the same person, so they are opened together. */
+/** R19. A refusal in the staff API never opens a card, even for an authorised OPS reader. */
+export async function logStaffProtectedDenial(scope: ProtectedIdentityScope & {
+  customerId: string; subject: 'card' | 'case'
+}): Promise<void> {
+  const logged = await call('gridex_staff_protected_customer_denied_v1', {
+    p_company_id: scope.companyId, p_actor_user_id: scope.actorUserId, p_customer_id: scope.customerId, p_subject: scope.subject,
+  })
+  if (logged !== true) throw new ProtectedIdentityError('protected_identity_unavailable')
+}
+
 async function openPersonInView(companyId: string, customerId: string): Promise<void> {
   for (const card of await personCustomerCards(companyId, customerId)) openProtectedCustomerInView(card)
 }

@@ -84,7 +84,7 @@ export function getStaffCases(request: NextRequest) {
     const status = params.get('status')
     if (status && !['open', 'action_required', 'awaiting_external_response', 'billing_blocked', 'manual_follow_up', 'resolved', 'cancelled', 'closed'].includes(status)) fail('Ogiltig status.', 'status')
     const customerReference = params.get('customer_reference')
-    const customer = customerReference ? await findStaffCustomer(context.companyId, customerReference) : null
+    const customer = customerReference ? await findStaffCustomer(context.companyId, customerReference, context.actorUserId) : null
     const page = await listStaffCases({ companyId: context.companyId, customerId: customer?.id, limit, cursor: params.get('cursor'), status, query: text(params.get('query'), 'query', 180, false) })
     return staffApiJson({ data: page.items, page: page.page })
   })
@@ -97,7 +97,7 @@ export function postStaffCase(request: NextRequest) {
     const description = text(body.description, 'description', 8000, false)
     const category = text(body.category, 'category', 120, false)
     const priority = body.priority === undefined ? 'normal' : choice(body.priority, 'priority', STAFF_CASE_PRIORITIES)
-    const customer = await findStaffCustomer(context.companyId, text(body.customer_reference, 'customer_reference', 100) as string)
+    const customer = await findStaffCustomer(context.companyId, text(body.customer_reference, 'customer_reference', 100) as string, context.actorUserId)
     const idempotencyKey = requireIdempotencyKey(request)
     return write(request, context, customer.id, '/api/v1/staff/cases', body, async () => ({
       statusCode: 201, body: { data: await createStaffCase({ ...context, customerId: customer.id, title, description, category, priority, idempotencyKey }) },
@@ -106,7 +106,7 @@ export function postStaffCase(request: NextRequest) {
 }
 export function getStaffCase(request: NextRequest, params: CaseParams) {
   return route(request, READ_ACCESS, async (context) => {
-    const supportCase = await findStaffCase(context.companyId, (await params.params).reference)
+    const supportCase = await findStaffCase(context.companyId, (await params.params).reference, context.actorUserId)
     const [events, attachments] = await Promise.all([
       listStaffCaseEvents(context.companyId, supportCase.customer_id, supportCase.id),
       listSupportAttachmentsPage({ ...scope(context, supportCase), audience: 'staff' }),
@@ -118,7 +118,7 @@ export function getStaffCase(request: NextRequest, params: CaseParams) {
 export function getStaffCaseEvents(request: NextRequest, params: CaseParams) {
   return route(request, READ_ACCESS, async (context) => {
     const input = pageInput(request)
-    const supportCase = await findStaffCase(context.companyId, (await params.params).reference)
+    const supportCase = await findStaffCase(context.companyId, (await params.params).reference, context.actorUserId)
     const page = await listStaffCaseEvents(context.companyId, supportCase.customer_id, supportCase.id, input)
     return staffApiJson({ data: page.items, page: page.page })
   })
@@ -127,7 +127,7 @@ function postEntry(request: NextRequest, params: CaseParams, kind: 'message' | '
   return route(request, WRITE_ACCESS, async (context) => {
     const { reference } = await params.params
     const body = await readJsonObject(request)
-    const supportCase = await findStaffCase(context.companyId, reference)
+    const supportCase = await findStaffCase(context.companyId, reference, context.actorUserId)
     const staffScope = scope(context, supportCase)
     let execute: () => ReturnType<typeof replyToCustomer>
     if (kind === 'message') {
@@ -168,7 +168,7 @@ export function patchStaffCaseStatus(request: NextRequest, params: CaseParams) {
     exact(body, ['status', 'message'])
     const status = choice(body.status, 'status', STAFF_CASE_STATUSES)
     const message = text(body.message, 'message', 8000, false)
-    const supportCase = await findStaffCase(context.companyId, reference)
+    const supportCase = await findStaffCase(context.companyId, reference, context.actorUserId)
     return write(request, context, supportCase.customer_id, '/api/v1/staff/cases/[reference]/status', { reference, ...body }, async () => ({ statusCode: 200, body: { data: staffCaseDto(await updateCustomerCaseStatus({ ...context, channel: 'staff_api', caseId: supportCase.id, expectedSource: supportCase.source ?? undefined, status, message })) } }))
   })
 }
@@ -179,13 +179,13 @@ export function patchStaffCaseAssignee(request: NextRequest, params: CaseParams)
     exact(body, ['assignee_user_id'])
     if (body.assignee_user_id !== null && (typeof body.assignee_user_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.assignee_user_id))) fail('Ange personalens användar-id eller null.', 'assignee_user_id')
     const assigneeUserId = body.assignee_user_id as string | null
-    const supportCase = await findStaffCase(context.companyId, reference)
+    const supportCase = await findStaffCase(context.companyId, reference, context.actorUserId)
     return write(request, context, supportCase.customer_id, '/api/v1/staff/cases/[reference]/assignee', { reference, ...body }, async () => ({ statusCode: 200, body: { data: await assignStaffCase({ ...context, caseId: supportCase.id, expectedSource: supportCase.source, assigneeUserId }) } }))
   })
 }
 export function getStaffCaseAttachments(request: NextRequest, params: CaseParams) {
   return route(request, READ_ACCESS, async (context) => {
-    const supportCase = await findStaffCase(context.companyId, (await params.params).reference)
+    const supportCase = await findStaffCase(context.companyId, (await params.params).reference, context.actorUserId)
     const page = await listSupportAttachmentsPage({ ...scope(context, supportCase), audience: 'staff' }, pageInput(request))
     return staffApiJson({ data: page.items.map(staffAttachmentDto), page: page.page })
   })
@@ -215,7 +215,7 @@ export function postStaffCaseAttachment(request: NextRequest, params: CaseParams
     const contentType = (request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
     if (!(SUPPORT_ATTACHMENT_MIME_TYPES as readonly string[]).includes(contentType)) throw new ApiInputError('Content-Type måste vara application/pdf, image/png eller image/jpeg.', 'unsupported_media_type', 415)
     const visibility = choice(request.headers.get('x-attachment-visibility') ?? 'internal', 'x-attachment-visibility', ['internal', 'customer'] as const)
-    const supportCase = await findStaffCase(context.companyId, reference)
+    const supportCase = await findStaffCase(context.companyId, reference, context.actorUserId)
     const bytes = await readFile(request)
     const rawName = request.headers.get('x-file-name')
     let fileName = rawName?.slice(0, 200) ?? null
@@ -236,7 +236,7 @@ export function postStaffCaseAttachment(request: NextRequest, params: CaseParams
 export function getStaffCaseAttachmentFile(request: NextRequest, params: CaseAttachmentParams) {
   return route(request, READ_ACCESS, async (context) => {
     const { reference, attachmentReference } = await params.params
-    const supportCase = await findStaffCase(context.companyId, reference)
+    const supportCase = await findStaffCase(context.companyId, reference, context.actorUserId)
     const { row, bytes } = await downloadSupportAttachment({ ...scope(context, supportCase), reference: attachmentReference, audience: 'staff' })
     return new Response(new Uint8Array(bytes), { headers: {
       'Content-Type': row.detected_mime_type ?? 'application/octet-stream',
