@@ -97,7 +97,7 @@ async function serveLocalQuery(input: RequestInfo | URL, init?: RequestInit): Pr
   if (url.pathname === '/rest/v1/metering_points') {
     return json([{ id: point, customer_id: customer, site_id: site, grid_owner_id: gridOwner, status: 'active' }])
   }
-  expect(url.pathname).toBe('/rest/v1/normalized_metering_values')
+  expect(url.pathname).toBe('/rest/v1/normalized_metering_values_readable_v1')
   expect(query.get('metering_point_id')).toBe(`in.(${point})`)
   expect(query.get('period_start')).toBe(`lt.${end}`)
   expect(query.get('period_end')).toBe(`gt.${start}`)

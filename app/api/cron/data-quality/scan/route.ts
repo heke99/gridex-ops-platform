@@ -3,7 +3,7 @@ import { isAnalyticsCronAuthorized, listAnalyticsCompanyIds } from '@/lib/analyt
 import { analyticsCronFailure, analyticsCronResponse, runAnalyticsCompanyBatch } from '@/lib/analytics/cronBatch'
 import { scanCompanyDataQuality } from '@/lib/analytics/dataQuality'
 import { readAnalyticsMonth } from '@/lib/analytics/utils'
-import { runDailyMeteringControl, runPermissionDayBoundarySweep } from '@/lib/metering/dailyMeteringControl'
+import { refreshMeteringPermissionLocks, runDailyMeteringControl, runPermissionDayBoundarySweep } from '@/lib/metering/dailyMeteringControl'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -21,18 +21,20 @@ export async function POST(request: NextRequest) {
     return analyticsCronFailure('data-quality/scan', error)
   }
   // Dygnsskiftet för tillstånd är oberoende av analys och mätvärdeskontroll.
-  // Vänta in alla tre för bolaget innan ett fel lämnas till batchens felhantering.
+  // Vänta in alla kontroller för bolaget innan ett fel lämnas till batchens felhantering.
   const { results, failed } = await runAnalyticsCompanyBatch('data-quality/scan', companies, async (companyId) => {
     const now = new Date()
-    const [quality, metering, permissions] = await Promise.allSettled([
+    const [quality, metering, permissions, locks] = await Promise.allSettled([
       scanCompanyDataQuality(companyId, month),
       runDailyMeteringControl({ companyId, now }),
       runPermissionDayBoundarySweep({ companyId, now }),
+      refreshMeteringPermissionLocks(companyId),
     ])
     if (quality.status === 'rejected') throw quality.reason
     if (metering.status === 'rejected') throw metering.reason
     if (permissions.status === 'rejected') throw permissions.reason
-    return { ...quality.value, meteringControl: metering.value, permissionDayBoundary: permissions.value }
+    if (locks.status === 'rejected') throw locks.reason
+    return { ...quality.value, meteringControl: metering.value, permissionDayBoundary: permissions.value, permissionLocks: locks.value }
   })
   return analyticsCronResponse({ month, results, failed })
 }

@@ -115,6 +115,7 @@ beforeAll(async () => {
     CREATE TABLE public.companies (id uuid PRIMARY KEY, archived_at timestamptz);
     CREATE TABLE public.metering_values (id uuid PRIMARY KEY, company_id uuid, read_at timestamptz, created_at timestamptz DEFAULT now());
     GRANT SELECT ON public.metering_values TO service_role;
+    CREATE VIEW public.metering_values_readable_v1 AS SELECT * FROM public.metering_values WHERE id <> '${id(999)}';
     CREATE TABLE public.meter_reading_series (id uuid PRIMARY KEY, company_id uuid NOT NULL, source_ediel_message_id uuid, source_transaction_reference text);
     CREATE TABLE public.audit_logs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, actor_user_id uuid, entity_type text NOT NULL,
       entity_id text NOT NULL, action text NOT NULL, old_values jsonb, new_values jsonb, metadata jsonb);
@@ -229,6 +230,7 @@ describe('PROV.A29 rapporttid i bolagets ordinarie vy', () => {
 describe('PROV.A29 full export, exportlänk och registrering', () => {
   const many = Array.from({ length: 250 }, (_, i) => id(1000 + i))
   beforeAll(async () => {
+    await db().query(`INSERT INTO metering_values (id,company_id,read_at) VALUES ($1,$2,$3)`,[id(999),A,measured])
     await db().query(`INSERT INTO metering_values (id, company_id, read_at)
       SELECT u.id, $2, timestamptz '2027-06-01T00:00:00Z' - make_interval(mins => u.n::int) FROM unnest($1::uuid[]) WITH ORDINALITY AS u(id, n)`, [many, A])
   })
@@ -240,6 +242,7 @@ describe('PROV.A29 full export, exportlänk och registrering', () => {
     expect(ids).toHaveLength(252)
     expect(new Set(ids).size).toBe(252)
     expect(ids).not.toContain(valueB)
+    expect(ids).not.toContain(id(999))
     const paged = await listCompanyMeteringValuesForExport(A, 100)
     expect(paged.map(value => value.id)).toEqual(ids)
     // Rapporttiden läses även för mätvärden efter de första 200.

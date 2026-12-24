@@ -88,7 +88,7 @@ async function loadNormalizedValues(input: { companyId: string; meteringPointIds
     let cursor: string | undefined
     for (;;) {
       const query = supabaseService
-        .from('normalized_metering_values')
+        .from('normalized_metering_values_readable_v1')
         .select('id,metering_point_id,period_start,period_end,quantity_kwh,source_type,quality_status,customer_id,supply_period_id,direction,status,billing_status,billing_gate_status,register_code,product_code')
         .eq('company_id', input.companyId)
         .in('metering_point_id', ids)

@@ -16,7 +16,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: createClient('http:/
     if (url.pathname.endsWith('/metering_points')) {
       return Response.json({ estimated_annual_consumption_kwh: null, customer_site_id: null, site_id: null })
     }
-    if (!url.pathname.endsWith('/normalized_metering_values')) throw new Error('Unexpected table')
+    if (!url.pathname.endsWith('/normalized_metering_values_readable_v1')) throw new Error('Unexpected table')
     const params = Object.fromEntries(url.searchParams)
     fixture.requests.push(params)
     expect(params).toMatchObject({
