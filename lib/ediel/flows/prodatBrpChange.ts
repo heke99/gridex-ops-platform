@@ -78,7 +78,7 @@ export async function prepareAndQueueBrpChangeZ09(input: { companyId: string; ev
     communicationRouteId: route.route.id, customerId: basis.customerId, customerSiteId: basis.siteId, meteringPointId: basis.pointId, gridAreaCode: basis.gridArea, operationId: basis.eventId,
     interchangeReference: ref, messageReference: '1', transactionReference, idempotencyKey: `brp-change:${basis.eventId}`,
     payload: { actorRole: 'supplier', brpChangeEventId: basis.eventId }, actorUserId: input.actorUserId,
-    routeProfile: { applicationReference: route.applicationReference, actorRole: 'supplier' } })
+    routeProfile: { applicationReference: route.applicationReference, actorRole: 'supplier' }, z09InsertOnly: true })
   const { data, error } = await (tenantDb(basis.companyId).from('outbound_requests').select('id') as ScopedSelect).eq('source_type', 'manual').eq('source_id', intent.id)
     .eq('request_type', 'customer_masterdata').limit(2).returns<Array<{ id: string }>>()
   if (error) throw error

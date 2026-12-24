@@ -32,7 +32,7 @@ export async function prepareAndQueueProductionContractZ09(input: { companyId: s
     communicationRouteId: route.route.id, customerId: basis.customerId, customerSiteId: basis.siteId, meteringPointId: basis.pointId, gridAreaCode: basis.gridArea, operationId: basis.eventId,
     interchangeReference: refs.interchangeReference, messageReference: refs.messageReference, transactionReference: refs.transactionReference, idempotencyKey: `production-contract:${basis.eventId}`,
     payload: { actorRole: 'supplier', productionContractEventId: basis.eventId }, actorUserId: input.actorUserId,
-    routeProfile: { applicationReference: route.applicationReference, actorRole: 'supplier' } })
+    routeProfile: { applicationReference: route.applicationReference, actorRole: 'supplier' }, z09InsertOnly: true })
   const { data, error } = await supabaseService.from('outbound_requests').select('id').eq('company_id', basis.companyId).eq('source_type', 'manual').eq('source_id', intent.id)
     .eq('request_type', 'customer_masterdata').order('created_at', { ascending: false }).limit(1)
   if (error) throw error

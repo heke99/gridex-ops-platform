@@ -383,7 +383,7 @@ function reusableSupplierE73Intent(input: CreateEdielMessageIntentInput, stored:
 }
 
 export async function createEdielMessageIntent(
-  input: CreateEdielMessageIntentInput & { normalSwitchInsertOnly?: true; supplierE73InsertOnly?: true; aiListInsertOnly?: true },
+  input: CreateEdielMessageIntentInput & { normalSwitchInsertOnly?: true; supplierE73InsertOnly?: true; aiListInsertOnly?: true; z09InsertOnly?: true },
 ): Promise<EdielMessageIntent> {
   if (input.normalSwitchInsertOnly) assertNormalSwitchIntentSource(input)
   if (input.supplierE73InsertOnly && (input.messageFamily !== 'UTILTS' || input.messageCode !== 'E73'
@@ -469,7 +469,8 @@ export async function createEdielMessageIntent(
   }
 
   // AI list: a concurrent retry of the same request reference must not overwrite the winner (OPS-1711-27).
-  if (input.normalSwitchInsertOnly || input.supplierE73InsertOnly || input.aiListInsertOnly) {
+  // Z09: två samtidiga tryck delar avsikt. Det andra får inte skriva över referenserna som det första redan har använt.
+  if (input.normalSwitchInsertOnly || input.supplierE73InsertOnly || input.aiListInsertOnly || input.z09InsertOnly) {
     const insertOnly = tenantDb(input.companyId).from('ediel_message_intents')
       .upsert(row, { onConflict: 'company_id,environment,idempotency_key', ignoreDuplicates: true }) as ReturnType<ReturnType<typeof supabaseService.from>['upsert']>
     const { data, error } = await insertOnly.select('*').maybeSingle()
@@ -478,8 +479,8 @@ export async function createEdielMessageIntent(
       companyId: input.companyId, environment: input.environment, idempotencyKey: input.idempotencyKey,
     })
     if (!winner) throw new Error(input.supplierE73InsertOnly ? 'supplier_e73_intent_winner_missing'
-      : input.aiListInsertOnly ? 'ai_list_intent_winner_missing' : 'normal_switch_intent_winner_missing')
-    if (input.aiListInsertOnly) return winner
+      : input.aiListInsertOnly ? 'ai_list_intent_winner_missing' : input.z09InsertOnly ? 'z09_intent_winner_missing' : 'normal_switch_intent_winner_missing')
+    if (input.aiListInsertOnly || input.z09InsertOnly) return winner
     return input.supplierE73InsertOnly ? reusableSupplierE73Intent(input, winner) : reusableNormalSwitchIntent(input, winner)
   }
 

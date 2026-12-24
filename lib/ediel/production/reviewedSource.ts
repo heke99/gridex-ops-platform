@@ -9,3 +9,10 @@ export function reviewedSourceStop(reviewed: ReviewedSource | undefined, basis: 
     && reviewed.brpEdielId === basis.brpEdielId && Date.parse(reviewed.at) === at)) return null
   return { status: 'held' as const, missing: [REVIEWED_SOURCE_CHANGED] }
 }
+
+/** En samtidig körning hann spara meddelandet först. Reservationen visar sedan vilket som gäller. */
+export function savedByConcurrentRun(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  return 'code' in error && error.code === '23505'
+    || error instanceof Error && error.message === 'canonical_outbound_existing_operation_wire_conflict'
+}

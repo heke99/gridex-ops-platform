@@ -1,4 +1,4 @@
-import { reviewedSourceStop, type ReviewedSource } from '@/lib/ediel/production/reviewedSource'
+import { reviewedSourceStop, savedByConcurrentRun, type ReviewedSource } from '@/lib/ediel/production/reviewedSource'
 import { supabaseService } from '@/lib/supabase/service'
 import { getEdielMessageIntentById, evaluateIntentValidation, updateIntentLifecycle } from '@/lib/ediel/intent/intentEngine'
 import { buildProductionContractDraft } from '@/lib/ediel/intent/renderers/productionContract'
@@ -28,7 +28,9 @@ export async function renderAndQueueProductionContract(input: { intentId: string
     const { data, error } = await supabaseService.from('ediel_messages').select('*').eq('company_id', input.companyId).eq('id', reservation.messageId).maybeSingle()
     if (error) throw error
     if (!data || data.intent_id !== intent.id || data.outbound_request_id !== outboundRequestId || data.source_operation_id !== input.eventId) throw new Error('production_contract_existing_message_conflict')
-    if (data.status !== 'draft') return { status: 'existing' as const, message: data as EdielMessageRow }
+    // Ett färdigt utkast byggs inte om när någon trycker igen. Avsikten kan sakna kopplingen om förra försöket avbröts.
+    if (data.status === 'draft' && input.draftFor && !intent.edielMessageId) await updateIntentLifecycle(intent.id, { renderStatus: 'rendered', edielMessageId: data.id, outboundRequestId, actorUserId: input.actorUserId })
+    if (data.status !== 'draft' || input.draftFor) return { status: 'existing' as const, message: data as EdielMessageRow }
   }
   const { draft, dateEventContext } = await buildProductionContractDraft({ actorUserId: input.actorUserId, basis, intent, routeContext: input.routeContext, outboundRequestId })
   const params = { actorUserId: input.actorUserId, requestType: 'customer_masterdata' as const, routeContext: input.routeContext, draft,
@@ -36,7 +38,7 @@ export async function renderAndQueueProductionContract(input: { intentId: string
     duplicateCheck: { sourceType: 'manual', sourceId: intent.id, messageFamily: 'PRODAT', messageCode: 'Z09', receiverEdielId: basis.legalReceiverId } }
   let message: EdielMessageRow
   try { message = await finalizeCanonicalOutboundDraft(params) } catch (error) {
-    if (!(error && typeof error === 'object' && 'code' in error && error.code === '23505')) throw error
+    if (!savedByConcurrentRun(error)) throw error
     const current = await reserveProductionContractSource({ ...source, intentId: intent.id, outboundRequestId })
     if (current.status !== 'reserved' || !current.messageId) throw error
     const { data, error: readError } = await supabaseService.from('ediel_messages').select('*').eq('company_id', input.companyId).eq('id', current.messageId).maybeSingle()

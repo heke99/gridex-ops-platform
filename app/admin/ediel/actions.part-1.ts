@@ -1,5 +1,6 @@
 // Extracted from actions.ts; keep public imports on the facade module.
 
+import { cancellationRefusal } from "@/lib/ediel/production/draftCancellation";
 import { revalidatePath } from "next/cache"
 
 import { isPlatformAdminContext, type GuardResult } from "@/lib/admin/guards"
@@ -1049,12 +1050,18 @@ export async function cancelEdielMessageAction(formData: FormData) {
     throw new Error("Raden är ett mejl som mottagningen inte kunde läsa in. Avsluta granskningen på mejlets sida i stället.");
   }
 
-  await updateEdielMessageStatus({
-    actorUserId: context.userId,
-    edielMessageId,
-    status: "cancelled",
-    failureReason: reason,
-  });
+  try {
+    await updateEdielMessageStatus({
+      actorUserId: context.userId,
+      edielMessageId,
+      status: "cancelled",
+      failureReason: reason,
+    });
+  } catch (error) {
+    const refusal = cancellationRefusal(error);
+    if (refusal) throw new Error(refusal, { cause: error });
+    throw error;
+  }
 
   await revalidateRelatedMessage(edielMessageId);
   revalidateEdiel(edielMessageId);

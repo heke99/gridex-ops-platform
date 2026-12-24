@@ -217,6 +217,25 @@ for (const profile of profiles) describe(`actual ${profile.label} preparer → g
     expect(io.finalize).toHaveBeenCalledOnce()
     expect(io.queue).not.toHaveBeenCalled()
   })
+  it('returns the saved draft unchanged on a second press, and when a concurrent press saved it first', async () => {
+    const read = { name: profile.read, data: profile.initial() }, draftFor = reviewed(profile.initial())
+    const reserved = (id: string | null) => ({ name: profile.reserve, data: { status: 'reserved', messageId: id, outboundRequestId: requestId } })
+    const saved = { id: messageId, status: 'draft', company_id: companyId, intent_id: intentId, source_operation_id: eventId, outbound_request_id: requestId, raw_payload: 'sparat' }
+    io.lifecycle.mockResolvedValue(undefined)
+    tables.ediel_messages.push(saved)
+    rpcScript(profile, [read, read, reserved(messageId)])
+    expect(await profile.prepare({ ...selector, draftFor })).toMatchObject({ status: 'existing', message: { id: messageId, raw_payload: 'sparat' } })
+    expect(io.finalize).not.toHaveBeenCalled()
+    for (const error of [Object.assign(new Error('duplicate key'), { code: '23505' }), new Error('canonical_outbound_existing_operation_wire_conflict')]) {
+      io.finalize.mockRejectedValueOnce(error)
+      rpcScript(profile, [read, read, reserved(null), reserved(messageId), reserved(messageId)])
+      expect(await profile.prepare({ ...selector, draftFor })).toMatchObject({ status: 'draft', message: { id: messageId, raw_payload: 'sparat' } })
+    }
+    io.finalize.mockRejectedValueOnce(new Error('annat fel'))
+    rpcScript(profile, [read, read, reserved(null)])
+    await expect(profile.prepare({ ...selector, draftFor })).rejects.toThrow('annat fel')
+    expect(io.queue).not.toHaveBeenCalled()
+  })
   it.each([{ sourceDigest: 'c'.repeat(64) }, { sourceDigest: '' }, { brpEdielId: '99999' }, { at: '2027-01-02T00:00:00+01:00' }])('creates nothing when the reviewed source differs: %o', async patch => {
     rpcScript(profile, [{ name: profile.read, data: profile.initial() }])
     expect(await profile.prepare({ ...selector, draftFor: { ...reviewed(profile.initial()), ...patch } })).toEqual({ status: 'held', missing: ['production_reviewed_source_changed'] })
