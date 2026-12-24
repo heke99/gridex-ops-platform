@@ -29,6 +29,7 @@ export function contractCoversSegment(
   contract: JsonRecord | null,
   segmentStart: string,
   segmentEnd: string,
+  plannedMarketClose = false,
 ): boolean {
   if (!contract) return false;
   // OPS-1811B-13: coverage starts at the actual or confirmed start. Without
@@ -49,7 +50,10 @@ export function contractCoversSegment(
   const contractStartDate = confirmedStart;
   const contractEndDate = endsAt ? stockholmCivilDate(endsAt) : null;
   if (contractStartDate && contractStartDate > stockholmCivilDate(segmentStart)) return false;
-  if (contractEndDate && contractEndDate < lastIncludedBillingDate(segmentEnd)) return false;
+  const lastDay = plannedMarketClose && contract.termination_reason === 'move_out'
+    ? new Date(Number((instantMicros(segmentEnd)! - BigInt(1)) / BigInt(1000)) + 3600000).toISOString().slice(0, 10)
+    : lastIncludedBillingDate(segmentEnd);
+  if (contractEndDate && contractEndDate < lastDay) return false;
   return true;
 }
 

@@ -33,6 +33,7 @@ import {
   localDateBoundary,
   object,
   ongoingReceivedSupplyStart,
+  plannedMarketWindow,
   quantityKwh,
   segmentBounds,
   text,
@@ -247,6 +248,40 @@ async function loadNormalizedValues(
   const qualified = await loadQualifiedBillingValues(companyId, rows.map(row => String(row.id)), sourceOf);
   // En nyare leverans med annan upplösning ersätter den äldre för samma register och tid.
   return newestDeliveries(rows.map(row => qualified.get(String(row.id))!), (ids) => readValueVersions(companyId, ids));
+}
+
+// The file may predate the customer's move-out. Only the existing writer
+// can bind an already eligible value to a completed move-out event. It
+// checks both permissions, locks the sources and records the action.
+async function refreshPlannedCloseEvidence(companyId: string, actor: string, period: JsonRecord, rows: JsonRecord[]) {
+  const sources = new Map<string, string>();
+  const changed: string[] = [];
+  for (const row of rows) {
+    const source = text(row.source_message_id);
+    const id = text(row.id);
+    if (!source || !id || row.billing_administrative_close_basis || row.supply_period_id !== period.id
+      || row.customer_id !== period.customer_id || row.metering_point_id !== period.metering_point_id
+      || row.billing_status !== 'billable' || row.billing_gate_status !== 'eligible'
+      || object(row.metadata).partial_source_interval) continue;
+    if (!sources.has(source)) {
+      const { data, error } = await supabaseService.from('ediel_messages').select('environment')
+        .eq('company_id', companyId).eq('id', source).eq('direction', 'inbound')
+        .eq('message_family', 'UTILTS').eq('message_code', 'E66').maybeSingle();
+      if (error || !data || !['test', 'production'].includes(data.environment)) break;
+      sources.set(source, data.environment);
+    }
+    const { error } = await supabaseService.rpc('gridex_requalify_planned_move_out_metering_value_v1', {
+      p_company_id: companyId, p_actor_user_id: actor, p_environment: sources.get(source)!, p_normalized_value_id: id,
+    });
+    if (error) break;
+    changed.push(id);
+  }
+  if (!changed.length) return;
+  const refreshed = await loadQualifiedBillingValues(companyId, changed);
+  for (const row of rows) {
+    const current = refreshed.get(String(row.id));
+    if (current) Object.assign(row, current);
+  }
 }
 
 async function loadSupplyPeriods(
@@ -826,6 +861,9 @@ async function generateBillingUnderlaysOnce(
     ? new Set<string>()
     : await loadBillingCivilMonthAuthority(input.companyId, input.billingMonth, receivedPeriods);
   const receivedPeriodIds = new Set(receivedPeriods.map((period) => String(period.id)));
+  for (const period of periods) {
+    if (plannedMarketWindow(period)) receivedPeriodIds.add(String(period.id));
+  }
   const hasReceivedPeriods = receivedPeriodIds.size > 0;
   const allValues = await loadNormalizedValues(
     input.companyId,
@@ -914,6 +952,17 @@ async function generateBillingUnderlaysOnce(
       priceTimeline: PriceTimeline | null;
     }> = [];
     for (const entry of overlappingPeriods) {
+      if (plannedMarketWindow(entry.period) && instantMicros(entry.end)! > BigInt(Date.now()) * BigInt(1000)) {
+        const pending = (valuesByMeter.get(meteringPointId) ?? []).filter(row =>
+          text(row.supply_period_id) === text(entry.period.id) && clipMeteringRowToSegment(row, entry.start, entry.end));
+        for (const row of pending) coveredValueIds.add(String(row.id));
+        results.push({
+          underlayId: null, status: 'needs_review', sourceTable: 'normalized_metering_values',
+          sourceRows: pending.length,
+          warnings: ['Vänta tills leveransens sista marknadsdygn är slut.'],
+        });
+        continue;
+      }
       if (entry.missingMarketEnd) {
         results.push({
           underlayId: null,
@@ -1205,7 +1254,7 @@ async function generateBillingUnderlaysOnce(
         if (contract && text(contract.customer_id) !== customerId) {
           warnings.push("Avtalet tillhör inte leveransperiodens kund.");
         }
-        if (!contractCoversSegment(contract, entry.start, entry.end)) {
+        if (!contractCoversSegment(contract, entry.start, entry.end, Boolean(plannedMarketWindow(period)))) {
           warnings.push(
             "Avtalets giltighet täcker inte hela fakturasegmentet.",
           );
@@ -1246,6 +1295,10 @@ async function generateBillingUnderlaysOnce(
           }
         }
 
+        if (input.createdBy && plannedMarketWindow(period) && contract?.termination_reason === 'move_out'
+          && energyDirection === 'consumption') {
+          await refreshPlannedCloseEvidence(input.companyId, input.createdBy, period, segmentRows);
+        }
         for (const row of segmentRows) {
           if (text(row.supply_period_id) !== text(period.id)) {
             warnings.push(

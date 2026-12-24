@@ -55,6 +55,7 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number, cust
   if (lateDelivery) must(civilEnd <= Date.now(), 'E66 delivery requested before the end of the measured day')
   const step = quarter ? 900_000 : 3600_000
   const intervals = Math.round((civilEnd - civilStart) / step)
+  if (lateDelivery) must(civilEnd <= Date.now(), 'E66 delivery requested before the end of the measured day')
   const stampAt = (utcMs: number) => { const d = new Date(utcMs + offset * 60000); return `${d.getUTCFullYear()}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}` }
   const startStamp = stampAt(civilStart), endStamp = stampAt(civilEnd)
   const txRef = `H${createHash('sha256').update(`${f.companyId}:${f.external}:${year}-${month}-${day}${custom ? `:${Array.from({ length: 25 }, (_, hour) => custom(hour)).join(',')}` : ''}`).digest('hex').slice(0, 15).toUpperCase()}`
