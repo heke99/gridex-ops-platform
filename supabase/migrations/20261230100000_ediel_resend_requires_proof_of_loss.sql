@@ -398,3 +398,6 @@ BEGIN
  INSERT INTO gridex_received_sources.prodat_recovery_outboxes(operation_id,outbox_id,actor_user_id) VALUES(op.id,queued_id,p_actor_user_id);
  RETURN jsonb_build_object('status','queued','outboxId',queued_id,'operationId',op.id,'previousAttemptId',op.previous_attempt_id);
 END $$;
+
+-- Bygger om den äldre liggaren över kvittensnycklar, som varje migrering med en utbytt funktionstext ska göra.
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
