@@ -152,7 +152,8 @@ for(const [code,stored,production]of [['','Z04',false],['Z04','Z03',true]])test(
  const a=await api,row={message_family:'PRODAT',message_code:stored,raw_payload:wire([['BGM',code,'DOCUMENT','9','AB']],[['LIN','1','',['OBJECT','','','9']],['CCI','','Z14'],['CAV',['','','','L641Q']]]),parsed_payload:{},environment:'test'}
  const result=a.parseInboundProdatBusinessData(row)
  assert.equal(result.production.isMicroProduction,production)
- assert.equal(result.site.siteType,production?'production':'consumption')
+ // PM.14: the product code alone gives the direction; only the case classification needs the wire BGM.
+ assert.equal(result.site.siteType,'production')
 })
 test('canonical does not mistake implicit UNA semicolon syntax for a CSV list',async()=>{
  const a=await api,alt={component:'*',element:';',decimal:'.',release:'!',reserved:' ',terminator:'~'}
