@@ -56,6 +56,7 @@ const MIGRATIONS = [
   '20261226410000_ediel_rule_edition_agt_retest_window.sql',
   '20261230600000_energy_sharing_v_requests.sql',
   '20261230700000_ediel_rule_edition_termination_notice.sql',
+  '20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql',
 ]
 // Antal publicerade utgåvor: alla migreringar i listan utom den som skapar schemat.
 const PUBLICERADE = MIGRATIONS.length - 1
@@ -141,10 +142,15 @@ describe('utgåvan i migreringarna', { timeout: 60_000 }, () => {
   })
 
   it('samma data med ändrad källtext läggs som en ny rad, men samma utgåva publiceras aldrig två gånger', async () => {
-    const rows = await db.query<{ edition_data_hash: string; edition_hash: string }>('select edition_data_hash, edition_hash from gridex_ediel_rules.editions order by ordinal desc limit 2')
-    expect(rows.rows[0]).toEqual({ edition_data_hash: editionDataHash(), edition_hash: editionHash() })
-    expect(rows.rows[1].edition_data_hash).toBe(editionDataHash())
-    expect(rows.rows[1].edition_hash).not.toBe(editionHash())
+    const { rows } = await db.query<{ edition_data_hash: string; edition_hash: string }>('select edition_data_hash, edition_hash from gridex_ediel_rules.editions order by ordinal')
+    expect(rows.at(-1)).toEqual({ edition_data_hash: editionDataHash(), edition_hash: editionHash() })
+    // 20261230700000 har samma data som 20261226410000 men en annan källtext.
+    const published = (name: string) => /"editionDataHash":"([0-9a-f]{64})","editionHash":"([0-9a-f]{64})"/.exec(migration(name))!.slice(1)
+    const [data, source] = published('20261230700000_ediel_rule_edition_termination_notice.sql')
+    const [earlierData, earlierSource] = published('20261226410000_ediel_rule_edition_agt_retest_window.sql')
+    expect(data).toBe(earlierData)
+    expect(source).not.toBe(earlierSource)
+    expect(rows.filter((row) => row.edition_data_hash === data).map((row) => row.edition_hash)).toEqual([earlierSource, source])
     const folder = mkdtempSync(path.join(tmpdir(), 'regelutgava-'))
     const target = path.join(folder, 'ny.sql')
     writeFileSync(target, generator.PLACEHOLDER)
