@@ -1,5 +1,8 @@
 // r4456: SV.11, IN.09
 // Tömningen på riktig Postgres: verkliga ägare, roller, spärrar och PostgREST. Bara påhittade uppgifter, och ingenting sänds.
+import { spawn } from 'node:child_process'
+import { DB } from './helpers/utiltsConsumptionNativeSql'
+import { nativeLockProcess, nativeLockProcessEnv } from './helpers/native-lock-process'
 import { createHash, randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -157,6 +160,35 @@ describe('SV.11 tömning efter sänt svar, riktig databas', () => {
     expect(traces(message.object)).toEqual([])
   })
 
+  it('ny körad väntar på en samtidig tömning och ser kvittot när låset släpps', async () => {
+    const message = await answered(), name = 'erasure-' + randomUUID()
+    sent(message.id)
+    expect(await setting(true)).toBe('saved')
+    const [reply] = list<{ id: string; route_profile_id: string }>(`SELECT id, route_profile_id FROM public.ediel_messages
+      WHERE company_id=${literal(company)} AND related_message_id=${literal(message.id)} AND message_family='APERAK'`)
+    const writer = spawn('psql', [DB, '-XAtq', '-v', 'ON_ERROR_STOP=1'], { env: { ...nativeLockProcessEnv(), PGAPPNAME: name } })
+    const lock = nativeLockProcess(writer, { marker: 'ERASED', markerError: 'erasure_not_observed' })
+    try {
+      writer.stdin.write(`BEGIN; SET LOCAL ROLE service_role;
+        SELECT public.ediel_erase_wrong_recipient_content_v1(25);
+        RESET ROLE; SELECT 'ERASED' FROM gridex_unattributed_intake.wrong_recipient_erasures
+        WHERE source_message_id=${literal(message.id)};\n`)
+      await lock.ready
+      const insert = supabaseService.from('ediel_outbox').insert({ company_id: company, ediel_message_id: reply.id,
+        message_family: 'APERAK', environment: 'production', route_profile_id: reply.route_profile_id,
+        status: 'queued', lock_key: randomUUID() }).select('status,blocked_reason').single().then(value => value)
+      const blocked = () => sql<boolean>(`SELECT to_jsonb(EXISTS(SELECT FROM pg_stat_activity w, pg_stat_activity r
+        WHERE w.application_name=${literal(name)} AND w.pid=ANY(pg_blocking_pids(r.pid)) AND r.query ILIKE '%ediel_outbox%'))`)
+      const until = Date.now() + 5000
+      while (!blocked() && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 25))
+      expect(blocked()).toBe(true)
+      await lock.release('COMMIT')
+      const result = await insert
+      expect(result.error).toBeNull()
+      expect(result.data).toEqual({ status: 'blocked', blocked_reason: 'ediel_wrong_recipient_answer_already_sent' })
+    } finally { await lock.dispose() }
+  }, 30_000)
+
   it('körad och svar går att uppdatera efter tömningen, men svaret kan inte köas igen och kvittot inte ändras', async () => {
     const message = await answered()
     sent(message.id)
@@ -164,7 +196,15 @@ describe('SV.11 tömning efter sänt svar, riktig databas', () => {
     expect((await eraseAnsweredWrongRecipientContent()).erased).toBe(1)
     const outbox = (status: string) => sql(`UPDATE public.ediel_outbox SET status='${status}' WHERE ${answersOf(message.id)}`)
     for (const status of ['delivery_uncertain', 'failed', 'superseded', 'sent']) expect(() => outbox(status), status).not.toThrow()
-    for (const status of ['prepared', 'queued', 'sending']) expect(() => outbox(status), status).toThrow('ediel_wrong_recipient_answer_already_sent')
+    for (const status of ['draft', 'prepared', 'queued', 'sending']) {
+      outbox(status)
+      expect(list(`SELECT status, blocked_reason, blocked_at IS NOT NULL AS timed FROM public.ediel_outbox
+        WHERE company_id=${literal(company)} AND ${answersOf(message.id)}`), status)
+        .toEqual(Array(2).fill({ status: 'blocked', blocked_reason: 'ediel_wrong_recipient_answer_already_sent', timed: true }))
+    }
+    expect(list(`SELECT company_id, status FROM public.ediel_manual_review_items
+      WHERE issue_type='ediel_wrong_recipient_answer_already_sent' AND ${answersOf(message.id)}`))
+      .toEqual(Array(2).fill({ company_id: company, status: 'open' }))
     // Samma väg som driften: tjänsterollen.
     for (const family of ['APERAK', 'CONTRL']) {
       const { error } = await supabaseService.from('ediel_messages').update({ contrl_status: 'received', status: 'acknowledged' } as never).eq('related_message_id', message.id).eq('message_family', family)
