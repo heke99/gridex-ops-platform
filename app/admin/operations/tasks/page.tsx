@@ -132,6 +132,8 @@ function SupplyNoticeLinks({ task, canWrite }: { task: CustomerOperationTaskRow;
  return <>
   {waiting.length ? <ul className="w-full list-disc pl-5 text-xs text-slate-700">{waiting.map(line => <li key={line}>{line}</li>)}</ul> : null}
   {received ? <Link href={`/admin/messages/${encodeURIComponent(id)}`} className={className}>Öppna meddelandet</Link> : null}
+  {canWrite && received && task.status !== 'cancelled' && !periods.includes('mandatory_purchase') ?
+    <Link href={`/admin/ediel/regulated-supply?message=${encodeURIComponent(id)}`} className={className}>Koppla godkänt underlag för anvisning</Link> : null}
   {canWrite && received && task.status !== 'cancelled' && periods.includes('mandatory_purchase') ? <ProductionReceiptButton taskId={task.id} /> : null}
   {lastResort ? <Link href={`/admin/ediel/last-resort?message=${encodeURIComponent(id)}`} className={className}>Registrera ärende</Link> : null}
  </>
