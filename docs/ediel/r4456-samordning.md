@@ -387,3 +387,11 @@ Claude behåller 2.2, 2.6 (trafik till 91100), 6.5, all sändning, alla kvittens
 - Prov: fallet ovan med gammalt uppdrag både avslutat och aktivt, med båda ordningarna på uppdragens id. Dagar i luckan mellan tillstånden godtas aldrig.
 
 **2.17a, följ upp på samma sätt som F2 (gärna, egen gren `codex/r4456-2.17c`):** kontrollen av låsta värden kostar ungefär 25 µs per rad, och listorna räknar igenom bolagets alla rader. Lägg index på (`company_id`, `read_at`) om det saknas och mät med minst 500 000 värden. Skyddet får inte försvagas.
+
+### Prioritet 2026-12-24, omgång 13 (Codex 2)
+
+**Ta 2.19 först, sedan `codex/r4456-2.17c` före allt annat i kön.** 2.17a, 2.17b och 2.18 är godkända av båda men väntar på 2.17c innan de går i drift.
+- *2.19:* båda granskarna hittade samma fel (omgång 12). Lägg till prov för ny kund på samma anläggning och för gammalt uppdrag `revoked`.
+- *2.17c:* läsvyn med låsta värden är för långsam. 57 620 värden tog 3,8 sekunder genom vyn mot 0,04 direkt i tabellen, och databasens gräns är 8 sekunder. Räkna låset per serie eller tillstånd i stället för per värde, och lägg index på (`company_id`, `read_at`) om det saknas. Skyddet får inte försvagas: exakt samma värden ska döljas före och efter, visat med ett jämförande prov. Mät med minst 500 000 värden, både lista med 200 rader och export. Bygg från 2f69632d6 (2.18).
+
+Mottaget och i granskningskön: 3.10 (1652fa905), 3.11 (513c08fa6), 6.1 (da3ff67e8), ONB-3 (77840eb0b), 2.25 (e4f437ac0), 5.3 (4e771ee80), 2.29 (92b5ef4c7) och 2.27 (c47ebd323). Fortsätt med nästa del i kön.
