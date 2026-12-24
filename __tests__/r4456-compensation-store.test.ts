@@ -1,4 +1,4 @@
-// r4456: NY.64, NY.65, PB.06, PB.09, PF.07, PF.08, PF.09, PF.10, PF.11, PF.12, PF.14
+// r4456: PM.10, NY.63, NY.64, NY.65, PM.10, PB.06, PB.09, PF.07, PF.08, PF.09, PF.10, PF.11, PF.12, PF.14
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { MANDATE_STEPS } from '@/lib/production/companySettings'
@@ -27,7 +27,10 @@ beforeAll(async () => {
   for (const file of ['20261001070000_ediel_finance_copy_class_retention.sql','20261001015945_ediel_process_journal_class_retention.sql']) {
     await db.exec(readMigration(file).match(/^INSERT INTO gridex_ediel_retention\.\w+_class_catalog[\s\S]*?;$/m)![0])
   }
-  for (const migration of ['20261229000000_ediel_production_direction_and_consumption_link','20261229100000_ediel_production_company_settings','20261229400000_ediel_customer_vat_status','20270120390000_production_compensation','20270120390001_production_term_notice','20270120390002_production_term_selection','20270120390003_production_daily_mandate','20270120390004_production_vat_delivery_order']) await applyForwardMigration(db, migration)
+  for (const migration of ['20261229000000_ediel_production_direction_and_consumption_link','20261229100000_ediel_production_company_settings','20261229400000_ediel_customer_vat_status','20270120390000_production_compensation','20270120390001_production_term_notice','20270120390002_production_term_selection','20270120390003_production_daily_mandate','20270120390004_production_vat_delivery_order','20270120390005_production_daily_registration','20270120390006_production_market_end']) await applyForwardMigration(db, migration)
+  // Company 1 is the registered supplier. The other companies require their actual mandates.
+  await db.exec(`create or replace function gridex_production_settings.own_delivery_v1(c uuid,point uuid,d date,lo timestamptz,hi timestamptz)
+    returns boolean language sql as $f$ select c='${id(1)}'::uuid $f$`)
   await db.exec('set session_replication_role=replica')
   for (const n of [1,2,3]) {
     const company = id(n), customer = id(n+20), site = id(n+30), point = id(n+40), supply = id(n+50)
@@ -324,4 +327,90 @@ it('NY.65 does not infer a delivery order for simultaneous threshold sales',asyn
     expect(await value('select gridex_production_settings.vat_limit_exceeded_v1($1,$2,$3,null,$4)',
       [id(1),id(21),'2027-01',JSON.stringify(lines)])).toBe(true)
   }
+})
+
+it.each([
+  ['2027-01-02','2027-01-02 00:00+01','2027-01-01'],
+  ['2027-06-30','2027-06-30 23:00+01','2027-06-30'],
+])('PM.10: tar aldrig med midnatten %s i produktionen',async (endDate,marketEnd,lastDay)=>{
+  const month=lastDay.slice(0,7)
+  const next=month==='2027-01'?'2027-02':'2027-07'
+  await db.exec(`set local session_replication_role=replica;
+    update public.customer_supply_periods set status='ending',end_date='${endDate}',market_end_at='${marketEnd}',
+      source_end_message_id=gen_random_uuid() where id='${id(51)}';
+    set local session_replication_role=origin`)
+  const scope='from gridex_production_settings.compensation_scope_v1($1,$2,$3)'
+  expect(await value('select last_day::text '+scope,[id(1),month,id(51)])).toBe(lastDay)
+  expect(await value('select until_at=$4::timestamptz '+scope,[id(1),month,id(51),marketEnd])).toBe(true)
+  expect(await value('select count(*)::int '+scope,[id(1),next,id(51)])).toBe(0)
+  expect(await value('select count(*)::int '+scope,[id(2),month,id(51)])).toBe(0)
+  if(month==='2027-01'){
+    await qualified()
+    const [basis]=await read()
+    expect(basis.intervals).toHaveLength(96)
+    expect(calculateStatement(basis)).toMatchObject({amountSekExVat:60,lines:[{lastDay}]})
+  }
+})
+
+it('PM.10: ett slut vid månadsskiftet öppnar inte en ny ersättningsmånad',async()=>{
+  await db.exec(`set local session_replication_role=replica;
+    update public.customer_supply_periods set status='ending',end_date='2027-02-01',market_end_at='2027-02-01 00:00+01',
+      source_end_message_id=gen_random_uuid() where id='${id(51)}';
+    set local session_replication_role=origin`)
+  expect(await value("select count(*)::int from gridex_production_settings.compensation_scope_v1($1,'2027-02',$2)",[id(1),id(51)])).toBe(0)
+})
+
+it.each([
+  ['2027-03-28','2027-03-28 00:00+01','2027-03-28 23:00+01',92],
+  ['2027-10-31','2027-10-31 00:00+02','2027-11-01 00:00+01',100],
+] as const)('PM.10 ersätter bara levererade kvartar på omställningsdygnet %s',async (day,start,end,count)=>{
+  await qualified()
+  const month=day.slice(0,7)
+  await db.exec(`set local session_replication_role=replica;
+    update public.customer_supply_periods set status='ended',start_date='${day}',market_start_at='${start}',
+      end_date='${end.slice(0,10)}',market_end_at='${end}',source_end_message_id=gen_random_uuid() where id='${id(51)}';
+    insert into public.normalized_metering_values(company_id,customer_id,site_id,metering_point_id,supply_period_id,
+      period_start,period_end,quantity_kwh,source_type,source_message_id,source_metering_value_id,billing_status,
+      billing_gate_status,product_code,source_transaction_reference,direction)
+    select '${id(1)}','${id(21)}','${id(31)}','${id(41)}','${id(51)}',t,t+interval '15 minutes',1,
+      'ediel_utilts','${id(61)}',gen_random_uuid(),'billable','eligible','8716867000030',t::text,'production'
+    from generate_series('${start}'::timestamptz,'${end}'::timestamptz,interval '15 minutes') t;
+    set local session_replication_role=origin`)
+  const [basis]=await value<StatementBasis[]>('select public.ediel_production_compensation_inputs_v1($1,$2,$3,null,null,$4)',[id(1),month,id(11),id(51)])
+  expect(basis.intervals).toHaveLength(count)
+  expect(Date.parse(basis.intervals[count-1].end)).toBe(Date.parse(end))
+  expect(calculateStatement(basis)).toMatchObject({amountSekExVat:count/2,lines:[{firstDay:day,lastDay:day,kwh:String(count)}]})
+  expect(await value('select count(*)::int from gridex_production_settings.compensation_scope_v1($1,$2,$3)',
+    [id(1),month==='2027-03'?'2027-04':'2027-11',id(51)])).toBe(0)
+})
+it('PM.10 skiljer ett byte vid midnatt från en verklig överlappning',async()=>{
+  await qualified()
+  await db.exec(`set local session_replication_role=replica;
+    insert into public.customer_supply_periods(id,company_id,customer_id,metering_point_id,start_date,end_date,source_process,status,market_end_at)
+    select '${id(311)}',company_id,customer_id,metering_point_id,start_date-1,start_date,source_process,'ended','2027-01-01 00:00+01'
+    from public.customer_supply_periods where id='${id(51)}';
+    set local session_replication_role=origin`)
+  expect(calculateStatement((await read())[0]).amountSekExVat).toBe(60)
+  await db.exec(`set local session_replication_role=replica;
+    update public.customer_supply_periods set market_end_at='2027-01-01 00:15+01' where id='${id(311)}';
+    set local session_replication_role=origin`)
+  expect((await save((await read())[0])).holds).toMatchObject([{code:'production_values_invalid'}])
+})
+it.each(['market_start_at','market_end_at'])('PM.10 ersätter inte ett ofullständigt dygn vid %s',async boundary=>{
+  await qualified()
+  await db.exec(`set local session_replication_role=replica;
+    update public.customer_supply_periods set ${boundary}='2027-01-01 12:00+01' where id='${id(51)}';
+    set local session_replication_role=origin`)
+  expect((await save((await read())[0])).holds).toMatchObject([{code:'production_values_invalid'}])
+})
+it('PM.10 behåller den felaktigt ersatta månaden för rättelse efter bekräftat slut',async()=>{
+  await qualified()
+  const original=await save((await read())[0])
+  await db.exec(`set local session_replication_role=replica;
+    update public.customer_supply_periods set status='ended',start_date='2026-12-01',market_end_at='2027-01-01 00:00+01',
+      source_end_message_id=gen_random_uuid() where id='${id(51)}';
+    set local session_replication_role=origin`)
+  const [basis]=await read()
+  expect(basis).toMatchObject({cancelled:true,intervals:[]})
+  expect(await save(basis)).toMatchObject({invoiceable:false,supersedesId:original.id,holds:[{code:'cancelled'}]})
 })
