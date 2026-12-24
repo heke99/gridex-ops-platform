@@ -807,8 +807,6 @@
     "20270120430005_z13_covering_purpose.sql": "390c1a5a2e4c831d7e64582221deb2d10865d575d78e85fbb5b63657ecbacd47",
     "20270120430006_sharing_network_start.sql": "c8517b276bd2dc41e1491f628be3841d154b211b050d0d52f52e35d0894769b4",
     "20270120431301_production_notice_reviews.sql": "ddbf58ea3ada96345f470a5923340f038445ef9452e2a25067d34f2a96b2d110",
-    "20270120579001_ediel_review_resolution.sql": "c75acf24127c9effcce1fa7e920c6678b50f3c53bf691aefec19bcbe5bdc263c",
-    "20270120579002_inbound_prodat_resolution.sql": "bc65da55baaecf84101affa9d5bee7051897e544985df04fdaa5f8eb020937fe",
     "20270120433001_ediel_first_production_reference.sql": "98ed02f5443caadeed5c4f31012ebfbef3b1afd92630428be52df3d8137b3620",
     "20270120440000_sharing_point_tests.sql": "72518cdcc941ed761c4e23c72eef74f8fa3773fe83861f066059a93ce1d6af1c",
     "20270120450000_producer_handlers_company_read.sql": "936181de5de8883808b1585472049d8ae048d05f5cf147c6c05015cb3a6fe784",
@@ -844,7 +842,7 @@
     "20270120543100_agent_activation.sql": "f05bb72031353d2189d687fd6b4807d0ffaf787f21e98ee0030b01c3db244cf0",
     "20270120543200_onboarding_routes.sql": "0f3e60579cd0bae64fc0193bff84f6a7b4ac19da2a40b2a6a2d08a27dd02b77a",
     "20270120543300_ediel_operations_contact.sql": "9351cf6b45a383c8e5126fd5bd56a3749c7a10df889a42dc39352b52e11895db",
-    "20270120544000_internal_job_periods.sql": "f10c36d5f5d12f58db26fd67a4003c5533852c07ec8a34092b7adf02a728edba",
+    "20270120544000_internal_job_periods.sql": "6061b6b608eabc2409a625f6e6ef77d5ff597502463805a5044a01a58217664b",
     "20270120560001_z13_receipt_scope.sql": "72d572104e01cd606120906554182b441fba743b83eb00af06b8499bb3c4e992",
     "20270120563001_received_prodat_blank_endings.sql": "6a1bdb489b9213316dd1ae3e3f1eeff1393a2ab861a32bb559a48f5eaf264868",
     "20270120564001_permission_sent_rejection.sql": "9c5ff17f3314f825f45c860dd6834475740e00527e425c5c262891b9469c83b5",
@@ -859,6 +857,7 @@
     "20270120575001_metering_list_common_rule.sql": "72bfac2fce3fc0f83a2e4416a162e22a9ede6aa7dff22a4780a9ca7161f21fa2",
     "20270120576001_ediel_lock_order.sql": "bc30a55246c4c8c664f3d6b6832bc10e66b0aecbefc64385bbb550bf4144034b",
     "20270120577001_z05lk_confirmed_window.sql": "f1e8b5585161288f0dbc53d0feccbd6c3fc3d9f0f46f1f9b3a1a65cf7897d5f5",
-    "20270120579001_ediel_review_resolution.sql": "c75acf24127c9effcce1fa7e920c6678b50f3c53bf691aefec19bcbe5bdc263c"
+    "20270120579001_ediel_review_resolution.sql": "c75acf24127c9effcce1fa7e920c6678b50f3c53bf691aefec19bcbe5bdc263c",
+    "20270120579002_inbound_prodat_resolution.sql": "1fba37ced0052ffefca2019552d983c5d1c57d1433043b50f9ea6aa199e6f3a3"
   }
 }

@@ -107,4 +107,5 @@ BEGIN
     $b$  IF request_id IS NULL THEN RETURN NULL; END IF;
   PERFORM gridex_received_sources.resolve_prodat_reply_v1(NEW,request_id);$b$);
 END $upgrade$;
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 COMMIT;

@@ -152,7 +152,10 @@ end $$;
 
 create function public.gridex_internal_job_watch_v1(p_at timestamptz default statement_timestamp())
 returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
-declare v_work jsonb;
+declare
+  v_work jsonb;
+  -- Intern larmgräns för egna körningar. Den är ingen frist ur Ediels regelverk.
+  alarm_delay constant interval := interval '24 hours';
 begin
   if not coalesce(isfinite(p_at),false) then raise exception 'internal_job_invalid_clock' using errcode='22023'; end if;
   with due as materialized (
@@ -161,7 +164,7 @@ begin
   ), oldest as materialized (
     select distinct on (company_id,job) * from due order by company_id,job,period
   ), late as materialized (
-    select * from oldest where due_at<p_at-interval '24 hours'
+    select * from oldest where due_at<p_at-alarm_delay
   ), closed as (
     update public.ediel_drift_alarms a set status='resolved',resolved_at=p_at
       where a.environment='production' and a.alarm_kind='internal_job_missed' and a.status='open'
