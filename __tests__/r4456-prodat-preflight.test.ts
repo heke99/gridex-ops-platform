@@ -1,4 +1,4 @@
-// r4456: NY.23, NY.24. Syntetiska fältprov genom båda ingångarna.
+// r4456: NY.20, NY.25, NY.23, NY.24. Syntetiska fältprov genom båda ingångarna.
 // Övriga, oberoende profilkrav och underlag för sändning ligger kvar.
 import { describe, expect, it, vi } from 'vitest'
 import { preflightEdielMessageRow, preflightEdielPayload } from '@/lib/ediel/core/messageBuilder/payloadPreflight'
@@ -25,7 +25,7 @@ function payload(code: string, reason: string, sample: string) {
   const body = [
     'UNH+1+PRODAT:D:97A:UN:E2SE6A', `BGM+${code}+TEST42+9+AB`,
     'DTM+137:202609221200:203', 'DTM+ZZZ:1:805',
-    'NAD+FR+11001:160:SVK', 'NAD+DO+11002:160:SVK',
+    'NAD+FR+11001:160:SVK+++++++SE', 'NAD+DO+11002:160:SVK+++++++SE',
     code === 'Z13' ? 'LIN+1' : 'LIN+1++735000000000000012:::9',
     ...(sample.startsWith('DTM') ? sample.split("'") : []),
     ...(reason ? ['CCI++Z13', 'CAV+' + reason] : []),
@@ -87,3 +87,23 @@ for (const suffix of ['01', '02']) {
     })
   })
 }
+
+it.each([
+  ['207','NAD+FR+11001:160:SVK+++++++SE','NAD+FR+11001:160:SVK+++++++DK'],
+  ['208','NAD+DO+11002:160:SVK+++++++SE','NAD+DO+11002:160:SVK'],
+  ['210','DTM+92:202707120000:203','DTM+92:202707122300:203'],
+  ['211','DTM+93:202707120000:203','DTM+93:202707122300:203'],
+  ['216','DTM+157:202707120000:203','DTM+157:202707122300:203'],
+  ['302','DTM+90:202707120000:203','DTM+90:202707122300:203'],
+])('NY.20 och NY.25 stopp för egen %s utan ny inkommande avvisning',(field,valid,wrong)=>{
+  const company='00000000-0000-4000-8000-000000000001'
+  const original=payload('Z03','Z22',valid.startsWith('DTM') ? valid : '')
+  const invalid=original.replace(valid,wrong)
+  const code='PRODAT_VALUE_'+field
+  for(const result of check('Z03',original,company,'send')) expect(result.issues.some(i=>i.code===code)).toBe(false)
+  for(const result of check('Z03',invalid,company,'parse')) expect(result.issues.some(i=>i.code===code)).toBe(false)
+  for(const result of check('Z03',invalid,company,'send')) {
+    expect(result.issues.find(i=>i.code===code)).toMatchObject({severity:'error'})
+    expect(result.blocking).toBe(true)
+  }
+})

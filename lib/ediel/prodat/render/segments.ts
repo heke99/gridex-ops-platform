@@ -1,3 +1,4 @@
+import { ProdatCorrectionRequired } from './outboundCorrection'
 import { checkedAddress } from '../addressSlots'
 import { isProdatCalendarDate } from './dates'
 
@@ -51,7 +52,8 @@ function partyLines(value: string | null | undefined, lines: readonly string[] |
 
 export function prodatPartySegment(role: 'FR' | 'DO', edielId: string, country = 'SE'): string {
   const id = partyText(edielId, 35)
-  if (!id || !/^[A-Z]{2}$/.test(country)) throw new Error('prodat_legal_party_invalid')
+  if (country !== 'SE') throw new ProdatCorrectionRequired(role === 'FR' ? '207' : '208')
+  if (!id) throw new Error('prodat_legal_party_invalid')
   return `NAD+${role}+${escapeEdifactValue(id)}:160:SVK+++++++${country}`
 }
 

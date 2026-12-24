@@ -1,3 +1,4 @@
+// r4456: NY.20, NY.25
 // masterplan: P-08, AT-P-08
 // masterplan: P-07, AT-P-07
 // masterplan: SC-026
@@ -129,13 +130,14 @@ describe('DTM: parser and actual legacy builder', () => {
   it('does not project malformed source dates as usable business values', () => {
     expect(parseProdatMessage(raw([dtm('92','202402301200','203')])).lineItems[0].contractStartDate).toBeNull()
   })
-  const input = {customer:{id:'USR',name:'Synthetic',idAgency:'89' as const},dependentConditionFacts:{endUserAddressObjects:[selectedAddressFact('POINT','tenant','9','USR')],invoiceeObjects:[selectedInvoiceeFact('POINT','tenant','9','USR')]},companyId:'tenant', role:'supplier',businessCode:'Z03',sender:{edielId:'S'},legalSenderId:'S',receiver:{edielId:'R'},meteringPoint:{id:'POINT'},environment:'test',references:{LI:'CASE',Z05:'TES',ANJ:'AUTH'},codedAttributes:{Z13:'Z22'},dates:{startDate:'2026-10-01T12:30',createdAt:'2026-07-01T12:30:00Z'}}
+  const input = {customer:{id:'USR',name:'Synthetic',idAgency:'89' as const},dependentConditionFacts:{endUserAddressObjects:[selectedAddressFact('POINT','tenant','9','USR')],invoiceeObjects:[selectedInvoiceeFact('POINT','tenant','9','USR')]},companyId:'tenant', role:'supplier',businessCode:'Z03',sender:{edielId:'S'},legalSenderId:'S',receiver:{edielId:'R'},meteringPoint:{id:'POINT'},environment:'test',references:{LI:'CASE',Z05:'TES',ANJ:'AUTH'},codedAttributes:{Z13:'Z22'},dates:{startDate:'2026-10-01T00:00',createdAt:'2026-07-01T12:30:00Z'}}
   it('renders header UTC+1 and contract203 after LIN in the real builder', () => {
     const built = buildProdatMessage(input)
     const wire = tokenizeEdifact(built.rawEdifact).segments
     expect(built.rawEdifact).toContain('DTM+137:202607011330:203')
     expect(built.rawEdifact).toContain('DTM+ZZZ:1:805')
-    expect(built.rawEdifact).toContain('DTM+92:202610011230:203')
+    expect(built.rawEdifact).toContain('DTM+92:202610010000:203')
+    expect(()=>buildProdatMessage({...input, dates:{...input.dates,startDate:'2026-10-01T12:30'}})).toThrow('210')
     expect(wire.findIndex(r => r.raw.startsWith('DTM+92'))).toBeGreaterThan(wire.findIndex(r => r.tag==='LIN'))
   })
   it('never replaces an explicitly invalid creation date with now', () => {
