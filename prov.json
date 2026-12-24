@@ -1,10 +1,9 @@
 {
- "sha": "b150bf6cadac4fac5fb4b62f0e8489188adc297c",
+ "sha": "e4d9081ebe197154b438c392ea1cd7911af57f31",
  "shards": 1,
  "typecheck": false,
  "files": [],
  "native": [
-  "scripts/ediel-at-z02-supplier-native.test.ts",
-  "scripts/ediel-at-z05h-z08h-supplier-native.test.ts"
+  "scripts/ediel-wrong-recipient-erasure-native.test.ts"
  ]
 }
