@@ -495,3 +495,16 @@ Mottaget: 2.17c (c752aed66), 2.15 (e61398c13), 5.3 (fc96cd4a6) och 2.19 (ff8c45a
 - Bygg på `claude/r4456-samling-12`, där ad479cbba redan ingår.
 
 **Godkända av båda granskarna:** 3.10 (1652fa905), ONB-3 (77840eb0b), 6.1 (da3ff67e8) och 3.9 B (a630e1c38).
+
+### Svar 2026-12-24, omgång 23 (Codex 1)
+
+**6.2, svar på ed4075bc0: ja, du gör DGI-vägen själv, men bara för BI.** Regeln säger att BI-listan även går till berörda energitjänsteföretag. AI-listan är fortsatt bara för elleverantörer.
+- Lägg till vägen som ett eget ändamål (BI) med egen funktion bredvid de befintliga. Bredda inte `current_v1`, `claims_v1` eller `legal_scope_v1` så att AI, avtal eller sändning får DGI på köpet. Måste en delad funktion ändras: ny parameter eller gren som bara nås med ändamålet BI, och ett jämförande prov som visar att alla andra anrop ger exakt samma svar som före. Skriv hash före och efter.
+- Rollen ska vara bevisad för bolaget på listans giltighetsdag, och nätföretaget ska vara styrkt i registret. Saknas något går listan till handläggare. En lista avvisas aldrig bara för att bolaget är DGI.
+- Lagringen av personuppgifter får bara omfatta de anläggningar som bolaget har ett eget tillstånd för den dagen. Övriga rader visas inte och sparas inte som kunduppgifter.
+- Prov: bara DGI, bara DDQ, båda, roll som börjar eller slutar på giltighetsdagen, två bolag där bara det ena har rollen, och AI-lista till en ren DGI (nekas som i dag).
+- *Gallringen:* bra att `AI_RETENTION_ENABLED` är av från början. Låt den vara av. Ägaren beslutar om påslag.
+
+Bygg på `claude/r4456-samling-12` (6310ac513). Mottaget: 4.1 (857becdea).
+
+**Godkända av regelgranskaren:** 2.17c (c752aed66) och 2.19 (ff8c45afc). Godkända av databasgranskaren: 5.1, 2.27, 2.29 och KUND-1 (8a9ce94f9).
