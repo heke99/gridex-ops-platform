@@ -101,6 +101,9 @@ async function fixtureTransport(input: RequestInfo | URL, init?: RequestInit) {
       requireFilter(url, 'limit', '101')
       expect(url.searchParams.has('updated_at')).toBe(false)
       return Response.json([database])
+    case 'POST /rest/v1/rpc/gridex_merged_read_ids_v1':
+      expect(await request.json()).toEqual({ p_company_id: company, p_root_ids: [customer] })
+      return Response.json([customer])
     case 'POST /rest/v1/rpc/ediel_require_portal_retention_access_v1':
       expect(await request.json()).toEqual({ p_company_id: company, p_customer_id: customer })
       return Response.json(null)

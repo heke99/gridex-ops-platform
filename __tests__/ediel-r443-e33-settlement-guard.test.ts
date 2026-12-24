@@ -7,6 +7,7 @@ import { installResponseActor, responseActor } from './helpers/r443ResponseActor
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, afterAll, afterEach, describe, expect, it } from 'vitest'
+import { e31Area } from './helpers/omradesserieMeddelande'
 import { topLevelStatements } from './helpers/forwardMigration'
 import { settlementRecipientReview } from '@/lib/ediel/utilts/settlementRecipientReview'
 
@@ -32,6 +33,7 @@ function table(name: string) {
   return schema.slice(start, schema.indexOf('\n);', start) + 3)
 }
 const routines = [
+  'area_owner_ids_v1','area_series_state_v1','area_product_v1','settlement_area_identity_v1','settlement_area_item_matches_v1',
   's01_l359_area_identity_v1','s01_l359_item_matches_v1','require_s01_l359_basis_v1','esco_local_time_v1','wire_tokens_v1','source_context_v1','canonical_decimal_v2','exact_keys_v1','absolute_v1',
   'valid_transaction_reference_v2','validate_contract_base_v1','validate_legacy_contract_v1','validate_contract_v1',
   'missing_source_quality_v2','validate_decimal_source_v2','unowned_regulating_object_v1','supported_point_v1',
@@ -86,6 +88,8 @@ async function boot() {
     create function public.digest(value bytea, algorithm text) returns bytea language sql immutable as $$select case when algorithm='sha256' then sha256(value) end$$;`)
   for (const name of [
     'public.ediel_messages','public.ediel_ack_transaction_results','public.meter_reading_series','public.meter_reading_values',
+    'public.tenant_bilateral_agreements',
+    'public.grid_owners','public.platform_grid_owners','public.platform_grid_areas','gridex_utilts_binding.area_series_approvals',
     'gridex_utilts_binding.receipts','gridex_utilts_binding.contracts','gridex_ediel_source_rules.receipts',
     'gridex_e66_intake.work','gridex_e66_intake.sg11_compatibility_holds',
   ]) await db.exec(table(name))
@@ -94,6 +98,8 @@ async function boot() {
     alter table public.meter_reading_series add primary key(id);alter table public.meter_reading_series add unique(company_id,dedupe_key);
     alter table gridex_utilts_binding.receipts add primary key(source_message_id);
     alter table gridex_utilts_binding.contracts add primary key(series_id);`)
+  await db.query(`insert into public.grid_owners(company_id,environment,owner_code,name,ediel_id)
+    values ($1,'test','TES','Synthetic','SYNTHETIC'),($1,'production','TES','Synthetic','SYNTHETIC')`, [company])
   for (const routine of routines) await db.exec(definition('gridex_utilts_binding.' + routine))
   for (const name of ['gridex_guard_meter_reading_series_tenant','gridex_guard_immutable_meter_reading_series','gridex_guard_meter_reading_value_tenant','gridex_guard_immutable_meter_reading_value']) await db.exec(definition('public.' + name))
   await db.exec(`create trigger meter_reading_series_tenant_guard before insert or update on public.meter_reading_series for each row execute function public.gridex_guard_meter_reading_series_tenant();
@@ -111,6 +117,9 @@ async function boot() {
     create function gridex_ediel_inbound_context.require_v1(uuid,uuid) returns jsonb language sql as $$select jsonb_build_object('actorRole',coalesce(nullif(current_setting('fixture.role',true),''),'balance_responsible'))$$;
     create function gridex_received_reading_expectations.consider_utilts_source_v1(uuid,text,uuid) returns void language sql as $$select$$;`)
   await installResponseActor(db, company)
+  // Replace the helper's empty lock target with the actual registry schema.
+  await db.exec('drop table public.platform_actor_identifiers; ' + table('public.platform_actor_identifiers'))
+  await db.exec(definition('gridex_utilts_binding.s05_product_agreed_v1'))
   // The current public wrapper delegates to the actual owner retained by the E66 cutover.
   await db.exec(definition('gridex_e66_intake.persist_owned_utilts_v1'))
   await db.exec(`revoke all on function gridex_e66_intake.persist_owned_utilts_v1(uuid,text,uuid,text,text,jsonb,uuid)
@@ -154,13 +163,17 @@ async function sqlReview(raw: string, code: string) {
   return (await db.query<{ v: string | null }>('select gridex_utilts_binding.settlement_recipient_review_v1($1,$2) v', [raw, code])).rows[0].v ?? undefined
 }
 
-function settlementWire(role: string, code: 'E31' | 'S01', period: 'S' | 'T', sg5Ddk = false) {
-  // Same synthetic S01 body as the persistence harness; E31 uses a technical metering point.
-  let raw = wire().replace('UNH+M', `UNB+UNOC:3+1+2+261219:1430+X++23-${role}-${code}-${period}'UNH+M`) + "UNZ+1+X'"
-  raw = raw.replace('NAD+DDK', 'NAD+' + role)
-  if (code === 'E31') raw = raw.replace('BGM+S01', 'BGM+E31').replace('LOC+239+TES:SVK:260', 'LOC+172+735999260731000007::9')
-  if (sg5Ddk) raw = raw.replace("LOC+", "NAD+DDK+EXTERNALBRP:SVK:260'\nLOC+")
-  return raw
+function settlementWire(role: string, code: 'E31' | 'S01', period: 'S' | 'T') {
+  // A point E31 stops at the identity check before it reaches the recipient guard.
+  // Use a listed area series, keeping the header recipient independent of the SG5 parties.
+  const appRole = code === 'E31' ? 'DDQ' : role
+  const raw = wire().replace('UNH+M', `UNB+UNOC:3+1+2+261219:1430+X++23-${appRole}-${code}-${period}'UNH+M`)
+    .replace('NAD+DDK', 'NAD+' + role)
+  if (code === 'S01') return raw + "UNZ+1+X'"
+  const segments = e31Area('L359-A', { balance: 'EXTERNALBRP', supplier: 'BRP', quantity: '1', latest: '202607010100' })
+  const head = raw.slice(0, raw.indexOf('IDE+')).replace('BGM+S01','BGM+E31').replace('MKS+23+E03','MKS+23+E02')
+  const body = segments.join("'").replace('202610010000202611010000','202606010000202607010000')
+  return head + body + `'UNT+${segments.length + 8}+M'UNZ+1+X'`
 }
 function codedItem(code: 'E31' | 'S01', id = 'L359-A') {
   const transaction = item(id)
@@ -251,12 +264,23 @@ describe('E33/E16 guard through the ordinary RPC with service_role', () => {
       expect(await effects()).toEqual({ receipts: 0, acks: 0, series: 0, values: 0, contracts: 0 })
     })
 
+    it.each(['S', 'T'] as const)(`E31 ${env} DDK/%s also refuses the old point fixture before storage`, async period => {
+      environment = env
+      await db.exec('begin')
+      const raw = settlementWire('DDK', 'E31', period).replace('23-DDQ-E31-', '23-DDK-E31-')
+        .replace('LOC+239+TES:SVK:260', 'LOC+172+735999260731000007::9')
+      await seed(raw, source, 'E31')
+      expect(await sqlReview(raw, 'E31')).toBe(period === 'S' ? 'E33' : 'E16')
+      await denied(() => publicPersist(raw, [codedItem('E31')], source, 'E31'), 'utilts_consumption_identity_unsupported')
+      expect(await effects()).toEqual({ receipts: 0, acks: 0, series: 0, values: 0, contracts: 0 })
+    })
+
     // The owner decided (R44.5.6, SV.06): E31-T to a supplier alone is received like other E31.
     it.each(['S', 'T'] as const)(`E31 ${env} DDQ/%s keeps an external BRP in SG5 and persists once`, async period => {
       environment = env
       await db.exec('begin')
       await db.exec("set local fixture.role = 'electricity_supplier'")
-      const raw = settlementWire('DDQ', 'E31', period, true)
+      const raw = settlementWire('DDQ', 'E31', period)
       expect(settlementRecipientReview(raw, 'E31')).toBeUndefined()
       await seed(raw, source, 'E31')
       expect((await publicPersist(raw, [codedItem('E31')], source, 'E31'))[0]).toMatchObject({ persistenceStatus: 'persisted' })
@@ -276,7 +300,7 @@ describe('E33/E16 guard against direct service_role writes', () => {
     environment = 'production'
     await db.exec('begin')
     await db.exec("set local fixture.role = 'electricity_supplier'")
-    const ok = settlementWire('DDQ', 'E31', 'S', true)
+    const ok = settlementWire('DDQ', 'E31', 'S')
     await seed(ok, source, 'E31')
     expect((await publicPersist(ok, [codedItem('E31')], source, 'E31'))[0]).toMatchObject({ persistenceStatus: 'persisted' })
     await seed(settlementWire('DDK', 'S01', 'S'), held, 'S01')

@@ -62,9 +62,13 @@ describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
     expect(creators).toEqual(['lib/staff-api/tenantAuth.ts', 'lib/supabase/server.ts', 'lib/supabase/service.ts'])
     for (const file of ['lib/supabase/server.ts', 'lib/supabase/service.ts']) {
       const source = read(file)
-      // The service client also renews the billing lease. That wrapper must send every request through the masking.
-      const wrapped = /const serviceFetch = billingLeaseFetch\(url, protectedCustomerFetch, \w+\)/.test(source)
-      const masked = source.match(wrapped ? /fetch: (?:protectedCustomerFetch|serviceFetch)\b/g : /fetch: protectedCustomerFetch/g)
+      const service = file === 'lib/supabase/service.ts'
+      if (service) {
+        expect(source).toContain("import { scopedServiceFetch } from './scopedServiceFetch'")
+        expect(source).toContain('const serviceFetch = scopedServiceFetch(url, protectedCustomerFetch)')
+        expect(read('lib/supabase/scopedServiceFetch.ts')).toContain('return send(input, check ? await check(url, input, init) : init)')
+      }
+      const masked = source.match(service ? /fetch: serviceFetch\b/g : /fetch: protectedCustomerFetch\b/g)
       expect(masked?.length, file).toBe(source.match(/createClient\(url|createServerClient\(\s*url/g)?.length)
     }
     expect(application.filter(file => read(file).includes('/rest/v1/')).sort()).toEqual(['lib/billing/monthLease.ts', 'lib/customers/protectedCustomerMask.ts'])
