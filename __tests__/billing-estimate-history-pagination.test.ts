@@ -217,7 +217,7 @@ it('uses all four weeks for both sides of a reference-week boundary', async () =
   expect(result?.intervals.map(interval => interval.quantity_kwh)).toEqual([0.25, 1])
 })
 
-it.each(['21', '56'])('excludes UTILTS %s from subsequent estimates across page boundaries', async quality => {
+it.each(['21', '56', '46'])('excludes UTILTS %s from subsequent estimates across page boundaries', async quality => {
   fixture.cap = 750
   fixture.readings = fixture.readings.slice(-2688).map(row => ({
     ...row, source_type: 'ediel_utilts', quality_status: quality,
