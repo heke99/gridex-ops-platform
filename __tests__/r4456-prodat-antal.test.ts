@@ -88,13 +88,13 @@ describe('fler än 16 anläggningar besvaras var för sig', () => {
     expect(await answers(id!)).toEqual([])
   }, T)
 
-  it('fler än 999 anläggningar prövas inte av systemet: inget APERAK och ingen prövning sparas', async () => {
+  it('999 är gränsen: ett meddelande med 1000 är ett syntaxfel, och databasen har samma gräns', async () => {
     expect(PRODAT_MAX_INSTALLATIONS).toBe(999)
-    const wire = mailWire(clientA, { code: 'Z05', objects: many(1000, { reason: 'Z22' }) })
-    const id = await mailIn(io.db, clientA, wire).catch(() => null)
-    if (id) await process(clientA, id).catch(() => null)
-    expect(id ? (await answers(id)).filter(answer => answer.family === 'APERAK') : []).toEqual([])
-    expect(id ? await rows('select 1 from gridex_received_sources.prodat_application_facets where source_message_id=$1', [id]) : []).toEqual([])
+    const id = await mailIn(io.db, clientA, mailWire(clientA, { code: 'Z05', objects: many(1000, { reason: 'Z22' }) }))
+    await process(clientA, id!)
+    expect((await answers(id!)).map(answer => `${answer.family} ${answer.outcome}`)).toEqual(['CONTRL negative'])
+    expect(await rows('select 1 from gridex_received_sources.prodat_application_facets where source_message_id=$1', [id])).toEqual([])
+    expect(await rows(`select 1 from pg_proc where proname='append_validation_before_reference_profile_v1' and prosrc like '%> 999 THEN RAISE EXCEPTION ''prodat_installation_limit_exceeded''%'`)).toHaveLength(1)
   }, T)
 })
 

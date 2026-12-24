@@ -771,7 +771,8 @@ REVOKE ALL ON FUNCTION gridex_received_sources.rejected_identity_scopes_v1(text,
  gridex_received_sources.identity_omission_from_segments_v1(jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 SELECT pg_temp.variant_v1('gridex_received_sources.append_validation_before_reference_profile_v1(uuid,text,uuid,text,text)'::regprocedure,ARRAY[
  ['facet jsonb; obj jsonb;','facet jsonb; unnamed jsonb; omitted jsonb:=''{}''; faulty jsonb:=''{}''; obj jsonb;'],
- ['    FOR obj IN SELECT value FROM jsonb_array_elements(facet->''objects'') LOOP','    SELECT jsonb_agg(value) INTO unnamed FROM jsonb_array_elements(facet->''objects'') WHERE jsonb_typeof(value->''objectId'') IS DISTINCT FROM ''string'' OR coalesce(value->>''identityAgency'','''') NOT IN (''9'',''89'');
+ ['    FOR obj IN SELECT value FROM jsonb_array_elements(facet->''objects'') LOOP','    IF jsonb_array_length(facet->''objects'') > 999 THEN RAISE EXCEPTION ''prodat_installation_limit_exceeded'';END IF;
+    SELECT jsonb_agg(value) INTO unnamed FROM jsonb_array_elements(facet->''objects'') WHERE jsonb_typeof(value->''objectId'') IS DISTINCT FROM ''string'' OR coalesce(value->>''identityAgency'','''') NOT IN (''9'',''89'');
     IF unnamed IS NOT NULL THEN omitted:=gridex_received_sources.identity_omission_scopes_v1(src.raw_payload,unnamed);faulty:=gridex_received_sources.rejected_identity_scopes_v1(src.raw_payload,unnamed);END IF;
     FOR obj IN SELECT value FROM jsonb_array_elements(facet->''objects'') LOOP'],
  ['gridex_received_sources.identity_omission_scope_v1(src.raw_payload,obj)','omitted ? coalesce(obj#>>''{registers,0,segmentIndex}'','''')'],
