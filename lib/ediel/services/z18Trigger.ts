@@ -23,6 +23,6 @@ export async function createZ18TerminationTask(input: { companyId: string; actor
     requirePersisted: true,
     matchDescription: true,
     actorUserId: input.actorUserId,
-    description: `Kundavtalet har avslutats. Sänd Z18V för tillståndet ${input.permissionId ?? '(okänt)'} så snart som möjligt (P 26.A r4 s. 31): registrera orsak (B77-B80) och tid i underlaget och sänd uppsägningen.`,
+    description: `Kundavtalet har avslutats. Sänd Z18V för tillståndet ${input.permissionId ?? '(okänt)'} så snart som möjligt (P 26.A r4 s. 31): registrera orsak (B80 när avtalet har upphört, B79 när kunden har återkallat) och tid i underlaget och sänd uppsägningen.`,
   })
 }

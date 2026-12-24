@@ -56,6 +56,7 @@ function taskTypeLabel(value: string): string {
    last_resort_urgent_review: 'Sistahandsleverans: skyndsam prövning', last_resort_request: 'Sistahandsleverans: begäran',
    last_resort_takeover: 'Sistahandsleverans: övertagande', last_resort_information: 'Sistahandsleverans: information',
    last_resort_contract_followup: 'Sistahandsleverans: avtalsuppmaning', last_resort_notice: 'Sistahandsleverans: mottagen anmälan',
+   ediel_supply_reception: 'Mottagen anvisning eller mottagning av el',
  }
  return labels[value] ?? 'Uppgift att följa upp'
 }
@@ -112,10 +113,18 @@ function LastResortCaseLink({ id }: { id: string | null }) {
  return <Link href={`/admin/ediel/last-resort/${id}`} className="inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 ">Öppna ärendet</Link>
 }
 
-function LastResortNoticeLink({ task }: { task: CustomerOperationTaskRow }) {
- const id = task.task_type === 'last_resort_notice' && task.status !== 'done' ? task.metadata?.lastResortMessageId : null
+/** Ett mottaget Z04A eller Z04D. Ärendet om sistahandsleverans öppnas när startdatumet kräver det eller när datumen inte avgör. */
+function SupplyNoticeLinks({ task }: { task: CustomerOperationTaskRow }) {
+ const received = task.task_type === 'ediel_supply_reception'
+ const id = (received || task.task_type === 'last_resort_notice') && task.status !== 'done' ? task.metadata?.lastResortMessageId : null
  if (typeof id !== 'string') return null
- return <Link href={`/admin/ediel/last-resort?message=${encodeURIComponent(id)}`} className="inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 ">Registrera ärende</Link>
+ const periods = Array.isArray(task.metadata?.receptionPeriods) ? task.metadata.receptionPeriods : []
+ const lastResort = !received || ['last_resort', 'crosses_2027_07_01', 'undetermined'].some((period) => periods.includes(period))
+ const className = 'inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 '
+ return <>
+  {received ? <Link href={`/admin/messages/${encodeURIComponent(id)}`} className={className}>Öppna meddelandet</Link> : null}
+  {lastResort ? <Link href={`/admin/ediel/last-resort?message=${encodeURIComponent(id)}`} className={className}>Registrera ärende</Link> : null}
+ </>
 }
 
 function ActionButton({
@@ -480,7 +489,7 @@ export default async function AdminOperationsTasksPage({
  <div className="mt-3 text-sm font-semibold text-slate-900 ">
  {reviewCopy?.title ?? task.title}
  </div>
- <div className="mt-1 text-sm text-slate-700 ">
+ <div className="mt-1 whitespace-pre-line text-sm text-slate-700 ">
  {reviewCopy?.description ?? task.description ?? '—'}
  </div>
  <ResponseRiskNote task={task} userId={context.userId} />
@@ -509,7 +518,7 @@ export default async function AdminOperationsTasksPage({
  label="Blockerad"
  />
  ) : null}
- <LastResortNoticeLink task={task} />
+ <SupplyNoticeLinks task={task} />
  {lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && !needsUnderlayCorrectionDecision(task) ? (
  <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label={reviewCopy ? "Markera uppgiften som klar" : "Klar"} />
  ) : null}
@@ -563,7 +572,7 @@ export default async function AdminOperationsTasksPage({
  <div className="mt-3 text-sm font-semibold text-slate-900 ">
  {task.title}
  </div>
- <div className="mt-1 text-sm text-slate-700 ">
+ <div className="mt-1 whitespace-pre-line text-sm text-slate-700 ">
  {task.description ?? '—'}
  </div>
 
@@ -667,7 +676,7 @@ export default async function AdminOperationsTasksPage({
  </span>
  ) : null}
  </div>
- <div className="mt-2 text-sm text-slate-700 ">
+ <div className="mt-2 whitespace-pre-line text-sm text-slate-700 ">
  {reviewCopy?.description ?? task.description ?? '—'}
  </div>
  <ResponseRiskNote task={task} userId={context.userId} />
@@ -738,7 +747,7 @@ export default async function AdminOperationsTasksPage({
  label="Blockerad"
  />
  ) : null}
- <LastResortNoticeLink task={task} />
+ <SupplyNoticeLinks task={task} />
  {lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && !needsUnderlayCorrectionDecision(task) ? (
  <ActionButton canWrite={canWriteTask(task)}
  taskId={task.id}

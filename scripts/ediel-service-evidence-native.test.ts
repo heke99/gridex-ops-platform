@@ -342,7 +342,9 @@ it('actual native resolver preserves positive rights and exact OID/ACL while cur
 async function secondMission(f:Awaited<ReturnType<typeof seed>>,samePurpose=false){
  const beneficiary=randomUUID(),key=randomUUID()
  sql(`INSERT INTO public.companies(id,name,status) VALUES(${lit(beneficiary)},'Synthetic independently scoped second beneficiary','active')`)
- const fields={...f.fields,beneficiary_company_id:beneficiary,purpose:samePurpose?f.fields.purpose:'Synthetic separate second-purpose projection',field_sets:['reading_at','quantity','unit']}
+ const fields={...f.fields,beneficiary_company_id:beneficiary,purpose:samePurpose?f.fields.purpose:'Synthetic separate second-purpose projection',field_sets:['reading_at','quantity','unit'],
+  // r4456: NY.45. A second purpose needs its own Z13. That Z13 is only sent when the mission also has a site that the approved Z13 lacks.
+  ...(samePurpose?{}:{object_ids:[...f.fields.object_ids,'735999260731000014']})}
  const made=await f.command({action:'create_assignment',commandId:randomUUID(),fields});expect(made.status).toBe('held')
  const assignment=String(made.assignmentId),current=()=>sql<ReturnType<typeof f.current>>(`SELECT jsonb_build_object('version',version,'basis',scope_basis_version,'scope',gridex_service_administration.scope_v1(a),'hash',encode(sha256(convert_to(gridex_service_administration.scope_v1(a)::text,'UTF8')),'hex')) FROM public.ediel_service_assignments a WHERE company_id=${lit(f.ids.company)} AND id=${lit(assignment)}`)
  // This is another real assignment and real five-evidence archive/review chain.

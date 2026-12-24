@@ -12,6 +12,7 @@ import { prepareProdatCorrectionReferences } from './correctionReferences'
 import { loadProdatDateEventValidationContext, recoveryDateEventScope } from '@/lib/ediel/production/dateEventContext'
 import { loadRecoveryReportingContext } from './reportingContext'
 import { loadServicePermissionRecoveryOrigin } from '@/lib/ediel/services/permissionOrigin'
+import { assertPermissionEndIsToday } from '@/lib/ediel/prodat/dayBoundary327'
 import {loadCustomerLifeEventRecoveryContext} from '@/lib/ediel/production/lifeEventSource'
 import { copyReportingSelection } from '@/lib/ediel/prodat/prodatReportingPermissionContext'
 import { createProdatRegisterEvidence } from '@/lib/ediel/prodat/prodatRegisterEvidence'
@@ -130,6 +131,7 @@ async function recoverProdat(input: RecoveryRequest, queue: boolean) {
     }) : undefined
     if (serviceOrigin && (serviceOrigin.originalMessage.id !== original.id || serviceOrigin.basis.environment !== original.environment
       || serviceOrigin.basis.code !== canonical.messageCode)) throw new Error('prodat_recovery_service_origin_conflict')
+    if (serviceOrigin && canonical.messageCode === 'Z18') assertPermissionEndIsToday(input.correctedRawPayload)
     const routeProfileId = route.routeRuntime?.route_profile_id
     const legalRoles = (route.actor.marketRoles ?? []).map(canonicalEdielActorRole)
     const actorRole = type === 'metering_access' && legalRoles.includes('esco') ? 'esco' : legalRoles.includes('supplier') ? 'supplier' : null

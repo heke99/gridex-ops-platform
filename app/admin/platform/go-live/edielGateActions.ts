@@ -4,10 +4,12 @@
 // till steg 12 i Ediel-rättningsplanen. Databasen loggar före- och efterläge
 // i ediel_gate_admin_audit; här loggas dessutom adminhändelsen.
 import { revalidatePath } from 'next/cache'
+import { redirect, unstable_rethrow } from 'next/navigation'
 import { requireAdminActionAccess, requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { adminSetEdielActorIdentifier, adminSetEdielMessageCapability } from '@/lib/ediel/capabilityGates'
 import { requeueEdielOutboundWithNewInterchange } from '@/lib/ediel/outbox/requeueOutbound'
+import { requeueRefusal, requeueText, type RequeueCode } from '@/lib/ediel/outbox/requeueReadiness'
 import { adminSetEdielSmtpThrottleLimit } from '@/lib/ediel/transport/smtpThrottle'
 
 function text(formData: FormData, key: string): string {
@@ -71,6 +73,25 @@ export async function requeueEdielOutboundAction(formData: FormData) {
     metadata: { reason, original_outbox_id: outboxId, new_message_id: result.messageId, requeue_id: result.requeueId },
   })
   revalidatePath(`/admin/platform/go-live/${companyId}`)
+}
+
+/** NY.03: formuläret på bolagets sida. Databasens nekande visas som text på sidan i stället för ett kastat fel. */
+export async function requeueEdielOutboundFormAction(formData: FormData) {
+  const admin = await requirePlatformAdminActionAccess()
+  const companyId = text(formData, 'company_id'), outboxId = text(formData, 'outbox_id')
+  let outcome: RequeueCode = 'requeued'
+  if (!admin.companyId || admin.companyId !== companyId) outcome = 'ediel_requeue_wrong_company'
+  else {
+    try {
+      await requeueEdielOutboundAction(formData)
+    } catch (error) {
+      unstable_rethrow(error)
+      outcome = requeueRefusal(error)
+      if (outcome === 'ediel_requeue_failed') console.error('[ediel-requeue] not confirmed', { outboxId, error: (error as { message?: string } | null)?.message ?? 'unknown' })
+    }
+  }
+  const query = new URLSearchParams({ status: outcome === 'requeued' ? 'live' : 'blocked', message: requeueText(outcome) })
+  redirect(`/admin/platform/go-live/${encodeURIComponent(companyId)}?${query}`)
 }
 
 /** SMTP-strypningens gränser per bolag, miljö och (valfritt) motpart. Tomma

@@ -146,7 +146,8 @@ const revoke = async (permission: Permission, given: { assignment: string, grant
 }
 
 beforeAll(async () => {
-  db = await createFullCanonicalDatabase()
+  // Schemat före 20261227700000, som tar bort 30-dagarstiden. Provet gäller även när exporten har gjorts om.
+  db = await createFullCanonicalDatabase('5a472867be')
   // Seedrader som inte ingår i schemaexporten: revisionsjournalen för tillståndstabellerna.
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_proc p on p.oid=t.tgfoid
       join pg_namespace n on n.oid=p.pronamespace where n.nspname='gridex_correction_process' on conflict do nothing;

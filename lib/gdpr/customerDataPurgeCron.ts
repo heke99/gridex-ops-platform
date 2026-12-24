@@ -35,6 +35,10 @@ export const CUSTOMER_DATA_PURGE_CATEGORIES = [
   'customer_case_attachments',
 ] as const
 
+// SV.09, R5.14: raderingen av mätvärden är inte påslagen. De räknas i torrkörning men ingår
+// aldrig i ett skarpt anrop. Databasen spärrar dem också (metering_deletion_not_activated).
+const NOT_ACTIVATED: ReadonlySet<string> = new Set(['normalized_metering_values'])
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 export type PurgeCronConfig =
@@ -158,7 +162,7 @@ export async function runCustomerDataPurgeForCompanies(input: {
         const purge = await input.rpc<PurgeResponse>('gridex_purge_customer_derived_data_v1', {
           p_company_id: companyId,
           p_actor_user_id: input.actorUserId,
-          p_categories: [...CUSTOMER_DATA_PURGE_CATEGORIES],
+          p_categories: CUSTOMER_DATA_PURGE_CATEGORIES.filter(category => input.dryRun || !NOT_ACTIVATED.has(category)),
           p_dry_run: input.dryRun,
           ...(input.dryRun ? {} : { p_limit: batchLimit }),
         })

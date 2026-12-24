@@ -10183,6 +10183,147 @@ export type Database = {
         }
         Relationships: []
       }
+      company_fiscal_year_ends: {
+        Row: {
+          company_id: string
+          decided_at: string
+          decided_by: string
+          fiscal_year_end: string
+        }
+        Insert: {
+          company_id: string
+          decided_at?: string
+          decided_by: string
+          fiscal_year_end: string
+        }
+        Update: {
+          company_id?: string
+          decided_at?: string
+          decided_by?: string
+          fiscal_year_end?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "company_fiscal_year_ends_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "canonical_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_fiscal_year_ends_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "company_fiscal_year_ends_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "company_actor_testing_status_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_fiscal_year_ends_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "company_dashboard_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_fiscal_year_ends_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_automation_control_center_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_fiscal_year_ends_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_batch_2b_live_control_tower_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_fiscal_year_ends_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_batch_2c_control_tower_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_fiscal_year_ends_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_company_operations_statistics_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_fiscal_year_ends_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_tenant_contract_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_fiscal_year_ends_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_fiscal_year_ends_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_tenant_email_dispatch_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_fiscal_year_ends_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "platform_go_live_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_fiscal_year_ends_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "tenant_contract_offer_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_fiscal_year_ends_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "tenant_customer_intake_tracking_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_fiscal_year_ends_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "tenant_event_mail_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_fiscal_year_ends_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "tenant_integrity_company_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_fiscal_year_ends_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "tenant_website_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+        ]
+      }
       company_invitations: {
         Row: {
           accept_token_hash: string | null
@@ -48785,12 +48926,14 @@ export type Database = {
         Row: {
           actor_user_id: string
           company_id: string
+          counterparty_contact: Json | null
           created_at: string
           id: string
           new_interchange_reference: string
           new_message_id: string
           new_outbox_id: string
           original_interchange_reference: string
+          original_may_have_left: boolean | null
           original_message_id: string
           original_outbox_id: string
           original_status: string
@@ -48799,12 +48942,14 @@ export type Database = {
         Insert: {
           actor_user_id: string
           company_id: string
+          counterparty_contact?: Json | null
           created_at?: string
           id?: string
           new_interchange_reference: string
           new_message_id: string
           new_outbox_id: string
           original_interchange_reference: string
+          original_may_have_left?: boolean | null
           original_message_id: string
           original_outbox_id: string
           original_status: string
@@ -48813,12 +48958,14 @@ export type Database = {
         Update: {
           actor_user_id?: string
           company_id?: string
+          counterparty_contact?: Json | null
           created_at?: string
           id?: string
           new_interchange_reference?: string
           new_message_id?: string
           new_outbox_id?: string
           original_interchange_reference?: string
+          original_may_have_left?: boolean | null
           original_message_id?: string
           original_outbox_id?: string
           original_status?: string
@@ -110754,6 +110901,18 @@ export type Database = {
         }
         Returns: string
       }
+      ediel_record_supply_reception_v1: {
+        Args: {
+          p_company_id: string
+          p_description: string
+          p_due_at: string
+          p_message_id: string
+          p_refresh: boolean
+          p_title: string
+          p_urgent: boolean
+        }
+        Returns: Json
+      }
       ediel_record_technical_syntax_facet_v1: {
         Args: {
           p_company_id: string
@@ -114855,6 +115014,10 @@ export type Database = {
         Args: { p_actor_user_id: string; p_company_id: string; p_input: Json }
         Returns: Json
       }
+      gridex_ediel_outbox_possibly_delivered_v1: {
+        Args: { p_company_id: string; p_outbox_ids: string[] }
+        Returns: Json
+      }
       gridex_ediel_plaintext_alarm_record_v1: {
         Args: {
           p_company_id: string
@@ -114891,6 +115054,10 @@ export type Database = {
           p_environment: string
           p_message_id: string
         }
+        Returns: Json
+      }
+      gridex_ediel_resend_evidence_v1: {
+        Args: { p_company_id: string; p_outbox_id: string }
         Returns: Json
       }
       gridex_ediel_restriction_case_facts_v1: {
@@ -116936,6 +117103,15 @@ export type Database = {
           span: unknown
         }[]
       }
+      gridex_metering_earliest_erasure_day_v1: {
+        Args: {
+          p_bookkeeping_date?: string
+          p_company_id: string
+          p_period_end: string
+          p_role: string
+        }
+        Returns: string
+      }
       gridex_metering_month_candidates_v1: {
         Args: {
           p_company_id?: string
@@ -116968,6 +117144,34 @@ export type Database = {
       gridex_metering_report_message_v1: {
         Args: { p_company_id: string; p_message_id: string }
         Returns: boolean
+      }
+      gridex_metering_retention_list_v1: {
+        Args: {
+          p_after_facility?: string
+          p_company_id: string
+          p_day: string
+          p_facility_limit?: number
+        }
+        Returns: Json
+      }
+      gridex_metering_retention_periods_v1: {
+        Args: {
+          p_company_id: string
+          p_day: string
+          p_due_only: boolean
+          p_facilities: string[]
+        }
+        Returns: {
+          earliest_erasure_day: string
+          facility_id: string
+          metering_point_id: string
+          period_end: string
+          period_start: string
+          permission_ids: string[]
+          reason_codes: string[]
+          record_count: number
+          roles: string[]
+        }[]
       }
       gridex_metering_series_candidates_v1: {
         Args: {
@@ -120178,6 +120382,14 @@ export type Database = {
           p_retention_class: string
           p_voucher_id: string
           p_voucher_reference: string
+        }
+        Returns: Json
+      }
+      gridex_set_company_fiscal_year_end_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_fiscal_year_end: string
         }
         Returns: Json
       }

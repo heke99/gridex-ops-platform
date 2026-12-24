@@ -53,8 +53,9 @@ export const PRODAT_SUBTYPE_RULES: readonly ProdatSubtypeRule[] = [
   { subtype: 'LK', transactionReasonCode: 'Z23', meaning: 'Change of customer and supplier', allowedMessageCodes: ['Z01', 'Z02', 'Z03', 'Z04', 'Z05', 'Z08'], bilateralOnlyFor: ['Z08'], source },
   { subtype: 'C',  transactionReasonCode: 'Z24', meaning: 'Cancellation', allowedMessageCodes: ['Z03', 'Z04', 'Z05', 'Z15'], source },
   { subtype: 'H',  transactionReasonCode: 'Z25', meaning: 'Rescission / unspecified', allowedMessageCodes: ['Z03', 'Z04', 'Z05', 'Z08'], bilateralOnlyFor: ['Z03', 'Z04', 'Z05'], source },
-  // PRODAT 26.A p.65: Z26/Z04A may only be used after bilateral agreement.
-  { subtype: 'A',  transactionReasonCode: 'Z26', meaning: 'Assigned/default supplier', allowedMessageCodes: ['Z04'], bilateralOnlyFor: ['Z04'], source },
+  // A received Z04A is always validated and answered (NY.19, NY.35, SV.08). The
+  // authentic ground is still required to execute it: ediel_apply_supply_source_v1.
+  { subtype: 'A',  transactionReasonCode: 'Z26', meaning: 'Assigned/default supplier', allowedMessageCodes: ['Z04'], source },
   { subtype: 'D',  transactionReasonCode: 'Z70', meaning: 'Obligation to receive production', allowedMessageCodes: ['Z04', 'Z09'], source },
   { subtype: 'B',  transactionReasonCode: 'Z27', meaning: 'Change of balance responsible', allowedMessageCodes: ['Z09'], source },
   { subtype: 'N',  transactionReasonCode: 'Z96', meaning: 'Rejected reporting', allowedMessageCodes: ['Z14'], source },

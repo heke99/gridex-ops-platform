@@ -7,6 +7,8 @@ import { supabaseService } from '@/lib/supabase/service'
 import { instantMicros } from '@/lib/time/instantMicros'
 
 export const WITHDRAWAL_WATCH_ISSUE = 'ediel_withdrawal_watch'
+/** Kontakt före omsändning när återkallelsebevakning saknas (CONTRL eller ett tidigare osäkert försök). */
+export const RESEND_CONTACT_ISSUE = 'ediel_resend_contact'
 export type WithdrawalReviewResult = ReturnType<typeof withdrawalReview>
 export type WithdrawalDeadline = {
   /** Den faktiska tidpunkten då fristen för mottagningsbekräftelse går ut enligt avtalet. */
@@ -15,11 +17,16 @@ export type WithdrawalDeadline = {
   /** true när Ediel-anvisningarna föreskriver ett särskilt meddelande för återkallelsen. */
   prescribed: boolean
 }
+export const CONTACT_CHANNELS = ['phone', 'email', 'ediel_portal', 'other'] as const
 export type WithdrawalContact = {
   contactedAt: string
+  /** Hur kontakten togs. */
+  channel: typeof CONTACT_CHANNELS[number]
   counterpartyContact: string
   reference: string
   outcome: 'received' | 'missing' | 'unknown'
+  /** Vad motparten bekräftade, med handläggarens ord. */
+  confirmation: string
   /** Motpartens uppgivna mottagningstid. Krävs när utfallet är received. */
   reportedReceivedAt?: string
 }
@@ -38,7 +45,7 @@ export type WithdrawalWatch = {
 
 type Row = Record<string, unknown>
 const record = (value: unknown): Row | null => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : null
-type WatchRpc = 'gridex_prepare_ediel_withdrawal_sweep_v1' | 'gridex_ediel_withdrawal_watch_scope_v1' | 'gridex_record_ediel_withdrawal_fact_v1' | 'gridex_save_ediel_withdrawal_review_v1'
+type WatchRpc = 'gridex_prepare_ediel_withdrawal_sweep_v1' | 'gridex_ediel_withdrawal_watch_scope_v1' | 'gridex_record_ediel_withdrawal_fact_v1' | 'gridex_save_ediel_withdrawal_review_v1' | 'gridex_ediel_resend_evidence_v1' | 'gridex_ediel_outbox_possibly_delivered_v1'
 function rpc(name: WatchRpc, args: Row) {
   return (supabaseService.rpc as unknown as (name: WatchRpc, args: Row) => PromiseLike<{ data: unknown; error: { message?: string } | null }>).call(supabaseService, name, args)
 }
@@ -99,6 +106,47 @@ export async function readWithdrawalWatchForOutbox(input: { outboxId: string; co
   return watch ? { companyId: scope.companyId, watch } : null
 }
 
+export type ResendContactCase = { companyId: string; messageId: string; attemptId: string | null; contact: Recorded<WithdrawalContact> | null }
+
+export type ResendEvidence = { messageId: string; messageFamily: string | null; attemptId: string | null; uncertain: boolean; blocker: string | null; contactOutcome: string | null }
+
+/** NY.03: databasens svar på om filen kan ha lämnat oss och om en omsändning är styrkt. null: raden finns inte i bolaget. */
+export async function readResendEvidence(input: { outboxId: string; companyId: string }): Promise<ResendEvidence | null> {
+  const { data, error } = await rpc('gridex_ediel_resend_evidence_v1', { p_company_id: input.companyId, p_outbox_id: input.outboxId })
+  if (error) throw error
+  if (data === null) return null
+  const row = record(data), text = (value: unknown) => typeof value === 'string' ? value : null
+  if (typeof row?.messageId !== 'string' || typeof row.uncertain !== 'boolean') throw new Error('ediel_resend_evidence_invalid')
+  return { messageId: row.messageId, messageFamily: text(row.messageFamily), attemptId: text(row.attemptId), uncertain: row.uncertain, blocker: text(row.blocker), contactOutcome: text(record(row.contact)?.outcome) }
+}
+
+/** NY.03: de av listans rader vars fil kan ha lämnat oss. null: uppgiften kunde inte läsas. */
+export async function readPossiblyDelivered(input: { outboxIds: string[]; companyId: string | null }): Promise<ReadonlySet<string> | null> {
+  if (input.outboxIds.length === 0) return new Set()
+  try {
+    const { data, error } = await rpc('gridex_ediel_outbox_possibly_delivered_v1', { p_outbox_ids: input.outboxIds, p_company_id: input.companyId })
+    return error || !Array.isArray(data) ? null : new Set(data.filter((id): id is string => typeof id === 'string'))
+  } catch {
+    return null
+  }
+}
+
+/** NY.03: en rad vars fil kan ha lämnat oss. Kontakten krävs innan den kan köas om. */
+export async function readResendContactForOutbox(input: { outboxId: string; companyId: string | null }): Promise<ResendContactCase | null> {
+  const { data, error } = await rpc('gridex_ediel_withdrawal_watch_scope_v1', { p_outbox_id: input.outboxId, p_company_id: input.companyId })
+  if (error) throw error
+  const scope = record(data)
+  if (typeof scope?.companyId !== 'string' || typeof scope.messageId !== 'string') return null
+  const { companyId, messageId } = scope as { companyId: string; messageId: string }
+  const evidence = await readResendEvidence({ outboxId: input.outboxId, companyId })
+  if (!evidence?.uncertain) return null
+  const item = await supabaseService.from('ediel_manual_review_items').select('payload')
+    .eq('company_id', companyId).eq('ediel_message_id', messageId).eq('issue_type', RESEND_CONTACT_ISSUE).maybeSingle()
+  if (item.error) throw item.error
+  return { companyId, messageId, attemptId: evidence.attemptId,
+    contact: record(record((item.data as Row | null)?.payload)?.contact) as Recorded<WithdrawalContact> | null }
+}
+
 async function saveReview(companyId: string, watch: WithdrawalWatch, checkedAt: string): Promise<'saved' | 'notified'> {
   const { data, error } = await rpc('gridex_save_ediel_withdrawal_review_v1', {
     p_company_id: companyId, p_message_id: watch.messageId, p_review: watch.review, p_checked_at: checkedAt,
@@ -113,14 +161,20 @@ export class WithdrawalFactError extends Error {
 }
 const FACT_REFUSALS = ['withdrawal_watch_forbidden', 'withdrawal_watch_facts_invalid', 'withdrawal_watch_not_found', 'withdrawal_watch_contact_before_attempt'] as const
 
-/** Sparar fristen eller kontakten och prövar återkallelsen direkt mot de sparade uppgifterna. */
-export async function recordWithdrawalFact(input: { companyId: string; messageId: string; actorUserId: string; checkedAt?: string } & (
-  { kind: 'deadline'; facts: WithdrawalDeadline } | { kind: 'contact'; facts: WithdrawalContact }
-)): Promise<WithdrawalWatch> {
+type WithdrawalFact = { companyId: string; messageId: string; actorUserId: string } & (
+  { kind: 'deadline'; facts: WithdrawalDeadline } | { kind: 'contact'; facts: WithdrawalContact })
+
+/** Sparar uppgiften utan återkallelseprövning. Databasen prövar behörighet, bolag och uppgifter. */
+export async function saveCounterpartyFact(input: WithdrawalFact): Promise<void> {
   const { error } = await rpc('gridex_record_ediel_withdrawal_fact_v1', {
     p_company_id: input.companyId, p_message_id: input.messageId, p_kind: input.kind, p_facts: input.facts, p_actor_user_id: input.actorUserId,
   })
   if (error) throw new WithdrawalFactError(FACT_REFUSALS.find(code => error.message === code) ?? 'withdrawal_watch_not_saved')
+}
+
+/** Sparar fristen eller kontakten och prövar återkallelsen direkt mot de sparade uppgifterna. */
+export async function recordWithdrawalFact(input: WithdrawalFact & { checkedAt?: string }): Promise<WithdrawalWatch> {
+  await saveCounterpartyFact(input)
   const checkedAt = input.checkedAt ?? new Date().toISOString()
   const watch = await readWithdrawalWatch({ companyId: input.companyId, messageId: input.messageId, checkedAt })
   if (!watch) throw new WithdrawalFactError('withdrawal_watch_not_found')
@@ -165,6 +219,7 @@ export function withdrawalReviewText(review: WithdrawalReviewResult): string {
 
 const FEEDBACK: Readonly<Record<string, string>> = {
   saved: 'Uppgiften är sparad och återkallelsen är prövad.',
+  contact_saved: 'Kontakten är sparad.',
   withdrawal_watch_forbidden: 'Du saknar behörighet i bolaget.',
   withdrawal_watch_facts_invalid: 'Uppgiften sparades inte. Kontrollera fälten och tiderna.',
   withdrawal_watch_not_found: 'Det finns ingen bevakning för sändningen.',
