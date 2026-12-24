@@ -266,6 +266,15 @@ describe('a received Z02 selects the point by its own id, not by a reference on 
    expect(await f.call()).toMatchObject({ok:true}); expect(await point(f,f.ids.point)).toMatchObject({ediel_reference:CONSUMPTION})
   } finally {await f.db.close()}
  })
+ it('lets neither the direction alone nor the own id alone make a reference count',async()=>{
+  const wrongDirection=await upgraded('consumption')
+  try { await wrongDirection.db.exec(migration); expect(await wrongDirection.call()).toMatchObject({ok:true}) } finally {await wrongDirection.db.close()}
+  const withoutId=await upgraded()
+  try {
+   await withoutId.query("UPDATE public.metering_points SET meter_point_id='SYNTH-1',metering_point_id=NULL WHERE id=$1",[FED_IN]); await withoutId.db.exec(migration)
+   expect(await withoutId.call()).toMatchObject({ok:true})
+  } finally {await withoutId.db.close()}
+ })
  it('does not replace a function it does not know',async()=>{
   const f=await upgraded()
   try { await f.db.exec(migration); await expect(f.db.exec(migration)).rejects.toThrow() } finally {await f.db.close()}

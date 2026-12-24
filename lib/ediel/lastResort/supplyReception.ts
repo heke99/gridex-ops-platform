@@ -109,7 +109,8 @@ export function supplyReceptionTask(notice: SupplyReceptionNotice, state: Supply
 
   // NY.59, NY.62: ett mottaget Z04D är sin egen grund. Inget underlag eller avtal behöver registreras.
   const receive = state === 'supply_started' ? customer : ['Hitta kunden och anläggningen i fält 319, eller lägg upp dem.',
-    'Välj Registrera mottagningen här på uppgiften. Inget nytt svar sänds. Alla anläggningar i meddelandet registreras samtidigt, och då stängs uppgiften.']
+    'Välj Registrera mottagningen här på uppgiften. Inget nytt svar sänds. Alla anläggningar som svaret godtar registreras samtidigt.',
+    answered === 'partial' ? 'Kontrollera de avvisade anläggningarna med nätföretaget. Stäng sedan uppgiften själv.' : 'Uppgiften stängs när alla är registrerade och svaret är på väg.']
 
   if (subtype === 'D') return { dueAt, title: 'Ta hand om anmälan om mottagning av el (Z04D)', description: [
     'Nätföretaget har anmält att bolaget ska ta emot el från en anläggning.', facts, answer,

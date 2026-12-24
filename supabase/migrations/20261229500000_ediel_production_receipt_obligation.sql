@@ -31,13 +31,14 @@ LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
 $$;
 REVOKE ALL ON FUNCTION gridex_regulated_supply.received_object_hash_v1(uuid, text, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 
--- The received original, unchanged, still names this point, start, area and field 319.
+-- The received original, unchanged, still names this point, start, area and field 319. That both facilities belong to
+-- the same customer is settled at the reception: a later change of owner must not take the basis from delivered time.
 CREATE FUNCTION gridex_regulated_supply.received_ground_current_v1(ground uuid, company uuid, point uuid, effective timestamptz) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' SET "TimeZone" TO 'UTC' AS $$
  SELECT EXISTS(SELECT FROM gridex_received_sources.regulated_supply_ground_versions g
   JOIN public.ediel_messages m ON m.id=g.source_message_id AND m.company_id=g.company_id AND m.environment=g.environment AND m.direction='inbound'
   JOIN public.metering_points mp ON mp.id=point AND mp.company_id=g.company_id AND mp.grid_area_code=g.grid_area_code
-  JOIN public.metering_points cp ON cp.id=g.consumption_metering_point_id AND cp.company_id=g.company_id AND cp.customer_id=mp.customer_id
+  JOIN public.metering_points cp ON cp.id=g.consumption_metering_point_id AND cp.company_id=g.company_id
   CROSS JOIN LATERAL (SELECT gridex_received_sources.normal_switch_wire_v1(m.raw_payload) wire) w
   CROSS JOIN LATERAL jsonb_array_elements(w.wire->'objects') o
   WHERE g.id=ground AND g.company_id=company AND g.ground_kind='received_z04d' AND g.revoked_at IS NULL AND g.valid_from=effective
@@ -71,15 +72,18 @@ BEGIN
  SELECT count(*) INTO received FROM gridex_received_sources.regulated_supply_ground_versions g
   WHERE g.company_id=p_company_id AND g.source_message_id=p_source_message_id AND g.ground_kind='received_z04d' AND g.revoked_at IS NULL;
  IF received=0 THEN RETURN;END IF;
+ PERFORM gridex_regulated_supply.lock_reception_answer_v1(p_company_id,p_source_message_id);
+ -- The facilities are received together, so nothing waits any longer. A refused one never will be received.
+ UPDATE public.customer_operation_tasks t SET metadata=t.metadata-'productionWaiting' WHERE t.company_id=p_company_id AND t.metadata->>'lastResortTaskKey'='notice:'||p_source_message_id AND t.metadata ? 'productionWaiting';
  SELECT gridex_received_sources.normal_switch_wire_v1(m.raw_payload) INTO wire FROM public.ediel_messages m WHERE m.id=p_source_message_id AND m.company_id=p_company_id;
  IF received IS DISTINCT FROM jsonb_array_length(wire->'objects') THEN RETURN;END IF;
- PERFORM gridex_regulated_supply.lock_reception_answer_v1(p_company_id,p_source_message_id);
- UPDATE public.customer_operation_tasks t SET metadata=t.metadata-'productionWaiting' WHERE t.company_id=p_company_id AND t.metadata->>'lastResortTaskKey'='notice:'||p_source_message_id AND t.metadata ? 'productionWaiting';
  IF NOT EXISTS(SELECT FROM public.ediel_messages a WHERE a.company_id=p_company_id AND a.related_message_id=p_source_message_id AND a.direction='outbound' AND a.message_family='APERAK')
   OR EXISTS(SELECT FROM public.ediel_messages a WHERE a.company_id=p_company_id AND a.related_message_id=p_source_message_id AND a.direction='outbound' AND a.message_family='APERAK'
    AND (a.ack_outcome IS DISTINCT FROM 'positive' OR NOT EXISTS(SELECT FROM public.ediel_outbox x WHERE x.company_id=a.company_id AND x.ediel_message_id=a.id AND x.status IN('prepared','queued','sending','sent')))) THEN RETURN;END IF;
- UPDATE public.customer_operation_tasks t SET status='done',resolved_at=now(),updated_at=now(),metadata=t.metadata||jsonb_build_object('closedBy','production_receipt')
-  WHERE t.company_id=p_company_id AND t.metadata->>'lastResortTaskKey'='notice:'||p_source_message_id AND t.status IN('open','in_progress','blocked','action_required');
+ UPDATE public.customer_operation_tasks t SET status='done',resolved_at=now(),updated_at=now(),metadata=t.metadata||jsonb_build_object('closedBy','production_receipt','closedAt',now())
+  WHERE t.company_id=p_company_id AND t.metadata->>'lastResortTaskKey'='notice:'||p_source_message_id AND t.status IN('open','in_progress','blocked','action_required')
+   -- An open task that the system has closed was opened by a person, who then also closes it.
+   AND NOT t.metadata ? 'closedBy';
 END $$;
 REVOKE ALL ON FUNCTION gridex_regulated_supply.settle_reception_task_v1(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 
@@ -94,8 +98,8 @@ BEGIN
  IF new.status IN('prepared','queued','sending','sent') THEN
   PERFORM gridex_regulated_supply.settle_reception_task_v1(new.company_id,source_id);
  ELSE
-  UPDATE public.customer_operation_tasks t SET status='open',resolved_at=NULL,updated_at=now(),metadata=t.metadata-'closedBy'||jsonb_build_object('reopenedBy','answer_not_sent')
-   WHERE t.company_id=new.company_id AND t.metadata->>'lastResortTaskKey'='notice:'||source_id AND t.status='done' AND t.metadata->>'closedBy'='production_receipt';
+  UPDATE public.customer_operation_tasks t SET status='open',resolved_at=NULL,updated_at=now(),metadata=t.metadata-'closedBy'-'closedAt'||jsonb_build_object('reopenedBy','answer_not_sent')
+   WHERE t.company_id=new.company_id AND t.metadata->>'lastResortTaskKey'='notice:'||source_id AND t.status='done' AND t.metadata->>'closedBy'='production_receipt' AND t.resolved_at=(t.metadata->>'closedAt')::timestamptz;
  END IF;
  RETURN NULL;
 END $$;

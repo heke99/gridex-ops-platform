@@ -28,8 +28,8 @@ export async function registerProductionReceiptAction(_previous: ProductionRecei
   const message = typeof messageId === 'string' ? await getEdielMessageById(messageId) : null
   // The task belongs to the company, so its message must too.
   if (!isReceivedProduction(message) || message.company_id !== task.company_id) throw new Error('Uppgiften gäller inte en mottagning av el.')
-  const reasons = await registerReceivedProduction({ actorUserId: context.userId, message })
+  const outcome = await registerReceivedProduction({ actorUserId: context.userId, message })
   revalidatePath('/admin/operations/tasks')
   revalidatePath('/admin/customers')
-  return { registered: reasons.length === 0, reasons }
+  return outcome
 }

@@ -12,7 +12,7 @@ export default function ProductionReceiptButton({ taskId }: { taskId: string }) 
         {pending ? 'Registrerar' : 'Registrera mottagningen'}
       </button>
       <p role="status" className="mt-1 max-w-sm text-xs text-slate-700">
-        {state ? state.registered ? 'Alla anläggningar i meddelandet är mottagna.' : `Mottagningen är inte klar. ${state.reasons.join(' ')}` : ''}
+        {state ? state.registered ? state.reasons.length ? `Anläggningarna som svaret godtar är mottagna. ${state.reasons.join(' ')}` : 'Alla anläggningar i meddelandet är mottagna.' : `Mottagningen är inte klar. ${state.reasons.join(' ')}` : ''}
       </p>
     </form>
   )

@@ -297,7 +297,7 @@ describe('det som en person måste avgöra', () => {
     const messageId = await arrive(clientA, notice(clientA, { ...f, count: 2 })); expect(await taskStatus(messageId)).toEqual(['done'])
     const settle = async (change: string, restore: string) => {
       const set = (sql: string) => io.db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin`)
-      await set(`${change}; update customer_operation_tasks set status='open' where metadata->>'lastResortMessageId'='${messageId}'`)
+      await set(`${change}; update customer_operation_tasks set status='open',metadata=metadata-'closedBy' where metadata->>'lastResortMessageId'='${messageId}'`)
       await io.db.query('select gridex_regulated_supply.settle_reception_task_v1($1,$2)', [clientA.id, messageId])
       const status = await taskStatus(messageId); await set(restore); return status
     }
@@ -306,6 +306,51 @@ describe('det som en person måste avgöra', () => {
     expect(await settle(answer('negative'), answer('positive'))).toEqual(['open'])
     expect(await settle(ground('now()'), ground('null'))).toEqual(['open'])
     expect(await settle('select 1', 'select 1')).toEqual(['done'])
+  }, T)
+
+  it('avvisas en av två anläggningar tas den andra emot, och handläggaren får veta vilken som är vilken', async () => {
+    const f = facilities(); await consumptionCustomer(io.db, clientA, f.consumptionPoint)
+    const wire = notice(clientA, { ...f, count: 2 }), at = wire.lastIndexOf(`RFF+Z07:${f.consumptionPoint}'`)
+    const messageId = await arrive(clientA, (wire.slice(0, at) + wire.slice(wire.indexOf("'", at) + 1)).replace(/UNT\+(\d+)/, (_, n) => `UNT+${Number(n) - 1}`))
+    expect((await supplies(clientA, f.point)).map(s => s.own)).toEqual([f.point])
+    const [task] = await rows<{ id: string; status: string; description: string }>(`select id,status,description from customer_operation_tasks where metadata->>'lastResortMessageId'=$1`, [messageId])
+    expect(task.status).toBe('open'); expect(task.description).toContain('Stäng sedan uppgiften själv.'); expect(task.description).not.toContain('Uppgiften stängs när alla är registrerade')
+    page.context = { userId: clientA.actor, companyId: clientA.id }; page.writable = true
+    expect(await fromTask(task.id)).toEqual({ registered: true, reasons: [`Anläggning ${f.point}: Den är mottagen.`, `Anläggning ${ownPoint(1, f.point)}: Den är avvisad i svaret till nätföretaget och ska inte registreras.`,
+      'Kontrollera de avvisade med nätföretaget och stäng sedan uppgiften själv.'] })
+    expect(await supplies(clientA, f.point)).toHaveLength(1); expect(await waiting(messageId)).toEqual([])
+  }, T)
+
+  it('en uppgift som en person har ändrat rörs inte av systemet, varken när svaret går iväg eller misslyckas', async () => {
+    const f = facilities(); await consumptionCustomer(io.db, clientA, f.consumptionPoint)
+    const messageId = await arrive(clientA, notice(clientA, f)); expect(await taskStatus(messageId)).toEqual(['done'])
+    const answer = (status: string) => io.db.exec(`alter table ediel_outbox disable trigger user; alter table ediel_outbox enable trigger ediel_outbox_reception_answer;
+      update ediel_outbox set status='${status}' where source_message_id='${messageId}' and message_family='APERAK'; alter table ediel_outbox enable trigger user`)
+    // Samma skrivning som updateOperationTaskStatus: bara läge och tid ändras.
+    const person = (status: string, resolved: string | null) => rows(`update customer_operation_tasks set status=$2,resolved_at=$3 where metadata->>'lastResortMessageId'=$1`, [messageId, status, resolved])
+    await person('open', null); await answer('sent'); expect(await taskStatus(messageId)).toEqual(['open'])
+    await person('done', new Date().toISOString()); await answer('failed'); expect(await taskStatus(messageId)).toEqual(['done'])
+  }, T)
+
+  it('byter förbrukningen kund senare finns underlaget kvar för den tidigare kundens tid, men inte för ett annat bolag', async () => {
+    const f = facilities(), own = await consumptionCustomer(io.db, clientA, f.consumptionPoint), next = await consumptionCustomer(io.db, clientA, facilities().consumptionPoint, { identity: '198507099805' })
+    await arrive(clientA, notice(clientA, { ...f, start: field210(startIn(-10)) }))
+    const [supply] = await supplies(clientA, f.point)
+    await io.db.exec('set role service_role')
+    try { await io.db.query('select ediel_advance_supply_deadlines_v1($1,$2,100)', [clientA.id, clientA.actor]) } finally { await io.db.exec('reset role') }
+    const covered = async (c: Company) => (await one<{ b: unknown }>('select gridex_received_sources.supply_period_source_basis_v1($1,$2,$3,$4) b', [c.id, supply.id, `${startIn(-10)}T00:00:00+01:00`, `${startIn(-9)}T00:00:00+01:00`])).b
+    expect(await covered(clientA)).not.toBeNull()
+    await io.db.exec(`set session_replication_role = replica; update metering_points set customer_id='${next.customer}',site_id='${next.site}' where id='${own.point}'; set session_replication_role = origin`)
+    expect(await covered(clientA)).not.toBeNull(); expect(await covered(clientB)).toBeNull()
+  }, T)
+
+  it('en uppgift som pekar på ett annat bolags meddelande registrerar ingenting', async () => {
+    const f = facilities(), messageId = await arrive(clientB, notice(clientB, f)), mine = await arrive(clientA, notice(clientA, facilities()))
+    await consumptionCustomer(io.db, clientB, f.consumptionPoint)
+    const [{ id }] = await rows<{ id: string }>(`update customer_operation_tasks set metadata=metadata||jsonb_build_object('lastResortMessageId',$2::text,'lastResortTaskKey','notice:'||$2::text) where metadata->>'lastResortMessageId'=$1 returning id`, [mine, messageId])
+    page.context = { userId: clientA.actor, companyId: clientA.id }; page.writable = true
+    await expect(fromTask(id)).rejects.toThrow('Uppgiften gäller inte en mottagning av el.')
+    expect(await supplies(clientB, f.point)).toEqual([])
   }, T)
 
   it('ett fel efter godkännandet når inte handläggaren, för godkännandet gäller', async () => {
