@@ -35,18 +35,40 @@ async function finish(work: () => Promise<string>): Promise<never> {
 
 export async function registerCompanyBrpAction(form: FormData): Promise<void> {
   const own = await actor(COMPANY_BRP_WRITE_PERMISSIONS)
+  if (form.has('expectedCompanyId') && text(form, 'expectedCompanyId') !== own.companyId) throw new Error('Välj rätt bolag för åtgärden.')
   await finish(async () => {
     const file = form.get('source')
     if (!(file instanceof File) || file.size < 1 || file.size > COMPANY_BRP_MAX_BYTES) throw new CompanyBrpError('company_brp_original_invalid')
-    return (await registerCompanyBrp(own, {
+    const areas = new Set<string>()
+    for (const entry of form.getAll('gridAreaCode')) {
+      if (typeof entry !== 'string') throw new CompanyBrpError('company_brp_registration_invalid')
+      for (const code of entry.split(/\r?\n/).map(line => line.trim())) {
+        if (code.length > 35) throw new CompanyBrpError('company_brp_registration_invalid')
+        if (code) areas.add(code)
+      }
+    }
+    if (!areas.size) throw new CompanyBrpError('company_brp_registration_invalid')
+    const common = {
       environment: text(form, 'environment') as CompanyBrpRegistration['environment'],
       direction: text(form, 'direction') as CompanyBrpRegistration['direction'],
-      gridAreaCode: text(form, 'gridAreaCode'), dsoEdielId: text(form, 'dsoEdielId'), brpEdielId: text(form, 'brpEdielId'),
+      dsoEdielId: text(form, 'dsoEdielId'), brpEdielId: text(form, 'brpEdielId'),
       validFrom: text(form, 'validFrom'), validThrough: text(form, 'validThrough') || null,
       sourceReference: text(form, 'sourceReference'), sourceVersion: text(form, 'sourceVersion'),
       sourceMimeType: (file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : 'text/plain')) as CompanyBrpRegistration['sourceMimeType'],
       sourceBase64: Buffer.from(await file.arrayBuffer()).toString('base64'),
-    })).status
+    }
+    // Registret känner igen samma underlag vid omförsök. Varje område granskas separat.
+    let registered = false
+    for (const gridAreaCode of areas) {
+      try {
+        const result = await registerCompanyBrp(own, { ...common, gridAreaCode })
+        if (result.status === 'registered') registered = true
+      } catch (error) {
+        if (registered) throw new CompanyBrpError('company_brp_partial')
+        throw error
+      }
+    }
+    return registered ? 'registered' : 'existing'
   })
 }
 

@@ -18,6 +18,7 @@ const OK: Record<string, string> = {
   revoked: 'Balansansvarig är återkallad. Meddelanden som behöver uppgiften stoppas tills en ny är godkänd.',
 }
 const ERRORS: Record<string, string> = {
+  company_brp_partial: 'Alla nätområden kunde inte sparas. Kontrollera listan och registrera de områden som saknas.',
   company_brp_registration_invalid: 'Kontrollera uppgifterna. Alla fält utom sista dag är obligatoriska, Ediel-id har fem siffror och sista dagen kan inte vara före första.',
   company_brp_original_invalid: 'Välj avtalet eller bekräftelsen som PDF eller text, högst 10 MB.',
   company_brp_grid_owner_not_verified: 'Nätägarens Ediel-id finns inte som en verifierad och aktiv nätägare i aktörsregistret.',
@@ -38,10 +39,11 @@ export function companyBrpFeedback(params: { ok?: string | string[]; error?: str
   return null
 }
 
-export default function CompanyBrpRegister({ rows, userId, canWrite, canReview, feedback }: {
+export default function CompanyBrpRegister({ rows, companyId, userId, canWrite, canReview, feedback }: {
   /** null: listan kunde inte läsas. */
-  rows: CompanyBrpRow[] | null; userId: string; canWrite: boolean; canReview: boolean; feedback: ReturnType<typeof companyBrpFeedback>
+  rows: CompanyBrpRow[] | null; companyId?: string; userId: string; canWrite: boolean; canReview: boolean; feedback: ReturnType<typeof companyBrpFeedback>
 }) {
+  const areas = [...new Set(rows?.map(row => row.gridAreaCode))].sort()
   return (
     <section id="balansansvariga" aria-labelledby="balansansvariga-rubrik" className="mb-8 space-y-4">
       <h2 id="balansansvariga-rubrik" className="text-lg font-semibold">Bolagets balansansvarig per nätområde</h2>
@@ -87,7 +89,15 @@ export default function CompanyBrpRegister({ rows, userId, canWrite, canReview, 
           <h3 className="font-semibold sm:col-span-2">Registrera balansansvarig</h3>
           <label className={label}>Miljö<select name="environment" required defaultValue="" className={control}><option value="">Välj miljö</option><option value="test">Test</option><option value="production">Produktion</option></select></label>
           <label className={label}>Riktning<select name="direction" required defaultValue="" className={control}><option value="">Välj riktning</option><option value="consumption">Förbrukning</option><option value="production">Produktion</option></select></label>
-          <label className={label}>Nätområdets kod<input name="gridAreaCode" required maxLength={35} className={control} /></label>
+          {companyId && <input type="hidden" name="expectedCompanyId" value={companyId} />}
+          <fieldset className="space-y-2 sm:col-span-2">
+            <legend className="font-medium">Nätområden</legend>
+            <p className="text-sm">Välj eller skriv in områden som har samma nätägare, balansansvarig, giltighetstid och underlag. Varje område godkänns separat.</p>
+            <div className="flex flex-wrap gap-3">
+              {areas.map(code => <label key={code}><input type="checkbox" name="gridAreaCode" value={code} /> {code}</label>)}
+            </div>
+            <label className={label}>Nätområdeskoder, en per rad<textarea name="gridAreaCode" rows={3} required={!areas.length} className={control} /></label>
+          </fieldset>
           <label className={label}>Nätägarens Ediel-id<input name="dsoEdielId" required inputMode="numeric" pattern="[0-9]{5}" className={control} /></label>
           <label className={label}>Balansansvarigs Ediel-id<input name="brpEdielId" required inputMode="numeric" pattern="[0-9]{5}" className={control} /></label>
           <label className={label}>Gäller från<input name="validFrom" type="date" required className={control} /></label>
