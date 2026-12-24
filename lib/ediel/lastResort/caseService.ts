@@ -77,11 +77,35 @@ export type OpenLastResortCase = {
   day: string
   basis: LastResortState['basis']
   sourceMessageId: string | null
+  dateDecision?: string
   forecast: LastResortState['forecast']
   compensationReference: string | null
   notifyingGridOwnerId: string | null
   responsibleUserId: string
   dueOn: string
+}
+
+// NY.51 och NY.52. Ett påbörjat övertagande får slutföras efter rollens slut.
+// Den första prövningen för varje ny anmälan sker mot den historiska rollen.
+async function checkTakeover(actor: LastResortActor, state: LastResortState, context: LastResortContext) {
+  if (state.kind !== 'takeover' || state.review.effect === 'none') return
+  const message = state.basis.source === 'ediel' ? state.basis.reference.toLowerCase() : null
+  if (!message && !['email', 'letter', 'portal'].includes(state.basis.source)) throw new LastResortError('last_resort_basis_invalid')
+  if (!message && state.review.effect !== 'takeover') return
+  const status = await call<{ enabled: boolean, documentDay: string | null, startDay: string | null }>(
+    'gridex_last_resort_takeover_v1', {
+      ...scope(actor), p_metering_point_id: context.point.id, p_environment: state.environment,
+      p_grid_owner_id: state.notifyingGridOwnerId, p_grid_area: state.gridAreaCode, p_day: state.day, p_message_id: message,
+    })
+  if (message) {
+    if (!status?.documentDay || !status.startDay) throw new LastResortError('last_resort_notice_invalid')
+    if (status.documentDay !== state.day) throw new LastResortError('last_resort_notice_day')
+    if (status.startDay !== state.day && !state.dateDecision?.trim()) throw new LastResortError('last_resort_date_decision')
+    state.noticeStartDay = status.startDay
+  }
+  if (state.review.effect === 'takeover' && status?.enabled !== true) {
+    state.review = { ...state.review, effect: 'urgent', reasons: ['role_inactive'] }
+  }
 }
 
 /** Registrerar en begäran eller anmälan. Samma händelse för samma punkt och dag ger samma ärende. */
@@ -95,14 +119,19 @@ export async function openLastResortCase(actor: LastResortActor, input: OpenLast
   if (!context.point.direction) throw new LastResortError('last_resort_direction_unknown')
   if (!context.point.customerId) throw new LastResortError('last_resort_customer_missing')
   if (input.kind === 'request' && context.point.direction !== 'withdrawal') throw new LastResortError('last_resort_request_requires_consumption')
+  if (input.kind === 'takeover' && (input.basis.source === 'ediel' ? input.basis.reference.toLowerCase() : null) !== input.sourceMessageId) {
+    throw new LastResortError('last_resort_notice_invalid')
+  }
   const caseId = randomUUID()
   const base: LastResortStateInput = {
+    ...(input.sourceMessageId && input.dateDecision?.trim() ? { dateDecision: input.dateDecision.trim() } : {}),
     kind: input.kind, section: input.section, day: input.day, environment: environment as 'test' | 'production',
     direction: context.point.direction, gridAreaCode: context.point.gridAreaCode, basis: input.basis, forecast: input.forecast,
     compensationReference: input.compensationReference, notifyingGridOwnerId: input.notifyingGridOwnerId, choice: null,
     responsibleUserId: input.responsibleUserId, dueOn: input.dueOn, steps: {}, close: null,
   }
   const state: LastResortState = { ...base, review: reviewCase(caseId, base, context, reviewedOn) }
+  await checkTakeover(actor, state, context)
   return call('gridex_last_resort_open_case_v1', {
     ...scope(actor),
     p_case: {
@@ -129,6 +158,9 @@ async function change(actor: LastResortActor, caseId: string, revision: number |
     ...stored, gridAreaCode: gridAreaForEvent(stored, bundle), ...apply({ ...stored, review }, bundle, reviewedOn),
   }
   const state: LastResortState = { ...base, review: reviewCase(caseId, base, bundle, reviewedOn) }
+  if (review.effect !== 'takeover' || stored.notifyingGridOwnerId !== state.notifyingGridOwnerId || stored.gridAreaCode !== state.gridAreaCode) {
+    await checkTakeover(actor, state, bundle)
+  }
   verify?.(state)
   await call('gridex_last_resort_update_case_v1', {
     ...scope(actor), p_case_id: caseId, p_expected_revision: current,
@@ -164,7 +196,7 @@ export function recordChoice(actor: LastResortActor, caseId: string, revision: n
 }
 
 export type LastResortStepInput =
-  | { step: 'takeover'; on: string; reference: string }
+  | { step: 'takeover'; on: string; reference: string; brpReference: string }
   | { step: 'information'; on: string; reference: string; channel: string; termsOfferId: string | null; noticeDays: number | null; priceFixedForPeriod: boolean; contractBy: string | null }
   | { step: 'contractFollowUp'; on: string; reference: string; result: ContractFollowUpResult }
 
@@ -177,7 +209,8 @@ export function recordStep(actor: LastResortActor, caseId: string, revision: num
     if (input.on < state.day || input.on > reviewedOn) throw new LastResortError('last_resort_step_day_invalid')
     const steps: LastResortSteps = { ...state.steps }
     if (input.step === 'takeover') {
-      steps.takeover = { confirmedOn: input.on, reference: input.reference }
+      if (!input.brpReference?.trim()) throw new LastResortError('last_resort_brp_reference')
+      steps.takeover = { confirmedOn: input.on, reference: input.reference, brpReference: input.brpReference.trim() }
     } else if (input.step === 'contractFollowUp') {
       if (state.direction !== 'withdrawal' || !state.steps.information) throw new LastResortError('last_resort_step_invalid')
       if (input.on < state.steps.information.informedOn) throw new LastResortError('last_resort_step_day_invalid')

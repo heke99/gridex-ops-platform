@@ -56,7 +56,15 @@ export default async function LastResortCasePage({ params, searchParams }: {
   const target = <><input type="hidden" name="case_id" value={caseId} /><input type="hidden" name="revision" value={state.revision} /></>
   const facts: [string, string][] = [
     ['Händelse', eventLabel(state.kind, state.section)],
-    ['Händelsedag', state.day],
+    [state.kind === 'takeover' ? 'Anmälningsdag' : 'Händelsedag', state.day],
+    ...(state.noticeStartDay ? [['Startdag i meddelandet (210)', state.noticeStartDay] as [string, string]] : []),
+    ...(state.dateDecision ? [['Motivering till anmälningsdagen', state.dateDecision] as [string, string]] : []),
+    ...(steps.takeover ? [
+      ['Bekräftat övertagande', `${steps.takeover.confirmedOn} · ${steps.takeover.reference}`] as [string, string],
+      ['Meddelande till balansansvarig', steps.takeover.brpReference ?? 'Referens saknas'] as [string, string],
+    ] : []),
+    ...(steps.information ? [[user ? 'Information till elanvändaren' : 'Information till elproducenten',
+      `${steps.information.informedOn} · ${steps.information.channel} · ${steps.information.reference}`] as [string, string]] : []),
     ['Gren', user ? 'Uttag (förbrukning)' : 'Inmatning (produktion)'],
     ['Anläggning', `${bundle.point.reference ?? 'id saknas'} · nätområde ${state.gridAreaCode ?? 'saknas'}`],
     ['Underlag', `${BASIS_SOURCES[state.basis.source] ?? state.basis.source}: ${state.basis.reference}`],
@@ -113,12 +121,18 @@ export default async function LastResortCasePage({ params, searchParams }: {
           {target}<input type="hidden" name="step" value="takeover" />
           <label className={field.label}>Dag då övertagandet bekräftades<input name="on" type="date" required className={field.control} /></label>
           <label className={field.label}>Referens till bekräftelsen<input name="reference" required maxLength={500} autoComplete="off" className={field.control} /></label>
+          <label className={field.wide}>Referens till meddelandet till den balansansvariga
+            <input name="brp_reference" required maxLength={500} autoComplete="off" className={field.control} />
+          </label>
           <button type="submit" className={field.submit}>Registrera övertagande</button>
         </form>}
 
         {review.effect === 'takeover' && !steps.information && <form action={recordLastResortStepAction} className="grid gap-4 rounded border border-slate-300 p-4 sm:grid-cols-2">
           <h2 className="text-lg font-semibold sm:col-span-2">Registrera lämnad information</h2>
           {target}<input type="hidden" name="step" value="information" />
+          <p className="text-sm sm:col-span-2">{user
+            ? 'Informera elanvändaren om villkoren snarast och ange när ett nytt avtal ska tecknas med valfri leverantör.'
+            : 'Informera elproducenten om villkoren för att ta emot el så snart som möjligt.'}</p>
           <label className={field.label}>Informationen lämnades<input name="on" type="date" required className={field.control} /></label>
           <label className={field.label}>Kanal<input name="channel" required maxLength={100} autoComplete="off" className={field.control} /></label>
           <label className={field.wide}>Referens till det som lämnades<input name="reference" required maxLength={500} autoComplete="off" className={field.control} /></label>

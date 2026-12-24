@@ -79,7 +79,7 @@ export type LastResortContext = {
 }
 
 export type LastResortSteps = {
-  takeover?: { confirmedOn: string; reference: string }
+  takeover?: { confirmedOn: string; reference: string; brpReference?: string }
   information?: {
     informedOn: string; channel: string; reference: string
     termsOfferId?: string; noticeDays?: number; priceFixedForPeriod?: boolean; contractBy?: string
@@ -105,6 +105,8 @@ export type LastResortState = {
   direction: LastResortDirection
   gridAreaCode: string | null
   basis: { source: string; reference: string }
+  dateDecision?: string
+  noticeStartDay?: string | null
   forecast: { kwh: string; source: string; reference: string } | null
   compensationReference: string | null
   notifyingGridOwnerId: string | null
@@ -160,6 +162,7 @@ export const LAST_RESORT_REASONS = {
   compensation_missing: 'Underlag för betalningen saknas. Leverans på begäran sker mot betalning (12 kap. 4 §).',
   company_identity_missing: 'Bolagets organisationsnummer eller Ediel-id saknas. Det går inte att avgöra om bolaget är den publicerade leverantören.',
   company_identity_conflict: 'Publiceringens organisationsnummer och Ediel-id pekar inte på samma bolag.',
+  role_inactive: 'Kontrollera att rollen är aktiv för nätområdet på anmälningsdagen. Begär aktivering vid behov och pröva ärendet igen.',
   takeover_names_other_supplier: 'Bolaget har fått anmälan, men en annan elleverantör är publicerad för området.',
   unclassified: 'Underlaget räcker inte för ett beslut.',
 } as const
@@ -384,7 +387,7 @@ export function planTasks(state: LastResortState, context: LastResortContext): L
   const tasks: LastResortTask[] = []
   if (!state.steps.takeover) tasks.push({
     type: 'last_resort_takeover', dueOn, title: user ? 'Ta över leveransen' : 'Ta över mottagandet av el',
-    description: `Ta över från och med ${state.day}. Balansansvaret gäller från dagen för anmälan (11 kap. 28 och 32 §§). Utred meddelandetypen separat. Systemet väljer ingen PRODAT-kod och skickar inget meddelande.`,
+    description: `Ta över från och med ${state.day}. Balansansvaret gäller från dagen för anmälan (11 kap. 28 och 32 §§). Meddela balansansvarig och spara en referens till beskedet. Kontrollera kundens uppgifter och registrera villkoren. Systemet väljer ingen PRODAT-kod och skickar inget meddelande.`,
   })
   if (!state.steps.information) tasks.push({
     type: 'last_resort_information', dueOn, title: user ? 'Informera elanvändaren om övertagandet' : 'Informera elproducenten om övertagandet',
