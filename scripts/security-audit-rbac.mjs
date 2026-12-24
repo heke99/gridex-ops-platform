@@ -200,6 +200,8 @@ const reviewedServiceClientFiles = new Set([
   "app/admin/ediel/ny-elhandlare/area-actions.ts",
   "app/admin/ediel/ny-elhandlare/areas.tsx",
   "app/admin/ediel/ny-elhandlare/transfer-action.ts",
+  // 14.3: sidan kräver plattformsadministratör och gridex_agent_handover_followup_v1 prövar det igen. Bara antal per bolag och uppdrag.
+  "app/admin/ediel/ombud/HandoverFollowup.tsx",
   "app/admin/ediel/ombud/evidence.tsx",
   "app/admin/ediel/ombud/publication.tsx",
   // Reviewed 2026-12-22 (R44.3): energy-sharing/s-mode-actions. Activation evidence requires
