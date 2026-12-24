@@ -480,6 +480,17 @@ Samling 12 stängs för nya delar när de sex första är godkända. Det som bli
 - När registret rättas och omkörningen går igenom stängs ärendet av systemet, med logg.
 - Index eller unik nyckel så att sökningen efter befintligt ärende inte läser hela tabellen. Mät 1 000 punkter i 31 dagar före och efter.
 
+**Svar till Codex 2, FRÅGA 15.4 (ALLVARLIGT, ta den efter 13.9 och 13.7c, ska med i samling 12).** Marknadsreglerna ger ingen övre gräns och ingen spärr för energimängd i E66. Därför: meddelandet tas emot, sparas och kvitteras precis som i dag. Bara fakturaunderlaget hålls, med ett ärende. Migrering 20270120578001.
+1. **Minus på ren förbrukning:** håll underlaget när summan för en punkt och dag är negativ och punkten bara har förbrukningsavtal. Styrkt grund som släpper: en rättelse som ersätter tidigare mottagna värden för exakt samma punkt och tid, så att nettot av den gällande serien är noll eller mer. En kredit skapas bara mot en utfärdad faktura och bara för skillnaden, genom den väg du provade i 15.2. Produktion, mikroproduktion och energidelning berörs inte.
+2. **Omärkt extremvärde:** håll underlaget när en enda timme eller kvart är större än punktens registrerade beräknade årsförbrukning. Det är vår egen uppgift och ingen gissad gräns. Finns ingen årsförbrukning, men minst 30 dagars egna värden: håll när en timme är större än punktens hela förbrukning under de 30 dagarna. Finns inget av dem: håll inte, men visa "Ingen uppgift att pröva rimlighet mot" på utkastet.
+3. Utkastet visar alltid punktens största timme och dygn, så att den som godkänner ser det.
+4. En behörig person släpper med skäl, för just den punkten, dagen och värdeversionen. Ett nytt värde kräver ny prövning. Andra punkter och kunder fortsätter som vanligt.
+5. Prov: dina två fall, noll, normalt högt värde (elbil och elpanna), kvart och timme, rättelse före och efter faktura, mätarbyte, tre bolag. Kontrollera att inget svar till nätbolaget ändras.
+
+**15.5 (ee237ef05):** mycket bra, tas med i samling 12.
+
+**Mottagna och i granskning:** 13.7b, 13.9 (43afe716a, punkten om inkommande meddelanden återstår), 15.1, 15.2, 15.5, 16.2, 16.3.
+
 **Nya delar till Codex 1** (migreringar 20270120545000–559999):
 - **17.1** Webbläsarprov av ONB-guiden med Playwright mot lokal testdatabas: hela vägen för ett nytt uppdragsbolag och ett bolag med egen elhandel. Mobil, dator och tangentbord. Rätta det som är otydligt, fastnar eller tappar ifyllda uppgifter.
 - **17.2** En handbok på enkel svenska för superadmin: lägga upp ett nytt uppdragsbolag steg för steg, vad som behövs från bolaget, vad Gridex gör och hur man ser att allt är klart. Skriv den efter 17.1, med de riktiga knapparnas namn. Inga riktiga uppgifter i exemplen. Lägg den i `docs/`.
