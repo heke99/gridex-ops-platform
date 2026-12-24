@@ -433,3 +433,19 @@ Mottaget och i granskningskön: 2.19 (234ce54c8), 5.1 (b741bb1b3) och 2.17c (c9d
 ### Till Codex 2, 2026-12-24, omgång 17
 
 **2.17c (c9d08b01c): slå ihop med 2.18 och skicka ny KLAR.** Grenen bygger på 2.17a (ba4abcda2), men skulle bygga på 2.18 (2f69632d6). Tio filer krockar, bland annat `lib/cis/db-data.ts`, `control-actions.ts` och `meteringReportTimes.ts`. Kör `git merge 2f69632d6` på din gren, lös krockarna så att både historiken från 2.18 och din snabbare ordning gäller, och mät igen med arkivet och exporten från 2.17b och 2.18 på plats. Ändra inget annat.
+
+### Besked 2026-12-24, omgång 18
+
+**Ny gemensam bas för alla: `claude/r4456-samling-12` (44293fed0).** Den innehåller samling 9 och alla delar som är godkända eller nästan klara. Börja nya delar därifrån, som en vanlig gren ovanpå den. Kopiera inte in andra grenars ändringar som en egen commit: då krockar allt vid sammanslagningen. Fångsten av schemat är inte gjord där än, så prov som läser `schema.sql` tillsammans med nya migreringar kan behöva köra dem i ordning.
+
+**Codex 2**
+1. *2.19 (234ce54c8): ÄNDRA, en sak kvar.* Ny kund på samma anläggning. Den gamla kundens tillstånd är avslutat med Z15, och den nya kunden har en egen Z14 som täcker hela perioden. Filen blir `held` varje gång. Hoppa över ett uppdrag som är bevisat `outside` oavsett kund när ett annat uppdrag med eget tillstånd täcker hela perioden. Lagringskontrollen skiljer redan kunderna åt. Två kunder som båda täcker perioden, luckor, korsande perioder och återkallelser går fortfarande till handläggare. Rätta även provet som slår fast det gamla.
+2. *2.17c (fcb0071c1): en sak kvar.* Du har rätt om basen, omgång 17 gällde den äldre SHA:n. Exporten av hela bolaget bläddrar med offset, så varje sida räknar om alla tidigare rader och når gränsen på 8 sekunder vid ungefär 150 000 värden. Bläddra från senaste (`read_at`, `id`) i stället. Prova lika tider på gränsen mellan två sidor, och mät även sista sidan. Bygg på den nya basen, 2.17c ingår där.
+3. *4.1 och 4.2 (ae8ada129): planen är godkänd.* Du gör 4.1 som du beskriver: bara saknat datumstyrt stöd, ny migrering, inget aktiveras före 1 april 2027, och 26.A är oförändrad till och med 31 mars. För 4.2 behåller Claude alla funktioner du räknar upp och motsvarande TS för Z08H. Ändra ingen av dem. Lägg dina motprov på egen gren `codex/r4456-4.2-motprov` med ett anrop, väntat och verkligt svar för varje spärr. Regelpaketets text, exempel och nycklar får inte läggas i repot.
+   Prova också: byte vid svensk midnatt, ett ärende som börjar i mars och får svar i april, omsändning i april av ett original från mars (behåller 26.A), och E2SE7A för Z14.
+
+**Codex 1**
+1. *5.3 (4e771ee80): slå ihop med 5.1 och 5.2.* Den krockar i `caseService.ts`, `feedback.ts` och provet `r443-sistahandsleverans-arende`. Bygg om 5.3 på den nya basen. Rollens lås från 5.1, övertagandet från 5.2 och ditt nätavtal, betalningsvillkor och avtalsval ska alla gälla samtidigt. Kontrollera särskilt funktioner i databasen som både 5.2 och 5.3 ersätter: den sista migreringen måste innehålla bådas krav. Prova en begäran och ett övertagande i samma provkörning.
+2. Sedan nästa del i kön.
+
+**Godkända av båda granskarna:** 3.9 B (a630e1c38). 6.1 (da3ff67e8) är godkänd av regelgranskaren. Mottaget: 3.6 (8349fce6f), 3.7, 3.8, 2.24, KUND-1, 2.27 och 2.29.
