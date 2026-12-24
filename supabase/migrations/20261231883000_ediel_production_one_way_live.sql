@@ -8,6 +8,16 @@
 -- * Ett bolag med godkänt aktörstest bara som energitjänsteföretag behöver profilen för den rollen, inte en elhandlarprofil.
 SET lock_timeout = '5s';
 
+-- En databas som byggs från grunden har en extra tom rad i övergångsfunktionen. Produktion och staging har den inte.
+-- Den tomma raden tas bort här, så att alla databaser har samma form. Inget annat i funktionen ändras.
+DO $blank_line$
+DECLARE target oid := to_regprocedure('public.canonical_transition_ediel_production(uuid,text,bigint,uuid,uuid,uuid,text,uuid,text)');
+BEGIN
+  IF (SELECT md5(p.prosrc) FROM pg_catalog.pg_proc p WHERE p.oid = target) = '5635d1e249c0ad538c632094fe6b1553' THEN
+    EXECUTE regexp_replace(pg_catalog.pg_get_functiondef(target), E'\n{3,}', E'\n\n', 'g');
+  END IF;
+END $blank_line$;
+
 -- Funktionerna som ändras måste ha känd form. Annars stannar migreringen.
 DO $migration$
 DECLARE r record;
