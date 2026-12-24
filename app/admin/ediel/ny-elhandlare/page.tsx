@@ -2,7 +2,7 @@ import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
-import { agtRowApproved } from '@/lib/ediel/tenant/supplierOnboarding'
+import { supplierTestStatus } from '@/lib/ediel/tenant/supplierOnboarding'
 import {Areas,areasReady} from './areas'
 import {Transfer} from './transfer'
 import {isPlatformSuperAdminRole} from '@/lib/rbac/roleKeys'
@@ -58,7 +58,7 @@ async function Guide({company,env,userId,params}:{company:string;env:'test'|'pro
     scoped('tenant_actor_roles','role_code').is('valid_to',null),
     scoped('tenant_counterparty_relations','id,counterparty_actor_id,valid_to')
       .eq('relation_type','ediel_transport_agent').order('valid_from',{ascending:false}).limit(1).maybeSingle(),
-    db.from('ediel_agt_readiness').select('portal_status,evidence_approved_at,needs_retest').eq('company_id',company),
+    db.from('ediel_agt_readiness').select('actor_role,message_family,portal_status,evidence_approved_at,needs_retest').eq('company_id',company),
     local('tenant_email_domains','domain,status'),
     local('price_plans','name,status'),
     scoped('billing_provider_connections','provider,status'),
@@ -87,6 +87,7 @@ async function Guide({company,env,userId,params}:{company:string;env:'test'|'pro
   const represented = r?.counterparty_actor_id===transport && (!r.valid_to || Date.parse(r.valid_to)>new Date().getTime())
   const proof = represented ? await db.rpc('gridex_admin_agent_evidence_v1',{p_company_id:company,p_relation_id:r.id}) : null
   const url = page+'?company='+company+'&environment='+env
+  const tests = supplierTestStatus(agt.data ?? [])
   const steps = [
     {title:'Identitet och roller',owner:'Gridex handläggare',done:!!profile.data && !!roles.data?.length,body:<>
       <p>Bolagets Ediel-id · {id || missing}</p>
@@ -123,7 +124,10 @@ async function Guide({company,env,userId,params}:{company:string;env:'test'|'pro
       <p>Prisplan · {prices.data?.map(x=>x.name+' ('+x.status+')').join(', ')||missing}</p>
       <p>Faktureringsvillkor · {c.billing_terms_summary||missing}</p><p>Faktureringspartner · {billing.data?.map(x=>x.provider+' ('+x.status+')').join(', ')||missing}</p>
     </>},
-    {title:'Aktörstest',owner:'Bolaget och superadministratören',done:!!agt.data?.length && agt.data.every(agtRowApproved),body:<Link className="underline" href="/admin/ediel/anslutningsstatus">Kontrollera bolagets teststatus</Link>},
+    {title:'Aktörstest',owner:'Bolaget och superadministratören',done:tests.done,body:<>
+      {tests.missing.map(family => <p key={family}>Elleverantör · {family} · Teststatus saknas</p>)}
+      <Link className="underline" href="/admin/ediel/anslutningsstatus">Kontrollera bolagets teststatus</Link>
+    </>},
     {title:'Godkännande för drift',owner:'Superadministratören',done:!!profile.data?.is_enabled,body:<Link className="underline" href={'/admin/platform/go-live/'+company}>Öppna driftprövningen</Link>},
   ]
   const selected = steps.find(s=>s.title===params.step) ?? steps.find(s=>!s.done) ?? steps[steps.length-1]

@@ -79,3 +79,8 @@ it('visar publiceringsfristen för rätt bolag utan att läsa andra bolags uppgi
   const page=await render()
   expect(page.match(/Följ upp bolagets aktörstest/g)).toHaveLength(1)
 })
+
+it('visar vilken typ som saknas även när ett test har godkänts', async () => {
+  io.guard.mockResolvedValue({ isPlatformAdmin: true })
+  expect((await render()).match(/UTILTS · Teststatus saknas/g)).toHaveLength(3)
+})

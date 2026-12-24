@@ -19,6 +19,7 @@ beforeAll(async () => {
   db = await createRegisteredSupplyDatabase()
   await db.exec('set check_function_bodies = on')
   await db.exec(readFileSync('supabase/migrations/20270110040000_expected_areas.sql','utf8'))
+  await db.exec(readFileSync('supabase/migrations/20270110041000_supplier_audit.sql','utf8'))
   await db.exec(`set session_replication_role = replica;
     insert into auth.users(id,email_confirmed_at) values ('${PLATFORM_ADMIN}',now()),('${own.registrar}',now()),('${own.reviewer}',now());
     insert into user_profiles(id,user_status) values ('${PLATFORM_ADMIN}','active'),('${own.registrar}','active'),('${own.reviewer}','active');
@@ -76,4 +77,19 @@ it('stoppar tom lista och fel behörighet', async () => {
   expect((await save(A.company,['X'],B.registrar)).error?.code).toBe('42501')
   expect((await call(db,{user:B.registrar},'gridex_admin_supplier_areas_v1',scope(A.company))).error?.code).toBe('42501')
   expect((await read(A.company)).ready).toBe(false)
+})
+
+it('loggar den sparade områdeslistan före och efter ändring, med bolag, person och tid',async()=>{
+  await must(save(A.company,[GRID.area]))
+  await must(save(A.company,[GRID.area,OTHER_GRID.area]))
+  await must(save(A.company,[OTHER_GRID.area,GRID.area]))
+  expect((await save(B.company,[GRID.area],A.registrar)).error?.code).toBe('42501')
+  const rows = await db.query(`select company_id,actor_user_id,created_at is not null as timed,old_values,new_values
+    from audit_logs where action='ediel_supplier_areas.saved' order by old_values nulls first`)
+  const base = {company_id:A.company,actor_user_id:PLATFORM_ADMIN,timed:true}
+  const initial = {environment:'test',codes:[GRID.area]}
+  expect(rows.rows).toEqual([
+    {...base,old_values:null,new_values:initial},
+    {...base,old_values:initial,new_values:{environment:'test',codes:[GRID.area,OTHER_GRID.area].sort()}},
+  ])
 })
