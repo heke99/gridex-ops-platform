@@ -789,3 +789,7 @@ BEGIN
  END LOOP;
 END $$;
 COMMENT ON FUNCTION public.company_new_business_decision_v1(uuid,text,text,jsonb) IS 'NY.68: får bolaget göra nya affärer? Den gemensamma frågan för Ediel, avtal, kundportal, API och kundtjänst. Använd proceed för att gå vidare, outcome och message för att visa svaret.';
+
+-- The function above reads or changes the wire tokens that decide the message keys, so the ledger of keys from
+-- before the reservation is compared again and rebuilt when its fingerprint has changed.
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
