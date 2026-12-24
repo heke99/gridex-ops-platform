@@ -49,3 +49,14 @@ it('tar fortfarande emot sen ånger för manuell prövning', async () => {
 it.each(['b', 'gridex'])('nekar annat bolag %s', async company => {
   await expect(submit('2027-03-30T21:00:00Z', company)).rejects.toThrow('portal_withdrawal_contract_not_found')
 })
+
+it('flyttar även midsommarafton till nästa vardag', async () => {
+  const previous = contract.withdrawal_deadline_at
+  try {
+    contract.withdrawal_deadline_at = '2027-06-25'
+    expect((await submit('2027-06-28T21:59:59Z')).withinDeadline).toBe(true)
+    expect((await submit('2027-06-28T22:00:00Z')).withinDeadline).toBe(false)
+  } finally {
+    contract.withdrawal_deadline_at = previous
+  }
+})
