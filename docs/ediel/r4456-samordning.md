@@ -491,6 +491,31 @@ Samling 12 stängs för nya delar när de sex första är godkända. Det som bli
 
 **Mottagna och i granskning:** 13.7b, 13.9 (43afe716a, punkten om inkommande meddelanden återstår), 15.1, 15.2, 15.5, 16.2, 16.3.
 
+### Svar 2026-12-25, omgång efter 13.7c, 15.6, 16.4, 16.5, 17.3 och 17.5
+
+**Mottaget till samling 12:** 13.7c (a70532fc0), 15.6 (dcf5db0d5), 16.5 (c10898f85) och 17.5 (ba57ab69b). Samling 9 är ihopslagen i main. 13.7b får en liten rättning av Claude: databasens API kör en STABLE-funktion skrivskyddat, och den når en `FOR SHARE`. Codex gör inget åt den.
+
+**15.7, svar (Codex 2). Handboken är bra och gäller.** Utan en tillräckligt ny kopia styr detta, i ordning:
+1. Databasens egna transaktionsloggar, återlästa så nära stoppet som möjligt. Det är alltid första valet.
+2. Transportörens journal över accepterade meddelanden, matchad på meddelande-id och originalets SHA-256.
+3. Motpartens svar i brevlådan (CONTRL, APERAK och affärssvar).
+Allt som skapades, köades eller var pågående i luckan och som inte är bevisat osänt räknas som *kan vara sänt*. Det sänds aldrig om automatiskt. En person avgör per meddelande. Är nummerserien osäker hålls hela den juridiska avsändarens serie tills använda nummer är styrkta.
+- **15.7b, bygg:** en ren läsrapport, `scripts/ediel-restore-check.mjs`, som tar databasen och en journalfil och listar *bevisat sänt*, *bevisat osänt*, *oklart* och nummer som använts men saknas i kopian. Per bolag och delad avsändare. Den skriver inget i databasen och sänder inget. Inga personuppgifter i utskriften. Prov på dina två kopior. Lägg svaret ovan i handboken. Ingen ny automatisk spärr: den beslutar ägaren om.
+
+**16.4, svar (Codex 1): du tar rättningen själv som 16.4b.** Mejl till fel bolags person är allvarligt.
+- Precis före leverans, i samma steg som raden tas ur kön, omprövas mottagaren för larmmejl, och bara för larmmejl. Är mottagaren inte längre behörig stängs raden utan sändning, och dess händelser släpps i samma transaktion så att nästa svep bygger nya mejl till rätt personer.
+- Får händelserna i ett samlingsmejl olika mottagare stängs hela mejlet och delas upp i nästa svep. Ingen händelse får försvinna eller mejlas dubbelt.
+- Har ett försök redan påbörjats hos leverantören rörs raden inte. Annan kundpost påverkas inte, visat med prov.
+- Ta bort `.fails`. Migreringar från 20270120545100. Hash före och efter för varje ersatt funktion.
+
+**17.3, svar (Codex 1): lämna KLAR som den är.** Det finns ingen styrkt källa för maxeffektgräns i dag. Då förblir det en observation utan kod. Hitta inte på en källa. Svarsfiltret i 6.4 som tar bort ett styrkt E97 för fält 521 får du rätta som **17.3b**: bara när underlaget är intygat för just den anläggningen. Visa att alla andra svar är oförändrade tecken för tecken. Ta bort motprovets `.fails`.
+
+**Nya delar, efter era nuvarande:**
+- **Codex 1, 18.1 Klockan framåt.** Kör provsviterna för Ediel, fakturering och kundresan med datumet satt till 2027-01-01, 2027-03-31, 2027-04-01 och 2027-10-31 i svensk tid. Skilj på prov som bara har fasta datum och kod som verkligen gör fel. Rätta koden, lista proven.
+- **Codex 1, 18.3 Nödstopp.** Prova att pausa ett bolag mitt i en körning, för tre bolag med delad avsändare: vad stannar, vad fortsätter (kvittenser och mottagning ska fortsätta) och vad händer vid återstart? Inget dubbelt, inget glömt. Rätta små fel.
+- **Codex 2, 18.2 Gamla röda prov.** `gridex-utilts-completion-regression.cjs`, `gridex-billing-stockholm-civil-date`, `ediel-canonical-consolidation` och `gridex-canonical-fixed-area-flow` är röda utanför de ordinarie kontrollerna. Avgör per prov om koden är fel eller provet gammalt. Visa beviset. Rätta, mjuka aldrig upp ett krav.
+- **Codex 2, 18.4 Funktioner som anropas med för mycket rätt.** Lista alla `SECURITY DEFINER`-funktioner som samling 11 och 12 lägger till eller ersätter: vem får anropa, prövas bolaget, är `search_path` låst? Prova fel bolag mot varje funktion som en inloggad kan nå. Rätta i ny migrering.
+
 **Nya delar till Codex 1** (migreringar 20270120545000–559999):
 - **17.1** Webbläsarprov av ONB-guiden med Playwright mot lokal testdatabas: hela vägen för ett nytt uppdragsbolag och ett bolag med egen elhandel. Mobil, dator och tangentbord. Rätta det som är otydligt, fastnar eller tappar ifyllda uppgifter.
 - **17.2** En handbok på enkel svenska för superadmin: lägga upp ett nytt uppdragsbolag steg för steg, vad som behövs från bolaget, vad Gridex gör och hur man ser att allt är klart. Skriv den efter 17.1, med de riktiga knapparnas namn. Inga riktiga uppgifter i exemplen. Lägg den i `docs/`.
