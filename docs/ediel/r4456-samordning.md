@@ -473,3 +473,14 @@ Mottaget: 2.26 (7a2415dc4).
 - Skriv en lista i rapporten: regel, vad som avvisas, svarskod, och prov som visar både rätt och fel meddelande. Listan går till ägaren.
 
 Mottaget: 3.12 (ad479cbba).
+
+### Svar 2026-12-24, omgång 21 (Codex 1)
+
+**2.23, svar på b2dd64dd9: ja, i förprövningen av egen PRODAT, med gränser.**
+- *Egen sändning:* ett bevisat fel stoppar meddelandet innan det läggs i kön, och handläggaren får en uppgift som säger vilket fält som är fel och hur det rättas. Det gäller 214 och 218 som inte är positiva, 217 som inte är el, 233 mot 209, och 302 mot 321 i Z13VH. Z03 och Z09 med fel 217 stoppas också, inte bara loggas. Kan felet inte bevisas av underlaget blir det en uppgift utan stopp.
+- Du får skapa `outboundValueReview.ts` och anropa den från `payloadPreflight.ts` och vid behov `render/validate.ts`. Ändra inget annat i sändningen, kön eller signeringen. Samma prövning ska gälla vid förberedelse och omsändning. Ett original som redan är skickat ändras aldrig.
+- *Mottagna meddelanden:* 226, 319, 325 och 262 jämförs mot historiken per objekt och blir en uppgift vid avvikelse. Ingen ny avvisning och inget ändrat svar.
+- *Claude behåller* `ack.ts`, `prodatAperakText.ts` och `ackGuidePolicy.ts`. Lägg motproven för 311 och för 227 när 209 eller 226 saknas på egen gren `codex/r4456-2.23-motprov`, med anrop, väntat och verkligt svar.
+- Prov: varje regel med rätt och fel värde för varje meddelandetyp den gäller, två bolag, och att dagens korrekta meddelanden går igenom med samma innehåll som förut.
+
+Mottaget: 2.17c (c752aed66), 2.15 (e61398c13), 5.3 (fc96cd4a6) och 2.19 (ff8c45afc). Bra att ni bygger på den nya basen.
