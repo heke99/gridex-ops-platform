@@ -12,8 +12,8 @@
 --
 -- 5. Avslutar någon kundrelationen utan att ange kunden eller ett byte som orsak, stoppas det också i databasen.
 --
--- Bedömningen 1.1 stoppar varje bolag utan godkänt test. Undantaget här gäller bara bolag som säkert är testbolag, se
--- company_is_test_v1. Allt annat stoppas, även ett bolag utan några Ediel-uppgifter. Fakturatestets egna testkunder är inga riktiga affärer.
+-- Bedömningen 1.1 stoppar varje bolag utan godkänt test. Undantaget här gäller bara bolag som en superadmin har
+-- markerat som testbolag och som saknar varje spår av produktion, se company_is_test_v1. Allt annat stoppas. Ingen markering görs här. Fakturatestets egna testkunder är inga riktiga affärer.
 SET lock_timeout = '10s';
 
 CREATE TABLE gridex_ediel_readiness.waiting_new_business (
@@ -53,23 +53,91 @@ ALTER TABLE gridex_ediel_readiness.waiting_new_business FORCE ROW LEVEL SECURITY
 REVOKE ALL ON TABLE gridex_ediel_readiness.waiting_new_business FROM PUBLIC, anon, authenticated, service_role;
 COMMENT ON TABLE gridex_ediel_readiness.waiting_new_business IS 'NY.68: agreements and company terminations that wait for an approved actor test. Written only by functions. A row is never deleted when it is finished; its request data is.';
 
--- Är bolaget säkert ett testbolag? Det har ett Ediel-id i testmiljön och inget spår av produktion. Gammalt och avstängt räknas också som spår.
+-- Testbolag. Ett nytt riktigt bolag börjar också i testmiljön, så det går inte att räkna ut. En superadmin säger det, med skäl.
+-- En rad är en markering och tas aldrig bort. Den avslutas med vem och när, och en ny markering blir en ny rad.
+CREATE TABLE gridex_ediel_readiness.company_test_marks (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+  reason text NOT NULL CHECK (length(btrim(reason)) BETWEEN 5 AND 500),
+  marked_by uuid NOT NULL,
+  marked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  removed_by uuid,
+  removed_at timestamptz,
+  CONSTRAINT company_test_marks_removed_check CHECK ((removed_by IS NULL) = (removed_at IS NULL))
+);
+CREATE UNIQUE INDEX company_test_marks_one_active_uidx ON gridex_ediel_readiness.company_test_marks (company_id) WHERE removed_at IS NULL;
+CREATE INDEX company_test_marks_company_idx ON gridex_ediel_readiness.company_test_marks (company_id, marked_at DESC);
+ALTER TABLE gridex_ediel_readiness.company_test_marks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gridex_ediel_readiness.company_test_marks FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE gridex_ediel_readiness.company_test_marks FROM PUBLIC, anon, authenticated, service_role;
+COMMENT ON TABLE gridex_ediel_readiness.company_test_marks IS 'NY.68: companies that a super admin has marked as test companies. Written only by functions. A mark is ended, never changed or reused.';
+CREATE FUNCTION gridex_ediel_readiness.keep_test_mark_history_v1() RETURNS trigger
+LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $$
+BEGIN
+ IF OLD.removed_at IS NOT NULL OR (NEW.id,NEW.company_id,NEW.reason,NEW.marked_by,NEW.marked_at) IS DISTINCT FROM (OLD.id,OLD.company_id,OLD.reason,OLD.marked_by,OLD.marked_at) THEN
+  RAISE EXCEPTION 'ediel_test_company_history_locked' USING ERRCODE='23514';
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER company_test_marks_history BEFORE UPDATE ON gridex_ediel_readiness.company_test_marks FOR EACH ROW EXECUTE FUNCTION gridex_ediel_readiness.keep_test_mark_history_v1();
+
+-- Har bolaget, eller har det haft, något i produktion? Minsta spår räcker, även gammalt och avstängt. Då undantas det aldrig.
+-- companies.ediel_id räknas, för driften läser det som skarpt id när production_ediel_id är tomt. Testverktygen skriver aldrig det fältet.
 -- Rader som finns utan att någon har börjat med produktion räknas inte:
 --   ediel_production_state med läget disabled och utan godkännande. Den raden fick alla bolag när tabellen skapades.
 --   ediel_agt_readiness utan portalstatus. Den raden skapar testverktygen.
 --   En produktionsprofil som aldrig har slagits på.
+CREATE FUNCTION gridex_ediel_readiness.company_has_production_trace_v1(p_company_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+ SELECT EXISTS(SELECT FROM public.ediel_actor_settings a WHERE a.company_id=p_company_id AND a.environment='production' AND (nullif(btrim(a.ediel_id),'') IS NOT NULL OR nullif(btrim(a.actor_ediel_id),'') IS NOT NULL))
+  OR EXISTS(SELECT FROM public.tenant_actor_identifiers i WHERE i.company_id=p_company_id AND i.environment='production' AND nullif(btrim(i.identifier_value),'') IS NOT NULL)
+  OR EXISTS(SELECT FROM public.tenant_actor_roles t WHERE t.company_id=p_company_id AND t.environment='production')
+  OR EXISTS(SELECT FROM public.tenant_ediel_profiles p WHERE p.company_id=p_company_id AND p.environment='production' AND p.is_enabled)
+  OR EXISTS(SELECT FROM public.companies c WHERE c.id=p_company_id AND (c.operating_environment='production' OR nullif(btrim(c.production_ediel_id),'') IS NOT NULL OR nullif(btrim(c.ediel_id),'') IS NOT NULL))
+  OR EXISTS(SELECT FROM public.ediel_production_state s WHERE s.company_id=p_company_id AND (s.state<>'disabled' OR s.approved_at IS NOT NULL))
+  OR EXISTS(SELECT FROM public.ediel_agt_readiness r WHERE r.company_id=p_company_id AND (r.portal_status IS NOT NULL OR r.previously_approved_at IS NOT NULL))
+$$;
+-- Markerat som testbolag och utan spår av produktion. Får ett markerat bolag ett spår stoppas det direkt.
 CREATE FUNCTION gridex_ediel_readiness.company_is_test_v1(p_company_id uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
- WITH ids AS (SELECT a.environment FROM public.ediel_actor_settings a WHERE a.company_id=p_company_id AND nullif(btrim(coalesce(nullif(btrim(a.ediel_id),''),a.actor_ediel_id)),'') IS NOT NULL
-  UNION SELECT i.environment FROM public.tenant_actor_identifiers i WHERE i.company_id=p_company_id AND i.identifier_type='EdielId' AND nullif(btrim(i.identifier_value),'') IS NOT NULL)
- SELECT EXISTS(SELECT FROM ids WHERE ids.environment='test')
-  AND NOT EXISTS(SELECT FROM ids WHERE ids.environment='production')
-  AND NOT EXISTS(SELECT FROM public.tenant_actor_roles t WHERE t.company_id=p_company_id AND t.environment='production')
-  AND NOT EXISTS(SELECT FROM public.tenant_ediel_profiles p WHERE p.company_id=p_company_id AND p.environment='production' AND p.is_enabled)
-  AND NOT EXISTS(SELECT FROM public.companies c WHERE c.id=p_company_id AND (c.operating_environment='production' OR nullif(btrim(c.production_ediel_id),'') IS NOT NULL))
-  AND NOT EXISTS(SELECT FROM public.ediel_production_state s WHERE s.company_id=p_company_id AND (s.state<>'disabled' OR s.approved_at IS NOT NULL))
-  AND NOT EXISTS(SELECT FROM public.ediel_agt_readiness r WHERE r.company_id=p_company_id AND (r.portal_status IS NOT NULL OR r.previously_approved_at IS NOT NULL))
+ SELECT EXISTS(SELECT FROM gridex_ediel_readiness.company_test_marks m WHERE m.company_id=p_company_id AND m.removed_at IS NULL) AND NOT gridex_ediel_readiness.company_has_production_trace_v1(p_company_id)
 $$;
+
+CREATE FUNCTION public.ediel_mark_test_company_v1(p_actor_user_id uuid,p_company_id uuid,p_reason text) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE v_reason text:=btrim(p_reason); v_id uuid;
+BEGIN
+ IF gridex_ediel_readiness.actor_is_super_admin_v1(p_actor_user_id) IS NOT TRUE THEN RAISE EXCEPTION 'ediel_test_company_requires_super_admin' USING ERRCODE='42501'; END IF;
+ IF v_reason IS NULL OR length(v_reason) NOT BETWEEN 5 AND 500 THEN RAISE EXCEPTION 'ediel_test_company_reason_required' USING ERRCODE='22023'; END IF;
+ PERFORM FROM public.companies c WHERE c.id=p_company_id FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'ediel_test_company_missing' USING ERRCODE='P0002'; END IF;
+ IF gridex_ediel_readiness.company_has_production_trace_v1(p_company_id) THEN RAISE EXCEPTION 'ediel_test_company_has_production' USING ERRCODE='23514'; END IF;
+ INSERT INTO gridex_ediel_readiness.company_test_marks(company_id,reason,marked_by) VALUES(p_company_id,v_reason,p_actor_user_id)
+  ON CONFLICT (company_id) WHERE removed_at IS NULL DO NOTHING RETURNING id INTO v_id;
+ IF v_id IS NULL THEN RAISE EXCEPTION 'ediel_test_company_already_marked' USING ERRCODE='23505'; END IF;
+ RETURN v_id;
+END $$;
+CREATE FUNCTION public.ediel_unmark_test_company_v1(p_actor_user_id uuid,p_company_id uuid,p_mark_id uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+BEGIN
+ IF gridex_ediel_readiness.actor_is_super_admin_v1(p_actor_user_id) IS NOT TRUE THEN RAISE EXCEPTION 'ediel_test_company_requires_super_admin' USING ERRCODE='42501'; END IF;
+ UPDATE gridex_ediel_readiness.company_test_marks m SET removed_by=p_actor_user_id,removed_at=clock_timestamp() WHERE m.id=p_mark_id AND m.company_id=p_company_id AND m.removed_at IS NULL;
+ IF NOT FOUND THEN RAISE EXCEPTION 'ediel_test_company_mark_missing' USING ERRCODE='P0002'; END IF;
+END $$;
+-- Underlag till vyn där spärren slås på: alla markeringar, även avslutade, och de bolag som går att markera.
+CREATE FUNCTION public.ediel_test_companies_v1(p_actor_user_id uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+BEGIN
+ IF NOT coalesce(public.canonical_actor_is_platform_admin(p_actor_user_id),false) THEN RAISE EXCEPTION 'ediel_new_business_gate_forbidden' USING ERRCODE='42501'; END IF;
+ RETURN jsonb_build_object('mayMark',gridex_ediel_readiness.actor_is_super_admin_v1(p_actor_user_id),
+  'marks',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',m.id,'companyId',m.company_id,'companyName',c.name,'reason',m.reason,'markedAt',m.marked_at,'removedAt',m.removed_at,
+    'markedByName',(SELECT coalesce(nullif(btrim(u.full_name),''),u.email) FROM public.user_profiles u WHERE u.id=m.marked_by),
+    'removedByName',(SELECT coalesce(nullif(btrim(u.full_name),''),u.email) FROM public.user_profiles u WHERE u.id=m.removed_by),
+    'exempt',m.removed_at IS NULL AND gridex_ediel_readiness.company_is_test_v1(m.company_id)) ORDER BY c.name,m.marked_at DESC),'[]')
+   FROM gridex_ediel_readiness.company_test_marks m JOIN public.companies c ON c.id=m.company_id),
+  'candidates',(SELECT coalesce(jsonb_agg(jsonb_build_object('companyId',c.id,'companyName',c.name) ORDER BY c.name),'[]') FROM public.companies c
+   WHERE NOT EXISTS(SELECT FROM gridex_ediel_readiness.company_test_marks m WHERE m.company_id=c.id AND m.removed_at IS NULL) AND NOT gridex_ediel_readiness.company_has_production_trace_v1(c.id)));
+END $$;
 
 -- Skälet att vänta, eller null när åtgärden får göras. Null också för testmiljön och för fakturatestets kunder.
 CREATE FUNCTION gridex_ediel_readiness.new_business_hold_v1(p_company_id uuid, p_customer_id uuid, p_action text) RETURNS jsonb
@@ -492,10 +560,10 @@ DECLARE f regprocedure;
 BEGIN
  FOR f IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='gridex_ediel_readiness' AND p.proname IN ('new_business_hold_v1','raise_new_business_hold_v1','contract_fingerprint_v1',
    'show_waiting_new_business_v1','save_waiting_new_business_v1','guard_contract_signing_v1','guard_company_termination_v1','close_waiting_for_contract_v1','close_waiting_for_termination_v1','import_waits_v1',
-   'company_is_test_v1','move_waiting_with_contract_v1','contract_waits_v1','guard_customer_ending_v1') LOOP
+   'company_is_test_v1','company_has_production_trace_v1','keep_test_mark_history_v1','move_waiting_with_contract_v1','contract_waits_v1','guard_customer_ending_v1') LOOP
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role',f);
  END LOOP;
- FOR f IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND (p.proname IN ('gridex_new_business_wait_v1','gridex_save_waiting_continuation_v1','gridex_finish_waiting_continuation_v1',
+ FOR f IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND (p.proname IN ('ediel_mark_test_company_v1','ediel_unmark_test_company_v1','ediel_test_companies_v1','gridex_new_business_wait_v1','gridex_save_waiting_continuation_v1','gridex_finish_waiting_continuation_v1',
    'gridex_claim_waiting_new_business_v1','gridex_release_waiting_new_business_v1','gridex_record_supplier_termination_withdrawal_v3','gridex_finalize_customer_contract_signature_v2',
    'gridex_end_customer_on_request_v1','gridex_register_customer_lifecycle_decision_v1')
    OR p.proname='gridex_finalize_website_contract_signature' AND p.pronargs=12) LOOP

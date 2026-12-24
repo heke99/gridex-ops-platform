@@ -5,8 +5,8 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { applyForwardMigration } from './helpers/forwardMigration'
-import { CLIENT_A, CLIENT_B, GRIDEX, OUTSIDER, PLATFORM_ADMIN, approveFully, begin, createNewBusinessDatabase, decideMessage, message, refusal, rollback, seed, setGate, uid } from './helpers/newBusinessGateDatabase'
-import { DEFAULT_ROWS, PRODUCTION_TRACES, actorRole, actorSettings } from './helpers/newBusinessCompanyKinds'
+import { APPROVER, CLIENT_A, CLIENT_B, GRIDEX, OUTSIDER, PLATFORM_ADMIN, approveFully, begin, createNewBusinessDatabase, decideMessage, message, refusal, rollback, seed, setGate, uid } from './helpers/newBusinessGateDatabase'
+import { DEFAULT_ROWS, PRODUCTION_TRACES, UNMARKED, actorRole, actorSettings, testMark } from './helpers/newBusinessCompanyKinds'
 
 let db: PGlite
 const LIST = 'gridex_ediel_readiness.new_business_companies_v1()'
@@ -14,17 +14,15 @@ const role = actorRole
 const test = (id: string) => actorSettings(id, 'test')
 /** Namn, stoppas bolaget, och vad som skiljer det från ett bolag utan några uppgifter. */
 const CASES: Array<[string, boolean, (id: string) => string]> = [
-  ['inga Ediel-uppgifter alls', true, () => 'select 1'],
-  ['bara en testroll', true, id => role(id, 'electricity_supplier', 'null', 'test')],
-  ['testinställning utan Ediel-id', true, id => actorSettings(id, 'test').replaceAll(`'99${id.slice(-3)}'`, `' '`)],
-  ...PRODUCTION_TRACES.map(([name, sql]): [string, boolean, (id: string) => string] => [`testuppgifter och ${name}`, true, id => `${test(id)}; ${sql(id)}`]),
+  ...UNMARKED.map(([name, sql]): [string, boolean, (id: string) => string] => [`utan markering: ${name}`, true, sql]),
+  ...PRODUCTION_TRACES.map(([name, sql]): [string, boolean, (id: string) => string] => [`markerat, och ${name}`, true, id => `${testMark(id)}; ${sql(id)}`]),
   ['gällande roll, bolaget är pausat', true, id => `${role(id)}; update companies set status='paused' where id='${id}'`],
   ['gällande roll, bolaget är arkiverat', true, id => `${role(id)}; update companies set status='archived',is_active=false,archived_at=now() where id='${id}'`],
   ['bara energitjänst', true, id => role(id, 'energy_service_company')],
   ['okänd roll', true, id => role(id, 'balance_responsible')],
-  ['testbolag', false, test],
-  ['testbolag i registret över aktörer', false, id => `insert into tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value) values('${id}','test','${uid(900)}','EdielId','99${id.slice(-3)}')`],
-  ...DEFAULT_ROWS.map(([name, sql]): [string, boolean, (id: string) => string] => [`testbolag med ${name}`, false, id => `${test(id)}; ${sql(id)}`]),
+  ['borttagen markering', true, id => `${testMark(id)}; update gridex_ediel_readiness.company_test_marks set removed_by='${APPROVER}',removed_at=now() where company_id='${id}'`],
+  ['markerat testbolag', false, id => `${test(id)}; ${testMark(id)}`],
+  ...DEFAULT_ROWS.map(([name, sql]): [string, boolean, (id: string) => string] => [`markerat testbolag med ${name}`, false, id => `${testMark(id)}; ${sql(id)}`]),
 ]
 const ids = CASES.map((_, n) => uid(800 + n))
 const idOf = (name: string) => ids[CASES.findIndex(([x]) => x === name)]

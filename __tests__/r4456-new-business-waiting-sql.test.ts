@@ -5,9 +5,9 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { applyForwardMigration } from './helpers/forwardMigration'
-import { CLIENT_A, CLIENT_B, GRIDEX, REGISTRAR, approveFully, begin, createNewBusinessDatabase, refusal, rollback, seed, setGate, uid } from './helpers/newBusinessGateDatabase'
+import { APPROVER, CLIENT_A, CLIENT_B, GRIDEX, OUTSIDER, PLATFORM_ADMIN, REGISTRAR, approveFully, begin, createNewBusinessDatabase, refusal, rollback, seed, setGate, uid } from './helpers/newBusinessGateDatabase'
 import { importAgreement, prepareSigning, seedSignable, signOnline, signWebsite, tokenHash, terminate as endBySupplier, type Signable } from './helpers/signableContractFixture'
-import { DEFAULT_ROWS, PRODUCTION_TRACES } from './helpers/newBusinessCompanyKinds'
+import { DEFAULT_ROWS, PRODUCTION_TRACES, UNMARKED, actorSettings, testMark } from './helpers/newBusinessCompanyKinds'
 import { withdrawalLastDay, withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
 
 let db: PGlite
@@ -27,7 +27,7 @@ beforeAll(async () => {
   db = await createNewBusinessDatabase()
   await applyForwardMigration(db, '20270101100000_new_business_waits_for_actor_test')
   await seed(db, `insert into companies(id,name,status,is_active,lifecycle_status) values ('${TEST_COMPANY}','Testmiljö','active',true,'active');
-    insert into ediel_actor_settings(company_id,actor_name,actor_ediel_id,ediel_id,environment) values('${TEST_COMPANY}','Testmiljö','99001','99001','test')`)
+    ${testMark(TEST_COMPANY)}`)
   await prepareSigning(db)
   a = await seedSignable(db, 1000, CLIENT_A)
   b = await seedSignable(db, 2000, CLIENT_B)
@@ -112,8 +112,8 @@ describe('spärren på utan godkänt aktörstest', () => {
     expect(await value('select gridex_ediel_readiness.new_business_hold_v1($1,$2,$3) is not null as value', [CLIENT_A, a.customer, 'contract_sign'])).toBe(true)
   })
   it.each([
-    ['inga Ediel-uppgifter alls', `delete from ediel_actor_settings where company_id='${TEST_COMPANY}'`],
-    ...PRODUCTION_TRACES.map(([name, sql]) => [name, sql(TEST_COMPANY)]),
+    ...UNMARKED.map(([name, sql]) => [`utan markering: ${name}`, `delete from gridex_ediel_readiness.company_test_marks; ${sql(TEST_COMPANY)}`]),
+    ...PRODUCTION_TRACES.map(([name, sql]) => [`markerat, och ${name}`, sql(TEST_COMPANY)]),
   ])('%s är inte testmiljö: avtalet väntar, som i bedömningen 1.1', async (_name, sql) => {
     await seed(db, sql)
     expect(await value(`select public.company_new_business_decision_v1($1,'supplier','contract_sign')->'proceed' as value`, [TEST_COMPANY])).toBe(false)
@@ -123,6 +123,52 @@ describe('spärren på utan godkänt aktörstest', () => {
   it('rader som finns utan att någon har börjat med produktion gör inte testbolaget skarpt', async () => {
     for (const [, sql] of DEFAULT_ROWS) await seed(db, sql(TEST_COMPANY))
     expect((await signOnline(db, unproven)).waiting).toBeUndefined()
+  })
+  it('bara en superadmin markerar och avmarkerar, bara utan spår av produktion, och historiken går inte att ändra', async () => {
+    const mark = (by: string, company = TEST_COMPANY, reason = 'Används för prov') => value<string>('select public.ediel_mark_test_company_v1($1,$2,$3) as value', [by, company, reason])
+    const unmark = (by: string, id: string, company = TEST_COMPANY) => value('select public.ediel_unmark_test_company_v1($1,$2,$3) as value', [by, company, id])
+    const overview = (by: string) => value<{ mayMark: boolean; marks: Array<Record<string, unknown>>; candidates: Array<{ companyId: string }> }>('select public.ediel_test_companies_v1($1) as value', [by])
+    const why = async (run: () => Promise<unknown>) => (await refusal(db, run))?.message
+    await seed(db, 'delete from gridex_ediel_readiness.company_test_marks')
+    for (const by of [PLATFORM_ADMIN, OUTSIDER, uid(999)]) expect(await why(() => mark(by))).toBe('ediel_test_company_requires_super_admin')
+    expect(await why(() => mark(APPROVER, TEST_COMPANY, '  kort '))).toBe('ediel_test_company_reason_required')
+    expect(await why(() => mark(APPROVER, uid(998)))).toBe('ediel_test_company_missing')
+    expect((await signOnline(db, unproven)).waiting).toBe(true)
+    const id = await mark(APPROVER)
+    expect(await value('select gridex_ediel_readiness.new_business_hold_v1($1,null,$2) is null as value', [TEST_COMPANY, 'contract_sign'])).toBe(true)
+    expect(await why(() => mark(APPROVER))).toBe('ediel_test_company_already_marked')
+    expect(await why(() => mark(APPROVER, CLIENT_A))).toBe('ediel_test_company_has_production')
+    expect((await overview(PLATFORM_ADMIN)).mayMark).toBe(false)
+    expect(await why(() => overview(OUTSIDER))).toBe('ediel_new_business_gate_forbidden')
+    // Bolaget får ett skarpt id: markeringen finns kvar men gäller inte.
+    await seed(db, actorSettings(TEST_COMPANY, 'production'))
+    expect((await signOnline(db, unproven)).waiting).toBe(true)
+    expect((await overview(APPROVER)).marks).toMatchObject([{ id, companyId: TEST_COMPANY, reason: 'Används för prov', markedByName: 'Person tva', removedAt: null, exempt: false }])
+    await seed(db, `delete from ediel_actor_settings where company_id='${TEST_COMPANY}'`)
+    expect(await why(() => unmark(PLATFORM_ADMIN, id))).toBe('ediel_test_company_requires_super_admin')
+    expect(await why(() => unmark(APPROVER, id, CLIENT_A))).toBe('ediel_test_company_mark_missing')
+    await unmark(REGISTRAR, id)
+    expect(await why(() => unmark(REGISTRAR, id))).toBe('ediel_test_company_mark_missing')
+    expect((await signOnline(db, unproven)).waiting).toBe(true)
+    const after = await overview(APPROVER)
+    expect(after.marks).toMatchObject([{ id, markedByName: 'Person tva', removedByName: 'Person ett', removedAt: expect.any(String), exempt: false }])
+    expect(after.candidates.map(company => company.companyId)).toEqual([TEST_COMPANY])
+    const again = await mark(APPROVER)
+    for (const change of [`reason='något annat'`, 'removed_at=null,removed_by=null', `marked_by='${uid(999)}'`]) {
+      expect(await why(() => db.query(`update gridex_ediel_readiness.company_test_marks set ${change} where id='${id}'`))).toBe('ediel_test_company_history_locked')
+    }
+    expect(again).not.toBe(id)
+    expect((await overview(APPROVER)).marks).toHaveLength(2)
+  })
+  it('markeringarna går bara att nå genom funktionerna', async () => {
+    const table = 'gridex_ediel_readiness.company_test_marks'
+    expect((await db.query('select relrowsecurity as on,relforcerowsecurity as forced from pg_class where oid=$1::regclass', [table])).rows).toEqual([{ on: true, forced: true }])
+    for (const name of ['anon', 'authenticated', 'service_role']) {
+      expect(await value(`select has_table_privilege($1,$2,'select,insert,update,delete') as value`, [name, table])).toBe(false)
+      for (const f of ['ediel_mark_test_company_v1(uuid,uuid,text)', 'ediel_unmark_test_company_v1(uuid,uuid,uuid)', 'ediel_test_companies_v1(uuid)']) {
+        expect(await value(`select has_function_privilege($1,$2,'execute') as value`, [name, `public.${f}`]), `${name} ${f}`).toBe(name === 'service_role')
+      }
+    }
   })
   it('ett godkänt test för en annan roll räcker inte, och ett annat bolags test räcker inte', async () => {
     await approveFully(db, [CLIENT_B])
