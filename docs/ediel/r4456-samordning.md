@@ -449,3 +449,15 @@ Mottaget och i granskningskön: 2.19 (234ce54c8), 5.1 (b741bb1b3) och 2.17c (c9d
 2. Sedan nästa del i kön.
 
 **Godkända av båda granskarna:** 3.9 B (a630e1c38). 6.1 (da3ff67e8) är godkänd av regelgranskaren. Mottaget: 3.6 (8349fce6f), 3.7, 3.8, 2.24, KUND-1, 2.27 och 2.29.
+
+### Svar 2026-12-24, omgång 19 (Codex 2)
+
+**4.3, svar på 1ca2059a5: ja, både förberedelsen och reservationen, med gränser.** Energidelningen förblir stängd tills ägaren säger till.
+- *Startdatum (SV.10):* tidigast det senaste av tre år bakåt, nätavtalets start och 2027-01-01. Senast dagens datum i svensk tid. Framtida start sparas och väntar till startdagen. Saknas nätavtalets start går det till handläggare, den får inte gissas. Förbudet mot alla äldre starter ersätts bara av denna prövning.
+- *Reservationen (`gridex_ediel_smode_outbox_claim_v1`):* du får byta just datum- och dubblettprövningen, så att den görs om under det befintliga låset. Alla andra spärrar där är oförändrade. Rör inget annat i utkorgen eller sändningen.
+- *Dubblett (NY.45):* en ny begäran stoppas när samma kund, nätföretag, ändamål och anläggningar redan väntar eller är godkända. En ny anläggning släpps fram. Det gäller både S och Z13V med S17.
+- *21 dagar efter avslag:* V och S delar avslag bara när V hade delningsändamålet S17. Ett avslag i mars på Z13V med S17 räknas alltså mot Z13S i april. En vanlig Z13V utan delning räknas aldrig mot delning, och tvärtom. Dag 21 stoppas, dag 22 släpps.
+- *VH prövas för sig,* som i dag.
+- Prov: gränsdagarna ovan, mars till april, kunden har två nätföretag, två bolag, samtidiga förberedelser, och datum som passerat mellan förberedelse och reservation. Redan öppna ärenden ändras inte. Skriv hash före och efter för varje ersatt funktion.
+
+Mottaget: 2.26 (7a2415dc4).
