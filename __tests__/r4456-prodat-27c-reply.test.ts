@@ -1,0 +1,194 @@
+// r4456: VD-02, J10, J11, SV.02, F11
+// ediel-rule: PRODAT-VERSION-SAND
+import type { PGlite } from '@electric-sql/pglite'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { observeAssignedProdatHeaderNegativeField } from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
+import { buildAckDraftForSource } from '@/lib/ediel/ack'
+import { readProdatCommonHeaderRejectionEvidence } from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
+import { observeReceivedProdatHeaderRejection } from '@/lib/ediel/prodat/receivedProdatHeaderRejection'
+import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { applyForwardMigration, topLevelStatements } from './helpers/forwardMigration'
+import { readMigration } from './helpers/canonicalPgliteSchema'
+import { ruleEditionBlock } from './helpers/smodeDb'
+import { addProductionConstraints } from './helpers/r443ProductionForm'
+
+const io = vi.hoisted(() => ({ rpc: vi.fn() }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: io }))
+vi.mock('@/lib/ediel/services/authorization', () => ({ assertEdielTenantActor: vi.fn() }))
+let db: PGlite
+const march = '2027-03-31T21:59:59.999Z', april = '2027-03-31T22:00:00Z'
+const id = (n: number) => '00420000-0000-4000-8000-' + String(n).padStart(12, '0')
+const actors = ['91101', '91102', '21660']
+const point = '735999000000000001'
+const value = async (sql: string, args: unknown[] = []) => (await db.query<{ v: unknown }>('select ' + sql + ' v', args)).rows[0].v
+
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(march) })
+  db = await createFullCanonicalDatabase()
+  await db.exec(ruleEditionBlock(readMigration('20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql')))
+  await applyForwardMigration(db, '20270103400000_ediel_z03h_bilateral_agreement')
+  await applyForwardMigration(db, '20270120500000_prodat_ack_editions')
+  await applyForwardMigration(db, '20270120519000_prodat_negative_reply_edition')
+  // Load the registered header, correction and process projections from the public migrations.
+  for (const [file, name] of [
+    ['20260930205320_ediel_prodat_common_header_rejection_authority', 'gridex_ediel_common_header.source_editions'],
+    ['20261010102349_ediel_assigned_prodat_header_negative_birth', 'gridex_ediel_header_negative_birth.guide_extensions'],
+    ['20260930173632_ediel_immutable_source_legal_context', 'gridex_ediel_readiness.source_editions'],
+  ]) {
+    const rows = topLevelStatements(readMigration(file + '.sql')).filter(s => s.startsWith('INSERT INTO ' + name))
+    expect(rows).toHaveLength(1)
+    await db.exec(rows[0])
+  }
+  await db.exec(addProductionConstraints())
+  // Seed the already received originals, without invoking intake or transport.
+  await db.exec(`set session_replication_role=replica;
+    insert into public.ediel_rule_packs(market,family,guide_version,guide_revision,unh_association_code,valid_from,status,source_document,source_hash)
+    values('electricity','PRODAT','26.A','3','E2SE6A','2026-04-01','active','synthetic',repeat('a',64))`)
+  for (const [i, legal] of actors.entries()) {
+    await db.query("insert into public.tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) values($1,'test',$2,'EdielId',$3,'2026-01-01')", [id(i), id(10+i), legal])
+    await db.query("insert into public.tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from) values($1,'test',$2,'electricity_supplier','2026-01-01')", [id(i), id(10+i)])
+    await db.query("insert into public.tenant_ediel_profiles(company_id,environment,is_enabled,valid_from) values($1,'test',true,'2026-01-01')", [id(i)])
+  }
+  await db.exec('set session_replication_role=origin')
+}, 180000)
+afterAll(async () => { vi.useRealTimers(); await db?.close() })
+
+async function original(i: number, field: string, received = march) {
+  const source = id(1000 + i*1000 + Number(field)), company = id(i), actor = id(10+i)
+  const app = field === '311' ? null : '23-DDQ-PRODAT'
+  const code = field === '202' ? 'PRODAT_UNKNOWN' : 'Z04'
+  const parts = [
+    `UNB+UNOC:3+99001:14+21660:14+270331:1200+I++${app ?? ''}++++1`,
+    'UNH+T1+PRODAT:D:97A:UN:E2SE6A', `BGM+${field === '202' ? '' : code}+TESTDOC+9+AB`,
+    'DTM+137:202703311200:203', 'DTM+ZZZ:1:805', 'NAD+FR+99001:160:SVK+++++++SE', `NAD+DO+${actors[i]}:160:SVK+++++++SE`,
+    'LIN+1++' + point + ':::9', ...(field === '223' ? [] : ['CCI++Z13','CAV+Z25']), 'RFF+LI:OWN',
+  ]
+  if (received === april) {
+    parts[0] = parts[0].replace('270331:1200','270401:0000')
+    parts[1] = parts[1].replace('E2SE6A','E2SE7A')
+  }
+  const raw = [...parts, 'UNT+' + parts.length + '+T1', 'UNZ+1+I', ''].join("'")
+  await db.exec('set local session_replication_role=replica')
+  await db.query(`insert into public.ediel_messages(id,company_id,resolved_company_id,created_by,inbound_email_message_id,mailbox_message_id,
+    environment,direction,message_standard,message_family,message_code,status,raw_payload,message_received_at,
+    application_reference,interchange_reference,sender_ediel_id,receiver_ediel_id,message_version)
+    values($1,$2,$2,$3,$4,$4::uuid::text,'test','inbound','edifact','PRODAT',$5,'validation_failed',$6,$7,$8,'I','99001','21660',$9)`,
+  [source, company, actor, id(4000+i), code, raw, received, app, received===april?'E2SE7A':'E2SE6A'])
+  await db.query(`insert into gridex_ediel_header_negative_birth.receipts
+    select m.id,company_id,environment,created_by,inbound_email_message_id,gen_random_uuid(),encode(sha256(convert_to(raw_payload,'UTF8')),'hex'),
+      message_received_at,message_received_at,txid_current(),'consumed',
+      jsonb_build_object('messageCode',message_code,'applicationReference',application_reference,'interchangeReference',interchange_reference,
+        'senderEdielId',sender_ediel_id,'receiverEdielId',receiver_ediel_id),
+      gridex_ediel_header_negative_birth.family_basis_v1(company_id,environment,raw_payload,message_received_at,message_received_at,
+        gridex_ediel_header_negative_birth.classify_v1(raw_payload)) || jsonb_build_object('sourceMessageId',id,'assignedNegativeBirthReceiptId',id)
+    from public.ediel_messages m where id=$1`, [source])
+  await db.query(`insert into gridex_ediel_technical_ack.sources(source_message_id,company_id,environment,payload_sha256,observed_at,source_received_at,status,evidence)
+    select source_message_id,company_id,environment,payload_sha256,observed_at,source_received_at,'ready','{}'
+    from gridex_ediel_header_negative_birth.receipts where source_message_id=$1`, [source])
+  await db.exec('set local session_replication_role=origin')
+  const result = await db.query<{ data: {evidence: Record<string, unknown>} }>(`select jsonb_build_object('version',1,'sourceMessage',to_jsonb(m),
+    'evidence',gridex_ediel_header_negative_birth.evidence_v1(m)||jsonb_build_object('syntaxAssessmentId',$1::uuid)) data
+    from public.ediel_messages m where id=$1`, [source])
+  const data = result.rows[0].data
+  expect(data.evidence).toMatchObject({ negativeField: {fieldCode:field}, familyEdition: {version:'26.A:r3'} })
+  io.rpc.mockResolvedValueOnce({ data, error: null })
+  const { sourceMessage, evidence } = await readProdatCommonHeaderRejectionEvidence({companyId:company, environment:'test',
+    sourceMessageId:source, actorUserId:actor, expectedRawPayload:raw})
+  const draft = () => buildAckDraftForSource({sourceMessage, ackFamily:'APERAK', outcome:'negative',
+    applicationErrors:observeReceivedProdatHeaderRejection(raw), ...(field==='311'?{prodatCommonHeaderRejectionEvidence:evidence}:{})}).rawPayload!
+  const message = (reply:string) => ({company_id:company, environment:'test', direction:'outbound', message_family:'APERAK',
+    message_code:'APERAK', related_message_id:source, raw_payload:reply})
+  const check = (reply:string, overrides = {}) => db.query(`select gridex_ediel_common_header.assert_ack_v1(
+    jsonb_populate_record(null::public.ediel_messages,$1),$2)`, [{...message(reply),...overrides}, evidence])
+  return {draft, check, source, raw, message, evidence}
+}
+
+it.each(['202','311','223'])('keeps the original and validates a new reply on both sides of midnight for %s', async field => {
+  await db.exec('begin')
+  try {
+    for (const i of actors.keys()) {
+      vi.setSystemTime(new Date(march))
+      const {draft,check,source,raw} = await original(i,field)
+      const pending = draft()
+      expect(pending).toContain('APERAK:D:96A:UN:E2SE6A')
+      await check(pending)
+      await db.exec('savepoint early')
+      await expect(check(pending.replace('E2SE6A','E2SE7A').replace('270331:2359','270401:0000'))).rejects.toThrow('assigned_prodat_negative_ack_scope_required')
+      await db.exec('rollback to early')
+      vi.setSystemTime(new Date(april))
+      const current = draft()
+      expect(current).toContain('APERAK:D:96A:UN:E2SE7A')
+      await check(current)
+      expect(await value('(select raw_payload from public.ediel_messages where id=$1)',[source])).toBe(raw)
+      for (const [text, overrides] of [[pending,{}],[pending,{message_sent_at:march}],[current.replace('E2SE7A','E2SE6A'),{}],
+        [current.replace('E2SE7A','OTHER'),{}],[current,{company_id:id((i+1)%3)}],[current,{environment:'production'}]] as const) {
+        await db.exec('savepoint bad')
+        await expect(check(text,overrides)).rejects.toThrow()
+        await db.exec('rollback to bad')
+      }
+    }
+  } finally { await db.exec('rollback') }
+}, 30000)
+
+it.each(['202','311','223'])('preserves a recorded March decision for %s without allowing a second one', async field => {
+  await db.exec('begin')
+  try {
+    vi.setSystemTime(new Date(march))
+    const {draft, check, message, source, evidence} = await original(0,field)
+    const raw = draft(), witness = id(6000), ack = id(6001)
+    const snapshot = { prodatCommonHeaderNegativeWitnessId:witness }
+    const reserve = (reply:string, key:string) => db.query(`select gridex_ediel_ack_guide.require_prodat_scope_v1(
+      jsonb_populate_record(null::public.ediel_messages,$1))`, [{...message(reply), id:key, execution_context_snapshot:snapshot}])
+    await db.exec('set local session_replication_role=replica')
+    await db.query(`insert into public.ediel_messages(id,company_id,environment,direction,message_family,message_code,status,raw_payload,
+      related_message_id,execution_context_snapshot) values($1,$2,'test','outbound','APERAK','APERAK','draft',$3,$4,$5)`,
+    [ack,id(0),raw,source,snapshot])
+    await db.query(`insert into gridex_ediel_common_header.negative_witnesses
+      values($1,$2,'test',$3,$4,encode(sha256(convert_to($5,'UTF8')),'hex'),$6)`,[witness,id(0),source,id(10),raw,evidence])
+    await db.query(`insert into gridex_ediel_common_header.negative_consumptions
+      select id,$1,company_id,environment,payload_sha256 from gridex_ediel_common_header.negative_witnesses where id=$2`, [ack,witness])
+    await db.exec('set local session_replication_role=origin')
+    await reserve(raw,ack)
+    vi.setSystemTime(new Date(april))
+    await db.exec('savepoint expired')
+    await expect(reserve(raw,ack)).rejects.toThrow('outbound_dispatch_prodat_edition_expired')
+    await db.exec('rollback to expired')
+    await expect(check(raw,{id:ack,message_sent_at:march})).rejects.toThrow('assigned_prodat_negative_ack_scope_required')
+    await db.exec('rollback to expired')
+    await expect(reserve(draft(),id(6002))).rejects.toThrow(field==='311'
+      ? 'assigned_prodat_negative_ack_scope_required' : 'ediel_prodat_ack_scope_already_fixed')
+    await db.exec('rollback to expired')
+    // An already sent immutable original must still be readable after midnight.
+    await db.exec('set local session_replication_role=replica')
+    await db.query("update public.ediel_messages set message_sent_at=$2,status='sent' where id=$1 and company_id=$3",[ack,march,id(0)])
+    await db.exec('set local session_replication_role=origin')
+    await check(raw,{id:ack})
+    await db.query('select gridex_ediel_ack_replay.require_readonly_prodat_ledger_v2(m) from public.ediel_messages m where id=$1',[ack])
+    await db.exec('savepoint fixed')
+    await expect(reserve(draft(),id(6002))).rejects.toThrow('ediel_prodat_ack_scope_already_fixed')
+    await db.exec('rollback to fixed')
+    expect(await value('(select ack_message_id from gridex_ediel_ack_guide.outbound_prodat_scopes where source_message_id=$1)',[source])).toBe(ack)
+  } finally { await db.exec('rollback') }
+}, 30000)
+
+it.each(['202','311','223'])('also answers an April original for %s and keeps the original object references', async field => {
+  await db.exec('begin')
+  try {
+    vi.setSystemTime(new Date(april))
+    const {draft,check,raw:source} = await original(1,field,april)
+    expect(observeAssignedProdatHeaderNegativeField(source.replace('270401:0000','270331:2359'))).toBeNull()
+    expect(observeAssignedProdatHeaderNegativeField(source.replace('E2SE7A','UNKNOWN'))).toBeNull()
+    const previous = source.replace('E2SE7A','E2SE6A')
+    expect(observeAssignedProdatHeaderNegativeField(previous.replace('270401:0000','270414:2359'))).toBe(field)
+    // The intake observer also sees the previous version in log mode.
+    // The database decides whether there is an admissible source.
+    const classify = (day:string) => value('gridex_ediel_header_negative_birth.classify_v1($1)',[previous.replace('270401:0000',day)])
+    expect(await classify('270414:2359')).toMatchObject({fieldCode:field})
+    expect(await classify('270415:0000')).toBeNull()
+    const raw = draft()
+    expect(raw).toContain('APERAK:D:96A:UN:E2SE7A')
+    await check(raw)
+    const changed = field === '223' ? raw.replace('RFF+LI:OWN','RFF+LI:OTHER') : raw.replace('RFF+ACW:TESTDOC','RFF+ACW:OTHER')
+    await expect(check(changed)).rejects.toThrow('assigned_prodat_negative_ack_scope_required')
+  } finally { await db.exec('rollback') }
+}, 30000)
