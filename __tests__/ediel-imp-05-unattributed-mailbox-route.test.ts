@@ -18,6 +18,7 @@ const wire = ownerSource().raw_payload!.replace('NAD+DO+54321:160:SVK', 'NAD+DO+
 const hash = createHash('sha256').update(wire).digest('hex')
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const profileValidity = readFileSync('supabase/migrations/20261218000100_ediel_ack_profile_validity.sql', 'utf8')
+const replyRoutes = readFileSync('supabase/migrations/20270102213000_ediel_reply_routes_from_registry.sql', 'utf8')
 const intake = readFileSync('supabase/migrations/20261005043923_ediel_unattributed_technical_intake.sql', 'utf8')
 const forward = readFileSync('supabase/migrations/20261005130401_ediel_imp05_original_mailbox_return_route.sql', 'utf8')
 const headerNegativeForward = readFileSync('supabase/migrations/20261010102349_ediel_assigned_prodat_header_negative_birth.sql', 'utf8')
@@ -62,6 +63,13 @@ async function installForward() {
   expect(createHash('sha256').update(predecessor).digest('hex')).toBe(previous)
   const capturedUpgrade = schema.includes('CREATE TRIGGER ediel_outbox_reply_profile_admission ')
   if (capturedUpgrade) await db.exec(profileValidity)
+  // 1.16f moves the selector once more. Replay its private helpers and its own
+  // guarded upgrade, limited to the selector, the only target in this fixture.
+  const capturedReplyRoutes = capturedUpgrade && schema.includes('CREATE FUNCTION gridex_ediel_technical_ack.reply_reference_matches_v1(')
+  if (capturedReplyRoutes) {
+    expect(createHash('sha256').update(await readSelector()).digest('hex')).toBe('82b1477014b1a01c476f132f44765d611b15bf616c0ea1f0dec304c9857616d2')
+    await installReplyRoutes()
+  }
   // The modeled predecessor must migrate to the actual captured current body.
   // A stale snapshot or a different production correction fails this binding.
   for (const [name, identity] of forwardFunctions) {
@@ -72,7 +80,20 @@ async function installForward() {
     expect(actual).toBe(body)
   }
   if (!capturedUpgrade) await db.exec(profileValidity)
-  expect(createHash('sha256').update(await readSelector()).digest('hex')).toBe('82b1477014b1a01c476f132f44765d611b15bf616c0ea1f0dec304c9857616d2')
+  expect(createHash('sha256').update(await readSelector()).digest('hex')).toBe(capturedReplyRoutes
+    ? '654649931541896cf86ef8409c97a3b8a10ff1164fea90642fd2ef1cd3f51820' : '82b1477014b1a01c476f132f44765d611b15bf616c0ea1f0dec304c9857616d2')
+}
+async function installReplyRoutes() {
+  const helpersStart = replyRoutes.indexOf('CREATE FUNCTION gridex_ediel_technical_ack.reply_family_v1(')
+  const upgradeStart = replyRoutes.indexOf('DO $migration$')
+  const upgradeEnd = replyRoutes.indexOf('END $migration$;', upgradeStart)
+  if (helpersStart < 0 || upgradeStart < helpersStart || upgradeEnd < 0) throw Error('Missing actual reply route upgrade')
+  await db.exec(definition('TABLE', 'public.platform_actor_routes ('))
+  await db.exec(replyRoutes.slice(helpersStart, upgradeStart))
+  const targets = ') v(signature,fingerprint) LOOP'
+  const upgrade = replyRoutes.slice(upgradeStart, upgradeEnd + 'END $migration$;'.length)
+  expect(upgrade.split(targets)).toHaveLength(2)
+  await db.exec(upgrade.replace(targets, () => ") v(signature,fingerprint) WHERE v.signature LIKE '%.select_configured_reply_route_v2(%' LOOP"))
 }
 async function rows(table: string) { return (await db.query<Row>(`select * from ${table}`)).rows }
 async function service<T>(work: () => Promise<T>) {
