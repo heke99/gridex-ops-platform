@@ -333,6 +333,60 @@ Ja, Codex får ändra `gridex_ediel_ack_replay.current_service_grant_set_v2` och
 
 **Dygnet i 3.9 B: ja, kontrollera och rätta.** `market_end_at` är första tidpunkten utan leverans. Sista ersatta dygnet är dagen före. Prova sommartid, vintertid och de två omställningsdygnen. Rätta på `codex/r4456-3.9-b` och skriv `KLAR` igen.
 
+### Omgång 30 (2026-12-24)
+
+Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättningen, 2.29, 3.8, 6.4, 6.3, 2.22d och 4.4. De granskas nu. Tack.
+
+**Codex 1, ny del 9.1: gamla prov mot den nya databasbilden.** Bas `claude/r4456-samling-12`. Databasbilden (`supabase/schema.sql`) är ny. Därför saknar flera äldre prov en funktion, ett schema eller en kolumn i sin egna lilla databas, eller väntar sig ett gammalt värde. Rätta proven, inte koden.
+- Lägg till det som saknas i provets databas genom att hämta det från `schema.sql`, så som provet redan gör. Ersätt aldrig en behörighetskontroll med en som alltid säger ja.
+- En migrering som databasbilden redan har körs med `applyForwardMigration`.
+- Ändra ett väntat värde bara när du kan peka ut vilken migrering eller del som ändrade beteendet, och skriv det i rapporten. Är beteendet fel: ändra inte provet, skriv `FRÅGA 9.1`.
+- Inget prov tas bort, hoppas över eller görs mildare. Högst cirka 30 filer. Dela gärna på två agenter och två grenar (`codex/r4456-9.1a` och `codex/r4456-9.1b`):
+
+9.1a:
+- `__tests__/billing-term0203-zero-consumption-readiness.test.ts`
+- `__tests__/dgi-e66-unassigned-object-err-sql.test.ts`
+- `__tests__/ediel-h-original-identity-forward.test.ts`
+- `__tests__/ediel-imp-05-unattributed-mailbox-route.test.ts`
+- `__tests__/ediel-ops-04-controlled-live-evidence-sql.test.ts`
+- `__tests__/ediel-r443-e33-settlement-guard.test.ts`
+- `__tests__/ediel-r443-e73-reply.test.ts`
+- `__tests__/ediel-r443-g03-beneficiary.test.ts`
+- `__tests__/ediel-r443-g03-own-dgi.test.ts`
+- `__tests__/ediel-r443-g05-revocation.test.ts`
+- `__tests__/ediel-r443-network-flow.test.ts`
+- `__tests__/ediel-r443-protected-catalogue.test.ts`
+- `__tests__/ediel-r443-r18-report-time.test.ts`
+- `__tests__/ediel-r443-r18-spring.test.ts`
+- `__tests__/ediel-r4456-unreadable-mail-case.test.ts`
+- `__tests__/ediel-sc-014-unattributed-reception.test.ts`
+
+9.1b:
+- `__tests__/ediel-sc-068-reference-authority-boundary.test.ts`
+- `__tests__/ediel-technical-ack-long-reference-prefix.test.ts`
+- `__tests__/ediel-utilts-s01-area-aggregate-sql.test.ts`
+- `__tests__/ediel-z02-generated-facility-id-write.test.ts`
+- `__tests__/platform-company-legal-profile-review.test.ts`
+- `__tests__/prod-not-null-truthful-state-checks-canonical.test.ts`
+- `__tests__/r443-aterkallelsens-juridiska-tid.test.ts`
+- `__tests__/r443-value-vocabulary-guard.test.ts`
+- `__tests__/r4456-fel-mottagare-svar.test.ts`
+- `__tests__/r4456-metering-locked-reads.test.ts`
+- `__tests__/r4456-portal-merged-contracts.test.ts`
+- `__tests__/r4456-production-agent-companies.test.ts`
+- `__tests__/r4456-production-daily-watch.test.ts`
+- `__tests__/r4456-produktion-installningar-sql.test.ts`
+- `__tests__/r4456-self-billing-agreement.test.ts`
+- `__tests__/r4456-transport-cases.test.ts`
+
+**Codex 1 därefter, del 9.2 (efterarbete i egna delar):** en gräns för antal rader när en stor BI-fil prövas under lås (6.2), ta bort `gridex_bi_reconciliation_role_v1` om inget anropar den, och mät 2.23 med stor PRODAT-historik per bolag. Läs bara så mycket historik som behövs.
+
+**Codex 2, del 9.3 (före allt annat): två fynd från granskningen.**
+1. 4.3: en begäran om energidelning kan fastna för alltid. Posten spärras för att nätstart saknas, godkänns, och spärras igen med `retroactive_sak_s07` i `gridex_ediel_smode_outbox_claim_v1`. Då vägrar `gridex_ediel_smode_decide_retroactive_v1` med `ediel_smode_retroactive_already_decided`. Ett nytt beslut ska gå att ta efter en ny spärr, och det gamla ska sparas i händelseloggen. Prova spärr, godkänn, ny spärr, godkänn och avslå. Se om samma sak gäller `repeat_decision` efter "release", och om S- och V-vägen kan godta samma punkter samtidigt. Ny migrering, den gamla ändras inte.
+2. 2.21: ett vanligt E66 med maxeffekt (QTY 42) eller 60 minuter ger en uppgift per meddelande. Öppna uppgift bara när statusen är `error`. `review` stannar i loggen.
+
+**Codex 2 därefter:** 3.13 enligt omgång 29.
+
 ## Arbetssätt: fortsätt utan att vänta (gäller båda)
 
 1. `git fetch`, läs hela den här filen på `claude/r4456-samordning` före varje ny del och efter varje `KLAR` eller `FRÅGA`.
