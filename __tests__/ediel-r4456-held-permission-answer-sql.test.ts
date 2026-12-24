@@ -174,9 +174,9 @@ describe('återtagande (Z15C) som hålls', () => {
 })
 
 describe('avslut (Z15V, Z15VH) som hålls', () => {
-  it.each(['A74', 'A75'])('annan undertyp än tillståndet, status %s: besvaras och larmar', async status => {
+  it.each(['A74', 'A75'])('annan undertyp än tillståndet, status %s: inget svar, men larm', async status => {
     const permission = await openPermission(), [point] = permission.points
-    expect(await held('Z15', permission, [ending(point, { reason: 'S18', endReason: 'B77', status })])).toMatchObject({ reasons: ['z15_mode_or_reason_unqualified'], answered: [point], alarms: ['held_z15_answered'], waiting: [] })
+    expect(await held('Z15', permission, [ending(point, { reason: 'S18', endReason: 'B77', status })])).toMatchObject({ reasons: ['z15_mode_or_reason_unqualified'], answered: [], alarms: [], waiting: [late('permissionType')] })
   })
   it.each<[string, Partial<Own>, string]>([['status', { status: 'A13' }, 'status'], ['orsak', { endReason: 'B99' }, 'endReason'], ['undertyp', { reason: 'Z99' }, 'permissionType']])('en okänd kod för %s: inget svar, men larm', async (_name, own, wrong) => {
     const permission = await openPermission(), [point] = permission.points
@@ -192,7 +192,7 @@ describe('avslut (Z15V, Z15VH) som hålls', () => {
     await seed(`update metering_permissions set status='cancelled' where id=$1`, [permission.id])
     expect(await held('Z15', permission, [ending(point)])).toMatchObject({ reasons: ['permission_current_approved_source_required'], answered: [point], alarms: ['held_z15_answered'] })
     // Där hinner databasen inte jämföra uppgifterna själv, så fel tillstånds-id eller anläggning får inget svar.
-    for (const [own, wrong] of [[ending(point, { permissionId: 'PERM-OTHER' }), 'permissionId'], [ending('735999999900000006', { permissionId: `PERM-${point.slice(-5)}` }), 'meteringPoint']] as const) {
+    for (const [own, wrong] of [[ending(point, { permissionId: 'PERM-OTHER' }), 'permissionId'], [ending(point, { reason: 'S18', endReason: 'B77' }), 'permissionType'], [ending('735999999900000006', { permissionId: `PERM-${point.slice(-5)}` }), 'meteringPoint']] as const) {
       expect(await held('Z15', permission, [own])).toMatchObject({ reasons: ['permission_current_approved_source_required'], answered: [], alarms: [], waiting: [late(wrong)] })
     }
   })
@@ -301,7 +301,7 @@ describe('kvittot', () => {
     const permission = await openPermission()
     await db.exec(`alter table gridex_received_sources.permission_held_answer_receipts add constraint fixture_stop check (first_line_index < 0) not valid`)
     try {
-      expect(await held('Z15', permission, [ending(permission.points[0], { reason: 'S18', endReason: 'B77' })])).toMatchObject({ answered: [], alarms: [], waiting: [late('permissionType')] })
+      expect(await held('Z15', permission, [withdrawal(permission.points[0])])).toMatchObject({ answered: [], alarms: ['z15c_ending_not_matched'], waiting: [late()] })
     } finally { await db.exec('alter table gridex_received_sources.permission_held_answer_receipts drop constraint fixture_stop') }
   })
 })

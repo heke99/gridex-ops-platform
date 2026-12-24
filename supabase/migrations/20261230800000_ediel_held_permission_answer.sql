@@ -57,10 +57,13 @@ BEGIN
     OR (p_own ->> 'status' IN ('A74', 'A75')) IS NOT TRUE THEN RETURN false; END IF;
 
   -- NY.44, R5.15: tillståndet, anläggningen och koderna är kända, men de passar inte ihop med läget.
+  -- En annan typ av tillstånd (S17, S18) än vårt är ingen sådan avvikelse och besvaras inte.
   RETURN p_permission_id IS NOT NULL
-    AND p_reason IN ('permission_current_approved_source_required', 'z15c_status_unqualified', 'z15_mode_or_reason_unqualified',
-      'mixed_z15_modes', 'z15c_original_ending_not_bound', 'z15c_current_own_site_snapshot_unavailable')
-    AND (p_own ->> 'reason' = 'Z24' OR p_own ->> 'reason' IN ('S17', 'S18') AND p_own ->> 'endReason' IN ('B77', 'B78', 'B79', 'B80', 'E37')) IS TRUE
+    AND p_reason IN ('permission_current_approved_source_required', 'z15c_status_unqualified', 'mixed_z15_modes',
+      'z15c_original_ending_not_bound', 'z15c_current_own_site_snapshot_unavailable')
+    AND (p_own ->> 'reason' = 'Z24' OR p_own ->> 'reason' IN ('S17', 'S18') AND p_own ->> 'endReason' IN ('B77', 'B78', 'B79', 'B80', 'E37')
+      AND EXISTS (SELECT FROM public.metering_permissions p WHERE p.company_id = p_message.company_id AND p.id = p_permission_id
+        AND p.metadata #>> '{marketPermission,mode}' = p_own ->> 'reason')) IS TRUE
     AND EXISTS (SELECT FROM public.metering_permission_sites s WHERE s.company_id = p_message.company_id AND s.metering_permission_id = p_permission_id
       AND s.facility_id = p_own ->> 'point' AND s.metadata ->> 'permissionId' = p_own ->> 'permissionId');
 END

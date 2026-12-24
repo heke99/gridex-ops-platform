@@ -640,6 +640,6 @@
     "20261226900000_ediel_rule_review_edition_kept.sql": "17cd9c6816d1ae815d1ec1d7a0cf19b6bcd5c3a5320a413ab562c721218416b3",
     "20261226200000_ediel_z15c_keep_closed_permission.sql": "91451b5cb4d7793b53e3ed2cd00160a13c3146b43e17e412da43ac35dd8bc540",
     "20261227900000_ediel_z15_ending_review.sql": "a19cc222a8913cb3abc6b5791d0c6671b3cf451eb0d88803caec63afee480eb5",
-    "20261230800000_ediel_held_permission_answer.sql": "fc3bb7bbb9d1c7d58b8acda375d1b2c135e17923a02c5d25f7c58fa3a9d68726"
+    "20261230800000_ediel_held_permission_answer.sql": "1ccd5441a6f8c2be54083274f0e50e13f4dc4f0f927e64561eac4482a8190f18"
   }
 }
