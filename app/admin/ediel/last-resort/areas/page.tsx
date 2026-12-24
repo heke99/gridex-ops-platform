@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { RolePanel } from './roles'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { hasPermissionRequirement } from '@/lib/admin/accessModel'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
@@ -60,6 +61,8 @@ export default async function LastResortAreasPage({ searchParams }: { searchPara
         Nätområdet (F260) räcker inte. Koppla varje anläggning till det område som omfattas av intäktsramen och registrera vilken leverantör den systemansvariga har publicerat (12 kap. 5 §).
         Utan granskad koppling och publicering för händelsedagen väljer systemet ingen leverantör. En annan person än den som registrerade uppgiften granskar den.
       </p>
+
+      {options?.company.id === companyId && await RolePanel({ options, canWrite, userId: access.userId })}
 
       <section aria-labelledby="uppgifter" className="space-y-3">
         <h2 id="uppgifter" className="text-lg font-semibold">Registrerade uppgifter</h2>
