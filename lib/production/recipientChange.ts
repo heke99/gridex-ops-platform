@@ -24,7 +24,7 @@ type ReviewReason = 'missing_production_end' | 'conflicting_production_end' | 'n
 export type RecipientChangePlan = { consumptionEnd: string; notices: ProductionNotice[] } & (
   | { production: 'end'; productionEnd: string }
   | { production: 'keep' | 'await_z05c' | 'await_z04l' | 'unchanged' }
-  | { production: 'review'; reason: ReviewReason; contactGridOwner: boolean }
+  | { production: 'review'; reason: ReviewReason; contactGridOwner: boolean; contactCustomer?: true }
 )
 
 function checkEnd(scope: SupplyPair, end: NetworkEnd | Cancellation, code: 'Z05L' | 'Z05C', point: string) {
@@ -73,6 +73,10 @@ export function planRecipientChange(scope: SupplyPair, input: RecipientChange): 
 
   const review = (reason: ReviewReason, contactGridOwner: boolean): RecipientChangePlan =>
     ({ consumptionEnd, production:'review', reason, contactGridOwner, notices:[] })
+  // Z05C withdraws the network end. It does not extend the obligation beyond supply.
+  if (cancellation && source === 'obligation' && !newContract) {
+    return { consumptionEnd, production: 'review', reason: 'new_contract_required', contactCustomer: true, contactGridOwner: false, notices: [] }
+  }
   if (cancellation || (source === 'contract' && !production)) return { consumptionEnd, production:'keep', notices:[] }
   if (source === 'obligation' && !production) return review('missing_production_end', true)
   if (!keepProduction) {

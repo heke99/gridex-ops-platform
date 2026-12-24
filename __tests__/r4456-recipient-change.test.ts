@@ -123,3 +123,25 @@ it('waits for confirmation of an existing transfer from another recipient', () =
   const other = { ...retained, source:'other', production:null, priorStart:{ ...scope, date, code:'Z03L' } } as const
   expect(planRecipientChange(scope, other)).toEqual({ consumptionEnd:date, production:'await_z04l', notices:[] })
 })
+
+it.each(['company-a', 'company-b', 'company-c'])('PM.08 asks staff to contact the customer after Z05C without a new contract in %s', companyId => {
+  const local = { ...scope, companyId }
+  const ends = {
+    consumption: { ...consumption, companyId },
+    production: { ...production, companyId },
+    cancellation: { ...cancellation, companyId },
+  }
+  for (const keepProduction of [true, false]) {
+    const input = { ...change, ...ends, keepProduction }
+    const before = structuredClone(input)
+    expect(planRecipientChange(local, input)).toEqual({
+      consumptionEnd: date, production: 'review', reason: 'new_contract_required',
+      contactCustomer: true, contactGridOwner: false, notices: [],
+    })
+    expect(input).toEqual(before)
+    expect(() => planRecipientChange(local, { ...input, cancellation: { ...ends.cancellation, reference: 'supply' } }))
+      .toThrow('recipient_change_original_required')
+    expect(() => planRecipientChange(local, { ...input, cancellation: { ...ends.cancellation, companyId: 'foreign' } }))
+      .toThrow('production_notice_scope_mismatch')
+  }
+})
