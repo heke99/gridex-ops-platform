@@ -121,9 +121,9 @@ function resolveTrustedTestCenterCompanyId(input: {
  * conflict and stops processing instead of being re-attributed.
  */
 async function attributeInboundEmailToTenant(input: { inboundEmailMessageId: string; companyId: string }) {
-  // Deliberately cross-tenant: the row is still unattributed (company_id NULL)
-  // and the read must see another tenant's ownership to refuse it.
+  // A missing row and a row owned by another tenant both refuse attribution.
   const db = tenantDb(input.companyId).unscoped()
+  // service-role-undantag BOLAGSUPPLOSNING_FORE_KANT_BOLAG: Råposten saknar bolag före första tilldelning. Uppdateringen kräver fortfarande tomt bolag.
   const { error } = await db.from('inbound_email_messages')
     // Clear prior review data in the same write as the first attribution.
     // Processing can stop before the final status update on a retry.
@@ -135,6 +135,7 @@ async function attributeInboundEmailToTenant(input: { inboundEmailMessageId: str
   const { data, error: readError } = await db.from('inbound_email_messages')
     .select('company_id')
     .eq('id', input.inboundEmailMessageId)
+    .eq('company_id', input.companyId)
     .maybeSingle()
   if (readError) throw readError
   if (!data || (data as { company_id?: unknown }).company_id !== input.companyId) {
