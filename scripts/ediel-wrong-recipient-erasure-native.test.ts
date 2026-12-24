@@ -51,7 +51,9 @@ afterEach(async () => {
 })
 
 const setting = (enabled: boolean) => saveWrongRecipientErasureSetting({ enabled, reason: 'Prov i tillfällig databas', actorUserId: operator })
-const sent = (source: string) => sql(`BEGIN;ALTER TABLE public.ediel_messages DISABLE TRIGGER USER;UPDATE public.ediel_messages SET message_sent_at=now(),status='sent' WHERE direction='outbound' AND related_message_id=${literal(source)};
+const answersOf = (source: string) => `ediel_message_id IN(SELECT id FROM public.ediel_messages WHERE direction='outbound' AND related_message_id=${literal(source)})`
+const sent = (source: string) => sql(`BEGIN;ALTER TABLE public.ediel_outbox DISABLE TRIGGER USER;UPDATE public.ediel_outbox SET status='sent',sent_at=now() WHERE ${answersOf(source)};
+  ALTER TABLE public.ediel_outbox ENABLE TRIGGER USER;ALTER TABLE public.ediel_messages DISABLE TRIGGER USER;UPDATE public.ediel_messages SET message_sent_at=now(),status='sent' WHERE direction='outbound' AND related_message_id=${literal(source)};
   ALTER TABLE public.ediel_messages ENABLE TRIGGER USER;COMMIT;`)
 /** Tabellerna där anläggningen fortfarande går att läsa, i hela databasen: i klartext, base64 (alla lägen) och hex. */
 const traces = (object: string) => {
@@ -64,13 +66,13 @@ const traces = (object: string) => {
 type LogRow = { id: string; entity_type: string; entity_id: string; old_values: Record<string, unknown> | null; new_values: Record<string, unknown> | null } & Record<string, unknown>
 const log = (where = "l.entity_type IN ('ediel_messages','prov')") => new Map(list<{ l: LogRow }>(`SELECT to_jsonb(l) l FROM public.audit_logs l WHERE ${where}`).map(({ l }) => [l.id, l]))
 
-async function answered() {
+async function answered(extra = '') {
   const ref = randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase(), object = `735999${String(Date.now()).slice(-6)}${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}`
   const wire = ["UNA:+.? '", `UNB+UNOC:3+${SENDER}:14+${receiver}:ZZ:SUB1+261210:1000+${ref}++23-DDQ-PRODAT'`, "UNH+M1+PRODAT:D:97A:UN:E2SE6A'", `BGM+Z04+DOC${ref}+9'`, "DTM+137:202612101000:203'",
     `NAD+FR+${SENDER}:160:SVK+++++++SE'`, `NAD+DO+${WRONG}:160:SVK+++++++SE'`, `LIN+1++${object}:::9'`, "RFF+LI:OBJ1'", "UNT+8+M1'", `UNZ+1+${ref}'`].join('')
   const mailbox = sql<EdielMailboxRow>(`SELECT to_jsonb(m) FROM public.ediel_mailboxes m WHERE id=${literal(mailboxId)}`)
   const stored = await storeMailboxFetchMessage({ mailbox, actorUserId: operator, message: { internalDate: new Date(),
-    source: Buffer.from(`From: sender@example.invalid\r\nTo: ediel@example.invalid\r\nMessage-ID: <${ref}@example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: application/edifact\r\n\r\n${wire}`) } })
+    source: Buffer.from(`From: sender@example.invalid\r\nTo: ediel@example.invalid\r\nMessage-ID: <${ref}@example.invalid>\r\nMIME-Version: 1.0\r\n${extra ? `Content-Type: multipart/mixed; boundary="b1"\r\n\r\n--b1\r\nContent-Type: text/plain\r\n\r\n${extra}\r\n--b1\r\nContent-Type: application/edifact\r\n\r\n${wire}\r\n--b1--\r\n` : `Content-Type: application/edifact\r\n\r\n${wire}`}`) } })
   expect(await processInboundEmailMessage({ inboundEmailMessageId: stored.id, actorUserId: operator })).toMatchObject({ status: 'manual_review', companyId: null })
   const [original] = list<{ id: string }>(`SELECT id FROM public.ediel_messages WHERE inbound_email_message_id=${literal(stored.id)} AND direction='inbound'`)
   await processInboundEdielMessage({ actorUserId: operator, edielMessageId: original.id })
@@ -153,6 +155,38 @@ describe('SV.11 tömning efter sänt svar, riktig databas', () => {
     expect(state()).toEqual(before)
     expect(await eraseAnsweredWrongRecipientContent()).toEqual({ erased: 1 })
     expect(traces(message.object)).toEqual([])
+  })
+
+  it('körad och svar går att uppdatera efter tömningen, men svaret kan inte köas igen och kvittot inte ändras', async () => {
+    const message = await answered()
+    sent(message.id)
+    expect(await setting(true)).toBe('saved')
+    expect((await eraseAnsweredWrongRecipientContent()).erased).toBe(1)
+    const outbox = (status: string) => sql(`UPDATE public.ediel_outbox SET status='${status}' WHERE ${answersOf(message.id)}`)
+    for (const status of ['delivery_uncertain', 'failed', 'superseded', 'sent']) expect(() => outbox(status), status).not.toThrow()
+    for (const status of ['prepared', 'queued', 'sending']) expect(() => outbox(status), status).toThrow('ediel_wrong_recipient_answer_already_sent')
+    // Samma väg som driften: tjänsterollen.
+    for (const family of ['APERAK', 'CONTRL']) {
+      const { error } = await supabaseService.from('ediel_messages').update({ contrl_status: 'received', status: 'acknowledged' } as never).eq('related_message_id', message.id).eq('message_family', family)
+      expect(error?.message ?? null, family).toBeNull()
+      expect(() => sql(`UPDATE public.ediel_messages SET receiver_email='annan@example.invalid' WHERE related_message_id=${literal(message.id)} AND message_family='${family}'`), family).toThrow()
+    }
+    for (const change of ['UPDATE gridex_unattributed_intake.wrong_recipient_erasures SET payload_sha256=repeat(\'0\',64)', 'DELETE FROM gridex_unattributed_intake.wrong_recipient_erasures', 'TRUNCATE gridex_unattributed_intake.wrong_recipient_erasures']) {
+      expect(() => sql(change), change).toThrow('ediel_wrong_recipient_receipt_immutable')
+    }
+  })
+
+  it('ett mejl med annat innehåll, eller till en mottagare som har blivit vår, ligger kvar och blir ett ärende', async () => {
+    const letter = await answered('Avtal mellan parterna'), ours = await answered()
+    sent(letter.id)
+    expect(await setting(true)).toBe('saved')
+    expect(await eraseAnsweredWrongRecipientContent()).toEqual({ erased: 0 })
+    sql(`UPDATE public.companies SET production_ediel_id='${WRONG}' WHERE id=${literal(other)}`)
+    try { sent(ours.id); expect(await eraseAnsweredWrongRecipientContent()).toEqual({ erased: 0 }) } finally { sql(`UPDATE public.companies SET production_ediel_id=NULL WHERE id=${literal(other)}`) }
+    for (const message of [letter, ours]) {
+      expect(traces(message.object)).toContain('public.ediel_messages')
+      expect(list(`SELECT status FROM public.ediel_unresolved_items WHERE issue_type='ediel_wrong_recipient_mail_kept' AND inbound_email_message_id=${literal(message.mail)}`)).toEqual([{ status: 'open' }])
+    }
   })
 
   it('ingen annan väg till loggen har öppnats', async () => {

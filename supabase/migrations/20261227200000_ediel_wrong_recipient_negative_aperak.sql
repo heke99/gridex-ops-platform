@@ -14,7 +14,8 @@ BEGIN
     ('gridex_ediel_common_header.assert_ack_v1(public.ediel_messages,jsonb)', '9839bf48ebaac650a60f83d947e5d9fd', '5283fb1126d66a9bf4192cd9b397fd22'),
     ('gridex_ediel_common_header.require_current_scope_v1(jsonb)', 'b6774ff1e5772b44f9715c04b6cceb39', '3d672ecdef79e651b435e44b8e8f6f1d'),
     ('gridex_unattributed_intake.selection_v1(public.inbound_ediel_parse_results)', 'edf503c6770c6ab965f356c608cf69db', 'd26c524f539d69072882fb01036f2b58'),
-    ('public.gridex_notify_unattributed_ediel_original_v1()', '6e4a85e4db2484c2992c2aed195485ad', '3bba0270f86d4a5a71a26f627bceedbf')
+    ('public.gridex_ops_alarm_mail_queue_v1()', 'a73ea59401abca0150948ad6e171ecb6', '96fc2be2a7c7f2005bd02610bb01deb1'),
+    ('public.gridex_notify_unattributed_ediel_original_v1()', '6e4a85e4db2484c2992c2aed195485ad', 'f02c60ad1d559ec3579a47dc8d5a2c07')
   ) v(routine, before_md5, after_md5) LOOP
     SELECT md5(prosrc) INTO actual FROM pg_catalog.pg_proc WHERE oid = expected.routine::regprocedure;
     IF actual IS DISTINCT FROM expected.before_md5 AND actual IS DISTINCT FROM expected.after_md5 THEN
@@ -43,8 +44,18 @@ BEGIN
 END
 $$;
 
--- Ett id som något av våra bolag har, har haft eller ska få räknas som vårt. Hellre ett ärende än ett
--- felaktigt negativt svar.
+-- Samma organisationsnummer, även när det ena är skrivet med sekelsiffror eller som momsnummer.
+CREATE OR REPLACE FUNCTION gridex_unattributed_intake.same_org_number_v1(p_left text, p_right text) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+  SELECT coalesce(length(l) >= 10 AND length(r) >= 10 AND (strpos(l, r) > 0 OR strpos(r, l) > 0), false)
+    FROM (SELECT public.gridex_normalize_org_number(p_left) l, public.gridex_normalize_org_number(p_right) r) x
+$$;
+
+-- Ett id som något av våra bolag har, har haft eller ska få räknas som vårt. Det gäller också när aktörsregistret
+-- visar bolagets egen aktör, ett av våra organisationsnummer eller ett ombud för något av bolagen, oavsett om
+-- uppgiften gäller i dag. Hellre ett ärende än ett felaktigt negativt svar.
 CREATE OR REPLACE FUNCTION gridex_unattributed_intake.own_party_v1(p_ediel_id text) RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog'
@@ -55,6 +66,14 @@ CREATE OR REPLACE FUNCTION gridex_unattributed_intake.own_party_v1(p_ediel_id te
     OR EXISTS (SELECT FROM public.ediel_configuration_snapshots s WHERE p_ediel_id IN (btrim(s.test_ediel_id), btrim(s.production_ediel_id)))
     OR EXISTS (SELECT FROM public.ediel_agt_readiness r WHERE p_ediel_id = btrim(r.portal_legal_ediel_id))
     OR EXISTS (SELECT FROM public.ediel_route_profiles p WHERE p_ediel_id = btrim(p.own_ediel_id))
+    OR EXISTS (SELECT FROM public.platform_actor_identifiers i LEFT JOIN public.platform_market_actors a ON a.id = i.actor_id
+      WHERE btrim(i.identifier_value) = p_ediel_id AND (
+        EXISTS (SELECT FROM public.tenant_actor_identifiers t WHERE t.actor_id = i.actor_id)
+        OR EXISTS (SELECT FROM public.tenant_actor_roles t WHERE t.actor_id = i.actor_id)
+        OR EXISTS (SELECT FROM public.companies c WHERE gridex_unattributed_intake.same_org_number_v1(c.org_number, a.org_number)
+          OR gridex_unattributed_intake.same_org_number_v1(c.organization_number, a.org_number))
+        OR EXISTS (SELECT FROM public.tenant_counterparty_relations r LEFT JOIN public.platform_market_actors agent ON agent.id = r.counterparty_actor_id
+          WHERE r.relation_type = 'ediel_transport_agent' AND (r.counterparty_actor_id = i.actor_id OR gridex_unattributed_intake.same_org_number_v1(agent.org_number, a.org_number)))))
 $$;
 
 -- Mejlets text när delarna är kodade eller när hela mejlet är krypterat. Klartexten till ett krypterat
@@ -113,7 +132,7 @@ BEGIN
 END
 $$;
 
--- Tre befintliga funktioner byts bara på de ställen som gäller. Resten av texten är oförändrad.
+-- Befintliga funktioner byts bara på de ställen som gäller. Resten av texten är oförändrad.
 DO $patch$
 DECLARE
   change record; definition text; patched text;
@@ -126,6 +145,10 @@ $a$, ''),
      $a$raw_view:=gridex_unattributed_intake.wire_view_v1(m.raw_email);$a$,
      $b$raw_view:=CASE WHEN m.raw_email ~* '(content-transfer-encoding:[ \t]*(base64|quoted-printable)|application/(x-)?pkcs7|multipart/(encrypted|signed))'
   THEN coalesce(gridex_unattributed_intake.encoded_wire_view_v1(m,wire),'') ELSE gridex_unattributed_intake.wire_view_v1(m.raw_email) END;$b$),
+    -- Larmmejlet säger vad som gäller i stället för att någon ska avgöra vem meddelandet är till.
+    ('public.gridex_ops_alarm_mail_queue_v1()',
+     $a$= 'mandate_missing' THEN 'mandate_missing' ELSE 'party_unclear' END$a$,
+     $b$= 'mandate_missing' THEN 'mandate_missing' WHEN i.extracted_identifiers #>> '{responseRisk,cause}' = 'wrong_recipient' THEN 'wrong_recipient' ELSE 'party_unclear' END$b$),
     ('gridex_ediel_common_header.assert_ack_v1(public.ediel_messages,jsonb)',
      $a$jsonb_build_array(e#>>'{field202,ercCode}','','260')$a$, $b$jsonb_build_array(coalesce(e->'negativeField',e->'field202')->>'ercCode','','260')$b$),
     ('gridex_ediel_common_header.assert_ack_v1(public.ediel_messages,jsonb)',
@@ -307,21 +330,54 @@ BEGIN
       jsonb_build_object('inboundEmailMessageId', NEW.id) || v_risk)
     ON CONFLICT DO NOTHING;
   END IF;
+  -- En omsänd kopia av ett meddelande som redan är besvarat har ingen svarstid kvar.
+  IF v_cause = 'wrong_recipient' THEN
+    BEGIN PERFORM gridex_unattributed_intake.close_wrong_recipient_cases_v1(b.source_message_id) FROM gridex_unattributed_intake.technical_births b
+       WHERE b.payload_hash = encode(sha256(convert_to(NEW.raw_edifact_payload, 'UTF8')), 'hex');
+    EXCEPTION WHEN OTHERS THEN RAISE WARNING 'ediel_wrong_recipient_case_not_closed: %', SQLSTATE; END;
+  END IF;
   RETURN NULL;
 END;
 $$;
 
--- Svaret är sänt: ärendet om svarstiden är besvarat. Uppgiften att underrätta avsändaren står kvar.
+-- Samma utväxling i andra mejl: avsändaren har sänt om den och den har inte fått något eget original. Id för mejlen.
+CREATE OR REPLACE FUNCTION gridex_unattributed_intake.wrong_recipient_copies_v1(p_source uuid) RETURNS SETOF uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+  SELECT i.id FROM gridex_ediel_common_header.sources s
+    JOIN gridex_unattributed_intake.technical_births b ON b.source_message_id = s.source_message_id
+    JOIN public.inbound_email_messages o ON o.id = b.inbound_email_message_id
+    JOIN public.inbound_email_messages i ON i.company_id IS NULL AND i.id <> o.id AND i.environment = o.environment AND i.interchange_reference = o.interchange_reference
+      AND i.match_payload #> '{tenant,shared,legalReceiverUnknown}' = 'true'::jsonb AND encode(sha256(convert_to(i.raw_edifact_payload, 'UTF8')), 'hex') = b.payload_hash
+   WHERE s.source_message_id = p_source AND s.status = 'ready' AND s.evidence ->> 'basis' = 'legal_receiver_unknown'
+     AND NOT EXISTS (SELECT FROM gridex_unattributed_intake.technical_births x WHERE x.inbound_email_message_id = i.id)
+     AND NOT EXISTS (SELECT FROM public.ediel_messages m WHERE m.inbound_email_message_id = i.id)
+$$;
+
+-- Svaret är sänt: ärendet om svarstiden är besvarat, även för en omsänd kopia. Uppgiften att underrätta avsändaren står kvar.
+CREATE OR REPLACE FUNCTION gridex_unattributed_intake.close_wrong_recipient_cases_v1(p_source uuid) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+  UPDATE public.ediel_unresolved_items u SET status = 'resolved', resolution_status = 'wrong_recipient_answered', resolved_at = now(), updated_at = now()
+    FROM gridex_ediel_common_header.sources s JOIN gridex_unattributed_intake.technical_births b ON b.source_message_id = s.source_message_id
+   WHERE s.source_message_id = p_source AND s.evidence ->> 'basis' = 'legal_receiver_unknown'
+     AND EXISTS (SELECT FROM public.ediel_messages a WHERE a.related_message_id = p_source AND a.company_id = s.company_id AND a.direction = 'outbound'
+       AND a.message_family = 'APERAK' AND a.ack_outcome = 'negative' AND a.message_sent_at IS NOT NULL)
+     AND u.company_id IS NULL AND u.status IN ('open', 'manual_review') AND u.issue_type NOT IN ('ediel_wrong_recipient_notice', 'ediel_wrong_recipient_mail_kept')
+     AND (u.source_message_id = p_source OR u.extracted_identifiers #>> '{responseRisk,eventKey}' = b.inbound_email_message_id::text
+       OR u.extracted_identifiers #>> '{responseRisk,eventKey}' IN (SELECT x::text FROM gridex_unattributed_intake.wrong_recipient_copies_v1(p_source) x))
+$$;
+
 CREATE OR REPLACE FUNCTION gridex_unattributed_intake.close_wrong_recipient_case_v1() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
 BEGIN
-  UPDATE public.ediel_unresolved_items u SET status = 'resolved', resolution_status = 'wrong_recipient_answered', resolved_at = now(), updated_at = now()
-    FROM gridex_ediel_common_header.sources s JOIN gridex_unattributed_intake.technical_births b ON b.source_message_id = s.source_message_id
-   WHERE s.source_message_id = NEW.related_message_id AND s.company_id = NEW.company_id AND s.evidence ->> 'basis' = 'legal_receiver_unknown'
-     AND u.company_id IS NULL AND u.status IN ('open', 'manual_review') AND u.issue_type <> 'ediel_wrong_recipient_notice'
-     AND (u.source_message_id = s.source_message_id OR u.extracted_identifiers #>> '{responseRisk,eventKey}' = b.inbound_email_message_id::text);
+  -- Ett fel här får aldrig rulla tillbaka uppgiften om att svaret är sänt. Då står ärendet kvar öppet.
+  BEGIN PERFORM gridex_unattributed_intake.close_wrong_recipient_cases_v1(NEW.related_message_id);
+  EXCEPTION WHEN OTHERS THEN RAISE WARNING 'ediel_wrong_recipient_case_not_closed: %', SQLSTATE; END;
   RETURN NULL;
 END
 $$;
@@ -330,7 +386,8 @@ CREATE OR REPLACE TRIGGER gridex_close_wrong_recipient_case AFTER UPDATE OF mess
   EXECUTE FUNCTION gridex_unattributed_intake.close_wrong_recipient_case_v1();
 
 REVOKE ALL ON FUNCTION gridex_unattributed_intake.prodat_receiver_v1(text), gridex_unattributed_intake.own_party_v1(text),
-  gridex_unattributed_intake.encoded_wire_view_v1(public.inbound_email_messages, text), gridex_unattributed_intake.close_wrong_recipient_case_v1() FROM PUBLIC, anon, authenticated, service_role;
+  gridex_unattributed_intake.encoded_wire_view_v1(public.inbound_email_messages, text), gridex_unattributed_intake.close_wrong_recipient_case_v1(),
+  gridex_unattributed_intake.same_org_number_v1(text, text), gridex_unattributed_intake.wrong_recipient_copies_v1(uuid), gridex_unattributed_intake.close_wrong_recipient_cases_v1(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.ediel_decide_prodat_wrong_recipient_v1(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ediel_decide_prodat_wrong_recipient_v1(uuid, uuid) TO service_role;
 COMMENT ON FUNCTION public.ediel_decide_prodat_wrong_recipient_v1(uuid, uuid) IS 'SV.11: beslutar negativt APERAK för ett PRODAT vars juridiska mottagare inte finns hos något bolag. Ett beslut per original.';
