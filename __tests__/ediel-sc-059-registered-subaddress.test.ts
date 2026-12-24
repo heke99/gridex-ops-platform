@@ -249,6 +249,20 @@ describe('SC059 registered subaddress with named frozen projection and declared 
     expect(tables.ediel_route_profiles[0]).toMatchObject({ encryption_mode: 'smime', allow_unencrypted_production: false, transport_security_mode: expected })
   })
 
+  // r4456: TR.09. The quarantine is lifted only by the route's own check, and the sender may be the transport agent.
+  it('a quarantined UTILTS route stays closed when it is created again, and its sender is the own id of the company, never the id of the transport agent', async () => {
+    selectProjection('27700', 'Mjölby Kraftnät AB', 'UTILTS'); await materialize()
+    const metadata = tables.ediel_route_profiles[0].metadata as Row, own = tables.ediel_actor_settings[0].ediel_id
+    expect(own).toMatch(/^\d{5}$/); expect(own).not.toBe('54321')
+    Object.assign(tables.ediel_route_profiles[0], { is_enabled: false, sender_ediel_id: '54321', own_ediel_id: '54321', metadata: { ...metadata, quarantineReason: 'synthetic' } })
+    await materialize()
+    expect(tables.ediel_route_profiles[0]).toMatchObject({ is_enabled: false, sender_ediel_id: own, own_ediel_id: own, metadata: { quarantineReason: 'synthetic' } })
+  })
+  it('a new production UTILTS route has no sender subaddress, also when the company has a general one', async () => {
+    selectProjection('27700', 'Mjölby Kraftnät AB', 'UTILTS'); tables.ediel_actor_settings[0].sender_subaddress = 'GENERELL'; await materialize()
+    expect(tables.ediel_route_profiles[0]).toMatchObject({ is_enabled: true, sender_sub_address: null, sender_subaddress: null, own_subaddress: null })
+  })
+
   it('UTILTS-ERR gets no route here at all, so none is encrypted by mistake: it is a receipt', async () => {
     selectProjection('27700', 'Mjölby Kraftnät AB', 'UTILTS')
     await expect(materialize('ERR')).rejects.toThrow('utilts_application_reference_message_unsupported:ERR')

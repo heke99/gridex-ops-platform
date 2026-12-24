@@ -49,6 +49,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       eq(column: string, value: unknown) { filters.push(row => row[column] === value); return query },
       in(column: string, values: unknown[]) { filters.push(row => values.includes(row[column])); return query },
       or(expression: string) {
+        if (expression === 'message_family.is.null,message_family.neq.EDIEL_ACK') { filters.push(row => row.message_family !== 'EDIEL_ACK'); return query }
         const tenant = expression.match(/^company_id\.eq\.([^,]+),and\(company_id\.is\.null,scope\.eq\.platform_shared\)$/)
         if (!tenant) throw new Error(`unexpected_or:${expression}`)
         filters.push(row => row.company_id === tenant[1] || (row.company_id === null && row.scope === 'platform_shared'))
@@ -203,7 +204,7 @@ describe.each(['explicit', 'candidate'] as const)('production recipient readines
 describe('UTILTS readiness with the certificate registered as PRODAT', () => {
   const utilts = (changes: Row = {}) => {
     const profile = arrange('explicit', { business_code: null, ...changes })
-    Object.assign(profile, { message_family: 'UTILTS', message_code: 'E66', business_code: 'E66', receiver_message_subaddress: null })
+    Object.assign(profile, { application_reference: '23-DDQ-E66-S', message_family: 'UTILTS', message_code: 'E66', business_code: 'E66', receiver_message_subaddress: null })
     return evaluate(false)
   }
   it('is ready', async () => {
@@ -212,7 +213,7 @@ describe('UTILTS readiness with the certificate registered as PRODAT', () => {
   it('a route without a business code uses its message code, also against a certificate for one code', async () => {
     for (const [message_code, ready] of [['E66', true], ['E31', false]] as const) {
       const profile = arrange('explicit', { business_code: null, message_family: 'UTILTS', message_type: 'E66', owner_subaddress: null })
-      Object.assign(profile, { message_family: 'UTILTS', message_code, business_code: null, receiver_message_subaddress: null })
+      Object.assign(profile, { application_reference: '23-DDQ-E66-S', message_family: 'UTILTS', message_code, business_code: null, receiver_message_subaddress: null })
       expect((await evaluate(false)).ready).toBe(ready)
     }
   })
@@ -224,7 +225,7 @@ describe('UTILTS readiness with the certificate registered as PRODAT', () => {
 describe.each(['PRODAT', 'UTILTS'])('a closed %s route', family => {
   const closed = async () => {
     const profile = arrange('explicit', { business_code: null })
-    if (family === 'UTILTS') Object.assign(profile, { message_family: 'UTILTS', message_code: 'E66', business_code: 'E66', receiver_message_subaddress: null })
+    if (family === 'UTILTS') Object.assign(profile, { application_reference: '23-DDQ-E66-S', message_family: 'UTILTS', message_code: 'E66', business_code: 'E66', receiver_message_subaddress: null })
     database.authority = null
     expect(await refreshProductionRouteProfileReadiness()).toMatchObject({ checked: 1, ready: 0, blocked: 1, errors: [] })
     expect(profile).toMatchObject({ is_production_ready: false, production_mode: 'disabled', security_policy_status: 'blocked' })
@@ -285,7 +286,7 @@ describe('the checks behind an approval and a customer flow', () => {
   })
   it('the business code decides whether the route is a receipt, as when the route is saved', async () => {
     const profile = arrange('explicit')
-    Object.assign(profile, { message_family: 'UTILTS', message_code: null, business_code: 'err', encryption_mode: 'none', transport_security_mode: 'unencrypted', tls_required: true, production_mode: 'disabled' })
+    Object.assign(profile, { application_reference: '23-DDQ-E66-S', message_family: 'UTILTS', message_code: null, business_code: 'err', encryption_mode: 'none', transport_security_mode: 'unencrypted', tls_required: true, production_mode: 'disabled' })
     expect(await approve()).toMatchObject({ ready: true, blockers: [] })
     Object.assign(profile, { message_code: 'ERR', business_code: null, production_mode: 'disabled' })
     expect(await approve()).toMatchObject({ ready: true, blockers: [] })

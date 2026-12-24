@@ -10,7 +10,7 @@ const io = vi.hoisted(() => ({
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error(`redirect:${url}`) } }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
-vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: async () => { if (!io.admin) throw new Error('page denied') }, requirePlatformAdminActionAccess: async () => {
+vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: async () => { if (!io.admin) throw new Error('page denied'); return { userId: 'admin-1' } }, requirePlatformAdminActionAccess: async () => {
   if (!io.admin) throw new Error('action denied')
   return { userId: 'synthetic-admin' }
 } }))

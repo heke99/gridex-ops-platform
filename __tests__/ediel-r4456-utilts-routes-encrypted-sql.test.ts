@@ -1,4 +1,4 @@
-// r4456: TR.11, NY.55
+// r4456: TR.07, TR.11, TR.15, NY.55
 // Nya UTILTS-rutter i produktion skapas krypterade och befintliga rättas. Migreringen och databasens
 // egen materialisering körs i PGlite. Ruttläget (vyn) är en tabell som provet fyller.
 import { readFileSync } from 'node:fs'
@@ -130,10 +130,12 @@ describe('TR.11 the certificate registered as PRODAT also serves UTILTS', () => 
     expect(blocker(prodat, utilts)).toBeNull(); expect(blocker({ message_type: 'PRODAT' }, utilts)).toBeNull()
     expect([blocker({}, utilts), blocker({ message_family: 'UTILTS' }, utilts), blocker(prodat, { message_family: 'PRODAT' }, 'PRODAT', 'OTHER'), blocker(prodat, utilts, 'OTHER')]).toEqual([mismatch, mismatch, mismatch, mismatch])
   })
-  it('E73 keeps its own registered certificate and the strict check', () => {
-    const e73 = { message_family: 'UTILTS', message_code: 'E73' }
-    for (const certificate of [{}, { message_family: 'UTILTS' }, { message_family: 'UTILTS', message_type: 'E73' }, { message_family: 'PRODAT', message_type: 'PRODAT' }])
-      for (const route of [null, 'OTHER']) expect(certificateSubaddressScopeBlocker('PRODAT', route, certificate, e73)).toBe('receiver_certificate_subaddress_mismatch')
-    expect(scope({ message_family: 'PRODAT' }, e73)).toBe('receiver_certificate_message_family_mismatch')
+  it('E73 is a UTILTS message like the others and uses the same certificate', () => {
+    const e73 = { message_family: 'UTILTS', message_code: 'E73' }, prodat = { message_family: 'PRODAT', message_type: 'PRODAT' }, mismatch = 'receiver_certificate_subaddress_mismatch'
+    expect(scope(prodat, e73)).toBeNull(); expect(certificateSubaddressScopeBlocker('PRODAT', null, prodat, e73)).toBeNull()
+    // Limited to another code or another subaddress it still does not.
+    expect(scope({ message_family: 'PRODAT', message_type: 'Z01' }, e73)).toBe('receiver_certificate_message_family_mismatch')
+    expect(scope({ message_family: 'UTILTS', message_type: 'E66' }, e73)).toBe('receiver_certificate_message_code_mismatch')
+    expect([certificateSubaddressScopeBlocker('OTHER', null, prodat, e73), certificateSubaddressScopeBlocker('PRODAT', null, { message_family: 'UTILTS' }, e73), certificateSubaddressScopeBlocker('PRODAT', null, {}, e73)]).toEqual([mismatch, mismatch, mismatch])
   })
 })

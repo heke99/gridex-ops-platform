@@ -85,7 +85,11 @@ class Query implements PromiseLike<Result> {
     return this
   }
   is(column: string, value: null | boolean) { this.filters.push(`${this.left(column)} is ${value === null ? 'null' : String(value)}`); return this }
-  not(column: string, operator: string, value: null) {
+  not(column: string, operator: string, value: string | null) {
+    if (operator === 'in' && /^\([^()]*\)$/.test(String(value))) {
+      this.filters.push(String(value).slice(1, -1).split(',').map(item => `${this.left(column)} <> ${this.right(column, unquoted(item))}`).join(' and '))
+      return this
+    }
     if (operator !== 'is' || value !== null) throw new Error('unsupported not filter')
     this.filters.push(`${this.left(column)} is not null`)
     return this
@@ -135,6 +139,8 @@ class Query implements PromiseLike<Result> {
     return (this.columns.match(/[^,(]+(?:\([^)]*\))?/g) ?? []).map(raw => {
       const column = raw.trim()
       if (column === '*') return `${target}.*`
+      const path = /^([a-z_]+):([a-z_][a-z0-9_]*)(->>?)([A-Za-z_]+)$/.exec(column)
+      if (path) return `${target}.${ident(path[2])} ${path[3]} '${path[4]}' as ${ident(path[1])}`
       // Embedded parent, for example ediel_mailboxes(*): resolved by the single foreign key.
       const embedded = /^([a-z_]+)\(([^)]*)\)$/.exec(column)
       if (!embedded) return `${target}.${ident(column)}`

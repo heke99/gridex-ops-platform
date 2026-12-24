@@ -421,6 +421,8 @@ async function upsertRouteProfile(params: {
   const encryptedUtilts = params.messageFamily === "UTILTS" && params.route.environment === "production" &&
     params.messageCode?.toUpperCase() !== "ERR";
   const routeMetadata = metadata(params.route.metadata);
+  // TR.09: a UTILTS address has no subaddress. A quarantined route is opened only by its own check (productionRouteOpening).
+  const ownSubaddress = encryptedUtilts ? null : senderSubaddress;
   const metadataPayload = {
     platform_actor_route_id: params.route.id,
     platform_market_actor_id: params.route.actor_id,
@@ -440,7 +442,7 @@ async function upsertRouteProfile(params: {
   };
   const existing = await supabaseService
     .from("ediel_route_profiles")
-    .select("id,metadata,transport_security_mode")
+    .select("id,metadata,transport_security_mode,is_enabled")
     .eq("company_id", params.senderSettings.company_id)
     .eq("communication_route_id", params.communicationRouteId)
     .eq("environment", params.route.environment)
@@ -449,6 +451,7 @@ async function upsertRouteProfile(params: {
   const match = ((existing.data ?? []) as Array<JsonRecord>).find(
     (row) => metadata(row.metadata).platform_actor_route_id === params.route.id,
   );
+  const quarantineReason = text(metadata(match?.metadata).quarantineReason);
   const payload = {
     company_id: params.senderSettings.company_id,
     actor_setting_id: params.senderSettings.id,
@@ -463,9 +466,9 @@ async function upsertRouteProfile(params: {
     default_timezone: 1,
     sender_ediel_id: senderEdielId,
     own_ediel_id: senderEdielId,
-    sender_sub_address: senderSubaddress,
-    sender_subaddress: senderSubaddress,
-    own_subaddress: senderSubaddress,
+    sender_sub_address: ownSubaddress,
+    sender_subaddress: ownSubaddress,
+    own_subaddress: ownSubaddress,
     receiver_ediel_id: receiverEdielId,
     counterparty_ediel_id: receiverEdielId,
     receiver_sub_address: text(params.route.subaddress),
@@ -484,8 +487,8 @@ async function upsertRouteProfile(params: {
     transport_type: "smtp",
     ack_policy: ackMode,
     is_active: true,
-    is_enabled: true,
-    metadata: metadataPayload,
+    is_enabled: quarantineReason ? match?.is_enabled === true : true,
+    metadata: { ...metadataPayload, ...(quarantineReason ? { quarantineReason } : {}) },
     updated_at: new Date().toISOString(),
     updated_by: params.actorUserId,
   };

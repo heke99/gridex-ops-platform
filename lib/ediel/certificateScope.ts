@@ -11,11 +11,11 @@ type CertificateMessage = { message_family?: unknown; message_type?: unknown }
 type Message = { message_family?: unknown; message_code?: unknown }
 
 /** TR.11: a party has one receiver certificate. The directory registers it as PRODAT, and UTILTS to the same
- * Ediel-id is encrypted with it. A certificate limited to one message code still serves only that code.
- * E73 has a registered certificate of its own and keeps the strict check. */
+ * Ediel-id is encrypted with it, E73 too (TR.07, NY.55). It must be for the address the message goes to, which is
+ * checked against the certificate itself when it is chosen. A certificate limited to one message code still serves only that code. */
 function prodatCertificateServes(certificate: CertificateMessage, message: Message): boolean {
   const family = upper(certificate.message_family), type = upper(certificate.message_type)
-  return (family ?? type) === 'PRODAT' && (type ?? 'PRODAT') === 'PRODAT' && upper(message.message_family) === 'UTILTS' && upper(message.message_code) !== 'E73'
+  return (family ?? type) === 'PRODAT' && (type ?? 'PRODAT') === 'PRODAT' && upper(message.message_family) === 'UTILTS'
 }
 
 export function certificateMessageScopeBlocker(

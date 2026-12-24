@@ -841,3 +841,31 @@ export async function approveRouteProfileProductionAction(formData: FormData) {
   if (result.ready && !audited) redirectWithStatus('error', 'route_profile_approved_without_log')
   redirectWithStatus(result.ready ? 'ok' : 'error', result.ready ? 'route_profile_production_approved' : (result.blockers[0]?.code ?? 'route_profile_not_ready'))
 }
+
+/** Tries every closed production route of one company, on a platform administrator's order. Sends nothing. */
+export async function openCompanyProductionRoutesAction(formData: FormData) {
+  const context = await requirePlatformAdminActionAccess()
+  const companyId = normalizeUuidOrNull(value(formData, 'companyId'), 'company_id')
+  if (!companyId) redirectWithStatus('error', 'missing_company')
+
+  const { openCompanyProductionRoutes } = await import('@/lib/ediel/productionRouteOpening')
+  const outcome = await openCompanyProductionRoutes({ companyId, actorUserId: context.userId }).catch((error: unknown) => {
+    console.error('[route-readiness] company routes could not be checked', { companyId, error })
+    return null
+  })
+  if (!outcome) redirectWithStatus('error', 'production_routes_failed')
+  const opened = outcome.results.filter(result => result.opened).map(result => result.routeProfileId)
+  const audited = await auditLaunchAction({
+    entityType: 'companies',
+    actorUserId: context.userId,
+    action: 'route_profile.company_production_routes_checked',
+    routeId: companyId,
+    metadata: { companyId, opened, closed: outcome.results.length - opened.length, remaining: outcome.remaining,
+      repliesOpened: outcome.replies.opened, repliesClosed: outcome.replies.closed.length, repliesRemaining: outcome.replies.remaining, repliesProblem: outcome.replies.problem },
+  }).then(() => true, () => false)
+  revalidateRouteReadiness()
+  if (!audited && opened.length + outcome.replies.opened.length > 0) redirectWithStatus('error', 'route_profile_approved_without_log')
+  if (outcome.remaining + outcome.replies.remaining > 0) redirectWithStatus('error', 'production_routes_remaining')
+  const allOpen = opened.length === outcome.results.length && outcome.replies.closed.length === 0 && !outcome.replies.problem
+  redirectWithStatus(allOpen ? 'ok' : 'error', allOpen ? 'production_routes_opened' : 'production_routes_some_closed')
+}
