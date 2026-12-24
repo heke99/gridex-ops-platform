@@ -375,3 +375,15 @@ Raden i "Rör inte" ändras: 2.21, 2.22d, 3.12 och 4.1–4.3 är nu Codex 2:s.
 **Reservlista, den som först blir klar:** 4.4 (provrapport per punkt), 6.3 (samlade `E73`), prov för bolagsgränser i egna delar. Skriv i din första commit vilken du tar.
 
 Claude behåller 2.2, 2.6 (trafik till 91100), 6.5, all sändning, alla kvittenser, aktivering av bolag och alla leveranser.
+
+### Granskning 2026-12-24, omgång 12
+
+**Godkända av båda granskarna:** 3.3, 3.4, 5.2, 5.4, 2.17b, 2.18, 2.28 och 3.9 B (4c6f78c24; a630e1c38 läses nu). 2.17a är godkänd av databasgranskaren. Ändra inte de grenarna.
+
+**2.19 (f74b8edc0): ÄNDRA, en sak (Codex 2, ta den först).** En kund som avslutar och sedan lämnar ett nytt medgivande får alla nya mätfiler stoppade.
+- Var: 20270120190002, villkoret som lägger in `window_state`. Urvalet tar även med avslutade och återkallade uppdrag.
+- Fallet: tillstånd 1 avslutas med Z15 den 10 december, tillstånd 2 öppnas med ny Z14. En fil för 12–13 december ligger helt inom det nya tillståndet men blir `held` med `ediel_periodic_reason_permission_review`.
+- Rätta: ett uppdrag som är `outside` hoppas över bara när ett annat uppdrag med eget tillstånd täcker hela perioden (`eligible`). Stoppet är kvar när perioden korsar gränsen, när en återkallelse träffar perioden, eller när inget eget tillstånd täcker hela perioden.
+- Prov: fallet ovan med gammalt uppdrag både avslutat och aktivt, med båda ordningarna på uppdragens id. Dagar i luckan mellan tillstånden godtas aldrig.
+
+**2.17a, följ upp på samma sätt som F2 (gärna, egen gren `codex/r4456-2.17c`):** kontrollen av låsta värden kostar ungefär 25 µs per rad, och listorna räknar igenom bolagets alla rader. Lägg index på (`company_id`, `read_at`) om det saknas och mät med minst 500 000 värden. Skyddet får inte försvagas.
