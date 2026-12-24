@@ -37,7 +37,7 @@ async function tamper(statement: string, params: unknown[] = []) {
 
 beforeAll(async () => {
   for (const [key, value] of Object.entries(smtpEnvironment)) vi.stubEnv(key, value)
-  io.db = await startSupplyReceptionStack(db => applyForwardMigration(db, '20261231900000_ediel_prodat_receive_every_subtype'))
+  io.db = await startSupplyReceptionStack(db => applyForwardMigration(db, '20270102900000_ediel_prodat_receive_every_subtype'))
   for (const [subtype, process, event] of [['L', 'supplier_switch_confirmation', 'confirm_supplier_change'], ['LK', 'customer_and_supplier_change_confirmation', 'confirm_customer_and_supplier_change']] as const) {
     await io.db.query(`insert into ediel_message_profiles(rule_pack_id,message_code,transaction_subtype,direction,business_process,profile_key,profile,is_enabled)
       select id,'Z04',$1,'inbound',$2,'PRODAT:Z04:'||$1||':26.A:r3',$3::jsonb,true from ediel_rule_packs where family='PRODAT' and guide_version='26.A'`,

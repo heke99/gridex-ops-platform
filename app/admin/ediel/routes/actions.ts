@@ -126,9 +126,9 @@ async function assertCommunicationRouteBelongsToCompany(
   }
 }
 
-async function getActorDefaults(environment: 'test' | 'production', companyId?: string | null) {
+async function getActorDefaults(environment: 'test' | 'production', companyId: string | null | undefined, messageFamily: string | null) {
   try {
-    return await resolveCanonicalActorContext(environment, companyId)
+    return await resolveCanonicalActorContext(environment, companyId, null, messageFamily?.toUpperCase() === 'UTILTS' ? 'UTILTS' : 'PRODAT')
   } catch {
     return null
   }
@@ -176,7 +176,9 @@ async function upsertEdielRouteProfileLocal(input: {
 }) {
   const supabase = await createSupabaseServerClient()
   const existing = await getEdielRouteProfileByCommunicationRouteId(input.communicationRouteId, { companyId: input.companyId })
-  const actorDefaults = await getActorDefaults(input.environment, input.companyId)
+  const requestedMessageFamily = coalesceString(input.messageFamily, existing?.message_family ?? null)
+  // UTILTS har en egen avsändarsubadress. Den för PRODAT får inte fyllas i på en rutt för UTILTS.
+  const actorDefaults = await getActorDefaults(input.environment, input.companyId, requestedMessageFamily)
 
   if (input.allowUnencryptedProduction) {
     if (!input.allowUnencryptedProductionExpiresAt || !input.allowUnencryptedProductionReason) {
@@ -193,7 +195,6 @@ async function upsertEdielRouteProfileLocal(input: {
     existing?.sender_sub_address ?? null,
     actorDefaults?.senderSubAddress
   )
-  const requestedMessageFamily = coalesceString(input.messageFamily, existing?.message_family ?? null)
   const transportSecurityMode = normalizeTransportSecurityMode(
     input.transportSecurityMode ??
     (input.environment === 'production' && (requestedMessageFamily ?? '').toUpperCase() === 'PRODAT'

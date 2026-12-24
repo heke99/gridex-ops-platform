@@ -27,7 +27,7 @@ import { readSupplyReceptionNotice, supplyReceptionPeriod, supplyReceptionTask }
 const T = 120_000
 const MIGRATION = '20261227000000_ediel_supply_reception'
 // Senare migrering: upp till 999 anläggningar, och en rad utan anläggning besvaras.
-const LATER = '20261231900000_ediel_prodat_receive_every_subtype'
+const LATER = '20270102900000_ediel_prodat_receive_every_subtype'
 const rows = async <R,>(sql: string, params: unknown[] = []) => (await io.db.query<R>(sql, params)).rows
 const swedishMonth = { document: '202612221200', start: '202701150000' }
 const notice = (c: Company, n: Partial<Notice> & Pick<Notice, 'subtype'>) => noticeWire(c, { ...swedishMonth, ...n })

@@ -57,7 +57,7 @@ it('AUTH01.06 positive signature stores status and receipt; no output surface ca
     // The customer accepts the power of attorney on the page exactly as the product form posts it.
     powerOfAttorneyAccepted: true, powerOfAttorneyTermsVersion: ONLINE_POA_TERMS_VERSION })
   expect(signed.receipt).toMatchObject({ contract_id: contractId, company_id: f.companyId })
-  expect(signed.receipt.signed_at).toBeTruthy()
+  expect(signed.receipt?.signed_at).toBeTruthy()
   // Positive control: the key was really used privately, as the HMAC secret of the stored IP evidence.
   const ipHash = evidenceIpHash(ip)!
   expect(sql<string>(`SELECT to_jsonb(signed_ip_hash) FROM public.customer_contracts WHERE id=${literal(contractId)} AND company_id=${literal(f.companyId)}`)).toBe(ipHash)

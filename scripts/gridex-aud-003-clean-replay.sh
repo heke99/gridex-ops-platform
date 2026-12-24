@@ -118,6 +118,12 @@ if [[ "${GRIDEX_CAPTURE_ERROR_BOUNDARY:-0}" == 1 ]]; then
 fi
 trap cleanup EXIT
 
+# The local database ports lie in Linux' ephemeral range, so an ordinary outgoing
+# connection on the runner can hold 54322 when Docker binds it. Reserve them early.
+if [[ -z "$EXTERNAL_DB" && "${GITHUB_ACTIONS:-}" == true ]]; then
+  sudo -n sysctl -qw net.ipv4.ip_local_reserved_ports=54320-54329 \
+    || echo '[GRIDEX-REM-002 replay] could not reserve the local database ports' >&2
+fi
 if [[ -z "$EXTERNAL_DB" ]]; then command -v supabase >/dev/null; else test -f "$SUPABASE_BOOTSTRAP"; fi
 command -v psql >/dev/null
 command -v python3 >/dev/null

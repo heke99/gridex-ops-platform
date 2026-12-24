@@ -132,7 +132,7 @@ async function held(code: string, permission: Pick<Permission, 'li' | 'company'>
 
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
-  await applyForwardMigration(db, '20261231900000_ediel_prodat_receive_every_subtype')
+  await applyForwardMigration(db, '20270102900000_ediel_prodat_receive_every_subtype')
   // Seedrader som inte ingår i schemaexporten: revisionsjournalen för tillståndstabellerna.
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_proc p on p.oid=t.tgfoid
       join pg_namespace n on n.oid=p.pronamespace where n.nspname='gridex_correction_process' on conflict do nothing;

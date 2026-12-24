@@ -414,7 +414,9 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
   })
   const jobError = clean(job?.last_error_message) ?? clean(job?.last_error) ?? clean(job?.last_error_code)
   const workflowFailure = clean(workflow?.failure_code)
-  const recordedNextStep = clean(workflow?.next_action) ?? clean(application.next_step)
+  // NY.68: avtalet väntar på bolagets aktörstest, eller avbröts medan det väntade. Det säger ansökan, inte arbetsflödet.
+  const heldStep = ['waiting_company_approval', 'contract_cancelled'].includes(clean(application.next_step) ?? '') ? clean(application.next_step) : null
+  const recordedNextStep = heldStep ?? clean(workflow?.next_action) ?? clean(application.next_step)
   const meteringPointMissing = externalStatus === 'needs_customer_information' &&
     workflowState === 'switch_blocked' &&
     recordedNextStep === 'blocked' &&

@@ -19,6 +19,8 @@ import {
 } from "@/lib/customer-service/contactChange"
 import { identityNumbersEqual } from "@/lib/customer-service/identityChange"
 import { currentStockholmCalendarDate, strictIsoDate } from "@/lib/time/stockholm"
+import { parseContractEndedBy } from "@/lib/customer-contracts/endedBy"
+import { companyEndingRefusal, endCustomerOnRequest } from "@/lib/customer-contracts/waitingNewBusiness"
 
 export class CustomerActionError extends Error {
   code: string;
@@ -409,6 +411,14 @@ export async function closeCustomerLifecycleAction(
   return runCustomerCardAction(() => closeCustomerLifecycleImpl(formData));
 }
 
+export async function requireCompanyMayEndCustomer(
+  formData: FormData,
+  scope: { companyId: string; customerId: string },
+): Promise<void> {
+  const refusal = await companyEndingRefusal({ ...scope, endedBy: parseContractEndedBy(formData.get("ended_by")) });
+  if (refusal) throw new CustomerActionError("company_ending_waits", refusal);
+}
+
 export async function closeCustomerLifecycleImpl(
   formData: FormData,
 ): Promise<CustomerActionState> {
@@ -460,13 +470,17 @@ export async function closeCustomerLifecycleImpl(
 
   const companyId = await assertUserCanOperateCompany(actorUserId, customerBefore.company_id);
 
+  // NY.68: avslutar bolaget kundrelationen väntar det på ett godkänt aktörstest. Kundens flytt går alltid.
+  if (mode === "terminate") await requireCompanyMayEndCustomer(formData, { companyId, customerId });
+
   const note = buildMoveOutNote({ moveOutDate, reason, mode });
 
   // Customer, sites, metering points, contracts, switch requests, tasks, the
   // internal note and the lifecycle event are written in one transaction.
-  const { data: closeData, error: closeError } = await supabaseService.rpc(
-    "gridex_close_customer_lifecycle_v1",
-    {
+  const endedBy = mode === "terminate" ? parseContractEndedBy(formData.get("ended_by")) : null;
+  const { data: closeData, error: closeError } = endedBy === "customer" || endedBy === "switch"
+    ? await endCustomerOnRequest({ companyId, customerId, actorUserId, endedBy, mode: "terminate", reason, moveOutDate, note, createFollowUpTask })
+    : await supabaseService.rpc("gridex_close_customer_lifecycle_v1", {
       p_company_id: companyId,
       p_customer_id: customerId,
       p_actor_user_id: actorUserId,
@@ -475,8 +489,7 @@ export async function closeCustomerLifecycleImpl(
       p_reason: reason,
       p_note: note,
       p_create_follow_up_task: createFollowUpTask,
-    },
-  );
+    });
 
   if (closeError) {
     if (closeError.message === "customer_lifecycle_already_closed") {

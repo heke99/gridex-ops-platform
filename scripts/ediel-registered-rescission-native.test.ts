@@ -109,7 +109,10 @@ it('SV.07/NY.47: the registered rescission alone, approved by a second person, q
  hold()
  sql(`INSERT INTO public.ediel_send_locks(company_id,environment,lock_key,locked) VALUES(${literal(f.companyId)},'test','synthetic',true) ON CONFLICT(company_id,environment) DO UPDATE SET locked=true`)
  const production=sql<string|null>(`SELECT to_jsonb((SELECT state FROM public.ediel_production_state WHERE company_id=${literal(f.companyId)}))`)
- sql(`INSERT INTO public.ediel_production_state(company_id,state) VALUES(${literal(f.companyId)},'live') ON CONFLICT(company_id) DO UPDATE SET state='live'`)
+ // Only the approved transition can set a company live. Without it the write is refused; the owner of this disposable database names the company as the transition does.
+ const live=`INSERT INTO public.ediel_production_state(company_id,state) VALUES(${literal(f.companyId)},'live') ON CONFLICT(company_id) DO UPDATE SET state='live'`
+ expect(()=>sql(live)).toThrow('ediel_production_live_requires_approval')
+ sql(`BEGIN;SET LOCAL gridex.ediel_production_going_live=${literal(f.companyId)};${live};COMMIT`)
  sql(`UPDATE public.ediel_send_locks SET locked=false WHERE company_id=${literal(f.companyId)} AND environment='test'`)
  sql(`UPDATE public.ediel_production_state SET state=${literal(production??'disabled')} WHERE company_id=${literal(f.companyId)}`)
  expect(outbox()).toEqual({[first.message.id]:'queued',[queued.message.id]:'queued'})

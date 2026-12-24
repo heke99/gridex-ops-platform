@@ -22,14 +22,14 @@ import {
   type TenantWebsiteGoLiveSummary,
 } from "@/lib/integrations/tenantWebsiteGoLive";
 import {
-  getEdielCertificationEvidenceSnapshot,
-  type EdielCertificationEvidenceSnapshot,
+  getEdielCertificationEvidenceReadiness,
+  type ProductionEvidence,
 } from "@/lib/ediel/certificationEvidence";
 import { TenantWebsiteGoLivePanel } from "@/components/admin/go-live/TenantWebsiteGoLivePanel";
 import { CertificationEvidencePanel } from "@/components/admin/go-live/CertificationEvidencePanel";
 import { EdielGateAdminForms } from "@/components/admin/go-live/EdielGateAdminForms";
-import { approveCompanyProductionAction } from "@/app/admin/platform/go-live/approval-actions";
-import { formatStatusLabel } from '@/lib/ui/format'
+import { ProductionApprovalPanel } from "@/components/admin/go-live/ProductionApprovalPanel";
+import { readProductionActivationOptions, readProductionBlock, type ProductionActivationOptions, type ProductionBlock } from "@/lib/ediel/productionActivation";
 
 export const dynamic = "force-dynamic";
 
@@ -97,7 +97,7 @@ export default async function PlatformGoLiveCompanyPage({
     return <div className="p-8">Bolaget hittades inte.</div>;
   }
 
-  const [readinessLoad, setupLoad, websiteLoad, evidenceLoad] = await Promise.all([
+  const [readinessLoad, setupLoad, websiteLoad, evidenceLoad, optionsLoad] = await Promise.all([
     safeLoad<ProductionReadinessResult>("production readiness", () =>
       getCompanyProductionReadiness(companyId, { checkedBy: admin.userId }),
     ),
@@ -107,15 +107,19 @@ export default async function PlatformGoLiveCompanyPage({
     safeLoad<TenantWebsiteGoLiveSummary | null>("website readiness", () =>
       getTenantWebsiteGoLiveSummary(companyId),
     ),
-    safeLoad<EdielCertificationEvidenceSnapshot>("certification evidence", () =>
-      getEdielCertificationEvidenceSnapshot(companyId),
+    safeLoad<ProductionEvidence>("certification evidence", () =>
+      getEdielCertificationEvidenceReadiness(companyId),
     ),
+    safeLoad<ProductionActivationOptions>("production roles", () => readProductionActivationOptions(companyId, admin.userId)),
   ]);
+  // Läses efter kontrollen, som sparar ändrade uppgifter och kan spärra bolaget.
+  const blockLoad = await safeLoad<ProductionBlock>("production state", () => readProductionBlock(companyId));
 
   const readiness = readinessLoad.ok ? readinessLoad.data : null;
   const setupSummary = setupLoad.ok ? setupLoad.data : null;
   const websiteSummary = websiteLoad.ok ? websiteLoad.data : null;
   const certificationEvidence = evidenceLoad.ok ? evidenceLoad.data : null;
+  const options = optionsLoad.ok ? optionsLoad.data : null;
 
   return (
     <div className="min-h-screen">
@@ -187,36 +191,8 @@ export default async function PlatformGoLiveCompanyPage({
           </div>
         ) : null}
 
-        <section className="rounded-3xl border border-emerald-300 bg-white p-6 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-5">
-            <div className="max-w-3xl">
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-800">Primär åtgärd</p>
-              <h2 className="mt-2 text-2xl font-black text-slate-950">Kontrollera & godkänn bolaget</h2>
-              <p className="mt-2 text-sm font-semibold leading-6 text-slate-700">
-                Ett klick kör ny readiness, ny production dry run och canonical live-aktivering. Om bolaget aldrig har haft sin första live-send godkänd ingår även det i samma explicita superadmin-godkännande. Vid en blockerare ändras ingen production-state och orsaken visas direkt.
-              </p>
-              {readiness ? (
-                <p className="mt-3 text-xs font-bold text-slate-600">
-                  Nuvarande readiness: {formatStatusLabel(readiness.status)} · {readiness.score}% · {readiness.blockingIssues.length} blockerare.
-                </p>
-              ) : null}
-            </div>
-            <form action={approveCompanyProductionAction}>
-              <input type="hidden" name="company_id" value={companyId} />
-              <input type="hidden" name="redirect_to" value={`/admin/platform/go-live/${companyId}`} />
-              <label className="mb-3 block text-sm font-bold text-slate-950">
-                Sparat produktionsmeddelande för dry run
-                <input name="message_id" required autoComplete="off" placeholder="Meddelandets UUID" className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal" />
-              </label>
-              <button
-                disabled={!readinessLoad.ok}
-                className="rounded-2xl bg-emerald-700 px-6 py-3 text-sm font-black text-white shadow-sm hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-400"
-              >
-                Kontrollera & godkänn production
-              </button>
-            </form>
-          </div>
-        </section>
+        <ProductionApprovalPanel companyId={companyId} readiness={readiness} options={options} block={blockLoad.ok ? blockLoad.data : null} />
+        {!readinessLoad.ok ? <LoadFailure title="Kontrollen kunde inte laddas" companyId={companyId} /> : null}
 
         <ActorCompanyIdentityCard summary={summary} />
 
@@ -228,9 +204,8 @@ export default async function PlatformGoLiveCompanyPage({
         {certificationEvidence ? (
           <CertificationEvidencePanel
             companyId={companyId}
-            records={certificationEvidence.records}
-            verifiedAt={certificationEvidence.verifiedAt}
-            pilotRequired={certificationEvidence.pilotRequired}
+            evidence={certificationEvidence}
+            mayApprove={options?.mayActivate === true}
           />
         ) : null}
         {!evidenceLoad.ok ? (
@@ -242,6 +217,7 @@ export default async function PlatformGoLiveCompanyPage({
         {readiness ? (
           <ProductionReadinessPanel
             readiness={readiness}
+            activationOptions={options}
             returnPath={`/admin/platform/go-live/${summary.company.id}`}
             canManageProduction
           />

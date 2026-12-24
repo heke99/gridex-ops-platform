@@ -9,6 +9,7 @@ import {
   ONLINE_POA_TERMS_VERSION,
 } from '@/lib/customer-contracts/onlineSigning'
 import { loadContractConfirmationState } from '@/lib/customer-contracts/confirmationDelivery'
+import { getNewBusinessWait } from '@/lib/customer-contracts/waitingNewBusiness'
 import { isRejectedSignatureLink } from '@/lib/customer-contracts/signatureReceiptReadError'
 import { loadVerifiedCompanySupportMailto } from './companyContact'
 import { signContractAction } from './actions'
@@ -115,8 +116,13 @@ export default async function ContractSigningPage({
   const supportHref = confirmationState === 'failed'
     ? await loadVerifiedCompanySupportMailto(receipt.company_id).catch(() => null)
     : null
+  // NY.68: utan godkänt aktörstest väntar avtalet. Kunden får veta det före och efter godkännandet.
+  const wait = signed ? null : await getNewBusinessWait({
+    companyId: receipt.company_id, customerId: receipt.customer_id, contractId: receipt.contract_id, action: 'contract_sign',
+  }).catch(() => null)
+  const approved = wait?.waiting?.requestKey === receipt.request_id ? wait.waiting : null
   const legalVersions = receipt.legal_versions
-  const poaTerms = signed ? null : await loadOnlineSignaturePoaTerms(receipt).catch(() => null)
+  const poaTerms = signed || approved ? null : await loadOnlineSignaturePoaTerms(receipt).catch(() => null)
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-950 sm:py-12">
@@ -124,11 +130,12 @@ export default async function ContractSigningPage({
         <header className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
           <div className="text-sm font-medium text-slate-600">{receipt.company_name}</div>
           <h1 className="mt-2 text-2xl font-semibold sm:text-3xl">
-            {signed ? 'Avtalet är signerat' : 'Granska och signera ditt elavtal'}
+            {signed ? 'Avtalet är signerat' : approved ? 'Ditt godkännande är sparat' : 'Granska och signera ditt elavtal'}
           </h1>
           <p className="mt-3 text-sm leading-6 text-slate-700">
             {signed
               ? `Signeringen registrerades ${dateTime(receipt.signed_at)}.`
+              : approved ? 'Avtalet är inte tecknat ännu.'
               : 'Här ser du avtalet, priset och villkoren som gäller när du trycker på Signera avtal.'}
           </p>
         </header>
@@ -234,11 +241,28 @@ export default async function ContractSigningPage({
               </p>
             ) : null}
           </section>
+        ) : approved ? (
+          <section role="status" className="rounded-3xl border border-amber-300 bg-amber-50 p-6">
+            <h2 className="text-lg font-semibold text-amber-950">Avtalet väntar</h2>
+            <p className="mt-2 text-sm leading-6 text-amber-950">
+              Vi tog emot ditt godkännande {dateTime(approved.requestedAt)}. {receipt.company_name} {approved.status === 'needs_handler'
+                ? 'behöver gå igenom avtalet innan det kan tecknas, och hör av sig till dig.'
+                : 'väntar på ett godkännande innan avtalet kan tecknas. Du behöver inte göra något mer.'} När avtalet är tecknat får du en bekräftelse, och ångerfristen räknas från den dagen.
+            </p>
+            <p className="mt-2 text-sm leading-6 text-amber-950">
+              Har du ändrat dig? Kontakta {receipt.company_name}, så tecknas inte avtalet.
+            </p>
+          </section>
         ) : (
           <section className="rounded-3xl border border-slate-900 bg-slate-950 p-6 text-white shadow-sm">
             <p className="text-sm leading-6 text-slate-200">
               När du trycker på knappen godkänner du avtalet med det pris och de villkor som visas ovan. Vi sparar signeringens tidpunkt, IP-adress, webbläsaruppgifter och kontrollkoder som bevis.
             </p>
+            {wait?.held ? (
+              <p role="status" className="mt-4 rounded-2xl bg-amber-100 p-3 text-sm text-amber-950">
+                {receipt.company_name} väntar på ett godkännande och kan inte teckna avtalet direkt. Ditt godkännande sparas, och avtalet tecknas när bolagets godkännande är klart. Du får en bekräftelse då.
+              </p>
+            ) : null}
             {signError ? (
               <p role="alert" className="mt-4 rounded-2xl bg-red-100 p-3 text-sm text-red-900">
                 Avtalet kunde inte signeras. Försök igen, eller kontakta din elhandlare om felet kvarstår. Du behöver inte begära en ny länk för ett tillfälligt fel.

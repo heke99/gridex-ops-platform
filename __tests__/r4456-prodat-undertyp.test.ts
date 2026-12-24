@@ -21,7 +21,7 @@ import { hasProdatSubtypeProblem } from '@/lib/ediel/prodat/prodatSubtypeProblem
 
 beforeAll(async () => {
   for (const [key, value] of Object.entries(smtpEnvironment)) vi.stubEnv(key, value)
-  io.db = await startProdatMailStack(['20261231900000_ediel_prodat_receive_every_subtype'])
+  io.db = await startProdatMailStack(['20270102900000_ediel_prodat_receive_every_subtype'])
 }, 300_000)
 afterAll(() => io.db?.close())
 

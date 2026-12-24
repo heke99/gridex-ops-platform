@@ -8,6 +8,7 @@ import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { redirect } from 'next/navigation'
 import { toInternalContractCreateError } from '@/lib/customer-contracts/internalPublicationRpcError'
 import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
+import { SIGNED_AGREEMENT_WAITING_MESSAGE, SupplierTerminationWaitingError, companyEndingRefusal, getNewBusinessWait } from '@/lib/customer-contracts/waitingNewBusiness'
 import { importSignedAgreementForContract } from '@/lib/customer-contracts/importSignedAgreement'
 import { STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
@@ -180,6 +181,12 @@ async function requireContractEndedBy(formData: FormData, scope: { companyId: st
   return endedBy
 }
 
+/** NY.68: ett tecknat avtal som avbryts före start är också ett avslut. Utan godkänt aktörstest väntar bolagets eget. */
+async function requireCompanyMayEnd(formData: FormData, scope: { companyId: string; customerId: string; contractId: string }) {
+  const refusal = await companyEndingRefusal({ ...scope, endedBy: parseContractEndedBy(formData.get('ended_by')) })
+  if (refusal) throw new ContractEventRefusal(refusal)
+}
+
 async function emitLifecycleEventsForStatus(params: {
   companyId: string
   customerId: string
@@ -343,6 +350,8 @@ async function completeContractSigningChoice(input: {
         dynamicPriceConsentConfirmed: input.dynamicPriceConsentConfirmed,
         actorUserId: input.actorUserId,
       })
+      const { waiting } = await getNewBusinessWait({ companyId: input.companyId, customerId: input.customerId, contractId: input.contractId, action: 'contract_sign' })
+      if (waiting) message = SIGNED_AGREEMENT_WAITING_MESSAGE
     } catch (error) {
       console.error('[contracts] signed agreement import failed', {
         companyId: input.companyId,
@@ -436,6 +445,7 @@ export async function logContractEventAction(formData: FormData) {
   const endsContract = eventType === 'terminated'
     || (eventType === 'cancelled' && (await getCustomerContractById(customerContractId, { companyId }))?.status === 'active')
   const endedBy = endsContract ? await requireContractEndedBy(formData, { companyId, customerContractId }) : null
+  if (eventType === 'cancelled') await requireCompanyMayEnd(formData, { companyId, customerId, contractId: customerContractId })
 
   await addCustomerContractEvent({
     companyId,
@@ -571,6 +581,7 @@ const SUPPLIER_TERMINATION_MESSAGES: ReadonlyArray<readonly [string, string]> = 
 ]
 
 function supplierTerminationMessage(error: unknown, days?: Parameters<typeof reviewDayText>[1]): string {
+  if (error instanceof SupplierTerminationWaitingError) return error.message
   const text = error instanceof Error ? error.message : ''
   // C01/C05-spärren kan ange flera hinder samtidigt; alla visas.
   const blocked = /supplier_termination_blocked:([A-Za-z0-9_,]+)/.exec(text)?.[1].split(',')
@@ -1264,6 +1275,7 @@ async function updateSealedContractFromCustomerCard(params: {
   const terminalEvent = statusChanged && (nextStatus === 'terminated' || nextStatus === 'cancelled') ? nextStatus : null
   // J03, SV.07: ett aktivt avtal som avbryts är också ett avslut och får inte gå förbi anmälan samma dag.
   const endedBy = terminalEvent === 'terminated' || (terminalEvent === 'cancelled' && before.status === 'active') ? await requireContractEndedBy(formData, { companyId, customerContractId: contractId }) : null
+  if (terminalEvent === 'cancelled') await requireCompanyMayEnd(formData, { companyId, customerId, contractId })
 
   let lifecycleWriteSucceeded = false
   try {

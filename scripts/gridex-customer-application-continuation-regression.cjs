@@ -20,6 +20,8 @@ function expect(condition, message) {
 // relying on stale strings in the facade.
 const intakeFacade = read('lib/website/customerApplications.ts')
 const intakeProcess = read('lib/website/customerApplicationProcess.ts')
+// The commit and the hand-off are shared by the direct application and the one that waited for the company's actor test (NY.68).
+const applicationCommit = read('lib/website/customerApplicationCommit.ts')
 const continuation = read('lib/website/customerApplicationRepair.ts')
 const communication = read('lib/website/customerApplicationCommunication.ts')
 const intake = `${intakeFacade}\n${intakeProcess}\n${continuation}\n${communication}`
@@ -46,16 +48,19 @@ expect(migration.includes('if exists (') && migration.includes('idempotency_key=
 expect(migration.includes("'waiting_for_customer_data_response'"), 'Z01/Z02 wait has a non-replayable workflow state')
 expect(migration.includes('valid_to is null or valid_to>=current_date') && !migration.includes('valid_until'), 'continuation commit validates the canonical POA validity columns')
 
-const commitIndex = intakeProcess.indexOf("commitApplicationProvisioning({")
-const continuationReturnIndex = intakeProcess.indexOf('if (workflow.continuationJobId)', commitIndex)
-expect(commitIndex > -1 && continuationReturnIndex > commitIndex, 'API commits before handing off to continuation')
+const commitIndex = applicationCommit.indexOf('commitApplicationProvisioning(input.provisioning)')
+const missingContinuationIndex = applicationCommit.indexOf('if (!workflow.continuationJobId)', commitIndex)
+const continuationReturnIndex = applicationCommit.indexOf('continuation_job_id: workflow.continuationJobId', missingContinuationIndex)
+expect(intakeProcess.includes('await commitWebsiteApplication(commit)') && !intakeProcess.includes('commitApplicationProvisioning(') &&
+  commitIndex > -1 && missingContinuationIndex > commitIndex && continuationReturnIndex > missingContinuationIndex, 'API commits before handing off to continuation')
 expect(
   continuation.includes('export async function continueWebsiteCustomerApplication') &&
     continuation.includes('dispatchInitialWebsiteApplicationEmails({') &&
-    !intakeProcess.includes('dispatchInitialWebsiteApplicationEmails({'),
+    !intakeProcess.includes('dispatchInitialWebsiteApplicationEmails({') &&
+    !applicationCommit.includes('dispatchInitialWebsiteApplicationEmails({'),
   'initial e-mail dispatch lives in the durable continuation worker',
 )
-expect(intakeProcess.includes('customer_application_continuation_not_ready'), 'API fails closed when the continuation migration is missing')
+expect(applicationCommit.includes('customer_application_continuation_not_ready'), 'API fails closed when the continuation migration is missing')
 expect(!intakeProcess.includes('const gridOwnerRequestMayBeCreated ='), 'old inline grid-owner continuation path is removed')
 expect(!intakeProcess.includes('ensureSupplierSwitchForReadyCustomer'), 'old inline supplier-switch continuation path is removed')
 expect(/for \(const eventKey of events\)/.test(communication), 'initial legal e-mails are queued sequentially')

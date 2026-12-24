@@ -1383,8 +1383,19 @@ describe('5. Capway', () => {
 // i en inloggad session, precis som genom PostgREST, och följs av det som angreppet skulle öppna.
 describe('6. en inloggad med skrivrätt kan inte skriva om spåren', () => {
   const TRACE = 'billing_delivery_trace_protected'
-  /** Angreppet får försöka; svaret är antalet ändrade rader eller felet. */
-  const attack = (sql: string, params: unknown[] = []) => signedIn(sql, params).then((count) => `ändrade ${count}`, (error: Error) => error.message)
+  const attempt = (sql: string, params: unknown[]) => signedIn(sql, params).then((count) => `ändrade ${count}`, (error: Error) => error.message)
+  const CLOSED = /^\s*(?:insert into|update|delete from) public\.(billing_underlays|customer_invoices)\b/i
+  /**
+   * Angreppet får försöka; svaret är antalet ändrade rader eller felet. Inloggade har ingen skrivrätt i underlag och
+   * fakturor. Det prövas först. Sedan ges rätten tillbaka för stunden, så att spärren under den också prövas.
+   */
+  const attack = async (sql: string, params: unknown[] = []) => {
+    const table = CLOSED.exec(sql)?.[1]
+    if (!table) return attempt(sql, params)
+    expect(await attempt(sql, params)).toBe(`permission denied for table ${table}`)
+    await db.exec(`grant insert, update, delete on public.${table} to authenticated`)
+    try { return await attempt(sql, params) } finally { await db.exec(`revoke insert, update, delete on public.${table} from authenticated`) }
+  }
   /** En rad vars sändning fick timeout, sedan rättad och stoppad: partnern kan ha tagit emot den. */
   const stoppedAfterTimeout = async () => {
     const id = await priced()

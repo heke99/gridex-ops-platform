@@ -564,7 +564,13 @@ describe('ett avtal får bara en Z08H', () => {
         await db.query(`insert into public.ediel_go_live_events(id, company_id, event_type, to_status, configuration_snapshot_id, created_at) values ($1, $2, 'production_dry_run', 'allowed', $3, now())`, [dry, A.company, snapshot])
         await db.query(`insert into public.ediel_send_locks(company_id, environment, lock_key, locked, status) values ($1, 'production', 'syntetiskt', true, 'active')`, [A.company])
       })
-      const [{ result }] = await rows<{ result: { state: string; changed: boolean } }>(`select public.canonical_transition_ediel_production_v1_unchecked($1, 'live', 1, $2, $3, $4, 'Syntetisk återgång', $5, 'prov-live') as result`, [A.company, snapshot, check, dry, A.registrar])
+      const goLive = () => rows<{ result: { state: string; changed: boolean } }>(`select public.canonical_transition_ediel_production_v1_unchecked($1, 'live', 1, $2, $3, $4, 'Syntetisk återgång', $5, 'prov-live') as result`, [A.company, snapshot, check, dry, A.registrar])
+      // Direkt går det inte. Bara den prövade funktionen (20261231883000) öppnar för sitt bolag, och den har egna prov.
+      await db.exec('savepoint direct_live')
+      await expect(goLive()).rejects.toThrow('ediel_production_live_requires_approval')
+      await db.exec('rollback to savepoint direct_live')
+      await db.query(`select set_config('gridex.ediel_production_going_live', $1, true)`, [A.company])
+      const [{ result }] = await goLive()
       expect(result).toMatchObject({ changed: true, state: 'live' })
       expect(await rows('select state from public.ediel_production_state where company_id = $1', [A.company])).toEqual([{ state: 'live' }])
       expect(await rows(`select locked, status from public.ediel_send_locks where company_id = $1 and environment = 'production'`, [A.company])).toEqual([{ locked: false, status: 'released' }])
@@ -1028,7 +1034,7 @@ describe('uppgiften stängs av bevis', () => {
 
 describe('larmkön med uppsägningarna ovanpå de äldre källorna', () => {
   const queueSection = () => { const sql = readFileSync(`supabase/migrations/${SAME_DAY_MIGRATION}`, 'utf8'), from = sql.indexOf('-- LARMKÖN:'); return sql.slice(from, sql.indexOf('\n$$;', sql.indexOf('CREATE OR REPLACE FUNCTION public.gridex_ops_alarm_mail_queue_v1()', from)) + 4) }
-  const functions = () => rows(`select p.proname as name, p.prosecdef as definer, p.proconfig as config, has_function_privilege('service_role', p.oid, 'execute') as service,
+  const functions = () => rows<{ name: string; definer: boolean; config: string[] | null; service: boolean; client: boolean; others: boolean; body: string }>(`select p.proname as name, p.prosecdef as definer, p.proconfig as config, has_function_privilege('service_role', p.oid, 'execute') as service,
     has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute') as client,
     exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee <> p.proowner) as others, md5(p.prosrc) as body
     from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'gridex_ops_alarm_mail_queue%' order by 1`)
@@ -1060,14 +1066,18 @@ describe('larmkön med uppsägningarna ovanpå de äldre källorna', () => {
   })
 
   it('behåller SECURITY DEFINER och search_path, och bara ägaren får köra de namnbytta källorna', async () => {
-    const config = ['search_path=pg_catalog']
-    expect(await functions()).toEqual([
-      expect.objectContaining({ name: 'gridex_ops_alarm_mail_queue_sources_v1', definer: true, config, service: false, client: false, others: false }),
-      expect.objectContaining({ name: 'gridex_ops_alarm_mail_queue_v1', definer: true, config, service: true, client: false }),
-    ])
+    const config = ['search_path=pg_catalog'], top = 'gridex_ops_alarm_mail_queue_v1', all = await functions()
+    expect(all.filter(layer => layer.name === top)).toEqual([expect.objectContaining({ definer: true, config, service: true, client: false })])
+    // Senare larm kan ligga ovanpå. Varje lager under det översta är stängt för alla utom ägaren.
+    const below = all.filter(layer => layer.name !== top)
+    expect(below.map(layer => layer.name)).toContain('gridex_ops_alarm_mail_queue_sources_v1')
+    for (const layer of below) expect(layer).toEqual(expect.objectContaining({ definer: true, config, service: false, client: false, others: false }))
   })
 
   it('en omkörning byter inte namn två gånger', async () => {
+    // Senare larmlager lyfts av uppifrån, så att uppsägningens lager prövas.
+    for (const layer of ['base', 'before_actor_test']) await db.exec(`do $$ begin if to_regprocedure('public.gridex_ops_alarm_mail_queue_${layer}_v1()') is not null then
+      drop function public.gridex_ops_alarm_mail_queue_v1(); alter function public.gridex_ops_alarm_mail_queue_${layer}_v1() rename to gridex_ops_alarm_mail_queue_v1; end if; end $$`)
     const before = await functions()
     await db.exec(queueSection())
     expect(await functions()).toEqual(before)

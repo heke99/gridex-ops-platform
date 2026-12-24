@@ -159,6 +159,9 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/billing/underlayCorrectionTask') return load('lib/billing/underlayCorrectionTask.ts')
     if (name === './UnderlayCorrectionDecision') return load('app/admin/operations/tasks/UnderlayCorrectionDecision.tsx')
     if (name === './correctionActions') return actions
+    if (name === '@/lib/ediel/sla/actorTestWatch') return load('lib/ediel/sla/actorTestWatch.ts')
+    if (name === './ActorTestCase') return load('app/admin/operations/tasks/ActorTestCase.tsx')
+    if (name === './actorTestActions') return actions
     if (name === '@/lib/billing/billingSettingsModel') return load('lib/billing/billingSettingsModel.ts')
     if (name === '@/lib/billing/consolidatedInvoiceAdmin') return load('lib/billing/consolidatedInvoiceAdmin.ts')
     if (name === '@/lib/billing/invoiceReviewData') return { invoiceReviewActivePath, listInvoiceReviewRows: async () => records.invoices ?? [] }

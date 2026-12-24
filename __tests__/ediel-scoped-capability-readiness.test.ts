@@ -64,20 +64,27 @@ it('retains explicit tenant lifecycle policy for production business traffic', a
   expect(io.rpc).not.toHaveBeenCalled()
 })
 
-it('keeps a generic company dry-run explicitly blocked without actual message-scope evidence', async () => {
+it('keeps a generic company dry-run explicitly blocked without a selected role and route', async () => {
   const dryRun = await runProductionDryRun(company, 'operator')
   expect(dryRun.success).toBe(false); expect(dryRun.status).toBe('blocked')
-  expect(dryRun.previewMetadata).toMatchObject({ capabilityScopeReady: false, capabilityEvidenceId: null, wouldBeBlocked: true, wouldSend: false })
-  expect(dryRun.blockingIssues.map(issue => issue.code)).toContain('capability_scope_evidence_required')
+  expect(dryRun.previewMetadata).toMatchObject({ selection: null, approvedCapabilities: [], wouldBeBlocked: true, wouldSend: false })
+  expect(dryRun.blockingIssues.map(issue => issue.code)).toContain('production_capability_not_approved')
   expect(dryRun.edifactPreview).toBeNull()
   expect(io.rpc).not.toHaveBeenCalled()
 })
 
-it('projects a dry-run against the actual scoped immutable capability evidence', async () => {
-  const dryRun = await runProductionDryRun(company, 'operator', message())
+// The company-level dry run is judged on the approved actor test (r4456 1.16e). It never stands in for the message gate.
+it('a dry run for an approved role does not authorize a message without its own scoped evidence', async () => {
+  const selection = { actorRole: 'supplier', messageFamily: 'PRODAT', messageCode: 'Z01', routeProfileId: 'route' }
+  const approved = { actorRole: 'supplier', messageFamily: 'PRODAT', actorTestApproved: true, actorTestMessage: 'ok', evidenceReference: 'x', approvedAt: '2026-01-01', codes: ['Z01'], routes: [{ id: 'route', name: 'r', receiverEdielId: null }], missing: [], ready: true }
+  io.rpc.mockImplementation(async (name: string) => name === 'ediel_production_activation_options_v1'
+    ? { data: { companyId: company, capabilities: [approved], heldMessages: 0, heldDigest: null, ownChanges: [], mayActivate: true }, error: null }
+    : { data: { ...result(), ready: false, evidenceId: null, expiresAt: null }, error: null })
+  const dryRun = await runProductionDryRun(company, 'operator', selection)
   expect(dryRun.success).toBe(true)
-  expect(dryRun.previewMetadata).toMatchObject({ capabilityScopeReady: true, capabilityEvidenceId: evidenceId, capabilityDependencyHash: hash, messageId: 'm', wouldSend: false })
-  expect(dryRun.edifactPreview).toBe(message().raw_payload)
+  expect(dryRun.previewMetadata).toMatchObject({ selection, wouldSend: false })
+  expect(dryRun.edifactPreview).toBeNull()
+  await expect(assertCompanyCanSendProductionEdiel({ companyId: company, message: message() })).rejects.toThrow('ediel_scoped_capability_evidence_required')
 })
 it('rejects cross-tenant scoped projections even if ready is true', async () => {
   io.rpc.mockResolvedValue({ data: { ...result(), scope: { ...result().scope, companyId: 'foreign' } }, error: null })

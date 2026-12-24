@@ -46,7 +46,11 @@ assert(!/from\(["']companies["']\)[\s\S]{0,300}\.update\([\s\S]{0,300}(?:product
 assert(!/status\s*:\s*["']passed["']/.test(actorActions), 'Actor testing action can still set passed directly')
 assert(actorActions.includes("rpc('canonical_request_actor_test_attestation'"), 'Manual verification requests must use the canonical attestation RPC')
 assert(actorActions.includes("rpc('canonical_approve_actor_test_attestation'"), 'Manual verification approvals must use the canonical attestation RPC')
-assert((actorActions.match(/configurationSnapshotId:\s*readiness\.configurationSnapshot\.id/g) ?? []).length >= 5, 'Production transitions must carry the current configuration snapshot')
+// 1.16e: drift och återuppta görs bara i approval-actions.ts, genom en databasfunktion. Paus binder inte läget till en kontroll.
+const approvalActions = read('app/admin/platform/go-live/approval-actions.ts')
+assert(/function prepareProductionAction[\s\S]{0,1500}configurationSnapshotId: readiness\.configurationSnapshot\.id/.test(actorActions), 'Production transitions must carry the current configuration snapshot')
+assert(!/targetState: 'live'/.test(actorActions), 'Only approval-actions.ts may set a company live')
+assert((approvalActions.match(/configurationSnapshotId: readiness\.configurationSnapshot\.id/g) ?? []).length === (approvalActions.match(/await activateCompanyProduction\(/g) ?? []).length && approvalActions.includes('await activateCompanyProduction('), 'Activation must carry the current configuration snapshot')
 assert(!actorActions.includes("action: 'SUPERADMIN_COMPANY_REACTIVATED'"), 'Actor testing must not reuse tenant-reactivation audit events')
 assert(!actorActions.includes("action: 'SUPERADMIN_COMPANY_PAUSED'"), 'Actor testing must not reuse tenant-pause audit events')
 
