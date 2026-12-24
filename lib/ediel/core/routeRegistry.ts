@@ -14,6 +14,7 @@ import {
   type EdielRouteRuntimeRow,
   type EdielAckRouteProfileSelection,
 } from '@/lib/ediel/config'
+import { findReplyCommunicationRouteId } from '@/lib/ediel/replyRoutes'
 import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
 import { isEdielPortalParty, isEdielPortalEmail } from '@/lib/ediel/core/productionGuards'
 import { validateApplicationReferencePolicy } from '@/lib/ediel/intent/applicationReferencePolicy'
@@ -133,6 +134,8 @@ export async function resolveCanonicalRouteContext(params: {
   environment: EdielEnvironment
   messageStandard?: EdielMessageStandard
   receiverEdielId?: string | null
+  /** The sender's subaddress in the original, for a receipt. */
+  receiverSubAddress?: string | null
   applicationReference?: string | null
   ackProfile?: Pick<EdielAckRouteProfileSelection, 'family' | 'code'>
 }): Promise<CanonicalRouteContext> {
@@ -146,10 +149,14 @@ export async function resolveCanonicalRouteContext(params: {
   // TEN-02/TEN-05: the process (application reference) selects the tenant's role profile.
   const actor = await resolveCanonicalActorContext(environment, companyId, processActorRole(params.applicationReference),
     ...(isUtiltsReference(params.applicationReference) ? ['UTILTS'] as const : []))
+  // T-15, TR.07: a receipt in production goes to the original sender's registered address for the original's family.
+  const replyRouteId = params.requestType === 'ediel_ack' && environment === 'production' && !params.preferredRouteId
+    ? await findReplyCommunicationRouteId({ companyId, receiverEdielId: trimOrNull(params.receiverEdielId), applicationReference: trimOrNull(params.applicationReference),
+      ...(params.receiverSubAddress !== undefined ? { receiverSubAddress: params.receiverSubAddress } : {}) }) : null
   const resolvedRoute = await resolveCommunicationRoute({
     requestType: params.requestType,
     gridOwnerId: params.gridOwner?.id ?? (params.requestType === 'ediel_ack' ? await replyGridOwnerId(companyId, params.receiverEdielId) : null),
-    preferredRouteId: params.preferredRouteId ?? null,
+    preferredRouteId: params.preferredRouteId ?? replyRouteId,
     companyId,
     environment,
   })

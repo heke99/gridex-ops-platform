@@ -9,8 +9,10 @@ import { ALIGNMENT, productionForm } from './helpers/r443ProductionForm'
 import { loadRetentionCatalogs } from './helpers/registeredSupplyBasisFixture'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
 
-const io = vi.hoisted(() => ({ db: null as unknown as PGlite, switchReady: vi.fn(), access: vi.fn(), operate: vi.fn(), fail: '' }))
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite, switchReady: vi.fn(), access: vi.fn(), operate: vi.fn(), directory: vi.fn(), fail: '' }))
 vi.mock('server-only', () => ({}))
+// Certifikatkatalogen frågas aldrig över nätet: varje prov bestämmer svaret.
+vi.mock('@/lib/ediel/security/expisoftCertificateDirectory', async original => ({ ...await original<object>(), fetchReceiverCertificatesFromExpisoft: io.directory }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/supabase/server', async () => ({ createSupabaseServerClient: async () => (await import('@/lib/supabase/service')).supabaseService }))
 vi.mock('@/lib/supabase/service', () => {
@@ -124,7 +126,7 @@ beforeAll(async () => {
   await import('@/app/admin/ediel/actions.part-4')
 }, 300_000)
 afterAll(async () => { await db?.close() })
-beforeEach(async () => { io.fail = ''; io.switchReady.mockReset().mockResolvedValue({ data: { ready: true }, error: null }); io.access.mockReset(); io.operate.mockReset(); await db.exec('begin') })
+beforeEach(async () => { io.fail = ''; io.switchReady.mockReset().mockResolvedValue({ data: { ready: true }, error: null }); io.directory.mockReset().mockResolvedValue({ certificatesFound: 0 }); io.access.mockReset(); io.operate.mockReset(); await db.exec('begin') })
 afterEach(async () => { await last; await db.exec('rollback') })
 
 const quiet = async (sql: string) => { await db.exec(`set local session_replication_role = replica; ${sql}; set local session_replication_role = origin`) }
@@ -192,7 +194,8 @@ describe('ett bolag i produktion som saknar något stoppas, och inget skapas', (
     ['med en rutt som inte är klar', profile('is_production_ready = false'), 'production_route_profile_not_ready'],
     ['med en avstängd ruttprofil', profile('is_enabled = false'), 'route_profile_disabled'],
     ['med låst sändning på rutten', profile(`metadata = '{"receiver_subaddress_status":"not_required_confirmed"}'`), 'production_send_locked'],
-    ['utan mottagarens certifikat', profile(`encryption_mode = 'smime', allow_unencrypted_production = false`), 'receiver_certificate_missing'],
+    ['utan mottagarens certifikat och utan TLS', profile(`encryption_mode = 'smime', allow_unencrypted_production = false, tls_required = false`), 'receiver_certificate_missing'],
+    ['utan mottagarens certifikat och med en överföring som ska kontrolleras', profile(`encryption_mode = 'smime', allow_unencrypted_production = false, transport_security_mode = 'needs_verification'`), 'receiver_certificate_missing'],
     ['med en testadress som mottagare', `update public.communication_routes set target_email = 'test@ediel.se' where id = '${A.route.production}'; ${profile(`smtp_to = 'test@ediel.se', receiver_email = 'test@ediel.se'`)}`, 'production_test_email'],
     ['med en nätägare för test', owner(A, 'test'), 'prodat_grid_owner_mismatch'],
     ['med en avstängd nätägare', `update public.grid_owners set is_active = false where id = '${A.owner.production}'`, 'prodat_grid_owner_mismatch'],
@@ -202,6 +205,21 @@ describe('ett bolag i produktion som saknar något stoppas, och inget skapas', (
     await live(A); await quiet(change)
     await expect(prepare(A)).rejects.toThrow(reason)
     expect(await stored(A)).toEqual([])
+  })
+
+  // TR.12: PRODAT får gå utan S/MIME när mottagaren saknar certifikat. TLS krävs ändå, och larmet skapas vid sändningen.
+  const withoutCertificate = profile(`encryption_mode = 'smime', allow_unencrypted_production = false, tls_required = true`)
+  it('utan svar från certifikatkatalogen', async () => {
+    await live(A); await quiet(withoutCertificate); io.directory.mockRejectedValue(new Error('timeout'))
+    await expect(prepare(A)).rejects.toThrow('receiver_certificate_missing')
+    expect(await stored(A)).toEqual([])
+  })
+
+  it('utan mottagarens certifikat men med TLS förbereds Z03 i produktion', async () => {
+    await live(A); await quiet(withoutCertificate)
+    expect(await prepare(A)).toMatchObject({ company_id: A.company, environment: 'production' })
+    expect(await stored(A)).toEqual(complete('production'))
+    expect(await stored(B)).toEqual([])
   })
 
   it('utan fullmakt eller färdigt avtal enligt databasens spärr', async () => {

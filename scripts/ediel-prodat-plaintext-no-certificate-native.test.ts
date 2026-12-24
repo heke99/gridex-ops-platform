@@ -28,9 +28,9 @@ it('the installed stage is the exact reviewed post-image with unchanged attribut
 },30000)
 
 it('a production PRODAT of a genuine route is admitted in plaintext only with the alarm written, a known receiver and no recipient certificate',async()=>{
- const f=await seedNormalSwitchNativeFixture({deferOriginal:true}),messageId=randomUUID()
+ const f=await seedNormalSwitchNativeFixture({deferOriginal:true}),messageId=randomUUID(),address=`${randomUUID()}@example.invalid`
  const image=(patch:Record<string,unknown>={})=>({id:messageId,company_id:f.companyId,direction:'outbound',environment:'production',message_standard:'edifact',
-  message_family:'PRODAT',message_code:'Z03',communication_route_id:f.routeId,receiver_ediel_id:f.receiver,...patch})
+  message_family:'PRODAT',message_code:'Z03',communication_route_id:f.routeId,receiver_ediel_id:f.receiver,receiver_email:address,...patch})
  const admitted=(patch:Record<string,unknown>={},companyId=f.companyId)=>sql<boolean>(`SELECT to_jsonb(gridex_transport_exception.prodat_plaintext_without_certificate_v1(
   ${literal(companyId)},jsonb_populate_record(NULL::public.ediel_messages,${literal(image(patch))}::jsonb)))`)
  // The fixture profile requires TLS, needs no verification, names no certificate and names the receiver.
@@ -42,6 +42,10 @@ it('a production PRODAT of a genuine route is admitted in plaintext only with th
  expect(admitted()).toBe(false)
  const alarm=sql<string>(`SELECT to_jsonb(gridex_certificate_trust.plaintext_alarm_record_v1(${literal(f.companyId)},'production',${literal(messageId)},${literal(f.receiver)}))`)
  expect(alarm).toMatch(/^[0-9a-f-]{36}$/)
+ // Without the directory's answer that there is no certificate nothing is admitted either.
+ expect(admitted()).toBe(false)
+ const search=sql<{searchId:string}>(`SELECT gridex_certificate_trust.directory_search_claim_v1(${literal(address)},'missing',${literal(f.companyId)})`)
+ sql(`SELECT to_jsonb(gridex_certificate_trust.directory_search_complete_v1(${literal(search.searchId)},'not_found','[]'::jsonb)::text)`)
  expect(admitted()).toBe(true)
  // The alarm is for this message, this company and this receiver only.
  expect(admitted({id:randomUUID()})).toBe(false)

@@ -58,7 +58,8 @@ const overview = z.object({
   proposals: z.array(z.object({ id: uuid, environment: z.string(), receiverEdielId: z.string(), registerVersion: z.string(), proposedBy: uuid,
     proposedAt: z.string(), validFrom: z.string().nullable(), validTo: z.string().nullable() })),
   crlAlarms: z.array(z.object({ id: uuid, code: z.string(), failedAt: z.string(), url: z.string(), previousNextUpdate: z.string().nullable() })),
-  plaintextAlarms: z.array(z.object({ id: uuid, messageId: uuid, environment: z.string(), receiverEdielId: z.string(), createdAt: z.string() })),
+  plaintextAlarms: z.array(z.object({ id: uuid, messageId: uuid, environment: z.string(), receiverEdielId: z.string(), createdAt: z.string(),
+    reason: z.enum(['missing', 'expired']).nullish() })),
 })
 export type TrustAdminOverview = z.infer<typeof overview>
 

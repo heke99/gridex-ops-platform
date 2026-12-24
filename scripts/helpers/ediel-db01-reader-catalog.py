@@ -274,6 +274,12 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 51671183104: Tenant lifecycle guards on ediel_outbox for every role. Same reader scope.
     'cb9c950e1fc3893a863efd362ee1671218264baad7715035e82402cb630cf821':
         '0999452715ee9303e67a234f001a63fed3d70e0badb023f1426e80fc299d237d',
+    # Capture 51641992666: collection 9 (20270102200000 to 20270102213000). Same reader scope.
+    'e21ac3ce506587d9ce8350f20b6ae2937554fc14d810a9bbe5f7348585dae760':
+        '0999452715ee9303e67a234f001a63fed3d70e0badb023f1426e80fc299d237d',
+    # Capture 51672469814: Collection 9 with the tenant lifecycle guards for every role. Same reader scope.
+    'bc97c88b4a2ccf9efc934547f65753b97732ca54242d8707cba5671ceea8ec9b':
+        '0999452715ee9303e67a234f001a63fed3d70e0badb023f1426e80fc299d237d',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

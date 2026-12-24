@@ -61,6 +61,7 @@ export async function resolveCanonicalOutboundContext(params: {
   environment: EdielEnvironment
   messageStandard?: EdielMessageStandard
   receiverEdielId?: string | null
+  receiverSubAddress?: string | null
   applicationReference?: string | null
   ackProfile?: Pick<EdielAckRouteProfileSelection, 'family' | 'code'>
 }) {
@@ -76,6 +77,7 @@ export async function resolveCanonicalOutboundContext(params: {
     messageStandard: params.messageStandard ?? 'edifact',
     receiverEdielId: params.receiverEdielId ?? null,
     applicationReference: params.applicationReference ?? null,
+    ...(params.receiverSubAddress !== undefined ? {receiverSubAddress: params.receiverSubAddress} : {}),
     ...(params.ackProfile !== undefined ? {ackProfile: params.ackProfile} : {}),
   })
 }

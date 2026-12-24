@@ -351,7 +351,8 @@ export async function prepareEdielTestRunTransportMetadata(input: {
     messageFamily,
     businessCode,
     encryptionMode: effectiveEncryption,
-    certificateId: effectiveCertificateId,
+    // The chosen certificate can be another one than the route names. Id and fingerprint always belong together.
+    certificateId: recordText(certificate, 'id') ?? effectiveCertificateId,
     certificateFingerprintSha256: recordText(certificate, 'fingerprintSha256', 'fingerprint_sha256', 'certificate_fingerprint'),
     routeProfileId: String(routeProfile?.id ?? '') || null,
     expectedFlow,

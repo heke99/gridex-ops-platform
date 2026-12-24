@@ -1,4 +1,4 @@
-// r4456: GR.08, GR.20
+// r4456: GR.08, GR.20, TR.12, TR.14 (E73 med DGI-fullmakt när ruttens certifikat har gått ut)
 import { segmentComposite, segmentUntrimmedRaw, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import * as versions from '@/lib/ediel/rulebook/versionSelector'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
@@ -92,7 +92,7 @@ async function installWire(db: PGlite) {
 }
 import { PGlite } from '@electric-sql/pglite'
 import { readFileSync } from 'node:fs'
-import { afterAll, beforeAll, it, expect, vi } from 'vitest'
+import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 
 const db=new PGlite()
@@ -352,6 +352,7 @@ $$;`
   await installReadiness()
   await installSendGate()
   await db.exec(sql('20261216000722_ediel_e73_transport_expiry'))
+  await db.exec(sql('20270102204000_ediel_e73_dgi_any_valid_recipient_certificate'))
 },60000)
 afterAll(async()=>{await db.close()})
 
@@ -418,6 +419,40 @@ it.each(['V','VH'] as const)('checks a rendered DGI against AV07 and Z14 %s at i
   await db.exec("UPDATE ediel_messages SET status='queued' WHERE message_code='E73'")
 },variant))
 const denied='utilts_e73_agreement_required'
+// TR.12, TR.14: ruttens certifikat (28) har gått ut och mottagaren har ett till (29).
+describe('E73 med DGI-fullmakt när ruttens certifikat har gått ut',()=>{
+  const second=(change:Record<string,unknown>={})=>insert('ediel_certificates',{...tenant,id:id(29),status:'active',usage:'outbound_recipient',purpose:'encryption',owner_ediel_id:'54321',
+    valid_from:active.valid_from,valid_to:'2099-01-01T00:00:00Z',encryption_status:'valid',metadata:{},...change})
+  const ended="UPDATE ediel_certificates SET valid_to=now(),status='expired'"
+  const attempt=(setup:()=>Promise<unknown>)=>trial(async row=>{
+    await db.exec('RESET ROLE');await db.exec(ended);await setup();await db.exec('SET LOCAL ROLE service_role')
+    await insert('ediel_messages',row);await db.exec("UPDATE ediel_messages SET status='queued' WHERE message_code='E73'")
+  })
+  it.each<[string,Record<string,unknown>]>([['bolagets eget',{}],['ett som snart går ut',{status:'expiring'}],['plattformens delade',{company_id:null,scope:'platform_shared'}]])(
+    'går vidare med ett annat giltigt certifikat: %s',(_name,change)=>attempt(()=>second(change)))
+  it.each<[string,Record<string,unknown>]>([
+    ['spärrat',{status:'revoked'}],['spärrat i anteckningen',{metadata:{crlStatus:'REVOKED'}}],['spärrat i den äldre anteckningen',{metadata:{crl_status:'revoked'}}],['avstängt',{status:'inactive'}],['avstängt för kryptering',{encryption_status:'suspended'}],
+    ['utgånget',{valid_to:'2021-01-01T00:00:00Z'}],['ännu inte giltigt',{valid_from:'2098-01-01T00:00:00Z'}],['ett annat bolags',{company_id:id(44)}],['utan ägare',{company_id:null}],
+    ['en annan mottagares',{owner_ediel_id:'99999'}],['utan mottagare',{owner_ediel_id:null}],['en annan miljös',{environment:'production'}],['för signering',{purpose:'signing'}],['vårt eget privata',{usage:'inbound_private'}],
+  ])('stoppas när det andra är %s',async(_name,change)=>{await expect(attempt(()=>second(change))).rejects.toThrow(denied)})
+  it('stoppas utan något annat certifikat, och när rutten inte pekar ut något',async()=>{
+    await expect(attempt(async()=>{})).rejects.toThrow(denied)
+    await expect(attempt(async()=>{await second();await db.exec('UPDATE ediel_route_profiles SET receiver_certificate_id=NULL')})).rejects.toThrow(denied)
+  })
+  it('stoppas när ruttens eget är spärrat fast tiden gäller och inget annat finns',()=>trial(async row=>{
+    await db.exec("RESET ROLE;UPDATE ediel_certificates SET encryption_status='revoked';SET LOCAL ROLE service_role")
+    await expect(insert('ediel_messages',row)).rejects.toThrow(denied)
+  }))
+  it('fullmakt och nätområde prövas som förut också med ett annat certifikat',async()=>{
+    for(const change of ['UPDATE decisions SET authorized=false',"UPDATE grid_owners SET ediel_id='99999'"])
+      await expect(attempt(async()=>{await second();await db.exec(change)})).rejects.toThrow(denied)
+  })
+  it('migreringen vägrar en annan förbild och ger ingen rätt att köra funktionen',async()=>{
+    await expect(db.exec(sql('20270102204000_ediel_e73_dgi_any_valid_recipient_certificate'))).rejects.toThrow('ediel_e73_dgi_prerequisite_changed')
+    const {rows}=await db.query("SELECT r FROM unnest(ARRAY['anon','authenticated','service_role']) r WHERE has_function_privilege(r,'gridex_utilts_binding.dgi_e73_authorized_v1(public.ediel_messages,uuid)','EXECUTE')")
+    expect(rows).toEqual([])
+  })
+})
 for(const change of [
   "UPDATE ediel_certificates SET owner_ediel_id='99999'","UPDATE ediel_certificates SET valid_to=now()",
   "UPDATE ediel_certificates SET environment='production'","UPDATE ediel_certificates SET company_id=gen_random_uuid()",
@@ -549,6 +584,17 @@ it('records the matching S/MIME certificate once after journal repair',()=>trial
 it('cannot attach an unrelated certificate to a sent message',()=>trial(async row=>{
   await accepted(row)
   await expect(markEncrypted(29)).rejects.toThrow(denied)
+}))
+// r4456: TR.14. Ett annat av mottagarens certifikat än ruttens kan ha använts.
+it.each<[string,Record<string,unknown>,boolean]>([
+  ['bolagets andra',{},true],['plattformens delade',{company_id:null,scope:'platform_shared'},true],['spärrat efter sändningen',{status:'revoked'},true],
+  ['en annan mottagares',{owner_ediel_id:'99999'},false],['utan mottagare',{owner_ediel_id:null},false],['ett annat bolags',{company_id:id(44)},false],['en annan miljös',{environment:'production'},false],
+  ['vårt eget privata',{usage:'inbound_private'},false],['för signering',{purpose:'signing'},false],
+])('sparar använt certifikat efter sändning: %s',(_name,change,allowed)=>trial(async row=>{
+  await accepted(row)
+  await insert('ediel_certificates',{...tenant,id:id(29),status:'active',usage:'outbound_recipient',purpose:'encryption',owner_ediel_id:'54321',
+    valid_from:active.valid_from,valid_to:'2099-01-01T00:00:00Z',encryption_status:'valid',metadata:{},...change})
+  if(allowed)await markEncrypted(29);else await expect(markEncrypted(29)).rejects.toThrow(denied)
 }))
 it('cannot erase the accepted observation time',()=>trial(async row=>{
   await accepted(row)

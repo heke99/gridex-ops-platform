@@ -113,7 +113,7 @@ export function matchesSharedCertificate(cert: ExistingEdielCertificateRow, rout
     || cert.purpose !== 'encryption' || cert.environment !== 'production' || route.environment !== cert.environment
     || !route.ediel_id || route.ediel_id !== cert.owner_ediel_id || cert.has_private_material !== false
     || cert.is_private_material_available !== false || cert.needs_verification !== false) return false
-  if (certificateSubaddressScopeBlocker(cert.owner_subaddress, route.subaddress)
+  if (certificateSubaddressScopeBlocker(cert.owner_subaddress, route.subaddress, cert, { message_family: route.message_family })
     || certificateMessageScopeBlocker(cert, { message_family: route.message_family ?? 'PRODAT' })) return false
   const lookup = normalize(cert.metadata?.lookupMail)
   const address = normalize(route.lookup_address ?? route.communication_address)
@@ -122,6 +122,8 @@ export function matchesSharedCertificate(cert: ExistingEdielCertificateRow, rout
 
 export function checkedLookup(lookup: import('../security/expisoftCertificateDirectory').ExpisoftCertificateLookupResult) {
   if (lookup.fetchedFromLdap && !lookup.throttled) return true
+  // TR.15: the logged answer of the same search is registered in this scope exactly like a new one.
+  if (lookup.answeredFromLog === true && lookup.throttled && !lookup.fetchedFromLdap) return true
   const [cert] = lookup.certificates
   return lookup.verifiedCacheHit === true && lookup.throttled && !lookup.fetchedFromLdap &&
     lookup.certificatesFound === 1 && lookup.certificates.length === 1 &&

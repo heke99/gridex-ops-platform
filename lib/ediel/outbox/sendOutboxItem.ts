@@ -5,6 +5,7 @@ import { takeEdielSmtpToken } from '@/lib/ediel/transport/smtpThrottle'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 import { supabaseService } from '@/lib/supabase/service'
 import { getEdielOutboundReadinessBlocker } from '@/lib/ediel/outbox/readinessGuard'
+import { DIRECTORY_UNAVAILABLE, waitForCertificateDirectory } from '@/lib/ediel/outbox/directoryWait'
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 import { claimEdielOutboxItem } from '@/lib/ediel/outbox/claimOutboxItems'
 import { projectSentEdielSourceState } from '@/lib/ediel/outbox/projectSentSources'
@@ -193,11 +194,13 @@ export async function sendOutboxItem(params: {
   const operation = environment === 'production' ? 'ediel.production.send' : 'ediel.test.process'
   let missingCanonicalMessage = false
   let providerAccepted = false
+  let attemptedMessage: Awaited<ReturnType<typeof getEdielMessageById>> | null = null
   let providerMessageId: string | null = null
   let reconciliationCustomerId: string | null = null
 
   try {
     const message = await getEdielMessageById(edielMessageId, { companyId })
+    attemptedMessage = message
     reconciliationCustomerId = clean((message as { customer_id?: unknown } | null)?.customer_id)
     if (!message) {
       missingCanonicalMessage = true
@@ -284,12 +287,13 @@ export async function sendOutboxItem(params: {
     const routeContract = await evaluateEdielRouteContract(message)
     const readinessBlocker = routeContract.blocker ?? await getEdielOutboundReadinessBlocker(message)
     if (readinessBlocker) {
+      const retry = readinessBlocker === DIRECTORY_UNAVAILABLE && await waitForCertificateDirectory(message, params.outboxItemId)
       await updateOutboxStatus({
         outboxItemId: params.outboxItemId,
         sendAttemptId,
         workerId,
         payload: {
-          status: 'blocked',
+          status: retry ? 'queued' : 'blocked',
           last_error: readinessBlocker,
           locked_at: null,
           locked_by: null,
@@ -402,6 +406,9 @@ export async function sendOutboxItem(params: {
       return { status: 'blocked', messageId: null, error: newBusinessRefusal }
     }
     const errorMessage = describeOutboxError(error)
+    // The directory failed in the transport's own check, before anything was sent: wait and try again as above.
+    const directoryWait = !providerAccepted && !isSmtpDeliveryUncertain(error) && errorMessage === DIRECTORY_UNAVAILABLE && attemptedMessage
+      ? await waitForCertificateDirectory(attemptedMessage, params.outboxItemId) : false
 
     const cancelled = isCancelledAperakTransport(error)
     const permanentRejection = error instanceof SmtpPermanentRejectionError
@@ -493,7 +500,7 @@ export async function sendOutboxItem(params: {
         sendAttemptId,
         workerId,
         payload: {
-          status: 'failed',
+          status: directoryWait ? 'queued' : 'failed',
           last_error: errorMessage,
           locked_at: null,
           locked_by: null,
@@ -509,6 +516,6 @@ export async function sendOutboxItem(params: {
       if (missingCanonicalMessage && rowConstraint) throw new EdielOutboxPreTransportProjectionError()
       throw projectionError
     }
-    return { status: 'failed', messageId: null, error: errorMessage }
+    return { status: directoryWait ? 'blocked' : 'failed', messageId: null, error: errorMessage }
   }
 }

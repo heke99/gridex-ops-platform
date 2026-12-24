@@ -366,6 +366,9 @@ beforeEach(async () => {
   // 20261227300000 (1.8): the retention check also accepts an erasure receipt from the private intake schema, which the intake migration
   // creates later. Keep the exact captured body; its real receipt reader and table follow directly after that migration.
   await db.exec(`set check_function_bodies=off;${definition('FUNCTION', 'public.ediel_is_qualified_retention_transition_v1(')};reset check_function_bodies`)
+  // 1.16f: the selector also reads the reply routes from the verified registry.
+  await db.exec(definition('TABLE', 'public.platform_actor_routes ('))
+  for (const name of ['reply_family_v1', 'reply_route_current_v1', 'reply_reference_matches_v1']) await db.exec(definition('FUNCTION', `gridex_ediel_technical_ack.${name}(`))
   for (const name of ['gridex_utilts_binding.wire_tokens_v1(', 'gridex_ediel_technical_ack.envelope(', 'gridex_ediel_technical_ack.capture_source(',
     'gridex_ediel_technical_ack.read_endpoint_v1(', 'gridex_ediel_technical_ack.require_actor_v1(', 'public.ediel_read_technical_source_endpoint_v2(',
     'public.gridex_validate_ediel_message_contract(', 'gridex_ediel_technical_ack.record_syntax_v1(',
