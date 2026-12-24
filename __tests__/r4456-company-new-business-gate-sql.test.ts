@@ -472,8 +472,8 @@ describe('NY.68: Under test hävs bara med nytt bevis efter ändringen', () => {
     await change()
     await register(db, CLIENT_A, { change: { edielAddress: 'ny@plattform.test', evidenceReference: 'bevis/nytt' } })
     await db.query(`update tenant_counterparty_relations set is_enabled=false where id='${uid(61)}'`)
-    // Områdena prövas i ett eget prov (ONB-2). Här gäller frågan bara bevisets ålder.
-    await db.query('alter table tenant_counterparty_relations disable trigger agent_areas_before_activation')
+    // Områden och ombudsunderlag prövas i egna prov (ONB-2, 2.24). Här gäller frågan bara bevisets ålder.
+    for (const trigger of ['agent_areas_before_activation', 'agent_evidence_before_activation']) await db.query(`alter table tenant_counterparty_relations disable trigger ${trigger}`)
     await db.query(`update tenant_counterparty_relations set is_enabled=true where id='${uid(61)}'`)
     expect((await refusal(db, () => approve(db, CLIENT_A)))?.message).toBe('ediel_portal_evidence_older_than_change')
   })

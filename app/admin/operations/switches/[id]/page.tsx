@@ -1,3 +1,4 @@
+import { withEarlyStartEvidence } from '@/lib/customer-legal/earlyStartRequest'
 import SwitchWithdrawalWarning from '@/components/admin/customers/SwitchWithdrawalWarning'
 import SupplierSwitchBusinessView, { SupplierSwitchRetryFields, supplierSwitchRequestTypeLabel } from '@/components/admin/customers/SupplierSwitchBusinessView'
 import { canPresentAdminAction, canPresentAdminLink } from '@/lib/admin/actionPresentation'
@@ -414,6 +415,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
    timeline={hasOwnZ03 ? await readSwitchT24Timeline(requestCompanyId, request.id) : null} />
  </>
 
+ const [warningRequest] = await withEarlyStartEvidence([request])
  const invoiceePanel = <Z03InvoiceePanel request={request} saved={await readZ03InvoiceeForSwitch(requestCompanyId, request)} canSave={access.permissions.includes('switching.write')} />
 
  // AV05: H kan bara väljas av den som får ändra bytet och har läst avtalen.
@@ -422,7 +424,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  const bilateralPanel = bilateralChoice ? <BilateralSwitchPanel key={String(bilateralChoice.chosen)} switchRequestId={request.id} chosen={bilateralChoice.chosen} /> : null
 
  if (!tenantScope.isPlatformAdmin) {
-   return <><SwitchWithdrawalWarning request={request} /><SupplierSwitchBusinessView
+   return <><SwitchWithdrawalWarning request={warningRequest} /><SupplierSwitchBusinessView
      request={{
        id: request.id,
        customer_id: request.customer_id,
@@ -484,8 +486,8 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  />
 
  <div className="space-y-6 p-8">
- <SwitchWithdrawalWarning request={request} />
- {bilateralPanel}
+ <SwitchWithdrawalWarning request={warningRequest} />
+  {bilateralPanel}
  {invoiceePanel}
  {t24Panel}
  <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">

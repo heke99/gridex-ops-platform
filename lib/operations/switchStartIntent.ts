@@ -1,3 +1,4 @@
+import { readEarlyStartContracts } from '@/lib/customer-legal/earlyStartRequest'
 // r4456: NY.12, Z03L-SANDFONSTER
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { strictIsoDate } from '@/lib/time/stockholm'
@@ -38,7 +39,9 @@ export async function signedSwitchStart(db: SupabaseClient, scope: Scope) {
     : contract.requested_start_date ?? contract.expected_start_at ?? contract.starts_at, 'Avtalets startdatum')
   const calculated = mode === 'earliest_possible' && contract.calculated_earliest_start_date != null
     ? strictIsoDate(contract.calculated_earliest_start_date, 'Avtalets tidigaste startdatum') : null
-  return { contract, mode, date: calculated && calculated > agreed ? calculated : agreed }
+  const earlyStartRecorded = contract.is_distance_agreement
+    ? (await readEarlyStartContracts(companyId, [contract.id])).has(contract.id) : false
+  return { contract, mode, earlyStartRecorded, date: calculated && calculated > agreed ? calculated : agreed }
 }
 
 export function planSwitchStart(input: SwitchStartDateInput, intent: Awaited<ReturnType<typeof signedSwitchStart>>) {
@@ -65,7 +68,7 @@ export function switchStartSnapshot(scope: Scope, intent: Awaited<ReturnType<typ
   return {readiness_snapshot: {
     company_id:scope.companyId,customer_id:scope.customerId,site_id:scope.siteId,contract_id:intent.contract.id,
     switch_request_id:null,requested_start_date:date,switch_withdrawal:assessSwitchWithdrawal(intent.contract,date),
-    warnings:switchWithdrawalWarnings(intent.contract,date),
+    warnings:switchWithdrawalWarnings(intent.contract,date,undefined,intent.earlyStartRecorded),
   }}
 }
 

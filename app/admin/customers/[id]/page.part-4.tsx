@@ -1,3 +1,4 @@
+import { withEarlyStartEvidence, readEarlyStartContracts } from '@/lib/customer-legal/earlyStartRequest'
 import { switchWithdrawalBySite } from "@/lib/customer-operations/switchWithdrawalPreview";
 import { includeRequestedCaseSite } from "@/lib/customer-portal/caseProjection";
 import { CustomerNewContractLink } from "@/components/admin/customers/CustomerContractCreatePanel";
@@ -188,7 +189,7 @@ export async function CustomerAdminDetailPage({
     meteringValues,
     billingUnderlays,
     outboundRequests,
-    switchRequests,
+    savedSwitchRequests,
     contactsResponse,
     addressesResponse,
     contractOffers,
@@ -329,6 +330,10 @@ export async function CustomerAdminDetailPage({
     throw powerScopeError;
   const poaScopeRows = (powerScopeRows ?? []) as PowerOfAttorneyScopeRow[];
 
+  const [switchRequests, earlyStartContracts] = await Promise.all([
+    withEarlyStartEvidence(savedSwitchRequests),
+    readEarlyStartContracts(customerCompanyId, (customerContracts as CustomerContractRow[]).map(c => c.id)),
+  ])
   const [
     meteringPoints,
     switchEvents,
@@ -680,7 +685,7 @@ export async function CustomerAdminDetailPage({
   const displayEmail = getBestContactEmail(customer, contacts);
   const displayPhone = getBestContactPhone(customer, contacts);
   const normalizedCustomerType = normalizeCustomerType(customer.customer_type);
-  const withdrawalBySite = switchWithdrawalBySite(customerContracts as CustomerContractRow[], customerCompanyId, id, normalizedCustomerType);
+  const withdrawalBySite = switchWithdrawalBySite(customerContracts as CustomerContractRow[], customerCompanyId, id, normalizedCustomerType, earlyStartContracts);
   const customerTypeUiLabel = customerTypeLabel(customer.customer_type);
   const primaryIdentityLabel = identityPrimaryLabel(normalizedCustomerType);
   const primaryIdentityValue = identityPrimaryValue(

@@ -1,3 +1,4 @@
+import { withEarlyStartEvidence } from '@/lib/customer-legal/earlyStartRequest'
 import SwitchWithdrawalWarning from '@/components/admin/customers/SwitchWithdrawalWarning'
 import { InvalidReadModelResponseError, readResult } from '@/lib/read-models/readResult'
 import { formatSupplierSwitchDate, getSupplierSwitchBusinessState, supplierSwitchRequestTypeLabel } from '@/components/admin/customers/SupplierSwitchBusinessView'
@@ -184,7 +185,8 @@ export default async function AdminOperationsSwitchesPage({
  status, requestType, query, stage, companyId, cursor: resolvedSearchParams.cursor,
  }), { definitionVersion: 'supplier_switch_business_list_v1', errorCode: 'SWITCH_LIST_UNAVAILABLE' })
  if (selection.kind === 'unavailable') return <main className="p-6" role="alert"><h1>Leveransärendena kunde inte läsas</h1><p>Inga uppgifter om urvalets storlek kan visas just nu.</p><Link href="/admin/operations/switches">Läs listan igen</Link></main>
- const { items: requests, page } = selection.data
+ const { items, page } = selection.data
+ const requests = await withEarlyStartEvidence(items)
  const writableCompanies = canManage || canQueue
    ? await readWritableSwitchCompanyIds(supabase, requests.map(request => request.company_id))
    : new Set<string>()
