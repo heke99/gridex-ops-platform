@@ -257,7 +257,6 @@ describe('SV.10, D26: ett kopplat uppdrag', () => {
   it.each([
     ['före den 1 januari 2027', { start: '2026-12-15', network: '2026-01-01' }, '2027-02-04T09:00:00Z', ['energy_sharing_start_outside_window']],
     ['före nätavtalet', { start: '2027-02-01', network: '2027-02-10' }, '2027-02-15T09:00:00Z', ['energy_sharing_start_outside_window']],
-    ['okänd start på nätavtalet', { network: null }, '2027-02-04T09:00:00Z', ['energy_sharing_network_start_missing']],
     ['ärendet börjar senare än uppdraget', { caseStart: '2027-03-10' }, '2027-02-04T09:00:00Z', ['energy_sharing_case_start_mismatch']],
     ['ärendet börjar tidigare än uppdraget', { caseStart: '2027-01-31' }, '2027-02-04T09:00:00Z', ['energy_sharing_case_start_mismatch']],
     ['ärendet saknar startdatum', { caseStart: null }, '2027-02-04T09:00:00Z', ['energy_sharing_case_start_missing']],
@@ -273,9 +272,9 @@ describe('SV.10, D26: ett kopplat uppdrag', () => {
     expect(await receipts(m)).toEqual([])
     expect(ports.createIntent).not.toHaveBeenCalled()
   })
-  it('känt nätavtal från 1 januari tillåter en start 1 februari', async () => {
+  it('okänd start på nätavtalet släpps, som för annan Z13V', async () => {
     await activate(A)
-    expect(await wire(await queued(await sharing({ network: '2027-01-01' })))).toContain('202702010000')
+    expect(await wire(await queued(await sharing({ network: null })))).toContain('202702010000')
   })
   it('utan bolagets aktivering, eller med fel miljö, dag eller Ediel-id, hålls begäran', async () => {
     const m = await sharing(), held = { status: 'held', missing: ['energy_sharing_activation_required'] }
