@@ -35,7 +35,7 @@ const negativeScopes = (value: ReturnType<typeof assess>, errors = value.errors)
   sourceWire: value.wire, messageCode: 'Z05', outcome: 'negative', applicationErrors: errors,
 })
 
-it.each(['Z25', 'Z22'])('actual %s field owner keeps invalid :::9 as a rejected null point with own LI', reason => {
+it.each(['Z25', 'Z22', 'Z24'])('actual %s field owner keeps invalid :::9 as a rejected null point with own LI', reason => {
   const value = assess(object('1', '', 'OWN-END-1', reason), reason)
   expect(value.errors).toMatchObject([{ercCode: '42', fieldCode: '209', referenceNumber: null, referenceQualifier: null,
     lineItemReference: 'OWN-END-1', prodatFieldDiagnostic: {kind: 'field', errorKind: 'invalid',
@@ -121,15 +121,18 @@ it('requires submitted failure content and the original kind, message, agency an
     .toThrow('requested_scope_unqualified')
 })
 
-it('refuses missing LI, unsupported reason and repeated register authority', () => {
-  for (const body of [object().filter(part => part[0] !== 'RFF' || !Array.isArray(part[1]) || part[1][0] !== 'LI'),
-    [...object().map(part => part[0] === 'LIN' ? ['LIN', '1', '', ['', '', '', '9'], ['1', '1']] as Parts : part)],
-  ]) {
-    const value = assess(body)
-    expect(value.evidence.objects[0].disposition).toBe('unavailable')
-    expect(() => negativeScopes(value)).toThrow('requested_scope_unqualified')
-  }
-  const value = assess(object('1', '', 'OWN-END-1', 'Z24'))
+// GR.15: a register index (C829) has no role in Z05 and gives the installation no other scope.
+it('rejects a missing installation alone also when its line has an unused register index', () => {
+  const value = assess(object().map(part => part[0] === 'LIN' ? ['LIN', '1', '', ['', '', '', '9'], ['1', '1']] as Parts : part))
+  expect(value.evidence.objects).toMatchObject([{objectId: null, disposition: 'rejected'}])
+  expect(negativeScopes(value)).toMatchObject([{objectId: null, lineItemReference: 'OWN-END-1'}])
+})
+
+it('refuses missing LI and an unknown subtype', () => {
+  const withoutReference = assess(object().filter(part => part[0] !== 'RFF' || !Array.isArray(part[1]) || part[1][0] !== 'LI'))
+  expect(withoutReference.evidence.objects[0].disposition).toBe('unavailable')
+  expect(() => negativeScopes(withoutReference)).toThrow('requested_scope_unqualified')
+  const value = assess(object('1', '', 'OWN-END-1', 'Z99'))
   expect(value.evidence.objects[0].disposition).toBe('unavailable')
   expect(() => negativeScopes(value)).toThrow('requested_scope_unqualified')
 })

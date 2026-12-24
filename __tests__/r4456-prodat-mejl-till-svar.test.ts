@@ -112,7 +112,8 @@ describe('två ärendereferenser på samma rad i Z15V (226)', () => {
     const [timer] = await rows<{ minutes: number }>(`update ediel_sla_timers t set status='critical' from ediel_messages m
       where m.id=t.ediel_message_id and m.id=$1 and t.timer_type='aperak_due' and t.critical_at<t.due_at returning extract(epoch from t.due_at-m.message_received_at)/60 minutes`, [id])
     expect(Number(timer.minutes)).toBe(30)
-    expect(await rows(`select company_id,status from customer_operation_tasks where metadata->>'edielMessageId'=$1`, [id])).toEqual([{ company_id: own.id, status: 'open' }])
+    expect(await rows(`select company_id,status,task_type from customer_operation_tasks where metadata->>'edielMessageId'=$1 order by task_type`, [id])).toEqual([
+      { company_id: own.id, status: 'open', task_type: 'ediel_answer_review' }, { company_id: own.id, status: 'open', task_type: 'ediel_response_risk' }])
   }, 120_000)
 })
 

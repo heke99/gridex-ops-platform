@@ -5,6 +5,7 @@ import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenize
 import {validateEdifactEnvelope} from '@/lib/ediel/core/edifactValidation'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import {hasProdatSubtypeProblem} from '@/lib/ediel/prodat/prodatSubtypeProblem'
+import {rejectedOriginalSubtype} from '@/lib/inbound-mail/rejectedOriginalSubtype'
 import {evidenceHash,isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 
@@ -12,9 +13,10 @@ export type AssignedProdatHeaderNegativeField='202'|'311'|'223'
 /** Observation selects the protected intake command only. It grants no guide,
  * legal role, operational profile, response or business authority. Field 223
  * covers every message whose installations lack a subtype, carry an unknown one
- * or differ; the database decides which of them can be answered. */
+ * or differ; the database decides which of them can be answered. With one valid
+ * subtype beside the faulty ones (NY.02) the original is ordinary instead. */
 export function observeAssignedProdatHeaderNegativeField(raw:unknown):AssignedProdatHeaderNegativeField|null {
- return observeSingleObjectField(raw)??(hasProdatSubtypeProblem(raw)?'223':null)
+ return observeSingleObjectField(raw)??(hasProdatSubtypeProblem(raw)&&!rejectedOriginalSubtype(raw as string)?'223':null)
 }
 function observeSingleObjectField(raw:unknown):AssignedProdatHeaderNegativeField|null {
  if(typeof raw!=='string'||Buffer.byteLength(raw,'utf8')>PRODAT_MAX_BYTES||!validateEdifactEnvelope(raw).syntaxOk)return null

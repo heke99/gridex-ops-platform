@@ -218,10 +218,11 @@ export function prodatAckObjectScopes(params:{
 }
 
 /** The errors whose own installation an answer can name. Everything is returned as it is when all of them can, when an error
- * belongs to the header, or when none can. An installation keeps all its errors or none: half an answer is not an answer. */
+ * belongs to the header or to the LIN sequence of the whole message (314), or when none can. An installation keeps all its errors or none: half an answer is not an answer. */
 export function nameableProdatErrors<T extends AperakEngineApplicationError>(source:{raw_payload?:string|null;message_code?:string|null},errors:readonly T[]|null|undefined):readonly T[]|null|undefined{
  const sourceWire=source.raw_payload?tokenizeEdifact(source.raw_payload):null,unh=sourceWire?.segments.find(token=>token.tag==='UNH')
- if(!sourceWire||!unh||segmentComposite(unh,2,sourceWire.una)[0]!=='PRODAT'||!errors?.length||errors.some(error=>error.prodatOccurrence?.scope==='header'))return errors
+ if(!sourceWire||!unh||segmentComposite(unh,2,sourceWire.una)[0]!=='PRODAT'||!errors?.length||errors.some(error=>error.prodatOccurrence?.scope==='header')
+  ||prodatSequenceRejection({sourceWire,messageCode:source.message_code,errors}).defect)return errors
  const nameable=(applicationErrors:readonly T[])=>{try{return prodatAckObjectScopes({sourceWire,messageCode:source.message_code,outcome:'negative',applicationErrors}).length>0}catch{return false}}
  if(nameable(errors))return errors
  const line=(error:T)=>error.prodatOccurrence?.lineIndex??null,rows=Map.groupBy(errors,line)

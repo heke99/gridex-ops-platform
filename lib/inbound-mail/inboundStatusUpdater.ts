@@ -368,15 +368,6 @@ function physicalReceiptUtc(value: string): string {
 
 type DuplicateReception = Readonly<{ receivedAt: string | null; verifiedOrder: boolean }>
 
-/** True when the subtypes (223) are faulty on some installations only and one valid subtype selects the rules. */
-async function hasOrdinaryBirthDespiteSubtypes(rawPayload:string,mailId:string):Promise<boolean>{
-  if(!hasProdatSubtypeProblem(rawPayload))return false
-  const {data,error}=await supabaseService.from('inbound_email_messages').select('received_at').eq('id',mailId).maybeSingle()
-  if(error)throw error
-  const {resolveRejectedOriginalBirthProfile}=await import('@/lib/inbound-mail/rejectedOriginalBirthProfile')
-  return typeof data?.received_at==='string'&&await resolveRejectedOriginalBirthProfile({rawPayload,receivedAt:data.received_at})!==null
-}
-
 export async function createInboundEdielMessage(input: {
   duplicateReception?: DuplicateReception
   companyId: string
@@ -409,9 +400,7 @@ export async function createInboundEdielMessage(input: {
   if (!sourcePrincipal.ok) throw sourcePrincipal.error
   const { inboundEmailMessageId, environment } = sourcePrincipal
   const duplicate = input.duplicateReception
-  // NY.02: with one valid subtype beside the faulty ones the original is ordinary and is stored below with that profile.
-  if(duplicate === undefined && input.parsed.messageFamily==='PRODAT'&&observeAssignedProdatHeaderNegativeField(input.parsed.rawPayload)
-    &&!await hasOrdinaryBirthDespiteSubtypes(input.parsed.rawPayload,inboundEmailMessageId)){
+  if(duplicate === undefined && input.parsed.messageFamily==='PRODAT'&&observeAssignedProdatHeaderNegativeField(input.parsed.rawPayload)){
     if(environment!=='test'&&environment!=='production')throw new Error('ediel_inbound_duplicate_scope_required')
     return createAssignedProdatHeaderNegativeSource({companyId,actorUserId,environment,inboundEmailMessageId,
       parseResultId,rawPayload:input.parsed.rawPayload})

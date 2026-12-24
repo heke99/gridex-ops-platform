@@ -17,6 +17,8 @@ const port = vi.hoisted(() => ({
   ownSourceReadings:null as ProdatOwnSourceReadingSdk|null,
 }))
 
+// The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
+vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
 vi.mock('@/lib/supabase/service', async () => {
   class Query {
     filters: Array<(row: Row) => boolean> = []
