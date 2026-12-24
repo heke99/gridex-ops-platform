@@ -12,7 +12,7 @@ export const RULE_REVIEW_LABELS: Readonly<Record<string, string>> = {
   'NY.44': 'Återtaget avslut av tillstånd (Z15C)',
 }
 /** Rubrik för ett ämne som skiljer sig från regelns vanliga. */
-export const RULE_REVIEW_SUBJECT_LABELS: Readonly<Record<string, string>> = { permission_ending: 'Avslut av tillstånd (Z15)', held_reply: 'Svar till nätföretaget saknas' }
+export const RULE_REVIEW_SUBJECT_LABELS: Readonly<Record<string, string>> = { utilts_code_review: 'Kontrollera UTILTS-meddelandet', permission_ending: 'Avslut av tillstånd (Z15)', held_reply: 'Svar till nätföretaget saknas' }
 
 /** Varför prövningen behöver en person. Okända koder visas aldrig. */
 export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
