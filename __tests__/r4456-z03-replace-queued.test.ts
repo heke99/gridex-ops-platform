@@ -312,6 +312,19 @@ describe('kommandot som ersätter ett osänt Z03 i ärendet', () => {
     expect(await snapshot()).toEqual(before)
   })
 
+  it.each([
+    ['inget utskick', null],
+    ['ett utskick med ett annat id', { ...REQUESTED, id: id(52) }],
+    ['ett utskick för en annan kund', { ...REQUESTED, customer_id: B.customer }],
+    ['ett utskick för en annan miljö', { ...REQUESTED, payload: { environment: 'production' } }],
+    ['ett utskick utan miljö', { ...REQUESTED, payload: {} }],
+  ])('%s ersätter ingenting', async (_, outbound) => {
+    await draft()
+    const before = await snapshot()
+    expect((await replace({ ...byNew, p_outbound_request: outbound })).error?.message).toBe('switch_z03_replacement_request_required')
+    expect(await snapshot()).toEqual(before)
+  })
+
   it('ett Z03 som avbröts tidigare men blev kvar i ärendet går att ersätta', async () => {
     await tamper(`update public.ediel_messages set status = 'cancelled' where id = $1`, [OLD])
     expect(await release()).toMatchObject({ status: 'released', cancelledMessageIds: [] })
