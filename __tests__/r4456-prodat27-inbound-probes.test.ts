@@ -1,10 +1,11 @@
 // r4456: 4.2
-// Diagnostic on the pre-fix SQL. Green means the discrepancy was reproduced.
+// Both editions are read alike during the overlap. The edition locks come from the migrations.
 // The same inbound fixture is tested twice during the overlap. Only UNH/0057
 // changes. These private parsers do not choose a date, send or store a reply.
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { functionDdl } from './helpers/canonicalPgliteSchema'
+import { applyProdatEditionLocks } from './helpers/prodatEditionLocks'
 
 const db = new PGlite()
 beforeAll(async () => {
@@ -26,12 +27,13 @@ beforeAll(async () => {
     create schema gridex_ediel_technical_ack;
     create schema gridex_ediel_header_negative_birth;
     ${routines.map(name => functionDdl(name)).join('\n')}
-    set default_transaction_read_only = on;
   `)
+  await applyProdatEditionLocks(db)
+  await db.exec('set default_transaction_read_only = on')
 },30_000)
 afterAll(async () => { await db.close() })
 
-type Version = 'E2SE6A' | 'E2SE7A'
+type Version = 'E2SE6A' | 'E2SE7A' | 'E2SE8A'
 const point = '735999000000000001'
 const scope = {
   messageIndex: 0, messageReference: 'T1', objectId: point, identityAgency: '9',
@@ -52,27 +54,29 @@ async function probe(sql: string, raw: string, object?: object) {
   return (await db.query<{ actual: unknown }>(sql, object ? [raw,object] : [raw])).rows[0].actual
 }
 
-it('correction_wire_exact_v1 expects Z05C on both versions, observes NULL on 27.A', async () => {
+it('correction_wire_exact_v1 reads Z05C on both versions', async () => {
   const read = (v: Version) => probe('select gridex_received_sources.correction_wire_exact_v1($1,$2) actual',
     wire(v,'Z05',point,'Z24'),scope)
   const expected = { messageCode: 'Z05', subtype: 'C', reason: 'Z24', caseReference: 'TESTCASE', object: scope }
   expect(await read('E2SE6A')).toMatchObject(expected)
-  const actual = await read('E2SE7A')
-  expect(actual).toBeNull()
+  expect(await read('E2SE7A')).toEqual(await read('E2SE6A'))
+  expect(await read('E2SE8A')).toBeNull()
 })
 
-it('rejected_z04h_identity_scope_v1 expects true on both versions, observes false on 27.A', async () => {
+it('rejected_z04h_identity_scope_v1 is true on both versions', async () => {
   const read = (v: Version) => probe('select gridex_received_sources.rejected_z04h_identity_scope_v1($1,$2) actual',
     wire(v,'Z04','','Z25'),{ ...scope, disposition: 'rejected', objectId: null })
   expect(await read('E2SE6A')).toBe(true)
-  expect(await read('E2SE7A')).toBe(false)
+  expect(await read('E2SE7A')).toBe(true)
+  expect(await read('E2SE8A')).toBe(false)
 })
 
-it('header_negative_birth.classify_v1 expects object field 223 on both versions, observes NULL on 27.A',async()=>{
+it('header_negative_birth.classify_v1 finds object field 223 on both versions',async()=>{
   const read = (v: Version) => probe('select gridex_ediel_header_negative_birth.classify_v1($1) actual',
     wire(v,'Z04',point))
   const expected = { fieldCode: '223', physicalCode: 'Z04', negativeScope: 'object',
     ownOccurrence: { objectId: point, lineItemReference: 'TESTCASE', firstLineIndex: 6 } }
   expect(await read('E2SE6A')).toMatchObject(expected)
-  expect(await read('E2SE7A')).toBeNull()
+  expect(await read('E2SE7A')).toEqual(await read('E2SE6A'))
+  expect(await read('E2SE8A')).toBeNull()
 })

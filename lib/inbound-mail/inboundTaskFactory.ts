@@ -103,7 +103,7 @@ async function createHeldResponseManualReview(companyId: string, input: InboundM
 // items (idempotent per message and issue type, references only).
 const COMPANY_LEVEL_REVIEW_TASK_TYPES = new Set([
   'ediel_negative_contrl', 'ediel_negative_aperak', 'ediel_inbound_ack_conflict', 'ediel_unmatched_ack', 'ediel_invalid_ack',
-  'ediel_outbox_reconciliation', 'ediel_utilts_meter_value_review',
+  'ediel_outbox_reconciliation', 'ediel_prodat_edition_expired', 'ediel_utilts_meter_value_review',
 ])
 
 async function createCompanyLevelReviewItem(companyId: string, input: InboundMailTaskInput): Promise<void> {

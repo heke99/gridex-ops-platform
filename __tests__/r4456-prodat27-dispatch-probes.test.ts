@@ -1,11 +1,12 @@
-// r4456: 4.2. Pre-fix diagnostics, isolated PGlite only. No transport.
+// r4456: 4.2. Isolated PGlite only. No transport. The edition locks come from the migrations.
 // Canonical functions, dispatch tables and parser. Public rows and permission,
-// tenant and mailbox lookups are fixtures. Both packs are current by construction
-// to isolate the profile gates from the calendar and pack activation.
+// tenant and mailbox lookups are fixtures. Both packs are current by construction.
+// The clock is set to a day when the edition applies.
 import { createHash } from 'node:crypto'
 import { PGlite } from '@electric-sql/pglite'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { functionDdl, tableDdl } from './helpers/canonicalPgliteSchema'
+import { applyProdatEditionLocks } from './helpers/prodatEditionLocks'
 
 const db = new PGlite()
 const companyId = '46000000-0000-4000-8000-000000000001'
@@ -14,11 +15,12 @@ const messageId = '46000000-0000-4000-8000-000000000003'
 const attemptId = '46000000-0000-4000-8000-000000000004'
 const routeId = '46000000-0000-4000-8000-000000000005'
 const versions = [
-  { guide: '26.A', revision: '3', wire: 'E2SE6A' },
-  { guide: '27.A', revision: '1', wire: 'E2SE7A' },
+  { guide: '26.A', revision: '3', wire: 'E2SE6A', at: '2027-03-31T23:59:00+02:00' },
+  { guide: '27.A', revision: '1', wire: 'E2SE7A', at: '2027-04-01T00:00:00+02:00' },
 ]
 
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
   const functions = [
     'gridex_utilts_binding.wire_tokens_v1',
     'gridex_received_sources.wire_tokens_bounded_v1',
@@ -56,11 +58,13 @@ beforeAll(async () => {
       communication_route_id uuid,receiver_email text,sender_ediel_id text,receiver_ediel_id text,metering_point_id uuid,site_id uuid);
     ${functions.map(name => functionDdl(name)).join('\n')}
   `)
+  await applyProdatEditionLocks(db)
 }, 30_000)
-afterAll(async () => { await db.close() })
+afterAll(async () => { await db.close(); vi.useRealTimers() })
 
 async function seed(version: typeof versions[number], subtype: 'H' | 'LK', profileOnly = false) {
-  const { guide, revision, wire } = version
+  const { guide, revision, wire, at } = version
+  vi.setSystemTime(new Date(at))
   const key = `PRODAT:Z08:${subtype}:${guide}:r${revision}`
   const parts = [
     'UNB+UNOC:3+99033:ZZ+99044:ZZ+270410:1200+PROBE++23-DDQ-PRODAT++++1',
@@ -87,31 +91,23 @@ async function seed(version: typeof versions[number], subtype: 'H' | 'LK', profi
   }
 }
 
-// A green probe records the observed discrepancy. After the fix both versions
-// should return the same expected result and the negative branches can go.
+// Both editions give the same result on their own day.
 for (const subtype of ['H', 'LK'] as const) {
   const expected = subtype === 'H'
     ? { scoped: true, proceed: true, kind: 'prepared' }
     : { scoped: false, unscopedReason: 'canonical_lk_exemption' }
-  it.each(versions)(`$guide Z08${subtype} should ${subtype === 'H' ? 'prepare' : 'remain exempt'}`, async version => {
+  it.each(versions)(`$guide Z08${subtype} ${subtype === 'H' ? 'prepares' : 'remains exempt'}`, async version => {
     const input = await seed(version, subtype)
-    const result = db.query<{ receipt: unknown }>('select gridex_outbound_dispatch.mutate_before_observed_clock_v1($1) as receipt', [JSON.stringify(input)])
-    if (version.guide === '27.A') {
-      await expect(result).rejects.toMatchObject({ code: '23514', message: 'outbound_dispatch_sealed_original_unavailable' })
-    } else {
-      expect((await result).rows[0].receipt).toMatchObject(expected)
-    }
+    const result = await db.query<{ receipt: unknown }>('select gridex_outbound_dispatch.mutate_before_observed_clock_v1($1) as receipt', [JSON.stringify(input)])
+    expect(result.rows[0].receipt).toMatchObject(expected)
   })
 }
 
 for (const profileOnly of [false, true]) {
   const expected = { complete: false, originalCount: 1, gaps: [{ messageId, reason: 'uninstrumented_original' }] }
-  it.each(versions)(`$guide readset should include one Z08H via ${profileOnly ? 'profile alone' : 'code and BGM'}`, async version => {
+  it.each(versions)(`$guide readset includes one Z08H via ${profileOnly ? 'profile alone' : 'code and BGM'}`, async version => {
     await seed(version, 'H', profileOnly)
     const result = await db.query<{ receipt: unknown }>(`select gridex_outbound_dispatch.readset_v1($1,'test',$2,'{}') as receipt`, [companyId, actorUserId])
-    const observed = profileOnly && version.guide === '27.A'
-      ? { complete: false, originalCount: 0, originals: [], gaps: [] }
-      : expected
-    expect(result.rows[0].receipt).toMatchObject(observed)
+    expect(result.rows[0].receipt).toMatchObject(expected)
   })
 }
