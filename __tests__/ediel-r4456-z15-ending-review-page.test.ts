@@ -78,6 +78,11 @@ describe('NY.44: avslut som avviker på sidan Prövningar och frister', { timeou
     expect(row).toContain('Z15: ärendereferensen finns inte hos oss, anläggningen finns inte hos oss.')
     expect(row).toContain('Ärendereferens LI-4')
   })
+  it('erbjuder ny kontroll för ett hållet avslut men aldrig för ett redan utfört avslut', async () => {
+    const list = await rows(STAFF, ALFA)
+    expect(list.find(row => row.includes('LI-4'))).toContain('Kontrollera och verkställ')
+    expect(list.find(row => row.includes('LI-1'))).not.toContain('Kontrollera och verkställ')
+  })
   it('visar båda slutdatumen när de skiljer', async () => {
     const row = (await rows(STAFF, ALFA)).find(html => html.includes('LI-2'))!
     expect(row).toContain(RULE_REVIEW_RESULTS.z15_vh_end_date_differs)
