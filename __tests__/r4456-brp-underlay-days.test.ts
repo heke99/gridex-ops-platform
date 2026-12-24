@@ -1,4 +1,6 @@
 // r4456: 14.2, F10, T18, G2-Z09B-MANADSSTART, G2-BRP-ANSVAR
+import { addProductionConstraints } from './helpers/r443ProductionForm'
+import { prepareServiceRole } from './helpers/pgliteServiceClient'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { applyForwardMigration } from './helpers/forwardMigration'
@@ -67,6 +69,7 @@ async function seedMonth(t: Tenant) {
 beforeAll(async () => {
   db = await createRegisteredSupplyDatabase()
   await applyForwardMigration(db, '20270120542200_brp_underlay_days')
+  await applyForwardMigration(db, '20270120542201_brp_daily_review')
   await db.exec(`set session_replication_role=replica;
     insert into public.companies(id,name,status,is_active) values('${own.company}','Gridex egen elhandel','active',true);
     insert into auth.users(id,email_confirmed_at) values ('${own.registrar}',now()),('${own.reviewer}',now());
@@ -185,4 +188,36 @@ it('öppnar ingen klientväg till fakturor', async () => {
     'gridex_brp_changes.reconcile_underlay_v1(uuid,uuid)','execute')) allowed
     from unnest(array['anon','authenticated','service_role']) r`)
   expect(grants.rows[0].allowed).toBe(false)
+})
+
+it('stämmer bara av styrkta dygn och ger ett ärende per saknat dygn vid omkörning', async () => {
+  await db.exec(addProductionConstraints(false))
+  await prepareServiceRole(db)
+  await db.query("update public.companies set billing_provider_environment='production' where id=any($1::uuid[])", [companies.map(t=>t.company)])
+  for (const t of companies) {
+    await approvedBrp(db, t, t === B ? { ...registration, validFrom: '2027-07-01' } : registration)
+    if (t === A) await approvedBrp(db, t, change)
+    await db.exec('set local role service_role')
+    const token = id(80 + companies.indexOf(t))
+    const [run] = (await db.query<{run:string}>(
+      "select public.gridex_begin_monthly_billing_run_v1($1,'2027-07',$2,$3) run",
+      [t.company,t.registrar,token],
+    )).rows
+    const check = (scope: Tenant, source: Tenant) => db.query<{result: { settledDays:number; heldDays:number }}>(
+      'select public.gridex_reconcile_brp_days_v1($1,$2,$3,$4) result',
+      [scope.company,run.run,token,underlay(source)],
+    )
+    for (let retry=0;retry<2;retry++) {
+      const { rows } = await check(t,t)
+      expect(rows[0].result).toMatchObject(t === B ? {settledDays:31,heldDays:1} : {settledDays:32,heldDays:0})
+    }
+    const other = t === B ? own : B
+    expect((await check(t,other)).rows[0].result).toBeNull()
+    await db.exec('savepoint cross_company')
+    await expect(check(other,other)).rejects.toThrow('brp_reconciliation_scope')
+    await db.exec('rollback to cross_company;reset role')
+  }
+  expect((await db.query(`select company_id,metering_point_id,metadata->>'marketDay' as day
+    from public.customer_operation_tasks where task_type='brp_daily_review'`)).rows)
+    .toEqual([{company_id:B.company,metering_point_id:B.point,day:'2027-06-30'}])
 })
