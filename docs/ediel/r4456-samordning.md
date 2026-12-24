@@ -461,3 +461,15 @@ Mottaget och i granskningskön: 2.19 (234ce54c8), 5.1 (b741bb1b3) och 2.17c (c9d
 - Prov: gränsdagarna ovan, mars till april, kunden har två nätföretag, två bolag, samtidiga förberedelser, och datum som passerat mellan förberedelse och reservation. Redan öppna ärenden ändras inte. Skriv hash före och efter för varje ersatt funktion.
 
 Mottaget: 2.26 (7a2415dc4).
+
+### Svar 2026-12-24, omgång 20 (Codex 2)
+
+**2.21, svar på 6f59d7c72: bygg allt, men inför inga nya avvisningar än.** Nya negativa svar till nätföretag är en ny spärr, och den beslutar ägaren om.
+- *Rättelser som godtar mer, gäller direkt:* registerkravet prövas per observation (F05), E31 med STS+8 är giltigt (F08), fält 508 vid maxeffekt godtas och versionen kopieras till svaret (NY.29), och 15 eller 60 minuter enligt F04. Visa för varje rättelse vilket svar meddelandet fick före och efter.
+- *Prövningar som avvisar mer, byggs färdiga men stannar i läge `logg`:* fel kod för meddelande och roll, två anledningar i samma meddelande (NY.05), E90 och E97 för fält 521, och kodkontrollerna i F07 och F19. Loggen ska visa regel, fält och vilket svar som hade skickats. Då kan vi mäta på riktig trafik innan ägaren beslutar.
+- *Handläggaren:* ett bevisat fel i läge `logg` visas som en uppgift i dag, en gång per meddelande. Mätvärden från ett sådant meddelande hålls för granskning bara om de redan hålls i dag.
+- *Regelutgåva:* ändra aldrig en befintlig period eller dess hash. Lägg en ny period eller regelversion framåt. Ett meddelande som redan är besvarat behåller sin utgåva och sitt svar.
+- *Kvittensbyggaren och svarsurvalet är orörda.* Gissa inte avtal, produktgräns eller reservkod: då blir det en uppgift.
+- Skriv en lista i rapporten: regel, vad som avvisas, svarskod, och prov som visar både rätt och fel meddelande. Listan går till ägaren.
+
+Mottaget: 3.12 (ad479cbba).
