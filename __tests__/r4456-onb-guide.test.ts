@@ -10,7 +10,7 @@ const ids = ['21660','11001','11002']
 beforeAll(async () => {
   db = await createNewBusinessDatabase()
   await db.exec('set check_function_bodies=on')
-  for (const migration of ['20270110000000_agent_mandate','20270110020000_supplier_guide']) {
+  for (const migration of ['20270110000000_agent_mandate','20270110020000_supplier_guide','20270110031000_supplier_agent_setting']) {
     await applyForwardMigration(db, migration)
   }
   for (const [i,c] of companies.entries()) {
@@ -31,9 +31,11 @@ it('avvisar ett annat bolags aktör', async () => {
   await expect(create(1,2)).rejects.toThrow(/identity_mismatch/)
 })
 it('skapar tre avstängda profiler utan förvald BRP, bara två ombud', async () => {
+  await expect(create(0)).rejects.toThrow('platform_agent_missing')
+  await db.query("select gridex_admin_set_platform_agent_v1('test',$1,$2)",[ids[0],REGISTRAR])
   for (const i of companies.keys()) await create(i)
   expect((await db.query("select company_id,is_enabled from tenant_ediel_profiles where environment='test' order by company_id")).rows).toEqual(companies.map(company_id=>({company_id,is_enabled:false})))
-  expect((await db.query("select company_id,is_enabled from tenant_counterparty_relations where environment='test' order by company_id")).rows).toEqual(companies.slice(1).map(company_id=>({company_id,is_enabled:false})))
+  expect((await db.query("select company_id,counterparty_actor_id,is_enabled from tenant_counterparty_relations where environment='test' order by company_id")).rows).toEqual(companies.slice(1).map(company_id=>({company_id,counterparty_actor_id:uid(710),is_enabled:false})))
   expect((await db.query("select id from ediel_brp_settings where environment='test'")).rows).toEqual([])
   await expect(create(1)).rejects.toThrow(/already_exists/)
 })

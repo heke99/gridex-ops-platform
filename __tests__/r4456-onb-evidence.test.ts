@@ -16,7 +16,7 @@ const local = { assignment_reference: 'uppdrag A', assignment_signed_on: stockho
 beforeAll(async () => {
   db = await createRegisteredSupplyDatabase()
   await db.exec('set check_function_bodies = on')
-  for (const migration of ['20270110000000_agent_mandate','20270110001000_agent_notice','20270110002000_agent_evidence']) {
+  for (const migration of ['20270110000000_agent_mandate','20270110001000_agent_notice','20270110002000_agent_evidence','20270110040000_expected_areas']) {
     await applyForwardMigration(db, migration)
   }
   await db.exec(`set session_replication_role = replica;
@@ -36,6 +36,18 @@ beforeEach(async () => { await db.exec('begin') })
 afterEach(async () => { await db.exec('rollback') })
 afterAll(async () => { await db?.close() })
 
+async function selectAreas() {
+  await must(call(db,'service_role','gridex_admin_set_supplier_areas_v1',{
+    p_company_id:A.company,p_environment:'test',p_actor_user_id:PLATFORM_ADMIN,p_codes:[GRID.area,OTHER_GRID.area],
+  }))
+}
+async function approveAreas() {
+  for (const direction of ['consumption','production']) {
+    await approvedBrp(db,A,{ direction })
+    await approvedBrp(db,A,{ gridAreaCode:OTHER_GRID.area,dsoEdielId:OTHER_GRID.ediel,direction })
+  }
+}
+
 it('delar bara ombudets bevis, aldrig bolagsbevis', async () => {
   expect(await must(save({ ...shared, ...local }))).toMatchObject({ ...shared, ...local })
   expect(await must(read(B.company,uid(62)))).toMatchObject({ ...shared, assignment_reference:null, notice_reference:null, processing_signed_on:null })
@@ -47,6 +59,7 @@ it('delar bara ombudets bevis, aldrig bolagsbevis', async () => {
 })
 
 it('kräver godkännande för varje område och riktning hos rätt bolag', async () => {
+  await selectAreas()
   await approvedBrp(db,B,{ direction:'production' })
   await approvedBrp(db,A)
   const pending = await must(registerBrp(db,A,{ direction:'production' }))
@@ -61,6 +74,8 @@ it('kräver godkännande för varje område och riktning hos rätt bolag', async
 })
 
 it('stoppar när underlag saknas eller datumet inte har passerat', async () => {
+  await selectAreas()
+  await approveAreas()
   expect((await save({ processing_signed_on:stockholmDay(3) })).error?.message).toBe('agent_evidence_invalid')
   expect((await must(read())).gaps.length).toBeGreaterThan(2)
   await expect(db.query('update tenant_counterparty_relations set is_enabled=true where company_id=$1',[A.company])).rejects.toThrow('agent_evidence_incomplete')
