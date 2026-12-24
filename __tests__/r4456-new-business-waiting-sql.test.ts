@@ -394,7 +394,7 @@ describe('bolagets uppsägning och hävning', () => {
     expect(await recorded(a)).toBe(1)
     expect(await waiting(a)).toEqual([])
   })
-  it.each([['other', 'contract_terminate_by_company', 'Uppsägningen väntar på godkänt aktörstest'], ['rescission', 'contract_rescind_by_company', 'Hävningen väntar på godkänt aktörstest']])('%s sparas och väntar', async (kind, action, title) => {
+  it.each([['other', 'contract_terminate_by_company', 'Uppsägningen väntar på godkänt aktörstest'], ['rescission', 'contract_rescind_by_company', 'Hävningen väntar på godkänt aktörstest']] as const)('%s sparas och väntar', async (kind, action, title) => {
     await gateOn()
     expect(await terminate(a, kind)).toMatchObject({ waiting: true, result: 'waiting', action })
     expect((await terminate(a, kind)).waiting).toBe(true)
