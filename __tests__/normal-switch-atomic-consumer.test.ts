@@ -100,7 +100,8 @@ describe('installed atomic normal-switch enqueue consumer',()=>{
   await expect(renderAndQueueNormalSwitch(await input())).rejects.toThrow('switch_original_atomic_enqueue_readback_unconfirmed')
   expect(io.queue).not.toHaveBeenCalled()
  })
- it.each(['Z23','Z25'])('AV05 stops H with reason %s before atomic or generic queue',async reasonForTransaction=>{
+ // r4456: AV05. Bytet är inte valt som H, så avsikten ensam får aldrig köas.
+ it.each(['Z23','Z25'])('AV05 stops an H intent with reason %s on a switch without H before atomic or generic queue',async reasonForTransaction=>{
   io.intent.mockResolvedValue({...intent,payload:{...intent.payload,transactionSubtype:'H',reasonForTransaction}})
   await expect(renderAndQueueNormalSwitch(await input())).rejects.toThrow('AV05')
   expect(io.rpc).not.toHaveBeenCalled()

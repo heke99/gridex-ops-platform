@@ -8,7 +8,7 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { nationalRescissionNativeChain, historicalHFixture, selectedHProfiles } from './helpers/nationalRescissionNative'
+import { nationalRescissionNativeChain, currentHFixture, selectedHProfiles } from './helpers/nationalRescissionNative'
 import { assertInvalid306NativeContract } from './helpers/ediel-h-invalid306-native-assertions'
 import { createHNativeSourceInspection } from './helpers/ediel-h-native-source-inspection'
 import { assertFirstHBusinessDelta } from './helpers/ediel-h-first-business-delta-native'
@@ -21,6 +21,8 @@ import { archiveBilateralProdatGround, readBilateralProdatGroundBytes, readBilat
 import { qualifyPersistedBilateralProdatOutboundOriginal } from '@/lib/ediel/production/bilateralProdatOutboundDraft'
 import { readSourceQualifiedProdatBilateralCapability } from '@/lib/ediel/core/prodatBilateralSourceCapability'
 import { buildContrlDraft, buildAperakDraft } from '@/lib/ediel/ack'
+import { PRODAT_APERAK_APPLICATION_TEXTS } from '@/lib/ediel/prodat/prodatAperakText'
+import { prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteristicFields'
 import { readCommittedInboundAck } from '@/lib/ediel/ack/committedInboundAck'
 import { readPersistedEdielTechnicalContrlBasis } from '@/lib/ediel/ack/technicalSyntaxAuthority'
 import { readAcceptedEdielTransportProjection } from '@/lib/ediel/transport/acceptedProjection'
@@ -248,10 +250,10 @@ function configureProspectiveAcknowledgements(f: Fixture, original: Original) {
     message_family: null, business_code: null, mailbox: transport.from, smtp_host: transport.host, smtp_port: transport.port })])
   expect(sealed(original.id)).toEqual(immutable)
 }
-const {historicalOriginal,historicalAcceptance}=historicalHFixture(smtp)
+const {queuedOriginal,acceptedOriginal}=currentHFixture(smtp)
 
-async function sent(selectedInvoicee=false,selectedInstallation=false) {
-  const f = selectedInvoicee?await selectedInvoiceeProfile():selectedInstallation?await selectedInstallationProfile():await authorized(), before = business(f), original = await historicalOriginal(f)
+async function sent(selectedInvoicee=false,selectedInstallation=false,consequence?:'not_agreed') {
+  const f = consequence?await authorized('private',consequence):selectedInvoicee?await selectedInvoiceeProfile():selectedInstallation?await selectedInstallationProfile():await authorized(), before = business(f), original = await queuedOriginal(f)
   expect(original).toMatchObject({ direction: 'outbound', environment: 'test', message_family: 'PRODAT', message_code: 'Z03',
     immutable_payload_hash: digest(original.raw_payload!) })
   expect(EdifactEnvelopeCodec.decode(original.raw_payload!).applicationReference).toBe('23-DDQ-PRODAT')
@@ -260,7 +262,7 @@ async function sent(selectedInvoicee=false,selectedInstallation=false) {
     process: 'normal_start_h', objectId: f.external, customerId: f.customerId, siteId: f.siteId, contractId: f.contractId })])
   configureProspectiveAcknowledgements(f, original)
   expect(business(f).periods).toEqual(before.periods)
-  const immutable = sealed(original.id), result = await historicalAcceptance(f,original)
+  const immutable = sealed(original.id), result = await acceptedOriginal(f,original)
   expect(result.accepted).toEqual(['recipient@example.invalid']); expect(result.rejected).toEqual([])
   expect(result.messageId).toMatch(/^<synthetic-/); expect(sealed(original.id)).toEqual(immutable)
   expect(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_ediel_transport.attempts WHERE company_id=${literal(f.companyId)}
@@ -1168,7 +1170,7 @@ describe('H actual public chain proposals; whole NOT_EXECUTED', () => {
   })
   it('known Z25 and catalog alone cannot originate an H request without the actual archived profile', async () => {
     const f = await prospective(), before = business(f), sends = smtp.send.mock.calls.length
-    await expect(originate(f)).rejects.toThrow('bilateral_prodat_switch_current_profile_required')
+    await expect(originate(f)).rejects.toThrow('AV05')
     expect(business(f)).toEqual(before); expect(smtp.send.mock.calls.length).toBe(sends)
     expect(rows('public.ediel_messages',f.companyId)).toEqual([])
   })
@@ -1177,7 +1179,7 @@ describe('H actual public chain proposals; whole NOT_EXECUTED', () => {
     const archived = await archiveBilateralProdatGround({companyId:f.companyId,actorUserId:f.actorUserId,...f.signed()})
     expect(archived.status).toBe('archived')
     const before = business(f)
-    await expect(originate(f)).rejects.toThrow('bilateral_prodat_switch_current_profile_required')
+    await expect(originate(f)).rejects.toThrow('AV05')
     expect(business(f)).toEqual(before); expect(rows('gridex_bilateral_prodat.profile_versions',f.companyId)).toEqual([])
   })
   it('rejected separate review authorizes no default H business transition', async () => {
@@ -1185,7 +1187,7 @@ describe('H actual public chain proposals; whole NOT_EXECUTED', () => {
     const rejected = await reviewBilateralProdatGround({companyId:f.companyId,actorUserId:f.reviewer,artifactId:String(a.artifactId),
       sourceHash:String(a.sourceHash),scopeHash:String(a.scopeHash),decision:'reject',reason:'Explicit synthetic reviewer rejection'})
     expect(rejected.status).not.toBe('authorized')
-    const before = business(f); await expect(originate(f)).rejects.toThrow('bilateral_prodat_switch_current_profile_required')
+    const before = business(f); await expect(originate(f)).rejects.toThrow('AV05')
     expect(business(f)).toEqual(before); expect(rows('gridex_bilateral_prodat.profile_versions',f.companyId)).toEqual([])
   })
   for (const code of ['Z03','Z04'] as const) it.each(required[code])(`${code} R%s missing is a native registry field refusal with no business/provider effects`, async field => {
@@ -1377,24 +1379,56 @@ describe('H actual public chain proposals; whole NOT_EXECUTED', () => {
     await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:original.id})
     expect(business(f)).toEqual(before); expect(sealed(original.id)).toEqual(immutable)
   })
-  it('AV05 refuses a qualified Z03H and retry before any outbound, intent or delivery', async()=>{
-    const f=await authorized(), sends=smtp.send.mock.calls.length
-    const scope={companyId:f.companyId,switchId:f.switchId,actorUserId:f.actorUserId,environment:'test' as const}
-    const qualified=await qualifyBilateralProdatSwitchPreparation(scope)
-    expect(qualified).toMatchObject({...scope,profileVersionId:f.profileVersionId,sourceHash:f.sourceHash,objectId:f.external})
-    const before=business(f), artifacts=rows('gridex_bilateral_prodat.artifacts',f.companyId)
-    expect(artifacts.length).toBeGreaterThan(0)
-    for(let i=0;i<2;i++){
-      await expect(originate(f)).rejects.toThrow(/^AV05 är inte aktiverad för Z03 med Z25\.$/)
-      expect(await qualifyBilateralProdatSwitchPreparation(scope)).toEqual(qualified)
-      expect(rows('gridex_bilateral_prodat.artifacts',f.companyId)).toEqual(artifacts)
-      expect(business(f)).toEqual(before)
-      for(const table of ['public.outbound_requests','public.ediel_message_intents','public.ediel_messages',
-        'public.ediel_outbox','gridex_ediel_outbound_owner.witnesses','gridex_ediel_transport.attempts']){
-        expect(rows(table,f.companyId),table).toEqual([])
-      }
-      expect(smtp.send).toHaveBeenCalledTimes(sends)
-    }
+  // r4456: AV05
+  it('AV05 a current reviewed agreement queues one Z03H, and a repeated preparation returns the same original', async()=>{
+    const f=await authorized(), sends=smtp.send.mock.calls.length, periods=business(f).periods
+    const first=await originate(f), again=await originate(f)
+    expect(again.id).toBe(first.id)
+    expect(prodatCharacteristicValues('223',tokenizeEdifact(first.raw_payload!).segments,tokenizeEdifact(first.raw_payload!).una)).toEqual(['Z25'])
+    for(const table of ['public.outbound_requests','public.ediel_message_intents','public.ediel_messages'])expect(rows(table,f.companyId),table).toHaveLength(1)
+    expect(business(f).periods).toEqual(periods)
+    expect(smtp.send).toHaveBeenCalledTimes(sends)
+  })
+  it('AV05 a queued Z03H can be replaced before sending, and is left untouched once the agreement is withdrawn', async()=>{
+    const f=await authorized(), first=await originate(f)
+    const replace=()=>prepareAndQueueEdielZ03({actorUserId:f.actorUserId,switchRequestId:f.switchId,communicationRouteId:f.routeId,environment:'test',forceRegenerate:true})
+    const second=await replace();expect(second.id).not.toBe(first.id)
+    expect(await getEdielMessageById(first.id)).toMatchObject({status:'cancelled'})
+    expect(rows('public.supplier_switch_requests',f.companyId)).toEqual([expect.objectContaining({outbound_z03_message_id:second.id,prodat_variant:'H'})])
+    const {withdrawBilateralAgreement}=await import('@/lib/ediel/production/bilateralAgreements')
+    await withdrawBilateralAgreement({companyId:f.companyId,actorUserId:f.actorUserId,agreementId:f.agreement,reason:'Synthetic withdrawal'})
+    const before=sealed(second.id);await expect(replace()).rejects.toThrow('AV05');expect(sealed(second.id)).toEqual(before)
+    expect(rows('public.ediel_messages',f.companyId)).toHaveLength(2)
+  })
+  it('AV05 an agreement withdrawn after queueing stops the queued Z03H before the provider', async()=>{
+    const f=await authorized(), original=await originate(f), immutable=sealed(original.id), sends=smtp.send.mock.calls.length
+    const {withdrawBilateralAgreement}=await import('@/lib/ediel/production/bilateralAgreements')
+    await withdrawBilateralAgreement({companyId:f.companyId,actorUserId:f.actorUserId,agreementId:f.agreement,reason:'Synthetic withdrawal'})
+    const {sendEdielMessageViaSmtp}=await import('@/lib/ediel/transport')
+    await expect(sendEdielMessageViaSmtp(original,{actorUserId:f.actorUserId,smtpMimeMode:'nodemailer-attachment'})).rejects.toThrow('AV05')
+    expect(smtp.send).toHaveBeenCalledTimes(sends);expect(sealed(original.id)).toEqual(immutable)
+    expect(rows('gridex_ediel_transport.attempts',f.companyId).filter(row=>row.classification==='accepted')).toEqual([])
+    await expect(originate(f)).rejects.toThrow('AV05')
+  })
+  it('AV05 a Z04H without an agreed consequence is received and becomes a case, never a supply start', async()=>{
+    const {f,original}=await sent(false,false,'not_agreed'), received=await ready(f,original), periods=business(f).periods
+    for(let attempt=0;attempt<2;attempt++)await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:received.message.id})
+    expect(business(f).periods).toEqual(periods)
+    expect(rows('public.supplier_switch_requests',f.companyId)).toEqual([expect.objectContaining({id:f.switchId,inbound_z04_message_id:null})])
+    const cases=sql<Row[]>(`SELECT coalesce(jsonb_agg(to_jsonb(c)),'[]') FROM public.ediel_inbound_cases c WHERE c.company_id=${literal(f.companyId)} AND c.ediel_message_id=${literal(received.message.id)}`)
+    expect(cases).toHaveLength(1);expect(cases[0]).toMatchObject({company_id:f.companyId})
+  })
+  it('AV05 a negative APERAK for the own Z03H is tied to that original and starts no supply', async()=>{
+    const {f,original}=await sent(), periods=business(f).periods, code='107'
+    const positive=buildAperakDraft({actorUserId:f.actorUserId,sourceMessage:{...original,direction:'inbound'},outcome:'positive'}).rawPayload!
+    const raw=positive.replace(/ERC\+100::260'FTX\+AAO[^']*'/,`ERC+40::260'FTX+AAO++${code}::260+${PRODAT_APERAK_APPLICATION_TEXTS[code]}'`)
+    expect(raw).not.toBe(positive)
+    const received=await intake(f,raw);expect(received.id,JSON.stringify(received)).not.toBeNull()
+    for(let attempt=0;attempt<2;attempt++)await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:received.id!})
+    expect(sql<Row[]>(`SELECT coalesce(jsonb_agg(to_jsonb(c)),'[]') FROM gridex_ack_authority.source_correlations c WHERE ack_message_id=${literal(received.id!)}`))
+      .toEqual([expect.objectContaining({company_id:f.companyId,source_message_id:original.id,ack_family:'APERAK',ack_outcome:'negative'})])
+    expect(await getEdielMessageById(original.id)).toMatchObject({aperak_status:'received'})
+    expect(business(f).periods).toEqual(periods)
   })
   it('the same archived test profile cannot authorize a production-environment original', async()=>{
     const f=await authorized(), before=business(f), sends=smtp.send.mock.calls.length
@@ -1695,7 +1729,7 @@ describe('H outgoing current-review authority and explicit controlled agreement 
     expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.user_permissions WHERE user_id=${literal(f.reviewer)} AND company_id=${literal(f.companyId)} AND permission_key='ediel.bilateral_profile.review' AND effect='deny'`)).toBe(1)
     expect(await readBilateralProdatGroundArtifact(artifactScope)).toMatchObject({status:'held',missing:['actual_current_qualified_ground'],sourceHash:f.sourceHash})
     await expect(qualifyBilateralProdatSwitchPreparation(scope)).rejects.toThrow(/^bilateral_prodat_switch_current_profile_required$/)
-    await expect(originate(f)).rejects.toThrow(/^bilateral_prodat_switch_current_profile_required$/)
+    await expect(originate(f)).rejects.toThrow('AV05')
     expect(snapshot()).toEqual(before)
   })
 
@@ -1746,7 +1780,7 @@ describe('H outgoing current-review authority and explicit controlled agreement 
     const q=await qualifyBilateralProdatSwitchPreparation({companyId:f.companyId,actorUserId:f.actorUserId,switchId:f.switchId,environment:'test'})
     expect(q).toMatchObject({profileVersionId:f.profileVersionId,sourceHash,sourceGrammarHash:record(current.scope).sourceGrammarHash,
       customerId:agreement.ownOperation.customerId,siteId:agreement.ownOperation.siteId,pointId:agreement.ownOperation.pointId,contractId:agreement.ownOperation.contractId,contractHash:agreement.ownOperation.contractHash,objectId:agreement.ownOperation.objectId,requestedStartDate:agreement.ownOperation.requestedStartDate})
-    const original=await historicalOriginal(f), physical=tokenizeEdifact(original.raw_payload!), dtm=physical.segments.filter(t=>t.tag==='DTM'&&segmentComposite(t,1,physical.una)[0]==='92')
+    const original=await queuedOriginal(f), physical=tokenizeEdifact(original.raw_payload!), dtm=physical.segments.filter(t=>t.tag==='DTM'&&segmentComposite(t,1,physical.una)[0]==='92')
     expect(dtm).toHaveLength(1);expect(segmentComposite(dtm[0],1,physical.una)).toEqual(['92',f.requestedStartDate.replaceAll('-','')+'0000','203'])
     expect(original).toMatchObject({requires_contrl:true,requires_aperak:true})
     expect((await qualifyPersistedBilateralProdatOutboundOriginal(original,f.actorUserId)).qualification?.objects)
@@ -1757,7 +1791,7 @@ describe('H outgoing current-review authority and explicit controlled agreement 
     const immutable=sealed(original.id), before=business(f)
     expect(before.periods).toEqual([]);expect(before.activations).toEqual([])
     expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND direction='inbound' AND message_family IN('CONTRL','APERAK')`)).toBe(0)
-    expect((await historicalAcceptance(f,original)).accepted).toEqual(['recipient@example.invalid'])
+    expect((await acceptedOriginal(f,original)).accepted).toEqual(['recipient@example.invalid'])
     const accepted=await readAcceptedEdielTransportProjection({companyId:f.companyId,actorUserId:f.actorUserId,messageId:original.id,environment:'test'})
     expect(accepted).toMatchObject({status:'accepted_projection',originalHash:digest(original.raw_payload!),businessExpectationPlan:null,deliveryProven:false,authorizesProviderEntry:false})
     const sentRow=(await getEdielMessageById(original.id,{companyId:f.companyId}))!

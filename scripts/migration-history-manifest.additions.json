@@ -666,6 +666,7 @@
     "20261231000000_ediel_close_history_permission_locally.sql": "e22633dff8b3b3be3f8974b076da07aa58d1e6906baea53c5ed35394e7b893fe",
     "20261227600000_complaint_block_same_instant.sql": "984c5c5641582b2fd2263bc6ba08a46cd87c897f506b00b8970cd49b0ba9cc73",
     "20261230000000_correct_customer_sources.sql": "41289425a00ae0f02c8cf375aaa9ad052547fe94699f6397bb7ab43930ac7a6c",
-    "20261230500000_future_customer_declaration_start.sql": "411cfb583e1f9e4a4f0eee2781c55ab86c3edf941e1fb2b8de0ae5adab7112d7"
+    "20261230500000_future_customer_declaration_start.sql": "411cfb583e1f9e4a4f0eee2781c55ab86c3edf941e1fb2b8de0ae5adab7112d7",
+    "20261231900000_ediel_z03h_bilateral_agreement.sql": "f46f63faf201f6baea013cf99960ec0946cf968a2b28fb184bc0669f1ccbfeec"
   }
 }
