@@ -7,14 +7,16 @@ import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { mailIn, mailWire, startProdatMailStack, type MailObject } from './helpers/prodatMailStack'
 import { clientA, clientB, noticeWire, smtpEnvironment, type Company } from './helpers/supplyReceptionStack'
 
-const io = vi.hoisted(() => ({ db: null as unknown as PGlite, sendMail: vi.fn(), slow: null as string | null, reads: 0 }))
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite, sendMail: vi.fn(), slow: null as string | null, reads: 0, locked: { name: '', times: 0 } }))
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: io.sendMail }) } }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => {
   const client = pgliteServiceClient(() => io.db)
   return { supabaseService: { from: client.from, rpc: (name: string, args?: Record<string, unknown>) => {
     if (name === 'gridex_read_outbound_acks_for_source_v2') io.reads += 1
-    const reply = Promise.resolve(name === io.slow ? new Promise(done => setTimeout(done, 2_300)).then(() => client.rpc(name, args)) : client.rpc(name, args))
+    // Databasens eget nej när ett lås inte blev fritt i tid. Inget är skrivet.
+    const locked = name === io.locked.name && io.locked.times-- > 0
+    const reply = Promise.resolve(locked ? { data: null, error: { code: '55P03', message: 'canceling statement due to lock timeout' }, status: 500 } : name === io.slow ? new Promise(done => setTimeout(done, 2_300)).then(() => client.rpc(name, args)) : client.rpc(name, args))
     return Object.assign(reply, { abortSignal: () => reply })
   } } }
 })
@@ -26,7 +28,7 @@ beforeAll(async () => {
   io.db = await startProdatMailStack(['20261230900000_ediel_prodat_receive_every_subtype'])
 }, 300_000)
 afterAll(() => io.db?.close())
-beforeEach(() => { io.slow = null })
+beforeEach(() => { io.slow = null; io.locked = { name: '', times: 0 } })
 
 const T = 180_000
 const rows = async <R = Record<string, unknown>>(sql: string, params: unknown[] = []) => (await io.db.query<R>(sql, params)).rows
@@ -132,13 +134,58 @@ describe('inget svar uteblir utan uppgift', () => {
     const id = (await mailIn(io.db, clientA, mailWire(clientA, { code: 'Z05', objects: [{ reason: 'Z99' }, { reason: null }] })))!
     const process = () => processInboundEdielMessage({ actorUserId: clientA.actor, edielMessageId: id })
     io.slow = 'ediel_read_prodat_common_header_rejection_v1'
-    await process()
+    await expect(process()).rejects.toThrow('inbound_answer_interrupted')
     expect(await read(id)).toEqual(['CONTRL positive'])
     expect(await tasks(id)).toEqual(review(clientA, [1, 2]))
     io.slow = null
     await process()
     expect(await read(id)).toEqual(['CONTRL positive', 'APERAK negative 34 1 42/223 2 41/223'])
     expect((await tasks(id)).map(task => task.status)).toEqual(['done'])
+  }, T)
+
+  it.each([
+    ['CONTRL', 'ediel_create_outbound_ack_atomic_v1', ['APERAK negative 34 1 42/223'], [], 'inbound_answer_interrupted', 'Syntaxkvittensen (CONTRL) är inte skickad. Behandla meddelandet igen. '],
+    ['APERAK', 'ediel_create_outbound_ack_scope_atomic_v2', ['CONTRL positive'], [1], 'canceling statement due to lock timeout', '1 anläggning har inget svar. Rad 1. '],
+  ])('%s stoppas av ett lås: ett försök till räcker, annars räknas meddelandet inte som klart och en omkörning ger bara det som saknas', async (_family, name, kept, open, error, text) => {
+    const wire = () => mailWire(clientA, { code: 'Z05', objects: [{ reason: 'Z99' }] }), both = ['CONTRL positive', 'APERAK negative 34 1 42/223']
+    const calm = (await mailIn(io.db, clientA, wire()))!
+    io.locked = { name, times: 1 }
+    await processInboundEdielMessage({ actorUserId: clientA.actor, edielMessageId: calm })
+    expect([io.locked.times, await read(calm), await tasks(calm)]).toEqual([-1, both, []])
+    const id = (await mailIn(io.db, clientA, wire()))!, process = () => processInboundEdielMessage({ actorUserId: clientA.actor, edielMessageId: id })
+    io.locked = { name, times: 100 }
+    await expect(process()).rejects.toThrow(error)
+    expect(await read(id)).toEqual(kept)
+    const [task, ...more] = await tasks(id)
+    expect([task.type, task.status, task.minutes, task.lines, more]).toEqual(['ediel_answer_review', 'open', 30, open, []])
+    expect(task.text).toContain(text)
+    io.locked.times = 0
+    await process()
+    expect([await read(id), (await tasks(id)).map(own => own.status)]).toEqual([both, ['done']])
+    await process()
+    expect(await read(id)).toEqual(both)
+  }, T)
+
+  it.each([
+    ['två anläggningar med samma ärendereferens', [{ reason: 'Z22', references: ['SAMMA'] }, { reason: 'Z22', references: ['SAMMA'] }], [1, 2], 'Flera anläggningar har samma ärendereferens (fält 226). '],
+    ['en rad utan anläggning och ärendereferens', [{ reason: 'Z22' }, { reason: 'Z22', point: null, references: [] }], [1, 2], 'En rad saknar både anläggnings-id (fält 209) och ärendereferens (fält 226). '],
+    ['två giltiga undertyper och en okänd', [{ reason: 'Z22' }, { reason: 'Z23' }, { reason: 'Z99' }], [1, 2], 'Anläggningarna har olika undertyper (fält 223). '],
+  ] as [string, MailObject[], number[], string][])('%s: uppgiften säger att svaret inte kan skickas från Gridex', async (_name, objects, open, text) => {
+    const id = (await mailIn(io.db, clientA, mailWire(clientA, { code: 'Z05', objects })))!
+    await processInboundEdielMessage({ actorUserId: clientA.actor, edielMessageId: id }).catch(() => null)
+    await expect(createAckDraftForMessage({ actorUserId: clientA.actor, sourceMessageId: id, ackFamily: 'APERAK', outcome: 'positive' })).rejects.toThrow()
+    const [task] = (await tasks(id)).filter(own => own.type === 'ediel_answer_review')
+    expect(task.lines).toEqual(open)
+    expect(task.text).toContain(text)
+    expect(task.text).toContain('Gridex kan inte skicka svaret på det här meddelandet. Avgör hur motparten ska få det. ')
+    expect(task.text).toContain('Stäng uppgiften när motparten har fått svaret.')
+  }, T)
+
+  it('kan svaret skickas från Gridex säger uppgiften inget annat', async () => {
+    const id = await arrive(clientA, mailWire(clientA, { code: 'Z05', objects: [{ reason: 'Z22' }, { reason: 'Z22' }] }))
+    const [task] = await tasks(id)
+    expect(task.text).toContain('Avgör svaret för varje rad. ')
+    expect(task.text).not.toContain('Gridex kan inte')
   }, T)
 
   it('en rad utan både anläggning och entydig ärendereferens kan inte namnges: hela meddelandet har en uppgift', async () => {

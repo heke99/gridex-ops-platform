@@ -17,6 +17,7 @@ vi.mock('@/lib/supabase/service', () => {
   } } }
 })
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
+import { isInterruption, readInTurn, takeTurn } from '@/lib/ediel/flows/interruptedAnswers'
 import { PRODAT_MAX_INSTALLATIONS, prodatRpcDeadlineMs, rememberMessageReading } from '@/lib/ediel/prodat/prodatLargeMessage'
 import { parseUna } from '@/lib/ediel/core/una'
 
@@ -139,6 +140,17 @@ describe('den snabba läsningen ger samma svar som den gamla', () => {
     expect(together).toEqual(Array.from({ length: 18 }, (_, index) => String(index + 1)).filter(line => line !== '3' && line !== '5'))
   }, T)
 
+  it('en anläggning som får saknas (Z14N) känns igen likadant en i taget och alla på en gång', async () => {
+    const wire = mailWire(clientB, { code: 'Z14', objects: many(18, { reason: 'Z96', point: null }, { 3: { reason: 'S17' }, 5: { reason: 'Z96' }, 7: { reason: 'Z99', point: null } }) })
+    const [{ apart, together }] = await rows<{ apart: string[]; together: string[] }>(`with t as (select x from jsonb_array_elements(gridex_received_sources.closure_wire_tokens_v2($1)) x),
+      o as (select (x->>'index')::int n,x#>>'{elements,1,0}' line,jsonb_build_object('messageIndex',0,'messageReference',(select x#>>'{elements,1,0}' from t where x->>'tag'='UNH'),'objectId',null,'identityAgency',null,
+        'registers',jsonb_build_array(jsonb_build_object('lineIndex',(row_number() over(order by (x->>'index')::int))-1,'lineNumber',x#>>'{elements,1,0}','registerIndex',null,'registerPosition',1,'segmentIndex',x->'index'))) o from t where x->>'tag'='LIN'),
+      every as materialized (select gridex_received_sources.identity_omission_scopes_v1($1,(select jsonb_agg(o) from o)) e)
+      select (select array_agg(line order by n) from o where gridex_received_sources.identity_omission_scope_v1($1,o)) apart,(select array_agg(line order by n) from o,every where e ? n::text) together`, [wire])
+    expect(together).toEqual(apart)
+    expect(together).toEqual(Array.from({ length: 18 }, (_, index) => String(index + 1)).filter(line => !['3', '5', '7'].includes(line)))
+  }, T)
+
   it('varje avslut läses med sin egen anläggning, aldrig hela meddelandet', async () => {
     const id = await receive(clientA, 'Z05', many(18, { reason: 'Z22' }))
     const found = await rows<{ point: string; own: string; same: boolean; n: number }>(`with a as (select m.raw_payload raw,f.application_facts_text::jsonb->'objects' objects from gridex_received_sources.prodat_application_facets f join ediel_messages m on m.id=f.source_message_id where m.id=$1),
@@ -161,11 +173,73 @@ describe('den snabba läsningen ger samma svar som den gamla', () => {
     expect([prodatRpcDeadlineMs('x', 2000), prodatRpcDeadlineMs('x'.repeat(70_000), 2000)]).toEqual([2000, 125_000])
   })
 
+  it('ett stort meddelande läses före låsen: samma läsning, ny när texten ändras, och borta när anropet är klart', async () => {
+    const readers = ['gridex_utilts_binding.wire_tokens_v1(raw)', 'gridex_received_sources.wire_tokens_bounded_v1(raw,10000)', 'gridex_ack_authority.wire_v1(raw)', 'gridex_ediel_technical_ack.envelope(raw)', 'gridex_received_sources.normal_switch_wire_v1(raw)']
+    const read = (raw: string) => rows(`select ${readers.map((own, index) => `md5(${own}::text) r${index}`)} from (select $1::text raw)own`, [raw])
+    const wire = mailWire(clientA, { code: 'Z05', objects: many(200, { reason: 'Z22' }) }), changed = wire.replace(/-7'/, "-7X'")
+    expect(wire.length).toBeGreaterThan(32_768)
+    const plain = [await read(wire), await read(changed)]
+    expect(plain[0]).not.toEqual(plain[1])
+    await io.db.exec('begin')
+    await rows('select gridex_utilts_binding.prepare_readings_v1($1,true)', [wire])
+    expect(await rows('select count(*)::int n from gridex_utilts_binding.prepared_readings')).toEqual([{ n: 5 }])
+    expect([await read(wire), await read(changed)]).toEqual(plain)
+    await io.db.exec('commit')
+    expect(await rows('select count(*)::int n from gridex_utilts_binding.prepared_readings')).toEqual([{ n: 0 }])
+    // En läsning från en annan transaktion används aldrig.
+    await rows(`insert into gridex_utilts_binding.prepared_readings(transaction_id,reader,content_sha256,reading) select '3','gridex_utilts_binding.wire_tokens_v1',sha256(convert_to($1,'UTF8')),'[]'`, [wire])
+    expect(await read(wire)).toEqual(plain[0])
+  }, T)
+
+  it('varje anrop som låser meddelandena för alla bolag läser det stora meddelandet först', async () => {
+    const order = await rows<{ f: string; ok: boolean }>(`select p.oid::regproc::text f,strpos(prosrc,'prepare_message_v1(') between 1 and least(nullif(strpos(prosrc,'LOCK TABLE'),0),nullif(strpos(prosrc,'lock_graph_v1('),0),nullif(strpos(prosrc,'PERFORM gridex_supply'),0),nullif(strpos(prosrc,'lock_current_graph_v2('),0),
+      nullif(strpos(prosrc,'read_business_original_v1('),0),nullif(strpos(prosrc,'lock_prodat_execution_actor_graph_v1('),0)) ok from pg_proc p where p.oid::regproc::text=any($1) order by 1`,
+    [['gridex_ediel_ack_replay.create_v1', 'gridex_ediel_ack_replay.create_scope_v2', 'gridex_ediel_ack_replay.read_v1', 'gridex_ediel_ack_replay.read_scope_v2', 'gridex_read_outbound_acks_for_source_v2',
+      'ediel_read_prodat_bilateral_source_capability_v1', 'gridex_received_sources.append_prodat_validation_v6', 'ediel_apply_supply_source_v1']])
+    expect(order).toHaveLength(8)
+    expect(order.filter(own => !own.ok)).toEqual([])
+  }, T)
+
   it('bara servern når de nya funktionerna, och bara de stora anropen har längre tid', async () => {
     const open = await rows(`select p.oid::regprocedure::text f from pg_proc p join pg_namespace n on n.oid=p.pronamespace cross join unnest(array['anon','authenticated','service_role']) r
       where n.nspname like 'gridex%' and p.proname in('wire_tokens_by_split_v1','envelope_segments_v1','rejected_identity_scopes_v1','identity_omission_scopes_v1','identity_omission_from_segments_v1','supply_wire_from_segments_v1','supply_wires_for_scopes_v1',
-       'normal_switch_scope_effect_read_v1','other_supply_scope_effect_read_v1','answer_groups_v1','objects_by_v1') and has_function_privilege(r,p.oid,'execute')`)
+       'normal_switch_scope_effect_read_v1','other_supply_scope_effect_read_v1','answer_groups_v1','objects_by_v1',
+       'prepared_reading_v1','prepare_readings_v1','prepare_message_v1','remember_reading_v1','readings_key_v1','object_names_v1','drop_prepared_reading_v1','prodat_installations_v1','prodat_answer_obstacle_v1') and has_function_privilege(r,p.oid,'execute')`)
     expect(open).toEqual([])
+    expect(await rows(`select r from unnest(array['anon','authenticated','service_role']) r where has_table_privilege(r,'gridex_utilts_binding.prepared_readings','select,insert,update,delete')`)).toEqual([])
     expect(await rows(`select count(*)::int n from pg_proc where 'statement_timeout=120s'=any(proconfig)`)).toEqual([{ n: 10 }])
   }, T)
+})
+
+describe('ett stort meddelande stör inte de andra i samma jobb', () => {
+  it('det behandlas ensamt, i den ordning det kom, och ett fel släpper fram nästa', async () => {
+    const seen: string[] = [], wait = (ms: number) => new Promise(done => setTimeout(done, ms)), large = 'x'.repeat(70_000)
+    const run = (name: string, raw: string, fail = false) => takeTurn(raw, async waited => { seen.push(`${name} in${waited ? ' efter väntan' : ''}`); await wait(20); seen.push(`${name} ut`); if (fail) throw Error(name) })
+    const all = await Promise.allSettled([run('liten 1', 'x'), run('liten 2', 'x'), run('stor 1', large, true), run('stor 2', large), run('liten 3', 'x')])
+    expect(all.map(own => own.status)).toEqual(['fulfilled', 'fulfilled', 'rejected', 'fulfilled', 'fulfilled'])
+    expect(seen).toEqual(['liten 1 in', 'liten 2 in', 'liten 1 ut', 'liten 2 ut', 'stor 1 in efter väntan', 'stor 1 ut', 'stor 2 in efter väntan', 'stor 2 ut', 'liten 3 in efter väntan', 'liten 3 ut'])
+    await run('liten 4', 'x')
+    expect(seen.slice(-2)).toEqual(['liten 4 in', 'liten 4 ut'])
+  })
+
+  it('uppgiften finns innan ett stort meddelande behandlas, och det läses om efter en väntan', async () => {
+    const steps: string[] = [], large = { raw_payload: 'x'.repeat(70_000) }, small = { raw_payload: 'x' }
+    const run = (name: string, message: typeof large) => readInTurn(async () => { steps.push(`${name} läst`); return message }, async () => { steps.push(`${name} uppgift`) }, async () => { steps.push(`${name} behandlat`) })
+    await run('litet', small)
+    await run('stort', large)
+    expect(steps.splice(0)).toEqual(['litet läst', 'litet behandlat', 'stort läst', 'stort uppgift', 'stort behandlat'])
+    await Promise.all([run('a', large), run('b', large)])
+    expect(steps.filter(step => step.startsWith('b'))).toEqual(['b läst', 'b uppgift', 'b läst', 'b behandlat'])
+  })
+  it('ett bolag utan rätt till meddelandet ger ingen uppgift i förväg', async () => {
+    const id = (await mailIn(io.db, clientA, mailWire(clientA, { code: 'Z05', objects: many(400, { reason: 'Z22' }) })))!
+    await expect(process(clientB, id)).rejects.toThrow()
+    expect(await rows(`select 1 from customer_operation_tasks where metadata->>'edielMessageId'=$1`, [id])).toEqual([])
+  }, T)
+
+  it('bara lås och tidsgränser är avbrott, inte ett nej', () => {
+    const cause = (inner: unknown) => new Error('ediel_common_header_rejection_basis_required', { cause: inner })
+    expect([{ code: '55P03' }, { code: '57014' }, cause({ message: 'TimeoutError: The operation was aborted due to timeout', code: '' }), new Error('prodat_canonical_source_validation_unconfirmed')].map(isInterruption)).toEqual([true, true, true, true])
+    expect([{ code: '42501' }, { code: '23505' }, cause({ code: 'P0001', message: 'ediel_technical_ack_basis_required' }), null].map(isInterruption)).toEqual([false, false, false, false])
+  })
 })

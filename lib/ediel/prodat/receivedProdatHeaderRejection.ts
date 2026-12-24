@@ -4,6 +4,7 @@ import type {CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import {EdielExecutionFailure} from '@/lib/ediel/core/failureDisposition'
 import {observeAssignedProdatHeaderNegativeField} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
+import {noteFailedAnswer} from '@/lib/ediel/flows/interruptedAnswers'
 import {readProdatCommonHeaderRejectionEvidence,commonHeaderRejectionFields,type ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
 import {tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {prodatFieldDiagnostic} from './prodatFieldDiagnostic'
@@ -14,6 +15,8 @@ import {evidenceHash,isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/d
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 import type {EdielAperakApplicationError} from '@/lib/ediel/ack'
 
+/** The basis is only used while it is fresh. That is a time limit, not a decision about the message. */
+const tooLate=Object.assign(new Error('prodat_header_rejection_basis_too_old'),{name:'TimeoutError'})
 declare const rejectionBrand:unique symbol
 /** Source-bound national negative only; never a positive application/function,
  * code profile, legal mandate or business/source capability. */
@@ -70,13 +73,14 @@ export async function loadReceivedProdatHeaderRejection(source:EdielMessageRow,a
   const result=await readProdatCommonHeaderRejectionEvidence({companyId,environment:principal.environment,sourceMessageId:principal.sourceId,
    expectedRawPayload:principal.raw,actorUserId:actor})
   const fields=commonHeaderRejectionFields(result.evidence)
+  if(Date.now()-started>2000)noteFailedAnswer(tooLate)
   if(!principal.identity||identity(result.sourceMessage)!==principal.identity||Date.now()<started||Date.now()-started>2000
    ||fields.length!==errors.length||errors.some((error,index)=>{const field=fields[index]
     return field.fieldCode!==error.fieldCode||field.ercCode!==error.ercCode||field.text!==error.text
      ||field.ownOccurrence&&(field.ownOccurrence.lineItemReference!==error.lineItemReference||field.ownOccurrence.objectId!==error.prodatOccurrence?.objectId)}))return null
   const token=Object.freeze({}) as ReceivedProdatHeaderRejection
   reads.set(token,{identity:principal.identity,actor,readAt:started,evidence:result.evidence,errors});return token
- }catch(error){if(error instanceof EdielExecutionFailure&&error.disposition.kind==='security_quarantine')throw error;return null}
+ }catch(error){if(error instanceof EdielExecutionFailure&&error.disposition.kind==='security_quarantine')throw error;noteFailedAnswer(error);return null}
 }
 export function readReceivedProdatHeaderRejectionErrors(token:ReceivedProdatHeaderRejection,source:EdielMessageRow,actor:string):EdielAperakApplicationError[]|null{
  const read=reads.get(token)
@@ -85,6 +89,7 @@ export function readReceivedProdatHeaderRejectionErrors(token:ReceivedProdatHead
 export function ownReceivedProdatHeaderRejection(decision:CanonicalRuntimeDecision,source:EdielMessageRow,actor:string,token:ReceivedProdatHeaderRejection):boolean{
  const read=reads.get(token);reads.delete(token)
  const plans=decision.responsePlan.filter(plan=>plan.family==='APERAK')
+ if(read&&Date.now()-read.readAt>2000)noteFailedAnswer(tooLate)
  if(!read||read.actor!==actor||read.identity!==identity(source)||Date.now()<read.readAt||Date.now()-read.readAt>2000
   ||decision.policy!==null||decision.syntaxDecision!=='accepted'||decision.applicationDecision!=='rejected'||decision.functionalDecision!=='not_applicable'
   ||plans.length!==1||plans[0].outcome!=='negative'||!isDeepStrictEqual(plans[0].applicationErrors,read.errors)

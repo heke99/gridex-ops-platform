@@ -229,7 +229,26 @@ BEGIN
 END $$;
 
 -- NY.02 and the answer time: every installation of a received PRODAT has an answer on its way, or a person has a task with the
--- time the answer is due. One task per message. It lists the lines without an answer and is closed when all have one.
+-- time the answer is due. One task per message. It lists the lines without an answer, says if the CONTRL is missing, and is closed when nothing is.
+CREATE FUNCTION gridex_received_sources.prodat_installations_v1(tokens jsonb) RETURNS TABLE(part bigint,id text,li text,reason text)
+    LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
+ WITH own AS (SELECT x,count(*) FILTER(WHERE x->>'tag' IN('LIN','UNT')) OVER w part,lag(x) OVER w before FROM jsonb_array_elements(tokens)x WINDOW w AS (ORDER BY(x->>'index')::int)),
+ lines AS (SELECT own.part,nullif(max(x#>>'{elements,3,0}') FILTER(WHERE x->>'tag'='LIN'),'') id,max(x#>>'{elements,3,3}') FILTER(WHERE x->>'tag'='LIN') agency,
+   CASE WHEN count(*) FILTER(WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='LI')=1 THEN max(x#>>'{elements,1,1}') FILTER(WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='LI') END li,
+   max(x#>>'{elements,1,0}') FILTER(WHERE x->>'tag'='CAV' AND before->>'tag'='CCI' AND before#>>'{elements,2,0}'='Z13') reason
+  FROM own GROUP BY own.part HAVING bool_or(x->>'tag'='LIN'))
+ SELECT l.part,l.id,l.li,l.reason FROM (SELECT *,row_number() OVER(PARTITION BY CASE WHEN lines.id IS NULL THEN lines.part END,lines.id,agency ORDER BY lines.part) register FROM lines)l WHERE register=1
+$$;
+-- Why Gridex cannot send an answer that a person decides for the open lines: the answer must point out one installation,
+-- and the message must have one valid subtype. NULL: nothing stops it.
+CREATE FUNCTION gridex_received_sources.prodat_answer_obstacle_v1(code text,tokens jsonb,open_lines jsonb) RETURNS text
+    LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $$
+ WITH installations AS MATERIALIZED (SELECT * FROM gridex_received_sources.prodat_installations_v1(tokens)),open AS (SELECT * FROM installations WHERE open_lines @> to_jsonb(part))
+ SELECT CASE WHEN EXISTS(SELECT FROM open WHERE id IS NULL AND nullif(btrim(li),'') IS NULL) THEN 'line_without_identity'
+  WHEN EXISTS(SELECT li FROM installations GROUP BY li HAVING count(*)>1 AND EXISTS(SELECT FROM open WHERE open.li=installations.li)) THEN 'repeated_reference'
+  WHEN (SELECT count(DISTINCT reason) FROM installations WHERE gridex_received_sources.prodat_reason_allowed_v1(code,reason))>1 THEN 'different_subtypes' END
+$$;
+
 CREATE FUNCTION gridex_received_sources.prodat_open_installations_v1(p_company_id uuid, p_message_id uuid) RETURNS jsonb
     LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
  WITH source AS MATERIALIZED (SELECT gridex_utilts_binding.wire_tokens_v1(m.raw_payload) t FROM public.ediel_messages m WHERE m.id=p_message_id AND m.company_id=p_company_id),
@@ -239,10 +258,7 @@ CREATE FUNCTION gridex_received_sources.prodat_open_installations_v1(p_company_i
    AND EXISTS(SELECT FROM public.ediel_outbox o WHERE o.ediel_message_id=a.id AND o.company_id=a.company_id AND o.status IN('prepared','queued','sending','sent','delivery_uncertain'))),
  groups AS MATERIALIZED (SELECT max(x#>>'{elements,1,1}') FILTER(WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='LI') li,max(x#>>'{elements,1,1}') FILTER(WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='Z07') id
   FROM (SELECT a.id answer,x,count(*) FILTER(WHERE x->>'tag'='ERC') OVER(PARTITION BY a.id ORDER BY(x->>'index')::int) part FROM answers a CROSS JOIN LATERAL jsonb_array_elements(a.t)x)own WHERE part>0 GROUP BY answer,part),
- lines AS (SELECT part,max(x#>>'{elements,1,0}') FILTER(WHERE x->>'tag'='LIN') line,nullif(max(x#>>'{elements,3,0}') FILTER(WHERE x->>'tag'='LIN'),'') id,max(x#>>'{elements,3,3}') FILTER(WHERE x->>'tag'='LIN') agency,
-   CASE WHEN count(*) FILTER(WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='LI')=1 THEN max(x#>>'{elements,1,1}') FILTER(WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='LI') END li
-  FROM (SELECT x,count(*) FILTER(WHERE x->>'tag' IN('LIN','UNT')) OVER(ORDER BY(x->>'index')::int) part FROM source CROSS JOIN LATERAL jsonb_array_elements(source.t)x)own GROUP BY part HAVING bool_or(x->>'tag'='LIN')),
- installations AS (SELECT part,line,id,li FROM (SELECT *,row_number() OVER(PARTITION BY CASE WHEN id IS NULL THEN part END,id,agency ORDER BY part) register FROM lines)own WHERE register=1)
+ installations AS (SELECT x.* FROM source CROSS JOIN LATERAL gridex_received_sources.prodat_installations_v1(source.t)x)
  SELECT CASE WHEN EXISTS(SELECT FROM answers WHERE message_family='CONTRL' AND ack_outcome='negative')
    OR EXISTS(SELECT FROM answers a CROSS JOIN LATERAL jsonb_array_elements(a.t)x WHERE x->>'tag'='BGM' AND x#>>'{elements,3,0}'='27') THEN '[]'::jsonb
   ELSE coalesce((SELECT jsonb_agg(i.part ORDER BY i.part) FROM installations i WHERE NOT EXISTS(SELECT FROM groups g WHERE CASE WHEN g.li IS NOT NULL THEN g.li=i.li AND (g.id IS NULL OR g.id=i.id) ELSE g.id=i.id END)),'[]') END
@@ -250,41 +266,51 @@ $$;
 
 CREATE FUNCTION gridex_received_sources.record_prodat_answer_review_v1(p_company_id uuid, p_message_id uuid, p_create boolean) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
-DECLARE m public.ediel_messages;own public.customer_operation_tasks;lines jsonb;held text;due timestamptz;received timestamptz;v_title text;v_text text;written jsonb;
+DECLARE m public.ediel_messages;own public.customer_operation_tasks;lines jsonb;contrl_missing boolean;held text;due timestamptz;received timestamptz;v_title text;v_text text;written jsonb;
 BEGIN
  SELECT * INTO m FROM public.ediel_messages WHERE id=p_message_id AND company_id=p_company_id AND direction='inbound' AND message_family='PRODAT';
  IF NOT FOUND THEN RAISE EXCEPTION 'prodat_answer_review_message_not_in_company' USING ERRCODE='42501';END IF;
  SELECT * INTO own FROM public.customer_operation_tasks t WHERE t.company_id=m.company_id AND t.task_type='ediel_answer_review' AND t.metadata->>'edielMessageId'=m.id::text;
  IF NOT p_create AND own.id IS NULL THEN RETURN NULL;END IF;
  lines:=gridex_received_sources.prodat_open_installations_v1(m.company_id,m.id);received:=coalesce(m.message_received_at,m.created_at);
- IF lines='[]'::jsonb THEN
-  UPDATE public.customer_operation_tasks t SET status='done',resolved_at=now(),updated_at=now(),metadata=t.metadata||jsonb_build_object('openLines',lines) WHERE t.id=own.id AND t.status IN('open','in_progress','blocked');
-  RETURN jsonb_build_object('version',1,'messageId',m.id,'openLines',lines);
+ contrl_missing:=m.requires_contrl IS TRUE AND NOT EXISTS(SELECT FROM public.ediel_messages a JOIN public.ediel_outbox o ON o.ediel_message_id=a.id AND o.company_id=a.company_id
+  WHERE a.related_message_id=m.id AND a.company_id=m.company_id AND a.direction='outbound' AND a.message_family='CONTRL' AND o.status IN('prepared','queued','sending','sent','delivery_uncertain'));
+ IF lines='[]'::jsonb AND NOT contrl_missing THEN
+  UPDATE public.customer_operation_tasks t SET status='done',resolved_at=now(),updated_at=now(),metadata=t.metadata||jsonb_build_object('openLines',lines,'contrlMissing',false) WHERE t.id=own.id AND t.status IN('open','in_progress','blocked');
+  RETURN jsonb_build_object('version',1,'messageId',m.id,'openLines',lines,'contrlMissing',contrl_missing);
  END IF;
  IF gridex_ediel_rules.param('ACK-FRIST-30MIN','enhet',received)#>>'{}' IS DISTINCT FROM 'minuter' THEN RAISE EXCEPTION 'prodat_answer_review_time_unit';END IF;
  due:=received+make_interval(mins=>(gridex_ediel_rules.param('ACK-FRIST-30MIN','langd',received)#>>'{}')::int);
  -- A notice of assigned supply or reception (Z04A, Z04D) has its own task. It is enough when it is due as soon.
- IF own.id IS NULL AND EXISTS(SELECT FROM public.customer_operation_tasks t WHERE t.company_id=m.company_id AND t.metadata->>'lastResortTaskKey'='notice:'||m.id AND t.due_at<=due) THEN
-  RETURN jsonb_build_object('version',1,'messageId',m.id,'openLines',lines);
+ IF own.id IS NULL AND NOT contrl_missing AND EXISTS(SELECT FROM public.customer_operation_tasks t WHERE t.company_id=m.company_id AND t.metadata->>'lastResortTaskKey'='notice:'||m.id AND t.due_at<=due) THEN
+  RETURN jsonb_build_object('version',1,'messageId',m.id,'openLines',lines,'contrlMissing',contrl_missing);
  END IF;
  SELECT r.evidence->>'heldReason' INTO held FROM gridex_ediel_header_negative_birth.receipts r WHERE r.source_message_id=m.id;
+ IF lines<>'[]'::jsonb THEN held:=coalesce(held,gridex_received_sources.prodat_answer_obstacle_v1(m.message_code,gridex_utilts_binding.wire_tokens_v1(m.raw_payload),lines));ELSE held:=NULL;END IF;
  v_title:='Svara på PRODAT '||m.message_code||CASE WHEN m.environment='test' THEN ' (test)' ELSE '' END;
- v_text:='PRODAT '||m.message_code||' med referens '||coalesce(m.external_reference,'okänd')||'. '||CASE held WHEN 'different_subtypes' THEN 'Anläggningarna har olika undertyper (fält 223). ' WHEN 'several_references' THEN 'En anläggning har flera ärendereferenser (fält 226). '
-   ELSE CASE WHEN held IS NULL THEN '' ELSE 'Undertypen (fält 223) kan inte avgöras säkert. ' END END
-  ||jsonb_array_length(lines)||CASE WHEN jsonb_array_length(lines)=1 THEN ' anläggning har' ELSE ' anläggningar har' END||' inget svar. Rad '||(SELECT string_agg(value,', ' ORDER BY ord) FROM jsonb_array_elements_text(lines)WITH ORDINALITY x(value,ord) WHERE ord<=20)
-  ||CASE WHEN jsonb_array_length(lines)>20 THEN ' med flera' ELSE '' END||'. '||CASE WHEN held IS NULL THEN 'Avgör svaret för varje rad. ' ELSE 'Gridex kan inte skicka svaret på det här meddelandet. Avgör hur motparten ska få det. ' END||'Svaret ska vara sänt senast '||to_char(due AT TIME ZONE 'Europe/Stockholm','YYYY-MM-DD HH24:MI')||' svensk tid.'||CASE WHEN held IS NULL THEN ' Uppgiften stängs när alla rader har ett svar.' ELSE ' Stäng uppgiften när motparten har fått svaret.' END;
+ v_text:='PRODAT '||m.message_code||' med referens '||coalesce(m.external_reference,'okänd')||'. ';
+ IF contrl_missing THEN v_text:=v_text||'Syntaxkvittensen (CONTRL) är inte skickad. Behandla meddelandet igen. ';END IF;
+ IF lines<>'[]'::jsonb THEN
+  v_text:=v_text||CASE held WHEN 'different_subtypes' THEN 'Anläggningarna har olika undertyper (fält 223). ' WHEN 'several_references' THEN 'En anläggning har flera ärendereferenser (fält 226). '
+    WHEN 'repeated_reference' THEN 'Flera anläggningar har samma ärendereferens (fält 226). ' WHEN 'line_without_identity' THEN 'En rad saknar både anläggnings-id (fält 209) och ärendereferens (fält 226). '
+    ELSE CASE WHEN held IS NULL THEN '' ELSE 'Undertypen (fält 223) kan inte avgöras säkert. ' END END
+   ||jsonb_array_length(lines)||CASE WHEN jsonb_array_length(lines)=1 THEN ' anläggning har' ELSE ' anläggningar har' END||' inget svar. Rad '||(SELECT string_agg(value,', ' ORDER BY ord) FROM jsonb_array_elements_text(lines)WITH ORDINALITY x(value,ord) WHERE ord<=20)
+   ||CASE WHEN jsonb_array_length(lines)>20 THEN ' med flera' ELSE '' END||'. '||CASE WHEN held IS NULL THEN 'Avgör svaret för varje rad. ' ELSE 'Gridex kan inte skicka svaret på det här meddelandet. Avgör hur motparten ska få det. ' END;
+ END IF;
+ v_text:=v_text||'Svaret ska vara sänt senast '||to_char(due AT TIME ZONE 'Europe/Stockholm','YYYY-MM-DD HH24:MI')||' svensk tid.'
+  ||CASE WHEN held IS NOT NULL THEN ' Stäng uppgiften när motparten har fått svaret.' WHEN lines='[]'::jsonb THEN ' Uppgiften stängs när den är skickad.' ELSE ' Uppgiften stängs när alla rader har ett svar.' END;
  IF own.id IS NULL THEN
   INSERT INTO public.customer_operation_tasks(company_id,task_type,status,priority,title,description,due_at,metadata)
   VALUES(m.company_id,'ediel_answer_review','open',CASE WHEN m.environment='production' THEN 'critical' ELSE 'high' END,v_title,v_text,due,
-   jsonb_build_object('createdBy','ediel_answer_review','edielMessageId',m.id,'heldReason',held,'openLines',lines,'writtenText',v_text))
+   jsonb_build_object('createdBy','ediel_answer_review','edielMessageId',m.id,'heldReason',held,'openLines',lines,'contrlMissing',contrl_missing,'writtenText',v_text))
   ON CONFLICT (company_id,(metadata->>'edielMessageId')) WHERE task_type='ediel_answer_review' DO NOTHING;
  ELSE
   -- A text that a person has changed stays as it is, and a closed task is not opened again.
   UPDATE public.customer_operation_tasks t SET description=CASE WHEN t.description=t.metadata->>'writtenText' THEN v_text ELSE t.description END,
-   metadata=t.metadata||jsonb_build_object('openLines',lines,'writtenText',v_text),updated_at=now()
-  WHERE t.id=own.id AND t.status IN('open','in_progress','blocked') AND t.metadata->'openLines' IS DISTINCT FROM lines;
+   metadata=t.metadata||jsonb_build_object('heldReason',held,'openLines',lines,'contrlMissing',contrl_missing,'writtenText',v_text),updated_at=now()
+  WHERE t.id=own.id AND t.status IN('open','in_progress','blocked') AND (t.metadata->'openLines' IS DISTINCT FROM lines OR t.metadata->'contrlMissing' IS DISTINCT FROM to_jsonb(contrl_missing));
  END IF;
- RETURN jsonb_build_object('version',1,'messageId',m.id,'openLines',lines);
+ RETURN jsonb_build_object('version',1,'messageId',m.id,'openLines',lines,'contrlMissing',contrl_missing);
 END $$;
 CREATE FUNCTION public.ediel_record_prodat_answer_review_v1(p_company_id uuid, p_message_id uuid) RETURNS jsonb
     LANGUAGE sql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$SELECT gridex_received_sources.record_prodat_answer_review_v1(p_company_id,p_message_id,true)$$;
@@ -295,14 +321,14 @@ CREATE FUNCTION gridex_received_sources.settle_prodat_answer_review_v1() RETURNS
 DECLARE source uuid;
 BEGIN
  SELECT a.related_message_id INTO source FROM public.ediel_messages a JOIN public.customer_operation_tasks t ON t.company_id=a.company_id AND t.task_type='ediel_answer_review' AND t.metadata->>'edielMessageId'=a.related_message_id::text
-  WHERE a.id=NEW.ediel_message_id AND a.company_id=NEW.company_id AND a.direction='outbound' AND a.message_family='APERAK';
+  WHERE a.id=NEW.ediel_message_id AND a.company_id=NEW.company_id AND a.direction='outbound' AND a.message_family IN('CONTRL','APERAK');
  IF source IS NOT NULL THEN PERFORM gridex_received_sources.record_prodat_answer_review_v1(NEW.company_id,source,false);END IF;
  RETURN NULL;
 END $$;
 CREATE TRIGGER ediel_outbox_settle_prodat_answer_review AFTER INSERT OR UPDATE OF status ON public.ediel_outbox
  FOR EACH ROW EXECUTE FUNCTION gridex_received_sources.settle_prodat_answer_review_v1();
 CREATE UNIQUE INDEX customer_operation_tasks_ediel_answer_review_uidx ON public.customer_operation_tasks (company_id,(metadata->>'edielMessageId')) WHERE task_type='ediel_answer_review';
-REVOKE ALL ON FUNCTION gridex_received_sources.prodat_open_installations_v1(uuid,uuid),gridex_received_sources.record_prodat_answer_review_v1(uuid,uuid,boolean),
+REVOKE ALL ON FUNCTION gridex_received_sources.prodat_installations_v1(jsonb),gridex_received_sources.prodat_answer_obstacle_v1(text,jsonb,jsonb),gridex_received_sources.prodat_open_installations_v1(uuid,uuid),gridex_received_sources.record_prodat_answer_review_v1(uuid,uuid,boolean),
  gridex_received_sources.settle_prodat_answer_review_v1(),public.ediel_record_prodat_answer_review_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.ediel_record_prodat_answer_review_v1(uuid,uuid) TO service_role;
 REVOKE ALL ON FUNCTION gridex_ediel_header_negative_birth.classify_subtypes_v1(text),gridex_ediel_header_negative_birth.subtype_evidence_v1(jsonb,jsonb),gridex_ediel_header_negative_birth.first_subtype_group_v1(jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
@@ -717,15 +743,12 @@ SELECT pg_temp.swap_v1('gridex_ediel_ack_guide.prodat_outcomes_v1(text,text)'::r
 -- An answer with hundreds of installations is read group by group (ERC to the next), and an installation is found by its
 -- own reference. Before, every group read the whole answer and the whole original.
 CREATE FUNCTION gridex_ediel_ack_guide.answer_groups_v1(tokens jsonb) RETURNS SETOF jsonb
-    LANGUAGE plpgsql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
-DECLARE wire jsonb[];ends integer[];k integer;
-BEGIN
- SELECT array_agg(t ORDER BY (t->>'index')::integer) INTO wire FROM jsonb_array_elements(tokens)t;
- ends:=ARRAY(SELECT n FROM unnest(wire)WITH ORDINALITY v(t,n) WHERE t->>'tag' IN('ERC','UNT','UNZ') ORDER BY n);
- FOR k IN 1..coalesce(cardinality(ends),0) LOOP
-  IF wire[ends[k]]->>'tag'='ERC' THEN RETURN NEXT to_jsonb(wire[ends[k]:coalesce(ends[k+1],cardinality(wire))]);END IF;
- END LOOP;
-END $$;
+    LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
+ WITH numbered AS MATERIALIZED (SELECT t,t->>'tag' tag,(t->>'index')::integer i,count(*) FILTER(WHERE t->>'tag' IN('ERC','UNT','UNZ')) OVER(ORDER BY (t->>'index')::integer) part FROM jsonb_array_elements(tokens)t),
+  parts AS (SELECT part,(array_agg(tag ORDER BY i))[1] first_tag,jsonb_agg(t ORDER BY i) own,(array_agg(t ORDER BY i))[1] first FROM numbered WHERE part>0 GROUP BY part),
+  bounded AS (SELECT part,first_tag,own,lead(first) OVER(ORDER BY part) following FROM parts)
+ SELECT own||CASE WHEN following IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(following) END FROM bounded WHERE first_tag='ERC' ORDER BY part
+$$;
 CREATE FUNCTION gridex_ediel_ack_guide.objects_by_v1(objects jsonb, field text) RETURNS jsonb
     LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
  SELECT coalesce(jsonb_object_agg(own,found),'{}') FROM(SELECT x->>field own,jsonb_agg(x) found FROM jsonb_array_elements(objects)x WHERE x->>field IS NOT NULL GROUP BY 1)grouped
@@ -782,11 +805,40 @@ SELECT pg_temp.swap_v1('gridex_ediel_ack_guide.validate_prodat_planned_v1(text,t
 SELECT pg_temp.swap_v1('gridex_ediel_ack_guide.require_prodat_scope_v1(public.ediel_messages)'::regprocedure,$old$FOR scope IN SELECT x FROM jsonb_array_elements(own_scopes)x LOOP
     IF gridex$old$,$new$FOR scope IN SELECT x FROM jsonb_array_elements(own_scopes)x WHERE gridex_ediel_ack_guide.prodat_scope_overlap_v1(x,prior_scope) LOOP
     IF gridex$new$);
+-- The rows of the original are locked and compared once for the whole answer. The answer's own rows are written first, so
+-- the same comparison also covers them.
 SELECT pg_temp.swap_v1('gridex_ediel_ack_guide.require_prodat_scope_v1(public.ediel_messages)'::regprocedure,$old$ FOR scope IN SELECT x FROM jsonb_array_elements(own_scopes)x LOOP
-  FOR row_scope IN SELECT * FROM gridex_ediel_ack_guide.outbound_prodat_scopes r WHERE r.source_message_id=source.id FOR SHARE LOOP$old$,$new$ PERFORM 1 FROM gridex_ediel_ack_guide.outbound_prodat_scopes r WHERE r.source_message_id=source.id FOR SHARE;
- FOR scope IN SELECT x FROM jsonb_array_elements(own_scopes)x LOOP
-  FOR row_scope IN SELECT * FROM gridex_ediel_ack_guide.outbound_prodat_scopes r WHERE r.source_message_id=source.id AND (r.company_id IS DISTINCT FROM m.company_id OR r.environment IS DISTINCT FROM m.environment
-   OR r.source_payload_sha256 IS DISTINCT FROM source_hash OR r.scope_kind='message' OR scope->>'scope'='message' OR (r.scope_kind=scope->>'scope' AND r.scope_reference=scope->>'reference')) FOR SHARE LOOP$new$);
+  FOR row_scope IN SELECT * FROM gridex_ediel_ack_guide.outbound_prodat_scopes r WHERE r.source_message_id=source.id FOR SHARE LOOP
+   IF row_scope.company_id IS DISTINCT FROM m.company_id OR row_scope.environment IS DISTINCT FROM m.environment OR row_scope.source_payload_sha256 IS DISTINCT FROM source_hash THEN RAISE EXCEPTION 'ediel_prodat_ack_scope_original_changed';END IF;
+   IF gridex_ediel_ack_guide.prodat_scope_overlap_v1(scope,jsonb_build_object('scope',row_scope.scope_kind,'reference',row_scope.scope_reference)) THEN
+    IF row_scope.outcome IS DISTINCT FROM scope->>'outcome' THEN RAISE EXCEPTION 'ediel_prodat_ack_scope_conflicting_outcome';END IF;
+    IF row_scope.ack_message_id IS DISTINCT FROM m.id OR row_scope.ack_payload_sha256 IS DISTINCT FROM ack_hash OR row_scope.physical_source_reference IS DISTINCT FROM scope->'physicalReference' THEN RAISE EXCEPTION 'ediel_prodat_ack_scope_already_fixed';END IF;
+   END IF;
+  END LOOP;
+  IF m.id IS NULL THEN CONTINUE;END IF;
+  INSERT INTO gridex_ediel_ack_guide.outbound_prodat_scopes(company_id,environment,source_message_id,source_payload_sha256,scope_kind,scope_reference,physical_source_reference,outcome,ack_message_id,ack_payload_sha256)
+   SELECT m.company_id,m.environment,source.id,source_hash,scope->>'scope',scope->>'reference',scope->'physicalReference',scope->>'outcome',m.id,ack_hash
+   WHERE NOT EXISTS(SELECT FROM gridex_ediel_ack_guide.outbound_prodat_scopes r WHERE r.source_message_id=source.id AND r.scope_kind=scope->>'scope' AND r.scope_reference=scope->>'reference')
+   ON CONFLICT DO NOTHING;
+ END LOOP;
+$old$,$new$ PERFORM 1 FROM gridex_ediel_ack_guide.outbound_prodat_scopes r WHERE r.source_message_id=source.id FOR SHARE;
+ IF m.id IS NOT NULL THEN
+  INSERT INTO gridex_ediel_ack_guide.outbound_prodat_scopes(company_id,environment,source_message_id,source_payload_sha256,scope_kind,scope_reference,physical_source_reference,outcome,ack_message_id,ack_payload_sha256)
+   SELECT m.company_id,m.environment,source.id,source_hash,own->>'scope',own->>'reference',own->'physicalReference',own->>'outcome',m.id,ack_hash FROM jsonb_array_elements(own_scopes)own
+   WHERE NOT EXISTS(SELECT FROM gridex_ediel_ack_guide.outbound_prodat_scopes r WHERE r.source_message_id=source.id AND r.scope_kind=own->>'scope' AND r.scope_reference=own->>'reference')
+   ON CONFLICT DO NOTHING;
+ END IF;
+ IF EXISTS(SELECT FROM gridex_ediel_ack_guide.outbound_prodat_scopes r WHERE r.source_message_id=source.id AND (r.company_id IS DISTINCT FROM m.company_id OR r.environment IS DISTINCT FROM m.environment OR r.source_payload_sha256 IS DISTINCT FROM source_hash)) THEN RAISE EXCEPTION 'ediel_prodat_ack_scope_original_changed';END IF;
+ WITH own AS MATERIALIZED (SELECT x->>'scope' kind,x->>'reference' reference,x->>'outcome' outcome,x->'physicalReference' physical FROM jsonb_array_elements(own_scopes)x),
+  held AS MATERIALIZED (SELECT * FROM gridex_ediel_ack_guide.outbound_prodat_scopes r WHERE r.source_message_id=source.id),
+  met AS (SELECT o.outcome,o.physical,h.outcome held_outcome,h.ack_message_id,h.ack_payload_sha256,h.physical_source_reference FROM own o JOIN held h ON h.scope_kind=o.kind AND h.scope_reference=o.reference
+   UNION ALL SELECT o.outcome,o.physical,h.outcome,h.ack_message_id,h.ack_payload_sha256,h.physical_source_reference FROM (SELECT * FROM own WHERE kind='message')o CROSS JOIN held h
+   UNION ALL SELECT o.outcome,o.physical,h.outcome,h.ack_message_id,h.ack_payload_sha256,h.physical_source_reference FROM own o CROSS JOIN (SELECT * FROM held WHERE scope_kind='message')h)
+ SELECT CASE WHEN bool_or(held_outcome IS DISTINCT FROM outcome) THEN 'conflict' WHEN bool_or(ack_message_id IS DISTINCT FROM m.id OR ack_payload_sha256 IS DISTINCT FROM ack_hash OR physical_source_reference IS DISTINCT FROM physical) THEN 'fixed' END INTO met_scope FROM met;
+ IF met_scope='conflict' THEN RAISE EXCEPTION 'ediel_prodat_ack_scope_conflicting_outcome';END IF;
+ IF met_scope='fixed' THEN RAISE EXCEPTION 'ediel_prodat_ack_scope_already_fixed';END IF;
+$new$);
+SELECT pg_temp.swap_v1('gridex_ediel_ack_guide.require_prodat_scope_v1(public.ediel_messages)'::regprocedure,'protected boolean;','protected boolean;met_scope text;');
 SELECT pg_temp.swap_v1('gridex_ediel_ack_replay.require_readonly_prodat_ledger_v2(public.ediel_messages)'::regprocedure,$old$scope jsonb;n bigint;BEGIN$old$,$new$scope jsonb;n bigint;source_hash text;ack_hash text;BEGIN$new$);
 SELECT pg_temp.swap_v1('gridex_ediel_ack_replay.require_readonly_prodat_ledger_v2(public.ediel_messages)'::regprocedure,$old$ FOR scope IN SELECT$old$,$new$ source_hash:=encode(sha256(convert_to(source.raw_payload,'UTF8')),'hex');ack_hash:=encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex');
  FOR scope IN SELECT$new$);
@@ -875,27 +927,31 @@ CREATE OR REPLACE FUNCTION gridex_received_sources.rejected_identity_scope_v1(ra
  SELECT coalesce(gridex_received_sources.rejected_identity_scopes_v1(raw,jsonb_build_array(object_scope)) ? (object_scope#>>'{registers,0,segmentIndex}'),false)
 $$;
 SELECT pg_temp.variant_v1('gridex_received_sources.identity_omission_scope_v1(text,jsonb)'::regprocedure,ARRAY[
- ['identity_omission_scope_v1(raw text, object_scope jsonb)','identity_omission_from_segments_v1(tokens jsonb, object_scope jsonb)'],
+ ['identity_omission_scope_v1(raw text, object_scope jsonb)','identity_omission_from_segments_v1(tokens jsonb, object_scope jsonb, lines_before integer)'],
+ ['(SELECT count(*) FROM jsonb_array_elements(tokens)t WHERE t->>''tag''=''LIN'' AND(t->>''index'')::integer<(lin->>''index'')::integer)',' lines_before'],
  ['DECLARE tokens jsonb;lin jsonb;','DECLARE lin jsonb;'],['tokens:=gridex_received_sources.closure_wire_tokens_v2(raw);','']]);
 CREATE FUNCTION gridex_received_sources.identity_omission_scopes_v1(raw text, objects jsonb) RETURNS jsonb
     LANGUAGE plpgsql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
-DECLARE wire jsonb[]; shared jsonb[]; ends integer[]; next_place jsonb; object jsonb; place integer; passed jsonb:='{}';
+DECLARE wire jsonb[]; shared jsonb[]; ends integer[]; next_place jsonb; own jsonb; object jsonb; place integer; passed jsonb:='{}';
 BEGIN
  SELECT array_agg(t ORDER BY (t->>'index')::integer) INTO wire FROM jsonb_array_elements(gridex_received_sources.closure_wire_tokens_v2(raw))t;
  IF wire IS NULL THEN RETURN passed;END IF;
- shared:=ARRAY(SELECT t FROM unnest(wire)t WHERE t->>'tag' IN('UNH','BGM','LIN'));
+ shared:=ARRAY(SELECT t FROM unnest(wire)t WHERE t->>'tag' IN('UNH','BGM'));
+ IF NOT EXISTS(SELECT FROM unnest(shared)t JOIN jsonb_array_elements(gridex_received_sources.identity_omission_cases_v1())e ON e->>'messageCode'=t#>>'{elements,1,0}' WHERE t->>'tag'='BGM') THEN RETURN passed;END IF;
  ends:=ARRAY(SELECT ord FROM unnest(wire)WITH ORDINALITY v(t,ord) WHERE t->>'tag' IN('LIN','UNT','UNZ') ORDER BY ord);
- SELECT jsonb_object_agg(ends[k]-1,ends[k+1]) INTO next_place FROM generate_subscripts(ends,1)k;
+ -- For each line: where it ends, and how many lines come before it.
+ SELECT jsonb_object_agg(ends[k]-1,jsonb_build_array(ends[k+1],k-1)) INTO next_place FROM generate_subscripts(ends,1)k;
  FOR object IN SELECT o FROM jsonb_array_elements(objects)o LOOP
-  IF next_place->>(object#>>'{registers,0,segmentIndex}') IS NULL THEN CONTINUE;END IF;
+  own:=next_place->(object#>>'{registers,0,segmentIndex}');
+  IF own->>0 IS NULL THEN CONTINUE;END IF;
   place:=(object#>>'{registers,0,segmentIndex}')::integer+1;
-  IF gridex_received_sources.identity_omission_from_segments_v1(to_jsonb(shared||ARRAY(SELECT t FROM unnest(wire[place:(next_place->>(place-1)::text)::integer])t WHERE t->>'tag' NOT IN('UNH','BGM','LIN'))),object) THEN
+  IF gridex_received_sources.identity_omission_from_segments_v1(to_jsonb(shared||ARRAY(SELECT t FROM unnest(wire[place:(own->>0)::integer])t WHERE t->>'tag' NOT IN('UNH','BGM'))),object,(own->>1)::integer) THEN
    passed:=passed||jsonb_build_object((place-1)::text,true);END IF;
  END LOOP;
  RETURN passed;
 END $$;
 REVOKE ALL ON FUNCTION gridex_received_sources.rejected_identity_scopes_v1(text,jsonb),gridex_received_sources.identity_omission_scopes_v1(text,jsonb),
- gridex_received_sources.identity_omission_from_segments_v1(jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+ gridex_received_sources.identity_omission_from_segments_v1(jsonb,jsonb,integer) FROM PUBLIC,anon,authenticated,service_role;
 SELECT pg_temp.variant_v1('gridex_received_sources.append_validation_before_reference_profile_v1(uuid,text,uuid,text,text)'::regprocedure,ARRAY[
  ['facet jsonb; obj jsonb;','facet jsonb; unnamed jsonb; omitted jsonb:=''{}''; faulty jsonb:=''{}''; obj jsonb;'],
  ['    FOR obj IN SELECT value FROM jsonb_array_elements(facet->''objects'') LOOP','    IF jsonb_array_length(facet->''objects'') > 999 THEN RAISE EXCEPTION ''prodat_installation_limit_exceeded'';END IF;
@@ -906,7 +962,7 @@ SELECT pg_temp.variant_v1('gridex_received_sources.append_validation_before_refe
  ['gridex_received_sources.rejected_identity_scope_v1(src.raw_payload,obj) IS TRUE','faulty ? coalesce(obj#>>''{registers,0,segmentIndex}'','''')']]);
 -- The positive answer of a message with many accepted installations is put together once, not once for each of them.
 SELECT pg_temp.variant_v1('gridex_received_sources.prodat_structural_response_v1(uuid,uuid,integer[])'::regprocedure,ARRAY[
- [$t$own_count integer;receptions jsonb:='[]';$t$,$t$own_count integer;receptions jsonb:='[]';assessment text;planned_by jsonb;facet_by jsonb;positive jsonb:='{}';added jsonb:='[]';$t$],
+ [$t$own_count integer;receptions jsonb:='[]';$t$,$t$own_count integer;receptions jsonb:='[]';assessment text;planned_by jsonb;facet_by jsonb;positive jsonb:='{}';lines_seen integer[]:='{}';owned_rows jsonb[]:='{}';added jsonb[]:='{}';$t$],
  [$t$  initial:=gridex_received_sources.read_prodat_response_assessment_v1(c,m.id,(effect->>'canonicalAssessmentId')::uuid);
 $t$,$t$  -- The effects of one message share one assessment, which is locked and never changes. It is read and checked once.
   IF assessment IS DISTINCT FROM effect->>'canonicalAssessmentId' THEN
@@ -921,24 +977,242 @@ $t$],
  [$t$SELECT count(*) INTO own_count FROM jsonb_array_elements(initial->'objects')e WHERE e->'lineIndex'=to_jsonb(first_line);$t$,$t$own_count:=coalesce(jsonb_array_length(planned_by->first_line::text),0);$t$],
  [$t$SELECT e INTO planned FROM jsonb_array_elements(initial->'objects')e WHERE e->'lineIndex'=to_jsonb(first_line);$t$,$t$planned:=planned_by#>ARRAY[first_line::text,'0'];$t$],
  [$t$NOT EXISTS(SELECT FROM jsonb_array_elements(facet->'objects')e WHERE e-'outcome'$t$,$t$NOT EXISTS(SELECT FROM jsonb_array_elements(coalesce(facet_by->first_line::text,'[]'))e WHERE e-'outcome'$t$],
- [$t$EXISTS(SELECT FROM jsonb_array_elements(owned)e WHERE e->'lineIndex'=to_jsonb(first_line))$t$,$t$positive ? first_line::text$t$],
+ [$t$EXISTS(SELECT FROM jsonb_array_elements(owned)e WHERE e->'lineIndex'=to_jsonb(first_line))$t$,$t$first_line=ANY(lines_seen)$t$],
  [$t$  SELECT jsonb_agg(CASE WHEN e->'lineIndex'=to_jsonb(first_line) THEN e||jsonb_build_object('outcome','positive') ELSE e END ORDER BY ord) INTO changed FROM jsonb_array_elements(facet->'objects') WITH ORDINALITY v(e,ord);
   facet:=jsonb_set(facet,'{objects}',changed);
-$t$,$t$  positive:=positive||jsonb_build_object(first_line::text,true);
+$t$,$t$  lines_seen:=array_append(lines_seen,first_line);
 $t$],
  [$t$  SELECT coalesce(jsonb_agg(e ORDER BY ord),'[]') INTO changed FROM jsonb_array_elements(facet->'responses') WITH ORDINALITY v(e,ord) WHERE e->'lineIndex' IS DISTINCT FROM to_jsonb(first_line);
-  facet:=jsonb_set(facet,'{responses}',changed||jsonb_build_array($t$,$t$  added:=added||jsonb_build_array($t$],
+  facet:=jsonb_set(facet,'{responses}',changed||jsonb_build_array($t$,$t$  added:=array_append(added,$t$],
  [$t$'id',planned->'id','li',planned->'li')));
  END LOOP;$t$,$t$'id',planned->'id','li',planned->'li'));
- END LOOP;
+ END LOOP;owned:=to_jsonb(owned_rows);
+ SELECT coalesce(jsonb_object_agg(line::text,true),'{}') INTO positive FROM unnest(lines_seen)line;
  SELECT jsonb_agg(CASE WHEN positive ? coalesce((e->'lineIndex')::text,'') THEN e||jsonb_build_object('outcome','positive') ELSE e END ORDER BY ord) INTO changed FROM jsonb_array_elements(facet->'objects') WITH ORDINALITY v(e,ord);
  facet:=jsonb_set(facet,'{objects}',changed);
  SELECT coalesce(jsonb_agg(e ORDER BY ord),'[]') INTO changed FROM jsonb_array_elements(facet->'responses') WITH ORDINALITY v(e,ord) WHERE NOT positive ? coalesce((e->'lineIndex')::text,'');
- facet:=jsonb_set(facet,'{responses}',changed||added);$t$]]);
-DROP FUNCTION pg_temp.variant_v1(regprocedure,text[]);
-
+ facet:=jsonb_set(facet,'{responses}',changed||to_jsonb(added));$t$],
+ [$t$  owned:=owned||jsonb_build_array(jsonb_build_object('lineIndex',first_line,$t$,$t$  owned_rows:=array_append(owned_rows,jsonb_build_object('lineIndex',first_line,$t$]]);
 -- The answer to a large message can itself be larger than before.
 SELECT pg_temp.swap_v1('gridex_ediel_transport.mutate_before_service_origin_v1(jsonb)'::regprocedure,'10485760 else 262144 end','10485760 else 1048576 end');
+
+-- The locks around an answer apply to every company, so the time they are held must not grow with the message. A large
+-- message is therefore read before the locks. Only functions of the text alone are prepared, and they are found by the
+-- text itself: a message that has changed under the locks is read again. Every check still runs under the locks. The
+-- readings belong to one transaction, no other can see them, and they are gone when it ends.
+CREATE UNLOGGED TABLE gridex_utilts_binding.prepared_readings(
+ transaction_id xid8 NOT NULL DEFAULT pg_current_xact_id(),reader text NOT NULL,content_sha256 bytea NOT NULL,reading jsonb NOT NULL,
+ PRIMARY KEY(content_sha256,reader,transaction_id));
+ALTER TABLE gridex_utilts_binding.prepared_readings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gridex_utilts_binding.prepared_readings ALTER COLUMN reading SET STORAGE EXTERNAL;
+REVOKE ALL ON gridex_utilts_binding.prepared_readings FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION gridex_utilts_binding.drop_prepared_reading_v1() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $drop$
+BEGIN
+ DELETE FROM gridex_utilts_binding.prepared_readings WHERE content_sha256=NEW.content_sha256 AND reader=NEW.reader AND transaction_id=NEW.transaction_id;
+ RETURN NULL;
+END $drop$;
+CREATE CONSTRAINT TRIGGER prepared_reading_ends AFTER INSERT ON gridex_utilts_binding.prepared_readings DEFERRABLE INITIALLY DEFERRED
+ FOR EACH ROW EXECUTE FUNCTION gridex_utilts_binding.drop_prepared_reading_v1();
+CREATE FUNCTION gridex_utilts_binding.prepared_reading_v1(p_reader text,p_content text) RETURNS jsonb LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $read$
+ -- Volatile, so that a reading made earlier in the same statement is seen.
+ -- Joined with an empty value of its own kind, so that the caller gets the reading itself and not a reference that is fetched at every use.
+ SELECT CASE jsonb_typeof(reading) WHEN 'array' THEN '[]'::jsonb||reading WHEN 'object' THEN '{}'::jsonb||reading ELSE reading END
+ FROM gridex_utilts_binding.prepared_readings WHERE content_sha256=sha256(convert_to(p_content,'UTF8')) AND reader=p_reader AND transaction_id=pg_current_xact_id_if_assigned()
+$read$;
+CREATE FUNCTION gridex_utilts_binding.prepare_readings_v1(p_content text,p_supply boolean DEFAULT false) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $prepare$
+DECLARE own text;result jsonb;hash bytea;
+BEGIN
+ IF p_content IS NULL OR octet_length(p_content) NOT BETWEEN 32768 AND 8388608 THEN RETURN;END IF;
+ hash:=sha256(convert_to(p_content,'UTF8'));
+ FOREACH own IN ARRAY ARRAY['gridex_utilts_binding.wire_tokens_v1','gridex_received_sources.wire_tokens_bounded_v1','gridex_ack_authority.wire_v1','gridex_ediel_technical_ack.envelope']
+  ||CASE WHEN p_supply THEN ARRAY['gridex_received_sources.normal_switch_wire_v1'] ELSE '{}' END LOOP
+  CONTINUE WHEN EXISTS(SELECT FROM gridex_utilts_binding.prepared_readings WHERE content_sha256=hash AND reader=own AND transaction_id=pg_current_xact_id());
+  -- The two readers of segments differ only in their limits. A text within both limits is read once.
+  IF own<>'gridex_received_sources.wire_tokens_bounded_v1' OR result IS NULL OR octet_length(p_content)>1048576 OR jsonb_array_length(result)>65536 THEN
+   EXECUTE 'SELECT '||own||CASE own WHEN 'gridex_received_sources.wire_tokens_bounded_v1' THEN '($1,10000)' ELSE '($1)' END INTO result USING p_content;
+  END IF;
+  INSERT INTO gridex_utilts_binding.prepared_readings(reader,content_sha256,reading) VALUES(own,hash,coalesce(result,'null'));
+ END LOOP;
+END $prepare$;
+-- Several texts as one, so that two different sets never read alike.
+CREATE FUNCTION gridex_utilts_binding.readings_key_v1(VARIADIC p_parts text[]) RETURNS text LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $key$
+ SELECT string_agg(coalesce(octet_length(part)::text,'-')||':'||coalesce(part,''),'' ORDER BY n) FROM unnest(p_parts)WITH ORDINALITY x(part,n)
+$key$;
+-- What an answer check uses of the installations: their line and their two references.
+CREATE FUNCTION gridex_ediel_ack_guide.object_names_v1(objects jsonb) RETURNS text LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $names$
+ SELECT string_agg(jsonb_build_array(x->'lineIndex',x->'id',x->'li')::text,',' ORDER BY n) FROM jsonb_array_elements(objects)WITH ORDINALITY v(x,n)
+$names$;
+CREATE FUNCTION gridex_utilts_binding.remember_reading_v1(p_reader text,p_key text,p_reading jsonb) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $remember$
+ INSERT INTO gridex_utilts_binding.prepared_readings(reader,content_sha256,reading) VALUES(p_reader,sha256(convert_to(p_key,'UTF8')),coalesce(p_reading,'null')) ON CONFLICT DO NOTHING
+$remember$;
+CREATE FUNCTION gridex_utilts_binding.prepare_message_v1(p_message_id uuid,p_supply boolean DEFAULT false,p_answer text DEFAULT NULL) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $prepare$
+DECLARE raw text;family text;facts jsonb;facet jsonb;names text;projection jsonb;
+BEGIN
+ SELECT raw_payload,message_family INTO raw,family FROM public.ediel_messages WHERE id=p_message_id;
+ IF raw IS NULL OR octet_length(raw)<32768 THEN RETURN;END IF;
+ -- A call that reads answers already made needs the last of them.
+ IF family='PRODAT' AND p_answer IS NULL AND NOT p_supply THEN
+  SELECT raw_payload INTO p_answer FROM public.ediel_messages WHERE related_message_id=p_message_id AND direction='outbound' AND message_family='APERAK' ORDER BY created_at DESC LIMIT 1;
+ END IF;
+ PERFORM gridex_utilts_binding.prepare_readings_v1(raw,p_supply);PERFORM gridex_utilts_binding.prepare_readings_v1(p_answer);
+ IF family IS DISTINCT FROM 'PRODAT' OR p_answer IS NULL THEN RETURN;END IF;
+ -- Nothing is decided here: a text that cannot be read is met by the same error under the locks.
+ BEGIN
+  SELECT a.facts_text::jsonb,f.response_facts_text::jsonb INTO facts,facet FROM gridex_received_sources.validation_assessments a JOIN gridex_received_sources.prodat_response_facets f ON f.assessment_id=a.id
+   WHERE a.source_message_id=p_message_id AND NOT EXISTS(SELECT FROM gridex_received_sources.validation_assessments child WHERE child.previous_assessment_id=a.id) LIMIT 1;
+  IF facet IS NULL OR gridex_ack_authority.wire_v1(p_answer)->>'family' IS DISTINCT FROM 'APERAK' THEN RETURN;END IF;
+  names:=gridex_ediel_ack_guide.object_names_v1(facet->'objects');
+  PERFORM gridex_utilts_binding.remember_reading_v1('gridex_received_sources.validate_prodat_responses_v1',gridex_utilts_binding.readings_key_v1(raw,facts::text,facet::text),to_jsonb(gridex_received_sources.validate_prodat_responses_v1(raw,facts,facet)));
+  PERFORM gridex_utilts_binding.remember_reading_v1('gridex_ediel_ack_guide.prodat_wire_responses_v1',gridex_utilts_binding.readings_key_v1(p_answer,names),gridex_ediel_ack_guide.prodat_wire_responses_v1(p_answer,facet->'objects'));
+  PERFORM gridex_utilts_binding.remember_reading_v1('gridex_ediel_ack_guide.prodat_outcomes_v2',gridex_utilts_binding.readings_key_v1(p_answer,raw,names),gridex_ediel_ack_guide.prodat_outcomes_v2(p_answer,raw,facet->'objects'));
+  PERFORM gridex_utilts_binding.remember_reading_v1('gridex_ediel_ack_guide.prodat_outcomes_v1',gridex_utilts_binding.readings_key_v1(p_answer,raw),gridex_ediel_ack_guide.prodat_outcomes_v1(p_answer,raw));
+  SELECT gridex_ediel_ack_guide.qualify_err_reason_projection_v1(gridex_ediel_ack_guide.projection_for_original_v1(b.source_version),b.original_basis) INTO projection
+   FROM gridex_ediel_ack_guide.source_bindings b WHERE b.source_message_id=p_message_id AND b.kind='national';
+  IF projection IS NOT NULL THEN PERFORM gridex_utilts_binding.remember_reading_v1('gridex_ediel_ack_guide.validate_prodat_planned_v1',gridex_utilts_binding.readings_key_v1(p_answer,raw,projection::text,names),
+   to_jsonb(gridex_ediel_ack_guide.validate_prodat_planned_v1(p_answer,raw,projection,facet->'objects')));END IF;
+ EXCEPTION WHEN OTHERS THEN NULL;
+ END;
+END $prepare$;
+DO $own$
+DECLARE own regprocedure;
+BEGIN
+ FOREACH own IN ARRAY ARRAY['gridex_utilts_binding.drop_prepared_reading_v1()','gridex_utilts_binding.prepared_reading_v1(text,text)','gridex_utilts_binding.prepare_readings_v1(text,boolean)','gridex_utilts_binding.prepare_message_v1(uuid,boolean,text)',
+  'gridex_utilts_binding.readings_key_v1(text[])','gridex_utilts_binding.remember_reading_v1(text,text,jsonb)','gridex_ediel_ack_guide.object_names_v1(jsonb)']::regprocedure[] LOOP
+  EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,anon,authenticated,service_role',own);
+ END LOOP;
+END $own$;
+GRANT EXECUTE ON FUNCTION gridex_utilts_binding.prepared_reading_v1(text,text) TO gridex_ediel_retention_owner;
+SELECT pg_temp.variant_v1('gridex_utilts_binding.wire_tokens_v1(text)'::regprocedure,ARRAY[
+ [$t$BEGIN
+ IF p_raw IS NULL$t$,$t$BEGIN
+ IF octet_length(p_raw)>=32768 THEN DECLARE own jsonb:=gridex_utilts_binding.prepared_reading_v1('gridex_utilts_binding.wire_tokens_v1',p_raw);BEGIN IF own IS NOT NULL THEN RETURN nullif(own,'null'::jsonb);END IF;END;END IF;
+ IF p_raw IS NULL$t$]]);
+SELECT pg_temp.variant_v1('gridex_received_sources.wire_tokens_bounded_v1(text,integer)'::regprocedure,ARRAY[
+ [$t$BEGIN
+ IF (p_max$t$,$t$BEGIN
+ IF octet_length(p_raw)>=32768 AND p_max_lines>=10000 THEN DECLARE own jsonb:=gridex_utilts_binding.prepared_reading_v1('gridex_received_sources.wire_tokens_bounded_v1',p_raw);BEGIN IF own IS NOT NULL THEN RETURN nullif(own,'null'::jsonb);END IF;END;END IF;
+ IF (p_max$t$]]);
+SELECT pg_temp.variant_v1('gridex_ediel_technical_ack.envelope(text)'::regprocedure,ARRAY[
+ [$t$BEGIN
+ IF p_raw IS NULL$t$,$t$BEGIN
+ IF octet_length(p_raw)>=32768 THEN DECLARE own jsonb:=gridex_utilts_binding.prepared_reading_v1('gridex_ediel_technical_ack.envelope',p_raw);BEGIN IF own IS NOT NULL THEN RETURN nullif(own,'null'::jsonb);END IF;END;END IF;
+ IF p_raw IS NULL$t$]]);
+SELECT pg_temp.variant_v1('gridex_ack_authority.wire_v1(text)'::regprocedure,ARRAY[
+ [$t$tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(p_raw);$t$,$t$tokens jsonb;$t$],
+ [$t$BEGIN
+ IF tokens IS NULL$t$,$t$BEGIN
+ IF octet_length(p_raw)>=32768 THEN DECLARE own jsonb:=gridex_utilts_binding.prepared_reading_v1('gridex_ack_authority.wire_v1',p_raw);BEGIN IF own IS NOT NULL THEN RETURN nullif(own,'null'::jsonb);END IF;END;END IF;
+ tokens:=gridex_utilts_binding.wire_tokens_v1(p_raw);
+ IF tokens IS NULL$t$]]);
+SELECT pg_temp.variant_v1('gridex_received_sources.normal_switch_wire_v1(text)'::regprocedure,ARRAY[
+ [$t$w jsonb:=gridex_received_sources.supply_wire_v1(p_raw);tokens jsonb:=gridex_received_sources.closure_wire_tokens_v2(p_raw);$t$,$t$w jsonb;tokens jsonb;$t$],
+ [$t$BEGIN
+ IF w IS NULL$t$,$t$BEGIN
+ IF octet_length(p_raw)>=32768 THEN DECLARE own jsonb:=gridex_utilts_binding.prepared_reading_v1('gridex_received_sources.normal_switch_wire_v1',p_raw);BEGIN IF own IS NOT NULL THEN RETURN nullif(own,'null'::jsonb);END IF;END;END IF;
+ w:=gridex_received_sources.supply_wire_v1(p_raw);tokens:=gridex_received_sources.closure_wire_tokens_v2(p_raw);
+ IF w IS NULL$t$]]);
+SELECT pg_temp.variant_v1('gridex_ediel_ack_replay.create_v1(uuid,text,uuid,text,uuid,text,text,text,text,jsonb,jsonb)'::regprocedure,ARRAY[
+ [$t$ PERFORM gridex_ediel_ack_replay.lock_current_graph_v2();$t$,$t$ PERFORM gridex_utilts_binding.prepare_message_v1(source_id,false,draft->>'rawPayload');
+ PERFORM gridex_ediel_ack_replay.lock_current_graph_v2();$t$]]);
+SELECT pg_temp.variant_v1('gridex_ediel_ack_replay.create_scope_v2(uuid,text,uuid,text,uuid,text,text,text,text,jsonb,jsonb)'::regprocedure,ARRAY[
+ [$t$ PERFORM gridex_ediel_ack_replay.lock_current_graph_v2();$t$,$t$ PERFORM gridex_utilts_binding.prepare_message_v1(source_id,true,draft->>'rawPayload');
+ PERFORM gridex_ediel_ack_replay.lock_current_graph_v2();$t$]]);
+SELECT pg_temp.variant_v1('public.ediel_apply_supply_source_v1(uuid,uuid,uuid)'::regprocedure,ARRAY[
+ [$t$ PERFORM gridex_supply_rescission.lock_original_v1();$t$,$t$ PERFORM gridex_utilts_binding.prepare_message_v1(p_source_message_id,true);PERFORM gridex_supply_rescission.lock_original_v1();$t$]]);
+-- The right of the person is read before the first installation and again after the last. The tables it is read from are
+-- locked the whole time, so it was read again for every installation without being able to change. The receipts are
+-- gathered in arrays, so that a long list is not copied for every installation.
+SELECT pg_temp.variant_v1('gridex_received_sources.other_supply_scope_effect_read_v1(uuid,uuid,uuid,jsonb,uuid[],uuid,jsonb,integer)'::regprocedure,ARRAY[
+ [$t$ OR NOT coalesce(public.gridex_actor_has_company_permission(p_actor_user_id,m.company_id,'metering.write'),false)$t$,'']]);
+SELECT pg_temp.variant_v1('gridex_received_sources.normal_switch_scope_effect_read_v1(uuid,uuid,uuid,jsonb,uuid[],uuid,jsonb,integer)'::regprocedure,ARRAY[
+ [$t$
+  OR public.gridex_actor_has_company_permission(p_actor_user_id,m.company_id,'metering.write') IS NOT TRUE THEN$t$,' THEN']]);
+SELECT pg_temp.swap_v1('gridex_bilateral_prodat.apply_supply_before_h_v1(uuid,uuid,uuid)'::regprocedure,'partition:=partition||jsonb_build_array(','partition_rows:=array_append(partition_rows,',5);
+SELECT pg_temp.variant_v1('gridex_bilateral_prodat.apply_supply_before_h_v1(uuid,uuid,uuid)'::regprocedure,ARRAY[
+ ['points text[];','points text[];partition_rows jsonb[]:=''{}'';period_rows jsonb[]:=''{}'';state_rows jsonb[]:=''{}'';object_rows jsonb[]:=''{}'';'],
+ [$t$periods:=periods||(result->'periods');previous_states:=previous_states||coalesce(result->'previousStates','[]'::jsonb);source_objects:=source_objects||jsonb_build_array(own);$t$,
+  $t$period_rows:=array_append(period_rows,result->'periods');state_rows:=array_append(state_rows,coalesce(result->'previousStates','[]'::jsonb));object_rows:=array_append(object_rows,own);$t$],
+ [$t$ END LOOP;
+ IF gridex_received_sources.require_prodat_application$t$,$t$ END LOOP;
+ partition:=to_jsonb(partition_rows);source_objects:=to_jsonb(object_rows);
+ SELECT coalesce(jsonb_agg(own_row ORDER BY n,k),'[]') INTO periods FROM unnest(period_rows)WITH ORDINALITY r(own_rows,n) CROSS JOIN LATERAL jsonb_array_elements(own_rows)WITH ORDINALITY v(own_row,k);
+ SELECT coalesce(jsonb_agg(own_row ORDER BY n,k),'[]') INTO previous_states FROM unnest(state_rows)WITH ORDINALITY r(own_rows,n) CROSS JOIN LATERAL jsonb_array_elements(own_rows)WITH ORDINALITY v(own_row,k);
+ IF public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'metering.write') IS NOT TRUE THEN RAISE EXCEPTION 'supply_execution_actor_unqualified' USING ERRCODE='42501';END IF;
+ IF gridex_received_sources.require_prodat_application$t$]]);
+-- The checks of the answer against the original are also functions of texts alone.
+SELECT pg_temp.variant_v1('gridex_received_sources.validate_prodat_responses_v1(text,jsonb,jsonb)'::regprocedure,ARRAY[
+ [$t$tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(raw);$t$,$t$tokens jsonb;$t$],
+ [$t$BEGIN
+ IF tokens IS NULL$t$,$t$BEGIN
+ IF octet_length(raw)>=32768 THEN DECLARE known jsonb:=gridex_utilts_binding.prepared_reading_v1('gridex_received_sources.validate_prodat_responses_v1',gridex_utilts_binding.readings_key_v1(raw,facts::text,facet::text));BEGIN IF known IS NOT NULL THEN RETURN nullif(known,'null'::jsonb)::boolean;END IF;END;END IF;
+ tokens:=gridex_utilts_binding.wire_tokens_v1(raw);
+ IF tokens IS NULL$t$]]);
+SELECT pg_temp.variant_v1('gridex_ediel_ack_guide.prodat_wire_responses_v1(text,jsonb)'::regprocedure,ARRAY[
+ [$t$tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(raw);a jsonb:=gridex_ack_authority.wire_v1(raw);$t$,$t$tokens jsonb;a jsonb;$t$],
+ [$t$BEGIN
+ IF a IS NULL$t$,$t$BEGIN
+ IF octet_length(raw)>=32768 THEN DECLARE known jsonb:=gridex_utilts_binding.prepared_reading_v1('gridex_ediel_ack_guide.prodat_wire_responses_v1',gridex_utilts_binding.readings_key_v1(raw,gridex_ediel_ack_guide.object_names_v1(objects)));BEGIN IF known IS NOT NULL THEN RETURN nullif(known,'null'::jsonb);END IF;END;END IF;
+ tokens:=gridex_utilts_binding.wire_tokens_v1(raw);a:=gridex_ack_authority.wire_v1(raw);
+ IF a IS NULL$t$]]);
+SELECT pg_temp.variant_v1('gridex_ediel_ack_guide.prodat_outcomes_v2(text,text,jsonb)'::regprocedure,ARRAY[
+ [$t$a jsonb:=gridex_ack_authority.wire_v1(raw);s jsonb:=gridex_ack_authority.wire_v1(source_raw);tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(raw);$t$,$t$a jsonb;s jsonb;tokens jsonb;$t$],
+ [$t$BEGIN
+ IF a IS NULL$t$,$t$BEGIN
+ IF octet_length(source_raw)>=32768 THEN DECLARE known jsonb:=gridex_utilts_binding.prepared_reading_v1('gridex_ediel_ack_guide.prodat_outcomes_v2',gridex_utilts_binding.readings_key_v1(raw,source_raw,gridex_ediel_ack_guide.object_names_v1(p_objects)));BEGIN IF known IS NOT NULL THEN RETURN nullif(known,'null'::jsonb);END IF;END;END IF;
+ a:=gridex_ack_authority.wire_v1(raw);s:=gridex_ack_authority.wire_v1(source_raw);tokens:=gridex_utilts_binding.wire_tokens_v1(raw);
+ IF a IS NULL$t$]]);
+SELECT pg_temp.variant_v1('gridex_ediel_ack_guide.validate_prodat_planned_v1(text,text,jsonb,jsonb)'::regprocedure,ARRAY[
+ [$t$tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(p_raw);original jsonb:=gridex_utilts_binding.wire_tokens_v1(p_source_raw);a jsonb:=gridex_ack_authority.wire_v1(p_raw);s jsonb:=gridex_ack_authority.wire_v1(p_source_raw);$t$,$t$tokens jsonb;original jsonb;a jsonb;s jsonb;$t$],
+ [$t$BEGIN
+ IF tokens IS NULL$t$,$t$BEGIN
+ IF octet_length(p_source_raw)>=32768 THEN DECLARE known jsonb:=gridex_utilts_binding.prepared_reading_v1('gridex_ediel_ack_guide.validate_prodat_planned_v1',gridex_utilts_binding.readings_key_v1(p_raw,p_source_raw,p_projection::text,gridex_ediel_ack_guide.object_names_v1(p_source_objects)));BEGIN IF known IS NOT NULL THEN RETURN nullif(known,'null'::jsonb)::boolean;END IF;END;END IF;
+ tokens:=gridex_utilts_binding.wire_tokens_v1(p_raw);original:=gridex_utilts_binding.wire_tokens_v1(p_source_raw);a:=gridex_ack_authority.wire_v1(p_raw);s:=gridex_ack_authority.wire_v1(p_source_raw);
+ IF tokens IS NULL$t$]]);
+SELECT pg_temp.variant_v1('gridex_ediel_ack_guide.prodat_outcomes_v1(text,text)'::regprocedure,ARRAY[
+ [$t$a jsonb:=gridex_ack_authority.wire_v1(raw);s jsonb:=gridex_ack_authority.wire_v1(source_raw);tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(raw);original jsonb:=gridex_utilts_binding.wire_tokens_v1(source_raw);$t$,$t$a jsonb;s jsonb;tokens jsonb;original jsonb;$t$],
+ [$t$BEGIN
+ IF a IS NULL$t$,$t$BEGIN
+ IF octet_length(source_raw)>=32768 THEN DECLARE known jsonb:=gridex_utilts_binding.prepared_reading_v1('gridex_ediel_ack_guide.prodat_outcomes_v1',gridex_utilts_binding.readings_key_v1(raw,source_raw));BEGIN IF known IS NOT NULL THEN RETURN nullif(known,'null'::jsonb);END IF;END;END IF;
+ a:=gridex_ack_authority.wire_v1(raw);s:=gridex_ack_authority.wire_v1(source_raw);tokens:=gridex_utilts_binding.wire_tokens_v1(raw);original:=gridex_utilts_binding.wire_tokens_v1(source_raw);
+ IF a IS NULL$t$]]);
+SELECT pg_temp.variant_v1('gridex_ediel_ack_guide.bound_prodat_response_before_domain_effects_v1(public.ediel_messages,public.ediel_messages)'::regprocedure,ARRAY[
+ [$t$ IF b.source_message_id IS DISTINCT FROM s.id$t$,$t$ facet:=b.facet_text::jsonb;
+ IF b.source_message_id IS DISTINCT FROM s.id$t$],
+ [$t$OR b.facet_text::jsonb->>'sourcePayloadHash'$t$,$t$OR facet->>'sourcePayloadHash'$t$],
+ [$t$ RETURN b.facet_text::jsonb;$t$,$t$ RETURN facet;$t$]]);
+SELECT pg_temp.variant_v1('public.ediel_require_prodat_bilateral_positive_source_v1(uuid,uuid)'::regprocedure,ARRAY[
+ [$t$first_lines jsonb;$t$,$t$first_lines jsonb;wire_by jsonb;$t$],
+ [$t$ FOR guide IN SELECT o FROM jsonb_array_elements(facet.facts_text::jsonb->'objects') o WHERE$t$,$t$ SELECT coalesce(jsonb_object_agg(k,own_objects),'{}') INTO wire_by FROM(SELECT jsonb_build_array(o->>'point',o->>'identityAgency',o->>'li')::text k,jsonb_agg(o ORDER BY n) own_objects FROM jsonb_array_elements(wire->'objects')WITH ORDINALITY v(o,n) GROUP BY 1)own_object;
+ FOR guide IN SELECT o FROM jsonb_array_elements(facet.facts_text::jsonb->'objects') o WHERE$t$],
+ [$t$SELECT o INTO own FROM jsonb_array_elements(wire->'objects') o WHERE$t$,$t$SELECT o INTO own FROM jsonb_array_elements(coalesce(wire_by->(jsonb_build_array(guide->>'objectId',guide->>'identityAgency',guide->>'lineItemReference')::text),'[]')) o WHERE$t$]]);
+-- The readers that lock the same tables.
+SELECT pg_temp.variant_v1('gridex_ediel_ack_replay.read_v1(uuid,text,uuid,uuid,text,text,text)'::regprocedure,ARRAY[
+ [$t$ context:=gridex_ediel_duplicate_responses.read_business_original_v1($t$,$t$ PERFORM gridex_utilts_binding.prepare_message_v1(source_id);
+ context:=gridex_ediel_duplicate_responses.read_business_original_v1($t$]]);
+SELECT pg_temp.variant_v1('gridex_ediel_ack_replay.read_scope_v2(uuid,text,uuid,text,uuid,text,text)'::regprocedure,ARRAY[
+ [$t$any_overlap boolean:=false;BEGIN
+$t$,$t$any_overlap boolean:=false;BEGIN
+ PERFORM gridex_utilts_binding.prepare_message_v1(source_id);PERFORM gridex_utilts_binding.prepare_readings_v1(wanted_raw);
+$t$]]);
+SELECT pg_temp.variant_v1('public.gridex_read_outbound_acks_for_source_v2(uuid,text,uuid,text)'::regprocedure,ARRAY[
+ [$t$require_service_v1();PERFORM gridex_ediel_ack_replay$t$,$t$require_service_v1();PERFORM gridex_utilts_binding.prepare_message_v1(p_source_message_id);PERFORM gridex_ediel_ack_replay$t$]]);
+SELECT pg_temp.variant_v1('public.ediel_read_prodat_bilateral_source_capability_v1(uuid,uuid)'::regprocedure,ARRAY[
+ [$t$BEGIN
+ PERFORM gridex_regulated_supply.lock_graph_v1();$t$,$t$BEGIN
+ PERFORM gridex_utilts_binding.prepare_message_v1(p_source_message_id,true);PERFORM gridex_regulated_supply.lock_graph_v1();$t$]]);
+SELECT pg_temp.variant_v1('gridex_received_sources.append_prodat_validation_v6(uuid,text,uuid,text,text,text,text,text,text,text)'::regprocedure,ARRAY[
+ [$t$BEGIN
+ -- Current actual$t$,$t$BEGIN
+ PERFORM gridex_utilts_binding.prepare_message_v1(p_source_message_id);
+ IF octet_length(p_response_facts_text)<=8388608 THEN BEGIN
+  PERFORM gridex_utilts_binding.remember_reading_v1('gridex_received_sources.validate_prodat_responses_v1',gridex_utilts_binding.readings_key_v1(raw,(p_facts_text::jsonb)::text,(p_response_facts_text::jsonb)::text),
+   to_jsonb(gridex_received_sources.validate_prodat_responses_v1(raw,p_facts_text::jsonb,p_response_facts_text::jsonb))) FROM(SELECT raw_payload raw FROM public.ediel_messages WHERE id=p_source_message_id)own WHERE octet_length(raw)>=32768;
+ EXCEPTION WHEN OTHERS THEN NULL;END;END IF;
+ -- Current actual$t$]]);
+-- A short reference narrows the search as well as a long one: a message that does not contain it cannot be its original.
+SELECT pg_temp.variant_v1('gridex_ediel_technical_ack.retained_source_v1(public.ediel_messages,boolean)'::regprocedure,ARRAY[
+ [$t$!~ '^[A-Za-z0-9]{8,14}$'$t$,$t$!~ '^[A-Za-z0-9]{1,14}$'$t$]]);
+DROP FUNCTION pg_temp.variant_v1(regprocedure,text[]);
 
 -- A message with hundreds of installations needs more than the ordinary limit of eight seconds. Only these calls get a longer one.
 DO $$
