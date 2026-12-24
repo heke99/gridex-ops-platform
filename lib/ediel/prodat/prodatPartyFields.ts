@@ -147,11 +147,13 @@ export function readProdatParty(role: ProdatPartyQualifier, segments: readonly S
   const named = role === 'UD' || role === 'IV'
   const addressable = named || role === 'IT'
   const nameLines = named ? component(4).slice(0, 2).map(value => value.trim()) : []
+  // NY.41. Bara det sammanfogade namnet påverkas. Behåll radpositionerna för fältprövning.
+  const name = nameLines[0]?.length === 34 && nameLines[1] ? nameLines.join(' ') : prodatPartyText(nameLines)
   const addressLines = addressable ? component(5).slice(0, 3).map(value => value.trim()) : []
   return {
     identityValid: Boolean(state?.value && !state.malformed && !state.tooLong),
     id: identity[0]?.trim() || null, idQualifier: identity[1]?.trim() || null, agency: identity[2]?.trim() || null,
-    name: nameLines[0] ? prodatPartyText(nameLines) : null, nameLines,
+    name: nameLines[0] ? name : null, nameLines,
     address: addressable ? prodatPartyText(addressLines) : null, addressLines,
     city: addressable ? flat(6) : null, postalCode: addressable ? flat(8) : null,
     country: role === 'Z02' ? null : flat(9), raw: row?.raw ?? null,

@@ -1,3 +1,5 @@
+import { invoiceeNameLines } from '../prodat/partyNameLines'
+import { declaredAddress } from '../prodat/addressSlots'
 // Uppgifter ur kundens signerade avtal som en handläggare registrerar och en annan person
 // godkänner, i stället för utgivarens signerade källa (R44.5.6 PB.03). Paketet binder
 // uppgifterna till avtalets PDF. Databasen prövar paketet, avtalet och granskningen igen.
@@ -11,7 +13,7 @@ export const REQUESTED_METHODS = { Z04: 'Kvartsmätning', Z03: 'Nätägaren avg�
 
 /** Databasens skäl att inte ta emot en uppgift, och vad handläggaren gör åt det. */
 export const REGISTERED_CONTRACT_ERRORS: Record<string, string> = {
-  registered_contract_input_invalid: 'Kontrollera uppgifterna. Alla fält är obligatoriska och ska stämma med avtalet.',
+  registered_contract_input_invalid: 'Kontrollera uppgifterna. Fyll i obligatoriska fält och kontrollera att uppgifterna stämmer med avtalet.',
   contract_intake_current_company_network_source_required: 'Nätägaren är inte styrkt för anläggningens nätområde. Registrera och godkänn balansansvarig för nätområdet först.',
   contract_intake_actual_immutable_original_bytes_required: 'Filen är inte samma PDF som det arkiverade signerade avtalet.',
   contract_intake_actual_signed_contract_tuple_required: 'Avtalet är inte signerat för samma kund, anläggning och mätpunkt.',
@@ -64,7 +66,8 @@ const inputSchema = z.discriminatedUnion('kind', [
   z.object({ ...common, kind: z.literal('contract_requested_method'), requestedMethod: z.enum(['Z03', 'Z04']) }).strict(),
   z.object({
     ...common, kind: z.literal('masterdata_declaration'), identityType: z.enum(['person', 'organization']), identity: text(20),
-    name: text(70), street: text(35), postalCode: text(9), city: text(35), country: z.string().trim().regex(/^[A-Z]{2}$/), validFrom: day,
+    name: text(70), firstName: z.string().trim().max(35).optional(),
+    street: z.string().trim().max(35), box: z.string().trim().max(35).optional(), careOf: z.string().trim().max(35).optional(), postalCode: text(9), city: text(35), country: z.string().trim().regex(/^[A-Z]{2}$/), validFrom: day,
   }).strict(),
 ])
 export type RegisteredContractSourceInput = z.input<typeof inputSchema>
@@ -81,13 +84,18 @@ export async function registerContractSource(raw: RegisteredContractSourceInput)
   const parsed = inputSchema.safeParse(raw)
   if (!parsed.success) throw new RegisteredContractError('registered_contract_input_invalid')
   const input = parsed.data
+  const streetParts = input.kind === 'masterdata_declaration' ? declaredAddress(input.street, input.box, input.careOf) : []
+  const nameParts = input.kind === 'masterdata_declaration' ? invoiceeNameLines(input.name, input.identityType === 'organization') : []
+  if (!streetParts || !nameParts || (input.kind === 'masterdata_declaration' && input.identityType === 'organization' && input.firstName)) {
+    throw new RegisteredContractError('registered_contract_input_invalid')
+  }
   const claims = input.kind === 'contract_requested_method'
     ? { previousDeclarationId: replacedDeclaration(await listContractOriginalSources(input.contractId), input.environment), requestedMethod: input.requestedMethod }
     : {
       customerIdentity: { id: input.identity, qualifier: input.identityType === 'organization' ? 'SE1' : 'SE2', agency: '260' },
       endUserMasterdata: {
-        nameParts: input.name.length <= 35 ? [input.name] : [input.name.slice(0, 35), input.name.slice(35)],
-        streetParts: [input.street], postalCode: input.postalCode, city: input.city, country: input.country,
+        nameParts: input.firstName ? [input.name, input.firstName] : nameParts,
+        streetParts, postalCode: input.postalCode, city: input.city, country: input.country,
       },
       validFrom: `${input.validFrom}T00:00:00+01:00`, validTo: null,
     }

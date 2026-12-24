@@ -195,3 +195,21 @@ describe('referensen till avtalet i fält 261', () => {
     await expect(reference()).rejects.toThrow('contract_agreement_reference_scope_mismatch')
   })
 })
+
+it.each([['Box 22', ['', 'Box 22']], ['c/o Test', ['', '', 'c/o Test']]])('behåller tomma rader före %s i både underlag och fakturamottagare', async (value, expected) => {
+  io.contracts = [contract({ ...own, billing_street: value })]
+  for (const siteValue of [site, undefined]) {
+    const result = await read({ site: siteValue })
+    expect(result.invoicee?.addressLines).toEqual(expected)
+    expect(result.fact.invoicee.address.lines).toEqual([...expected, ...Array(3 - expected.length).fill('')])
+  }
+})
+
+it('NY.41 väljer enbart avtalets egna rader för två uppdragsbolag och egen handel', async () => {
+  const suppliers = ['40001', '40002', '21660']
+  io.contracts = suppliers.map((supplier, index) => contract({
+    ...own, company_id: supplier, billing_street: 'Box ' + (index + 1),
+  }))
+  const results = await Promise.all(suppliers.map(companyId => read({companyId})))
+  expect(results.map(result => result.invoicee?.addressLines)).toEqual([['','Box 1'],['','Box 2'],['','Box 3']])
+})
