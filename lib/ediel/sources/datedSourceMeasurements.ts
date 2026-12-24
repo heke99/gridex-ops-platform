@@ -1,3 +1,4 @@
+import {PRODAT_MAX_FACT_BYTES} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {supabaseService} from '@/lib/supabase/service'
 import {SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS} from '@/lib/ediel/core/serverBoundedRpcDeadline'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
@@ -27,7 +28,7 @@ export async function readDatedSourceMeasurements(input:{companyId:string;enviro
   const key=`${facet.sourceMessageId}/${facet.canonicalAssessmentId}`
   if(seen.has(key))throw new Error('dated_structure_field_facet_ambiguous');seen.add(key)
   if(facet.fieldsText===null&&facet.fieldsHash===null)continue
-  if(typeof facet.fieldsText!=='string'||Buffer.byteLength(facet.fieldsText,'utf8')>262144||facet.fieldsHash!==evidenceHash(facet.fieldsText))throw new Error('dated_structure_field_facet_hash_invalid')
+  if(typeof facet.fieldsText!=='string'||Buffer.byteLength(facet.fieldsText,'utf8')>PRODAT_MAX_FACT_BYTES||facet.fieldsHash!==evidenceHash(facet.fieldsText))throw new Error('dated_structure_field_facet_hash_invalid')
   const ignored=bindReceivedProdatIgnoredFields(JSON.parse(facet.fieldsText),source.rawPayload)
   if(!ignored)throw new Error('dated_structure_field_facet_physical_scope_invalid')
   for(const version of readset.versions.filter(item=>item.sourceMessageId===source.sourceMessageId)){

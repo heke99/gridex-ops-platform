@@ -1,3 +1,4 @@
+import {PRODAT_MAX_BYTES} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {isDeepStrictEqual} from 'node:util'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {getEdielMessageById} from '@/lib/ediel/db'
@@ -28,7 +29,7 @@ function sourceIdentity(source:EdielMessageRow):string|null {
   if(!isEvidenceUuid(source.id)||!isEvidenceUuid(source.company_id)||!isEvidenceUuid(source.inbound_email_message_id)
     ||!['test','production'].includes(source.environment)||source.direction!=='inbound'
     ||source.message_standard!=='edifact'||source.message_family!=='PRODAT'||source.message_code!=='Z04'
-    ||typeof source.raw_payload!=='string'||Buffer.byteLength(source.raw_payload,'utf8')>262144
+    ||typeof source.raw_payload!=='string'||Buffer.byteLength(source.raw_payload,'utf8')>PRODAT_MAX_BYTES
     ||!isEvidenceRecord(source.execution_context_snapshot))return null
   const born=source.execution_context_snapshot.receivedProdatContext
   const received=parseSourceReceiptInstant(source.message_received_at),created=parseSourceReceiptInstant(source.created_at)

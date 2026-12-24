@@ -1,3 +1,4 @@
+import {prodatRpcDeadlineMs} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS} from '@/lib/ediel/core/serverBoundedRpcDeadline'
 import { supabaseService } from '@/lib/supabase/service'
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -52,7 +53,7 @@ export async function recordReceivedSourceValidation(input: {
       p_source_payload_hash: evidence.sourcePayloadHash, p_facts_text: evidence.factsText,
       ...(prodat?{p_source_function_facts_text:evidence.prodatSourceFunctionValidation?JSON.stringify(evidence.prodatSourceFunctionValidation):null,p_object_facts_text:evidence.prodatObjectValidation?JSON.stringify(evidence.prodatObjectValidation):null,p_application_facts_text:evidence.prodatApplicationValidation?JSON.stringify(evidence.prodatApplicationValidation):null,p_ignored_fields_text:evidence.prodatIgnoredFields?JSON.stringify(evidence.prodatIgnoredFields):null,p_response_facts_text:evidence.prodatResponseValidation?JSON.stringify(evidence.prodatResponseValidation):null}:{}),
       ...(utilts ? {p_transaction_facts_text:evidence.utiltsTransactionValidation ? JSON.stringify(evidence.utiltsTransactionValidation) : null,p_header_facts_text:evidence.utiltsHeaderValidation ? JSON.stringify(evidence.utiltsHeaderValidation) : null,p_functional_facts_text:evidence.utiltsFunctionalValidation ? JSON.stringify(evidence.utiltsFunctionalValidation) : null} : {}),
-    }).abortSignal(AbortSignal.timeout(RECEIVED_SOURCE_VALIDATION_RPC_DEADLINE_MS))
+    }).abortSignal(AbortSignal.timeout(prodat?prodatRpcDeadlineMs(capturedOriginal.raw_payload??'',RECEIVED_SOURCE_VALIDATION_RPC_DEADLINE_MS):RECEIVED_SOURCE_VALIDATION_RPC_DEADLINE_MS))
     const factsHash = evidenceHash(evidence.factsText)
     if (error || !isEvidenceRecord(data) || data.version !== (utilts ? 4 : prodat?6:1) || data.companyId !== evidence.companyId || data.environment !== evidence.environment
       || data.sourceMessageId !== evidence.sourceMessageId || data.sourcePayloadHash !== evidence.sourcePayloadHash || data.factsHash !== factsHash

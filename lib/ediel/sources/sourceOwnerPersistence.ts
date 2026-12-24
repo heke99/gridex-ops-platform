@@ -1,3 +1,4 @@
+import {PRODAT_MAX_FACT_BYTES} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS} from '@/lib/ediel/core/serverBoundedRpcDeadline'
 import {supabaseService} from '@/lib/supabase/service'
 import {takeReceivedSourceOwnerSeed} from '@/lib/ediel/core/receivedSourceValidationLedger'
@@ -20,7 +21,7 @@ export async function persistReceivedSourceOwnerDecisions(seed:Seed, objects:Obj
   try {
     const {evidence,assessmentId:canonicalAssessmentId} = seed
     const factsText = JSON.stringify({version:1,owner:'received-source-object-decisions-v1',ruleVersion:'1',canonicalFactsHash:evidenceHash(evidence.factsText),objects})
-    if (Buffer.byteLength(factsText,'utf8') > 262144) return unconfirmed()
+    if (Buffer.byteLength(factsText,'utf8') > PRODAT_MAX_FACT_BYTES) return unconfirmed()
     const factsHash = evidenceHash(factsText)
     const {data,error} = await supabaseService.rpc('gridex_record_source_object_decisions_v1',{
       p_company_id:evidence.companyId,p_environment:evidence.environment,p_source_message_id:evidence.sourceMessageId,

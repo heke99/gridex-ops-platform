@@ -1,3 +1,4 @@
+import {rememberMessageReading} from './prodatLargeMessage'
 import {prodatComponentEvidence,type ProdatFailureEvidence} from './prodatFailureEvidence'
 import { segmentComposite, segmentElementCount, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import { parseUna, type EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
@@ -8,6 +9,10 @@ export type ProdatRegisterFieldState = { present: boolean; value: string | null;
 export const prodatPositiveSequence = (value: string | null): boolean => value !== null && /^\d{1,6}$/.test(value) && Number(value) > 0
 
 export function prodatRegisterTokens(source: readonly ProdatRegisterSegment[], una = parseUna(null)): EdifactTokenizedSegment[] {
+  return source.some(segment => typeof segment === 'string') ? rememberedTokens(source, una, null) : source.slice() as EdifactTokenizedSegment[]
+}
+const rememberedTokens = rememberMessageReading((source, una, _extra: null) => readTokens(source as readonly ProdatRegisterSegment[], una))
+function readTokens(source: readonly ProdatRegisterSegment[], una: EdifactServiceStringAdvice): EdifactTokenizedSegment[] {
   return source.map((segment, index) => typeof segment !== 'string' ? segment : {
     raw: segment, index, tag: segment.split(una.dataElementSeparator)[0].trim().toUpperCase(), elements: [],
   })

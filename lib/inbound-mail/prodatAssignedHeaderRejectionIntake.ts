@@ -1,3 +1,4 @@
+import {PRODAT_MAX_BYTES} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {supabaseService} from '@/lib/supabase/service'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
@@ -16,7 +17,7 @@ export function observeAssignedProdatHeaderNegativeField(raw:unknown):AssignedPr
  return observeSingleObjectField(raw)??(hasProdatSubtypeProblem(raw)?'223':null)
 }
 function observeSingleObjectField(raw:unknown):AssignedProdatHeaderNegativeField|null {
- if(typeof raw!=='string'||Buffer.byteLength(raw,'utf8')>262144||!validateEdifactEnvelope(raw).syntaxOk)return null
+ if(typeof raw!=='string'||Buffer.byteLength(raw,'utf8')>PRODAT_MAX_BYTES||!validateEdifactEnvelope(raw).syntaxOk)return null
  try{
   const wire=tokenizeEdifact(raw),{segments,una}=wire
   const unb=segments.filter(row=>row.tag==='UNB'),unh=segments.filter(row=>row.tag==='UNH'),bgm=segments.filter(row=>row.tag==='BGM')

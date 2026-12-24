@@ -212,7 +212,7 @@ function applyProdatPolicyDecision(params: {
   let prodatSourceFunctionValidation:ReceivedProdatSourceFunctionValidation|undefined
   let prodatApplicationValidation:ProdatApplicationObjectValidation|undefined
   let prodatRegisterValidation: ProdatRegisterValidationEvidence | undefined
-  const prodatIgnoredFields: ProdatIgnoredField[] = []
+  const prodatIgnoredFields: ProdatIgnoredField[] = [], ignored = new Set<string>()
   const fieldIssues = validateCanonicalPolicyFields({
     sourceMessage:params.sourceMessage,
     receivedZ02EndUserAddressContext:params.receivedZ02EndUserAddressContext,
@@ -226,7 +226,7 @@ function applyProdatPolicyDecision(params: {
     receivedReportingContext:params.receivedReportingContext,
     onSourceFunctionObjects: evidence => {prodatSourceFunctionValidation=evidence},
     onApplicationObjects: evidence => { prodatApplicationValidation = evidence },
-    onIgnoredField: field => { if (!prodatIgnoredFields.some(existing => JSON.stringify(existing) === JSON.stringify(field))) prodatIgnoredFields.push(field) },
+    onIgnoredField: field => { const key = JSON.stringify(field); if (!ignored.has(key)) { ignored.add(key); prodatIgnoredFields.push(field) } },
     // Registrets fältregler: läget aktiv verkar redan som issues ovan; läget logg mäts här och styr inte kvittensen.
     onRegelutfall: utfall => { if (params.regelMatning) params.regelMatning.value = prodatLoggRegelMatning(utfall) },
   })

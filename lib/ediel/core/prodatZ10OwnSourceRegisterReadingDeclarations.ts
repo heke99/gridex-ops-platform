@@ -1,3 +1,4 @@
+import {PRODAT_MAX_BYTES} from '@/lib/ediel/prodat/prodatLargeMessage'
 import { isDeepStrictEqual } from 'node:util'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { getEdielMessageById } from '@/lib/ediel/db'
@@ -33,7 +34,7 @@ function captureBasis(row: EdielMessageRow): SourceBasis | null {
     || !['test', 'production'].includes(row.environment) || row.direction !== 'inbound'
     || row.message_standard !== 'edifact' || row.message_family !== 'PRODAT' || row.message_code !== 'Z10'
     || row.message_version !== 'E2SE6A' || row.application_reference !== '23-DDQ-PRODAT'
-    || typeof row.raw_payload !== 'string' || Buffer.byteLength(row.raw_payload, 'utf8') > 262144
+    || typeof row.raw_payload !== 'string' || Buffer.byteLength(row.raw_payload, 'utf8') > PRODAT_MAX_BYTES
     || !isEvidenceRecord(row.execution_context_snapshot)) return null
   const value = row.execution_context_snapshot.receivedProdatContext
   const received = parseSourceReceiptInstant(row.message_received_at)

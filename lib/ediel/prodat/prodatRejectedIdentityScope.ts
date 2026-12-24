@@ -1,6 +1,7 @@
 import {segmentComposite,segmentElementCount,segmentUntrimmedRaw} from '@/lib/ediel/core/edifactTokenizer'
 import type {EdifactServiceStringAdvice} from '@/lib/ediel/core/una'
 import {prodatRegisterGroups, type ProdatRegisterGroup} from './prodatRegisterGroups'
+import {rememberMessageReading} from './prodatLargeMessage'
 import {prodatRegisterFieldState} from './prodatRegisterFields'
 import {prodatCharacteristicValues} from './prodatCharacteristicFields'
 import {evaluateProdatTransactionReason} from './prodatTransactionReason'
@@ -28,38 +29,52 @@ const reference = (group: ProdatRegisterGroup, una: EdifactServiceStringAdvice) 
 export function isProdatRejectedIdentityScope(input: Input): boolean {
   if (input.group.itemId !== null) return false
   if (input.code === 'Z04' && isRejectedZ04HIdentityScope(input)) return true
-  const all = prodatRegisterGroups(input.rawSegments, input.una, input.code)
-  const bgms = all.tokens.filter(token => token.tag === 'BGM'), unhs = all.tokens.filter(token => token.tag === 'UNH')
-  const unb = all.tokens.find(token => token.tag === 'UNB')
-  if (unhs.length !== 1 || bgms.length !== 1
-    || unb && !prodatInboundUnhAccepted(segmentComposite(unhs[0], 2, input.una), edifactInterchangeIsoDate(segmentComposite(unb, 4, input.una)[0]))
-    || segmentComposite(bgms[0], 1, input.una)[0] !== input.code
-    || all.problems.some(problem => problem.fieldNumber === '314')) return false
-  const own = all.groups.find(group => group.lineIndex === input.group.lineIndex
-    && group.segments[0].index === input.group.segments[0]?.index && group.segments[0].raw === input.group.segments[0]?.raw)
-  if (!own || own.messageIndex !== 0 || own.itemId !== null || own.identityAgency !== input.group.identityAgency
+  const message = messageWithoutIdentity(input.rawSegments, input.una, input.code)
+  const own = message.groups[input.group.lineIndex]
+  if (!message.references || !own || own.segments[0].index !== input.group.segments[0]?.index || own.segments[0].raw !== input.group.segments[0]?.raw) return false
+  if (own.messageIndex !== 0 || own.itemId !== null || own.identityAgency !== input.group.identityAgency
     || own.lineNumber !== input.group.lineNumber || own.registerCount !== 1 || own.registerPosition !== 1) return false
   const state = prodatRegisterFieldState('209', own.segments, input.una)
   if (!state || state.value !== null || state.present && !state.malformed) return false
-  // Only the first register of an installation carries the subtype.
-  const owners = all.groups.filter(group => group.registerPosition === 1)
-  const reasons = prodatCharacteristicValues('223', all.tokens, input.una), rule = findProdatSubtypeRule(reasons[0], input.code)
-  if (reasons.length !== owners.length || rule?.transactionReasonCode !== reasons[0]
-    || prodatIdentityOmissionCases().some(entry => entry.messageCode === input.code && entry.transactionReason === reasons[0])
-    || reasons.some(reason => reason !== reasons[0])
-    || evaluateProdatTransactionReason({rawSegments: input.rawSegments, una: input.una, code: input.code}).issues.length
-    || input.code !== 'Z05' && !isPlainOriginal(input, all.tokens, own, unb)) return false
+  if (input.code !== 'Z05' && !isPlainOriginal(own, input.una)) return false
   const li = reference(own, input.una)
-  return li !== null && owners.filter(group => reference(group, input.una) === li).length === 1
+  return li !== null && message.references.get(li) === 1
 }
 
-/** The application of the code, no foreign value in the installation's place, and field 223 written exactly as the guide
- * writes it. An original that differs there is held for a person. */
-function isPlainOriginal(input: Input, tokens: ReturnType<typeof prodatRegisterGroups>['tokens'], own: ProdatRegisterGroup, unb: (typeof tokens)[number] | undefined): boolean {
-  const {una} = input, element = una.dataElementSeparator, item = segmentComposite(own.segments[0], 3, una)
-  const application = canonicalProdatApplicationReferenceForProcessGroup(input.code === 'Z14' || input.code === 'Z15' ? 'metering_access' : 'masterdata')
-  if (!unb || segmentComposite(unb, 7, una).join() !== application || item.length > 4 || item.slice(0, 3).some(value => value !== '')
-    || ![null, '9', '89'].includes(own.identityAgency)) return false
+/** What the whole message must fulfil, read once for all its installations: how many carry each own reference, or null. */
+const messageWithoutIdentity = rememberMessageReading((source, una, code: string) => {
+  const rawSegments = source as readonly string[], all = prodatRegisterGroups(rawSegments, una, code), {groups} = all
+  const held = {groups, references: null as ReadonlyMap<string, number> | null}
+  const bgms = all.tokens.filter(token => token.tag === 'BGM'), unhs = all.tokens.filter(token => token.tag === 'UNH')
+  const unb = all.tokens.find(token => token.tag === 'UNB')
+  if (unhs.length !== 1 || bgms.length !== 1
+    || unb && !prodatInboundUnhAccepted(segmentComposite(unhs[0], 2, una), edifactInterchangeIsoDate(segmentComposite(unb, 4, una)[0]))
+    || segmentComposite(bgms[0], 1, una)[0] !== code
+    || all.problems.some(problem => problem.fieldNumber === '314')) return held
+  // Only the first register of an installation carries the subtype.
+  const owners = groups.filter(group => group.registerPosition === 1)
+  const reasons = prodatCharacteristicValues('223', all.tokens, una), rule = findProdatSubtypeRule(reasons[0], code)
+  if (reasons.length !== owners.length || rule?.transactionReasonCode !== reasons[0]
+    || prodatIdentityOmissionCases().some(entry => entry.messageCode === code && entry.transactionReason === reasons[0])
+    || reasons.some(reason => reason !== reasons[0])
+    || evaluateProdatTransactionReason({rawSegments, una, code}).issues.length
+    || code !== 'Z05' && !isPlainMessage(code, all.tokens, una, unb)) return held
+  const references = new Map<string, number>()
+  for (const li of owners.map(group => reference(group, una))) if (li !== null) references.set(li, (references.get(li) ?? 0) + 1)
+  return {groups, references}
+})
+
+/** No foreign value in the installation's place. An original that differs there is held for a person. */
+function isPlainOriginal(own: ProdatRegisterGroup, una: EdifactServiceStringAdvice): boolean {
+  const item = segmentComposite(own.segments[0], 3, una)
+  return item.length <= 4 && !item.slice(0, 3).some(value => value !== '') && [null, '9', '89'].includes(own.identityAgency)
+}
+
+/** The application of the code, and field 223 written exactly as the guide writes it. */
+function isPlainMessage(code: string, tokens: ReturnType<typeof prodatRegisterGroups>['tokens'], una: EdifactServiceStringAdvice, unb: (typeof tokens)[number] | undefined): boolean {
+  const element = una.dataElementSeparator
+  const application = canonicalProdatApplicationReferenceForProcessGroup(code === 'Z14' || code === 'Z15' ? 'metering_access' : 'masterdata')
+  if (!unb || segmentComposite(unb, 7, una).join() !== application) return false
   return tokens.every((token, index) => {
     if (token.tag !== 'CCI' || segmentComposite(token, 2, una)[0]?.trim().toUpperCase() !== 'Z13') return true
     const value = tokens[index + 1], parts = value ? segmentComposite(value, 1, una) : []
@@ -73,7 +88,7 @@ function isPlainOriginal(input: Input, tokens: ReturnType<typeof prodatRegisterG
  */
 export function hasProdatRejectedIdentityDiagnostic(input: Input, diagnostic: ProdatDiagnostic | undefined): boolean {
   if (!validProdatWireDiagnostic(diagnostic) || diagnostic.kind !== 'field' || diagnostic.fieldNumber !== '209'
-    || diagnostic.occurrence.scope === 'header' || !isProdatRejectedIdentityScope(input)) return false
+    || diagnostic.occurrence.scope === 'header' || diagnostic.occurrence.lineIndex !== input.group.lineIndex || !isProdatRejectedIdentityScope(input)) return false
   const state = prodatRegisterFieldState('209', input.group.segments, input.una)!
   if (diagnostic.errorKind !== (state.malformed ? 'invalid' : 'missing')
     || diagnostic.errorKind === 'invalid' && JSON.stringify(diagnostic.failureEvidence) !== JSON.stringify(state.failureEvidence)) return false

@@ -1,3 +1,4 @@
+import {PRODAT_MAX_BYTES} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {evidenceHash,isEvidenceRecord,isEvidenceUuid,type ReceivedSourceScope} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import {parseSourceReceiptInstant as instant} from '@/lib/ediel/utilts/receivedSourceInventory'
 import {inspectStructuralReadset,type StructuralReadset} from './structuralSourceReadset'
@@ -85,7 +86,7 @@ export function inspectCombinedCorrectionReadset(expected:ReceivedSourceScope,su
     const outboundIds=new Set<string>()
     for(const row of body.outbound.originals){
       if(!isEvidenceRecord(row)||!isEvidenceUuid(row.messageId)||outboundIds.has(row.messageId)
-        ||typeof row.rawPayload!=='string'||Buffer.byteLength(row.rawPayload)>262144
+        ||typeof row.rawPayload!=='string'||Buffer.byteLength(row.rawPayload)>PRODAT_MAX_BYTES
         ||typeof row.payloadHash!=='string'||row.payloadHash!==evidenceHash(row.rawPayload)
         ||typeof row.instrumented!=='boolean'||!isEvidenceRecord(row.scope)
         ||!Array.isArray(row.attempts)||!Array.isArray(row.events))return null

@@ -1,3 +1,4 @@
+import {PRODAT_MAX_INSTALLATIONS} from '@/lib/ediel/prodat/prodatLargeMessage'
 import { supplierReceiverForPersistence } from './registeredReceiverEvidence'
 import {qualifyReceivedProdatApplicationObject} from '@/lib/ediel/prodat/prodatApplicationObjectValidation'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
@@ -130,7 +131,7 @@ export async function reviewReceivedStructuralSource(input:{companyId:string;env
     if(!seed||!original.raw_payload)return unconfirmed()
     const canonical=JSON.parse(seed.evidence.factsText) as Record<string,unknown>
     const register=bindReceivedRegisterValidation(canonical.registerValidation,original.raw_payload)
-    if(!register?.objects.length||register.objects.length>16)return unconfirmed()
+    if(!register?.objects.length||register.objects.length>PRODAT_MAX_INSTALLATIONS)return unconfirmed()
     const cutoffAt=new Date().toISOString()
     const {data:snapshot,error:snapshotError}=await supabaseService.rpc('gridex_source_object_snapshot_v1',{
       p_company_id:input.companyId,p_environment:input.environment,p_cutoff:cutoffAt,

@@ -1,3 +1,4 @@
+import {PRODAT_MAX_BYTES} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {createAssignedProdatHeaderNegativeSource,observeAssignedProdatHeaderNegativeField} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
 import { classifyCanonicalInboundAck } from '@/lib/ediel/ack/inboundAckOutcome'
 import { buildInboundCanonicalIdentity, findInboundDuplicateByCanonicalIdentity } from '@/lib/ediel/core/dedupe'
@@ -39,7 +40,7 @@ import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInve
 export function observeUtiltsMissingBgmSyntaxNegative(parsed: Pick<ParsedEdifactEnvelope, 'messageFamily' | 'messageCode' | 'rawPayload'>): boolean {
   const raw = parsed.rawPayload
   if (parsed.messageFamily !== 'UTILTS' || parsedMessageCode(parsed as ParsedEdifactEnvelope) !== 'UTILTS_UNKNOWN') return false
-  if (typeof raw !== 'string' || Buffer.byteLength(raw, 'utf8') > 262144) return false
+  if (typeof raw !== 'string' || Buffer.byteLength(raw, 'utf8') > PRODAT_MAX_BYTES) return false
   try {
     const { segments, una } = tokenizeEdifact(raw)
     const count = (tag: string) => segments.filter(row => row.tag === tag).length
