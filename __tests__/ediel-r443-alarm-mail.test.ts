@@ -57,6 +57,7 @@ beforeAll(async () => {
   for (const file of ['20261223310000_ediel_response_risk_notice', '20261223330000_ediel_certificate_renewal_cases', '20261223600000_ops_alarm_mail']) {
     await applyForwardMigration(io.db, file)
   }
+  await applyForwardMigration(io.db, '20270120541400_supply_reception_alarm')
   // Reference data that migrations insert and the schema export leaves out.
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name) values ('customer_operation_tasks');
     insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body', 'facts', 'fixture')`)
@@ -247,3 +248,27 @@ describe('larm via e-post', () => {
     expect(await rows(`select has_table_privilege('authenticated','ops_alarm_mail_settings','select') a, has_table_privilege('service_role','ops_alarm_mails','insert') b`)).toEqual([{ a: false, b: false }])
   })
 })
+
+// r4456: NY.19, NY.35, NY.60, SV.08
+it('larmar om öppna mottagningsuppgifter i rätt bolag utan kunduppgifter',async()=>{
+  for (const [n,co] of [COMPANY,OTHER,PLATFORM].entries()) {
+    const message = id(900+n)
+    await seed(`insert into ediel_messages(id,company_id,direction,message_family,message_code,environment)
+      values ('${message}','${co}','inbound','PRODAT','Z04','production');
+      insert into customer_operation_tasks(id,company_id,task_type,status,priority,title,due_at,metadata)
+      values ('${id(800+n)}','${co}','ediel_supply_reception','open','critical','${CUSTOMER}','2026-11-18T10:34:00Z',
+       '{"createdBy":"ediel_supply_reception","lastResortTaskKey":"notice:${message}","lastResortMessageId":"${message}"}')`)
+  }
+  const queue = () => rows<{company_id:string;link_path:string}>(`select company_id,link_path from gridex_ops_alarm_mail_queue_sources_v1()
+    where kind='ediel_supply_reception' order by company_id`)
+  expect(await queue()).toEqual([COMPANY,OTHER,PLATFORM].map((company_id,n)=>({company_id,link_path:'/admin/messages/'+id(900+n)}))
+    .sort((a,b)=>a.company_id.localeCompare(b.company_id)))
+  await seed(`update customer_operation_tasks set status='done' where company_id='${OTHER}';
+    update customer_operation_tasks set status='cancelled' where company_id='${PLATFORM}'`)
+  await tick()
+  await tick()
+  expect(mails()).toHaveLength(1)
+  expect(mails()[0].text).toContain('/admin/messages/'+id(900))
+  expect(mails()[0].text).toContain('anvisning eller mottagning av el')
+  expect(mails()[0].text).not.toContain(CUSTOMER)
+},60000)
