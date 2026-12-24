@@ -641,6 +641,7 @@ describe('Website operations: mounted routes against published contracts', () =>
     addApplication(); io.rows.gridex_supplier_switch_business_events_v = [
       { company_id: COMPANY, switch_request_id: SWITCH, include_all_business_history: true, event_type: 'requested', event_status: 'accepted', message: 'Synthetic request accepted', created_at: NOW },
       { company_id: COMPANY, switch_request_id: SWITCH, include_all_business_history: false, event_type: 'shadow', created_at: NOW },
+      { company_id: COMPANY, switch_request_id: SWITCH, include_all_business_history: true, event_type: 'z03_invoicee_selected', event_status: 'success', message: 'Internal invoicee choice', created_at: NOW },
       { company_id: FOREIGN, switch_request_id: SWITCH, include_all_business_history: true, event_type: 'foreign', created_at: NOW },
     ]
     const path = '/api/v1/website/switch-status'
