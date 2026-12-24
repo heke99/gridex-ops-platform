@@ -178,6 +178,7 @@ function receivedZ02AddressIssues(input: {
  */
 export function validateCanonicalPolicyFields(input: {
   sourceMessage?:EdielMessageRow
+  receivedZ04DReferenceIssues?: readonly EdielRulebookIssue[]
   receivedZ02EndUserAddressContext?:ReceivedZ02EndUserAddressContext
   onIgnoredField?: (field: ProdatIgnoredField) => void
   onRegisterValidation?: (evidence: ProdatRegisterValidationEvidence) => void
@@ -379,6 +380,8 @@ export function validateCanonicalPolicyFields(input: {
   issues.push(...registerIssues)
   if(input.policy.direction==='inbound'&&input.policy.code==='Z04'&&input.policy.subtype==='H')
     issues.push(...validateReceivedZ04HAddressPresence({policy:input.policy,rawPayload:input.rawPayload,rawSegments:input.rawSegments??[],una:input.una}))
+  if(input.policy.direction==='inbound'&&input.policy.code==='Z04'&&input.policy.subtype==='D')
+    issues.push(...input.receivedZ04DReferenceIssues??[])
   issues.push(...receivedZ02AddressIssues(input))
   if(input.policy.direction==='outbound' && rules.some(rule=>rule.fieldNumber==='229')) issues.push(...validateProdatEndUserAddress({code:input.policy.code,rawSegments:input.rawSegments??[],una:input.una,facts:input.policy.prodatDependentFacts}))
 

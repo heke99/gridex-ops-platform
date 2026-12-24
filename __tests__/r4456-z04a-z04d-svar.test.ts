@@ -3,6 +3,7 @@
 // Gridex egen elhandel och två uppdragsbolag. Inget sänds; försändelsen stannar i den egna utkorgen.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { pendingConsumption } from './helpers/productionReference'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { clientA, clientB, companies, gridex, noticeWire, ownPoint, ownReference, productionProduct, receive, smtpEnvironment, startSupplyReceptionStack, type Company, type Notice } from './helpers/supplyReceptionStack'
@@ -63,7 +64,11 @@ async function counts() {
 
 beforeAll(async () => {
   for (const [key, value] of Object.entries(smtpEnvironment)) vi.stubEnv(key, value)
-  io.db = await startSupplyReceptionStack(async db => { await applyForwardMigration(db, MIGRATION) })
+  io.db = await startSupplyReceptionStack(async db => {
+    await applyForwardMigration(db, MIGRATION)
+    await applyForwardMigration(db, '20270120330000_ediel_match_production_reference')
+  })
+  for (const c of companies) await pendingConsumption(io.db, c, '735123456789012352')
 }, 300_000)
 afterEach(() => { io.replies = {} })
 afterAll(async () => { vi.unstubAllEnvs(); expect(delivery).not.toHaveBeenCalled(); await io.db?.close() })

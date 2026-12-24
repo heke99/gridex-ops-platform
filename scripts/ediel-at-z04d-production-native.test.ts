@@ -1,5 +1,5 @@
 // masterplan: AT-Z04D-SUPPLIER
-// r4456: NY.59, NY.60, NY.62
+// r4456: NY.59, NY.60, NY.62, PM.13
 // Whole code-contract evidence is recorded in
 // quality/audits/ediel-masterplan-v2/z04ad-supplier-95bc00df11da/contract-proof.json.
 // Current-head mandatory checks and external market activation remain separate.
@@ -11,6 +11,7 @@ import { createProductionReceiptNativeFixture, createConsumptionPrecondition, pr
 import { nativeSql as sql, literal } from './helpers/ediel-normal-switch-native-fixture'
 import { seedOriginalMailboxNative } from './helpers/originalMailboxNative'
 import { createInboundEdielMessage } from '@/lib/inbound-mail/inboundStatusUpdater'
+import { ensureZ04DReferenceTask } from '@/lib/ediel/prodat/receivedZ04DReferenceLookup'
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
 import { EdielExecutionFailure, classifyEdielFailure } from '@/lib/ediel/core/failureDisposition'
 import { resolveCanonicalRuntimeDecisionWithRegistry, readReceivedCanonicalProdatResponseValidation } from '@/lib/ediel/core/runtimeDecision'
@@ -272,13 +273,25 @@ it('actual D intake cannot borrow another customer and company consumption319; i
     'created',created_at,'document',message_created_at,'context',execution_context_snapshot)
     FROM public.ediel_messages WHERE id=${literal(input.sourceId)} AND company_id=${literal(f.companyId)}`)
   const originalBefore = original()
-  // The borrowed 319 leaves this source without a ground. NY.60 still requires its answer and task.
+  // PM.13: an id held only by a different company is unknown at this receiver.
   expect(await readSourceQualifiedProdatBilateralCapability(input.original)).toBeNull()
   expect(input.decision.policy).toMatchObject({ family: 'PRODAT', code: 'Z04', subtype: 'D', semantics: { direction: 'inbound' } })
   expect([input.decision.syntaxDecision, input.decision.applicationDecision, input.decision.functionalDecision])
-    .toEqual(['accepted', 'accepted', 'accepted'])
+    .toEqual(['accepted', 'rejected', 'accepted'])
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
-  const first = receivedWithoutEffects(input)
+  const first = noEffects(input)
+  const task = await ensureZ04DReferenceTask(input.original)
+  expect(task).toBeTruthy()
+  expect(await ensureZ04DReferenceTask(input.original)).toBe(task)
+  expect(sql(`SELECT count(*) FROM public.customer_operation_tasks WHERE company_id=${literal(f.companyId)}
+    AND metadata->>'edielMessageId'=${literal(input.sourceId)} AND task_type='ediel_production_reference' AND status='open'`)).toBe(1)
+  const answers = first.acks.filter(ack => ack.family === 'APERAK')
+  expect(answers).toHaveLength(1)
+  expect(answers[0]).toMatchObject({ company: f.companyId, route: f.ackRoute, profile: f.ackProfile })
+  expect(answers[0].wire).toContain('ERC+42::260')
+  expect(answers[0].wire).toContain('FTX+AAO++319::260')
+  expect(answers[0].wire).toContain(`RFF+LI:${input.reference}`)
+  expect(answers[0].wire).toContain(`RFF+Z07:${f.productionExternal}`)
   expect(graph(f, f)).toEqual(before)
   expect(graph(other)).toEqual(otherBefore)
   expect(original()).toEqual(originalBefore)
@@ -330,8 +343,7 @@ it('actual D intake cannot borrow another customer and company consumption319; i
   expect(original()).toEqual(originalBefore)
   expect(smtp.provider).toHaveBeenCalledTimes(providerCalls)
   console.info('D_FOREIGN_SOURCE_OBSERVATION', JSON.stringify({ stage: 'public_apply_and_retry_effects_and_both_graphs_preserved' }))
-  // The accepted reception grants no execution: the real source owner holds
-  // the object because its own reviewed ground is missing.
+  // The application rejection also prevents a direct execution.
   expect(applied.data).toMatchObject({ applied: false, reason: 'no_qualified_supply_objects', partition: [{ disposition: 'held' }] })
 }, 120000)
 
