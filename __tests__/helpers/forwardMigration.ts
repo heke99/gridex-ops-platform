@@ -30,6 +30,9 @@ export function isCaptured(file: string): boolean {
   if ((sha256 === '018e2573b487778f9c6509b51c76c057089f6008b1dd1e9859b40645f406e6e3' ||
        sha256 === '224edee3dc360634b15aab252eae304dde57b07752f9993aa883b6a030b9b9f9') &&
     /^20261229[0145678]00000_/.test(file)) return false
+  // Samling 11 togs före de senare BI- och områdesmigreringarna i samling 12.
+  if (sha256 === 'ed3e7dad1780a5e3ad6cd14f652824779101452a604df4da6ef06b4f20bd90bb' &&
+      /^(20270110176000|20270120222000|20270120422001)_/.test(file)) return false
   return file.slice(0, 14) <= captured.slice(0, 14)
 }
 
@@ -41,6 +44,19 @@ export async function applyForwardMigration(db: PGlite, name: string): Promise<v
   // Hjälpobjekt i sessionen finns aldrig i en fångst; filens egna rader i dem behövs inte heller.
   const temporary = new Set(statements.flatMap((statement) => /^CREATE (?:TEMP|TEMPORARY) TABLE\s+(?:IF NOT EXISTS\s+)?(?:pg_temp\.)?(\w+)/i.exec(statement)?.[1].toLowerCase() ?? []))
   for (const statement of statements) {
+    // CREATE INDEX ON utan namn. PostgreSQL väljer själv namnet, pröva tabell och hela nyckeln.
+    const unnamed = /^CREATE INDEX ON\s+([\w.]+)\s*\(([\w,\s]+)\);$/i.exec(statement)
+    if (unnamed) {
+      const expected = unnamed[2].replace(/\s+/g, '').toLowerCase()
+      const indexes = await db.query<{ definition: string }>(`
+        SELECT pg_get_indexdef(indexrelid) AS definition FROM pg_index
+        WHERE indrelid = $1::regclass AND indisvalid AND NOT indisunique AND indpred IS NULL`, [unnamed[1]])
+      if (!indexes.rows.some(({ definition }) =>
+        / USING btree \((.+)\)$/.exec(definition)?.[1].replace(/\s+/g, '').toLowerCase() === expected)) {
+        throw Error(`${file}: index på ${unnamed[1]}(${unnamed[2]}) saknas i schema.sql`)
+      }
+      continue
+    }
     const relation = /^CREATE (?:UNIQUE )?(?:TABLE|INDEX)\s+(?:IF NOT EXISTS\s+)?([\w.]+)/i.exec(statement)?.[1]
     const routine = /^CREATE (?:OR REPLACE )?FUNCTION\s+([\w.]+)/i.exec(statement)?.[1]
     if ((!relation && !routine) || (relation ?? routine)!.startsWith('pg_temp.')) continue
