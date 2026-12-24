@@ -1,0 +1,98 @@
+# Samordning av plan R44.5.6: Claude, Codex 1 och Codex 2
+
+Bara Claude ändrar den här filen. Codex läser den före varje ny del:
+`git fetch origin claude/r4456-samordning && git show FETCH_HEAD:docs/ediel/r4456-samordning.md`
+
+## Vem gör vad
+
+| Vem | Ansvar |
+|---|---|
+| Claude | Samordnar allt. Levererar samling 6–9. Granskar, slår ihop, mergar och driftsätter allt. Äger sändning, kvittenser, certifikat, spärrar, aktivering av bolag, utkorg och inkorg |
+| Codex 1 | Anslutning av bolag och Gridex som ombud, senare sistahandsleverantör |
+| Codex 2 | Fakturering och kundens elproduktion |
+
+## Regler för båda
+
+1. En del = en gren `codex/r4456-<del>`, från den bas som står i tabellen. Hämta basen på nytt när du börjar en del. Bygg klart en del innan nästa.
+2. Ingen merge, ingen PR, ingen driftsättning. Ingen kontakt med Supabase staging eller produktion. Inget sänds: inga Ediel-meddelanden, mejl eller fakturor.
+3. Repot är publikt. Regelpaketet är privat: kopiera aldrig text, filer eller filnamn därifrån. Regel-ID får nämnas. Inga riktiga kunduppgifter, adresser eller nycklar.
+4. Hitta aldrig på koder, frister eller svar. Saknas stöd: bygg inte den biten, skriv en fråga.
+5. Kontrollera först vad som redan finns i koden. Bygg bara det som saknas.
+6. Skriv provet först och se det bli rött. Varje regel har minst ett prov som går och ett som stoppas. Provet anropar koden och söker inte text i källfiler. Skriv `// r4456: <regel-ID>` överst, inte `masterplan:`.
+7. Försvaga aldrig RLS, behörighet, villkor, spärrar eller befintliga prov.
+8. Varje läsning och skrivning ska ha rätt `company_id`. Prova alltid med två uppdragsbolag och Gridex egen elhandel samtidigt. Inget får spilla över.
+9. Ändra aldrig en befintlig migrering. Helst en ny per del, med nummer ur din serie. Lägg sha256 i `scripts/migration-history-manifest.additions.json`. Migreringen ska gå att köra med `check_function_bodies = on`.
+10. Ändra inte `supabase/schema.sql`, databastyperna, schemakvittot, `.agent-memory/`, `quality/audits/` eller `coverage.json`. Claude gör det vid samlingen. Gör ingen reservation i #766, den här filen gäller i stället.
+11. Produktionen har villkor och främmande nycklar som saknas i `schema.sql`. Skapar delen meddelanden, ärenden eller uppgifter: prova även med `__tests__/helpers/r443ProductionForm.ts`.
+12. Högst cirka 30 filer per del. Blir den större: dela den och leverera första halvan.
+13. Text i gränssnittet är enkel svenska.
+
+## Så rapporterar du
+
+- Pusha när delen är klar. Sista committen börjar med `KLAR <del>:` och har rapporten i meddelandet: beteende före och efter per regel-ID, prov med antal och resultat, migrering, hur ändringen backas och vad som inte är gjort eller provat.
+- Behöver du ett svar: pusha en commit som börjar med `FRÅGA <del>:` och fortsätt med nästa del. Svaret kommer under "Svar" längst ned här.
+- Claude läser grenarna. Ändringar från granskningen skrivs under "Svar". Rätta dem före nästa del, på samma gren.
+
+## Codex 1: anslutning och ombud
+
+Migreringsnummer 20270110000000–20270119999999.
+
+| Ordning | Del | Bas | Får börja |
+|---|---|---|---|
+| 1 | **ONB-1 (plan 2.5)** Uppdrag per bolag | claude/r4456-samling-8 | Nu |
+| 2 | **ONB-2 (plan 2.32)** Enkel anslutningsguide och avslut | ONB-1 | Efter ONB-1 |
+| 3 | **ONB-3 (plan 2.7)** Kontaktprofil per bolag och mejlmall till nätföretag | ONB-2 | Efter ONB-2 |
+| 4 | **2.29** AI läser fullmakter och jämför med valt bolag. AI föreslår, en människa avgör | claude/r4456-samling-8 | Efter ONB-3. Till stor del byggd |
+| 5 | **5.1–5.4** Sistahandsleverantör, avtal på begäran, förlorat balansansvar | meddelas | Vänta på klartecken |
+
+**ONB-1.** En post per bolag med funktioner, start, slut och bevis enligt NY.53 och NY.58. Bygg vidare på relationen till ombudet som redan finns (`app/admin/ediel/ombud`, `lib/ediel/tenant/transportAgentAgreement.ts`). Skapa inget andra register. Uppdraget kan inte starta utan bevisen. Efter slutet stoppas nya affärer, men kvittenser på det som kom före slutet ska fortfarande gå ut. Skriv ett prov på det, ändra inte kvittenskoden.
+
+**ONB-2.** Bygg om `app/admin/ediel/ny-elhandlare` till en guide som en handläggare klarar utan hjälp:
+- Ett steg i taget. Det går att spara halvklart och fortsätta senare. Varje steg visar vad som saknas och vem som ska göra det.
+- Fråga bara efter det som inte redan finns i systemet.
+- Från Gridex, visas men skrivs aldrig in per bolag: certifikat, Ediel-adress och id i UNB. Bolagets eget Ediel-id anges per bolag.
+- Eget för varje bolag: balansansvarig, roller, priser och villkor, avsändardomän, kontaktuppgifter, faktureringspartner och övriga inställningar. Saknat värde visas som saknat. Det hämtas aldrig från ett annat bolag eller från Gridex.
+- **Balansansvarig** anges per bolag och nätområde, för förbrukning och produktion var för sig. Aldrig ett förval. Flera nätområden ska kunna väljas och sparas på en gång. Använd registret som finns, `lib/ediel/production/brpRegister.ts`, med dess godkännande.
+- Två vägar: nytt bolag, och bolag som byter till Gridex från ett annat ombud.
+- Dagens checklista kan aldrig bli klar. Varje punkt ska gå att uppfylla för ett ensamt bolag. Kravet på provkörning med två bolag får inte hindra ett enskilt bolag.
+- Avslut av ett uppdrag med varsel, slutdag och överlämning av öppna ärenden.
+- Bolaget ser sin egen status. Gridex handläggare ser alla uppdrag. Gridex egen elhandel når inte uppdragsbolagens kunder.
+- Guiden aktiverar aldrig något själv. Allt skapas avstängt. Sista steget länkar till `/admin/platform/go-live/<id>`, där en superadmin godkänner.
+- Bevis i prov: anslut två bolag med olika balansansvariga och inställningar, avsluta det ena, och visa att det andra och Gridex egen elhandel är oförändrade.
+
+**Läs men ändra inte:** `lib/ediel/productionReadiness*`, `lib/ediel/productionActivation.ts`, `app/admin/ediel/readiness`, `app/admin/platform/go-live`. Behöver du något därifrån: ställ en fråga.
+
+## Codex 2: fakturering och elproduktion
+
+Migreringsnummer 20270120000000–20270129999999.
+
+| Ordning | Del | Bas | Får börja |
+|---|---|---|---|
+| 1 | **F1** Månadskörningen delas per mätpunkt | claude/r4456-samling-8 | Nu |
+| 2 | **F2** Snabb inläsning av timvärden | claude/r4456-samling-8 | Nu |
+| 3 | **2.28** Socialnämndens svarsdag sparas vid frånkoppling (C04, C08). Till stor del byggd | claude/r4456-samling-8 | Nu |
+| 4 | **PROD-BAS** Slå ihop `claude/r4456-hjalp-b-produktion` (0481401d53) med samling 8 | claude/r4456-samling-8 | Nu |
+| 5 | **3.3** resten, **3.4** | PROD-BAS | Efter PROD-BAS |
+| 6 | **3.9 B** Resten av prismodell, ersättning och moms | PROD-BAS | Efter PROD-BAS |
+| 7 | **3.10** Självfaktura med egen nummerserie och rättelser | 3.9 B | Efter 3.9 B |
+| 8 | **3.11** Delad el räknas bort | 3.10 | Efter 3.10 |
+| 9 | **3.6, 3.7, 3.8** `Z09B`, `Z09D` och val av meddelande | meddelas | Vänta på klartecken |
+
+**F1.** `lib/billing/monthlyAutomation.ts` skickar bolagets alla mätpunkter i ett anrop. Databasens gräns är 8 sekunder och nås vid ungefär två timmätta kunder. Dela per mätpunkt. Körningen ska gå att starta om utan dubbletter, och är klar först när alla är sparade. Mät före och efter, även med kvartsvärden.
+
+**F2.** `observation_v1` växer kubiskt: en månads timvärden i ett E66 tar ungefär 200 sekunder. Rätta algoritmen. Resultatet ska vara exakt detsamma som i dag, visat med jämförande prov. Mät före och efter.
+
+**PROD-BAS.** Fyra filer krockar: `__tests__/admin-action-presentation-audit.test.ts`, `app/admin/operations/tasks/page.tsx`, `lib/ediel/productionReadiness.part-2.ts` och migreringsmanifestet. Behåll båda sidors beteende. Kontrollera att ingen `CREATE OR REPLACE` med lägre nummer skriver över en senare version, och prova migreringarna i båda ordningarna.
+
+**3.9–3.11.** Pengar räknas i hela ören med uttrycklig avrundning. Prismodell, momsstatus, nummerserie och avtal om självfakturering är bolagets egna uppgifter. Saknas en uppgift stoppas underlaget, inget antas. Inget betalas ut eller skickas.
+
+## Rör inte
+
+- Delarna 1.x, 2.1–2.4, 2.6, 2.8–2.27, 2.31, 2.33, 4.x och 6.x. Dem har Claude.
+- Avtalsmallarna och DEL B. De byggs i en annan session.
+- Sändning, transport, utkorg, inkorg och kvittenser. Måste du ändra där: ställ en fråga först.
+- Codex 1 ändrar inte `lib/billing`. Codex 2 ändrar inte `app/admin/ediel/ny-elhandlare` eller `app/admin/ediel/ombud`.
+
+## Svar
+
+Inga ännu.
