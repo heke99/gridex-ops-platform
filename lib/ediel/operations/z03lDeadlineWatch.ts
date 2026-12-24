@@ -8,10 +8,9 @@
 // inte styrka sin egen utgångspunkt.
 //
 // Prövningen är intern. Den skickar inget och ändrar varken bytet eller utskicket.
-import { switchTimeline } from '@/lib/ediel/rulebook/r443'
-import { getRule } from '@/lib/ediel/rules/registry'
+import { rulesForSubject, reviewRulesFor, type ReviewRules } from '@/lib/ediel/reviews/reviewRules'
 import { shiftToBusinessDay } from '@/lib/ediel/rules/calendar/sfs1930_173'
-import { recordRuleReview, reviewRpc, type RuleReviewStatus } from '@/lib/ediel/reviews/ruleReviewStore'
+import { recordRuleReview, reviewRpc, RULE_REVIEW_EDITION, type RuleReviewStatus } from '@/lib/ediel/reviews/ruleReviewStore'
 import { watchSwitchT24 } from '@/lib/ediel/operations/switchT24Watch'
 import { micros, provenReception, readZ03lEvidence, receptionFrom, type Z03lEvidence } from '@/lib/ediel/operations/z03lEvidence'
 import { addCalendarDays, stockholmDateForInstant, stockholmLocalToUtc } from '@/lib/time/stockholm'
@@ -19,8 +18,8 @@ import { addCalendarDays, stockholmDateForInstant, stockholmLocalToUtc } from '@
 export { provenReception, readZ03lEvidence, type Z03lEvidence, type Z03lReception } from '@/lib/ediel/operations/z03lEvidence'
 
 /** T05: EIFS 2025:1 11 kap. 6 §. Längden är registrets dagsperiod för samma paragraf. */
-function threeDayDeadline(receivedAt: string) {
-  const period = getRule('Z04L-FRIST').perioder.find(item => item.params.enhet === 'kalenderdagar')
+function threeDayDeadline(receivedAt: string, rules: ReviewRules) {
+  const period = rules.getRule('Z04L-FRIST').perioder.find(item => item.params.enhet === 'kalenderdagar')
   if (!period) throw new Error('t05_period_missing')
   const nominal = addCalendarDays(stockholmDateForInstant(receivedAt), Number(period.params.langd))
   const date = shiftToBusinessDay(nominal)
@@ -30,7 +29,8 @@ function threeDayDeadline(receivedAt: string) {
 
 type Finding = { rule: 'T25' | 'T05' | 'KQ7', status: RuleReviewStatus, dueAt: string | null, dueOn: string | null, outcome: Record<string, unknown> }
 
-export function reviewZ03lDeadlines(input: Z03lEvidence, checkedAt: string): Finding[] {
+export function reviewZ03lDeadlines(input: Z03lEvidence, checkedAt: string,
+  rules: (rule: Finding['rule']) => ReviewRules = () => reviewRulesFor(RULE_REVIEW_EDITION)): Finding[] {
   const sentAt = input.sentAt
   const reception = provenReception(input)
   const effects = { canSend: false, grantAccess: false }
@@ -47,7 +47,10 @@ export function reviewZ03lDeadlines(input: Z03lEvidence, checkedAt: string): Fin
   const now = micros(checkedAt)
   // Accepterad: Z04L har kommit, eller utfallet är ännu okänt. Avvisad eller återtagen Z03L har ingen T25.
   const open = answer !== undefined || (!rejected && !input.withdrawn)
-  const timeline = switchTimeline({ received: reception.at, available: contrl?.at ?? reception.at, accepted: open })
+  const anchor = { received: reception.at, available: contrl?.at ?? reception.at, accepted: open }
+  const answerRules = rules('T25'), ackRules = rules('KQ7')
+  const timeline = answerRules.switchTimeline(anchor)
+  const ackTimeline = ackRules === answerRules ? timeline : ackRules.switchTimeline(anchor)
 
   // Nätföretagets skyldighet är att skicka i tid: den uppgivna sändtiden räcker, liksom att
   // svaret faktiskt var här före fristen.
@@ -63,7 +66,7 @@ export function reviewZ03lDeadlines(input: Z03lEvidence, checkedAt: string): Fin
     const overdue = inclusive ? now > micros(limit) : now >= micros(limit)
     return overdue ? finding(rule, 'late', 'missing', false, due) : finding(rule, 'watch', 'pending', false, due)
   }
-  const t05 = threeDayDeadline(reception.at)
+  const t05 = threeDayDeadline(reception.at, rules('T05'))
 
   const ack = input.receipts.find(row => row.family === 'APERAK')
   const ackAt = ack ? receptionFrom(sentAt, ack) : null
@@ -74,9 +77,9 @@ export function reviewZ03lDeadlines(input: Z03lEvidence, checkedAt: string): Fin
   } else {
     // Rätt utgångspunkt ligger mellan vår sändning och CONTRL. Bara ett utfall som gäller
     // för hela spannet är säkert.
-    const limit = micros(timeline.KQ7)
+    const limit = micros(ackTimeline.KQ7)
     const earliest = micros(sentAt) + (limit - micros(contrl.at))
-    const due = { dueAt: timeline.KQ7, facts: { availabilityMessageId: contrl.messageId, ...(ack ? { aperakMessageId: ack.id } : {}) } }
+    const due = { dueAt: ackTimeline.KQ7, facts: { availabilityMessageId: contrl.messageId, ...(ack ? { aperakMessageId: ack.id } : {}) } }
     if (ackAt) kq7 = micros(ackAt.at) <= earliest ? finding('KQ7', 'observed', 'on_time', true, due)
       : micros(ackAt.at) > limit ? finding('KQ7', 'late', 'late', true, due) : finding('KQ7', 'observed', 'undetermined', true, due)
     else kq7 = now > limit ? finding('KQ7', 'late', 'missing', false, due) : finding('KQ7', 'watch', 'pending', false, due)
@@ -105,9 +108,10 @@ export async function watchZ03lDeadlines(input: { checkedAt?: string, limit?: nu
       const facts = await readZ03lEvidence(row.company_id, row.request_id)
       if (!facts?.environment || !facts.originalMessageId) { result.failed += 1; continue }
       const reception = provenReception(facts)
-      for (const finding of reviewZ03lDeadlines(facts, checkedAt)) {
+      const rules = await rulesForSubject(row.company_id, 'outbound_request', row.request_id)
+      for (const finding of reviewZ03lDeadlines(facts, checkedAt, rules)) {
         const saved = await recordRuleReview(row.company_id, null, {
-          environment: facts.environment, ruleId: finding.rule, subjectType: 'outbound_request', subjectKey: row.request_id,
+          evaluatedEdition: rules(finding.rule).reference, environment: facts.environment, ruleId: finding.rule, subjectType: 'outbound_request', subjectKey: row.request_id,
           meteringPointId: facts.meteringPointId, status: finding.status, dueAt: finding.dueAt, dueOn: finding.dueOn,
           inputRefs: { originalMessageId: facts.originalMessageId, sentAt: facts.sentAt, reception }, outcome: finding.outcome,
         })

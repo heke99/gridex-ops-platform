@@ -1,4 +1,4 @@
-// r4456: J01, T24, BD-03, VD01-116, VD01-119
+// r4456: 6.5, 10.3, J01, T24, BD-03, VD01-116, VD01-119
 // Tiderna för de tekniska stegen 1.13–1.19 hämtas från bytets egna meddelanden, och en person
 // larmas när 24 timmar är hotade eller har passerat. Bevakningen, registreringen och larmmejlen
 // körs mot verklig SQL (hela schemat i PGlite). Bara inloggningen och e-postleverantören är utbytta.
@@ -40,6 +40,7 @@ import { notifyCustomerForLifecycleEvent } from '@/lib/customer-notifications/no
 import { renderAlarmMail } from '@/lib/ediel/operations/alarmMail'
 import { ensureSwitchT24Process, recordSwitchT24Step } from '@/lib/ediel/operations/switchT24Evidence'
 import { readSwitchT24Timeline, reviewSwitchT24, watchSwitchT24 } from '@/lib/ediel/operations/switchT24Watch'
+import { ruleEditionReference } from '@/lib/ediel/reviews/ruleReviewStore'
 import { SWITCH_T24_REVIEW_RESULTS } from '@/lib/ediel/operations/switchT24Text'
 import { watchZ03lDeadlines } from '@/lib/ediel/operations/z03lDeadlineWatch'
 import { markCommunicationSent } from '@/lib/email/communicationLogs'
@@ -117,6 +118,7 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
   await applyForwardMigration(io.db, '20261226800000_switch_t24_from_messages')
+  await applyForwardMigration(io.db, '20270120540300_ediel_rule_review_by_edition.sql')
   // Referensrader som migreringar lägger in och som schemafångsten saknar.
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid
       where t.tgname = 'e035_process_after_write' on conflict do nothing;
@@ -713,9 +715,21 @@ describe('ett beslutat ärende', () => {
     expect(await review(74)).toMatchObject({ status: 'late', outcome: { result: 'switch_24h_late', actions: [expect.stringContaining('late:15'), expect.stringContaining('differs:15')] } })
   })
 
+  it('okänd utgåva stoppar omprövningen även om nya fakta har tillkommit', async () => {
+    await start(77); await receipt(77)
+    await watch(PASSED); await decide()
+    await seed(`update ediel_rule_reviews set rule_edition = 'R44.0:0000000000000000' where company_id = '${A}' and rule_id = 'T24'`)
+    const before = await saved()
+    await mail(77, await z04(77, '2027-01-14T11:00:00+01:00'), '2027-01-14T11:01:00+01:00')
+    await later()
+    expect(await watch('2027-01-14T12:00:00+01:00')).toMatchObject({ failed: 1, reviewed: 0 })
+    expect(await saved()).toEqual(before)
+    await expect(readSwitchT24Timeline(A, switchId(77), PASSED)).rejects.toThrow('ediel_rule_review_edition_unknown')
+  })
+
   it('byte av regelutgåva: en annan bedömning av samma fakta öppnar inget, nya fakta gör det', async () => {
     // Beslut enligt en annan utgåva, som inte bedömde något av det som prövas nu.
-    const otherEdition = () => seed(`update ediel_rule_reviews set rule_edition = 'R44.0:0000000000000000', review_hash = repeat('0', 64),
+    const otherEdition = () => seed(`update ediel_rule_reviews set rule_edition = '${ruleEditionReference('R44.5.6')}', review_hash = repeat('0', 64),
       outcome = outcome || '{"concerns":["annat"],"actions":["annat"],"alarms":[],"result":"switch_24h_not_assessable"}'`)
     for (const n of [75, 76, 77]) { await start(n); await receipt(n) }
     await z04(76, NOON); await normal(78); await register(78, { ...CHECKED, 19: '2027-01-12T13:00:00+01:00' })
@@ -733,7 +747,7 @@ describe('ett beslutat ärende', () => {
   it('byte av regelutgåva: ett hotat ärende öppnas när samma frist har passerat, men inte för att fristen räknas om', async () => {
     for (const n of [68, 69]) { await start(n); await receipt(n) }
     await watch('2027-01-13T08:30:00+01:00'); await decide()
-    await seed(`update ediel_rule_reviews set rule_edition = 'R44.0:0000000000000000', review_hash = repeat('0', 64);
+    await seed(`update ediel_rule_reviews set rule_edition = '${ruleEditionReference('R44.5.6')}', review_hash = repeat('0', 64);
       update ediel_rule_reviews set outcome = outcome || '{"limitAt":"2027-01-20T08:14:30.000Z"}' where subject_key = '${requestId(69)}'`)
     await run(PASSED)
     expect(await review(68)).toMatchObject({ status: 'late', outcome: { result: 'switch_24h_passed' } })

@@ -826,6 +826,7 @@
     "20270120440000_sharing_point_tests.sql": "72518cdcc941ed761c4e23c72eef74f8fa3773fe83861f066059a93ce1d6af1c",
     "20270120450000_producer_handlers_company_read.sql": "936181de5de8883808b1585472049d8ae048d05f5cf147c6c05015cb3a6fe784",
     "20270120493001_sharing_reassessment.sql": "184095c27d15845da88ca48fdc1ac2406c7132a9a136bb9c66c13a05d40cd8ff",
-    "20270120498001_review_limits.sql": "7a29a740db912ea1d77b5e6c1c08a95ca40fbef1e8fe97b2f6cdec9a97caa5fc"
+    "20270120498001_review_limits.sql": "7a29a740db912ea1d77b5e6c1c08a95ca40fbef1e8fe97b2f6cdec9a97caa5fc",
+    "20270120540300_ediel_rule_review_by_edition.sql": "6be069472b86c47cdce53c4f6508ff1ae57c149edbd15bc3514a82bc86720707"
   }
 }
