@@ -132,3 +132,10 @@ export function onboardingChecklist(state: OnboardingState): ChecklistItem[] {
 export function onboardingNextStep(items: ChecklistItem[]): ChecklistItem | null {
   return items.find((item) => !item.done) ?? null
 }
+
+// NY.68. Ett prov i en annan roll kan inte fylla en lucka hos elleverantören.
+export function supplierTestStatus(rows: (AgtApprovalRow & { actor_role: string, message_family: string })[]) {
+  const suppliers = rows.filter(row => ['supplier', 'electricity_supplier', 'ddq'].includes(row.actor_role.trim().toLowerCase()))
+  const missing = ['PRODAT', 'UTILTS'].filter(family => !suppliers.some(row => row.message_family === family))
+  return { missing, done: missing.length === 0 && rows.every(agtRowApproved) }
+}

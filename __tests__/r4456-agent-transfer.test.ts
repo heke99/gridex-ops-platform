@@ -14,7 +14,7 @@ beforeAll(async () => {
   db = await createNewBusinessDatabase()
   await db.exec("set check_function_bodies = on; set timezone = 'America/New_York'")
   for (const migration of ['20270110000000_agent_mandate','20270110001000_agent_notice','20270110003000_agent_handover_task',
-    '20270110010000_agent_handover','20270110020000_supplier_guide','20270110031000_supplier_agent_setting','20270110032000_agent_transfer']) {
+    '20270110010000_agent_handover','20270110020000_supplier_guide','20270110031000_supplier_agent_setting','20270110032000_agent_transfer','20270110040000_expected_areas','20270110041000_supplier_audit']) {
     await db.exec(readFileSync('supabase/migrations/' + migration + '.sql','utf8'))
   }
   await seed(db,`
@@ -62,4 +62,20 @@ it('avvisar eget ombud, saknad inställning, främmande användare, kort varsel 
   expect((await refusal(db, () => transfer(A,'2020-01-01')))?.message).toContain('agent_first_possible_day')
   expect((await refusal(db, () => transfer(A,change,REGISTRAR,'test')))?.message).toMatch(/profile|platform_agent_missing/)
   expect((await db.query('select count(*)::int as n from tenant_counterparty_relations')).rows).toEqual([{n:2}])
+})
+
+it('loggar bara ett genomfört ombudsbyte, med föregående och ny relation, handläggare och tid', async () => {
+  await setAgent()
+  expect((await refusal(db, () => transfer()))?.message).toContain('agent_transfer_previous_open')
+  await db.query(`select gridex_admin_close_agent_mandate_v1($1,$2,(now() at time zone 'Europe/Stockholm')::date,
+    $3::date-1,'Överlämning dokumenterad',$4)`,[A,uid(61),change,REGISTRAR])
+  const result = await transfer()
+  const id = (result.rows[0] as {gridex_admin_transfer_agent_v1:string}).gridex_admin_transfer_agent_v1
+  const logs = await db.query(`select company_id,actor_user_id,created_at is not null as timed,entity_id,old_values,new_values
+    from audit_logs where action='ediel_transport_agent.transferred'`)
+  expect(logs.rows).toEqual([{
+    company_id:A,actor_user_id:REGISTRAR,timed:true,entity_id:id,
+    old_values:expect.objectContaining({relationId:uid(61),actorId:GRIDEX_ACTOR,environment:'production'}),
+    new_values:expect.objectContaining({relationId:id,actorId:agent,environment:'production',changeOn:change,enabled:false}),
+  }])
 })
