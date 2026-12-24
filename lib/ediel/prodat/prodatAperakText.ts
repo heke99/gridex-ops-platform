@@ -51,6 +51,12 @@ export const PRODAT_APERAK_APPLICATION_TEXTS:Readonly<Record<string,string>>=Obj
   '109':'En period anges där endast en dag/tidpunkt förväntas',
   '110':'Okänd eller ogiltig avsändare',
 })
+/** Den föreskrivna texten, ensam eller följd av kund-id (NY.24). Samma prövning som i databasen, 20270103300000. */
+export function prodatApplicationTextAllowed(literal: string, prescribed: string | undefined): boolean {
+  if (!prescribed) return false
+  const named = `${prescribed}, kundid=`
+  return literal === prescribed || (literal.startsWith(named) && literal.slice(named.length).trim() !== '')
+}
 export type ProdatAperakText =
   | {kind:'ready';text:string;fallback:'not_needed'|'included'|'unavailable'}
   | {kind:'unready';reason:'capacity'|'failure_evidence_unavailable'|'label_unavailable'}
@@ -60,8 +66,17 @@ export type ProdatAperakText =
 export function composeProdatAperakText(diagnostic: ProdatDiagnostic): ProdatAperakText {
   let text: string
   let fallback: Extract<ProdatAperakText,{kind:'ready'}>['fallback'] = 'not_needed'
-  if (diagnostic.kind === 'application') text = PRODAT_APERAK_APPLICATION_TEXTS[diagnostic.applicationCode]
-  else if (diagnostic.kind === 'field') {
+  if (diagnostic.kind === 'application') {
+    text = PRODAT_APERAK_APPLICATION_TEXTS[diagnostic.applicationCode]
+    // NY.24/R5.24: saknas 209 eller 226 anges kund-id. Ryms det inte går svaret i väg utan, det stoppas aldrig.
+    const own = diagnostic.occurrence.ownReferences
+    if (text && own && (own.objectId.kind === 'absent' || own.lineItemReference.kind === 'absent')) {
+      const customer = own.customerId.kind === 'present' ? own.customerId.value.trim() : ''
+      const named = `${text}, kundid=${customer}`
+      if (customer && Array.from(named).length <= 70) {text = named;fallback = 'included'}
+      else fallback = 'unavailable'
+    }
+  } else if (diagnostic.kind === 'field') {
     const label = prodatAperakFieldWireLabel(diagnostic.fieldNumber)
     if (!label) return {kind:'unready',reason:'label_unavailable'}
     if (diagnostic.errorKind === 'missing') {

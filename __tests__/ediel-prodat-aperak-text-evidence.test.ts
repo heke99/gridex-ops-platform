@@ -136,11 +136,12 @@ it('stale malformed own-reference and failure arrays reject cleanly instead of t
  if(invalid.prodatFieldDiagnostic?.kind==='field')invalid.prodatFieldDiagnostic.failureEvidence='bad' as never
  expect(isQualifiedProdatApplicationError(invalid)).toBe(false)
 })
-it('typed109 uses the fixed p93 text without customer fallback',()=>{
+// R5.24: 226 saknas, så kund-id anges efter den föreskrivna texten.
+it('typed109 uses the fixed p93 text followed by the customer id',()=>{
  const wire=input(raw([...head(),...body('OWN',null)])),field=prodatFieldDiagnostic('210','invalid',wire,wire.rawSegments,'P93',0)
  if(field.kind!=='field')throw Error('fixture missing field occurrence')
  const projected=projectProdatDiagnostics([{code:'XOR',severity:'error',blocking:true,title:'Both dates',description:'unrelated developer description',prodatDiagnostic:{kind:'application',ercCode:'40',applicationCode:'109',sourceRule:'P93',occurrence:field.occurrence}}])
- expect(projected.applicationErrors[0]).toMatchObject({ercCode:'40',fieldCode:'109',text:'En period anges där endast en dag/tidpunkt förväntas',prodatAperakText:{fallback:'not_needed'}})
+ expect(projected.applicationErrors[0]).toMatchObject({ercCode:'40',fieldCode:'109',text:'En period anges där endast en dag/tidpunkt förväntas, kundid=OWN',prodatAperakText:{fallback:'included'}})
 })
 import {validateProdatDeathStatus} from '@/lib/ediel/rulebook/prodatDeathStatusPolicy'
 import {deathRaw,deathBody} from './fixtures/prodat-death-status'
