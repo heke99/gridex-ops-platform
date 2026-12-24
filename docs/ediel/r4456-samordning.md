@@ -11,6 +11,13 @@ Bara Claude ändrar den här filen. Codex läser den före varje ny del:
 | Codex 1 | Anslutning av bolag och Gridex som ombud, senare sistahandsleverantör |
 | Codex 2 | Fakturering och kundens elproduktion |
 
+## Fakta från ägaren
+
+- Gridex El AB har Ediel-id 21660 och använder det för sina egna leveranser. Samma id är också ombudets id för alla uppdragsbolag.
+- Gridex El AB har alltså inget ombud och ska inte ha någon ombudsrelation till sig självt. Dess egna kunder och uppdragsbolagens kunder hålls isär som två olika bolag.
+- Ett meddelande till 21660 säger därför inte vilket bolag det gäller. Bolaget avgörs av aktörens Ediel-id inne i meddelandet, aldrig av 21660, mejladressen eller certifikatet.
+- Gridex blir ombud för många bolag. Varje bolag har egen balansansvarig och egna inställningar.
+
 ## Regler för båda
 
 1. En del = en gren `codex/r4456-<del>`, från den bas som står i tabellen. Hämta basen på nytt när du börjar en del. Bygg klart en del innan nästa.
@@ -42,10 +49,13 @@ Migreringsnummer 20270110000000–20270119999999.
 | 1 | **ONB-1 (plan 2.5)** Uppdrag per bolag | claude/r4456-samling-8 | Nu |
 | 2 | **ONB-2 (plan 2.32)** Enkel anslutningsguide och avslut | ONB-1 | Efter ONB-1 |
 | 3 | **ONB-3 (plan 2.7)** Kontaktprofil per bolag och mejlmall till nätföretag | ONB-2 | Efter ONB-2 |
-| 4 | **2.29** AI läser fullmakter och jämför med valt bolag. AI föreslår, en människa avgör | claude/r4456-samling-8 | Efter ONB-3. Till stor del byggd |
-| 5 | **5.1–5.4** Sistahandsleverantör, avtal på begäran, förlorat balansansvar | meddelas | Vänta på klartecken |
+| 4 | **2.29** AI läser fullmakter och jämför med valt bolag. AI föreslår, en människa avgör. Till stor del byggd | claude/r4456-samling-8 | Efter ONB-3 |
+| 5 | **2.30** Flera handläggare per producentuppdrag. Till stor del byggd | claude/r4456-samling-8 | Efter 2.29 |
+| 6 | **KUND-1** Två fel, se nedan | claude/r4456-samling-8 | Efter 2.30 |
+| 7 | **5.1**, **5.2**, **5.3**, **5.4** Sistahandsleverantör, avtal på begäran, förlorat balansansvar. En gren per del | claude/r4456-samling-8 | Efter KUND-1 |
+| 8 | **6.1** Gata, box och c/o på rätt rad | claude/r4456-samling-8 | Efter 5.4 |
 
-**ONB-1.** En post per bolag med funktioner, start, slut och bevis enligt NY.53 och NY.58. Bygg vidare på relationen till ombudet som redan finns (`app/admin/ediel/ombud`, `lib/ediel/tenant/transportAgentAgreement.ts`). Skapa inget andra register. Uppdraget kan inte starta utan bevisen. Efter slutet stoppas nya affärer, men kvittenser på det som kom före slutet ska fortfarande gå ut. Skriv ett prov på det, ändra inte kvittenskoden.
+**ONB-1.** En post per bolag med funktioner, start, slut och bevis enligt NY.53 och NY.58. Bygg vidare på relationen till ombudet som redan finns (`app/admin/ediel/ombud`, `lib/ediel/tenant/transportAgentAgreement.ts`). Skapa inget andra register. Uppdraget kan inte starta utan bevisen. Efter slutet stoppas nya affärer, men kvittenser på det som kom före slutet ska fortfarande gå ut. Skriv ett prov på det, ändra inte kvittenskoden. Relationen till ombudet får inte kunna slås på för ett uppdragsbolag förrän Claude har levererat **2.2** (kvittenser när flera bolag delar 21660). Bygg det som ett tydligt stopp med förklaring.
 
 **ONB-2.** Bygg om `app/admin/ediel/ny-elhandlare` till en guide som en handläggare klarar utan hjälp:
 - Ett steg i taget. Det går att spara halvklart och fortsätta senare. Varje steg visar vad som saknas och vem som ska göra det.
@@ -53,7 +63,7 @@ Migreringsnummer 20270110000000–20270119999999.
 - Från Gridex, visas men skrivs aldrig in per bolag: certifikat, Ediel-adress och id i UNB. Bolagets eget Ediel-id anges per bolag.
 - Eget för varje bolag: balansansvarig, roller, priser och villkor, avsändardomän, kontaktuppgifter, faktureringspartner och övriga inställningar. Saknat värde visas som saknat. Det hämtas aldrig från ett annat bolag eller från Gridex.
 - **Balansansvarig** anges per bolag och nätområde, för förbrukning och produktion var för sig. Aldrig ett förval. Flera nätområden ska kunna väljas och sparas på en gång. Använd registret som finns, `lib/ediel/production/brpRegister.ts`, med dess godkännande.
-- Två vägar: nytt bolag, och bolag som byter till Gridex från ett annat ombud.
+- Två vägar: nytt bolag, och bolag som byter till Gridex från ett annat ombud. För Gridex El AB visas "Eget Ediel-id, inget ombud" och stegen om ombud gäller inte.
 - Dagens checklista kan aldrig bli klar. Varje punkt ska gå att uppfylla för ett ensamt bolag. Kravet på provkörning med två bolag får inte hindra ett enskilt bolag.
 - Avslut av ett uppdrag med varsel, slutdag och överlämning av öppna ärenden.
 - Bolaget ser sin egen status. Gridex handläggare ser alla uppdrag. Gridex egen elhandel når inte uppdragsbolagens kunder.
@@ -61,6 +71,10 @@ Migreringsnummer 20270110000000–20270119999999.
 - Bevis i prov: anslut två bolag med olika balansansvariga och inställningar, avsluta det ena, och visa att det andra och Gridex egen elhandel är oförändrade.
 
 **Läs men ändra inte:** `lib/ediel/productionReadiness*`, `lib/ediel/productionActivation.ts`, `app/admin/ediel/readiness`, `app/admin/platform/go-live`. Behöver du något därifrån: ställ en fråga.
+
+**KUND-1.** (a) `gridex_merge_customers_v1` misslyckas när kundkortet har ett tecknat avtal. Det tecknade avtalet får inte ändras, och skyddet får inte försvagas. (b) Kundportalen flyttar inte sista ångerdagen till nästa vardag: `app/portal/avtal/page.tsx` och `lib/customer-legal/portalWithdrawal.ts`. Använd `withdrawalLastDayForDisplay`, som finns.
+
+**5.1–5.4.** Rollen är avstängd från början och gäller tidigast 1 juli 2027. Bygg vidare på `app/admin/ediel/last-resort` och `lib/ediel/lastResort`. I 5.1 får du ändra svaret på `Z04A`, inget annat svar.
 
 ## Codex 2: fakturering och elproduktion
 
@@ -76,7 +90,10 @@ Migreringsnummer 20270120000000–20270129999999.
 | 6 | **3.9 B** Resten av prismodell, ersättning och moms | PROD-BAS | Efter PROD-BAS |
 | 7 | **3.10** Självfaktura med egen nummerserie och rättelser | 3.9 B | Efter 3.9 B |
 | 8 | **3.11** Delad el räknas bort | 3.10 | Efter 3.10 |
-| 9 | **3.6, 3.7, 3.8** `Z09B`, `Z09D` och val av meddelande | meddelas | Vänta på klartecken |
+| 9 | **2.17a**, **2.17b** Mätvärden låses när tillståndet upphör, och arkivvy | claude/r4456-samling-8 | Efter 3.11 |
+| 10 | **2.18**, **2.19** Historik efter B77, och sena mätvärden efter avslut | 2.17b | Efter 2.17b |
+| 11 | **2.25**, **2.27** `Z05LK` avslutar leveransen vid utflytt, och räkneverkskoder | claude/r4456-samling-8 | Efter 2.19 |
+| 12 | **3.6, 3.7, 3.8** `Z09B`, `Z09D` och val av meddelande | meddelas | Vänta på klartecken. Beror på samling 9 |
 
 **F1.** `lib/billing/monthlyAutomation.ts` skickar bolagets alla mätpunkter i ett anrop. Databasens gräns är 8 sekunder och nås vid ungefär två timmätta kunder. Dela per mätpunkt. Körningen ska gå att starta om utan dubbletter, och är klar först när alla är sparade. Mät före och efter, även med kvartsvärden.
 
@@ -86,9 +103,11 @@ Migreringsnummer 20270120000000–20270129999999.
 
 **3.9–3.11.** Pengar räknas i hela ören med uttrycklig avrundning. Prismodell, momsstatus, nummerserie och avtal om självfakturering är bolagets egna uppgifter. Saknas en uppgift stoppas underlaget, inget antas. Inget betalas ut eller skickas.
 
+**2.17–2.19.** Inget raderas. Värdena låses, och bara utsedda handläggare med angiven grund kan läsa dem. Ingen får behörigheten automatiskt, ägaren delar ut den. Egna värden som elleverantör påverkas inte.
+
 ## Rör inte
 
-- Delarna 1.x, 2.1–2.4, 2.6, 2.8–2.27, 2.31, 2.33, 4.x och 6.x. Dem har Claude.
+- Delarna 1.x, 2.1–2.4, 2.6, 2.8–2.16, 2.20–2.24, 2.26, 2.31, 2.33, 4.x och 6.2–6.5. Dem har Claude.
 - Avtalsmallarna och DEL B. De byggs i en annan session.
 - Sändning, transport, utkorg, inkorg och kvittenser. Måste du ändra där: ställ en fråga först.
 - Codex 1 ändrar inte `lib/billing`. Codex 2 ändrar inte `app/admin/ediel/ny-elhandlare` eller `app/admin/ediel/ombud`.
