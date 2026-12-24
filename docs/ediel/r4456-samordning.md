@@ -184,3 +184,12 @@ Claude rättar i sändningen att kvittenser på det som kom före slutet går ut
 4. Bocken vid "Aktörstest" betyder bara att registrerade rader är godkända. Visa också när en meddelandetyp saknar rad.
 
 Claude kopplar bolagets aktivering till `gridex_admin_supplier_areas_v1`, även för egen handel.
+
+**Mottagna rättningar, i granskningskön:** F1 (11c0c9d6e), ONB-1 (7bcac7cc6), ONB-3 (569797025). ONB-2 (e71949a20) kom före synpunkterna ovan: punkt 1, 3 och 4 återstår.
+
+**Ny del till Codex 2: F1b, månadskörning som har dött.** Gren `codex/r4456-f1b` från F1. En `running`-rad utan levande process får inte låsa månaden.
+
+- Körningen förnyar sin livstid medan den arbetar. När livstiden har gått ut kan nästa körning ta över: den gamla raden blir misslyckad med orsak och tid, och den nya börjar om säkert.
+- Tokenet prövas inför varje skrivning, så att en process som vaknar efter övertagandet inte kan spara något.
+- Handläggaren ser i klartext att körningen har avbrutits, och kan starta om. Ingen upplåsning utan att livstiden har gått ut.
+- Prov: död process, process som vaknar sent, två samtidiga övertaganden där bara ett vinner, och ett annat bolag som är opåverkat.
