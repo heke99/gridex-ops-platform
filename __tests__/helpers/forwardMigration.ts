@@ -25,9 +25,10 @@ export function topLevelStatements(sql: string): string[] {
 }
 
 export function isCaptured(file: string): boolean {
-  // Samling 8 togs före produktionsgrenen trots att den har högre migreringsnummer.
-  // Undantaget gäller bara det kvittot och de sju filer som tillkommer här.
-  if (sha256 === '018e2573b487778f9c6509b51c76c057089f6008b1dd1e9859b40645f406e6e3' &&
+  // Samling 8 och 9 togs före produktionsgrenen trots att den har högre migreringsnummer.
+  // Undantaget gäller bara dessa kvitton och de sju filer som tillkommer här.
+  if ((sha256 === '018e2573b487778f9c6509b51c76c057089f6008b1dd1e9859b40645f406e6e3' ||
+       sha256 === '224edee3dc360634b15aab252eae304dde57b07752f9993aa883b6a030b9b9f9') &&
     /^20261229[0145678]00000_/.test(file)) return false
   return file.slice(0, 14) <= captured.slice(0, 14)
 }
