@@ -163,3 +163,6 @@ SELECT pg_temp.replace_in_function('public.gridex_read_held_packaging_originals_
            JOIN public.ediel_messages a ON a.related_message_id = b.source_message_id AND a.direction = 'outbound' AND a.message_family = 'CONTRL'
            JOIN public.ediel_outbox o ON o.ediel_message_id = a.id WHERE b.inbound_email_message_id = x.id))) AND x.processing_status$new$,1);
 DROP FUNCTION pg_temp.replace_in_function(regprocedure,text,text,integer);
+
+-- Nycklarna är oförändrade. Liggaren läses om efter de bytta funktionerna.
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();

@@ -163,4 +163,6 @@ REVOKE ALL ON FUNCTION gridex_ediel_technical_ack.refuse_test_to_real_party_v1()
 REVOKE ALL ON FUNCTION public.ediel_open_test_system_reply_routes_v1(uuid,uuid,text,text,integer), public.ediel_test_system_reply_routes_v1(uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.ediel_open_test_system_reply_routes_v1(uuid,uuid,text,text,integer), public.ediel_test_system_reply_routes_v1(uuid,uuid) TO service_role;
 DROP FUNCTION pg_temp.replace_in_function(regprocedure,text,text,integer);
+-- Nycklarna är oförändrade. Liggaren läses om efter de bytta funktionerna.
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 RESET lock_timeout;
