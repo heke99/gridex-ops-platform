@@ -101,7 +101,21 @@ const valueConstraintReplayPin = workspaceReplayPin.replace(
   '9247df96f59bcf706b75a3fa76b3a7913a6b5851ffc183c75f68a47028d9e30f',
   '5fbfb6719c260e9f73e48c84169bf8f3caff4ca0423043fd737c0c4a51f58c4f',
 )
+// Invert only the quality-release-gates timeout raise (75 -> 100 minutes, 2026-12-24). The
+// unit suite took 61 minutes on a slow runner and the cap ended the job during the build.
+function reviewedQualityGatesTimeout100Workflow(bytes: Buffer) {
+  if (sha256(bytes) !== '4966a8443b1a9216d7dc6a940476528cbadb1f3441edc6af012b81ef79e86059') return bytes
+  const source = bytes.toString('utf8')
+  const current = '  quality-release-gates:\n', raised = '    timeout-minutes: 100\n'
+  if (source.split(raised).length !== 2) throw Error('fixture_quality_gates_timeout100_count')
+  const job = source.indexOf(current), at = source.indexOf(raised)
+  if (job < 0 || at < job || /\n  \S/.test(source.slice(job + current.length, at))) throw Error('fixture_quality_gates_timeout100_scope')
+  const restored = Buffer.from(source.replace(raised, '    timeout-minutes: 75\n'))
+  if (sha256(restored) !== '90903a42f57cff72ecc1d64ada4df019e55eda24dc8464e126ac8c983271171c') throw Error('fixture_quality_gates_timeout100_digest')
+  return restored
+}
 function reviewedValueConstraintReplayWorkflow(bytes: Buffer) {
+  bytes = reviewedQualityGatesTimeout100Workflow(bytes)
   if (sha256(bytes) !== '90903a42f57cff72ecc1d64ada4df019e55eda24dc8464e126ac8c983271171c') return bytes
   const source = bytes.toString('utf8')
   if (source.split(valueConstraintReplayPin).length !== 3) throw Error('fixture_value_constraint_replay_pin_count')
