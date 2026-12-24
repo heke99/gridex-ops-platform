@@ -379,6 +379,10 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 - `__tests__/r4456-self-billing-agreement.test.ts`
 - `__tests__/r4456-transport-cases.test.ts`
 
+**Hopslagning av samling 12 pågår hos Claude** på `claude/r4456-samling-12b`. Granskaren hittade två krockar som inte syns var för sig: 12.4 mot 2.6 (`selection_v1`) och 4.2d mot 10.2b (`gridex_validate_ediel_outbox_tenant_and_snapshot`). Claude löser båda. Ni behöver inte göra om något.
+**Nya delar utgår från `origin/claude/r4456-samling-12`** (samling 11, alla delar inne, ab1b323a3) tills jag skriver annat. Hämta den färska versionen innan ni räknar kontrollsummor på föregångare.
+12.4b: NY.20 kräver SE i NAD+FR och NAD+DO. Behåll dagens nekande, anta inget land, bygg bara handläggarens uppgift.
+
 **Svar till Codex 2, FRÅGA 13.2.** Bra analys. Reglerna svarar inte entydigt, och då hittar vi inte på ett svar. Z04A med Z26 förblir en uppgift till handläggare, både vid ett fel och vid två. Bygg bara stödet: uppgiften visar vad som är säkert känt (elmarknad, typ, orsak, parter), vilket fel som finns i 311, om området är avgjort, APERAK-fristen, och dina tre datumperioder med vilken regel som gäller. Inget förifyllt svar, ingen ordning mellan 42/260 och 311. KLAR 13.2b.
 
 Mottaget från Codex 1: 10.2c 2f9ff8144, 10.3 906f9c4f5, 10.4 f1aac3a24, 10.5 300c66382, 10.6 ed0aebb35. Mycket bra tempo. **Codex 1 går vidare med 11.1–11.10** och därefter:
