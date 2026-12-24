@@ -79,6 +79,8 @@ export type OpenLastResortCase = {
   sourceMessageId: string | null
   dateDecision?: string
   forecast: LastResortState['forecast']
+  gridAgreementReference?: string | null
+  creditCondition?: LastResortState['creditCondition']
   compensationReference: string | null
   notifyingGridOwnerId: string | null
   responsibleUserId: string
@@ -108,6 +110,20 @@ async function checkTakeover(actor: LastResortActor, state: LastResortState, con
   }
 }
 
+// NY.50. Betalningsvillkoret avgör aldrig om kunden får välja avtal.
+async function checkRequestRole(actor: LastResortActor, state: LastResortState, context: LastResortContext) {
+  if (state.kind !== 'request') return
+  if (state.creditCondition && !['none','security','advance'].includes(state.creditCondition)) {
+    throw new LastResortError('last_resort_credit_condition_invalid')
+  }
+  if (state.review.effect !== 'deliver_on_request') return
+  const link = context.links.find(row => row.id === state.review.linkSourceId)
+  const enabled = link && await call<boolean>('last_resort_request_role_v1', {
+    ...scope(actor), p_grid_owner_id:link.gridOwnerId, p_environment:state.environment, p_grid_area:state.gridAreaCode, p_day:state.day,
+  })
+  if (enabled !== true) state.review = { ...state.review, effect:'urgent', reasons:['request_role_inactive'] }
+}
+
 /** Registrerar en begäran eller anmälan. Samma händelse för samma punkt och dag ger samma ärende. */
 export async function openLastResortCase(actor: LastResortActor, input: OpenLastResortCase): Promise<{ status: 'created' | 'existing'; caseId: string }> {
   const reviewedOn = today()
@@ -125,6 +141,8 @@ export async function openLastResortCase(actor: LastResortActor, input: OpenLast
   const caseId = randomUUID()
   const base: LastResortStateInput = {
     ...(input.sourceMessageId && input.dateDecision?.trim() ? { dateDecision: input.dateDecision.trim() } : {}),
+    ...(input.kind === 'request' ? { gridAgreementReference:input.gridAgreementReference?.trim() || null,
+      ...(input.creditCondition ? { creditCondition:input.creditCondition } : {}) } : {}),
     kind: input.kind, section: input.section, day: input.day, environment: environment as 'test' | 'production',
     direction: context.point.direction, gridAreaCode: context.point.gridAreaCode, basis: input.basis, forecast: input.forecast,
     compensationReference: input.compensationReference, notifyingGridOwnerId: input.notifyingGridOwnerId, choice: null,
@@ -132,6 +150,7 @@ export async function openLastResortCase(actor: LastResortActor, input: OpenLast
   }
   const state: LastResortState = { ...base, review: reviewCase(caseId, base, context, reviewedOn) }
   await checkTakeover(actor, state, context)
+  await checkRequestRole(actor, state, context)
   return call('gridex_last_resort_open_case_v1', {
     ...scope(actor),
     p_case: {
@@ -157,7 +176,16 @@ async function change(actor: LastResortActor, caseId: string, revision: number |
   const base: LastResortStateInput = {
     ...stored, gridAreaCode: gridAreaForEvent(stored, bundle), ...apply({ ...stored, review }, bundle, reviewedOn),
   }
-  const state: LastResortState = { ...base, review: reviewCase(caseId, base, bundle, reviewedOn) }
+  // NY.50. Använd ärendets eget ursprungliga val även efter senare omprövningar.
+  const snapshot = event !== 'last_resort_choice' && base.kind === 'request' && base.choice?.offeredIds
+    ? bundle.events.find(entry => entry.type === 'last_resort_choice' &&
+      entry.payload.state?.choice?.offerId === base.choice?.offerId &&
+      entry.payload.state?.choice?.selectedOn === base.choice?.selectedOn &&
+      entry.payload.state?.choice?.reference === base.choice?.reference &&
+      JSON.stringify(entry.payload.state?.choice?.offeredIds) === JSON.stringify(base.choice?.offeredIds))?.payload.state
+    : undefined
+  const state: LastResortState = { ...base, review: reviewCase(caseId, base, bundle, reviewedOn, snapshot?.review.decision) }
+  await checkRequestRole(actor, state, bundle)
   if (review.effect !== 'takeover' || stored.notifyingGridOwnerId !== state.notifyingGridOwnerId || stored.gridAreaCode !== state.gridAreaCode) {
     await checkTakeover(actor, state, bundle)
   }
@@ -171,6 +199,8 @@ async function change(actor: LastResortActor, caseId: string, revision: number |
 
 export type LastResortBasisChange = {
   forecast?: LastResortState['forecast']
+  gridAgreementReference?: string | null
+  creditCondition?: LastResortState['creditCondition']
   compensationReference?: string | null
   notifyingGridOwnerId?: string | null
   responsibleUserId?: string
@@ -191,7 +221,9 @@ export function recordChoice(actor: LastResortActor, caseId: string, revision: n
     if (choice.selectedOn < state.day || choice.selectedOn > reviewedOn) throw new LastResortError('last_resort_choice_day_invalid')
     const offer = bundle.offers.find(row => row.id === choice.offerId)
     if (!offer || !isMarketedOn(offer, choice.selectedOn)) throw new LastResortError('last_resort_choice_not_marketed')
-    return { choice }
+    if (state.kind !== 'request') return { choice }
+    const offeredIds = bundle.offers.filter(row => isMarketedOn(row, choice.selectedOn)).map(row => row.id).sort()
+    return { choice: { ...choice, offeredIds } }
   })
 }
 
@@ -238,6 +270,9 @@ export function closeCase(actor: LastResortActor, caseId: string, revision: numb
     // Avslutet prövas mot ett färskt utfall, så att en ändrad områdeskoppling inte passerar.
     if (!allowedOutcomes(state).includes(close.outcome)) throw new LastResortError('last_resort_close_not_allowed')
     if (close.outcome === 'contract_started' && !close.contractId) throw new LastResortError('last_resort_contract_missing')
+    if (close.outcome === 'contract_started' && !state.choice?.offeredIds?.includes(state.choice.offerId)) {
+      throw new LastResortError('last_resort_offers_invalid')
+    }
   })
 }
 
