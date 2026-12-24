@@ -272,9 +272,11 @@ describe('SV.10, D26: ett kopplat uppdrag', () => {
     expect(await receipts(m)).toEqual([])
     expect(ports.createIntent).not.toHaveBeenCalled()
   })
-  it('okänd start på nätavtalet släpps, som för annan Z13V', async () => {
+  it('okänd start på nätavtalet håller delningen, till skillnad från annan Z13V', async () => {
     await activate(A)
-    expect(await wire(await queued(await sharing({ network: null })))).toContain('202702010000')
+    expect(await request(await sharing({ network: null }))).toMatchObject({
+      status: 'held', missing: ['energy_sharing_network_start_missing'] })
+    expect(ports.createIntent).not.toHaveBeenCalled()
   })
   it('utan bolagets aktivering, eller med fel miljö, dag eller Ediel-id, hålls begäran', async () => {
     const m = await sharing(), held = { status: 'held', missing: ['energy_sharing_activation_required'] }
