@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation'
 import { ZodError } from 'zod'
 import { applyForProducer, recordProducerProgress, registerProducerMandate, revokeProducerMandate } from '@/lib/ediel/operations/producerMandates'
 import { formText, requireRuleReviewActor, ruleReviewErrorCode } from '@/lib/ediel/reviews/ruleReviewAccess'
-import { openRuleReviews } from '@/lib/ediel/reviews/ruleReviewStore'
+import { openRuleReviews, reviewRpc } from '@/lib/ediel/reviews/ruleReviewStore'
 
 const PATH = '/admin/ediel/producer-mandates'
 
@@ -52,5 +52,17 @@ export async function recordProducerProgressAction(form: FormData) {
       gridContactedOn: formText(form, 'grid_contacted_on'), gridReference: formText(form, 'grid_reference'),
       gridAnsweredOn: formText(form, 'grid_answered_on'), followUpOn: formText(form, 'follow_up_on'),
     } })
+  })
+}
+
+export async function setProducerHandlersAction(form: FormData) {
+  await run(async ({ companyId, actorUserId }) => {
+    const handlers = form.getAll('handlers')
+    if (!handlers.length) throw new Error('producer_mandate_handlers_required')
+    const { error } = await reviewRpc('gridex_set_producer_handlers_v1', {
+      p_company_id: companyId, p_actor_user_id: actorUserId,
+      p_mandate_id: formText(form, 'mandate_id'), p_handlers: handlers,
+    })
+    if (error) throw new Error(error.message)
   })
 }
