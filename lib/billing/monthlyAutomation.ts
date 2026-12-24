@@ -163,8 +163,9 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
           terminal: { status, totalUnderlays: preparation.underlays, totalBlocked: blocked, totalPrepared: preparation.created, metadata: { source: 'monthly_billing_prepare_only_v3', approval_required: true, metering_autopilot: metering, production: production.receipts, ...(brp.receipts.length ? { brp_days: brp.receipts } : {}), held_points: underlayResult.heldPoints ?? [], underlay_result: underlayResult, preparation } },
           result: { companyId: input.companyId, billingMonth: periodMonth, status, automationRunId, metering, underlayResult, preparation, prepared: preparation.created, blocked, failed: preparation.failed },
         }
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Okänt fel i månatlig fakturaförberedelse.'
+      } catch {
+        // Både körningshistoriken och svaret till schemaläggaren får samma fasta text.
+        const message = 'Förberedelsen avbröts.'
         return {
           terminal: { status: 'failed', failureReason: message, metadata: { source: 'monthly_billing_prepare_only_v3', error: message } },
           result: { companyId: input.companyId, billingMonth: periodMonth, status: 'failed', automationRunId, error: message },

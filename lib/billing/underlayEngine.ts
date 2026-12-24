@@ -1109,9 +1109,9 @@ async function generateBillingUnderlaysOnce(
                 ? "history_request_pending: En annan körning förbereder historikärendet."
                 : "history_request_pending: Historik saknas. Historikbehovet behöver handläggas.",
             );
-          } catch (error) {
+          } catch {
             blockerMessages.push(
-              `history_request_failed: Historikbegäran kunde inte skapas (${error instanceof Error ? error.message : "okänt fel"}).`,
+              "history_request_failed: Historikbegäran kunde inte skapas. Kontrollera ärendet innan du försöker igen.",
             );
           }
         }
@@ -1401,8 +1401,8 @@ async function generateBillingUnderlaysOnce(
                 ? "history_request_pending: En annan körning förbereder historikärendet."
                 : "history_request_pending: Historik saknas för att uppskatta luckorna. Historikbehovet behöver handläggas.",
             );
-          } catch (error) {
-            warnings.push(`history_request_failed: Historikbegäran kunde inte skapas (${error instanceof Error ? error.message : "okänt fel"}).`);
+          } catch {
+            warnings.push("history_request_failed: Historikbegäran kunde inte skapas. Kontrollera ärendet innan du försöker igen.");
           }
         }
         warnings.push(...coverage.warnings);

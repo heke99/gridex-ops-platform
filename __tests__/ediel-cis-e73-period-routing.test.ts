@@ -386,7 +386,8 @@ it('AV07 keeps an automated request in review if its qualified test route lacks 
   state.monthlyEnvironment = true
   io.agreement.mockRejectedValueOnce(new Error('fixture monthly agreement denied'))
   const result = await monthly()
-  expect(result.decisions).toMatchObject([{ decision: 'REVIEW', error: 'fixture monthly agreement denied' }])
+  expect(result.decisions).toMatchObject([{ decision: 'REVIEW', error: 'Kontrollera begäran och kommunikationsvägen innan du försöker igen.' }])
+  expect(JSON.stringify([result,io.task.mock.calls])).not.toContain('fixture monthly agreement denied')
   expect(io.agreement.mock.calls.map(([input]) => input.stage)).toEqual(['prepare'])
   expect(io.task).toHaveBeenCalledOnce()
   expectNoOutbound()

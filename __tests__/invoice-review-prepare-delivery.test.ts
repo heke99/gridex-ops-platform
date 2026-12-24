@@ -1071,3 +1071,12 @@ it('14.1 prepares one final and one first invoice for different customers on the
         expect.objectContaining({ billing_underlay_id: 'underlay-C', customer_id: 'customer-C', contract_id: 'contract-C', invoice_email: 'next@example.invalid' }),
     ]))
 })
+
+// r4456: F1b
+it('skyddar fakturakörningen när en prisuppgift ger ett oväntat fel',async()=>{
+    vi.mocked(loadLockedUnderlayPricingWithCore).mockRejectedValueOnce(new Error('UNB+SYNTHETIC 19000101-0000 Provgränd'))
+    const result = await run()
+    expect(result).toMatchObject({created:0,failed:1,errors:[{billingUnderlayId:'underlay-A'}]})
+    expect(JSON.stringify(result.errors)).not.toMatch(/UNB\+|19000101|Provgränd/)
+    expect(state.calls).toEqual([])
+})
