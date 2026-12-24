@@ -769,6 +769,7 @@
     "20270120250001_z05lk_ack_scope.sql": "17cccd6ad7d961b99330695d852aca7c7a8f0dcafc3650e96cf7fb13266a4e6f",
     "20270120250002_z05lk_effect_scope.sql": "ac20c50218a55441f9d44cec8ef848c9c86188fffe6a2cac3966c03de1ea7480",
     "20270120577001_z05lk_confirmed_window.sql": "f1e8b5585161288f0dbc53d0feccbd6c3fc3d9f0f46f1f9b3a1a65cf7897d5f5",
+    "20270120577101_planned_move_out_market_day.sql": "05da64faeb1a249c88ad3a7342d46e96c60eab19f888b21bc014d3a36f7b5b0c",
     "20270120280000_customer_disconnection_response_day.sql": "4dfb37ce33deff39160b7e8d9561e21cf67a6c9f7c9dde2358524e35b2f8f95c",
     "20270120280001_customer_disconnection_silence.sql": "40ae3607d064496d6158947db78e5651d421b412c256b11545f8ccba8f43cedb",
     "20270120312000_production_daily_watch.sql": "098414fd66e9bc36af69f781d089994f38458f89cdbc61a307f7244822f8cf8f",
