@@ -97,7 +97,7 @@ export function copyInvoiceeAddress(v: unknown): InvoiceeAddress {
 }
 export function invoiceeAddressComponents(a: InvoiceeAddress): readonly InvoiceeComponent[] { return [...a.lines, a.postalCode, a.city, a.country]; }
 /** Comparison is confined to an independently asserted common convention/mode.
- * Apart from spaces in the postcode this does not canonicalize arbitrary real-world address representations. */
+ * Apart from letter case and spaces in the postcode this does not canonicalize arbitrary real-world address representations. */
 export function invoiceeAddressesDiffer(a: InvoiceeAddress, b: InvoiceeAddress): boolean | null {
     if (!a.representation || !b.representation)
         return null;
@@ -111,7 +111,7 @@ export function invoiceeAddressesDiffer(a: InvoiceeAddress, b: InvoiceeAddress):
             continue;
         }
         // Spaces in a postcode are only a way of writing it. The guide sends it without them.
-        const [a, b] = i === 3 ? [left[i], right[i]].map(v => (v as string).replace(/\s/g, '')) : [left[i], right[i]];
+        const [a, b] = [left[i], right[i]].map(v => (i === 3 ? (v as string).replace(/\s/g, '') : v as string).toLocaleLowerCase('sv'));
         if (a !== b) {
             if (i === 5 && (left[i] as string).length !== (right[i] as string).length) {
                 unknown = true;

@@ -53,10 +53,16 @@ export function invoiceeNameLines(name:string,company:boolean):string[]|null{
 
 const nameParts=(value:string)=>value.toLocaleLowerCase('sv').split(/[\s,]+/).filter(Boolean).sort().join(' ')
 type Payer={identity:InvoiceeIdentity;nameLines:string[]}
+/** Är id:t kundens eget? Ett personnummer kan också stå utan sekel, som organisationsnummer för en enskild firma. */
+export function isCustomersOwnId(idType:string,id:string,customers:string|null|undefined):boolean{
+ const given=id.replace(/\D/g,''),own=(customers??'').replace(/\D/g,'')
+ return given!==''&&(given===own||idType!=='1'&&given.length>=10&&given.slice(-10)===own.slice(-10))
+}
 /** Den som betalar, med sitt eget namn och id. Fält 250 och 251 är alltid samma persons uppgifter:
  * är mottagaren en annan än kunden och saknas id stoppas meddelandet. Kundens id används aldrig för någon annan. */
 function payer(contract:ContractBilling,endUser:EndUser,choice:Z03InvoiceeChoice|null|undefined):Payer{
  if(choice?.kind==='other'){
+  if(isCustomersOwnId(choice.idType,choice.id,endUser.identity.id))throw Error(heldBasisMessage('prodat_invoicee_held',['invoicee_id_is_customers']))
   const nameLines=invoiceeNameLines(choice.name,choice.idType==='SE1')
   if(!nameLines)throw Error(heldBasisMessage('prodat_invoicee_held',['invoicee_name_too_long']))
   return{identity:{id:choice.id,qualifier:choice.idType,agency:'260'},nameLines}

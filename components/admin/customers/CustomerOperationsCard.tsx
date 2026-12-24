@@ -5,7 +5,7 @@ import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import type {
  CustomerOperationTaskRow,
  PowerOfAttorneyRow,
- SupplierSwitchEventRow,
+ SupplierSwitchEventListRow,
  SupplierSwitchRequestRow,
  SwitchReadinessResult,
 } from '@/lib/operations/types'
@@ -23,7 +23,7 @@ type CustomerOperationsCardProps = {
  powersOfAttorney: PowerOfAttorneyRow[]
  tasks: CustomerOperationTaskRow[]
  switchRequests: SupplierSwitchRequestRow[]
- switchEvents: SupplierSwitchEventRow[]
+ switchEvents: SupplierSwitchEventListRow[]
  readinessResults: SwitchReadinessResult[]
 }
 
@@ -80,8 +80,8 @@ function getSwitchRequestsForSite(
 
 function getEventsForRequest(
  requestId: string,
- events: SupplierSwitchEventRow[]
-): SupplierSwitchEventRow[] {
+ events: SupplierSwitchEventListRow[]
+): SupplierSwitchEventListRow[] {
  return events.filter((event) => event.switch_request_id === requestId)
 }
 
