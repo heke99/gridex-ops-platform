@@ -6,34 +6,53 @@ import { pathToFileURL } from 'node:url'
 import { expect, it } from 'vitest'
 
 const root = process.cwd()
-const scriptUrl = pathToFileURL(path.resolve(root, 'scripts/gridex-tenant-runtime-e2e.mjs')).href
+const runner = 'scripts/gridex-tenant-runtime-e2e.mjs'
 const fakeUrl = pathToFileURL(path.resolve(root, '__tests__/fixtures/gridex-tenant-runtime-fake-postgrest.mjs')).href
 const stagingRef = 'abcdefghijklmnopqrst'
 
 function run(mode: 'fresh' | 'ready' | 'missing-admin-core' | 'extra-optional' | 'paused-invitation-unavailable' | 'paused-job-written' | 'paused-outbox-written') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gridex-runtime-e2e-'))
-  const callLog = path.join(dir, 'calls.ndjson')
-  const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `await import(${JSON.stringify(scriptUrl)})`], {
-    cwd: root, encoding: 'utf8', timeout: 30000,
-    env: {
-      PATH: process.env.PATH,
-      NODE_ENV: 'test',
-      NODE_OPTIONS: `--import=${fakeUrl}`,
-      FAKE_READINESS_MODE: mode,
-      FAKE_CALL_LOG: callLog,
-      GRIDEX_E2E_SUPABASE_URL: `https://${stagingRef}.supabase.co`,
-      GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY: 'synthetic-only',
-      GRIDEX_E2E_ACTOR_USER_ID: '00000000-0000-4000-8000-000000000001',
-      GRIDEX_E2E_CONFIRM_STAGING: 'YES',
-      GRIDEX_E2E_ALLOW_MUTATION: 'YES',
-      GRIDEX_E2E_TARGET: 'staging',
-      GRIDEX_E2E_STAGING_PROJECT_REF: stagingRef,
-    },
-  })
-  const calls = fs.existsSync(callLog)
-    ? fs.readFileSync(callLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
-    : []
-  return { ...result, calls }
+  try {
+    // The runner locates its evidence directory relative to import.meta.url.
+    // Give each synthetic run a private tree, including the real local helpers.
+    for (const file of [
+      runner,
+      'scripts/lib/e2e-staging-project.mjs',
+      'scripts/gridex-contract-staging-roundtrip.mjs',
+      'e2e/production/helpers/swedish-organization-number.mjs',
+    ]) {
+      const target = path.join(dir, file)
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.copyFileSync(path.join(root, file), target)
+    }
+    const scriptUrl = pathToFileURL(path.join(dir, runner)).href
+    const callLog = path.join(dir, 'calls.ndjson')
+    const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `await import(${JSON.stringify(scriptUrl)})`], {
+      cwd: dir, encoding: 'utf8', timeout: 30000,
+      env: {
+        PATH: process.env.PATH,
+        NODE_ENV: 'test',
+        NODE_OPTIONS: `--import=${fakeUrl}`,
+        FAKE_READINESS_MODE: mode,
+        FAKE_CALL_LOG: callLog,
+        GRIDEX_E2E_SUPABASE_URL: `https://${stagingRef}.supabase.co`,
+        GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY: 'synthetic-only',
+        GRIDEX_E2E_ACTOR_USER_ID: '00000000-0000-4000-8000-000000000001',
+        GRIDEX_E2E_CONFIRM_STAGING: 'YES',
+        GRIDEX_E2E_ALLOW_MUTATION: 'YES',
+        GRIDEX_E2E_TARGET: 'staging',
+        GRIDEX_E2E_STAGING_PROJECT_REF: stagingRef,
+      },
+    })
+    const calls = fs.existsSync(callLog)
+      ? fs.readFileSync(callLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+      : []
+    const evidence = JSON.parse(fs.readFileSync(path.join(dir, 'e2e-artifacts/gridex-tenant-runtime-e2e.json'), 'utf8'))
+    expect(evidence.status).toBe(result.status === 0 ? 'passed' : 'failed')
+    return { ...result, calls }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 }
 
 it('proves readiness-gated activation of a fresh tenant instead of requiring it to become active', () => {
