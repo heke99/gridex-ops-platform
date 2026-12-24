@@ -1,8 +1,9 @@
 -- NY.68, R5.18: listan över bolag som spärren stoppar innehåller varje bolag som spärren faktiskt stoppar.
 --
 -- Listan tog bara med aktiva bolag med en gällande produktionsroll eller profil. Ett bolag utan roll stoppades ändå, utan att
--- administratören hade bekräftat det. Nu avgör samma två funktioner listan och spärren: company_is_test_v1 (är bolaget säkert ett
--- testbolag?) och company_new_business_decision_v1 (är rollen godkänd?). Bolagets status räknas inte, för spärren frågar inte efter den.
+-- administratören hade bekräftat det. Nu avgör samma två funktioner listan och spärren: company_is_test_v1 (har en superadmin markerat
+-- bolaget som testbolag, och saknas spår av produktion?) och company_new_business_decision_v1 (är rollen godkänd?). Bolagets status
+-- räknas inte, för spärren frågar inte efter den.
 --
 -- Rollerna: elhandlare frågas för varje bolag, eftersom spärren på elavtal alltid gör det. Energitjänst frågas när bolaget har, eller
 -- har haft, den rollen i produktion eller en portalstatus för den. Då prövar spärren dess meddelanden för den rollen.

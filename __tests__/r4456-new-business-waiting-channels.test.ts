@@ -41,6 +41,7 @@ import { applyForwardMigration } from './helpers/forwardMigration'
 import { CLIENT_A, CLIENT_B, GRIDEX, PLATFORM_ADMIN, approveFully, createNewBusinessDatabase, seed, setGate, uid } from './helpers/newBusinessGateDatabase'
 import { addProductionConstraints } from './helpers/r443ProductionForm'
 import { prepareSigning, seedSignable, terminate, type Signable } from './helpers/signableContractFixture'
+import { testMark } from './helpers/newBusinessCompanyKinds'
 
 const TEST_COMPANY = uid(9)
 const contracts: Record<string, Signable> = {}
@@ -57,7 +58,7 @@ beforeAll(async () => {
   await applyForwardMigration(io.db, '20270101100000_new_business_waits_for_actor_test')
   // Produktionens egna nycklar och villkor saknas i schemafilen. Här gäller de för allt som skrivs.
   await io.db.exec(addProductionConstraints(false))
-  await seed(io.db, `insert into companies(id,name,status,is_active) values ('${TEST_COMPANY}','Testmiljö','active',true); insert into ediel_actor_settings(company_id,actor_name,actor_ediel_id,ediel_id,environment) values('${TEST_COMPANY}','Testmiljö','99001','99001','test')`)
+  await seed(io.db, `insert into companies(id,name,status,is_active) values ('${TEST_COMPANY}','Testmiljö','active',true); ${testMark(TEST_COMPANY)}`)
   await prepareSigning(io.db)
   io.user = PLATFORM_ADMIN
   await io.db.exec(`alter database ${await value('select current_database() as value')} set request.jwt.claims='{"role":"service_role"}'; select set_config('request.jwt.claims','{"role":"service_role"}',false)`)
