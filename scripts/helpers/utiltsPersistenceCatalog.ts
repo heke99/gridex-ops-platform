@@ -190,7 +190,7 @@ export function committedS01AreaPrecisionBody(revision: string, base: {body: str
 
 // R44.5.6: the area series of S05 and E31 replace one text in the body above.
 export function committedAreaSeriesPrecisionBody(revision: string, base: { body: string; migrationHash: string }) {
-  const migration = '20261230300000_ediel_settlement_area_series.sql'
+  const migration = '20270120222000_ediel_settlement_area_series.sql'
   const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
   const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
   const migrationHash = createHash('sha256').update(source).digest('hex')

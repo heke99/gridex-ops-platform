@@ -29,7 +29,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
 } } }))
 vi.mock('@/lib/ediel/tenant/tenantEdielIdentity', () => ({ resolveCanonicalTenantEdielIdentity: async () => ({ legalEdielId: '21660' }) }))
 
-const MIGRATION = '20261230300000_ediel_settlement_area_series.sql'
+const MIGRATION = '20270120222000_ediel_settlement_area_series.sql'
 const A = '10000000-0000-4000-8000-000000000001', B = '10000000-0000-4000-8000-000000000002'
 const USER = '70000000-0000-4000-8000-000000000001', OTHER = '70000000-0000-4000-8000-000000000002', GROUND = '60000000-0000-4000-8000-000000000009', OKAND = 'Z04+X99+Z02+Z58+Z05', GRID = '60000000-0000-4000-8000-000000000001', BRP = '50000000-0000-4000-8000-000000000001'
 const GUIDE = 'b76a61b9aa6f136771e5db4948296d1b632b8d775314eb6c93783595ae419db2'

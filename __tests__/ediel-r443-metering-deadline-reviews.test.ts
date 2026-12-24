@@ -56,7 +56,7 @@ beforeAll(async () => {
   await db.exec(migration('20261223200000_metering_watch_reception_and_final_value.sql'))
   await db.exec(migration('20261223200400_metering_deadline_reviews.sql'))
   // The part of the area series migration that decides which stored series have a share deadline.
-  const area = topLevelStatements(migration('20261230300000_ediel_settlement_area_series.sql')).filter(sql => /^CREATE FUNCTION (?:gridex_utilts_binding\.area_(?:product|series_may_be_share)_v1|pg_temp\.r4456_patch)\(/.test(sql)
+  const area = topLevelStatements(migration('20270120222000_ediel_settlement_area_series.sql')).filter(sql => /^CREATE FUNCTION (?:gridex_utilts_binding\.area_(?:product|series_may_be_share)_v1|pg_temp\.r4456_patch)\(/.test(sql)
     || sql.startsWith("SELECT pg_temp.r4456_patch('public.gridex_metering_series_candidates_v1("))
   expect(area).toHaveLength(4)
   await db.exec(['CREATE SCHEMA gridex_utilts_binding;', ...area].join('\n'))

@@ -134,7 +134,7 @@ async function boot() {
 }
 
 const MIGRATION = 'supabase/migrations/20261221100000_ediel_e33_settlement_recipient_guard.sql'
-const SUPPLIER = 'supabase/migrations/20261230300000_ediel_settlement_area_series.sql'
+const SUPPLIER = 'supabase/migrations/20270120222000_ediel_settlement_area_series.sql'
 const ALLOWED = {
   E31: ['23-DDQ-E31-S','23-DDQ-E31-T','23-DDK-E31-S','23-DDK-E31-T','23-DEA-E31-T','23-DDX-E31-S','23-DDX-E31-T'],
   S01: ['23-DDK-S01-S','23-DEA-S01-T'],

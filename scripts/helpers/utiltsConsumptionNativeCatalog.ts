@@ -83,7 +83,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
       : s01Precision ? committedAreaSeriesPrecisionBody(revision,committedS01AreaPrecisionBody(revision,committed))
       : patch ? patch.reduce((base, [patchMigration, block]) => committedPatchedBody(revision, base, patchMigration, block), committed) : committed
     return { signature, migration: signature === publicEntry ? '20261013141048_ediel_sc046_persistence_return_state_cb17b044.sql'
-      : s01Precision ? '20261230300000_ediel_settlement_area_series.sql' : patch ? patch[patch.length - 1][0] : migration, ...installed }
+      : s01Precision ? '20270120222000_ediel_settlement_area_series.sql' : patch ? patch[patch.length - 1][0] : migration, ...installed }
   })
   // Cutover moved the complete SC046 body into the private writer. The public
   // wrapper retained its ABI and later gained the SG11 compatibility guard.
