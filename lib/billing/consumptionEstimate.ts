@@ -282,7 +282,7 @@ async function loadEstimateHistoryWindow(companyId: string, pointId: string, win
   let cursor: { periodStart: string; id: string; time: number } | undefined;
   while (rows.length <= ESTIMATE_HISTORY_MAX_ROWS) {
     const query = supabaseService
-      .from("normalized_metering_values")
+      .from("normalized_metering_values_readable_v1")
       .select("id,period_start,period_end,quantity_kwh,status,source_type,quality_status,direction")
       .eq("company_id", companyId)
       .eq("metering_point_id", pointId)

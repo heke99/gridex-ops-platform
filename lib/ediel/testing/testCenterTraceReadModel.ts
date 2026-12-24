@@ -63,7 +63,7 @@ export async function loadTestCenterTrace(input: {
   let meteringRows: Row[] = []
   if (meteringPointId) {
     const result = await supabaseService
-      .from('normalized_metering_values')
+      .from('normalized_metering_values_readable_v1')
       .select('*')
       .eq('company_id', companyId)
       .eq('metering_point_id', meteringPointId)
