@@ -1,5 +1,6 @@
 // r4456: F1
 // R44.3 M03 / PROV.A10. Synthetic data, service ports adapted from billing-ready-underlay-stores-contract-snapshot-json.test.ts. Actual billingGate and underlayEngine.
+// r4456: NY.64
 import { expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
@@ -191,6 +192,28 @@ it.each([false,true])('binds billing readiness to each customer at the Stockholm
   }
   expect(result.readyForPricing).toBe(crossing ? 0 : 2)
   if (crossing) for (const row of result.results) expect(row.warnings).toContainEqual(expect.stringContaining('source_interval_requires_finer_data'))
+})
+
+it('en redan särredovisad inmatningsperiod ger inget andra underlag', async () => {
+  seedEngine(false)
+  tables.normalized_metering_values = [{ ...reading(false, meteringValue.period_start, meteringValue.period_end, '100'), direction: 'production' }]
+  tables.customer_supply_periods[0].source_process = 'production_receipt_obligation'
+  const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+  const result = await generateBillingUnderlaysForMonth({
+    companyId: C, billingMonth: '2026-09', separateProductionPeriodIds: [SP], automationRun: { id: uuid(51), lockToken: uuid(52) },
+  })
+  expect(result.underlays).toBe(0)
+  expect(rpcCalls.some(call => call.fn === 'gridex_store_billing_underlay_batch')).toBe(false)
+})
+
+it.each(['production','consumption'])('manuell körning med %s får inte spara inmatning i förbrukningens flöde', async direction => {
+  seedEngine(false)
+  tables.normalized_metering_values = [{ ...reading(false, meteringValue.period_start, meteringValue.period_end, '100'), direction: 'production' }]
+  tables.customer_contracts[0].energy_direction = direction
+  const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+  const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09', createdBy: uuid(51) })
+  expect(result.results[0].warnings).toContainEqual(expect.stringContaining('production_settled_separately'))
+  expect(rpcCalls.some(call => call.fn === 'gridex_store_billing_underlay_batch')).toBe(false)
 })
 
 it('rejects overlapping civil supply dates before creating either underlay', async () => {

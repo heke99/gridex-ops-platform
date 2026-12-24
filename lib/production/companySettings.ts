@@ -30,6 +30,8 @@ export type TermVersion = {
   terms_text: string | null; price_model: Record<string, unknown> | null; origin_guarantees_included: boolean
   origin_guarantees_terms: string | null; self_billing_terms: string | null; mandate: Record<string, { included: boolean; responsible?: string }> | null
   valid_from: string
+  notice_scope?: 'none' | 'business' | 'consumer' | null
+  notified_on?: string | null
 }
 export type ShutdownCheck = { counts: Record<string, number | null>; missingFlows: string[] }
 export type ProductionSettings = {
@@ -66,6 +68,10 @@ export function productionSettingsErrorText(error: unknown): string {
   const { message, details } = (error ?? {}) as { message?: string; details?: string }
   const detail = (() => { try { return JSON.parse(details ?? 'null') as unknown } catch { return null } })()
   switch (message) {
+    case 'production_notice_scope_required': return 'Välj vilka som berörs av de nya villkoren.'
+    case 'production_notice_date_required': return 'Ange när kunderna fick besked. Dagen får inte ligga i framtiden.'
+    case 'production_notice_date_unexpected': return 'Ta bort beskedsdagen om inga pågående tillsvidareavtal ändras.'
+    case 'production_notice_too_short': return 'Välj ett senare startdatum. Det krävs två veckor från beskedet, eller två månader om konsumenter berörs.'
     case 'production_settings_forbidden': return 'Du saknar behörighet att ändra bolagets produktionsavtal.'
     case 'production_settings_invalid': return 'Uppgifterna är ofullständiga eller felaktiga. Kontrollera datum, skäl och text.'
     case 'production_origin_guarantees_terms_missing': return 'Ange villkor för ursprungsgarantier när de ingår.'
