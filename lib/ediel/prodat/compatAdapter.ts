@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { switchGridArea, switchLegalReceiver } from './legalReceiver'
 import {switchPointIdentifier} from './bilateralSwitchScope'
+import {statedPointId} from './productDirection'
 import {qualifyBilateralProdatSwitchPreparation,bilateralProdatSwitchPreparationQualified,type QualifiedBilateralProdatSwitchPreparation} from '@/lib/ediel/production/bilateralProdatSwitchPreparation'
 import {rememberCustomerMasterdataDraft} from '@/lib/ediel/prodat/customerMasterdataDraft'
 import {canonicalProdatSubtypeAlias} from '@/lib/ediel/rulebook/prodatSubtypeRegistry'
@@ -154,7 +155,7 @@ function extractDateFromDtm(segment: EdifactTokenizedSegment | null | undefined,
 }
 
 function inferMeterPointIdentifier(meteringPoint: MeteringPointRow): string {
-  return String(meteringPoint.ediel_reference || meteringPoint.meter_point_id || '').trim()
+  return statedPointId(meteringPoint)
 }
 
 
@@ -798,7 +799,7 @@ function buildProdatSwitchOutboundDraft(
       siteType: input.site.site_type ?? null,
       facilityId: input.site.facility_id ?? null,
       meterPointId: input.meteringPoint.meter_point_id ?? null,
-      edielReference: input.meteringPoint.ediel_reference ?? null,
+      edielReference: statedPointId(input.meteringPoint) || null,
       gridOwnerEdielId: input.gridOwner?.ediel_id ?? null,
       gridOwnerOwnerCode: input.gridOwner?.owner_code ?? null,
       validation: buildValidationReport(validation),

@@ -102,6 +102,7 @@ beforeAll(async () => {
   await db().exec(readFileSync('supabase/migrations/20261222200000_customer_disconnection_reviews.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200100_customer_disconnection_review_rule.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200400_customer_disconnection_assessment.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20270120280000_customer_disconnection_response_day.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
   await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$2,'business'),($4,$5,'private')`, [cust, A, biz, custB, B])
 }, 60_000)
@@ -179,7 +180,7 @@ for(const [year,block,remedy,service] of [['2026','C01','C02','C03'],['2027','C0
     const payment:NonNullable<ConsumerReview['payment']>={demand:'D1',noticeFor:saved.details.paymentDemandReference,servedDemand:'D1',
       notice:{municipalityCode:saved.details.municipalityCode,paymentDemandSentOn:saved.details.paymentDemandSentOn,notifiedOn:saved.day,
         protectedCustomer:false,chosenMeasure:'avbrott'},simultaneousDispatchVerified:true,servedOn:served,alternativesInTime:true,
-      warning:true,unpaid:true,disputed:false,lastDayRule:'unchanged',municipalResponse:'no_undertaking'}
+      warning:true,unpaid:true,disputed:false,lastDayRule:'unchanged',municipalResponse:'no_undertaking',municipalResponseOn:served}
     expect(run({cause:'payment',payment})).toMatchObject({status:'manual_review',servedRule:service,deadline:year+'-11-29'})
     for(const patch of [{servedOn:facts.remedyBy},{warning:false},{alternativesInTime:false},{unpaid:false},{disputed:true},
       {municipalResponse:'written_undertaking'},{municipalResponse:'unknown'}] as const){
@@ -214,7 +215,7 @@ for(const [year,block,remedy,service] of [['2026','C01','C02','C03'],['2027','C0
         notice: { municipalityCode: scope.municipality, paymentDemandSentOn: sentOn, notifiedOn: sentOn,
           protectedCustomer: false, chosenMeasure: 'avbrott' },
         simultaneousDispatchVerified: true, servedOn, alternativesInTime: true,
-        warning: true, unpaid: true, disputed: false, lastDayRule: 'unchanged', municipalResponse: 'no_undertaking',
+        warning: true, unpaid: true, disputed: false, lastDayRule: 'unchanged', municipalResponse: 'no_undertaking', municipalResponseOn: servedOn,
       }
       const review = { cause: 'payment', payment, complaint: 'unanswered', resolution: 'pending',
         complaintAbuseEstablished: true, resolutionAbuseEstablished: true } as const

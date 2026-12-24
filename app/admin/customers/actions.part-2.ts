@@ -1,3 +1,4 @@
+import { registeredCareOf } from '@/lib/ediel/prodat/addressSlots'
 // Extracted from actions.ts; keep public imports on the facade module.
 
 
@@ -6,6 +7,7 @@ import { catalogPricesOverridden, validateContractPricing } from "@/lib/customer
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 
 import { supabaseService } from "@/lib/supabase/service"
+import { getNewBusinessWait } from "@/lib/customer-contracts/waitingNewBusiness"
 import { ensurePoaPdfArchive } from "@/lib/customers/poaDocuments"
 import { autoSendSigningLinkAfterCreate, type AutoSendSigningLinkResult } from "@/lib/customer-contracts/autoSendSigningLink"
 
@@ -32,6 +34,7 @@ import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
 import { buildIntakePriceSnapshot } from '@/lib/customers/intakePriceSnapshot'
 import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
+import { PRODUCTION_OFFERS_CLOSED_MESSAGE, productionOffersOpen } from '@/lib/production/offerGate'
 
 export async function uploadCustomerIntakeDocuments(params: {
   companyId: string;
@@ -227,7 +230,11 @@ export async function uploadCustomerIntakeDocuments(params: {
     });
 
     result.uploadedDocumentIds.push(document.id);
-    result.uploadedLabels.push("signerat avtal");
+    // NY.68: dokumentet är sparat, men avtalet kan vänta på bolagets aktörstest.
+    const wait = params.contractId
+      ? await getNewBusinessWait({ companyId: params.companyId, customerId: params.customerId, contractId: params.contractId, action: "contract_sign" }).catch(() => null)
+      : null;
+    result.uploadedLabels.push(wait?.waiting ? "signerat avtal (avtalet är inte tecknat ännu, det väntar på bolagets aktörstest)" : "signerat avtal");
 
     await insertAuditLog({
       actorUserId: params.actorUserId,
@@ -788,6 +795,18 @@ export async function createCustomerGraph(
   if (params.contractOfferId && !offer) {
     throw new Error("Det valda avtalet finns inte för bolaget. Välj avtal igen.");
   }
+  // Production is a facility of its own, so an offer never crosses over. The partner API refuses the same mix.
+  const offerDirection = offer ? offer.energy_direction ?? "consumption" : null;
+  // The point of a "mixed" site is saved as consumption, so a production offer needs a site of its own type.
+  if (offerDirection && (offerDirection === "production") !== (params.siteType === "production")) {
+    throw new Error("Anläggningens typ stämmer inte med det valda avtalet. Välj ett avtal för samma typ av el.");
+  }
+  // Without an offer the facility type is the only thing that tells the direction.
+  const productionContract = Boolean(params.contractOfferId || params.contractTypeOverride)
+    && (offer?.energy_direction === "production" || params.siteType === "production");
+  if (productionContract && !(await productionOffersOpen(params.companyId))) {
+    throw new Error(PRODUCTION_OFFERS_CLOSED_MESSAGE);
+  }
   if (params.contractOfferId || params.contractTypeOverride) {
     const pricingErrors = validateContractPricing({
       contractType: params.contractTypeOverride ?? offer?.contract_type ?? "variable_hourly",
@@ -911,7 +930,7 @@ export async function createCustomerGraph(
       ? {
           type: "registered",
           street_1: normalizedStreet,
-          street_2: normalizedCareOf,
+          street_2: registeredCareOf(normalizedCareOf),
           postal_code: normalizedPostalCode,
           city: normalizedCity,
           country: normalizedCountry,
@@ -976,6 +995,7 @@ export async function createCustomerGraph(
     contract: hasContract
       ? {
           contract_offer_id: offer?.id ?? null,
+          ...(productionContract ? { energy_direction: "production" } : {}),
           source_type: params.contractOfferId && !params.overrideReason ? "catalog" : "manual_override",
           price_snapshot: deferManualPdfReceipt ? intakePriceSnapshot?.snapshot_json : undefined,
           status: contractStatus,

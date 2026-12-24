@@ -1,3 +1,4 @@
+import { hasPowerOfAttorney } from '@/lib/customers/documentAiExtraction'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
@@ -12,6 +13,7 @@ type ExtractionRow = {
   id: string
   customer_id: string | null
   source_file_name: string | null
+  raw_text: string | null
   status: string
   extracted_fields: Record<string, unknown> | null
   field_confidence: Record<string, unknown> | null
@@ -45,7 +47,7 @@ export default async function BillingAiParserPage() {
   const { data, error } = companyId
     ? await supabase
         .from('document_ai_extractions')
-        .select('id, customer_id, source_file_name, status, extracted_fields, field_confidence, detected_signatures, detected_authorizations, detected_sites, detected_invoice_address, review_notes, created_at')
+        .select('id, customer_id, source_file_name, raw_text, status, extracted_fields, field_confidence, detected_signatures, detected_authorizations, detected_sites, detected_invoice_address, review_notes, created_at')
         .eq('company_id', companyId)
         .order('created_at', { ascending: false })
         .limit(40)
@@ -82,30 +84,47 @@ export default async function BillingAiParserPage() {
           </div>
           <div className="space-y-4 p-6">
             {rows.length === 0 ? <div className="rounded-2xl border border-dashed p-8 text-center text-sm text-slate-600">Inga dokument väntar på granskning.</div> : null}
-            {rows.map((row) => (
-              <article key={row.id} className="rounded-2xl border border-slate-200 p-4">
+            {rows.map((row) => {
+              const assessment = hasPowerOfAttorney(row.raw_text ?? '') ? row.extracted_fields?.recipientAssessment ?? 'unidentified' : null
+              const confirmRecipient = assessment === 'ambiguous' || assessment === 'unidentified'
+              return <article key={row.id} className="rounded-2xl border border-slate-200 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${tone(row.status)}`}>{formatStatusLabel(row.status)}</span>
                   <span className="text-xs text-slate-500">{new Date(row.created_at).toLocaleString('sv-SE')}</span>
                 </div>
                 <div className="mt-3 text-sm font-semibold text-slate-950">{row.source_file_name ?? 'Dokument utan filnamn'}</div>
                 <div className="mt-1 text-xs text-slate-600">Kund: {row.customer_id ?? 'Ej kopplad'}</div>
+                {Boolean(assessment) && <p className="mt-2 text-sm">
+                  {assessment === 'match'
+                    ? 'Fullmaktstagarens organisationsnummer stämmer. Granska originalet och rätten att anlita ombud innan du beslutar.'
+                    : assessment === 'mismatch'
+                      ? 'Fullmakten är ställd till ett annat bolag. Godkännande är spärrat.'
+                      : 'Kontrollera fullmaktens mottagare och omfattning i originalet.'}
+                </p>}
                 <div className="mt-4 grid gap-3 lg:grid-cols-2">
                   <pre className="max-h-52 overflow-auto rounded-2xl bg-slate-50 p-3 text-xs text-slate-700">{asJson(row.extracted_fields)}</pre>
                   <pre className="max-h-52 overflow-auto rounded-2xl bg-slate-50 p-3 text-xs text-slate-700">{asJson({ confidence: row.field_confidence, signatures: row.detected_signatures, authorizations: row.detected_authorizations, sites: row.detected_sites, invoiceAddress: row.detected_invoice_address })}</pre>
                 </div>
                 {canReview ? <form action={reviewDocumentAiExtractionAction} className="mt-4 grid gap-3 md:grid-cols-[1fr_2fr_auto]">
                   <input type="hidden" name="extraction_id" value={row.id} />
+                  {confirmRecipient && <div className="space-y-2 text-sm md:col-span-3">
+                    {row.review_notes && <p>Tidigare notering: {row.review_notes}</p>}
+                    <label className="flex items-start gap-2">
+                      <input type="checkbox" name="recipient_confirmed" value="yes" />
+                      Jag har granskat originalet och bekräftar att fullmakten är ställd till valt bolag.
+                    </label>
+                    <p>För att godkänna behöver du kryssa i rutan och ange hur du kontrollerade mottagaren.</p>
+                  </div>}
                   <select aria-label="Granskningsstatus" name="status" defaultValue={row.status} className="h-11 rounded-2xl border border-slate-300 bg-white px-4 text-sm">
                     <option value="needs_review">Kräver granskning</option>
-                    <option value="approved_for_manual_create">Godkänd – skapas manuellt</option>
+                    {assessment !== 'mismatch' && <option value="approved_for_manual_create">Godkänd – skapas manuellt</option>}
                     <option value="rejected">Avvisad</option>
                   </select>
-                  <input aria-label="Granskningsnotering" name="review_notes" defaultValue={row.review_notes ?? ''} placeholder="Granskningsnotering" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
+                  <input aria-label={confirmRecipient ? 'Skäl för godkännande' : 'Granskningsnotering'} name="review_notes" defaultValue={confirmRecipient ? '' : row.review_notes ?? ''} placeholder={confirmRecipient ? 'Skäl för godkännande' : 'Granskningsnotering'} className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
                   <button className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800">Spara</button>
                 </form> : null}
               </article>
-            ))}
+            })}
           </div>
         </section>
       </div>

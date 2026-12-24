@@ -81,7 +81,7 @@ export async function onboardEdielSupplier(input: SupplierOnboardingInput): Prom
 
 export type AgtApprovalRow = { portal_status: string | null; evidence_approved_at: string | null; needs_retest: boolean }
 
-/** NY.68: portalen visar Godkänd, en andra person har godkänt beviset och inget har ändrats sedan dess. */
+/** NY.68: portalen visar Godkänd, en superadmin har godkänt beviset och inget har ändrats sedan dess. */
 export function agtRowApproved(row: AgtApprovalRow): boolean {
   return row.portal_status === 'approved' && Boolean(row.evidence_approved_at) && !row.needs_retest
 }
@@ -102,7 +102,7 @@ export type OnboardingState = {
   agentVerifiedRoutes: number
   /** Ombudets certifikat godkänt i förtroendelistan (delat förtroende). */
   agentTrusted: boolean
-  /** AGT-rader för bolaget, med portalens status och den andra personens godkännande. */
+  /** AGT-rader för bolaget, med portalens status och superadminens godkännande. */
   agt: AgtApprovalRow[]
   /** Bolag i samma miljö bakom samma ombud som klarat provkörningen. */
   trialRunCompanies: number
@@ -131,4 +131,11 @@ export function onboardingChecklist(state: OnboardingState): ChecklistItem[] {
 /** Nästa ej klara punkt; go-live får inte begäras innan alla tidigare är klara. */
 export function onboardingNextStep(items: ChecklistItem[]): ChecklistItem | null {
   return items.find((item) => !item.done) ?? null
+}
+
+// NY.68. Ett prov i en annan roll kan inte fylla en lucka hos elleverantören.
+export function supplierTestStatus(rows: (AgtApprovalRow & { actor_role: string, message_family: string })[]) {
+  const suppliers = rows.filter(row => ['supplier', 'electricity_supplier', 'ddq'].includes(row.actor_role.trim().toLowerCase()))
+  const missing = ['PRODAT', 'UTILTS'].filter(family => !suppliers.some(row => row.message_family === family))
+  return { missing, done: missing.length === 0 && rows.every(agtRowApproved) }
 }

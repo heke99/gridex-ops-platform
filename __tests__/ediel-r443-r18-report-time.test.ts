@@ -204,6 +204,7 @@ describe('R18 rapporttid för mottagna kvartar med bolags- och transaktionskoppl
     await db.exec(`create table public.companies (id uuid primary key, archived_at timestamptz);
       create table public.platform_table_classification (table_name text primary key, kind text not null, rationale text not null, null_company_meaning text, classified_by text);
       create table public.metering_values (id uuid primary key, company_id uuid);
+      create view public.meter_reading_values_readable_v1 as select * from public.meter_reading_values where current_setting('test.locked',true) is distinct from 'yes';
       create table public.audit_logs (id uuid primary key default gen_random_uuid(), company_id uuid, actor_user_id uuid, entity_type text not null,
         entity_id text not null, action text not null, old_values jsonb, new_values jsonb, metadata jsonb);
       create function public.gridex_can_read_company(uuid) returns boolean language sql stable as $$ select $1::text = current_setting('test.company', true) $$;
@@ -248,6 +249,8 @@ describe('R18 rapporttid för mottagna kvartar med bolags- och transaktionskoppl
     expect((await publicPersist(raw, transactions, sid))[0]).toMatchObject({ idempotentReplay: true })
     expect(await effects()).toMatchObject({ series: 1, values: 2 })
     expect(await readReceivedQuarterReports(company, sid)).toEqual(read)
+    await db.exec("set local test.locked = 'yes'")
+    expect(await readReceivedQuarterReports(company, sid)).toEqual([])
     await expect(report(company, { transaction_reference: transaction.reference, reported_at: '2027-03-28T03:46:00+02:00',
       source: 'nätägarens rapportlogg', source_reference: 'RAPP-2' })).rejects.toThrow(/series_once/)
     // Mottagningstid och DTM+597 godtas inte som källa.

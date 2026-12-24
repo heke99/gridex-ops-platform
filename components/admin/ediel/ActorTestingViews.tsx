@@ -11,7 +11,6 @@ import {
   type ActorTestingSummary,
 } from '@/lib/ediel/actorTesting'
 import {
-  activateLiveEdielAction,
   prepareProductionAction,
   saveActorProfileAction,
   saveActorTestResultAction,
@@ -480,17 +479,11 @@ export function GoLiveChecklist({
         )}
 
         {canActivateLive ? (
-          <form action={activateLiveEdielAction} className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
-            <input type="hidden" name="company_id" value={summary.company.id} />
-            <input type="hidden" name="redirect_to" value={redirectPath} />
-            <h3 className="font-semibold text-emerald-950">Aktivera live Ediel</h3>
-            <p className="mt-2 text-sm leading-6 text-emerald-800">Du är på väg att aktivera riktiga marknadsmeddelanden för {summary.company.name}. Kontrollera Ediel-id, BRP Ediel-id, routes, actor_test_results och produktionsmailbox.</p>
-            <label className="mt-4 grid gap-1 text-xs font-semibold text-emerald-900">
-              Bekräftelse: skriv “ACTIVATE PRODUCTION”
-              <input aria-label="Bekräftelse: skriv “ACTIVATE PRODUCTION”" name="confirmation" className="rounded-xl border border-emerald-300 bg-white px-3 py-2 text-sm text-slate-900" />
-            </label>
-            <button disabled={summary.goLiveBlockers.length > 0} className="mt-4 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-400">{summary.goLiveBlockers.length > 0 ? 'Live blockerat – åtgärda spärrar först' : 'Aktivera live Ediel'}</button>
-          </form>
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm leading-6 text-emerald-900">
+            <h3 className="font-semibold text-emerald-950">Sätt bolaget i drift</h3>
+            <p className="mt-2">En superadmin godkänner bolaget på driftsidan. Där visas vilka roller som omfattas och vad som saknas.</p>
+            <Link href={`/admin/platform/go-live/${summary.company.id}#godkann-bolaget`} className="mt-3 inline-block font-semibold underline">Till driftsidan</Link>
+          </div>
         ) : (
           <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
             Slutlig live-aktivering kräver superadmin. Den här ytan kan användas för att följa status och förbereda kontroller.

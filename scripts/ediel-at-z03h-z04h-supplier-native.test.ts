@@ -1438,9 +1438,9 @@ describe('H actual public chain proposals; whole NOT_EXECUTED', () => {
     await expect(qualifyBilateralProdatSwitchPreparation({...scope,environment:'production'}))
       .rejects.toThrow(/^bilateral_prodat_switch_current_profile_required$/)
     expect(await qualifyBilateralProdatSwitchPreparation(scope)).toEqual(qualified)
-    // A test grid owner must fail before production route selection.
+    // A company that is not in production is stopped before the grid owner and route are read.
     await expect(prepareAndQueueEdielZ03({actorUserId:f.actorUserId,switchRequestId:f.switchId,
-      communicationRouteId:f.routeId,environment:'production'})).rejects.toThrow(/^prodat_grid_owner_mismatch$/)
+      communicationRouteId:f.routeId,environment:'production'})).rejects.toThrow(/^PRODAT Z03 stoppades: ärendet hör till produktion, men bolaget eller den valda rutten är inte i produktion\. Inget Z03 har skapats\.$/)
     // Exercise the downstream route independently, without creating an original.
     const {getGridOwnerById}=await import('@/lib/masterdata/db')
     const {resolveDecisionBackedOutboundContext}=await import('@/lib/ediel/flows/routeDecisionContext')

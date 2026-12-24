@@ -1,12 +1,14 @@
 import { requireTenantInvoiceProvider } from '@/lib/billing/providers/registry'
 import { randomUUID } from 'node:crypto'
-import { supabaseService } from '@/lib/supabase/service'
+import { maintainBillingLease } from './monthLease'
+import { renewMonthlyBillingLease, supabaseService } from '@/lib/supabase/service'
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { getBillingPeriodLock } from '@/lib/billing/invoiceReadiness'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
-import { withAutomationLock } from '@/lib/automation/locks'
+import { AutomationAlreadyRunningError, releaseAutomationLock } from '@/lib/automation/locks'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { parseBillingMonth, previousStockholmBillingMonth } from '@/lib/time/stockholm'
+import { prepareProductionMonth } from '@/lib/production/compensationMonth'
 import { runMeteringMarketDataAutopilot, type MeteringAutopilotResult } from '@/lib/metering/monthlyAutopilot'
 
 type JsonRecord = Record<string, unknown>
@@ -15,7 +17,7 @@ type MonthlyBillingAutomationStatus = 'running' | 'completed' | 'completed_with_
 export type MonthlyBillingAutomationCompanyResult = {
   companyId: string
   billingMonth: string
-  status: MonthlyBillingAutomationStatus
+  status: MonthlyBillingAutomationStatus | 'busy'
   automationRunId: string | null
   metering?: MeteringAutopilotResult | null
   underlayResult?: Awaited<ReturnType<typeof generateBillingUnderlaysForMonth>> | null
@@ -54,13 +56,6 @@ function validateCompany(company: JsonRecord) {
   return requireTenantInvoiceProvider(company)
 }
 
-async function insertRun(input: { companyId: string; periodMonth: string; actorUserId: string | null; lockKey: string; lockToken: string }) {
-  const [year, month] = input.periodMonth.split('-').map(Number)
-  const result = await supabaseService.from('billing_automation_runs').insert({ company_id: input.companyId, billing_year: year, billing_month: month, period_month: input.periodMonth, status: 'running', started_at: new Date().toISOString(), created_by: input.actorUserId, updated_by: input.actorUserId, lock_key: input.lockKey, lock_token: input.lockToken, export_requested: false, export_confirmed: false, metadata: { source: 'monthly_billing_prepare_only_v3', approval_required: true, metering_autopilot: true, run_id: randomUUID() } }).select('id').single()
-  if (result.error) throw result.error
-  return String(result.data.id)
-}
-
 async function finishRun(input: {
   companyId: string
   periodMonth: string
@@ -96,7 +91,7 @@ async function finishRun(input: {
   if (result.data !== input.automationRunId) throw new Error('Faktureringskörningen kunde inte slutföras atomiskt.')
 }
 
-export async function runMonthlyBillingAutomationForCompany(input: { companyId: string; billingMonth?: string | null; actorUserId?: string | null; companyConfig?: JsonRecord | null }): Promise<MonthlyBillingAutomationCompanyResult> {
+export async function runMonthlyBillingAutomationForCompany(input: { companyId: string; billingMonth?: string | null; actorUserId?: string | null; companyConfig?: JsonRecord | null; retryRunId?: string }): Promise<MonthlyBillingAutomationCompanyResult> {
   await assertPlatformSchemaReady()
   const periodMonth = billingMonth(input.billingMonth)
   const actorUserId = text(input.actorUserId) ?? text(process.env.GRIDEX_AUTOMATION_USER_ID)
@@ -105,80 +100,116 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
   const { environment, provider } = validateCompany(company)
   const lockKey = `billing-monthly-prepare:${input.companyId}:${periodMonth}`
 
-  return withAutomationLock({
-    lockKey,
-    companyId: input.companyId,
-    ttlSeconds: 21_600,
-    metadata: { domain: 'monthly_billing_prepare', billingMonth: periodMonth, meteringAutopilot: true },
-    run: async (lock) => {
-      const automationRunId = await insertRun({ companyId: input.companyId, periodMonth, actorUserId, lockKey: lock.lockKey, lockToken: lock.lockToken })
-      const finishScope = { companyId: input.companyId, periodMonth, automationRunId, actorUserId, lockToken: lock.lockToken }
-      const prepareRun = async (): Promise<{
-        terminal: Omit<Parameters<typeof finishRun>[0], keyof typeof finishScope>
-        result: MonthlyBillingAutomationCompanyResult
-      }> => {
-        try {
-          const periodLock = await getBillingPeriodLock({ companyId: input.companyId, billingMonth: periodMonth })
-          if (periodLock && ['locked', 'exported', 'closed'].includes(String(periodLock.status))) {
-            return {
-              terminal: { status: 'completed', totalPrepared: 0, metadata: { source: 'monthly_billing_prepare_only_v3', no_op: true, reason: 'billing_period_locked', period_lock_status: periodLock.status } },
-              result: { companyId: input.companyId, billingMonth: periodMonth, status: 'completed', automationRunId, prepared: 0, blocked: 0, failed: 0 },
-            }
-          }
-
-          const metering = await runMeteringMarketDataAutopilot({ companyId: input.companyId, billingMonth: periodMonth, actorUserId })
-          const underlayResult = await generateBillingUnderlaysForMonth({
-            companyId: input.companyId,
-            billingMonth: periodMonth,
-            createdBy: actorUserId,
-            automationRun: { id: automationRunId, lockToken: lock.lockToken },
-          })
-          const preparation = await prepareInvoiceDraftsForReview({
-            companyId: input.companyId, billingMonth: periodMonth, environment, provider, actorUserId,
-            priceTimelineReviewContractIds: underlayResult.priceTimelineReviewContractIds,
-            ...(provider === 'file_export' && environment === 'test' ? {
-              freshPriceableUnderlayIds: underlayResult.results.flatMap(row =>
-                row.status === 'ready_for_pricing' && row.underlayId ? [row.underlayId] : []),
-            } : {}),
-          })
-          const meteringBlockers = metering.review + metering.stopped + metering.requested
-          // Historic locked estimates have no draft in the month being prepared.
-          const reconciliationBlockers = underlayResult.lockedEstimateReconciliationReviewCount ?? 0
-          // OPS-1811B-10: review cases that never became a stored underlay are invisible
-          // to preparation; stored review underlays are already counted there.
-          const unsavedReviewUnderlays = underlayResult.results.filter(row =>
-            row.status === 'needs_review' && !row.underlayId).length
-          const blocked = preparation.blocked + meteringBlockers +
-            (preparation.timelineReviewsWithoutUnderlays ?? 0) + reconciliationBlockers + unsavedReviewUnderlays
-          const status: MonthlyBillingAutomationStatus = blocked > 0 || preparation.failed > 0 ? 'completed_with_blockers' : 'completed'
+  const lockToken = randomUUID()
+  const started = await supabaseService.rpc('gridex_begin_monthly_billing_run_v1' as never, {
+    p_company_id: input.companyId, p_period_month: periodMonth, p_actor_user_id: actorUserId,
+    p_lock_token: lockToken, p_retry_id: input.retryRunId ?? null,
+  } as never)
+  if (started.error) throw started.error
+  if (started.data === null) throw new AutomationAlreadyRunningError(lockKey)
+  const automationRunId = text(started.data)
+  if (!automationRunId) throw new Error('Månadskörningen kunde inte starta.')
+  const lease = { companyId: input.companyId, periodMonth, lockToken, runId: automationRunId }
+  try {
+    const finishScope = { companyId: input.companyId, periodMonth, automationRunId, actorUserId, lockToken }
+    const prepareRun = async (): Promise<{
+      terminal: Omit<Parameters<typeof finishRun>[0], keyof typeof finishScope>
+      result: MonthlyBillingAutomationCompanyResult
+    }> => {
+      try {
+        const periodLock = await getBillingPeriodLock({ companyId: input.companyId, billingMonth: periodMonth })
+        if (periodLock && ['locked', 'exported', 'closed'].includes(String(periodLock.status))) {
           return {
-            terminal: { status, totalUnderlays: preparation.underlays, totalBlocked: blocked, totalPrepared: preparation.created, metadata: { source: 'monthly_billing_prepare_only_v3', approval_required: true, metering_autopilot: metering, held_points: underlayResult.heldPoints ?? [], underlay_result: underlayResult, preparation } },
-            result: { companyId: input.companyId, billingMonth: periodMonth, status, automationRunId, metering, underlayResult, preparation, prepared: preparation.created, blocked, failed: preparation.failed },
-          }
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'Okänt fel i månatlig fakturaförberedelse.'
-          return {
-            terminal: { status: 'failed', failureReason: message, metadata: { source: 'monthly_billing_prepare_only_v3', error: message } },
-            result: { companyId: input.companyId, billingMonth: periodMonth, status: 'failed', automationRunId, error: message },
+            terminal: { status: 'completed', totalPrepared: 0, metadata: { source: 'monthly_billing_prepare_only_v3', no_op: true, reason: 'billing_period_locked', period_lock_status: periodLock.status } },
+            result: { companyId: input.companyId, billingMonth: periodMonth, status: 'completed', automationRunId, prepared: 0, blocked: 0, failed: 0 },
           }
         }
-      }
 
-      const { terminal, result } = await prepareRun()
-      await finishRun({ ...finishScope, ...terminal })
-      return result
-    },
-  })
+        const metering = await runMeteringMarketDataAutopilot({ companyId: input.companyId, billingMonth: periodMonth, actorUserId })
+        const production = await prepareProductionMonth({
+          companyId: input.companyId, billingMonth: periodMonth, actorUserId,
+          automationRun: { id: automationRunId, lockToken },
+        })
+        const underlayResult = await generateBillingUnderlaysForMonth({
+          companyId: input.companyId,
+          billingMonth: periodMonth,
+          createdBy: actorUserId,
+          separateProductionPeriodIds: production.receipts.map(row => row.supplyPeriodId),
+          automationRun: { id: automationRunId, lockToken },
+        })
+        const preparation = await prepareInvoiceDraftsForReview({
+          companyId: input.companyId, billingMonth: periodMonth, environment, provider, actorUserId,
+          priceTimelineReviewContractIds: underlayResult.priceTimelineReviewContractIds,
+          ...(provider === 'file_export' && environment === 'test' ? {
+            freshPriceableUnderlayIds: underlayResult.results.flatMap(row =>
+              row.status === 'ready_for_pricing' && row.underlayId ? [row.underlayId] : []),
+          } : {}),
+        }, { id: automationRunId, lockToken })
+        const meteringBlockers = metering.review + metering.stopped + metering.requested
+        // Historic locked estimates have no draft in the month being prepared.
+        const reconciliationBlockers = underlayResult.lockedEstimateReconciliationReviewCount ?? 0
+        // OPS-1811B-10: review cases that never became a stored underlay are invisible
+        // to preparation; stored review underlays are already counted there.
+        const unsavedReviewUnderlays = underlayResult.results.filter(row =>
+          row.status === 'needs_review' && !row.underlayId).length
+        const blocked = preparation.blocked + meteringBlockers + production.blocked +
+          (preparation.timelineReviewsWithoutUnderlays ?? 0) + reconciliationBlockers + unsavedReviewUnderlays
+        const status: MonthlyBillingAutomationStatus = blocked > 0 || preparation.failed > 0 ? 'completed_with_blockers' : 'completed'
+        return {
+          terminal: { status, totalUnderlays: preparation.underlays, totalBlocked: blocked, totalPrepared: preparation.created, metadata: { source: 'monthly_billing_prepare_only_v3', approval_required: true, metering_autopilot: metering, production: production.receipts, held_points: underlayResult.heldPoints ?? [], underlay_result: underlayResult, preparation } },
+          result: { companyId: input.companyId, billingMonth: periodMonth, status, automationRunId, metering, underlayResult, preparation, prepared: preparation.created, blocked, failed: preparation.failed },
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Okänt fel i månatlig fakturaförberedelse.'
+        return {
+          terminal: { status: 'failed', failureReason: message, metadata: { source: 'monthly_billing_prepare_only_v3', error: message } },
+          result: { companyId: input.companyId, billingMonth: periodMonth, status: 'failed', automationRunId, error: message },
+        }
+      }
+    }
+
+    const { terminal, result } = await maintainBillingLease(lease, renewMonthlyBillingLease, prepareRun)
+    await finishRun({ ...finishScope, ...terminal })
+    return result
+  } finally {
+    try { await releaseAutomationLock({ lockKey, lockToken }) }
+    catch { console.error('[monthly-billing] release_failed', { companyId: input.companyId, periodMonth }) }
+  }
 }
 
 export async function runMonthlyBillingAutomation(input: { companyId?: string | null; billingMonth?: string | null; actorUserId?: string | null } = {}) {
   await assertPlatformSchemaReady()
+  const periodMonth = billingMonth(input.billingMonth)
   const companies = await listCompanies(input.companyId)
   const results: MonthlyBillingAutomationCompanyResult[] = []
   for (const company of companies) {
     const companyId = text(company.id)
     if (!companyId) continue
-    results.push(await runMonthlyBillingAutomationForCompany({ companyId, billingMonth: input.billingMonth, actorUserId: input.actorUserId, companyConfig: company }))
+    try {
+      const result = await runMonthlyBillingAutomationForCompany({
+        companyId, billingMonth: periodMonth, actorUserId: input.actorUserId, companyConfig: company,
+      })
+      results.push(result)
+    } catch (error) {
+      // A refused claim must never finish or replace the current owner's run.
+      // Keep database details and lock tokens out of the scheduler response.
+      if (error instanceof AutomationAlreadyRunningError) {
+        results.push({ companyId, billingMonth: periodMonth, status: 'busy', automationRunId: null,
+          error: 'En månadskörning pågår redan för bolaget.' })
+      } else {
+        console.error('[monthly-billing] company_failed', { companyId, periodMonth })
+        results.push({ companyId, billingMonth: periodMonth, status: 'failed', automationRunId: null,
+          error: 'Månadskörningen kunde inte slutföras för bolaget.' })
+      }
+    }
   }
-  return { billingMonth: billingMonth(input.billingMonth), processed: results.length, completed: results.filter((row) => row.status === 'completed').length, completedWithBlockers: results.filter((row) => row.status === 'completed_with_blockers').length, failed: results.filter((row) => row.status === 'failed').length, results }
+  return {
+    billingMonth: periodMonth,
+    processed: results.length,
+    completed: results.filter(row => row.status === 'completed').length,
+    completedWithBlockers: results.filter(row => row.status === 'completed_with_blockers').length,
+    busy: results.filter(row => row.status === 'busy').length,
+    failed: results.filter(row => row.status === 'failed').length,
+    results,
+  }
 }

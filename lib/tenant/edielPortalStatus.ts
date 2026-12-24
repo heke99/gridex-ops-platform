@@ -19,6 +19,8 @@ export type NewBusinessCompany = {
   companyId: string; companyName: string | null; actorRole: 'supplier' | 'esco'; current: PortalIdentity; families: NewBusinessFamily[]
 }
 export type NewBusinessOverview = {
+  /** Sant bara för en superadmin, som får godkänna beviset. */
+  mayApprove: boolean
   settings: {
     enforcementEnabled: boolean; changedAt: string | null; reason: string | null
     systems: Record<MessageFamily, { name: string | null; version: string | null }>
@@ -26,7 +28,15 @@ export type NewBusinessOverview = {
   companies: NewBusinessCompany[]
 }
 
-type PortalRpc = 'ediel_new_business_overview_v1' | 'ediel_register_portal_status_v1' | 'ediel_approve_portal_status_v1' | 'ediel_save_portal_system_v1' | 'ediel_set_new_business_gate_v1'
+/** En markering som testbolag. Avslutade markeringar finns kvar som historik. */
+export type TestCompanyMark = {
+  id: string; companyId: string; companyName: string | null; reason: string; markedByName: string | null; markedAt: string; removedByName: string | null; removedAt: string | null
+  /** Falskt när markeringen är avslutad eller när bolaget har fått ett spår av produktion. Då stoppas bolaget. */
+  exempt: boolean
+}
+export type TestCompanies = { mayMark: boolean; marks: TestCompanyMark[]; candidates: Array<{ companyId: string; companyName: string | null }> }
+
+type PortalRpc = 'ediel_test_companies_v1' | 'ediel_mark_test_company_v1' | 'ediel_unmark_test_company_v1' | 'ediel_new_business_overview_v1' | 'ediel_register_portal_status_v1' | 'ediel_approve_portal_status_v1' | 'ediel_save_portal_system_v1' | 'ediel_set_new_business_gate_v1'
 type RpcResult = { data: unknown; error: { code?: string; message?: string } | null }
 function rpc(name: PortalRpc, args: Record<string, unknown>): PromiseLike<RpcResult> {
   const call = supabaseService.rpc.bind(supabaseService) as unknown as (name: PortalRpc, args: Record<string, unknown>) => PromiseLike<RpcResult>
@@ -52,11 +62,19 @@ export const PORTAL_FEEDBACK: Readonly<Record<string, string>> = {
   ediel_portal_evidence_already_used: 'Bevislänken är redan använd. Ta en ny skärmbild i portalen och registrera länken till den.',
   ediel_portal_status_older_than_registered: 'En nyare status är redan registrerad.',
   ediel_portal_status_already_approved: 'Bolaget är redan godkänt.',
-  ediel_portal_approval_requires_second_person: 'Den som registrerade beviset får inte godkänna det.',
+  ediel_portal_approval_requires_super_admin: 'Bara en superadmin får godkänna beviset.',
   ediel_portal_status_nothing_to_approve: 'Beviset har ändrats eller är redan godkänt. Läs sidan på nytt.',
   ediel_portal_system_invalid: 'Fyll i både system och version.',
   ediel_new_business_gate_reason_required: 'Skriv varför, med minst fem tecken.',
   ediel_new_business_gate_unacknowledged_companies: 'Spärren slogs inte på. Bekräfta varje bolag som stoppas.',
+  test_company_marked: 'Bolaget är markerat som testbolag.',
+  test_company_unmarked: 'Markeringen är borttagen. Bolaget stoppas när spärren är på, tills det är godkänt.',
+  ediel_test_company_requires_super_admin: 'Bara en superadmin får markera testbolag.',
+  ediel_test_company_reason_required: 'Skriv varför bolaget är ett testbolag, med minst fem tecken.',
+  ediel_test_company_has_production: 'Bolaget har uppgifter för produktion och kan inte vara testbolag.',
+  ediel_test_company_already_marked: 'Bolaget är redan markerat.',
+  ediel_test_company_mark_missing: 'Markeringen är redan borttagen. Läs sidan på nytt.',
+  ediel_test_company_missing: 'Välj ett bolag.',
   failed: 'Det gick inte att spara. Läs sidan på nytt innan du försöker igen.',
 }
 async function outcome(success: string, name: PortalRpc, args: Record<string, unknown>): Promise<string> {
@@ -68,6 +86,17 @@ async function outcome(success: string, name: PortalRpc, args: Record<string, un
 export async function readNewBusinessOverview(actorUserId: string): Promise<NewBusinessOverview | null> {
   const { data, error } = await rpc('ediel_new_business_overview_v1', { p_actor_user_id: actorUserId })
   return error ? null : data as NewBusinessOverview
+}
+
+export async function readTestCompanies(actorUserId: string): Promise<TestCompanies | null> {
+  const { data, error } = await rpc('ediel_test_companies_v1', { p_actor_user_id: actorUserId })
+  return error ? null : data as TestCompanies
+}
+export function markTestCompany(input: { actorUserId: string; companyId: string; reason: string }): Promise<string> {
+  return outcome('test_company_marked', 'ediel_mark_test_company_v1', { p_actor_user_id: input.actorUserId, p_company_id: input.companyId, p_reason: input.reason })
+}
+export function unmarkTestCompany(input: { actorUserId: string; companyId: string; markId: string }): Promise<string> {
+  return outcome('test_company_unmarked', 'ediel_unmark_test_company_v1', { p_actor_user_id: input.actorUserId, p_company_id: input.companyId, p_mark_id: input.markId })
 }
 
 export function registerPortalStatus(input: {

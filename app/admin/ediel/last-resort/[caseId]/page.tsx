@@ -11,8 +11,8 @@ import { LastResortError, readLastResortCase } from '@/lib/ediel/lastResort/case
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
 import { closeLastResortCaseAction, recordLastResortChoiceAction, recordLastResortStepAction, reviewLastResortCaseAction } from '../actions'
-import { BASIS_SOURCES, LAST_RESORT_PATH, readFeedback } from '../feedback'
-import { Feedback, field, ForecastFields } from '../parts'
+import { CREDIT_CONDITIONS, BASIS_SOURCES, LAST_RESORT_PATH, readFeedback } from '../feedback'
+import { Feedback, field, ForecastFields, RequestFields } from '../parts'
 
 export const dynamic = 'force-dynamic'
 
@@ -54,19 +54,35 @@ export default async function LastResortCasePage({ params, searchParams }: {
   const draft = bundle.tasks.find(task => task.type === 'last_resort_information')?.draft
   const outcomes = allowedOutcomes(state)
   const target = <><input type="hidden" name="case_id" value={caseId} /><input type="hidden" name="revision" value={state.revision} /></>
+  const offerNames = new Map((state.kind === 'request' ? bundle.offers : []).map(offer => [offer.id, `${offer.name} · version ${offer.version}`]))
   const facts: [string, string][] = [
     ['Händelse', eventLabel(state.kind, state.section)],
-    ['Händelsedag', state.day],
+    [state.kind === 'takeover' ? 'Anmälningsdag' : 'Händelsedag', state.day],
+    ...(state.noticeStartDay ? [['Startdag i meddelandet (210)', state.noticeStartDay] as [string, string]] : []),
+    ...(state.dateDecision ? [['Motivering till anmälningsdagen', state.dateDecision] as [string, string]] : []),
+    ...(steps.takeover ? [
+      ['Bekräftat övertagande', `${steps.takeover.confirmedOn} · ${steps.takeover.reference}`] as [string, string],
+      ['Meddelande till balansansvarig', steps.takeover.brpReference ?? 'Referens saknas'] as [string, string],
+    ] : []),
+    ...(steps.information ? [[user ? 'Information till elanvändaren' : 'Information till elproducenten',
+      `${steps.information.informedOn} · ${steps.information.channel} · ${steps.information.reference}`] as [string, string]] : []),
     ['Gren', user ? 'Uttag (förbrukning)' : 'Inmatning (produktion)'],
     ['Anläggning', `${bundle.point.reference ?? 'id saknas'} · nätområde ${state.gridAreaCode ?? 'saknas'}`],
     ['Underlag', `${BASIS_SOURCES[state.basis.source] ?? state.basis.source}: ${state.basis.reference}`],
     ...(user ? [['Årsprognos', state.forecast ? `${state.forecast.kwh.replace('.', ',')} kWh · ${state.forecast.source} · ${state.forecast.reference}` : 'Okänd'] as [string, string]] : []),
-    ...(state.kind === 'request' ? [['Betalning', state.compensationReference ?? 'Underlag saknas'] as [string, string]]
+    ...(state.kind === 'request' ? [
+      ['Nätavtal', state.gridAgreementReference ?? 'Underlag saknas'] as [string, string],
+      ['Betalningsvillkor', state.creditCondition ? CREDIT_CONDITIONS[state.creditCondition] : 'Ej angivet'] as [string, string],
+      ['Betalning', state.compensationReference ?? 'Underlag saknas'] as [string, string]]
       : [['Anmäld av', (state.notifyingGridOwnerId && owners.get(state.notifyingGridOwnerId)) || 'Okänd systemansvarig'] as [string, string]]),
     ['Områdesversion', link ? `${link.areaCode} · version ${link.areaVersion} · ${link.sourceReference}` : 'Ingen vald'],
     ['Publicerad leverantör', publication ? `${publication.supplierName} (${publication.supplierOrgNumber}, Ediel ${publication.supplierEdielId}) · ${publication.publisher}, publicerad ${publication.publishedOn}` : 'Ingen vald'],
     ...('balanceFrom' in review.decision ? [['Övertagande och balansansvar från', review.decision.balanceFrom] as [string, string]] : []),
     ...(choice ? [['Avtalsval', CHOICE_LABELS[choice] ?? choice] as [string, string]] : []),
+    ...(state.kind === 'request' && state.choice ? [
+      ['Erbjudna avtal', state.choice.offeredIds?.map(id => offerNames.get(id) ?? id).join(', ') || 'Utbudet saknas. Bekräfta valet på nytt före avslut.'] as [string, string],
+      ['Kundens val', `${offerNames.get(state.choice.offerId) ?? state.choice.offerId} · ${state.choice.selectedOn} · ${state.choice.reference}`] as [string, string],
+    ] : []),
     ['Ansvarig', names.get(state.responsibleUserId) ?? 'Personen är inte längre aktiv i bolaget'],
     ['Intern måldag', state.dueOn],
     ['Regelutgåva', `${review.edition.id} version ${review.edition.version} · ${review.edition.source}`],
@@ -89,6 +105,11 @@ export default async function LastResortCasePage({ params, searchParams }: {
       <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
         {facts.map(([label, value]) => <div key={label} className="contents"><dt className="font-medium">{label}</dt><dd className="min-w-0 break-words">{value}</dd></div>)}
       </dl>
+
+      {state.kind === 'request' && review.effect === 'deliver_on_request' && <p className="rounded bg-blue-50 p-3 text-sm">
+        Kunden får välja fritt bland alla avtal som bolaget erbjuder och marknadsför. Registrera valet och teckna avtalet.
+        Anmäl sedan leveransen i det ordinarie flödet med Z03L eller Z03LK innan leveransen startar. Inget skickas här.
+      </p>}
 
       <section aria-labelledby="uppgifter" className="space-y-3">
         <h2 id="uppgifter" className="text-lg font-semibold">Uppgifter</h2>
@@ -113,12 +134,18 @@ export default async function LastResortCasePage({ params, searchParams }: {
           {target}<input type="hidden" name="step" value="takeover" />
           <label className={field.label}>Dag då övertagandet bekräftades<input name="on" type="date" required className={field.control} /></label>
           <label className={field.label}>Referens till bekräftelsen<input name="reference" required maxLength={500} autoComplete="off" className={field.control} /></label>
+          <label className={field.wide}>Referens till meddelandet till den balansansvariga
+            <input name="brp_reference" required maxLength={500} autoComplete="off" className={field.control} />
+          </label>
           <button type="submit" className={field.submit}>Registrera övertagande</button>
         </form>}
 
         {review.effect === 'takeover' && !steps.information && <form action={recordLastResortStepAction} className="grid gap-4 rounded border border-slate-300 p-4 sm:grid-cols-2">
           <h2 className="text-lg font-semibold sm:col-span-2">Registrera lämnad information</h2>
           {target}<input type="hidden" name="step" value="information" />
+          <p className="text-sm sm:col-span-2">{user
+            ? 'Informera elanvändaren om villkoren snarast och ange när ett nytt avtal ska tecknas med valfri leverantör.'
+            : 'Informera elproducenten om villkoren för att ta emot el så snart som möjligt.'}</p>
           <label className={field.label}>Informationen lämnades<input name="on" type="date" required className={field.control} /></label>
           <label className={field.label}>Kanal<input name="channel" required maxLength={100} autoComplete="off" className={field.control} /></label>
           <label className={field.wide}>Referens till det som lämnades<input name="reference" required maxLength={500} autoComplete="off" className={field.control} /></label>
@@ -157,6 +184,7 @@ export default async function LastResortCasePage({ params, searchParams }: {
           <h2 className="text-lg font-semibold sm:col-span-2">Komplettera och pröva igen</h2>
           {target}
           {user && <ForecastFields value={state.forecast} />}
+          {state.kind === 'request' && <RequestFields agreement={state.gridAgreementReference} condition={state.creditCondition} />}
           {state.kind === 'request' && <label className={field.wide}>Underlag för betalningen
             <input name="compensation_reference" maxLength={500} autoComplete="off" defaultValue={state.compensationReference ?? ''} className={field.control} /></label>}
           {state.kind === 'takeover' && <label className={field.wide}>Systemansvarig som gjorde anmälan

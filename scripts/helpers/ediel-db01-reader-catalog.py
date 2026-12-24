@@ -259,6 +259,21 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 51556392815: collection 4 (20261226700000, 20261226800000, 20261227100000). Same reader scope.
     '86d9716aa012f5a66036a93bb2bdf9c6e2bf07902e876b82c3c474fce4c9a608':
         'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
+    # Capture 51578143885: collection 6 (20261227200000 to 20261231850000). Same reader scope.
+    '2c968466a09631f1a11c594559c2a10c8081cda97b31029baae26dcd5f9dac02':
+        'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
+    # Capture 51586895434: collection 7 (20261230000000 to 20261231870000). Same reader scope.
+    '1017ed7259f95b859d273553ecd1975c8d8fde1541244898632a0ed2086ee5a6':
+        'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
+    # Capture 51625818591: collection 8 (20261231880000 to 20270102100000). Computed from this capture against 1017ed72: public.ediel_messages gets FORCE ROW LEVEL SECURITY and authenticated keeps SELECT only (20261231886000). Nothing else in the scope differs.
+    '6bcb65121da0f6729ab87a6826363676c8bc16ab0d653027d639fc7ab421e187':
+        '0999452715ee9303e67a234f001a63fed3d70e0badb023f1426e80fc299d237d',
+    # Capture 51641968002: Two function bodies outside the reviewed closures changed: the waiting queue claim and the rejected sender reading.. Same reader scope.
+    '48916f2e01f52c4dbfa4a027cbf91600186b979ee182cd939e3db332d363b529':
+        '0999452715ee9303e67a234f001a63fed3d70e0badb023f1426e80fc299d237d',
+    # Capture 51641992666: collection 9 (20270102200000 to 20270102213000). Same reader scope.
+    'e21ac3ce506587d9ce8350f20b6ae2937554fc14d810a9bbe5f7348585dae760':
+        '0999452715ee9303e67a234f001a63fed3d70e0badb023f1426e80fc299d237d',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

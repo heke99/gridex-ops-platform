@@ -9,8 +9,10 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { topLevelStatements } from './helpers/forwardMigration'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
+import { ALIGNMENT } from './helpers/r443ProductionForm'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const COMPANY = id(1), OTHER = id(2), OPERATOR = id(10), OUTSIDER = id(11), MAILBOX = id(20)
@@ -25,6 +27,13 @@ vi.mock('@/lib/ediel/transport/smime', async importOriginal => {
   return { ...actual, unpackInboundSmimeIfNeeded: async (input: Parameters<typeof actual.unpackInboundSmimeIfNeeded>[0]) => io.plain === null ? actual.unpackInboundSmimeIfNeeded(input)
     : { detected: true, decryptedText: io.plain, encryptedPayloadRef: `inbound-smime://${createHash('sha256').update(io.boundTo ?? input.rawEmail ?? '').digest('hex').slice(0, 32)}`,
       securityStatus: 'decrypted' as const, validationError: null, matchedCertificateId: '00000000-0000-4000-8000-000000000050' } }
+})
+// Det vanliga APERAK-utkastet (buildAperakDraft) bär alltid en frist, svaret vid fel mottagare gör det inte.
+// Alla svar går genom samma port, så proven skickar med fristen här för att pröva porten mot driftens villkor.
+vi.mock('@/lib/ediel/core/atomicAckPersistence', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/ediel/core/atomicAckPersistence')>()
+  return { ...actual, persistAtomicOutboundAck: (input: Parameters<typeof actual.persistAtomicOutboundAck>[0], authority: Parameters<typeof actual.persistAtomicOutboundAck>[1]) =>
+    actual.persistAtomicOutboundAck({ ...input, ...(authority.ackFamily === 'APERAK' ? { ackDueAt: new Date(Date.now() + 1_800_000).toISOString() } : {}) }, authority) }
 })
 vi.mock('@/lib/supabase/service', () => {
   const client = pgliteServiceClient(() => io.db, { fault: ({ kind, target }) => { if (io.fail === `${kind}:${target}`) { io.fail = ''; throw new Error('connection lost') } } })
@@ -101,6 +110,10 @@ beforeAll(async () => {
   for (const file of ['20261227200000_ediel_wrong_recipient_negative_aperak.sql', '20261227300000_ediel_wrong_recipient_erasure.sql', '20261231500000_ediel_wrong_recipient_log_redaction.sql', '20261231700000_ops_alarm_mail_wrong_recipient.sql']) {
     for (let pass = 0; pass < 2; pass += 1) await io.db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   }
+  await io.db.exec(topLevelStatements(readFileSync('supabase/migrations/20261231886000_ediel_tenant_tables_forced_row_security.sql', 'utf8')).filter(statement => /^CREATE FUNCTION gridex_unattributed_intake\./.test(statement)).join('\n').replaceAll('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION'))
+  // Driftens villkor för svarsfristen. Det saknas i schema.sql: utan det märks inte att ett svar aldrig kan sparas i drift.
+  const ackDue = [...ALIGNMENT.matchAll(/\$q\$(CHECK \(\(\(ack_due_at IS NULL\)[^$]*)\$q\$/g)].at(-1)![1]
+  await io.db.exec(`alter table ediel_messages add constraint ediel_messages_ack_due_requires_pending_ack ${ackDue}`)
   settingAtBirth = await rows('select enabled, updated_by from ediel_wrong_recipient_erasure_settings')
   const generator = createRequire(import.meta.url)('../scripts/generate-ediel-rule-edition-sql.cjs') as { buildEdition: (root: string) => unknown; renderBlock: (edition: unknown) => string }
   await io.db.exec(generator.renderBlock(generator.buildEdition(process.cwd())))
@@ -156,6 +169,9 @@ describe('SV.11 rätt adress, fel juridisk mottagare', () => {
     expect(all('RFF')).toEqual([`RFF+ACW:DOCWR${reference}`])
     expect(all('NAD').map(segment => segment.split('+').slice(1, 3))).toEqual([['FR', `${WRONG}:160:SVK`], ['DO', `${SENDER}:160:SVK`]])
     expect(await acks('CONTRL')).toHaveLength(1)
+    // Svaret väntar inte på något eget svar och får därför ingen frist.
+    expect(await rows(`select contrl_status, aperak_status, ack_due_at from ediel_messages where direction='outbound' and message_family='APERAK'`))
+      .toEqual([{ contrl_status: 'not_required', aperak_status: 'not_required', ack_due_at: null }])
     expect(await queue()).toEqual(['APERAK', 'CONTRL'].map(family => ({ company_id: COMPANY, message_family: family, status: 'queued', send_attempt_count: 0 })))
     // Originalet har inget bolag och inget sänds vidare.
     expect(await originals()).toEqual([{ id: original.id, company_id: null, raw_payload: wire }])
@@ -412,6 +428,8 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
     expect(vi.mocked(console.warn).mock.calls.filter(([text]) => String(text).startsWith('[wrong-recipient-erasure]'))).toEqual([])
     return result.erased
   }
+  /** Mätningen inför produktion räknar bara rader utan bolag som mottagningen inte håller (1.16e). */
+  const unregistered = async () => (await rows<{ n: number }>('select gridex_unattributed_intake.unregistered_tenantless_messages_v1()::int n'))[0].n
   const mails = () => rows<Record<string, unknown>>(`select raw_email, raw_edifact_payload, body_text, body_html, match_status, raw_message_sha256 is not null hash, received_at is not null received, sender_ediel_id, receiver_ediel_id from inbound_email_messages`)
 
   it('är av från början, och sidan säger vad som tas bort och vad loggen behåller', async () => {
@@ -455,7 +473,9 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
     await enable()
     await markSent()
     expect((await traces()).length).toBeGreaterThan(3)
+    expect(await unregistered()).toBe(0)
     expect(await erase()).toBe(1)
+    expect(await unregistered()).toBe(0)
     expect(await traces()).toEqual([])
     expect(await rows(`select message, payload->>'redactedLogRows' is not null counted from ediel_message_events where message like 'Innehållet är borttaget%'`))
       .toEqual([{ message: 'Innehållet är borttaget ur meddelandet, mejlet och ändringsloggen, för mottagaren var fel och svaret är sänt.', counted: true }])

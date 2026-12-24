@@ -12,6 +12,7 @@ import Link from "next/link"
 
 
 
+import { COMPANY_DECISION_WAITS_MESSAGE } from "@/lib/customer-contracts/endedBy"
 import { createCustomerInternalNoteAction, previewCustomerContractWithdrawalAction, registerCustomerLifecycleDecisionAction, savePowerOfAttorneyScopeAction, saveReviewedCustomerWithdrawalAction } from "./actions"
 import { stockholmDateTimeInputValue } from "@/lib/time/stockholm"
 import { WithdrawalDecisionForm } from './withdrawal-decision-form'
@@ -109,9 +110,11 @@ export function LifecycleDecisionSection({
   sites,
   meteringPoints,
   contracts,
+  companyEndingWaits = false,
 }: {
   customerId: string;
   canWrite?: boolean;
+  companyEndingWaits?: boolean;
   sites: CustomerSiteRow[];
   meteringPoints: MeteringPointRow[];
   contracts: CustomerContractRow[];
@@ -270,6 +273,7 @@ export function LifecycleDecisionSection({
           kundärende. Vid ånger förbereds även bolagets bekräftelsemejl.
         </p>
       </div>
+      {companyEndingWaits ? <p role="alert" className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950">{COMPANY_DECISION_WAITS_MESSAGE}</p> : null}
       <div className="mt-5 grid gap-4 xl:grid-cols-3">
         <WithdrawalDecisionForm
           customerId={customerId}

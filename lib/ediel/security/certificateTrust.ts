@@ -8,6 +8,8 @@ import { supabaseService } from '@/lib/supabase/service'
 import {currentPreviousCrlException} from '@/lib/ediel/transport/exception/source'
 import {verifyPreviousSignedCrlCryptography} from '@/lib/ediel/transport/exception/previousCrl'
 import { checkSvkCertificatePolicy } from '@/lib/ediel/security/certificatePolicy'
+import { newestCrlPerIssuer, readCrlTimes } from '@/lib/ediel/security/crl/crlTimes'
+import { certificateSubjectDer, crlDerToPem } from '@/lib/ediel/security/crl/derCrl'
 const execute = promisify(execFile)
 export type EdielCertificateTrustScope = { companyId: string; environment: 'test' | 'production'; receiverEdielId: string }
 export type EdielCertificateTrustAuthority = EdielCertificateTrustScope & {
@@ -15,7 +17,9 @@ export type EdielCertificateTrustAuthority = EdielCertificateTrustScope & {
   /** Immutable source-owner required recipient set, not an optional allowlist. */
   validFrom: string; validTo: string; recipientFingerprints: string[]; anchors: string[]; intermediates: string[]; crls: string[];
 }
-export type EdielCertificateTrustResult = { verified: false; code: string } | { verified: true; registrationId: string; registerVersion: string; leafFingerprint: string; chainFingerprints: string[]; crlSha256: string[]; verifiedAt: string }
+/** usedForRecipient: the newest list from a CA in this recipient's chain. */
+export type EdielCertificateCrlTimes = { sha256: string; thisUpdate: string; nextUpdate: string; usedForRecipient: boolean }
+export type EdielCertificateTrustResult = { verified: false; code: string; revoked?: true } | { previousCrl?: boolean; crlTimes?: EdielCertificateCrlTimes[]; verified: true; registrationId: string; registerVersion: string; leafFingerprint: string; chainFingerprints: string[]; crlSha256: string[]; verifiedAt: string }
 const fingerprint = (certificate: X509Certificate) => certificate.fingerprint256.replaceAll(':', '').toLowerCase()
 function certificateTimeValid(c: X509Certificate, now: Date) { return Date.parse(c.validFrom) <= now.getTime() && Date.parse(c.validTo) > now.getTime() }
 function bounded(values: unknown): values is string[] { return Array.isArray(values) && values.length <= 16 && values.every(value => typeof value === 'string' && value.length > 0 && value.length <= 1_048_576) }
@@ -62,19 +66,46 @@ export async function verifyEdielCertificateTrust(input: {
     const parent = parents[0]; chain.push(parent); seen.add(fingerprint(parent))
   }
   if (chain.length === 1) return held('certificate_trust_leaf_is_ca_anchor')
+  // SV.03, R26: a list whose time has passed is the previous list and is still used. A list without
+  // readable times, or from the future, is not evidence. Each CA's own newest list decides.
+  const pkixHeld = 'certificate_trust_pkix_or_fresh_authenticated_crl_failed'
+  const lists = readCrlTimes(authority.crls)
+  if (!lists || lists.some(list => list.thisUpdate.getTime() > now.getTime())) return held(pkixHeld)
+  // OpenSSL follows the chain past an intermediate anchor up to the root and checks the root's list too.
+  const checked = [...chain]
+  for (const child of checked) for (const parent of certificates)
+    if (parent.ca && certificateTimeValid(parent, now) && !seen.has(fingerprint(parent)) && child.checkIssued(parent) && child.verify(parent.publicKey)) {
+      seen.add(fingerprint(parent)); checked.push(parent)
+    }
+  const issuers = checked.map(c => certificateSubjectDer(c))
+  const used = newestCrlPerIssuer(lists).filter(list => issuers.some(issuer => issuer.equals(list.issuerDer)))
+  const previousCrl = used.some(list => list.nextUpdate.getTime() <= now.getTime())
+  // -no_check_time is the only OpenSSL switch that accepts the previous list, and it also stops
+  // checking certificate times. Only the certificates that were time-checked above are passed on,
+  // written from the parsed objects so that nothing else in the same text follows along.
+  const timeValid = (pems: string[]) => pems.map(pem => new X509Certificate(pem)).filter(c => certificateTimeValid(c, now)).map(c => c.toString())
+  const anchors = previousCrl ? timeValid(authority.anchors) : authority.anchors
+  const intermediates = previousCrl ? timeValid(authority.intermediates) : authority.intermediates
+  const crls = previousCrl ? lists.map(list => crlDerToPem(list.der)) : authority.crls
   let directory: string | null = null
   try {
     directory = await mkdtemp(join(tmpdir(), 'ediel-public-trust-'))
     const leafPath = join(directory, 'leaf.pem'), caPath = join(directory, 'anchors.pem'), intermediatePath = join(directory, 'intermediates.pem'), crlPath = join(directory, 'revocations.pem')
-    await Promise.all([writeFile(leafPath, input.leafPem, { mode: 0o600 }), writeFile(caPath, authority.anchors.join('\n'), { mode: 0o600 }), writeFile(intermediatePath, authority.intermediates.join('\n'), { mode: 0o600 }), writeFile(crlPath, authority.crls.join('\n'), { mode: 0o600 })])
-    // -crl_check_all checks actual issuer signatures and freshness for the full
-    // chain. Default host CA stores are explicitly excluded. No historical
-    // replay time may substitute for the live transport verification instant.
-    await execute('openssl', ['verify', '-no-CApath', '-no-CAstore', '-CAfile', caPath, ...(authority.intermediates.length ? ['-untrusted', intermediatePath] : []),
-      '-CRLfile', crlPath, '-crl_check_all', '-purpose', 'smimeencrypt', '-attime', String(Math.floor(now.getTime() / 1000)), leafPath], { timeout: 10_000, maxBuffer: 65_536 })
+    await Promise.all([writeFile(leafPath, previousCrl ? leaf.toString() : input.leafPem, { mode: 0o600 }), writeFile(caPath, anchors.join('\n'), { mode: 0o600 }), writeFile(intermediatePath, intermediates.join('\n'), { mode: 0o600 }), writeFile(crlPath, crls.join('\n'), { mode: 0o600 })])
+    // -crl_check_all checks actual issuer signatures and revocation for the full
+    // chain, and freshness unless the previous list is in use. Default host CA
+    // stores are explicitly excluded. No historical replay time may substitute
+    // for the live transport verification instant.
+    await execute('openssl', ['verify', '-no-CApath', '-no-CAstore', '-CAfile', caPath, ...(intermediates.length ? ['-untrusted', intermediatePath] : []),
+      '-CRLfile', crlPath, '-crl_check_all', '-purpose', 'smimeencrypt', ...(previousCrl ? ['-no_check_time'] : ['-attime', String(Math.floor(now.getTime() / 1000))]), leafPath], { timeout: 10_000, maxBuffer: 65_536 })
     return { verified: true, registrationId: authority.registrationId, registerVersion: authority.registerVersion, leafFingerprint: fingerprint(leaf),
-      chainFingerprints: chain.map(fingerprint), crlSha256: authority.crls.map(crl => createHash('sha256').update(crl, 'utf8').digest('hex')), verifiedAt: now.toISOString() }
-  } catch { return held('certificate_trust_pkix_or_fresh_authenticated_crl_failed') }
+      chainFingerprints: chain.map(fingerprint), crlSha256: authority.crls.map(crl => createHash('sha256').update(crl, 'utf8').digest('hex')), verifiedAt: now.toISOString(),
+      previousCrl, crlTimes: lists.map(list => ({ sha256: list.sha256, thisUpdate: list.thisUpdate.toISOString(), nextUpdate: list.nextUpdate.toISOString(), usedForRecipient: used.includes(list) })) }
+  } catch (error) {
+    // OpenSSL verification error 23 is X509_V_ERR_CERT_REVOKED.
+    const output = error as { stdout?: unknown; stderr?: unknown }
+    return /^error 23 at \d+ depth lookup/m.test(`${output.stdout ?? ''}\n${output.stderr ?? ''}`) ? { verified: false, code: pkixHeld, revoked: true } : held(pkixHeld)
+  }
   finally { if (directory) await rm(directory, { recursive: true, force: true }) }
 }
 

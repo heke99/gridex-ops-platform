@@ -389,6 +389,13 @@ const PERMISSION_CATALOG: BehörighetCatalogItem[] = [
     risk: 'high',
   },
   {
+    key: 'metering.archive.read',
+    label: 'Läsa låsta mätvärden',
+    description: 'Kräver ett personligt beslut av bolagets ägare i mätvärdesarkivet och en grund för varje läsning.',
+    area: 'Metering',
+    risk: 'high',
+  },
+  {
     key: 'metering.read',
     label: 'Läsa mätning',
     description: 'Kan läsa meteringdata.',

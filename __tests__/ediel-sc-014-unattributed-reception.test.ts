@@ -226,6 +226,10 @@ async function installUnattributedTechnicalIntake() {
   }
   if (!intakeMigrationSql.trim()) throw Error('Forward technical intake migration is not implemented')
   await db.exec(intakeMigrationSql)
+  await db.exec(definition('TABLE', 'gridex_unattributed_intake.wrong_recipient_erasures ('))
+  await db.exec(definition('FUNCTION', 'gridex_unattributed_intake.is_wrong_recipient_erasure_v1('))
+  // The current reply basis asks this reader whether the source was answered before its erasure.
+  await db.exec(definition('FUNCTION', 'gridex_unattributed_intake.answered_before_erasure_v1('))
   // Current IMP05 custody is prospective: install its actual capture function
   // and triggers after intake, without scanning or attesting older raw mail.
   for (const match of schema.matchAll(/ALTER TABLE ONLY gridex_ediel_inbound_receptions\.technical_mailbox_births\n[\s\S]*?;/g)) await db.exec(match[0])
@@ -359,7 +363,12 @@ beforeEach(async () => {
     'gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.source_bindings', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions']) await db.exec(definition('TABLE', `${table} (`))
   await db.exec(definition('TABLE', 'gridex_ediel_retention.blob_tombstones ('))
   await db.exec(definition('FUNCTION', 'gridex_ediel_retention.public_content_v1('))
-  await db.exec(definition('FUNCTION', 'public.ediel_is_qualified_retention_transition_v1('))
+  // 20261227300000 (1.8): the retention check also accepts an erasure receipt from the private intake schema, which the intake migration
+  // creates later. Keep the exact captured body; its real receipt reader and table follow directly after that migration.
+  await db.exec(`set check_function_bodies=off;${definition('FUNCTION', 'public.ediel_is_qualified_retention_transition_v1(')};reset check_function_bodies`)
+  // 1.16f: the selector also reads the reply routes from the verified registry.
+  await db.exec(definition('TABLE', 'public.platform_actor_routes ('))
+  for (const name of ['reply_family_v1', 'reply_route_current_v1', 'reply_reference_matches_v1']) await db.exec(definition('FUNCTION', `gridex_ediel_technical_ack.${name}(`))
   for (const name of ['gridex_utilts_binding.wire_tokens_v1(', 'gridex_ediel_technical_ack.envelope(', 'gridex_ediel_technical_ack.capture_source(',
     'gridex_ediel_technical_ack.read_endpoint_v1(', 'gridex_ediel_technical_ack.require_actor_v1(', 'public.ediel_read_technical_source_endpoint_v2(',
     'public.gridex_validate_ediel_message_contract(', 'gridex_ediel_technical_ack.record_syntax_v1(',
@@ -498,6 +507,7 @@ describe('SC014 actual intake/admission qualification', () => {
   it('persists a fresh actual kernel CONTRL through current atomic SQL and requalifies its immutable custody with WRITE-only PREPARE authority', async () => {
     const basis = await captureKnownSyntax()
     await installCurrentAtomicCustody()
+    await installUnattributedTechnicalIntake()
     const source = (await rows('public.ediel_messages'))[0] as unknown as EdielMessageRow
     const beforeSource = structuredClone(source), beforeGuide = await rows('gridex_ediel_ack_guide.source_bindings'), beforeBusiness = structuredClone(port.business)
     const domainTables = ['customers', 'customer_sites', 'metering_points', 'customer_contracts', 'metering_permissions']

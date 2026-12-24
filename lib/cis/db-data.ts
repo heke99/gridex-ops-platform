@@ -131,14 +131,12 @@ export async function listMeteringValuesByCustomerId(
   customerId: string,
   options: { companyId?: string | null; limit?: number } = {}
 ): Promise<MeteringValueRow[]> {
-  let query = supabaseService
-    .from('metering_values')
+  if (!options.companyId) return []
+  const query = supabaseService
+    .from('metering_values_list_readable_v1')
     .select('*')
+    .eq('company_id', options.companyId)
     .eq('customer_id', customerId)
-
-  if (options.companyId) {
-    query = query.eq('company_id', options.companyId)
-  }
 
   const { data, error } = await query
     .order('read_at', { ascending: false })
@@ -153,17 +151,13 @@ export async function listAllMeteringValues(options: {
   companyId?: string | null
   limit?: number
 } = {}): Promise<MeteringValueRow[]> {
-  let queryBuilder = supabaseService
-    .from('metering_values')
+  if (!options.companyId) return []
+  const { data, error } = await supabaseService
+    .from('metering_values_list_readable_v1')
     .select('*')
+    .eq('company_id', options.companyId)
     .order('read_at', { ascending: false })
     .limit(options.limit ?? 200)
-
-  if (options.companyId) {
-    queryBuilder = queryBuilder.eq('company_id', options.companyId)
-  }
-
-  const { data, error } = await queryBuilder
 
   if (error) throw error
 

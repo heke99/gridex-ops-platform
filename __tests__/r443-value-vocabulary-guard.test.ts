@@ -24,7 +24,8 @@ beforeAll(async () => {
   const changes = later.flatMap((file) => [...readFileSync(join('supabase/migrations', file), 'utf8')
     .matchAll(/ALTER TABLE (?:ONLY )?public\.\w+\s+(?:DROP|ADD) CONSTRAINT[^;]*;/gi)].map((match) => match[0]))
     // Satser inbäddade i en migrerings objektlista ($q$…$q$) speglar produktionens befintliga objekt och kan inte köras som egen sats här.
-    .filter((sql) => !sql.includes('$'))
+    // Detsamma gäller en sats som migreringen bygger med format(): villkoret (%s) finns först när den körs.
+    .filter((sql) => !sql.includes('$') && !sql.includes('%s'))
   const rows = async () => (await db.query<{ k: string; d: string }>(`select conrelid::regclass::text || '.' || a.attname k, pg_get_constraintdef(c.oid) d
     from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
     where c.contype = 'c' and cardinality(c.conkey) = 1 and pg_get_constraintdef(c.oid) ~ '= ANY \\(ARRAY\\['`)).rows

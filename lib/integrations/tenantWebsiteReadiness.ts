@@ -132,6 +132,7 @@ function operationBlocker(operation: TenantOperation, decision: TenantOperationD
     'webhook.deliver': 'Tenantens webhookleverans är inte redo.',
     'ediel.production.send': 'Tenantens Ediel-produktion får inte skicka.',
     'ediel.test.process': 'Tenantens Ediel-test får inte köras.',
+    'ediel.response.send': 'Tenantens svar till motparten får inte skickas.',
     'invitation.accept': 'Tenantens inbjudningar får inte accepteras.',
     'company_user.manage': 'Tenantens användare får inte administreras.',
     'production.prepare': 'Tenantens produktion får inte förberedas.',

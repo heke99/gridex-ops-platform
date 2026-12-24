@@ -1,33 +1,23 @@
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { supabaseService } from '@/lib/supabase/service'
 
-export const REQUIRED_PRODUCTION_EVIDENCE = ['TGT', 'AGT', 'SHADOW_PRODUCTION', 'LIMITED_PILOT', 'LIVE_TENANT_INTEGRITY', 'RESTORE_REPLAY'] as const
-export type EdielCertificationEvidenceType = typeof REQUIRED_PRODUCTION_EVIDENCE[number]
+export type EdielCertificationEvidenceType = 'TGT' | 'AGT' | 'SHADOW_PRODUCTION' | 'LIMITED_PILOT' | 'LIVE_TENANT_INTEGRITY' | 'RESTORE_REPLAY'
+
+/** Bevisen för produktion och var de kommer ifrån. Databasen avgör dem (20261231884000), samma svar för kontrollen och sändningen. */
+export const REQUIRED_PRODUCTION_EVIDENCE = ['TGT', 'RESTORE_REPLAY', 'AGT', 'SHADOW_PRODUCTION', 'LIVE_TENANT_INTEGRITY'] as const
+export const PLATFORM_EVIDENCE = ['TGT', 'RESTORE_REPLAY'] as const
+export type PlatformEvidenceType = typeof PLATFORM_EVIDENCE[number]
+export type ProductionEvidenceItem = {
+  type: typeof REQUIRED_PRODUCTION_EVIDENCE[number]
+  status: 'met' | 'missing' | 'expired' | 'failed' | 'revoked'
+  source: 'platform' | 'actor_test' | 'dry_run' | 'measured'
+  reference?: string | null; document?: string | null; testedAt?: string | null; approvedAt?: string | null; validUntil?: string | null
+  tests?: Array<{ actorRole: string; messageFamily: string }>
+  faults: string[]
+}
+/** missing: det som stoppar kontrollen. Provkörningen görs efter kontrollen och räknas därför inte här. */
+export type ProductionEvidence = { ready: boolean; missing: string[]; items: ProductionEvidenceItem[] }
 export const CANONICAL_ENGINE_SCHEMA_VERSION = '20260713100000-ediel-completion-and-platform-contract'
-
-export type EdielCertificationEvidenceRecord = {
-  id: string
-  company_id: string
-  environment: string
-  evidence_type: string
-  status: string
-  engine_schema_version: string
-  external_reference: string | null
-  evidence_document_reference: string | null
-  tested_at: string | null
-  approved_at: string | null
-  approved_by: string | null
-  valid_until: string | null
-  metadata: Record<string, unknown> | null
-  created_at: string
-  updated_at: string
-}
-
-export type EdielCertificationEvidenceSnapshot = {
-  records: EdielCertificationEvidenceRecord[]
-  verifiedAt: number
-  pilotRequired: boolean
-}
 
 type EvidenceRow = {
   evidence_type?: unknown
@@ -42,24 +32,6 @@ type EvidenceRow = {
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
-}
-
-async function isLimitedPilotRequired(companyId: string): Promise<boolean> {
-  const { count, error } = await supabaseService
-    .from('ediel_messages')
-    .select('id', { count: 'exact', head: true })
-    .eq('company_id', companyId)
-    .eq('environment', 'production')
-    .eq('direction', 'outbound')
-    .eq('status', 'sent')
-  if (error) throw error
-  return (count ?? 0) > 0
-}
-
-function requiredProductionEvidence(pilotRequired: boolean) {
-  return pilotRequired
-    ? [...REQUIRED_PRODUCTION_EVIDENCE]
-    : REQUIRED_PRODUCTION_EVIDENCE.filter((type) => type !== 'LIMITED_PILOT')
 }
 
 export function isEdielCertificationEvidenceApproved(
@@ -81,54 +53,32 @@ export function isEdielCertificationEvidenceApproved(
   return validUntil !== null && validUntil > checkedAt
 }
 
-export async function listEdielCertificationEvidence(companyId: string): Promise<EdielCertificationEvidenceRecord[]> {
+export async function getEdielCertificationEvidenceReadiness(companyId: string): Promise<ProductionEvidence> {
   const normalizedCompanyId = text(companyId)
   if (!normalizedCompanyId) throw new Error('certification_evidence_company_required')
-  const { data, error } = await supabaseService
-    .from('ediel_certification_evidence')
-    .select('id,company_id,environment,evidence_type,status,engine_schema_version,external_reference,evidence_document_reference,tested_at,approved_at,approved_by,valid_until,metadata,created_at,updated_at')
-    .eq('company_id', normalizedCompanyId)
-    .eq('environment', 'production')
-    .eq('engine_schema_version', CANONICAL_ENGINE_SCHEMA_VERSION)
-    .order('evidence_type', { ascending: true })
+  const { data, error } = await supabaseService.rpc('canonical_ediel_production_evidence_readiness', { p_company_id: normalizedCompanyId })
   if (error) throw error
-  return (data ?? []) as EdielCertificationEvidenceRecord[]
+  const items = (data as { items?: unknown } | null)?.items
+  const types = Array.isArray(items) ? items.map((item) => (item as { type?: unknown } | null)?.type) : []
+  if (types.length !== REQUIRED_PRODUCTION_EVIDENCE.length || REQUIRED_PRODUCTION_EVIDENCE.some((type) => !types.includes(type))) throw new Error('Bevisen kunde inte läsas')
+  const list = items as ProductionEvidenceItem[]
+  const missing = list.filter((item) => item.status !== 'met').map((item) => item.type as string)
+  return { ready: missing.length === 0, missing: missing.filter((type) => type !== 'SHADOW_PRODUCTION'), items: list }
 }
 
-export async function getEdielCertificationEvidenceSnapshot(
-  companyId: string,
-): Promise<EdielCertificationEvidenceSnapshot> {
-  const normalizedCompanyId = text(companyId)
-  if (!normalizedCompanyId) throw new Error('certification_evidence_company_required')
-  const [records, pilotRequired] = await Promise.all([
-    listEdielCertificationEvidence(normalizedCompanyId),
-    isLimitedPilotRequired(normalizedCompanyId),
-  ])
-  return { records, verifiedAt: Date.now(), pilotRequired }
-}
-
-export async function getEdielCertificationEvidenceReadiness(companyId: string) {
-  const normalizedCompanyId = text(companyId)
-  if (!normalizedCompanyId) throw new Error('certification_evidence_company_required')
-  const { data, error } = await supabaseService
-    .from('ediel_certification_evidence')
-    .select('evidence_type,status,external_reference,evidence_document_reference,tested_at,approved_at,approved_by,valid_until')
-    .eq('company_id', normalizedCompanyId)
-    .eq('environment', 'production')
-    .eq('engine_schema_version', CANONICAL_ENGINE_SCHEMA_VERSION)
+/** Registrerar eller återkallar ett bevis som gäller hela plattformen. Databasen kräver en superadmin. */
+export async function registerPlatformEvidence(input: {
+  actorUserId: string; type: PlatformEvidenceType; decision: 'approved' | 'revoked'
+  externalReference: string | null; documentReference: string | null; testedAt: string | null; validUntil: string | null; reason: string | null
+}): Promise<string> {
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
+  const { data, error } = await rpc('ediel_register_platform_evidence_v1', {
+    p_actor_user_id: input.actorUserId, p_evidence_type: input.type, p_decision: input.decision, p_external_reference: input.externalReference,
+    p_document_reference: input.documentReference, p_tested_at: input.testedAt, p_valid_until: input.validUntil, p_reason: input.reason,
+  })
   if (error) throw error
-  const pilotRequired = await isLimitedPilotRequired(normalizedCompanyId)
-  const now = Date.now()
-  const rows = (data ?? []) as EvidenceRow[]
-  const passed = new Set(
-    rows
-      .filter((row) => isEdielCertificationEvidenceApproved(row, now))
-      .map((row) => text(row.evidence_type))
-      .filter((value): value is string => Boolean(value)),
-  )
-  const required = requiredProductionEvidence(pilotRequired)
-  const missing = required.filter((type) => !passed.has(type))
-  return { ready: missing.length === 0, passed: [...passed], missing, pilotRequired }
+  if (typeof data !== 'string' || !data) throw new Error('platform_evidence_id_missing')
+  return data
 }
 
 export async function recordEdielCertificationEvidence(input: {

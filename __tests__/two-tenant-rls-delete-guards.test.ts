@@ -38,6 +38,8 @@ async function deleteAllAs(userId: string, table: Table, permissive: boolean) {
     await db.exec('set local session_replication_role = replica')
     const before = await fixtureIds()
     await db.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: userId, role: 'authenticated', aud: 'authenticated' })])
+    // Inloggade har inte längre skrivrätt i fakturatabellen. Rätten ges här, så att radskyddet prövas för sig.
+    await db.exec(`grant delete on public.${table} to authenticated`)
     await db.exec('set local row_security = on; set local role authenticated')
     await db.exec(`delete from public.${table}`)
     await db.exec('reset role')
@@ -47,6 +49,11 @@ async function deleteAllAs(userId: string, table: Table, permissive: boolean) {
     await db.exec('rollback')
   }
 }
+
+it('customer_invoices cannot be deleted at all by a signed-in user as captured', async () => {
+  expect((await db.query(`select has_table_privilege('authenticated','public.customer_invoices','DELETE') d, has_table_privilege('authenticated','public.customer_invoices','UPDATE') u, has_table_privilege('authenticated','public.customer_invoices','INSERT') i`)).rows)
+    .toEqual([{ d: false, u: false, i: false }])
+})
 
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()

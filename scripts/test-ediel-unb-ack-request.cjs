@@ -354,8 +354,11 @@ test('actual outbound route contract still selects ediel_ack for UTILTS_ERR',asy
         message_family:'UTILTS_ERR',target_email:'synthetic@example.invalid'}
     },evaluateProductionTransportSecurity:unavailable})],
     ['@/lib/ediel/systemTestPackages',synthetic({EDIEL_SYSTEM_TEST_PACKAGES:{find:unavailable}})],
-    ['@/lib/ediel/security/outboundRecipientCertificate',synthetic({outboundRecipientCertificateScopeBlocker:unavailable})],
+    ['@/lib/ediel/security/outboundRecipientCertificate',synthetic({outboundRecipientCertificateScopeBlocker:unavailable,
+      recipientCertificateHasEnded:unavailable,recipientCertificateRowStatus:unavailable,RECIPIENT_CERTIFICATE_READ_STATUSES:[]})],
+    ['@/lib/ediel/security/recipientCertificatePlaintext',synthetic({missingRecipientCertificatePlaintextApplies:unavailable,recipientPlaintextDecision:unavailable})],
     ['@/lib/supabase/service',synthetic({supabaseService:{from:unavailable,rpc:unavailable}})],
+    ['@/lib/supabase/tenantDb',synthetic({tenantDb:unavailable})],
     ['@/lib/routes/routeReadiness',synthetic({expectedApplicationReference:requestType=>{captured.push(requestType);throw stop}})],
   ])
   const file=path.join(root,'lib/ediel/outbox/routeContract.ts')

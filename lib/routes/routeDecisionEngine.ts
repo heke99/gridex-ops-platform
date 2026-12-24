@@ -837,6 +837,7 @@ export async function decideCommunicationRoute(
         routeProfileId: profile.id,
         applyFixes: false,
         approveProduction: false,
+        searchDirectory: true,
       });
       for (const issue of readiness.blockers) {
         if (blockingReasons.some((existing) => existing.code === issue.code)) continue;

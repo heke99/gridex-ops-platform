@@ -39,6 +39,7 @@ import { processInboundEmailMessage } from '@/lib/inbound-mail/edielInboundProce
 import { sendOutboxItem } from '@/lib/ediel/outbox/sendOutboxItem'
 import { storeMailboxFetchMessage } from '@/lib/inbound-mail/edielMailboxPoller.part-2'
 import { applyForwardMigration } from './helpers/forwardMigration'
+import { applyPendingMigrations } from './helpers/pendingMigrations'
 
 const SENDER = '7350000000001', RECEIVER = '21660'
 let reference = 0
@@ -80,6 +81,7 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
   for (const file of ['20261223310000_ediel_response_risk_notice', '20261223340000_ediel_held_packaging_contrl_release']) await applyForwardMigration(io.db, file)
+  await applyPendingMigrations(io.db, '20270104')
   await io.db.exec(readFileSync('supabase/migrations/20261221200001_ediel_rule_edition_t26_anchor.sql', 'utf8'))
   await insertMigrationReferenceRows(io.db, ['gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions'])
   await io.db.exec('select gridex_ediel_wire_namespace.inspect_legacy_v1()')
@@ -137,10 +139,11 @@ describe('PROV.A14 från hållen plan till exakt en köad CONTRL', () => {
     expect(await rows(`select status from ediel_unresolved_items`)).toEqual([{ status: 'resolved' }])
     expect(await rows(`select action, actor_user_id from audit_logs where entity_type='inbound_email_message'`)).toEqual([{ action: 'ediel_packaging_contrl_released', actor_user_id: OPERATOR }])
     expect((await listHeldPackagingContrls())[0]).toMatchObject({ released: true, queued: { outboxStatus: 'queued' } })
-    // Köposten har ingen egen väg ut: den ordinarie sändvägen stoppar bolag som inte är godkända för produktion.
+    // Köposten har ingen egen väg ut: den går genom den ordinarie sändvägen. NY.68: en kvittens stoppas inte av att
+    // bolaget saknar godkännande för produktion. Den stannar här i nästa kontroll, eftersom provet saknar inloggning för brevlådan. Inget lämnar provet.
     const [item] = await rows<{ id: string }>('select id from ediel_outbox')
-    expect(await sendOutboxItem({ actorUserId: OPERATOR, outboxItemId: item.id })).toMatchObject({ status: 'blocked', messageId: null })
-    expect(await rows('select status, blocked_reason from ediel_outbox')).toEqual([{ status: 'blocked_tenant_state', blocked_reason: 'capability_not_ready' }])
+    expect(await sendOutboxItem({ actorUserId: OPERATOR, outboxItemId: item.id })).toMatchObject({ status: 'failed', messageId: null })
+    expect(await rows('select status, blocked_reason, last_error from ediel_outbox')).toEqual([{ status: 'failed', blocked_reason: null, last_error: 'ediel_original_mailbox_smtp_custody_required' }])
     expect(delivery).not.toHaveBeenCalled()
   }, 60_000)
 
@@ -189,6 +192,26 @@ describe('PROV.A14 från hållen plan till exakt en köad CONTRL', () => {
     expect(await release(mail)).toBe('packaging_release_endpoint_not_unique')
     expect([await acks(), await queue(), await releases()]).toEqual([[], [], []])
     expect(await rows('select count(*)::int n from inbound_ediel_parse_results')).toEqual([{ n: 0 }])
+  }, 60_000)
+
+  it('använder en kvittensrutt skapad ur registret när ingen annan finns, med registrets adress', async () => {
+    const REGISTRY = id(60), NET = id(61), OWN_ROUTE = id(62), OWN_PROFILE = id(63), address = 'utilts@motpart.example'
+    await applyForwardMigration(io.db, '20270102213000_ediel_reply_routes_from_registry')
+    await seed(`update ediel_route_profiles set is_enabled=false where id='${PROFILE}';
+      insert into platform_actor_routes(id,actor_id,environment,message_family,status,is_verified,auto_send_allowed,communication_type,communication_address,party_id,interchange_party_id,registry_market)
+        values ('${REGISTRY}','${NET}','production','UTILTS','active',true,true,'smtp','${address}','${SENDER}','${SENDER}','EL');
+      insert into communication_routes(id,company_id,route_name,route_scope,environment_type,target_email,is_active,target_system) values ('${OWN_ROUTE}','${COMPANY}','Kvittens UTILTS','ediel_ack','production','${address}',true,'production_ediel');
+      insert into ediel_route_profiles(id,company_id,communication_route_id,environment,is_active,is_enabled,message_family,sender_ediel_id,sender_sub_address,receiver_ediel_id,mailbox,smtp_host,smtp_port,encryption_mode,transport_security_mode,tls_required,metadata)
+        values ('${OWN_PROFILE}','${COMPANY}','${OWN_ROUTE}','production',true,true,'EDIEL_ACK','${RECEIVER}','SUB1','${SENDER}','ediel@example.invalid','smtp.example.invalid',465,'none','unencrypted',true,'{"replyFamily":"UTILTS","platform_actor_route_id":"${REGISTRY}"}')`)
+    try {
+      const mail = await receive(multi()); expect(await release(mail)).toBe('queued')
+      expect(await rows(`select route_profile_id, receiver_email, application_reference, status from ediel_messages where direction='outbound'`)).toEqual([expect.objectContaining({ route_profile_id: OWN_PROFILE, receiver_email: address, application_reference: '23-DDQ-UTILTS' })])
+      expect(await queue()).toEqual([{ company_id: COMPANY, status: 'queued', message_family: 'CONTRL', ack_outcome: 'positive', send_attempt_count: 0 }])
+      await seed(`update platform_actor_routes set is_verified=false where id='${REGISTRY}'`)
+      expect(await release(await receive(multi()))).not.toBe('queued'); expect(await acks()).toHaveLength(1)
+    } finally {
+      await seed(`delete from ediel_route_profiles where id='${OWN_PROFILE}'; delete from communication_routes where id='${OWN_ROUTE}'; delete from platform_actor_routes where id='${REGISTRY}'; update ediel_route_profiles set is_enabled=true where id='${PROFILE}'`)
+    }
   }, 60_000)
 
   it('utan beslut kan ett flerfaldigt original aldrig bli ett tekniskt original', async () => {

@@ -26,7 +26,7 @@
 2. Post-deploy smoke: login, `/admin`, `/admin/system-health`, one portal
    account, `GET /api/v1/website/public-contracts` with the tenant API key.
 3. For each launching tenant, superadmin presses **Make tenant live**
-   (`activateLiveEdielAction`) — verify audit row in `company_go_live_reviews`
+   (`approveCompanyProductionAction`) — verify audit row in `company_go_live_reviews`
    and `live_approved_by/at` set.
 4. Verify first production Ediel send passes the first-send approval flow
    intentionally (do not blanket-disable `production_send_lock_enabled`).

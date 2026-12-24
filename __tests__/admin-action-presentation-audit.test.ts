@@ -1,3 +1,4 @@
+import { waitingProduction } from '@/lib/ediel/production/productionReceipt'
 import * as crypto from 'node:crypto'
 import fs from 'node:fs'
 import vm from 'node:vm'
@@ -121,6 +122,8 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/components/admin/ui/AdminActionsMenu') return { default: ({ label = 'Mer', children }: { label?: string; children: React.ReactNode }) => React.createElement('div', null, React.createElement('span', null, label), children) }
     if (name === '@/components/admin/ui/AdminDisclosurePanel') return { default: ({ id, title, children }: { id: string; title: string; children: React.ReactNode }) => React.createElement('details', { id }, React.createElement('summary', null, title), children) }
     if (name === '@/lib/admin/supplyEndTaskReview') return load('lib/admin/supplyEndTaskReview.ts')
+    if (name === '@/lib/billing/monthRecovery') return load('lib/billing/monthRecovery.ts')
+    if (name === '@/lib/billing/monthIncomplete') return load('lib/billing/monthIncomplete.ts')
     if (name === '@/lib/billing/invoiceGroupPreparationFeedback') return load('lib/billing/invoiceGroupPreparationFeedback.ts')
     if (name === '@/lib/billing/invoicePaymentPeriod') return load('lib/billing/invoicePaymentPeriod.ts')
     if (name === '@/lib/facility/facilityLookupStatus') return load('lib/facility/facilityLookupStatus.ts')
@@ -159,6 +162,12 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/billing/underlayCorrectionTask') return load('lib/billing/underlayCorrectionTask.ts')
     if (name === './UnderlayCorrectionDecision') return load('app/admin/operations/tasks/UnderlayCorrectionDecision.tsx')
     if (name === './correctionActions') return actions
+    if (name === '@/lib/ediel/sla/actorTestWatch') return load('lib/ediel/sla/actorTestWatch.ts')
+    if (name === './ActorTestCase') return load('app/admin/operations/tasks/ActorTestCase.tsx')
+    if (name === './actorTestActions') return actions
+    if (name === './ProductionReceiptButton') return load('app/admin/operations/tasks/ProductionReceiptButton.tsx')
+    if (name === './productionReceiptAction') return { registerProductionReceiptAction: async () => null }
+    if (name === '@/lib/ediel/production/productionReceipt') return { waitingProduction }
     if (name === '@/lib/billing/billingSettingsModel') return load('lib/billing/billingSettingsModel.ts')
     if (name === '@/lib/billing/consolidatedInvoiceAdmin') return load('lib/billing/consolidatedInvoiceAdmin.ts')
     if (name === '@/lib/billing/invoiceReviewData') return { invoiceReviewActivePath, listInvoiceReviewRows: async () => records.invoices ?? [] }
@@ -595,6 +604,22 @@ it('preserves the per-task write boundary and collapses allowed status actions',
   expect(html).toContain('Syntetisk uppgift')
   expect(html).not.toContain('name="task_id"')
   expect(html).not.toContain('Kör automatisk uppföljning')
+})
+it('NY.62: shows every facility a received Z04D waits for, and the registration only to a writer in the company', async () => {
+  permissions = ['metering.read']
+  records.tasks = [{ id: 'task-d', company_id: companyId, title: 'Mottagen el', status: 'open', priority: 'high', customer_id: null, task_type: 'ediel_supply_reception',
+    metadata: { lastResortMessageId: 'message-d', receptionPeriods: ['mandatory_purchase'], productionWaiting: [
+      { facility: '735123456700011000', reason: 'production_receipt_waits_for_message' }, { facility: '735123456700021000', reason: 'production_receipt_consumption_unknown' }] } }]
+  let html = await render('operations/tasks')
+  expect(html).toContain('Anläggning 735123456700011000: Den är klar att registrera men väntar på de andra.')
+  expect(html).toContain('Anläggning 735123456700021000: Förbrukningsanläggningen i fält 319 finns inte hos bolaget.')
+  expect(html).not.toContain('Registrera mottagningen')
+  permissions = ['masterdata.write', 'metering.read']
+  expect(await render('operations/tasks')).not.toContain('Registrera mottagningen')
+  permissions = ['masterdata.write', 'metering.read', 'communication.write']
+  html = await render('operations/tasks')
+  expect(html).toContain('Registrera mottagningen')
+  expect(html).toContain('name="task_id" value="task-d"')
 })
 it('uses an active row company for platform task controls and selects one company for the sweep', async () => {
   platform = true

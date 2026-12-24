@@ -646,7 +646,8 @@ describe.each(profiles)('ordinary supplier Z01$variant finite coupled producer',
 
   it('reaches the strict renderer facility gate after valid source/process reads', async () => {
     setup(profile)
-    boundary.rows.metering_points[0].ediel_reference = '73512345678901234'
+    // r4456: NY.61. The own id comes first, so the malformed value has to be the own id.
+    Object.assign(boundary.rows.metering_points[0], { ediel_reference: '73512345678901234', meter_point_id: '73512345678901234' })
     boundary.snapshot()
     const result = await run()
     expect(result).toMatchObject({ prepared: false, message: null, blockerCode: 'render_failed' })

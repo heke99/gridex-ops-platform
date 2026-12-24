@@ -77,8 +77,14 @@ describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
       for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/^ALTER TABLE public\.(\w+)\n([\s\S]*?);/gm)) if (/^\s*ADD COLUMN (IF NOT EXISTS )?customer_id /m.test(body)) tables.push(name)
       for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/CREATE TABLE (?:IF NOT EXISTS )?public\.(\w+)\s*\(([\s\S]*?)\n\);/gi)) if (/^\s*customer_id /m.test(body)) tables.push(name)
     }
+    // NY.42. Läsvyerna tillkom efter schemaexporten och bär kund-id även vid urval av enstaka kolumner.
+    const locks = read('supabase/migrations/20270120170000_metering_permission_locks.sql')
+      + read('supabase/migrations/20270120170003_metering_list_indexes.sql')
+    const meteringViews = [...locks.matchAll(/CREATE\s+(?:OR REPLACE\s+)?VIEW\s+public\.(\w+_readable_v1)\b/gi)].map(match => match[1])
+    expect(meteringViews).toHaveLength(4)
+    views.push(...meteringViews)
     expect([...tables, ...views].filter(name => !CUSTOMER_OWNED_TABLES.has(name)), 'lägg till i lib/customers/protectedCustomerTables.ts').toEqual([])
-    expect([...CUSTOMER_OWNED_TABLES].filter(name => !tables.includes(name) && !schema.includes(`CREATE VIEW public.${name} `))).toEqual([])
+    expect([...CUSTOMER_OWNED_TABLES].filter(name => !tables.includes(name) && !meteringViews.includes(name) && !schema.includes(`CREATE VIEW public.${name} `))).toEqual([])
   })
 
   // Säkerhetsgranskningen av 928f18d3c1: en egen session går förbi maskningen, så radregeln måste finnas i databasen.
@@ -169,6 +175,10 @@ describe('den gemensamma maskningen (R19)', () => {
     expect(await (await get('customers?select=full_name&or=(customer_number.eq.K-1,full_name.ilike.*anna*)')).json()).toEqual([{ full_name: L }])
     expect(asked.at(-1)!.searchParams.get('select')).toBe('full_name,gx_protected_owner:id')
     expect(asked.at(-1)!.searchParams.get('id')).toBe(`not.in.(${hidden})`)
+    for (const view of ['metering_values_list_readable_v1', 'metering_values_readable_v1', 'normalized_metering_values_readable_v1', 'meter_reading_values_readable_v1']) {
+      await get(view + '?select=id')
+      expect(asked.at(-1)!.searchParams.get('select')).toBe('id,gx_protected_owner:customer_id')
+    }
     await get('powers_of_attorney?select=status&signer_name=ilike.*anna*')
     expect(asked.at(-1)!.searchParams.get('or')).toBe(`(customer_id.is.null,customer_id.not.in.(${hidden}))`)
     await get('customers?select=full_name&customer_number=eq.K-1&email=not.is.null')

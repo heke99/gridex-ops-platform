@@ -3,7 +3,7 @@ import {tokenizeEdifact,observeCompletedEdifactSegments,segmentComposite,segment
 import {parseUna,type EdifactServiceStringAdvice} from '@/lib/ediel/core/una'
 import type {CanonicalEdielPolicy} from './canonicalEdielPolicy'
 import type {EdielRulebookIssue} from './rulebook'
-import {PRODAT_APERAK_FIELD_NAMES,PRODAT_APERAK_APPLICATION_TEXTS,prodatAperakFieldWireLabel,prodatAperakInvalidPrefix} from '@/lib/ediel/prodat/prodatAperakText'
+import {PRODAT_APERAK_FIELD_NAMES,PRODAT_APERAK_APPLICATION_TEXTS,prodatAperakFieldWireLabel,prodatAperakInvalidPrefix,prodatApplicationTextAllowed} from '@/lib/ediel/prodat/prodatAperakText'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import {utiltsErrSourceCopyViolations} from '@/lib/ediel/utilts/errSourceCopy'
 import {UTILTS_HEADER_IDENTITY_GUIDE_CONSTRAINTS,validUtiltsLegalIdentity} from '@/lib/ediel/utilts/headerIdentityGuide'
@@ -269,7 +269,7 @@ export function validateCanonicalAckGuide(input:{policy:CanonicalEdielPolicy;raw
   else {
    if(!ref[0]||ref[0].length>constraints.fieldReferenceMax||ref[1]||ref[2]!=='260'||ref.slice(3).some(Boolean))add('ACK_APERAK_FIELD_REFERENCE_INVALID','Negativ ERC ska peka på sin egen source-kvalificerade felreferens.','FTX/A903/A904')
    if(!utilts&&['41','42'].includes(code)&&!CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.fieldLabels[ref[0]??''])add('ACK_PRODAT_FIELD_REFERENCE_UNKNOWN','A904 ska referera ett PRODAT-fältnummer.','FTX/A904')
-   if(!utilts&&code==='40'&&(!CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.applicationTexts[ref[0]??'']||literal[0]!==CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.applicationTexts[ref[0]??'']))add('ACK_PRODAT_APPLICATION_TEXT_INVALID','A903/A905 ska ange det föreskrivna PRODAT-applikationsfelet.','FTX/A903/A905')
+   if(!utilts&&code==='40'&&(!CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.applicationTexts[ref[0]??'']||!prodatApplicationTextAllowed(literal[0]??'',CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.applicationTexts[ref[0]??''])))add('ACK_PRODAT_APPLICATION_TEXT_INVALID','A903/A905 ska ange det föreskrivna PRODAT-applikationsfelet.','FTX/A903/A905')
    const label=prodatAperakFieldWireLabel(ref[0]??'')
    if(!utilts&&code==='41'&&label&&literal[0]!==`${label}${CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.missingSuffix}`&&!literal[0]?.startsWith(`${label}${CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.missingCustomerPrefix}`))add('ACK_PRODAT_MISSING_TEXT_INVALID','ERC41 ska använda det svenska fältnamnet och föreskriven beskrivning.','FTX/A905')
    const invalidPrefix=`${prodatAperakInvalidPrefix(ref[0]??'')??''} `

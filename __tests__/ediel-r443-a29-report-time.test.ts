@@ -23,6 +23,13 @@ function from(table: string) {
     const db = port.db as PGlite
     const params: unknown[] = []
     const where = filters.map(([col, op, value]) => {
+      if (op === 'lte') { params.push(value); return `${col} <= $${params.length}` }
+      if (op === 'cursor') {
+        const match = /^read_at\.lt\.([^,]+),and\(read_at\.eq\.([^,]+),id\.gt\.([^,)]+)\)$/.exec(String(value))
+        if (!match || match[1] !== match[2]) throw Error('bad cursor')
+        params.push(match[1], match[3])
+        return `(read_at < $${params.length-1} OR (read_at = $${params.length-1} AND id > $${params.length}))`
+      }
       if (op === 'is') return `${col} IS NULL`
       if (op === 'in') { params.push(value); return `${col} = ANY($${params.length})` }
       params.push(value); return `${col} = $${params.length}`
@@ -51,8 +58,11 @@ function from(table: string) {
     in: (col: string, value: unknown) => { filters.push([col, 'in', value]); return q },
     is: (col: string) => { filters.push([col, 'is', null]); return q },
     order: () => q,
+    lte: (col: string,value: string) => { filters.push([col,'lte',value]); return q },
+    or: (expression:string) => { filters.push(['','cursor',expression]); return q },
     limit: (n: number) => { limit = n; return q },
-    range: (a: number, b: number) => { offset = a; limit = b - a + 1; return q },
+    range: (a: number, b: number) => { if (a !== 0) throw Error('metering_export_offset_forbidden')
+      offset = a; limit = b - a + 1; return q },
     maybeSingle: () => { single = true; return run() },
     then: (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) => run().then(resolve, reject),
   }
@@ -115,6 +125,7 @@ beforeAll(async () => {
     CREATE TABLE public.companies (id uuid PRIMARY KEY, archived_at timestamptz);
     CREATE TABLE public.metering_values (id uuid PRIMARY KEY, company_id uuid, read_at timestamptz, created_at timestamptz DEFAULT now());
     GRANT SELECT ON public.metering_values TO service_role;
+    CREATE VIEW public.metering_values_list_readable_v1 AS SELECT * FROM public.metering_values WHERE id <> '${id(999)}';
     CREATE TABLE public.meter_reading_series (id uuid PRIMARY KEY, company_id uuid NOT NULL, source_ediel_message_id uuid, source_transaction_reference text);
     CREATE TABLE public.audit_logs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, actor_user_id uuid, entity_type text NOT NULL,
       entity_id text NOT NULL, action text NOT NULL, old_values jsonb, new_values jsonb, metadata jsonb);
@@ -229,6 +240,7 @@ describe('PROV.A29 rapporttid i bolagets ordinarie vy', () => {
 describe('PROV.A29 full export, exportlänk och registrering', () => {
   const many = Array.from({ length: 250 }, (_, i) => id(1000 + i))
   beforeAll(async () => {
+    await db().query(`INSERT INTO metering_values (id,company_id,read_at) VALUES ($1,$2,$3)`,[id(999),A,measured])
     await db().query(`INSERT INTO metering_values (id, company_id, read_at)
       SELECT u.id, $2, timestamptz '2027-06-01T00:00:00Z' - make_interval(mins => u.n::int) FROM unnest($1::uuid[]) WITH ORDINALITY AS u(id, n)`, [many, A])
   })
@@ -240,6 +252,7 @@ describe('PROV.A29 full export, exportlänk och registrering', () => {
     expect(ids).toHaveLength(252)
     expect(new Set(ids).size).toBe(252)
     expect(ids).not.toContain(valueB)
+    expect(ids).not.toContain(id(999))
     const paged = await listCompanyMeteringValuesForExport(A, 100)
     expect(paged.map(value => value.id)).toEqual(ids)
     // Rapporttiden läses även för mätvärden efter de första 200.
@@ -247,6 +260,16 @@ describe('PROV.A29 full export, exportlänk och registrering', () => {
       sourceReference: 'RAPP-250', actorUserId: actor })
     const withReports = await attachMeteringReportTimes(A, paged)
     expect(withReports.find(value => value.id === many[249])?.report_time?.source_reference).toBe('RAPP-250')
+  })
+  // r4456: NY.42. Repeated timestamps span several pages.
+  it('fortsätter från senaste värdets id även när mättiden är samma', async () => {
+    await db().exec('BEGIN')
+    try {
+      await db().query('update metering_values set read_at=$1 where company_id=$2',[measured,A])
+      const rows = await listCompanyMeteringValuesForExport(A, 17)
+      expect(rows.map(row=>row.id)).toEqual((await db().query<{id:string}>(
+        'select id from metering_values_list_readable_v1 where company_id=$1 order by read_at desc,id',[A])).rows.map(row=>row.id))
+    } finally { await db().exec('ROLLBACK') }
   })
   it('bolagets vy har länken till den fullständiga exporten', () => {
     const html = renderToStaticMarkup(createElement(MeteringBusinessView, { requests: [], values: [row(valueA)], query: '', businessData: { customers: [], sites: [], meters: [] } as never }))

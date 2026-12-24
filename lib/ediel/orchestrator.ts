@@ -9,6 +9,8 @@ import {
   isIssuedControlledLiveBinding, normalizeCertificateFingerprint, selectControlledCertificateId,
   CONTROLLED_LIVE_REFUSED, type ControlledLiveBinding,
 } from '@/lib/ediel/transport/controlledLiveSendGuard'
+import {recordHeldEdielMessage} from '@/lib/ediel/sla/actorTestWatch'
+import {edielNewBusinessRefusal} from '@/lib/tenant/newBusinessGate'
 import {SmtpDeliveryUncertainError, isSmtpDeliveryUncertain} from '@/lib/ediel/transport/smtpOutcome'
 import type {AcceptedEdielTransportProjection} from '@/lib/ediel/transport/acceptedProjection'
 
@@ -347,11 +349,18 @@ export async function sendQueuedEdielMessage(params: {
     },
   })
 
-  await sendEdielMessageViaSmtp(message, {
-    actorUserId,
-    smtpMimeMode: sendConsistency.resolvedSmtpMimeMode,
-    controlledBinding: controlledBinding ?? undefined,
-  })
+  try {
+    await sendEdielMessageViaSmtp(message, {
+      actorUserId,
+      smtpMimeMode: sendConsistency.resolvedSmtpMimeMode,
+      controlledBinding: controlledBinding ?? undefined,
+    })
+  } catch (error) {
+    // NY.68: databasen nekade före SMTP. Handläggaren får ett ärende direkt, även när meddelandet saknar rad i utkorgen.
+    const refusal = edielNewBusinessRefusal(error)
+    if (refusal && message.company_id) await recordHeldEdielMessage({ companyId: message.company_id, messageId: message.id, refusal })
+    throw error
+  }
 
   // Outbox/direct-send bridge: the message was just sent over SMTP outside the
   // outbox worker. Any open ediel_outbox row for the same message must be

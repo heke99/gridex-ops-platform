@@ -7,9 +7,11 @@ import { requirePlatformAdminActionAccess } from "@/lib/admin/guards"
 import { supabaseService } from "@/lib/supabase/service"
 import { assertUserCanOperateCompany } from "@/lib/tenant/scope"
 
+import { parseContractEndedBy } from "@/lib/customer-contracts/endedBy"
+import { endCustomerOnRequest } from "@/lib/customer-contracts/waitingNewBusiness"
 import { logUsageEvent } from "@/lib/audit/actionLogger"
 import type { CustomerActionState } from "./customer-action-state"
-import { CustomerActionError, getActorUserId, getNullableString, getString, insertAuditLog, runCustomerCardAction } from './profile-actions.part-1'
+import { CustomerActionError, getActorUserId, getNullableString, getString, insertAuditLog, requireCompanyMayEndCustomer, runCustomerCardAction } from './profile-actions.part-1'
 
 export async function deleteStorageObjectsForCustomer(
   customerId: string,
@@ -192,16 +194,21 @@ export async function archiveCustomerImpl(
     typeof customerBefore.company_id === "string" ? customerBefore.company_id : null,
   );
 
+  await requireCompanyMayEndCustomer(formData, { companyId, customerId });
+
   const archiveReason = reason ?? "Arkiverad via kundkort.";
 
   // Customer, sites, metering points, contracts, switch requests and the
   // audit row are written in one transaction; any failure rolls back all.
-  const { data, error } = await supabaseService.rpc("gridex_archive_customer_v1", {
-    p_company_id: companyId,
-    p_customer_id: customerId,
-    p_actor_user_id: actorUserId,
-    p_reason: archiveReason,
-  });
+  const endedBy = parseContractEndedBy(formData.get("ended_by"));
+  const { data, error } = endedBy === "customer" || endedBy === "switch"
+    ? await endCustomerOnRequest({ companyId, customerId, actorUserId, endedBy, mode: "archive", reason: archiveReason })
+    : await supabaseService.rpc("gridex_archive_customer_v1", {
+      p_company_id: companyId,
+      p_customer_id: customerId,
+      p_actor_user_id: actorUserId,
+      p_reason: archiveReason,
+    });
 
   if (error) throw error;
 

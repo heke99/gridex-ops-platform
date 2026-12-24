@@ -22,6 +22,7 @@ import {
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { websiteApplicationPayloadToIntakeRow } from '@/lib/website/applicationCustomerIntakeRow'
 import { buildCustomerParamsFromImportRow } from '@/app/admin/customers/actions.part-3'
+import { readableProductionOfferError } from '@/lib/production/offerGate'
 import { createCustomerGraph } from '@/app/admin/customers/actions.part-2'
 
 const WRITE_PERMISSIONS = { anyOf: ['customers.write', 'switching.write', 'metering.write', 'poa.write'] }
@@ -698,7 +699,7 @@ async function saveApplicationReview(input: { applicationId: string; formData: F
     },
     p_customer: application.customer_id ? customerReviewStateValues(readiness) : null,
   })
-  if (error) throw error
+  if (error) throw readableProductionOfferError(error)
   const result = (saved ?? {}) as { customer_site_id?: string | null; metering_point_id?: string | null; contract_id?: string | null }
   const siteId = result.customer_site_id ?? null
   const meteringPointId = result.metering_point_id ?? null

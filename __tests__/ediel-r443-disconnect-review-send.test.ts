@@ -3,6 +3,7 @@
 // (qualifyPersistedBilateralProdatOutboundOriginal, anropad av validateRulebookMessageWithRegistry
 // i läget send) kör samma avbrottsprövning som kön. Migreringarna 20261222200000 och
 // 20261222200100 körs i PGlite; bara den nativa kvalificerings-RPC:n är en testersättning.
+import { seedDisconnectionReviewScope } from './helpers/disconnectionReviewScope'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { DISCONNECTION_FRESHNESS_TABLES_SQL } from './helpers/disconnectionFreshnessTables'
@@ -103,8 +104,10 @@ beforeAll(async () => {
   await db().exec(readFileSync('supabase/migrations/20261222200100_customer_disconnection_review_rule.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200400_customer_disconnection_assessment.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261223800000_complaint_block_review_all_users.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20270120280000_customer_disconnection_response_day.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL)`, [A])
   await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$2,'business')`, [cust, A, biz])
+  await seedDisconnectionReviewScope(db(), contract, point)
 }, 60_000)
 afterAll(async () => { await db().close() })
 beforeEach(async () => { await db().exec('DELETE FROM customer_disconnection_reviews; DELETE FROM audit_logs') })

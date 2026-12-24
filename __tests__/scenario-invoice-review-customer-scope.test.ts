@@ -17,6 +17,7 @@ vi.mock('@/lib/supabase/service', async () => {
       global: {
         fetch: async (input: RequestInfo | URL) => {
           const url = new URL(String(input))
+          if (['gridex_acquire_automation_lock','gridex_release_automation_lock','gridex_billing_month_ready_v1'].includes(url.pathname.split('/').at(-1)!)) return Response.json(true)
           io.reads.push(url)
           expect(url.searchParams.get('company_id')).toBe('eq.co-1')
           if (url.pathname.endsWith('/billing_underlays')) {

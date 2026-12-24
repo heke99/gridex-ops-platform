@@ -1048,6 +1048,13 @@
       "kommenterade": 1,
       "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
       "note": "Miljöspärren för Test Center (steg 8): bolagsregistret läses per id (companies saknar company_id) för operating_environment."
+    },
+    {
+      "file": "lib/ediel/flows/switchEnvironment.ts",
+      "table": "companies",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
+      "note": "Miljön för Z03 (1.16c): bolagets egen rad läses per id (companies saknar company_id) för driftläget."
     }
   ]
 }

@@ -159,6 +159,7 @@ export type CustomerPortalContext = {
   companyId: string | null
   customerIds: string[]
   requestResponseCustomerIds?: string[]
+  withdrawalCustomerIds?: string[]
   customers: CustomerPortalCustomerRow[]
   branding: CustomerPortalBranding
 }

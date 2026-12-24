@@ -132,6 +132,7 @@ beforeAll(async () => {
   await db().exec(readFileSync('supabase/migrations/20261223800000_complaint_block_review_all_users.sql', 'utf8'))
   await db().exec('ALTER TABLE customer_supply_periods ADD actual_start_date date, ADD actual_end_date date, ADD market_start_at timestamptz, ADD market_end_at timestamptz')
   await db().exec(readFileSync('supabase/migrations/20261220000300_preliminary_billing_watch_binding.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20270120280000_customer_disconnection_response_day.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
   await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$2,'business'),($4,$5,'private')`, [cust, A, biz, custB, B])
 }, 60_000)

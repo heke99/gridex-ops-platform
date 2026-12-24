@@ -398,9 +398,10 @@ export async function ensureZ01SupplierKnownWrongGridArea(f: Z01SupplierNativeFi
  * Nothing rewrites a blocked result or stamps a source ready for the test.
  */
 export async function originateZ01SupplierRequest(f: Z01SupplierNativeFixture,
-  afterEnqueue?: (queued: Awaited<ReturnType<typeof enqueueCustomerDataRequestAutomation>>) => Promise<void>) {
+  afterEnqueue?: (queued: Awaited<ReturnType<typeof enqueueCustomerDataRequestAutomation>>) => Promise<void>, requestedByHandler = false) {
   const queued = await enqueueCustomerDataRequestAutomation({companyId: f.companyId, customerId: f.customerId,
-    siteId: f.siteId, meteringPointId: f.pointId, actorUserId: f.actorUserId, source: 'synthetic_z01_native_acceptance'})
+    siteId: f.siteId, meteringPointId: f.pointId, actorUserId: f.actorUserId, source: 'synthetic_z01_native_acceptance',
+    ...(requestedByHandler ? {requestedByHandler} : {})})
   if (queued.redirectedToManualFacilityRequest) phaseFailure('enqueue_redirect', queued)
   // Observe the real active-job window before any worker completes this job.
   // This hook cannot replace the enqueue, worker, publication or physical send.

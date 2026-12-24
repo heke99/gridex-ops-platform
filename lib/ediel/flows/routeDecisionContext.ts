@@ -216,6 +216,7 @@ export async function resolveDecisionBackedOutboundContext(params: {
       // underlying profile too, before accepting that effective value.
       ['route_profile', canonical.routeRuntime?.application_reference],
     ] as const) {
+      if (family === 'UTILTS' && source.startsWith('actor') && /^23-(DDQ|DGI)-PRODAT$/i.test(declared ?? '')) continue
       if (nonEmpty(declared) && !sameToken(declared, authoritativeApplicationReference)) {
         throw new Error(
           `canonical_application_reference_mismatch:${source}:${declared}:${authoritativeApplicationReference}`,

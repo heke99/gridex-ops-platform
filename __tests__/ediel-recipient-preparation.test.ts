@@ -272,6 +272,17 @@ describe('test-run recipient preparation with actual AGT gates and persistence',
     expect(external.tables.ediel_test_run_locks).toMatchObject([{ company_id: companyId, active_test_run_id: run.id }])
     expect(external.directoryInputs).toEqual([])
   })
+  it('stores the id and fingerprint of the certificate that is used when the one on the route is revoked', async () => {
+    const other = createSyntheticEdielRecipientFixture({ subjectEmail: portalEmail, caCommonName: 'Synthetic other CA' })
+    try {
+      const input = arrangeTestRun()
+      external.tables.ediel_certificates.push(recipientRow({ id: 'replacement', business_code: 'Z04',
+        public_certificate_pem: other.leafPem, valid_from: other.leaf.validFrom, valid_to: other.leaf.validTo }))
+      external.authority = { ...authority('test'), recipientFingerprints: [fingerprint, other.fingerprint],
+        anchors: [anchorPem, other.anchorPem], crls: [revokedCrl, other.cleanCrl] }
+      expect(await prepareEdielTestRunTransportMetadata(input)).toMatchObject({ certificate_id: 'replacement', certificate_fingerprint_sha256: other.fingerprint })
+    } finally { other.dispose() }
+  })
   it.each([
     { name: 'foreign company', change: { company_id: otherCompanyId }, want: /certifikatet recipient finns inte/ },
     { name: 'wrong business code', change: { business_code: 'Z03' }, want: /message_code_mismatch/ },

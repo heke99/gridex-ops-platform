@@ -1,5 +1,5 @@
-import { approvePortalStatusAction, registerPortalStatusAction, savePortalSystemAction, setNewBusinessGateAction } from './newBusinessActions'
-import { PORTAL_FEEDBACK, type MessageFamily, type NewBusinessCompany, type NewBusinessFamily, type NewBusinessOverview } from '@/lib/tenant/edielPortalStatus'
+import { approvePortalStatusAction, markTestCompanyAction, registerPortalStatusAction, savePortalSystemAction, setNewBusinessGateAction, unmarkTestCompanyAction } from './newBusinessActions'
+import { PORTAL_FEEDBACK, type MessageFamily, type NewBusinessCompany, type NewBusinessFamily, type NewBusinessOverview, type TestCompanies } from '@/lib/tenant/edielPortalStatus'
 import { formatAdminDateTime } from '@/lib/ui/format'
 
 const FIELD = 'mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900'
@@ -15,9 +15,11 @@ const TONE: Readonly<Record<string, string>> = {
 const MISSING: Readonly<Record<string, string>> = {
   portal_approved_with_evidence: 'portalens status Godkänd med bevis',
   portal_approved_with_evidence_after_change: 'ett nytt bevis på Godkänd, daterat efter ändringen',
-  second_person_approval: 'godkännande av en andra person',
+  super_admin_approval: 'godkännande av en superadmin',
   production_identity: 'entydiga uppgifter i drift',
 }
+// Spärren på elavtal frågar alltid efter elhandel. Därför har varje bolag en sådan rad.
+const SUPPLIER_ROW = 'Raden för elhandlare gäller elavtal: nya avtal, uppsägningar och hävningar. Den visas även för bolag som bara har energitjänst.'
 const IDENTITY = [
   ['legalEdielId', 'Bolagets Ediel-id'], ['unbEdielId', 'Id i UNB'], ['transportAgentEdielId', 'Ombudets Ediel-id'],
   ['edielAddress', 'Ediel-adress'], ['systemName', 'System'], ['systemVersion', 'Version'],
@@ -31,9 +33,9 @@ function Evidence({ reference }: { reference: string }) {
     : <span className="break-all">{reference}</span>
 }
 
-function Family({ company, family, name, currentUserId }: { company: NewBusinessCompany; family: NewBusinessFamily; name: MessageFamily; currentUserId: string }) {
+function Family({ company, family, name, mayApprove }: { company: NewBusinessCompany; family: NewBusinessFamily; name: MessageFamily; mayApprove: boolean }) {
   const { decision } = family
-  const waiting = family.portalStatus === 'approved' && !family.approvedBy && decision.reasonCode === 'second_person_missing'
+  const waiting = family.portalStatus === 'approved' && !family.approvedBy && decision.reasonCode === 'super_admin_approval_missing'
   return (
     <div className={`rounded-2xl border p-4 text-sm ${TONE[decision.status ?? 'not_approved']}`}>
       <p className="font-bold">{FAMILY[name]}: {STATUS[decision.status ?? 'not_approved']}</p>
@@ -52,15 +54,14 @@ function Family({ company, family, name, currentUserId }: { company: NewBusiness
           <dt>Godkänt av</dt><dd>{family.approvedBy ? `${family.approvedByName ?? family.approvedBy}, ${formatAdminDateTime(family.approvedAt)}` : '—'}</dd>
         </dl>
       ) : null}
-      {waiting && family.registeredBy === currentUserId ? <p className="mt-3 font-semibold">Du registrerade beviset. En annan person måste godkänna det.</p> : null}
-      {waiting && family.registeredBy !== currentUserId && family.registeredAt ? (
+      {waiting && !mayApprove ? <p className="mt-3 font-semibold">En superadmin måste godkänna beviset.</p> : null}
+      {waiting && mayApprove && family.registeredAt ? (
         <form action={approvePortalStatusAction} className="mt-3">
           <input type="hidden" name="companyId" value={company.companyId} />
           <input type="hidden" name="actorRole" value={company.actorRole} />
           <input type="hidden" name="messageFamily" value={name} />
           <input type="hidden" name="evidenceRegisteredAt" value={family.registeredAt} />
           <p className="mb-2">Datumet {formatAdminDateTime(family.portalStatusAt)} är angivet av {family.registeredByName ?? 'den som registrerade'}. Kontrollera det mot beviset innan du godkänner.</p>
-          <p className="mb-2">Godkännandet kräver behörigheten Attestera Ediel-test i bolaget.</p>
           <button className={BUTTON}>Godkänn beviset</button>
         </form>
       ) : null}
@@ -68,8 +69,53 @@ function Family({ company, family, name, currentUserId }: { company: NewBusiness
   )
 }
 
+/** Bolagen som spärren inte stoppar, vem som markerade dem och historiken. */
+function TestCompaniesBlock({ test }: { test: TestCompanies | null }) {
+  if (test === null) return <p role="alert" className="text-sm font-semibold text-red-800">Uppgifterna om testbolag kunde inte läsas.</p>
+  const active = test.marks.filter((mark) => !mark.removedAt), ended = test.marks.filter((mark) => mark.removedAt)
+  return (
+    <div className="space-y-3">
+      <h3 className="text-lg font-black text-slate-950">Testbolag som spärren inte stoppar</h3>
+      <p className="text-sm text-slate-700">Bara en superadmin kan markera ett testbolag. Får bolaget uppgifter för produktion stoppas det igen, även om det är markerat.</p>
+      {active.length === 0 ? <p className="text-sm text-slate-700">Inget bolag är markerat som testbolag.</p> : null}
+      {active.map((mark) => (
+        <article key={mark.id} className="rounded-2xl border border-slate-200 p-4 text-sm text-slate-900">
+          <h4 className="font-bold">{mark.companyName ?? mark.companyId}</h4>
+          <p className="mt-1">Markerat av {mark.markedByName ?? 'okänd person'}, {formatAdminDateTime(mark.markedAt)}: {mark.reason}</p>
+          {mark.exempt ? null : <p className="mt-1 font-semibold text-red-800">Markeringen gäller inte. Bolaget har uppgifter för produktion och stoppas.</p>}
+          {test.mayMark ? (
+            <form action={unmarkTestCompanyAction} className="mt-3">
+              <input type="hidden" name="companyId" value={mark.companyId} />
+              <input type="hidden" name="markId" value={mark.id} />
+              <button className={BUTTON} aria-label={`Ta bort markeringen för ${mark.companyName ?? mark.companyId}`}>Ta bort markeringen</button>
+            </form>
+          ) : null}
+        </article>
+      ))}
+      {test.mayMark && test.candidates.length > 0 ? (
+        <form action={markTestCompanyAction} className="grid gap-3 rounded-2xl border border-slate-200 p-4 md:grid-cols-2">
+          <label className={LABEL}>Bolag<select name="companyId" required defaultValue="" className={FIELD}>
+            <option value="" disabled>Välj bolag</option>
+            {test.candidates.map((company) => <option key={company.companyId} value={company.companyId}>{company.companyName ?? company.companyId}</option>)}
+          </select></label>
+          <label className={LABEL}>Varför är det ett testbolag?<input name="reason" required minLength={5} maxLength={500} className={FIELD} /></label>
+          <div><button className={BUTTON}>Markera som testbolag</button></div>
+        </form>
+      ) : null}
+      {ended.length > 0 ? (
+        <details className="text-sm text-slate-700">
+          <summary>Borttagna markeringar</summary>
+          <ul className="mt-2 space-y-1">
+            {ended.map((mark) => <li key={mark.id}>{mark.companyName ?? mark.companyId}: markerat av {mark.markedByName ?? 'okänd person'}, {formatAdminDateTime(mark.markedAt)} ({mark.reason}). Borttaget av {mark.removedByName ?? 'okänd person'}, {formatAdminDateTime(mark.removedAt)}.</li>)}
+          </ul>
+        </details>
+      ) : null}
+    </div>
+  )
+}
+
 /** NY.68: om bolagen får göra nya affärer, vad som saknas, och spärren som administratören slår på. */
-export default function NewBusinessSection({ overview, currentUserId, feedback }: { overview: NewBusinessOverview | null; currentUserId: string; feedback: string | null }) {
+export default function NewBusinessSection({ overview, testCompanies, feedback }: { overview: NewBusinessOverview | null; testCompanies: TestCompanies | null; feedback: string | null }) {
   const message = feedback && Object.hasOwn(PORTAL_FEEDBACK, feedback) ? PORTAL_FEEDBACK[feedback] : null
   const enabled = overview?.settings.enforcementEnabled === true
   const stopped = (overview?.companies ?? []).filter((company) => company.families[0].decision.outcome !== 'tillåt')
@@ -79,7 +125,7 @@ export default function NewBusinessSection({ overview, currentUserId, feedback }
       <div>
         <h2 id="nya-affarer-rubrik" className="text-xl font-black text-slate-950">Får bolaget göra nya affärer?</h2>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
-          Ett bolag är godkänt först när Edielportalen visar Godkänd, beviset är registrerat och en andra person har godkänt det. Ändras ombud, Ediel-adress, id i UNB, system eller version sätts Under test automatiskt.
+          Ett bolag är godkänt först när Edielportalen visar Godkänd, beviset är registrerat och en superadmin har godkänt det. Ändras ombud, Ediel-adress, id i UNB, system eller version sätts Under test automatiskt.
         </p>
       </div>
       {message ? <p role="status" className="text-sm font-semibold text-slate-900">{message}</p> : null}
@@ -94,6 +140,7 @@ export default function NewBusinessSection({ overview, currentUserId, feedback }
               {!enabled && stoppedCompanies.length > 0 ? (
                 <fieldset className="space-y-2">
                   <legend className="font-semibold">De här bolagen stoppas när spärren slås på. Bekräfta varje bolag.</legend>
+                  <p>{SUPPLIER_ROW}</p>
                   {stoppedCompanies.map((company) => (
                     <label key={company.companyId} className="flex items-start gap-2">
                       <input type="checkbox" name="acknowledgedCompanyIds" value={company.companyId} required className="mt-1" />
@@ -107,6 +154,8 @@ export default function NewBusinessSection({ overview, currentUserId, feedback }
               <button className={BUTTON}>{enabled ? 'Slå av spärren' : 'Slå på spärren'}</button>
             </form>
           </div>
+
+          <TestCompaniesBlock test={testCompanies} />
 
           <div>
             <h3 className="text-lg font-black text-slate-950">System och version i Edielportalen</h3>
@@ -147,7 +196,8 @@ export default function NewBusinessSection({ overview, currentUserId, feedback }
 
           <div className="space-y-4">
             <h3 className="text-lg font-black text-slate-950">Status per bolag, roll och meddelandetyp</h3>
-            {overview.companies.length === 0 ? <p className="text-sm text-slate-700">Inget aktivt bolag har en marknadsroll i drift.</p> : null}
+            <p className="text-sm text-slate-700">{SUPPLIER_ROW}</p>
+            {overview.companies.length === 0 ? <p className="text-sm text-slate-700">Det finns bara testbolag.</p> : null}
             {overview.companies.map((company) => (
               <article key={`${company.companyId}|${company.actorRole}`} className="rounded-2xl border border-slate-200 p-4">
                 <h4 className="font-bold text-slate-950">{companyLabel(company)}</h4>
@@ -155,7 +205,7 @@ export default function NewBusinessSection({ overview, currentUserId, feedback }
                   I drift nu: Ediel-id {company.current.legalEdielId ?? 'okänt'}, id i UNB för PRODAT {company.current.unbEdielIds?.join(', ') ?? 'okänt'}, ombud {company.current.transportAgentEdielId ?? ('transportAgentEdielId' in company.current ? 'inget' : 'okänt')}, Ediel-adress {company.current.edielAddresses?.join(', ') ?? 'okänd'}.
                 </p>
                 <div className="mt-3 grid gap-3 lg:grid-cols-2">
-                  {FAMILIES.map((name, index) => <Family key={name} name={name} company={company} family={company.families[index]} currentUserId={currentUserId} />)}
+                  {FAMILIES.map((name, index) => <Family key={name} name={name} company={company} family={company.families[index]} mayApprove={overview.mayApprove} />)}
                 </div>
               </article>
             ))}

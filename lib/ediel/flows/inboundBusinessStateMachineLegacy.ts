@@ -4,6 +4,7 @@ import {publishSourceSwitchCommit, type SourceSwitchCommitObserver} from './sour
 import { supabaseService } from '@/lib/supabase/service'
 import { createEdielMessageEvent } from '@/lib/ediel/db'
 import type { EdielMessageRow } from '@/lib/ediel/types'
+import { productionReceiptReasons } from '@/lib/ediel/production/productionReceipt'
 import { gridexBusinessMessageLabel } from '@/lib/ediel/businessLabels'
 import { decideProdatLifecycle } from '@/lib/ediel/stateMachines/prodatLifecycle'
 import { applyInboundZ15PermissionState } from '@/lib/ediel/flows/prodatPermissionLifecycle'
@@ -17,6 +18,7 @@ export type InboundBusinessOutcome =
   | 'supplier_switch_accepted'
   | 'supplier_switch_completed'
   | 'supplier_switch_cancelled_before_start'
+  | 'production_receipt_cancelled'
   | 'assigned_supply_started'
   | 'mandatory_purchase_supply_started'
   | 'supply_termination_requested'
@@ -143,6 +145,7 @@ function tenantMessageForOutcome(outcome: InboundBusinessOutcome, message: Ediel
   if (outcome === 'grid_owner_information_received') return 'Svar från nätägaren mottaget.'
   if (outcome === 'supplier_switch_accepted') return 'Leverantörsbytet är bekräftat av nätägaren.'
   if (outcome === 'supplier_switch_cancelled_before_start') return 'Leverantörsbytet har återtagits och ska inte starta.'
+  if (outcome === 'production_receipt_cancelled') return 'Mottagningen av el har återtagits från den ursprungliga startdagen.'
   if (outcome === 'assigned_supply_started') return 'Anvisad elleverans har registrerats.'
   if (outcome === 'mandatory_purchase_supply_started') return 'Mottagningspliktig leverans har registrerats.'
   if (outcome === 'supply_termination_requested') return 'Begäran om att avsluta leveransen är registrerad.'
@@ -245,10 +248,16 @@ export async function applyInboundBusinessStateMachine(input: {
   if (['assigned_supply_started', 'mandatory_purchase_supply_started', 'supplier_switch_cancelled_before_start', 'supply_terminated', 'supply_continuation_confirmed'].includes(outcome)) {
     const sourceResult = sourceSupplyResult ?? await applySupplyMarketSource({ actorUserId: input.actorUserId, message: input.message })
     if (!sourceResult.applied) {
+      const production = outcome === 'mandatory_purchase_supply_started'
       reviewRequired = true; outcome = 'manual_review_required'
       tenantMessage = sourceResult.reason === 'regulated_supply_authentic_ground_required'
         ? 'Anvisning eller mottagningsplikt inväntar dokumenterat mandat, rätt nätområde och verifierad rättslig grund.'
+        : production ? `Mottagningen av el inväntar en handläggare. ${productionReceiptReasons(sourceResult).join(' ')}`
         : 'Leveranshändelsen inväntar säker koppling till rätt original, objekt och giltighetstid.'
+    } else if (outcome === 'supplier_switch_cancelled_before_start' && sourceResult.planKind === 'cancel_receipt') {
+      outcome = 'production_receipt_cancelled'
+      tenantMessage = tenantMessageForOutcome(outcome, input.message)
+      if (sourceResult.periods.length) updated.push('customer_supply_periods')
     } else {
       updated.push('customer_supply_periods')
       if (outcome === 'supplier_switch_cancelled_before_start') updated.push('supplier_switch_requests')
@@ -338,6 +347,7 @@ export async function applyInboundBusinessStateMachine(input: {
     }).then((id) => { if (id) updated.push('customer_cases') })
   }
 
+  const receiptCancelled = outcome === 'production_receipt_cancelled'
   const result: InboundBusinessStateResult = {
     outcome,
     tenantMessage,
@@ -347,12 +357,12 @@ export async function applyInboundBusinessStateMachine(input: {
       companyId,
       messageFamily: input.message.message_family,
       messageCode: input.message.message_code,
-      matchedSwitchRequestId: input.matchedSwitchRequestId ?? null,
+      matchedSwitchRequestId: receiptCancelled ? null : input.matchedSwitchRequestId ?? null,
       customerInfoRequestId: input.customerInfoRequestId ?? null,
       source: input.source ?? null,
-      prodatProcess: prodatLifecycle?.process ?? null,
+      prodatProcess: receiptCancelled ? 'mandatory_purchase' : prodatLifecycle?.process ?? null,
       prodatSubtype: prodatLifecycle?.subtype ?? null,
-      prodatState: prodatLifecycle?.state ?? null,
+      prodatState: receiptCancelled ? outcome : prodatLifecycle?.state ?? null,
     },
   }
 

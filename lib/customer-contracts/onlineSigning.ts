@@ -17,6 +17,7 @@ import { renderEmailTemplate } from "@/lib/email/templateRenderer";
 import { sendContractSignatureEmailNow } from "@/lib/email/emailOutbox";
 import { getSupabaseServiceEnv } from "@/lib/env/supabaseServer";
 import { supabaseService } from "@/lib/supabase/service";
+import { isProductionOffersClosed, PRODUCTION_OFFERS_CLOSED, PRODUCTION_OFFERS_CLOSED_MESSAGE } from "@/lib/production/offerGate";
 import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { frozenPriceLines, frozenPriceSummary, pricingFacts } from "./frozenPriceDisplay";
 import { companyEmailContext } from "@/lib/website/customerApplicationCommunication";
@@ -163,7 +164,7 @@ function signingUrl(token: string): string {
 export function onlineSignatureFailureCode(error: unknown): string {
   const message = error instanceof Error ? error.message : asObject(error).message;
   if (message === 'starts_at is required when status is signed, active, or terminated') return 'delivery_start_date_required';
-  const known = ['signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid'];
+  const known = ['signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid', PRODUCTION_OFFERS_CLOSED];
   return typeof message === 'string' && known.includes(message) ? message : 'signature_finalization_failed';
 }
 
@@ -322,6 +323,7 @@ export async function sendOnlineContractSignatureRequest(input: {
     if (error?.message === 'signature_command_stale' || error?.message === 'signature_command_scope_conflict') {
       throw new Error('Signeringsläget har ändrats. Ladda om sidan innan du skapar en ny länk.');
     }
+    if (isProductionOffersClosed(error)) throw new Error(PRODUCTION_OFFERS_CLOSED_MESSAGE);
     if (error) throw new Error('Signeringslänkens läge kunde inte bekräftas. Kontrollera befintliga länkar och utskick innan du skapar en ny länk.');
     return data;
   }
@@ -786,6 +788,8 @@ export async function finalizeOnlineContractSignature(input: {
     },
   );
   if (error) throw error;
+  // NY.68: the approval is saved, but the agreement waits for the company's actor test.
+  if (asObject(data).waiting === true) return { waiting: true as const };
   const receipt = parseReceipt(data);
 
   await requireContractRecordsAvailable({ companyId: receipt.company_id, contractId: receipt.contract_id });
@@ -801,7 +805,7 @@ export async function finalizeOnlineContractSignature(input: {
     });
   }
 
-  return { receipt, deliveryError: delivery.error, confirmationState: delivery.state };
+  return { waiting: false as const, receipt, deliveryError: delivery.error, confirmationState: delivery.state };
 }
 
 /**

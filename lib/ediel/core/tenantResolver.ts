@@ -530,6 +530,7 @@ export async function resolveInboundTenantForMessage(params: {
     applicationReference: snapshot.applicationReference,
     messageFamily: snapshot.messageFamily,
     messageCode: snapshot.messageCode,
+    receivedAt: params.message.message_received_at,
   })
 
   const referenceFallbackAllowed = isReferenceRoutableAckFamily(snapshot.messageFamily, snapshot.messageCode)

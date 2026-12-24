@@ -2,6 +2,7 @@
 
 import { headers } from 'next/headers'
 import { redirect, unstable_rethrow } from 'next/navigation'
+import { PRODUCTION_OFFERS_CLOSED } from '@/lib/production/offerGate'
 import { finalizeOnlineContractSignature, loadOnlineSignatureReceipt, onlineSignatureFailureCode } from '@/lib/customer-contracts/onlineSigning'
 
 function firstForwardedIp(value: string | null): string | null {
@@ -19,8 +20,9 @@ export async function signContractAction(formData: FormData) {
     null
   const userAgent = requestHeaders.get('user-agent')
 
+  let waiting = false
   try {
-    await finalizeOnlineContractSignature({
+    const result = await finalizeOnlineContractSignature({
       token,
       ipAddress,
       userAgent,
@@ -29,6 +31,8 @@ export async function signContractAction(formData: FormData) {
       dynamicPriceConsentAccepted: formData.get('dynamic_price_consent') === 'yes',
       dynamicPriceRiskVersion: String(formData.get('dynamic_price_risk_version') ?? ''),
     })
+    // Sidan läser själv att godkännandet är sparat och att avtalet väntar.
+    waiting = result?.waiting === true
   } catch (error) {
     unstable_rethrow(error)
     // The signature may already be committed (e.g. a double click, or only the
@@ -40,13 +44,14 @@ export async function signContractAction(formData: FormData) {
       () => ({ read: false as const, value: null }),
     )
     if (!receipt.value?.signed_at) {
+      const code = onlineSignatureFailureCode(error)
       console.error('[contract-signing] finalize_failed', {
-        code: onlineSignatureFailureCode(error),
+        code,
         receiptRead: receipt.read,
       })
-      redirect(`/sign/contract/${token}?error=${receipt.read ? 'not_signed' : 'outcome_unknown'}`)
+      redirect(`/sign/contract/${token}?error=${!receipt.read ? 'outcome_unknown' : code === PRODUCTION_OFFERS_CLOSED ? 'offer_closed' : 'not_signed'}`)
     }
   }
 
-  redirect(`/sign/contract/${token}?signed=1`)
+  redirect(waiting ? `/sign/contract/${token}` : `/sign/contract/${token}?signed=1`)
 }

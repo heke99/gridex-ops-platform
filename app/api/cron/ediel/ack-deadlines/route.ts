@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authorizeScheduledRequest } from '@/lib/automation/scheduledAuth'
 import { validateAutomationUserConfig } from '@/lib/customer-operations/automationConfig'
 import { checkAckDeadlines } from '@/lib/ediel/sla/checkAckDeadlines'
+import { sweepActorTestWatch } from '@/lib/ediel/sla/actorTestWatch'
 import { advanceWithdrawalWatches } from '@/lib/ediel/sla/withdrawalWatch'
 import { internalApiError } from '@/lib/http/apiError'
 
@@ -17,6 +18,11 @@ export async function GET(request: NextRequest) {
   if (!authorizeScheduledRequest({ request, dedicatedSecretEnv: 'EDIEL_CRON_SECRET' })) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 })
   }
+  // NY.68: ärenden om hållna meddelanden, kod 110 och tvåveckorsgränsen. De behöver inte automationskontot och körs först.
+  const actorTests = await sweepActorTestWatch().catch((error: unknown) => {
+    console.error('[ediel-ack-deadlines] actor test watch failed', { reason: error instanceof Error ? error.message : 'unknown' })
+    return null
+  })
   try {
     const actor = await validateAutomationUserConfig()
     if (!actor.ok || !actor.userId) {
@@ -30,8 +36,8 @@ export async function GET(request: NextRequest) {
       console.error('[ediel-ack-deadlines] withdrawal watches failed', { reason: error instanceof Error ? error.message : 'unknown' })
       return null
     })
-    const degraded = result.readFailures.length > 0 || Boolean(result.historyFailures?.length) || result.unboundTimers === null || !withdrawals || withdrawals.failed > 0
-    return NextResponse.json({ ok: !degraded, result, withdrawals }, { status: degraded ? 503 : 200 })
+    const degraded = result.readFailures.length > 0 || Boolean(result.historyFailures?.length) || result.unboundTimers === null || !withdrawals || withdrawals.failed > 0 || !actorTests || actorTests.failed > 0
+    return NextResponse.json({ ok: !degraded, result, withdrawals, actorTests }, { status: degraded ? 503 : 200 })
   } catch (error) {
     return internalApiError({ context: 'ediel-ack-deadlines-cron', error, code: 'ediel_ack_deadlines_failed', message: 'Svarsfristerna kunde inte kontrolleras.' })
   }

@@ -29,10 +29,6 @@ ALTER TABLE public.ediel_history_permission_local_closures ENABLE ROW LEVEL SECU
 ALTER TABLE public.ediel_history_permission_local_closures FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.ediel_history_permission_local_closures FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE public.ediel_history_permission_local_closures TO service_role;
-DROP POLICY IF EXISTS ediel_history_permission_local_closures_company_guard ON public.ediel_history_permission_local_closures;
-CREATE POLICY ediel_history_permission_local_closures_company_guard ON public.ediel_history_permission_local_closures
-  AS RESTRICTIVE FOR ALL TO authenticated
-  USING (public.gridex_can_read_company(company_id)) WITH CHECK (public.gridex_can_read_company(company_id));
 DROP POLICY IF EXISTS ediel_history_permission_local_closures_service ON public.ediel_history_permission_local_closures;
 CREATE POLICY ediel_history_permission_local_closures_service ON public.ediel_history_permission_local_closures
   AS PERMISSIVE FOR ALL TO service_role USING (true) WITH CHECK (true);

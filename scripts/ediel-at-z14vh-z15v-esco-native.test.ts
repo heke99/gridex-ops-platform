@@ -1,3 +1,5 @@
+// r4456: NY.42, R5.15
+// r4456: NY.31. Use identified registers when testing approval without an investigation.
 // masterplan: AT-Z14VH-ESCO, AT-Z15V-ESCO, SC-031
 // Genuine full-schema PostgreSQL/PostgREST consumers after canonical clean
 // replay. Only upstream legal/issuer/mail input and the SMTP provider are
@@ -465,6 +467,16 @@ it('Z14VH history: confirmed E66 inside the approved window reaches the benefici
  for(const [change,code] of [[{startInclusive:'2026-05-01T00:00:00Z'},'ediel_projection_outside_grant'],[{endExclusive:'2026-09-01T00:00:00Z'},'ediel_projection_outside_grant'],[{purpose:'ungranted billing'},'ediel_projection_outside_grant'],[{fields:['secret'] as never},'ediel_projection_outside_grant'],[{expectedGrantVersion:grantVersion()+1},'ediel_grant_not_current'],[{beneficiaryCompanyId:outsider.f.ids.beneficiary},'query returned no rows']] as const){
   await expect(projectEdielSeriesToBeneficiary({...request(),...change}),JSON.stringify(change)).rejects.toMatchObject({message:expect.stringContaining(code)})
  }
+ setOwnAckApplication(f,f.app)
+ const closing=await receive(f,z15vh(p,'B77'),'Z15','PRODAT:Z15:VH:26.A:r3')
+ await processed(f,closing)
+ await ownAcks(f,closing,p.profile)
+ expect(positiveAperaks(f,closing)).toBe(1)
+ expect(historyRows(p.permissionId).jobs[0]).toMatchObject({state:'historical_delivery_closed'})
+ expect(market(f,p.permissionId).permission.status).toBe('ended')
+ expect((await projectEdielSeriesToBeneficiary(request())).rows).toEqual(page.rows)
+ await expect(projectEdielSeriesToBeneficiary({...request(),purpose:'ungranted billing'}))
+  .rejects.toMatchObject({message:expect.stringContaining('ediel_projection_outside_grant')})
  expect(market(outsider.f,outsider.permissionId)).toEqual(outsiderBefore)
 })
 
@@ -491,13 +503,13 @@ it('Z15V/S17 ends the V permission and leaves a coexisting VH history permission
 
 // Source-bound SC-023 hooks: actual mailbox/validation/writer/ACK consumers.
 // History jobs never confer beneficiary, DDQ, send or automatic Z13 authority.
-function z15vh(p:PendingVH){
+function z15vh(p:PendingVH,reason:'B77'|'B79'='B79'){
  const {f}=p,permission=market(f,p.permissionId).permission
  const rendered=renderProdat({code:'Z15',variant:'VH',mode:'test',actor:{senderEdielId:f.receiver,receiverEdielId:f.sender},route:{applicationReference:f.app},version,
   context:{code:'Z15',bgmReference:randomUUID().replaceAll('-','').slice(0,20),transactionReference:String(permission.rff_li_reference),senderEdielId:f.receiver,receiverEdielId:f.sender,
    legalSenderId:f.receiver,legalReceiverId:f.sender,customerName:'Synthetic Customer',customerId:'199001011234',customerIdCodeListQualifier:'SE2',customerIdAgency:'260',customerCountry:'SE',
-   meterPointId:f.point,siteIdAgency:'9',gridAreaId:'TES',reasonForTransaction:'S18',permissionStatus:'A74',permissionId:String(permission.permission_id),
-   permissionEndDate:f.fields.data_end,permissionEndReason:'B79'}})
+   meterPointId:f.point,siteIdAgency:'9',gridAreaId:'TES',reasonForTransaction:'S18',permissionStatus:reason==='B77'?'A75':'A74',permissionId:String(permission.permission_id),
+   permissionEndDate:f.fields.data_end,permissionEndReason:reason}})
  expect(rendered.issues.filter(x=>x.severity==='error'&&!/_UNDETERMINED$/.test(x.code)),JSON.stringify(rendered.issues)).toEqual([])
  return envelope(f,rendered.segments)
 }
@@ -684,7 +696,7 @@ async function sc031Supplier(subtype:'L'|'LK',extra:boolean,count:1|2){
  const markers=points.map((_,i)=>'SC031-IGNORED-'+i)
  const reason=subtype==='L'?'Z22':'Z23'
  const segments=[`UNH+${document}+PRODAT:D:97A:UN:E2SE6A`,`BGM+Z04+${document}+9+AB`,'DTM+137:202610011200:203','DTM+ZZZ:1:805',`NAD+FR+${base.receiver}:160:SVK+++++++SE`,`NAD+DO+${base.sender}:160:SVK+++++++SE`,
-  ...points.flatMap((point,i)=>[`LIN+${i+1}++${point}:::89`,'DTM+92:202611010000:203','DTM+354:15:806',`QTY+31:${i+1}00:KWH`,'CCI++Z13',`CAV+${reason}`,'CCI++Z04','CAV+Z03','CCI++Z07','CAV+Z12','CCI++Z12','CAV+:::W','CCI++Z15','CAV+Z32','CCI++Z14','CAV+:::L917:8716867000030','CCI++Z02','CAV+:::1','CCI++Z05','CAV+:::6','CCI++Z16','CAV+:::111',`RFF+MG:METER-${i}`,'RFF+Z05:TES',`RFF+LI:SC031-CASE-${i}`,...(extra?[`RFF+Z07:${markers[i]}`]:[]),`NAD+UD+CUSTOMER${i}::89++Synthetic ${i}+Testgatan+Teststad++12345+SE`,`NAD+IT+${point}::89+++Testgatan+Teststad++12345+SE`,`NAD+Z02+${base.brpEdielId}:160:SVK`])]
+  ...points.flatMap((point,i)=>[`LIN+${i+1}++${point}:::89`,'DTM+92:202611010000:203','DTM+354:15:806',`QTY+31:${i+1}00:KWH`,'CCI++Z13',`CAV+${reason}`,'CCI++Z04','CAV+Z03','CCI++Z07','CAV+Z12','CCI++Z12','CAV+:::W','CCI++Z15','CAV+Z32','CCI++Z14','CAV+:::L917:8716867000030','CCI++Z02','CAV+:::1','CCI++Z05','CAV+:::6','CCI++Z16','CAV+:::201',`RFF+MG:METER-${i}`,'RFF+Z05:TES',`RFF+LI:SC031-CASE-${i}`,...(extra?[`RFF+Z07:${markers[i]}`]:[]),`NAD+UD+CUSTOMER${i}::89++Synthetic ${i}+Testgatan+Teststad++12345+SE`,`NAD+IT+${point}::89+++Testgatan+Teststad++12345+SE`,`NAD+Z02+${base.brpEdielId}:160:SVK`])]
  const raw=`UNA:+.? 'UNB+UNOC:3+${base.receiver}:14+${base.sender}:14+261001:1200+${document}++23-DDQ-PRODAT++1++1'${segments.join("'")}'UNT+${segments.length+1}+${document}'UNZ+1+${document}'`
  expect(validateEdifactEnvelope(raw).syntaxOk).toBe(true)
  sql(`INSERT INTO public.permissions(key,name,is_active) VALUES('communication.write','Synthetic SC031 communication',true),('customers.write','Synthetic SC031 customer',true) ON CONFLICT(key) DO NOTHING;
@@ -769,7 +781,7 @@ function sc031ResultGraphs(f:Sc031Supplier,applied:EdielInboundCaseRow){
   const command=graph.operation.command_snapshot as {actor_user_id:string;company_id:string;customer:Sc031Row;site:Sc031Row;metering_point:Sc031Row;application:{source_record_type:string;source_record_id:string;payload_snapshot:Sc031Row}}
   expect(command).toMatchObject({company_id:f.companyId,actor_user_id:f.actorUserId})
   expect(graph.meter.ediel_reference).toBeNull()
-  expect(command.metering_point.ediel_reference).toBeNull()
+  expect(command.metering_point.ediel_reference??null).toBeNull()
   expect(graph.site.internal_notes).toBe(command.site.internal_notes)
   expect(String(graph.site.internal_notes)).not.toContain('SC031-IGNORED-')
   expect(JSON.stringify({customer:command.customer,site:command.site,meter:command.metering_point})).not.toContain('SC031-IGNORED-')
@@ -857,6 +869,13 @@ function sc031N(p:Awaited<ReturnType<typeof prepareNativeEscoPermissionFixture>>
   segments.push('NAD+IT+SC031-IGNORED-IT::89+++SC031 Ignored Site+SC031 Ignored City++54321+NO')
  }
  return envelope(f,segments)
+}
+// The projection keeps the grid owner that sent the original. Each cohort has its
+// own synthetic sender, so the exact value is asserted before only that identity
+// is normalized. No other projected field is relaxed.
+function sc031OwnGridOwner(meter:Record<string,unknown>,sender:string){
+ expect(meter.gridOwnerEdielId).toBe(sender)
+ return {...meter,gridOwnerEdielId:'<OWN-GRID-OWNER>'}
 }
 async function sc031NativeN(extra:boolean,scalarProbe=false){
  const f=await seed(),p=await prepareNativeEscoPermissionFixture(f),profile=ackRoute(f),before=sc031Master(f.ids.company),raw=sc031N(p,f,extra,scalarProbe)
@@ -955,9 +974,9 @@ async function sc031NativeN(extra:boolean,scalarProbe=false){
   const after=sql<EdielInboundCaseRow>(`SELECT to_jsonb(c) FROM public.ediel_inbound_cases c WHERE company_id=${lit(f.ids.company)} AND ediel_message_id=${lit(source.id)} AND id=${lit(staged!.id)}`)
   for(const column of ['parsed_customer','parsed_site','parsed_metering_point','parsed_contract','parsed_production'] as const)expect(after[column]).toEqual(persisted![column])
   const {registers:rawRegisters,...persistedMeter}=persisted!.parsed_metering_point
-  return {customer:persisted!.parsed_customer,site:persisted!.parsed_site,meter:persistedMeter,contract:persisted!.parsed_contract,production:persisted!.parsed_production,rawRegisters}
+  return {customer:persisted!.parsed_customer,site:persisted!.parsed_site,meter:sc031OwnGridOwner(persistedMeter,f.receiver),contract:persisted!.parsed_contract,production:persisted!.parsed_production,rawRegisters}
  }
- return {customer:staged!.parsed_customer,site:staged!.parsed_site,meter:meterBusiness,production:staged!.parsed_production}
+ return {customer:staged!.parsed_customer,site:staged!.parsed_site,meter:sc031OwnGridOwner(meterBusiness,f.receiver),production:staged!.parsed_production}
 }
 it('SC031 real N extra UD/IT preserves staging and actual masterdata, positive processing ACKs and the supplier-only generic graph ROLE_HOLD',async()=>{
  const baseline=await sc031NativeN(false),extra=await sc031NativeN(true)
@@ -1146,7 +1165,7 @@ it('SC031 public N thirteen ignored fields preserve physical positive ACKs and f
    }
   }
   await sc031PublicReplay(result,f.ids.actor)
-  results.push({f,result,projection})
+  results.push({f,result,projection:{...projection,meter:sc031OwnGridOwner(projection.meter,f.receiver)}})
  }
  expect(results[1].projection).toEqual(results[0].projection)
  for(const [own,foreign] of [[results[0],results[1]],[results[1],results[0]]]){
@@ -1234,7 +1253,7 @@ it('SC031 public Z05L own ten unused fields preserve physical ACKs, selected com
   expect(registers).toEqual([expect.objectContaining({
    meteringPointId:target.external,identityAgency:'9',annualConsumption:extra?'777':null,
   })])
-  business.push({graph:sc031Business(graphs[0],target.external),projection:{...sc031Projection(result.case),site:{...result.case.parsed_site,facilityId:null,siteName:null},meter:{...sc031Projection(result.case).meter,meterPointId:null}}})
+  business.push({graph:sc031Business(graphs[0],target.external),projection:{...sc031Projection(result.case),site:{...result.case.parsed_site,facilityId:null,siteName:null},meter:{...sc031OwnGridOwner(sc031Projection(result.case).meter,target.receiver),meterPointId:null}}})
   const persisted=sc031PersistedCase(target.companyId,result.message.id,result.case.id),master=sc031Master(target.companyId),operations=sc031GraphOperations(target.companyId)
   await expect(approveEdielInboundCase({companyId:target.companyId,actorUserId:target.actorUserId,caseId:result.case.id,mode:'update_existing_customer',selectedCustomerId:target.customerId})).rejects.toThrow(/status applied/)
   expect(sc031Master(target.companyId)).toEqual(master);expect(sc031GraphOperations(target.companyId)).toEqual(operations)
@@ -1248,6 +1267,10 @@ async function sc031PublicProspectiveZ05(extra:boolean){
  const base=await seedNormalSwitchNativeFixture({deferOriginal:true}),points=Array.from({length:2},(_,index)=>String.fromCharCode(65+index)+randomUUID().replaceAll('-','').slice(0,23).toUpperCase())
  sql(`INSERT INTO public.permissions(key,name,is_active) VALUES('customers.write','Synthetic SC031 customer',true) ON CONFLICT(key) DO NOTHING;
   INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active) SELECT ${lit(base.actorUserId)},${lit(base.companyId)},p.id,p.key,'allow','active',true FROM public.permissions p WHERE p.key='customers.write';`)
+ // One generic route carries both prescribed replies, as a live company has.
+ const smtp=edielSmtpConfig(),route=randomUUID()
+ sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,target_system,is_active,target_email) VALUES(${lit(route)},${lit(base.companyId)},'Synthetic SC031 ACK route','ediel_ack','bilateral_test','ediel',true,'recipient@example.invalid');
+  INSERT INTO public.ediel_route_profiles(company_id,communication_route_id,route_name,environment,message_standard,payload_format,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,transport_security_mode,smtp_to,receiver_email,mailbox,smtp_host,smtp_port) VALUES(${lit(base.companyId)},${lit(route)},'Synthetic SC031 ACK profile','test','edifact','edifact',${lit(base.sender)},${lit(base.receiver)},'23-DDQ-PRODAT',true,true,'unencrypted','recipient@example.invalid','recipient@example.invalid',${lit(smtp.from)},${lit(smtp.host)},${lit(smtp.port)});`)
  const rows=points.map((external,index)=>({external,gridAreaCode:base.gridAreaCode,customerIdentity:{id:`SC031-CUSTOMER-${index}`,qualifier:'',agency:'89'},brpEdielId:base.brpEdielId,li:`SC031-${index}`}))
  const raw=sc031EndRaw(base,rows,'202610171200',extra,'89'),master=sc031Master(base.companyId)
  // Free prospective objects have no qualified end period. Preserve actual
@@ -1256,16 +1279,31 @@ async function sc031PublicProspectiveZ05(extra:boolean){
  expect(sc031Master(base.companyId)).toEqual(master)
  return {...base,points,result,master}
 }
-it('SC031 public prospective two-object Z05L create_new preserves actual ACK outcomes and must commit masked213/222/242',async()=>{
- // This deliberately retains the desired behavior oracle. Current SQL's
- // raw comparator is expected to expose RED here until its separately owned
- // forward fix is qualified; a caught comparator error is never a PASS.
+it('SC031 public prospective two-object Z05L never guesses a direction and commits masked213/222/242 on registered points',async()=>{
+ // r4456: PM.14, NY.61. Field 242 is not used in Z05L, so the message never states
+ // whether an unregistered point takes out or feeds in energy. The previous oracle
+ // expected a guessed 'consumption'. The refusal saves nothing and leaves every
+ // acknowledgement as it was. A handler registers the points and the same case is
+ // then applied. The reply for an object without an accepted relationship is held
+ // by inbound processing before this step, so no APERAK outcome is claimed here.
  const baseline=await sc031PublicProspectiveZ05(false),extra=await sc031PublicProspectiveZ05(true),business=[]
  expect(extra.result.outcomeShape).toEqual(baseline.result.outcomeShape)
  for(const f of [baseline,extra]){
-  const {result}=f
+  const {result}=f,acks=sc031ActualAcks(f.companyId,result.message.id),pending=sc031PersistedCase(f.companyId,result.message.id,result.case.id),operations=sc031GraphOperations(f.companyId)
+  expect(acks).toEqual(result.acks)
+  expect(acks.acks.map(ack=>ack.message_family)).toContain('CONTRL')
+  await expect(approveEdielInboundCase({companyId:f.companyId,actorUserId:f.actorUserId,caseId:result.case.id,
+   objectDecisions:f.points.map(meteringPointId=>({meteringPointId,identityAgency:'89',mode:'create_new_customer' as const}))})).rejects.toThrow('PRODAT_DIRECTION_UNKNOWN')
+  expect(sc031Master(f.companyId)).toEqual(f.master)
+  expect(sc031GraphOperations(f.companyId)).toEqual(operations)
+  expect(sc031PersistedCase(f.companyId,result.message.id,result.case.id)).toEqual(pending)
+  expect(sc031ActualAcks(f.companyId,result.message.id)).toEqual(acks)
+  const registered=f.points.map(point=>({point,customer:randomUUID(),site:randomUUID(),meter:randomUUID()}))
+  for(const own of registered)sql(`INSERT INTO public.customers(id,company_id,customer_type,status,full_name) VALUES(${lit(own.customer)},${lit(f.companyId)},'private','active','Synthetic registered');
+   INSERT INTO public.customer_sites(id,company_id,customer_id,site_name,facility_id,site_type,status) VALUES(${lit(own.site)},${lit(f.companyId)},${lit(own.customer)},'Synthetic registered',${lit(own.point)},'consumption','active');
+   INSERT INTO public.metering_points(id,company_id,customer_id,site_id,meter_point_id,metering_point_id,status,measurement_type,reading_frequency) VALUES(${lit(own.meter)},${lit(f.companyId)},${lit(own.customer)},${lit(own.site)},${lit(own.point)},${lit(own.point)},'active','consumption','hourly');`)
   const applied=await approveEdielInboundCase({companyId:f.companyId,actorUserId:f.actorUserId,caseId:result.case.id,
-   objectDecisions:f.points.map(meteringPointId=>({meteringPointId,identityAgency:'89',mode:'create_new_customer' as const}))})
+   objectDecisions:registered.map(own=>({meteringPointId:own.point,identityAgency:'89',mode:'update_existing_customer' as const,selectedCustomerId:own.customer,selectedSiteId:own.site,selectedMeteringPointId:own.meter}))})
   expect(applied.status).toBe('applied')
   const graphs=sc031CommittedGraphs(f.companyId,result.case.id)
   expect(graphs).toHaveLength(2)
@@ -1274,12 +1312,14 @@ it('SC031 public prospective two-object Z05L create_new preserves actual ACK out
    expect(graph.site).toMatchObject({annual_consumption_kwh:null,site_type:'consumption'})
    expect(graph.meter).toMatchObject({reading_frequency:'hourly',measurement_type:'consumption'})
   }
-  business.push(f.points.map(point=>{
+  business.push(registered.map(({point,...ids})=>{
    const own=graphs.filter(graph=>graph.meter.meter_point_id===point)
    expect(own).toHaveLength(1)
+   expect([own[0].customer.id,own[0].site.id,own[0].meter.id]).toEqual([ids.customer,ids.site,ids.meter])
    return sc031Business(own[0],point)
   }))
   const after=sc031Master(f.companyId)
+  expect(after.customers).toHaveLength(f.master.customers.length+2);expect(after.sites).toHaveLength(f.master.sites.length+2);expect(after.meters).toHaveLength(f.master.meters.length+2)
   expect(after.customers.filter(row=>f.master.customers.some(old=>old.id===row.id))).toEqual(f.master.customers)
   expect(after.sites.filter(row=>f.master.sites.some(old=>old.id===row.id))).toEqual(f.master.sites)
   expect(after.meters.filter(row=>f.master.meters.some(old=>old.id===row.id))).toEqual(f.master.meters)

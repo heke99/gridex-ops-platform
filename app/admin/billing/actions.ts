@@ -1,10 +1,13 @@
 'use server'
 
 import { InvoiceProviderConfigError, requireTenantInvoiceProvider } from '@/lib/billing/providers/registry'
+import { MonthIncompleteError } from '@/lib/billing/monthIncomplete'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
-import { requireAdminActionAccess } from '@/lib/admin/guards'
+import { isUuid } from '@/lib/validation/uuid'
+import { restartBillingPermissions } from '@/lib/billing/monthRecovery'
+import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
@@ -67,6 +70,23 @@ async function readInvoiceMonthCommandScope(formData: FormData) {
   return { actor, companyId, billingMonth, provider, environment }
 }
 
+export async function restartMonthlyBillingAction(formData: FormData) {
+  const { actor, companyId, billingMonth } = await readInvoiceMonthCommandScope(formData)
+  const authorized = await requireCompanyOperationalActionAccess(companyId, restartBillingPermissions)
+  const retryRunId = value(formData, 'retry_run_id')
+  if (authorized.userId !== actor.userId || !isUuid(retryRunId) || !exactApprovalField(formData, 'retry_run_id', retryRunId))
+    redirectToReviewChangedInvoiceScope(billingMonth)
+  const { runMonthlyBillingAutomationForCompany } = await import('@/lib/billing/monthlyAutomation')
+  const result = await runMonthlyBillingAutomationForCompany({ companyId, billingMonth, actorUserId: actor.userId, retryRunId })
+    .catch((error: unknown) => {
+      if (error instanceof Error && 'code' in error && error.code === 'automation_already_running')
+        redirect(`/admin/billing?month=${billingMonth}&month_incomplete=1`)
+      throw error
+    })
+  revalidatePath('/admin/billing')
+  redirect(`/admin/billing?month=${billingMonth}&${result.status === 'failed' ? 'month_incomplete' : 'prepared'}=1`)
+}
+
 /**
  * Preparation is its own command. It may create new drafts from meter values
  * that arrived after the page was shown; those drafts are only approved after
@@ -80,6 +100,9 @@ export async function prepareInvoiceDraftsAction(formData: FormData) {
     environment,
     provider,
     actorUserId: actor.userId,
+  }).catch((error: unknown) => {
+    if (error instanceof MonthIncompleteError) redirect(`/admin/billing?month=${billingMonth}&month_incomplete=1`)
+    throw error
   })
   revalidatePath('/admin/billing')
   const query = new URLSearchParams({ month: billingMonth, prepared: '1' })

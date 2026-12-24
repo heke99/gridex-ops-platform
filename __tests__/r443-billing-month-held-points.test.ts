@@ -1,3 +1,4 @@
+// r4456: F1
 // r443: en nekad mätpunkt stoppar inte bolagets månadskörning
 // Månadskörningen (generateBillingUnderlaysForMonth) och lagringsfunktionerna är de verkliga, mot samma
 // PGlite-databas som helpers/billingUnderlayFixture.ts. Utbytta gränser: schemaberedskap, uppskattning
@@ -141,4 +142,34 @@ it('ett okänt fel stoppar fortfarande hela körningen', async () => {
   await deliver(whole(500))
   await fixture.db.exec(`alter table public.billing_underlay_events add constraint probe check (event_type <> 'underlay_generated') not valid`)
   try { await expect(run()).rejects.toMatchObject({ code: '23514' }) } finally { await fixture.db.exec('alter table public.billing_underlay_events drop constraint probe') }
+}, LIMIT)
+
+it('återstart efter avbrott på andra mätpunkten sparar exakt ett underlag per punkt', async () => {
+  await receive(whole(500))
+  await receive(whole(700), { who: other })
+  await seed(`update public.normalized_metering_values set billing_gate_snapshot = '{"status":"eligible"}'`)
+  const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+  const automate = (id: number) => generateBillingUnderlaysForMonth({
+    companyId: A, billingMonth: '2026-11', createdBy: fixture.ACTOR,
+    automationRun: { id: uuid(id), lockToken: uuid(id + 1) },
+  })
+  // Stoppa den andra skrivningen oavsett i vilken ordning punkterna läses.
+  await fixture.db.exec(`
+    create sequence public.f1_probe;
+    alter table public.billing_underlay_events add constraint f1_interrupt
+      check (event_type <> 'underlay_generated' or nextval('public.f1_probe') <> 2) not valid;
+    grant usage on sequence public.f1_probe to service_role;
+  `)
+  try {
+    await expect(automate(901)).rejects.toMatchObject({ code: '23514' })
+    expect(await live()).toHaveLength(1)
+  } finally {
+    await fixture.db.exec('alter table public.billing_underlay_events drop constraint f1_interrupt; drop sequence public.f1_probe')
+  }
+  const [first] = await live()
+  const restarted = await automate(903)
+  expect(restarted.readyForPricing).toBe(2)
+  expect(restarted.results.map(row => row.underlayId)).toContain(first.id)
+  expect(await live()).toHaveLength(2)
+  expect(await billed()).toBe(1200)
 }, LIMIT)

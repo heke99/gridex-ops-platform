@@ -8,14 +8,22 @@ import {expect,it} from 'vitest'
 const schema=fs.readFileSync(new URL('../supabase/schema.sql',import.meta.url),'utf8')
 const migration=fs.readFileSync(new URL('../supabase/migrations/20261013001000_ediel_registered_guard_priority.sql',import.meta.url),'utf8')
 const names=['public.gridex_validate_ediel_message_contract','gridex_ediel_inbound_receptions.guard_original_v1',
- 'public.ediel_is_qualified_retention_transition_v1','gridex_ediel_retention.public_content_v1','gridex_ediel_inbound_context.immutable']
+ 'public.ediel_is_qualified_retention_transition_v1','gridex_ediel_retention.public_content_v1','gridex_ediel_inbound_context.immutable',
+ 'gridex_unattributed_intake.is_wrong_recipient_erasure_v1']
 function definition(name:string){
  const start=schema.indexOf('CREATE FUNCTION '+name+'('),dollar=schema.indexOf('AS $$',start),end=schema.indexOf('$$;',dollar+5)
  if(start<0||dollar<start||end<dollar)throw Error('actual_guard_definition_required:'+name)
  return schema.slice(start,end+3)
 }
+const erasures=/^CREATE TABLE gridex_unattributed_intake\.wrong_recipient_erasures \([\s\S]*?\n\);/m.exec(schema)?.[0]
+if(!erasures)throw Error('actual_erasure_table_required')
 const definitions=names.map(definition),registeredId='00000000-0000-4000-8000-000000000001',unregisteredId='00000000-0000-4000-8000-000000000002'
 const general=definitions[0],registered=definitions[1]
+// The forward pins the guard as it was when it ran (its own SHA-256 check proves
+// this text). The erasure reader was added to the same function by a later forward.
+const erasureReader="\n OR gridex_unattributed_intake.is_wrong_recipient_erasure_v1('ediel_messages',to_jsonb(oldrow),to_jsonb(newrow))"
+if(definitions[2].split(erasureReader).length!==2)throw Error('actual_erasure_reader_required')
+const retentionAtForward=definitions[2].replace(erasureReader,'')
 const fields=[...new Set([...general.matchAll(/\b(?:NEW|OLD)\.([a-z_]+)/gi),...registered.matchAll(/\b(?:NEW|OLD)\.([a-z_]+)/gi)].map(x=>x[1]))]
 for(const field of ['parsed_payload','validation_report','metadata','updated_at','status','rule_profile_key'])if(!fields.includes(field))fields.push(field)
 const jsonFields=new Set(['execution_context_snapshot','rule_pack_snapshot','parsed_payload','validation_report','metadata'])
@@ -32,7 +40,7 @@ async function fixture(options:FixtureOptions={}){
   CREATE TABLE gridex_ediel_inbound_context.receipts(source_message_id uuid,company_id uuid,environment text,direction text,payload_sha256 text,source_received_at timestamptz,status text,context jsonb);
   CREATE TABLE gridex_ediel_retention.blob_tombstones(retention_class text,target_id uuid,company_id uuid,source_hash text,public_content_hash text);
   CREATE ROLE service_role;CREATE ROLE anon;CREATE ROLE authenticated;`)
- await db.exec(definitions[3]+'\n'+definitions[2]+'\n'+general+'\n'+registered+'\n'+definitions[4])
+ await db.exec(definitions[3]+'\n'+retentionAtForward+'\n'+general+'\n'+registered+'\n'+definitions[4])
  const company='00000000-0000-4000-8000-000000000003',received='2026-10-12T12:00:00Z',raw='DECLARED_ORIGINAL',hash=createHash('sha256').update(raw).digest('hex')
  for(const id of [registeredId,unregisteredId]){
   const born={version:1,contextOrigin:'database_insert',sourceMessageId:id,companyId:company,environment:'test',messageCode:code,payloadHash:hash,sourceReceivedAt:received,capturedAt:received,...options.birth}
@@ -213,4 +221,18 @@ it('ignores mutable/caller H flags and refuses changed/copied composite source a
    expect((await owned.query<{classified:boolean}>('SELECT public.ediel_is_received_h05_original_v1(jsonb_populate_record(NULL::public.ediel_messages,to_jsonb(m)||$1::jsonb)) AS classified FROM public.ediel_messages m '+target,[patch])).rows[0].classified).toBe(false)
   await refusal(owned,rawMutation);await refusal(owned,"UPDATE public.ediel_messages SET direction='outbound' "+target)
  }finally{await owned.close()}
+},15000)
+
+it('keeps the registered refusal and the exact content removal once the later erasure reader is installed',async()=>{
+ const db=await fixture()
+ try{
+  await db.exec(migration)
+  await db.exec('CREATE SCHEMA gridex_unattributed_intake;'+erasures+'\n'+definitions[5]+'\n'+definitions[2].replace('CREATE FUNCTION','CREATE OR REPLACE FUNCTION'))
+  await refusal(db,rawMutation)
+  await refusal(db,contentRemoval,'immutable_ediel_payload_cannot_change','23514')
+  await tombstone(db)
+  await refusal(db,rawMutation)
+  await db.exec(contentRemoval)
+  expect((await rows(db)).find(x=>x.id===registeredId)).toMatchObject({raw_payload:null,parsed_payload:{},validation_report:{},metadata:{}})
+ }finally{await db.close()}
 },15000)

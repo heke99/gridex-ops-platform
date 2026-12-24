@@ -9,7 +9,8 @@ type Interval = {
   period_start: string
   period_end: string
   quantity_kwh: string
-  quality_status: '21' | '56' | null
+  direction?: string
+  quality_status: '21' | '56' | '46' | null
   source_type?: string
   status?: string
   revision_status: 'current' | 'replaced' | 'superseded' | 'void'
@@ -17,6 +18,7 @@ type Interval = {
 
 type PageRead = { startAfter: string | null; order: string | null; revision: string | null; ids: string[] }
 const io = vi.hoisted(() => ({
+  production: false,
   rows: [] as Interval[],
   pages: [] as PageRead[],
   serverCap: 1000,
@@ -95,9 +97,10 @@ async function serveLocalQuery(input: RequestInfo | URL, init?: RequestInit): Pr
   if (url.pathname.endsWith('/rpc/gridex_read_metering_value_versions_v1')) return Response.json({})
   expect(query.get('company_id')).toBe(`eq.${company}`)
   if (url.pathname === '/rest/v1/metering_points') {
-    return json([{ id: point, customer_id: customer, site_id: site, grid_owner_id: gridOwner, status: 'active' }])
+    if (io.production) expect(query.get('select')?.split(',')).toEqual(expect.arrayContaining(['product_direction', 'measurement_type']))
+    return json([{ product_direction: io.production ? 'production' : null, id: point, customer_id: customer, site_id: site, grid_owner_id: gridOwner, status: 'active' }])
   }
-  expect(url.pathname).toBe('/rest/v1/normalized_metering_values')
+  expect(url.pathname).toBe('/rest/v1/normalized_metering_values_readable_v1')
   expect(query.get('metering_point_id')).toBe(`in.(${point})`)
   expect(query.get('period_start')).toBe(`lt.${end}`)
   expect(query.get('period_end')).toBe(`gt.${start}`)
@@ -119,6 +122,7 @@ async function serveLocalQuery(input: RequestInfo | URL, init?: RequestInit): Pr
 }
 
 beforeEach(() => {
+  io.production = false
   io.taskApi.mockReset()
   io.rows = []
   io.pages = []
@@ -295,4 +299,29 @@ it('stops automation before approval or an E73 request when a later page has a q
   io.rows[1000].revision_status = 'replaced'
   io.rows.push({ ...interval(1000), id: fixtureId(2003), status: 'stored' })
   expect((await decide()).decisions).toMatchObject([{ decision: 'AUTO', issueCodes: [] }])
+})
+
+// r4456: PM.14, NY.61
+describe('production month', () => {
+  beforeEach(() => {
+    io.production = true
+    io.rows = completeMonth('0').map(row => ({ ...row, source_type: 'ediel_utilts', direction: 'production' }))
+  })
+  it('accepts zero injection and asks for a missing quarter on this point only', async () => {
+    expect((await decide()).complete).toBe(1)
+    io.rows.splice(1001, 1)
+    expect((await decide()).requested).toBe(1)
+    expectWholeMonthRequest()
+  })
+  it.each([{ direction: 'consumption' }, { quality_status: '46' }, { quantity_kwh: '-1' }] as const)(
+    'stops an unreliable series without preparing an E73 %j', async patch => {
+      Object.assign(io.rows[1001], patch)
+      expect((await decide()).stopped).toBe(1)
+      expect(io.prepareRequest).not.toHaveBeenCalled()
+    })
+  it('does not count an hour as four quarters', async () => {
+    io.rows.splice(0, 4, { ...io.rows[0], period_end: isoAt(4) })
+    expect((await decide()).stopped).toBe(1)
+    expect(io.prepareRequest).not.toHaveBeenCalled()
+  })
 })

@@ -1,3 +1,4 @@
+import { registeredCareOf } from '@/lib/ediel/prodat/addressSlots'
 // Extracted from actions.ts; keep public imports on the facade module.
 
 import { createHash } from "node:crypto"
@@ -741,6 +742,11 @@ export function validateCreateCustomerParams(
 ): IntakeFieldErrors {
   const errors: IntakeFieldErrors = {};
 
+  try {
+    registeredCareOf(params.careOf);
+  } catch {
+    errors.careOf = "Ange mottagarens namn efter c/o, högst 31 tecken. Använd lägenhetsfältet för lägenhetsnummer.";
+  }
   const normalizedCountry = normalizeCountryCode(params.country);
   const normalizedBillingCountry = normalizeCountryCode(params.billingCountry);
   const annualConsumptionKwh = params.annualConsumptionKwh ?? null;

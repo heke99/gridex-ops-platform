@@ -7,9 +7,10 @@ import { supabaseService } from "@/lib/supabase/service";
 import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { canonicalSwedishOrganizationNumber, canonicalSwedishPersonalNumber } from "@/lib/validation/customerFields";
 import { triggerEmailEvent } from "@/lib/email/emailEvents";
-import { legalAcceptanceTypeForModule, type PublicContractOffer } from "@/lib/website/publicContracts";
+import type { PublicContractOffer } from "@/lib/website/publicContracts";
 import { buildAgreementPdfAttachment } from "@/lib/customer-contracts/agreementPdf";
 import { frozenPriceLines, frozenPriceSummary } from "@/lib/customer-contracts/frozenPriceDisplay";
+import { isProductionOffersClosed, PRODUCTION_OFFERS_CLOSED, PRODUCTION_OFFERS_CLOSED_MESSAGE } from "@/lib/production/offerGate";
 import { requireContractRecordsAvailable } from "@/lib/ediel/retention/customerRecordClasses";
 import {
   archiveSignedCustomerContractPdf,
@@ -19,6 +20,7 @@ import {
 import { fixedPriceOreForArea } from "@/lib/pricing/fixedAreaPricing";
 import { buildCustomerLegalAcceptanceEvidence, contractLegalMailEvidenceReady, emailDispatchStatus, emailTriggerSucceeded } from "./customerApplicationLegal";
 import type { WebsiteLegalAcceptanceVersion } from "./customerApplicationLegal";
+import { websiteAcceptanceIds } from "./customerApplicationCommit";
 import type { ApplicationInput } from "./customerApplicationSchemas";
 import { WEBSITE_APPLICATION_CONTRACT_CHANNEL, WEBSITE_APPLICATION_SIGNED_CONTRACT_STATUS, WEBSITE_PORTAL_PROVIDER, WebsiteApplicationError, clean, cleanUuid, digits, errorMessage, isObject, missingSchema, normalizedEmail, schemaErrorDetail } from "./customerApplicationShared";
 import type { CustomerRow, RequestAuditMetadata } from "./customerApplicationShared";
@@ -938,6 +940,8 @@ export async function finalizeWebsiteContractSignature(input: {
 }): Promise<{
   contract: WebsiteContractCreateResult;
   acceptanceIds: Record<string, string>;
+  /** Satt när avtalet väntar på bolagets aktörstest (NY.68). Då är avtalet inte tecknat. */
+  waitingId: string | null;
 }> {
   const { error: retryError } = await supabaseService.rpc(
     "gridex_retry_website_contract_signature",
@@ -1004,6 +1008,15 @@ export async function finalizeWebsiteContractSignature(input: {
     },
   );
 
+  if (isProductionOffersClosed(error)) {
+    throw new WebsiteApplicationError({
+      message: PRODUCTION_OFFERS_CLOSED_MESSAGE,
+      status: 409,
+      code: PRODUCTION_OFFERS_CLOSED,
+      field: "contract",
+      stage: "legal_acceptance",
+    });
+  }
   if (error) {
     throw new WebsiteApplicationError({
       message:
@@ -1018,23 +1031,12 @@ export async function finalizeWebsiteContractSignature(input: {
   }
 
   const result = isObject(data) ? data : {};
-  const exactAcceptanceIds = isObject(result.acceptance_ids)
-    ? Object.fromEntries(
-        Object.entries(result.acceptance_ids)
-          .filter((entry): entry is [string, string] =>
-            typeof entry[1] === "string",
-          ),
-      )
-    : {};
-  const acceptanceIds = { ...exactAcceptanceIds };
-  for (const legalVersion of input.legalVersions) {
-    const id = exactAcceptanceIds[legalVersion.id];
-    if (!id) continue;
-    const legacyType = legalAcceptanceTypeForModule(
-      legalVersion.module_key ?? legalVersion.type,
-    );
-    if (!acceptanceIds[legacyType]) acceptanceIds[legacyType] = id;
+  if (result.waiting === true) {
+    if (typeof result.waiting_id !== "string")
+      throw new Error("contract_signature_waiting_id_missing");
+    return { contract: input.contract, acceptanceIds: {}, waitingId: result.waiting_id };
   }
+  const acceptanceIds = websiteAcceptanceIds(result.acceptance_ids, input.legalVersions);
   return {
     contract: {
     ...input.contract,
@@ -1047,5 +1049,6 @@ export async function finalizeWebsiteContractSignature(input: {
       clean(result.signature_snapshot_sha256) ?? snapshotHash,
     },
     acceptanceIds,
+    waitingId: null,
   };
 }

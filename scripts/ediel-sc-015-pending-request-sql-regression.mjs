@@ -41,6 +41,17 @@ replaceOnce("purpose:'Synthetic bounded timing purpose '+count}", "purpose:'Synt
 const marker = " assert.equal(first.status,'permission_required')\n"
 const cases = String.raw`
  await db.exec(readFileSync(new URL('../supabase/migrations/20261004170000_ediel_service_resolve_permission_request_timing.sql',import.meta.url),'utf8'))
+ // 20261230600000: the current coordinator and resolver ask the energy sharing gate first. Its real table, gate and readers are
+ // installed; no assignment here is linked to a sharing case, so the unlinked flow must behave exactly as before.
+ {
+  const sharing=readFileSync(new URL('../supabase/migrations/20261230600000_energy_sharing_v_requests.sql',import.meta.url),'utf8'),current=readFileSync(new URL('../supabase/schema.sql',import.meta.url),'utf8')
+  const cut=(source,marker,end)=>{assert.equal(source.split(marker).length,2,marker);const at=source.indexOf(marker),body=end==='$$;'?source.indexOf('$$',at)+2:at;return source.slice(at,source.indexOf(end,body)+end.length)}
+  await db.exec(cut(current,'CREATE TABLE public.energy_sharing_service_links (','\n);'))
+  await db.exec('SET check_function_bodies=off')
+  for(const name of ['gridex_energy_sharing_requested_v1','gridex_energy_sharing_request_state_v1','gridex_energy_sharing_request_gate_v1'])await db.exec(cut(sharing,'CREATE FUNCTION public.'+name+'(','$$;'))
+  await db.exec('RESET check_function_bodies')
+  for(const name of ['ediel_coordinate_service_permission_v1','ediel_resolve_service_permission_command_v1'])await db.exec(cut(sharing,'CREATE OR REPLACE FUNCTION public.'+name+'(','$$;'))
+ }
  {
  const valid=await approveFresh({start:'2026-06-01T00:00:00Z',networkStart:'2026-01-01'}),first=await valid.request()
  assert.equal(first.status,'permission_required')
@@ -77,8 +88,8 @@ const cases = String.raw`
  const currentOwners=[]
  const {readdirSync}=await import('node:fs')
  for(const [file,name,signature,installedSignature] of [
-  ['20261001043917_ediel_service_source_network_period_timing.sql','public.ediel_coordinate_service_permission_v1','public.ediel_coordinate_service_permission_v1(uuid,uuid,uuid,bigint,text)'],
-  ['20261004170000_ediel_service_resolve_permission_request_timing.sql','public.ediel_resolve_service_permission_command_v1','public.ediel_resolve_service_permission_command_v1(uuid,uuid,uuid,bigint,uuid)'],
+  ['20261230600000_energy_sharing_v_requests.sql','public.ediel_coordinate_service_permission_v1','public.ediel_coordinate_service_permission_v1(uuid,uuid,uuid,bigint,text)'],
+  ['20261230600000_energy_sharing_v_requests.sql','public.ediel_resolve_service_permission_command_v1','public.ediel_resolve_service_permission_command_v1(uuid,uuid,uuid,bigint,uuid)'],
   ['20261001043917_ediel_service_source_network_period_timing.sql','gridex_service_permission.current_request_timing_v1','gridex_service_permission.current_request_timing_v1(uuid,uuid,uuid,bigint,boolean)'],
   ['20261001043917_ediel_service_source_network_period_timing.sql','gridex_service_permission.lock_request_writer_v1','gridex_service_permission.lock_request_writer_v1()'],
   ['20261001020640_ediel_service_permission_manual_source_commands.sql','gridex_service_administration.require_manual_actor_v1','gridex_service_administration.require_manual_actor_v1(uuid,uuid)'],

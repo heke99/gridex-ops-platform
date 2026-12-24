@@ -5,6 +5,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, actor: '', send: vi.fn() }))
@@ -18,11 +19,11 @@ vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error
 import EdielReadinessPage from '@/app/admin/ediel/readiness/page'
 import NewBusinessSection from '@/app/admin/ediel/readiness/NewBusinessSection'
 import { saveAgtReadinessAction } from '@/app/admin/ediel/readiness/actions'
-import { approvePortalStatusAction, registerPortalStatusAction, savePortalSystemAction, setNewBusinessGateAction } from '@/app/admin/ediel/readiness/newBusinessActions'
+import { approvePortalStatusAction, markTestCompanyAction, registerPortalStatusAction, savePortalSystemAction, setNewBusinessGateAction, unmarkTestCompanyAction } from '@/app/admin/ediel/readiness/newBusinessActions'
 import { saveSimpleSystemTestCompanySetupAction } from '@/app/admin/ediel/system-tests/actions.part-1'
 import { resolveCanonicalOutboundContext } from '@/lib/ediel/core/kernelLegacy'
 import { evaluateEdielEnvironmentGate } from '@/lib/ediel/testing/environmentGate'
-import { readNewBusinessOverview } from '@/lib/tenant/edielPortalStatus'
+import { readNewBusinessOverview, readTestCompanies } from '@/lib/tenant/edielPortalStatus'
 import { invalidateEdielAgtReadiness } from '@/lib/ediel/testing/retestInvalidation'
 import {
   assertCompanyNewBusinessAllowed, CompanyNewBusinessBlockedError, edielNewBusinessRefusal, getCompanyNewBusinessDecision, getEdielMessageNewBusinessDecision,
@@ -48,7 +49,11 @@ const outcome = async (action: (data: FormData) => Promise<void>, values: Parame
 const decide = (companyId: string) => getCompanyNewBusinessDecision({ companyId, actorRole: 'supplier', action: 'contract_sign' })
 const changeAddress = () => io.db.query(`update ediel_mailboxes set email_address='ny@plattform.test' where id='${uid(41)}'`)
 
-beforeAll(async () => { io.db = await createNewBusinessDatabase() }, 300_000)
+beforeAll(async () => {
+  io.db = await createNewBusinessDatabase()
+  await applyForwardMigration(io.db, '20270101100000_new_business_waits_for_actor_test')
+  await applyForwardMigration(io.db, '20270101110000_new_business_gate_lists_every_stopped_company')
+}, 300_000)
 afterAll(async () => { await io.db.close() })
 beforeEach(async () => {
   await seed(io.db, `delete from ediel_agt_readiness; delete from ediel_retest_invalidations; delete from audit_logs; delete from ediel_messages; delete from ediel_actor_settings; delete from ediel_route_profiles; delete from communication_routes; delete from ediel_mailboxes where id<>'${uid(41)}';
@@ -208,7 +213,7 @@ describe('sparade formulär häver inte Under test', () => {
 describe('adminvyn', () => {
   const render = async (user = PLATFORM_ADMIN, feedback: string | null = null) => {
     const overview = await readNewBusinessOverview(user)
-    return renderToStaticMarkup(React.createElement(NewBusinessSection, { overview, currentUserId: user, feedback }))
+    return renderToStaticMarkup(React.createElement(NewBusinessSection, { overview, testCompanies: await readTestCompanies(user), feedback }))
   }
   const proof = (company: string, change: Record<string, unknown> = {}) => {
     const values = evidence(company, { edielAddress: 'ny@plattform.test', evidenceReference: 'nytt', ...change })
@@ -222,28 +227,29 @@ describe('adminvyn', () => {
     await seed(io.db, `delete from ediel_agt_readiness where company_id<>'${GRIDEX}'`)
     const html = await render()
     expect(html).toContain('Spärren är av. Nya affärer stoppas inte, även om bolaget inte är godkänt.')
+    expect(html).toContain('Raden för elhandlare gäller elavtal')
     expect(html).toContain('Jämför först adressen som mejlen verkligen sänds från med Ediel-adressen i Edielportalen.')
     expect(html.match(/name="acknowledgedCompanyIds"/g)).toHaveLength(2)
-    expect(html).toContain('Saknas: portalens status Godkänd med bevis, godkännande av en andra person.')
-    expect(renderToStaticMarkup(React.createElement(NewBusinessSection, { overview: null, currentUserId: '', feedback: null }))).toContain('Uppgifterna kunde inte läsas.')
+    expect(html).toContain('Saknas: portalens status Godkänd med bevis, godkännande av en superadmin.')
+    expect(renderToStaticMarkup(React.createElement(NewBusinessSection, { overview: null, testCompanies: null, feedback: null }))).toContain('Uppgifterna kunde inte läsas.')
   })
 
-  it('person 1 registrerar, person 2 godkänner, och sidan visar vem', async () => {
+  it('en superadmin godkänner det registrerade beviset, och sidan visar vem', async () => {
     await changeAddress()
     await age()
     const values = { ...proof(CLIENT_A), portalStatusAt: await swedishNow() }
     expect(await outcome(registerPortalStatusAction, proof(CLIENT_A), REGISTRAR)).toBe('ediel_portal_status_date_in_future')
     expect(await outcome(registerPortalStatusAction, { ...values, edielAddress: SHARED_ADDRESS }, REGISTRAR)).toBe('ediel_portal_evidence_identity_mismatch')
     expect(await outcome(registerPortalStatusAction, values, REGISTRAR)).toBe('registered')
-    expect(await render(REGISTRAR)).toContain('Du registrerade beviset. En annan person måste godkänna det.')
+    expect(await render(PLATFORM_ADMIN)).toContain('En superadmin måste godkänna beviset.')
+    expect(await render(PLATFORM_ADMIN)).not.toContain('Godkänn beviset')
     const shown = await render(APPROVER)
     expect(shown.match(/Godkänn beviset/g)).toHaveLength(1)
-    // Datumet är person 1:s uppgift. Person 2 ska veta det och jämföra med beviset.
+    // Datumet är angivet av den som registrerade. Den som godkänner ska jämföra det med beviset.
     expect(shown).toMatch(/är angivet av Person ett\. Kontrollera det mot beviset/)
-    expect(await render(REGISTRAR)).not.toContain('är angivet av')
     const evidenceRegisteredAt = /name="evidenceRegisteredAt" value="([^"]+)"/.exec(shown)![1]
     const approval = { companyId: CLIENT_A, actorRole: 'supplier', messageFamily: 'PRODAT', evidenceRegisteredAt }
-    expect(await outcome(approvePortalStatusAction, approval, REGISTRAR)).toBe('ediel_portal_approval_requires_second_person')
+    expect(await outcome(approvePortalStatusAction, approval, PLATFORM_ADMIN)).toBe('ediel_portal_approval_requires_super_admin')
     expect(await outcome(approvePortalStatusAction, { ...approval, companyId: CLIENT_B }, APPROVER)).toBe('ediel_portal_status_nothing_to_approve')
     expect(await outcome(approvePortalStatusAction, approval, APPROVER)).toBe('approved')
     const html = await render(APPROVER, 'approved')
@@ -263,15 +269,40 @@ describe('adminvyn', () => {
     expect(await render()).toContain('Spärren är på.')
   })
 
+  it('en superadmin markerar ett testbolag, sidan visar vem, och historiken finns kvar när markeringen tas bort', async () => {
+    const company = uid(950), values = { companyId: company, reason: 'Vårt eget provbolag' }
+    await seed(io.db, `insert into companies(id,name,status,is_active) values('${company}','Provbolaget','active',true)`)
+    try {
+      expect(await render(APPROVER)).toMatch(/name="acknowledgedCompanyIds"[^>]*950"/)
+      expect(await render(PLATFORM_ADMIN)).not.toContain('Markera som testbolag')
+      expect(await outcome(markTestCompanyAction, values, PLATFORM_ADMIN)).toBe('ediel_test_company_requires_super_admin')
+      expect(await outcome(markTestCompanyAction, { ...values, companyId: CLIENT_A }, APPROVER)).toBe('ediel_test_company_has_production')
+      expect(await outcome(markTestCompanyAction, { ...values, companyId: 'x' }, APPROVER)).toBe('ediel_test_company_missing')
+      expect(await outcome(markTestCompanyAction, values, APPROVER)).toBe('test_company_marked')
+      const shown = await render(APPROVER)
+      expect(shown).toContain('Markerat av Person tva')
+      expect(shown).toContain('Vårt eget provbolag')
+      expect(shown).not.toMatch(/name="acknowledgedCompanyIds"[^>]*950"/)
+      expect(await render(PLATFORM_ADMIN)).not.toContain('Ta bort markeringen')
+      const markId = /name="markId" value="([^"]+)"/.exec(shown)![1]
+      await seed(io.db, `update companies set production_ediel_id='99950' where id='${company}'`)
+      expect(await render(APPROVER)).toContain('Markeringen gäller inte.')
+      expect(await outcome(unmarkTestCompanyAction, { companyId: company, markId }, PLATFORM_ADMIN)).toBe('ediel_test_company_requires_super_admin')
+      expect(await outcome(unmarkTestCompanyAction, { companyId: company, markId }, REGISTRAR)).toBe('test_company_unmarked')
+      const after = await render(APPROVER)
+      expect(after).toContain('Inget bolag är markerat som testbolag.')
+      expect(after).toMatch(/Borttagna markeringar.*Provbolaget: markerat av Person tva.*Borttaget av Person ett/)
+    } finally { await seed(io.db, `delete from gridex_ediel_readiness.company_test_marks where company_id='${company}'; delete from companies where id='${company}'`) }
+  })
+
   it('en länk som inte är https visas som text', async () => {
     await seed(io.db, `update ediel_agt_readiness set evidence_reference='javascript:alert(1)' where company_id='${GRIDEX}'`)
     expect(await render()).not.toContain('href="javascript')
   })
 
-  it('säger vilken behörighet godkännandet kräver och vad ett systembyte kräver', async () => {
+  it('säger vad ett systembyte kräver', async () => {
     await seed(io.db, `delete from ediel_agt_readiness where company_id='${CLIENT_A}'`)
     await register(io.db, CLIENT_A, { change: { evidenceReference: 'bevis/väntar' } })
-    expect(await render(APPROVER)).toContain('Godkännandet kräver behörigheten Attestera Ediel-test i bolaget.')
     expect(await render()).toContain('Byter du system krävs både ett nytt systemtest (TGT) och ett nytt aktörstest (AGT).')
   })
 

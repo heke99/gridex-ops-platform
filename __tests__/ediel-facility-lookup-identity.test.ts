@@ -62,6 +62,15 @@ describe('facility lookup uses the shared source-owned customer identity',()=>{
     expect(state.envelope?.segments).toEqual(expect.arrayContaining([expect.stringContaining("NAD+UD+5566778899:SE1:260++Legal A?+B?'s AB")]))
     expect(state.envelope?.segments).not.toEqual(expect.arrayContaining([expect.stringContaining('198112189876')]))
   })
+  // r4456: NY.61
+  it('Z01 asks about the own id of the point, never about the facility it refers to',async()=>{
+    state.customer={personal_number:'198112189876',full_name:'Test Person'}
+    const context=await getCustomerExportContext({} as never),own='735999100000000016',other='735999100000000023'
+    vi.mocked(getCustomerExportContext).mockResolvedValueOnce({...context,meteringPoint:{meter_point_id:own,ediel_reference:other}} as never)
+    await buildCustomerMasterdataZ01Draft(masterdataInput)
+    const wire=(state.envelope?.segments as string[]).join()
+    expect(wire).toContain(own);expect(wire).not.toContain(other)
+  })
   it('ordinary Z01 projects source-owned address facts from the same server customer/object context',async()=>{
     state.customer={personal_number:'198112189876',full_name:'Test Person'}
     const draft=await buildCustomerMasterdataZ01Draft(masterdataInput)

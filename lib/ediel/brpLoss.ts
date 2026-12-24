@@ -9,7 +9,41 @@ import { supabaseService } from '@/lib/supabase/service'
 
 const RULE_ID = 'BRP-BORTFALL-FRIST'
 
+export const BRP_LOSS_REASONS = {
+  liquidation: 'Likvidation',
+  payments_suspended: 'Inställda betalningar',
+  bankruptcy: 'Konkurs',
+  waiver: 'Bolaget har meddelat att det inte kommer att återställa balansansvaret',
+} as const
+
+export type BrpLossObstacle = {
+  reason: keyof typeof BRP_LOSS_REASONS
+  occurredAt: string
+  evidenceReference: string
+}
+
+function obstacleArgs(obstacle: BrpLossObstacle) {
+  return {
+    p_reason: obstacle.reason,
+    p_occurred_at: obstacle.occurredAt,
+    p_evidence_reference: obstacle.evidenceReference,
+  }
+}
+
+export async function interruptBrpLoss(input: {
+  companyId: string; actorUserId: string; lossId: string; obstacle: BrpLossObstacle
+}) {
+  const { data, error } = await supabaseService.rpc('ediel_interrupt_brp_loss_v1', {
+    p_company_id: input.companyId, p_actor_user_id: input.actorUserId, p_loss_id: input.lossId,
+    ...obstacleArgs(input.obstacle),
+  })
+  if (error) throw new Error(error.message)
+  if (!data || !['interrupted', 'existing'].includes(data.status) || data.lossId !== input.lossId ||
+      data.obstacleReason !== input.obstacle.reason || data.dueAt !== null) throw new Error('brp_loss_interrupt_result_invalid')
+}
+
 export type BrpLossRegistration = {
+  obstacle?: BrpLossObstacle
   companyId: string
   actorUserId: string
   environment: 'test' | 'production'
@@ -28,9 +62,10 @@ export function brpLossRestoreDeadline(notifiedAt: string) {
   return { dueAt, editionHash: result.editionHash, lage: result.period.lage }
 }
 
-export async function registerBrpLoss(input: BrpLossRegistration): Promise<{ status: 'registered' | 'existing'; lossId: string; dueAt: string }> {
+export async function registerBrpLoss(input: BrpLossRegistration): Promise<{ status: 'registered' | 'existing'; lossId: string; dueAt: string | null; obstacleReason?: BrpLossObstacle['reason'] }> {
   const { dueAt, editionHash, lage } = brpLossRestoreDeadline(input.notifiedAt)
-  const { data, error } = await supabaseService.rpc('ediel_register_brp_loss_v1', {
+  const { data, error } = await supabaseService.rpc(input.obstacle ? 'ediel_register_brp_loss_v2' : 'ediel_register_brp_loss_v1', {
+    ...(input.obstacle ? obstacleArgs(input.obstacle) : {}),
     p_company_id: input.companyId,
     p_actor_user_id: input.actorUserId,
     p_environment: input.environment,
@@ -45,6 +80,9 @@ export async function registerBrpLoss(input: BrpLossRegistration): Promise<{ sta
   })
   if (error) throw new Error(error.message)
   if (!data || !['registered', 'existing'].includes(data.status)) throw new Error('brp_loss_register_result_invalid')
+  if (input.obstacle && (data.obstacleReason !== input.obstacle.reason || data.dueAt !== null)) {
+    throw new Error('brp_loss_interrupt_result_invalid')
+  }
   return data
 }
 

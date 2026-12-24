@@ -43,7 +43,11 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 vi.mock('@/lib/platform/outboundFreeze', () => ({ assertOutboundAllowed: async () => undefined }))
 vi.mock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: async () => undefined }))
-vi.mock('@/lib/automation/locks', () => ({ withAutomationLock: ({ run }: { run: () => unknown }) => run() }))
+vi.mock('@/lib/automation/locks', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/automation/locks')>()
+  return { withAutomationLock: (input: Parameters<typeof actual.withAutomationLock>[0]) =>
+    input.lockKey.startsWith('billing-monthly-prepare:') ? actual.withAutomationLock(input) : (input.run as () => unknown)() }
+})
 vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => ({ userId: '82000000-0000-4000-8000-000000000003', permissions: ['billing_underlay.export'] }) }))
 // Skyddad kund prövas i ediel-r443-protected-billing-partner.test.ts.
 vi.mock('@/lib/customers/protectedIdentity', async (original) => ({ ...await original<typeof import('@/lib/customers/protectedIdentity')>(),
@@ -60,6 +64,7 @@ const REVIEW = 'billing_underlay_correction_review_required', JOURNAL = 'billing
 
 beforeAll(async () => {
   await bootUnderlayDatabase()
+  await applyForwardMigration(db, '20270120000001_billing_month_preparation_guard')
   scope.client = pgliteServiceClient(() => db, { fault: ({ target }) => scope.fault?.(target) })
   await db.exec(SERVICE_CLAIMS)
   await db.exec('grant usage on schema auth to authenticated')
@@ -1383,8 +1388,19 @@ describe('5. Capway', () => {
 // i en inloggad session, precis som genom PostgREST, och följs av det som angreppet skulle öppna.
 describe('6. en inloggad med skrivrätt kan inte skriva om spåren', () => {
   const TRACE = 'billing_delivery_trace_protected'
-  /** Angreppet får försöka; svaret är antalet ändrade rader eller felet. */
-  const attack = (sql: string, params: unknown[] = []) => signedIn(sql, params).then((count) => `ändrade ${count}`, (error: Error) => error.message)
+  const attempt = (sql: string, params: unknown[]) => signedIn(sql, params).then((count) => `ändrade ${count}`, (error: Error) => error.message)
+  const CLOSED = /^\s*(?:insert into|update|delete from) public\.(billing_underlays|customer_invoices)\b/i
+  /**
+   * Angreppet får försöka; svaret är antalet ändrade rader eller felet. Inloggade har ingen skrivrätt i underlag och
+   * fakturor. Det prövas först. Sedan ges rätten tillbaka för stunden, så att spärren under den också prövas.
+   */
+  const attack = async (sql: string, params: unknown[] = []) => {
+    const table = CLOSED.exec(sql)?.[1]
+    if (!table) return attempt(sql, params)
+    expect(await attempt(sql, params)).toBe(`permission denied for table ${table}`)
+    await db.exec(`grant insert, update, delete on public.${table} to authenticated`)
+    try { return await attempt(sql, params) } finally { await db.exec(`revoke insert, update, delete on public.${table} from authenticated`) }
+  }
   /** En rad vars sändning fick timeout, sedan rättad och stoppad: partnern kan ha tagit emot den. */
   const stoppedAfterTimeout = async () => {
     const id = await priced()

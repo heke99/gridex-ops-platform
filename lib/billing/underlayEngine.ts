@@ -1,3 +1,4 @@
+import { withBillingLease } from "./monthLease";
 import {loadBillingCivilMonthAuthority} from './civilMonthAuthority'
 import { trackPreliminaryBilling } from "@/lib/customer-legal/preliminaryBilling";
 import { supabaseService } from "@/lib/supabase/service";
@@ -769,6 +770,7 @@ type GenerateUnderlaysInput = {
   customerId?: string | null;
   meteringPointId?: string | null;
   automationRun?: { id: string; lockToken: string };
+  separateProductionPeriodIds?: readonly string[];
   intentKey?: string;
 };
 
@@ -810,6 +812,14 @@ type GeneratedUnderlays = Awaited<ReturnType<typeof storeUnderlayGenerationRecei
 };
 
 export async function generateBillingUnderlaysForMonth(input: GenerateUnderlaysInput): Promise<GeneratedUnderlays> {
+  if (input.automationRun) {
+    return withBillingLease({ companyId: input.companyId, periodMonth: input.billingMonth,
+      runId: input.automationRun.id, lockToken: input.automationRun.lockToken }, () => generateWithRetry(input));
+  }
+  return generateWithRetry(input);
+}
+
+async function generateWithRetry(input: GenerateUnderlaysInput): Promise<GeneratedUnderlays> {
   try {
     return await generateBillingUnderlaysOnce(input);
   } catch (error) {
@@ -861,8 +871,12 @@ async function generateBillingUnderlaysOnce(
     bounds.start.slice(0, 10),
     addDays(bounds.endDateExclusive, -1),
   );
+  // Only periods with a saved production statement (including holds)
+  // leave the ordinary billing path. Never suppress a consumption value.
+  const separate = new Set(input.automationRun ? input.separateProductionPeriodIds : []);
   const periods = allPeriods.filter(
     (row) =>
+      !separate.has(String(row.id)) &&
       (!customerScope || text(row.customer_id) === customerScope) &&
       (!meteringPointScope || text(row.metering_point_id) === meteringPointScope),
   );
@@ -883,6 +897,7 @@ async function generateBillingUnderlaysOnce(
     if (customerScope && text(row.customer_id) !== customerScope) return false;
     if (meteringPointScope && text(row.metering_point_id) !== meteringPointScope) return false;
     const periodId = String(row.supply_period_id);
+    if (separate.has(periodId) && row.direction === "production") return false;
     const frame = receivedPeriodIds.has(periodId) && !civilPeriods.has(periodId) ? normalTime : bounds;
     return Date.parse(String(row.period_start)) < Date.parse(frame.end) &&
       Date.parse(String(row.period_end)) > Date.parse(frame.start);
@@ -1058,6 +1073,13 @@ async function generateBillingUnderlaysOnce(
       const clippedRows = (valuesByMeter.get(meteringPointId) ?? [])
         .map((row) => clipMeteringRowToSegment(row, entry.start, entry.end))
         .filter((row): row is JsonRecord => Boolean(row));
+      if (canonicalContractDirection === "production" && clippedRows.length === 0) {
+        results.push({
+          underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values", sourceRows: clippedRows.length,
+          warnings: ["production_settled_separately: Kör månadens beräkning av produktionsersättning separat."],
+        });
+        continue;
+      }
       if (clippedRows.length === 0) {
         if (!canonicalContractDirection) {
           results.push({
@@ -1325,6 +1347,13 @@ async function generateBillingUnderlaysOnce(
 
         warnings.push(...directionMismatchWarnings(canonicalContractDirection, energyDirection));
 
+        if (energyDirection === "production") {
+          results.push({
+            underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values", sourceRows: segmentRows.length,
+            warnings: [...warnings, "production_settled_separately: Kör månadens beräkning av produktionsersättning separat."],
+          });
+          continue;
+        }
         const totalKwh = sumUtiltsDecimals(segmentRows.map(absoluteQuantity));
         // A complete consumption period can still incur contracted fixed fees at 0 kWh.
         if (totalKwh === '0' && energyDirection !== "consumption") {
@@ -1472,14 +1501,7 @@ async function generateBillingUnderlaysOnce(
         const pricePlanId =
           text(contract?.price_plan_id) ?? text(snapshot?.price_plan_id);
         const pricePlanVersionId = text(snapshot?.price_plan_version_id);
-        const settlementType =
-          energyDirection === "production"
-            ? text(production.settlement_mode) === "self_billing"
-              ? "self_billing"
-              : "credit_invoice"
-            : energyDirection === "consumption_correction"
-              ? "credit_invoice"
-              : "invoice";
+        const settlementType = energyDirection === "consumption_correction" ? "credit_invoice" : "invoice";
 
         const items: JsonRecord[] = segmentRows.map((row) => ({
           source_normalized_metering_value_id: text(row.id),
@@ -1626,151 +1648,163 @@ async function generateBillingUnderlaysOnce(
       ],
   }] : [];
 
-  // After one full replan, omit only contracts named by the transactional writer.
-  // Each refusal rolls back the whole attempt and removes at least one planned command.
-  let eligibleStores = pendingStores;
-  for (;;) {
-    try {
-      const commands = eligibleStores.map(({ underlay, items }) => ({ underlay, items }));
-      const onlyStore = eligibleStores.length === 1 ? eligibleStores[0] : undefined;
-      if (input.intentKey && input.createdBy) {
-        const intent = {
-          key: input.intentKey,
-          companyId: input.companyId,
-          actorUserId: input.createdBy,
-          billingMonth: input.billingMonth,
-          scope: { customerId: customerScope, meteringPointId: meteringPointScope },
-        };
-        const plan = {
-          sourceRows: values.length,
-          before: results,
-          commands,
-          commandResults: eligibleStores.map(({ result }) => result),
-          after: orphanResults,
-        };
-        if (
-          onlyStore?.e66SourceMode && onlyStore.result.status === "ready_for_pricing" &&
-          onlyStore.items.length <= 3000
-        ) {
-          try {
-            return await storeUnderlayGenerationReceipt(intent, {
-              ...plan,
-              commands: [{ underlay: onlyStore.underlay, items: onlyStore.items.map(compactE66SourceMetadata) }],
-            }, onlyStore.e66SourceMode);
-          } catch (error) {
-            const issue = object(error);
-            const unsupported = onlyStore.e66SourceMode === "mixed"
-              ? "manual_mixed_e66_underlay_scope_unsupported"
-              : "manual_e66_underlay_scope_unsupported";
-            if (issue.code !== "22023" || issue.message !== unsupported) throw error;
+  // Keep the manual receipt atomic. During automation each point gets its own
+  // statement budget, including all segments for transfers on that point.
+  // A retry revalidates the sources and reuses the database's existing IDs.
+  const batches = input.automationRun
+    ? Map.groupBy(pendingStores, entry => entry.underlay.metering_point_id).values()
+    : [pendingStores];
+  const confirmedIds = new Set<string>();
+  for (const batch of batches) {
+    let eligibleStores = batch;
+    for (;;) {
+      try {
+        const commands = eligibleStores.map(({ underlay, items }) => ({ underlay, items }));
+        const onlyStore = eligibleStores.length === 1 ? eligibleStores[0] : undefined;
+        if (input.intentKey && input.createdBy) {
+          const intent = {
+            key: input.intentKey,
+            companyId: input.companyId,
+            actorUserId: input.createdBy,
+            billingMonth: input.billingMonth,
+            scope: { customerId: customerScope, meteringPointId: meteringPointScope },
+          };
+          const plan = {
+            sourceRows: values.length,
+            before: results,
+            commands,
+            commandResults: eligibleStores.map(({ result }) => result),
+            after: orphanResults,
+          };
+          if (
+            onlyStore?.e66SourceMode && onlyStore.result.status === "ready_for_pricing" &&
+            onlyStore.items.length <= 3000
+          ) {
+            try {
+              return await storeUnderlayGenerationReceipt(intent, {
+                ...plan,
+                commands: [{ underlay: onlyStore.underlay, items: onlyStore.items.map(compactE66SourceMetadata) }],
+              }, onlyStore.e66SourceMode);
+            } catch (error) {
+              const issue = object(error);
+              const unsupported = onlyStore.e66SourceMode === "mixed"
+                ? "manual_mixed_e66_underlay_scope_unsupported"
+                : "manual_e66_underlay_scope_unsupported";
+              if (issue.code !== "22023" || issue.message !== unsupported) throw error;
+            }
           }
+          return await storeUnderlayGenerationReceipt(intent, plan);
         }
-        return await storeUnderlayGenerationReceipt(intent, plan);
-      }
 
-      if (eligibleStores.length > 0) {
-        let scopedResult;
-        if (
-          input.automationRun &&
-          onlyStore?.result.status === "ready_for_pricing" &&
-          onlyStore.items.length > 2000 &&
-          onlyStore.items.length <= 3000
-        ) {
-          scopedResult = await supabaseService.rpc(
-            "gridex_store_e66_monthly_underlay_for_run_v1",
+        if (eligibleStores.length > 0) {
+          let scopedResult;
+          if (
+            input.automationRun &&
+            onlyStore?.result.status === "ready_for_pricing" &&
+            onlyStore.items.length > 2000 &&
+            onlyStore.items.length <= 3000
+          ) {
+            scopedResult = await supabaseService.rpc(
+              "gridex_store_e66_monthly_underlay_for_run_v1",
+              {
+                p_company_id: input.companyId,
+                p_automation_run_id: input.automationRun.id,
+                p_lock_token: input.automationRun.lockToken,
+                p_commands: [{ underlay: onlyStore.underlay, items: onlyStore.items.map(compactE66SourceMetadata) }],
+              },
+            );
+            // Only a pre-write scope rejection may use the ordinary statement budget.
+            if (
+              scopedResult.error?.code === "22023" &&
+              scopedResult.error.message === "monthly_e66_single_qualified_scope_required"
+            ) {
+              scopedResult = undefined;
+            }
+          }
+          const { data, error } = scopedResult ?? await supabaseService.rpc(
+            "gridex_store_billing_underlay_batch",
             {
               p_company_id: input.companyId,
-              p_automation_run_id: input.automationRun.id,
-              p_lock_token: input.automationRun.lockToken,
-              p_commands: [{ underlay: onlyStore.underlay, items: onlyStore.items.map(compactE66SourceMetadata) }],
+              p_commands: commands,
+              p_actor_user_id: input.createdBy ?? null,
             },
           );
-          // Only a pre-write scope rejection may use the ordinary statement budget.
-          if (
-            scopedResult.error?.code === "22023" &&
-            scopedResult.error.message === "monthly_e66_single_qualified_scope_required"
-          ) {
-            scopedResult = undefined;
+          if (error) throw error;
+          const storedIds = Array.isArray(data) ? data : [];
+          if (storedIds.length !== eligibleStores.length)
+            throw new Error("billing_underlay_batch_result_count_mismatch");
+          for (const id of storedIds) {
+            if (typeof id !== "string" || !id.trim() || confirmedIds.has(id))
+              throw new Error("billing_underlay_batch_result_count_mismatch");
+            confirmedIds.add(id);
           }
-        }
-        const { data, error } = scopedResult ?? await supabaseService.rpc(
-          "gridex_store_billing_underlay_batch",
-          {
-            p_company_id: input.companyId,
-            p_commands: commands,
-            p_actor_user_id: input.createdBy ?? null,
-          },
-        );
-        if (error) throw error;
-        const storedIds = Array.isArray(data) ? data.map(String) : [];
-        if (storedIds.length !== eligibleStores.length)
-          throw new Error("billing_underlay_batch_result_count_mismatch");
-        eligibleStores.forEach((entry, index) => {
-          results.push({
-            underlayId: storedIds[index] ?? null,
-            ...entry.result,
+          eligibleStores.forEach((entry, index) => {
+            results.push({
+              underlayId: storedIds[index] ?? null,
+              ...entry.result,
+            });
           });
-        });
-      }
-      break;
-    } catch (error) {
-      // A refused price basis is isolated on every pass: only that contract is
-      // held for review and the remaining commands are re-sent as a new batch.
-      const basisContractId = refusedPriceBasisContract(error, input.companyId);
-      if (basisContractId && eligibleStores.some(({ underlay }) => underlay.contract_id === basisContractId)) {
-        priceTimelineReviewContracts.add(basisContractId);
-        const refused = eligibleStores.filter(({ underlay }) => underlay.contract_id === basisContractId);
-        eligibleStores = eligibleStores.filter(({ underlay }) => underlay.contract_id !== basisContractId);
-        for (const { result } of refused) {
+        }
+        break;
+      } catch (error) {
+        // A refused price basis is isolated on every pass: only that contract is
+        // held for review and the remaining commands are re-sent as a new batch.
+        const basisContractId = refusedPriceBasisContract(error, input.companyId);
+        if (basisContractId && eligibleStores.some(({ underlay }) => underlay.contract_id === basisContractId)) {
+          priceTimelineReviewContracts.add(basisContractId);
+          const refused = eligibleStores.filter(({ underlay }) => underlay.contract_id === basisContractId);
+          eligibleStores = eligibleStores.filter(({ underlay }) => underlay.contract_id !== basisContractId);
+          for (const { result } of refused) {
+            results.push({
+              ...result,
+              underlayId: null,
+              status: "needs_review",
+              warnings: [
+                ...result.warnings,
+                "billing_underlay_supply_contract_price_basis_required: Avtalets leverans-, avtals- eller prisunderlag täcker inte perioden. Underlaget behöver granskas.",
+              ],
+            });
+          }
+          continue;
+        }
+        // Databasen nekade en mätpunkt: ett levande underlag täcker redan dagarna, ett låst underlag
+        // kräver rättelse eller riktningen är okänd. Bara den mätpunkten hålls för granskning; resten
+        // av samma transaktion skickas om.
+        const held = heldUnderlayScope(error, input.companyId);
+        const overlaps = ({ underlay }: (typeof eligibleStores)[number]) => inHeldScope(held, underlay);
+        if (held && eligibleStores.some(overlaps)) {
+          heldPoints.push(held);
+          for (const { result } of eligibleStores.filter(overlaps)) {
+            results.push({
+              ...result,
+              underlayId: null,
+              status: "needs_review",
+              warnings: [...result.warnings, held.message],
+              heldPoint: held,
+            });
+          }
+          eligibleStores = eligibleStores.filter((store) => !overlaps(store));
+          continue;
+        }
+        const contractId = isolateTimelineConflicts ? conflictedPriceContract(error, input.companyId) : null;
+        if (!contractId || !eligibleStores.some(({ underlay }) =>
+          underlay.contract_id === contractId && object(underlay.payload).contract_price_timeline,
+        )) throw underlayWriteError(error);
+
+        priceTimelineReviewContracts.add(contractId);
+        const conflicted = eligibleStores.filter(({ underlay }) => underlay.contract_id === contractId);
+        eligibleStores = eligibleStores.filter(({ underlay }) => underlay.contract_id !== contractId);
+        for (const { result } of conflicted) {
           results.push({
             ...result,
             underlayId: null,
             status: "needs_review",
             warnings: [
               ...result.warnings,
-              "billing_underlay_supply_contract_price_basis_required: Avtalets leverans-, avtals- eller prisunderlag täcker inte perioden. Underlaget behöver granskas.",
+              "billing_price_timeline_changed: Prisversionerna ändrades under körningen. Avtalets underlag behöver beräknas på nytt.",
             ],
           });
         }
-        continue;
-      }
-      // Databasen nekade en mätpunkt: ett levande underlag täcker redan dagarna, ett låst underlag
-      // kräver rättelse eller riktningen är okänd. Bara den mätpunkten hålls för granskning; resten
-      // av bolagets batch skickas om.
-      const held = heldUnderlayScope(error, input.companyId);
-      const overlaps = ({ underlay }: (typeof eligibleStores)[number]) => inHeldScope(held, underlay);
-      if (held && eligibleStores.some(overlaps)) {
-        heldPoints.push(held);
-        for (const { result } of eligibleStores.filter(overlaps)) {
-          results.push({
-            ...result,
-            underlayId: null,
-            status: "needs_review",
-            warnings: [...result.warnings, held.message],
-            heldPoint: held,
-          });
-        }
-        eligibleStores = eligibleStores.filter((store) => !overlaps(store));
-        continue;
-      }
-      const contractId = isolateTimelineConflicts ? conflictedPriceContract(error, input.companyId) : null;
-      if (!contractId || !eligibleStores.some(({ underlay }) =>
-        underlay.contract_id === contractId && object(underlay.payload).contract_price_timeline,
-      )) throw underlayWriteError(error);
-
-      priceTimelineReviewContracts.add(contractId);
-      const conflicted = eligibleStores.filter(({ underlay }) => underlay.contract_id === contractId);
-      eligibleStores = eligibleStores.filter(({ underlay }) => underlay.contract_id !== contractId);
-      for (const { result } of conflicted) {
-        results.push({
-          ...result,
-          underlayId: null,
-          status: "needs_review",
-          warnings: [
-            ...result.warnings,
-            "billing_price_timeline_changed: Prisversionerna ändrades under körningen. Avtalets underlag behöver beräknas på nytt.",
-          ],
-        });
       }
     }
   }

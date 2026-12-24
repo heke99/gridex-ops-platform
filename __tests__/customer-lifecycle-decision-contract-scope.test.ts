@@ -79,6 +79,8 @@ function mockDecisionDatabase(switches: Row[], selectedAgreement: Row = agreemen
         port.decision(JSON.parse(String(init?.body)))
         return Response.json({ effect: { registered: true } })
       }
+      // NY.68: spärren för nya affärer är av i de här proven.
+      if (url.pathname.endsWith('/rpc/gridex_new_business_wait_v1')) return Response.json({ hold: null, waiting: null })
       const table = url.pathname.split('/').at(-1)
       expect(['customer_contracts', 'supplier_switch_requests']).toContain(table)
       const rows = table === 'customer_contracts' ? [selectedAgreement] : switches

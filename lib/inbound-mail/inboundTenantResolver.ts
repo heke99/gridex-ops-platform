@@ -34,6 +34,7 @@ type ResolveTenantForInboundEdielInput = {
   mailboxId?: string | null
   mailbox?: string | null
   environment?: string | null
+  receivedAt?: string | null
   parsed: ParsedEdifactEnvelope
 }
 
@@ -124,6 +125,7 @@ export async function resolveTenantForInboundEdiel(input: ResolveTenantForInboun
     applicationReference: input.parsed.applicationReference,
     messageFamily: input.parsed.messageFamily,
     messageCode: input.parsed.messageCode,
+    receivedAt: input.receivedAt,
   })
 
   return adaptResolution(resolution)

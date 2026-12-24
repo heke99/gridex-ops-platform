@@ -79,7 +79,7 @@ export type LastResortContext = {
 }
 
 export type LastResortSteps = {
-  takeover?: { confirmedOn: string; reference: string }
+  takeover?: { confirmedOn: string; reference: string; brpReference?: string }
   information?: {
     informedOn: string; channel: string; reference: string
     termsOfferId?: string; noticeDays?: number; priceFixedForPeriod?: boolean; contractBy?: string
@@ -105,10 +105,14 @@ export type LastResortState = {
   direction: LastResortDirection
   gridAreaCode: string | null
   basis: { source: string; reference: string }
+  dateDecision?: string
+  noticeStartDay?: string | null
   forecast: { kwh: string; source: string; reference: string } | null
+  gridAgreementReference?: string | null
+  creditCondition?: 'none' | 'security' | 'advance'
   compensationReference: string | null
   notifyingGridOwnerId: string | null
-  choice: { offerId: string; selectedOn: string; reference: string } | null
+  choice: { offerId: string; selectedOn: string; reference: string; offeredIds?: string[] } | null
   responsibleUserId: string
   dueOn: string
   steps: LastResortSteps
@@ -144,6 +148,8 @@ export const LAST_RESORT_EFFECT_LABELS: Record<LastResortEffect, string> = {
 
 export const LAST_RESORT_REASONS = {
   before_effective_date: 'Reglerna om sistahandsleverans gäller från 1 juli 2027. Pröva tidigare regler för den här dagen.',
+  grid_agreement_missing: 'Kontrollera nätavtalet för uttagspunkten och ange en referens.',
+  request_role_inactive: 'Kontrollera bolagets roll för området på dagen för begäran och pröva ärendet igen.',
   grid_area_missing: 'Anläggningen saknar nätområde (F260). Komplettera anläggningen.',
   area_link_missing: 'Det finns ingen områdeskoppling för anläggningen som gällde händelsedagen.',
   area_link_ambiguous: 'Flera områdeskopplingar gäller händelsedagen. Återta den felaktiga.',
@@ -160,6 +166,7 @@ export const LAST_RESORT_REASONS = {
   compensation_missing: 'Underlag för betalningen saknas. Leverans på begäran sker mot betalning (12 kap. 4 §).',
   company_identity_missing: 'Bolagets organisationsnummer eller Ediel-id saknas. Det går inte att avgöra om bolaget är den publicerade leverantören.',
   company_identity_conflict: 'Publiceringens organisationsnummer och Ediel-id pekar inte på samma bolag.',
+  role_inactive: 'Kontrollera att rollen är aktiv för nätområdet på anmälningsdagen. Begär aktivering vid behov och pröva ärendet igen.',
   takeover_names_other_supplier: 'Bolaget har fått anmälan, men en annan elleverantör är publicerad för området.',
   unclassified: 'Underlaget räcker inte för ett beslut.',
 } as const
@@ -294,8 +301,22 @@ function reviewIdentity(publication: AreaSource, context: LastResortContext, env
 }
 
 /** Prövar ärendet på nytt mot de uppgifter som gällde händelsedagen. Beslutet kommer från reviewLastResort. */
-export function reviewCase(caseId: string, state: LastResortStateInput, context: LastResortContext, reviewedOn: string): LastResortReview {
-  const decision = reviewLastResort(decisionInput(caseId, state, context, reviewedOn))
+export function reviewCase(caseId: string, state: LastResortStateInput, context: LastResortContext, reviewedOn: string,
+  snapshot?: LastResortReview['decision']): LastResortReview {
+  // NY.50. Pröva villkoren på nytt men använd den ursprungliga prövningen
+  // av valdagens utbud endast så länge den avser exakt samma ärende och parter.
+  const input = decisionInput(caseId, snapshot || (state.kind === 'request' && state.close?.outcome === 'contract_started') ? { ...state, choice:null } : state, context, reviewedOn)
+  let decision = reviewLastResort(input)
+  if (decision.status === 'request_conditions_met' && snapshot?.status === 'request_conditions_met' &&
+    snapshot.agreementChoice?.status === 'matched' && snapshot.agreementChoice.catalogueReference === state.choice?.offerId &&
+    snapshot.agreementChoice.choiceReference === state.choice.reference && snapshot.agreementChoice.selectedOn === state.choice.selectedOn &&
+    state.choice.selectedOn <= reviewedOn && decision.day === snapshot.day && decision.eventId === snapshot.eventId &&
+    decision.tenant === snapshot.tenant && decision.environment === snapshot.environment && decision.grid === snapshot.grid &&
+    decision.point === snapshot.point && decision.party === snapshot.party && decision.direction === snapshot.direction &&
+    decision.supplier.organisation === snapshot.supplier.organisation && decision.supplier.ediel === snapshot.supplier.ediel &&
+    decision.supplier.mapping === snapshot.supplier.mapping && decision.supplier.publication === snapshot.supplier.publication) {
+    decision = { ...decision, agreementChoice: snapshot.agreementChoice }
+  }
   const result = (effect: LastResortEffect, reasons: LastResortReason[] = [], linkSourceId: string | null = null, publicationSourceId: string | null = null) =>
     ({ reviewedOn, edition: LAST_RESORT_RULE_EDITION, decision, effect, reasons, linkSourceId, publicationSourceId })
 
@@ -315,6 +336,9 @@ export function reviewCase(caseId: string, state: LastResortStateInput, context:
   if (state.kind === 'takeover') return identity === 'own'
     ? result('takeover', [], link.id, publication.id)
     : result('urgent', ['takeover_names_other_supplier'], link.id, publication.id)
+  if (identity === 'own' && !state.gridAgreementReference?.trim()) {
+    return result('urgent', ['grid_agreement_missing'], link.id, publication.id)
+  }
   return result(identity === 'own' ? 'deliver_on_request' : 'other_supplier', [], link.id, publication.id)
 }
 
@@ -369,7 +393,7 @@ export function planTasks(state: LastResortState, context: LastResortContext): L
   if (effect === 'deliver_on_request') return [{
     type: 'last_resort_request', dueOn, title: 'Hantera begäran om sistahandsleverans',
     description: agreementChoiceStatus(state.review) === 'matched'
-      ? 'Användarens val är registrerat. Ingå leveransavtalet i det vanliga avtalsflödet och koppla det till ärendet.'
+      ? 'Användarens val är registrerat. Koppla det tecknade avtalet till ärendet. Följ upp Z03L eller Z03LK i det vanliga avtalsflödet före leveransstart.'
       : 'Bolaget är leveransskyldigt. Låt användaren fritt välja ett avtal ur det marknadsförda utbudet och registrera valet (12 kap. 6 §).',
   }]
   if (effect === 'no_duty') return [{
@@ -384,7 +408,7 @@ export function planTasks(state: LastResortState, context: LastResortContext): L
   const tasks: LastResortTask[] = []
   if (!state.steps.takeover) tasks.push({
     type: 'last_resort_takeover', dueOn, title: user ? 'Ta över leveransen' : 'Ta över mottagandet av el',
-    description: `Ta över från och med ${state.day}. Balansansvaret gäller från dagen för anmälan (11 kap. 28 och 32 §§). Utred meddelandetypen separat. Systemet väljer ingen PRODAT-kod och skickar inget meddelande.`,
+    description: `Ta över från och med ${state.day}. Balansansvaret gäller från dagen för anmälan (11 kap. 28 och 32 §§). Meddela balansansvarig och spara en referens till beskedet. Kontrollera kundens uppgifter och registrera villkoren. Systemet väljer ingen PRODAT-kod och skickar inget meddelande.`,
   })
   if (!state.steps.information) tasks.push({
     type: 'last_resort_information', dueOn, title: user ? 'Informera elanvändaren om övertagandet' : 'Informera elproducenten om övertagandet',

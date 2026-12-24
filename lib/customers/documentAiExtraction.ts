@@ -70,6 +70,28 @@ export function extractContractOrAuthorizationFields(rawText: string): DocumentE
   }
 }
 
+export function hasPowerOfAttorney(raw: string): boolean {
+  return /fullmakt|power\s+of\s+attorney/iu.test(raw)
+}
+
+// Håll isär kund och mottagare även när rubriken saknar skiljetecken.
+async function recipientAssessment(companyId: string, raw: string) {
+  const grant = [...raw.matchAll(/\bger\s+(?:jag|vi)\s+([^\n]*?)\s+fullmakt\b/giu)]
+  const blocks = raw.split(/\b(?:befullmäktigad(?:\s*\(ombud\))?|fullmaktstagare(?:n)?|fullmaktshavare(?:n)?|ombud\b)\s*:?\s*/iu)
+  if (blocks.length + grant.length === 1) return 'unidentified'
+  if (blocks.length + grant.length !== 2) return 'ambiguous'
+  const section = (grant[0]?.[1] ?? blocks[1]).split(/\r?\n\s*\r?\n|\b(?:omfattning|fullmaktsgivare(?:n)?|kund(?:en|ens)?(?=\s*:|\s+org))\b/iu)[0]
+  const matches = [...section.matchAll(/(?:\b(?:organisationsnummer|org\.?\s*nr\.?)\s*:?\s*\(?|\()\s*((?:16)?\d{6}[- ]?\d{4})(?!\d)/giu)]
+  if (matches.length !== 1) return 'ambiguous'
+  const candidate = canonicalSwedishOrganizationNumber(matches[0][1])
+  if (!candidate) return 'ambiguous'
+  const {data,error} = await supabaseService.from('companies').select('id,org_number').eq('id',companyId).maybeSingle()
+  if (error) throw error
+  const expected = data?.id===companyId && canonicalSwedishOrganizationNumber(data.org_number)
+  if (!expected) return 'ambiguous'
+  return candidate===expected ? 'match' : 'mismatch'
+}
+
 export async function createDocumentAiExtraction(input: {
   companyId: string
   actorUserId: string
@@ -99,6 +121,9 @@ export async function createDocumentAiExtraction(input: {
     if (!customer) throw new Error('Kunden hittades inte i bolaget.')
   }
   const result = extractContractOrAuthorizationFields(input.rawText)
+  if (hasPowerOfAttorney(input.rawText)) {
+    result.extractedFields.recipientAssessment = await recipientAssessment(input.companyId,input.rawText)
+  }
   const sourceFileSha256 = createHash('sha256').update(input.rawText).digest('hex')
   const { data, error } = await supabaseService
     .from('document_ai_extractions')
@@ -141,12 +166,30 @@ export async function reviewDocumentAiExtraction(input: {
   extractionId: string
   status: 'needs_review' | 'approved_for_manual_create' | 'rejected' | 'approved_for_apply'
   reviewNotes?: string | null
+  recipientConfirmed?: boolean
 }) {
-  const { data, error } = await supabaseService
-    .from('document_ai_extractions')
+  let notes = input.reviewNotes ?? null
+  let checkedHash: string | null = null
+  if (input.status==='approved_for_apply' || input.status==='approved_for_manual_create') {
+    const {data,error} = await supabaseService.from('document_ai_extractions').select('raw_text,source_file_sha256')
+      .eq('company_id',input.companyId).eq('id',input.extractionId).maybeSingle()
+    if (error || !data) throw new Error('Dokumentet hittades inte i bolaget.')
+    checkedHash = data.source_file_sha256
+    if (hasPowerOfAttorney(data.raw_text ?? '')) {
+      const assessment = await recipientAssessment(input.companyId,data.raw_text)
+      if (assessment === 'mismatch') throw new Error('Fullmakten är ställd till ett annat bolag.')
+      if (assessment !== 'match') {
+        if (input.recipientConfirmed !== true || !notes?.trim() || !input.actorUserId.trim()) {
+          throw new Error('Bekräfta fullmaktens mottagare i originalet och ange skälet.')
+        }
+        notes = 'Originalet kontrollerat. Fullmakten gäller valt bolag. ' + notes.trim()
+      }
+    }
+  }
+  const update = supabaseService.from('document_ai_extractions')
     .update({
       status: input.status,
-      review_notes: input.reviewNotes ?? null,
+      review_notes: notes,
       reviewed_by: input.actorUserId,
       reviewed_at: new Date().toISOString(),
       approved_by: input.status === 'approved_for_apply' ? input.actorUserId : null,
@@ -155,7 +198,8 @@ export async function reviewDocumentAiExtraction(input: {
     })
     .eq('company_id', input.companyId)
     .eq('id', input.extractionId)
-    .select('*')
+  if (checkedHash) update.eq('source_file_sha256', checkedHash)
+  const { data, error } = await update.select('*')
     .single()
 
   if (error) throw error

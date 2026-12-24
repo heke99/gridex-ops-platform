@@ -420,6 +420,22 @@ describe('independent canonical document/customer routing', () => {
     io.db.tables.metering_points = [{ id: 'meter-b', company_id: 'company-b', customer_id: 'customer-a', site_id: 'site-b', meter_point_id: '735999200000000001', status: 'active' }]
     expect(await route('Mätpunkts-ID: 735999200000000001')).toMatchObject({ resolutionStatus: 'ambiguous', ...unassigned })
   })
+  // r4456: NY.61
+  const fedIn = (suffix: string, values: Record<string, unknown>) => ({ id: `fed-in-${suffix}`, company_id: `company-${suffix}`, customer_id: `customer-${suffix}`, site_id: `site-${suffix}-pv`,
+    ediel_reference: '735999200000000001', product_direction: 'production', status: 'active', ...values })
+  const consumptionB = { id: 'meter-b', company_id: 'company-b', customer_id: 'customer-b', site_id: 'site-b', meter_point_id: '735999200000000001', status: 'active' }
+  it('uses the consumption point itself, not the fed-in point that refers to it', async () => {
+    io.db.tables.customer_sites.push({ id: 'site-b-pv', company_id: 'company-b', customer_id: 'customer-b', facility_id: facilityB2, normalized_facility_id: facilityB2, grid_owner_id: 'grid-a', is_active: true, status: 'active' })
+    io.db.tables.metering_points = [consumptionB, fedIn('b', { meter_point_id: '735999200000000002' })]
+    expect(await route('Mätpunkts-ID: 735999200000000001')).toMatchObject({ resolutionStatus: 'matched', companyId: 'company-b', sites: [{ customerSiteId: 'site-b' }] })
+  })
+  it('leaves a meter that only a fed-in point refers to for a person, also when another company owns it', async () => {
+    io.db.tables.metering_points = [fedIn('b', { site_id: 'site-b' })]
+    const only = await route('Mätpunkts-ID: 735999200000000001')
+    expect(only).toMatchObject({ resolutionStatus: 'ambiguous', ...unassigned }); expect(only.reasons).toContain('document_metering_reference_only')
+    io.db.tables.metering_points = [consumptionB, fedIn('a', { site_id: 'site-a' })]
+    expect(await route('Mätpunkts-ID: 735999200000000001')).toMatchObject({ resolutionStatus: 'ambiguous', ...unassigned })
+  })
   it('ignores an inactive stale meter before validating the active meter ownership', async () => {
     io.db.tables.metering_points = [
       { id: 'old-meter', company_id: 'company-a', customer_id: 'customer-a', site_id: 'site-a', meter_point_id: '735999200000000001', status: 'inactive' },

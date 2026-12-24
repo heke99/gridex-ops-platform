@@ -312,9 +312,9 @@
    "table": "customer_contracts",
    "expected": "own_only",
    "evidence": [
-    "app/api/v1/contracts/route.ts:92#const auth = await requireIntegrationApiAccess(request, ['ap",
-    "app/api/v1/contracts/route.ts:140#const { data, error } = await supabaseService.rpc('gridex_li",
-    "app/api/v1/contracts/route.ts:141#p_company_id: auth.context.companyId,"
+    "app/api/v1/contracts/route.ts:93#const auth = await requireIntegrationApiAccess(request, ['ap",
+    "app/api/v1/contracts/route.ts:145#const { data, error } = await supabaseService.rpc('gridex_li",
+    "app/api/v1/contracts/route.ts:146#p_company_id: auth.context.companyId,"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1942,10 +1942,10 @@
    "expected": "deny_403",
    "evidence": [
     "app/api/admin/ediel/contract-originals/route.ts:14#export async function GET(request:Request){try{const u=new U",
-    "lib/ediel/production/contractOriginalSourceIntake.ts:24#const actor=await requireAdminActionAccess({allOf:[write?'communication.write'",
-    "lib/ediel/production/contractOriginalSourceIntake.ts:25#if(!actor.companyId)throw Error('contract_original_current_tenant_required')",
-    "lib/ediel/production/contractOriginalSourceIntake.ts:26#if(write)await requireCompanyOperationalForWrites(actor.companyId)",
-    "lib/ediel/production/contractOriginalSourceIntake.ts:30#p_company_id:context.companyId"
+    "lib/ediel/production/contractOriginalSourceIntake.ts:28#const actor=await requireAdminActionAccess({allOf:[write?'communication.write'",
+    "lib/ediel/production/contractOriginalSourceIntake.ts:29#if(!actor.companyId)throw Error('contract_original_current_tenant_required')",
+    "lib/ediel/production/contractOriginalSourceIntake.ts:30#if(write)await requireCompanyOperationalForWrites(actor.companyId)",
+    "lib/ediel/production/contractOriginalSourceIntake.ts:34#p_company_id:context.companyId"
    ],
    "coverage": "COVERED",
    "tests": [

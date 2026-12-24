@@ -18,7 +18,7 @@ import { supabaseService } from "@/lib/supabase/service"
 import {requireAiBiPersonalDataStorage} from '@/lib/ediel/aiBiPersonalDataStorage'
 import { unpackInboundSmimeIfNeeded } from "@/lib/ediel/transport/smime"
 import type { EdielMailboxRow, InboundEngineRunResult, InboundProcessingJobRow, InboundLeaseReceipt, PollMailboxResult, StoreInboundEmailInput } from './edielMailboxPoller.part-1'
-import { concludedUnreadable, ensureUnreadableMailCase, recordGaveUpInboundMail, unreadableMailMessage } from './unreadableMailCase'
+import { concludedUnreadable, ensureUnreadableMailCase, INTERCHANGE_FILE_REJECTED, recordGaveUpInboundMail, unreadableMailMessage } from './unreadableMailCase'
 import { archiveAcknowledgedImapMessage, resolveImapArchiveFolder } from './imapArchive'
 import { removeWrongRecipientMail } from './removeWrongRecipientMail'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
@@ -1273,6 +1273,7 @@ function heldOriginalIds(rows: Array<{ inbound_email_message_id?: unknown; raw_p
 
 function holdInboundDiagnostic(row: Record<string, unknown>): boolean {
   if (row.match_status === 'utilts_packaging_review' || row.match_status === 'interchange_reuse_review' ||
+      row.match_status === INTERCHANGE_FILE_REJECTED ||
       row.match_status === 'dsn_transport_review' || row.match_status === 'mime_structure_quarantine' || row.match_status === MULTIPLE_EDIFACT_ORIGINALS ||
       row.match_status === IMAP_ORIGINAL_CUSTODY_UNVERIFIED || row.match_status === INBOUND_ORIGINAL_ENVIRONMENT_UNVERIFIED ||
       isDeliveryStatusNotification(stringOrNull(row.raw_email)) ||
@@ -1389,6 +1390,24 @@ export async function listEdielMessageIdsForInboundEmails(
   const { environments } = await readDiagnosticInboundEnvironments([...new Set(inboundEmailMessageIds.filter(Boolean))])
   const messages = await listEdielMessagesForNonDsnInboundEmails([...environments.keys()])
   return listScopedExistingEdielMessageIds(messages, environments)
+}
+
+const SPLIT_PART_PAGE = 100
+type FilePartsRpc = (name: 'ediel_list_file_part_mails_v1', args: { p_file_mail_ids: string[] }) => PromiseLike<{ data: unknown; error: { message?: string } | null }>
+
+/**
+ * NY.54: en mottagen fil till flera bolag delas i en egen mejlrad per meddelande. Hämtningen känner bara filens
+ * rad, så delarnas original läses här. Varje del har sitt eget bolag och behandlas var för sig.
+ */
+export async function listSplitPartEdielMessageIds(fileMailIds: string[]): Promise<string[]> {
+  const files = [...new Set(fileMailIds.filter(Boolean))]
+  if (!files.length) return []
+  const { data, error } = await (supabaseService.rpc as unknown as FilePartsRpc).call(supabaseService, 'ediel_list_file_part_mails_v1', { p_file_mail_ids: files })
+  if (error) throw error
+  const parts = Array.isArray(data) ? data.filter((part): part is string => typeof part === 'string') : []
+  const messageIds: string[] = []
+  for (let start = 0; start < parts.length; start += SPLIT_PART_PAGE) messageIds.push(...await listEdielMessageIdsForInboundEmails(parts.slice(start, start + SPLIT_PART_PAGE)))
+  return messageIds
 }
 
 const historyResult = z.object({

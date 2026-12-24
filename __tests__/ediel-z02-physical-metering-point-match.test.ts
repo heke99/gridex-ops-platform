@@ -128,6 +128,16 @@ describe('physical own Z02L/LK metering-point candidates without authority claim
     expect(await match(wire())).toMatchObject({ status: 'matched', entityId: 'own-point' })
     expect(port.queries.some(query => query.equals.some(([key, value]) => key === column && value === point))).toBe(true)
   })
+  // r4456: NY.61
+  it('never chooses a production point that only refers to the id, and leaves it to a handler', async () => {
+    const production = { ...own(otherPoint, 'meter_point_id', 'production'), ediel_reference: point, product_direction: 'production', measurement_type: 'production' }
+    port.rows = [production, { ...own(point, 'meter_point_id', 'foreign'), company_id: foreignCompany }]
+    expect(await match(wire())).toMatchObject({ status: 'ambiguous', entityId: null, candidates: [{ id: 'production' }], reasons: expect.arrayContaining([expect.stringContaining('Välj rätt mätpunkt')]) })
+    port.rows.push(own()); port.writes = []; port.queries = []
+    expect(await match(wire())).toMatchObject({ status: 'matched', entityId: 'own-point' })
+    port.writes = []; port.queries = []
+    expect(await match(wire('Z22', otherPoint))).toMatchObject({ status: 'matched', entityId: 'production' })
+  })
   it('keeps another company same-point row out of a unique own match', async () => {
     port.rows = [own(), { ...own(), id: 'foreign-point', company_id: foreignCompany }]
     expect(await match(wire())).toMatchObject({ status: 'matched', entityId: 'own-point', candidates: [own()] })

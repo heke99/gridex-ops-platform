@@ -1,9 +1,9 @@
 // G2-ANGERFUNKTION i kundportalen (steg 13; lag 2005:59 2 kap. 10 a §).
 // Kunden ångrar avtalet i portalen och får ett kvitto direkt. Fristens sista
-// dag är avtalets withdrawal_deadline_at (satt vid signering); fristberäkningen
-// i kundärendemotorn (LIFE-01) rörs inte. Personalen fattar beslutet i det
+// dag följer samma svenska vardagskalender som avtalsvyn. Personalen fattar beslutet i det
 // befintliga ångerflödet; här registreras begäran per bolag med revisionslogg.
 import { randomUUID } from 'node:crypto'
+import { withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
 import { scopedSelect } from '@/lib/customer-legal/db'
 import { recordCustomerLegalEvent } from '@/lib/customer-legal/records'
 import { withdrawalReceipt, type WithdrawalReceipt } from '@/lib/customer-legal/obligations'
@@ -33,7 +33,7 @@ export async function submitPortalWithdrawal(input: {
   const existing = await openWithdrawalReceipt(input.companyId, contract)
   if (existing) return existing
   const receipt = withdrawalReceipt({
-    contractId: contract.id, receivedOn: stockholmDay(now), lastWithdrawalDay: stockholmDay(new Date(contract.withdrawal_deadline_at)),
+    contractId: contract.id, receivedOn: stockholmDay(now), lastWithdrawalDay: withdrawalLastDayForDisplay(contract.withdrawal_deadline_at),
     reference: `ANGER-${randomUUID().slice(0, 8).toUpperCase()}`,
   })
   try {
@@ -74,7 +74,7 @@ async function openWithdrawalReceipt(
   }
   return withdrawalReceipt({
     contractId: contract.id, receivedOn: String(open.occurred_on).slice(0, 10),
-    lastWithdrawalDay: stockholmDay(new Date(contract.withdrawal_deadline_at)), reference: open.details.receiptReference,
+    lastWithdrawalDay: withdrawalLastDayForDisplay(contract.withdrawal_deadline_at), reference: open.details.receiptReference,
   })
 }
 

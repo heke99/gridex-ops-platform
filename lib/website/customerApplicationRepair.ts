@@ -134,6 +134,7 @@ export async function repairMissingPoaOnIdempotentApplication(input: {
     productCode: selectedProductCode,
     customerType: input.body.customer.customer_type,
     allowLegacyLookup: true,
+    includeClosedProduction: true,
   });
 
   if (!publicOffer) {
@@ -959,6 +960,7 @@ export async function repairWebsiteCustomerApplication(
     productCode: selectedProductCode,
     customerType: body.customer.customer_type,
     allowLegacyLookup: true,
+    includeClosedProduction: true,
   });
 
   let legalVersions: WebsiteLegalAcceptanceVersion[] = [];
