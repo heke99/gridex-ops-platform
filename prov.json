@@ -1,11 +1,15 @@
 {
- "sha": "322dec5bf3a1ebd11ed4b898f8783472c800620a",
+ "sha": "4c901aac4a5f31a049608d9931e11097568e7e15",
  "shards": 1,
  "typecheck": true,
  "files": [
-  "__tests__/ediel-db01-current-write-api-observation.test.ts",
-  "__tests__/ediel-db01-native-source-basis.test.ts",
-  "__tests__/ediel-db01-reader-scope-pin.test.ts"
+  "__tests__/ediel-r4456-unreadable-mail-case.test.ts",
+  "__tests__/r4456-fel-mottagare-svar.test.ts",
+  "__tests__/wire-namespace-ledger-rebuild-guard.test.ts"
  ],
- "native": []
+ "native": [
+  "scripts/ediel-mail-poller-native.test.ts",
+  "scripts/ediel-wrong-recipient-erasure-native.test.ts",
+  "scripts/ediel-z04-ack-native.test.ts"
+ ]
 }
