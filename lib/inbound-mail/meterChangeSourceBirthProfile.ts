@@ -1,3 +1,4 @@
+import { receivedProdatEditionDate } from '@/lib/ediel/rulebook/prodatRulePackEdition'
 import { parseCanonicalEdielPayload } from '@/lib/ediel/core/canonicalMessage'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
@@ -35,7 +36,7 @@ export async function resolveMeterChangeSourceBirthProfile(input: Readonly<{
     || physicalApplication.length !== 1 || physicalApplication[0] !== '23-DDQ-PRODAT'
     || testIndicator.length !== 1 || !['', '1'].includes(testIndicator[0])) return null
   const identity = segmentComposite(segments.find(token => token.tag === 'UNH')!, 2, una)
-  if (identity.slice(0, 5).join(':') !== 'PRODAT:D:97A:UN:E2SE6A'
+  if (identity.length < 5
     || identity.slice(5).some(value => value !== '')) return null
   const { groups, problems } = prodatRegisterGroups(segments, una, 'Z10')
   const first = groups.filter(group => group.firstLineIndex === group.lineIndex)
@@ -57,9 +58,11 @@ export async function resolveMeterChangeSourceBirthProfile(input: Readonly<{
     throw new Error('meter_change_birth_source_scope_mismatch')
   }
   if (parseSourceReceiptInstant(receivedAt) === null) throw new Error('meter_change_birth_receipt_clock_invalid')
+  const businessDate = receivedProdatEditionDate(identity.slice(0, 5), stockholmBusinessDate(new Date(receivedAt)))
+  if (!businessDate) return null
   const evidence = await resolveCanonicalRulePack({ family: 'PRODAT', messageCode: 'Z10', transactionSubtype: 'E58',
     applicationReference: canonical.applicationReference, direction: 'inbound',
-    businessDate: stockholmBusinessDate(new Date(receivedAt)) })
+    businessDate })
   if (identity[4] !== evidence.unhAssociationCode) throw new Error('meter_change_birth_association_mismatch')
   if (!evidence.databaseProfileKey) throw new Error('meter_change_birth_database_profile_key_missing')
   return {

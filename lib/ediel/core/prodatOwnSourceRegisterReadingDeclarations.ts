@@ -1,3 +1,5 @@
+import { prodatInboundUnhAccepted } from '@/lib/ediel/rulebook/versionSelector'
+import { registeredProdatGuide } from '@/lib/ediel/rulebook/prodatRulePackEdition'
 import {isDeepStrictEqual} from 'node:util'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {getEdielMessageById} from '@/lib/ediel/db'
@@ -50,7 +52,7 @@ function physicalSource(source:EdielMessageRow) {
   const interchanges=wire.segments.filter(row=>row.tag==='UNB'),documents=wire.segments.filter(row=>row.tag==='BGM')
   if(headers.length!==1||interchanges.length!==1||documents.length!==1)return null
   const identity=segmentComposite(headers[0],2,wire.una),application=segmentComposite(interchanges[0],7,wire.una)
-  if(identity.slice(0,5).join(':')!=='PRODAT:D:97A:UN:E2SE6A'||identity.slice(5).some(value=>value!=='')
+  if(!prodatInboundUnhAccepted(identity.slice(0,5),stockholmBusinessDate(new Date(source.message_received_at!)))||identity.slice(5).some(value=>value!=='')
     ||application.length!==1||application[0]!=='23-DDQ-PRODAT'||segmentComposite(documents[0],1,wire.una)[0]!=='Z04'
     ||prodatRegisterReadingMarket(wire.segments,wire.una)!=='electricity'
     ||source.environment!==(segmentComposite(interchanges[0],11,wire.una)[0]==='1'?'test':'production'))return null
@@ -68,7 +70,7 @@ function physicalSource(source:EdielMessageRow) {
   const reasonCode=subtype==='L'?'Z22':subtype==='LK'?'Z23':'Z24'
   const canonical=parseCanonicalMessageRow(source)
   if(canonical.family!=='PRODAT'||canonical.messageCode!=='Z04'||canonical.subtype!==reasonCode
-    ||canonical.applicationReference!==application[0]||canonical.version!=='E2SE6A')return null
+    ||canonical.applicationReference!==application[0]||canonical.version!==identity[4])return null
   return {wire,first,groups:grouped.groups,subtype,reasonCode,canonical,interchange:interchanges[0]}
 }
 
@@ -154,7 +156,7 @@ export function sourceProdatOwnRegisterReadingDeclarations(input:{
   const keys=['family','code','subtype','transactionReasonCode','direction','referenceDate',
     'associationAssignedCode','applicationReference','guide','fieldRules'] as const
   if(keys.some(key=>!isDeepStrictEqual(input.policy[key],expected[key]))
-    ||expected.guide.guideRevision!=='26-A'||expected.guide.associationAssignedCode!=='E2SE6A'
+    ||!registeredProdatGuide(expected.guide,expected.associationAssignedCode)
     ||expected.guide.fieldMatrixStatus!=='certified')throw Error('prodat_own_source_readings_policy_unqualified')
   const rules=expected.fieldRules.filter((rule):rule is RulebookFieldRule=>'fieldNumber' in rule&&rule.fieldNumber==='259')
   if(rules.length!==1||rules[0].segmentPath!=='CCI++Z16/CAV')

@@ -1,3 +1,4 @@
+import { registeredAssociation } from './registeredAssociation'
 import { parseEdifactTimezoneOffsetFromSegments } from '@/lib/ediel/utilts/timezone'
 import { UTILTS_HEADER_IDENTITY_GUIDE_CONSTRAINTS } from '@/lib/ediel/utilts/headerIdentityGuide'
 import {prodatSourceSubtypeRule, resolveProdatSourceSubtypeRequirement} from '@/lib/ediel/prodat/prodatSubtypeRequirement'
@@ -44,7 +45,7 @@ export type RulebookFieldRule = {
 
 export type ProdatIgnoredField = {
   fieldNumber: string
-  sourceRule: 'PRODAT26A:P119'
+  sourceRule: 'PRODAT26A:P119' | '27.A:r1'
   occurrence: ProdatErrorOccurrence
 }
 
@@ -65,6 +66,10 @@ export type FieldMatrixEvaluationInput = {
   ignoreradeExtraFalt?: readonly string[]
 }
 
+export function ignoredProdatFieldSource(association: string | undefined): ProdatIgnoredField['sourceRule'] {
+  return association === registeredAssociation('PRODAT', '27-A') ? '27.A:r1' : 'PRODAT26A:P119'
+}
+
 /** Emit a projection of an existing field decision, never an independent rule. */
 export function recordIgnoredProdatField(input: FieldMatrixEvaluationInput, fieldNumber: string | undefined, scopedSegments: readonly string[], scope?: ProdatErrorOccurrence['scope'], lineIndex?: number): void {
   if (input.direction !== 'inbound' || !fieldNumber || !input.onIgnoredField) return
@@ -73,7 +78,10 @@ export function recordIgnoredProdatField(input: FieldMatrixEvaluationInput, fiel
   const descriptor = canonicalProdat26AFieldRules(input.code ?? '').find(rule => rule.fieldNumber === fieldNumber)
   if (!descriptor || !fieldRulePresentInScope({...descriptor, requirement:'forbidden'}, {...input, rawSegments:physical})) return
   const occurrence = prodatErrorOccurrence(input, physical, scope ?? (prodatRegisterFieldScope(fieldNumber) === 'header' ? 'header' : prodatRegisterFieldScope(fieldNumber) === 'local' ? 'register' : 'object'), lineIndex)
-  if (occurrence) input.onIgnoredField({fieldNumber, sourceRule:'PRODAT26A:P119', occurrence})
+  if (!occurrence) return
+  const una = input.una ?? parseUna(null)
+  const unh = prodatRegisterTokens(input.rawSegments ?? [], una).find(token => token.tag === 'UNH')
+  input.onIgnoredField({fieldNumber, sourceRule: ignoredProdatFieldSource(segmentComposite(unh, 2, una)[4]), occurrence})
 }
 
 function normalize(value: string | null | undefined): string {

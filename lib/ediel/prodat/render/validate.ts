@@ -28,7 +28,7 @@ export function validateProdatContext(context: ProdatEngineProductionContext): P
   // S-profilen (S19, P 27.A) har V-profilens fältkrav i registret (Z13S = Z13V, Z18S = Z18V);
   // undertypen och dagen prövas av den kanoniska policyn, inte här.
   const reason = context.reasonForTransaction ?? context.contractClosureReason
-  const profile = resolveCanonicalProdatRuntimeProfile({code:context.code,subtypeOrReasonCode:isProdatEnergySharingToken(context.code,reason) ? 'V' : reason,version:'26A'})
+  const profile = resolveCanonicalProdatRuntimeProfile({code:context.code,subtypeOrReasonCode:isProdatEnergySharingToken(context.code,reason) ? 'V' : reason})
   if (profile?.requiresMeterPoint !== false && !sanitizeProdatText(context.meterPointId)) {
     issues.push({
       severity: 'error',

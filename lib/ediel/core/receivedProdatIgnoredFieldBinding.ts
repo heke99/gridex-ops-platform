@@ -3,7 +3,7 @@ import {tokenizeEdifact,segmentComposite,segmentElementCount} from '@/lib/ediel/
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import {prodatErrorOccurrence} from '@/lib/ediel/prodat/prodatFieldDiagnostic'
 import {canonicalProdatFieldWireDescriptor} from '@/lib/ediel/rulebook/canonicalEdielFacade'
-import {fieldRulePresent,type ProdatIgnoredField,type RulebookFieldRule} from '@/lib/ediel/rulebook/fieldMatrix'
+import {ignoredProdatFieldSource,fieldRulePresent,type ProdatIgnoredField,type RulebookFieldRule} from '@/lib/ediel/rulebook/fieldMatrix'
 import {isEvidenceRecord} from '@/lib/ediel/utilts/durableSourceDiscovery'
 
 /** Bind the SAME fresh canonical owner's ignore decisions to original physical
@@ -16,11 +16,12 @@ export function bindReceivedProdatIgnoredFields(value:unknown,raw:string):Prodat
   if(segments.length>8192)return null
   const messages=segments.filter(segment=>segment.tag==='UNH')
   if(messages.length!==1||segmentComposite(messages[0],2,una)[0]!=='PRODAT')return null
+  const sourceRule=ignoredProdatFieldSource(segmentComposite(messages[0],2,una)[4])
   const code=segmentComposite(segments.find(segment=>segment.tag==='BGM'),1,una)[0]??''
   const groups=prodatRegisterGroups(segments,una,code).groups,seen=new Set<string>()
   for(const field of value){
    if(!isEvidenceRecord(field)||Object.keys(field).length!==3||!['fieldNumber','sourceRule','occurrence'].every(key=>Object.hasOwn(field,key))
-    ||field.sourceRule!=='PRODAT26A:P119'||typeof field.fieldNumber!=='string'||!isEvidenceRecord(field.occurrence))return null
+    ||field.sourceRule!==sourceRule||typeof field.fieldNumber!=='string'||!isEvidenceRecord(field.occurrence))return null
    const descriptor=canonicalProdatFieldWireDescriptor(field.fieldNumber)
    if(!descriptor)return null
    const scope=field.occurrence.scope

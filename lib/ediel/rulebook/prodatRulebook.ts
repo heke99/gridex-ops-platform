@@ -1,3 +1,4 @@
+import { prodatCatalogEdition } from './prodatRulePackEdition'
 import { getCanonicalEdielError, type CanonicalEdielErrorKey } from '@/lib/ediel/rulebook/mapEdielError'
 import {
   canonicalProdatApplicationReferenceForProcessGroup,
@@ -5,6 +6,7 @@ import {
 } from '@/lib/ediel/rulebook/prodatApplicationReference'
 import {
   allowedProdatSubtypes,
+  prodatSubtypeEdition,
   resolveProdatSubtype,
   type ProdatMessageCode,
   type ProdatSubtypeRule,
@@ -38,11 +40,11 @@ export type ProdatCanonicalProfile = {
   messageCode: ProdatMessageCode
   meaning: string
   applicationReference: ProdatApplicationReference
-  associationAssignedCode: 'E2SE6A'
+  associationAssignedCode: string
   edifactDirectory: 'D97A'
-  guideVersion: '26.A'
-  guideRevision: '3'
-  effectiveFrom: '2026-04-01'
+  guideVersion: string
+  guideRevision: string
+  effectiveFrom: string
   processGroup: ProdatProcessGroup
   /** Compatibility projection only. Canonical validation uses subtypeRules. */
   allowedVariants: string[]
@@ -116,9 +118,15 @@ export const PRODAT_CANONICAL_PROFILES: ProdatCanonicalProfile[] = [
   profile({ profileKey: 'prodat_z18_permission_end_request', messageCode: 'Z18', meaning: 'ESCO request to end metering-value reporting', processGroup: 'metering_access', direction: 'actor_to_portal', senderRole: 'esco', receiverRole: 'grid_owner', requiredSignals: ['UNB', 'UNH', 'BGM', 'DTM+693', 'DTM+164', 'NAD+FR', 'NAD+DO', 'NAD+UD', 'LIN', 'CCI+Z13', 'CCI+Z25', 'RFF+Z05', 'RFF+LI', 'RFF+Z09'], errorKeys: ['INCORRECT_PERMISSION_END_REASON', 'ACTOR_NOT_CONNECTED'] }),
 ]
 
-export function getCanonicalProdatProfile(messageCode: string | null | undefined): ProdatCanonicalProfile | null {
+export function getCanonicalProdatProfile(messageCode: string | null | undefined, asOf?: Date): ProdatCanonicalProfile | null {
   const code = String(messageCode ?? '').toUpperCase()
-  return PRODAT_CANONICAL_PROFILES.find((entry) => entry.messageCode === code) ?? null
+  const base = PRODAT_CANONICAL_PROFILES.find((entry) => entry.messageCode === code)
+  if (!base) return null
+  const edition = prodatCatalogEdition(asOf)
+  if (base.guideVersion === edition.guideVersion) return base
+  const { guideVersion, guideRevision, associationAssignedCode, effectiveFrom } = edition
+  return { ...base, guideVersion, guideRevision, associationAssignedCode, effectiveFrom,
+    subtypeRules: base.subtypeRules.map(rule => prodatSubtypeEdition(rule, edition)) }
 }
 
 export function validateProdatSubtype(input: {
@@ -140,7 +148,7 @@ export function validateProdatApplicationReference(input: { messageCode?: string
       ok: false,
       expectedApplicationReference: null,
       ruleKeys: ['APPREF_DDQ_FOR_SUPPLIER'],
-      reason: `PRODAT ${String(input.messageCode ?? '').toUpperCase() || 'utan meddelandekod'} ingår inte i den verifierade svenska 26.A-funktionslistan.`,
+      reason: `PRODAT ${String(input.messageCode ?? '').toUpperCase() || 'utan meddelandekod'} ingår inte i den verifierade svenska ${prodatCatalogEdition().guideVersion}-funktionslistan.`,
     }
   }
 

@@ -1,3 +1,4 @@
+import { prodatAssociationCodes } from '@/lib/ediel/rulebook/guideRegistry'
 import {segmentComposite,type EdifactTokenizedSegment as Token} from '@/lib/ediel/core/edifactTokenizer'
 import type {EdifactServiceStringAdvice} from '@/lib/ediel/core/una'
 import {prodatRegisterReadingMarket} from './prodatRegisterReadings'
@@ -97,7 +98,7 @@ export function gasWireMessages(tokens:readonly Token[],una:EdifactServiceString
     let market:GasMarket=null
     const completeValid=unbs.length===1&&unhs.length===1&&unbs[0].index<unhs[0].index
     if(!hasEnvelope||completeValid)market=prodatRegisterReadingMarket([...unbs,...message],una,hasEnvelope?null:applicationReference)
-    if(hasEnvelope&&(family!=='PRODAT'||header[4]!== (market==='gas'?'E2SE6B':'E2SE6A')))market=null
+    if(hasEnvelope&&(family!=='PRODAT'||(market==='gas'?header[4]!=='E2SE6B':!prodatAssociationCodes().includes(header[4]))))market=null
     const reference=unbs.length===1?segmentComposite(unbs[0],7,una)[0]??null:!hasEnvelope?applicationReference??null:null
     return {segments:message,code:bgms.length===1?segmentComposite(bgms[0],1,una)[0]??null:null,family,market,reference,validCode:bgms.length===1,fragment:!hasEnvelope}
   })

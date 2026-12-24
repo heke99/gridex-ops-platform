@@ -1,3 +1,5 @@
+import { prodatInboundUnhAccepted } from '@/lib/ediel/rulebook/versionSelector'
+import { registeredProdatGuide } from '@/lib/ediel/rulebook/prodatRulePackEdition'
 import { isDeepStrictEqual } from 'node:util'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { getEdielMessageById } from '@/lib/ediel/db'
@@ -32,7 +34,7 @@ function captureBasis(row: EdielMessageRow): SourceBasis | null {
   if (!isEvidenceUuid(row.id) || !isEvidenceUuid(row.company_id) || !isEvidenceUuid(row.inbound_email_message_id)
     || !['test', 'production'].includes(row.environment) || row.direction !== 'inbound'
     || row.message_standard !== 'edifact' || row.message_family !== 'PRODAT' || row.message_code !== 'Z10'
-    || row.message_version !== 'E2SE6A' || row.application_reference !== '23-DDQ-PRODAT'
+    || !row.message_version || row.application_reference !== '23-DDQ-PRODAT'
     || typeof row.raw_payload !== 'string' || Buffer.byteLength(row.raw_payload, 'utf8') > 262144
     || !isEvidenceRecord(row.execution_context_snapshot)) return null
   const value = row.execution_context_snapshot.receivedProdatContext
@@ -97,7 +99,8 @@ function physicalSource(source: EdielMessageRow) {
   if (headers.length !== 1 || interchanges.length !== 1 || documents.length !== 1) return null
   const identity = segmentComposite(headers[0], 2, wire.una)
   const application = segmentComposite(interchanges[0], 7, wire.una)
-  if (identity.slice(0, 5).join(':') !== 'PRODAT:D:97A:UN:E2SE6A'
+  if (!prodatInboundUnhAccepted(identity.slice(0, 5), stockholmBusinessDate(new Date(source.message_received_at!)))
+    || identity[4] !== source.message_version
     || identity.slice(5).some(value => value !== '')
     || application.length !== 1 || application[0] !== source.application_reference
     || segmentComposite(documents[0], 1, wire.una)[0] !== 'Z10'
@@ -271,7 +274,7 @@ export function sourceProdatZ10OwnRegisterReadingDeclarations(input: {
   const keys = ['family', 'code', 'subtype', 'transactionReasonCode', 'direction', 'referenceDate',
     'associationAssignedCode', 'applicationReference', 'guide', 'fieldRules'] as const
   if (keys.some(key => !isDeepStrictEqual(input.policy[key], expected[key]))
-    || expected.guide.guideRevision !== '26-A' || expected.guide.associationAssignedCode !== 'E2SE6A'
+    || !registeredProdatGuide(expected.guide, expected.associationAssignedCode)
     || expected.guide.fieldMatrixStatus !== 'certified') throw Error('prodat_z10_own_source_readings_policy_unqualified')
   const rules = expected.fieldRules.filter((rule): rule is RulebookFieldRule =>
     'fieldNumber' in rule && rule.fieldNumber === '259')

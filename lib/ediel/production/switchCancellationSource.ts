@@ -1,3 +1,4 @@
+import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
 import {loadSwitchCancellationCustomerMasterdataValidationContext,type CustomerMasterdataValidationContext} from '@/lib/ediel/production/customerMasterdataSource'
 import {customerMasterdataSendIssue,createCustomerMasterdataAddressFacts} from '@/lib/ediel/prodat/customerMasterdataAuthority'
 import type {EdielMessageRow} from '@/lib/ediel/types'
@@ -48,7 +49,7 @@ export async function readSwitchCancellationSource(input:{companyId:string;switc
  if(!row||row.id!==b.originalMessageId||row.company_id!==b.companyId||row.environment!==b.environment
   ||row.customer_id!==b.customerId
   ||row.direction!=='outbound'||row.message_standard!=='edifact'||row.message_family!=='PRODAT'||row.message_code!=='Z03'
-  ||!row.immutable_rendered_at||row.immutable_payload_hash!==b.originalHash||typeof row.raw_payload!=='string'||!row.raw_payload
+  ||typeof row.immutable_rendered_at!=='string'||!row.immutable_rendered_at||row.immutable_payload_hash!==b.originalHash||typeof row.raw_payload!=='string'||!row.raw_payload
   ||digest(row.raw_payload)!==b.originalHash)return held()
  let projection:Projection
  try{
@@ -58,7 +59,8 @@ export async function readSwitchCancellationSource(input:{companyId:string;switc
    ||segments.filter(s=>s.tag==='UNH').length!==1||segments.filter(s=>s.tag==='LIN').length!==1)return held()
   // Keep original physical text: legacy token raw trimming must not rewrite1154.
   const parts=(s:EdifactTokenizedSegment|undefined,n:number)=>segmentComposite(s?{...s,raw:segmentOriginalRaw(s)??s.raw}:undefined,n,una)
-  if(parts(segments.find(s=>s.tag==='UNH'),2).join('|')!=='PRODAT|D|97A|UN|E2SE6A')return held()
+  const original = selectRulebookVersion({family:'PRODAT',asOf:new Date(row.immutable_rendered_at)})
+  if(parts(segments.find(s=>s.tag==='UNH'),2).join(':')!==original.messageTypeToken)return held()
   const lin=segments.findIndex(s=>s.tag==='LIN'),own=segments.slice(lin,segments.findIndex(s=>s.tag==='UNT'))
   if(parts(own[0],3).join('|')!==[b.pointId,'','',b.identityAgency].join('|'))return held()
   if(['FR','DO'].some(role=>segments.slice(0,lin).filter(s=>s.tag==='NAD'&&parts(s,1).join('|')===role).length!==1))return held()

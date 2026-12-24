@@ -1,3 +1,4 @@
+import { registeredProdatGuide } from './prodatRulePackEdition'
 import { assertEdielFutureCapabilityHeld, prodatWireHold, type EdielCapabilityActivation, type EdielRequestedCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
 import type { EdielMessageTimeAnchors } from '@/lib/ediel/core/executionContext'
 import {INVOICEE_CODES,INVOICEE_FIELDS} from '@/lib/ediel/prodat/prodatInvoicee'
@@ -266,7 +267,8 @@ function composeCanonicalEdielPolicy(input: ResolveCanonicalEdielPolicyInput, re
   const ackRule = resolveCanonicalAckMatrixRule({ family, code })
 
   if (family === 'PRODAT') {
-    const profile = getCanonicalProdatProfile(code)
+    const asOf = new Date(guideReferenceDate + 'T12:00:00Z')
+    const profile = getCanonicalProdatProfile(code, asOf)
     if (!profile) throw new Error(`canonical_ediel_prodat_code_unsupported:${code}`)
 
     const bilateralCapabilityVerified = mode === 'catalog_evidence'
@@ -278,6 +280,7 @@ function composeCanonicalEdielPolicy(input: ResolveCanonicalEdielPolicyInput, re
       messageCode: code, subtypeOrReasonCode: input.subtypeOrReasonCode, referenceDate, activation: input.capabilityActivation ?? null,
     }) : null
     const subtype = energySharing ?? resolveProdatSubtype({
+      asOf,
       messageCode: code,
       subtypeOrReasonCode: input.subtypeOrReasonCode,
       bilateralCapabilityVerified,
@@ -287,6 +290,7 @@ function composeCanonicalEdielPolicy(input: ResolveCanonicalEdielPolicyInput, re
     }
 
     const contextual = energySharing ? { bilateralRequired: false, customerStatusRequired: false } : resolveProdatBusinessContext({
+      asOf,
       messageCode: code,
       subtypeOrReasonCode: subtype.subtype,
       businessContext: input.businessContext,
@@ -504,14 +508,29 @@ export function resolveCanonicalInheritedAckPolicy(input:{policy:CanonicalEdielP
  if(!['PRODAT','UTILTS'].includes(input.originalFamily)||(family==='UTILTS_ERR'&&input.originalFamily!=='UTILTS'))throw new Error('canonical_ack_original_family_mismatch')
  const identifier=(value:string)=>value.replace(/[^A-Z0-9]/gi,'').toUpperCase()
  const originalGuide=AUTHORITATIVE_EDIEL_GUIDES.find(guide=>guide.family===input.originalFamily&&identifier(guide.guideRevision)===identifier(input.guideVersion))
- const expectedRevision=input.originalFamily==='PRODAT'?getCanonicalProdatProfile(input.originalCode)?.guideRevision:/-(\d+)$/.exec(originalGuide?.guideRevision??'')?.[1]
+ const expectedRevision=input.originalFamily==='PRODAT'&&originalGuide?getCanonicalProdatProfile(input.originalCode,new Date(originalGuide.effectiveFrom+'T12:00:00Z'))?.guideRevision:/-(\d+)$/.exec(originalGuide?.guideRevision??'')?.[1]
  if(!originalGuide||!expectedRevision||input.guideRevision!==expectedRevision)throw new Error('canonical_ack_original_guide_scope_unqualified')
  const retainedAckGuide=AUTHORITATIVE_EDIEL_GUIDES.find(guide=>guide.family===guideFamily(family)
   &&guide.guideRevision===originalGuide.guideRevision&&guide.associationAssignedCode===originalGuide.associationAssignedCode)
  if(!retainedAckGuide)throw new Error('canonical_ack_original_guide_scope_unqualified')
  const template=composeCanonicalEdielPolicy({family,messageCode:family==='UTILTS_ERR'?'ERR':'APERAK',direction:input.policy.direction,
   referenceDate:originalGuide.effectiveFrom,associationAssignedCode:originalGuide.associationAssignedCode,applicationReference:input.policy.applicationReference,mode:'parse'},retainedAckGuide)
+ // The PRODAT witness stays attached to the original. APERAK has its own
+ // technical version on the day of this response. Recheck that version in
+ // its own direction so inbound grace cannot release an old outbound draft.
+ const prodatAck=family==='APERAK'&&input.originalFamily==='PRODAT'
+ let technicalGuide=retainedAckGuide
+ if(prodatAck){
+  const {referenceDate,associationAssignedCode,direction}=input.policy
+  if(!associationAssignedCode||referenceDate<originalGuide.effectiveFrom)throw new Error('canonical_ack_original_guide_scope_unqualified')
+  const acceptance=resolveEdielGuideAcceptance({family:'APERAK',referenceDate,associationAssignedCode})
+  const allowed=direction==='inbound'?acceptance.acceptedInbound:acceptance.acceptedOutbound
+  const actual=allowed.find(g=>g.associationAssignedCode===associationAssignedCode&&g.effectiveFrom>=originalGuide.effectiveFrom)
+  if(!actual||!registeredProdatGuide(actual,associationAssignedCode))throw new Error('canonical_ack_original_guide_scope_unqualified')
+  technicalGuide=actual
+ }
  return deepFreeze({...template,referenceDate:input.policy.referenceDate,timeAnchors:input.policy.timeAnchors,
-  acceptedInboundGuides:[retainedAckGuide],acceptedOutboundGuides:[retainedAckGuide],previousGuideGraceActive:false,
+  associationAssignedCode:prodatAck ? technicalGuide.associationAssignedCode : template.associationAssignedCode,
+  acceptedInboundGuides:[technicalGuide],acceptedOutboundGuides:[technicalGuide],previousGuideGraceActive:false,
   sourceTrace:[...template.sourceTrace,{authority:'guide',document:originalGuide.documentName,section:`Original registered scope ${input.originalVersion}; unchanged protected source edition.`}]})
 }

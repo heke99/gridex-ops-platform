@@ -27,8 +27,8 @@ export type CanonicalProdatRuntimeProfile = {
   key: string
   code: ProdatMessageCode
   subtype: ProdatSubtype
-  version: '26A'
-  associationAssignedCode: 'E2SE6A'
+  version: '26A' | '27A'
+  associationAssignedCode: string
   requiredContext: readonly CanonicalProdatRuntimeContextKey[]
   requiresCustomerIdentity: boolean
   requiresMeterPoint: boolean
@@ -81,21 +81,24 @@ function runtimeRequirements(code: ProdatMessageCode, subtype: ProdatSubtype): R
   }
 }
 
-function profileKey(code: ProdatMessageCode, subtype: ProdatSubtype): string {
-  return `prodat_26a_${code.toLowerCase()}_${subtype.toLowerCase()}`
+function profileKey(version: string, code: ProdatMessageCode, subtype: ProdatSubtype): string {
+  return `prodat_${version.toLowerCase()}_${code.toLowerCase()}_${subtype.toLowerCase()}`
 }
 
 export function resolveCanonicalProdatRuntimeProfile(input: {
   code: string | null | undefined
   subtypeOrReasonCode?: string | null
   version?: string | null
+  asOf?: Date
   bilateralCapabilityVerified?: boolean
 }): CanonicalProdatRuntimeProfile | null {
-  const canonical = getCanonicalProdatProfile(input.code)
+  const asOf = input.asOf ?? new Date()
+  const canonical = getCanonicalProdatProfile(input.code, asOf)
   if (!canonical) return null
 
   const requestedVersion = String(input.version ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
   const canonicalVersion = canonical.guideVersion.replace(/[^A-Z0-9]/gi, '').toUpperCase()
+  if (canonicalVersion !== '26A' && canonicalVersion !== '27A') return null
   if (requestedVersion && requestedVersion !== canonicalVersion && requestedVersion !== canonical.associationAssignedCode) {
     return null
   }
@@ -104,6 +107,7 @@ export function resolveCanonicalProdatRuntimeProfile(input: {
   // Never collapse Z01/Z02/Z10 to a wildcard: Z01L != Z01LK, Z02L != Z02LK,
   // and Z10M is the defined meter-replacement process.
   const resolution = resolveProdatSubtype({
+    asOf,
     messageCode: canonical.messageCode,
     subtypeOrReasonCode: input.subtypeOrReasonCode,
     bilateralCapabilityVerified: input.bilateralCapabilityVerified,
@@ -113,10 +117,10 @@ export function resolveCanonicalProdatRuntimeProfile(input: {
   const subtype = resolution.subtype
   const requirements = runtimeRequirements(canonical.messageCode, subtype)
   return {
-    key: profileKey(canonical.messageCode, subtype),
+    key: profileKey(canonicalVersion, canonical.messageCode, subtype),
     code: canonical.messageCode,
     subtype,
-    version: canonicalVersion as '26A',
+    version: canonicalVersion,
     associationAssignedCode: canonical.associationAssignedCode,
     requiredContext: requirements.requiredContext,
     requiresCustomerIdentity: requirements.requiresCustomerIdentity,
@@ -127,13 +131,13 @@ export function resolveCanonicalProdatRuntimeProfile(input: {
   }
 }
 
-export function listCanonicalProdatRuntimeProfiles(): readonly CanonicalProdatRuntimeProfile[] {
+export function listCanonicalProdatRuntimeProfiles(asOf = new Date()): readonly CanonicalProdatRuntimeProfile[] {
   return PRODAT_CANONICAL_PROFILES.flatMap((canonical) =>
     allowedProdatSubtypes(canonical.messageCode).flatMap((rule) => {
       const resolved = resolveCanonicalProdatRuntimeProfile({
         code: canonical.messageCode,
         subtypeOrReasonCode: rule.subtype,
-        version: canonical.guideVersion,
+        asOf,
         bilateralCapabilityVerified: true,
       })
       return resolved ? [resolved] : []

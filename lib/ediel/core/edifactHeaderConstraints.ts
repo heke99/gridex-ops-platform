@@ -21,6 +21,13 @@ export const EDIFACT_UNUSED_HEADER_CONSTRAINTS = Object.freeze({
     }))),
 })
 
+// Keep the published historical projection intact. The same source registry
+// adds the physical P27 profiles without changing any of the original entries.
+export const prodatUnusedHeaderProfiles = Object.freeze([
+  ...EDIFACT_UNUSED_HEADER_CONSTRAINTS.profiles,
+  ...EDIFACT_MESSAGE_REFERENCE_CONSTRAINTS.profiles.filter(profile => profile.source.id === 'P27'),
+])
+
 export type EdifactUnusedHeaderObservation = {
   segmentIndex: number
   field: string
@@ -37,7 +44,7 @@ export function edifactUnusedHeaderObservations(rawPayload: string, direction: '
     if (segment.tag !== EDIFACT_UNUSED_HEADER_CONSTRAINTS.segment) continue
     const physical = { ...segment, raw: segmentUntrimmedRaw(segment) }
     const type = segmentComposite(physical, 2, wire.una)
-    if (!EDIFACT_UNUSED_HEADER_CONSTRAINTS.profiles.some(profile => profile.technicalProfile.every((part, index) => type[index] === part))) continue
+    if (!prodatUnusedHeaderProfiles.some(profile => profile.technicalProfile.every((part, index) => type[index] === part))) continue
     for (const field of EDIFACT_UNUSED_HEADER_CONSTRAINTS.unusedElements) {
       if (segmentComposite(physical, field.elementIndex, wire.una).some(component => component.length > 0)) {
         observations.push({ segmentIndex: segment.index, field: field.field, fieldPath: `UNH/${field.field}`,
