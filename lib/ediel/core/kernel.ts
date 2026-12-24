@@ -505,6 +505,7 @@ export async function createCanonicalAckMessage(params: {
     messageStandard: params.draft.messageStandard ?? 'edifact', receiverEdielId: params.draft.receiverEdielId ?? sourceMessage.sender_ediel_id ?? null,
     applicationReference: sourceMessage.application_reference ?? null,
     receiverSubAddress: params.draft.receiverSubAddress ?? sourceMessage.sender_sub_address ?? null,
+    ...(params.ackFamily==='APERAK' && ackSourceQualification.responseIdentityAt ? {ackSourceQualification} : {}),
     ackProfile: {family: params.ackFamily, code: params.draft.messageCode}})
   const routeProfileId = routeContext.routeRuntime?.route_profile_id ?? null
   if (!routeProfileId) throw new Error(`canonical_ack_route_profile_required:${routeContext.route.id}`)

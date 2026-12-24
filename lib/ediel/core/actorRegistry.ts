@@ -49,6 +49,7 @@ export async function resolveCanonicalActorContext(
   actorRole?: EdielActorRole | null,
   /** UTILTS has its own sender subaddress. Without a family the PRODAT one is used. */
   messageFamily: 'PRODAT' | 'UTILTS' = 'PRODAT',
+  qualification?: import('./ackSourceRulePackEvidence').SourceQualifiedOutboundAck,
 ): Promise<CanonicalActorContext> {
   // TEN-01: tenant, legal actor, operational role and transport identity are
   // resolved together for one tenant; a tenant-less global profile is never used.
@@ -66,7 +67,9 @@ export async function resolveCanonicalActorContext(
     throw new Error(`Aktiv ediel_actor_settings för ${environment} saknar ediel_id/actor_ediel_id.`)
   }
 
-  const tenantIdentity: CanonicalTenantEdielIdentity = await resolveCanonicalTenantEdielIdentity({ companyId: companyId!, environment })
+  const asOf = qualification ? (await import('./ackSourceRulePackEvidence'))
+    .sourceQualifiedOutboundAck({qualification,companyId,environment})?.responseIdentityAt : undefined
+  const tenantIdentity: CanonicalTenantEdielIdentity = await resolveCanonicalTenantEdielIdentity({ companyId: companyId!, environment, ...(asOf ? {asOf} : {}) })
   if (tenantIdentity.legalEdielId !== legacySenderEdielId) {
     throw new Error(
       `canonical_actor_legacy_identity_mismatch:${companyId}:${environment}:${legacySenderEdielId}:${tenantIdentity.legalEdielId}`,

@@ -137,6 +137,7 @@ export async function resolveCanonicalRouteContext(params: {
   /** The sender's subaddress in the original, for a receipt. */
   receiverSubAddress?: string | null
   applicationReference?: string | null
+  ackSourceQualification?: import('./ackSourceRulePackEvidence').SourceQualifiedOutboundAck
   ackProfile?: Pick<EdielAckRouteProfileSelection, 'family' | 'code'>
 }): Promise<CanonicalRouteContext> {
   const environment = params.environment
@@ -147,8 +148,11 @@ export async function resolveCanonicalRouteContext(params: {
   }
 
   // TEN-02/TEN-05: the process (application reference) selects the tenant's role profile.
-  const actor = await resolveCanonicalActorContext(environment, companyId, processActorRole(params.applicationReference),
-    ...(isUtiltsReference(params.applicationReference) ? ['UTILTS'] as const : []))
+  const role = processActorRole(params.applicationReference)
+  const utilts = isUtiltsReference(params.applicationReference)
+  const actor = params.ackSourceQualification && params.ackProfile?.family === 'APERAK' && params.requestType === 'ediel_ack'
+    ? await resolveCanonicalActorContext(environment, companyId, role, utilts ? 'UTILTS' : 'PRODAT', params.ackSourceQualification)
+    : await resolveCanonicalActorContext(environment, companyId, role, ...(utilts ? ['UTILTS'] as const : []))
   // T-15, TR.07: a receipt in production goes to the original sender's registered address for the original's family.
   const replyRouteId = params.requestType === 'ediel_ack' && environment === 'production' && !params.preferredRouteId
     ? await findReplyCommunicationRouteId({ companyId, receiverEdielId: trimOrNull(params.receiverEdielId), applicationReference: trimOrNull(params.applicationReference),

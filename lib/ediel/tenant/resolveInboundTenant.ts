@@ -492,11 +492,19 @@ export async function resolveInboundTenantFromIdentifiers(input: ResolveInboundT
   const current = await resolveInboundTenantAt(input, now)
   const receivedAt = clean(input.receivedAt)
   const heldToday = current.status === 'resolved' || current.evidence.some(item => item.source === 'verified_legal_identity')
-  if (heldToday || current.legalReceiverUnknown || current.identityHold || !receivedAt || !(Date.parse(receivedAt) < Date.parse(now))) return current
+  if (heldToday || current.identityHold || !receivedAt || !(Date.parse(receivedAt) < Date.parse(now))) return current
   const arrived = await resolveInboundTenantAt(input, new Date(receivedAt).toISOString())
-  const represented = arrived.evidence.some(item => item.source === 'verified_legal_identity' && item.companyId === arrived.companyId
-    && item.details.representedByTransportAgent === true)
-  return arrived.status === 'resolved' && represented ? arrived : current
+  if (arrived.status !== 'resolved') return current
+  const match = arrived.evidence.find(item => item.source === 'verified_legal_identity' && item.companyId === arrived.companyId)
+  if (!match) return current
+  const evidence = match.details.identityEvidence as import('./tenantEdielIdentityEvidence').TenantIdentityEvidence
+  const ended = (row: Record<string,unknown>) => Date.parse(String(row.valid_from)) <= Date.parse(receivedAt) &&
+    Date.parse(String(row.valid_to)) > Date.parse(receivedAt) && Date.parse(String(row.valid_to)) <= Date.parse(now)
+  const endedId = evidence.records.identifiers.some(row => row.identifier_value === match.details.legalEdielId && ended(row))
+  if (current.legalReceiverUnknown && !endedId) return current
+  const ownEnded = endedId || evidence.records.profiles.some(ended) ||
+    evidence.records.roles.some(row => row.actor_id === match.details.legalActorId && ended(row))
+  return ownEnded || match.details.representedByTransportAgent === true ? arrived : current
 }
 
 async function resolveInboundTenantAt(input: ResolveInboundTenantInput, at: string): Promise<InboundTenantResolution> {
