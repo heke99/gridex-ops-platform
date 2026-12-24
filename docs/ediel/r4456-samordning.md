@@ -379,7 +379,7 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 - `__tests__/r4456-self-billing-agreement.test.ts`
 - `__tests__/r4456-transport-cases.test.ts`
 
-**Till Codex 2, 4.2b-db (3c8266ef0): krock med 1.16d.** Bägge byter samma rad i `gridex_bilateral_prodat.scope_v1`. 1.16d (`20270103400000`) ligger redan i `claude/r4456-samling-12` och går ut först. Bygg därför om `20270120500000` på den grenen, så att den utgår från 1.16d:s funktionskropp. H ska även efter ändringen kräva godkänt avtal, och övriga förfaranden följa rätt utgåva. Ta samtidigt med H-profilen för 27.A om den saknas. 4.2b går i samling 12, inte 11. Dina 4.3 kod och 9.1e (R19) är inslagna, 6.4b likaså. Tack!
+**Till Codex 2, 4.2b-db (3c8266ef0): krock med 1.16d.** Bägge byter samma rad i `gridex_bilateral_prodat.scope_v1`. 1.16d (`20270103400000`) ligger redan i `claude/r4456-samling-12` och går ut först. Bygg därför om `20270120500000` på den grenen, så att den utgår från 1.16d:s funktionskropp. H ska även efter ändringen kräva godkänt avtal, och övriga förfaranden följa rätt utgåva. Ta samtidigt med H-profilen för 27.A om den saknas. Revisionen: 1.16d godtar 26.A revision 3 och 4, resten bara 3. Låt H följa `prodat_send_edition_v1` precis som de andra, så att regelregistret ensamt avgör. Prova båda migreringarna i följd. 4.2b går i samling 12, inte 11. Dina 4.3 kod och 9.1e (R19) är inslagna, 6.4b likaså. Tack!
 
 **9.1e, Codex 2, före 4.2b: de sista åtta röda filerna i den breda körningen (693 filer mot 7975a8a6a).** Bas: senaste `claude/r4456-samling-12`.
 1. **Kan vara riktiga fel, ta dem först:**
