@@ -10,14 +10,17 @@ export const SWITCH_T24_RESULTS: Readonly<Record<SwitchT24Result, string>> = {
   threatened: 'Mindre än en timme återstår av de 24 timmarna och ett steg har inte setts. Det gäller steg 1.15, nätföretagets besked. Kontrollera bytet med nätföretaget.',
   passed: '24 timmar har passerat sedan vi skickade begäran och ett steg har inte setts. Det gäller steg 1.15, nätföretagets besked. Kontrollera bytet med nätföretaget.',
   late: 'Nätföretagets besked, steg 1.15, kom mer än 24 timmar efter att vi skickade begäran. Fråga nätföretaget om orsaken.',
-  within: 'Stegen 1.13–1.15 slutfördes inom 24 timmar.',
-  undetermined: 'Nätföretagets besked, steg 1.15, kom mer än 24 timmar efter att vi skickade begäran, men inom 24 timmar från att den senast togs emot. Fråga nätföretaget när begäran togs emot och avgör ärendet.',
-  steps_missing: 'Nätföretagets besked kom inom 24 timmar. Uppgift saknas om steg 1.14, nätföretagets kontroll, så stegen 1.13–1.15 räknas inte som uppfyllda.',
-  customer_not_informed: 'Kunden har inte fått vårt besked om bytet. Det gäller steg 1.16. Kontrollera mejlet till kunden, eller lämna beskedet på annat sätt och registrera det. Beskedet ska lämnas så snart resultatet finns, om möjligt inom 24 timmar. Det är vår egen bevakning och ingen överträdelse.',
+  within: 'Stegen 1.13–1.19 slutfördes inom 24 timmar.',
+  undetermined: 'Nätföretagets besked, steg 1.15 eller 1.17, kom mer än 24 timmar efter att vi skickade begäran, men inom 24 timmar från att den senast togs emot. Fråga nätföretaget när begäran togs emot och avgör ärendet.',
+  steps_missing: 'Nätföretagets besked kom inom 24 timmar. Uppgift saknas om minst ett annat steg, så stegen 1.13–1.19 räknas inte som uppfyllda.',
+  parties_late: 'Nätföretagets besked till alla parter, steg 1.17, lämnades mer än 24 timmar efter att vi skickade begäran. Fråga nätföretaget om orsaken.',
+  customer_late: 'Kunden fick vårt besked om bytet, steg 1.16, mer än 24 timmar efter att vi skickade begäran. Beskedet ska lämnas inom 24 timmar om det är tekniskt möjligt. Avgör om det var möjligt och skriv skälet.',
+  switch_day_undetermined: 'Nätföretagets register uppdaterades, steg 1.18, eller de uppdaterade uppgifterna lämnades, steg 1.19, mer än 24 timmar efter att vi skickade begäran. Det är inte klarlagt om stegen får vänta till bytesdagen. Fråga nätföretaget när uppgifterna skickades och avgör ärendet.',
+  customer_not_informed: 'Kunden har inte fått vårt besked om bytet. Det gäller steg 1.16. Kontrollera mejlet till kunden, eller lämna beskedet på annat sätt och registrera det. Beskedet ska lämnas så snart resultatet finns, om tekniskt möjligt inom 24 timmar.',
   customer_without_email: 'Kunden har ingen e-postadress. Lämna beskedet om bytet på annat sätt och registrera det som steg 1.16.',
-  switch_day_differs: 'De uppdaterade uppgifterna, steg 1.19, lämnades en annan dag än bytesdagen. Kontrollera med nätföretaget.',
+  switch_day_differs: 'De uppdaterade uppgifterna, steg 1.19, lämnades mer än 24 timmar efter att vi skickade begäran och en annan dag än bytesdagen. Kontrollera med nätföretaget.',
   registration_differs: 'En registrerad tid är inte möjlig eller stämmer inte med det systemet har sett. Kontrollera uppgiften med källan och rätta den om den är fel.',
-  not_assessable: 'Nätföretagets kontroll, steg 1.14, har en tid i fel ordning mot de andra stegen. Kontrollera uppgiften med källan och rätta den om den är fel.',
+  not_assessable: 'En registrerad tid ligger i fel ordning mot de andra stegen. Kontrollera uppgiften med källan och rätta den om den är fel.',
   process_unclear: 'Bytesbegäran kan inte knytas till bytesärendet. Kontrollera ärendet.',
   rejected: 'Nätföretaget avvisade begäran. De 24 timmarna bevakas inte.',
   withdrawn: 'Bytet är återkallat eller ska återkallas. De 24 timmarna bevakas inte.',
@@ -36,13 +39,13 @@ export const SWITCH_T24_STEP_LABELS: Readonly<Record<number, string>> = {
   17: 'Nätföretagets besked till alla parter', 18: 'Nätföretagets register uppdateras', 19: 'Uppdaterade uppgifter till parterna',
 }
 
-/** Vad som gäller för varje steg. Bara 1.13–1.15 omfattas av de 24 timmarna. */
+/** Vad som gäller för varje steg. Alla omfattas av de 24 timmarna, men 1.16, 1.18 och 1.19 har egna villkor. */
 export function switchT24Requirement(step: number, switchDate: string | null): string {
   if (step <= 15) return step === 13 ? 'Startar de 24 timmarna' : 'Inom 24 timmar från att vi lämnade begäran'
-  if (step === 16) return 'Så snart resultatet finns, om möjligt inom 24 timmar. Egen bevakning.'
-  if (step === 17) return 'Direkt efter kontrollen'
+  if (step === 16) return 'Så snart resultatet finns, om tekniskt möjligt inom 24 timmar'
+  if (step === 17) return 'Direkt efter kontrollen, inom 24 timmar från att vi lämnade begäran'
   const day = switchDate ? `bytesdagen ${switchDate}` : 'bytesdagen'
-  return step === 18 ? `Från och med ${day}` : `På ${day}`
+  return `Inom 24 timmar, med giltighet från ${day}. Görs steget senare avgör en person.`
 }
 
 export const SWITCH_T24_SOURCES: Readonly<Record<SwitchT24Basis, string>> = {
@@ -61,6 +64,7 @@ export function switchT24TimeValid(at: string): boolean {
 
 /** Det viktigaste utfallet och, när fler saker kräver åtgärd, vad de gäller. */
 export function switchT24Summary(assessed: SwitchT24Assessment): string {
-  const customer = assessed.actions.includes('customer') && !assessed.result.startsWith('customer_') ? ' Kunden har inte heller fått vårt besked om bytet.' : ''
+  const informed = assessed.steps.some(item => item.step === 16 && item.at)
+  const customer = assessed.actions.includes('customer') && !informed && !assessed.result.startsWith('customer_') ? ' Kunden har inte heller fått vårt besked om bytet.' : ''
   return `${SWITCH_T24_RESULTS[assessed.result]}${customer}`
 }

@@ -119,8 +119,11 @@ export async function observeSwitchT24(companyId: string, processId: string) {
   const registrations = await readRegistrations(companyId, processId)
   const recorded = currentSteps(registrations)
   const scope = processScope(companyId, row)
-  // Bara 1.13–1.15 omfattas av de 24 timmarna.
-  const workingDayVerified = stepsOnWorkingDays(row.working_day_source, recorded.filter(step => step.step <= 15))
+  // Kunden (1.16) och bytesdagen (1.18, 1.19) kan ligga långt efter de 24 timmarna. Den dagen ska
+  // inte dölja att ett annat steg är sent.
+  const begun = recorded.find(step => step.step === 13)?.occurred_at
+  const workingDayVerified = stepsOnWorkingDays(row.working_day_source, recorded.filter(step =>
+    step.step <= 15 || step.step === 17 || (begun && Date.parse(step.occurred_at) <= Date.parse(begun) + 24 * 3600_000)))
   const observation = observeSwitch(scope, {
     rule: 'T24', request: row.request as 'Z03L' | 'Z03LK', normal: row.normal_process === true,
     workingDayVerified,

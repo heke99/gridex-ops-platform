@@ -53,13 +53,15 @@ it('T23 verifies order without starting KQ6 or accepting another variant', () =>
 })
 const processCase = { rule: 'T24', request: 'Z03L', normal: true, workingDayVerified: true,
   steps: Array.from({ length: 7 }, (_, i) => ({ ...event('2027-01-0' + (i >= 2 ? 5 : 4) + 'T09:00:00.000001Z'), step: 13 + i, reference: String(i) })) } as const
-// r4456: (EU) 2026/855 table III.1 sets 24 hours for 1.13-1.15 only; 1.16-1.19 have their own conditions.
-it('T24 compares submission through step 1.15 inclusively with no weekend pause', () => {
+// r4456: T24, BD-03. The 24 hours cover 1.13-1.19. A late 1.18 or 1.19 on a distant switch day is never within.
+it('T24 compares submission through step 1.19 inclusively with no weekend pause', () => {
   expect(observe(processCase)).toMatchObject({ status: 'within', date: null })
   const steps = [...processCase.steps]
   steps[6] = { ...steps[6], at: '2027-01-19T09:00:00Z' }
-  expect(observe({ ...processCase, steps }).status).toBe('within')
-  steps[2] = { ...steps[2], at: '2027-01-05T09:00:00.000002Z' }
+  expect(observe({ ...processCase, steps }).status).toBe('investigate')
+  expect(observe({ ...processCase, steps: processCase.steps.slice(0, 6) }).status).toBe('investigate')
+  expect(observe({ ...processCase, steps: [...processCase.steps, processCase.steps[6]] }).status).toBe('investigate')
+  for (const i of [2, 3]) steps[i] = { ...steps[i], at: '2027-01-05T09:00:00.000002Z' }
   expect(observe({ ...processCase, steps }).status).toBe('late')
   expect(observe({ ...processCase, steps: steps.slice(1) }).status).toBe('investigate')
   steps[4] = { ...steps[4], companyId: 'other' }

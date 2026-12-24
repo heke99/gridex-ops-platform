@@ -112,7 +112,7 @@ async function process(stepsAt: string[], patch: Partial<SwitchT24ProcessInput> 
 const ordinary = times('2027-01-04T08:00:00Z', [0, 10, 60, 120, 300, 600, 900])
 
 describe('J01 faktiska tider för T24-stegen i samma normala byte', () => {
-  it('prövar 1.13–1.15 från ursprungliga tider och behåller varje klockslag', async () => {
+  it('prövar sju steg från ursprungliga tider och behåller varje klockslag', async () => {
     const original = ['2027-01-04T09:00:00.123456+01:00', ...ordinary.slice(1)]
     const processId = await process(original)
     const result = await observeSwitchT24(A, processId)
@@ -123,15 +123,30 @@ describe('J01 faktiska tider för T24-stegen i samma normala byte', () => {
 
   it('tidsgränsen är 24 timmar inklusive; en mikrosekund efter är försenat slut', async () => {
     const start = '2027-01-04T08:00:00.000000Z'
-    // (EU) 2026/855 tabell III.1: de 24 timmarna gäller 1.13–1.15. Ett senare 1.16–1.19 påverkar dem inte.
-    const at = (last: string) => [start, ordinary[1], last, '2027-01-06T08:00:00Z', '2027-01-06T09:00:00Z', '2027-01-19T08:00:00Z', '2027-01-19T09:00:00Z']
-    expect((await observeSwitchT24(A, await process(at('2027-01-05T08:00:00.000000Z')))).status).toBe('within')
-    expect((await observeSwitchT24(A, await process(at('2027-01-05T08:00:00.000001Z')))).status).toBe('late')
+    // T24, BD-03: de 24 timmarna gäller 1.13–1.19. 1.14, 1.15 och 1.17 kan göra bytet sent. För 1.16, 1.18
+    // och 1.19 avgör inte källorna om en senare tid är tillåten, så då utreds bytet (VD01-116, VD01-119).
+    const result = async (step: number, last: string) => {
+      const steps = [start, ordinary[1], ordinary[2], ordinary[3], ordinary[4], ordinary[5], ordinary[6]]
+      steps[step - 13] = last
+      if (step === 15) steps[3] = last
+      return (await observeSwitchT24(A, await process(steps))).status
+    }
+    for (const step of [15, 16, 17, 18, 19]) expect(await result(step, '2027-01-05T08:00:00.000000Z')).toBe('within')
+    for (const step of [15, 17]) expect(await result(step, '2027-01-05T08:00:00.000001Z')).toBe('late')
+    for (const step of [16, 18, 19]) for (const at of ['2027-01-05T08:00:00.000001Z', '2027-01-19T08:00:00Z']) expect(await result(step, at)).toBe('investigate')
+  })
+
+  it('en bytesdag på en helg döljer inte att nätföretagets besked var sent', async () => {
+    const late = [ordinary[0], ordinary[1], '2027-01-05T09:00:00Z', '2027-01-05T09:05:00Z', '2027-01-05T09:06:00Z', '2027-01-16T08:00:00Z', '2027-01-16T08:00:00Z']
+    expect(await observeSwitchT24(A, await process(late))).toMatchObject({ status: 'late', workingDayVerified: true })
   })
 
   it('saknat steg, fel ordning och saknad process hålls för utredning', async () => {
     const missing = await observeSwitchT24(A, await process(ordinary, {}, [13, 15, 16, 17, 18, 19]))
     expect(missing).toMatchObject({ status: 'investigate', missingSteps: [14] })
+    // Ett känt sent steg är sent även när de sista saknas; utan 1.19 räknas inget som i tid.
+    expect((await observeSwitchT24(A, await process(ordinary.slice(0, 6), {}, [13, 14, 15, 16, 17, 18])))).toMatchObject({ status: 'investigate', missingSteps: [19] })
+    expect((await observeSwitchT24(A, await process([...ordinary.slice(0, 2), '2027-01-05T09:00:00Z'], {}, [13, 14, 15]))).status).toBe('late')
     const swapped = [...ordinary]; [swapped[1], swapped[2]] = [swapped[2], swapped[1]]
     expect((await observeSwitchT24(A, await process(swapped))).status).toBe('investigate')
     expect(await observeSwitchT24(A, id(999))).toMatchObject({ status: 'investigate', missingSteps: [13, 14, 15, 16, 17, 18, 19], steps: [] })
