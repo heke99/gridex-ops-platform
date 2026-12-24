@@ -1,3 +1,4 @@
+import {heldProdatReply, type HeldProdatReply} from '@/lib/ediel/ack/heldProdatReply';
 import { recordCanonicalProdatRuleLog } from '@/lib/ediel/measurement/loggMatning';
 import {hasReceivedZ04HStructuralFieldRejection} from '@/lib/ediel/prodat/receivedZ04HStructuralFieldRejection'
 import {hasReceivedZ05RejectedIdentityRejection} from '@/lib/ediel/prodat/receivedZ05RejectedIdentityRejection'
@@ -181,6 +182,7 @@ async function createAckBlockedEvent(params: {
 }
 
 type CreateAckInput = {
+  heldReply?:HeldProdatReply;
   actorUserId: string;
   sourceMessage: EdielMessageRow;
   ackFamily: "CONTRL" | "APERAK" | "UTILTS_ERR";
@@ -200,7 +202,7 @@ async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageR
   if(params.ackFamily==='CONTRL'&&await isInterchangeFilePart(params.sourceMessage))return null;
   const prepared=await prepareSourceAckDraft({actorUserId:params.actorUserId,sourceMessage:params.sourceMessage,
     ackFamily:params.ackFamily,outcome:params.outcome??(params.ackFamily==='UTILTS_ERR'?'negative':'positive'),
-    messageText:params.messageText??null,applicationErrors:params.applicationErrors,
+    messageText:params.messageText??null,applicationErrors:params.applicationErrors,heldReply:params.heldReply,
     utiltsHeaderRejected:params.utiltsHeaderRejected,relatedTransactionReference:params.relatedTransactionReference});
   // A protected immutable original is returned without a new ACK or blocked-event
   // audit. Its outbox entry is repaired insert-only as 'prepared' (OPS-1811B-22):
@@ -517,6 +519,7 @@ async function createAutomaticPositiveAcks(params: {
   actorUserId: string;
   sourceMessage: EdielMessageRow;
   deferProdatPositive?:boolean;
+  heldReply?:HeldProdatReply;
 }) {
   const createdIds: string[] = [];
   // A bilateral capability that is no longer current, or a source missing
@@ -628,6 +631,7 @@ async function createAutomaticPositiveAcks(params: {
         outcome: aperakPlan?.outcome === "negative" ? "negative" : "positive",
         messageText: aperakPlan?.reason ?? "Automatiskt APERAK.",
         applicationErrors: applicationErrors ?? null,
+        heldReply: params.heldReply,
         utiltsHeaderRejected: aperakPlan?.utiltsHeaderRejected,
       });
     } catch (error) {
@@ -645,10 +649,10 @@ async function createAutomaticPositiveAcks(params: {
 
 /** A final positive response is projected only from the real committed own
  * domain receipt. A held response cannot reinterpret a completed business TX. */
-async function createCommittedDomainAcks(actorUserId:string,message:EdielMessageRow):Promise<string[]>{
+async function createCommittedDomainAcks(actorUserId:string,message:EdielMessageRow,heldReply?:HeldProdatReply):Promise<string[]>{
   if(!message.company_id)return[];
   try{return await createReceivedProdatCommittedEffectAcks({actorUserId,companyId:message.company_id,sourceMessageId:message.id,
-    ownNegativeErrors:canonicalResponsePlanFromMessage(message).find(plan=>plan.family==='APERAK'&&plan.outcome==='negative')?.applicationErrors?.filter(isQualifiedProdatApplicationError)})}
+    heldReply,ownNegativeErrors:canonicalResponsePlanFromMessage(message).find(plan=>plan.family==='APERAK'&&plan.outcome==='negative')?.applicationErrors?.filter(isQualifiedProdatApplicationError)})}
   catch(error){
     await createAckBlockedEvent({actorUserId,sourceMessage:message,ackFamily:'APERAK',
       reason:formatErrorMessage(error,'Egna positiva svar inväntar beständiga skrivkvitton.')});
@@ -1556,8 +1560,9 @@ export async function processInboundEdielMessage(params: {
         // Complete the immutable own partition before projecting the final
         // negative/positive national reply; a failed effect port returns held.
         const answersFromReceipts=received?.answerable||applied||await hasHeldPermissionAnswer(runtimeMessage,permission,hasOwnNegative);
-        const ownAckIds=answersFromReceipts?await createCommittedDomainAcks(actorUserId,runtimeMessage)
-          :hasOwnNegative?await createAutomaticPositiveAcks({actorUserId,sourceMessage:runtimeMessage,deferProdatPositive:true}):[];
+        const heldReply=hasOwnNegative?await heldProdatReply(runtimeMessage,canonicalRuntime.decision,permission,supply?.partition??null):undefined;
+        const ownAckIds=answersFromReceipts?await createCommittedDomainAcks(actorUserId,runtimeMessage,heldReply)
+          :hasOwnNegative?await createAutomaticPositiveAcks({actorUserId,sourceMessage:runtimeMessage,deferProdatPositive:true,heldReply}):[];
         // A failed effect port keeps the qualified answers above and is then reported.
         if(receptionFailure)throw (receptionFailure as {error:unknown}).error;
         if(received)await settleSupplyNotice(runtimeMessage,supplyState);

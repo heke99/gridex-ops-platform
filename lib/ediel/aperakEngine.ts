@@ -1,3 +1,4 @@
+import {heldReplyOutcome,type HeldProdatReply} from './ack/heldProdatReply'
 import {isQualifiedProdatApplicationError} from '@/lib/ediel/prodat/prodatDiagnosticProjection'
 import type {ProdatAperakText} from '@/lib/ediel/prodat/prodatAperakText'
 import type {ProdatErrorOccurrence, ProdatDiagnostic} from '@/lib/ediel/prodat/prodatFieldDiagnostic'
@@ -211,6 +212,7 @@ export function renderAperakEdiel(params: {
   /** Canonical header-guide provenance; message scope alone grants nothing. */
   utiltsHeaderRejected?: boolean
   prodatAcknowledgementLineIndices?:readonly number[]
+  heldReply?: HeldProdatReply
   /** Prospective response projection only (never a sendable reply): an
    * own-negative object may be projected before the processing owner has
    * supplied its siblings' outcomes. Object scope stays exact. */
@@ -370,6 +372,7 @@ export function renderAperakEdiel(params: {
     )
   }
 
+  const positiveObjectErc = '100' as const
   const errors: AperakEngineApplicationError[] =
     params.outcome === 'positive'
       ? isUtiltsSource
@@ -381,7 +384,7 @@ export function renderAperakEdiel(params: {
           const lines = group.segments.slice(0,party<0?undefined:party).filter(segment => segment.tag === 'RFF' && segmentComposite(segment, 1, sourceWire.una)[0] === 'LI')
           const li = lines.length === 1 ? segmentComposite(lines[0], 1, sourceWire.una)[1] : null
           if (!li) throw new Error('aperak_prodat_own_line_reference_required')
-          return { ercCode: '100', fieldCode: null, text: 'OK', referenceQualifier: group.itemId ? 'Z07' : null, referenceNumber: group.itemId, lineItemReference: li }
+          return { ercCode: positiveObjectErc, fieldCode: null, text: 'OK', referenceQualifier: group.itemId ? 'Z07' : null, referenceNumber: group.itemId, lineItemReference: li }
         })
         : [
           {
@@ -395,12 +398,13 @@ export function renderAperakEdiel(params: {
         ]
       : normalizeAperakErrors(params.applicationErrors, params.messageText ?? null, isUtiltsSource)
 
-  // BGM34 answers every physical object in the processed original. A negative
+  // BGM34 answers each processed object. A negative
   // object does not grant success for an untouched sibling. Only actual own
   // outcomes supplied by the processing owner may complete a mixed response.
   if (hasProdatWire && bgmFunction === '34' && sourceWire) {
     const objects = prodatRegisterGroups(sourceWire.segments, sourceWire.una).groups.filter(group => group.registerPosition === 1)
     const answered = new Set<number>()
+    const rejected = new Set<number>()
     for (const error of errors) {
       const matches = objects.filter(group => {
         const refs = group.segments.filter(segment => segment.tag === 'RFF' && segmentComposite(segment, 1, sourceWire.una)[0] === 'LI')
@@ -409,9 +413,26 @@ export function renderAperakEdiel(params: {
           && (!error.referenceNumber || error.referenceNumber === group.itemId)
       })
       if (matches.length !== 1) throw new Error('APERAK_PRODAT_OBJECT_OUTCOME_SCOPE_MISMATCH')
+      if (params.heldReply && (error.ercCode !== positiveObjectErc && !error.prodatFieldDiagnostic
+        || error.ercCode === positiveObjectErc && rejected.has(matches[0].lineIndex)
+        || error.ercCode !== positiveObjectErc && answered.has(matches[0].lineIndex) && !rejected.has(matches[0].lineIndex))) {
+        throw new Error('APERAK_PRODAT_OBJECT_OUTCOME_SCOPE_MISMATCH')
+      }
       answered.add(matches[0].lineIndex)
+      if (error.ercCode !== positiveObjectErc) rejected.add(matches[0].lineIndex)
     }
-    if (params.prodatProspectiveObjectProjection !== true && objects.some(object => !answered.has(object.lineIndex))) throw new Error('APERAK_PRODAT_OBJECT_OUTCOME_MISSING')
+    if (params.heldReply) {
+      // KQ7, A204. Even a complete list needs a protected receipt for each positive.
+      const reply = params.heldReply
+      if (params.outcome !== 'negative' || !rejected.size || !objects.every(group => {
+        const ref = group.segments.find(token => token.tag === 'RFF' && segmentComposite(token, 1, sourceWire.una)[0] === 'LI')
+        const li = ref ? segmentComposite(ref, 1, sourceWire.una)[1] || null : null
+        const status = heldReplyOutcome(reply, params.source.id, params.source.rawPayload, group.segments[0].index, group.itemId, li)
+        return status === (rejected.has(group.lineIndex) ? 'rejected' : answered.has(group.lineIndex) ? 'positive' : 'held')
+      })) throw new Error('APERAK_PRODAT_OBJECT_OUTCOME_MISSING')
+    } else if (params.prodatProspectiveObjectProjection !== true && objects.some(object => !answered.has(object.lineIndex))) {
+      throw new Error('APERAK_PRODAT_OBJECT_OUTCOME_MISSING')
+    }
   }
 
   for (const [errorIndex, error] of errors.entries()) {

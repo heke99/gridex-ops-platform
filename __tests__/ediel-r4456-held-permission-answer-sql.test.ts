@@ -22,7 +22,7 @@ const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 
 type Own = { point: string, li?: string, start?: string, end?: string, status?: string, reason?: string, permissionEnd?: string, endReason?: string, permissionId?: string, customer?: string, denial?: boolean }
 type Permission = { id: string, li: string, company: string, points: string[] }
-type Result = { applied: boolean, idempotent?: boolean, manifest?: { status: string, reason?: string | null }[] }
+type Result = { applied: boolean, idempotent?: boolean, manifest?: { object: { registers: { segmentIndex: number }[] }, status: string, reason?: string | null }[] }
 type Answer = { receiptId: string, effectKind: string, effectFactsHash: string, objectScope: { objectId: string, registers: { segmentIndex: number }[] } }
 
 vi.setConfig({ testTimeout: 120_000 })
@@ -381,6 +381,19 @@ describe('ett larm som inte kan sparas stoppar inget, och felet syns', () => {
 })
 
 describe('flera anläggningar, omkörning, bolag och miljö', () => {
+  it.each([A, B])('ett avslag och en obesvarad anläggning ger ett enda ärende vid omkörning i %s', async company => {
+    const before = await untouched()
+    const { message, result } = await receive('Z15', { company, li: 'LI-MIXED' },
+      [ending('735999999900000011'), ending('735999999900000012')], 'test', [1])
+    expect(result.manifest?.map(entry => entry.status)).toEqual(['held', 'rejected'])
+    expect(await apply(message, company)).toMatchObject({ applied: false, idempotent: true, manifest: result.manifest })
+    expect(await untouched()).toBe(before)
+    expect(await answers(message, company)).toEqual([])
+    expect(await waiting(message)).toEqual([expect.objectContaining({ minutes: 30, rejectionWaits: true })])
+    const [entry] = result.manifest!
+    expect(await query(`select company_id, input_refs->>'segmentIndex' as segment from ediel_rule_reviews
+      where input_refs->>'edielMessageId'=$1`, [message])).toEqual([{ company_id: company, segment: String(entry.object.registers[0].segmentIndex) }])
+  })
   it('blandat meddelande: verkställt och hållet besvaras var för sig, okänt och avvisat inte', async () => {
     const permission = await openPermission(3), [first, second, third] = permission.points
     const { message, result } = await receive('Z15', permission, [ending(first), withdrawal(second), ending(third, { permissionId: 'PERM-OTHER' }), ending('735999999900000004')], 'test', [3])
@@ -390,7 +403,7 @@ describe('flera anläggningar, omkörning, bolag och miljö', () => {
     expect(given[0].receiptId).toBe(effects[0].id)
     expect(given[1].receiptId).not.toBe(effects[0].id)
     expect(await query('select status from metering_permission_sites where metering_permission_id=$1 order by facility_id', [permission.id])).toEqual([{ status: 'ended' }, { status: 'approved' }, { status: 'approved' }])
-    // Den tredje hålls utan svar. Då väntar även avvisningen av den fjärde, och larmet säger det.
+    // Den tredje hålls utan svar. Larmet anger att en annan anläggning ska avvisas.
     expect(await waiting(message)).toEqual([{ ...late('permissionId'), rejectionWaits: true }])
     // Ett urval som innehåller en anläggning utan kvitto stoppas helt.
     const line = given[1].objectScope.registers[0].segmentIndex
@@ -513,7 +526,10 @@ describe('larmtexterna', () => {
   it('säger vad som inte stämmer och visar aldrig okända koder', () => {
     expect(heldReplyFacts({ messageCode: 'Z15', deviations: ['caseReference', 'NY-KOD'] })).toBe('Z15: ärendereferensen finns inte hos oss.')
     expect(heldReplyFacts({ messageCode: 'Z99', deviations: 'fel' })).not.toMatch(/Z99|fel/)
-    expect(heldReplyFacts({ messageCode: 'Z15', deviations: ['meteringPoint'], rejectionWaits: true })).toContain('avvisas')
+    const mixed = heldReplyFacts({ messageCode: 'Z15', deviations: ['meteringPoint'], rejectionWaits: true })
+    expect(mixed).toContain('avvisas')
+    expect(mixed).not.toContain('inget svar skickat')
+    expect(mixed).toContain('avsändaren')
   })
 })
 
