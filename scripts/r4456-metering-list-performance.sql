@@ -123,6 +123,11 @@ BEGIN
         plan#>>'{0,Plan,Node Type}';
       IF item.label='full_export' THEN
         INSERT INTO result_ids SELECT variant,company_id,id FROM exported;
+        IF variant='before' THEN
+          CREATE TEMP TABLE reference_order AS
+            SELECT row_number() OVER (ORDER BY read_at DESC,id ASC) position_no,read_at,id FROM exported;
+          CREATE UNIQUE INDEX ON reference_order(position_no);
+        END IF;
         DROP TABLE exported;
       END IF;
     END LOOP;
@@ -130,6 +135,46 @@ BEGIN
        WHERE company_id IN (''00000000-0000-0000-0000-000000000002'',''00000000-0000-0000-0000-000000000003'')',variant,relation);
   END LOOP;
 END $benchmark$;
+
+-- Compare the actual sorted page query with the original protected view.
+-- The two middle cursors split a timestamp shared by 450 readable points.
+DO $pages$
+DECLARE
+  boundary integer;
+  last_row record;
+  expected uuid[];
+  actual uuid[];
+  query_text text;
+  plan jsonb;
+  page_query constant text := 'SELECT * FROM public.metering_values_list_readable_v1
+    WHERE company_id=''00000000-0000-0000-0000-000000000001''';
+  page_order constant text := ' ORDER BY read_at DESC,id ASC LIMIT 1000';
+BEGIN
+  EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) ' || page_query || page_order || ' OFFSET 449000' INTO plan;
+  RAISE NOTICE 'last page with OFFSET ms=%, shared_hits=%',plan#>>'{0,Execution Time}',plan#>>'{0,Plan,Shared Hit Blocks}';
+  FOREACH boundary IN ARRAY ARRAY[0,1000,449000,450000] LOOP
+    query_text := page_query;
+    IF boundary > 0 THEN
+      SELECT read_at,id INTO STRICT last_row FROM reference_order WHERE position_no=boundary;
+      IF boundary<450000 AND NOT EXISTS (
+        SELECT FROM reference_order WHERE position_no=boundary+1
+          AND read_at=last_row.read_at AND id>last_row.id
+      ) THEN RAISE EXCEPTION 'Missing timestamp tie across page boundary %',boundary; END IF;
+      query_text := query_text || format(
+        ' AND read_at<=%1$L AND (read_at<%1$L OR (read_at=%1$L AND id>%2$L))',
+        last_row.read_at,last_row.id);
+    END IF;
+    query_text := query_text || page_order;
+    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) ' || query_text INTO plan;
+    RAISE NOTICE 'cursor after % rows ms=%, rows=%, shared_hits=%, scan=%',boundary,
+      plan#>>'{0,Execution Time}',plan#>>'{0,Plan,Actual Rows}',plan#>>'{0,Plan,Shared Hit Blocks}',
+      plan#>>'{0,Plan,Plans,0,Node Type}';
+    expected := ARRAY(SELECT id FROM reference_order
+      WHERE position_no>boundary AND position_no<=boundary+1000 ORDER BY position_no);
+    EXECUTE 'SELECT ARRAY(SELECT id FROM (' || query_text || ') page)' INTO actual;
+    IF actual IS DISTINCT FROM expected THEN RAISE EXCEPTION 'Page differs after % rows',boundary; END IF;
+  END LOOP;
+END $pages$;
 
 -- Compare actual multisets of visible and hidden rows, including duplicates.
 CREATE TEMP TABLE hidden_ids AS
