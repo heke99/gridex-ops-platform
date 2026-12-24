@@ -13,6 +13,7 @@ type Party = { name: string; street: string; postalCode: string; city: string; c
 type Customer = { companyId: string; customerId: string }
 type Scope = Customer & { actorUserId: string }
 export type Document = Customer & Pick<CompensationResult,'lines'|'fees'|'groups'> & {
+  totalKwh?: string; sharedKwh?: string; unusedSharedKwh?: string
   id: string; statementId: string; supplyPeriodId: string; number: string; issuedOn: string; electronic: boolean
   kind: 'invoice'|'adjustment'|'credit'; originalNumber: string | null; heading: string; firstDay: string; lastDay: string
   objectionUntil: string | null; objectionInstructions: string | null; approvalInstructions: string; approvalMethod: string

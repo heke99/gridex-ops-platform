@@ -1,6 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { invoiceDecimal, multiplyInvoiceDecimals, subtractInvoiceDecimals } from '@/lib/pricing/exactInvoiceDecimal'
-import { addCalendarDays } from '@/lib/time/stockholm'
+import { addCalendarDays, stockholmDateForInstant } from '@/lib/time/stockholm'
 import { calculateCompensation, type CompensationInput, type CompensationResult } from './compensation'
 import { productionPriceModelSchema } from './priceModel'
 import type { CustomerVatStatus } from './vatStatus'
@@ -18,7 +18,7 @@ export type StatementBasis = {
     selfBillingTerms: string | null }>
   vatStatuses: CustomerVatStatus[]
   intervals: Array<{ id: string; start: string; end: string; kwh: string; sourceMessageId: string | null
-    qualityEstablished: boolean; qualified: boolean; qualityStatus: string | null; billingStatus: string; billingGateStatus: string }>
+    sharing?: CompensationInput['intervals'][number]['sharing']; qualityEstablished: boolean; qualified: boolean; qualityStatus: string | null; billingStatus: string; billingGateStatus: string }>
   spotPrices: Array<{ id: string; start: string; orePerKwh: string; source: string }>
 }
 type Month = { companyId: string; billingMonth: string; actorUserId: string; automationRun?: { id: string; lockToken: string } }
@@ -47,12 +47,14 @@ export function calculateStatement(b: StatementBasis): CompensationResult {
   if (b.cancelled) return stop('cancelled')
   if (typeof b.isAgent !== 'boolean') return stop('mandate_missing')
   const ids = new Set<string>()
+  const sharingDays = new Set<string>()
   for (const row of b.intervals) {
     const start = Date.parse(row.start)
     if (!nonempty(row.id) || ids.has(row.id) || !nonempty(row.sourceMessageId) || row.qualified !== true ||
         row.qualityEstablished !== true || row.qualityStatus !== null || row.billingStatus !== 'billable' ||
         row.billingGateStatus !== 'eligible' || start % quarter !== 0 || Date.parse(row.end) - start !== quarter ||
         typeof row.kwh !== 'string') return stop('production_values_invalid')
+    if (row.sharing !== undefined) sharingDays.add(stockholmDateForInstant(row.start))
     ids.add(row.id)
   }
   const models: CompensationInput['models'][number][] = []
@@ -63,7 +65,6 @@ export function calculateStatement(b: StatementBasis): CompensationResult {
       const mandate = b.mandates.filter(row => row.validFrom <= day).sort((a, z) => z.sequence - a.sequence)[0]?.mandate
       if (!nonempty(b.agentCoverage?.[day]) || mandate?.calculation?.included !== true) return stop('mandate_missing', day)
     }
-    if (models.at(-1)?.id === current.id) continue
     const snapshot = b.contractId === null ? null : b.contractProduction
     const signedModel = snapshot?.price_model
     const parsed = productionPriceModelSchema.safeParse(signedModel ?? current.model)
@@ -71,13 +72,15 @@ export function calculateStatement(b: StatementBasis): CompensationResult {
     const model = parsed.data
     if (b.contractId !== null) {
       if (!b.contractSnapshotId || snapshot?.enabled !== true) return stop('contract_price_unconfirmed')
-      if (signedModel == null && invoiceDecimal(model.monthlyFeeSekExVat).numerator !== BigInt(0)) return stop('contract_price_unconfirmed')
+      if (signedModel == null && (invoiceDecimal(model.monthlyFeeSekExVat).numerator !== BigInt(0) ||
+          (model.sharedUnusedCompensated && sharingDays.has(day)))) return stop('contract_price_unconfirmed')
       // Legacy snapshots state a flat final price. Never silently add a second adjustment.
       if (signedModel == null || snapshot.compensation_ore_per_kwh != null || snapshot.compensation_sek_per_kwh != null) {
         if (model.kind !== 'fixed' || !matchesSnapshot(snapshot, model.fixedOrePerKwh) ||
             invoiceDecimal(model.adjustmentOrePerKwh).numerator !== BigInt(0)) return stop('contract_price_unconfirmed')
       }
     }
+    if (models.at(-1)?.id === current.id) continue
     if (model.kind === 'quarter_hour' && (!b.priceArea || b.spotPrices.some(p =>
       !nonempty(p.source) || !nonempty(p.id) || typeof p.orePerKwh !== 'string' || !/^-?\d+(\.\d+)?$/.test(p.orePerKwh)))) return stop('model_invalid')
     models.push({ id: current.id, sequence: current.sequence, validFrom: current.validFrom, model })

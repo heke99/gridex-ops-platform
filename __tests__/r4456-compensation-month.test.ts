@@ -1,4 +1,4 @@
-// r4456: NY.61, NY.64, NY.65, NY.67, PB.06, PB.09, PF.07, PF.08, PF.09, PF.10, PF.11, PF.12, PF.14
+// r4456: NY.61, NY.64, NY.65, NY.67, PB.06, PB.09, PF.07, PF.08, PF.09, PF.10, PF.11, PF.12, PF.14, NY.66, PF.13
 import { expect, it, vi } from 'vitest'
 import { calculateStatement, prepareProductionMonth, type StatementBasis } from '@/lib/production/compensationMonth'
 
@@ -136,6 +136,35 @@ it('visar avdraget på ersättningsraden utan att dra av det ännu en gång', ()
   const b = basis()
   b.models[0].model!.adjustmentOrePerKwh = '-2'
   expect(calculateStatement(b).lines[0]).toMatchObject({ adjustmentOrePerKwh: '-2', averageOrePerKwh: '48', amountSekExVat: 0.48 })
+})
+
+it('betalar inte oanvänd andel på äldre fastpris utan villkor i avtalet', () => {
+  const b = basis()
+  b.periodMonth = '2027-01'
+  b.firstDay = b.lastDay = '2027-01-02'
+  const at = (i:number) => new Date(Date.parse('2027-01-01T23:00:00Z')+900000*i).toISOString()
+  b.intervals = b.intervals.map((row,i)=>({...row,start:at(i),end:at(i+1)}))
+  b.contractId = 'c'; b.contractSnapshotId = 's'; b.contractProduction = {enabled:true,compensation_ore_per_kwh:'50'}
+  b.models[0].model!.sharedUnusedCompensated = true
+  b.intervals[0].sharing = {caseId:'case',hold:null,share:'1',outputs:[{pointId:'out',reviewId:'r',valueId:'v',share:'1',kwh:'0'}]}
+  expect(calculateStatement(b)).toMatchObject({invoiceable:false,holds:[{code:'contract_price_unconfirmed'}]})
+  b.contractProduction.price_model = b.models[0].model
+  expect(calculateStatement(b)).toMatchObject({invoiceable:true,amountSekIncVat:0.51})
+})
+
+it('prövar avtalsstöd för oanvänd andel på delningsdagen även när samma modell gällt i flera dagar', () => {
+  const b = basis()
+  b.periodMonth = '2027-01'
+  b.firstDay = '2027-01-02'
+  b.lastDay = '2027-01-03'
+  const at = (i:number) => new Date(Date.parse('2027-01-01T23:00:00Z')+900000*i).toISOString()
+  b.intervals = [...b.intervals,...b.intervals].map((row,i)=>({...row,id:String(i),start:at(i),end:at(i+1)}))
+  b.contractId = 'c'; b.contractSnapshotId = 's'; b.contractProduction = {enabled:true,compensation_ore_per_kwh:'50'}
+  b.models[0].model!.sharedUnusedCompensated = true
+  b.intervals[96].sharing = {caseId:'case',hold:null,share:'1',outputs:[{pointId:'out',reviewId:'r',valueId:'v',share:'1',kwh:'0'}]}
+  expect(calculateStatement(b).invoiceable).toBe(false)
+  b.models.push({...b.models[0],id:'next',validFrom:b.lastDay,sequence:2,model:{...b.models[0].model,sharedUnusedCompensated:false}})
+  expect(calculateStatement(b)).toMatchObject({invoiceable:true,amountSekIncVat:0.51})
 })
 it('stops only agent calculations without evidence for the delivery day',()=>{
  const b=basis('a')

@@ -3,6 +3,7 @@ import SelfBillingDocument, { kronor } from './SelfBillingDocument'
 import { AgreementForm, IssueForm, ResponseForm } from './SelfBillingForms'
 
 const holdText: Record<string,string> = {
+  sharing_review:'Kontrollera anmälan om delad el, mottagarnas andelar och kvartsvärden. Begär komplettering om något saknas.',
   mandate_missing:'Kontrollera bolagets uppdrag.', cancelled:'Mottagningen har upphört eller ändrats.',
   vat_status_missing:'Kundens momsstatus saknas.',vat_status_needs_decision:'Momsstatusen behöver granskas.',
   vat_limit_exceeded:'Kontrollera kundens årsomsättning.',spot_price_missing:'Kvartspriser saknas.',
