@@ -25167,6 +25167,22 @@ CREATE FUNCTION gridex_ediel_outbox_claim.claim_v1(p_environment text, p_company
   $$;
 
 --
+-- Name: actor_is_super_admin_v1(uuid); Type: FUNCTION; Schema: gridex_ediel_readiness; Owner: -
+--
+
+CREATE FUNCTION gridex_ediel_readiness.actor_is_super_admin_v1(p_actor_user_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+ SELECT coalesce(public.canonical_actor_is_platform_admin(p_actor_user_id),false) AND (
+  EXISTS(SELECT FROM public.admin_users au WHERE au.user_id=p_actor_user_id AND coalesce(au.is_active,true)
+   AND public.gridex_normalize_platform_role(au.role)='super_admin')
+  OR EXISTS(SELECT FROM public.user_roles ur LEFT JOIN public.roles r ON r.id=ur.role_id WHERE ur.user_id=p_actor_user_id AND ur.company_id IS NULL
+   AND coalesce(ur.is_active,true) AND coalesce(ur.status,'active')='active'
+   AND public.gridex_normalize_platform_role(coalesce(ur.role,r.key,r.name))='super_admin'))
+$$;
+
+--
 -- Name: agt_current_for_agent_change(uuid, text, text, timestamp with time zone); Type: FUNCTION; Schema: gridex_ediel_readiness; Owner: -
 --
 
@@ -25572,20 +25588,20 @@ BEGIN
  END IF;
  IF r.portal_status IS NULL THEN
   v_status:=CASE WHEN r.needs_retest THEN 'under_test' ELSE 'not_approved' END;v_reason:='portal_status_missing';
-  v_text:='Portalens status Godkänd är inte registrerad med bevis.';missing:=ARRAY['portal_approved_with_evidence','second_person_approval'];
+  v_text:='Portalens status Godkänd är inte registrerad med bevis.';missing:=ARRAY['portal_approved_with_evidence','super_admin_approval'];
  ELSIF r.portal_status='not_approved' THEN
-  v_status:='not_approved';v_reason:='portal_not_approved';v_text:='Edielportalen visar Ej godkänd.';missing:=ARRAY['portal_approved_with_evidence','second_person_approval'];
+  v_status:='not_approved';v_reason:='portal_not_approved';v_text:='Edielportalen visar Ej godkänd.';missing:=ARRAY['portal_approved_with_evidence','super_admin_approval'];
  ELSIF r.portal_status='under_test' THEN
-  v_status:='under_test';v_reason:='portal_under_test';v_text:='Edielportalen visar Under test.';missing:=ARRAY['portal_approved_with_evidence','second_person_approval'];
+  v_status:='under_test';v_reason:='portal_under_test';v_text:='Edielportalen visar Under test.';missing:=ARRAY['portal_approved_with_evidence','super_admin_approval'];
  ELSIF r.portal_status_at<=lapsed OR (r.needs_retest AND r.evidence_approved_at IS NOT NULL) THEN
   v_status:='under_test';v_reason:='evidence_older_than_change';v_text:=coalesce(CASE WHEN r.needs_retest THEN r.retest_reason END,'Uppgifterna har ändrats efter beviset. Nytt aktörstest krävs.');
-  missing:=ARRAY['portal_approved_with_evidence_after_change','second_person_approval'];
+  missing:=ARRAY['portal_approved_with_evidence_after_change','super_admin_approval'];
  ELSIF jsonb_array_length(gaps->'different')>0 THEN
   v_status:='under_test';v_reason:='identity_differs_from_evidence';v_text:='Bolagets uppgifter i drift stämmer inte med beviset. Nytt aktörstest krävs.';
-  missing:=ARRAY['portal_approved_with_evidence_after_change','second_person_approval'];
+  missing:=ARRAY['portal_approved_with_evidence_after_change','super_admin_approval'];
  ELSIF r.evidence_approved_at IS NULL THEN
-  v_status:=CASE WHEN r.needs_retest THEN 'under_test' ELSE 'not_approved' END;v_reason:='second_person_missing';
-  v_text:='Beviset är registrerat men inte godkänt av en andra person.';missing:=ARRAY['second_person_approval'];
+  v_status:=CASE WHEN r.needs_retest THEN 'under_test' ELSE 'not_approved' END;v_reason:='super_admin_approval_missing';
+  v_text:='Beviset är registrerat men inte godkänt av en superadmin.';missing:=ARRAY['super_admin_approval'];
  ELSIF jsonb_array_length(gaps->'unresolved')>0 THEN
   v_status:='under_test';v_reason:='identity_unresolved';v_text:='Bolagets uppgifter i drift går inte att avgöra. Kontrollera Ediel-id, ombud, brevlåda och registrerat system.';missing:=ARRAY['production_identity'];
  ELSIF v_from IS NOT NULL AND gridex_ediel_readiness.mail_address_v1(v_from) IS NULL THEN
@@ -25593,9 +25609,9 @@ BEGIN
  ELSIF gridex_ediel_readiness.mail_address_v1(v_from)<>r.portal_ediel_address THEN
   -- En ny brevlåda bredvid den gamla, eller ett bytt SMTP-konto, syns bara här.
   v_status:='under_test';v_reason:='sender_address_differs_from_evidence';gaps:=jsonb_set(gaps,'{different}','["edielAddress"]');
-  v_text:='Mejlet sänds från en annan adress än den Ediel-adress som beviset gäller. Rätta avsändaren eller registrera ett nytt aktörstest.';missing:=ARRAY['portal_approved_with_evidence_after_change','second_person_approval'];
+  v_text:='Mejlet sänds från en annan adress än den Ediel-adress som beviset gäller. Rätta avsändaren eller registrera ett nytt aktörstest.';missing:=ARRAY['portal_approved_with_evidence_after_change','super_admin_approval'];
  ELSE
-  v_status:='approved';v_reason:='approved';v_text:='Godkänd med bevis från två personer.';
+  v_status:='approved';v_reason:='approved';v_text:='Godkänd med bevis, godkänt av en superadmin.';
  END IF;
  -- Tidsgränsen räknas från den första ändringen efter det senaste godkännandet. Den flyttas inte av en senare ändring
  -- eller av att någon registrerar något. Saknas ett godkännande hos oss räknas den senast kända ändringen, annars portalens datum.
@@ -25679,11 +25695,11 @@ CREATE TABLE public.ediel_agt_readiness (
     previously_approved_at timestamp with time zone,
     evidence_links jsonb DEFAULT '{}'::jsonb NOT NULL,
     identity_snapshot jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT ediel_agt_readiness_approval_check CHECK ((((evidence_approved_by IS NULL) = (evidence_approved_at IS NULL)) AND ((evidence_approved_by IS NULL) OR ((portal_status = 'approved'::text) AND (evidence_registered_by IS NOT NULL))))),
     CONSTRAINT ediel_agt_readiness_evidence_reference_check CHECK (((evidence_reference IS NULL) OR ((evidence_reference = btrim(evidence_reference)) AND ((length(evidence_reference) >= 3) AND (length(evidence_reference) <= 500))))),
     CONSTRAINT ediel_agt_readiness_portal_evidence_check CHECK (((portal_status IS DISTINCT FROM 'approved'::text) OR ((evidence_reference IS NOT NULL) AND (portal_legal_ediel_id IS NOT NULL) AND (portal_unb_ediel_id IS NOT NULL) AND (portal_ediel_address IS NOT NULL) AND (portal_system_name IS NOT NULL) AND (portal_system_version IS NOT NULL)))),
     CONSTRAINT ediel_agt_readiness_portal_registered_check CHECK ((((portal_status IS NULL) = (portal_status_at IS NULL)) AND ((portal_status IS NULL) = (evidence_registered_by IS NULL)) AND ((portal_status IS NULL) = (evidence_registered_at IS NULL)))),
-    CONSTRAINT ediel_agt_readiness_portal_status_check CHECK (((portal_status IS NULL) OR (portal_status = ANY (ARRAY['approved'::text, 'under_test'::text, 'not_approved'::text])))),
-    CONSTRAINT ediel_agt_readiness_two_persons_check CHECK ((((evidence_approved_by IS NULL) = (evidence_approved_at IS NULL)) AND ((evidence_approved_by IS NULL) OR ((portal_status = 'approved'::text) AND (evidence_registered_by <> evidence_approved_by)))))
+    CONSTRAINT ediel_agt_readiness_portal_status_check CHECK (((portal_status IS NULL) OR (portal_status = ANY (ARRAY['approved'::text, 'under_test'::text, 'not_approved'::text]))))
 );
 
 --
@@ -68615,8 +68631,8 @@ CREATE FUNCTION public.ediel_approve_portal_status_v1(p_company_id uuid, p_actor
     AS $$
 DECLARE v_role text:=gridex_ediel_readiness.new_business_role_v1(p_actor_role); r public.ediel_agt_readiness%rowtype; gaps jsonb; present jsonb;
 BEGIN
- IF p_company_id IS NULL OR public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'ediel_testing.attest') IS NOT TRUE THEN
-  RAISE EXCEPTION 'ediel_portal_status_forbidden' USING ERRCODE='42501';
+ IF p_company_id IS NULL OR gridex_ediel_readiness.actor_is_super_admin_v1(p_actor_user_id) IS NOT TRUE THEN
+  RAISE EXCEPTION 'ediel_portal_approval_requires_super_admin' USING ERRCODE='42501';
  END IF;
  PERFORM gridex_ediel_readiness.reconcile_portal_identity_v1(p_company_id,false);
  SELECT x.* INTO r FROM public.ediel_agt_readiness x WHERE x.company_id=p_company_id AND x.message_family=p_message_family AND x.portal_status IS NOT NULL
@@ -68624,7 +68640,6 @@ BEGIN
  IF NOT FOUND OR r.portal_status<>'approved' OR r.evidence_approved_by IS NOT NULL OR r.evidence_registered_at IS DISTINCT FROM p_evidence_registered_at THEN
   RAISE EXCEPTION 'ediel_portal_status_nothing_to_approve' USING ERRCODE='23514';
  END IF;
- IF r.evidence_registered_by=p_actor_user_id THEN RAISE EXCEPTION 'ediel_portal_approval_requires_second_person' USING ERRCODE='23514'; END IF;
  present:=gridex_ediel_readiness.current_portal_identity_v1(p_company_id,r.actor_role,p_message_family);
  gaps:=gridex_ediel_readiness.portal_identity_gaps_v1(gridex_ediel_readiness.portal_evidence_identity_v1(r),present);
  IF jsonb_array_length(gaps->'unresolved')>0 THEN RAISE EXCEPTION 'ediel_portal_identity_unresolved' USING ERRCODE='23514',DETAIL=(gaps->'unresolved')::text; END IF;
@@ -71482,7 +71497,7 @@ CREATE FUNCTION public.ediel_new_business_overview_v1(p_actor_user_id uuid) RETU
 BEGIN
  IF NOT coalesce(public.canonical_actor_is_platform_admin(p_actor_user_id),false) THEN RAISE EXCEPTION 'ediel_new_business_gate_forbidden' USING ERRCODE='42501'; END IF;
  RETURN jsonb_build_object(
-  'settings',(SELECT jsonb_build_object('enforcementEnabled',s.enforcement_enabled,'changedAt',s.enforcement_changed_at,'reason',s.enforcement_reason,
+  'mayApprove',gridex_ediel_readiness.actor_is_super_admin_v1(p_actor_user_id),'settings',(SELECT jsonb_build_object('enforcementEnabled',s.enforcement_enabled,'changedAt',s.enforcement_changed_at,'reason',s.enforcement_reason,
     'systems',jsonb_build_object('PRODAT',jsonb_build_object('name',s.prodat_system_name,'version',s.prodat_system_version),'UTILTS',jsonb_build_object('name',s.utilts_system_name,'version',s.utilts_system_version)))
    FROM public.ediel_new_business_gate_settings s),
   'companies',(SELECT coalesce(jsonb_agg(jsonb_build_object('companyId',x.company_id,'companyName',x.company_name,'actorRole',x.actor_role,
@@ -252400,12 +252415,6 @@ ALTER TABLE public.ediel_high_risk_approvals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ediel_history_permission_local_closures ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: ediel_history_permission_local_closures ediel_history_permission_local_closures_company_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY ediel_history_permission_local_closures_company_guard ON public.ediel_history_permission_local_closures AS RESTRICTIVE TO authenticated USING (public.gridex_can_read_company(company_id)) WITH CHECK (public.gridex_can_read_company(company_id));
-
---
 -- Name: ediel_history_permission_local_closures ediel_history_permission_local_closures_service; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -274990,6 +274999,12 @@ REVOKE ALL ON FUNCTION gridex_ediel_outbox_batches.recover_unstarted_v1(p_run_id
 
 GRANT INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_outbox TO authenticated;
 GRANT ALL ON TABLE public.ediel_outbox TO service_role;
+
+--
+-- Name: FUNCTION actor_is_super_admin_v1(p_actor_user_id uuid); Type: ACL; Schema: gridex_ediel_readiness; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.actor_is_super_admin_v1(p_actor_user_id uuid) FROM PUBLIC;
 
 --
 -- Name: FUNCTION agt_current_for_agent_change(p_company uuid, p_role text, p_family text, p_tested timestamp with time zone); Type: ACL; Schema: gridex_ediel_readiness; Owner: -
