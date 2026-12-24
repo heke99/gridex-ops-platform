@@ -645,6 +645,6 @@
     "20261226400000_company_new_business_gate.sql": "e39471d991d313475b209f2c23df88eccfd50e968263c56e07d37bfc909f8baf",
     "20261226410000_ediel_rule_edition_agt_retest_window.sql": "14fc0c52d25ed16a2efac8bd89e2befdbd03098c3e99d5898a10fbda313057c3",
     "20261226300000_z02_country_never_stops_application.sql": "4871eefec4adaaa154e872d2dfc9a34a72f9b12e8259e9e97df828ed76f668e2",
-    "20261230800000_ediel_held_permission_answer.sql": "1ccd5441a6f8c2be54083274f0e50e13f4dc4f0f927e64561eac4482a8190f18"
+    "20261230800000_ediel_held_permission_answer.sql": "4ff32436bab5c47b33f5dd2f9329ea3df5a3d7152bbdb9f09c4b2d84f261a264"
   }
 }

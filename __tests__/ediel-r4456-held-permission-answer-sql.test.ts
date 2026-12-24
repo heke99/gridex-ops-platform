@@ -19,7 +19,7 @@ const CUSTOMER: Record<string, string> = { [A]: CUSTOMER_A, [B]: CUSTOMER_B }
 const DSO = '54321', PRODUCT = '8716867000030', ENDING = '202701200000'
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 
-type Own = { point: string, li?: string, start?: string, end?: string, status?: string, reason?: string, permissionEnd?: string, endReason?: string, permissionId?: string, customer?: string }
+type Own = { point: string, li?: string, start?: string, end?: string, status?: string, reason?: string, permissionEnd?: string, endReason?: string, permissionId?: string, customer?: string, denial?: boolean }
 type Permission = { id: string, li: string, company: string, points: string[] }
 type Result = { applied: boolean, idempotent?: boolean, manifest?: { status: string, reason?: string | null }[] }
 type Answer = { receiptId: string, effectKind: string, effectFactsHash: string, objectScope: { objectId: string, registers: { segmentIndex: number }[] } }
@@ -40,7 +40,7 @@ async function asService<T>(sql: string, args: unknown[]) {
 function wire(code: string, li: string, company: string, objects: Own[]) {
   const outbound = code === 'Z13' || code === 'Z18', sender = outbound ? ESCO[company] : DSO, receiver = outbound ? DSO : ESCO[company]
   const segments = [`UNB+UNOC:3+${sender}:14+${receiver}:14+270110:1200+I++23-DGI-PRODAT`, 'UNH+M+PRODAT:D:97A:UN:E2SE6A', `BGM+${code}+DOC${++serial}+9`,
-    `NAD+FR+${sender}:160:SVK`, `NAD+DO+${receiver}:160:SVK`, ...objects.flatMap((own, i) => [
+    `NAD+FR+${sender}:160:SVK`, `NAD+DO+${receiver}:160:SVK`, ...objects.flatMap((own, i) => own.denial ? [`LIN+${i + 1}`, `RFF+LI:${own.li ?? li}`, 'CCI++Z13', 'CAV+Z96', 'CCI++Z23', `CAV+${own.status}`] : [
       own.point ? `LIN+${i + 1}++${own.point}:::9` : `LIN+${i + 1}`, `RFF+LI:${own.li ?? li}`, 'RFF+Z05:TES', `RFF+Z09:${own.permissionId ?? `PERM-${own.point.slice(-5)}`}`, `NAD+UD+${own.customer ?? 'PERSON-A'}:SE1:260`, 'CCI++Z13', `CAV+${own.reason ?? 'S17'}`,
       ...(own.status ? ['CCI++Z23', `CAV+${own.status}`] : []), `DTM+90:${own.start ?? '202601010000'}:203`, ...(own.end === '' ? [] : [`DTM+91:${own.end ?? '202801010000'}:203`]),
       ...(own.permissionEnd ? [`DTM+164:${own.permissionEnd}:203`] : []), ...(own.endReason ? ['CCI++Z25', `CAV+${own.endReason}`] : []), 'CCI++Z14', `CAV+::::${PRODUCT}`]), 'UNT', 'UNZ+1+I']
@@ -103,6 +103,14 @@ const waiting = async (message: string) => await query<{ deviations: string[], m
   (r.input_refs->>'rejectionWaits')::boolean "rejectionWaits" from ediel_rule_reviews r join ediel_messages m on m.id::text=r.input_refs->>'edielMessageId' and m.company_id=r.company_id and m.environment=r.environment
   where r.rule_id='KQ7' and r.subject_type='held_reply' and r.status='action_required' and m.id=$1 order by (r.input_refs->>'segmentIndex')::int`, [message])
 const late = (...deviations: string[]) => ({ deviations, minutes: 30, rejectionWaits: false })
+/** Fel som syns i driften: händelser på meddelandet, som kontrolltornet visar. */
+const failures = async (message: string, company = A) => (await query<{ part: string }>(`select payload->>'part' part from ediel_message_events where ediel_message_id=$1 and company_id=$2 and event_type='manual_note' and event_status='error' order by created_at, part`, [message, company])).map(row => row.part)
+/** Kör mottagningen när larmen för en regel inte kan sparas. */
+async function withBrokenAlarm<T>(rule: string, run: () => Promise<T>): Promise<T> {
+  await db.exec(`create function public.fixture_stop_alarm() returns trigger language plpgsql as $$ begin if new.rule_id = '${rule}' then raise exception 'fixture stop'; end if; return new; end $$;
+    create trigger fixture_stop_alarm before insert on public.ediel_rule_reviews for each row execute function public.fixture_stop_alarm()`)
+  try { return await run() } finally { await db.exec('drop trigger fixture_stop_alarm on public.ediel_rule_reviews; drop function public.fixture_stop_alarm()') }
+}
 /** Allt som ett svar aldrig får röra: tillståndet, anläggningarna, åtkomsten, leveransen och skiftena. */
 const untouched = async () => (await query<{ s: string }>(`select jsonb_build_array((select jsonb_agg(to_jsonb(x) order by x.id) from metering_permissions x),(select jsonb_agg(to_jsonb(x) order by x.id) from metering_permission_sites x),
   (select count(*) from ediel_data_access_grants),(select count(*) from customer_supply_periods),(select count(*) from gridex_received_sources.permission_effect_receipts))::text s`))[0].s
@@ -167,6 +175,19 @@ describe('återtagande (Z15C) som hålls', () => {
     expect(await held('Z15', { li: known === 'ärendereferensen' ? permission.li : 'LI-UNKNOWN', company: A }, [withdrawal(own.point, own)])).toMatchObject({ answered: [],
       alarms: [known === 'ärendereferensen' ? 'z15c_not_applied' : 'z15c_ending_not_matched'], waiting: [late(...unknown)] })
   })
+  it.each<[string, Partial<Own>]>([['utan något tidigare avslut', {}], ['ett annat datum än avslutet', { permissionEnd: '202701210000' }]])('fel kund, %s: inget svar, och larmet säger att kunden inte stämmer', async (name, own) => {
+    const permission = await openPermission(), [point] = permission.points
+    if (own.permissionEnd) expect((await receive('Z15', permission, [ending(point)])).result.applied).toBe(true)
+    expect(await held('Z15', permission, [withdrawal(point, { ...own, customer: 'PERSON-B' })]), name).toMatchObject({ reasons: ['z15c_original_ending_not_bound'], answered: [], waiting: [late('customer')] })
+  })
+  it('utan kund-id: inget svar, men larm', async () => {
+    const permission = await openPermission()
+    expect(await held('Z15', permission, [withdrawal(permission.points[0], { customer: '' })])).toMatchObject({ answered: [], waiting: [late('customer')] })
+  })
+  it('en okänd orsak: inget svar, men larm', async () => {
+    const permission = await openPermission()
+    expect(await held('Z15', permission, [withdrawal(permission.points[0], { endReason: 'B99' })])).toMatchObject({ answered: [], waiting: [late('endReason')] })
+  })
   it('uppgifter från två olika tillstånd: inget svar, larmet säger att de inte hör ihop', async () => {
     const one = await openPermission(), other = await openPermission(), [point] = other.points
     expect(await held('Z15', one, [withdrawal(point)])).toMatchObject({ answered: [], waiting: [late('combination')] })
@@ -192,7 +213,7 @@ describe('avslut (Z15V, Z15VH) som hålls', () => {
     await seed(`update metering_permissions set status='cancelled' where id=$1`, [permission.id])
     expect(await held('Z15', permission, [ending(point)])).toMatchObject({ reasons: ['permission_current_approved_source_required'], answered: [point], alarms: ['held_z15_answered'] })
     // Där hinner databasen inte jämföra uppgifterna själv, så fel tillstånds-id eller anläggning får inget svar.
-    for (const [own, wrong] of [[ending(point, { permissionId: 'PERM-OTHER' }), 'permissionId'], [ending(point, { reason: 'S18', endReason: 'B77' }), 'permissionType'], [ending('735999999900000006', { permissionId: `PERM-${point.slice(-5)}` }), 'meteringPoint']] as const) {
+    for (const [own, wrong] of [[ending(point, { permissionId: 'PERM-OTHER' }), 'permissionId'], [ending(point, { reason: 'S18', endReason: 'B77' }), 'permissionType'], [ending(point, { customer: 'PERSON-B' }), 'customer'], [ending('735999999900000006', { permissionId: `PERM-${point.slice(-5)}` }), 'meteringPoint']] as const) {
       expect(await held('Z15', permission, [own])).toMatchObject({ reasons: ['permission_current_approved_source_required'], answered: [], alarms: [], waiting: [late(wrong)] })
     }
   })
@@ -210,9 +231,61 @@ describe('besked om tillstånd (Z14) som hålls', () => {
   it('annan kund, annan undertyp, okänd referens eller redan avgjort: inget svar, men larm', async () => {
     const permission = await requested(), [point] = permission.points, open = await openPermission()
     for (const [target, own, wrong] of [[permission, { point, customer: 'PERSON-B' }, ['customer']], [permission, { point, reason: 'S18' }, ['permissionType']], [{ li: 'LI-UNKNOWN', company: A }, { point: '735999999900000007' }, ['caseReference', 'meteringPoint']],
-      [permission, { point: '735999999900000008' }, ['meteringPoint']], [open, { point: open.points[0] }, []]] as const) {
+      [permission, { point: '735999999900000008' }, ['meteringPoint']], [open, { point: open.points[0] }, ['decided']]] as const) {
       expect(await held('Z14', target, [{ ...own, status: 'A74' }])).toMatchObject({ answered: [], alarms: [], waiting: [late(...wrong)] })
     }
+  })
+})
+
+describe('vad larmet säger om ett besked (Z14) som inte stämmer', () => {
+  it.each(['A13', 'A76'])('ett nekande (Z14N, %s) när ärendet redan är avgjort: bara det sägs, inte att fält som ska saknas är fel', async status => {
+    const permission = await openPermission()
+    expect(await held('Z14', permission, [{ point: '', denial: true, status }])).toMatchObject({ reasons: ['permission_business_outcome_already_established'], answered: [], waiting: [late('decided')] })
+  })
+  it('ett nekande med okänd ärendereferens: bara referensen är fel', async () => {
+    expect(await held('Z14', { li: 'LI-UNKNOWN', company: A }, [{ point: '', denial: true, status: 'A13' }])).toMatchObject({ answered: [], waiting: [late('caseReference')] })
+  })
+  it('ett nekande med godkänd status: statusen är fel', async () => {
+    expect(await held('Z14', await requested(), [{ point: '', denial: true, status: 'A74' }])).toMatchObject({ answered: [], waiting: [late('status')] })
+  })
+  it.each<[string, Partial<Own>, string]>([['status A75', { status: 'A75' }, 'status'], ['slut lika med start', { end: '202601010000' }, 'period'], ['slut före start', { end: '202512010000' }, 'period'], ['ett slutdatum som inte finns', { end: '202613010000' }, 'period']])('%s: larmet säger det', async (_name, own, wrong) => {
+    const permission = await requested()
+    expect(await held('Z14', permission, [{ point: permission.points[0], status: 'A74', ...own }])).toMatchObject({ answered: [], waiting: [late(wrong)] })
+  })
+  it('avvikande startdatum och slut lika med start: inget svar', async () => {
+    const permission = await requested()
+    expect(await held('Z14', permission, [{ point: permission.points[0], status: 'A74', start: '202602010000', end: '202602010000' }])).toMatchObject({ answered: [], waiting: [late('period')] })
+  })
+})
+
+describe('ett larm som inte kan sparas stoppar inget, och felet syns', () => {
+  it('Z15C: mottagningen och svaret finns kvar, och de andra anläggningarna får sina larm', async () => {
+    const permission = await openPermission(2)
+    const { message, answered, alarms: saved } = await withBrokenAlarm('NY.44', () => held('Z15', permission, permission.points.map(point => withdrawal(point))))
+    expect(answered).toEqual(permission.points)
+    expect(saved).toEqual([])
+    expect(await query('select 1 one from gridex_received_sources.permission_partition_receipts where source_message_id=$1', [message])).toHaveLength(1)
+    expect(await failures(message)).toEqual(['withdrawal_alarm', 'withdrawal_alarm'])
+    expect(await failures(message, B)).toEqual([])
+  })
+  it('Z15C som verkställs: verkställandet finns kvar', async () => {
+    const permission = await openPermission(), [point] = permission.points
+    expect((await receive('Z15', permission, [ending(point)])).result.applied).toBe(true)
+    const { message, result } = await withBrokenAlarm('NY.44', () => receive('Z15', permission, [withdrawal(point, { endReason: 'B79' })]))
+    expect(result.applied).toBe(true)
+    expect(await answers(message)).toHaveLength(1)
+    expect(await failures(message)).toEqual(['withdrawal_alarm'])
+  })
+  it('larmet med svarstid: mottagningen finns kvar', async () => {
+    const { message, answered, waiting: saved } = await withBrokenAlarm('KQ7', () => held('Z15', { li: 'LI-UNKNOWN', company: A }, [withdrawal('735999999900000011')]))
+    expect({ answered, saved, failures: await failures(message) }).toEqual({ answered: [], saved: [], failures: ['reply_alarm'] })
+  })
+  it('kan inte heller felet sparas går mottagningen ändå igenom', async () => {
+    await db.exec(`alter table public.ediel_message_events add constraint fixture_stop check (event_status <> 'error') not valid`)
+    try {
+      const { message } = await withBrokenAlarm('KQ7', () => held('Z15', { li: 'LI-UNKNOWN', company: A }, [withdrawal('735999999900000012')]))
+      expect(await failures(message)).toEqual([])
+    } finally { await db.exec('alter table public.ediel_message_events drop constraint fixture_stop') }
   })
 })
 
@@ -289,7 +362,7 @@ describe('kvittot', () => {
   it('kan inte läsas eller skrivas av någon roll och inte ändras', async () => {
     const [{ open }] = await query<{ open: boolean }>(`select bool_or(has_table_privilege(r,'gridex_received_sources.permission_held_answer_receipts','select,insert,update,delete')) open from unnest(array['anon','authenticated','service_role']) r`)
     expect(open).toBe(false)
-    for (const name of ['permission_held_answerable_v1', 'permission_held_deviations_v1', 'permission_held_answer_v1', 'committed_permission_effects_v1']) {
+    for (const name of ['permission_held_answerable_v1', 'permission_held_deviations_v1', 'permission_held_failure_v1', 'permission_held_answer_v1', 'committed_permission_effects_v1']) {
       expect(await query(`select bool_or(has_function_privilege(r,p.oid,'execute')) open from pg_proc p, unnest(array['anon','authenticated','service_role']) r where p.proname=$1`, [name])).toEqual([{ open: false }])
     }
     const permission = await openPermission()
@@ -301,7 +374,9 @@ describe('kvittot', () => {
     const permission = await openPermission()
     await db.exec(`alter table gridex_received_sources.permission_held_answer_receipts add constraint fixture_stop check (first_line_index < 0) not valid`)
     try {
-      expect(await held('Z15', permission, [withdrawal(permission.points[0])])).toMatchObject({ answered: [], alarms: ['z15c_ending_not_matched'], waiting: [late()] })
+      const { message, ...rest } = await held('Z15', permission, [withdrawal(permission.points[0])])
+      expect(rest).toMatchObject({ answered: [], alarms: ['z15c_ending_not_matched'], waiting: [late()] })
+      expect(await failures(message)).toEqual(['reply_receipt'])
     } finally { await db.exec('alter table gridex_received_sources.permission_held_answer_receipts drop constraint fixture_stop') }
   })
 })
@@ -348,5 +423,67 @@ describe('larmtexterna', () => {
     expect(heldReplyFacts({ messageCode: 'Z15', deviations: ['caseReference', 'NY-KOD'] })).toBe('Z15: ärendereferensen finns inte hos oss.')
     expect(heldReplyFacts({ messageCode: 'Z99', deviations: 'fel' })).not.toMatch(/Z99|fel/)
     expect(heldReplyFacts({ messageCode: 'Z15', deviations: ['meteringPoint'], rejectionWaits: true })).toContain('avvisas')
+  })
+})
+
+describe('vad larmet säger om ett leveransslut (Z05) som hålls', () => {
+  type Supply = { point: string, customer?: string, gridArea?: string, sender?: string, start?: string, end?: string, reason?: string }
+  const supplyWire = (code: 'Z04' | 'Z05', own: Supply) => ['UNB+UNOC:3+1:14+2:14+270110:1200+I++23-DGI-PRODAT', 'UNH+M+PRODAT:D:97A:UN:E2SE6A', `BGM+${code}+DOC${++serial}+9`, `NAD+FR+${own.sender ?? DSO}:160:SVK`, `NAD+DO+${ESCO[A]}:160:SVK`,
+    `LIN+1++${own.point}:::9`, `RFF+LI:LI-${serial}`, `RFF+Z05:${own.gridArea ?? 'TES'}`, `NAD+UD+${own.customer ?? 'PERSON-A'}:SE1:260`, 'CCI++Z13', `CAV+${own.reason ?? 'L'}`,
+    ...(code === 'Z04' ? [`DTM+92:${own.start ?? '202601010000'}:203`] : [`DTM+93:${own.end ?? '202702010000'}:203`]), 'UNT+12+M', 'UNZ+1+I'].join("'") + "'"
+  async function supplyMessage(code: 'Z04' | 'Z05', own: Supply, company = A, environment = 'test') {
+    const message = randomUUID()
+    await seed(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,message_received_at) values($1,$2,$3,'inbound','PRODAT',$4,$5,'received',now())`, [message, company, environment, code, supplyWire(code, own)])
+    return message
+  }
+  const newPoint = () => `7359990000${String(++serial).padStart(8, '0')}`
+  /** Mätpunkten hos bolaget och, om den finns, leveransen som nätföretagets Z04 bekräftade. */
+  async function supplied(own: Partial<Supply> & { status?: string, company?: string, environment?: string, origin?: boolean, ended?: boolean } = {}) {
+    const company = own.company ?? A, point = own.point ?? newPoint(), metering = randomUUID()
+    await seed(`insert into metering_points(id,company_id,site_id,meter_point_id,metering_point_id,ediel_metering_point_id) values($1,$2,$1,$3,$3,$3)`, [metering, company, point])
+    if (own.status) {
+      const origin = own.origin === false ? null : await supplyMessage('Z04', { ...own, point }, company, own.environment)
+      await seed(`insert into customer_supply_periods(company_id,customer_id,metering_point_id,start_date,status,source_message_id,source_end_message_id) values($1,$2,$3,'2026-01-01',$4,$5,$6)`,
+        [company, CUSTOMER[company], metering, own.status, origin, own.ended ? randomUUID() : null])
+    }
+    return { point, metering }
+  }
+  async function deviations(own: Supply, company = A, environment = 'test') {
+    const message = await supplyMessage('Z05', own, company, environment)
+    const [{ w }] = await query<{ w: number }>(`select (x->>'index')::int w from ediel_messages m, jsonb_array_elements(gridex_received_sources.closure_wire_tokens_v2(m.raw_payload)) x where m.id=$1 and x->>'tag'='LIN'`, [message])
+    const object = { messageIndex: 0, messageReference: 'M', objectId: own.point, identityAgency: '9', registers: [{ lineIndex: 0, lineNumber: '1', registerIndex: null, registerPosition: 0, segmentIndex: w }] }
+    return (await asService<{ r: { deviations: string[], meteringPointId: string | null } }>('select public.gridex_ediel_held_supply_deviations_v1($1,$2,$3) r', [company, message, object]))[0].r
+  }
+  it('okänd mätpunkt, och en punkt som bara ett annat bolag har', async () => {
+    expect(await deviations({ point: newPoint() })).toEqual({ deviations: ['meteringPoint'], meteringPointId: null })
+    const other = await supplied({ company: B, status: 'active' })
+    expect(await deviations({ point: other.point })).toEqual({ deviations: ['meteringPoint'], meteringPointId: null })
+  })
+  it('känd punkt utan leverans, med avslutad leverans och med ett leveransslut redan', async () => {
+    const none = await supplied(), ended = await supplied({ status: 'ended' }), ending = await supplied({ status: 'ending', ended: true })
+    expect(await deviations({ point: none.point })).toEqual({ deviations: ['supply'], meteringPointId: none.metering })
+    expect((await deviations({ point: ended.point })).deviations).toEqual(['supplyEnded'])
+    expect((await deviations({ point: ending.point })).deviations).toEqual(['supplyEnded'])
+  })
+  it.each<[string, Partial<Supply>, string[]]>([['fel kund', { customer: 'PERSON-B' }, ['customer']], ['utan kund-id', { customer: '' }, ['customer']], ['fel nätområde', { gridArea: 'ANN' }, ['gridArea']], ['fel kund och nätområde', { customer: 'PERSON-B', gridArea: 'ANN' }, ['customer', 'gridArea']],
+    ['ett annat nätföretag', { sender: '99999' }, ['gridOwner']], ['slut före starten', { end: '202512010000' }, ['endDate']], ['inget som avviker', {}, []]])('känd leverans, %s: larmet säger det och inte att leveransen saknas', async (_name, own, wrong) => {
+    for (const reason of ['L', 'Z26', 'Z70']) {
+      const { point, metering } = await supplied({ status: 'active', reason })
+      expect(await deviations({ point, ...own }), reason).toEqual({ deviations: wrong, meteringPointId: metering })
+    }
+  })
+  it('en leverans utan nätföretagets bekräftelse sägs finnas', async () => {
+    const { point } = await supplied({ status: 'active', origin: false })
+    expect((await deviations({ point })).deviations).toEqual(['supplyUnconfirmed'])
+  })
+  it('en leverans i en annan miljö räknas inte', async () => {
+    const { point } = await supplied({ status: 'active', environment: 'production' })
+    expect((await deviations({ point })).deviations).toEqual(['supply'])
+  })
+  it('ett meddelande i ett annat bolag läses inte, och bara tjänsten får fråga', async () => {
+    const message = await supplyMessage('Z05', { point: newPoint() }, B)
+    await expect(asService('select public.gridex_ediel_held_supply_deviations_v1($1,$2,$3)', [A, message, {}])).rejects.toThrow('ediel_held_supply_message_required')
+    expect(await query(`select has_function_privilege('authenticated',f,'execute') or has_function_privilege('anon',f,'execute') open, has_function_privilege('service_role',f,'execute') service
+      from (values('public.gridex_ediel_held_supply_deviations_v1(uuid,uuid,jsonb)')) v(f)`)).toEqual([{ open: false, service: true }])
   })
 })

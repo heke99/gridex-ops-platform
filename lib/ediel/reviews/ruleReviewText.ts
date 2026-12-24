@@ -44,22 +44,24 @@ export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
   z15_own_termination_rejected: 'Nätföretaget har avslutat med orsaken att tillståndet är uppsagt (B80), men har avvisat vår uppsägning för anläggningen. Avslutet är registrerat. Fråga nätföretaget varför tillståndet avslutades.',
   z15_own_termination_later: 'Nätföretaget har avslutat med orsaken att tillståndet är uppsagt (B80), men vår uppsägning för anläggningen skickades först efter att avslutet kom in. Avslutet är registrerat. Fråga nätföretaget varför tillståndet avslutades.',
   z15_not_checked: 'Nätföretaget har avslutat, men det gick inte att kontrollera avslutet mot det vi har skickat. Avslutet är registrerat för anläggningen. Kontrollera uppgifterna mot våra egna meddelanden och fråga nätföretaget om något inte stämmer.',
-  held_z15_answered: 'Nätföretaget har avslutat, men avslutet stämmer inte med tillståndet hos oss. Beskedet är godtaget, men tillståndet är oförändrat för anläggningen. Kontrollera uppgifterna med nätföretaget.',
+  held_z15_answered: 'Nätföretaget har avslutat, men avslutet stämmer inte med tillståndet hos oss. Beskedet ska besvaras som godtaget, men tillståndet är oförändrat för anläggningen. Kontrollera uppgifterna med nätföretaget.',
   held_reply_unanswered: 'Nätföretagets besked är inte besvarat, eftersom det inte kan kopplas säkert till det vi har registrerat. Inget är ändrat för anläggningen. Kontrollera uppgifterna och svara nätföretaget inom tiden ovan.',
 }
 
 const HELD_REPLY_DEVIATIONS: Readonly<Record<string, string>> = {
   caseReference: 'ärendereferensen finns inte hos oss', permissionId: 'tillståndets id saknas eller finns inte hos oss', meteringPoint: 'anläggningen finns inte hos oss',
-  combination: 'uppgifterna finns hos oss men hör inte ihop', customer: 'kunden är en annan än i vår begäran', permissionType: 'typen av tillstånd är en annan än i vår begäran',
-  status: 'statusen är okänd', endReason: 'orsaken till avslutet är okänd', endDate: 'slutdatumet saknas eller är fel', period: 'perioden saknas eller är fel',
-  supply: 'ingen bekräftad leverans finns att avsluta för anläggningen',
+  combination: 'uppgifterna finns hos oss men hör inte ihop', customer: 'kunden saknas eller är en annan än hos oss', permissionType: 'typen av tillstånd är en annan än i vår begäran',
+  status: 'statusen är okänd eller passar inte beskedet', endReason: 'orsaken till avslutet är okänd', endDate: 'slutdatumet saknas eller är fel', period: 'perioden saknas eller är fel',
+  decided: 'ärendet är redan avgjort hos oss', purpose: 'ändamålet är ett annat än i vår begäran', gridArea: 'nätområdet är ett annat än i den bekräftade leveransen',
+  gridOwner: 'nätföretaget är ett annat än det som bekräftade leveransen', supply: 'ingen leverans finns att avsluta för anläggningen',
+  supplyEnded: 'leveransen är redan avslutad eller har redan ett leveransslut', supplyUnconfirmed: 'leveransen finns men nätföretagets bekräftelse saknas hos oss',
 }
 /** Vad som inte stämmer i ett obesvarat besked. Okända koder visas aldrig. */
 export function heldReplyFacts(refs: Record<string, unknown> | null): string | null {
   const facts = (Array.isArray(refs?.deviations) ? refs.deviations : []).map(code => HELD_REPLY_DEVIATIONS[String(code)]).filter(Boolean)
   const message = typeof refs?.messageCode === 'string' && /^Z(05|14|15)$/.test(refs.messageCode) ? `${refs.messageCode}: ` : ''
-  const found = facts.length ? facts.join(', ') : 'uppgifterna stämmer var för sig men beskedet kunde inte genomföras'
-  return `${message}${found}.${refs?.rejectionWaits === true ? ' Meddelandet gäller också en anläggning som ska avvisas. Det svaret är inte heller skickat.' : ''}`
+  const found = facts.length ? facts.join(', ') : 'det gick inte att avgöra automatiskt vad som inte stämmer'
+  return `${message}${found}.${refs?.rejectionWaits === true ? ' Meddelandet gäller också en anläggning som ska avvisas. Därför är inget svar skickat för någon anläggning i meddelandet.' : ''}`
 }
 
 export const RULE_REVIEW_STATUS_LABELS: Readonly<Record<string, string>> = {
