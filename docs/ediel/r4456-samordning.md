@@ -473,6 +473,12 @@ Dela upp er på flera agenter och kör delar som inte rör samma filer samtidigt
 
 Samling 12 stängs för nya delar när de sex första är godkända. Det som blir klart senare samlas i en liten samling 13. Är ett fel allvarligt (fel bolag, fel faktura, stoppad eller dubbel sändning, personuppgifter): skriv `ALLVARLIGT` först i commitraden, så tar jag in det direkt.
 
+**14.2b, skärpt efter granskning (14.2 är godkänd som den är).** Slå ihop på orsaken, inte på punkten:
+- Saknas registrerad balansansvarig för ett nätområde: ett ärende per bolag, nätområde och sammanhängande period, med antal berörda punkter. Inte ett per punkt och dygn (1 000 punkter gav annars 31 000 ärenden per månad).
+- Fel som bara gäller en punkt: ett ärende per punkt och sammanhängande period.
+- När registret rättas och omkörningen går igenom stängs ärendet av systemet, med logg.
+- Index eller unik nyckel så att sökningen efter befintligt ärende inte läser hela tabellen. Mät 1 000 punkter i 31 dagar före och efter.
+
 **Nya delar till Codex 1** (migreringar 20270120545000–559999):
 - **17.1** Webbläsarprov av ONB-guiden med Playwright mot lokal testdatabas: hela vägen för ett nytt uppdragsbolag och ett bolag med egen elhandel. Mobil, dator och tangentbord. Rätta det som är otydligt, fastnar eller tappar ifyllda uppgifter.
 - **17.2** En handbok på enkel svenska för superadmin: lägga upp ett nytt uppdragsbolag steg för steg, vad som behövs från bolaget, vad Gridex gör och hur man ser att allt är klart. Skriv den efter 17.1, med de riktiga knapparnas namn. Inga riktiga uppgifter i exemplen. Lägg den i `docs/`.
