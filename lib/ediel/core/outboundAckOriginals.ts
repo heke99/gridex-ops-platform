@@ -1,3 +1,4 @@
+import { reviewHeaderEdition } from './headerEditionReview'
 import {createHash} from 'node:crypto'
 import {supabaseService} from '@/lib/supabase/service'
 import {readPhysicalAckSourceCorrelation,type AckCorrelationMessage,type InboundAckSourceCorrelation} from '@/lib/ediel/ack/sourceCorrelation'
@@ -11,6 +12,9 @@ export type OutboundAckOriginal=Readonly<{status:'qualified'|'held';message:Edie
 export async function readOutboundAckOriginals(sourceMessageId:string,ackFamily:AckFamily,expectedSource:AckCorrelationMessage|undefined,expectedTechnicalCompanyId:string|undefined,authorization:{actorUserId:string;phase:'prepare'|'read'|'send'}):Promise<OutboundAckOriginal[]> {
  if(!authorization?.actorUserId||!['prepare','read','send'].includes(authorization.phase))throw new Error('ediel_existing_ack_original_current_actor_required')
  const {data,error}=await supabaseService.rpc('gridex_read_outbound_acks_for_source_v2',{p_source_message_id:sourceMessageId,p_ack_family:ackFamily,p_actor_user_id:authorization.actorUserId,p_phase:authorization.phase})
+ if(error && expectedSource && authorization.phase==='prepare' && ackFamily==='APERAK'){
+  await reviewHeaderEdition(error,expectedSource,authorization.actorUserId)
+ }
  const result=data as {version?:unknown;executionActorUserId?:unknown;executionPhase?:unknown;sourceMessageId?:unknown;sourcePayloadHash?:unknown;environment?:unknown;companyId?:unknown;originals?:unknown}|null
  if(error||!result||result.version!==2||result.executionActorUserId!==authorization.actorUserId||result.executionPhase!==authorization.phase||result.sourceMessageId!==sourceMessageId||typeof result.sourcePayloadHash!=='string'||!/^[a-f0-9]{64}$/.test(result.sourcePayloadHash)
   ||!['test','production'].includes(String(result.environment))||!Array.isArray(result.originals)) throw new Error('ediel_existing_ack_original_read_unavailable',{cause:error})

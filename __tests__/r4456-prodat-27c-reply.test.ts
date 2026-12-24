@@ -29,6 +29,7 @@ beforeAll(async () => {
   await applyForwardMigration(db, '20270103400000_ediel_z03h_bilateral_agreement')
   await applyForwardMigration(db, '20270120500000_prodat_ack_editions')
   await applyForwardMigration(db, '20270120519000_prodat_negative_reply_edition')
+  await applyForwardMigration(db, '20270120566001_prodat_renew_unsent_header')
   // Load the registered header, correction and process projections from the public migrations.
   for (const [file, name] of [
     ['20260930205320_ediel_prodat_common_header_rejection_authority', 'gridex_ediel_common_header.source_editions'],
@@ -45,6 +46,7 @@ beforeAll(async () => {
     insert into public.ediel_rule_packs(market,family,guide_version,guide_revision,unh_association_code,valid_from,status,source_document,source_hash)
     values('electricity','PRODAT','26.A','3','E2SE6A','2026-04-01','active','synthetic',repeat('a',64))`)
   for (const [i, legal] of actors.entries()) {
+    await db.query("insert into public.companies(id,name,status) values($1,'Fixture','active')",[id(i)])
     await db.query("insert into public.tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) values($1,'test',$2,'EdielId',$3,'2026-01-01')", [id(i), id(10+i), legal])
     await db.query("insert into public.tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from) values($1,'test',$2,'electricity_supplier','2026-01-01')", [id(i), id(10+i)])
     await db.query("insert into public.tenant_ediel_profiles(company_id,environment,is_enabled,valid_from) values($1,'test',true,'2026-01-01')", [id(i)])
@@ -192,3 +194,104 @@ it.each(['202','311','223'])('also answers an April original for %s and keeps th
     await expect(check(changed)).rejects.toThrow('assigned_prodat_negative_ack_scope_required')
   } finally { await db.exec('rollback') }
 }, 30000)
+
+// r4456: 4.2d. Seed a protected, consumed old envelope and its physical decision.
+// Activation, transport, current-source gates and the mail server are not used.
+async function expired(i: number, field: string, queued: boolean) {
+  vi.setSystemTime(new Date(march))
+  const {source, message, draft, evidence} = await original(i,field)
+  const ack=id(6300+i), replacement=id(6400+i), company=id(i), witness=id(6500+i), actor=id(10+i)
+  const raw=draft()
+  const common = {receiver_email:'receiver@example.test',receiver_ediel_id:'99001',ack_outcome:'negative',created_by:actor}
+  const old = {...message(raw),...common,id:ack,execution_context_snapshot:{prodatCommonHeaderNegativeWitnessId:witness}}
+  await db.exec('set local session_replication_role=replica')
+  await db.query(`insert into public.ediel_messages(id,company_id,environment,direction,message_family,message_code,status,raw_payload,
+    related_message_id,execution_context_snapshot,receiver_email,receiver_ediel_id,ack_outcome,created_by)
+    values($1,$2,'test','outbound','APERAK','APERAK',$3,$4,$5,$6,$7,$8,'negative',$9)`,
+  [ack,company,queued?'queued':'draft',raw,source,old.execution_context_snapshot,common.receiver_email,common.receiver_ediel_id,actor])
+  await db.query(`insert into gridex_ediel_common_header.negative_witnesses
+    values($1,$2,'test',$3,$4,encode(sha256(convert_to($5,'UTF8')),'hex'),$6)`,[witness,company,source,actor,raw,evidence])
+  await db.query(`insert into gridex_ediel_common_header.negative_consumptions
+    select id,$1,company_id,environment,payload_sha256 from gridex_ediel_common_header.negative_witnesses where id=$2`,[ack,witness])
+  await db.query(`insert into gridex_ediel_common_header.negative_route_bindings values ($1,$2)`,
+    [witness,{receiverEmail:common.receiver_email,receiverEdielId:common.receiver_ediel_id}])
+  await db.query(`insert into gridex_ediel_wire_namespace.coverage select $1,payload_sha256,company_id,environment
+    from gridex_ediel_common_header.negative_witnesses where id=$2`,[ack,witness])
+  if (queued) await db.query(`insert into public.ediel_outbox(company_id,ediel_message_id,status,lock_key,message_family,environment)
+    values($1,$2,'queued',$2::uuid::text,'APERAK','test')`,[company,ack])
+  await db.exec('set local session_replication_role=origin')
+  await db.exec(`create or replace function gridex_ediel_duplicate_responses.read_business_original_v1(c uuid,env text,source_id uuid,actor uuid,family text,ack_id uuid,phase text)
+    returns jsonb language sql as $$ select jsonb_build_object('sourceMessage',to_jsonb(s),'ackMessage',to_jsonb(a))
+    from public.ediel_messages s left join public.ediel_messages a on a.company_id=s.company_id and a.id=ack_id
+    where s.company_id=c and s.environment=env and s.id=source_id $$`)
+  const read = (wire:string) => value(`gridex_ediel_ack_replay.read_scope_v2($1,'test',$2,
+    (select encode(sha256(convert_to(raw_payload,'UTF8')),'hex') from public.ediel_messages where id=$2 and company_id=$1),$3,'APERAK',$4)`,
+    [company,source,actor,wire])
+  const reserve = (row:unknown) => value('gridex_ediel_ack_guide.require_prodat_scope_v1(jsonb_populate_record(null::public.ediel_messages,$1))',[row])
+  await reserve(old)
+  const prepare = (row:unknown) => value('(select gridex_ediel_header_negative_birth.renew_v1(jsonb_populate_record(null::public.ediel_messages,$1),s) from public.ediel_messages s where s.id=$2)',[row,source])
+  const prior = () => value('(select status from public.ediel_messages where id=$1 and company_id=$2)',[ack,company])
+  const queue = () => value('(select status from public.ediel_outbox where ediel_message_id=$1 and company_id=$2)',[ack,company])
+  const next = () => ({...message(draft()),...common,id:replacement,status:'draft',execution_context_snapshot:{prodatCommonHeaderNegativeWitnessId:id(6900+i)}})
+  expect(await prepare(next())).toBeNull()
+  expect(await read(raw)).toMatchObject({ackMessage:{id:ack}})
+  vi.setSystemTime(new Date(april))
+  return {source,ack,raw,company,actor,prepare,reserve,prior,queue,read,next:next()}
+}
+
+it.each(['202','311','223'])('renews only the envelope for %s and keeps the decision and original bytes',async field=>{
+  await db.exec('begin')
+  try {
+    for(const i of actors.keys()){
+      const {source,ack,raw,company,prepare,reserve,prior,queue,read,next}=await expired(i,field,i!==0)
+      expect(await read(next.raw_payload)).toBeNull()
+      await db.exec('savepoint changing')
+      await expect(prepare({...next,receiver_email:'other@example.test'})).rejects.toThrow()
+      await db.exec('rollback to changing')
+      await expect(prepare({...next,raw_payload:next.raw_payload.replace(/ERC\+[^:]+:/,'ERC+0:')})).rejects.toThrow()
+      await db.exec('rollback to changing')
+      expect(await prepare(next)).toBe(ack)
+      expect(await prior()).toBe(i===0?'draft':'queued')
+      expect(await queue()).toBe(i===0?null:'superseded')
+      const row={...next,requeue_of_message_id:ack}
+      await reserve(row)
+      await value('gridex_ediel_ack_replay.require_readonly_prodat_ledger_v2(jsonb_populate_record(null::public.ediel_messages,$1))',[row])
+      expect(await value('(select ack_message_id from gridex_ediel_ack_guide.outbound_prodat_scopes where source_message_id=$1)',[source])).toBe(ack)
+      expect(await value('(select raw_payload from public.ediel_messages where id=$1 and company_id=$2)',[ack,company])).toBe(raw)
+      await db.exec('set local session_replication_role=replica')
+      await db.query(`insert into public.ediel_messages(id,company_id,environment,direction,message_family,message_code,status,raw_payload,
+        related_message_id,requeue_of_message_id,execution_context_snapshot,ack_outcome)
+        values($1,$2,'test','outbound','APERAK','APERAK','draft',$3,$4,$5,$6,'negative')`,
+      [row.id,company,row.raw_payload,source,ack,row.execution_context_snapshot])
+      await db.exec('set local session_replication_role=origin')
+      expect(await read(next.raw_payload)).toMatchObject({ackMessage:{id:row.id}})
+      await db.exec('savepoint twice')
+      if(i!==0){
+        await expect(db.query("update public.ediel_outbox set status='queued' where company_id=$1 and ediel_message_id=$2",[company,ack])).rejects.toThrow('ediel_header_envelope_retired')
+        await db.exec('rollback to twice')
+      }
+      await expect(reserve({...row,id:id(8000+i)})).rejects.toThrow()
+      await db.exec('rollback to twice')
+      await db.exec('rollback to changing')
+      expect(await prior()).toBe(i===0?'draft':'queued')
+      expect(await queue()).toBe(i===0?null:'queued')
+    }
+  } finally { await db.exec('rollback') }
+}, 30000)
+
+it.each(['prepared','entered','locked','uncertain'])('holds %s transport without closing its row',async state=>{
+  await db.exec('begin')
+  try {
+    const {ack,company,actor,prepare,queue,next}=await expired(0,'311',true)
+    await db.exec('set local session_replication_role=replica')
+    if(state==='locked'||state==='uncertain')await db.query(`update public.ediel_outbox set status=$1,locked_at=now() where ediel_message_id=$2`,
+      [state==='locked'?'sending':'delivery_uncertain',ack])
+    else await db.query(`insert into gridex_ediel_transport.attempts(id,message_id,company_id,environment,actor_user_id,owner,binding,entered_at)
+      values(gen_random_uuid(),$1,$2,'test',$3,'{}','{}',case when $4 then now() end)`,[ack,company,actor,state==='entered'])
+    await db.exec('set local session_replication_role=origin; savepoint stopped')
+    await expect(prepare(next)).rejects.toThrow('ediel_header_edition_review_required')
+    await db.exec('rollback to stopped')
+    expect(await queue()).not.toBe('superseded')
+    expect(await value('(select count(*)::int from gridex_ediel_header_negative_birth.renewals)')).toBe(0)
+  } finally { await db.exec('rollback') }
+})
