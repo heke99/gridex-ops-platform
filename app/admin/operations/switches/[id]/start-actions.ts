@@ -2,6 +2,7 @@
 // r4456: NY.12, Z03L-SANDFONSTER
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
+import { enqueueSupplierSwitchAutomation } from '@/lib/customer-operations/automation'
 import { ensureSupplierSwitchRequestForReadySite } from '@/lib/customer-operations/supplierSwitchOrchestration'
 import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
 import { getSupplierSwitchRequestById } from '@/lib/operations/db'
@@ -32,8 +33,16 @@ export async function confirmSwitchStart(_previous:string, form:FormData) {
       context:{contractId:request.contract_id ?? request.customer_contract_id}})
     revalidatePath(`/admin/customers/${request.customer_id}`)
     revalidatePath(`/admin/operations/switches/${id}`)
-    return result.ok && !result.blockers.length ? 'Datumet har sparats och bytet ligger i kön.'
-      : 'Datumet har sparats. Bytet kräver fler kontroller.'
+    if (!result.ok || !result.request || result.blockers.length) return 'Datumet har sparats. Bytet kräver fler kontroller.'
+    // The job that met the passed window has ended, so the switch needs a new one to be sent.
+    const job = await enqueueSupplierSwitchAutomation({...scope,siteId:request.site_id,
+      meteringPointId:result.meteringPoint?.id ?? request.metering_point_id,source:'switch_start_confirmation',
+      payloadContext:{supplier_switch_request_id:id,contract_id:request.contract_id ?? request.customer_contract_id,
+        customer_id:request.customer_id,customer_site_id:request.site_id,site_id:request.site_id,
+        metering_point_id:result.meteringPoint?.id ?? request.metering_point_id,requested_start_date:result.requestedStartDate,
+        source:'switch_start_confirmation',idempotency_context:`supplier_switch_reconcile:${id}`}})
+    return job.redirectedToManualFacilityRequest ? 'Datumet har sparats. Bytet kräver fler kontroller.'
+      : 'Datumet har sparats och bytet ligger i kön.'
   } catch {
     return saved ? 'Datumet har sparats. Kör kontrollen av bytet igen.' : failed
   }
