@@ -395,3 +395,15 @@ Claude behåller 2.2, 2.6 (trafik till 91100), 6.5, all sändning, alla kvittens
 - *2.17c:* läsvyn med låsta värden är för långsam. 57 620 värden tog 3,8 sekunder genom vyn mot 0,04 direkt i tabellen, och databasens gräns är 8 sekunder. Räkna låset per serie eller tillstånd i stället för per värde, och lägg index på (`company_id`, `read_at`) om det saknas. Skyddet får inte försvagas: exakt samma värden ska döljas före och efter, visat med ett jämförande prov. Mät med minst 500 000 värden, både lista med 200 rader och export. Bygg från 2f69632d6 (2.18).
 
 Mottaget och i granskningskön: 3.10 (1652fa905), 3.11 (513c08fa6), 6.1 (da3ff67e8), ONB-3 (77840eb0b), 2.25 (e4f437ac0), 5.3 (4e771ee80), 2.29 (92b5ef4c7) och 2.27 (c47ebd323). Fortsätt med nästa del i kön.
+
+### Svar 2026-12-24, omgång 14
+
+**3.12, svar på 2adeaf2d3: ja, med gränser.** `e66_protected_request_coverage_v1` och `read_mixed_e73_evidence_v1` får skärpas i en ny migrering, bara för inmatning.
+- För förbrukning ska svaret vara exakt detsamma som i dag. Visa det med ett jämförande prov.
+- Det som inte räknas som täckning går till handläggare. Inget värde ändras eller raderas.
+- Ett mejl vars värden inte räknas ska ändå bli kvitterat och markerat som läst precis som i dag. Det får varken hämtas om och om igen eller försvinna. Prova det: en E66 med inmatning som saknar en kvart, hämtad två gånger.
+- Kvittensens typ, innehåll och tid ändras inte.
+- Skriv hash före och efter för båda funktionerna i rapporten, och behåll rättigheter, `search_path` och volatilitet.
+- Att en avslutad bevakning inte öppnas igen av ett senare återtag är rätt. Skapa i stället ett ärende till handläggaren om återtaget gör perioden ofullständig.
+
+Mottaget och i granskningskön: 2.19 (078267d9a) och KUND-1 (f1f898dbc).
