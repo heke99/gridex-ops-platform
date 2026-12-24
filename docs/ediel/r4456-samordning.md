@@ -546,3 +546,19 @@ Fortsätt med 4.3 enligt omgång 24, sedan 2.22d och 4.4.
 Allt annat i 56b70e4bf var godkänt. Ändra det inte.
 
 **Du får ändra:** `inboundBusinessStateMachine` och `persist_consumption_before_precision_v1`, bara det som områdesserierna kräver, med hash före och efter. E16-spärren får bara vara smalare för E31 till enbart elleverantör. Alla andra fall ska ge samma svar som före, visat med prov. Kvittenser och sändning rörs inte.
+
+### Mål och arbetssätt 2026-12-24, omgång 27 (båda Codex)
+
+Texten här gäller när ägaren har klistrat in målet i din chatt.
+
+**Mål för Codex 1:** 6.2, 6.4 och 6.3 är KLAR på egna grenar, med gröna prov och utan kända fel.
+**Mål för Codex 2:** 4.3, 2.21, 2.22d och 4.4 är KLAR på egna grenar, med gröna prov och utan kända fel.
+
+**Dela upp dig i högst tre agenter per chatt:**
+- En agent per del. Varje agent har egen gren och egen arbetskopia, från `claude/r4456-samling-12` (2.22d från `claude/r4456-2-22d-bas` enligt omgång 26).
+- Två agenter ändrar aldrig samma fil eller samma databasfunktion. Gör de det tas delarna efter varandra.
+- Varje agent får ett eget nummerspann för migreringar: Codex 1 har 20270110173000–20270110199000, Codex 2 har 20270120400000–20270120499000. Redan använda nummer behålls.
+- Chatten själv är ansvarig: läs agentens ändring och kör proven innan du skriver KLAR. En agent granskar inte sin egen kod.
+- En granskad rättning går före nytt arbete. Skriv `FRÅGA` bara när du inte kommer vidare, och ta nästa del medan du väntar.
+
+Oförändrat: ingen merge till main, inga utskick, inga ändringar i staging eller produktion, och inget påslag av nya spärrar.
