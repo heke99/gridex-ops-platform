@@ -3,10 +3,13 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { readPr1266SchemaCapture } from './helpers/db05PredecessorSchema'
 import { db01ContrlSchemaSha256, readDb01ContrlSchemaCapture } from './helpers/db01ContrlSchemaCapture'
+
+// Each case starts Python; a loaded runner with coverage needs more than the default 5 s.
+vi.setConfig({ testTimeout: 60_000 })
 
 const currentSchema = 'e8d9514b24f6ce755af567d44ec0af07f4ca5cf6e39e42a45d2dbc72d9dba17c'
 const previousWriterSchema = '0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204'
@@ -195,7 +198,7 @@ with tempfile.TemporaryDirectory(prefix='gridex-db01-observer-unit-') as folder:
  print(json.dumps({'queries':queries,'error':error,'observation':json.loads(saved.read_text()) if saved.exists() else None,'receipt':json.loads(path.read_text()) if path.exists() else None}))
 `
 function observe(input: Record<string, unknown> = {}) {
-  return JSON.parse(execFileSync('python3', ['-c', harness, JSON.stringify(input)], { encoding: 'utf8', timeout: 5000 })) as {
+  return JSON.parse(execFileSync('python3', ['-c', harness, JSON.stringify(input)], { encoding: 'utf8', timeout: 20_000 })) as {
     queries: string[]; error: string | null;
     observation: { status: string; native_or_approval_credit: boolean; entry_name_present: boolean; missing_function_names: string[]; planned_function_names: string[]; canonical_function_definitions: unknown[]; observed_functions: Array<Record<string, unknown>>; relation_tokens: string[]; unresolved_source_names: string[] };
     receipt: { current_write_api_observation: unknown };
@@ -347,7 +350,7 @@ with tempfile.TemporaryDirectory(prefix='gridex-closed-write-api-unit-') as fold
  print(json.dumps(result))
 `
 function installProbe(input: Record<string, unknown> = {}) {
-  return JSON.parse(execFileSync('python3', ['-c', installHarness, JSON.stringify(input)], { encoding: 'utf8', timeout: 5000 })) as {
+  return JSON.parse(execFileSync('python3', ['-c', installHarness, JSON.stringify(input)], { encoding: 'utf8', timeout: 20_000 })) as {
     error: string | null; runs: number; schemas: string[]; sql: string;
     donors: unknown[]; spec: { before_catalog_sha256: string; preimage_artifact_id: number };
     receipt: { current_write_api_projection?: { status: string; native_or_approval_credit: boolean } };
