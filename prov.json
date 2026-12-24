@@ -1,9 +1,11 @@
 {
- "sha": "c259cd3c3cafda74fa01816504da465dfc9d8650",
+ "sha": "0902b0d16c2963d38a8cc520ad6036cce71c9bda",
  "shards": 1,
- "typecheck": false,
- "files": [],
- "native": [
-  "scripts/ediel-at-z10m-supplier-acceptance-native.test.ts"
- ]
+ "typecheck": true,
+ "files": [
+  "__tests__/ediel-r4456-stang-historiktillstand-sida.test.ts",
+  "__tests__/ediel-r4456-z15c-permission-reopen-sql.test.ts",
+  "__tests__/ediel-r4456-z18v-datum-z13-undertyp-sql.test.ts"
+ ],
+ "native": []
 }
