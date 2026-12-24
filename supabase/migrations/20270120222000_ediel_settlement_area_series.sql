@@ -497,4 +497,7 @@ SELECT pg_temp.r4456_patch('public.gridex_metering_series_candidates_v1(timestam
  $old$WHERE (s.message_code IN ('S03', 'E31') OR$old$,
  $new$WHERE ((s.message_code IN ('S03', 'E31') AND gridex_utilts_binding.area_series_may_be_share_v1(s.product_id, s.message_code)) OR$new$);
 
+-- Keys are unchanged; the ledger is inspected again after the replaced definition.
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
+
 COMMIT;

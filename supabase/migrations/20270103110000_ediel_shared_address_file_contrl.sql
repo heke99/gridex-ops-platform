@@ -123,3 +123,6 @@ $$;
 REVOKE ALL ON FUNCTION public.ediel_list_file_part_mails_v1(uuid[]) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.ediel_list_file_part_mails_v1(uuid[]) TO service_role;
 DROP FUNCTION pg_temp.replace_in_function(regprocedure,text,text,integer);
+
+-- Keys are unchanged; the ledger is inspected again after the replaced definition.
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
