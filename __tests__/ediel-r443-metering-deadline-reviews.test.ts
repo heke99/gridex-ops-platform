@@ -12,6 +12,11 @@ import { asUser, callRpc, companyA, companyB, createRuleReviewDb, functionFromSc
 const SETS = ['gridex_metering_class_candidates_v1', 'gridex_metering_day_candidates_v1', 'gridex_metering_month_candidates_v1',
   'gridex_metering_start_candidates_v1', 'gridex_metering_series_candidates_v1']
 const port = vi.hoisted(() => ({ db: null as PGlite | null, structure: {} as Record<string, { settlementMethod: string | null, measurementMethod: string | null }>, reads: [] as Row[], edition: null as string | null }))
+// Även beräkningen av en ny rad måste se utgåvan som transporten skickar till SQL.
+vi.mock('@/lib/ediel/reviews/ruleReviewStore', async original => {
+  const store = await original<typeof import('@/lib/ediel/reviews/ruleReviewStore')>()
+  return { ...store, get RULE_REVIEW_EDITION() { return port.edition ?? store.RULE_REVIEW_EDITION } }
+})
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (name: string, args: Row) => rpc(name, args), from: (table: string) => tableReader(() => port.db!, ['ediel_rule_reviews'])(table) } }))
 vi.mock('@/lib/ediel/tenant/tenantEdielIdentity', () => ({ resolveCanonicalTenantEdielIdentity: async () => ({ legalEdielId: '21660' }) }))
 vi.mock('@/lib/ediel/sources/qualifiedCustomerStructure', () => ({ readQualifiedCustomerStructure: async (request: Row) => {
@@ -20,7 +25,7 @@ vi.mock('@/lib/ediel/sources/qualifiedCustomerStructure', () => ({ readQualified
   return fields ? { status: 'selected', fields, selection: { coverage: { baselineSourceMessageId: uid(700) } } } : { status: 'unavailable', reason: 'dated_structure_owned_period_missing' }
 } }))
 async function rpc(name: string, args: Row) {
-  // Den aktiva utgåvan skickas bara med när en prövning sparas. Här byts den som av en ny version av koden.
+  // Simulera samma byte vid lagringen.
   if (port.edition && name === 'gridex_ediel_rule_review_record_v1') args = { ...args, p_review: { ...args.p_review as Row, ruleEdition: port.edition } }
   const result = await callRpc(port.db!, name, args, SETS)
   // PostgREST ger en lista med funktionens värden för SETOF jsonb.

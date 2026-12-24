@@ -1,4 +1,4 @@
-// Lagring av interna regelprövningar (supabase/migrations/20261223200100 och 20261226900000).
+// Lagring av interna regelprövningar (supabase/migrations/20270120540300).
 // Anroparen läser underlaget ur databasen och kör prövningsfunktionen; här sparas underlagets
 // referenser, utfallet och regelutgåvan. Samma prövning två gånger ändrar ingenting.
 import { activeRuleEdition, ruleManifests, type RuleEdition } from '@/lib/ediel/rulebook/r443'
@@ -21,6 +21,8 @@ export type RuleReviewRecord = {
   status: RuleReviewStatus
   dueOn?: string | null
   dueAt?: string | null
+  /** Utgåvan som beräknade utfallet. Databasen kontrollerar den under radens lås. */
+  evaluatedEdition?: string
   inputRefs: Record<string, unknown>
   outcome: Record<string, unknown>
   /** Uppgifter som aldrig får ändras, t.ex. begärt startdatum. Skickas med vid varje prövning. */
@@ -60,7 +62,7 @@ export async function actOnRuleReview(companyId: string, actorUserId: string, re
 export type OpenRuleReview = {
   id: string, company_id: string, environment: 'test' | 'production', rule_id: string, subject_type: string, subject_key: string
   metering_point_id: string | null, status: string, input_refs: Record<string, unknown>, outcome: Record<string, unknown>
-  documentation: Record<string, unknown>, locked_facts: Record<string, unknown>, responsible_user_id: string | null
+  rule_edition: string, documentation: Record<string, unknown>, locked_facts: Record<string, unknown>, responsible_user_id: string | null
 }
 
 /** Öppna prövningar för schemalagd omprövning, äldst prövad först. */
@@ -75,7 +77,7 @@ export async function openRuleReviews(ruleIds: readonly string[], subjectTypes: 
 export async function readRuleReview(companyId: string, reviewId: string): Promise<OpenRuleReview | null> {
   if (!isUuid(reviewId)) return null
   const { data, error } = await tenantSelect(companyId, 'ediel_rule_reviews',
-    'id,company_id,environment,rule_id,subject_type,subject_key,metering_point_id,status,input_refs,outcome,documentation,locked_facts,responsible_user_id')
+    'id,company_id,environment,rule_id,subject_type,subject_key,metering_point_id,status,input_refs,outcome,rule_edition,documentation,locked_facts,responsible_user_id')
     .eq('id', reviewId).maybeSingle()
   if (error) throw error
   const row = data as unknown as OpenRuleReview | null
