@@ -39,6 +39,27 @@ it.each([{minutes:60},{purpose:'S17'},{role:'DDQ'},{decision:''},{pointFunction:
   {process:'other'},{prodat:'E2SE6A'},{aperak:'E2SE6A'},{participant:false},{participant:null},{reference:' '}])('rejects mismatched proof %j',async patch=>{
   await expect(save({...report,...patch})).rejects.toThrow('sharing_test_invalid')
 })
+it('requires a single registered send version for the report, including its acknowledgement',async()=>{
+  await db.exec('begin')
+  try {
+    await db.exec(`reset role;
+      create or replace function gridex_ediel_rules.param(p_rule_id text,p_key text,p_at timestamptz)
+      returns jsonb language sql stable as $$
+        select case when p_rule_id='PRODAT-VERSION-SAND' and p_key='versioner'
+          and p_at=timestamp '2027-04-01' at time zone 'Europe/Stockholm'
+          then current_setting('test.versions')::jsonb end
+      $$;
+      set role authenticated`)
+    await db.query("select set_config('test.versions',$1,false)",[JSON.stringify(['TEST'])])
+    await save({...report,prodat:'TEST',aperak:'TEST'})
+    for (const [versions,code] of [[[],null],[[null],null],[['TEST','OTHER'],'TEST']] as const) {
+      await db.query("select set_config('test.versions',$1,false)",[JSON.stringify(versions)])
+      await db.exec('savepoint invalid_edition')
+      await expect(save({...report,prodat:code,aperak:code})).rejects.toThrow('sharing_test_invalid')
+      await db.exec('rollback to invalid_edition')
+    }
+  } finally { await db.exec('rollback') }
+})
 it('prevents direct edits, cross-company writes and evidence reuse for another point',async()=>{
   await expect(db.exec('delete from energy_sharing_point_tests')).rejects.toThrow(/permission denied/)
   await expect(save(report,companyA,'test',uid(91))).rejects.toThrow()
