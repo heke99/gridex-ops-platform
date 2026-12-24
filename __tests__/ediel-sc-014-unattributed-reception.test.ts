@@ -226,6 +226,9 @@ async function installUnattributedTechnicalIntake() {
   }
   if (!intakeMigrationSql.trim()) throw Error('Forward technical intake migration is not implemented')
   await db.exec(intakeMigrationSql)
+  // 2.6: a repeated file has its own key. The genuine table is empty here.
+  await db.exec(definition('TABLE', 'gridex_unattributed_intake.repeated_files ('))
+  for (const name of ['is_repeated_v1', 'claim_key_v1']) await db.exec(definition('FUNCTION', `gridex_unattributed_intake.${name}(`))
   await db.exec(definition('TABLE', 'gridex_unattributed_intake.wrong_recipient_erasures ('))
   await db.exec(definition('FUNCTION', 'gridex_unattributed_intake.is_wrong_recipient_erasure_v1('))
   // The current reply basis asks this reader whether the source was answered before its erasure.
@@ -368,7 +371,8 @@ beforeEach(async () => {
   await db.exec(`set check_function_bodies=off;${definition('FUNCTION', 'public.ediel_is_qualified_retention_transition_v1(')};reset check_function_bodies`)
   // 1.16f: the selector also reads the reply routes from the verified registry.
   await db.exec(definition('TABLE', 'public.platform_actor_routes ('))
-  for (const name of ['reply_family_v1', 'reply_route_current_v1', 'reply_reference_matches_v1']) await db.exec(definition('FUNCTION', `gridex_ediel_technical_ack.${name}(`))
+  // 2.6: the test system has its own reply route, read by the same selector.
+  for (const name of ['reply_family_v1', 'test_system_reply_route_v1', 'reply_route_current_v1', 'reply_reference_matches_v1']) await db.exec(definition('FUNCTION', `gridex_ediel_technical_ack.${name}(`))
   for (const name of ['gridex_utilts_binding.wire_tokens_v1(', 'gridex_ediel_technical_ack.envelope(', 'gridex_ediel_technical_ack.capture_source(',
     'gridex_ediel_technical_ack.read_endpoint_v1(', 'gridex_ediel_technical_ack.require_actor_v1(', 'public.ediel_read_technical_source_endpoint_v2(',
     'public.gridex_validate_ediel_message_contract(', 'gridex_ediel_technical_ack.record_syntax_v1(',

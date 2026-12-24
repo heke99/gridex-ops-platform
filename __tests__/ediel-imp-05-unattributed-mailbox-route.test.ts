@@ -77,12 +77,19 @@ async function installForward() {
     const marker = /\bAS (\$[\w]*\$)/.exec(current)!
     const body = current.slice(marker.index + marker[0].length, current.lastIndexOf(marker[1]))
     const actual = (await db.query<{ prosrc: string }>('select prosrc from pg_proc where oid=$1::regprocedure', [identity])).rows[0].prosrc
-    expect(actual).toBe(body)
+    expect(actual).toBe(body.replace(repeatedFileKey[1], () => repeatedFileKey[0]))
   }
   if (!capturedUpgrade) await db.exec(profileValidity)
   expect(createHash('sha256').update(await readSelector()).digest('hex')).toBe(capturedReplyRoutes
     ? '654649931541896cf86ef8409c97a3b8a10ff1164fea90642fd2ef1cd3f51820' : '82b1477014b1a01c476f132f44765d611b15bf616c0ea1f0dec304c9857616d2')
 }
+// 2.6: ett upprepat original har en egen nyckel. Här finns inga upprepningar, och bara den ändringen backas.
+const repeatedFileKey = (() => {
+  const match = /select_configured_reply_route_v2\([^']*',\s*'(claim\.physical_key=[^']*)','(claim\.physical_key=[^']*)',1\);/.exec(
+    readFileSync('supabase/migrations/20270103150000_ediel_file_contrl_every_family.sql', 'utf8'))
+  if (!match || definition('FUNCTION', forwardFunctions[0][0]).split(match[2]).length !== 2) throw Error('Missing actual repeated file key upgrade')
+  return [match[1], match[2]] as const
+})()
 async function installReplyRoutes() {
   const helpersStart = replyRoutes.indexOf('CREATE FUNCTION gridex_ediel_technical_ack.reply_family_v1(')
   const upgradeStart = replyRoutes.indexOf('DO $migration$')

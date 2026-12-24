@@ -284,7 +284,8 @@ describe('ångerfunktionen i kundportalen', () => {
     const receipt = await submitPortalWithdrawal({ companyId: A, customerIds: [biz], contractId: own, actorUserId: portalOwner, now: new Date('2027-03-10T10:00:00Z') })
     expect(receipt).toMatchObject({ contractId: own, receivedOn: '2027-03-10', withinDeadline: true })
     const row = (await db().query<{ details: Row }>(`SELECT details FROM customer_legal_records WHERE kind = 'withdrawal_request'`)).rows[0]
-    expect(row.details).toMatchObject({ receiptReference: receipt.reference, channel: 'portal', earlyStartRequested: true, withinDeadline: true })
+    // Leveransen har startat, men kunden har inte begärt det. Startdagen är inget bevis för en begäran.
+    expect(row.details).toMatchObject({ receiptReference: receipt.reference, channel: 'portal', earlyStartRequested: false, withinDeadline: true })
     await expect(submitPortalWithdrawal({ companyId: A, customerIds: [cust], contractId: own, actorUserId: portalOwner })).rejects.toThrow('portal_withdrawal_contract_not_found')
     await expect(submitPortalWithdrawal({ companyId: B, customerIds: [biz], contractId: own, actorUserId: portalOwner })).rejects.toThrow('portal_withdrawal_contract_not_found')
   })

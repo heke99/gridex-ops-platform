@@ -3,7 +3,7 @@
 // körning skulle antingen krocka eller lägga tillbaka en kropp som en senare migrering har bytt.
 // Då körs bara satserna som lägger rader, eftersom schema.sql saknar rader, och varje tabell, index
 // och funktion som filen skapar måste finnas i databasen. Annars faller provet.
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 
 const { latest_migration: captured, sha256 } = JSON.parse(readFileSync('scripts/supabase-types-manifest.json', 'utf8')) as { latest_migration: string; sha256: string }
@@ -45,6 +45,13 @@ export function isCaptured(file: string): boolean {
   return file.slice(0, 14) <= captured.slice(0, 14)
 }
 
+/** En senare migrering i samma fångst tar uttryckligen bort funktionen. */
+function droppedLater(file: string, routine: string): boolean {
+  const drop = new RegExp(`^DROP FUNCTION\\s+(?:IF EXISTS\\s+)?${routine.replaceAll('.', '\\.')}\\s*\\(`, 'i')
+  return readdirSync('supabase/migrations').some((later) => later.endsWith('.sql') && later > file && isCaptured(later) &&
+    topLevelStatements(readFileSync(`supabase/migrations/${later}`, 'utf8')).some((statement) => drop.test(statement)))
+}
+
 export async function applyForwardMigration(db: PGlite, name: string): Promise<void> {
   const file = name.endsWith('.sql') ? name : `${name}.sql`
   const sql = readFileSync(`supabase/migrations/${file}`, 'utf8')
@@ -73,6 +80,7 @@ export async function applyForwardMigration(db: PGlite, name: string): Promise<v
     const found = await db.query(relation
       ? `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND ($2::text IS NULL OR n.nspname = $2)`
       : `SELECT 1 FROM pg_proc c JOIN pg_namespace n ON n.oid = c.pronamespace WHERE c.proname = $1 AND ($2::text IS NULL OR n.nspname = $2)`, [object, schema])
+    if (found.rows.length === 0 && routine && droppedLater(file, routine)) continue
     if (found.rows.length === 0) throw Error(`${file}: ${relation ?? routine} saknas i schema.sql fast fångsten går till ${captured}`)
   }
   for (const statement of statements) {
