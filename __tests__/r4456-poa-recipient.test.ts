@@ -44,3 +44,32 @@ it('stoppar ett andra ombud och enbart en annan organisations identitet',async()
     await expect(reviewDocumentAiExtraction({companyId:'0',actorUserId:'staff',extractionId:String(row.id),status:'approved_for_manual_create'})).rejects.toThrow(/fullmakt/i)
   }
 })
+
+const sample=(rawText:string)=>createDocumentAiExtraction({companyId:'0',actorUserId:'staff',rawText})
+const approve=(id:unknown,recipientConfirmed=false,reviewNotes='')=>reviewDocumentAiExtraction({
+  companyId:'0',actorUserId:'reviewer',extractionId:String(id),status:'approved_for_apply',recipientConfirmed,reviewNotes})
+it.each(['Ombud: Prov AB, org.nr 559000-0005','Fullmaktstagare Prov AB (559000-0005)',
+  'Fullmaktstagare:\n\nProv AB (org.nr: 559000-0005)', 'Fullmaktstagare\r\nProv AB, org.nr (559000-0005)'])('identifierar %s',async block=>{
+  const doc=await sample('Fullmakt\n'+block)
+  expect(doc.extracted_fields).toMatchObject({recipientAssessment:'match'})
+  await expect(approve(doc.id)).resolves.toMatchObject({approved_by:'reviewer'})
+})
+it.each(['Härmed ger jag Annat AB, org.nr: 559000-0013, fullmakt att företräda mig.',
+ 'Fullmaktstagare\nAnnat AB (559000-0013)', 'Fullmaktstagare Annat AB, org.nr 559000-0013'])('manuell bekräftelse upphäver inte avvikelse %s',async raw=>{
+ const doc=await sample(raw)
+ expect(doc.extracted_fields).toMatchObject({recipientAssessment:'mismatch'})
+ await expect(approve(doc.id,true,'Kontroll')).rejects.toThrow(/fullmakt/i)
+})
+it.each(['Fullmakt utan angivet nummer','Fullmakt\nOmbud: Bolag AB\nKund: org.nr 559000-0005',
+ 'Fullmaktstagare:\nA AB (559000-0013)\nOmbud: B AB (559000-0005)'])('kräver dokumenterad kontroll av %s',async raw=>{
+ const doc=await sample(raw)
+ await expect(approve(doc.id,false,'Kontroll')).rejects.toThrow(/fullmakt/i)
+ await expect(approve(doc.id,true,'  ')).rejects.toThrow(/fullmakt/i)
+ await expect(approve(doc.id,true,'Läst sidan två')).resolves.toMatchObject({
+   reviewed_by:'reviewer',reviewed_at:expect.any(String),review_notes:expect.stringMatching(/original.*Läst sidan två/i)})
+})
+it('kräver inte mottagarprov i vanliga avtal',async()=>{
+ const doc=await sample('Elavtal\nOmbud: Anna Andersson')
+ expect(doc.extracted_fields).not.toHaveProperty('recipientAssessment')
+ await expect(approve(doc.id)).resolves.toMatchObject({status:'approved_for_apply'})
+})

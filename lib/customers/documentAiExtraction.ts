@@ -70,14 +70,18 @@ export function extractContractOrAuthorizationFields(rawText: string): DocumentE
   }
 }
 
-// Läs bara organisationsnumret i det utpekade mottagarblocket.
-// Kundens nummer eller en allmän hänvisning till ett ombud är inget bevis.
+export function hasPowerOfAttorney(raw: string): boolean {
+  return /fullmakt|power\s+of\s+attorney/iu.test(raw)
+}
+
+// Håll isär kund och mottagare även när rubriken saknar skiljetecken.
 async function recipientAssessment(companyId: string, raw: string) {
-  const blocks = raw.split(/(?:befullmäktigad(?:\s*\(ombud\))?|fullmaktstagare|fullmaktshavare|ombud)\s*:/iu)
-  if (blocks.length === 1) return 'unidentified'
-  if (blocks.length !== 2) return 'ambiguous'
-  const section = blocks[1].split(/\n\s*\n|omfattning\s*:|fullmaktsgivare\s*:|kund(?:en)?\s*:/iu)[0]
-  const matches = [...section.matchAll(/(?:organisationsnummer|org\.?\s*nr\.?)\s*:\s*((?:16)?\d{6}[- ]?\d{4})(?!\d)/giu)]
+  const grant = [...raw.matchAll(/\bger\s+(?:jag|vi)\s+([^\n]*?)\s+fullmakt\b/giu)]
+  const blocks = raw.split(/\b(?:befullmäktigad(?:\s*\(ombud\))?|fullmaktstagare(?:n)?|fullmaktshavare(?:n)?|ombud\b)\s*:?\s*/iu)
+  if (blocks.length + grant.length === 1) return 'unidentified'
+  if (blocks.length + grant.length !== 2) return 'ambiguous'
+  const section = (grant[0]?.[1] ?? blocks[1]).split(/\r?\n\s*\r?\n|\b(?:omfattning|fullmaktsgivare(?:n)?|kund(?:en|ens)?(?=\s*:|\s+org))\b/iu)[0]
+  const matches = [...section.matchAll(/(?:\b(?:organisationsnummer|org\.?\s*nr\.?)\s*:?\s*\(?|\()\s*((?:16)?\d{6}[- ]?\d{4})(?!\d)/giu)]
   if (matches.length !== 1) return 'ambiguous'
   const candidate = canonicalSwedishOrganizationNumber(matches[0][1])
   if (!candidate) return 'ambiguous'
@@ -117,7 +121,7 @@ export async function createDocumentAiExtraction(input: {
     if (!customer) throw new Error('Kunden hittades inte i bolaget.')
   }
   const result = extractContractOrAuthorizationFields(input.rawText)
-  if (result.detectedAuthorizations.length) {
+  if (hasPowerOfAttorney(input.rawText)) {
     result.extractedFields.recipientAssessment = await recipientAssessment(input.companyId,input.rawText)
   }
   const sourceFileSha256 = createHash('sha256').update(input.rawText).digest('hex')
@@ -162,21 +166,30 @@ export async function reviewDocumentAiExtraction(input: {
   extractionId: string
   status: 'needs_review' | 'approved_for_manual_create' | 'rejected' | 'approved_for_apply'
   reviewNotes?: string | null
+  recipientConfirmed?: boolean
 }) {
+  let notes = input.reviewNotes ?? null
+  let checkedHash: string | null = null
   if (input.status==='approved_for_apply' || input.status==='approved_for_manual_create') {
-    const {data,error} = await supabaseService.from('document_ai_extractions').select('raw_text')
+    const {data,error} = await supabaseService.from('document_ai_extractions').select('raw_text,source_file_sha256')
       .eq('company_id',input.companyId).eq('id',input.extractionId).maybeSingle()
     if (error || !data) throw new Error('Dokumentet hittades inte i bolaget.')
-    const assessment = await recipientAssessment(input.companyId,data.raw_text ?? '')
-    if (assessment==='mismatch' || assessment==='ambiguous') {
-      throw new Error('Fullmaktens mottagare kan inte styrkas för valt bolag. Kontrollera originalet.')
+    checkedHash = data.source_file_sha256
+    if (hasPowerOfAttorney(data.raw_text ?? '')) {
+      const assessment = await recipientAssessment(input.companyId,data.raw_text)
+      if (assessment === 'mismatch') throw new Error('Fullmakten är ställd till ett annat bolag.')
+      if (assessment !== 'match') {
+        if (input.recipientConfirmed !== true || !notes?.trim() || !input.actorUserId.trim()) {
+          throw new Error('Bekräfta fullmaktens mottagare i originalet och ange skälet.')
+        }
+        notes = 'Originalet kontrollerat. Fullmakten gäller valt bolag. ' + notes.trim()
+      }
     }
   }
-  const { data, error } = await supabaseService
-    .from('document_ai_extractions')
+  const update = supabaseService.from('document_ai_extractions')
     .update({
       status: input.status,
-      review_notes: input.reviewNotes ?? null,
+      review_notes: notes,
       reviewed_by: input.actorUserId,
       reviewed_at: new Date().toISOString(),
       approved_by: input.status === 'approved_for_apply' ? input.actorUserId : null,
@@ -185,7 +198,8 @@ export async function reviewDocumentAiExtraction(input: {
     })
     .eq('company_id', input.companyId)
     .eq('id', input.extractionId)
-    .select('*')
+  if (checkedHash) update.eq('source_file_sha256', checkedHash)
+  const { data, error } = await update.select('*')
     .single()
 
   if (error) throw error
