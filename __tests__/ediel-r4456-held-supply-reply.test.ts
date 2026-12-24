@@ -3,6 +3,7 @@
 // ska få ett larm med det som inte stämmer och sista svarstid. Påhittade uppgifter, inget sänds.
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { SupplyObjectPartition } from '@/lib/ediel/flows/supplyMarketTransition'
+import type { ProdatApplicationObjectValidation } from '@/lib/ediel/prodat/prodatApplicationObjectValidation'
 import { recordHeldSupplyReplies } from '@/lib/ediel/flows/heldSupplyReplyReview'
 import { heldReplyFacts, RULE_REVIEW_RESULTS } from '@/lib/ediel/reviews/ruleReviewText'
 
@@ -66,6 +67,25 @@ it('utan mottagningstid sätts ingen påhittad frist', async () => {
   await record([held(UNKNOWN, 6)], { message_received_at: null })
   expect(io.records[0].review.dueAt).toBeNull()
 })
+
+it('efter återställning larmas bara godkända egna objekt i den granskade källan', async () => {
+  const rolledBackApplication: ProdatApplicationObjectValidation = {
+    version: 1, owner: 'canonical-prodat-application-all-v1', coverage: 'canonical_own_application_only', headerDecision: 'accepted',
+    objects: [
+      { ...object(POINT, 6), applicationDecision: 'rejected', reasonCodes: [] },
+      { ...object(UNKNOWN, 15), applicationDecision: 'accepted', reasonCodes: [] },
+    ],
+  }
+  const input = { actorUserId: ACTOR, message: message(), partition: null, rolledBackApplication, rejectionWaits: true }
+  expect(await recordHeldSupplyReplies(input)).toBe(1)
+  expect(io.records).toEqual([{ company: COMPANY, review: expect.objectContaining({ subjectKey: `${MESSAGE}:15`,
+    dueAt: '2027-01-21T09:30:00.000Z', inputRefs: expect.objectContaining({ heldReason: 'supply_source_apply_rolled_back', rejectionWaits: true }) }) }])
+  expect(await recordHeldSupplyReplies({ ...input, rolledBackApplication: { ...input.rolledBackApplication, headerDecision: 'held' } })).toBe(0)
+  expect(await recordHeldSupplyReplies({ ...input, message: message({ message_code: 'Z04' }) })).toBe(0)
+  expect(await recordHeldSupplyReplies({ ...input, partition: [{ disposition: 'applied', object: object(UNKNOWN, 15),
+    effectReceiptId: id(22), effectFactsHash: 'a'.repeat(64) }] })).toBe(0)
+  expect(io.records).toHaveLength(1)
+})
 it('ett larm som inte kan sparas syns på meddelandet och stoppar inte nästa anläggning', async () => {
   io.fail = [`${MESSAGE}:6`]
   expect(await record([held(UNKNOWN, 6), held(POINT, 14)])).toBe(1)
@@ -86,4 +106,9 @@ it('kan inte heller felet sparas går mottagningen ändå vidare', async () => {
     expect(await record([held(UNKNOWN, 6)])).toBe(0)
     expect(log).toHaveBeenCalledWith('ediel_held_supply_reply_failure_not_recorded', { part: 'reply_alarm', edielMessageId: MESSAGE })
   } finally { log.mockRestore() }
+})
+
+it('larmar även om ett återtaget leveransslut som måste granskas', async () => {
+  expect(await record([held(UNKNOWN, 6, 'z05c_exact_original_ending_unavailable')])).toBe(1)
+  expect(io.records[0].review).toMatchObject({ ruleId: 'KQ7', dueAt: '2027-01-21T09:30:00.000Z', inputRefs: { messageCode: 'Z05' } })
 })

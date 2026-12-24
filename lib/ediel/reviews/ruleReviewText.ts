@@ -82,6 +82,8 @@ export const RULE_REVIEW_STATUS_LABELS: Readonly<Record<string, string>> = {
 }
 
 export const RULE_REVIEW_ERRORS: Readonly<Record<string, string>> = {
+  ediel_rule_review_ending_followup: 'Avslutet är registrerat. Uppföljningen av slutmätvärden kunde inte bekräftas. Kontrollera uppgiften på meddelandet.',
+  ediel_rule_review_ending_held: 'Avslutet kan ännu inte verkställas. Kontrollera originalet, tidigare svar och uppgifterna för anläggningen. Prövningen är kvar.',
   ediel_rule_review_forbidden: 'Du saknar behörighet att ändra prövningen i valt bolag.',
   ediel_rule_review_invalid: 'Kontrollera uppgifterna och försök igen.',
   ediel_rule_review_recheck_required: 'Registrera kontrollen mot Ei i stället. Ett beslut i fritext räcker inte här.',

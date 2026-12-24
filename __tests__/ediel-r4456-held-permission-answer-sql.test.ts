@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { heldReplyFacts, RULE_REVIEW_LABELS, RULE_REVIEW_RESULTS, RULE_REVIEW_SUBJECT_LABELS } from '@/lib/ediel/reviews/ruleReviewText'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
 const MIGRATIONS = ['20261226200000_ediel_z15c_keep_closed_permission', '20261227900000_ediel_z15_ending_review', '20261230800000_ediel_held_permission_answer']
@@ -153,6 +154,7 @@ beforeAll(async () => {
   // Svarstiden läses ur den gällande regelutgåvan.
   await db.exec(readFileSync('supabase/migrations/20261223700300_ediel_rule_edition_z13s_repeat.sql', 'utf8'))
   await migrate()
+  await applyForwardMigration(db, '20270120541700_ediel_held_ending_review')
 }, 120_000)
 afterAll(async () => { await db?.close() })
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-21T09:00:00Z') }) })
@@ -603,5 +605,99 @@ describe('vad larmet säger om ett leveransslut (Z05) som hålls', () => {
     await expect(asService('select public.gridex_ediel_held_supply_deviations_v1($1,$2,$3)', [A, message, {}])).rejects.toThrow('ediel_held_supply_message_required')
     expect(await query(`select has_function_privilege('authenticated',f,'execute') or has_function_privilege('anon',f,'execute') open, has_function_privilege('service_role',f,'execute') service
       from (values('public.gridex_ediel_held_supply_deviations_v1(uuid,uuid,jsonb)')) v(f)`)).toEqual([{ open: false, service: true }])
+  })
+})
+
+describe('handläggarens prövning av ett hållet avslut', () => {
+  const review = async (message: string) => (await query<{ id: string, minutes: number }>(`select r.id,
+    extract(epoch from (r.due_at-m.message_received_at))::int/60 minutes
+    from ediel_rule_reviews r join ediel_messages m on m.id::text=r.input_refs->>'edielMessageId' and m.company_id=r.company_id
+    where m.id=$1 order by r.rule_id`, [message]))[0]
+  const execute = async (reviewId: string, company = A, actor = ACTOR[company], note = 'Underlaget kontrollerat') =>
+    (await asService<{ r: { result: string } }>('select public.gridex_ediel_review_held_ending_v1($1,$2,$3,$4) r', [company, actor, reviewId, note]))[0].r
+
+  it('anger svarstiden från originalet även när NY.44 medger svar före verkställighet', async () => {
+    const permission = await openPermission()
+    await seed(`update metering_permissions set status='cancelled' where id=$1`, [permission.id])
+    const { message, alarms } = await held('Z15', permission, [ending(permission.points[0])])
+    expect(alarms).toEqual(['held_z15_answered'])
+    expect((await review(message)).minutes).toBe(30)
+  })
+
+  it('verkställer först när det godkända tillståndet är styrkt och behåller den första prövningen', async () => {
+    const permission = await openPermission()
+    const [{ status }] = await query<{ status: string }>('select status from metering_permissions where id=$1', [permission.id])
+    await seed(`update metering_permissions set status='cancelled' where id=$1`, [permission.id])
+    const { message } = await held('Z15', permission, [ending(permission.points[0])])
+    const first = await answers(message), alarm = await review(message), before = await untouched()
+    expect(await execute(alarm.id)).toMatchObject({ result: 'held' })
+    expect(await untouched()).toBe(before)
+    await seed('update metering_permissions set status=$2 where id=$1', [permission.id, status])
+    await expect(execute(alarm.id, B)).rejects.toThrow('ediel_rule_review_not_found')
+    await expect(execute(alarm.id, A, ACTOR_B)).rejects.toThrow('ediel_rule_review_forbidden')
+    await expect(execute(alarm.id, A, ACTOR_A, '  ')).rejects.toThrow('ediel_rule_review_note_required')
+    expect(await execute(alarm.id)).toMatchObject({ result: 'applied' })
+    expect(await query('select permission_id from gridex_received_sources.permission_effect_receipts where company_id=$1 and source_message_id=$2', [A, message]))
+      .toEqual([{ permission_id: permission.id }])
+    expect(await answers(message)).toEqual(first)
+    expect(await apply(message)).toMatchObject({ idempotent: true, manifest: [{ status: 'held' }] })
+    const after = await untouched()
+    expect(await execute(alarm.id)).toMatchObject({ result: 'unchanged' })
+    expect(await untouched()).toBe(after)
+    expect(await query(`select actor_user_id, note from ediel_rule_review_events where company_id=$1 and review_id=$2 and note='Underlaget kontrollerat'`, [A,alarm.id]))
+      .toEqual([{ actor_user_id: ACTOR_A, note: 'Underlaget kontrollerat' }])
+  })
+
+  it('håller fast vid ett tidigare negativt svar även när underlaget senare stämmer', async () => {
+    const permission = await openPermission()
+    const [{ status }] = await query<{ status: string }>('select status from metering_permissions where id=$1', [permission.id])
+    await seed(`update metering_permissions set status='cancelled' where id=$1`, [permission.id])
+    const { message } = await held('Z15', permission, [ending(permission.points[0])])
+    await seed('update metering_permissions set status=$2 where id=$1', [permission.id, status])
+    await seed(`insert into ediel_messages(company_id,related_message_id,environment,direction,message_family,message_code,ack_outcome,status,message_sent_at)
+      values($1,$2,'test','outbound','APERAK','APERAK','negative','sent',now())`, [A, message])
+    const before = await untouched()
+    expect(await execute((await review(message)).id)).toMatchObject({ result: 'held' })
+    expect(await untouched()).toBe(before)
+  })
+
+  it('prövar ett obesvarat Z15 när dess egen referens åter går att hitta', async () => {
+    const permission = await openPermission()
+    await seed("update metering_permissions set rff_li_reference='OTILLGANGLIG' where id=$1", [permission.id])
+    const { message } = await held('Z15', permission, [ending(permission.points[0], { endReason: 'B80' })])
+    expect(await answers(message)).toEqual([])
+    const alarm = await review(message)
+    expect(await execute(alarm.id)).toMatchObject({ result: 'held' })
+    await seed('update metering_permissions set rff_li_reference=$2 where id=$1', [permission.id, permission.li])
+    expect(await execute(alarm.id)).toMatchObject({ result: 'applied' })
+    expect(await answers(message)).toMatchObject([{ objectScope: { objectId: permission.points[0] } }])
+    expect(await waiting(message)).toMatchObject([{ minutes: 30 }])
+    expect(await query("select documentation->>'endingDeviation' result from ediel_rule_reviews where id=$1", [alarm.id]))
+      .toEqual([{ result: 'z15_no_own_termination' }])
+  })
+
+  it('även ett hållet återtagande får en frist från mottagningen', async () => {
+    const permission = await openPermission()
+    const { message } = await held('Z15', permission, [withdrawal(permission.points[0])])
+    expect((await review(message)).minutes).toBe(30)
+  })
+
+  it('tillåter aldrig klienterna att anropa verkställigheten direkt', async () => {
+    expect(await query(`select has_function_privilege('service_role',f,'execute') as service,
+      has_function_privilege('anon',f,'execute') or has_function_privilege('authenticated',f,'execute') as client
+      from (values('public.gridex_ediel_review_held_ending_v1(uuid,uuid,uuid,text)'),
+        ('gridex_received_sources.review_permission_ending_v1(public.ediel_messages,uuid,integer)')) v(f) order by service`))
+      .toEqual([{ service: false, client: false }, { service: true, client: false }])
+  })
+
+  it('ändrar inget för fel kund eller ändrad miljö', async () => {
+    const permission = await openPermission()
+    const { message } = await held('Z15', permission, [ending(permission.points[0], { customer: 'PERSON-B' })])
+    const alarm = await review(message), before = await untouched()
+    expect(await execute(alarm.id)).toMatchObject({ result: 'held' })
+    await seed("update ediel_rule_reviews set environment='production' where id=$1", [alarm.id])
+    await expect(execute(alarm.id)).rejects.toThrow('ediel_rule_review_not_found')
+    expect(await untouched()).toBe(before)
+    expect(await answers(message)).toEqual([])
   })
 })

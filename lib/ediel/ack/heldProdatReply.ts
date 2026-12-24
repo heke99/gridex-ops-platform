@@ -20,7 +20,7 @@ function issue(owner: Owner): HeldProdatReply {
   return reply
 }
 
-export const heldSupplyReasons: readonly string[] = ['z05_accepted_relationship_baseline_required', 'z05_original_object_mismatch']
+const heldSupplyReasons: readonly string[] = ['z05_accepted_relationship_baseline_required', 'z05_original_object_mismatch']
 
 /** Cross-check the native partition with the exact same invocation's physical
  * response owner. Missing, copied and whole-message decisions grant nothing. */

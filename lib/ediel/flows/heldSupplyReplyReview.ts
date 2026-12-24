@@ -4,15 +4,27 @@
 import { edielAckDeadlineMinutesAt } from '@/lib/ediel/ackDeadline'
 import { createEdielMessageEvent } from '@/lib/ediel/db'
 import type { SupplyObjectPartition } from '@/lib/ediel/flows/supplyMarketTransition'
+import type { ProdatApplicationObjectValidation } from '@/lib/ediel/prodat/prodatApplicationObjectValidation'
 import { recordRuleReview, reviewRpc } from '@/lib/ediel/reviews/ruleReviewStore'
 import type { EdielMessageRow } from '@/lib/ediel/types'
-import { heldSupplyReasons } from '@/lib/ediel/ack/heldProdatReply'
 
 type Input = {
   actorUserId: string
   message: Pick<EdielMessageRow, 'id' | 'company_id' | 'environment' | 'message_code' | 'message_received_at'>
   partition: readonly SupplyObjectPartition[] | null
+  rolledBackApplication?: ProdatApplicationObjectValidation
   rejectionWaits: boolean
+}
+
+// Efter en återställd transaktion saknas verkställighetens förteckning.
+// Enbart de egna redan godkända objekten i samma granskning behöver larm.
+function afterRollback(application?: ProdatApplicationObjectValidation): SupplyObjectPartition[] {
+  if (application?.headerDecision !== 'accepted') return []
+  return application.objects.filter(entry => entry.applicationDecision === 'accepted')
+    .map(({ messageIndex, messageReference, objectId, identityAgency, registers }) => ({
+      object: { messageIndex, messageReference, objectId, identityAgency, registers },
+      disposition: 'held', reason: 'supply_source_apply_rolled_back',
+    }))
 }
 
 /** Felet syns på meddelandet och i kontrolltornet. Det stoppar aldrig mottagningen eller andra svar. */
@@ -31,8 +43,10 @@ export async function recordHeldSupplyReplies(input: Input): Promise<number> {
   const { message } = input, companyId = message.company_id
   if (!companyId || message.message_code !== 'Z05') return 0
   let saved = 0
-  for (const entry of input.partition ?? []) {
-    if (entry.disposition !== 'held' || !heldSupplyReasons.includes(entry.reason)) continue
+  for (const entry of input.partition ?? afterRollback(input.rolledBackApplication)) {
+    // Ett avvisat objekt får sitt eget negativa svar. Övriga hållna avslut,
+    // även återtagna avslut (Z05C), behöver en handläggare före KQ7.
+    if (entry.disposition !== 'held' || entry.reason === 'own_application_not_accepted') continue
     const segmentIndex = entry.object.registers[0]?.segmentIndex ?? null
     try {
       const received = new Date(message.message_received_at ?? '')

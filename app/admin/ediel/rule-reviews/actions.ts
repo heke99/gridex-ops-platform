@@ -4,12 +4,14 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { ZodError } from 'zod'
 import { formText, requireRuleReviewActor, ruleReviewErrorCode } from '@/lib/ediel/reviews/ruleReviewAccess'
-import { actOnRuleReview, readRuleReview, type OpenRuleReview, type RuleReviewAction } from '@/lib/ediel/reviews/ruleReviewStore'
+import { projectSupplyEndFollowup } from '@/lib/ediel/flows/supplyEndFollowup'
+import { actOnRuleReview, readRuleReview, reviewRpc, type OpenRuleReview, type RuleReviewAction } from '@/lib/ediel/reviews/ruleReviewStore'
 import { documentRegulationRecheck, REGULATION_SOURCE_RULE } from '@/lib/ediel/operations/regulationSourceReview'
 import { documentSharingStartReceipt } from '@/lib/ediel/operations/sharingStartReviews'
 import { recordSystemCertificateIssue, SYSTEM_CERTIFICATE_RULE } from '@/lib/ediel/operations/systemCertificateReviews'
 import { documentMeteringReview } from '@/lib/metering/meteringDeadlineReviews'
 import { stockholmDateTimeInputToUtc } from '@/lib/time/stockholm'
+import { isUuid } from '@/lib/validation/uuid'
 
 const PATH = '/admin/ediel/rule-reviews'
 
@@ -30,6 +32,27 @@ const act = (form: FormData, action: (actorUserId: string) => RuleReviewAction) 
 
 export async function takeRuleReviewAction(form: FormData) {
   await act(form, actorUserId => ({ action: 'assign', input: { responsibleUserId: actorUserId } }))
+}
+
+// Bara id och handläggarens skäl kommer från formuläret. Bolag och aktör
+// kommer från sessionen. Databasen läser rätt original och prövar det på nytt.
+export async function reviewHeldEndingAction(form: FormData) {
+  await run(async ({ companyId, actorUserId }) => {
+    const { data, error } = await reviewRpc('gridex_ediel_review_held_ending_v1', {
+      p_company_id: companyId, p_actor_user_id: actorUserId, p_review_id: formText(form, 'review_id'), p_note: formText(form, 'note'),
+    })
+    if (error) throw error
+    const receipt = data as { result?: string; messageCode?: string; effectId?: string } | null
+    const result = receipt?.result
+    if (result === 'held') throw new Error('ediel_rule_review_ending_held')
+    if ((result !== 'applied' && result !== 'unchanged') || !receipt?.effectId || !isUuid(receipt.effectId)
+      || (receipt.messageCode !== 'Z05' && receipt.messageCode !== 'Z15')) throw new Error('ediel_rule_review_failed')
+    // Uppföljningen kräver ett redan sparat kvitto och körs därför efter anropet.
+    if (receipt.messageCode === 'Z05') {
+      try { await projectSupplyEndFollowup({ actorUserId, companyId, effectReceiptId: receipt.effectId }) }
+      catch { throw new Error('ediel_rule_review_ending_followup') }
+    }
+  })
 }
 
 export async function resolveRuleReviewAction(form: FormData) {

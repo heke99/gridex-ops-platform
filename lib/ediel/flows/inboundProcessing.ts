@@ -1558,7 +1558,9 @@ export async function processInboundEdielMessage(params: {
         await canonicalRuntime.sourceOwnerSession?.finish();
         // An unanswered Z05 reaches the handler with its reply deadline. The
         // recorder reports its own failures and never stops the replies.
-        if(supply)await recordHeldSupplyReplies({actorUserId,message:runtimeMessage,partition:supply.partition,rejectionWaits:hasOwnNegative});
+        if(supply)await recordHeldSupplyReplies({actorUserId,message:runtimeMessage,partition:supply.partition,rejectionWaits:hasOwnNegative,
+          rolledBackApplication:supply.reason==='supply_source_apply_rolled_back'&&!supply.applied
+            ?canonicalRuntime.decision.prodatApplicationValidation:undefined});
         const applied=supply?.applied??permission?.applied??false;
         const fullyApplied=supply?.fullyApplied??permission?.fullyApplied??false;
         const reviewRequired=supply?.reviewRequired??permission?.reviewRequired??!fullyApplied;
