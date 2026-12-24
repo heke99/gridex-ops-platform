@@ -27,6 +27,7 @@ import {loadCustomerLifeEventValidationContext} from '@/lib/ediel/production/lif
 import {applyInboundCustomerLifeEvent} from '@/lib/ediel/flows/inboundCustomerLifeEvent';
 import {applySupplyMarketSource,supplyMarketHasBusinessEffects} from '@/lib/ediel/flows/supplyMarketTransition';
 import {recordSupplyReception} from '@/lib/ediel/lastResort/noticeTask';
+import {ensureZ04DReferenceTask,Z04DReferenceDecisionHold} from '@/lib/ediel/prodat/receivedZ04DReferenceLookup';
 import {isReceivedProduction,noteWaitingProduction} from '@/lib/ediel/production/productionReceipt';
 import {readSupplyReceptionNotice,type SupplyAnswer,type SupplyReceptionState} from '@/lib/ediel/lastResort/supplyReception';
 import {tenantSelect} from '@/lib/supabase/tenantQuery';
@@ -746,9 +747,27 @@ async function readSupplyAnswer(companyId:string,messageId:string):Promise<Suppl
  * supply knows only the answer, so an already settled task keeps its text there. */
 async function settleSupplyNotice(message:EdielMessageRow,state?:SupplyReceptionState,unrouted=false):Promise<void>{
   if(message.message_family!=='PRODAT'||message.message_code!=='Z04'||message.direction!=='inbound'||!message.company_id||!message.raw_payload
-    ||inboundBusinessEffectsSuppressed(message)||!readSupplyReceptionNotice(message.raw_payload))return;
-  const stored=await readSupplyAnswer(message.company_id,message.id),answer=stored==='missing'&&unrouted?'unrouted':stored;
-  if(answer!=='rejected')await receiveSupplyNotice(message,state??'ground_missing',answer,state!==undefined||(answer!=='positive'&&answer!=='partial'));
+    ||inboundBusinessEffectsSuppressed(message))return;
+  const notice=readSupplyReceptionNotice(message.raw_payload);
+  if(!notice)return;
+  try{
+    const stored=await readSupplyAnswer(message.company_id,message.id),answer=stored==='missing'&&unrouted?'unrouted':stored;
+    if(answer!=='rejected')await receiveSupplyNotice(message,state??'ground_missing',answer,state!==undefined||(answer!=='positive'&&answer!=='partial'));
+  }finally{
+    // PM.13: an unknown or missing field 319 has its own task, also when everything
+    // was refused. It reads the saved decision only, never the answer. A failure is
+    // thrown and the next run tries again.
+    if(notice.subtype!=='A')await ensureZ04DReferenceTask(message);
+  }
+}
+
+/** PM.13: the saved decision about field 319 is missing or belongs to other bytes.
+ * Nothing is answered. The message says why, and the error itself is unchanged. */
+async function noteReferenceHold(actorUserId:string,message:EdielMessageRow,error:unknown):Promise<void>{
+  if(!(error instanceof Z04DReferenceDecisionHold))return;
+  await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'error',
+    message:'Behandlingen är stoppad. Det sparade beslutet om fält 319 saknas eller hör inte till originalet. En handläggare måste granska meddelandet. Inget nytt svar skapas.',
+    payload:{productionReferenceDecision:'held',authorizesBusinessEffects:false}}).catch(()=>null);
 }
 
 /** KQ7, NY.44: a permission notice held for review is still answered in time when
@@ -1183,7 +1202,13 @@ export async function processInboundEdielMessage(params: {
   // freshly created first reply keeps the ordinary tenant/validation path.
   // Actor/source refusals propagate outside the technical diagnostic catch.
   if(retainedAcceptedTechnicalAcknowledgement
-    &&await readRetainedProdatDocumentHold({actorUserId,sourceMessage:message,syntax:selectedSyntax}))return message;
+    &&await readRetainedProdatDocumentHold({actorUserId,sourceMessage:message,syntax:selectedSyntax}).catch(async(error:unknown)=>{
+      await noteReferenceHold(actorUserId,message,error);throw error;
+    })){
+    // The first run may have stopped before its task about field 319 was saved.
+    if(isReceivedProduction(message)&&!inboundBusinessEffectsSuppressed(message))await ensureZ04DReferenceTask(message);
+    return message;
+  }
 
   if(protectedIntake) {
     await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
@@ -1261,6 +1286,7 @@ export async function processInboundEdielMessage(params: {
     originalMessage: message,
     resolvedCompanyId: tenantResolution.companyId,
   }).catch(async (error: unknown) => {
+    await noteReferenceHold(actorUserId,tenantResolvedMessage,error);
     // A Z04A/Z04D that could not be examined at all still gets its task. A
     // security refusal writes nothing. The failure itself is unchanged. A
     // task that cannot be created is reported on the message.

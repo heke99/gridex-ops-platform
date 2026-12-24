@@ -720,6 +720,8 @@
     "20270120180002_vh_history_publish_grant.sql": "53a12c844079ecc0a514d7d31442882c4f7842504747eb1e6aaa29af18b03b83",
     "20270120280000_customer_disconnection_response_day.sql": "4dfb37ce33deff39160b7e8d9561e21cf67a6c9f7c9dde2358524e35b2f8f95c",
     "20270120280001_customer_disconnection_silence.sql": "40ae3607d064496d6158947db78e5651d421b412c256b11545f8ccba8f43cedb",
+    "20270120330000_ediel_match_production_reference.sql": "bcb4a6df078de886b8acb1f1e885cf3830573bf0eb27d404b65c251829717c10",
+    "20270120335000_ediel_saved_production_reference.sql": "65d1451995973ed4260c47666a399795d3b35b146419d619acb7807fe4d92c23",
     "20270120340000_cancel_received_production.sql": "e81f8c8b81b46ded70937bbc564c8861f8328416e03a138bcc52f7fc522e2194",
     "20270120340001_supply_receipt_plan_kind.sql": "677f4a5e449e3347e56ff1915fb0d60f36805ffa03e608c030a7fab861b18d3c",
     "20270120390000_production_compensation.sql": "d8b7cab5a90ec2752e15d47e61edfe274b6ecc20b47a6b9fd5c6ae2384f01185",
