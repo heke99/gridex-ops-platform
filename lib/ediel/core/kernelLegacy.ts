@@ -63,6 +63,7 @@ export async function resolveCanonicalOutboundContext(params: {
   receiverEdielId?: string | null
   receiverSubAddress?: string | null
   applicationReference?: string | null
+  ackSourceQualification?: import('./ackSourceRulePackEvidence').SourceQualifiedOutboundAck
   ackProfile?: Pick<EdielAckRouteProfileSelection, 'family' | 'code'>
 }) {
   if (!params.environment) {
@@ -78,6 +79,7 @@ export async function resolveCanonicalOutboundContext(params: {
     receiverEdielId: params.receiverEdielId ?? null,
     applicationReference: params.applicationReference ?? null,
     ...(params.receiverSubAddress !== undefined ? {receiverSubAddress: params.receiverSubAddress} : {}),
+    ...(params.ackSourceQualification ? {ackSourceQualification:params.ackSourceQualification} : {}),
     ...(params.ackProfile !== undefined ? {ackProfile: params.ackProfile} : {}),
   })
 }

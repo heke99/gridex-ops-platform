@@ -8,7 +8,7 @@ export type SourceBoundAckRulePackEvidence=Readonly<{
 }>
 declare const outboundAckQualificationBrand: unique symbol
 export type SourceQualifiedOutboundAck=Readonly<{
- sourceMessage:EdielMessageRow;evidence:SourceBoundAckRulePackEvidence;[outboundAckQualificationBrand]:true
+ responseIdentityAt?:string;sourceMessage:EdielMessageRow;evidence:SourceBoundAckRulePackEvidence;[outboundAckQualificationBrand]:true
 }>
 const sourceOwnerReads=new WeakSet<object>()
 const qualifiedOutboundSources=new WeakMap<SourceQualifiedOutboundAck,{companyId:string;environment:string}>()
@@ -37,7 +37,8 @@ function qualifyOutboundSource(data:unknown,companyId:string,environment:string)
  if(result?.version!==1||!source||!uuid(source.id)||source.company_id!==companyId||source.environment!==environment||source.direction!=='inbound'||source.message_standard!=='edifact'||typeof source.raw_payload!=='string'||!source.raw_payload)throw new Error('ack_actual_original_unavailable')
  if(!pack||!uuid(pack.rulePackId)||!uuid(pack.messageProfileId)||typeof pack.profileKey!=='string'||!pack.profileKey||typeof pack.version!=='string'||!pack.version||typeof pack.sourceHash!=='string'||!/^[a-f0-9]{64}$/.test(pack.sourceHash)||!snapshot
   ||snapshot.profileKey!==pack.profileKey||snapshot.profileVersionId!==pack.messageProfileId||snapshot.version!==pack.version||snapshot.checksum!==pack.sourceHash)throw new Error('historical_rule_pack_basis_unavailable')
- const qualification=freezeJson({sourceMessage:structuredClone(source) as unknown as EdielMessageRow,evidence:structuredClone(pack) as SourceBoundAckRulePackEvidence}) as SourceQualifiedOutboundAck
+ const qualification=freezeJson({...(typeof result.responseIdentityAt==='string'?{responseIdentityAt:result.responseIdentityAt}:{}),
+   sourceMessage:structuredClone(source) as unknown as EdielMessageRow,evidence:structuredClone(pack) as SourceBoundAckRulePackEvidence}) as SourceQualifiedOutboundAck
  qualifiedOutboundSources.set(qualification,{companyId,environment});sourceOwnerReads.add(qualification)
  return qualification
 }
