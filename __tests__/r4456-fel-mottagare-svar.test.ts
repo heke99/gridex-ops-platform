@@ -768,12 +768,11 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
     await enable()
     await markSent()
     expect(await erase()).toBe(1)
-    const third = id(3)
+    const third = THIRD
     await io.db.exec('begin')
     try {
       // Gridex äger svaren på det tömda originalet. De två uppdragsbolagen har egna svar.
-      await seed(`insert into companies(id,name,status,is_active) values ('${third}','C','active',true);
-        insert into ediel_messages(id,company_id,direction,environment,message_family,message_code,related_message_id,immutable_payload_hash,rule_profile_version_id,rule_pack_checksum)
+      await seed(`insert into ediel_messages(id,company_id,direction,environment,message_family,message_code,related_message_id,immutable_payload_hash,rule_profile_version_id,rule_pack_checksum)
         select gen_random_uuid(),id,'outbound','production','APERAK','APERAK',gen_random_uuid(),repeat('a',64),gen_random_uuid(),'syntetisk'
         from companies where id in ('${OTHER}','${third}');
         insert into ediel_outbox(company_id,ediel_message_id,environment,message_family,lock_key,status)
