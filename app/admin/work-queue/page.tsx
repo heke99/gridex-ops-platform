@@ -1,3 +1,4 @@
+import { isUuid } from '@/lib/validation/uuid'
 import {
   ACTIVE_SUPPLY_END_TASK_STATUSES, SUPPLY_END_REVIEW_READ, SUPPLY_END_TASK_CONFIRMATION_COPY,
   SUPPLY_END_TASK_REVIEW_COPY, SUPPLY_END_TASK_TYPE, SUPPLY_END_TASK_UNVERIFIED_COPY,
@@ -716,6 +717,15 @@ export default async function AdminWorkQueuePage() {
     if (known || review?.qualifiedTaskIds.has(item.id)) return { ...item, ...SUPPLY_END_TASK_CONFIRMATION_COPY }
     return item
   })
+  // The summary and the fallback both point at a generic customer card.
+  // Keep the dedicated request, dispatch and supply-end decisions intact.
+  for (const item of reviewedItems) {
+    if (item.source !== 'Ärende' || !item.taskCompanyId || !isUuid(item.id)
+      || item.href !== '/admin/customers/'+item.customerId || exactSupplyEndTasks.has(item.id)
+      || review?.qualifiedTaskIds.has(item.id) || review?.unverifiedTaskIds.has(item.id)) continue
+    item.href = '/admin/operations/tasks?taskId='+item.id
+    item.actionLabel = 'Öppna uppgiften'
+  }
   const actionItems = consolidateActionItems(reviewedItems)
   const sortedItems = actionItems.sort((a, b) => {
     const byPriority = rankPriority(b.priority) - rankPriority(a.priority)

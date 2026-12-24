@@ -6,6 +6,7 @@ import UnresolvedPage from '@/app/admin/ediel/unresolved/page'
 import { getEdielAutomationDashboard } from '@/lib/ediel/operations/automationDashboard'
 
 const io = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>() }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', async () => {
   const { createClient } = await import('@supabase/supabase-js')
   return { supabaseService: createClient('http://127.0.0.1:1', 'synthetic-service-test', {

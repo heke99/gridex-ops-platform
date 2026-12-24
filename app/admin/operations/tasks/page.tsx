@@ -26,6 +26,9 @@ import { readCorrectedUnderlayExits } from '@/lib/billing/correctedInvoiceHolds'
 import { ACTOR_TEST_CASE_MESSAGES, ACTOR_TEST_CASE_SAVED, ACTOR_TEST_TASK_TYPE } from '@/lib/ediel/sla/actorTestWatch'
 import UnderlayCorrectionDecision from './UnderlayCorrectionDecision'
 import ActorTestCase from './ActorTestCase'
+import TaskGuide from './TaskGuide'
+import { operationTaskLabel } from '@/lib/operations/taskGuide'
+import { isUuid } from '@/lib/validation/uuid'
 import ProductionReceiptButton from './ProductionReceiptButton'
 import { waitingProduction } from '@/lib/ediel/production/productionReceipt'
 import type {
@@ -46,6 +49,7 @@ type TasksPageProps = {
  priority?: string
  q?: string
  decision?: string
+ taskId?: string
  actorTest?: string
  }>
 }
@@ -56,16 +60,8 @@ function taskTypeLabel(value: string): string {
    metering_point_missing: 'Mätpunkt saknas', meter_point_id_missing: 'Mätpunktsnummer saknas',
    grid_owner_missing: 'Nätägare saknas', grid_area_missing: 'Nätområde saknas', price_area_missing: 'Elområde saknas',
    current_supplier_missing: 'Nuvarande elhandlare saknas', move_in_date_missing: 'Inflyttningsdatum saknas',
-   ediel_response_risk: 'Hotad svarstid i Ediel',
-   ediel_actor_test_watch: 'Aktörstest inte godkänt',
-   billing_underlay_correction_review: 'Rättad mätuppgift för fakturaunderlag',
-   last_resort_urgent_review: 'Sistahandsleverans: skyndsam prövning', last_resort_request: 'Sistahandsleverans: begäran',
-   last_resort_takeover: 'Sistahandsleverans: övertagande', last_resort_information: 'Sistahandsleverans: information',
-   last_resort_contract_followup: 'Sistahandsleverans: avtalsuppmaning', last_resort_notice: 'Sistahandsleverans: mottagen anmälan',
-   waiting_new_business: 'Väntar på godkänt aktörstest',
-   ediel_supply_reception: 'Mottagen anvisning eller mottagning av el',
  }
- return labels[value] ?? 'Uppgift att följa upp'
+ return operationTaskLabel(value) ?? labels[value] ?? 'Uppgift att följa upp'
 }
 
 /** R-ALLM-X-063: vem uppgiften är tilldelad, svarsfristen och vägen till meddelandet. */
@@ -227,13 +223,17 @@ export default async function AdminOperationsTasksPage({
  const priority = (resolvedSearchParams.priority ?? 'all').trim()
  const query = (resolvedSearchParams.q ?? '').trim()
 
+ const taskId = resolvedSearchParams.taskId
+ if (taskId !== undefined && !isUuid(taskId)) throw new InvalidReadModelResponseError()
  const tasks = await listAllOperationTasks(supabase, {
+ taskId,
  status,
  priority,
  query,
  companyId,
  })
 
+ if (taskId && tasks.some(task => task.id !== taskId)) throw new InvalidReadModelResponseError()
  if (companyId && tasks.some(task => task.company_id !== companyId)) throw new InvalidReadModelResponseError()
 
  const reviewCandidates = tasks.flatMap(task =>
@@ -307,7 +307,7 @@ export default async function AdminOperationsTasksPage({
  const powersOfAttorney = (poaQuery.data ?? []) as PowerOfAttorneyRow[]
 
  const openTasks = tasks.filter((task) =>
- ['open', 'in_progress', 'blocked'].includes(task.status)
+ ['open', 'in_progress', 'blocked', 'action_required'].includes(task.status)
  )
  const ownResponseRisks = openTasks.filter((task) => task.task_type === 'ediel_response_risk' && task.assigned_to === context.userId)
  const blockedTasks = tasks.filter((task) => task.status === 'blocked')
@@ -511,6 +511,7 @@ export default async function AdminOperationsTasksPage({
  <div className="mt-1 whitespace-pre-line text-sm text-slate-700 ">
  {reviewCopy?.description ?? task.description ?? '—'}
  </div>
+ <TaskGuide task={task} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />
  <ResponseRiskNote task={task} userId={context.userId} />
  <ActorTestCase task={task} userId={context.userId} canClose={canWriteCommunication} />
 
@@ -699,6 +700,7 @@ export default async function AdminOperationsTasksPage({
  <div className="mt-2 whitespace-pre-line text-sm text-slate-700 ">
  {reviewCopy?.description ?? task.description ?? '—'}
  </div>
+ <TaskGuide task={task} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />
  <ResponseRiskNote task={task} userId={context.userId} />
  <ActorTestCase task={task} userId={context.userId} canClose={canWriteCommunication} />
  {tenantScope.isPlatformAdmin ? <details className="mt-2 text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Tekniska uppgifter</summary><p className="mt-1 break-all">Uppgift: {task.id} · Typ: {task.task_type} · Anläggning: {task.site_id} · Mätpunkt: {task.metering_point_id}</p></details> : null}

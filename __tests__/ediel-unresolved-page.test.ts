@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 const io = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), guard: vi.fn(), scope: vi.fn(), readError: false, outboxSample: null as unknown[] | null, outboxCountFails: false,
   alarmMail: { recipientEmail: 'larm@example.invalid', sendingCompanyId: 'x', withoutRecipient: 0, notDelivered: 0 } as Record<string, unknown> }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', async () => {
   const { createClient } = await import('@supabase/supabase-js')
   return { supabaseService: createClient('https://local-fixture.example.invalid', 'synthetic-key', {

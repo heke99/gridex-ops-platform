@@ -1216,6 +1216,7 @@ export async function listAllOperationTasks(
   options: {
     status?: string | null;
     priority?: string | null;
+    taskId?: string | null;
     query?: string | null;
     companyId?: string | null;
     limit?: number;
@@ -1226,6 +1227,7 @@ export async function listAllOperationTasks(
     .select("*")
     .order("created_at", { ascending: false });
 
+  if (options.taskId) taskQuery = taskQuery.eq("id", options.taskId);
   if (options.status && options.status !== "all") {
     taskQuery = taskQuery.eq("status", options.status);
   }

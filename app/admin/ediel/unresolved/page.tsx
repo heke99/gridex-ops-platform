@@ -1,4 +1,6 @@
 import Link from 'next/link'
+import ManualResponses from './ManualResponses'
+import { listManualResponses } from '@/lib/ediel/operations/manualResponses'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { isPlatformAdminContext, requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
@@ -30,6 +32,7 @@ function UnattributedNotices({ items }: { items: UnattributedNotice[] | null }) 
   return (
     <section id="original-utan-bolag" aria-labelledby="original-utan-bolag-rubrik" className="space-y-3 rounded-3xl border border-red-200 bg-red-50 p-5 text-red-950 shadow-sm">
       <h2 id="original-utan-bolag-rubrik" className="text-lg font-black">Original utan bolag med hotad svarstid</h2>
+      <p>Plattformsadministratören följer upp mejlet tills mottagaren har klarlagts.</p>
       {items === null ? <p role="alert">Original utan bolag kunde inte läsas.</p> : items.map((item) => (
         <article key={item.id} role="alert" className="rounded-2xl border border-red-200 bg-white p-4 text-sm">
           <p className="font-semibold">{text(item.reason)} {item.dueAt ? `Svaret ska vara sänt senast ${formatAdminDateTime(item.dueAt)}.` : 'Svarsfristen kunde inte räknas. Kontrollera mottagningstiden.'}</p>
@@ -47,11 +50,13 @@ function UnattributedCases({ cases }: { cases: { items: UnattributedCase[]; tota
   return (
     <section id="arenden-utan-bolag" aria-labelledby="arenden-utan-bolag-rubrik" className="space-y-3 rounded-3xl border border-amber-200 bg-amber-50 p-5 text-amber-950 shadow-sm">
       <h2 id="arenden-utan-bolag-rubrik" className="text-lg font-black">Ärenden utan bolag{cases ? ` (${cases.total})` : ''}</h2>
+      <p>Plattformsadministratören följer upp ärendet. Underrätta avsändaren direkt vid fel mottagare.</p>
       {cases && cases.total > cases.items.length ? <p className="text-sm">De {cases.items.length} senaste visas.</p> : null}
       {cases === null ? <p role="alert">Ärenden utan bolag kunde inte läsas.</p> : cases.items.map((item) => (
         <article key={item.id} className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-amber-200 bg-white p-4 text-sm">
           <div>
             <p className="font-semibold">{item.reason ?? 'Säker automatisk matchning saknas.'}</p>
+            {item.issueType === UNREADABLE_MAIL_ISSUE_TYPE || item.issueType === 'ediel_unmatched_ack' || item.issueType === WRONG_RECIPIENT_MAIL_KEPT_ISSUE_TYPE ? <p>Ingen särskild frist är registrerad för granskningen.</p> : null}
             <p className="mt-2 text-xs text-slate-500">{item.issueType} · Miljö: {text(item.environment)} · {dateText(item.createdAt)}</p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -72,7 +77,7 @@ function UnattributedCases({ cases }: { cases: { items: UnattributedCase[]; tota
 /** Ett oläsbart mejl och ett mejl som ligger kvar granskas på mejlets egen sida. Övriga ärenden öppnas på meddelandet. */
 function CaseLink({ issueType, mailId, messageId }: { issueType: unknown; mailId: unknown; messageId: unknown }) {
   const className = 'rounded-2xl bg-slate-950 px-4 py-2 text-sm font-bold text-white'
-  if ((issueType === UNREADABLE_MAIL_ISSUE_TYPE || issueType === WRONG_RECIPIENT_MAIL_KEPT_ISSUE_TYPE) && typeof mailId === 'string' && mailId) return <Link className={className} href={`/admin/inbound-mail/${mailId}`}>Öppna mejlet</Link>
+  if ((issueType === UNREADABLE_MAIL_ISSUE_TYPE || issueType === WRONG_RECIPIENT_MAIL_KEPT_ISSUE_TYPE || issueType === 'ediel_unmatched_ack') && typeof mailId === 'string' && mailId) return <Link className={className} href={`/admin/inbound-mail/${mailId}`}>Öppna mejlet</Link>
   return typeof messageId === 'string' && messageId ? <Link className={className} href={`/admin/ediel/messages/${messageId}`}>Öppna meddelande</Link> : null
 }
 
@@ -111,6 +116,9 @@ export default async function EdielUnresolvedPage({ searchParams }: { searchPara
     listUnattributedNotices().catch(() => null), listUnattributedCases().catch(() => null), listHeldPackagingContrls().catch(() => null), readAlarmMailStatus().catch(() => null)])
   const isPlatformAdmin = isPlatformAdminContext(context)
   const companyScope = await getOperationalCompanyScope(context.userId)
+  const selected = isPlatformAdmin && context.companyId && context.companyId === companyScope.companyId ? context.companyId : null
+  const responsePage = typeof query?.responses === 'string' && /^[1-9]\d{0,6}$/.test(query.responses) ? Number(query.responses) : 1
+  const responses = selected ? await listManualResponses(selected,responsePage).catch(() => null) : null
   const dashboard = await getEdielAutomationDashboard({ companyId: companyScope.companyId, limit: 100 })
 
   // Utan valt bolag innehåller listan även raderna i avsnitten ovanför. Visa varje ärende en gång.
@@ -161,6 +169,7 @@ export default async function EdielUnresolvedPage({ searchParams }: { searchPara
         ) : null}
         <UnattributedNotices items={notices} />
         <UnattributedCases cases={cases} />
+        {selected ? <ManualResponses items={responses} companyId={selected} /> : <p>Välj ett bolag för att granska stoppade svar.</p>}
         <HeldPackaging items={held} feedback={heldPackagingFeedback(typeof query?.message === 'string' ? query.message : null)} ok={query?.status === 'ok'} />
 
         <section className="space-y-4">

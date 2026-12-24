@@ -268,3 +268,12 @@ it('never reaches the private task review after page denial or for another selec
   expect(await render()).not.toContain(reviewTitle)
   expect(privateCalls()).toEqual([])
 })
+
+it('links an edition review to that exact task in both work queue sources', async () => {
+  io.tasks = [{ ...task(TASK), task_type:'ediel_prodat_edition_expired',title:'Kontrollera utgåvan' }]
+  io.reviewedTasks.clear()
+  for (const summary of [[],io.tasks.map(central)]) {
+    io.summary = summary
+    expect(await render()).toContain('/admin/operations/tasks?taskId='+TASK)
+  }
+})
