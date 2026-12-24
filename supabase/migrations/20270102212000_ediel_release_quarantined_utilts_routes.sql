@@ -33,7 +33,7 @@ $new$);
 END $migration$;
 
 -- Rutter som skapas ur registret får inte felet igen: ingen PRODAT-referens, ingen påhittad referens och ingen subadress.
--- En stängd rutt öppnas inte av att den skapas på nytt. Kräver 20261228500000. Testmiljön och PRODAT är oförändrade.
+-- En stängd rutt öppnas inte av att den skapas på nytt. Kräver 20270102203000. Testmiljön och PRODAT är oförändrade.
 DO $migration$
 DECLARE
  target constant regprocedure:='public.gridex_materialize_company_operational_routes(uuid,text,text,uuid,uuid,text,boolean)'::regprocedure;

@@ -37,7 +37,7 @@ async function certify(kind: string, id: number, fresh = false) {
   [uid(id), uid(1), uid(3), fresh, JSON.stringify({ edielScopedReadiness: { scope, dependencyHash, tests } }), kind])
 }
 
-const ended = readFileSync('supabase/migrations/20261228800000_ediel_ended_route_certificate_uses_other_valid.sql', 'utf8')
+const ended = readFileSync('supabase/migrations/20270102205000_ediel_ended_route_certificate_uses_other_valid.sql', 'utf8')
 
 beforeAll(async () => {
   const schema = readFileSync('supabase/schema.sql', 'utf8')
@@ -154,7 +154,7 @@ beforeAll(async () => {
   } else {
     await db.exec(readFileSync('supabase/migrations/20261219000600_ediel_agt_change_boundary.sql', 'utf8'))
   }
-  const certificates = readFileSync('supabase/migrations/20261228300000_ediel_recipient_certificate_expired_and_directory_searches.sql', 'utf8')
+  const certificates = readFileSync('supabase/migrations/20270102201000_ediel_recipient_certificate_expired_and_directory_searches.sql', 'utf8')
   const start = certificates.indexOf('CREATE TABLE gridex_certificate_trust.recipient_revocations'), selection = certificates.indexOf('CREATE FUNCTION gridex_certificate_trust.recipient_certificates_v1(')
   // The stored lists that the revocation check reads, empty here.
   const captureSql = readFileSync('supabase/schema.sql', 'utf8'), trustPart = (pattern: string) => new RegExp(pattern).exec(captureSql)![0]

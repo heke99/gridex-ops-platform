@@ -1,6 +1,6 @@
 // r4456: SV.03, TR.11, TR.12, TR.14, NY.55
-// Fyra av certifikatens migreringar har lägre nummer än 20261228600000, som körs i drift före dem. I en ren omspelning körs de
-// i nummerordning. Slutläget ska bli detsamma. Båda ordningarna körs i PGlite från schemat före hela kedjan.
+// Certifikatens migreringar har nummer efter allt som redan körs i drift, så att en ren omspelning och drift kör dem i samma ordning.
+// Tre äldre migreringar gick ut i en annan ordning än nummerordningen. Slutläget ska ändå bli detsamma. Båda körs i PGlite.
 import { readdirSync, readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, expect, it } from 'vitest'
@@ -10,7 +10,7 @@ import { prepareServiceRole } from './helpers/pgliteServiceClient'
 const BEFORE_THE_CHAIN = '2b32d0b18'
 /** De här hade redan körts i drift när certifikatens migreringar kom. */
 const ALREADY_RUN = ['20261226200000', '20261226300000', '20261226400000', '20261226410000', '20261226500000', '20261226600000', '20261226900000', '20261227600000', '20261227900000', '20261228200000', '20261228600000']
-const LATER = ['20261226700000', '20261226800000', '20261227100000', '20261228100000', '20261228300000', '20261228400000', '20261228500000', '20261228700000', '20261228800000', '20261228900000', '20261228950000']
+const LATER = ['20261226700000', '20261226800000', '20261227100000', '20270102200000', '20270102201000', '20270102202000', '20270102203000', '20270102204000', '20270102205000', '20270102210000', '20270102211000']
 const ORDERS = { omspelning: [...ALREADY_RUN, ...LATER].sort(), drift: [...ALREADY_RUN, ...LATER] }
 const files = readdirSync('supabase/migrations')
 const databases = {} as Record<keyof typeof ORDERS, PGlite>
@@ -45,11 +45,10 @@ const STATE = {
   utlosare: `select pg_get_triggerdef(t.oid) as body, t.tgenabled from pg_trigger t where not t.tgisinternal order by 1`,
   regler: `select schemaname, tablename, policyname, permissive, roles::text, cmd, qual, with_check from pg_policies order by 1,2,3`,
 }
-it('de fyra migreringarna körs före 20261228600000 i en omspelning och efter i drift', () => {
-  const at = (name: keyof typeof ORDERS, number: string) => ORDERS[name].indexOf(number)
-  for (const number of ['20261228100000', '20261228300000', '20261228400000', '20261228500000']) {
-    expect(at('omspelning', number)).toBeLessThan(at('omspelning', '20261228600000')); expect(at('drift', number)).toBeGreaterThan(at('drift', '20261228600000'))
-  }
+it('certifikatens migreringar körs sist och i samma ordning i omspelning och drift', () => {
+  const certificate = LATER.filter(number => number.startsWith('202701022'))
+  expect(certificate).toHaveLength(8)
+  for (const order of Object.values(ORDERS)) expect(order.slice(-8)).toEqual(certificate)
 })
 it.each(Object.entries(STATE))('båda ordningarna ger samma %s', async (_name, sql) => {
   const replayed = (await databases.omspelning.query(sql)).rows

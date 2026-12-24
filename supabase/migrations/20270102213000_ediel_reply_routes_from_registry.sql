@@ -251,11 +251,18 @@ END $$;
 REVOKE ALL ON FUNCTION public.ediel_reply_route_overview_v1(uuid,uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ediel_reply_route_overview_v1(uuid,uuid) TO service_role;
 
--- Ett ärende utan kund får också komma härifrån. Övriga villkor är oförändrade.
+-- Ett ärende utan kund får också komma härifrån. Villkoret byggs på det som redan gäller, så att inget annat ärende faller bort.
 DO $migration$
+DECLARE
+ v_known constant text := $t$(NOT ((metadata ->> 'source'::text) IS DISTINCT FROM 'ediel_withdrawal_watch'::text))$t$;
+ v_rule text;
 BEGIN
- EXECUTE format($sql$ALTER TABLE public.customer_operation_tasks DROP CONSTRAINT customer_operation_tasks_customer_id_state_check,
-  ADD CONSTRAINT customer_operation_tasks_customer_id_state_check %s$sql$,$check$CHECK (((customer_id IS NOT NULL) OR ((company_id IS NOT NULL) AND ((starts_with(task_type, 'route_'::text) AND (NOT ((metadata ->> 'source'::text) IS DISTINCT FROM 'routeDecisionEngine'::text))) OR ((task_type = 'ediel_response_risk'::text) AND ((metadata ->> 'edielMessageId'::text) IS NOT NULL) AND ((NOT ((metadata ->> 'source'::text) IS DISTINCT FROM 'ediel_ack_deadline'::text)) OR (NOT ((metadata ->> 'source'::text) IS DISTINCT FROM 'ediel_withdrawal_watch'::text)) OR (NOT ((metadata ->> 'source'::text) IS DISTINCT FROM 'ediel_reply_route'::text)))) OR ((task_type = 'last_resort_notice'::text) AND (NOT ((metadata ->> 'createdBy'::text) IS DISTINCT FROM 'last_resort_supply'::text)) AND ((metadata ->> 'lastResortMessageId'::text) IS NOT NULL) AND (NOT ((metadata ->> 'lastResortTaskKey'::text) IS DISTINCT FROM ('notice:'::text || (metadata ->> 'lastResortMessageId'::text))))))) OR ((company_id IS NOT NULL) AND (task_type = 'ediel_supply_reception'::text) AND (NOT ((metadata ->> 'createdBy'::text) IS DISTINCT FROM 'ediel_supply_reception'::text)) AND ((metadata ->> 'lastResortMessageId'::text) IS NOT NULL) AND (NOT ((metadata ->> 'lastResortTaskKey'::text) IS DISTINCT FROM ('notice:'::text || (metadata ->> 'lastResortMessageId'::text)))))))$check$);
+ SELECT pg_get_expr(c.conbin,c.conrelid) INTO STRICT v_rule FROM pg_constraint c
+  WHERE c.conrelid='public.customer_operation_tasks'::regclass AND c.conname='customer_operation_tasks_customer_id_state_check';
+ IF position('ediel_reply_route' IN v_rule)>0 OR (length(v_rule)-length(replace(v_rule,v_known,'')))/length(v_known)<>1 THEN
+  RAISE EXCEPTION 'ediel_reply_route_case_rule_unexpected' USING ERRCODE='55000'; END IF;
+ EXECUTE format('ALTER TABLE public.customer_operation_tasks DROP CONSTRAINT customer_operation_tasks_customer_id_state_check, ADD CONSTRAINT customer_operation_tasks_customer_id_state_check CHECK (%s)',
+  replace(v_rule,v_known,v_known||replace(' OR '||v_known,'ediel_withdrawal_watch','ediel_reply_route')));
 END $migration$;
 
 -- Ett bolag i drift har fått ett meddelande från en motpart som det inte kan svara. Handläggaren får ett ärende direkt.

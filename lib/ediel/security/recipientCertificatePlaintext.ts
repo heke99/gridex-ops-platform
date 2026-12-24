@@ -22,7 +22,7 @@ const HOLDING_STATUSES = ['revoked', 'suspended', 'inactive', 'invalid', 'pendin
 /** Any receiver certificate (own tenant or platform-shared) for this Ediel id that has not ended counts as
  * present, in any environment. A revoked or switched-off one never counts as ended. An unknown end date counts as not ended, and so does a route certificate that is
  * not an ended receiver certificate of this receiver. The same selection decides in the database
- * (gridex_certificate_trust.recipient_certificates_v1, 20261228300000). */
+ * (gridex_certificate_trust.recipient_certificates_v1, 20270102201000). */
 export async function recipientCertificatePresent(input: RecipientCertificateScope): Promise<boolean> {
   return ['present', 'revoked'].includes(await recipientCertificateState(input))
 }

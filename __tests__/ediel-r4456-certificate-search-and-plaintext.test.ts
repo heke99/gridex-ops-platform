@@ -26,7 +26,7 @@ import { recipientCertificatePresent, recipientPlaintextDecision } from '@/lib/e
 import type { EdielMessageRow } from '@/lib/ediel/types'
 
 const migration = (name: string) => readFileSync(`supabase/migrations/${name}`, 'utf8')
-const SUBJECT = '20261228300000_ediel_recipient_certificate_expired_and_directory_searches.sql'
+const SUBJECT = '20270102201000_ediel_recipient_certificate_expired_and_directory_searches.sql'
 const uid = (n: number) => `52000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = uid(1), B = uid(2), actor = uid(3), outsider = uid(4), message = uid(5), route = uid(6), RECEIVER = '22222', EMAIL = 'receiver@example.invalid'
 const TRUST = ['20260930163734_ediel_versioned_certificate_trust_authority_v1.sql', '20261208810000_ediel_trust_four_eyes_and_crl_snapshots.sql',
@@ -130,7 +130,7 @@ beforeAll(async () => {
   await db.exec('REVOKE ALL ON ALL FUNCTIONS IN SCHEMA gridex_certificate_trust FROM PUBLIC')
   for (const name of ['20261006205324_ediel_production_all_family_smime.sql', '20261208580000_ediel_ack_plaintext_tls_stage.sql',
     '20261208830000_ediel_prodat_plaintext_without_recipient_certificate_stage.sql', SUBJECT]) await db.exec(migration(name))
-  const ended = migration('20261228800000_ediel_ended_route_certificate_uses_other_valid.sql')
+  const ended = migration('20270102205000_ediel_ended_route_certificate_uses_other_valid.sql')
   await db.exec(ended.slice(ended.indexOf('CREATE FUNCTION'), ended.indexOf('DO $migration$')))
 }, 180_000)
 afterAll(async () => { await db?.close(); if (dir) rmSync(dir, { recursive: true, force: true }) })

@@ -8,7 +8,7 @@ BEGIN
  IF NOT EXISTS(SELECT FROM pg_proc p WHERE p.oid=to_regprocedure('public.gridex_ops_alarm_mail_queue_v1()')
    AND strpos(p.prosrc,'gridex_certificate_trust.crl_alarms_v1')>0 AND strpos(p.prosrc,'gridex_ops_alarm_mail_queue_base_v1')>0)
   OR to_regprocedure('public.gridex_certificate_affected_companies_v1(uuid)') IS NULL THEN
-  RAISE EXCEPTION 'ediel_certificate_alarms_require_20261228100000_and_20261228400000' USING ERRCODE='55000';
+  RAISE EXCEPTION 'ediel_certificate_alarms_require_20270102200000_and_20270102202000' USING ERRCODE='55000';
  END IF;
 END $$;
 

@@ -27,7 +27,7 @@ import { applyForwardMigration } from './helpers/forwardMigration'
 import { A, B, createAlarmMailDatabase, DRIFT, id, OLDER_ALARMS, seed as seedDatabase } from './helpers/alarmMailDatabase'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
-const MIGRATION = '20261228100000_ediel_crl_overdue_alarm', HOUR = 3_600_000
+const MIGRATION = '20270102200000_ediel_crl_overdue_alarm', HOUR = 3_600_000
 const seed = (sql: string) => seedDatabase(io.db, sql)
 const rows = async <T,>(sql: string) => (await io.db.query<T>(sql)).rows
 const tick = async () => {
@@ -207,7 +207,7 @@ describe('SV.03 larm när ingen ny spärrlista finns', () => {
 
 describe('SV.03 när larmen för certifikat ligger ovanpå', () => {
   it('spärrlistans larm mejlas fortfarande bara en gång', async () => {
-    for (const file of ['20261228400000_ediel_certificate_affected_companies', '20261228950000_ediel_certificate_alarms']) await applyForwardMigration(io.db, file)
+    for (const file of ['20270102202000_ediel_certificate_affected_companies', '20270102211000_ediel_certificate_alarms']) await applyForwardMigration(io.db, file)
     await edition(A, { fetched: [{ ca: 'one', next: ago(2) }] })
     await tick(); await tick()
     expect(mails()).toHaveLength(1)

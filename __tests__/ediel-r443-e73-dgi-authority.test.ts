@@ -352,7 +352,7 @@ $$;`
   await installReadiness()
   await installSendGate()
   await db.exec(sql('20261216000722_ediel_e73_transport_expiry'))
-  await db.exec(sql('20261228700000_ediel_e73_dgi_any_valid_recipient_certificate'))
+  await db.exec(sql('20270102204000_ediel_e73_dgi_any_valid_recipient_certificate'))
 },60000)
 afterAll(async()=>{await db.close()})
 
@@ -448,7 +448,7 @@ describe('E73 med DGI-fullmakt när ruttens certifikat har gått ut',()=>{
       await expect(attempt(async()=>{await second();await db.exec(change)})).rejects.toThrow(denied)
   })
   it('migreringen vägrar en annan förbild och ger ingen rätt att köra funktionen',async()=>{
-    await expect(db.exec(sql('20261228700000_ediel_e73_dgi_any_valid_recipient_certificate'))).rejects.toThrow('ediel_e73_dgi_prerequisite_changed')
+    await expect(db.exec(sql('20270102204000_ediel_e73_dgi_any_valid_recipient_certificate'))).rejects.toThrow('ediel_e73_dgi_prerequisite_changed')
     const {rows}=await db.query("SELECT r FROM unnest(ARRAY['anon','authenticated','service_role']) r WHERE has_function_privilege(r,'gridex_utilts_binding.dgi_e73_authorized_v1(public.ediel_messages,uuid)','EXECUTE')")
     expect(rows).toEqual([])
   })

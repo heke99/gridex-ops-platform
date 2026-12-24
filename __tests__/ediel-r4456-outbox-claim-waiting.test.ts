@@ -11,7 +11,7 @@ const A = id(1), B = id(2), waiting = id(100)
 let db: PGlite
 // Schemat före ändringen, så att provet gäller även när en senare fångst innehåller den.
 const BEFORE = '2b32d0b18'
-const migrate = () => db.exec(readFileSync('supabase/migrations/20261228900000_ediel_outbox_claim_skips_waiting_items.sql', 'utf8'))
+const migrate = () => db.exec(readFileSync('supabase/migrations/20270102210000_ediel_outbox_claim_skips_waiting_items.sql', 'utf8'))
 const seed = (sql: string) => db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin;`)
 const item = (n: number, company: string, priority: number, family: string) => `insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,rule_profile_version_id,rule_pack_checksum) values('${id(n + 1000)}','${company}','production','outbound','edifact','${family}','${family === 'PRODAT' ? 'Z03' : family}','queued','synthetic','${id(7)}','synthetic');
   insert into ediel_outbox(id,company_id,ediel_message_id,status,priority,lock_key,message_family,environment) values('${id(n)}','${company}','${id(n + 1000)}','queued',${priority},'k${n}','${family}','production');`

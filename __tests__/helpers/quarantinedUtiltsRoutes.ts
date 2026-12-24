@@ -13,11 +13,11 @@ export const CERTIFICATE: Record<string, string> = { [GRIDEX]: uid(731), [CLIENT
 export async function applyRouteMigrations(db: PGlite) {
   const { rows: [{ encrypted }] } = await db.query<{ encrypted: boolean }>(`select prosrc like '%required_encrypted%' as encrypted from pg_proc
     where oid='public.gridex_materialize_company_operational_routes(uuid,text,text,uuid,uuid,text,boolean)'::regprocedure`)
-  if (!encrypted) await db.exec(readFileSync('supabase/migrations/20261228500000_ediel_utilts_routes_encrypted_in_production.sql', 'utf8'))
+  if (!encrypted) await db.exec(readFileSync('supabase/migrations/20270102203000_ediel_utilts_routes_encrypted_in_production.sql', 'utf8'))
   const { rows: [{ released }] } = await db.query<{ released: boolean }>(`select to_regprocedure('public.ediel_release_utilts_route_v1(uuid,uuid,uuid,integer,uuid,text)') is not null as released`)
-  if (!released) await db.exec(readFileSync('supabase/migrations/20261231890000_ediel_release_quarantined_utilts_routes.sql', 'utf8'))
+  if (!released) await db.exec(readFileSync('supabase/migrations/20270102212000_ediel_release_quarantined_utilts_routes.sql', 'utf8'))
   const { rows: [{ replies }] } = await db.query<{ replies: boolean }>(`select to_regprocedure('public.ediel_prepare_reply_routes_v1(uuid,uuid,text,text,integer,integer)') is not null as replies`)
-  if (!replies) await db.exec(readFileSync('supabase/migrations/20261231891000_ediel_reply_routes_from_registry.sql', 'utf8'))
+  if (!replies) await db.exec(readFileSync('supabase/migrations/20270102213000_ediel_reply_routes_from_registry.sql', 'utf8'))
 }
 
 /** Registret pekar på källans rad. Efter en ändring av rutten i registret måste källan skrivas om, som vid en ny inläsning. */

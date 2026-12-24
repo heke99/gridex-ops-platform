@@ -8,7 +8,7 @@ import { certificateMessageScopeBlocker, certificateSubaddressScopeBlocker } fro
 
 type Row = Record<string, unknown>
 const schema = readFileSync('supabase/schema.sql', 'utf8')
-const migration = readFileSync('supabase/migrations/20261228500000_ediel_utilts_routes_encrypted_in_production.sql', 'utf8')
+const migration = readFileSync('supabase/migrations/20270102203000_ediel_utilts_routes_encrypted_in_production.sql', 'utf8')
 const correction = migration.slice(migration.indexOf('UPDATE public.ediel_route_profiles p'))
 const uid = (n: number) => `53000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = uid(1), B = uid(2), owner = uid(3), party = uid(4), settings = uid(5)

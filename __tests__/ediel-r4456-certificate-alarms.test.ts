@@ -45,7 +45,7 @@ const held = (n: number, error: string, values: { family?: string; status?: stri
   insert into ediel_outbox(id,company_id,ediel_message_id,status,lock_key,environment,last_error,created_at,queued_at) values('${id(n + 1)}','${values.company ?? A}','${id(n)}','${values.status ?? 'blocked'}','k${n}','production','${error}',now()-interval '${values.minutes ?? 1} minutes',now()-interval '${values.minutes ?? 1} minutes')`)
 
 beforeAll(async () => {
-  io.db = await createAlarmMailDatabase(['20261228100000_ediel_crl_overdue_alarm', '20261228400000_ediel_certificate_affected_companies', '20261228950000_ediel_certificate_alarms'])
+  io.db = await createAlarmMailDatabase(['20270102200000_ediel_crl_overdue_alarm', '20270102202000_ediel_certificate_affected_companies', '20270102211000_ediel_certificate_alarms'])
   await seed(`insert into tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value) select c,'production',gen_random_uuid(),'EdielId',v from (values('${A}'::uuid,'11111'),('${B}'::uuid,'22222'),('${C}'::uuid,'33333')) x(c,v)`)
 }, 300_000)
 afterAll(() => io.db?.close())
@@ -246,7 +246,7 @@ describe('TR.12, TR.14 och TR.15 larm för meddelanden som hålls', () => {
   })
   it('det som redan var stoppat när larmet infördes mejlas inte, men larmar om det köas om och stoppas igen', async () => {
     await held(200, 'receiver_certificate_missing', { minutes: 400_000 }); await own(100, -1)
-    const file = readFileSync('supabase/migrations/20261228950000_ediel_certificate_alarms.sql', 'utf8')
+    const file = readFileSync('supabase/migrations/20270102211000_ediel_certificate_alarms.sql', 'utf8')
     await io.db.exec(file.slice(file.indexOf('INSERT INTO public.ops_alarm_mails'), file.indexOf('RESET lock_timeout')))
     expect(await kinds()).toEqual(['certificate_expired'])
     await seed('update ediel_outbox set queued_at=now()')
@@ -273,7 +273,7 @@ describe('kön', () => {
   })
   it('migreringen stannar när spärrlistans larm saknas', async () => {
     await io.db.exec('begin; drop function public.gridex_ops_alarm_mail_queue_v1()')
-    await expect(io.db.exec(readFileSync('supabase/migrations/20261228950000_ediel_certificate_alarms.sql', 'utf8'))).rejects.toThrow('ediel_certificate_alarms_require')
+    await expect(io.db.exec(readFileSync('supabase/migrations/20270102211000_ediel_certificate_alarms.sql', 'utf8'))).rejects.toThrow('ediel_certificate_alarms_require')
     await io.db.exec('rollback')
   })
 })

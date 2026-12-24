@@ -49,7 +49,7 @@ beforeAll(async () => {
   }
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
-  await applyForwardMigration(io.db, '20261228400000_ediel_certificate_affected_companies')
+  await applyForwardMigration(io.db, '20270102202000_ediel_certificate_affected_companies')
 }, 180_000)
 afterAll(async () => { await io.db?.close(); if (dir) rmSync(dir, { recursive: true, force: true }) })
 beforeEach(async () => {

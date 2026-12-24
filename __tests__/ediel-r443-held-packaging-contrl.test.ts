@@ -193,7 +193,7 @@ describe('PROV.A14 från hållen plan till exakt en köad CONTRL', () => {
 
   it('använder en kvittensrutt skapad ur registret när ingen annan finns, med registrets adress', async () => {
     const REGISTRY = id(60), NET = id(61), OWN_ROUTE = id(62), OWN_PROFILE = id(63), address = 'utilts@motpart.example'
-    await applyForwardMigration(io.db, '20261231891000_ediel_reply_routes_from_registry')
+    await applyForwardMigration(io.db, '20270102213000_ediel_reply_routes_from_registry')
     await seed(`update ediel_route_profiles set is_enabled=false where id='${PROFILE}';
       insert into platform_actor_routes(id,actor_id,environment,message_family,status,is_verified,auto_send_allowed,communication_type,communication_address,party_id,interchange_party_id,registry_market)
         values ('${REGISTRY}','${NET}','production','UTILTS','active',true,true,'smtp','${address}','${SENDER}','${SENDER}','EL');

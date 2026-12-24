@@ -1,6 +1,6 @@
 -- r4456 TR.14: ett utgånget certifikat på rutten stoppar inte längre PRODAT och UTILTS i produktion när
 -- mottagaren har ett annat giltigt. Databasen avgör bara om sändningen får fortsätta. Vilka certifikat som
--- används avgörs vid krypteringen, som också läser spärrlistan. Kräver 20261228300000.
+-- används avgörs vid krypteringen, som också läser spärrlistan. Kräver 20270102201000.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 

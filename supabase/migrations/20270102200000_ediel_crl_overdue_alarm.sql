@@ -7,8 +7,12 @@ SET lock_timeout='5s';
 DO $$
 BEGIN
  IF to_regprocedure('public.gridex_ops_alarm_mail_queue_base_v1()') IS NULL THEN
-  IF NOT EXISTS(SELECT FROM pg_proc p WHERE p.oid=to_regprocedure('public.gridex_ops_alarm_mail_queue_v1()')
-    AND strpos(p.prosrc,'gridex_termination_notice_alarms_v1')>0 AND strpos(p.prosrc,'gridex_ops_alarm_mail_queue_sources_v1')>0) THEN
+  -- 20270102100000 lägger ett eget lager överst. Då ska lagret under ha uppsägningslarmen.
+  IF NOT EXISTS(SELECT FROM pg_proc p WHERE p.oid=coalesce(to_regprocedure('public.gridex_ops_alarm_mail_queue_before_actor_test_v1()'),to_regprocedure('public.gridex_ops_alarm_mail_queue_v1()'))
+    AND strpos(p.prosrc,'gridex_termination_notice_alarms_v1')>0 AND strpos(p.prosrc,'gridex_ops_alarm_mail_queue_sources_v1')>0)
+   OR to_regprocedure('public.gridex_ops_alarm_mail_queue_before_actor_test_v1()') IS NOT NULL AND NOT EXISTS(SELECT FROM pg_proc p
+    WHERE p.oid=to_regprocedure('public.gridex_ops_alarm_mail_queue_v1()') AND strpos(p.prosrc,'gridex_ops_alarm_mail_queue_before_actor_test_v1')>0
+     AND strpos(p.prosrc,'gridex_actor_test_alarms_v1')>0) THEN
    RAISE EXCEPTION 'ediel_crl_overdue_alarm_requires_20261227100000' USING ERRCODE='55000',
     HINT='Kör 20261227100000_supplier_termination_same_day.sql först. Annars kan larm för uppsägningar försvinna ur kön.';
   END IF;
