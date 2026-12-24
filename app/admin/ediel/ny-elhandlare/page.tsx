@@ -26,7 +26,7 @@ export default async function NyElhandlarePage({searchParams}:{searchParams:Prom
   const env = params.environment==='production' ? 'production' : 'test'
   const companies = await db.from('companies').select('id,name').order('name').limit(1000)
   return <main className="mx-auto max-w-4xl space-y-6 p-5">
-    <AdminHeader title="Anslut elhandlare" subtitle="Spara arbetet och fortsätt senare. Endast en superadministratör kan godkänna drift."/>
+    <AdminHeader workspaceMode="platform" title="Anslut elhandlare" subtitle="Spara arbetet och fortsätt senare. Endast en superadministratör kan godkänna drift."/>
     <Link className="underline" href="/admin/ediel/anslutningsstatus">Visa uppdrag och teststatus</Link>
     <form method="get" className="flex flex-wrap items-end gap-3">
       <label>Bolag <select required name="company" defaultValue={company??''} className={input}>
@@ -40,6 +40,7 @@ export default async function NyElhandlarePage({searchParams}:{searchParams:Prom
       <summary>Inställning för hela plattformen · {env==='production'?'produktion':'test'}</summary>
       <form className="flex flex-wrap gap-3 p-3" action={saveAgentSetting}>
         <input type="hidden" name="environment" value={env}/>
+        {company && <input type="hidden" name="company_id" value={company}/>}
         <label>Ombudets verifierade Ediel-id <input name="ediel_id" className={input} required/></label>
         <button className={input}>Spara för alla bolag i miljön</button>
       </form>
@@ -132,9 +133,10 @@ async function Guide({company,env,userId,superAdmin,params}:{superAdmin:boolean;
         <button disabled={!supplier?.data} className={button} name="intent" value="prepare">Registrera avstängt</button></div>
       </form>}
     </>},
-    ...own ? [] : [{title:'Uppdrag och bevis',owner:'Gridex handläggare',done:agreementGaps?.length===0,
+    ...own ? [] : [{title:'Uppdrag och bevis',owner:'Gridex handläggare',done:!!r?.is_enabled && represented && agreementGaps?.length===0,
       body:<>
         {profile.data && !represented && <Transfer company={company} env={env}/>}
+        {represented && !r?.is_enabled && agreementGaps?.length===0 && <p>Uppdraget är avstängt. Kontrollera balansansvaret och låt en superadministratör aktivera uppdraget.</p>}
         {agreementGaps?.map((gap:string)=><p key={gap}>{gap}</p>)}
         <Link className="underline" href={'/admin/ediel/ombud?company='+company}>Kontrollera avtal och bevis eller avsluta uppdrag</Link>
       </>}],
@@ -180,7 +182,7 @@ async function Guide({company,env,userId,superAdmin,params}:{superAdmin:boolean;
     {params.error==='areas' ? <p role="alert">Ange minst ett nätområde. Kontrollera koderna och försök igen.</p> : params.error && <p role="alert">Kunde inte spara alla uppgifter. Kontrollera bolagets verifierade aktör, roller och startdag.</p>}
     {params.status==='created' && <p role="status">Rutterna är förberedda. Fortsätt med aktörstestet.</p>}
     {(params.status==='failed' || params.status==='blocked') && <p role="alert">Rutterna kunde inte förberedas. Kontrollera uppdrag, roller, adresser och startdag.</p>}
-    {params.saved && <p role="status">Utkastet är sparat.</p>}
+    {params.saved && <p role="status">{params.step==='Balansansvar'?'Nätområdena är sparade.':'Utkastet är sparat.'}</p>}
     {params.prepared && <p role="status">Bolaget är registrerat och avstängt.</p>}
     <nav aria-label="Steg" className="flex flex-wrap gap-3">{steps.map((s,i)=><Link key={s.title} className={selected===s?button:input} aria-current={selected===s?'step':undefined} href={url+'&step='+encodeURIComponent(s.title)}>{i+1}. {s.title}{s.done?' ✓':''}</Link>)}</nav>
     <section className="space-y-4 rounded border p-5"><h2 className="text-xl font-semibold">{selected.title}</h2><p>{selected.owner} · {selected.done?'Uppgifter finns':'Återstår'}</p>{selected.body}</section>
