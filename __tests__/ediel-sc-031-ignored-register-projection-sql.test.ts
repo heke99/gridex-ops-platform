@@ -7,6 +7,7 @@ import {afterAll,beforeAll,describe,expect,it} from 'vitest'
 import {PGlite} from '@electric-sql/pglite'
 import {readFileSync} from 'node:fs'
 import {createHash} from 'node:crypto'
+import {wireProjectionBeforeDirection} from './helpers/productionDirectionMigration'
 
 const target='gridex_prodat_object_batch.require_wire_projection_v1(text,jsonb,jsonb,text,uuid)'
 const predecessor='6d5e21a429db0d8d1a0e07a08bf391f0ae643118b20ac19d2059490feaf2f500'
@@ -111,7 +112,9 @@ beforeAll(async()=>{
  IF j IS NULL THEN RAISE EXCEPTION 'declared_canonical_owner_output_missing';END IF;RETURN j;END$$;`)
  const schema=readFileSync(process.env.EDIEL_SC031_SCHEMA_FILE??new URL('../supabase/schema.sql',import.meta.url),'utf8')
  for(const name of ['gridex_received_sources.wire_tokens_bounded_v1','gridex_received_sources.closure_wire_tokens_v2','gridex_prodat_object_batch.raw_segments_v1'])await db.exec(actual(schema,name).definition)
- const captured=actual(schema,'gridex_prodat_object_batch.require_wire_projection_v1')
+ // 20261229000000 changes this function later; this test starts before it.
+ const capturedNow=actual(schema,'gridex_prodat_object_batch.require_wire_projection_v1').definition
+ const captured=actual(wireProjectionBeforeDirection(capturedNow),'gridex_prodat_object_batch.require_wire_projection_v1')
  expect([predecessor,successor]).toContain(hash(captured.body))
  // A future ordinary capture contains the postimage. Reconstruct ONLY the
  // authenticated predecessor for RED control; behaviour assertions use SQL.

@@ -103,6 +103,7 @@ async function renderEditor() {
   return section!
 }
 
+const productionReads = ['/rest/v1/rpc/ediel_read_production_settings_v1', '/rest/v1/rpc/ediel_read_compensation_settings_v1']
 function reviewForm() {
   const form = new FormData()
   form.set('company_id', companyId)
@@ -118,6 +119,8 @@ beforeEach(() => {
   fixture.fetch.mockReset().mockImplementation(async (target, init) => {
     const url = new URL(String(target))
     expect(url.origin).toBe('http://127.0.0.1:1')
+    // PB.02: the page also reads the production settings, which this test does not concern.
+    if (productionReads.includes(url.pathname)) return Response.json({ message: 'not available in this test' }, { status: 400 })
     if (init?.method === 'POST') {
       expect(url.pathname).toBe('/rest/v1/rpc/gridex_review_company_legal_profile')
       expect(JSON.parse(String(init.body))).toEqual({ p_company_id: companyId, p_actor_user_id: actorId })
@@ -149,7 +152,7 @@ it('allows the existing guarded review when a complete profile has no review evi
   expect(editor).toContain(reviewButton)
   await expect(reviewCompanyLegalProfileAction(reviewForm())).rejects.toThrow(`/admin/companies/${companyId}?success=`)
   expect(fixture.actionGuard).toHaveBeenCalledOnce()
-  expect(fixture.fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
+  expect(fixture.fetch.mock.calls.filter(([target, init]) => init?.method === 'POST' && !productionReads.includes(new URL(String(target)).pathname))).toHaveLength(1)
   expect(fixture.revalidate).toHaveBeenCalledWith(`/admin/companies/${companyId}`)
 })
 

@@ -2,6 +2,7 @@
 
 import { headers } from 'next/headers'
 import { redirect, unstable_rethrow } from 'next/navigation'
+import { PRODUCTION_OFFERS_CLOSED } from '@/lib/production/offerGate'
 import { finalizeOnlineContractSignature, loadOnlineSignatureReceipt, onlineSignatureFailureCode } from '@/lib/customer-contracts/onlineSigning'
 
 function firstForwardedIp(value: string | null): string | null {
@@ -43,11 +44,12 @@ export async function signContractAction(formData: FormData) {
       () => ({ read: false as const, value: null }),
     )
     if (!receipt.value?.signed_at) {
+      const code = onlineSignatureFailureCode(error)
       console.error('[contract-signing] finalize_failed', {
-        code: onlineSignatureFailureCode(error),
+        code,
         receiptRead: receipt.read,
       })
-      redirect(`/sign/contract/${token}?error=${receipt.read ? 'not_signed' : 'outcome_unknown'}`)
+      redirect(`/sign/contract/${token}?error=${!receipt.read ? 'outcome_unknown' : code === PRODUCTION_OFFERS_CLOSED ? 'offer_closed' : 'not_signed'}`)
     }
   }
 

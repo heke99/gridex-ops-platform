@@ -4,6 +4,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { GridOwnerDataRequestRow } from '@/lib/cis/types'
 import type { SupplierSwitchRequestRow } from '@/lib/operations/types'
+import { pointsWithOwnId } from '@/lib/ediel/prodat/productDirection'
 
 function stringOrNull(value: unknown): string | null {
   if (typeof value !== 'string') return null
@@ -50,7 +51,7 @@ export async function matchMeteringPointIdByIdentifier(params: {
 
   const { data, error } = await supabaseService
     .from('metering_points')
-    .select('id,company_id,meter_point_id,metering_point_id,ediel_reference')
+    .select('id,company_id,meter_point_id,metering_point_id,site_facility_id,ediel_reference,product_direction,measurement_type')
     .eq('company_id', params.companyId)
     .or(
       identifiers
@@ -63,8 +64,9 @@ export async function matchMeteringPointIdByIdentifier(params: {
     .limit(5)
 
   if (error) throw error
-  if (params.requireUnique && data?.length !== 1) return null
-  return (data?.[0] as { id: string } | undefined)?.id ?? null
+  const points = pointsWithOwnId((data ?? []) as Array<{ id: string }>, identifiers)
+  if (params.requireUnique && points.length !== 1) return null
+  return points[0]?.id ?? null
 }
 
 export async function matchMeteringPointForEdielMessage(

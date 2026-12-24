@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 
-const captured = (JSON.parse(readFileSync('scripts/supabase-types-manifest.json', 'utf8')) as { latest_migration: string }).latest_migration
+const { latest_migration: captured, sha256 } = JSON.parse(readFileSync('scripts/supabase-types-manifest.json', 'utf8')) as { latest_migration: string; sha256: string }
 
 /** Satserna på yttersta nivån, utan att dela inuti strängar, kommentarer eller $-citat. */
 export function topLevelStatements(sql: string): string[] {
@@ -25,6 +25,10 @@ export function topLevelStatements(sql: string): string[] {
 }
 
 export function isCaptured(file: string): boolean {
+  // Samling 8 togs före produktionsgrenen trots att den har högre migreringsnummer.
+  // Undantaget gäller bara det kvittot och de sju filer som tillkommer här.
+  if (sha256 === '018e2573b487778f9c6509b51c76c057089f6008b1dd1e9859b40645f406e6e3' &&
+    /^20261229[0145678]00000_/.test(file)) return false
   return file.slice(0, 14) <= captured.slice(0, 14)
 }
 

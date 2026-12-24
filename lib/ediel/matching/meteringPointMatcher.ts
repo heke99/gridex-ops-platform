@@ -3,6 +3,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import type { EdielMatchCandidate, EdielMatchInput } from '@/lib/ediel/matching/matchingTypes'
 import { cleanMatchText, confidenceFromScore, upperMatchText } from '@/lib/ediel/matching/matchingTypes'
 import { postgrestEq, postgrestEqAny } from '@/lib/ediel/matching/postgrestFilter'
+import { pointsWithOwnId } from '@/lib/ediel/prodat/productDirection'
 
 function normalizeDigits(value: string | null): string | null {
   if (!value) return null
@@ -36,7 +37,7 @@ export async function matchMeteringPointForAutomation(input: EdielMatchInput): P
 
   let query = supabaseService
     .from('metering_points')
-    .select('id, company_id, customer_id, site_id, grid_owner_id, meter_point_id, metering_point_id, normalized_metering_point_id, site_facility_id, ediel_reference, status')
+    .select('id, company_id, customer_id, site_id, grid_owner_id, meter_point_id, metering_point_id, normalized_metering_point_id, site_facility_id, ediel_reference, product_direction, measurement_type, status')
     .eq('company_id', companyId)
     .limit(20)
 
@@ -52,7 +53,8 @@ export async function matchMeteringPointForAutomation(input: EdielMatchInput): P
   const { data, error } = await query
   if (error) throw error
 
-  return ((data ?? []) as Array<Record<string, unknown>>).map((row) => {
+  const points = pointsWithOwnId((data ?? []) as Array<Record<string, unknown>>, [...values, ...normalizedValues])
+  return points.map((row) => {
     const directId = values.some((value) => [row.meter_point_id, row.metering_point_id, row.site_facility_id, row.ediel_reference].map(cleanMatchText).includes(value))
     const normalizedId = normalizedValues.some((value) => cleanMatchText(row.normalized_metering_point_id) === value)
     const score = directId ? 170 : normalizedId ? 150 : 90

@@ -33,6 +33,7 @@ import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
 import { buildIntakePriceSnapshot } from '@/lib/customers/intakePriceSnapshot'
 import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
+import { PRODUCTION_OFFERS_CLOSED_MESSAGE, productionOffersOpen } from '@/lib/production/offerGate'
 
 export async function uploadCustomerIntakeDocuments(params: {
   companyId: string;
@@ -793,6 +794,18 @@ export async function createCustomerGraph(
   if (params.contractOfferId && !offer) {
     throw new Error("Det valda avtalet finns inte för bolaget. Välj avtal igen.");
   }
+  // Production is a facility of its own, so an offer never crosses over. The partner API refuses the same mix.
+  const offerDirection = offer ? offer.energy_direction ?? "consumption" : null;
+  // The point of a "mixed" site is saved as consumption, so a production offer needs a site of its own type.
+  if (offerDirection && (offerDirection === "production") !== (params.siteType === "production")) {
+    throw new Error("Anläggningens typ stämmer inte med det valda avtalet. Välj ett avtal för samma typ av el.");
+  }
+  // Without an offer the facility type is the only thing that tells the direction.
+  const productionContract = Boolean(params.contractOfferId || params.contractTypeOverride)
+    && (offer?.energy_direction === "production" || params.siteType === "production");
+  if (productionContract && !(await productionOffersOpen(params.companyId))) {
+    throw new Error(PRODUCTION_OFFERS_CLOSED_MESSAGE);
+  }
   if (params.contractOfferId || params.contractTypeOverride) {
     const pricingErrors = validateContractPricing({
       contractType: params.contractTypeOverride ?? offer?.contract_type ?? "variable_hourly",
@@ -981,6 +994,7 @@ export async function createCustomerGraph(
     contract: hasContract
       ? {
           contract_offer_id: offer?.id ?? null,
+          ...(productionContract ? { energy_direction: "production" } : {}),
           source_type: params.contractOfferId && !params.overrideReason ? "catalog" : "manual_override",
           price_snapshot: deferManualPdfReceipt ? intakePriceSnapshot?.snapshot_json : undefined,
           status: contractStatus,

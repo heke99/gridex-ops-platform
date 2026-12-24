@@ -33,20 +33,15 @@ function point(overrides: Row = {}): Row {
   return { id: pointId, company_id: companyId, customer_id: customerId, ediel_metering_point_id: 'SYNTHETIC-POINT', product_direction: 'consumption', ...overrides }
 }
 
-function period(n: number, overrides: Row = {}): Row {
-  return { id: id(n), company_id: companyId, customer_id: customerId, metering_point_id: id(16), status: 'active',
-    start_date: '2026-09-01', end_date: null, ...overrides }
-}
-
 type Read = { table: string; method: string; filters: URLSearchParams }
-type Fixture = { contracts?: Row[]; points?: Row[]; periods?: Row[]; cap?: number; omitCount?: boolean; fail?: (read: Read) => boolean }
+type Fixture = { contracts?: Row[]; points?: Row[]; cap?: number; omitCount?: boolean; fail?: (read: Read) => boolean }
 
 function database(data: Fixture = {}) {
   const requests: Read[] = []
   const tables: Record<string, Row[]> = {
     customer_contracts: data.contracts ?? [contract()],
     metering_points: data.points ?? [point()],
-    customer_supply_periods: data.periods ?? [],
+    customer_supply_periods: [],
     tenant_bilateral_agreements: [agreement],
   }
   const client = createClient('https://regulated-selector.example.invalid', 'synthetic-key', {
@@ -139,17 +134,18 @@ it('counts only native matching signed versions and checks scoped continuation b
   expect((await render(contractId)).html).toContain(ambiguous)
 })
 
-it('loads linked consumption periods for the selected production customer through the company-bound meter relation', async () => {
-  const periods = [period(30), period(31), period(32, { metering_point_id: id(38) }), period(33, { company_id: foreignCompany }),
-    period(34, { customer_id: id(40) }), period(35, { status: 'cancelled' })]
-  const reads = database({ points: [point({ product_direction: 'production' }), point({ id: id(16), ediel_metering_point_id: 'OWN-CONSUMPTION' }),
-    point({ id: id(38), customer_id: id(40), ediel_metering_point_id: 'WRONG-CUSTOMER' })], periods, cap: 1 })
-  const result = await render(contractId)
-  expect(result.choices).toContain(`value="${contractId}"`)
-  expect(result.workspace?.consumption.map(option => option.id)).toEqual([id(30), id(31)])
-  const linked = reads.filter(r => r.table === 'customer_supply_periods')
-  expect(linked).toHaveLength(3)
-  expect(linked.every(r => r.filters.get('customer_id') === `eq.${customerId}` && r.filters.get('point.product_direction') === 'eq.consumption')).toBe(true)
+// NY.59: a received Z04D is its own ground, so no agreement, contract or linked period is archived for it.
+it('offers no production facility or production agreement, because a received Z04D needs no archived ground', async () => {
+  const reads = database({ points: [point({ product_direction: 'production' })] })
+  const production = await render(contractId)
+  expect(production.choices).not.toContain(`value="${contractId}"`)
+  expect(production.workspace).toMatchObject({ choices: [], agreements: [] })
+  expect(production.html).toContain('registreras när nätägarens Z04D tas emot')
+
+  const consumption = database()
+  expect((await render(contractId)).workspace?.agreements).toEqual([expect.objectContaining({ capability_code: 'PRODAT:Z04:A' })])
+  expect(consumption.filter(r => r.table === 'tenant_bilateral_agreements').map(r => r.filters.get('capability_code'))).toEqual(['eq.PRODAT:Z04:A'])
+  expect([...reads, ...consumption].filter(r => r.table === 'customer_supply_periods')).toEqual([])
 })
 
 it('keeps artifact access and offers no foreign matches after changing company', async () => {
