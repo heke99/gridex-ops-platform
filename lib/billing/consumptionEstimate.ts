@@ -343,7 +343,8 @@ export async function estimateMissingConsumption(input: {
   const historyById = new Map([...lastYearHistory, ...recentHistory].map(row => [row.id, row]));
   // Only final values form a reference; earlier estimates must not feed new ones.
   const history = [...historyById.values()].filter(
-    (row) => row.status !== "quarantined" && normalizedEstimateKind(row) === null,
+    (row) => row.status !== "quarantined" && normalizedEstimateKind(row) === null &&
+      !(row.source_type === "ediel_utilts" && row.quality_status === "46"),
   );
 
   const point = (pointResult.data ?? null) as {
