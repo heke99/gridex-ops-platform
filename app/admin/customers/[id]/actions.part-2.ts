@@ -717,6 +717,7 @@ export async function startAutomaticOnboardingAction(
       siteId,
       meteringPointId,
       actorUserId: guard.userId,
+      requestedByHandler: true,
     });
 
     // Cron fortsätter idempotent om den omedelbara körningen inte hinner slutföra steget.

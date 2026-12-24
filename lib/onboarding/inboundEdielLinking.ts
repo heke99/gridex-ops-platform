@@ -1,6 +1,7 @@
 import { applyPermissionMarketSource, type PermissionMarketTransitionResult } from '@/lib/ediel/permissions/permissionMarketTransition'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
+import { isRejectedZ01Request } from '@/lib/onboarding/rejectedZ01'
 import { createEdielMessageEvent } from '@/lib/ediel/db'
 import { parseProdatMessage } from '@/lib/ediel/prodat/parser'
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -207,6 +208,23 @@ export async function applyInboundProdatZ02ToCustomerInfoRequest(params: {
   }
 
   const eventActorId = persistenceActorId
+  // F02: nätföretaget har redan avvisat begäran. Databasen håller svaret och öppnar ett ärende, och
+  // kundärendet behåller sin status. Hinner avvisningen först senare stoppar jobbets spärr svaret.
+  if (isRejectedZ01Request(request)) {
+    const { data, error } = await supabaseService.rpc('gridex_hold_z02_after_refusal_v1', {
+      p_company_id: companyId, p_request_id: request.id, p_message_id: params.message.id, p_actor_user_id: persistenceActorId,
+    })
+    if (error) throw error
+    const held = readJson(data)
+    if (held.code === 'z02_original_refused') {
+      if (held.created === true) await createEdielMessageEvent({
+        actorUserId: eventActorId, edielMessageId: params.message.id, eventType: 'manual_note', eventStatus: 'warning',
+        message: `${stringOrNull(held.reason) ?? ''} ${stringOrNull(held.nextStep) ?? ''}`.trim(),
+        payload: { customerInfoRequestId: request.id, reasonCode: held.code },
+      })
+      return { applied: false, targetId: String(request.id), reason: held.code }
+    }
+  }
   const z02Payload = prodatPayloadSnapshot(params.message)
   const linkedCustomerId = String(request.customer_id ?? '') || String(params.message.customer_id ?? '')
   const linkedSiteId = String(request.site_id ?? '') || String(params.message.site_id ?? '')

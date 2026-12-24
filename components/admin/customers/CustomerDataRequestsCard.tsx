@@ -1,3 +1,4 @@
+import Link from "next/link";
 import {
   createCustomerDataRequestPackageAction,
   registerCurrentSupplierResponseAction,
@@ -18,6 +19,7 @@ import {
   type CustomerCardSnapshot,
 } from "@/lib/customers/customerCardSnapshot";
 import { customerBlockerStatusLabel } from "@/lib/customer-operations/blockers";
+import { newInfoRequestHref } from "@/lib/onboarding/newInfoRequestHref";
 
 function formatDateTime(value: string | null | undefined): string {
   if (!value) return "—";
@@ -516,6 +518,11 @@ export default function CustomerDataRequestsCard({
                         {isPlatformAdmin && blockerCode ? <div className="mt-1 font-mono">Blockerarkod: {blockerCode}</div> : null}
                         {issueType ? <div className="mt-1">Typ: {issueType}</div> : null}
                         {nextAction ? <div className="mt-1">Nästa åtgärd: {nextAction}</div> : null}
+                        {request.request_type === "z01_customer_masterdata" && request.status === "negative_aperak" ? (
+                          <Link href={newInfoRequestHref(request)} className="mt-2 inline-block font-semibold underline">
+                            Skapa ny begäran
+                          </Link>
+                        ) : null}
                       </div>
                     ) : null}
                   </article>
