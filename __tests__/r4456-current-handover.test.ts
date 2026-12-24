@@ -1,10 +1,10 @@
 // r4456: NY.58
-import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { CLIENT_A as A, CLIENT_B as B, GRIDEX, OUTSIDER, REGISTRAR, createNewBusinessDatabase, message, refusal, seed, uid } from './helpers/newBusinessGateDatabase'
 import { addProductionConstraints } from './helpers/r443ProductionForm'
 import { loadRetentionCatalogs } from './helpers/registeredSupplyBasisFixture'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 let db: PGlite
 beforeAll(async () => {
@@ -14,7 +14,7 @@ beforeAll(async () => {
   await db.exec(addProductionConstraints(false))
   await db.exec('set check_function_bodies = on')
   for (const migration of ['20270110000000_agent_mandate','20270110001000_agent_notice','20270110003000_agent_handover_task','20270110004000_current_handover']) {
-    await db.exec(readFileSync('supabase/migrations/' + migration + '.sql','utf8'))
+    await applyForwardMigration(db, migration)
   }
   await db.exec('alter table tenant_counterparty_relations add column if not exists agent_notice_on date')
   await seed(db, [A,B,GRIDEX].map((company,i) => `

@@ -1,10 +1,10 @@
 // r4456: B.Q20
-import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { A, B, call, createRegisteredSupplyDatabase, must, type Tenant } from './helpers/registeredSupplyBasisFixture'
 import { GRIDEX, seed, uid } from './helpers/newBusinessGateDatabase'
 import { callRpc } from './helpers/ruleReviewDb'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 let db: PGlite
 let mandate: string
@@ -45,7 +45,7 @@ beforeAll(async()=>{
       scope_description,document_reference,valid_from,recorded_by)
       values ('${existing}','${B.company}','test','${B.customer}','${B.point}',array['end'],'Provuppdrag','B','2026-01-01','${B.registrar}');
   `)
-  await db.exec(readFileSync('supabase/migrations/20270110100000_producer_handlers.sql','utf8'))
+  await applyForwardMigration(db, '20270110100000_producer_handlers')
 },300000)
 beforeEach(async()=>{ await db.exec('begin'); mandate=(await register(A)).id })
 afterEach(async()=>{ await db.exec('rollback') })

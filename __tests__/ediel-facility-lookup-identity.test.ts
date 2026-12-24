@@ -85,11 +85,11 @@ describe('facility lookup uses the shared source-owned customer identity',()=>{
   it.each(['facility','masterdata'] as const)('preserves both own 35-character name components and all own address positions through %s Z01',async kind=>{
     const name=['A'.repeat(35),'B'.repeat(35)]
     state.customer={personal_number:'198112189876',full_name:name.join(' ')}
-    state.customerLifeEvent={effectiveVersionCount:1,endUserMasterdata:{name,street:['End User Street','','Box 12'],postCode:'00123',city:'End User City',country:'FI'}}
+    state.customerLifeEvent={effectiveVersionCount:1,endUserMasterdata:{name,street:['End User Street','Box 12','c/o End Holder'],postCode:'00123',city:'End User City',country:'FI'}}
     if(kind==='facility')await buildFacilityLookupZ01Draft(input)
     else await buildCustomerMasterdataZ01Draft(masterdataInput)
     const ud=(state.envelope?.segments as string[]).find(segment=>segment.startsWith('NAD+UD'))
-    expect(ud).toBe(`NAD+UD+198112189876:SE2:260++${name.join(':')}+End User Street::Box 12+End User City++00123+FI`)
+    expect(ud).toBe(`NAD+UD+198112189876:SE2:260++${name.join(':')}+End User Street:Box 12:c/o End Holder+End User City++00123+FI`)
     expect(ud).not.toContain('Installation')
     expect(getCustomerExportContext).toHaveBeenCalledWith(expect.objectContaining({companyId:'COMPANY',actorUserId:'ACTOR'}))
   })

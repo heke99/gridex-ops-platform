@@ -181,6 +181,27 @@ mustContain(
 );
 
 const reviewedServiceClientFiles = new Set([
+  // Reviewed 2026-12-24 (R44.5.6, agent onboarding and last resort):
+  //  - kontaktprofil, ny-elhandlare: every page and action starts with requirePlatformAdminAccess or
+  //    requirePlatformAdminActionAccess. customer.tsx and areas.tsx are rendered only by those pages
+  //    and read the one chosen company. Writes go through RPCs that get the signed-in actor.
+  //  - ombud/evidence.tsx and publication.tsx are rendered only by the ombud page, after its platform guard.
+  //  - anslutningsstatus: communication.read, and a non-platform reader needs an active membership in
+  //    the company of the session. The service reads only cover the companies that passed.
+  //  - last-resort: requireAdminActionAccess or requireAdminPageAccess with the last resort permissions.
+  //    The company comes from the session, and the RPCs check the actor again.
+  "app/admin/ediel/anslutningsstatus/page.tsx",
+  "app/admin/ediel/kontaktprofil/actions.ts",
+  "app/admin/ediel/kontaktprofil/customer.tsx",
+  "app/admin/ediel/kontaktprofil/page.tsx",
+  "app/admin/ediel/last-resort/actions.ts",
+  "app/admin/ediel/last-resort/areas/roles.tsx",
+  "app/admin/ediel/ny-elhandlare/actions.ts",
+  "app/admin/ediel/ny-elhandlare/area-actions.ts",
+  "app/admin/ediel/ny-elhandlare/areas.tsx",
+  "app/admin/ediel/ny-elhandlare/transfer-action.ts",
+  "app/admin/ediel/ombud/evidence.tsx",
+  "app/admin/ediel/ombud/publication.tsx",
   // Reviewed 2026-12-22 (R44.3): energy-sharing/s-mode-actions. Activation evidence requires
   //    requirePlatformAdminActionAccess, every other action requireAdminActionAccess with the
   //    energy sharing permission. The company comes from the session (requireOperationalCompanyId)

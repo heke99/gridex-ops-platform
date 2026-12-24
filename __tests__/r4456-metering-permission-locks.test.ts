@@ -1,8 +1,8 @@
 // r4456: NY.42. Synthetic companies and accepted transaction scopes. No transport.
-import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 const id = (n:number) => `d2170000-0000-4000-8000-${String(n).padStart(12,'0')}`
 const point = '735999000000000001', product = '8716867000030'
@@ -61,10 +61,10 @@ beforeAll(async()=>{
   }
   await db.exec(`insert into metering_points(id,company_id,customer_id,metering_point_id,site_id,customer_site_id)
      select metering_point_id,company_id,customer_id,'${point}',customer_id,customer_id from metering_values; set session_replication_role=origin`)
-  await db.exec(readFileSync('supabase/migrations/20270120170000_metering_permission_locks.sql','utf8'))
-  await db.exec(readFileSync('supabase/migrations/20270120170001_metering_locked_reads.sql','utf8'))
-  await db.exec(readFileSync('supabase/migrations/20270120170003_metering_list_indexes.sql','utf8'))
-  await db.exec(readFileSync('supabase/migrations/20270120180003_metering_list_permissions.sql','utf8'))
+  await applyForwardMigration(db, '20270120170000_metering_permission_locks')
+  await applyForwardMigration(db, '20270120170001_metering_locked_reads')
+  await applyForwardMigration(db, '20270120170003_metering_list_indexes')
+  await applyForwardMigration(db, '20270120180003_metering_list_permissions')
 },180_000)
 afterAll(async()=>{ await db?.close() })
 // Run the actual lock triggers on synthetic graph changes, without invoking transport.

@@ -1,9 +1,9 @@
 // r4456: NY.53
-import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { A, B, approvedBrp, call, createRegisteredSupplyDatabase, GRID, OTHER_GRID, must, registerBrp, reviewBrp, stockholmDay } from './helpers/registeredSupplyBasisFixture'
 import { GRIDEX, GRIDEX_ACTOR, PLATFORM_ADMIN, uid } from './helpers/newBusinessGateDatabase'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 let db: PGlite
 const scope = (company = A.company, relation = uid(61)) => ({ p_company_id: company, p_relation_id: relation })
@@ -17,7 +17,7 @@ beforeAll(async () => {
   db = await createRegisteredSupplyDatabase()
   await db.exec('set check_function_bodies = on')
   for (const migration of ['20270110000000_agent_mandate','20270110001000_agent_notice','20270110002000_agent_evidence']) {
-    await db.exec(readFileSync('supabase/migrations/' + migration + '.sql','utf8'))
+    await applyForwardMigration(db, migration)
   }
   await db.exec(`set session_replication_role = replica;
     insert into auth.users(id) values ('${PLATFORM_ADMIN}');

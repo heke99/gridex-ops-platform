@@ -1,17 +1,17 @@
 // r4456: NY.58
-import { readFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
 import {
   CLIENT_A as A, CLIENT_B as B, GRIDEX, REGISTRAR, createNewBusinessDatabase, refusal, uid,
 } from './helpers/newBusinessGateDatabase'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 let db: PGlite
 beforeAll(async () => {
   db = await createNewBusinessDatabase()
   await db.exec("SET check_function_bodies = on; SET timezone = 'America/New_York'")
   for (const migration of ['20270110000000_agent_mandate','20270110001000_agent_notice']) {
-    await db.exec(readFileSync('supabase/migrations/' + migration + '.sql','utf8'))
+    await applyForwardMigration(db, migration)
   }
 }, 180000)
 beforeEach(async () => {

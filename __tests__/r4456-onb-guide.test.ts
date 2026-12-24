@@ -1,8 +1,8 @@
 // r4456: NY.53, NY.58
-import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
 import { createNewBusinessDatabase, CLIENT_A, CLIENT_B, GRIDEX, REGISTRAR, seed, uid } from './helpers/newBusinessGateDatabase'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 let db: PGlite
 const companies = [GRIDEX, CLIENT_A, CLIENT_B]
@@ -11,7 +11,7 @@ beforeAll(async () => {
   db = await createNewBusinessDatabase()
   await db.exec('set check_function_bodies=on')
   for (const migration of ['20270110000000_agent_mandate','20270110020000_supplier_guide']) {
-    await db.exec(readFileSync('supabase/migrations/'+migration+'.sql','utf8'))
+    await applyForwardMigration(db, migration)
   }
   for (const [i,c] of companies.entries()) {
     await seed(db,`

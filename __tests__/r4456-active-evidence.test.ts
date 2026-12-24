@@ -1,15 +1,15 @@
 // r4456: NY.53
-import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { CLIENT_A as A, CLIENT_B as B, GRIDEX, GRIDEX_ACTOR, PLATFORM_ADMIN, createNewBusinessDatabase, refusal, seed, uid } from './helpers/newBusinessGateDatabase'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 let db: PGlite
 beforeAll(async () => {
   db = await createNewBusinessDatabase()
   await db.exec('set check_function_bodies=on')
   for (const migration of ['20270110000000_agent_mandate','20270110001000_agent_notice','20270110002000_agent_evidence','20270110005000_lock_active_evidence']) {
-    await db.exec(readFileSync('supabase/migrations/'+migration+'.sql','utf8'))
+    await applyForwardMigration(db, migration)
   }
   await seed(db,`
     insert into platform_market_actors(id,name,status,match_status) values ('${GRIDEX_ACTOR}','Ombud','active','verified');

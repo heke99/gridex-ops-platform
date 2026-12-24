@@ -1,15 +1,15 @@
 // r4456: NY.18
-import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 const id = (n: number) => '17000000-0000-4000-8000-' + String(n).padStart(12, '0')
 const company = id(1), old = id(2), next = id(3)
 let db: PGlite
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
-  await db.exec(readFileSync('supabase/migrations/20270110170000_permission_move.sql','utf8'))
+  await applyForwardMigration(db, '20270110170000_permission_move')
   await db.exec(`begin; set local session_replication_role=replica;
     insert into gridex_service_permission.request_timing_receipts
       (company_id,assignment_id,scope_basis_version,permission_id,scope,proof,request_day)

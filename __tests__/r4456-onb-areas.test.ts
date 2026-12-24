@@ -1,9 +1,9 @@
 // r4456: NY.53, PB.03, NY.63
-import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { A, B, BRP, OTHER_BRP, approvedBrp, call, createRegisteredSupplyDatabase, GRID, OTHER_GRID, must, registerBrp, reviewBrp } from './helpers/registeredSupplyBasisFixture'
 import { GRIDEX, GRIDEX_ACTOR, PLATFORM_ADMIN, uid } from './helpers/newBusinessGateDatabase'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 let db: PGlite
 const own = { ...A, company: GRIDEX, registrar: uid(91), reviewer: uid(92) }
@@ -18,8 +18,8 @@ const save = (company:string,codes:string[],actor=PLATFORM_ADMIN) => call(db,'se
 beforeAll(async () => {
   db = await createRegisteredSupplyDatabase()
   await db.exec('set check_function_bodies = on')
-  await db.exec(readFileSync('supabase/migrations/20270110040000_expected_areas.sql','utf8'))
-  await db.exec(readFileSync('supabase/migrations/20270110041000_supplier_audit.sql','utf8'))
+  await applyForwardMigration(db, '20270110040000_expected_areas')
+  await applyForwardMigration(db, '20270110041000_supplier_audit')
   await db.exec(`set session_replication_role = replica;
     insert into auth.users(id,email_confirmed_at) values ('${PLATFORM_ADMIN}',now()),('${own.registrar}',now()),('${own.reviewer}',now());
     insert into user_profiles(id,user_status) values ('${PLATFORM_ADMIN}','active'),('${own.registrar}','active'),('${own.reviewer}','active');

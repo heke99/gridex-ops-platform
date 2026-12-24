@@ -1,8 +1,8 @@
 // r4456: NY.42
-import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 const id = (n:number) => `d217b000-0000-4000-8000-${String(n).padStart(12,'0')}`
 const owner = id(11), handler = id(20), admin = id(21), peer = id(22)
@@ -44,7 +44,7 @@ beforeAll(async()=>{
   }
   await fixture(`insert into admin_users(user_id,role) values('${admin}','super_admin')`)
   await db.exec('commit')
-  await db.exec(readFileSync('supabase/migrations/20270120170100_metering_archive_access.sql','utf8'))
+  await applyForwardMigration(db, '20270120170100_metering_archive_access')
 },180_000)
 afterAll(async()=>{ await db?.close() })
 beforeEach(async()=>{ await db.exec('begin') })

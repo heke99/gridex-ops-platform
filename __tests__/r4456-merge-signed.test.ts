@@ -1,16 +1,16 @@
 // r4456: R19, F12
-import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { A, B, createRegisteredSupplyDatabase } from './helpers/registeredSupplyBasisFixture'
 import { GRIDEX, refusal, seed, uid } from './helpers/newBusinessGateDatabase'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 let db: PGlite
 const primary = uid(80), own = uid(81), draft = uid(82)
 beforeAll(async()=>{
   db = await createRegisteredSupplyDatabase()
   await db.exec('set check_function_bodies=on')
-  await db.exec(readFileSync('supabase/migrations/20270110110000_merge_signed.sql','utf8'))
+  await applyForwardMigration(db, '20270110110000_merge_signed')
   await seed(db,`
     insert into companies(id,name,status,is_active) values ('${GRIDEX}','Egen handel','active',true);
     insert into customers(id,company_id,customer_type,full_name,customer_number,status) values

@@ -1,9 +1,9 @@
 // r4456: NY.53, NY.58, NY.63, PB.03
-import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { A, B, BRP, OTHER_BRP, approvedBrp, call, createRegisteredSupplyDatabase, GRID, must } from './helpers/registeredSupplyBasisFixture'
 import { GRIDEX, GRIDEX_ACTOR, REGISTRAR, refusal, seed, uid } from './helpers/newBusinessGateDatabase'
 import { addProductionConstraints } from './helpers/r443ProductionForm'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 it('ansluter två bolag och egen handel med varsin balansansvarig och avslutar bara det första uppdraget', async () => {
   // Bara lokal PGlite. Fixturens testprofiler behålls och tre nya profiler skapas i den andra miljön.
@@ -18,7 +18,7 @@ it('ansluter två bolag och egen handel med varsin balansansvarig och avslutar b
       '20270110003000_agent_handover_task','20270110004000_current_handover','20270110005000_lock_active_evidence',
       '20270110006000_publication_deadline','20270110010000_agent_handover','20270110020000_supplier_guide',
       '20270110031000_supplier_agent_setting','20270110032000_agent_transfer','20270110040000_expected_areas','20270110041000_supplier_audit',
-    ]) await db.exec(readFileSync('supabase/migrations/'+migration+'.sql','utf8'))
+    ]) await applyForwardMigration(db, migration)
 
     await seed(db,`
       insert into auth.users(id,email_confirmed_at) values ('${REGISTRAR}',now()),('${own.registrar}',now()),('${own.reviewer}',now());

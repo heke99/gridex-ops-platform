@@ -159,7 +159,7 @@ it('läser den styrkta fördelningen i en skrivskyddad transaktion även med kop
   await db.exec('begin read only')
   try {
     expect((await db.query('show transaction_read_only')).rows).toEqual([{transaction_read_only:'on'}])
-    expect(await read(1)).toEqual({reviewId,share:'0.3'})
+    expect(await read(1)).toEqual({reviewId,share:'0.3',external:false,networkContractStart:null})
     expect(await read(1,'2027-03-01')).toBeNull()
   } finally { await db.exec('rollback') }
 })
