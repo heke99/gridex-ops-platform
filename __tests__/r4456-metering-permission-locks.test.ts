@@ -1,4 +1,5 @@
 // r4456: NY.42. Synthetic companies and accepted transaction scopes. No transport.
+import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
@@ -24,8 +25,7 @@ async function visible(n=1) {
 const projection = (n:number) => JSON.stringify({version:2,transactions:[{transactionId:'T',seriesId:id(100+n),scopes:[{
   permission:{id:id(20+n)},site:{id:id(30+n),facility_id:point},grant:{id:id(60+n)},assignment:{id:id(40+n)}
 }]}]})
-beforeAll(async()=>{
-  db = await createFullCanonicalDatabase()
+async function seed(db:PGlite) {
   await db.exec('alter role service_role bypassrls; grant select on public.metering_values to service_role; set session_replication_role=replica')
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
     where t.tgname='e035_process_after_write' on conflict do nothing;
@@ -61,22 +61,44 @@ beforeAll(async()=>{
   }
   await db.exec(`insert into metering_points(id,company_id,customer_id,metering_point_id,site_id,customer_site_id)
      select metering_point_id,company_id,customer_id,'${point}',customer_id,customer_id from metering_values; set session_replication_role=origin`)
+}
+const locks = '20270120170000_metering_permission_locks'
+it('backfills historical values for three companies on the pre-lock capture',async()=>{
+  const prior = await createFullCanonicalDatabase('e07ce03c2da16ace038cc3427c85fa6091eceaa6')
+  try {
+    await seed(prior)
+    expect((await prior.query("select to_regclass('gridex_ediel_ack_replay.metering_value_permission_links') r")).rows).toEqual([{r:null}])
+    await prior.exec(readFileSync(`supabase/migrations/${locks}.sql`,'utf8'))
+    const links = await prior.query(`select company_id,permission_id,grant_id,series_id,metering_value_id,normalized_metering_value_id
+      from gridex_ediel_ack_replay.metering_value_permission_links order by company_id`)
+    expect(links.rows).toEqual([1,2,3].map(n=>({company_id:id(n),permission_id:id(20+n),grant_id:id(60+n),
+      series_id:id(100+n),metering_value_id:id(80+n),normalized_metering_value_id:id(90+n)})))
+  } finally { await prior.close() }
+},180_000)
+
+beforeAll(async()=>{
+  db = await createFullCanonicalDatabase()
   await applyForwardMigration(db, '20270120170000_metering_permission_locks')
   await applyForwardMigration(db, '20270120170001_metering_locked_reads')
   await applyForwardMigration(db, '20270120170003_metering_list_indexes')
   await applyForwardMigration(db, '20270120180003_metering_list_permissions')
+  // Start with a complete grant graph, then let the live receipt trigger bind the values.
+  await db.exec('alter table gridex_ediel_ack_replay.positive_service_scope_receipts enable always trigger permission_access')
+  await seed(db)
+  for(const n of [1,2,3]) await refresh(n)
+  // The capture already contains the triggers. Exercise them on arrival of the fixtures.
+  const rows = await db.query<{cmd:string}>(`select format('alter table %s enable always trigger %I',tgrelid::regclass,tgname) cmd
+    from pg_trigger where tgfoid='gridex_ediel_ack_replay.refresh_permission_lock_trigger_v1()'::regprocedure`)
+  for(const r of rows.rows) await db.exec(r.cmd)
 },180_000)
 afterAll(async()=>{ await db?.close() })
 // Run the actual lock triggers on synthetic graph changes, without invoking transport.
 beforeEach(async()=>{
   await db.exec('begin')
-  const rows = await db.query<{cmd:string}>(`select format('alter table %s enable always trigger %I',tgrelid::regclass,tgname) cmd
-    from pg_trigger where tgfoid='gridex_ediel_ack_replay.refresh_permission_lock_trigger_v1()'::regprocedure`)
-  for(const r of rows.rows) await db.exec(r.cmd)
   await db.exec('set local session_replication_role=replica')
 })
 afterEach(async()=>{ await db.exec('rollback') })
-it('backfills 3 tenants and seals only the revoked one, without changing readings',async()=>{
+it('on the current capture seals only the revoked tenant, without changing readings',async()=>{
   for(const n of [1,2,3]) expect(await visible(n)).toEqual([1,1,1])
   await db.exec(`update ediel_data_access_grants set status='revoked',revoked_at=now() where id='${id(61)}'`)
   expect(await visible()).toEqual([0,0,0])
@@ -84,6 +106,12 @@ it('backfills 3 tenants and seals only the revoked one, without changing reading
   expect(await scalar('(select quantity_kwh::text from metering_values where id=$1)',[id(81)])).toMatch(/^12.345/)
   expect(await scalar('(select kwh::float from metering_point_monthly_consumption where company_id=$1)',[id(1)])).toBe(0)
   expect(await refresh()).toEqual({companyId:id(1),changed:0})
+})
+it.each([1,2,3])('closes all views immediately when company %i cancels the permission with an active grant',async n=>{
+  expect(await visible(n)).toEqual([1,1,1])
+  await db.query("update metering_permissions set status='cancelled' where company_id=$1 and id=$2",[id(n),id(20+n)])
+  for(const other of [1,2,3]) expect(await visible(other)).toEqual(other===n?[0,0,0]:[1,1,1])
+  expect(await scalar('(select status from ediel_data_access_grants where id=$1)',[id(60+n)])).toBe('active')
 })
 it.each(['B79','B80'])('stops at verified %s before an outbound termination',async reason=>{
   await db.exec(`insert into ediel_service_evidence(company_id,assignment_id,kind,source_reference,source_sha256,source_version,valid_from,status,approved_by,approved_at,approved_assignment_version,permission_termination_reason,permission_termination_at)
@@ -122,7 +150,7 @@ it('cannot restore access after own withdrawal by removing the network end',asyn
     update metering_permission_sites set permission_end_at=null where id='${id(31)}'`)
   expect(await visible()).toEqual([0,0,0])
 })
-it('distinguishes delivered history from an ended permission',async()=>{
+it('requires a delivery receipt in addition to the B77 transition since 20270120180000',async()=>{
   await db.exec(`update ediel_service_assignments set mode='VH' where id='${id(41)}';
     update metering_permission_sites set status='ended',metadata=metadata||'{"mode":"S18"}',
     end_at=now()-interval '1 day',permission_end_at=now() where id='${id(31)}';
@@ -132,7 +160,7 @@ it('distinguishes delivered history from an ended permission',async()=>{
     insert into gridex_received_sources.permission_transitions(source_message_id,company_id,permission_id,payload_hash,previous_state,previous_sites,resulting_state,actor_user_id,qualified_expected_message_code)
       values('${id(122)}','${id(1)}','${id(21)}',repeat('a',64),'{}','[]',
       '{"market_state_version":2,"metadata":{"z15":{"objects":[{"point":"${point}","reason":"S18","endReason":"B77"}]}}}','${id(5)}','Z15')`)
-  expect(await visible()).toEqual([1,1,1])
+  expect(await visible()).toEqual([0,0,0])
   await db.exec(`update ediel_data_access_grants set status='revoked',revoked_at=now() where id='${id(61)}'`)
   expect(await visible()).toEqual([0,0,0])
 })
