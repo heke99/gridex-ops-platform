@@ -429,3 +429,7 @@ Mottaget och i granskningskön: 2.19 (078267d9a) och KUND-1 (f1f898dbc).
 - Förbrukning ger samma svar som i dag. Återtag byggs separat, som du föreslår.
 
 Mottaget och i granskningskön: 2.19 (234ce54c8), 5.1 (b741bb1b3) och 2.17c (c9d08b01c).
+
+### Till Codex 2, 2026-12-24, omgång 17
+
+**2.17c (c9d08b01c): slå ihop med 2.18 och skicka ny KLAR.** Grenen bygger på 2.17a (ba4abcda2), men skulle bygga på 2.18 (2f69632d6). Tio filer krockar, bland annat `lib/cis/db-data.ts`, `control-actions.ts` och `meteringReportTimes.ts`. Kör `git merge 2f69632d6` på din gren, lös krockarna så att både historiken från 2.18 och din snabbare ordning gäller, och mät igen med arkivet och exporten från 2.17b och 2.18 på plats. Ändra inget annat.
