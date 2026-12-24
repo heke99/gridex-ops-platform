@@ -1,14 +1,14 @@
 'use server'
 
-// Lagkrav från 2027-01-01 (rättningsplanen steg 3, spår C): kvitto för anmälan av
-// leverantörens uppsägning till systemansvarig (T26) och kvartalsinformation till kunder med anvisat
-// avtal. Bolaget kommer från uppgiften och prövas med gridex_can_write_company.
+// Lagkrav från 2027-01-01: kvitto för den skriftliga anmälan av en annan uppsägning än hävning
+// (SV.07, T26), ansvarig person för uppgiften och kvartalsinformation till kunder med anvisat avtal.
+// Hävning anmäls med Z08H och stängs av positivt APERAK, inte här. Bolaget kommer från uppgiften och prövas med gridex_can_write_company.
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import {
-  completeGridTerminationNotice, EDIEL_TERMINATION_NOTICE_CHANNEL, GRID_TERMINATION_NOTICE_TASK_TYPE,
+  assignTerminationNotice, completeGridTerminationNotice, GRID_TERMINATION_NOTICE_TASK_TYPE,
 } from '@/lib/customer-contracts/terminationGridNotice'
 import { ASSIGNED_SUPPLY_INFO_TASK_TYPE, sendAssignedSupplyQuarterlyInformation } from '@/lib/customer-notifications/assignedSupplyInformation'
 import { canWriteOperationTaskCompany } from '@/lib/operations/db'
@@ -19,7 +19,7 @@ import { stockholmDateTimeInputToUtc } from '@/lib/time/stockholm'
 import { isUuid } from '@/lib/validation/uuid'
 
 import {
-  safeMessage, noticeReceiptRefusal, NOTICE_CHANNEL_REQUIRED, NOTICE_LOG_FAILURE, QUARTERLY_LOG_FAILURE, NOTICE_FAILURE, QUARTERLY_FAILURE,
+  safeMessage, noticeAssignRefusal, noticeReceiptRefusal, ASSIGN_CHOOSE, ASSIGN_FAILURE, NOTICE_CHANNEL_REQUIRED, NOTICE_FIELDS_REQUIRED, NOTICE_LOG_FAILURE, QUARTERLY_LOG_FAILURE, NOTICE_FAILURE, QUARTERLY_FAILURE,
 } from './feedback'
 
 const PAGE = '/admin/operations/lagkrav'
@@ -63,16 +63,17 @@ export async function registerGridTerminationNoticeReceiptAction(formData: FormD
   try {
     const { context, task } = await writableTask(text(formData, 'task_id'), GRID_TERMINATION_NOTICE_TASK_TYPE)
     const notifiedAt = stockholmDateTimeInputToUtc(text(formData, 'notified_at'), text(formData, 'offset') || null)
-    const channel = text(formData, 'channel')
+    const channelId = text(formData, 'channel_id')
     const receiptReference = text(formData, 'receipt_reference')
     const recipientEdielId = text(formData, 'recipient_ediel_id')
-    if (!channel || !receiptReference || !recipientEdielId) throw new Error('Ange mottagare, kanal och kvittoreferens.')
-    // Kanalen är ett kontrollerat val: Ediel eller id för en godkänd kanal, aldrig fri text.
-    if (channel !== EDIEL_TERMINATION_NOTICE_CHANNEL && !isUuid(channel)) throw new Error(NOTICE_CHANNEL_REQUIRED)
-    // Databasen prövar mottagare, kanalens godkännande för nätägaren, uppsägningstid och
-    // köbesked; uppgiften förblir öppen vid avslag.
+    const content = text(formData, 'content')
+    if (!content || !receiptReference || !recipientEdielId) throw new Error(NOTICE_FIELDS_REQUIRED)
+    // Kontaktvägen är id för en godkänd kontaktväg hos nätföretaget, aldrig fri text.
+    if (!isUuid(channelId)) throw new Error(NOTICE_CHANNEL_REQUIRED)
+    // Databasen prövar mottagare, kontaktvägens godkännande för nätföretaget, uppsägningstid,
+    // innehåll och köbesked; uppgiften förblir öppen vid avslag.
     const result = await completeGridTerminationNotice({
-      companyId: task.company_id, taskId: task.id, notifiedAt, channel, receiptReference, recipientEdielId,
+      companyId: task.company_id, taskId: task.id, notifiedAt, channelId, receiptReference, recipientEdielId, content,
       actorUserId: context.userId, recordedAt: new Date().toISOString(),
     }).catch((error: unknown) => {
       const refusal = noticeReceiptRefusal(error)
@@ -81,7 +82,7 @@ export async function registerGridTerminationNoticeReceiptAction(formData: FormD
     message = result.onTime ? 'notice-within' : 'notice-after'
     await audit({ actorUserId: context.userId, companyId: task.company_id, entityId: task.id,
       action: 'grid_termination_notice_receipt_registered',
-      metadata: { contractId: result.contractId, notifiedAt, channel, receiptReference, recipientEdielId, onTime: result.onTime } })
+      metadata: { contractId: result.contractId, notifiedAt, channelId, receiptReference, recipientEdielId, onTime: result.onTime } })
   } catch (error) {
     if (message) {
       revalidatePath(PAGE)
@@ -93,6 +94,24 @@ export async function registerGridTerminationNoticeReceiptAction(formData: FormD
   revalidatePath(PAGE)
   revalidatePath('/admin/operations/tasks')
   done('ok', message)
+}
+
+/** Behörig person utser eller byter ansvarig. Databasen prövar båda personerna och loggar bytet. */
+export async function assignGridTerminationNoticeAction(formData: FormData): Promise<void> {
+  try {
+    const { context, task } = await writableTask(text(formData, 'task_id'), GRID_TERMINATION_NOTICE_TASK_TYPE)
+    const responsibleUserId = text(formData, 'responsible_user_id')
+    if (!isUuid(responsibleUserId)) throw new Error(ASSIGN_CHOOSE)
+    await assignTerminationNotice({ companyId: task.company_id, actorUserId: context.userId, taskId: task.id, responsibleUserId }).catch((error: unknown) => {
+      const refused = noticeAssignRefusal(error)
+      throw refused ? new Error(refused) : error
+    })
+  } catch (error) {
+    done('error', safeMessage(error, ASSIGN_FAILURE))
+  }
+  revalidatePath(PAGE)
+  revalidatePath('/admin/operations/tasks')
+  done('ok', 'notice-assigned')
 }
 
 export async function sendAssignedSupplyQuarterlyInformationAction(formData: FormData): Promise<void> {
