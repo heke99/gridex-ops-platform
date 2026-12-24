@@ -38,10 +38,14 @@ export async function listUnattributedCases(limit = 100): Promise<{ items: Unatt
     .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit)
   if (error || !Array.isArray(data)) throw new Error('unattributed_cases_unavailable')
   const items = data.map((row): UnattributedCase => {
-    const named = (row.extracted_identifiers as { inboundEmailMessageId?: unknown } | null)?.inboundEmailMessageId
+    const identifiers = row.extracted_identifiers as { inboundEmailMessageId?: unknown; wrongRecipientContrl?: unknown } | null
+    const named = identifiers?.inboundEmailMessageId
+    // En obunden CONTRL får fast text utan parter, referenser eller tekniska felmeddelanden.
+    const contrlReview = row.issue_type === 'ediel_unmatched_ack' && identifiers?.wrongRecipientContrl === true
     return { id: row.id, environment: row.environment, issueType: row.issue_type, createdAt: row.created_at,
       // Orsaken visas för oläsbara mejl och för uppgifterna om fel mottagare. Övriga ärendetyper har tekniska orsakstexter.
-      reason: REASON_SHOWN.includes(row.issue_type) ? row.reason : null,
+      reason: contrlReview ? 'Granska motpartens CONTRL på vårt negativa APERAK vid fel mottagare. Utfallet har inte registrerats automatiskt.'
+        : REASON_SHOWN.includes(row.issue_type) ? row.reason : null,
       mailId: row.inbound_email_message_id ?? (typeof named === 'string' ? named : null),
       messageId: row.source_message_id ?? row.ediel_message_id }
   })

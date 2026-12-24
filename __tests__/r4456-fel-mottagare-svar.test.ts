@@ -15,7 +15,7 @@ import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteService
 import { ALIGNMENT } from './helpers/r443ProductionForm'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const COMPANY = id(1), OTHER = id(2), OPERATOR = id(10), OUTSIDER = id(11), MAILBOX = id(20)
+const COMPANY = id(1), OTHER = id(2), THIRD = id(3), OPERATOR = id(10), OUTSIDER = id(11), MAILBOX = id(20)
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, fail: '', admin: true, plain: null as string | null, boundTo: null as string | null }))
 const delivery = vi.hoisted(() => vi.fn(async () => { throw new Error('external_delivery_forbidden') }))
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: delivery }) } }))
@@ -42,6 +42,8 @@ vi.mock('@/lib/supabase/service', () => {
   return { supabaseService: Object.assign(client, { rpc: (...input: Parameters<typeof rpc>) => { const call = rpc(...input); return Object.assign(call, { abortSignal: () => call }) } }) }
 })
 
+vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => pgliteServiceClient(() => io.db) }))
+import { listUnattributedCases } from '@/lib/ediel/operations/unattributedNotices'
 import WrongRecipientErasureSettings from '@/app/admin/ediel/settings/WrongRecipientErasureSettings'
 import { resolveWrongRecipientNoticeAction } from '@/app/admin/ediel/unresolved/actions'
 import { renderAlarmMail } from '@/lib/ediel/operations/alarmMail'
@@ -107,7 +109,7 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
   // Går att köra om: samma resultat före och efter att schema.sql har fångat migreringen.
-  for (const file of ['20261227200000_ediel_wrong_recipient_negative_aperak.sql', '20261227300000_ediel_wrong_recipient_erasure.sql', '20261231500000_ediel_wrong_recipient_log_redaction.sql', '20261231700000_ops_alarm_mail_wrong_recipient.sql']) {
+  for (const file of ['20261227200000_ediel_wrong_recipient_negative_aperak.sql', '20261227300000_ediel_wrong_recipient_erasure.sql', '20261231500000_ediel_wrong_recipient_log_redaction.sql', '20261231700000_ops_alarm_mail_wrong_recipient.sql', '20270120569001_wrong_recipient_contrl_review.sql']) {
     for (let pass = 0; pass < 2; pass += 1) await applyForwardMigration(io.db, file)
   }
   await applyForwardMigration(io.db, '20261231886000_ediel_tenant_tables_forced_row_security.sql')
@@ -127,8 +129,8 @@ beforeAll(async () => {
     insert into user_profiles(id,email,user_status) values ('${OPERATOR}','drift@example.test','active'),('${OUTSIDER}','annan@example.test','active');
     insert into admin_users(user_id,role,is_active) values ('${OPERATOR}','super_admin',true);
     insert into permissions(key,name,is_active) select key, key, true from unnest(array['communication.read','communication.write','communication.send','ediel.send']) key on conflict do nothing;
-    insert into companies(id,name,status,is_active) values ('${COMPANY}','A','active',true),('${OTHER}','B','active',true);
-    insert into company_memberships(company_id,user_id,status,is_active,accepted_at,role_key) values ('${COMPANY}','${OPERATOR}','active',true,now(),'operations'),('${OTHER}','${OUTSIDER}','active',true,now(),'operations');
+    insert into companies(id,name,status,is_active) values ('${COMPANY}','A','active',true),('${OTHER}','B','active',true),('${THIRD}','C','active',true);
+    insert into company_memberships(company_id,user_id,status,is_active,accepted_at,role_key) values ('${COMPANY}','${OPERATOR}','active',true,now(),'operations'),('${OTHER}','${OUTSIDER}','active',true,now(),'operations'),('${THIRD}','${OUTSIDER}','active',true,now(),'operations');
     ${actorId(COMPANY, RECEIVER)};
     insert into ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,mailbox_type,is_active,is_shared_platform_mailbox) values ('${MAILBOX}',null,'production','Ediel','ediel@example.invalid','shared',true,true);
     ${route(21, 'CONTRL')} ${route(31, 'APERAK')}`)
@@ -692,10 +694,59 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
     const mail = await store(`UNA:+.? 'UNB+UNOC:3+${unb[3]}+${unb[2]}+261224:1000+CTL1++${unb[7]}'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+${unb[5]}+${unb[2]}+${unb[3]}+1'UNT+3+1'UNZ+1+CTL1'`)
     expect(await processInboundEmailMessage({ inboundEmailMessageId: mail, actorUserId: OPERATOR })).toMatchObject({ status: 'manual_review', companyId: null })
     expect(await rows(`select match_status, message_family, raw_email is not null kept from inbound_email_messages where id='${mail}'`)).toEqual([{ match_status: 'unassigned', message_family: 'CONTRL', kept: true }])
+    // r4456: 12.9. Ingen automatisk kvittering och ingen ny sändning.
+    const review = () => rows(`select company_id, issue_type, status, message_family, raw_payload, source_message_id, ediel_message_id
+      from ediel_unresolved_items where inbound_email_message_id='${mail}'`)
+    const expected = [{company_id:null,issue_type:'ediel_unmatched_ack',status:'open',message_family:'CONTRL',
+      raw_payload:null,source_message_id:null,ediel_message_id:null}]
+    expect(await review()).toEqual(expected)
+    const listed = (await listUnattributedCases()).items.filter(item => item.mailId === mail)
+    expect(listed).toMatchObject([{ issueType:'ediel_unmatched_ack',reason:expect.stringMatching(/CONTRL.*APERAK/),messageId:null }])
+    const [item] = await rows(`select reason, raw_sender, raw_receiver, raw_interchange_reference, raw_payload, extracted_identifiers, candidate_company_ids, suggested_company_id
+      from ediel_unresolved_items where inbound_email_message_id='${mail}'`)
+    for(const secret of [SENDER, RECEIVER, WRONG, unb[5], 'example.invalid', '735999000000000001', COMPANY, OTHER, THIRD])
+      expect(JSON.stringify({reason:listed[0].reason,item})).not.toContain(secret)
+    await io.db.exec('begin')
+    try {
+      await io.db.exec(`select set_config('request.jwt.claims','{"sub":"${OUTSIDER}","role":"authenticated"}',true); set local role authenticated; set local row_security = on`)
+      expect(await review()).toEqual([])
+    } finally { await io.db.exec('rollback') }
+    await io.db.exec(`update inbound_email_messages set processing_status=processing_status where id='${mail}'`)
+    expect(await review()).toEqual(expected)
+    expect(await rows(`select contrl_status,status from ediel_messages where id='${ack.id}'`))
+      .toEqual([{contrl_status:'not_required',status:'sent'}])
+    expect(await queue()).toHaveLength(2)
+    await seed(`update ediel_unresolved_items set reason='dold ${WRONG}' where inbound_email_message_id='${mail}'`)
+    expect((await listUnattributedCases()).items.filter(item=>item.mailId===mail)).toEqual(listed)
     // Handläggaren kan spara utfallet på svaret.
     expect((await io.db.query(`update ediel_messages set contrl_status='received',status='acknowledged',acknowledged_at=now() where id='${ack.id}'`)).affectedRows).toBe(1)
     expect(await rows(`select contrl_status, status from ediel_messages where id='${ack.id}'`)).toEqual([{ contrl_status: 'received', status: 'acknowledged' }])
   }, 90_000)
+
+  it('negativ CONTRL ger också ett ärende och ett avslutat ärende öppnas inte på nytt', async()=>{
+    await answer(z04())
+    await markSent()
+    const [ack]=await acks(),unb=ack.raw_payload.split("'").find(segment=>segment.startsWith('UNB+'))!.split('+')
+    const mail=await receive(`UNA:+.? 'UNB+UNOC:3+${unb[3]}+${unb[2]}+261224:1000+CTL1++${unb[7]}'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+${unb[5]}+${unb[2]}+${unb[3]}+4'UNT+3+1'UNZ+1+CTL1'`)
+    const states=()=>rows(`select status from ediel_unresolved_items where inbound_email_message_id='${mail}'`)
+    expect(await states()).toEqual([{status:'open'}])
+    await io.db.exec(`update ediel_unresolved_items set status='resolved',resolved_at=now() where inbound_email_message_id='${mail}';
+      update inbound_email_messages set match_status=match_status where id='${mail}'`)
+    expect(await states()).toEqual([{status:'resolved'}])
+  },90_000)
+
+  it.each(['inte sänt','annan referens','annat ombud','annan part','annan miljö'])('inget felaktigt CONTRL-ärende vid %s', async adverse => {
+    await answer(z04())
+    if (adverse !== 'inte sänt') await markSent()
+    const [ack]=await acks(),unb=ack.raw_payload.split("'").find(segment=>segment.startsWith('UNB+'))!.split('+')
+    const ref=adverse==='annan referens'?'UNRELATED':unb[5]
+    const agent=adverse==='annat ombud'?unb[2]+ 'X':unb[2]
+    const sender=adverse==='annan part'?'7350000000002:14':unb[3]
+    const indicator=adverse==='annan miljö'?'++++1':''
+    const mail=await store(`UNA:+.? 'UNB+UNOC:3+${sender}+${unb[2]}+261224:1000+CTL1++${unb[7]}${indicator}'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+${ref}+${agent}+${unb[3]}+4'UNT+3+1'UNZ+1+CTL1'`)
+    await processInboundEmailMessage({ inboundEmailMessageId:mail, actorUserId:OPERATOR })
+    expect(await rows(`select id from ediel_unresolved_items where issue_type='ediel_unmatched_ack' and inbound_email_message_id='${mail}'`)).toEqual([])
+  },90_000)
 
   describe('samma utväxling i ett andra mejl', () => {
     const run = async (original?: { id: string }) => { if (original) await processInboundEdielMessage({ actorUserId: OPERATOR, edielMessageId: original.id }) }
