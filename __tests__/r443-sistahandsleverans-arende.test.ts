@@ -1,8 +1,9 @@
+// r4456: NY.51, NY.52, J05, J06
 // r443: B05, J06, J07, J08, PROV.A25, G19, R11, R23, R24, Sak.S06
 //
 // Sistahandsleverans som sparat ärende. Proven kör de riktiga serveråtgärderna och sidorna
 // mot de riktiga SQL-funktionerna i PGlite (hela supabase/schema.sql plus migreringen).
-// Bara inloggningen, Nexts omdirigering och klockan är ersatta.
+// Inloggning, Nexts omdirigering, klockan och uppslag av 5.1-rollen ersätts i fixturen.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
@@ -38,7 +39,7 @@ const rpc = (name: string, args: Record<string, unknown>) => serialized(() => ca
 async function callRpc(name: string, args: Record<string, unknown>) {
   const keys = Object.keys(args)
   const values = keys.map(key => args[key] !== null && typeof args[key] === 'object' ? JSON.stringify(args[key]) : args[key])
-  const casts: Record<string, string> = { p_urgent: 'boolean', p_refresh: 'boolean', p_case: 'jsonb', p_change: 'jsonb', p_source: 'jsonb', p_expected_revision: 'integer', p_decision: 'text', p_note: 'text', p_point_reference: 'text',
+  const casts: Record<string, string> = { p_grid_area: 'text', p_environment: 'text', p_day: 'date', p_urgent: 'boolean', p_refresh: 'boolean', p_case: 'jsonb', p_change: 'jsonb', p_source: 'jsonb', p_expected_revision: 'integer', p_decision: 'text', p_note: 'text', p_point_reference: 'text',
     p_title: 'text', p_description: 'text', p_due_at: 'timestamptz' }
   await io.db.exec('begin; set local role service_role')
   try {
@@ -129,7 +130,8 @@ const events = (caseId: string) => all<{ event_type: string; created_by: string;
   `select event_type,created_by,payload from public.customer_case_events where customer_case_id=$1 order by (payload->'state'->>'revision')::int`, [caseId])
 
 // SV.08, NY.51: startdatumet i originalet avgör, inte mottagningsdagen. Junimeddelandet tas emot den 1 juli.
-const wire = { [messageA]: noticeWire(noticeReceiver, { subtype: 'A', document: '202707010800', start: '202707010000' }),
+const wire = { [messageA]: noticeWire({ ...noticeReceiver, ediel:'11111' }, { subtype: 'A', document: '202707010800', start: '202707010000', point:ref.pointA })
+    .replaceAll('61001','33333').replace('Z05:TES','Z05:ABC'),
   [juneMessage]: noticeWire(noticeReceiver, { subtype: 'A', document: '202706301000', start: '202706300000' }) }
 const quoted = (messageId: string) => `'${wire[messageId].replaceAll("'", "''")}'`
 
@@ -164,6 +166,18 @@ beforeAll(async () => {
   // Den senare migreringen ersätter funktionerna utan att röra signaturer eller körrättigheter.
   expect(await all(`select oid::text, proname, proacl::text from pg_proc where proname like 'gridex_last_resort_%' order by oid`)).toEqual(before)
   await applyForwardMigration(io.db, '20261227000000_ediel_supply_reception')
+  await applyForwardMigration(io.db, '20270110130000_last_resort_takeover')
+  // Rollen prövas med den riktiga 5.1-migreringen i ett separat integrationsprov.
+  await io.db.exec(`
+    CREATE OR REPLACE FUNCTION public.gridex_last_resort_lookup_v1(p_company_id uuid,p_environment text,p_grid_area text,
+      p_day date,p_dso_ediel_id text,p_supplier_ediel_id text) RETURNS jsonb
+    LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+      SELECT jsonb_build_object('companyId',$1,'environment',$2,'gridArea',$3,'day',$4,'decision','own',
+        'enabled',$1='${A}' AND $3='ABC' AND $4>='2027-07-01' AND $4<'2028-07-01' AND $5='33333' AND (($2='production' AND $6='11111') OR ($2='test' AND $6='99999')))
+    $$;
+    REVOKE ALL ON FUNCTION public.gridex_last_resort_lookup_v1(uuid,text,text,date,text,text) FROM PUBLIC,anon,authenticated;
+    GRANT EXECUTE ON FUNCTION public.gridex_last_resort_lookup_v1(uuid,text,text,date,text,text) TO service_role;
+  `)
   // Regelutgåvans rader ingår inte i schemaexporten. Svarstiden läses därifrån.
   await io.db.exec(readFileSync('supabase/migrations/20261223700300_ediel_rule_edition_z13s_repeat.sql', 'utf8'))
   await io.db.exec('alter role service_role with bypassrls')
@@ -198,6 +212,7 @@ beforeAll(async () => {
     insert into public.customer_contracts(id,company_id,customer_id,metering_point_id,contract_number,status,contract_type) values ('${contractA}','${A}','${customerA}','${pointA}','A-1','signed','variable');
     insert into public.ediel_messages(id,company_id,direction,message_family,message_code,customer_id,metering_point_id,message_received_at,raw_payload) values
       ('${messageA}','${A}','inbound','PRODAT','Z04','${customerA}','${pointA}','2027-07-01T08:00:00Z',${quoted(messageA)}),('${juneMessage}','${A}','inbound','PRODAT','Z04',null,null,'2027-07-01T08:00:00Z',${quoted(juneMessage)});
+    update public.ediel_messages set environment='production',sender_ediel_id='33333',receiver_ediel_id='11111' where id='${messageA}';
     set session_replication_role = origin;`)
 }, 300_000)
 afterAll(async () => { vi.useRealTimers(); await io.db?.close() })
@@ -259,7 +274,7 @@ describe('B05 och J06: övertagande med balansdag, information och avtalsuppmani
     expect((await stored(caseId)).state).toMatchObject({ steps: {}, revision: 1 })
     expect(await submit(closeLastResortCaseAction, { ...await target(caseId), outcome: 'takeover_completed', note: 'klar' })).toMatchObject({ error: 'last_resort_close_not_allowed' })
 
-    expect(await submit(recordLastResortStepAction, { ...await target(caseId), step: 'takeover', on: '2027-07-02', reference: 'balanskvitto 1' })).toMatchObject({ ok: 'step' })
+    expect(await submit(recordLastResortStepAction, { ...await target(caseId), step: 'takeover', brp_reference: 'Besked till balansansvarig', on: '2027-07-02', reference: 'balanskvitto 1' })).toMatchObject({ ok: 'step' })
     expect(await submit(recordLastResortStepAction, { ...await target(caseId), ...information })).toMatchObject({ ok: 'step' })
     expect(await tasks(caseId)).toMatchObject([
       { task_type: 'last_resort_contract_followup', status: 'open', due: '2027-07-20 23:59', assigned_to: reviewerA },
@@ -422,7 +437,7 @@ describe('G19 och R23: skyndsam prövning som uppgift och ny prövning mot perio
   it('registrerar ett steg en gång när formuläret skickas två gånger', async () => {
     await evidence(link()); await evidence(publication())
     const { caseId } = await submit(openLastResortCaseAction, takeover())
-    const form = { ...await target(caseId), step: 'takeover', on: '2027-07-02', reference: 'kvitto' }
+    const form = { ...await target(caseId), step: 'takeover', brp_reference: 'Besked till balansansvarig', on: '2027-07-02', reference: 'kvitto' }
     expect(await submit(recordLastResortStepAction, form)).toMatchObject({ ok: 'step' })
     expect(await submit(recordLastResortStepAction, form)).toMatchObject({ error: 'last_resort_revision_conflict' })
     expect((await events(caseId)).filter(event => event.event_type === 'last_resort_step')).toHaveLength(1)
@@ -439,7 +454,7 @@ describe('R11: övertagande av inmatning', () => {
     expect(information.draft).toContain('mottagandet av el i din inmatningspunkt')
     expect(information.draft).not.toContain('leveransavtal')
     expect(transfer.description).toContain('Systemet väljer ingen PRODAT-kod')
-    expect(await submit(recordLastResortStepAction, { ...await target(caseId), step: 'takeover', on: '2027-07-02', reference: 'k1' })).toMatchObject({ ok: 'step' })
+    expect(await submit(recordLastResortStepAction, { ...await target(caseId), step: 'takeover', brp_reference: 'Besked till balansansvarig', on: '2027-07-02', reference: 'k1' })).toMatchObject({ ok: 'step' })
     expect(await submit(recordLastResortStepAction, { ...await target(caseId), step: 'information', on: '2027-07-02', channel: 'Brev', reference: 'b1' })).toMatchObject({ ok: 'step' })
     expect((await tasks(caseId)).map(task => task.status)).toEqual(['done', 'done'])
     expect(await submit(closeLastResortCaseAction, { ...await target(caseId), outcome: 'takeover_completed', note: 'klart' })).toMatchObject({ ok: 'closed' })
@@ -482,12 +497,20 @@ describe('J08 och Sak.S06: område, utgivare, miljö och juridisk part', () => {
     expect(await submit(closeLastResortCaseAction, { ...await target(caseId), outcome: 'referred_other_supplier', note: 'Hänvisad' })).toMatchObject({ ok: 'closed' })
   }, T)
 
+  it('stannar för prövning när rollen upphört även om publiceringen fortsätter', async () => {
+    at('2028-07-01')
+    await evidence(link()); await evidence(publication({ valid_until: '2029-01-01' }))
+    const { caseId } = await submit(openLastResortCaseAction, takeover({ day: '2028-07-01', due_on: '2028-07-01' }))
+    expect((await stored(caseId)).state.review).toMatchObject({ effect: 'urgent', reasons: ['role_inactive'] })
+    expect(await tasks(caseId)).toMatchObject([{ task_type: 'last_resort_urgent_review', status: 'open' }])
+  }, T)
+
   it('blandar inte testuppgifter med produktion', async () => {
-    await io.db.exec(`update public.companies set operating_environment='test' where id='${A}'`)
+    await io.db.exec(`update public.grid_owners set environment='test' where id='${gridA}'; update public.companies set operating_environment='test' where id='${A}'`)
     await evidence(link()); await evidence(publication({ supplier_ediel_id: '99999' }))
     const test = await submit(openLastResortCaseAction, takeover())
     expect((await stored(test.caseId)).state).toMatchObject({ environment: 'test', review: { effect: 'takeover', decision: { environment: 'test' } } })
-    await io.db.exec(`update public.companies set operating_environment='production' where id='${A}'`)
+    await io.db.exec(`update public.grid_owners set environment='production' where id='${gridA}'; update public.companies set operating_environment='production' where id='${A}'`)
     const live = await submit(openLastResortCaseAction, takeover())
     expect(live.caseId).not.toBe(test.caseId)
     expect((await stored(live.caseId)).state).toMatchObject({ environment: 'production', review: { effect: 'urgent', reasons: ['area_link_missing'] } })
@@ -551,7 +574,7 @@ describe('Bolag och behörighet', () => {
     expect(await submit(openLastResortCaseAction, { ...takeover({ notifying_grid_owner_id: gridB, responsible_user_id: handlerB }), company_id: A })).toMatchObject({ error: 'last_resort_point_not_found' })
     expect(await submit(openLastResortCaseAction, takeover({ point_reference: ref.pointB, notifying_grid_owner_id: gridA, responsible_user_id: handlerB }))).toMatchObject({ error: 'last_resort_grid_owner_not_in_company' })
     expect(await submit(openLastResortCaseAction, takeover({ point_reference: ref.pointB, notifying_grid_owner_id: gridB, responsible_user_id: reviewerA }))).toMatchObject({ error: 'last_resort_responsible_invalid' })
-    expect(await submit(recordLastResortStepAction, { case_id: caseId, revision: '1', step: 'takeover', on: '2027-07-02', reference: 'x' })).toMatchObject({ error: 'last_resort_case_not_found' })
+    expect(await submit(recordLastResortStepAction, { case_id: caseId, revision: '1', step: 'takeover', brp_reference: 'Besked till balansansvarig', on: '2027-07-02', reference: 'x' })).toMatchObject({ error: 'last_resort_case_not_found' })
     expect(await submit(reviewLastResortAreaSourceAction, { source_id: area, decision: 'withdraw', note: 'x' })).toMatchObject({ error: 'last_resort_source_not_found' })
     await expect(CasePage({ params: Promise.resolve({ caseId }), searchParams: Promise.resolve({}) })).rejects.toThrow('not-found')
     // Samma punkt i eget bolag påverkas inte av bolag A:s områdesuppgifter.
@@ -591,10 +614,13 @@ describe('Bolag och behörighet', () => {
     const signatures = await all<{ name: string; config: string[] | null; definer: boolean; anon: boolean; authenticated: boolean; service: boolean }>(`select p.proname as name, p.proconfig as config, p.prosecdef as definer,
       has_function_privilege('anon',p.oid,'execute') as anon, has_function_privilege('authenticated',p.oid,'execute') as authenticated, has_function_privilege('service_role',p.oid,'execute') as service
       from pg_proc p where p.proname like 'gridex_last_resort_%' order by 1`)
-    expect(signatures).toHaveLength(12)
+    const combined = signatures.some(row => row.name === 'gridex_last_resort_roles_v1')
+    expect(signatures).toHaveLength(combined ? 17 : 14)
+    if (combined) expect(signatures.some(row => row.name === 'gridex_last_resort_agent_v1')).toBe(true)
     for (const row of signatures) expect(row).toMatchObject({ definer: true, anon: false, authenticated: false, config: ['search_path=pg_catalog, pg_temp'] })
-    expect(signatures.filter(row => row.service).map(row => row.name)).toEqual(['gridex_last_resort_notice_task_v1', 'gridex_last_resort_open_case_v1', 'gridex_last_resort_read_v1',
-      'gridex_last_resort_register_source_v1', 'gridex_last_resort_review_source_v1', 'gridex_last_resort_update_case_v1'])
+    expect(signatures.filter(row => row.service).map(row => row.name)).toEqual(['gridex_last_resort_lookup_v1', 'gridex_last_resort_notice_task_v1', 'gridex_last_resort_open_case_v1', 'gridex_last_resort_read_v1',
+      'gridex_last_resort_register_source_v1', 'gridex_last_resort_review_source_v1',
+      ...(combined ? ['gridex_last_resort_roles_v1', 'gridex_last_resort_set_role_v1'] : []), 'gridex_last_resort_takeover_v1', 'gridex_last_resort_update_case_v1'])
     expect(await all(`select r.rolname, p.privilege from (values ('anon'),('authenticated'),('service_role')) r(rolname), (values ('INSERT'),('UPDATE'),('DELETE')) p(privilege)
       where has_table_privilege(r.rolname,'public.last_resort_area_sources',p.privilege)`)).toEqual([])
     expect(await all(`select kind from public.platform_table_classification where table_name='last_resort_area_sources'`)).toEqual([{ kind: 'tenant' }])

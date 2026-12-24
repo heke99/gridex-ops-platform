@@ -99,6 +99,8 @@ export async function openLastResortCaseAction(form: FormData): Promise<void> {
     const section = kinds[event as keyof typeof kinds]
     const source = required(form, 'basis_source', 'last_resort_basis_invalid')
     if (!Object.hasOwn(BASIS_SOURCES, source)) throw new LastResortError('last_resort_basis_invalid')
+    if (section && !['ediel', 'email', 'letter', 'portal'].includes(source)) throw new LastResortError('last_resort_notice_source')
+    const dateDecision = section && source === 'ediel' ? text(form, 'date_decision', 'last_resort_date_decision') : null
     const reference = required(form, 'basis_reference', 'last_resort_basis_invalid')
     if (source === 'ediel' && !UUID_PATTERN.test(reference)) throw new LastResortError('last_resort_message_not_in_company')
     const result = await openLastResortCase(by, {
@@ -106,6 +108,7 @@ export async function openLastResortCaseAction(form: FormData): Promise<void> {
       kind: section ? 'takeover' : 'request', section,
       day: date(form, 'day', 'last_resort_day_invalid'),
       basis: { source, reference },
+      ...(dateDecision ? { dateDecision } : {}),
       sourceMessageId: source === 'ediel' ? reference.toLowerCase() : null,
       forecast: forecast(form),
       compensationReference: section ? null : text(form, 'compensation_reference', 'last_resort_basis_invalid'),
@@ -151,7 +154,9 @@ function stepInput(form: FormData): LastResortStepInput {
   const step = form.get('step')
   const on = date(form, 'on', 'last_resort_step_day_invalid')
   const reference = required(form, 'reference', code)
-  if (step === 'takeover') return { step, on, reference }
+  if (step === 'takeover') return {
+    step, on, reference, brpReference: required(form, 'brp_reference', 'last_resort_brp_reference'),
+  }
   if (step === 'contractFollowUp') {
     const result = required(form, 'result', code)
     if (!Object.hasOwn(CONTRACT_FOLLOW_UP_RESULTS, result)) throw new LastResortError(code)

@@ -5,6 +5,12 @@ export const BASIS_SOURCES: Record<string, string> = {
 }
 
 const ERRORS: Record<string, string> = {
+  last_resort_notice_source: 'Välj Ediel, e-post, brev eller portal för nätföretagets skriftliga anmälan.',
+  last_resort_notice_invalid: 'Kontrollera nätföretagets anmälan, anläggningen och meddelandetypen. För Z04A krävs Z26. Z04D gäller produktion.',
+  last_resort_notice_day: 'Kontrollera anmälningsdagen mot meddelandets datum i fält 205.',
+  last_resort_date_decision: 'Meddelandets datum och startdagen skiljer sig. Kontrollera fält 205 och 210 och motivera ditt val av dag.',
+  last_resort_role_inactive: 'Kontrollera bolagets roll i området på anmälningsdagen. En senare avstängning påverkar inte ett pågående övertagande.',
+  last_resort_brp_reference: 'Ange referensen till meddelandet till den balansansvariga.',
   last_resort_basis_invalid: 'Ange hur begäran eller anmälan kom in och en referens till originalet.',
   last_resort_case_closed: 'Ärendet är avslutat och kan inte ändras.',
   last_resort_case_not_found: 'Ärendet hittades inte i valt bolag.',
