@@ -1,4 +1,5 @@
 // r4456: NY.32, R5.25
+import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { applyForwardMigration } from './helpers/forwardMigration'
@@ -18,10 +19,13 @@ async function shared() {
 }
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
-  await applyForwardMigration(db, '20270110174000_bi_roles')
+  // 176000 was merged after the collection 11 capture despite its lower number.
+  const capture = JSON.parse(readFileSync('scripts/supabase-types-manifest.json','utf8'))
+  if (capture.sha256==='ed3e7dad1780a5e3ad6cd14f652824779101452a604df4da6ef06b4f20bd90bb')
+    await db.exec(readFileSync('supabase/migrations/20270110176000_bi_supplier_point_identity.sql','utf8'))
   const before = await shared()
   expect(before).toHaveLength(4)
-  for(const name of ['20270110174500_bi_points','20270110175500_bi_network', '20270110176000_bi_supplier_point_identity']) {
+  for(const name of ['20270110174500_bi_points','20270110175500_bi_network', '20270110176000_bi_supplier_point_identity','20270120492000_review_limits']) {
     await applyForwardMigration(db, name)
   }
   expect(await shared()).toEqual(before)
@@ -47,16 +51,17 @@ afterAll(async()=>{ await db?.close() })
 
 // Bara registersvaret simuleras i positiva fall. Aktör, läsrätter och bolag prövas i databasen.
 async function networkFixture() {
-  await db.exec(`create or replace function gridex_network_registry_sources.network_for_company_v1(c uuid, network_id text, env text)
+  for (const fn of ['network_for_company_v1','bi_network_for_company_v1'])
+    await db.exec(`create or replace function gridex_network_registry_sources.${fn}(c uuid, network_id text, env text)
     returns jsonb language sql as $$
     select jsonb_build_object('status','authorized','basis',jsonb_build_object('companyId','${company}',
       'networkEdielId','54321','environment','test','validFrom','2020-01-01','validUntil','2031-01-01'))
     $$;`)
 }
-async function read(recipient='12345',network='54321',date=at,environment='test') {
+async function read(recipient='12345',network='54321',date=at,environment='test',role='DGI') {
   await db.exec('set local role service_role')
-  const result = await db.query<{basis:unknown}>(`select public.gridex_bi_reconciliation_role_v1($1,$2,$3,$4,$5,$6) as basis`,
-    [company,user,environment,recipient,network,date])
+  const result = await db.query<{basis:unknown}>(`select public.gridex_bi_reconciliation_role_v2($1,$2,$3,$4,$5,$6,$7,'[{"area":"AAA","point":"P1","agency":"89"}]') as basis`,
+    [company,user,environment,recipient,network,date,role])
   await db.exec('reset role')
   return result.rows[0].basis
 }
@@ -72,7 +77,7 @@ it('DDQ gäller också, en avslutad roll får inte följa med',async()=>{
     insert into public.tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from)
       values ('${company}','test','${actor}','electricity_supplier','2020-01-01');
     update public.tenant_actor_roles set valid_to='${at}' where role_code='energy_service_company';`)
-  expect(await read()).toMatchObject({roles:['electricity_supplier']})
+  expect(await read('12345','54321',at,'test','DDQ')).toMatchObject({roles:['electricity_supplier']})
 })
 it('isolerar miljö, datum, avsändare och juridisk mottagare',async()=>{
   await networkFixture()
@@ -87,7 +92,7 @@ it('stoppar handläggare utan kundläsning',async()=>{
 })
 it('saknar publik körbehörighet',async()=>{
   await db.exec('set local role authenticated')
-  await expect(db.query('select public.gridex_bi_reconciliation_role_v1(null,null,null,null,null,null)')).rejects.toThrow('permission denied')
+  await expect(db.query('select public.gridex_bi_reconciliation_role_v2(null,null,null,null,null,null,null,null)')).rejects.toThrow('permission denied')
 })
 
 async function binding(role:string, tenant=company) {
@@ -142,4 +147,16 @@ it('DDQ får eget svar även om DGI upphör på giltighetsdagen',async()=>{
     ediel_metering_point_id='OTHER' where id='${id(51)}'`)
   expect(await binding('DDQ')).toMatchObject({roles:['electricity_supplier'],allowed:[]})
   await expect(binding('DDQ',id(44))).rejects.toThrow()
+})
+
+it('has no unbounded legacy service entry', async()=>{
+  expect((await db.query("select to_regprocedure('public.gridex_bi_reconciliation_role_v1(uuid,uuid,text,text,text,timestamptz)') old")).rows).toEqual([{old:null}])
+})
+it.each(['DDQ','DGI'])('checks row count before graph lock for %s',async role=>{
+  await db.exec(`create or replace function gridex_ediel_ack_replay.lock_current_graph_v2()
+    returns void language plpgsql as $$ begin raise exception 'lock attempted'; end $$; set local role service_role`)
+  const check=(length:number)=>db.query(`select public.gridex_bi_reconciliation_role_v2($1,$2,'test','12345','54321',$3,$4,$5) basis`,
+    [company,user,at,role,JSON.stringify(Array(length).fill({point:'P1',area:'AAA',agency:'89'}))])
+  expect((await check(501)).rows).toEqual([{basis:null}])
+  await expect(check(500)).rejects.toThrow('lock attempted')
 })

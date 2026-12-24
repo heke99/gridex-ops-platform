@@ -2,6 +2,9 @@
 import { parseAiBiTechnicalFile } from '@/lib/ediel/aiListFormat'
 import { stockholmLocalToUtc, strictIsoDate } from '@/lib/time/stockholm'
 
+// Operational limit per locked review, independent of the file format.
+export const BI_REVIEW_ROWS = 500
+
 type Scope = { companyId: string; environment: string }
 type Lookup = Scope & { recipient: string; network: string; validAt: string }
 type Point = { area: string; point: string; agency: string }
@@ -18,6 +21,11 @@ export async function previewBiList(
   const role = input.role
   if (!input.companyId || (role !== 'DGI' && role !== 'DDQ') || !['test', 'production'].includes(input.environment)) throw new Error('BI scope')
   const day = strictIsoDate(input.day)
+  // The format has one header, no embedded line breaks and an optional final newline.
+  let rowsSeen = 0
+  for (let i=0; i<input.payload.length; i++) {
+    if (input.payload[i]==='\n' && i+1<input.payload.length && ++rowsSeen>BI_REVIEW_ROWS) throw new Error('BI row limit')
+  }
   const { header, rows } = parseAiBiTechnicalFile(input.payload, 'BI')
   if (!header.validityDate || !/^\d{8}$/.test(header.validityDate) || !rows.length) throw new Error('BI date or rows')
   const date = header.validityDate

@@ -19,7 +19,7 @@ export default function BiForm({ company, today }: { company: string; today: str
         <option value="" disabled>Välj roll</option><option value="DDQ">Elhandlare (DDQ)</option><option value="DGI">Energitjänsteföretag (DGI)</option>
       </select></label>
       <label>Visa uppgifter för<input className={field} required type="date" name="day" defaultValue={today} /></label>
-      <label>BI-fil, högst 10 MiB<input className={field} type="file" name="file" required /></label>
+      <label>BI-fil, högst 10 MiB och 500 detaljrader<input className={field} type="file" name="file" required /></label>
       <button disabled={pending} className="rounded bg-slate-900 px-4 py-2 text-white">{pending ? 'Kontrollerar…' : 'Förhandsgranska'}</button>
     </form>
     {!pending && state && 'error' in state && <p role="alert">{state.error}</p>}
