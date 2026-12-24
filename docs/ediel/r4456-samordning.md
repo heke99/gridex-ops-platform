@@ -270,3 +270,13 @@ Ja, Codex får ändra `gridex_ediel_ack_replay.current_service_grant_set_v2` och
 - **E50 efter nätets slut:** följer den befintliga periodprövningen, alltså mätperioden. Ändra inte koderna.
 - Migreringen kontrollerar funktionernas tidigare innehåll före bytet och behåller rättigheter, `search_path` och `STABLE`/`VOLATILE`.
 - Prov: dagen före avslut godtas, avslutsdagen och dagen efter gör det inte, en fil som korsar gränsen delas rätt eller går till handläggare, upplösningen ändras utan ny Z14, och tre bolag hålls isär. Kör även proven för kvittenser och omkörning.
+
+### Granskning 2026-12-24, omgång 7
+
+**Regler godkända:** PROD-BAS (44428030f), 3.3 (67b263df3) och 6.1 (05ba4b332). Databasgranskningen återstår. Claude kopplar in `ensureZ04DReferenceTask` och det sparade beslutet för 3.3 på `claude/r4456-3-3-koppling`. Codex ändrar därför inte `lib/ediel/flows/inboundProcessing.ts` eller `retainedProdatDocumentHold.ts` förrän det är klart.
+Ändras `registry_basis_v1` eller `registered_brp_v1` senare ska läskopiorna i PROD-BAS bytas i samma migrering.
+
+**KUND-1 (0d52b5285): ÄNDRA, en sak.** Fristdelen är godkänd. Vid en sammanslagning flyttas kundens portalkonto till huvudkortet, men det signerade avtalet, anläggningen och mätpunkten ligger kvar på ursprungskortet. Portalen läser bara det kort som kontot pekar på (`getCustomerPortalContext` i lib/customer-portal/db.ts), så kunden förlorar avtalet och ångerknappen.
+- Låt portalens `customerIds` även ta med kort som har slagits ihop in i kundens kort, bara inom samma bolag och bara när sammanslagningen är genomförd. Kedjor av sammanslagningar ska följas, utan att kunna gå runt.
+- Kontrollera kundkortet hos handläggaren på samma sätt.
+- Prov: efter sammanslagningen ser kunden avtalet och kan ångra, en upphävd sammanslagning ger inget extra, och en kund i ett annat bolag ser inget.
