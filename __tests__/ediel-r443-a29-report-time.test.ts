@@ -23,6 +23,13 @@ function from(table: string) {
     const db = port.db as PGlite
     const params: unknown[] = []
     const where = filters.map(([col, op, value]) => {
+      if (op === 'lte') { params.push(value); return `${col} <= $${params.length}` }
+      if (op === 'cursor') {
+        const match = /^read_at\.lt\.([^,]+),and\(read_at\.eq\.([^,]+),id\.gt\.([^,)]+)\)$/.exec(String(value))
+        if (!match || match[1] !== match[2]) throw Error('bad cursor')
+        params.push(match[1], match[3])
+        return `(read_at < $${params.length-1} OR (read_at = $${params.length-1} AND id > $${params.length}))`
+      }
       if (op === 'is') return `${col} IS NULL`
       if (op === 'in') { params.push(value); return `${col} = ANY($${params.length})` }
       params.push(value); return `${col} = $${params.length}`
@@ -51,8 +58,11 @@ function from(table: string) {
     in: (col: string, value: unknown) => { filters.push([col, 'in', value]); return q },
     is: (col: string) => { filters.push([col, 'is', null]); return q },
     order: () => q,
+    lte: (col: string,value: string) => { filters.push([col,'lte',value]); return q },
+    or: (expression:string) => { filters.push(['','cursor',expression]); return q },
     limit: (n: number) => { limit = n; return q },
-    range: (a: number, b: number) => { offset = a; limit = b - a + 1; return q },
+    range: (a: number, b: number) => { if (a !== 0) throw Error('metering_export_offset_forbidden')
+      offset = a; limit = b - a + 1; return q },
     maybeSingle: () => { single = true; return run() },
     then: (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) => run().then(resolve, reject),
   }
@@ -250,6 +260,16 @@ describe('PROV.A29 full export, exportlänk och registrering', () => {
       sourceReference: 'RAPP-250', actorUserId: actor })
     const withReports = await attachMeteringReportTimes(A, paged)
     expect(withReports.find(value => value.id === many[249])?.report_time?.source_reference).toBe('RAPP-250')
+  })
+  // r4456: NY.42. Repeated timestamps span several pages.
+  it('fortsätter från senaste värdets id även när mättiden är samma', async () => {
+    await db().exec('BEGIN')
+    try {
+      await db().query('update metering_values set read_at=$1 where company_id=$2',[measured,A])
+      const rows = await listCompanyMeteringValuesForExport(A, 17)
+      expect(rows.map(row=>row.id)).toEqual((await db().query<{id:string}>(
+        'select id from metering_values_list_readable_v1 where company_id=$1 order by read_at desc,id',[A])).rows.map(row=>row.id))
+    } finally { await db().exec('ROLLBACK') }
   })
   it('bolagets vy har länken till den fullständiga exporten', () => {
     const html = renderToStaticMarkup(createElement(MeteringBusinessView, { requests: [], values: [row(valueA)], query: '', businessData: { customers: [], sites: [], meters: [] } as never }))
