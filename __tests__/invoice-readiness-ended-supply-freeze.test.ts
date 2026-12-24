@@ -293,3 +293,41 @@ it('retains the shared period lock and batches identical reasons without freezin
   expect(b.invoice_readiness_issues).toEqual(result.issues)
   expect(store.updates.map(change => change.ids)).toEqual([[underlayId, 'underlay-b']])
 })
+
+it.each(['same-day', 'missing proof', 'wrong previous site', 'unrelated owner'] as const)(
+  '14.1 final and first debit on a transferred point, %s', async scenario => {
+  const actual = await vi.importActual<typeof import('@/lib/metering/validation')>('@/lib/metering/validation')
+  completeness.mockImplementationOnce(actual.evaluateMeteringCompletenessForMonth)
+  const t = store.tables
+  t.contract_price_snapshots[0].snapshot_json={price_area:'SE3',interval_resolution:'hour'}
+  const instant = (index: number) => new Date(Date.parse('2026-10-31T23:00:00Z') + index * 3_600_000).toISOString()
+  const window = (start: number) => ({billing_period_start_instant:instant(start),billing_period_end_instant:instant(start+360)})
+  Object.assign(t.billing_underlays[0], { energy_direction:'consumption', billing_period_end:'2026-11-16', payload:window(0) })
+  t.billing_underlays.push({...t.billing_underlays[0],id:'underlay-b',contract_id:'contract-b',customer_id:'customer-b',supply_period_id:'supply-b',
+    billing_period_start:'2026-11-16',billing_period_end:'2026-12-01',payload:window(360),contract_price_snapshot_id:'snapshot-b',pricing_snapshot_id:'snapshot-b'})
+  Object.assign(t.customer_supply_periods[0],{market_end_at:instant(360)})
+  t.customer_supply_periods.push({id:'supply-b',company_id:companyId,customer_id:'customer-b',contract_id:'contract-b',metering_point_id:'point-a',
+    start_date:'2026-11-16',market_start_at:instant(360),status:'active'})
+  Object.assign(t.metering_points[0],{customer_id:scenario==='unrelated owner'?'customer-c':'customer-b',customer_site_id:'site-b'})
+  t.customer_sites.push({...t.customer_sites[0],id:'site-b',customer_id:'customer-b'})
+  if (scenario==='wrong previous site') t.customer_sites[0].customer_id='customer-b'
+  t.customers.push({...t.customers[0],id:'customer-b',customer_number:'B-1'})
+  t.customer_contracts.push({...t.customer_contracts[0],id:'contract-b',customer_id:'customer-b',customer_site_id:'site-b',status:'active',
+    termination_reason:null,invoice_email:'invoice-b@example.invalid',contract_price_snapshot_id:'snapshot-b'})
+  t.contract_price_snapshots.push({...t.contract_price_snapshots[0],id:'snapshot-b',contract_id:'contract-b'})
+  store.basisById['underlay-b']={qualified:true,correctionRequired:false}
+  if(scenario==='missing proof') store.basisById[underlayId]=store.basisById['underlay-b']
+  t.normalized_metering_values_readable_v1=Array.from({length:720},(_,i)=>({
+    id:String(i).padStart(4,'0'),revision_status:'current',metering_point_id:'point-a',company_id:companyId,period_start:instant(i),period_end:instant(i+1),
+    quantity_kwh:'1',status:'stored',customer_id:i<360?'customer-a':'customer-b',supply_period_id:i<360?'supply-a':'supply-b',
+    direction:'consumption',billing_status:'billable',billing_gate_status:'eligible',quality_status:null,
+  }))
+  const result=await evaluate()
+  if(scenario!=='same-day') {
+    expect(result.readyUnderlayIds).not.toContain(underlayId)
+    return
+  }
+  expect(result.issues).toEqual([])
+  expect(result.readyUnderlayIds.sort()).toEqual([underlayId,'underlay-b'])
+  expect(store.updates.filter(u=>'billing_configuration_snapshot_sha256' in u.patch).map(u=>u.ids)).toEqual([[underlayId],['underlay-b']])
+})
