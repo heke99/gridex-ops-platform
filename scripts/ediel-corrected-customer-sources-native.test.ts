@@ -9,7 +9,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 const smtp = vi.hoisted(() => vi.fn())
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: smtp }) } }))
 import { decisionUser } from './helpers/ediel-decision-original-native-fixture'
-import { OUTBOUND_BUSINESS_EVENT_INDEX } from '../__tests__/helpers/r443ProductionForm'
+import { addProductionConstraints, dropProductionConstraints, OUTBOUND_BUSINESS_EVENT_INDEX } from '../__tests__/helpers/r443ProductionForm'
 import { seedNormalSwitchNativeFixture, futureNativeSupplyDate, nativeSql as sql, literal, type NormalSwitchStageNativeFixture } from './helpers/ediel-normal-switch-native-fixture'
 import { supabaseService } from '@/lib/supabase/service'
 import { getEdielMessageById } from '@/lib/ediel/db'
@@ -181,11 +181,11 @@ const switchState = (c: Awaited<ReturnType<typeof switchWithApprovedSource>>) =>
 
 const parties = (raw: string | null, role: string) => (raw ?? '').split("'").filter(segment => segment.startsWith(`NAD+${role}`))
 
-/** Produktionens spärr mot två levande utskick för samma ärende saknas i provdatabasen. */
-const guard = (guarded: boolean) => { sql(`DROP INDEX IF EXISTS public.outbound_requests_canonical_business_event_uidx; ${guarded ? `${OUTBOUND_BUSINESS_EVENT_INDEX};` : ''} SELECT to_jsonb(true)`) }
+/** Driftens spärr mot två levande utskick, och dess egna nycklar och villkor, saknas i provdatabasen. Redan sparade rader prövas inte. */
+const guard = (guarded: boolean) => { sql(`DROP INDEX IF EXISTS public.outbound_requests_canonical_business_event_uidx; ${dropProductionConstraints()} ${guarded ? `${OUTBOUND_BUSINESS_EVENT_INDEX}; ${addProductionConstraints(false)}` : ''} SELECT to_jsonb(true)`) }
 afterEach(() => { guard(false) })
 
-it.each([['utan', false], ['med', true]] as const)('ett vanligt ärende utan sparat val: rättad och godkänd adress ger ett nytt Z03, och det gamla avbryts (%s produktionens spärr)', async (_, guarded) => {
+it.each([['utan', false], ['med', true]] as const)('ett vanligt ärende utan sparat val: rättad och godkänd adress ger ett nytt Z03, och det gamla avbryts (%s driftens spärr och nycklar)', async (_, guarded) => {
   guard(guarded)
   const c = await switchWithApprovedSource({ street: 'Testgatan 1', postalCode: '12345', city: 'Teststad' })
   const first = (await getEdielMessageById(c.queued.id))!
@@ -232,7 +232,7 @@ it('utan fullständig faktureringsadress i avtalet skapas inget Z03, varken för
   expect(sql(`SELECT jsonb_build_object('messages',(SELECT count(*) FROM public.ediel_messages WHERE switch_request_id=${literal(f.switchId)}),'requests',(SELECT count(*) FROM public.outbound_requests WHERE source_id=${literal(f.switchId)}))`)).toEqual({ messages: 0, requests: 0 })
 })
 
-it.each([['utan', false], ['med', true]] as const)('två samtidiga klick på Förbered Z03 ger ett nytt Z03 (%s produktionens spärr)', async (_, guarded) => {
+it.each([['utan', false], ['med', true]] as const)('två samtidiga klick på Förbered Z03 ger ett nytt Z03 (%s driftens spärr och nycklar)', async (_, guarded) => {
   guard(guarded)
   const c = await switchWithApprovedSource({ street: 'Testgatan 1', postalCode: '12345', city: 'Teststad' })
   await correct(c)

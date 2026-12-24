@@ -4,7 +4,7 @@
 // trycker "Förbered Z03". Z03 skapas, köas och stannar vid e-postservern, som är ersatt. Inget lämnar provet.
 // Kunden, avtalet och nätägaren är syntetiska rader ur den gemensamma fixturen.
 import { randomUUID } from 'node:crypto'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 const smtp = vi.hoisted(() => vi.fn())
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: smtp }) } }))
 vi.mock('server-only', () => ({}))
@@ -13,6 +13,7 @@ const signedIn = vi.hoisted(() => ({ companyId: '', userId: '', isPlatformAdmin:
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => Object.assign(Object.create((await import('@/lib/supabase/service')).supabaseService), { auth: { getUser: async () => ({ data: { user: { id: signedIn.userId } } }) } }) }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/admin/guards', async original => ({ ...await original<Record<string, unknown>>(), requireAdminActionAccess: async () => signedIn }))
+import { addProductionConstraints, dropProductionConstraints, OUTBOUND_BUSINESS_EVENT_INDEX } from '../__tests__/helpers/r443ProductionForm'
 import { seedNormalSwitchNativeFixture, futureNativeSupplyDate, nativeSql as sql, literal, type NormalSwitchNativeRequestInput } from './helpers/ediel-normal-switch-native-fixture'
 import { prepareZ03WithReasonAction } from '@/app/admin/operations/switches/prepare-outbound-action'
 import { saveZ03InvoiceeAction } from '@/app/admin/operations/switches/[id]/invoicee-actions'
@@ -26,6 +27,10 @@ import { createSupplierSwitchRequest, findCustomerSiteById, listMeteringPointsFo
 import { evaluateSiteSwitchReadiness } from '@/lib/operations/readiness'
 import { supabaseService } from '@/lib/supabase/service'
 
+// Driftens spärr mot två levande utskick och dess egna nycklar saknas i provdatabasen. Allt här går även med dem.
+const dropForm = `DROP INDEX IF EXISTS public.outbound_requests_canonical_business_event_uidx; ${dropProductionConstraints()}`
+beforeAll(() => { sql(`${dropForm} ${OUTBOUND_BUSINESS_EVENT_INDEX}; ${addProductionConstraints(false)} SELECT to_jsonb(true)`) })
+afterAll(() => { sql(`${dropForm} SELECT to_jsonb(true)`) })
 afterEach(() => { vi.unstubAllEnvs() })
 function mail() {
   for (const [key, value] of Object.entries({ EDIEL_SHARED_MAILBOX_ADDRESS: 'synthetic@example.invalid', EDIEL_APP_DKIM_ENABLED: 'false', EMAIL_PROVIDER: 'resend', EDIEL_SMTP_FROM: 'synthetic@example.invalid',

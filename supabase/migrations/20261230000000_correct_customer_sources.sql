@@ -569,6 +569,7 @@ DECLARE
   result jsonb;
   step jsonb;
   m public.ediel_messages%rowtype;
+  request_id uuid;
   blocked_table text;
 BEGIN
   BEGIN
@@ -586,23 +587,26 @@ BEGIN
   SELECT * INTO m FROM public.ediel_messages WHERE id = p_message_id AND company_id = p_company_id AND switch_request_id = p_switch_id AND environment = p_environment
     AND direction = 'outbound' AND message_family = 'PRODAT' AND message_code = 'Z03' AND status = 'draft';
   IF m.id IS NULL THEN RAISE EXCEPTION 'switch_z03_replacement_draft_required'; END IF;
-  IF m.outbound_request_id IS NULL OR (p_outbound_request ->> 'id' = m.outbound_request_id::text AND p_outbound_request ->> 'customer_id' = m.customer_id::text
+  request_id := (p_outbound_request ->> 'id')::uuid;
+  IF m.outbound_request_id IS NOT NULL OR request_id IS NULL OR (p_outbound_request ->> 'customer_id' = m.customer_id::text
     AND p_outbound_request #>> '{payload,environment}' = p_environment) IS NOT TRUE THEN RAISE EXCEPTION 'switch_z03_replacement_request_required'; END IF;
   INSERT INTO public.outbound_requests(id, company_id, customer_id, site_id, metering_point_id, grid_owner_id, communication_route_id, authorization_document_id, request_type, source_type, source_id, status, channel_type,
       agreement_id, grid_owner_access_agreement_id, ediel_route_profile_id, business_process, message_intent, message_family, message_code, message_version, application_reference, sender_ediel_id, sender_sub_address,
       receiver_ediel_id, receiver_sub_address, ack_policy, blocking_reasons, required_admin_actions, route_decision_payload, payload, period_start, period_end, external_reference, operation_id, dispatch_batch_key,
       automation_origin, automation_key, created_by, updated_by)
-    SELECT m.outbound_request_id, p_company_id, r.customer_id, r.site_id, r.metering_point_id, r.grid_owner_id, r.communication_route_id, r.authorization_document_id, 'supplier_switch', 'supplier_switch_request', p_switch_id, 'queued', r.channel_type,
+    SELECT request_id, p_company_id, r.customer_id, r.site_id, r.metering_point_id, r.grid_owner_id, r.communication_route_id, r.authorization_document_id, 'supplier_switch', 'supplier_switch_request', p_switch_id, 'queued', r.channel_type,
       r.agreement_id, r.grid_owner_access_agreement_id, r.ediel_route_profile_id, r.business_process, r.message_intent, r.message_family, r.message_code, r.message_version, r.application_reference, r.sender_ediel_id, r.sender_sub_address,
       r.receiver_ediel_id, r.receiver_sub_address, r.ack_policy, r.blocking_reasons, r.required_admin_actions, r.route_decision_payload, r.payload, r.period_start, r.period_end, r.external_reference, r.operation_id, r.dispatch_batch_key,
       r.automation_origin, r.automation_key, p_actor_user_id, p_actor_user_id
     FROM jsonb_populate_record(NULL::public.outbound_requests, p_outbound_request) r;
   INSERT INTO public.outbound_dispatch_events(company_id, outbound_request_id, event_type, event_status, message, created_by)
-    VALUES (p_company_id, m.outbound_request_id, 'queued', 'queued', 'Ersätter ett tidigare försök som inte skickades.', p_actor_user_id);
-  UPDATE public.ediel_message_intents SET outbound_request_id = m.outbound_request_id WHERE id = m.intent_id AND company_id = p_company_id AND ediel_message_id = m.id AND outbound_request_id IS NULL;
+    VALUES (p_company_id, request_id, 'queued', 'queued', 'Ersätter ett tidigare försök som inte skickades.', p_actor_user_id);
+  -- Driften har en nyckel från meddelandet till utskicket. Därför länkas utkastet först när utskicket finns.
+  UPDATE public.ediel_messages SET outbound_request_id = request_id WHERE id = m.id AND company_id = p_company_id AND outbound_request_id IS NULL;
+  UPDATE public.ediel_message_intents SET outbound_request_id = request_id WHERE id = m.intent_id AND company_id = p_company_id AND ediel_message_id = m.id AND outbound_request_id IS NULL;
   step := public.ediel_bind_switch_original_v1(p_company_id, p_switch_id, m.id, p_actor_user_id);
   IF step ->> 'status' IS DISTINCT FROM 'bound' OR step ->> 'messageId' IS DISTINCT FROM m.id::text THEN RAISE EXCEPTION 'switch_z03_replacement_not_bound'; END IF;
-  step := public.gridex_enqueue_normal_supplier_switch_v1(p_company_id, p_switch_id, m.intent_id, m.id, m.outbound_request_id, p_actor_user_id, p_expected_payload_hash);
+  step := public.gridex_enqueue_normal_supplier_switch_v1(p_company_id, p_switch_id, m.intent_id, m.id, request_id, p_actor_user_id, p_expected_payload_hash);
   IF step ->> 'status' IS DISTINCT FROM 'queued' OR step ->> 'messageId' IS DISTINCT FROM m.id::text THEN RAISE EXCEPTION 'switch_z03_replacement_not_queued:%', step ->> 'reason'; END IF;
   RETURN step || jsonb_build_object('cancelledMessageIds', result -> 'cancelledMessageIds');
 EXCEPTION

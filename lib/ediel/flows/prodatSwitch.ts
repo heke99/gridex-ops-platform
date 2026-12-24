@@ -304,11 +304,6 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     },
   })
 
-  const undo = async (error: unknown): Promise<never> => {
-    if (replacement) await discardZ03Draft({ ...attempt, outboundRequestId: outbound.id })
-    throw error
-  }
-
   const wireReferences=allocateProdatSwitchWireReferences('Z03',switchRequest.id,routeContext.senderEdielId,routeContext.receiverEdielId)
   const siteRecord = site as unknown as Record<string, unknown>
   const facilityIdentifier = String(siteRecord.normalized_facility_id ?? siteRecord.facility_id ?? '').trim() || null
@@ -358,16 +353,19 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
       canonical_profile_key: canonicalRule.profileKey,
       forceRegenerate: Boolean(params.forceRegenerate),
     },
-  }).catch(undo)
+  })
 
   if (intent.validationStatus === 'blocked') {
     const firstBlocker = intent.blockingReasons?.[0]
-    return undo(new Error(
+    throw new Error(
       `Ediel-intent för Z03 blockerades före rendering: ${firstBlocker?.message ?? firstBlocker?.code ?? 'intent-validering misslyckades'}`,
-    ))
+    )
   }
 
-  const {message,queuedFromDraft} = await renderAndQueueNormalSwitch({intentId:intent.id,actorUserId,outboundRequestId:outbound.id,routeContext,source:{...source,externalReference},replacement:replacement&&{...replacement,outboundRequest:outbound}}).catch(undo)
+  const {message,queuedFromDraft} = await renderAndQueueNormalSwitch({intentId:intent.id,actorUserId,outboundRequestId:outbound.id,routeContext,source:{...source,externalReference},replacement:replacement&&{...replacement,outboundRequest:outbound}}).catch(async (error: unknown) => {
+    if (replacement) await discardZ03Draft({ ...attempt, intentId: intent.id })
+    throw error
+  })
 
   if(!queuedFromDraft)return message
 
