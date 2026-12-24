@@ -41,7 +41,8 @@ beforeAll(async () => {
     const lookup = '20270120330000_ediel_match_production_reference'
     const extra = existsSync(`supabase/migrations/${lookup}.sql`) ? [lookup] : []
     for (const name of ['20261227000000_ediel_supply_reception', '20261229000000_ediel_production_direction_and_consumption_link', '20261229100000_ediel_production_company_settings',
-      '20261229500000_ediel_production_receipt_obligation', ...extra, '20270120340000_cancel_received_production']) await applyForwardMigration(db, name)
+      '20261229500000_ediel_production_receipt_obligation', ...extra, '20270120340000_cancel_received_production',
+      '20270120340001_supply_receipt_plan_kind']) await applyForwardMigration(db, name)
   })
   await io.db.exec(addProductionConstraints(false))
   await io.db.exec(`
@@ -101,7 +102,13 @@ it.each([-10, 10])('återtar från startdagen (%i dagar från nu) och skapar bar
   expect(await taskStatus(original)).toEqual(['done'])
   expect(await grounds(c)).toBe(count)
   expect(await untouched()).toEqual(consumption)
-  expect(await apply(c, cancel)).toMatchObject({ applied: true, idempotent: true })
+  const log = await rows<{ message:string; payload:Record<string,unknown> }>(
+    `select message,payload from ediel_message_events where company_id=$1 and ediel_message_id=$2 and payload->>'businessStateMachine'='true'`, [c.id,cancel])
+  expect(log).toHaveLength(1)
+  expect(log[0].message).toContain('Mottagningen av el')
+  expect(log[0].payload).toMatchObject({ outcome:'production_receipt_cancelled', updated:['customer_supply_periods'], matchedSwitchRequestId:null })
+  expect(JSON.stringify(log)).not.toMatch(/leverantörsbyte|supplier_switch/i)
+  expect(await apply(c, cancel)).toMatchObject({ applied: true, idempotent: true, planKind:'cancel_receipt' })
   expect(await period(c, original)).toMatchObject({ version: 2 })
   const reviews = await cases(c, cancel)
   expect(reviews).toHaveLength(days < 0 ? 1 : 0)

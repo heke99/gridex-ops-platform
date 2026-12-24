@@ -12,6 +12,7 @@ export type SupplyObjectPartition = { object: SourceObjectScope } & (
 export type SupplyMarketResult = { applied: boolean; reason: string | null; idempotent: boolean; periods: Array<{ id: string; status: string }>; commits: SupplyCommitScope[];
   /** Null identifies an established legacy result with no prospective own receipts. */
   partition: SupplyObjectPartition[] | null; effectReceiptIds: string[]; fullyApplied: boolean; reviewRequired: boolean;
+  planKind?: 'cancel_receipt';
   /** Explicit empty own-partition result distinguishes causal no-effect receipts from legacy results. */
   switchIds?: string[] }
 const rpc = () => supabaseService.rpc.bind(supabaseService) as unknown as Rpc
@@ -83,6 +84,7 @@ export async function applySupplyMarketSource(input: { actorUserId: string; mess
   const fullyApplied = applied && (partition === null || partition.every(entry => entry.disposition === 'applied'))
   return { applied, reason: typeof result.reason === 'string' ? result.reason : null, idempotent: result.idempotent === true,
     periods,commits,partition,effectReceiptIds,fullyApplied,reviewRequired: partition !== null && !fullyApplied,
+    ...(applied && result.planKind === 'cancel_receipt' ? { planKind: 'cancel_receipt' as const } : {}),
     ...(switchIds === undefined ? {} : { switchIds }) }
 }
 

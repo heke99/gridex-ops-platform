@@ -74,3 +74,15 @@ it('propagates a source transaction failure before success events or ancillary e
   expect(io.workflow).not.toHaveBeenCalled()
   expect(io.notification).not.toHaveBeenCalled()
 })
+
+// r4456: PM.12, NY.62
+it.each([{periods:[]}, {periods:[{ id:'own-period', status:'cancelled' }]}])('visar återtagen mottagning utan hänvisning till byte även för ett tidigare kvitto, prov %#', async ({periods}) => {
+  io.rpc.mockResolvedValue({data:{applied:true,planKind:'cancel_receipt',periods},error:null})
+  const result = await applyInboundBusinessStateMachine({ actorUserId:'actor',message:source(), matchedSwitchRequestId:'untrusted-switch' })
+  expect(result).toMatchObject({outcome:'production_receipt_cancelled',reviewRequired:false,
+    updated:periods.length ? ['customer_supply_periods'] : [],metadata:{matchedSwitchRequestId:null}})
+  expect(result.tenantMessage).toContain('Mottagningen av el')
+  expect(JSON.stringify(io.event.mock.calls)).not.toMatch(/supplier_switch|leverantörsbyte|untrusted-switch/i)
+  expect(io.workflow).not.toHaveBeenCalled()
+  expect(io.notification).not.toHaveBeenCalled()
+})
