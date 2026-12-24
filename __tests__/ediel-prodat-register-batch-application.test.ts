@@ -25,6 +25,7 @@ vi.mock('@/lib/customers/canonicalOnboarding',async importOriginal=>({...await i
 vi.mock('@/lib/ediel/db',()=>({createEdielMessageEvent:boundary.event,linkEdielMessage:boundary.link,getEdielMessageById:boundary.read}))
 // Field 242 of object A and B, in wire order.
 let products:string[]=['L917','L917']
+let secondIndex = '2'
 let secondRegisterCode = '222'
 const raw=(body:readonly Parts[],code='Z04')=>{
  const enhanced:Parts[]=[]
@@ -43,7 +44,7 @@ const reads=createProdatOwnSourceReadingSdk()
 beforeEach(async()=>{
  vi.clearAllMocks();boundary.event.mockResolvedValue(undefined);clock=0;failB=false;loseAResponse=false;committed=new Map();writes=[];graphRows={customers:[],customer_sites:[],metering_points:[],customer_onboarding_operations:[]}
  // NY.31: use a listed code for the first register of each approved point.
- message=withProdatFixtureInsertContext({...source(withProdatOwnSourceReadings(raw([line('1','A','1'),qty('10'),...common('A','Customer A'),line('2','A','2'),qty('20'),...characteristic('Z02','1',3),...characteristic('Z05','6',3),...characteristic('Z16',secondRegisterCode,3),line('3','B'),qty('30'),...common('B','Customer B')],'Z04')).replaceAll("CCI++Z16'CAV+:::111'", "CCI++Z16'CAV+:::201'"),'Z04'),inbound_email_message_id:ownerId(60),parsed_payload:{subtype:'L',prodatDependentFacts:{market:'electricity',meterReadingsSentInUtilts:false}}})
+ message=withProdatFixtureInsertContext({...source(withProdatOwnSourceReadings(raw([line('1','A','1'),qty('10'),...common('A','Customer A'),line('2','A','2'),qty('20'),...characteristic('Z02','1',3),...characteristic('Z05','6',3),...characteristic('Z16',secondRegisterCode,3),line('3','B'),qty('30'),...common('B','Customer B')],'Z04')).replace('LIN+2++A:::89+1:2', 'LIN+2++A:::89+1:'+secondIndex).replaceAll("CCI++Z16'CAV+:::111'", "CCI++Z16'CAV+:::201'"),'Z04'),inbound_email_message_id:ownerId(60),parsed_payload:{subtype:'L',prodatDependentFacts:{market:'electricity',meterReadingsSentInUtilts:false}}})
  resetProdatOwnSourceReadingSdk(reads)
  installProdatOwnSourceReadingFixture(reads,message,'L',{actorUserId:ownerId(2),receivedAt:message.message_received_at!,mailId:message.inbound_email_message_id!,parseId:ownerId(61),receptionId:ownerId(62),legalActorId:ownerId(9)})
  const original=structuredClone(message)
@@ -493,5 +494,49 @@ describe('register review in a resumable batch', () => {
   expect(boundary.graph.mock.calls.map(([command]) => command.metering_point.meter_point_id)).toEqual(['A', 'B', 'B'])
   expect((await approve(request)).review_decision?.registerCodeInvestigations).toEqual(evidence)
   expect(boundary.graph).toHaveBeenCalledTimes(3)
+ })
+})
+
+// r4456: GR.15, 258. Only the identity and physical line order own these quantities.
+describe('12.8 Z04 with a repeated register index', () => {
+ beforeAll(() => { secondIndex = '1' })
+ afterAll(() => { secondIndex = '2' })
+
+ it('stages and applies both accepted points in physical order without changing a saved decision', async () => {
+  const request = params()
+  const original = message.raw_payload
+  expect(original).toContain("LIN+2++A:::89+1:1'")
+  await createOrUpdateInboundProdatCase({message, actorUserId: request.actorUserId})
+  expect((await approve(request)).status).toBe('applied')
+  expect(boundary.graph.mock.calls.map(([c]) => c.application.payload_snapshot.prodatRegisters.map(
+    (r: {annualConsumption:string}) => r.annualConsumption))).toEqual([['10','20'],['30']])
+  const saved = structuredClone(stored.review_decision)
+  await approve(request)
+  expect(stored.review_decision).toEqual(saved)
+  expect(boundary.graph).toHaveBeenCalledTimes(2)
+  expect(message.raw_payload).toBe(original)
+ })
+
+ it.each([2, 102, 202])('keeps the staged Z04 bound to company %s', async n => {
+  const companyId = ownerId(n)
+  message = {...message, company_id:companyId, id:ownerId(n + 10)}
+  stored = {...stored, company_id:companyId, ediel_message_id:message.id}
+  const input = {actorUserId:ownerId(n + 20), message}
+  const staged = await createOrUpdateInboundProdatCase(input)
+  expect(staged).toMatchObject({company_id:companyId, ediel_message_id:message.id, status:'pending_review'})
+  const saved = structuredClone(stored)
+  await expect(createOrUpdateInboundProdatCase({...input, message:{...message,company_id:ownerId(n + 1)}}))
+   .rejects.toThrow('TENANT_CONTEXT_MISMATCH')
+  expect(stored).toEqual(saved)
+ })
+
+ it('rejects a foreign point and agency before writes', async () => {
+  for (const extra of [{meteringPointId:'FOREIGN'}, {identityAgency:'9'}]) {
+   const request = params()
+   Object.assign(request.objectDecisions[0],extra)
+   await expect(approve(request)).rejects.toThrow('PRODAT_OBJECT_DECISION_REQUIRED')
+  }
+  expect(writes).toEqual([])
+  expect(boundary.graph).not.toHaveBeenCalled()
  })
 })

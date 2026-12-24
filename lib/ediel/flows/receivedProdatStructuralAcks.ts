@@ -51,6 +51,14 @@ export async function createReceivedProdatCommittedEffectAcks(input:{actorUserId
  if(input.objectLineIndices&&!fixed.size&&final.plans.length<physical.length){
   const whole=await readReceivedProdatFinalResponsePlan({companyId:input.companyId,sourceMessageId:source.id,rawPayload:source.raw_payload})
   if(whole?.plans.length===physical.length)final=whole
+  else if(source.message_code==='Z06'||source.message_code==='Z10'){
+   // An approved subset has a durable receipt but cannot yet form BGM34.
+   // Defer only when the full source still confirms every requested effect.
+   if(!whole||whole.totalObjectCount!==physical.length||remaining.some(index=>!whole.plans.some(plan=>plan.objectLineIndices[0]===index))){
+    throw new Error('prodat_structural_response_own_effect_unavailable')
+   }
+   return ids
+  }
  }
  // A mixed source is answered once, completely: its own qualified negatives
  // and ERC 100 for exactly the objects whose committed effect receipts the
